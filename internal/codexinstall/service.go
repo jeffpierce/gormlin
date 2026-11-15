@@ -36,19 +36,24 @@ type Service struct {
 }
 
 type operation struct {
-	mu              sync.Mutex
-	commandID       seam.OpaqueID
-	observation     seam.CodexInstallObservation
-	process         seam.JobProcess
-	started         time.Time
-	cancelRequested bool
-	shutdown        bool
-	startCause      seam.CodexInstallCause
-	terminationErr  string
-	tempFile        string
-	ctx             context.Context
-	cancel          context.CancelFunc
-	done            chan struct{}
+	mu                sync.Mutex
+	commandID         seam.OpaqueID
+	observation       seam.CodexInstallObservation
+	process           seam.JobProcess
+	started           time.Time
+	cancelRequested   bool
+	shutdown          bool
+	startCause        seam.CodexInstallCause
+	terminationErr    string
+	tempFile          string
+	cleanupPending    bool
+	cleanupIntent     bool
+	cleanupRootExited bool
+	cleanupGroupEmpty bool
+	starting          bool
+	ctx               context.Context
+	cancel            context.CancelFunc
+	done              chan struct{}
 }
 
 func New(options Options) *Service {
@@ -70,26 +75,41 @@ func (s *Service) Install(ctx context.Context) (seam.CodexInstallObservation, er
 	if err := ctx.Err(); err != nil {
 		return seam.CodexInstallObservation{}, installError(seam.CodexInstallCauseCancelled, err)
 	}
-	s.mu.Lock()
-	if s.closed {
+	cleanupRetried := false
+	for {
+		s.mu.Lock()
+		pending := s.current
+		if pending != nil && pending.cleanupPending && !cleanupRetried {
+			s.mu.Unlock()
+			s.retryCleanup(pending, true)
+			cleanupRetried = true
+			continue
+		}
+		if pending != nil && pending.cleanupPending {
+			out := cloneObservation(pending.observation)
+			s.mu.Unlock()
+			return out, nil
+		}
+		if s.closed {
+			s.mu.Unlock()
+			return seam.CodexInstallObservation{}, installError(seam.CodexInstallCauseHostClosed, nil)
+		}
+		if active := s.activeLocked(); active != nil {
+			s.mu.Unlock()
+			return cloneObservation(*active), nil
+		}
+		id := seam.NewOpaqueID()
+		opCtx, cancel := context.WithCancel(s.ctx)
+		op := &operation{commandID: id, ctx: opCtx, cancel: cancel, done: make(chan struct{})}
+		op.observation = seam.CodexInstallObservation{SchemaVersion: seam.CodexInstallSchema,
+			CommandID: id, State: seam.CodexInstallStarting, ObservedAt: nowText()}
+		s.current = op
+		s.last = cloneObservation(op.observation)
+		s.changed()
 		s.mu.Unlock()
-		return seam.CodexInstallObservation{}, installError(seam.CodexInstallCauseHostClosed, nil)
+		go s.prepareAndLaunch(op)
+		return s.snapshot(op), nil
 	}
-	if active := s.activeLocked(); active != nil {
-		s.mu.Unlock()
-		return cloneObservation(*active), nil
-	}
-	id := seam.NewOpaqueID()
-	opCtx, cancel := context.WithCancel(s.ctx)
-	op := &operation{commandID: id, ctx: opCtx, cancel: cancel, done: make(chan struct{})}
-	op.observation = seam.CodexInstallObservation{SchemaVersion: seam.CodexInstallSchema,
-		CommandID: id, State: seam.CodexInstallStarting, ObservedAt: nowText()}
-	s.current = op
-	s.last = cloneObservation(op.observation)
-	s.changed()
-	s.mu.Unlock()
-	go s.prepareAndLaunch(op)
-	return s.snapshot(op), nil
 }
 
 func (s *Service) Read(ctx context.Context) (seam.CodexInstallObservation, error) {
@@ -139,12 +159,18 @@ func (s *Service) Cancel(ctx context.Context, id seam.OpaqueID) (seam.CodexInsta
 		s.mu.Unlock()
 		return seam.CodexInstallObservation{}, installError(seam.CodexInstallCauseUnknownOperation, nil)
 	}
-	if terminal(op.observation.State) {
+	if terminal(op.observation.State) && !op.cleanupPending {
 		out := cloneObservation(op.observation)
 		s.mu.Unlock()
 		return out, nil
 	}
+	if terminal(op.observation.State) && op.cleanupPending {
+		s.mu.Unlock()
+		cleanupErr := s.retryCleanup(op, true)
+		return s.snapshot(op), cleanupErr
+	}
 	op.cancelRequested = true
+	op.cleanupIntent = true
 	if op.cancel != nil {
 		op.cancel()
 	}
@@ -159,7 +185,10 @@ func (s *Service) Cancel(ctx context.Context, id seam.OpaqueID) (seam.CodexInsta
 		return out, nil
 	}
 	s.mu.Unlock()
-	if err := proc.Terminate(context.Background()); err != nil {
+	terminateCtx, terminateCancel := context.WithTimeout(context.Background(), installCleanupWait)
+	err := proc.Terminate(terminateCtx)
+	terminateCancel()
+	if err != nil {
 		s.mu.Lock()
 		if op.observation.TerminationError == "" {
 			op.terminationErr = safeProcessError(err)
@@ -184,27 +213,39 @@ func (s *Service) Close() error {
 	s.closed = true
 	s.cancel()
 	op := s.current
-	if op == nil || terminal(op.observation.State) {
+	if op == nil {
 		s.mu.Unlock()
 		return nil
 	}
-	op.shutdown, op.cancelRequested = true, true
-	if op.cancel != nil {
-		op.cancel()
-	}
-	op.observation.State = seam.CodexInstallCancelling
-	op.observation.CauseType = seam.CodexInstallCauseShutdown
-	op.observation.ObservedAt = nowText()
-	s.last = cloneObservation(op.observation)
-	s.changed()
-	proc := op.process
-	s.mu.Unlock()
-	if proc != nil {
-		if err := proc.Terminate(context.Background()); err != nil {
-			s.recordTerminationFailure(op, err)
+	if !terminal(op.observation.State) {
+		op.shutdown, op.cancelRequested = true, true
+		op.cleanupIntent = true
+		if op.cancel != nil {
+			op.cancel()
 		}
+		op.observation.State = seam.CodexInstallCancelling
+		op.observation.CauseType = seam.CodexInstallCauseShutdown
+		op.observation.ObservedAt = nowText()
+		s.last = cloneObservation(op.observation)
+		s.changed()
 	}
-	<-op.done
+	s.mu.Unlock()
+	s.retryCleanup(op, true)
+	select {
+	case <-op.done:
+	case <-time.After(3 * time.Second):
+		return errors.New("codex installer operation did not settle before shutdown timeout")
+	}
+	s.mu.Lock()
+	pending := op.cleanupPending
+	errText := op.terminationErr
+	s.mu.Unlock()
+	if pending {
+		if errText == "" {
+			return errors.New("codex installer cleanup remains unconfirmed")
+		}
+		return errors.New("codex installer cleanup remains unconfirmed: " + errText)
+	}
 	return nil
 }
 
@@ -218,7 +259,7 @@ func (s *Service) readContext(parent context.Context) (context.Context, func()) 
 }
 
 func (s *Service) activeLocked() *seam.CodexInstallObservation {
-	if s.current == nil || terminal(s.current.observation.State) {
+	if s.current == nil || (terminal(s.current.observation.State) && !s.current.cleanupPending) {
 		return nil
 	}
 	out := cloneObservation(s.current.observation)

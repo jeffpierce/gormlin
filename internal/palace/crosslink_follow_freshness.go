@@ -40,7 +40,7 @@ func (p *crosslinkFollowProjection) ensureCurrent(ctx context.Context, scope []s
 func (p *crosslinkFollowProjection) snapshot() crosslinkRequestView {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	return crosslinkRequestView{build: p.built, generations: append([]Generation(nil), p.generations...), scope: append([]string(nil), p.scope...)}
+	return crosslinkRequestView{build: p.built, generations: append([]Generation(nil), p.generations...), scope: append([]string(nil), p.scope...), version: p.version}
 }
 
 func (p *crosslinkFollowProjection) freshView(ctx context.Context, view crosslinkRequestView, scope []string) (bool, error) {
@@ -73,13 +73,13 @@ func (p *crosslinkFollowProjection) freshView(ctx context.Context, view crosslin
 
 // crosslinkFootprintBytes is this projection's own rough accounting of what it
 // holds, never a snapshot measurement.
-func crosslinkFootprintBytes(rows []CrossDBEdge, endpoints map[crosslinkEndpointKey]crosslinkEndpointFact) int {
-	total := 0
+func crosslinkFootprintBytes(rows []CrossDBEdge, endpoints map[crosslinkEndpointKey]crosslinkEndpointFact) int64 {
+	var total int64
 	for _, row := range rows {
-		total += len(row.SourceDB) + len(row.TargetDB) + len(row.RelationType) + len(row.CreatedBy) + 64
+		total += crosslinkFollowRowBytes(row)
 	}
 	for key, fact := range endpoints {
-		total += len(key.database) + len(fact.subject) + len(fact.updatedAt) + 24
+		total += crosslinkEndpointBytes(key, fact)
 	}
 	return total
 }

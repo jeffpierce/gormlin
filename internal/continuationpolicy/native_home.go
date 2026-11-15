@@ -34,11 +34,16 @@ func decideManagedCompleted(ev seam.ContinuationEvidence, d seam.ContinuationDec
 		d.Mode, d.Reason = seam.ContinuationImport, "selected_binding_changed"
 		return d, nil
 	}
-	if rec.Outcome != seam.OutcomeCompleted || rec.NativeHome.Validate() != nil || rec.NativeHome != ev.NativeHome || rec.Continuation == nil || rec.Continuation.NativeHome != rec.NativeHome {
+	if (rec.Outcome != seam.OutcomeCompleted && !seam.NativeOverflowContinuation(rec)) || rec.NativeHome.Validate() != nil || rec.NativeHome != ev.NativeHome || rec.Continuation == nil || rec.Continuation.NativeHome != rec.NativeHome {
 		d.Mode, d.Reason = seam.ContinuationImport, "native_home_changed_import"
 		return d, nil
 	}
 	if rec.CredentialReferenceID == nil || *rec.CredentialReferenceID == "" || *rec.CredentialReferenceID != ev.Credential.ReferenceID() || rec.Continuation.CredentialSource == "" {
+		d.Mode, d.Reason = seam.ContinuationImport, "credential_changed_import"
+		return d, nil
+	}
+	if seam.NativeOverflowContinuation(rec) && (rec.CredentialGeneration == nil ||
+		*rec.CredentialGeneration != ev.Credential.Generation() || rec.Continuation.CredentialSource != d.CredentialSource) {
 		d.Mode, d.Reason = seam.ContinuationImport, "credential_changed_import"
 		return d, nil
 	}
@@ -52,6 +57,9 @@ func decideManagedCompleted(ev seam.ContinuationEvidence, d seam.ContinuationDec
 		session.ProviderGeneration = &generation
 	}
 	d.Mode, d.Reason, d.Session = seam.ContinuationResume, "same_pinned_home_completed_session", &session
+	if seam.NativeOverflowContinuation(rec) {
+		d.Reason = "same_pinned_home_overflow_session"
+	}
 	if snapshot := ev.History.Continuation; snapshot != nil && snapshot.NativeContextCheckpoint != nil {
 		cp := snapshot.NativeContextCheckpoint
 		if cp.ConversationID == ev.History.Conversation.ConversationID && cp.HeadID == ev.History.Conversation.HeadID &&

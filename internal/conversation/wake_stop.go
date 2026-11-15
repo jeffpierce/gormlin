@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"time"
@@ -24,8 +25,20 @@ func (f *flightMemory) ownedWake(producer *WorkProducer, origin seam.OpaqueID) (
 	return w, nil
 }
 
+// wakeStopSnapshot is encoded while flight.mu is held, so nested mutable item
+// fields are copied before an external validator is allowed to run.
+func wakeStopSnapshot(w *wakeRecord, r *inboxRecord) ([]byte, error) {
+	return json.Marshal(struct {
+		Admission seam.WakeAdmission
+		Sequence  int64
+		Inbox     *inboxRecordSnapshot
+	}{w.admission, w.queueSequence, snapshotInboxRecord(r)})
+}
+
 // StopWake withdraws a still-pending wake. A wake whose delivery began is reported as already admitted.
 func (s *Store) StopWake(ctx context.Context, producer *WorkProducer, command seam.WakeStopCommand) (out seam.WakeStopReply, err error) {
+	ctx, flushNotifications := stateNotificationScope(ctx)
+	defer flushNotifications()
 	if s == nil {
 		return out, admissionProtocol("store_unavailable", "The wake stop store is unavailable.")
 	}
@@ -40,22 +53,78 @@ func (s *Store) StopWake(ctx context.Context, producer *WorkProducer, command se
 		return out, admissionProtocol("wake_stop_bounds", "The wake stop command exceeds its bound.")
 	}
 	f := s.flight()
-	f.mu.Lock()
+	var w *wakeRecord
+	var r *inboxRecord
+	for {
+		if err = ctx.Err(); err != nil {
+			return out, err
+		}
+		f.mu.Lock()
+		w, err = f.ownedWake(producer, command.WakeWorkOriginID)
+		if err != nil {
+			f.mu.Unlock()
+			return out, err
+		}
+		if w.stop != nil {
+			saved := *w.stop
+			f.mu.Unlock()
+			return seam.WakeStopReply{Disposition: "stopped", Stop: &saved}, nil
+		}
+		observed := w
+		observedInbox := f.inbox[command.WakeWorkOriginID]
+		snapshot, snapshotErr := wakeStopSnapshot(w, observedInbox)
+		f.mu.Unlock()
+		if snapshotErr != nil {
+			return out, snapshotErr
+		}
+		// The host-supplied validator may reenter inbox owners. Validate without
+		// flight.mu, then recheck the same wake and item before mutating either.
+		if err = qualifyChildStopProducer(ctx, producer, command.ProducerRevision); err != nil {
+			return out, err
+		}
+		f.mu.Lock()
+		w, err = f.ownedWake(producer, command.WakeWorkOriginID)
+		if err != nil {
+			f.mu.Unlock()
+			return out, err
+		}
+		if w.stop != nil {
+			saved := *w.stop
+			f.mu.Unlock()
+			return seam.WakeStopReply{Disposition: "stopped", Stop: &saved}, nil
+		}
+		currentInbox := f.inbox[command.WakeWorkOriginID]
+		current, snapshotErr := wakeStopSnapshot(w, currentInbox)
+		if snapshotErr != nil {
+			f.mu.Unlock()
+			return out, snapshotErr
+		}
+		if w != observed || currentInbox != observedInbox || !bytes.Equal(snapshot, current) {
+			f.mu.Unlock()
+			continue
+		}
+		if err = ctx.Err(); err == nil {
+			err = producer.validFor(s)
+		}
+		if err != nil {
+			f.mu.Unlock()
+			return out, err
+		}
+		r = f.inbox[command.WakeWorkOriginID]
+		break
+	}
 	defer f.mu.Unlock()
-	w, err := f.ownedWake(producer, command.WakeWorkOriginID)
-	if err != nil {
-		return out, err
-	}
-	if w.stop != nil {
-		saved := *w.stop
-		return seam.WakeStopReply{Disposition: "stopped", Stop: &saved}, nil
-	}
-	if err = qualifyChildStopProducer(ctx, producer, command.ProducerRevision); err != nil {
-		return out, err
-	}
-	r := f.inbox[command.WakeWorkOriginID]
 	if r == nil {
 		return out, conversationMissing("wake_pending_missing")
+	}
+	if r.start != nil {
+		return out, inboxStartPending()
+	}
+	if r.rehome != nil {
+		return out, inboxRehomeStatus(r.rehome)
+	}
+	if r.claim != nil {
+		return out, inboxClaimStatus(r.claim)
 	}
 	item := r.item
 	if (item.State != "pending" && item.State != "failed" && item.State != "removed") || item.OperationID != "" || item.Cause == "provider_handoff_unconfirmed" {
@@ -64,8 +133,14 @@ func (s *Store) StopWake(ctx context.Context, producer *WorkProducer, command se
 	}
 	receipt := seam.WakeStopReceipt{SchemaVersion: seam.WakeStopSchema, StopID: seam.NewOpaqueID(), OperationID: seam.NewOpaqueID(), ReceiptID: seam.NewOpaqueID(),
 		Command: command, Producer: producer.identity, Destination: w.admission.Destination, Outcome: seam.OutcomeCancelled, CreatedAt: time.Now().UTC()}
+	if err = s.supersedeGoalWake(ctx, item); err != nil {
+		return out, err
+	}
+	if err = s.supersedeJobWake(ctx, item); err != nil {
+		return out, err
+	}
 	r.item.State, r.item.Cause, r.item.Revision = "removed", "source_withdrawn", r.item.Revision+1
-	notifyInbox(r.item.ConversationID)
+	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(r.item.ConversationID), 0)
 	w.stop = &receipt
 	s.log.Info("conversation.wake.stopped", "module", "conversation", "work_origin_id", command.WakeWorkOriginID, "from_state", item.State, "stop_id", receipt.StopID)
 	return seam.WakeStopReply{Disposition: "stopped", Stop: &receipt}, nil

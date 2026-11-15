@@ -20,6 +20,33 @@ func (s *Store) AbandonNativeOrphan(ctx context.Context, cmd seam.OrphanReleaseC
 				"operation_id", cmd.OperationID, "conversation_id", cmd.ConversationID, "cause", err.Error())
 		}
 	}()
+	claim, err := reserveOwnedCommand(commandOwnerNative, cmd.CommandID, orphanCommandReservationIdentity(cmd))
+	if err != nil {
+		return reply, err
+	}
+	completed := false
+	defer func() { claim.finish(completed) }()
+	if claim.existing {
+		live.mu.Lock()
+		var saved seam.NativeOrphanReleaseReply
+		var metadata nativeAbandonRequest
+		found := false
+		for operation, record := range live.abandoned {
+			if record.CommandID == cmd.CommandID {
+				saved, metadata, found = record, abandonedRequests[operation], true
+				break
+			}
+		}
+		live.mu.Unlock()
+		if !found || !metadata.qualified || !metadata.complete {
+			return reply, orphanHeld("native_command_uncertain", "The prior abandonment cannot be qualified as complete; inspect the original operation.")
+		}
+		if metadata.digest != claim.digest {
+			return reply, admissionConflict("native_command_changed", "This abandonment command belongs to a different request.")
+		}
+		completed = true
+		return saved, nil
+	}
 	if cmd.Recovery != nil {
 		if err := validateRecoveryActionArguments(*cmd.Recovery, "abandon_native", cmd.OperationID, cmd.ExpectedHeadID, cmd.ObservationID, cmd.ExpectedGeneration, cmd.AcknowledgeUncertainty); err != nil {
 			return reply, err
@@ -47,13 +74,14 @@ func (s *Store) AbandonNativeOrphan(ctx context.Context, cmd seam.OrphanReleaseC
 	now := time.Now().UTC()
 	base := seam.OrphanReleaseReply{CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), ActionOperationID: seam.NewOpaqueID(), OperationID: cmd.OperationID, ConversationID: cmd.ConversationID, HeadID: cmd.ExpectedHeadID, Generation: cmd.ExpectedGeneration, Outcome: "abandoned_unobserved", RemoteOutcome: "unobserved", CreatedAt: now, Message: "The local native owner is abandoned. The remote result and external effects remain unknown; the next explicit native message starts a fresh context from committed history."}
 	reply = seam.NativeOrphanReleaseReply{Recovery: cmd.Recovery, OrphanReleaseReply: base, Context: seam.NativeAbandonContext{ReceiptID: base.ReceiptID, OperationID: base.OperationID, ConversationID: base.ConversationID, HeadID: base.HeadID, Generation: base.Generation, Authority: *c.authority, CredentialSource: c.decision.CredentialSource}}
+	claim.markPossibleEffect()
 	if err = abandonDispatch(ctx, cmd.OperationID, cmd.ExpectedHeadID, cmd.ExpectedGeneration, "native_local_owner_abandoned_remote_unobserved"); err != nil {
 		return reply, err
 	}
 	if !transitionProviderAttempt(cmd.OperationID, "abandoned_unobserved") {
 		return reply, orphanHeld("native_attempt_changed", "The native provider attempt changed before local abandonment.")
 	}
-	recordNativeAbandon(reply, cmd.OrphanInspectRequest)
+	recordNativeAbandon(reply, cmd.OrphanInspectRequest, claim.digest)
 	raw, err := json.Marshal(reply)
 	if err != nil {
 		return reply, err
@@ -62,6 +90,12 @@ func (s *Store) AbandonNativeOrphan(ctx context.Context, cmd seam.OrphanReleaseC
 	if _, err = appendCanonicalFrame(ctx, frame, nil); err != nil {
 		return reply, err
 	}
+	live.mu.Lock()
+	metadata := abandonedRequests[reply.OperationID]
+	metadata.complete = true
+	abandonedRequests[reply.OperationID] = metadata
+	live.mu.Unlock()
+	completed = true
 	s.log.Info("conversation.native_orphan.abandoned", "module", "conversation", "command_id", cmd.CommandID, "operation_id", cmd.OperationID, "receipt_id", base.ReceiptID, "head_advanced", false, "remote_outcome", "unobserved")
 	return reply, nil
 }

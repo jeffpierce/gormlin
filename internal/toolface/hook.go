@@ -92,6 +92,8 @@ type WhiffService interface {
 // HookOptions configures the /hook endpoint. Zero value = keyframe only;
 // zero-valued knobs mean the Default* constants above.
 type HookOptions struct {
+	// Build is the composed running binary version, never client supplied.
+	Build string
 	// Whiff supplies involuntary-recall whiffs. Nil disables whiffs; the
 	// keyframe still renders.
 	Whiff WhiffService
@@ -182,6 +184,7 @@ func (h *HookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	now := time.Now()
 	var blocks []string
+	var hits []hookHitIdentity
 
 	// Keyframe: best-effort, never fatal.
 	transcript := ""
@@ -228,7 +231,7 @@ func (h *HookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		kf.Model = payload.Model
 	}
 	if kf != nil || kfErr == nil {
-		blocks = append(blocks, FormatKeyframe(kf, now))
+		blocks = append(blocks, FormatKeyframe(kf, now, h.Opts.Build))
 	}
 
 	// Whiffs: only for real prompts, only above the pipeline's own
@@ -242,6 +245,7 @@ func (h *HookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		kept := h.habituation.Filter(payload.SessionID, whiffPayload.Hits, h.Opts.habituation(), now)
 		if block := FormatWhiffs(kept); block != "" {
 			blocks = append(blocks, block)
+			hits = hookIdentities(kept)
 		}
 	}
 
@@ -252,7 +256,8 @@ func (h *HookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// palace.toolface.hook debug module; this line
 	// never carries prompt text, transcript bytes, or memory content.
 	slog.Info("hook: injected", "module", "palace.toolface.hook", "session", payload.SessionID,
-		"chars", len(injected), "blocks", len(blocks))
+		"receipt", true, "chars", len(injected), "blocks", len(blocks),
+		"hits", hits, "face", hookFaceFrom(ctx), "operation_id", nextHookOperation())
 	slog.DebugContext(ctx, "hook: injected context", "module", "palace.toolface.hook",
 		"session", payload.SessionID, "context", injected)
 

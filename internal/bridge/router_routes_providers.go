@@ -12,6 +12,8 @@ func (r *Router) routeForProviders(schema string) routeHandler {
 		return r.routeProviderModels
 	case SchemaProviderModelsRemove:
 		return r.routeProviderModelRemove
+	case seam.ProviderProbeOutcomeSchema:
+		return r.routeProviderProbeOutcome
 	case SchemaProviderAccountUpdate:
 		return r.routeProviderAccountUpdate
 	case SchemaProviderAccountSignIn:

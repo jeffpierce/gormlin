@@ -27,6 +27,7 @@ export function useWorkerRoster(client: HostClient, enabled: boolean, parentConv
   const scope = parentConversationId ?? '';
   const [snapshot, setSnapshot] = useState<ScopedPage>();
   const [errorState, setErrorState] = useState<ScopedError>();
+  const [stopErrorState, setStopErrorState] = useState<ScopedError>();
   const [busy, setBusy] = useState(''); const [loadingMore, setLoadingMore] = useState(false);
   const snapshotRef = useRef(snapshot); snapshotRef.current = snapshot;
   const requestSequence = useRef(0);
@@ -35,13 +36,15 @@ export function useWorkerRoster(client: HostClient, enabled: boolean, parentConv
   const refreshingRef = useRef(false);
   const refreshToken = useRef(0);
   const page = snapshot?.client === client && snapshot.scope === scope ? snapshot.page : undefined;
-  const error = errorState?.client === client && errorState.scope === scope ? errorState.message : '';
+  const readError = errorState?.client === client && errorState.scope === scope ? errorState.message : '';
+  const stopError = stopErrorState?.client === client && stopErrorState.scope === scope ? stopErrorState.message : '';
+  const error = [stopError, readError].filter(Boolean).join(' ');
 
   useLayoutEffect(() => {
     requestSequence.current += 1;
     loadingMoreToken.current += 1; refreshToken.current += 1; refreshingRef.current = false;
     loadingMoreRef.current = false;
-    setSnapshot(undefined); setErrorState(undefined); setLoadingMore(false); setBusy('');
+    setSnapshot(undefined); setErrorState(undefined); setStopErrorState(undefined); setLoadingMore(false); setBusy('');
   }, [client, scope]);
 
   const refresh = useCallback(async () => {
@@ -97,12 +100,12 @@ export function useWorkerRoster(client: HostClient, enabled: boolean, parentConv
     setBusy(row.work_origin_id);
     try {
       const reply = await client.stopChild(row.work_origin_id, row.operation_id);
-      if (reply.disposition === 'cancel_requested' && reply.cancel_outcome === 'not_found') setErrorState({ client, scope, message: 'That operation is no longer active; refreshed state will show its retained outcome.' });
+      if (reply.disposition === 'cancel_requested' && reply.cancel_outcome === 'not_found') setStopErrorState({ client, scope, message: 'That operation is no longer active; refreshed state will show its retained outcome.' });
       await refresh();
-    } catch (cause) { setErrorState({ client, scope, message: failureMessage(cause, 'Stop request could not be settled.') }); }
+    } catch (cause) { setStopErrorState({ client, scope, message: failureMessage(cause, 'Stop request could not be settled.') }); }
     finally { setBusy(''); }
   }, [client, refresh, scope]);
 
-  return { rows: page?.rows ?? [], loaded: page !== undefined, error, refresh, loadMore,
+  return { rows: page?.rows ?? [], loaded: page !== undefined, error, dismissError: () => { setErrorState(undefined); setStopErrorState(undefined); }, refresh, loadMore,
     hasMore: Boolean(page?.next_cursor), loadingMore, stop, busy };
 }

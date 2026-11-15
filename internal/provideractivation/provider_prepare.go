@@ -9,12 +9,24 @@ import (
 )
 
 func (a *Authority) prepareProvider(ctx context.Context, cmd ProviderCommand, bootstrap, automatic bool) (*providerPreparation, error) {
+	if err := validateCommandMaterial(cmd); err != nil {
+		return nil, err
+	}
+	if cmd.material != nil && (!a.providers.Credentials.AcceptsMaterial(cmd.material) || !a.config.AcceptsMaterialOwner(cmd.material)) {
+		return nil, failure("prepared_material_profile_mismatch")
+	}
 	prior, err := a.config.Read(ctx)
 	if err != nil {
 		return nil, err
 	}
 	inferProviderTargets(&cmd, prior, automatic)
 	p := &providerPreparation{command: cmd, prior: prior, bootstrap: bootstrap, attempt: seam.NewOpaqueID()}
+	transferred := false
+	defer func() {
+		if !transferred {
+			a.releaseProviderReservation(p, "preparation_failed")
+		}
+	}()
 	if err := a.adoptProviderExclusions(p); err != nil {
 		return nil, err
 	}
@@ -74,7 +86,11 @@ func (a *Authority) prepareProvider(ctx context.Context, cmd ProviderCommand, bo
 		row.Generation = generations[id]
 		p.command.Excluded[id] = row
 	}
-	if err := a.prepareProviderCredentials(ctx, p); err != nil {
+	observationCtx := ctx
+	if cmd.material != nil {
+		observationCtx = cmd.material.ObservationContext(ctx)
+	}
+	if err := a.prepareProviderCredentials(observationCtx, p); err != nil {
 		discardProviderCredentials(p)
 		return nil, err
 	}
@@ -83,6 +99,7 @@ func (a *Authority) prepareProvider(ctx context.Context, cmd ProviderCommand, bo
 		discardProviderCredentials(p)
 		return nil, err
 	}
+	transferred = true
 	return p, nil
 }
 
@@ -117,5 +134,11 @@ func discardProviderCredentials(p *providerPreparation) {
 	}
 	for _, prepared := range p.credentials {
 		prepared.Discard()
+	}
+}
+
+func (a *Authority) releaseProviderReservation(p *providerPreparation, outcome string) {
+	if p.reservation != nil {
+		a.providers.Generations.Release(string(p.attempt), outcome)
 	}
 }

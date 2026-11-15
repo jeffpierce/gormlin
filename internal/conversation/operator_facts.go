@@ -36,6 +36,35 @@ func AppendOperatorFact(ctx context.Context, conversationID, name string, value 
 	return files.AppendFact(ctx, conversationID, name, value)
 }
 
+// ConfirmOperatorFacts reconciles visibility with durability before resuming a
+// previously accepted plan. Callers re-read its snapshot after confirmation.
+func ConfirmOperatorFacts(ctx context.Context, conversationID string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	files, err := settledFiles()
+	if err != nil {
+		return err
+	}
+	files.mu.Lock()
+	defer files.mu.Unlock()
+	path, id, err := files.path(conversationID)
+	if err != nil {
+		return err
+	}
+	delete(files.open, conversationID)
+	state, err := readTranscriptFile(path, conversationID, id, true)
+	if err != nil {
+		return err
+	}
+	if err := syncTranscript(path); err != nil {
+		return err
+	}
+	delete(files.uncertain, conversationID)
+	files.open[conversationID] = state
+	return nil
+}
+
 // ReadOperatorFacts returns at most limit of the newest lines of one plan/todo
 // fact, oldest first. more reports that older lines exist beyond the limit.
 func ReadOperatorFacts(ctx context.Context, conversationID, name string, limit int) (lines []json.RawMessage, more bool, err error) {

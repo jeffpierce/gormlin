@@ -196,7 +196,7 @@ These are the WARN-level lines the routing code writes. Each carries `receipt=tr
 - **`routing: member cannot run`**: the model picked could not run, for example the account is signed out, a credential is unavailable, or the route is in a rate-limit cooldown. `reason` says which. The send fails, naming the member. (This logs at INFO instead of WARN when the cause is not a dependency problem, or a later member can still be tried.)
 - **`routing: fallback activated`**: a pool set to "try the next member" moved on after a member could not run. Auto does not do this. It also writes a transcript notice.
 - **`routing: pool unusable`** (WARN for DAG tasks, INFO for chat): the send or task was refused before any model was tried, such as a missing pool or an Auto with no member.
-- **`routing: vendor preference unreadable`**: your saved vendor order could not be read, so Auto uses the default order.
+- **`routing: vendor preference unreadable`**: your saved vendor order could not be read, so routing is refused with the cause. No default order is substituted.
 
 Related INFO lines worth knowing: `routing: decision model status` (once whenever Tev1's readiness changes, with the Ollama version and digests), `routing: decision model loaded` (the first decision after a load, with the memory Ollama now holds), `routing: auto leaves out model` and `routing: auto level pick` (why a model was excluded or a vendor won a level), `routing: candidate unpriced` (a model dropped from the price comparison), and `routing: candidate would force compaction` (a model dropped because its window is smaller than the conversation).
 
@@ -205,3 +205,26 @@ Related INFO lines worth knowing: `routing: decision model status` (once wheneve
 - Auto cannot be named as a DAG task's model (`task_pool_auto_chat_only`). See [Work](work.md) for pools in DAG runs.
 - Host-driven turns (child results, job results, wakes) are decided the same way, on their own text.
 - Turning on debug logging is covered in [Troubleshooting](troubleshooting.md). Account setup is in [Accounts](accounts.md). Chat effort and the model menu are in [Chat](chat.md).
+
+## Local endpoint changes and refusals
+
+Each routing operation captures the configured Ollama endpoint and configuration
+revision once. Its status reads, three questions, processor observations and
+control requests stay on that endpoint. Live edits apply to the next operation.
+A Download action likewise keeps its original endpoint through the final digest
+check; Admin identifies that endpoint while it is running. Only one download
+runs at a time, even when the setting changes.
+
+Auto accepts HTTP or HTTPS on localhost or a loopback IP address. It validates
+the actual dial address and refuses redirects to a different scheme, host or
+port. A refusal is reported as `decider_endpoint_refused`; configure the intended
+local Ollama address directly. HTTPS certificate verification remains enabled.
+This does not restrict the shared embedding setting to local addresses: a remote
+embedding URL remains configurable, but Auto cannot use it for decisions.
+
+`decider_configuration_unreadable` means the configuration could not be read.
+No default daemon is contacted after that failure. Decision receipts distinguish
+`decision_config_revision` and `decision_endpoint` from the caller's admission
+revision. Endpoint diagnostics omit URL user information, path and query.
+The account route, payer and model list are captured with the decision settings;
+normal provider admission still checks the selected exact member before running.

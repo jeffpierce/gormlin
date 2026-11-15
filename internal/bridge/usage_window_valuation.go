@@ -30,21 +30,13 @@ type exactUsageAmount struct {
 	scale int
 }
 
-func buildUsageWindowValuation(ctx context.Context, reader seam.UsageReader, valuator seam.UsageValuator, reply seam.UsageSummaryReply) (*seam.UsageWindowValuation, string) {
+func buildUsageWindowValuation(ctx context.Context, valuator seam.UsageValuator, views []seam.UsageAttemptView) (*seam.UsageWindowValuation, string) {
 	if valuator == nil {
 		return nil, "published_pricing_authority_unavailable"
 	}
 	capturedValuator, ok := valuator.(seam.UsageCapturedValuator)
 	if !ok {
 		return nil, "captured_attempt_valuation_unavailable"
-	}
-	windowReader, ok := reader.(seam.UsageWindowAttemptReader)
-	if !ok {
-		return nil, "full_window_usage_reader_unavailable"
-	}
-	views, err := windowReader.AttemptsInWindow(ctx, reply.Filter, reply.WindowStart, reply.WindowEnd, reply.Revision)
-	if err != nil {
-		return nil, "full_window_attempts_unavailable"
 	}
 	out := &seam.UsageWindowValuation{ObservedAt: time.Now().UTC(), Models: []seam.UsageModelValuation{}}
 	values := make(map[seam.OpaqueID]seam.UsageAttemptValuation, len(views))

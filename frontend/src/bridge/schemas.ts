@@ -7,6 +7,7 @@
  */
 import type { CorrelationId } from './wireIds';
 import { SchemaStateChanged } from './generated/stateChanged.gen';
+import { SchemaJobsActions } from './generated/jobs.gen';
 import { SchemaBrowserExtensions } from './generated/browserExtensions.gen';
 export type { OperationId, TraceId, CommandId, ConversationId, HeadId, ModelBindingId, CorrelationId } from './wireIds';
 import { Schema } from './schemaNames';
@@ -30,7 +31,7 @@ import { OnboardingLocalModelsSchema } from './generated/onboardingLocal.gen';
 import { OnboardingWorkspaceSchema } from './generated/onboardingWorkspace.gen';
 import { SchemaConversationWorkspace as CONVERSATION_WORKSPACE } from './generated/conversationWorkspace.gen';
 import { SchemaConversationSelection as CONVERSATION_SELECTION, SchemaAgentRoute as AGENT_ROUTE } from './generated/conversationContinuity.gen'; import { HeartbeatControlSchema } from './generated/heartbeat.gen';
-import { SchemaPalaceIndexControl, SchemaPalaceIndexStart, SchemaPalaceIndexStatus, SchemaPalaceMemoryGet, SchemaPalaceMemoryMutate, SchemaPalaceMemoryQuery, SchemaPalaceSemanticEmbed, SchemaPalaceSemanticSearch } from './generated/palace.gen';
+import { SchemaPalaceIndexControl, SchemaPalaceIndexStart, SchemaPalaceIndexStatus, SchemaPalaceIndexRecovery, SchemaPalaceIndexReplayRecorded, SchemaPalaceMemoryGet, SchemaPalaceMemoryMutate, SchemaPalaceMemoryQuery, SchemaPalaceSemanticEmbed, SchemaPalaceSemanticSearch } from './generated/palace.gen';
 export { Schema, type SchemaValue } from './schemaNames';
 /** Stable errors from the message, bridge and conversation seams (generated from seam.Code). */
 export type ErrorCode = Code;
@@ -106,7 +107,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   SchemaComputerUse,
   Schema.RecoveryPreview, Schema.RecoveryAdopt,
   Schema.RecoveryStop,
-  Schema.JobsList, Schema.JobsStatus, Schema.JobsOutput, Schema.JobsCancel, Schema.JobsArchive, Schema.JobsUnarchive, Schema.JobsDelete, Schema.JobsArchived,
+  Schema.JobsList, Schema.JobsStatus, Schema.JobsOutput, SchemaJobsActions, Schema.JobsCancel, Schema.JobsResolveResources, Schema.JobsArchive, Schema.JobsUnarchive, Schema.JobsDelete, Schema.JobsArchived,
   Schema.UsageSummary,
   Schema.UsageHistory,
   Schema.BillingReport,
@@ -129,8 +130,8 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   CredentialDiscoverySchema, SourceModelsSchema, Schema.NativeFilePick,
   CodexInstallSchema, ClaudeCodeInstallSchema, ClaudeCodeSignInSchema,
   Schema.PalaceDatabases, Schema.PalaceDatabaseCreate, Schema.PalaceRecent, Schema.PalaceSet,
-  SchemaPalaceMemoryQuery, SchemaPalaceMemoryGet, SchemaPalaceMemoryMutate, Schema.PalaceGraphQuery, Schema.PalaceGraphMutate, SchemaPalaceSemanticEmbed, SchemaPalaceSemanticSearch, SchemaPalaceIndexStart, SchemaPalaceIndexStatus, SchemaPalaceIndexControl,
-  Schema.PalaceRecallQuery,
+  SchemaPalaceMemoryQuery, SchemaPalaceMemoryGet, SchemaPalaceMemoryMutate, Schema.PalaceGraphQuery, Schema.PalaceGraphMutate, SchemaPalaceSemanticEmbed, SchemaPalaceSemanticSearch, SchemaPalaceIndexStart, SchemaPalaceIndexStatus, SchemaPalaceIndexControl, SchemaPalaceIndexRecovery, SchemaPalaceIndexReplayRecorded,
+  Schema.PalaceRecallQuery, Schema.PalaceCitationsQuery, Schema.PalaceSimilarityNeighbors, Schema.PalaceSimilarityStats, Schema.PalaceSimilarityTask,
   // Right-click menu clipboard requests and Browser-page outcomes arrive as host events.
   SchemaClipboardRequest, SchemaClipboardOutcome, Schema.ShellContextMenuCommand, Schema.ShellContextMenuNotice,
 ]);

@@ -218,7 +218,9 @@ func (s *FileSink) writeRetentionReceipt(message, decision, cause string, attrs 
 	)
 	record.AddAttrs(attrs...)
 	if err := s.currentHandler().Handle(context.Background(), record); err != nil {
-		s.noteError(fmt.Errorf("diag: write retention receipt %s: %w", message, err))
+		s.noteWriteError(fmt.Errorf("diag: write retention receipt %s: %w", message, err))
+	} else {
+		s.reportWriteRecovery()
 	}
 }
 

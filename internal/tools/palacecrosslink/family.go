@@ -76,7 +76,7 @@ func Definition() tools.ToolDefinition {
 			"an endpoint in a database you did not name is reported out_of_scope, and one whose database was read but whose memory is gone is reported missing. " +
 			"link and unlink name one exact tuple (source_db, source_id, target_db, target_id, relation_type, class), " +
 			"accept the semantic class only, and refuse a same-database edge — same-database relationships belong to palace_graph. " +
-			"command_id is optional; one is minted when it is missing. " +
+			"command_id is optional; one is minted when it is missing. To retry an uncertain result safely, choose and retain your own command_id before the first call, then repeat the exact request with that ID. If a response is lost after an ID was minted by the host, that ID cannot be recovered from the lost response. " +
 			"A stored class is provenance, not a verified claim. Results are bounded summaries with exact database and crosslink-revision provenance, never memory bodies.",
 		InputSchema: []byte(schema),
 	}
@@ -146,9 +146,10 @@ func Handler(queryService seam.PalaceCrosslinkQueryService, mutationService seam
 			// without a receipt to retry against.
 			workCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 			defer cancel()
-			receipt, callErr := mutationService.MutateCrosslink(workCtx, p.mutation())
+			mutation := p.mutation()
+			receipt, callErr := mutationService.MutateCrosslink(workCtx, mutation)
 			if callErr != nil {
-				return tools.ToolResult{}, serviceError(callErr)
+				return tools.ToolResult{}, mutationError(callErr, mutation.CommandID)
 			}
 			return boundedJSON(receiptResult{Receipt: receipt})
 		default:
@@ -206,6 +207,18 @@ func serviceError(err error) error {
 		return &Error{Code: typedPtr.Code, Message: serviceMessage(typedPtr.Message), Cause: err}
 	}
 	return &Error{Code: seam.CodeRouteUnavailable, Message: "Palace crosslink operation failed", Cause: err}
+}
+
+// mutationError preserves the service refusal while returning the exact ID
+// used by the writer, when a response can still be delivered. It does not
+// claim that a cancelled call committed or that a lost response is recoverable.
+func mutationError(err error, commandID string) error {
+	base := serviceError(err).(*Error)
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		base.Message = "The Palace crosslink result was not confirmed"
+	}
+	base.Message = fmt.Sprintf("%s. Command ID: %q. If the outcome is uncertain, retry the exact request with this command_id.", base.Message, commandID)
+	return base
 }
 
 func serviceMessage(message string) string {

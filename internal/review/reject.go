@@ -48,7 +48,7 @@ func (h *Host) reject(ctx context.Context, endpoint seam.SurfaceEndpoint, comman
 	var replay seam.ReviewActionReceipt
 	var replayed bool
 	var rejected Proposal
-	err = h.book.with(func() error {
+	err = h.book.admit(func() error {
 		var e error
 		if replay, replayed, e = h.book.replayLocked(endpoint, command); replayed || e != nil {
 			return e

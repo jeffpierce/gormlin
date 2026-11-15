@@ -27,6 +27,7 @@ type run struct {
 	began     time.Time
 	// observed facts for the completion receipt
 	served, finish, usageSource string
+	usageFinal                  bool
 	reasoningBytes              int
 	n                           int64
 }

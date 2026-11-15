@@ -17,7 +17,7 @@ import (
 const maxAdmissionSweepFiles = 20000
 
 // SettleUnfinishedAdmissions closes every operation that has an admission line
-// but no result line and no committed user message: the process stopped during
+// but no result line: the process stopped during
 // that turn. Each gets a result line with outcome interrupted so the next boot
 // sees it settled. inProcess names operations this process still owns; they
 // are skipped. It returns the operations settled and the transcripts that
@@ -61,7 +61,7 @@ func (f *TranscriptFiles) SettleUnfinishedAdmissions(ctx context.Context, inProc
 }
 
 func (f *TranscriptFiles) settleConversationAdmissions(ctx context.Context, conversationID string, inProcess func(string) bool) (int, error) {
-	results, committed, admissions, err := f.TerminalResults(ctx, conversationID)
+	results, _, admissions, err := f.TerminalResults(ctx, conversationID)
 	if err != nil {
 		return 0, err
 	}
@@ -71,7 +71,7 @@ func (f *TranscriptFiles) settleConversationAdmissions(ctx context.Context, conv
 	}
 	settled := 0
 	for op, adm := range admissions {
-		if closed[op] || committed[op] || inProcess(op) {
+		if closed[op] || (inProcess != nil && inProcess(op)) {
 			continue
 		}
 		payload, err := interruptedResultPayload(conversationID, adm, interruptedStop{})

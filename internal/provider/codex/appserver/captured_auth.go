@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -21,6 +22,8 @@ type CapturedAuthSession struct {
 	state          atomic.Uint32
 	failure        atomic.Pointer[capturedAuthFailure]
 	tokenRefresher atomic.Pointer[capturedTokenRefresher]
+	refreshOnce    sync.Once
+	refreshSlot    chan struct{}
 }
 
 type capturedAuthFailure struct{ cause string }
@@ -46,6 +49,7 @@ type CapturedAuthError struct {
 	Code           int64
 	ProviderStatus string
 	CauseChain     []string
+	requestErr     error // Only context cancellation/deadline identity; never a provider payload.
 }
 
 func (e *CapturedAuthError) Error() string {
@@ -58,6 +62,9 @@ func (e *CapturedAuthError) Error() string {
 	}
 	if cause == "context_compaction_request_rejected" {
 		return fmt.Sprintf("codex app-server refused native context compaction (code %d)", e.Code)
+	}
+	if strings.HasPrefix(cause, "request_") {
+		return fmt.Sprintf("codex request: %s (code %d)", cause, e.Code)
 	}
 	if e.Code != 0 {
 		return fmt.Sprintf("codex auth gate: %s (code %d)", cause, e.Code)
@@ -264,7 +271,7 @@ func (s *CapturedAuthSession) fail(cause string) error {
 
 func validAuthCause(cause string) bool {
 	switch cause {
-	case "invalid", "invalid_home", "home_mismatch", "experimental_api_required", "duplicate_gate", "duplicate_authentication", "closed", "process_closed", "canceled", "invalid_context", "invalid_credentials", "token_expired", "token_shape", "rpc_failure", "login_shape", "account_shape", "account_mismatch", "token_refresh_required", "auth_invalidated", "auth_failed", "method_refused", "request_canceled", "request_rejected", "context_compaction_request_rejected", "not_authenticated", "turn_not_active", "turn_id_mismatch", "interrupt_invalid_request", "refresh_unavailable", "refresh_identity_mismatch", "refresh_response_invalid", "refresh_environment_failed", "refresh_random_failed", "refresh_child_start_failed", "refresh_rpc_failed", "refresh_child_close_failed":
+	case "invalid", "invalid_home", "home_mismatch", "experimental_api_required", "duplicate_gate", "duplicate_authentication", "closed", "process_closed", "canceled", "invalid_context", "invalid_credentials", "token_expired", "token_shape", "rpc_failure", "login_shape", "account_shape", "account_mismatch", "token_refresh_required", "auth_invalidated", "auth_failed", "method_refused", "request_canceled", "request_rejected", "request_capacity_unavailable", "request_protocol_failure", "context_compaction_request_rejected", "not_authenticated", "turn_not_active", "turn_id_mismatch", "interrupt_invalid_request", "refresh_unavailable", "refresh_identity_mismatch", "refresh_response_invalid", "refresh_environment_failed", "refresh_random_failed", "refresh_child_start_failed", "refresh_rpc_failed", "refresh_child_close_failed":
 		return true
 	default:
 		return false

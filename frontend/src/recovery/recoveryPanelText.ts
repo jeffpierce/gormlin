@@ -23,10 +23,10 @@ export function routeDetails(attempt: RecoveryAttemptView): string {
     binding.route_instance_id ? `instance ${binding.route_instance_id}` : '', `mode ${binding.execution_mode}`,
   ].filter(Boolean).join(' · ');
 }
-export function localInput(attempt: RecoveryAttemptView): string {
-  if (!attempt.input_available || attempt.attempted_input === null) return 'Original request not retained by this build';
+export function localInput(attempt: RecoveryAttemptView): { readonly available: boolean; readonly text: string } {
+  if (!attempt.input_available || attempt.attempted_input == null) return { available: false, text: 'Original request not retained by this build' };
   const text = contentText(attempt.attempted_input);
-  return text === '' ? 'Original request was retained without displayable text' : text;
+  return { available: text !== '', text: text === '' ? 'Original request was retained without displayable text' : text };
 }
 export function attemptLabel(attempt: RecoveryAttemptView): string {
   return `${modelSummary(attempt)} · ${shortId(attempt.attempt_operation_id)}`;

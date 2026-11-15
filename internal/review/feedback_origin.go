@@ -30,7 +30,7 @@ func (s *Store) feedbackResourceID(_ context.Context, id seam.DAGWorkerIdentity,
 			if json.Unmarshal([]byte(a.Receipt), &resource) != nil || resource.Delivery.WorkOriginID == "" {
 				continue
 			}
-			if resource.Delivery.OperationID != id.OperationID || resource.Producer.ConversationID != id.Origin.ConversationID ||
+			if (selectedItem == "" && resource.Delivery.OperationID != id.OperationID) || resource.Producer.ConversationID != id.Origin.ConversationID ||
 				(selectedItem != "" && resource.Delivery.WorkOriginID != selectedItem) {
 				continue
 			}
@@ -136,6 +136,19 @@ func (s *Store) qualifyReviewOriginForItem(ctx context.Context, id seam.DAGWorke
 	resource, err := s.readFeedbackResource(ctx, resourceID)
 	if err != nil {
 		return target, "", err
+	}
+	if resource.Delivery.ExecutionState == "interrupted" {
+		return target, "", errors.New("review: interrupted feedback cannot authorize a new publication; request changes again")
+	}
+	if resource.Worktree != nil {
+		target, err = s.qualifyWorktreeFeedback(ctx, resource)
+		if err != nil {
+			return target, "", err
+		}
+		if id.StandingAgentID != target.StandingAgentID || id.Origin.ConversationID != target.Child.ConversationID {
+			return target, "", errors.New("review: worktree feedback caller differs from its retained conversation")
+		}
+		return qualifyFeedbackAcceptance(ctx, s, id, selectedItem, resource, target)
 	}
 	root := resource.RootIdentity
 	if root.Origin.Kind != "work" || root.Origin.Work == nil || root.Origin.Work.Producer.Kind != "dag.run" {

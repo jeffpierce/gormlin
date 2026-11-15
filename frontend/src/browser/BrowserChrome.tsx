@@ -23,7 +23,8 @@ import { useBrowserChromeKeys } from './useBrowserChromeKeys';
 import { buildSuggestions } from './browserChromeSuggestions';
 import { buildTabItems } from './browserTabItems';
 import { BrowserNewTabButtons } from './BrowserNewTabButtons';
-import { BrowserSecureBadge, BrowserSecureNotice, BrowserSecureStatusLine } from './BrowserSecureStatusLine';
+import { BrowserSecureBadge } from './BrowserSecureStatusLine';
+import { BrowserPersistenceStatus } from './BrowserPersistenceStatus';
 import { reportFocusAfterSubmit } from './browserFocusReceipt';
 import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 import type { BrowserChromeProps } from './BrowserChromeProps';
@@ -33,7 +34,7 @@ export type { BrowserChromeProps };
 function isHTTPS(url?: string): boolean { return url?.startsWith('https://') === true; }
 
 export function BrowserChrome({
-  state, draft, onDraftChange, onEditingChange, onSubmit, onAction, navigationDisabled, navigationBusy, busyActions, onAsk,
+  state, draft, onDraftChange, onEditingChange, onSubmit, onAction, navigationDisabled, dismissDisabled, navigationBusy, busyActions, onAsk,
   askTargets = [], askTargetId = null, answer, trailCollapsed, trailWidth, trailMaxWidth, onToggleTrail, onTrailWidthChange,
   onTrailWidthCommit, searchURLPrefix,
 }: BrowserChromeProps): ReactElement {
@@ -91,7 +92,8 @@ export function BrowserChrome({
   const dispatchNavigation = (action: BrowserControlAction, url?: string, options?: BrowserControlOptions): void => {
     // A new tab acts on no tab: it goes to the host, which creates it or says why not.
     const human = state.input_owner.state === 'human', targeted = state.target_id !== null && state.generation !== null;
-    if (navigationDisabled && !((action === 'new_tab' || action === 'new_secure_tab') && human && targeted)) {
+    const recoverTab = action === 'switch_tab' && state.close == null && human && targeted && state.tabs.some((tab) => tab.id === options?.tab_id);
+    if (navigationDisabled && !(((action === 'new_tab' || action === 'new_secure_tab') && human && targeted) || recoverTab)) {
       setNotice(!human ? 'Browser input is unavailable until human ownership is observed.' : `Browser is not attached${state.reason ? `: ${state.reason}` : ''}.`);
       return;
     }
@@ -111,7 +113,7 @@ export function BrowserChrome({
     if (command === 'open new tab' || command === 'new tab') { dispatchNavigation('new_tab', 'about:blank'); return true; }
     if (command === 'new secure tab' || command === 'open new secure tab') { dispatchNavigation('new_secure_tab', 'about:blank'); return true; }
     if (command === 'reopen closed tab') { dispatchNavigation('reopen_closed_tab'); return true; }
-    if (command === 'pin current tab' || command === 'unpin current tab') { const tab = state.tabs.find((candidate) => candidate.id === state.active_tab_id); if (tab) { onAction('set_tab_pinned', undefined, { tab_id: tab.id, pinned: !tab.pinned }); return true; } }
+    if (command === 'pin current tab' || command === 'unpin current tab') { const tab = state.tabs.find((candidate) => candidate.id === state.active_tab_id); if (tab) { onAction('set_tab_pinned', undefined, { tab_id: tab.id, pinned: command === 'pin current tab' }); return true; } }
     return false;
   };
   const matchingTargets = askTargets.filter((target) => {
@@ -148,7 +150,7 @@ export function BrowserChrome({
   useBrowserShortcuts({ state, navigationDisabled, onAction, ...panelHandlers });
   useBrowserShortcutReceipts(state, panelHandlers);
   const closeFind = (): void => { setFindOpen(false); onAction('stop_find'); };
-  useEffect(() => { setFindOpen(false); setTabMenu(null); }, [state.active_tab_id]);
+  useEffect(() => { setFindOpen(false); setTabMenu(null); }, [state.active_tab_id, state.observation?.document_revision]);
   const moveSuggestion = (direction: 1 | -1): void => {
     const enabled = suggestions.map((suggestion, index) => suggestion.disabled ? -1 : index).filter((index) => index >= 0);
     if (enabled.length === 0) return;
@@ -273,8 +275,7 @@ export function BrowserChrome({
         <WebMCPSiteTools open={panels.open === 'site_tools'} onOpenChange={(next) => (next ? panels.show('site_tools') : panels.hide('site_tools'))} />
         <BrowserCommandMenu state={state} nativeLoading={nativeLoading} onBookmarks={() => panels.show('bookmarks')} onSitePermissions={() => panels.show('site_rules')} onNavigate={dispatchNavigation} onAction={onAction} />
         </form>
-        {activeSecure && <BrowserSecureStatusLine secure={state.secure} />}
-        <BrowserSecureNotice secure={state.secure} />
+        <BrowserPersistenceStatus state={state} activeSecure={activeSecure} busyActions={busyActions} onAction={onAction} />
         {suggestionOpen && <div ref={popupRef} className="browser-one-field__popup" data-browser-overlay="suggestions" data-browser-overlay-rect="suggestions" onBlur={handleFocusBoundaryBlur}>
         <BrowserOneFieldSuggestions
           id={listboxId}
@@ -286,7 +287,7 @@ export function BrowserChrome({
           onRetryHistory={() => { retryFocus.current = true; onAction('retry_history'); }}
           onActivate={activate} />
         </div>}{notice !== '' && <div className="browser-chrome__mode-notice" role="status">{notice}</div>}
-        <BrowserPageAccess prompts={state.page_permissions ?? []} popups={state.popups ?? []} rules={state.page_permission_rules ?? []} rulesOpen={siteRulesOpen} onRulesClose={() => panels.hide('site_rules')} activeTabId={state.active_tab_id} disabled={navigationDisabled} onAction={onAction} />
+        <BrowserPageAccess prompts={state.page_permissions ?? []} popups={state.popups ?? []} rules={state.page_permission_rules ?? []} rulesOpen={siteRulesOpen} onRulesClose={() => panels.hide('site_rules')} activeTabId={state.active_tab_id} disabled={navigationDisabled} dismissDisabled={dismissDisabled} onAction={onAction} />
         {bookmarksOpen && <BrowserBookmarks bookmarks={state.bookmarks} disabled={navigationDisabled} onClose={() => panels.hide('bookmarks')} onAction={(action, url, options) => (action === 'navigate' ? dispatchNavigation(action, url, options) : onAction(action, url, options))} />}
         {findOpen && <BrowserFindBar find={state.find ?? null} focusRequest={findFocus} disabled={navigationDisabled} onAction={onAction} onClose={closeFind} />}
         {tabMenu !== null && state.tabs.some((tab) => tab.id === tabMenu.tabId) && <BrowserTabMenu anchor={tabMenu} tab={state.tabs.find((tab) => tab.id === tabMenu.tabId)!} openTabs={state.tabs.length} disabled={navigationDisabled} onAction={onAction} onClose={() => setTabMenu(null)} />}

@@ -93,6 +93,8 @@ func (a *Authority) prepareControl(_ context.Context, cmd seam.ConfigApplyComman
 		return p, nil
 	}
 	next.Revision++
+	next.Source = cmd.Source
+	next.palaceProfilesEdit = cmd.Patch.PalaceProfiles != nil
 	p.next = &next
 	p.facesBefore = facesBefore
 	result := next.Revision
@@ -129,7 +131,7 @@ func (a *Authority) applyPreparedControl(ctx context.Context, p *PreparedControl
 
 // applyPreparedControlLocked is applyPreparedControl for a caller that already
 // holds writeMu (the provider command apply).
-func (a *Authority) applyPreparedControlLocked(ctx context.Context, p *PreparedControlChange, final *Snapshot) (seam.ConfigApplyReceipt, error) {
+func (a *Authority) applyPreparedControlLocked(ctx context.Context, p *PreparedControlChange, final *Snapshot, joined ...map[string]any) (seam.ConfigApplyReceipt, error) {
 	fresh, err := a.prepareControl(ctx, cloneControlCommand(p.command))
 	if err != nil {
 		return seam.ConfigApplyReceipt{}, err
@@ -138,12 +140,16 @@ func (a *Authority) applyPreparedControlLocked(ctx context.Context, p *PreparedC
 		if fresh.next == nil || final.Revision != fresh.next.Revision || final.Config.BootstrapFileDigest != fresh.next.Config.BootstrapFileDigest {
 			return seam.ConfigApplyReceipt{}, configError(seam.CodeConfigConflict, "joined_control_snapshot", "The joined settings snapshot does not match its prepared action.")
 		}
+		if fresh.receipt.Outcome != "applied" || fresh.receipt.ResultingRevision == nil || *fresh.receipt.ResultingRevision != final.Revision {
+			return seam.ConfigApplyReceipt{}, configError(seam.CodeConfigConflict, "joined_control_receipt", "The joined settings receipt does not match provider publication.")
+		}
 		joined := cloneSnapshot(*final)
 		joined.Config.BootstrapFileLayer = cloneFileLayer(fresh.next.Config.BootstrapFileLayer)
+		joined.palaceProfilesEdit = fresh.next.palaceProfilesEdit
 		fresh.next = &joined
 	}
 	if fresh.next != nil {
-		if err := a.publishLocked(*fresh.next, p.command.Source); err != nil {
+		if err := a.publishLocked(*fresh.next, p.command.Source, joined...); err != nil {
 			return seam.ConfigApplyReceipt{}, err
 		}
 	}

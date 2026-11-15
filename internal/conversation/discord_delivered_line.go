@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -27,27 +28,46 @@ type discordDeliveredLine struct {
 	RemoteMessageIDs []string      `json:"remote_message_ids"`
 	// What the delivery history shows of this delivery after a restart. Lines
 	// written before these fields existed carry none of them.
-	EndpointID      seam.OpaqueID `json:"endpoint_id,omitempty"`
-	FrameID         seam.OpaqueID `json:"frame_id,omitempty"`
-	AttemptID       seam.OpaqueID `json:"attempt_id,omitempty"`
-	OperatorID      string        `json:"operator_id,omitempty"`
-	Sequence        int64         `json:"sequence,omitempty"`
-	ProjectionRev   int64         `json:"projection_revision,omitempty"`
-	ThroughSequence int64         `json:"through_sequence,omitempty"`
-	BindingRev      int64         `json:"binding_revision,omitempty"`
-	ConfigRev       int64         `json:"config_revision,omitempty"`
+	EndpointID             seam.OpaqueID `json:"endpoint_id,omitempty"`
+	FrameID                seam.OpaqueID `json:"frame_id,omitempty"`
+	AttemptID              seam.OpaqueID `json:"attempt_id,omitempty"`
+	OperatorID             string        `json:"operator_id,omitempty"`
+	Sequence               int64         `json:"sequence,omitempty"`
+	ProjectionRev          int64         `json:"projection_revision,omitempty"`
+	ThroughSequence        int64         `json:"through_sequence,omitempty"`
+	BindingRev             int64         `json:"binding_revision,omitempty"`
+	ConfigRev              int64         `json:"config_revision,omitempty"`
+	ObservedConfigRevision int64         `json:"observed_config_revision,omitempty"`
+	CredentialGeneration   int64         `json:"credential_generation,omitempty"`
+	CursorStartSequence    int64         `json:"cursor_start_sequence,omitempty"`
+	CursorStartKnown       bool          `json:"cursor_start_known,omitempty"`
+	NextAttemptAt          time.Time     `json:"next_attempt_at,omitempty"`
+	FinalProjection        bool          `json:"final_projection,omitempty"`
 }
 
 // appendDiscordDeliveredLine appends the transcript line that records a
 // delivered Discord reply with its remote message ids. It is durable when it
 // returns.
-func appendDiscordDeliveredLine(delivery seam.DiscordDelivery, remoteMessageIDs []string) error {
+func appendDiscordDeliveredLine(delivery seam.DiscordDelivery, remoteMessageIDs []string, cursorStart int64, cursorStartKnown bool, final ...bool) error {
+	return appendDiscordDeliveredLineContext(context.Background(), delivery, remoteMessageIDs, cursorStart, cursorStartKnown, final...)
+}
+
+func appendDiscordDeliveredLineContext(ctx context.Context, delivery seam.DiscordDelivery, remoteMessageIDs []string, cursorStart int64, cursorStartKnown bool, final ...bool) error {
+	ctx = context.WithoutCancel(ctx)
 	files, err := settledFiles()
 	if err != nil {
 		return fmt.Errorf("conversation: record delivered Discord reply %s: %w", delivery.DeliveryID, err)
 	}
-	line := newDiscordDeliveredLine(delivery, remoteMessageIDs)
-	if err := files.AppendFact(context.Background(), string(delivery.ConversationID), factDiscordDelivered, line); err != nil {
+	line := newDiscordDeliveredLine(delivery, remoteMessageIDs, cursorStart, cursorStartKnown, final...)
+	if err := files.AppendFact(ctx, string(delivery.ConversationID), factDiscordDelivered, line); err != nil {
+		if confirmed, reconcileErr := reconcileTranscriptFact(ctx, string(delivery.ConversationID), factDiscordDelivered, line, err, files); confirmed && reconcileErr == nil {
+			notifyActivityContext(ctx, string(delivery.ConversationID))
+			slog.Warn("discord delivered line append reconciled", "module", "conversation", "receipt", true, "delivery_id", delivery.DeliveryID,
+				"conversation_id", delivery.ConversationID, "remote_message_count", len(remoteMessageIDs))
+			return nil
+		} else if reconcileErr != nil {
+			return errors.Join(fmt.Errorf("conversation: record delivered Discord reply %s: %w", delivery.DeliveryID, err), reconcileErr)
+		}
 		return fmt.Errorf("conversation: record delivered Discord reply %s: %w", delivery.DeliveryID, err)
 	}
 	slog.Debug("discord delivered line appended", "module", "conversation", "delivery_id", delivery.DeliveryID,
@@ -55,13 +75,15 @@ func appendDiscordDeliveredLine(delivery seam.DiscordDelivery, remoteMessageIDs 
 	return nil
 }
 
-func newDiscordDeliveredLine(delivery seam.DiscordDelivery, remoteMessageIDs []string) discordDeliveredLine {
+func newDiscordDeliveredLine(delivery seam.DiscordDelivery, remoteMessageIDs []string, cursorStart int64, cursorStartKnown bool, final ...bool) discordDeliveredLine {
 	return discordDeliveredLine{DeliveryID: delivery.DeliveryID, OperationID: delivery.OperationID, AttachmentID: delivery.AttachmentID,
 		IntegrationID: delivery.Destination.IntegrationID, BotID: delivery.Destination.BotID, DMChannelID: delivery.Destination.DMChannelID,
 		RemoteMessageIDs: append([]string{}, remoteMessageIDs...), EndpointID: delivery.EndpointID, FrameID: delivery.FrameID,
 		AttemptID: delivery.AttemptID, OperatorID: delivery.Destination.OperatorID, Sequence: delivery.Sequence,
 		ProjectionRev: delivery.ProjectionRev, ThroughSequence: delivery.ThroughSequence,
-		BindingRev: delivery.Destination.BindingRev, ConfigRev: delivery.Destination.ConfigRev}
+		BindingRev: delivery.Destination.BindingRev, ConfigRev: delivery.Destination.ConfigRev,
+		ObservedConfigRevision: delivery.ObservedConfigRevision, CredentialGeneration: delivery.CredentialGeneration,
+		CursorStartSequence: cursorStart, CursorStartKnown: cursorStartKnown, NextAttemptAt: delivery.NextAttemptAt, FinalProjection: len(final) > 0 && final[0]}
 }
 
 // Discord facts found while a transcript file loads wait here: the load runs

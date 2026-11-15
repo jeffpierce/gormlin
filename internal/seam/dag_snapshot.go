@@ -83,6 +83,7 @@ type DAGRunSnapshot struct {
 	DAGRunSummary
 	Workspace         *DAGRunWorkspace      `json:"workspace,omitempty"`
 	LogExport         *DAGLogExportReceipt  `json:"log_export,omitempty"`
+	LogExportIssue    string                `json:"log_export_issue,omitempty"`
 	DefinitionDigest  string                `json:"definition_digest"`
 	ParentBinding     WorkBindingIntent     `json:"parent_binding"`
 	ParentRouteModel  *RouteModelCoordinate `json:"parent_route_model,omitempty"`

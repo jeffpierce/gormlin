@@ -17,13 +17,14 @@ func (a *Authority) startRoute(_ context.Context, o RouteObservation) (int64, er
 		sc = &routeScope{route: o.Route, revision: o.ConfigurationRevision}
 		m.route[key] = sc
 	}
-	sc.seq = m.next()
+	sequence := m.next()
+	sc.seq, sc.listingSeq = sequence, sequence
 	o.Models = nil
 	sc.latest = clone(&o)
-	return sc.seq, nil
+	return sequence, nil
 }
 
-func (a *Authority) finishRoute(_ context.Context, sequence int64, o RouteObservation, models []byte) error {
+func (a *Authority) finishRoute(_ context.Context, sequence int64, o *RouteObservation, models []byte) error {
 	m := &a.mem
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -31,25 +32,36 @@ func (a *Authority) finishRoute(_ context.Context, sequence int64, o RouteObserv
 	if sc == nil {
 		return &Error{Cause: "observation_missing"}
 	}
-	if sc.seq != sequence {
-		a.log.Info("route model discovery result superseded", "module", string(seam.ModuleModelDiscovery), "observation_id", o.ID, "outcome", o.Outcome, "latest_sequence", sc.seq, "sequence", sequence)
-		return nil
+	if sc.listingSeq != sequence {
+		a.log.Info("route model discovery result superseded", "module", string(seam.ModuleModelDiscovery),
+			"observation_id", o.ID, "outcome", o.Outcome, "latest_sequence", sc.seq,
+			"listing_sequence", sc.listingSeq, "sequence", sequence)
+		return &Error{Cause: "listing_superseded"}
 	}
 	var inventory []seam.ProviderModel
 	if o.Outcome == Success {
 		if err := json.Unmarshal(models, &inventory); err != nil {
 			return &Error{Cause: "stored_inventory_invalid"}
 		}
-	}
-	o.Models = nil
-	sc.latest = clone(&o)
-	if o.Outcome == Success {
-		success := clone(&o)
-		success.Models = inventory
-		if success.Models == nil {
-			success.Models = []seam.ProviderModel{}
+		if err := applyModelAvailabilityMarks(&inventory, sc.marks, o.Route, o.ConfigurationRevision, o.CredentialGeneration); err != nil {
+			return err
 		}
-		sc.success, sc.successSeq = success, sequence
+		encoded, err := validateModels(seam.ProviderModelList{Models: inventory, ProviderRequestID: o.ProviderRequestID})
+		if err != nil || json.Unmarshal(encoded, &inventory) != nil {
+			return &Error{Cause: "stored_inventory_invalid"}
+		}
+		if inventory == nil {
+			inventory = []seam.ProviderModel{}
+		}
+		o.Models, o.ModelCount = inventory, len(inventory)
+	}
+	if sc.seq == sequence {
+		latest := clone(*o)
+		latest.Models = nil
+		sc.latest = &latest
+	}
+	if o.Outcome == Success {
+		sc.success, sc.successSeq = clone(o), sequence
 	}
 	return nil
 }

@@ -148,23 +148,24 @@ func similarityScanAdmits(score float64, pol SimilarityPolicy) bool {
 // similarityCosine computes dot(a, b) / (norm(a) * norm(b)). aNorm is
 // pre-computed for the source vector so the O(n^2) scan pays for it once per
 // source rather than once per pair.
-func similarityCosine(a, b []float32, aNorm float32) float64 {
+func similarityCosine(a, b []float32, aNorm float64) float64 {
 	bNorm := similarityL2Norm(b)
 	if bNorm == 0 {
 		return 0
 	}
-	var dot float32
+	var dot float64
 	for i := range a {
-		dot += a[i] * b[i]
+		dot += float64(a[i]) * float64(b[i])
 	}
-	return float64(dot) / float64(aNorm*bNorm)
+	return dot / (aNorm * bNorm)
 }
 
 // similarityL2Norm returns the Euclidean norm of a vector.
-func similarityL2Norm(v []float32) float32 {
-	var sum float32
+func similarityL2Norm(v []float32) float64 {
+	var sum float64
 	for _, x := range v {
-		sum += x * x
+		value := float64(x)
+		sum += value * value
 	}
-	return float32(math.Sqrt(float64(sum)))
+	return math.Sqrt(sum)
 }

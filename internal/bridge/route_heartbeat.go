@@ -24,7 +24,7 @@ func (r *Router) routeHeartbeat(env Envelope, deps Deps, log *slog.Logger) {
 	if env.Kind == KindCommand {
 		lane = seam.LaneCommand
 	}
-	ok, rejected := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rejected := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		body, err := heartbeatRequest(ctx, env, deps)

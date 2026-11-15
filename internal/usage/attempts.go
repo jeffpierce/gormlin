@@ -11,21 +11,28 @@ import (
 // AttemptsByID reads the already-normalized per-attempt accounting projection.
 // Unrequested and unresolved IDs are simply absent.
 func (s *Store) AttemptsByID(ctx context.Context, ids []seam.OpaqueID) ([]seam.UsageAttemptView, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// One read lock captures the requested membership atomically without
+	// cloning or scanning unrelated account history.
+	s.attempts.mu.RLock()
+	defer s.attempts.mu.RUnlock()
 	seen := make(map[seam.OpaqueID]struct{}, len(ids))
 	result := make([]seam.UsageAttemptView, 0, len(ids))
 	for _, id := range ids {
-		if id == "" {
-			continue
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-		if _, ok := seen[id]; ok {
+		if _, duplicate := seen[id]; id == "" || duplicate {
 			continue
 		}
 		seen[id] = struct{}{}
-		if st, ok := s.attempts.get(id); ok {
-			result = append(result, st.view)
+		if st, ok := s.attempts.attempts[id]; ok {
+			result = append(result, cloneUsageData(st.view))
 		}
 	}
-	return result, nil
+	return result, ctx.Err()
 }
 
 // AttemptsByOperation returns every attempt this process holds for exactly one

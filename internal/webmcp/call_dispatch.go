@@ -2,13 +2,10 @@ package webmcp
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-const cancelPostTimeout = 5 * time.Second
 
 // dispatch posts the call, waits for its end and builds the call's audit block.
 func (s *Service) dispatch(ctx context.Context, c *call, consent consentResult, started time.Time) (CallResult, error) {
@@ -16,23 +13,33 @@ func (s *Service) dispatch(ctx context.Context, c *call, consent consentResult, 
 	s.setPhase(c, phaseExecuting)
 	w := &waitState{remaining: executeWait}
 	postStart := time.Now()
-	werr := s.post(ctx, c, c.context, seam.WebMCPHostExecute{
+	c.deadline = postStart.Add(executeWait)
+	// Publish uncertainty before entering the port: Stop must not snapshot a
+	// false no-effect claim while native dispatch is running.
+	c.delivery = seam.WebMCPDeliveryUncertain
+	s.progress(c)
+	delivery, receipt, werr := s.postBody(c.postCtx, c, p.context, seam.WebMCPHostExecute{
 		Type: seam.WebMCPMsgExecute, CallID: c.id, Name: p.tool.tool.Name, Input: p.input})
-	if werr != nil && ctx.Err() != nil {
-		werr = fail(seam.CodeWebMCPCancelled, seam.WebMCPCauseOperationCancelled, "")
-	}
+	c.delivery, c.executePost = delivery, receipt
+	s.progress(c)
 	s.log.Info("webmcp.call.dispatched", "receipt", true, "operation_id", c.caller.OperationID, "call_id", c.id,
-		"post_ms", time.Since(postStart).Milliseconds(), "posted", werr == nil)
+		"post_ms", time.Since(postStart).Milliseconds(), "delivery", delivery, "effect_uncertain", delivery != seam.WebMCPDeliveryNotStarted)
 	var res awaitResult
-	if werr == nil {
+	if werr == nil || delivery == seam.WebMCPDeliveryUncertain {
+		w.remaining = time.Until(c.deadline)
+		if w.remaining < time.Millisecond {
+			w.remaining = time.Millisecond
+		}
 		w.startExec()
 		res, werr = s.await(ctx, c, w)
+		c.deadline = w.retirementDeadline()
 		w.stopTimers()
 		s.closeOpenInteraction(c, w)
+	} else if ctx.Err() != nil {
+		werr = fail(seam.CodeWebMCPCancelled, seam.WebMCPCauseOperationCancelled, "")
 	}
-
 	ia := w.stats
-	var out CallResult
+	out := CallResult{Delivery: c.delivery}
 	var pageErrName string
 	resultBytes := 0
 	audit := seam.WebMCPError{}
@@ -60,6 +67,9 @@ func (s *Service) dispatch(ctx context.Context, c *call, consent consentResult, 
 	}
 	if werr != nil {
 		f := failure(c, &consent, werr, ia, started)
+		if c.prepared.progress != nil {
+			c.prepared.progress(f.Audit)
+		}
 		s.logSettled(c, f.Audit, resultBytes, "")
 		return CallResult{}, f
 	}
@@ -68,6 +78,9 @@ func (s *Service) dispatch(ctx context.Context, c *call, consent consentResult, 
 		auditErr = &audit
 	}
 	out.Audit = auditFor(c, &consent, out.Outcome, auditErr, ia, started)
+	if c.prepared.progress != nil {
+		c.prepared.progress(out.Audit)
+	}
 	s.logSettled(c, out.Audit, resultBytes, pageErrName)
 	return out, nil
 }
@@ -75,57 +88,9 @@ func (s *Service) dispatch(ctx context.Context, c *call, consent consentResult, 
 // logSettled is the receipt for how a dispatched call ended.
 func (s *Service) logSettled(c *call, a Audit, resultBytes int, pageErrName string) {
 	s.log.Info("webmcp.call.settled", "receipt", true, "operation_id", c.caller.OperationID, "call_id", c.id,
+		"delivery", a.Delivery, "effect_uncertain", a.EffectUncertain, "settlement_observed", a.SettlementObserved,
 		"origin", a.Origin, "tool", a.Tool, "outcome", string(a.Outcome), "code", string(a.Code), "cause", a.Cause,
 		"consent_decision", string(a.Consent.Decision), "consent_source", string(a.Consent.Source),
 		"elapsed_ms", a.ElapsedMS, "result_bytes", resultBytes,
 		"interactions", a.Interactions.Count, "declined", a.Interactions.Declined, "page_error_name", pageErrName)
-}
-
-// post sends one host-to-page body to target. Post failures map to the codes
-// the contract names.
-func (s *Service) post(ctx context.Context, c *call, target seam.BrowserReadContext, body any) *seam.WebMCPError {
-	raw, err := marshalPlain(body)
-	if err != nil {
-		s.log.Error("webmcp.post.encode_failed", "call_id", c.id, "cause", err.Error())
-		return fail(seam.CodeWebMCPUnavailable, seam.WebMCPCausePostFailed+seam.WebMCPPostInvalidRequest, "")
-	}
-	if units(string(raw)) > seam.WebMCPMaxHostBodyUnits {
-		return fail(seam.CodeWebMCPUnavailable, seam.WebMCPCausePostFailed+seam.WebMCPPostBodyTooLarge, "")
-	}
-	err = s.cfg.Pages.Post(ctx, c.handle, target, c.id, string(raw))
-	if err == nil {
-		return nil
-	}
-	var pe *seam.WebMCPPostError
-	if !errors.As(err, &pe) {
-		s.log.Error("webmcp.post.failed", "call_id", c.id, "cause", "port returned a non-post error: "+err.Error())
-		return fail(seam.CodeWebMCPUnavailable, seam.WebMCPCausePostFailed+seam.WebMCPPostUnavailable, "")
-	}
-	postLog := s.log.Warn
-	if pe.Code == seam.WebMCPPostRendererGone || pe.Code == seam.WebMCPPostClosed {
-		// The tab or renderer went away under the call: normal lifecycle, reported to the caller.
-		postLog = s.log.Info
-	}
-	postLog("webmcp.post.failed", "receipt", pe.Code == seam.WebMCPPostRendererGone || pe.Code == seam.WebMCPPostClosed,
-		"call_id", c.id, "handle", c.handle, "context_id", target.ContextID, "cause", pe.Code, "effect", "call_failed")
-	switch pe.Code {
-	case seam.WebMCPPostRendererGone:
-		return fail(seam.CodeWebMCPContextGone, seam.WebMCPCauseRendererGone, "")
-	case seam.WebMCPPostClosed:
-		return fail(seam.CodeWebMCPContextGone, seam.WebMCPCauseTabClosed, "")
-	}
-	return fail(seam.CodeWebMCPUnavailable, seam.WebMCPCausePostFailed+cleanName(pe.Code, 32), "")
-}
-
-// cancelPage tells the page to abort the call. It is best effort and says so in
-// the log when it fails: the call is already over on the host.
-func (s *Service) cancelPage(c *call, cause string) {
-	s.mu.Lock()
-	target := c.context
-	s.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), cancelPostTimeout)
-	defer cancel()
-	if werr := s.post(ctx, c, target, seam.WebMCPHostCancel{Type: seam.WebMCPMsgCancel, CallID: c.id, Cause: cause}); werr != nil {
-		s.log.Warn("webmcp.call.cancel_unsent", "effect", "page_may_keep_running_the_call", "call_id", c.id, "cause", werr.Cause)
-	}
 }

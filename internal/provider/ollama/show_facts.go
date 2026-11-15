@@ -48,10 +48,9 @@ func (s showWire) facts() dispatchFacts {
 	if s.Details.ContextLength != nil && *s.Details.ContextLength > 0 {
 		f.trainedContext = *s.Details.ContextLength
 	}
-	for key, raw := range s.ModelInfo {
-		if key != "context_length" && !strings.HasSuffix(key, ".context_length") {
-			continue
-		}
+	// Use the same architecture precedence as the KV facts. Ambiguous suffixes
+	// cannot replace the details fallback with an arbitrary map-iteration value.
+	if raw, ok := modelInfoValue(s.ModelInfo, "context_length"); ok {
 		var value int64
 		if json.Unmarshal(raw, &value) == nil && value > 0 {
 			f.trainedContext = value

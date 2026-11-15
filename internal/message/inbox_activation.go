@@ -45,6 +45,9 @@ func (a *Authority) ResumeInbox(coord seam.AttachmentCoordinate) {
 
 func (a *Authority) resumeInbox(ctx context.Context, coord seam.AttachmentCoordinate) (returnedErr error) {
 	a.rememberInboxOwner(coord)
+	if handled, err := a.reconcilePendingInboxStart(ctx, coord); handled || err != nil {
+		return err
+	}
 	a.mu.Lock()
 	if a.closing {
 		a.mu.Unlock()

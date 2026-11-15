@@ -2,7 +2,6 @@ package providerhost
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/url"
 	"time"
@@ -20,10 +19,17 @@ const probeTimeout = 90 * time.Second
 // account. It runs through the account's active route lease (so it uses the
 // stored key and the exact route generation), writes what it observed into the
 // route settings as an ordinary provider command, and reports every step.
-// Nothing runs this on its own: it costs one tiny billed chat.
+// Nothing runs this on its own. Each chat, including the parameter retry, is accounted.
 func (a *AccountAdmin) planProbe(ctx context.Context, snapshot config.Snapshot, state config.ProviderState,
-	request seam.ProviderAccountUpdate, endpoint seam.SurfaceEndpoint, base accountUpdatePlan) (accountUpdatePlan, error) {
+	request seam.ProviderAccountUpdate, endpoint seam.SurfaceEndpoint, base accountUpdatePlan, observations ...*accountProbeObservation) (accountUpdatePlan, error) {
 	plan := base
+	observation := &accountProbeObservation{}
+	if len(observations) > 0 && observations[0] != nil {
+		observation = observations[0]
+	}
+	if observation.executed {
+		return a.planObservedProbe(ctx, snapshot, state, request, endpoint, plan, observation)
+	}
 	routeIndex := -1
 	for i, route := range state.Desired.Routes {
 		if route.AccountID == request.AccountID && route.TypeID == providerconfig.RouteTypeOpenAICompatHTTP {
@@ -60,26 +66,45 @@ func (a *AccountAdmin) planProbe(ctx context.Context, snapshot config.Snapshot, 
 	if !ok {
 		return plan, accountError(seam.CodeCredentialUnavailable, "account_probe_credential_unavailable")
 	}
+	accounting, err := a.probeUsage(snapshot, route, request, cred)
+	if err != nil {
+		return plan, err
+	}
 	host := ""
 	if u, perr := url.Parse(settings.BaseURL); perr == nil {
 		host = u.Hostname()
 	}
 	a.log.Info("openai-compat probe started", "module", "providerhost", "receipt", true, "command_id", request.CommandID,
-		"account_id", request.AccountID, "route_instance_id", route.ID, "host", host, "host_kind", settings.HostKind,
+		"account_id", request.AccountID, "route_instance_id", route.ID, "billing_lane_id", accounting.Attribution.Metadata.BillingLaneID, "credential_source", accounting.Attribution.CredentialSource,
+		"config_revision", snapshot.Revision, "generation", resolved.RouteGeneration, "host", host, "host_kind", settings.HostKind,
 		"model", request.Model, "dialect_before", compatdialectSummary(settings.Dialect))
 	client := &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
 	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	result, perr := compatinfo.Probe(pctx, client, settings, cred, request.Model)
-	if perr != nil {
-		cause := compatinfo.Cause(perr)
-		a.log.Info("openai-compat probe failed", "module", "providerhost", "receipt", true, "command_id", request.CommandID,
-			"account_id", request.AccountID, "host", host, "cause", cause, "steps", len(result.Steps))
-		return plan, accountErrorMessage(seam.CodeProviderRejected, "account_probe_failed", probeFailureMessage(result.Steps, cause))
+	report := &seam.CompatProbeReport{Host: host, Model: request.Model,
+		SaveState: "running", CommandID: request.CommandID, AccountID: request.AccountID,
+		RouteID: route.ID, BillingLaneID: accounting.Attribution.Metadata.BillingLaneID, ObservedRevision: snapshot.Revision,
+		ObservedGeneration: resolved.RouteGeneration, ObservedAt: time.Now().UTC().Format(time.RFC3339),
+		Steps: []seam.CompatProbeStep{}, Attempts: []seam.CompatProbeAttempt{}, Dialect: []seam.CompatDialectView{}}
+	observation.report, observation.route, observation.settings = report, route, settings
+	observation.billingLaneID = report.BillingLaneID
+	a.retainProbeOutcome(report)
+	accounting.Progress = func(attempt seam.CompatProbeAttempt) { a.probeAttemptProgress(report, attempt) }
+	result, perr := compatinfo.Probe(pctx, client, settings, cred, request.Model, accounting)
+	if pctx.Err() != nil {
+		perr = pctx.Err()
 	}
-	report := &seam.CompatProbeReport{Host: host, Model: request.Model, ModelCount: result.ModelCount}
+	report.ModelCount, report.Complete, report.StepsSucceeded = result.ModelCount, perr == nil, result.StepsSucceeded
+	report.Attempts = cloneProbeAttempts(result.Attempts)
+	observation.executed = true
+	observation.observed = result.Dialect
+	for _, ref := range state.Desired.Credentials {
+		if ref.ID == route.CredentialID {
+			observation.sourceID = ref.SourceID
+		}
+	}
 	for _, s := range result.Steps {
 		report.Steps = append(report.Steps, seam.CompatProbeStep{Name: s.Name, OK: s.OK, Cause: s.Cause, DurationMS: s.DurationMS})
 	}
@@ -100,26 +125,20 @@ func (a *AccountAdmin) planProbe(ctx context.Context, snapshot config.Snapshot, 
 			"account_id", request.AccountID, "field", c.Name, "previous", string(c.Previous.State)+":"+c.Previous.Value,
 			"observed", c.New.Value, "disagreement", c.Disagreement)
 	}
+	if perr != nil {
+		cause := compatinfo.Cause(perr)
+		a.log.Info("openai-compat probe interrupted", "module", "providerhost", "command_id", request.CommandID,
+			"account_id", request.AccountID, "route_instance_id", route.ID, "cause", cause, "steps", len(result.Steps))
+		return plan, accountErrorMessage(seam.CodeProviderRejected, "account_probe_failed", probeFailureMessage(result.Steps, cause))
+	}
 	if info, serr := compatinfo.AccountInfo(pctx, client, settings, cred); serr == nil {
 		report.Account = &seam.CompatAccountView{LimitRemaining: info.LimitRemaining, UsageDaily: info.UsageDaily,
 			UsageWeekly: info.UsageWeekly, UsageMonthly: info.UsageMonthly, IsFreeTier: info.IsFreeTier,
 			ObservedAt: info.ObservedAt.UTC().Format(time.RFC3339)}
 	}
-	settings.Dialect = result.Merged
-	raw, merr := json.Marshal(settings)
-	if merr != nil || settings.Validate() != nil {
-		return plan, accountError(seam.CodeConfigInvalid, "account_probe_settings_invalid")
+	if pctx.Err() != nil {
+		report.Complete = false
+		return plan, accountError(seam.CodeCancelled, "account_probe_cancelled")
 	}
-	state.Desired.Routes[routeIndex].Settings = raw
-	snapshot.Config.Providers = &state
-	command, cerr := buildNormalizedCommand(ctx, snapshot, a.resources.Credentials, request.CommandID, "gui", &endpoint)
-	if cerr != nil {
-		return plan, a.candidateInvalid(request, state, cerr)
-	}
-	plan.command = command
-	plan.probe = report
-	a.log.Info("openai-compat probe recorded", "module", "providerhost", "receipt", true, "command_id", request.CommandID,
-		"account_id", request.AccountID, "host", host, "model", request.Model, "model_count", result.ModelCount,
-		"dialect_after", compatdialectSummary(result.Merged))
-	return plan, nil
+	return a.planObservedProbe(ctx, snapshot, state, request, endpoint, plan, observation)
 }

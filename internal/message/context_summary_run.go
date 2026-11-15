@@ -10,7 +10,7 @@ import (
 )
 
 func (a *Authority) summarizeContextSource(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
-	base seam.DispatchRequest, plan contextplan.Plan, parent *seam.ContextCheckpoint, window, outputTokens, before int64,
+	base seam.DispatchRequest, plan contextplan.Plan, parent *seam.ContextCheckpoint, budget contextSummaryBudget, outputTokens, before int64,
 	observed *seam.UsageModelWindow, initialAttempts []seam.OpaqueID, manual bool) (string, []seam.OpaqueID, error) {
 	var summary string
 	attempts := append([]seam.OpaqueID(nil), initialAttempts...)
@@ -18,22 +18,22 @@ func (a *Authority) summarizeContextSource(ctx context.Context, job *dispatchJob
 		if err := ctx.Err(); err != nil {
 			return "", attempts, err
 		}
-		request, consumed, estimated, err := nextContextSummaryChunk(base, summary, remaining, window, outputTokens)
+		request, consumed, estimated, err := nextContextSummaryChunkWithin(base, summary, remaining, budget.inputLimit(outputTokens), outputTokens)
 		if err != nil {
 			return "", attempts, err
 		}
 		if err = retainPolicySummaryCursor(job, plan, parent, request, remaining, summary, consumed, index,
-			window, outputTokens, before, observed, attempts, manual); err != nil {
+			budget, outputTokens, before, observed, attempts, manual); err != nil {
 			return "", attempts, err
 		}
 		chunkStarted, total := time.Now(), index+estimatedChunks(len(remaining), consumed)
 		job.summaryCard.phase(fmt.Sprintf("summarizing chunk %d of about %d (%s of history)", index+1, total, approxBytes(consumed)))
 		retainRetry := func(retryRequest seam.DispatchRequest, retryConsumed int, retryAttempts []seam.OpaqueID) error {
 			return retainPolicySummaryCursor(job, plan, parent, retryRequest, remaining, summary, retryConsumed, index,
-				window, outputTokens, before, observed, retryAttempts, manual)
+				budget, outputTokens, before, observed, retryAttempts, manual)
 		}
 		candidate, used, lastEstimate, chunkAttempts, summaryErr := a.summarizeContextChunkWithRetry(ctx, job, adapter,
-			base, request, summary, remaining, window, outputTokens, consumed, estimated, false, attempts, retainRetry, index+1)
+			base, request, summary, remaining, budget, outputTokens, consumed, estimated, false, attempts, retainRetry, index+1)
 		attempts = append(attempts, chunkAttempts...)
 		a.logContextSummaryChunk(job, index+1, total, consumed, used, len(candidate), chunkStarted, summaryErr)
 		if summaryErr != nil {

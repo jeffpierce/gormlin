@@ -23,7 +23,8 @@ static int CEF_CALLBACK on_unresponsive(
   int bid;
   (void)self;
   (void)callback;
-  goCefPageResponsive(owner_of(browser, &bid), bid, 0);
+  int owner = owner_of(browser, &bid);
+  goCefPageResponsive(owner, bid, 0);
   return 0;
 }
 
@@ -31,7 +32,8 @@ static void CEF_CALLBACK on_responsive(cef_request_handler_t* self,
                                        cef_browser_t* browser) {
   int bid;
   (void)self;
-  goCefPageResponsive(owner_of(browser, &bid), bid, 1);
+  int owner = owner_of(browser, &bid);
+  goCefPageResponsive(owner, bid, 1);
 }
 
 void shim_responsive_install(cef_request_handler_t* request) {

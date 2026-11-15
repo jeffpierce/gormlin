@@ -90,8 +90,18 @@ type GoalContinuationObservation struct {
 	OutstandingDAGRuns   []GoalDAGRunObservation `json:"outstanding_dag_runs,omitempty"`
 	PendingInboxItemIDs  []OpaqueID              `json:"pending_inbox_item_ids"`
 	Blocker              *GoalBlocker            `json:"blocker,omitempty"`
+	TurnFailure          *GoalTurnFailure        `json:"turn_failure,omitempty"`
 	Budgets              []GoalBudgetObservation `json:"budget_observations"`
 	ObservedAt           time.Time               `json:"observed_at"`
+}
+
+// GoalTurnFailure is the redacted terminal cause of a primary goal turn.
+type GoalTurnFailure struct {
+	Code           Code   `json:"code"`
+	Cause          string `json:"cause"`
+	ProviderStatus string `json:"provider_status,omitempty"`
+	Paced          bool   `json:"paced,omitempty"`
+	PacingRequired bool   `json:"pacing_required,omitempty"`
 }
 
 const (
@@ -110,6 +120,7 @@ type GoalContinuationDecision struct {
 	BoundaryCommandID    OpaqueID                              `json:"boundary_command_id,omitempty"`
 	Outcome              string                                `json:"outcome"`
 	Reason               string                                `json:"reason,omitempty"`
+	TurnFailure          *GoalTurnFailure                      `json:"turn_failure,omitempty"`
 	ExistingInboxItems   []OpaqueID                            `json:"existing_inbox_items,omitempty"`
 	OutstandingDAGRuns   []GoalDAGRunObservation               `json:"outstanding_dag_runs,omitempty"`
 	ContinuationCommand  OpaqueID                              `json:"continuation_command_id,omitempty"`

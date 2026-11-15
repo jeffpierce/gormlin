@@ -6,6 +6,7 @@ import type { ShellToolCall } from './transcriptModel';
 import type { SendAgainAction } from './messageActions';
 import { ToolCallRow } from './ToolCallRow';
 import { TranscriptErrorRow } from './TranscriptErrorRow';
+import { TranscriptLocalNotice } from './TranscriptLocalNotice';
 import { stateFor } from '../state-vocab';
 import { PlanCard } from './PlanCard';
 import { planStructureOf, planTextOf } from './planToolArguments';
@@ -23,6 +24,9 @@ export function useLayoutToolCalls(configHoldCleared = false, onSendAgain?: Send
     (segment: TranscriptToolCallSegment<ShellToolCall>, context?: TranscriptToolCallContext) => {
       if (segment.kind !== 'tool-call') return null;
       const toolCall = segment.toolCall;
+      if (toolCall.kind === 'palace-context-notice') {
+        return <TranscriptLocalNotice kind="info" message={toolCall.message} />;
+      }
       if (toolCall.kind === 'typed-error') {
         // A model choice can clear a stale configuration hold without a new
         // assistant turn. Keep the failed receipt available, but stop showing
@@ -50,7 +54,7 @@ export function useLayoutToolCalls(configHoldCleared = false, onSendAgain?: Send
       const detail = browserPresentation?.detail ?? (toolCall.kind === 'live-tool-call' ? (toolCall.errorMessage ?? toolCall.result ?? toolCall.note ?? '') : toolCall.error ? JSON.stringify(toolCall.error, null, 2) : toolCall.detail);
       // One caption builder (toolResultPresentation) for live and replayed cards; the
       // host's raw action/target text is only a fallback when no arguments were recorded.
-      const callSummary = toolCall.kind === 'live-tool-call' && toolCall.arguments === undefined && (toolCall.action || toolCall.target)
+      const callSummary = toolCall.kind === 'live-tool-call' && !human?.hostQualified && toolCall.arguments === undefined && (toolCall.action || toolCall.target)
         ? `${toolCall.action ?? ''}${toolCall.action && toolCall.target ? ' ' : ''}${toolCall.target ?? ''}` : undefined;
       const summary = callSummary ?? browserPresentation?.detail ?? human?.summary ?? (toolCall.kind === 'outcome' ? toolCall.detail : detail);
       const stateWord = browserPresentation?.stateWord ?? human?.stateWord ?? status.word;

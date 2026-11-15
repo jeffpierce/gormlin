@@ -12,7 +12,7 @@ func (s *Store) invalidateAnswerCache(database string) {
 
 func (s *Store) answerFailure(code, database, source string, err error) error {
 	if s.log != nil {
-		s.log.Warn("palace answer operation failed", "module", "palace", "effect", "the browser answer was not imported", "action", "browser_answer", "database", database, "source_key", source, "reason", code)
+		s.log.Warn("palace answer operation failed", "module", "palace", "effect", "browser answer outcome could not be verified", "action", "browser_answer", "database", database, "source_key", source, "reason", code)
 	}
 	return err
 }
@@ -33,5 +33,5 @@ func (s *Store) answerStorageFailure(step, database, source string, err error) e
 	if errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("palace: answer storage %s unavailable", step)
 	}
-	return fmt.Errorf("palace: answer storage %s failed: %w", step, cause)
+	return fmt.Errorf("palace: answer storage %s failed; reconcile the stored answer before retry: %w", step, err)
 }

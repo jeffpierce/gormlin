@@ -38,7 +38,7 @@ func (r *Router) routeCredentialDiscovery(env Envelope, deps Deps, log *slog.Log
 		r.replyError(env, seam.CodeProtocolUnqualified, "Credential discovery takes no request fields.", log)
 		return
 	}
-	ok, rejection := deps.Lanes.SubmitRecovery(seam.LaneDiagnostic, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRecoveryRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
 		snapshot, err := deps.CredentialDiscovery.Discover(ctx, request)
 		if err != nil {
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)

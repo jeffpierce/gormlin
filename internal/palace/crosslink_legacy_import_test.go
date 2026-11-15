@@ -103,7 +103,10 @@ func TestLegacyCrosslinkImportClassifiesOnReadAndQuarantines(t *testing.T) {
 	}
 	defer store.Close()
 
-	report := store.LegacyCrosslinkImport()
+	report, err := store.LegacyCrosslinkImport()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if report == nil {
 		t.Fatal("no crosslink import report after adopting a legacy catalog")
 	}
@@ -206,11 +209,14 @@ func TestLegacyCrosslinkImportClassifiesOnReadAndQuarantines(t *testing.T) {
 // adopted as a row with no identity.
 func TestAdoptCrosslinkRowsSkipsNilSlots(t *testing.T) {
 	report := newCrosslinkImportReport(crosslinkImportSourceLegacy, "in-memory")
-	rows, nextID := adoptCrosslinkRowsOnRead([]*CrossDBEdge{
+	rows, nextID, err := adoptCrosslinkRowsOnRead([]*CrossDBEdge{
 		nil,
 		legacyCrossRow(3, RelationRelatesTo, legacyCreatorAutoLink, EdgeClassSimilarity, 0.1),
 		nil,
 	}, 1, &report)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(rows) != 1 || report.Adopted != 1 || report.Skipped != 2 || report.Total != 3 {
 		t.Fatalf("rows=%d report=%+v, want 1 adopted and 2 skipped of 3", len(rows), report)
 	}

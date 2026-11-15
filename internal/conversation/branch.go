@@ -62,6 +62,9 @@ func (s *Store) BranchConversation(ctx context.Context, cmd seam.BranchConversat
 		if origin.HeadID != cmd.ExpectedHeadID || origin.Generation != cmd.ExpectedConversationGeneration {
 			return catalogError(seam.CodeCatalogStale, "source_head_changed", "The source conversation changed; refresh it before branching.")
 		}
+		if receipt.SourceCheckpointGeneration, err = sourceCheckpointGeneration(ctx, cmd.ConversationID, cmd.ThroughGeneration); err != nil {
+			return err
+		}
 		branchHead, err := headAtGeneration(ctx, cmd.ConversationID, cmd.ThroughGeneration)
 		if err != nil {
 			return err
@@ -102,9 +105,6 @@ func (s *Store) BranchConversation(ctx context.Context, cmd seam.BranchConversat
 		receipt.ModelChoiceSource = route.source
 		if route.choice != nil {
 			receipt.VendorModelID = route.choice.VendorModelID
-		}
-		if receipt.SourceCheckpointGeneration, err = sourceCheckpointGeneration(ctx, cmd.ConversationID, cmd.ThroughGeneration); err != nil {
-			return err
 		}
 		r.Branch = receipt
 		if r.Conversation, err = readCoordinate(ctx, branch.ConversationID); err != nil {

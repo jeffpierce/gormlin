@@ -56,7 +56,7 @@ export function GoalCard({ goal, busy, onEdit, onReopen, onEfficiency, onAction 
     <GoalRuns runs={goal.runs ?? []} runsMore={goal.runs_more === true} />
     {goal.blocker && <p className="goals__cause">{goal.blocker.kind}: {goal.blocker.cause}{goal.blocker.missing_coverage?.length ? ` · Missing: ${goal.blocker.missing_coverage.join(', ')}` : ''}</p>}
     {goal.target.chain_state !== 'current' && <p className="goals__cause">Target {goal.target.chain_state}{goal.target.chain_reason ? `: ${goal.target.chain_reason}` : ''}</p>}
-    <GoalAccountingPanel live={goal.accounting} snapshots={goal.completion_accounting} />
+    <GoalAccountingPanel live={goal.accounting} snapshots={goal.completion_accounting} unallocated={goal.unallocated_usage_attempt_ids} />
     <div className="goals__actions">
       {goal.state === 'completed'
         ? <><button type="button" className="goals__button goals__button--primary" onClick={() => onReopen(goal)} disabled={busy}>Reopen as new goal</button>

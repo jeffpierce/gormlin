@@ -2,8 +2,8 @@ package palace
 
 // backup.go - the Store's seam.PalaceBackupService. A backup is a copy of the Palace
 // data directory: every file under it (snapshots, journals, the catalog) except the
-// backups/ directory itself, copied while the Store lock is held so no write is
-// half-applied in the copy. The copy is built in a .partial directory and renamed
+// backups/ directory itself and rebuildable similarity temporary data, copied
+// while the Store lock is held so no write is half-applied in the copy. The copy is built in a .partial directory and renamed
 // into place, so a backup directory that exists is a complete one.
 
 import (
@@ -21,6 +21,10 @@ import (
 )
 
 const backupDirName = "backups"
+
+// similarityTemporaryDirName is reserved for rebuildable process-owned data,
+// not Palace records. Only this exact root-relative directory is excluded.
+const similarityTemporaryDirName = ".gormlin-similarity-tmp"
 
 var _ seam.PalaceBackupService = (*Store)(nil)
 
@@ -84,6 +88,12 @@ func (s *Store) copyDataRootLocked(ctx context.Context, target string) (int, int
 			return err
 		}
 		if entry.IsDir() && rel == backupDirName {
+			return filepath.SkipDir
+		}
+		if rel == similarityTemporaryDirName {
+			if !entry.IsDir() {
+				return fmt.Errorf("%s is not a similarity temporary directory", path)
+			}
 			return filepath.SkipDir
 		}
 		dst := filepath.Join(target, rel)

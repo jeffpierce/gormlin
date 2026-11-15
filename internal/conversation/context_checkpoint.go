@@ -7,14 +7,15 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/contextsummary"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const maxContextCheckpointSummary = 256 << 10
+const maxContextCheckpointSummary = contextsummary.MaxSummaryBytes
 
 // SaveContextCheckpoint adds an immutable prompt projection to the context
 // state and appends it to context/checkpoints.jsonl, so it is still in force
-// after a restart (loadContextCheckpoints). It never updates transcript,
+// after a restart. It never updates transcript,
 // dispatch, or working-turn state.
 func (s *Store) SaveContextCheckpoint(ctx context.Context, target seam.ContextCheckpointTarget, checkpoint seam.ContextCheckpoint) error {
 	if s == nil || s.homes == nil {
@@ -30,35 +31,47 @@ func (s *Store) SaveContextCheckpoint(ctx context.Context, target seam.ContextCh
 	if len(raw) > maxJournalPayload {
 		return admissionProtocol("context_checkpoint_storage_bound", "The checkpoint exceeds the durable context-record bound.")
 	}
-	hub.action.Lock()
-	defer hub.action.Unlock()
-	if _, ok := hub.checkpointByID(checkpoint.ID); ok {
-		return nil
+	for {
+		version := checkpointFileEpoch.Load()
+		found, lookupErr := checkpointExists(ctx, s.homes, s.log, checkpoint, raw)
+		if lookupErr != nil {
+			return lookupErr
+		}
+		if found {
+			return nil
+		}
+		hub.action.Lock()
+		release, gateErr := acquireCheckpointGate(ctx, checkpointWriter)
+		if gateErr != nil {
+			hub.action.Unlock()
+			return gateErr
+		}
+		if checkpointFileEpoch.Load() != version {
+			release()
+			hub.action.Unlock()
+			s.log.Debug("conversation: context checkpoint identity lookup retried", "module", "conversation", "checkpoint_id", checkpoint.ID,
+				"conversation_id", checkpoint.ConversationID, "cause", "history_changed")
+			continue
+		}
+		if err = validateCheckpointTarget(ctx, target, true); err != nil {
+			release()
+			hub.action.Unlock()
+			return err
+		}
+		err = s.homes.Files.AppendJSONL(contextCheckpointFile, checkpoint)
+		// A failed append may still have changed bytes before its error was reported.
+		checkpointFileEpoch.Add(1)
+		release()
+		hub.action.Unlock()
+		if err != nil {
+			return fmt.Errorf("conversation: save context checkpoint: %w", err)
+		}
+		break
 	}
-	if err = validateCheckpointTarget(ctx, target, true); err != nil {
-		return err
-	}
-	if err = s.homes.Files.AppendJSONL(contextCheckpointFile, checkpoint); err != nil {
-		return fmt.Errorf("conversation: save context checkpoint: %w", err)
-	}
-	hub.mu.Lock()
-	hub.checkpoints = append(hub.checkpoints, checkpoint)
-	hub.mu.Unlock()
 	s.log.Info("conversation: context checkpoint saved", "module", "conversation", "checkpoint_id", checkpoint.ID,
 		"conversation_id", checkpoint.ConversationID, "covered_generation", checkpoint.CoveredGeneration,
 		"operation_id", target.OperationID, "summary_bytes", len(checkpoint.Summary))
 	return nil
-}
-
-func (h *contextHub) checkpointByID(id seam.OpaqueID) (seam.ContextCheckpoint, bool) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for _, cp := range h.checkpoints {
-		if cp.ID == id {
-			return cp, true
-		}
-	}
-	return seam.ContextCheckpoint{}, false
 }
 
 func validateContextCheckpoint(target seam.ContextCheckpointTarget, cp seam.ContextCheckpoint) error {

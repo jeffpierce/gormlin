@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -22,8 +22,7 @@ func alertEarlyFailure(stage string, err error, flags cliFlags, stderr io.Writer
 	if flags.noWindow || flags.dumpTranscript {
 		return
 	}
-	root, _ := launchRoot(flags) // an unresolved root leaves the Log line out
-	showBootAlert(nil, stage, err, root, stderr)
+	showBootAlert(nil, stage, err, "", stderr)
 }
 
 func alertEarlyFailureArgs(stage string, err error, args []string, stderr io.Writer) {
@@ -63,6 +62,9 @@ func boolFlagValue(arg string, names ...string) (bool, bool) {
 // comes from appdata, which returns an error instead of panicking when the
 // home folder cannot be resolved (the 'user-home' failure the alert reports).
 func launchRoot(flags cliFlags) (string, error) {
+	if flags.bootDataRoot != "" {
+		return flags.bootDataRoot, nil
+	}
 	if flags.dataRoot != "" {
 		return flags.dataRoot, nil
 	}
@@ -111,13 +113,13 @@ func alertStage(stage string) string {
 
 func safeAlertCause(err error) string {
 	if err == nil {
-		return "startup failed; see the log"
+		return "startup failed"
 	}
 	message := strings.Join(strings.Fields(err.Error()), " ")
 	message = secretAssignment.ReplaceAllString(message, "$1=[redacted]")
 	message = bearerValue.ReplaceAllString(message, "Bearer [redacted]")
 	if message == "" {
-		message = "startup failed; see the log"
+		message = "startup failed"
 	}
 	return boundedAlertText(message, 420)
 }
@@ -133,13 +135,10 @@ func boundedAlertText(value string, maxRunes int) string {
 // showBootAlert is the narrow integration hook for a confirmed pre-surface
 // window-creation failure. Call it only when the lifecycle owner knows no app
 // surface could render; failBoot deliberately skips the ambiguous window stage.
-// The alert reads: what was starting, the cause, and the log file under root
-// (left out when root is ""). The error's Go type goes to the log only.
-func showBootAlert(log bootAlertLogger, stage string, err error, root string, stderr io.Writer) {
-	body := alertStage(stage) + "\n" + safeAlertCause(err)
-	if root != "" {
-		body += "\nLog: " + filepath.Join(root, "logs", logFileName)
-	}
+// The alert names only an observed, existing log file. Before sink creation
+// the caller supplies no path. The error's Go type goes to the log only.
+func showBootAlert(log bootAlertLogger, stage string, err error, logPath string, stderr io.Writer) {
+	body := bootAlertBody(stage, err, logPath)
 	showErr := nativealert.Show(nativealert.Alert{Title: "Gormlin could not start", Body: body})
 	if showErr == nil {
 		if log != nil {
@@ -162,4 +161,12 @@ func showBootAlert(log bootAlertLogger, stage string, err error, root string, st
 type bootAlertLogger interface {
 	Info(string, ...any)
 	Warn(string, ...any)
+}
+
+func bootAlertBody(stage string, err error, logPath string) string {
+	body := alertStage(stage) + "\n" + safeAlertCause(err)
+	if info, statErr := os.Stat(logPath); logPath != "" && statErr == nil && info.Mode().IsRegular() {
+		body += "\nLog: " + logPath
+	}
+	return body
 }

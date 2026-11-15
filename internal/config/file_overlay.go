@@ -27,14 +27,27 @@ func applyBootstrapFileInput(base Config, input *seam.ConfigFileInput, allowLoca
 	priorLayer := cloneFileLayer(current.BootstrapFileLayer)
 	fields := append([]seam.ConfigFileValue(nil), input.Fields...)
 	issues := []fileInputIssue{}
-	// Older snapshots kept only a whole-file digest. If the current file still
-	// has that exact digest, establish per-key baselines without reasserting its
-	// values over later Admin edits.
-	if len(priorLayer) == 0 && current.BootstrapFileDigest == input.Digest {
+	keptFields := fields[:0]
+	for _, field := range fields {
+		canonical := canonicalFileKey(field.Key)
+		if canonical != "" && field.Hash != "" && fileJSONValueIsNull(field.Value) {
+			issues = append(issues, fileInputIssue{Field: canonical, Cause: "null_not_supported"})
+			continue
+		}
+		keptFields = append(keptFields, field)
+	}
+	fields = keptFields
+	// A legacy whole-file digest with no per-key history cannot tell whether a
+	// same-digest key was applied or later changed in Admin. Preserve the live
+	// value and report the ambiguity rather than treating the key as a baseline.
+	legacyLayerUnknown := len(priorLayer) == 0 && current.BootstrapFileDigest == input.Digest
+	if legacyLayerUnknown {
 		for _, field := range fields {
-			if field.Key != "" && field.Hash != "" {
-				priorLayer[field.Key] = field.Hash
+			if field.Key == "" || field.Hash == "" {
+				issues = append(issues, fileInputIssue{Field: safeFieldName(field.Key), Cause: "invalid_file_value"})
+				continue
 			}
+			issues = append(issues, fileInputIssue{Field: field.Key, Cause: "legacy_file_provenance_unknown"})
 		}
 	}
 	// A file that names the list makes the retired single object redundant: the
@@ -47,6 +60,9 @@ func applyBootstrapFileInput(base Config, input *seam.ConfigFileInput, allowLoca
 	}
 	changed := make([]seam.ConfigFileValue, 0, len(fields))
 	for _, field := range fields {
+		if legacyLayerUnknown {
+			break
+		}
 		if field.Key == "" || field.Hash == "" {
 			issues = append(issues, fileInputIssue{Field: safeFieldName(field.Key), Cause: "invalid_file_value"})
 			continue
@@ -93,15 +109,17 @@ func applyBootstrapFileInput(base Config, input *seam.ConfigFileInput, allowLoca
 	for _, field := range changed {
 		issues = append(issues, fileInputIssue{Field: safeFieldName(field.Key), Cause: "invalid_or_cross_field_file_value"})
 	}
-	// A read-only file edit cannot erase current values. The key layer records
-	// the latest file state, so unchanged keys never reassert an older value.
-	nextLayer := make(map[string]string, len(fields))
-	for _, field := range fields {
-		if field.Key != "" && field.Hash != "" {
-			nextLayer[field.Key] = field.Hash
+	if !legacyLayerUnknown {
+		// A read-only file edit cannot erase current values. The key layer records
+		// the latest file state, so unchanged keys never reassert an older value.
+		nextLayer := make(map[string]string, len(fields))
+		for _, field := range fields {
+			if field.Key != "" && field.Hash != "" {
+				nextLayer[field.Key] = field.Hash
+			}
 		}
+		current.BootstrapFileLayer = nextLayer
 	}
-	current.BootstrapFileLayer = nextLayer
 	current.BootstrapFileDigest = input.Digest
 	return current, issues, from, nil
 }
@@ -118,7 +136,7 @@ func BootstrapFileInputNeedsApply(current Config, input *seam.ConfigFileInput) b
 		return true
 	}
 	if len(current.BootstrapFileLayer) == 0 {
-		return false
+		return len(input.Fields) > 0
 	}
 	for _, field := range input.Fields {
 		if field.Key != "" && field.Hash != "" && current.BootstrapFileLayer[field.Key] != field.Hash {

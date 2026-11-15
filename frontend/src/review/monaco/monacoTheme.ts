@@ -19,11 +19,18 @@ function hex(token: string): string {
   return '#' + [r, g, b, a].map((v) => v.toString(16).padStart(2, '0')).join('');
 }
 
+/** Compose an overlay opacity with the token's existing alpha without producing invalid ten-digit hex. */
+function withOpacity(token: string, opacity: number): string {
+  const color = hex(token);
+  const alpha = Math.round(parseInt(color.slice(7, 9), 16) * opacity).toString(16).padStart(2, '0');
+  return `${color.slice(0, 7)}${alpha}`;
+}
+
 /** Define the review theme from the app's current tokens and select it. */
 export function applyReviewTheme(monaco: typeof Monaco): void {
-  const light = document.documentElement.dataset.theme === 'light';
   monaco.editor.defineTheme(REVIEW_THEME, {
-    base: light ? 'vs' : 'vs-dark', inherit: true, rules: [],
+    // Review surfaces and tokens are dark-only until the light palette is approved.
+    base: 'vs-dark', inherit: true, rules: [],
     colors: {
       'editor.background': hex('--color-review-background'),
       'editor.foreground': hex('--color-text-primary'),
@@ -34,9 +41,9 @@ export function applyReviewTheme(monaco: typeof Monaco): void {
       'editorWidget.background': hex('--color-surface-overlay'),
       'focusBorder': hex('--color-border-focus'),
       'diffEditor.insertedLineBackground': hex('--color-review-add-background'),
-      'diffEditor.insertedTextBackground': hex('--color-review-add-edge') + '55',
+      'diffEditor.insertedTextBackground': withOpacity('--color-review-add-edge', 0x55 / 0xff),
       'diffEditor.removedLineBackground': hex('--color-review-remove-background'),
-      'diffEditor.removedTextBackground': hex('--color-review-remove-edge') + '55',
+      'diffEditor.removedTextBackground': withOpacity('--color-review-remove-edge', 0x55 / 0xff),
       'diffEditor.border': hex('--color-border-default'),
     },
   });

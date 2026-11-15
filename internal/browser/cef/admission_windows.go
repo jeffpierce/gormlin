@@ -2,7 +2,9 @@
 
 package cef
 
-func (h *Host) dispatchAdmissionErrorLocked(_, _ bool) error { return nil }
+func (h *Host) dispatchAdmissionErrorLocked(during, _ bool) error {
+	return h.lifecycleAdmissionError(during)
+}
 
 func (h *Host) refuseNativeCloseContent(Handle) error { return nil }
 

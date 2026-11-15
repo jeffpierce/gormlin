@@ -25,33 +25,57 @@ func composeRoutePools(d windowDeps, log *slog.Logger) *routing.Store {
 // route's model list from the same inventory the picker shows, places it with
 // the project lead's tier map and picks by the operator's vendor preference), and the
 // decision model on the operator's local Ollama at the one configured Ollama
-// URL (MemoryEmbeddingOllamaURL, read at each call).
+// URL (MemoryEmbeddingOllamaURL, captured once per operation).
 func composeRoutingPools(d windowDeps, w *windowStartup) *routing.Pools {
 	inventory := autoRouteInventory{config: d.configAuthority}
 	if w.providers != nil {
 		inventory.models = w.providers.ModelDiscovery
 	}
-	decider := systemone.Config{BaseURL: systemone.DefaultURL, Lifetime: w.ctx, Log: w.log, URL: func(ctx context.Context) string {
+	decider := systemone.Config{BaseURL: systemone.DefaultURL, Lifetime: w.ctx, Log: w.log, Endpoint: func(ctx context.Context) (systemone.Endpoint, error) {
 		snapshot, err := d.configAuthority.Read(ctx)
-		if err != nil {
-			return ""
-		}
-		return snapshot.Config.MemoryEmbeddingOllamaURL
+		return systemone.Endpoint{URL: snapshot.Config.MemoryEmbeddingOllamaURL, Revision: snapshot.Revision}, err
 	}}
 	if d.flags.testDecisionDigest != "" {
 		decider.Digest, decider.DigestSource = d.flags.testDecisionDigest, "launch_flag_test_only"
 	}
 	store := composeRoutePools(d, w.log)
-	vendorOrder := func(ctx context.Context) routing.VendorOrder {
-		saved, err := store.SavedVendorOrder(ctx)
-		if err != nil {
-			w.log.Warn("routing: vendor preference unreadable", "module", "routing", "effect", "Auto picks by the default vendor order", "cause", err.Error())
-		}
-		return routing.EffectiveVendorOrder(saved, directVendors(ctx, d.configAuthority))
-	}
 	decision := systemone.New(decider)
 	decision.Prime()
-	return routing.NewPools(store, routing.NewAutoSource(inventory, vendorOrder, w.log), decision)
+	auto := routing.NewAutoSource(inventory, nil, w.log)
+	pools := routing.NewPools(store, auto, decision)
+	pools.SetVendorOrderReader(func(ctx context.Context) (routing.VendorOrder, error) {
+		snapshot, err := d.configAuthority.Read(ctx)
+		if err != nil {
+			return routing.VendorOrder{}, &routing.RefError{Cause: routing.DeciderConfigFailed, Message: "The configuration could not be read."}
+		}
+		saved, err := store.SavedVendorOrder(ctx)
+		if err != nil {
+			return routing.VendorOrder{}, &routing.RefError{Cause: "auto_vendor_preference_unreadable", Message: "The saved vendor preference could not be read."}
+		}
+		return routing.EffectiveVendorOrder(saved, snapshotDirectVendors(snapshot)), nil
+	})
+	pools.SetOperationCapture(func(ctx context.Context) (*routing.Pools, error) {
+		snapshot, err := d.configAuthority.Read(ctx)
+		if err != nil {
+			w.log.Warn("routing: configuration unreadable", "receipt", true, "module", "routing", "cause_type", routingReadCause(err), "effect", "routing operation refused")
+			return nil, &routing.RefError{Cause: routing.DeciderConfigFailed, Message: "Auto could not read its configuration; no decision request was sent. " + routingReadCause(err)}
+		}
+		saved, err := store.SavedVendorOrder(ctx)
+		if err != nil {
+			w.log.Warn("routing: vendor preference unreadable", "receipt", true, "module", "routing", "effect", "routing operation refused", "cause_type", routingReadCause(err))
+			return nil, &routing.RefError{Cause: "auto_vendor_preference_unreadable", Message: "Auto could not read the saved vendor preference. No default order was substituted."}
+		}
+		bound, err := decision.Bind(systemone.Endpoint{URL: snapshot.Config.MemoryEmbeddingOllamaURL, Revision: snapshot.Revision})
+		var decider routing.Decider = bound
+		if err != nil {
+			decider = systemone.Unavailable(err)
+		}
+		held := inventory
+		held.snapshot = &snapshot
+		order := routing.EffectiveVendorOrder(saved, snapshotDirectVendors(snapshot))
+		return routing.NewPools(store, auto.Capture(held, order), decider), nil
+	})
+	return pools
 }
 
 // routeCostPools is the message authority's pool source with Auto's cost
@@ -67,11 +91,9 @@ func withRouteCosts(pools *routing.Pools, usage routecost.UsageReader, quote rou
 	return &routeCostPools{Pools: pools, Estimator: routecost.New(usage, quote)}
 }
 
-// directVendors is the maker of each configured direct provider account, in
-// the order the accounts were added (the provider graph keeps that order).
-func directVendors(ctx context.Context, authority *config.Authority) []string {
-	snapshot, err := authority.Read(ctx)
-	if err != nil || snapshot.Config.Providers == nil {
+// snapshotDirectVendors preserves account ordering from the operation snapshot.
+func snapshotDirectVendors(snapshot config.Snapshot) []string {
+	if snapshot.Config.Providers == nil {
 		return nil
 	}
 	var out []string
@@ -84,8 +106,9 @@ func directVendors(ctx context.Context, authority *config.Authority) []string {
 }
 
 type autoRouteInventory struct {
-	config *config.Authority
-	models *modeldiscovery.Authority
+	config   *config.Authority
+	models   *modeldiscovery.Authority
+	snapshot *config.Snapshot
 }
 
 // AutoRoute qualifies the Auto choice's account, route, credential reference,
@@ -128,19 +151,25 @@ type routeListing struct {
 
 func (r autoRouteInventory) heldRoute(ctx context.Context, choice seam.RouteModelIntent) (routing.AutoRoute, *routeListing, error) {
 	if r.config == nil {
-		return routing.AutoRoute{}, nil, errors.New("configuration_unavailable")
+		return routing.AutoRoute{}, nil, &routing.InventoryError{Cause: "configuration_unavailable", Message: "Auto has no configuration authority in this session."}
 	}
-	snapshot, err := r.config.Read(ctx)
+	var snapshot config.Snapshot
+	var err error
+	if r.snapshot != nil {
+		snapshot = *r.snapshot
+	} else {
+		snapshot, err = r.config.Read(ctx)
+	}
 	if err != nil {
-		return routing.AutoRoute{}, nil, fmt.Errorf("configuration_read_failed")
+		return routing.AutoRoute{}, nil, &routing.InventoryError{Cause: "configuration_read_failed", Message: "Auto could not read the saved configuration. Check Admin before selecting an account.", Diagnostic: routingReadCause(err), Err: err}
 	}
 	current, err := config.ResolveRouteModelIntent(snapshot, choice)
 	if err != nil {
-		return routing.AutoRoute{}, nil, errors.New("selected_route_unavailable")
+		return routing.AutoRoute{}, nil, &routing.InventoryError{Cause: "selected_route_unavailable", Message: "The selected account route is unavailable. " + err.Error(), Diagnostic: err.Error(), Err: err}
 	}
 	meta, err := config.RouteModelMetadata(snapshot.Config, current)
 	if err != nil {
-		return routing.AutoRoute{}, nil, errors.New("account_route_payer_or_mode_changed")
+		return routing.AutoRoute{}, nil, &routing.InventoryError{Cause: "account_route_payer_or_mode_changed", Message: "The selected route no longer matches its account, payer or execution mode. " + err.Error(), Diagnostic: err.Error(), Err: err}
 	}
 	out := routing.AutoRoute{Route: current, Cause: "model_inventory_unavailable", Vendor: routing.DirectVendor(meta.VendorID)}
 	if r.models == nil {
@@ -162,4 +191,13 @@ func (r autoRouteInventory) heldRoute(ctx context.Context, choice seam.RouteMode
 		out.Cause = "model_list_not_read"
 	}
 	return out, &routeListing{revision: snapshot.Revision, coordinate: coordinate}, nil
+}
+
+// Keep configuration's redacted cause, never a filesystem path or raw input.
+func routingReadCause(err error) string {
+	var typed seam.TypedError
+	if errors.As(err, &typed) {
+		return string(typed.Code) + ":" + typed.UnderlyingCause.Type + ": " + typed.Message
+	}
+	return fmt.Sprintf("configuration_read_failed (%T)", err)
 }

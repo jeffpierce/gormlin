@@ -2,9 +2,9 @@
 // exec and background jobs, and MCP stdio servers. It rewrites one launch
 // (executable, argv, environment) into a confined launch: a wrapper tool on
 // Linux and macOS, a declared token on Windows. The OS tier writes only the
-// workspace, a per-process temp folder and the tool cache (the full tier lifts
-// the write limit) and never reads the data root, the browser profile or the
-// OS credential stores.
+// workspace, a per-process temp folder and the tool cache at lower tiers,
+// hiding the data root, browser profile and OS credential stores. Full host
+// launches bypass these protections and inherit the complete host environment.
 package sandbox
 
 import (
@@ -22,9 +22,9 @@ import (
 // on every launch so an Admin edit applies to the next child.
 type Confiner struct {
 	Security func() seam.SecurityConfig
-	// DataRoot is Gormlin's data root; children never read it.
+	// DataRoot is hidden from confined children, not Full host launches.
 	DataRoot string
-	// DenyRead lists further roots children never read (the browser profile).
+	// DenyRead lists further roots hidden from confined children (browser profile).
 	DenyRead []string
 	// CacheRoot is the tool cache write-limited children use (go-build, Go
 	// modules, npm, pip). It must lie outside DataRoot.
@@ -42,7 +42,8 @@ type Policy struct {
 }
 
 // Request is one launch to confine. ExtraEnv entries (NAME=value) are added to
-// the minimal environment; MCP servers pass their configured variables here.
+// the selected environment (minimal when confined, inherited at Full); MCP
+// servers pass their configured variables here.
 type Request struct {
 	Executable string
 	Args       []string

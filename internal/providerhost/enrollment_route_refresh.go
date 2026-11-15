@@ -21,16 +21,28 @@ func (a *EnrollmentAdmin) refreshRouteEnrollmentIntent(ctx context.Context, requ
 	if err != nil {
 		return prior, err
 	}
+	preserveEnrollmentMutationIDs(&next, prior, request.CredentialReferenceID)
+	a.log.Info("provider route enrollment rebased after observed revision change", "module", "config", "command_id", request.CommandID, "route_id", request.RouteInstanceID, "prior_revision", prior.Config.ExpectedRevision, "revision", snapshot.Revision)
+	return next, nil
+}
+
+func preserveEnrollmentMutationIDs(next *provideractivation.ProviderCommand, prior provideractivation.ProviderCommand, referenceID string) {
 	// Preserve the nested mutation identities from the originally saved command.
 	for i, plan := range next.Credentials {
-		if plan.Target.ReferenceID == request.CredentialReferenceID {
+		if plan.Target.ReferenceID == referenceID {
 			for _, old := range prior.Credentials {
-				if old.Target.ReferenceID == request.CredentialReferenceID {
-					next.Credentials[i] = old
+				if old.Target.ReferenceID == referenceID {
+					if plan.Enroll != nil && old.Enroll != nil {
+						next.Credentials[i].Enroll.CommandID = old.Enroll.CommandID
+					}
+					if plan.Register != nil && old.Register != nil {
+						next.Credentials[i].Register.CommandID = old.Register.CommandID
+					}
+					if plan.Replace != nil && old.Replace != nil {
+						next.Credentials[i].Replace.CommandID = old.Replace.CommandID
+					}
 				}
 			}
 		}
 	}
-	a.log.Info("provider route enrollment rebased after observed revision change", "module", "config", "command_id", request.CommandID, "route_id", request.RouteInstanceID, "prior_revision", prior.Config.ExpectedRevision, "revision", snapshot.Revision)
-	return next, nil
 }

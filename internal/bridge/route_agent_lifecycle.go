@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -27,6 +28,12 @@ func init() {
 }
 
 func (r *Router) routeAgentLifecycle(env Envelope, deps Deps, log *slog.Logger) {
+	valid := (env.Kind == KindCommand && (env.SchemaVersion == SchemaAgentRetire || env.SchemaVersion == SchemaAgentRestore)) ||
+		(env.Kind == KindQuery && env.SchemaVersion == SchemaAgentRetired)
+	if !valid {
+		r.replyError(env, seam.CodeProtocolUnqualified, "Agent lifecycle mutations require commands; retired listings require queries.", log)
+		return
+	}
 	if deps.AgentLifecycle == nil || deps.Lanes == nil {
 		r.replyError(env, seam.CodeRouteUnavailable, "Retiring and restoring agents is unavailable on this host.", log)
 		return
@@ -35,7 +42,7 @@ func (r *Router) routeAgentLifecycle(env Envelope, deps Deps, log *slog.Logger) 
 	if env.Kind == KindCommand {
 		lane = seam.LaneCommand
 	}
-	ok, rejected := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rejected := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		var body any
@@ -61,7 +68,17 @@ func (r *Router) routeAgentLifecycle(env Envelope, deps Deps, log *slog.Logger) 
 			}
 		}
 		if err != nil {
-			logRefusalContext(log, "agent lifecycle refused", err, seam.CodeRouteUnavailable, "schema", env.SchemaVersion, "code", typedCode(err, seam.CodeRouteUnavailable))
+			message := "agent lifecycle failed"
+			var typed seam.TypedError
+			if errors.As(err, &typed) {
+				if typed.Phase == seam.PhaseValidation {
+					message = "agent lifecycle refused"
+				}
+				if typed.Phase == seam.PhaseCommit || typed.Phase == seam.PhaseReconciliation {
+					message = "agent lifecycle reconciliation required"
+				}
+			}
+			logRefusalContext(log, message, err, seam.CodeRouteUnavailable, "schema", env.SchemaVersion, "code", typedCode(err, seam.CodeRouteUnavailable))
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}

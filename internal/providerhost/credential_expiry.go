@@ -1,6 +1,7 @@
 package providerhost
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
+	"github.com/jeffpierce/gormlin/internal/credentialsource"
 )
 
 // maxExpiryFileBytes bounds the sign-in file read for an expiry; the files are
@@ -24,6 +26,11 @@ const maxExpiryFileBytes = 1 << 20
 // never returned or logged. A file that cannot be read or has no expiry
 // returns the cause so Admin can show it.
 func signInAccessExpiry(kind, path string) (time.Time, error) {
+	if kind == credentialauthority.KindAnthropicVendorObserver {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		return credentialsource.AnthropicSignInAccessExpiry(ctx, path)
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return time.Time{}, err
@@ -35,20 +42,8 @@ func signInAccessExpiry(kind, path string) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
+	defer clear(data)
 	switch kind {
-	case credentialauthority.KindAnthropicVendorObserver:
-		var file struct {
-			OAuth *struct {
-				ExpiresAt int64 `json:"expiresAt"`
-			} `json:"claudeAiOauth"`
-		}
-		if err := json.Unmarshal(data, &file); err != nil {
-			return time.Time{}, fmt.Errorf("sign-in file is not valid JSON: %w", err)
-		}
-		if file.OAuth == nil || file.OAuth.ExpiresAt <= 0 {
-			return time.Time{}, errors.New("sign-in file records no OAuth expiry")
-		}
-		return time.UnixMilli(file.OAuth.ExpiresAt).UTC(), nil
 	case credentialauthority.KindCodexVendorObserver:
 		var file struct {
 			Tokens struct {

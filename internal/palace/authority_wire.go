@@ -57,6 +57,10 @@ func authorityClaimWire(claim ClassedSemanticEdge) seam.PalaceAuthorityClaim {
 		until := authorityTimeWire(*claim.ValidUntil)
 		out.ValidUntil = &until
 	}
+	if claim.Clamped {
+		strength := claim.StoredStrength
+		out.StoredStrength, out.Clamped = &strength, true
+	}
 	return out
 }
 

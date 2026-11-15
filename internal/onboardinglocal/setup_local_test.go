@@ -23,7 +23,7 @@ func (f *fixtureInstaller) observe(context.Context, *Manager, *operation) instal
 	return installObservation{platform: "windows", state: "installed", appPath: `C:\fixture\ollama.exe`}
 }
 
-func TestEmbeddingSetupRestartsAtCurrentConfigAfterChange(t *testing.T) {
+func TestEmbeddingSetupRequiresReviewAfterConfigChange(t *testing.T) {
 	var configMu sync.Mutex
 	revision, configured := uint64(1), "embed-a"
 	var inventoryMu sync.Mutex
@@ -69,7 +69,7 @@ func TestEmbeddingSetupRestartsAtCurrentConfigAfterChange(t *testing.T) {
 		defer configMu.Unlock()
 		return revision, server.URL, configured, nil
 	})
-	accepted, err := manager.StartEmbeddingSetup(context.Background(), "config-change")
+	accepted, err := manager.StartEmbeddingSetup(context.Background(), "config-change", seam.LocalModelSetupConsent{Action: "pull", ConfigRevision: 1, Endpoint: server.URL, Model: "embed-a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,17 +79,17 @@ func TestEmbeddingSetupRestartsAtCurrentConfigAfterChange(t *testing.T) {
 		op := manager.ops[accepted.Operation.OperationID]
 		view := op.view
 		manager.mu.Unlock()
-		if view.Status == "succeeded" {
+		if view.Status == "failed" {
 			inventoryMu.Lock()
 			got := append([]string(nil), pulled...)
 			inventoryMu.Unlock()
-			if len(got) != 2 || got[0] != "embed-a" || got[1] != "embed-b" || view.Model != "embed-b" || view.ConfigRevision != 2 {
+			if view.Cause != "setup_changed" || len(got) != 1 || got[0] != "embed-a" || view.Model != "embed-a" {
 				t.Fatalf("pull sequence=%v final operation=%#v", got, view)
 			}
 			return
 		}
-		if view.Status == "failed" || view.Status == "cancelled" {
-			t.Fatalf("setup ended %s: %s", view.Status, view.Cause)
+		if view.Status == "succeeded" || view.Status == "cancelled" {
+			t.Fatalf("unexpected setup result: %#v", view)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -171,7 +171,7 @@ func TestEmbeddingSetupPullsConfiguredModelAndVerifiesDigest(t *testing.T) {
 	if err != nil || setup.SetupState == nil || setup.SetupState.EndpointScope != "local" {
 		t.Fatalf("initial setup read = %#v, %v", setup.SetupState, err)
 	}
-	accepted, err := manager.StartEmbeddingSetup(context.Background(), "fixture-command")
+	accepted, err := manager.StartEmbeddingSetup(context.Background(), "fixture-command", seam.LocalModelSetupConsent{Action: "pull", ConfigRevision: 7, Endpoint: server.URL, Model: "embed"})
 	if err != nil || accepted.Operation == nil || accepted.Operation.Kind != "embedding_setup" {
 		t.Fatalf("setup admission = %#v, %v", accepted.Operation, err)
 	}
@@ -225,7 +225,7 @@ func TestSetupCancelAndCloseTerminateOnlyOwnedServeProcess(t *testing.T) {
 				return 1, server.URL, "embed", nil
 			})
 			manager.installer = &ownedServeFixture{executable: powershell}
-			accepted, err := manager.StartEmbeddingSetup(context.Background(), "owned-"+shutdown)
+			accepted, err := manager.StartEmbeddingSetup(context.Background(), "owned-"+shutdown, seam.LocalModelSetupConsent{Action: "start", ConfigRevision: 1, Endpoint: server.URL, Model: "embed"})
 			if err != nil {
 				t.Fatal(err)
 			}

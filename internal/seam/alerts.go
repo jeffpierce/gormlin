@@ -155,6 +155,7 @@ const (
 
 // AlertActivation is the host's resolution of one OS notification activation.
 //
+// SessionID identifies this host's activation authority across renderer reloads.
 // Sequence is monotonic per host process and is how a consumer knows whether it
 // has already acted on this activation; the host does not mutate its own state
 // on a read to find out. HoldGeneration is the generation the notification
@@ -163,6 +164,7 @@ const (
 // window state actually read back after the focus attempt, never the state that
 // was asked for.
 type AlertActivation struct {
+	SessionID             OpaqueID              `json:"session_id,omitempty"`
 	Sequence              int64                 `json:"sequence"`
 	EventID               string                `json:"event_id"`
 	EventKind             AlertEventKind        `json:"event_kind,omitempty"`

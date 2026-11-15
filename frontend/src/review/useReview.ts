@@ -1,17 +1,9 @@
-/**
- * Review observations for one run.
- *
- * Every observation is tagged with the identity it was read under (enabled
- * lifetime, run and selected proposal). A
- * render whose identity differs sees empty, non-actionable state immediately,
- * before any passive cleanup runs, and every awaited read rechecks that
- * identity before it may publish. Host command identity owns replay; optional
- * local history never decides whether a current action may be submitted.
- */
+/** Review reads are identity-tagged, stale results are fenced, and host command identity owns replay. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ReviewActionReceipt, ReviewFileDiff, ReviewProposal } from '../bridge/generated/review.gen';
 import type { ReviewOpenTarget } from '../bridge/reviewProposal';
+import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
 import { useReviewCommandJournal } from './useReviewCommandJournal';
 import { canApproveReview, resolveReviewRequestedFile, reviewFileKey, reviewManifest, type ReviewManifestFile } from './reviewManifest';
 import { IdleBackoff } from '../bridge/idleBackoff';
@@ -24,18 +16,21 @@ const listSignature = (items: readonly ReviewProposal[], hasMore: boolean, nextC
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 const SETTLING = ['approved', 'landing', 'revert_queued', 'reverting'];
 const SUPERSEDED = Symbol('review read superseded');
+const validCursor = (cursor: unknown): cursor is string => typeof cursor === 'string' && /^[1-9]\d*$/.test(cursor);
 const messageOf = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : (typeof cause === 'object' && cause !== null && 'message' in cause ? String((cause as { message: unknown }).message) : fallback);
-// Retained proposal pagination: at most 50 per page, descending sequence order; a page bound this generous is a host anomaly, not
-// an ordinary run's history, so it stops the walk rather than looping forever.
-const OLDER_PAGE_CAP = 40;
 const mergeById = (base: readonly ReviewProposal[], incoming: readonly ReviewProposal[]): readonly ReviewProposal[] => {
   const seen = new Set(base.map((item) => item.proposal_id));
   const merged = base.slice();
   for (const item of incoming) if (!seen.has(item.proposal_id)) { seen.add(item.proposal_id); merged.push(item); }
   return merged;
 };
+const mergeLatestById = (base: readonly ReviewProposal[], incoming: readonly ReviewProposal[]): readonly ReviewProposal[] => { const merged = new Map(base.map((item) => [item.proposal_id, item] as const));
+  for (const item of incoming) merged.set(item.proposal_id, item); return [...merged.values()];
+};
 interface OlderPage { readonly view: string; readonly proposals: readonly ReviewProposal[]; readonly loading: boolean; readonly error: string; readonly complete: boolean }
 const blankOlder = (view: string): OlderPage => ({ view, proposals: [], loading: false, error: '', complete: true });
+interface OlderWalk { readonly view: string; readonly cursor: string; readonly retryId: number; active: boolean; outcome: 'active' | 'complete' | 'failed' | 'cancelled' }
+const noteOlderHistory = (runId: string, outcome: string, pages: number, proposals: number, level: 'info' | 'warn' = 'info') => recordDiagnosticMetadata('review.history.older_pages', { run_id: runId, outcome, pages, proposals }, level);
 
 interface Detail {
   readonly view: string; readonly selected: string; readonly proposal: ReviewProposal | null; readonly actions: readonly ReviewActionReceipt[];
@@ -56,26 +51,26 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
   const selected = requested?.id ?? '';
   const target = requested?.target;
   const view = `${qualified ? 'enabled' : 'disabled'}|${runId}|${JSON.stringify([target?.digest, target?.revision, target?.path, target?.location_id, requested?.sequence])}`;
-  // The run projection names each task-end changeset (offeredChangesetIds) in
-  // the run mutation that records its offer; a newly named one reads the list at once.
+  // A newly named task-end changeset reads the run's proposal list at once.
   const offeredKey = offered.join(',');
   const selectionSequence = useRef(0);
-  const [list, setList] = useState<{ readonly view: string; readonly offeredKey: string; readonly proposals: readonly ReviewProposal[]; readonly hasMore: boolean; readonly nextCursor?: string }>({ view: '', offeredKey: '', proposals: [], hasMore: false });
+  const [list, setList] = useState<{ readonly view: string; readonly offeredKey: string; readonly proposals: readonly ReviewProposal[]; readonly currentProposals: readonly ReviewProposal[]; readonly hasMore: boolean; readonly anchorCursor?: string }>({ view: '', offeredKey: '', proposals: [], currentProposals: [], hasMore: false });
   const [older, setOlder] = useState<OlderPage>(() => blankOlder(''));
+  const [olderRetryId, setOlderRetryId] = useState(0);
+  const historyAnchor = useRef<{ readonly view: string; readonly cursor: string } | null>(null);
+  const olderWalk = useRef<OlderWalk | null>(null);
   const [stored, setStored] = useState<Detail>(() => blank('', '', false));
   const [refreshId, setRefreshId] = useState(0);
   const flights = useReviewControlFlight();
 
   // Render-time fence: state read under any other identity is not displayed and not actionable.
   const detail = stored.view === view && stored.selected === selected ? stored : blank(view, selected, qualified && selected !== '');
-  // Page 1 stays live via the poll below; older pages are walked once per view
-  // and merged in so a superseding/retained lookup can see a run's full history,
-  // not just its newest 50 proposals.
-  const proposals = list.view === view ? mergeById(list.proposals, older.view === view ? older.proposals : []) : [];
+  // Keep the current page's host truth above older observations and retain rows displaced by newer publications.
+  const history = list.view === view ? mergeLatestById(list.proposals, older.view === view ? older.proposals : []) : [];
+  const proposals = list.view === view ? mergeById(list.currentProposals, history) : [];
   const olderProposalsLoading = older.view === view && older.loading;
   const olderProposalsError = older.view === view ? older.error : '';
-  // A named changeset this run's list lacks is shown as such, never as "no change";
-  // once a complete list read after it still lacks it, that is logged.
+  // A named changeset absent from the complete list is logged, never treated as "no change."
   const offeredUnlisted = offered.filter((id) => !proposals.some((item) => item.proposal_id === id));
   const listSettled = list.view === view && list.offeredKey === offeredKey && (!list.hasMore || (older.view === view && older.complete));
   useReviewOfferDiagnostics(client, qualified ? runId : '', offered, listSettled ? offeredUnlisted : undefined);
@@ -90,6 +85,7 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
     setStored((previous) => change(previous.view === forView && previous.selected === forSelected ? previous : blank(forView, forSelected, false)));
   }, [isCurrent]);
   const refresh = useCallback(() => setRefreshId((id) => id + 1), []);
+  const retryOlderProposals = useCallback(() => { setOlderRetryId((id) => id + 1); refresh(); }, [refresh]);
   const select = useCallback((id: string, target?: ReviewOpenTarget) => { setPendingSelection(null); setSelection({ run: runId, id, target, sequence: ++selectionSequence.current }); }, [runId]);
   /** Select a proposal in a run that may not be the observed run yet; applied once that run is observed. */
   const selectIn = useCallback((run: string, id: string, target?: ReviewOpenTarget) => setPendingSelection({ run, id, target, sequence: ++selectionSequence.current }), []);
@@ -107,11 +103,8 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
 
   useEffect(() => {
     if (!qualified || !runId) return;
-    // DECLARED EXCEPTION: Review is the one view still read on a timer (backing off while the list is unchanged).
-    // Its proposals and their diffs come from the git working tree and from landing, and no host owner reports a
-    // change to either, so there is nothing to push from. Moving it to a push needs one of: a working-tree watcher
-    // that reports file changes under a run's worktree, or a landing owner that reports each proposal state change
-    // (the review store already holds the state, but git changes outside Gormlin never reach it).
+    // DECLARED EXCEPTION: review still polls because external Git edits and landing do not publish a change event.
+    // A push-based read needs a worktree watcher or a landing-owner change hook.
     let alive = true; let busy = false; // Per-effect flight: an old completion cannot release a newer scope's flight.
     let timer: ReturnType<typeof setTimeout> | undefined; const idle = new IdleBackoff(2000, 10_000);
     const current = () => alive && isCurrent(view, selected);
@@ -123,11 +116,17 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
         const reply = await client.reviewQuery({ action: 'list', run_id: runId });
         if (!current()) return;
         const items = reply.proposals ?? [];
+        if (historyAnchor.current?.view !== view) historyAnchor.current = null;
+        if (reply.has_more && validCursor(reply.next_cursor) && historyAnchor.current === null)
+          historyAnchor.current = { view, cursor: reply.next_cursor };
         idle.observe(listSignature(items, reply.has_more, reply.next_cursor));
-        setList((previous) => previous.view === view && previous.offeredKey === offeredKey && previous.proposals.length === items.length
-          && previous.proposals.every((item, index) => proposalKey(item) === proposalKey(items[index] as ReviewProposal))
-          && previous.hasMore === reply.has_more && previous.nextCursor === reply.next_cursor
-          ? previous : { view, offeredKey, proposals: items, hasMore: reply.has_more, nextCursor: reply.next_cursor });
+        setList((previous) => {
+          const anchorCursor = historyAnchor.current?.view === view ? historyAnchor.current.cursor : undefined; const proposals = mergeById(items, previous.view === view ? previous.proposals : []);
+          return previous.view === view && previous.offeredKey === offeredKey && previous.proposals.length === proposals.length
+            && previous.proposals.every((item, index) => proposalKey(item) === proposalKey(proposals[index] as ReviewProposal))
+            && previous.hasMore === reply.has_more && previous.anchorCursor === anchorCursor && same(previous.currentProposals, items)
+            ? previous : { view, offeredKey, proposals, currentProposals: items, hasMore: reply.has_more, anchorCursor };
+        });
         if (selected === '') { if (items.length > 0) setSelection((previous) => previous.run === runId && previous.id !== '' ? previous : { run: runId, id: items[0]?.proposal_id ?? '' }); return; }
         const observed = now.current.detail.proposal;
         const listed = items.find((item) => item.proposal_id === selected);
@@ -154,41 +153,68 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
     return () => { alive = false; if (timer !== undefined) clearTimeout(timer); };
   }, [client, isCurrent, patch, qualified, readProposal, runId, selected, view, refreshId, offeredKey]);
 
-  /**
-   * Walk cursor pages once per view to retain the run's complete proposal
-   * history (retained proposal pagination). Page 1
-   * keeps refreshing above; a later publication there never reopens this
-   * older-page boundary once it is complete for this view.
-   */
+  /** Walk from the first observed page boundary; first-page refreshes never shift this older-history read. */
   useEffect(() => {
-    if (!qualified || !runId || list.view !== view || !list.hasMore || list.nextCursor === undefined) return;
-    if (older.view === view && (older.loading || older.complete)) return;
-    let alive = true;
-    const startCursor = list.nextCursor;
+    if (!qualified || !runId || list.view !== view) return;
+    if (!list.hasMore) {
+      olderWalk.current = { view, cursor: historyAnchor.current?.view === view ? historyAnchor.current.cursor : '', retryId: olderRetryId, active: false, outcome: 'complete' };
+      setOlder((previous) => ({ view, proposals: previous.view === view ? previous.proposals : [], loading: false, error: '', complete: true }));
+      return;
+    }
+    const startCursor = historyAnchor.current?.view === view && validCursor(historyAnchor.current.cursor) ? historyAnchor.current.cursor : undefined;
+    if (startCursor === undefined) {
+      noteOlderHistory(runId, 'missing_first_page_cursor', 0, 0, 'warn');
+      setOlder((previous) => ({ view, proposals: previous.view === view ? previous.proposals : [], loading: false,
+        error: 'The review list reported older proposals without a page cursor. Refresh to try again.', complete: false }));
+      return;
+    }
+    const previousWalk = olderWalk.current;
+    if (previousWalk?.view === view && previousWalk.cursor === startCursor && previousWalk.retryId === olderRetryId && previousWalk.outcome !== 'cancelled') return;
+    const owner: OlderWalk = { view, cursor: startCursor, retryId: olderRetryId, active: true, outcome: 'active' };
+    olderWalk.current = owner;
+    const current = () => owner.active && olderWalk.current === owner && now.current.view === view;
     setOlder((previous) => ({ view, proposals: previous.view === view ? previous.proposals : [], loading: true, error: '', complete: false }));
     const walk = async () => {
-      let cursor: string | undefined = startCursor;
+      let cursor: string | undefined = owner.cursor;
+      const seenCursors = new Set([owner.cursor]);
       let collected: ReviewProposal[] = [];
       let pages = 0;
       try {
-        while (alive && now.current.view === view && cursor !== undefined && pages < OLDER_PAGE_CAP) {
+        while (current() && cursor !== undefined) {
           const reply = await client.reviewQuery({ action: 'list', run_id: runId, cursor });
-          collected = collected.concat(reply.proposals ?? []);
+          if (!current()) return;
+          const page = reply.proposals ?? [];
+          if (page.length === 0 && reply.has_more) throw new Error('Older retained review history returned an empty page. Refresh to retry.');
+          collected = collected.concat(page);
           pages += 1;
-          cursor = reply.has_more ? reply.next_cursor : undefined;
+          if (!reply.has_more) { cursor = undefined; break; }
+          const nextCursor = reply.next_cursor;
+          if (!validCursor(nextCursor) || seenCursors.has(nextCursor))
+            throw new Error('Older retained review history returned a missing or repeated page cursor. Refresh to retry.');
+          seenCursors.add(nextCursor);
+          cursor = nextCursor;
         }
-        if (!alive || now.current.view !== view) return;
-        const capped = cursor !== undefined;
-        setOlder((previous) => ({ view, proposals: mergeById(previous.view === view ? previous.proposals : [], collected), loading: false,
-          error: capped ? 'Older retained proposals exceed the automatic page limit; some history is not shown.' : '', complete: !capped }));
+        if (!current()) return;
+        owner.active = false; owner.outcome = 'complete';
+        noteOlderHistory(runId, 'complete', pages, collected.length);
+        setOlder((previous) => ({ view, proposals: mergeLatestById(previous.view === view ? previous.proposals : [], collected), loading: false,
+          error: '', complete: true }));
       } catch (cause) {
-        if (alive && now.current.view === view) setOlder((previous) => ({ view, proposals: mergeById(previous.view === view ? previous.proposals : [], collected),
+        if (!current()) return;
+        owner.active = false; owner.outcome = 'failed';
+        noteOlderHistory(runId, 'read_failed', pages, collected.length, 'warn');
+        setOlder((previous) => ({ view, proposals: mergeLatestById(previous.view === view ? previous.proposals : [], collected),
           loading: false, error: messageOf(cause, 'Older retained proposals could not be read.'), complete: false }));
       }
     };
     void walk();
-    return () => { alive = false; };
-  }, [client, list.hasMore, list.nextCursor, list.view, older.complete, older.loading, older.view, qualified, runId, view]);
+    return () => {
+      if (!owner.active) return;
+      owner.active = false; owner.outcome = 'cancelled';
+      noteOlderHistory(runId, 'cancelled', 0, 0);
+      setOlder((previous) => previous.view === view && previous.loading ? { ...previous, loading: false } : previous);
+    };
+  }, [client, list.anchorCursor, list.hasMore, list.view, olderRetryId, qualified, runId, view]);
 
   useEffect(() => {
     completedDiff.current = '';
@@ -239,9 +265,7 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
         if (SETTLING.includes(next.state)) timer = setTimeout(() => void observe(), 1500);
       } catch (cause) { if (cause !== SUPERSEDED && current()) patch(view, selected, (previous) => ({ ...previous, stale: true, readError: messageOf(cause, 'Landing outcome could not be read. Refresh to reconcile.') })); }
     };
-    // DECLARED EXCEPTION (with the list poll above): while a change is landing, its state is read on a timer. The review
-    // store does land proposals, but it reports no state change to anyone, and the git outcome behind it is not
-    // observed either; a push needs the landing owner to call a change hook at each state it writes.
+    // DECLARED EXCEPTION: landing state is polled until the owner publishes state-change and Git outcome hooks.
     timer = setTimeout(() => void observe(), 1000);
     return () => { alive = false; clearTimeout(timer); };
   }, [isCurrent, patch, qualified, readProposal, selected, settlingId, view]);
@@ -269,7 +293,7 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
     finally { flights.end(editorKey); }
   };
 
-  return { client, qualified, proposal, proposals, offeredUnlisted, olderProposalsLoading, olderProposalsError, selected, select, selectIn, diffs: detail.diffs, error: detail.error || detail.readError, readError: detail.readError,
+  return { client, qualified, proposal, proposals, offeredUnlisted, olderProposalsLoading, olderProposalsError, retryOlderProposals, selected, select, selectIn, diffs: detail.diffs, error: detail.error || detail.readError, readError: detail.readError,
     requestedFile: detail.requestedFile,
     stale, loading: detail.loading, refresh, actions: detail.actions, approving, approve, canApprove, openingEditor, openEditor, canOpenEditor, journal };
 }

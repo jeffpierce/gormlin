@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/alerts"
+	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/defaultbrowser"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/singleinstance"
@@ -63,7 +64,13 @@ func runDefaultBrowserMode(flags cliFlags, stdout, stderr io.Writer) (code int, 
 			fmt.Fprintf(stderr, "gormlin: resolve executable: %v\n", err)
 			return exitFailure, true
 		}
-		registration, err := defaultbrowser.Register(executable, launchRootFor(flags.dataRoot))
+		log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+		cfg, _, err := resolveBootConfig(flags, bootProfile{options: config.InitialSeedOptions{FreshEmptyProviders: true}}, log)
+		if err != nil {
+			fmt.Fprintf(stderr, "gormlin: resolve browser profile: %v\n", err)
+			return exitFailure, true
+		}
+		registration, err := defaultbrowser.Register(executable, cfg.DataRoot)
 		if err != nil {
 			fmt.Fprintf(stderr, "gormlin (%T): %v\n", err, err)
 			return exitFailure, true

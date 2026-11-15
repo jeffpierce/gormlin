@@ -1,10 +1,8 @@
 package usagelog
 
 import (
-	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -46,41 +44,4 @@ func (l *Log) Append(line Line) error {
 	}
 	l.log.Debug("usage: line appended", "module", "usage", "path", path, "kind", line.Kind, "decision", "written")
 	return nil
-}
-
-// Replay calls visit with every readable line, oldest first. An unreadable
-// file or line is logged with its cause and skipped; startup never refuses.
-func (l *Log) Replay(visit func(Line)) {
-	names, err := l.files.List("usage", ".jsonl")
-	if err != nil {
-		l.log.Error("usage: month files unreadable", "effect", "no usage history is loaded this run", "module", "usage", "path", "usage", "decision", "skipped", "cause", err.Error())
-		return
-	}
-	if len(names) > ReplayMonths {
-		l.log.Warn("usage: older month files not loaded", "effect", "older months of usage are not loaded into history", "module", "usage", "path", "usage", "decision", "skipped",
-			"files", len(names), "loaded", ReplayMonths, "bound", ReplayMonths)
-		names = names[len(names)-ReplayMonths:]
-	}
-	for _, name := range names {
-		if !strings.HasSuffix(name, ".jsonl") {
-			continue
-		}
-		path := "usage/" + name
-		count, bad := 0, 0
-		err := l.files.ReadJSONL(path, func(raw []byte) error {
-			var line Line
-			if err := json.Unmarshal(raw, &line); err != nil {
-				bad++
-				l.log.Warn("usage: line unreadable", "module", "usage", "path", path, "decision", "skipped", "cause", err.Error())
-				return nil
-			}
-			count++
-			visit(line)
-			return nil
-		})
-		if err != nil {
-			l.log.Error("usage: month file unreadable", "module", "usage", "path", path, "decision", "stopped_file", "cause", err.Error())
-		}
-		l.log.Info("usage: month replayed", "module", "usage", "path", path, "lines", count, "skipped", bad)
-	}
 }

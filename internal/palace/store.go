@@ -38,7 +38,10 @@ type Store struct {
 	crosslinks *crosslinkState
 	// labeler is the composition's optional writer-label resolver
 	// (writer_wire.go). It is read without the Store lock.
-	labeler atomic.Pointer[WriterLabeler]
+	labeler               atomic.Pointer[WriterLabeler]
+	similarityMu          sync.Mutex
+	similarityClosed      bool
+	similarityProjections map[*SimilarityProjection]struct{}
 }
 
 func Open(ctx context.Context, dir, defaultDB string, log *slog.Logger) (*Store, error) {
@@ -101,7 +104,10 @@ func (s *Store) loadCatalog(path string) error {
 	// unclassable one stays at class 0, quarantined and reported
 	// (crosslink_legacy_import.go).
 	started := time.Now()
-	state, report := adoptCrosslinkCatalog(snap, path)
+	state, report, err := adoptCrosslinkCatalog(snap, path)
+	if err != nil {
+		return err
+	}
 	s.crosslinks = state
 	crosslinkImportDiagnostic(s.log, report, started)
 	return nil
@@ -119,11 +125,13 @@ func (s *Store) saveCatalogLocked() error {
 	if err != nil {
 		return err
 	}
-	crossEdges, nextCrossID, crosslinkRevision := s.crosslinkStateLocked().crosslinkCatalogFields()
+	crosslink := s.crosslinkStateLocked()
+	crossEdges, nextCrossID, crosslinkRevision := crosslink.crosslinkCatalogFields()
 	err = gob.NewEncoder(f).Encode(catalogSnapshot{Databases: s.catalog, DefaultDatabase: s.defaultDB,
 		PalaceProfilesInitialized: s.palaceProfilesReady, PalaceProfileRevision: s.palaceProfileRevision,
 		PalaceProfiles: seam.ClonePalaceProfiles(s.palaceProfiles),
-		CrossEdges:     crossEdges, NextCrossID: nextCrossID, CrosslinkRevision: crosslinkRevision})
+		CrossEdges:     crossEdges, NextCrossID: nextCrossID, CrosslinkRevision: crosslinkRevision,
+		CrossReceipts: crosslink.legacyReceipts, CrosslinkReplayV2: crosslink.replay})
 	if err == nil {
 		err = f.Sync()
 	}
@@ -258,7 +266,6 @@ func (s *Store) Recent(_ context.Context, database string, limit int) ([]seam.Pa
 			continue
 		}
 		wire := s.memoryToWire(*memory)
-		wire.Keywords, wire.Tags = memory.Keywords, memory.Tags
 		out = append(out, wire)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt > out[j].UpdatedAt })
@@ -267,14 +274,20 @@ func (s *Store) Recent(_ context.Context, database string, limit int) ([]seam.Pa
 	}
 	return out, nil
 }
-func (s *Store) Close() error { return nil }
-
 func detached(memory Memory) Memory {
 	memory.Project = append([]string(nil), memory.Project...)
 	memory.Keywords = append([]string(nil), memory.Keywords...)
 	memory.Tags = append([]string(nil), memory.Tags...)
 	memory.Vector = append([]float32(nil), memory.Vector...)
 	memory.AllowedInstances = append([]string(nil), memory.AllowedInstances...)
+	if memory.CreatedBy != nil {
+		writer := *memory.CreatedBy
+		memory.CreatedBy = &writer
+	}
+	if memory.UpdatedBy != nil {
+		writer := *memory.UpdatedBy
+		memory.UpdatedBy = &writer
+	}
 	if memory.ExpiresAt != nil {
 		value := *memory.ExpiresAt
 		memory.ExpiresAt = &value

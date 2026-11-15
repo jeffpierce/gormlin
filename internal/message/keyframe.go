@@ -40,10 +40,10 @@ func formatHarnessKeyframeWithPolicy(now time.Time, history seam.Transcript, bin
 }
 
 func keyframeContext(measurement seam.ContextWindowMeasurement, policy contextbudget.Policy, fresh bool, replyMaxTokens ...int64) string {
-	estimated := measurement.Status == "estimated"
+	estimated := measurement.Status == "estimated" || measurement.WindowSource == seam.ContextWindowSourcePlannedRequest
 	// Input above the window still renders: an over-full context is exactly
 	// what the reader needs to see. Only missing usage is unknown.
-	if (measurement.Status != "observed" && !estimated) || measurement.InputTokens == nil || measurement.WindowTokens == nil ||
+	if !measurement.HasUsage() || measurement.InputTokens == nil || measurement.WindowTokens == nil ||
 		*measurement.InputTokens < 0 || *measurement.WindowTokens <= 0 {
 		if measurement.Reason == "no_request_observed" {
 			if fresh {
@@ -63,6 +63,13 @@ func keyframeContext(measurement seam.ContextWindowMeasurement, policy contextbu
 		return "ctx ?"
 	}
 	usable := compactKeyframeTokens(budget.UsableTokens)
+	if measurement.WindowSource == seam.ContextWindowSourcePlannedRequest {
+		input := "estimated input"
+		if measurement.Status == seam.ContextStatusObserved {
+			input = "observed input"
+		}
+		return fmt.Sprintf("ctx ~%d%% used of %s usable (planned window; %s)", int(percent), usable, input)
+	}
 	if estimated {
 		// Input came from an earlier request (another model, or one without
 		// complete usage) or from Gormlin's local estimate; say so.

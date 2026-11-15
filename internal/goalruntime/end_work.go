@@ -36,9 +36,8 @@ func (r *Runtime) SetDAGRunStopper(stop DAGRunStopper) {
 }
 
 // endOutstandingWork cancels every child of a goal that ended: conversation
-// children, command job children and Jobs runs. One INFO receipt per child; a
-// failed cancel is a WARN naming the child that keeps running. Command job and
-// conversation children record their canceled outcome on the goal as they end.
+// children, command job children and Jobs runs. Conversation-child handling
+// is reported as a group because its callback returns no per-child outcomes.
 func (r *Runtime) endOutstandingWork(ctx context.Context, goal, principal seam.OpaqueID, refs []seam.GoalChildOriginReference, cause string) error {
 	log := slog.Default()
 	var failures error
@@ -62,12 +61,14 @@ func (r *Runtime) endOutstandingWork(ctx context.Context, goal, principal seam.O
 	if r.stopChildren != nil && len(conversations) > 0 {
 		for _, ref := range conversations {
 			if ref.State == "outstanding" {
-				r.logChildCancel(goal, "conversation", ref.WorkOriginID, cause, nil, &failures)
+				log.Info("goal conversation child stop handling started", "module", "goals", "goal_id", goal, "child_id", ref.WorkOriginID, "goal_cause", cause)
 			}
 		}
 		if err := r.stopChildren(ctx, goal, conversations); err != nil {
 			failures = errors.Join(failures, err)
-			log.Warn("goal conversation child cancel incomplete", "module", "goals", "goal_id", goal, "cause", err.Error(), "effect", "some conversation children keep running")
+			log.Warn("goal conversation child stop handling incomplete", "module", "goals", "goal_id", goal, "cause", err.Error(), "effect", "cancellation outcomes remain incomplete")
+		} else {
+			log.Info("goal conversation child stop handling finished", "module", "goals", "goal_id", goal, "goal_cause", cause)
 		}
 	}
 	if r.stopRun != nil {

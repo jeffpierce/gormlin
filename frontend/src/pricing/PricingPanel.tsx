@@ -2,10 +2,11 @@ import { CodedMessage } from '../shell/CodedMessage';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import type { HostClient } from '../bridge/client';
 import { PricingEstimateCard } from './PricingEstimateCard';
-import { PricingSnapshotCard } from './PricingSnapshotCard';
+import { PricingSnapshotHistory } from './PricingSnapshotHistory';
 import { PricingSourceCard } from './PricingSourceCard';
 import type { PricingEstimate, PricingRefreshPolicy, PricingSnapshot, PricingSnapshotMetadata, PricingStatus, PricingVendor } from '../bridge/generated/pricing.gen';
 import { pricingVendorName } from './pricingClient';
+import { mergeSnapshotRows, type SnapshotHistoryRead } from './pricingHistoryState';
 import './pricing.css';
 
 const vendors: readonly PricingVendor[] = ['openai', 'anthropic', 'gemini', 'ollama'];
@@ -28,6 +29,8 @@ export function PricingPanel({ client }: { readonly client: HostClient }): React
   const [refreshPolicy, setRefreshPolicy] = useState<PricingRefreshPolicy>();
   const [snapshots, setSnapshots] = useState<Partial<Record<PricingVendor, readonly PricingSnapshotMetadata[]>>>({});
   const [nextCursor, setNextCursor] = useState<Partial<Record<PricingVendor, string>>>({});
+  const [historyReads, setHistoryReads] = useState<Partial<Record<PricingVendor, SnapshotHistoryRead>>>({});
+  const historyLoadedOnce = useRef<Partial<Record<PricingVendor, boolean>>>({});
   const [snapshotDetail, setSnapshotDetail] = useState<PricingSnapshot | null>(null);
   const [detailBusy, setDetailBusy] = useState('');
   const detailEpoch = useRef(0);
@@ -50,27 +53,41 @@ export function PricingPanel({ client }: { readonly client: HostClient }): React
     return epoch;
   };
 
-  const load = useCallback(async () => {
-    const epoch = begin('Reading published pricing…');
+  const readHistoryPage = async (
+    epoch: number,
+    vendor: PricingVendor,
+    preferred: readonly PricingSnapshotMetadata[] = [],
+  ): Promise<void> => {
     try {
-      const result = await client.pricingStatus();
+      const page = await client.pricingSnapshots(vendor);
       if (!isCurrent(epoch)) return;
-      setStatus(result.sources);
-      setRefreshPolicy(result.refresh_policy);
-      for (const vendor of vendors) {
-        try {
-          const rows = await client.pricingSnapshots(vendor);
-          if (!isCurrent(epoch)) return;
-          setSnapshots((previous) => ({ ...previous, [vendor]: rows.snapshots }));
-          setNextCursor((previous) => ({ ...previous, [vendor]: rows.next_cursor }));
-        } catch {
-          // The previously readable snapshots remain visible on a failed read.
-        }
-      }
+      historyLoadedOnce.current[vendor] = true;
+      setSnapshots((previous) => ({
+        ...previous,
+        [vendor]: mergeSnapshotRows([...preferred, ...page.snapshots], previous[vendor] ?? []),
+      }));
+      setNextCursor((previous) => ({ ...previous, [vendor]: page.next_cursor ?? '' }));
+      setHistoryReads((previous) => ({ ...previous, [vendor]: { state: 'loaded' } }));
     } catch (cause) {
       if (isCurrent(epoch)) {
-        setError(cause instanceof Error ? cause.message : 'Pricing status could not be read.');
+        const message = cause instanceof Error ? cause.message : `${pricingVendorName(vendor)} snapshot history could not be read.`;
+        setHistoryReads((previous) => ({ ...previous, [vendor]: { state: 'unavailable', message } }));
       }
+    }
+  };
+
+  const load = useCallback(async () => {
+    const epoch = begin('Reading published pricing.');
+    const statusRead = client.pricingStatus().then((result) => {
+      if (isCurrent(epoch)) {
+        setStatus(result.sources);
+        setRefreshPolicy(result.refresh_policy);
+      }
+    }).catch((cause: unknown) => {
+      if (isCurrent(epoch)) setError(cause instanceof Error ? cause.message : 'Pricing status could not be read.');
+    });
+    try {
+      await Promise.all([statusRead, ...vendors.map((vendor) => readHistoryPage(epoch, vendor))]);
     } finally {
       if (isCurrent(epoch)) setBusy('');
     }
@@ -88,18 +105,11 @@ export function PricingPanel({ client }: { readonly client: HostClient }): React
       if (!isCurrent(epoch)) return;
       setStatus((previous) => previous?.map((row) => row.vendor_id === vendor ? result.status : row) ?? [result.status]);
       if (result.snapshot) {
-        setSnapshots((previous) => ({
-          ...previous,
-          [vendor]: [metadataOf(result.snapshot!), ...(previous[vendor] ?? []).filter((item) => item.snapshot_id !== result.snapshot!.snapshot_id)],
-        }));
-        setNextCursor((previous) => ({ ...previous, [vendor]: '' }));
-        setSnapshotDetail(result.snapshot);
+        const newest = metadataOf(result.snapshot);
+        setSnapshots((previous) => ({ ...previous, [vendor]: mergeSnapshotRows([newest], previous[vendor] ?? []) }));
+        if (!historyLoadedOnce.current[vendor]) await readHistoryPage(epoch, vendor, [newest]);
       } else {
-        const rows = await client.pricingSnapshots(vendor);
-        if (isCurrent(epoch)) {
-          setSnapshots((previous) => ({ ...previous, [vendor]: rows.snapshots }));
-          setNextCursor((previous) => ({ ...previous, [vendor]: rows.next_cursor }));
-        }
+        await readHistoryPage(epoch, vendor);
       }
     } catch (cause) {
       if (isCurrent(epoch)) setError(cause instanceof Error ? cause.message : `${vendor} refresh could not be completed.`);
@@ -169,13 +179,16 @@ export function PricingPanel({ client }: { readonly client: HostClient }): React
       const page = await client.pricingSnapshots(vendor, cursor);
       if (!isCurrent(epoch)) return;
       setSnapshots((previous) => {
-        const existing = previous[vendor] ?? [];
-        const ids = new Set(existing.map((item) => item.snapshot_id));
-        return { ...previous, [vendor]: [...existing, ...page.snapshots.filter((item) => !ids.has(item.snapshot_id))] };
+        return { ...previous, [vendor]: mergeSnapshotRows(previous[vendor] ?? [], page.snapshots) };
       });
-      setNextCursor((previous) => ({ ...previous, [vendor]: page.next_cursor }));
+      historyLoadedOnce.current[vendor] = true;
+      setNextCursor((previous) => ({ ...previous, [vendor]: page.next_cursor ?? '' }));
+      setHistoryReads((previous) => ({ ...previous, [vendor]: { state: 'loaded' } }));
     } catch (cause) {
-      if (isCurrent(epoch)) setError(cause instanceof Error ? cause.message : 'More snapshot headers could not be read.');
+      if (isCurrent(epoch)) {
+        const message = cause instanceof Error ? cause.message : `${pricingVendorName(vendor)} snapshot history could not be read.`;
+        setHistoryReads((previous) => ({ ...previous, [vendor]: { state: 'unavailable', message } }));
+      }
     } finally {
       if (isCurrent(epoch)) setBusy('');
     }
@@ -225,22 +238,19 @@ export function PricingPanel({ client }: { readonly client: HostClient }): React
       </div>
 
       {vendors.map((vendor) => (
-        <section key={vendor} className="pricing__history" aria-label={`${vendor} retained pricing snapshots`}>
-          <h3>{pricingVendorName(vendor)} retained snapshots</h3>
-          {(snapshots[vendor] ?? []).length === 0
-            ? <p>No retained successful snapshot is available.</p>
-            : snapshots[vendor]!.map((snapshot) => (
-              <PricingSnapshotCard
-                key={snapshot.snapshot_id}
-                snapshot={snapshot}
-                detail={snapshotDetail?.snapshot_id === snapshot.snapshot_id ? snapshotDetail : undefined}
-                selected={selectedSnapshot === snapshot.snapshot_id}
-                onSelect={selectSnapshot}
-                loading={selectedSnapshot === snapshot.snapshot_id && detailBusy !== ''}
-              />
-            ))}
-          {!!nextCursor[vendor] && <button type="button" onClick={() => void loadMore(vendor)} disabled={busy !== ''}>Load more snapshots</button>}
-        </section>
+        <PricingSnapshotHistory
+          key={vendor}
+          vendor={vendor}
+          snapshots={snapshots[vendor] ?? []}
+          read={historyReads[vendor]}
+          cursor={nextCursor[vendor] ?? ''}
+          selectedSnapshot={selectedSnapshot}
+          detail={snapshotDetail}
+          detailBusy={detailBusy}
+          busy={busy !== ''}
+          onSelect={selectSnapshot}
+          onLoadMore={loadMore}
+        />
       ))}
 
       <section className="pricing__inspect">

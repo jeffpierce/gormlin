@@ -48,7 +48,8 @@ func (r *Router) routePalaceSemantic(env Envelope, deps Deps, log *slog.Logger) 
 	if env.Kind == KindCommand {
 		lane = seam.LaneCommand
 	}
-	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	// Provider calls may take minutes; keep the global lane drainers available.
+	ok, rejection := deps.Lanes.SubmitRecoveryRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		defer cancel()
 		var body any
@@ -70,6 +71,14 @@ func (r *Router) routePalaceSemantic(env Envelope, deps Deps, log *slog.Logger) 
 			err = errors.New("unknown Palace semantic schema")
 		}
 		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+				r.replyError(env, seam.CodeCancelled, "The Palace semantic request was cancelled. Refresh to check any committed changes.", log)
+				return
+			}
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				r.replyError(env, seam.CodeRouteUnavailable, "The Palace semantic request timed out. Refresh to check any committed changes before retrying.", log)
+				return
+			}
 			code := typedCode(err, seam.CodeProtocolUnqualified)
 			log.Warn("bridge: Palace semantic refused", "schema", env.SchemaVersion, "code", code)
 			r.replyError(env, code, err.Error(), log)

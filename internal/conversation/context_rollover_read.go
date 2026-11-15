@@ -18,8 +18,16 @@ type contextRolloverAttachment struct {
 // callers plus the request it was started from. Rollover intents end with the
 // process; the successor conversation they mint is a transcript.
 type rolloverRecord struct {
-	view  seam.ContextRollover
-	start seam.ContextRolloverStart
+	view        seam.ContextRollover
+	start       seam.ContextRolloverStart
+	pendingFact *rolloverFact
+	pendingErr  error
+	// settling keeps a committed successor visible to the in-process recovery
+	// loop until its setup and pending-inbox rehome have both finished.
+	settling bool
+	// preparing prevents advancement until child closeout markers are durable.
+	preparing bool
+	setupFact *rolloverSetupFactAttempt
 }
 
 // readContextRollover returns a copy of one rollover; errNotFound when none.
@@ -33,19 +41,29 @@ func readContextRollover(_ context.Context, id seam.OpaqueID) (seam.ContextRollo
 	return record.view, nil
 }
 
-func (s *Store) ReadContextPredecessor(ctx context.Context, successorID seam.OpaqueID) (seam.ContextRollover, error) {
+func (s *Store) ReadContextPredecessor(_ context.Context, successorID seam.OpaqueID) (seam.ContextRollover, error) {
 	hub.mu.Lock()
+	defer hub.mu.Unlock()
 	boot, ok := hub.bootstraps[successorID]
-	hub.mu.Unlock()
+	if err := rolloverReadIssueLocked(successorID); err != nil {
+		return seam.ContextRollover{}, err
+	}
 	if !ok {
 		return seam.ContextRollover{}, nil
 	}
-	return readContextRollover(ctx, boot.command)
+	record, ok := hub.rollovers[boot.command]
+	if !ok {
+		return seam.ContextRollover{}, errNotFound
+	}
+	return record.view, nil
 }
 
 func (s *Store) ReadContextSuccessor(ctx context.Context, predecessorID seam.OpaqueID) (seam.ContextRollover, error) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
+	if err := rolloverReadIssueLocked(predecessorID); err != nil {
+		return seam.ContextRollover{}, err
+	}
 	for _, id := range hub.rolloverOrder {
 		if record := hub.rollovers[id]; record.view.Predecessor.ConversationID == predecessorID {
 			return record.view, nil
@@ -57,6 +75,9 @@ func (s *Store) ReadContextSuccessor(ctx context.Context, predecessorID seam.Opa
 func (s *Store) ReadContextBootstrap(_ context.Context, successorID seam.OpaqueID) (string, error) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
+	if err := rolloverReadIssueLocked(successorID); err != nil {
+		return "", err
+	}
 	return hub.bootstraps[successorID].content, nil
 }
 
@@ -65,8 +86,8 @@ func (s *Store) ListPendingContextRollovers(context.Context) ([]seam.ContextRoll
 	defer hub.mu.Unlock()
 	out := []seam.ContextRollover{}
 	for _, id := range hub.rolloverOrder {
-		if view := hub.rollovers[id].view; view.Phase == "started" || view.Phase == "handoff_ready" {
-			out = append(out, view)
+		if record := hub.rollovers[id]; !record.preparing && (record.view.Phase == "started" || record.view.Phase == "handoff_ready" || (record.view.Phase == "committed" && record.settling)) {
+			out = append(out, record.view)
 		}
 	}
 	return out, nil

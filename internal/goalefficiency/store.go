@@ -25,7 +25,8 @@ type rubricSettings struct {
 // acceptanceHome is implemented by the goal authority (*goals.Store), which
 // keeps acceptance events inside each goal's job file.
 type acceptanceHome interface {
-	AppendEfficiencyAcceptance(context.Context, seam.GoalEfficiencyAcceptanceEvent) error
+	ReplayEfficiencyAcceptance(context.Context, seam.GoalEfficiencyAcceptanceCommand, seam.GoalEfficiencyOperatorContext) (seam.GoalEfficiencyAcceptanceEvent, bool, error)
+	AppendEfficiencyAcceptance(context.Context, seam.GoalEfficiencyAcceptanceEvent, seam.GoalEfficiencyAcceptanceCommand, seam.GoalEfficiencyOperatorContext) (seam.GoalEfficiencyAcceptanceEvent, error)
 	EfficiencyAcceptances(ctx context.Context, principal, goal, standing seam.OpaqueID) ([]seam.GoalEfficiencyAcceptanceEvent, error)
 	AppendEfficiencyAssessment(context.Context, seam.GoalEfficiencyAssessment) error
 	EfficiencyAssessments(ctx context.Context, goal, standing seam.OpaqueID) ([]seam.GoalEfficiencyAssessment, error)

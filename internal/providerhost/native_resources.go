@@ -35,6 +35,9 @@ type nativeResourceOwner struct {
 	routes            map[string]*nativeResourceBundle
 	config            *config.Authority
 	closed            bool
+	closeDone         chan struct{}
+	closeChanged      chan struct{}
+	closeErr          error
 	managedHomeRoot   string
 	guardLogPath      string
 	baseEnv           []string
@@ -147,38 +150,6 @@ func (o *nativeResourceOwner) ensureInstallation(ctx context.Context, installati
 		o.log.Info("native resources prepared", "module", "providerhost", "receipt", true, "executable", executable, "cause_type", "prepared")
 	}
 	return bundle, nil
-}
-
-func (o *nativeResourceOwner) close(ctx context.Context) error {
-	if o == nil {
-		return nil
-	}
-	o.mu.Lock()
-	if o.closed {
-		o.mu.Unlock()
-		return nil
-	}
-	o.closed = true
-	bundles := o.bundles
-	if len(bundles) == 0 && o.bundle != nil {
-		bundles = map[string]*nativeResourceBundle{"legacy": o.bundle}
-	}
-	o.bundles, o.routes, o.bundle = nil, nil, nil
-	o.mu.Unlock()
-	var result error
-	for _, bundle := range bundles {
-		if bundle != nil && bundle.broker != nil {
-			result = errors.Join(result, bundle.broker.Close(ctx))
-		}
-	}
-	if o.log != nil {
-		if result != nil {
-			o.log.Warn("native resource close unconfirmed", "effect", "native resources may still be running after shutdown", "module", "providerhost", "receipt", true, "resource_count", len(bundles), "cause_type", "close_unconfirmed")
-		} else {
-			o.log.Info("native resources closed", "module", "providerhost", "receipt", true, "resource_count", len(bundles), "cause_type", "closed")
-		}
-	}
-	return result
 }
 
 func nativeRouteKey(route string, generation int) string {

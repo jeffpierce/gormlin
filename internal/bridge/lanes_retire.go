@@ -12,6 +12,7 @@ func (l *Lanes) Retire() int {
 	l.closed = true
 	cancelled := l.pendingJobs
 	l.jobCancel()
+	l.lifetimeCancel()
 	notify(l.command)
 	notify(l.cancel)
 	notify(l.diagnostic)
@@ -20,6 +21,7 @@ func (l *Lanes) Retire() int {
 		go func() {
 			l.drainWg.Wait()
 			l.recoveryWg.Wait()
+			l.waitIngress()
 			close(l.closeDone)
 		}()
 	}

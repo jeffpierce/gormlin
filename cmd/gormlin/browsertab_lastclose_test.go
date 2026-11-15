@@ -9,7 +9,7 @@ import (
 )
 
 // Closing the only tab keeps its native child for Home, but the closed page
-// must still be in the reopen history, and the child that stays is a new tab.
+// must still be in the reopen history, and the same tab identity stays.
 func TestLastTabCloseIsRecordedForReopen(t *testing.T) {
 	only := &browserTabState{ID: "only", Handle: cef.Handle(7), URL: "https://result.test/post", Title: "Result", Pinned: true,
 		postReached: true, lastGetURL: "https://form.test/"}
@@ -27,7 +27,7 @@ func TestLastTabCloseIsRecordedForReopen(t *testing.T) {
 	if url, basis, _ := b.closedTabs[0].replayTarget(""); url != "https://form.test/" || basis != replayLastGet {
 		t.Fatalf("reopen target = %q (%s), want the last GET url", url, basis)
 	}
-	if only.ID == "only" || b.activeTabID != only.ID || only.Pinned || only.postReached || only.lastGetURL != "" {
-		t.Fatalf("remaining tab is not a fresh tab: id=%q active=%q pinned=%v", only.ID, b.activeTabID, only.Pinned)
+	if only.ID != "only" || b.activeTabID != only.ID || only.Pinned || !only.postReached || only.lastGetURL != "https://form.test/" {
+		t.Fatalf("retained tab identity/replay state changed: id=%q active=%q pinned=%v", only.ID, b.activeTabID, only.Pinned)
 	}
 }

@@ -98,17 +98,12 @@ func (s *Store) CreateDatabase(ctx context.Context, in seam.PalaceDatabaseCreate
 		return seam.PalaceDatabaseCreateReceipt{}, ctx.Err()
 	}
 	path := filepath.Join(s.dir, in.Name+".gob")
-	previousEngine, hadEngine := s.engines[in.Name]
-	createdSnapshot, err := s.prepareDatabaseSnapshotLocked(in.Name, path)
+	_, err := s.prepareDatabaseSnapshotLocked(in.Name, path)
 	if err != nil {
-		if hadEngine {
-			s.engines[in.Name] = previousEngine
-		} else {
-			delete(s.engines, in.Name)
-		}
+		delete(s.engines, in.Name)
 		s.databaseCreateLog(in.CommandID, in.Name, "unavailable", "snapshot_prepare_failed")
 		return seam.PalaceDatabaseCreateReceipt{}, databaseCreateError(seam.CodeRouteUnavailable, seam.PhaseCommit,
-			seam.RefusalDependencyUnavailable, "The Palace database snapshot could not be prepared.", "snapshot_prepare_failed")
+			seam.RefusalDependencyUnavailable, "The Palace database artifacts could not be prepared: "+err.Error(), "snapshot_prepare_failed")
 	}
 	priorCatalog := s.catalog
 	s.catalog = make(map[string]*DatabaseMeta, len(priorCatalog)+1)
@@ -118,16 +113,9 @@ func (s *Store) CreateDatabase(ctx context.Context, in seam.PalaceDatabaseCreate
 	s.catalog[in.Name] = &DatabaseMeta{Name: in.Name, Description: in.Description, CreatedAt: time.Now().UTC()}
 	if err := s.saveCatalogLocked(); err != nil {
 		s.catalog = priorCatalog
-		if hadEngine {
-			s.engines[in.Name] = previousEngine
-		} else {
-			delete(s.engines, in.Name)
-		}
-		if createdSnapshot {
-			if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-				s.databaseCreateLog(in.CommandID, in.Name, "unavailable", "catalog_save_failed_orphan_retained")
-			}
-		}
+		delete(s.engines, in.Name)
+		// Retain the snapshot and its journal together for retry/adoption.
+
 		s.databaseCreateLog(in.CommandID, in.Name, "unavailable", "catalog_save_failed")
 		return seam.PalaceDatabaseCreateReceipt{}, databaseCreateError(seam.CodeRouteUnavailable, seam.PhaseCommit,
 			seam.RefusalDependencyUnavailable, "The Palace catalog could not be saved; retry this command.", "catalog_save_failed")
@@ -151,6 +139,15 @@ func (s *Store) prepareDatabaseSnapshotLocked(name, path string) (bool, error) {
 			return false, readErr
 		}
 		snap, decodeErr := decodeSnapshotBytes(raw)
+		if decodeErr != nil {
+			return false, decodeErr
+		}
+		wal, walErr := os.ReadFile(journalPath(s.dir, name))
+		if walErr != nil && !errors.Is(walErr, os.ErrNotExist) {
+			return false, walErr
+		}
+		// Inspect the complete artifact set without truncating or replacing it.
+		snap, _, decodeErr = replayJournalArtifacts(raw, wal, name)
 		if decodeErr != nil || snap.Name != name || !emptyDatabaseSnapshot(snap) {
 			return false, errors.New("uncatalogued snapshot requires operator repair")
 		}
@@ -158,6 +155,9 @@ func (s *Store) prepareDatabaseSnapshotLocked(name, path string) (bool, error) {
 		return false, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	if err := rejectOrphanJournal(s.dir, name); err != nil {
 		return false, err
 	}
 	snap := &snapshotData{Name: name, NextID: 1}
@@ -175,6 +175,6 @@ func emptyDatabaseSnapshot(snap *snapshotData) bool {
 		len(snap.Memories) == 0 && len(snap.OutEdges) == 0 && len(snap.InEdges) == 0 &&
 		len(snap.BrowserImports) == 0 && len(snap.InstructionSnapshots) == 0 &&
 		len(snap.EmbeddingReceipts) == 0 &&
-		len(snap.IndexRuns) == 0 && len(snap.IndexReceipts) == 0 &&
+		len(snap.IndexRuns) == 0 && len(snap.IndexReceipts) == 0 && len(snap.IndexControlReplay) == 0 &&
 		len(snap.GraphReceipts) == 0
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -39,17 +40,31 @@ func isContextOverflowMessage(lower string) bool {
 		strings.Contains(lower, "exceeds maximum context length")
 }
 
-// overflowOutcome attaches the one typed context-overflow error. The limit is
-// the loaded model's own context_length from /api/ps on a local server; the
-// error text states none.
-func (a *Adapter) overflowOutcome(ctx context.Context, log *slog.Logger, req seam.DispatchRequest, out seam.DispatchOutcome, rejectErr error, planned int64) (seam.DispatchOutcome, error) {
+// overflowOutcome attaches the one typed context-overflow error. Its limit is
+// a post-failure /api/ps observation, or the exact pre-dispatch runner
+// observation. Planned num_ctx is never a provider limit.
+func (a *Adapter) overflowOutcome(ctx context.Context, log *slog.Logger, req seam.DispatchRequest, out seam.DispatchOutcome, rejectErr error, window contextWindowPlan) (seam.DispatchOutcome, error) {
 	overflow := seam.ContextOverflow{Provider: "ollama", ProviderCode: contextLengthExceeded}
+	preDispatchTokens, preDispatchAt := window.observedTokens, window.observedAt
 	if a.local || a.relay {
 		if limit := a.loadedContextLength(ctx, req.Credential); limit != nil {
 			overflow.LimitTokens, overflow.LimitSource = limit, seam.OverflowLimitFromLoadedModel
-		} else if a.local && planned > 0 {
-			// The window observed before sending (context_window.go).
-			overflow.LimitTokens, overflow.LimitSource = &planned, seam.OverflowLimitFromLoadedModel
+			// This existing post-failure probe is newer denominator evidence.
+			// Keep it for the meter/recovery even though no input count completed.
+			window.observedTokens, window.observedAt = *limit, time.Now().UTC()
+			window.observationReason = seam.ContextWindowEvidenceNone
+			if req.UsageObserver != nil {
+				requestID := ""
+				if len(out.Evidence) > 0 {
+					requestID = out.Evidence[0].ProviderRequestID
+				}
+				observation := observeUsage(withContextWindow(nil, window), requestID, false, window.evidence())
+				observation.Reason = "context_overflow_window_observed"
+				rejectErr = errors.Join(rejectErr, recordUsage(ctx, req.UsageObserver, observation))
+			}
+		} else if window.observedTokens > 0 {
+			observed := window.observedTokens
+			overflow.LimitTokens, overflow.LimitSource = &observed, seam.OverflowLimitFromLoadedModel
 		}
 	}
 	typed := provider.ContextOverflowError("ollama.chat", "Ollama", req.Binding.VendorModelID, overflow)
@@ -61,7 +76,10 @@ func (a *Adapter) overflowOutcome(ctx context.Context, log *slog.Logger, req sea
 	if overflow.LimitTokens != nil {
 		limit = *overflow.LimitTokens
 	}
-	log.Info("ollama context overflow classified", "receipt", true, "limit_tokens", limit, "limit_source", overflow.LimitSource)
+	log.Info("ollama context overflow classified", "receipt", true, "limit_tokens", limit, "limit_source", overflow.LimitSource,
+		"planned_context_window", window.numCtx, "pre_dispatch_observed_context_window", preDispatchTokens,
+		"pre_dispatch_observed_at", preDispatchAt, "retained_observed_context_window", window.observedTokens,
+		"retained_observed_at", window.observedAt, "context_window_observation_reason", window.observationReason)
 	return out, errors.Join(typed, rejectErr)
 }
 

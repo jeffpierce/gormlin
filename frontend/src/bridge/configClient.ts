@@ -9,7 +9,7 @@ export type {
   AccountFullInputWindowEdit, AccountImageGenerationEdit, AccountPlanCreditEdit, AccountShortnameEdit, ConfigAccount, ConfigApplyReceipt, ConfigPatch, ConfigView,
   ContextCompactionSettings, ConversationPermissionTierEdit, ExecRuntimeObservation, ExecRuntimeSnapshot, ExecutionMode, FaceConfig as PalaceToolFaceConfig,
   FaceState as PalaceFaceState, GeneralPatch, GeneralSettings, MCPServerPatch, MCPServerView, ModelPickerPrefs, MoneyLimitRule, OnboardingPreference,
-  PageAccessibilityPolicy, PalaceAccessLevel, PalaceFaceAccess, PalaceProfile, PermissionTier, PlanCreditSelection, RequestLimitRule, RequestLimitScope, RequestPolicySummary,
+  PageAccessibilityPolicy, PalaceAccessLevel, PalaceFaceAccess, PalaceProfile, PalaceProfileStatus, PermissionTier, PlanCreditSelection, RequestLimitRule, RequestLimitScope, RequestPolicySummary,
   RequestTarget, RequestTargetsView, ResolvedPermissionTier, StandingAgentDefinition, StandingAgentRefusal, TimeLimitRule, TimePolicySummary,
 } from './generated/config.gen';
 

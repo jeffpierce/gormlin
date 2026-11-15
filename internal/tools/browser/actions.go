@@ -15,27 +15,28 @@ import (
 // Neither a successful queue callback nor a matching readback proves delivery
 // into that context; CEF input has no expected-context argument.
 type actionResult struct {
-	Action             string                   `json:"action"`
-	Outcome            string                   `json:"outcome"`
-	InputPath          string                   `json:"input_path,omitempty"`
-	InputDelivery      string                   `json:"input_delivery"`
-	TargetRect         *Rect                    `json:"target_rect,omitempty"`
-	TargetContext      seam.BrowserReadContext  `json:"target_context"`
-	TargetObservedAt   string                   `json:"target_observed_at"`
-	MetadataSource     string                   `json:"metadata_source"`
-	Hazard             string                   `json:"hazard,omitempty"`
-	CursorDelta        *cursorDelta             `json:"cursor_delta,omitempty"`
-	Readback           *string                  `json:"readback,omitempty"`
-	ReadbackStatus     string                   `json:"readback_status,omitempty"`
-	ReadbackErrorCode  string                   `json:"readback_error_code,omitempty"`
-	ReadbackContext    *seam.BrowserReadContext `json:"readback_context,omitempty"`
-	ReadbackObservedAt string                   `json:"readback_observed_at,omitempty"`
-	ReadbackURL        string                   `json:"readback_url,omitempty"`
-	ReadbackTitle      string                   `json:"readback_title,omitempty"`
-	ReadbackTruncated  *bool                    `json:"readback_truncated,omitempty"`
-	URL                string                   `json:"url,omitempty"`
-	Title              string                   `json:"title,omitempty"`
-	ElapsedMS          int64                    `json:"elapsed_ms"`
+	Action                 string                   `json:"action"`
+	Outcome                string                   `json:"outcome"`
+	InputPath              string                   `json:"input_path,omitempty"`
+	InputDelivery          string                   `json:"input_delivery"`
+	TargetRect             *Rect                    `json:"target_rect,omitempty"`
+	TargetContext          seam.BrowserReadContext  `json:"target_context"`
+	TargetObservedAt       string                   `json:"target_observed_at"`
+	MetadataSource         string                   `json:"metadata_source"`
+	Hazard                 string                   `json:"hazard,omitempty"`
+	CursorDelta            *cursorDelta             `json:"cursor_delta,omitempty"`
+	Readback               *string                  `json:"readback,omitempty"`
+	ReadbackStatus         string                   `json:"readback_status,omitempty"`
+	ReadbackErrorCode      string                   `json:"readback_error_code,omitempty"`
+	ReadbackWithheldReason string                   `json:"readback_withheld_reason,omitempty"`
+	ReadbackContext        *seam.BrowserReadContext `json:"readback_context,omitempty"`
+	ReadbackObservedAt     string                   `json:"readback_observed_at,omitempty"`
+	ReadbackURL            string                   `json:"readback_url,omitempty"`
+	ReadbackTitle          string                   `json:"readback_title,omitempty"`
+	ReadbackTruncated      *bool                    `json:"readback_truncated,omitempty"`
+	URL                    string                   `json:"url,omitempty"`
+	Title                  string                   `json:"title,omitempty"`
+	ElapsedMS              int64                    `json:"elapsed_ms"`
 }
 
 // resolveOrRefuse measures selector's target and enforces G1: a hazard found
@@ -176,17 +177,11 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 	}
 	f.readInputValue(ctx, target, selector, &result)
 	result.ElapsedMS = time.Since(start).Milliseconds()
-	// Counts only, never the text: the field holding as many characters as were
-	// typed is how the log shows the keys landed. -1 is no readback.
-	readbackChars := -1
-	if result.Readback != nil {
-		readbackChars = utf8.RuneCountInString(*result.Readback)
-	}
 	slog.InfoContext(ctx, "browser input issued", "module", FamilyModule, "action", "type_into_selector",
 		"dispatch_id", dispatchID, "input_path", "host-injected", "cursor_delta", *delta, "submit", submit,
 		"input_delivery", result.InputDelivery, "target_context_id", target.Context.ContextID,
 		"readback_status", result.ReadbackStatus, "read_error_code", result.ReadbackErrorCode,
-		"typed_chars", utf8.RuneCountInString(text), "readback_chars", readbackChars)
+		"readback_withheld_reason", result.ReadbackWithheldReason, "typed_chars", utf8.RuneCountInString(text))
 	encoded, err := tools.JSONResult(result)
 	if err != nil {
 		return tools.ToolResult{}, err

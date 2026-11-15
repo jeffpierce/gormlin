@@ -12,6 +12,7 @@ const (
 	lossJobQuota       = "job_quota"
 	lossGlobalQuota    = "global_quota"
 	lossPublication    = "publication_failed"
+	lossUnconfirmed    = "publication_unconfirmed"
 	lossInvalid        = "invalid_source"
 	lossUnobservedTail = "unobserved_tail"
 )
@@ -27,11 +28,14 @@ type outputChunk struct {
 // producer side (Offer) and merge into row when the capture finishes.
 type capture struct {
 	store  *Store
+	quota  *quotaOwner
 	target seam.JobTarget
 	queue  []outputChunk
 	wake   chan struct{}
 	done   chan struct{}
 
+	finalized       bool       // Protected by finalizeMu.
+	finalizeMu      sync.Mutex // Serializes persistence-only retries after drain.
 	mu              sync.Mutex
 	row             captureRow
 	queueBytes      int
@@ -42,7 +46,9 @@ type capture struct {
 	finishStarted   bool
 	finishDrain     bool
 	finishCoverage  seam.JobOutputCoverage
-	finishErr       error
+	ownerDone       func()
+	uncertain       *outputChunk
+	uncertainBefore bool
 }
 
 func newCapture(store *Store, target seam.JobTarget) *capture {
@@ -126,10 +132,7 @@ func (c *capture) Finish(ctx context.Context, drainComplete bool) (seam.JobOutpu
 	c.mu.Unlock()
 	select {
 	case <-c.done:
-		c.mu.Lock()
-		coverage, err := c.finishCoverage, c.finishErr
-		c.mu.Unlock()
-		return coverage, err
+		return c.persistFinal(ctx)
 	case <-ctx.Done():
 		return seam.JobOutputCoverage{}, ctx.Err()
 	}
@@ -203,12 +206,8 @@ func (c *capture) publishLoop() {
 			firstErr = err
 		}
 	}
-	coverage, err := c.finishCapture(firstErr != nil)
-	if firstErr != nil && err == nil {
-		err = firstErr
+	if _, err := c.finishCapture(firstErr != nil); err != nil {
+		c.store.log.Error("job final output coverage not persisted", "job_id", c.target.JobID, "cause", err.Error(), "effect", "capture and capacity retained for persistence retry")
 	}
-	c.mu.Lock()
-	c.finishCoverage, c.finishErr = coverage, err
-	c.mu.Unlock()
 	close(c.done)
 }

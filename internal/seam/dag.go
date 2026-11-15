@@ -3,14 +3,15 @@ package seam
 import "context"
 
 const (
-	DAGQuerySchema         = "gormlin.dag.query.v1"
-	DAGCreateSchema        = "gormlin.dag.create.v1"
-	DAGControlSchema       = "gormlin.dag.control.v1"
-	DAGSnapshotSchema      = "gormlin.dag.snapshot.v1"
-	DAGMutationSchema      = "gormlin.dag.mutation.v1"
-	CodeDAGConflict   Code = "ERR-DAG-CONFLICT"
-	CodeDAGInvalid    Code = "ERR-DAG-INVALID"
-	CodeDAGHeld       Code = "ERR-DAG-HELD"
+	DAGQuerySchema                = "gormlin.dag.query.v1"
+	DAGCreateSchema               = "gormlin.dag.create.v1"
+	DAGControlSchema              = "gormlin.dag.control.v1"
+	DAGSnapshotSchema             = "gormlin.dag.snapshot.v1"
+	DAGMutationSchema             = "gormlin.dag.mutation.v1"
+	CodeDAGConflict          Code = "ERR-DAG-CONFLICT"
+	CodeDAGInvalid           Code = "ERR-DAG-INVALID"
+	CodeDAGHeld              Code = "ERR-DAG-HELD"
+	CodeDAGCreateUnconfirmed Code = "ERR-DAG-CREATE-UNCONFIRMED"
 )
 
 type DAGTaskSpec struct {
@@ -54,6 +55,7 @@ type DAGAgentSubmission struct {
 
 type DAGTaskCommand struct {
 	Recovery                  *WorkerRecoveryInvocation `json:"-"`
+	Actor                     *LiveControlActor         `json:"-"` // host-stamped tool caller
 	AcknowledgeUnknownOutcome bool                      `json:"acknowledge_unknown_outcome,omitempty"`
 	NativeAbandonReceiptID    OpaqueID                  `json:"native_abandon_receipt_id,omitempty"`
 	OrphanReleaseReceiptID    OpaqueID                  `json:"orphan_release_receipt_id,omitempty"`

@@ -62,6 +62,10 @@ type SemanticEdge struct {
 type ClassedSemanticEdge struct {
 	SemanticEdge
 	Class EdgeClass `json:"class"`
+	// Transient lift metadata; never written to the Store. Only a clamped
+	// historical row has a separate exact stored strength.
+	StoredStrength float64 `json:"stored_strength,omitempty"`
+	Clamped        bool    `json:"clamped,omitempty"`
 }
 
 // Validate enforces the invariants required for an authored semantic edge.

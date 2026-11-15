@@ -52,9 +52,9 @@ func deferredCEFStateIdentity(kind, message string) (string, string) {
 		return "", ""
 	}
 	var envelope struct {
-		CorrelationID string `json:"correlation_id"`
-		Payload       struct {
-			Schema string `json:"schema_version"`
+		Payload struct {
+			Schema        string `json:"schema_version"`
+			CorrelationID string `json:"correlation_id"`
 		} `json:"payload"`
 	}
 	if json.Unmarshal([]byte(message), &envelope) != nil {
@@ -62,7 +62,7 @@ func deferredCEFStateIdentity(kind, message string) (string, string) {
 	}
 	for _, schema := range cefLatestStateSchemas {
 		if envelope.Payload.Schema == schema {
-			return schema, envelope.CorrelationID
+			return schema, envelope.Payload.CorrelationID
 		}
 	}
 	return "", ""

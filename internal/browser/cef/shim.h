@@ -1,3 +1,4 @@
+#include "shim_lifecycle.h"
 #ifndef CEF_SHIM_H
 #define CEF_SHIM_H
 
@@ -59,7 +60,7 @@ int shim_create_shell_browser(void* parent_hwnd, int x, int y, int w, int h,
 /* CEF Views owns the top-level application window and shell BrowserView.
  * The shell is created on its isolated context; bind its privileged channel
  * before navigating away from about:blank. Coordinates are CEF DIP. */
-int shim_create_shell_window(int x, int y, int width, int height,
+int shim_create_shell_window(int x, int y, int width, int height, int center_default,
                              const unsigned short* title, int title_len,
                              const unsigned short* url, int url_len,
                              const unsigned char* icon, int icon_len);

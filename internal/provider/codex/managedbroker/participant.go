@@ -178,13 +178,20 @@ func (p *Participant) finishLocked() {
 	b := p.broker
 	p.drainQueuedUsageLocked()
 	p.released = true
+	if p.late != nil {
+		p.late.released = true
+		b.releaseLateOwnerLocked(p.late)
+	}
+	if p.late != nil && p.late.persisted {
+		p.spec.ObserveLateUsage, p.spec.RetainedUsage = nil, nil
+	}
 	p.snapshotLocked()
 	if !p.doneClosed {
 		close(p.done)
 		p.doneClosed = true
 	}
 	if p.thread != "" && p.turn != "" {
-		b.tombstones[turnKey{p.thread, p.turn}] = true
+		b.rememberTurnLocked(turnKey{p.thread, p.turn})
 	}
 	if b.threads[p.thread] == p && (!p.turnIssued || p.terminalSeen) && !b.fences[p.thread] {
 		delete(b.threads, p.thread)

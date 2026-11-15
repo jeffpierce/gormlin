@@ -1,13 +1,17 @@
 package usagelog
 
 import (
+	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"log/slog"
+	"io"
 	"math/big"
+	"os"
 	"sort"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/filestore"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -40,7 +44,7 @@ func (l *Log) History(now time.Time, days int, loc *time.Location) (seam.UsageHi
 	sums := make([]map[string]*big.Rat, days)
 	for i := range reply.Points {
 		date := start.AddDate(0, 0, i).Format("2006-01-02")
-		reply.Points[i] = seam.UsageHistoryDay{Date: date, Cost: map[string]string{}}
+		reply.Points[i] = seam.UsageHistoryDay{Date: date, Cost: map[string]string{}, CostCoverage: map[string]string{}, PartialCostByCurrency: map[string]int{}, UnpricedCostByCurrency: map[string]int{}, CoverageComplete: true}
 		index[date] = i
 		sums[i] = map[string]*big.Rat{}
 	}
@@ -49,15 +53,22 @@ func (l *Log) History(now time.Time, days int, loc *time.Location) (seam.UsageHi
 		return reply, fmt.Errorf("usage history range needs %d month files, over the bound %d", len(months), maxHistoryMonths)
 	}
 	currencies := map[string]bool{}
-	skipped := 0
+	skipped, unknownDate, torn := 0, 0, 0
 	for _, path := range months {
-		err := l.files.ReadJSONL(path, func(raw []byte) error {
+		wasTorn, err := l.readHistoryLines(path, func(raw []byte) error {
 			var line Line
 			if err := json.Unmarshal(raw, &line); err != nil {
 				skipped++
 				return nil
 			}
-			if line.Kind != KindRequest || line.Request == nil || line.At.Before(start) || !line.At.Before(end) {
+			if line.Kind != KindRequest || line.Request == nil {
+				return nil
+			}
+			if line.At.IsZero() {
+				unknownDate++
+				return nil
+			}
+			if line.At.Before(start) || !line.At.Before(end) {
 				return nil
 			}
 			i, ok := index[line.At.In(loc).Format("2006-01-02")]
@@ -69,18 +80,46 @@ func (l *Log) History(now time.Time, days int, loc *time.Location) (seam.UsageHi
 			reply.Requests++
 			if line.InputTokens != nil {
 				p.InputTokens += *line.InputTokens
+			} else {
+				p.MissingInput++
+				reply.MissingInput++
 			}
 			if line.OutputTokens != nil {
 				p.OutputTokens += *line.OutputTokens
+			} else {
+				p.MissingOutput++
+				reply.MissingOutput++
 			}
-			if line.Cost == nil {
+			if line.Cost == nil && nonApplicableLocalCost(line) {
+				p.CostNotApplicable++
+				reply.CostNotApplicable++
+				return nil
+			}
+			if line.Cost == nil || line.Cost.Currency == "" {
 				reply.Unpriced++
+				p.UnpricedCost++
+				p.UnknownCurrencyCost++
+				reply.UnknownCurrencyCost++
+				return nil
+			}
+			currencies[line.Cost.Currency] = true
+			if line.Cost.Coverage == "unavailable" {
+				reply.Unpriced++
+				p.UnpricedCost++
+				p.UnpricedCostByCurrency[line.Cost.Currency]++
 				return nil
 			}
 			amount, ok := new(big.Rat).SetString(line.Cost.Amount)
 			if !ok {
 				reply.Unpriced++
+				p.UnpricedCost++
+				p.UnpricedCostByCurrency[line.Cost.Currency]++
 				return nil
+			}
+			if line.Cost.Coverage != "complete" {
+				reply.PartialCost++
+				p.PartialCost++
+				p.PartialCostByCurrency[line.Cost.Currency]++
 			}
 			total := sums[i][line.Cost.Currency]
 			if total == nil {
@@ -88,14 +127,44 @@ func (l *Log) History(now time.Time, days int, loc *time.Location) (seam.UsageHi
 				sums[i][line.Cost.Currency] = total
 			}
 			total.Add(total, amount)
-			currencies[line.Cost.Currency] = true
 			return nil
 		})
+		if wasTorn {
+			torn++
+		}
 		if err != nil {
-			return reply, fmt.Errorf("usage history: %w", err)
+			reply.UnreadableFiles++
+		}
+	}
+	reply.UnknownDateLines = unknownDate
+	reply.UnreadableLines = skipped
+	reply.UnreadableLines += torn
+	reply.CoverageComplete = skipped == 0 && reply.UnreadableFiles == 0 && unknownDate == 0 && torn == 0
+	if !reply.CoverageComplete {
+		for i := range reply.Points {
+			reply.Points[i].CoverageComplete = false
 		}
 	}
 	for i := range sums {
+		for currency := range currencies {
+			p := &reply.Points[i]
+			switch {
+			case p.UnknownCurrencyCost > 0:
+				p.CostCoverage[currency] = "unknown"
+			case p.UnpricedCostByCurrency[currency] > 0:
+				p.CostCoverage[currency] = "unpriced"
+			case p.PartialCostByCurrency[currency] > 0:
+				p.CostCoverage[currency] = "partial"
+			case sums[i][currency] != nil:
+				p.CostCoverage[currency] = "complete"
+			case p.CostNotApplicable == p.Requests && p.Requests > 0:
+				p.CostCoverage[currency] = "not_applicable"
+			case p.Requests > 0:
+				p.CostCoverage[currency] = "other_currency"
+			default:
+				p.CostCoverage[currency] = "empty"
+			}
+		}
 		for currency, total := range sums[i] {
 			reply.Points[i].Cost[currency] = total.FloatString(6)
 		}
@@ -107,10 +176,69 @@ func (l *Log) History(now time.Time, days int, loc *time.Location) (seam.UsageHi
 	l.log.Debug("usage: history computed", "module", "usage", "days", days, "from", reply.From, "to", reply.To,
 		"month_files", len(months), "requests", reply.Requests, "unpriced", reply.Unpriced, "lines_unreadable", skipped,
 		"decision", "computed_in_memory")
-	if skipped > 0 {
-		l.log.Warn("usage: history skipped unreadable lines", slog.String("effect", "unreadable lines are left out of the history totals"), slog.String("module", "usage"), slog.Int("lines", skipped), slog.String("decision", "skipped"))
-	}
 	return reply, nil
+}
+
+// readHistoryLines is intentionally local: it exposes torn final records without changing other JSONL consumers.
+func (l *Log) readHistoryLines(rel string, visit func([]byte) error) (bool, error) {
+	path, err := l.files.Path(rel)
+	if err != nil {
+		return false, err
+	}
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	r := bufio.NewReaderSize(f, 64<<10)
+	torn := false
+	for {
+		line, readErr := historyLine(r)
+		if len(line) > 0 {
+			if line[len(line)-1] != '\n' {
+				torn = true
+				break
+			}
+			if err := visit(line[:len(line)-1]); err != nil {
+				return torn, err
+			}
+		}
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return torn, readErr
+		}
+	}
+	return torn, nil
+}
+
+func historyLine(r *bufio.Reader) ([]byte, error) {
+	var line []byte
+	for {
+		part, err := r.ReadSlice('\n')
+		line = append(line, part...)
+		if len(line) > filestore.MaxLineBytes+1 {
+			return nil, fmt.Errorf("history line exceeds %d-byte bound", filestore.MaxLineBytes)
+		}
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return line, err
+		}
+	}
+}
+
+func nonApplicableLocalCost(line Line) bool {
+	if line.Class != "local" || line.Vendor == "" {
+		return false
+	}
+	vendor := line.Vendor
+	if source, ok := seam.PricingSourceVendorID(vendor); ok {
+		vendor = source
+	}
+	return vendor != seam.PricingSourceOllama
 }
 
 // monthPaths lists the month files from the month of from through the month of

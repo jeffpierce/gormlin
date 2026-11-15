@@ -53,7 +53,7 @@ func (s *Server) HTTPHandler() http.Handler {
 				http.Error(w, "this tool face does not serve the hook endpoint while any database access is none", http.StatusForbidden)
 				return
 			}
-			s.opts.Hook.ServeHTTP(w, r)
+			s.opts.Hook.ServeHTTP(w, r.WithContext(withHookFace(r.Context(), s.opts.FaceID)))
 			return
 		}
 		if !s.gateRequest(w, r) {

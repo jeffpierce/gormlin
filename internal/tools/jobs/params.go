@@ -44,11 +44,12 @@ func decode(raw json.RawMessage) (params, error) {
 		allowed["job_id"], allowed["job_attempt_id"], allowed["cursor"], allowed["max_bytes"] = true, true, true, true
 	case "cancel":
 		allowed["job_id"], allowed["job_attempt_id"] = true, true
-	case "archive", "unarchive", "delete":
+	case "archive", "unarchive", "delete", "archived_review":
 		allowed["job_id"] = true
 	case "archived":
+		allowed["limit"], allowed["cursor"] = true, true
 	default:
-		return p, invalid("jobs action must be list, status, output, cancel, archive, unarchive, delete or archived")
+		return p, invalid("jobs action must be list, status, output, cancel, archive, unarchive, delete, archived or archived_review")
 	}
 	for name, raw := range fields {
 		if !allowed[name] || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
@@ -70,7 +71,7 @@ func decode(raw json.RawMessage) (params, error) {
 	}
 	if len(p.Cursor) != 0 {
 		switch p.Action {
-		case "list":
+		case "list", "archived":
 			if err := json.Unmarshal(p.Cursor, &p.listCursor); err != nil {
 				return p, invalid("list cursor must be the opaque string from next_cursor")
 			}

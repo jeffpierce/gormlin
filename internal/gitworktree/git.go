@@ -49,7 +49,7 @@ func runRaw(ctx context.Context, log *slog.Logger, dir string, args ...string) (
 			cmd.Env = append(cmd.Env, entry)
 		}
 	}
-	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "LC_ALL=C", "LANG=C")
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	started := time.Now()
@@ -62,7 +62,10 @@ func runRaw(ctx context.Context, log *slog.Logger, dir string, args ...string) (
 		if len(stderr) > 1024 {
 			stderr = stderr[:1024]
 		}
-		return out.String(), fmt.Errorf("git %s: %w: %s", args[0], err, stderr)
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		return out.String(), &commandError{verb: args[0], cause: err, stderr: stderr}
 	}
 	return out.String(), nil
 }
@@ -78,20 +81,31 @@ type Base struct {
 // when dir is not inside a git work tree (no isolation is possible or needed).
 // A checkout with a detached HEAD is an error: there is no base branch to land on.
 func Inspect(ctx context.Context, log *slog.Logger, dir string) (base Base, found bool, err error) {
-	if _, statErr := os.Stat(dir); statErr != nil {
-		return Base{}, false, fail("workspace_missing", "The run workspace %q is not available: %v", dir, statErr)
+	info, statErr := os.Stat(dir)
+	if statErr != nil {
+		return Base{}, false, discoveryFailure(dir, "workspace_unavailable", statErr)
+	}
+	if !info.IsDir() {
+		return Base{}, false, fail("workspace_not_directory", "The run workspace %q is not a directory.", dir)
 	}
 	top, err := run(ctx, log, dir, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return Base{}, false, nil
+		if notRepository(err) {
+			if markerErr := noRepositoryMarkers(dir); markerErr == nil {
+				return Base{}, false, nil
+			} else {
+				err = fmt.Errorf("%w; repository marker check: %w", err, markerErr)
+			}
+		}
+		return Base{}, false, discoveryFailure(dir, "repository_discovery", err)
 	}
 	ref, err := run(ctx, log, top, "symbolic-ref", "--quiet", "HEAD")
 	if err != nil {
-		return Base{}, false, fail("detached_head", "The run workspace %q has a detached HEAD, so there is no base branch for worker changes to land on.", top)
+		return Base{}, false, discoveryFailure(top, "branch_discovery", err)
 	}
 	commit, err := run(ctx, log, top, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
-		return Base{}, false, fail("no_base_commit", "The run workspace %q has no commit to branch from.", top)
+		return Base{}, false, discoveryFailure(top, "base_commit_discovery", err)
 	}
 	return Base{Repo: top, Ref: ref, Commit: commit}, true, nil
 }

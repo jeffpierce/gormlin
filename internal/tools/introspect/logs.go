@@ -39,8 +39,8 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (result t
 	if mode != "where" && mode != "search" && mode != "tail" {
 		return tools.ToolResult{}, fmt.Errorf("logs mode must be where, search, or tail")
 	}
-	if req.Turns != nil || req.SessionID != "" {
-		return tools.ToolResult{}, fmt.Errorf("logs does not accept turns or session_id")
+	if req.Turns != nil || req.SessionID != "" || req.Cursor != "" {
+		return tools.ToolResult{}, fmt.Errorf("logs does not accept turns, session_id, or cursor")
 	}
 	limit, err := parseLogLimit(req.Limit)
 	if err != nil {
@@ -95,17 +95,18 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (result t
 		payload = map[string]any{"mode": mode, "filter_length": utf8.RuneCountInString(req.Filter), "since": optionalTime(window.since, req.Since), "until": optionalTime(window.until, req.Until), "limit": limit, "matches": stats.matches, "lines": stringsToAny(lines), "truncated": truncated}
 		addScanNote(payload, stats)
 		if truncated {
-			appendNote(payload, fmt.Sprintf("Showing the newest %d of %d matching lines; raise limit up to %d to see more.", len(lines), stats.matches, maxLogLimit))
+			appendNote(payload, fmt.Sprintf("Matched %d lines with a requested limit of %d; raise limit up to %d to see more (the output-size cap also applies).", stats.matches, limit, maxLogLimit))
 		}
 	case "tail":
 		var lines []string
 		var stats scanStats
 		lines, stats, err = scanLogs(ctx, files, limit, nil, logWindow{})
 		matched = stats.matches
+		truncated = stats.matches > len(lines)
 		for left, right := 0, len(lines)-1; left < right; left, right = left+1, right-1 {
 			lines[left], lines[right] = lines[right], lines[left]
 		}
-		payload = map[string]any{"mode": mode, "limit": limit, "total_lines": stats.matches, "lines": stringsToAny(lines), "truncated": false}
+		payload = map[string]any{"mode": mode, "limit": limit, "total_lines": stats.matches, "lines": stringsToAny(lines), "truncated": stats.matches > len(lines)}
 		addScanNote(payload, stats)
 	}
 	if err != nil {
@@ -251,40 +252,6 @@ func formatLogBytes(value int64) string {
 		return fmt.Sprintf("%.1f GiB", float64(value)/(1<<30))
 	}
 	return fmt.Sprintf("%.0f MB", float64(value)/1_000_000)
-}
-
-func marshalCapped(payload map[string]any, arrayFields ...string) ([]byte, bool, error) {
-	body, err := json.Marshal(payload)
-	if err != nil || utf8.RuneCount(body) <= maxLogRunes {
-		return body, false, err
-	}
-	payload["truncated"] = true
-	appendNote(payload, "Output reached the 20000 rune cap; older lines or segments were omitted.")
-	for _, field := range arrayFields {
-		values, ok := payload[field].([]any)
-		if !ok {
-			continue
-		}
-		for len(values) > 0 {
-			values = values[:len(values)-1]
-			payload[field] = values
-			body, err = json.Marshal(payload)
-			if err != nil {
-				return nil, false, err
-			}
-			if utf8.RuneCount(body) <= maxLogRunes {
-				return body, true, nil
-			}
-		}
-	}
-	body, err = json.Marshal(payload)
-	if err != nil {
-		return nil, false, err
-	}
-	if utf8.RuneCount(body) > maxLogRunes {
-		return nil, false, fmt.Errorf("log response metadata exceeds the output limit")
-	}
-	return body, true, nil
 }
 
 func appendNote(payload map[string]any, addition string) {

@@ -12,18 +12,12 @@ package palace
 // The earlier recallManySyntheticMemory copy is dropped: a candidate here carries
 // an ID, not a *Memory, so a cross-database call only has to remap IDs.
 //
-// divergences beyond recall.go's list:
-//   - the cross-database global merge is the named split recall_page_many.go,
-//     which records its own stage-7/stage-8 divergence.
-//   - the page reports no missing or incompatible cohort counts:
-//     seam.PalaceRecallPage has no field for them. The contract asks for the
-//     counts the index-coverage projection defines, read from that projection;
-//     recorded as a request to the seam file's owner rather than smuggled into
-//     another field.
+// The cross-database global merge is the named split recall_page_many.go.
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -65,18 +59,20 @@ func recallReasonByID(decisions []RelevanceGateDecision) map[int64]string {
 // singlePage shapes the single-database page, then runs stage 9 when the caller
 // asked for graph context.
 func (s *RecallService) singlePage(ctx context.Context, view View, normalized recallNormalized,
-	local recallLocal, profile seam.PalaceEmbeddingProfile) seam.PalaceRecallPage {
+	local recallLocal, profile seam.PalaceEmbeddingProfile) (seam.PalaceRecallPage, error) {
 	gen := view.Generation()
 	page := seam.PalaceRecallPage{
-		Scope:           seam.PalaceRecallScopeSingle,
-		ScopeWarning:    RecallScopeWarningSingle,
-		SearchMethod:    local.searchMethod,
-		GateReasonCode:  seam.PalaceRecallGate(local.gate.ReasonCode),
-		AuthorityIntent: string(local.intent),
-		Profile:         profile,
+		Scope:                  seam.PalaceRecallScopeSingle,
+		ScopeWarning:           RecallScopeWarningSingle,
+		SearchMethod:           local.searchMethod,
+		GateReasonCode:         seam.PalaceRecallGate(local.gate.ReasonCode),
+		AuthorityIntent:        string(local.intent),
+		AuthorityIntentWarning: normalized.IntentWarning,
+		Profile:                profile,
 		Generations: []seam.PalaceRecallGeneration{{Database: local.database,
 			Sequence: gen.Sequence, Digest: gen.Digest}},
 		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano),
+		Coverage:   []seam.PalaceRecallCoverage{local.coverage},
 	}
 	if local.degradation != nil {
 		page.Degradation = &seam.PalaceRecallDegradation{Mode: local.degradation.Mode,
@@ -99,10 +95,18 @@ func (s *RecallService) singlePage(ctx context.Context, view View, normalized re
 		}
 		page.Results = append(page.Results, item)
 	}
+	var err error
+	page.GraphContext, err = s.graphContext(ctx, view, normalized, page.Results)
+	if err != nil {
+		return seam.PalaceRecallPage{}, err
+	}
 	page.Results = append(page.Results, s.expandedItems(local, reasons)...)
+	page.GraphBundles, err = recallGraphBundles(local)
+	if err != nil {
+		return seam.PalaceRecallPage{}, err
+	}
 	page.Count = len(page.Results)
-	page.GraphContext = s.graphContext(ctx, view, normalized, page.Results)
-	return page
+	return page, ctx.Err()
 }
 
 // expandedItems appends stage 8's additive neighbours. They are appended after
@@ -113,7 +117,12 @@ func (s *RecallService) expandedItems(local recallLocal, reasons map[int64]strin
 		return nil
 	}
 	items := make([]seam.PalaceRecallItem, 0, len(local.expanded))
-	rank := len(local.accepted)
+	rank := 0
+	for _, candidate := range local.accepted {
+		if candidate.Rank > rank {
+			rank = candidate.Rank
+		}
+	}
 	for _, expanded := range local.expanded {
 		memory, ok := local.pool[expanded.ID]
 		if !ok {
@@ -126,9 +135,13 @@ func (s *RecallService) expandedItems(local recallLocal, reasons map[int64]strin
 			Evidence: recallEvidence(expanded.Trace)}
 		detail := map[string]any{"origin": string(expanded.Origin), "distance": expanded.Distance,
 			"distance_penalty": expanded.DistancePenalty, "query_score": expanded.QueryScore,
-			"receipts": len(expanded.Receipts)}
+			"receipts": expanded.Receipts}
 		if raw, err := json.Marshal(detail); err == nil {
 			item.GraphExpansion = json.RawMessage(raw)
+		} else {
+			s.log.Warn("palace recall graph receipt encoding failed", "module", string(seam.ModulePalaceRecall),
+				"database", local.database, "memory_id", expanded.ID, "cause", "invalid_path_receipt")
+			continue
 		}
 		items = append(items, item)
 	}
@@ -137,12 +150,12 @@ func (s *RecallService) expandedItems(local recallLocal, reasons map[int64]strin
 
 // graphContext is stage 9: the neighbourhood from the top GraphTopN
 // post-authority results, default 5, at depth 1 in mode summary, capped by
-// the crosslink contract's own node cap inside BuildGraphContext. A failure
-// leaves the page's context absent rather than failing the recall.
+// the crosslink contract's own node cap inside BuildGraphContext. An error
+// is returned rather than silently dropping the requested stage.
 func (s *RecallService) graphContext(ctx context.Context, view View, normalized recallNormalized,
-	results []seam.PalaceRecallItem) json.RawMessage {
+	results []seam.PalaceRecallItem) (json.RawMessage, error) {
 	if !normalized.Opts.GraphContext || len(results) == 0 {
-		return nil
+		return nil, nil
 	}
 	topN := normalized.Opts.GraphTopN
 	if topN <= 0 {
@@ -156,14 +169,21 @@ func (s *RecallService) graphContext(ctx context.Context, view View, normalized 
 		seeds = append(seeds, item.Memory.ID)
 	}
 	built, err := BuildGraphContext(ctx, view, seeds, 1, "summary")
-	if err != nil || built == nil {
-		return nil
-	}
-	raw, err := json.Marshal(built)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	return raw
+	if built == nil {
+		return nil, errors.New("palace: requested recall graph context unavailable")
+	}
+	gen := view.Generation()
+	shaped := seam.PalaceGraphContextReply{Database: view.Database(),
+		Generation: seam.PalaceGraphGeneration{Database: view.Database(), Sequence: gen.Sequence, Digest: gen.Digest, GraphRevision: gen.GraphRevision},
+		Mode:       "summary", Depth: 1, SeedIDs: seeds, NodeCap: GraphContextNodeCap(len(seeds)),
+		Nodes: graphContextNodesWire(view.Database(), built.Nodes, built.Archived), Edges: graphContextEdgesWire(built.Edges),
+		TotalEdges: built.TotalEdges, Truncated: built.Truncated, OmittedNodes: built.OmittedNodes,
+		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	raw, err := json.Marshal(shaped)
+	return raw, err
 }
 
 // doneLog is the contract's recall_done line: the one line an operator can

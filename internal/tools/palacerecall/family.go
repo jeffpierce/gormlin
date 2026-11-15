@@ -86,6 +86,7 @@ const schema = `{"type":"object","additionalProperties":false,"required":["actio
 	`"databases":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"string","minLength":1,"maxLength":256}},` +
 	`"query":{"type":"string","minLength":1,"maxLength":4096},` +
 	`"archive":{"type":"string","enum":["active","archived","all"]},` +
+	`"authority_intent":{"type":"string","enum":["current","historical"]},` +
 	`"limit":{"type":"integer","minimum":0,"maximum":100},` +
 	`"graph_expand":{"type":"boolean"},"graph_context":{"type":"boolean"},` +
 	`"graph_top_n":{"type":"integer","minimum":0}}}`
@@ -112,8 +113,8 @@ func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name: FamilyName,
 		Description: "Search Palace memories with the recall pipeline: three independent arms (lexical BM25F, exact anchor, dense vector) fused by rank, then a relevance gate. " +
-			"single searches one database; in a standing-agent call an omitted database uses its captured personal Palace database. many searches ONLY the databases you name explicitly in databases (at most 16) and fuses them globally; nothing enumerates the catalog. query is required. " +
-			"limit is 1..100 and 0 means the default of 20; archive is active, archived or all and defaults to active; graph_expand and graph_context are off by default and graph_top_n applies to graph_context alone. " +
+			"single searches one database; an omitted database uses the captured personal Palace database, then the configured global default. many searches ONLY the databases you name explicitly in databases (at most 16) and fuses them globally; nothing enumerates the catalog. query is required. " +
+			"limit is 1..100 and 0 means the default of 20; archive is active, archived or all and defaults to active. authority_intent defaults to current; historical includes superseded memories and lineage while keeping the archive filter. graph_expand and graph_context are off by default and graph_top_n applies to graph_context alone. " +
 			"An empty results list with a gate_reason_code is a successful no-answer, NOT an error: rejected_all_arms_weak means nothing cleared a relevance floor and rejected_ambiguous means the lexical and dense arms disagreed completely. " +
 			"A degradation block means an arm could not run (no query embedding, or an empty compatible cohort) and the page was built from the arms that did; it is not proof that no relevant memory exists. " +
 			"candidate_evidence names, per candidate, which arm cleared the gate and which fields the lexical arm matched. " +
@@ -153,7 +154,7 @@ func Handler(service seam.PalaceRecallService) tools.RichHandler {
 			}
 			p.Database = tools.ResolvePalaceDatabase(workCtx, p.Database)
 			if p.Database == "" {
-				return tools.ToolResult{}, invalid("database is required outside a standing-agent call")
+				return tools.ToolResult{}, invalid("database is required when neither a captured personal database nor a configured global default is available")
 			}
 			req, describeErr := describeSingle(p)
 			if err := authorize(workCtx, req, describeErr); err != nil {

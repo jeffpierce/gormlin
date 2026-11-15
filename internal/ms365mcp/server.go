@@ -119,23 +119,33 @@ func (m *Manager) signInLocked(op string) (seam.MS365Status, error) {
 	}
 	ctx, cancel := context.WithCancel(m.life)
 	m.cancelIn, m.state, m.cause, m.account = cancel, "signing_in", "", ""
+	m.signInID++
 	m.log.Info("ms365 sign-in starting", "module", "mcp.ms365", "receipt", true, "operation_id", op, "client_id", m.settings.ClientID,
 		"tenant_id", m.settings.TenantID, "decision", "system browser via the pinned server's --auth-browser loopback redirect",
 		"timeout_s", int(signInTimeout.Seconds()))
-	go m.finishSignIn(ctx, cancel, op)
+	go m.finishSignIn(ctx, cancel, m.signInID, op)
 	return m.snapshotLocked(), nil
 }
 
-func (m *Manager) finishSignIn(ctx context.Context, cancel context.CancelFunc, op string) {
+func (m *Manager) finishSignIn(ctx context.Context, cancel context.CancelFunc, id uint64, op string) {
+	defer cancel()
 	res := m.runServer(ctx, signInTimeout, "--login")
+	m.publishSignIn(ctx, id, op, res)
+}
+
+func (m *Manager) publishSignIn(ctx context.Context, id uint64, op string, res childResult) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	defer cancel()
-	if ctx.Err() != nil && m.cancelIn == nil {
-		m.log.Info("ms365 sign-in cancelled", "module", "mcp.ms365", "operation_id", op, "cause", "sign_out_or_shutdown", "duration_ms", res.duration.Milliseconds())
+	if id != m.signInID || m.cancelIn == nil {
+		m.log.Info("ms365 sign-in completion discarded", "module", "mcp.ms365", "operation_id", op, "cause", "cancelled_or_replaced", "duration_ms", res.duration.Milliseconds())
 		return
 	}
 	m.cancelIn = nil
+	if ctx.Err() != nil {
+		m.state, m.account, m.cause = "signed_out", "", "sign_in_cancelled"
+		m.log.Info("ms365 sign-in cancelled", "module", "mcp.ms365", "operation_id", op, "cause", ctx.Err().Error())
+		return
+	}
 	report, ok := parseReport(res.stdout)
 	if res.err == nil && res.exit == 0 && ok && report.Success {
 		m.state, m.account, m.cause = "signed_in", report.UserData.UserPrincipalName, ""

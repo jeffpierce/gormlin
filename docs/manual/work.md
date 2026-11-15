@@ -133,7 +133,7 @@ Under the buttons are **Cost & coverage** (see [Usage per job](#usage-per-job)),
 
 ## Holds
 
-A hold is a worker stopping to ask you something. The task goes to `held`, the run goes to `held`, and a card appears under **NEEDS YOUR RULING** titled "Worker hold: <the question>".
+A hold is a worker stopping to ask you something. The task goes to `held` and a card appears under **NEEDS YOUR RULING** titled "Worker hold: <the question>". The run remains running while another task is running; it is held when its remaining work is held.
 
 A card shows the question, the evidence the worker gave, and **Show the order** (the task's original instructions). If the worker cannot receive your answer it says "Worker unavailable". Your choices:
 
@@ -157,7 +157,7 @@ A task can be a reviewer of another task. When the reviewer finishes, it logs a 
 
 An attempt created by a rejection shows a **Review evidence** block: "Routing level N", "Escalated by reviewer rejection: level A → B · model ... · account ... · reviewer attempt ... · reasons: ..." and "Review verdict: reject · host escalating ... · reasons: ...". The host's outcome words are accepted, escalating, held and stale.
 
-A review hold is not a worker question, so it has no reply box. The task's reason reads `review_rejected_pinned_model`, `review_rejected_level_unknown`, `review_rejected_exhausted`, `review_no_higher_member` or `review_no_verdict` (with the reviewer's reasons after the colon), and the run appears as a stuck run (next section). What you can do from the app today is read the reasons in Jobs, open the run, and use **Stop job**.
+A review hold is not a worker question, so it has no reply box. The task's reason reads `review_rejected_pinned_model`, `review_rejected_level_unknown`, `review_rejected_exhausted`, `review_no_higher_member` or `review_no_verdict` (with the reviewer's reasons after the colon). In the task details in Jobs, or on a stuck-run card when the run is held, you can **Accept anyway**, choose an available retry and **Retry**, or **Cancel task**. Retry choices reflect the current pool; when none can be read, retry is unavailable until the pool is available. You can also stop the run.
 
 ## Stuck runs
 
@@ -187,6 +187,8 @@ There are four distinct requests, and the app words them differently on purpose.
 
 Nothing is called stopped until Gormlin has seen it stop, so these messages can lag the click by a moment.
 
+If older control history is unreadable, a Stop or Detach receipt can say that prior use of the command identity could not be verified. The current request and its observed effect remain separate from that warning. The damaged history is retained, and Control history says when it is incomplete. If the earlier evidence later reveals the same identity on another job, the receipt reports the conflict and both records are retained.
+
 ## Restarting work
 
 There is no single Restart button. What exists:
@@ -204,6 +206,7 @@ Admin, then **Runs & worker controls**, ends with **Command jobs** ("Background 
 
 - **State** (accepted, starting, running, terminal), **Revision**, **Outcome** (succeeded, failed, cancelled, interrupted) and **Reason**;
 - **Cancel command**, if it can still be cancelled;
+- **Control history**, newest first. **Load older actions** reads the next page; if a read fails, the already observed entries remain and **Retry older actions** retries that page. A new action returns the history to its latest page so no entries are skipped;
 - **Output**, the retained output per source, with **Reload output view**, **Load more output** and a note when only a recent window is shown ("Rendered output is clipped to a bounded recent view.") or when the end is missing ("Output has an incomplete tail."); the **Retained**, **Dropped**, **Drain** and **Tail** figures say exactly how much was kept;
 - **Execution and provenance**: arguments, runtime, working folder, and which conversation and operation started it.
 

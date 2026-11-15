@@ -90,7 +90,18 @@ type GoalCommand struct {
 }
 
 // GoalCommandContext is created by host ingress; payloads cannot assert it.
+// GoalPlanOrigin binds a host-created goal to its accepted conversation plan.
+type GoalPlanOrigin struct {
+	ConversationID string `json:"conversation_id"`
+	ToolCallID     string `json:"tool_call_id"`
+	GoalID         string `json:"goal_id"`
+}
+
 type GoalCommandContext struct {
+	PlanOrigin *GoalPlanOrigin
+	// PlanRecovery forbids recreation of a missing previously attempted job.
+	PlanRecovery bool
+
 	Actor                GoalActor
 	PrincipalID          OpaqueID
 	SourceConversationID OpaqueID
@@ -223,4 +234,12 @@ type GoalReadReply struct {
 type GoalAuthority interface {
 	ReadGoal(context.Context, GoalReadQuery) (GoalReadReply, error)
 	ApplyGoal(context.Context, GoalCommand, GoalCommandContext) (GoalReceipt, error)
+}
+
+// PlanGoalMissingError means creation may have happened, but the exact goal is
+// absent. Only an explicit operator recovery may recreate it under the same ID.
+type PlanGoalMissingError struct{ GoalID string }
+
+func (e *PlanGoalMissingError) Error() string {
+	return "Previously attempted plan goal " + e.GoalID + " is missing. It may never have been saved, or may have been deleted. Explicitly create the missing plan goal to recover it."
 }

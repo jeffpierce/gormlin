@@ -16,6 +16,9 @@ const (
 // noteAddressReplayable tracks, per address change, whether a GET reproduces
 // the page. Callers hold b.mu.
 func (t *browserTabState) noteAddressReplayable(address string, post bool) {
+	if address != "" && address != "about:blank" {
+		t.initialReplayObserved = true
+	}
 	t.postReached = post
 	if !post && address != "" {
 		t.lastGetURL = address
@@ -27,7 +30,15 @@ func (t *browserTabState) noteAddressReplayable(address string, post bool) {
 // reproduces it, else the tab's last GET-reached address, else the homepage.
 // skipped is "current_entry_post" when the current address was passed over.
 func (t *browserTabState) replayTarget(homepage string) (url, basis, skipped string) {
+	if pending := t.homeSettlement; pending != nil && !pending.resolved && !pending.snapshot.untouchedHome && localHomeAddress(t.URL) {
+		// The only prior page remains restart intent until retained acceptance
+		// is known. This does not rewrite the observed live document as loaded.
+		return pending.snapshot.replayTarget(homepage)
+	}
 	if !t.postReached {
+		if t.initialReplayAccepted && !t.initialReplayObserved && t.initialReplayURL != "" {
+			return t.initialReplayURL, replayCurrent, ""
+		}
 		return t.URL, replayCurrent, ""
 	}
 	if t.lastGetURL != "" {
@@ -82,6 +93,9 @@ func (b *browserWiring) captureSession(homepage string) browserlibrary.Snapshot 
 	// Secure tabs, open or closed, and their answers never reach the layout:
 	// only history and the sealed cookie jar outlive them.
 	snapshot := browserlibrary.Snapshot{History: append([]seam.BrowserHistoryEntry(nil), b.history...)}
+	for _, tab := range b.tabs {
+		b.reconcileHomeSettlementLocked(tab)
+	}
 	secureIDs := map[string]struct{}{}
 	open := b.tabSnapshotsLocked()
 	for i, tab := range open {

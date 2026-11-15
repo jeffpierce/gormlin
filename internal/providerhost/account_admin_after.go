@@ -9,23 +9,23 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// afterApplied runs the effects that must follow a committed Remove: erasing
-// a key Gormlin stored, erasing the Codex sign-in folder Gormlin created (it
+// afterApplied runs the effects that must follow a committed Remove: unlinking
+// this profile's key reference, erasing the Codex sign-in folder Gormlin created (it
 // holds a live ChatGPT login), and retiring the source rows so no later scan
 // treats them as held. A failure is logged and reported as a notice, never by
 // un-applying the committed change.
 func (a *AccountAdmin) afterApplied(ctx context.Context, request seam.ProviderAccountUpdate, plan accountUpdatePlan, out *seam.ProviderAccountUpdateReply) {
 	ctx = context.WithoutCancel(ctx)
-	erased, notErased := 0, 0
+	unlinked, notUnlinked := 0, 0
 	for _, item := range plan.removed {
 		if item.erasePasted && a.resources.ProtectedMaterial != nil {
 			if err := a.resources.ProtectedMaterial.DeleteAPIKey(ctx, item.sourceID); err != nil {
-				notErased++
-				a.log.Warn("removed account key material could not be erased", "effect", "the removed account's key stays in the OS credential store until deleted by hand", "module", "credential", "receipt", true, "command_id", request.CommandID,
+				notUnlinked++
+				a.log.Warn("removed account key reference could not be unlinked", "effect", "the removed account still has a saved key reference; protected versions are retained for copied profiles and backups", "module", "credential", "receipt", true, "command_id", request.CommandID,
 					"account_id", request.AccountID, "source_id", item.sourceID, "cause", "material_delete_failed")
 			} else {
-				erased++
-				a.log.Info("removed account key material erased", "module", "credential", "receipt", true, "command_id", request.CommandID,
+				unlinked++
+				a.log.Info("removed account key reference unlinked", "effect", "this profile no longer references the key; protected versions may remain for copied profiles and backups", "module", "credential", "receipt", true, "command_id", request.CommandID,
 					"account_id", request.AccountID, "source_id", item.sourceID)
 			}
 		}
@@ -42,10 +42,10 @@ func (a *AccountAdmin) afterApplied(ctx context.Context, request seam.ProviderAc
 		a.retireRemovedSource(ctx, request, item)
 		a.resources.forgetCodexLogin(item.sourceID)
 	}
-	if erased > 0 {
-		out.Notices = append(out.Notices, seam.AccountNoticeMaterialErased)
+	if unlinked > 0 {
+		out.Notices = append(out.Notices, seam.AccountNoticeMaterialUnlinked)
 	}
-	if notErased > 0 {
+	if notUnlinked > 0 {
 		out.Notices = append(out.Notices, seam.AccountNoticeMaterialNotErased)
 	}
 }

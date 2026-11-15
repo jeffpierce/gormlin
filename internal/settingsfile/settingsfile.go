@@ -44,6 +44,9 @@ func (f *File) readAll(rel string) (sections, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return sections{}, nil
 	}
+	if err == nil && all == nil {
+		return nil, fmt.Errorf("settings file %s must contain a non-null JSON object", rel)
+	}
 	return all, err
 }
 
@@ -67,14 +70,12 @@ func (f *File) Read(section string, v any) (found bool, err error) {
 	if !found {
 		return false, nil
 	}
-	if err := json.Unmarshal(merged, v); err != nil {
-		return false, fmt.Errorf("decode settings section %q: %w", section, err)
-	}
-	return true, nil
+	return decodeSection(merged, section, v)
 }
 
 // overlay lays over's object keys onto base's. A non-object override
-// replaces base whole.
+// replaces base whole, including an explicit null. An object override also
+// replaces a non-object (including null) base whole.
 func overlay(base, over json.RawMessage) (json.RawMessage, bool, error) {
 	if len(over) == 0 {
 		return base, len(base) > 0, nil
@@ -83,7 +84,7 @@ func overlay(base, over json.RawMessage) (json.RawMessage, bool, error) {
 		return over, true, nil
 	}
 	var b, o map[string]json.RawMessage
-	if json.Unmarshal(over, &o) != nil || json.Unmarshal(base, &b) != nil {
+	if json.Unmarshal(over, &o) != nil || o == nil || json.Unmarshal(base, &b) != nil || b == nil {
 		return over, true, nil
 	}
 	for k, v := range o {
@@ -96,9 +97,19 @@ func overlay(base, over json.RawMessage) (json.RawMessage, bool, error) {
 // Write replaces section in settings.json with v. gormlin.json is untouched,
 // so a key the project lead set there still wins at the next Read.
 func (f *File) Write(section string, v any) error {
-	data, err := json.Marshal(v)
-	if err != nil {
-		return fmt.Errorf("encode settings section %q: %w", section, err)
+	return f.WriteSections(map[string]any{section: v})
+}
+
+// WriteSections publishes joined settings owners with one atomic file replacement.
+// Encoding and read errors leave the old document untouched. Overrides are untouched.
+func (f *File) WriteSections(values map[string]any) error {
+	encoded := make(sections, len(values))
+	for section, value := range values {
+		data, err := json.Marshal(value)
+		if err != nil {
+			return fmt.Errorf("encode settings section %q: %w", section, err)
+		}
+		encoded[section] = data
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -106,10 +117,14 @@ func (f *File) Write(section string, v any) error {
 	if err != nil {
 		return err
 	}
-	all[section] = data
+	for section, data := range encoded {
+		all[section] = data
+	}
 	if err := f.files.WriteJSON(Path, all); err != nil {
 		return err
 	}
-	f.log.Info("settings section written", "module", "settings", "section", section, "bytes", len(data))
+	for section, data := range encoded {
+		f.log.Info("settings section written", "module", "settings", "section", section, "bytes", len(data), "joined_sections", len(encoded))
+	}
 	return nil
 }

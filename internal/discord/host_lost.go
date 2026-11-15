@@ -30,6 +30,13 @@ func (h *Host) connectionLost(settings seam.DiscordAdminSettings, lost *Gateway,
 		h.markFailed(settings)
 		return
 	}
+	h.scheduleReconnect(settings, cause)
+}
+
+func (h *Host) scheduleReconnect(settings seam.DiscordAdminSettings, cause error) {
+	if h.ctx.Err() != nil {
+		return
+	}
 	h.mu.Lock()
 	firstFailure := h.reconnectWait == 0
 	wait := h.reconnectWait * 2

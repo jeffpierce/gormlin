@@ -40,11 +40,14 @@ type PalaceCitationsRef struct {
 // PalaceCitationsPosting is one citation posting, Source cites Target.
 // Resolved names whether Target currently exists; it is always false for a
 // dangling or an out-of-scope reference, because an out-of-scope target's
-// existence was never read.
+// existence was never read. Resolution distinguishes that unknown from a
+// dangling target; consumers should use it rather than interpreting Resolved
+// alone when the target lies outside the scope.
 type PalaceCitationsPosting struct {
-	Source   PalaceCitationsRef `json:"source"`
-	Target   PalaceCitationsRef `json:"target"`
-	Resolved bool               `json:"resolved"`
+	Source     PalaceCitationsRef `json:"source"`
+	Target     PalaceCitationsRef `json:"target"`
+	Resolved   bool               `json:"resolved"`
+	Resolution string             `json:"resolution"`
 }
 
 // PalaceCitationsGeneration is one database's provenance, copied out of an

@@ -39,6 +39,10 @@ type citationProjection struct {
 	log    *slog.Logger
 
 	mu            sync.RWMutex
+	gates         map[string]*citationRebuildGate
+	budgetEntries int
+	budgetBytes   int
+	cacheLease    *citationLease
 	scope         []string
 	vocabulary    []string
 	generations   []Generation
@@ -67,21 +71,54 @@ type citationRequestView struct {
 	generations []Generation
 	scope       []string
 	vocabulary  []string
+	lease       *citationLease
 }
 
 func (p *citationProjection) RebuildSet(ctx context.Context, views ViewSet) error {
-	vocabulary, err := citationVisibleVocabulary(ctx, p.source)
+	gate, release, err := p.enterCitationRebuild(ctx, views.Databases())
 	if err != nil {
 		return err
 	}
-	_, err = p.buildSet(ctx, views, vocabulary)
+	defer release()
+	vocabulary, vocabularyLease, err := p.citationVisibleVocabulary(ctx)
+	if err != nil {
+		return err
+	}
+	defer vocabularyLease.release()
+	built, err := p.buildSet(ctx, views, vocabulary, gate)
+	if err == nil {
+		built.release()
+	}
+	if err == citationRebuildRetry {
+		return projectionUnavailable("The Palace citation inputs changed during rebuild.", CauseProjectionRebuilding)
+	}
 	return err
 }
 
-func (p *citationProjection) buildSet(ctx context.Context, views ViewSet, vocabulary []string) (citationRequestView, error) {
+func (p *citationProjection) buildSet(ctx context.Context, views ViewSet, vocabulary []string, gate *citationRebuildGate) (citationRequestView, error) {
 	started := time.Now()
 	scope := views.Databases()
-	result, err := rebuildCitations(ctx, vocabulary, views)
+	lease := p.newCitationLease()
+	owned := true
+	defer func() {
+		if owned {
+			lease.release()
+		}
+	}()
+	if err := lease.reserve(ctx, len(scope)+len(vocabulary), 4096); err != nil {
+		return citationRequestView{}, err
+	}
+	for _, names := range [][]string{scope, vocabulary} {
+		for _, name := range names {
+			if len(name) > (ProjectionMaxRetainedBytes-512)/8 {
+				return citationRequestView{}, citationBoundExceeded()
+			}
+			if err := lease.reserve(ctx, 0, 512+len(name)*8); err != nil {
+				return citationRequestView{}, err
+			}
+		}
+	}
+	result, err := rebuildCitations(ctx, vocabulary, views, lease)
 	if err != nil {
 		p.diagnostic("warn", "projection_rebuild", scope, nil, started, "unavailable", errorCause(err))
 		return citationRequestView{}, err
@@ -89,14 +126,44 @@ func (p *citationProjection) buildSet(ctx context.Context, views ViewSet, vocabu
 	generations := views.Generations()
 
 	entries, approxBytes := citationBuildFootprint(result, vocabulary)
-	if entries > ProjectionMaxEntries || approxBytes > ProjectionMaxRetainedBytes {
+	if entries > ProjectionMaxEntries || approxBytes > ProjectionMaxRetainedBytes || entries > lease.entries || approxBytes > lease.bytes {
 		p.diagnostic("warn", "projection_rebuild", scope, generations, started, "refused", CauseProjectionBoundExceeded,
 			"entries", entries, "approx_bytes", approxBytes)
 		return citationRequestView{}, projectionError(seam.CodeRouteUnavailable, seam.PhaseValidation, seam.RetryExplicitPolicyOnly,
 			"The Palace citation projection would exceed its retention bound.", CauseProjectionBoundExceeded)
 	}
 
+	if err := ctx.Err(); err != nil {
+		return citationRequestView{}, err
+	}
+	currentVocabulary, currentLease, err := p.citationVisibleVocabulary(ctx)
+	if err != nil {
+		return citationRequestView{}, err
+	}
+	defer currentLease.release()
+	if !sameScope(currentVocabulary, vocabulary) {
+		return citationRequestView{}, citationRebuildRetry
+	}
+	fresh, err := p.freshView(ctx, citationRequestView{scope: scope, generations: generations})
+	if err != nil {
+		return citationRequestView{}, err
+	}
+	if !fresh {
+		return citationRequestView{}, citationRebuildRetry
+	}
 	p.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		p.mu.Unlock()
+		return citationRequestView{}, err
+	}
+	if gate.discarded {
+		p.mu.Unlock()
+		return citationRequestView{}, citationRebuildRetry
+	}
+	oldLease := p.cacheLease
+	lease.retainLocked()
+	p.cacheLease = lease
+	oldLease.releaseLocked()
 	p.scope = append([]string(nil), scope...)
 	p.vocabulary = append([]string(nil), vocabulary...)
 	p.generations = generations
@@ -110,7 +177,8 @@ func (p *citationProjection) buildSet(ctx context.Context, views ViewSet, vocabu
 		"sources", result.stats.Sources, "targets", result.stats.Targets, "postings", result.stats.Postings,
 		"cross_db", result.stats.CrossDB, "dangling", result.stats.Dangling, "out_of_scope", result.stats.OutOfScope,
 		"self_refs", result.stats.SelfRefsSkipped, "entries", entries, "approx_bytes", approxBytes)
-	return citationRequestView{result: result, generations: append([]Generation(nil), generations...), scope: append([]string(nil), scope...), vocabulary: append([]string(nil), vocabulary...)}, nil
+	owned = false
+	return citationRequestView{result: result, generations: append([]Generation(nil), generations...), scope: append([]string(nil), scope...), vocabulary: append([]string(nil), vocabulary...), lease: lease}, nil
 }
 
 // StampSet reports the built Generation set and state.
@@ -124,7 +192,9 @@ func (p *citationProjection) StampSet() ([]Generation, ProjectionState) {
 func (p *citationProjection) Footprint() ProjectionFootprint {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	entries, approxBytes := citationBuildFootprint(p.built, p.vocabulary)
+	// Includes the cached result, in-flight rebuilds and old results still
+	// leased by readers; reservations are conservative, not heap profiling.
+	entries, approxBytes := p.budgetEntries, p.budgetBytes
 	return ProjectionFootprint{
 		ProjectionName: citationsProjectionName,
 		BuiltSet:       append([]Generation(nil), p.generations...),
@@ -142,6 +212,11 @@ func (p *citationProjection) Footprint() ProjectionFootprint {
 func (p *citationProjection) Discard() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	for _, gate := range p.gates {
+		gate.discarded = true
+	}
+	p.cacheLease.releaseLocked()
+	p.cacheLease = nil
 	p.scope = nil
 	p.vocabulary = nil
 	p.generations = nil
@@ -149,57 +224,6 @@ func (p *citationProjection) Discard() {
 	p.built = citationRebuildResult{}
 	p.builtAt = time.Time{}
 	p.rebuildMillis = 0
-}
-
-// ensureCurrent answers a query's freshness requirement: current cached state
-// for exactly this scope, whose member Generations still match what the
-// catalog reports right now. A scope change or any stale member acquires a
-// fresh ViewSet and rebuilds before the caller reads anything, which is what
-// the witness calls "the stale transition, the rebuild to the new
-// Generation". Freshness is Stamped once this returns: the reply is built
-// from what was just published, inside this same call.
-func (p *citationProjection) ensureCurrent(ctx context.Context, scope []string) (citationRequestView, error) {
-	vocabulary, err := citationVisibleVocabulary(ctx, p.source)
-	if err != nil {
-		return citationRequestView{}, err
-	}
-	if cached := p.snapshot(); sameScope(cached.scope, scope) && sameScope(cached.vocabulary, vocabulary) && p.freshView(cached) {
-		return cached, nil
-	}
-	views, err := p.source.AcquireViews(ctx, scope)
-	if err != nil {
-		return citationRequestView{}, err
-	}
-	defer views.Release()
-	return p.buildSet(ctx, views, vocabulary)
-}
-
-// snapshot returns the currently published build, its Generations and scope.
-// The returned citationRebuildResult's *CitationIndex is never mutated after
-// publish (each RebuildSet builds a fresh one), so a caller may read it after
-// releasing this lock even if a later RebuildSet replaces p.built underneath.
-func (p *citationProjection) snapshot() citationRequestView {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	return citationRequestView{result: p.built, generations: append([]Generation(nil), p.generations...), scope: append([]string(nil), p.scope...), vocabulary: append([]string(nil), p.vocabulary...)}
-}
-
-func (p *citationProjection) freshView(view citationRequestView) bool {
-	if len(view.scope) == 0 {
-		return false
-	}
-	byDatabase := make(map[string]Generation, len(view.generations))
-	for _, g := range view.generations {
-		byDatabase[g.Database] = g
-	}
-	for _, name := range view.scope {
-		current, err := p.source.CurrentGeneration(context.Background(), name)
-		cached, ok := byDatabase[name]
-		if err != nil || !ok || cached.Digest != current.Digest {
-			return false
-		}
-	}
-	return true
 }
 
 func sameScope(a, b []string) bool {
@@ -213,33 +237,6 @@ func sameScope(a, b []string) bool {
 	}
 	return true
 }
-
-// citationFootprintSize is this projection's own accounting of what it
-// holds — postings plus backlink and archive keys — never a snapshot
-// measurement. It is a count and a rough byte estimate, not exact.
-func citationFootprintSize(result citationRebuildResult) (entries int, approxBytes int) {
-	if result.index == nil {
-		return 0, 0
-	}
-	result.index.mu.RLock()
-	defer result.index.mu.RUnlock()
-	for source, targets := range result.index.forward {
-		entries += len(targets)
-		approxBytes += citationRefSize(source) * (len(targets) + 1)
-		for _, t := range targets {
-			approxBytes += citationRefSize(t)
-		}
-	}
-	for target, sources := range result.index.backlinks {
-		entries += len(sources)
-		approxBytes += citationRefSize(target) * (len(sources) + 1)
-	}
-	entries += len(result.index.archived)
-	approxBytes += len(result.index.archived) * citationRefSize(MemoryRef{})
-	return entries, approxBytes
-}
-
-func citationRefSize(ref MemoryRef) int { return len(ref.Database) + 8 }
 
 func errorCause(err error) string {
 	if typed, ok := err.(seam.TypedError); ok {

@@ -16,9 +16,9 @@ import (
 // holds only the enrolled path, re-reads the selected sign-in store at each use,
 // and refreshes the OAuth record when needed before signing the request.
 //
-// There is deliberately no cache. One bounded read of a small local file per
-// outbound request is cheaper than any staleness this could introduce, and it
-// makes "the token that was sent is the token on disk" true by construction.
+// Each outbound request observes the external login. A refreshed descendant is
+// retained by the profile's session owner; a different external login wins on
+// the next observation. Gormlin never overwrites the vendor credential store.
 //
 // Identity/generation are intentionally unset on the source-local handle. Only
 // CredentialReferenceAuthority may wrap it with a committed reference/generation.
@@ -28,6 +28,7 @@ type anthropicObserverHandle struct {
 	accountID string
 	now       func() time.Time
 	logger    *slog.Logger
+	sessions  OAuthSessionOwner
 }
 
 type anthropicAccountLogContextKey struct{}
@@ -69,6 +70,7 @@ func (h *anthropicObserverHandle) Apply(request *http.Request) error {
 	ctx := request.Context()
 	ctx = withCredentialReadLogContext(ctx, h.logger, h.sourceID)
 	ctx = context.WithValue(ctx, anthropicAccountLogContextKey{}, h.accountID)
+	ctx = withOAuthRetention(ctx, h.sessions, h.sourceID, h.accountID, false)
 	token, cause, readCause := observeAnthropicSignIn(ctx, h.path, h.clock(), anthropicUseSkew)
 	h.logUse(cause, readCause)
 	if cause != "" {
@@ -97,7 +99,8 @@ func (h *anthropicObserverHandle) logUse(cause AnthropicSignInCause, readCause s
 	case AnthropicSignInRefreshFailed:
 		state, unavailable = "refresh_failed", true
 	case AnthropicSignInCancelled:
-		state = "cancelled"
+		// Cancellation is not evidence that a prior credential outage recovered.
+		return
 	case AnthropicSignInNoRecord:
 		state, unavailable = "no_record", true
 	default:
@@ -128,7 +131,7 @@ func anthropicUseFailureWithReadCause(cause AnthropicSignInCause, readCause stri
 		return seam.TypedError{Code: seam.CodeCancelled, Phase: seam.PhaseCredential,
 			Retryability: seam.RetryNever, Fallback: seam.FallbackNever,
 			Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
-			Message:         "The request was cancelled before its credential was read.",
+			Message:         "The request was cancelled. Any returned refreshed session is retained independently.",
 			UnderlyingCause: seam.UnderlyingCause{Source: "credentialsource.anthropic", Type: string(cause)}}
 	}
 	kind, code := credentialauthority.CauseCredentialAbsent, seam.CodeCredentialUnavailable
@@ -153,7 +156,7 @@ func anthropicUseFailureWithReadCause(cause AnthropicSignInCause, readCause stri
 			// Refresh diagnostics are produced from closed HTTP status/code fields.
 			detail = "refresh_failed"
 		}
-		message = "The Claude sign-in expired and could not be refreshed (" + detail + "). Sign in again."
+		message = "No usable Claude session could be refreshed (" + detail + "). Retry when the source is available, or sign in through Claude Code if its session was rejected."
 	}
 	return seam.TypedError{Code: code, Phase: seam.PhaseCredential,
 		Retryability: seam.RetryExplicitPolicyOnly, Fallback: seam.FallbackNever,

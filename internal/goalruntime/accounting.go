@@ -16,7 +16,7 @@ import (
 func (r *Runtime) accountingView(ctx context.Context, view seam.GoalView, at time.Time) *seam.GoalAccountingView {
 	out := &seam.GoalAccountingView{ObservedAt: at, GoalRevision: view.Revision, Coverage: "unavailable", Reason: "canonical usage authority is not composed",
 		Attempts: []seam.GoalAttemptAccounting{}, RoleTotals: []seam.GoalRoleAccounting{}, Breakdowns: []seam.GoalIdentityAccounting{}, Spend: []seam.GoalSpendAccounting{},
-		UnallocatedAttemptIDs: append([]seam.OpaqueID{}, view.UnallocatedUsageAttemptIDs...), Efficiency: seam.GoalEfficiencyAccounting{State: "unavailable", Reason: "acceptance and complete comparable workload evidence are not composed"}}
+		UnallocatedAttemptIDs: append([]seam.OpaqueID{}, view.UnallocatedUsageAttemptIDs...), Efficiency: seam.GoalEfficiencyAccounting{State: "separate", Reason: "Efficiency assessments are available in the separate goal efficiency view."}}
 	seconds := strconv.FormatInt(int64(at.Sub(view.CreatedAt).Seconds()), 10)
 	out.ElapsedSeconds = &seconds
 	ids := membershipIDs(view.UsageMemberships)
@@ -30,8 +30,13 @@ func (r *Runtime) accountingView(ctx context.Context, view seam.GoalView, at tim
 	}
 	values := seam.UsageValuationReply{Attempts: []seam.UsageAttemptValuation{}}
 	pricingUnavailable := false
-	if r.valuator != nil && len(ids) > 0 {
-		values, err = r.valuator.ValueAttempts(ctx, ids)
+	if r.valuator != nil && len(attempts) > 0 {
+		capturedValuator, ok := r.valuator.(seam.UsageCapturedValuator)
+		if !ok {
+			pricingUnavailable = true
+		} else {
+			values, err = capturedValuator.ValueCapturedAttempts(ctx, attempts)
+		}
 		if err != nil {
 			pricingUnavailable = true
 			values = seam.UsageValuationReply{Attempts: []seam.UsageAttemptValuation{}}
@@ -47,7 +52,7 @@ func (r *Runtime) accountingView(ctx context.Context, view seam.GoalView, at tim
 func makeAccounting(view seam.GoalView, attempts []seam.UsageAttemptView, values seam.UsageValuationReply, at time.Time) *seam.GoalAccountingView {
 	out := &seam.GoalAccountingView{ObservedAt: at, GoalRevision: view.Revision, Coverage: "complete", Attempts: []seam.GoalAttemptAccounting{},
 		RoleTotals: []seam.GoalRoleAccounting{}, Breakdowns: []seam.GoalIdentityAccounting{}, Spend: []seam.GoalSpendAccounting{}, UnallocatedAttemptIDs: append([]seam.OpaqueID{}, view.UnallocatedUsageAttemptIDs...),
-		Efficiency: seam.GoalEfficiencyAccounting{State: "unavailable", Reason: "acceptance and complete comparable workload evidence are not composed"}}
+		Efficiency: seam.GoalEfficiencyAccounting{State: "separate", Reason: "Efficiency assessments are available in the separate goal efficiency view."}}
 	seconds := strconv.FormatInt(int64(at.Sub(view.CreatedAt).Seconds()), 10)
 	out.ElapsedSeconds = &seconds
 	if len(view.UsageMemberships) == 0 && len(view.UnallocatedUsageAttemptIDs) == 0 {
@@ -72,15 +77,23 @@ func makeAccounting(view seam.GoalView, attempts []seam.UsageAttemptView, values
 		model, lane    string
 	}
 	roleTotals := map[string][]seam.UsageCounters{"primary": {}, "delegated": {}}
+	roleComplete := map[string]bool{"primary": true, "delegated": true}
 	identityCounters := map[identityKey][]seam.UsageCounters{}
 	identityAttempts := map[identityKey][]seam.OpaqueID{}
 	allCounters := make([]seam.UsageCounters, 0, len(view.UsageMemberships))
 	complete := len(view.UnallocatedUsageAttemptIDs) == 0 && len(view.UsageMemberships) > 0
 	for _, membership := range view.UsageMemberships {
+		if _, ok := roleTotals[membership.WorkRole]; !ok {
+			roleTotals[membership.WorkRole] = []seam.UsageCounters{}
+		}
+		if _, ok := roleComplete[membership.WorkRole]; !ok {
+			roleComplete[membership.WorkRole] = true
+		}
 		attempt, ok := byAttempt[membership.AttemptID]
 		if !ok {
 			complete = false
-			out.Attempts = append(out.Attempts, seam.GoalAttemptAccounting{Membership: membership, Coverage: "unavailable", Valuations: []seam.UsageAttemptValuation{}})
+			roleComplete[membership.WorkRole] = false
+			out.Attempts = append(out.Attempts, seam.GoalAttemptAccounting{Membership: membership, Outcome: "unavailable", Coverage: "unavailable", Valuations: []seam.UsageAttemptValuation{}})
 			continue
 		}
 		counters := attempt.Counters
@@ -112,12 +125,17 @@ func makeAccounting(view seam.GoalView, attempts []seam.UsageAttemptView, values
 		identityAttempts[key] = append(identityAttempts[key], membership.AttemptID)
 		if attempt.Coverage != "complete" && !attempt.NoEffectQualified {
 			complete = false
+			roleComplete[membership.WorkRole] = false
 		}
 	}
 	out.Counters = sumCounters(allCounters)
 	for _, role := range []string{"primary", "delegated"} {
 		rows := roleTotals[role]
-		out.RoleTotals = append(out.RoleTotals, seam.GoalRoleAccounting{WorkRole: role, Counters: sumCounters(rows), Coverage: counterCoverage(rows)})
+		coverage := counterCoverage(rows)
+		if !roleComplete[role] && coverage == "complete" {
+			coverage = "partial"
+		}
+		out.RoleTotals = append(out.RoleTotals, seam.GoalRoleAccounting{WorkRole: role, Counters: sumCounters(rows), Coverage: coverage})
 	}
 	keys := make([]identityKey, 0, len(identityCounters))
 	for key := range identityCounters {

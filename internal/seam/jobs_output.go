@@ -59,6 +59,10 @@ type JobOutputPage struct {
 	NextCursor      int64             `json:"next_cursor"`
 	Parts           []JobOutputPart   `json:"parts"`
 	HasMore         bool              `json:"has_more"`
+	// Counts bytes replaced in this projection, not credentials or source loss.
+	RedactedBytes int64 `json:"redacted_bytes,omitempty"`
+	// Gaps or an open/unknown tail prevent complete source-context inspection.
+	RedactionContextIncomplete bool `json:"redaction_context_incomplete,omitempty"`
 }
 
 // JobOutputCapture owns an independent bounded queue and persistence worker.

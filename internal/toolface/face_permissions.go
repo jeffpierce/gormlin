@@ -18,10 +18,14 @@ type RoleConversation func(ctx context.Context, role string) (seam.OpaqueID, err
 // Faces start before the authority is composed, so until Install runs every
 // call is denied with that cause rather than passing ungated.
 type FacePermissions struct {
-	mu        sync.RWMutex
-	authority tools.PermissionAuthority
-	risk      tools.MCPRisk
-	conv      RoleConversation
+	mu           sync.RWMutex
+	authority    tools.PermissionAuthority
+	risk         tools.MCPRisk
+	conv         RoleConversation
+	closing      bool
+	calls        map[uint64]context.CancelFunc
+	nextCall     uint64
+	callsChanged chan struct{}
 }
 
 // NewFacePermissions returns an uninstalled holder.
@@ -34,11 +38,15 @@ func (p *FacePermissions) Install(a tools.PermissionAuthority, risk tools.MCPRis
 	p.mu.Unlock()
 }
 
-func (p *FacePermissions) installed() (tools.PermissionAuthority, RoleConversation) {
+func (p *FacePermissions) installed() (tools.PermissionAuthority, RoleConversation, bool) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	return p.authority, p.conv
+	if p.closing {
+		return nil, p.conv, true
+	}
+	return p.authority, p.conv, false
 }
+func (p *FacePermissions) ResumeAfterDeclinedClose() { p.mu.Lock(); p.closing = false; p.mu.Unlock() }
 
 // Risk is the MCP review lookup the registry needs beside the authority.
 func (p *FacePermissions) Risk(server, tool string) toolperm.Risk {
@@ -53,7 +61,10 @@ func (p *FacePermissions) Risk(server, tool string) toolperm.Risk {
 
 // Evaluate implements tools.PermissionAuthority.
 func (p *FacePermissions) Evaluate(req toolperm.Request) toolperm.Verdict {
-	a, _ := p.installed()
+	a, _, closing := p.installed()
+	if closing {
+		return toolperm.Verdict{Outcome: toolperm.Deny, Source: "default", Reason: "the application is closing, so this face call was not run"}
+	}
 	if a == nil {
 		return toolperm.Verdict{Outcome: toolperm.Deny, Source: "default",
 			Reason: "the tool permission authority is not installed yet, so this face call was not run"}
@@ -63,7 +74,10 @@ func (p *FacePermissions) Evaluate(req toolperm.Request) toolperm.Verdict {
 
 // Ask implements tools.PermissionAuthority.
 func (p *FacePermissions) Ask(ctx context.Context, req toolperm.Request, v toolperm.Verdict, intro string) (toolperm.Decision, error) {
-	a, _ := p.installed()
+	a, _, closing := p.installed()
+	if closing {
+		return toolperm.Decision{Choice: toolperm.ChoiceDeny, Reason: "the application is closing; this face call was not run"}, nil
+	}
 	if a == nil {
 		return toolperm.Decision{Choice: toolperm.ChoiceDeny, Reason: "the tool permission authority is not installed"}, nil
 	}
@@ -76,7 +90,7 @@ func (p *FacePermissions) Ask(ctx context.Context, req toolperm.Request, v toolp
 // "no operator conversation", and the cause is logged here.
 func (p *FacePermissions) operatorConversation(ctx context.Context, log *slog.Logger, role string, exec tools.ExecutionContext) tools.ExecutionContext {
 	exec.StandingAgentID = seam.OpaqueID(role)
-	_, conv := p.installed()
+	_, conv, _ := p.installed()
 	if conv == nil {
 		return exec
 	}

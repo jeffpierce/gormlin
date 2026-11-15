@@ -10,7 +10,9 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 
+	"github.com/jeffpierce/gormlin/internal/provider/codex/launchspec"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -26,12 +28,28 @@ type Options struct {
 }
 type Launcher struct {
 	binary         string
+	launchBinary   string
+	launchPrefix   []string
 	env            []string
 	version        string
 	log            *slog.Logger
 	resolveBinary  func() (string, error)
 	binaryIdentity string
 	guardLogPath   string
+	versionOwner   *versionProbeOwner
+	versionOwnerMu sync.Mutex
+}
+
+func (l *Launcher) ensureVersionOwner() *versionProbeOwner {
+	if l == nil {
+		return nil
+	}
+	l.versionOwnerMu.Lock()
+	defer l.versionOwnerMu.Unlock()
+	if l.versionOwner == nil {
+		l.versionOwner = &versionProbeOwner{}
+	}
+	return l.versionOwner
 }
 
 type envFilterResult struct {
@@ -52,6 +70,14 @@ func New(options Options) (*Launcher, error) {
 	if err != nil {
 		return nil, err
 	}
+	launchBinary, launchPrefix, err := launchspec.Resolve(options.Binary, filtered.env)
+	if err != nil {
+		return nil, failure("binary_unavailable")
+	}
+	launchInfo, err := os.Stat(launchBinary)
+	if err != nil {
+		return nil, failure("binary_unavailable")
+	}
 	log := options.Logger
 	if log == nil {
 		log = slog.Default()
@@ -68,8 +94,9 @@ func New(options Options) (*Launcher, error) {
 	if err != nil {
 		return nil, failure("binary_unavailable")
 	}
-	return &Launcher{binary: filepath.Clean(options.Binary), env: filtered.env, version: options.ClientVersion, log: log,
-		resolveBinary: options.ResolveBinary, guardLogPath: options.GuardLogPath, binaryIdentity: fmt.Sprintf("%d:%d", info.Size(), info.ModTime().UnixNano())}, nil
+	return &Launcher{binary: filepath.Clean(options.Binary), launchBinary: launchBinary, launchPrefix: launchPrefix, env: filtered.env, version: options.ClientVersion, log: log,
+		resolveBinary: options.ResolveBinary, guardLogPath: options.GuardLogPath, versionOwner: &versionProbeOwner{},
+		binaryIdentity: fmt.Sprintf("%d:%d:%s:%d:%d", info.Size(), info.ModTime().UnixNano(), launchBinary, launchInfo.Size(), launchInfo.ModTime().UnixNano())}, nil
 }
 
 // Fingerprint identifies immutable launch inputs without serializing secrets.

@@ -9,6 +9,7 @@ export const SchemaAlertsRead = "gormlin.alerts.read.v1";
 export const SchemaAlertsApply = "gormlin.alerts.apply.v1";
 
 export interface AlertActivation {
+  readonly session_id?: string;
   readonly sequence: number;
   readonly event_id: string;
   readonly event_kind?: AlertEventKind;

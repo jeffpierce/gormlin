@@ -3,15 +3,10 @@ package conversation
 import (
 	"context"
 	"fmt"
-	"sort"
 	"strings"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-// archiveListBound is the most archived conversations one list returns.
-const archiveListBound = 1000
 
 func (s *Store) archiveFiles() (*TranscriptFiles, error) { return settledFiles(s.transcriptFiles) }
 
@@ -31,29 +26,41 @@ func conversationKind(ctx context.Context, f conversationFacts) string {
 // refuseBusyOrStanding names the failures the operator would see: a turn is
 // running in the conversation, or an agent's current conversation is it.
 func (s *Store) refuseBusyOrStanding(ctx context.Context, id seam.OpaqueID, action string) error {
-	if active, _ := activeDispatchFor(ctx, id); active {
-		return catalogError(seam.CodeConversationBusy, "turn_running",
-			fmt.Sprintf("A reply is running in this conversation, so it cannot be %s. Stop it first.", action))
+	lineage, err := s.archiveWorkLineage(ctx, id)
+	if err != nil {
+		return fmt.Errorf("cannot %s conversation while its work lineage cannot be checked: %w", action, err)
 	}
-	if s.liveParentRuns != nil {
-		runs, runErr := s.liveParentRuns(ctx, id)
-		if runErr != nil {
-			return runErr
+	for _, owner := range lineage {
+		active, err := activeDispatchFor(ctx, owner)
+		if err != nil {
+			return fmt.Errorf("check active reply for %s: %w", owner, err)
 		}
-		if len(runs) > 0 {
-			more := ""
-			if len(runs) > 1 {
-				more = fmt.Sprintf(" (and %d more unfinished runs)", len(runs)-1)
+		if active {
+			return catalogError(seam.CodeConversationBusy, "turn_running", fmt.Sprintf("A reply is running in this conversation's work lineage, so it cannot be %s. Stop it first.", action))
+		}
+		if s.liveParentRuns != nil {
+			runs, runErr := s.liveParentRuns(ctx, owner)
+			if runErr != nil {
+				return fmt.Errorf("check unfinished Jobs runs for %s: %w", owner, runErr)
 			}
-			title := runs[0].Title
-			if title == "" {
-				title = "untitled"
+			if len(runs) > 0 {
+				more := ""
+				if len(runs) > 1 {
+					more = fmt.Sprintf(" (and %d more unfinished runs)", len(runs)-1)
+				}
+				title := runs[0].Title
+				if title == "" {
+					title = "untitled"
+				}
+				return catalogError(seam.CodeConversationBusy, "parents_live_run", fmt.Sprintf("This conversation's work lineage started the Jobs run %q (%s)%s, which has not finished, so it cannot be %s. Stop the run or let it finish first.", title, runs[0].State, more, action))
 			}
-			return catalogError(seam.CodeConversationBusy, "parents_live_run",
-				fmt.Sprintf("This conversation started the Jobs run %q (%s)%s, which has not finished, so it cannot be %s. Stop the run or let it finish first.", title, runs[0].State, more, action))
 		}
 	}
-	if items := s.unfinishedWorkOf(ctx, id); len(items) > 0 {
+	items, err := s.unfinishedWorkOf(ctx, lineage)
+	if err != nil {
+		return fmt.Errorf("cannot %s conversation while unfinished work cannot be checked: %w", action, err)
+	}
+	if len(items) > 0 {
 		return catalogError(seam.CodeConversationBusy, "has_unfinished_work", unfinishedWorkRefusal(items, action))
 	}
 	agents, err := hub.agentsRoutedTo(id)
@@ -102,6 +109,19 @@ func (s *Store) ArchiveConversation(ctx context.Context, cmd seam.ConversationAr
 		return s.refuseArchive("archive", cmd, err)
 	}
 	rep := seam.ConversationArchiveReply{ConversationID: cmd.ConversationID, Action: "archive", Title: facts.Title, Kind: conversationKind(ctx, facts)}
+	release, err := acquireChoiceTransaction(ctx, cmd.ConversationID)
+	if err != nil {
+		return s.refuseArchive("archive", cmd, err)
+	}
+	defer release()
+	releaseInbox, err := s.lockArchiveInbox(ctx, cmd.ConversationID, "archive")
+	if err != nil {
+		return s.refuseArchive("archive", cmd, err)
+	}
+	defer releaseInbox()
+	if childCreationPending(s.homes, cmd.ConversationID) {
+		return s.refuseArchive("archive", cmd, catalogError(seam.CodeConversationBusy, "child_creation_pending", "This child conversation is still being created or reconciled. Retry after its assignment is saved."))
+	}
 	if err = files.moveToArchive(string(cmd.ConversationID)); err != nil {
 		return s.refuseArchive("archive", cmd, err)
 	}
@@ -129,7 +149,18 @@ func (s *Store) UnarchiveConversation(ctx context.Context, cmd seam.Conversation
 	if err != nil {
 		return s.refuseArchive("unarchive", cmd, err)
 	}
-	if err = files.moveFromArchive(string(cmd.ConversationID)); err != nil {
+	// Match archive/delete placement ordering: the action lock is acquired
+	// first, then the exact conversation's lifecycle lease. Release the lease
+	// as soon as the move completes, before publishing the catalog change.
+	lease, err := s.homes.ConversationLifecycle().Acquire(ctx, string(cmd.ConversationID))
+	if err != nil {
+		return s.refuseArchive("unarchive", cmd, err)
+	}
+	err = func() error {
+		defer lease.Release()
+		return files.moveFromArchive(string(cmd.ConversationID))
+	}()
+	if err != nil {
 		return s.refuseArchive("unarchive", cmd, err)
 	}
 	hub.bumpCatalog()
@@ -158,12 +189,26 @@ func (s *Store) DeleteConversation(ctx context.Context, cmd seam.ConversationArc
 			return s.refuseArchive("delete", cmd, viewErr)
 		}
 	}
-	if !archived {
-		if err = s.refuseBusyOrStanding(ctx, cmd.ConversationID, "deleted"); err != nil {
-			return s.refuseArchive("delete", cmd, err)
-		}
+	if err = s.refuseBusyOrStanding(ctx, cmd.ConversationID, "deleted"); err != nil {
+		return s.refuseArchive("delete", cmd, err)
 	}
 	rep := seam.ConversationArchiveReply{ConversationID: cmd.ConversationID, Action: "delete", Title: facts.Title, Kind: conversationKind(ctx, facts)}
+	release, err := acquireChoiceTransaction(ctx, cmd.ConversationID)
+	if err != nil {
+		return s.refuseArchive("delete", cmd, err)
+	}
+	defer release()
+	releaseInbox, err := s.lockArchiveInbox(ctx, cmd.ConversationID, "delete")
+	if err != nil {
+		return s.refuseArchive("delete", cmd, err)
+	}
+	defer releaseInbox()
+	if childCreationPending(s.homes, cmd.ConversationID) {
+		return s.refuseArchive("delete", cmd, catalogError(seam.CodeConversationBusy, "child_creation_pending", "This child conversation is still being created or reconciled. Retry after its assignment is saved."))
+	}
+	if err = s.refuseRetainedChildSourceDeletion(ctx, cmd.ConversationID); err != nil {
+		return s.refuseArchive("delete", cmd, err)
+	}
 	if _, err = files.removeTranscript(string(cmd.ConversationID)); err != nil {
 		return s.refuseArchive("delete", cmd, err)
 	}
@@ -175,42 +220,9 @@ func (s *Store) DeleteConversation(ctx context.Context, cmd seam.ConversationArc
 	return rep, nil
 }
 
-// ListArchivedConversations reads transcripts/archive/ now, newest first.
+// ListArchivedConversations returns the first archive page.
 func (s *Store) ListArchivedConversations(ctx context.Context) (seam.ArchivedConversationList, error) {
-	out := seam.ArchivedConversationList{Conversations: []seam.ArchivedConversation{}}
-	files, err := s.archiveFiles()
-	if err != nil {
-		return out, err
-	}
-	ids, truncated, err := files.archivedIDs(ctx, archiveListBound)
-	if err != nil {
-		return out, err
-	}
-	view, err := files.archiveView()
-	if err != nil {
-		return out, err
-	}
-	rows := make([]conversationFacts, 0, len(ids))
-	for _, id := range ids {
-		facts, factErr := conversationFactsFrom(ctx, view, seam.OpaqueID(id))
-		if factErr != nil {
-			s.log.Warn("conversation: archived transcript not listed", "module", "conversation", "conversation_id", id, "cause", factErr.Error())
-			continue
-		}
-		rows = append(rows, facts)
-	}
-	sort.Slice(rows, func(i, j int) bool { return newer(rows[i], rows[j]) })
-	for _, f := range rows {
-		out.Conversations = append(out.Conversations, seam.ArchivedConversation{ConversationID: f.ConversationID,
-			StandingAgentID: f.StandingAgentID, Title: f.Title, Kind: conversationKind(ctx, f), Generation: f.Generation,
-			CreatedAt: f.CreatedAt.UTC().Format(time.RFC3339Nano)})
-	}
-	out.Truncated = truncated
-	if truncated {
-		s.log.Warn("conversation: archived list reached its bound", "effect", "older archived conversations are not listed", "module", "conversation", "bound", archiveListBound)
-	}
-	s.log.Debug("conversation: archived listed", "module", "conversation", "rows", len(out.Conversations))
-	return out, nil
+	return s.ListArchivedConversationPage(ctx, "")
 }
 
 var _ seam.ConversationArchiveStore = (*Store)(nil)

@@ -92,10 +92,8 @@ func (b *book) with(fn func() error) error {
 	return err
 }
 
-// sync brings memory in step with jobs/*.review: a run whose sidecar appeared
-// (unarchived) is loaded, and a run whose sidecar left the active folder
-// (archived or deleted) is evicted, so a later mutation never rewrites or
-// resurrects it. One directory listing per call.
+// sync follows envelope membership, resolving review sidecars in either home.
+// A partial move must not hide a still-active review or recreate its sidecar.
 func (b *book) sync() error {
 	listed, err := b.jobs.ListSidecars(jobfiles.ReviewExt)
 	if err != nil {
@@ -139,13 +137,29 @@ func (b *book) loadRun(run string) error {
 		}
 	}
 	for _, row := range file.Proposals {
-		b.proposals = append(b.proposals, row)
-		if row.Seq > b.seq {
-			b.seq = row.Seq
+		if row.Proposal.Worktree != nil && row.Proposal.State == "conflict" {
+			row.Proposal.State = "failed"
+			row.Proposal.Revision++
+			b.dirty[run] = struct{}{}
 		}
+		// Listing order is process-local. Archived rows may carry reused old sequences.
+		b.seq++
+		row.Seq = b.seq
+		b.proposals = append(b.proposals, row)
 	}
 	b.actions = append(b.actions, file.Actions...)
 	b.captures = append(b.captures, file.Captures...)
+	// Loaded sidecars have no live feedback wake in this process. Reopen only
+	// this run's targets; existing live actions in other runs stay untouched.
+	for _, action := range file.Actions {
+		if action.Action == "request_changes" && action.State == "queued" {
+			if err := b.interruptFeedbackActionLocked(action, "Feedback was restored without its live inbox. Its outcome is unknown; inspect the conversation before requesting changes again."); err != nil {
+				b.evict(run)
+				return err
+			}
+		}
+	}
+
 	b.runs[run] = struct{}{}
 	return nil
 }

@@ -120,6 +120,8 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	req = hydrated
 	// Pace future effects before usage admission; never replay a paid request.
 	paceKey := providerKey(req.Binding)
+	job.lastFailurePaced = false
+	job.lastPacedRoute = paceKey
 	paceErr := a.waitForProviderPace(ctx, job.op.operationID, paceKey)
 	if paceErr != nil {
 		if preparationCancelled(ctx, paceErr) {
@@ -150,10 +152,10 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		}
 		a.attachOutputMedia(job, adapter, &req)
 		a.observeComputerUseScreenshotTrim(ctx, req, images, job.currentUsageAttemptID)
-		result, err := adapter.Dispatch(ctx, req, sink)
+		result, err := a.dispatchWithoutUsage(ctx, job, adapter, req, sink, preparingContext)
 		a.observeImageReplayAfterDispatch(ctx, req, images)
 		job.lastProviderEndTurn = !preparingContext && err == nil && result.StopReason == seam.StopReasonEndTurn
-		a.observeProviderPace(paceKey, job.op.operationID, result, err)
+		job.lastFailurePaced = a.observeProviderPace(paceKey, job.op.operationID, result, err)
 		return result, err
 	}
 	admission, admissionErr := a.admitProviderBoundary(ctx, job, adapter, hydrated, canonicalRequest)
@@ -203,7 +205,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		}
 		a.mu.Unlock()
 	}()
-	observer := &dispatchUsageObserver{store: a.usageStore, id: id, nativeTurnReady: make(chan struct{}), onEffect: func(at time.Time) {
+	observer := &dispatchUsageObserver{store: a.usageStore, retention: a.usageRetention, id: id, nativeTurnReady: make(chan struct{}), onEffect: func(at time.Time) {
 		rememberPolicyEffect(job, req.Credential)
 		if !job.currentAttemptEffect {
 			job.currentAttemptEffect = true
@@ -246,7 +248,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		a.observeComputerUseScreenshotTrim(ctx, req, images, id)
 		counted, streamed := countStreamedOutput(sink)
 		streamedOut = streamed
-		result, err = adapter.Dispatch(ctx, req, counted)
+		result, err = a.dispatchObservedModel(ctx, job, adapter, req, counted)
 		a.observeImageReplayAfterDispatch(ctx, req, images)
 		var refused seam.UsageEffectRefusal
 		if errors.As(err, &refused) && refused.NoEffectQualified() && !observer.effectAttempted {
@@ -256,7 +258,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 			result.Started = &started
 		}
 		job.lastProviderEndTurn = err == nil && result.StopReason == seam.StopReasonEndTurn
-		a.observeProviderPace(paceKey, job.op.operationID, result, err)
+		job.lastFailurePaced = a.observeProviderPace(paceKey, job.op.operationID, result, err)
 		finishLive(result)
 	}
 	if !preparingContext {

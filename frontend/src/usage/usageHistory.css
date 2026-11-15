@@ -24,3 +24,17 @@
 .usageHistory__budgetRow--over .usageHistory__meter > span { background: var(--color-danger, var(--color-warning)); }
 .usageHistory__budgetRow--over td:last-child, .usageHistory__budgetRow--warn td:last-child { font-weight: 600; }
 .usageHistory__budgetTable, .usageHistory__dataTable { min-width: 0; table-layout: auto; }
+.usageHistory__budgetTable th, .usageHistory__budgetTable td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
+.usageHistory__budgetTable td:last-child { min-width: 12rem; }
+.usageHistory__budgetScroll:focus-visible { outline: 2px solid var(--color-focus-ring, currentColor); outline-offset: 3px; }
+@media (max-width: 640px) {
+  .usageHistory__budgetTable { min-width: 38rem; }
+  .usageHistory__controls > div { flex-wrap: wrap; }
+}
+@media (forced-colors: active) {
+  .usageHistory__meter { border: 1px solid CanvasText; background: Canvas; }
+  .usageHistory__meter > span,
+  .usageHistory__budgetRow--warn .usageHistory__meter > span,
+  .usageHistory__budgetRow--over .usageHistory__meter > span { background: Highlight; forced-color-adjust: none; }
+  .usageHistory__budgetScroll:focus-visible { outline-color: Highlight; }
+}

@@ -80,8 +80,12 @@ func (r *Runtime) reconcileChildAttribution(ctx context.Context, candidate seam.
 	source, err := r.childAttributionReader.ReadGoalChildAttributionSource(ctx, candidate.ParentOperationID, candidate.WorkOriginID)
 	if err != nil {
 		r.tally.add(func(c *AttributionRecoveryCounts) { c.Incomplete++ })
-		_, recordErr := r.store.RecordGoalUsageAttributionRepair(ctx, seam.GoalUsageAttributionRepair{Candidate: candidate,
+		changed, recordErr := r.store.RecordGoalUsageAttributionRepair(ctx, seam.GoalUsageAttributionRepair{Candidate: candidate,
 			Disposition: "incomplete", Cause: "canonical child execution evidence is unavailable", ObservedAt: time.Now().UTC()})
+		if changed && recordErr == nil {
+			r.notifyAccountingChange(ctx, candidate.GoalID)
+			recordErr = r.ObserveGoalAccountingChange(ctx, candidate.PrincipalID, candidate.GoalID)
+		}
 		reason := "child_execution_evidence_unavailable"
 		var typed seam.TypedError
 		if errors.As(err, &typed) && typed.UnderlyingCause.Type != "" {
@@ -97,6 +101,19 @@ func (r *Runtime) reconcileChildAttribution(ctx context.Context, candidate seam.
 		return r.store.RecordGoalUsageAttributionRepair(ctx, seam.GoalUsageAttributionRepair{Candidate: candidate, Source: source,
 			Disposition: "conflict", Cause: "parent work-origin lineage differs from the goal snapshot", ObservedAt: time.Now().UTC()})
 	}
+	// Reconcile earlier recovery claims against the exact invocation even if
+	// this invocation has no usage rows; the old claim may name a later turn.
+	corrected, err := r.store.RecordGoalUsageAttributionRepair(ctx, seam.GoalUsageAttributionRepair{Candidate: candidate, Source: source,
+		Disposition: "source_verified", ObservedAt: time.Now().UTC()})
+	if err != nil {
+		return false, err
+	}
+	if corrected {
+		r.notifyAccountingChange(ctx, candidate.GoalID)
+		if err = r.ObserveGoalAccountingChange(ctx, candidate.PrincipalID, candidate.GoalID); err != nil {
+			return corrected, err
+		}
+	}
 	attempts, err := r.usageOperations.AttemptsByOperation(ctx, source.OperationID)
 	if err != nil {
 		return false, err
@@ -104,11 +121,12 @@ func (r *Runtime) reconcileChildAttribution(ctx context.Context, candidate seam.
 	if len(attempts) == 0 {
 		r.tally.add(func(c *AttributionRecoveryCounts) { c.NoUsageAttempts++ })
 		r.tally.notAttributable("no_usage_attempts")
-		return r.store.RecordGoalUsageAttributionRepair(ctx, seam.GoalUsageAttributionRepair{Candidate: candidate, Source: source,
+		changed, recordErr := r.store.RecordGoalUsageAttributionRepair(ctx, seam.GoalUsageAttributionRepair{Candidate: candidate, Source: source,
 			Disposition: "no_usage_attempts", Cause: "canonical operation has no retained usage attempts", ObservedAt: time.Now().UTC()})
+		return corrected || changed, recordErr
 	}
 	var failures []error
-	productive := false
+	productive := corrected
 	for _, attempt := range attempts {
 		if attempt.Attribution.OperationID != source.OperationID || attempt.Attribution.AttemptID == "" {
 			failures = append(failures, fmt.Errorf("usage attempt does not match the exact child operation"))
@@ -123,6 +141,12 @@ func (r *Runtime) reconcileChildAttribution(ctx context.Context, candidate seam.
 		productive = productive || changed
 		if recordErr != nil {
 			failures = append(failures, recordErr)
+		}
+	}
+	if productive {
+		r.notifyAccountingChange(ctx, candidate.GoalID)
+		if refreshErr := r.ObserveGoalAccountingChange(ctx, candidate.PrincipalID, candidate.GoalID); refreshErr != nil {
+			failures = append(failures, refreshErr)
 		}
 	}
 	return productive, errors.Join(failures...)

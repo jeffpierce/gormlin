@@ -8,6 +8,8 @@ package codexsignin
 
 import (
 	"errors"
+	"github.com/jeffpierce/gormlin/internal/provider/codex/launchspec"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -61,7 +63,14 @@ func NewPlan(executable, codexHome string) (Plan, error) {
 	if !filepath.IsAbs(executable) || !filepath.IsAbs(codexHome) || !launchable(executable) || !launchable(codexHome) {
 		return Plan{}, refuse(CausePathNotLaunchable, nil)
 	}
-	return Plan{Executable: filepath.Clean(executable), Arguments: []string{"login"}, CodexHome: filepath.Clean(codexHome)}, nil
+	binary, prefix, err := launchspec.Resolve(executable, os.Environ())
+	if err != nil {
+		return Plan{}, refuse(CauseLauncherAbsent, err)
+	}
+	if !launchable(binary) {
+		return Plan{}, refuse(CausePathNotLaunchable, nil)
+	}
+	return Plan{Executable: filepath.Clean(binary), Arguments: launchspec.Args(prefix, "login"), CodexHome: filepath.Clean(codexHome)}, nil
 }
 
 // CommandLine is the exact invocation shown to the operator and logged.

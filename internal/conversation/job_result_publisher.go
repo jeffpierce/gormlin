@@ -3,15 +3,13 @@ package conversation
 import (
 	"context"
 	"sync"
-	"time"
 
-	"github.com/jeffpierce/gormlin/internal/jobs"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // JobResultRead is implemented by jobs.Store. It reads the source result
 // and immutable JobProducer for the publisher.
-type JobResultRead func(context.Context, seam.OpaqueID) (seam.JobResultOutboxRecord, seam.JobProducer, error)
+type JobResultRead func(context.Context, seam.OpaqueID) (seam.JobResultOutboxRecord, seam.JobProducer, bool, error)
 
 // JobResultPublisher is the conversation-owned publication authority.
 type JobResultPublisher struct {
@@ -31,62 +29,21 @@ func (p *JobResultPublisher) PublishJobResult(ctx context.Context, resultID seam
 	}
 	jobPublishMu.Lock()
 	defer jobPublishMu.Unlock()
-	work.mu.Lock()
-	saved, published := work.publications[resultID]
-	work.mu.Unlock()
-	if published {
-		p.store.log.Debug("conversation.job_result.publication_replayed", "module", "conversation", "result_id", resultID, "wake_origin_id", saved.Wake.WorkOriginID)
-		return saved, nil
-	}
 	if currentRevision == 0 {
 		return out, admissionProtocol("job_result_revision", "The current configuration revision is unavailable.")
 	}
-	record, inputProducer, err := p.reader(ctx, resultID)
+	record, inputProducer, sourceQualified, err := p.reader(ctx, resultID)
 	if err != nil {
 		return out, err
 	}
 	if record.ResultID != resultID || (record.State != seam.JobResultPending && record.State != seam.JobResultHeld) {
 		return out, admissionConflict("job_result_state", "The job result is not publishable.")
 	}
-	qualified, parent, err := p.store.qualifyJobProducer(ctx, inputProducer)
+	qualified, parent, err := p.store.recoverJobProducer(ctx, inputProducer, record.Result.Parent, sourceQualified, record.Result.Source)
 	if err != nil {
 		return out, err
 	}
-	current, err := readCoordinate(ctx, parent.Conversation.ConversationID)
-	if err != nil {
-		return out, err
-	}
-	if current.StandingAgentID != parent.Conversation.StandingAgentID {
-		return out, admissionConflict("job_result_standing", "The parent standing agent changed.")
-	}
-	input, err := jobResultInput(record.Result)
-	if err != nil {
-		return out, err
-	}
-	wake := seam.WakeCreateCommand{
-		CommandID: resultID, ProducerRevision: 1,
-		ParentWorkOriginID: parent.ParentWorkOriginID,
-		Source:             current, Destination: current,
-		Binding: parent.Binding, RouteModel: parent.RouteModel, ExpectedConfigRevision: currentRevision, Input: input,
-		InboxOrigin: "job", InboxSourceRef: jobs.JobResultSourceRef(record.Result.Source.JobID),
-	}
-	producer, err := p.store.resultProducer(ctx, qualified)
-	if err != nil {
-		return out, err
-	}
-	wakeAdmission, err := p.store.AdmitInboxWake(ctx, producer, wake)
-	if err != nil {
-		return out, err
-	}
-	out = seam.JobResultPublication{
-		ResultID: resultID, ReceiptID: seam.NewOpaqueID(), Wake: wakeAdmission, CreatedAt: time.Now().UTC(),
-	}
-	work.mu.Lock()
-	work.publications[resultID] = out
-	work.mu.Unlock()
-	p.store.log.Info("conversation.job_result.published", "module", "conversation", "result_id", resultID,
-		"wake_origin_id", wakeAdmission.WorkOriginID, "job_id", record.Result.Source.JobID, "config_revision", currentRevision)
-	return out, nil
+	return p.store.publishDurableJobResult(ctx, record, qualified, parent, currentRevision)
 }
 
 // jobPublishMu makes publishing one job result exactly once in this process.

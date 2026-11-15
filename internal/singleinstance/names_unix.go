@@ -9,37 +9,35 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 )
 
 func unixNames(dataRoot string, create bool) (Names, string, error) {
-	root, err := filepath.Abs(filepath.Clean(strings.TrimSpace(dataRoot)))
+	root, err := ResolveRoot(dataRoot)
 	if err != nil {
 		return Names{}, "", err
 	}
+	// A profile adoption can atomically replace the root directory. Its claim
+	// must therefore survive inode replacement and must not create the target.
+	// Canonical paths also give an absent root and its later publication one key.
+	keyBytes := sha256.Sum256([]byte(root))
+	key := hex.EncodeToString(keyBytes[:])
+	lockDir := filepath.Join("/tmp", fmt.Sprintf("gormlin-ownership-%d", os.Getuid()))
 	if create {
-		if err := os.MkdirAll(root, 0o700); err != nil {
-			return Names{}, "", fmt.Errorf("singleinstance: create data root: %w", err)
+		if err := os.MkdirAll(lockDir, 0o700); err != nil {
+			return Names{}, "", fmt.Errorf("singleinstance: create ownership directory: %w", err)
+		}
+		info, err := os.Lstat(lockDir)
+		if err != nil {
+			return Names{}, "", err
+		}
+		identity, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || !info.IsDir() || identity.Uid != uint32(os.Getuid()) || info.Mode().Perm()&0o077 != 0 {
+			return Names{}, "", errors.New("singleinstance: ownership directory must be private and owned by the current user")
 		}
 	}
-	root, err = filepath.EvalSymlinks(root)
-	if err != nil {
-		return Names{}, "", fmt.Errorf("singleinstance: resolve data root: %w", err)
-	}
-	info, err := os.Stat(root)
-	if err != nil {
-		return Names{}, "", err
-	}
-	identity, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || !info.IsDir() {
-		return Names{}, "", errors.New("singleinstance: data root has no stable directory identity")
-	}
-	keyBytes := sha256.Sum256([]byte(fmt.Sprintf("%d:%d", identity.Dev, identity.Ino)))
-	key := hex.EncodeToString(keyBytes[:])
-	lockPath := filepath.Join(root, ".gormlin-singleinstance.lock")
-	// The short socket path keeps macOS sockaddr_un limits safe. The full
-	// inode digest makes aliases of one data root converge to the same socket.
+	lockPath := filepath.Join(lockDir, key+".lock")
+	// Keep the existing short socket namespace within sockaddr_un limits.
 	socketPath := filepath.Join("/tmp", "gormlin-"+key+".sock")
 	return Names{Key: key, Mutex: lockPath, Pipe: socketPath}, root, nil
 }
@@ -53,13 +51,18 @@ func platformNamesFor(dataRoot string) (Names, bool) {
 }
 
 func lockRoot(names Names, create bool) (*os.File, bool, error) {
-	flags := os.O_RDWR
+	flags := os.O_RDWR | syscall.O_NOFOLLOW
 	if create {
 		flags |= os.O_CREATE
 	}
 	file, err := os.OpenFile(names.Mutex, flags, 0o600)
 	if err != nil {
 		return nil, false, err
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		_ = file.Close()
+		return nil, false, fmt.Errorf("singleinstance: ownership lock must be a regular file: %s", names.Mutex)
 	}
 	err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	if err == nil {

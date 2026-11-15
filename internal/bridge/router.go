@@ -17,6 +17,8 @@ type Router struct {
 
 	stateOnce sync.Once
 	state     *statePublisher
+	similarityOnce sync.Once
+	similarityTasks *similarityTasks
 }
 
 // StateSource is a state owner that reports topic changes to the sink it is given.
@@ -59,6 +61,10 @@ func (r *Router) PostReady(ready hostwire.HostReady) error {
 // handle is the OnPageMessage callback body. Page content is untrusted input
 // (doc.go): Decode validates kind and raw before anything acts on either.
 func (r *Router) handle(kind string, raw json.RawMessage, deps Deps) {
+	var epoch context.Context
+	if deps.Lanes != nil {
+		epoch = deps.Lanes.requestEpoch()
+	}
 	env, err := Decode(kind, raw)
 	if err != nil {
 		code := typedCode(err, CodeBridgeUnknownSchema)
@@ -67,6 +73,26 @@ func (r *Router) handle(kind string, raw json.RawMessage, deps Deps) {
 		replyKind, payload := ErrorReply("", code, err.Error(), Envelope{})
 		r.post(replyKind, payload, "")
 		return
+	}
+	if deps.Lanes != nil {
+		env = deps.Lanes.captureRequestFrom(env, epoch)
+	}
+	r.handleEnvelope(env, deps)
+}
+
+func (r *Router) handleEnvelope(env Envelope, deps Deps) {
+	if deps.Lanes != nil {
+		var finish func()
+		var admitted bool
+		env, finish, admitted = deps.Lanes.beginRequest(env)
+		if !admitted {
+			r.replyError(env, seam.CodeCancelled, "The request belongs to a closing or cancelled work epoch.", r.log)
+			return
+		}
+		defer finish()
+	}
+	env.cancelReply = func() {
+		r.replyError(env, seam.CodeCancelled, "The request was cancelled before its effect started.", r.log)
 	}
 	module := seam.ModuleBridge
 	if deps.Lanes != nil {
@@ -79,7 +105,7 @@ func (r *Router) handle(kind string, raw json.RawMessage, deps Deps) {
 		defer deps.Lanes.ReleaseMark(env.CorrelationID)
 	}
 	log := newRouteLogger(r.log, string(module), env.CorrelationID)
-	log.Info("bridge: receive", "kind", env.Kind, "schema", env.SchemaVersion, "bytes", len(raw))
+	log.Info("bridge: receive", "kind", env.Kind, "schema", env.SchemaVersion, "bytes", len(env.Payload))
 	if !KnownSchema(env.Kind, env.SchemaVersion) {
 		typed := UnknownSchemaError(env)
 		log.Warn("bridge: unknown schema", "schema", env.SchemaVersion, "error_type", "unknown_schema")
@@ -118,11 +144,12 @@ func (r *Router) routeSend(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyTypedError(env, err, seam.CodeAttachmentStale, err.Error(), log)
 		return
 	}
-	ok, rej := deps.Lanes.Submit(seam.LaneCommand, env.CorrelationID, func(ctx context.Context) {
+	ok, rej := deps.Lanes.SubmitRequest(seam.LaneCommand, env, func(ctx context.Context) {
 		sink := NewPageSink(r.ch, env.CorrelationID, r.log)
 		if _, err := deps.Authority.Send(ctx, cmd, sink); err != nil {
-			log.Error("bridge: send authority error", "error_type", "transport", "error", err.Error())
-			r.replyError(env, seam.CodeRouteUnavailable, err.Error(), log)
+			code, message, cause, reason := sendFailurePresentation(err)
+			log.Warn("bridge: send authority error", "error_type", fmt.Sprintf("%T", err), "code", code, "reason", reason)
+			r.replyErrorCause(env, code, message, cause, log)
 		}
 	})
 	if !ok {
@@ -140,7 +167,7 @@ func (r *Router) routeCancel(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	log.Info("bridge: route", "lane", seam.LaneCancel)
-	ok, rej := deps.Lanes.Submit(seam.LaneCancel, env.CorrelationID, func(ctx context.Context) {
+	ok, rej := deps.Lanes.SubmitRequest(seam.LaneCancel, env, func(ctx context.Context) {
 		outcome, err := deps.Authority.Cancel(ctx, payload.TargetOperationID)
 		if err != nil {
 			log.Error("bridge: cancel authority error", "error_type", "transport", "error", err.Error())

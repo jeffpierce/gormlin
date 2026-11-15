@@ -3,6 +3,9 @@ package alerts
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,6 +20,7 @@ type WindowFocus func() (string, error)
 // activationState is the host's most recent resolved activation.
 type activationState struct {
 	mu       sync.RWMutex
+	session  seam.OpaqueID
 	sequence int64
 	current  *seam.AlertActivation
 }
@@ -24,7 +28,11 @@ type activationState struct {
 func (s *activationState) publish(resolved seam.AlertActivation) seam.AlertActivation {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.session == "" {
+		s.session = seam.NewOpaqueID()
+	}
 	s.sequence++
+	resolved.SessionID = s.session
 	resolved.Sequence = s.sequence
 	copied := resolved
 	s.current = &copied
@@ -70,8 +78,19 @@ func (a *Authority) Activate(ctx context.Context, uri string) (seam.AlertActivat
 		return seam.AlertActivation{}, fmt.Errorf("alerts: host authority unavailable")
 	}
 	received := time.Now().UTC().Format(time.RFC3339Nano)
-	focus, focusErr := a.focusWindow()
 	parsed, parseErr := ParseActivation(uri)
+	if parseErr == nil && parsed.ProfileRoot != "" && a.store.homes != nil && a.store.homes.Files != nil {
+		actual, named := filepath.Clean(a.store.homes.Files.Root()), filepath.Clean(parsed.ProfileRoot)
+		matches := actual == named
+		if runtime.GOOS == "windows" {
+			matches = strings.EqualFold(actual, named)
+		}
+		if !matches {
+			a.log.Warn("alerts activation rejected", "module", "alerts", "receipt", true, "cause", "profile_mismatch", "effect", "notification_did_not_open_another_profile")
+			return seam.AlertActivation{}, fmt.Errorf("alerts: notification belongs to another profile")
+		}
+	}
+	focus, focusErr := a.focusWindow()
 	if parseErr != nil {
 		// The identity could not be read, so no event can be named. The refusal
 		// is published as an unresolvable activation rather than dropped, and it
@@ -96,7 +115,7 @@ func (a *Authority) Activate(ctx context.Context, uri string) (seam.AlertActivat
 		"current_hold_generation", published.CurrentHoldGeneration,
 		"hold_state", published.HoldState, "policy_park_id", published.PolicyParkID,
 		"operation_id", published.OperationID, "conversation_id", published.ConversationID, "target", string(published.Target),
-		"toast_tag", ToastTag(published.EventID), "uri_bytes", parsed.URIBytes,
+		"toast_tag", (ToastNotice{ProfileRoot: parsed.ProfileRoot, Event: seam.AlertEvent{ID: published.EventID}}).Tag(), "uri_bytes", parsed.URIBytes,
 		"window_focus", focus}
 	if focusErr != nil {
 		attrs = append(attrs, "focus_error_type", fmt.Sprintf("%T", focusErr), "focus_error", focusErr.Error())

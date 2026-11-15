@@ -97,6 +97,16 @@ func closeHostProviders(resources *providerhost.Resources, log *slog.Logger) err
 	ctx, cancel := context.WithTimeout(context.Background(), providerhost.ShutdownTimeout)
 	defer cancel()
 	err := resources.Close(ctx)
+	state, _ := resources.ObserveClose()
+	if !state.Retired {
+		// The reporting budget does not release the outer application graph.
+		// Rejoin the same retained cleanup owner before root stores can unwind.
+		log.Warn("provider host shutdown owner retained", "module", "config", "receipt", true,
+			"effect", "dependent_owners_retained_until_actual_retirement", "cause", err)
+		// A settled cleanup error can retain this join indefinitely. A repeated
+		// Close returning that same error is not evidence of native retirement.
+		err = errors.Join(err, resources.WaitRetired(context.Background()))
+	}
 	if err != nil {
 		log.Error("provider host shutdown failed", append([]any{"module", "config", "receipt", true,
 			"cause", err.Error(), "effect", "some_provider_resources_may_not_have_closed"}, resources.ShutdownProgress()...)...)

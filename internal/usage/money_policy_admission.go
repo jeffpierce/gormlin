@@ -12,7 +12,7 @@ func (s *Store) moneyPolicyDecision(ctx context.Context, a seam.UsageAttribution
 	}
 	base := seam.MoneyPolicyDecision{DecisionID: seam.NewOpaqueID(), AttemptID: a.AttemptID, ConfigRevision: a.ConfigRevision, CreatedAt: a.AdmittedAt.UTC()}
 	selections, state, reason, err := s.moneyPolicyRules(ctx, a, auth)
-	if err != nil || len(selections) == 0 {
+	if err != nil {
 		if contextErr := moneyContextError(ctx, err); contextErr != nil {
 			return nil, false, contextErr
 		}
@@ -22,9 +22,14 @@ func (s *Store) moneyPolicyDecision(ctx context.Context, a seam.UsageAttribution
 	}
 	observationReason, err := observed.applicable(ctx, s.attempts, selections, auth)
 	if err != nil {
-		if contextErr := moneyContextError(ctx, err); contextErr != nil {
-			return nil, false, contextErr
-		}
+		s.log.Info("usage: money admission recapture required", "module", "usage", "operation_id", a.OperationID,
+			"attempt_id", a.AttemptID, "reason", observationReason, "provider_dispatch_attempted", false)
+		return nil, false, err
+	}
+	if len(selections) == 0 {
+		base.Outcome, base.Reason = state, reason
+		s.logMoneyPolicyDecision(a, &base, nil)
+		return &base, false, nil
 	}
 	var fallback *seam.MoneyPolicyDecision
 	for _, selection := range selections {

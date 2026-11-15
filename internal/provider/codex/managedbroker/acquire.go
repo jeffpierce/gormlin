@@ -3,7 +3,6 @@ package managedbroker
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/provider/codex/managedprocess"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -28,6 +27,19 @@ func (c *Coordinator) Acquire(ctx context.Context, s Spec) (*Participant, error)
 			return nil, failure("admission_retired")
 		}
 		b := c.brokers[key]
+		if b != nil && b.retentionAdmissionWaitLocked(s) {
+			c.mu.Unlock()
+			if err := b.waitRetention(ctx); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if b != nil {
+			if err := s.Home.CheckStoragePeer(b.spec.Home); err != nil {
+				c.mu.Unlock()
+				return nil, err
+			}
+		}
 		if b != nil && b.closing {
 			done := b.done
 			c.mu.Unlock()
@@ -53,7 +65,9 @@ func (c *Coordinator) Acquire(ctx context.Context, s Spec) (*Participant, error)
 			continue
 		}
 		if b == nil {
-			b = &broker{owner: c, launcher: launcher, key: key, spec: s, ready: make(chan struct{}), done: make(chan struct{}), opening: true,
+			processSpec := s
+			processSpec.ObserveLateUsage, processSpec.RetainedUsage = nil, nil
+			b = &broker{owner: c, launcher: launcher, key: key, spec: processSpec, ready: make(chan struct{}), done: make(chan struct{}), opening: true,
 				participants: make(map[*Participant]bool), threads: make(map[string]*Participant), fences: make(map[string]bool),
 				tombstones: make(map[turnKey]bool), pendingTurns: make(map[string]*Participant), rejections: make(chan rejection, 128)}
 			c.brokers[key] = b
@@ -127,6 +141,7 @@ func (b *broker) open(ctx context.Context) {
 		return
 	} else {
 		b.startLateUsageLocked()
+		b.eventRouter = newEventRouter(b)
 		go b.writeRejections()
 		go b.readEvents()
 		if b.closing {
@@ -193,81 +208,4 @@ func (b *broker) closeIfUnusedLocked() {
 		return
 	}
 	b.beginCloseLocked()
-}
-
-func (b *broker) beginCloseLocked() {
-	if b.closing {
-		return
-	}
-	b.closing = true
-	if b.opening {
-		b.startupCancel()
-		return
-	}
-	for p := range b.participants {
-		p.preserveUsageLocked()
-	}
-	resources := b.detachThreadResourcesLocked()
-	go func() {
-		resourceErr := closeThreadResources(resources)
-		// Share the existing pre-drain/process-close phase budget; pin drainage
-		// must not add another full reconciliation phase to host shutdown.
-		pinDeadline := time.Now().Add(reconcileTimeout)
-		b.drainLateUsage(false)
-		var processErr error
-		if b.process != nil {
-			processErr = b.process.Close()
-		}
-		err := errors.Join(resourceErr, processErr)
-		<-b.eventsDone
-		c := b.owner
-		c.mu.Lock()
-		b.discardEarlyLocked()
-		var participants []*Participant
-		for p := range b.participants {
-			participants = append(participants, p)
-		}
-		c.mu.Unlock()
-		for _, p := range participants {
-			err = errors.Join(err, p.waitControlPins(pinDeadline))
-		}
-		c.mu.Lock()
-		// The process/reader can no longer add participant events. Drain every
-		// accepted participant queue before sealing the accounting worker.
-		for p := range b.participants {
-			for cb := range p.callbacks {
-				cb.releaseLocked()
-			}
-			if p.failure == nil && !p.terminalSeen && p.turnIssued {
-				p.failure = failure("process_closed_without_terminal")
-			}
-			if !p.released {
-				p.finishLocked()
-			}
-		}
-		c.mu.Unlock()
-		b.drainLateUsage(true)
-		c.mu.Lock()
-		// Accounting errors may arise while draining those final queues.
-		b.closeErr = errors.Join(err, b.lateErr)
-		if b.closeErr == nil {
-			delete(c.brokers, b.key)
-		}
-		b.record(nil, "closed", cause(b.closeErr))
-		close(b.done)
-		c.signalLocked()
-		c.mu.Unlock()
-	}()
-}
-
-func cause(err error) string {
-	if err == nil {
-		return "none"
-	}
-	var typed seam.TypedError
-	if errors.As(err, &typed) && (typed.UnderlyingCause.Source == "provider.codex.broker" || typed.UnderlyingCause.Source == "provider.codex.managed") &&
-		identifier(typed.UnderlyingCause.Type) {
-		return typed.UnderlyingCause.Type
-	}
-	return "ownership_unconfirmed"
 }

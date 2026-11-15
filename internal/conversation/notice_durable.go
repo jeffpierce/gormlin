@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -27,31 +28,37 @@ func (s *Store) loadNotices(ctx context.Context, conversationID seam.OpaqueID) e
 	if err != nil {
 		return err
 	}
+	var rebuilt []*seam.ConversationNotice
 	for _, raw := range history {
 		var n seam.ConversationNotice
 		if err = json.Unmarshal(raw, &n); err != nil {
 			return err
 		}
 		replaced := false
-		for i, have := range notices.byConv[conversationID] {
+		for i, have := range rebuilt {
 			if have.NoticeID == n.NoticeID {
-				notices.byConv[conversationID][i], replaced = &n, true
+				rebuilt[i], replaced = &n, true
 				break
 			}
 		}
 		if !replaced {
-			notices.byConv[conversationID] = append(notices.byConv[conversationID], &n)
+			rebuilt = append(rebuilt, &n)
 		}
 		notices.sequence = math.Max(notices.sequence, math.Floor(n.Sequence))
 	}
-	for _, n := range notices.byConv[conversationID] {
+	byEvent := map[seam.OpaqueID]seam.OpaqueID{}
+	for _, n := range rebuilt {
 		for _, occurrence := range n.Occurrences {
-			notices.byEvent[occurrence.EventID] = n.NoticeID
+			if prior, ok := byEvent[occurrence.EventID]; ok && prior != n.NoticeID {
+				return fmt.Errorf("conversation notice event %s has conflicting saved identities", occurrence.EventID)
+			}
+			byEvent[occurrence.EventID] = n.NoticeID
 		}
 	}
+	notices.byConv[conversationID], notices.byEvent[conversationID] = rebuilt, byEvent
 	notices.loaded[conversationID] = true
 	s.log.Info("conversation.notice.rebuilt", "module", "conversation", "conversation_id", conversationID,
-		"notices", len(notices.byConv[conversationID]))
+		"notices", len(rebuilt))
 	return nil
 }
 

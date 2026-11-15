@@ -51,9 +51,19 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 	if err != nil {
 		return req, prepStep(prepStepLoadCheckpoint, fmt.Errorf("load prepared conversation context: %w", err))
 	}
-	projected, err := contextplan.Project(req, checkpoint)
+	projected, compatibility, err := contextplan.ProjectWithCompatibility(req, checkpoint)
 	if err != nil {
 		return req, prepStep(prepStepProjectContext, err)
+	}
+	// A store implementation can return an unusable record even though the
+	// conversation store normally filters it. Do not advertise skipped coverage.
+	if checkpoint != nil && !compatibility.Usable() {
+		a.log.Warn("message: context checkpoint passed over", "module", "message",
+			"operation_id", target.OperationID, "conversation_id", target.ConversationID,
+			"checkpoint_id", checkpoint.ID, "cause", compatibility.Cause,
+			"summary_bytes", compatibility.SummaryBytes, "narrative_bytes", compatibility.NarrativeBytes,
+			"effect", "full retained provider-view history used")
+		checkpoint = nil
 	}
 	job.preserveSentHarnessKeyframe(&projected)
 	if checkpoint != nil {
@@ -198,14 +208,18 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 	a.log.Info("message: context summary output reserve selected", "module", "message", "receipt", true,
 		"operation_id", job.op.operationID, "decision", "reserve_summary_output", "cause", "minimum_2048_or_quarter_window",
 		"window_tokens", window, "output_reserve_tokens", outputTokens, "input_budget_tokens", window-outputTokens)
-	summaryWindow, estimateScale := contextSummaryWindow(window, outputTokens, before, measurement)
+	fitLimit := job.contextFitLimit(budget.Viable, budget.UsableTokens, window, outputTokens, req.MaxTokens)
+	if selection.fallbackAttempted {
+		keepTail = 0
+	}
+	summaryBudget := contextSummaryWindow(window, outputTokens, before, measurement, job.contextOverflow != nil, keepTail, fitLimit)
 	a.log.Info("message: context summary request window selected", "module", "message", "receipt", true,
-		"operation_id", job.op.operationID, "window_tokens", window, "summary_window_estimate_units", summaryWindow,
-		"estimate_per_provider_token", estimateScale, "estimated_tokens_before", before, "source_bytes", len(plan.Source))
+		"operation_id", job.op.operationID, "window_tokens", window, "summary_window_estimate_units", summaryBudget.Window,
+		"estimate_per_provider_token", summaryBudget.Scale, "estimated_tokens_before", before, "source_bytes", len(plan.Source))
 	var attempts []seam.OpaqueID
 	defer func() { job.policySummary = nil }()
 	summary, attempts, err := a.summarizeContextSource(ctx, job, adapter, projected, plan, checkpoint,
-		summaryWindow, outputTokens, before, observed, attempts, manual)
+		summaryBudget, outputTokens, before, observed, attempts, manual)
 	if err != nil {
 		return req, prepStep(prepStepSummarizeSource, err)
 	}
@@ -244,7 +258,6 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 	if !manual && created.EstimatedTokensAfter >= before {
 		return req, errContextNotReduced
 	}
-	fitLimit := job.contextFitLimit(budget.Viable, budget.UsableTokens, window, outputTokens, req.MaxTokens)
 	if created.EstimatedTokensAfter > fitLimit {
 		return req, contextStillTooLarge{estimated: created.EstimatedTokensAfter, budget: fitLimit, window: window, route: req.Binding.RouteTypeID}
 	}

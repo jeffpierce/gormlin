@@ -55,8 +55,16 @@ func (h *contextHub) savePresentation(conversationID seam.OpaqueID, st presentat
 	for _, u := range replaced {
 		entry.Prefs[string(u.ConversationID)] = tabPref{Revision: u.PresentationRevision, Muted: u.Muted}
 	}
-	if len(entry.Prefs) > maxTabPrefs {
-		h.log.Info("conversation: tab preference bound reached", "module", "conversation", "receipt", true, "effect", "the change is refused and the chat says to clear a pin or mute first", "limit", maxTabPrefs, "entries", len(entry.Prefs))
+	// Retain cleared records only for revision ordering; they consume no active
+	// preference capacity and cannot make the advertised recovery ineffective.
+	active := 0
+	for _, pref := range entry.Prefs {
+		if pref.Pinned || pref.Muted {
+			active++
+		}
+	}
+	if active > maxTabPrefs {
+		h.log.Info("conversation: tab preference bound reached", "module", "conversation", "receipt", true, "effect", "the change is refused and the chat says to clear a pin or mute first", "limit", maxTabPrefs, "entries", active)
 		return catalogError(seam.CodeProtocolUnqualified, "presentation_updates_capacity", "Too many conversations carry a pin or mute. Clear one before changing another.")
 	}
 	return h.writeWindowLocked(entry)

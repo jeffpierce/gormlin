@@ -1,15 +1,16 @@
 import { CodedMessage } from '../shell/CodedMessage';
+import { adminErrorText } from '../admin/adminErrorText';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { GoalView } from '../bridge/generated/goals.gen';
 import type { GoalEfficiencyAcceptanceEvent, GoalEfficiencyAssessment, GoalEfficiencyRubricVersion } from '../bridge/generated/goalEfficiency.gen';
+import { loadCursorPage, mergeRows } from './goalEfficiencyHistory';
 
 type Scope = { readonly conversation_id: string; readonly standing_agent_id: string };
 type Props = { readonly client: HostClient; readonly goal: GoalView; readonly scope: Scope; readonly onClose: () => void };
 const id = () => globalThis.crypto.randomUUID();
 const refs = (value: string) => value.split(',').map((part) => part.trim()).filter(Boolean);
 const last = <T,>(items: readonly T[]): T | undefined => items[items.length - 1];
-
 function showMetric(title: string, metric: GoalEfficiencyAssessment['token']) {
   return <section className="goals__efficiency-metric" aria-label={`${title} comparison`}>
     <h3>{title} · {metric.state}</h3>
@@ -50,54 +51,72 @@ export function GoalEfficiencyPanel({ client, goal, scope, onClose }: Props) {
   const [priorCursor, setPriorCursor] = useState('');
   const [supersedesAcceptanceID, setSupersedesAcceptanceID] = useState('');
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const generation = useRef(0);
   const seenCursors = useRef(new Set<string>());
+  const inFlightCursors = useRef(new Set<string>());
+  const mutationGeneration = useRef(0);
   const backButton = useRef<HTMLButtonElement>(null);
   const completed = useMemo(() => [...goal.receipts].reverse().find((receipt) => receipt.action === 'complete' && receipt.completion), [goal.receipts]);
 
-  const refresh = async (expected = generation.current) => {
-    const [result, prior] = await Promise.all([
-      client.readGoalEfficiency({ goal_id: goal.goal_id }, { limit: 100 }),
-      client.readGoalEfficiency({ standing_agent_id: scope.standing_agent_id }, { limit: 100 }),
-    ]);
-    if (generation.current !== expected) return;
-    setRubrics(result.rubrics);
-    setAcceptances(result.acceptances);
-    setAssessments(result.assessments);
-    setHistoryCursor(result.next_cursor ?? '');
-    setPriorAcceptances(prior.acceptances);
-    setPriorCursor(prior.next_cursor ?? '');
-    if (result.rubrics.length) {
-      const latest = result.rubrics[result.rubrics.length - 1];
-      setRubricID((current) => current || latest.rubric_id);
-      setRubricVersion((current) => current || latest.version);
+  const refresh = async (newScope = false): Promise<void> => {
+    const expected = ++generation.current;
+    setRefreshing(true); setLoadingOlder(false); inFlightCursors.current.clear(); setError('');
+    if (newScope) {
+      setRubrics([]); setAcceptances([]); setAssessments([]); setHistoryCursor('');
+      setPriorAcceptances([]); setPriorCursor(''); setSupersedesAcceptanceID('');
+      setRubricID(''); setRubricVersion(0); setAcceptanceID(''); setEventTarget(null);
+      seenCursors.current.clear(); setNotice('');
     }
-    if (result.acceptances.some((item) => item.action === 'accept')) {
-      const latest = [...result.acceptances].reverse().find((item) => item.action === 'accept')?.acceptance_id ?? '';
-      setAcceptanceID((current) => current || latest);
-    }
+    try {
+      const [result, prior] = await Promise.all([
+        client.readGoalEfficiency({ goal_id: goal.goal_id }, { limit: 100 }),
+        client.readGoalEfficiency({ standing_agent_id: scope.standing_agent_id }, { limit: 100 }),
+      ]);
+      if (generation.current !== expected) return;
+      const mergedRubrics = mergeRows(result.rubrics, rubrics, (item) => `${item.rubric_id}:${item.version}`);
+      const mergedAcceptances = mergeRows(result.acceptances, acceptances, (item) => item.acceptance_id);
+      setRubrics(mergedRubrics);
+      setAcceptances(mergedAcceptances);
+      setAssessments((items) => mergeRows(result.assessments, items, (item) => item.assessment_id));
+      setHistoryCursor(result.next_cursor ?? '');
+      setPriorAcceptances((items) => mergeRows(prior.acceptances, items, (item) => item.acceptance_id));
+      setPriorCursor(prior.next_cursor ?? '');
+      seenCursors.current.clear();
+      const selectedRubric = mergedRubrics.find((item) => item.rubric_id === rubricID && item.version === rubricVersion);
+      const latestRubric = last(result.rubrics) ?? last(mergedRubrics);
+      const chosenRubric = selectedRubric ?? latestRubric;
+      setRubricID(chosenRubric?.rubric_id ?? ''); setRubricVersion(chosenRubric?.version ?? 0);
+      const accepted = mergedAcceptances.filter((item) => item.action === 'accept');
+      const selectedAcceptance = accepted.find((item) => item.acceptance_id === acceptanceID);
+      const latestAcceptance = [...result.acceptances].reverse().find((item) => item.action === 'accept') ?? last(accepted);
+      setAcceptanceID(selectedAcceptance?.acceptance_id ?? latestAcceptance?.acceptance_id ?? '');
+    } catch (cause) {
+      if (generation.current === expected) setError(adminErrorText(cause, 'Efficiency history could not be read.'));
+    } finally { if (generation.current === expected) setRefreshing(false); }
   };
   useEffect(() => {
-    generation.current += 1;
-    const expected = generation.current;
-    setRubrics([]); setAcceptances([]); setAssessments([]); setHistoryCursor(''); setError('');
-    setPriorAcceptances([]); setPriorCursor(''); setSupersedesAcceptanceID('');
-    setRubricID(''); setRubricVersion(0); setAcceptanceID(''); setEventTarget(null);
-    seenCursors.current.clear();
-    void refresh(expected).catch((cause: unknown) => { if (generation.current === expected) setError(cause instanceof Error ? cause.message : 'Efficiency history could not be read.'); });
-    return () => { generation.current += 1; };
+    void refresh(true);
+    return () => { generation.current += 1; inFlightCursors.current.clear(); };
   }, [goal.goal_id, scope.conversation_id, scope.standing_agent_id]);
 
   useEffect(() => { backButton.current?.focus(); }, []);
 
   const run = async (work: () => Promise<unknown>, saved: string) => {
+    const expected = generation.current;
+    const operation = ++mutationGeneration.current;
     setBusy(true); setError(''); setNotice('');
-    try { await work(); await refresh(generation.current); setNotice(saved); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'The efficiency record could not be saved.'); }
-    finally { setBusy(false); }
+    try {
+      await work();
+      if (generation.current !== expected) return;
+      setNotice(saved);
+      await refresh();
+    } catch (cause) {
+      if (generation.current === expected) setError(adminErrorText(cause, 'The efficiency record could not be saved.'));
+    } finally { if (mutationGeneration.current === operation) setBusy(false); }
   };
 
   const saveRubric = () => {
@@ -146,37 +165,27 @@ export function GoalEfficiencyPanel({ client, goal, scope, onClose }: Props) {
     setEventTarget(null); setEventSummary(''); setEventEvidence('');
   };
 
-  const loadOlder = async () => {
-    if (!historyCursor) return;
-    if (seenCursors.current.has(historyCursor)) { setError('Efficiency history returned a repeating cursor.'); return; }
-    seenCursors.current.add(historyCursor);
-    const expected = generation.current;
-    setLoadingOlder(true);
-    try {
-      const result = await client.readGoalEfficiency({ goal_id: goal.goal_id }, { limit: 100, cursor: historyCursor });
-      if (generation.current !== expected) return;
-      setRubrics((items) => [...items, ...result.rubrics]);
-      setAcceptances((items) => [...items, ...result.acceptances]);
-      setAssessments((items) => [...items, ...result.assessments]);
-      setHistoryCursor(result.next_cursor ?? '');
-    } catch (cause) { if (generation.current === expected) setError(cause instanceof Error ? cause.message : 'Older efficiency history could not be read.'); }
-    finally { if (generation.current === expected) setLoadingOlder(false); }
-  };
+  const loadOlder = () => loadCursorPage({ cursor: historyCursor, namespace: 'goal', generation: generation.current,
+    currentGeneration: () => generation.current, consumed: seenCursors.current, inFlight: inFlightCursors.current,
+    setLoading: setLoadingOlder, setError, formatFailure: adminErrorText, repeatedMessage: 'Efficiency history returned a repeating cursor.',
+    failureMessage: 'Older efficiency history could not be read.',
+    read: (cursor) => client.readGoalEfficiency({ goal_id: goal.goal_id }, { limit: 100, cursor }),
+    onPage: (page) => {
+      setRubrics((items) => mergeRows(items, page.rubrics, (item) => `${item.rubric_id}:${item.version}`));
+      setAcceptances((items) => mergeRows(items, page.acceptances, (item) => item.acceptance_id));
+      setAssessments((items) => mergeRows(items, page.assessments, (item) => item.assessment_id));
+      setHistoryCursor(page.next_cursor ?? '');
+    } });
 
-  const loadOlderPriorAcceptances = async () => {
-    if (!priorCursor) return;
-    if (seenCursors.current.has(`prior:${priorCursor}`)) { setError('Prior acceptance history returned a repeating cursor.'); return; }
-    seenCursors.current.add(`prior:${priorCursor}`);
-    const expected = generation.current;
-    setLoadingOlder(true);
-    try {
-      const result = await client.readGoalEfficiency({ standing_agent_id: scope.standing_agent_id }, { limit: 100, cursor: priorCursor });
-      if (generation.current !== expected) return;
-      setPriorAcceptances((items) => [...items, ...result.acceptances]);
-      setPriorCursor(result.next_cursor ?? '');
-    } catch (cause) { if (generation.current === expected) setError(cause instanceof Error ? cause.message : 'Prior acceptance history could not be read.'); }
-    finally { if (generation.current === expected) setLoadingOlder(false); }
-  };
+  const loadOlderPriorAcceptances = () => loadCursorPage({ cursor: priorCursor, namespace: 'prior', generation: generation.current,
+    currentGeneration: () => generation.current, consumed: seenCursors.current, inFlight: inFlightCursors.current,
+    setLoading: setLoadingOlder, setError, formatFailure: adminErrorText, repeatedMessage: 'Prior acceptance history returned a repeating cursor.',
+    failureMessage: 'Prior acceptance history could not be read.',
+    read: (cursor) => client.readGoalEfficiency({ standing_agent_id: scope.standing_agent_id }, { limit: 100, cursor }),
+    onPage: (page) => {
+      setPriorAcceptances((items) => mergeRows(items, page.acceptances, (item) => item.acceptance_id));
+      setPriorCursor(page.next_cursor ?? '');
+    } });
 
   const selectedPrior = priorAcceptances.find((item) => item.acceptance_id === supersedesAcceptanceID);
 
@@ -184,7 +193,7 @@ export function GoalEfficiencyPanel({ client, goal, scope, onClose }: Props) {
     <header><div><p className="goals__eyebrow">Goal comparison</p><h2>{goal.spec.objective}</h2></div><button ref={backButton} type="button" className="goals__button" onClick={onClose}>Back to goals</button></header>
     <p>Efficiency metrics stay separate. A saved assessment can still be incomplete or unavailable; the UI does not combine them into a score.</p>
     {error && <p className="goals__error" role="alert"><CodedMessage text={error} /></p>}{notice && <p role="status">{notice}</p>}
-    <fieldset disabled={busy} className="goals__efficiency-form">
+    <fieldset disabled={busy || refreshing} className="goals__efficiency-form">
       <legend>Versioned comparison rules</legend>
       <label>Rubric name<input value={name} onChange={(event) => setName(event.target.value)} /></label>
       <label>Comparable scope key<input value={scopeKey} onChange={(event) => setScopeKey(event.target.value)} /></label>
@@ -211,7 +220,7 @@ export function GoalEfficiencyPanel({ client, goal, scope, onClose }: Props) {
       {moneyKind && <><label>Currency code<input value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} /></label><label>Money baseline<input inputMode="decimal" value={moneyBaseline} onChange={(event) => setMoneyBaseline(event.target.value)} /></label><label>Baseline evidence references, comma separated<input value={moneyEvidence} onChange={(event) => setMoneyEvidence(event.target.value)} /></label></>}
       <button type="button" className="goals__button goals__button--primary" disabled={!name || !scopeKey || !complexity || (!tokenMetric && !moneyKind)} onClick={saveRubric}>Save new version</button>
     </fieldset>
-    <fieldset disabled={busy || !completed} className="goals__efficiency-form">
+    <fieldset disabled={busy || refreshing || !completed} className="goals__efficiency-form">
       <legend>Human acceptance</legend>
       {completed ? <p>Completion receipt {completed.receipt_id} · goal revision {completed.revision}</p> : <p>No completed goal receipt is available to accept.</p>}
       <label>Acceptance scope key<input value={acceptScope} onChange={(event) => setAcceptScope(event.target.value)} /></label>
@@ -228,7 +237,7 @@ export function GoalEfficiencyPanel({ client, goal, scope, onClose }: Props) {
       {selectedPrior && <p>Accepting this completion will link and include the full prior workload: goal {selectedPrior.goal_id}, revision {selectedPrior.goal_revision}, spec {selectedPrior.spec_digest}, receipt {selectedPrior.completion_receipt_id ?? 'none'}.</p>}
       <button type="button" className="goals__button" disabled={!completed || !acceptScope.trim() || !acceptComplexity.trim() || !summary.trim() || !refs(acceptEvidence).length} onClick={accept}>Accept this completion</button>
     </fieldset>
-    <fieldset disabled={busy} className="goals__efficiency-form">
+    <fieldset disabled={busy || refreshing} className="goals__efficiency-form">
       <legend>Assess accepted completion</legend>
       <label>Acceptance<select value={acceptanceID} onChange={(event) => setAcceptanceID(event.target.value)}><option value="">Choose an accepted completion</option>{acceptances.filter((item) => item.action === 'accept').map((item) => <option key={item.acceptance_id} value={item.acceptance_id}>{item.summary ?? item.acceptance_id} · r{item.goal_revision}</option>)}</select></label>
       <button type="button" className="goals__button" disabled={!acceptanceID || !rubricID} onClick={assess}>Append assessment</button>
@@ -262,19 +271,20 @@ export function GoalEfficiencyPanel({ client, goal, scope, onClose }: Props) {
           <p>Evidence references: {item.evidence_refs.join(', ') || 'None'}</p><p>Operator: {item.actor} · {new Date(item.created_at).toLocaleString()}</p>
         </details>
         {item.action === 'accept' && !inactive && <div className="goals__actions">
-          <button type="button" className="goals__button" disabled={busy} onClick={() => { setEventKind('rework'); setEventTarget(item); }}>Record later rework</button>
-          <button type="button" className="goals__button" disabled={busy} onClick={() => { setEventKind('revoke'); setEventTarget(item); }}>Revoke acceptance</button>
+          <button type="button" className="goals__button" disabled={busy || refreshing} onClick={() => { setEventKind('rework'); setEventTarget(item); }}>Record later rework</button>
+          <button type="button" className="goals__button" disabled={busy || refreshing} onClick={() => { setEventKind('revoke'); setEventTarget(item); }}>Revoke acceptance</button>
         </div>}
       </article>;
     })}
-    {eventTarget && <fieldset className="goals__efficiency-form" disabled={busy}>
+    {eventTarget && <fieldset className="goals__efficiency-form" disabled={busy || refreshing}>
       <legend>{eventKind === 'rework' ? 'Record later rework' : 'Revoke acceptance'}</legend>
       <label>{eventKind === 'rework' ? 'Later work summary' : 'Reason for revocation'}<textarea value={eventSummary} onChange={(event) => setEventSummary(event.target.value)} /></label>
       {eventKind === 'rework' && <label>Later-work evidence references<input value={eventEvidence} onChange={(event) => setEventEvidence(event.target.value)} /></label>}
       <div className="goals__actions"><button type="button" className="goals__button" disabled={!eventSummary.trim() || (eventKind === 'rework' && !refs(eventEvidence).length)} onClick={eventAction}>Save event</button>
         <button type="button" className="goals__button" onClick={() => setEventTarget(null)}>Cancel</button></div>
     </fieldset>}
-    {historyCursor && <button type="button" className="goals__button" disabled={busy || loadingOlder} onClick={() => void loadOlder()}>{loadingOlder ? 'Loading…' : 'Load older efficiency history'}</button>}
-    {priorCursor && <button type="button" className="goals__button" disabled={busy || loadingOlder} onClick={() => void loadOlderPriorAcceptances()}>{loadingOlder ? 'Loading…' : 'Load older accepted work'}</button>}
+    {historyCursor && <button type="button" className="goals__button" disabled={busy || loadingOlder || refreshing} onClick={() => void loadOlder()}>{loadingOlder ? 'Loading…' : 'Load older efficiency history'}</button>}
+    {priorCursor && <button type="button" className="goals__button" disabled={busy || loadingOlder || refreshing} onClick={() => void loadOlderPriorAcceptances()}>{loadingOlder ? 'Loading…' : 'Load older accepted work'}</button>}
+    <button type="button" className="goals__button" aria-busy={refreshing} disabled={busy || refreshing} onClick={() => void refresh()}>{refreshing ? 'Refreshing efficiency history.' : 'Refresh efficiency history'}</button>
   </section>;
 }

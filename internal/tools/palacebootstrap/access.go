@@ -8,9 +8,8 @@
 // The request only carries a profile name and a partial scope, so the roles
 // are resolved first (profile baseline + scope overlay, internal/palace/
 // bootstrap_resolve.go) without reading any of them. The handler then runs
-// Bootstrap with the resolved routing pinned as an explicit scope, so a
-// profile edited between authorization and execution cannot widen what is
-// read. With no gate on ctx (in-app dispatch) nothing is resolved here and the
+// the captured routing after authorization, so a profile edited between
+// authorization and execution cannot widen what is read. With no gate on ctx (in-app dispatch) nothing is resolved here and the
 // request runs exactly as the caller sent it.
 package palacebootstrap
 
@@ -26,6 +25,12 @@ import (
 // seam.PalaceBootstrapService is not widened.
 type RouteResolver interface {
 	ResolveBootstrapScope(ctx context.Context, req seam.PalaceBootstrapRequest) (seam.PalaceBootstrapScope, error)
+}
+
+// bootstrapPreparer resolves once and binds execution to that immutable
+// capture. The closure is host-created and cannot be supplied over the wire.
+type bootstrapPreparer interface {
+	PrepareBootstrap(context.Context, seam.PalaceBootstrapRequest, string, string) (seam.PalaceBootstrapScope, func(context.Context) (seam.PalaceBootstrapResponse, error), error)
 }
 
 // roleDatabases lists the non-empty resolved role databases in role order,
@@ -47,32 +52,44 @@ func roleDatabases(scope seam.PalaceBootstrapScope) []string {
 }
 
 // authorizeBootstrap resolves and authorizes one decoded call, and returns the
-// request the service must execute. With no gate it returns the request
-// unchanged. A refusal from the resolver (no routing, unknown profile, invalid
+// request or prepared closure the service must execute. Native services are
+// prepared even without a gate, keeping workspace profile and fallback coherent. A refusal from the resolver (no routing, unknown profile, invalid
 // name) or from the gate is returned exactly as given.
-func authorizeBootstrap(ctx context.Context, service seam.PalaceBootstrapService, p bootstrapRequest) (seam.PalaceBootstrapRequest, error) {
+func authorizeBootstrap(ctx context.Context, service seam.PalaceBootstrapService, p bootstrapRequest, personalFallback string) (seam.PalaceBootstrapRequest, func(context.Context) (seam.PalaceBootstrapResponse, error), error) {
 	req := p.request()
+	var execute func(context.Context) (seam.PalaceBootstrapResponse, error)
 	if p.Action != actionBootstrap {
-		return req, invalid("unknown Palace bootstrap action")
+		return req, nil, invalid("unknown Palace bootstrap action")
 	}
 	access := seam.PalaceAccessRequest{Family: FamilyName, Action: p.Action, Class: seam.PalaceAccessClassRead}
-	if seam.PalaceGateFrom(ctx) != nil {
+	if preparer, ok := service.(bootstrapPreparer); ok {
+		scope, prepared, err := preparer.PrepareBootstrap(ctx, req, personalFallback, "")
+		if err != nil {
+			return req, nil, serviceError(err)
+		}
+		execute = prepared
+		access.Databases = roleDatabases(scope)
+	} else if seam.PalaceGateFrom(ctx) != nil {
 		resolver, ok := service.(RouteResolver)
 		if !ok {
-			return req, unavailable("this Palace bootstrap service cannot resolve its role databases, so access to it cannot be checked")
+			return req, nil, unavailable("this Palace bootstrap service cannot resolve its role databases, so access to it cannot be checked")
 		}
 		scope, err := resolver.ResolveBootstrapScope(ctx, req)
 		if err != nil {
-			slog.DebugContext(ctx, "Palace bootstrap routing refused before access check", "module", "tools", "family", FamilyName, "error", err)
-			return req, serviceError(err)
+			return req, nil, serviceError(err)
 		}
-		access.Databases = roleDatabases(scope)
+		if scope.Personal == "" {
+			scope.Personal = personalFallback
+		}
+		// Never send the profile to a second lookup after authorization.
+		req.Profile = ""
 		req.Scope = &scope
+		access.Databases = roleDatabases(scope)
 	}
 	slog.DebugContext(ctx, "Palace access request", "module", "tools", "family", access.Family, "action", access.Action, "class", access.Class, "databases", access.Databases)
 	if err := seam.AuthorizePalace(ctx, access); err != nil {
 		slog.DebugContext(ctx, "Palace access refused", "module", "tools", "family", access.Family, "action", access.Action, "class", access.Class, "databases", access.Databases, "error", err)
-		return req, err
+		return req, nil, err
 	}
-	return req, nil
+	return req, execute, nil
 }

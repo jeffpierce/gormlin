@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/browser/library"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // A late BeforeClose after Close timed out must remove exactly one tab and
@@ -27,7 +29,7 @@ func TestReconcileLateBeforeCloseOnce(t *testing.T) {
 	b.presentationMu.Lock()
 	changed, err := b.reconcileClosedTabLocked(last.Handle, "before_close_event")
 	b.presentationMu.Unlock()
-	if !changed || err == nil { // no host is wired in this state-only probe
+	if !changed || err != nil { // native close reconciles; presentation has a separate asynchronous result
 		t.Fatalf("first reconcile: changed=%v err=%v", changed, err)
 	}
 	if b.activeHandle != middle.Handle || b.activeTabID != middle.ID || b.url != middle.URL || !b.attached {
@@ -81,11 +83,16 @@ func TestShutdownBeforeClosePreservesSavedTabs(t *testing.T) {
 		activeHandle: only.Handle, activeTabID: only.ID,
 		shuttingDown: true,
 	}
+	prepared := &browserClosePreparation{snapshot: library.Snapshot{Tabs: []seam.BrowserTab{{ID: only.ID, URL: only.URL}}, ActiveID: only.ID}}
+	b.persistence.preparation = prepared
 	b.presentationMu.Lock()
 	changed, err := b.reconcileClosedTabLocked(only.Handle, "before_close_event")
 	b.presentationMu.Unlock()
-	if changed || err != nil || len(b.tabOrder) != 1 || len(b.tabs) != 1 || len(b.closedTabs) != 0 {
-		t.Fatalf("shutdown native close rewrote saved session: changed=%v err=%v order=%v tabs=%d closed=%d",
+	if !changed || err != nil || len(b.tabOrder) != 0 || len(b.tabs) != 0 || len(b.closedTabs) != 1 {
+		t.Fatalf("shutdown native close did not reconcile actual live state: changed=%v err=%v order=%v tabs=%d closed=%d",
 			changed, err, b.tabOrder, len(b.tabs), len(b.closedTabs))
+	}
+	if len(prepared.snapshot.Tabs) != 1 || prepared.snapshot.Tabs[0].ID != only.ID || prepared.snapshot.ActiveID != only.ID {
+		t.Fatal("native retirement changed the frozen restart snapshot")
 	}
 }

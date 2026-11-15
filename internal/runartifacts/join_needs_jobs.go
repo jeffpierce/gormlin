@@ -94,14 +94,10 @@ func (o OwnedRunSources) LatestReviewAction(ctx context.Context, proposal seam.O
 	return ReviewActionRow{TaskID: r.TaskID, Action: r.Action, State: r.State, ReceiptJSON: r.ReceiptJSON, CreatedAt: r.CreatedAt}, true, nil
 }
 
-// LogExports lists the transition-log exports the DAG store kept in the run's
-// job body, oldest first. A failed read is returned, never an empty list, so
-// the catalog reports the source as unread instead of as having no logs.
+// LogExports lists legacy and indexed transition-log exports, oldest first.
+// Retained rows survive an incomplete-history error so exact Open still works.
 func (o OwnedRunSources) LogExports(ctx context.Context, _ string, run seam.OpaqueID) ([]LogExportRow, error) {
 	receipts, err := o.Runs.RunLogExports(ctx, run)
-	if err != nil {
-		return nil, err
-	}
 	out := make([]LogExportRow, 0, len(receipts))
 	for _, r := range receipts {
 		out = append(out, LogExportRow{CommandID: string(r.CommandID), ReceiptID: string(r.ReceiptID), Path: r.Path, Digest: r.Digest,
@@ -110,5 +106,5 @@ func (o OwnedRunSources) LogExports(ctx context.Context, _ string, run seam.Opaq
 	if o.Log != nil {
 		o.Log.Debug("run artifacts: log export records read", "module", "runartifacts", "run_id", run, "records", len(out))
 	}
-	return out, nil
+	return out, err
 }

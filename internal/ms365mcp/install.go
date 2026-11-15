@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 )
 
@@ -36,6 +37,10 @@ func (l Layout) installedVersion() (string, bool) {
 // every package's sha512 verified, install scripts off, nothing global and no
 // administrator rights (the project lives in the user's own folder).
 func (l Layout) install(ctx context.Context, log *slog.Logger, op string, tc toolchain) error {
+	executable, args, err := npmLaunch(tc, runtime.GOOS, []string{"ci", "--engine-strict", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"})
+	if err != nil {
+		return err
+	}
 	if !bytes.Contains(lockFile, []byte(PackageIntegrity)) {
 		return errors.New("lock_integrity_mismatch: the embedded lockfile does not carry the pinned package's integrity")
 	}
@@ -48,11 +53,11 @@ func (l Layout) install(ctx context.Context, log *slog.Logger, op string, tc too
 		}
 	}
 	log.Info("ms365 install starting", "module", "mcp.ms365", "operation_id", op, "version", Version, "pkg_dir", l.Pkg,
-		"npm", tc.npm, "node", tc.node, "path_source", tc.pathSource,
+		"npm", tc.npm, "node", tc.node, "launch_executable", executable, "launch_args", args, "path_source", tc.pathSource,
 		"decision", "npm ci --ignore-scripts from the embedded lockfile")
 	ictx, cancel := context.WithTimeout(ctx, installTimeout)
 	defer cancel()
-	res := runChild(ictx, l.Pkg, tc.npm, []string{"ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"},
+	res := runChild(ictx, l.Pkg, executable, args,
 		helperEnv("npm_config_update_notifier=false"))
 	if res.err != nil || res.exit != 0 {
 		cause := fmt.Sprintf("npm_ci_failed: exit %d: %s", res.exit, redactLine(lastLine(res.stderr))) + res.overflowNote()

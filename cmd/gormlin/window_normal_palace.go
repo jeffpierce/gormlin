@@ -71,6 +71,9 @@ type palaceComposition struct {
 func composeWindowPalace(registry *tools.Registry, palace *palacestore.Store,
 	index *palacestore.IndexService, d windowDeps, log *slog.Logger) palaceComposition {
 	out := palaceComposition{}
+	if registry != nil && palace != nil {
+		registry.SetPalaceDatabaseCatalog(palace)
+	}
 	// registers palace_crosslink and palace_graph; headless.go calls the same helper.
 	out.surfaces = composePalaceSurfaces(registry, palace, d.cfg.MemoryDefaultDatabase, log)
 	// palace_recall, below its service so both actions are callable (palace_recall.go).
@@ -78,6 +81,7 @@ func composeWindowPalace(registry *tools.Registry, palace *palacestore.Store,
 	// maintenance and coverage share recall's AuthorityProjection; palace_maintenance.go says why.
 	out.maintenance = composePalaceMaintenance(palace, out.surfaces.recall.Authority,
 		d.cfg.MemoryEmbeddingModel, d.rev.Revision, configEmbeddingPin(d.configAuthority), log)
+	out.maintenance.bindRecallCoverage(out.surfaces.recall, log)
 	out.maintenance.registerMaintenanceTool(registry, log)
 	// Moved below the coverage wiring so palace_index's `coverage` action is callable,
 	// not refused.
@@ -122,7 +126,7 @@ func composeWindowPalace(registry *tools.Registry, palace *palacestore.Store,
 // field, for the reason palace_recall.go states at that method: a concrete nil pointer
 // assigned into an interface field is a NON-NIL interface, so the route's own
 // `deps.X == nil` check would pass and the first call would panic instead of the route
-// refusing capability-not-wired. Backup, similarity, citations and bootstrap have no
+// refusing capability-not-wired. Backup has no
 // bridge route; agents and the tool face reach them.
 func (p palaceComposition) applyDeps(deps *bridge.Deps, palace *palacestore.Store,
 	index *palacestore.IndexService) {
@@ -134,7 +138,13 @@ func (p palaceComposition) applyDeps(deps *bridge.Deps, palace *palacestore.Stor
 	deps.PalaceMemory, deps.PalaceSemantic = palace, palace
 	deps.PalaceGraph, deps.PalaceGraphMutation = palace, palace
 	deps.PalaceIndex = index
+	if index != nil {
+		deps.PalaceIndexRecovery = index
+	}
 	deps.PalaceRecall = p.surfaces.recall.recallService()
+	deps.PalaceCitations = p.citations.citationsService()
+	deps.PalaceBootstrap = p.bootstrap.bootstrapService()
+	deps.PalaceSimilarity = p.similarity.service
 	// The bridge reaches the Store with no tool context, so every write
 	// dependency stamps its own route kind (palace_route_writer.go): Memory
 	// Bank / Admin = memory-bank-gui, repair = maintenance-repair.

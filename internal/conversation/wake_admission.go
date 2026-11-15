@@ -88,7 +88,7 @@ func validWakeSelection(cmd seam.WakeCreateCommand) bool {
 			utf8.ValidString(cmd.RouteModel.VendorModelID) && len(cmd.RouteModel.VendorModelID) <= 512
 	}
 	return cmd.Binding.ModelBindingID != "" && cmd.Binding.AccountID != "" && cmd.Binding.RouteInstanceID != "" &&
-		cmd.Binding.RouteTypeID != "" && cmd.Binding.CredentialReferenceID != "" && cmd.Binding.CredentialSourceID != "" &&
+		cmd.Binding.RouteTypeID != "" && cmd.Binding.CredentialReferenceID != "" && (cmd.Binding.CredentialSourceID != "" || cmd.InboxOrigin == "job") &&
 		cmd.Binding.BillingLaneID != "" && cmd.Binding.ExecutionMode.Valid() &&
 		utf8.ValidString(cmd.Binding.VendorModelID) && cmd.Binding.VendorModelID != "" && len(cmd.Binding.VendorModelID) <= 512
 }

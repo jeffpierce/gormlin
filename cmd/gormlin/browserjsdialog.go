@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strconv"
 	"time"
 	"unicode/utf16"
@@ -22,10 +21,9 @@ import (
 // (navigation, renderer gone, tab closed). One definition of the wire:
 // seam.BrowserJSDialog.
 const (
-	maxJSDialogs        = 32 // the shim table holds the same
-	maxJSDialogMessage  = 2000
-	maxJSDialogDefault  = 1000
-	jsDialogDebugBounds = 200 // message runes a DEBUG line may carry
+	maxJSDialogs       = 32 // the shim table holds the same
+	maxJSDialogMessage = 2000
+	maxJSDialogDefault = 1000
 )
 
 type pendingJSDialog struct {
@@ -49,9 +47,9 @@ func (b *browserWiring) observeJSDialog(ev cef.Event) {
 	origin, ok := canonicalPageOrigin(req.Origin)
 	b.mu.Lock()
 	tab := b.tabs[ev.Handle]
-	tabID, secure, active := "", false, false
+	tabID, secure, active := "", req.Secure, false
 	if tab != nil {
-		tabID, secure, active = tab.ID, tab.Secure, ev.Handle == b.activeHandle
+		tabID, secure, active = tab.ID, req.Secure || tab.Secure, ev.Handle == b.activeHandle
 	}
 	if !ok && tab != nil { // beforeunload carries no origin: the tab's own page
 		origin, ok = canonicalPageOrigin(tab.URL)
@@ -61,7 +59,7 @@ func (b *browserWiring) observeJSDialog(ev cef.Event) {
 	if !ok {
 		origin = "" // about:blank, file: and other host-less origins
 	}
-	if tabID == "" || full || req.Kind == "" {
+	if full || req.Kind == "" {
 		cause := "no_tab_to_anchor"
 		if full {
 			cause = "too_many_pending"
@@ -87,67 +85,20 @@ func (b *browserWiring) observeJSDialog(ev cef.Event) {
 	b.pageAccess.dialogs = append(b.pageAccess.dialogs, pendingJSDialog{dialogID: req.DialogID, handle: ev.Handle,
 		dialog: dialog, raised: time.Now(), secure: secure})
 	b.mu.Unlock()
-	// The message is page content: its length is a receipt fact, its text only a bounded DEBUG one.
+	// The message is page content. Keep its actual text in the operator-facing dialog,
+	// but never copy it into diagnostics, including when browser debug is enabled.
 	b.log.Info("browser js dialog raised", "module", string(seam.ModuleBrowser), "receipt", true, "dialog_id", req.DialogID,
 		"tab_id", tabID, "kind", string(req.Kind), "origin", origin, "popup", req.Popup, "reload", req.Reload,
 		"tab_active", active, "secure", secure, "message_units", req.MessageUnits, "truncated", truncated,
 		"routes", "operator_modal_or_agent_handle_dialog")
-	if b.log.Enabled(context.Background(), slog.LevelDebug) {
-		shown, _ := clipRunes(message, jsDialogDebugBounds)
-		b.log.Debug("browser js dialog message", "module", string(seam.ModuleBrowser), "dialog_id", req.DialogID, "message_bounded", shown)
-	}
 	b.postState()
-	go func() { // a close prompt on a background tab brings that tab forward first
-		b.focusShellForDialog(req.DialogID, ev.Handle, b.closePromptRaised(req.DialogID, ev.Handle, tabID, dialog, active))
-	}()
-}
-
-// focusShellForDialog makes Esc, Enter and Tab reach the dialog. Witnessed cause on
-// Linux: X sends a key to the window under the pointer, so with the pointer over
-// the page view (a link click, outside the dialog) keys went to the blocked page
-// whatever held focus; the page view takes no pointer input while the dialog waits
-// (SetPageInput, restored in removeJSDialog). Then CEF focus moves from the page
-// view to the shell, once more after 250 ms.
-func (b *browserWiring) focusShellForDialog(id uint64, handle cef.Handle, active bool) {
-	if b.focusAddress == nil || b.adapter == nil {
-		return
-	}
-	for attempt := 0; attempt < 2; attempt++ {
-		if attempt > 0 {
-			time.Sleep(250 * time.Millisecond)
-		}
+	b.startBrowserSettlement(func() { // a close prompt on a background tab brings that tab forward first
 		b.mu.Lock()
-		waiting := false
-		for _, d := range b.pageAccess.dialogs {
-			waiting = waiting || d.dialogID == id
-		}
+		closing := b.shuttingDown
 		b.mu.Unlock()
-		if !waiting {
-			return
-		}
-		// A click in the page leaves CEF focus (and sometimes X focus) on the page view, so
-		// blur it first, then give the shell focus; name who held X focus before and after.
-		if attempt == 0 {
-			applied, perr := b.adapter.host.SetPageInput(handle, false)
-			b.log.Info("browser js dialog page input", "module", string(seam.ModuleBrowser), "receipt", true, "dialog_id", id,
-				"page_input", "off", "applied", applied, "error", perr)
-		}
-		if !active { // a background tab's dialog gets the shell's focus when its tab is switched to
-			return
-		}
-		before, after, ferr := b.adapter.host.PageFocusOwner(handle, true)
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		err := b.focusAddress(ctx)
-		cancel()
-		b.log.Info("browser js dialog focus owner", "module", string(seam.ModuleBrowser), "receipt", true, "dialog_id", id,
-			"attempt", attempt+1, "focus_owner_before", before, "focus_owner_after", after, "shell_focus_error", err, "error", ferr)
-		if err != nil {
-			b.log.Warn("browser js dialog focus handoff failed", "effect", "dialog_keys_may_reach_the_page_view", "module", string(seam.ModuleBrowser),
-				"dialog_id", id, "attempt", attempt+1, "error", err)
-			return
-		}
-		b.log.Debug("browser js dialog focus handed to shell", "module", string(seam.ModuleBrowser), "dialog_id", id, "attempt", attempt+1)
-	}
+		selected := b.closePromptRaised(req.DialogID, ev.Handle, tabID, dialog, active)
+		b.focusShellForDialog(req.DialogID, ev.Handle, closing || tabID == "" || selected)
+	})
 }
 
 // resetJSDialog drops a dialog CEF cancelled or whose tab closed.
@@ -156,6 +107,7 @@ func (b *browserWiring) resetJSDialog(ev cef.Event) {
 	if !removed {
 		return
 	}
+	b.releaseFinalHomePrompt(gone.handle, gone.dialogID)
 	b.log.Info("browser js dialog reset", "module", string(seam.ModuleBrowser), "receipt", true, "dialog_id", gone.dialogID,
 		"tab_id", gone.dialog.TabID, "kind", string(gone.dialog.Kind), "origin", gone.dialog.Origin,
 		"cause", ev.JSDialog.ResetCause, "waited_ms", time.Since(gone.raised).Milliseconds())
@@ -167,7 +119,17 @@ func (b *browserWiring) resetJSDialog(ev cef.Event) {
 func (b *browserWiring) removeJSDialog(id uint64) (pendingJSDialog, bool) {
 	gone, removed, last := b.dropJSDialog(id)
 	if removed && last && b.adapter != nil {
-		applied, err := b.adapter.host.SetPageInput(gone.handle, true)
+		ctx := cef.WithAdditionalInputGuard(context.Background(), func() error {
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			for _, d := range b.pageAccess.dialogs {
+				if d.handle == gone.handle {
+					return errors.New("another dialog retains page input")
+				}
+			}
+			return nil
+		})
+		applied, err := b.adapter.host.SetPageInputContext(ctx, gone.handle, true)
 		b.log.Debug("browser js dialog page input", "module", string(seam.ModuleBrowser), "dialog_id", id,
 			"page_input", "on", "applied", applied, "error", err)
 	}
@@ -229,17 +191,25 @@ func (b *browserWiring) answerJSDialog(id string, accept bool, text, source stri
 		text = "" // only a prompt carries input
 	}
 	respondErr := b.respondJSDialog(n, accept, text)
-	b.removeJSDialog(n)
+	if respondErr == nil || errors.Is(respondErr, cef.ErrJSDialogGone) {
+		b.removeJSDialog(n)
+	}
 	b.postState()
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "dialog_id", n, "tab_id", d.dialog.TabID,
 		"kind", string(d.dialog.Kind), "origin", d.dialog.Origin, "accepted", accept, "input_units", len(utf16.Encode([]rune(text))),
 		"source", source, "secure", d.secure, "waited_ms", time.Since(d.raised).Milliseconds()}
 	if respondErr != nil {
 		code := "js_dialog_gone"
+		effect := "js_dialog_no_longer_pending"
 		if !errors.Is(respondErr, cef.ErrJSDialogGone) {
 			code = "js_dialog_answer_failed"
+			effect = "js_dialog_not_answered"
+			var dispatch *cef.DispatchError
+			if errors.As(respondErr, &dispatch) && dispatch.EffectStarted {
+				code, effect = "js_dialog_answer_unconfirmed", "js_dialog_answer_unconfirmed"
+			}
 		}
-		b.log.Warn("browser js dialog answer failed", append(args, "effect", "js_dialog_not_answered", "error_code", code, "error", respondErr.Error())...)
+		b.log.Warn("browser js dialog answer failed", append(args, "effect", effect, "error_code", code, "error", respondErr.Error())...)
 		return d, code, respondErr
 	}
 	b.log.Info("browser js dialog decided", append(args, "decision", "answered")...)
@@ -267,6 +237,9 @@ func (b *browserWiring) answerToolDialog(ctx context.Context, dialogID string, a
 	r.TabID, r.Kind = d.dialog.TabID, string(d.dialog.Kind)
 	if err != nil {
 		r.Outcome, r.ErrorCode, r.Error = "rejected", code, err.Error()
+		if code == "js_dialog_answer_unconfirmed" {
+			r.Outcome = "effect_interrupted"
+		}
 	}
 	return r
 }

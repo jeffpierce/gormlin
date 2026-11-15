@@ -1,0 +1,67 @@
+package palace
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+// reconcileIndexTarget atomically compares the current record and the captured
+// target after an embedding or stale response. A changed record is requeued
+// under the run's original profile; a removed record settles as deleted.
+func (s *IndexService) reconcileIndexTarget(ctx context.Context, database, runID string, id int64, expected string, embedded bool) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	s.store.mu.Lock()
+	defer s.store.mu.Unlock()
+	engine, err := s.store.readExistingEngineLocked(database)
+	if err != nil {
+		return false, err
+	}
+	run, ok := engine.IndexRuns[runID]
+	if !ok {
+		return false, errors.New("index run unavailable")
+	}
+	if run.State == indexStateStopping || ctx.Err() != nil {
+		return false, context.Canceled
+	}
+	target, ok := run.Targets[id]
+	if !ok {
+		return false, errors.New("index target unavailable")
+	}
+	candidate := cloneSnapshot(engine)
+	run = candidate.IndexRuns[runID]
+	target = run.Targets[id]
+	current := engine.Memories[id]
+	retry, outcome := false, "succeeded"
+	switch {
+	case current == nil:
+		target.State, target.Code, target.Message = "deleted", "memory_deleted", "The record was deleted before indexing settled."
+		run.Issues[id] = issueFromTarget(target)
+		outcome = "deleted"
+	case current.UpdatedAt.UTC().Format(time.RFC3339Nano) != expected || !embedded:
+		target.UpdatedAt = current.UpdatedAt.UTC().Format(time.RFC3339Nano)
+		target.State, target.Code, target.Message = "", "", ""
+		delete(run.Issues, id)
+		retry, outcome = true, "requeued_current_revision"
+	default:
+		target.State, target.Code, target.Message = "succeeded", "", ""
+		delete(run.Issues, id)
+	}
+	run.Targets[id] = target
+	recomputeIndexCounts(&run)
+	run.CurrentMemoryID, run.UpdatedAt, run.Revision = 0, indexNow(), run.Revision+1
+	candidate.IndexRuns[runID] = run
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	s.store.engines[database] = candidate
+	if err := s.store.saveSnapshotLocked(database); err != nil {
+		delete(s.store.engines, database)
+		return false, err
+	}
+	s.changed(database)
+	s.indexRecordDiagnostic("info", run, target, outcome, target.Code)
+	return retry, nil
+}

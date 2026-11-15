@@ -28,8 +28,10 @@ type liveState struct {
 }
 
 type liveEndpoint struct {
-	endpoint seam.SurfaceEndpoint
-	closed   bool
+	endpoint  seam.SurfaceEndpoint
+	closed    bool
+	closing   bool
+	closeDone chan struct{}
 }
 
 // liveModelChoice caches the conversation's model-choice fact line.
@@ -69,6 +71,7 @@ func resetLiveState() {
 	live.principal, live.endpoints, live.attachments, live.selections = "", fresh.endpoints, fresh.attachments, fresh.selections
 	live.choices, live.attempts, live.attemptSeq, live.refreshes = fresh.choices, fresh.attempts, nil, nil
 	live.checkpoints, live.compactions, live.abandoned = nil, fresh.compactions, fresh.abandoned
+	abandonedRequests = map[seam.OpaqueID]nativeAbandonRequest{}
 }
 
 func liveAttachmentByID(id seam.OpaqueID) (seam.ConversationAttachment, bool) {

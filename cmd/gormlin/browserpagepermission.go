@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
@@ -37,6 +36,9 @@ func pageVerdict(rules []seam.PagePermissionRule, origin string, names []string)
 func (b *browserWiring) observePagePermission(ev cef.Event) {
 	req := ev.PagePermission
 	origin, ok := canonicalPageOrigin(req.Origin)
+	if b.ensurePagePermissionOperation(req, ev.Handle, origin) == nil {
+		return
+	}
 	if !ok {
 		b.answerPagePermission(req, ev.Handle, cef.PagePermissionDeny, "refused", "origin_unusable", "")
 		return
@@ -49,11 +51,7 @@ func (b *browserWiring) observePagePermission(ev cef.Event) {
 		b.answerPagePermission(req, ev.Handle, cef.PagePermissionDismiss, "refused", "no_tab_to_anchor", origin)
 		return
 	}
-	var rules []seam.PagePermissionRule
-	if b.pageAccess.current != nil {
-		rules, _ = b.pageAccess.current()
-	}
-	verdict, detail := pageVerdict(rules, origin, req.Names)
+	verdict, detail := b.pagePermissionVerdict(req.Profile, origin, req.Names)
 	switch verdict {
 	case "allow":
 		// An Always-allow rule stays mirrored in Chromium: pages check it at use.
@@ -68,16 +66,7 @@ func (b *browserWiring) observePagePermission(ev cef.Event) {
 			b.answerPagePermission(req, ev.Handle, cef.PagePermissionDeny, "refused", "too_many_pending", origin)
 			return
 		}
-		prompt := bridge.BrowserPagePermission{ID: strconv.FormatUint(req.RequestID, 10), TabID: tabID, Origin: origin,
-			Permissions: req.Names, Media: req.Media, Popup: req.Popup}
-		b.mu.Lock()
-		b.pageAccess.prompts = append(b.pageAccess.prompts, pendingPagePrompt{requestID: req.RequestID, handle: ev.Handle,
-			prompt: prompt, asked: time.Now()})
-		b.mu.Unlock()
-		b.log.Info("browser page permission awaiting operator", "module", string(seam.ModuleBrowser), "receipt", true,
-			"request_id", req.RequestID, "tab_id", tabID, "origin", origin, "permissions", req.Names, "media", req.Media, "popup", req.Popup)
-		b.postState()
-		b.checkSystemLocation(req.RequestID, origin, req.Names)
+		b.queuePagePermission(req, ev.Handle, origin)
 	}
 }
 
@@ -85,26 +74,7 @@ func (b *browserWiring) observePagePermission(ev cef.Event) {
 // a stored allow leaves Chromium holding the grant; every other answer resets it.
 func (b *browserWiring) answerPagePermission(req cef.PagePermissionRequest, handle cef.Handle,
 	d cef.PagePermissionDecision, decision, cause, origin string) {
-	keep := cef.ChromiumKeepsDefault
-	if decision == "stored_allow" {
-		keep = cef.ChromiumKeepsAllow
-	}
-	err := b.respondPagePermission(req.RequestID, d, keep)
-	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "request_id", req.RequestID, "handle", handle,
-		"origin", origin, "permissions", req.Names, "decision", decision, "source", "automatic", "cause", cause,
-		"chromium_keeps", chromiumKeepsName(keep)}
-	if err != nil {
-		b.log.Warn("browser page permission answer failed", append(args, "error", err.Error())...)
-		return
-	}
-	b.log.Info("browser page permission decided", args...)
-}
-
-func (b *browserWiring) respondPagePermission(id uint64, d cef.PagePermissionDecision, keep cef.ChromiumKeeps) error {
-	if b.adapter == nil {
-		return errors.New("browser host is not running")
-	}
-	return b.adapter.host.RespondPagePermission(id, d, keep)
+	b.answerOwnedPagePermission(req, handle, d, decision, cause, origin)
 }
 
 // withdrawPagePermission drops a prompt CEF or a closing tab took back.
@@ -127,10 +97,11 @@ func (b *browserWiring) removePagePrompt(id uint64) (pendingPagePrompt, bool) {
 func (b *browserWiring) withdrawPagePermission(ev cef.Event) {
 	id := ev.PagePermission.RequestID
 	gone, removed := b.removePagePrompt(id)
+	b.withdrawPagePermissionOperation(ev)
 	if !removed {
 		return
 	}
-	b.log.Info("browser page permission withdrawn", "module", string(seam.ModuleBrowser), "receipt", true,
+	b.log.Info("browser page permission native ownership changed", "module", string(seam.ModuleBrowser), "receipt", true,
 		"request_id", id, "tab_id", gone.prompt.TabID, "origin", gone.prompt.Origin, "cause", ev.PagePermission.WithdrawCause,
 		"waited_ms", time.Since(gone.asked).Milliseconds())
 	if !b.browserWindowTearingDown() {
@@ -160,6 +131,9 @@ func (b *browserWiring) storePagePermission(ctx context.Context, edit seam.PageP
 // decidePagePermission applies the operator's choice on one pending prompt.
 // The first result is the error_code the reply carries on failure.
 func (b *browserWiring) decidePagePermission(ctx context.Context, cmd bridge.BrowserControlEvent) (string, error) {
+	if op := b.pagePermissionOperation(cmd.RequestID); op != nil {
+		return b.decideOwnedPagePermission(ctx, cmd, op)
+	}
 	b.mu.Lock()
 	var prompt *pendingPagePrompt
 	for i := range b.pageAccess.prompts {
@@ -172,27 +146,59 @@ func (b *browserWiring) decidePagePermission(ctx context.Context, cmd bridge.Bro
 		return "page_permission_unknown", fmt.Errorf("page permission request %s is not waiting", cmd.RequestID)
 	}
 	p := *prompt
-	secure := b.tabs[p.handle] != nil && b.tabs[p.handle].Secure
+	if p.appLink == "" {
+		b.mu.Unlock()
+		return "page_permission_gone", fmt.Errorf("this native request is no longer owned")
+	}
+	if cmd.Action == bridge.BrowserActionPagePermissionReconcile {
+		b.mu.Unlock()
+		return "page_permission_changed", fmt.Errorf("application-link requests do not own native setting retries")
+	}
+	if cmd.RequestRevision != p.prompt.ContentRevision || p.deciding {
+		b.mu.Unlock()
+		return "page_permission_changed", fmt.Errorf("this request changed or is already being answered; review its current choices")
+	}
+	prompt.deciding = true
+	secure := p.profile.Secure
 	b.mu.Unlock()
-	// Allow once: Chromium holds the grant until the page navigates or closes.
+	defer func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		for i := range b.pageAccess.prompts {
+			if b.pageAccess.prompts[i].requestID == p.requestID {
+				b.pageAccess.prompts[i].deciding = false
+			}
+		}
+	}()
+	if cmd.Action != bridge.BrowserActionPagePermissionDismiss && !b.pagePermissionProfileCurrent(p.profile) {
+		return "page_permission_waiting", fmt.Errorf("the profile is closing; this request can still be dismissed")
+	}
+	// This branch owns an app-link request only. Once remembers no future
+	// approval; a native page callback uses its separate retained operation.
 	decision, stored, keep := cef.PagePermissionAccept, "", cef.ChromiumKeepsOnce
+	var settleSession func(bool)
+	var rememberedIntent *sessionPageIntent
 	switch cmd.Action {
 	case bridge.BrowserActionPagePermissionAlways:
 		stored, keep = config.PagePermissionAllow, cef.ChromiumKeepsAllow
 	case bridge.BrowserActionPagePermissionBlock:
-		decision, stored, keep = cef.PagePermissionDeny, config.PagePermissionBlock, cef.ChromiumKeepsDefault
+		decision, stored, keep = cef.PagePermissionDeny, config.PagePermissionBlock, cef.ChromiumKeepsBlock
 	case bridge.BrowserActionPagePermissionDismiss:
 		decision, keep = cef.PagePermissionDismiss, cef.ChromiumKeepsDefault
 	}
 	if secure && stored != "" {
-		// A secure tab's decision is session-only: never settings.json. An
-		// Always allow is kept by its in-memory profile, which ends at close.
-		stored = ""
-		if keep == cef.ChromiumKeepsAllow {
-			stored = "session_only"
+		var err error
+		var intent *sessionPageIntent
+		intent, err = b.rememberSecurePageChoice(p, stored)
+		if err != nil {
+			return "page_permission_session_unavailable", err
 		}
+		settleSession = intent.Complete
+		p.intentID = intent.id
+		rememberedIntent = intent
+		stored = "session_only:" + stored
 	}
-	if stored != "" && stored != "session_only" {
+	if stored != "" && !secure {
 		for _, name := range p.prompt.Permissions {
 			if err := b.storePagePermission(ctx, seam.PagePermissionEdit{Origin: p.prompt.Origin, Permission: name, Decision: seam.PagePermissionChoice(stored)}); err != nil {
 				b.log.Error("browser page permission store failed", "effect", "permission_choice_not_remembered", "module", string(seam.ModuleBrowser), "receipt", true,
@@ -201,14 +207,34 @@ func (b *browserWiring) decidePagePermission(ctx context.Context, cmd bridge.Bro
 			}
 		}
 	}
-	code, respondErr := b.resolvePagePrompt(p, decision, keep)
+	code, respondErr := b.resolvePagePrompt(p, decision, keep, settleSession)
+	if settleSession != nil && (p.appLink != "" || respondErr != nil) {
+		var dispatch *cef.DispatchError
+		uncertain := errors.As(respondErr, &dispatch) && dispatch.EffectStarted
+		if p.appLink != "" {
+			settleSession(true)
+			if !rememberedIntent.Current() {
+				stored = "superseded"
+			}
+		} else if !uncertain {
+			settleSession(false)
+		}
+		if p.appLink == "" && !uncertain {
+			stored = "not_remembered"
+		}
+	}
+	var interrupted *cef.DispatchError
+	retainedShadow := errors.Is(respondErr, cef.ErrPagePermissionShadowUnavailable) && !(errors.As(respondErr, &interrupted) && interrupted.EffectStarted)
+	if errors.Is(respondErr, cef.ErrPagePermissionRuleChanged) || errors.Is(respondErr, cef.ErrPagePermissionRulePending) || retainedShadow {
+		return "page_permission_changed", respondErr // callback and prompt remain owned
+	}
 	b.removePagePrompt(p.requestID)
 	b.postState()
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "request_id", p.requestID, "tab_id", p.prompt.TabID,
 		"origin", p.prompt.Origin, "permissions", p.prompt.Permissions, "action", cmd.Action, "stored", stored,
 		"chromium_keeps", chromiumKeepsName(keep), "source", "operator", "secure", secure, "waited_ms", time.Since(p.asked).Milliseconds()}
 	if respondErr != nil {
-		b.log.Warn("browser page permission answer failed", append(args, "effect", "page_permission_prompt_not_answered", "error", respondErr.Error())...)
+		b.log.Warn("browser page permission answer failed", append(args, "effect", "page_permission_answer_not_confirmed", "error", respondErr.Error())...)
 		return code, respondErr
 	}
 	b.log.Info("browser page permission decided", args...)
@@ -217,13 +243,14 @@ func (b *browserWiring) decidePagePermission(ctx context.Context, cmd bridge.Bro
 
 // forgetPagePermission removes one stored rule so the next request asks again.
 func (b *browserWiring) forgetPagePermission(ctx context.Context, origin, permission string) error {
+	logOrigin, logPermission := config.PagePermissionReceiptTarget(origin, permission)
 	if err := b.storePagePermission(ctx, seam.PagePermissionEdit{Origin: origin, Permission: permission}); err != nil {
 		b.log.Error("browser page permission forget failed", "effect", "permission_rule_not_forgotten", "module", string(seam.ModuleBrowser), "receipt", true,
-			"origin", origin, "permission", permission, "error", err.Error())
+			"origin", logOrigin, "permission", logPermission, "cause", "configuration_removal_failed")
 		return err
 	}
 	b.log.Info("browser page permission forgotten", "module", string(seam.ModuleBrowser), "receipt", true,
-		"origin", origin, "permission", permission)
+		"origin", logOrigin, "permission", logPermission)
 	b.postState()
 	return nil
 }

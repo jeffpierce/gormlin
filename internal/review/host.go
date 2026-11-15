@@ -35,6 +35,9 @@ func NewHostWithCoAuthors(ctx context.Context, store *Store, editor EditorReader
 	// An effect that was running when the last host stopped has no retained
 	// outcome: its proposal becomes interrupted and says so.
 	err := store.book.with(func() error {
+		if err := store.interruptFeedbackLocked(); err != nil {
+			return err
+		}
 		moved := map[string]bool{}
 		for _, a := range store.book.actions {
 			if a.State != "running" && a.State != "ref_pending" && a.State != "repairing_revert" || moved[a.ProposalID] {
@@ -124,7 +127,7 @@ func (h *Host) Command(ctx context.Context, endpoint seam.SurfaceEndpoint, comma
 	task := seam.NewOpaqueID()
 	var replay seam.ReviewActionReceipt
 	var replayed bool
-	err = h.book.with(func() error {
+	err = h.book.admit(func() error {
 		var e error
 		if replay, replayed, e = h.book.replayLocked(endpoint, command); replayed || e != nil {
 			return e
@@ -179,6 +182,7 @@ func (h *Host) run() {
 			} else {
 				h.execute(task, proposal)
 			}
+			h.interruptUnsettled(task)
 		}
 	}
 }
@@ -188,7 +192,7 @@ func (h *Host) claim() (string, string, Proposal, bool, error) {
 	var task, action string
 	var proposal Proposal
 	var found bool
-	err := h.book.with(func() error {
+	err := h.book.admit(func() error {
 		for _, a := range h.book.actions {
 			if a.State != "queued" || (a.Action != "approve" && a.Action != "revert") {
 				continue

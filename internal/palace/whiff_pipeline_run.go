@@ -36,6 +36,7 @@ type whiffRun struct {
 	redundancy  *ContextRedundancyStage
 	habituation *WhiffHabituationStage
 	promptShape string
+	observation *WhiffObservation
 
 	// degraded is installed only when segmentation reported a dead or failed
 	// embedder. Non-nil means broad retrieval is not trusted at all and only
@@ -49,8 +50,9 @@ type whiffRun struct {
 	// guarantee recall gets by taking one claims snapshot for its two stages.
 	// A database whose View could not be acquired is cached as absent so one
 	// refusal is not retried once per segment.
-	views  map[string]View
-	claims map[string][]ClassedSemanticEdge
+	views         map[string]View
+	claims        map[string][]ClassedSemanticEdge
+	claimFailures map[string]bool
 
 	// candidate holds the candidate-major decisions in evaluation order. They
 	// are appended after the prompt-scoped ones so the receipt reads in the
@@ -60,14 +62,16 @@ type whiffRun struct {
 
 func (p *WhiffPipeline) newRun(ctx context.Context, observation *WhiffObservation, modelContext, prompt string) *whiffRun {
 	run := &whiffRun{
-		ctx:         ctx,
-		source:      p.source,
-		log:         p.log,
-		redundancy:  NewWhiffRedundancyStage(modelContext, p.contextEmbedders()...),
-		habituation: p.Habituation,
-		promptShape: whiffPromptShape(prompt),
-		views:       make(map[string]View, len(p.databases)),
-		claims:      make(map[string][]ClassedSemanticEdge, len(p.databases)),
+		ctx:           ctx,
+		source:        p.source,
+		log:           p.log,
+		redundancy:    NewWhiffRedundancyStage(modelContext, p.contextEmbedders()...),
+		habituation:   p.Habituation,
+		promptShape:   whiffPromptShape(prompt),
+		observation:   observation,
+		views:         make(map[string]View, len(p.databases)),
+		claims:        make(map[string][]ClassedSemanticEdge, len(p.databases)),
+		claimFailures: make(map[string]bool, len(p.databases)),
 	}
 	if run.habituation == nil {
 		run.habituation = NewWhiffHabituationStage(run.promptShape)
@@ -136,8 +140,8 @@ func (r *whiffRun) evaluate(candidate *WhiffCandidate, margin *WhiffMarginStage,
 
 	// THE AMBIGUOUS-MARGIN GATE IS SCORE-SCOPED, AND EXACT ANCHORS BYPASS IT.
 	//
-	// WhiffMarginStage asks one question: is the leading candidate far enough
-	// ahead of the runner-up for the SCORE to have picked a winner. An exact
+	// WhiffMarginStage asks whether the score has a unique leader on its arm;
+	// an exact tie is ambiguous. An exact
 	// anchor was never admitted on score — whiff_anchor_rescue.go admits it
 	// without consulting one, whiff_degraded.go records Applied=0 for it, and
 	// whiff_token_pack.go admits it in a branch that never reads Score. Feeding
@@ -201,11 +205,13 @@ func (r *whiffRun) claimsFor(database string) []ClassedSemanticEdge {
 		return claims
 	}
 	var claims []ClassedSemanticEdge
-	if view := r.viewFor(database); view != nil {
+	view := r.viewFor(database)
+	if view != nil {
 		authority, _, skipped, err := GraphAndAuthorityClaims(r.ctx, database, view)
 		if err != nil {
+			r.claimFailures[database] = true
 			r.log.Warn("whiff_claims", "module", string(seam.ModulePalaceToolFace), "db", database,
-				"outcome", "failed", "cause_type", "claims_snapshot", "cause", err.Error())
+				"outcome", "failed", "cause_type", "claims_snapshot", "cause", whiffRetrievalCause(err))
 		} else {
 			claims = authority
 		}
@@ -213,6 +219,9 @@ func (r *whiffRun) claimsFor(database string) []ClassedSemanticEdge {
 			r.log.Debug("whiff_claims", "module", string(seam.ModulePalaceToolFace), "db", database,
 				"claims", len(claims), "skipped", skipped)
 		}
+	}
+	if view == nil {
+		r.claimFailures[database] = true
 	}
 	r.claims[database] = claims
 	return claims
@@ -230,11 +239,14 @@ func (r *whiffRun) viewFor(database string) View {
 		acquired, err := r.source.AcquireView(r.ctx, database)
 		if err != nil {
 			r.log.Warn("whiff_view", "module", string(seam.ModulePalaceToolFace), "db", database,
-				"outcome", "unavailable", "cause", err.Error())
-		} else {
+				"outcome", "unavailable", "cause", whiffRetrievalCause(err))
+		} else if acquired != nil {
 			view = acquired
 			r.log.Debug("whiff_view", "module", string(seam.ModulePalaceToolFace), "db", database,
 				"gen_seq", acquired.Generation().Sequence, "gen_digest", whiffDigestPrefix(acquired.Generation().Digest))
+		} else {
+			r.log.Warn("whiff_view", "module", string(seam.ModulePalaceToolFace), "db", database,
+				"outcome", "unavailable", "cause", "empty_view")
 		}
 	}
 	r.views[database] = view

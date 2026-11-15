@@ -15,7 +15,12 @@ func (s *Store) GlobalWorkCounts(ctx context.Context) (seam.GlobalWorkCounts, er
 		return seam.GlobalWorkCounts{}, err
 	}
 	activity := s.readGlobalWorkActivity(ctx, globalWorkAgentIDs(candidates))
-	jobActivity := s.readCommandJobActivity(ctx)
+	jobActivity, jobIssue := s.readCommandJobActivity(ctx)
+	activity.checked["command_job_activity"] = true
+	if jobIssue != nil {
+		activity.issues = append(activity.issues, *jobIssue)
+	}
+	s.noteGlobalWorkDependencies(activity.issues, activity.checked)
 	jobRunning, jobHolds, jobUnobserved, err := s.observeCommandJobs(ctx, jobActivity)
 	if err != nil {
 		return seam.GlobalWorkCounts{}, err
@@ -32,6 +37,6 @@ func (s *Store) GlobalWorkCounts(ctx context.Context) (seam.GlobalWorkCounts, er
 	return seam.GlobalWorkCounts{
 		Running: running, Holds: holds, Unobserved: unobserved,
 		AsOf: time.Now().UTC(), Scope: "host-active-work", Completeness: "active-only",
-		Operations: operations,
+		Operations: operations, Issues: activity.issues,
 	}, nil
 }

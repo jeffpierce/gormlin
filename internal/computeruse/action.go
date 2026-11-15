@@ -3,6 +3,7 @@ package computeruse
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -112,6 +113,7 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 	}
 	started := time.Now()
 	if mayHoldInput(req.Action) {
+		req.RecoveryID = fmt.Sprintf("%s/%d", state.SessionID, state.ActionCount)
 		if err := s.prepareCleanup(state, req); err != nil {
 			go s.stopFromIndicator("input_intent_unavailable")
 			return refused("input_intent_unavailable"), err

@@ -1,0 +1,23 @@
+.detachedDraftRecovery {
+  flex: 0 1 auto;
+  max-height: 35%;
+  overflow: auto;
+  padding: 0 var(--space-md);
+  color: var(--color-text-primary);
+  background: var(--color-surface-overlay);
+  border-bottom: 1px solid var(--color-border-default);
+}
+.detachedDraftRecovery summary { min-height: var(--target-min); box-sizing: border-box; padding-block: var(--space-sm); cursor: pointer; }
+.detachedDraftRecovery section { padding: var(--space-sm) 0; border-top: 1px solid var(--color-border-default); }
+.detachedDraftRecovery pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.detachedDraftRecovery button {
+  min-height: var(--target-min); margin: var(--space-xs); padding: 0 var(--space-sm);
+  border: 1px solid var(--color-border-default); border-radius: var(--radius-control);
+  color: var(--color-text-primary); background: var(--color-shell-control); font: inherit; cursor: pointer;
+}
+.detachedDraftRecovery summary:focus-visible, .detachedDraftRecovery button:focus-visible {
+  outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset);
+}
+@media (forced-colors: active) {
+  .detachedDraftRecovery, .detachedDraftRecovery section, .detachedDraftRecovery button { border-color: CanvasText; color: CanvasText; background: Canvas; }
+}

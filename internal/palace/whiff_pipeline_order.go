@@ -86,6 +86,7 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 		Payload:   WhiffPayload{Hits: make([]WhiffRenderedHit, 0)},
 	}
 	if p == nil {
+		observation.Degraded, observation.DegradedCause = true, "pipeline_unavailable"
 		return observation
 	}
 	if ctx == nil {
@@ -93,6 +94,7 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	}
 	if ctx.Err() != nil {
 		observation.Degraded = true
+		observation.DegradedCause = "cancelled"
 		return observation
 	}
 
@@ -113,10 +115,12 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	observation.PromptSegments = len(segmentation.Segments)
 	if ctx.Err() != nil {
 		observation.Degraded = true
+		observation.DegradedCause = "cancelled"
 		return observation
 	}
 	if segmentation.Degraded {
 		observation.Degraded = true
+		observation.DegradedCause = "segmentation_degraded"
 		observation.Decisions = append(observation.Decisions, WhiffDecision{
 			Stage:   whiffSegmentationStageName,
 			Reason:  segmentation.Reason,
@@ -159,9 +163,20 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	for _, segment := range queries {
 		if ctx.Err() != nil {
 			observation.Degraded = true
+			if observation.DegradedCause == "" {
+				observation.DegradedCause = "cancelled"
+			}
 			break
 		}
 		cohort := p.gather(run, segment)
+		if ctx.Err() != nil {
+			observation.Degraded = true
+			if observation.DegradedCause == "" {
+				observation.DegradedCause = "cancelled"
+			}
+			observation.Decisions = run.appendCandidateDecisions(observation.Decisions)
+			return observation
+		}
 		// Considered counts what retrieval produced, which is not the same as
 		// what was ruled on: a memory a later segment reaches again was
 		// considered again but is not re-evaluated (see the dedupe below).
@@ -196,6 +211,11 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	}
 	if ctx.Err() != nil {
 		observation.Degraded = true
+		if observation.DegradedCause == "" {
+			observation.DegradedCause = "cancelled"
+		}
+		observation.Decisions = run.appendCandidateDecisions(observation.Decisions)
+		return observation
 	}
 
 	// STEP 6 — the pack, last, and the only enforcer of WhiffMaxHits.

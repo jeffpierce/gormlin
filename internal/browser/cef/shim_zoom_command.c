@@ -30,6 +30,7 @@ static int CEF_CALLBACK on_zoom_command(cef_command_handler_t* self,
     cef_browser_t* browser, int command_id,
     cef_window_open_disposition_t disposition) {
   (void)self; (void)disposition;
+  if(shim_lifecycle_command_fenced(browser,command_id))return 1;
   int key = zoom_command_key(command_id);
   if (browser == NULL || key == 0) return 0;
   int handle = shim_table_find_by_browser_id(browser->get_identifier(browser));

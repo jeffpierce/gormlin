@@ -4,7 +4,9 @@ package shell
 
 import (
 	"encoding/json"
+	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 
 	"golang.org/x/sys/windows"
@@ -15,6 +17,8 @@ import (
 // Shell describes the CEF-owned top-level window and its two BrowserViews.
 // Native handles are readback identities; CEF owns their creation and pump.
 type Shell struct {
+	cefOwner           atomic.Pointer[cef.Host]
+	doneOnce           sync.Once
 	opts               Options
 	hwnd               windows.HWND
 	cefChildHWND       atomic.Uintptr

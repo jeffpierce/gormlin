@@ -39,24 +39,28 @@ type StoreConfig struct {
 }
 
 type Store struct {
-	homes            *homes.Homes
-	conversations    *conversation.Store
-	configuration    *config.Authority
-	lifetime         context.Context
-	log              *slog.Logger
-	workerWaiting    func(seam.OpaqueID, string) bool
-	objects          *objects.Store
-	resolveWorkspace WorkspaceResolver
-	pools            PoolSource
-	checkMember      func(context.Context, config.Snapshot, seam.RouteModelCoordinate) (seam.RouteModelCoordinate, error) // test seam
-	mu               sync.Mutex                                                                                           // guards reg and goalExecutions
-	reg              registry
-	goalExecutions   GoalExecutionReader
-	admit            sync.Mutex // one child admission at a time
-	offering         sync.Mutex // one worktree offer pass at a time, so a task is offered once
-	offerer          seam.WorktreeOfferer
-	hasRollover      func(seam.OpaqueID) bool                  // test seam; nil asks the conversation store
-	closeoutOf       func(seam.OpaqueID) (seam.OpaqueID, bool) // test seam; nil asks the conversation store
+	homes             *homes.Homes
+	conversations     *conversation.Store
+	configuration     *config.Authority
+	lifetime          context.Context
+	log               *slog.Logger
+	workerWaiting     func(seam.OpaqueID, string) bool
+	objects           *objects.Store
+	resolveWorkspace  WorkspaceResolver
+	pools             PoolSource
+	checkMember       func(context.Context, config.Snapshot, seam.RouteModelCoordinate) (seam.RouteModelCoordinate, error) // test seam
+	mu                sync.Mutex                                                                                           // guards reg and goalExecutions
+	reg               registry
+	deletionGuardUses deletionGuardUseBook
+	admissionUses     deletionGuardUseBook
+	worktreeOfferUses deletionGuardUseBook
+	goalExecutions    GoalExecutionReader
+	activation        sync.Mutex // Stop and executable publication only; never workspace/provisioning
+	admit             sync.Mutex // one child admission at a time
+	offering          sync.Mutex // one worktree offer pass at a time, so a task is offered once
+	offerer           seam.WorktreeOfferer
+	hasRollover       func(seam.OpaqueID) bool                  // test seam; nil asks the conversation store
+	closeoutOf        func(seam.OpaqueID) (seam.OpaqueID, bool) // test seam; nil asks the conversation store
 }
 
 // SetWorktreeOfferer installs review's changeset offer. Review is built after
@@ -106,7 +110,7 @@ func held(typ, msg string) error { return typed(seam.CodeDAGHeld, seam.PhaseVali
 func (s *Store) OpenWorkProducer(ctx, lifetime context.Context, runID seam.OpaqueID) (*conversation.WorkProducer, seam.WorkProducerIdentity, error) {
 	var id seam.WorkProducerIdentity
 	var principal, agent, conv, def string
-	if err := s.read(runID, func(r *runDoc) error {
+	if err := s.admissionRead(ctx, runID, func(r *runDoc) error {
 		principal, agent, conv, def = r.Principal, string(r.Parent.StandingAgentID), string(r.Parent.ConversationID), r.DefinitionDigest
 		return nil
 	}); err != nil {
@@ -124,7 +128,7 @@ func (s *Store) OpenWorkProducer(ctx, lifetime context.Context, runID seam.Opaqu
 		if rev != producerRevision || got != id {
 			return invalid("producer_revision", "DAG producer revision is immutable")
 		}
-		return s.read(runID, func(r *runDoc) error {
+		return s.admissionRead(ctx, runID, func(r *runDoc) error {
 			if r.DefinitionDigest != def ||
 				r.Parent.StandingAgentID != got.StandingAgentID || r.Parent.ConversationID != got.ConversationID {
 				return invalid("producer_identity", "DAG run producer identity changed")

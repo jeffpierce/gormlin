@@ -160,14 +160,20 @@ func LegacyRowFromEdge(database string, edge Edge) LegacyGraphRow {
 }
 
 // ClassifyLegacyRowClass is the one classifier every legacy-row reader calls. Its
-// order is CreatedBy first, then the frozen relation table — see this file's
-// header for why that order cannot be swapped.
-func ClassifyLegacyRowClass(row LegacyGraphRow) (EdgeClass, *AmbiguousLegacyRow) {
+// order is CreatedBy first, then the frozen relation table - see this file's
+// header for why that order cannot be swapped. An ambiguous row whose metadata
+// cannot be detached safely returns an error rather than a partial report.
+func ClassifyLegacyRowClass(row LegacyGraphRow) (EdgeClass, *AmbiguousLegacyRow, error) {
 	class, _, ambiguity := legacyRowClass(row)
 	if ambiguity != nil {
-		return EdgeClassUnclassified, ambiguity
+		detached, err := detachedLegacyGraphRow(ambiguity.Row)
+		if err != nil {
+			return EdgeClassUnclassified, nil, err
+		}
+		ambiguity.Row = detached
+		return EdgeClassUnclassified, ambiguity, nil
 	}
-	return class, nil
+	return class, nil, nil
 }
 
 // legacyRowClass decides the storage class and the provenance actor, or reports
@@ -225,20 +231,18 @@ func legacyGraphRowEvidence(row LegacyGraphRow) string {
 }
 
 func legacyAmbiguity(row LegacyGraphRow, reason, detail string) *AmbiguousLegacyRow {
-	return &AmbiguousLegacyRow{Row: detachedLegacyGraphRow(row), Reason: reason, Detail: detail}
+	// The wrapper detaches this borrowed row before returning it to a caller.
+	return &AmbiguousLegacyRow{Row: row, Reason: reason, Detail: detail}
 }
 
 // detachedLegacyGraphRow prevents a caller from mutating the snapshot's borrowed
 // Edge.Metadata through a report it was handed. Edge.Metadata is borrowed under
 // the seam's read-only rule, so a report that keeps it must copy it.
-func detachedLegacyGraphRow(row LegacyGraphRow) LegacyGraphRow {
-	if row.Metadata == nil {
-		return row
-	}
-	metadata := make(map[string]interface{}, len(row.Metadata))
-	for key, value := range row.Metadata {
-		metadata[key] = value
+func detachedLegacyGraphRow(row LegacyGraphRow) (LegacyGraphRow, error) {
+	metadata, err := detachMetadata(row.Metadata)
+	if err != nil {
+		return LegacyGraphRow{}, err
 	}
 	row.Metadata = metadata
-	return row
+	return row, nil
 }

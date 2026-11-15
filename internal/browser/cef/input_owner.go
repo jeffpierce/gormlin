@@ -44,6 +44,21 @@ func WithInputGuard(ctx context.Context, guard func() error) context.Context {
 	return context.WithValue(ctx, inputGuardKey{}, guard)
 }
 
+// WithAdditionalInputGuard preserves the caller's authority while narrowing
+// an operation to a later exact target/selection. It cannot replace a lease.
+func WithAdditionalInputGuard(ctx context.Context, guard func() error) context.Context {
+	prior := ctx
+	return WithInputGuard(ctx, func() error {
+		if err := checkInputGuard(prior); err != nil {
+			return err
+		}
+		if guard != nil {
+			return guard()
+		}
+		return nil
+	})
+}
+
 func checkInputGuard(ctx context.Context) error {
 	if ctx == nil {
 		return nil
@@ -90,7 +105,7 @@ func (h *Host) setInputOwnerContext(ctx context.Context, handle Handle, agentLab
 		return false, &DispatchError{Code: "invalid_input_owner", Cause: errors.New("cef: input owner label exceeds native C.int length")}
 	}
 	applied := false
-	dispatch := h.DoContext
+	dispatch := h.doDuringShutdown
 	if agentLabel != "" {
 		dispatch = h.DoContentContext
 	}

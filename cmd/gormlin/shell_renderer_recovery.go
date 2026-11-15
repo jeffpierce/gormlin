@@ -39,20 +39,29 @@ type shellRecovery struct {
 	lost     chan struct{}
 	lostOnce sync.Once
 
-	mu      sync.Mutex
-	crashes []time.Time
-	pending *shellRecoveryAttempt
+	effectMu       sync.Mutex // serializes navigation admission with attempt replacement/activation
+	mu             sync.Mutex
+	paused, closed bool
+	workers        int
+	workersChanged chan struct{}
+	epoch          uint64
+	crashes        []time.Time
+	pending        *shellRecoveryAttempt
 	// exhausted is set by the first giveUp. After it, Gormlin is quitting:
 	// no second alert, no further reload navigation.
 	exhausted bool
 }
 
 type shellRecoveryAttempt struct {
-	id       string
-	status   string
-	count    int
-	started  time.Time
-	deadline *time.Timer
+	epoch        uint64
+	id           string
+	status       string
+	count        int
+	started      time.Time
+	deadline     *time.Timer
+	deadlineDone func()
+	cancelled    chan struct{}
+	cancelOnce   sync.Once
 }
 
 func newShellRecovery(log *slog.Logger, navigate func(string) error, closing func() bool) *shellRecovery {
@@ -65,14 +74,23 @@ func (r *shellRecovery) Lost() <-chan struct{} { return r.lost }
 
 // RendererGone is called from the shell event observer and returns promptly.
 func (r *shellRecovery) RendererGone(handle cef.Handle, info cef.RenderGoneInfo) {
-	if r.closing() {
+	r.effectMu.Lock()
+	defer r.effectMu.Unlock()
+	r.mu.Lock()
+	epoch := r.epoch
+	r.mu.Unlock()
+	if r.workClosing() {
 		r.log.Info("shell.renderer.recovery_skipped", "module", string(seam.ModuleShell), "receipt", true,
 			"handle", handle, "status", info.StatusName(), "reason", "window_closing")
 		return
 	}
 	now := r.now()
-	attempt := &shellRecoveryAttempt{id: string(seam.NewOpaqueID()), status: info.StatusName(), started: now}
+	attempt := &shellRecoveryAttempt{epoch: epoch, id: string(seam.NewOpaqueID()), status: info.StatusName(), started: now, cancelled: make(chan struct{})}
 	r.mu.Lock()
+	if r.paused || r.closed || epoch != r.epoch {
+		r.mu.Unlock()
+		return
+	}
 	if r.exhausted {
 		r.mu.Unlock()
 		r.skipExhausted(attempt.id, info.StatusName())
@@ -86,8 +104,9 @@ func (r *shellRecovery) RendererGone(handle cef.Handle, info cef.RenderGoneInfo)
 	}
 	r.crashes = append(kept, now)
 	attempt.count = len(r.crashes)
-	if previous := r.pending; previous != nil && previous.deadline != nil {
-		previous.deadline.Stop()
+	if previous := r.pending; previous != nil {
+		previous.cancel()
+		r.stopDeadlineLocked(previous)
 	}
 	r.pending = attempt
 	r.mu.Unlock()
@@ -100,7 +119,7 @@ func (r *shellRecovery) RendererGone(handle cef.Handle, info cef.RenderGoneInfo)
 		"operation_id", attempt.id, "handle", handle, "status", info.StatusName(),
 		"error_code", info.Code, "crashes_in_window", attempt.count,
 		"window_seconds", int(shellRecoveryWindow/time.Second), "action", "reload_shell_document")
-	go r.reload(attempt)
+	r.startWorker(attempt, func() { r.reload(attempt) })
 }
 
 func (r *shellRecovery) reload(attempt *shellRecoveryAttempt) {
@@ -113,7 +132,7 @@ func (r *shellRecovery) reload(attempt *shellRecoveryAttempt) {
 	target := cef.ShellURL + "?" + query.Encode()
 	var err error
 	for try := 1; try <= shellRecoveryNavigateAttempts; try++ {
-		if r.closing() {
+		if r.workClosing() {
 			r.log.Info("shell.renderer.recovery_skipped", "module", string(seam.ModuleShell), "receipt", true,
 				"operation_id", attempt.id, "reason", "window_closing")
 			return
@@ -122,13 +141,24 @@ func (r *shellRecovery) reload(attempt *shellRecoveryAttempt) {
 			r.skipExhausted(attempt.id, attempt.status)
 			return
 		}
-		if err = r.navigate(target); err == nil {
+		current := false
+		err, current = r.navigateCurrent(attempt, target)
+		if !current {
+			return
+		}
+		if err == nil {
 			break
 		}
 		r.log.Warn("shell.renderer.reload_refused", "effect", "window_reload_retried_or_given_up", "module", string(seam.ModuleShell), "receipt", true,
 			"operation_id", attempt.id, "try", try, "max_tries", shellRecoveryNavigateAttempts, "cause", err.Error())
 		if try < shellRecoveryNavigateAttempts {
-			time.Sleep(time.Duration(try) * shellRecoveryNavigateBackoff)
+			timer := time.NewTimer(time.Duration(try) * shellRecoveryNavigateBackoff)
+			select {
+			case <-attempt.cancelled:
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
 		}
 	}
 	if err != nil {
@@ -136,8 +166,12 @@ func (r *shellRecovery) reload(attempt *shellRecoveryAttempt) {
 		return
 	}
 	r.mu.Lock()
-	if r.pending == attempt {
-		attempt.deadline = time.AfterFunc(shellRecoveryActivationTimeout, func() { r.activationTimedOut(attempt) })
+	if r.pending == attempt && !r.paused && !r.closed {
+		attempt.deadlineDone = r.retainWorkerLocked()
+		attempt.deadline = time.AfterFunc(shellRecoveryActivationTimeout, func() {
+			defer attempt.deadlineDone()
+			r.activationTimedOut(attempt)
+		})
 	}
 	r.mu.Unlock()
 }
@@ -145,11 +179,14 @@ func (r *shellRecovery) reload(attempt *shellRecoveryAttempt) {
 // Activated is called on every validated shell channel activation. Only an
 // activation after a recorded crash is a recovery.
 func (r *shellRecovery) Activated() {
+	r.effectMu.Lock()
+	defer r.effectMu.Unlock()
 	r.mu.Lock()
 	attempt := r.pending
 	r.pending = nil
-	if attempt != nil && attempt.deadline != nil {
-		attempt.deadline.Stop()
+	if attempt != nil {
+		attempt.cancel()
+		r.stopDeadlineLocked(attempt)
 	}
 	r.mu.Unlock()
 	if attempt == nil {
@@ -163,11 +200,9 @@ func (r *shellRecovery) Activated() {
 func (r *shellRecovery) activationTimedOut(attempt *shellRecoveryAttempt) {
 	r.mu.Lock()
 	current := r.pending == attempt
-	if current {
-		r.pending = nil
-	}
+
 	r.mu.Unlock()
-	if !current || r.closing() {
+	if !current || r.workClosing() {
 		return
 	}
 	r.giveUp(attempt, "no_activation", fmt.Errorf("the reloaded UI did not report ready within %d seconds",
@@ -187,10 +222,14 @@ func (r *shellRecovery) skipExhausted(operationID, status string) {
 
 func (r *shellRecovery) giveUp(attempt *shellRecoveryAttempt, reason string, cause error) {
 	r.mu.Lock()
+	if r.paused || r.closed || attempt.epoch != r.epoch || r.pending != attempt {
+		r.mu.Unlock()
+		return
+	}
 	already := r.exhausted
 	r.exhausted = true
 	if pending := r.pending; pending != nil && pending.deadline != nil {
-		pending.deadline.Stop()
+		r.stopDeadlineLocked(pending)
 	}
 	r.pending = nil
 	r.mu.Unlock()
@@ -204,13 +243,13 @@ func (r *shellRecovery) giveUp(attempt *shellRecoveryAttempt, reason string, cau
 	body := fmt.Sprintf("The page inside Gormlin's window stopped because %s, and Gormlin could not restore it: %s.\n\n"+
 		"Gormlin will close now. Your conversations are saved. Reopen Gormlin to continue; "+
 		"Admin > Diagnostics shows this event (operation %s).", rendererStopCause(attempt.status), cause.Error(), attempt.id)
-	go func() {
+	r.startWorker(attempt, func() {
 		if err := r.alert(nativealert.Alert{Title: "Gormlin's window stopped working", Body: body}); err != nil {
 			r.log.Error("shell.renderer.alert_failed", "effect", "operator_not_told_why_window_closed", "module", string(seam.ModuleShell), "receipt", true,
 				"operation_id", attempt.id, "cause", err.Error())
 		}
 		r.lostOnce.Do(func() { close(r.lost) })
-	}()
+	})
 }
 
 // rendererStopCause is the operator's words for a renderer termination status

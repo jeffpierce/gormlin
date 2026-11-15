@@ -34,7 +34,7 @@ func (r *Router) routeDAGLogExport(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	command.Endpoint = *deps.Endpoint
-	ok, rejection := deps.Lanes.Submit(seam.LaneCommand, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneCommand, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		started := time.Now()

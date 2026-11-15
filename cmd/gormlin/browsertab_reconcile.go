@@ -1,7 +1,7 @@
 package main
 
 import (
-	"fmt"
+	"context"
 	"time"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
@@ -13,19 +13,34 @@ import (
 // BeforeClose before fan-out processes it, or may time out before it arrives;
 // whichever path gets here first removes the tab and presents its successor.
 func (b *browserWiring) reconcileClosedTabLocked(handle cef.Handle, source string) (bool, error) {
+	return b.reconcileClosedTabExactLocked(handle, cef.BrowserKey{}, source)
+}
+
+func (b *browserWiring) reconcileClosedTabExactLocked(handle cef.Handle, expected cef.BrowserKey, source string) (bool, error) {
+	work, finish, workErr := b.beginOrdinaryDriver(context.Background())
+	transferred := false
+	defer func() {
+		if finish != nil && !transferred {
+			finish()
+		}
+	}()
+	retiring := b.browserWindowTearingDown() || b.sessionSaveFenced()
 	b.mu.Lock()
-	if b.shuttingDown || b.browserWindowTearingDown() {
-		b.mu.Unlock()
-		b.log.Info("browser native close ignored during shell teardown", "module", string(seam.ModuleBrowser),
-			"receipt", true, "source", source, "native_handle", handle)
-		return false, nil
-	}
+	retiring = retiring || b.shuttingDown
 	tab := b.tabs[handle]
-	if tab == nil {
+	if tab == nil || (expected.Valid() && tab.Key != expected) {
 		b.mu.Unlock()
 		return false, nil
 	}
+	b.reconcileHomeSettlementLocked(tab)
+	b.cancelFaviconReadLocked(tab)
+	tab.FaviconURL = cef.ReplaceFaviconAsset(tab.FaviconURL, nil)
+	tab.faviconSource = ""
 	closed := *tab
+	closed.homeIntent, closed.adoption, closed.creation = nil, nil, nil
+	closed.selection = nil
+	closed.reuseIntent = nil
+	closed.homeSettlement, closed.homePrompt = nil, nil
 	wasActive := b.activeHandle == handle
 	for i, candidate := range b.tabOrder {
 		if candidate == handle {
@@ -33,8 +48,10 @@ func (b *browserWiring) reconcileClosedTabLocked(handle cef.Handle, source strin
 			break
 		}
 	}
-	if !closed.Secure { // a secure tab leaves no closed-tab record to reopen
-		b.closedTabs = append([]browserTabState{closed}, b.closedTabs...)
+	if !closed.Secure && !b.omitReopenLocked(tab) {
+		b.persistence.reopenSequence++
+		closed.reopenOrder = b.persistence.reopenSequence
+		b.insertClosedSnapshotLocked(closed)
 	}
 	delete(b.tabs, handle)
 	if closed.Secure {
@@ -79,6 +96,10 @@ func (b *browserWiring) reconcileClosedTabLocked(handle cef.Handle, source strin
 			// Explicit close never gets here: it navigates the final child Home.
 			b.reason = "browser native child closed"
 			b.stateError = "The last Browser tab closed outside the tab control. Opening a Home tab."
+			if closed.Secure {
+				b.reason = "secure_session_retiring"
+				b.stateError = "Closing the secure session. Home opens only after its native profile has retired."
+			}
 		}
 	}
 	b.observation.Revision++
@@ -88,34 +109,27 @@ func (b *browserWiring) reconcileClosedTabLocked(handle cef.Handle, source strin
 	if next != nil {
 		nextTabID = next.ID
 	}
-	rect, visible, occlusions := b.stageRect, b.stageVisible, cloneStageOcclusions(b.stageOcclusions)
+	var presentation *browserTabRestoreState
+	if wasActive && next != nil && !retiring && workErr == nil && b.adapter != nil && b.adapter.host != nil {
+		presentation = &browserTabRestoreState{host: b.adapter.host, activeID: next.ID,
+			activation: &browserRestoreActivation{target: next.Key, targetID: next.ID, claimed: true}}
+		next.selection = presentation
+		b.attached = false
+		b.reason, b.stateError = "browser_successor_presentation_pending", "The surviving page is open. Its presentation is pending."
+	}
 	b.mu.Unlock()
 	b.log.Info("browser tab native close reconciled", "module", string(seam.ModuleBrowser), "receipt", true,
 		"source", source, "tab_id", closed.ID, "native_handle", handle,
 		"was_active", wasActive, "next_tab_id", nextTabID, "remaining_tabs", remainingTabs)
 	b.webmcpTabClosed(handle)
-	if !wasActive || next == nil {
+	if !wasActive || next == nil || retiring {
 		return true, nil
 	}
-	var presentationErr error
-	if b.adapter == nil || b.adapter.host == nil {
-		presentationErr = fmt.Errorf("present surviving browser tab: native host unavailable")
-	} else if err := b.applyTabPresentation(next.Handle, rect, occlusions, visible); err != nil {
-		presentationErr = fmt.Errorf("present surviving browser tab: %w", err)
-	} else {
-		b.logNativeVisibility(next.Handle, next.ID, source+".show_successor", causeClosedSuccessor, visible)
-		b.logNativeOcclusion(next.Handle, next.ID, source+".show_successor", len(occlusions), nil)
-		_ = b.focusNativeTab(nil, b.adapter.host, next.Handle, next.ID, source+".active_close_successor", visible)
+	if presentation != nil {
+		transferred = true
+		b.startBrowserSettlement(func() { defer finish(); b.presentClosedSuccessor(work, presentation, source) })
 	}
-	if presentationErr != nil {
-		b.mu.Lock()
-		b.stateError = presentationErr.Error()
-		b.mu.Unlock()
-		b.log.Warn("browser surviving tab presentation failed", "effect", "surviving_tab_not_shown", "module", string(seam.ModuleBrowser),
-			"receipt", true, "source", source, "tab_id", next.ID, "native_handle", next.Handle,
-			"error", presentationErr)
-	}
-	return true, presentationErr
+	return true, nil
 }
 
 // browserWindowRetiring: the shell has accepted its close (or is gone). Until

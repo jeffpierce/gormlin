@@ -4,14 +4,14 @@
 // MemoryRef{DB string; ID int64} is renamed to MemoryRef{Database string; ID
 // int64} here, because this is the single reference-identity type every Palace
 // contract now shares (recall, similarity, crosslink, authority) and "DB" reads
-// as an abbreviation of a field that also names a whole ViewSet member. No
-// other symbol, and no matching logic, changed.
+// as an abbreviation of a field that also names a whole ViewSet member.
+// The left boundary also rejects database-name characters, including hyphens,
+// so an unknown whole name cannot be mistaken for a known suffix (P105-005).
 //
 // The vocabulary source changes at the call site, not in this file (ruling 2):
-// a caller now builds knownDBs from ProjectionSource.DatabaseNames(ctx) rather
-// than DBManager.ListDBs(), but buildRefPattern and ExtractMemoryRefs take the
-// same map[string]bool they always did and do not know or care where it came
-// from.
+// a caller builds the known vocabulary from ProjectionSource.DatabaseNames(ctx)
+// rather than DBManager.ListDBs(). A per-build matcher reuses that vocabulary
+// across memory texts.
 package palace
 
 // citation_refs.go — explicit "<database>:<id>" reference detection in memory
@@ -37,42 +37,6 @@ type MemoryRef struct {
 	ID       int64
 }
 
-// buildRefPattern compiles a regexp matching "<db>:<id>" for exactly the given
-// database names — never for an arbitrary "word:number" shape. Anchoring the
-// left-hand side to a fixed, real vocabulary is what keeps this detector free
-// of false positives without any special-casing: a clock time like "21:52"
-// cannot match because "21" is not a database name; "TODO:1" cannot match
-// because "TODO" is not one; a Go import path like "internal/palace:164"
-// cannot match because nothing before the colon is one of the known names
-// either. The only category that DOES share the literal shape (a known name
-// immediately followed by ":" and digits) is a URL authority with a port,
-// e.g. "https://gormlin:165/x" — that is filtered separately in
-// ExtractMemoryRefs by checking what precedes the match, because a regexp
-// alone can't see "two chars back".
-//
-// Callers must pass the palace's current vocabulary — the catalog names from
-// ProjectionSource.DatabaseNames (ruling 2) — not a hardcoded guess: new
-// databases get created routinely, and a hardcoded list would silently stop
-// covering them.
-func buildRefPattern(knownDBs []string) *regexp.Regexp {
-	if len(knownDBs) == 0 {
-		return nil
-	}
-	names := make([]string, len(knownDBs))
-	copy(names, knownDBs)
-	// Longest-first: defensive belt-and-suspenders in case two known names
-	// share a prefix. Not strictly required — the literal ':' immediately
-	// after the alternation already disambiguates "prime" from
-	// "prime_handoff" (the shorter match's required ':' would land on an
-	// '_' instead) — but costs nothing and removes the need to reason about
-	// regexp alternation priority.
-	sort.Slice(names, func(i, j int) bool { return len(names[i]) > len(names[j]) })
-	for i, n := range names {
-		names[i] = regexp.QuoteMeta(n)
-	}
-	return regexp.MustCompile(`\b(` + strings.Join(names, "|") + `):([0-9]+)\b`)
-}
-
 // ExtractMemoryRefs scans text for explicit "<database>:<id>" references
 // against knownDBs (the caller's vocabulary) and returns each distinct
 // reference once, in first-seen order. Returns nil if text is empty or
@@ -82,40 +46,40 @@ func ExtractMemoryRefs(text string, knownDBs map[string]bool) []MemoryRef {
 		return nil
 	}
 	names := make([]string, 0, len(knownDBs))
-	for n := range knownDBs {
-		if n != "" {
-			names = append(names, n)
+	for name := range knownDBs {
+		if name != "" {
+			names = append(names, name)
 		}
 	}
-	re := buildRefPattern(names)
-	if re == nil {
+	if len(names) == 0 {
 		return nil
 	}
-
+	sort.Slice(names, func(i, j int) bool { return len(names[i]) > len(names[j]) })
+	for i, name := range names {
+		names[i] = regexp.QuoteMeta(name)
+	}
+	re := regexp.MustCompile(`\b(` + strings.Join(names, "|") + `):([0-9]+)\b`)
 	seen := make(map[MemoryRef]bool)
 	var out []MemoryRef
 	for _, loc := range re.FindAllStringSubmatchIndex(text, -1) {
 		start := loc[0]
-		// Exclude URL authorities: "https://gormlin:165" or "wss://prime:1".
-		// The two characters immediately before a genuine reference are
-		// never "//" in ordinary prose ("(see gormlin:165)", "gormlin:165
-		// explains", start-of-string all pass); a URL scheme separator is
-		// the one shape that legitimately produces "//" right before a
-		// known name followed by ':' + digits.
-		if start >= 2 && text[start-2:start] == "//" {
+		if start > 0 && citationDatabaseNameByte(text[start-1]) || start >= 2 && text[start-2:start] == "//" {
 			continue
 		}
-		dbName := text[loc[2]:loc[3]]
 		id, err := strconv.ParseInt(text[loc[4]:loc[5]], 10, 64)
 		if err != nil {
 			continue
 		}
-		ref := MemoryRef{Database: dbName, ID: id}
-		if seen[ref] {
-			continue
+		ref := MemoryRef{Database: text[loc[2]:loc[3]], ID: id}
+		if !seen[ref] {
+			seen[ref] = true
+			out = append(out, ref)
 		}
-		seen[ref] = true
-		out = append(out, ref)
 	}
 	return out
+}
+
+func citationDatabaseNameByte(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' ||
+		b >= '0' && b <= '9' || b == '_' || b == '-'
 }

@@ -102,12 +102,13 @@ func (s *Store) ClaimDue(_ context.Context, principal seam.OpaqueID, cmd seam.He
 	schedule.NextDueAt = nextDue.UTC()
 	schedule.LastDueSequence, schedule.LastOccurrenceID, schedule.LastHoldReason, schedule.UpdatedAt = o.DueSequence, o.OccurrenceID, o.HoldReason, now
 	schedule.LastWakeOriginID, schedule.LastEnrollmentSequence, schedule.LastResolution = "", 0, ""
-	if err = s.persistLocked(); err != nil {
-		*schedule = previous
-		return out, err
-	}
 	stored := o
 	s.occurrences[string(o.OccurrenceID)] = &stored
+	if err = s.persistLocked(); err != nil {
+		*schedule = previous
+		delete(s.occurrences, string(o.OccurrenceID))
+		return out, err
+	}
 	s.log.Info("heartbeat.occurrence_claimed", "schedule_id", schedule.ScheduleID, "occurrence_id", o.OccurrenceID, "due_sequence", o.DueSequence, "state", string(o.State), "hold_reason", o.HoldReason, "next_due_at", schedule.NextDueAt, "cron", schedule.Cron, "interval_seconds", schedule.IntervalSeconds, "zone", time.Local.String())
 	return seam.HeartbeatClaimResult{Claimed: true, Occurrence: &o}, nil
 }

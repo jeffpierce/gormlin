@@ -27,20 +27,6 @@ package palace
 // declares that shape; the caller (recall.go, the join) is expected to fold
 // it into the wire PalaceRecallItem.
 //
-// BLOCKED ON OTHER LEAVES (report this, do not stub any of it):
-// AuthorityExclusionProjection + NewAuthorityExclusionProjectionFromClassed
-// (authority-maintenance, authority_exclusion.go); GraphExpansionPolicy +
-// NewGraphExpansionPolicy (crosslink, graph_expansion_policy.go);
-// GraphExpansionPath + WalkGraphExpansion (crosslink, graph_path_walk.go);
-// GraphPathReceipt + NewGraphPathReceiptFromWalkDecision (authority-
-// maintenance, graph_path_receipts.go — recall_graph_rerank.go
-// and recall_graph_token_pack.go already need this same type). None of
-// these six names exist in this worktree yet (verified by `go build` at
-// port time); this file therefore cannot build or be witnessed until they
-// land. It uses their earlier-implementation names exactly as
-// the port commits those leaves to, so
-// integration is a build-and-fix, not a rewrite.
-
 import (
 	"context"
 	"log/slog"
@@ -70,39 +56,6 @@ type RecallGraphExpandedItem struct {
 	Receipts        []GraphPathReceipt
 }
 
-// graphStageQueryCandidates rescoresthe pool against query/vector so that a
-// walked neighbour outside the flat prefix still has raw per-arm evidence for
-// the soft-relevance gate (stage 8's independent-evidence requirement) —
-// exactly the arms recall_bm25f.go/recall_dense.go/recall_fusion.go already
-// run for the flat pipeline, reused here rather than reimplemented.
-func graphStageQueryCandidates(ctx context.Context, view View, pool map[int64]Memory, cohort VectorCohort, query string, vector []float32) (map[int64]FusedCandidate, error) {
-	if len(pool) == 0 {
-		return nil, nil
-	}
-	ordered := make([]Memory, 0, len(pool))
-	for _, m := range pool {
-		ordered = append(ordered, m)
-	}
-	stats := NewFieldStats()
-	stats.Rebuild(ordered)
-	anchors := NewAnchorIndex()
-	anchors.Rebuild(ordered)
-
-	lexical := BM25FCandidates(stats, pool, query, 0)
-	anchorHits := anchors.LookupText(query)
-	anchorRanked := RankAnchorIDs(anchorHits, "")
-	dense, err := DenseCandidates(ctx, view, cohort, pool, vector, len(pool))
-	if err != nil {
-		return nil, err
-	}
-	fused := FuseRRF(FusionArms{Lexical: lexical, Anchor: anchorRanked, Dense: dense})
-	candidates := make(map[int64]FusedCandidate, len(fused))
-	for _, candidate := range fused {
-		candidates[candidate.ID] = candidate
-	}
-	return candidates, nil
-}
-
 // ApplyGraphStage is stage 8. results is the flat, post-authority prefix in
 // its final order; pool is the same stage-2 candidate pool every other arm
 // read; database names the View for NodeRef construction
@@ -111,8 +64,12 @@ func graphStageQueryCandidates(ctx context.Context, view View, pool map[int64]Me
 // itself, matching the contract's "may never rewrite or reorder the
 // flat-plus-authority prefix."
 func ApplyGraphStage(ctx context.Context, view View, database string, pool map[int64]Memory, results []FusedCandidate, intent AuthorityIntent, authorityClaims, graphClaims []ClassedSemanticEdge, opts seam.RecallOptions, cohort VectorCohort, vector []float32, log *slog.Logger) ([]RecallGraphExpandedItem, *GraphPackedBundle) {
-	if !opts.GraphExpand || len(results) == 0 || len(graphClaims) == 0 {
+	if !opts.GraphExpand {
 		return nil, nil
+	}
+	if len(results) == 0 {
+		packed := PackGraphRankedBundle(GraphRankedBundle{}, graphExpansionTokenBudget)
+		return nil, &packed
 	}
 
 	seedCount := opts.GraphTopN
@@ -130,6 +87,9 @@ func ApplyGraphStage(ctx context.Context, view View, database string, pool map[i
 		flatIDs[result.ID] = struct{}{}
 	}
 	for _, result := range results[:seedCount] {
+		if _, eligible := pool[result.ID]; !eligible {
+			continue
+		}
 		ref, err := NewNodeRef(database, legacyNodeKind, recallStableID(result.ID))
 		if err != nil {
 			continue
@@ -138,8 +98,11 @@ func ApplyGraphStage(ctx context.Context, view View, database string, pool map[i
 		seedCandidates = append(seedCandidates, XRankCandidate{Ref: ref, QueryScore: result.FusionScore})
 		memoryByRef[ref] = result.ID
 	}
-	if len(seedRefs) == 0 {
-		return nil, nil
+	if len(seedRefs) != seedCount {
+		if log != nil {
+			log.Warn("palace recall graph expansion skipped", "module", string(seam.ModulePalaceRecall), "database", database, "cause", "no_eligible_seeds")
+		}
+		return nil, failedGraphExpansion("no_eligible_seeds")
 	}
 
 	walk, err := WalkGraphExpansion(seedRefs, graphClaims, NewGraphExpansionPolicy(intent), graphExpansionFanout, graphExpansionVisitedNodes)
@@ -147,14 +110,17 @@ func ApplyGraphStage(ctx context.Context, view View, database string, pool map[i
 		if log != nil {
 			log.Warn("palace recall graph expansion skipped", "module", string(seam.ModulePalaceRecall), "database", database, "cause", err.Error())
 		}
-		return nil, nil
+		return nil, failedGraphExpansion("walk_failed")
+	}
+	if len(walk.Nodes) == 0 {
+		return nil, completedEmptyGraphExpansion(walk)
 	}
 	queryCandidates, err := graphStageQueryCandidates(ctx, view, pool, cohort, opts.Query, vector)
 	if err != nil {
 		if log != nil {
 			log.Warn("palace recall graph expansion evidence build failed", "module", string(seam.ModulePalaceRecall), "database", database, "cause", err.Error())
 		}
-		return nil, nil
+		return nil, failedGraphExpansion("query_evidence_failed", walk)
 	}
 
 	var excluded *AuthorityExclusionProjection
@@ -163,12 +129,18 @@ func ApplyGraphStage(ctx context.Context, view View, database string, pool map[i
 	}
 	paths := make([]GraphExpansionPath, 0, len(walk.Nodes))
 	neighbors := make([]SoftRelNeighbor, 0, len(walk.Nodes))
+	skippedIdentity, skippedPool := 0, 0
 	for _, path := range walk.Nodes {
-		id, ok := memoryByRef[path.Node]
-		if !ok {
-			id, ok = recallMemoryIDForNode(path.Node)
+		id, ok := recallMemoryIDForNode(path.Node)
+		if !ok || path.Node.Namespace != database || recallStableID(id) != path.Node.StableID {
+			skippedIdentity++
+			continue
 		}
-		if !ok || excluded.IsExcluded(path.Node) || len(path.Path) == 0 {
+		if _, eligible := pool[id]; !eligible {
+			skippedPool++
+			continue
+		}
+		if excluded.IsExcluded(path.Node) || len(path.Path) == 0 {
 			continue
 		}
 		if _, alreadyFlat := flatIDs[id]; alreadyFlat {
@@ -185,8 +157,12 @@ func ApplyGraphStage(ctx context.Context, view View, database string, pool map[i
 			RelationClass: ClassifySoftRelRelation(last.RelationType),
 		})
 	}
+	if log != nil {
+		log.Debug("palace recall graph eligibility", "module", string(seam.ModulePalaceRecall), "database", database,
+			"walk_nodes", len(walk.Nodes), "eligible_neighbors", len(neighbors), "skipped_identity", skippedIdentity, "skipped_pool", skippedPool)
+	}
 	if len(neighbors) == 0 {
-		return nil, nil
+		return nil, completedEmptyGraphExpansion(walk)
 	}
 
 	gated := GateSoftRelNeighbors(neighbors)
@@ -201,16 +177,19 @@ func ApplyGraphStage(ctx context.Context, view View, database string, pool map[i
 			if log != nil {
 				log.Warn("palace recall graph neighbor rejected without complete receipt", "module", string(seam.ModulePalaceRecall), "database", database, "id", decision.ID, "cause", err.Error())
 			}
-			continue
+			return nil, failedGraphExpansion("receipt_invalid", walk)
 		}
 		candidate := neighbors[index].Candidate
+		// Retain only a receipt-qualified neighbor belonging to this View's
+		// eligible pool. Its body and identity must survive the packing join.
+		memoryByRef[paths[index].Node] = candidate.ID
 		expanded = append(expanded, XRankCandidate{
 			Ref: paths[index].Node, QueryScore: candidate.FusionScore,
 			Distance: len(paths[index].Path), Receipts: []GraphPathReceipt{receipt},
 		})
 	}
 	if len(expanded) == 0 {
-		return nil, nil
+		return nil, completedEmptyGraphExpansion(walk)
 	}
 
 	ranked := XRankRerankExpandedBundle(XRankBundle{Seeds: seedCandidates, Expanded: expanded})
@@ -221,7 +200,14 @@ func ApplyGraphStage(ctx context.Context, view View, database string, pool map[i
 			bodies[ref] = m.Subject
 		}
 	}
-	packed := PackXRankResults(ranked, bodies, graphExpansionTokenBudget)
+	packed, err := packXRankResultsChecked(ranked, bodies, graphExpansionTokenBudget)
+	if err != nil {
+		if log != nil {
+			log.Warn("palace recall graph expansion packing failed", "module", string(seam.ModulePalaceRecall), "database", database, "cause", err.Error())
+		}
+		return nil, failedGraphExpansion("packing_failed", walk)
+	}
+	packed.WalkLimited, packed.WalkCapHits = len(walk.CapHits) > 0, append([]GraphExpansionCapHit(nil), walk.CapHits...)
 
 	staged := make([]RecallGraphExpandedItem, 0, len(packed.Items))
 	for _, item := range packed.Items {

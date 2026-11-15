@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/credentialauthority"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 )
 
@@ -90,15 +91,22 @@ func (a *Authority) applyProvidersHeld(ctx context.Context, input ProviderComman
 	})
 	if state == providerruntime.CommitPending && entered {
 		p.credentialBatch.MarkCommitPending()
+		if p.command.material != nil {
+			p.command.material.MarkPending()
+		}
 		a.pendingProvider = &pendingProvider{preparation: p}
 		a.log.Error("provider replacement commit uncertain", "module", "config", "component", "provider-activation", "command_id", cmd.Config.CommandID, "attempt_id", p.attempt, "prior_revision", p.prior.Revision, "proposed_revision", p.next.Revision)
-		return receipt, activationErr
+		return receipt, &pendingProviderError{cause: activationErr, settlement: &ProviderSettlement{authority: a, pending: a.pendingProvider}}
 	}
+	a.releaseProviderReservation(p, string(state))
 	if state != providerruntime.Committed {
 		a.logProviderFailure("publication", cmd, p.attempt, activationErr)
 		_ = a.runtime.Abort(context.Background(), p.candidate)
 		discardProviderCredentials(p)
 		return receipt, activationErr
+	}
+	if p.command.material != nil {
+		p.command.material.Discard()
 	}
 	if err = p.credentialBatch.MarkCommitted(); err != nil {
 		return receipt, err
@@ -121,14 +129,25 @@ func (a *Authority) commitProvider(ctx context.Context, p *providerPreparation, 
 		return empty, providerruntime.NotCommitted, err
 	}
 	p.handoff = handoff
-	receipt, err := a.config.ApplyPreparedProviderCommand(ctx, p.prepared, handoff)
+	var receipt config.ProviderCommandReceipt
+	validator := func(_ context.Context, request credentialauthority.ConfigValidationRequest) error {
+		return a.config.ValidatePreparedCredentialMutation(p.prepared, request)
+	}
+	_, err = a.providers.Credentials.ApplyPreparedBatchJoined(ctx, p.credentialBatch, validator, func(sections map[string]any, check credentialauthority.PreparedBindingCheck) error {
+		if err := a.checkProviderGrants(ctx, p, check); err != nil {
+			return err
+		}
+		var err error
+		publish := func() error {
+			receipt, err = a.config.ApplyPreparedProviderCommand(ctx, p.prepared, handoff, sections)
+			return err
+		}
+		if p.command.material != nil {
+			return p.command.material.Join(sections, publish)
+		}
+		return publish()
+	})
 	if err != nil {
-		return receipt, providerruntime.NotCommitted, err
-	}
-	if _, err = a.providers.Credentials.ApplyPreparedBatch(ctx, p.credentialBatch); err != nil {
-		return receipt, providerruntime.NotCommitted, err
-	}
-	if err = a.checkProviderGrants(ctx, p); err != nil {
 		return receipt, providerruntime.NotCommitted, err
 	}
 	return receipt, providerruntime.Committed, nil

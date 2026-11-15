@@ -1,6 +1,6 @@
 import { failureSentence } from './failureSentence';
 import { CodedMessage } from './CodedMessage';
-import { useId, useState } from 'react';
+import { useId, useState, useEffect, useRef } from 'react';
 import { PLAN_MAX_CHARS, PLAN_MAX_REASON_CHARS } from '../bridge/planClient';
 import type { GoalStep, PlanRecord } from '../bridge/generated/plan.gen';
 import { GoalSteps } from '../goals/GoalSteps';
@@ -20,10 +20,14 @@ const STATE_WORD: Record<PlanRecord['state'], string> = {
 function Decided({ record }: { readonly record: PlanRecord }) {
   return <>
     <p className="planCard__state" role="status">{STATE_WORD[record.state]}{record.edited_plan ? ' (edited)' : ''}</p>
-    {record.state === 'rejected' && record.reason ? <p className="planCard__reason"><strong>Reason:</strong> {record.reason}</p> : null}
+    {record.approval && !record.approval.complete && !record.approval.abandoned ? <p className="planCard__error" role="alert">Approval is saved. Some effects need recovery: {record.approval.error || 'Approval was interrupted before completion.'}</p> : null}
+    {record.approval?.abandoned ? <p className="planCard__note">Recovery was stopped. Applied access and goal changes were kept. No further recovery effects will be attempted; any uncertain outcome still needs inspection.</p> : null}
+    {record.approval?.tier_done && record.approval.config_revision !== undefined ? <p className="planCard__note">Accepted access target observed: {record.approval.return_tier || 'conversation override cleared (use default)'}. Later independent access choices are preserved.</p> : null}
+    {record.approval && !record.approval.complete ? <p className="planCard__note">Predecessors with unsettled outcomes: {Math.max(0, record.approval.predecessors.length - (record.approval.settled_predecessors?.length ?? 0))}. See any recovery error before taking further action.</p> : null}
+    {record.state === 'rejected'  && record.reason ? <p className="planCard__reason"><strong>Reason:</strong> {record.reason}</p> : null}
     {record.state === 'approved' && record.goal_id ? <p className="planCard__note">A goal was created from this plan; its steps are in the goal panel above the composer.</p> : null}
     {record.state === 'approved' && record.replaced?.length ? <p className="planCard__note">Replaced goal: {record.replaced.map((old) => old.objective).join('; ')} (stopped).</p> : null}
-    {record.state === 'approved' && record.goal_error ? <p className="planCard__error" role="alert">The plan is approved but its goal could not be created: {record.goal_error}</p> : null}
+    {record.state === 'approved' && record.goal_error ? <p className="planCard__error" role="alert">The plan is approved, but goal effects are incomplete: {record.goal_error}</p> : null}
   </>;
 }
 
@@ -35,6 +39,7 @@ export function PlanCard({ toolCallId, planText, declared }: { readonly toolCall
   const record = surface?.state?.plans.find((plan) => plan.tool_call_id === toolCallId);
   const shown = record?.edited_plan ?? record?.plan ?? planText;
   const open = record?.state === 'proposed';
+  const recovering = Boolean(record?.approval && !record.approval.complete && !record.approval.abandoned);
   const shownObjective = record?.edited_objective ?? record?.objective ?? declared?.objective ?? '';
   const shownSteps: readonly GoalStep[] = record?.edited_steps ?? (record?.steps?.length ? record.steps : declared?.steps) ?? [];
   const [objectiveDraft, setObjectiveDraft] = useState('');
@@ -47,14 +52,22 @@ export function PlanCard({ toolCallId, planText, declared }: { readonly toolCall
   const [unsent, setUnsent] = useState<string | null>(null);
   const editId = useId(); const objectiveId = useId(); const reasonId = useId(); const errorId = useId();
 
-  const settle = async (decision: 'approve' | 'reject', surfaceNow: PlanSurface, extra: { editedPlan?: string; editedObjective?: string; editedSteps?: readonly GoalStep[]; reason?: string }) => {
+  const identity = `${surface?.conversationId ?? ''}/${toolCallId}`;
+  const current = useRef(identity);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  current.current = identity;
+  useEffect(() => { setError(null); setUnsent(null); setBusy(false); setMode('view'); }, [identity]);
+  const settle = async (decision: 'approve' | 'reject' | 'stop_recovery', surfaceNow: PlanSurface, extra: { editedPlan?: string; editedObjective?: string; editedSteps?: readonly GoalStep[]; reason?: string; recreateMissingGoal?: boolean }) => {
+    const started = identity;
     setBusy(true); setError(null);
     try {
       const decided = await surfaceNow.decide({ toolCallId, decision, ...extra });
+      if (!mounted.current || current.current !== started) return;
       setMode('view');
-      if (surfaceNow.send(decided.message) === null) setUnsent(decided.message);
-    } catch (cause) { setError(messageOf(cause)); }
-    finally { setBusy(false); }
+      if (decided.message && surfaceNow.send(decided.message) === null) setUnsent(decided.message);
+    } catch (cause) { if (mounted.current && current.current === started) setError(messageOf(cause)); }
+    finally { if (mounted.current && current.current === started) setBusy(false); }
   };
   const retrySend = (surfaceNow: PlanSurface) => {
     if (unsent !== null && surfaceNow.send(unsent) !== null) setUnsent(null);
@@ -95,6 +108,11 @@ export function PlanCard({ toolCallId, planText, declared }: { readonly toolCall
       <p className="planCard__error" role="alert">The decision is saved, but the message to the agent was not sent.</p>
       <button type="button" className="target-size" onClick={() => retrySend(surface)}>Send the decision to the agent</button>
     </div> : null}
+    {record?.approval?.complete && surface && unsent === null ? <div className="planCard__actions"><button type="button" className="target-size" disabled={busy}
+      onClick={() => void settle('approve', surface, {})}>Send approved plan to the agent</button></div> : null}
+    {recovering && surface ? <div className="planCard__actions"><button type="button" className="planCard__primary target-size" disabled={busy}
+      onClick={() => void settle('approve', surface, { recreateMissingGoal: record?.approval?.missing_goal === true })}>{record?.approval?.missing_goal ? 'Create missing plan goal (may restore a deleted goal)' : 'Resume approved plan'}</button><button type="button" className="target-size" disabled={busy}
+      onClick={() => void settle('stop_recovery', surface, {})}>Stop recovery (keep applied changes)</button></div> : null}
     {open && surface ? <div className="planCard__actions">
       {mode === 'view' && <>
         <button type="button" className="planCard__primary target-size" disabled={busy || surface.approveBlocked !== null}

@@ -49,6 +49,8 @@ export type SendInput = {
   readonly execution_mode: 'ordinary' | 'native_agent'; readonly stream: boolean;
   readonly client_capabilities?: JsonObject; readonly message_generation?: number;
   readonly config_revision?: string | number | null;
+  /** Qualified host-observed choice revision; omitted when the choice was not observed. */
+  readonly model_choice_revision?: number;
   /** Explicit controller scope. The boot-only fallback uses legacy ready coordinates. */
   readonly scope?: ConversationScope; readonly browser_answer_forward?: BrowserAnswerForward;
 } & ({ readonly model_binding_id: string; readonly expected_binding: BindingIntent; readonly route_model?: never }

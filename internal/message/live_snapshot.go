@@ -6,6 +6,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+var errLiveSnapshotChanged = errors.New("live target changed during query")
+
 // snapshotLiveInvocation is an internal capability projection, not admission.
 // Public query callers must additionally pass the durable actor/source check.
 func (a *Authority) snapshotLiveInvocation(ctx context.Context, operation seam.OpaqueID) (*liveInvocation, seam.LiveControlTarget, seam.ProviderLiveControl, error) {
@@ -40,7 +42,7 @@ func (a *Authority) snapshotLiveInvocation(ctx context.Context, operation seam.O
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if !v.currentLocked() || a.closing || v.target.ControlGeneration != target.ControlGeneration {
-		return nil, seam.LiveControlTarget{}, nil, errors.New("live target changed during query")
+		return nil, seam.LiveControlTarget{}, nil, errLiveSnapshotChanged
 	}
 	return v, target, handle, nil
 }

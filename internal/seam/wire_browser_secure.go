@@ -4,6 +4,7 @@ package seam
 // tab may reach, whether its cookies outlive the session, and the latest
 // secure-tab notice. The host always sends it once the browser is attached.
 type BrowserSecureStatus struct {
+	Save *BrowserSecureSaveStatus `json:"save,omitempty"`
 	// Reach is the reach state: "unrestricted" while SSO is not configured;
 	// the SSO leaf supplies its own states (for example "signed_in").
 	Reach string `json:"reach"`

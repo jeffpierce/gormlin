@@ -33,8 +33,8 @@ func (r *Runtime) ObserveChildJobTerminal(ctx, lifetime context.Context, store c
 // ReconcileChildJobs resolves goal-linked command jobs that ended while no
 // terminal observer was composed. Jobs recovery settles a job interrupted by a
 // restart before goals are composed, so its child record is resolved here. A
-// job whose file is gone is recorded interrupted; a running job is left to the
-// terminal observer.
+// A missing or unreadable job remains unresolved; absence does not prove its
+// terminal outcome. A running job is left to the terminal observer.
 func (r *Runtime) ReconcileChildJobs(ctx, lifetime context.Context, store commandBoundaryStore, read ChildJobReader, selectCurrent GoalContinuationSelection) error {
 	if r == nil || r.store == nil || read == nil {
 		return fmt.Errorf("goal child job reconciliation lacks the goal store or job reader")
@@ -51,12 +51,13 @@ func (r *Runtime) ReconcileChildJobs(ctx, lifetime context.Context, store comman
 			failures = errors.Join(failures, readErr)
 			continue
 		}
-		state, at := "interrupted", time.Now().UTC()
+		var state string
+		var at time.Time
 		switch {
 		case !found:
 			missing++
-			slog.Default().Warn("goal child job file missing; recorded interrupted", "module", "goals", "job_id", target.JobID, "cause", "job file missing", "effect", "child recorded interrupted",
-				"job_attempt_id", target.JobAttemptID)
+			failures = errors.Join(failures, fmt.Errorf("goal child job %s attempt %s has no retained outcome; keep the goal's child work unresolved", target.JobID, target.JobAttemptID))
+			continue
 		case job.State != seam.JobTerminal:
 			running++
 			continue
@@ -71,24 +72,45 @@ func (r *Runtime) ReconcileChildJobs(ctx, lifetime context.Context, store comman
 	}
 	slog.Default().Info("goal child jobs reconciled", "module", "goals", "receipt", true, "inspected", len(targets),
 		"resolved", resolved, "running", running, "missing", missing, "failed", len(targets)-resolved-running)
-	return failures
+	return errors.Join(failures, r.recoverChildJobWakes(ctx, lifetime, store, selectCurrent))
 }
 
 func (r *Runtime) recordChildJob(ctx, lifetime context.Context, store commandBoundaryStore, target seam.JobTarget, state string, at time.Time, selectCurrent GoalContinuationSelection) error {
+	finish, coalesced, err := r.store.TryBeginChildJobObservation(ctx, target, state)
+	if err != nil {
+		return err
+	}
+	if coalesced {
+		slog.Default().Debug("goal child job observation coalesced", "module", "goals", "job_id", target.JobID, "job_attempt_id", target.JobAttemptID, "state", state, "effect", "durable disposition remains owned by the active observer and recovery")
+		return nil
+	}
+	var notifyGoal seam.OpaqueID
+	defer func() {
+		finish()
+		if notifyGoal != "" {
+			r.notifyAccountingChange(ctx, notifyGoal)
+		}
+	}()
 	outcome, found, err := r.store.RecordGoalChildJobOutcome(ctx, target, state, at)
 	if err != nil || !found || !outcome.Recorded {
 		return err
 	}
-	r.notifyAccountingChange(ctx, outcome.GoalID)
+	notifyGoal = outcome.GoalID
 	if !outcome.Continue {
 		return nil
 	}
+	if err = r.store.StartChildJobWake(ctx, outcome.GoalID, target); err != nil {
+		return err
+	}
 	if err = r.wakeForChildJob(ctx, lifetime, store, outcome, target.JobID, selectCurrent); err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
 		recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer cancel()
 		return errors.Join(err, r.store.RecordChildJobContinuationFailure(recordCtx, outcome.GoalID, target.JobID, err.Error()))
 	}
-	return nil
+	return r.store.FinishChildJobWake(ctx, outcome.GoalID, target)
 }
 
 func (r *Runtime) wakeForChildJob(ctx, lifetime context.Context, store commandBoundaryStore, outcome goals.ChildJobOutcome, job seam.OpaqueID, selectCurrent GoalContinuationSelection) error {

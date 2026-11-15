@@ -9,7 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestLegacyWholeFileDigestEstablishesBaselineWithoutReapplying(t *testing.T) {
+func TestLegacyWholeFileDigestReportsAmbiguityWithoutReapplying(t *testing.T) {
 	value, _ := json.Marshal("warn")
 	hash := sha256.Sum256(value)
 	input := seam.ConfigFileInput{Digest: "same-file", Fields: []seam.ConfigFileValue{{
@@ -20,14 +20,14 @@ func TestLegacyWholeFileDigestEstablishesBaselineWithoutReapplying(t *testing.T)
 	base.BootstrapFileDigest = input.Digest
 
 	got, skipped, _, err := applyBootstrapFileInput(base, &input, false)
-	if err != nil || len(skipped) != 0 {
+	if err != nil || len(skipped) != 1 || skipped[0].Field != "LoggingLevel" || skipped[0].Cause != "legacy_file_provenance_unknown" {
 		t.Fatalf("apply: skipped=%v err=%v", skipped, err)
 	}
 	if got.LoggingLevel != "debug" {
 		t.Fatalf("unchanged file reasserted %q over the saved Admin value", got.LoggingLevel)
 	}
-	if got.BootstrapFileLayer["LoggingLevel"] != input.Fields[0].Hash {
-		t.Fatal("legacy whole-file state did not establish the current key baseline")
+	if len(got.BootstrapFileLayer) != 0 {
+		t.Fatal("ambiguous legacy key provenance was recorded as a known per-key baseline")
 	}
 }
 

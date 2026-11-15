@@ -46,7 +46,7 @@ func (r *Router) routeRunArtifacts(env Envelope, deps Deps, log *slog.Logger) {
 		runID = command.RunID
 		action = string(command.Action)
 	}
-	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 		started := time.Now()

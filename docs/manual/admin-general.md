@@ -70,7 +70,7 @@ To turn on debug output for specific parts of Gormlin without touching these fie
 | Label | What it does |
 | --- | --- |
 | Default mode | `auto` resumes the standing agent's current conversation when Gormlin starts. `manual` opens a fresh conversation at the next shell start. |
-| Session token budget | Input plus output tokens one conversation may use. Leave it empty for no budget. Gormlin raises a warning (in the app and as a toast) once at 80% and once at 100%. It never holds or stops a turn. Takes effect on the next request. The whole-number limit is 1 to 1000000000000. |
+| Session token budget | A warning budget for input plus output tokens per conversation. Leave it empty for no budget. Gormlin warns at the 80% and 100% thresholds; turns are never held or stopped. Saving a change immediately reconciles standing and active alerts for every retained conversation, including idle ones. Raising the budget removes obsolete warnings; disabling it clears them. Lowering it updates reached thresholds without requiring another request. Unrelated configuration changes do not repeat a delivered toast. The whole-number limit is 1 to 1000000000000. |
 
 ### Text size
 
@@ -112,6 +112,6 @@ The first card lists:
 
 **Open selected conversation** switches the chat view to the selected one.
 
-The second card is the **Conversation catalog**: up to 100 recorded conversations. Each row shows the title (or `Untitled conversation`), its id and generation, whether it is that agent's **Canonical Main** conversation, and a token line such as `Tokens: 12,400 of 200,000 budget (6%)`. The token line says `Tokens: none recorded` or `no session budget set` when that is the case, and notes when a conversation is not among the busiest ones the host lists. The conversation that is open shows **Open now**; every other row has **Resume**. **Refresh catalog** rereads the list and the token figures.
+The second card is the **Conversation catalog**: up to 100 recorded conversations. Each row shows the title (or `Untitled conversation`), its id and generation, whether it is that agent's **Canonical Main** conversation, and a token line such as `Tokens: 12,400 of 200,000 budget (6%)`. The token line distinguishes recorded counters, host estimates, missing input/output coverage and unavailable usage. Only complete measured coverage below the warning threshold says **Within budget**. Recorded zero is different from missing counters. Missing rows are not called unused if replay is incomplete or only the largest subtotals are listed. Budget changes and finished requests refresh these figures automatically; failed refreshes retain clearly stale readings. The conversation that is open shows **Open now**; every other row has **Resume**. **Refresh catalog** rereads the list and the token figures.
 
 For what "Main" means, see [Chat](chat.md#conversations-and-main).

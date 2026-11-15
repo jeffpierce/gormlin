@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	palacestore "github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -44,43 +45,26 @@ func ensureStandingAgentEntries(ctx context.Context, palace *palacestore.Store, 
 
 type agentEntryNumbers struct{ agentDef, soul, role, instructions int64 }
 
-// writeAgentEntries saves each nonempty text as its own agents entry and then
-// the agent_def naming them. reuse, when set, is an existing agent_def entry
+// writeAgentEntries atomically saves each nonempty text and the agent_def
+// naming them, so retry never duplicates a partially persisted seed. reuse, when set, is an existing agent_def entry
 // rewritten in place so its number stays the same.
 func writeAgentEntries(ctx context.Context, palace *palacestore.Store, id seam.OpaqueID, name string, enabled, standing bool, soul, role, instructions string, reuse int64) (agentEntryNumbers, error) {
-	var out agentEntryNumbers
-	save := func(memoryType, text string) (int64, error) {
-		if strings.TrimSpace(text) == "" {
-			return 0, nil
-		}
-		saved, err := palace.Set(ctx, palacestore.AgentsDatabase, seam.PalaceMemory{MemoryType: memoryType, Subject: string(id) + " " + memoryType, Content: text})
-		return saved.ID, err
-	}
-	var err error
-	if out.soul, err = save("soul", soul); err != nil {
-		return out, err
-	}
-	if out.role, err = save("role", role); err != nil {
-		return out, err
-	}
-	if out.instructions, err = save("agent_instructions", instructions); err != nil {
-		return out, err
-	}
 	if strings.TrimSpace(name) == "" {
 		name = string(id)
 	}
-	body := []string{fmt.Sprintf("name: %q", name), fmt.Sprintf("enabled: %t", enabled), fmt.Sprintf("standing: %t", standing)}
-	for _, entry := range []struct {
-		key string
-		n   int64
-	}{{"soul", out.soul}, {"role", out.role}, {"agent_instructions", out.instructions}} {
-		if entry.n > 0 {
-			body = append(body, fmt.Sprintf("%s: %d", entry.key, entry.n))
+	definition := seam.PalaceMemory{ID: reuse, MemoryType: "agent_def", Subject: string(id),
+		Content: fmt.Sprintf("name: %q\nenabled: %t\nstanding: %t\n", name, enabled, standing)}
+	expected := ""
+	if reuse != 0 {
+		current, err := palace.Get(ctx, palacestore.AgentsDatabase, reuse)
+		if err != nil {
+			return agentEntryNumbers{}, err
 		}
+		expected = current.UpdatedAt.UTC().Format(time.RFC3339Nano)
 	}
-	saved, err := palace.Set(ctx, palacestore.AgentsDatabase, seam.PalaceMemory{ID: reuse, MemoryType: "agent_def", Subject: string(id), Content: strings.Join(body, "\n") + "\n"})
-	out.agentDef = saved.ID
-	return out, err
+	saved, refs, err := palace.SaveAgentEntries(ctx, definition, map[string]string{
+		"soul": soul, "role": role, "agent_instructions": instructions}, expected)
+	return agentEntryNumbers{agentDef: saved.ID, soul: refs["soul"], role: refs["role"], instructions: refs["agent_instructions"]}, err
 }
 
 func logAgentEntries(log *slog.Logger, msg string, id seam.OpaqueID, entries agentEntryNumbers, err error) {

@@ -40,6 +40,9 @@ func (k Kind) Valid() bool {
 // separately by PageChannel at the shell boundary; the other fields are the
 // payload that travels alongside it.
 type Envelope struct {
+	admission     *requestAdmission // host-only captured work epoch; never wire data
+	cancelCleanup func()
+	cancelReply   func()
 	Kind          Kind            `json:"kind"`
 	SchemaVersion string          `json:"schema_version"`
 	CorrelationID string          `json:"correlation_id"`

@@ -3,7 +3,6 @@ package webmcp
 import (
 	"bytes"
 	"encoding/json"
-	"math"
 	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -72,12 +71,12 @@ func propertyAccepts(propRaw, value json.RawMessage) bool {
 		return false
 	}
 	if len(prop.Enum) > 0 {
-		want, err := canonicalJSON(value)
+		want, err := decodeEnumValue(value)
 		if err != nil {
 			return false
 		}
 		for _, option := range prop.Enum {
-			if got, err := canonicalJSON(option); err == nil && bytes.Equal(got, want) {
+			if got, err := decodeEnumValue(option); err == nil && equalEnumValue(got, want) {
 				return true
 			}
 		}
@@ -124,11 +123,11 @@ func jsonKind(value json.RawMessage) string {
 	case 'n':
 		return "null"
 	}
-	f, err := strconv.ParseFloat(string(v), 64)
-	if err != nil {
+	_, exponent, ok := decimalIdentity(string(v))
+	if !ok {
 		return ""
 	}
-	if f == math.Trunc(f) {
+	if exponent.Sign() >= 0 {
 		return "integer"
 	}
 	return "number"

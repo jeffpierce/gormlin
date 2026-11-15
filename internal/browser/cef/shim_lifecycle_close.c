@@ -1,0 +1,99 @@
+//go:build windows || darwin || linux
+#include "shim_internal.h"
+#include "shim_views_private.h"
+#include "shim_home.h"
+extern void goCefLifecycleQuit(unsigned long long epoch);
+static uint64_t native_attempt;
+
+int shim_lifecycle_close(uint64_t key,uint64_t attempt,int cleanup) {
+ shim_lifecycle_browser_t* e=shim_lifecycle_find(key);
+ if(!e || e->retired)return 0;
+ if(!e->created || !e->browser)return -1;
+ if(!attempt)attempt=(UINT64_C(1)<<63)|++native_attempt;
+ if(e->closing){e->join_attempt=attempt;return 1;}
+ if(e->declined && e->close_attempt==attempt)return -2;
+ if(e->is_shell && !shim_lifecycle_shell_permitted)return -3;
+ cef_browser_t* browser=e->browser;browser->base.add_ref(&browser->base);
+ cef_browser_host_t* host=browser->get_host(browser);
+ if(!host){browser->base.release(&browser->base);return -4;}
+ e->close_attempt=attempt;e->join_attempt=attempt;e->closing=1;e->declined=0;
+ int rc=1;
+ if(e->is_shell){
+  if(g_window)g_window->close(g_window);else host->close_browser(host,0);
+ }else if(e->handle>0 && shim_kind_is_page(e->kind) && !cleanup){
+  rc=shim_close_ask(e->handle);
+ }else{
+  /* Creation failure is not proof that an ordinary native window was never
+   * visible. Only explicitly windowless internal families bypass beforeunload. */
+  int force=e->kind==SHIM_CONTEXT_FETCH || e->kind==SHIM_CONTEXT_AGENT;
+  host->close_browser(host,force);
+ }
+ if(rc<=0 && !e->retired && !e->declined)e->closing=0;
+ host->base.release(&host->base);browser->base.release(&browser->base);
+ return rc>0?1:-4;
+}
+int shim_lifecycle_shell_can_close(void) {
+ if(!shim_lifecycle_shell_permitted){goCefLifecycleQuit(shim_lifecycle_epoch);return 0;}
+ for(shim_lifecycle_browser_t* e=shim_lifecycle_browsers;e;e=e->next)
+  if(!e->retired && !e->is_shell)return 0;
+ if(shim_lifecycle_window_count(1))return 0;
+ cef_browser_t* browser=shim_table_get(g_shell_handle);
+ if(!browser)return 1;
+ cef_browser_host_t* host=browser->get_host(browser);
+ int ready=host && host->try_close_browser(host);
+ if(host)host->base.release(&host->base);return ready;
+}
+void shim_lifecycle_poll_windows(void) {
+#if defined(_WIN32)
+ extern void shim_popup_frame_retry_destroy_pending(void);
+ extern void shim_page_close_retry_destroy_pending(void);
+ shim_popup_frame_retry_destroy_pending();
+ shim_page_close_retry_destroy_pending();
+#elif defined(__linux__)
+ extern void shim_linux_lifecycle_windows_poll(void);
+ shim_linux_lifecycle_windows_poll();
+#endif
+}
+int shim_lifecycle_drain(uint64_t attempt) {
+ shim_lifecycle_poll_windows();
+ int error=0;
+ for(shim_lifecycle_browser_t* e=shim_lifecycle_browsers;e;e=e->next){
+  shim_lifecycle_bind_browser_window(e);
+  if(e->retired || !e->created || (e->declined && (e->close_attempt==attempt || e->join_attempt==attempt)))continue;
+  if(e->is_shell && !shim_lifecycle_shell_permitted)continue;
+  int rc=shim_lifecycle_close(e->token,attempt,0);if(rc<0)error=rc;
+ }
+ if(shim_lifecycle_shell_permitted && g_window && !g_shell_handle)g_window->close(g_window);
+ shim_lifecycle_snapshot_t snapshot;shim_lifecycle_snapshot(&snapshot);
+ if(!snapshot.non_shell){extern void shim_page_permission_shutdown(void);shim_page_permission_shutdown();}
+ return error;
+}
+
+int shim_shutdown_checked(uint64_t epoch,uint64_t attempt) {
+ shim_lifecycle_snapshot_t state;shim_lifecycle_snapshot(&state);
+ if(state.epoch!=epoch || state.attempt!=attempt)return -1;
+ if(state.phase==SHIM_LIFE_RETIRED)return 1;
+ // Application claims require an owner-thread Release before native entry.
+ // CEF callback/context refs have their separate NativeTransferred contract.
+ if(shim_profile_application_leases())return -6;
+ if(!shim_lifecycle_shutdown_enter(epoch,attempt))return 0;
+ if(!shim_home_unregister_checked())return -5;
+ shim_contexts_stop();
+ // The irreversible native call is adjacent to this last UI-thread census.
+ // Context-handler refs legitimately held by CEF transfer through the call.
+ shim_lifecycle_snapshot(&state);
+ if(state.live || state.pending || state.windows || state.callbacks || shim_profile_application_leases())return -2;
+ if(state.initialized){
+  if(!p_cef_shutdown)return -3;
+  if(!shim_lifecycle_native_call_enter())return -4;
+  p_cef_shutdown();
+ }
+#if defined(_WIN32)
+ extern void shim_content_close_sink_release(void);
+ shim_content_close_sink_release();
+#endif
+ shim_lifecycle_shutdown_returned();return 1;
+}
+void shim_shutdown(void) {
+ (void)shim_shutdown_checked(shim_lifecycle_epoch,shim_lifecycle_attempt);
+}

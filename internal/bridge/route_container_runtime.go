@@ -43,7 +43,7 @@ func (r *Router) routeContainerRuntime(env Envelope, deps Deps, log *slog.Logger
 	if refresh {
 		lane = seam.LaneCommand
 	}
-	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		state := deps.Containers.Detected()
 		if refresh {
 			// Detection shells out to the runtime CLI; each probe is bounded.

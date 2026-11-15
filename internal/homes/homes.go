@@ -5,7 +5,10 @@ package homes
 
 import (
 	"log/slog"
+	"sync"
+	"sync/atomic"
 
+	"github.com/jeffpierce/gormlin/internal/conversationlifecycle"
 	"github.com/jeffpierce/gormlin/internal/filestore"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/settingsfile"
@@ -14,10 +17,25 @@ import (
 
 // Homes is one data root's stores. Each is safe for concurrent use.
 type Homes struct {
-	Files    *filestore.Store   // any other plain file under the root
-	Settings *settingsfile.File // settings.json, gormlin.json over it
-	Jobs     *jobfiles.Store    // jobs/<id>.json and jobs/<id>.log
-	Usage    *usagelog.Log      // usage/<YYYY-MM>.jsonl
+	lifecycleOnce sync.Once
+	lifecycle     *conversationlifecycle.Gate
+	closeMu       sync.Mutex
+	closeAttempt  *closeAttempt
+	closeHeld     atomic.Bool
+	Files         *filestore.Store   // any other plain file under the root
+	Settings      *settingsfile.File // settings.json, gormlin.json over it
+	Jobs          *jobfiles.Store    // jobs/<id>.json and jobs/<id>.log
+	Usage         *usagelog.Log      // usage/<YYYY-MM>.jsonl
+}
+
+// ConversationLifecycle orders local participants using this Homes instance.
+// Distinct Homes instances and processes do not share its leases.
+func (h *Homes) ConversationLifecycle() *conversationlifecycle.Gate {
+	if h == nil {
+		return nil
+	}
+	h.lifecycleOnce.Do(func() { h.lifecycle = &conversationlifecycle.Gate{} })
+	return h.lifecycle
 }
 
 // Open binds the homes to an absolute data root. Nothing is read until used.
@@ -26,10 +44,23 @@ func Open(root string, log *slog.Logger) (*Homes, error) {
 	if err != nil {
 		return nil, err
 	}
+	jobs, err := jobfiles.Open(files, log)
+	if err != nil {
+		return nil, err
+	}
 	return &Homes{
 		Files:    files,
 		Settings: settingsfile.New(files, log),
-		Jobs:     jobfiles.New(files, log),
+		Jobs:     jobs,
 		Usage:    usagelog.New(files, log),
 	}, nil
+}
+
+// Close detaches the Jobs wrapper after its owners and notifications drain.
+// Unresolved explicit authority holds remain retained for reconciliation.
+func (h *Homes) Close() error {
+	if h == nil || h.Jobs == nil {
+		return nil
+	}
+	return h.Jobs.Close()
 }

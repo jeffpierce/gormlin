@@ -3,28 +3,15 @@ package jobs
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// admitLocked checks the declared bounds and writes the accepted job file.
+// admitLocked writes the accepted job file.
 // The caller holds mu.
-func (s *Store) admitLocked(intent seam.JobStartIntent, waiter *seam.JobWaiter) (seam.JobRecord, error) {
-	names, err := s.files.List(jobfiles.Folder, ".json")
-	if err != nil {
-		return seam.JobRecord{}, storeErr("count retained jobs", err)
-	}
-	if len(names) >= seam.JobMaxRecords {
-		s.log.Warn("job admission refused", "decision", "retained_capacity", "retained", len(names), "bound", seam.JobMaxRecords, "cause", "retained job limit reached", "effect", "no new job starts until old jobs are deleted")
-		return seam.JobRecord{}, jobErr(seam.CodeJobCapacity, "retained command-job capacity is full")
-	}
-	if len(s.active) >= seam.JobMaxActive {
-		s.log.Info("job admission refused", "receipt", true, "decision", "active_capacity", "active", len(s.active), "bound", seam.JobMaxActive)
-		return seam.JobRecord{}, jobErr(seam.CodeJobCapacity, "active command-job capacity is full")
-	}
+func (s *Store) admitLocked(intent seam.JobStartIntent, waiter *seam.JobWaiter, target seam.JobTarget) (seam.JobRecord, error) {
 	created := now()
 	record := seam.JobRecord{
-		JobTarget:      seam.JobTarget{JobID: seam.NewOpaqueID(), JobAttemptID: seam.NewOpaqueID()},
+		JobTarget:      target,
 		JobStartIntent: intent, ReceiptID: seam.NewOpaqueID(), State: seam.JobAccepted,
 		CreatedAt: created, UpdatedAt: created,
 	}
@@ -32,22 +19,28 @@ func (s *Store) admitLocked(intent seam.JobStartIntent, waiter *seam.JobWaiter) 
 	if waiter != nil {
 		waiter.JobWaiterTarget = seam.JobWaiterTarget{JobWaiterIdentity: seam.JobWaiterIdentity{JobTarget: record.JobTarget, WaiterID: seam.NewOpaqueID()}, Revision: 1}
 		waiter.State, waiter.CreatedAt = seam.JobWaiterAttached, created
+		b.SourceQualified = waiter.SourceQualified
 		b.Waiter = waiter
 	}
-	if err := s.save(b); err != nil {
+	if err := s.saveNew(b); err != nil {
 		return seam.JobRecord{}, err
 	}
 	s.active[record.JobTarget] = struct{}{}
 	return record, nil
 }
 
-func (s *Store) Admit(_ context.Context, intent seam.JobStartIntent) (seam.JobAdmission, error) {
+func (s *Store) Admit(ctx context.Context, intent seam.JobStartIntent) (seam.JobAdmission, error) {
 	if err := validateIntent(intent); err != nil {
 		return seam.JobAdmission{}, err
 	}
+	target := seam.JobTarget{JobID: seam.NewOpaqueID(), JobAttemptID: seam.NewOpaqueID()}
+	finish, err := s.beginMutation(ctx, target.JobID)
+	if err != nil {
+		return seam.JobAdmission{}, err
+	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	record, err := s.admitLocked(intent, nil)
+	defer s.unlockMutation(finish)
+	record, err := s.admitLocked(intent, nil, target)
 	if err != nil {
 		return seam.JobAdmission{}, err
 	}
@@ -55,12 +48,16 @@ func (s *Store) Admit(_ context.Context, intent seam.JobStartIntent) (seam.JobAd
 	return seam.JobAdmission{Job: record}, nil
 }
 
-func (s *Store) BeginLaunch(_ context.Context, target seam.JobTarget, owner seam.HostProcessIdentity) (seam.JobRecord, error) {
+func (s *Store) BeginLaunch(ctx context.Context, target seam.JobTarget, owner seam.HostProcessIdentity) (seam.JobRecord, error) {
 	if err := validateTarget(target); err != nil {
 		return seam.JobRecord{}, err
 	}
+	finish, err := s.beginMutation(ctx, target.JobID)
+	if err != nil {
+		return seam.JobRecord{}, err
+	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockMutation(finish)
 	b, err := s.load(target)
 	if err != nil {
 		return seam.JobRecord{}, err
@@ -77,19 +74,23 @@ func (s *Store) BeginLaunch(_ context.Context, target seam.JobTarget, owner seam
 	}
 	b.Record.State, b.Record.UpdatedAt = seam.JobStarting, now()
 	b.Record.ControlRevision++
-	if err = s.save(b); err != nil {
+	if err = s.saveMutation(b); err != nil {
 		return seam.JobRecord{}, err
 	}
 	s.logState(b.Record, "launch-claimed")
 	return b.Record, nil
 }
 
-func (s *Store) MarkRunning(_ context.Context, target seam.JobTarget, owner, process seam.HostProcessIdentity) (seam.JobRecord, error) {
+func (s *Store) MarkRunning(ctx context.Context, target seam.JobTarget, owner, process seam.HostProcessIdentity) (seam.JobRecord, error) {
 	if err := validateTarget(target); err != nil {
 		return seam.JobRecord{}, err
 	}
+	finish, err := s.beginMutation(ctx, target.JobID)
+	if err != nil {
+		return seam.JobRecord{}, err
+	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockMutation(finish)
 	b, err := s.load(target)
 	if err != nil {
 		return seam.JobRecord{}, err
@@ -110,7 +111,7 @@ func (s *Store) MarkRunning(_ context.Context, target seam.JobTarget, owner, pro
 	b.Record.Process = &process
 	b.Record.State, b.Record.UpdatedAt = seam.JobRunning, now()
 	b.Record.ControlRevision++
-	if err = s.save(b); err != nil {
+	if err = s.saveMutation(b); err != nil {
 		return seam.JobRecord{}, err
 	}
 	s.logState(b.Record, "running")

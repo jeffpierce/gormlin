@@ -33,6 +33,12 @@ function utcTimestamp(value: string): string {
   return Number.isFinite(timestamp.valueOf()) ? timestamp.toISOString() : value;
 }
 
+function mergeHistoryPage(page: readonly SubscriptionChargeEvidence[], retained: readonly SubscriptionChargeEvidence[]): SubscriptionChargeEvidence[] {
+  const rows = new Map<string, SubscriptionChargeEvidence>();
+  for (const item of [...page, ...retained]) if (!rows.has(item.evidence_id)) rows.set(item.evidence_id, item);
+  return [...rows.values()];
+}
+
 function ChargeUnavailable({ result }: { readonly result: SubscriptionPeriodComparisonReply }): ReactElement {
   const reason = result.charge_evidence_reason;
   const exactScope = `${result.vendor_id} account ${result.account_id}, UTC ${utcTimestamp(result.period_start)} to ${utcTimestamp(result.period_end)} (end exclusive)`;
@@ -121,57 +127,90 @@ export function SubscriptionPeriodComparison({ client, accounts }: {
   const [correctionTarget, setCorrectionTarget] = useState('');
   const [result, setResult] = useState<SubscriptionPeriodComparisonReply | null>(null);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState('');
   const requestEpoch = useRef(0);
   const commandIDs = useRef(new Map<string, string>());
+  const pageInFlight = useRef<string | null>(null);
+  const seenHistoryCursors = useRef(new Set<string>());
+  const chargeWriteInFlight = useRef(false);
+  const mounted = useRef(true);
   const scope = exactScope(account, start, end);
+  const scopeKey = scope ? JSON.stringify(scope) : '';
+  const scopeKeyRef = useRef(scopeKey);
+  scopeKeyRef.current = scopeKey;
+  const retainedHistory = useRef(history);
+  retainedHistory.current = history;
+  const retainedResult = useRef(result);
+  retainedResult.current = result;
   const availableAccounts = accounts.filter((item) => sourceSupported(item.vendor_id));
 
-  const resetScopeResults = (): void => {
-    requestEpoch.current += 1;
-    setHistory(null); setHistoryCursor(''); setResult(null); setCorrectionTarget(''); setError(''); setBusy('');
+  const invalidateRequests = (): number => {
+    const epoch = ++requestEpoch.current;
+    pageInFlight.current = null;
+    setLoadingHistory(false);
+    return epoch;
   };
-  useEffect(() => () => { requestEpoch.current += 1; }, []);
+  const resetScopeResults = (): void => {
+    invalidateRequests();
+    setHistory(null); setHistoryCursor(''); setResult(null); setCorrectionTarget(''); setError(''); setNotice(''); setStale(false);
+    seenHistoryCursors.current.clear();
+    setBusy(chargeWriteInFlight.current ? 'Recording fixed-charge evidence.' : '');
+  };
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; requestEpoch.current += 1; pageInFlight.current = null; };
+  }, []);
 
   const readScope = async (): Promise<void> => {
-    if (!scope) return;
-    const epoch = ++requestEpoch.current;
+    if (!scope || busy !== '' || chargeWriteInFlight.current) return;
+    const epoch = invalidateRequests();
+    setStale(retainedHistory.current !== null || retainedResult.current !== null);
     setBusy('Reading charge history and observed period usage…'); setError('');
     try {
       const [historyReply, comparison] = await Promise.all([
         client.subscriptionChargeHistory(scope), client.compareSubscriptionPeriod(scope),
       ]);
       if (requestEpoch.current !== epoch) return;
-      setHistory(historyReply.evidence); setHistoryCursor(historyReply.next_cursor ?? ''); setResult(comparison);
+      setHistory((current) => mergeHistoryPage(historyReply.evidence, current ?? []));
+      setHistoryCursor(historyReply.next_cursor ?? ''); setResult(comparison); setStale(false); seenHistoryCursors.current.clear();
     } catch (cause) {
-      if (requestEpoch.current === epoch) setError(cause instanceof Error ? cause.message : 'Period comparison could not be read.');
+      if (requestEpoch.current === epoch) {
+        setError(cause instanceof Error ? cause.message : 'Period comparison could not be read.');
+        if (retainedHistory.current !== null || retainedResult.current !== null) setStale(true);
+      }
     } finally {
       if (requestEpoch.current === epoch) setBusy('');
     }
   };
 
   const loadMoreHistory = async (): Promise<void> => {
-    if (!scope || !historyCursor || loadingHistory) return;
+    if (!scope || !historyCursor || loadingHistory || busy !== '') return;
+    const cursor = historyCursor;
     const epoch = requestEpoch.current;
+    const requestID = `${epoch}:${cursor}`;
+    if (seenHistoryCursors.current.has(cursor)) { setError('Charge history returned a repeating cursor.'); return; }
+    if (pageInFlight.current === requestID) return;
+    pageInFlight.current = requestID;
     setLoadingHistory(true); setError('');
     try {
-      const page = await client.subscriptionChargeHistory(scope, historyCursor);
+      const page = await client.subscriptionChargeHistory(scope, cursor);
       if (requestEpoch.current !== epoch) return;
-      setHistory((current) => {
-        const rows = current ?? [];
-        const known = new Set(rows.map((item) => item.evidence_id));
-        return [...rows, ...page.evidence.filter((item) => !known.has(item.evidence_id))];
-      });
+      setHistory((current) => mergeHistoryPage(current ?? [], page.evidence));
       setHistoryCursor(page.next_cursor ?? '');
+      seenHistoryCursors.current.add(cursor);
     } catch (cause) {
       if (requestEpoch.current === epoch) setError(cause instanceof Error ? cause.message : 'More charge history could not be read.');
     } finally {
+      if (pageInFlight.current === requestID) pageInFlight.current = null;
       if (requestEpoch.current === epoch) setLoadingHistory(false);
     }
   };
 
   const recordCharge = async (): Promise<void> => {
-    if (!scope || !/^(0|[1-9]\d*)(?:\.\d+)?$/.test(amount) || !/^[A-Z]{3}$/.test(currency) || !evidenceSource.trim()) return;
+    if (!scope || busy !== '' || chargeWriteInFlight.current || !/^(0|[1-9]\d*)(?:\.\d+)?$/.test(amount) || !/^[A-Z]{3}$/.test(currency) || !evidenceSource.trim()) return;
+    const submittedScopeKey = scopeKey;
     const input = { ...scope, amount, currency, evidence_source: evidenceSource.trim(),
       ...(correctionTarget ? { supersedes_evidence_id: correctionTarget } : {}) };
     const key = JSON.stringify(input);
@@ -182,16 +221,30 @@ export function SubscriptionPeriodComparison({ client, accounts }: {
       setError(cause instanceof Error ? cause.message : 'Charge evidence command could not be identified.');
       return;
     }
-    const epoch = ++requestEpoch.current;
-    setBusy('Recording fixed-charge evidence…'); setError('');
+    const epoch = invalidateRequests();
+    chargeWriteInFlight.current = true;
+    setBusy('Recording fixed-charge evidence…'); setError(''); setNotice('');
     try {
       await client.recordSubscriptionCharge({ ...input, command_id: id });
-      if (requestEpoch.current !== epoch) return;
+      chargeWriteInFlight.current = false;
+      if (!mounted.current) return;
+      setNotice('Fixed-charge evidence was saved.');
+      if (scopeKeyRef.current !== submittedScopeKey) {
+        setBusy('');
+        setNotice('Fixed-charge evidence was saved for the previous account and period. Re-select that scope to review it.');
+        return;
+      }
       await readScope();
     } catch (cause) {
-      if (requestEpoch.current === epoch) setError(cause instanceof Error ? cause.message : 'Charge evidence could not be recorded.');
+      chargeWriteInFlight.current = false;
+      if (mounted.current) {
+        const detail = cause instanceof Error ? cause.message : 'Charge evidence could not be recorded.';
+        setError(scopeKeyRef.current === submittedScopeKey ? detail : `The previous-scope charge-evidence write did not complete: ${detail}`);
+        setBusy('');
+      }
     } finally {
-      if (requestEpoch.current === epoch) setBusy('');
+      chargeWriteInFlight.current = false;
+      if (mounted.current && requestEpoch.current === epoch) setBusy('');
     }
   };
 
@@ -224,6 +277,8 @@ export function SubscriptionPeriodComparison({ client, accounts }: {
       </button>
     </section>
     {error && <p role="alert"><CodedMessage text={error} /></p>}
+    {stale && <p className="usageDiagnostic__stale" role="status">Showing the last successful charge history and comparison for this scope.</p>}
+    {notice && <p role="status">{notice}</p>}
     {busy && <p role="status">{busy}</p>}
     {history && <EvidenceHistory evidence={history} selected={correctionTarget} onSelect={setCorrectionTarget} />}
     {historyCursor && <button type="button" onClick={() => void loadMoreHistory()} disabled={loadingHistory || busy !== ''}>

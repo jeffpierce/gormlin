@@ -12,7 +12,10 @@
 // N connections | avg {strength:.2f} | >type,<type" format ports unchanged.
 package palace
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // graphContextNodeSummary creates a summary string for a graph node.
 // Format: "{subject} | N connections | avg {strength:.2f} | >type,<type"
@@ -52,7 +55,12 @@ func graphContextNodeSummary(view View, mem Memory) string {
 	}
 
 	typeStr := ""
+	types := make([]string, 0, len(allTypes))
 	for t := range allTypes {
+		types = append(types, t)
+	}
+	slices.Sort(types)
+	for _, t := range types {
 		if typeStr != "" {
 			typeStr += ","
 		}
@@ -70,13 +78,17 @@ func graphContextNodeSummary(view View, mem Memory) string {
 	return fmt.Sprintf("%s | %d connections | avg %.2f | %s", subj, connectionCount, avgStrength, typeStr)
 }
 
-// truncateGraphContextStr shortens s to maxLen, appending "..." if truncated.
+// truncateGraphContextStr applies a byte bound without splitting a UTF-8 rune.
+// It appends "..." when truncated if the bound leaves room for the marker.
 func truncateGraphContextStr(s string, maxLen int) string {
+	if maxLen <= 0 {
+		return ""
+	}
 	if len(s) <= maxLen {
 		return s
 	}
 	if maxLen <= 3 {
-		return s[:maxLen]
+		return utf8SafeCut(s, maxLen)
 	}
-	return s[:maxLen-3] + "..."
+	return utf8SafeCut(s, maxLen-3) + "..."
 }

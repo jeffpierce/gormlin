@@ -90,7 +90,7 @@ func (r *Router) routeClaudeCodeInstall(env Envelope, deps Deps, log *slog.Logge
 		"command_line", claudecode.InstallCommandLine)
 	// A recovery slot, not a lane job: an npm install runs for minutes and the
 	// command lane's single drainer must stay free for chat and cancellation.
-	ok, rejection := deps.Lanes.SubmitRecovery(seam.LaneCommand, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRecoveryRequest(seam.LaneCommand, env, func(ctx context.Context) {
 		r.runClaudeCodeInstall(ctx, env, deps.ClaudeCodeInstall, command.CommandID, log)
 	})
 	if !ok {
@@ -115,13 +115,17 @@ func (r *Router) runClaudeCodeInstall(ctx context.Context, env Envelope, handler
 		ExitCode: outcome.ExitCode, NpmPath: outcome.NpmPath, ClaudePath: outcome.ClaudePath,
 		ClaudeFound: outcome.ClaudeFound, DurationMS: outcome.DurationMS,
 		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	if err == nil && !outcome.ClaudeFound {
+		reply.State, reply.CauseType = seam.ClaudeCodeInstallFailed, seam.RefusalDependencyUnavailable
+	}
 	if err != nil {
 		reply.State, reply.CauseType = seam.ClaudeCodeInstallFailed, claudeCodeCause(err)
 	}
 	log.Info("bridge: claude code install observed", "command_id", commandID, "state", string(reply.State),
 		"exit_code", reply.ExitCode, "claude_found", reply.ClaudeFound, "claude_path", reply.ClaudePath,
 		"cause_type", string(reply.CauseType), "duration_ms", reply.DurationMS)
-	r.postInstallState(env, commandID, string(reply.State), log)
+	eventKind, eventPayload := OutboundWire(KindEvent, SchemaClaudeCodeInstall, env.CorrelationID, reply)
+	r.post(eventKind, eventPayload, env.CorrelationID)
 	kind, payload := OutboundWire(KindReply, SchemaClaudeCodeInstall, env.CorrelationID, reply)
 	r.post(kind, payload, env.CorrelationID)
 }

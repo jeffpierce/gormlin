@@ -35,12 +35,26 @@ func secureDirectory(path string, create bool) error {
 	return nil
 }
 
-func secureEntry(path string) error { _, err := os.Lstat(path); return err }
+func secureEntry(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return resourceFailure("symlink_path_rejected")
+	}
+	return nil
+}
 
 func openExclusive(path string) (io.Closer, error) {
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0600)
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
 		return nil, resourceCause("home_lock_open_failed", err)
+	}
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, resourceCause("home_lock_unsafe", err)
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()

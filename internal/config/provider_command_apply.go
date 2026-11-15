@@ -10,12 +10,12 @@ import (
 // ApplyPreparedProviderCommand saves and publishes the prepared provider
 // configuration and returns the receipt for the caller's runtime handoff. The
 // receipt is built for the caller and is not stored. The change is live when this returns, so
-// the caller undoes its own runtime work if a later step fails.
-func (a *Authority) ApplyPreparedProviderCommand(ctx context.Context, p *PreparedProviderCommand, handoff ProviderCommandHandoff) (ProviderCommandReceipt, error) {
+// all supplied settings sections are saved in the same atomic replacement.
+func (a *Authority) ApplyPreparedProviderCommand(ctx context.Context, p *PreparedProviderCommand, handoff ProviderCommandHandoff, joined ...map[string]any) (ProviderCommandReceipt, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if a == nil || a.homes == nil || p == nil {
+	if a == nil || a.homes == nil || p == nil || p.authority != a {
 		return ProviderCommandReceipt{}, configError(seam.CodeConfigInvalid, "provider_command_missing", "The provider command or configuration is missing.")
 	}
 	if p.candidate == nil {
@@ -34,17 +34,6 @@ func (a *Authority) ApplyPreparedProviderCommand(ctx context.Context, p *Prepare
 			"cause", "provider_command_revision_changed")
 		return ProviderCommandReceipt{}, configError(seam.CodeConfigStale, "provider_command_revision_changed", "The provider configuration changed before publication.")
 	}
-	if p.candidate.control != nil {
-		controlReceipt, err := a.applyPreparedControlLocked(ctx, p.candidate.control, &next)
-		if err != nil {
-			return ProviderCommandReceipt{}, err
-		}
-		if controlReceipt.Outcome != "applied" || controlReceipt.ResultingRevision == nil || *controlReceipt.ResultingRevision != next.Revision {
-			return ProviderCommandReceipt{}, configError(seam.CodeConfigConflict, "joined_control_receipt", "The joined settings receipt does not match provider publication.")
-		}
-	} else if err := a.publishLocked(next, ""); err != nil {
-		return ProviderCommandReceipt{}, err
-	}
 	receipt := ProviderCommandReceipt{
 		CommandID: p.command.CommandID, AttemptID: handoff.AttemptID, ReceiptID: seam.NewOpaqueID(),
 		ReservationReceiptID: handoff.ReservationReceiptID,
@@ -58,6 +47,16 @@ func (a *Authority) ApplyPreparedProviderCommand(ctx context.Context, p *Prepare
 		Category:    handoff.Category, Outcome: "applied", CreatedAt: providerReceiptNow(),
 	}
 	if _, err := providerReceiptJSON(receipt); err != nil {
+		return ProviderCommandReceipt{}, err
+	}
+	p.receipt = cloneProviderReceipt(receipt)
+	if p.candidate.control != nil {
+		_, err := a.applyPreparedControlLocked(ctx, p.candidate.control, &next, joined...)
+		if err != nil {
+			return ProviderCommandReceipt{}, err
+		}
+
+	} else if err := a.publishLocked(next, "", joined...); err != nil {
 		return ProviderCommandReceipt{}, err
 	}
 	return cloneProviderReceipt(receipt), nil

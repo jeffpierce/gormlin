@@ -10,11 +10,12 @@ type TopicClient = Pick<HostClient, 'subscribeEvents' | 'uiEvent'>;
  * Sequences are per (topic, scope) and advance by one per push. A sequence that is not exactly the
  * previous one plus one means a push was missed (or the host restarted the scope): it is logged as one
  * state.push.gap record (INFO, poll module) and onChange(scope, 'gap') runs the same single resync read.
- * There is no timer anywhere in this path.
+ * The subscriber has no polling timer.
  *
- * Residual: a push lost on a live page with no later push for that topic cannot be seen. The channel is
- * in-process CEF messaging, so a post fails only when the page is not live, and host.ready plus the
- * host's latest-state replay repair that case; there is deliberately no acknowledgement channel.
+ * The host retains/coalesces failed posts and retries with bounded backoff until transport acceptance
+ * or permanent page retirement. Each attempt advances the sequence, so recovery can surface a gap.
+ * There is no acknowledgement channel: a successful native post is not proof that JavaScript consumed
+ * it. A newly mounted view still performs its initial read; gaps trigger the same single resync read.
  */
 export function subscribeStateTopic(client: TopicClient, topic: StateTopic,
   onChange: (scope: string, reason: StateTopicReason) => void): () => void {

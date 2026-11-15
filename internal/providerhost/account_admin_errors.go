@@ -11,6 +11,7 @@ import (
 // accountMessages words every account-update refusal: what happened and what
 // to do. Each names its specific cause; none says "check Admin".
 var accountMessages = map[string]string{
+	"account_activation_pending":         "The account change has an unconfirmed publication outcome. Its prior and replacement keys are retained. Retry after the runtime can reconcile its settings; no further account mutation will run before recovery.",
 	"account_admin_unavailable":          "Account changes are unavailable until the provider runtime finishes starting. Nothing was changed.",
 	"account_request_invalid":            "This account change was not well formed. Nothing was changed.",
 	"account_key_missing":                "Paste the new key before saving. Nothing was changed.",
@@ -28,7 +29,7 @@ var accountMessages = map[string]string{
 	"account_not_active_for_conversion":  "Enable this account first: switching it from its environment key to a pasted key happens as part of activating it.",
 	"account_key_store_unavailable":      "Gormlin could not store the new key in its protected store. The account keeps its current key.",
 	"account_readback_unavailable":       "The change was saved, but Gormlin could not read back the current provider settings. Refresh to see them.",
-	"account_key_rollback_failed":        "The new key was stored, but this account's activation did not apply and Gormlin could not put the previous key back, so the stored key no longer matches the active account. Use Replace key again to choose the key this account should use.",
+	"account_key_rollback_failed":        "The new key was stored, but this account's activation did not apply and Gormlin could not put the previous key back, so the stored key no longer matches the active account. The previous material is retained for recovery; retry the account change after restoring settings access.",
 
 	// The probe refusals. An aborted probe is worded by probeFailureMessage.
 	"account_probe_routes_ambiguous":       "This account has more than one OpenAI-compatible route, so Gormlin cannot tell which host to probe. Nothing was changed.",

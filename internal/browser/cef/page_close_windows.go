@@ -63,7 +63,10 @@ func goCefPageCloseObservation(event, handle, detail C.int, win32Error C.uint) {
 			"win32_error", uint32(win32Error), "effect", "tab_close_does_not_finish")
 	case 5:
 		log.Info("cef.close.page_window_destroyed", "module", moduleBrowser, "receipt", true, "handle", hd,
-			"destroyed", d == 1, "cause", map[bool]string{true: "page_agreed_to_close", false: "window_already_gone"}[d == 1])
+			"destroyed", true, "cause", "exact_window_token_retired_by_wm_ncdestroy")
+	case 15:
+		log.Error("cef.close.page_window_destroy_pending", "module", moduleBrowser, "receipt", true, "handle", hd,
+			"win32_error", uint32(win32Error), "detail", d, "outcome", "native_destroy_pending", "effect", "tab_close_still_pending_retained_destroy_owner")
 	case 6:
 		log.Info("cef.quit.waits_on_pages", "module", moduleBrowser, "receipt", true, "page_tabs", d,
 			"next", "each_page_is_asked_and_may_ask_the_person")

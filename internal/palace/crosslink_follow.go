@@ -56,20 +56,27 @@ func (s *crosslinkService) FollowCrosslinks(ctx context.Context, in seam.PalaceC
 		s.readDiagnostic("crosslink_follow", in.Database, in.MemoryID, in.Databases, 0, 0, 0, started, err)
 		return seam.PalaceCrosslinkFollowPage{}, err
 	}
-	view, err := s.projection.ensureCurrent(ctx, scope)
+	view, release, err := s.projection.holdCurrent(ctx, scope)
 	if err != nil {
 		s.readDiagnostic("crosslink_follow", in.Database, in.MemoryID, scope, 0, 0, 0, started, err)
 		return seam.PalaceCrosslinkFollowPage{}, err
 	}
+	defer release()
 	build, generations, builtScope := view.build, view.generations, view.scope
 	matched := crosslinkIncidentRows(build.rows, in.Database, in.MemoryID)
 	matched, hidden := crosslinkVisibleRows(ctx, matched)
 	page := crosslinkPage(matched, in.Offset, limit)
 	wire := make([]seam.PalaceCrosslinkRow, 0, len(page))
 	for _, row := range page {
+		if err := ctx.Err(); err != nil {
+			return seam.PalaceCrosslinkFollowPage{}, err
+		}
 		wire = append(wire, s.crosslinkRowWire(row,
 			crosslinkFollowEndpoint(build, builtScope, row.SourceDB, row.SourceID),
 			crosslinkFollowEndpoint(build, builtScope, row.TargetDB, row.TargetID)))
+	}
+	if err := ctx.Err(); err != nil {
+		return seam.PalaceCrosslinkFollowPage{}, err
 	}
 	s.readDiagnostic("crosslink_follow", in.Database, in.MemoryID, builtScope, build.revision, len(matched), hidden, started, nil)
 	return seam.PalaceCrosslinkFollowPage{

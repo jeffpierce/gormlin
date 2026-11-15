@@ -17,6 +17,7 @@ const (
 	// complete and the process exits anyway; the file log already carries
 	// the stderr_dropped count from the shutdown-diag receipt.
 	stderrFlushTimeout = 2 * time.Second
+	homesDrainTimeout  = 2 * time.Second
 )
 
 // shutdown releases resources in reverse construction order with a receipt
@@ -28,8 +29,9 @@ const (
 // only thing it proves is that nobody is reading stderr any more.
 func shutdown(log *slog.Logger, l *homes.Homes, fileSink *diag.FileSinkSlot, stderrSink *diag.AsyncSink, afterHomesClose ...func()) int {
 	code := exitOK
-	for _, closeOwner := range afterHomesClose {
-		closeOwner()
+	homesErr := closeBootHomes(log, l)
+	if homesErr != nil {
+		code = exitFailure
 	}
 	log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "shutdown-diag",
 		"dropped", fileSink.Dropped(), "stderr_dropped", stderrSink.Dropped())
@@ -37,6 +39,12 @@ func shutdown(log *slog.Logger, l *homes.Homes, fileSink *diag.FileSinkSlot, std
 		log.Error("shutdown failed", "effect", "diagnostic_log_may_be_missing_its_tail", "module", "cli", "receipt", true, "stage", "shutdown-diag",
 			"error_type", fmt.Sprintf("%T", err), "error", err.Error())
 		code = exitFailure
+	}
+	// Ownership lasts through the final diagnostic write/flush.
+	if homesErr == nil {
+		for _, closeOwner := range afterHomesClose {
+			closeOwner()
+		}
 	}
 	if code == exitOK {
 		log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "exit", "code", 0)
@@ -63,16 +71,25 @@ func failBoot(ctx context.Context, log *slog.Logger, stage string, err error, l 
 		log.Error("boot failed", "effect", "gormlin_did_not_start", "module", "cli", "receipt", true, "stage", stage,
 			"error_type", fmt.Sprintf("%T", err), "error", err.Error())
 	}
-	for _, closeOwner := range afterHomesClose {
-		closeOwner()
-	}
 	if code != exitOK && !flags.noWindow && !flags.dumpTranscript && stage != "window" && stage != "headless" && ctx.Err() == nil {
-		root, _ := launchRoot(flags) // an unresolved root leaves the Log line out
-		showBootAlert(log, stage, err, root, nil)
+		logPath := ""
+		if fileSink != nil {
+			_, _, _, logPath, _ = fileSink.State()
+		}
+		showBootAlert(log, stage, err, logPath, nil)
+	}
+	homesErr := closeBootHomes(log, l)
+	if homesErr != nil {
+		code = exitFailure
 	}
 	if fileSink != nil {
 		if closeErr := fileSink.Close(); closeErr != nil {
 			code = exitFailure
+		}
+	}
+	if homesErr == nil {
+		for _, closeOwner := range afterHomesClose {
+			closeOwner()
 		}
 	}
 	if stderrSink != nil {
@@ -81,6 +98,24 @@ func failBoot(ctx context.Context, log *slog.Logger, stage string, err error, l 
 		_ = stderrSink.CloseWithin(stderrFlushTimeout)
 	}
 	return code
+}
+
+func closeBootHomes(log *slog.Logger, l *homes.Homes) error {
+	if l == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), homesDrainTimeout)
+	defer cancel()
+	if err := l.CloseWithin(ctx); err != nil {
+		log.Error("jobs authority did not drain", "module", "jobs", "receipt", true, "stage", "homes-close", "error", err.Error(), "effect", "profile ownership retained until process exit")
+		return err
+	}
+	log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "homes-close")
+	return nil
+}
+
+func mayReleaseProfile(h *homes.Homes) bool {
+	return h == nil || h.ProfileReleaseAllowed()
 }
 
 // Expected cancellation must not conceal a cleanup failure joined to it.

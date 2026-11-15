@@ -41,6 +41,10 @@ func (s *Service) handleInteraction(ctx context.Context, c *call, w *waitState, 
 		ToolCallID: c.caller.ToolCallID, TabID: c.prepared.tabID, Origin: c.prepared.origin,
 		Tool: cleanName(c.prepared.tool.tool.Name, maxAuditTool), OpenedAt: now, ExpiresAt: now.Add(interactionWait)}}
 	s.mu.Lock()
+	if s.closing || c.postCtx.Err() != nil {
+		s.mu.Unlock()
+		return failClosing()
+	}
 	c.open = oi
 	s.opens[oi.view.InteractionID] = oi
 	s.mu.Unlock()

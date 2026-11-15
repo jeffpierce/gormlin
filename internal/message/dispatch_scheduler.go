@@ -53,6 +53,7 @@ func (a *Authority) popDispatch() *dispatchJob {
 		return nil
 	}
 	job := a.cmdQueue[0]
+	a.pendingExecutions++
 	a.cmdQueue[0] = nil
 	a.cmdQueue = a.cmdQueue[1:]
 	if a.queuedCount > 0 {
@@ -67,5 +68,6 @@ func (a *Authority) finishDispatchExecution(op *opState) {
 	}
 	a.mu.Lock()
 	op.executionActive = false
+	a.pendingExecutions--
 	a.mu.Unlock()
 }

@@ -8,6 +8,8 @@ export type { ConversationCoordinate };
 export const SchemaContextStatus = "gormlin.context.status.v1";
 
 export interface ContextCheckpointStatus {
+  readonly compatibility: string;
+  readonly compatibility_cause?: string;
   readonly id: string;
   readonly covered_generation: number;
   readonly covered_working_sequence: number;

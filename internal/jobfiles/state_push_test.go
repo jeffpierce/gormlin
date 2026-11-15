@@ -62,7 +62,9 @@ func TestJobWritesReportTheViewsDerivedFromThem(t *testing.T) {
 	if err := s.Archive("c"); err != nil {
 		t.Fatal(err)
 	}
-	if got := log.take(); len(got) != 4 {
-		t.Fatalf("an archive (kind unknown) moved %v, want every derived view", got)
+	// Placement reads the retained envelope before invalidating views, so a
+	// command archive affects the same topics as a command write.
+	if got := log.take(); len(got) != 2 || got[0] != seam.StateTopicJobs || got[1] != seam.StateTopicGlobalWork {
+		t.Fatalf("a command archive moved %v, want jobs and the global work count", got)
 	}
 }

@@ -184,11 +184,30 @@ func (t *responsesText) bindUnidentifiedPart(part *responsesTextPart, value stri
 
 func (t *responsesText) final(ctx context.Context, req seam.DispatchRequest, sink seam.StreamSink, seq *int64,
 	output []responsesOutputItem) error {
+	matched := make(map[string]bool)
+	var terminalText strings.Builder
 	for _, item := range output {
 		if item.Type == "message" {
 			if err := t.itemDone(ctx, req, sink, seq, item, "response.completed_output"); err != nil {
 				return err
 			}
+			for index, part := range item.Content {
+				if part.Type == "output_text" {
+					matched[t.partKey(item.ID, &index)] = true
+					terminalText.WriteString(part.Text)
+				}
+			}
+		}
+	}
+	for key, part := range t.parts {
+		if !matched[key] && (part.streamed.Len() > 0 || part.complete != "") {
+			// Some stopped replies omit message ids. Exact whole-text equality
+			// proves nothing displayed was dropped even without those ids.
+			if terminalText.String() == t.emitted.String() {
+				t.receipt(ctx, "matched_without_item_id", "terminal_text_equals_stream", nil, 0)
+				continue
+			}
+			return rejectResponse("streamed_text_missing", "openai: streamed text part missing from completed response")
 		}
 	}
 	if t.unidentified.Len() > 0 {

@@ -4,6 +4,7 @@ package defaultbrowser
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -40,7 +41,8 @@ func desktopHasSettingsMethod(entry string) bool {
 }
 
 // chooseTool returns the declared desktop (as written, "" when unset) and the
-// one tool this process will use for the default browser.
+// tool this process uses to change the default browser. Both MIME scheme
+// associations are corroborated separately when reading.
 func chooseTool() (desktop, tool string) {
 	desktop = os.Getenv("XDG_CURRENT_DESKTOP")
 	for _, entry := range strings.Split(desktop, ":") {
@@ -52,10 +54,31 @@ func chooseTool() (desktop, tool string) {
 }
 
 func readVia(ctx context.Context, tool string) (string, error) {
+	var desktopChoice string
 	if tool == toolSettings {
-		return run(ctx, toolSettings, "get", "default-web-browser")
+		var err error
+		desktopChoice, err = run(ctx, toolSettings, "get", "default-web-browser")
+		if err != nil {
+			return "", err
+		}
 	}
-	return run(ctx, toolMime, "query", "default", "x-scheme-handler/https")
+	// Check both actual scheme associations even when the desktop's generic
+	// browser preference reports us. This is corroboration, not a failure fallback.
+	handlers := make([]string, 2)
+	for i, scheme := range []string{"http", "https"} {
+		value, err := run(ctx, toolMime, "query", "default", "x-scheme-handler/"+scheme)
+		if err != nil {
+			return "", fmt.Errorf("read %s association: %w", scheme, err)
+		}
+		if value == "" {
+			return "", fmt.Errorf("no %s handler reported", scheme)
+		}
+		handlers[i] = value
+	}
+	if handlers[0] != handlers[1] || (tool == toolSettings && desktopChoice != handlers[1]) {
+		return "", fmt.Errorf("split browser associations: http=%q, https=%q, desktop=%q; make Gormlin default to repair them", handlers[0], handlers[1], desktopChoice)
+	}
+	return handlers[1], nil
 }
 
 func setVia(ctx context.Context, tool string) error {

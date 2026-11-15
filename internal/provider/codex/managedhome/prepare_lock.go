@@ -10,7 +10,8 @@ import (
 )
 
 // Coordinate metadata moves with every v1/v2 prepare and lease acquisition.
-// It is held only until the actual home lock is acquired, never for a process.
+// It is held through final home validation and durable lease capture, but
+// never retained for a process. The selected home lock then owns that lifetime.
 func (m *Manager) lockPreparation(ctx context.Context, affinity seam.NativeHomeAffinity) (io.Closer, error) {
 	current, err := seam.NewCodexAccountHomeAffinity(affinity.AccountID)
 	if err != nil {

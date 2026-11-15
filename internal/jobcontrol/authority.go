@@ -30,6 +30,7 @@ type Options struct {
 type Authority struct {
 	Options
 	admitMu   sync.RWMutex // Admissions share; shutdown takes the exclusive barrier.
+	recoverMu sync.Mutex   // Serializes recovery; never acquired by launch/control.
 	mu        sync.Mutex   // Protects only in-memory map publication.
 	live      map[seam.JobTarget]*execution
 	wg        sync.WaitGroup
@@ -43,17 +44,29 @@ type Authority struct {
 }
 
 type execution struct {
-	job             seam.JobRecord
-	process         seam.JobProcess
-	capture         seam.JobOutputCapture
-	launchCancel    context.CancelFunc
-	ready, done     chan struct{}
-	transferred     chan struct{}
-	transferOnce    sync.Once
-	readyOnce       sync.Once
-	shutdown        atomic.Bool
-	processComplete atomic.Bool
-	holdRelease     atomic.Bool
+	job                      seam.JobRecord
+	process                  seam.JobProcess
+	capture                  seam.JobOutputCapture
+	outputPending            bool
+	outputAwaitingQuiescence bool
+	cleanupEvidencePending   bool
+	cleanupCloseErr          error // original close failure, retained with the owner
+	terminationEvidenceMu    sync.Mutex
+	terminationUnconfirmed   map[seam.OpaqueID]error // bounded by admitted actions
+	launchCancel             context.CancelFunc
+	ready, done              chan struct{}
+	transferred              chan struct{}
+	transferOnce             sync.Once
+	readyOnce                sync.Once
+	shutdown                 atomic.Bool
+	processComplete          atomic.Bool
+	holdRelease              atomic.Bool
+	closeFailed              atomic.Bool
+	cleanupUnobservable      atomic.Bool
+	externalUnconfirmed      atomic.Bool
+	resources                seam.JobProcessSpec
+	releaseOnce              sync.Once
+	pendingSettlement        *seam.JobSettlement
 }
 
 func New(options Options) (*Authority, error) {

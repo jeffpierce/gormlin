@@ -20,7 +20,8 @@ type discordPin struct {
 	UpdatedAt   string
 	// Resend marks a notice whose create was in flight when the last process
 	// ended: it is sent again with its nonce.
-	Resend bool
+	Resend          bool
+	ReplayUncertain bool
 }
 
 type discordAttempt struct {
@@ -127,7 +128,11 @@ func (s *Store) DiscordNotificationCanAttempt(ctx context.Context, eventID strin
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	pin, ok := s.discord[eventID]
-	if !ok || pin.State != "pending" {
+	if !ok {
+		// Destination resolution may have failed before a pin existed.
+		return true
+	}
+	if pin.State != "pending" || pin.ReplayUncertain {
 		return false
 	}
 	return pin.NextAttempt.IsZero() || !time.Now().UTC().Before(pin.NextAttempt)

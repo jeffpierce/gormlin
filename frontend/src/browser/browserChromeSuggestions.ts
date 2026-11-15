@@ -52,8 +52,19 @@ export function buildSuggestions(input: SuggestionInput): readonly BrowserOneFie
     const commands: [string, string, string][] = nativeLoading ? [['Stop loading', 'stop loading', 'Stops loading this page']] : [['Reload page', 'reload page', chordText('R')]];
     commands.push(['Go home', 'go home', 'Opens your home page'], ['Open new tab', 'open new tab', chordText('T')], ['New secure tab', 'new secure tab', chordText('Shift+N')], ['Reopen closed tab', 'reopen closed tab', chordText('Shift+T')]);
     const pinned = state.tabs.find((tab) => tab.id === state.active_tab_id)?.pinned === true;
-    if (state.active_tab_id) commands.push(pinned ? ['Unpin current tab', 'pin current tab', 'Gives this tab its close button back'] : ['Pin current tab', 'pin current tab', 'A pinned tab has no close button']);
-    rows.push(...commands.filter(([label, value]) => forcedCommand ? explicitCommand === '' || `${label} ${value}`.toLowerCase().includes(explicitCommand.toLowerCase()) : `${label} ${value}`.toLowerCase().includes(typed.toLowerCase())).map(([label, value, detail]) => ({ id: `command:${value}`, label, detail,
+    const query = (forcedCommand ? explicitCommand : typed).trim().toLowerCase();
+    const queryVerb = query.split(/\s+/, 1)[0];
+    if (state.active_tab_id && (queryVerb === 'pin' || queryVerb === 'unpin')) {
+      commands.push(['Pin current tab', 'pin current tab', pinned ? 'Keeps this tab pinned' : 'A pinned tab has no close button'],
+        ['Unpin current tab', 'unpin current tab', pinned ? 'Gives this tab its close button back' : 'Keeps this tab unpinned']);
+    } else if (state.active_tab_id) {
+      commands.push(pinned ? ['Unpin current tab', 'unpin current tab', 'Gives this tab its close button back'] : ['Pin current tab', 'pin current tab', 'A pinned tab has no close button']);
+    }
+    rows.push(...commands.filter(([label, value]) => {
+      const valueVerb = value.split(/\s+/, 1)[0];
+      if ((queryVerb === 'pin' || queryVerb === 'unpin') && (valueVerb === 'pin' || valueVerb === 'unpin') && valueVerb !== queryVerb) return false;
+      return forcedCommand ? explicitCommand === '' || `${label} ${value}`.toLowerCase().includes(explicitCommand.toLowerCase()) : `${label} ${value}`.toLowerCase().includes(typed.toLowerCase());
+    }).map(([label, value, detail]) => ({ id: `command:${value}`, label, detail,
         group: 'COMMAND' as const, kind: 'command' as const, value })));
     return rows.slice(0, 12);
 }

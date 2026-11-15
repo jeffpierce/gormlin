@@ -51,60 +51,6 @@ func similarityNormalizeFreshness(in seam.PalaceSimilarityFreshness) seam.Palace
 	return seam.PalaceSimilarityFreshnessStamped
 }
 
-// ensureFreshness applies the seam's pull-based freshness rule exactly once
-// per served read: compare the built stamp against CurrentGeneration; a
-// mismatch marks the built state Stale; freshness=current then rebuilds (or
-// refuses) before serving, while freshness=stamped serves the (possibly
-// stale) built answer and names it honestly.
-//
-// A COHORT OR CONFIG CHANGE IS A DISCARD, NEVER A STALE-AS-READY.
-// The Generation comparison above only covers the snapshot BYTES. BuiltUnder is
-// the other half: "the configuration they were read with: the cohort a dense arm
-// scanned and the config revision its knobs came from... a cohort or config
-// change is a discard and a rebuild, never a stale-as-ready: that state was
-// computed under inputs that no longer exist" (projection.go's BuiltUnder).
-//
-// That distinction is what makes `palace.similarity` safe to make live. A stale
-// GENERATION is derived state that was correct for older bytes, so a
-// freshness=stamped read may serve it and name the Generation it is true of. A
-// changed POLICY is different in kind: every score, every rank, every margin and
-// the whole retained set were produced by a threshold and a top-K that are no
-// longer the configured ones, and there is no revision on the wire a consumer
-// could read those numbers as true of. Serving them at any freshness would be
-// asserting an unobserved state, so this path DISCARDS the built state outright:
-// a stamped read then honestly reports `empty` rather than a policy nobody
-// selected, and a current read rebuilds.
-//
-// The same reasoning covers the cohort. A built state scanned under a superseded
-// embedding model is not "older neighbors"; it is neighbors of vectors the
-// current cohort would never have scored together.
-func (s *SimilarityService) ensureFreshness(ctx context.Context, database string, freshness seam.PalaceSimilarityFreshness) error {
-	if s.store == nil {
-		return projectionUnavailable("The Palace similarity service has no store.", CauseProjectionUnavailable)
-	}
-	current, err := s.store.CurrentGeneration(ctx, database)
-	if err != nil {
-		return err
-	}
-	if s.projection.builtUnderChanged(ctx, database) {
-		s.projection.Discard(database)
-	}
-	built, state, _ := s.projection.Stamp(database)
-	stale := state == ProjectionEmpty || built.Digest != current.Digest
-	if stale && state == ProjectionReady {
-		s.projection.markStale(database)
-	}
-	if freshness != seam.PalaceSimilarityFreshnessCurrent || !stale {
-		return nil
-	}
-	view, err := s.store.AcquireView(ctx, database)
-	if err != nil {
-		return err
-	}
-	defer view.Release()
-	return s.projection.Rebuild(ctx, view)
-}
-
 func similarityWireGeneration(g Generation) seam.PalaceSimilarityGeneration {
 	return seam.PalaceSimilarityGeneration{Sequence: g.Sequence, Digest: g.Digest, GraphRevision: g.GraphRevision}
 }
@@ -123,18 +69,82 @@ func (s *SimilarityService) SimilarityNeighbors(ctx context.Context, in seam.Pal
 		return seam.PalaceSimilarityNeighborsReply{}, err
 	}
 	freshness := similarityNormalizeFreshness(in.Freshness)
-	if err := s.ensureFreshness(ctx, in.Database, freshness); err != nil {
-		return seam.PalaceSimilarityNeighborsReply{}, err
+	var all []SimilarityRecord
+	var stamp similarityReadStamp
+	var coverage *seam.PalaceScopedIndexCoverageReply
+	var finishRead func()
+	unlimited := SimilarityQueryOptions{IncludeArchived: in.IncludeArchived, MinScore: in.MinScore, ReciprocalOnly: in.ReciprocalOnly}
+	for {
+		selected, ok, err := s.selectForRead(ctx, in.Database, freshness)
+		if err != nil {
+			return seam.PalaceSimilarityNeighborsReply{}, err
+		}
+		if !ok {
+			return seam.PalaceSimilarityNeighborsReply{Database: in.Database, State: string(ProjectionEmpty)}, nil
+		}
+		all, _, coverage, finishRead, ok, err = s.projection.readSelected(ctx, in.Database, selected, in.MemoryID, unlimited)
+		if err != nil {
+			return seam.PalaceSimilarityNeighborsReply{}, err
+		}
+		if !ok {
+			finishRead()
+			continue
+		}
+		if selected.onDemand {
+			view, err := s.store.AcquireView(ctx, in.Database)
+			if err != nil {
+				finishRead()
+				return seam.PalaceSimilarityNeighborsReply{}, err
+			}
+			held := view.Generation()
+			if held.Database != selected.stamp.generation.Database || held.Digest != selected.stamp.generation.Digest {
+				view.Release()
+				finishRead()
+				// The old neighborhood was too large to retain and the Store
+				// cannot reacquire its view. Rebuild against the current view;
+				// the returned stamp must name that new generation.
+				freshness = seam.PalaceSimilarityFreshnessCurrent
+				continue
+			}
+			var flags map[int64]bool
+			all, flags, err = similarityScanSource(ctx, view, selected.stamp.builtUnder.Cohort, selected.stamp.policy, in.MemoryID)
+			view.Release()
+			if err != nil {
+				finishRead()
+				return seam.PalaceSimilarityNeighborsReply{}, err
+			}
+			all = similarityVisibleRecords(in.MemoryID, all, flags, unlimited)
+			current, stillSelected := s.projection.selectBuilt(in.Database)
+			if !stillSelected || current.identity != selected.identity {
+				finishRead()
+				continue
+			}
+			if freshness == seam.PalaceSimilarityFreshnessCurrent {
+				if err = s.projection.checkGeneration(ctx, in.Database, held); similarityIsStale(err) {
+					finishRead()
+					continue
+				} else if err != nil {
+					finishRead()
+					return seam.PalaceSimilarityNeighborsReply{}, err
+				}
+			}
+		}
+		selected, ok, err = s.confirmSelection(ctx, in.Database, selected, freshness)
+		if err != nil {
+			finishRead()
+			return seam.PalaceSimilarityNeighborsReply{}, err
+		}
+		if !ok {
+			finishRead()
+			continue
+		}
+		stamp = selected.stamp
+		break
 	}
 
 	limit := in.Limit
 	if limit <= 0 {
 		limit = 20
-	}
-	unlimited := SimilarityQueryOptions{IncludeArchived: in.IncludeArchived, MinScore: in.MinScore, ReciprocalOnly: in.ReciprocalOnly}
-	all, stamp, ok := s.projection.readNeighborhood(in.Database, in.MemoryID, unlimited)
-	if !ok {
-		return seam.PalaceSimilarityNeighborsReply{Database: in.Database, State: string(ProjectionEmpty)}, nil
 	}
 	total := len(all)
 	page := all
@@ -146,7 +156,7 @@ func (s *SimilarityService) SimilarityNeighbors(ctx context.Context, in seam.Pal
 	for _, record := range page {
 		wire = append(wire, seam.PalaceSimilarityRecord{TargetID: record.Target, Score: record.Score, Rank: record.Rank, Reciprocal: record.Reciprocal, Margin: record.Margin})
 	}
-	return seam.PalaceSimilarityNeighborsReply{
+	reply := seam.PalaceSimilarityNeighborsReply{
 		Database:       in.Database,
 		Generation:     similarityWireGeneration(stamp.generation),
 		Cohort:         similarityWireCohort(stamp.builtUnder.Cohort),
@@ -157,7 +167,10 @@ func (s *SimilarityService) SimilarityNeighbors(ctx context.Context, in seam.Pal
 		Records:        wire,
 		Total:          total,
 		Returned:       len(wire),
-	}, nil
+	}
+	similarityApplyCoverage(&reply, coverage)
+	finishRead()
+	return reply, nil
 }
 
 // SimilarityStats implements seam.PalaceSimilarityService.
@@ -166,13 +179,34 @@ func (s *SimilarityService) SimilarityStats(ctx context.Context, in seam.PalaceS
 		return seam.PalaceSimilarityStatsReply{}, projectionRefused("A Palace similarity stats request must name a database.", "projection_database_invalid")
 	}
 	freshness := similarityNormalizeFreshness(in.Freshness)
-	if err := s.ensureFreshness(ctx, in.Database, freshness); err != nil {
-		return seam.PalaceSimilarityStatsReply{}, err
-	}
-
-	stats, stamp, ok := s.projection.readStats(in.Database)
-	if !ok {
-		return seam.PalaceSimilarityStatsReply{Database: in.Database, State: string(ProjectionEmpty)}, nil
+	var stats SimilarityStats
+	var stamp similarityReadStamp
+	for {
+		selected, ok, err := s.selectForRead(ctx, in.Database, freshness)
+		if err != nil {
+			return seam.PalaceSimilarityStatsReply{}, err
+		}
+		if !ok {
+			return seam.PalaceSimilarityStatsReply{Database: in.Database, State: string(ProjectionEmpty)}, nil
+		}
+		var finish func()
+		_, stats, _, finish, ok, err = s.projection.readSelected(ctx, in.Database, selected, 0, SimilarityQueryOptions{})
+		finish()
+		if err != nil {
+			return seam.PalaceSimilarityStatsReply{}, err
+		}
+		if !ok {
+			continue
+		}
+		selected, ok, err = s.confirmSelection(ctx, in.Database, selected, freshness)
+		if err != nil {
+			return seam.PalaceSimilarityStatsReply{}, err
+		}
+		if !ok {
+			continue
+		}
+		stamp = selected.stamp
+		break
 	}
 	return seam.PalaceSimilarityStatsReply{
 		Database:       in.Database,

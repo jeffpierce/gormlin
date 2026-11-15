@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/jobprocess"
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -22,51 +22,109 @@ func (e *Error) Error() string {
 }
 
 type operation struct {
-	id, model, endpoint string
-	pullModel           string
-	kind, stage         string
-	bindingID           string
-	revision            uint64
-	ctx                 context.Context
-	cancel              context.CancelFunc
-	seq                 uint64
-	cancelRequested     bool
-	lastProgress        time.Time
-	view                seam.LocalModelOperation
-	process             seam.JobProcess
-	done                chan struct{}
+	stateScope                                                            *stateScopeLease
+	stateAdmissionActive                                                  bool
+	stateUsers, setupCancelPending                                        int
+	cleanupProducers, launchProducers                                     int
+	setupAggregateFence                                                   *setupAggregateFence
+	pullWorkerFinished                                                    bool
+	pullCancelRefs                                                        int
+	pullScopeReleased                                                     bool
+	settledProcesses                                                      map[seam.JobProcess]seam.JobProcessExit
+	setupResources                                                        []setupResource
+	setupResourceRevision, setupResourcePersisted, setupAggregateRevision uint64
+	setupAggregateDirty                                                   bool
+	processResources                                                      map[seam.JobProcess]string
+	principalID                                                           seam.OpaqueID
+	setupJobID                                                            string
+	setupLease                                                            *setupOwnerLease
+	effectPhase                                                           string
+	effectState                                                           string
+	effectAdmitted                                                        bool
+	setupPersistError                                                     bool
+	setupStatusPreparations                                               int
+	setupWorkerPanicked                                                   bool
+	setupStatusAttempt                                                    *setupStatusAttempt
+	setupReconciling                                                      bool
+	setupReconciledView                                                   *seam.LocalModelOperation
+	setupAdmissionEnvelope                                                *jobfiles.Job
+	setupAdmissionPin                                                     *setupPinnedAttempt
+	setupAdmissionRelease                                                 *jobfiles.FinalizationRelease
+	cleanupPreviousCause                                                  string
+	id, model, endpoint                                                   string
+	pullModel                                                             string
+	kind, stage                                                           string
+	bindingID                                                             string
+	consent                                                               seam.LocalModelSetupConsent
+	revision                                                              uint64
+	ctx                                                                   context.Context
+	cancel                                                                context.CancelFunc
+	seq                                                                   uint64
+	cancelRequested                                                       bool
+	lastProgress                                                          time.Time
+	view                                                                  seam.LocalModelOperation
+	process                                                               seam.JobProcess
+	done                                                                  chan struct{}
 }
 
 type Manager struct {
-	ctx                 context.Context
-	stop                context.CancelFunc
-	readConfig          seam.LocalModelConfig
-	readEmbeddingConfig seam.LocalModelEmbeddingConfig
-	targetReader        seam.LocalModelTargetReader
-	installer           platformInstaller
-	processLauncher     seam.JobProcessLauncher
-	log                 *slog.Logger
-	client              *http.Client
-	downloadClient      *http.Client
-	mu                  sync.Mutex
-	seq                 uint64
-	ops                 map[string]*operation
-	ownedProcesses      map[seam.JobProcess]struct{}
-	closed              bool
-	wg                  sync.WaitGroup
-	sink                atomic.Pointer[stateSinkBox]
+	ctx                        context.Context
+	stop                       context.CancelFunc
+	readConfig                 seam.LocalModelConfig
+	readEmbeddingConfig        seam.LocalModelEmbeddingConfig
+	targetReader               seam.LocalModelTargetReader
+	installer                  platformInstaller
+	processLauncher            seam.JobProcessLauncher
+	log                        *slog.Logger
+	client                     *http.Client
+	downloadClient             *http.Client
+	mu                         sync.Mutex
+	setupMu                    sync.Mutex
+	setupJobs                  *jobfiles.Store
+	setupAdmission             bool
+	setupStartWorker           bool
+	setupReadWorker            bool
+	setupListWorker            bool
+	setupCancelWorker          bool
+	setupRetryWorker           *setupRetryInvocation
+	setupAcknowledgeWorker     bool
+	setupProcessRecoveryWorker bool
+	setupCleanupCheck          *ownedCleanupCheck
+	setupAdmissionJob          string
+	setupPinRelease            *setupPinRelease
+	setupReleaseWatcher        *setupReleaseWatcher
+	setupReleaseReconciling    int
+	setupAuxHandoffs           map[*jobfiles.FinalizationRelease]struct{}
+	setupLifecycleReady        bool
+	setupRecoveries            map[string]bool
+	setupColdAttempts          map[string]*setupColdAttempt
+	setupRecoverProcess        func(context.Context, seam.HostProcessIdentity) (bool, error)
+	seq                        uint64
+	ops                        map[string]*operation
+	ownedProcesses             map[seam.JobProcess]struct{}
+	pendingProcesses           map[seam.JobProcess]struct{}
+	cleanupAttempts            map[seam.JobProcess]*ownedCleanupAttempt
+	launches                   map[*ownedLaunch]struct{}
+	processOperations          map[seam.JobProcess]*operation
+	retainedPaths              map[string]*operation
+	pathCleanup                map[string]func() error
+	pathAttempts               map[string]*retainedPathAttempt
+	retainedPathLocks          map[string]*retainedPathLocker
+	setupStageHandles          map[string]setupStageHandle
+	closed                     bool
+	wg                         sync.WaitGroup
+	wgDone                     chan struct{}
+	wgWaitStarted              bool
+	stateDeliveryOnce          sync.Once
+	stateDelivery              *stateNotifier
+	stateProducersFinished     bool
+	setupProjectionEpoch       atomic.Uint64
+	setupProjectionOnce        sync.Once
+	setupProjectionID          string
 }
 
 func New(parent context.Context, readConfig seam.LocalModelConfig, log *slog.Logger) *Manager {
-	if log == nil {
-		log = slog.Default()
-	}
-	ctx, stop := context.WithCancel(parent)
-	return &Manager{ctx: ctx, stop: stop, readConfig: readConfig, log: log,
-		client:         &http.Client{Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-		downloadClient: &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment}},
-		installer:      newPlatformInstaller(), processLauncher: jobprocess.NewWithLogger(log),
-		ops: make(map[string]*operation), ownedProcesses: make(map[seam.JobProcess]struct{})}
+	return newManager(parent, readConfig, log, nil, nil)
 }
 
 func (m *Manager) SetTargetReader(reader seam.LocalModelTargetReader) { m.targetReader = reader }
@@ -88,8 +146,12 @@ func (m *Manager) Read(ctx context.Context, operationID, bindingID string) (seam
 	}
 	m.mu.Lock()
 	operation := m.ops[operationID]
+	setupOperation := operation != nil && operation.kind == "embedding_setup"
 	wrongTarget := operation != nil && operation.bindingID != bindingID
 	m.mu.Unlock()
+	if setupOperation {
+		return seam.LocalModelSnapshot{}, &Error{Cause: "operation_not_found", Message: "The local model operation is unavailable."}
+	}
 	if wrongTarget {
 		return seam.LocalModelSnapshot{}, &Error{Cause: "target_mismatch", Message: "The requested model binding does not match the retained operation."}
 	}
@@ -111,7 +173,7 @@ func (m *Manager) StartPull(ctx context.Context, commandID string, model, bindin
 	if bindingID != "" {
 		pullModel = model
 	}
-	if replay, err, ok := m.replay(ctx, commandID, bindingID); ok {
+	if replay, err, ok := m.replay(ctx, commandID, model, bindingID); ok {
 		return replay, err
 	}
 	revision, endpoint, targetModel, err := m.target(ctx, bindingID)
@@ -124,9 +186,23 @@ func (m *Manager) StartPull(ctx context.Context, commandID string, model, bindin
 	if _, err := endpointURL(endpoint, "/api/tags"); err != nil {
 		return seam.LocalModelSnapshot{}, &Error{Cause: "invalid_endpoint", Message: "The configured local model endpoint is invalid."}
 	}
+	scope, err := m.ensureStateDelivery().TryReserve(commandID)
+	if err != nil {
+		return seam.LocalModelSnapshot{}, stateDeliveryAdmissionError()
+	}
+	retainScope := false
+	defer func() {
+		if !retainScope {
+			scope.Release()
+		}
+	}()
 	m.mu.Lock()
 	if existing := m.ops[commandID]; existing != nil {
+		matches := samePullRequest(existing, model, bindingID)
 		m.mu.Unlock()
+		if !matches {
+			return seam.LocalModelSnapshot{}, pullCommandConflict()
+		}
 		return m.Read(ctx, commandID, bindingID)
 	}
 	if m.closed {
@@ -135,9 +211,10 @@ func (m *Manager) StartPull(ctx context.Context, commandID string, model, bindin
 	}
 	opCtx, cancel := context.WithCancel(m.ctx)
 	m.seq++
-	op := &operation{id: commandID, model: model, pullModel: pullModel, endpoint: endpoint, revision: revision, kind: "pull", stage: "pull", bindingID: bindingID, ctx: opCtx, cancel: cancel, seq: m.seq, done: make(chan struct{}),
+	op := &operation{stateScope: scope, id: commandID, model: model, pullModel: pullModel, endpoint: endpoint, revision: revision, kind: "pull", stage: "pull", bindingID: bindingID, ctx: opCtx, cancel: cancel, seq: m.seq, done: make(chan struct{}),
 		view: seam.LocalModelOperation{OperationID: commandID, Kind: "pull", Stage: "pull", ModelBindingID: bindingID, Model: model, Status: "queued", Endpoint: endpoint, ConfigRevision: revision, ObservedAt: now()}}
 	m.ops[commandID] = op
+	retainScope = true
 	m.wg.Add(1)
 	m.mu.Unlock()
 	m.log.Info("onboarding local model pull accepted", "operation_id", commandID, "model", model, "endpoint", endpoint, "config_revision", revision, "receipt", true)
@@ -145,86 +222,11 @@ func (m *Manager) StartPull(ctx context.Context, commandID string, model, bindin
 	return m.snapshot(revision, endpoint, op), nil
 }
 
-func (m *Manager) replay(ctx context.Context, commandID string, bindingID string) (seam.LocalModelSnapshot, error, bool) {
-	m.mu.Lock()
-	existing := m.ops[commandID]
-	if existing == nil {
-		m.mu.Unlock()
-		return seam.LocalModelSnapshot{}, nil, false
-	}
-	m.mu.Unlock()
-	snapshot, err := m.Read(ctx, commandID, bindingID)
-	return snapshot, err, true
-}
-
-func (m *Manager) Cancel(ctx context.Context, operationID string) (seam.LocalModelSnapshot, error) {
-	if invalidToken(operationID, 128) {
-		return seam.LocalModelSnapshot{}, &Error{Cause: "invalid_request", Message: "Cancel requires an operation id."}
-	}
-	m.mu.Lock()
-	op := m.ops[operationID]
-	if op == nil {
-		m.mu.Unlock()
-		return seam.LocalModelSnapshot{}, &Error{Cause: "operation_not_found", Message: "The local model operation is unknown to this host."}
-	}
-	bindingID := op.bindingID
-	setup := op.kind == "embedding_setup"
-	active := op.view.Status != "succeeded" && op.view.Status != "failed" && op.view.Status != "cancelled"
-	var process seam.JobProcess
-	if active {
-		process = op.process
-		op.cancelRequested = true
-		op.view.Cause, op.view.ObservedAt = "cancel_requested", now()
-		m.changed(op.id)
-		op.cancel()
-	}
-	m.mu.Unlock()
-	if process != nil {
-		terminateOwned(process)
-	}
-	m.log.Info("onboarding local model operation cancellation requested", "operation_id", operationID, "receipt", true)
-	if setup {
-		return m.ReadSetup(ctx, operationID)
-	}
-	targetRevision, targetEndpoint, _, targetErr := m.target(ctx, bindingID)
-	if targetErr != nil {
-		return m.targetUnavailable(operationID), nil
-	}
-	return m.readInventory(ctx, operationID, localTarget{bindingID: bindingID, revision: targetRevision, endpoint: targetEndpoint})
-}
-
-func (m *Manager) Close() {
-	m.mu.Lock()
-	if m.closed {
-		m.mu.Unlock()
-		return
-	}
-	m.closed = true
-	processes := make([]seam.JobProcess, 0, len(m.ops))
-	for _, op := range m.ops {
-		if op.view.Status == "queued" || op.view.Status == "running" {
-			op.cancelRequested = true
-			op.cancel()
-			if op.process != nil {
-				processes = append(processes, op.process)
-			}
-		}
-	}
-	for process := range m.ownedProcesses {
-		processes = append(processes, process)
-	}
-	m.mu.Unlock()
-	m.stop()
-	for _, process := range processes {
-		terminateOwned(process)
-	}
-	m.wg.Wait()
-}
-
 func (m *Manager) run(op *operation) {
 	defer m.wg.Done()
 	defer close(op.done)
 	defer op.cancel()
+	defer m.finishPullWorker(op)
 	m.setStatus(op, "running", "")
 	if _, err := m.tags(op.ctx, op.endpoint); err != nil {
 		m.interruptedOrFailed(op, err)
@@ -247,14 +249,25 @@ func (m *Manager) run(op *operation) {
 		if matchesPulledModel(op, model.ID) && model.Digest != "" && model.RemoteModel == "" && model.RemoteHost == "" {
 			m.mu.Lock()
 			completed := op.view.Status != "cancelled" && !op.cancelRequested
+			changed := false
 			if completed {
 				op.view.Status, op.view.Digest, op.view.ObservedAt = "succeeded", model.Digest, now()
-				m.changed(op.id)
+				changed = true
 			} else if op.view.Status != "cancelled" {
-				op.view.Status, op.view.Cause, op.view.ObservedAt = "cancelled", "cancel_requested", now()
-				m.changed(op.id)
+				cause := "cancel_requested"
+				if op.view.Cause == "process_cleanup_unconfirmed" {
+					cause = op.view.Cause
+				}
+				op.view.Status, op.view.Cause, op.view.ObservedAt = "cancelled", cause, now()
+				changed = true
+			}
+			if changed {
+				m.bumpSetupProjection()
 			}
 			m.mu.Unlock()
+			if changed {
+				m.changedOperation(op)
+			}
 			if completed {
 				m.log.Info("onboarding local model pull completed", "operation_id", op.id, "model", op.model, "digest", model.Digest, "receipt", true)
 			}

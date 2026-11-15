@@ -14,7 +14,7 @@ export interface ChildResultNavigationRequest {
 export interface ChildResultClient {
   readonly readChildResultObservation: (resultId: string) => Promise<ChildResultObservation>;
   readonly readChildResultNavigation: (request: ChildResultNavigationRequest) => Promise<ChildResultNavigation>;
-  readonly readChildResultCaptureRefusals: (parentConversationId: string, afterSequence?: number, limit?: number) => Promise<ChildResultCaptureRefusalPage>;
+  readonly readChildResultCaptureRefusals: (parentConversationId: string, afterSequence?: number, limit?: number, cursorEpoch?: string) => Promise<ChildResultCaptureRefusalPage & { readonly cursor_epoch: string }>;
   readonly readChildResultLabel: (resultId: string) => Promise<ChildResultLabel>;
 }
 
@@ -27,8 +27,8 @@ export function childResultRequests(request: Request): ChildResultClient {
       await request('query', ChildResultObservationSchema, { result_id: resultId }, [ChildResultObservationSchema]) as ChildResultObservation,
     readChildResultNavigation: async (payload) =>
       await request('query', ChildResultNavigationSchema, { result_id: payload.result_id, parent_conversation_id: payload.parent_conversation_id, parent_message_id: payload.parent_message_id }, [ChildResultNavigationSchema]) as ChildResultNavigation,
-    readChildResultCaptureRefusals: async (parentConversationId, afterSequence = 0, limit = 100) =>
-      await request('query', ChildResultCaptureRefusalSchema, { parent_conversation_id: parentConversationId, after_sequence: afterSequence, limit }, [ChildResultCaptureRefusalSchema]) as ChildResultCaptureRefusalPage,
+    readChildResultCaptureRefusals: async (parentConversationId, afterSequence = 0, limit = 100, cursorEpoch = '') =>
+      await request('query', ChildResultCaptureRefusalSchema, { parent_conversation_id: parentConversationId, after_sequence: afterSequence, limit, ...(cursorEpoch ? { cursor_epoch: cursorEpoch } : {}) }, [ChildResultCaptureRefusalSchema]) as ChildResultCaptureRefusalPage & { readonly cursor_epoch: string },
     readChildResultLabel: readLabel,
   };
 }

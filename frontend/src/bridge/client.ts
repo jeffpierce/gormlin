@@ -1,6 +1,9 @@
+import { withOperationCleanup } from './operationCleanup';
 import { OnboardingAPIKeySchema, ProviderRouteEnrollmentSchema } from './generated/providers.gen';
 import { createTransport, type FlatEnvelope, type Transport } from './transport';
 import { readReady } from './clientReady';
+import { createReadySubscriptions, freezeReadyIdentity } from './clientReadySubscription';
+import type { HostReadyIdentity } from './clientReadySubscription';
 import { createReadAdmission, isPollingRead } from './readAdmission';
 import { createReadAdmissionDiagnostics } from './readAdmissionDiagnostics';
 import { createUnparsedReporter } from './unparsedReport';
@@ -20,6 +23,7 @@ export type { FlatEnvelope, Transport, OperationHandle, OperationTracker, Schema
 export type HostClient = ReturnType<typeof composeClientRequests> & {
   ready(): Promise<HostReady>;
   lastReady(): HostReady | null;
+  subscribeHostReady(listener: (ready: HostReadyIdentity) => void): () => void;
   hostState(): 'host' | 'no-host';
   send(input: SendInput): Promise<{ accepted: Accepted; handle: OperationHandle }>;
   cancel(operation_id: string, scope?: ConversationScope): Promise<CancelReply>;
@@ -36,6 +40,7 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
   const timeoutMs = options.timeoutMs ?? 10_000;
   const transport = options.transport ?? createTransport();
   const tracker = options.tracker ?? createOperationTracker();
+  const readySubscriptions = createReadySubscriptions();
   let readyState: HostReady | null = null;
   let coordinates: Pick<HostReady, 'standing_agent_id' | 'conversation_id' | 'conversation_head_id' | 'conversation_generation'> | null = null;
   let readyPromise: Promise<HostReady> | null = null;
@@ -70,8 +75,8 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
       if (!sent.ok) { pending.delete(correlation_id); clearTimeout(timer); reject(noHost(schema_version, correlation_id)); }
     });
   };
-  const request: ClientRequest = (kind, schema_version, payload, schemas, deadlineMs = timeoutMs): Promise<unknown> => { let correlation_id: string;
-    try { correlation_id = mintId(); } catch (cause: unknown) { return Promise.reject(cause); } const polling = isPollingRead(kind, schema_version, payload); if (!polling && hostState() === 'no-host') return Promise.reject(noHost(schema_version));
+  const request: ClientRequest = (kind, schema_version, payload, schemas, deadlineMs = timeoutMs, observeCorrelation): Promise<unknown> => { let correlation_id: string;
+    try { correlation_id = mintId(); observeCorrelation?.(correlation_id); } catch (cause: unknown) { return Promise.reject(cause); } const polling = isPollingRead(kind, schema_version, payload); if (!polling && hostState() === 'no-host') return Promise.reject(noHost(schema_version, correlation_id));
     if (polling) return readAdmission.submit({ schema: schema_version, correlation_id, deadline: Date.now() + deadlineMs,
       canDispatch: () => hostState() === 'no-host' ? 'unavailable' : directReads.size > 0 ? 'waiting' : 'ready', dispatch: (remaining) => requestNow(kind, schema_version, payload, schemas, remaining, correlation_id) });
     if (kind !== 'query') return requestNow(kind, schema_version, payload, schemas, deadlineMs, correlation_id);
@@ -141,11 +146,14 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
       return;
     }
     if (inbound.schema_version === Schema.HostReady) {
-      const ready = readReady(inbound.payload);
-      if (!ready) { console.warn('bridge.client.malformed_ready', inbound.payload); return; }
+      const parsedReady = readReady(inbound.payload);
+      if (!parsedReady) { console.warn('bridge.client.malformed_ready', inbound.payload); return; }
+      const ready = freezeReadyIdentity(parsedReady);
       readyState = ready; observeCoordinates(ready);
-      if (resolveReady) resolveReady(ready);
+      const resolve = resolveReady;
       resolveReady = null; readyPromise = null;
+      readySubscriptions.publish(ready);
+      resolve?.(readyState ?? ready);
       return;
     }
     if (inbound.kind === 'event') {
@@ -213,6 +221,7 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
       created_at: new Date().toISOString(), config_revision: input.config_revision ?? input.route_model?.configuration_revision ?? null, actor: 'operator', redaction: { secrets_excluded: true, bodies_excluded: true },
       standing_agent_id: target.standing_agent_id, conversation_id: target.conversation_id, conversation_head_id: targetHead, expected_conversation_generation: targetGeneration,
       ...(scope === undefined ? {} : { attachment_id: scope.attachment_id, attachment_revision: scope.attachment_revision }),
+      ...(input.model_choice_revision === undefined ? {} : { model_choice_revision: input.model_choice_revision }),
       message_id, message_generation, ...('route_model' in input ? { route_model: input.route_model }
         : { model_binding_id: input.model_binding_id, expected_binding: input.expected_binding }),
       execution_mode: input.execution_mode, input: input.input, stream: input.stream, client_capabilities: input.client_capabilities ?? {}, ...(input.browser_answer_forward === undefined ? {} : { browser_answer_forward: input.browser_answer_forward }),
@@ -223,8 +232,8 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
       const meta = operations.get(operation_id);
       operations.delete(operation_id);
       operations.set(accepted.operation_id, { message_id, message_generation, scope: meta?.scope, legacy: meta?.legacy ?? scope === undefined });
-      return { accepted, handle: tracker.handle(accepted.operation_id) };
-    });
+      return { accepted, handle: withOperationCleanup(tracker.handle(accepted.operation_id), () => operations.delete(accepted.operation_id)) };
+    }).catch((cause: unknown) => { operations.delete(operation_id); throw cause; });
   };
   const cancel = (operation_id: string, scope?: ConversationScope): Promise<CancelReply> =>
     request('command', Schema.MessageCancel, { schema_version: Schema.MessageCancel, target_operation_id: operation_id, ...(scope === undefined ? {} : { attachment_id: scope.attachment_id, attachment_revision: scope.attachment_revision, conversation_id: scope.conversation_id }) }, [Schema.MessageCancel]) as Promise<CancelReply>;
@@ -252,7 +261,7 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
       observeCoordinates({ ...coordinates, conversation_head_id: reply.head_id, conversation_generation: reply.generation });
     }
   });
-  return { ...composeClientRequests(request, subscribeEvents, recovery), ready, lastReady, hostState, send, cancel, loadTranscript, sendRaw, request, subscribeErrors, subscribeEvents };
+  return { ...composeClientRequests(request, subscribeEvents, recovery), ready, lastReady, subscribeHostReady: readySubscriptions.subscribe, hostState, send, cancel, loadTranscript, sendRaw, request, subscribeErrors, subscribeEvents };
 }
 
 // One client per page. Every host message reaches every client on the shared transport, and a client

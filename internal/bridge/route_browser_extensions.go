@@ -81,11 +81,11 @@ func (r *Router) routeBrowserExtensions(env Envelope, deps Deps, log *slog.Logge
 	var rej *seam.Rejection
 	switch cmd.Action {
 	case BrowserExtensionsList:
-		ok, rej = deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, run)
+		ok, rej = deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, run)
 	case BrowserExtensionsPickFolder:
-		ok, rej = deps.Lanes.SubmitRecovery(seam.LaneCommand, env.CorrelationID, run)
+		ok, rej = deps.Lanes.SubmitRecoveryRequest(seam.LaneCommand, env, run)
 	default:
-		ok, rej = deps.Lanes.Submit(seam.LaneCommand, env.CorrelationID, run)
+		ok, rej = deps.Lanes.SubmitRequest(seam.LaneCommand, env, run)
 	}
 	if !ok {
 		r.replyRejection(env, rej, log)

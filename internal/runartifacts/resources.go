@@ -31,7 +31,8 @@ func (s *Store) validateResource(ctx context.Context, caller seam.RunArtifactCal
 				found = true
 			}
 		}
-		if err != nil || !found {
+		if !found {
+			_ = err // An incomplete index cannot establish an absent source.
 			return artifactError("resource_scope", "The exact Jobs log export is unavailable for this run.")
 		}
 	case "transcript":

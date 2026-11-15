@@ -58,6 +58,8 @@ func logRequestDispatch(log *slog.Logger, req seam.DispatchRequest, body []byte,
 		"operation_id", req.Command.OperationID, "decision", decision, "cause", cause,
 		"purpose", req.Purpose, "requested_output_cap", req.MaxTokens, "wire_output_cap", wireOutputCap,
 		"context_summary_retry", req.ContextSummaryRetry, "wire_thinking", wireThinking, "wire_effort", wireEffort,
+		"account_id", req.Binding.AccountID, "route_instance_id", req.Binding.RouteInstanceID,
+		"route_generation", req.Binding.RouteGeneration, "route_type_id", req.Binding.RouteTypeID,
 		"model", req.Binding.VendorModelID, "stream", req.Command.Stream,
 		"tool_count", countToolBlocks(req.Command.Input), "body_bytes", len(body)}
 	wireTools, wireDeferred, wireNames := wireToolsReceipt(body)
@@ -82,12 +84,22 @@ func encodeBody(codec RequestCodec, req seam.DispatchRequest) ([]byte, []seam.Re
 // away from the encoded request: a max_tokens lowered to the limit Anthropic
 // stated, or replayed thinking stripped after a preserved-thinking rejection.
 // Blocks a drop_block replay lost are counted from input_transformations.
-func recoveryAdjustments(body []byte, applied sendPlan) []seam.RequestAdjustment {
+func recoveryAdjustments(body, final []byte, applied sendPlan) []seam.RequestAdjustment {
 	var out []seam.RequestAdjustment
 	if applied.maxTokens > 0 {
 		out = append(out, seam.RequestAdjustment{Setting: "max_tokens", Decision: "lowered",
 			Reason: "output_limit_stated_by_anthropic", Requested: strconv.Itoa(wireInt(body, "max_tokens")),
 			Sent: strconv.Itoa(applied.maxTokens)})
+	}
+	requestedThinking, _, _ := wireThinkingReceipt(body)
+	sentThinking, _, _ := wireThinkingReceipt(final)
+	if requestedThinking != sentThinking {
+		decision := "lowered"
+		if sentThinking == "omitted" {
+			decision = "omitted"
+		}
+		out = append(out, seam.RequestAdjustment{Setting: "thinking", Decision: decision,
+			Reason: "output_limit_stated_by_anthropic", Requested: requestedThinking, Sent: sentThinking})
 	}
 	if applied.strip && applied.stripped > 0 {
 		out = append(out, seam.RequestAdjustment{Setting: "reasoning_replay", Decision: "dropped",

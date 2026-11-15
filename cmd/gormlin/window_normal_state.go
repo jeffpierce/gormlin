@@ -30,6 +30,8 @@ type windowNormal struct {
 	billing          *billing.Host
 	goalUsage        *goalUsageObserver
 	recoverGoals     func(context.Context) error
+	retryChildWakes  func(context.Context) error
+	childWakeRetry   <-chan struct{}
 	authority        *message.Authority
 	policyParks      *policyParkHost
 	teams            *teams.Host

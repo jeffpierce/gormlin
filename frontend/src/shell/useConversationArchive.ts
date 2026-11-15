@@ -7,7 +7,7 @@ export interface ConversationArchiveActions {
   readonly archive: (conversationId: string) => Promise<void>;
   readonly remove: (conversationId: string) => Promise<void>;
   readonly unarchive: (conversationId: string) => Promise<void>;
-  readonly listArchived: () => Promise<ArchivedConversationList>;
+  readonly listArchived: (cursor?: string) => Promise<ArchivedConversationList & { next_cursor?: string }>;
 }
 
 /**
@@ -19,16 +19,20 @@ export interface ConversationArchiveActions {
  * cause and nothing is dropped.
  */
 export function useConversationArchive(client: HostClient, refresh: () => Promise<unknown>,
-  forgetTab: (id: string) => void, isOpen: (id: string) => boolean): ConversationArchiveActions {
+  forgetTab: (id: string) => void, isOpen: (id: string) => boolean,
+  beginLeave: (id: string) => () => void): ConversationArchiveActions {
   const leave = useCallback(async (id: string, act: (id: string) => Promise<unknown>) => {
-    await act(id);
-    if (isOpen(id)) forgetTab(id);
-    await refresh();
-  }, [forgetTab, isOpen, refresh]);
+    const release = beginLeave(id);
+    try {
+      await act(id);
+      if (isOpen(id)) forgetTab(id);
+      await refresh();
+    } finally { release(); }
+  }, [beginLeave, forgetTab, isOpen, refresh]);
   return useMemo(() => ({
     archive: (id) => leave(id, client.conversationArchive),
     remove: (id) => leave(id, client.conversationDelete),
     unarchive: async (id) => { await client.conversationUnarchive(id); await refresh(); },
-    listArchived: () => client.conversationArchived(),
+    listArchived: (cursor) => client.conversationArchived(cursor),
   }), [client, leave, refresh]);
 }

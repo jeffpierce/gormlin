@@ -216,7 +216,10 @@ func TestLegacyCatalogFixtureAdoptsWithClassifyOnRead(t *testing.T) {
 	}
 	defer store.Close()
 
-	report := store.LegacyCrosslinkImport()
+	report, err := store.LegacyCrosslinkImport()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if report == nil {
 		t.Fatal("the store adopted the fixture without producing an import report")
 	}

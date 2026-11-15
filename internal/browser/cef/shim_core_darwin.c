@@ -17,6 +17,7 @@ fp_execute_process_t p_cef_execute_process;
 fp_api_hash_t p_cef_api_hash;
 fp_initialize_t p_cef_initialize;
 fp_plain_t p_cef_shutdown;
+fp_command_id_t p_cef_id_for_command_id_name;
 fp_plain_t p_cef_do_message_loop_work;
 fp_register_scheme_handler_factory_t p_cef_register_scheme_handler_factory;
 fp_create_browser_sync_t p_cef_browser_host_create_browser_sync;
@@ -69,6 +70,7 @@ static int load_cef(const unsigned short* dir, int len) {
   LOAD(cef_api_hash, fp_api_hash_t);
   LOAD(cef_initialize, fp_initialize_t);
   LOAD(cef_shutdown, fp_plain_t);
+  LOAD(cef_id_for_command_id_name, fp_command_id_t);
   LOAD(cef_do_message_loop_work, fp_plain_t);
   LOAD(cef_register_scheme_handler_factory,
        fp_register_scheme_handler_factory_t);
@@ -97,7 +99,7 @@ static int load_cef(const unsigned short* dir, int len) {
   LOAD(cef_string_list_free, fp_string_list_free_t);
   LOAD(cef_string_list_size, fp_string_list_size_t);
   LOAD(cef_string_list_value, fp_string_list_value_t);
-  if (!p_cef_api_hash || !p_cef_execute_process || !p_cef_initialize || !p_cef_shutdown ||
+  if (!p_cef_api_hash || !p_cef_execute_process || !p_cef_initialize || !p_cef_shutdown || !p_cef_id_for_command_id_name ||
       !p_cef_do_message_loop_work || !p_cef_register_scheme_handler_factory ||
       !p_cef_request_context_create_context || !p_cef_window_create_top_level ||
       !p_cef_browser_view_create || !p_cef_browser_view_get_for_browser ||
@@ -206,29 +208,17 @@ int shim_start(const unsigned short* content, int content_len,
   if (!shim_mac_app_init()) return -6;
   g_app->base.add_ref(&g_app->base);
   shim_signal_capture();
+  goCefInitializeEntering(shim_lifecycle_epoch);
   int initialized = p_cef_initialize(&args, &settings, g_app, NULL);
   shim_signal_restore();
   if (!initialized) return -2;
-  if (!shim_contexts_start(content, content_len, shell, shell_len)) {
-    p_cef_shutdown();
-    return -4;
-  }
-  if (!shim_home_register()) {
-    shim_contexts_stop();
-    p_cef_shutdown();
-    return -3;
-  }
+  shim_lifecycle_initialized();
+  if (!shim_contexts_start(content, content_len, shell, shell_len)) return -4;
+  if (!shim_home_register()) return -3;
   shim_mac_app_activate();
   return 0;
 }
 
 void shim_do_work(void) { p_cef_do_message_loop_work(); }
-
-void shim_shutdown(void) {
-  shim_popup_close_all();
-  shim_home_unregister();
-  shim_contexts_stop();
-  if (p_cef_shutdown != NULL) p_cef_shutdown();
-}
 
 int shim_signals_replaced(void) { return shim_signal_restored(); }

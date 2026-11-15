@@ -8,7 +8,7 @@ import (
 )
 
 // List pages one principal's jobs, newest first. Every call reads the job
-// folder; the folder is bounded by seam.JobMaxRecords.
+// folder; each reply is bounded by the requested page size.
 func (s *Store) List(_ context.Context, query seam.JobListQuery) (seam.JobList, error) {
 	limit := query.Limit
 	if limit == 0 {

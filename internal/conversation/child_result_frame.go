@@ -14,7 +14,7 @@ func (s *Store) appendChildResultFrame(ctx context.Context, producer *WorkProduc
 		return frame, err
 	}
 	wake := publication.Wake
-	event := seam.ChildResultEvent{SchemaVersion: seam.ChildResultEventSchema, PublicationReceiptID: publication.ReceiptID, WakeWorkOriginID: wake.WorkOriginID, WakeOperationID: wake.OperationID, Observation: obs}
+	event := seam.ChildResultEvent{SchemaVersion: seam.ChildResultEventSchema, PublicationReceiptID: publication.ReceiptID, WakeWorkOriginID: wake.WorkOriginID, WakeOperationID: wake.OperationID, ResultReference: &seam.ChildResultReference{ResultID: obs.ResultID, ResultReceiptID: obs.ReceiptID, ChildWorkOriginID: obs.ChildWorkOriginID}}
 	body, err := json.Marshal(event)
 	if err != nil || len(body) > maxJournalPayload {
 		return frame, admissionProtocol("child_result_frame_bounds", "The child result event exceeds its durable bound.")

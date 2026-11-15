@@ -35,12 +35,35 @@ func branchModelChoice(ctx context.Context, source, branch seam.OpaqueID) (branc
 		}
 		return branchRoute{source: "saved"}, nil
 	}
+	// A choice may have been saved to the new branch while the parent choice
+	// was being read. Report that choice and do not invent a fallback.
+	if existing, found, err := loadConversationChoice(ctx, branch); err != nil {
+		return branchRoute{}, err
+	} else if found {
+		if existing.route != nil && existing.route.SelectionComplete() {
+			return branchRoute{source: "saved", choice: existing.route}, nil
+		}
+		return branchRoute{source: "saved"}, nil
+	}
 	choice, err := newestAcceptedRouteModel(ctx, source)
 	if err != nil || choice == nil {
 		return branchRoute{source: "none"}, err
 	}
-	if _, err := saveModelChoice(ctx, branch, *choice, ""); err != nil {
+	_, selected, changed, err := mutateConversationChoice(ctx, branch, func(prior liveModelChoice, found bool) (liveModelChoice, bool) {
+		if found {
+			return prior, false
+		}
+		prior.route = routeModelIntentPointer(*choice)
+		return prior, true
+	})
+	if err != nil {
 		return branchRoute{}, err
+	}
+	if !changed {
+		if selected.route != nil && selected.route.SelectionComplete() {
+			return branchRoute{source: "saved", choice: selected.route}, nil
+		}
+		return branchRoute{source: "saved"}, nil
 	}
 	return branchRoute{source: "last_accepted", choice: choice}, nil
 }

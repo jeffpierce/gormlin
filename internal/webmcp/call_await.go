@@ -13,6 +13,7 @@ type waitState struct {
 	runStart  time.Time
 	exec      *time.Timer
 	nav       *time.Timer
+	navStart  time.Time
 	inter     *time.Timer
 	open      *openInteraction
 	openedAt  time.Time
@@ -71,7 +72,16 @@ func (w *waitState) stopTimers() {
 // first: interaction requests, a declarative navigation and its next document.
 func (s *Service) await(ctx context.Context, c *call, w *waitState) (awaitResult, *seam.WebMCPError) {
 	for {
+		postChanged, postErr := s.reconcileExecute(c)
+		if postErr != nil {
+			if res, ok := s.queuedResult(c, w); ok {
+				return res, nil
+			}
+			return awaitResult{}, postErr
+		}
 		select {
+		case <-postChanged:
+			continue
 		case ev := <-c.events:
 			res, done, werr := s.onEvent(ctx, c, w, ev)
 			if werr != nil || done {
@@ -82,15 +92,19 @@ func (s *Service) await(ctx context.Context, c *call, w *waitState) (awaitResult
 			if res, ok := s.queuedResult(c, w); ok {
 				return res, nil
 			}
+			c.contextGone = werr.Code == seam.CodeWebMCPContextGone
 			return awaitResult{}, werr
 		case <-ctx.Done():
-			s.cancelPage(c, seam.WebMCPCancelOperation)
+			if res, ok := s.queuedResult(c, w); ok {
+				return res, nil
+			}
+			c.cancelCause = seam.WebMCPCancelOperation
 			return awaitResult{}, fail(seam.CodeWebMCPCancelled, seam.WebMCPCauseOperationCancelled, "")
 		case <-timerChan(w.exec):
-			s.cancelPage(c, seam.WebMCPCancelDeadline)
+			c.cancelCause = seam.WebMCPCancelDeadline
 			return awaitResult{}, fail(seam.CodeWebMCPTimeout, seam.WebMCPCauseExecuteDeadline, "")
 		case <-timerChan(w.nav):
-			s.cancelPage(c, seam.WebMCPCancelNavigation)
+			c.cancelCause = seam.WebMCPCancelNavigation
 			return awaitResult{}, fail(seam.CodeWebMCPTimeout, seam.WebMCPCauseNavigationDeadline, "")
 		case <-timerChan(w.inter):
 			w.inter = nil
@@ -122,6 +136,7 @@ func (s *Service) onEvent(ctx context.Context, c *call, w *waitState, ev callEve
 		return s.finishResult(c, w, ev.result), true, nil
 	case evNavigating:
 		w.pauseExec()
+		w.navStart = time.Now()
 		w.nav = time.NewTimer(navigationWait)
 		s.log.Info("webmcp.call.navigating", "call_id", c.id, "handle", c.handle)
 	case evNextDocument:
@@ -136,9 +151,24 @@ func (s *Service) onEvent(ctx context.Context, c *call, w *waitState, ev callEve
 	return awaitResult{}, false, nil
 }
 
+// Keep late observation inside the current phase's existing bound. An open
+// interaction can use its remaining interaction time and paused execute budget,
+// but cancellation never grants another interaction or restarts execution.
+func (w *waitState) retirementDeadline() time.Time {
+	if w.nav != nil {
+		return w.navStart.Add(navigationWait)
+	}
+	if w.open != nil {
+		return w.openedAt.Add(interactionWait + w.remaining)
+	}
+	return w.runStart.Add(w.remaining)
+}
+
 // finishResult turns the page's result into the call's end. A document result
 // is framed with the native evidence of the document that sent it.
 func (s *Service) finishResult(c *call, w *waitState, r seam.WebMCPPageResult) awaitResult {
+	c.resultObserved, c.delivery = true, seam.WebMCPDeliveryDispatched
+	s.progress(c)
 	if r.Declarative != seam.WebMCPDeclarativeDocument || !r.OK {
 		return awaitResult{result: r}
 	}
@@ -163,6 +193,8 @@ func (s *Service) documentFor(c *call, nextURL string, available bool, cause str
 func (s *Service) onNextDocument(ctx context.Context, c *call, w *waitState, ev callEvent) (awaitResult, bool, *seam.WebMCPError) {
 	w.nextURL = ev.nextURL
 	if ev.nextState != seam.WebMCPRegistryReady {
+		c.resultObserved, c.delivery = true, seam.WebMCPDeliveryDispatched
+		s.progress(c)
 		doc := s.documentFor(c, ev.nextURL, false, ev.nextCause)
 		r := seam.WebMCPPageResult{CallID: c.id, OK: true, Declarative: seam.WebMCPDeclarativeDocument}
 		return awaitResult{result: r, document: doc}, true, nil

@@ -10,8 +10,8 @@ import (
 )
 
 // removedSource is what a Remove must do, after it commits, for one credential
-// source only the removed account read: retire the source row, erase a key
-// Gormlin stored, and erase (or, for the Codex CLI's own home, keep and say
+// source only the removed account read: retire the source row, unlink this
+// profile's stored key reference, and erase (or, for the Codex CLI's own home, keep and say
 // so) the Codex sign-in folder that holds the account's ChatGPT login.
 type removedSource struct {
 	sourceID    string

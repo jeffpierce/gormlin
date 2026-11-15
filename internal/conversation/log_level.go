@@ -15,6 +15,9 @@ import (
 func refusalLog(log *slog.Logger, err error, msg string, args ...any) {
 	var typed seam.TypedError
 	designed := errors.As(err, &typed) && typed.Code != seam.CodeRouteUnavailable
+	if typed.UnderlyingCause.Type == "producer_resource_refused" && typed.UnderlyingCause.Message != "" {
+		args = append(args, "dependency_cause", typed.UnderlyingCause.Message)
+	}
 	args = append(args, "effect", "the request was refused and the caller sees the cause")
 	if designed {
 		log.Log(context.Background(), slog.LevelInfo, msg, append(args, "receipt", true)...)

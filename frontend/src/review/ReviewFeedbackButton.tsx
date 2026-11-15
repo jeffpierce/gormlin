@@ -28,6 +28,7 @@ const isReviewValidationRefusal = (cause: unknown): cause is BridgeFailure =>
 const feedbackState = (receipt: ReviewActionReceipt) => {
   const observed = receipt.feedback?.execution_state;
   if (observed === 'completed' || observed === 'recovered_completed') return 'completed' as const;
+  if (observed === 'interrupted' || receipt.state === 'interrupted') return 'failed' as const;
   if (observed === 'failed' || receipt.state === 'failed') return 'failed' as const;
   if (observed === 'cancelled') return 'cancelled' as const;
   if (observed === 'held') return 'holding' as const;
@@ -39,6 +40,7 @@ const feedbackLabel = (receipt: ReviewActionReceipt): string => {
   const observed = receipt.feedback?.execution_state;
   if (receipt.feedback?.execution_stage === 'admission') return `Feedback was not admitted to the provider: ${observed || 'no execution state reported'}.`;
   if (observed === 'completed' || observed === 'recovered_completed') return 'Feedback turn completed; no revised proposal has been observed yet.';
+  if (observed === 'interrupted' || receipt.state === 'interrupted') return 'Feedback was interrupted and will not be replayed automatically. Inspect the proposing conversation before requesting changes again.';
   if (receipt.state === 'queued' && !observed && !receipt.feedback?.provider_operation_id) return 'Feedback queued';
   return observed ? `Feedback turn: ${observed}` : `Feedback outcome observed: ${receipt.state || 'no state reported'}`;
 };
@@ -87,7 +89,7 @@ export function ReviewFeedbackButton({ proposal, runId, journal, stale, onRefres
         <p className="reviewFeedback__context"><strong>{proposal.intent || 'This review proposal'}</strong> needs your requested changes before it can move forward.</p>
         <label className="reviewFeedback__label" htmlFor={fieldId}>Feedback<textarea ref={textareaRef} id={fieldId} value={draft} disabled={busy} onChange={(event) => { setDraft(event.target.value); setError(''); }} aria-describedby={error ? errorId : undefined} /></label>
         {error && <p id={errorId} className="reviewFeedback__error" role="alert"><CodedMessage text={error} /></p>}
-        {submittedReceipt && <div className="reviewFeedback__receipt" role="status"><div className="reviewFeedback__receiptState"><StatusIndicator state={stateFor(feedbackState(submittedReceipt))} /><strong>{feedbackLabel(submittedReceipt)}</strong></div>{submittedReceipt.feedback?.execution_detail && <span>{submittedReceipt.feedback.execution_detail}</span>}</div>}
+        {submittedReceipt && <div className="reviewFeedback__receipt" role="status"><div className="reviewFeedback__receiptState"><StatusIndicator state={stateFor(feedbackState(submittedReceipt))} /><strong>{feedbackLabel(submittedReceipt)}</strong></div>{(submittedReceipt.feedback?.execution_detail || submittedReceipt.error) && <span>{submittedReceipt.feedback?.execution_detail || submittedReceipt.error}</span>}</div>}
         <details className="reviewFeedback__details"><summary>Proposal and delivery details</summary><dl className="reviewFeedback__identity"><div><dt>Proposal</dt><dd><code>{proposal.proposal_id}</code></dd></div><div><dt>Revision</dt><dd>{proposal.revision}</dd></div><div><dt>Digest</dt><dd><code>{proposal.digest || 'not observed'}</code></dd></div>{isRunSetReview(proposal) ? <div><dt>Source set</dt><dd><code>{proposal.origin.run_review_set.source_set.source_set_id}</code></dd></div> : <div><dt>Task</dt><dd><code>{proposal.task_id || 'not observed'}</code></dd></div>}{relevantEntry && <div><dt>Command</dt><dd><code>{relevantEntry.command.command_id}</code></dd></div>}{receipt?.feedback && <><div><dt>Receipt</dt><dd><code>{receipt.feedback.receipt_id}</code></dd></div><div><dt>Work origin</dt><dd><code>{receipt.feedback.work_origin_id}</code></dd></div><div><dt>Operation</dt><dd><code>{receipt.feedback.operation_id}</code></dd></div><div><dt>Wake / enrollment</dt><dd>{receipt.feedback.wake_sequence} / {receipt.feedback.enrollment_sequence}</dd></div>{receipt.feedback.provider_operation_id && <div><dt>Provider operation</dt><dd><code>{receipt.feedback.provider_operation_id}</code></dd></div>}</>}</dl></details>
         <div className="reviewFeedback__actions"><button type="button" onClick={() => setOpen(false)}>{busy ? 'Close' : 'Cancel'}</button><button type="submit" className="reviewFeedback__send" disabled={submitDisabled}>{busy ? 'Sending feedback…' : 'Send feedback'}</button></div>
       </form>

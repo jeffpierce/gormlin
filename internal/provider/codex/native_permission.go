@@ -32,12 +32,11 @@ func consultPermission(ctx context.Context, req seam.DispatchRequest, msg Inboun
 		r.Args = map[string]any{"command": commandText(p.Command), "cwd": p.Cwd}
 	case appserver.ReqFileChangeApproval, appserver.ReqApplyPatchApproval:
 		r.Subject = "fs.write"
-		if p.GrantRoot != "" {
-			r.Paths = append(r.Paths, p.GrantRoot)
+		paths, err := nativeFileApprovalPaths(p.approvalParams)
+		if err != nil {
+			return true, err.Error()
 		}
-		for path := range p.Changes {
-			r.Paths = append(r.Paths, path)
-		}
+		r.Paths = paths
 		r.Args = map[string]any{"files": len(p.Changes)}
 	default:
 		return false, ""

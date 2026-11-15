@@ -123,17 +123,18 @@ export function useComposerImages(
         status = await new Promise<typeof status>((resolve, reject) => {
           let stop: (() => void) | undefined; let done = false;
           const finish = (result: typeof status, failure?: unknown) => { if (done) return; done = true; clearTimeout(limit); stop?.(); if (failure !== undefined) reject(failure); else resolve(result); };
-          const limit = setTimeout(() => finish(status), 120_000);
-          stop = subscribePushedRead(client, 'image.import', async () => {
+          const limit = setTimeout(() => { void readStatus(true); }, 120_000);
+          const readStatus = async (finalRead = false) => {
             if (done) return;
             if (!owned(image)) { finish(status, new StaleImport()); return; }
             try {
               const next = await client.imageImport({ action: 'status', ...coordinate, upload_id: begin.upload_id });
               if (!owned(image)) { finish(status, new StaleImport()); return; }
               update(image, (current) => ({ ...current, state: next.state, offset: next.offset }));
-              if (next.state !== 'processing') finish(next);
+              if (next.state !== 'processing' || finalRead) finish(next);
             } catch (cause) { finish(status, cause ?? new Error('The import status could not be read.')); }
-          }, { scope: begin.upload_id });
+          };
+          stop = subscribePushedRead(client, 'image.import', () => readStatus(), { scope: begin.upload_id });
           if (done) stop();
         });
       }
@@ -169,7 +170,7 @@ export function useComposerImages(
     if (refusal !== null) { attachReceipt('batch_refused', { reason: refusal.slice(0, 120), ...describeFiles(selected) }); announce?.('assertive', refusal); return refusal; }
     attachReceipt('batch_accepted', describeFiles(selected));
     const added: ComposerImage[] = selected.map((file) => {
-      const image: ComposerImage = { id: uuid('image'), file, filename: file.name || 'Unnamed file', size: file.size,
+      const image: ComposerImage = { id: uuid('image'), file, fileSource: 'local', filename: file.name || 'Unnamed file', size: file.size,
         mediaType: file.type, capture: { ...capture, draft_id: uuid('draft') }, requestId: uuid('request'), offset: 0, state: 'receiving' };
       enqueue(image);
       return image;

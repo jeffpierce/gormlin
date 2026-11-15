@@ -83,3 +83,15 @@ type ConversationPermissionTierEdit struct {
 	ConversationID OpaqueID        `json:"conversation_id"`
 	Tier           *PermissionTier `json:"tier,omitempty"`
 }
+
+// StandingAgentPermissionTierEdit changes an operator-owned agent default.
+// Nil clears it and inherits Admin; it does not edit an agent-writable Palace body.
+type StandingAgentPermissionTierEdit struct {
+	StandingAgentID OpaqueID        `json:"standing_agent_id"`
+	Tier            *PermissionTier `json:"tier,omitempty"`
+}
+
+// ResolveConfiguredPermissionTier is shared by admission and composer projection.
+func ResolveConfiguredPermissionTier(settings GeneralSettings, conversation, agent OpaqueID, revision ConfigRevision) (ResolvedPermissionTier, error) {
+	return ResolvePermissionTier(settings.ConversationPermissionTiers[string(conversation)], settings.StandingAgentPermissionTiers[string(agent)], settings.DefaultPermissionTier, revision)
+}

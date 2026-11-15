@@ -177,6 +177,7 @@ func (s *Service) abort(owner string, req Request) (Reply, error) {
 	if release {
 		s.markNotLive(ss)
 		s.trimTerminals()
+		s.finished(ss.id)
 	}
 	return r, nil
 }

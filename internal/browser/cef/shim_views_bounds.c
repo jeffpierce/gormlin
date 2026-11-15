@@ -13,7 +13,7 @@ static int coordinate_from_wide(int64_t value) {
   return (int)value;
 }
 
-void shim_views_clamp_initial_bounds(cef_rect_t* bounds) {
+void shim_views_clamp_initial_bounds(cef_rect_t* bounds, int center_default) {
   cef_point_t center;
   cef_display_t* display;
   cef_rect_t work;
@@ -35,6 +35,10 @@ void shim_views_clamp_initial_bounds(cef_rect_t* bounds) {
   if (bounds->height > work.height) bounds->height = work.height;
   max_x = coordinate_from_wide((int64_t)work.x + work.width - bounds->width);
   max_y = coordinate_from_wide((int64_t)work.y + work.height - bounds->height);
+  if (center_default) {
+    bounds->x = coordinate_from_wide((int64_t)work.x + (work.width - bounds->width) / 2);
+    bounds->y = coordinate_from_wide((int64_t)work.y + (work.height - bounds->height) / 2);
+  }
   bounds->x = clamp_coordinate(bounds->x, work.x, max_x);
   bounds->y = clamp_coordinate(bounds->y, work.y, max_y);
 }
@@ -50,5 +54,6 @@ cef_size_t CEF_CALLBACK shim_views_minimum_size(cef_view_delegate_t* self,
                                                cef_view_t* view) {
   cef_size_t s = {SHIM_VIEWS_MIN_WIDTH, SHIM_VIEWS_MIN_HEIGHT};
   (void)self; (void)view;
+  if (view) view->base.release(&view->base);
   return s;
 }

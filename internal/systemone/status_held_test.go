@@ -32,6 +32,11 @@ func (s *topicSink) count() int {
 func TestStatusAnswersFromTheHeldStatusAndPushesWhenItMoves(t *testing.T) {
 	f := &fakeOllama{version: "0.40.16", digest: "sha256:" + pinnedHex, vram: -1, status: 200}
 	c := clientFor(t, f)
+	bound, err := c.capture(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = bound
 	sink := &topicSink{}
 	c.SetStateChangeSink(sink)
 	if first := c.Status(context.Background()); !first.Ready {

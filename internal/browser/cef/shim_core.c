@@ -18,6 +18,7 @@ fp_execute_process_t p_cef_execute_process = NULL;
 fp_api_hash_t p_cef_api_hash = NULL;
 fp_initialize_t p_cef_initialize = NULL;
 fp_plain_t p_cef_shutdown = NULL;
+fp_command_id_t p_cef_id_for_command_id_name;
 fp_plain_t p_cef_do_message_loop_work = NULL;
 fp_register_scheme_handler_factory_t p_cef_register_scheme_handler_factory = NULL;
 fp_create_browser_sync_t p_cef_browser_host_create_browser_sync = NULL;
@@ -79,6 +80,7 @@ static int load_cef(const unsigned short* dir, int dir_len) {
   p_cef_api_hash = (fp_api_hash_t)(void*)GetProcAddress(m, "cef_api_hash");
   p_cef_initialize = (fp_initialize_t)(void*)GetProcAddress(m, "cef_initialize");
   p_cef_shutdown = (fp_plain_t)(void*)GetProcAddress(m, "cef_shutdown");
+  p_cef_id_for_command_id_name=(fp_command_id_t)(void*)GetProcAddress(m, "cef_id_for_command_id_name");
   p_cef_do_message_loop_work =
       (fp_plain_t)(void*)GetProcAddress(m, "cef_do_message_loop_work");
   p_cef_register_scheme_handler_factory =
@@ -110,7 +112,7 @@ static int load_cef(const unsigned short* dir, int dir_len) {
   p_cef_process_message_create = (fp_process_message_create_t)(void*)
       GetProcAddress(m, "cef_process_message_create");
   shim_core_load_optional(m);
-  if (!p_cef_api_hash || !p_cef_execute_process || !p_cef_initialize || !p_cef_shutdown ||
+  if (!p_cef_api_hash || !p_cef_execute_process || !p_cef_initialize || !p_cef_shutdown || !p_cef_id_for_command_id_name ||
       !p_cef_do_message_loop_work || !p_cef_browser_host_create_browser_sync ||
       !p_cef_request_context_create_context ||
       !p_cef_v8value_create_function || !p_cef_v8value_create_string ||
@@ -200,20 +202,22 @@ int shim_start(const unsigned short* content_dir, int content_len,
    * one g_app reference for the browser-process lifetime. */
   g_app->base.add_ref(&g_app->base);
   shim_child_launch_install(shim_browser_process_handler());
+  goCefInitializeEntering(shim_lifecycle_epoch);
   if (!p_cef_initialize(&args, &st, g_app, NULL)) return -2;
+  shim_lifecycle_initialized();
   if (!shim_contexts_start(content_dir, content_len, shell_dir, shell_len)) {
-    p_cef_shutdown();
+
     return -4;
   }
   if (!shim_home_register()) {
-    shim_contexts_stop();
-    p_cef_shutdown();
+
+
     return -3;
   }
   return 0;
 }
 
-void shim_do_work(void) { p_cef_do_message_loop_work(); }
+void shim_do_work(void) { p_cef_do_message_loop_work(); shim_lifecycle_poll_windows(); }
 
 int shim_set_bounds(int handle, int x, int y, int w, int h,
                     unsigned int* win32_error) {
@@ -268,14 +272,3 @@ unsigned long long shim_get_hwnd(int handle) {
 }
 
 /* shim_close lives in shim_content_close_windows.c beside the shell detach. */
-
-void shim_shutdown(void) {
-  /* Contract (CEF shutdown): caller must have
-   * already closed every browser and waited for SHIM_EV_BEFORECLOSE, and
-   * must call this on the same host thread as every other shim_* call. */
-  shim_popup_close_all();
-  shim_home_unregister();
-  shim_contexts_stop();
-  if (p_cef_shutdown) p_cef_shutdown();
-  shim_content_close_sink_release();
-}

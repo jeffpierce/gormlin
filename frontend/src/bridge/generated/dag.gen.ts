@@ -299,6 +299,7 @@ export interface DAGRunSnapshot {
   readonly ended_at?: string;
   readonly workspace?: DAGRunWorkspace;
   readonly log_export?: DAGLogExportReceipt;
+  readonly log_export_issue?: string;
   readonly definition_digest: string;
   readonly parent_binding: WorkBindingIntent;
   readonly parent_route_model?: RouteModelCoordinate;

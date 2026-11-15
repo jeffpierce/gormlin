@@ -14,9 +14,8 @@ import (
 // the maps in Store are views built from these lines.
 const (
 	deliveryLogDir = "alerts"
-	// maxDeliveryLogMonths and maxDeliveryLogLines bound the boot replay.
+	// Month retention bounds history; stream every selected month to its end.
 	maxDeliveryLogMonths = 24
-	maxDeliveryLogLines  = 200000
 )
 
 type deliveryLine struct {
@@ -70,18 +69,17 @@ func (s *Store) loadDeliveryLog() {
 		}
 		kinds := map[string]seam.AlertEventKind{}
 		total, bad := 0, 0
+		complete := true
 		for _, name := range names {
-			if !strings.HasSuffix(name, ".jsonl") || total >= maxDeliveryLogLines {
+			if !strings.HasSuffix(name, ".jsonl") {
 				continue
 			}
 			path := deliveryLogDir + "/" + name
 			err := s.homes.Files.ReadJSONL(path, func(raw []byte) error {
-				if total >= maxDeliveryLogLines {
-					return nil
-				}
 				var line deliveryLine
 				if err := json.Unmarshal(raw, &line); err != nil || line.EventID == "" {
 					bad++
+					complete = false
 					s.log.Debug("alerts delivery line unreadable", "module", "alerts", "path", path, "decision", "skipped")
 					return nil
 				}
@@ -91,17 +89,25 @@ func (s *Store) loadDeliveryLog() {
 				return nil
 			})
 			if err != nil {
+				complete = false
 				s.log.Error("alerts delivery month unreadable", "module", "alerts", "path", path, "decision", "stopped_file", "effect", "the rest of this month's delivery history is not restored", "cause", err.Error())
 			}
-		}
-		if total >= maxDeliveryLogLines {
-			s.log.Warn("alerts delivery log: line bound reached", "module", "alerts", "bound", maxDeliveryLogLines, "effect", "older delivery lines were not restored")
 		}
 		if bad > 0 {
 			s.log.Warn("alerts delivery log: unreadable lines skipped", "module", "alerts", "unreadable", bad, "effect", "those deliveries are absent from restored history", "cause", "malformed JSON or missing event id")
 		}
-		interrupted := s.interruptPendingDiscord(kinds)
-		resend := s.holdSendingDiscordForResend()
+		interrupted, resend := 0, 0
+		if complete {
+			interrupted = s.interruptPendingDiscord(kinds)
+			resend = s.holdSendingDiscordForResend()
+		} else {
+			s.mu.Lock()
+			for _, pin := range s.discord {
+				pin.ReplayUncertain = true
+			}
+			s.mu.Unlock()
+			s.log.Error("alerts delivery replay incomplete", "module", "alerts", "effect", "uncertain historical sends are not resumed or reclassified")
+		}
 		s.log.Info("alerts delivery log loaded", "module", "alerts", "receipt", true, "files", len(names), "lines", total,
 			"unreadable", bad, "pending_interrupted", interrupted, "sending_to_resend", resend)
 	})

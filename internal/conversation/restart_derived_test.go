@@ -19,11 +19,27 @@ func TestRolloverAndFailedTurnComeBackFromTranscriptFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	successor, predecessor, now := string(seam.NewOpaqueID()), string(seam.NewOpaqueID()), time.Now().UTC()
-	view := seam.ContextRollover{CommandID: "cmd-1", Phase: "committed", Bootstrap: "handoff text", CreatedAt: now,
-		Predecessor: seam.ConversationCoordinate{ConversationID: seam.OpaqueID(predecessor)},
-		Successor:   &seam.ConversationCoordinate{ConversationID: seam.OpaqueID(successor)}}
+	parent := seam.ConversationCoordinate{ConversationID: seam.OpaqueID(predecessor), StandingAgentID: "agent", HeadID: seam.NewOpaqueID()}
+	child := seam.ConversationCoordinate{ConversationID: seam.OpaqueID(successor), StandingAgentID: "agent", HeadID: seam.NewOpaqueID(), Generation: 1}
+	view := seam.ContextRollover{CommandID: "cmd-1", Phase: "committed", Bootstrap: "handoff text", CreatedAt: now, UpdatedAt: now,
+		Predecessor: parent, Successor: &child}
 	if err = files.AppendFact(ctx, successor, factRollover, rolloverFact{View: view}); err != nil {
 		t.Fatal(err)
+	}
+	for _, coord := range []seam.ConversationCoordinate{parent, child} {
+		if err = files.AppendFact(ctx, string(coord.ConversationID), factRoot, ConversationRoot{StandingAgentID: "agent"}); err != nil {
+			t.Fatal(err)
+		}
+		messageID := ""
+		if coord.ConversationID == child.ConversationID {
+			messageID, err = (&Store{log: slog.Default()}).writeRolloverHandoff(ctx, files, rolloverFact{View: view})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err = files.AppendFact(ctx, string(coord.ConversationID), factHead, makeHead(string(coord.ConversationID), string(coord.HeadID), int64(coord.Generation), messageID, now)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	savedR, savedO, savedB := hub.rollovers, hub.rolloverOrder, hub.bootstraps
 	t.Cleanup(func() { hub.rollovers, hub.rolloverOrder, hub.bootstraps = savedR, savedO, savedB })

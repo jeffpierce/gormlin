@@ -24,18 +24,18 @@ type identityMapping struct {
 	RateWithoutInventory []string
 }
 
-func mapPricingIdentities(ctx context.Context, vendor string, rates []parsedRate, inventory seam.PricingModelInventory) identityMapping {
+func mapPricingIdentities(ctx context.Context, vendor string, rates []parsedRate, inventory seam.PricingModelInventory) ([]parsedRate, identityMapping) {
 	result := identityMapping{Authority: "absent", UnmappedCount: len(rates)}
 	if inventory == nil {
 		applyPublishedIDs(vendor, rates)
-		return countMapped(result, vendor, rates)
+		return rates, countMapped(result, vendor, rates)
 	}
 	identities, err := inventory.ExactPricingIdentities(ctx, vendor)
 	if err != nil {
 		result.Authority = "error"
 		result.ErrorCause = "inventory_lookup_failed"
 		applyPublishedIDs(vendor, rates)
-		return countMapped(result, vendor, rates)
+		return rates, countMapped(result, vendor, rates)
 	}
 	result.Authority = "present"
 	result.IdentityCount = len(identities)
@@ -64,7 +64,7 @@ func mapPricingIdentities(ctx context.Context, vendor string, rates []parsedRate
 	}
 	applyPublishedIDs(vendor, rates)
 	result.InventoryWithoutRate, result.RateWithoutInventory = unmappedNames(identities, rates, matchedIDs, matchedRates)
-	return countMapped(result, vendor, rates)
+	return rates, countMapped(result, vendor, rates)
 }
 
 func unmappedNames(identities []seam.PricingModelIdentity, rates []parsedRate, matchedIDs, matchedRates map[string]bool) ([]string, []string) {
@@ -107,13 +107,12 @@ func applyPublishedIDs(vendor string, rates []parsedRate) {
 		if vendor == "gemini" && rates[i].rate.VendorModelID == "" {
 			rates[i].rate.VendorModelID = "models/" + rates[i].identityKey
 		}
-		if vendor == "ollama" && rates[i].rate.VendorModelID == "" {
-			rates[i].rate.VendorModelID = rates[i].identityKey
-		}
+		// Ollama published names are not observed daemon IDs. Keep the exact ID
+		// empty so the documented cloud-tag normalization remains available.
 	}
 }
 
-func mapOllamaPricingIdentities(result identityMapping, rates []parsedRate, identities []seam.PricingModelIdentity) identityMapping {
+func mapOllamaPricingIdentities(result identityMapping, rates []parsedRate, identities []seam.PricingModelIdentity) ([]parsedRate, identityMapping) {
 	mappedIDs, mappedRates := map[string]bool{}, map[string]bool{}
 	joined := make([]parsedRate, 0, len(rates))
 	for _, item := range rates {
@@ -141,7 +140,7 @@ func mapOllamaPricingIdentities(result identityMapping, rates []parsedRate, iden
 		}
 	}
 	result.InventoryWithoutRate, result.RateWithoutInventory = unmappedNames(identities, rates, mappedIDs, mappedRates)
-	return countMapped(result, "ollama", joined)
+	return joined, countMapped(result, "ollama", joined)
 }
 
 // ollamaPricingModelID maps a daemon cloud tag to the pricing table's name:

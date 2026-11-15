@@ -26,7 +26,7 @@ func Decide(_ context.Context, ev seam.ContinuationEvidence) (seam.ContinuationD
 		if d.Mode != seam.ContinuationResume || d.Session == nil {
 			return importDecision(ev, "resume_unavailable_import", sourceIdentity(ev)), nil
 		}
-		if !r.Complete || r.ThreadID != d.Session.ProviderSessionID || r.TurnID != d.Session.ProviderTurnID || r.TurnStatus != "completed" || r.TurnCompletedAt == nil || *r.TurnCompletedAt <= 0 || (r.ThreadStatus != "idle" && r.ThreadStatus != "notLoaded") {
+		if !r.Complete || r.ThreadID != d.Session.ProviderSessionID || r.TurnID != d.Session.ProviderTurnID || !continuableRemoteTip(ev) || r.TurnCompletedAt == nil || *r.TurnCompletedAt <= 0 || (r.ThreadStatus != "idle" && r.ThreadStatus != "notLoaded") {
 			return importDecision(ev, "remote_tip_mismatch_import", sourceIdentity(ev)), nil
 		}
 		return *d, nil
@@ -87,6 +87,9 @@ func Decide(_ context.Context, ev seam.ContinuationEvidence) (seam.ContinuationD
 		return importDecision(ev, "head_native_session_missing_import", d.CredentialSource), nil
 	}
 	d.SourceReceipt = rec.ReceiptID
+	if rec.Outcome != seam.OutcomeCompleted && !seam.NativeOverflowContinuation(rec) {
+		return importDecision(ev, "head_native_outcome_unqualified_import", d.CredentialSource), nil
+	}
 	if managed {
 		return decideManagedCompleted(ev, d, rec)
 	}
@@ -107,7 +110,24 @@ func Decide(_ context.Context, ev seam.ContinuationEvidence) (seam.ContinuationD
 		return d, nil
 	}
 	d.Mode, d.Reason, d.Session = seam.ContinuationResume, "exact_head_completed_session", rec.ProviderSession
+	if seam.NativeOverflowContinuation(rec) {
+		d.Reason = "exact_head_overflow_session"
+	}
 	return d, nil
+}
+
+// A failed remote tip is eligible only with the exact committed overflow
+// receipt. A generic failed/interrupted turn or an older receipt never suffices.
+func continuableRemoteTip(ev seam.ContinuationEvidence) bool {
+	var rec *seam.Receipt
+	if ev.History.Continuation != nil {
+		rec = ev.History.Continuation.Receipt
+	}
+	if seam.NativeOverflowContinuation(rec) && ev.Decision.NativeContextCheckpointID == "" {
+		return ev.Remote.TurnStatus == "failed" && ev.Remote.ThreadStatus == "idle" && rec.ReceiptID == ev.Decision.SourceReceipt &&
+			ev.Remote.ThreadID == rec.ProviderSession.ProviderSessionID && ev.Remote.TurnID == rec.ProviderSession.ProviderTurnID
+	}
+	return ev.Remote.TurnStatus == "completed"
 }
 
 func sourceIdentity(ev seam.ContinuationEvidence) string {

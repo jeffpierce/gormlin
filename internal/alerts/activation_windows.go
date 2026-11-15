@@ -25,15 +25,13 @@ type ProtocolRegistration struct {
 
 // RegisterActivationProtocol points the gormlin: protocol at this executable.
 //
-// The command embeds the data root because the activation route is per-root: a
-// forwarded activation must reach the host that owns the data the event lives
-// in, and the launching process learns which root that is only from here. `%1`
-// is quoted so a path with spaces stays one argument.
+// Each notification carries its own profile root. The shared protocol command
+// must never select the last profile that happened to register it.
 //
 // The write is idempotent: the existing command is read first and left alone
 // when it already matches, so a normal boot does not churn the registry. It
 // carries no credential and no event identity - only this host's own executable
-// path and data root.
+// path; the clicked URI supplies its own data root.
 func RegisterActivationProtocol(executablePath, dataRoot string, log *slog.Logger) (ProtocolRegistration, error) {
 	if log == nil {
 		log = slog.Default()
@@ -42,9 +40,6 @@ func RegisterActivationProtocol(executablePath, dataRoot string, log *slog.Logge
 		return ProtocolRegistration{}, fmt.Errorf("alerts: protocol registration needs this host's executable path")
 	}
 	command := `"` + executablePath + `"`
-	if root := strings.TrimSpace(dataRoot); root != "" {
-		command += ` --data-root "` + root + `"`
-	}
 	command += ` "%1"`
 	out := ProtocolRegistration{Key: `HKCU\` + protocolKey, Command: command}
 

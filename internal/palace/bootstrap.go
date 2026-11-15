@@ -14,6 +14,7 @@ package palace
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -56,6 +57,7 @@ func NewBootstrapService(source ProjectionSource, profiles ProfileSource, log *s
 // its own error and returns no partial orientation.
 func (b *BootstrapService) Bootstrap(ctx context.Context, req seam.PalaceBootstrapRequest) (seam.PalaceBootstrapResponse, error) {
 	started := time.Now()
+	operationID := string(seam.NewOpaqueID())
 	if b == nil || b.source == nil {
 		return seam.PalaceBootstrapResponse{}, projectionUnavailable("The Palace bootstrap service is unavailable.", CauseProjectionUnavailable)
 	}
@@ -65,17 +67,23 @@ func (b *BootstrapService) Bootstrap(ctx context.Context, req seam.PalaceBootstr
 
 	route, profileRevision, err := b.resolveRoute(ctx, req)
 	if err != nil {
-		b.diagnostic(req, seam.PalaceBootstrapResponse{}, started, "refused", err.Error())
+		b.diagnostic(operationID, req, seam.PalaceBootstrapResponse{}, started, "refused", err.Error())
 		return seam.PalaceBootstrapResponse{}, err
 	}
+	return b.bootstrapResolved(ctx, req, route, profileRevision, started, operationID)
+}
+
+// bootstrapResolved uses an already captured route. In particular, an empty
+// role stays empty even if the registry changes while a face authorizes it.
+func (b *BootstrapService) bootstrapResolved(ctx context.Context, req seam.PalaceBootstrapRequest, route ScopeProfile, profileRevision uint64, started time.Time, operationID string) (seam.PalaceBootstrapResponse, error) {
 	limits, err := resolveBootstrapLimits(req)
 	if err != nil {
-		b.diagnostic(req, seam.PalaceBootstrapResponse{}, started, "refused", err.Error())
+		b.diagnostic(operationID, req, seam.PalaceBootstrapResponse{}, started, "refused", err.Error())
 		return seam.PalaceBootstrapResponse{}, err
 	}
 	names, err := b.source.DatabaseNames(ctx)
 	if err != nil {
-		b.diagnostic(req, seam.PalaceBootstrapResponse{}, started, "unavailable", err.Error())
+		b.diagnostic(operationID, req, seam.PalaceBootstrapResponse{}, started, "unavailable", err.Error())
 		return seam.PalaceBootstrapResponse{}, err
 	}
 	catalogued := make(map[string]bool, len(names))
@@ -83,12 +91,12 @@ func (b *BootstrapService) Bootstrap(ctx context.Context, req seam.PalaceBootstr
 		catalogued[n] = true
 	}
 
-	build := &bootstrapBuild{source: b.source, catalogued: catalogued}
+	build := &bootstrapBuild{source: b.source, catalogued: catalogued, log: b.log, operationID: operationID}
 	resp := seam.PalaceBootstrapResponse{Profile: req.Profile, ProfileRevision: profileRevision,
 		ConfigRevision: profileRevision, Scope: route.toWire(), Complete: true}
 
 	if err := build.addHandoff(ctx, &resp, route.Handoff); err != nil {
-		b.diagnostic(req, resp, started, "cancelled", err.Error())
+		b.diagnostic(operationID, req, resp, started, "cancelled", err.Error())
 		return seam.PalaceBootstrapResponse{}, err
 	}
 	arms := []struct {
@@ -106,12 +114,16 @@ func (b *BootstrapService) Bootstrap(ctx context.Context, req seam.PalaceBootstr
 	}
 	for _, arm := range arms {
 		if err := build.addStubs(ctx, &resp, arm.role, arm.database, arm.limit, arm.useUpdatedAt, arm.withType); err != nil {
-			b.diagnostic(req, resp, started, "cancelled", err.Error())
+			b.diagnostic(operationID, req, resp, started, "cancelled", err.Error())
 			return seam.PalaceBootstrapResponse{}, err
 		}
 	}
 
-	b.diagnostic(req, resp, started, "assembled", "")
+	if err := memoryContext(ctx); err != nil {
+		b.diagnostic(operationID, req, resp, started, "cancelled", err.Error())
+		return seam.PalaceBootstrapResponse{}, err
+	}
+	b.diagnostic(operationID, req, resp, started, "assembled", "")
 	return resp, nil
 }
 
@@ -166,6 +178,12 @@ func (b *BootstrapService) profileRegistry(ctx context.Context) (ProfileRegistry
 	}
 	registry, revision, err := b.profiles.PalaceProfiles(ctx)
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, 0, ctxErr
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, 0, err
+		}
 		return nil, 0, projectionUnavailable("The Palace profile registry is unavailable.", "bootstrap_profiles_unavailable")
 	}
 	return registry, revision, nil
@@ -215,15 +233,15 @@ func resolveBootstrapLimit(v *int, def int) (int, error) {
 // resolved role/database/generation per arm, config revision, per-arm
 // returned counts, handoff returned/total bytes, duration, outcome and
 // cause. No subject, content, handoff body or credential material appears.
-// operation_id is not threaded here: no ctx-carried operation id exists
-// anywhere else in this package either (projectionDiagnostic and
-// memoryDiagnostic are the same), so none is invented for this leaf alone.
-func (b *BootstrapService) diagnostic(req seam.PalaceBootstrapRequest, resp seam.PalaceBootstrapResponse, started time.Time, outcome, cause string) {
+func (b *BootstrapService) diagnostic(operationID string, req seam.PalaceBootstrapRequest, resp seam.PalaceBootstrapResponse, started time.Time, outcome, cause string) {
 	if b == nil || b.log == nil {
 		return
 	}
 	args := []any{"module", "palace", "operation", "palace_bootstrap",
-		"profile", req.Profile, "profile_revision", resp.ProfileRevision,
+		"operation_id", operationID, "profile", req.Profile, "profile_revision", resp.ProfileRevision,
+		"role_personal_database", resp.Scope.Personal, "role_shared_database", resp.Scope.Shared,
+		"role_about_database", resp.Scope.About, "role_project_database", resp.Scope.Project,
+		"role_sessions_database", resp.Scope.Sessions, "role_handoff_database", resp.Scope.Handoff,
 		"recent_count", len(resp.Recent), "sessions_count", len(resp.Sessions),
 		"project_count", len(resp.Project), "shared_count", len(resp.Shared),
 		"about_count", len(resp.About),
@@ -233,7 +251,7 @@ func (b *BootstrapService) diagnostic(req seam.PalaceBootstrapRequest, resp seam
 		args = append(args, "handoff_returned_bytes", resp.Handoff.Range.ReturnedBytes, "handoff_total_bytes", resp.Handoff.Range.TotalBytes)
 	}
 	for _, role := range resp.Roles {
-		args = append(args, "role_"+role.Role+"_database", role.Database, "role_"+role.Role+"_available", role.Available)
+		args = append(args, "role_"+role.Role+"_available", role.Available)
 		if role.Provenance != nil {
 			args = append(args, "role_"+role.Role+"_sequence", role.Provenance.Sequence, "role_"+role.Role+"_digest", projectionDigestPrefix(role.Provenance.Digest))
 		}

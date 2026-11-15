@@ -64,24 +64,40 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 	}
 	out := seam.PalaceTurnContext{}
 	var data contextEnvelope
+	data.UntrustedData = true
 	data.ConfigRevision = req.ConfigRevision
 	var failed degradedStages
-	route, routeErr := palacescope.ResolveWorkspaceBootstrap(ctx, req.WorkspaceRoot, s.bootstrap, seam.PalaceBootstrapRequest{}, req.Database)
+	route, prepared, routeErr := s.prepareRoute(ctx, req)
 	out.RoutingStatus = route.Status
 	bootstrapRequest := route.Request
 	if routeErr != nil {
 		failed.bootstrap = true
-		data.BootstrapStatus, data.BootstrapCause = "unavailable", "workspace_routing_invalid"
+		data.BootstrapStatus, data.BootstrapCause = "unavailable", workspaceRouteCause(route.Status, routeErr)
 		missing := seam.WithMissingPalaceBootstrapRoles(seam.PalaceBootstrapResponse{Complete: false})
 		data.Bootstrap = &missing
 		out.MissingRoleCount = len(missing.Roles)
 	}
 	data.Database = route.PersonalDatabase
+	personalFailed := req.PersonalDatabaseFailure != "" && req.Database != ""
+	if personalFailed {
+		failed.personal = true
+		data.PersonalStatus, data.PersonalCause = "unavailable", personalFailureCause(req.PersonalDatabaseFailure)
+	}
 	req.Database = route.PersonalDatabase
 
 	if req.Bootstrap && routeErr == nil {
 		started := time.Now()
-		response, err := s.readBootstrap(ctx, bootstrapRequest)
+		var response seam.PalaceBootstrapResponse
+		var err error
+		if prepared != nil {
+			if palacescope.BootstrapRequestHasRoute(seam.PalaceBootstrapRequest{Scope: &route.ResolvedScope}) {
+				response, err = prepared(ctx)
+			} else {
+				response = seam.WithMissingPalaceBootstrapRoles(seam.PalaceBootstrapResponse{Complete: false})
+			}
+		} else {
+			response, err = s.readBootstrap(ctx, bootstrapRequest)
+		}
 		data.BootstrapMS = time.Since(started).Milliseconds()
 		if err != nil {
 			failed.bootstrap = true
@@ -114,7 +130,11 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 	}
 	if len(req.Prompt) >= minPromptBytes {
 		switch {
-		case s.whiff == nil || req.Database == "":
+		case req.Database == "":
+			// No personal scope was resolved, so no whiff was attempted. An
+			// invalid workspace route is already recorded as a bootstrap failure.
+			data.WhiffStatus = "skipped_no_scope"
+		case s.whiff == nil:
 			failed.whiff = true
 			data.WhiffStatus = "unavailable"
 			data.WhiffCause = "service_unavailable"
@@ -144,6 +164,9 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 		data.WhiffStatus = "skipped_short_prompt"
 	}
 
+	if err := ctx.Err(); err != nil {
+		return seam.PalaceTurnContext{}, err
+	}
 	if hasContextData(data, out.BootstrapRead) {
 		_, rendered, err := boundedJSON(data)
 		if err != nil {
@@ -172,20 +195,26 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 			"bootstrap_cause_type", data.BootstrapCause, "whiff_cause_type", data.WhiffCause)
 		return out, nil
 	}
-	s.log.Info("palace automatic context degraded", "module", "palace", "cause_type", "read_unavailable_or_render_failed",
+	s.log.Warn("palace automatic context degraded", "module", "palace", "cause_type", "read_unavailable_or_render_failed",
 		"config_revision", req.ConfigRevision, "conversation_id", req.ConversationID,
-		"bootstrap_failed", failed.bootstrap, "whiff_failed", failed.whiff, "render_failed", failed.render,
+		"bootstrap_failed", failed.bootstrap, "whiff_failed", failed.whiff, "personal_failed", failed.personal, "render_failed", failed.render,
 		"bootstrap_read", out.BootstrapRead, "whiff_count", out.WhiffCount,
 		"bootstrap_elapsed_ms", data.BootstrapMS, "whiff_elapsed_ms", data.WhiffMS,
-		"bootstrap_cause_type", data.BootstrapCause, "whiff_cause_type", data.WhiffCause)
+		"bootstrap_cause_type", data.BootstrapCause, "whiff_cause_type", data.WhiffCause,
+		"personal_cause_type", data.PersonalCause, "routing_status", out.RoutingStatus)
 	return out, failed
 }
 
 func hasContextData(data contextEnvelope, bootstrapRead bool) bool {
-	return bootstrapRead || len(data.Whiffs) > 0 || data.WhiffsTruncated || data.OmittedCount > 0
+	return bootstrapRead || len(data.Whiffs) > 0 || data.WhiffsTruncated || data.OmittedCount > 0 || data.PersonalStatus == "unavailable" || data.BootstrapStatus == "unavailable" ||
+		data.WhiffStatus == "degraded" || data.WhiffStatus == "unavailable"
 }
 
 func readCause(ctx context.Context, err error) string {
+	var whiff whiffFailure
+	if errors.As(err, &whiff) {
+		return string(whiff)
+	}
 	if errors.Is(err, ErrWhiffDegraded) {
 		return "embedding_or_recall_degraded"
 	}
@@ -214,13 +243,19 @@ func (s *Service) readBootstrap(ctx context.Context, request seam.PalaceBootstra
 	return seam.WithMissingPalaceBootstrapRoles(response), nil
 }
 
-type degradedStages struct{ bootstrap, whiff, render bool }
+type degradedStages struct{ bootstrap, whiff, personal, render bool }
 
-func (d degradedStages) any() bool { return d.bootstrap || d.whiff || d.render }
+func (d degradedStages) any() bool { return d.bootstrap || d.whiff || d.personal || d.render }
+
+// WhiffIncomplete lets the message owner surface a nonfatal retrieval failure
+// without mistaking a valid empty recall or a different failed stage for one.
+func (d degradedStages) WhiffIncomplete() bool { return d.whiff }
+
+func (d degradedStages) ContextIncomplete() bool { return d.any() }
 
 func (d degradedStages) Error() string {
 	return "automatic Palace context partially unavailable (bootstrap_read_failed=" + boolText(d.bootstrap) +
-		", whiff_read_failed=" + boolText(d.whiff) + ", render_failed=" + boolText(d.render) + ")"
+		", whiff_read_failed=" + boolText(d.whiff) + ", personal_failed=" + boolText(d.personal) + ", render_failed=" + boolText(d.render) + ")"
 }
 
 func boolText(v bool) string {

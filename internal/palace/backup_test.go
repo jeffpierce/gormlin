@@ -11,8 +11,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A backup is a copy of the Palace directory: every file, byte for byte, and not
-// the backups folder itself.
+// A backup copies Palace data byte for byte without copying backup sets.
 func TestBackupCopiesTheDataRoot(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()

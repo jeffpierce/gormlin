@@ -30,7 +30,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"time"
 	"unicode/utf8"
@@ -41,25 +43,53 @@ import (
 // bootstrapBuild carries the per-call assembly state so Bootstrap reads as
 // the shape of the payload rather than as projection plumbing.
 type bootstrapBuild struct {
-	source     ProjectionSource
-	catalogued map[string]bool
+	source      ProjectionSource
+	catalogued  map[string]bool
+	log         *slog.Logger
+	operationID string
+}
+
+func (b *bootstrapBuild) debug(ctx context.Context, message string, args ...any) {
+	if b.log != nil {
+		b.log.DebugContext(ctx, message, args...)
+	}
 }
 
 // acquireRole acquires the named role's View, or reports why it could not.
 // catalogued is read from a single DatabaseNames call the caller made before
 // any role was acquired, so "no such database" and "exists but
 // could not be read" are told apart without a second Store-internal signal.
-func (b *bootstrapBuild) acquireRole(ctx context.Context, role, database string) (View, *seam.PalaceBootstrapProvenance, string) {
+func (b *bootstrapBuild) acquireRole(ctx context.Context, role, database string) (View, *seam.PalaceBootstrapProvenance, string, error) {
+	started := time.Now()
 	view, err := b.source.AcquireView(ctx, database)
-	if err != nil {
-		if b.catalogued[database] {
-			return nil, nil, fmt.Sprintf("%s database %q exists but could not be read", role, database)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		if view != nil {
+			view.Release()
 		}
-		return nil, nil, fmt.Sprintf("no %s database %q", role, database)
+		b.debug(ctx, "palace bootstrap role acquisition", "module", "palace", "operation", "palace_bootstrap", "operation_id", b.operationID, "role", role, "database", database, "outcome", "cancelled", "duration_ms", time.Since(started).Milliseconds())
+		return nil, nil, "", ctxErr
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		if view != nil {
+			view.Release()
+		}
+		b.debug(ctx, "palace bootstrap role acquisition", "module", "palace", "operation", "palace_bootstrap", "operation_id", b.operationID, "role", role, "database", database, "outcome", "cancelled", "duration_ms", time.Since(started).Milliseconds())
+		return nil, nil, "", err
+	}
+	if err != nil {
+		if view != nil {
+			view.Release()
+		}
+		b.debug(ctx, "palace bootstrap role acquisition", "module", "palace", "operation", "palace_bootstrap", "operation_id", b.operationID, "role", role, "database", database, "outcome", "unavailable", "duration_ms", time.Since(started).Milliseconds(), "cause", "projection_unavailable")
+		if b.catalogued[database] {
+			return nil, nil, fmt.Sprintf("%s database %q exists but could not be read", role, database), nil
+		}
+		return nil, nil, fmt.Sprintf("no %s database %q", role, database), nil
 	}
 	gen := view.Generation()
 	prov := &seam.PalaceBootstrapProvenance{Database: database, Digest: gen.Digest, Sequence: gen.Sequence}
-	return view, prov, ""
+	b.debug(ctx, "palace bootstrap role acquisition", "module", "palace", "operation", "palace_bootstrap", "operation_id", b.operationID, "role", role, "database", database, "outcome", "acquired", "sequence", gen.Sequence, "digest", projectionDigestPrefix(gen.Digest), "duration_ms", time.Since(started).Milliseconds())
+	return view, prov, "", nil
 }
 
 // addHandoff attaches the latest handoff at bounded content plus the previous
@@ -69,7 +99,10 @@ func (b *bootstrapBuild) addHandoff(ctx context.Context, resp *seam.PalaceBootst
 	if database == "" {
 		return nil
 	}
-	view, prov, notice := b.acquireRole(ctx, "handoff", database)
+	view, prov, notice, err := b.acquireRole(ctx, "handoff", database)
+	if err != nil {
+		return err
+	}
 	status := seam.PalaceBootstrapRoleStatus{Role: "handoff", Database: database, Provenance: prov}
 	if view == nil {
 		status.Available, status.Notice = false, notice
@@ -106,7 +139,10 @@ func (b *bootstrapBuild) addStubs(ctx context.Context, resp *seam.PalaceBootstra
 	if database == "" {
 		return nil
 	}
-	view, prov, notice := b.acquireRole(ctx, role, database)
+	view, prov, notice, err := b.acquireRole(ctx, role, database)
+	if err != nil {
+		return err
+	}
 	if view == nil {
 		resp.Roles = append(resp.Roles, seam.PalaceBootstrapRoleStatus{Role: role, Database: database, Available: false, Notice: notice})
 		resp.Complete = false

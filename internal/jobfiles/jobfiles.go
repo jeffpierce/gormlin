@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -60,18 +61,41 @@ var validID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 // in-process index of the active folder, built on first use and updated by
 // every write, archive and delete, so a Board refresh never re-reads files.
 type Store struct {
-	files  *filestore.Store
-	log    *slog.Logger
-	mu     sync.Mutex
-	active map[string]Job // nil until loaded
-	sink   stateSinkRef
+	*rootAuthority
+	files        *filestore.Store
+	writeJSON    func(string, any) error
+	log          *slog.Logger
+	sink         *stateSinkRef
+	lifeMu       sync.Mutex
+	uses         int
+	releaseSlots map[*FinalizationRelease]struct{}
+	closed       bool
+	cleanup      runtime.Cleanup
 }
 
+// New is the compatibility constructor for callers which already have a valid
+// local root. Production composition uses Open to report acquisition errors.
 func New(files *filestore.Store, log *slog.Logger) *Store {
+	store, err := Open(files, log)
+	if err != nil {
+		panic(err)
+	}
+	return store
+}
+
+// Open joins the process-local authority for this resolved Jobs root.
+func Open(files *filestore.Store, log *slog.Logger) (*Store, error) {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Store{files: files, log: log}
+	root, err := acquireRoot(files)
+	if err != nil {
+		return nil, err
+	}
+	store := &Store{rootAuthority: root, files: files, log: log, sink: &stateSinkRef{}}
+	store.sink.owner = store
+	store.cleanup = runtime.AddCleanup(store, releaseRoot, root)
+	return store, nil
 }
 
 func path(id string) (string, error) {
@@ -81,37 +105,20 @@ func path(id string) (string, error) {
 	return Folder + "/" + id + ".json", nil
 }
 
-// Write replaces the job's file with job, stamping UpdatedAt.
-func (s *Store) Write(job Job) error {
-	rel, err := path(job.ID)
-	if err != nil {
-		return err
-	}
-	if job.Kind == "" || job.State == "" {
-		return fmt.Errorf("job %s needs a kind and a state", job.ID)
-	}
-	now := time.Now().UTC()
-	if job.CreatedAt.IsZero() {
-		job.CreatedAt = now
-	}
-	job.UpdatedAt = now
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.files.WriteJSON(rel, job); err != nil {
-		return err
-	}
-	if s.active != nil {
-		s.active[job.ID] = job
-	}
-	s.log.Info("job file written", "module", "jobs", "job_id", job.ID, "kind", job.Kind, "state", job.State, "cause", job.Cause)
-	s.changed(job.Kind)
-	return nil
-}
-
 // Read returns one job; a missing job satisfies errors.Is(err, os.ErrNotExist).
 func (s *Store) Read(id string) (Job, error) {
+	finish, err := s.beginUse()
+	if err != nil {
+		return Job{}, err
+	}
+	defer finish()
 	rel, err := path(id)
 	if err != nil {
+		return Job{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.refuseUncertainLocked(id); err != nil {
 		return Job{}, err
 	}
 	var job Job
@@ -121,10 +128,22 @@ func (s *Store) Read(id string) (Job, error) {
 
 // List returns every active job of kind ("" for all kinds), oldest first.
 func (s *Store) List(kind string) ([]Job, error) {
+	finish, err := s.beginUse()
+	if err != nil {
+		return nil, err
+	}
+	defer finish()
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	var failures []jobReadFailure
+	defer func() { s.mu.Unlock(); s.logReadFailures(failures) }()
+	for _, attempt := range s.uncertainWrites {
+		if (kind == "" && attempt.job.Kind != DAGReplayKind) || attempt.job.Kind == kind {
+			return nil, ErrWriteUnconfirmed
+		}
+	}
 	if s.active == nil {
-		jobs, err := s.readFolder(Folder, "")
+		jobs, found, err := s.readFolderLocked(Folder, "")
+		failures = found
 		if err != nil {
 			return nil, err
 		}
@@ -135,26 +154,32 @@ func (s *Store) List(kind string) ([]Job, error) {
 	}
 	jobs := make([]Job, 0, len(s.active))
 	for _, job := range s.active {
-		if kind == "" || job.Kind == kind {
-			jobs = append(jobs, job)
+		if (kind == "" && job.Kind != DAGReplayKind) || job.Kind == kind {
+			jobs = append(jobs, cloneJob(job))
 		}
 	}
 	sortJobs(jobs)
 	return jobs, nil
 }
 
-// readFolder reads every job file in folder. A file that cannot be read is
-// logged and skipped, never a reason to hide the rest.
-func (s *Store) readFolder(folder, kind string) ([]Job, error) {
+func cloneJob(job Job) Job {
+	job.Body = append([]byte(nil), job.Body...)
+	return job
+}
+
+// readFolderLocked reads every job file in folder while the caller holds mu.
+// A file that cannot be read is collected for logging after the lock is released.
+func (s *Store) readFolderLocked(folder, kind string) ([]Job, []jobReadFailure, error) {
 	names, err := s.files.List(folder, ".json")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	jobs := make([]Job, 0, len(names))
+	var failures []jobReadFailure
 	for _, name := range names {
 		var job Job
 		if err := s.files.ReadJSON(folder+"/"+name, &job); err != nil {
-			s.log.Error("job file unreadable", "module", "jobs", "file", folder+"/"+name, "error", err.Error(), "effect", "job skipped; it will not appear in Jobs")
+			failures = append(failures, jobReadFailure{file: folder + "/" + name, err: err})
 			continue
 		}
 		if kind == "" || job.Kind == kind {
@@ -162,7 +187,18 @@ func (s *Store) readFolder(folder, kind string) ([]Job, error) {
 		}
 	}
 	sortJobs(jobs)
-	return jobs, nil
+	return jobs, failures, nil
+}
+
+type jobReadFailure struct {
+	file string
+	err  error
+}
+
+func (s *Store) logReadFailures(failures []jobReadFailure) {
+	for _, failure := range failures {
+		s.log.Error("job file unreadable", "module", "jobs", "file", failure.file, "error", failure.err.Error(), "effect", "job skipped; it will not appear in Jobs")
+	}
 }
 
 func sortJobs(jobs []Job) {
@@ -178,6 +214,11 @@ func sortJobs(jobs []Job) {
 // has no live worker, so it becomes interrupted with the cause stated. Kinds
 // whose envelope is a view of their own record (command, goal, dag) are skipped.
 func (s *Store) MarkInterrupted() (int, error) {
+	finish, err := s.beginUse()
+	if err != nil {
+		return 0, err
+	}
+	defer finish()
 	jobs, err := s.List("")
 	if err != nil {
 		return 0, err

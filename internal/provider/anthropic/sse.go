@@ -101,7 +101,9 @@ func (c SSECodec) Decode(ctx context.Context, body io.Reader, streamID seam.Opaq
 			}
 			continue
 		}
-		frame.accept(line)
+		if err := frame.accept(line); err != nil {
+			return state.result(), &SSEError{Event: "frame", Cause: err}
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return state.result(), err
@@ -131,7 +133,7 @@ type sseFrame struct {
 	payload strings.Builder
 }
 
-func (f *sseFrame) accept(line string) {
+func (f *sseFrame) accept(line string) error {
 	field, value, hasValue := strings.Cut(line, ":")
 	if hasValue && strings.HasPrefix(value, " ") {
 		value = value[1:]
@@ -140,6 +142,13 @@ func (f *sseFrame) accept(line string) {
 	case "event":
 		f.event = value
 	case "data":
+		separator := 0
+		if f.payload.Len() > 0 {
+			separator = 1
+		}
+		if len(value) > maxSSELineBytes-f.payload.Len()-separator {
+			return &StreamBoundError{Resource: "frame_data", Limit: maxSSELineBytes}
+		}
 		if f.payload.Len() > 0 {
 			f.payload.WriteByte('\n')
 		}
@@ -147,6 +156,7 @@ func (f *sseFrame) accept(line string) {
 	case "", "id", "retry":
 	default:
 	}
+	return nil
 }
 
 func (f *sseFrame) hasData() bool { return f.payload.Len() > 0 }

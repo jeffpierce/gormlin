@@ -12,7 +12,7 @@ import (
 var _ seam.JobSourceAuthority = (*Store)(nil)
 
 // QualifyJobProducer re-reads accepted operation, source provenance, exact
-// producing usage, and immutable configuration revision.
+// producing usage, and the immutable authority captured at acceptance.
 func (s *Store) QualifyJobProducer(ctx context.Context, input seam.JobProducer) (seam.JobProducer, seam.JobParent, error) {
 	var out seam.JobParent
 	if s == nil {
@@ -57,7 +57,14 @@ func (s *Store) qualifyJobProducer(ctx context.Context, input seam.JobProducer) 
 	policyRenewal := projection.PolicyAuthorization != nil && projection.PolicyAuthorization.Provider != nil
 	validationAttribution := attribution
 	if policyRenewal {
-		validationAttribution, err = acceptedProviderValidationAttribution(attribution, accepted)
+		if accepted.ProviderSnapshot == nil && accepted.SelectedRouteModel == nil {
+			err = qualifyLegacyPolicyProvider(ctx, accepted, attribution.AttemptID, projection, attribution)
+			if err == nil {
+				validationAttribution, err = originalLegacyPolicyUsage(ctx, accepted, attribution.AttemptID, projection)
+			}
+		} else {
+			validationAttribution, err = acceptedProviderValidationAttribution(attribution, accepted)
+		}
 		if err != nil {
 			return seam.JobProducer{}, parent, err
 		}
@@ -66,20 +73,22 @@ func (s *Store) qualifyJobProducer(ctx context.Context, input seam.JobProducer) 
 	if err != nil || revision == 0 {
 		return seam.JobProducer{}, parent, admissionProtocol("job_source_config_revision", "The accepted configuration revision is invalid.")
 	}
-	snapshot, err := config.ReadActiveRevision(ctx, revision)
-	if err != nil {
-		return seam.JobProducer{}, parent, err
-	}
 	var binding seam.WorkBindingIntent
 	if accepted.SelectedRouteModel == nil {
-		binding, err = config.WorkBindingIntentFor(snapshot.Config, accepted.SelectedBinding.ModelBindingID)
+		binding, err = legacyJobSourceBinding(accepted, validationAttribution)
 		if err != nil {
 			return seam.JobProducer{}, parent, err
 		}
-		if err := compareAcceptedBinding(accepted.SelectedBinding, binding); err != nil {
-			return seam.JobProducer{}, parent, err
+		// A still-active original snapshot can add the original source row ID.
+		// Never use a later configuration to invent historical provenance.
+		if snapshot, readErr := config.ReadActiveRevision(ctx, revision); readErr == nil {
+			full, lookupErr := config.WorkBindingIntentFor(snapshot.Config, accepted.SelectedBinding.ModelBindingID)
+			if lookupErr == nil && compareAcceptedBinding(accepted.SelectedBinding, full) == nil &&
+				full.CredentialReferenceID == binding.CredentialReferenceID && full.BillingLaneID == binding.BillingLaneID {
+				binding.CredentialSourceID = full.CredentialSourceID
+			}
 		}
-	} else if err := compareAcceptedRouteModel(snapshot.Config, accepted, validationAttribution); err != nil {
+	} else if err := compareAcceptedRouteModel(accepted, validationAttribution); err != nil {
 		return seam.JobProducer{}, parent, err
 	}
 	normalized.Origin = &normalizedOrigin

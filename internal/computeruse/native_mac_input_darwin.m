@@ -84,6 +84,7 @@ NSDictionary *cu_mac_input(NSDictionary *request) {
     BOOL hasPoint=![action isEqualToString:@"key"]&&![action isEqualToString:@"type_text"];
     if(hasPoint&&(x<0||y<0||x>=[b[@"width"] intValue]||y>=[b[@"height"] intValue]))return fail(@"coordinate_outside_window",NO);
     CGPoint p=targetPoint(window,x,y);NSString *button=request[@"button"]?:@"left";CGMouseButton mb=[button isEqualToString:@"right"]?kCGMouseButtonRight:([button isEqualToString:@"middle"]?kCGMouseButtonCenter:kCGMouseButtonLeft);
+    if([action isEqualToString:@"right_click"])mb=kCGMouseButtonRight;
     if([action isEqualToString:@"move"])return postMouse(kCGEventMouseMoved,p,kCGMouseButtonLeft,0)?@{@"ok":@YES}:fail(@"partial_mouse_input",YES);
     if([action isEqualToString:@"click"]||[action isEqualToString:@"double_click"]||[action isEqualToString:@"right_click"]){CGEventType down=mb==kCGMouseButtonRight?kCGEventRightMouseDown:(mb==kCGMouseButtonCenter?kCGEventOtherMouseDown:kCGEventLeftMouseDown);CGEventType up=mb==kCGMouseButtonRight?kCGEventRightMouseUp:(mb==kCGMouseButtonCenter?kCGEventOtherMouseUp:kCGEventLeftMouseUp);int count=[action isEqualToString:@"double_click"]?2:1;
         for(int i=1;i<=count;i++)if(!postMouse(down,p,mb,i)||!postMouse(up,p,mb,i))return fail(@"partial_mouse_input",YES);return @{@"ok":@YES};}

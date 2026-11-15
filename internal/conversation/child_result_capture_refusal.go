@@ -6,22 +6,43 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func isPermanentChildCaptureRefusal(err error) bool {
+	var incompleteRollover rolloverEvidenceError
+	if errors.As(err, &incompleteRollover) {
+		return false
+	}
+	var rolloverEvidence childRolloverEvidenceError
+	if errors.As(err, &rolloverEvidence) {
+		return false
+	}
 	var typed seam.TypedError
 	return errors.As(err, &typed) && typed.Code == seam.CodeProtocolUnqualified && typed.Retryability == seam.RetryNever
 }
 
 func childCaptureRefusalCause(err error) (seam.Code, string, string) {
+	var incompleteRollover rolloverEvidenceError
+	if errors.As(err, &incompleteRollover) {
+		message, _ := diag.RedactOperatorSummary(strings.TrimSpace(strings.SplitN(err.Error(), "\n", 2)[0]))
+		if message == "" || len(message) > 512 {
+			message = "Rollover evidence is incomplete; retry after it is repaired."
+		}
+		return seam.CodeRouteUnavailable, "rollover_evidence_unavailable", message
+	}
 	var typed seam.TypedError
 	if errors.As(err, &typed) {
 		kind := typed.UnderlyingCause.Type
 		if kind == "" {
 			kind = "child_result_source_invalid"
 		}
-		message := strings.TrimSpace(typed.Message)
+		message := strings.TrimSpace(strings.SplitN(typed.Message, "\n", 2)[0])
+		if i := strings.IndexAny(message, "{<"); i >= 0 {
+			message = message[:i] + "[content omitted]"
+		}
+		message, _ = diag.RedactOperatorSummary(message)
 		if message == "" || len(message) > 512 {
 			message = describeCaptureRefusal(kind)
 		}
@@ -62,23 +83,29 @@ func (s *Store) settleChildResultCaptureRefusal(ctx context.Context, producer *W
 	if err != nil {
 		return out, false, err
 	}
+	code, causeType, message := childCaptureRefusalCause(cause)
+	out = seam.ChildResultCaptureRefusal{SchemaVersion: seam.ChildResultCaptureRefusalSchema, RefusalID: seam.NewOpaqueID(), CommandID: command.CommandID,
+		ChildWorkOriginID: command.ChildWorkOriginID, ParentConversationID: evidence.Receipt.Destination.ConversationID,
+		Child: evidence.Receipt.Child, Parent: evidence.Receipt.Destination, Source: command.Source, Decision: "refused_terminal", Code: code,
+		CauseType: causeType, Cause: message, CreatedAt: time.Now().UTC()}
+	out, fresh, err := s.persistCaptureRefusal(ctx, producer.identity, command, out)
+	if err != nil || !fresh {
+		return out, fresh, err
+	}
 	st, err := s.children()
 	if err != nil {
 		return out, false, err
 	}
 	st.mu.Lock()
-	defer st.mu.Unlock()
-	for _, r := range st.refusals {
-		if r.ChildWorkOriginID == command.ChildWorkOriginID && r.Source.Kind == command.Source.Kind && r.Source.ReceiptID == command.Source.ReceiptID {
-			return r, false, nil
-		}
-	}
-	code, causeType, message := childCaptureRefusalCause(cause)
-	out = seam.ChildResultCaptureRefusal{SchemaVersion: seam.ChildResultCaptureRefusalSchema, RefusalID: seam.NewOpaqueID(), CommandID: command.CommandID,
-		Sequence: int64(len(st.refusals)) + 1, ChildWorkOriginID: command.ChildWorkOriginID, ParentConversationID: evidence.Receipt.Destination.ConversationID,
-		Child: evidence.Receipt.Child, Parent: evidence.Receipt.Destination, Source: command.Source, Decision: "refused_terminal", Code: code,
-		CauseType: causeType, Cause: message, CreatedAt: time.Now().UTC()}
 	st.refusals = append(st.refusals, out)
+	if rec, ok := st.origins[out.ChildWorkOriginID]; ok {
+		rec.CaptureRefusals = append(rec.CaptureRefusals, out)
+		st.origins[out.ChildWorkOriginID] = rec
+	}
+	if out.Sequence > st.refusalSeq {
+		st.refusalSeq = out.Sequence
+	}
+	st.mu.Unlock()
 	notifyState(seam.StateTopicCaptureRefusals, string(out.ParentConversationID), out.Sequence)
 	if s.log != nil {
 		s.log.Info("conversation.child.result_capture_settled", "module", "conversation", "operation_id", safeLogID(command.Source.OperationID),
@@ -87,19 +114,15 @@ func (s *Store) settleChildResultCaptureRefusal(ctx context.Context, producer *W
 	return out, true, nil
 }
 
-// captureRefused reports whether a source of this child was already settled
-// as a permanent refusal in this process.
-func (s *Store) captureRefused(origin seam.OpaqueID, source seam.ChildResultSource) bool {
-	st, err := s.children()
-	if err != nil {
-		return false
-	}
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	for _, r := range st.refusals {
+// captureRefused checks retained job facts; an unreadable job is not absence.
+func captureRefused(rows []seam.ChildResultCaptureRefusal, origin seam.OpaqueID, source seam.ChildResultSource) (bool, error) {
+	for _, r := range rows {
 		if r.ChildWorkOriginID == origin && r.Source.Kind == source.Kind && r.Source.ReceiptID == source.ReceiptID {
-			return true
+			if r.Source != source {
+				return false, admissionConflict("capture_refusal_source_changed", "The saved child failure belongs to a different source.")
+			}
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }

@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -29,17 +30,24 @@ func (s *Store) FinalizePolicyAdmission(_ context.Context, view seam.UsageAttemp
 	if hold == nil || g == nil || hold.state != "ready" || g.receipt.State != "ready" {
 		return policyParkMalformed("policy_ruling_state_changed", nil)
 	}
-	g.receipt.AuthorizedAttemptID = view.Attribution.AttemptID
+	candidate := g.receipt
+	candidate.AuthorizedAttemptID = view.Attribution.AttemptID
+	candidate.State, candidate.Cause = "resuming", ""
+	if err = retainGrantTransition(hold, g, candidate); err != nil {
+		return err
+	}
+	hold.touch("resuming")
 	if view.Outcome == "held" {
 		hold.touch("superseded")
 		if err = s.createPolicyParkLocked(view, p); err != nil {
+			return errors.Join(unsafePolicyParkClaim("policy_grant_replacement_unconfirmed",
+				"The approval was reserved, but the replacement hold could not be confirmed. The turn was stopped without sending another request."), err)
+		}
+		candidate.ReplacementParkID = view.Attribution.AttemptID
+		candidate.State, candidate.Cause = "still_held", view.Reason
+		if err = retainGrantTransition(hold, g, candidate); err != nil {
 			return err
 		}
-		g.receipt.ReplacementParkID = view.Attribution.AttemptID
-		g.touch("still_held", view.Reason)
-	} else {
-		hold.touch("resuming")
-		g.touch("resuming", "")
 	}
 	s.log.Info("conversation.policy_park.grant_consumed", "module", "conversation", "park_id", hold.id, "command_id", g.receipt.CommandID,
 		"operation_id", hold.operation, "attempt_id", view.Attribution.AttemptID, "park_state", hold.state, "ruling_state", g.receipt.State)

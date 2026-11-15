@@ -16,7 +16,6 @@ import (
 // text, tool arguments, headers, credentials or raw bodies.
 type dispatchObs struct {
 	log      *slog.Logger
-	debug    bool
 	started  time.Time
 	endpoint string
 	events   map[string]int
@@ -26,7 +25,8 @@ type dispatchObs struct {
 	// codes, kept for a failed turn's usage receipt (responses_usage.go).
 	status, incompleteReason string
 	// invalidUsage marks a terminal usage object that could not be read.
-	invalidUsage bool
+	invalidUsage   bool
+	chatUsageFinal bool
 	// providerStopped is the stop reason when OpenAI ended the reply on
 	// purpose (refusal, content_filter, ...); "" otherwise.
 	providerStopped string
@@ -56,7 +56,7 @@ func (a *Adapter) newObs(ctx context.Context, req seam.DispatchRequest, endpoint
 		"route_generation", a.binding.RouteGeneration, "vendor_model_id", a.binding.VendorModelID,
 		"model_observation_id", observationID, "config_revision", req.Command.ConfigRevision,
 		"endpoint", endpoint)
-	return &dispatchObs{log: log, debug: log.Enabled(ctx, slog.LevelDebug), started: time.Now(),
+	return &dispatchObs{log: log, started: time.Now(),
 		endpoint: endpoint, events: map[string]int{}, handled: map[string]bool{}}
 }
 

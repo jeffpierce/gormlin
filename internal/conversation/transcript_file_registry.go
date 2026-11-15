@@ -19,18 +19,44 @@ var transcriptFileRegistry = struct {
 	last    *TranscriptFiles
 }{byHomes: make(map[*homes.Homes]*TranscriptFiles)}
 
-func registerTranscriptFiles(l *homes.Homes, files *TranscriptFiles) error {
+// installTranscriptFiles returns the single in-process transcript authority for
+// one Homes. Callers must use the returned object, including when they raced an
+// earlier installer.
+func installTranscriptFiles(l *homes.Homes, files *TranscriptFiles) (*TranscriptFiles, bool, error) {
 	if l == nil || files == nil {
-		return errors.New("conversation transcript file registration requires homes and files")
+		return nil, false, errors.New("conversation transcript file registration requires homes and files")
 	}
 	transcriptFileRegistry.Lock()
 	defer transcriptFileRegistry.Unlock()
-	if prior := transcriptFileRegistry.byHomes[l]; prior != nil && prior.root != files.root {
-		return errors.New("conversation transcript files already use another root for these homes")
+	if prior := transcriptFileRegistry.byHomes[l]; prior != nil {
+		if prior.root != files.root {
+			return nil, false, errors.New("conversation transcript files already use another root for these homes")
+		}
+		transcriptFileRegistry.last = prior
+		return prior, true, nil
 	}
 	transcriptFileRegistry.byHomes[l] = files
 	transcriptFileRegistry.last = files
-	return nil
+	return files, false, nil
+}
+
+// A deliberate reopen re-reads disk without replacing the shared locks or
+// erasing uncertain-write evidence. Lock order matches commitPairCore.
+func refreshTranscriptFiles(files *TranscriptFiles) {
+	files.commitMu.Lock()
+	defer files.commitMu.Unlock()
+	files.mu.Lock()
+	files.open = make(map[string]*transcriptFileState)
+	files.mu.Unlock()
+}
+
+// registerTranscriptFiles retains the historical explicit-reopen behavior.
+func registerTranscriptFiles(l *homes.Homes, files *TranscriptFiles) error {
+	canonical, reused, err := installTranscriptFiles(l, files)
+	if err == nil && reused {
+		refreshTranscriptFiles(canonical)
+	}
+	return err
 }
 
 // defaultTranscriptFiles is the most recently opened transcript folder, for
@@ -67,7 +93,8 @@ func transcriptFilesForAuthority(_ context.Context, l *homes.Homes) (*Transcript
 	if err != nil {
 		return nil, false, err
 	}
-	if err := registerTranscriptFiles(l, files); err != nil {
+	files, _, err = installTranscriptFiles(l, files)
+	if err != nil {
 		return nil, false, err
 	}
 	slog.Default().Info("conversation transcripts opened", "module", string(seam.ModuleConversation), "root", dir)

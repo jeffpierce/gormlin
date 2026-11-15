@@ -1,7 +1,9 @@
 package seam
 
-// PagePermissionRule is one stored operator decision for a web page's
-// permission request, keyed by exact origin and permission name.
+// PagePermissionRule is one ordinary stored operator decision for a web page's
+// permission request, keyed by exact origin and permission name. Secure-session
+// choices are separate in-memory generation-owned state, never seeded by these
+// rules. See contracts/catalog/browser-page-consent.v1.md.
 // Decision is "allow" (Always allow) or "block".
 type PagePermissionRule struct {
 	Origin     string `json:"origin"`

@@ -144,8 +144,10 @@ func retryDelay(attempt int) time.Duration {
 	return delay + time.Duration(rand.Int63n(int64(delay/2)))
 }
 
+// FromHeaders retains over-24-hour hints as a bounded long cooldown. The
+// legacy Milliseconds helper discards them, which would trigger fast retries.
 func parseRetryAfter(raw string) time.Duration {
-	if ms := retryafter.Milliseconds(raw, time.Now()); ms != nil {
+	if ms := retryafter.FromHeaders(http.Header{"Retry-After": []string{raw}}, time.Now()); ms != nil {
 		return time.Duration(*ms) * time.Millisecond
 	}
 	return 0

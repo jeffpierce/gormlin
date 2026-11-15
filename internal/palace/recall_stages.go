@@ -47,6 +47,7 @@ type recallLocal struct {
 	intent          AuthorityIntent
 	searchMethod    string
 	degradation     *DegradationMarker
+	coverage        seam.PalaceRecallCoverage
 	scanned         int
 	excluded        int
 }
@@ -57,8 +58,8 @@ type recallLocal struct {
 // It stops short of fusion so a multi-database call can fuse globally over
 // every database's arm output rather than electing local winners.
 func (s *RecallService) runLocalArms(ctx context.Context, op string, view View, normalized recallNormalized,
-	vector []float32, cohort VectorCohort) (recallLocal, error) {
-	local := recallLocal{database: view.Database(), view: view, intent: s.intent,
+	vector []float32, profile seam.PalaceEmbeddingProfile) (recallLocal, error) {
+	local := recallLocal{database: view.Database(), view: view, intent: normalized.Intent,
 		searchMethod: recallSearchMethod(normalized.Query, vector)}
 	gen := view.Generation()
 	log := s.stageLog(op, local.database, gen)
@@ -96,7 +97,19 @@ func (s *RecallService) runLocalArms(ctx context.Context, op string, view View, 
 	local.anchor = recallAnchorCandidates(anchors, normalized.Query, pool, armLimit)
 	log.Debug("recall_arm", "arm", RetrievalArmExactAnchor, "candidates", len(local.anchor), "truncated", len(local.anchor) == armLimit)
 
-	local.degradation = s.denseArm(ctx, &local, cohort, vector, armLimit, log)
+	cohort := recallCohort(profile)
+	local.coverage, err = s.recallCoverage(ctx, local, cohort, profile, seam.PalaceArchive(normalized.Filter.Archive))
+	if err != nil {
+		return local, err
+	}
+	local.degradation, err = s.denseArm(ctx, &local, cohort, vector, armLimit, log)
+	if err != nil {
+		return local, err
+	}
+	if local.degradation != nil {
+		local.coverage.Degradation = &seam.PalaceRecallDegradation{Mode: local.degradation.Mode,
+			Arms: append([]string(nil), local.degradation.Arms...)}
+	}
 	return local, nil
 }
 
@@ -105,25 +118,27 @@ func (s *RecallService) runLocalArms(ctx context.Context, op string, view View, 
 // compatible cohort it runs and honestly finds nothing, which is an incomplete
 // index rather than proof that no relevant memory exists.
 func (s *RecallService) denseArm(ctx context.Context, local *recallLocal, cohort VectorCohort,
-	vector []float32, armLimit int, log *slog.Logger) *DegradationMarker {
+	vector []float32, armLimit int, log *slog.Logger) (*DegradationMarker, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if len(vector) == 0 {
 		marker := DegradationMarker{Mode: RetrievalModeDegradedNoEmbedding,
 			Arms: []string{RetrievalArmBM25F, RetrievalArmExactAnchor}}
 		log.Debug("recall_degraded", "mode", marker.Mode, "arms", marker.Arms)
-		return &marker
+		return &marker, nil
 	}
-	cohortHits := 0
-	if stats, err := local.view.VectorCohorts(ctx); err == nil {
-		for _, stat := range stats {
-			if stat.Cohort == cohort {
-				cohortHits = stat.Memories
-				break
-			}
-		}
+	if !local.coverage.CohortReady || local.coverage.Embedded == nil {
+		marker := DegradationMarker{Mode: seam.PalaceRecallDegradedUnqualifiedCohort,
+			Arms: []string{RetrievalArmBM25F, RetrievalArmExactAnchor}}
+		log.Warn("recall_degraded", "mode", marker.Mode, "cause", "incomplete_embedding_cohort")
+		return &marker, nil
 	}
+	cohortHits := *local.coverage.Embedded
 	report, err := DenseCandidates(ctx, local.view, cohort, local.pool, vector, armLimit)
 	if err != nil {
 		log.Warn("recall_arm", "arm", "dense", "outcome", "failed", "cause", "vector_scan_failed")
+		return nil, err
 	}
 	local.dense = report
 	log.Debug("recall_arm", "arm", "dense", "candidates", len(report.Candidates),
@@ -132,9 +147,9 @@ func (s *RecallService) denseArm(ctx context.Context, local *recallLocal, cohort
 		marker := DegradationMarker{Mode: RetrievalModeDegradedEmptyCohort,
 			Arms: []string{RetrievalArmBM25F, RetrievalArmExactAnchor}}
 		log.Debug("recall_degraded", "mode", marker.Mode, "arms", marker.Arms)
-		return &marker
+		return &marker, nil
 	}
-	return nil
+	return nil, nil
 }
 
 // excludedIDs consults the derived authority exclusion, and only under the
@@ -157,7 +172,7 @@ func (s *RecallService) excludedIDs(ctx context.Context, database string, intent
 func (s *RecallService) runLocal(ctx context.Context, op string, view View, normalized recallNormalized,
 	vector []float32, profile seam.PalaceEmbeddingProfile) (recallLocal, error) {
 	cohort := recallCohort(profile)
-	local, err := s.runLocalArms(ctx, op, view, normalized, vector, cohort)
+	local, err := s.runLocalArms(ctx, op, view, normalized, vector, profile)
 	if err != nil {
 		return local, err
 	}
@@ -210,6 +225,11 @@ func (s *RecallService) applyAuthority(ctx context.Context, local *recallLocal, 
 func (s *RecallService) applyExpansion(ctx context.Context, local *recallLocal, normalized recallNormalized,
 	cohort VectorCohort, vector []float32, log *slog.Logger) {
 	if !normalized.Opts.GraphExpand {
+		return
+	}
+	if normalized.IntentWarning != "" {
+		local.graphBundle = failedGraphExpansion("unrecognized_authority_intent")
+		log.Warn("recall_graph", "cause", "unrecognized_authority_intent", "effect", "graph expansion skipped")
 		return
 	}
 	expanded, bundle := ApplyGraphStage(ctx, local.view, local.database, local.pool, local.accepted,

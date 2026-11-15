@@ -16,7 +16,7 @@ func cleanupRecipe(req Request) (Request, error) {
 	if req.Action == "right_click" {
 		button = "right"
 	}
-	recipe := Request{Action: "release_input", ReleaseAction: req.Action, Key: req.Key, Button: button, Text: req.Text}
+	recipe := Request{RecoveryID: req.RecoveryID, Action: "release_input", ReleaseAction: req.Action, Key: req.Key, Button: button, Text: req.Text}
 	original := Request{Action: recipe.ReleaseAction, Key: recipe.Key, Button: recipe.Button, Text: recipe.Text}
 	if ValidateRequest(original) != nil || recipe.ReleaseAction == "key" && recipe.Key == "" {
 		return Request{}, errors.New("cleanup_intent_recipe_incomplete")

@@ -20,7 +20,7 @@ type FileLifecycle interface {
 
 func isFileAction(action string) bool {
 	switch action {
-	case "archive", "unarchive", "delete", "archived":
+	case "archive", "unarchive", "delete", "archived", "archived_review":
 		return true
 	}
 	return false
@@ -44,16 +44,66 @@ func fileAction(ctx context.Context, files FileLifecycle, p params) (tools.ToolR
 	case "unarchive":
 		err = files.Unarchive(string(p.JobID), by)
 	case "delete":
-		err = files.Delete(string(p.JobID), by)
+		if contextual, ok := files.(interface {
+			DeleteContext(context.Context, string, string) error
+		}); ok {
+			err = contextual.DeleteContext(ctx, string(p.JobID), by)
+		} else {
+			err = files.Delete(string(p.JobID), by)
+		}
 	case "archived":
-		page, lerr := files.ListArchived()
-		if lerr != nil {
-			return tools.ToolResult{}, &Error{CodeUnavailable, lerr.Error()}
+		principal, principalErr := archivedReadPrincipal(ctx)
+		reader, ok := files.(interface {
+			ListArchivedPage(context.Context, seam.OpaqueID, seam.ArchivedJobPageRequest) (seam.ArchivedJobPage, error)
+		})
+		if principalErr != nil {
+			return tools.ToolResult{}, principalErr
+		}
+		if !ok {
+			return tools.ToolResult{}, &Error{CodeUnavailable, "Qualified archive discovery is unavailable."}
+		}
+		page, readErr := reader.ListArchivedPage(ctx, principal, seam.ArchivedJobPageRequest{Cursor: p.listCursor, Limit: value(p.Limit)})
+		if readErr != nil {
+			return tools.ToolResult{}, &Error{CodeUnavailable, readErr.Error()}
 		}
 		return tools.JSONResult(page)
+	case "archived_review":
+		principal, principalErr := archivedReadPrincipal(ctx)
+		if principalErr != nil {
+			return tools.ToolResult{}, principalErr
+		}
+		reader, ok := files.(interface {
+			ReadArchivedChildReview(context.Context, seam.OpaqueID, string) (seam.ArchivedChildReviewReply, error)
+		})
+		if !ok {
+			return tools.ToolResult{}, &Error{CodeUnavailable, "Archived child review is unavailable for this operation."}
+		}
+		result, readErr := reader.ReadArchivedChildReview(ctx, principal, string(p.JobID))
+		if readErr != nil {
+			return tools.ToolResult{}, &Error{CodeUnavailable, readErr.Error()}
+		}
+		return tools.JSONResult(result)
 	}
 	if err != nil {
 		return tools.ToolResult{}, &Error{seam.CodeJobInvalid, err.Error()}
 	}
 	return tools.JSONResult(map[string]string{"job_id": string(p.JobID), "action": p.Action, "result": "done"})
+}
+
+func archivedReadPrincipal(ctx context.Context) (seam.OpaqueID, error) {
+	exec := tools.ExecutionContextFrom(ctx)
+	if exec.AcceptedOrigin == nil {
+		return "", &Error{CodeOriginMissing, "An accepted operation principal is required for archive discovery."}
+	}
+	principal := exec.AcceptedOrigin.Endpoint.PrincipalID
+	if work := exec.AcceptedOrigin.Work; work != nil {
+		if principal != "" && work.Producer.PrincipalID != principal {
+			return "", &Error{CodeOriginMissing, "The accepted principal is inconsistent."}
+		}
+		principal = work.Producer.PrincipalID
+	}
+	if principal == "" {
+		return "", &Error{CodeOriginMissing, "The accepted operation principal is unavailable."}
+	}
+	return principal, nil
 }

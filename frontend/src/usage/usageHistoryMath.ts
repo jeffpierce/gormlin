@@ -19,22 +19,53 @@ export const moneyText = (amount: number, currency: string): string => formatMon
 /** The currency drawn by default: USD when any cost is in it, else the first listed. */
 export const defaultCurrency = (currencies: readonly string[]): string => currencies.includes('USD') ? 'USD' : (currencies[0] ?? '');
 
-export const dayCost = (day: UsageHistoryDay, currency: string): number => Number(day.cost[currency] ?? '0');
+export const dayCost = (day: UsageHistoryDay, currency: string): number | null => {
+  const amount = day.cost[currency];
+  if (amount !== undefined) return Number(amount);
+  const coverage = day.cost_coverage[currency];
+  if (coverage === 'empty' && day.coverage_complete) return 0;
+  return null;
+};
+export const dayCostLabel = (day: UsageHistoryDay, currency: string): string => {
+  const amount = day.cost[currency];
+  if (amount === undefined) {
+    const status = day.cost_coverage[currency];
+    if (status === 'unpriced') return `Unpriced ${currency} evidence`;
+    if (status === 'unknown') return 'Unknown-currency cost evidence';
+    if (status === 'not_applicable') return 'No applicable published API cost';
+    if (status === 'other_currency') return `Other currency; no ${currency} amount`;
+    if (status === 'empty' && day.coverage_complete) return 'No cost';
+    return 'Cost unknown';
+  }
+  const coverage = day.cost_coverage[currency];
+  return `${coverage === 'complete' ? 'Observed' : coverage === 'partial' ? 'Partial subtotal' : 'Incomplete subtotal'} ${moneyText(Number(amount), currency)}`;
+};
 
-export interface HistoryTotals { readonly input: number; readonly output: number; readonly cost: number; readonly busiest: UsageHistoryDay | null }
+export interface HistoryTotals { readonly input: number; readonly output: number; readonly cost: number; readonly costComplete: boolean; readonly costPartial: boolean; readonly costObserved: boolean; readonly busiest: UsageHistoryDay | null }
 export function totalsOf(points: readonly UsageHistoryDay[], currency: string): HistoryTotals {
-  let input = 0; let output = 0; let cost = 0; let busiest: UsageHistoryDay | null = null;
+  let input = 0; let output = 0; let cost = 0; let costComplete = true; let costPartial = false; let costObserved = false; let busiest: UsageHistoryDay | null = null;
   for (const day of points) {
-    input += day.input_tokens; output += day.output_tokens; cost += dayCost(day, currency);
+    input += day.input_tokens; output += day.output_tokens; if (!day.coverage_complete) costComplete = false;
+    const amount = dayCost(day, currency); if (amount !== null) cost += amount;
+    const status = day.cost_coverage[currency];
+    if (day.cost[currency] !== undefined) costObserved = true;
+    if (status === 'partial') { costPartial = true; costComplete = false; }
+    if (status === 'unpriced' || status === 'unknown' || (amount === null && status === undefined && day.requests > 0)) costComplete = false;
     if (busiest === null || day.input_tokens + day.output_tokens > busiest.input_tokens + busiest.output_tokens) busiest = day;
   }
-  return { input, output, cost, busiest: busiest !== null && busiest.input_tokens + busiest.output_tokens > 0 ? busiest : null };
+  if (!costObserved) costComplete = false;
+  return { input, output, cost, costComplete, costPartial, costObserved, busiest: points.some((d) => !d.coverage_complete || d.missing_input_requests || d.missing_output_requests) ? null : busiest !== null && busiest.input_tokens + busiest.output_tokens > 0 ? busiest : null };
 }
 
 export function chartSummary(points: readonly UsageHistoryDay[], currency: string): string {
   const total = totalsOf(points, currency);
   const range = points.length > 0 ? `${points[0].date} to ${points[points.length - 1].date}` : 'no days';
   const busiest = total.busiest ? ` Busiest day ${total.busiest.date} with ${fullNumber(total.busiest.input_tokens)} input and ${fullNumber(total.busiest.output_tokens)} output tokens.` : '';
-  const cost = currency ? ` Estimated cost ${moneyText(total.cost, currency)}.` : ' No estimated cost is recorded in this range.';
-  return `${range}: ${fullNumber(total.input)} input tokens and ${fullNumber(total.output)} output tokens.${cost}${busiest}`;
+  const cost = currency ? total.costObserved ? ` ${total.costPartial ? 'Partial priced subtotal' : total.costComplete ? 'Observed priced subtotal' : 'Known priced subtotal'} ${moneyText(total.cost, currency)}${total.costComplete ? '.' : ' with incomplete coverage.'}` : ` No observed ${currency} cost amount is available in this range.` : ' No priced cost is recorded in this range.';
+  const gaps = points.reduce((n, p) => n + p.missing_input_requests + p.missing_output_requests, 0);
+  const coverage = gaps ? ` ${fullNumber(gaps)} token counters are missing.` : '';
+  const evidence = points.some((p) => p.unknown_currency_cost_requests) ? ' Some requests have unknown-currency cost evidence.' : '';
+  const notApplicable = points.reduce((n, p) => n + p.cost_not_applicable_requests, 0);
+  const unreadable = points.some((p) => !p.coverage_complete) ? ' The scanned range has unreadable or unknown-date evidence.' : '';
+  return `${range}: ${fullNumber(total.input)} observed input tokens and ${fullNumber(total.output)} observed output tokens.${coverage}${cost}${notApplicable ? ` ${notApplicable} local requests had no applicable published API cost.` : ''}${evidence}${unreadable}${busiest}`;
 }

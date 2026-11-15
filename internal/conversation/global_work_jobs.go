@@ -10,15 +10,18 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Store) readCommandJobActivity(ctx context.Context) seam.CommandJobActivitySnapshot {
+func (s *Store) readCommandJobActivity(ctx context.Context) (seam.CommandJobActivitySnapshot, *seam.GlobalWorkIssue) {
 	if s.commandJobActivity == nil {
-		return seam.CommandJobActivitySnapshot{ObservedAt: time.Now().UTC()}
+		return seam.CommandJobActivitySnapshot{ObservedAt: time.Now().UTC()}, &seam.GlobalWorkIssue{Reader: "command_job_activity", Cause: "activity reader is not installed"}
 	}
 	snapshot, err := s.commandJobActivity.ReadActiveCommandJobs(ctx)
 	if err != nil {
-		return seam.CommandJobActivitySnapshot{ObservedAt: time.Now().UTC()}
+		return seam.CommandJobActivitySnapshot{ObservedAt: time.Now().UTC()}, &seam.GlobalWorkIssue{Reader: "command_job_activity", Cause: safeDependencyCause(err)}
 	}
-	return snapshot
+	if !snapshot.Available || snapshot.Closing || snapshot.Truncated {
+		return snapshot, &seam.GlobalWorkIssue{Reader: "command_job_activity", Cause: fmt.Sprintf("snapshot unavailable (available=%t closing=%t truncated=%t)", snapshot.Available, snapshot.Closing, snapshot.Truncated)}
+	}
+	return snapshot, nil
 }
 
 // observeCommandJobs counts running command jobs from their job files. A

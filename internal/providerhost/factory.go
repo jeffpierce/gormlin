@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"strings"
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/provider/anthropic"
@@ -69,15 +68,15 @@ func (f *routeFactory) Build(ctx context.Context, prep provideractivation.RouteP
 				closeTransport()
 				return provideractivation.PreparedRoute{}, f.failure(prep, "anthropic_binding_coordinate_mismatch")
 			}
-			adapters[binding.ModelBindingID] = anthropic.NewAdapter(
-				binding.ModelBindingID, client, f.requestCodec, f.streamCodec, f.log,
+			adapters[binding.ModelBindingID] = anthropic.NewAdapterAtBase(
+				binding.ModelBindingID, client, baseURL, f.requestCodec, f.streamCodec, f.log,
 			)
 		}
 		return provideractivation.PreparedRoute{
 			Adapters:       adapters,
 			DiscoverModels: anthropicRouteDiscovery(client, baseURL, seam.APIKeyProviderAnthropicSubscriptionToken),
 			AdapterForModel: func(coordinate seam.BindingCoordinate) (seam.ProviderAdapter, error) {
-				return anthropic.NewAdapter(coordinate.ModelBindingID, client, f.requestCodec, f.streamCodec, f.log), nil
+				return anthropic.NewAdapterAtBase(coordinate.ModelBindingID, client, baseURL, f.requestCodec, f.streamCodec, f.log), nil
 			},
 			Close: onceRouteClose(closeTransport),
 		}, nil
@@ -123,7 +122,7 @@ func (f *routeFactory) Build(ctx context.Context, prep provideractivation.RouteP
 		}
 		home, err := bundle.homes.Prepare(ctx, prep.NativeHome)
 		if err != nil {
-			return provideractivation.PreparedRoute{}, f.failure(prep, "codex_home_prepare_failed")
+			return provideractivation.PreparedRoute{}, f.failureError(prep, err)
 		}
 		adapters := make(map[seam.OpaqueID]seam.ProviderAdapter, len(prep.Bindings))
 		admission := managedprocess.Admission{AccountID: prep.NativeHome.AccountID, Binding: prep.Credential}
@@ -181,39 +180,6 @@ func (f *routeFactory) failureError(prep provideractivation.RoutePreparation, er
 	return err
 }
 
-type routeTransport struct {
-	next http.RoundTripper
-	base *url.URL
-}
-
-func (t *routeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if t == nil || t.next == nil || t.base == nil {
-		return nil, resourceError("anthropic_transport_unavailable")
-	}
-	copyReq := req.Clone(req.Context())
-	target := *req.URL
-	target.Scheme = t.base.Scheme
-	target.Host = t.base.Host
-	target.Path = joinURLPath(t.base.Path, req.URL.Path)
-	target.RawPath = ""
-	target.RawQuery = req.URL.RawQuery
-	target.Fragment = ""
-	copyReq.URL = &target
-	if req.Host != "" {
-		copyReq.Host = target.Host
-	}
-	return t.next.RoundTrip(copyReq)
-}
-
-func joinURLPath(base, suffix string) string {
-	base = strings.TrimRight(base, "/")
-	suffix = "/" + strings.TrimLeft(suffix, "/")
-	if base == "" {
-		return suffix
-	}
-	return base + suffix
-}
-
 func newAnthropicClient(base string) (*http.Client, func(), error) {
 	parsed, err := url.Parse(base)
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" ||
@@ -227,8 +193,8 @@ func newAnthropicClient(base string) (*http.Client, func(), error) {
 	}
 	cloned := transport.Clone()
 	cloned.Proxy = nil
-	wrapper := &routeTransport{next: cloned, base: parsed}
-	return &http.Client{Transport: wrapper, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, func() {
+	// Discovery and adapters compose their own endpoint on this exact base.
+	return &http.Client{Transport: cloned, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, func() {
 		cloned.CloseIdleConnections()
 	}, nil
 }

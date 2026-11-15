@@ -41,7 +41,8 @@ export function describePalaceResult(area: string, action: string, raw: string |
     const key = action === 'backlinks' ? 'backlinks' : action === 'drift' ? 'drift' : 'forward';
     const postings = reply[key];
     const n = Array.isArray(postings) ? postings.length : number(reply, 'visible_total', 'postings');
-    if (n !== null && n !== undefined) return `${countLabel(n, action === 'drift' ? 'drift record' : 'citation')} returned${target}`;
+    const outsideScope = Array.isArray(postings) && postings.some((item) => obj(item)?.resolution === 'out_of_scope');
+    if (n !== null && n !== undefined) return `${countLabel(n, action === 'drift' ? 'drift record' : 'citation')} returned${outsideScope ? '; some targets are outside the requested scope' : ''}${target}`;
     if (reply.stats && typeof reply.stats === 'object') return `Citation statistics returned${target}`;
   }
   if (area === 'recall') {
@@ -62,6 +63,20 @@ export function describePalaceResult(area: string, action: string, raw: string |
     if (n) return `${n} graph ${action === 'expand' ? 'paths' : 'items'} returned${target}`;
   }
   if (area === 'index') {
+    const coverage = obj(payload.coverage);
+    if (coverage) {
+      const coverageState = clean(coverage.state);
+      const coverageDB = clean(coverage.database);
+      const coverageTarget = coverageDB ? ` · ${coverageDB}` : target;
+      const pin = clean(coverage.pin_status);
+      const pinText = pin === 'verified' ? '' : pin === 'unverified' ? ' · live settings could not be verified'
+        : pin === 'different' ? ' · saved settings differ from current settings'
+        : pin === 'boot_only' ? ' · using startup settings' : ' · settings verification not reported';
+      if (coverageState === 'empty') return `Index coverage not yet available${pinText}${coverageTarget}`;
+      if (coverageState !== 'ready' && coverageState !== 'stale') return `Index coverage ${coverageState || 'not available'}${pinText}${coverageTarget}`;
+      const embedded = number(coverage, 'embedded'); const memories = number(coverage, 'memories');
+      return `Index coverage${coverageState ? ` ${coverageState}` : ''}${embedded === null ? '' : ` · ${embedded} embedded`}${memories === null ? '' : ` of ${memories} memories`}${pinText}${coverageTarget}`;
+    }
     const run = obj(payload.run) ?? obj(payload.status) ?? obj(payload.coverage) ?? payload;
     const actualRun = obj(run.run) ?? run;
     const runState = clean(actualRun.state ?? actualRun.status ?? actualRun.outcome);
@@ -98,8 +113,21 @@ export function describePalaceResult(area: string, action: string, raw: string |
   }
   if (area === 'maintenance') {
     const audit = obj(payload.audit);
-    const findings = number(audit, 'finding_count', 'findings_count') ?? (Array.isArray(audit?.authority_findings) ? audit.authority_findings.length : null);
-    if (action === 'audit' && findings !== null) return `Maintenance audit returned ${countLabel(findings, 'finding')}${target}`;
+    if (action === 'audit' && audit) {
+      const authority = obj(audit.authority);
+      const findings = number(audit, 'finding_count', 'findings_count') ?? (Array.isArray(audit.authority_findings) ? audit.authority_findings.length : null);
+      const warnings: string[] = [];
+      if (clean(audit.coverage_unavailable)) warnings.push('embedding coverage unavailable');
+      if (authority?.fork_heads_complete === false) {
+        const skipped = number(authority, 'fork_head_skipped_source_rows');
+        const cycles = number(authority, 'fork_head_cycles');
+        const reasons = [skipped ? countLabel(skipped, 'skipped source row') : '', cycles ? countLabel(cycles, 'supersession cycle') : ''].filter(Boolean);
+        warnings.push(`fork-head findings incomplete${reasons.length ? ` (${reasons.join(', ')})` : ''}`);
+      } else if (authority?.fork_heads_complete !== true) {
+        warnings.push('fork-head completeness not reported');
+      }
+      return `Maintenance audit returned${findings === null ? '' : ` ${countLabel(findings, 'finding')}`}${warnings.length ? `; ${warnings.join('; ')}` : ''}${target}`;
+    }
     if (state) return `Maintenance ${state}${target}`;
   }
   const genericCount = count(['items', 'results', 'rows', 'hits', 'memories', 'citations', 'entries', 'paths', 'edges', 'records']);

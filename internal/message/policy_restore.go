@@ -118,7 +118,7 @@ func restoredPolicyJob(claim seam.PolicyParkContinuation, state policyCheckpoint
 		op.usageMetadata = accepted.ProviderSnapshot.Metadata
 	}
 	job := &dispatchJob{cmd: cmd, op: op, binding: accepted.SelectedBinding, routeModel: op.routeModel,
-		acceptedAt: accepted.CreatedAt, receiptID: accepted.ReceiptID, policyAccepted: &accepted,
+		acceptedAt: accepted.CreatedAt, dispatchStartedAt: state.DispatchStartedAt, receiptID: accepted.ReceiptID, policyAccepted: &accepted,
 		ready: make(chan struct{}), sink: sink, policyRestore: &state, working: runtime.WorkingTurns,
 		policyResponseParts: state.ResponseParts, usageAttemptIDs: state.UsageAttemptIDs,
 		possibleProviderEffect: state.PossibleProviderEffect, policyLastEffect: state.LastActual,

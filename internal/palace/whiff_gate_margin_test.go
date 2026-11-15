@@ -4,42 +4,52 @@ package palace
 // margin gate had one score scale and therefore no per-arm case to test; its
 // cross-arm behavior is the behavior that was replaced. Reference only: the
 // earlier margin fixtures live in its
-// whiff_anchor_margin_contract_test.go, whose two-candidate
-// ambiguity case is ported unchanged in this package's
-// whiff_anchor_margin_contract_test.go and still passes — those candidates carry
-// no arm, so they share one bucket.
+// whiff_anchor_margin_contract_test.go, whose two-candidate ambiguity case
+// now tests exact ties under the project lead's approved rule.
 //
 // This file is the targeted regression support for the rule that the
 // margin comparison in whiff_gate_margin.go compares candidates within the same
 // arm only; no cross-arm margin exists in v1.
 
 import (
+	"errors"
 	"math"
+	"net/http"
 	"testing"
 )
 
+type whiffDenyNetwork struct{}
+
+func (whiffDenyNetwork) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("network forbidden in whiff fixture")
+}
+
+func denyWhiffFixtureNetwork(t *testing.T) {
+	t.Helper()
+	prior := http.DefaultTransport
+	http.DefaultTransport = whiffDenyNetwork{}
+	t.Cleanup(func() { http.DefaultTransport = prior })
+}
+
 // TestWhiffMarginGatesEachArmSeparately is the rule. One cohort holds a clear
 // dense leader with a dense runner-up close behind, and a clear lexical leader
-// with no lexical runner-up at all. The dense pair is ambiguous WITHIN its arm and
-// both are suppressed; the lexical leader is unaffected by either of them.
+// with no lexical runner-up at all. The unique dense leader and the lexical
+// leader both survive, without comparing scores across the two arms.
 func TestWhiffMarginGatesEachArmSeparately(t *testing.T) {
+	denyWhiffFixtureNetwork(t)
 	bar := WhiffAdmissionThreshold()
 	cohort := []WhiffCandidate{
 		{MemoryID: 1, Score: 0.95, Arm: WhiffArmDense},   // dense leader
-		{MemoryID: 2, Score: 0.90, Arm: WhiffArmDense},   // 0.05 behind: ambiguous
+		{MemoryID: 2, Score: 0.90, Arm: WhiffArmDense},   // runner-up
 		{MemoryID: 3, Score: 4.00, Arm: WhiffArmLexical}, // alone on its arm
 	}
 	stage := NewWhiffMarginStage(cohort)
 
-	for _, id := range []int64{1, 2} {
-		decision := stage.Evaluate(&cohort[id-1])
-		if decision.Admit {
-			t.Fatalf("dense candidate %d = %+v, want suppressed: 0.95 and 0.90 are %v apart, under the %v bar",
-				id, decision, 0.05, bar)
-		}
-		if decision.Reason != WhiffReasonAmbiguousMargin {
-			t.Fatalf("dense candidate %d suppressed as %q, want %q", id, decision.Reason, WhiffReasonAmbiguousMargin)
-		}
+	if decision := stage.Evaluate(&cohort[0]); !decision.Admit || decision.Applied != bar {
+		t.Fatalf("unique dense leader = %+v, want admitted at floor %v", decision, bar)
+	}
+	if decision := stage.Evaluate(&cohort[1]); decision.Admit || decision.Reason != WhiffReasonAmbiguousMargin {
+		t.Fatalf("dense runner-up = %+v, want suppressed", decision)
 	}
 
 	lexical := stage.Evaluate(&cohort[2])
@@ -59,6 +69,7 @@ func TestWhiffMarginGatesEachArmSeparately(t *testing.T) {
 // not, whatever a different arm holds. Without this, "per arm" could be read as
 // "every arm's every candidate."
 func TestWhiffMarginStillSuppressesWithinOneArm(t *testing.T) {
+	denyWhiffFixtureNetwork(t)
 	bar := WhiffAdmissionThreshold()
 	cohort := []WhiffCandidate{
 		{MemoryID: 1, Score: bar + bar + 0.01, Arm: WhiffArmLexical}, // separated leader
@@ -83,14 +94,15 @@ func TestWhiffMarginStillSuppressesWithinOneArm(t *testing.T) {
 // this stage (whiff_pipeline_run.go skips it deliberately). Two anchors that DID
 // carry scores are compared against each other and not against the dense arm.
 func TestWhiffMarginAnchorArmIsItsOwnBucket(t *testing.T) {
+	denyWhiffFixtureNetwork(t)
 	cohort := []WhiffCandidate{
 		{MemoryID: 1, Score: 0.99, Arm: WhiffArmAnchor},
-		{MemoryID: 2, Score: 0.98, Arm: WhiffArmAnchor},
+		{MemoryID: 2, Score: 0.99, Arm: WhiffArmAnchor},
 		{MemoryID: 3, Score: 0.61, Arm: WhiffArmDense},
 	}
 	stage := NewWhiffMarginStage(cohort)
 	if decision := stage.Evaluate(&cohort[0]); decision.Admit {
-		t.Fatalf("anchor leader = %+v, want suppressed: its own arm's runner-up is 0.01 behind", decision)
+		t.Fatalf("anchor leader = %+v, want suppressed: its own arm's top scores tie", decision)
 	}
 	if decision := stage.Evaluate(&cohort[2]); !decision.Admit {
 		t.Fatalf("dense candidate = %+v, want admitted: it is alone on the dense arm", decision)
@@ -102,6 +114,7 @@ func TestWhiffMarginAnchorArmIsItsOwnBucket(t *testing.T) {
 // trustworthy margin — but it is not evidence about another arm's separation, so
 // it no longer fails the whole cohort closed.
 func TestWhiffMarginNonFiniteFailsOnlyItsOwnArm(t *testing.T) {
+	denyWhiffFixtureNetwork(t)
 	cohort := []WhiffCandidate{
 		{MemoryID: 1, Score: math.NaN(), Arm: WhiffArmDense},
 		{MemoryID: 2, Score: 0.95, Arm: WhiffArmDense},
@@ -127,6 +140,7 @@ func TestWhiffMarginNonFiniteFailsOnlyItsOwnArm(t *testing.T) {
 // behavior across the per-arm rewrite: a stage with no snapshot cannot know what
 // is close behind, and a nil candidate is not admitted by anything.
 func TestWhiffMarginZeroValueAndNilFailClosed(t *testing.T) {
+	denyWhiffFixtureNetwork(t)
 	zero := WhiffMarginStage{}
 	candidate := &WhiffCandidate{MemoryID: 1, Score: 0.99, Arm: WhiffArmDense}
 	if decision := zero.Evaluate(candidate); decision.Admit || decision.Reason != WhiffReasonAmbiguousMargin {
@@ -145,5 +159,32 @@ func TestWhiffMarginZeroValueAndNilFailClosed(t *testing.T) {
 	stranger := &WhiffCandidate{MemoryID: 3, Score: 0.99, Arm: WhiffArmLexical}
 	if decision := stage.Evaluate(stranger); decision.Admit {
 		t.Fatalf("candidate from an unsnapshotted arm = %+v, want suppressed", decision)
+	}
+}
+
+func TestWhiffMarginDenseLeaderAndTieBoundaries(t *testing.T) {
+	denyWhiffFixtureNetwork(t)
+	for _, tc := range []struct {
+		name               string
+		leader, runner     float64
+		wantLeaderAdmitted bool
+	}{
+		{"perfect versus floor", 1, RelevanceDenseFloor, true},
+		{"close distinct", 0.95, 0.90, true},
+		{"adjacent floats", math.Nextafter(0.9, math.Inf(1)), 0.9, true},
+		{"exact tie", 0.9, 0.9, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			candidates := []WhiffCandidate{{MemoryID: 1, Arm: WhiffArmDense, Score: tc.leader},
+				{MemoryID: 2, Arm: WhiffArmDense, Score: tc.runner}}
+			stage := NewWhiffMarginStage(candidates)
+			leader, runner := stage.Evaluate(&candidates[0]), stage.Evaluate(&candidates[1])
+			if leader.Admit != tc.wantLeaderAdmitted || runner.Admit {
+				t.Fatalf("leader=%+v runner=%+v; want leader admitted=%v and runner suppressed", leader, runner, tc.wantLeaderAdmitted)
+			}
+			if !tc.wantLeaderAdmitted && leader.Reason != WhiffReasonAmbiguousMargin {
+				t.Fatalf("tied leader reason = %q", leader.Reason)
+			}
+		})
 	}
 }

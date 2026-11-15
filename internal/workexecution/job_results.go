@@ -56,8 +56,14 @@ func (e *Executor) reconcileJobResults(ctx context.Context, revision uint64) err
 func jobDeliveryReason(stage string, err error) string {
 	reason := "job_result_" + stage + "_held"
 	var typed seam.TypedError
-	if errors.As(err, &typed) && typed.Code != "" {
-		reason += ":" + string(typed.Code)
+	if errors.As(err, &typed) {
+		switch typed.UnderlyingCause.Type {
+		case "job_result_delivery_unknown", "job_result_source_evidence_unavailable", "job_result_withdrawn":
+			return typed.UnderlyingCause.Type
+		}
+		if typed.Code != "" {
+			reason += ":" + string(typed.Code)
+		}
 	}
 	return trim(reason, 128)
 }

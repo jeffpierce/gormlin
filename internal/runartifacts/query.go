@@ -52,7 +52,7 @@ func (s *Store) QueryRunArtifacts(ctx context.Context, endpoint seam.SurfaceEndp
 		return seam.RunArtifactsReply{}, artifactError("query_cursor", "The artifact page cursor is outside this snapshot.")
 	}
 	end := min(offset+artifactPageSize, len(snapshot.Files))
-	files := append([]seam.RunArtifactFile{}, snapshot.Files[offset:end]...)
+	files := cloneArtifactFiles(snapshot.Files[offset:end])
 	reply := seam.RunArtifactsReply{RunID: snapshot.RunID, SnapshotID: snapshot.SnapshotID, CatalogRevision: snapshot.Revision, ObservedAt: snapshot.ObservedAt, FileCount: snapshot.FileCount, UncommittedCount: snapshot.UncommittedCount, ResourceCount: snapshot.ResourceCount, SourceSetID: snapshot.SourceSetID, SourceSetDigest: snapshot.SourceSetDigest, Files: files, Resources: append([]seam.RunArtifactResource{}, snapshot.Resources...), OpenReceipts: append([]seam.RunArtifactsOpenReceipt{}, snapshot.OpenReceipts...), Issues: append([]seam.RunArtifactIssue{}, snapshot.Issues...), HasMore: end < len(snapshot.Files)}
 	if reply.HasMore {
 		reply.NextCursor = encodeCursor(end)
@@ -63,16 +63,14 @@ func (s *Store) QueryRunArtifacts(ctx context.Context, endpoint seam.SurfaceEndp
 func (s *Store) createSnapshot(ctx context.Context, endpoint seam.SurfaceEndpoint, runID seam.OpaqueID) (catalogSnapshot, error) {
 	var out catalogSnapshot
 	agentNames := s.readRunAgentNames(ctx, endpoint, runID)
-	observations, err := s.observeRunPaths(ctx, endpoint, runID)
-	if err != nil {
-		return out, err
-	}
 	run, err := s.sources.ReadRun(ctx, runID)
 	if err != nil {
 		return out, err
 	}
 	principal, revision := run.Principal, run.Revision
 	out = catalogSnapshot{RunID: runID, SnapshotID: seam.NewOpaqueID(), Revision: revision, ObservedAt: time.Now().UTC(), Files: []seam.RunArtifactFile{}, Resources: []seam.RunArtifactResource{}, OpenReceipts: []seam.RunArtifactsOpenReceipt{}, Issues: []seam.RunArtifactIssue{}}
+	observations := s.observeRunPaths(ctx, runID, principal, &out)
+	out.Issues = append(out.Issues, s.transcriptIssues(runID)...)
 	s.readSource(runID, "publications", &out, func() error { return s.readPublishedFiles(ctx, runID, principal, observations, &out) })
 	s.readSource(runID, "review", &out, func() error {
 		return s.readReviewProposals(ctx, runID, principal, observations, agentNames, &out)

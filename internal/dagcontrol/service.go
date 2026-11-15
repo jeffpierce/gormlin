@@ -3,12 +3,11 @@ package dagcontrol
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
@@ -26,16 +25,21 @@ type Config struct {
 	RefreshRunEvidence func(context.Context, seam.OpaqueID) error
 }
 type Service struct {
-	cfg          Config
-	ctx          context.Context
-	cancel       context.CancelFunc
-	done         chan struct{}
-	wake         chan struct{}
-	once         sync.Once
-	cursor       int64
-	holds        map[seam.OpaqueID]holdState
-	evidenceDone <-chan struct{}
-	scanFailing  diag.Transition // the current discovery failure episode
+	cfg                  Config
+	ctx                  context.Context
+	cancel               context.CancelFunc
+	producerOwner        *dag.CancelActionProducerOwner
+	done                 chan struct{}
+	wake                 chan struct{}
+	once                 sync.Once
+	cursor               int64
+	cancelCursorMu       sync.Mutex
+	cancelCursor         string
+	cancelWorkers        atomic.Int32
+	holds                map[seam.OpaqueID]holdState
+	evidenceDone         <-chan struct{}
+	scanFailing          diag.Transition // the current discovery failure episode
+	cancelRecoverFailing diag.Transition
 }
 type holdState struct {
 	reason string
@@ -52,7 +56,7 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	}
 	cfg.Logger = cfg.Logger.With("module", "conversation", "component", "dag")
 	lifetime, cancel := context.WithCancel(ctx)
-	s := &Service{cfg: cfg, ctx: lifetime, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), holds: make(map[seam.OpaqueID]holdState)}
+	s := &Service{cfg: cfg, ctx: lifetime, cancel: cancel, producerOwner: dag.NewCancelActionProducerOwner(), done: make(chan struct{}), wake: make(chan struct{}, 1), holds: make(map[seam.OpaqueID]holdState)}
 	s.evidenceDone = startRunEvidenceRefresh(lifetime, cfg.Store.ScanRuns, cfg.RefreshRunEvidence, cfg.Logger)
 	go s.loop()
 	return s, nil
@@ -61,6 +65,7 @@ func (s *Service) Close() {
 	if s != nil {
 		s.once.Do(func() {
 			s.cancel()
+			s.producerOwner.Close()
 			<-s.done
 			if s.evidenceDone != nil {
 				<-s.evidenceDone
@@ -114,6 +119,7 @@ func (s *Service) loop() {
 	}
 }
 func (s *Service) tick() {
+	s.recoverPendingCancel()
 	runs, more, err := s.cfg.Store.ScanRuns(s.ctx, s.cursor, 25)
 	if err != nil {
 		c := cause(err)
@@ -131,10 +137,24 @@ func (s *Service) tick() {
 		if s.ctx.Err() != nil {
 			return
 		}
+		// Stop reaches already retained workers before any fallible admission
+		// repair. Repair cannot suppress cancellation or consume its deadline.
+		cancelCtx, stopCancel := context.WithTimeout(s.ctx, 10*time.Second)
+		cancelErr := s.cancelPending(cancelCtx, run.RunID)
+		stopCancel()
 		ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
-		// Cancel reconciliation is independent of admission backoff.
-		stage := "cancel_reconcile"
-		err = s.cancelPending(ctx, run.RunID)
+		recoveryErr := s.cfg.Store.RecoverAdmissions(ctx, run.RunID)
+		stage := ""
+		if cancelErr != nil {
+			stage = "cancel_reconcile:" + cause(cancelErr)
+		}
+		if recoveryErr != nil {
+			if stage != "" {
+				stage += ";"
+			}
+			stage += "admission_recovery:" + cause(recoveryErr)
+		}
+		err = errors.Join(cancelErr, recoveryErr)
 		if err == nil {
 			stage = "source_reconcile"
 			err = s.cfg.Store.Reconcile(ctx, run.RunID)
@@ -197,37 +217,50 @@ func (s *Service) cancelPending(ctx context.Context, run seam.OpaqueID) error {
 	if err != nil {
 		return err
 	}
+	var firstErr error
+	needsWork := false
 	for _, c := range pending {
-		producer, _, err := s.cfg.Store.OpenWorkProducer(ctx, s.ctx, c.RunID)
-		if err != nil {
-			return err
+		action, actionErr := s.cfg.Store.BeginCancelAction(ctx, c)
+		needsActionWork := actionErr != nil
+		if actionErr == nil {
+			func() {
+				defer func() {
+					if releaseErr := action.ReleaseClaim(); releaseErr != nil {
+						needsActionWork = true
+						actionErr = errors.Join(actionErr, releaseErr)
+					}
+				}()
+				var snapshot dag.CancelActionSnapshot
+				snapshot, actionErr = action.Snapshot()
+				if actionErr == nil {
+					actionErr = &cancelActionUnconfirmed{phase: snapshot.Phase}
+					needsActionWork = snapshot.Phase != dag.CancelActionRecordReturned
+				} else {
+					needsActionWork = true
+				}
+			}()
 		}
-		sum := sha256.Sum256([]byte("gormlin.dag.stop.v1:" + string(c.AttemptID)))
-		stopped, err := s.cfg.Conversations.StopChildWork(ctx, producer, seam.ChildStopCommand{CommandID: seam.OpaqueID(hex.EncodeToString(sum[:])), ChildWorkOriginID: c.WorkOriginID, ProducerRevision: 1})
-		if err != nil {
-			return err
+		if actionErr != nil && firstErr == nil {
+			firstErr = actionErr
 		}
-		response := "stopped_before_admission"
-		var operation seam.OpaqueID
-		if stopped.Disposition == "cancel_requested" || stopped.Disposition == "already_finished" {
-			if stopped.Invocation == nil {
-				return fmt.Errorf("dagcontrol: missing retained invocation")
-			}
-			operation = stopped.Invocation.Accepted.OperationID
-			outcome, cancelErr := s.cfg.Messages.Cancel(ctx, operation)
-			if cancelErr != nil {
-				return cancelErr
-			}
-			response = string(outcome)
-		} else if stopped.Disposition != "stopped" {
-			return fmt.Errorf("dagcontrol: unqualified stop disposition")
-		}
-		if err = s.cfg.Store.RecordCancelResponse(ctx, c.RunID, c.AttemptID, c.CommandID, response); err != nil {
-			return err
-		}
-		s.cfg.Logger.Info("DAG cancellation request observed", "receipt", true, "run_id", c.RunID, "task_id", c.TaskID, "attempt_id", c.AttemptID, "work_origin_id", c.WorkOriginID, "operation_id", operation, "request_response", response)
+		needsWork = needsWork || needsActionWork
 	}
-	return nil
+	if needsWork {
+		if err := s.scheduleCancelRecovery(); err != nil {
+			firstErr = errors.Join(firstErr, err)
+		}
+	}
+	return firstErr
+}
+
+// A missing partial origin must not prevent Stop reaching other live workers.
+func (s *Service) cancelOne(ctx context.Context, c dag.CancelWork) error {
+	action, err := s.cfg.Store.BeginCancelAction(ctx, c)
+	if err != nil {
+		return err
+	}
+	defer action.ReleaseClaim()
+	return s.driveCancelAction(ctx, action)
 }
 
 var _ seam.DAGControl = (*Service)(nil)

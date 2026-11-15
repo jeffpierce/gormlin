@@ -30,8 +30,12 @@ func TestPalaceProfileBindingReplacementKeepsOnlyCurrentOwner(t *testing.T) {
 		t.Fatalf("old owner release replaced the current projection: %+v", got)
 	}
 	releaseSecond()
-	if got := authority.Current().Config.PalaceProfiles; len(got) != 1 || got[0].Name != "stored-copy" {
-		t.Fatalf("current owner release did not clear its projection: %+v", got)
+	unbound := authority.Current()
+	if len(unbound.Config.PalaceProfiles) != 0 || unbound.PalaceProfileStatus.NativeState != "unavailable" {
+		t.Fatalf("released owner still claims effective profiles: %+v", unbound.PalaceProfileStatus)
+	}
+	if got := unbound.PalaceProfileStatus.Desired; len(got) != 1 || got[0].Name != "stored-copy" {
+		t.Fatalf("owner release lost the saved desired list: %+v", got)
 	}
 }
 

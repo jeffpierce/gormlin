@@ -205,24 +205,12 @@ func (h *imageHydrator) hydrate(b *seam.ContentBlock, attachment bool) error {
 	return err
 }
 
-// projectNotDelivered verifies a tool-result image the route will not send as
-// media and replaces it with an explicit text reference. It is never counted
-// against the request image budget, because the provider never receives it.
+// projectNotDelivered replaces an image with metadata-only text. Omitted bytes
+// are never read: an unavailable historical object cannot block a text route.
 func (h *imageHydrator) projectNotDelivered(b *seam.ContentBlock) error {
 	h.tally.notDelivered++
-	if h.planning {
-		return nil
+	if !h.planning {
+		*b = seam.ContentBlock{Type: seam.ContentBlockText, Text: provider.ToolBlockText(*b, nil)}
 	}
-	ref, err := contentObjectRef(*b)
-	if err != nil {
-		return invalidImageReference(err)
-	}
-	if h.reader == nil {
-		return imageStoreUnavailable()
-	}
-	if _, err := h.reader.Read(h.ctx, ref); err != nil {
-		return imageObjectUnavailable(ref, err)
-	}
-	*b = seam.ContentBlock{Type: seam.ContentBlockText, Text: provider.ToolBlockText(*b, nil)}
 	return nil
 }

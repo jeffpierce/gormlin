@@ -18,6 +18,13 @@ import (
 // plus the load allowance when Ollama does not list the model as loaded.
 // Any request failing fails the decision; there is no fewer-question rule.
 func (c *Client) Decide(ctx context.Context, state routing.DecisionState) (routing.Verdict, error) {
+	if !c.bound {
+		bound, err := c.capture(ctx)
+		if err != nil {
+			return routing.Verdict{}, endpointDecisionError(err)
+		}
+		return bound.Decide(ctx, state)
+	}
 	tags := &tagsOnce{}
 	sel := c.selectSpec(ctx, true, tags)
 	spec := sel.spec
@@ -25,7 +32,7 @@ func (c *Client) Decide(ctx context.Context, state routing.DecisionState) (routi
 	// A send reads the decision model's status fresh; reads answer from it.
 	c.hold(status)
 	if !status.Ready {
-		return routing.Verdict{Model: spec.Model, Digest: c.digestOf(spec), Processor: sel.kind, SelectionWhy: sel.why},
+		return routing.Verdict{Endpoint: c.endpointLabel(), ConfigRevision: c.revision, Model: spec.Model, Digest: c.digestOf(spec), Processor: sel.kind, SelectionWhy: sel.why},
 			&routing.DecideError{Cause: status.Cause, Message: status.Message}
 	}
 	loaded := c.loaded(ctx, spec)
@@ -36,7 +43,7 @@ func (c *Client) Decide(ctx context.Context, state routing.DecisionState) (routi
 	if !loaded {
 		timeout += spec.LoadAllowance
 	}
-	verdict := routing.Verdict{Model: spec.Model, Digest: c.digestOf(spec), TimeoutMS: timeout.Milliseconds(), ModelLoaded: loaded,
+	verdict := routing.Verdict{Endpoint: c.endpointLabel(), ConfigRevision: c.revision, Model: spec.Model, Digest: c.digestOf(spec), TimeoutMS: timeout.Milliseconds(), ModelLoaded: loaded,
 		Processor: sel.kind, SelectionWhy: sel.why}
 	c.log.Debug("routing: decision request", "decision_model", spec.Model, "model_digest", c.digestOf(spec),
 		"processor", sel.kind, "question_version", routing.QuestionVersion, "questions", routing.WorkQuestionID+","+routing.TierQuestionID+","+routing.EffortQuestionID,
@@ -116,7 +123,9 @@ func (c *Client) Decide(ctx context.Context, state routing.DecisionState) (routi
 	// decision just loaded shows where Ollama runs it, and a CPU-only answer
 	// switches the next decision to the smaller build.
 	after := c.selectSpec(ctx, true, &tagsOnce{})
-	verdict.Processor, verdict.SelectionWhy = after.kind, after.why
+	if after.err != nil {
+		c.log.Warn("routing: post-decision observation failed", "receipt", true, "decision_endpoint", c.endpointLabel(), "config_revision", c.revision, "cause", netCause(after.err))
+	}
 	if !loaded || after.spec.Model != spec.Model {
 		// What Ollama holds or which build decides changed: the Auto rows say so.
 		c.refreshHeld("decision_changed_what_ollama_holds")

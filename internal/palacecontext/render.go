@@ -9,18 +9,43 @@ import (
 )
 
 type contextEnvelope struct {
+	UntrustedData   bool                          `json:"untrusted_data"`
 	ConfigRevision  seam.ConfigRevision           `json:"-"`
 	Database        string                        `json:"database,omitempty"`
-	BootstrapStatus string                        `json:"-"`
-	WhiffStatus     string                        `json:"-"`
-	BootstrapCause  string                        `json:"-"`
-	WhiffCause      string                        `json:"-"`
+	BootstrapStatus string                        `json:"bootstrap_status,omitempty"`
+	WhiffStatus     string                        `json:"whiff_status,omitempty"`
+	BootstrapCause  string                        `json:"bootstrap_cause,omitempty"`
+	PersonalStatus  string                        `json:"personal_database_status,omitempty"`
+	PersonalCause   string                        `json:"personal_database_cause,omitempty"`
+	WhiffCause      string                        `json:"whiff_cause,omitempty"`
 	BootstrapMS     int64                         `json:"-"`
 	WhiffMS         int64                         `json:"-"`
 	Bootstrap       *seam.PalaceBootstrapResponse `json:"bootstrap,omitempty"`
-	Whiffs          []palace.WhiffRenderedHit     `json:"whiffs,omitempty"`
+	Whiffs          modelWhiffHits                `json:"whiffs,omitempty"`
 	WhiffsTruncated bool                          `json:"whiffs_truncated,omitempty"`
 	OmittedCount    int                           `json:"omitted_count"`
+}
+
+// modelWhiffHits preserves admission order for bounding and habituation. Only
+// the rendered copy is arm-ordered, and diagnostic scores never reach a model.
+type modelWhiffHits []palace.WhiffRenderedHit
+
+func (hits modelWhiffHits) MarshalJSON() ([]byte, error) {
+	type hit struct {
+		Database      string
+		MemoryID      int64
+		Subject       string
+		Snippet       string
+		Arm           palace.WhiffArm
+		MatchedFields []string
+	}
+	ordered := palace.OrderWhiffHits(hits)
+	out := make([]hit, 0, len(ordered))
+	for _, item := range ordered {
+		out = append(out, hit{Database: item.Database, MemoryID: item.MemoryID, Subject: item.Subject,
+			Snippet: item.Snippet, Arm: item.Arm, MatchedFields: item.MatchedFields})
+	}
+	return json.Marshal(out)
 }
 
 func cloneHits(hits []palace.WhiffRenderedHit) []palace.WhiffRenderedHit {

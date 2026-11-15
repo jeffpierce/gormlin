@@ -43,7 +43,10 @@ func TestLegacyCrosslinkImportAdoptsDatabasesAndNotMessaging(t *testing.T) {
 	if len(names) != 2 || names[0] != "prime" || names[1] != "vault" {
 		t.Fatalf("adopted databases = %v, want [prime vault]", names)
 	}
-	report := store.LegacyCrosslinkImport()
+	report, err := store.LegacyCrosslinkImport()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if report == nil || report.Databases != 2 || report.Adopted != 1 {
 		t.Fatalf("import report = %+v, want 2 databases and 1 adopted row", report)
 	}
@@ -85,7 +88,10 @@ func TestCatalogAdoptionReportsQuarantineAfterColdReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer second.Close()
-	report := second.LegacyCrosslinkImport()
+	report, err := second.LegacyCrosslinkImport()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if report == nil {
 		t.Fatal("no crosslink import report after a cold reopen")
 	}
@@ -95,7 +101,7 @@ func TestCatalogAdoptionReportsQuarantineAfterColdReopen(t *testing.T) {
 	if report.Quarantined != 1 || report.ByReason[LegacyAmbiguousUnregisteredRelation] != 1 {
 		t.Fatalf("reopen report = %+v, want the one unregistered-relation row still quarantined", report)
 	}
-	if report.ClassifiedOnRead != 0 || report.StoredClass != 1 {
-		t.Fatalf("reopen report = %+v, want the already-classified row counted as stored-class", report)
+	if report.ClassifiedOnRead != 1 || report.StoredClass != 0 {
+		t.Fatalf("reopen report = %+v, want the raw class classified on read again", report)
 	}
 }

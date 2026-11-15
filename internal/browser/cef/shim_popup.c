@@ -16,28 +16,24 @@
 
 #define POPUP_MAX 16
 
-typedef struct {
-  int browser_id, opener_browser_id, opener_handle, closing;
-  cef_browser_t* browser; /* owned ref, released when the popup closes */
-  void* frame;            /* Gormlin frame window, NULL when CEF owns the window */
-} popup_t;
-
-static popup_t g_popups[POPUP_MAX];
+typedef shim_popup_projection_t popup_t;
 
 static popup_t* popup_find(int browser_id) {
   if (browser_id < 0) return NULL;
-  for (int i = 0; i < POPUP_MAX; i++)
-    if (g_popups[i].browser != NULL && g_popups[i].browser_id == browser_id)
-      return &g_popups[i];
+  for (shim_lifecycle_browser_t* e=shim_lifecycle_browsers;e;e=e->next)
+    if (e->popup.browser && e->popup.browser_id==browser_id) return &e->popup;
   return NULL;
 }
 
-static int popup_count(void) {
-  int n = 0;
-  for (int i = 0; i < POPUP_MAX; i++)
-    if (g_popups[i].browser != NULL) n++;
-  return n;
+/* Re-find after callbacks: close can synchronously retire another entry. */
+static popup_t* popup_next(uint64_t after) {
+  shim_lifecycle_browser_t* found=NULL;
+  for (shim_lifecycle_browser_t* e=shim_lifecycle_browsers;e;e=e->next)
+    if(e->popup.browser && e->token>after && (!found || e->token<found->token))found=e;
+  return found?&found->popup:NULL;
 }
+
+static int popup_count(void) { return (int)shim_lifecycle_popup_capacity_count(); }
 
 /* Tab handle that owns this browser as a popup (through any chain), else 0. */
 int shim_popup_opener_handle(int browser_id) {
@@ -71,11 +67,19 @@ static int frames_popups(int opener_browser_id) {
 }
 
 static void close_popup(popup_t* p, int force) {
-  cef_browser_host_t* host = p->browser->get_host(p->browser);
-  p->closing = 1;
-  if (host == NULL) return;
-  host->close_browser(host, force);
-  host->base.release(&host->base);
+  (void)force; /* Visible popup dismissal always honors matching Stay. */
+  shim_lifecycle_browser_t* entry=shim_lifecycle_find_browser(p->browser);
+  if(!entry)return;
+  int id=p->browser_id; uint64_t key=entry->token;
+  int requested=shim_lifecycle_close(entry->token,shim_lifecycle_attempt,0);
+  // close_browser can synchronously re-enter Stay or BeforeClose. Never put
+  // a latch back onto a cleared/reused popup record after that callback.
+  p=popup_find(id);
+  entry=shim_lifecycle_find(key);
+  if(p && p->key==key && requested>0 && entry && !entry->retired && !entry->declined)p->closing=1;
+}
+void shim_popup_close_declined(int browser_id) {
+ popup_t* p=popup_find(browser_id);if(p)p->closing=0;
 }
 
 /* A tab disposition from a page tab, or from a popup a page tab owns. */
@@ -107,7 +111,7 @@ static int CEF_CALLBACK on_before_popup(
   /* Another application's link opens no tab or window, whatever the cap:
    * it is offered on the opener's tab like a same-tab link. */
   if (shim_app_link_popup_kept(browser, handle, target_url, user_gesture)) return 1;
-  if (!as_tab && popup_count() >= POPUP_MAX) {
+  if (!as_tab && (popup_count() >= POPUP_MAX || !shim_lifecycle_popup_capacity_reserve_current())) {
     shim_emit_event(handle, SHIM_EV_POPUP_REFUSED, target_url, popup_count());
     return 1;
   }
@@ -173,25 +177,29 @@ static void emit_opened(cef_browser_t* browser, int opener_handle, int opener, i
 /* Returns 1 when browser is a popup that is now tracked. */
 int shim_popup_after_created(cef_browser_t* browser) {
   cef_browser_host_t* host;
-  int id, opener, slot = -1, popup_id = -1;
+  int id, opener, popup_id = -1;
   if (browser == NULL || !browser->is_popup(browser)) return 0;
   host = browser->get_host(browser);
   opener = host != NULL ? host->get_opener_identifier(host) : -1;
   if (host != NULL) host->base.release(&host->base);
+  shim_lifecycle_browser_t* entry=shim_lifecycle_find_browser(browser);
+  if(entry){opener=entry->opener_id;popup_id=entry->popup_id;}
   if (shim_popup_tab_adopt(browser, opener)) return 1; /* now a tab, not a popup */
+  if(!entry) {
+    // Never turn a missing admitted owner into a fake closed popup. The
+    // process-level obligation blocks teardown and reports the lost reservation.
+    shim_lifecycle_native_reservation_failed();
+    return 1;
+  }
+  entry->popup_capacity_reserved=1;
+  popup_t* p=&entry->popup;
+  if(p->browser)return 1;
   id = browser->get_identifier(browser);
-  for (int i = 0; i < POPUP_MAX; i++)
-    if (g_popups[i].browser == NULL) { slot = i; break; }
-  if (slot < 0) return 0; /* unreachable: before_popup refuses at the cap */
   browser->base.add_ref(&browser->base);
-  g_popups[slot].browser = browser;
-  g_popups[slot].browser_id = id;
-  g_popups[slot].opener_browser_id = opener;
-  g_popups[slot].opener_handle = opener_tab_handle(opener);
-  if (frames_popups(opener))
-    g_popups[slot].frame = shim_popup_frame_adopt(browser, g_popups[slot].opener_handle, opener,
-                                                  &popup_id);
-  emit_opened(browser, g_popups[slot].opener_handle, opener, popup_id, id);
+  p->key=entry->token; p->browser=browser; p->browser_id=id;
+  p->opener_browser_id=opener;
+  p->frame=shim_popup_frame_adopt(browser,p->opener_handle,opener,&popup_id);
+  emit_opened(browser,p->opener_handle,opener,popup_id,id);
   return 1;
 }
 
@@ -200,18 +208,22 @@ void shim_page_access_browser_closing(cef_browser_t* browser) {
   int id = browser->get_identifier(browser);
   shim_page_permission_browser_closed(id);
   shim_jsdialog_browser_closed(id);
-  shim_popup_frame_abort(id, -1, 0);
-  shim_popup_tab_abort(id, -1);
-  shim_popup_request_drop(id, -1, 0);
-  for (int i = 0; i < POPUP_MAX; i++)
-    if (g_popups[i].browser != NULL && g_popups[i].opener_browser_id == id)
-      close_popup(&g_popups[i], 1);
+  /* Pending descendants keep their exact reservation/URL/frame until CEF's
+   * own abort or creation callback, including callbacks after this opener. */
+  for(shim_lifecycle_browser_t* e=shim_lifecycle_browsers;e;e=e->next)
+    if(e->opener_id==id && !e->created && !e->retired)e->close_on_created=1;
+  uint64_t cursor=0;
+  for(popup_t* child;(child=popup_next(cursor))!=NULL;) {
+    cursor=child->key;
+    if(child->opener_browser_id==id)close_popup(child,1);
+  }
   popup_t* p = popup_find(id);
   if (p == NULL) return;
-  shim_emit_event(p->opener_handle, SHIM_EV_POPUP_CLOSED, NULL, id);
-  shim_popup_frame_release(p->frame);
-  p->browser->base.release(&p->browser->base);
-  memset(p, 0, sizeof(*p));
+  popup_t closed=*p;
+  memset(p,0,sizeof(*p)); /* Clear before any native/event reentry. */
+  shim_emit_event(closed.opener_handle, SHIM_EV_POPUP_CLOSED, NULL, id);
+  shim_popup_frame_release(closed.frame);
+  closed.browser->base.release(&closed.browser->base);
 }
 
 void shim_popup_address(cef_browser_t* browser, const cef_string_t* url) {
@@ -222,16 +234,17 @@ void shim_popup_address(cef_browser_t* browser, const cef_string_t* url) {
 void shim_popup_title(cef_browser_t* browser, const cef_string_t* title) {
   popup_t* p = popup_find(browser->get_identifier(browser));
   if (p == NULL) return;
+  int handle=p->opener_handle, id=p->browser_id;
   shim_popup_frame_title(p->frame, title);
-  shim_emit_event(p->opener_handle, SHIM_EV_POPUP_TITLE, title, p->browser_id);
+  shim_emit_event(handle, SHIM_EV_POPUP_TITLE, title, id);
 }
 
 int shim_popup_tracked(int browser_id) { return popup_find(browser_id) != NULL; }
 
 /* Shutdown: no popup may outlive the browser process's teardown. */
 void shim_popup_close_all(void) {
-  for (int i = 0; i < POPUP_MAX; i++)
-    if (g_popups[i].browser != NULL) close_popup(&g_popups[i], 1);
+  uint64_t cursor=0;
+  for(popup_t* p;(p=popup_next(cursor))!=NULL;) {cursor=p->key;close_popup(p,1);}
 }
 
 /* The tab stays (final tab goes Home) but its popups close with it. Returns
@@ -239,13 +252,15 @@ void shim_popup_close_all(void) {
 int shim_popup_close_for_opener(int handle) {
   int n = 0;
   if (handle <= 0) return 0;
-  shim_popup_frame_abort(-1, -1, handle);
-  shim_popup_request_drop(-1, -1, handle);
-  for (int i = 0; i < POPUP_MAX; i++) {
-    if (g_popups[i].browser == NULL || g_popups[i].opener_handle != handle || g_popups[i].closing)
-      continue;
-    close_popup(&g_popups[i], 1);
-    n++;
+  cef_browser_t* opener=shim_table_get(handle);
+  int opener_id=opener?opener->get_identifier(opener):-1;
+  for(shim_lifecycle_browser_t* e=shim_lifecycle_browsers;e;e=e->next)
+    if(e->opener_id==opener_id && !e->created && !e->retired)e->close_on_created=1;
+  uint64_t cursor=0;
+  for(popup_t* p;(p=popup_next(cursor))!=NULL;) {
+    cursor=p->key;
+    if(p->opener_handle!=handle || p->closing)continue;
+    close_popup(p,1);n++;
   }
   return n;
 }
@@ -265,9 +280,10 @@ extern void goCefPopupWindowClose(int opener_handle, int browser_id, int outcome
 /* The operator closed a popup's frame (or CEF's teardown posted WM_CLOSE to
  * it). Returns 0 when no popup lives in it, so the frame destroys itself. */
 int shim_popup_frame_close_requested(void* frame, int may_request) {
-  for (int i = 0; i < POPUP_MAX; i++) {
-    popup_t* p = &g_popups[i];
-    if (p->browser == NULL || p->frame != frame) continue;
+  uint64_t cursor=0;
+  for(popup_t* p;(p=popup_next(cursor))!=NULL;) {
+    cursor=p->key;
+    if(p->frame!=frame)continue;
     int outcome = p->closing || !may_request ? 2 : 1;
     goCefPopupWindowClose(p->opener_handle, p->browser_id, outcome);
     if (outcome == 1) close_popup(p, 0); /* runs the page's beforeunload */

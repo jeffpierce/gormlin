@@ -34,6 +34,7 @@
 .contextStatus__actions button:first-child { border-color: var(--color-accent); }
 .contextStatus__actions button span { color: var(--color-text-secondary); }
 .contextStatus__actions button:disabled { cursor: not-allowed; opacity: .6; }
+.contextStatus__links button[aria-disabled='true'] { cursor: progress; }
 
 
 @media (forced-colors: active) {

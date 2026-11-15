@@ -15,6 +15,14 @@ import (
 // transcriptPlanFacts is the plan service's view of conversation transcripts.
 type transcriptPlanFacts struct{}
 
+func (transcriptPlanFacts) Confirm(ctx context.Context, conversationID string) error {
+	return conversation.ConfirmOperatorFacts(ctx, conversationID)
+}
+
+func (transcriptPlanFacts) Reconcile(ctx context.Context, conversationID, name string, value any, cause error) (bool, error) {
+	return conversation.ReconcileOperatorFact(ctx, conversationID, name, value, cause)
+}
+
 func (transcriptPlanFacts) Append(ctx context.Context, conversationID, name string, value any) error {
 	return conversation.AppendOperatorFact(ctx, conversationID, name, value)
 }

@@ -32,7 +32,7 @@ export class ModelDefaultOwner {
   read(): void { this.refresh = true; void this.run(); }
   choose(choice: RouteModelChoice): void {
     const copied = { ...choice };
-    if (this.pending && !this.error) this.queued = copied;
+    if (this.pending) this.queued = copied;
     else this.pending = { choice: copied, command: this.mint(), baseline: this.current?.revision };
     this.error = ''; this.publish(); void this.run();
   }
@@ -83,6 +83,12 @@ export class ModelDefaultOwner {
       this.complete(pending, saved);
     } catch (cause) {
       if (this.valid(epoch)) { if (stage === 'persist' && this.pending) this.pending.unanswered = true; this.failed(stage, cause); }
-    } finally { if (epoch === this.epoch) this.working = false; }
+    } finally {
+      if (epoch === this.epoch) {
+        this.working = false;
+        // Drain only new intent promoted by a successful receipt, never retry an uncertain failure.
+        if (this.pending && !this.error && !this.pending.unanswered) void this.run();
+      }
+    }
   }
 }

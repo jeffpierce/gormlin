@@ -30,14 +30,17 @@ func TestCompletedNativeTurnLeavesItsSessionAtItsHead(t *testing.T) {
 	}
 	commit := func(generation int64, mode seam.ExecutionMode, session *seam.ProviderSession) Head {
 		op := seam.NewOpaqueID()
+		commandID, messageID := seam.NewOpaqueID(), seam.NewOpaqueID()
+		response := seam.TextContent("hi")
 		binding := seam.BindingCoordinate{AccountID: "account-1", ExecutionMode: mode}
 		receipt, _ := json.Marshal(seam.Receipt{Envelope: seam.Envelope{OperationID: op}, ReceiptID: "receipt-" + op, Outcome: seam.OutcomeCompleted,
 			ActualBinding: &binding, ProviderSession: session, Continuation: &seam.ContinuationDecision{Mode: seam.ContinuationEmpty, CredentialSource: "source-1"}})
-		result, _ := json.Marshal(seam.Result{Envelope: seam.Envelope{OperationID: op}, ConversationID: seam.OpaqueID(id),
+		result, _ := json.Marshal(seam.Result{Envelope: seam.Envelope{OperationID: op, Causal: seam.Causal{CommandID: commandID}}, ConversationID: seam.OpaqueID(id),
+			MessageID: messageID, Response: &response,
 			StandingAgentID: "agent:prime:main", Outcome: seam.OutcomeCompleted, ReceiptID: "receipt-" + op, ActualBinding: &binding})
 		content, _ := encodeContent(&seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: "hi"}}})
-		got, err := commitPairCore(ctx, CommitRequest{ConversationID: id, OperationID: string(op), CommandID: string(seam.NewOpaqueID()),
-			ExpectedGeneration: generation, UserMessage: Message{MessageID: string(seam.NewOpaqueID()), Content: content},
+		got, err := commitPairCore(ctx, CommitRequest{ConversationID: id, OperationID: string(op), CommandID: string(commandID),
+			ExpectedGeneration: generation, UserMessage: Message{MessageID: string(messageID), Content: content},
 			AssistantMessage: Message{MessageID: string(seam.NewOpaqueID()), Content: content},
 			Receipt:          receipt, Result: result, ReceiptID: "receipt-" + string(op), TranscriptFiles: files})
 		if err != nil {

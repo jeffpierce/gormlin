@@ -2,19 +2,22 @@
 
 package jobprocess
 
-import "os"
+import (
+	"errors"
+	"os"
+)
 
 type processPipes struct {
 	out, stderr       *os.File
 	input, outW, errW *os.File
+	readers           readerClosures
 }
 
 func createPipes() (*processPipes, error) {
 	p := &processPipes{}
 	fail := func(stage string, err error) (*processPipes, error) {
 		p.closeChildEnds()
-		p.closeReaders()
-		return nil, failure(stage, err)
+		return nil, errors.Join(failure(stage, err), p.closeReaders())
 	}
 	var err error
 	p.input, err = os.Open(os.DevNull)
@@ -39,14 +42,5 @@ func (p *processPipes) closeChildEnds() {
 		if file != nil {
 			_ = file.Close()
 		}
-	}
-}
-
-func (p *processPipes) closeReaders() {
-	if p.out != nil {
-		_ = p.out.Close()
-	}
-	if p.stderr != nil {
-		_ = p.stderr.Close()
 	}
 }

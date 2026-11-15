@@ -1,19 +1,33 @@
 package seam
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 const OnboardingLocalModelsSchema = "gormlin.onboarding.local-models.v1"
+
+const (
+	CodeSetupRecoveryRequired      Code = "ERR-SETUP-RECOVERY-REQUIRED"
+	CodeSetupRecoveryOtherOperator Code = "ERR-SETUP-RECOVERY-OTHER-OPERATOR"
+)
 
 // LocalModelAction names what a local-model request asks for. The queries are
 // read and read_setup; the commands are pull, cancel and install_and_pull_embedding.
 type LocalModelAction string
 
 const (
-	LocalModelActionRead           LocalModelAction = "read"
-	LocalModelActionReadSetup      LocalModelAction = "read_setup"
-	LocalModelActionPull           LocalModelAction = "pull"
-	LocalModelActionCancel         LocalModelAction = "cancel"
-	LocalModelActionEmbeddingSetup LocalModelAction = "install_and_pull_embedding"
+	LocalModelActionRead                  LocalModelAction = "read"
+	LocalModelActionReadSetup             LocalModelAction = "read_setup"
+	LocalModelActionListSetupJobs         LocalModelAction = "list_setup_jobs"
+	LocalModelActionPull                  LocalModelAction = "pull"
+	LocalModelActionCancel                LocalModelAction = "cancel"
+	LocalModelActionCancelSetup           LocalModelAction = "cancel_setup"
+	LocalModelActionAcknowledgeSetup      LocalModelAction = "acknowledge_setup_outcome"
+	LocalModelActionRetrySetupPersistence LocalModelAction = "retry_setup_persistence"
+	LocalModelActionRecoverSetupProcess   LocalModelAction = "recover_setup_process"
+	LocalModelActionCheckOwnedCleanup     LocalModelAction = "check_owned_process_cleanup"
+	LocalModelActionEmbeddingSetup        LocalModelAction = "install_and_pull_embedding"
 )
 
 // LocalModelQuery is the page's read request. read_setup takes no binding.
@@ -21,17 +35,72 @@ type LocalModelQuery struct {
 	Action         LocalModelAction `json:"action"`
 	OperationID    string           `json:"operation_id,omitempty"`
 	ModelBindingID string           `json:"model_binding_id,omitempty"`
+	Cursor         string           `json:"cursor,omitempty"`
+	Limit          int              `json:"limit,omitempty"`
 }
 
 // LocalModelCommand is the page's pull, cancel or embedding-setup command. Pull
 // needs command_id and model; cancel needs operation_id; embedding setup takes
 // command_id only.
 type LocalModelCommand struct {
-	Action         LocalModelAction `json:"action"`
-	CommandID      string           `json:"command_id,omitempty"`
-	OperationID    string           `json:"operation_id,omitempty"`
-	ModelBindingID string           `json:"model_binding_id,omitempty"`
-	Model          string           `json:"model,omitempty"`
+	Action                 LocalModelAction `json:"action"`
+	CommandID              string           `json:"command_id,omitempty"`
+	OperationID            string           `json:"operation_id,omitempty"`
+	ModelBindingID         string           `json:"model_binding_id,omitempty"`
+	Model                  string           `json:"model,omitempty"`
+	SetupAction            string           `json:"setup_action,omitempty"`
+	ExpectedConfigRevision uint64           `json:"expected_config_revision,omitempty"`
+	ExpectedEndpoint       string           `json:"expected_endpoint,omitempty"`
+	ExpectedModel          string           `json:"expected_model,omitempty"`
+	JobID                  string           `json:"job_id,omitempty"`
+	ExpectedVersion        string           `json:"expected_version,omitempty"`
+	ResourceID             string           `json:"resource_id,omitempty"`
+}
+
+// LocalModelSetupResource exposes only an opaque setup resource and the
+// owner's recovery qualification; native identities and paths remain private.
+type LocalModelSetupResource struct {
+	ResourceID                string `json:"resource_id"`
+	Kind                      string `json:"kind"`
+	State                     string `json:"state"`
+	RecoveryAvailable         bool   `json:"recovery_available"`
+	RecoveryState             string `json:"recovery_state,omitempty"`
+	RecoveryUnavailableReason string `json:"recovery_unavailable_reason,omitempty"`
+	CleanupCheckAvailable     bool   `json:"cleanup_check_available"`
+	CleanupCheckState         string `json:"cleanup_check_state,omitempty"`
+	CleanupCheckRootExited    bool   `json:"cleanup_check_root_exited"`
+	CleanupCheckGroupEmpty    bool   `json:"cleanup_check_group_empty"`
+}
+
+// LocalModelSetupJob is the operator-safe retained setup projection.
+type LocalModelSetupJob struct {
+	JobID               string                    `json:"job_id"`
+	OperationID         string                    `json:"operation_id"`
+	Operation           LocalModelOperation       `json:"operation"`
+	SetupAction         string                    `json:"setup_action"`
+	ApprovedConsent     LocalModelSetupConsent    `json:"approved_consent"`
+	JobState            string                    `json:"job_state"`
+	EffectPhase         string                    `json:"effect_phase"`
+	EffectState         string                    `json:"effect_state"`
+	EffectAcknowledged  bool                      `json:"effect_acknowledged"`
+	CleanupUnconfirmed  bool                      `json:"cleanup_unconfirmed"`
+	PersistenceInFlight bool                      `json:"persistence_in_flight"`
+	BlocksCurrentAction *bool                     `json:"blocks_current_action"`
+	CancelRequested     bool                      `json:"cancel_requested"`
+	CreatedAt           time.Time                 `json:"created_at"`
+	UpdatedAt           time.Time                 `json:"updated_at"`
+	Archived            bool                      `json:"archived"`
+	Version             string                    `json:"version"`
+	Resources           []LocalModelSetupResource `json:"resources"`
+}
+
+type LocalModelSetupJobsPage struct {
+	SchemaVersion       string               `json:"schema_version"`
+	Jobs                []LocalModelSetupJob `json:"jobs"`
+	NextCursor          string               `json:"next_cursor,omitempty"`
+	TotalExact          bool                 `json:"total_exact"`
+	ConfigurationError  string               `json:"configuration_error,omitempty"`
+	SetupReleasePending bool                 `json:"setup_release_pending"`
 }
 
 // LocalModel is the redacted, host-observed Ollama inventory shape. Remote
@@ -55,11 +124,12 @@ const (
 type LocalModelOperationStatus string
 
 const (
-	LocalModelQueued    LocalModelOperationStatus = "queued"
-	LocalModelRunning   LocalModelOperationStatus = "running"
-	LocalModelSucceeded LocalModelOperationStatus = "succeeded"
-	LocalModelFailed    LocalModelOperationStatus = "failed"
-	LocalModelCancelled LocalModelOperationStatus = "cancelled"
+	LocalModelQueued      LocalModelOperationStatus = "queued"
+	LocalModelRunning     LocalModelOperationStatus = "running"
+	LocalModelSucceeded   LocalModelOperationStatus = "succeeded"
+	LocalModelFailed      LocalModelOperationStatus = "failed"
+	LocalModelCancelled   LocalModelOperationStatus = "cancelled"
+	LocalModelInterrupted LocalModelOperationStatus = "interrupted"
 )
 
 // LocalModelPlatform is the host platform the setup plan was made for.
@@ -110,6 +180,7 @@ const (
 	LocalEmbeddingMissing     LocalModelEmbeddingState = "missing"
 	LocalEmbeddingPending     LocalModelEmbeddingState = "pending"
 	LocalEmbeddingUnavailable LocalModelEmbeddingState = "unavailable"
+	LocalEmbeddingRemote      LocalModelEmbeddingState = "remote"
 )
 
 type LocalModelOperation struct {
@@ -129,17 +200,19 @@ type LocalModelOperation struct {
 }
 
 type LocalModelSnapshot struct {
-	SchemaVersion     string                `json:"schema_version"`
-	ConfigRevision    uint64                `json:"config_revision"`
-	Endpoint          string                `json:"endpoint"`
-	ModelBindingID    string                `json:"model_binding_id,omitempty"`
-	InventoryObserved bool                  `json:"inventory_observed"`
-	ObservedAt        string                `json:"observed_at,omitempty"`
-	InventoryError    string                `json:"inventory_error,omitempty"`
-	OperationError    string                `json:"operation_error,omitempty"`
-	SetupState        *LocalModelSetupState `json:"setup_state,omitempty"`
-	Models            []LocalModel          `json:"models"`
-	Operation         *LocalModelOperation  `json:"operation,omitempty"`
+	SchemaVersion       string                `json:"schema_version"`
+	ConfigRevision      uint64                `json:"config_revision"`
+	Endpoint            string                `json:"endpoint"`
+	ModelBindingID      string                `json:"model_binding_id,omitempty"`
+	InventoryObserved   bool                  `json:"inventory_observed"`
+	ObservedAt          string                `json:"observed_at,omitempty"`
+	InventoryError      string                `json:"inventory_error,omitempty"`
+	ConfigurationError  string                `json:"configuration_error,omitempty"`
+	OperationError      string                `json:"operation_error,omitempty"`
+	SetupState          *LocalModelSetupState `json:"setup_state,omitempty"`
+	Models              []LocalModel          `json:"models"`
+	Operation           *LocalModelOperation  `json:"operation,omitempty"`
+	SetupReleasePending bool                  `json:"setup_release_pending"`
 }
 
 // LocalModelSetupState describes host-observed install, daemon, and embedding
@@ -170,11 +243,33 @@ type LocalModelEmbeddingConfig func(context.Context) (revision uint64, endpoint,
 // binding. It never accepts an endpoint or model from the page.
 type LocalModelTargetReader func(context.Context, string) (revision uint64, endpoint string, model string, err error)
 
+// LocalModelSetupConsent records what the operator saw and approved. It is
+// compared with host-owned configuration and observation; it never selects a target.
+type LocalModelSetupConsent struct {
+	Action         string `json:"action"`
+	ConfigRevision uint64 `json:"config_revision"`
+	Endpoint       string `json:"endpoint"`
+	Model          string `json:"model"`
+}
+
 type OnboardingLocalModels interface {
 	Read(context.Context, string, string) (LocalModelSnapshot, error)
 	ReadSetup(context.Context, string) (LocalModelSnapshot, error)
 	StartPull(context.Context, string, string, string) (LocalModelSnapshot, error)
-	StartEmbeddingSetup(context.Context, string) (LocalModelSnapshot, error)
+	StartEmbeddingSetup(context.Context, string, LocalModelSetupConsent) (LocalModelSnapshot, error)
 	Cancel(context.Context, string) (LocalModelSnapshot, error)
 	Close()
+}
+
+// OnboardingEmbeddingSetupOwner qualifies durable setup operations with the
+// trusted operator attached to the host endpoint, never with a wire field.
+type OnboardingEmbeddingSetupOwner interface {
+	ReadSetupForPrincipal(context.Context, OpaqueID, string) (LocalModelSnapshot, error)
+	StartEmbeddingSetupForPrincipal(context.Context, OpaqueID, string, LocalModelSetupConsent) (LocalModelSnapshot, error)
+	CancelSetupForPrincipal(context.Context, OpaqueID, string) (LocalModelSnapshot, error)
+	ListSetupJobsForPrincipal(context.Context, OpaqueID, string, int) (LocalModelSetupJobsPage, error)
+	AcknowledgeSetupJob(context.Context, OpaqueID, string, string) (LocalModelSetupJob, error)
+	RetrySetupPersistence(context.Context, OpaqueID, string, string) (LocalModelSetupJob, error)
+	RecoverSetupProcess(context.Context, OpaqueID, string, string, string, string) (LocalModelSetupJob, error)
+	CheckOwnedProcessCleanup(context.Context, OpaqueID, string, string, string) (LocalModelSetupJob, error)
 }

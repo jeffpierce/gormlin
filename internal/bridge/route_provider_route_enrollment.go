@@ -35,7 +35,7 @@ func (r *Router) routeProviderRouteEnrollment(env Envelope, deps Deps, log *slog
 			r.replyError(env, seam.CodeRouteUnavailable, "Provider connection cancellation is unavailable.", log)
 			return
 		}
-		ok, rejection := deps.Lanes.Submit(seam.LaneCancel, env.CorrelationID, func(ctx context.Context) {
+		ok, rejection := deps.Lanes.SubmitRequest(seam.LaneCancel, env, func(ctx context.Context) {
 			reply, err := operations.CancelConnection(ctx, control.CommandID, endpoint)
 			if err != nil {
 				code, message := providerEnrollmentError(err)
@@ -60,6 +60,7 @@ func (r *Router) routeProviderRouteEnrollment(env Envelope, deps Deps, log *slog
 	if tracked {
 		operation, finish = operations.TrackConnection(request.CommandID, endpoint)
 	}
+	env.cancelCleanup = finish
 	job := func(ctx context.Context) {
 		defer finish()
 		callCtx, cancel := context.WithCancel(ctx)
@@ -86,7 +87,7 @@ func (r *Router) routeProviderRouteEnrollment(env Envelope, deps Deps, log *slog
 		kind, payload := OutboundWire(KindReply, seam.ProviderRouteEnrollmentSchema, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	}
-	if ok, rejection := deps.Lanes.SubmitRecovery(seam.LaneCommand, env.CorrelationID, job); !ok {
+	if ok, rejection := deps.Lanes.SubmitRecoveryRequest(seam.LaneCommand, env, job); !ok {
 		finish()
 		r.replyRejection(env, rejection, log)
 	}

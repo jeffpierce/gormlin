@@ -22,7 +22,7 @@
  */
 
 extern void goCefJSDialogRaised(int handle, unsigned long long dialog_id, int kind,
-    int popup, int reload, const unsigned short* origin, int origin_len,
+    int popup, int reload, int secure, const unsigned short* origin, int origin_len,
     const unsigned short* message, int message_len, int message_full_len,
     const unsigned short* default_text, int default_len);
 extern void goCefJSDialogReset(int handle, unsigned long long dialog_id, int cause);
@@ -36,6 +36,8 @@ typedef struct {
   int browser_id;
   int handle;
   int close_prompt; /* a tab page's beforeunload for leaving, not a reload or a popup */
+  uint64_t key,attempt;
+  int popup;
   cef_jsdialog_callback_t* callback; /* owned */
 } dialog_t;
 
@@ -54,6 +56,7 @@ static dialog_t* dialog_by_id(unsigned long long id) {
     if (g_dialogs[i].callback != NULL && g_dialogs[i].id == id) return &g_dialogs[i];
   return NULL;
 }
+int shim_jsdialog_pending(unsigned long long id){return dialog_by_id(id)!=NULL;}
 
 static dialog_t* dialog_by_browser(int browser_id) {
   for (int i = 0; i < JSD_MAX; i++)
@@ -87,15 +90,18 @@ static int raise(cef_browser_t* browser, int kind, int reload, const cef_string_
     const cef_string_t* message, const cef_string_t* default_text, cef_jsdialog_callback_t* callback) {
   int popup = 0;
   int owner = dialog_owner(browser, &popup);
-  dialog_t* d = owner > 0 ? dialog_free_slot() : NULL;
+  dialog_t* d = owner > 0 || popup ? dialog_free_slot() : NULL;
   if (d == NULL || callback == NULL) return 0;
   memset(d, 0, sizeof(*d));
   d->id = g_next_id++;
   d->browser_id = browser->get_identifier(browser);
   d->handle = owner;
-  d->close_prompt = kind == 4 && !reload && !popup;
+  d->close_prompt = kind == 4 && !reload;
+  d->popup=popup;
+  shim_lifecycle_browser_t* entry=shim_lifecycle_find_browser(browser);
+  if(entry){d->key=entry->token;d->attempt=entry->close_attempt;}
   d->callback = callback;
-  goCefJSDialogRaised(owner, d->id, kind, popup, reload,
+  goCefJSDialogRaised(owner, d->id, kind, popup, reload,entry && entry->kind==SHIM_CONTEXT_SECURE,
       origin != NULL ? (const unsigned short*)origin->str : NULL, clip(origin, JSD_ORIGIN_CAP),
       message != NULL ? (const unsigned short*)message->str : NULL, clip(message, JSD_TEXT_CAP),
       message != NULL ? (int)message->length : 0,
@@ -163,13 +169,35 @@ int shim_jsdialog_respond(unsigned long long dialog_id, int accept, const unsign
   if (d == NULL) return 0;
   cef_jsdialog_callback_t* callback = d->callback;
   int stay = d->close_prompt && accept == 0, handle = d->handle;
+  uint64_t key=d->key,attempt=d->attempt;int popup=d->popup,browser_id=d->browser_id;
   memset(d, 0, sizeof(*d)); /* before cont(): it re-enters on_dialog_closed */
   cef_string_t input;
   shim_set_str(&input, text, text_len);
   callback->cont(callback, accept != 0, &input);
   callback->base.release(&callback->base);
-  if (stay) shim_page_close_declined(handle); /* Stay: the page is kept, a quit waiting on it ends */
+  if(stay && attempt){
+    shim_lifecycle_declined(key,attempt);
+    if(popup){extern void shim_popup_close_declined(int);shim_popup_close_declined(browser_id);}
+    else shim_page_close_declined(handle);
+  }
   return 1;
+}
+
+// Reopening one host attempt must not answer an independent navigation or
+// earlier tab-close prompt. Copy identities before cont(), which may re-enter.
+void shim_jsdialog_decline_attempt(uint64_t epoch,uint64_t attempt) {
+  if(epoch!=shim_lifecycle_epoch || !attempt)return;
+  unsigned long long ids[JSD_MAX];int count=0;
+  for(int i=0;i<JSD_MAX;i++)
+    if(g_dialogs[i].callback && g_dialogs[i].close_prompt && g_dialogs[i].attempt==attempt)
+      ids[count++]=g_dialogs[i].id;
+  for(int i=0;i<count;i++){
+    dialog_t* d=dialog_by_id(ids[i]);if(!d || d->attempt!=attempt)continue;
+    shim_lifecycle_browser_t* e=shim_lifecycle_find(d->key);
+    if(!e || e->retired || e->close_attempt!=attempt || e->browser_id!=d->browser_id)continue;
+    int handle=d->handle;
+    if(shim_jsdialog_respond(ids[i],0,NULL,0))goCefJSDialogReset(handle,ids[i],4);
+  }
 }
 
 /* The browser is closing: its dialog can no longer be answered. */

@@ -202,7 +202,7 @@ if ($DistCef) {
         $runtimeStage = Join-Path (Split-Path -Parent $DistCef) ".cef-runtime-stage-$([guid]::NewGuid().ToString('N'))"
         New-Item -ItemType Directory -Path $runtimeStage | Out-Null
         try {
-            Write-Host "staging CEF154 runtime beside executable: $DistCef"
+            Write-Host "staging CEF $($Pin.cefVersion) runtime beside executable: $DistCef"
             Get-ChildItem -LiteralPath (Join-Path $Dest 'Release') -Force | ForEach-Object {
                 Copy-Item -LiteralPath $_.FullName -Destination $runtimeStage -Recurse -Force
             }

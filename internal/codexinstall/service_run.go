@@ -2,7 +2,6 @@ package codexinstall
 
 import (
 	"context"
-	"os"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -41,6 +40,9 @@ func (s *Service) prepareAndLaunch(op *operation) {
 }
 
 func (s *Service) finishBeforeStartLocked(op *operation) {
+	if op.process != nil || op.tempFile != "" || op.starting {
+		op.cleanupPending = true
+	}
 	op.observation.State = seam.CodexInstallCancelled
 	if op.shutdown {
 		op.observation.CauseType = seam.CodexInstallCauseShutdown
@@ -60,19 +62,27 @@ func (s *Service) launch(ctx context.Context, op *operation) (seam.CodexInstallO
 		s.finishWithoutProcess(op, causeForPlan(err), nil)
 		return s.snapshot(op), nil
 	}
+	s.mu.Lock()
 	op.tempFile = tempFile
+	s.mu.Unlock()
 	if ctx.Err() != nil {
 		s.mu.Lock()
 		s.finishBeforeStartLocked(op)
 		s.mu.Unlock()
-		return s.snapshot(op), nil
-	}
-	proc, startErr := s.launcher.Start(ctx, spec, func(seam.JobOutputSource, []byte) {})
-	if proc == nil {
-		s.finishWithoutProcess(op, seam.CodexInstallCauseLaunchFailed, startErr)
+		s.retryCleanup(op, false)
 		return s.snapshot(op), nil
 	}
 	s.mu.Lock()
+	op.starting = true
+	s.mu.Unlock()
+	proc, startErr := s.launcher.Start(ctx, spec, func(seam.JobOutputSource, []byte) {})
+	s.mu.Lock()
+	op.starting = false
+	if proc == nil {
+		s.mu.Unlock()
+		s.finishWithoutProcess(op, seam.CodexInstallCauseLaunchFailed, startErr)
+		return s.snapshot(op), nil
+	}
 	op.process = proc
 	op.started = time.Now()
 	op.observation.StartedAt = nowText()
@@ -95,45 +105,25 @@ func (s *Service) launch(ctx context.Context, op *operation) (seam.CodexInstallO
 	if startErr != nil {
 		s.recordStartFailure(op, startErr)
 	}
-	if terminate {
-		if err := proc.Terminate(context.Background()); err != nil {
-			s.recordTerminationFailure(op, err)
-		}
-	}
-	go s.observeProcess(op, proc)
+	go s.observeProcess(op, proc, terminate || startErr != nil)
 	return s.snapshot(op), nil
-}
-
-func (s *Service) observeProcess(op *operation, proc seam.JobProcess) {
-	exit, waitErr := proc.Wait(context.Background())
-	if waitErr != nil {
-		s.recordWaitFailure(op, waitErr)
-		_ = proc.Close()
-		exit, waitErr = proc.Wait(context.Background())
-	}
-	closeErr := proc.Close()
-	if waitErr == nil && exit.RootExited {
-		code := exit.RootExitCode
-		if code != nil {
-			copyCode := *code
-			s.setExit(op, copyCode)
-		}
-	}
-	if closeErr != nil {
-		s.recordTerminationFailure(op, closeErr)
-	}
-	discovery := s.discover(s.ctx)
-	s.finish(op, waitErr, exit, discovery)
-	if op.tempFile != "" {
-		_ = os.Remove(op.tempFile)
-	}
 }
 
 func (s *Service) finish(op *operation, waitErr error, exit seam.JobProcessExit, discovery discoveryResult) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	applyDiscovery(&op.observation, discovery)
-	if waitErr != nil || !exit.RootExited || !exit.GroupEmpty {
+	if op.cleanupPending {
+		op.observation.State = seam.CodexInstallFailed
+		op.observation.CauseType = seam.CodexInstallCauseTerminationFailed
+	} else if op.cancelRequested && op.cleanupRootExited && op.cleanupGroupEmpty {
+		op.observation.State = seam.CodexInstallCancelled
+		if op.shutdown {
+			op.observation.CauseType = seam.CodexInstallCauseShutdown
+		} else {
+			op.observation.CauseType = seam.CodexInstallCauseCancelled
+		}
+	} else if waitErr != nil || !exit.RootExited || !exit.GroupEmpty || !exit.OutputDrainComplete {
 		op.observation.State = seam.CodexInstallFailed
 		if op.observation.CauseType == "" {
 			op.observation.CauseType = seam.CodexInstallCauseWaitFailed
@@ -144,13 +134,6 @@ func (s *Service) finish(op *operation, waitErr error, exit seam.JobProcessExit,
 	} else if exit.RootExitCode == nil {
 		op.observation.State = seam.CodexInstallFailed
 		op.observation.CauseType = seam.CodexInstallCauseWaitFailed
-	} else if op.cancelRequested {
-		op.observation.State = seam.CodexInstallCancelled
-		if op.shutdown {
-			op.observation.CauseType = seam.CodexInstallCauseShutdown
-		} else if op.terminationErr == "" {
-			op.observation.CauseType = seam.CodexInstallCauseCancelled
-		}
 	} else if *exit.RootExitCode != 0 {
 		op.observation.State = seam.CodexInstallFailed
 		op.observation.CauseType = seam.CodexInstallCauseExitNonzero
@@ -184,8 +167,12 @@ func (s *Service) finish(op *operation, waitErr error, exit seam.JobProcessExit,
 
 func (s *Service) finishWithoutProcess(op *operation, cause seam.CodexInstallCause, processErr error) {
 	discovery := s.discover(op.ctx)
+	cleanupErr := s.retryCleanup(op, false)
 	s.mu.Lock()
-	if op.cancelRequested || s.closed {
+	if cleanupErr != nil {
+		op.observation.State = seam.CodexInstallFailed
+		op.observation.CauseType = seam.CodexInstallCauseTerminationFailed
+	} else if op.cancelRequested || s.closed {
 		op.observation.State = seam.CodexInstallCancelled
 		if op.shutdown {
 			op.observation.CauseType = seam.CodexInstallCauseShutdown

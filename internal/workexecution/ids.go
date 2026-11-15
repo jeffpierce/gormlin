@@ -4,8 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -84,39 +82,6 @@ func safeID(id seam.OpaqueID) string {
 	return value
 }
 
-func boundedError(err error) string {
-	if err == nil {
-		return ""
-	}
-	stage := errorStage(err)
-	if stage != "" {
-		stage = "stage=" + stage + " "
-	}
-	var typed seam.TypedError
-	if errors.As(err, &typed) {
-		cause := typed.UnderlyingCause.Type
-		if cause == "" {
-			cause = typed.UnderlyingCause.Source
-		}
-		return trim(fmt.Sprintf("%scode=%s cause=%s", stage, typed.Code, cause), 256)
-	}
-	var coded interface{ Code() int }
-	if errors.As(err, &coded) {
-		return trim(fmt.Sprintf("%stype=%T code=%d", stage, coded, coded.Code()), 256)
-	}
-	return trim(fmt.Sprintf("%stype=%T", stage, innermostError(err)), 256)
-}
-
-func innermostError(err error) error {
-	for {
-		unwrapped := errors.Unwrap(err)
-		if unwrapped == nil {
-			return err
-		}
-		err = unwrapped
-	}
-}
-
 func protocol(cause string) error {
 	return seam.TypedError{Code: seam.CodeProtocolUnqualified, Phase: seam.PhaseValidation,
 		Retryability: seam.RetryNever, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
@@ -129,5 +94,5 @@ func trim(value string, limit int) string {
 	if len(value) <= limit {
 		return value
 	}
-	return value[:limit]
+	return strings.ToValidUTF8(value[:limit], "")
 }

@@ -12,13 +12,15 @@ import (
 const maxCapturedStreamBytes = int(objects.MaxSize)
 
 type foregroundOutput struct {
-	Page          *seam.JobOutputPage
-	Stdout        strings.Builder
-	Stderr        strings.Builder
-	Truncated     bool
-	StdoutLimited bool
-	StderrLimited bool
-	LossSpans     []outputLossSpan
+	Page                       *seam.JobOutputPage
+	Stdout                     strings.Builder
+	Stderr                     strings.Builder
+	Truncated                  bool
+	StdoutLimited              bool
+	StderrLimited              bool
+	LossSpans                  []outputLossSpan
+	RedactedBytes              int64
+	RedactionContextIncomplete bool
 }
 
 func readForegroundOutput(ctx context.Context, service seam.CommandJobs, actor seam.JobControlActor, target seam.JobTarget) (foregroundOutput, error) {
@@ -36,6 +38,8 @@ func readForegroundOutput(ctx context.Context, service seam.CommandJobs, actor s
 		if err != nil {
 			return out, err
 		}
+		out.RedactedBytes += page.RedactedBytes
+		out.RedactionContextIncomplete = out.RedactionContextIncomplete || page.RedactionContextIncomplete
 		if out.Page == nil {
 			copyPage := page
 			out.Page = &copyPage

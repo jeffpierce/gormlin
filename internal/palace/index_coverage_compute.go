@@ -24,6 +24,7 @@ package palace
 import (
 	"context"
 	"sort"
+	"strings"
 )
 
 // computeIndexCoverage is the one rebuild pass. cohort with an incomplete
@@ -31,6 +32,23 @@ import (
 // then falls to legacy_unrecorded or an other cohort, never silently to
 // embedded, because an incomplete cohort could never legitimately match one.
 func computeIndexCoverage(ctx context.Context, view View, cohort VectorCohort) (indexCoverageCounts, []int64, []int64, error) {
+	return computeIndexCoverageWithinBudget(ctx, view, cohort, ProjectionMaxEntries, ProjectionMaxRetainedBytes)
+}
+
+// computeIndexCoverageWithinBudget bounds the in-flight allocation against the
+// space remaining after the caller accounts for any previously published state.
+func computeIndexCoverageWithinBudget(ctx context.Context, view View, cohort VectorCohort, availableEntries int, availableBytes int64) (indexCoverageCounts, []int64, []int64, error) {
+	if err := ctx.Err(); err != nil {
+		return indexCoverageCounts{}, nil, nil, err
+	}
+	gen := view.Generation()
+	metadataBytes := int64(len(gen.Database)) + int64(len(gen.Digest)) + indexCoverageCohortStringBytes(cohort)
+	if !indexCoverageBuildWithinBounds(0, 0, 0, metadataBytes, availableEntries, availableBytes) {
+		if err := ctx.Err(); err != nil {
+			return indexCoverageCounts{}, nil, nil, err
+		}
+		return indexCoverageCounts{}, nil, nil, indexCoverageBoundFailure()
+	}
 	pinned := cohortComplete(cohort)
 	var counts indexCoverageCounts
 	if pinned {
@@ -52,6 +70,26 @@ func computeIndexCoverage(ctx context.Context, view View, cohort VectorCohort) (
 
 	otherCohorts := map[VectorCohort]*VectorCohortStat{}
 	var missingSample, legacySample []int64
+	cohortBytes := metadataBytes
+	var buildErr error
+	addSample := func(sample *[]int64, id int64) bool {
+		if len(*sample) >= indexCoverageSampleCap {
+			return true
+		}
+		allocated := cap(missingSample) + cap(legacySample)
+		if *sample == nil {
+			allocated += indexCoverageSampleCap
+		}
+		if !indexCoverageBuildWithinBounds(len(otherCohorts), len(missingSample)+len(legacySample)+1, allocated, cohortBytes, availableEntries, availableBytes) {
+			buildErr = indexCoverageBoundFailure()
+			return false
+		}
+		if *sample == nil {
+			*sample = make([]int64, 0, indexCoverageSampleCap)
+		}
+		*sample = append(*sample, id)
+		return true
+	}
 	err := view.EachMemory(ctx, func(memory Memory) bool {
 		counts.Memories++
 		if memory.IsArchived {
@@ -63,9 +101,7 @@ func computeIndexCoverage(ctx context.Context, view View, cohort VectorCohort) (
 		switch {
 		case len(memory.Vector) == 0:
 			counts.Missing++
-			if len(missingSample) < indexCoverageSampleCap {
-				missingSample = append(missingSample, memory.ID)
-			}
+			return addSample(&missingSample, memory.ID)
 		case !validEmbeddingVector(memory.Vector):
 			counts.NonFinite++
 		default:
@@ -75,13 +111,18 @@ func computeIndexCoverage(ctx context.Context, view View, cohort VectorCohort) (
 			}
 			if mc.ModelDigest == "" {
 				counts.LegacyUnrecorded++
-				if len(legacySample) < indexCoverageSampleCap {
-					legacySample = append(legacySample, memory.ID)
-				}
-				return true
+				return addSample(&legacySample, memory.ID)
 			}
 			stat := otherCohorts[mc]
 			if stat == nil {
+				nextBytes := cohortBytes + indexCoverageCohortStringBytes(mc)
+				if !indexCoverageBuildWithinBounds(len(otherCohorts)+1, len(missingSample)+len(legacySample), cap(missingSample)+cap(legacySample), nextBytes, availableEntries, availableBytes) {
+					buildErr = indexCoverageBoundFailure()
+					return false
+				}
+				// A projection must own the strings it retains after the View is released.
+				mc.Model, mc.InputScheme, mc.ModelDigest = strings.Clone(mc.Model), strings.Clone(mc.InputScheme), strings.Clone(mc.ModelDigest)
+				cohortBytes = nextBytes
 				stat = &VectorCohortStat{Cohort: mc}
 				otherCohorts[mc] = stat
 			}
@@ -94,6 +135,12 @@ func computeIndexCoverage(ctx context.Context, view View, cohort VectorCohort) (
 	})
 	if err != nil {
 		return indexCoverageCounts{}, nil, nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return indexCoverageCounts{}, nil, nil, err
+	}
+	if buildErr != nil {
+		return indexCoverageCounts{}, nil, nil, buildErr
 	}
 	out := make([]VectorCohortStat, 0, len(otherCohorts))
 	for _, stat := range otherCohorts {

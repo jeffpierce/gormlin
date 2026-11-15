@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -17,7 +18,10 @@ const reasonEscalating = "review_rejected_escalating"
 // A reject orders one level up for pool tasks, up to two steps above the
 // original level; a pinned model, an exhausted ladder or an unknown level
 // holds the reviewed task with the reviewer's reasons.
-func (s *Store) settleVerdicts(r *runDoc) bool {
+func (s *Store) settleVerdictsWithLogger(log *slog.Logger, r *runDoc) bool {
+	if r.StopRequested {
+		return false
+	}
 	changed := false
 	for _, t := range r.Tasks {
 		a := r.currentAttempt(t)
@@ -29,7 +33,7 @@ func (s *Store) settleVerdicts(r *runDoc) bool {
 				// Silence is not approval: the reviewer holds, and so do tasks behind it.
 				t.State, t.Reason = "held", "review_no_verdict"
 				r.appendLog("review_no_verdict", string(t.ID), string(a.ID), "the reviewer finished without logging a verdict; it holds for the operator", "")
-				s.log.Warn("DAG reviewer finished without a verdict", "module", "dag", "run_id", r.RunID, "task_id", t.ID, "attempt_id", a.ID, "receipt", true, "effect", "reviewer and tasks behind it hold for the operator")
+				log.Warn("DAG reviewer hold prepared", "module", "dag", "run_id", r.RunID, "task_id", t.ID, "attempt_id", a.ID, "effect", "reviewer hold prepared; run persistence follows")
 				changed = true
 			}
 			continue
@@ -49,13 +53,13 @@ func (s *Store) settleVerdicts(r *runDoc) bool {
 			v.Outcome, v.OutcomeReason = seam.DAGVerdictStale, "reviewed_task_moved_on"
 			r.appendLog("review_stale", string(t.ID), string(a.ID), "the reviewed task already has a newer attempt", "")
 		default:
-			s.orderEscalation(r, t, a, x, xa)
+			s.orderEscalationWithLogger(log, r, t, a, x, xa)
 		}
 	}
 	return changed
 }
 
-func (s *Store) orderEscalation(r *runDoc, t *taskDoc, a *attemptDoc, x *taskDoc, xa *attemptDoc) {
+func (s *Store) orderEscalationWithLogger(log *slog.Logger, r *runDoc, t *taskDoc, a *attemptDoc, x *taskDoc, xa *attemptDoc) {
 	v := a.Verdict
 	cause := ""
 	switch {
@@ -67,7 +71,7 @@ func (s *Store) orderEscalation(r *runDoc, t *taskDoc, a *attemptDoc, x *taskDoc
 		cause = "review_rejected_exhausted"
 	}
 	if cause != "" {
-		s.holdReviewed(r, t, a, x, cause)
+		s.holdReviewedWithLogger(log, r, t, a, x, cause)
 		return
 	}
 	level := *xa.Level
@@ -76,13 +80,17 @@ func (s *Store) orderEscalation(r *runDoc, t *taskDoc, a *attemptDoc, x *taskDoc
 	t.State, t.Reason = "pending", reasonEscalating
 	v.Outcome, v.OutcomeReason = seam.DAGVerdictEscalating, fmt.Sprintf("level %d to at least %d", level, level+1)
 	r.appendLog("review_rejected", string(x.ID), string(xa.ID), fmt.Sprintf("reviewer %s rejected attempt %d at level %d; ordering level %d or above: %s", t.Key, xa.Ordinal, level, level+1, summarize80(v.Reasons)), "")
-	s.log.Info("DAG review rejected: escalating", "module", "dag", "run_id", r.RunID, "task_id", x.ID, "attempt_id", xa.ID, "reviewer_task_id", t.ID,
-		"reviewer_attempt_id", a.ID, "from_level", level, "min_level", level+1, "receipt", true)
+	log.Info("DAG review escalation prepared", "module", "dag", "run_id", r.RunID, "task_id", x.ID, "attempt_id", xa.ID, "reviewer_task_id", t.ID,
+		"reviewer_attempt_id", a.ID, "from_level", level, "min_level", level+1, "effect", "escalation prepared; run persistence follows")
 }
 
 // holdReviewed holds the reviewed task (and its reviewer) for the operator
 // with the reviewer's reasons; no further attempt is ordered.
 func (s *Store) holdReviewed(r *runDoc, t *taskDoc, a *attemptDoc, x *taskDoc, cause string) {
+	s.holdReviewedWithLogger(s.log, r, t, a, x, cause)
+}
+
+func (s *Store) holdReviewedWithLogger(log *slog.Logger, r *runDoc, t *taskDoc, a *attemptDoc, x *taskDoc, cause string) {
 	v := a.Verdict
 	reason := cause + ": " + v.Reasons
 	reason = cutText(reason, 600)
@@ -90,8 +98,8 @@ func (s *Store) holdReviewed(r *runDoc, t *taskDoc, a *attemptDoc, x *taskDoc, c
 	t.State, t.Reason = "held", cause
 	v.Outcome, v.OutcomeReason = seam.DAGVerdictHeld, cause
 	r.appendLog("review_held", string(x.ID), string(x.Current), cause+": "+summarize80(v.Reasons), "")
-	s.log.Warn("DAG review rejected: task held for the operator", "module", "dag", "run_id", r.RunID, "task_id", x.ID, "reviewer_task_id", t.ID,
-		"reviewer_attempt_id", a.ID, "cause", cause, "receipt", true, "effect", "reviewed task and its dependents wait for the operator")
+	log.Warn("DAG review hold prepared", "module", "dag", "run_id", r.RunID, "task_id", x.ID, "reviewer_task_id", t.ID,
+		"reviewer_attempt_id", a.ID, "cause", cause, "effect", "review hold prepared; run persistence follows")
 }
 
 func loggedFor(r *runDoc, event string, attempt seam.OpaqueID) bool {
@@ -106,13 +114,20 @@ func loggedFor(r *runDoc, event string, attempt seam.OpaqueID) bool {
 // advanceReviews admits what rejections ordered: the reviewed task's next
 // attempt one level up, then, once that attempt completes, the reviewer's own
 // next attempt over the new result.
-func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkProducer, runID seam.OpaqueID) {
+func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkProducer, runID seam.OpaqueID) error {
+	ctx, flushNotifications := conversation.StateNotificationScope(ctx)
+	defer flushNotifications()
+	if err := tryTaskAdmission(ctx, &s.admit); err != nil {
+		return err
+	}
+	ctx, notices := beginAdmissionNotices(ctx)
+	defer s.releaseAdmission(notices)
 	type step struct {
 		task    seam.OpaqueID
 		reviews bool
 	}
 	var steps []step
-	if err := s.read(runID, func(r *runDoc) error {
+	if err := s.admissionRead(ctx, runID, func(r *runDoc) error {
 		if r.StopRequested {
 			return nil
 		}
@@ -132,24 +147,32 @@ func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkP
 		}
 		return nil
 	}); err != nil {
-		s.log.Warn("DAG review steps not read", "module", "dag", "run_id", runID, "cause", diagnosticCause(err),
+		s.admissionLogger(ctx).Warn("DAG review steps not read", "module", "dag", "run_id", runID, "cause", diagnosticCause(err),
 			"effect", "escalations ordered by reviewers wait for the next reconcile")
-		return
+		return err
 	}
 	for _, st := range steps {
-		if _, err := s.admitTask(ctx, producer, runID, st.task, true); err != nil {
-			s.log.Info("DAG review step refused", "module", "dag", "run_id", runID, "task_id", st.task, "reviewer_rerun", st.reviews, "cause", diagnosticCause(err))
+		if _, err := s.admitTaskLocked(ctx, producer, runID, st.task, true); err != nil {
+			s.admissionLogger(ctx).Info("DAG review step refused", "module", "dag", "run_id", runID, "task_id", st.task, "reviewer_rerun", st.reviews, "cause", diagnosticCause(err))
+			if admissionNeedsReconciliation(err) {
+				return err
+			}
 			var typedErr seam.TypedError
 			if !st.reviews && errors.As(err, &typedErr) && typedErr.UnderlyingCause.Type == causeNoHigherMember {
-				s.holdAfterRefusal(runID, st.task)
+				s.holdAfterRefusalContext(ctx, runID, st.task)
 			}
 		}
 	}
+	return nil
 }
 
 // holdAfterRefusal holds a task whose ordered escalation can never be admitted.
 func (s *Store) holdAfterRefusal(runID, taskID seam.OpaqueID) {
-	if err := s.mutate(runID, func(r *runDoc) error {
+	s.holdAfterRefusalContext(context.Background(), runID, taskID)
+}
+
+func (s *Store) holdAfterRefusalContext(ctx context.Context, runID, taskID seam.OpaqueID) {
+	if err := s.admissionMutate(ctx, runID, func(r *runDoc) error {
 		x := r.task(taskID)
 		if x == nil || x.Pending == nil {
 			return errNoChange
@@ -159,12 +182,12 @@ func (s *Store) holdAfterRefusal(runID, taskID seam.OpaqueID) {
 		if t == nil || a == nil || a.Verdict == nil {
 			return errNoChange
 		}
-		s.holdReviewed(r, t, a, x, causeNoHigherMember)
+		s.holdReviewedWithLogger(s.admissionLogger(ctx), r, t, a, x, causeNoHigherMember)
 		refreshRunState(r)
 		r.touch()
 		return nil
 	}); err != nil {
-		s.log.Warn("DAG review hold not written", "module", "dag", "run_id", runID, "task_id", taskID, "receipt", true,
+		s.admissionLogger(ctx).Warn("DAG review hold not written", "module", "dag", "run_id", runID, "task_id", taskID, "receipt", true,
 			"cause", diagnosticCause(err), "effect", "the task's escalation can never be admitted but it is not held yet; the next reconcile retries the hold")
 	}
 }

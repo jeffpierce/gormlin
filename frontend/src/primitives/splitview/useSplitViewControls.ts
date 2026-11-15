@@ -75,15 +75,15 @@ export function useSplitViewControls({
           layout === 'stacked'
             ? event.key === 'ArrowDown' || event.key === 'ArrowRight'
             : event.key === 'ArrowRight' || event.key === 'ArrowDown';
-        if (negative) next = effectiveSplit - step;
-        else if (positive) next = effectiveSplit + step;
+        const direction = negative ? -1 : positive ? 1 : 0;
+        if (direction !== 0) next = effectiveSplit + direction * (chatOnRight ? -step : step);
       }
       if (next === undefined) return;
 
       event.preventDefault();
       updateSplit(next, true);
     },
-    [effectiveSplit, layout, max, min, updateSplit],
+    [chatOnRight, effectiveSplit, layout, max, min, updateSplit],
   );
 
   const updateFromPointer = useCallback(
@@ -96,7 +96,7 @@ export function useSplitViewControls({
       if (total <= 0) return;
 
       const position = stacked
-        ? clientY - rect.top - SPLIT_VIEW_DIVIDER_WIDTH / 2
+        ? (chatOnRight ? rect.bottom - clientY : clientY - rect.top) - SPLIT_VIEW_DIVIDER_WIDTH / 2
         : (chatOnRight ? rect.right - clientX : clientX - rect.left) -
           SPLIT_VIEW_DIVIDER_WIDTH / 2;
       updateSplit((position / total) * 100, announceChange);

@@ -91,6 +91,16 @@ func (e *Executor) publishOne(ctx context.Context, producer *conversation.WorkPr
 		binding = *enrollment.Command.ParentBinding
 	}
 	cmd := seam.ChildResultPublishCommand{CommandID: publicationID(obs.ResultID, parent, binding, enrollment.Command.ProducerRevision, revision), ProducerRevision: enrollment.Command.ProducerRevision, ResultID: obs.ResultID, Parent: parent, Binding: binding, RouteModel: enrollment.Command.ParentRouteModel, ExpectedConfigRevision: revision}
+	retained, pending, err := e.store.PendingQuietPublicationCommand(ctx, producer, obs)
+	if err != nil {
+		return at("read_pending_child_publication", err)
+	}
+	if pending {
+		if obs.ChildWorkOriginID != enrollment.Command.WorkOriginID || obs.Producer != enrollment.Producer {
+			return protocol("pending_child_publication_owner_changed")
+		}
+		cmd = retained
+	}
 	var captured seam.GoalExecutionCaptureReply
 	if e.goalChildren != nil {
 		var readErr error

@@ -1,4 +1,5 @@
 import { CodedMessage } from '../shell/CodedMessage';
+import type { RunArtifactAgentAttribution } from '../bridge/generated/review.gen';
 import { getFocusRingProps } from '../primitives/focus';
 import '../primitives/target-size/target-size.css';
 import './DAGJobsArtifacts.css';
@@ -16,6 +17,7 @@ export interface DAGJobsArtifactRow {
   readonly repository?: string;
   readonly kind: 'code' | 'document' | 'log';
   readonly agentName?: string;
+  readonly agentAttributions?: readonly RunArtifactAgentAttribution[];
   readonly state?: DAGJobsArtifactState;
   readonly action?: 'diff' | 'open';
 }
@@ -104,10 +106,45 @@ function ArtifactRow({ row, onDiff, onOpen }: Pick<DAGJobsArtifactsProps, 'onDif
   return <div className="dagArtifacts__row" role="listitem">
     <span className="dagArtifacts__icon"><ArtifactIcon kind={row.kind} /></span>
     <span className="dagArtifacts__path" title={qualifiedPath}><span>{row.path.slice(0, separator)}</span>{row.path.slice(separator)}</span>
-    <span className="dagArtifacts__agent" title={row.agentName}>{row.agentName}</span>
+    <ArtifactAttribution attributions={row.agentAttributions} legacyName={row.agentName} />
     <span className="dagArtifacts__stateColumn">{row.state && <ArtifactState state={row.state} />}</span>
     <span className="dagArtifacts__actions">{row.action && <button {...getFocusRingProps('dagArtifacts__action target-size')} type="button" disabled={!action} onClick={() => action?.(row.id)} aria-label={`${actionLabel} ${qualifiedPath}`}>{actionLabel}</button>}</span>
   </div>;
+}
+
+function ArtifactAttribution({ attributions = [], legacyName }: { readonly attributions?: readonly RunArtifactAgentAttribution[]; readonly legacyName?: string }) {
+  const nameCounts = new Map<string, number>();
+  for (const item of attributions) {
+    if (item.display_name) nameCounts.set(item.display_name, (nameCounts.get(item.display_name) ?? 0) + 1);
+  }
+  const identityLabel = (item: RunArtifactAgentAttribution): string => {
+    if (!item.display_name) return item.standing_agent_id;
+    return nameCounts.get(item.display_name) === 1 ? item.display_name : `${item.display_name} (ID: ${item.standing_agent_id})`;
+  };
+  const names = attributions.map(identityLabel);
+  if (names.length === 0 && legacyName) names.push(legacyName);
+  const label = names.length === 0 ? 'Attribution not observed' : `Associated: ${names.join(', ')}`;
+  return <div className="dagArtifacts__agent">
+    <span>{label}</span>
+    {attributions.length > 0 && <details className="dagArtifacts__agentSources">
+      <summary>Source records</summary>
+      <p>These records show an association, not proof of who wrote the bytes.</p>
+      <ul>{attributions.map((item) => <li key={item.standing_agent_id}><strong>{identityLabel(item)}</strong>
+        <ul>{item.sources.map((source) => <li key={JSON.stringify(source)}>{sourceReferenceText(source)}</li>)}</ul>
+      </li>)}</ul>
+    </details>}
+  </div>;
+}
+
+function sourceReferenceText(source: RunArtifactAgentAttribution['sources'][number]): string {
+  return [
+    `${source.source_kind}: ${source.source_id}`,
+    source.publication_id && `publication ${source.publication_id}`,
+    source.task_id && `task ${source.task_id}`,
+    source.attempt_id && `attempt ${source.attempt_id}`,
+    source.revision !== undefined && `revision ${source.revision}`,
+    source.observed_at && `observed ${source.observed_at}`,
+  ].filter(Boolean).join(' · ');
 }
 
 function ArtifactState({ state }: { readonly state: DAGJobsArtifactState }) {

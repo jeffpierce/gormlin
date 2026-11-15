@@ -7,15 +7,13 @@ import (
 	"github.com/jeffpierce/gormlin/internal/homes"
 )
 
-// settleInterruptedWork marks jobs and goals still running from an earlier
-// process as interrupted. Only the profile's window owner does it: a headless
-// launch (--no-window, --dump-transcript) takes no instance claim and can run
-// beside a live window whose jobs and goals really are running. It returns the
-// stage that failed with its error.
+// settleInterruptedWork settles prior work only for the window recovery owner.
+// Write-capable headless launches now claim the profile too, but deliberately
+// retain their sweep-free behavior. Read-only dumps never reach this stage.
 func settleInterruptedWork(l *homes.Homes, owner bool, log *slog.Logger) (string, error) {
 	if !owner {
 		log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "jobs-interrupted",
-			"skipped", true, "reason", "headless_launch_does_not_own_profile")
+			"skipped", true, "reason", "not_window_recovery_owner")
 		return "", nil
 	}
 	interrupted, err := l.Jobs.MarkInterrupted()

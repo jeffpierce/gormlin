@@ -44,12 +44,18 @@ func isWorkInvocationMissing(err error) bool {
 	return errors.As(err, &t) && t.UnderlyingCause.Type == "work_invocation_missing"
 }
 
-func (s *Store) readExecutionEnrollment(_ context.Context, origin seam.OpaqueID) (out seam.WorkExecutionEnrollment, err error) {
+func (s *Store) readExecutionEnrollment(ctx context.Context, origin seam.OpaqueID, identity seam.WorkProducerIdentity) (out seam.WorkExecutionEnrollment, err error) {
+	if _, err := loadOriginForIdentity(ctx, identity, origin); err != nil {
+		return out, err
+	}
 	work.mu.Lock()
 	entry, ok := work.enrollments[origin]
 	work.mu.Unlock()
 	if !ok {
 		return out, conversationMissing("execution_enrollment_missing")
+	}
+	if entry.enrollment.Producer != identity {
+		return out, admissionProtocol("work_origin_producer_mismatch", "The work origin belongs to a different producer.")
 	}
 	return entry.enrollment, nil
 }

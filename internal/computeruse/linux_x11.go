@@ -12,9 +12,12 @@ import (
 
 // x11 is one connection to the display for the duration of one helper request.
 type x11 struct {
-	c     *xgb.Conn
-	root  xproto.Window
-	atoms map[string]xproto.Atom
+	c          *xgb.Conn
+	root       xproto.Window
+	atoms      map[string]xproto.Atom
+	recoveryID string
+	recovery   *inputRecovery
+	recovering bool
 }
 
 func openX11() (*x11, *linuxFail) {

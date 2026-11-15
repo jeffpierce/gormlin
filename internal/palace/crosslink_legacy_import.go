@@ -91,7 +91,7 @@ func legacyRowFromCrossEdge(edge *CrossDBEdge) LegacyGraphRow {
 //
 // Nothing here writes: the returned rows are in-memory state for this Store, the
 // file that was read is closed untouched, and no migration file is produced.
-func adoptCrosslinkRowsOnRead(edges []*CrossDBEdge, storedNextID int64, report *CrosslinkImportReport) ([]*CrossDBEdge, int64) {
+func adoptCrosslinkRowsOnRead(edges []*CrossDBEdge, storedNextID int64, report *CrosslinkImportReport) ([]*CrossDBEdge, int64, error) {
 	rows := make([]*CrossDBEdge, 0, len(edges))
 	highest := int64(0)
 	report.Total = len(edges)
@@ -100,8 +100,13 @@ func adoptCrosslinkRowsOnRead(edges []*CrossDBEdge, storedNextID int64, report *
 			report.Skipped++
 			continue
 		}
-		row := edge.clone()
-		classifyCrossRowOnRead(row, report)
+		row, err := edge.clone()
+		if err != nil {
+			return nil, 0, err
+		}
+		if err := classifyCrossRowOnRead(row, report); err != nil {
+			return nil, 0, err
+		}
 		rows = append(rows, row)
 		report.Adopted++
 		report.ByClass[graphClassName(row.Class)]++
@@ -117,7 +122,7 @@ func adoptCrosslinkRowsOnRead(edges []*CrossDBEdge, storedNextID int64, report *
 		nextID = 1
 	}
 	report.NextCrossID = nextID
-	return rows, nextID
+	return rows, nextID, nil
 }
 
 // classifyCrossRowOnRead decides one row's effective class and records which of
@@ -125,13 +130,16 @@ func adoptCrosslinkRowsOnRead(edges []*CrossDBEdge, storedNextID int64, report *
 // never re-derived — that is what keeps a class-3 similarity row similarity
 // instead of letting the classifier relabel it. Only a class-0 row is classified,
 // and only by the shared classifier.
-func classifyCrossRowOnRead(row *CrossDBEdge, report *CrosslinkImportReport) {
+func classifyCrossRowOnRead(row *CrossDBEdge, report *CrosslinkImportReport) error {
 	switch row.Class {
 	case EdgeClassSemantic, EdgeClassCitation, EdgeClassSimilarity, EdgeClassSuggestion:
 		report.StoredClass++
-		return
+		return nil
 	case EdgeClassUnclassified:
-		class, ambiguity := ClassifyLegacyRowClass(legacyRowFromCrossEdge(row))
+		class, ambiguity, err := ClassifyLegacyRowClass(legacyRowFromCrossEdge(row))
+		if err != nil {
+			return err
+		}
 		if ambiguity != nil {
 			// Left at class 0 on purpose: a guessed class would manufacture
 			// authority out of nothing and destroy the measurement of how much
@@ -139,7 +147,7 @@ func classifyCrossRowOnRead(row *CrossDBEdge, report *CrosslinkImportReport) {
 			report.Quarantined++
 			report.ByReason[ambiguity.Reason]++
 			report.Quarantine = append(report.Quarantine, *ambiguity)
-			return
+			return nil
 		}
 		row.Class = class
 		report.ClassifiedOnRead++
@@ -149,19 +157,25 @@ func classifyCrossRowOnRead(row *CrossDBEdge, report *CrosslinkImportReport) {
 		// visible; it is not a refusal and not a claim.
 		report.OpenClass++
 	}
+	return nil
 }
 
 // adoptLegacyCrosslinks turns a decoded legacy `_meta.gob` into this Store's
 // crosslink state. A legacy file carries no crosslink revision and no receipts,
 // so the state starts at revision 0 with no receipts — the same empty state a
 // store with no crosslink bytes has, plus the adopted rows.
-func adoptLegacyCrosslinks(snap legacyCrosslinkSnapshot, path string) (*crosslinkState, CrosslinkImportReport) {
+func adoptLegacyCrosslinks(snap legacyCrosslinkSnapshot, path string) (*crosslinkState, CrosslinkImportReport, error) {
 	report := newCrosslinkImportReport(crosslinkImportSourceLegacy, path)
 	report.Databases = len(snap.Databases)
 	state := newCrosslinkState()
-	state.edges, state.nextID = adoptCrosslinkRowsOnRead(snap.CrossEdges, snap.NextCrossID, &report)
+	var err error
+	state.edges, state.nextID, err = adoptCrosslinkRowsOnRead(snap.CrossEdges, snap.NextCrossID, &report)
+	if err != nil {
+		return nil, CrosslinkImportReport{}, err
+	}
+	state.rememberRawClasses(snap.CrossEdges)
 	state.imported = &report
-	return state, report
+	return state, report, nil
 }
 
 // loadLegacyCatalog adopts a legacy `_meta.gob`: its databases, its cross-edge
@@ -187,7 +201,10 @@ func (s *Store) loadLegacyCatalog(path string) error {
 		}
 		s.catalog[name] = meta
 	}
-	state, report := adoptLegacyCrosslinks(snap, path)
+	state, report, err := adoptLegacyCrosslinks(snap, path)
+	if err != nil {
+		return err
+	}
 	s.crosslinks = state
 	crosslinkImportDiagnostic(s.log, report, started)
 	return nil

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
@@ -90,16 +89,16 @@ func (b *browserWiring) logStageTransition(handle cef.Handle, tabID, cause strin
 // logNativeVisibility reads the surface back after a show/hide decision and
 // names the cause. changed compares with the previous readback of this
 // handle, so a transition is visible without diffing earlier lines.
-func (b *browserWiring) logNativeVisibility(handle cef.Handle, tabID, phase, cause string, requested bool) {
-	if b.adapter == nil || handle == 0 || !b.log.Enabled(context.Background(), slog.LevelDebug) {
-		return
+func (b *browserWiring) logNativeVisibility(handle cef.Handle, tabID, phase, cause string, requested bool) *cef.WindowReadback {
+	if b.adapter == nil || handle == 0 || !browserDebugEnabled(b.log) {
+		return nil
 	}
 	rb, err := b.adapter.host.WindowReadback(handle)
 	if err != nil {
 		b.log.Warn("browser native visibility readback failed", "effect", "visibility_not_verified", "module", string(seam.ModuleBrowser),
 			"receipt", true, "phase", phase, "visibility_cause", cause, "handle", handle, "tab_id", tabID,
 			"requested", requested, "error", err.Error())
-		return
+		return nil
 	}
 	b.mu.Lock()
 	if b.nativeVisible == nil {
@@ -120,4 +119,5 @@ func (b *browserWiring) logNativeVisibility(handle cef.Handle, tabID, phase, cau
 		"requested", requested, "actual", rb.Visible, "changed", known && previous != rb.Visible,
 		"previous_known", known, "hwnd", fmt.Sprintf("0x%X", rb.HWND),
 		"rect", fmt.Sprintf("%d,%d %dx%d", rb.X, rb.Y, rb.Width, rb.Height))
+	return &rb
 }

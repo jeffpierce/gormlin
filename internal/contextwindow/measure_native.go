@@ -46,7 +46,6 @@ func measureNativeTurn(view *seam.UsageAttemptView, target Target) seam.ContextW
 	// supplies one so native compaction is never disabled for want of a limit.
 	window := budgetWindow(target.RouteModel.RouteTypeID, target.RouteModel.VendorModelID, reported,
 		seam.ContextWindowSourceNativeProvider, missing, a)
-	window = applyRequestWindowDecision(window, o)
 	used := *o.Last.InputTokens
 	usable, reserve := attemptBudget(a, window.Tokens)
 	reason := "last_native_turn"
@@ -61,6 +60,11 @@ func measureNativeTurn(view *seam.UsageAttemptView, target Target) seam.ContextW
 		ObservationID: a.SelectedRouteModel.ObservationID, RequestObservationID: a.SelectedRouteModel.ObservationID,
 		ModelID:    target.RouteModel.VendorModelID,
 		ObservedAt: &o.ObservedAt}
+	if reported > 0 {
+		m.WindowEvidence = &seam.ContextWindowEvidence{ObservedTokens: &reported,
+			ObservationSource: seam.ContextWindowObservationCodexNative, ObservedAt: &o.ObservedAt}
+		m.WindowAttemptID, m.WindowObservedAt = a.AttemptID, &o.ObservedAt
+	}
 	window.Apply(&m)
 	return m
 }

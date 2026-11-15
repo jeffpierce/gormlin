@@ -11,6 +11,7 @@
 package palace
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -33,8 +34,7 @@ import (
 // change — the fusion, the gate and the order are the same stages either way.
 func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) []WhiffCandidate {
 	if p.recall == nil || len(p.databases) == 0 {
-		run.record(WhiffDecision{Stage: whiffRetrievalStageName,
-			Reason: WhiffReasonDegradedFailClosed, Applied: WhiffAdmissionThreshold()})
+		run.failRetrieval("recall_unavailable", "", segment.Index)
 		return nil
 	}
 	opts := p.Recall
@@ -50,16 +50,36 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) []WhiffCandi
 		// Fail closed and explicable: retrieval refused, so this segment
 		// contributes nothing and the run is degraded. The reserved reason
 		// vocabulary is not extended for it (whiff_pipeline.go's divergence).
-		run.record(WhiffDecision{Stage: whiffRetrievalStageName,
-			Reason: WhiffReasonDegradedFailClosed, Applied: WhiffAdmissionThreshold()})
-		p.log.Warn("whiff_retrieval", "module", string(seam.ModulePalaceToolFace),
-			"segment", segment.Index, "kind", string(segment.Kind), "outcome", "refused",
-			"cause", err.Error())
+		run.failRetrieval(whiffRetrievalCause(err), "", segment.Index)
 		return nil
+	}
+	if page.Degradation != nil {
+		run.failRetrieval("recall_degraded", "", segment.Index)
+		if run.degraded == nil {
+			run.degraded = NewWhiffDegradedStage(run.observation)
+		}
 	}
 
 	candidates := make([]WhiffCandidate, 0, len(page.Results))
 	for _, item := range page.Results {
+		if !slices.Contains(p.databases, item.Database) {
+			run.failRetrieval("database_out_of_scope", "", segment.Index)
+			continue
+		}
+		view, ok := run.qualifyRecallItem(page.Generations, item.Database, item.Memory.ID, segment.Index)
+		if !ok {
+			continue
+		}
+		memory, ok := view.Memory(item.Memory.ID)
+		if !ok {
+			run.failRetrieval("memory_missing", item.Database, segment.Index)
+			continue
+		}
+		_ = run.claimsFor(item.Database)
+		if run.claimFailures[item.Database] {
+			run.failRetrieval("claims_unavailable", item.Database, segment.Index)
+			continue
+		}
 		// One read of the page item's per-arm evidence answers all three
 		// questions a candidate carries: which arm of recall's gate admitted it,
 		// the gate-normalised score the later stages weigh, and the lexical arm's
@@ -69,7 +89,7 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) []WhiffCandi
 			Database:      item.Database,
 			MemoryID:      item.Memory.ID,
 			Subject:       item.Memory.Subject,
-			Body:          run.bodyFor(item.Database, item.Memory.ID),
+			Body:          memory.Content,
 			Score:         score,
 			Arm:           arm,
 			MatchedFields: terms,

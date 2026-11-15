@@ -1,9 +1,11 @@
 import type { ShellMessage, ShellToolCall } from './transcriptModel';
 import { stateFor } from '../state-vocab';
 import { isHostCancelledTool } from './toolCancellationFacts';
+import { asRefusalCause, refusalPresentation } from '../bridge/refusalCause';
 export function toolCallStatus(toolCall: ShellToolCall, observedStatus?: 'running' | 'done' | 'error' | 'unobserved') {
+  if (toolCall.kind === 'palace-context-notice') return stateFor('temporarily-degraded');
   // A host NOTICE-* row reports a degraded-but-working condition, not a failure.
-  if (toolCall.kind === 'typed-error') return stateFor(toolCall.code.startsWith('NOTICE-') ? 'temporarily-degraded' : 'failed');
+  if (toolCall.kind === 'typed-error') return refusalPresentation(asRefusalCause(toolCall.causeType))?.state ?? stateFor(toolCall.code.startsWith('NOTICE-') ? 'temporarily-degraded' : 'failed');
   if (toolCall.kind === 'live-tool-call') {
     if (isHostCancelledTool(toolCall)) return stateFor('cancelled');
     switch (observedStatus ?? toolCall.status) {

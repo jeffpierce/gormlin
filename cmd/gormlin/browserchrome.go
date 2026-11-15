@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	// maxBrowserDownloads bounds the this-run list. A new download is refused
-	// (and logged) when the list is full of unfinished ones.
-	maxBrowserDownloads = 100
+	// Only finished history is bounded. Every unfinished download retains its
+	// identity and operator control path until its terminal observation.
+	maxFinishedBrowserDownloads = 100
 	// downloadProgressPostEvery spaces state posts for unchanged-state progress.
 	downloadProgressPostEvery = 250 * time.Millisecond
 )
@@ -67,7 +67,14 @@ func downloadUnfinished(state seam.BrowserDownloadState) bool {
 func (b *browserWiring) observeDownload(ev cef.Event) {
 	d := ev.Download
 	b.mu.Lock()
-	if b.tabs[ev.Handle] == nil {
+	knownDownload := false
+	for _, item := range b.chrome.downloads {
+		if item.ID == d.ID {
+			knownDownload = true
+			break
+		}
+	}
+	if b.tabs[ev.Handle] == nil && !knownDownload {
 		b.mu.Unlock()
 		b.log.Debug("browser download from a non-tab handle ignored", "module", string(seam.ModuleBrowser),
 			"handle", ev.Handle, "download_id", d.ID, "state", d.State)
@@ -88,14 +95,9 @@ func (b *browserWiring) observeDownload(ev cef.Event) {
 		}
 	}
 	if !known {
-		if len(b.chrome.downloads) >= maxBrowserDownloads && !b.dropOldestFinishedDownloadLocked() {
-			b.mu.Unlock()
-			b.log.Warn("browser download not listed: list is full of unfinished downloads", "effect", "download_not_shown_in_the_list", "cause", "download_list_full", "module", string(seam.ModuleBrowser),
-				"download_id", d.ID, "limit", maxBrowserDownloads)
-			return
-		}
 		b.chrome.downloads = append(b.chrome.downloads, entry)
 	}
+	b.trimFinishedDownloadsLocked()
 	changed := !known || string(previousState) != d.State || previousPaused != d.Paused
 	quiet := !changed && time.Since(b.chrome.lastProgress) < downloadProgressPostEvery
 	if !quiet {
@@ -112,14 +114,27 @@ func (b *browserWiring) observeDownload(ev cef.Event) {
 	}
 }
 
-func (b *browserWiring) dropOldestFinishedDownloadLocked() bool {
-	for i, d := range b.chrome.downloads {
+func (b *browserWiring) trimFinishedDownloadsLocked() {
+	finished := 0
+	for _, d := range b.chrome.downloads {
 		if !downloadUnfinished(d.State) {
-			b.chrome.downloads = append(b.chrome.downloads[:i], b.chrome.downloads[i+1:]...)
-			return true
+			finished++
 		}
 	}
-	return false
+	remove := finished - maxFinishedBrowserDownloads
+	if remove <= 0 {
+		return
+	}
+	kept := b.chrome.downloads[:0]
+	for _, d := range b.chrome.downloads {
+		if remove > 0 && !downloadUnfinished(d.State) {
+			remove--
+			continue
+		}
+		kept = append(kept, d)
+	}
+	clear(b.chrome.downloads[len(kept):])
+	b.chrome.downloads = kept
 }
 
 func (b *browserWiring) downloadByID(id uint32) (bridge.BrowserDownload, bool) {
@@ -208,6 +223,7 @@ func (b *browserWiring) clearFinishedDownloads() {
 		}
 	}
 	cleared := len(b.chrome.downloads) - len(kept)
+	clear(b.chrome.downloads[len(kept):])
 	b.chrome.downloads = kept
 	b.mu.Unlock()
 	b.log.Info("browser downloads list cleared", "module", string(seam.ModuleBrowser), "cleared", cleared, "kept", len(kept))

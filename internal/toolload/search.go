@@ -21,12 +21,14 @@ const (
 	selectPrefix = "select:"
 )
 
-// SearchDefinition is the one tool_search definition every route advertises.
-func SearchDefinition() seam.ToolDefinition {
+// SearchDefinition describes the tools admitted eagerly for this operation.
+func SearchDefinition(eager []string) seam.ToolDefinition {
+	names := append(append([]string(nil), eager...), SearchToolName)
+	sort.Strings(names)
 	return seam.ToolDefinition{
 		Name: SearchToolName,
-		Description: "Load deferred Gormlin tools. Only fs, palace, palace_message, exec and this tool are loaded up front; " +
-			"every other tool must be loaded here before it can be called. query is keywords matched against tool names, " +
+		Description: "Load deferred Gormlin tools. Initially loaded tools: " + strings.Join(names, ", ") + ". " +
+			"Other admitted tools can be loaded here. query is keywords matched against tool names, " +
 			"descriptions and argument names (for example \"browser screenshot\"), or \"select:name1,name2\" to load exact tools. " +
 			"Matching tools are loaded for the rest of the turn.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string","description":"Keywords, or select:name1,name2 for exact tool names."},"limit":{"type":"integer","minimum":1,"maximum":16,"description":"Most tools to load (default 5)."}},"required":["query"]}`),

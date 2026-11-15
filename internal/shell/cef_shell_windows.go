@@ -6,12 +6,10 @@ package shell
 // OS readback and capture; PageChannel authority stays with the shell view.
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"time"
 
 	"golang.org/x/sys/windows"
 
@@ -40,16 +38,28 @@ func StartCEFWindow(ctx context.Context, opts Options) (*Shell, error) {
 		opts.ArtifactsFolder, opts.ObjectsFolder); err != nil {
 		return nil, fmt.Errorf("shell: configure CEF preview resources: %w", err)
 	}
-	host, err := cef.Start(ctx, cef.Options{Title: opts.Title, CachePath: opts.BrowserCachePath,
+	attachMu.Lock()
+	if attachment != nil {
+		attachMu.Unlock()
+		return nil, fmt.Errorf("shell: CEF host already attached")
+	}
+	host, err := cef.AllocateHost(cef.Options{Title: opts.Title, CachePath: opts.BrowserCachePath,
 		LogPath: opts.BrowserLogPath, Log: slog.Default()})
 	if err != nil {
-		return nil, fmt.Errorf("shell: CEF host start: %w", err)
+		attachMu.Unlock()
+		return nil, err
 	}
-	cleanup := func(cause error) (*Shell, error) {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		return nil, errors.Join(cause, host.Shutdown(shutdownCtx))
+	s := &Shell{opts: opts, done: make(chan struct{})}
+	host.ManageApplicationLifetime()
+	s.cefOwner.Store(host)
+	a := &cefAttachment{host: host, shell: s}
+	attachment = a
+	attachMu.Unlock()
+	defer func() { go s.watchCEFWindow(host) }()
+	if err := host.Start(ctx); err != nil {
+		return s, fmt.Errorf("shell: CEF host start: %w", err)
 	}
+	cleanup := func(cause error) (*Shell, error) { return s, cause }
 	bounds := opts.bounds()
 	layout, restored, layoutErr := restoreWindowLayout(opts.WindowStatePath, bounds)
 	if layoutErr != nil {
@@ -58,7 +68,7 @@ func StartCEFWindow(ctx context.Context, opts Options) (*Shell, error) {
 	if restored {
 		bounds = Bounds{X: layout.X, Y: layout.Y, Width: layout.Width, Height: layout.Height}
 	}
-	shellHandle, err := host.CreateShellWindow("about:blank", cef.Rect{X: bounds.X, Y: bounds.Y, W: bounds.Width, H: bounds.Height})
+	shellHandle, err := host.CreateShellWindow("about:blank", cef.Rect{X: bounds.X, Y: bounds.Y, W: bounds.Width, H: bounds.Height}, !restored)
 	if err != nil {
 		return cleanup(fmt.Errorf("shell: create CEF Views window: %w", err))
 	}
@@ -70,7 +80,7 @@ func StartCEFWindow(ctx context.Context, opts Options) (*Shell, error) {
 	if err != nil || !state.Present || !state.Visible || state.Closed {
 		return cleanup(fmt.Errorf("shell: CEF Views window not visible: state=%+v error=%v", state, err))
 	}
-	s := &Shell{opts: opts, done: make(chan struct{}), hwnd: windows.HWND(hwnd)}
+	s.hwnd = windows.HWND(hwnd)
 	layoutWriter := newWindowLayoutWriter(opts.WindowStatePath, layout)
 	s.layoutDone = observeWindowLayout(host, layoutWriter, slog.Default())
 	if restored && layout.Maximized {
@@ -80,35 +90,15 @@ func StartCEFWindow(ctx context.Context, opts Options) (*Shell, error) {
 			slog.Warn("shell window maximize state save failed", "effect", "maximize_state_not_remembered", "module", "shell", "cause", err)
 		}
 	}
-	a := &cefAttachment{host: host, shell: s, shellHandle: shellHandle}
 	attachMu.Lock()
-	if attachment != nil {
-		attachMu.Unlock()
-		return cleanup(fmt.Errorf("shell: CEF host attached during window creation"))
-	}
-	attachment = a
+	a.shellHandle = shellHandle
 	attachMu.Unlock()
 	s.logReceipt("shell.cef.views.created", "shell_handle", shellHandle,
 		"native_window", fmt.Sprintf("0x%X", hwnd), "visible", state.Visible)
 	if err := s.startTray(); err != nil {
 		slog.Warn("shell tray icon unavailable", "effect", "no_tray_icon", "module", "shell", "cause", err)
 	}
-	go s.watchCEFWindow(host)
 	return s, nil
-}
-
-// CEF owns the native message loop. Its WindowDelegate destruction closes
-// Shell.Done after operator close or explicit host shutdown.
-func (s *Shell) watchCEFWindow(host *cef.Host) {
-	<-host.WindowClosed()
-	s.stopTray()
-	s.RetireCEFPageChannel()
-	waitWindowLayoutObserver(s.layoutDone)
-	s.logReceipt("shell.cef.views.closed", "source", "cef_window_delegate")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	s.terminalErr = s.ShutdownCEFChild(shutdownCtx)
-	cancel()
-	close(s.done)
 }
 
 // AttachCEFShell adds the separately isolated, initially hidden Browser view.

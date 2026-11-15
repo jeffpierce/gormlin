@@ -20,7 +20,7 @@ func (r *Router) routeTranscriptLoad(env Envelope, deps Deps, log *slog.Logger) 
 	}
 
 	log.Info("bridge: route", "lane", seam.LaneDiagnostic)
-	ok, rej := deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, func(ctx context.Context) {
+	ok, rej := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
 		var transcript seam.Transcript
 		var err error
 		if payload.ConversationID == nil || *payload.ConversationID == "" {

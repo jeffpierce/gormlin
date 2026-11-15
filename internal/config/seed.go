@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -29,7 +30,7 @@ type fileConfig struct {
 	inputDigest                      string
 	keyDigests                       map[string]string
 	inputFields                      []seam.ConfigFileValue
-	issues                           []string
+	issues                           []fileInputIssue
 	DataRoot                         *string                `json:"data_root"`
 	Debug                            *string                `json:"debug"`
 	DebugModules                     *[]string              `json:"debug_modules"`
@@ -44,6 +45,9 @@ type fileConfig struct {
 	LoggingFormat                    *string                `json:"logging_format"`
 	LoggingFilePath                  *string                `json:"logging_file_path"`
 	LoggingRetentionBudgetBytes      *int64                 `json:"logging_retention_budget_bytes"`
+	DAGReplayTotalBytes              *int64                 `json:"dag_replay_total_bytes"`
+	DAGReplayMaxRecords              *int                   `json:"dag_replay_max_records"`
+	DAGReplayPerRunBytes             *int64                 `json:"dag_replay_per_run_bytes"`
 	SessionMode                      *string                `json:"session_mode"`
 	Onboarding                       *string                `json:"onboarding"`
 	PageAccessibilityPolicy          *string                `json:"page_accessibility_policy"`
@@ -83,83 +87,27 @@ func (f *fileConfig) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
 	}
-	for name, value := range fields {
-		var target any
-		switch name {
-		case "data_root", "dataRoot", "DataRoot":
-			target = &f.DataRoot
-		case "debug", "Debug":
-			target = &f.Debug
-		case "debug_modules", "debugModules", "DebugModules":
-			target = &f.DebugModules
-		case "skills.dirs", "skillsDirs", "SkillsDirs":
-			target = &f.SkillsDirectories
-		case "shell_udf", "shellUDF", "ShellUDF":
-			target = &f.ShellUDF
-		case "codex_home", "codexHome", "CodexHome":
-			target = &f.CodexHome
-		case "claude_credentials_path", "claudeCredentialsPath", "ClaudeCredentialsPath":
-			target = &f.ClaudeCredentialsPath
-		case "browser_homepage", "browserHomepage", "BrowserHomepage":
-			target = &f.BrowserHomepage
-		case "logging_level", "loggingLevel", "LoggingLevel":
-			target = &f.LoggingLevel
-		case "logging_format", "loggingFormat", "LoggingFormat":
-			target = &f.LoggingFormat
-		case "logging_file_path", "loggingFilePath", "LoggingFilePath":
-			target = &f.LoggingFilePath
-		case "logging_retention_budget_bytes", "loggingRetentionBudgetBytes", "LoggingRetentionBudgetBytes":
-			target = &f.LoggingRetentionBudgetBytes
-		case "onboarding", "Onboarding":
-			target = &f.Onboarding
-		case "page_accessibility_policy", "PageAccessibilityPolicy":
-			target = &f.PageAccessibilityPolicy
-		case "session_mode", "sessionMode", "SessionMode":
-			target = &f.SessionMode
-		case "max_tokens", "maxTokens", "MaxTokens":
-			target = &f.MaxTokens
-		case "thinking_level", "thinkingLevel", "ThinkingLevel":
-			target = &f.ThinkingLevel
-		case "temperature", "Temperature":
-			target = &f.Temperature
-		case "editor_executable", "editorExecutable", "EditorExecutable":
-			target = &f.EditorExecutable
-		case "editor_arguments", "editorArguments", "EditorArguments":
-			target = &f.EditorArguments
-		case "memory_database_directory", "memoryDatabaseDirectory", "MemoryDatabaseDirectory":
-			target = &f.MemoryDatabaseDirectory
-		case "memory_default_database", "memoryDefaultDatabase", "MemoryDefaultDatabase":
-			target = &f.MemoryDefaultDatabase
-		case "memory_embedding_ollama_url", "memoryEmbeddingOllamaURL", "MemoryEmbeddingOllamaURL":
-			target = &f.MemoryEmbeddingOllamaURL
-		case "memory_embedding_model", "memoryEmbeddingModel", "MemoryEmbeddingModel":
-			target = &f.MemoryEmbeddingModel
-		case "memory_embedding_keep_alive", "memoryEmbeddingKeepAlive", "MemoryEmbeddingKeepAlive":
-			target = &f.MemoryEmbeddingKeepAlive
-		case "memory_embedding_timeout", "memoryEmbeddingTimeout", "MemoryEmbeddingTimeout":
-			target = &f.MemoryEmbeddingTimeout
-		case "tools", "Tools":
-			target = &f.Tools
-		case "composer", "Composer":
-			target = &f.Composer
-		case "show_thinking_by_default", "showThinkingByDefault", "ShowThinkingByDefault":
-			target = &f.ShowThinkingByDefault
-		case "browser_sidebar_collapsed_by_default", "browserSidebarCollapsedByDefault", "BrowserSidebarCollapsedByDefault":
-			target = &f.BrowserSidebarCollapsedByDefault
-		case "browser_search_url_prefix", "browserSearchURLPrefix", "BrowserSearchURLPrefix":
-			target = &f.BrowserSearchURLPrefix
-		case "browser_sidebar_width", "browserSidebarWidth", "BrowserSidebarWidth":
-			target = &f.BrowserSidebarWidth
-		default:
+	keys := make([]string, 0, len(fields))
+	for name := range fields {
+		keys = append(keys, name)
+	}
+	sort.Strings(keys)
+	seen := make(map[string]struct{}, len(fields))
+	for _, name := range keys {
+		field, ok := fileConfigFieldByName(name)
+		if !ok {
 			// The outer per-key reader records this as a skipped key and continues.
-			authorityTarget, owned := f.authorityFileTarget(name)
-			if !owned {
-				return &FieldError{Field: name, Reason: "unknown field"}
-			}
-			target = authorityTarget
+			return &FieldError{Field: name, Reason: "unknown field"}
 		}
-		if err := json.Unmarshal(value, target); err != nil {
-			return fmt.Errorf("%s: %w", name, err)
+		if _, duplicate := seen[field.canonical]; duplicate {
+			return &FieldError{Field: field.canonical, Reason: "multiple aliases name the same setting"}
+		}
+		seen[field.canonical] = struct{}{}
+		if fileJSONValueIsNull(fields[name]) {
+			return &FieldError{Field: field.canonical, Reason: "null is not supported; omit the key or provide an explicit value"}
+		}
+		if err := json.Unmarshal(fields[name], field.target(f)); err != nil {
+			return fmt.Errorf("%s: %w", field.canonical, err)
 		}
 	}
 	return nil
@@ -169,18 +117,19 @@ func (f *fileConfig) UnmarshalJSON(data []byte) error {
 func SeedWithOptions(flags Flags, options InitialSeedOptions, log *slog.Logger) (Config, []Source, error) {
 	cfg := PathDefaults()
 	from := map[string]string{
-		"DataRoot":                         "default",
-		"DebugModules":                     "default",
-		"ShellUDF":                         "default",
-		"CodexHome":                        "default",
-		"ClaudeCredentialsPath":            "default",
-		"BrowserHomepage":                  "default",
-		"BrowserSearchURLPrefix":           "default",
-		"BrowserSidebarWidth":              "default",
-		"LoggingLevel":                     "default",
-		"LoggingFormat":                    "default",
-		"LoggingFilePath":                  "default",
-		"LoggingRetentionBudgetBytes":      "default",
+		"DataRoot":                    "default",
+		"DebugModules":                "default",
+		"ShellUDF":                    "default",
+		"CodexHome":                   "default",
+		"ClaudeCredentialsPath":       "default",
+		"BrowserHomepage":             "default",
+		"BrowserSearchURLPrefix":      "default",
+		"BrowserSidebarWidth":         "default",
+		"LoggingLevel":                "default",
+		"LoggingFormat":               "default",
+		"LoggingFilePath":             "default",
+		"LoggingRetentionBudgetBytes": "default",
+		"DAGReplayTotalBytes":         "default", "DAGReplayMaxRecords": "default", "DAGReplayPerRunBytes": "default",
 		"SessionMode":                      "default",
 		"Onboarding":                       "default",
 		"PageAccessibilityPolicy":          "default",
@@ -225,11 +174,11 @@ func SeedWithOptions(flags Flags, options InitialSeedOptions, log *slog.Logger) 
 		log = slog.Default()
 	}
 	for _, issue := range file.issues {
-		if isObsoleteCronKey(issue) {
-			warnObsoleteCronKey(log, "gormlin.json", issue)
+		if isObsoleteCronKey(issue.Field) {
+			warnObsoleteCronKey(log, "gormlin.json", issue.Field)
 			continue
 		}
-		log.Warn("bootstrap configuration key skipped", "effect", "the skipped key is not applied", "module", "config", "field", issue, "cause", "invalid_or_unknown_file_key")
+		log.Warn("bootstrap configuration key skipped", "effect", "the skipped key is not applied", "module", "config", "field", issue.Field, "cause", issue.Cause)
 	}
 	if present {
 		input := &seam.ConfigFileInput{Digest: file.inputDigest, Fields: cloneFileValues(file.inputFields)}

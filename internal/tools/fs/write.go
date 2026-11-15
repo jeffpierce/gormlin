@@ -2,7 +2,6 @@ package fs
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -74,15 +73,40 @@ func Write(ctx context.Context, params map[string]interface{}) (it.ToolResult, e
 		return it.ToolResult{}, newToolError(CodePath, "hash and overwrite:false may not be used together; a hash guards replacement of existing content", nil)
 	}
 
+	unlock, err := beginMutation(ctx, "write")
+	if err != nil {
+		return it.ToolResult{}, err
+	}
+	defer unlock()
+
 	slog.Default().DebugContext(ctx, "fs write starting", "module", fsModule, "action", "write", "path", path, "append", appendMode, "overwrite", overwrite)
 	// The fs family dispatcher consults Policy.Decide before it invokes any
 	// action. Keep this function side-effect free until that caller has returned
 	// an allow decision; the first mutation below is MkdirAll.
 
+	if overwrite || appendMode {
+		path, err = contentTarget(path)
+		if err != nil {
+			return it.ToolResult{}, mutationError("could not resolve write target", err)
+		}
+	}
+	var before *fileSnapshot
+	if overwrite && !appendMode {
+		before, err = snapshotFile(path)
+		if err != nil && !os.IsNotExist(err) {
+			return it.ToolResult{}, mutationError("could not inspect replacement target", err)
+		}
+	}
 	// A supplied hash guards overwrite mode only. Reading before MkdirAll keeps
 	// a failed assertion against a missing file side-effect free.
 	if hashSupplied && !appendMode {
-		existing, readErr := os.ReadFile(path)
+		var existing []byte
+		var readErr error
+		if before == nil {
+			readErr = os.ErrNotExist
+		} else {
+			existing = before.data
+		}
 		if readErr != nil {
 			if os.IsNotExist(readErr) {
 				slog.Default().InfoContext(ctx, "fs write hash mismatch on missing file", "module", fsModule, "action", "write", "path", path, "expected_hash", expectedHash, "actual_hash", "<missing>", "receipt", true)
@@ -121,26 +145,16 @@ func Write(ctx context.Context, params map[string]interface{}) (it.ToolResult, e
 			slog.Default().ErrorContext(ctx, "fs write append close failed", "module", fsModule, "action", "write", "path", path, "error", closeErr, "receipt", true)
 			return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the appended file %q could not be closed", rawPath), closeErr)
 		}
-	} else if !overwrite {
-		// O_EXCL is the refusal itself, not a preflight stat followed by a
-		// truncating write. A competing creator cannot slip between the check
-		// and open, and an existing file's bytes remain untouched.
-		file, openErr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
-		if openErr != nil {
-			if os.IsExist(openErr) {
-				slog.Default().InfoContext(ctx, "fs write refused existing file", "module", fsModule, "action", "write", "path", path, "overwrite", false, "receipt", true)
-				return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q already exists; overwrite:false refused to replace it", rawPath), openErr)
+	} else {
+		// A missing target is published with no-replace even when overwrite was
+		// requested: a new external creator must not be mistaken for our snapshot.
+		if err := stagedWrite(ctx, path, []byte(content), overwrite && before != nil, before); err != nil {
+			slog.Default().ErrorContext(ctx, "fs write publication failed", "module", fsModule, "action", "write", "path", path, "error", err, "receipt", true)
+			if !overwrite && os.IsExist(err) {
+				return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q already exists; overwrite:false refused to replace it", rawPath), err)
 			}
-			return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q could not be created", rawPath), openErr)
+			return it.ToolResult{}, mutationError(fmt.Sprintf("the file %q could not be written", rawPath), err)
 		}
-		_, writeErr := file.WriteString(content)
-		closeErr := file.Close()
-		if writeErr != nil || closeErr != nil {
-			return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q could not be written", rawPath), errors.Join(writeErr, closeErr))
-		}
-	} else if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-		slog.Default().ErrorContext(ctx, "fs write failed", "module", fsModule, "action", "write", "path", path, "error", err, "receipt", true)
-		return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q could not be written", rawPath), err)
 	}
 
 	result := map[string]interface{}{"path": rawPath, "written": true, "append": appendMode}

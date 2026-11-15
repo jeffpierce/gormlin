@@ -66,6 +66,8 @@ type Element struct {
 // Request has no owner/session selector supplied by the model. ObservationID is
 // validated by the parent; ExpectedBounds is stamped only by that authority.
 type Request struct {
+	// RecoveryID is stamped by the host, never trusted from a model request.
+	RecoveryID     string `json:"recovery_id,omitempty"`
 	Action         string `json:"action"`
 	WindowID       string `json:"window_id,omitempty"`
 	ElementID      string `json:"element_id,omitempty"`

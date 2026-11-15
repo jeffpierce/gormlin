@@ -32,6 +32,12 @@
     opacity: 1;
   }
 
+  .gormlinStatusIcon__glyph circle[opacity] {
+    fill: Canvas;
+    stroke: CanvasText;
+    stroke-width: 0.8;
+  }
+
   .gormlinStatusIcon__word {
     color: CanvasText !important;
   }

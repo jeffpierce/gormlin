@@ -35,7 +35,13 @@ func (h *Host) ObserveShellActivation(handle Handle, fn func()) (func(), error) 
 		}
 		shellBindingState.Unlock()
 	}
+	finish, admitted := h.life.shellObservers.retain(cancel)
+	if !admitted {
+		cancel()
+		return nil, fmt.Errorf("cef: shell observers are retired")
+	}
 	go func() {
+		defer finish()
 		defer cancel()
 		for range o.wake {
 			for {

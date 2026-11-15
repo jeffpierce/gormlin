@@ -23,7 +23,7 @@ func toolCountOf(body []byte) int {
 // preparedRequest logs the shape of the body actually sent (Debug). It is only
 // called when debug is enabled. Counts, flags and short enum values only.
 func (o *dispatchObs) preparedRequest(ctx context.Context, body []byte) {
-	if o == nil || !o.debug {
+	if !o.debugEnabled(ctx) {
 		return
 	}
 	var w struct {
@@ -178,7 +178,7 @@ func safeKind(k string) string {
 // completion logs the completed response's structure (Debug): output items by
 // type and, for reasoning items, id/summary shape/encrypted presence. No text.
 func (o *dispatchObs) completion(ctx context.Context, response responsesWire) {
-	if o == nil || !o.debug {
+	if !o.debugEnabled(ctx) {
 		return
 	}
 	types := map[string]int{}

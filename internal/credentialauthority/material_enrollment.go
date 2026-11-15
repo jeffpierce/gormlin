@@ -67,6 +67,7 @@ func (s *ProtectedMaterialStore) PutAPIKeyForEnrollment(_ context.Context, sourc
 		return append(rows, materialRow{SourceID: sourceID, AccountID: accountID, ProviderID: providerID, RouteTypeID: routeTypeID, Blob: append([]byte(nil), protected...)}), nil
 	})
 	if err != nil {
+		releaseReplaced(sourceID, protected)
 		return &MaterialEnrollmentError{Cause: "api_key_material_settings_write_failed", err: err}
 	}
 	return nil

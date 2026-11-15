@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
 import type { ChildResultCaptureRefusal } from '../bridge/generated/childResult.gen';
@@ -11,32 +11,49 @@ export function ChildResultCaptureRefusalRows({ client, parentConversationId }: 
   readonly parentConversationId?: string;
 }) {
   const [refusals, setRefusals] = useState<readonly ChildResultCaptureRefusal[]>([]);
-  const inFlight = useRef(false);
-  const refresh = useCallback(async () => {
-    if (!parentConversationId) { setRefusals([]); return; }
-    if (inFlight.current) return;
-    inFlight.current = true;
-    try {
-      const found: ChildResultCaptureRefusal[] = [];
-      let after = 0;
-      for (;;) {
-        const page = await client.readChildResultCaptureRefusals(parentConversationId, after, 100);
-        found.push(...page.refusals);
-        if (!page.has_more) break;
-        if (page.through_sequence <= after) throw new Error('The child capture status cursor did not advance.');
-        after = page.through_sequence;
-      }
-      setRefusals(found);
-    } catch {
-      // A failed background read keeps the last observed refusals; the bridge already logged the cause.
-    } finally {
-      inFlight.current = false;
-    }
-  }, [client, parentConversationId]);
+  const [error, setError] = useState('');
+  const session = useMemo(() => ({ active: false, generation: 0, dirty: false, inFlight: null as Promise<void> | null }), [client, parentConversationId]);
+  const latest = useRef(session); latest.current = session;
+  const refresh = useCallback((): Promise<void> => {
+    if (!session.active || !parentConversationId) return Promise.resolve();
+    if (session.inFlight) { session.dirty = true; return session.inFlight; }
+    const generation = session.generation;
+    const live = () => session.active && session.generation === generation && latest.current === session;
+    const task = Promise.resolve().then(async () => {
+      try { do {
+        session.dirty = false;
+        try {
+          const found: ChildResultCaptureRefusal[] = [];
+          let after = 0;
+          let epoch = '';
+          for (;;) {
+            const page = await client.readChildResultCaptureRefusals(parentConversationId, after, 100, epoch);
+            if (!live()) return;
+            if (!page.cursor_epoch || (epoch && epoch !== page.cursor_epoch)) throw new Error('The child failure history changed. Refresh to read it again.');
+            epoch = page.cursor_epoch;
+            found.push(...page.refusals);
+            if (!page.has_more) break;
+            if (page.through_sequence <= after) throw new Error('The child capture status cursor did not advance.');
+            after = page.through_sequence;
+          }
+          if (live()) { setRefusals(found); setError(''); }
+        } catch (cause) {
+          if (live()) setError(cause instanceof Error ? cause.message : 'Child failure history could not be read.');
+        }
+      } while (live() && session.dirty);
+      } finally { if (session.inFlight === task) session.inFlight = null; }
+    });
+    session.inFlight = task;
+    return task;
+  }, [client, parentConversationId, session]);
   useEffect(() => {
-    return subscribePushedRead(client, 'child_capture_refusals', refresh, { scope: parentConversationId });
-  }, [refresh]);
+    session.active = true; session.generation += 1;
+    setRefusals([]); setError('');
+    const stop = subscribePushedRead(client, 'child_capture_refusals', refresh, { scope: parentConversationId });
+    return () => { session.active = false; session.generation += 1; session.dirty = false; session.inFlight = null; stop(); };
+  }, [client, parentConversationId, refresh, session]);
   return <>
+    {error && <p role="status">Child failure history may be incomplete: {error} <button type="button" onClick={() => { void refresh(); }}>Refresh child failures</button></p>}
     {refusals.map((refusal) => <CaptureRefusalRow key={refusal.refusal_id} refusal={refusal} />)}
   </>;
 }

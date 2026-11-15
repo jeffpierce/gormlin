@@ -142,6 +142,7 @@ func DiscoverModelsWithHTTP(ctx context.Context, client *http.Client, base strin
 				}
 			}
 			if !hasGenerate {
+				tally.methodExcluded(model.Name)
 				continue
 			}
 			methods := append([]string(nil), model.SupportedGenerationMethods...)

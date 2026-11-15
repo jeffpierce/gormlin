@@ -38,6 +38,11 @@ type crosslinkState struct {
 	edges    []*CrossDBEdge
 	nextID   int64
 	revision uint64
+	// rawClasses preserves stored classes where the read view inferred another.
+	// Keys are the corresponding effective row pointers in edges.
+	rawClasses     map[*CrossDBEdge]EdgeClass
+	legacyReceipts map[string]crosslinkMutationReceipt
+	replay         map[crosslinkReplayKey]crosslinkReplayRecord
 	// imported is the classify-on-read report from the adoption that produced
 	// this state, or nil for a store that opened with no crosslink bytes. It is
 	// NOT durable state and is deliberately absent from
@@ -68,29 +73,48 @@ func newCrosslinkState() *crosslinkState {
 // nextID is lifted past the largest stored ID as well as past the stored
 // counter, because an ID is a provenance handle and two rows must never share
 // one; a file written before the counter existed still yields unique handles.
-func adoptCrosslinkCatalog(snap catalogSnapshot, path string) (*crosslinkState, CrosslinkImportReport) {
+func adoptCrosslinkCatalog(snap catalogSnapshot, path string) (*crosslinkState, CrosslinkImportReport, error) {
 	report := newCrosslinkImportReport(crosslinkImportSourceCatalog, path)
 	report.Databases = len(snap.Databases)
 	report.Revision = snap.CrosslinkRevision
 	state := newCrosslinkState()
 	state.revision = snap.CrosslinkRevision
-	state.edges, state.nextID = adoptCrosslinkRowsOnRead(snap.CrossEdges, snap.NextCrossID, &report)
+	var err error
+	state.edges, state.nextID, err = adoptCrosslinkRowsOnRead(snap.CrossEdges, snap.NextCrossID, &report)
+	if err != nil {
+		return nil, CrosslinkImportReport{}, err
+	}
+	state.rememberRawClasses(snap.CrossEdges)
+	state.legacyReceipts = snap.CrossReceipts
+	state.replay = snap.CrosslinkReplayV2
 	state.imported = &report
-	return state, report
+	return state, report, nil
 }
 
 // clone detaches the whole state, rows and receipts included, so a command can
 // apply to the clone while the live state keeps answering unchanged.
-func (c *crosslinkState) clone() *crosslinkState {
+func (c *crosslinkState) clone() (*crosslinkState, error) {
 	if c == nil {
-		return newCrosslinkState()
+		return newCrosslinkState(), nil
 	}
 	out := &crosslinkState{edges: make([]*CrossDBEdge, 0, len(c.edges)), nextID: c.nextID,
 		revision: c.revision, imported: c.imported}
+	out.legacyReceipts = c.legacyReceipts
+	out.replay = cloneCrosslinkReplay(c.replay)
 	for _, edge := range c.edges {
-		out.edges = append(out.edges, edge.clone())
+		copy, err := edge.clone()
+		if err != nil {
+			return nil, err
+		}
+		out.edges = append(out.edges, copy)
+		if class, ok := c.rawClasses[edge]; ok {
+			if out.rawClasses == nil {
+				out.rawClasses = make(map[*CrossDBEdge]EdgeClass)
+			}
+			out.rawClasses[copy] = class
+		}
 	}
-	return out
+	return out, nil
 }
 
 // count is the population the capacity bound reads.
@@ -159,17 +183,6 @@ func (c *crosslinkState) nextRevision() (uint64, error) {
 	return c.revision + 1, nil
 }
 
-// crosslinkCatalogFields is what the catalog writer encodes. It reads the state
-// and never mutates it, so the one catalog writer in store.go stays the only
-// path that turns this state into bytes.
-func (c *crosslinkState) crosslinkCatalogFields() ([]*CrossDBEdge, int64, uint64) {
-	if c == nil {
-		empty := newCrosslinkState()
-		return empty.edges, empty.nextID, empty.revision
-	}
-	return c.edges, c.nextID, c.revision
-}
-
 // CrosslinkRowSource is what the crosslink read path needs from the byte owner:
 // one detached copy of every stored row and the revision they were read at, in
 // one lock hold so a page can never mix two revisions. The Store implements it;
@@ -223,7 +236,11 @@ func (s *Store) CrosslinkRows(ctx context.Context) ([]CrossDBEdge, uint64, error
 		if edge == nil {
 			continue
 		}
-		rows = append(rows, *edge.clone())
+		row, err := edge.clone()
+		if err != nil {
+			return nil, 0, projectionUnavailable("The Palace crosslink metadata cannot be detached safely.", "metadata_detach_unsupported")
+		}
+		rows = append(rows, *row)
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return crosslinkRowLess(rows[i], rows[j]) })
 	return rows, state.revision, nil
@@ -272,6 +289,8 @@ func (s *Store) crosslinkStateLocked() *crosslinkState {
 // failed write leaves the store exactly where it was.
 func (s *Store) commitCrosslinkStateLocked(candidate *crosslinkState) error {
 	prior := s.crosslinks
+	// An explicit crosslink mutation may persist the read classifications.
+	candidate.rawClasses = nil
 	s.crosslinks = candidate
 	if err := s.saveCatalogLocked(); err != nil {
 		s.crosslinks = prior

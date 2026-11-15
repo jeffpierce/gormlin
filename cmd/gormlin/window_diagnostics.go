@@ -27,6 +27,9 @@ func (w *windowStartup) readDiagnosticMetrics(ctx context.Context) (seam.HostMet
 	out := seam.HostMetricsDiagnostics{BridgeQueues: w.lanes.Depths(), StartupQueueDepth: w.gate.Depth()}
 	w.mu.RLock()
 	normal := w.normal
+	if !w.published {
+		normal = nil
+	}
 	w.mu.RUnlock()
 	if normal != nil {
 		observed, err := normal.authority.Diagnostic(ctx)
@@ -57,6 +60,9 @@ func (w *windowStartup) readDiagnosticComponents(ctx context.Context) (seam.Host
 	w.mu.RLock()
 	providers := w.providers
 	normal := w.normal
+	if !w.published {
+		normal = nil
+	}
 	w.mu.RUnlock()
 	if providers == nil {
 		out.Providers = seam.HostProvidersDiagnostics{State: seam.HostProvidersStarting, Cause: w.startup.Status().Cause}

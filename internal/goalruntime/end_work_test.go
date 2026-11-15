@@ -2,10 +2,12 @@ package goalruntime
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -52,6 +54,15 @@ func TestGoalEndCancelsCommandJobChildButHoldDoesNot(t *testing.T) {
 				t.Fatal(err)
 			}
 			job := seam.JobTarget{JobID: "job1", JobAttemptID: "attempt1"}
+			body, err := json.Marshal(struct {
+				Record seam.JobRecord `json:"record"`
+			}{Record: seam.JobRecord{JobTarget: job}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = h.Jobs.Write(jobfiles.Job{ID: string(job.JobID), Kind: "command", State: jobfiles.StateRunning, Body: body}); err != nil {
+				t.Fatal(err)
+			}
 			if _, found, err := rt.LinkGoalChildJobToParentOperation(ctx, "op1", job); err != nil || !found {
 				t.Fatalf("link job: found=%v err=%v", found, err)
 			}
@@ -73,7 +84,17 @@ func TestGoalEndCancelsCommandJobChildButHoldDoesNot(t *testing.T) {
 					t.Fatalf("%s must let the running job finish, but cancelled %v", tc.action, cancelled)
 				}
 				// A held goal also admits no new child work.
-				if _, _, err = rt.LinkGoalChildJobToParentOperation(ctx, "op1", seam.JobTarget{JobID: "job2", JobAttemptID: "a2"}); err == nil {
+				other := seam.JobTarget{JobID: "job2", JobAttemptID: "a2"}
+				otherBody, marshalErr := json.Marshal(struct {
+					Record seam.JobRecord `json:"record"`
+				}{Record: seam.JobRecord{JobTarget: other}})
+				if marshalErr != nil {
+					t.Fatal(marshalErr)
+				}
+				if writeErr := h.Jobs.Write(jobfiles.Job{ID: string(other.JobID), Kind: "command", State: jobfiles.StateRunning, Body: otherBody}); writeErr != nil {
+					t.Fatal(writeErr)
+				}
+				if _, _, err = rt.LinkGoalChildJobToParentOperation(ctx, "op1", other); err == nil {
 					t.Fatalf("%s: a held goal admitted a new command job child", tc.action)
 				}
 				return

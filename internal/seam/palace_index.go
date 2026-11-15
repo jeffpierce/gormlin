@@ -54,6 +54,8 @@ type PalaceIndexRun struct {
 	Succeeded       int                    `json:"succeeded"`
 	Failed          int                    `json:"failed"`
 	Stale           int                    `json:"stale"`
+	Deleted         int                    `json:"deleted"`
+	Preparing       bool                   `json:"preparing,omitempty"`
 	CurrentMemoryID int64                  `json:"current_memory_id,omitempty"`
 	LastError       string                 `json:"last_error,omitempty"`
 	IssueTotal      int                    `json:"issue_total"`

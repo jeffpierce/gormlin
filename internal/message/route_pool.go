@@ -70,7 +70,20 @@ func (a *Authority) selectRouteForSend(ctx context.Context, cmd *seam.SendComman
 	if a.routePools == nil {
 		return fail("route_pool_unavailable", "Route pools are unavailable, so this pool choice cannot be resolved.")
 	}
-	pool, err := a.routePools.Resolve(ctx, *cmd.RouteModel)
+	source := a.routePools
+	if binder, ok := source.(interface {
+		Bind(context.Context) (*routing.Pools, error)
+	}); ok {
+		bound, err := binder.Bind(ctx)
+		if err != nil {
+			if refusal, ok := err.(*routing.RefError); ok {
+				return fail(refusal.Cause, refusal.Message)
+			}
+			return fail("route_pool_unreadable", "Route configuration could not be read.")
+		}
+		source = bound
+	}
+	pool, err := source.Resolve(ctx, *cmd.RouteModel)
 	if err != nil {
 		var refusal *routing.RefError
 		if errors.As(err, &refusal) {
@@ -79,7 +92,7 @@ func (a *Authority) selectRouteForSend(ctx context.Context, cmd *seam.SendComman
 		return fail("route_pool_unreadable", "The route pool could not be read.")
 	}
 	state := routing.StateFrom(*cmd)
-	verdict, err := a.routePools.Decide(ctx, state)
+	verdict, err := source.Decide(ctx, state)
 	if err != nil {
 		return a.decisionFailed(cmd, pool, state, verdict, err, revision, settings, log)
 	}
@@ -138,6 +151,8 @@ func (a *Authority) selectRouteForSend(ctx context.Context, cmd *seam.SendComman
 // leased provider is released when the member is blocked.
 func (a *Authority) memberBlock(sel *currentRouteSelection) string {
 	if sel.failure != nil {
+		sel.provider.release()
+		sel.provider, sel.choice = providerSnapshot{}, nil
 		cause := sel.failure.UnderlyingCause.Type
 		if cause == "" {
 			cause = string(sel.failure.Code)
@@ -150,7 +165,7 @@ func (a *Authority) memberBlock(sel *currentRouteSelection) string {
 		if cause == "" {
 			cause = "cooldown"
 		}
-		return fmt.Sprintf("rate_limited:%s:retry_in_%ds", cause, int(time.Until(until).Seconds())+1)
+		return fmt.Sprintf("provider_cooldown:%s:retry_in_%ds", cause, int(time.Until(until).Seconds())+1)
 	}
 	return ""
 }

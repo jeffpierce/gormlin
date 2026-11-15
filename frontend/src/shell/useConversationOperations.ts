@@ -1,16 +1,22 @@
 import { useCallback, useRef, type MutableRefObject } from 'react';
 import type { Accepted, HostClient, HostReady, OperationHandle } from '../bridge/client';
 import type { ConversationScope } from '../bridge/conversationInboxClient';
-import { frameFromEnvelope, mergeControllerFrames, scopeForOperation, scopeOf } from './conversationControllerState';
+import { frameFromEnvelope, mergeControllerFrames, scopeForOperation, scopeOf, type ConversationController } from './conversationControllerState';
 import type { ConversationJournal } from './useConversationJournal';
 import { typedErrorOf, typedErrorRow } from './transcriptModel';
 import type { BrowserAnswerPrimePreparation, BrowserAnswerPrimeState } from '../bridge/generated/browserAnswerPrime.gen';
-import { mergeNoticeHistory, noticeFromRow } from './conversationNotices';
+import { mergeNoticeHistory } from './conversationNotices';
+import { causeTypeOf } from '../bridge/refusalCause';
 
 type Announce = (level: 'polite' | 'assertive', text: string) => void;
 type TerminalResult = (envelope: Record<string, unknown>) => void;
 type AcceptedInput = (envelope: Accepted) => void;
 type OperationOwner = { readonly conversationID: string; readonly scope?: ConversationScope };
+// A missing or invalid observation is not the same fact as revision zero.
+function observedChoiceRevision(item: ConversationController): number | undefined {
+  return item.modelChoiceInitialized && !item.modelChoiceProjectionInvalid && Number.isSafeInteger(item.modelChoiceRevision) && item.modelChoiceRevision >= 0
+    ? item.modelChoiceRevision : undefined;
+}
 export function useConversationOperations(client: HostClient, journal: ConversationJournal,
   activeID: MutableRefObject<string | null>, ready: HostReady | null, announce?: Announce,
   onTerminalResult?: TerminalResult, onAcceptedInput?: AcceptedInput) {
@@ -20,12 +26,14 @@ export function useConversationOperations(client: HostClient, journal: Conversat
   const owners = useRef(new Map<string, OperationOwner>());
   const browserForwardRequests = useRef(new Map<string, { requestID: string; conversationID: string; standingAgentID: string; operationID?: string }[]>());
   const { current, mutate, ingest, hydrate, poll } = journal;
-  const notice = useCallback((id: string, code: string, text: string) => {
-    const row = typedErrorRow(code, text);
-    mutate(id, (item) => mergeControllerFrames({ ...item,
-      notices: mergeNoticeHistory(item, [noticeFromRow(item, { ...row, chronology: { groupId: `local-notice:${row.id}`, createdAt: new Date().toISOString(),
+  const notice = useCallback((id: string, code: string, text: string, causeType?: string) => {
+    const row = typedErrorRow(code, text, causeType);
+    mutate(id, (item) => {
+      const local = { ...item, notices: [...item.notices, { ...row, chronology: { groupId: `local-notice:${row.id}`, createdAt: new Date().toISOString(),
         operationId: item.operations.find((op) => ['pending', 'cancelling'].includes(op.state))?.operationId ?? undefined,
-        generation: item.coordinate.generation, sequence: item.throughSequence + 0.5, source: 'retained' } })!]) }, []));
+        generation: item.coordinate.generation, sequence: item.throughSequence + 0.5, source: 'retained' as const } }] };
+      return mergeControllerFrames({ ...local, notices: mergeNoticeHistory(local, []) }, []);
+    });
     announce?.('assertive', text);
   }, [announce, mutate]);
   const consume = useCallback(async (id: string, operationID: string, handle: OperationHandle) => {
@@ -67,7 +75,7 @@ export function useConversationOperations(client: HostClient, journal: Conversat
       localOperations: [...latest.localOperations, { requestId: requestID, operationId: null,
         label: routeChoice.vendor_model_id, state: 'requested' }] }, []));
     const target = { route_model: routeChoice, execution_mode: routeChoice.execution_mode };
-    void client.send({ input: { blocks }, ...target, stream: true, scope: admittedScope }).then(({ accepted, handle }) => {
+    void client.send({ input: { blocks }, ...target, stream: true, scope: admittedScope, model_choice_revision: observedChoiceRevision(item) }).then(({ accepted, handle }) => {
       const acceptedOK = accepted.state === 'accepted';
       owners.current.set(accepted.operation_id, { conversationID: id, scope: admittedScope });
       // Associate the local request first so an already buffered accepted frame
@@ -87,13 +95,13 @@ export function useConversationOperations(client: HostClient, journal: Conversat
       }
       else {
         const error = typedErrorOf(accepted.error);
-        notice(id, error?.code ?? 'send-rejected', error?.message ?? 'The host rejected this send. Your draft is retained.');
+        notice(id, error?.code ?? 'send-rejected', error?.message ?? 'The host rejected this send. Your draft is retained.', causeTypeOf(accepted.error) ?? error?.causeType);
       }
     }).catch((error) => {
       mutate(id, (latest) => mergeControllerFrames({ ...latest, localOperations: latest.localOperations.map((op) =>
         op.requestId === requestID ? { ...op, state: 'interrupted' } : op) }, []));
       const typed = typedErrorOf(error);
-      notice(id, typed?.code ?? 'send-unconfirmed', typed?.message ?? 'Acceptance was not confirmed. Check saved frames before resending.');
+      notice(id, typed?.code ?? 'send-unconfirmed', typed?.message ?? 'Acceptance was not confirmed. Check saved frames before resending.', causeTypeOf(error) ?? typed?.causeType);
       void poll(id);
     });
     return requestID;
@@ -125,7 +133,7 @@ export function useConversationOperations(client: HostClient, journal: Conversat
     try {
       const target = { route_model: routeChoice, execution_mode: routeChoice.execution_mode };
       const { accepted, handle } = await client.send({ input: { blocks: preparation.input.blocks },
-        ...target, stream: true, scope: admittedScope, browser_answer_forward: preparation.forward });
+        ...target, stream: true, scope: admittedScope, model_choice_revision: observedChoiceRevision(item), browser_answer_forward: preparation.forward });
       const acceptedOK = accepted.state === 'accepted';
       owners.current.set(accepted.operation_id, { conversationID: id, scope: admittedScope });
       const forwardAttempts = browserForwardRequests.current.get(preparation.forward.answer_id);
@@ -147,14 +155,14 @@ export function useConversationOperations(client: HostClient, journal: Conversat
         if (remaining.length === 0) browserForwardRequests.current.delete(preparation.forward.answer_id);
         else browserForwardRequests.current.set(preparation.forward.answer_id, remaining);
         const error = typedErrorOf(accepted.error);
-        notice(id, error?.code ?? 'send-rejected', error?.message ?? 'The answer forward was rejected.');
+        notice(id, error?.code ?? 'send-rejected', error?.message ?? 'The answer forward was rejected.', causeTypeOf(accepted.error) ?? error?.causeType);
       }
       return accepted;
     } catch (error) {
       mutate(id, (latest) => mergeControllerFrames({ ...latest, localOperations: latest.localOperations.map((op) =>
         op.requestId === requestID && op.operationId === null ? { ...op, state: 'interrupted' } : op) }, []));
       const typed = typedErrorOf(error);
-      notice(id, typed?.code ?? 'send-unconfirmed', typed?.message ?? 'Answer forwarding was not confirmed. Check saved frames before retrying.');
+      notice(id, typed?.code ?? 'send-unconfirmed', typed?.message ?? 'Answer forwarding was not confirmed. Check saved frames before retrying.', causeTypeOf(error) ?? typed?.causeType);
       void poll(id);
       throw error;
     }

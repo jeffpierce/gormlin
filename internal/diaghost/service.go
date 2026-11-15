@@ -14,17 +14,25 @@ import (
 )
 
 type Service struct {
-	ring      *diag.Ring
-	sessionID string
-	logPath   string
-	logging   seam.HostLoggingDiagnostics
-	mu        sync.RWMutex
-	sections  map[seam.HostDiagnosticsSection]sectionFill
+	ring          *diag.Ring
+	sessionID     string
+	logPath       string
+	logging       seam.HostLoggingDiagnostics
+	loggingReader func() seam.HostLoggingDiagnostics
+	mu            sync.RWMutex
+	sections      map[seam.HostDiagnosticsSection]sectionFill
 }
 
 func (s *Service) SetLoggingState(state seam.HostLoggingDiagnostics) {
+	s.SetLoggingSource(state, nil)
+}
+
+// SetLoggingSource publishes the cached intent and optional live writer reader.
+// The reader is always called outside the service mutex.
+func (s *Service) SetLoggingSource(state seam.HostLoggingDiagnostics, read func() seam.HostLoggingDiagnostics) {
 	s.mu.Lock()
 	s.logging = state
+	s.loggingReader = read
 	s.logPath = state.ObservedPath
 	s.mu.Unlock()
 }
@@ -85,8 +93,12 @@ func (s *Service) ReadHostDiagnostics(ctx context.Context, request seam.HostDiag
 
 func (s *Service) loggingState() (seam.HostLoggingDiagnostics, string) {
 	s.mu.RLock()
-	state, path := s.logging, s.logPath
+	state, path, read := s.logging, s.logPath, s.loggingReader
 	s.mu.RUnlock()
+	if read != nil {
+		state = read()
+		path = state.ObservedPath
+	}
 	if path == "" || state.ObservedRetentionBudgetBytes <= 0 {
 		return state, path
 	}

@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,14 +10,37 @@ import (
 )
 
 func (f *TranscriptFiles) appendLine(conversationID string, line transcriptFileLine) (TranscriptFileRef, error) {
-	ref, err := f.appendLineLocked(conversationID, line)
+	return f.appendLineContext(context.Background(), conversationID, line)
+}
+
+func (f *TranscriptFiles) appendLineContext(ctx context.Context, conversationID string, line transcriptFileLine) (TranscriptFileRef, error) {
+	ref, err := f.appendLineDurable(conversationID, line)
 	if err == nil {
-		notifyActivity(conversationID)
+		notifyActivityContext(ctx, conversationID)
+	}
+	return ref, err
+}
+
+// appendLineDurable performs the exact retry without publishing state signals.
+func (f *TranscriptFiles) appendLineDurable(conversationID string, line transcriptFileLine) (TranscriptFileRef, error) {
+	ref, err := f.appendLineLocked(conversationID, line)
+	var attempted *TranscriptAppendError
+	if errors.As(err, &attempted) && attempted.MayHaveWritten {
+		// Same line, same payload: bounded self-healing for uncertain Sync/close.
+		var retryErr error
+		ref, retryErr = f.appendLineLocked(conversationID, line)
+		if retryErr == nil {
+			err = nil
+		} else {
+			attempted.Err = errors.Join(attempted.Err, retryErr)
+		}
 	}
 	return ref, err
 }
 
 func (f *TranscriptFiles) appendLineLocked(conversationID string, line transcriptFileLine) (TranscriptFileRef, error) {
+	finishMutation := beginTranscriptMutation(f)
+	defer finishMutation()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	state, path, transcriptID, err := f.state(conversationID)
@@ -24,11 +48,42 @@ func (f *TranscriptFiles) appendLineLocked(conversationID string, line transcrip
 		return TranscriptFileRef{}, err
 	}
 	line.Version, line.TranscriptID, line.ConversationID = transcriptFileVersion, transcriptID, conversationID
+	if line.Kind == "message" && line.OperationID != "" {
+		legacy := messageEntryID(conversationID, line.ConversationGeneration, line.Role)
+		if prior, ok := state.byID[legacy]; ok && prior.OperationID == line.OperationID {
+			line.EntryID = legacy // preserve references written by earlier versions
+		}
+	}
 	if err := validateTranscriptLine(line, conversationID, transcriptID); err != nil {
 		return TranscriptFileRef{}, err
 	}
+	if line.WorkReplay != nil || (line.Kind == factKinds && line.Fact == workDecisionFact) {
+		if err := requireWorkReplayAppendTail(path); err != nil {
+			return TranscriptFileRef{}, err
+		}
+	}
 	if prior, exists := state.byID[line.EntryID]; exists {
+		if !sameTranscriptLine(prior, line) {
+			return TranscriptFileRef{}, fmt.Errorf("conversation transcript entry %s conflicts with retained payload", line.EntryID)
+		}
+		if err := syncTranscript(path); err != nil {
+			f.markTranscriptUncertain(conversationID)
+			return TranscriptFileRef{}, &TranscriptAppendError{conversationID, line.EntryID, true, err}
+		}
 		return transcriptRef(prior), nil
+	}
+	if line.Kind == "result" || (line.Kind == factKinds && line.Fact == factHead) {
+		if line.Kind == "result" {
+			for _, retained := range state.ordered {
+				if retained.Kind == "result" && retained.OperationID == line.OperationID {
+					return TranscriptFileRef{}, fmt.Errorf("operation %s already has terminal result %s", line.OperationID, retained.EntryID)
+				}
+			}
+		}
+		candidate := append(append([]transcriptFileLine(nil), state.ordered...), line)
+		if _, err := projectCommitted(conversationID, candidate); err != nil {
+			return TranscriptFileRef{}, err
+		}
 	}
 	if err := repairTornTranscriptTail(path); err != nil {
 		return TranscriptFileRef{}, err
@@ -37,9 +92,14 @@ func (f *TranscriptFiles) appendLineLocked(conversationID string, line transcrip
 	if err != nil {
 		return TranscriptFileRef{}, fmt.Errorf("encode conversation transcript entry: %w", err)
 	}
+	// Cache the bytes we own, never caller-owned nested slices or pointers.
+	var retained transcriptFileLine
+	if err := json.Unmarshal(data, &retained); err != nil {
+		return TranscriptFileRef{}, err
+	}
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
-		return TranscriptFileRef{}, fmt.Errorf("open conversation transcript for append: %w", err)
+		return TranscriptFileRef{}, &TranscriptAppendError{conversationID, line.EntryID, false, err}
 	}
 	if _, err = file.Write(append(data, '\n')); err == nil {
 		err = file.Sync()
@@ -49,11 +109,11 @@ func (f *TranscriptFiles) appendLineLocked(conversationID string, line transcrip
 		err = closeErr
 	}
 	if err != nil {
-		delete(f.open, conversationID)
-		return TranscriptFileRef{}, fmt.Errorf("append conversation transcript entry: %w", err)
+		f.markTranscriptUncertain(conversationID)
+		return TranscriptFileRef{}, &TranscriptAppendError{conversationID, line.EntryID, true, err}
 	}
-	state.byID[line.EntryID] = line
-	state.ordered = append(state.ordered, line)
+	state.byID[line.EntryID] = retained
+	state.ordered = append(state.ordered, retained)
 	return transcriptRef(line), nil
 }
 

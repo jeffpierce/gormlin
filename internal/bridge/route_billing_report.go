@@ -23,7 +23,7 @@ func (r *Router) routeBillingReport(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyError(env, seam.CodeRouteUnavailable, "Retained billing report reading is unavailable on this host.", log)
 		return
 	}
-	ok, rejection := deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
 		queryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		started := time.Now()

@@ -16,7 +16,7 @@ func readChildStop(ctx context.Context, producer *WorkProducer, origin seam.Opaq
 	if err := producer.validFor(producer.store); err != nil {
 		return nil, err
 	}
-	return readChildStopForIdentity(ctx, producer.identity, origin)
+	return readChildStopForIdentity(ctx, producer.store, producer.identity, origin)
 }
 
 // childStop returns the pre-admission stop this process recorded for a child.
@@ -33,25 +33,38 @@ func (s *Store) childStop(origin seam.OpaqueID) (*seam.ChildStopReceipt, error) 
 	return nil, nil
 }
 
-func readChildStopForIdentity(ctx context.Context, identity seam.WorkProducerIdentity, origin seam.OpaqueID) (*seam.ChildStopReceipt, error) {
+func readChildStopForIdentity(ctx context.Context, s *Store, identity seam.WorkProducerIdentity, origin seam.OpaqueID) (*seam.ChildStopReceipt, error) {
 	if !validProducerIdentity(identity) || !boundedIdentity(string(origin), 512) {
 		return nil, admissionProtocol("child_stop_origin", "The child stop origin identity is invalid.")
 	}
-	_, err := childOriginEvidenceForIdentity(ctx, identity, origin)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	st, err := s.children()
 	if err != nil {
 		return nil, err
 	}
-	var receipt *seam.ChildStopReceipt
-	childStates.mu.Lock()
-	for _, st := range childStates.byStore {
-		st.mu.Lock()
-		if stop, ok := st.stops[origin]; ok {
-			receipt = &stop
-		}
-		st.mu.Unlock()
+	root := st.root
+	if err = checkPendingChildCaptureOrigin(root, origin); err != nil {
+		return nil, err
 	}
-	childStates.mu.Unlock()
-	if receipt == nil {
+	st.mu.Lock()
+	rec, found := st.origins[origin]
+	if !found {
+		rec, found = st.recoveredOrigins[origin]
+	}
+	stop, stopped := st.stops[origin]
+	st.mu.Unlock()
+	if err = checkPendingChildCaptureOrigin(root, origin); err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, conversationMissing("work_origin_missing")
+	}
+	if rec.Admission.Producer != identity || (stopped && stop.Producer != identity) {
+		return nil, admissionProtocol("child_result_producer_mismatch", "The child assignment belongs to a different work producer.")
+	}
+	if !stopped {
 		return nil, nil
 	}
 	_, invocationErr := readWorkInvocation(ctx, origin)
@@ -61,5 +74,5 @@ func readChildStopForIdentity(ctx context.Context, identity seam.WorkProducerIde
 	if !isWorkInvocationMissing(invocationErr) {
 		return nil, invocationErr
 	}
-	return receipt, nil
+	return &stop, nil
 }

@@ -17,6 +17,8 @@ type Decider interface {
 
 // Causes a decider can report, in DeciderStatus.Cause and DecideError.Cause.
 const (
+	DeciderConfigFailed  = "decider_configuration_unreadable"
+	DeciderOriginRefused = "decider_endpoint_refused"
 	DeciderUnconfigured  = "decider_unconfigured"
 	DeciderUnreachable   = "decider_unreachable"
 	DeciderNotLocal      = "decider_ollama_not_local"
@@ -70,7 +72,9 @@ type DeciderStatus struct {
 
 // DeciderPull is the latest operator-started download of the decision model.
 type DeciderPull struct {
-	PullID string `json:"pull_id"`
+	ConfigRevision uint64 `json:"config_revision"`
+	OllamaURL      string `json:"ollama_url"`
+	PullID         string `json:"pull_id"`
 	// Model is the decision model being downloaded.
 	Model string `json:"model"`
 	// State is "running", "success" or "failed".
@@ -108,7 +112,9 @@ type DecisionState struct {
 // model returned, the level they decide and which part of the rule decided
 // it, and the calls' facts.
 type Verdict struct {
-	Level int
+	Endpoint       string
+	ConfigRevision uint64
+	Level          int
 	// Gate is GateWorkBelowHalf or GateScore (LevelFor).
 	Gate string
 	// WorkP is p(the message asks for work). P is p(level 0) .. p(level 3);

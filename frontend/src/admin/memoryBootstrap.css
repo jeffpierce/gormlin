@@ -1,0 +1,14 @@
+.memoryBootstrap { display: grid; gap: 12px; min-width: 0; padding: 16px; margin-block: 16px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); color: var(--color-text-primary); }
+.memoryBootstrap h2, .memoryBootstrap h3, .memoryBootstrap p { margin: 0; }
+.memoryBootstrap__controls { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; }
+.memoryBootstrap__fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; }
+.memoryBootstrap label { display: grid; gap: 6px; min-width: 0; }
+.memoryBootstrap input, .memoryBootstrap select, .memoryBootstrap button { min-height: var(--target-min); color: var(--color-text-primary); background: var(--color-surface-raised); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); padding: 8px; font: inherit; }
+.memoryBootstrap button { width: fit-content; cursor: pointer; }
+.memoryBootstrap :focus-visible { outline: 2px solid var(--color-text-primary); outline-offset: 3px; }
+.memoryBootstrap :disabled { opacity: .6; cursor: default; }
+.memoryBootstrap fieldset { min-width: 0; margin: 0; border: 1px solid var(--color-border-subtle); padding: 12px; }
+.memoryBootstrap__result, .memoryBootstrap__result section { display: grid; gap: 10px; min-width: 0; }
+.memoryBootstrap__roles { display: grid; gap: 12px; padding-inline-start: 20px; }
+.memoryBootstrap__result pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 400px; overflow: auto; margin: 0; font: inherit; }
+.memoryBootstrap__result code, .memoryBootstrap__result li, .memoryBootstrap__result p { overflow-wrap: anywhere; }

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"github.com/jeffpierce/gormlin/internal/browser/answersave"
 	"github.com/jeffpierce/gormlin/internal/message"
 	palacestore "github.com/jeffpierce/gormlin/internal/palace"
@@ -13,9 +12,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/webmcp"
 )
 
-// startNormalBrowser keeps the browser setup at its original composition point.
+// configureNormalBrowser runs once; retryable browser startup is a later stage.
 // It returns the identity authority whose reach gate the secure tabs use.
-func (w *windowStartup) startNormalBrowser(d windowDeps, browser *browserWiring, authority *message.Authority, palace *palacestore.Store) *sso.Authority {
+func (w *windowStartup) configureNormalBrowser(d windowDeps, browser *browserWiring, authority *message.Authority, palace *palacestore.Store) *sso.Authority {
 	browser.configureOwnership(d.homes, palace, w.surface.Endpoint, authority.Cancel)
 	browser.webmcpConfig = webmcp.Config{Settings: d.homes.Settings, Palace: palace,
 		RedactURL: shell.RedactNavigationURL, Log: w.log}
@@ -37,20 +36,18 @@ func (w *windowStartup) startNormalBrowser(d windowDeps, browser *browserWiring,
 	browser.egress = newEgressGuard(d.configAuthority, w.log)
 	browser.agentTools = agentRoleTools(d.configAuthority)
 	browser.pageAccess.config = d.configAuthority
-	browser.pageAccess.current = func() ([]seam.PagePermissionRule, uint64) {
-		snapshot := d.configAuthority.Current()
-		return snapshot.Config.PagePermissions, snapshot.Revision
-	}
+	browser.pageAccess.current = d.configAuthority.PagePermissionSnapshot
 	browser.pageAccess.subscribe = d.configAuthority.SubscribeConsumer
 	browser.toolbarOrigin = tools.Origin{Kind: "local-gui-browser-controls", ID: string(w.surface.Endpoint.EndpointID)}
 	identity := w.composeSSO(d, browser)
 	// Outbound posts are safe before normal ingress is published.
 	browser.SetRouter(w.gate.OutboundRouter())
-	if wireErr := browser.Start(w.ctx, w.registry, d.cfg.DataRoot, string(d.standing.ConversationID), d.cfg.BrowserHomepage); wireErr != nil {
-		w.log.Error("window browser wiring failed", "effect", "browser_unavailable", "module", "cli", "receipt", true,
-			"stage", "browser-wiring", "error_type", fmt.Sprintf("%T", wireErr), "error", wireErr.Error())
-	}
-	// From here a link the OS hands this process (default browser) can open as a tab.
-	d.activation.BindBrowser(browser.openExternalURL)
+	// Publish only the typed close-safe route once its adapter/ownership/service
+	// pointers are initialized, before fanout or restored pages can raise dialogs.
+	// Installing here would race those writes; holding startup's mutex while
+	// handling a dialog would instead deadlock the native startup waiter.
+	browser.startupState.mu.Lock()
+	browser.startupState.installCloseSafe = func() { w.gate.InstallCloseSafeBrowser(browser.BrowserControl) }
+	browser.startupState.mu.Unlock()
 	return identity
 }

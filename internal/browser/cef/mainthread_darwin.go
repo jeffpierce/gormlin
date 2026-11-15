@@ -60,8 +60,8 @@ var activeMainThread atomic.Pointer[mainThreadLoop]
 
 var ErrMainThreadLoopMissing = errors.New("cef: macOS main-thread loop is not running")
 
-// ApplicationContext is cancelled by native Quit even before a CEF host or
-// window exists. Startup and ready-state work share this same lifetime.
+// ApplicationContext owns application resources. Quit is a separate request;
+// this lifetime ends only after the application has retired its native owners.
 func ApplicationContext() context.Context {
 	if loop := activeMainThread.Load(); loop != nil {
 		return loop.application
@@ -100,9 +100,8 @@ func RunMainThread(run func() error) error {
 	loop.watch = newMainThreadWatch(
 		func() int { return int(C.shim_mac_menu_tracking_depth()) },
 		func() int { return int(C.shim_mac_menu_tracking_sessions()) })
-	watchStop := make(chan struct{})
-	go loop.watch.run(watchStop)
-	defer close(watchStop)
+	go loop.watch.run(loop.watch.stop)
+	defer loop.watch.stopAndJoin()
 	appDone := make(chan error, 1)
 	go func() { appDone <- run() }()
 	shutdownDone := make(chan error, 1)
@@ -123,6 +122,9 @@ func RunMainThread(run func() error) error {
 	var appErr error
 	appFinished := false
 	for {
+		// Registered before a startup task can publish Host.Retired. The final
+		// observer join includes this turn's watch.end and native-release tails.
+		bodyDone := loop.watch.retainBody()
 		// Native autoreleases from commands and CEF work must drain before
 		// the next iteration, not wait for an unrelated AppKit event.
 		pool := C.shim_mac_main_pool_create()
@@ -157,7 +159,9 @@ func RunMainThread(run func() error) error {
 				loop.host.pump.fire()
 				loop.watch.end()
 			}
-			if loop.engineState != cefEngineRetired {
+			// Final observer retirement also fences new AppKit callback bodies
+			// in the pre-initialize failure case, whose engine never became active.
+			if loop.engineState != cefEngineRetired && bodyDone != nil {
 				loop.watch.begin(mainStageAppKit, nil)
 				C.shim_mac_pump_events()
 				loop.watch.end()
@@ -167,18 +171,13 @@ func RunMainThread(run func() error) error {
 			h := loop.host
 			h.closeDispatch()
 			loop.host = nil
-		case <-applicationQuitRequested:
-			slog.Info("cef.application_quit.cancel_requested", "module", moduleBrowser,
-				"receipt", true, "host_created", loop.host != nil, "application_finished", appFinished)
-			cancelApplication()
-			if appFinished {
-				startShutdown(loop.host)
-			}
 		case observedSignal := <-terminationSignals:
-			slog.Info("cef.application_quit.signal_received", "module", moduleBrowser,
-				"receipt", true, "signal", observedSignal.String(),
-				"host_created", loop.host != nil, "application_finished", appFinished)
-			cancelApplication()
+			if bodyDone != nil {
+				slog.Info("cef.application_quit.signal_received", "module", moduleBrowser,
+					"receipt", true, "signal", observedSignal.String(),
+					"host_created", loop.host != nil, "application_finished", appFinished)
+			}
+			goCefApplicationQuitRequested()
 			if appFinished {
 				startShutdown(loop.host)
 			}
@@ -186,8 +185,10 @@ func RunMainThread(run func() error) error {
 			shutdownRunning = false
 			if err != nil {
 				if loop.host != nil {
-					loop.host.log.Error("cef.application_quit.shutdown_failed",
-						"module", moduleBrowser, "receipt", true, "cause", err)
+					if bodyDone != nil {
+						loop.host.log.Error("cef.application_quit.shutdown_failed",
+							"module", moduleBrowser, "receipt", true, "cause", err)
+					}
 					C.shim_mac_app_termination_complete(0)
 				} else {
 					appErr = errors.Join(appErr, err)
@@ -200,6 +201,9 @@ func RunMainThread(run func() error) error {
 			startShutdown(loop.host)
 		}
 		C.shim_mac_main_pool_drain(pool)
+		if bodyDone != nil {
+			bodyDone()
+		}
 		// stopCh retires dispatch before Shutdown finishes its child-process
 		// observation. Main may not exit before that reply; AppKit Quit has
 		// already returned to this pump without a nested termination loop.

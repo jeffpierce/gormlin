@@ -92,7 +92,7 @@ func startManagedProcess(opts Options) (*windowsProcessTree, *os.File, *os.File,
 		return nil, nil, nil, nil, &processTreeError{cause: "attribute_job"}
 	}
 
-	cmdLine, err := windows.UTF16PtrFromString(windows.ComposeCommandLine([]string{opts.Binary, "app-server"}))
+	cmdLine, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(append([]string{opts.CommandBinary}, launchArgs(opts)...)))
 	if err != nil {
 		return nil, nil, nil, nil, &processTreeError{cause: "command_line"}
 	}

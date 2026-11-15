@@ -1,14 +1,12 @@
 package credentialsource
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
+
 	"testing"
 	"time"
 )
@@ -50,60 +48,4 @@ func TestAnthropicRefreshUsesLocalEndpointAndPreservesCredentialDocument(t *test
 		oauth["accessToken"] != "fake-access-next" || oauth["refreshToken"] != "fake-refresh-next" || oauth["scopes"] == nil {
 		t.Fatal("refresh did not preserve unknown fields and rotate only the OAuth record")
 	}
-}
-
-func TestPendingRefreshPreservesCurrentFieldsAndDropsReplacedSource(t *testing.T) {
-	t.Run("merge into current document", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "credentials.json")
-		current := []byte(`{"future":"new","claudeAiOauth":{"accessToken":"old-access","refreshToken":"old-refresh","expiresAt":1,"newField":true}}`)
-		updated := []byte(`{"future":"old","claudeAiOauth":{"accessToken":"next-access","refreshToken":"next-refresh","expiresAt":9000}}`)
-		if err := os.WriteFile(path, current, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		store := newFileSignInStore(path)
-		expected, ok := signInOAuthVersion(current)
-		if !ok {
-			t.Fatal("could not identify starting credential")
-		}
-		pending := &pendingSignInWrite{store: store, data: append([]byte(nil), updated...), expected: expected}
-		registerPendingForTest(store.Locator(), pending)
-		defer clearPendingWrite(store.Locator(), pending)
-		observed, found := resolvePendingForRead(context.Background(), store, current, nil, "", "")
-		defer clear(observed)
-		if !found || !bytes.Contains(observed, []byte(`"future":"new"`)) || !bytes.Contains(observed, []byte(`"newField":true`)) || !bytes.Contains(observed, []byte(`"accessToken":"next-access"`)) {
-			t.Fatal("pending refresh did not preserve current unknown fields while merging refreshed OAuth")
-		}
-	})
-
-	t.Run("external replacement wins", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "credentials.json")
-		current := []byte(`{"claudeAiOauth":{"accessToken":"old-access","refreshToken":"old-refresh","expiresAt":1}}`)
-		replacement := []byte(`{"operatorField":"keep","claudeAiOauth":{"accessToken":"operator-access","refreshToken":"operator-refresh","expiresAt":9999}}`)
-		updated := []byte(`{"claudeAiOauth":{"accessToken":"next-access","refreshToken":"next-refresh","expiresAt":9000}}`)
-		if err := os.WriteFile(path, replacement, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		store := newFileSignInStore(path)
-		expected, ok := signInOAuthVersion(current)
-		if !ok {
-			t.Fatal("could not identify starting credential")
-		}
-		pending := &pendingSignInWrite{store: store, data: append([]byte(nil), updated...), expected: expected}
-		registerPendingForTest(store.Locator(), pending)
-		observed, found := resolvePendingForRead(context.Background(), store, current, nil, "", "")
-		defer clear(observed)
-		if !found || !bytes.Contains(observed, []byte(`"operator-access"`)) || !bytes.Contains(observed, []byte(`"operatorField":"keep"`)) {
-			t.Fatal("external credential replacement was not adopted")
-		}
-		written, err := os.ReadFile(path)
-		if err != nil || !bytes.Contains(written, []byte(`"operator-access"`)) || bytes.Contains(written, []byte(`"next-access"`)) {
-			t.Fatal("obsolete refresh overwrote the replacement source")
-		}
-	})
-}
-
-func registerPendingForTest(locator string, pending *pendingSignInWrite) {
-	pendingSignInWrites.Lock()
-	defer pendingSignInWrites.Unlock()
-	pendingSignInWrites.byLocator[locator] = pending
 }

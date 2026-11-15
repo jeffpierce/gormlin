@@ -1,0 +1,57 @@
+#ifndef GORMLIN_SHIM_LIFECYCLE_H
+#define GORMLIN_SHIM_LIFECYCLE_H
+#include <stdint.h>
+
+typedef struct {
+ uint64_t epoch, attempt;
+ unsigned int pending, live, windows, callbacks, non_shell;
+ int initialized, native_called, phase, shell_permitted, declined;
+} shim_lifecycle_snapshot_t;
+
+enum { SHIM_LIFE_RUNNING=0, SHIM_LIFE_CLOSING=1,
+       SHIM_LIFE_NATIVE_STARTED=2, SHIM_LIFE_RETIRED=3 };
+enum { SHIM_WINDOW_SHELL=1, SHIM_WINDOW_PAGE=2, SHIM_WINDOW_POPUP=3 };
+
+void shim_lifecycle_initialize(uint64_t epoch);
+void shim_lifecycle_initialized(void);
+void shim_lifecycle_snapshot(shim_lifecycle_snapshot_t* out);
+int shim_lifecycle_begin(uint64_t epoch, uint64_t attempt);
+int shim_lifecycle_permit_shell(uint64_t epoch, uint64_t attempt);
+int shim_lifecycle_reopen(uint64_t epoch, uint64_t attempt);
+int shim_lifecycle_can_shutdown(uint64_t epoch, uint64_t attempt);
+int shim_lifecycle_shutdown_enter(uint64_t epoch, uint64_t attempt);
+int shim_lifecycle_native_call_enter(void);
+void shim_lifecycle_shutdown_returned(void);
+int shim_lifecycle_admits_creation(void);
+int shim_lifecycle_shell_can_close(void);
+uint64_t shim_lifecycle_window_reserve(int kind);
+void shim_lifecycle_window_bind(uint64_t token, uintptr_t native_handle);
+void shim_lifecycle_window_profile(uint64_t token,uint64_t generation);
+unsigned int shim_lifecycle_profile_windows(uint64_t generation);
+void shim_lifecycle_window_retire(uint64_t token);
+void shim_lifecycle_window_retire_handle(uintptr_t native_handle);
+void shim_lifecycle_window_destroy_failed(uint64_t token);
+int shim_lifecycle_window_state(uint64_t token,uintptr_t expected_handle);
+unsigned int shim_lifecycle_window_count(int exclude_shell);
+uint64_t shim_lifecycle_browser_key(int handle);
+uint64_t shim_lifecycle_creation_key(int handle);
+void shim_lifecycle_capture_creation_begin(void);
+uint64_t shim_lifecycle_capture_creation_end(int* handle);
+void shim_lifecycle_collect(void);
+int shim_lifecycle_close(uint64_t key, uint64_t attempt, int internal_cleanup);
+int shim_lifecycle_drain(uint64_t attempt);
+int shim_shutdown_checked(uint64_t epoch,uint64_t attempt);
+uint64_t shim_profile_acquire(uint64_t epoch,uint64_t generation,int prepare);
+uint64_t shim_profile_for_browser(uint64_t key);
+void shim_profile_release(uint64_t epoch,uint64_t generation);
+int shim_profile_generation_ready(uint64_t epoch,uint64_t generation);
+int shim_profile_retire(uint64_t epoch,uint64_t generation,uint64_t attempt);
+int shim_profile_state(uint64_t epoch,uint64_t generation);
+int shim_create_secure_profile(uint64_t epoch,uint64_t generation,void* parent,
+ int x,int y,int width,int height,const unsigned short* url,int length);
+int shim_profile_cookie_open(uint64_t epoch,uint64_t generation,uint64_t operation);
+int shim_profile_cookie_allowed(uint64_t epoch,uint64_t generation,int importing);
+int shim_profile_cookie_retain(uint64_t operation);
+void shim_profile_cookie_release(uint64_t operation);
+
+#endif

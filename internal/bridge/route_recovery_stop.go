@@ -19,7 +19,7 @@ func (r *Router) routeRecoveryStop(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyError(env, seam.CodeRouteUnavailable, "recovery stopping authority is unavailable", log)
 		return
 	}
-	ok, rejection := deps.Lanes.SubmitRecovery(seam.LaneCancel, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRecoveryRequest(seam.LaneCancel, env, func(ctx context.Context) {
 		reply, err := authority.StopRecovery(ctx, request)
 		if err != nil {
 			r.replyError(env, seam.CodeUnsafeRetry, err.Error(), log)

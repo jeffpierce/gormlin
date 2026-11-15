@@ -27,8 +27,8 @@ const (
 	ProviderAccountReplaceKey ProviderAccountAction = "replace_key"
 	// ProviderAccountProbe is the operator-run dialect probe of an
 	// OpenAI-compatible account: it lists models, sends one tiny streamed chat
-	// to Model, records what it observed in the route's dialect and returns the
-	// report. It bills one small request and is never run on its own.
+	// to Model (with one possible token-parameter retry), records qualified route
+	// observations and returns the report. Each request may bill; it never runs on its own.
 	ProviderAccountProbe ProviderAccountAction = "probe"
 )
 
@@ -49,11 +49,13 @@ type ProviderAccountUpdate struct {
 	AccountID string                `json:"account_id"`
 	Action    ProviderAccountAction `json:"action"`
 	Secret    string                `json:"secret,omitempty"`
-	// Model names the model a probe sends its one tiny chat to.
+	// Model names the exact model for the probe chat and any parameter retry.
 	Model string `json:"model,omitempty"`
 }
 
 // ProviderAccountUpdateReply is the applied receipt plus the current topology.
+// Probe replies can instead carry an observed unsaved/pending outcome; inspect
+// Probe.SaveState before interpreting revision, receipt or topology as applied.
 // Notices name every side effect the operator should know about, in the
 // closed vocabulary below, so a surface never has to infer one.
 type ProviderAccountUpdateReply struct {
@@ -85,11 +87,27 @@ type ProviderAccountUpdateReply struct {
 // CompatProbeReport is what the operator-run probe saw. Fields it could not
 // observe are reported as unknown, never as a guess.
 type CompatProbeReport struct {
-	Host       string              `json:"host"`
-	Model      string              `json:"model"`
-	ModelCount int                 `json:"model_count"`
-	Steps      []CompatProbeStep   `json:"steps"`
-	Dialect    []CompatDialectView `json:"dialect"`
+	// queued/running retain the synchronous command owner, including usage I/O;
+	// pending is settings reconciliation. None imply that no request took place.
+	SaveState          string   `json:"save_state"`
+	SaveCause          string   `json:"save_cause,omitempty"`
+	SavedRevision      uint64   `json:"saved_revision,omitempty"`
+	CommandID          OpaqueID `json:"command_id"`
+	AccountID          string   `json:"account_id"`
+	RouteID            string   `json:"route_instance_id"`
+	BillingLaneID      string   `json:"billing_lane_id,omitempty"`
+	ObservedRevision   uint64   `json:"observed_revision"`
+	ObservedGeneration int      `json:"observed_generation"`
+	ObservedAt         string   `json:"observed_at"`
+	// Complete means execution did not abort; StepsSucceeded qualifies its result.
+	Complete       bool                 `json:"complete"`
+	StepsSucceeded bool                 `json:"steps_succeeded"`
+	Host           string               `json:"host"`
+	Model          string               `json:"model"`
+	ModelCount     int                  `json:"model_count"`
+	Steps          []CompatProbeStep    `json:"steps"`
+	Attempts       []CompatProbeAttempt `json:"attempts"`
+	Dialect        []CompatDialectView  `json:"dialect"`
 	// Account is set when the host exposes account state (OpenRouter /key).
 	Account *CompatAccountView `json:"account,omitempty"`
 }
@@ -143,10 +161,13 @@ const (
 	// AccountNoticeSourceConverted: the account read its key from an
 	// environment variable and now reads the pasted key Gormlin stores for it.
 	AccountNoticeSourceConverted ProviderAccountNotice = "source_converted_to_pasted_key"
+	// AccountNoticeMaterialUnlinked: this profile no longer references the key.
+	// Previously published protected versions remain for copied profiles/backups.
+	AccountNoticeMaterialUnlinked ProviderAccountNotice = "stored_key_unlinked"
 	// AccountNoticeMaterialErased: stored key material was erased on removal.
 	AccountNoticeMaterialErased ProviderAccountNotice = "stored_key_erased"
-	// AccountNoticeMaterialNotErased: the removed account's stored key could
-	// not be erased; the host log names the source.
+	// AccountNoticeMaterialNotErased: the removed account's stored key reference
+	// could not be removed; the host log names the source.
 	AccountNoticeMaterialNotErased ProviderAccountNotice = "stored_key_not_erased"
 	// AccountNoticeSignInErased: the Codex sign-in Gormlin created for the
 	// removed account (its ChatGPT login) was erased (SignInLocation).

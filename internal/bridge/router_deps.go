@@ -105,7 +105,11 @@ type Deps struct {
 	// (route_palace_recall.go). Nil is a valid, unwired state and produces a
 	// typed route-unavailable reply rather than an empty recall page.
 	PalaceRecall        seam.PalaceRecallService
+	PalaceCitations     seam.PalaceCitationsService
+	PalaceBootstrap     seam.PalaceBootstrapService
+	PalaceSimilarity    seam.PalaceSimilarityService
 	PalaceIndex         seam.PalaceIndexService
+	PalaceIndexRecovery seam.PalaceIndexRecoveryService
 	PalaceGraph         seam.PalaceGraphService
 	PalaceGraphMutation seam.PalaceGraphMutationService
 	// GoalAuthority owns durable goal state shared with the primary-agent tools.

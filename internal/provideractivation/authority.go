@@ -33,6 +33,10 @@ type Authority struct {
 	cleanupMu       sync.Mutex
 	cleanupQueue    []providerruntime.ResourceOwner
 	cleanupRunning  bool
+	cleanupChanged  chan struct{}
+	cleanupErr      error
+	cleanupHeld     []providerruntime.ResourceOwner
+	cleanupUnowned  []PreparedRoute
 }
 type pendingControl struct {
 	prepared *config.PreparedControlChange

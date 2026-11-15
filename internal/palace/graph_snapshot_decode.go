@@ -43,6 +43,7 @@ type legacySnapshotData struct {
 	EmbeddingReceipts    map[string]semanticEmbeddingReceipt
 	IndexRuns            map[string]indexRun
 	IndexReceipts        map[string]indexCommandReceipt
+	IndexControlReplay   map[string]indexControlRecord
 	GraphReceipts        map[string]graphMutationReceipt
 	AutoEmbeds           map[int64]autoEmbedJob
 }
@@ -83,7 +84,7 @@ func convertLegacySnapshot(in *legacySnapshotData) *snapshotData {
 		PersistenceLineageID: in.PersistenceLineageID, AppliedWALSequence: in.AppliedWALSequence,
 		BrowserImports: in.BrowserImports, InstructionSnapshots: in.InstructionSnapshots,
 		EmbeddingReceipts: in.EmbeddingReceipts,
-		IndexRuns:         in.IndexRuns, IndexReceipts: in.IndexReceipts, GraphReceipts: in.GraphReceipts,
+		IndexRuns:         in.IndexRuns, IndexReceipts: in.IndexReceipts, IndexControlReplay: in.IndexControlReplay, GraphReceipts: in.GraphReceipts,
 		AutoEmbeds: in.AutoEmbeds,
 		OutEdges:   convertLegacyEdges(in.OutEdges), InEdges: convertLegacyEdges(in.InEdges)}
 	return out

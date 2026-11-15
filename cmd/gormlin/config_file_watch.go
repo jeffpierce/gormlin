@@ -2,10 +2,8 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -41,8 +39,10 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 		// write time then: a later write retries it even with the same bytes.
 		gaveUpDigest, gaveUpModTime := "", time.Time{}
 		var pending *fileWatchPending
+		var retainedStatus configFileStatusRetention
 		publish := func(status configFileStatus) {
 			status.Path, status.ObservedAt = path, time.Now().UTC()
+			retainedStatus.remember(status)
 			configFileObservations.Publish(status)
 			lastPublishedDigest = status.FileDigest
 		}
@@ -122,16 +122,26 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 				return false
 			}
 			status := appliedStatus(configFileStatus{FileDigest: digest, CommandID: commandID}, pending.preview, pending.readIssues, receipt.ResultingRevision)
+			consumerFailed := len(receipt.ConsumerErrors) > 0
+			if consumerFailed {
+				status = consumerEffectFailureStatus(status)
+			}
 			pending = nil
 			lastSeenDigest, lastFailureDigest = digest, ""
 			staleDigest, staleAttempts = "", 0
 			skipped := make([]string, 0, len(status.Skipped))
-			for _, issue := range status.Skipped {
-				skipped = append(skipped, issue.Key+":"+issue.Cause)
-			}
-			if status.Outcome == configFileApplied {
+			skipped = fileIssueKeys(status.Skipped)
+			if consumerFailed {
+				log.Warn("configuration file saved but an active consumer did not apply the new effect", "effect", "saved_values_may_not_be_effective", "module", "config", "receipt", true,
+					"cause", "consumer_effect_failed", "consumer_error_count", len(receipt.ConsumerErrors), "file_digest", digest,
+					"command_id", commandID, "applied_keys", strings.Join(status.Applied, ","), "revision", revisionText(receipt.ResultingRevision))
+			} else if status.Outcome == configFileApplied {
 				log.Info("configuration file applied", "module", "config", "receipt", true, "source", "file", "file_digest", digest,
 					"command_id", commandID, "applied_keys", strings.Join(status.Applied, ","), "revision", revisionText(receipt.ResultingRevision))
+			} else if status.Outcome == configFileAbsent {
+				log.Info("configuration file absent", "module", "config", "receipt", true, "outcome", status.Outcome,
+					"effect", "current_settings_preserved", "file_digest", digest, "command_id", commandID,
+					"revision", revisionText(receipt.ResultingRevision))
 			} else {
 				// A degradation: the revision advanced but not everything in the
 				// file landed. The skipped keys and causes are named here.
@@ -160,45 +170,42 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 			}
 			if lastFailureDigest == "read" {
 				lastFailureDigest = ""
+				lastPublishedDigest = ""
 			}
-			if input.Digest != lastIssueDigest {
-				for _, issue := range report.Keys {
-					log.Warn("configuration file key skipped", "effect", "that_file_key_is_ignored", "module", "config", "field", issue.Key, "cause", issue.Cause,
-						"detail", issue.Detail, "file_digest", input.Digest)
-				}
-				lastIssueDigest = input.Digest
-				if report.Invalid != nil {
-					// Applying an unparseable file as "no keys" would erase the
-					// per-key layer and later reassert stale file values over
-					// Admin edits; the file is refused as a whole instead.
-					log.Warn("configuration file is not valid JSON", "effect", "file_ignored_previous_settings_stay", "module", "config", "file_digest", input.Digest,
-						"cause", report.Invalid.Cause, "detail", report.Invalid.Detail)
-					publish(configFileStatus{FileDigest: input.Digest, Outcome: configFileRejected,
-						Skipped: []config.FileIssue{*report.Invalid},
-						Message: report.Invalid.Detail + ". Nothing changed; the previous settings stay in effect."})
-				}
-			}
-			if report.Invalid != nil {
+			if publishFileReadIssues(input.Digest, report, &lastIssueDigest, &lastPublishedDigest, log, publish) {
 				return
 			}
 			current, err := authority.Read(watchCtx)
-			if err != nil || watchCtx.Err() != nil {
+			if watchCtx.Err() != nil {
 				return
+			}
+			if err != nil {
+				key := "settings-read:" + input.Digest
+				if lastFailureDigest != key {
+					cause := configApplyCause(err, "")
+					log.Warn("configuration file is waiting for readable settings", "module", "config", "cause", cause, "file_digest", input.Digest)
+					lastFailureDigest = key
+					publish(waitingForReadableSettings(input.Digest))
+				}
+				return
+			}
+			if lastFailureDigest == "settings-read:"+input.Digest {
+				lastFailureDigest, lastPublishedDigest = "", ""
 			}
 			if !config.BootstrapFileInputNeedsApply(current.Config, &input) {
 				lastSeenDigest = input.Digest
 				lastFailureDigest, gaveUpDigest = "", ""
-				if lastPublishedDigest != input.Digest {
-					publish(currentFileStatus(input.Digest, report))
-				}
+				retainedStatus.republish(input.Digest, &lastPublishedDigest, publish, currentFileStatus(input.Digest, report))
 				return
 			}
 			if lastSeenDigest == input.Digest {
 				if gaveUpDigest != input.Digest {
+					retainedStatus.republish(input.Digest, &lastPublishedDigest, publish, unconfirmedFileResult(input.Digest))
 					return
 				}
 				written := configFileModTime(path)
 				if written.IsZero() || !written.After(gaveUpModTime) {
+					retainedStatus.republish(input.Digest, &lastPublishedDigest, publish, exhaustedFileRetryStatus(input.Digest))
 					return
 				}
 				log.Info("configuration file written again after giving up; applying it again", "module", "config",
@@ -206,10 +213,41 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 				lastFailureDigest = ""
 			}
 			gaveUpDigest = ""
+			rawDesired, err := authority.ReadRevision(watchCtx, current.Revision)
+			if err != nil {
+				// A newer revision or failed raw read must be observed before we
+				// describe the exact settings this file would change.
+				if watchCtx.Err() == nil && lastFailureDigest != "preview:"+input.Digest {
+					cause := configApplyCause(err, "")
+					log.Info("configuration file preview is waiting for the current settings revision", "module", "config",
+						"file_digest", input.Digest, "cause", cause)
+					lastFailureDigest = "preview:" + input.Digest
+					publish(configFileStatus{FileDigest: input.Digest, Outcome: configFileWaiting,
+						Message: "Settings changed while Gormlin was preparing the gormlin.json result. It will read the current settings and retry."})
+				}
+				return
+			}
+			if watchCtx.Err() != nil {
+				return
+			}
+			if lastFailureDigest == "preview:"+input.Digest {
+				lastFailureDigest, lastPublishedDigest = "", ""
+			}
+			preview := config.PreviewBootstrapFileInput(rawDesired.Config, &input)
+			if legacyFileProvenanceOnly(preview) {
+				status := appliedStatus(configFileStatus{FileDigest: input.Digest}, preview, report.Keys, &rawDesired.Revision)
+				status.Message = "The unchanged gormlin.json has no saved per-key history. Current settings were preserved. To resolve safely, temporarily remove the file keys and save, then add back only the keys the file should override."
+				lastSeenDigest, lastFailureDigest = input.Digest, ""
+				log.Warn("configuration file values preserved because legacy per-key history is unavailable", "effect", "file_keys_not_reapplied_saved_values_preserved",
+					"module", "config", "cause", "legacy_file_provenance_unknown", "file_digest", input.Digest,
+					"skipped_keys", strings.Join(fileIssueKeys(status.Skipped), ","), "revision", revisionText(&rawDesired.Revision))
+				publish(status)
+				return
+			}
 			lastSeenDigest = input.Digest
 			command := seam.ConfigApplyCommand{CommandID: seam.OpaqueID("file-" + strings.TrimPrefix(input.Digest, "sha256:") + "-" + string(seam.NewOpaqueID())),
 				ExpectedRevision: current.Revision, Source: "file", FileInput: &input}
-			pending = &fileWatchPending{command: command, preview: config.PreviewBootstrapFileInput(current.Config, &input), readIssues: report.Keys}
+			pending = &fileWatchPending{command: command, preview: preview, readIssues: report.Keys}
 			_ = applyPending()
 		}
 		apply()
@@ -225,44 +263,4 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 		}
 	}()
 	return func() { cancel(); <-done }
-}
-
-// configFileModTime is the file's last write time, or the zero time when it
-// cannot be read.
-func configFileModTime(path string) time.Time {
-	info, err := os.Stat(path)
-	if err != nil {
-		return time.Time{}
-	}
-	return info.ModTime()
-}
-
-// currentFileStatus describes a file that needs no apply: absent, or equal
-// to what is already applied, still naming keys Gormlin ignores in it.
-func currentFileStatus(digest string, report config.FileReport) configFileStatus {
-	status := configFileStatus{FileDigest: digest, Outcome: configFileCurrent, Skipped: report.Keys}
-	switch {
-	case report.Absent:
-		status.Outcome = configFileAbsent
-		status.Message = "There is no gormlin.json in the data folder; settings come from Admin."
-	case len(report.Keys) > 0:
-		status.Message = "gormlin.json has settings Gormlin ignores: " + issueSummary(report.Keys, 3) + "."
-	default:
-		status.Message = "gormlin.json matches the settings in effect."
-	}
-	return status
-}
-
-func configApplyCause(err error, code seam.Code) string {
-	if code != "" {
-		return string(code)
-	}
-	var typed seam.TypedError
-	if errors.As(err, &typed) {
-		if typed.UnderlyingCause.Type != "" {
-			return typed.UnderlyingCause.Type
-		}
-		return string(typed.Code)
-	}
-	return "apply_failed"
 }

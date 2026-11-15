@@ -191,7 +191,7 @@ func (s *IndexService) settleAuto(database string, id int64, observed autoEmbedJ
 	candidate.AutoEmbeds[id] = current
 	s.store.engines[database] = candidate
 	if err := s.store.saveSnapshotLocked(database); err != nil {
-		s.store.engines[database] = engine
+		delete(s.store.engines, database)
 		return err
 	}
 	return nil

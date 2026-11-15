@@ -36,8 +36,21 @@ func requalifyPolicySummarySource(cursor policySummaryCursor, state policyCheckp
 		}
 		pendingBase := projected
 		pendingBase.ContextSummaryRetry = cursor.RetryPending
-		pending, consumed, _, err := nextContextSummaryChunk(pendingBase, cursor.RollingSummary,
-			plan.Source[cursor.SourceOffset:], cursor.WindowTokens, cursor.pendingOutputTokens())
+		var pending seam.DispatchRequest
+		var consumed int
+		if cursor.BudgetVersion == "" {
+			// Reconstruct legacy bytes with their original fitting rule only for
+			// identity checking; missing units never authorize dispatch.
+			pending, consumed, _, err = nextContextSummaryChunk(pendingBase, cursor.RollingSummary,
+				plan.Source[cursor.SourceOffset:], cursor.WindowTokens, cursor.pendingOutputTokens())
+		} else {
+			budget, budgetErr := cursor.summaryBudget()
+			if budgetErr != nil {
+				return contextplan.Plan{}, seam.DispatchRequest{}, budgetErr
+			}
+			pending, consumed, _, err = nextContextSummaryChunkWithin(pendingBase, cursor.RollingSummary,
+				plan.Source[cursor.SourceOffset:], budget.inputLimit(cursor.pendingOutputTokens()), cursor.pendingOutputTokens())
+		}
 		if err != nil || consumed != cursor.PendingSourceBytes || !validSummaryChunkBounds(plan.Source, cursor.SourceOffset, consumed) {
 			continue
 		}

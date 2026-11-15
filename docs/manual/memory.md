@@ -17,7 +17,7 @@ By default the Palace is a folder named `memory` inside Gormlin's data folder:
 - Windows: `%LOCALAPPDATA%\Gormlin\memory`
 - macOS and Linux: `~/.gormlin/memory`
 
-The folder holds every database plus the Palace's journal and catalog. You can change it in **Admin > General > Memory palace** (**Database directory**); a changed directory applies on the next start of Gormlin. The same section holds **Default database** and the embedding settings below. The agent's palace tool can also make a backup, which copies that whole folder into a new `backups/<timestamp>/` folder beside the live files.
+The folder holds every database plus the Palace's journal and catalog. You can change it in **Admin > General > Memory palace** (**Database directory**); a changed directory applies on the next start of Gormlin. The same section holds **Default database** and the embedding settings below. The agent's palace tool can also make a backup of the Palace data into a new `backups/<timestamp>/` folder beside the live files. Rebuildable temporary similarity data is omitted.
 
 ## Recall: finding things by meaning and by words
 
@@ -47,6 +47,8 @@ Type in **Find** (subject, content, type or keyword) and press Enter or **Find**
 ### Recall
 
 Type what you are trying to remember and press Enter or **Recall**. This runs the same three-way recall the agents use against the selected database, without changing anything. The result line says how many results came back, by which search method, and why the gate accepted or rejected them (for example "cleared the dense floor" or "every arm was below its floor"). Each result shows its rank, score, number and database, and which evidence matched. A note appears when recall ran degraded. Click a result to open it.
+
+**Authority view** defaults to Current. Choose Historical to include superseded memories and their authority lineage; the Archive menu still controls whether active, archived or all memories are eligible. The result line names the query and authority view that produced that page. Starting a new recall clears the old page while the new request runs.
 
 ### Similarity
 
@@ -85,12 +87,14 @@ At the bottom, **Index maintenance** builds the vectors that Similarity and the 
 
 Then press **Start index**. It works through the entries in the background and shows the run's state, progress (succeeded, failed, stale and pending counts out of the total), the model and dimensions it is using, the current entry, and the last error. **Stop** halts it; **Resume unfinished** continues a stopped, interrupted, or finished-with-errors run. Failed entries are listed under "Issues" with a reason. "Completed with errors" is not a complete index. Indexing never embeds unsaved editor text, so save your draft first.
 
+After an interrupted response or restart, **Recover a recorded index command** lets you enter an exact run ID, inspect its recorded commands and explicitly replay a selected record. Records may include commands from other callers; the list does not identify which one was yours. The host verifies the selected record still exists before replay and shows the run's latest returned state separately. A missing record does not prove an action never happened or recover an uncommitted command; refresh the list and inspect the run before choosing a new action.
+
 ## How agents use it
 
 Agents get one tool called `palace`. Each call names an **area** and one action. The areas an agent can reach are:
 
 - **memory**: list databases, query (search), get, save, delete. Saving without an entry number creates an entry. To change one, save with its `memory_id` and the new content; fields left out keep their current values. A save can include the time you last saw the entry, and is refused if the entry has changed since.
-- **recall**: the three-way search described above, over one database or up to 16 named databases.
+- **recall**: the three-way search described above, over one database or up to 16 named databases; `authority_intent` may be `current` or `historical`.
 - **graph** and **crosslink**: read an entry's relationships and neighbourhood, link or unlink entries. Crosslinks connect entries in two different databases.
 - **semantic**, **index** and **similarity**: embed an entry, search by meaning, check or run index maintenance, and read nearest-neighbour data.
 - **bootstrap**: gather the starting context for a session from the databases a workspace's profile names.

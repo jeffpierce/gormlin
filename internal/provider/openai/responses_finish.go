@@ -95,11 +95,11 @@ func finishResponses(ctx context.Context, req seam.DispatchRequest, sink seam.St
 	if len(emittedReasoning) > 0 {
 		return out, obs.warn(rejectResponse("streamed_reasoning_missing", "openai: streamed reasoning summary missing from completed response"))
 	}
-	missing, err := images.abandon(ctx, sink, &seq, "missing_from_response", "The image call started but its image was not in the completed response.")
+	_, err := images.abandon(ctx, sink, &seq, "missing_from_response", "The image call started but its image was not in the completed response.")
 	if err != nil {
 		return out, err
 	}
-	blocks = append(blocks, missing...)
+	blocks = append(blocks, images.unrepresented(ctx, response.Output)...)
 	if len(blocks) > 0 {
 		out.AssistantContent = &seam.Content{Blocks: blocks}
 	}

@@ -16,32 +16,38 @@ const (
 // BrowserControlEvent is gormlin.browser.control.v1 from the page. The host
 // validates every field again; the page's copy is never trusted.
 type BrowserControlEvent struct {
-	Endpoint       SurfaceEndpoint      `json:"-"`
-	Action         BrowserControlAction `json:"action"`
-	URL            string               `json:"url,omitempty"`
-	TabID          string               `json:"tab_id,omitempty"`
-	Pinned         *bool                `json:"pinned,omitempty"`
-	ToIndex        *int                 `json:"to_index,omitempty"`
-	ActiveTabID    string               `json:"active_tab_id,omitempty"`
-	AnswerID       string               `json:"answer_id,omitempty"`
-	ConversationID string               `json:"conversation_id,omitempty"`
-	RequestID      string               `json:"request_id,omitempty"`
-	OperationID    string               `json:"operation_id,omitempty"`
-	ObservedURL    string               `json:"observed_url,omitempty"`
-	AnswerState    string               `json:"answer_state,omitempty"`
-	DownloadID     *uint32              `json:"download_id,omitempty"`
-	Origin         string               `json:"origin,omitempty"`
-	Permission     string               `json:"permission,omitempty"`
-	Text           string               `json:"text,omitempty"`
-	Query          string               `json:"query,omitempty"`
-	Forward        *bool                `json:"forward,omitempty"`
-	FindNext       *bool                `json:"find_next,omitempty"`
-	TargetID       string               `json:"target_id"`
-	Generation     uint64               `json:"generation"`
+	RequestRevision         uint64               `json:"request_revision,omitempty"`
+	SessionSaveRevision     *uint64              `json:"session_save_revision,omitempty"`
+	SecureSessionGeneration string               `json:"secure_session_generation,omitempty"`
+	Endpoint                SurfaceEndpoint      `json:"-"`
+	Action                  BrowserControlAction `json:"action"`
+	URL                     string               `json:"url,omitempty"`
+	TabID                   string               `json:"tab_id,omitempty"`
+	Pinned                  *bool                `json:"pinned,omitempty"`
+	ToIndex                 *int                 `json:"to_index,omitempty"`
+	ActiveTabID             string               `json:"active_tab_id,omitempty"`
+	AnswerID                string               `json:"answer_id,omitempty"`
+	ConversationID          string               `json:"conversation_id,omitempty"`
+	RequestID               string               `json:"request_id,omitempty"`
+	OperationID             string               `json:"operation_id,omitempty"`
+	ObservedURL             string               `json:"observed_url,omitempty"`
+	AnswerState             string               `json:"answer_state,omitempty"`
+	DownloadID              *uint32              `json:"download_id,omitempty"`
+	Origin                  string               `json:"origin,omitempty"`
+	Permission              string               `json:"permission,omitempty"`
+	Text                    string               `json:"text,omitempty"`
+	Query                   string               `json:"query,omitempty"`
+	Forward                 *bool                `json:"forward,omitempty"`
+	FindNext                *bool                `json:"find_next,omitempty"`
+	TargetID                string               `json:"target_id"`
+	Generation              uint64               `json:"generation"`
 }
 
 // BrowserControlResult is the reply to one control command.
 type BrowserControlResult struct {
+	SessionSave   *BrowserSessionSaveStatus `json:"session_save,omitempty"`
+	Close         *BrowserCloseStatus       `json:"close,omitempty"`
+	CloseRevision uint64                    `json:"close_revision"`
 	InputOwner    BrowserOwnership          `json:"input_owner"`
 	Action        BrowserControlAction      `json:"action"`
 	Observation   BrowserObservation        `json:"observation"`

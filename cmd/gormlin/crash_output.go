@@ -36,14 +36,14 @@ const (
 )
 
 // armCrashOutput runs once per window boot, after the single-instance claim,
-// so no other process for this data root owns the file. Headless launches
-// share the root with a possibly running window and do not arm it.
+// so no other process for this data root owns the file. Headless writers also
+// own their root, but crash capture/recovery remains window-scoped.
 // It returns true when it reported a previous session's crash trace.
-func armCrashOutput(log *slog.Logger, logsDir, sessionID string, owner bool) bool {
+func armCrashOutput(log *slog.Logger, logsDir, sessionID string, windowRecoveryOwner bool) bool {
 	path := filepath.Join(logsDir, crashOutputName)
-	if !owner {
+	if !windowRecoveryOwner {
 		log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "crash-output",
-			"armed", false, "reason", "headless_launch_does_not_own_profile", "path", path)
+			"armed", false, "reason", "not_window_recovery_owner", "path", path)
 		return false
 	}
 	reported, kept := harvestCrashOutput(log, logsDir, path)
@@ -247,7 +247,7 @@ func pruneCrashArchives(log *slog.Logger, logsDir string) {
 	var names []string
 	for _, entry := range entries {
 		name := entry.Name()
-		if !entry.IsDir() && strings.HasPrefix(name, crashArchivePrefix) && strings.HasSuffix(name, ".txt") {
+		if name != crashOutputName && !entry.IsDir() && strings.HasPrefix(name, crashArchivePrefix) && strings.HasSuffix(name, ".txt") {
 			names = append(names, name)
 		}
 	}

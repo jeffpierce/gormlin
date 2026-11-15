@@ -23,20 +23,25 @@ func (r *Resources) Close(ctx context.Context) error {
 	r.closeOnce.Do(func() {
 		r.closeMu.Lock()
 		r.closeDone = make(chan struct{})
+		r.signalCloseLocked()
 		r.closeMu.Unlock()
 		go r.closeOwners()
 	})
-	r.closeMu.Lock()
-	done := r.closeDone
-	r.closeMu.Unlock()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-done:
+	for {
+		state, changed := r.ObserveClose()
+		if state.Retired || state.Error != nil {
+			return state.Error
+		}
+		select {
+		case <-ctx.Done():
+			state, _ = r.ObserveClose()
+			if state.Retired || state.Error != nil {
+				return state.Error
+			}
+			return ctx.Err()
+		case <-changed:
+		}
 	}
-	r.closeMu.Lock()
-	defer r.closeMu.Unlock()
-	return r.closeErr
 }
 
 func (r *Resources) closeOwners() {
@@ -52,59 +57,39 @@ func (r *Resources) closeOwners() {
 			return r.recovery.close(context.Background())
 		}))
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), ShutdownTimeout)
-	defer cancel()
 	if r.Runtime != nil {
 		result = errors.Join(result, r.shutdownStep("runtime-retire", func() error {
 			r.Runtime.Close()
-			return waitRuntimeRetirement(ctx, r.Runtime)
+			return waitRuntimeRetirement(context.Background(), r.Runtime)
+		}))
+	}
+	if r.Activation != nil {
+		result = errors.Join(result, r.shutdownStep("prepared-retire", func() error {
+			return r.Activation.WaitPreparedRetirement(context.Background())
 		}))
 	}
 	if r.native != nil {
-		result = errors.Join(result, r.shutdownStep("native-close", func() error { return r.native.close(ctx) }))
+		result = errors.Join(result, r.shutdownStep("native-close", func() error { return r.joinNativeClose(result) }))
+		state, _ := r.native.observeClose()
+		if !state.Retired {
+			result = errors.Join(result, resourceError("native_retirement_unconfirmed"))
+		}
+	}
+	if result != nil {
+		// All local procedures may have returned while native cleanup remains
+		// unconfirmed. Keep credentials, accounting and outer roots reachable.
+		r.publishClose(result, false)
+		return
 	}
 	if r.Credentials != nil {
 		result = errors.Join(result, r.shutdownStep("credentials-close", r.Credentials.Close))
 	}
-	r.closeMu.Lock()
-	r.closeErr = result
-	close(r.closeDone)
-	r.closeMu.Unlock()
+	if r.OAuthSessions != nil {
+		result = errors.Join(result, r.shutdownStep("oauth-sessions-close", r.OAuthSessions.Close))
+	}
+	r.publishClose(result, result == nil)
 }
 
 func waitRuntimeRetirement(ctx context.Context, runtime *providerruntime.Registry) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	ctx, cancel := context.WithTimeout(ctx, runtimeRetireTimeout+5*time.Second)
-	defer cancel()
-	tick := time.NewTicker(20 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		diagnostics := runtime.Diagnostics()
-		if diagnostics.CandidateCount != 0 || diagnostics.Held {
-			return resourceError("runtime_retirement_held")
-		}
-		failed := false
-		for _, resource := range diagnostics.Resources {
-			if resource.Status == "retirement_failed" || resource.Active || resource.LeaseCount != 0 {
-				failed = true
-				break
-			}
-		}
-		if diagnostics.ResourceCount == 0 && !failed {
-			return nil
-		}
-		if failed {
-			return resourceError("runtime_retirement_unresolved")
-		}
-		select {
-		case <-ctx.Done():
-			if ctx.Err() == context.DeadlineExceeded {
-				return resourceError("runtime_retirement_timeout")
-			}
-			return resourceError("runtime_retirement_cancelled")
-		case <-tick.C:
-		}
-	}
+	return runtime.WaitRetirement(ctx)
 }

@@ -64,16 +64,6 @@ func (a *Authority) refreshRoute(ctx context.Context, revision uint64, route Rou
 	if err := json.Unmarshal(models, &o.Models); err != nil {
 		return a.completeRoute(ctx, sequence, o, nil, Failed, "invalid_inventory")
 	}
-	if err := a.preserveUnavailableModelMarks(ctx, revision, route, o.CredentialGeneration, &o.Models); err != nil {
-		return a.completeRoute(ctx, sequence, o, nil, Failed, "model_unavailable_merge_failed")
-	}
-	models, err = validateModels(seam.ProviderModelList{Models: o.Models, ProviderRequestID: list.ProviderRequestID})
-	if err != nil {
-		return a.completeRoute(ctx, sequence, o, nil, Failed, "invalid_inventory")
-	}
-	if err := json.Unmarshal(models, &o.Models); err != nil {
-		return a.completeRoute(ctx, sequence, o, nil, Failed, "invalid_inventory")
-	}
 	o.ModelCount, o.ProviderRequestID = len(o.Models), list.ProviderRequestID
 	if o.Models == nil {
 		o.Models = []seam.ProviderModel{}
@@ -86,10 +76,20 @@ func (a *Authority) completeRoute(ctx context.Context, sequence int64, o RouteOb
 	o.FinishedAt, o.Outcome, o.Cause = &finished, outcome, cause
 	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), PersistenceTimeout)
 	defer cancel()
-	if err := a.finishRoute(persistCtx, sequence, o, models); err != nil {
+	if err := a.finishRoute(persistCtx, sequence, &o, models); err != nil {
+		var discoveryErr *Error
+		if errors.As(err, &discoveryErr) && discoveryErr.Cause == "listing_superseded" {
+			o.Outcome, o.Cause, o.Models, o.ModelCount, o.ProviderRequestID = Failed, discoveryErr.Cause, nil, 0, ""
+			return o, discoveryErr
+		}
+		cause := "persistence_failed"
+		if errors.As(err, &discoveryErr) {
+			cause = discoveryErr.Cause
+		}
+		o.Outcome, o.Cause, o.Models, o.ModelCount, o.ProviderRequestID = Failed, cause, nil, 0, ""
 		a.log.Error("route model discovery persistence failed", "effect", "the route's discovery result was not saved; the model list is not updated", "module", string(seam.ModuleModelDiscovery),
-			"observation_id", o.ID, "cause", "persistence_failed")
-		return o, &Error{Cause: "persistence_failed"}
+			"observation_id", o.ID, "cause", cause)
+		return o, &Error{Cause: cause}
 	}
 	notChat := countNotChat(o.Models)
 	a.logRouteFinished(o, notChat, finished)

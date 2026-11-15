@@ -22,10 +22,12 @@ type eventIdentity struct {
 
 func (b *broker) readEvents() {
 	defer close(b.eventsDone)
+	defer b.eventRouter.closeAndWait()
 	for {
 		select {
 		case <-b.process.Done():
 			b.drainProcessEvents()
+			b.eventRouter.closeAndWait()
 			b.owner.mu.Lock()
 			if !b.closing {
 				err := b.process.Failure()
@@ -38,20 +40,18 @@ func (b *broker) readEvents() {
 			return
 		case event, ok := <-b.process.Notifications():
 			if !ok {
+				b.eventRouter.closeAndWait()
 				b.owner.mu.Lock()
 				b.failLocked(failure("process_events_closed"))
 				b.owner.mu.Unlock()
 				return
 			}
-			b.owner.mu.Lock()
-			b.routeLocked(event, false)
-			b.owner.mu.Unlock()
-			event.Release()
+			b.eventRouter.enqueue(event, false)
 		}
 	}
 }
 
-func (b *broker) routeLocked(event managedprocess.Event, replay bool) {
+func (b *broker) routeWithRetentionLocked(event managedprocess.Event, replay bool, retained retentionSnapshot) {
 	if len(event.Params) > appserver.MaxFrameBytes {
 		b.failLocked(failure("event_size_exceeded"))
 		return
@@ -67,7 +67,7 @@ func (b *broker) routeLocked(event managedprocess.Event, replay bool) {
 	if ids.TurnID == "" {
 		ids.TurnID = ids.Turn.ID
 	}
-	if b.routeLateUsageLocked(event, ids) {
+	if b.routeLateUsageLocked(event, ids, retained.usage) {
 		return
 	}
 	if b.closing {
@@ -118,7 +118,7 @@ func (b *broker) routeLocked(event managedprocess.Event, replay bool) {
 	}
 	owner := b.threads[ids.ThreadID]
 	if owner == nil {
-		if b.tombstones[turnKey{ids.ThreadID, ids.TurnID}] {
+		if (retained.closed || b.pendingTurnLocked(turnKey{ids.ThreadID, ids.TurnID})) {
 			b.rejectLocked(event, "released_turn")
 			b.record(nil, "late_event_tombstone", event.Method)
 			return
@@ -146,21 +146,23 @@ func (b *broker) routeLocked(event managedprocess.Event, replay bool) {
 	}
 	if owner.spec.Kind == "context-compaction" && owner.compactionIssued && ids.TurnID != "" && ids.TurnID != owner.turn &&
 		(event.Method == appserver.NotifTurnStarted || contextCompactionItem(event)) {
-		if owner.turn != "" && len(b.tombstones) < maxTombstones {
-			b.tombstones[turnKey{owner.thread, owner.turn}] = true
+		if owner.turn != "" {
+			if !b.rememberTurnLocked(turnKey{owner.thread, owner.turn}) {
+				return
+			}
 		}
 		owner.turn, owner.turnIssued = ids.TurnID, true
 		owner.snapshotLocked()
 		b.record(owner, "context_compaction_turn_bound", "none")
 	}
 	if ids.TurnID != "" {
-		if b.tombstones[turnKey{ids.ThreadID, ids.TurnID}] && (owner.turn != ids.TurnID || (owner.released && event.Method != appserver.NotifTurnCompleted)) {
+		if (retained.closed || b.pendingTurnLocked(turnKey{ids.ThreadID, ids.TurnID})) && (owner.turn != ids.TurnID || (owner.released && event.Method != appserver.NotifTurnCompleted)) {
 			b.rejectLocked(event, "released_turn")
 			b.record(owner, "late_event_tombstone", event.Method)
 			return
 		}
 		if owner.turn == "" && b.pendingTurns[ids.ThreadID] == owner {
-			if owner.bindTurnLocked(ids.TurnID) != nil {
+			if owner.bindTurnLocked(ids.TurnID, retained.closed) != nil {
 				b.failLocked(failure("turn_event_identity_mismatch"))
 				return
 			}
@@ -169,11 +171,9 @@ func (b *broker) routeLocked(event managedprocess.Event, replay bool) {
 			// Exact old-turn events observed during history loading are not the new
 			// operation's usage. Preserve the old identity as an explicit tombstone.
 			if !owner.turnIssued && !event.Request {
-				if len(b.tombstones) >= maxTombstones {
-					owner.failLocked(failure("tombstone_limit"))
+				if !b.rememberTurnLocked(turnKey{ids.ThreadID, ids.TurnID}) {
 					return
 				}
-				b.tombstones[turnKey{ids.ThreadID, ids.TurnID}] = true
 				b.record(owner, "historical_event_observed", event.Method)
 				b.copyObserversLocked(event, ids)
 				return
@@ -233,63 +233,4 @@ func contextCompactionItem(event managedprocess.Event) bool {
 		Type string `json:"type"`
 	}
 	return json.Unmarshal(p.Item, &item) == nil && item.ID != "" && item.Type == appserver.ItemTypeContextCompaction
-}
-
-func (b *broker) drainProcessEvents() {
-	for {
-		select {
-		case event, ok := <-b.process.Notifications():
-			if !ok {
-				return
-			}
-			b.owner.mu.Lock()
-			b.routeLocked(event, false)
-			b.owner.mu.Unlock()
-			event.Release()
-		default:
-			return
-		}
-	}
-}
-
-func (b *broker) flushEarlyLocked() {
-	early := b.early
-	b.early = nil
-	for _, event := range early {
-		b.routeLocked(event, true)
-		event.Release()
-	}
-}
-
-func (b *broker) discardEarlyLocked() {
-	for _, event := range b.early {
-		event.Release()
-	}
-	b.early = nil
-}
-
-func (b *broker) deliverLocked(p *Participant, event managedprocess.Event) {
-	if p.failure != nil || p.closing {
-		b.rejectLocked(event, "participant_unavailable")
-		event.Release()
-		return
-	}
-	if event.Reply != nil {
-		wrapped, ok := b.reserveCallbackLocked(p, event.Reply)
-		if !ok {
-			b.rejectLocked(event, "callback_quota_exceeded")
-			event.Release()
-			b.record(p, "callback_refused", "quota")
-			return
-		}
-		event.Reply = wrapped
-	}
-	select {
-	case p.events <- event:
-	default:
-		b.rejectLocked(event, "participant_queue_overflow")
-		event.Release()
-		p.failLocked(failure("participant_queue_overflow"))
-		b.fences[p.thread] = true
-	}
 }

@@ -3,6 +3,7 @@ package providerhost
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
@@ -17,12 +18,17 @@ import (
 // same activation owner every other provider mutation uses, so runtime,
 // payer lanes and credential generations move together or not at all.
 type AccountAdmin struct {
-	db        *homes.Homes
-	config    *config.Authority
-	resources *Resources
-	log       *slog.Logger
-	gate      chan struct{}
-	verifyKey keyVerifier
+	db            *homes.Homes
+	config        *config.Authority
+	resources     *Resources
+	log           *slog.Logger
+	gate          chan struct{}
+	keyRecovery   *accountKeyRecovery
+	probeMu       sync.Mutex
+	probeReports  map[seam.OpaqueID]seam.CompatProbeReport
+	probeTerminal []seam.OpaqueID
+	probeSink     seam.StateChangeSink
+	verifyKey     keyVerifier
 	// applyOverride replaces the activation call for the witness harness only
 	// (accounts_witness_export_test.go); production leaves it nil.
 	applyOverride func(context.Context, provideractivation.ProviderCommand) (config.ProviderCommandReceipt, error)
@@ -42,11 +48,11 @@ func NewAccountAdmin(db *homes.Homes, authority *config.Authority, resources *Re
 // of the whole graph.
 const accountUpdateAttempts = 4
 
-func (a *AccountAdmin) UpdateProviderAccount(ctx context.Context, request seam.ProviderAccountUpdate, endpoint seam.SurfaceEndpoint) (seam.ProviderAccountUpdateReply, error) {
+func (a *AccountAdmin) UpdateProviderAccount(ctx context.Context, request seam.ProviderAccountUpdate, endpoint seam.SurfaceEndpoint) (out seam.ProviderAccountUpdateReply, resultErr error) {
 	secret := []byte(request.Secret)
 	request.Secret = ""
 	defer zeroSecret(secret)
-	var out seam.ProviderAccountUpdateReply
+	observation := &accountProbeObservation{}
 	if ctx == nil || a == nil || a.config == nil || a.resources == nil || a.resources.Activation == nil || a.resources.Runtime == nil || a.resources.Credentials == nil {
 		return out, accountError(seam.CodeRouteUnavailable, "account_admin_unavailable")
 	}
@@ -58,11 +64,28 @@ func (a *AccountAdmin) UpdateProviderAccount(ctx context.Context, request seam.P
 		return out, accountError(seam.CodeRouteUnavailable, "account_admin_unavailable")
 	}
 	defer finish()
+	if existing, claimErr := a.claimProbeCommand(request, observation); claimErr != nil {
+		return out, claimErr
+	} else if existing != nil {
+		return seam.ProviderAccountUpdateReply{SchemaVersion: seam.ProviderAccountUpdateSchema, CommandID: request.CommandID,
+			AccountID: request.AccountID, Action: request.Action, Probe: existing, ResultingRevision: existing.SavedRevision}, nil
+	}
+	gateHeld := false
+	defer func() {
+		a.finishProbeReply(request, observation, &out, &resultErr)
+		if gateHeld {
+			<-a.gate
+		}
+	}()
+	a.retainProbeOutcome(observation.report)
 	select {
 	case a.gate <- struct{}{}:
-		defer func() { <-a.gate }()
+		gateHeld = true
 	case <-ctx.Done():
 		return out, accountError(seam.CodeCancelled, "account_command_cancelled")
+	}
+	if err := a.recoverAccountKey(ctx); err != nil {
+		return out, err
 	}
 	started := time.Now()
 	a.log.Info("provider account update admitted", "module", "config", "receipt", true, "command_id", request.CommandID,
@@ -73,7 +96,7 @@ func (a *AccountAdmin) UpdateProviderAccount(ctx context.Context, request seam.P
 		if readErr != nil || snapshot.Config.Providers == nil {
 			return out, accountError(seam.CodeRouteUnavailable, "account_configuration_unavailable")
 		}
-		plan, err = a.planAccountUpdate(ctx, snapshot, request, secret, endpoint)
+		plan, err = a.planAccountUpdate(ctx, snapshot, request, secret, endpoint, observation)
 		if err != nil {
 			a.logRefusal(request, err, time.Since(started))
 			return out, err
@@ -89,7 +112,22 @@ func (a *AccountAdmin) UpdateProviderAccount(ctx context.Context, request seam.P
 			apply = a.applyOverride
 		}
 		receipt, applyErr := apply(ctx, plan.command)
+		if applyErr != nil {
+			if pending := provideractivation.PendingSettlement(applyErr); pending != nil {
+				a.keyRecovery = &accountKeyRecovery{request: request, plan: plan, receipt: receipt, pending: pending}
+				if observation.report != nil {
+					observation.report.SaveState = "pending"
+					a.startProbeRecovery(a.keyRecovery)
+				}
+				return out, accountError(seam.CodeRouteUnavailable, "account_activation_pending")
+			}
+		}
+		if applyErr != nil && receipt.Outcome == "applied" {
+			a.log.Warn("account change applied; retrying post-publication observation", "module", "config", "command_id", request.CommandID, "account_id", request.AccountID, "revision", receipt.ResultingRevision, "effect", "committed key retained; continuing removal effects and topology refresh")
+			applyErr = nil
+		}
 		if applyErr == nil {
+			a.markProbeSaved(plan.probe, receipt.ResultingRevision)
 			if plan.settle != nil {
 				plan.settle()
 			}
@@ -102,16 +140,25 @@ func (a *AccountAdmin) UpdateProviderAccount(ctx context.Context, request seam.P
 		}
 		code, cause := enrollmentFailureCategory(applyErr)
 		// The stored key must never move without the activation that carries
-		// it: undo the material step before rebasing or reporting.
+		// it: discard unpublished material before rebasing or reporting.
 		if err := a.rollbackKey(ctx, request, plan, cause); err != nil {
+			a.keyRecovery = &accountKeyRecovery{request: request, plan: plan}
 			return out, err
 		}
-		if code == string(seam.CodeConfigStale) && attempt < accountUpdateAttempts {
+		stale := code == string(seam.CodeConfigStale)
+		if observation.report != nil && !stale && ctx.Err() == nil {
+			// A newer runtime can reject the old expected revision before the
+			// config CAS is reached. Rebase the owned observation in that case too.
+			if current, readErr := a.config.Read(ctx); readErr == nil && current.Revision != snapshot.Revision {
+				stale = true
+			}
+		}
+		if stale && attempt < accountUpdateAttempts {
 			a.log.Info("provider account update observed a newer configuration; rebasing", "module", "config", "command_id", request.CommandID,
 				"account_id", request.AccountID, "action", request.Action, "attempt", attempt, "cause", cause)
 			continue
 		}
-		a.log.Warn("provider account update activation failed", "effect", "the account change was not applied; the operator is told and nothing was changed", "module", "config", "receipt", true, "command_id", request.CommandID,
+		a.log.Warn("provider account update activation failed", "effect", "provider settings were not published; any completed external observation is reported separately", "module", "config", "receipt", true, "command_id", request.CommandID,
 			"account_id", request.AccountID, "action", request.Action, "error_code", code, "cause", cause, "attempt", attempt,
 			"elapsed_ms", time.Since(started).Milliseconds())
 		return out, accountActivationError(applyErr, cause)

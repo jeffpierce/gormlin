@@ -193,16 +193,22 @@ fail:
   return 0;
 }
 
-void shim_external_unregister(cef_request_context_t* shell) {
+int shim_external_unregister_checked(cef_request_context_t* shell) {
   cef_string_t scheme, artifacts, objects;
+  if((g_artifacts_registered || g_objects_registered) &&
+      (!shell || !shell->register_scheme_handler_factory))return 0;
   if (shell != NULL && shell->register_scheme_handler_factory != NULL) {
     external_set_str(&scheme, SHIM_UTF16_LITERAL("https"));
     external_set_str(&artifacts, SHIM_UTF16_LITERAL("gormlin-artifacts"));
     external_set_str(&objects, SHIM_UTF16_LITERAL("gormlin-objects"));
-    if (g_artifacts_registered)
-      shell->register_scheme_handler_factory(shell, &scheme, &artifacts, NULL);
-    if (g_objects_registered)
-      shell->register_scheme_handler_factory(shell, &scheme, &objects, NULL);
+    if (g_artifacts_registered){
+      if(!shell->register_scheme_handler_factory(shell, &scheme, &artifacts, NULL))return 0;
+      g_artifacts_registered=0;
+    }
+    if (g_objects_registered){
+      if(!shell->register_scheme_handler_factory(shell, &scheme, &objects, NULL))return 0;
+      g_objects_registered=0;
+    }
   }
   g_artifacts_registered = g_objects_registered = 0;
   if (g_artifacts_factory != NULL) {
@@ -213,4 +219,6 @@ void shim_external_unregister(cef_request_context_t* shell) {
     g_objects_factory->base.release(&g_objects_factory->base);
     g_objects_factory = NULL;
   }
+  return 1;
 }
+void shim_external_unregister(cef_request_context_t* shell){(void)shim_external_unregister_checked(shell);}

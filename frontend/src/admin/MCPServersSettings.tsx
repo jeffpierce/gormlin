@@ -15,6 +15,14 @@ const toDraft = (servers: readonly MCPServerView[]): Draft[] => servers.map((ser
   environmentFromText: Object.entries(server.environment_from ?? {}).map(([key, value]) => `${key}=${value}`).join('\n'),
   headersText: Object.entries(server.header_environment ?? {}).map(([key, value]) => `${key}=${value}`).join('\n'), urlEdited: false,
 }));
+// These fields are not editable here: retain their latest saved values even
+// when this row has unrelated unsaved edits or is renamed.
+function rebaseServers(base: readonly Draft[], draft: readonly Draft[], next: readonly Draft[]): Draft[] {
+  return rebaseDraft(base, draft, next).map((row) => {
+    const current = next.find((item) => item.draftKey === row.draftKey);
+    return current ? { ...row, hidden_tools: current.hidden_tools, read_only: current.read_only } : row;
+  });
+}
 const clone = (rows: readonly Draft[]) => rows.map((row) => ({ ...row }));
 function pairs(raw: string, label: string): Record<string, string> {
   const out: Record<string, string> = Object.create(null) as Record<string, string>;
@@ -30,10 +38,10 @@ function pairs(raw: string, label: string): Record<string, string> {
 function configsForSave(rows: readonly Draft[]): MCPServerPatch[] {
   if (rows.length > 64) throw new Error('At most 64 MCP servers are allowed.');
   return rows.map((row) => {
-    const common = { name: row.name, enabled: row.enabled, transport: row.transport };
+    const common = { name: row.name, enabled: row.enabled, transport: row.transport,
+      read_only: row.read_only, ...(row.hidden_tools !== undefined ? { hidden_tools: [...row.hidden_tools] } : {}) };
     if (row.transport === 'stdio') return { ...common, command: row.command ?? '', arguments: row.argumentsText === '' ? [] : row.argumentsText.split(/\r?\n/),
       ...(row.working_directory ? { working_directory: row.working_directory } : {}), environment_from: pairs(row.environmentFromText, 'Environment sources'),
-      ...(row.hidden_tools?.length ? { hidden_tools: row.hidden_tools } : {}),
       ...(row.sandbox ? { sandbox: row.sandbox.mode === 'container' ? { mode: 'container', image: row.sandbox.image ?? '' } : { mode: 'os' } } : {}) };
     return { ...common, url: row.url ?? '', header_environment: pairs(row.headersText, 'Header sources'),
       ...(row.bearer_token_environment ? { bearer_token_environment: row.bearer_token_environment } : {}),
@@ -70,7 +78,7 @@ export function MCPServersSettings({ client }: { readonly client: HostClient }) 
       if (!mounted.current || sequence !== readSequence.current) return;
       const rows = toDraft(view.mcp_servers);
       if (preserveDraft && hasDraft.current) {
-        setDraft(clone(rebaseDraft(savedRef.current, draftRef.current, rows))); setSaved(rows);
+        setDraft(clone(rebaseServers(savedRef.current, draftRef.current, rows))); setSaved(rows);
         setStatus('Reloaded the saved MCP servers; your unsaved edits are kept on top of them.');
         return;
       }
@@ -109,7 +117,7 @@ export function MCPServersSettings({ client }: { readonly client: HostClient }) 
     setBusy(true); setError(null); setStatus(null);
     try {
       const view = await client.readConfig();
-      const rows = rebaseDraft(savedRef.current, draftRef.current, toDraft(view.mcp_servers));
+      const rows = rebaseServers(savedRef.current, draftRef.current, toDraft(view.mcp_servers));
       const receipt = await client.applyConfig({ expected_revision: view.revision, patch: { mcp_servers: configsForSave(rows) } });
       if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) { setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
       const consumer = receipt.consumer_errors.length ? ` Consumer reported: ${receipt.consumer_errors.join(' · ')}` : '';
@@ -133,7 +141,7 @@ export function MCPServersSettings({ client }: { readonly client: HostClient }) 
   const locked = busy || refreshing;
   const anyServerBusy = Object.values(serverBusy).some(Boolean);
   return <section className="mcpServers" aria-labelledby="mcp-servers-heading">
-    <header><h2 id="mcp-servers-heading">External MCP servers</h2><p title="Connections use host-managed MCP sessions. Secret values come from named host environment variables.">Connections use host-managed MCP sessions.</p></header>
+    <header><h2 id="mcp-servers-heading">External MCP servers</h2><p title="Connections use host-managed MCP sessions. Host launches inherit the environment; configured sources name host variables.">Connections use host-managed MCP sessions.</p></header>
     {runtimeError && <p role="alert" className="mcpServers__error">Live MCP status could not be read: {runtimeError}</p>}
     <div className="mcpServers__list">{draft.map((row) => {
       const observed = runtime.find((item) => item.name === row.name); const catalog = catalogs[row.name];
@@ -150,9 +158,9 @@ export function MCPServersSettings({ client }: { readonly client: HostClient }) 
           {row.transport === 'stdio' ? <>
             <label>Command<input disabled={rowLocked} value={row.command ?? ''} onChange={(event) => change({ command: event.target.value })} /></label>
             <label>Working directory<input disabled={rowLocked} value={row.working_directory ?? ''} onChange={(event) => change({ working_directory: event.target.value })} /></label>
-            <label>Sandbox<select disabled={rowLocked} value={row.sandbox?.mode ?? 'os'} onChange={(event) => change({ sandbox: event.target.value === 'container' ? { mode: 'container', image: row.sandbox?.image ?? '' } : { mode: 'os' } })}><option value="os">OS sandbox</option><option value="container">Container</option></select></label>
+            <label>Launch mode<select disabled={rowLocked} value={row.sandbox?.mode ?? 'os'} onChange={(event) => change({ sandbox: event.target.value === 'container' ? { mode: 'container', image: row.sandbox?.image ?? '' } : { mode: 'os' } })}><option value="os">Host (unrestricted)</option><option value="container">Container</option></select></label>
             {row.sandbox?.mode === 'container' && <label>Container image<input disabled={rowLocked} value={row.sandbox.image ?? ''} onChange={(event) => change({ sandbox: { mode: 'container', image: event.target.value } })} placeholder="node:22-alpine" /></label>}
-            <p className="mcpServers__help" title={row.sandbox?.mode === 'container' ? 'Runs in the image you name (pull it first) with the working directory mounted.' : 'The server may write where it keeps its own state; Gormlin’s data folder stays unreadable to it.'}>{row.sandbox?.mode === 'container' ? 'Runs in your named image, with the folder mounted.' : 'Can write its own state; Gormlin data stays unreadable.'}</p>
+            <p className="mcpServers__help" title={row.sandbox?.mode === 'container' ? 'Runs in the image you name (pull it first) with the working directory mounted.' : 'Runs with your account’s privileges and inherits Gormlin’s host environment, including credentials. Gormlin’s data folder and credential stores are accessible.'}>{row.sandbox?.mode === 'container' ? 'Runs in your named image, with the folder mounted.' : 'Unrestricted host access, including Gormlin data and inherited credentials.'}</p>
             <label className="mcpServers__wide">Arguments, one argv entry per line<textarea disabled={rowLocked} rows={3} value={row.argumentsText} onChange={(event) => change({ argumentsText: event.target.value })} /></label>
             <label className="mcpServers__wide">Environment source, target variable=host variable<textarea disabled={rowLocked} rows={3} value={row.environmentFromText} onChange={(event) => change({ environmentFromText: event.target.value })} placeholder="NODE_ENV=NODE_ENV" /></label>
             <p className="mcpServers__help">Literal environment keys preserved: {(row.environment_keys ?? []).length ? (row.environment_keys ?? []).join(', ') : 'none'}. Values are never returned to this editor.</p>

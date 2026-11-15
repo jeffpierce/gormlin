@@ -5,10 +5,9 @@ package codexsignin
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"github.com/jeffpierce/gormlin/internal/procspawn"
+	"github.com/jeffpierce/gormlin/internal/signinterminal"
 )
 
 // Launch writes the login script and opens it in Terminal. Terminal starts a
@@ -21,17 +20,7 @@ func Launch(ctx context.Context, plan Plan) error {
 	if !launchable(plan.Executable) || !launchable(plan.CodexHome) {
 		return refuse(CausePathNotLaunchable, nil)
 	}
-	path := filepath.Join(os.TempDir(), "gormlin-codex-signin.command")
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o700)
-	if err != nil {
-		return refuse(CauseTerminalFailed, err)
-	}
-	if err = file.Chmod(0o700); err == nil {
-		_, err = file.WriteString(shellScript(plan))
-	}
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
+	path, err := signinterminal.Script(shellScript(plan))
 	if err != nil {
 		return refuse(CauseTerminalFailed, err)
 	}
@@ -43,5 +32,6 @@ func Launch(ctx context.Context, plan Plan) error {
 	if second == nil {
 		return nil
 	}
+	signinterminal.Remove(path)
 	return refuse(CauseTerminalFailed, fmt.Errorf("open failed (%v); Terminal fallback failed (%w)", first, second))
 }

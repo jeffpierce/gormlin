@@ -2,8 +2,8 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: PlanStateRequest, ConversationPlanState, PlanDecision, PlanDecided).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { GoalStep, GoalStepStatus } from './common.gen';
-export type { GoalStep, GoalStepStatus };
+import type { ConversationCoordinate, GoalStep, GoalStepStatus } from './common.gen';
+export type { ConversationCoordinate, GoalStep, GoalStepStatus };
 
 export const SchemaPlanState = "gormlin.plan.state.v1";
 export const SchemaPlanDecide = "gormlin.plan.decide.v1";
@@ -12,6 +12,21 @@ export interface ConversationPlanState {
   readonly plans: readonly PlanRecord[];
   readonly plans_truncated?: boolean;
   readonly return_tier: string;
+}
+
+export interface PlanApproval {
+  readonly goal_id: string;
+  readonly target: ConversationCoordinate;
+  readonly settled_predecessors?: readonly string[];
+  readonly predecessors: readonly ReplacedGoal[];
+  readonly config_revision?: number;
+  readonly return_tier: string;
+  readonly tier_done: boolean;
+  readonly missing_goal?: boolean;
+  readonly goal_attempted: boolean;
+  readonly abandoned?: boolean;
+  readonly complete: boolean;
+  readonly error?: string;
 }
 
 export interface PlanDecided {
@@ -27,10 +42,11 @@ export interface PlanDecision {
   readonly edited_objective?: string;
   readonly edited_steps?: readonly GoalStep[];
   readonly reason?: string;
+  readonly recreate_missing_goal?: boolean;
   readonly config_revision: number | null;
 }
 
-export type PlanDecisionKind = 'approve' | 'reject';
+export type PlanDecisionKind = 'approve' | 'reject' | 'stop_recovery';
 
 export interface PlanRecord {
   readonly tool_call_id: string;
@@ -43,6 +59,7 @@ export interface PlanRecord {
   readonly steps: readonly GoalStep[];
   readonly edited_objective?: string;
   readonly edited_steps?: readonly GoalStep[];
+  readonly approval?: PlanApproval;
   readonly goal_id?: string;
   readonly replaced?: readonly ReplacedGoal[];
   readonly goal_error?: string;

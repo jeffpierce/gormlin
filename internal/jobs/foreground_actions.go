@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"context"
-
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -11,23 +10,57 @@ const detachAction = "detach"
 // TransferWaiter hands a foreground job's result delivery to the parent's
 // inbox: the waiter becomes transferred in the job file, so the parent is
 // still told if Gormlin stops before the job ends.
-func (s *Store) TransferWaiter(_ context.Context, command seam.JobDetachCommand, owner seam.HostProcessIdentity) (seam.JobDetachAdmission, error) {
+func (s *Store) TransferWaiter(ctx context.Context, command seam.JobDetachCommand, owner seam.HostProcessIdentity) (seam.JobDetachAdmission, error) {
+	ctx, flush := actionNoticeContext(ctx)
+	defer flush()
 	if err := validateDetach(command); err != nil {
 		return seam.JobDetachAdmission{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	b, err := s.load(command.Target.JobTarget)
+	release, global, err := s.acquireGlobalActionKeyForControl(ctx, command.Target.JobTarget, command.Actor.Endpoint.PrincipalID, command.CommandID)
+	if err != nil {
+		return seam.JobDetachAdmission{}, err
+	}
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
+	finish, err := s.beginMutation(ctx, command.Target.JobID)
+	if err != nil {
+		return seam.JobDetachAdmission{}, err
+	}
+	defer s.unlockMutation(func() {
+		finish()
+		release()
+		release = nil
+	})
+	b, prior, exists, committed, err := s.lockActionLookup(ctx, command.Target.JobTarget, command.CommandID, false)
 	if err != nil {
 		return seam.JobDetachAdmission{}, err
 	}
 	job := b.Record
-	if i := s.findAction(job.JobTarget, command.CommandID); i >= 0 && s.actions[job.JobTarget][i].Receipt.Action == detachAction {
-		waiter, waiterErr := waiterOf(b, command.Target.WaiterID)
-		if waiterErr != nil {
-			return seam.JobDetachAdmission{}, waiterErr
+	if (job.Producer.PrincipalID != "" && job.Producer.PrincipalID != command.Actor.Endpoint.PrincipalID) || (job.Producer.HostID != "" && job.Producer.HostID != command.Actor.Endpoint.HostID) {
+		return seam.JobDetachAdmission{}, jobErr(seam.CodeJobDenied, "detach actor does not match the job principal and host")
+	}
+	if exists {
+		if prior.Receipt.Action != detachAction || prior.Receipt.Waiter == nil || *prior.Receipt.Waiter != command.Target ||
+			!sameActionActor(prior.Receipt.Actor, command.Actor) {
+			return seam.JobDetachAdmission{}, jobErr(seam.CodeJobConflict, "detach command identity was reused with different content")
 		}
-		return seam.JobDetachAdmission{Job: job, Waiter: waiter, Action: s.actions[job.JobTarget][i]}, nil
+		if committed {
+			waiter, waiterErr := waiterOf(b, command.Target.WaiterID)
+			if waiterErr != nil {
+				return seam.JobDetachAdmission{}, waiterErr
+			}
+			return seam.JobDetachAdmission{Job: job, Waiter: waiter, Action: s.observeActionReplay(job.JobTarget, prior, global)}, nil
+		}
+	}
+	if global == globalIdentityConflict {
+		return seam.JobDetachAdmission{}, jobErr(seam.CodeJobConflict, "action command identity already belongs to a different job")
+	}
+	uncertainties, err := s.actionIdentityUncertainties(job.JobTarget, global)
+	if err != nil {
+		return seam.JobDetachAdmission{}, err
 	}
 	waiter, err := waiterOf(b, command.Target.WaiterID)
 	if err != nil {
@@ -35,7 +68,8 @@ func (s *Store) TransferWaiter(_ context.Context, command seam.JobDetachCommand,
 	}
 	if job.State == seam.JobTerminal || waiter.State == seam.JobWaiterTerminal {
 		action := newDetachAction(command, job, seam.JobActionCompletedBeforeDetach, "terminal_before_detach")
-		if err = s.addAction(job.JobTarget, action); err != nil {
+		action.Receipt.ReplayIdentityUncertainties = uncertainties
+		if err = s.commitAction(ctx, &b, action); err != nil {
 			return seam.JobDetachAdmission{}, err
 		}
 		return seam.JobDetachAdmission{Job: job, Waiter: waiter, Action: action}, nil
@@ -47,18 +81,17 @@ func (s *Store) TransferWaiter(_ context.Context, command seam.JobDetachCommand,
 		return seam.JobDetachAdmission{}, jobErr(seam.CodeJobDenied, "job cancellation or shutdown already fences detach")
 	}
 	action := newDetachAction(command, job, seam.JobActionDetached, "waiter_transferred")
+	action.Receipt.ReplayIdentityUncertainties = uncertainties
 	waiter.State, waiter.TransferCommandID, waiter.TransferReceiptID = seam.JobWaiterTransferred, command.CommandID, seam.NewOpaqueID()
 	waiter.TransferredAt, waiter.Revision = now(), waiter.Revision+1
 	action.Receipt.ReceiptID = waiter.TransferReceiptID
-	if err = s.addAction(job.JobTarget, action); err != nil {
-		return seam.JobDetachAdmission{}, err
-	}
 	b.Waiter = &waiter
-	if err = s.save(b); err != nil {
-		s.actions[job.JobTarget] = s.actions[job.JobTarget][:len(s.actions[job.JobTarget])-1]
+	if err = s.commitAction(ctx, &b, action); err != nil {
 		return seam.JobDetachAdmission{}, err
 	}
-	s.log.Info("foreground waiter transferred", "job_id", job.JobID, "job_attempt_id", job.JobAttemptID, "waiter_id", waiter.WaiterID, "command_id", command.CommandID)
+	s.afterMutation(func() {
+		s.log.Info("foreground waiter transferred", "job_id", job.JobID, "job_attempt_id", job.JobAttemptID, "waiter_id", waiter.WaiterID, "command_id", command.CommandID)
+	})
 	return seam.JobDetachAdmission{Job: job, Waiter: waiter, Action: action}, nil
 }
 

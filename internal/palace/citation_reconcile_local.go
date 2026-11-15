@@ -35,6 +35,9 @@ func reconcileLocalCitations(ctx context.Context, database string, view View, de
 
 	desiredPairs := make(map[localCitationPair]struct{})
 	for sourceID, refs := range desired {
+		if err := ctx.Err(); err != nil {
+			return CitationDrift{}, err
+		}
 		for _, ref := range refs {
 			if ref.Database != database {
 				continue
@@ -54,12 +57,18 @@ func reconcileLocalCitations(ctx context.Context, database string, view View, de
 	}
 
 	for pair := range desiredPairs {
+		if err := ctx.Err(); err != nil {
+			return CitationDrift{}, err
+		}
 		if _, stored := storedPairs[pair]; stored {
 			continue
 		}
 		drift.Missing = append(drift.Missing, localCitationPosting(database, pair))
 	}
 	for pair := range storedPairs {
+		if err := ctx.Err(); err != nil {
+			return CitationDrift{}, err
+		}
 		if _, wanted := desiredPairs[pair]; wanted {
 			continue
 		}

@@ -2,16 +2,7 @@
 // ported 2026-09-21
 // seam adaptation: split from keyframe_parse_claude.go/keyframe_parse_codex.go
 // for the 300-line bound; this part carries the rendering helpers.
-// divergences: the earlier implementation's `keyframeBuild = version.Short` read the running
-// binary's git-describe stamp from an internal/version package. No such
-// package exists yet anywhere in this worktree (confirmed: no `package
-// version` and no `func Short` under internal/ or cmd/), so this is a
-// genuine missing dependency, not a type-seam choice. keyframeBuild here
-// defaults to a function returning "", which FormatKeyframe already treats
-// as "no build stamp available" (its own zero-value path, since
-// version.Short could itself return ""). A future internal/version package
-// (or an ldflags-injected build var) should reassign keyframeBuild the same
-// way the earlier implementation wired version.Short; flagged as a request.
+// The composition root supplies the running build explicitly.
 package toolface
 
 import (
@@ -19,15 +10,9 @@ import (
 	"time"
 )
 
-// keyframeBuild reports the running binary's build stamp. A function
-// variable so tests can pin a value instead of asserting against whatever
-// the test binary happens to carry. See this file's divergence header: no
-// internal/version package exists yet in this worktree to wire in here.
-var keyframeBuild = func() string { return "" }
-
 // FormatKeyframe renders the injected status line. now is passed in for
 // testability; production passes time.Now().
-func FormatKeyframe(kf *TranscriptKeyframe, now time.Time) string {
+func FormatKeyframe(kf *TranscriptKeyframe, now time.Time, builds ...string) string {
 	stamp := now.Format("2006-01-02 15:04:05 MST")
 	// The running gormlin build is the ONE field on this line that does not
 	// come from the client's transcript: it is read out of THIS process, so
@@ -36,7 +21,10 @@ func FormatKeyframe(kf *TranscriptKeyframe, now time.Time) string {
 	// FIRST, and it renders on the first-turn-pending line too -- the
 	// bootstrap turn is exactly when "which build am I talking to" is most
 	// expensive to answer and least likely to be asked.
-	build := keyframeBuild()
+	build := ""
+	if len(builds) > 0 {
+		build = builds[0]
+	}
 	if kf == nil {
 		if build != "" {
 			return fmt.Sprintf("[keyframe] %s | gormlin %s | first assistant turn pending", stamp, build)

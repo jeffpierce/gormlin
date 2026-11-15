@@ -97,3 +97,19 @@ func validateRequest(attemptID string, revision uint64, routes []RouteIdentity) 
 	}
 	return nil
 }
+
+// Release ends attempt bookkeeping, not a route's lifetime. Counters remain
+// monotonic even after failed attempts and retired resources.
+func (s *Store) Release(attemptID, outcome string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, exists := s.reservations[attemptID]; !exists {
+		return
+	}
+	delete(s.reservations, attemptID)
+	s.log.Info("provider generation reservation released", "attempt_id", attemptID,
+		"outcome", outcome, "outstanding_reservations", len(s.reservations))
+}

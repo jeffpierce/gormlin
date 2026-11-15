@@ -1,6 +1,68 @@
 package conversation
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// safeDependencyCause bounds and redacts a dependency's diagnostic summary.
+// A multiline response or structured body is not an operator diagnostic.
+func safeDependencyCause(err error) string {
+	if err == nil {
+		return "dependency unavailable"
+	}
+	raw := strings.SplitN(err.Error(), "\n", 2)[0]
+	if i := strings.IndexAny(raw, "{<"); i >= 0 {
+		raw = raw[:i] + "[content omitted]"
+	}
+	safe, _ := diag.RedactOperatorSummary(raw)
+	safe = strings.TrimSpace(safe)
+	if safe == "" {
+		return "dependency unavailable"
+	}
+	if len(safe) > 512 {
+		safe = safe[:512]
+		for !utf8.ValidString(safe) {
+			safe = safe[:len(safe)-1]
+		}
+		safe += "…"
+	}
+	return safe
+}
+
+func globalWorkIssueKey(issue seam.GlobalWorkIssue) string {
+	if issue.AgentID == "" {
+		return issue.Reader
+	}
+	return issue.Reader + ":" + string(issue.AgentID)
+}
+
+// Deduplicate the bounded set from this read. Only a positively checked source
+// is reported recovered; an agent no longer requested is silently retired.
+func (s *Store) noteGlobalWorkDependencies(issues []seam.GlobalWorkIssue, checked map[string]bool) {
+	current := make(map[string]string, len(issues))
+	for _, issue := range issues {
+		current[globalWorkIssueKey(issue)] = issue.Cause
+	}
+	s.globalWorkMu.Lock()
+	defer s.globalWorkMu.Unlock()
+	for _, issue := range issues {
+		key := globalWorkIssueKey(issue)
+		if s.globalWorkFailures[key] != issue.Cause {
+			s.log.Warn("global work dependency unavailable", "module", "conversation", "reader", issue.Reader, "agent_id", safeLogID(issue.AgentID), "cause", issue.Cause, "effect", "work snapshot is incomplete")
+		}
+	}
+	for key := range s.globalWorkFailures {
+		if checked[key] && current[key] == "" {
+			s.log.Info("global work dependency recovered", "module", "conversation", "reader_identity", key)
+		}
+	}
+	s.globalWorkFailures = current
+}
 
 func (s *Store) logGlobalWorkObservation(candidates, running, holds, unobserved, jobsUnobserved int) {
 	key := fmt.Sprintf("%d:%d:%d:%d:%d", candidates, running, holds, unobserved, jobsUnobserved)

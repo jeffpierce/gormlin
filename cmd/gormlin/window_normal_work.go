@@ -1,0 +1,136 @@
+package main
+
+import (
+	"context"
+
+	"github.com/jeffpierce/gormlin/internal/dagcontrol"
+	"github.com/jeffpierce/gormlin/internal/heartbeat"
+	"github.com/jeffpierce/gormlin/internal/heartbeatruntime"
+	"github.com/jeffpierce/gormlin/internal/joblifecycle"
+	"github.com/jeffpierce/gormlin/internal/tools"
+	toolsschedule "github.com/jeffpierce/gormlin/internal/tools/schedule"
+	"github.com/jeffpierce/gormlin/internal/workexecution"
+)
+
+func (c *normalComposition) dagStoreStage(ctx context.Context) error {
+	w := c.w
+	d := c.d
+	var err error
+	c.dagStore, c.producerFactory, err = w.composeDAGStore(d, c.pools, c.normal.authority.IsOperatorWaiting, c.normal.authority.ResolveWorkspaceSelection)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+func (c *normalComposition) dagRegistration(ctx context.Context) (err error) {
+	w := c.w
+	// The composition owns its slot before publication. If registration
+	// unwinds after installing a token, the exact token retains its retry owner.
+	defer func() {
+		prior := recover()
+		if (prior != nil || err != nil) && c.dagKind != nil {
+			c.dagKind.Transfer()
+		}
+		if prior != nil {
+			panic(prior)
+		}
+	}()
+	if c.dagKind != nil {
+		select {
+		case <-c.dagKind.Done():
+			c.dagKind = nil
+		default:
+			return joblifecycle.ErrKindRegistrationBusy
+		}
+	}
+	return registerDAGJobs(w.jobFiles, c.dagStore, &c.dagKind)
+}
+
+func (c *normalComposition) dagBindings(ctx context.Context) error {
+	w := c.w
+	c.normal.goals.SetGoalDAGRunReader(c.dagStore)
+	w.store.SetDAGRunCallerReader(c.dagStore.RunCallerOperation)
+	c.normal.goalUsage.Start() // recovery needs the run reader just wired
+	c.dagStore.SetGoalExecutionReader(c.goalAuthority)
+	c.normal.authority.SetDAGGoalSourceReader(c.dagStore)
+	w.store.SetDAGWorkerTargetQualifier(c.dagStore.QualifyWorkerTarget)
+	w.bindNormalParentRuns(c.dagStore)
+	return nil
+}
+
+func (c *normalComposition) reviewStage(ctx context.Context) error {
+	w := c.w
+	d := c.d
+	var err error
+	c.normal.review, c.normal.runArtifacts, err = w.composeReview(ctx, d, c.dagStore, &c.review)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+func (c *normalComposition) reviewProducers(ctx context.Context) error {
+	c.producerFactory = withReviewFeedbackProducer(c.producerFactory, c.normal.review)
+	c.producerFactory = withTeamsDeliveryProducer(c.producerFactory, c.normal.teams)
+	return nil
+}
+
+func (c *normalComposition) heartbeats(ctx context.Context) error {
+	w := c.w
+	d := c.d
+	var err error
+	if c.heartbeatStore == nil {
+		c.heartbeatStore = heartbeat.NewStore(d.homes, w.log)
+	}
+	c.normal.heartbeats, err = heartbeatruntime.New(ctx, heartbeatruntime.Config{Homes: d.homes, Store: c.heartbeatStore, Conversations: w.store, Configuration: d.configAuthority, Endpoint: w.surface.Endpoint, Lifetime: w.ctx, Logger: w.log, Activity: c.normal.authority})
+	return err
+}
+
+func (c *normalComposition) heartbeatTools(ctx context.Context) error {
+	w := c.w
+	c.producerFactory = withHeartbeatProducer(c.producerFactory, c.normal.heartbeats)
+	w.registry.MustMountFamily(tools.AgentsFamily, tools.Member{Prefix: "schedule_", Def: toolsschedule.Definition(),
+		Handler: toolsschedule.Handler(toolsschedule.Config{Lifetime: w.ctx, Control: c.normal.heartbeats, Endpoint: c.normal.heartbeats.Endpoint, Log: w.log})})
+	return nil
+}
+
+func (c *normalComposition) dagRuntime(ctx context.Context) error {
+	w := c.w
+	var err error
+	c.normal.dag, err = dagcontrol.New(w.ctx, dagcontrol.Config{Store: c.dagStore, Conversations: w.store, Messages: c.normal.authority, Logger: w.log, RefreshRunEvidence: c.normal.runArtifacts.RefreshRunEvidence})
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+func (c *normalComposition) jobTools(ctx context.Context) error {
+	w := c.w
+	d := c.d
+	c.normal.goals.SetDAGRunStopper(goalDAGRunStopper(c.normal.dag, w.surface.Endpoint))
+	w.registerJobsSystemTools(d, c.normal, c.dagStore)
+	return nil
+}
+
+func (c *normalComposition) jobResultsStage(ctx context.Context) error {
+	w := c.w
+	var err error
+	c.jobResults, c.jobPublisher, err = commandJobResults(ctx, w.jobs, w.store)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+func (c *normalComposition) workRuntime(ctx context.Context) error {
+	w := c.w
+	d := c.d
+	var err error
+	w.bindNormalPendingJobs(c.jobResults)
+	c.normal.work, err = workexecution.New(w.ctx, workexecution.Config{JobResults: c.jobResults, JobPublisher: c.jobPublisher, Store: w.store, Messages: c.normal.authority, Endpoint: w.surface.Endpoint, ReadConfig: d.configAuthority.Read, Logger: w.log, OpenProducer: c.producerFactory, GoalChildren: c.normal.goals})
+	if err != nil {
+		return err
+	}
+	return nil
+}

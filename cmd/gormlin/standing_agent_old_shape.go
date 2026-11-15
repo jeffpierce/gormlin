@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"time"
 
 	palacestore "github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -47,23 +48,15 @@ func convertOldShapeAgentDef(ctx context.Context, palace *palacestore.Store, ent
 			body = append(body, fmt.Sprintf("%s: %d", name, n))
 		}
 	}
-	instructionsEntry := int64(0)
-	if strings.TrimSpace(instructions) != "" {
-		saved, err := palace.Set(ctx, palacestore.AgentsDatabase, seam.PalaceMemory{MemoryType: "agent_instructions",
-			Subject: entry.Subject + " agent_instructions", Content: instructions})
-		if err != nil {
-			notConverted(log, entry, err)
-			return
-		}
-		instructionsEntry = saved.ID
-		body = append(body, fmt.Sprintf("agent_instructions: %d", saved.ID))
-	}
-	if _, err := palace.Set(ctx, palacestore.AgentsDatabase, seam.PalaceMemory{ID: entry.ID, MemoryType: "agent_def",
+	_, savedRefs, err := palace.SaveAgentEntries(ctx, seam.PalaceMemory{ID: entry.ID, MemoryType: "agent_def",
 		Subject: entry.Subject, Content: strings.Join(body, "\n") + "\n",
-		Keywords: entry.Keywords, Tags: entry.Tags, Foundational: entry.Foundational}); err != nil {
+		Keywords: entry.Keywords, Tags: entry.Tags, Foundational: entry.Foundational, Archived: entry.IsArchived},
+		map[string]string{"agent_instructions": instructions}, entry.UpdatedAt.UTC().Format(time.RFC3339Nano))
+	if err != nil {
 		notConverted(log, entry, err)
 		return
 	}
+	instructionsEntry := savedRefs["agent_instructions"]
 	log.Info("old-shape agent_def converted", "module", "agents", "receipt", true, "agent_def_entry", entry.ID,
 		"standing_agent_id", entry.Subject, "shape", "old", "action", "converted", "soul_entry", refs["persona"], "role_entry", refs["role"],
 		"agent_instructions_entry", instructionsEntry, "instruction_bytes", len(instructions))

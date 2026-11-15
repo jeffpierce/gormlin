@@ -78,6 +78,7 @@ type Executor struct {
 	sourceCursor map[string]string
 	published    map[string]struct{}
 	reconcileMu  sync.Mutex
+	restart      restartBacklog
 }
 
 type retryState struct {
@@ -113,7 +114,7 @@ func New(ctx context.Context, cfg Config) (*Executor, error) {
 		readConfig: cfg.ReadConfig, openProducer: cfg.OpenProducer, goalChildren: cfg.GoalChildren, log: cfg.Logger.With("module", string(seam.ModuleConversation), "component", "workexecution"),
 		interval: cfg.Interval, ctx: serviceCtx, cancel: cancel, done: make(chan struct{}),
 		backoff: make(map[string]retryState), sourceCursor: make(map[string]string),
-		published: make(map[string]struct{})}
+		published: make(map[string]struct{}), parked: make(map[string]struct{})}
 	e.log.Info("work executor started", "receipt", true, "endpoint_id", cfg.Endpoint.EndpointID, "page_size", pageSize, "max_sends_per_tick", maxSendsPerTick, "interval", cfg.Interval)
 	go e.loop()
 	return e, nil

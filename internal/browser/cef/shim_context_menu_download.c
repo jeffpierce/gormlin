@@ -9,12 +9,49 @@
 
 typedef struct {
   cef_download_image_callback_t callback;
+  LONG refs;
   int handle;
   int operation_len;
   long long frame_id;
   unsigned short operation[IMAGE_OPERATION_CAP];
   cef_frame_t* frame;
 } image_download_t;
+
+static void CEF_CALLBACK image_download_add_ref(cef_base_ref_counted_t* base) {
+  InterlockedIncrement(&((image_download_t*)base)->refs);
+}
+
+static LONG image_download_ref_count(image_download_t* request) {
+#if defined(_WIN32) && !defined(__APPLE__)
+  return InterlockedCompareExchange(&request->refs, 0, 0);
+#else
+  return __atomic_load_n(&request->refs, __ATOMIC_SEQ_CST);
+#endif
+}
+
+static int CEF_CALLBACK image_download_release(cef_base_ref_counted_t* base) {
+  image_download_t* request = (image_download_t*)base;
+  LONG refs = InterlockedDecrement(&request->refs);
+  if (refs == 0) {
+    cef_frame_t* frame = request->frame;
+    request->frame = NULL;
+    if (frame != NULL) frame->base.release(&frame->base);
+    free(request);
+    return 1;
+  }
+  return 0;
+}
+
+static int CEF_CALLBACK image_download_has_one_ref(cef_base_ref_counted_t* base) {
+  LONG refs = image_download_ref_count((image_download_t*)base);
+  return refs == 1;
+}
+
+static int CEF_CALLBACK image_download_has_at_least_one_ref(
+    cef_base_ref_counted_t* base) {
+  LONG refs = image_download_ref_count((image_download_t*)base);
+  return refs >= 1;
+}
 
 static int encode_png_base64(const unsigned char* input, size_t length,
                              unsigned short** output, int* output_len) {
@@ -104,7 +141,6 @@ static void CEF_CALLBACK image_download_finished(
   if (image != NULL) image->base.release(&image->base);
   free(data);
   free(base64);
-  if (request->frame != NULL) request->frame->base.release(&request->frame->base);
 }
 
 int shim_context_menu_image_start(int handle, long long frame_id,
@@ -124,8 +160,15 @@ int shim_context_menu_image_start(int handle, long long frame_id,
   if (frame == NULL || frame->send_process_message == NULL) goto done;
   host = browser->get_host(browser);
   if (host == NULL || host->download_image == NULL) goto done;
-  request = (image_download_t*)shim_rc_new(sizeof(*request));
+  request = (image_download_t*)calloc(1, sizeof(*request));
   if (request == NULL) goto done;
+  request->callback.base.size = sizeof(request->callback);
+  request->callback.base.add_ref = image_download_add_ref;
+  request->callback.base.release = image_download_release;
+  request->callback.base.has_one_ref = image_download_has_one_ref;
+  request->callback.base.has_at_least_one_ref =
+      image_download_has_at_least_one_ref;
+  request->refs = 1;
   request->handle = handle;
   request->frame_id = frame_id;
   request->operation_len = operation_len;
@@ -135,18 +178,16 @@ int shim_context_menu_image_start(int handle, long long frame_id,
   frame = NULL;
   request->callback.on_download_image_finished = image_download_finished;
   shim_set_str(&image_url, url, url_len);
-  /* CEF 154: download_image returns void and consumes the callback's one
-   * reference; the callback releases the frame it carries. */
+  /* CEF 154: download_image takes the callback's one owned reference. Its
+   * final release owns the captured frame even if completion does not run. */
   host->download_image(host, &image_url, 0, 0, 0, &request->callback);
   request = NULL;
   started = 1;
 done:
   if (request != NULL) {
-    if (request->frame != NULL) request->frame->base.release(&request->frame->base);
     request->callback.base.release(&request->callback.base);
   }
   if (frame != NULL) frame->base.release(&frame->base);
   if (host != NULL) host->base.release(&host->base);
-  if (browser != NULL) browser->base.release(&browser->base);
   return started ? 0 : 1;
 }

@@ -147,7 +147,7 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		result, dispatchErr = r.single(ctx, resp.Body, out)
 	}
 	accepted := dispatchErr == nil && result.TerminalEventType == seam.StreamMessageCompleted
-	usageErr := openai.ObserveUsage(ctx, req.UsageObserver, result.Usage, requestID, accepted, "", source)
+	usageErr := openai.ObserveUsage(ctx, req.UsageObserver, result.Usage, requestID, accepted || r.usageFinal, "", source)
 	finalErr := errors.Join(dispatchErr, usageErr)
 	r.completed(ctx, result, finalErr)
 	return result, finalErr

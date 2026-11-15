@@ -20,7 +20,7 @@ func (r *Router) routeHostDiagnostics(env Envelope, deps Deps, log *slog.Logger)
 		return
 	}
 	log.Info("bridge: route", "lane", seam.LaneDiagnostic, "schema", SchemaHostDiagnostics)
-	ok, rejection := deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
 		queryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		reply, err := deps.HostDiagnostics.ReadHostDiagnostics(queryCtx, request)

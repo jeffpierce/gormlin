@@ -46,7 +46,7 @@ func (h *Host) admitRunApproval(ctx context.Context, endpoint seam.SurfaceEndpoi
 	reply := seam.ReviewActionReceipt{TaskID: seam.NewOpaqueID(), CommandID: command.CommandID, ProposalID: proposal.ID, Action: "approve", State: "queued", RepositoryResults: receipt.project()}
 	var replay seam.ReviewActionReceipt
 	var replayed bool
-	err = h.book.with(func() error {
+	err = h.book.admit(func() error {
 		var e error
 		if replay, replayed, e = h.book.replayLocked(endpoint, command); replayed || e != nil {
 			return e

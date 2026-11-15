@@ -16,8 +16,15 @@ func (p *unixProcess) observe() {
 	result := seam.JobProcessExit{}
 	var observedErr error
 	defer func() {
+		if recover() != nil {
+			observedErr = errors.Join(observedErr, failure("observer_panic", errors.New("process observation was interrupted")))
+		}
 		result.ObservedAt = time.Now().UTC()
 		p.result, p.resultErr = result, observedErr
+		close(p.done)
+		// Diagnostics must not prevent publication or crash the host if a
+		// configured handler panics after the observation is complete.
+		defer func() { _ = recover() }()
 		fields := []any{"module", "jobs", "pid", p.id.PID, "creation_token", p.id.CreationToken,
 			"containment", "process_group", "pgid", p.id.PID, "root_exited", result.RootExited,
 			"group_empty", result.GroupEmpty, "output_drain_complete", result.OutputDrainComplete}
@@ -31,7 +38,6 @@ func (p *unixProcess) observe() {
 		} else {
 			p.log.Info("job process group observed terminal", fields...)
 		}
-		close(p.done)
 	}()
 	state, err := p.root.Wait()
 	if err != nil {
@@ -89,11 +95,9 @@ func (p *unixProcess) drain() (bool, error) {
 			p.log.Debug("job output pipe settled", "module", "jobs", "pid", p.id.PID,
 				"source", result.source, "bytes", result.bytes, "complete", result.err == nil)
 		case <-timer.C:
-			p.pipes.closeReaders()
-			return false, errors.Join(joined, failure("output_drain_timeout", fmt.Errorf("pipe drain deadline elapsed")))
+			return false, errors.Join(joined, p.pipes.closeReaders(), failure("output_drain_timeout", fmt.Errorf("pipe drain deadline elapsed")))
 		case <-p.force:
-			p.pipes.closeReaders()
-			return false, errors.Join(joined, failure("output_drain_closed", errors.New("cleanup interrupted output drain")))
+			return false, errors.Join(joined, p.pipes.closeReaders(), failure("output_drain_closed", errors.New("cleanup interrupted output drain")))
 		}
 	}
 	return joined == nil, joined

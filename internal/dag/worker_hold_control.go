@@ -19,11 +19,11 @@ func holdReply(s seam.DAGHoldSnapshot) seam.DAGHoldWaitReply {
 }
 
 // ReceiveHoldRuling hands a recorded ruling to the waiting worker once.
-func (s *Store) ReceiveHoldRuling(_ context.Context, id seam.DAGWorkerIdentity, holdID seam.OpaqueID, generation int64) (seam.DAGHoldWaitReply, bool, error) {
+func (s *Store) ReceiveHoldRuling(ctx context.Context, id seam.DAGWorkerIdentity, holdID seam.OpaqueID, generation int64) (seam.DAGHoldWaitReply, bool, error) {
 	if !validHoldID(holdID) || id.OperationID == "" || id.ToolCallID == "" || generation <= 0 {
 		return seam.DAGHoldWaitReply{}, false, invalid("hold_receive_shape", "The hold receive identity is invalid.")
 	}
-	snap, err := s.readHold(holdID)
+	snap, err := s.ReadWorkerHold(ctx, id, holdID)
 	if err != nil {
 		return seam.DAGHoldWaitReply{}, false, err
 	}
@@ -45,7 +45,7 @@ func (s *Store) ReceiveHoldRuling(_ context.Context, id seam.DAGWorkerIdentity, 
 		h := r.hold(holdID)
 		t := r.task(snap.TaskID)
 		cur := r.currentAttempt(t)
-		if h == nil || h.State != holdRuled || h.Generation != generation || cur == nil || cur.ID != snap.AttemptID || terminalAttempt(cur.State) {
+		if h == nil || !holdActorMatches(r, h, id) || h.State != holdRuled || h.Generation != generation || cur == nil || cur.ID != snap.AttemptID || terminalAttempt(cur.State) {
 			return nil
 		}
 		h.Ruling.ReceivedAt = received
@@ -59,7 +59,7 @@ func (s *Store) ReceiveHoldRuling(_ context.Context, id seam.DAGWorkerIdentity, 
 	if err != nil || !released {
 		return seam.DAGHoldWaitReply{}, false, err
 	}
-	snap, err = s.readHold(holdID)
+	snap, err = s.ReadWorkerHold(ctx, id, holdID)
 	if err != nil {
 		return seam.DAGHoldWaitReply{}, false, err
 	}
@@ -138,6 +138,9 @@ func (s *Store) RuleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand) (se
 	if err != nil {
 		return seam.DAGHoldMutation{}, err
 	}
+	if m.Error != nil {
+		s.log.Info("worker hold command refused", "module", "dag", "run_id", m.RunID, "hold_id", m.HoldID, "cause", diagnosticCause(m.Error))
+	}
 	s.log.Info("worker hold command", "module", "dag", "run_id", cmd.RunID, "hold_id", cmd.HoldID, "action", cmd.Action, "applied", m.Applied, "disposition", m.Disposition)
 	return m, nil
 }
@@ -145,7 +148,6 @@ func (s *Store) RuleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand) (se
 // refuse records the cause on m. It returns nil so the run is not rewritten.
 func (s *Store) refuse(m *seam.DAGHoldMutation, cause error) error {
 	m.Applied, m.Disposition, m.Error = false, "refused", holdTyped(cause)
-	s.log.Info("worker hold command refused", "module", "dag", "run_id", m.RunID, "hold_id", m.HoldID, "cause", diagnosticCause(cause))
 	return nil
 }
 

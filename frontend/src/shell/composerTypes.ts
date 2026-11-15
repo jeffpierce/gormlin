@@ -31,6 +31,8 @@ export interface ImageChooserCapture {
 
 export interface ComposerImage {
   readonly id: string; readonly file: File; readonly filename: string; readonly size: number;
+  /** Whether file contains the original bytes or merely stands in for a host-owned object. */
+  readonly fileSource: 'local' | 'host-placeholder';
   readonly mediaType: string; readonly capture: ImageChooserCapture; readonly requestId: string;
   readonly uploadId?: string; readonly offset: number; readonly state: ImageImportState;
   readonly canonical?: ImageImportAttachment; readonly width?: number; readonly height?: number;

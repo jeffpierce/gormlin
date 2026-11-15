@@ -9,7 +9,17 @@ import (
 )
 
 // insertWakeInbox queues the inbox item of an admitted wake. f.mu is held.
-func (s *Store) insertWakeInbox(f *flightMemory, producer seam.WorkProducerIdentity, cmd seam.WakeCreateCommand, wake seam.WakeAdmission, coordinate seam.ConversationCoordinate) error {
+func (s *Store) insertWakeInbox(ctx context.Context, f *flightMemory, producer seam.WorkProducerIdentity, cmd seam.WakeCreateCommand, wake seam.WakeAdmission, coordinate seam.ConversationCoordinate) error {
+	record, err := prepareWakeInbox(producer, cmd, wake, coordinate)
+	if err != nil {
+		return err
+	}
+	s.publishWakeInbox(ctx, f, producer, cmd, wake, record)
+	return nil
+}
+
+// prepareWakeInbox validates and constructs the item without making it visible.
+func prepareWakeInbox(producer seam.WorkProducerIdentity, cmd seam.WakeCreateCommand, wake seam.WakeAdmission, coordinate seam.ConversationCoordinate) (*inboxRecord, error) {
 	origin, source := cmd.InboxOrigin, cmd.InboxSourceRef
 	if origin == "" {
 		origin = "wake"
@@ -17,10 +27,10 @@ func (s *Store) insertWakeInbox(f *flightMemory, producer seam.WorkProducerIdent
 	goalProducer := origin == "goal" && source != "" &&
 		(producer.Kind == GoalCommandWorkProducerKind || producer.Kind == MessageWorkProducerKind)
 	if origin != "agent" && origin != "job" && origin != "wake" && !goalProducer && !(origin == "operator" && producer.Kind == "review.feedback") {
-		return admissionProtocol("inbox_origin", "Invalid producer inbox origin.")
+		return nil, admissionProtocol("inbox_origin", "Invalid producer inbox origin.")
 	}
 	if cmd.InboxChildResult != nil && (origin != "agent" || cmd.InboxChildResult.Kind != seam.InboxChildResultV1 || cmd.InboxChildResult.ResultID == "") {
-		return admissionProtocol("inbox_child_result", "Only an agent wake may declare a child result, of a known kind and with its result id.")
+		return nil, admissionProtocol("inbox_child_result", "Only an agent wake may declare a child result, of a known kind and with its result id.")
 	}
 	if source == "" {
 		source = fmt.Sprintf("%s %s", producer.Kind, producer.ResourceID)
@@ -34,15 +44,26 @@ func (s *Store) insertWakeInbox(f *flightMemory, producer seam.WorkProducerIdent
 		send.RouteModel = &choice
 		send.ModelBindingID = ""
 		send.ExecutionMode = choice.ExecutionMode
+	} else if origin == "job" {
+		binding := cmd.Binding
+		send.ExpectedCredentialReference = binding.CredentialReferenceID
+		send.ExpectedBinding = &seam.BindingIntent{ModelBindingID: binding.ModelBindingID, AccountID: binding.AccountID,
+			RouteInstanceID: binding.RouteInstanceID, RouteTypeID: binding.RouteTypeID, VendorModelID: binding.VendorModelID,
+			ExecutionMode: binding.ExecutionMode, BillingLaneID: binding.BillingLaneID}
 	}
-	sequence := f.nextInboxSequence()
 	item := seam.InboxItem{ItemID: wake.WorkOriginID, ConversationID: coordinate.ConversationID, Origin: origin, SourceRef: source, ChildResult: cmd.InboxChildResult,
-		Content: cmd.Input, State: "pending", Revision: 1, ArrivalSequence: sequence, CreatedAt: wake.CreatedAt, Send: &send}
-	f.inbox[wake.WorkOriginID] = &inboxRecord{item: item, principal: producer.PrincipalID}
-	notifyInbox(item.ConversationID)
-	s.log.Info("conversation.inbox.wake_queued", "module", "conversation", "item_id", wake.WorkOriginID, "conversation_id", coordinate.ConversationID,
-		"origin", origin, "producer_kind", producer.Kind, "arrival_sequence", sequence, "child_result_marker", cmd.InboxChildResult != nil)
-	return nil
+		Content: cmd.Input, State: "pending", Revision: 1, CreatedAt: wake.CreatedAt, Send: &send}
+	return &inboxRecord{item: item, principal: producer.PrincipalID}, nil
+}
+
+// publishWakeInbox is called under f.mu after every fallible admission step.
+func (s *Store) publishWakeInbox(ctx context.Context, f *flightMemory, producer seam.WorkProducerIdentity, cmd seam.WakeCreateCommand, wake seam.WakeAdmission, record *inboxRecord) {
+	sequence := f.nextInboxSequence()
+	record.item.ArrivalSequence = sequence
+	f.inbox[wake.WorkOriginID] = record
+	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(record.item.ConversationID), 0)
+	s.log.Info("conversation.inbox.wake_queued", "module", "conversation", "item_id", wake.WorkOriginID, "conversation_id", record.item.ConversationID,
+		"origin", record.item.Origin, "producer_kind", producer.Kind, "arrival_sequence", sequence, "child_result_marker", cmd.InboxChildResult != nil)
 }
 
 // ListPendingInboxOwners activates conversations through the current host endpoint.
@@ -101,8 +122,21 @@ func readInboxWake(ctx context.Context, producer *WorkProducer, origin seam.Opaq
 		f.mu.Unlock()
 		return out, conversationMissing("inbox_item_missing")
 	}
+	if rec.claim != nil {
+		status := inboxClaimStatus(rec.claim)
+		f.mu.Unlock()
+		return out, status
+	}
+	if rec.rehome != nil {
+		status := inboxRehomeStatus(rec.rehome)
+		f.mu.Unlock()
+		return out, status
+	}
 	out.Item = rec.item
 	f.mu.Unlock()
+	if out.Item.State == "pending" && rolloverSettlementPending(view.target.ConversationID, out.Item.ConversationID) {
+		return seam.InboxDelivery{}, workRolloverSettlementRetry()
+	}
 	if out.Item.ConversationID != view.target.ConversationID {
 		_, chain, resolveErr := inboxDestination(ctx, view.target)
 		if resolveErr != nil {

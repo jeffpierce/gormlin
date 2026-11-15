@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/config"
@@ -34,34 +35,28 @@ func validDAGRouteChoice(choice *seam.RouteModelCoordinate) bool {
 	if choice == nil || !choice.RouteModelIntent.Complete() || !choice.ProvenanceValid() || !utf8.ValidString(choice.VendorModelID) || len(choice.VendorModelID) > 512 {
 		return false
 	}
-	for _, value := range []string{string(choice.AccountID), string(choice.RouteInstanceID), string(choice.RouteTypeID), string(choice.CredentialReference), string(choice.BillingLaneID), string(choice.ObservationID)} {
+	for _, value := range []string{string(choice.AccountID), string(choice.RouteInstanceID), string(choice.RouteTypeID), string(choice.CredentialReference), string(choice.BillingLaneID)} {
 		if !boundedDAGText(value, 512) {
 			return false
 		}
 	}
-	return true
+	return choice.ObservationID == "" || boundedDAGText(string(choice.ObservationID), 512)
 }
 
 func (s *Store) CreateDAG(ctx context.Context, cmd seam.DAGCreateCommand) (out seam.DAGMutation, err error) {
-	for attempt := 0; attempt < 4; attempt++ {
-		out, err = s.createDAGCurrent(ctx, cmd)
-		var typedErr seam.TypedError
-		if !errors.As(err, &typedErr) || typedErr.Code != seam.CodeConfigStale {
-			return out, err
-		}
-		s.log.Info("DAG create rebasing after concurrent configuration change", "module", "dag", "command_id", cmd.CommandID, "attempt", attempt+1)
-	}
-	return out, err
+	return s.createDAGReplay(ctx, cmd)
 }
 
-func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand) (out seam.DAGMutation, err error) {
+func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand, marker *runCreateReplayMarker) (out seam.DAGMutation, err error) {
 	if err = validateCreate(cmd); err != nil {
 		return out, err
 	}
 	stage := "validate"
+	var attemptedRunID seam.OpaqueID
 	defer func() {
 		if err != nil {
-			s.log.Log(ctx, refusalLevel(err), "DAG create failed", refusalAttrs(err, "no run was created", "module", "dag", "command_id", cmd.CommandID, "stage", stage, "cause", diagnosticCause(err))...)
+			effect := createFailureEffect(stage, err)
+			s.log.Log(ctx, refusalLevel(err), "DAG create failed", refusalAttrs(err, effect, "module", "dag", "command_id", cmd.CommandID, "run_id", attemptedRunID, "stage", stage, "cause", diagnosticCause(err))...)
 		}
 	}()
 	current, err := s.configuration.Read(ctx)
@@ -142,8 +137,13 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand)
 	definitionJSON, _ := json.Marshal(cmd.Definition)
 	run := &runDoc{RunID: seam.NewOpaqueID(), Principal: string(cmd.Endpoint.PrincipalID), Endpoint: cmd.Endpoint,
 		AttachmentID: string(attachment.AttachmentID), AttachmentRevision: int64(attachment.Revision), Parent: parent,
-		ParentBinding: dagSelection{Binding: binding, RouteModel: cmd.ParentRouteModel}, DefinitionDigest: rawDigest(definitionJSON),
+		ParentBinding: dagSelection{Binding: binding, RouteModel: cloneDAGRouteModel(cmd.ParentRouteModel)}, DefinitionDigest: rawDigest(definitionJSON),
 		Definition: definitionJSON, Title: cmd.Definition.Title, State: "pending", Revision: 1, CreatedAt: now(), Workspace: runWorkspace}
+	if marker != nil {
+		run.RunID = marker.Result.RunID
+		run.CreateReplay = marker
+	}
+	attemptedRunID = run.RunID
 	if cmd.Agent != nil {
 		run.CallerOperationID, run.CallerToolCallID = string(cmd.Agent.Actor.OperationID), cmd.Agent.Actor.ToolCallID
 		stage = "goal_attribution"
@@ -153,6 +153,7 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand)
 	}
 	ids := make(map[string]seam.OpaqueID, len(cmd.Definition.Tasks))
 	for _, spec := range cmd.Definition.Tasks {
+		spec = cloneDAGTaskSpec(spec)
 		id := seam.NewOpaqueID()
 		ids[spec.Key] = id
 		state := "pending"
@@ -169,13 +170,43 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand)
 	run.appendLog("run_created", "", "", "", "")
 	stage = "write_run"
 	if err = s.insert(run); err != nil {
-		return out, err
+		return out, createInsertError(run.RunID, err)
 	}
 	if run.Workspace != nil {
 		s.log.Info("Jobs workspace captured", "module", "dag", "run_id", run.RunID, "workspace_source", run.Workspace.Selection.Source,
 			"workspace_revision", run.Workspace.Selection.Revision, "workspace_config_revision", run.Workspace.ConfigRevision)
 	}
-	out = seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), RunID: run.RunID, Revision: s.catalogRevision(), Disposition: "created"}
+	if marker != nil {
+		out = marker.Result
+	} else {
+		out = seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), RunID: run.RunID, Revision: s.catalogRevision(), Disposition: "created"}
+	}
 	s.log.Info("DAG run created", "module", "dag", "run_id", run.RunID, "sequence", run.Sequence, "tasks", len(run.Tasks), "config_revision", cmd.ExpectedConfigRevision)
 	return out, nil
+}
+
+func createInsertError(runID seam.OpaqueID, err error) error {
+	if disposition, ok := err.(*runWriteDispositionError); ok {
+		if disposition.AttemptedHere {
+			return errors.Join(typed(seam.CodeDAGCreateUnconfirmed, seam.PhaseValidation, "run_create_unconfirmed", fmt.Sprintf("Run %s could not be confirmed. Preserve this run identity and reconcile its saved state before retrying.", runID)), err)
+		}
+		var prior seam.TypedError
+		if errors.As(disposition.Cause, &prior) && prior.UnderlyingCause.Type == "run_catalog_unconfirmed" {
+			return errors.Join(typed(seam.CodeDAGCreateUnconfirmed, seam.PhaseValidation, "prior_run_unconfirmed", "An earlier run write is unconfirmed. This run was not saved, but parent or workspace preparation may have occurred. Reconcile the earlier run before another create."), err)
+		}
+	}
+	return err
+}
+
+// Only this insert's disposition can prove it did not enter the writer.
+// Untyped errors and attempted writes retain the original run identity.
+func createFailureEffect(stage string, err error) string {
+	if stage == "write_run" {
+		var disposition *runWriteDispositionError
+		known := errors.As(err, &disposition)
+		if !known || disposition.AttemptedHere {
+			return "run creation was not confirmed; preserve the original run identity for recovery"
+		}
+	}
+	return "no run was created"
 }

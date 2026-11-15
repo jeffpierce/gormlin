@@ -10,17 +10,34 @@ import (
 // EnqueueDiscordFrames pins new frame projections to the exact current Main
 // and remote destination. It never creates transcript frames or moves Main.
 func (s *Store) EnqueueDiscordFrames(ctx context.Context, endpoint seam.SurfaceEndpoint, destination seam.DiscordDestination, limit int) ([]seam.DiscordDelivery, error) {
+	ctx, flushNotifications := stateNotificationScope(ctx)
+	defer flushNotifications()
 	out := make([]seam.DiscordDelivery, 0, 1)
 	if err := validateDiscordDestination(destination); err != nil {
+		return out, err
+	}
+	// Projection is a read/compute/write sequence over the transcript and the
+	// in-process cursor. Only one caller may mint a delivery for that sequence.
+	discordProjectionCreationMu.Lock()
+	defer discordProjectionCreationMu.Unlock()
+	if err := s.reconcilePendingDiscordOutcomes(ctx); err != nil {
 		return out, err
 	}
 	if limit < 1 || limit > 250 {
 		limit = 100
 	}
-	// Drain retained work for its pinned conversation and remote destination
-	// before consulting Main. A tab switch or newer binding cannot redirect it.
-	if pending := readDiscordPending(endpoint, destination); pending != nil {
-		return append(out, *pending), nil
+	// Any unfinished row for this exact remote binding blocks reprojection,
+	// even when a pending rate-limit retry is not due yet. Only a due pending
+	// retry is returned to the host; interrupted and failed rows need an
+	// explicit reroute.
+	if unresolved, due := readDiscordUnresolved(endpoint, destination); unresolved != nil {
+		if due {
+			return append(out, *unresolved), nil
+		}
+		return out, nil
+	}
+	if origin, err := s.enqueueDiscordOrigins(ctx, endpoint, destination, limit); err != nil || len(origin) > 0 {
+		return origin, err
 	}
 	main, err := readStandingRoute(ctx)
 	if err != nil {
@@ -61,7 +78,7 @@ func (s *Store) EnqueueDiscordFrames(ctx context.Context, endpoint seam.SurfaceE
 		st.mu.Unlock()
 		return out, nil
 	}
-	delivery, err := createDiscordDelivery(endpoint, destination, main.Target.ConversationID, projected)
+	delivery, err := createDiscordDelivery(endpoint, destination, main.Target.ConversationID, projected, cursorThrough)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +93,7 @@ func (s *Store) RecordDiscordDelivery(ctx context.Context, endpoint seam.Surface
 	if observed.DeliveryID == "" || observed.AttemptID == "" || !validDiscordDeliveryState(observed.Status) {
 		return admissionProtocol("discord_delivery_invalid", "The Discord delivery observation is incomplete.")
 	}
-	return s.recordDiscordDelivery(observed)
+	return s.recordDiscordDelivery(ctx, endpoint, observed)
 }
 
 func (s *Store) RerouteDiscordDelivery(ctx context.Context, endpoint seam.SurfaceEndpoint, deliveryID seam.OpaqueID,

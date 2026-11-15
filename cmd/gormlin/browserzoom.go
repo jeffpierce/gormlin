@@ -88,10 +88,14 @@ func zoomPercent(factor float64) int { return int(math.Round(factor * 100)) }
 // recordTabZoom stores the browser-reported zoom on its tab and publishes it
 // when it changed. The tab's identity travels with it in the tabs list.
 func (b *browserWiring) recordTabZoom(handle cef.Handle, factor float64, cause string) {
+	b.recordTabZoomGuarded(handle, factor, cause, nil)
+}
+
+func (b *browserWiring) recordTabZoomGuarded(handle cef.Handle, factor float64, cause string, allowed func(*browserTabState) bool) {
 	percent := zoomPercent(factor)
 	b.mu.Lock()
 	tab := b.tabs[handle]
-	changed := tab != nil && tab.ZoomPercent != percent
+	changed := tab != nil && (allowed == nil || allowed(tab)) && tab.ZoomPercent != percent
 	var tabID string
 	var old int
 	if changed {
@@ -106,17 +110,36 @@ func (b *browserWiring) recordTabZoom(handle cef.Handle, factor float64, cause s
 	b.postState()
 }
 
-// refreshTabZoom reads one tab's zoom from the browser host (Chromium keeps it
-// per host) after tab activation or a navigation commit. It runs off the event
-// path because the read waits for CEF's UI thread.
-func (b *browserWiring) refreshTabZoom(handle cef.Handle, cause string) {
-	b.mu.Lock()
-	adapter, live, closing := b.adapter, b.tabs[handle] != nil, b.shuttingDown
-	b.mu.Unlock()
-	if !live || closing || adapter == nil || adapter.host == nil {
+// Caller holds b.mu. A requested metadata read is new ordinary work, unlike
+// projection of a native zoom event that has already happened.
+func (b *browserWiring) startTabZoomReadLocked(tab *browserTabState, cause string) {
+	if tab == nil || !tab.Key.Valid() {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, finish, err := b.beginOrdinaryWorkLocked(context.Background())
+	if err != nil {
+		return
+	}
+	key := tab.Key
+	b.startBrowserSettlement(func() {
+		defer finish()
+		b.refreshTabZoom(ctx, key, cause)
+	})
+}
+
+func (b *browserWiring) refreshTabZoom(ctx context.Context, key cef.BrowserKey, cause string) {
+	handle := key.Handle()
+	b.mu.Lock()
+	adapter, tab := b.adapter, b.tabs[handle]
+	live := tab != nil && tab.Key == key && b.admitOrdinaryMutationLocked(ctx) == nil
+	b.mu.Unlock()
+	if !live || adapter == nil || adapter.host == nil {
+		return
+	}
+	if current, ok := adapter.host.BrowserKey(handle); !ok || current != key {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	state, err := adapter.host.ObserveZoom(ctx, handle)
 	if err != nil {
@@ -124,7 +147,12 @@ func (b *browserWiring) refreshTabZoom(handle cef.Handle, cause string) {
 			"handle", handle, "cause", cause, "error", err)
 		return
 	}
-	b.recordTabZoom(handle, state.Factor, cause)
+	if current, ok := adapter.host.BrowserKey(handle); !ok || current != key {
+		return
+	}
+	b.recordTabZoomGuarded(handle, state.Factor, cause, func(tab *browserTabState) bool {
+		return tab.Key == key && b.admitOrdinaryMutationLocked(ctx) == nil
+	})
 }
 
 func (b *browserWiring) pageZoomRejected(fields []any, code string, err error) error {

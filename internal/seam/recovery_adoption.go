@@ -59,6 +59,12 @@ type ProviderCompletedReader interface {
 	ReadCompleted(context.Context, SavedProviderAttempt, CredentialHandle) RecoveredProviderResponse
 }
 
+// ProviderCompletedMediaReader binds recovery output to the same host media
+// store used by live dispatch, without retaining raw image bytes in history.
+type ProviderCompletedMediaReader interface {
+	ReadCompletedWithMedia(context.Context, SavedProviderAttempt, CredentialHandle, ModelMediaStore) RecoveredProviderResponse
+}
+
 type RecoveryPreviewSnapshot struct {
 	SnapshotID         OpaqueID
 	AttemptOperationID OpaqueID

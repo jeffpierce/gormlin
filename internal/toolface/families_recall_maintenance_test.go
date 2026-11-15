@@ -139,7 +139,7 @@ func TestRecallAndMaintenanceEachNeedTheirOneService(t *testing.T) {
 				family, mounted, unavailable, family)
 		}
 		definitions := registry.Definitions()
-		if len(definitions) != 1 || definitions[0].Name != family {
+		if len(definitions) != 2 || definitions[0].Name != "palace" || definitions[1].Name != family {
 			t.Fatalf("%s: tools/list would show %+v", family, definitions)
 		}
 	}

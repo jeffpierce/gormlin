@@ -76,6 +76,7 @@ type Authority struct {
 	workspaceReader          seam.ConversationWorkspaceReader
 	journal                  seam.DispatchJournal
 	usageStore               seam.UsageWriter
+	usageRetention           *nativeUsageRetention
 	policyParks              bool
 	readContextWindow        func(context.Context, seam.OpaqueID, seam.BindingCoordinate, *seam.RouteModelCoordinate) seam.ContextWindowMeasurement
 	readModelWindow          func(context.Context, seam.RouteModelCoordinate) (*seam.UsageModelWindow, string)
@@ -98,7 +99,7 @@ type Authority struct {
 	goalContinuations        seam.GoalContinuationAuthority
 	goalUsage                seam.GoalUsageMembershipWriter
 	goals                    seam.GoalAuthority
-	onGoalTerminal           func(context.Context, seam.GoalExecutionSnapshot, seam.SendCommand, seam.BindingCoordinate, seam.WorkBindingIntent, *seam.RouteModelCoordinate, seam.Outcome, seam.Code, seam.OpaqueID) error
+	onGoalTerminal           func(context.Context, seam.GoalExecutionSnapshot, seam.SendCommand, seam.BindingCoordinate, seam.WorkBindingIntent, *seam.RouteModelCoordinate, seam.Outcome, *seam.TypedError, bool, seam.OpaqueID) error
 	recoveryReservations     map[seam.OpaqueID]bool
 
 	parkedWaits     int
@@ -117,18 +118,23 @@ type Authority struct {
 
 	log *slog.Logger
 
-	mu           sync.Mutex
-	stopOnce     sync.Once
-	workerWG     sync.WaitGroup
-	activeWG     sync.WaitGroup
-	admissionWG  sync.WaitGroup
-	closing      bool
-	inFlight     map[seam.OpaqueID]*opState
-	lastObserved *seam.OperationSummary
-	counts       map[seam.Outcome]int
-	inboxPumps   map[seam.OpaqueID]bool
-	inboxRerun   map[seam.OpaqueID]bool
-	inboxOwners  map[seam.OpaqueID]seam.AttachmentCoordinate
+	mu                 sync.Mutex
+	stopOnce           sync.Once
+	workerWG           sync.WaitGroup
+	activeWG           sync.WaitGroup
+	admissionWG        sync.WaitGroup
+	closing            bool
+	retiring           bool
+	closeAttempt       *CloseAttempt
+	pendingExecutions  int
+	inFlight           map[seam.OpaqueID]*opState
+	workAdmissionSlots int
+	poolOwnerRevision  uint64 // guarded by mu; increments on every in-flight ownership transition
+	lastObserved       *seam.OperationSummary
+	counts             map[seam.Outcome]int
+	inboxPumps         map[seam.OpaqueID]bool
+	inboxRerun         map[seam.OpaqueID]bool
+	inboxOwners        map[seam.OpaqueID]seam.AttachmentCoordinate
 }
 
 // New starts the FIFO admission scheduler. Call Close to stop it.
@@ -159,6 +165,7 @@ func New(cfg Config) *Authority {
 		workspaceReader:          cfg.ReadConversationWorkspace,
 		journal:                  cfg.Journal,
 		usageStore:               cfg.UsageStore,
+		usageRetention:           newNativeUsageRetention(cfg.UsageStore),
 		policyParks:              cfg.PolicyParks,
 		readContextWindow:        cfg.ReadContextWindow,
 		readModelWindow:          cfg.ReadModelWindow,
@@ -206,9 +213,12 @@ func New(cfg Config) *Authority {
 func (a *Authority) Close() {
 	a.mu.Lock()
 	a.closing = true
+	a.retiring = true
 	a.mu.Unlock()
 	a.admissionWG.Wait()
 	a.requestShutdownCancellation()
+	a.releasePendingWorkOnShutdown()
+	a.releasePendingGUIOnShutdown()
 	a.stopOnce.Do(func() { close(a.stopCh) })
 	a.workerWG.Wait()
 	a.activeWG.Wait()

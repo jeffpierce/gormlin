@@ -56,7 +56,7 @@ Decisions you saved from browser prompts ("Always allow" or "Block"), per site a
 
 ### Agent sandboxes
 
-Commands an agent runs, and the MCP servers it starts, write only to the workspace and temp folders (the full tier lifts the write limit) and never read the data root or OS credential stores. Every agent uses the OS sandbox unless it has a row here.
+Agent commands below Full use the OS sandbox by default: writes are limited to the workspace, per-process temp folder and tool cache, and protected roots are hidden. Full commands run without OS confinement and inherit the host environment, including credentials. An explicitly selected container keeps its container boundary. External MCP servers have their own launch mode under Integrations; host mode is unrestricted regardless of conversation tier, and does not hide the data root or credential stores.
 
 **Add a sandbox row**: **Agent**, **Mode** (`OS sandbox` or `Container`) and, for a container, **Image** (for example `registry/name:tag`; required). **Add sandbox row** adds it to the draft; **Remove** drops one. An agent can have only one row.
 

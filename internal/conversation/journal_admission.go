@@ -32,6 +32,25 @@ func (s *Store) BeginDispatch(ctx context.Context, cmd seam.SendCommand, accepte
 	if cmd.Origin == nil || cmd.Origin.Kind != "local-gui" {
 		return journalError(seam.CodeAttachmentStale, "missing_origin", "A live conversation attachment is required.")
 	}
+	claim := commandClaimFromContext(ctx)
+	owned := claim == nil
+	var err error
+	if owned {
+		claim, err = reserveOwnedCommand(commandOwnerDispatch, cmd.CommandID, guiCommandReservationIdentity(cmd))
+	} else {
+		claim, err = requireCommandClaim(ctx, cmd.CommandID)
+	}
+	if err != nil {
+		return err
+	}
+	completed := false
+	if owned {
+		defer func() { claim.finish(completed) }()
+	}
+	if claim.existing {
+		return journalError(seam.CodeConversationActionConflict, "command_already_admitted", "This command was already admitted; inspect its existing operation instead of resending.")
+	}
+	ctx = withCommandClaim(ctx, claim)
 	// A durable active row can outlive the in-memory operation that created it.
 	// Re-observe and settle that exact reservation before admission. Unknown
 	// observations retry automatically; they never become an idle proof or a
@@ -81,6 +100,11 @@ func (s *Store) BeginDispatch(ctx context.Context, cmd seam.SendCommand, accepte
 			return journalError(seam.CodeConversationBusy, "operation_still_active", "A reply is still running for this conversation.")
 		}
 	}
+	if len(cmd.InboxItems) != 0 {
+		if err := claim.markPossibleEffectFor(accepted.OperationID); err != nil {
+			return err
+		}
+	}
 	if err := s.claimInboxStart(ctx, cmd, accepted.OperationID); err != nil {
 		if errors.Is(err, errInboxLifecycleChanged) {
 			return journalError(seam.CodeGenerationStale, "inbox_batch_changed", "Pending inputs changed; the host will gather the complete batch.")
@@ -89,7 +113,36 @@ func (s *Store) BeginDispatch(ctx context.Context, cmd seam.SendCommand, accepte
 	}
 	// persistDispatchAdmission admits the dispatch intent (joinAdmitDispatch)
 	// before it keeps the accepted frame, so the frame has an owner.
-	if err := s.persistDispatchAdmission(ctx, cmd, accepted, true); err != nil {
+	admissionEntered := false
+	defer func() {
+		if value := recover(); value != nil {
+			if admissionEntered {
+				_ = markInboxStartEntered(ctx, cmd.ConversationID, accepted.OperationID)
+			}
+			panic(value)
+		}
+	}()
+	if err := s.persistDispatchAdmission(ctx, cmd, accepted, true, &admissionEntered, nil, nil); err != nil {
+		if admissionEntered {
+			if markErr := markInboxStartEntered(ctx, cmd.ConversationID, accepted.OperationID); markErr != nil {
+				err = errors.Join(err, markErr)
+			}
+		}
+		if claimErr := s.settleInboxClaimAdmission(ctx, cmd.InboxItems, accepted.OperationID, admissionEntered); claimErr != nil {
+			err = errors.Join(claimErr, err)
+		}
+		if admissionEntered && inboxStartFromContext(ctx) != nil {
+			return &seam.InboxStartAdmissionUnsettledError{OperationID: accepted.OperationID, Cause: err}
+		}
+		return err
+	}
+	if err := markInboxStartEntered(ctx, cmd.ConversationID, accepted.OperationID); err != nil {
+		return &seam.InboxStartAdmissionUnsettledError{OperationID: accepted.OperationID, Cause: err}
+	}
+	if err := s.settleInboxClaimAdmission(ctx, cmd.InboxItems, accepted.OperationID, true); err != nil {
+		if inboxStartFromContext(ctx) != nil {
+			return &seam.InboxStartAdmissionUnsettledError{OperationID: accepted.OperationID, Cause: err}
+		}
 		return err
 	}
 	s.log.Info("conversation.dispatch.admitted", "module", "conversation", "operation_id", accepted.OperationID, "conversation_id", cmd.ConversationID, "head_id", cmd.ConversationHeadID, "generation", cmd.ExpectedConversationGeneration, "attachment_id", cmd.Origin.AttachmentID, "endpoint_id", cmd.Origin.Endpoint.EndpointID)
@@ -99,6 +152,7 @@ func (s *Store) BeginDispatch(ctx context.Context, cmd seam.SendCommand, accepte
 			"conversation_id", cmd.ConversationID, "standing_route_id", fwd.StandingRouteID,
 			"route_revision", fwd.ExpectedRouteRevision, "endpoint_id", cmd.Origin.Endpoint.EndpointID)
 	}
+	completed = true
 	return nil
 }
 

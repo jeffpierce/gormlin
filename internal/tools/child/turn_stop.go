@@ -31,39 +31,50 @@ func stopTurnChild(ctx context.Context, cfg Config, parentOperationID, originID 
 	if identity.ResourceID != parentOperationID {
 		return "", errors.New("child stop producer does not match its parent turn")
 	}
-	snapshot, err := cfg.Store.ReadWorkExecution(ctx, producer, originID)
-	if err != nil {
-		return "", err
-	}
-	if snapshot.Invocation != nil {
-		return cancelTurnChildInvocation(ctx, cfg, snapshot.Invocation.Accepted.OperationID, cause)
-	}
-	if snapshot.Stop != nil || snapshot.Decision != nil {
-		return message.ChildStopAlreadyTerminal, nil
-	}
-	return stopUnadmittedTurnChild(ctx, cfg, producer, parentOperationID, originID, snapshot, cause)
+	return stopTurnChildByOrigin(ctx, cfg, producer, parentOperationID, originID, cause)
 }
 
-func stopUnadmittedTurnChild(ctx context.Context, cfg Config, producer *conversation.WorkProducer, parentOperationID, originID seam.OpaqueID, snapshot seam.WorkExecutionSnapshot, cause message.CancellationCause) (message.ChildStopDisposition, error) {
+func stopTurnChildByOrigin(ctx context.Context, cfg Config, producer *conversation.WorkProducer, parentOperationID, originID seam.OpaqueID, cause message.CancellationCause) (message.ChildStopDisposition, error) {
 	key, _ := json.Marshal([]string{"gormlin.parent-turn-child-stop.v1", string(parentOperationID), string(originID)})
 	sum := sha256.Sum256(key)
-	stopped, err := cfg.Store.StopUnadmittedChild(ctx, producer, seam.ChildStopCommand{
-		CommandID: seam.OpaqueID(hex.EncodeToString(sum[:])), ChildWorkOriginID: originID,
-		ProducerRevision: snapshot.Enrollment.Command.ProducerRevision,
-	})
+	stopped, err := cfg.Store.StopChildWorkForOrigin(ctx, producer, seam.OpaqueID(hex.EncodeToString(sum[:])), originID, seam.WorkStopCause(cause))
 	if err != nil {
 		return "", err
 	}
+	return observeTurnChildStop(ctx, cfg, originID, stopped, cause)
+}
+
+func observeTurnChildStop(ctx context.Context, cfg Config, originID seam.OpaqueID, stopped seam.WorkerRosterStopReply, cause message.CancellationCause) (message.ChildStopDisposition, error) {
 	switch stopped.Disposition {
 	case "stopped":
+		if stopped.Stop == nil || stopped.Stop.StopID == "" || stopped.Stop.OperationID == "" || stopped.Stop.ReceiptID == "" || stopped.Stop.Command.ChildWorkOriginID != originID {
+			return "", errors.New("child stop has no qualified pre-admission receipt")
+		}
 		return message.ChildStopStopped, nil
-	case "already_admitted":
-		if stopped.Invocation == nil {
-			return "", errors.New("admitted child has no invocation receipt")
+	case "already_finished":
+		if stopped.Invocation == nil || stopped.Invocation.WorkOriginID != originID || !observedTerminalChildInvocation(stopped.Invocation) {
+			return "", errors.New("child stop has no observed terminal invocation")
+		}
+		return message.ChildStopAlreadyTerminal, nil
+	case "cancel_requested":
+		if stopped.Invocation == nil || stopped.WorkStop == nil || stopped.WorkStop.StopID == "" || stopped.WorkStop.CommandID == "" || stopped.Invocation.WorkOriginID != originID || stopped.WorkStop.WorkOriginID != originID || stopped.WorkStop.LatestOperationID != stopped.Invocation.Accepted.OperationID || stopped.WorkStop.InvocationSequence != stopped.Invocation.Sequence {
+			return "", errors.New("child stop has no matching latest-operation receipt")
 		}
 		return cancelTurnChildInvocation(ctx, cfg, stopped.Invocation.Accepted.OperationID, cause)
 	default:
 		return "", errors.New("child stop returned an unrecognized disposition")
+	}
+}
+
+func observedTerminalChildInvocation(inv *seam.WorkInvocation) bool {
+	if inv == nil || inv.Accepted.OperationID == "" || inv.Result == nil || inv.Result.OperationID != inv.Accepted.OperationID {
+		return false
+	}
+	switch inv.Result.Outcome {
+	case seam.OutcomeCompleted, seam.OutcomeFailed, seam.OutcomeCancelled, seam.OutcomeHeld, seam.OutcomeInterrupted:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -80,8 +91,10 @@ func cancelTurnChildInvocation(ctx context.Context, cfg Config, operationID seam
 		return message.ChildStopStopped, nil
 	case seam.CancelEffectUnobserved:
 		return message.ChildStopCancelRequested, nil
-	case seam.CompletedBeforeCancel, seam.CancelNotFound:
+	case seam.CompletedBeforeCancel:
 		return message.ChildStopAlreadyTerminal, nil
+	case seam.CancelNotFound:
+		return "", errors.New("child cancellation was not confirmed; the exact operation was not found")
 	default:
 		return "", errors.New("child cancellation returned an unrecognized outcome")
 	}

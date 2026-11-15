@@ -1,8 +1,6 @@
 package bridge
 
 import (
-	"errors"
-	"io"
 	"log/slog"
 	"sync"
 	"time"
@@ -30,71 +28,103 @@ type stateSeq struct {
 	at       time.Time
 }
 
-// statePublisher turns owners' Changed calls into coalesced state.changed pushes. A push that
-// fails while the page is live is a Gormlin defect and is logged at ERROR with its topic, scope
-// and sequence. Sequences advance on every publish and are never held back. There is no
-// acknowledgement channel: the channel is in-process CEF messaging, so a post fails only when the
-// page is not live, and that case is repaired by host.ready plus the latest-state replay. The
-// residual is a failed post to a live page followed by silence on that topic.
+type pendingState struct {
+	revision int64
+	failures uint64
+}
+
+// statePublisher retains one invalidation per (topic, scope) until its post
+// succeeds or the page retires. One owned worker coalesces changes and retries
+// failed posts; it never polls state or overlaps transport calls. A successful
+// post is transport acceptance, not a renderer acknowledgement.
 type statePublisher struct {
 	ch  seam.PageChannel
 	log *slog.Logger
 
 	mu      sync.Mutex
-	pending map[stateKey]int64
+	pending map[stateKey]pendingState
 	seqs    map[stateKey]*stateSeq
-	timer   *time.Timer
+	running bool
+	closed  bool
+	stop    chan struct{}
+	workers sync.WaitGroup
+	retired sync.Once
 }
 
 func newStatePublisher(ch seam.PageChannel, log *slog.Logger) *statePublisher {
-	return &statePublisher{ch: ch, log: log, pending: map[stateKey]int64{}, seqs: map[stateKey]*stateSeq{}}
+	return &statePublisher{ch: ch, log: log, pending: map[stateKey]pendingState{},
+		seqs: map[stateKey]*stateSeq{}, stop: make(chan struct{})}
 }
 
-// Changed records the latest revision for (topic, scope) and schedules one flush.
+// Changed implements the existing StateChangeSink contract. A caller that
+// owns a retained invalidation can use TryChanged to detect page retirement.
 func (p *statePublisher) Changed(topic seam.StateTopic, scope string, revision int64) {
+	p.TryChanged(topic, scope, revision)
+}
+
+// TryChanged reports whether the invalidation was enqueued before retirement.
+// It does not mean the transport or renderer accepted it; an enqueued change
+// can still retire with its page under the existing page-lifetime contract.
+func (p *statePublisher) TryChanged(topic seam.StateTopic, scope string, revision int64) bool {
 	if p == nil {
-		return
+		return false
 	}
 	p.mu.Lock()
-	p.pending[stateKey{topic, scope}] = revision
-	if p.timer == nil {
-		p.timer = time.AfterFunc(StatePushWindow, p.flush)
+	defer p.mu.Unlock()
+	if p.closed {
+		return false
+	}
+	key := stateKey{topic, scope}
+	latest := p.pending[key]
+	latest.revision = revision
+	p.pending[key] = latest
+	if !p.running {
+		p.running = true
+		p.workers.Add(1)
+		go p.run()
+	}
+	return true
+}
+
+// Stop fences admission and cancels the worker's coalescing/backoff wait. A
+// post already admitted owns its body until it returns; Close joins that body.
+func (p *statePublisher) Stop() {
+	p.mu.Lock()
+	if !p.closed {
+		p.closed = true
+		p.pending = nil
+		close(p.stop)
 	}
 	p.mu.Unlock()
 }
 
-func (p *statePublisher) flush() {
-	p.mu.Lock()
-	batch := p.pending
-	p.pending, p.timer = map[stateKey]int64{}, nil
-	type out struct {
-		push seam.StateChanged
-	}
-	pushes := make([]out, 0, len(batch))
-	for key, revision := range batch {
-		pushes = append(pushes, out{seam.StateChanged{Topic: key.topic, Scope: key.scope, Revision: revision, Sequence: p.nextLocked(key)}})
-	}
-	p.mu.Unlock()
-	for _, item := range pushes {
-		p.post(item.push)
-	}
+func (p *statePublisher) Close() {
+	p.Stop()
+	p.workers.Wait()
+	p.retired.Do(func() {
+		p.log.Info("state.push.retired", "module", string(seam.ModulePoll),
+			"receipt", true, "decision", "publisher_bodies_joined")
+	})
 }
 
-func (p *statePublisher) nextLocked(key stateKey) int64 {
+func (p *statePublisher) nextLocked(key stateKey) (int64, stateKey, bool) {
 	seq := p.seqs[key]
+	var evicted stateKey
+	didEvict := false
 	if seq == nil {
 		if len(p.seqs) >= StateSequenceCap {
-			p.evictOldestLocked()
+			evicted = p.evictOldestLocked()
+			didEvict = true
 		}
 		seq = &stateSeq{}
 		p.seqs[key] = seq
 	}
 	seq.sequence++
 	seq.at = time.Now()
-	return seq.sequence
+	return seq.sequence, evicted, didEvict
 }
 
-func (p *statePublisher) evictOldestLocked() {
+func (p *statePublisher) evictOldestLocked() stateKey {
 	var oldest stateKey
 	var oldestAt time.Time
 	first := true
@@ -104,24 +134,5 @@ func (p *statePublisher) evictOldestLocked() {
 		}
 	}
 	delete(p.seqs, oldest)
-	p.log.Warn("state.push.sequence_cap_reached", "module", string(seam.ModulePoll), "cap", StateSequenceCap,
-		"dropped_topic", string(oldest.topic), "dropped_scope", oldest.scope)
-}
-
-func (p *statePublisher) post(push seam.StateChanged) {
-	corr := string(seam.NewOpaqueID())
-	kind, payload := OutboundWire(KindEvent, seam.SchemaStateChanged, corr, push)
-	err := p.ch.PostToPage(seam.ModulePoll, kind, payload)
-	if err == nil {
-		p.log.Debug("state.push.posted", "module", string(seam.ModulePoll), "topic", string(push.Topic), "scope", push.Scope,
-			"sequence", push.Sequence, "revision", push.Revision)
-		return
-	}
-	if errors.Is(err, io.ErrClosedPipe) {
-		p.log.Info("state.push.page_closed", "module", string(seam.ModulePoll), "topic", string(push.Topic), "scope", push.Scope,
-			"sequence", push.Sequence)
-		return
-	}
-	p.log.Error("state.push.failed", "module", string(seam.ModulePoll), "topic", string(push.Topic), "scope", push.Scope,
-		"sequence", push.Sequence, "cause", err.Error())
+	return oldest
 }

@@ -46,7 +46,7 @@ func (r *Router) routeDefaultBrowser(env Envelope, deps Deps, log *slog.Logger) 
 		}
 		action, lane = command.Action, seam.LaneCommand
 	}
-	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		var state seam.DefaultBrowserState
 		if action == "" {
 			state = deps.DefaultBrowser.State(ctx)

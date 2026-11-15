@@ -42,9 +42,8 @@ func validText(label, text string, max int) (string, error) {
 }
 
 func (s *Service) folded(ctx context.Context, conversationID string) ([]Record, bool, error) {
-	// Each plan has at most three lines (proposed, superseded or decided), so
-	// this read always spans the newest MaxPlansShown plans.
-	lines, more, err := s.facts.Read(ctx, conversationID, "plan", MaxPlansShown*3)
+	// Recovery snapshots are self-contained. Bound reads explicitly; never act on a missing plan.
+	lines, more, err := s.facts.Read(ctx, conversationID, "plan", 65536)
 	if err != nil {
 		return nil, false, fmt.Errorf("read plan facts for %s: %w", conversationID, err)
 	}
@@ -62,6 +61,7 @@ func (s *Service) folded(ctx context.Context, conversationID string) ([]Record, 
 			i = len(out) - 1
 		}
 		r := &out[i]
+		r.Approval = line.Approval
 		r.State, r.At = seam.PlanRecordState(line.State), line.At
 		if line.Plan != "" {
 			r.Plan = line.Plan
@@ -103,6 +103,12 @@ func (s *Service) Propose(ctx context.Context, conversationID, toolCallID, objec
 		return err
 	}
 	for _, r := range records {
+		if r.ToolCallID == toolCallID {
+			return fmt.Errorf("plan %s is already retained; use its existing decision", toolCallID)
+		}
+		if r.Approval != nil && !r.Approval.Complete && !r.Approval.Abandoned {
+			return fmt.Errorf("plan %s has unfinished approval effects; resume it before proposing another plan", r.ToolCallID)
+		}
 		if r.State == StateProposed && r.ToolCallID != toolCallID {
 			if err := s.facts.Append(ctx, conversationID, "plan", planLine{ToolCallID: r.ToolCallID, State: StateSuperseded, At: now()}); err != nil {
 				return err

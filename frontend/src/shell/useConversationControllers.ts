@@ -67,15 +67,24 @@ export function useConversationControllers(options: UseConversationControllersOp
   const { activeId, activeID, select } = tabs;
   useBackgroundTabSignals(client, controllers, activeId, mutate, options.announce);
   const rename = useConversationRename(client, refresh);
-  const archive = useConversationArchive(client, refresh, tabs.forgetTab, useCallback((id: string) => current.current[id] !== undefined, [current]));
+  const transitioning = useRef(new Set<string>());
   const onAcceptedInput = useCallback(() => {
     void refreshRef.current().catch((error) =>
       console.warn('conversation.catalog.refresh.failed', typedErrorOf(error)?.code ?? 'unavailable', 'effect: conversation list may be stale'));
   }, []);
-  const { operations, inbox, permissionTier, defaultPermissionTier } = useConversationMessaging(client, journal, activeID, ready, options.announce, undefined, onAcceptedInput);
+  const { operations, inbox, permissionTier, defaultPermissionTier } = useConversationMessaging(client, journal, activeID, ready, options.announce, undefined, onAcceptedInput, transitioning);
+  const beginLeave = useCallback((id: string) => {
+    if (transitioning.current.has(id)) throw new Error('A conversation action is already in progress.');
+    const controller = current.current[id];
+    if (controller?.draft || controller?.images.length || inbox.hasLocal(id))
+      throw new Error('This conversation has an unsent or unconfirmed message or attachment. Open it and resolve that work before archiving or deleting.');
+    transitioning.current.add(id);
+    return () => { transitioning.current.delete(id); };
+  }, [current, inbox]);
+  const archive = useConversationArchive(client, refresh, tabs.forgetTab, useCallback((id: string) => current.current[id] !== undefined, [current]), beginLeave);
   const images = useComposerImages(client, journal, activeID, ready, options.browser ?? {
     attached: false, target_id: null, generation: null, loading: false, can_go_back: false, can_go_forward: false,
-    observation: null, navigation: null, input_owner: { revision: 0, state: 'unavailable', auto_acquire: false, owner: null, previous_owner: null, resumable: false, expires_at: null, cause: '', effect_unobserved: false },
+    observation: null, navigation: null, input_owner: { revision: 0, state: 'unavailable', auto_acquire: false, owner: null, previous_owner: null, resumable: false, expires_at: null, cause: '', effect_unobserved: false, latch_durability: 'unknown', latch_durability_revision: 0 },
     tabs: [], active_tab_id: '', history: [], history_status: null, history_error: '', bookmarks: [], answers: [],
   }, options.announce);
   const openMutation = tabs.openMutation;
@@ -94,16 +103,20 @@ export function useConversationControllers(options: UseConversationControllersOp
     await openMutation(mutation, definition.display_name);
     await refresh();
   }, [client, openMutation, refresh]);
-  const resume = useCallback(async (id: string) => {
+  const resume = useCallback(async (id: string, activate?: () => boolean) => {
+    const origin = activeID.current;
+    const originAttachment = origin === null ? null : current.current[origin]?.attachment ?? null;
+    const mayActivate = activate === undefined ? true : () => activeID.current === origin
+      && origin !== null && sameAttachment(current.current[origin]?.attachment ?? null, originAttachment) && activate();
     const mutation = await client.conversationResume({ conversation_id: id });
-    await openMutation(mutation, catalog.find((row) => row.conversation_id === id)?.title || 'Conversation');
+    await openMutation(mutation, catalog.find((row) => row.conversation_id === id)?.title || 'Conversation', mayActivate);
     try {
       await refresh();
     } catch (error) {
       console.warn('conversation.catalog.refresh.failed', typedErrorOf(error)?.code ?? 'unavailable', 'effect: conversation list may be stale');
       announceRef.current?.('assertive', 'The conversation opened, but the saved conversation list could not be refreshed.');
     }
-  }, [catalog, client, openMutation, refresh]);
+  }, [activeID, catalog, client, current, openMutation, refresh]);
   const promote = useCallback(async (id = activeID.current ?? '') => {
     const coordinate = current.current[id]?.coordinate ?? catalog.find((row) => row.conversation_id === id);
     if (coordinate === undefined) return;
@@ -163,6 +176,12 @@ export function useConversationControllers(options: UseConversationControllersOp
     await run;
   }, [client, current, mutate, write]);
   const setDraft = useCallback((draft: string) => { if (activeID.current !== null) mutate(activeID.current, (item) => ({ ...item, draft })); }, [mutate]);
+  const appendDraft = useCallback((text: string): boolean => {
+    const id = activeID.current;
+    if (id === null || !current.current[id]) return false;
+    mutate(id, (item) => ({ ...item, draft: [item.draft, text].filter(Boolean).join('\n') }));
+    return true;
+  }, [activeID, current, mutate]);
   const { selectRouteModel, setConversationEffort, setConversationWindow } = useConversationModelChoiceMutations(client, current, activeID, mutate, announceRef, () => createRef.current());
   const refreshTranscript = useCallback(async (requestedID?: string) => {
     const refreshID = requestedID ?? activeID.current;
@@ -195,14 +214,15 @@ export function useConversationControllers(options: UseConversationControllersOp
     await loadBrowserConversation(targetID);
     return operations.sendBrowserAnswer(preparation);
   }, [loadBrowserConversation, operations.sendBrowserAnswer]);
-  const counts = globalCounts;
+  const counts = globalCounts.counts;
   return { client, ready, activeReady, bindings, catalog, route, workspaceTarget, ...modelCatalog,
     browserConversations: Object.values(controllers).map((item) => ({ conversationId: item.id,
       standingAgentId: item.coordinate.standing_agent_id, title: item.title, operations: item.operations,
       messages: item.messages, hydrated: item.hydrated })),
     loadBrowserConversation,
     tabs: tabsFor(controllers, catalog, tabs.tabOrder, activeId),
-    active, activeId, select, setDraft, send: inbox.send, inbox, sendBrowserAsk: operations.sendBrowserAsk, sendPreparedBrowserAnswer,
+    active, activeId, select, setDraft, appendDraft, send: inbox.send, inbox, sendBrowserAsk: operations.sendBrowserAsk, sendPreparedBrowserAnswer,
+    recoverableDrafts: Object.values(controllers).filter((item) => (item.id !== activeId || !item.attachment) && (item.draft || item.images.length > 0)),
     reconcileBrowserAnswerPrime: operations.reconcileBrowserAnswerPrime, cancel: operations.cancel,
     create, createForAgent, resume, promote, detach: tabs.closeTab, closeTab: tabs.closeTab,
     duplicate, branch, dismissBranchNotice, rename, archive, unavailableTabs: tabs.unavailableTabs, windowStateError: tabs.stateError,
@@ -219,5 +239,5 @@ export function useConversationControllers(options: UseConversationControllersOp
     modelChoiceInheritedEffort: active?.modelChoiceInheritedEffort ?? '',
     modelChoiceInheritedSource: active?.modelChoiceInheritedSource ?? 'admin',
     modelChoiceRevision: active?.modelChoiceRevision ?? 0, modelChoiceWindow: active?.modelChoiceWindow ?? '', selectRouteModel, setConversationEffort, setConversationWindow,
-    operations: activeOperations, counts, refreshTranscript };
+    operations: activeOperations, counts, workStatusError: globalCounts.error, retryWorkStatus: globalCounts.retry, refreshTranscript };
 }

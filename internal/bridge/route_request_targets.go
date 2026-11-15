@@ -18,7 +18,7 @@ func (r *Router) routeRequestTargets(env Envelope, deps Deps, log *slog.Logger) 
 		r.replyError(env, seam.CodeRouteUnavailable, "Request targets are unavailable.", log)
 		return
 	}
-	ok, rejection := deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		view, err := deps.RequestTargets.ReadRequestTargets(ctx)

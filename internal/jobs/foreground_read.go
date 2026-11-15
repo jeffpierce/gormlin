@@ -14,7 +14,7 @@ func (s *Store) ReadForeground(_ context.Context, target seam.JobTarget) (*seam.
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, err := s.load(target)
+	b, err := s.loadRetained(target)
 	if err != nil || b.Waiter == nil {
 		return nil, nil, err
 	}
@@ -22,6 +22,9 @@ func (s *Store) ReadForeground(_ context.Context, target seam.JobTarget) (*seam.
 	var delivery *seam.JobResultOutboxRecord
 	if id, ok := s.outboxByJob[target]; ok {
 		copy := *s.outbox[id]
+		delivery = &copy
+	} else if b.Delivery != nil {
+		copy := *b.Delivery
 		delivery = &copy
 	}
 	return &waiter, delivery, nil

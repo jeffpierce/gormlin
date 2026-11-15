@@ -2,6 +2,7 @@ package dag
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -18,21 +19,27 @@ var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]`)
 // The worktree lives in the data root's sibling worktree folder
 // (gitworktree.RootFor), named for run and task: outside the data root the
 // sandbox protects, and never inside the user's checkout.
-func (s *Store) provisionWorktree(ctx context.Context, run *runDoc, task *taskDoc, ordinal int) (*worktreeDoc, error) {
+func (s *Store) provisionWorktree(ctx context.Context, run *runDoc, task *taskDoc, ordinal int, actions ...*preparedAdmissionAction) (*worktreeDoc, error) {
 	if run.Workspace == nil || run.Workspace.Selection.Path == "" {
-		s.log.Info("DAG worktree isolation skipped", "module", "dag", "run_id", run.RunID, "task_id", task.ID, "cause", "run_has_no_workspace_path")
+		s.admissionLogger(ctx).Info("DAG worktree isolation skipped", "module", "dag", "run_id", run.RunID, "task_id", task.ID, "cause", "run_has_no_workspace_path")
 		return nil, nil
 	}
 	if run.Isolation == "" {
-		base, found, err := gitworktree.Inspect(ctx, s.log, run.Workspace.Selection.Path)
+		base, found, err := gitworktree.Inspect(ctx, s.admissionLogger(ctx), run.Workspace.Selection.Path)
 		if err != nil {
+			var failure seam.TypedError
+			if errors.As(err, &failure) {
+				s.admissionLogger(ctx).Warn("DAG worktree discovery failed", "module", "dag", "run_id", run.RunID, "task_id", task.ID,
+					"cause", failure.UnderlyingCause.Type, "detail", failure.UnderlyingCause.Message,
+					"effect", "worker not started; discovery will be retried")
+			}
 			return nil, err
 		}
 		mode := "none"
 		if found {
 			mode = "worktree"
 		}
-		if err = s.mutate(run.RunID, func(r *runDoc) error {
+		if err = s.admissionMutate(ctx, run.RunID, func(r *runDoc) error {
 			if r.Isolation != "" {
 				return errNoChange
 			}
@@ -49,7 +56,7 @@ func (s *Store) provisionWorktree(ctx context.Context, run *runDoc, task *taskDo
 		if found {
 			run.WorktreeBase = &base
 		}
-		s.log.Info("DAG worktree isolation decided", "module", "dag", "receipt", true, "run_id", run.RunID, "isolation", mode,
+		s.admissionLogger(ctx).Info("DAG worktree isolation decided", "module", "dag", "receipt", true, "run_id", run.RunID, "isolation", mode,
 			"workspace", run.Workspace.Selection.Path, "base_ref", base.Ref, "base_commit", base.Commit)
 	}
 	if run.Isolation != "worktree" || run.WorktreeBase == nil {
@@ -62,11 +69,17 @@ func (s *Store) provisionWorktree(ctx context.Context, run *runDoc, task *taskDo
 	name := fmt.Sprintf("%s-%.8s-a%d", unsafeName.ReplaceAllString(task.Key, "_"), task.ID, ordinal)
 	path := filepath.Join(root, string(run.RunID), name)
 	branch := fmt.Sprintf("gormlin/%s/%s", run.RunID, name)
-	wt, err := gitworktree.Create(ctx, s.log, *run.WorktreeBase, path, branch)
+	if len(actions) > 0 && actions[0] != nil {
+		base := run.WorktreeBase
+		if err := actions[0].beginWorktree(base.Repo, base.Ref, base.Commit, path, branch); err != nil {
+			return nil, err
+		}
+	}
+	wt, err := gitworktree.Create(ctx, s.admissionLogger(ctx), *run.WorktreeBase, path, branch)
 	if err != nil {
 		return nil, err
 	}
-	s.log.Info("DAG worktree created", "module", "dag", "receipt", true, "run_id", run.RunID, "task_id", task.ID, "attempt_ordinal", ordinal,
+	s.admissionLogger(ctx).Info("DAG worktree created", "module", "dag", "receipt", true, "run_id", run.RunID, "task_id", task.ID, "attempt_ordinal", ordinal,
 		"branch", wt.Branch, "path", wt.Path, "path_length", gitworktree.PathLength(wt.Path), "worktrees_root", root, "base_commit", run.WorktreeBase.Commit)
 	return &worktreeDoc{Path: wt.Path, Branch: wt.Branch, State: "active"}, nil
 }
@@ -77,13 +90,13 @@ func (s *Store) discardWorktree(ctx context.Context, run *runDoc, wt *worktreeDo
 	if wt == nil {
 		return
 	}
-	err := gitworktree.Discard(ctx, s.log, run.WorktreeBase.Repo, wt.Path, wt.Branch, run.WorktreeBase.Commit)
+	err := gitworktree.Discard(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, wt.Path, wt.Branch, run.WorktreeBase.Commit)
 	if err != nil {
-		s.log.Warn("DAG worktree discard failed after failed admission", "module", "dag", "run_id", run.RunID, "branch", wt.Branch, "path", wt.Path,
-			"admission_cause", cause.Error(), "discard_error", err, "effect", "worktree and branch left on disk")
+		s.admissionLogger(ctx).Warn("DAG worktree discard failed after failed admission", "module", "dag", "run_id", run.RunID, "branch", wt.Branch, "path", wt.Path,
+			"admission_cause", cause.Error(), "discard_error", err, "effect", "worktree cleanup incomplete or unconfirmed; inspect the original path and branch")
 		return
 	}
-	s.log.Info("DAG worktree discarded after failed admission", "module", "dag", "run_id", run.RunID, "branch", wt.Branch, "path", wt.Path,
+	s.admissionLogger(ctx).Info("DAG worktree discarded after failed admission", "module", "dag", "run_id", run.RunID, "branch", wt.Branch, "path", wt.Path,
 		"admission_cause", cause.Error(), "receipt", true)
 }
 
@@ -91,8 +104,11 @@ func (s *Store) discardWorktree(ctx context.Context, run *runDoc, wt *worktreeDo
 func (s *Store) WorktreeOf(runID, taskID, attemptID seam.OpaqueID) (*seam.WorktreeOrigin, error) {
 	var out *seam.WorktreeOrigin
 	err := s.read(runID, func(r *runDoc) error {
-		_, a := r.attempt(attemptID)
-		if a == nil || a.Worktree == nil {
+		t, a := r.attempt(attemptID)
+		if t == nil || a == nil || t.ID != taskID || t.Current != attemptID || r.StopRequested || a.CancelRequested {
+			return invalid("worktree_owner_changed", "The requested task no longer owns a current unstopped worktree attempt.")
+		}
+		if a.Worktree == nil {
 			return nil
 		}
 		if r.WorktreeBase == nil {

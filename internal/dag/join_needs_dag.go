@@ -17,7 +17,7 @@ func (s *Store) joinChildResultIDs(_ context.Context, producer seam.WorkProducer
 
 // joinOriginHasInvocation: whether the work origin ever accepted an invocation.
 func (s *Store) joinOriginHasInvocation(_ context.Context, origin seam.OpaqueID) (bool, error) {
-	return s.conversations.WorkOriginHasInvocation(origin), nil
+	return s.conversations.WorkInvocationPresence(origin)
 }
 
 // joinLatestPlanCommand: the command id of the origin's newest execution plan.
@@ -29,6 +29,9 @@ func (s *Store) joinLatestPlanCommand(_ context.Context, origin seam.OpaqueID) (
 // joinDecisionRecorded: whether a dispatch decision with this command id exists
 // for the origin.
 func (s *Store) joinDecisionRecorded(_ context.Context, origin seam.OpaqueID, command string) (bool, error) {
+	if _, err := s.conversations.WorkInvocationPresence(origin); err != nil {
+		return false, err
+	}
 	return s.conversations.WorkDecisionRecorded(origin, command), nil
 }
 

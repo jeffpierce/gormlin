@@ -30,8 +30,8 @@ func indexRunWireAt(run indexRun, offset int) seam.PalaceIndexRun {
 	}
 	return seam.PalaceIndexRun{RunID: run.RunID, Database: run.Database, Revision: run.Revision, Attempt: run.Attempt, State: seam.PalaceIndexState(run.State),
 		Mode: seam.PalaceIndexMode(run.Mode), Archive: seam.PalaceArchive(run.Archive), Profile: run.Profile, CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt,
-		Total: run.Total, Pending: run.Pending, Succeeded: run.Succeeded, Failed: run.Failed, Stale: run.Stale,
-		CurrentMemoryID: run.CurrentMemoryID, LastError: run.LastError, IssueTotal: len(issues), IssueOffset: offset, Issues: out}
+		Total: run.Total, Pending: run.Pending, Succeeded: run.Succeeded, Failed: run.Failed, Stale: run.Stale, Deleted: run.Deleted,
+		Preparing: run.PreparationOnly, CurrentMemoryID: run.CurrentMemoryID, LastError: run.LastError, IssueTotal: len(issues), IssueOffset: offset, Issues: out}
 }
 
 func (s *IndexService) ReadIndex(ctx context.Context, in seam.PalaceIndexQuery) (seam.PalaceIndexStatus, error) {
@@ -43,6 +43,9 @@ func (s *IndexService) ReadIndex(ctx context.Context, in seam.PalaceIndexQuery) 
 	}
 	if s == nil || s.store == nil {
 		return seam.PalaceIndexStatus{}, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The Palace index service is unavailable.", "store_unavailable")
+	}
+	if preparing, ok := s.preparationStatus(in.Database, in.RunID); ok {
+		return seam.PalaceIndexStatus{Database: in.Database, Run: &preparing}, nil
 	}
 	s.store.mu.Lock()
 	defer s.store.mu.Unlock()
@@ -115,6 +118,12 @@ func latestRunIDs(runs map[string]indexRun) []string {
 }
 
 func (s *IndexService) reconcileMissingOwnerLocked(database string, engine *snapshotData, run indexRun) (indexRun, error) {
+	if run.State == indexStateInterrupted {
+		if failure := s.runtimeFailure(database, run.RunID); failure != "" {
+			run.LastError = failure
+		}
+		return run, nil
+	}
 	if !stateIsLive(run.State) || s.hasActiveRun(database, run.RunID) {
 		return run, nil
 	}
@@ -124,13 +133,16 @@ func (s *IndexService) reconcileMissingOwnerLocked(database string, engine *snap
 	}
 	candidate := cloneSnapshot(engine)
 	current := candidate.IndexRuns[run.RunID]
-	current.State, current.UpdatedAt, current.LastError = indexStateInterrupted, indexNow(), runtimeFailure
+	markIndexOwnerLost(&current)
+	if current.State == indexStateInterrupted {
+		current.LastError = runtimeFailure
+	}
 	current.CurrentMemoryID = 0
 	current.Revision++
 	candidate.IndexRuns[run.RunID] = current
 	s.store.engines[database] = candidate
 	if err := s.store.saveSnapshotLocked(database); err != nil {
-		s.store.engines[database] = engine
+		delete(s.store.engines, database)
 		s.markUnresolvedDatabase(database)
 		s.store.semanticDiagnostic("error", "palace index maintenance", "module", "palace", "receipt", true, "action", "index", "run_id", run.RunID, "database", database, "outcome", "owner_loss_reconcile_failed", "cause", "snapshot_save_failed")
 		return run, indexError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryReconcileFirst, "The index run owner-loss state could not be persisted.", "snapshot_save_failed")

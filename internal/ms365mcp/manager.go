@@ -34,6 +34,7 @@ type Manager struct {
 	account   string
 	cause     string
 	cancelIn  context.CancelFunc // non-nil while a sign-in helper runs
+	signInID  uint64             // exact attempt allowed to publish completion
 	envSource func() string
 	op        string
 }
@@ -186,6 +187,9 @@ func (m *Manager) snapshotLocked() seam.MS365Status {
 	if installed && m.settings.configured() {
 		if cfg, err := m.layout.ServerConfig(m.settings); err == nil {
 			status.Server = cfg
+		} else {
+			status.State, status.Cause = "error", err.Error()
+			m.log.Warn("ms365 server prerequisites refused", "module", "mcp.ms365", "cause", status.Cause, "effect", "server_config_unavailable")
 		}
 	}
 	return status

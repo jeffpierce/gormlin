@@ -55,8 +55,8 @@ func NewStore(l *homes.Homes, log *slog.Logger) *Store {
 	}
 	usageLog := l.Usage
 	s := &Store{usageLog: usageLog, log: log, attempts: newBook()}
-	lines := s.attempts.replay(usageLog)
-	s.seedBudget()
+	lines, coverage := s.attempts.replay(usageLog)
+	s.seedBudget(coverage)
 	log.Info("usage: log loaded", "module", "usage", "path", "usage", "requests", lines)
 	return s
 }
@@ -66,18 +66,39 @@ func (s *Store) BeginAttempt(ctx context.Context, a seam.UsageAttribution) error
 }
 
 func (s *Store) beginAttempt(ctx context.Context, a seam.UsageAttribution, preparation *seam.PolicyParkPreparation) error {
+	a = cloneUsageData(a)
+	preparation = cloneUsageData(preparation)
 	if a.AttemptID == "" || a.OperationID == "" || a.SelectedBinding.AccountID == "" || a.AdmittedAt.IsZero() {
 		return errors.New("usage attribution identity incomplete")
 	}
 	if a.Metadata.VendorID == "" || a.Metadata.BillingLaneID == "" || a.Metadata.IntendedClass == "" {
 		return errors.New("usage requires exact accepted vendor and billing intent")
 	}
-	moneyObservation, err := s.preflightMoneyAdmission(ctx, a, preparation)
-	if err != nil {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		moneyObservation, err := s.preflightMoneyAdmission(ctx, a, preparation)
+		if err != nil {
+			return err
+		}
+		s.opMu.Lock()
+		err = s.admitCapturedAttempt(ctx, a, preparation, moneyObservation)
+		s.opMu.Unlock()
+		if !errors.Is(err, errMoneyAdmissionChanged) {
+			return err
+		}
+		// Relevant evidence, rules or authorization changed while pricing.
+		// Recapture without holding the writer; no grant/slot was consumed.
+	}
+}
+
+// admitCapturedAttempt runs under opMu. Prepare qualifies but does not consume
+// consent; Finalize is reached only after money evidence requalification.
+func (s *Store) admitCapturedAttempt(ctx context.Context, a seam.UsageAttribution, preparation *seam.PolicyParkPreparation, moneyObservation *moneyAdmissionObservation) error {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
 	if s.dispatchGuard != nil {
 		if err := s.dispatchGuard(ctx, a.OperationID); err != nil {
 			return err
@@ -133,8 +154,11 @@ func (s *Store) beginAttempt(ctx context.Context, a seam.UsageAttribution, prepa
 		v.Reason = admissionReason
 	}
 	st := attemptState{view: v, reserved: !held && (decision.Outcome == policyAllowed || decision.Outcome == policyUnavailable)}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if preparation != nil && s.policyAdmission != nil {
-		if err := s.policyAdmission.Finalize(ctx, v, *preparation); err != nil {
+		if err := s.finalizePolicyAdmission(ctx, v, *preparation); err != nil {
 			return err
 		}
 	} else if held && preparation != nil {

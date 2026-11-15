@@ -40,11 +40,13 @@ type Store struct {
 	modelAgentPreferenceReader seam.ConversationAgentPreferenceReader
 	activityReader             seam.AgentActivityReader
 	commandJobActivity         seam.CommandJobActivityReader
+	workerRosterProducer       func(context.Context, context.Context, seam.WorkProducerIdentity) (*WorkProducer, error)
 	inboxSourcePolicy          InboxSourcePolicy
 	currentEndpoint            *seam.SurfaceEndpoint
 	globalWorkMu               sync.Mutex
 	globalWorkJobReasons       string
 	globalWorkDiagnostic       string
+	globalWorkFailures         map[string]string
 	transcriptFiles            *TranscriptFiles
 	browserLibrary             *browserlibrary.Store
 	admissionSweepDone         atomic.Bool
@@ -114,8 +116,12 @@ func (s *Store) EnableTranscriptFiles(absRoot string) error {
 	if err != nil {
 		return err
 	}
-	if err := registerTranscriptFiles(s.homes, files); err != nil {
+	files, reused, err := installTranscriptFiles(s.homes, files)
+	if err != nil {
 		return err
+	}
+	if reused {
+		refreshTranscriptFiles(files)
 	}
 	s.transcriptFiles = files
 	return s.rebuildCommittedRollovers(context.Background(), files)

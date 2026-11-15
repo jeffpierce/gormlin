@@ -2,6 +2,7 @@ package message
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -30,7 +31,14 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 	a.mu.Lock()
 	op.cancelFunc = cancel
 	op.cancelCauseFunc = cancelCause
+	cancelled, cause := op.cancelRequested, op.cancellationCause
 	a.mu.Unlock()
+	if cancelled {
+		cancelCause(cause)
+		if a.recordCancelledBeforeStart(job, op, timing, log) {
+			return
+		}
+	}
 	defer cancel()
 	dispatchCtx = a.captureSkillContext(dispatchCtx, job)
 	if job.op.goalCaptureErr != nil {
@@ -127,6 +135,7 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 	a.mu.Unlock()
 	dispatchStartedAt := time.Now().UTC()
 	timing.DispatchStartedAt = &dispatchStartedAt
+	job.dispatchStartedAt = timing.DispatchStartedAt
 	log.Info("message: dispatch starting", "decision_point", "route_selection",
 		"account_id", binding.AccountID, "route_instance_id", binding.RouteInstanceID)
 	if a.journal != nil {
@@ -177,8 +186,6 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 			"terminal_written", false, "inbox_settled", false)
 		return
 	}
-	outcome = a.recordUnavailableModel(dispatchCtx, op.operationID, job.routeModel, outcome)
-	a.recordAcceptedModel(dispatchCtx, op.operationID, job.routeModel, outcome)
 
 	a.finishProviderDispatch(dispatchCtx, job, wrapped, handle, outcome, responseParts, dispatchErr, timing)
 }
@@ -233,6 +240,14 @@ func (a *Authority) finishProviderDispatch(dispatchCtx context.Context, job *dis
 	if terminalOutcome == seam.OutcomeFailed && phase == seam.PhaseValidation &&
 		outcome.Started != nil && !*outcome.Started && !job.possibleProviderEffect {
 		typedErr = preflightDispatchFailure(dispatchErr, cause)
+	}
+	if terminalOutcome == seam.OutcomeFailed && phase == seam.PhaseValidation && isUnqualifiedSummaryBudget(dispatchErr) {
+		// Prior summary attempts may have had paid effects, but this refusal
+		// is a host validation result rather than a lost provider stream.
+		var held seam.TypedError
+		if errors.As(dispatchErr, &held) {
+			typedErr = held
+		}
 	}
 	var actualPtr *seam.BindingCoordinate = &actual
 	if outcome.Started != nil && !*outcome.Started && !job.possibleProviderEffect {

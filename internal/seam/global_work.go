@@ -8,9 +8,8 @@ import (
 // SchemaGlobalWork is the page's query for the host's active work.
 const SchemaGlobalWork = "gormlin.global-work.query.v1"
 
-// GlobalWorkCounts is an authoritative host snapshot of active work. Errors
-// stay absent until a bounded live error definition exists; historical rows
-// are never presented as current failures.
+// GlobalWorkCounts is a bounded host snapshot of active work. Issues identify
+// unavailable dependencies; the counts are only the successfully observed subset.
 type GlobalWorkCounts struct {
 	Running      int       `json:"running"`
 	Holds        int       `json:"holds"`
@@ -20,7 +19,15 @@ type GlobalWorkCounts struct {
 	Completeness string    `json:"completeness"`
 	// Operations contains only currently qualified conversation work. Retained
 	// unresolved rows and command jobs are not cancellable conversation owners.
-	Operations []ActiveWorkItem `json:"operations"`
+	Operations []ActiveWorkItem  `json:"operations"`
+	Issues     []GlobalWorkIssue `json:"issues,omitempty"`
+}
+
+// GlobalWorkIssue names one unavailable current-work observation source.
+type GlobalWorkIssue struct {
+	Reader  string   `json:"reader"`
+	AgentID OpaqueID `json:"agent_id,omitempty"`
+	Cause   string   `json:"cause"`
 }
 
 type GlobalWorkReader interface {

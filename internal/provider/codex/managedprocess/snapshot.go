@@ -22,5 +22,10 @@ func (l *Launcher) Snapshot() (*Launcher, error) {
 	if err != nil {
 		return nil, err
 	}
-	return New(Options{Binary: path, BaseEnv: l.env, ClientVersion: l.version, Logger: l.log})
+	fixed, err := New(Options{Binary: path, BaseEnv: l.env, ClientVersion: l.version, Logger: l.log, GuardLogPath: l.guardLogPath})
+	if err != nil {
+		return nil, err
+	}
+	fixed.versionOwner = l.ensureVersionOwner()
+	return fixed, nil
 }

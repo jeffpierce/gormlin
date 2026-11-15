@@ -2,8 +2,8 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: GlobalWorkCounts).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { ActiveWorkItem, ActiveWorkState, ProviderRouteWait, ProviderWaitReason } from './common.gen';
-export type { ActiveWorkItem, ActiveWorkState, ProviderRouteWait, ProviderWaitReason };
+import type { ActiveWorkItem, ActiveWorkState, GlobalWorkIssue, ProviderRouteWait, ProviderWaitReason } from './common.gen';
+export type { ActiveWorkItem, ActiveWorkState, GlobalWorkIssue, ProviderRouteWait, ProviderWaitReason };
 
 export const SchemaGlobalWork = "gormlin.global-work.query.v1";
 
@@ -15,4 +15,5 @@ export interface GlobalWorkCounts {
   readonly scope: string;
   readonly completeness: string;
   readonly operations: readonly ActiveWorkItem[];
+  readonly issues?: readonly GlobalWorkIssue[];
 }

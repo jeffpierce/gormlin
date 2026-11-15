@@ -30,7 +30,7 @@ func LandWithCoAuthors(ctx context.Context, proposal Proposal, coAuthors []strin
 	if err = proposal.singleRepository(); err != nil {
 		return receipt, err
 	}
-	return landWithCheckAttributed(ctx, proposal, proposal.Snapshot.CheckCurrent, coAuthors, record)
+	return landWithCheckAttributed(ctx, proposal, proposal.checkWorktreeCurrent, coAuthors, record)
 }
 
 func landWithCheckAttributed(ctx context.Context, proposal Proposal, check func(context.Context) error, coAuthors []string, record func(LandingReceipt) error) (receipt LandingReceipt, err error) {

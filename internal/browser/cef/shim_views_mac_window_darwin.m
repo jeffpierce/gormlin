@@ -87,6 +87,7 @@ static int CEF_CALLBACK with_standard_window_buttons(
     cef_window_delegate_t* self, cef_window_t* window) {
   (void)self;
   (void)window;
+  if (window) window->base.base.base.release(&window->base.base.base);
   return 1;
 }
 
@@ -96,6 +97,8 @@ static NSWindow* native_window(cef_window_t* window) {
   return view != nil ? [view window] : nil;
 }
 
+/* shim_views.c intercepts on_window_created and invokes this hook with a
+ * borrowed window. Only that outer engine callback consumes its transfer. */
 static void CEF_CALLBACK window_created(cef_window_delegate_t* self,
                                          cef_window_t* window) {
   (void)self;
@@ -130,6 +133,7 @@ static void CEF_CALLBACK fullscreen_transition(
             window->is_fullscreen(window),
         native != nil &&
             ([native styleMask] & NSWindowStyleMaskFullScreen) != 0);
+  if (window) window->base.base.base.release(&window->base.base.base);
 }
 
 void shim_mac_live_resize_window_destroyed(void) {

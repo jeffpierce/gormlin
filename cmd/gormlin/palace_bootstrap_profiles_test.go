@@ -10,9 +10,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A saved palace.profiles list the Palace catalog refuses (config admits ':' in a
-// database name, the catalog does not) leaves the catalog without a registry.
-// Binding a projection over it made every configuration read in the process fail.
+// Historically admitted invalid desired profiles remain visible for repair.
+// Even an uninitialized native catalog stays bound for a correcting live save.
 func TestUnimportableProfileListLeavesConfigurationReadable(t *testing.T) {
 	ctx := context.Background()
 	log := slog.New(slog.DiscardHandler)
@@ -34,15 +33,18 @@ func TestUnimportableProfileListLeavesConfigurationReadable(t *testing.T) {
 			authority := config.NewAuthority(cfg, log)
 			wiring := composePalaceBootstrap(store, authority, log)
 			defer wiring.close()
-			if bound := wiring.releaseProfiles != nil; bound != row.bound || wiring.profilesWired != row.bound {
+			if bound := wiring.releaseProfiles != nil; !bound || wiring.profilesWired != row.bound {
 				t.Fatalf("bound = %v, profiles wired = %v, want %v", bound, wiring.profilesWired, row.bound)
 			}
 			snapshot, err := authority.Read(ctx)
 			if err != nil {
 				t.Fatalf("configuration read failed: %v", err)
 			}
-			if len(snapshot.Config.PalaceProfiles) != 1 || snapshot.Config.PalaceProfiles[0].Databases[0] != row.databases[0] {
-				t.Fatalf("profiles = %+v, want the one saved profile", snapshot.Config.PalaceProfiles)
+			if desired := snapshot.PalaceProfileStatus.Desired; len(desired) != 1 || desired[0].Databases[0] != row.databases[0] {
+				t.Fatalf("desired profiles = %+v, want the saved profile", desired)
+			}
+			if !row.bound && (len(snapshot.Config.PalaceProfiles) != 0 || snapshot.PalaceProfileStatus.NativeState != "unavailable") {
+				t.Fatal("invalid desired profiles were exposed as native effective routing")
 			}
 		})
 	}

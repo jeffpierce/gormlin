@@ -42,7 +42,7 @@ func validateWorkFrameOwner(_ context.Context, workOriginID seam.OpaqueID, frame
 // beforeInsert runs only for a new frame. Frames live in the one frame store
 // (frame_store.go); the durable transcript is written by the transcript owner.
 // Attached surfaces read new frames by sequence past their watermark.
-func appendCanonicalFrame(_ context.Context, frame seam.ConversationFrame, beforeInsert func() error, _ ...*TranscriptFiles) (seam.ConversationFrame, error) {
+func appendCanonicalFrame(ctx context.Context, frame seam.ConversationFrame, beforeInsert func() error, _ ...*TranscriptFiles) (seam.ConversationFrame, error) {
 	if err := validateCanonicalFrame(frame); err != nil {
 		return frame, err
 	}
@@ -54,7 +54,7 @@ func appendCanonicalFrame(_ context.Context, frame seam.ConversationFrame, befor
 			return frame, err
 		}
 	}
-	stored, err := storeJournalFrame(frame)
+	stored, err := storeJournalFrameContext(ctx, frame)
 	if err != nil {
 		if existing, replay := journalFrameFor(frame.OperationID, frame.EventKey); replay {
 			return existing, nil

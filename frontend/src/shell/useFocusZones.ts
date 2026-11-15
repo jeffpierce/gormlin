@@ -4,6 +4,42 @@ export type FocusZone = 'topbar' | 'chat' | 'stage';
 
 export const FOCUS_ZONES: readonly FocusZone[] = ['topbar', 'chat', 'stage'];
 
+export type FocusZoneSnapshot = {
+  readonly zone: FocusZone | null;
+  readonly source: 'focus' | 'keyboard' | 'pointer' | 'request';
+  readonly revision: number;
+};
+
+const focusZoneSubscribers = new Set<(snapshot: FocusZoneSnapshot | null) => void>();
+let focusZoneSnapshot: FocusZoneSnapshot | null = null;
+let focusZoneRevision = 0;
+
+function publishFocusZone(zone: FocusZone | null, source: FocusZoneSnapshot['source']): number {
+  const revision = ++focusZoneRevision;
+  focusZoneSnapshot = { zone, source, revision };
+  for (const listener of focusZoneSubscribers) listener(focusZoneSnapshot);
+  return revision;
+}
+
+export function getFocusZoneSnapshot(): FocusZoneSnapshot | null {
+  return focusZoneSnapshot;
+}
+
+export function subscribeFocusZoneSnapshot(listener: (snapshot: FocusZoneSnapshot | null) => void): () => void {
+  focusZoneSubscribers.add(listener);
+  listener(focusZoneSnapshot);
+  return () => focusZoneSubscribers.delete(listener);
+}
+
+function clearFocusZoneRequest(revision?: number): void {
+  if (focusZoneSnapshot?.source !== 'request' || (revision !== undefined && focusZoneSnapshot.revision !== revision)) return;
+  publishFocusZone(null, 'focus');
+}
+
+export function clearFocusZoneIntent(): void {
+  clearFocusZoneRequest();
+}
+
 const nativeFocusExitEvent = 'gormlin:native-browser-focus-exit';
 type NativeFocusExit = { backward: boolean };
 /** Called only by the shell consumer of a current, forwarded host receipt. */
@@ -27,8 +63,9 @@ export interface UseFocusZonesOptions {
 
 export interface UseFocusZonesResult {
   activeZone: FocusZone;
-  focusZone: (zone: FocusZone) => boolean;
+  focusZone: (zone: FocusZone, expectedIntentRevision?: number) => boolean;
   focusNextZone: (backward?: boolean) => boolean;
+  requestFocusZoneIntent: (zone: FocusZone) => number;
 }
 
 function isFocusZone(value: string): value is FocusZone {
@@ -62,6 +99,12 @@ function belongsToZone(target: HTMLElement, zone: FocusZone): boolean {
   return root !== null && target.closest('[data-focus-zone]') === root;
 }
 
+function focusZoneForTarget(target: EventTarget | null): FocusZone | null {
+  if (!(target instanceof Element)) return null;
+  const zone = target.closest<HTMLElement>('[data-focus-zone]')?.dataset.focusZone ?? '';
+  return isFocusZone(zone) ? zone : null;
+}
+
 function focusRemembered(target: HTMLElement | null): boolean {
   if (target === null || !isVisible(target)) return false;
   target.focus({ preventScroll: true });
@@ -85,6 +128,22 @@ export function useFocusZones(
   const revealRef = useRef(options.revealZone);
   revealRef.current = options.revealZone;
   const pendingFocus = useRef<number>();
+  const pendingIntentRevision = useRef<number>();
+
+  const cancelPendingFocus = useCallback((): void => {
+    if (pendingFocus.current !== undefined) cancelAnimationFrame(pendingFocus.current);
+    pendingFocus.current = undefined;
+    if (pendingIntentRevision.current !== undefined) clearFocusZoneRequest(pendingIntentRevision.current);
+    pendingIntentRevision.current = undefined;
+  }, []);
+
+  const requestFocusZoneIntent = useCallback((zone: FocusZone): number => {
+    if (!isFocusZone(zone)) return -1;
+    cancelPendingFocus();
+    const revision = publishFocusZone(zone, 'request');
+    pendingIntentRevision.current = revision;
+    return revision;
+  }, [cancelPendingFocus]);
 
   const setActive = useCallback((zone: FocusZone): void => {
     activeZoneRef.current = zone;
@@ -97,25 +156,57 @@ export function useFocusZones(
     }
   }, []);
 
-  const focusZone = useCallback((zone: FocusZone): boolean => {
+  const focusZone = useCallback((zone: FocusZone, expectedIntentRevision?: number): boolean => {
     if (!isFocusZone(zone)) return false;
+    if (expectedIntentRevision !== undefined) {
+      const current = focusZoneSnapshot;
+      if (current?.source === 'focus' && current.zone === zone) {
+        if (pendingIntentRevision.current === expectedIntentRevision) pendingIntentRevision.current = undefined;
+        return true;
+      }
+      if (current?.source !== 'request' || current.revision !== expectedIntentRevision) {
+        if (pendingIntentRevision.current === expectedIntentRevision) pendingIntentRevision.current = undefined;
+        return false;
+      }
+    }
     const restore = (): boolean => {
       const remembered = memory.current[zone];
       const target = remembered && belongsToZone(remembered, zone) && isVisible(remembered)
         ? remembered : entry(zone);
       if (!focusRemembered(target)) return false;
+      publishFocusZone(zone, 'focus');
       setActive(zone);
       memory.current[zone] = target!;
       announceRef.current?.(`Focus zone changed — ${zone}.`);
       return true;
     };
-    if (pendingFocus.current !== undefined) cancelAnimationFrame(pendingFocus.current);
-    if (restore()) return true;
-    if (!revealRef.current) return false;
+    requestFocusZoneIntent(zone);
+    if (restore()) { pendingIntentRevision.current = undefined; return true; }
+    if (!revealRef.current) {
+      cancelPendingFocus();
+      return false;
+    }
     revealRef.current(zone);
-    pendingFocus.current = requestAnimationFrame(() => { pendingFocus.current = undefined; restore(); });
+    const revision = pendingIntentRevision.current;
+    pendingFocus.current = requestAnimationFrame(() => {
+      pendingFocus.current = undefined;
+      const current = focusZoneSnapshot;
+      if (current?.source === 'focus' && current.zone === zone) {
+        pendingIntentRevision.current = undefined;
+        return;
+      }
+      if (current?.source !== 'request' || current.revision !== revision) {
+        if (pendingIntentRevision.current === revision) pendingIntentRevision.current = undefined;
+        return;
+      }
+      if (restore()) pendingIntentRevision.current = undefined;
+      else {
+        clearFocusZoneRequest(revision);
+        if (pendingIntentRevision.current === revision) pendingIntentRevision.current = undefined;
+      }
+    });
     return true;
-  }, [setActive]);
+  }, [cancelPendingFocus, requestFocusZoneIntent, setActive]);
 
   const focusNextZone = useCallback((backward = false): boolean => {
     const current = FOCUS_ZONES.indexOf(activeZoneRef.current);
@@ -146,19 +237,41 @@ export function useFocusZones(
   useEffect(() => {
     if (typeof document === 'undefined') return undefined;
     const rememberFocus = (event: FocusEvent): void => {
+      cancelPendingFocus();
       const focused = event.target;
-      if (!(focused instanceof HTMLElement)) return;
+      if (!(focused instanceof HTMLElement)) { publishFocusZone(null, 'focus'); return; }
       for (const zone of FOCUS_ZONES) {
         if (belongsToZone(focused, zone) && isVisible(focused)) {
+          publishFocusZone(zone, 'focus');
           memory.current[zone] = focused;
           setActive(zone);
           return;
         }
       }
+      publishFocusZone(null, 'focus');
+    };
+    const rememberInput = (event: Event): void => {
+      cancelPendingFocus();
+      const targetZone = focusZoneForTarget(event.target);
+      const activeZone = focusZoneForTarget(document.activeElement);
+      const previousZone = focusZoneSnapshot?.source === 'request' ? null : focusZoneSnapshot?.zone ?? null;
+      publishFocusZone(targetZone ?? activeZone ?? previousZone, event.type === 'pointerdown' ? 'pointer' : 'keyboard');
+    };
+    const clearFocus = (): void => {
+      cancelPendingFocus();
+      publishFocusZone(null, 'focus');
     };
     document.addEventListener('focusin', rememberFocus);
-    return () => document.removeEventListener('focusin', rememberFocus);
-  }, [setActive]);
+    document.addEventListener('pointerdown', rememberInput, true);
+    document.addEventListener('keydown', rememberInput, true);
+    window.addEventListener('blur', clearFocus);
+    return () => {
+      document.removeEventListener('focusin', rememberFocus);
+      document.removeEventListener('pointerdown', rememberInput, true);
+      document.removeEventListener('keydown', rememberInput, true);
+      window.removeEventListener('blur', clearFocus);
+    };
+  }, [cancelPendingFocus, setActive]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return undefined;
@@ -176,13 +289,11 @@ export function useFocusZones(
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [focusNextZone]);
 
-  useEffect(() => () => {
-    if (pendingFocus.current !== undefined) cancelAnimationFrame(pendingFocus.current);
-  }, []);
+  useEffect(() => () => cancelPendingFocus(), [cancelPendingFocus]);
 
   useEffect(() => {
     setActive(activeZone);
   }, [activeZone, setActive]);
 
-  return { activeZone, focusZone, focusNextZone };
+  return { activeZone, focusZone, focusNextZone, requestFocusZoneIntent };
 }

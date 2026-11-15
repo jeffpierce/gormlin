@@ -50,7 +50,7 @@ func (s *CapturedAuthSession) Do(ctx context.Context, method string, params, out
 	}
 	if cause := contextErr(ctx); cause != "" {
 		if s.conn.opts.SharedParticipants && s.state.Load() == authStateReady {
-			return authError("request_canceled")
+			return &CapturedAuthError{Cause: "request_canceled", requestErr: ctx.Err()}
 		}
 		_ = s.fail(cause)
 		return s.stateError(cause)
@@ -66,7 +66,8 @@ func (s *CapturedAuthSession) Do(ctx context.Context, method string, params, out
 	if err := s.conn.Do(ctx, method, params, out); err != nil {
 		code := rpcCode(err)
 		logRequestRejection(s.conn.PID(), method, err)
-		if contextErr(ctx) == "" {
+		requestCanceled := errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+		if !requestCanceled {
 			if cause, ok := interruptRPCCause(method, err); ok {
 				if s.state.Load() != authStateReady {
 					return s.stateError("auth_invalidated")
@@ -82,15 +83,28 @@ func (s *CapturedAuthSession) Do(ctx context.Context, method string, params, out
 			if s.conn.transportFailed() || s.connectionState() != "" {
 				return s.fail("closed")
 			}
-			cause := "request_rejected"
+			cause := "request_protocol_failure"
+			var refusal rpcError
+			if errors.As(err, &refusal) {
+				cause = "request_rejected"
+			}
+			if errors.Is(err, errRequestCapacity) {
+				cause = "request_capacity_unavailable"
+			}
 			if method == MethodThreadCompactStart && (code == -32600 || code == -32601 || code == -32602) {
 				cause = "context_compaction_request_rejected"
 			}
-			if ctx.Err() != nil {
+			if requestCanceled {
 				cause = "request_canceled"
 			}
 			logAuthRPC(s.conn.PID(), method, before, AuthStateReady, cause, rpcStatus(code))
 			rejection := &CapturedAuthError{Cause: cause, Code: code}
+			if requestCanceled {
+				rejection.requestErr = context.Canceled
+				if errors.Is(err, context.DeadlineExceeded) {
+					rejection.requestErr = context.DeadlineExceeded
+				}
+			}
 			if method == MethodTurnStart {
 				rejection.CauseChain = turnStartRejectionDetail(err)
 			}
@@ -209,77 +223,6 @@ func validateCapturedToken(token string) string {
 		return "token_shape"
 	}
 	return ""
-}
-
-func (e *CapturedAuthError) As(target any) bool {
-	view, ok := target.(*seam.TypedError)
-	if !ok || e == nil {
-		return false
-	}
-	*view = e.typed()
-	return true
-}
-
-func (e *CapturedAuthError) typed() seam.TypedError {
-	cause, code := "auth_failed", int64(0)
-	if e != nil {
-		cause, code = e.Cause, e.Code
-	}
-	if !validAuthCause(cause) {
-		cause = "auth_failed"
-	}
-	typedCode, phase, retry, presentation := seam.CodeAuthRejected, seam.PhaseProvider, seam.RetryExplicitPolicyOnly, seam.PresentationOperatorAttention
-	fallback, resumption := seam.FallbackNever, seam.ResumptionNone
-	message, source, causeMessage := "codex authentication gate failure", "provider.codex.auth", "bounded authentication failure"
-	if cause == "method_refused" {
-		// This is a local allowlist decision made before Conn.Do. It is not
-		// evidence of remote authentication rejection or a paid turn.
-		typedCode, phase, retry, presentation = seam.CodeProtocolUnqualified, seam.PhaseValidation, seam.RetryNever, seam.PresentationPolicyHold
-		message, source, causeMessage = "codex method is outside the authenticated transport allowlist", "provider.codex.auth", "local method admission refusal"
-	}
-	if cause == "canceled" {
-		typedCode, phase, retry, presentation = seam.CodeCancelled, seam.PhaseCancellation, seam.RetryNever, seam.PresentationUserAction
-	}
-	if cause == "turn_not_active" || cause == "turn_id_mismatch" || cause == "interrupt_invalid_request" {
-		typedCode, phase, retry, presentation = seam.CodeProviderRejected, seam.PhaseProvider, seam.RetryReconcileFirst, seam.PresentationOperatorAttention
-		resumption = seam.ResumptionReconcileBeforeRetry
-		message, source, causeMessage = "codex turn interruption was rejected by the app-server", "provider.codex.protocol", "bounded turn interruption failure"
-	}
-	if cause == "context_compaction_request_rejected" {
-		typedCode, phase, retry, presentation = seam.CodeProviderRejected, seam.PhaseProvider, seam.RetryExplicitPolicyOnly, seam.PresentationOperatorAttention
-		message, source, causeMessage = "Codex native context compaction request was refused by the app-server", "provider.codex.compaction", "bounded app-server compaction request refusal"
-	}
-	providerStatus := rpcStatus(code)
-	if e != nil && validProviderStatus(e.ProviderStatus) {
-		providerStatus = e.ProviderStatus
-	}
-	var causeChain []string
-	if e != nil {
-		for _, item := range e.CauseChain {
-			if len(item) > 96 || item == "" || len(causeChain) >= 4 {
-				continue
-			}
-			causeChain = append(causeChain, item)
-		}
-	}
-	return seam.TypedError{
-		Code: typedCode, Phase: phase, Retryability: retry,
-		Fallback: fallback, Resumption: resumption,
-		Presentation: presentation, Message: message,
-		UnderlyingCause: seam.UnderlyingCause{Source: source, Type: cause, Message: causeMessage, ProviderStatus: providerStatus, CauseChain: causeChain},
-	}
-}
-
-func validProviderStatus(value string) bool {
-	if len(value) == 0 || len(value) > 64 {
-		return false
-	}
-	for _, ch := range value {
-		if (ch < 'a' || ch > 'z') && (ch < '0' || ch > '9') && ch != ':' && ch != '-' && ch != '_' {
-			return false
-		}
-	}
-	return true
 }
 
 var _ seam.CodexAuthTarget = (*CapturedAuthSession)(nil)

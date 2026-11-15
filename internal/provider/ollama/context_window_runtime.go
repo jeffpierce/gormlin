@@ -105,8 +105,11 @@ func withContextWindow(facts map[string]int64, window contextWindowPlan) map[str
 	if facts == nil {
 		facts = map[string]int64{}
 	}
-	if window.effective > 0 {
-		facts[ModelContextWindowFact] = window.effective
+	if window.observedTokens > 0 {
+		facts[ModelContextWindowFact] = window.observedTokens
+	}
+	if window.numCtx > 0 {
+		facts[ModelPlannedContextWindowFact] = window.numCtx
 	}
 	if window.trained > 0 {
 		facts[ModelTrainedContextWindowFact] = window.trained
@@ -120,7 +123,7 @@ func withContextWindow(facts map[string]int64, window contextWindowPlan) map[str
 	if window.decisionSource == ollamaDefaultWindowSource {
 		facts[ModelOllamaDefaultWindowFact] = 1
 	}
-	if window.decisionSource == "trained_context_cap_unreported" {
+	if window.decisionSource == string(seam.ContextWindowDecisionTrainedCapUnreported) {
 		facts[ModelMemoryCapKnownFact] = 0
 	} else if window.capKnown {
 		facts[ModelMemoryCapKnownFact] = 1
@@ -136,8 +139,10 @@ func withDefaultTag(name string) string {
 }
 
 func (p contextWindowPlan) logAttrs() []any {
-	return []any{"num_ctx_sent", p.numCtx > 0, "num_ctx", p.numCtx, "effective_context_window", p.effective,
+	return []any{"num_ctx_sent", p.numCtx > 0, "num_ctx", p.numCtx, "planned_context_window", p.numCtx,
+		"observed_runner_context_window", p.observedTokens, "observed_runner_context_at", p.observedAt,
 		"context_window_source", p.source, "context_window_decision_source", p.decisionSource,
+		"context_window_observation_source", p.observationSource(), "context_window_observation_reason", p.observationReason,
 		"configured_context_window", p.configured, "model_trained_context", p.trained,
 		"memory_cap_context", p.memoryCap, "memory_cap_known", p.capKnown,
 		"physical_memory_bytes", p.physicalMemory, "model_size_bytes", p.modelSize, "model_size_source", p.modelSizeSource,
@@ -149,10 +154,19 @@ func (p contextWindowPlan) logAttrs() []any {
 func (p contextWindowPlan) receiptAttrs() []any {
 	return []any{"decision", p.decisionSource, "cause", p.decisionCause,
 		"model_trained_context", p.trained, "memory_cap_context", p.memoryCap,
-		"chosen_context_window", p.numCtx, "configured_context_window", p.configured,
+		"planned_context_window", p.numCtx, "observed_runner_context_window", p.observedTokens,
+		"observed_runner_context_at", p.observedAt, "observation_source", p.observationSource(),
+		"observation_reason", p.observationReason, "configured_context_window", p.configured,
 		"physical_memory_bytes", p.physicalMemory, "model_size_bytes", p.modelSize, "model_size_source", p.modelSizeSource,
 		"available_kv_cache_bytes", p.kvLimitBytes, "kv_cache_bytes_at_trained_context", p.kvAtTrained,
 		"kv_cache_bytes_per_token", p.kvBytesPerToken,
 		"memory_cap_known", p.capKnown, "source", p.decisionSource,
 		"modelfile_num_ctx_ignored", "not_used_for_window_resolution"}
+}
+
+func (p contextWindowPlan) observationSource() seam.ContextWindowObservationSource {
+	if p.observedTokens > 0 && !p.observedAt.IsZero() {
+		return seam.ContextWindowObservationOllamaRunner
+	}
+	return seam.ContextWindowObservationNone
 }

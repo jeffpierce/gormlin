@@ -108,7 +108,7 @@ func (b *browserWiring) runChromeShortcut(ctx context.Context, action, tabID str
 		}
 		return b.switchTabAt(guarded, n-1)
 	case action == "bookmark_page": // as in Chrome, Ctrl/Cmd+D never removes a bookmark
-		return b.addBookmark("page_key")
+		return b.addBookmarkContext(guarded, "page_key")
 	case action == "view_source":
 		return b.viewTabSource(guarded, binding.handle)
 	}

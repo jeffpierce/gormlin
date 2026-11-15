@@ -71,6 +71,8 @@ type ProviderCommandReceipt struct {
 }
 
 type PreparedProviderCommand struct {
+	prior     Snapshot
+	receipt   ProviderCommandReceipt
 	authority *Authority
 	command   ProviderCommand
 	candidate *PreparedProviderChange

@@ -65,12 +65,9 @@ package main
 // must not claim one.
 //
 // ★ THE COVERAGE FIELDS are palace_similarity_coverage.go's, a named split of this
-// file at the decorator boundary for the 300-line file limit. What this file
-// decides about them is one line of composition: the wrapper is installed ONLY when
-// a coverage service exists, and the receipt reports coverage_wired either way, so
-// with no coverage projection the seam's documented "zero-valued ... never
-// fabricated, only not yet wired" meaning stays intact instead of quietly becoming a
-// different claim.
+// file at the decorator boundary for the 300-line file limit. The wrapper is
+// always installed: a missing coverage service refuses a neighbors read instead
+// of presenting unobserved zero counts. Stats remain available independently.
 
 import (
 	"context"
@@ -118,12 +115,12 @@ func composePalaceSimilarity(palace *palacestore.Store, coverage seam.PalaceInde
 	policyReader := similarityPolicyReader(authority, configRevision, log)
 	projection := palacestore.NewSimilarityProjection(palace, policyReader,
 		similarityCohortReader(palace, authority, model, log), log)
-	var service seam.PalaceSimilarityService = palacestore.NewSimilarityService(palace, projection)
-	out := palaceSimilarityWiring{projection: projection}
-	if coverage != nil {
-		service = &similarityCoverageReader{inner: service, coverage: coverage}
-		out.coverageWired = true
+	if reader, ok := coverage.(*indexCoverageReader); ok && reader != nil {
+		projection.SetCoverageProjection(reader.projection)
 	}
+	var service seam.PalaceSimilarityService = &similarityCoverageReader{
+		inner: palacestore.NewSimilarityService(palace, projection), coverage: coverage, log: log}
+	out := palaceSimilarityWiring{projection: projection, coverageWired: coverage != nil}
 	out.service = service
 	// The receipt an operator reads to know this host can answer a neighbors and a
 	// stats read, under which pin, and whether the coverage fields are real — without
@@ -193,8 +190,8 @@ func similarityPolicyReader(authority *config.Authority, bootRevision uint64, lo
 // wire shape a reply carries, internal/palace owns the scan policy — and neither is
 // this file's to merge, so this is a field-for-field copy with no value altered
 // and no default substituted: a stored zero threshold is a stored zero threshold,
-// and upgrading an all-zero revision to the ruled default is the configuration
-// authority's job, done once at validateSnapshot.
+// and only an absent legacy field receives the default during saved-settings
+// decoding. An explicit all-zero policy remains the operator's selection.
 func similarityPolicyOf(stored seam.PalaceSimilarityPolicy) palacestore.SimilarityPolicy {
 	return palacestore.SimilarityPolicy{Threshold: stored.Threshold, TopK: stored.TopK,
 		Margin: stored.Margin, RequireReciprocal: stored.RequireReciprocal}

@@ -4,8 +4,9 @@ import "context"
 
 // Job kinds a goal tag names, as the jobs home's envelope kinds.
 const (
-	GoalJobKindCommand = "command"
-	GoalJobKindDAG     = "dag"
+	GoalJobKindCommand          = "command"
+	GoalJobKindDAG              = "dag"
+	CodeGoalTagUnconfirmed Code = "ERR-GOAL-TAG-UNCONFIRMED"
 )
 
 // GoalJobTag asks to add one running job, a command job or a Jobs run, to a

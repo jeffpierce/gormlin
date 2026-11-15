@@ -13,8 +13,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// FileIssue explains one part of gormlin.json that was not applied. Detail
-// is operator-facing and never contains a setting's value.
+// FileIssue explains a skipped file key or a file-level effect that needs
+// attention. Detail is operator-facing and never contains a setting's value.
 type FileIssue struct {
 	Key    string `json:"key"`
 	Cause  string `json:"cause"`
@@ -33,7 +33,10 @@ type FileReport struct {
 
 // Keys whose values may carry credentials or environment: a decode error is
 // described by shape only, never by the decoder's text.
-var sensitiveFileKeys = map[string]bool{"providers": true, "mcpServers": true, "billingSources": true, "providerOrigin": true}
+var sensitiveFileKeys = map[string]bool{
+	"providers": true, "mcpServers": true, "billingSources": true, "providerOrigin": true,
+	"browserHomepage": true, "editorArguments": true, "memoryEmbeddingOllamaURL": true,
+}
 
 // ReadBootstrapFileReport reads gormlin.json once and returns the input
 // the watched-file reader applies, plus an explanation of everything it skipped, so
@@ -65,11 +68,25 @@ func describeFileProblems(data []byte) (*FileIssue, []FileIssue) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	conflicts := fileConfigAliasConflicts(names)
+	reportedConflicts := map[string]bool{}
 	var issues []FileIssue
 	for _, name := range names {
 		canonical := canonicalFileKey(name)
+		if conflicts[canonical] {
+			if !reportedConflicts[canonical] {
+				issues = append(issues, FileIssue{Key: canonical, Cause: "alias_conflict",
+					Detail: "multiple spellings name the same setting; keep only one spelling"})
+				reportedConflicts[canonical] = true
+			}
+			continue
+		}
 		if canonical == "" {
 			issues = append(issues, FileIssue{Key: safeFieldName(name), Cause: "unknown_key", Detail: unknownKeyDetail(name)})
+			continue
+		}
+		if fileJSONValueIsNull(values[name]) {
+			issues = append(issues, FileIssue{Key: canonical, Cause: "null_not_supported", Detail: nullFileValueDetail(canonical)})
 			continue
 		}
 		var one fileConfig
@@ -86,7 +103,7 @@ func jsonProblem(data []byte, err error) string {
 	var syntax *json.SyntaxError
 	if errors.As(err, &syntax) {
 		line, column := lineColumn(data, syntax.Offset)
-		return fmt.Sprintf("gormlin.json is not valid JSON at line %d, column %d (%s)", line, column, syntax.Error())
+		return fmt.Sprintf("gormlin.json is not valid JSON at line %d, column %d", line, column)
 	}
 	return "gormlin.json must hold one JSON object ({ \"key\": value, ... }) at the top level"
 }
@@ -148,7 +165,8 @@ func closestFileKey(name string) string {
 	normal := func(value string) string { return strings.ToLower(strings.ReplaceAll(value, "_", "")) }
 	want := normal(name)
 	best, bestDistance := "", 0
-	for _, candidate := range fileConfigKeys {
+	for _, field := range fileConfigFields {
+		candidate := field.canonical
 		distance := editDistance(want, normal(candidate))
 		if best == "" || distance < bestDistance {
 			best, bestDistance = candidate, distance

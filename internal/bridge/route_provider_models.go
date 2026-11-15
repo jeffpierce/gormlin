@@ -88,9 +88,9 @@ func (r *Router) routeProviderModels(env Envelope, deps Deps, log *slog.Logger) 
 	if env.SchemaVersion == SchemaProviderModelsRefresh {
 		// Tracked, bounded round trips do not block ordinary command drainers or
 		// consume cancel/diagnostic capacity. No untracked goroutines are created.
-		ok, rejection = deps.Lanes.SubmitRecovery(seam.LaneCommand, env.CorrelationID, job)
+		ok, rejection = deps.Lanes.SubmitRecoveryRequest(seam.LaneCommand, env, job)
 	} else {
-		ok, rejection = deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, job)
+		ok, rejection = deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, job)
 	}
 	if !ok {
 		r.replyRejection(env, rejection, log)

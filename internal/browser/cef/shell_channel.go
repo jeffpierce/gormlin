@@ -100,7 +100,7 @@ func (h *Host) PostShellMessage(handle Handle, message string, module seam.Modul
 	if len(units) > maxShellWireUnits {
 		return fmt.Errorf("cef: shell message exceeds shared-memory wire limit: units=%d", len(units))
 	}
-	err := h.DoContext(withDispatchModule(context.Background(), string(module)), func() error {
+	err := h.doDuringShutdown(withDispatchModule(context.Background(), string(module)), func() error {
 		rc := C.shim_shell_post(C.int(handle), u16ptr(units), C.int(len(units)))
 		if rc != 0 {
 			if rc == 2 {

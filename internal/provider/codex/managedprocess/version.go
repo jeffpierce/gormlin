@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/jobprocess"
+	"github.com/jeffpierce/gormlin/internal/provider/codex/launchspec"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -22,17 +23,30 @@ func (l *Launcher) ObserveVersion(ctx context.Context) (string, string) {
 		return "", "version_observation_cancelled"
 	}
 	if l.resolveBinary != nil {
+		owner := l.ensureVersionOwner()
+		owner.mu.Lock()
+		settled := l.retryVersionCleanup()
+		owner.mu.Unlock()
+		if !settled {
+			return "", "version_cleanup_unconfirmed"
+		}
 		fixed, err := l.Snapshot()
 		if err != nil {
 			return "", "binary_unavailable"
 		}
 		return fixed.ObserveVersion(ctx)
 	}
+	owner := l.ensureVersionOwner()
+	owner.mu.Lock()
+	defer owner.mu.Unlock()
+	if !l.retryVersionCleanup() {
+		return "", "version_cleanup_unconfirmed"
+	}
 	var mu sync.Mutex
 	var output []byte
 	truncated := false
 	process, err := jobprocess.NewWithOptions(l.log, jobprocess.Options{GuardLogPath: l.guardLogPath}).Start(ctx, seam.JobProcessSpec{
-		Executable: l.binary, Args: []string{"--version"}, Env: append([]string(nil), l.env...),
+		Executable: l.launchBinary, Args: launchspec.Args(l.launchPrefix, "--version"), Env: append([]string(nil), l.env...),
 	}, func(source seam.JobOutputSource, chunk []byte) {
 		if source != seam.JobStdout {
 			return
@@ -46,24 +60,35 @@ func (l *Launcher) ObserveVersion(ctx context.Context) (string, string) {
 		}
 		output = append(output, chunk...)
 	})
-	if process != nil {
-		defer process.Close()
-	}
-	if err != nil {
+	if process == nil {
 		return "", "version_process_start_failed"
 	}
-	// Start's context does not terminate a contained process. Owner cancellation
-	// therefore closes its exact handle, including descendants and pipe readers.
-	stop := context.AfterFunc(ctx, func() { _ = process.Close() })
-	defer stop()
-	exit, err := process.Wait(ctx)
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return "", "version_observation_timeout"
+	if err != nil {
+		_, _, settled := l.settleVersionProcess(process, true)
+		if !settled {
+			return "", "version_cleanup_unconfirmed"
+		}
+		return "", "version_process_start_failed"
 	}
-	if ctx.Err() != nil {
-		return "", "version_observation_cancelled"
+	exit, waitErr := process.Wait(ctx)
+	if waitErr != nil || ctx.Err() != nil {
+		_, _, settled := l.settleVersionProcess(process, true)
+		if !settled {
+			return "", "version_cleanup_unconfirmed"
+		}
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return "", "version_observation_timeout"
+		}
+		if ctx.Err() != nil {
+			return "", "version_observation_cancelled"
+		}
+		return "", "version_process_exit_unobserved"
 	}
-	if err != nil || !exit.RootExited || !exit.GroupEmpty || !exit.OutputDrainComplete {
+	_, _, settled := l.settleVersionProcess(process, !exit.RootExited || !exit.GroupEmpty)
+	if !settled {
+		return "", "version_cleanup_unconfirmed"
+	}
+	if !exit.RootExited || !exit.GroupEmpty || !exit.OutputDrainComplete {
 		return "", "version_process_exit_unobserved"
 	}
 	if exit.RootExitCode == nil || *exit.RootExitCode != 0 {

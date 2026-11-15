@@ -13,7 +13,7 @@ var _ seam.ForegroundJobRepository = (*Store)(nil)
 
 // AdmitForeground writes the job file with its waiter, so the parent to tell
 // is on disk before launch.
-func (s *Store) AdmitForeground(_ context.Context, intent seam.JobStartIntent, foreground seam.JobForegroundIntent) (seam.JobForegroundAdmission, error) {
+func (s *Store) AdmitForeground(ctx context.Context, intent seam.JobStartIntent, foreground seam.JobForegroundIntent) (seam.JobForegroundAdmission, error) {
 	if err := validateIntent(intent); err != nil {
 		return seam.JobForegroundAdmission{}, err
 	}
@@ -21,9 +21,14 @@ func (s *Store) AdmitForeground(_ context.Context, intent seam.JobStartIntent, f
 		return seam.JobForegroundAdmission{}, err
 	}
 	waiter := &seam.JobWaiter{JobForegroundIntent: foreground}
+	target := seam.JobTarget{JobID: seam.NewOpaqueID(), JobAttemptID: seam.NewOpaqueID()}
+	finish, err := s.beginMutation(ctx, target.JobID)
+	if err != nil {
+		return seam.JobForegroundAdmission{}, err
+	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	record, err := s.admitLocked(intent, waiter)
+	defer s.unlockMutation(finish)
+	record, err := s.admitLocked(intent, waiter, target)
 	if err != nil {
 		return seam.JobForegroundAdmission{}, err
 	}

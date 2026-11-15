@@ -13,31 +13,57 @@ const KindDAG = kindDAG
 
 // JobDropped forgets a run that was archived or deleted, so no list or lookup
 // serves it any more.
-func (s *Store) JobDropped(id string) {
+func (s *Store) JobDropped(id string, deleted bool) error {
+	notify, err := s.JobDroppedDeferred(id, deleted)
+	if notify != nil {
+		notify()
+	}
+	return err
+}
+
+// JobDroppedDeferred updates the projection now and returns its diagnostic
+// for the lifecycle owner to publish after all placement locks are released.
+func (s *Store) JobDroppedDeferred(id string, _ bool) (func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.unknownRunLocked(seam.OpaqueID(id)); err != nil {
+		return nil, err
+	}
 	if _, ok := s.reg.runs[seam.OpaqueID(id)]; !ok {
-		return
+		return nil, nil
 	}
 	delete(s.reg.runs, seam.OpaqueID(id))
 	s.reg.catalog++
-	s.log.Info("dag run dropped from registry", "module", "dag", "run_id", id)
+	return func() { s.log.Info("dag run dropped from registry", "module", "dag", "run_id", id) }, nil
 }
 
 // JobRestored picks an unarchived run back up. Before the registry's first
 // load there is nothing to add: the load reads the jobs home itself.
 func (s *Store) JobRestored(job jobfiles.Job) error {
+	notify, err := s.JobRestoredDeferred(job)
+	if notify != nil {
+		notify()
+	}
+	return err
+}
+
+// JobRestoredDeferred leaves its diagnostic to the outer lifecycle owner.
+func (s *Store) JobRestoredDeferred(job jobfiles.Job) (func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.reg.loaded {
-		return nil
+		return nil, nil
 	}
 	var r runDoc
 	if err := json.Unmarshal(job.Body, &r); err != nil || r.RunID == "" {
-		return fmt.Errorf("run file %s is unreadable: %v", job.ID, err)
+		return nil, fmt.Errorf("run file %s is unreadable: %v", job.ID, err)
+	}
+	if err := s.unknownRunLocked(r.RunID); err != nil {
+		return nil, err
 	}
 	s.reg.runs[r.RunID] = &r
 	s.reg.catalog++
-	s.log.Info("dag run restored to registry", "module", "dag", "run_id", r.RunID, "state", r.State)
-	return nil
+	return func() {
+		s.log.Info("dag run restored to registry", "module", "dag", "run_id", r.RunID, "state", r.State)
+	}, nil
 }

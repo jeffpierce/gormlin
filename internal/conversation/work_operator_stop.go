@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -22,6 +23,9 @@ func readWorkOperatorStopForIdentity(ctx context.Context, identity seam.WorkProd
 		return nil, nil
 	}
 	receipt := entry.receipt
+	if receipt.Producer != identity {
+		return nil, admissionProtocol("child_result_producer_mismatch", "The child assignment belongs to a different work producer.")
+	}
 	latest, err := readLatestWorkInvocation(ctx, origin)
 	if err != nil {
 		return nil, err
@@ -55,8 +59,6 @@ func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, ori
 	if err := p.validFor(s); err != nil {
 		return zero, invocation, err
 	}
-	workAdmitMu.Lock()
-	defer workAdmitMu.Unlock()
 	if saved, readErr := readWorkOperatorStop(ctx, p, origin); readErr != nil {
 		return zero, invocation, readErr
 	} else if saved != nil {
@@ -73,32 +75,6 @@ func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, ori
 	if err != nil {
 		return zero, invocation, err
 	}
-	latest, err := readLatestWorkInvocation(ctx, origin)
-	if err != nil {
-		return zero, invocation, err
-	}
-	if err = readOriginalWorkResult(ctx, &latest); err != nil {
-		return zero, invocation, err
-	}
-	if latest.Invocation.Result != nil {
-		if latest.Invocation.Result.Outcome != seam.OutcomeCompleted {
-			return zero, latest.Invocation, nil
-		}
-		command, found, rerr := joinRolloverCommandBySource(ctx, seam.OpaqueID(latest.OperationID))
-		if rerr != nil {
-			return zero, invocation, rerr
-		}
-		if !found {
-			return zero, latest.Invocation, nil
-		}
-		rollover, rerr := readContextRollover(ctx, command)
-		if rerr != nil {
-			return zero, invocation, rerr
-		}
-		if rollover.Phase != "started" && rollover.Phase != "handoff_ready" && rollover.Phase != "committed" {
-			return zero, invocation, admissionProtocol("work_operator_stop_rollover", "The latest rollover phase is invalid.")
-		}
-	}
 	revision, known := workOriginRevision(origin)
 	if !known {
 		return zero, invocation, conversationMissing("work_origin_missing")
@@ -110,13 +86,60 @@ func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, ori
 	if err = checkChildResultCommandCollision(ctx, requestID); err != nil {
 		return zero, invocation, err
 	}
-	receipt := seam.WorkOperatorStopReceipt{SchemaVersion: seam.WorkOperatorStopSchema, StopID: seam.NewOpaqueID(), CommandID: requestID,
-		WorkOriginID: origin, Producer: p.identity, Child: evidence.Receipt.Child, Parent: evidence.Receipt.Destination,
-		LatestOperationID: seam.OpaqueID(latest.OperationID), InvocationSequence: latest.Invocation.Sequence, CreatedAt: time.Now().UTC()}
-	work.mu.Lock()
-	work.stops[origin] = workStopEntry{receipt: receipt}
-	work.mu.Unlock()
+	receipt, latest, err := func() (seam.WorkOperatorStopReceipt, seam.WorkInvocation, error) {
+		b := workAdmissionBoundaryFor(origin)
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if b.pending != nil {
+			return zero, invocation, unsettledWorkAdmission(b.pending.operation, errors.New("the child admission is still settling"))
+		}
+		if saved, readErr := readWorkOperatorStop(ctx, p, origin); readErr != nil {
+			return zero, invocation, readErr
+		} else if saved != nil {
+			latest, e := readLatestWorkInvocation(ctx, origin)
+			if e == nil {
+				e = readOriginalWorkResult(ctx, &latest)
+			}
+			return *saved, latest.Invocation, e
+		}
+		latest, e := readLatestWorkInvocation(ctx, origin)
+		if e != nil {
+			return zero, invocation, e
+		}
+		if e = readOriginalWorkResult(ctx, &latest); e != nil {
+			return zero, invocation, e
+		}
+		if latest.Invocation.Result != nil {
+			if latest.Invocation.Result.Outcome != seam.OutcomeCompleted {
+				return zero, latest.Invocation, nil
+			}
+			command, found, rerr := joinRolloverCommandBySource(ctx, seam.OpaqueID(latest.OperationID))
+			if rerr != nil {
+				return zero, invocation, rerr
+			}
+			if !found {
+				return zero, latest.Invocation, nil
+			}
+			rollover, rerr := readContextRollover(ctx, command)
+			if rerr != nil {
+				return zero, invocation, rerr
+			}
+			if rollover.Phase != "started" && rollover.Phase != "handoff_ready" && rollover.Phase != "committed" {
+				return zero, invocation, admissionProtocol("work_operator_stop_rollover", "The latest rollover phase is invalid.")
+			}
+		}
+		receipt := seam.WorkOperatorStopReceipt{SchemaVersion: seam.WorkOperatorStopSchema, StopID: seam.NewOpaqueID(), CommandID: requestID,
+			WorkOriginID: origin, Producer: p.identity, Child: evidence.Receipt.Child, Parent: evidence.Receipt.Destination,
+			LatestOperationID: seam.OpaqueID(latest.OperationID), InvocationSequence: latest.Invocation.Sequence, CreatedAt: time.Now().UTC()}
+		work.mu.Lock()
+		work.stops[origin] = workStopEntry{receipt: receipt}
+		work.mu.Unlock()
+		return receipt, latest.Invocation, nil
+	}()
+	if err != nil || receipt.StopID == "" {
+		return receipt, latest, err
+	}
 	s.log.Info("conversation.work.operator_stop_recorded", "module", "conversation", "work_origin_id", origin, "stop_id", receipt.StopID,
 		"latest_operation_id", receipt.LatestOperationID, "invocation_sequence", receipt.InvocationSequence)
-	return receipt, latest.Invocation, nil
+	return receipt, latest, nil
 }

@@ -20,26 +20,34 @@ export function useWebMCPState(client: WebMCPClient & Pick<HostClient, 'subscrib
   // Set once the host says the service is absent (route_unavailable): it cannot appear later in this
   // process, so the poller stops instead of producing a bridge warning every interval.
   const hostAbsent = useRef(false);
+  const epoch = useRef(0);
+  const again = useRef(false);
   const refresh = useCallback((): Promise<void> => {
-    if (reading.current) return reading.current;
-    const read = client.webmcpState().then(
-      (next) => { setState(next); },
-      (cause: unknown) => {
-        const failure = webmcpFailure(cause);
-        // A failed poll keeps the last state and renders nothing; the bridge already logged the cause.
-        if (failure.code === HOST_ABSENT) hostAbsent.current = true;
-      },
-    ).finally(() => { reading.current = null; });
+    if (reading.current) { again.current = true; return reading.current; }
+    const owner = epoch.current;
+    const read = (async () => {
+      do {
+        again.current = false;
+        try {
+          const next = await client.webmcpState();
+          if (epoch.current === owner) setState(next);
+        } catch (cause) {
+          if (epoch.current !== owner) return;
+          if (webmcpFailure(cause).code === HOST_ABSENT) hostAbsent.current = true;
+        }
+      } while (again.current && epoch.current === owner && !hostAbsent.current);
+    })().finally(() => { if (reading.current === read) reading.current = null; });
     reading.current = read;
     return read;
   }, [client]);
   useEffect(() => {
+    epoch.current++; reading.current = null; again.current = false;
     if (!enabled) { setState(null); return; }
     hostAbsent.current = false;
     // The operator view moves with the service (webmcp topic) and with the active tab, which the browser state event carries.
     const stopTopic = subscribePushedRead(client, 'webmcp', async () => { if (!hostAbsent.current) await refresh(); });
     const stopTab = client.subscribeEvents((event) => { if (event.schema_version === 'gormlin.browser.state.v1' && !hostAbsent.current) void refresh(); });
-    return () => { stopTopic(); stopTab(); };
+    return () => { epoch.current++; reading.current = null; again.current = false; stopTopic(); stopTab(); };
   }, [enabled, refresh]);
   return { client, state, refresh };
 }

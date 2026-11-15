@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -65,22 +66,22 @@ func (a *Authority) Read(ctx context.Context) (Snapshot, error) {
 	if err != nil {
 		return snapshot, err
 	}
-	if err := a.projectPalaceProfiles(ctx, &snapshot); err != nil {
-		return Snapshot{}, err
-	}
 	return snapshot, nil
 }
 
 func (a *Authority) readWithConsumerErrors(ctx context.Context) (Snapshot, error) {
 	if a.homes == nil {
-		return a.Current(), nil
+		a.mu.RLock()
+		snapshot := a.snapshotLocked()
+		a.mu.RUnlock()
+		err := a.projectPalaceProfiles(ctx, &snapshot, true)
+		return snapshot, errors.Join(err, ctx.Err())
 	}
 	snapshot, err := a.activeSnapshot()
 	if err != nil {
 		return Snapshot{}, err
 	}
-	if err := a.refreshConsumers(ctx, snapshot); err != nil {
-		return snapshot, err
-	}
-	return snapshot, nil
+	consumerErr := a.refreshConsumers(ctx, snapshot)
+	profileErr := a.projectPalaceProfiles(ctx, &snapshot, true)
+	return snapshot, errors.Join(withoutPalaceProfileErrors(consumerErr), profileErr, ctx.Err())
 }

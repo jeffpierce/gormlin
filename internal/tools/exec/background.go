@@ -69,9 +69,14 @@ func handlerWithTool(policy tools.Policy, tool *Tool, service seam.CommandJobs, 
 		if err != nil {
 			return tools.ToolResult{}, err
 		}
-		if !p.Background && prepared.Release != nil {
-			defer prepared.Release()
-		}
+		// Preparation belongs to this caller until a dispatch function takes it.
+		// This includes producer qualification failures before either admission.
+		ownsPreparation := true
+		defer func() {
+			if ownsPreparation && prepared.Release != nil {
+				prepared.Release()
+			}
+		}()
 		var foreground seam.ForegroundCommandJobs
 		var foregroundProducer seam.JobProducer
 		var foregroundParent seam.JobParent
@@ -98,9 +103,11 @@ func handlerWithTool(policy tools.Policy, tool *Tool, service seam.CommandJobs, 
 			}
 		}
 		if !p.Background && service != nil {
+			ownsPreparation = false
 			return runForeground(ctx, service, foreground, foregroundProducer, foregroundParent, call, p, prepared, retainer)
 		}
 		if p.Background {
+			ownsPreparation = false
 			return startBackground(ctx, service, producer, p, prepared)
 		}
 		result, err := tool.runPrepared(ctx, p, prepared)

@@ -31,6 +31,7 @@ type routeScope struct {
 	route           RouteCoordinate
 	revision        uint64
 	seq, successSeq int64
+	listingSeq      int64
 	latest, success *RouteObservation
 	marks           []RouteObservation // send-derived availability, oldest first
 }

@@ -53,18 +53,22 @@ func bandOpenAIRates(doc *html.Node, page *parsedPage, supplement *pageSupplemen
 // and the markdown footer must all agree.
 func openAIPageBoundary(doc *html.Node, md *openAIMarkdown, report *openAIBandReport) (*int64, string) {
 	found, sources := map[int64]bool{}, []string{}
-	if _, long, ok := openAIContextBoundaries(doc); ok {
+	_, long, ok, conflict := openAIContextBoundaryEvidence(doc)
+	if ok {
 		found[*long], sources = true, append(sources, "published_page_tooltip")
 	}
-	if edge := openAISelectorBoundary(doc); edge != nil {
+	selector, selectorConflict := openAISelectorBoundary(doc)
+	conflict = conflict || selectorConflict
+	if edge := selector; edge != nil {
 		found[*edge], sources = true, append(sources, "published_page_selector")
 	}
 	if md != nil && md.boundary != nil {
 		found[*md.boundary], sources = true, append(sources, "published_page_markdown")
 	}
-	if len(found) != 1 {
-		if len(found) > 1 {
+	if len(found) != 1 || conflict {
+		if len(found) > 1 || conflict {
 			report.Conflicts = appendUnique(report.Conflicts, "published_context_boundaries_disagree")
+			return nil, "published_context_conflict"
 		}
 		return nil, ""
 	}
@@ -77,7 +81,7 @@ func openAIPageBoundary(doc *html.Node, md *openAIMarkdown, report *openAIBandRe
 
 // openAISelectorBoundary reads the server-rendered "Context length" toggle:
 // aria-label="Short: ≤272K input tokens" / "Long: >272K input tokens".
-func openAISelectorBoundary(doc *html.Node) *int64 {
+func openAISelectorBoundary(doc *html.Node) (*int64, bool) {
 	var edge *int64
 	conflict := false
 	var labels func(*html.Node, *[]string)
@@ -108,9 +112,9 @@ func openAISelectorBoundary(doc *html.Node) *int64 {
 	}
 	walk(doc)
 	if conflict {
-		return nil
+		return nil, true
 	}
-	return edge
+	return edge, false
 }
 
 // markBandedModels makes a single-rate row the short band when its model and
@@ -139,6 +143,13 @@ func applyOpenAIBounds(page *parsedPage, edge *int64, source string, report *ope
 		item := &page.rates[i]
 		r := &item.rate
 		if r.VendorID != "openai" || (r.ContextBand != bandShort && r.ContextBand != bandLong) {
+			continue
+		}
+		if source == "published_context_conflict" {
+			r.ContextBand = bandUnresolved
+			r.ContextMinInclusive, r.ContextMaxExclusive = nil, nil
+			r.SourceLocator += ";published_context_boundaries_disagree"
+			report.UnboundedRates++
 			continue
 		}
 		if r.ContextMinInclusive == nil && r.ContextMaxExclusive == nil {

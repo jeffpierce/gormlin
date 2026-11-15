@@ -3,6 +3,7 @@ package openai
 import (
 	"context"
 	"encoding/json"
+	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -57,4 +58,35 @@ func imageEndCode(prefix, value string) string {
 		return prefix + token
 	}
 	return prefix + "unrecognized"
+}
+
+// Keep every stored result once even when the terminal object omits a done
+// item. A repaired omission is observable, but does not discard paid output.
+func (r *responsesImages) unrepresented(ctx context.Context, output []responsesOutputItem) []seam.ContentBlock {
+	if r == nil {
+		return nil
+	}
+	represented := make(map[string]bool)
+	for _, item := range output {
+		if item.Type == "image_generation_call" {
+			represented[item.ID] = true
+		}
+	}
+	var ids []string
+	for id := range r.blocks {
+		if !represented[id] {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	blocks := make([]seam.ContentBlock, 0, len(ids))
+	for _, id := range ids {
+		blocks = append(blocks, r.blocks[id])
+	}
+	if len(ids) > 0 {
+		if obs := obsFrom(ctx); obs != nil {
+			obs.log.WarnContext(ctx, "openai terminal image omissions repaired", "omitted_items", len(ids), "effect", "stored image results retained in canonical reply")
+		}
+	}
+	return blocks
 }

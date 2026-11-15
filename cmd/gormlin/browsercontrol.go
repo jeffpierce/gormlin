@@ -10,6 +10,13 @@ import (
 )
 
 func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserControlEvent) (bridge.BrowserControlResult, error) {
+	if !bridge.CloseSafeBrowserAction(cmd.Action) {
+		finish, err := b.retainOrdinaryWork(ctx)
+		if err != nil {
+			return bridge.BrowserControlResult{Action: cmd.Action, Outcome: "rejected", ErrorCode: "browser_closing", Error: err.Error()}, nil
+		}
+		defer finish()
+	}
 	answerMetadata := cmd.Action == bridge.BrowserActionRecordAnswer || cmd.Action == bridge.BrowserActionCloseAnswer
 	historyRead := cmd.Action == bridge.BrowserActionRetryHistory
 	answerPalace := cmd.Action == bridge.BrowserActionSaveAnswerPalace || cmd.Action == bridge.BrowserActionAnswerPalaceState
@@ -17,12 +24,16 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	libraryEdit := cmd.Action == bridge.BrowserActionBookmarkRemove || cmd.Action == bridge.BrowserActionHistoryRemove || cmd.Action == bridge.BrowserActionHistoryClear
 	libraryAction := answerMetadata || historyRead || answerPalace || answerPrime || libraryEdit
 	intervention := cmd.Action == "take_wheel" || cmd.Action == "stop_agent"
+	dialogAnswer := cmd.Action == bridge.BrowserActionJSDialogAccept || cmd.Action == bridge.BrowserActionJSDialogDismiss
+	nongrantingReply := cmd.Action == bridge.BrowserActionPagePermissionDismiss
 	owner := b.ownerSnapshot()
 	b.mu.Lock()
 	binding := browserTargetBinding{handle: b.activeHandle, targetID: b.targetID, generation: b.generation}
 	result := bridge.BrowserControlResult{
-		InputOwner: owner,
-		Action:     cmd.Action, TargetID: b.targetID, Generation: b.generation,
+		Close:         b.closeStatus,
+		CloseRevision: b.closeRevision,
+		InputOwner:    owner,
+		Action:        cmd.Action, TargetID: b.targetID, Generation: b.generation,
 		Attached: b.attached, URL: b.url, Title: b.title, Loading: b.loading,
 		CanGoBack: b.canGoBack, CanGoForward: b.canGoForward,
 		Observation: b.observationLocked(), Navigation: b.lastNavigation,
@@ -31,8 +42,14 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	b.populateLibraryLocked(&result)
 	// A new tab acts on no tab, so it stays available when none is attached.
 	newTab := cmd.Action == bridge.BrowserActionNewTab || cmd.Action == bridge.BrowserActionNewSecureTab
-	valid := cmd.Action == bridge.BrowserActionState || intervention || ((b.attached || newTab) && cmd.TargetID == b.targetID && cmd.Generation == b.generation)
-	if valid && !intervention && !libraryAction && cmd.Action != bridge.BrowserActionState && cmd.ActiveTabID != "" && cmd.ActiveTabID != b.activeTabID {
+	closing := b.shuttingDown || b.workClosing
+	switchRecovery := false
+	if cmd.Action == bridge.BrowserActionSwitchTab && !closing {
+		tab := b.tabByIDLocked(cmd.TabID)
+		switchRecovery = tab != nil && tab.Key.Valid()
+	}
+	valid := cmd.Action == bridge.BrowserActionState || intervention || ((b.attached || newTab || dialogAnswer || nongrantingReply || switchRecovery) && cmd.TargetID == b.targetID && cmd.Generation == b.generation)
+	if valid && !dialogAnswer && !nongrantingReply && !intervention && !libraryAction && cmd.Action != bridge.BrowserActionState && cmd.ActiveTabID != "" && cmd.ActiveTabID != b.activeTabID {
 		valid = false
 	}
 	targetCause := ""
@@ -40,6 +57,24 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 		targetCause = b.controlTargetCauseLocked(cmd, newTab)
 	}
 	b.mu.Unlock()
+	result.SessionSave = b.sessionSaveStatus()
+	if persistenceAction(string(cmd.Action)) {
+		return b.controlPersistence(ctx, cmd, result), nil
+	}
+	if cmd.Action == "retry_close" {
+		if cmd.TargetID != result.TargetID || cmd.Generation != result.Generation {
+			result.Outcome = "rejected"
+			result.ErrorCode = "stale_target"
+			return result, nil
+		}
+		if b.adapter != nil && b.adapter.host != nil && b.adapter.host.RetryShutdown() {
+			result.Outcome = "accepted"
+		} else {
+			result.Outcome = "rejected"
+			result.ErrorCode = "close_attempt_gone"
+		}
+		return result, nil
+	}
 	if !valid {
 		result.Outcome = "rejected"
 		result.ErrorCode = "invalid_target"
@@ -52,6 +87,13 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	if cmd.Action == bridge.BrowserActionState {
 		result.Outcome = "observed"
 		return result, nil
+	}
+	if closing && !dialogAnswer && !intervention && cmd.Action != bridge.BrowserActionPagePermissionDismiss {
+		result.Outcome, result.ErrorCode = "rejected", "browser_closing"
+		return result, nil
+	}
+	if (dialogAnswer || nongrantingReply) && (closing || owner.State == "human") {
+		return b.controlRetainedPrompt(ctx, cmd, result), nil
 	}
 	if historyRead {
 		return b.controlHistory(ctx, cmd, result), nil
@@ -83,7 +125,12 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	}
 	b.mu.Lock()
 	unchanged := b.activeHandle == binding.handle && b.targetID == binding.targetID && b.generation == binding.generation
+	admissionErr := b.admitOrdinaryMutationLocked(ctx)
 	b.mu.Unlock()
+	if admissionErr != nil && !bridge.CloseSafeBrowserAction(cmd.Action) {
+		result.Outcome, result.ErrorCode, result.Error = "rejected", "browser_closing", admissionErr.Error()
+		return result, nil
+	}
 	if !unchanged {
 		result.Outcome, result.ErrorCode = "rejected", "stale_target"
 		if newTab {
@@ -127,12 +174,12 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 		}
 		result.Outcome = "accepted"
 	case bridge.BrowserActionSetTabPinned:
-		if err := b.setTabPinned(cmd.TabID, cmd.Pinned != nil && *cmd.Pinned); err != nil {
+		if err := b.setTabPinnedContext(ctx, cmd.TabID, cmd.Pinned != nil && *cmd.Pinned); err != nil {
 			return reject("tab_pin_failed", err)
 		}
 		result.Outcome = "accepted"
 	case bridge.BrowserActionMoveTab:
-		if err := b.moveTab(cmd.TabID, *cmd.ToIndex); err != nil {
+		if err := b.moveTabContext(ctx, cmd.TabID, *cmd.ToIndex); err != nil {
 			return reject("tab_move_failed", err)
 		}
 		result.Outcome = "accepted"
@@ -146,13 +193,21 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 		}
 		result.Outcome = "accepted"
 	case bridge.BrowserActionPagePermissionAllowOnce, bridge.BrowserActionPagePermissionAlways,
-		bridge.BrowserActionPagePermissionBlock, bridge.BrowserActionPagePermissionDismiss:
+		bridge.BrowserActionPagePermissionBlock, bridge.BrowserActionPagePermissionDismiss, bridge.BrowserActionPagePermissionReconcile:
 		if code, err := b.decidePagePermission(ctx, cmd); err != nil {
+			if code == "app_link_handoff_unconfirmed" || code == "page_permission_answer_unconfirmed" {
+				result.Outcome, result.ErrorCode, result.Error = seam.BrowserOutcomeEffectInterrupted, code, err.Error()
+				return result, nil
+			}
 			return reject(code, err)
 		}
 		result.Outcome = "accepted"
 	case bridge.BrowserActionJSDialogAccept, bridge.BrowserActionJSDialogDismiss:
 		if code, err := b.decideJSDialog(cmd); err != nil {
+			if code == "js_dialog_answer_unconfirmed" {
+				result.Outcome, result.ErrorCode, result.Error = seam.BrowserOutcomeEffectInterrupted, code, err.Error()
+				return result, nil
+			}
 			return reject(code, err)
 		}
 		result.Outcome = "accepted"
@@ -167,7 +222,7 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 		}
 		result.Outcome = "accepted"
 	case bridge.BrowserActionBookmarkAdd:
-		if err := b.addBookmark("browser_chrome"); err != nil {
+		if err := b.addBookmarkContext(ctx, "browser_chrome"); err != nil {
 			return reject("bookmark_failed", err)
 		}
 		result.Outcome = "accepted"

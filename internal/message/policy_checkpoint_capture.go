@@ -37,7 +37,7 @@ func (a *Authority) preparePolicyPark(job *dispatchJob, attemptID seam.OpaqueID,
 }
 
 func retainPolicySummaryCursor(job *dispatchJob, plan contextplan.Plan, parent *seam.ContextCheckpoint,
-	request seam.DispatchRequest, remaining, summary string, consumed, index int, window, outputTokens, before int64,
+	request seam.DispatchRequest, remaining, summary string, consumed, index int, budget contextSummaryBudget, outputTokens, before int64,
 	observed *seam.UsageModelWindow, attempts []seam.OpaqueID, manual bool) error {
 	requestRaw, err := json.Marshal(capturePolicyRequest(request))
 	if err != nil {
@@ -47,7 +47,11 @@ func retainPolicySummaryCursor(job *dispatchJob, plan contextplan.Plan, parent *
 	cursor := &policySummaryCursor{SourceDigest: plan.SourceDigest, SourceView: plan.SourceView,
 		PreparedSourceDigest: summaryPreparationDigest(plan.Source), CoveredGeneration: plan.CoveredGeneration,
 		CoveredWorkingSequence: plan.CoveredWorkingSequence, SummarizedTurns: plan.SummarizedTurns,
-		WindowTokens: window, OutputTokens: outputTokens, PendingOutputTokens: request.MaxTokens,
+		WindowTokens: budget.Window, BudgetVersion: contextSummaryBudgetVersion,
+		ProviderWindowTokens: budget.ProviderWindow, PreparationWindowTokens: budget.PreparationWindow,
+		KeepTailTokens: budget.KeepTail, FinalFitLimitTokens: budget.FinalFitLimit,
+		EstimateScale: budget.Scale, RecoveryBound: budget.RecoveryBound,
+		OutputTokens: outputTokens, PendingOutputTokens: request.MaxTokens,
 		RetryPending: request.ContextSummaryRetry, EstimatedTokensBefore: before, ModelWindow: observed,
 		SourceOffset: len(plan.Source) - len(remaining), PendingSourceBytes: consumed, ChunkIndex: index,
 		RollingSummary: summary, CompletedAttemptIDs: append([]seam.OpaqueID(nil), attempts...),

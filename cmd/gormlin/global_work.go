@@ -4,7 +4,11 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
+	"unicode/utf8"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -39,13 +43,18 @@ func (r *composedGlobalWorkReader) GlobalWorkCounts(ctx context.Context) (seam.G
 	activity, err := r.index.ReadIndexActivity(ctx)
 	switch {
 	case err != nil:
-		r.observeIndex(ctx, err.Error())
+		cause := safeIndexActivityCause(err.Error())
+		r.observeIndex(ctx, cause)
+		counts.Issues = append(counts.Issues, seam.GlobalWorkIssue{Reader: "palace_index_activity", Cause: cause})
 		return counts, nil
 	case activity.Closing:
-		// Shutdown, not a fault: the index service records it itself.
+		// Shutdown remains unavailable even when it is an expected transition.
+		counts.Issues = append(counts.Issues, seam.GlobalWorkIssue{Reader: "palace_index_activity", Cause: "activity reader is closing"})
 		return counts, nil
 	case !activity.Available || activity.Truncated:
-		r.observeIndex(ctx, "native Palace index activity is unavailable")
+		cause := "native Palace index activity is unavailable"
+		r.observeIndex(ctx, cause)
+		counts.Issues = append(counts.Issues, seam.GlobalWorkIssue{Reader: "palace_index_activity", Cause: cause})
 		return counts, nil
 	}
 	r.observeIndex(ctx, "")
@@ -80,4 +89,25 @@ func (r *composedGlobalWorkReader) observeIndex(ctx context.Context, cause strin
 		r.log.Warn("global work counts leave out Palace index runs", "module", string(seam.ModulePalace),
 			"cause", cause, "effect", "the top bar and tray count conversation work only until the Palace index can be read")
 	}
+}
+
+// Keep an operator-useful cause without exporting response bodies or credentials.
+func safeIndexActivityCause(raw string) string {
+	raw = strings.SplitN(raw, "\n", 2)[0]
+	if i := strings.IndexAny(raw, "{<"); i >= 0 {
+		raw = raw[:i] + "[content omitted]"
+	}
+	safe, _ := diag.RedactOperatorSummary(raw)
+	safe = strings.TrimSpace(safe)
+	if safe == "" {
+		return "native Palace index activity is unavailable"
+	}
+	if len(safe) > 512 {
+		safe = safe[:512]
+		for !utf8.ValidString(safe) {
+			safe = safe[:len(safe)-1]
+		}
+		safe += "."
+	}
+	return safe
 }

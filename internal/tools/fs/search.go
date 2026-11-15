@@ -63,7 +63,8 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 			return nil
 		}
 		if entry.IsDir() {
-			if skippedDirs[entry.Name()] || ignorer.Ignored(filePath, true) {
+			if ignorer.Ignored(filePath, true) {
+				omissions.Skipped("ignored", filePath)
 				return filepath.SkipDir
 			}
 			return nil
@@ -230,6 +231,10 @@ func (s *ignoreState) load(dir string) {
 }
 
 func (s *ignoreState) Ignored(filePath string, isDir bool) bool {
+	filePath, err := filepath.Abs(filePath)
+	if err != nil {
+		return false
+	}
 	rel, err := filepath.Rel(s.root, filePath)
 	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return false
@@ -246,11 +251,14 @@ func (s *ignoreState) Ignored(filePath string, isDir bool) bool {
 			if rule.dirOnly && !isDir {
 				continue
 			}
-			subject := filepath.ToSlash(rel)
+			subject := strings.Join(parts[i:], "/")
 			if !rule.anchored && !strings.Contains(rule.pattern, "/") {
 				subject = filepath.Base(subject)
 			}
 			matched, _ := matchGlob(rule.pattern, subject)
+			if rule.anchored {
+				matched = matchGlobSegments(strings.Split(rule.pattern, "/"), strings.Split(subject, "/"))
+			}
 			if matched {
 				ignored = !rule.negate
 			}

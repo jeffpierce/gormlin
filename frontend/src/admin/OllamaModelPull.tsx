@@ -11,7 +11,7 @@ export function OllamaModelPull({ client, onPulled }: { readonly client: HostCli
   const [model, setModel] = useState('');
   const pull = useOllamaModelPull(client, onPulled);
   const { operation } = pull;
-  const running = operation !== null && !pullFinished(operation);
+  const running = pull.tracking || (operation !== null && !pullFinished(operation));
   const progress = operation ? percent(operation.completed, operation.total) : null;
   const outcome = operation === null ? '' : operation.status === 'succeeded' ? `${operation.model} is on ${operation.endpoint}.`
     : operation.status === 'failed' ? `Pull of ${operation.model} failed${operation.cause ? `: ${operation.cause}` : ''}.`
@@ -20,13 +20,14 @@ export function OllamaModelPull({ client, onPulled }: { readonly client: HostCli
     <label htmlFor={`${id}-model`}>Pull a model</label>
     <input id={`${id}-model`} value={model} onChange={(event) => setModel(event.target.value)} disabled={running || pull.starting} autoComplete="off" spellCheck={false} placeholder="for example llama3.2" aria-describedby={`${id}-note`} />
     <button type="submit" disabled={!model.trim() || running || pull.starting}>{pull.starting ? 'Starting…' : 'Pull'}</button>
-    {running && <button type="button" onClick={() => void pull.cancel()}>Cancel pull</button>}
+    {running && operation && !pullFinished(operation) && <button type="button" onClick={() => void pull.cancel()}>Cancel pull</button>}
+    {pull.tracking && <button type="button" onClick={pull.check}>Check pull status</button>}
     <small id={`${id}-note`}>Downloads onto the Ollama set under General &rsaquo; Embedding ollama URL.</small>
     {running && operation && <span className="providerAccounts__meta">
       {progress === null ? <span>{operation.status === 'queued' ? 'Queued' : 'Pulling'} {operation.model}…</span>
         : <><progress max={100} value={progress} aria-label={`Pulling ${operation.model}`} /> <span>{progress}%</span></>}
     </span>}
-    <span role="status" className="providerAccounts__meta">{running && operation ? `${operation.status === 'queued' ? 'Queued' : 'Pulling'} ${operation.model}.` : outcome}</span>
+    <span role="status" className="providerAccounts__meta">{running && operation ? operation.cause === 'cancel_requested' ? `Cancellation requested for ${operation.model}.` : `${operation.status === 'queued' ? 'Queued' : 'Pulling'} ${operation.model}.` : pull.tracking ? 'Pull outcome is unconfirmed. Check its status.' : outcome}</span>
     {pull.error && <span className="providerAccounts__cause" role="alert"><CodedMessage text={pull.error} /></span>}
   </form>;
 }

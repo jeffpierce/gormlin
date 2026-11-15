@@ -4,80 +4,104 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
-	"sort"
 )
 
+// A whole copied or conflicting directory is handled once. Never revisit its
+// descendants through the source node retained at the normal destination.
 func mergeInterruptedTarget(ctx context.Context, stage, existing string) error {
-	var paths []string
-	if err := filepath.WalkDir(existing, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if path != existing {
-			paths = append(paths, path)
-		}
-		return nil
-	}); err != nil {
-		return fmt.Errorf("appdata: enumerate interrupted target: %w", err)
+	conflicts, err := conflictDirectory(stage, existing)
+	if err != nil {
+		return err
 	}
-	sort.Slice(paths, func(i, j int) bool { return paths[i] < paths[j] })
-	for _, oldPath := range paths {
-		if err := ctx.Err(); err != nil {
-			return err
+	return filepath.WalkDir(existing, func(oldPath string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return fmt.Errorf("appdata: enumerate interrupted target: %w", walkErr)
+		}
+		if oldPath == existing {
+			return nil
 		}
 		rel, err := filepath.Rel(existing, oldPath)
 		if err != nil {
 			return err
 		}
-		if err := mergeNode(ctx, stage, oldPath, rel); err != nil {
+		descend, err := mergeNode(ctx, stage, conflicts, oldPath, rel)
+		if err != nil {
 			return err
 		}
-	}
-	return nil
+		if entry.IsDir() && !descend {
+			return filepath.SkipDir
+		}
+		return nil
+	})
 }
 
-func mergeNode(ctx context.Context, stage, oldPath, rel string) error {
+func mergeNode(ctx context.Context, stage, conflicts, oldPath, rel string) (bool, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return false, err
 	}
 	info, err := os.Lstat(oldPath)
 	if err != nil {
-		return err
+		return false, err
 	}
-	destination := filepath.Join(stage, rel)
+	if skip, err := runtimeOwnershipEntry(rel, info); err != nil || skip {
+		return false, err
+	}
+	destination, err := stagedEntryPath(stage, rel)
+	if err != nil {
+		return false, err
+	}
 	current, currentErr := os.Lstat(destination)
 	if errors.Is(currentErr, os.ErrNotExist) {
-		return cloneNode(ctx, oldPath, destination, info)
+		return false, cloneNode(ctx, stage, oldPath, destination, info)
 	}
 	if currentErr != nil {
-		return currentErr
+		return false, currentErr
 	}
 	if info.IsDir() && current.IsDir() {
-		return nil
+		return true, nil
 	}
 	equal, err := sameNode(oldPath, destination, info, current)
-	if err != nil {
-		return err
+	if err != nil || equal {
+		return false, err
 	}
-	if equal {
-		return nil
+	// This namespace is absent from both inputs, so pre-existing links or
+	// conflict archives cannot redirect or silently suppress either copy.
+	sourceCopy := filepath.Join(stage, conflicts, "source", rel)
+	targetCopy := filepath.Join(stage, conflicts, "target", rel)
+	if err := cloneNode(ctx, stage, destination, sourceCopy, current); err != nil {
+		return false, err
 	}
-	base := filepath.Join(stage, ".gormlin-adoption-conflicts")
-	sourceCopy := filepath.Join(base, "source", rel)
-	targetCopy := filepath.Join(base, "target", rel)
-	if _, err := os.Lstat(sourceCopy); errors.Is(err, os.ErrNotExist) {
-		if err := cloneNode(ctx, destination, sourceCopy, current); err != nil {
-			return err
+	if err := cloneNode(ctx, stage, oldPath, targetCopy, info); err != nil {
+		return false, err
+	}
+	slog.Warn("profile adoption preserved conflicting entries", "module", "appdata",
+		"entry", rel, "conflicts", conflicts, "selected", "source")
+	return false, nil
+}
+
+func conflictDirectory(stage, existing string) (string, error) {
+	for n := 0; ; n++ {
+		name := ".gormlin-adoption-conflicts"
+		if n > 0 {
+			name = fmt.Sprintf("%s-%d", name, n)
 		}
-	} else if err != nil {
-		return err
-	}
-	if _, err := os.Lstat(targetCopy); errors.Is(err, os.ErrNotExist) {
-		return cloneNode(ctx, oldPath, targetCopy, info)
-	} else {
-		return err
+		available := true
+		for _, root := range []string{stage, existing} {
+			_, err := os.Lstat(filepath.Join(root, name))
+			if err == nil {
+				available = false
+				break
+			}
+			if !errors.Is(err, os.ErrNotExist) {
+				return "", err
+			}
+		}
+		if available {
+			return name, nil
+		}
 	}
 }
 
@@ -118,11 +142,11 @@ func sameNode(a, b string, ai, bi os.FileInfo) (bool, error) {
 	return sameFileBytes(af, bf)
 }
 
-func cloneNode(ctx context.Context, from, to string, info os.FileInfo) error {
+func cloneNode(ctx context.Context, stage, from, to string, info os.FileInfo) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+	if err := prepareStageParents(stage, to); err != nil {
 		return err
 	}
 	if info.IsDir() {
@@ -138,7 +162,7 @@ func cloneNode(ctx context.Context, from, to string, info os.FileInfo) error {
 			if err != nil {
 				return err
 			}
-			if err := cloneNode(ctx, filepath.Join(from, child.Name()), filepath.Join(to, child.Name()), childInfo); err != nil {
+			if err := cloneNode(ctx, stage, filepath.Join(from, child.Name()), filepath.Join(to, child.Name()), childInfo); err != nil {
 				return err
 			}
 		}

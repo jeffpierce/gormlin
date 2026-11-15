@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { LiveControlClient, LiveControlInput } from '../bridge/liveControlClient';
 import type { LiveControlCommand, LiveControlReceipt, LiveControlResult, LiveControlTarget } from '../bridge/generated/liveControl.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
+import { actionObservationNotice } from '../jobs/jobActionText';
 import { stateFor } from '../state-vocab';
 import './liveWorkerControls.css';
 
@@ -13,7 +14,10 @@ const settled = (command?: LiveControlCommand): boolean => Boolean(command && ['
 const timeText = (value?: string): string => !value || value.startsWith('0001-') ? 'Not observed' : value;
 
 function observation(action: string, result?: LiveControlResult, state?: string): string {
-  if (result?.detach && state === 'detached') return 'Foreground job detached; the retained job receipt is available below.';
+  if (result?.detach && state === 'detached') {
+    const identity = actionObservationNotice(result.detach.action);
+    return `Foreground job detached; the retained job receipt is available below.${identity ? ` ${identity}` : ''}`;
+  }
   if (result?.no_effect && result.terminal_observed) return 'Finished before control; no effect from this command.';
   if (result?.terminal_observed) return `Turn ended${result.terminal_status ? `: ${result.terminal_status}` : '; status unavailable'}.`;
   if (result?.no_effect || state === 'refused_no_effect') return 'Control refused; no effect recorded.';
@@ -222,7 +226,10 @@ function ReceiptDetail({ item }: { item: LiveControlCommand | LiveControlReceipt
   return <><dl><dt>Recorded state</dt><dd>{item.state}</dd><dt>Receipt</dt><dd>{item.receipt_id}</dd><dt>Command</dt><dd>{item.command_id}</dd><dt>Operation</dt><dd>{item.target.operation_id}</dd><dt>Usage attempt</dt><dd>{item.target.usage_attempt_id}</dd><dt>Created</dt><dd>{timeText(item.created_at)}</dd><dt>Updated</dt><dd>{timeText(item.updated_at)}</dd><dt>Finished</dt><dd>{timeText('finished_at' in item ? item.finished_at : result?.finished_at)}</dd></dl>
     {item.waiter && <dl><dt>Selected job</dt><dd>{item.waiter.job_id}</dd><dt>Job attempt</dt><dd>{item.waiter.job_attempt_id}</dd><dt>Waiter</dt><dd>{item.waiter.waiter_id}</dd><dt>Waiter revision</dt><dd>{item.waiter.revision}</dd></dl>}
     {result && <p>Local cancellation requested: {result.local_cancellation_requested ? 'yes' : 'no'} · Issued: {result.issued ? 'yes' : 'no'} · Acknowledged: {result.acknowledged ? 'yes' : 'no'} · Terminal observed: {result.terminal_observed ? 'yes' : 'no'} · No effect: {result.no_effect ? 'yes' : 'no'}{result.reason ? ` · Reason: ${result.reason}` : ''}</p>}
-    {result?.detach && <p>Detach admission retained for job {result.detach.waiter.job_id}, waiter {result.detach.waiter.waiter_id}.</p>}
+    {result?.failure && <p role="status">{result.failure.message} ({result.failure.source}: {result.failure.code})</p>}
+    {result?.prior_failure && <p>Earlier control observation: {result.prior_failure.message} ({result.prior_failure.source}: {result.prior_failure.code})</p>}
+    {result?.detach && <><p>Detach admission retained for job {result.detach.waiter.job_id}, waiter {result.detach.waiter.waiter_id}.</p>
+      {actionObservationNotice(result.detach.action) && <p role="status">{actionObservationNotice(result.detach.action)}</p>}</>}
     {result?.steer_delivery && <dl><dt>Delivery mode</dt><dd>{result.steer_delivery.mode}</dd><dt>Queue order</dt><dd>{result.steer_delivery.queue_sequence}</dd><dt>Queued</dt><dd>{timeText(result.steer_delivery.queued_at)}</dd><dt>Boundary</dt><dd>{result.steer_delivery.boundary ?? 'Not reached'}</dd><dt>Delivery usage attempt</dt><dd>{result.steer_delivery.delivery_usage_attempt_id ?? 'Not admitted'}</dd><dt>Request handoff</dt><dd>{timeText(result.steer_delivery.handed_at)}</dd></dl>}
     {item.text && <details><summary>Retained correction text</summary><p className="liveWorkerControls__text">{item.text}</p></details>}
   </>;

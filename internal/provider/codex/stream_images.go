@@ -36,11 +36,21 @@ type codexImageItem struct {
 // cannot read says so with the path and file id, never that no image was
 // made. Codex owns its own thread history, so nothing is replayed back to it.
 func (e turnEmitter) recordImageGeneration(raw json.RawMessage, itemID string) error {
+	block, err := e.projectImageGeneration(raw, itemID)
+	if err != nil {
+		return err
+	}
+	id := itemID
+	return e.a.emit(e.sink, e.seq, e.messageID, seam.StreamContentDelta, provider.GeneratedImageDelta(block), &id, false, nil)
+}
+
+// Both live output and recovery retain the same media block and failure shape.
+func (e turnEmitter) projectImageGeneration(raw json.RawMessage, itemID string) (seam.ContentBlock, error) {
 	var item codexImageItem
 	if err := json.Unmarshal(raw, &item); err != nil {
 		e.log.Warn("codex: image generation item unreadable", e.coordinates("item_id", itemID,
 			"decision_point", "generated_image", "codex_version", e.codexVersion, "cause", err.Error(), "effect", "generated image not shown")...)
-		return nil
+		return seam.ContentBlock{}, err
 	}
 	media := seam.GeneratedMedia{Tool: seam.GeneratedToolCodexImageGeneration, RouteTypeID: e.binding.RouteTypeID,
 		AccountID: e.binding.AccountID, Model: e.binding.VendorModelID}
@@ -91,8 +101,7 @@ func (e turnEmitter) recordImageGeneration(raw json.RawMessage, itemID string) e
 	} else {
 		e.log.Info("codex: image generation item recorded", attrs...)
 	}
-	id := itemID
-	return e.a.emit(e.sink, e.seq, e.messageID, seam.StreamContentDelta, provider.GeneratedImageDelta(block), &id, false, nil)
+	return block, nil
 }
 
 // imageVariant names which image representation arrived: inline (result),

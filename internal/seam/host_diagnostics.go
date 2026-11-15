@@ -72,6 +72,7 @@ type HostLoggingDiagnostics struct {
 	RetentionKeepingSeconds      int64  `json:"retention_keeping_seconds"`
 	RetentionError               string `json:"retention_error,omitempty"`
 	RuntimeError                 string `json:"runtime_error,omitempty"`
+	EvidenceLoss                 string `json:"evidence_loss,omitempty"`
 	ConsumerError                string `json:"consumer_error,omitempty"`
 	ConfigurationRevision        uint64 `json:"configuration_revision"`
 }

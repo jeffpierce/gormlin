@@ -13,6 +13,7 @@ import (
 )
 
 type familyRequest struct {
+	Cursor    string        `json:"cursor"`
 	Action    string        `json:"action"`
 	Mode      string        `json:"mode"`
 	Filter    string        `json:"filter"`
@@ -26,8 +27,8 @@ type familyRequest struct {
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name:        "introspect",
-		Description: "Inspect Gormlin's local runtime. thinking indexes or reads only the calling conversation's provider-recorded reasoning. Index can filter by prompt or reasoning text. Read only the turns you need; responses are capped at 20 turns and 20000 runes. Provider-redacted blocks remain placeholders. logs: where Gormlin logs live, and search/tail them by operation ID or text.",
-		InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["action","mode"],"properties":{"action":{"type":"string","enum":["thinking","logs"]},"mode":{"type":"string","enum":["index","read","where","search","tail"]},"filter":{"type":"string","maxLength":256,"description":"Case-insensitive regular expression filter; ordinary text searches work."},"turns":{"type":"array","items":{"type":"integer","minimum":1}},"session_id":{"type":"string","maxLength":256},"since":{"type":"string","format":"date-time"},"until":{"type":"string","format":"date-time"},"limit":{"type":"integer","minimum":1,"maximum":500,"description":"Maximum lines to return; defaults to 50."}}}`),
+		Description: "Inspect Gormlin's local runtime. thinking indexes or reads only the calling conversation's provider-recorded reasoning. Index can filter by prompt or reasoning text. Read only the turns you need; responses are capped at 20 turns and 20000 runes. Continue a capped read using next_cursor as cursor with the same turns. Provider-redacted blocks remain placeholders. logs: where Gormlin logs live, and search/tail them by operation ID or text.",
+		InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["action","mode"],"properties":{"action":{"type":"string","enum":["thinking","logs"]},"mode":{"type":"string","enum":["index","read","where","search","tail"]},"filter":{"type":"string","maxLength":256,"description":"Case-insensitive regular expression filter; ordinary text searches work."},"cursor":{"type":"string","description":"Thinking read only: next_cursor from the previous page; repeat the same turns."},"turns":{"type":"array","items":{"type":"integer","minimum":1}},"session_id":{"type":"string","maxLength":256},"since":{"type":"string","format":"date-time"},"until":{"type":"string","format":"date-time"},"limit":{"type":"integer","minimum":1,"maximum":500,"description":"Maximum lines to return; defaults to 50."}}}`),
 	}
 }
 
@@ -62,7 +63,7 @@ func Register(registry *tools.Registry, controller *Controller, logs ...LogSourc
 		if strings.TrimSpace(req.Mode) == "" {
 			return tools.ToolResult{}, fmt.Errorf("thinking requires mode=index or mode=read")
 		}
-		args := map[string]interface{}{"mode": req.Mode, "filter": req.Filter, "session_id": req.SessionID}
+		args := map[string]interface{}{"mode": req.Mode, "filter": req.Filter, "session_id": req.SessionID, "cursor": req.Cursor}
 		if len(req.Turns) > 0 {
 			turns := make([]interface{}, 0, len(req.Turns))
 			for _, value := range req.Turns {

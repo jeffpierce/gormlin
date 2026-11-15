@@ -2,7 +2,6 @@ package usage
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -47,15 +46,9 @@ func (s *Store) preparePolicyAdmission(ctx context.Context, attribution seam.Usa
 		return nil, err
 	}
 	// The immutable attempt projection must not share mutable callback slices.
-	raw, err := json.Marshal(authorization)
-	if err != nil {
-		return nil, err
-	}
-	var captured seam.PolicyAdmissionAuthorization
-	if err := json.Unmarshal(raw, &captured); err != nil {
-		return nil, err
-	}
-	return &captured, nil
+	// Use the same value copy as Preview, preserving nil/empty collections and
+	// timestamps so a stable authorization does not trigger endless recapture.
+	return cloneUsageData(authorization), nil
 }
 
 func (s *Store) guardPolicyEffect(ctx context.Context, view seam.UsageAttemptView) error {
@@ -63,4 +56,18 @@ func (s *Store) guardPolicyEffect(ctx context.Context, view seam.UsageAttemptVie
 		return nil
 	}
 	return s.policyAdmission.GuardEffect(ctx, view)
+}
+
+func (s *Store) finalizePolicyAdmission(ctx context.Context, view seam.UsageAttemptView, p seam.PolicyParkPreparation) error {
+	err := s.policyAdmission.Finalize(ctx, view, p)
+	// The conversation owner emits this exact result before touching a grant.
+	// Reprice with its new authorization. All cancellation, missing-source and
+	// uncertain persistence errors remain terminal here, never replayed.
+	if typed, ok := err.(seam.TypedError); ok && typed.Code == seam.CodeProtocolUnqualified &&
+		typed.UnderlyingCause.Source == "conversation.journal" && typed.UnderlyingCause.Type == "policy_admission_authorization_changed" {
+		s.log.Info("usage: authorization changed before finalization", "module", "usage", "operation_id", view.Attribution.OperationID,
+			"attempt_id", view.Attribution.AttemptID, "grant_consumed", false, "provider_dispatch_attempted", false)
+		return errMoneyAdmissionChanged
+	}
+	return err
 }

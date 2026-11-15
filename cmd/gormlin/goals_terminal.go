@@ -12,9 +12,9 @@ import (
 
 func goalTerminalObserver(lifetime context.Context, store *conversation.Store, runtime *goalruntime.Runtime,
 	readConfig func(context.Context) (config.Snapshot, error)) func(context.Context, seam.GoalExecutionSnapshot, seam.SendCommand,
-	seam.BindingCoordinate, seam.WorkBindingIntent, *seam.RouteModelCoordinate, seam.Outcome, seam.Code, seam.OpaqueID) error {
+	seam.BindingCoordinate, seam.WorkBindingIntent, *seam.RouteModelCoordinate, seam.Outcome, *seam.TypedError, bool, seam.OpaqueID) error {
 	return func(ctx context.Context, goal seam.GoalExecutionSnapshot, command seam.SendCommand, binding seam.BindingCoordinate,
-		_ seam.WorkBindingIntent, route *seam.RouteModelCoordinate, outcome seam.Outcome, code seam.Code, _ seam.OpaqueID) error {
+		_ seam.WorkBindingIntent, route *seam.RouteModelCoordinate, outcome seam.Outcome, failure *seam.TypedError, paced bool, _ seam.OpaqueID) error {
 		selected, err := readConfig(ctx)
 		if err != nil {
 			return err
@@ -26,7 +26,7 @@ func goalTerminalObserver(lifetime context.Context, store *conversation.Store, r
 				return err
 			}
 		}
-		return runtime.ObserveTerminal(ctx, lifetime, store, goal, command, binding, intent, route, selected.Revision, outcome, code)
+		return runtime.ObserveTerminal(ctx, lifetime, store, goal, command, binding, intent, route, selected.Revision, outcome, failure, paced)
 	}
 }
 
@@ -40,6 +40,12 @@ func goalCommandKickoff(lifetime context.Context, store *conversation.Store, run
 		}
 		if len(page.Goals) != 1 || page.Goals[0].State != seam.GoalActive {
 			return nil
+		}
+		if receipt.Action == seam.GoalResume {
+			handled, err := runtime.ReconcileResumeContinuation(ctx, store, receipt, caller.PrincipalID, page.Goals[0].Target)
+			if err != nil || handled {
+				return err
+			}
 		}
 		qualified, revision, err := selectRoute(ctx, page.Goals[0].Target)
 		if err != nil {

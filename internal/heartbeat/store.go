@@ -36,6 +36,8 @@ type Store struct {
 	loaded      bool
 	schedules   map[string]*seam.HeartbeatSchedule
 	occurrences map[string]*seam.HeartbeatOccurrence
+	rebuilt     map[string]bool
+	savePending bool
 }
 
 func NewStore(l *homes.Homes, log *slog.Logger) *Store {
@@ -55,6 +57,7 @@ func (s *Store) valid() error {
 
 type settingsDoc struct {
 	Schedules []seam.HeartbeatSchedule `json:"schedules"`
+	Claims    map[string]claimSnapshot `json:"last_claims,omitempty"`
 }
 
 // loadLocked reads the saved schedules once. A read failure is returned at the
@@ -81,10 +84,14 @@ func (s *Store) loadLocked() error {
 		}
 		loaded[string(saved.ScheduleID)] = &saved
 	}
+	if err := validateSavedClaims(loaded, doc.Claims); err != nil {
+		return err
+	}
 	s.schedules, s.loaded = loaded, true
+	s.rebuilt = make(map[string]bool)
 	rebuilt, interrupted := 0, 0
 	for _, item := range s.schedules {
-		if ok, unrun := s.rebuildLast(item); ok {
+		if ok, unrun := s.rebuildLastSnapshot(item, doc.Claims[string(item.ScheduleID)]); ok {
 			rebuilt++
 			if unrun {
 				interrupted++
@@ -99,16 +106,24 @@ func (s *Store) loadLocked() error {
 // persistLocked writes the schedule definitions, cadence and last-occurrence
 // record. Only the revision token is per-process and not saved.
 func (s *Store) persistLocked() error {
-	doc := settingsDoc{Schedules: make([]seam.HeartbeatSchedule, 0, len(s.schedules))}
+	doc := settingsDoc{Schedules: make([]seam.HeartbeatSchedule, 0, len(s.schedules)), Claims: make(map[string]claimSnapshot)}
 	for _, item := range s.schedules {
 		saved := *item
 		saved.Revision = 0
 		doc.Schedules = append(doc.Schedules, saved)
+		if o := s.occurrences[string(item.LastOccurrenceID)]; o != nil {
+			if exact, restarted := s.rebuilt[string(o.OccurrenceID)]; !restarted || exact {
+				doc.Claims[string(item.ScheduleID)] = snapshotClaim(*o)
+			}
+		}
 	}
 	sort.Slice(doc.Schedules, func(i, j int) bool { return doc.Schedules[i].ScheduleID < doc.Schedules[j].ScheduleID })
 	if err := s.homes.Settings.Write(settingsSection, doc); err != nil {
+		s.savePending = true
+		s.changed()
 		return fmt.Errorf("heartbeat: save schedules: %w", err)
 	}
+	s.savePending = false
 	s.changed()
 	return nil
 }

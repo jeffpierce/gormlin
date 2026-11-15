@@ -9,3 +9,9 @@
 The Go `embed` directive includes this asset in the packaged Gormlin binary.
 The browser audit invokes it through the pinned local CEF renderer IPC path;
 runtime loading never contacts the registry, GitHub, or a CDN.
+
+## Maintained local patch (AXE-R360-001)
+
+The original upstream checksum above identifies the unpatched input. The embedded build advances contenteditable inheritance from each current ancestor, recognizes plaintext-only and case-insensitive enumerated tokens. It no longer repeats the original candidate parent.
+
+Patched SHA-256: 6d351ad4b851e6b8d049589ccbb00ae50dcd2fc913bbf4de1c0e173f507ed867

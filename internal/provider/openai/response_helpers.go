@@ -21,15 +21,21 @@ func decodeBounded(body io.Reader, target any) error {
 
 func decodeBoundedSize(body io.Reader, target any, limit int) error {
 	raw, err := io.ReadAll(io.LimitReader(body, int64(limit)+1))
-	if err != nil || len(raw) > limit {
+	if err != nil {
+		return fmt.Errorf("read provider response: %w", err)
+	}
+	if len(raw) > limit {
 		return errors.New("response exceeds bound")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	if err := decoder.Decode(target); err != nil {
-		return err
+		return fmt.Errorf("decode provider response: %w", err)
 	}
 	var extra any
-	if decoder.Decode(&extra) != io.EOF {
+	if err := decoder.Decode(&extra); err != io.EOF {
+		if err != nil {
+			return fmt.Errorf("decode trailing provider data: %w", err)
+		}
 		return errors.New("response has trailing data")
 	}
 	return nil
@@ -42,8 +48,7 @@ func boundedRequestID(value string) string {
 	return value
 }
 
-// Only closed-set API error fields reach logs. Provider messages and echoed
-// request content never do; unknown values retain the unknown category.
+// Rejection diagnostics use bounded token fields, never provider message text.
 func rejectionCategory(body io.Reader) (string, string) {
 	var wire struct {
 		Error struct {
@@ -64,7 +69,8 @@ func rejectionCategory(body io.Reader) (string, string) {
 }
 
 // HTTPError retains bounded provider rejection fields. Provider messages are
-// redacted from logs by callers; the typed cause carries the safe row detail.
+// excluded from Error(), which is also consumed by generic diagnostic callers.
+// Message remains available for the explicit operator-facing failure detail.
 type HTTPError struct {
 	Code         int
 	ProviderCode string
@@ -92,9 +98,6 @@ func (e *HTTPError) Error() string {
 	}
 	if e.Param != "" {
 		value += " param=" + e.Param
-	}
-	if e.Message != "" {
-		value += ": " + e.Message
 	}
 	return value
 }

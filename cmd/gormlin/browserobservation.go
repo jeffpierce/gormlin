@@ -47,7 +47,7 @@ func (b *browserWiring) observeNativeNavigation(ev cef.Event) {
 			"phase", n.Phase)
 		return
 	}
-	if tab == nil || (!activeHandleEvent && !resourceMatchesActive) {
+	if tab == nil {
 		reason := "inactive_tab"
 		switch {
 		case tab == nil && ev.Handle == 0 && strings.HasPrefix(strings.ToLower(n.URL), "gormlin://shell/"):
@@ -101,6 +101,18 @@ func (b *browserWiring) observeNativeNavigation(ev cef.Event) {
 			}
 		}
 	}
+	if !activeHandleEvent && !resourceMatchesActive {
+		secure := tab.Secure
+		b.mu.Unlock()
+		if historyReason != "" {
+			b.log.Info("browser background history address observed", "module", "browser", "receipt", true,
+				"entry_id", historyEntryID, "reason", historyReason, "native_request_id", historyRequestID,
+				"target_url", secureLogURL(secure, n.URL))
+			b.queueLibraryEventSave()
+			b.postState()
+		}
+		return
+	}
 	b.observation.Revision++
 	b.observation.ObservedAt = time.Now().UTC()
 	b.observation.NativeEvent = string(n.Phase)
@@ -123,7 +135,7 @@ func (b *browserWiring) observeNativeNavigation(ev cef.Event) {
 		b.log.Info("browser history address observed", "module", string(seam.ModuleBrowser),
 			"receipt", true, "reason", historyReason, "entry_id", historyEntryID,
 			"native_request_id", historyRequestID, "target_url", secureLogURL(secure, n.URL))
-		b.saveLibrary()
+		b.queueLibraryEventSave()
 	}
 	b.log.Info("browser native observation", "module", "browser", "receipt", true,
 		"target_id", targetID, "generation", generation, "revision", revision,

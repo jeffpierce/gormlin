@@ -36,13 +36,18 @@ func (r *Runtime) SettleStaleCancellations(ctx context.Context, principal seam.O
 		}
 		if state.Known && state.Terminal {
 			obs.State, obs.Cause = "already_terminal", state.State
-			terminal++
 		} else {
-			obs.State, obs.Cause = "interrupted", "the process ended before the cancel was dispatched"
-			interrupted++
+			obs.State, obs.Cause = "interrupted", "Cancellation was not confirmed before the process ended."
+			if c.Cause != "" {
+				obs.Cause += " Last observation: " + c.Cause
+			}
 		}
 		if err = r.store.RecordGoalCancellation(ctx, obs); err != nil {
 			failures = append(failures, err)
+		} else if obs.State == "already_terminal" {
+			terminal++
+		} else {
+			interrupted++
 		}
 	}
 	if log != nil && len(pending) > 0 {

@@ -1,6 +1,7 @@
 package openai
 
 import (
+	"context"
 	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
@@ -23,4 +24,15 @@ var warnedOnce diag.Transition
 // condition that holds for every request warns once, not on every turn.
 func warnOnce(log *slog.Logger, key, msg string, attrs ...any) {
 	warnedOnce.Fail(log, slog.LevelWarn, key, "", msg, attrs...)
+}
+
+// Consult the same live module selection that admits the eventual record.
+func (o *dispatchObs) debugEnabled(ctx context.Context) bool {
+	if o == nil || o.log == nil {
+		return false
+	}
+	if filter, ok := o.log.Handler().(interface{ ModuleEnabled(string, slog.Level) bool }); ok {
+		return filter.ModuleEnabled("provider.openai", slog.LevelDebug)
+	}
+	return o.log.Enabled(ctx, slog.LevelDebug)
 }

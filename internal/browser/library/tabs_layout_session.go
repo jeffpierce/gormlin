@@ -52,6 +52,14 @@ func sessionToLayout(tabs []seam.BrowserTab, activeID string, closed []seam.Brow
 	return l
 }
 
+func cloneSessionLayout(l layoutfile.Layout) layoutfile.Layout {
+	l.Tabs = append([]layoutfile.Tab(nil), l.Tabs...)
+	l.ClosedTabs = append([]layoutfile.Tab(nil), l.ClosedTabs...)
+	l.Answers = append([]layoutfile.Answer(nil), l.Answers...)
+	l.ClosedAnswers = append([]string(nil), l.ClosedAnswers...)
+	return l
+}
+
 func sessionFromLayout(l layoutfile.Layout) savedSession {
 	s := savedSession{tabs: tabsFromLayout(l.Tabs), activeID: l.ActiveTabID, closed: tabsFromLayout(l.ClosedTabs),
 		closedAnswers: l.ClosedAnswers}

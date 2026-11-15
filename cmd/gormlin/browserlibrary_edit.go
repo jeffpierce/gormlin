@@ -26,6 +26,12 @@ func (b *browserWiring) controlLibraryEdit(ctx context.Context, cmd bridge.Brows
 	}
 	b.librarySaveMu.Lock()
 	defer b.librarySaveMu.Unlock()
+	b.mu.Lock()
+	admissionErr := b.admitOrdinaryMutationLocked(ctx)
+	b.mu.Unlock()
+	if admissionErr != nil {
+		return reject("browser_closing", admissionErr)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	started := time.Now()

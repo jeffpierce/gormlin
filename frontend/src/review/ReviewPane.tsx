@@ -78,6 +78,8 @@ export function ReviewPane({ model, embedded = false, projection, onSelectRetain
   const unlisted = model.offeredUnlisted.length;
   if (!proposal) return <section className={`reviewPane reviewPane--empty${embedded ? ' reviewPane--embedded' : ''}`} aria-label="Changeset review" aria-busy={loading}>
     <h2>What changes</h2><p role={error ? 'alert' : 'status'}>{error || (loading ? 'Loading the proposed change…' : unlisted > 0 ? `This run published ${unlisted === 1 ? 'a changeset' : `${unlisted} changesets`}; the review list has not returned ${unlisted === 1 ? 'it' : 'them'} yet.` : 'No change has been proposed for this run.')}</p>
+    {model.olderProposalsLoading && <p className="reviewPane__helper" role="status">Loading older retained review history.</p>}
+    {model.olderProposalsError && <p role="alert" className="reviewPane__error"><CodedMessage text={model.olderProposalsError} /><button type="button" onClick={model.retryOlderProposals}>Retry older history</button></p>}
     <button type="button" onClick={model.refresh}>Refresh changes</button>
     <ReviewRetainedRequests journal={model.journal} onSelectRetained={onSelectRetained} onRefresh={model.refresh} />
   </section>;
@@ -89,6 +91,10 @@ export function ReviewPane({ model, embedded = false, projection, onSelectRetain
   const recovering = ['failed', 'interrupted', 'revert_interrupted', 'partially_landed', 'partially_reverted'].includes(proposal.state);
   const replacement = model.proposals.find((item) => item.supersedes_proposal_id === proposal.proposal_id);
   const feedback = model.actions.find((item) => item.action === 'request_changes')?.feedback;
+  // The host query owns the rejection outcome; only the matching local request carries its optional reason.
+  const rejectedAction = proposal.state === 'rejected' ? model.actions.find((item) => item.action === 'reject' && item.state === 'rejected') : undefined;
+  const rejectionReason = rejectedAction === undefined ? undefined
+    : model.journal.entries.find((entry) => entry.command.command_id === rejectedAction.command_id)?.command.reason;
   const jump = (path: string) => { setActiveFile(path); scrollDiffToFile(path); };
   const agentName = proposal.agent_display_name
     || projection?.agents?.find((agent) => agent.standing_agent_id === proposal.standing_agent_id)?.display_name || '';
@@ -133,6 +139,11 @@ export function ReviewPane({ model, embedded = false, projection, onSelectRetain
       <span>{proposal.state === 'partially_landed' ? 'Change partially landed' : proposal.state === 'partially_reverted' ? 'Change partially reverted' : proposal.state === 'landed' ? 'Change landed' : proposal.state === 'rejected' ? 'Change rejected' : proposal.state === 'approved' ? 'Approved · waiting for landing' : proposal.state === 'landing' ? 'Landing approved change' : proposal.state === 'interrupted' ? 'Landing interrupted · reconcile before another attempt' : proposal.state === 'revert_queued' ? 'Revert queued' : proposal.state === 'reverting' ? aggregate ? 'Creating inverse commits' : 'Creating the inverse commit' : proposal.state === 'reverted' ? aggregate ? 'Change reverted by inverse commits' : 'Change reverted by an inverse commit' : proposal.state === 'revert_interrupted' ? 'Revert interrupted · inspect before another effect' : proposal.state}</span>
       {model.actions[0]?.commit && <code>{model.actions[0].commit}</code>}{model.actions[0]?.error && <span>{model.actions[0].error}</span>}
     </div>}
+    {rejectionReason !== undefined && <details className="reviewPane__feedbackDetails reviewPane__helper"><summary>Rejection reason</summary>
+      <dl><dt>Submitted reason</dt><dd className="reviewRetained__text">{rejectionReason}</dd></dl>
+    </details>}
+    {model.olderProposalsLoading && <p className="reviewPane__helper" role="status">Loading older retained review history…</p>}
+    {model.olderProposalsError && <p role="alert" className="reviewPane__error"><CodedMessage text={model.olderProposalsError} /><button type="button" onClick={model.retryOlderProposals}>Retry older history</button></p>}
     {error && <p role="alert" className="reviewPane__error"><CodedMessage text={error} /><button onClick={model.refresh}>Retry reading</button></p>}
     {recovering && <ReviewRecoveryPanel key={`${proposal.proposal_id}:${proposal.revision}`} client={model.client} proposal={proposal} runId={proposal.run_id} journal={model.journal} onRefresh={model.refresh} onObservation={aggregate ? (value) => setRecovery({ scope: recoveryScope, value }) : undefined} />}
     <div className="reviewPane__scroll" ref={scroll} tabIndex={0} aria-label="Continuous diff of all changed files">

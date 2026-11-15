@@ -206,8 +206,10 @@ admission and receipts.
   at its output rate (`internal/routecost`), each input from one authority:
   - **Prefix:** the conversation's last completed request's input count, cache
     reads and writes included, from the usage log. New input is that
-    request's reply, which joins the prompt uncached. The new message itself
-    has no token count before its request is built and is not counted.
+    request's reply, which joins the prompt uncached. The pending message is
+    also included as estimated uncached input, with its estimate source recorded
+    in `PendingInput.Source`. Every candidate's input size includes the prefix,
+    the prior reply, and this pending estimate (`CostInputs.SizeTokens`).
   - **Warm:** that model served this conversation within the lifetime it last
     wrote with (5m or 1h, from the usage log's `cache_write_5m` /
     `cache_write_1h` counts), measured from when the provider took that

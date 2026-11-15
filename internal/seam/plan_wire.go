@@ -27,8 +27,9 @@ type ReplacedGoal struct {
 type PlanDecisionKind string
 
 const (
-	PlanDecisionApprove PlanDecisionKind = "approve"
-	PlanDecisionReject  PlanDecisionKind = "reject"
+	PlanDecisionApprove      PlanDecisionKind = "approve"
+	PlanDecisionReject       PlanDecisionKind = "reject"
+	PlanDecisionStopRecovery PlanDecisionKind = "stop_recovery"
 )
 
 // PlanStateRequest asks for one conversation's plans.
@@ -52,6 +53,8 @@ type PlanRecord struct {
 	// they differ from the proposal.
 	EditedObjective string     `json:"edited_objective,omitempty"`
 	EditedSteps     []GoalStep `json:"edited_steps,omitempty"`
+	// Approval is the accepted decision and unfinished effects, retained in the transcript.
+	Approval *PlanApproval `json:"approval,omitempty"`
 	// GoalID is the goal an approval created; GoalError is why it could not.
 	GoalID string `json:"goal_id,omitempty"`
 	// Replaced lists the earlier goals of the conversation this approval stopped.
@@ -79,14 +82,32 @@ type PlanDecision struct {
 	EditedPlan     string           `json:"edited_plan,omitempty"`
 	// EditedObjective and EditedSteps are the accepted values the operator
 	// changed in the approval UI; an empty value keeps the agent's.
-	EditedObjective string     `json:"edited_objective,omitempty"`
-	EditedSteps     []GoalStep `json:"edited_steps,omitempty"`
-	Reason          string     `json:"reason,omitempty"`
-	ConfigRevision  *uint64    `json:"config_revision"`
+	EditedObjective     string     `json:"edited_objective,omitempty"`
+	EditedSteps         []GoalStep `json:"edited_steps,omitempty"`
+	Reason              string     `json:"reason,omitempty"`
+	RecreateMissingGoal bool       `json:"recreate_missing_goal,omitempty"`
+	ConfigRevision      *uint64    `json:"config_revision"`
 }
 
 // PlanDecided is the settled record and the message the agent receives.
 type PlanDecided struct {
 	Record  PlanRecord `json:"record"`
 	Message string     `json:"message"`
+}
+
+// PlanApproval is part of the accepted conversation plan, not an operation journal.
+// Complete is written only after the tier and exact predecessor effects settle.
+type PlanApproval struct {
+	GoalID              string                 `json:"goal_id"`
+	Target              ConversationCoordinate `json:"target"`
+	SettledPredecessors []string               `json:"settled_predecessors,omitempty"`
+	Predecessors        []ReplacedGoal         `json:"predecessors"`
+	ConfigRevision      *uint64                `json:"config_revision,omitempty"`
+	ReturnTier          string                 `json:"return_tier"`
+	TierDone            bool                   `json:"tier_done"`
+	MissingGoal         bool                   `json:"missing_goal,omitempty"`
+	GoalAttempted       bool                   `json:"goal_attempted"`
+	Abandoned           bool                   `json:"abandoned,omitempty"`
+	Complete            bool                   `json:"complete"`
+	Error               string                 `json:"error,omitempty"`
 }

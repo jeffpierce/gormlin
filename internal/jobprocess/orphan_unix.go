@@ -22,7 +22,7 @@ func KillOrphan(ctx context.Context, id seam.HostProcessIdentity) (bool, error) 
 	observation := hostprocess.Observe(ctx, id)
 	switch observation.State {
 	case "dead":
-		return false, nil
+		return false, observeUnownedGroup(id)
 	case "alive":
 	default:
 		return false, &OrphanError{Reason: "root_identity_" + identityReason(observation)}
@@ -35,7 +35,7 @@ func KillOrphan(ctx context.Context, id seam.HostProcessIdentity) (bool, error) 
 	// a PID that has already been reused.
 	observation = hostprocess.Observe(ctx, id)
 	if observation.State == "dead" {
-		return false, nil
+		return false, observeUnownedGroup(id)
 	}
 	if observation.State != "alive" {
 		return false, &OrphanError{Reason: "root_identity_" + identityReason(observation)}
@@ -49,7 +49,7 @@ func KillOrphan(ctx context.Context, id seam.HostProcessIdentity) (bool, error) 
 	}
 	observation = hostprocess.Observe(ctx, id)
 	if observation.State == "dead" {
-		return false, nil
+		return false, observeUnownedGroup(id)
 	}
 	if observation.State != "alive" {
 		return false, &OrphanError{Reason: "root_identity_" + identityReason(observation)}
@@ -68,4 +68,18 @@ func KillOrphan(ctx context.Context, id seam.HostProcessIdentity) (bool, error) 
 		return true, &OrphanError{Reason: "group_survived_kill", Cause: procgroup.ErrGroupSurvived}
 	}
 	return true, nil
+}
+
+// A dead or reused root does not establish that descendants are gone. Probe
+// only: a surviving/reused PGID cannot safely be signaled without its root's
+// exact identity. Absence, unlike a successful kill request, proves emptiness.
+func observeUnownedGroup(id seam.HostProcessIdentity) error {
+	alive, err := procgroup.Alive(int(id.PID))
+	if err != nil {
+		return &OrphanError{Reason: "group_observation_failed", Cause: err}
+	}
+	if alive {
+		return &OrphanError{Reason: "root_dead_group_identity_unqualified"}
+	}
+	return nil
 }

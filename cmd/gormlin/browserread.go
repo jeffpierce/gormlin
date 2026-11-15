@@ -126,27 +126,22 @@ func readTargetValue(ctx context.Context, read dom.NativeEvaluator, target brows
 	if !target.Context.Valid() {
 		return browsertools.TargetReadback{}, &cef.ReadError{Code: "invalid_request"}
 	}
-	quoted, _ := json.Marshal(selector)
-	expression := `(function(){var el=document.querySelector(` + string(quoted) + `);
-if(!el)return JSON.stringify({error:"target_missing"});
-var value=String(el.value==null?"":el.value);
-return JSON.stringify({value:value.slice(0,20000),truncated:value.length>20000,
-url:String(location.href).slice(0,4096),title:String(document.title).slice(0,512)});})()`
-	value, executionContext, err := read(ctx, &target.Context, expression)
+	value, executionContext, err := read(ctx, &target.Context, dom.NativeTargetValueExpression(selector))
 	if err != nil {
 		return browsertools.TargetReadback{}, err
 	}
 	var result struct {
-		Value     string `json:"value"`
-		URL       string `json:"url"`
-		Title     string `json:"title"`
-		Truncated bool   `json:"truncated"`
-		Error     string `json:"error"`
+		Value         json.RawMessage `json:"value"`
+		ValueWithheld json.RawMessage `json:"value_withheld"`
+		URL           string          `json:"url"`
+		Title         string          `json:"title"`
+		Truncated     bool            `json:"truncated"`
+		Error         json.RawMessage `json:"error"`
 	}
 	if err := json.Unmarshal([]byte(value), &result); err != nil {
 		return browsertools.TargetReadback{}, fmt.Errorf("browser target readback: invalid payload")
 	}
-	if result.Error != "" {
+	if len(result.Error) > 0 {
 		return browsertools.TargetReadback{}, &cef.ReadError{Code: "unavailable"}
 	}
 	clipField := func(value string, limit int) string {
@@ -157,11 +152,36 @@ url:String(location.href).slice(0,4096),title:String(document.title).slice(0,512
 		}
 		return value
 	}
-	result.Value = clipField(result.Value, 20000)
 	result.URL = clipField(result.URL, 4096)
 	result.Title = clipField(result.Title, 512)
+	observedAt := time.Now().UTC().Format(time.RFC3339Nano)
+	var reason string
+	if len(result.ValueWithheld) > 0 {
+		var decoded string
+		if json.Unmarshal(result.ValueWithheld, &decoded) == nil {
+			reason = dom.NormalizeTargetValueWithheldReason(decoded)
+		}
+		if reason == "" {
+			reason = "unreadable"
+		}
+	}
+	if reason != "" {
+		// Withholding wins over any contradictory value member in a malformed
+		// renderer reply. The RawMessage is never decoded or serialized.
+		result.Value = nil
+		return browsertools.TargetReadback{Context: executionContext, URL: result.URL, Title: result.Title,
+			ValueWithheld: reason, ObservedAt: observedAt}, nil
+	}
+	if len(result.Value) == 0 {
+		return browsertools.TargetReadback{}, fmt.Errorf("browser target readback: missing value")
+	}
+	var observed *string
+	if err := json.Unmarshal(result.Value, &observed); err != nil || observed == nil {
+		return browsertools.TargetReadback{}, fmt.Errorf("browser target readback: invalid value")
+	}
+	observedValue := clipField(*observed, 20000)
 	return browsertools.TargetReadback{Context: executionContext, URL: result.URL, Title: result.Title,
-		Value: result.Value, Truncated: result.Truncated, ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}, nil
+		Value: observedValue, ObservedAt: observedAt, Truncated: result.Truncated}, nil
 }
 
 // Evaluate and SelectOption are the agent page-script port (browser tool

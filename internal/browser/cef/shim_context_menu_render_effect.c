@@ -56,15 +56,15 @@ int shim_context_menu_render_message(cef_browser_t* browser,
   if (args == NULL || args->get_size(args) < 8 ||
       shim_read_arg_text(args, 0, RENDER_EFFECT_ID_CAP, &operation,
                          &operation_len) != 0 ||
-      shim_read_arg_int(args, 1, &action) != 0 ||
+      shim_read_arg_int(args, 1, &action) != 1 ||
       shim_read_arg_text(args, 2, RENDER_EFFECT_TEXT_CAP, &value_text,
                          &value_len) != 0 ||
       shim_read_arg_text(args, 3, 32, &pre_outcome, &outcome_len) != 0 ||
       shim_read_arg_text(args, 4, RENDER_EFFECT_CAUSE_CAP, &pre_cause,
                          &cause_len) != 0 ||
-      shim_read_arg_int(args, 5, &png_bytes) != 0 ||
-      shim_read_arg_int(args, 6, &width) != 0 ||
-      shim_read_arg_int(args, 7, &height) != 0 || operation_len <= 0 ||
+      shim_read_arg_int(args, 5, &png_bytes) != 1 ||
+      shim_read_arg_int(args, 6, &width) != 1 ||
+      shim_read_arg_int(args, 7, &height) != 1 || operation_len <= 0 ||
       (action != SHIM_CONTEXT_CLIPBOARD_IMAGE &&
        action != SHIM_CONTEXT_CLIPBOARD_TEXT)) goto done;
   if (!render_get_actual(browser, frame, &current, &slot, frame_id, &frame_len) ||

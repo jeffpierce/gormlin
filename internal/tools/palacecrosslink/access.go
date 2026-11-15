@@ -28,8 +28,9 @@ func describe(p request) (seam.PalaceAccessRequest, error) {
 		req.Databases = unique(append([]string{follow.Database}, follow.Databases...))
 	case "link", "unlink":
 		req.Class = seam.PalaceAccessClassWrite
-		mutation := p.mutation()
-		req.Databases = unique([]string{mutation.SourceDB, mutation.TargetDB})
+		// The decoder has already validated both endpoints. Describing access
+		// must not mint a command ID before the actual mutation is built.
+		req.Databases = unique([]string{*p.SourceDB, *p.TargetDB})
 	default:
 		return seam.PalaceAccessRequest{}, invalid("unknown Palace crosslink action")
 	}

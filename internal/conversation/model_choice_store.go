@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"log/slog"
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -21,11 +22,24 @@ const modelChoiceFactName = "model_choice"
 // loadConversationChoice returns the conversation's saved choice from memory,
 // reading its transcript fact line the first time this process asks.
 func loadConversationChoice(ctx context.Context, conversationID seam.OpaqueID) (liveModelChoice, bool, error) {
+	release, err := acquireChoiceTransaction(ctx, conversationID)
+	if err != nil {
+		return liveModelChoice{}, false, err
+	}
+	defer release()
+	return loadConversationChoiceLocked(ctx, conversationID)
+}
+
+// The caller owns this conversation's transaction shard.
+func loadConversationChoiceLocked(ctx context.Context, conversationID seam.OpaqueID) (liveModelChoice, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return liveModelChoice{}, false, err
+	}
 	live.mu.Lock()
 	cached, ok := live.choices[conversationID]
 	live.mu.Unlock()
 	if ok {
-		return cached, true, nil
+		return cloneLiveModelChoice(cached), true, nil
 	}
 	var fact modelChoiceFact
 	found, err := lastConversationFact(ctx, string(conversationID), modelChoiceFactName, &fact)
@@ -36,20 +50,40 @@ func loadConversationChoice(ctx context.Context, conversationID seam.OpaqueID) (
 	live.mu.Lock()
 	live.choices[conversationID] = choice
 	live.mu.Unlock()
-	return choice, true, nil
+	return cloneLiveModelChoice(choice), true, nil
 }
 
 // storeConversationChoice appends the fact line, then caches it.
 func storeConversationChoice(ctx context.Context, conversationID seam.OpaqueID, choice liveModelChoice) error {
-	err := appendConversationFact(ctx, string(conversationID), modelChoiceFactName,
-		modelChoiceFact{Route: choice.route, Effort: choice.effort, Window: choice.window, Revision: choice.revision})
+	ctx, flushNotifications := stateNotificationScope(ctx)
+	defer flushNotifications()
+	release, err := acquireChoiceTransaction(ctx, conversationID)
 	if err != nil {
 		return err
 	}
+	defer release()
+	return storeConversationChoiceLocked(ctx, conversationID, choice)
+}
+
+func storeConversationChoiceLocked(ctx context.Context, conversationID seam.OpaqueID, choice liveModelChoice) error {
+	err := appendConversationFact(ctx, string(conversationID), modelChoiceFactName,
+		modelChoiceFact{Route: choice.route, Effort: choice.effort, Window: choice.window, Revision: choice.revision})
+	if err != nil {
+		// The append may have reached disk despite a reported sync/close failure.
+		// Force the next read through transcript reconciliation instead of using
+		// a cached pre-append choice with an already-used revision.
+		live.mu.Lock()
+		delete(live.choices, conversationID)
+		live.mu.Unlock()
+		notifyStateContext(ctx, seam.StateTopicConversationModelChoice, string(conversationID), 0)
+		slog.Default().Warn("conversation.model_choice.append_failed", "module", "conversation", "conversation_id", conversationID,
+			"revision", choice.revision, "cause", err.Error(), "effect", "cached choice discarded; refresh reconciles transcript")
+		return err
+	}
 	live.mu.Lock()
-	live.choices[conversationID] = choice
+	live.choices[conversationID] = cloneLiveModelChoice(choice)
 	live.mu.Unlock()
-	notifyState(seam.StateTopicConversationModelChoice, string(conversationID), choice.revision)
+	notifyStateContext(ctx, seam.StateTopicConversationModelChoice, string(conversationID), choice.revision)
 	return nil
 }
 

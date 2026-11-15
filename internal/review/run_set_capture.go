@@ -43,7 +43,7 @@ func (s *Store) CaptureRunReview(ctx context.Context, endpoint seam.SurfaceEndpo
 	if err = s.revalidateRunSet(ctx, endpoint, source); err != nil {
 		return out, err
 	}
-	err = s.book.with(func() error {
+	err = s.book.admit(func() error {
 		var e error
 		if out, found, e = s.book.replayCapture(endpoint.PrincipalID, command); e != nil || found {
 			return e

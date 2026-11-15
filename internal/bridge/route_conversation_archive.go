@@ -40,6 +40,18 @@ func conversationArchiveRequest(ctx context.Context, env Envelope, deps Deps, lo
 		return nil, seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Archiving conversations is unavailable in this host."}
 	}
 	if env.SchemaVersion == SchemaConversationArchived {
+		var query struct {
+			Cursor string `json:"cursor"`
+		}
+		if err := json.Unmarshal(env.Payload, &query); err != nil {
+			return nil, seam.TypedError{Code: seam.CodeProtocolUnqualified, Message: "Archive page request is invalid."}
+		}
+		if pager, ok := store.(seam.ConversationArchivePager); ok {
+			return pager.ListArchivedConversationPage(ctx, query.Cursor)
+		}
+		if query.Cursor != "" {
+			return nil, seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Archive pagination is unavailable in this host."}
+		}
 		return store.ListArchivedConversations(ctx)
 	}
 	var command seam.ConversationArchiveCommand

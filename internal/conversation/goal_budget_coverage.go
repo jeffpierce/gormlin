@@ -24,6 +24,12 @@ func (s *Store) ReadGoalAcceptedWork(ctx context.Context, query seam.GoalAccepte
 		out.Reason = "goal target chain differs from its retained links"
 		return out, nil
 	}
+	conversationIDs := make([]seam.OpaqueID, len(coordinates))
+	for i, coordinate := range coordinates {
+		conversationIDs[i] = coordinate.ConversationID
+	}
+	unlock := lockAcceptedWork(conversationIDs...)
+	defer unlock()
 	err := validateCoverageCoordinate(ctx, target.StandingAgentID, target.Original)
 	if err != nil {
 		out.Reason = "goal original coordinate is not retained"
@@ -39,19 +45,98 @@ func (s *Store) ReadGoalAcceptedWork(ctx context.Context, query seam.GoalAccepte
 		out.Reason = "goal target is no longer the exact current chain"
 		return out, nil
 	}
-	for _, coordinate := range coordinates {
-		times, timesErr := joinAcceptedTimes(ctx, coordinate.ConversationID)
-		if timesErr != nil {
-			return out, timesErr
-		}
-		for _, acceptedAt := range times {
-			if !acceptedAt.Before(query.CreatedAt) {
-				out.AcceptedOperationCount++
+	files, err := settledFiles(s.transcriptFiles)
+	if err != nil {
+		out.Reason = "durable conversation admission history is unavailable"
+		return out, nil
+	}
+	operations := make(map[string]goalAcceptedOperation)
+	if query.StartToken != "" {
+		before := make(map[string]bool)
+		var coverageErr error
+		for index, coordinate := range coordinates {
+			if index == 0 {
+				coordinate = target.Original
+			}
+			if coverageErr = coveredGoalAdmissions(ctx, files, coordinate, query.GoalID, query.StartToken, index == 0, operations, before); coverageErr != nil {
+				break
 			}
 		}
+		if coverageErr == nil {
+			// A journal intent whose durable write failed is still conservative
+			// evidence unless it is known to precede the goal start marker.
+			for _, in := range intentsWhere(func(in *dispatchIntent) bool {
+				for _, coordinate := range coordinates {
+					if in.ConversationID == string(coordinate.ConversationID) {
+						return true
+					}
+				}
+				return false
+			}) {
+				if !before[in.OperationID] {
+					operations[in.OperationID] = goalAcceptedOperation{conversation: in.ConversationID}
+				}
+			}
+			// The rollover owner may publish after this check; the observation
+			// time precedes the check rather than claiming the later instant.
+			observedAt := time.Now().UTC()
+			if err = validateCoverageTip(ctx, target); err == nil {
+				out.Complete, out.AcceptedOperationCount, out.ObservedAt = true, uint64(len(operations)), observedAt
+				out.Reason = "exact target-chain admission history is covered by its durable start"
+				return out, nil
+			}
+			coverageErr = err
+		}
+		if ctx.Err() != nil {
+			return out, ctx.Err()
+		}
+		s.log.Warn("goal.accepted_work.coverage_unavailable", "module", "conversation", "goal_id", query.GoalID,
+			"cause_type", fmt.Sprintf("%T", coverageErr), "cause", coverageErr.Error())
+		operations = make(map[string]goalAcceptedOperation)
 	}
-	out.Complete = true
-	out.Reason = "exact target-chain operation history is complete"
+	readFailed := false
+	for _, coordinate := range coordinates {
+		if err := collectGoalAdmissions(ctx, files, coordinate.ConversationID, operations); err != nil {
+			if ctx.Err() != nil {
+				return out, ctx.Err()
+			}
+			readFailed = true
+			s.log.Warn("goal.accepted_work.history_incomplete", "module", "conversation", "goal_id", query.GoalID,
+				"conversation_id", coordinate.ConversationID, "cause_type", fmt.Sprintf("%T", err), "cause", err.Error())
+		}
+	}
+	// The process journal can contain an accepted intent before its transcript
+	// admission has been published. Merge it by operation identity so that
+	// an admission already in both sources is counted once.
+	for _, in := range intentsWhere(func(in *dispatchIntent) bool {
+		for _, coordinate := range coordinates {
+			if in.ConversationID == string(coordinate.ConversationID) {
+				return true
+			}
+		}
+		return false
+	}) {
+		at := in.Accepted.CreatedAt
+		if at.IsZero() {
+			at = in.AcceptedAt
+		}
+		mergeGoalAdmission(operations, in.OperationID, in.ConversationID, at)
+	}
+	for _, operation := range operations {
+		if !operation.at.IsZero() && !operation.at.Before(query.CreatedAt) {
+			out.AcceptedOperationCount++
+		}
+	}
+	// Old transcript formats have no durable coverage watermark. A missing
+	// admission is not proof that no operation was accepted, even if every
+	// retained line was read. Do not make a complete-zero budget claim.
+	out.Reason = "the transcript does not establish complete historical admission coverage"
+	if readFailed {
+		out.Reason = "durable conversation admission history could not be read completely"
+	}
+	s.log.Debug("goal.accepted_work.observed", "module", "conversation", "goal_id", query.GoalID,
+		"target_conversations", len(coordinates), "accepted_operations", out.AcceptedOperationCount,
+		"complete", out.Complete, "reason", out.Reason)
 	return out, nil
 }
 

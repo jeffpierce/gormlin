@@ -26,7 +26,11 @@ func TestArchiveMovesTranscriptOutOfAndBackIntoTheCatalog(t *testing.T) {
 	if ids, _ := files.ConversationIDs(ctx); len(ids) != 0 {
 		t.Fatalf("archived conversation still listed: %v", ids)
 	}
-	if ids, _, _ := files.archivedIDs(ctx, 10); len(ids) != 1 || ids[0] != "c1" {
+	view, err := files.archiveView()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids, _ := view.ConversationIDs(ctx); len(ids) != 1 || ids[0] != "c1" {
 		t.Fatalf("archive ids = %v", ids)
 	}
 	if err := files.moveFromArchive("c1"); err != nil {

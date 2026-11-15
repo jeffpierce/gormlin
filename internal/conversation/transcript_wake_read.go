@@ -37,9 +37,13 @@ func (f *TranscriptFiles) wakeBySourceRef(ctx context.Context, conversationID, s
 	if err != nil {
 		return nil, err
 	}
+	projection, err := projectCommitted(conversationID, state.ordered)
+	if err != nil {
+		return nil, err
+	}
 	var wake *TranscriptWake
 	for _, line := range state.ordered {
-		if line.Kind != "message" || line.Message == nil || line.Role != "user" {
+		if line.Kind != "message" || line.Message == nil || line.Role != "user" || !projection.entries[line.EntryID] {
 			continue
 		}
 		for _, item := range line.Message.InboxItems {
@@ -80,13 +84,25 @@ func (f *TranscriptFiles) committedInboxItem(ctx context.Context, conversationID
 	if err != nil {
 		return seam.InboxItem{}, false, err
 	}
+	projection, err := projectCommitted(conversationID, state.ordered)
+	if err != nil {
+		return seam.InboxItem{}, false, err
+	}
 	for _, line := range state.ordered {
-		if line.Kind != "message" || line.Message == nil {
+		if line.Kind != "message" || line.Message == nil || !projection.entries[line.EntryID] {
 			continue
 		}
 		for _, item := range line.Message.InboxItems {
 			if item.ItemID == itemID {
-				return item, true, nil
+				raw, err := json.Marshal(item)
+				if err != nil {
+					return seam.InboxItem{}, false, err
+				}
+				var copy seam.InboxItem
+				if err := json.Unmarshal(raw, &copy); err != nil {
+					return copy, false, err
+				}
+				return copy, true, nil
 			}
 		}
 	}
@@ -106,8 +122,12 @@ func (f *TranscriptFiles) committedInboxMessageID(ctx context.Context, conversat
 	if err != nil {
 		return "", false, err
 	}
+	projection, err := projectCommitted(conversationID, state.ordered)
+	if err != nil {
+		return "", false, err
+	}
 	for _, line := range state.ordered {
-		if line.Kind != "message" || line.Message == nil || line.Role != "user" {
+		if line.Kind != "message" || line.Message == nil || line.Role != "user" || !projection.entries[line.EntryID] {
 			continue
 		}
 		for _, item := range line.Message.InboxItems {

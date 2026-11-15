@@ -12,14 +12,42 @@ import (
 // reconcileCrossCitations compares one immutable citation build with a fresh,
 // detached read of the crosslink owner. The scope is copied from that build,
 // never widened from the stored row set or catalog.
-func reconcileCrossCitations(ctx context.Context, desired []CitationPosting, scope []string, rows CrosslinkRowSource) (CitationDrift, uint64, error) {
+func reconcileCrossCitations(ctx context.Context, desired []CitationPosting, scope []string, rows CrosslinkRowSource, lease *citationLease) (CitationDrift, uint64, error) {
 	drift := CitationDrift{Quarantined: CitationQuarantineNotObserved}
 	if rows == nil {
 		drift.StoredUnavailable = true
 		return drift, 0, nil
 	}
-	stored, revision, err := rows.CrosslinkRows(ctx)
+	bounded, ok := rows.(interface {
+		CrosslinkFollowRows(context.Context, int64, int) ([]CrossDBEdge, uint64, error)
+	})
+	if !ok {
+		return CitationDrift{}, 0, projectionUnavailable("Bounded Palace crosslink rows are unavailable for citation drift.", CauseProjectionUnavailable)
+	}
+	remainingEntries, remainingBytes, err := lease.reserveRemaining(ctx)
 	if err != nil {
+		return CitationDrift{}, 0, err
+	}
+	stored, revision, err := bounded.CrosslinkFollowRows(ctx, int64(remainingBytes), remainingEntries)
+	if err != nil {
+		lease.unreserve(remainingEntries, remainingBytes)
+		return CitationDrift{}, 0, err
+	}
+	var rowBytes int64
+	for _, row := range stored {
+		rowBytes += crosslinkFollowRowBytes(row)
+	}
+	if rowBytes > int64(remainingBytes) || len(stored) > remainingEntries {
+		lease.unreserve(remainingEntries, remainingBytes)
+		return CitationDrift{}, 0, citationBoundExceeded()
+	}
+	lease.unreserve(remainingEntries-len(stored), remainingBytes-int(rowBytes))
+	// The bounded source owns its detached snapshot; reserve citation's own maps
+	// and drift copies before allocating them.
+	if err := lease.reserveScaled(ctx, len(stored), 4, 512); err != nil {
+		return CitationDrift{}, 0, err
+	}
+	if err := lease.reserveScaled(ctx, len(desired), 4, 512); err != nil {
 		return CitationDrift{}, 0, err
 	}
 	inScope := make(map[string]bool, len(scope))
@@ -28,6 +56,9 @@ func reconcileCrossCitations(ctx context.Context, desired []CitationPosting, sco
 	}
 	desiredSet := make(map[citationCrossPair]struct{}, len(desired))
 	for _, posting := range desired {
+		if err := ctx.Err(); err != nil {
+			return CitationDrift{}, 0, err
+		}
 		if posting.Source.Database == posting.Target.Database || !inScope[posting.Source.Database] || !inScope[posting.Target.Database] ||
 			!seam.PalaceVisible(ctx, posting.Source.Database) || !seam.PalaceVisible(ctx, posting.Target.Database) {
 			continue
@@ -36,6 +67,9 @@ func reconcileCrossCitations(ctx context.Context, desired []CitationPosting, sco
 	}
 	storedSet := make(map[citationCrossPair]struct{})
 	for _, row := range stored {
+		if err := ctx.Err(); err != nil {
+			return CitationDrift{}, 0, err
+		}
 		if row.Class != EdgeClassCitation || row.RelationType != RelationReferences || row.SourceDB == row.TargetDB ||
 			!inScope[row.SourceDB] || !inScope[row.TargetDB] || !seam.PalaceVisible(ctx, row.SourceDB) || !seam.PalaceVisible(ctx, row.TargetDB) {
 			continue
@@ -44,11 +78,17 @@ func reconcileCrossCitations(ctx context.Context, desired []CitationPosting, sco
 			target: MemoryRef{Database: row.TargetDB, ID: row.TargetID}}] = struct{}{}
 	}
 	for pair := range desiredSet {
+		if err := ctx.Err(); err != nil {
+			return CitationDrift{}, 0, err
+		}
 		if _, found := storedSet[pair]; !found {
 			drift.Missing = append(drift.Missing, CitationPosting{Source: pair.source, Target: pair.target})
 		}
 	}
 	for pair := range storedSet {
+		if err := ctx.Err(); err != nil {
+			return CitationDrift{}, 0, err
+		}
 		if _, found := desiredSet[pair]; !found {
 			drift.Extra = append(drift.Extra, CitationPosting{Source: pair.source, Target: pair.target})
 		}

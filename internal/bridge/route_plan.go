@@ -46,6 +46,18 @@ type planTierSetter struct {
 }
 
 func (t planTierSetter) SetConversationTier(ctx context.Context, conversationID string, tier *string, revision uint64) error {
+	view, err := t.config.ReadConfig(ctx)
+	if err != nil {
+		return err
+	}
+	observed, has := view.General.ConversationPermissionTiers[conversationID]
+	matches := (tier == nil && !has) || (tier != nil && has && string(observed) == *tier)
+	if matches {
+		return nil
+	}
+	if observed != seam.PermissionTierPlan || view.Revision != revision {
+		return fmt.Errorf("approval is saved, but access changed since acceptance; no later access choice was overwritten. Set Access to the accepted return tier before resuming")
+	}
 	edit := seam.ConversationPermissionTierEdit{ConversationID: seam.OpaqueID(conversationID)}
 	if tier != nil {
 		value := seam.PermissionTier(*tier)
@@ -58,6 +70,9 @@ func (t planTierSetter) SetConversationTier(ctx context.Context, conversationID 
 	}
 	if receipt.Outcome != "applied" {
 		return fmt.Errorf("%s (%s)", receipt.Message, receipt.Outcome)
+	}
+	if len(receipt.ConsumerErrors) > 0 {
+		return fmt.Errorf("access setting saved but a consumer failed: %v", receipt.ConsumerErrors)
 	}
 	return nil
 }
@@ -92,12 +107,12 @@ func (r *Router) routePlan(env Envelope, deps Deps, log *slog.Logger) {
 			return deps.Plan.Decide(ctx, in, planTierSetter{config: deps.Config, deps: deps}, planGoalMaker{deps: deps, log: log})
 		}
 	}
-	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		reply, err := run(ctx)
 		if err != nil {
-			log.Warn("plan request refused", "module", "plan", "schema", env.SchemaVersion, "cause", err.Error())
+			log.Warn("plan request did not settle", "module", "plan", "schema", env.SchemaVersion, "cause", err.Error())
 			r.replyError(env, seam.CodeProtocolUnqualified, err.Error(), log)
 			return
 		}

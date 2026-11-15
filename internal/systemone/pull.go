@@ -29,7 +29,21 @@ type pullLine struct {
 // any other digest is reported and the model is still not asked. One download
 // runs at a time; a second press reports the running one.
 func (c *Client) StartPull(ctx context.Context) routing.DeciderStatus {
+	if !c.bound {
+		bound, err := c.capture(ctx)
+		if err != nil {
+			return endpointStatus(err)
+		}
+		return bound.StartPull(ctx)
+	}
+	if active := c.beginPull(); active != nil {
+		return active.Status(ctx)
+	}
 	sel := c.selectSpec(ctx, false, &tagsOnce{})
+	if sel.err != nil {
+		c.endPull()
+		return c.statusFor(ctx, sel, &tagsOnce{})
+	}
 	spec := sel.spec
 	c.mu.Lock()
 	if c.pull != nil && c.pull.State == routing.PullRunning {
@@ -37,22 +51,25 @@ func (c *Client) StartPull(ctx context.Context) routing.DeciderStatus {
 		return c.Status(ctx)
 	}
 	id := string(seam.NewOpaqueID())
-	c.pull = &routing.DeciderPull{PullID: id, Model: spec.Model, State: routing.PullRunning, Status: "starting"}
+	c.pull = &routing.DeciderPull{PullID: id, ConfigRevision: c.revision, OllamaURL: c.endpointLabel(), Model: spec.Model, State: routing.PullRunning, Status: "starting"}
 	c.mu.Unlock()
 	c.log.Info("routing: decision model download started", "receipt", true, "pull_id", id, "decision_model", spec.Model,
-		"model_digest", c.digestOf(spec), "download_bytes", spec.Bytes, "ollama_url", c.baseURL(ctx), "actor", "operator",
+		"model_digest", c.digestOf(spec), "download_bytes", spec.Bytes, "ollama_url", c.endpointLabel(), "actor", "operator",
 		"processor", sel.kind, "why", sel.why)
 	go c.runPull(id, spec)
 	return c.Status(ctx)
 }
 
 func (c *Client) runPull(id string, spec routing.DecisionSpec) {
+	defer c.endPull()
 	started := time.Now()
 	ctx, cancel := context.WithCancel(c.lifetime)
 	defer cancel()
 	cause := c.streamPull(ctx, cancel, id, spec)
 	if cause == "" {
 		switch found, err := c.tagDigest(ctx, spec); {
+		case destinationFailure(err) != nil:
+			cause = destinationFailure(err).Cause
 		case err != nil:
 			cause = "pulled_model_list_unreadable: " + netCause(err)
 		case found != c.digestOf(spec):
@@ -85,7 +102,7 @@ func (c *Client) runPull(id string, spec routing.DecisionSpec) {
 // Ollama reported success.
 func (c *Client) streamPull(ctx context.Context, cancel context.CancelFunc, id string, spec routing.DecisionSpec) string {
 	body, _ := json.Marshal(map[string]any{"model": spec.Model, "stream": true})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL(ctx)+"/api/pull", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.requestURL("/api/pull"), bytes.NewReader(body))
 	if err != nil {
 		return "pull_request_unbuildable"
 	}
@@ -93,6 +110,9 @@ func (c *Client) streamPull(ctx context.Context, cancel context.CancelFunc, id s
 	defer idle.Stop()
 	resp, err := c.http.Do(req)
 	if err != nil {
+		if failure := destinationFailure(err); failure != nil {
+			return failure.Cause
+		}
 		return "ollama_unreachable: " + netCause(err)
 	}
 	defer resp.Body.Close()

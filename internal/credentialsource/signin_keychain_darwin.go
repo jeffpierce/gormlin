@@ -50,6 +50,7 @@ func readClaudeKeychain(ctx context.Context, configDir string) ([]byte, bool, er
 		logKeychainFailure(ctx, 0, credentialReadFileEmpty)
 		return nil, false, credentialReadFailure(credentialReadFileEmpty)
 	}
+	logKeychainRecovered(ctx)
 	return stdout.data, true, nil
 }
 
@@ -157,4 +158,12 @@ func logKeychainFailure(ctx context.Context, exit int, cause string) {
 	}
 	warnTransition(logger, "keychain-read:"+sourceID, cause, "claude sign-in keychain read failed",
 		append(args, "effect", "the Claude sign-in cannot be read from the keychain; requests through this account fail")...)
+}
+
+// Only an actual successful password read recovers a read warning. A metadata
+// probe can succeed while access to the password is still denied.
+func logKeychainRecovered(ctx context.Context) {
+	logger, sourceID := credentialReadLogTarget(ctx)
+	noteRecovered(logger, "keychain-read:"+sourceID, "claude sign-in keychain read recovered",
+		"module", "credential", "source_id", sourceID)
 }

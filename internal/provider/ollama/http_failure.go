@@ -34,14 +34,14 @@ func (a *Adapter) httpFailure(ctx context.Context, log *slog.Logger, req seam.Di
 	}
 	var observeErr error
 	if req.UsageObserver != nil {
-		// The window this request ran with is known even though Ollama
-		// refused it, so the meter switches to the daemon's real window now.
-		observation := observeUsage(withContextWindow(nil, plan.window), requestID, false)
+		// Keep the provider's rejection separate from its runner evidence. The
+		// planned num_ctx remains a plan when the exact runner could not be read.
+		observation := observeUsage(withContextWindow(nil, plan.window), requestID, false, plan.window.evidence())
 		observation.Reason = "http_error"
 		observeErr = recordUsage(ctx, req.UsageObserver, observation)
 	}
 	if providerErr.ProviderErrorCode == contextLengthExceeded {
-		return a.overflowOutcome(ctx, log, req, out, errors.Join(providerErr, emitErr, observeErr), plan.window.effective)
+		return a.overflowOutcome(ctx, log, req, out, errors.Join(providerErr, emitErr, observeErr), plan.window)
 	}
 	return out, errors.Join(providerErr, emitErr, observeErr)
 }

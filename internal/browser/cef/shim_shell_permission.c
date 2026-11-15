@@ -55,8 +55,9 @@ static int CEF_CALLBACK show_permission_prompt(
    * per-origin decision or the project lead's prompt; the callback is kept until then. */
   if ((shim_kind_is_page(context_kind) || popup) && callback != NULL && browser != NULL) {
     int owner = popup ? shim_popup_opener_handle(browser->get_identifier(browser)) : handle;
-    if (shim_page_permission_request(browser, owner, popup, 0, prompt_id,
-            requesting_origin, requested_permissions, callback)) {
+    int queued = shim_page_permission_request(browser, owner, popup, 0, prompt_id,
+            requesting_origin, requested_permissions, callback);
+    if (queued > 0) {
       browser->base.release(&browser->base);
       return 1;
     }
@@ -65,8 +66,9 @@ static int CEF_CALLBACK show_permission_prompt(
     pp_target_t target;
     shim_pp_target_fill(&target, browser, owner, 0, requested_permissions, requesting_origin);
     callback->cont(callback, CEF_PERMISSION_RESULT_IGNORE);
-    goCefPermissionPrompt(handle, context_kind, (unsigned int)requested_permissions, 2, 4);
-    shim_pp_settle(&target, 0, PP_CAUSE_TABLE_FULL, PP_MODE_LEAVE);
+    goCefPermissionPrompt(handle, context_kind, (unsigned int)requested_permissions, 2, queued == 0 ? 4 : queued == -1 ? 5 : 6);
+    shim_pp_settle(&target, 0, queued == 0 ? PP_CAUSE_TABLE_FULL : queued == -1 ? PP_CAUSE_TARGET_UNAVAILABLE : PP_CAUSE_HOST_CLOSING, PP_MODE_LEAVE);
+    shim_pp_target_release(&target);
     callback->base.release(&callback->base);
     browser->base.release(&browser->base);
     return 1;
@@ -107,14 +109,16 @@ static int CEF_CALLBACK request_media_access(
   if ((shim_kind_is_page(context_kind) || popup) && callback != NULL && browser != NULL) {
     int owner = popup ? shim_popup_opener_handle(browser->get_identifier(browser)) : handle;
     handled = 1;
-    if (!shim_page_permission_request(browser, owner, popup, 1, 0,
-            requesting_origin, requested_permissions, callback)) {
+    int queued = shim_page_permission_request(browser, owner, popup, 1, 0,
+            requesting_origin, requested_permissions, callback);
+    if (queued <= 0) {
       pp_target_t target;
       shim_pp_target_fill(&target, browser, owner, 1, requested_permissions, requesting_origin);
       callback->cancel(callback);
-      goCefPermissionPrompt(handle, context_kind, (unsigned int)requested_permissions, 2, 4);
+      goCefPermissionPrompt(handle, context_kind, (unsigned int)requested_permissions, 2, queued == 0 ? 4 : queued == -1 ? 5 : 6);
       callback->base.release(&callback->base);
-      shim_pp_settle(&target, 0, PP_CAUSE_TABLE_FULL, PP_MODE_LEAVE);
+      shim_pp_settle(&target, 0, queued == 0 ? PP_CAUSE_TABLE_FULL : queued == -1 ? PP_CAUSE_TARGET_UNAVAILABLE : PP_CAUSE_HOST_CLOSING, PP_MODE_LEAVE);
+      shim_pp_target_release(&target);
     }
   } else if (callback != NULL) {
     callback->base.release(&callback->base);

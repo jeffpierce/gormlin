@@ -17,6 +17,13 @@ import (
 // WorkChildResultIDs returns the ids of the child results a producer's work
 // origin has captured, ascending by result sequence.
 func (s *Store) WorkChildResultIDs(producer seam.WorkProducerIdentity, origin seam.OpaqueID) ([]seam.OpaqueID, error) {
+	root, err := s.childCapturePendingRoot()
+	if err != nil {
+		return nil, err
+	}
+	if err = checkPendingChildCaptureOrigin(root, origin); err != nil {
+		return nil, err
+	}
 	st, err := s.children()
 	if err != nil {
 		return nil, err
@@ -29,6 +36,9 @@ func (s *Store) WorkChildResultIDs(producer seam.WorkProducerIdentity, origin se
 		}
 	}
 	st.mu.Unlock()
+	if err = checkPendingChildCaptureOrigin(root, origin); err != nil {
+		return nil, err
+	}
 	sort.Slice(found, func(a, b int) bool { return found[a].ResultSequence < found[b].ResultSequence })
 	out := make([]seam.OpaqueID, 0, len(found))
 	for _, obs := range found {

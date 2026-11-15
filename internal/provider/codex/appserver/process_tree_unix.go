@@ -45,7 +45,7 @@ func dialManaged(ctx context.Context, opts Options) (*Conn, error) {
 		return nil, err
 	}
 	started := time.Now()
-	cmd := procspawn.Command(opts.Binary, "app-server")
+	cmd := procspawn.Command(opts.CommandBinary, launchArgs(opts)...)
 	cmd.Dir, cmd.Env, cmd.SysProcAttr = opts.Dir, append([]string(nil), opts.Env...), procgroup.Attr()
 	stdin, stdout, stderr, err := startUnixStdio(cmd)
 	if err != nil {

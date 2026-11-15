@@ -96,8 +96,12 @@ func LiftStoredEdge(database string, edge Edge) (LiftedEdge, error) {
 		Retracted:  false,
 	}
 
+	claim := ClassedSemanticEdge{SemanticEdge: semantic, Class: edge.Class}
+	if clamped {
+		claim.StoredStrength, claim.Clamped = edge.Strength, true
+	}
 	return LiftedEdge{
-		ClassedSemanticEdge: ClassedSemanticEdge{SemanticEdge: semantic, Class: edge.Class},
+		ClassedSemanticEdge: claim,
 		StoredStrength:      edge.Strength,
 		Clamped:             clamped,
 	}, nil

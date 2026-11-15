@@ -1,0 +1,4 @@
+.memorySimilarityProjection button[aria-disabled='true'] {
+  color: var(--color-text-secondary);
+  cursor: not-allowed;
+}

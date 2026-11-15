@@ -33,6 +33,8 @@ export interface AutoView {
 }
 
 export interface DeciderPull {
+  readonly config_revision: number;
+  readonly ollama_url: string;
   readonly pull_id: string;
   readonly model: string;
   readonly state: string;

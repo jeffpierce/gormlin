@@ -38,7 +38,12 @@ func contextSummaryRequest(base seam.DispatchRequest, previous, source string, o
 // This uses the same labeled input estimate as normal preparation; it does not
 // claim a provider token count or authorize replay after a provider rejection.
 func nextContextSummaryChunk(base seam.DispatchRequest, previous, remaining string, window, outputTokens int64) (seam.DispatchRequest, int, int64, error) {
-	limit := window - outputTokens
+	return nextContextSummaryChunkWithin(base, previous, remaining, window-outputTokens, outputTokens)
+}
+
+// nextContextSummaryChunkWithin accepts a budget already expressed in the
+// local estimator's units. The provider output cap remains in provider tokens.
+func nextContextSummaryChunkWithin(base seam.DispatchRequest, previous, remaining string, limit, outputTokens int64) (seam.DispatchRequest, int, int64, error) {
 	if limit <= 0 || remaining == "" {
 		return seam.DispatchRequest{}, 0, 0, errContextSummaryNoSpace
 	}

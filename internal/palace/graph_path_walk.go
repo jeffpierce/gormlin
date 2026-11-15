@@ -117,6 +117,7 @@ func walkSemanticPaths(
 	if seedTaken < len(seedNodes) {
 		result.CapHits = append(result.CapHits, walkCapHit{
 			Kind:       walkCapVisitedNode,
+			At:         seedNodes[seedTaken], // first seed omitted at this boundary
 			Depth:      -1,
 			Candidates: len(seedNodes),
 			Taken:      seedTaken,

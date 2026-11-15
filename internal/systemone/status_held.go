@@ -34,7 +34,14 @@ type heldStatus struct {
 // finds no status for the configured Ollama URL waits, and concurrent reads
 // share that one probe.
 func (c *Client) Status(ctx context.Context) routing.DeciderStatus {
-	base := c.baseURL(ctx)
+	if !c.bound {
+		bound, err := c.capture(ctx)
+		if err != nil {
+			return c.withActivePull(endpointStatus(err))
+		}
+		return c.withActivePull(bound.Status(ctx))
+	}
+	base := c.endpointLabel()
 	for {
 		c.mu.Lock()
 		held, probing := c.held, c.probing
@@ -42,7 +49,7 @@ func (c *Client) Status(ctx context.Context) routing.DeciderStatus {
 			// A running download ends with its own probe (pull.go), so the
 			// status it fixes is not probed again on every progress read.
 			downloading := c.pull != nil && c.pull.State == routing.PullRunning
-			stale := (!held.status.Ready && !downloading) || time.Since(held.at) >= statusFresh
+			stale := !downloading && (!held.status.Ready || time.Since(held.at) >= statusFresh)
 			c.mu.Unlock()
 			if stale {
 				c.refreshHeld("held_status_stale")
@@ -74,8 +81,20 @@ func (c *Client) Prime() { c.refreshHeld("startup") }
 
 // refreshHeld starts one background probe unless one is already running.
 func (c *Client) refreshHeld(trigger string) {
+	if !c.bound {
+		go func() {
+			ctx, cancel := context.WithTimeout(c.lifetime, probeLimit)
+			defer cancel()
+			if bound, err := c.capture(ctx); err == nil {
+				bound.refreshHeld(trigger)
+			} else {
+				c.log.Warn("routing: endpoint unavailable", "receipt", true, "cause", endpointDecisionError(err).Cause)
+			}
+		}()
+		return
+	}
 	c.mu.Lock()
-	if c.probing != nil {
+	if c.probing != nil || (c.pull != nil && c.pull.State == routing.PullRunning) {
 		c.mu.Unlock()
 		return
 	}
@@ -114,13 +133,9 @@ func (c *Client) hold(status routing.DeciderStatus) bool {
 	previous := c.held
 	changed := previous == nil || previous.status != status
 	c.held = &heldStatus{status: status, at: time.Now()}
-	if changed {
-		c.pushes++
-	}
-	sink, sequence := c.sink, c.pushes
 	c.mu.Unlock()
-	if changed && previous != nil && sink != nil {
-		sink.Changed(seam.StateTopicRoutingAuto, seam.StateScopeGlobal, sequence)
+	if changed && previous != nil {
+		c.publishStatusChange()
 	}
 	return changed
 }
@@ -128,7 +143,25 @@ func (c *Client) hold(status routing.DeciderStatus) bool {
 // SetStateChangeSink gives the client the sink a changed status is pushed
 // through (routing.Pools forwards the bridge's sink here).
 func (c *Client) SetStateChangeSink(sink seam.StateChangeSink) {
-	c.mu.Lock()
-	c.sink = sink
-	c.mu.Unlock()
+	owner := c
+	if c.owner != nil {
+		owner = c.owner
+	}
+	owner.mu.Lock()
+	owner.sink = sink
+	owner.mu.Unlock()
+}
+
+func (c *Client) publishStatusChange() {
+	owner := c
+	if c.owner != nil {
+		owner = c.owner
+	}
+	owner.mu.Lock()
+	owner.pushes++
+	sink, sequence := owner.sink, owner.pushes
+	owner.mu.Unlock()
+	if sink != nil {
+		sink.Changed(seam.StateTopicRoutingAuto, seam.StateScopeGlobal, sequence)
+	}
 }

@@ -11,6 +11,10 @@ import (
 // Preserve the host's typed invocation cancellation before the error becomes
 // display text. This says nothing about rollback or far-side effect termination.
 func errorToolResultFromError(toolCallID string, cause error) ToolResult {
+	var permissionErr *permissionResultError
+	if errors.As(cause, &permissionErr) {
+		return permissionErr.result
+	}
 	result := errorToolResult(toolCallID, cause.Error())
 	if !errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) {
 		return result

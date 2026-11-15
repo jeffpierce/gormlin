@@ -1,5 +1,6 @@
 // Package credentialsource contains explicit, account-scoped source adapters.
-// Observers never refresh, write a vendor profile, or consult ambient locations.
+// Preparation qualifies explicit sources. Credential reads and authorized refresh
+// occur at use, never as a side effect of diagnostic construction.
 package credentialsource
 
 import (
@@ -19,8 +20,9 @@ import (
 const AnthropicVendorObserver = credentialauthority.KindAnthropicVendorObserver
 
 type AnthropicObserver struct {
-	Logger *slog.Logger
-	Now    func() time.Time
+	Logger   *slog.Logger
+	Now      func() time.Time
+	Sessions OAuthSessionOwner
 }
 
 func (a *AnthropicObserver) Kind() string { return AnthropicVendorObserver }
@@ -42,8 +44,8 @@ func (a *AnthropicObserver) Kind() string { return AnthropicVendorObserver }
 //     route on it.
 //   - A missing, unreadable or expired file is not a failure of this observation
 //     and never holds startup. It surfaces at use, on this provider's routes
-//     only, as credential_absent / credential_rejected. The observed file state
-//     is recorded below so the log says which it was without reading source.
+//     only, as credential_absent / credential_rejected. Preparation logs only
+//     source metadata; it does not inspect or refresh the sign-in.
 func (a *AnthropicObserver) Resolve(ctx context.Context, source credentialauthority.SourceRecord) (credentialauthority.ObservedCredential, error) {
 	if ctx == nil || ctx.Err() != nil {
 		return a.fail(source, "source_observation_cancelled")
@@ -54,13 +56,13 @@ func (a *AnthropicObserver) Resolve(ctx context.Context, source credentialauthor
 		return a.fail(source, "explicit_observer_source_required")
 	}
 	handle := &anthropicObserverHandle{path: source.Locator.Path, sourceID: source.SourceID,
-		accountID: source.AccountID, now: a.Now, logger: a.Logger}
+		accountID: source.AccountID, now: a.Now, logger: a.Logger, sessions: a.Sessions}
 	identity := anthropicSourceIdentityInput(source)
 	if a.Logger != nil {
 		a.Logger.Debug("credential source observed", "module", "credential", "source_id", source.SourceID,
 			"account_id", source.AccountID, "source_revision", source.Revision, "source_kind", a.Kind(),
 			"mutation_owner", credentialauthority.OwnershipVendorObserver,
-			"file_state", anthropicSignInFileState(ctx, source.Locator.Path, handle.clock()),
+			"file_state", "not_read_at_preparation",
 			"resolution", "at_use", "identity_projection", anthropicSourceIdentityProjection,
 			"identity_input_bytes", len(identity))
 	}

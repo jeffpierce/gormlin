@@ -35,11 +35,16 @@ type Snapshot struct {
 // ownership) and hands that instance to every reader: a second Store would
 // hold a second, empty session.
 type Store struct {
-	homes *homes.Homes
-	mem   *memory
-	hist  historyCache
-	pal   *palaceLink
-	tabs  *tabPersister // window-layout.json copy of the tab list; nil without a data root
+	homes                 *homes.Homes
+	mem                   *memory
+	hist                  historyCache
+	pal                   *palaceLink
+	tabs                  *tabPersister // window-layout.json copy of the tab list; nil without a data root
+	tabPersistenceErr     error         // retained constructor failure when no tab persister could be opened
+	tabPersistenceEnabled bool          // guarded by mem.mu, including a failed initial open
+	tabPersistenceChanged chan struct{}
+	tabOpening            bool
+	tabOpenMu             sync.Mutex // serializes open attempts only; never the session state/writer
 	// marks holds a bookmark lookup and the write that depends on it together,
 	// so a repeated bookmark key cannot save the same address twice.
 	marks sync.Mutex
@@ -48,26 +53,30 @@ type Store struct {
 }
 
 type memory struct {
-	mu       sync.Mutex
-	tabs     []seam.BrowserTab
-	closed   []seam.BrowserTab
-	activeID string
-	answers  []seam.BrowserAnswerReference
-	closes   map[string]struct{}
-	palace   map[string]*answerPalaceRow // key: principal|answer
-	forwards []AnswerForwardLink
+	mu                    sync.Mutex
+	tabs                  []seam.BrowserTab
+	closed                []seam.BrowserTab
+	activeID              string
+	latestSessionRevision SessionRevision
+	answers               []seam.BrowserAnswerReference
+	closes                map[string]struct{}
+	palace                map[string]*answerPalaceRow // key: principal|answer
+	forwards              []AnswerForwardLink
 }
 
 func NewStore(l *homes.Homes, p Palace) *Store {
 	m := &memory{closes: map[string]struct{}{}, palace: map[string]*answerPalaceRow{}}
-	st := &Store{homes: l, mem: m, pal: &palaceLink{p: p}}
+	st := &Store{homes: l, mem: m, pal: &palaceLink{p: p}, tabPersistenceChanged: make(chan struct{})}
 	if l != nil && l.Files != nil {
 		p, err := newTabPersister(l.Files.Root())
 		if err != nil {
+			st.tabPersistenceErr = fmt.Errorf("browser session persistence unavailable: %w", err)
 			slog.Default().Error("browser tab persistence unavailable", "effect", "tabs_not_remembered_across_restart", "module", "browser", "cause", err)
 		} else {
 			st.tabs = p
 		}
+	} else {
+		st.tabPersistenceErr = fmt.Errorf("browser session persistence unavailable: no data root")
 	}
 	return st
 }
@@ -125,35 +134,46 @@ func (s *Store) Load(ctx context.Context) (Snapshot, error) {
 	return out, nil
 }
 
-// SaveSession keeps tabs and answer references in process and applies the monotonic answer close fence. History is saved
-// separately by SaveHistory.
-func (s *Store) SaveSession(_ context.Context, snapshot Snapshot) error {
+// QueueSession keeps tabs and answer references in process, applies the
+// monotonic answer close fence, and queues a cloned layout snapshot. The
+// returned revision records queue acceptance, not durable persistence.
+func (s *Store) QueueSession(ctx context.Context, snapshot Snapshot) (SessionRevision, error) {
 	if err := s.usable("browser library"); err != nil {
-		return err
+		return 0, err
+	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
 	}
 	for order, tab := range snapshot.Tabs {
 		if tab.ID == "" {
-			return fmt.Errorf("browser library: tab %d has no id", order)
+			return 0, fmt.Errorf("browser library: tab %d has no id", order)
 		}
 	}
 	for order, tab := range snapshot.Closed {
 		if tab.ID == "" {
-			return fmt.Errorf("browser library: closed tab %d has no id", order)
+			return 0, fmt.Errorf("browser library: closed tab %d has no id", order)
 		}
 	}
 	for _, id := range snapshot.ClosedAnswers {
 		if id == "" {
-			return fmt.Errorf("browser library: empty answer close id")
+			return 0, fmt.Errorf("browser library: empty answer close id")
 		}
 	}
 	for _, a := range snapshot.Answers {
 		if a.ID == "" || a.TabID == "" || a.ConversationID == "" || a.RequestID == "" || a.OperationID == "" || a.ObservedURL == "" || a.State == "" || a.CreatedAt.IsZero() || a.UpdatedAt.IsZero() {
-			return fmt.Errorf("browser library: invalid answer reference")
+			return 0, fmt.Errorf("browser library: invalid answer reference")
 		}
 	}
 	m := s.mem
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			m.mu.Unlock()
+			return 0, err
+		}
+	}
 	m.tabs = append([]seam.BrowserTab(nil), snapshot.Tabs...)
 	m.closed = append([]seam.BrowserTab(nil), snapshot.Closed...)
 	m.activeID = snapshot.ActiveID
@@ -166,7 +186,31 @@ func (s *Store) SaveSession(_ context.Context, snapshot Snapshot) error {
 			m.answers = append(m.answers, a)
 		}
 	}
-	s.tabs.queueTabs(sessionToLayout(m.tabs, m.activeID, m.closed, m.answers, m.closes))
-	slog.Default().Debug("browser library session saved", "module", "browser", "tabs", len(m.tabs), "answers", len(m.answers))
-	return nil
+	m.latestSessionRevision++
+	revision := m.latestSessionRevision
+	var err error
+	if s.tabs == nil {
+		err = s.tabPersistenceErr
+		if err == nil {
+			err = fmt.Errorf("browser session persistence unavailable")
+		}
+		s.tabChangedLocked()
+	} else {
+		// Keep revision allocation and enqueue order under m.mu. Enqueue only
+		// updates bounded persister state; file IO belongs to its worker.
+		s.tabs.queueSession(revision, sessionToLayout(m.tabs, m.activeID, m.closed, m.answers, m.closes))
+	}
+	tabCount, answerCount, persistenceAvailable := len(m.tabs), len(m.answers), s.tabs != nil
+	m.mu.Unlock()
+	slog.Default().Debug("browser library session queued", "module", "browser", "revision", revision,
+		"tabs", tabCount, "answers", answerCount, "persistence_available", persistenceAvailable)
+	return revision, err
+}
+
+// SaveSession is the queue-acceptance compatibility wrapper. Its nil result
+// means the snapshot was accepted by the Store, not that disk persistence has
+// completed. History is saved separately by SaveHistory.
+func (s *Store) SaveSession(ctx context.Context, snapshot Snapshot) error {
+	_, err := s.QueueSession(ctx, snapshot)
+	return err
 }

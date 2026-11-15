@@ -54,25 +54,7 @@ func (a *Authority) commitCompleted(job *dispatchJob, actual seam.BindingCoordin
 
 	commit, err := a.store.CommitCompleted(context.Background(), result, receipt, cmd.Input)
 	if err != nil {
-		log.Warn("message: commit conflict", "decision_point", "commit", "err", err, "receipt", true)
-		typedErr := seam.TypedError{
-			Code: seam.CodeCommitConflict, Phase: seam.PhaseCommit,
-			Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
-			Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationTransient,
-			Message:         "local conversation head commit lost a generation race",
-			UnderlyingCause: seam.UnderlyingCause{Source: "seam.MessageStore", Type: "commit_conflict", Message: err.Error()},
-		}
-		result.Outcome = seam.OutcomeFailed
-		result.Error = &typedErr
-		result.ConversationHeadID = cmd.ConversationHeadID
-		result.ConversationGeneration = cmd.ExpectedConversationGeneration
-		receipt.Outcome = seam.OutcomeFailed
-		receipt.Error = &typedErr
-		if recErr := a.recordTerminal(receipt, result); recErr != nil {
-			log.Error("message: receipt retention failed after commit conflict", "err", recErr, "receipt", true)
-		}
-		a.emitResultAndError(job, result, &typedErr, log)
-		a.finalize(job, seam.OutcomeFailed, typedErr.Code)
+		a.finishCommitFailure(job, result, receipt, err, log)
 		return
 	}
 
@@ -80,7 +62,7 @@ func (a *Authority) commitCompleted(job *dispatchJob, actual seam.BindingCoordin
 	result.ConversationGeneration = commit.Generation
 	logCommittedResult(log, result)
 	a.emitResultAndError(job, result, nil, log)
-	a.finalize(job, seam.OutcomeCompleted, "")
+	a.finalize(job, seam.OutcomeCompleted, nil)
 }
 
 // recordNonCompleted is lifecycle step 7 for every outcome that is not
@@ -90,6 +72,7 @@ func (a *Authority) commitCompleted(job *dispatchJob, actual seam.BindingCoordin
 func (a *Authority) recordNonCompleted(job *dispatchJob, actualBinding *seam.BindingCoordinate, handle seam.CredentialHandle,
 	outcome seam.DispatchOutcome, typedErr seam.TypedError, timing seam.Timing, lastSeq *int64, streamID seam.OpaqueID, log *slog.Logger) {
 
+	typedErr = a.reconcilePreparationStop(job, typedErr)
 	actualBinding = policyActualBinding(job, actualBinding)
 	cmd := job.cmd
 	env := envelopeFor(job.op.configRevision, job.op, cmd, seam.SchemaResult)
@@ -130,7 +113,11 @@ func (a *Authority) recordNonCompleted(job *dispatchJob, actualBinding *seam.Bin
 			log.Info("message: partial committed", "decision_point", "commit", "outcome", wireOutcome,
 				"head_generation", commit.Generation, "partial_committed", true, "receipt", true)
 			a.emitResultAndError(job, result, &typedErr, log)
-			a.finalize(job, wireOutcome, typedErr.Code)
+			a.finalize(job, wireOutcome, &typedErr)
+			return
+		}
+		if localCommitUncertain(err) {
+			a.finishCommitFailure(job, result, receipt, err, log)
 			return
 		}
 		log.Error("message: partial commit failed", "effect", "partial work could not be saved to the conversation transcript", "decision_point", "commit",
@@ -153,7 +140,7 @@ func (a *Authority) recordNonCompleted(job *dispatchJob, actualBinding *seam.Bin
 			"cause_type", typedErr.UnderlyingCause.Type, "cause_reason", typedErr.UnderlyingCause.Reason, "receipt", true)
 	}
 	a.emitResultAndError(job, result, &typedErr, log)
-	a.finalize(job, wireOutcome, typedErr.Code)
+	a.finalize(job, wireOutcome, &typedErr)
 }
 
 // buildReceipt fills every gormlin.message.receipt.v1 field, explicit null or
@@ -239,14 +226,21 @@ func (a *Authority) emitResultAndError(job *dispatchJob, result seam.Result, typ
 // becomes the last-observed operation, and its outcome is counted. This is
 // the only place terminal bookkeeping happens, so Diagnostic never
 // double-counts or reads a half-updated operation.
-func (a *Authority) finalize(job *dispatchJob, outcome seam.Outcome, errCode seam.Code) {
+func (a *Authority) finalize(job *dispatchJob, outcome seam.Outcome, failure *seam.TypedError) {
+	var errCode seam.Code
+	if failure != nil {
+		errCode = failure.Code
+	}
 	op := job.op
 	if err := a.finishInboxDispatch(context.Background(), job, false, string(errCode)); err != nil {
 		a.log.Error("message: inbox terminal retention failed", "module", "message", "operation_id", op.operationID, "cause", typedCauseType(err))
 	}
 	now := time.Now().UTC()
 	a.mu.Lock()
-	delete(a.inFlight, op.operationID)
+	if _, found := a.inFlight[op.operationID]; found {
+		delete(a.inFlight, op.operationID)
+		a.poolOwnerRevision++
+	}
 	a.counts[outcome]++
 	summary := &seam.OperationSummary{
 		OperationID: op.operationID, TraceID: op.traceID, CommandID: op.commandID,
@@ -257,7 +251,12 @@ func (a *Authority) finalize(job *dispatchJob, outcome seam.Outcome, errCode sea
 	retireOrdinaryInvocation(a, op.operationID, outcome)
 	a.finishControlledContext(op)
 	if goal := a.terminalGoalExecution(op); goal != nil && goal.WorkRole == "primary" && a.onGoalTerminal != nil {
-		if err := a.onGoalTerminal(context.Background(), *goal, job.cmd, job.binding, seam.WorkBindingIntent{}, seam.CloneRouteModelCoordinate(job.routeModel), outcome, errCode, job.receiptID); err != nil {
+		continuationRoute := providerKey(job.binding)
+		if job.routeModel != nil {
+			continuationRoute = providerKey(job.routeModel.BindingProjection())
+		}
+		paced := job.lastFailurePaced && job.lastPacedRoute == continuationRoute
+		if err := a.onGoalTerminal(context.Background(), *goal, job.cmd, job.binding, seam.WorkBindingIntent{}, seam.CloneRouteModelCoordinate(job.routeModel), outcome, failure, paced, job.receiptID); err != nil {
 			a.logWith(op.operationID, op.traceID).Warn("message: goal terminal observation failed", "effect", "goal continuation is not advanced for this operation", "decision_point", "goal_continuation", "outcome", outcome, "cause_type", typedCauseType(err))
 		}
 	}

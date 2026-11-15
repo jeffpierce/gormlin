@@ -2,8 +2,8 @@
 // Source: github.com/jeffpierce/gormlin/internal/hostwire (roots: HostReady, ConfigFileStatus, BridgeErrorPayload, WindowControlEvent, WindowControlReply, ShellContextMenuNotice, ShellContextMenuCommand).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { Code, ConversationAttachment, ConversationCoordinate, ExecutionMode, FaceState, PalaceAccessLevel, PalaceFaceAccess, RefusalCause, StandingRoute, SurfaceEndpoint } from './common.gen';
-export type { Code, ConversationAttachment, ConversationCoordinate, ExecutionMode, FaceState, PalaceAccessLevel, PalaceFaceAccess, RefusalCause, StandingRoute, SurfaceEndpoint };
+import type { Code, ConversationAttachment, ConversationCoordinate, ExecutionMode, FaceState, GlobalWorkIssue, PalaceAccessLevel, PalaceFaceAccess, RefusalCause, StandingRoute, SurfaceEndpoint } from './common.gen';
+export type { Code, ConversationAttachment, ConversationCoordinate, ExecutionMode, FaceState, GlobalWorkIssue, PalaceAccessLevel, PalaceFaceAccess, RefusalCause, StandingRoute, SurfaceEndpoint };
 
 export const SchemaConfigFileStatus = "gormlin.config.file.status.v1";
 export const SchemaHostReady = "gormlin.host.ready.v1";
@@ -92,6 +92,7 @@ export interface HostReadyWorkCounts {
   readonly holds: number;
   readonly errors?: number;
   readonly unobserved: number;
+  readonly issues?: readonly GlobalWorkIssue[];
 }
 
 export interface ShellContextMenuCommand {

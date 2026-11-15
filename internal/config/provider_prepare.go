@@ -44,7 +44,13 @@ func (a *Authority) prepareProviderChange(ctx context.Context, expected uint64, 
 	if a == nil || a.homes == nil {
 		return nil, credentialConfigMismatch("provider_homes_required")
 	}
-	prior, err := a.Read(ctx)
+	_, err := a.Read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Read observes local effects; preparation must retain the saved desired
+	// profiles, not copy their native effective projection back into settings.
+	prior, err := a.activeSnapshot()
 	if err != nil {
 		return nil, err
 	}
@@ -72,6 +78,7 @@ func (a *Authority) prepareProviderChange(ctx context.Context, expected uint64, 
 	}
 	if control == nil {
 		snapshot.Revision = expected + 1
+		snapshot.Source = "" // Matches provider-only publishLocked's source.
 	}
 	return &PreparedProviderChange{authority: a, expected: expected, next: cloneSnapshot(snapshot), control: control}, nil
 }

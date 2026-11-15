@@ -9,7 +9,6 @@ package cef
 import "C"
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -73,11 +72,7 @@ func newPump(log *slog.Logger) *pump {
 // schedule records a requested due time and nudges runLoop. Called from
 // goCefSchedulePump, which may run on an arbitrary CEF thread.
 func (p *pump) schedule(delayMS int64) {
-	if delayMS < 0 {
-		delayMS = 0
-	}
-	due := time.Now().Add(time.Duration(delayMS) * time.Millisecond).UnixNano()
-	p.dueAt.Store(due)
+	scheduleBoundedPump(&p.dueAt, delayMS, time.Now(), fallbackCadence)
 	select {
 	case p.wake <- struct{}{}:
 	default:
@@ -127,7 +122,7 @@ func (p *pump) fire() bool {
 			late = true
 			p.starve.lag(p.log, lag, expected, attrs)
 		}
-		p.dueAt.Store(0)
+		p.dueAt.CompareAndSwap(due, 0) // do not erase a concurrent CEF schedule
 	}
 	if !late {
 		p.starve.ok(p.log)
@@ -212,38 +207,4 @@ func (h *Host) Show(handle Handle, show bool) error {
 		}
 		return nil
 	})
-}
-
-// Close requests handle be closed and waits for its BeforeClose event, or
-// for ctx to end first.
-func (h *Host) Close(ctx context.Context, handle Handle) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	wait := make(chan struct{})
-	if !h.registerCloseWaiter(handle, wait) {
-		return nil
-	}
-
-	started := time.Now()
-	h.log.Info("cef.close.requested", "module", moduleBrowser, "receipt", true, "handle", handle)
-	if err := h.DoContext(ctx, func() error {
-		C.shim_close(C.int(handle))
-		return nil
-	}); err != nil {
-		h.removeCloseWaiter(handle, wait)
-		return err
-	}
-
-	select {
-	case <-wait:
-		h.log.Info("cef.close.acknowledged", "module", moduleBrowser, "receipt", true,
-			"handle", handle, "elapsed_ms", time.Since(started).Milliseconds())
-		return nil
-	case <-ctx.Done():
-		h.removeCloseWaiter(handle, wait)
-		h.log.Warn("cef.close.wait_failed", "module", moduleBrowser, "receipt", true,
-			"handle", handle, "elapsed_ms", time.Since(started).Milliseconds(), "cause", ctx.Err())
-		return ctx.Err()
-	}
 }

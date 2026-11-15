@@ -1,6 +1,7 @@
 //go:build linux
 
 #include "shim_linux_private.h"
+#include "shim_linux_lifecycle_windows.h"
 #include <limits.h>
 
 shim_linux_native_t* shim_linux_native(int handle) {
@@ -28,6 +29,10 @@ int shim_linux_create_content(int x, int y, int w, int h,
   cef_dictionary_value_t* extra;
   cef_browser_t* browser;
   shim_slot_t* slot;
+  shim_lifecycle_browser_t* entry;
+  uint64_t profile = kind == SHIM_CONTEXT_SECURE
+      ? shim_lifecycle_secure_generation() : 0;
+  uint64_t window_token;
   int handle;
   shim_creation_begin();
   int shape_event = 0, shape_error = 0, shape_major = 0, shape_minor = 0;
@@ -44,8 +49,14 @@ int shim_linux_create_content(int x, int y, int w, int h,
   if (handle == 0) return 0;
   slot = shim_slot_get(handle);
   slot->context_kind = kind;
+  entry = shim_lifecycle_reserve(handle, kind, profile, 0, -1);
+  if (!entry) {
+    shim_table_free(handle);
+    return shim_creation_fail("lifecycle_reservation_failed");
+  }
   slot->owner_state = calloc(1, sizeof(shim_linux_native_t));
   if (!slot->owner_state) {
+    shim_lifecycle_envelope_released(entry);
     shim_table_free(handle);
     return shim_creation_fail("linux_content_native_state_allocation_failed");
   }
@@ -56,7 +67,11 @@ int shim_linux_create_content(int x, int y, int w, int h,
   shim_client_init();
   /* A secure page gets no WebMCP polyfill: nothing in it reaches Gormlin. */
   extra = shim_kind_is_host_readable(kind) ? shim_webmcp_extra_or_fail(WEBMCP_KIND_PAGE, handle) : NULL;
-  if (extra == NULL && kind != SHIM_CONTEXT_SECURE) return 0;
+  if (extra == NULL && kind != SHIM_CONTEXT_SECURE) {
+    shim_lifecycle_envelope_released(entry);
+    shim_table_free(handle);
+    return 0;
+  }
   memset(&window_info, 0, sizeof(window_info));
   window_info.size = sizeof(window_info);
   window_info.parent_window = (cef_window_handle_t)parent;
@@ -66,8 +81,19 @@ int shim_linux_create_content(int x, int y, int w, int h,
   browser_settings.size = sizeof(browser_settings);
   shim_page_no_zoom_bubble(&browser_settings);
   shim_set_str(&target, url, url_len);
-  client = shim_client();
-  client->base.add_ref(&client->base);
+  client = shim_lifecycle_client(shim_client(), entry);
+  if (!client) {
+    shim_lifecycle_envelope_released(entry);
+    shim_table_free(handle);
+    return shim_creation_fail("lifecycle_client_allocation_failed");
+  }
+  window_token = shim_lifecycle_window_reserve(SHIM_WINDOW_PAGE);
+  if (!window_token) {
+    shim_lifecycle_envelope_released(entry);
+    shim_table_free(handle);
+    return shim_creation_fail("lifecycle_window_reservation_failed");
+  }
+  shim_lifecycle_window_profile(window_token, profile);
   context->base.base.add_ref(&context->base.base);
   int previous_pending = g_pending_handle;
   g_pending_handle = handle;
@@ -75,9 +101,19 @@ int shim_linux_create_content(int x, int y, int w, int h,
       &window_info, client, &target, &browser_settings, extra, context);
   g_pending_handle = previous_pending;
   if (!browser) {
+    /* A failed synchronous create returned no browser and made no child XID. */
+    shim_lifecycle_window_retire(window_token);
     shim_table_free(handle);
     return shim_creation_fail("cef_windowed_content_child_create_failed");
   }
+  cef_browser_host_t* native_host = browser->get_host(browser);
+  Window browser_window = native_host ? (Window)native_host->get_window_handle(native_host) : 0;
+  if (native_host) native_host->base.release(&native_host->base);
+  if (browser_window) {
+    shim_lifecycle_window_bind(window_token, (uintptr_t)browser_window);
+    if (!shim_linux_lifecycle_windows_watch(display, browser_window, window_token))
+      shim_lifecycle_window_destroy_failed(window_token);
+  } else shim_lifecycle_window_destroy_failed(window_token);
   slot = shim_slot_get(handle);
   if (!slot || slot->retiring) {
     browser->base.release(&browser->base);
@@ -90,11 +126,7 @@ int shim_linux_create_content(int x, int y, int w, int h,
     browser->base.release(&browser->base);
   }
   browser = slot->browser;
-  cef_browser_host_t* host = browser->get_host(browser);
-  if (host) {
-    state->browser = (Window)host->get_window_handle(host);
-    host->base.release(&host->base);
-  }
+  state->browser = browser_window;
   if (!state->browser) {
     cef_browser_host_t* closing = browser->get_host(browser);
     if (closing) { closing->close_browser(closing, 1); closing->base.release(&closing->base); }

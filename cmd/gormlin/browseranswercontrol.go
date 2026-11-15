@@ -15,7 +15,7 @@ func (b *browserWiring) controlAnswerReference(ctx context.Context, cmd bridge.B
 	if cmd.Action == bridge.BrowserActionRecordAnswer {
 		err = b.recordAnswerReference(ctx, cmd)
 	} else {
-		err = b.closeAnswerReference(cmd.AnswerID)
+		err = b.closeAnswerReferenceContext(ctx, cmd.AnswerID)
 	}
 	if err == nil {
 		err = b.persistAnswerChange()

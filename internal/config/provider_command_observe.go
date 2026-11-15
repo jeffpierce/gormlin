@@ -8,26 +8,56 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// ObservePreparedProviderCommand reads the live snapshot. found reports whether
-// that snapshot is the prepared candidate (its resulting revision is live), in
-// which case the receipt the apply built is returned.
+// ObservePreparedProviderCommand reads the saved projection, then reconciles
+// the live snapshot to this command's exact prior or proposed side. Its retained
+// in-process receipt is returned only for the proposed side.
 func (a *Authority) ObservePreparedProviderCommand(_ context.Context, p *PreparedProviderCommand) (Snapshot, ProviderCommandReceipt, bool, error) {
 	if a == nil || a.homes == nil || p == nil || p.authority != a {
 		return Snapshot{}, ProviderCommandReceipt{}, false, configError(seam.CodeConfigInvalid, "provider_observation_owner", "The provider command observation belongs to a different configuration authority.")
 	}
-	snapshot, err := a.activeSnapshot()
+	a.writeMu.Lock()
+	defer a.writeMu.Unlock()
+	a.palaceProfilesBindingMu.Lock()
+	defer a.palaceProfilesBindingMu.Unlock()
+	var raw json.RawMessage
+	found, err := a.homes.Settings.ReadStored(settingsSection, &raw)
+	if err != nil || !found {
+		return Snapshot{}, ProviderCommandReceipt{}, false, configError(seam.CodePolicyUnavailable, "provider_observation_read", "Saved provider configuration is unavailable for reconciliation.")
+	}
+	saved, _, _, err := decodeStoredConfig(raw)
 	if err != nil {
 		return Snapshot{}, ProviderCommandReceipt{}, false, err
 	}
-	if p.candidate == nil || p.Snapshot().Revision != snapshot.Revision {
-		return snapshot, ProviderCommandReceipt{}, false, nil
+	savedProjection, err := configForStorage(saved)
+	if err != nil {
+		return Snapshot{}, ProviderCommandReceipt{}, false, err
 	}
-	if !sameJSON(p.Snapshot().Config, snapshot.Config) {
-		return snapshot, ProviderCommandReceipt{}, false, configError(seam.CodeConfigConflict, "provider_observation_snapshot", "The live configuration does not match the prepared provider snapshot.")
+	proposed := p.Snapshot()
+	for _, candidate := range []Snapshot{proposed, p.prior} {
+		projection, err := configForStorage(candidate.Config)
+		if err != nil || !sameJSON(savedProjection, projection) {
+			continue
+		}
+		committed := candidate.Revision == proposed.Revision
+		a.mu.Lock()
+		if a.revision != p.prior.Revision && a.revision != proposed.Revision {
+			a.mu.Unlock()
+			return Snapshot{}, ProviderCommandReceipt{}, false, configError(seam.CodeConfigConflict, "provider_observation_revision", "The configuration revision no longer belongs to this publication.")
+		}
+		a.config, a.revision, a.source = cloneConfig(candidate.Config), candidate.Revision, candidate.Source
+		a.publishPagePermissionsLocked()
+		if candidate.palaceProfilesEdit {
+			a.palaceProfilesIntent = candidate.Revision
+		} else if a.palaceProfilesIntent > candidate.Revision {
+			a.palaceProfilesIntent = 0
+		}
+		a.mu.Unlock()
+		if committed {
+			return candidate, cloneProviderReceipt(p.receipt), true, nil
+		}
+		return candidate, ProviderCommandReceipt{}, false, nil
 	}
-	a.log.Debug("prepared provider command observed live", "module", "config", "command_id", p.command.CommandID, "revision", snapshot.Revision)
-	return snapshot, ProviderCommandReceipt{CommandID: p.command.CommandID, ExpectedRevision: p.command.ExpectedRevision,
-		PriorRevision: p.command.ExpectedRevision, ResultingRevision: snapshot.Revision, Outcome: "applied"}, true, nil
+	return Snapshot{}, ProviderCommandReceipt{}, false, configError(seam.CodeConfigConflict, "provider_observation_snapshot", "The saved configuration matches neither side of the prepared publication.")
 }
 
 // ObserveProviderCommit logs the applied provider handoff and lets the
@@ -40,7 +70,7 @@ func (a *Authority) ObserveProviderCommit(ctx context.Context, receipt ProviderC
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	current, err := a.activeSnapshot()
+	_, err := a.activeSnapshot()
 	if err != nil {
 		return err
 	}
@@ -48,7 +78,11 @@ func (a *Authority) ObserveProviderCommit(ctx context.Context, receipt ProviderC
 	if a.consumerQueue == nil || a.consumerStop == nil {
 		return configError(seam.CodePolicyUnavailable, "provider_consumer_unavailable", "Provider configuration consumers are unavailable.")
 	}
-	return a.refreshConsumers(ctx, current)
+	// This observer finishes provider publication, not the independent Palace
+	// effect. A joined control receipt reports the latter's current failure;
+	// standalone provider changes retain its native status and consumer log.
+	_, err = a.readWithConsumerErrors(ctx)
+	return withoutPalaceProfileErrors(err)
 }
 
 func (a *Authority) logProviderCommit(receipt ProviderCommandReceipt) {

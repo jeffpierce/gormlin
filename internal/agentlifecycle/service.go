@@ -7,6 +7,7 @@ package agentlifecycle
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -43,11 +44,17 @@ func (s *Service) receipt(msg string, id seam.OpaqueID, args ...any) {
 }
 
 func (s *Service) refused(op string, id seam.OpaqueID, err error) error {
-	cause := ""
-	if typed, ok := err.(seam.TypedError); ok {
+	cause, outcome := "", "failed"
+	var typed seam.TypedError
+	if errors.As(err, &typed) {
 		cause = typed.UnderlyingCause.Type
+		if typed.Phase == seam.PhaseCommit || typed.Phase == seam.PhaseReconciliation {
+			outcome = "reconciliation_required"
+		} else if typed.Phase == seam.PhaseValidation {
+			outcome = "refused"
+		}
 	}
-	s.Log.Info("agent."+op+" refused", "module", "agents", "receipt", true, "standing_agent_id", id, "outcome", "refused", "cause", cause, "error", err.Error())
+	s.Log.Info("agent."+op+" "+outcome, "module", "agents", "receipt", true, "standing_agent_id", id, "outcome", outcome, "cause", cause, "error", err.Error())
 	return err
 }
 

@@ -120,7 +120,12 @@ func Read(ctx context.Context) State {
 	} else if httpsErr != nil && !errors.Is(httpsErr, registry.ErrNotExist) {
 		state.Cause = "user_choice_unreadable: " + httpsErr.Error()
 	}
-	state.IsDefault = state.Registered && https == progID() && http == progID()
+	if httpErr != nil && !errors.Is(httpErr, registry.ErrNotExist) {
+		state.Cause = "user_choice_unreadable: HTTP: " + httpErr.Error()
+	} else if http != https && state.Cause == "" {
+		state.Cause = fmt.Sprintf("split_browser_associations: HTTP uses %q; HTTPS uses %q. Open default-app settings to repair both.", http, https)
+	}
+	state.IsDefault = state.Registered && httpsErr == nil && httpErr == nil && https == progID() && http == progID()
 	return state
 }
 

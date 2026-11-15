@@ -39,6 +39,7 @@ type PagePermissionRequest struct {
 	Names     []string
 	Media     bool
 	Popup     bool
+	Profile   PagePermissionProfile
 	// WithdrawCause is set on EventPagePermissionWithdrawn: "page_dismissed"
 	// when CEF cancelled the prompt, "browser_closed" when its tab went away.
 	WithdrawCause string
@@ -82,32 +83,59 @@ func PagePermissionNames(mask uint32, media bool) []string {
 
 //export goCefPagePermissionRequest
 func goCefPagePermissionRequest(handle C.int, requestID C.ulonglong, popup C.int,
-	media C.int, requested C.uint, origin *C.ushort, originLen C.int, embargo C.int) {
-	h := getActiveHost()
-	if h == nil {
-		slog.Warn("cef.page_permission.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser, "request_id", uint64(requestID))
-		return
+	media C.int, requested C.uint, origin *C.ushort, originLen C.int, embargo C.int,
+	epoch C.ulonglong, browser C.ulonglong, profile C.ulonglong, kind C.int) C.int {
+	owner, live := nativeHosts.Load(uint64(epoch))
+	if !live {
+		slog.Warn("cef.page_permission.no_active_host", "cause", "no_active_host", "effect", "exact_native_callback_cancel_required", "module", moduleBrowser, "request_id", uint64(requestID))
+		return 0 // native retains disposition and cancels this exact callback
 	}
+	h := owner.(*Host)
 	req := PagePermissionRequest{RequestID: uint64(requestID), Origin: decodeUTF16(origin, originLen),
-		Names: PagePermissionNames(uint32(requested), media != 0), Media: media != 0, Popup: popup != 0}
+		Names: PagePermissionNames(uint32(requested), media != 0), Media: media != 0, Popup: popup != 0,
+		Profile: permissionProfile(uint64(epoch), uint64(browser), uint64(profile), int(kind), Handle(handle))}
 	h.log.Info("cef.page_permission.request", "module", moduleBrowser, "receipt", true, "handle", int(handle),
 		"request_id", req.RequestID, "origin", req.Origin, "permissions", req.Names, "media", req.Media, "popup", req.Popup,
+		"host_epoch", uint64(epoch), "native_browser_key", uint64(browser), "profile_generation", uint64(profile), "profile_kind", int(kind),
 		"chromium_embargo_data", embargoOutcome(int(embargo)))
-	h.dispatchEvent(Event{Handle: Handle(handle), Kind: EventPagePermission, PagePermission: req})
+	reader := h.pagePermissionPolicy.Load()
+	refusal := ""
+	if reader == nil || reader.lifecycle.Admit == nil || reader.lifecycle.IngressRefused == nil || reader.lifecycle.Terminal == nil {
+		refusal = "lifecycle_ports_unavailable"
+	} else if !reader.lifecycle.Admit(req, Handle(handle)) {
+		refusal = "bounded_lifecycle_capacity_or_duplicate"
+	}
+	if refusal != "" {
+		h.log.Warn("cef.page_permission.ingress_refused", "module", moduleBrowser, "receipt", true,
+			"request_id", req.RequestID, "host_epoch", uint64(epoch), "cause", refusal,
+			"effect", "exact_native_callback_cancel_required", "policy_claimed", false, "allow_shadow_written", false)
+		return 0
+	}
+	// A bounded, acknowledged ingress: this event has no generic handle-state
+	// effects. Never block CEF or leave a dropped request invisibly retained.
+	select {
+	case h.events <- Event{Handle: Handle(handle), Kind: EventPagePermission, PagePermission: req}:
+		return 1
+	default:
+		reader.lifecycle.IngressRefused(req.Profile, req.RequestID)
+		h.log.Warn("cef.page_permission.ingress_refused", "module", moduleBrowser, "receipt", true,
+			"request_id", req.RequestID, "host_epoch", uint64(epoch), "native_browser_key", uint64(browser),
+			"profile_generation", uint64(profile), "cause", "event_queue_full", "effect", "exact_native_callback_cancel_required",
+			"policy_claimed", false, "allow_shadow_written", false)
+		return 0
+	}
 }
 
-//export goCefPagePermissionWithdrawn
-func goCefPagePermissionWithdrawn(handle C.int, requestID C.ulonglong, cause C.int) {
-	h := getActiveHost()
-	if h == nil {
-		slog.Warn("cef.page_permission.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser, "request_id", uint64(requestID))
-		return
+//export goCefPagePermissionIngressCancelled
+func goCefPagePermissionIngressCancelled(epoch, id C.ulonglong, result C.int) {
+	log := slog.Default()
+	if owner, live := nativeHosts.Load(uint64(epoch)); live {
+		log = owner.(*Host).log
 	}
-	why := map[int]string{1: "page_dismissed", 2: "browser_closed"}[int(cause)]
-	h.log.Info("cef.page_permission.withdrawn", "module", moduleBrowser, "receipt", true, "handle", int(handle),
-		"request_id", uint64(requestID), "cause", why)
-	h.dispatchEvent(Event{Handle: Handle(handle), Kind: EventPagePermissionWithdrawn,
-		PagePermission: PagePermissionRequest{RequestID: uint64(requestID), WithdrawCause: why}})
+	log.Info("cef.page_permission.ingress_cancelled", "module", moduleBrowser, "receipt", true,
+		"host_epoch", uint64(epoch), "request_id", uint64(id), "native_result", int(result),
+		"callback_consumed", result == 1, "policy_claimed", false, "allow_shadow_written", false,
+		"original_resource_delivery", "unconfirmed")
 }
 
 // RespondPagePermission answers a held request on the CEF thread, then sets
@@ -120,6 +148,14 @@ func (h *Host) RespondPagePermission(requestID uint64, decision PagePermissionDe
 			return fmt.Errorf("%w: request %d", ErrPagePermissionGone, requestID)
 		case -1:
 			return fmt.Errorf("cef: page permission request %d: Chromium keep mode %d is not defined", requestID, keep)
+		case -2:
+			return fmt.Errorf("cef: page permission request %d was refused because its allow-once ownership table is full", requestID)
+		case -3:
+			return ErrPagePermissionRuleChanged
+		case -4:
+			return ErrPagePermissionShadowUnavailable
+		case -5:
+			return &DispatchError{Code: "effect_interrupted", EffectStarted: true, Cause: ErrPagePermissionShadowUnavailable}
 		}
 		return nil
 	})

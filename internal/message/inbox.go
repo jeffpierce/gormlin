@@ -39,6 +39,19 @@ func (a *Authority) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam
 		cmd.InterruptOperationID = a.conversationOperation(cmd.ConversationID)
 	}
 	item, err := store.SubmitInbox(ctx, cmd)
+	seen := map[seam.OpaqueID]bool{cmd.ConversationID: true}
+	for errors.Is(err, seam.ErrInboxSuccessorChanged) {
+		resolved, _, resolveErr := a.resolveContextInbox(ctx, cmd.AttachmentCoordinate)
+		if resolveErr != nil {
+			return seam.InboxItem{}, resolveErr
+		}
+		if seen[resolved.ConversationID] || len(seen) >= 128 {
+			return seam.InboxItem{}, err
+		}
+		seen[resolved.ConversationID] = true
+		cmd.AttachmentCoordinate = resolved
+		item, err = store.SubmitInbox(ctx, cmd)
+	}
 	if err != nil {
 		return item, err
 	}

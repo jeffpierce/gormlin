@@ -6,6 +6,7 @@ import type { RunReviewCaptureCommand, RunReviewCaptureReply } from '../bridge/g
 import { ARTIFACT_READ_SUPERSEDED, readRunArtifactsSnapshot, type RunArtifactsSnapshot } from './readRunArtifactsSnapshot';
 import { projectRunArtifacts, runReviewSet } from './runArtifactPresentation';
 import { controlPlaneError } from './useControlPlane';
+import { adminErrorText } from '../admin/adminErrorText';
 
 export type ArtifactCommandRecord = { readonly kind: 'open'; readonly command: RunArtifactsOpenCommand; readonly receipt?: RunArtifactsOpenReceipt; readonly pending: boolean; readonly error: string }
   | { readonly kind: 'capture'; readonly command: RunReviewCaptureCommand; readonly receipt?: RunReviewCaptureReply; readonly pending: boolean; readonly error: string };
@@ -57,9 +58,9 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
         const snapshot = await request;
         if (current()) patch(scope, (previous) => ({ ...previous, snapshot, error: '' }));
       } catch (cause) {
-        // A typed host failure or expiry keeps the last observed snapshot and shows nothing (the bridge logged it);
-        // only a reply this page could not parse (an Error) is a fault the operator must see.
-        if (cause !== ARTIFACT_READ_SUPERSEDED && cause instanceof Error && current()) patch(scope, (previous) => ({ ...previous, error: controlPlaneError(cause) }));
+        // Retain a prior snapshot but make every read failure visible, including
+        // typed bridge failures which are plain objects rather than Errors.
+        if (cause !== ARTIFACT_READ_SUPERSEDED && current()) patch(scope, (previous) => ({ ...previous, error: adminErrorText(cause, 'The artifact observation is unavailable. Refresh to try again.') }));
       } finally {
         if (queryFlight.current === flight) queryFlight.current = null;
         if (current()) {
@@ -78,7 +79,7 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
   const saveCommand = (record: ArtifactCommandRecord) => patch(scope, (previous) => {
     const others = previous.commands.filter((item) => item.command.command_id !== record.command.command_id
       && !(!item.pending && commandTarget(item) === commandTarget(record)));
-    return { ...previous, commands: record.receipt !== undefined ? others : [...others, record] };
+    return { ...previous, commands: record.receipt !== undefined && !record.error ? others : [...others, record] };
   });
   const execute = async (record: ArtifactCommandRecord) => {
     if (!mounted.current || !qualified || live.current.scope !== scope || !live.current.active || commandFlights.current.has(record.command.command_id)) return;
@@ -88,7 +89,8 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
     try {
       if (record.kind === 'open') {
         const receipt = await client.openRunArtifact(record.command);
-        saveCommand({ ...record, pending: false, error: '', receipt });
+        saveCommand({ ...record, pending: false, error: receipt.state === 'failed' || receipt.state === 'interrupted'
+          ? [receipt.error_message || receipt.error_code || 'The artifact action failed.', receipt.error_remedy].filter(Boolean).join(' ') : '', receipt });
         if (mounted.current && live.current.scope === scope && live.current.epoch === epoch && live.current.active && receipt.effect === 'review_diff_loaded' && receipt.state === 'loaded') {
           live.current.onReviewProposal?.(receipt.proposal_id!, { path: receipt.path, location_id: receipt.location_id, digest: receipt.digest, revision: receipt.revision });
         }
@@ -111,10 +113,11 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
     void execute({ kind: 'open', command, pending: false, error: '' });
   };
   const sourceSet = snapshot ? runReviewSet(snapshot) : undefined;
-  const canReviewAll = qualified && active && Boolean(onReviewProposal && sourceSet) && snapshot?.uncommitted_count !== 0;
+  const canReviewAll = qualified && active && !observation.error && Boolean(onReviewProposal && sourceSet) && snapshot?.uncommitted_count !== 0;
   // The host offers a run review set only for run work still uncommitted in the
   // working tree; the disabled control says which condition withheld it.
   const reviewAllUnavailable = canReviewAll ? '' : !qualified || !active || !onReviewProposal ? 'Run review is not available on this surface.'
+    : observation.error ? 'Refresh the failed artifact read before reviewing this run.'
     : !snapshot ? 'Reading this run\u2019s artifact inventory.'
       : snapshot.uncommitted_count === undefined ? 'This run\u2019s working-tree inventory is incomplete, so no set was offered to review as one change.'
         : snapshot.uncommitted_count === 0 ? 'Nothing from this run is uncommitted in your working tree, so there is no set to review as one change. Task changesets are reviewed in Board \u203a What changes.'
@@ -126,7 +129,7 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
   };
   return { ...observation, model: presentation?.model, canReviewAll, reviewAll, reviewAllUnavailable,
     reviewAllPending: capture?.pending === true, reviewAllError: capture?.error ?? '',
-    onDiff: onReviewProposal ? (id: string) => open(id, 'diff') : undefined, onOpen: (id: string) => open(id, 'open'),
+    onDiff: onReviewProposal && !observation.error ? (id: string) => open(id, 'diff') : undefined, onOpen: !observation.error ? (id: string) => open(id, 'open') : undefined,
     refresh, retry: (record: ArtifactCommandRecord) => void execute(record) };
 }
 export type DAGJobsArtifactsController = ReturnType<typeof useDAGJobsArtifacts>;

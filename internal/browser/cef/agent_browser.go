@@ -33,18 +33,20 @@ type AgentSession struct{ *FetchSession }
 // The native layer verifies its request context is neither profile's and is in
 // memory; otherwise the browser is closed and the cause returned.
 func (h *Host) OpenAgentBrowser(ctx context.Context, url string) (*AgentSession, error) {
-	s, err := h.openWindowless(ctx, url, true)
+	t := h.OpenAgentBrowserTicket(ctx, url)
+	o, err := t.Wait(ctx)
 	if err != nil {
+		t.Abandon()
 		return nil, err
 	}
-	return &AgentSession{s}, nil
+	return o.Session, nil
 }
 
 // Handle is the native handle, for logs and read correlation only.
 func (s *AgentSession) Handle() Handle { return s.handle }
 
 func (s *AgentSession) agentCall(ctx context.Context, unit string, call func(C.int) C.int) error {
-	return s.host.DoContext(ctx, func() error {
+	return s.windowlessCall(ctx, func() error {
 		if call(C.int(s.handle)) == 0 {
 			return &DispatchError{Code: "agent_browser_gone", Cause: fmt.Errorf("cef: agent browser %d is closed (%s)", s.handle, unit)}
 		}
@@ -53,7 +55,7 @@ func (s *AgentSession) agentCall(ctx context.Context, unit string, call func(C.i
 }
 
 func (s *AgentSession) Navigate(ctx context.Context, url string) error {
-	return s.host.DoContext(ctx, func() error {
+	return s.windowlessCall(ctx, func() error {
 		u := utf16Units(url)
 		accepted := C.shim_load_url(C.int(s.handle), u16ptr(u), C.int(len(u)))
 		if accepted == 0 {
@@ -72,7 +74,7 @@ func (s *AgentSession) Forward(ctx context.Context) error {
 }
 
 func (s *AgentSession) history(ctx context.Context, direction string, call func(C.int) C.int) error {
-	return s.host.DoContext(ctx, func() error {
+	return s.windowlessCall(ctx, func() error {
 		if call(C.int(s.handle)) == 0 {
 			return &DispatchError{Code: "no_history", Cause: fmt.Errorf("cef: no %s history", direction)}
 		}
@@ -81,7 +83,7 @@ func (s *AgentSession) history(ctx context.Context, direction string, call func(
 }
 
 func (s *AgentSession) Reload(ctx context.Context) error {
-	return s.host.DoContext(ctx, func() error { C.shim_reload(C.int(s.handle)); return nil })
+	return s.windowlessCall(ctx, func() error { C.shim_reload(C.int(s.handle)); return nil })
 }
 
 func (s *AgentSession) MouseMove(ctx context.Context, x, y int32) error {
@@ -101,7 +103,7 @@ func (s *AgentSession) Wheel(ctx context.Context, x, y, dx, dy int32) error {
 // Keys dispatches one coherent stroke (or surrogate pair) as one native unit.
 func (s *AgentSession) Keys(ctx context.Context, events []KeyInput) error {
 	sequence := append([]KeyInput(nil), events...)
-	return s.host.DoContext(ctx, func() error {
+	return s.windowlessCall(ctx, func() error {
 		for _, e := range sequence {
 			if C.shim_agent_key(C.int(s.handle), C.int(e.EventType), C.int(e.WindowsKeyCode), C.int(e.Modifiers), C.ushort(e.Character)) == 0 {
 				return &DispatchError{Code: "agent_browser_gone", Cause: fmt.Errorf("cef: agent browser %d is closed (key)", s.handle)}
@@ -152,7 +154,7 @@ func (s *AgentSession) Capture(ctx context.Context) (capture.Result, error) {
 // frameSeq is the sequence of the stored frame, zero before the first paint.
 func (s *AgentSession) frameSeq(ctx context.Context) (uint64, error) {
 	var seq uint64
-	err := s.host.DoContext(ctx, func() error {
+	err := s.windowlessCall(ctx, func() error {
 		var w, h C.int
 		var n C.ulonglong
 		if C.shim_agent_frame_info(C.int(s.handle), &w, &h, &n) != 0 {
@@ -167,7 +169,7 @@ func (s *AgentSession) frameSeq(ctx context.Context) (uint64, error) {
 func (s *AgentSession) readFrame(ctx context.Context, floor uint64) (agentFrame, bool, error) {
 	var f agentFrame
 	var ok bool
-	err := s.host.DoContext(ctx, func() error {
+	err := s.windowlessCall(ctx, func() error {
 		var w, h C.int
 		var n C.ulonglong
 		if C.shim_agent_frame_info(C.int(s.handle), &w, &h, &n) == 0 || uint64(n) <= floor {

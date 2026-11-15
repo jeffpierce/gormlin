@@ -43,6 +43,9 @@ func shellResource(rawURL string) ([]byte, string, int) {
 		(name != "index.html" && !strings.HasPrefix(name, "assets/")) {
 		return shellNotFound, "text/html", 404
 	}
+	if strings.HasPrefix(name, "assets/favicon/") {
+		return faviconAsset(rawURL)
+	}
 	var mime string
 	switch path.Ext(name) {
 	case ".html":

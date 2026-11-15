@@ -13,9 +13,24 @@ import (
 // on the attempt for the operator rather than retried on every reconcile. A
 // refused discard (the branch or worktree holds work) is such a failure.
 func (s *Store) offerFinishedWorktrees(ctx context.Context, runID seam.OpaqueID) error {
-	s.offering.Lock()
-	defer s.offering.Unlock()
-	run, err := s.copyRun(runID)
+	if err := tryWorktreeOffer(ctx, &s.offering); err != nil {
+		return err
+	}
+	ctx, notices := beginAdmissionNotices(ctx)
+	var use *deletionGuardUse
+	defer s.releaseOffering(notices, &use)
+	use, err := s.worktreeOfferUses.begin("worktree_offer_closing", "DAG worktree offers are closing; retry later.")
+	if err != nil {
+		return err
+	}
+	jobs, err := s.jobs()
+	if err != nil {
+		return err
+	}
+	if err = use.retainForOffer(ctx, jobs); err != nil {
+		return err
+	}
+	run, err := s.admissionCopyRun(ctx, runID)
 	if err != nil {
 		return err
 	}
@@ -31,7 +46,7 @@ func (s *Store) offerFinishedWorktrees(ctx context.Context, runID seam.OpaqueID)
 			if cause != nil {
 				errText = cause.Error()
 			}
-			if err = s.mutate(runID, func(r *runDoc) error {
+			if err = s.admissionMutate(ctx, runID, func(r *runDoc) error {
 				_, ra := r.attempt(a.ID)
 				if ra == nil || ra.Worktree == nil || ra.Worktree.State != "active" {
 					return errNoChange
@@ -43,7 +58,7 @@ func (s *Store) offerFinishedWorktrees(ctx context.Context, runID seam.OpaqueID)
 			}); err != nil {
 				return err
 			}
-			s.log.Info("DAG worktree task-end outcome", "module", "dag", "run_id", runID, "task_id", t.ID, "attempt_id", a.ID,
+			s.admissionLogger(ctx).Info("DAG worktree task-end outcome", "module", "dag", "run_id", runID, "task_id", t.ID, "attempt_id", a.ID,
 				"branch", a.Worktree.Branch, "base_commit", base, "branch_tip", tip, "state", state, "proposal_id", proposal, "cause", errText)
 		}
 	}
@@ -70,7 +85,7 @@ func (s *Store) offerOne(ctx context.Context, run *runDoc, t *taskDoc, a *attemp
 	// Nothing differs from base, so there is no changeset. Discard keeps the
 	// worktree and branch, and says why, unless the branch is still at base and
 	// the worktree is clean: only that is "empty".
-	if err = gitworktree.Discard(ctx, s.log, run.WorktreeBase.Repo, a.Worktree.Path, a.Worktree.Branch, run.WorktreeBase.Commit); err != nil {
+	if err = gitworktree.Discard(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, a.Worktree.Path, a.Worktree.Branch, run.WorktreeBase.Commit); err != nil {
 		return "offer_failed", "", err
 	}
 	return "empty", "", nil
@@ -82,7 +97,7 @@ func (s *Store) worktreeTip(ctx context.Context, run *runDoc, a *attemptDoc) (ba
 	if run.WorktreeBase == nil {
 		return "", ""
 	}
-	tip, err := gitworktree.BranchTip(ctx, s.log, run.WorktreeBase.Repo, a.Worktree.Branch)
+	tip, err := gitworktree.BranchTip(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, a.Worktree.Branch)
 	if err != nil {
 		tip = "unreadable: " + err.Error()
 	}

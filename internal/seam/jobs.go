@@ -95,8 +95,11 @@ type JobRecord struct {
 	ShutdownRequested bool                 `json:"shutdown_requested"`
 	Process           *HostProcessIdentity `json:"process,omitempty"`
 	Exit              *JobProcessExit      `json:"exit,omitempty"`
-	ReasonCode        string               `json:"reason_code,omitempty"`
-	Cause             string               `json:"cause,omitempty"`
+	// ExternalOutcomeUnconfirmed is separate from native root/group cleanup.
+	ExternalOutcomeUnconfirmed bool                   `json:"external_outcome_unconfirmed,omitempty"`
+	ResourceResolution         *JobResourceResolution `json:"resource_resolution,omitempty"`
+	ReasonCode                 string                 `json:"reason_code,omitempty"`
+	Cause                      string                 `json:"cause,omitempty"`
 	// Output is the capture's coverage, recorded in the job file when the
 	// capture opens, loses bytes or closes. Nil means no capture was opened.
 	Output    *JobOutputCoverage `json:"output,omitempty"`
@@ -134,6 +137,9 @@ type JobActionReceipt struct {
 	ExpectedRevision  int64            `json:"expected_revision"`
 	AdmittedRevision  int64            `json:"admitted_revision"`
 	CreatedAt         time.Time        `json:"created_at"`
+	// Earlier damaged evidence could not establish whether this command key
+	// was previously used. The current exact-target control was still saved.
+	ReplayIdentityUncertainties []string `json:"replay_identity_uncertainties,omitempty"`
 }
 
 type JobActionState string
@@ -155,7 +161,21 @@ type JobAction struct {
 	State      JobActionState   `json:"state"`
 	ReasonCode string           `json:"reason_code,omitempty"`
 	UpdatedAt  time.Time        `json:"updated_at"`
+	// ReplayIdentityObservation reports a later discovery without rewriting the
+	// immutable receipt or claiming that the control effect failed.
+	ReplayIdentityObservation string `json:"replay_identity_observation,omitempty"`
+	// ProgressObservation qualifies the displayed state when earlier progress
+	// could not be fully recovered from damaged durable evidence.
+	ProgressObservation string `json:"progress_observation,omitempty"`
 }
+
+const (
+	JobReplayPriorGlobalUnknown          = "prior_global_identity_unknown"
+	JobReplayPriorTargetUnknown          = "prior_target_identity_unknown"
+	JobReplayPriorTargetAndGlobalUnknown = "prior_target_and_global_identity_unknown"
+	JobReplayPriorConflict               = "conflicting_prior_identity"
+	JobProgressPriorUnknown              = "prior_progress_unknown"
+)
 
 // Limits bound durable metadata even when output is suppressed. Limits are
 // implementation defaults pending their common ConfigAuthority live-edit join.

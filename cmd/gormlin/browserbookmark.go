@@ -34,7 +34,7 @@ func bookmarkable(url string) bool { return url != "" && url != "about:blank" }
 // a secure tab (it is never bookmarked), an address already known, or while a
 // read is running (that read starts the next one when it finishes).
 func (b *browserWiring) claimBookmarkReadLocked(tab *browserTabState) (string, uint64, bool) {
-	if tab == nil || tab.Secure || b.libraryStore == nil || !bookmarkable(tab.URL) {
+	if b.workClosing || b.shuttingDown || tab == nil || tab.Secure || b.libraryStore == nil || !bookmarkable(tab.URL) {
 		return "", 0, false
 	}
 	if tab.bookmark.readURL == tab.URL || tab.bookmark.reading != "" {
@@ -44,24 +44,81 @@ func (b *browserWiring) claimBookmarkReadLocked(tab *browserTabState) (string, u
 	return tab.URL, tab.bookmark.epoch, true
 }
 
-// readTabBookmark asks the store whether url is bookmarked and records the
-// answer on the tab when the tab still shows url and nothing set it since.
-func (b *browserWiring) readTabBookmark(handle cef.Handle, url string, epoch uint64, cause string) {
+// Caller holds b.mu. Capture the epoch and exact native tab before scheduling.
+func (b *browserWiring) startTabBookmarkReadLocked(tab *browserTabState, cause string) {
+	if tab == nil || !tab.Key.Valid() {
+		return
+	}
+	url, epoch, read := b.claimBookmarkReadLocked(tab)
+	if !read {
+		return
+	}
+	work, finish, err := b.beginOrdinaryWorkLocked(context.Background())
+	if err != nil {
+		tab.bookmark.reading = ""
+		return
+	}
+	key := tab.Key
+	b.startBrowserSettlement(func() {
+		defer finish()
+		b.readTabBookmark(work, key, url, epoch, cause)
+	})
+}
+
+// Follow a changed address within this same admitted body, never by acquiring
+// another epoch after a delayed launch or an old parent context's cancellation.
+func (b *browserWiring) readTabBookmark(work context.Context, key cef.BrowserKey, url string, epoch uint64, cause string) {
+	for {
+		next, nextEpoch, again := b.readTabBookmarkOnce(work, key, url, epoch, cause)
+		if !again {
+			return
+		}
+		url, epoch, cause = next, nextEpoch, "address_changed_during_read"
+	}
+}
+
+func (b *browserWiring) readTabBookmarkOnce(work context.Context, key cef.BrowserKey, url string, epoch uint64, cause string) (string, uint64, bool) {
+	handle := key.Handle()
+	b.mu.Lock()
+	tab := b.tabs[handle]
+	valid := tab != nil && tab.Key == key && !tab.Secure
+	current := valid && tab.URL == url && tab.bookmark.epoch == epoch && tab.bookmark.reading == url
+	admitted := b.admitOrdinaryMutationLocked(work) == nil
+	if !current || !admitted {
+		if valid && tab.bookmark.reading == url {
+			tab.bookmark.reading = ""
+		}
+		var next string
+		var nextEpoch uint64
+		var again bool
+		if valid && admitted {
+			next, nextEpoch, again = b.claimBookmarkReadLocked(tab)
+		}
+		b.mu.Unlock()
+		return next, nextEpoch, again
+	}
+	b.mu.Unlock()
 	started := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), bookmarkStoreTimeout)
+	ctx, cancel := context.WithTimeout(work, bookmarkStoreTimeout)
 	on, err := b.libraryStore.IsBookmarked(ctx, url)
 	cancel()
 	b.mu.Lock()
-	tab := b.tabs[handle]
-	if tab == nil {
+	tab = b.tabs[handle]
+	if tab == nil || tab.Key != key {
 		b.mu.Unlock()
 		b.log.Debug("browser tab bookmark read dropped", "module", string(seam.ModuleBrowser), "handle", handle, "cause", "tab_closed")
-		return
+		return "", 0, false
 	}
-	tab.bookmark.reading = ""
+	if tab.bookmark.reading == url {
+		tab.bookmark.reading = ""
+	}
 	before := tab.bookmark.onFor(tab.URL)
 	outcome := "applied"
 	switch {
+	case b.admitOrdinaryMutationLocked(work) != nil:
+		outcome = "cancelled_work_epoch"
+	case tab.Secure:
+		outcome = "superseded_by_profile"
 	case tab.URL != url:
 		outcome = "superseded_by_address"
 	case tab.bookmark.epoch != epoch:
@@ -73,7 +130,12 @@ func (b *browserWiring) readTabBookmark(handle cef.Handle, url string, epoch uin
 		tab.bookmark.readURL, tab.bookmark.on = url, on && err == nil
 	}
 	changed := tab.bookmark.onFor(tab.URL) != before
-	next, nextEpoch, again := b.claimBookmarkReadLocked(tab)
+	var next string
+	var nextEpoch uint64
+	var again bool
+	if b.admitOrdinaryMutationLocked(work) == nil {
+		next, nextEpoch, again = b.claimBookmarkReadLocked(tab)
+	}
 	tabID := tab.ID
 	b.mu.Unlock()
 	fields := []any{"module", string(seam.ModuleBrowser), "receipt", true, "tab_id", tabID, "handle", handle,
@@ -93,9 +155,7 @@ func (b *browserWiring) readTabBookmark(handle cef.Handle, url string, epoch uin
 	if changed {
 		b.postState()
 	}
-	if again {
-		go b.readTabBookmark(handle, next, nextEpoch, "address_changed_during_read")
-	}
+	return next, nextEpoch, again
 }
 
 // setTabsBookmarkedLocked records a bookmark change the host just made on
@@ -131,10 +191,22 @@ func (b *browserWiring) forgetTabsBookmarkedLocked(url string) {
 // source is browser_chrome (the star or the key with focus in the chrome) or
 // page_key (the key with focus in the page).
 func (b *browserWiring) addBookmark(source string) error {
+	return b.addBookmarkContext(context.Background(), source)
+}
+func (b *browserWiring) addBookmarkContext(ctx context.Context, source string) error {
+	ctx, finish, err := b.beginOrdinaryWork(ctx)
+	if err != nil {
+		return err
+	}
+	defer finish()
 	if b.libraryStore == nil {
 		return fmt.Errorf("browser library store unavailable")
 	}
 	b.mu.Lock()
+	if err := b.admitOrdinaryMutationLocked(ctx); err != nil {
+		b.mu.Unlock()
+		return err
+	}
 	tab := b.activeTabLocked()
 	if tab == nil || !bookmarkable(tab.URL) {
 		b.mu.Unlock()
@@ -142,13 +214,13 @@ func (b *browserWiring) addBookmark(source string) error {
 			"source", source, "cause", "no_bookmarkable_page")
 		return fmt.Errorf("no bookmarkable observed page")
 	}
-	if b.refuseSecureStore(context.Background(), "bookmark", tab) {
+	if b.refuseSecureStore(ctx, "bookmark", tab) {
 		b.mu.Unlock()
 		return fmt.Errorf("%s: a secure tab can't be bookmarked", causeSecureStoreRefused)
 	}
 	url, title, tabID := tab.URL, tab.Title, tab.ID
 	b.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), bookmarkStoreTimeout)
+	ctx, cancel := context.WithTimeout(ctx, bookmarkStoreTimeout)
 	defer cancel()
 	mark, added, err := b.libraryStore.AddBookmark(ctx, url, title)
 	if err != nil {

@@ -60,9 +60,6 @@ func (s *Store) RegisterAgentPresence(ctx context.Context, cmd seam.AgentPresenc
 	hub.action.Lock()
 	defer hub.action.Unlock()
 	now := time.Now().UTC()
-	if hub.activePresenceCount(cmd.Endpoint, now) >= 128 {
-		return out, catalogError(seam.CodeProtocolUnqualified, "presence_assignment_limit", "This host endpoint already has the maximum 128 active agent assignments.")
-	}
 	snapshot, err := activeConfig(ctx)
 	if err != nil {
 		return out, err

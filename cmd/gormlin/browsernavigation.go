@@ -27,12 +27,29 @@ func (b *browserWiring) issueNavigation(ctx context.Context, action, url string)
 		Outcome:                  "rejected", Completion: "not_confirmed", Association: "not_correlated",
 		IssuedAt: time.Now().UTC(),
 	}
+	admissionErr := b.admitOrdinaryMutationLocked(ctx)
+	if admissionErr != nil {
+		r.ErrorCode, r.Error = "ordinary_work_unavailable", admissionErr.Error()
+	}
+	retained, _ := ctx.Value(retainedTabNavigationKey{}).(*retainedTabNavigation)
+	if retained != nil {
+		r.OperationID = retained.operation
+		retained.receipt = r
+	} else if admissionErr == nil {
+		handle := b.activeHandle
+		if binding, ok := browserTargetFromContext(ctx); ok {
+			handle = binding.handle
+		}
+		if tab := b.tabs[handle]; tab != nil {
+			tab.navigationIntent = r.OperationID
+		}
+	}
 	attached := b.attached && b.adapter != nil
 	b.mu.Unlock()
 	if r.ConfigRevision.IsZero() && b.configRevision != nil {
 		r.ConfigRevision = b.configRevision()
 	}
-	if action == bridge.BrowserActionHome {
+	if r.ErrorCode == "" && action == bridge.BrowserActionHome {
 		if b.homepage != nil {
 			url, r.ConfigRevision = b.homepage()
 			r.RequestedURL = url
@@ -52,11 +69,19 @@ func (b *browserWiring) issueNavigation(ctx context.Context, action, url string)
 	} else if !attached {
 		r.ErrorCode = "host_unavailable"
 	} else {
+		b.supersedeInitialTabNavigation(b.adapter.currentHandle(ctx))
+		if retained == nil && navigationCause(ctx) != "final_tab_home" {
+			b.supersedeFinalHome(b.adapter.currentHandle(ctx))
+		}
 		// Native queue admission is bounded even when a browser callback wedges.
 		dispatchCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		switch action {
 		case bridge.BrowserActionNavigate, bridge.BrowserActionHome:
-			err = b.adapter.Navigate(dispatchCtx, url)
+			if retained != nil {
+				err = b.dispatchRetainedTabNavigation(dispatchCtx, retained, url)
+			} else {
+				err = b.adapter.Navigate(dispatchCtx, url)
+			}
 		case bridge.BrowserActionBack:
 			err = b.adapter.Back(dispatchCtx)
 		case bridge.BrowserActionForward:

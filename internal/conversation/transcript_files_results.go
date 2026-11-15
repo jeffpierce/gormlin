@@ -27,6 +27,10 @@ func (f *TranscriptFiles) TerminalResults(ctx context.Context, conversationID st
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	projection, err := projectCommitted(conversationID, state.ordered)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	var results []TerminalResultLine
 	committed := map[string]bool{}
 	admissions := map[string]AdmissionLine{}
@@ -43,7 +47,7 @@ func (f *TranscriptFiles) TerminalResults(ctx context.Context, conversationID st
 				admission.Origin = *line.Origin
 				admissions[line.OperationID] = admission
 			}
-		case line.Kind == "message" && line.Message != nil && line.Message.OperationID != "":
+		case line.Kind == "message" && line.Message != nil && line.Message.OperationID != "" && projection.entries[line.EntryID]:
 			committed[line.Message.OperationID] = true
 		}
 	}

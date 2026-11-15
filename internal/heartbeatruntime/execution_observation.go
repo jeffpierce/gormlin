@@ -69,6 +69,9 @@ func (s *Service) unobservedExecution(occurrence seam.HeartbeatOccurrence, state
 
 func (s *Service) observeOccurrenceExecution(ctx context.Context, occurrence seam.HeartbeatOccurrence) *seam.HeartbeatExecutionObservation {
 	now := time.Now().UTC()
+	if restarted, exact := s.Store.RestartProvenance(occurrence.PrincipalID, occurrence.OccurrenceID); restarted {
+		return s.observeRestartedExecution(ctx, occurrence, exact, now)
+	}
 	if occurrence.WakeOriginID == "" {
 		if occurrence.State == seam.HeartbeatOccurrenceHeld {
 			return executionObservation("held", "occurrence_held", now)

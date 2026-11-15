@@ -3,19 +3,9 @@ package bridge
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-type windowUsageStub struct{ views []seam.UsageAttemptView }
-
-func (windowUsageStub) Summary(context.Context, seam.UsageSummaryRequest) (seam.UsageSummaryReply, error) {
-	return seam.UsageSummaryReply{}, nil
-}
-func (s windowUsageStub) AttemptsInWindow(context.Context, seam.UsageFilter, time.Time, time.Time, string) ([]seam.UsageAttemptView, error) {
-	return s.views, nil
-}
 
 type windowValuatorStub struct {
 	values map[seam.OpaqueID]seam.UsageAttemptValuation
@@ -52,8 +42,7 @@ func TestFullWindowPublishedEstimateGroupsModelsAndKeepsUnknownPartial(t *testin
 		"openai":       {AttemptID: "openai", State: seam.UsageValuationEstimated, Kind: seam.PricingEstimatedAPI, Estimate: &seam.PricingEstimate{AttemptID: "openai", VendorID: "openai", AccountID: "acct-openai", RouteInstanceID: "route-openai", VendorModelID: "gpt-6-luna", ServiceTier: "standard", Kind: seam.PricingEstimatedAPI, Currency: &usd, Coverage: "partial", MissingCategories: []string{"no_successful_pricing_snapshot"}}},
 		"subscription": {AttemptID: "subscription", State: seam.UsageValuationEstimated, Kind: seam.PricingAPIEquivalent, Estimate: &seam.PricingEstimate{AttemptID: "subscription", VendorID: "openai", AccountID: "acct-subscription", RouteInstanceID: "route-subscription", VendorModelID: "gpt-6-luna", ServiceTier: "standard", Kind: seam.PricingAPIEquivalent, Amount: &equivalentAmount, ValuedSubtotal: &equivalentAmount, Currency: &usd, Coverage: "complete"}},
 	}}
-	reply := seam.UsageSummaryReply{WindowStart: time.Now().Add(-time.Hour), WindowEnd: time.Now(), Revision: "9"}
-	result, reason := buildUsageWindowValuation(context.Background(), windowUsageStub{views}, values, reply)
+	result, reason := buildUsageWindowValuation(context.Background(), values, views)
 	if reason != "" || result == nil {
 		t.Fatalf("window valuation failed: result=%+v reason=%q", result, reason)
 	}

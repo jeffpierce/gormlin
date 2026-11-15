@@ -64,6 +64,7 @@ export const Schema = {
   ImageImport: 'gormlin.image.import.v1',
   JobsList: 'gormlin.jobs.list.v1', JobsStatus: 'gormlin.jobs.status.v1',
   JobsOutput: 'gormlin.jobs.output.v1', JobsCancel: 'gormlin.jobs.cancel.v1',
+  JobsResolveResources: 'gormlin.jobs.resolve_resources.v1',
   JobsArchive: 'gormlin.jobs.archive.v1', JobsUnarchive: 'gormlin.jobs.unarchive.v1', JobsDelete: 'gormlin.jobs.delete.v1', JobsArchived: 'gormlin.jobs.archived.v1',
   TeamsRead: 'gormlin.teams.read.v1', TeamsSend: 'gormlin.teams.send.v1', TeamsMarkRead: 'gormlin.teams.mark-read.v1', TeamsRecover: 'gormlin.teams.recover.v1',
   TeamsChannelsList: 'gormlin.teams.channels.list.v1', TeamsChannelsManage: 'gormlin.teams.channels.manage.v1',
@@ -83,5 +84,9 @@ export const Schema = {
   // Both recall actions (single and many) travel on this one query schema and
   // are told apart by the request's own action field.
   PalaceRecallQuery: 'gormlin.palace.recall.query.v1',
+  PalaceCitationsQuery: 'gormlin.palace.citations.query.v1',
+  PalaceSimilarityNeighbors: 'gormlin.palace.similarity.neighbors.v1',
+  PalaceSimilarityStats: 'gormlin.palace.similarity.stats.v1',
+  PalaceSimilarityTask: 'gormlin.palace.similarity.task.v1',
 } as const;
 export type SchemaValue = (typeof Schema)[keyof typeof Schema];

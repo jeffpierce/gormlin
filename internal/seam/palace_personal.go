@@ -45,6 +45,9 @@ type PalaceTurnContextRequest struct {
 	WorkspaceRoot   string
 	Bootstrap       bool
 	Prompt          string
+	// PersonalDatabaseFailure is an operation-local, closed first-use cause.
+	// Read-only estimates leave it empty and never create the database.
+	PersonalDatabaseFailure string
 }
 
 type PalaceTurnContext struct {

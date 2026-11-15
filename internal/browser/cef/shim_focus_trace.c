@@ -43,6 +43,7 @@ static void CEF_CALLBACK view_gained_focus(cef_view_delegate_t* self,
   shim_browser_view_delegate_t* delegate = (shim_browser_view_delegate_t*)self;
   (void)view;
   shim_focus_trace_view_state(delegate->handle, 1);
+  if (view) view->base.release(&view->base);
 }
 
 static void CEF_CALLBACK view_lost_focus(cef_view_delegate_t* self,
@@ -50,6 +51,7 @@ static void CEF_CALLBACK view_lost_focus(cef_view_delegate_t* self,
   shim_browser_view_delegate_t* delegate = (shim_browser_view_delegate_t*)self;
   (void)view;
   shim_focus_trace_view_state(delegate->handle, 0);
+  if (view) view->base.release(&view->base);
 }
 
 void shim_focus_trace_install_view_delegate(cef_browser_view_delegate_t* delegate) {
@@ -64,6 +66,7 @@ int CEF_CALLBACK shim_focus_trace_window_key_fallback(
     const cef_key_event_t* event) {
   (void)self; (void)window; (void)event;
   if (g_shell_handle > 0) shim_focus_trace_key(g_shell_handle, TRACE_WINDOW_FALLBACK);
+  if (window) window->base.base.base.release(&window->base.base.base);
   return 0;
 }
 
@@ -74,6 +77,7 @@ static void CEF_CALLBACK linux_view_gained_focus(cef_view_delegate_t* self,
   (void)view;
   shim_focus_trace_view_state(delegate->handle, 1);
   shim_native_input_observe(delegate->handle, NATIVE_INPUT_VIEW_FOCUS);
+  if (view) view->base.release(&view->base);
 }
 
 static void CEF_CALLBACK linux_view_lost_focus(cef_view_delegate_t* self,
@@ -82,6 +86,7 @@ static void CEF_CALLBACK linux_view_lost_focus(cef_view_delegate_t* self,
   (void)view;
   shim_focus_trace_view_state(delegate->handle, 0);
   shim_native_input_observe(delegate->handle, NATIVE_INPUT_VIEW_BLUR);
+  if (view) view->base.release(&view->base);
 }
 
 void shim_focus_trace_install_view_delegate(cef_browser_view_delegate_t* delegate) {
@@ -97,6 +102,7 @@ int CEF_CALLBACK shim_focus_trace_window_key_fallback(
   (void)self; (void)window; (void)event;
   if (g_shell_handle > 0)
     shim_native_input_observe(g_shell_handle, NATIVE_INPUT_WINDOW_KEY);
+  if (window) window->base.base.base.release(&window->base.base.base);
   return 0;
 }
 
@@ -108,6 +114,7 @@ int CEF_CALLBACK shim_focus_trace_window_key_fallback(
     cef_window_delegate_t* self, cef_window_t* window,
     const cef_key_event_t* event) {
   (void)self; (void)window; (void)event;
+  if (window) window->base.base.base.release(&window->base.base.base);
   return 0;
 }
 #endif

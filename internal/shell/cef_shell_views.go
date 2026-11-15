@@ -5,14 +5,12 @@ package shell
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -23,8 +21,9 @@ import (
 // thread. StartCEFWindow prepares the shell; AttachCEFShell creates the window
 // after the caller has entered cef.RunMainThread.
 type Shell struct {
-	opts Options
-	log  *slog.Logger
+	cefOwner atomic.Pointer[cef.Host]
+	opts     Options
+	log      *slog.Logger
 
 	mu                 sync.RWMutex
 	shutdownMu         sync.Mutex
@@ -79,20 +78,22 @@ func (s *Shell) AttachCEFShell(ctx context.Context, log *slog.Logger, shellURL s
 	if err := cef.ConfigureShellResources(s.opts.ArtifactsHost, s.opts.ArtifactsFolder, s.opts.ObjectsFolder); err != nil {
 		return nil, 0, fmt.Errorf("shell: configure CEF preview resources: %w", err)
 	}
-	host, err := cef.Start(ctx, cef.Options{
+	host, err := cef.AllocateHost(cef.Options{
 		Title: s.opts.Title, CachePath: s.opts.BrowserCachePath, LogPath: s.opts.BrowserLogPath, Log: log,
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("shell: CEF host start: %w", err)
 	}
-	cleanup := func(cause error) (*cef.Host, cef.Handle, error) {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if shutdownErr := host.Shutdown(shutdownCtx); shutdownErr != nil {
-			cause = errors.Join(cause, fmt.Errorf("shell: clean up failed CEF attachment: %w", shutdownErr))
-		}
-		return nil, 0, cause
+	host.ManageApplicationLifetime()
+	s.cefOwner.Store(host)
+	s.mu.Lock()
+	s.host = host
+	s.mu.Unlock()
+	defer func() { go s.watchCEFWindow(host) }()
+	if err := host.Start(ctx); err != nil {
+		return host, 0, fmt.Errorf("shell: CEF host start: %w", err)
 	}
+	cleanup := func(cause error) (*cef.Host, cef.Handle, error) { return host, 0, cause }
 	bounds := s.opts.bounds()
 	layout, restored, layoutErr := restoreWindowLayout(s.opts.WindowStatePath, bounds)
 	if layoutErr != nil {
@@ -101,7 +102,7 @@ func (s *Shell) AttachCEFShell(ctx context.Context, log *slog.Logger, shellURL s
 	if restored {
 		bounds = Bounds{X: layout.X, Y: layout.Y, Width: layout.Width, Height: layout.Height}
 	}
-	shellHandle, err := host.CreateShellWindow("about:blank", cef.Rect{X: bounds.X, Y: bounds.Y, W: bounds.Width, H: bounds.Height})
+	shellHandle, err := host.CreateShellWindow("about:blank", cef.Rect{X: bounds.X, Y: bounds.Y, W: bounds.Width, H: bounds.Height}, !restored)
 	if err != nil {
 		return cleanup(fmt.Errorf("shell: create CEF Views window: %w", err))
 	}
@@ -132,7 +133,6 @@ func (s *Shell) AttachCEFShell(ctx context.Context, log *slog.Logger, shellURL s
 	s.logReceipt("shell.cef.attached", "window_owner", "cef_views", "shell_handle", shellHandle,
 		"content_handle", contentHandle, "native_window", fmt.Sprintf("0x%x", nativeHandle),
 		"pending_shell_url", RedactNavigationURL(shellURL))
-	go s.watchCEFWindow(host)
 	if err := s.startTray(); err != nil {
 		log.Warn("shell menu-bar item unavailable", "effect", "no_menu_bar_item", "module", "shell", "cause", err)
 	}

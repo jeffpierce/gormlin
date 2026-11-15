@@ -1,6 +1,11 @@
 package settingsfile
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"reflect"
+)
 
 // ReadStored decodes section from settings.json alone, without gormlin.json's
 // keys laid over it. A section's owner uses it to change what Gormlin wrote
@@ -28,6 +33,10 @@ func (f *File) ReadOverride(section string, v any) (found bool, err error) {
 func decodeSection(raw json.RawMessage, section string, v any) (bool, error) {
 	if len(raw) == 0 {
 		return false, nil
+	}
+	target := reflect.TypeOf(v)
+	if target != nil && target.Kind() == reflect.Pointer && target.Elem().Kind() == reflect.Map && bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return false, &decodeError{section: section, err: errors.New("map section must be an object, not null; use {} for an empty map")}
 	}
 	if err := json.Unmarshal(raw, v); err != nil {
 		return false, &decodeError{section: section, err: err}

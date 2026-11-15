@@ -2,6 +2,7 @@ package contextwindow
 
 import (
 	"encoding/json"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/contextbudget"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -15,13 +16,17 @@ type requestWindowEvidence struct {
 	memoryCap     int64
 	memoryCapped  bool
 	capUnreported bool
-	// ollamaDefault: Gormlin could not size the window and left num_ctx to
-	// Ollama; the reported window is whatever the daemon ran.
 	ollamaDefault bool
+	source        string
+	typed         *seam.ContextWindowEvidence
+	attemptID     seam.OpaqueID
+	observed      *time.Time
 }
 
+// Raw legacy values never prove an Ollama runner observation. Typed evidence
+// is qualified independently of the input counter and its completeness.
 func requestWindowFacts(o *seam.UsageObservation) requestWindowEvidence {
-	if o == nil || len(o.RawFacts) == 0 {
+	if o == nil {
 		return requestWindowEvidence{}
 	}
 	var facts struct {
@@ -32,65 +37,73 @@ func requestWindowFacts(o *seam.UsageObservation) requestWindowEvidence {
 		ModelMemoryCapKnown       *int64 `json:"model_memory_cap_known"`
 		ModelOllamaDefault        *int64 `json:"model_context_window_ollama_default"`
 	}
-	if json.Unmarshal(o.RawFacts, &facts) != nil {
-		return requestWindowEvidence{}
-	}
-	evidence := requestWindowEvidence{}
-	if facts.ModelContextWindow != nil && *facts.ModelContextWindow > 0 {
-		evidence.window = *facts.ModelContextWindow
-	}
+	_ = json.Unmarshal(o.RawFacts, &facts)
+	e := requestWindowEvidence{}
 	if facts.ModelTrainedContextWindow != nil && *facts.ModelTrainedContextWindow > 0 {
-		evidence.trained = *facts.ModelTrainedContextWindow
+		e.trained = *facts.ModelTrainedContextWindow
 	}
 	if facts.ModelMemoryCapWindow != nil && *facts.ModelMemoryCapWindow >= 0 {
-		evidence.memoryCap = *facts.ModelMemoryCapWindow
+		e.memoryCap = *facts.ModelMemoryCapWindow
 	}
-	evidence.memoryCapped = facts.ModelMemoryCapped != nil && *facts.ModelMemoryCapped == 1
-	evidence.capUnreported = facts.ModelMemoryCapKnown != nil && *facts.ModelMemoryCapKnown == 0
-	evidence.ollamaDefault = facts.ModelOllamaDefault != nil && *facts.ModelOllamaDefault == 1
-	return evidence
-}
-
-func applyRequestWindowDecision(window contextbudget.Window, o *seam.UsageObservation) contextbudget.Window {
-	return applyRequestWindowEvidence(window, requestWindowFacts(o))
-}
-
-func applyRequestWindowEvidence(window contextbudget.Window, evidence requestWindowEvidence) contextbudget.Window {
-	if evidence.memoryCapped && evidence.window == window.Tokens && evidence.trained > window.Tokens {
-		window.Reason = ollamaMemoryCapReason
-		window.ModelLimit = evidence.trained
-	} else if evidence.capUnreported && evidence.window == window.Tokens && evidence.trained > 0 {
-		window.Reason = "ollama_kv_cache_cap_unreported"
-		window.ModelLimit = evidence.trained
-	} else if evidence.ollamaDefault && evidence.window == window.Tokens {
-		window.Reason = "ollama_default_window"
-		if evidence.trained > 0 {
-			window.ModelLimit = evidence.trained
+	e.memoryCapped = facts.ModelMemoryCapped != nil && *facts.ModelMemoryCapped == 1
+	e.capUnreported = facts.ModelMemoryCapKnown != nil && *facts.ModelMemoryCapKnown == 0
+	e.ollamaDefault = facts.ModelOllamaDefault != nil && *facts.ModelOllamaDefault == 1
+	e.typed = qualifiedRequestWindow(o)
+	if e.typed == nil && o.Source != "codex.app-server.thread/tokenUsage/updated" && facts.ModelContextWindow != nil && *facts.ModelContextWindow > 0 {
+		n := *facts.ModelContextWindow
+		e.typed = &seam.ContextWindowEvidence{PlannedTokens: &n, DecisionSource: seam.ContextWindowDecisionLegacyUnconfirmed,
+			ObservationReason: seam.ContextWindowEvidenceLegacyUnconfirmed}
+	}
+	if e.typed != nil {
+		if e.typed.ObservedTokens != nil {
+			e.window, e.source, e.observed = *e.typed.ObservedTokens, seam.ContextWindowSourceNativeProvider, e.typed.ObservedAt
+		} else if e.typed.PlannedTokens != nil {
+			e.window, e.source = *e.typed.PlannedTokens, seam.ContextWindowSourcePlannedRequest
 		}
+	}
+	return e
+}
+
+func applyRequestWindowEvidence(window contextbudget.Window, e requestWindowEvidence) contextbudget.Window {
+	if e.trained > 0 {
+		window.ModelLimit = e.trained
+	}
+	if e.memoryCapped && e.trained > window.Tokens {
+		window.Reason = ollamaMemoryCapReason
+	} else if e.capUnreported && e.trained > 0 {
+		window.Reason = "ollama_kv_cache_cap_unreported"
+	} else if e.ollamaDefault {
+		window.Reason = "ollama_default_window"
 	}
 	return window
 }
 
 func latestReportedWindowEvidence(target Target, latest *seam.UsageAttemptView, recent []seam.UsageAttemptView) requestWindowEvidence {
-	if target.RouteModel == nil {
-		return requestWindowEvidence{}
-	}
 	views := make([]*seam.UsageAttemptView, 0, len(recent)+1)
 	views = append(views, latest)
 	for i := range recent {
 		views = append(views, &recent[i])
 	}
 	for _, view := range views {
-		if view == nil || view.Attribution.ConversationID != target.ConversationID {
+		if view == nil || !requestWindowTargetMatches(target, view.Attribution) {
 			continue
 		}
-		selected := view.Attribution.SelectedRouteModel
-		if selected == nil || !sameRequestModel(selected.RouteModelIntent, *target.RouteModel) {
-			continue
-		}
-		if evidence := requestWindowFacts(view.LastObservation); evidence.window > 0 {
-			return evidence
+		e := requestWindowFacts(view.LastObservation)
+		if e.window > 0 {
+			e.attemptID = view.Attribution.AttemptID
+			return e
 		}
 	}
 	return requestWindowEvidence{}
+}
+
+func requestWindowTargetMatches(target Target, a seam.UsageAttribution) bool {
+	if a.ConversationID != target.ConversationID {
+		return false
+	}
+	if target.RouteModel != nil {
+		return a.SelectedRouteModel != nil && a.SelectedBinding.ModelBindingID == "" &&
+			sameRequestModel(a.SelectedRouteModel.RouteModelIntent, *target.RouteModel)
+	}
+	return target.Binding != nil && a.SelectedRouteModel == nil && a.SelectedBinding == *target.Binding
 }

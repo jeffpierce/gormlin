@@ -60,6 +60,12 @@ func redactOutputPage(page seam.JobOutputPage) (outputReply, int) {
 		reply.RedactionNotice = fmt.Sprintf(
 			"Gormlin redacted %d credential-shaped value(s) from this output page. Output byte offsets and the next cursor still refer to the original observed bytes.", redacted)
 	}
+	if page.RedactedBytes > 0 {
+		reply.RedactionNotice = fmt.Sprintf("Gormlin masked %d bytes in this page using retained source context. Byte offsets and cursors still refer to original output.", page.RedactedBytes)
+	}
+	if page.RedactionContextIncomplete {
+		reply.RedactionNotice += " Redaction context is incomplete because output has gaps or an open/unknown tail; this is not a claim that all credentials can be recognized."
+	}
 	return reply, redacted
 }
 

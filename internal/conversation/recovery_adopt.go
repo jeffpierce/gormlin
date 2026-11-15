@@ -55,11 +55,22 @@ func (s *Store) AdoptCompletedAttempt(ctx context.Context, adoption seam.Recover
 	if err != nil {
 		return reply, err
 	}
+	terminal := seam.Result{Envelope: adoption.Receipt.Envelope, StandingAgentID: attempt.Command.StandingAgentID,
+		ConversationID: r.ConversationID, MessageID: attempt.Command.MessageID, MessageGeneration: attempt.Command.MessageGeneration,
+		Outcome: seam.OutcomeCompleted, Response: snapshot.Recovered.Response, ReceiptID: adoption.Receipt.ReceiptID,
+		ActualBinding: adoption.Receipt.ActualBinding, ActualRouteModel: adoption.Receipt.ActualRouteModel,
+		ConversationHeadID: seam.OpaqueID(head.HeadID), ConversationGeneration: int(head.Generation)}
+	terminal.SchemaVersion = seam.SchemaResult
+	terminal.Causal.CommandID = r.CommandID
+	resultJSON, err := json.Marshal(terminal)
+	if err != nil {
+		return reply, err
+	}
 	committed, err := commitCompleted(ctx, CommitRequest{ConversationID: head.ConversationID,
 		RecoverySourceOperationID: string(r.AttemptOperationID),
 		OperationID:               string(adoption.Receipt.OperationID), CommandID: string(r.CommandID), ExpectedGeneration: head.Generation,
 		UserMessage:      Message{MessageID: string(attempt.Command.MessageID), Content: userJSON},
-		AssistantMessage: Message{MessageID: string(seam.NewOpaqueID()), Content: responseJSON}, Receipt: receiptJSON,
+		AssistantMessage: Message{MessageID: string(seam.NewOpaqueID()), Content: responseJSON}, Receipt: receiptJSON, Result: resultJSON,
 		ReceiptID: string(adoption.Receipt.ReceiptID), ConfigRevision: revisionValue(adoption.Receipt.ConfigRevision)})
 	if err != nil {
 		return reply, err

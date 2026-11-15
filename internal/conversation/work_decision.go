@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -37,6 +38,17 @@ func (w *WorkDispatch) checkedDecision(ctx context.Context) (*seam.WorkAdmission
 	if err = w.valid(); err != nil {
 		return nil, err
 	}
+	if d.WorkOriginID != w.command.WorkOriginID || d.Command.WorkOriginID != d.WorkOriginID || d.Command.CommandID != w.command.CommandID {
+		return nil, admissionProtocol("work_decision_evidence", "The retained work decision has inconsistent identity.")
+	}
+	retained, retainedErr := json.Marshal(d.Command)
+	requested, requestedErr := json.Marshal(w.command)
+	if retainedErr != nil || requestedErr != nil {
+		return nil, admissionProtocol("work_decision_evidence", "The retained work decision cannot be qualified for replay.")
+	}
+	if string(retained) != string(requested) {
+		return nil, admissionConflict("work_decision_replay_changed", "The work command already has a different admission decision.")
+	}
 	return &d, nil
 }
 
@@ -56,7 +68,20 @@ func (s *Store) ReadWorkAdmissionDecision(ctx context.Context, producer *WorkPro
 	if !boundedIdentity(string(origin), 512) || !boundedIdentity(string(command), 512) {
 		return seam.WorkAdmissionDecision{}, admissionProtocol("decision_identity", "The decision coordinates are invalid.")
 	}
+	if _, err := loadOriginForIdentity(ctx, producer.identity, origin); err != nil {
+		return seam.WorkAdmissionDecision{}, err
+	}
 	stored, err := readWorkDecision(ctx, origin, command)
+	if isWorkDecisionMissing(err) {
+		decision, coldErr := s.readRetainedWorkDecision(ctx, producer, origin, command)
+		if coldErr != nil {
+			return seam.WorkAdmissionDecision{}, coldErr
+		}
+		if err = producer.validFor(s); err != nil {
+			return seam.WorkAdmissionDecision{}, err
+		}
+		return decision, nil
+	}
 	if err != nil {
 		return seam.WorkAdmissionDecision{}, err
 	}

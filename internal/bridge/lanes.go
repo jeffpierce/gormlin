@@ -12,6 +12,8 @@ import (
 )
 
 type laneJob struct {
+	closeSafe  bool
+	ctx        context.Context
 	corr       string
 	fn         func(context.Context)
 	enqueuedAt time.Time
@@ -40,31 +42,40 @@ type lane struct {
 type Lanes struct {
 	log *slog.Logger
 
-	mu           sync.Mutex
-	closed       bool
-	command      *lane
-	cancel       *lane
-	diagnostic   *lane
-	jobCtx       context.Context
-	jobCancel    context.CancelFunc
-	closeDone    chan struct{}
-	closeStarted bool
-	activeJobs   int
-	pendingJobs  int
-	nextJobID    uint64
-	active       map[uint64]activeLaneJob
-	recoveryWg   sync.WaitGroup
-	drainWg      sync.WaitGroup
-	marks        map[string]laneMark
+	mu              sync.Mutex
+	closed          bool
+	closing         bool
+	lifetime        context.Context
+	lifetimeCancel  context.CancelFunc
+	command         *lane
+	cancel          *lane
+	diagnostic      *lane
+	jobCtx          context.Context
+	jobCancel       context.CancelFunc
+	closeDone       chan struct{}
+	closeStarted    bool
+	activeJobs      int
+	pendingJobs     int
+	ordinaryJobs    int
+	ordinaryIngress int
+	allIngress      int
+	ordinaryChanged chan struct{}
+	nextJobID       uint64
+	active          map[uint64]activeLaneJob
+	recoveryWg      sync.WaitGroup
+	drainWg         sync.WaitGroup
+	marks           map[string]laneMark
 }
 
 func NewLanes(log *slog.Logger) *Lanes {
 	if log == nil {
 		log = slog.Default()
 	}
-	jobCtx, jobCancel := context.WithCancel(context.Background())
+	lifetime, lifetimeCancel := context.WithCancel(context.Background())
+	jobCtx, jobCancel := context.WithCancel(lifetime)
 	l := &Lanes{
 		log: log, jobCtx: jobCtx, jobCancel: jobCancel, closeDone: make(chan struct{}),
+		lifetime: lifetime, lifetimeCancel: lifetimeCancel,
 		active:     make(map[uint64]activeLaneJob),
 		command:    &lane{name: seam.LaneCommand, wake: make(chan struct{}, 1)},
 		cancel:     &lane{name: seam.LaneCancel, wake: make(chan struct{}, 1)},
@@ -93,12 +104,15 @@ func (l *Lanes) laneFor(which seam.AdmissionLane) *lane {
 // Submit appends to the selected FIFO while holding only the short queue lock.
 // It never waits for a lane job and never refuses for capacity.
 func (l *Lanes) Submit(which seam.AdmissionLane, corr string, job func(context.Context)) (bool, *seam.Rejection) {
+	return l.submit(which, corr, job, false)
+}
+func (l *Lanes) submit(which seam.AdmissionLane, corr string, job func(context.Context), closeSafe bool, captured ...context.Context) (bool, *seam.Rejection) {
 	ln := l.laneFor(which)
 	if ln == nil {
 		return false, l.reject(which, corr, seam.RejectInvalidTarget, 0)
 	}
 	l.mu.Lock()
-	if l.closed {
+	if l.closed || (l.closing && !closeSafe) {
 		depth := len(ln.queue)
 		l.mu.Unlock()
 		return false, l.reject(which, corr, seam.RejectShuttingDown, depth)
@@ -108,7 +122,21 @@ func (l *Lanes) Submit(which seam.AdmissionLane, corr string, job func(context.C
 	if mark.poll {
 		module = seam.ModulePoll
 	}
-	ln.queue = append(ln.queue, laneJob{corr: corr, fn: job, enqueuedAt: time.Now(), module: module, schema: mark.schema})
+	jobCtx := l.jobCtx
+	if closeSafe {
+		jobCtx = l.lifetime
+	}
+	if len(captured) != 0 {
+		jobCtx = captured[0]
+	}
+	if jobCtx.Err() != nil {
+		l.mu.Unlock()
+		return false, l.reject(which, corr, seam.RejectShuttingDown, 0)
+	}
+	ln.queue = append(ln.queue, laneJob{ctx: jobCtx, closeSafe: closeSafe, corr: corr, fn: job, enqueuedAt: time.Now(), module: module, schema: mark.schema})
+	if !closeSafe {
+		l.ordinaryJobs++
+	}
 	l.pendingJobs++
 	depth := len(ln.queue)
 	notify(ln)
@@ -176,13 +204,19 @@ func (l *Lanes) runJob(which seam.AdmissionLane, j laneJob) {
 	if j.fn == nil {
 		return
 	}
+	jobCtx := j.ctx
+	if jobCtx == nil {
+		l.mu.Lock()
+		jobCtx = l.jobCtx
+		l.mu.Unlock()
+	}
 	if j.recovery {
-		j.fn(l.jobCtx)
+		j.fn(jobCtx)
 		return
 	}
 	// A drainer job holds every request queued behind it: its hold receipt
 	// names what it waited on (lanes_hold.go).
-	ctx, waits := depwait.With(l.jobCtx)
+	ctx, waits := depwait.With(jobCtx)
 	defer func() { l.reportHold(which, j, startedAt, waits) }()
 	j.fn(ctx)
 }

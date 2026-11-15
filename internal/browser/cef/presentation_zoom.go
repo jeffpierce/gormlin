@@ -17,7 +17,7 @@ import (
 // never infer a projection from a requested preference or an earlier DOM box.
 func (h *Host) AppliedShellZoom(ctx context.Context) (float64, uint64, error) {
 	done := make(chan ZoomState, 1)
-	err := h.DoContext(ctx, func() error {
+	err := h.fixedShellPresentation(ctx, 0, func() error {
 		var native C.shim_zoom_state_t
 		if code := int(C.shim_zoom_observe(C.int(C.g_shell_handle), &native)); code != 0 {
 			return zoomNativeError(code, false)
@@ -38,7 +38,10 @@ func (h *Host) AppliedShellZoom(ctx context.Context) (float64, uint64, error) {
 // Only fixed shell code and numeric native readback enter this event. The shell
 // measures its current DOM after receiving it; no page-supplied code is run.
 func (h *Host) RequestStageRemeasure() error {
-	return h.Do(func() error {
+	return h.RequestStageRemeasureContext(context.Background())
+}
+func (h *Host) RequestStageRemeasureContext(ctx context.Context) error {
+	return h.fixedShellPresentation(ctx, 0, func() error {
 		var native C.shim_zoom_state_t
 		if code := int(C.shim_zoom_observe(C.int(C.g_shell_handle), &native)); code != 0 {
 			return zoomNativeError(code, false)

@@ -165,13 +165,6 @@ func (s *hostMCPServer) handleToolCall(w http.ResponseWriter, r *http.Request, r
 		writeHostMCP(w, hostMCPResponse{JSONRPC: "2.0", ID: request.ID, Error: &hostMCPError{Code: -32602, Message: "Tool arguments must be an object"}})
 		return
 	}
-	select {
-	case s.slots <- struct{}{}:
-		defer func() { <-s.slots }()
-	default:
-		writeHostMCP(w, hostMCPResponse{JSONRPC: "2.0", ID: request.ID, Result: failedHostMCPResult("Host tool capacity is full.")})
-		return
-	}
 	callID, requestKey := hostMCPIdentity(r.Header.Get("Mcp-Session-Id"), request.ID)
 	callCtx, cancel := context.WithCancel(r.Context())
 	unregister := s.registerCancel(r.Header.Get("Mcp-Session-Id"), request.ID, cancel)

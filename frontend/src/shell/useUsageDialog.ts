@@ -12,6 +12,7 @@ import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
 import type { RequestPolicyClient } from '../bridge/configClient';
 import { contextWindowNotice } from '../usage/contextMeasurementText';
+import { contextPercentEstimated } from '../usage/contextProvenance';
 import { contextMatchesCurrentSelection, contextRequestMatchesSelection } from '../usage/contextScope';
 import { hasOllamaEstimate, OLLAMA_RATE_PROVENANCE } from '../usage/usageOllamaProvenance';
 import { useContextCompactionSettings } from './useContextCompactionSettings';
@@ -54,7 +55,7 @@ export interface UsageStripAmbientProps {
   readonly contextTooltip?: string;
   readonly contextPending?: boolean;
   readonly contextStale?: boolean;
-  /** True when the meter is an estimate from the last request on a different model. */
+  /** True when the numerator or the request window used by the percentage is estimated. */
   readonly contextEstimated?: boolean;
   /** The host confirmed this conversation has no provider request yet. */
   readonly contextNoRequest?: boolean;
@@ -113,6 +114,7 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   const [ambientTodayError, setAmbientTodayError] = useState<string | null>(null);
   const [ambientTodayStale, setAmbientTodayStale] = useState(false);
   const [ambientTodayLoading, setAmbientTodayLoading] = useState(false);
+  const [usageRefreshKey, setUsageRefreshKey] = useState(0);
   const [dismissedWindowNotices, setDismissedWindowNotices] = useState<ReadonlySet<string>>(() => new Set());
   const generation = useRef(0);
   const inFlight = useRef(false);
@@ -153,7 +155,7 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
     // The summary is read once and again whenever the host reports that usage or work moved.
     let disposed = false;
     const stop = subscribePushedRead(policyClient, ['usage', 'global_work'], async () => {
-      if (!disposed) await refreshAmbient();
+      if (!disposed) { setUsageRefreshKey((key) => key + 1); await refreshAmbient(); }
     }, { minGapMs: 1000 });
     return () => { disposed = true; generation.current += 1; stop(); };
   }, [client, policyClient, conversationId, modalOpen, refreshAmbient, selectedRouteModel]);
@@ -247,7 +249,7 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
     contextFallback,
     contextPercent: contextInput !== null && contextInput !== undefined && contextLimit !== null && contextLimit !== undefined && contextLimit > 0
       ? Number((contextInput / contextLimit * 100).toFixed(1)) : undefined,
-    contextEstimated: contextIdentityMatches && measured?.status === 'estimated',
+    contextEstimated: contextIdentityMatches && contextPercentEstimated(measured),
     contextPending: contextIdentityMatches && measured?.newer_attempt_id !== undefined,
     contextStale: ambientTodayStale && contextIdentityMatches,
     contextNoRequest: noRequest && !startupZero,
@@ -271,7 +273,7 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   const modalProps: UsageDiagnosticModalProps | null = client === undefined ? null : {
     client, open: modalOpen, onClose: close, returnFocusRef, query,
     ambientReply: ambientTodayReply, ambientError: ambientTodayError, ambientStale: ambientTodayStale,
-    ambientLoading: ambientTodayLoading, refreshAmbient,
+    ambientLoading: ambientTodayLoading, refreshAmbient, usageRefreshKey,
   };
   return { triggerRef, query, open, close, ambientTodayReply, ambientTodayError, ambientTodayStale, ambientTodayLoading, refreshAmbient, stripProps, modalProps, notReadyNotice: notReadyPulse > 0 };
 }

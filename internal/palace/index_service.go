@@ -21,9 +21,7 @@ type IndexService struct {
 	wg                  sync.WaitGroup
 	sink                atomic.Pointer[indexSinkBox]
 }
-
 type indexSinkBox struct{ sink seam.StateChangeSink }
-
 // SetStateChangeSink gives the service the sink index run changes are pushed through.
 func (s *IndexService) SetStateChangeSink(sink seam.StateChangeSink) {
 	s.sink.Store(&indexSinkBox{sink: sink})
@@ -38,11 +36,11 @@ func (s *IndexService) changed(database string) {
 }
 
 type indexWorkerHandle struct {
-	runID   string
-	attempt int
-	cancel  context.CancelFunc
+	runID     string
+	attempt   int
+	cancel    context.CancelFunc
+	preparing *indexPreparation
 }
-
 func NewIndexService(ctx context.Context, store *Store) *IndexService {
 	if ctx == nil {
 		ctx = context.Background()
@@ -50,10 +48,10 @@ func NewIndexService(ctx context.Context, store *Store) *IndexService {
 	owned, cancel := context.WithCancel(ctx)
 	s := &IndexService{store: store, ctx: owned, cancel: cancel, active: map[string]*indexWorkerHandle{}, autoActive: map[string]bool{}, runtimeErrors: map[string]string{}, unresolvedDatabases: map[string]struct{}{}}
 	s.reconcileOwnerLoss()
+	s.resumeInterrupted()
 	s.registerAuto()
 	return s
 }
-
 func (s *IndexService) Close() error {
 	if s == nil {
 		return nil
@@ -73,7 +71,6 @@ func (s *IndexService) Close() error {
 	s.detachAuto()
 	return nil
 }
-
 func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart) (seam.PalaceIndexRun, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -92,21 +89,26 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 	if err := s.reconcileDatabase(in.Database); err != nil {
 		return seam.PalaceIndexRun{}, err
 	}
-	// The run's identity is its own opaque id, never the caller's command_id:
-	// derived embed commands key off the RunID.
-	runID := string(seam.NewOpaqueID())
-	if !s.reserve(in.Database, runID) {
+	if run, found, err := s.replayIndexStart(ctx, in); found || err != nil {
+		return run, err
+	}
+	runID := in.CommandID
+	probeCtx, cancelProbe := context.WithCancel(ctx)
+	stopLifetime := context.AfterFunc(s.ctx, cancelProbe)
+	defer func() { stopLifetime(); cancelProbe() }()
+	if !s.reservePreparation(in, runID, cancelProbe) {
 		return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetryReconcileFirst, "Another index run is active for this database.", "index_run_active")
 	}
+	defer s.wg.Done()
 	reserved := true
 	defer func() {
 		if reserved {
 			s.releaseReservation(in.Database, runID)
 		}
 	}()
-	probeCtx, cancelProbe := context.WithCancel(ctx)
-	stopLifetime := context.AfterFunc(s.ctx, cancelProbe)
-	defer func() { stopLifetime(); cancelProbe() }()
+	if run, found, err := s.replayIndexStart(ctx, in); found || err != nil {
+		return run, err
+	}
 	cfg, profile, err := s.store.captureIndexProfile(probeCtx)
 	if err != nil {
 		return seam.PalaceIndexRun{}, err
@@ -119,6 +121,15 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 	if err != nil {
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The named Palace database is unavailable.", "snapshot_unavailable")
+	}
+	if prior, found, err := findIndexStartLocked(engine, in); found || err != nil {
+		if err != nil {
+			s.store.mu.Unlock()
+			return seam.PalaceIndexRun{}, err
+		}
+		observed := indexRunWire(prior)
+		s.store.mu.Unlock()
+		return s.indexStartObservation(in, observed), nil
 	}
 	for _, existing := range engine.IndexRuns {
 		if existing.Database == in.Database && stateIsLive(existing.State) {
@@ -143,12 +154,24 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 		run.UpdatedAt = indexNow()
 		candidate.IndexRuns[run.RunID] = run
 	}
+	// Fence Stop against the transition from the live probe to a durable run.
+	// Store ownership is acquired first everywhere these locks are combined.
+	s.mu.Lock()
+	handle := s.active[in.Database]
+	if handle == nil || handle.runID != runID || handle.preparing == nil || handle.preparing.stopping || probeCtx.Err() != nil {
+		s.mu.Unlock()
+		s.store.mu.Unlock()
+		return seam.PalaceIndexRun{}, context.Canceled
+	}
+	handle.preparing = nil
 	s.store.engines[in.Database] = candidate
 	if err := s.store.saveSnapshotLocked(in.Database); err != nil {
-		s.store.engines[in.Database] = engine
+		delete(s.store.engines, in.Database)
+		s.mu.Unlock()
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst, "The index run could not be persisted.", "snapshot_save_failed")
 	}
+	s.mu.Unlock()
 	s.store.mu.Unlock()
 	s.changed(in.Database)
 	s.store.semanticDiagnostic("info", "palace index maintenance", "module", "palace", "receipt", true,
@@ -162,12 +185,11 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 		return indexRunWire(run), nil
 	}
 	if !s.launch(in.Database, run.RunID, run.Attempt) {
-		return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetryReconcileFirst, "The index owner is closing.", "service_closing")
+		return seam.PalaceIndexRun{}, indexError(seam.CodeRouteUnavailable, seam.PhaseReconciliation, seam.RetryReconcileFirst, "The index start was saved, but its worker could not start. Refresh or retry the same command.", "start_owner_unavailable")
 	}
 	reserved = false
 	return indexRunWire(run), nil
 }
-
 func (s *IndexService) reserve(database, runID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -197,41 +219,41 @@ func (s *IndexService) launch(database, runID string, attempt int) bool {
 	return true
 }
 func (s *IndexService) releaseReservation(database, runID string) {
+	s.settlePreparationOnRelease(database, runID)
 	s.mu.Lock()
 	handle, ok := s.active[database]
+	released := false
 	if ok && handle != nil && handle.runID == runID && handle.cancel == nil {
 		delete(s.active, database)
+		released = true
 	}
 	s.mu.Unlock()
+	if released {
+		s.changed(database)
+	}
 	s.wakeAuto(database)
 }
-
 func indexRuntimeKey(database, runID string) string { return database + "\x00" + runID }
-
 func (s *IndexService) markRuntimeFailure(database, runID, message string) {
 	s.mu.Lock()
 	s.runtimeErrors[indexRuntimeKey(database, runID)] = message
 	s.mu.Unlock()
 }
-
 func (s *IndexService) runtimeFailure(database, runID string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.runtimeErrors[indexRuntimeKey(database, runID)]
 }
-
 func (s *IndexService) markUnresolvedDatabase(database string) {
 	s.mu.Lock()
 	s.unresolvedDatabases[database] = struct{}{}
 	s.mu.Unlock()
 }
-
 func (s *IndexService) clearUnresolvedDatabase(database string) {
 	s.mu.Lock()
 	delete(s.unresolvedDatabases, database)
 	s.mu.Unlock()
 }
-
 func (s *IndexService) reconcileOwnerLoss() {
 	if s == nil || s.store == nil {
 		return
@@ -250,7 +272,7 @@ func (s *IndexService) reconcileOwnerLoss() {
 			if !stateIsLive(run.State) {
 				continue
 			}
-			run.State, run.UpdatedAt, run.LastError = indexStateInterrupted, indexNow(), "The previous index owner ended before this run settled."
+			markIndexOwnerLost(&run)
 			run.Revision++
 			run.CurrentMemoryID = 0
 			candidate.IndexRuns[id] = run
@@ -260,7 +282,7 @@ func (s *IndexService) reconcileOwnerLoss() {
 			s.store.engines[database] = candidate
 			saveErr := s.store.saveSnapshotLocked(database)
 			if saveErr != nil {
-				s.store.engines[database] = engine
+				delete(s.store.engines, database)
 				s.markUnresolvedDatabase(database)
 				s.store.semanticDiagnostic("error", "palace index maintenance", "module", "palace", "receipt", true, "action", "index", "database", database, "outcome", "owner_loss_reconcile_failed", "cause", "snapshot_save_failed")
 			} else {

@@ -54,6 +54,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/palacescope"
@@ -72,7 +73,7 @@ const FamilyName = "palace_bootstrap"
 // contract permits, which is worse than a large answer: the operator would read
 // "too large" for the orientation the contract says they may ask for. Anything
 // past this is not a bootstrap answer.
-const resultBound = 1 << 20
+const resultBound = seam.PalaceBootstrapMaxReplyBytes
 
 // maxArguments bounds the request itself, before any decode. The whole request is
 // a profile name, six database names and four integers.
@@ -159,9 +160,11 @@ func Handler(service seam.PalaceBootstrapService) tools.RichHandler {
 		workCtx, cancel := context.WithTimeout(ctx, callBudget)
 		defer cancel()
 		execution := tools.ExecutionContextFrom(ctx)
-		route, routeErr := palacescope.ResolveWorkspaceBootstrap(workCtx, execution.WorkspaceRoot, service,
+		route, routeErr := palacescope.ResolveWorkspaceBootstrapUnresolved(execution.WorkspaceRoot,
 			request.request(), execution.ExplicitPersonalPalaceDatabase)
 		if routeErr != nil {
+			slog.WarnContext(ctx, "Palace bootstrap workspace routing failed", "module", "palace", "operation_id", execution.OperationID,
+				"tool_call_id", call.ID, "effect", "bootstrap_not_run", "cause", serviceError(routeErr).Error())
 			return tools.ToolResult{}, serviceError(routeErr)
 		}
 		request.PalaceBootstrapRequest = route.Request
@@ -174,14 +177,20 @@ func Handler(service seam.PalaceBootstrapService) tools.RichHandler {
 		}
 		// Authorize on the resolved role databases (read on all six) before any
 		// is read; the service then runs the pinned routing that was authorized.
-		executed, accessErr := authorizeBootstrap(workCtx, service, request)
+		executed, prepared, accessErr := authorizeBootstrap(workCtx, service, request, execution.ExplicitPersonalPalaceDatabase)
 		if accessErr != nil {
 			return tools.ToolResult{}, accessErr
 		}
 		if service == nil {
 			return tools.ToolResult{}, unavailable("Palace bootstrap is unavailable on this host")
 		}
-		response, callErr := service.Bootstrap(workCtx, executed)
+		var response seam.PalaceBootstrapResponse
+		var callErr error
+		if prepared != nil {
+			response, callErr = prepared(workCtx)
+		} else {
+			response, callErr = service.Bootstrap(workCtx, executed)
+		}
 		if callErr != nil {
 			return tools.ToolResult{}, serviceError(callErr)
 		}
@@ -229,6 +238,10 @@ func unavailable(message string) error {
 func serviceError(err error) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return &Error{Code: seam.CodeCancelled, Message: "Palace bootstrap operation was cancelled", Cause: err}
+	}
+	var workspace *palacescope.WorkspaceError
+	if errors.As(err, &workspace) {
+		return &Error{Code: seam.CodeRouteUnavailable, Message: workspace.Message, Cause: err}
 	}
 	var typed seam.TypedError
 	if errors.As(err, &typed) && typed.Code != "" {

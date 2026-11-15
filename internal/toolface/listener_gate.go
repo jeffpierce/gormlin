@@ -35,7 +35,7 @@ func (s *Server) gateRequest(w http.ResponseWriter, r *http.Request) bool {
 		return s.refuse(w, r, http.StatusServiceUnavailable, "no_bound_address",
 			"tool face refused: it is not serving on a bound address")
 	}
-	if r.Host != *bound {
+	if !faceHostAllowed(*bound, r) {
 		return s.refuse(w, r, http.StatusForbidden, "host_mismatch",
 			"tool face refused: Host "+clip(r.Host)+" is not the bound address "+*bound)
 	}

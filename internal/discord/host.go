@@ -135,7 +135,11 @@ func (h *Host) reconcile() {
 		}
 		h.mu.Unlock()
 		_ = gateway.Close()
-		h.markFailed(settings)
+		if permanentOpenFailure(err) {
+			h.markFailed(settings)
+		} else {
+			h.scheduleReconnect(settings, err)
+		}
 		h.observeFailure(settings, err)
 	}
 }

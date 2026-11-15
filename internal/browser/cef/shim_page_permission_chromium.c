@@ -8,7 +8,9 @@
 
 extern void goCefPagePermissionChromium(int handle, unsigned long long request_id,
     int cause, int mode, int media, unsigned int requested,
-    const unsigned short* origin, int origin_len, int* values, int embargo);
+    const unsigned short* origin, int origin_len, int* values, int embargo, int confirmed,
+    unsigned long long epoch, unsigned long long browser_key,
+    unsigned long long profile, int kind);
 
 #define PP_NONE CEF_CONTENT_SETTING_TYPE_NUM_VALUES
 
@@ -101,54 +103,10 @@ int shim_pp_origin_equal(const unsigned short* a, int alen,
   return 1;
 }
 
-/* scheme://authority of an http(s) url, or 0 for any other url or no fit. */
-static int url_origin(const cef_string_t* url, unsigned short* out, int cap) {
-  size_t i, end, n;
-  if (url == NULL || url->str == NULL) return 0;
-  n = url->length;
-  for (i = 1; i + 2 < n; i++)
-    if (url->str[i] == ':' && url->str[i + 1] == '/' && url->str[i + 2] == '/') break;
-  if ((i != 4 && i != 5) || i + 2 >= n) return 0;
-  for (size_t k = 0; k < 4; k++)
-    if (ascii_lower(url->str[k]) != (unsigned short)"http"[k]) return 0;
-  if (i == 5 && ascii_lower(url->str[4]) != 's') return 0;
-  for (end = i + 3; end < n; end++)
-    if (url->str[end] == '/' || url->str[end] == '?' || url->str[end] == '#') break;
-  if (end == i + 3 || end > (size_t)cap) return 0;
-  memcpy(out, url->str, end * sizeof(unsigned short));
-  return (int)end;
-}
-
-void shim_pp_target_fill(pp_target_t* t, cef_browser_t* browser, int handle,
-                         int media, uint32_t requested, const cef_string_t* origin) {
-  cef_frame_t* frame = NULL;
-  memset(t, 0, sizeof(*t));
-  t->handle = handle;
-  t->browser_id = browser != NULL ? browser->get_identifier(browser) : -1;
-  t->media = media;
-  t->requested = requested;
-  if (origin != NULL && origin->str != NULL && origin->length <= PP_URL_CAP) {
-    memcpy(t->origin, origin->str, origin->length * sizeof(unsigned short));
-    t->origin_len = (int)origin->length;
-  }
-  if (browser != NULL && browser->get_main_frame != NULL) frame = browser->get_main_frame(browser);
-  if (frame != NULL) {
-    cef_string_userfree_t url = frame->get_url(frame);
-    t->top_len = url_origin(url, t->top, PP_URL_CAP);
-    if (url != NULL) p_cef_string_userfree_utf16_free((void*)url);
-    frame->base.release(&frame->base);
-  }
-  if (t->top_len == 0) {
-    memcpy(t->top, t->origin, (size_t)t->origin_len * sizeof(unsigned short));
-    t->top_len = t->origin_len;
-  }
-}
-
 /* Sets (DEFAULT/ALLOW modes) and reads back one setting; -2 when unusable. */
-int shim_pp_apply_one(const unsigned short* origin, int origin_len,
+int shim_pp_apply_one(cef_request_context_t* ctx, const unsigned short* origin, int origin_len,
                       const unsigned short* top, int top_len,
                       cef_content_setting_types_t type, int mode) {
-  cef_request_context_t* ctx = shim_context_for_kind(1);
   cef_string_t o, tl;
   if (ctx == NULL || ctx->set_content_setting == NULL ||
       ctx->get_content_setting == NULL || origin_len <= 0 || top_len <= 0)
@@ -159,14 +117,15 @@ int shim_pp_apply_one(const unsigned short* origin, int origin_len,
     ctx->set_content_setting(ctx, &o, &tl, type, CEF_CONTENT_SETTING_VALUE_DEFAULT);
   else if (mode == PP_MODE_ALLOW)
     ctx->set_content_setting(ctx, &o, &tl, type, CEF_CONTENT_SETTING_VALUE_ALLOW);
+  else if (mode == PP_MODE_BLOCK)
+    ctx->set_content_setting(ctx, &o, &tl, type, CEF_CONTENT_SETTING_VALUE_BLOCK);
   return (int)ctx->get_content_setting(ctx, &o, &tl, type);
 }
 
 /* Embargo counts (permission_decision_auto_blocker.cc) live per origin. */
-int shim_pp_embargo_clear(const unsigned short* origin, int origin_len) {
+int shim_pp_embargo_clear(cef_request_context_t* ctx, const unsigned short* origin, int origin_len) {
   const cef_content_setting_types_t type =
       CEF_CONTENT_SETTING_TYPE_PERMISSION_AUTOBLOCKER_DATA;
-  cef_request_context_t* ctx = shim_context_for_kind(1);
   cef_value_t* held;
   cef_string_t o;
   if (ctx == NULL || ctx->get_website_setting == NULL ||
@@ -183,30 +142,67 @@ int shim_pp_embargo_clear(const unsigned short* origin, int origin_len) {
   return -1;
 }
 
-void shim_pp_settle(const pp_target_t* t, unsigned long long request_id,
+int shim_pp_settle(const pp_target_t* t, unsigned long long request_id,
                     int cause, int mode) {
   int values[32];
+  int settled=1;
   cef_content_setting_types_t type;
-  if (mode == PP_MODE_ONCE && !shim_pp_once_add(t, request_id)) {
-    mode = PP_MODE_DEFAULT; /* no room to track the grant: keep nothing */
-    cause = PP_CAUSE_ONCE_TABLE_FULL;
-  }
   for (int bit = 0; bit < 32; bit++) {
     values[bit] = -1;
     if ((t->requested & (1u << bit)) == 0 || !shim_pp_kind(t->media, bit, &type, NULL))
       continue;
-    values[bit] = shim_pp_apply_one(t->origin, t->origin_len, t->top, t->top_len, type, mode);
+    /* The callback can publish a newer owner intent reentrantly. The mode
+     * supplied before cont() is an observation, never final policy. */
+    int effective = shim_pp_policy_mode(t,request_id,bit,type);
+    if (!shim_pp_shadow_capture(t)) values[bit]=-2;
+    else values[bit] = shim_pp_apply_one(t->context, t->origin, t->origin_len, t->top, t->top_len, type, effective);
+    if(values[bit]<0 || (effective==PP_MODE_ALLOW && values[bit]!=CEF_CONTENT_SETTING_VALUE_ALLOW) ||
+        (effective==PP_MODE_BLOCK && values[bit]!=CEF_CONTENT_SETTING_VALUE_BLOCK))settled=0;
   }
-  int embargo = shim_pp_embargo_clear(t->origin, t->origin_len);
+  int embargo = shim_pp_embargo_clear(t->context, t->origin, t->origin_len);
   goCefPagePermissionChromium(t->handle, request_id, cause, mode, t->media,
-      (unsigned int)t->requested, t->origin, t->origin_len, values, embargo);
+      (unsigned int)t->requested, t->origin, t->origin_len, values, embargo, settled && embargo>=0,
+      t->epoch, t->browser_key, t->profile, t->kind);
+  return settled && embargo>=0;
 }
 
 int shim_page_permission_mirror(const unsigned short* origin, int origin_len,
                                 int media, int bit, int allow) {
+  unsigned long long revision=0;int decision=0;(void)allow;
+  return shim_page_permission_mirror_current(shim_lifecycle_epoch,origin,
+      origin_len,media,bit,&revision,&decision);
+}
+
+int shim_page_permission_mirror_current(unsigned long long epoch,
+    const unsigned short* origin,int origin_len,int media,int bit,
+    unsigned long long* revision,int* decision) {
   cef_content_setting_types_t type;
-  if (!shim_pp_kind(media, bit, &type, NULL)) return -1;
-  shim_pp_once_forget(origin, origin_len, type);
-  return shim_pp_apply_one(origin, origin_len, origin, origin_len, type,
-                           allow ? PP_MODE_ALLOW : PP_MODE_DEFAULT);
+  if(!shim_pp_kind(media,bit,&type,NULL))return -1;
+  pp_target_t t;memset(&t,0,sizeof(t));
+  if(origin_len<=0 || origin_len>=PP_URL_CAP)return -2;
+  t.epoch=epoch;t.kind=SHIM_CONTEXT_CONTENT;t.media=media;t.requested=1u<<bit;
+  t.context=shim_context_for_kind(SHIM_CONTEXT_CONTENT);
+  if(!t.context)return -2;
+  pp_target_t borrowed=t;shim_pp_target_retain(&t,&borrowed);
+  memcpy(t.origin,origin,origin_len*sizeof(*origin));t.origin_len=origin_len;
+  memcpy(t.top,origin,origin_len*sizeof(*origin));t.top_len=origin_len;
+  pp_policy_t p;shim_pp_policy_read(&t,0,&p);
+  if(!p.valid){shim_pp_target_release(&t);return -3;}
+  *revision=p.revision;*decision=p.states[bit];
+  /* This write is ordinary-only. Reconcile captured embedding pairs through
+   * each target's own current policy: secure absence is Ask, not inheritance. */
+  if(p.states[bit]!=0)shim_pp_once_forget(t.context,origin,origin_len,type);
+  if(!shim_pp_shadow_capture(&t)){shim_pp_target_release(&t);return -4;}
+  shim_pp_apply_one(t.context,t.origin,t.origin_len,t.top,t.top_len,
+      type,shim_pp_policy_mode(&t,0,bit,type));
+  if(!shim_pp_shadow_reconcile(epoch)){shim_pp_target_release(&t);return -4;}
+  shim_pp_policy_read(&t,0,&p);*revision=p.revision;*decision=p.states[bit];
+  int expected=shim_pp_policy_mode(&t,0,bit,type);
+  int result=shim_pp_apply_one(t.context,t.origin,t.origin_len,t.top,t.top_len,type,PP_MODE_LEAVE);
+  pp_policy_t after;shim_pp_policy_read(&t,0,&after);
+  if(!p.valid || !after.valid || p.revision!=after.revision ||
+      p.session_revision!=after.session_revision || p.states[bit]!=after.states[bit])result=-3;
+  else if(result<0 || (expected==PP_MODE_ALLOW && result!=CEF_CONTENT_SETTING_VALUE_ALLOW) ||
+      (expected==PP_MODE_BLOCK && result!=CEF_CONTENT_SETTING_VALUE_BLOCK))result=-4;
+  shim_pp_target_release(&t);return result;
 }

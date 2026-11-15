@@ -103,11 +103,11 @@ func quotaRejection(e *HTTPError, model, label string) rejection {
 		r.sentence = fmt.Sprintf("Gemini reports the daily quota for model '%s' is used up%s (%s). It resets at midnight Pacific time. Choose another model, or raise the project's quota or billing tier in Google AI Studio.", model, tier, label)
 	case window == "minute" || e.RetryDelayMS != nil:
 		r.code, r.retry, r.presentation, r.causeType = seam.CodeRateLimited, seam.RetrySafeAfterBackoff, seam.PresentationTransient, "rate_limited"
-		wait := "about a minute"
 		if e.RetryDelayMS != nil {
-			wait = humanDelay(*e.RetryDelayMS)
+			r.sentence = fmt.Sprintf("Gemini rate-limited model '%s'%s (%s). Google requested a retry after %s; Gormlin records that provider delay for route pacing. Send again after that.", model, tier, label, humanDelay(*e.RetryDelayMS))
+		} else {
+			r.sentence = fmt.Sprintf("Gemini rate-limited model '%s'%s (%s) without a retry time. Gormlin applies its local route pacing policy; check again later. Google's stated reason is under Cause detail.", model, tier, label)
 		}
-		r.sentence = fmt.Sprintf("Gemini rate-limited model '%s'%s (%s). Google asks Gormlin to wait %s; this route pauses that long before its next request. Send again after that.", model, tier, label, wait)
 	default:
 		r.sentence = fmt.Sprintf("Gemini returned %s for model '%s' without naming which quota ran out. Wait before sending again, and check this project's quotas in Google AI Studio. Google's stated reason is under Cause detail.", label, model)
 	}
@@ -129,7 +129,12 @@ func restrictedKeyReason(reason string) bool {
 
 func httpLabel(e *HTTPError) string {
 	parts := []string{}
-	if e.Code != 0 {
+	if e.InBand {
+		parts = append(parts, "HTTP 200 response")
+		if e.Code != 0 {
+			parts = append(parts, "in-band code "+strconv.Itoa(e.Code))
+		}
+	} else if e.Code != 0 {
 		parts = append(parts, "HTTP "+strconv.Itoa(e.Code))
 	}
 	if e.GoogleStatus != "" {
@@ -164,8 +169,8 @@ func rejectionFailure(e *HTTPError, model, requestID string) seam.TypedError {
 	r := classifyRejection(e, model)
 	cause := seam.UnderlyingCause{Source: "provider.gemini", Type: r.causeType,
 		Message: rejectionCauseMessage(e), ProviderRequestID: requestID, RetryAfterMS: e.RetryDelayMS}
-	if e.Code != 0 {
-		cause.ProviderStatus = strconv.Itoa(e.Code)
+	if e.Status() != 0 {
+		cause.ProviderStatus = strconv.Itoa(e.Status())
 	}
 	return seam.TypedError{Code: r.code, Phase: seam.PhaseProvider, Retryability: r.retry,
 		Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual, Presentation: r.presentation,

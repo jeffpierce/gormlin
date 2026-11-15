@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
 	"strings"
 
 	it "github.com/jeffpierce/gormlin/internal/tools"
@@ -40,16 +39,27 @@ func Edit(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 	// Policy.Decide is consulted by the fs family dispatcher before this action
 	// is called; no mutation occurs until after the guard and edit validation.
 
+	unlock, err := beginMutation(ctx, "edit")
+	if err != nil {
+		return it.ToolResult{}, err
+	}
+	defer unlock()
+
 	edits, err := parseEdits(params)
 	if err != nil {
 		slog.Default().InfoContext(ctx, "fs edit rejected invalid edits", "module", fsModule, "action", "edit", "path", path, "error", err, "receipt", true)
 		return it.ToolResult{}, err
 	}
-	data, err := os.ReadFile(path)
+	path, err = contentTarget(path)
+	if err != nil {
+		return it.ToolResult{}, newToolError(CodePath, "could not resolve edit target", err)
+	}
+	before, err := snapshotFile(path)
 	if err != nil {
 		slog.Default().InfoContext(ctx, "fs edit read failed", "module", fsModule, "action", "edit", "path", path, "error", err, "receipt", true)
-		return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q could not be read", rawPath), err)
+		return it.ToolResult{}, mutationError(fmt.Sprintf("the file %q could not be read", rawPath), err)
 	}
+	data := before.data
 	actualHash := sha256Hex(data)
 	if !strings.EqualFold(actualHash, expectedHash) {
 		message := fmt.Sprintf("the file %q changed before fs.edit (expected hash %s, actual hash %s); re-read before editing", rawPath, expectedHash, actualHash)
@@ -58,7 +68,10 @@ func Edit(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 	}
 	slog.Default().InfoContext(ctx, "fs edit hash guard passed", "module", fsModule, "action", "edit", "path", path, "hash", actualHash, "receipt", true)
 
-	content := string(data)
+	content, encoding, err := editableText(data)
+	if err != nil {
+		return it.ToolResult{}, newToolError(CodeBinary, err.Error(), err)
+	}
 	hasCRLF := strings.Contains(content, "\r\n")
 	content = normalizeCRLF(content)
 	for index, edit := range edits {
@@ -76,11 +89,12 @@ func Edit(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 	if hasCRLF {
 		content = strings.ReplaceAll(content, "\n", "\r\n")
 	}
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+	encoded := encodeEditedText(content, encoding)
+	if err := stagedWrite(ctx, path, encoded, true, before); err != nil {
 		slog.Default().ErrorContext(ctx, "fs edit write failed", "module", fsModule, "action", "edit", "path", path, "error", err, "receipt", true)
-		return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the edited content could not be written to %q", rawPath), err)
+		return it.ToolResult{}, mutationError(fmt.Sprintf("the edited content could not be written to %q", rawPath), err)
 	}
-	finalHash := sha256Hex([]byte(content))
+	finalHash := sha256Hex(encoded)
 	totalLines := countLines(content)
 	slog.Default().InfoContext(ctx, "fs edit completed", "module", fsModule, "action", "edit", "path", path, "edits_applied", len(edits), "total_lines", totalLines, "receipt", true)
 	return jsonResult(map[string]interface{}{

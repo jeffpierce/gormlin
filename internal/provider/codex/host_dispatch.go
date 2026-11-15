@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-const maxHostCalls = 128
-const maxHostInFlight = 8
+// Transport buffering is backpressure, never an execution/admission limit.
+const hostDispatchBuffer = 8
 
 type hostCallState struct {
 	call       seam.ToolCall
@@ -43,6 +43,7 @@ type hostDispatch struct {
 	log         *slog.Logger
 	allowed     map[string]bool
 	calls       map[string]*hostCallState
+	closed      chan struct{}
 	done        chan hostCallDone
 	mcpCalls    chan hostMCPCall
 	mcpIntents  *hostMCPIntentQueue
@@ -52,7 +53,7 @@ type hostDispatch struct {
 
 func newHostDispatch(ctx context.Context, req seam.DispatchRequest, session *seam.ProviderSession, log *slog.Logger) *hostDispatch {
 	ctx, cancel := context.WithCancel(ctx)
-	h := &hostDispatch{ctx: ctx, cancel: cancel, control: req.HostTools, session: session, log: log, allowed: map[string]bool{}, calls: map[string]*hostCallState{}, done: make(chan hostCallDone, maxHostInFlight), mcpCalls: make(chan hostMCPCall, maxHostInFlight), mcpIntents: newHostMCPIntentQueue(), ownMCPItems: map[string]bool{}}
+	h := &hostDispatch{ctx: ctx, cancel: cancel, control: req.HostTools, session: session, log: log, allowed: map[string]bool{}, calls: map[string]*hostCallState{}, closed: make(chan struct{}), done: make(chan hostCallDone, hostDispatchBuffer), mcpCalls: make(chan hostMCPCall, hostDispatchBuffer), mcpIntents: newHostMCPIntentQueue(), ownMCPItems: map[string]bool{}}
 	if req.HostTools != nil {
 		for _, d := range req.HostTools.Definitions {
 			h.allowed[d.Name] = true
@@ -61,6 +62,7 @@ func newHostDispatch(ctx context.Context, req seam.DispatchRequest, session *sea
 	return h
 }
 func (h *hostDispatch) close() {
+	close(h.closed)
 	h.cancel()
 	h.cancelPendingMCPIntents(fmt.Errorf("host turn closed"))
 	for {
@@ -93,9 +95,12 @@ func (h *hostDispatch) execute(call seam.ToolCall, requestCtx context.Context) {
 		elapsed := time.Since(started).Milliseconds()
 		done.result.ToolCallID = call.ID
 		done.result.DurationMS = &elapsed
-		// At most eight workers exist and this channel has eight slots. Keep
-		// actual cancellation results even when the dispatch context is done.
-		h.done <- done
+		// Preserve available results while draining cancellation; after closure
+		// no worker may remain blocked on an abandoned dispatch.
+		select {
+		case h.done <- done:
+		case <-h.closed:
+		}
 	}()
 	ctx, cancelBase := context.WithCancel(h.ctx)
 	stopRequest := func() bool { return false }
@@ -106,13 +111,8 @@ func (h *hostDispatch) execute(call seam.ToolCall, requestCtx context.Context) {
 		}
 	}
 	defer func() { stopRequest(); cancelBase() }()
-	cancel := func() {}
+	// Only the accepted operation and actual caller own cancellation.
 	hostDeadline := false
-	if h.control.WaitForOperator == nil || !h.control.WaitForOperator(waitSubject(call)) {
-		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
-		hostDeadline = true
-	}
-	defer cancel()
 	if ctx.Err() != nil {
 		done.err = ctx.Err()
 		done.cause = hostCallCauseWithRequest(h.ctx, requestCtx, ctx, hostDeadline)

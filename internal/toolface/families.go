@@ -28,6 +28,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
+	toolspalace "github.com/jeffpierce/gormlin/internal/tools/palace"
 )
 
 // FamilyDeps carries every backing service a mountable family needs, one
@@ -170,6 +171,9 @@ func KnownFamilies() []string {
 // quietly-empty family list.
 func MountFamilies(names []string, deps FamilyDeps) (registry *tools.Registry, mounted []string, unavailable []string) {
 	registry = tools.NewRegistry()
+	if catalog, ok := deps.Memory.(tools.PalaceDatabaseCatalog); ok {
+		registry.SetPalaceDatabaseCatalog(catalog)
+	}
 	for _, name := range names {
 		mounter, known := familyMounters[name]
 		if !known {
@@ -187,6 +191,9 @@ func MountFamilies(names []string, deps FamilyDeps) (registry *tools.Registry, m
 			continue
 		}
 		mounted = append(mounted, name)
+	}
+	if err := toolspalace.Register(registry); err != nil {
+		unavailable = append(unavailable, "palace (catalog projection failed: "+err.Error()+")")
 	}
 	return registry, mounted, unavailable
 }

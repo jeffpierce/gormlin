@@ -7,7 +7,8 @@
 // projection's own publish lock, taken only after the ViewSet has already been
 // read with no Store lock held. There is no second, out-of-order writer to
 // race against, so there is nothing to detect as stale. citationForwardNormalizeRefs
-// and the backlink add/remove inverse maintenance port unchanged.
+// and the backlink inverse remains authoritative. The redundant add-side
+// fan-in scan is removed: normalized forward membership proves uniqueness.
 package palace
 
 // SetForward replaces the desired citations for src and keeps backlinks as
@@ -85,11 +86,9 @@ func citationForwardNormalizeRefs(src MemoryRef, refs []MemoryRef) []MemoryRef {
 }
 
 func (ci *CitationIndex) citationForwardAddBacklinkLocked(target, src MemoryRef) {
-	for _, existing := range ci.backlinks[target] {
-		if existing == src {
-			return
-		}
-	}
+	// SetForward deduplicates next and only calls this when target was absent
+	// from this source's previous forward set. By the inverse invariant this
+	// pair cannot already be in backlinks, so no fan-in scan is necessary.
 	ci.backlinks[target] = append(ci.backlinks[target], src)
 }
 

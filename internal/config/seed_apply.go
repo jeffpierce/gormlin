@@ -79,6 +79,23 @@ func applyFileConfig(cfg *Config, from map[string]string, file fileConfig) error
 		cfg.LoggingRetentionBudgetBytes = *file.LoggingRetentionBudgetBytes
 		from["LoggingRetentionBudgetBytes"] = "file"
 	}
+	if file.DAGReplayTotalBytes != nil {
+		cfg.DAGReplayTotalBytes = *file.DAGReplayTotalBytes
+		from["DAGReplayTotalBytes"] = "file"
+	}
+	if file.DAGReplayMaxRecords != nil {
+		cfg.DAGReplayMaxRecords = *file.DAGReplayMaxRecords
+		from["DAGReplayMaxRecords"] = "file"
+	}
+	if file.DAGReplayPerRunBytes != nil {
+		cfg.DAGReplayPerRunBytes = *file.DAGReplayPerRunBytes
+		from["DAGReplayPerRunBytes"] = "file"
+	}
+	if file.DAGReplayTotalBytes != nil || file.DAGReplayMaxRecords != nil || file.DAGReplayPerRunBytes != nil {
+		if err := validateDAGReplayLimits(*cfg); err != nil {
+			return err
+		}
+	}
 	if file.Onboarding != nil {
 		cfg.Onboarding = *file.Onboarding
 		from["Onboarding"] = "file"

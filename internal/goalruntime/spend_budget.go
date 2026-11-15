@@ -6,6 +6,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -26,10 +27,8 @@ func sumEstimateKind(kind string, attempts []seam.GoalAttemptAccounting, hasUnal
 	currency := ""
 	vendors := make(map[string]bool)
 	for _, attempt := range attempts {
-		ollama := attempt.VendorID == seam.ProviderVendorOllama || attempt.VendorID == seam.PricingSourceOllama
-		want := kind == "api_equivalent" && attempt.IntendedClass == "subscription" ||
-			kind == "estimated_api_cost" && (attempt.IntendedClass == "metered-api" || ollama && attempt.IntendedClass == "subscription")
-		if !want {
+		applicable, uncertain := estimateApplicability(kind, attempt)
+		if !applicable && !uncertain {
 			continue
 		}
 		relevant = true
@@ -39,7 +38,7 @@ func sumEstimateKind(kind string, attempts []seam.GoalAttemptAccounting, hasUnal
 		if attempt.NoEffectQualified {
 			continue
 		}
-		if attempt.Coverage != "complete" {
+		if uncertain || attempt.Coverage != "complete" {
 			complete = false
 		}
 		allNoEffect = false
@@ -90,7 +89,11 @@ func sumEstimateKind(kind string, attempts []seam.GoalAttemptAccounting, hasUnal
 	}
 	sort.Strings(out.VendorIDs)
 	if !relevant {
-		out.Coverage, out.Reason = "not_applicable", "no attributed attempts use this billing class"
+		if hasUnallocated {
+			out.Coverage, out.Reason = "partial", "unallocated usage could include attempts relevant to this estimate"
+		} else {
+			out.Coverage, out.Reason = "not_applicable", "no attributed attempts use this billing class"
+		}
 		return out
 	}
 	if currencyConflict {
@@ -120,6 +123,43 @@ func sumEstimateKind(kind string, attempts []seam.GoalAttemptAccounting, hasUnal
 		}
 	}
 	return out
+}
+
+func estimateApplicability(kind string, attempt seam.GoalAttemptAccounting) (applicable, uncertain bool) {
+	switch attempt.IntendedClass {
+	case providerconfig.BillingSubscription:
+		switch kind {
+		case "api_equivalent":
+			return true, false
+		case "estimated_api_cost":
+			if ollamaPricingVendor(attempt.VendorID) {
+				return true, false
+			}
+			if attempt.VendorID == "" {
+				return false, true
+			}
+		}
+	case providerconfig.BillingMeteredAPI:
+		return kind == "estimated_api_cost", false
+	case providerconfig.BillingLocal:
+		if kind != "estimated_api_cost" {
+			return false, false
+		}
+		if attempt.VendorID == "" {
+			return false, true
+		}
+		return ollamaPricingVendor(attempt.VendorID), false
+	default:
+		// Missing or unrecognized billing identity cannot prove that a
+		// potentially chargeable attempt is irrelevant to this estimate.
+		return true, true
+	}
+	return false, false
+}
+
+func ollamaPricingVendor(vendor string) bool {
+	source, ok := seam.PricingSourceVendorID(vendor)
+	return ok && source == seam.PricingSourceOllama
 }
 
 func exactDecimal(value *big.Rat) string {
@@ -204,14 +244,19 @@ func (r *Runtime) spendBudgetObservation(ctx context.Context, selected seam.Goal
 		out.Reason = "goal has no attributed usage attempts"
 		return out
 	}
-	valuation, err := r.valuator.ValueAttempts(ctx, ids)
-	if err != nil {
-		out.Reason = "pricing valuation read failed"
-		return out
-	}
 	attempts, err := r.usage.AttemptsByID(ctx, ids)
 	if err != nil {
 		out.Reason = "canonical usage authority read failed"
+		return out
+	}
+	capturedValuator, ok := r.valuator.(seam.UsageCapturedValuator)
+	if !ok {
+		out.Reason = "captured immutable pricing valuation is not composed"
+		return out
+	}
+	valuation, err := capturedValuator.ValueCapturedAttempts(ctx, attempts)
+	if err != nil {
+		out.Reason = "pricing valuation read failed"
 		return out
 	}
 	accounting := makeAccounting(view, attempts, valuation, at)

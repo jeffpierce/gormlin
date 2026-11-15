@@ -62,6 +62,9 @@ func (s *Store) QueryDAG(ctx context.Context, q seam.DAGQuery) (out seam.DAGSnap
 	if err != nil {
 		return seam.DAGSnapshot{}, err
 	}
+	if err = s.qualifyHoldSnapshots(out.Holds); err != nil {
+		return seam.DAGSnapshot{}, err
+	}
 	if out.Run != nil {
 		for i := range out.Run.Tasks {
 			if out.Run.Tasks[i].EffectiveResultID, err = s.effectiveResultID(ctx, runProducer(out.Run, principal), out.Run.Tasks[i]); err != nil {
@@ -147,11 +150,17 @@ func summarize(r *runDoc) seam.DAGRunSummary {
 
 // snapshotRun projects one run Body onto the wire snapshot.
 func (s *Store) snapshotRun(ctx context.Context, r *runDoc) (seam.DAGRunSnapshot, error) {
-	out := seam.DAGRunSnapshot{DAGRunSummary: summarize(r), DefinitionDigest: r.DefinitionDigest, Workspace: r.Workspace,
-		ParentBinding: r.ParentBinding.Binding, ParentRouteModel: r.ParentBinding.RouteModel, LogExport: latestLogExport(r)}
+	latest, err := s.latestLogExport(r)
+	out := seam.DAGRunSnapshot{DAGRunSummary: summarize(r), DefinitionDigest: r.DefinitionDigest, Workspace: cloneDAGWorkspace(r.Workspace),
+		ParentBinding: r.ParentBinding.Binding, ParentRouteModel: cloneDAGRouteModel(r.ParentBinding.RouteModel), LogExport: latest}
+	if err != nil {
+		out.LogExport = nil
+		out.LogExportIssue = "The latest transition-log export could not be read. Retry Export transition log to check recovery."
+		s.log.Warn("DAG transition-log latest export unavailable", "module", "dag", "run_id", r.RunID, "cause", err.Error(), "effect", "latest export hidden; run remains usable")
+	}
 	out.Tasks = []seam.DAGTaskSnapshot{}
 	for _, t := range r.Tasks {
-		snap := seam.DAGTaskSnapshot{TaskID: t.ID, Spec: t.Spec, State: seam.DAGTaskState(t.State), Reason: t.Reason, CurrentAttemptID: t.Current, Attempts: []seam.DAGAttemptSnapshot{}}
+		snap := seam.DAGTaskSnapshot{TaskID: t.ID, Spec: cloneDAGTaskSpec(t.Spec), State: seam.DAGTaskState(t.State), Reason: t.Reason, CurrentAttemptID: t.Current, Attempts: []seam.DAGAttemptSnapshot{}}
 		snap.ReviewHold = s.reviewHold(ctx, r, t)
 		if snap.Spec.Key == "" {
 			snap.Spec.Key = t.Key
@@ -181,10 +190,19 @@ func attemptSnapshot(a *attemptDoc) (seam.DAGAttemptSnapshot, error) {
 	if a.ConfigRevision == 0 {
 		return seam.DAGAttemptSnapshot{}, invalid("attempt_config_revision", "DAG attempt configuration revision is invalid")
 	}
+	nativeRetry, err := cloneNativeRetryReceipt(a.NativeRetry)
+	if err != nil {
+		return seam.DAGAttemptSnapshot{}, err
+	}
+	var ordinaryRetry *seam.DAGOrdinaryOrphanRetryReceipt
+	if a.OrdinaryRetry != nil {
+		copy := *a.OrdinaryRetry
+		ordinaryRetry = &copy
+	}
 	out := seam.DAGAttemptSnapshot{AttemptID: a.ID, Ordinal: a.Ordinal, State: seam.DAGTaskState(a.State), WorkOriginID: a.WorkOriginID, ChildReceiptID: a.ChildReceiptID,
 		ConfigRevision: a.ConfigRevision, OperationID: seam.OpaqueID(a.OperationID), CancelRequested: a.CancelRequested, CancelResponse: a.CancelResponse,
 		Reason: a.Reason, CreatedAt: parseTime(a.CreatedAt), Results: []seam.DAGResultRef{}, Dependencies: []seam.DAGDependencyRef{},
-		NativeAbandonRetry: a.NativeRetry, OrdinaryOrphanRetry: a.OrdinaryRetry}
+		NativeAbandonRetry: nativeRetry, OrdinaryOrphanRetry: ordinaryRetry}
 	if a.Admission != nil {
 		ad := a.Admission
 		if ad.SchemaVersion != seam.ChildAdmissionSchema || ad.WorkOriginID != a.WorkOriginID ||
@@ -206,8 +224,18 @@ func attemptSnapshot(a *attemptDoc) (seam.DAGAttemptSnapshot, error) {
 	if w := a.Worktree; w != nil {
 		out.Worktree = &seam.DAGWorktree{Branch: w.Branch, Path: w.Path, State: seam.DAGWorktreeState(w.State), ProposalID: w.ProposalID, Error: w.Error}
 	}
-	out.Level, out.Escalation = a.Level, a.Escalation
-	out.Operator = a.Operator
+	if a.Level != nil {
+		value := *a.Level
+		out.Level = &value
+	}
+	if a.Escalation != nil {
+		value := *a.Escalation
+		out.Escalation = &value
+	}
+	if a.Operator != nil {
+		value := *a.Operator
+		out.Operator = &value
+	}
 	if a.Verdict != nil {
 		v := verdictSnapshot(a.Verdict)
 		out.Verdict = &v
@@ -247,20 +275,3 @@ func (s *Store) ScanRuns(ctx context.Context, afterSequence int64, limit int) ([
 func runProducer(r *seam.DAGRunSnapshot, principal string) seam.WorkProducerIdentity {
 	return seam.WorkProducerIdentity{Kind: producerKind, ResourceID: r.RunID, PrincipalID: seam.OpaqueID(principal), StandingAgentID: r.Parent.StandingAgentID, ConversationID: r.Parent.ConversationID}
 }
-
-// LiveRunsParentedBy lists the unfinished runs whose parent is this exact conversation, for the archive and
-// delete refusals. A run is finished once it is completed, failed, cancelled or interrupted.
-func (s *Store) LiveRunsParentedBy(_ context.Context, conversation seam.OpaqueID) ([]conversationLiveRun, error) {
-	out := []conversationLiveRun{}
-	err := s.readAll(func(all []*runDoc) error {
-		for _, r := range all {
-			if r.Parent.ConversationID == conversation && !terminalGoalDAGRun(r.State) {
-				out = append(out, conversationLiveRun{Title: r.Title, State: r.State})
-			}
-		}
-		return nil
-	})
-	return out, err
-}
-
-type conversationLiveRun = struct{ Title, State string }

@@ -12,6 +12,7 @@ export interface BrowserChromeProps {
   readonly onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   readonly onAction: (action: BrowserControlAction, url?: string, options?: BrowserControlOptions) => void;
   readonly navigationDisabled: boolean; readonly navigationBusy: boolean; readonly busyActions: ReadonlySet<BrowserControlAction>;
+  readonly dismissDisabled?: boolean;
   readonly onAsk?: (prompt: string, observedURL: string, conversationId?: string) => string | null;
   readonly askTargets?: readonly BrowserAskTarget[]; readonly askTargetId?: string | null;
   readonly answer?: BrowserAnswerState | null;

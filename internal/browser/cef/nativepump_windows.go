@@ -59,13 +59,14 @@ type nativePump struct {
 	threadID                   uint32
 	active                     atomic.Pointer[nativeOperation]
 	stop                       chan struct{}
+	done                       chan struct{}
 	sequence                   uint64 // host thread only
 	dequeued, batches, limited uint64
 	elapsed, longest           time.Duration
 }
 
 func newNativePump(log *slog.Logger, threadID uint32) *nativePump {
-	p := &nativePump{log: log, threadID: threadID, stop: make(chan struct{})}
+	p := &nativePump{log: log, threadID: threadID, stop: make(chan struct{}), done: make(chan struct{})}
 	ownerNativePump.Store(p)
 	go p.watch()
 	return p
@@ -153,6 +154,7 @@ func (p *nativePump) end() {
 // Only one warning per blocked operation. No window calls occur here:
 // this goroutine observes the owner thread without joining its wait chain.
 func (p *nativePump) watch() {
+	defer close(p.done)
 	ticker := time.NewTicker(nativeSlowThreshold)
 	defer ticker.Stop()
 	defer ownerNativePump.CompareAndSwap(p, nil)
@@ -171,6 +173,8 @@ func (p *nativePump) watch() {
 		}
 	}
 }
+
+func (p *nativePump) stopAndJoin() { close(p.stop); <-p.done }
 
 func (p *nativePump) operationFields(op *nativeOperation) []any {
 	return []any{"module", moduleBrowser, "thread_id", p.threadID,

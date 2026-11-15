@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"runtime"
 
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -13,8 +15,8 @@ import (
 // rendererRectSource and is logged as retained_from.
 const rendererSourceRetained = "retained"
 
-// resolveRendererRect runs under presentationMu, outside mu. Latest shell-stage
-// visibility/geometry remains distinct from the retained renderer viewport.
+// resolveRendererRect takes only a short state snapshot before a native wait.
+// Latest shell-stage geometry stays distinct from the retained viewport.
 func (b *browserWiring) resolveRendererRect(ctx context.Context, host *cef.Host, stage cef.Rect) (cef.Rect, string, error) {
 	if stage.W > 0 && stage.H > 0 {
 		return stage, "stage", nil
@@ -73,32 +75,45 @@ func (b *browserWiring) logRendererRect(ctx context.Context, handle cef.Handle, 
 // ensureRendererViewport repairs geometry before target measurement/input, even
 // when the Browser stage has never been shown. It does not change visibility.
 func (b *browserWiring) ensureRendererViewport(ctx context.Context, handle cef.Handle) error {
-	b.presentationMu.Lock()
-	defer b.presentationMu.Unlock()
 	b.mu.Lock()
 	stage, visible, holes := b.stageRect, b.stageVisible, cloneStageOcclusions(b.stageOcclusions)
-	tabID := b.activeTabID
-	if b.activeHandle != handle {
+	tabID, adapter, zoom := b.activeTabID, b.adapter, b.stageZoom
+	tab := b.tabs[handle]
+	if b.activeHandle != handle || tab == nil || adapter == nil || !tab.Key.Valid() {
 		b.mu.Unlock()
 		return fmt.Errorf("browser target changed before viewport preparation")
 	}
+	key := tab.Key
 	b.mu.Unlock()
-	renderer, source, err := b.resolveRendererRect(ctx, b.adapter.host, stage)
+	guard := func() error {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		current := b.tabs[handle]
+		if b.adapter != adapter || b.activeHandle != handle || b.activeTabID != tabID || current == nil || current.Key != key {
+			return fmt.Errorf("browser target changed during viewport preparation")
+		}
+		if b.stageRect != stage || b.stageVisible != visible || b.stageZoom != zoom || !sameBrowserOcclusions(b.stageOcclusions, holes) {
+			return fmt.Errorf("browser geometry changed during viewport preparation")
+		}
+		return nil
+	}
+	renderer, source, err := b.resolveRendererRect(ctx, adapter.host, stage)
 	if err != nil {
 		return err
 	}
-	// applyTabPresentation re-resolves the nonzero renderer rect as "stage";
-	// restore the retained rect's real origin afterwards.
-	origin := source
-	if source == rendererSourceRetained {
-		b.mu.Lock()
-		origin = b.rendererRectSource
-		b.mu.Unlock()
+	_, err = adapter.host.ApplyBrowserPresentation(ctx, key, renderer, holes, zoom, visible, guard).Wait(ctx)
+	var pending *cef.PresentationError
+	if errors.As(err, &pending) && pending.Secondary && runtime.GOOS == "darwin" {
+		b.log.Warn("browser tab presentation pending", "effect", "native_presentation_retained", "module", "browser", "handle", handle, "cause", pending.Cause)
+		err = nil // The viewport applied; the platform retains its secondary retry.
 	}
-	if err = b.applyTabPresentation(handle, renderer, holes, visible); err != nil {
+	if err != nil {
 		return err
 	}
-	b.rememberRendererRect(renderer, origin)
+	if err := guard(); err != nil {
+		return err
+	}
+	b.rememberRendererRect(renderer, source)
 	b.logRendererRect(ctx, handle, "mutation", source, stage, renderer, visible)
 	b.logNativeVisibility(handle, tabID, "mutation", operationCause(ctx, "host_startup"), visible)
 	return nil

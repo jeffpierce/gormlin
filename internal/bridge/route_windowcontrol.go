@@ -75,7 +75,7 @@ func (r *Router) routeWindowControl(env Envelope, deps Deps, log *slog.Logger) {
 	}
 
 	log.Info("bridge: route", "lane", seam.LaneCommand)
-	ok, rej := deps.Lanes.Submit(seam.LaneCommand, env.CorrelationID, func(ctx context.Context) {
+	ok, rej := deps.Lanes.SubmitRequest(seam.LaneCommand, env, func(ctx context.Context) {
 		log.Info("bridge: window.control attempted", "action", cmd.Action)
 		observed, err := deps.WindowControl(string(cmd.Action))
 		// Report what Windows returned, not what was asked: this log fires

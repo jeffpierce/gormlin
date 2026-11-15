@@ -34,13 +34,22 @@ func guardPolicyEffectLocked(view seam.UsageAttemptView) error {
 	if g == nil || hold == nil {
 		return policyParkMalformed("policy_effect_grant_missing", nil)
 	}
+	if hold.operation != view.Attribution.OperationID || hold.conversation != view.Attribution.ConversationID ||
+		g.receipt.ParkID != hold.id || g.receipt.OperationID != hold.operation ||
+		g.receipt.AuthorizedAttemptID != view.Attribution.AttemptID ||
+		(g.receipt.State != "resuming" && g.receipt.State != "resumed") ||
+		(hold.state != "resuming" && hold.state != "resumed") {
+		return policyParkMalformed("policy_effect_grant_attempt_changed", nil)
+	}
 	return nil
 }
 
 // ObservePolicyDispatch is coupled to usage's real dispatch marker. Grant
 // admission alone remains resuming; it cannot manufacture a dispatched outcome.
 func (s *Store) ObservePolicyDispatch(ctx context.Context, view seam.UsageAttemptView) error {
-	if err := s.GuardPolicyEffect(ctx, view); err != nil {
+	policyHolds.mu.Lock()
+	defer policyHolds.mu.Unlock()
+	if err := guardPolicyEffectLocked(view); err != nil {
 		return err
 	}
 	auth := view.PolicyAuthorization
@@ -50,10 +59,12 @@ func (s *Store) ObservePolicyDispatch(ctx context.Context, view seam.UsageAttemp
 	if view.EffectAt == nil || view.DispatchedAt == nil || view.FinishedAt != nil {
 		return policyParkMalformed("policy_resume_dispatch_marker_missing", nil)
 	}
-	policyHolds.mu.Lock()
-	defer policyHolds.mu.Unlock()
 	if g := policyHolds.rulings[auth.RulingCommandID]; g != nil && g.receipt.State == "resuming" && g.receipt.AuthorizedAttemptID == view.Attribution.AttemptID {
-		g.touch("resumed", "")
+		candidate := g.receipt
+		candidate.State, candidate.Cause = "resumed", ""
+		if err := retainGrantTransition(policyHolds.holds[auth.SourceParkID], g, candidate); err != nil {
+			return err
+		}
 	}
 	if h := policyHolds.holds[auth.SourceParkID]; h != nil && h.state == "resuming" {
 		h.touch("resumed")

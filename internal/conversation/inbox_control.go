@@ -14,11 +14,17 @@ import (
 // principal. Mutable control-registration and inventory snapshots are evidence,
 // never admission authority for an ordinary conversation inbox.
 func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegin) (out seam.InboxControlSubmission, err error) {
+	ctx, flushNotifications := stateNotificationScope(ctx)
+	defer flushNotifications()
 	if req.CommandID == "" || req.Target.OperationID == "" || strings.TrimSpace(req.Text) == "" || !utf8.ValidString(req.Text) {
 		return out, admissionProtocol("inbox_control_empty", "Steering needs an addressed operation and non-empty text.")
 	}
 	if req.Mode != "" && req.Mode != "graceful" && req.Mode != "forceful" {
 		return out, admissionProtocol("inbox_control_mode", "Unknown steering mode.")
+	}
+	if req.Actor.Endpoint != nil {
+		endpoint := *req.Actor.Endpoint
+		req.Actor.Endpoint = &endpoint
 	}
 	if err = authorizeLiveControlActor(ctx, req.Actor); err != nil {
 		return out, err
@@ -54,14 +60,46 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if old, loadErr := f.loadLiveLocked(req.Actor, req.CommandID); loadErr == nil {
+		if f.inboxSubmissions[req.CommandID] != nil {
+			return out, inboxIdentityConflict()
+		}
 		item := f.inbox[req.CommandID]
 		if item == nil {
 			return out, admissionProtocol("inbox_control_missing", "The steering input is no longer queued.")
+		}
+		if item.start != nil {
+			return out, inboxStartPending()
+		}
+		original := old.OriginalActor
+		if old.Action != req.Action || old.Target.OperationID != req.Target.OperationID || old.Text != req.Text ||
+			original.PrincipalID != req.Actor.PrincipalID || original.OperationID != req.Actor.OperationID ||
+			original.ToolCallID != req.Actor.ToolCallID || original.StandingAgentID != req.Actor.StandingAgentID ||
+			(original.Endpoint == nil) != (req.Actor.Endpoint == nil) || item.principal != principal || item.mode != req.Mode ||
+			item.item.Send == nil || item.item.Send.CommandID != req.CommandID {
+			return out, inboxIdentityConflict()
+		}
+		if item.rehome != nil {
+			return out, inboxRehomeStatus(item.rehome)
+		}
+		if f.rehomeAttempts[req.CommandID] != nil {
+			return out, inboxRehomeStatus(f.rehomeAttempts[req.CommandID])
+		}
+		if item.claim != nil {
+			return out, inboxClaimStatus(item.claim)
 		}
 		out.Command, out.Item = old, item.item
 		return out, nil
 	} else if !errors.Is(loadErr, errNotFound) {
 		return out, loadErr
+	}
+	if pending := f.inboxSubmissions[req.CommandID]; pending != nil && pending.control != nil {
+		if !sameInboxControlRequest(pending.control.request, req) {
+			return out, inboxIdentityConflict()
+		}
+		return s.finishInboxControlAttempt(ctx, f, pending, out)
+	}
+	if inboxIdentityTakenLocked(f, req.CommandID) {
+		return out, inboxIdentityConflict()
 	}
 	sequence := f.nextInboxSequence()
 	now := time.Now().UTC()
@@ -81,16 +119,6 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 	}
 	item := seam.InboxItem{ItemID: req.CommandID, ConversationID: accepted.ConversationID, Origin: itemOrigin, SourceRef: source, Content: content,
 		State: "pending", Revision: 1, ArrivalSequence: sequence, CreatedAt: now, Send: &cmd}
-	operatorSteer := req.Actor.Endpoint != nil
-	if operatorSteer {
-		if err = appendInboxQueued(item.ConversationID, item); err != nil {
-			s.log.Error("conversation.inbox.durable_write_failed", "module", "conversation", "conversation_id", item.ConversationID, "item_id", req.CommandID, "cause", err.Error())
-			return out, err
-		}
-	}
-	f.inbox[req.CommandID] = &inboxRecord{item: item, principal: principal, durable: operatorSteer}
-	notifyInbox(item.ConversationID)
-
 	// The public control receipt keeps its read/history surface, while the
 	// actual pending and delivery state lives in the common inbox.
 	target := req.Target
@@ -103,6 +131,20 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 	command := seam.LiveControlCommand{CommandID: req.CommandID, ReceiptID: seam.NewOpaqueID(), OperationID: seam.NewOpaqueID(), TraceID: seam.NewOpaqueID(),
 		Actor: req.Actor, OriginalActor: req.Actor, Target: target, Action: seam.LiveControlSteer, Text: req.Text, State: seam.LiveControlQueued, CreatedAt: now, UpdatedAt: now}
 	command.Result = &seam.LiveControlResult{State: seam.LiveControlQueued, Target: target, Reason: "conversation_inbox_pending", SteerDelivery: &seam.QueuedSteerDelivery{Mode: seam.SteerDeliveryQueuedBoundary, QueuedAt: now}}
+	if req.Actor.Endpoint != nil {
+		pending := &inboxSubmissionAttempt{item: item, principal: principal, mode: req.Mode,
+			control: &inboxControlAttempt{request: req, command: command, interrupt: out.Interrupt}}
+		if f.inboxSubmissions == nil {
+			f.inboxSubmissions = make(map[seam.OpaqueID]*inboxSubmissionAttempt)
+		}
+		f.inboxSubmissions[req.CommandID] = pending
+		return s.finishInboxControlAttempt(ctx, f, pending, out)
+	}
+	f.inbox[req.CommandID] = &inboxRecord{item: item, principal: principal, mode: req.Mode}
+	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(item.ConversationID), 0)
+	if f.live == nil {
+		f.live = make(map[seam.OpaqueID]*liveRecord)
+	}
 	rec := &liveRecord{cmd: command, principal: principal}
 	rec.addTransition(command, "", seam.LiveControlQueued, "conversation_inbox_pending", command.Result)
 	f.live[req.CommandID] = rec

@@ -10,8 +10,8 @@ import (
 const redactedValue = "<redacted>"
 
 var (
-	authorizationPattern  = regexp.MustCompile(`(?i)(\b(?:authorization|proxy-authorization)\s*[:=]\s*)(?:(?:bearer|basic|token)\s+)?("[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)`)
-	textCredentialPattern = regexp.MustCompile(`(?i)(\b(?:x-api-key|[A-Z0-9_]*API_KEY|[\w-]*token[\w-]*|[\w-]*secret[\w-]*)\s*[:=]\s*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)`)
+	authorizationPattern  = regexp.MustCompile(`(?i)(\b(?:authorization|proxy-authorization)\s*[:=]\s*)(?:(?:bearer|basic|token)\s+)?("(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|[^\s,;]+)`)
+	textCredentialPattern = regexp.MustCompile(`(?i)(\b(?:x-api-key|[A-Z0-9_]*API_KEY|[A-Z0-9_]*(?:PASSWORD|PASSWD)|[\w-]*token[\w-]*|[\w-]*secret[\w-]*)\s*[:=]\s*)("(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|[^\s,;]+)`)
 	bearerPattern         = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+`)
 	knownKeyPattern       = regexp.MustCompile(`\b(?:sk-ant-[A-Za-z0-9_-]{20,}|sk-(?:proj-|svcacct-|live-|test-)?[A-Za-z0-9_-]{32,}|AIza[0-9A-Za-z_-]{30,})\b`)
 )
@@ -20,7 +20,8 @@ var (
 // scheme. The count reports replaced credential values, not occurrences of
 // harmless matching field names.
 func RedactText(text string) (safe string, count int) {
-	safe = authorizationPattern.ReplaceAllStringFunc(text, func(match string) string {
+	safe, count = redactJSONText(text, false)
+	safe = authorizationPattern.ReplaceAllStringFunc(safe, func(match string) string {
 		parts := authorizationPattern.FindStringSubmatch(match)
 		if len(parts) != 3 {
 			return match
@@ -53,6 +54,13 @@ func RedactText(text string) (safe string, count int) {
 func RedactTextPreservingLength(text string) (safe string, count int) {
 	redacted := []byte(text)
 	masked := make([]bool, len(redacted))
+	for _, span := range jsonRedactions(text, false) {
+		count++
+		for i := span.start; i < span.end; i++ {
+			redacted[i] = '*'
+			masked[i] = true
+		}
+	}
 	for _, pattern := range []*regexp.Regexp{authorizationPattern, textCredentialPattern, bearerPattern, knownKeyPattern} {
 		for _, span := range pattern.FindAllIndex(redacted, -1) {
 			overlap := false

@@ -57,6 +57,10 @@ type GraphPackedBundle struct {
 	Items        []GraphRankedItem      `json:"items"`
 	UsedTokens   int                    `json:"used_tokens"`
 	BudgetTokens int                    `json:"budget_tokens"`
+	Status       string                 `json:"status"`
+	FailureCause string                 `json:"failure_cause,omitempty"`
+	WalkLimited  bool                   `json:"walk_limited"`
+	WalkCapHits  []GraphExpansionCapHit `json:"walk_cap_hits,omitempty"`
 	Complete     bool                   `json:"complete"`
 	Truncated    bool                   `json:"truncated"`
 	Truncation   *GraphTruncationReport `json:"truncation"`
@@ -66,6 +70,14 @@ type GraphPackedBundle struct {
 // item that does not fit is omitted and later items are still considered, so
 // every omission is reported without fragmenting an accepted item.
 func PackGraphRankedBundle(bundle GraphRankedBundle, budget int) GraphPackedBundle {
+	packed, err := packGraphRankedBundleChecked(bundle, budget)
+	if err != nil {
+		panic("palace: graph ranked item JSON encoding failed: " + err.Error())
+	}
+	return packed
+}
+
+func packGraphRankedBundleChecked(bundle GraphRankedBundle, budget int) (GraphPackedBundle, error) {
 	if budget < 0 {
 		budget = 0
 	}
@@ -73,12 +85,17 @@ func PackGraphRankedBundle(bundle GraphRankedBundle, budget int) GraphPackedBund
 	packed := GraphPackedBundle{
 		Items:        make([]GraphRankedItem, 0, len(bundle.Items)),
 		BudgetTokens: budget,
+		Status:       "completed",
 		Complete:     true,
 	}
 	omitted := make([]GraphOmittedItem, 0)
 
 	for _, item := range bundle.Items {
-		tokens := GraphRankedItemTokenEstimate(item)
+		encoded, err := json.Marshal(item)
+		if err != nil {
+			return GraphPackedBundle{}, err
+		}
+		tokens := graphMeasureTokens(string(encoded))
 		if tokens <= budget-packed.UsedTokens {
 			packed.Items = append(packed.Items, cloneGraphRankedItem(item))
 			packed.UsedTokens += tokens
@@ -96,7 +113,7 @@ func PackGraphRankedBundle(bundle GraphRankedBundle, budget int) GraphPackedBund
 		packed.Truncated = true
 		packed.Truncation = &GraphTruncationReport{Omitted: omitted, Count: len(omitted)}
 	}
-	return packed
+	return packed, nil
 }
 
 // PackXRankResults is the direct rerank-to-pack handoff. Bodies are supplied

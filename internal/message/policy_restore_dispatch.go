@@ -3,7 +3,6 @@ package message
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -16,13 +15,16 @@ func (a *Authority) runPolicyRestore(job *dispatchJob) {
 	a.mu.Lock()
 	job.op.cancelFunc = cancel
 	job.op.cancelCauseFunc = cancelCause
-	wasCancelled := job.op.cancelRequested
+	wasCancelled, cause := job.op.cancelRequested, job.op.cancellationCause
 	a.mu.Unlock()
 	defer cancel()
 	if wasCancelled {
-		cancel()
+		cancelCause(cause)
 	}
 	timing := seam.Timing{AcceptedAt: job.acceptedAt}
+	if job.dispatchStartedAt == nil {
+		a.logWith(job.op.operationID, job.op.traceID).Warn("message: restored dispatch timing unavailable", "receipt", true, "cause", "legacy_checkpoint_without_dispatch_start", "effect", "receipt leaves the original dispatch start unknown")
+	}
 	var req seam.DispatchRequest
 	var err error
 	lastCause := ""
@@ -66,9 +68,13 @@ func (a *Authority) runPolicyRestore(job *dispatchJob) {
 		if job.policyResume == nil || ctx.Err() != nil || errors.Is(err, context.Canceled) || job.policySuspended {
 			break
 		}
-		if isRetiredSummaryView(err) { // no repair can make a retired view requalify
+		if isRetiredSummaryView(err) || isUnqualifiedSummaryBudget(err) {
+			cause := retiredSummaryViewReason
+			if isUnqualifiedSummaryBudget(err) {
+				cause = unqualifiedSummaryBudgetReason
+			}
 			a.logWith(job.op.operationID, job.op.traceID).Info("message: held summary cannot resume", "receipt", true,
-				"park_id", parkID, "decision", "fail_held_turn", "cause", retiredSummaryViewReason,
+				"park_id", parkID, "decision", "fail_held_turn", "cause", cause,
 				"effect", "the held turn fails with the typed error; the transcript is unchanged")
 			break
 		}
@@ -85,8 +91,7 @@ func (a *Authority) runPolicyRestore(job *dispatchJob) {
 		started := false
 		outcome.Started = &started
 	}
-	started := time.Now().UTC()
-	timing.DispatchStartedAt = &started
+	timing.DispatchStartedAt = job.dispatchStartedAt
 	a.finishProviderDispatch(ctx, job, job.policyStream, job.provider.credential, outcome, parts, err, timing)
 }
 

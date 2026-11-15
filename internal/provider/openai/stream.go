@@ -22,7 +22,6 @@ func (a *Adapter) stream(ctx context.Context, req seam.DispatchRequest, sink sea
 	refused := false
 	textBuilder := strings.Builder{}
 	toolParts := map[int]*streamTool{}
-	var latestUsage *usageWire
 	var observedTier string
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
@@ -61,15 +60,23 @@ func (a *Adapter) stream(ctx context.Context, req seam.DispatchRequest, sink sea
 		if json.Unmarshal([]byte(raw), &chunk) != nil {
 			return out, obs.warn(errors.New("openai: invalid stream event"))
 		}
-		if len(chunk.Error) > 0 && string(chunk.Error) != "null" {
-			return failStream(req, sink, seq, parseStreamFailure("openai.chat.completions", "error", []byte(raw)), out)
-		}
 		if chunk.Usage != nil {
-			latestUsage = chunk.Usage
+			usage, err := usageView(chunk.Usage)
+			if err != nil {
+				return out, obs.warn(err)
+			}
+			out.Usage = withObservedServiceTier(usage, "openai.chat.completions", observedTier)
+			if obs != nil {
+				obs.chatUsageFinal = len(chunk.Choices) == 0 || chunk.Choices[0].Finish != ""
+			}
 			obs.seen("chunk.usage", true)
 		}
 		if chunk.ServiceTier != "" {
 			observedTier = chunk.ServiceTier
+			out.Usage = withObservedServiceTier(out.Usage, "openai.chat.completions", observedTier)
+		}
+		if len(chunk.Error) > 0 && string(chunk.Error) != "null" {
+			return failStream(req, sink, seq, parseStreamFailure("openai.chat.completions", "error", []byte(raw)), out)
 		}
 		if len(chunk.Choices) == 0 {
 			if chunk.Usage == nil {
@@ -116,11 +123,6 @@ func (a *Adapter) stream(ctx context.Context, req seam.DispatchRequest, sink sea
 	if !finished {
 		return out, obs.warn(errors.New("openai: stream terminal lost"))
 	}
-	usage, usageErr := usageView(latestUsage)
-	if usageErr != nil {
-		return out, usageErr
-	}
-	out.Usage = withObservedServiceTier(usage, "openai.chat.completions", observedTier)
 	if reason := chatStopReason(finishReason, refused); reason != "" {
 		return stopTurn(ctx, req, sink, seq, providerStop{source: "openai.chat.completions", reason: reason,
 			visibleBytes: textBuilder.Len(), droppedToolCalls: len(toolParts), textMatched: true}, out)

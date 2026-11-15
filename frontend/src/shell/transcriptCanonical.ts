@@ -107,7 +107,10 @@ function responseMessage(value: unknown, operationID?: string): ShellMessage | n
       const durationRaw = field(result!, 'duration_ms', 'DurationMS'); const durationMs = typeof durationRaw === 'number' && Number.isFinite(durationRaw) && durationRaw >= 0 ? durationRaw : undefined;
   const patch = { status: isError ? 'error' as const : 'done' as const, result: isError ? undefined : contentText(content), errorMessage: isError ? contentText(content) : undefined, durationMs, blocks: resultBlocks(content), navigationReceipt: isError ? undefined : browserNavigationReceipt(content), resultMetadata: resultMetadata(result), originalResult: originalResultRef(result), structuredContent: structuredResultContent(result), note: undefined };
       if (toolSegments.has(id)) message = withLiveToolCallOutcome(message, id, patch);
-      else message = appendTool(message, durableToolRow(id, 'unknown tool (missing start)', undefined, patch.status, patch.result, patch.errorMessage, durationMs, patch.blocks, 'Completion observed without tool.started.'));
+      else {
+        const missing = durableToolRow(id, 'unknown tool (missing start)', undefined, patch.status);
+        message = appendTool(message, withLiveToolCallOutcome(missing, id, { ...patch, note: 'Completion observed without tool.started.' }));
+      }
     }
   }
   return message.segments.length === 0 ? null : message;

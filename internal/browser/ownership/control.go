@@ -30,6 +30,10 @@ func controlError(err error, valid bool) error {
 // displayed owner moved. Handback resumes the displaced operation recorded in
 // the live state, so it cannot revive a different run.
 func (a *Authority) Control(action string, caller seam.SurfaceEndpoint, onResolved ...func(seam.OpaqueID)) error {
+	if !a.beginOperation() {
+		return controlError(fmt.Errorf("browser ownership: authority is shutting down"), false)
+	}
+	defer a.operations.Done()
 	a.log.Info("browser ownership control admitted", "module", "browser", "action", action,
 		"endpoint_id", caller.EndpointID,
 		"target_id", a.target, "generation", a.generation)
@@ -64,7 +68,7 @@ func (a *Authority) Control(action string, caller seam.SurfaceEndpoint, onResolv
 			onResolved[0](resolvedOperation)
 		}
 		a.notify()
-		return controlError(a.finishRelease(before, s, action, false), true)
+		return controlError(a.finishRelease(s, action, false), true)
 	}
 	if !a.enter() {
 		return controlError(fmt.Errorf("browser ownership: transition_busy"), false)
@@ -84,10 +88,13 @@ func (a *Authority) Control(action string, caller seam.SurfaceEndpoint, onResolv
 		s.AutoAcquire = true
 		s.Resumable = false
 		a.setLocked(s)
+		intent := *a.newLatchLocked(s.Revision, true, a.eligibleAfter, "new_requests_allowed", false)
 		a.mu.Unlock()
 		a.notify()
-		if err := a.persist(before, &s, "new_requests_allowed"); err != nil {
-			return controlError(a.fail(s, err), true)
+		if err := a.persistStagedLatch(before, &s, "new_requests_allowed", intent); err != nil {
+			// A failed true write already revokes the in-memory latch and queues
+			// only the current safe intent. Do not replay this grant via fail().
+			return controlError(err, true)
 		}
 		if !a.publishIf(s, s.Revision) {
 			return controlError(revoked(), true)
@@ -125,6 +132,8 @@ func (a *Authority) Control(action string, caller seam.SurfaceEndpoint, onResolv
 func (a *Authority) releaseLocked(before seam.BrowserOwnership, cause string, latch bool) seam.BrowserOwnership {
 	s := clone(before)
 	s.Revision++
+	changedAt := time.Now().UTC()
+	s.ChangedAt = &changedAt
 	s.State = "transition"
 	s.Cause = cause
 	s.ExpiresAt = nil
@@ -137,6 +146,10 @@ func (a *Authority) releaseLocked(before seam.BrowserOwnership, cause string, la
 	s.Resumable = canHandBack && s.PreviousOwner != nil && !done(a.previousDone)
 	if latch {
 		s.AutoAcquire = false
+		// Stage the newest safe intent in the same critical section as epoch
+		// revocation. A writer already past its commit fence must settle before
+		// this off intent; an older writer not yet admitted is now stale.
+		a.newLatchLocked(s.Revision, false, a.eligibleAfter, cause+"_requested", false)
 	}
 	s.EffectUnobserved = before.EffectUnobserved || before.Owner != nil
 	a.setLocked(s)
@@ -151,48 +164,85 @@ func (a *Authority) release(before seam.BrowserOwnership, cause string, latch bo
 	s := a.releaseLocked(before, cause, latch)
 	a.mu.Unlock()
 	a.notify()
-	return a.finishRelease(before, s, cause, true)
+	return a.finishRelease(s, cause, true)
 }
-func (a *Authority) finishRelease(before, s seam.BrowserOwnership, cause string, ownsSerial bool) error {
-	// Priority latch persistence may proceed while a cancelled older receipt
-	// unwinds. Epoch cancellation and the persist lock serialize those commits.
-	receiptErr := a.persist(before, &s, cause+"_requested")
-	if _, err := a.epochContext(s.Revision); err != nil {
-		return err
-	}
+func (a *Authority) finishRelease(s seam.BrowserOwnership, cause string, ownsSerial bool) error {
 	if !ownsSerial {
-		epoch, err := a.epochContext(s.Revision)
-		if err != nil {
-			return err
-		}
-		wait, cancel := context.WithTimeout(epoch, 10*time.Second)
-		select {
-		case a.serial <- struct{}{}:
-			cancel()
-			defer a.leave()
-		case <-wait.Done():
-			cancel()
-			return a.fail(s, wait.Err())
-		}
+		return a.finishPriorityRelease(s)
 	}
+	// Restore the native gate before a watcher release waits on settings. If a
+	// failed true write revokes this epoch, it cannot strand the transition.
 	if err := a.nativeEpoch(context.Background(), s.Revision, ""); err != nil {
 		return a.fail(s, err)
 	}
-	// Still restore input after a journal failure; do not claim a successful
-	// durable transition when its required receipt could not be retained.
-	if receiptErr != nil {
-		return a.fail(s, receiptErr)
+	a.mu.Lock()
+	if a.state.Revision != s.Revision || a.state.State != "transition" {
+		a.mu.Unlock()
+		return revoked()
 	}
-	before = a.Snapshot()
-	if before.Revision != s.Revision {
+	beforeLatch := clone(a.state)
+	settled := clone(a.state)
+	settled.State = "human"
+	changedAt := time.Now().UTC()
+	settled.ChangedAt = &changedAt
+	settled.Cause = cause
+	a.setLocked(settled)
+	intent := *a.newLatchLocked(settled.Revision, settled.AutoAcquire, a.eligibleAfter, cause+"_requested", false)
+	a.mu.Unlock()
+	a.notify()
+	// Publish the confirmed human owner and its current latch intent together.
+	// A failed true write can then revoke acquisition without stranding the
+	// watcher transition or delaying physical input restoration.
+	return a.persistStagedLatch(beforeLatch, &settled, cause+"_requested", intent)
+}
+
+// finishPriorityRelease restores native physical input without joining serial
+// work or waiting for settings I/O. The latch writer is woken only after the
+// native gate has returned, while the latest off intent is already staged.
+func (a *Authority) finishPriorityRelease(s seam.BrowserOwnership) error {
+	expectedRevision := s.Revision
+	if err := a.nativeEpoch(context.Background(), s.Revision, ""); err != nil {
+		if a.Snapshot().Revision != expectedRevision {
+			return revoked()
+		}
+		return a.failPriority(s, err)
+	}
+	s = a.Snapshot()
+	if s.Revision != expectedRevision || s.State != "transition" {
 		return revoked()
 	}
 	s.State = "human"
-	if err := a.persist(before, &s, cause); err != nil {
-		return a.fail(s, err)
-	}
+	changedAt := time.Now().UTC()
+	s.ChangedAt = &changedAt
 	if !a.publishIf(s, s.Revision) {
 		return revoked()
 	}
+	a.wakeLatchWriter()
 	return nil
+}
+
+// failPriority publishes native failure and queues the safe off preference
+// without putting the cancel lane behind settings persistence.
+func (a *Authority) failPriority(s seam.BrowserOwnership, cause error) error {
+	a.mu.Lock()
+	if a.state.Revision != s.Revision {
+		a.mu.Unlock()
+		return revoked()
+	}
+	failed := clone(a.state)
+	failed.Revision++
+	failed.State = "unavailable"
+	failed.AutoAcquire = false
+	failed.Resumable = false
+	failed.Cause = "native_or_receipt_failure"
+	failed.EffectUnobserved = true
+	changedAt := time.Now().UTC()
+	failed.ChangedAt = &changedAt
+	a.setLocked(failed)
+	a.newLatchLocked(failed.Revision, false, a.eligibleAfter, "native_or_receipt_failure", false)
+	a.mu.Unlock()
+	a.notify()
+	a.wakeLatchWriter()
+	a.log.Error("browser ownership unavailable", "module", "browser", "error", cause.Error(), "off_preference_saved", false)
+	return fmt.Errorf("browser ownership unavailable: %w", cause)
 }

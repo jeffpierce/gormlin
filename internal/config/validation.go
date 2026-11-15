@@ -152,7 +152,7 @@ func (c Config) validateBase() error {
 	if err := validatePalaceSimilarity(c.PalaceSimilarity); err != nil {
 		return &FieldError{Field: "PalaceSimilarity", Reason: err.Error()}
 	}
-	if err := validatePalaceProfiles(c.PalaceProfiles); err != nil {
+	if err := c.validateStoredPalaceProfiles(); err != nil {
 		return &FieldError{Field: "PalaceProfiles", Reason: err.Error()}
 	}
 	if err := validateBrowserGeneral(c); err != nil {
@@ -160,6 +160,9 @@ func (c Config) validateBase() error {
 	}
 	if err := validateSecurity(c.Security); err != nil {
 		return &FieldError{Field: "Security", Reason: err.Error()}
+	}
+	if err := validateDAGReplayLimits(c); err != nil {
+		return err
 	}
 	return nil
 }

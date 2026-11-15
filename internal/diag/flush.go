@@ -31,7 +31,8 @@ type Flusher interface {
 }
 
 // FlushBefore waits, bounded by timeout and ctx, until every record h admitted
-// before this call has been written by each durable sink behind h. The file
+// before this call has been written by each durable sink behind h. Known earlier
+// failed writes or queue rejections remain an error even after IO recovers. The file
 // sink writes each record with one unbuffered os.File.Write, so a flushed
 // record survives a crash of this process (not a power loss).
 func FlushBefore(ctx context.Context, h slog.Handler, timeout time.Duration) error {
@@ -81,29 +82,42 @@ func (s *FileSinkSlot) FlushBefore(ctx context.Context, timeout time.Duration) e
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	s.mu.RLock()
-	active, retiring := s.sink, s.retiring
+	active, retiring, prior := s.sink, s.retiring, s.flushErr
 	s.mu.RUnlock()
 	if retiring != nil {
 		if err := waitFlush(ctx, timer, retiring.done); err != nil {
 			return err
 		}
 	}
+	if retiring != nil {
+		prior = firstError(prior, retiring.flushError())
+	}
 	if active == nil {
-		return ErrFlushNoSink
+		return firstError(prior, ErrFlushNoSink)
 	}
 	ack, err := active.enqueueMarker()
 	if errors.Is(err, errFileSinkClosed) {
-		return waitFlush(ctx, timer, active.done)
+		if err := waitFlush(ctx, timer, active.done); err != nil {
+			return err
+		}
+		return firstError(prior, active.flushError())
 	}
 	if err != nil {
 		return err
 	}
-	return waitFlush(ctx, timer, ack)
+	select {
+	case err := <-ack:
+		return firstError(prior, err)
+	case <-timer.C:
+		return ErrFlushTimeout
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // enqueueMarker never blocks: a full queue is reported, not waited on.
-func (s *FileSink) enqueueMarker() (<-chan struct{}, error) {
-	ack := make(chan struct{})
+func (s *FileSink) enqueueMarker() (<-chan error, error) {
+	ack := make(chan error, 1)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {

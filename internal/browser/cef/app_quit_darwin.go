@@ -18,6 +18,10 @@ func ApplicationQuitRequested() <-chan struct{} { return applicationQuitRequeste
 
 //export goCefApplicationQuitRequested
 func goCefApplicationQuitRequested() {
+	if h := getActiveHost(); h != nil {
+		h.RequestQuit()
+		return
+	}
 	select {
 	case applicationQuitRequested <- struct{}{}:
 	default:
@@ -33,15 +37,7 @@ func goCefApplicationQuitCancelled(pending C.int) {
 	if h := getActiveHost(); h != nil && h.log != nil {
 		log = h.log
 	}
-	// Drop a quit request that has not yet been consumed so a cancelled quit
-	// cannot shut the app down later.
-	drained := false
-	select {
-	case <-applicationQuitRequested:
-		drained = true
-	default:
-	}
 	log.Info("browser.app.quit_cancelled", "module", moduleBrowser, "receipt", true,
-		"pending_quit", pending != 0, "queued_request_dropped", drained,
-		"effect", "page prompt cancelled the quit; app remains usable")
+		"pending_quit", pending != 0, "queued_request_dropped", false,
+		"effect", "native quit cancellation observed; retained coordinator owns Stay reconciliation")
 }

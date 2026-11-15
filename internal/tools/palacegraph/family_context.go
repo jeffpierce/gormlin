@@ -55,7 +55,7 @@ func contextAction(ctx context.Context, service seam.PalaceGraphContextService, 
 	}
 	p.Database = tools.ResolvePalaceDatabase(ctx, p.Database)
 	if p.Database == "" {
-		return tools.ToolResult{}, invalid("database is required outside a standing-agent call")
+		return tools.ToolResult{}, invalid("database is required when neither a captured personal database nor a configured global default is available")
 	}
 	req, describeErr := describeContext(p)
 	if err := authorize(ctx, req, describeErr); err != nil {
@@ -83,7 +83,7 @@ func expandAction(ctx context.Context, service seam.PalaceGraphContextService, a
 	}
 	p.Database = tools.ResolvePalaceDatabase(ctx, p.Database)
 	if p.Database == "" {
-		return tools.ToolResult{}, invalid("database is required outside a standing-agent call")
+		return tools.ToolResult{}, invalid("database is required when neither a captured personal database nor a configured global default is available")
 	}
 	req, describeErr := describeExpand(p)
 	if err := authorize(ctx, req, describeErr); err != nil {

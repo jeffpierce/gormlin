@@ -24,6 +24,7 @@ type pendingSite struct {
 	origin string
 	path   string
 	tools  []toolRec
+	doc    *siteDoc
 	digest string
 	due    time.Time
 }
@@ -44,6 +45,7 @@ type indexWriter struct {
 	marks   map[string]siteMark
 	ids     map[string]int64
 	wake    chan struct{}
+	stopped bool // guarded by mu; no queue can refill after worker retirement
 	dbMu    sync.Mutex
 	dbReady bool
 }
@@ -67,18 +69,23 @@ func toolSetDigest(recs []toolRec) string {
 // note queues the origin when its tool set changed or its last write is a day
 // old. It never blocks the inbound worker.
 func (w *indexWriter) note(origin, path string, recs []toolRec) {
-	if origin == "" || len(recs) == 0 {
+	if origin == "" || len(recs) == 0 || w.s.lifetime.Err() != nil {
 		return
 	}
 	if len(origin) > maxIndexOrigin {
 		w.s.log.Warn("webmcp.discovery.dropped", "effect", "tools_not_indexed", "origin_bytes", len(origin), "cause", "origin_too_long_for_index")
 		return
 	}
-	digest := toolSetDigest(recs)
+	doc := mergeSite(nil, origin, path, recs, time.Now())
+	digest := pendingDigest(doc)
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.stopped || w.s.lifetime.Err() != nil {
+		return
+	}
 	if p := w.pending[origin]; p != nil {
-		p.path, p.tools, p.digest = path, recs, digest
+		p.doc = mergeSite(p.doc, origin, path, recs, time.Now())
+		p.digest = pendingDigest(p.doc)
 		return
 	}
 	if mark, ok := w.marks[origin]; ok && mark.digest == digest && time.Since(mark.wrote) < indexRefresh {
@@ -90,7 +97,7 @@ func (w *indexWriter) note(origin, path string, recs []toolRec) {
 		delete(w.pending, oldest)
 		w.s.log.Warn("webmcp.discovery.dropped", "effect", "tools_not_indexed", "origin", oldest, "cause", "queue_full", "bound", maxIndexQueue)
 	}
-	w.pending[origin] = &pendingSite{origin: origin, path: path, tools: recs, digest: digest, due: time.Now().Add(indexDebounce)}
+	w.pending[origin] = &pendingSite{origin: origin, path: path, tools: recs, doc: doc, digest: digest, due: time.Now().Add(indexDebounce)}
 	w.order = append(w.order, origin)
 	w.s.log.Debug("webmcp.discovery.queued", "origin", origin, "tools", len(recs), "queue_depth", len(w.order))
 	select {
@@ -117,10 +124,19 @@ func (w *indexWriter) takeDue() (site *pendingSite, wait time.Duration, any bool
 }
 
 func (w *indexWriter) run(ctx context.Context) {
+	defer w.discardPending()
 	for {
+		if ctx.Err() != nil {
+			return
+		}
 		site, wait, any := w.takeDue()
 		if site != nil {
-			w.write(ctx, site)
+			if w.s.admitDiscoveryWrite() {
+				w.write(ctx, site)
+			} else {
+				w.s.log.Info("webmcp.discovery.not_started", "receipt", true, "origin", site.origin,
+					"cause", "service_stopped", "effect", "queued_update_not_written")
+			}
 			continue
 		}
 		var timer <-chan time.Time
@@ -144,6 +160,17 @@ func (w *indexWriter) run(ctx context.Context) {
 	}
 }
 
+func (w *indexWriter) discardPending() {
+	w.mu.Lock()
+	w.stopped = true
+	queued := len(w.pending)
+	clear(w.pending)
+	w.order = nil
+	w.mu.Unlock()
+	w.s.log.Info("webmcp.discovery.queue_retired", "receipt", true, "queued_origins", queued,
+		"effect", "unstarted_discovery_updates_discarded")
+}
+
 // write merges one origin into its Palace memory.
 func (w *indexWriter) write(parent context.Context, site *pendingSite) {
 	s := w.s
@@ -164,6 +191,10 @@ func (w *indexWriter) write(parent context.Context, site *pendingSite) {
 	}
 	w.marks[site.origin] = siteMark{digest: site.digest, wrote: time.Now()}
 	w.mu.Unlock()
-	s.log.Info("webmcp.discovery.written", "receipt", true, "origin", site.origin, "memory_id", id, "tools", len(site.tools),
+	toolCount := len(site.tools)
+	if site.doc != nil {
+		toolCount = len(site.doc.Tools)
+	}
+	s.log.Info("webmcp.discovery.written", "receipt", true, "origin", site.origin, "memory_id", id, "tools", toolCount,
 		"bytes", bytes, "command_id", command, "write_ms", time.Since(started).Milliseconds())
 }

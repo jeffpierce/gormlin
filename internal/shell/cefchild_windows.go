@@ -3,7 +3,6 @@
 package shell
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"math"
@@ -105,21 +104,4 @@ func (s *Shell) BrowserChild() (*cef.Host, cef.Handle, bool) {
 		return nil, 0, false
 	}
 	return attachment.host, attachment.handle, true
-}
-
-// ShutdownCEFChild closes both CEF views and the host. A repeated call is safe.
-func (s *Shell) ShutdownCEFChild(ctx context.Context) error {
-	s.RetireCEFPageChannel()
-	attachMu.Lock()
-	a := attachment
-	if a != nil && a.shell == s {
-		attachment = nil
-	} else {
-		a = nil
-	}
-	attachMu.Unlock()
-	if a == nil {
-		return nil
-	}
-	return a.host.Shutdown(ctx)
 }

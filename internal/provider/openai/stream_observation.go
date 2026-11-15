@@ -43,7 +43,7 @@ func sortedAttrs(m map[string]int, skip func(string) bool) []any {
 
 // streamSummary logs the per-dispatch tallies once, at stream end or error.
 func (o *dispatchObs) streamSummary(ctx context.Context, err error) {
-	if o == nil || !o.debug {
+	if !o.debugEnabled(ctx) {
 		return
 	}
 	unhandled := map[string]int{}

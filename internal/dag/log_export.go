@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -40,7 +41,7 @@ type logExportEntry struct {
 }
 
 // ExportDAGLog publishes the run's retained transition log as an immutable
-// object, keeps its receipt in the run's job body, and returns where it went.
+// object, keeps its receipt in the run's export index, and returns where it went.
 // The export counts as done only once the receipt is kept, because the run's
 // artifact list and Jobs panel read the export from that receipt.
 func (s *Store) ExportDAGLog(ctx context.Context, command seam.DAGLogExportCommand) (out seam.DAGLogExportReceipt, err error) {
@@ -49,14 +50,35 @@ func (s *Store) ExportDAGLog(ctx context.Context, command seam.DAGLogExportComma
 	defer func() {
 		if err != nil {
 			effect := "no log object was published"
-			if stage == "record" {
-				effect = "the log object was published but not kept with the run, so the run's artifact list does not show it"
+			if stage == "verify" || stage == "record" {
+				effect = "the log object was published but its export was not confirmed in the run index"
 			}
 			s.log.Log(ctx, refusalLevel(err), "DAG transition-log export refused", refusalAttrs(err, effect, "module", "dag", "command_id", command.CommandID, "run_id", command.RunID, "phase", stage, "cause", logExportCause(err), "duration_ms", time.Since(started).Milliseconds())...)
 		}
 	}()
 	if command.CommandID == "" || command.RunID == "" {
 		return out, invalid("log_export_shape", "Transition-log export requires a command and a run.")
+	}
+	stage = "read_index"
+	indexPath, repairErr := s.recoverLogExportIndexTail(ctx, command.RunID)
+	if repairErr != nil {
+		s.log.Error("DAG transition-log index recovery failed", "module", "dag", "run_id", command.RunID,
+			"command_id", command.CommandID, "index_path", indexPath, "cause", repairErr.Error(), "effect", "index preserved; no new export")
+		if errors.Is(repairErr, ErrLogExportTailIncomplete) {
+			return out, typed(seam.CodeRouteUnavailable, seam.PhaseValidation, "log_export_index_incomplete",
+				fmt.Sprintf("The transition-log index at %s ends with an incomplete record. Preserve that file and restore it from a backup before retrying export.", indexPath))
+		}
+		return out, typed(seam.CodeRouteUnavailable, seam.PhaseValidation, "log_export_index_recovery_failed",
+			fmt.Sprintf("The transition-log index at %s could not be verified. Check the index and its retained object, then retry export.", indexPath))
+	}
+	prior, found, readErr := s.findLogExport(ctx, command.RunID, command.CommandID)
+	if readErr != nil {
+		s.log.Error("DAG transition-log export index unreadable", "module", "dag", "run_id", command.RunID, "command_id", command.CommandID, "cause", readErr.Error())
+		return out, typed(seam.CodeRouteUnavailable, seam.PhaseValidation, "log_export_index_unavailable", "The retained transition-log index could not be read; refresh before exporting.")
+	}
+	if found {
+		s.log.Info("DAG transition-log export replayed", "module", "dag", "run_id", command.RunID, "command_id", command.CommandID, "receipt_id", prior.ReceiptID)
+		return prior, nil
 	}
 	if s.objects == nil {
 		return out, typed(seam.CodeRouteUnavailable, seam.PhaseValidation, "log_export_objects_unavailable", "Transition-log export storage is unavailable.")
@@ -78,6 +100,7 @@ func (s *Store) ExportDAGLog(ctx context.Context, command seam.DAGLogExportComma
 	if err != nil {
 		return out, typed(seam.CodeRouteUnavailable, seam.PhaseCommit, "log_export_publish", "The transition log could not be published.")
 	}
+	stage = "verify"
 	path, err := s.objects.Path(ref)
 	if err != nil {
 		return out, typed(seam.CodeRouteUnavailable, seam.PhaseCommit, "log_export_path", "The published transition log location is unavailable.")
@@ -89,7 +112,11 @@ func (s *Store) ExportDAGLog(ctx context.Context, command seam.DAGLogExportComma
 		RunID: command.RunID, RunRevision: doc.RunRevision, CreatedAt: time.Now().UTC(), FirstSequence: doc.FirstSequence, LastSequence: doc.LastSequence,
 		EntryCount: doc.EntryCount, PrunedThrough: doc.PrunedThrough, Digest: ref.Digest, Size: ref.Size, MediaType: ref.MediaType, URI: s.objects.URI(ref), Path: path}
 	stage = "record"
-	if err = s.keepLogExport(out); err != nil {
+	published := out
+	if out, err = s.keepLogExport(out); err != nil {
+		s.log.Error("DAG transition-log export index write failed", "module", "dag", "run_id", command.RunID,
+			"command_id", command.CommandID, "receipt_id", published.ReceiptID, "digest", published.Digest,
+			"cause", err.Error(), "effect", "published object retained without a confirmed export receipt")
 		if !errors.As(err, new(seam.TypedError)) {
 			err = typed(seam.CodeRouteUnavailable, seam.PhaseCommit, "log_export_record", "The transition log was published but could not be kept with the run.")
 		}

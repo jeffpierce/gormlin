@@ -37,7 +37,7 @@ func (r *Router) routeTurnRoutes(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyError(env, seam.CodeRouteUnavailable, "Turn routes are unavailable: the usage store is not open.", log)
 		return
 	}
-	accepted, rejection := deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, func(ctx context.Context) {
+	accepted, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
 		queryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		started := time.Now()

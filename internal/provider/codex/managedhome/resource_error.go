@@ -1,6 +1,7 @@
 package managedhome
 
 import (
+	"context"
 	"errors"
 	"syscall"
 
@@ -38,4 +39,26 @@ func (m *Manager) logLockFailure(h *Home, err error) {
 	_ = errors.As(err, &errno)
 	m.log.Warn("managed native home lock unavailable", "receipt", true,
 		"home_id", h.affinity.HomeID, "cause_type", cause, "errno", int(errno), "os_cause", errno.Error(), "effect", "turn on this home fails until the lock is available")
+}
+
+func (m *Manager) logInitialization(h *Home, phase, result string, err error) {
+	cause := ""
+	var typed seam.TypedError
+	if errors.As(err, &typed) {
+		cause = typed.UnderlyingCause.Type
+	} else if errors.Is(err, context.Canceled) {
+		cause = "preparation_cancelled"
+	} else if errors.Is(err, context.DeadlineExceeded) {
+		cause = "preparation_deadline"
+	}
+	var errno syscall.Errno
+	_ = errors.As(err, &errno)
+	args := []any{"receipt", true, "account_id", h.affinity.AccountID,
+		"home_id", h.affinity.HomeID, "actual_home_id", h.storageID(),
+		"phase", phase, "result", result, "cause_type", cause, "errno", int(errno)}
+	if err != nil {
+		m.log.Warn("managed native home initialization", args...)
+	} else {
+		m.log.Info("managed native home initialization", args...)
+	}
 }

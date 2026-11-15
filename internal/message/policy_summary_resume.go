@@ -11,7 +11,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/jeffpierce/gormlin/internal/contextbudget"
 	"github.com/jeffpierce/gormlin/internal/contextplan"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -49,10 +48,14 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 	if (parent == nil && cursor.ParentCheckpointID != "") || (parent != nil && parent.ID != cursor.ParentCheckpointID) {
 		return outerRuntime, errors.New("message: retained parent context checkpoint changed while summary was parked")
 	}
-	keepTail := cursor.WindowTokens / 4
-	if cursor.Manual {
-		keepTail = 0
+	if cursor.SourceView != "" && !contextplan.ValidSourceView(cursor.SourceView) {
+		return outerRuntime, retiredSummaryViewFailure(cursor.SourceView)
 	}
+	summaryBudget, err := cursor.summaryBudget()
+	if err != nil {
+		return outerRuntime, err
+	}
+	keepTail := summaryBudget.KeepTail
 	projected, err := contextplan.Project(outer, parent)
 	if err != nil {
 		return outerRuntime, err
@@ -89,22 +92,22 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 			chunkOutputTokens = cursor.pendingOutputTokens()
 			retryAlreadyUsed = true
 		}
-		request, chunkBytes, estimated, fitErr := nextContextSummaryChunk(chunkBase, summary, remaining, cursor.WindowTokens, chunkOutputTokens)
+		request, chunkBytes, estimated, fitErr := nextContextSummaryChunkWithin(chunkBase, summary, remaining, summaryBudget.inputLimit(chunkOutputTokens), chunkOutputTokens)
 		if fitErr != nil {
 			return outerRuntime, fitErr
 		}
 		if index != cursor.ChunkIndex {
 			if err = retainPolicySummaryCursor(job, plan, parent, request, remaining, summary, chunkBytes, index,
-				cursor.WindowTokens, cursor.OutputTokens, cursor.EstimatedTokensBefore, cursor.ModelWindow, attempts, cursor.Manual); err != nil {
+				summaryBudget, cursor.OutputTokens, cursor.EstimatedTokensBefore, cursor.ModelWindow, attempts, cursor.Manual); err != nil {
 				return outerRuntime, err
 			}
 		}
 		retainRetry := func(retryRequest seam.DispatchRequest, retryConsumed int, retryAttempts []seam.OpaqueID) error {
 			return retainPolicySummaryCursor(job, plan, parent, retryRequest, remaining, summary, retryConsumed, index,
-				cursor.WindowTokens, cursor.OutputTokens, cursor.EstimatedTokensBefore, cursor.ModelWindow, retryAttempts, cursor.Manual)
+				summaryBudget, cursor.OutputTokens, cursor.EstimatedTokensBefore, cursor.ModelWindow, retryAttempts, cursor.Manual)
 		}
 		candidate, used, lastEstimate, chunkAttempts, summaryErr := a.summarizeContextChunkWithRetry(ctx, job, adapter,
-			chunkBase, request, summary, remaining, cursor.WindowTokens, cursor.OutputTokens,
+			chunkBase, request, summary, remaining, summaryBudget, cursor.OutputTokens,
 			chunkBytes, estimated, retryAlreadyUsed, attempts, retainRetry, index+1)
 		attempts = append(attempts, chunkAttempts...)
 		if summaryErr != nil {
@@ -203,6 +206,9 @@ func (a *Authority) saveResumedContextSummary(ctx context.Context, job *dispatch
 	if cursor.Manual {
 		created.Trigger = "manual"
 	}
+	if cursor.RecoveryBound {
+		created.Trigger = "provider-overflow"
+	}
 	if parent != nil {
 		created.ParentID = parent.ID
 	}
@@ -219,17 +225,12 @@ func (a *Authority) saveResumedContextSummary(ctx context.Context, job *dispatch
 	}
 	candidate := prepared
 	candidate.ContextCheckpointFact = created.HostFact()
-	toolTokens, _ := job.deliveredToolTokens(cursor.WindowTokens)
+	toolTokens, _ := job.deliveredToolTokens(cursor.PreparationWindowTokens)
 	created.EstimatedTokensAfter = contextplan.Estimate(candidate) + toolTokens
-	policy := contextbudget.FromSettings(&job.op.generalSettings.ContextCompaction)
-	budget := policy.ForWindow(cursor.WindowTokens, outer.MaxTokens)
 	if !cursor.Manual && created.EstimatedTokensAfter >= cursor.EstimatedTokensBefore {
 		return outer, errors.New("message: resumed context summary did not reduce the provider request")
 	}
-	fitLimit := cursor.WindowTokens
-	if budget.Viable {
-		fitLimit = budget.UsableTokens
-	}
+	fitLimit := cursor.FinalFitLimitTokens
 	if created.EstimatedTokensAfter > fitLimit {
 		return outer, fmt.Errorf("message: resumed context summary exceeds the frozen usable input budget: estimated %d, budget %d", created.EstimatedTokensAfter, fitLimit)
 	}

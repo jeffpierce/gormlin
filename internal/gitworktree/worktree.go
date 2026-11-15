@@ -36,7 +36,7 @@ func Create(ctx context.Context, log *slog.Logger, base Base, path, branch strin
 	if _, err = run(ctx, log, base.Repo, "worktree", "add", "-b", branch, path, base.Commit); err != nil {
 		if log != nil {
 			log.Warn("git worktree add failed", "module", "gitworktree", "repo", base.Repo, "branch", branch, "path", path,
-				"path_length", PathLength(path), "base_commit", base.Commit, "cause", err.Error(), "effect", "worktree not created")
+				"path_length", PathLength(path), "base_commit", base.Commit, "cause", err.Error(), "effect", "worktree outcome unconfirmed; cleanup pending")
 		}
 		cleanupFailedAdd(ctx, log, base, path, branch, existed)
 		return Worktree{}, fail("worktree_add", "Cannot create worktree %q (path length %d) on branch %q: %v", path, PathLength(path), branch, err)

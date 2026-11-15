@@ -4,6 +4,7 @@ package onboardinglocal
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -30,13 +31,16 @@ func (windowsInstaller) observe(_ context.Context, _ *Manager, _ *operation) ins
 }
 
 func (windowsInstaller) install(ctx context.Context, m *Manager, op *operation) error {
-	staging, err := os.MkdirTemp("", "gormlin-ollama-*")
+	staging, _, err := m.createSetupStage(op, os.TempDir(), "gormlin-ollama-", "", "download_stage")
 	if err != nil {
+		if errors.Is(err, errSetupStageParentUnsupported) {
+			return &Error{Cause: "install_staging_unsupported"}
+		}
 		return &Error{Cause: "install_staging_failed"}
 	}
-	defer os.RemoveAll(staging)
+	defer func() { _ = m.removeOwnedPath(op, staging) }()
 	installer := filepath.Join(staging, "OllamaSetup.exe")
-	if err := downloadFile(ctx, m.downloadClient, "https://ollama.com/download/OllamaSetup.exe", installer); err != nil {
+	if err := m.downloadWindowsSetup(ctx, staging); err != nil {
 		return err
 	}
 	if err := verifyOllamaSignature(ctx, m, op, installer); err != nil {
@@ -52,7 +56,13 @@ func (windowsInstaller) start(ctx context.Context, m *Manager, op *operation, ex
 	if !filepath.IsAbs(executable) || !strings.EqualFold(filepath.Base(executable), "ollama.exe") {
 		return &Error{Cause: "install_launch_failed"}
 	}
-	if err := startOwnedCommand(ctx, m, op, executable, "serve"); err != nil {
+	host, ok := ownedOllamaHost(op.endpoint)
+	if !ok {
+		return &Error{Cause: "owned_endpoint_unsupported"}
+	}
+	env := withOwnedEnvironment(os.Environ(), "OLLAMA_HOST", host, true)
+	m.log.Info("starting owned Ollama server", "module", "onboarding.local", "operation_id", operationID(op), "config_revision", op.revision, "target", host)
+	if err := startOwnedCommandWithEnv(ctx, m, op, executable, env, "serve"); err != nil {
 		return &Error{Cause: "install_launch_failed"}
 	}
 	return nil

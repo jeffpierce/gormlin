@@ -40,7 +40,7 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 	if env.Kind == KindCommand {
 		lane = seam.LaneCommand
 	}
-	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		target, err := goalTargetForConversation(ctx, deps.Conversations, endpoint, req.ConversationID, req.StandingAgentID)

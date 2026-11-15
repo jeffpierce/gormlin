@@ -30,11 +30,14 @@ func (m *Manager) resolveToolchain(needNPM bool) (toolchain, error) {
 	t := toolchain{pathSource: m.pathSource()}
 	var err error
 	if t.node, err = exec.LookPath("node"); err != nil {
-		return t, fmt.Errorf("node_not_found: install Node.js 18 or newer; searched the PATH from the %s", t.pathSource)
+		return t, fmt.Errorf("node_not_found: install Node.js 22 or newer; searched the PATH from the %s", t.pathSource)
+	}
+	if err := checkNodeVersion(t.node); err != nil {
+		return t, err
 	}
 	if needNPM {
 		if t.npm, err = exec.LookPath("npm"); err != nil {
-			return t, errors.New("npm_not_found: install Node.js 18 or newer (it includes npm); searched the PATH from the " + t.pathSource)
+			return t, errors.New("npm_not_found: install Node.js 22 or newer (it includes npm); searched the PATH from the " + t.pathSource)
 		}
 	}
 	return t, nil

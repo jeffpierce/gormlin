@@ -16,16 +16,20 @@ const maxAuditTool = 64
 // an input, a result, a page error message or a URL; page text stays inside the
 // tool family's untrusted frame.
 type Audit struct {
-	Origin       string                  `json:"origin"`
-	Tool         string                  `json:"tool"`
-	ToolKind     seam.WebMCPToolKind     `json:"tool_kind"`
-	ToolDigest   string                  `json:"tool_digest"`
-	Consent      ConsentSummary          `json:"consent"`
-	Outcome      seam.WebMCPOutcome      `json:"outcome"`
-	Code         seam.Code               `json:"code,omitempty"`
-	Cause        string                  `json:"cause,omitempty"`
-	Interactions CallSummaryInteractions `json:"interactions"`
-	ElapsedMS    int64                   `json:"elapsed_ms"`
+	CallID             string                  `json:"call_id"`
+	Delivery           seam.WebMCPDelivery     `json:"delivery"`
+	EffectUncertain    bool                    `json:"effect_uncertain"`
+	SettlementObserved bool                    `json:"settlement_observed"`
+	Origin             string                  `json:"origin"`
+	Tool               string                  `json:"tool"`
+	ToolKind           seam.WebMCPToolKind     `json:"tool_kind"`
+	ToolDigest         string                  `json:"tool_digest"`
+	Consent            ConsentSummary          `json:"consent"`
+	Outcome            seam.WebMCPOutcome      `json:"outcome"`
+	Code               seam.Code               `json:"code,omitempty"`
+	Cause              string                  `json:"cause,omitempty"`
+	Interactions       CallSummaryInteractions `json:"interactions"`
+	ElapsedMS          int64                   `json:"elapsed_ms"`
 }
 
 // CallFailure is a host-authored refusal or failure of a call that resolved to
@@ -49,6 +53,7 @@ type interactionStats struct {
 func auditFor(c *call, consent *consentResult, outcome seam.WebMCPOutcome, werr *seam.WebMCPError, ia interactionStats, started time.Time) Audit {
 	p := c.prepared
 	a := Audit{
+		CallID: c.id, Delivery: c.delivery, EffectUncertain: c.delivery != seam.WebMCPDeliveryNotStarted && !c.resultObserved, SettlementObserved: c.resultObserved,
 		Origin: p.origin, Tool: cleanName(p.tool.tool.Name, maxAuditTool), ToolKind: p.tool.tool.Kind, ToolDigest: p.tool.digest,
 		Consent:      ConsentSummary{Source: seam.WebMCPConsentNone},
 		Outcome:      outcome,
@@ -66,5 +71,18 @@ func auditFor(c *call, consent *consentResult, outcome seam.WebMCPOutcome, werr 
 
 // failure wraps werr with the call's audit block.
 func failure(c *call, consent *consentResult, werr *seam.WebMCPError, ia interactionStats, started time.Time) *CallFailure {
-	return &CallFailure{Err: werr, Audit: auditFor(c, consent, outcomeOf(werr.Code), werr, ia, started)}
+	copy := *werr
+	copy.Delivery, copy.EffectUncertain = c.delivery, c.delivery != seam.WebMCPDeliveryNotStarted && !c.resultObserved
+	outcome := outcomeOf(copy.Code)
+	if copy.EffectUncertain && outcome == seam.WebMCPOutcomeRefused {
+		outcome = seam.WebMCPOutcomeEffectUncertain
+	}
+	return &CallFailure{Err: &copy, Audit: auditFor(c, consent, outcome, &copy, ia, started)}
+}
+
+func (s *Service) progress(c *call) {
+	if c.prepared.progress != nil {
+		c.prepared.progress(auditFor(c, c.consent, seam.WebMCPOutcomeCancelled,
+			fail(seam.CodeWebMCPCancelled, seam.WebMCPCauseOperationCancelled, ""), interactionStats{}, c.started))
+	}
 }

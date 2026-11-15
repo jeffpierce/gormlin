@@ -116,6 +116,7 @@ func TestStoreBoundary(t *testing.T) {
 		t.Fatalf("Save did not write the canonical origin: %s", sec.data[SectionName])
 	}
 	sec.data[SectionName] = []byte(`{"sso":{"issuer":"http://idp.example.test","client_id":"c"},"reach":[]}`)
+	store.Refresh() // watcher refresh publishes hand edits before memory-only decisions
 	if _, err := store.Policy(); err == nil || !strings.Contains(err.Error(), "http is allowed only") {
 		t.Fatalf("hand edit with an http issuer: %v", err)
 	}

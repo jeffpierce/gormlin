@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -36,7 +37,12 @@ func appendTerminalResultWithFiles(ctx context.Context, result seam.Result, file
 	if _, err := files.AppendResult(ctx, string(result.ConversationID), string(result.OperationID), int64(result.ConversationGeneration), fullPayload, keyframe, appends); err != nil {
 		return fmt.Errorf("append canonical terminal result body: %w", err)
 	}
-	return appendTerminalResult(ctx, result, files)
+	if err := appendTerminalResult(ctx, result, files); err != nil {
+		slog.Warn("conversation terminal result retained; live frame publication failed", "module", "conversation", "receipt", true,
+			"conversation_id", result.ConversationID, "operation_id", result.OperationID,
+			"effect", "the terminal result remains committed in the transcript", "cause", err)
+	}
+	return nil
 }
 
 // appendTerminalResult keeps the result frame of an in-process operation.

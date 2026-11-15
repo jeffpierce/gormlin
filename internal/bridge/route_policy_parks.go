@@ -48,7 +48,7 @@ func (r *Router) routePolicyParksRead(env Envelope, deps Deps, log *slog.Logger)
 		r.replyError(env, seam.CodeProtocolUnqualified, "Policy park read requires a valid page cursor.", log)
 		return
 	}
-	ok, rejection := deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		page, err := deps.PolicyParks.ReadPolicyParks(ctx, seam.PolicyParkQuery{
@@ -101,7 +101,7 @@ func (r *Router) routePolicyParkRule(env Envelope, deps Deps, log *slog.Logger) 
 	if request.Action == seam.PolicyParkCancel {
 		lane = seam.LaneCancel
 	}
-	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
 		defer cancel()
 		receipt, err := deps.PolicyParkRulings.RulePolicyPark(ctx, command)

@@ -18,14 +18,12 @@ func (m *Manager) parkUnusedCurrent(ctx context.Context, current seam.NativeHome
 	if _, err := os.Lstat(target); errors.Is(err, os.ErrNotExist) {
 		return "", nil, nil
 	} else if err != nil {
-		return "", nil, err
+		return "", nil, resourceCause("current_home_path_unavailable", err)
 	}
-	if err := secureDirectory(target, false); err != nil {
-		return "", nil, err
-	}
-	lock, err := openExclusive(filepath.Join(target, lockName))
+	home := &Home{manager: m, affinity: current, manifestAffinity: current, path: target}
+	lock, err := m.lockInitializedHome(ctx, home, true, nil)
 	if err != nil {
-		return "", nil, resourceRetry("current_home_lock_unavailable", err)
+		return "", nil, err
 	}
 	keep := false
 	defer func() {
@@ -33,10 +31,6 @@ func (m *Manager) parkUnusedCurrent(ctx context.Context, current seam.NativeHome
 			_ = lock.Close()
 		}
 	}()
-	home := &Home{manager: m, affinity: current, manifestAffinity: current, path: target}
-	if err := home.checkManifest(false); err != nil {
-		return "", nil, err
-	}
 	marker, present, err := readMarker(target, current.HomeID)
 	if err == nil && present {
 		err = reconcileLease(ctx, home, marker)
@@ -46,7 +40,7 @@ func (m *Manager) parkUnusedCurrent(ctx context.Context, current seam.NativeHome
 	}
 	entries, err := os.ReadDir(target)
 	if err != nil {
-		return "", nil, err
+		return "", nil, resourceCause("home_contents_unavailable", err)
 	}
 	for _, entry := range entries {
 		if entry.Name() != manifestName && entry.Name() != lockName {
@@ -55,14 +49,14 @@ func (m *Manager) parkUnusedCurrent(ctx context.Context, current seam.NativeHome
 	}
 	nonce, err := newNonce()
 	if err != nil {
-		return "", nil, err
+		return "", nil, resourceRetry("adoption_nonce_unavailable", err)
 	}
 	parked := filepath.Join(m.root, ".gormlin-unused-home-"+current.HomeID+"-"+nonce)
 	if err := checkedHomeMove(m.root, target, parked); err != nil {
 		return "", nil, err
 	}
 	if err := renameHomeDirectory(m.root, target, parked); err != nil {
-		return "", nil, err
+		return "", nil, resourceRetry("adoption_rename_unavailable", err)
 	}
 	keep = true
 	m.logAdoption(current, filepath.Base(parked), "unused_home_preserved", "")

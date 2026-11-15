@@ -7,11 +7,11 @@ func init() {
 	// the union of the event bodies the journal stores and the page reads.
 	for i := range surfaces {
 		if surfaces[i].Name == "conversation" {
-			surfaces[i].Roots = append(surfaces[i].Roots, "Accepted", "Result", "ErrorEvent", "ChildResultEvent", "WorkQueuedEvent",
+			surfaces[i].Roots = append(surfaces[i].Roots, "Accepted", "Result", "ErrorEvent", "ChildResultEvent", "WorkQueuedEvent", "PageStreamEvent", "ContextNoticePayload",
 				"OrphanReleaseReply", "NativeOrphanReleaseReply", "InboxChangedEvent")
 			surfaces[i].Unions = append(surfaces[i].Unions, Union{
 				Field: "ConversationFrame.payload", Name: "ConversationFramePayload",
-				Members: []string{"Accepted", "Result", "ErrorEvent", "ChildResultEvent", "WorkQueuedEvent",
+				Members: []string{"Accepted", "Result", "ErrorEvent", "ChildResultEvent", "WorkQueuedEvent", "PageStreamEvent", "ContextNoticePayload",
 					"OrphanReleaseReply", "NativeOrphanReleaseReply", "InboxChangedEvent"},
 			})
 		}

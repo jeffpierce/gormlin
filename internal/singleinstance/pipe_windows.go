@@ -4,6 +4,8 @@ package singleinstance
 
 import (
 	"errors"
+	"fmt"
+	"sync"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -13,13 +15,19 @@ import (
 // it reports ErrForwardRefused rather than claiming the click was delivered.
 const ackPayload = "singleinstance:ok"
 
-// pipeListener is the primary's accept loop. One pipe instance is created up
-// front and reused across connections, so the name exists for the whole
-// primary lifetime and a forwarder never sees a gap where the host looks gone.
+const pipeServerExchangeTimeout = 5 * time.Second
+
+// pipeListener owns the one server handle and the single outstanding overlapped
+// operation on it. The handle remains open until the serving goroutine drains
+// that operation and exits.
 type pipeListener struct {
 	holder *Holder
 	handle windows.Handle
 	name   string
+
+	mu      sync.Mutex
+	closing bool
+	active  *pipeIOOperation
 }
 
 func newPipeListener(holder *Holder) (*pipeListener, error) {
@@ -30,7 +38,7 @@ func newPipeListener(holder *Holder) (*pipeListener, error) {
 	// PIPE_REJECT_REMOTE_CLIENTS: this is a local activation route only. A
 	// remote process has no business handing this host an event identity.
 	handle, err := windows.CreateNamedPipe(name,
-		windows.PIPE_ACCESS_DUPLEX,
+		windows.PIPE_ACCESS_DUPLEX|windows.FILE_FLAG_OVERLAPPED,
 		windows.PIPE_TYPE_MESSAGE|windows.PIPE_READMODE_MESSAGE|windows.PIPE_WAIT|windows.PIPE_REJECT_REMOTE_CLIENTS,
 		windows.PIPE_UNLIMITED_INSTANCES, maxPayloadBytes, maxPayloadBytes, 0, nil)
 	if err != nil {
@@ -39,32 +47,19 @@ func newPipeListener(holder *Holder) (*pipeListener, error) {
 	return &pipeListener{holder: holder, handle: handle, name: holder.names.Pipe}, nil
 }
 
-// unblock wakes a listener parked in ConnectNamedPipe by connecting to it once
-// with the ping payload, which the listener acknowledges and does not deliver.
-func (l *pipeListener) unblock() {
-	pipe, err := dialPipe(l.name, 500*time.Millisecond)
-	if err != nil {
-		return
-	}
-	defer windows.CloseHandle(pipe)
-	// The greeting is read and discarded; the ping exists only to wake accept.
-	_, _ = readMessage(pipe)
-	_ = writeMessage(pipe, pingPayload)
-	_, _ = readMessage(pipe)
-}
-
-// serveUntilStopped accepts connections until the holder is closed.
 func (l *pipeListener) serveUntilStopped() {
 	defer windows.CloseHandle(l.handle)
+	observer := pipeIOObserver{log: l.holder.log, rootKey: l.holder.names.Key, side: "server"}
 	for {
 		select {
 		case <-l.holder.stop:
 			return
 		default:
 		}
-		err := windows.ConnectNamedPipe(l.handle, nil)
-		// ERROR_PIPE_CONNECTED means a client won the race to connect before
-		// this call; the connection is live and must still be served.
+		_, err := runPipeIO(l.handle, l, "accept", time.Time{}, nil, observer,
+			func(overlapped *windows.Overlapped, _ *uint32) error {
+				return windows.ConnectNamedPipe(l.handle, overlapped)
+			})
 		if err != nil && !errors.Is(err, windows.ERROR_PIPE_CONNECTED) {
 			select {
 			case <-l.holder.stop:
@@ -73,48 +68,112 @@ func (l *pipeListener) serveUntilStopped() {
 			}
 			l.holder.logAcceptFailed("pipe", l.name,
 				"error_type", "pipe_accept", "error", err.Error())
-			// Windows reports a real accept failure per connection attempt, not
-			// per listener. Pause briefly so a persistent cause cannot spin.
-			time.Sleep(100 * time.Millisecond)
+			if !sleepUntilStopped(l.holder.stop, 100*time.Millisecond) {
+				return
+			}
 			continue
 		}
 		l.holder.logAcceptRecovered()
 		l.serveConnection()
-		_ = windows.FlushFileBuffers(l.handle)
-		_ = windows.DisconnectNamedPipe(l.handle)
+		if err := windows.DisconnectNamedPipe(l.handle); err != nil && !errors.Is(err, windows.ERROR_PIPE_NOT_CONNECTED) {
+			select {
+			case <-l.holder.stop:
+			default:
+				l.holder.log.Warn("single instance pipe disconnect failed", "module", "singleinstance",
+					"root_key", l.holder.names.Key, "error_type", fmt.Sprintf("%T", err), "error", err.Error())
+			}
+		}
+		select {
+		case <-l.holder.stop:
+			return
+		default:
+		}
 	}
 }
 
-// serveConnection runs one forwarded activation to its acknowledgement.
-//
-// The greeting carries this process's id first, before the payload is read, so
-// the forwarder can grant foreground rights while it still holds them.
+func sleepUntilStopped(stop <-chan struct{}, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-stop:
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+// serveConnection runs one bounded exchange. The greeting carries the current
+// process id first so the forwarder can grant foreground rights before sending
+// the activation payload.
 func (l *pipeListener) serveConnection() {
+	deadline := time.Now().Add(pipeServerExchangeTimeout)
+	started := time.Now()
+	observer := pipeIOObserver{log: l.holder.log, rootKey: l.holder.names.Key, side: "server"}
 	pid := windows.GetCurrentProcessId()
-	if err := writeMessage(l.handle, greetingFor(pid)); err != nil {
-		l.holder.log.Warn("single instance greeting failed", "effect", "this forwarded launch request was lost; the instance is not brought forward", "module", "singleinstance",
-			"root_key", l.holder.names.Key, "error_type", "pipe_write", "error", err.Error())
+	if err := writeMessage(l.handle, greetingFor(pid), "greeting_write", deadline, l, observer); err != nil {
+		l.logConnectionFailure("greeting", err, "this forwarded launch request was lost; the instance is not brought forward", started)
 		return
 	}
-	payload, err := readMessage(l.handle)
+	payload, err := readMessage(l.handle, "payload_read", deadline, l, observer)
 	if err != nil {
-		l.holder.log.Warn("single instance read failed", "effect", "this forwarded launch request was lost; the instance is not brought forward", "module", "singleinstance",
-			"root_key", l.holder.names.Key, "error_type", "pipe_read", "error", err.Error())
+		l.logConnectionFailure("payload_read", err, "this forwarded launch request was lost; the instance is not brought forward", started)
 		return
 	}
 	if payload == pingPayload {
-		_ = writeMessage(l.handle, ackPayload)
+		if err := writeMessage(l.handle, ackPayload, "ping_ack_write", deadline, l, observer); err != nil {
+			l.logConnectionFailure("ping_ack", err, "the compatibility ping was not acknowledged", started)
+			return
+		}
+		l.waitForPeerClose(deadline, observer)
 		return
 	}
+
 	delivered := l.holder.deliver(payload)
 	l.holder.log.Info("single instance activation received", "module", "singleinstance",
 		"receipt", true, "root_key", l.holder.names.Key, "primary_pid", pid,
-		"payload_bytes", len(payload), "delivered", delivered)
+		"payload_bytes", len(payload), "enqueued", delivered)
+	ack := ackPayload
 	if !delivered {
-		// The forwarder must not exit reporting success for an activation this
-		// host dropped, so the refusal is explicit rather than a bare ack.
-		_ = writeMessage(l.handle, "singleinstance:dropped")
+		if l.holder.activations == nil {
+			ack = noWindowPayload
+		} else {
+			ack = "singleinstance:dropped"
+		}
+	}
+	if err := writeMessage(l.handle, ack, "ack_write", deadline, l, observer); err != nil {
+		l.holder.log.Warn("single instance acknowledgement was not confirmed", "effect", "delivery outcome is uncertain; the launch is not replayed",
+			"module", "singleinstance", "root_key", l.holder.names.Key, "payload_bytes", len(payload),
+			"enqueued", delivered, "ack", ack, "error_type", fmt.Sprintf("%T", err), "error", err.Error())
 		return
 	}
-	_ = writeMessage(l.handle, ackPayload)
+	l.holder.log.Info("single instance acknowledgement sent", "module", "singleinstance", "root_key", l.holder.names.Key,
+		"payload_bytes", len(payload), "enqueued", delivered, "ack", ack)
+	l.waitForPeerClose(deadline, observer)
+}
+
+func (l *pipeListener) waitForPeerClose(deadline time.Time, observer pipeIOObserver) {
+	buffer := make([]byte, 1)
+	count, err := readPipeBytes(l.handle, buffer, deadline, l, "response_drain", observer)
+	if errors.Is(err, windows.ERROR_BROKEN_PIPE) || errors.Is(err, windows.ERROR_PIPE_NOT_CONNECTED) || errors.Is(err, windows.ERROR_NO_DATA) {
+		return
+	}
+	if err != nil {
+		l.holder.log.Warn("single instance response drain ended", "module", "singleinstance", "root_key", l.holder.names.Key,
+			"bytes", count, "error_type", fmt.Sprintf("%T", err), "error", err.Error())
+		return
+	}
+	l.holder.log.Warn("single instance peer wrote after its response", "module", "singleinstance", "root_key", l.holder.names.Key,
+		"bytes", count, "cause", "unexpected_post_response_data")
+}
+
+func (l *pipeListener) logConnectionFailure(phase string, err error, effect string, started time.Time) {
+	select {
+	case <-l.holder.stop:
+		l.holder.log.Info("single instance pipe operation stopped", "module", "singleinstance",
+			"root_key", l.holder.names.Key, "phase", phase, "elapsed_ms", time.Since(started).Milliseconds(), "completion_observed", true)
+	default:
+		l.holder.log.Warn("single instance pipe exchange failed", "effect", effect, "module", "singleinstance",
+			"root_key", l.holder.names.Key, "phase", phase, "elapsed_ms", time.Since(started).Milliseconds(),
+			"error_type", fmt.Sprintf("%T", err), "error", err.Error())
+	}
 }

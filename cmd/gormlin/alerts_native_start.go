@@ -6,8 +6,7 @@ import (
 )
 
 // noteNativeAlertStart levels a native alert sink start failure. A build with
-// no native toast sink (Linux: no OS notification or launcher badge sender
-// exists there) reports it unavailable at INFO, with its effect stated: in-app
+// no available native toast service reports it unavailable at INFO, with its effect stated: in-app
 // alerts still deliver. Any other failure loses native alerts.
 func noteNativeAlertStart(log *slog.Logger, startErr error) {
 	if startErr == nil {

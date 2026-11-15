@@ -20,7 +20,7 @@ func (h *Host) admitRevert(ctx context.Context, endpoint seam.SurfaceEndpoint, c
 	var proposal Proposal
 	var landed LandingReceipt
 	var replayed bool
-	err = h.book.with(func() error {
+	err = h.book.admit(func() error {
 		var e error
 		if reply, replayed, e = h.book.replayLocked(endpoint, command); replayed || e != nil {
 			return e
@@ -60,7 +60,7 @@ func (h *Host) admitRevert(ctx context.Context, endpoint seam.SurfaceEndpoint, c
 	if err != nil {
 		return reply, err
 	}
-	err = h.book.with(func() error {
+	err = h.book.admit(func() error {
 		var e error
 		// Recheck replay after the filesystem read: two identical callers may have
 		// reached capture, but only one command may become queued work.

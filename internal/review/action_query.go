@@ -49,6 +49,9 @@ func (h *Host) Query(ctx context.Context, endpoint seam.SurfaceEndpoint, query s
 				return reply, err
 			}
 			action.Feedback = &observed
+			if observed.ExecutionState == "interrupted" {
+				action.State, action.Error = "interrupted", observed.ExecutionDetail
+			}
 			reply.Actions = append(reply.Actions, action)
 			continue
 		}
@@ -68,5 +71,14 @@ func (h *Host) Query(ctx context.Context, endpoint seam.SurfaceEndpoint, query s
 		action.Commit = landing.Commit
 		reply.Actions = append(reply.Actions, action)
 	}
-	return reply, nil
+	// Observation can reopen a lost feedback target. Return its current state
+	// in this same refresh, not a stale changes_requested projection.
+	err = h.book.with(func() error {
+		row, e := h.book.proposal(string(query.ProposalID), string(endpoint.PrincipalID))
+		if e == nil {
+			reply.Proposal.State, reply.Proposal.Revision = seam.ReviewProposalState(row.Proposal.State), row.Proposal.Revision
+		}
+		return e
+	})
+	return reply, err
 }

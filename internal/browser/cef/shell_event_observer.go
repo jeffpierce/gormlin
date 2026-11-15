@@ -48,7 +48,13 @@ func (h *Host) ObserveShellEvents(handle Handle, fn func(Event)) (func(), error)
 		h.shellObserverMu.Unlock()
 		observer.once.Do(func() { close(observer.stop) })
 	}
+	finish, admitted := h.life.shellObservers.retain(cancel)
+	if !admitted {
+		cancel()
+		return nil, fmt.Errorf("cef: shell observers are retired")
+	}
 	go func() {
+		defer finish()
 		defer cancel()
 		for {
 			select {

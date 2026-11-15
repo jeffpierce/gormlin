@@ -44,7 +44,7 @@ func (r *Router) routeDAG(env Envelope, deps Deps, log *slog.Logger) {
 			lane = seam.LaneCancel
 		}
 	}
-	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		body, err := dagRequest(ctx, env, deps)

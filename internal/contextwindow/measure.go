@@ -58,7 +58,7 @@ func Measure(ctx context.Context, reader seam.UsageContextReader, inventory Inve
 	if view.FinishedAt == nil && measurement.Status != "observed" {
 		pending := retainPendingMeasurement(ctx, reader, inventory, target, view)
 		if pending.Status != seam.ContextStatusPending || pending.Reason != "request_in_progress" {
-			return pending
+			return retainLatestRequestWindow(pending, measurement, view.Attribution)
 		}
 		// No earlier request on this target measured (e.g. the model was just
 		// switched): estimate from the conversation's latest complete count.
@@ -67,7 +67,7 @@ func Measure(ctx context.Context, reader seam.UsageContextReader, inventory Inve
 			admitted := view.Attribution.AdmittedAt
 			estimate.NewerAttemptID, estimate.NewerAdmittedAt = view.Attribution.AttemptID, &admitted
 		}
-		return estimate
+		return retainLatestRequestWindow(estimate, measurement, view.Attribution)
 	}
 	if !measurement.HasUsage() {
 		return estimateAcrossModels(ctx, reader, inventory, target, measurement, view)
@@ -85,11 +85,8 @@ func measureAttempt(ctx context.Context, reader seam.UsageContextReader, invento
 	if view.LastObservation != nil && view.LastObservation.Scope == "thread_cumulative" {
 		return measureNativeTurn(view, target)
 	}
-	if view.LastObservation == nil || view.LastObservation.Scope != "request_cumulative" ||
-		view.LastObservation.Counters.InputTokens == nil ||
-		*view.LastObservation.Counters.InputTokens < 0 || !view.LastObservation.Complete {
-		return unavailable("request_usage_unavailable")
-	}
+	hasInput := view.LastObservation != nil && view.LastObservation.Scope == "request_cumulative" &&
+		view.LastObservation.Counters.InputTokens != nil && *view.LastObservation.Counters.InputTokens >= 0 && view.LastObservation.Complete
 	var inventoryLimit int64
 	var observationID, routeType, windowAttemptID seam.OpaqueID
 	var modelID, missing string
@@ -128,26 +125,41 @@ func measureAttempt(ctx context.Context, reader seam.UsageContextReader, invento
 	reported := reportedEvidence.window
 	if reported > 0 {
 		// The request's own window outranks the inventory's model limit.
-		window = budgetWindow(routeType, modelID, reported, seam.ContextWindowSourceNativeProvider,
-			"", a)
+		window = budgetWindow(routeType, modelID, reported, reportedEvidence.source,
+			string(reportedEvidence.typed.ObservationReason), a)
 		window = applyRequestWindowEvidence(window, reportedEvidence)
+		if window.ModelLimit == 0 && inventoryLimit > 0 {
+			window.ModelLimit = inventoryLimit
+		}
 	}
 	if window.Source != seam.ContextWindowSourceRouteInventory {
 		observationID, windowAttemptID, windowObservedAt = "", "", nil
 	}
-	observed := view.LastObservation.ObservedAt
-	if observed.IsZero() {
+	if reported > 0 {
+		windowAttemptID, windowObservedAt = a.AttemptID, reportedEvidence.observed
+	}
+	var observed time.Time
+	if view.LastObservation != nil {
+		observed = view.LastObservation.ObservedAt
+	}
+	if hasInput && observed.IsZero() {
 		return unavailable("observation_time_unavailable")
 	}
 	// Input above the window is still an observation: that source's limit was
 	// too generous, and automatic compaction must see the over-full context.
-	used := *view.LastObservation.Counters.InputTokens
+	var used *int64
+	if hasInput {
+		n := *view.LastObservation.Counters.InputTokens
+		used = &n
+	}
 	usable, reserve := attemptBudget(a, window.Tokens)
 	reason := "last_provider_request"
 	if historical {
 		reason = "last_provider_request_historical"
 	}
-	if reported > 0 {
+	if reportedEvidence.source == seam.ContextWindowSourcePlannedRequest {
+		reason = "last_provider_request_planned_window"
+	} else if reported > 0 {
 		reason = "last_provider_request_reported_window"
 	} else if windowAttemptID != "" && windowAttemptID != a.AttemptID {
 		reason = "last_provider_request_retained_window"
@@ -158,11 +170,16 @@ func measureAttempt(ctx context.Context, reader seam.UsageContextReader, invento
 		MeasurementSource: seam.ContextMeasurementRouteInventory,
 		ConversationID:    target.ConversationID,
 		SelectedBindingID: a.SelectedBinding.ModelBindingID,
-		InputTokens:       &used, ConfiguredWindowTokens: a.ContextWindowTokens, UsableTokens: usable, ReserveTokens: &reserve, AttemptID: a.AttemptID,
+		InputTokens:       used, ConfiguredWindowTokens: a.ContextWindowTokens, UsableTokens: usable, ReserveTokens: &reserve, AttemptID: a.AttemptID,
 		ObservationID: observationID, RequestObservationID: requestObservationID(a),
 		WindowAttemptID: windowAttemptID, WindowObservedAt: windowObservedAt,
 		ModelID: modelID, ObservedAt: &observed}
+	m.WindowEvidence = reportedEvidence.typed
 	window.Apply(&m)
+	if !hasInput {
+		m.Status, m.Reason, m.MeasurementSource = seam.ContextStatusUnavailable, "request_usage_unavailable", ""
+		m.AttemptID, m.ObservedAt = "", nil
+	}
 	return m
 }
 

@@ -91,6 +91,11 @@ func (a *Authority) admitProviderBoundary(ctx context.Context, job *dispatchJob,
 			err = a.usageStore.BeginAttempt(ctx, attr)
 		}
 		retained := err == nil || retainedPolicyAttempt(err)
+		if cause := typedCauseType(err); cause == "policy_grant_consumption_unconfirmed" || cause == "policy_grant_replacement_unconfirmed" {
+			// This is an uncertain single-use authorization write, not a
+			// temporarily unavailable provider dependency. Never loop or reuse it.
+			return zero, err
+		}
 		if retained {
 			job.usageAttemptIDs = append(job.usageAttemptIDs, id)
 		}

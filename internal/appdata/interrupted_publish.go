@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/singleinstance"
 )
 
 func targetContainsDatabase(root string) (bool, error) {
@@ -17,6 +19,8 @@ func targetContainsDatabase(root string) (bool, error) {
 	// target that has one has been initialized by Gormlin.
 	if _, err := os.Lstat(filepath.Join(root, "settings.json")); err == nil {
 		return true, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, fmt.Errorf("appdata: inspect target settings: %w", err)
 	}
 	found := false
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
@@ -105,7 +109,7 @@ func parkTarget(target string) (string, error) {
 	return parked, nil
 }
 
-func restoreParkedTarget(target string) error {
+func restoreParkedTarget(target string, ownership *singleinstance.Holder) error {
 	if _, err := os.Lstat(target); err == nil {
 		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -133,7 +137,7 @@ func restoreParkedTarget(target string) error {
 	prefix := "." + filepath.Base(target) + ".gormlin-parked-"
 	var candidates []string
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), prefix) {
+		if strings.HasPrefix(entry.Name(), prefix) && entry.IsDir() && entry.Type()&os.ModeSymlink == 0 {
 			candidates = append(candidates, entry.Name())
 		}
 	}
@@ -152,6 +156,9 @@ func restoreParkedTarget(target string) error {
 	resolvedTarget := filepath.Join(resolvedParent, filepath.Base(target))
 	if filepath.Dir(resolvedTarget) != resolvedParent {
 		return errors.New("appdata: restore target escaped its parent")
+	}
+	if err := ownership.PrepareAdoptionStage(target, parked); err != nil {
+		return fmt.Errorf("appdata: protect restored profile publication: %w", err)
 	}
 	if err := os.Rename(parked, resolvedTarget); err != nil {
 		return fmt.Errorf("appdata: restore interrupted publication: %w", err)

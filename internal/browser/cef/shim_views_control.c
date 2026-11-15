@@ -17,33 +17,9 @@ void shim_mac_views_reset_close(void) { mac_shell_close_authorized = 0; }
 #endif
 
 int shim_views_can_close(void) {
-  /* Windows and Linux ask every page tab before the shell may close; a page
-   * may ask the person (Leave this page?) and Stay cancels the quit. */
-#if defined(__linux__)
-  if (!shim_linux_shell_can_close()) return 0;
-#endif
-#if defined(_WIN32)
-  if (!shim_quit_can_close()) return 0;
-#endif
-#if defined(__APPLE__)
-  if (!mac_shell_close_authorized && g_shell_handle != 0) {
-    shim_mac_request_application_quit();
-    return 0;
-  }
-  if (g_shell_handle != 0) {
-    cef_browser_t* browser = shim_table_get(g_shell_handle);
-    cef_browser_host_t* host = browser != NULL ? browser->get_host(browser) : NULL;
-    int ready = host != NULL && host->try_close_browser(host);
-    if (host != NULL) host->base.release(&host->base);
-    if (!ready) return 0;
-  } else {
-    mac_shell_close_authorized = 0;
-  }
-#endif
-  goCefWindowClosing();
-  return 1;
+  if(!shim_lifecycle_shell_can_close())return 0;
+  goCefWindowClosing();return 1;
 }
-
 int shim_views_is_handle(int handle) {
   shim_slot_t* slot = shim_slot_get(handle);
   return slot != NULL && !slot->retiring && slot->view != NULL;
@@ -74,13 +50,10 @@ void shim_views_request_close(int handle) {
   if (browser == NULL) return;
   host = browser->get_host(browser);
   if (host == NULL) return;
-#if defined(__APPLE__)
-  if (handle == g_shell_handle) mac_shell_close_authorized = 1;
-#endif
-#if defined(_WIN32)
-  if (handle == g_shell_handle) shim_quit_authorize(); /* the host's own close asks no page */
-#endif
-  host->close_browser(host, 1);
+  if(handle==g_shell_handle) {
+    if(shim_lifecycle_shell_permitted && g_window)g_window->close(g_window);
+    else shim_lifecycle_shell_can_close();
+  } else host->close_browser(host,0);
   host->base.release(&host->base);
 }
 
@@ -157,24 +130,26 @@ void CEF_CALLBACK shim_views_window_activation_changed(
 #if !defined(__APPLE__)
   if (!active) {
     shim_window_return_deactivated();
-    return;
+    goto done;
   }
 #endif
   if (!active || g_shell_handle <= 0 ||
-      !shim_views_is_handle(g_shell_handle)) return;
+      !shim_views_is_handle(g_shell_handle)) goto done;
 #if defined(__APPLE__)
-  if (shim_mac_content_visible()) return;
+  if (shim_mac_content_visible()) goto done;
 #endif
   int handle;
   for (handle = shim_table_next(0); handle; handle = shim_table_next(handle)) {
     shim_slot_t* slot = shim_slot_get(handle);
     cef_overlay_controller_t* overlay = slot ? slot->overlay : NULL;
-    if (handle != g_shell_handle && overlay && overlay->is_visible(overlay)) return;
+    if (handle != g_shell_handle && overlay && overlay->is_visible(overlay)) goto done;
   }
 #if !defined(__APPLE__)
-  if (shim_window_return_activated()) return;
+  if (shim_window_return_activated()) goto done;
 #endif
   shim_focus(g_shell_handle);
   shim_emit_event(g_shell_handle, SHIM_EV_SHELL_FOCUS_REQUESTED, NULL, 0);
+done:
+  if (window) window->base.base.base.release(&window->base.base.base);
 }
 

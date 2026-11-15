@@ -18,13 +18,6 @@ const (
 	dragSteps                  = 10
 )
 
-func (x *x11) fake(kind, detail byte, px, py int) *linuxFail {
-	if err := xtest.FakeInputChecked(x.c, kind, detail, 0, x.root, int16(px), int16(py), 0).Check(); err != nil {
-		return fail("x11_input_failed", "XTest fake input type %d detail %d: %v", kind, detail, err)
-	}
-	return nil
-}
-
 // target validates the window against the bounds the model observed, then
 // brings it to the foreground and confirms _NET_ACTIVE_WINDOW names it.
 func (x *x11) target(req Request) (xproto.Window, Window, *linuxFail) {
@@ -112,6 +105,7 @@ func linuxInput(req Request) Response {
 		return f.response()
 	}
 	defer x.close()
+	x.recoveryID = req.RecoveryID
 	if err := xtest.Init(x.c); err != nil {
 		return fail("linux_xtest_unavailable", "the X server has no XTest extension, so input cannot be injected: %v", err).response()
 	}

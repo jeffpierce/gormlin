@@ -72,7 +72,7 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
 
   useEffect(() => {
     busySequence.current += 1;
-    setBusy(null);
+    setBusy(null); setCopied(null);
     setPreview(null); setStopReply(null);
   }, [coordinateKey]);
 
@@ -168,11 +168,11 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
   }, [beginBusy, captureContext, endBusy, isCurrentContext, onAdopted, ready, recovery, setError, setReply, waitForIdle]);
 
   const copyInput = useCallback(async (attempt: RecoveryAttemptView) => {
-    const text = localInput(attempt);
-    if (!attempt.input_available || text.startsWith('Original request')) return;
-    try { await navigator.clipboard.writeText(text); setCopied(attempt.attempt_operation_id); }
-    catch { setError('The original request could not be copied.'); }
-  }, []);
+    const input = localInput(attempt); const context = captureContext();
+    if (!input.available) return;
+    try { await navigator.clipboard.writeText(input.text); if (isCurrentContext(context)) setCopied(attempt.attempt_operation_id); }
+    catch { if (isCurrentContext(context)) setError('The original request could not be copied.'); }
+  }, [captureContext, isCurrentContext, setError]);
 
   if (ready === null) return null;
   if (reply === null && error === null) return null;
@@ -219,7 +219,7 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
               <div><dt>Observed</dt><dd>{attempt.observed_at || 'not observed'}</dd></div>
             </dl>
             <details className="gormlinRecovery__details"><summary>Provider and account details</summary><p>{routeDetails(attempt)}</p><p>Session {attempt.provider_session?.provider_session_id || 'not retained'} · turn {attempt.provider_session?.provider_turn_id || 'not retained'} · tip {attempt.remote_tip_turn_id || 'not observed'}</p></details>
-            <div className="gormlinRecovery__input"><span className="gormlinRecovery__inputLabel">Original request</span><p>{input}</p>{attempt.input_available && <button type="button" className="target-size" onClick={() => void copyInput(attempt)}>{copied === attempt.attempt_operation_id ? 'Copied' : 'Copy request'}</button>}</div>
+            <div className="gormlinRecovery__input"><span className="gormlinRecovery__inputLabel">Original request</span><p>{input.text}</p>{input.available && <button type="button" className="target-size" onClick={() => void copyInput(attempt)}>{copied === attempt.attempt_operation_id ? 'Copied' : 'Copy request'}</button>}</div>
             {attempt.qualified ? <p className="gormlinRecovery__notice">Status: {attempt.remote_state || 'qualified'}</p> : attempt.reason_code && <p className="gormlinRecovery__hold">Hold: {attempt.reason_code}</p>}
             {stopForAttempt && <p className="gormlinRecovery__hold">{stopStatus(stopForAttempt)}</p>}
             <div className="gormlinRecovery__actions">
@@ -234,6 +234,7 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
         );
         })}
       </details>
+      <p role="status">{copied ? 'Original request copied.' : ''}</p>
       {error && <p className="gormlinRecovery__error" role="alert"><CodedMessage text={error} /></p>}
     </section>
   );

@@ -36,7 +36,7 @@ func appendFrame(ctx context.Context, frame seam.ConversationFrame, _ ...*Transc
 	if err := guardOriginalDispatch(ctx, string(frame.OperationID)); err != nil {
 		return frame, err
 	}
-	stored, err := storeJournalFrame(frame)
+	stored, err := storeJournalFrameContext(ctx, frame)
 	if err == nil {
 		noteToolStartedFrame(stored)
 	}

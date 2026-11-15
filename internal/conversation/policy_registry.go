@@ -9,8 +9,8 @@ import (
 )
 
 // Policy holds are kept in this registry while a process runs and are durable
-// as "policy_hold" transcript facts (policy_hold_facts.go); boot rebuilds the
-// registry from them. Ids are opaque and unique so one process-wide registry
+// as "policy_hold" transcript facts (policy_hold_facts.go); boot interrupts
+// unresolved historical holds without restoring grants. One process-wide registry
 // serves every Store.
 type policyHold struct {
 	id, principal, conversation, operation seam.OpaqueID

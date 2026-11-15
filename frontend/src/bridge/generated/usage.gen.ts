@@ -84,7 +84,21 @@ export interface BillingSummary {
   readonly sources: readonly BillingSourceView[];
 }
 
+export type ContextWindowDecisionSource = '' | 'operator_configured' | 'memory_capped_context' | 'memory_cap_below_minimum' | 'trained_context' | 'trained_context_cap_unreported' | 'trained_context_operator_ceiling' | 'ollama_default_window' | 'trained_context_unavailable' | 'remote_route_not_observed' | 'legacy_unconfirmed';
+
+export interface ContextWindowEvidence {
+  readonly planned_tokens: number | null;
+  readonly observed_tokens: number | null;
+  readonly decision_source: ContextWindowDecisionSource;
+  readonly observation_source: ContextWindowObservationSource;
+  readonly observation_reason: ContextWindowEvidenceReason;
+  readonly observed_at: string | null;
+}
+
+export type ContextWindowEvidenceReason = '' | 'load_failed' | 'runner_read_failed' | 'runner_not_reported' | 'remote_route_not_observed' | 'legacy_unconfirmed';
+
 export interface ContextWindowMeasurement {
+  readonly window_evidence?: ContextWindowEvidence;
   readonly window_source?: string;
   readonly window_source_reason?: string;
   readonly window_source_vendor?: string;
@@ -125,6 +139,8 @@ export interface ContextWindowMeasurement {
   readonly window_scope?: ContextWindowScope;
 }
 
+export type ContextWindowObservationSource = '' | 'ollama_loaded_runner' | 'codex_native_usage';
+
 export interface ContextWindowScope {
   readonly pool_id: string;
   readonly pool_name: string;
@@ -133,6 +149,7 @@ export interface ContextWindowScope {
   readonly admissible: number;
   readonly model_id?: string;
   readonly window_tokens?: number;
+  readonly usable_tokens?: number;
   readonly reason?: string;
 }
 
@@ -393,6 +410,16 @@ export interface UsageHistoryDay {
   readonly input_tokens: number;
   readonly output_tokens: number;
   readonly cost: Readonly<Record<string, string>>;
+  readonly cost_coverage: Readonly<Record<string, string>>;
+  readonly missing_input_requests: number;
+  readonly missing_output_requests: number;
+  readonly partial_cost_requests: number;
+  readonly unpriced_cost_requests: number;
+  readonly unknown_currency_cost_requests: number;
+  readonly cost_not_applicable_requests: number;
+  readonly partial_cost_by_currency: Readonly<Record<string, number>>;
+  readonly unpriced_cost_by_currency: Readonly<Record<string, number>>;
+  readonly coverage_complete: boolean;
 }
 
 export interface UsageHistoryReply {
@@ -405,7 +432,19 @@ export interface UsageHistoryReply {
   readonly currencies: readonly string[];
   readonly requests: number;
   readonly unpriced_requests: number;
+  readonly missing_input_requests: number;
+  readonly missing_output_requests: number;
+  readonly partial_cost_requests: number;
+  readonly unknown_currency_cost_requests: number;
+  readonly cost_not_applicable_requests: number;
+  readonly unknown_date_lines: number;
+  readonly unreadable_lines: number;
+  readonly unreadable_files: number;
+  readonly coverage_complete: boolean;
   readonly budget_tokens: number;
+  readonly budget_config_revision: string;
+  readonly budget_as_of: string;
+  readonly session_replay_coverage: UsageSessionReplayCoverage;
   readonly sessions: readonly UsageSessionBudget[];
   readonly sessions_total: number;
 }
@@ -467,6 +506,7 @@ export interface UsageObservation {
   readonly counters: UsageCounters;
   readonly last: UsageCounters | null;
   readonly raw_facts: unknown;
+  readonly context_window?: ContextWindowEvidence;
   readonly provider_request_id: string;
   readonly provider_session: ProviderSession | null;
   readonly observed_service_tier?: string;
@@ -494,7 +534,25 @@ export interface UsageRecordedCost {
 export interface UsageSessionBudget {
   readonly conversation_id: string;
   readonly tokens: number;
-  readonly percent: number;
+  readonly percent: number | null;
+  readonly observed_tokens: number | null;
+  readonly estimated_tokens: number | null;
+  readonly counted_requests: number;
+  readonly input_gap_requests: number;
+  readonly output_gap_requests: number;
+  readonly coverage: UsageSessionBudgetCoverage;
+}
+
+export type UsageSessionBudgetCoverage = 'complete' | 'partial' | 'estimated' | 'partial_estimated' | 'unavailable';
+
+export interface UsageSessionReplayCoverage {
+  readonly complete: boolean;
+  readonly replay_months: number;
+  readonly omitted_month_files: number;
+  readonly unreadable_files: number;
+  readonly unreadable_lines: number;
+  readonly listing_failed: boolean;
+  readonly conversation_limit_reached: boolean;
 }
 
 export interface UsageSummaryReply {

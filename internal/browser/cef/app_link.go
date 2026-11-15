@@ -38,6 +38,7 @@ type AppLinkRequest struct {
 	NewWindow    bool
 	BrowserID    int
 	PopupHistory string
+	Profile      PagePermissionProfile
 }
 
 // What a popup's session history says when its main frame asks for an app
@@ -76,26 +77,29 @@ func IsAppLink(raw string) bool {
 // committed page stays. browserID is the opener's for a new window.
 //
 //export goCefAppLink
-func goCefAppLink(owner C.int, browserID C.int, raw *C.ushort, rawLen C.int, userGesture C.int, mainFrame C.int, newWindow C.int, popupHistory C.int) C.int {
+func goCefAppLink(owner C.int, browserID C.int, raw *C.ushort, rawLen C.int, userGesture C.int, mainFrame C.int, newWindow C.int, popupHistory C.int,
+	epoch C.ulonglong, browser C.ulonglong, profile C.ulonglong, kind C.int) C.int {
 	url := decodeUTF16(raw, rawLen)
 	if !IsAppLink(url) {
 		return 0
 	}
-	h := getActiveHost()
-	if h == nil {
+	native, live := nativeHosts.Load(uint64(epoch))
+	if !live {
 		return 1
 	}
+	h := native.(*Host)
 	decision := "navigation_cancelled"
 	if newWindow != 0 {
 		decision = "new_window_not_created"
 	}
 	history := popupHistoryNames[popupHistory]
 	h.log.Info("browser.app_link.page_kept", "module", moduleBrowser, "receipt", true,
-		"handle", int(owner), "browser_id", int(browserID), "url", pinRedactURL(url),
+		"handle", int(owner), "browser_id", int(browserID), "url_bytes", len(url),
 		"user_gesture", userGesture != 0, "main_frame", mainFrame != 0, "new_window", newWindow != 0,
 		"popup_history", history, "decision", decision, "cause", "scheme_is_not_a_document_scheme")
 	h.dispatchEvent(Event{Handle: Handle(owner), Kind: EventAppLink,
 		AppLink: AppLinkRequest{URL: url, UserGesture: userGesture != 0, MainFrame: mainFrame != 0,
-			NewWindow: newWindow != 0, BrowserID: int(browserID), PopupHistory: history}})
+			NewWindow: newWindow != 0, BrowserID: int(browserID), PopupHistory: history,
+			Profile: permissionProfile(uint64(epoch), uint64(browser), uint64(profile), int(kind), Handle(owner))}})
 	return 1
 }

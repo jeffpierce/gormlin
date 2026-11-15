@@ -123,11 +123,11 @@ func resolveLocalModelTarget(ctx context.Context, authority *config.Authority, r
 		return refuse("configuration_reread_failed", "configuration_stale", "Configuration changed while resolving the selected local model binding.",
 			"error_type", fmt.Sprintf("%T", finalErr), "error", finalErr.Error())
 	}
-	if final.Revision != snapshot.Revision {
-		return refuse("configuration_changed", "configuration_stale", "Configuration changed while resolving the selected local model binding.",
+	if final.Revision != snapshot.Revision && !sameLocalModelTarget(snapshot, final, bindingID) {
+		return refuse("configuration_changed", "configuration_stale", "The selected local model, account, route or endpoint changed while resolving it. Choose the intended target again.",
 			"observed_revision", final.Revision)
 	}
-	return snapshot.Revision, baseURL, selected.VendorModelID, nil
+	return final.Revision, baseURL, selected.VendorModelID, nil
 }
 
 // runtimeBindingMismatch names the first field in which the runtime's row for the

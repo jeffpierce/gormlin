@@ -67,6 +67,9 @@ func configPatchCount(p seam.ConfigPatch) int {
 	if p.ConversationPermissionTier != nil {
 		count++
 	}
+	if p.StandingAgentPermissionTier != nil {
+		count++
+	}
 	if p.PagePermission != nil {
 		count++
 	}

@@ -70,6 +70,10 @@ var documentedTables = map[string]documentedTable{
 // A model fact from 3 or 4 is capped at the model's documented long-context
 // price tier unless the account opted into the full window.
 func ResolveWindow(in WindowInput) Window {
+	if in.Provider > 0 && in.ProviderSource == seam.ContextWindowSourcePlannedRequest {
+		// This is a request planning bound, not a provider-stated model limit.
+		return Window{Tokens: LimitWindow(in.Provider, in.Configured), Source: in.ProviderSource, Reason: in.MissingReason}
+	}
 	if in.Provider > 0 && in.ProviderSource == seam.ContextWindowSourceNativeProvider {
 		return Window{Tokens: in.Provider, Source: in.ProviderSource}.withPriceTier(in)
 	}
@@ -84,8 +88,13 @@ func ResolveWindow(in WindowInput) Window {
 	if providerLimit > 0 {
 		modelWindow := Window{Tokens: providerLimit, Source: seam.ContextWindowSourceRouteInventory}.withPriceTier(in)
 		if in.Configured != nil && *in.Configured > 0 && *in.Configured <= providerLimit {
-			return Window{Tokens: *in.Configured, Source: seam.ContextWindowSourceConfigured,
-				Reason: "operator_configured_override", ModelLimit: providerLimit}
+			// Keep the underlying price line even while a smaller operator bound
+			// is selected. Removing that bound must restore the model policy,
+			// not silently use its uncapped trained limit.
+			modelWindow.Tokens, modelWindow.Source = *in.Configured, seam.ContextWindowSourceConfigured
+			modelWindow.Reason, modelWindow.ModelLimit = "operator_configured_override", providerLimit
+			modelWindow.Capped, modelWindow.OptIn = "", false
+			return modelWindow
 		}
 		return modelWindow
 	}

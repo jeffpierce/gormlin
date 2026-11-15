@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"errors"
+	"math"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -43,8 +44,51 @@ func checkChildResultCommandCollision(_ context.Context, _ seam.OpaqueID) error 
 }
 
 func (s *Store) CaptureChildResult(ctx context.Context, producer *WorkProducer, command seam.ChildResultCaptureCommand) (seam.ChildResultObservation, error) {
-	out, err := s.captureChildResult(ctx, producer, command)
+	ctx, flushNotifications := stateNotificationScope(ctx)
+	defer flushNotifications()
+	var root string
+	// Invalid requests have no owner effects and retain their existing errors.
+	if s != nil && producer != nil && producer.validFor(s) == nil && validateChildResultCaptureCommand(command) == nil {
+		var err error
+		root, err = s.childCapturePendingRoot()
+		if err != nil {
+			return seam.ChildResultObservation{}, err
+		}
+		if err = s.reconcilePendingChildCapture(ctx, root, producer.identity, command); err != nil {
+			return seam.ChildResultObservation{}, err
+		}
+		finish, err := s.beginChildCaptureOperation(ctx, root, producer, command)
+		if err != nil {
+			return seam.ChildResultObservation{}, err
+		}
+		defer finishAfterStateNotifications(ctx, finish)
+	}
+	out, err := s.captureChildResult(ctx, root, producer, command)
 	if err == nil || s == nil {
+		if err == nil && s != nil {
+			notifyStateContext(ctx, seam.StateTopicJobs, seam.StateScopeGlobal, 0)
+		}
+		return out, err
+	}
+	var unsettled childCaptureSettlementError
+	if errors.As(err, &unsettled) {
+		if out.ResultID != "" {
+			notifyStateContext(ctx, seam.StateTopicJobs, seam.StateScopeGlobal, 0)
+		}
+		if s.log != nil {
+			s.log.Warn("conversation.child.result_settlement_incomplete", "module", "conversation", "result_id", safeLogID(out.ResultID),
+				"child_origin_id", safeLogID(command.ChildWorkOriginID), "cause", unsettled.Error(), "effect", "the result remains saved and job state needs reconciliation")
+		}
+		return out, err
+	}
+	var incompleteRollover rolloverEvidenceError
+	if errors.As(err, &incompleteRollover) {
+		if s.log != nil {
+			_, causeType, cause := childCaptureRefusalCause(err)
+			s.log.Warn("conversation.child.result_capture_retry", "module", "conversation", "command_id", safeLogID(command.CommandID),
+				"child_origin_id", safeLogID(command.ChildWorkOriginID), "operation_id", safeLogID(command.Source.OperationID),
+				"cause_type", causeType, "cause", cause, "effect", "result capture remains retryable")
+		}
 		return out, err
 	}
 	if isPermanentChildCaptureRefusal(err) {
@@ -69,7 +113,7 @@ func (s *Store) CaptureChildResult(ctx context.Context, producer *WorkProducer, 
 	return out, err
 }
 
-func (s *Store) captureChildResult(ctx context.Context, producer *WorkProducer, command seam.ChildResultCaptureCommand) (seam.ChildResultObservation, error) {
+func (s *Store) captureChildResult(ctx context.Context, root string, producer *WorkProducer, command seam.ChildResultCaptureCommand) (seam.ChildResultObservation, error) {
 	var empty seam.ChildResultObservation
 	if producer == nil {
 		return empty, producerUnavailable("producer_capability_invalid")
@@ -84,7 +128,11 @@ func (s *Store) captureChildResult(ctx context.Context, producer *WorkProducer, 
 	if err != nil {
 		return empty, err
 	}
-	if existing, ok := st.resultForSource(command.ChildWorkOriginID, command.Source); ok {
+	existing, found, err := s.replayCapturedChildResult(ctx, producer, st, command)
+	if err != nil {
+		return existing, err
+	}
+	if found {
 		s.log.Info("conversation.child.result_capture_deduplicated", "module", "conversation", "command_id", command.CommandID, "result_id", existing.ResultID, "source_receipt_id", existing.Source.ReceiptID)
 		return existing, nil
 	}
@@ -98,11 +146,49 @@ func (s *Store) captureChildResult(ctx context.Context, producer *WorkProducer, 
 	if err = producer.validFor(s); err != nil {
 		return empty, err
 	}
-	obs.CloseoutRolloverCommandID = closeoutRolloverFor(obs)
+	if err = s.prepareChildResultSequence(ctx, st); err != nil {
+		return empty, err
+	}
+	hold, err := beginPendingCaptureHold(s.homes.Jobs, command.ChildWorkOriginID)
+	if err != nil {
+		return empty, err
+	}
+	defer hold.closeIfDetached()
+	childCloseoutMu.Lock()
+	locked := true
+	defer func() {
+		if locked {
+			childCloseoutMu.Unlock()
+		}
+	}()
+	pending, found, pendingErr := tryClaimPendingChildCapture(ctx, root, producer.identity, command)
+	if pending != nil {
+		pending.release()
+	}
+	if pendingErr != nil || found {
+		if pendingErr != nil {
+			return empty, pendingErr
+		}
+		return empty, pendingCaptureConflict()
+	}
+	obs.CloseoutRolloverCommandID, err = closeoutRolloverFor(ctx, obs)
+	if err != nil {
+		return empty, err
+	}
 	st.mu.Lock()
-	if existing, ok := st.resultForSourceLocked(command.ChildWorkOriginID, command.Source); ok {
+	if _, ok := st.resultForSourceLocked(command.ChildWorkOriginID, command.Source); ok {
 		st.mu.Unlock()
-		return existing, nil
+		childCloseoutMu.Unlock()
+		locked = false
+		current, found, replayErr := s.replayCapturedChildResult(ctx, producer, st, command)
+		if !found && replayErr == nil {
+			return empty, journalError(seam.CodeRouteUnavailable, "child_result_changed", "The saved child result changed during verification; retry.")
+		}
+		return current, replayErr
+	}
+	if st.resultSeq == math.MaxInt64 {
+		st.mu.Unlock()
+		return empty, journalError(seam.CodeRouteUnavailable, "child_result_sequence_exhausted", "Child result ordering is exhausted; retain the source and inspect the saved results.")
 	}
 	st.resultSeq++
 	obs.SchemaVersion = seam.ChildResultSchema
@@ -111,16 +197,24 @@ func (s *Store) captureChildResult(ctx context.Context, producer *WorkProducer, 
 	obs.ResultSequence = st.resultSeq
 	obs.Producer = producer.identity
 	obs.CreatedAt = time.Now().UTC()
-	st.results[obs.ResultID] = obs
 	st.mu.Unlock()
-	if err = s.recordChildResultDurable(obs); err != nil {
+	stateKnown, lease, err := s.captureResultInJob(ctx, root, producer.identity, command, obs, hold)
+	if err != nil {
+		childCloseoutMu.Unlock()
+		locked = false
 		s.log.Error("conversation.child.result_record_failed", "module", "conversation", "result_id", obs.ResultID, "child_origin_id", obs.ChildWorkOriginID, "cause", err.Error())
-		st.mu.Lock()
-		delete(st.results, obs.ResultID)
-		st.mu.Unlock()
 		return empty, err
 	}
-	s.settleChildJob(obs.ChildWorkOriginID, jobStateForOutcome(obs.Outcome), "")
+	defer lease.release()
+	st.mu.Lock()
+	st.results[obs.ResultID] = obs
+	st.mu.Unlock()
+	lease.finishDetached()
+	childCloseoutMu.Unlock()
+	locked = false
+	if !stateKnown {
+		return obs, childCaptureSettlementError{cause: "The child result is saved, but a later or incomplete job state needs reconciliation; retry after reviewing the child job."}
+	}
 	s.log.Info("conversation.child.result_captured", "module", "conversation", "command_id", command.CommandID, "result_id", obs.ResultID, "receipt_id", obs.ReceiptID, "result_sequence", obs.ResultSequence, "child_origin_id", obs.ChildWorkOriginID, "source_kind", obs.Source.Kind, "source_operation_id", obs.Source.OperationID, "source_receipt_id", obs.Source.ReceiptID, "outcome", obs.Outcome)
 	return obs, nil
 }

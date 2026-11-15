@@ -49,7 +49,13 @@ type ConversationArchiveReply struct {
 type ArchivedConversationList struct {
 	Conversations []ArchivedConversation `json:"conversations"`
 	// Truncated is true when the folder holds more than the list bound.
-	Truncated bool `json:"truncated"`
+	Truncated  bool   `json:"truncated"`
+	NextCursor string `json:"next_cursor,omitempty"`
+}
+
+// ConversationArchivePager supports navigation through the entire archive.
+type ConversationArchivePager interface {
+	ListArchivedConversationPage(context.Context, string) (ArchivedConversationList, error)
 }
 
 // ConversationArchiveStore moves conversation transcripts in and out of

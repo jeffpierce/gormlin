@@ -36,6 +36,9 @@ type orphanReleaseRecord struct {
 	FreshObservationID seam.OpaqueID
 	Raw                string
 	Reply              seam.OrphanReleaseReply
+	RequestDigest      [32]byte
+	RequestQualified   bool
+	Complete           bool
 }
 
 var orphanMem = struct {

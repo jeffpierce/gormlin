@@ -13,38 +13,41 @@ import (
 // is its single owner and rewrites it whole on each change. Scheduling and
 // live worker state are not stored here.
 type runDoc struct {
-	RunID              seam.OpaqueID               `json:"run_id"`
-	Sequence           int64                       `json:"sequence"`
-	Principal          string                      `json:"principal"`
-	Endpoint           seam.SurfaceEndpoint        `json:"endpoint"`
-	AttachmentID       string                      `json:"attachment_id,omitempty"`
-	AttachmentRevision int64                       `json:"attachment_revision,omitempty"`
-	Parent             seam.ConversationCoordinate `json:"parent"`
-	ParentBinding      dagSelection                `json:"parent_binding"`
-	DefinitionDigest   string                      `json:"definition_digest"`
-	Definition         json.RawMessage             `json:"definition"`
-	Title              string                      `json:"title"`
-	State              string                      `json:"state"`
-	Revision           int64                       `json:"revision"`
-	CreatedAt          string                      `json:"created_at"`
-	CallerOperationID  string                      `json:"caller_operation_id,omitempty"`
-	CallerToolCallID   string                      `json:"caller_tool_call_id,omitempty"`
-	GoalID             seam.OpaqueID               `json:"goal_id,omitempty"`
-	GoalRevision       uint64                      `json:"goal_revision,omitempty"`
-	GoalTagOperationID string                      `json:"goal_tag_operation_id,omitempty"` // the tool call operation that tagged the running run with its goal; empty when submitted under it
-	StopRequested      bool                        `json:"stop_requested,omitempty"`
-	Workspace          *seam.DAGRunWorkspace       `json:"workspace,omitempty"`
-	Isolation          string                      `json:"isolation,omitempty"`     // "", "worktree" or "none": decided once at the first admission
-	WorktreeBase       *gitworktree.Base           `json:"worktree_base,omitempty"` // the run's base commit when Isolation is "worktree"
-	Tasks              []*taskDoc                  `json:"tasks"`
-	Edges              []edgeDoc                   `json:"edges"`
-	Cancels            []*cancelDoc                `json:"cancels,omitempty"`
-	Holds              []*holdDoc                  `json:"holds,omitempty"`
-	Logs               []logDoc                    `json:"logs,omitempty"`
-	NextLog            int64                       `json:"next_log"`
-	Proposals          []json.RawMessage           `json:"change_proposals,omitempty"`
-	Publications       []json.RawMessage           `json:"run_publications,omitempty"`
-	LogExports         []seam.DAGLogExportReceipt  `json:"log_exports,omitempty"` // published transition logs, oldest first, bounded
+	RunID              seam.OpaqueID                      `json:"run_id"`
+	Sequence           int64                              `json:"sequence"`
+	Principal          string                             `json:"principal"`
+	Endpoint           seam.SurfaceEndpoint               `json:"endpoint"`
+	AttachmentID       string                             `json:"attachment_id,omitempty"`
+	AttachmentRevision int64                              `json:"attachment_revision,omitempty"`
+	Parent             seam.ConversationCoordinate        `json:"parent"`
+	ParentBinding      dagSelection                       `json:"parent_binding"`
+	DefinitionDigest   string                             `json:"definition_digest"`
+	Definition         json.RawMessage                    `json:"definition"`
+	Title              string                             `json:"title"`
+	State              string                             `json:"state"`
+	Revision           int64                              `json:"revision"`
+	CreatedAt          string                             `json:"created_at"`
+	CallerOperationID  string                             `json:"caller_operation_id,omitempty"`
+	CallerToolCallID   string                             `json:"caller_tool_call_id,omitempty"`
+	GoalID             seam.OpaqueID                      `json:"goal_id,omitempty"`
+	GoalRevision       uint64                             `json:"goal_revision,omitempty"`
+	GoalTagOperationID string                             `json:"goal_tag_operation_id,omitempty"` // the tool call operation that tagged the running run with its goal; empty when submitted under it
+	StopRequested      bool                               `json:"stop_requested,omitempty"`
+	Workspace          *seam.DAGRunWorkspace              `json:"workspace,omitempty"`
+	Isolation          string                             `json:"isolation,omitempty"`     // "", "worktree" or "none": decided once at the first admission
+	WorktreeBase       *gitworktree.Base                  `json:"worktree_base,omitempty"` // the run's base commit when Isolation is "worktree"
+	Tasks              []*taskDoc                         `json:"tasks"`
+	Edges              []edgeDoc                          `json:"edges"`
+	Cancels            []*cancelDoc                       `json:"cancels,omitempty"`
+	Holds              []*holdDoc                         `json:"holds,omitempty"`
+	Logs               []logDoc                           `json:"logs,omitempty"`
+	NextLog            int64                              `json:"next_log"`
+	Proposals          []json.RawMessage                  `json:"change_proposals,omitempty"`
+	Publications       []json.RawMessage                  `json:"run_publications,omitempty"`
+	LogExports         []seam.DAGLogExportReceipt         `json:"log_exports,omitempty"`      // published transition logs, oldest first, bounded
+	LogExportIndex     bool                               `json:"log_export_index,omitempty"` // a durable sidecar exists, including when empty
+	CreateReplay       *runCreateReplayMarker             `json:"create_replay,omitempty"`    // exact create evidence for an interrupted command completion
+	ControlReplay      map[string]*runControlReplayMarker `json:"control_replay,omitempty"`   // exact control evidence in the same run write
 }
 
 type edgeDoc struct {
@@ -66,20 +69,22 @@ type taskDoc struct {
 }
 
 type attemptDoc struct {
-	ID              seam.OpaqueID           `json:"id"`
-	Ordinal         int                     `json:"ordinal"`
-	State           string                  `json:"state"`
-	WorkOriginID    seam.OpaqueID           `json:"work_origin_id,omitempty"`
-	Admission       *seam.ChildAdmission    `json:"admission,omitempty"`
-	ChildReceiptID  seam.OpaqueID           `json:"child_receipt_id,omitempty"`
-	ConfigRevision  uint64                  `json:"config_revision"`
-	OperationID     string                  `json:"operation_id,omitempty"`
-	CancelRequested bool                    `json:"cancel_requested,omitempty"`
-	CancelResponse  string                  `json:"cancel_response,omitempty"`
-	Reason          string                  `json:"reason,omitempty"`
-	CreatedAt       string                  `json:"created_at"`
-	Deps            []seam.DAGDependencyRef `json:"deps,omitempty"`
-	Results         []resultDoc             `json:"results,omitempty"`
+	ID               seam.OpaqueID            `json:"id"`
+	Ordinal          int                      `json:"ordinal"`
+	State            string                   `json:"state"`
+	WorkOriginID     seam.OpaqueID            `json:"work_origin_id,omitempty"`
+	AdmissionAborted bool                     `json:"admission_aborted,omitempty"`
+	AdmissionPending *seam.ChildCreateCommand `json:"admission_pending,omitempty"`
+	Admission        *seam.ChildAdmission     `json:"admission,omitempty"`
+	ChildReceiptID   seam.OpaqueID            `json:"child_receipt_id,omitempty"`
+	ConfigRevision   uint64                   `json:"config_revision"`
+	OperationID      string                   `json:"operation_id,omitempty"`
+	CancelRequested  bool                     `json:"cancel_requested,omitempty"`
+	CancelResponse   string                   `json:"cancel_response,omitempty"`
+	Reason           string                   `json:"reason,omitempty"`
+	CreatedAt        string                   `json:"created_at"`
+	Deps             []seam.DAGDependencyRef  `json:"deps,omitempty"`
+	Results          []resultDoc              `json:"results,omitempty"`
 
 	Worktree *worktreeDoc `json:"worktree,omitempty"`
 	Reports  []reportDoc  `json:"reports,omitempty"`

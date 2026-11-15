@@ -9,10 +9,13 @@ export function ArchivedConversations({ actions, onFailed }: {
   readonly actions: ConversationArchiveActions; readonly onFailed: (text: string) => void;
 }) {
   const [rows, setRows] = useState<readonly ArchivedConversation[] | null>(null);
-  const [truncated, setTruncated] = useState(false);
-  const load = useCallback(async () => {
-    try { const list = await actions.listArchived(); setRows(list.conversations); setTruncated(list.truncated); }
-    catch (error) { setRows(null); onFailed(failureText(error, 'The archived list could not be read.')); }
+  const [cursor, setCursor] = useState('');
+  const [loading, setLoading] = useState(false);
+  const load = useCallback(async (next = '') => {
+    setLoading(true);
+    try { const list = await actions.listArchived(next); setRows((previous) => next ? [...(previous ?? []), ...list.conversations] : list.conversations); setCursor(list.next_cursor ?? ''); }
+    catch (error) { onFailed(failureText(error, 'The archived list could not be read. Refresh the list and try again.')); }
+    finally { setLoading(false); }
   }, [actions, onFailed]);
   const unarchive = async (id: string) => {
     try { await actions.unarchive(id); await load(); }
@@ -33,7 +36,8 @@ export function ArchivedConversations({ actions, onFailed }: {
             <DeleteWithConfirm title={title} onDelete={() => remove(row.conversation_id)} onFailed={onFailed} />
           </div>;
         })}
-        {truncated && <p className="conversationWorkflowControls__empty" role="status">More archived conversations exist than this list shows.</p>}
+        {cursor && <button type="button" className="conversationRowActions__button target-size" disabled={loading} onClick={() => void load(cursor)}>Load more archived conversations</button>}
+        <button type="button" className="conversationRowActions__button target-size" disabled={loading} onClick={() => void load()}>Refresh archived conversations</button>
       </div>)}
   </div>;
 }

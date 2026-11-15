@@ -11,6 +11,10 @@ import (
 type moneyPolicyCapture struct {
 	summary seam.MoneyPolicySummary
 	views   []seam.UsageAttemptView
+	// Include every compatible candidate, not only priced/qualified rows.
+	// Ambiguous identity, open, no-effect and over-bound evidence all matter
+	// when the admission writer requalifies this measurement.
+	candidates []seam.UsageAttemptView
 }
 
 type moneyPolicyGapCount struct {
@@ -52,21 +56,19 @@ func (s *Store) captureMoneyPolicy(ctx context.Context, q seam.MoneyPolicyQuery,
 		out.summary.Gaps = finishMoneyPolicyGaps(gaps)
 		return out, nil
 	}
-	effectiveEnd := q.WindowEnd
-	if asOf.Before(effectiveEnd) {
-		effectiveEnd = asOf.UTC()
-	}
+	effectiveEnd := moneyEffectiveEnd(q, asOf)
+	out.candidates = views(s.attempts.matching(func(st *attemptState) bool {
+		return moneyCandidate(st.view.Attribution, q, effectiveEnd)
+	}))
 	if !effectiveEnd.After(q.WindowStart) {
 		zero := "0"
 		out.summary.Amount, out.summary.Complete = &zero, true
 		return out, nil
 	}
-	states := s.attempts.matching(func(st *attemptState) bool { return moneyCandidate(st.view.Attribution, q, effectiveEnd) })
-	for _, st := range states {
+	for _, view := range out.candidates {
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
-		view := st.view
 		id := string(view.Attribution.AttemptID)
 		if out.summary.ScannedAttempts == moneyPolicyCandidateLimit {
 			out.summary.HasMore = true

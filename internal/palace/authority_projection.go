@@ -86,6 +86,7 @@ type authorityBuilt struct {
 	collapse      string
 	collapseCause string
 	skippedRows   int
+	forkCycles    int
 	entries       int
 	approxBytes   int64
 	builtAt       time.Time
@@ -102,6 +103,7 @@ type AuthorityProjection struct {
 
 	mu    sync.Mutex
 	built map[string]*authorityBuilt
+	gates map[string]*authorityRebuildGate
 }
 
 var (
@@ -137,6 +139,9 @@ func (p *AuthorityProjection) Stamp(database string) (Generation, ProjectionStat
 func (p *AuthorityProjection) Discard(database string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if gate := p.gates[database]; gate != nil {
+		gate.discarded = true
+	}
 	delete(p.built, database)
 }
 
@@ -165,80 +170,128 @@ func (p *AuthorityProjection) Footprint(database string) ProjectionFootprint {
 // one Generation produce identical state. It writes nothing, persists nothing,
 // and calls no other projection's Rebuild.
 func (p *AuthorityProjection) Rebuild(ctx context.Context, view View) error {
+	published, err := p.rebuildHeld(ctx, view, nil)
+	if err != nil {
+		return err
+	}
+	if !published {
+		return authorityRebuildStale()
+	}
+	return nil
+}
+
+// rebuildHeld hands the exact result to consume while its database gate is
+// held. Older held views can answer their audit without replacing newer state.
+func (p *AuthorityProjection) rebuildHeldWithinLimits(ctx context.Context, view View, consume func(*authorityBuilt) error, maxEntries int, maxBytes int64) (bool, error) {
 	if view == nil {
-		return projectionUnavailable("The Palace authority projection has no view to rebuild from.", CauseProjectionUnavailable)
+		return false, projectionUnavailable("The Palace authority projection has no view to rebuild from.", CauseProjectionUnavailable)
 	}
 	database, generation := view.Database(), view.Generation()
+	if database == "" || generation.Database != database {
+		return false, projectionUnavailable("The Palace authority view identity is invalid.", CauseProjectionUnavailable)
+	}
+	release, err := p.enterAuthorityRebuild(ctx, database)
+	if err != nil {
+		return false, err
+	}
+	defer release()
 	started := time.Now()
 
 	claims, _, skipped, err := GraphAndAuthorityClaims(ctx, database, view)
 	if err != nil {
-		return err
+		return false, err
 	}
 	authoritySortEdges(claims)
 
 	excluded, err := authorityExcludedIDs(ctx, database, claims)
 	if err != nil {
-		return err
+		return false, err
 	}
-	forkHeads := PresentSupersessionForkHeads(claims)
-	writeForks := AuthorityWriteForkFindings(claims)
-	collapse, cause := authorityCollapseOutcome(claims)
-
 	entries := len(claims) + len(excluded)
 	approxBytes := int64(len(claims))*authorityBytesPerClaim + int64(len(excluded))*authorityBytesPerExcluded
-	if entries > ProjectionMaxEntries || approxBytes > ProjectionMaxRetainedBytes {
+	p.mu.Lock()
+	old := p.built[database]
+	var oldEntries int
+	var oldBytes int64
+	if old != nil {
+		oldEntries, oldBytes = old.entries, old.approxBytes
+	}
+	p.mu.Unlock()
+	if entries > maxEntries-oldEntries || approxBytes > maxBytes-oldBytes {
 		p.log.Warn("palace authority projection rebuild refused", "module", "palace",
 			"op", "projection_rebuild", "projection", authorityProjectionName, "db", database,
 			"gen_seq", generation.Sequence, "digest", projectionDigestPrefix(generation.Digest),
 			"entries", entries, "approx_bytes", approxBytes, "outcome", "refused",
 			"cause", CauseProjectionBoundExceeded)
-		p.markUnavailable(database, generation)
-		return projectionUnavailable("The Palace authority projection exceeds its retention bound.",
-			CauseProjectionBoundExceeded)
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		return false, projectionUnavailable("The Palace authority projection exceeds its retention bound.", CauseProjectionBoundExceeded)
 	}
+	budget := &forkBudget{entries: maxEntries - oldEntries - entries, bytes: maxBytes - oldBytes - approxBytes}
+	forkHeads, forkCycles, err := projectSupersessionForks(ctx, claims, budget)
+	if err != nil {
+		p.noteForkFailure(ctx, database, generation, err)
+		return false, err
+	}
+	entries += budget.retainedEntries
+	approxBytes += budget.retainedBytes
+	writeForks := AuthorityWriteForkFindings(claims)
+	collapse, cause := authorityCollapseOutcome(claims)
 
 	built := &authorityBuilt{
 		generation: generation, state: ProjectionReady, claims: claims, excluded: excluded,
 		forkHeads: forkHeads, writeForks: writeForks, collapse: collapse, collapseCause: cause,
-		skippedRows: skipped, entries: entries, approxBytes: approxBytes, builtAt: time.Now().UTC(),
+		skippedRows: skipped, forkCycles: forkCycles, entries: entries, approxBytes: approxBytes, builtAt: time.Now().UTC(),
 		rebuildMillis: time.Since(started).Milliseconds(),
 	}
+	if consume != nil {
+		if err := consume(built); err != nil {
+			return false, err
+		}
+		p.mu.Lock()
+		gate := p.gates[database]
+		valid := gate != nil && !gate.discarded
+		err := ctx.Err()
+		p.mu.Unlock()
+		if err != nil {
+			return false, err
+		}
+		if !valid {
+			return false, authorityRebuildStale()
+		}
+		return false, nil
+	}
+	current := generation
+	if p.source != nil {
+		current, err = p.source.CurrentGeneration(ctx, database)
+		if err != nil {
+			return false, err
+		}
+	}
 	p.mu.Lock()
-	p.built[database] = built
+	if err := ctx.Err(); err != nil {
+		p.mu.Unlock()
+		return false, err
+	}
+	gate := p.gates[database]
+	if gate == nil || gate.discarded {
+		p.mu.Unlock()
+		return false, authorityRebuildStale()
+	}
+	old = p.built[database]
+	publish := current == generation && (old == nil || old.generation.Sequence < generation.Sequence || old.generation == generation)
+	if publish {
+		p.built[database] = built
+	}
 	p.mu.Unlock()
 
 	p.log.Debug("palace authority projection rebuilt", "module", "palace",
 		"op", "projection_rebuild", "projection", authorityProjectionName, "db", database,
 		"gen_seq", generation.Sequence, "digest", projectionDigestPrefix(generation.Digest),
 		"graph_revision", generation.GraphRevision, "claims", len(claims), "excluded", len(excluded),
-		"forks", len(forkHeads), "write_forks", len(writeForks), "collapse", collapse,
+		"forks", len(forkHeads), "fork_cycles", forkCycles, "write_forks", len(writeForks), "collapse", collapse,
 		"skipped_rows", skipped, "entries", entries, "approx_bytes", approxBytes,
-		"state", string(ProjectionReady), "dur_ms", built.rebuildMillis, "outcome", "ok")
-	return nil
-}
-
-// markUnavailable records that this database cannot answer. It is never an empty
-// ready state: nothing may conclude "no claims" from a rebuild that refused.
-func (p *AuthorityProjection) markUnavailable(database string, generation Generation) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.built[database] = &authorityBuilt{generation: generation, state: ProjectionUnavailable, builtAt: time.Now().UTC()}
-}
-
-// read serves one database's built state. ok is false when it was never built.
-func (p *AuthorityProjection) read(database string) (authorityBuilt, bool) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	built := p.built[database]
-	if built == nil {
-		return authorityBuilt{state: ProjectionEmpty}, false
-	}
-	snapshot := *built
-	snapshot.claims = authorityCloneEdges(built.claims)
-	snapshot.excluded = make(map[int64]struct{}, len(built.excluded))
-	for id := range built.excluded {
-		snapshot.excluded[id] = struct{}{}
-	}
-	return snapshot, true
+		"state", string(ProjectionReady), "published", publish, "dur_ms", built.rebuildMillis, "outcome", "ok")
+	return publish, nil
 }

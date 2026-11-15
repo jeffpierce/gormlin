@@ -12,7 +12,7 @@ func cloneSnapshot(in *snapshotData) *snapshotData {
 		return &snapshotData{Memories: map[int64]*Memory{}, NextID: 1,
 			OutEdges: map[int64][]*Edge{}, InEdges: map[int64][]*Edge{},
 			BrowserImports: map[string]browserAnswerImport{}, InstructionSnapshots: map[string]instructionSnapshot{},
-			EmbeddingReceipts: map[string]semanticEmbeddingReceipt{}, IndexRuns: map[string]indexRun{}, IndexReceipts: map[string]indexCommandReceipt{}, GraphReceipts: map[string]graphMutationReceipt{}, AutoEmbeds: map[int64]autoEmbedJob{}}
+			EmbeddingReceipts: map[string]semanticEmbeddingReceipt{}, IndexRuns: map[string]indexRun{}, IndexReceipts: map[string]indexCommandReceipt{}, IndexControlReplay: map[string]indexControlRecord{}, GraphReceipts: map[string]graphMutationReceipt{}, AutoEmbeds: map[int64]autoEmbedJob{}}
 	}
 	out := &snapshotData{Name: in.Name, NextID: in.NextID, GraphRevision: in.GraphRevision,
 		PersistenceLineageID: in.PersistenceLineageID, AppliedWALSequence: in.AppliedWALSequence,
@@ -44,6 +44,10 @@ func cloneSnapshot(in *snapshotData) *snapshotData {
 	}
 	for commandID, receipt := range in.IndexReceipts {
 		out.IndexReceipts[commandID] = receipt
+	}
+	out.IndexControlReplay = make(map[string]indexControlRecord, len(in.IndexControlReplay))
+	for commandID, receipt := range in.IndexControlReplay {
+		out.IndexControlReplay[commandID] = receipt
 	}
 	for commandID, receipt := range in.GraphReceipts {
 		out.GraphReceipts[commandID] = receipt

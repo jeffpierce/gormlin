@@ -19,6 +19,7 @@ func (a *Authority) closePreparedRoutes(owners []providerruntime.ResourceOwner) 
 	}
 	a.cleanupMu.Lock()
 	a.cleanupQueue = append(a.cleanupQueue, owners...)
+	a.signalCleanupLocked()
 	a.log.Info("rejected provider resources queued for retirement", "module", "config", "component", "provider-activation", "queue_depth", len(a.cleanupQueue), "resource_count", a.resourceCount.Load())
 	if a.cleanupRunning {
 		a.cleanupMu.Unlock()
@@ -33,6 +34,7 @@ func (a *Authority) drainPreparedRoutes() {
 		a.cleanupMu.Lock()
 		if len(a.cleanupQueue) == 0 {
 			a.cleanupRunning = false
+			a.signalCleanupLocked()
 			a.cleanupMu.Unlock()
 			return
 		}
@@ -47,6 +49,11 @@ func (a *Authority) drainPreparedRoutes() {
 		timer.Stop()
 		cancel()
 		if err != nil {
+			a.cleanupMu.Lock()
+			a.cleanupHeld = append(a.cleanupHeld, owner)
+			a.cleanupErr = errors.Join(a.cleanupErr, err)
+			a.signalCleanupLocked()
+			a.cleanupMu.Unlock()
 			a.log.Error("prepared provider resource retirement failed", "module", "config", "component", "provider-activation", "route_instance_id", owner.Key.RouteInstanceID, "generation", owner.Key.Generation, "cause_type", routeFailureCause(err), "errno", closeErrno(err), "resource_count", a.resourceCount.Load())
 		}
 	}
@@ -66,6 +73,11 @@ func (a *Authority) ownPreparedRoute(id string, generation int, route PreparedRo
 		if len(route.Adapters) == 0 && route.DiscoverModels == nil && route.AdapterForModel == nil {
 			a.resourceCount.Add(-1)
 		} else {
+			a.cleanupMu.Lock()
+			a.cleanupUnowned = append(a.cleanupUnowned, route)
+			a.cleanupErr = errors.Join(a.cleanupErr, failure("resource_closer_missing"))
+			a.signalCleanupLocked()
+			a.cleanupMu.Unlock()
 			a.log.Error("prepared provider resource has no closer", "module", "config", "component", "provider-activation",
 				"route_instance_id", id, "generation", generation, "cause_type", "resource_closer_missing", "resource_count", a.resourceCount.Load())
 		}
@@ -79,6 +91,9 @@ func (a *Authority) ownPreparedRoute(id string, generation int, route PreparedRo
 			if closeErr == nil {
 				a.resourceCount.Add(-1)
 			}
+			a.cleanupMu.Lock()
+			a.signalCleanupLocked()
+			a.cleanupMu.Unlock()
 		})
 		return closeErr
 	}

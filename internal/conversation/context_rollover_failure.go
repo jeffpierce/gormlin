@@ -28,7 +28,7 @@ func (s *Store) RecordContextRolloverCause(_ context.Context, commandID seam.Opa
 		cause = cause[:2048]
 	}
 	cause = strings.ToValidUTF8(cause, "")
-	hub.setRolloverCause(commandID, cause, "started", "handoff_ready")
+	hub.setRolloverCause(commandID, cause, "started", "handoff_ready", "committed")
 	s.log.Info("conversation.context_rollover.cause", "module", "conversation", "command_id", commandID, "cause_bytes", len(cause))
 	return nil
 }

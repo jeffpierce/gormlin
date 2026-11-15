@@ -2,7 +2,6 @@ package library
 
 import (
 	"fmt"
-	"log/slog"
 	"path/filepath"
 	"sync"
 	"time"
@@ -15,16 +14,34 @@ const layoutWriteInterval = time.Second
 
 const layoutFileName = "window-layout.json"
 
-// tabPersister is the saved copy of the in-process tab list. The Store's memory
-// stays the single authority; this only mirrors it into window-layout.json,
-// at most once per layoutWriteInterval, and once more on Flush.
+// tabPersister is the saved copy of the in-process tab list. Store memory is
+// the authority; this mirrors the latest queued session into window-layout.json
+// without holding the Store or persister mutex across file IO.
 type tabPersister struct {
 	mu      sync.Mutex
 	file    *layoutfile.File
 	enabled bool // false until startup has restored the saved tabs
-	pending *layoutfile.Layout
-	last    time.Time
-	timer   *time.Timer
+
+	pending           *queuedSessionLayout
+	latestRevision    SessionRevision
+	persistedRevision SessionRevision
+	inFlight          SessionRevision
+	lastAttemptAt     time.Time
+	attempts          uint64
+	lastAttemptRev    SessionRevision
+	lastAttemptErr    error
+	lastErrorRev      SessionRevision
+	lastErr           error
+
+	workerStarted bool
+	force         bool
+	wake          chan struct{}
+	changed       chan struct{}
+}
+
+type queuedSessionLayout struct {
+	revision SessionRevision
+	layout   layoutfile.Layout
 }
 
 func newTabPersister(dataRoot string) (*tabPersister, error) {
@@ -32,7 +49,9 @@ func newTabPersister(dataRoot string) (*tabPersister, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &tabPersister{file: file}, nil
+	return &tabPersister{
+		file: file, wake: make(chan struct{}, 1), changed: make(chan struct{}),
+	}, nil
 }
 
 // loadSaved reads the browser session saved by an earlier run.
@@ -47,74 +66,46 @@ func (p *tabPersister) loadSaved() (savedSession, error) {
 // BeginTabPersistence turns on writing. Startup calls it after the saved tabs
 // are restored, so a half-restored list never replaces the saved one.
 func (s *Store) BeginTabPersistence() {
-	if s == nil || s.tabs == nil {
+	if s == nil || s.mem == nil {
 		return
 	}
+	// Calls that arrive during startup update Store memory but are held behind
+	// this gate. Replace any pre-enable snapshot with the fully restored current
+	// memory before the worker can begin writing it.
+	s.mem.mu.Lock()
+	s.tabPersistenceEnabled = true
 	p := s.tabs
+	if p == nil {
+		s.tabChangedLocked()
+		s.mem.mu.Unlock()
+		return
+	}
 	p.mu.Lock()
 	p.enabled = true
+	start := !p.workerStarted
+	if start {
+		p.workerStarted = true
+	}
+	p.signalChangedLocked()
 	p.mu.Unlock()
+	if start && s.mem.latestSessionRevision > 0 {
+		p.queueSession(s.mem.latestSessionRevision,
+			sessionToLayout(s.mem.tabs, s.mem.activeID, s.mem.closed, s.mem.answers, s.mem.closes))
+	}
+	s.mem.mu.Unlock()
+	if start {
+		go p.writeLoop()
+	}
 }
 
-// queueTabs records the latest tab list and writes it now, or when the rate
-// bound allows.
-func (p *tabPersister) queueTabs(l layoutfile.Layout) {
-	if p == nil {
-		return
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if !p.enabled {
-		return
-	}
-	p.pending = &l
-	if p.timer != nil {
-		return // a write is already scheduled and will take this newer list
-	}
-	wait := layoutWriteInterval - time.Since(p.last)
-	if wait <= 0 {
-		p.writeLocked("immediate")
-		return
-	}
-	p.timer = time.AfterFunc(wait, func() {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		p.timer = nil
-		p.writeLocked("coalesced")
-	})
+func (p *tabPersister) signalChangedLocked() {
+	close(p.changed)
+	p.changed = make(chan struct{})
 }
 
-// FlushTabs writes any pending tab list now. Shutdown calls it once.
-func (s *Store) FlushTabs() error {
-	if s == nil || s.tabs == nil {
-		return nil
+func (p *tabPersister) signalWake() {
+	select {
+	case p.wake <- struct{}{}:
+	default:
 	}
-	p := s.tabs
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.timer != nil {
-		p.timer.Stop()
-		p.timer = nil
-	}
-	return p.writeLocked("shutdown")
-}
-
-func (p *tabPersister) writeLocked(why string) error {
-	if p.pending == nil {
-		return nil
-	}
-	l := p.pending
-	p.pending = nil
-	p.last = time.Now()
-	err := p.file.Update(func(cur *layoutfile.Layout) {
-		cur.Tabs, cur.ActiveTabID = l.Tabs, l.ActiveTabID
-		cur.ClosedTabs, cur.Answers, cur.ClosedAnswers = l.ClosedTabs, l.Answers, l.ClosedAnswers
-	})
-	if err != nil {
-		slog.Default().Error("browser tabs layout save failed", "module", "browser", "effect", "tab_layout_not_persisted_across_restart", "why", why, "tabs", len(l.Tabs), "cause", err)
-		return err
-	}
-	slog.Default().Debug("browser tabs layout saved", "module", "browser", "why", why, "tabs", len(l.Tabs), "active", l.ActiveTabID,
-		"closed_tabs", len(l.ClosedTabs), "answers", len(l.Answers), "closed_answers", len(l.ClosedAnswers))
-	return nil
 }

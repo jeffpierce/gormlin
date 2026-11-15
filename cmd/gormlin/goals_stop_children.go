@@ -39,28 +39,27 @@ func goalChildStopper(lifetime context.Context, store *conversation.Store, messa
 				failures = errors.Join(failures, fmt.Errorf("goal child producer identity changed for parent operation %s", parent))
 				continue
 			}
-			snapshot, err := store.ReadWorkExecution(ctx, producer, origin)
-			if err != nil {
-				failures = errors.Join(failures, err)
-				continue
-			}
-			if snapshot.Invocation != nil {
-				failures = errors.Join(failures, cancelGoalChild(ctx, goal, snapshot.Invocation.Accepted.OperationID, messages, runtime))
-				continue
-			}
 			key, _ := json.Marshal([]string{"goal-child-stop-v1", string(goal), string(origin)})
 			sum := sha256.Sum256(key)
-			stopped, stopErr := store.StopUnadmittedChild(ctx, producer, seam.ChildStopCommand{CommandID: seam.OpaqueID(hex.EncodeToString(sum[:])), ChildWorkOriginID: origin, ProducerRevision: snapshot.Enrollment.Command.ProducerRevision})
+			stopped, stopErr := store.StopChildWorkForOrigin(ctx, producer, seam.OpaqueID(hex.EncodeToString(sum[:])), origin)
 			if stopErr != nil {
-				failures = errors.Join(failures, stopErr)
+				failures = errors.Join(failures, stopErr, recordGoalChildStopUncertainty(ctx, runtime, goal, origin, stopErr))
 				continue
 			}
 			switch stopped.Disposition {
 			case "stopped":
+				if stopped.Stop == nil || stopped.Stop.StopID == "" || stopped.Stop.OperationID == "" || stopped.Stop.ReceiptID == "" || stopped.Stop.Command.ChildWorkOriginID != origin || runtime == nil {
+					failures = errors.Join(failures, fmt.Errorf("goal child %s has no qualified stop receipt or outcome observer", origin))
+					continue
+				}
 				failures = errors.Join(failures, runtime.RecordGoalChildOriginOutcome(ctx, goal, origin, "canceled", time.Now().UTC()))
-			case "already_admitted":
-				if stopped.Invocation == nil {
-					failures = errors.Join(failures, fmt.Errorf("goal child %s was admitted without an invocation receipt", origin))
+			case "already_finished":
+				if stopped.Invocation == nil || stopped.Invocation.WorkOriginID != origin || !observedGoalChildTerminal(stopped.Invocation) {
+					failures = errors.Join(failures, fmt.Errorf("goal child %s lacks its observed terminal invocation", origin))
+				}
+			case "cancel_requested":
+				if stopped.Invocation == nil || stopped.WorkStop == nil || stopped.WorkStop.StopID == "" || stopped.WorkStop.CommandID == "" || stopped.Invocation.WorkOriginID != origin || stopped.WorkStop.WorkOriginID != origin || stopped.WorkStop.LatestOperationID != stopped.Invocation.Accepted.OperationID || stopped.WorkStop.InvocationSequence != stopped.Invocation.Sequence {
+					failures = errors.Join(failures, fmt.Errorf("goal child %s has no matching latest-operation stop receipt", origin))
 					continue
 				}
 				failures = errors.Join(failures, cancelGoalChild(ctx, goal, stopped.Invocation.Accepted.OperationID, messages, runtime))
@@ -69,6 +68,32 @@ func goalChildStopper(lifetime context.Context, store *conversation.Store, messa
 			}
 		}
 		return failures
+	}
+}
+
+func recordGoalChildStopUncertainty(ctx context.Context, runtime *goalruntime.Runtime, goal, origin seam.OpaqueID, stopErr error) error {
+	var unsettled *seam.WorkAdmissionUnsettledError
+	if !errors.As(stopErr, &unsettled) || unsettled.OperationID == "" {
+		return nil
+	}
+	if runtime == nil {
+		return fmt.Errorf("goal child %s has no cancellation observer for its unsettled operation", origin)
+	}
+	return runtime.RecordGoalCancellation(ctx, seam.GoalCancellationObservation{
+		GoalID: goal, OperationID: unsettled.OperationID, State: "dispatch_pending",
+		Cause: "Child admission remained unsettled after Stop; cancellation requires reconciliation.", ObservedAt: time.Now().UTC(),
+	})
+}
+
+func observedGoalChildTerminal(inv *seam.WorkInvocation) bool {
+	if inv == nil || inv.Accepted.OperationID == "" || inv.Result == nil || inv.Result.OperationID != inv.Accepted.OperationID {
+		return false
+	}
+	switch inv.Result.Outcome {
+	case seam.OutcomeCompleted, seam.OutcomeFailed, seam.OutcomeCancelled, seam.OutcomeHeld, seam.OutcomeInterrupted:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -82,7 +107,12 @@ func cancelGoalChild(ctx context.Context, goal, op seam.OpaqueID, messages *mess
 	outcome, cancelErr := messages.Cancel(ctx, op)
 	obs := seam.GoalCancellationObservation{GoalID: goal, OperationID: op, State: string(outcome), ObservedAt: time.Now().UTC()}
 	if cancelErr != nil {
+		obs.State = "dispatch_pending"
 		obs.Cause = cancelErr.Error()
+	} else if outcome == seam.CancelNotFound {
+		obs.State = "dispatch_pending"
+		obs.Cause = "Cancellation returned not_found; the exact operation was unavailable and cancellation was not confirmed."
+		cancelErr = fmt.Errorf("goal child operation %s was not found; cancellation was not confirmed", op)
 	}
 	if runtime == nil {
 		return errors.Join(cancelErr, fmt.Errorf("goal child cancellation observer is unavailable"))

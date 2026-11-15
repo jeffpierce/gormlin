@@ -20,7 +20,7 @@ func observedScrollMessage(direction string, amount int32, before, after dom.Vie
 		offsetMovement("page", "horizontal", direction, before.ScrollX, after.ScrollX),
 		offsetMovement("page", "vertical", direction, before.ScrollY, after.ScrollY))
 	if before.TargetScroller != nil && after.TargetScroller != nil &&
-		before.TargetScroller.Kind == "nested" && after.TargetScroller.Kind == "nested" {
+		sameTargetScroller(before, after) && before.TargetScroller.Kind == "nested" {
 		changes = append(changes,
 			offsetMovement("nested scroller", "horizontal", direction, before.TargetScroller.ScrollX, after.TargetScroller.ScrollX),
 			offsetMovement("nested scroller", "vertical", direction, before.TargetScroller.ScrollY, after.TargetScroller.ScrollY))
@@ -33,7 +33,7 @@ func observedScrollMessage(direction string, amount int32, before, after dom.Vie
 	}
 	if before.ScrollX == after.ScrollX && before.ScrollY == after.ScrollY &&
 		before.TargetScroller != nil && after.TargetScroller != nil &&
-		before.TargetScroller.Kind == "nested" && after.TargetScroller.Kind == "nested" {
+		sameTargetScroller(before, after) && before.TargetScroller.Kind == "nested" {
 		observed = append(observed, "page did not move")
 	}
 	return fmt.Sprintf("Scrolled %s %dpx: %s (confirmed by readback)", direction, amount, strings.Join(observed, "; "))

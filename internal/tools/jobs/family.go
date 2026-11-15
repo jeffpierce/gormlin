@@ -18,6 +18,11 @@ func Handler(policy tools.Policy, service seam.CommandJobs, files FileLifecycle)
 			return tools.ToolResult{}, err
 		}
 		if isFileAction(p.Action) {
+			if p.Action == "archived_review" || p.Action == "archived" {
+				if _, _, _, err := Caller(ctx, call); err != nil {
+					return tools.ToolResult{}, err
+				}
+			}
 			return fileAction(ctx, files, p)
 		}
 		_, actor, origin, err := Caller(ctx, call)
@@ -53,15 +58,16 @@ func Handler(policy tools.Policy, service seam.CommandJobs, files FileLifecycle)
 			if err == nil {
 				var redacted int
 				result, redacted = redactOutputPage(page)
-				decision, cause := "pass", "no credential-shaped value found"
-				if redacted > 0 {
+				decision, cause := "pass", "no additional credential-shaped value found in returned projection"
+				if redacted > 0 || page.RedactedBytes > 0 {
 					decision, cause = "redact", "command output contained credential-shaped values"
 				}
 				slog.InfoContext(ctx, "jobs output credential redaction evaluated",
 					"module", "tools.jobs", "operation_id", actor.OperationID,
 					"job_id", p.JobID, "job_attempt_id", p.JobAttemptID,
 					"decision", decision, "cause", cause,
-					"redacted_credential_values", redacted, "cursor", p.byteCursor, "receipt", true)
+					"redacted_credential_values", redacted, "redacted_bytes", page.RedactedBytes,
+					"redaction_context_incomplete", page.RedactionContextIncomplete, "cursor", p.byteCursor, "receipt", true)
 			}
 		case "cancel":
 			result, err = service.Cancel(ctx, seam.JobCancelCommand{JobTarget: p.JobTarget,

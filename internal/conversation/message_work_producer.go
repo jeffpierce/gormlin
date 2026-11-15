@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -66,25 +67,84 @@ func readMessageWorkResource(ctx context.Context, operationID seam.OpaqueID) (id
 // in the SAME parent conversation and principal; it restores the child's
 // original producer resource, never the new calling operation as owner.
 func (s *Store) OpenChildMessageProducer(ctx, lifetime context.Context, callerOperation, originID seam.OpaqueID) (*WorkProducer, seam.WorkProducerIdentity, error) {
-	_, _, _, err := s.OpenMessageWorkProducer(ctx, lifetime, callerOperation)
+	_, caller, _, err := s.openQualifiedChildCaller(ctx, lifetime, callerOperation)
 	if err != nil {
 		return nil, seam.WorkProducerIdentity{}, err
 	}
 	if !boundedIdentity(string(originID), 512) {
 		return nil, seam.WorkProducerIdentity{}, producerUnavailable("child_origin_identity")
 	}
+	if s.homes == nil || s.homes.Jobs == nil {
+		return nil, seam.WorkProducerIdentity{}, producerUnavailable("child_assignment_unavailable")
+	}
+	if _, err := s.children(); err != nil {
+		return nil, seam.WorkProducerIdentity{}, err
+	}
+	job, archived, err := s.homes.Jobs.ReadRetained(string(originID))
+	if err != nil {
+		return nil, seam.WorkProducerIdentity{}, fmt.Errorf("read retained child assignment: %w", err)
+	}
+	if archived {
+		return nil, seam.WorkProducerIdentity{}, admissionConflict("child_archived_recovery", "The child assignment is archived. Unarchive it before requesting child control.")
+	}
+	var record childOriginRecord
+	if job.Kind != childJobKind || json.Unmarshal(job.Body, &record) != nil {
+		return nil, seam.WorkProducerIdentity{}, producerUnavailable("child_assignment_unreadable")
+	}
+	if err = validateArchiveChildRecord(job, record); err != nil {
+		return nil, seam.WorkProducerIdentity{}, fmt.Errorf("validate retained child assignment: %w", err)
+	}
+	if err = validateRetainedChildRefusals(record); err != nil {
+		return nil, seam.WorkProducerIdentity{}, fmt.Errorf("validate retained child failure facts: %w", err)
+	}
 	wanted, kind, err := readWorkOriginProducer(ctx, originID)
 	if err != nil {
 		return nil, wanted, err
 	}
-	if kind != "child" {
+	if kind != "child" || wanted != record.Admission.Producer || wanted.Kind != MessageWorkProducerKind ||
+		wanted.ConversationID != caller.ConversationID || wanted.StandingAgentID != caller.StandingAgentID || wanted.PrincipalID != caller.PrincipalID ||
+		record.Admission.Source.ConversationID != caller.ConversationID || record.Admission.Source.StandingAgentID != caller.StandingAgentID {
 		return nil, wanted, producerUnavailable("child_parent_scope")
 	}
-	producer, _, _, err := s.OpenMessageWorkProducer(ctx, lifetime, wanted.ResourceID)
+	producer, reopened, _, err := s.openQualifiedChildCaller(ctx, lifetime, wanted.ResourceID)
 	if err != nil {
 		return nil, wanted, err
 	}
+	if reopened != wanted {
+		return nil, wanted, producerUnavailable("child_original_producer_changed")
+	}
 	return producer, wanted, nil
+}
+
+// openQualifiedChildCaller verifies the process-local accepted actor rather
+// than treating a reconstructed resource ID as proof of its principal.
+func (s *Store) openQualifiedChildCaller(ctx, lifetime context.Context, operation seam.OpaqueID) (*WorkProducer, seam.WorkProducerIdentity, seam.Accepted, error) {
+	producer, identity, accepted, err := s.OpenMessageWorkProducer(ctx, lifetime, operation)
+	if err != nil {
+		return nil, identity, accepted, err
+	}
+	actual, origin, err := readAcceptedDispatch(ctx, operation)
+	if err != nil {
+		return nil, identity, accepted, err
+	}
+	if accepted.SchemaVersion != actual.SchemaVersion || accepted.State != actual.State || accepted.OperationID != actual.OperationID ||
+		accepted.CommandID != actual.CommandID || accepted.ReceiptID != actual.ReceiptID || accepted.MessageID != actual.MessageID ||
+		accepted.ConversationID != actual.ConversationID || accepted.StandingAgentID != actual.StandingAgentID || accepted.ConversationHeadID != actual.ConversationHeadID ||
+		accepted.ExpectedConversationGeneration != actual.ExpectedConversationGeneration ||
+		actual.ConversationID != identity.ConversationID || actual.StandingAgentID != identity.StandingAgentID {
+		return nil, identity, accepted, producerUnavailable("child_caller_acceptance_changed")
+	}
+	principal := origin.Endpoint.PrincipalID
+	if origin.Kind == "work" && origin.Work != nil {
+		principal = origin.Work.Producer.PrincipalID
+		if origin.Endpoint.PrincipalID != "" && origin.Endpoint.PrincipalID != principal {
+			return nil, identity, accepted, producerUnavailable("child_caller_principal")
+		}
+	}
+	if principal == "" || principal != identity.PrincipalID {
+		return nil, identity, accepted, producerUnavailable("child_caller_principal")
+	}
+	return producer, identity, actual, nil
 }
 
 // ReadMessageWorkOrigin returns the exact accepted work origin attached to a

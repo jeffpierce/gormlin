@@ -6,10 +6,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
+
+// Discord frame reads, projection updates and delivery creation form one
+// process-local transaction. It prevents two host ticks from minting separate
+// delivery IDs for the same transcript tail.
+var discordProjectionCreationMu sync.Mutex
 
 type discordProjection struct {
 	OperationID     seam.OpaqueID
@@ -60,9 +66,11 @@ func ensureDiscordCursor(ctx context.Context, endpoint seam.SurfaceEndpoint, d s
 	return attachment, through, nil
 }
 
-// readDiscordPending returns the oldest pending delivery pinned to this exact
-// destination whose retry time has come.
-func readDiscordPending(endpoint seam.SurfaceEndpoint, d seam.DiscordDestination) *seam.DiscordDelivery {
+// readDiscordUnresolved returns the oldest nonterminal delivery pinned to this
+// remote binding. A pending delivery is ready only after its durable backoff.
+func readDiscordUnresolved(endpoint seam.SurfaceEndpoint, d seam.DiscordDestination) (*seam.DiscordDelivery, bool) {
+	discordRerouteBook.mu.Lock()
+	defer discordRerouteBook.mu.Unlock()
 	st := discordState
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -70,17 +78,64 @@ func readDiscordPending(endpoint seam.SurfaceEndpoint, d seam.DiscordDestination
 	for _, r := range st.orderedDeliveries(endpoint.EndpointID) {
 		x := r.delivery
 		if x.Destination.IntegrationID != d.IntegrationID || x.Destination.BotID != d.BotID || x.Destination.OperatorID != d.OperatorID ||
-			x.Destination.DMChannelID != d.DMChannelID || x.Destination.BindingRev != d.BindingRev || x.Status != "pending" ||
-			(!x.NextAttemptAt.IsZero() && x.NextAttemptAt.After(time.Now())) {
+			x.Destination.DMChannelID != d.DMChannelID || x.Destination.BindingRev != d.BindingRev ||
+			!discordDeliveryBlocksProjection(x, discordRerouteBook.to) {
 			continue
 		}
 		found = r // newest first, so the last match is the oldest
 	}
+	// An uncertain reroute append has not published a delivery row yet. Keep
+	// its reserved identity and destination blocking reprojection until the
+	// exact transcript fact is reconciled or the append safely succeeds.
+	for _, reservation := range discordRerouteBook.reservations {
+		x := reservation.delivery
+		if x.EndpointID == "" || x.Destination.IntegrationID != d.IntegrationID || x.Destination.BotID != d.BotID ||
+			x.Destination.OperatorID != d.OperatorID || x.Destination.DMChannelID != d.DMChannelID || x.Destination.BindingRev != d.BindingRev {
+			continue
+		}
+		if found == nil || x.CreatedAt.Before(found.delivery.CreatedAt) {
+			found = &discordRecord{delivery: x, created: x.CreatedAt}
+		}
+	}
 	if found == nil {
-		return nil
+		return nil, false
 	}
 	out := found.delivery
-	return &out
+	if out.Status != "pending" || (!out.NextAttemptAt.IsZero() && out.NextAttemptAt.After(time.Now())) {
+		return &out, false
+	}
+	return &out, true
+}
+
+func discordDeliveryBlocksProjection(d seam.DiscordDelivery, reroutedTo map[seam.OpaqueID]seam.OpaqueID) bool {
+	switch d.Status {
+	case "pending", "sending", "failed", "interrupted", "unknown":
+		return true
+	case "rerouted":
+		// Keep a prior binding from recreating this output while the replacement
+		// is pending or unresolved. A delivered replacement releases the old
+		// cursor; an incomplete reroute chain remains blocked.
+		seen := map[seam.OpaqueID]bool{d.DeliveryID: true}
+		next := reroutedTo[d.DeliveryID]
+		for next != "" && !seen[next] {
+			seen[next] = true
+			st := discordState
+			row := st.deliveries[next]
+			if row == nil {
+				return true
+			}
+			if row.delivery.Status == "delivered" {
+				return false
+			}
+			if row.delivery.Status != "rerouted" {
+				return true
+			}
+			next = reroutedTo[next]
+		}
+		return true
+	default:
+		return false
+	}
 }
 
 func readDiscordProjection(endpoint seam.SurfaceEndpoint, d seam.DiscordDestination, conversationID seam.OpaqueID, cursorThrough int64) (discordProjection, bool) {
@@ -150,7 +205,7 @@ func saveDiscordProjection(endpoint seam.SurfaceEndpoint, d seam.DiscordDestinat
 	st.projections[discordProjectionKey{endpoint.EndpointID, d.IntegrationID, conversationID, p.OperationID, d.BindingRev}] = &copied
 }
 
-func createDiscordDelivery(endpoint seam.SurfaceEndpoint, d seam.DiscordDestination, conversationID seam.OpaqueID, p discordProjection) (seam.DiscordDelivery, error) {
+func createDiscordDelivery(endpoint seam.SurfaceEndpoint, d seam.DiscordDestination, conversationID seam.OpaqueID, p discordProjection, cursorStart int64) (seam.DiscordDelivery, error) {
 	p.Revision++
 	deliveryID := seam.NewOpaqueID()
 	chunks := renderDiscordChunks(p.Content, p.Attachments, p.Finished, deliveryID)
@@ -166,6 +221,9 @@ func createDiscordDelivery(endpoint seam.SurfaceEndpoint, d seam.DiscordDestinat
 	st.mu.Lock()
 	st.deliveries[deliveryID] = &discordRecord{delivery: delivery, created: now, final: p.Finished}
 	st.mu.Unlock()
+	discordRerouteBook.mu.Lock()
+	discordRerouteBook.starts[deliveryID] = cursorStart
+	discordRerouteBook.mu.Unlock()
 	saveDiscordProjection(endpoint, d, conversationID, p)
 	return delivery, nil
 }

@@ -49,7 +49,10 @@ func (b *browserWiring) headlessNavigation(s *headlessSurface) browsertools.Navi
 			default:
 				var dispatchErr *cef.DispatchError
 				if errors.As(err, &dispatchErr) {
-					r.ErrorCode = dispatchErr.Code
+					r.ErrorCode, r.EffectStarted = dispatchErr.Code, dispatchErr.EffectStarted
+					if dispatchErr.EffectStarted {
+						r.Outcome = "effect_interrupted"
+					}
 				} else {
 					r.ErrorCode, r.Outcome, r.EffectStarted = "native_dispatch_failed", "effect_interrupted", true
 				}

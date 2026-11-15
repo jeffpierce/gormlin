@@ -20,29 +20,40 @@ const (
 )
 
 // secureState is what the browser keeps about its secure tabs beyond each tab's
-// Secure flag. Lock order: sessionMu, then b.presentationMu and b.mu, then mu;
-// never take b.mu while holding mu.
+// Secure flag. mu protects short state claims only; no native/callback wait
+// holds it. Never take b.mu while holding mu.
 type secureState struct {
-	// sessionMu serializes a session's start (with its first tab's creation),
-	// its cookie saves and its end (browsersecure_session.go). It also guards
-	// dataRoot, jarOpened, jarCause and renewPending.
-	sessionMu    sync.Mutex
-	dataRoot     string
-	jarOpened    bool   // the sealed jar was opened, or failed to open, this process
-	jarCause     string // why there is no jar, when there is none
-	renewPending bool   // the last session's profile was not replaced; the next session replaces it first
+	dataRoot  string
+	jarOpened bool   // the sealed jar was opened, or failed to open, this process
+	jarCause  string // why there is no jar, when there is none
 
-	mu               sync.Mutex
-	mode             string         // the live session's mode, "" between sessions
-	generation       uint64         // counts sessions; a save loop belongs to one
-	savingGeneration uint64         // the session whose periodic save loop runs
-	jar              secureJarStore // nil until opened, and when the sealed jar is unavailable
-	cookies          string         // "" between sessions, then sealed, memory_only or incognito
-	cookiesCause     string
-	notice           *seam.BrowserSecureNotice
-	captureMu        sync.Mutex // serializes capture-exclusion changes (browsersecure_capture.go)
-	captureOn        bool       // last applied exclusion
-	captureSet       bool       // an exclusion change has been applied at least once
+	mu                   sync.Mutex
+	mode                 string // the live session's mode, "" between sessions
+	generation           cef.SecureGeneration
+	savingGeneration     cef.SecureGeneration
+	savingLoopDone       chan struct{}
+	profile              *cef.ProfileLease
+	starting             bool
+	creating             int
+	retiring             bool
+	retirementWorker     bool
+	retirement           *cef.ProfileRetireTicket
+	retirementSave       *secureCookieSave
+	retirementPolicyDone bool
+	idleWatchGeneration  cef.SecureGeneration
+	idleWatchDone        chan struct{}
+	saveFinalizing       bool // set only after native transfer; fences all later policy-save admission
+	changed              chan struct{}
+	importTicket         *cef.CookieImportTicket
+	save                 *secureCookieSave
+	saveStatus           seam.BrowserSecureSaveStatus
+	jar                  secureJarStore // nil until opened, and when the sealed jar is unavailable
+	cookies              string         // "" between sessions, then sealed, memory_only or incognito
+	cookiesCause         string
+	notice               *seam.BrowserSecureNotice
+	captureMu            sync.Mutex // serializes capture-exclusion changes (browsersecure_capture.go)
+	captureOn            bool       // last applied exclusion
+	captureSet           bool       // an exclusion change has been applied at least once
 }
 
 // secureReachStateReporter is the optional extension a secureReach gives the
@@ -102,6 +113,8 @@ func (b *browserWiring) secureStatus() *seam.BrowserSecureStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	status := &seam.BrowserSecureStatus{Reach: reach, ReachCause: cause, ReachLabel: label, Cookies: s.cookies}
+	save := s.saveStatus
+	status.Save = &save
 	switch s.cookies {
 	case "":
 		status.Cookies = "pending"
@@ -142,9 +155,9 @@ func (b *browserWiring) startSecureBrowsing(host *cef.Host, dataRoot string) {
 		}
 		return b.secureReach.AllowSecureNavigation(o)
 	})
-	b.secure.sessionMu.Lock()
+	b.secure.mu.Lock()
 	b.secure.dataRoot = dataRoot
-	b.secure.sessionMu.Unlock()
+	b.secure.mu.Unlock()
 }
 
 // logSecureTabCreated is the creation receipt of every secure tab.
@@ -155,7 +168,7 @@ func (b *browserWiring) logSecureTabCreated(tabID string, handle cef.Handle, cau
 	b.secure.mu.Unlock()
 	b.log.Info("browser.secure.tab_created", "module", string(seam.ModuleBrowser), "receipt", true,
 		"tab_id", tabID, "native_handle", handle, "cause", cause, "reach", reach, "reach_cause", reachCause,
-		"session_mode", mode, "session_generation", generation, "cookies", cookies)
+		"session_mode", mode, "session_generation", generation.String(), "cookies", cookies)
 }
 
 // observeSecureRefusal shows the operator a refusal the native layer already
@@ -174,11 +187,30 @@ func (b *browserWiring) observeSecureRefusal(ev cef.Event) {
 	if r.Popup || b.adapter == nil {
 		return // a popup frame stays on its last page; the tab itself did not navigate
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	work, finish, err := b.beginOrdinaryDriver(context.Background())
+	if err != nil {
+		return
+	}
+	key := ev.Key
+	b.mu.Lock()
+	tab := b.tabs[ev.Handle]
+	live := tab != nil && key.Valid() && tab.Key == key
+	host := b.adapter.host
+	b.mu.Unlock()
+	if !live {
+		finish()
+		return
+	}
+	b.startBrowserSettlement(func() {
+		defer finish()
+		ctx, cancel := context.WithTimeout(work, 10*time.Second)
 		defer cancel()
-		err := b.adapter.host.NavigateContext(ctx, ev.Handle, secureBlockPageURL+r.Code)
+		ticket := host.NavigateBrowser(ctx, key, secureBlockPageURL+r.Code)
+		_, err := ticket.Wait(ctx)
+		if ctx.Err() != nil {
+			_, err = ticket.Wait(context.Background())
+		} // settlement only; no new effect
 		b.log.Info("browser.secure.block_page", "module", string(seam.ModuleBrowser), "receipt", true,
 			"native_handle", ev.Handle, "origin", r.Origin, "cause", r.Code, "shown", err == nil, "error", err)
-	}()
+	})
 }

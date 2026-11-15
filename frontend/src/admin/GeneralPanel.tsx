@@ -10,6 +10,7 @@ import { TextSizeFields } from './TextSizeFields';
 import { refreshDisplayDefaults } from '../shell/displayDefaults';
 import { adminErrorText } from './adminErrorText';
 import { DefaultBrowserRow } from './DefaultBrowserRow';
+import { DAGReplayCapacityFields, dagReplayCapacityError, type DAGReplayCapacityDraft } from './DAGReplayCapacityFields';
 import './generalPanel.css';
 
 type FieldKind = 'text' | 'select' | 'toggle';
@@ -24,6 +25,8 @@ const TOGGLE_SECTION: Record<ToggleKey, string> = { showThinking: 'Thinking', si
 const OTHER_THINKING = '__other__';
 const SELECTS = { thinking: ['provider_default', 'minimal', 'low', 'medium', 'high', 'max'], level: ['debug', 'info', 'warn', 'error'], format: ['text', 'json'], mode: ['auto', 'manual'] } as const;
 const MIB = 1024 * 1024;
+const emptyReplayCapacity: DAGReplayCapacityDraft = { totalMiB: '', records: '', perRunMiB: '' };
+const replayCapacity = (config: ConfigView): DAGReplayCapacityDraft => ({ totalMiB: String(config.general.dag_replay_total_bytes / MIB), records: String(config.general.dag_replay_max_records), perRunMiB: String(config.general.dag_replay_per_run_bytes / MIB) });
 const formatBytes = (bytes: number): string => bytes >= 1024 * MIB ? `${(bytes / (1024 * MIB)).toFixed(bytes % (1024 * MIB) === 0 ? 0 : 1)} GiB` : `${Math.round(bytes / MIB)} MB`;
 const retentionText = (logging: LoggingObservation): string => logging.retention_error
   ? `Retention could not be read: ${logging.retention_error}`
@@ -84,6 +87,8 @@ export function GeneralPanel({ client, displayControls, headerAction, onUnsavedC
   const [config, setConfig] = useState<ConfigView | null>(null);
   const [draft, setDraft] = useState<Draft>({ homepage: '', searchPrefix: '', sidebarWidth: '', loggingLevel: '', loggingFormat: '', loggingFilePath: '', loggingRetentionMiB: '', sessionMode: '', maxTokens: '', sessionBudget: '', thinkingLevel: '', temperature: '', memoryDirectory: '', memoryDatabase: '', embeddingURL: '', embeddingModel: '', embeddingKeepAlive: '', embeddingTimeout: '' });
   const [saved, setSaved] = useState<Draft>({ homepage: '', searchPrefix: '', sidebarWidth: '', loggingLevel: '', loggingFormat: '', loggingFilePath: '', loggingRetentionMiB: '', sessionMode: '', maxTokens: '', sessionBudget: '', thinkingLevel: '', temperature: '', memoryDirectory: '', memoryDatabase: '', embeddingURL: '', embeddingModel: '', embeddingKeepAlive: '', embeddingTimeout: '' });
+  const [replayDraft, setReplayDraft] = useState<DAGReplayCapacityDraft>(emptyReplayCapacity);
+  const [replaySaved, setReplaySaved] = useState<DAGReplayCapacityDraft>(emptyReplayCapacity);
   const [loggingObservation, setLoggingObservation] = useState<LoggingObservation | null>(null);
   const [loggingObservationError, setLoggingObservationError] = useState<string | null>(null);
   const [toggles, setToggles] = useState<Toggles>(NO_TOGGLES);
@@ -97,6 +102,7 @@ export function GeneralPanel({ client, displayControls, headerAction, onUnsavedC
   const [compaction, setCompaction] = useState<CompactionDraft | null>(null);
   const [savedCompaction, setSavedCompaction] = useState<CompactionDraft | null>(null);
   const compactionChanged = compaction !== null && savedCompaction !== null && compactionDirty(compaction, savedCompaction);
+  const replayChanged = replayDraft.totalMiB !== replaySaved.totalMiB || replayDraft.records !== replaySaved.records || replayDraft.perRunMiB !== replaySaved.perRunMiB;
   const dirty = toggleDirty('showThinking') || toggleDirty('sidebarCollapsed') || draft.homepage !== saved.homepage || draft.searchPrefix !== saved.searchPrefix || draft.sidebarWidth !== saved.sidebarWidth || draft.loggingLevel !== saved.loggingLevel || draft.loggingFormat !== saved.loggingFormat || draft.loggingFilePath !== saved.loggingFilePath || draft.loggingRetentionMiB !== saved.loggingRetentionMiB || draft.sessionMode !== saved.sessionMode || draft.sessionBudget !== saved.sessionBudget || draft.maxTokens !== saved.maxTokens || draft.thinkingLevel !== saved.thinkingLevel || draft.temperature !== saved.temperature || draft.memoryDirectory !== saved.memoryDirectory || draft.memoryDatabase !== saved.memoryDatabase || draft.embeddingURL !== saved.embeddingURL || draft.embeddingModel !== saved.embeddingModel || draft.embeddingKeepAlive !== saved.embeddingKeepAlive || draft.embeddingTimeout !== saved.embeddingTimeout || compactionChanged;
   const dirtyFields = useMemo(() => [
     ...(draft.homepage !== saved.homepage ? ['Homepage'] : []),
@@ -116,7 +122,7 @@ export function GeneralPanel({ client, displayControls, headerAction, onUnsavedC
   ], [toggles, savedToggles, draft.homepage, saved.homepage, draft.searchPrefix, saved.searchPrefix, draft.sidebarWidth, saved.sidebarWidth, draft.loggingLevel, saved.loggingLevel, draft.loggingFormat, saved.loggingFormat, draft.loggingFilePath, saved.loggingFilePath, draft.loggingRetentionMiB, saved.loggingRetentionMiB, draft.sessionMode, saved.sessionMode, draft.sessionBudget, saved.sessionBudget, draft.maxTokens, saved.maxTokens, draft.thinkingLevel, saved.thinkingLevel, draft.temperature, saved.temperature, draft.memoryDirectory, saved.memoryDirectory, draft.memoryDatabase, saved.memoryDatabase, draft.embeddingURL, saved.embeddingURL, draft.embeddingModel, saved.embeddingModel, draft.embeddingKeepAlive, saved.embeddingKeepAlive, draft.embeddingTimeout, saved.embeddingTimeout]);
   const sectionDirty = useMemo(() => new Set([...(Object.keys(TOGGLE_SECTION) as ToggleKey[]).filter((key) => toggles[key] !== savedToggles[key]).map((key) => TOGGLE_SECTION[key]), ...(draft.homepage !== saved.homepage || draft.searchPrefix !== saved.searchPrefix || draft.sidebarWidth !== saved.sidebarWidth ? ['Browser'] : []), ...(draft.loggingLevel !== saved.loggingLevel || draft.loggingFormat !== saved.loggingFormat || draft.loggingFilePath !== saved.loggingFilePath || draft.loggingRetentionMiB !== saved.loggingRetentionMiB ? ['Logging'] : []), ...(draft.sessionMode !== saved.sessionMode || draft.sessionBudget !== saved.sessionBudget ? ['Session'] : []), ...(draft.maxTokens !== saved.maxTokens || draft.temperature !== saved.temperature ? ['Model defaults'] : []), ...(draft.thinkingLevel !== saved.thinkingLevel ? ['Thinking'] : []), ...(draft.memoryDirectory !== saved.memoryDirectory || draft.memoryDatabase !== saved.memoryDatabase || draft.embeddingURL !== saved.embeddingURL || draft.embeddingModel !== saved.embeddingModel || draft.embeddingKeepAlive !== saved.embeddingKeepAlive || draft.embeddingTimeout !== saved.embeddingTimeout ? ['Memory palace'] : [])]), [toggles, savedToggles, draft.homepage, saved.homepage, draft.searchPrefix, saved.searchPrefix, draft.sidebarWidth, saved.sidebarWidth, draft.loggingLevel, saved.loggingLevel, draft.loggingFormat, saved.loggingFormat, draft.loggingFilePath, saved.loggingFilePath, draft.loggingRetentionMiB, saved.loggingRetentionMiB, draft.sessionMode, saved.sessionMode, draft.sessionBudget, saved.sessionBudget, draft.maxTokens, saved.maxTokens, draft.thinkingLevel, saved.thinkingLevel, draft.temperature, saved.temperature, draft.memoryDirectory, saved.memoryDirectory, draft.memoryDatabase, saved.memoryDatabase, draft.embeddingURL, saved.embeddingURL, draft.embeddingModel, saved.embeddingModel, draft.embeddingKeepAlive, saved.embeddingKeepAlive, draft.embeddingTimeout, saved.embeddingTimeout]);
 
-  const hasUnsaved = dirty || compactionChanged;
+  const hasUnsaved = dirty || compactionChanged || replayChanged;
   useEffect(() => { onUnsavedChange?.(hasUnsaved); return () => onUnsavedChange?.(false); }, [hasUnsaved, onUnsavedChange]);
 
   const load = async () => {
@@ -126,6 +132,7 @@ export function GeneralPanel({ client, displayControls, headerAction, onUnsavedC
       const [configReply, readyReply, diagnosticsReply] = await Promise.allSettled([client.readConfig(), currentReady ? Promise.resolve(currentReady) : client.ready(), client.hostDiagnostics({ sections: ['session'] })]);
       if (configReply.status === 'rejected') throw configReply.reason;
       const next = configReply.value; setConfig(next); const nextDraft = savedDraft(next); setDraft(nextDraft); setSaved(nextDraft);
+      const nextReplay = replayCapacity(next); setReplayDraft(nextReplay); setReplaySaved(nextReplay);
       const nextCompaction = compactionDraft(next.general.context_compaction); setCompaction(nextCompaction); setSavedCompaction(nextCompaction);
       setLoggingObservation(diagnosticsReply.status === 'fulfilled' ? diagnosticsReply.value.recent.logging : null);
       setLoggingObservationError(diagnosticsReply.status === 'rejected' ? errorText(diagnosticsReply.reason) : null);
@@ -139,7 +146,9 @@ export function GeneralPanel({ client, displayControls, headerAction, onUnsavedC
   useEffect(() => { void load(); }, [client]);
 
   const save = async (retryLogging = false) => {
-    if (!config || (!dirty && !retryLogging)) return;
+    if (!config || (!dirty && !replayChanged && !retryLogging)) return;
+    const replayError = replayChanged ? dagReplayCapacityError(replayDraft) : null;
+    if (replayError) { setError(replayError); return; }
     if (draft.homepage !== 'gormlin://home' && !/^https:\/\/[^\s/$.?#].[^\s]*$/i.test(draft.homepage)) { setError('Homepage must be gormlin://home or an absolute https URL.'); return; }
     if (draft.sidebarWidth.trim() === '' || !Number.isInteger(Number(draft.sidebarWidth)) || Number(draft.sidebarWidth) < 180 || Number(draft.sidebarWidth) > 360) { setError('Sidebar width must be a whole number from 180 to 360 pixels.'); return; }
     if (draft.loggingRetentionMiB.trim() === '' || !Number.isInteger(Number(draft.loggingRetentionMiB)) || Number(draft.loggingRetentionMiB) < 1 || Number(draft.loggingRetentionMiB) > 65536) { setError('Log retention budget must be a whole number from 1 to 65536 MiB.'); return; }
@@ -155,6 +164,9 @@ export function GeneralPanel({ client, displayControls, headerAction, onUnsavedC
     setBusy(true); setError(null);
     try {
       const patch = {
+        ...(replayDraft.totalMiB !== replaySaved.totalMiB ? { dag_replay_total_bytes: Number(replayDraft.totalMiB) * MIB } : {}),
+        ...(replayDraft.records !== replaySaved.records ? { dag_replay_max_records: Number(replayDraft.records) } : {}),
+        ...(replayDraft.perRunMiB !== replaySaved.perRunMiB ? { dag_replay_per_run_bytes: Number(replayDraft.perRunMiB) * MIB } : {}),
         ...(policy ? { context_compaction: policy } : {}),
         ...(draft.homepage !== saved.homepage ? { browser_homepage: draft.homepage } : {}),
         ...(draft.searchPrefix !== saved.searchPrefix ? { browser_search_url_prefix: draft.searchPrefix } : {}),
@@ -197,18 +209,20 @@ export function GeneralPanel({ client, displayControls, headerAction, onUnsavedC
       {section.title === 'Memory palace' && <OllamaSetupPanel setup={ollama} />}
       {section.title === 'Browser' && <DefaultBrowserRow client={client} />}
       {section.title === 'Logging' && !loggingObservation && (loggingObservationError ? <div className="generalPanel__loggingState generalPanel__loggingState--error" role="alert"><p>Log retention could not be read. {loggingObservationError}</p></div> : busy ? <p className="generalPanel__loggingState" role="status">Reading log retention…</p> : null)}
-      {section.title === 'Logging' && loggingObservation && <div className={`generalPanel__loggingState${loggingObservation.consumer_error || loggingObservation.runtime_error || loggingObservation.retention_error ? ' generalPanel__loggingState--error' : ''}`} role={loggingObservation.consumer_error || loggingObservation.runtime_error || loggingObservation.retention_error ? 'alert' : 'status'}>
+      {section.title === 'Logging' && loggingObservation && <div className={`generalPanel__loggingState${loggingObservation.consumer_error || loggingObservation.runtime_error || loggingObservation.retention_error || loggingObservation.evidence_loss ? ' generalPanel__loggingState--error' : ''}`} role={loggingObservation.consumer_error || loggingObservation.runtime_error || loggingObservation.retention_error || loggingObservation.evidence_loss ? 'alert' : 'status'}>
         {loggingObservation.consumer_error && <p><strong>Saved logging settings could not be applied.</strong> {loggingObservation.consumer_error}</p>}
         {loggingObservation.runtime_error && <p><strong>The log writer reported an error.</strong> {loggingObservation.runtime_error}</p>}
+        {loggingObservation.evidence_loss && <p><strong>Earlier log evidence was not confirmed written.</strong> {loggingObservation.evidence_loss} Retrying settings does not restore these records.</p>}
         <p>{loggingObservation.consumer_error ? 'Logging continues with' : 'Writing diagnostics as'} <strong>{loggingObservation.observed_format}</strong> at <span className="generalPanel__loggingPath">{loggingObservation.observed_path}</span>.</p>
         <p>{retentionText(loggingObservation)}</p>
-        {loggingObservation.consumer_error && <div className="generalPanel__loggingRecovery"><button type="button" disabled={busy || dirty} onClick={() => void save(true)}>Retry saved logging settings</button>{dirty && <span>Save or discard your edits before retrying the saved settings.</span>}</div>}
+        {(loggingObservation.consumer_error || loggingObservation.runtime_error) && <div className="generalPanel__loggingRecovery"><button type="button" disabled={busy || hasUnsaved} onClick={() => void save(true)}>Retry saved logging settings</button>{hasUnsaved && <span>Save or discard your edits before retrying the saved settings.</span>}</div>}
       </div>}
     </section>)}
+    <DAGReplayCapacityFields draft={replayDraft} saved={replaySaved} disabled={busy || !config} onChange={(next) => { setReplayDraft(next); setStatus(null); }} />
     {displayControls}
     <TextSizeFields />
     {compaction && savedCompaction && <ContextCompactionFields draft={compaction} saved={savedCompaction} disabled={busy} unsavedBadge={compactionChanged} onChange={setCompaction} />}
-    <footer className="generalPanel__footer"><span className={dirty ? 'generalPanel__footerDot generalPanel__footerDot--dirty' : 'generalPanel__footerDot'} aria-hidden="true" /><span className="generalPanel__footerText">{dirty ? `${dirtyFields.length + (compactionChanged ? 1 : 0)} unsaved changes · ${[...dirtyFields, ...(compactionChanged ? ['Context compaction'] : [])].join(', ')}` : 'All changes saved'}</span><span className="generalPanel__footerNote" title={config ? `Configuration revision ${config.revision}` : undefined}>{config ? '' : 'Configuration not loaded.'}</span><button type="button" onClick={() => { setDraft(saved); setToggles(savedToggles); setCompaction(savedCompaction); setStatus('Draft discarded.'); setError(null); }} disabled={busy || !dirty}>Discard</button><button type="button" onClick={() => void save()} disabled={busy || !dirty}>Save changes</button></footer>
+    <footer className="generalPanel__footer"><span className={hasUnsaved ? 'generalPanel__footerDot generalPanel__footerDot--dirty' : 'generalPanel__footerDot'} aria-hidden="true" /><span className="generalPanel__footerText">{hasUnsaved ? `${dirtyFields.length + (compactionChanged ? 1 : 0) + (replayChanged ? 1 : 0)} unsaved changes · ${[...dirtyFields, ...(compactionChanged ? ['Context compaction'] : []), ...(replayChanged ? ['DAG action history'] : [])].join(', ')}` : 'All changes saved'}</span><span className="generalPanel__footerNote" title={config ? `Configuration revision ${config.revision}` : undefined}>{config ? '' : 'Configuration not loaded.'}</span><button type="button" onClick={() => { setDraft(saved); setToggles(savedToggles); setCompaction(savedCompaction); setReplayDraft(replaySaved); setStatus('Draft discarded.'); setError(null); }} disabled={busy || !hasUnsaved}>Discard</button><button type="button" onClick={() => void save()} disabled={busy || !hasUnsaved}>Save changes</button></footer>
   </section>;
 }
 

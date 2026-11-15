@@ -50,9 +50,9 @@ func (r *Router) routeAskUser(env Envelope, deps Deps, log *slog.Logger) {
 	}
 	lane := seam.LaneDiagnostic
 	if env.SchemaVersion == SchemaAskUserAnswer {
-		lane = seam.LaneCommand
+		lane = seam.LaneCancel
 	}
-	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		var reply any

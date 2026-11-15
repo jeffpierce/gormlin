@@ -9,7 +9,6 @@ int shim_linux_close_rank(int handle);
 import "C"
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -69,11 +68,7 @@ func newPump(log *slog.Logger) *pump {
 // schedule records a requested due time and nudges runLoop. Called from
 // goCefSchedulePump, which may run on an arbitrary CEF thread.
 func (p *pump) schedule(delayMS int64) {
-	if delayMS < 0 {
-		delayMS = 0
-	}
-	due := time.Now().Add(time.Duration(delayMS) * time.Millisecond).UnixNano()
-	p.dueAt.Store(due)
+	scheduleBoundedPump(&p.dueAt, delayMS, time.Now(), fallbackCadence)
 	select {
 	case p.wake <- struct{}{}:
 	default:
@@ -102,7 +97,7 @@ func (p *pump) fire() {
 			late = true
 			p.starve.lag(p.log, lag, false, []any{"module", moduleBrowser, "lag_ms", lag.Milliseconds()})
 		}
-		p.dueAt.Store(0)
+		p.dueAt.CompareAndSwap(due, 0) // do not erase a concurrent CEF schedule
 	}
 	if !late {
 		p.starve.ok(p.log)
@@ -180,32 +175,4 @@ func (h *Host) Show(handle Handle, show bool) error {
 		}
 		return nil
 	})
-}
-
-// Close requests handle be closed and waits for its BeforeClose event, or
-// for ctx to end first.
-func (h *Host) Close(ctx context.Context, handle Handle) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	wait := make(chan struct{})
-	if !h.registerCloseWaiter(handle, wait) {
-		return nil
-	}
-
-	if err := h.doDuringShutdown(ctx, func() error {
-		C.shim_close(C.int(handle))
-		return nil
-	}); err != nil {
-		h.removeCloseWaiter(handle, wait)
-		return err
-	}
-
-	select {
-	case <-wait:
-		return nil
-	case <-ctx.Done():
-		h.removeCloseWaiter(handle, wait)
-		return ctx.Err()
-	}
 }

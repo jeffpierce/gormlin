@@ -41,6 +41,7 @@ static int CEF_CALLBACK on_chrome_command(cef_command_handler_t* self,
     cef_browser_t* browser, int command_id,
     cef_window_open_disposition_t disposition) {
   (void)self; (void)disposition;
+  if(shim_lifecycle_command_fenced(browser,command_id))return 1;
   int mods = 0;
   int key = chrome_command_key(command_id, &mods);
   if (browser == NULL || key == 0) return 0;

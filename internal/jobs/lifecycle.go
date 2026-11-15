@@ -9,9 +9,20 @@ import (
 const KindCommand = Kind
 
 // JobDropped forgets an archived or deleted command job's in-process control
-// progress and pending result delivery. Only a terminal job can leave the
+// progress. Archive preserves owed detached results; explicit Delete removes them.
+// Only a terminal job can leave the
 // active view, so nothing live is cut off.
-func (s *Store) JobDropped(id string) {
+func (s *Store) JobDropped(id string, deleted bool) error {
+	notify, err := s.JobDroppedDeferred(id, deleted)
+	if notify != nil {
+		notify()
+	}
+	return err
+}
+
+// JobDroppedDeferred changes the owner projection synchronously, but leaves
+// its diagnostic to the composing lifecycle owner after that owner's locks.
+func (s *Store) JobDroppedDeferred(id string, deleted bool) (func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for target := range s.active {
@@ -25,12 +36,14 @@ func (s *Store) JobDropped(id string) {
 		}
 	}
 	for target, resultID := range s.outboxByJob {
-		if target.JobID == seam.OpaqueID(id) {
+		if deleted && target.JobID == seam.OpaqueID(id) {
 			delete(s.outbox, resultID)
 			delete(s.outboxByJob, target)
 		}
 	}
-	s.log.Info("command job dropped from memory", "module", "jobs", "job_id", id)
+	return func() {
+		s.log.Info("command job dropped from memory", "module", "jobs", "job_id", id, "deleted", deleted)
+	}, nil
 }
 
 // JobRestored has nothing to load: command jobs are read from their file on

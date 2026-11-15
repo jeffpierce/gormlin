@@ -15,6 +15,9 @@ func onlyNonBlockingConsumerErrors(err error) bool {
 	if _, ok := err.(*NonBlockingConsumerError); ok {
 		return true
 	}
+	if _, ok := err.(*palaceProfileEffectError); ok {
+		return true // Explicit unavailable status; only this Palace effect is isolated.
+	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		children := joined.Unwrap()
 		if len(children) == 0 {

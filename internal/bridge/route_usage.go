@@ -21,11 +21,12 @@ func (r *Router) routeUsageSummary(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyError(env, seam.CodeRouteUnavailable, "usage authority is unavailable", log)
 		return
 	}
-	ok, rejection := deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
 		queryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		started := time.Now()
-		reply, err := deps.Usage.Summary(queryCtx, request)
+		captured, coherent, err := captureUsageSummary(queryCtx, deps.Usage, request)
+		reply := captured.Summary
 		if err == nil {
 			if live, ok := deps.Authority.(seam.UsageLiveReader); ok {
 				projection, liveErr := live.ActiveUsage(queryCtx, request.Filter, request.SelectedBindingID)
@@ -39,19 +40,21 @@ func (r *Router) routeUsageSummary(env Envelope, deps Deps, log *slog.Logger) {
 			reply.ContextWindow = contextWindow(queryCtx, deps, request, reply.Live)
 			reply.Billing = usageBilling(queryCtx, deps.Billing, reply, log)
 			if reply.Totals.Attempts > 0 {
-				reply.WindowValuation, reply.WindowValuationReason = buildUsageWindowValuation(queryCtx, deps.Usage, deps.Valuation, reply)
-			}
-			if deps.Valuation != nil && len(reply.Attempts) > 0 {
-				ids := make([]seam.OpaqueID, 0, len(reply.Attempts))
-				for _, attempt := range reply.Attempts {
-					ids = append(ids, attempt.Attribution.AttemptID)
-				}
-				valuation, valueErr := deps.Valuation.ValueAttempts(queryCtx, ids)
-				if valueErr != nil {
-					reply.ValuationReason = "attempt_valuation_unavailable"
-					log.Warn("shown usage attempt valuation unavailable", "module", "pricing", "cause", valueErr)
+				if coherent {
+					reply.WindowValuation, reply.WindowValuationReason = buildUsageWindowValuation(queryCtx, deps.Valuation, captured.Attempts)
 				} else {
-					reply.Valuation = &valuation
+					reply.WindowValuationReason = "coherent_usage_capture_unavailable"
+				}
+			}
+			if len(reply.Attempts) > 0 {
+				if coherent {
+					var valueErr error
+					reply.Valuation, reply.ValuationReason, valueErr = valueShownUsage(queryCtx, deps.Valuation, reply.Attempts)
+					if valueErr != nil {
+						log.Warn("shown usage attempt valuation unavailable", "module", "pricing", "cause", valueErr)
+					}
+				} else {
+					reply.ValuationReason = "coherent_usage_capture_unavailable"
 				}
 			}
 			if plans, ok := deps.ProviderAdmin.(seam.ProviderPlanCreditReader); ok {
@@ -77,6 +80,7 @@ func (r *Router) routeUsageSummary(env Envelope, deps Deps, log *slog.Logger) {
 			targetUnverified, targetComplete = choice.ExplicitUnverified, choice.Complete()
 		}
 		log.Info("usage query reply", "revision", reply.Revision, "window_start", reply.WindowStart,
+			"coherent_capture", coherent, "window_valuation_reason", reply.WindowValuationReason, "shown_valuation_reason", reply.ValuationReason,
 			"window_end", reply.WindowEnd, "attempts", reply.Totals.Attempts,
 			"detail_rows", len(reply.Attempts), "duration_ms", time.Since(started).Milliseconds(),
 			"calendar_date", reply.CalendarDate, "calendar_timezone", reply.CalendarTimezone,

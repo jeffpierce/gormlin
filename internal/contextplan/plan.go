@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/childreport"
+	"github.com/jeffpierce/gormlin/internal/contextsummary"
 	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -36,43 +37,30 @@ type Plan struct {
 
 // Project applies an already-created checkpoint to a detached provider view.
 func Project(req seam.DispatchRequest, cp *seam.ContextCheckpoint) (seam.DispatchRequest, error) {
-	out := projectChildContent(req)
-	out = labelInboxItems(out)
+	out, _, err := ProjectWithCompatibility(req, cp)
+	return out, err
+}
+
+// ProjectWithCompatibility reports why a checkpoint was usable or skipped.
+// An unusable checkpoint never removes any source covered by that record.
+func ProjectWithCompatibility(req seam.DispatchRequest, cp *seam.ContextCheckpoint) (seam.DispatchRequest, contextsummary.Result, error) {
+	out := labelInboxItems(projectChildContent(req))
 	if cp == nil {
-		return projectGoalControlHistory(out), nil
+		return projectGoalControlHistory(out), contextsummary.Result{}, nil
+	}
+	compat := contextsummary.Read(cp.Method, cp.Summary)
+	if !compat.Usable() {
+		return projectGoalControlHistory(out), compat, nil
 	}
 	if cp.CoveredGeneration < 0 || cp.CoveredGeneration > req.History.Conversation.Generation {
-		return seam.DispatchRequest{}, fmt.Errorf("checkpoint generation %d outside transcript generation %d", cp.CoveredGeneration, req.History.Conversation.Generation)
+		return seam.DispatchRequest{}, compat, fmt.Errorf("checkpoint generation %d outside transcript generation %d", cp.CoveredGeneration, req.History.Conversation.Generation)
 	}
 	if cp.ConversationID != "" && req.Command.ConversationID != "" && cp.ConversationID != req.Command.ConversationID {
-		return seam.DispatchRequest{}, errors.New("checkpoint conversation does not match dispatch")
+		return seam.DispatchRequest{}, compat, errors.New("checkpoint conversation does not match dispatch")
 	}
-	out.ContextSummary = joinSummary(out.ContextSummary, cp.Summary)
-	entries := make([]seam.TranscriptEntry, 0, len(out.History.Entries))
-	for _, e := range out.History.Entries {
-		if e.ConversationGeneration <= cp.CoveredGeneration {
-			continue
-		}
-		if cp.WorkingOperationID != "" && e.OperationID == cp.WorkingOperationID && e.WorkingTurns != nil {
-			seq := projectSequence(*e.WorkingTurns, cp.CoveredWorkingSequence)
-			e.WorkingTurns = &seq
-		}
-		entries = append(entries, compactEntry(e))
-	}
-	out.History.Entries = entries
-	if out.WorkingTurns != nil {
-		// WorkingOperationID matches the operation identity in the accepted
-		// command envelope; otherwise it may only apply to matching history.
-		if cp.WorkingOperationID != "" && cp.WorkingOperationID == out.Command.OperationID {
-			seq := projectSequence(*out.WorkingTurns, cp.CoveredWorkingSequence)
-			out.WorkingTurns = &seq
-		} else {
-			seq := *out.WorkingTurns
-			seq.Turns = append([]seam.WorkingTurn(nil), seq.Turns...)
-			out.WorkingTurns = &seq
-		}
-	}
-	return projectGoalControlHistory(out), nil
+	out.ContextSummary = joinSummary(out.ContextSummary, compat.Narrative)
+	out = applyCheckpointCoverage(out, cp)
+	return projectGoalControlHistory(out), compat, nil
 }
 
 func projectChildContent(r seam.DispatchRequest) seam.DispatchRequest {
@@ -200,9 +188,12 @@ func Prepare(req seam.DispatchRequest, cp *seam.ContextCheckpoint, keepTailToken
 	if !ValidSourceView(view) {
 		return Plan{}, fmt.Errorf("unknown summary source view %q", view)
 	}
-	projected, err := Project(req, cp)
+	projected, compat, err := ProjectWithCompatibility(req, cp)
 	if err != nil {
 		return Plan{}, err
+	}
+	if cp != nil && !compat.Usable() {
+		cp = nil // skipped summaries cannot contribute coverage
 	}
 	before := Estimate(projected)
 	coveredGen, coveredSeq := 0, uint64(0)

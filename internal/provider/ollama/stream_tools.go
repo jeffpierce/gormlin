@@ -17,26 +17,28 @@ func (d *decoder) emitContent(text string) error {
 		c := seam.TextContent(text)
 		return d.emit(seam.StreamContentDelta, &c, nil)
 	}
-	visible, bodies := d.textTools.push(text)
-	return d.emitTextToolOutput(visible, bodies)
+	return d.emitTextToolOutput(d.textTools.push(text))
 }
 
 func (d *decoder) finishTextTools() error {
 	if d.textTools == nil {
 		return nil
 	}
-	visible, bodies := d.textTools.finish()
-	return d.emitTextToolOutput(visible, bodies)
+	return d.emitTextToolOutput(d.textTools.finish())
 }
 
-func (d *decoder) emitTextToolOutput(visible string, bodies []string) error {
-	if visible != "" {
-		c := seam.TextContent(visible)
-		if err := d.emit(seam.StreamContentDelta, &c, nil); err != nil {
-			return err
+func (d *decoder) emitTextToolOutput(parts []textToolPart) error {
+	for _, part := range parts {
+		if !part.call {
+			if part.text != "" {
+				c := seam.TextContent(part.text)
+				if err := d.emit(seam.StreamContentDelta, &c, nil); err != nil {
+					return err
+				}
+			}
+			continue
 		}
-	}
-	for _, body := range bodies {
+		body := part.text
 		name, args, ok := parseTextToolCall(body)
 		if ok && !d.textTools.names[name] {
 			// A call naming a tool that was not offered is shown, not run.

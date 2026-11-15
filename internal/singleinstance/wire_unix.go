@@ -102,7 +102,11 @@ func serveMacConnection(holder *Holder, conn net.Conn) {
 	holder.log.Info("single instance activation received", "module", "singleinstance",
 		"receipt", true, "root_key", holder.names.Key, "payload_bytes", len(payload), "delivered", delivered)
 	if !delivered {
-		_ = writeMacMessage(conn, "singleinstance:dropped")
+		if holder.activations == nil {
+			_ = writeMacMessage(conn, noWindowPayload)
+		} else {
+			_ = writeMacMessage(conn, "singleinstance:dropped")
+		}
 		return
 	}
 	_ = writeMacMessage(conn, ackPayload)
@@ -163,6 +167,9 @@ func Forward(dataRoot, payload string, timeout time.Duration, log *slog.Logger) 
 	ack, err := readMacLine(reader)
 	if err != nil {
 		return err
+	}
+	if ack == noWindowPayload {
+		return ErrNoWindowOwner
 	}
 	if ack != ackPayload {
 		return ErrForwardRefused

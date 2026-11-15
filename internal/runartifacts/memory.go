@@ -76,6 +76,28 @@ type memory struct {
 
 func newMemory() *memory { return &memory{snapshots: map[seam.OpaqueID]*snapshotRecord{}} }
 
+func cloneArtifactFiles(files []seam.RunArtifactFile) []seam.RunArtifactFile {
+	out := make([]seam.RunArtifactFile, len(files))
+	for i, file := range files {
+		out[i] = file
+		out[i].Sources = append([]seam.RunArtifactSourceRef{}, file.Sources...)
+		out[i].AgentAttributions = make([]seam.RunArtifactAgentAttribution, len(file.AgentAttributions))
+		for j, attribution := range file.AgentAttributions {
+			out[i].AgentAttributions[j] = attribution
+			out[i].AgentAttributions[j].Sources = append([]seam.RunArtifactSourceRef{}, attribution.Sources...)
+		}
+		if file.Action != nil {
+			action := *file.Action
+			out[i].Action = &action
+		}
+		if file.ExitCode != nil {
+			exitCode := *file.ExitCode
+			out[i].ExitCode = &exitCode
+		}
+	}
+	return out
+}
+
 type publishedVersion struct {
 	Version       versionRecord
 	Publication   seam.OpaqueID
@@ -85,6 +107,7 @@ type publishedVersion struct {
 func (m *memory) putSnapshot(principal seam.OpaqueID, snapshot catalogSnapshot) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	snapshot.Files = cloneArtifactFiles(snapshot.Files)
 	m.snapshots[snapshot.SnapshotID] = &snapshotRecord{Principal: principal, Snapshot: snapshot}
 	m.snapOrder = append(m.snapOrder, snapshot.SnapshotID)
 	for len(m.snapOrder) > maxSnapshots {
@@ -102,7 +125,9 @@ func (m *memory) snapshot(snapshot, run seam.OpaqueID) (snapshotRecord, bool) {
 	if !ok || rec.Snapshot.RunID != run {
 		return snapshotRecord{}, false
 	}
-	return *rec, true
+	copy := *rec
+	copy.Snapshot.Files = cloneArtifactFiles(rec.Snapshot.Files)
+	return copy, true
 }
 
 func (m *memory) addOpen(rec *openRecord) {
@@ -208,7 +233,9 @@ func (m *memory) snapshotByID(id seam.OpaqueID) (snapshotRecord, bool) {
 	if !ok {
 		return snapshotRecord{}, false
 	}
-	return *rec, true
+	copy := *rec
+	copy.Snapshot.Files = cloneArtifactFiles(rec.Snapshot.Files)
+	return copy, true
 }
 
 // errUnretained means the exact source is not held by this process.

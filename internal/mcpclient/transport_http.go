@@ -13,9 +13,18 @@ type observedRoundTripper struct {
 	base     http.RoundTripper
 	observer *rawObserver
 	config   seam.MCPServerConfig
+	boundary *httpOriginBoundary
 }
 
 func (t *observedRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	// Check before resolving credentials, observing the body, or dialing. SSE
+	// advertised endpoints and SDK retries need this check even without redirects.
+	if err := t.boundary.check(request); err != nil {
+		if request.Body != nil {
+			_ = request.Body.Close()
+		}
+		return nil, err
+	}
 	copyRequest := request.Clone(request.Context())
 	copyRequest.Header = request.Header.Clone()
 	for name, values := range resolveHeaders(t.config) {
@@ -38,9 +47,7 @@ func (t *observedRoundTripper) RoundTrip(request *http.Request) (*http.Response,
 	if err != nil {
 		return nil, err
 	}
-	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
-		t.observer.markAuthRequired()
-	}
+	t.observer.observeHTTP(request.Context(), response.StatusCode)
 	if response.Body != nil {
 		response.Body = &observedBody{ReadCloser: response.Body, observer: t.observer, eventStream: strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream")}
 	}

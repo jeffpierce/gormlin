@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/browser/dom"
@@ -50,6 +51,10 @@ func settleScrollReadback(ctx context.Context, reader ViewportDOM, before dom.Vi
 			settle.Outcome = settleChanged
 			break
 		}
+		if !sameTargetScroller(before, after) {
+			settle.Err, settle.Outcome = errors.New("target scroller identity changed or unavailable"), settleReadError
+			break
+		}
 		if !time.Now().Add(scrollSettleInterval).Before(deadline) {
 			settle.Outcome = settleDeadline
 			break
@@ -74,7 +79,17 @@ func scrollReadbackChanged(before, after dom.ViewportRead) bool {
 		return true
 	}
 	return before.TargetScroller != nil && after.TargetScroller != nil &&
-		before.TargetScroller.Kind == "nested" && after.TargetScroller.Kind == "nested" &&
+		sameTargetScroller(before, after) && before.TargetScroller.Kind == "nested" &&
 		(before.TargetScroller.ScrollX != after.TargetScroller.ScrollX ||
 			before.TargetScroller.ScrollY != after.TargetScroller.ScrollY)
+}
+
+// Identity is scoped by the qualified native execution context; offsets from
+// different elements are never a movement witness.
+func sameTargetScroller(before, after dom.ViewportRead) bool {
+	a, b := before.TargetScroller, after.TargetScroller
+	if a == nil || b == nil || before.Context != after.Context || a.Kind != b.Kind {
+		return false
+	}
+	return a.Kind == "document" || (a.Kind == "nested" && a.Identity != "" && a.Identity == b.Identity)
 }

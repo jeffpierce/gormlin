@@ -104,6 +104,8 @@ func authorityEdgeSortKey(row ClassedSemanticEdge) string {
 		row.Provenance.Actor,
 		row.Provenance.CreatedAt.UTC().Format(time.RFC3339Nano),
 		strconv.FormatFloat(row.Confidence, 'g', -1, 64),
+		strconv.FormatBool(row.Clamped),
+		strconv.FormatFloat(row.StoredStrength, 'g', -1, 64),
 	} {
 		builder.WriteString(part)
 		builder.WriteByte(0)

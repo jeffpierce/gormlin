@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -34,11 +35,12 @@ func (r *Router) routeGoalEfficiency(env Envelope, deps Deps, log *slog.Logger) 
 	if env.Kind == KindCommand {
 		lane = seam.LaneCommand
 	}
-	ok, rejected := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rejected := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		var body any
 		var err error
+		acceptanceOwnerCall := false
 		principal := deps.Endpoint.PrincipalID
 		switch env.SchemaVersion {
 		case SchemaGoalEfficiencyRubric:
@@ -58,6 +60,17 @@ func (r *Router) routeGoalEfficiency(env Envelope, deps Deps, log *slog.Logger) 
 			if err == nil && deps.GoalAuthority != nil {
 				var reply seam.GoalReadReply
 				reply, err = deps.GoalAuthority.ReadGoal(ctx, seam.GoalReadQuery{GoalID: req.Command.GoalID, PrincipalID: principal, StandingAgentID: req.StandingAgentID, Limit: 1})
+				if err == nil && len(reply.Goals) == 0 {
+					if retained, ok := deps.GoalAuthority.(interface {
+						ReadRetainedEfficiencyGoal(context.Context, seam.OpaqueID, seam.OpaqueID) (seam.GoalView, error)
+					}); ok {
+						var goal seam.GoalView
+						goal, err = retained.ReadRetainedEfficiencyGoal(ctx, principal, req.Command.GoalID)
+						if err == nil {
+							reply.Goals = []seam.GoalView{goal}
+						}
+					}
+				}
 				if err == nil && (len(reply.Goals) != 1 || !goalTargetContains(reply.Goals[0].Target, req.ConversationID) || reply.Goals[0].Target.StandingAgentID != req.StandingAgentID || target.StandingAgentID != req.StandingAgentID) {
 					err = seam.TypedError{Code: seam.CodeConversationMissing, Message: "The selected conversation is not part of this goal."}
 				}
@@ -66,6 +79,7 @@ func (r *Router) routeGoalEfficiency(env Envelope, deps Deps, log *slog.Logger) 
 				err = seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Goal authority is unavailable."}
 			}
 			if err == nil {
+				acceptanceOwnerCall = true
 				body, err = deps.GoalEfficiency.RecordAcceptance(ctx, req.Command, seam.GoalEfficiencyOperatorContext{PrincipalID: principal, Actor: seam.GoalActorOperator, SourceConversationID: req.ConversationID})
 			}
 		case SchemaGoalEfficiencyAssess:
@@ -89,7 +103,15 @@ func (r *Router) routeGoalEfficiency(env Envelope, deps Deps, log *slog.Logger) 
 			err = seam.TypedError{Code: seam.CodeProtocolUnqualified, Message: "Unknown goal efficiency operation."}
 		}
 		if err != nil {
-			r.replyTypedError(env, err, seam.CodeRouteUnavailable, "The goal efficiency operation could not be completed.", log)
+			message := "The goal efficiency operation could not be completed."
+			// These acceptance refusals are explicitly constructed from safe
+			// structural identities, not from supplied summaries or evidence.
+			var typed seam.TypedError
+			if acceptanceOwnerCall && errors.As(err, &typed) &&
+				(typed.Code == seam.CodeJobInvalid || typed.Code == seam.CodeJobConflict) && typed.Message != "" {
+				message = typed.Message
+			}
+			r.replyTypedError(env, err, seam.CodeRouteUnavailable, message, log)
 			return
 		}
 		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)

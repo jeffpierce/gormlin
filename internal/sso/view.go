@@ -12,10 +12,11 @@ const CauseSessionExpired = "session_expired"
 // Raw reads the section without validating it, so Admin can show an invalid
 // hand edit next to its cause.
 func (s *Store) Raw() Settings {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	v := s.snapshot.Load()
 	var raw Settings
-	_, _ = s.sec.Read(SectionName, &raw)
+	if v != nil {
+		raw = cloneSettings(v.raw)
+	}
 	if raw.Reach == nil {
 		raw.Reach = []ReachRule{}
 	}
@@ -31,9 +32,10 @@ func (s *Store) Raw() Settings {
 func (a *Authority) View(commandID seam.OpaqueID) Reply {
 	reply := Reply{SchemaVersion: SchemaSecureBrowsing, CommandID: commandID, Registration: registration(),
 		Session: SessionView{Roles: []string{}, ReachOrigins: []string{}}}
-	policy, err := a.Policy()
+	snapshot := a.cfg.Store.currentSnapshot()
+	policy, err := snapshot.policy, snapshot.err
 	if err != nil {
-		reply.Settings, reply.ConfigError = a.cfg.Store.Raw(), err.Error()
+		reply.Settings, reply.ConfigError = cloneSettings(snapshot.raw), err.Error()
 	} else {
 		reply.Settings = policy.Settings()
 	}
@@ -44,7 +46,7 @@ func (a *Authority) View(commandID seam.OpaqueID) Reply {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.persistErr != "" {
-		view.PersistError = "The refresh token could not be sealed on this machine (" + a.persistErr + "), so the sign-in lasts only while Gormlin runs."
+		view.PersistError = a.persistErr
 	}
 	view.Cause = a.cause
 	if s := a.session; s != nil && err == nil && s.issuer == policy.issuer && s.clientID == policy.clientID {
@@ -76,4 +78,12 @@ func (a *Authority) View(commandID seam.OpaqueID) Reply {
 		view.State = StateSignedOut
 	}
 	return reply
+}
+
+func cloneSettings(raw Settings) Settings {
+	raw.Reach = append([]ReachRule(nil), raw.Reach...)
+	for i := range raw.Reach {
+		raw.Reach[i].Origins = append([]string(nil), raw.Reach[i].Origins...)
+	}
+	return raw
 }

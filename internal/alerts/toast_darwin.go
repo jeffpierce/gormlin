@@ -62,8 +62,8 @@ func (macToastSender) Send(ctx context.Context, notice ToastNotice) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	return macNotifications.post(ctx, ToastTag(notice.Event.ID), notice.Title, notice.Body,
-		ToastGroup, ToastLaunchArgument(notice.Event))
+	return macNotifications.post(ctx, notice.Tag(), notice.Title, notice.Body,
+		ToastGroup, notice.LaunchArgument())
 }
 
 func macToastReason(settings *macSettings, bundled bool) string {

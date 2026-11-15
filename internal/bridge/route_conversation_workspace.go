@@ -38,7 +38,7 @@ func (r *Router) routeConversationWorkspace(env Envelope, deps Deps, log *slog.L
 	if env.Kind == KindCommand {
 		lane = seam.LaneCommand
 	}
-	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		var result any

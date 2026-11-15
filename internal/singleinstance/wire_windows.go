@@ -3,12 +3,15 @@
 package singleinstance
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/sys/windows"
 )
@@ -39,25 +42,26 @@ func parseGreeting(greeting string) (uint32, bool) {
 	return uint32(pid), true
 }
 
-// dialPipe opens the primary's pipe, retrying only the busy case.
-//
-// ERROR_FILE_NOT_FOUND is the honest "no host owns this root" answer and is
-// returned as ErrNoPrimary immediately; retrying it would just delay a launch
-// that is entitled to become primary itself.
-func dialPipe(name string, timeout time.Duration) (windows.Handle, error) {
+// dialPipe retries only the busy case and shares Forward's absolute deadline.
+// ERROR_FILE_NOT_FOUND remains an immediate ErrNoPrimary so only a genuine
+// pre-connection absence may reach the caller's become-primary retry.
+func dialPipe(name string, deadline time.Time) (windows.Handle, error) {
 	wide, err := windows.UTF16PtrFromString(name)
 	if err != nil {
 		return 0, err
 	}
-	if timeout <= 0 {
-		timeout = 2 * time.Second
-	}
-	deadline := time.Now().Add(timeout)
 	for {
+		if !time.Now().Before(deadline) {
+			return 0, fmt.Errorf("singleinstance: pipe dial deadline expired: %w", context.DeadlineExceeded)
+		}
 		handle, err := windows.CreateFile(wide,
 			windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil,
-			windows.OPEN_EXISTING, 0, 0)
+			windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED, 0)
 		if err == nil {
+			if !time.Now().Before(deadline) {
+				_ = windows.CloseHandle(handle)
+				return 0, fmt.Errorf("singleinstance: pipe dial completed after its deadline: %w", context.DeadlineExceeded)
+			}
 			return handle, nil
 		}
 		if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
@@ -66,22 +70,34 @@ func dialPipe(name string, timeout time.Duration) (windows.Handle, error) {
 		if !errors.Is(err, windows.ERROR_PIPE_BUSY) {
 			return 0, fmt.Errorf("singleinstance: open %s: %w", name, err)
 		}
-		if time.Now().After(deadline) {
-			return 0, fmt.Errorf("singleinstance: %s stayed busy for %s: %w", name, timeout, err)
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return 0, fmt.Errorf("singleinstance: %s stayed busy until the forward deadline: %w", name, context.DeadlineExceeded)
 		}
-		time.Sleep(25 * time.Millisecond)
+		if remaining > 25*time.Millisecond {
+			remaining = 25 * time.Millisecond
+		}
+		time.Sleep(remaining)
 	}
 }
 
-// writeMessage sends one terminated message.
-func writeMessage(pipe windows.Handle, payload string) error {
+// writeMessage sends one terminated UTF-8 message within the existing frame
+// limit. Every partial write uses the same exchange deadline.
+func writeMessage(pipe windows.Handle, payload, phase string, deadline time.Time, listener *pipeListener, observer pipeIOObserver) error {
+	if !utf8.ValidString(payload) {
+		return fmt.Errorf("singleinstance: %s is not valid UTF-8", phase)
+	}
 	raw := []byte(payload + string(messageTerminator))
 	if len(raw) > maxPayloadBytes {
 		return errors.New("singleinstance: message exceeds the bounded pipe limit")
 	}
 	for sent := 0; sent < len(raw); {
-		var written uint32
-		if err := windows.WriteFile(pipe, raw[sent:], &written, nil); err != nil {
+		rest := raw[sent:]
+		written, err := runPipeIO(pipe, listener, phase, deadline, rest, observer,
+			func(overlapped *windows.Overlapped, reported *uint32) error {
+				return windows.WriteFile(pipe, rest, reported, overlapped)
+			})
+		if err != nil {
 			return err
 		}
 		if written == 0 {
@@ -92,22 +108,42 @@ func writeMessage(pipe windows.Handle, payload string) error {
 	return nil
 }
 
-// readMessage reads one terminated message. A peer that closes mid-message is
-// an error, never a partially decoded identity.
-func readMessage(pipe windows.Handle) (string, error) {
+// readMessage reads one complete UTF-8 frame. ERROR_MORE_DATA is a partial
+// message indication on message-mode pipes, not a reason to drop its prefix.
+func readMessage(pipe windows.Handle, phase string, deadline time.Time, listener *pipeListener, observer pipeIOObserver) (string, error) {
 	var out []byte
 	chunk := make([]byte, 256)
 	for {
-		var read uint32
-		err := windows.ReadFile(pipe, chunk, &read, nil)
+		read, err := readPipeBytes(pipe, chunk, deadline, listener, phase, observer)
+		if err != nil && !errors.Is(err, windows.ERROR_MORE_DATA) {
+			return "", err
+		}
 		if read > 0 {
 			out = append(out, chunk[:read]...)
-			if index := strings.IndexByte(string(out), messageTerminator); index >= 0 {
-				return string(out[:index]), nil
-			}
 			if len(out) > maxPayloadBytes {
 				return "", errors.New("singleinstance: message exceeded the bounded pipe limit before its terminator")
 			}
+			if index := bytes.IndexByte(out, messageTerminator); index >= 0 {
+				if index != len(out)-1 || errors.Is(err, windows.ERROR_MORE_DATA) {
+					return "", errors.New("singleinstance: message contains bytes after its terminator")
+				}
+				if index == 0 {
+					return "", errors.New("singleinstance: message is empty")
+				}
+				if !utf8.Valid(out[:index]) {
+					return "", errors.New("singleinstance: message is not valid UTF-8")
+				}
+				return string(out[:index]), nil
+			}
+			if len(out) >= maxPayloadBytes {
+				return "", errors.New("singleinstance: message exceeded the bounded pipe limit before its terminator")
+			}
+		}
+		if errors.Is(err, windows.ERROR_MORE_DATA) {
+			if read == 0 {
+				return "", errors.New("singleinstance: pipe reported more message data without making progress")
+			}
+			continue
 		}
 		if err != nil {
 			return "", err
@@ -116,6 +152,13 @@ func readMessage(pipe windows.Handle) (string, error) {
 			return "", errors.New("singleinstance: pipe ended before the message terminator")
 		}
 	}
+}
+
+func readPipeBytes(pipe windows.Handle, buffer []byte, deadline time.Time, listener *pipeListener, phase string, observer pipeIOObserver) (uint32, error) {
+	return runPipeIO(pipe, listener, phase, deadline, buffer, observer,
+		func(overlapped *windows.Overlapped, reported *uint32) error {
+			return windows.ReadFile(pipe, buffer, reported, overlapped)
+		})
 }
 
 var (

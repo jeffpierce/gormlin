@@ -85,23 +85,7 @@ func abandonIntentAtHead(operation, head seam.OpaqueID, generation int, reason s
 // commandOwnedByDispatchOrAction reports whether a command id belongs to an
 // accepted dispatch, an orphan release or a native abandonment.
 func commandOwnedByDispatchOrAction(commandID seam.OpaqueID) bool {
-	if len(intentsWhere(func(in *dispatchIntent) bool { return in.CommandID == string(commandID) })) > 0 {
-		return true
-	}
-	orphanMem.mu.Lock()
-	_, released := orphanMem.releases[commandID]
-	orphanMem.mu.Unlock()
-	if released {
-		return true
-	}
-	live.mu.Lock()
-	defer live.mu.Unlock()
-	for _, reply := range live.abandoned {
-		if reply.CommandID == commandID {
-			return true
-		}
-	}
-	return false
+	return len(existingCommandOwners(commandID)) != 0
 }
 
 // settleOperationAttempts ends an operation's provider attempt in both the

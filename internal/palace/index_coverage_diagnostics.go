@@ -10,9 +10,13 @@ package palace
 // itself, never a metric label on a log line.
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -73,11 +77,11 @@ func cohortLabel(cohort VectorCohort) string {
 // non-snapshot inputs, the state transition, every count, this projection's
 // own retained-state accounting, duration and outcome.
 func (p *IndexCoverage) diagnosticRebuild(database string, gen Generation, cohort VectorCohort, configRevision uint64,
-	previous, next ProjectionState, counts indexCoverageCounts, started time.Time, outcome, cause string) {
+	previous, next ProjectionState, counts indexCoverageCounts, started time.Time, outcome, cause string, st *indexCoverageState) {
 	if p == nil || p.log == nil {
 		return
 	}
-	entries := len(counts.OtherCohorts)
+	entries, approxBytes := indexCoverageFootprint(st)
 	args := []any{"module", string(seam.ModulePalaceIndexCoverage), "operation", "projection_rebuild",
 		"projection", "index_coverage", "database", database,
 		"gen_seq", gen.Sequence, "digest", projectionDigestPrefix(gen.Digest), "graph_revision", gen.GraphRevision,
@@ -85,8 +89,8 @@ func (p *IndexCoverage) diagnosticRebuild(database string, gen Generation, cohor
 		"state", string(previous) + "->" + string(next),
 		"memories", counts.Memories, "embedded", counts.Embedded,
 		"embedded_archived", counts.EmbeddedArchived, "missing", counts.Missing,
-		"other_cohorts", entries, "legacy_unrecorded", counts.LegacyUnrecorded, "non_finite", counts.NonFinite,
-		"entries", entries, "approx_bytes", int64(entries)*8 + 128,
+		"other_cohorts", len(counts.OtherCohorts), "legacy_unrecorded", counts.LegacyUnrecorded, "non_finite", counts.NonFinite,
+		"entries", entries, "approx_bytes", approxBytes,
 		"duration_ms", time.Since(started).Milliseconds(), "outcome", outcome}
 	if cause != "" {
 		args = append(args, "cause", cause)
@@ -100,17 +104,94 @@ func (p *IndexCoverage) diagnosticRebuild(database string, gen Generation, cohor
 
 // diagnosticRead logs the seam's projection_read line. op is a per-call
 // correlation id, not a retained identity.
-func (p *IndexCoverage) diagnosticRead(database, freshness string, sampleLimit int, st *indexCoverageState, coveragePercent *float64) {
+func (p *IndexCoverage) coverageReadOperation() string {
+	if p == nil {
+		return ""
+	}
+	return fmt.Sprintf("cov-%06x", p.nextOperation())
+}
+
+func (p *IndexCoverage) diagnosticRead(op, database, freshness string, sampleLimit int, st *indexCoverageState, coveragePercent *float64, started time.Time) {
 	if p == nil || p.log == nil {
 		return
 	}
-	op := fmt.Sprintf("cov-%06x", p.nextOperation())
 	args := []any{"module", string(seam.ModulePalaceIndexCoverage), "operation", "projection_read",
-		"projection", "index_coverage", "database", database, "op", op, "freshness", freshness,
-		"gen_seq", st.generation.Sequence, "digest", projectionDigestPrefix(st.generation.Digest),
-		"embedded", st.counts.Embedded, "missing", st.counts.Missing, "sample_limit", sampleLimit, "outcome", "ok"}
+		"projection", "index_coverage", "database", coverageLogIdentifier(database), "op", op, "freshness", freshness,
+		"gen_seq", st.generation.Sequence, "digest", projectionDigestPrefix(st.generation.Digest), "graph_revision", st.generation.GraphRevision,
+		"config_revision", st.builtUnder.ConfigRevision, "cohort", coverageLogCohort(st.builtUnder.Cohort),
+		"state", st.state, "embedded", st.counts.Embedded, "missing", st.counts.Missing, "sample_limit", sampleLimit,
+		"duration_ms", time.Since(started).Milliseconds(), "outcome", "ok"}
 	if coveragePercent != nil {
 		args = append(args, "coverage_percent", *coveragePercent)
 	}
 	p.log.Info("palace projection_read", args...)
+}
+
+// diagnosticReadFailure uses a closed cause vocabulary and bounded identifiers;
+// raw dependency errors and request contents must not enter diagnostics.
+func (p *IndexCoverage) diagnosticReadFailure(op, database, freshness string, sampleLimit int, revision uint64,
+	cohort VectorCohort, started time.Time, err error) {
+	if p == nil || p.log == nil {
+		return
+	}
+	switch freshness {
+	case "":
+		freshness = string(FreshnessStamped)
+	case string(FreshnessCurrent), string(FreshnessStamped), "scoped":
+	default:
+		freshness = "invalid"
+	}
+	cause, outcome := "read_failed", "refused"
+	if errors.Is(err, context.Canceled) {
+		cause, outcome = "cancelled", "cancelled"
+	} else if errors.Is(err, context.DeadlineExceeded) {
+		cause, outcome = "deadline_exceeded", "cancelled"
+	} else {
+		var typed seam.TypedError
+		var typedPtr *seam.TypedError
+		if errors.As(err, &typed) {
+			cause = coverageDiagnosticCause(typed.UnderlyingCause.Type)
+		} else if errors.As(err, &typedPtr) && typedPtr != nil {
+			cause = coverageDiagnosticCause(typedPtr.UnderlyingCause.Type)
+		}
+	}
+	args := []any{"module", string(seam.ModulePalaceIndexCoverage), "operation", "projection_read",
+		"projection", "index_coverage", "database", coverageLogIdentifier(database), "op", op,
+		"freshness", freshness, "sample_limit", sampleLimit, "config_revision", revision,
+		"cohort", coverageLogCohort(cohort), "duration_ms", time.Since(started).Milliseconds(),
+		"outcome", outcome, "cause", cause}
+	if outcome == "cancelled" {
+		p.log.Info("palace projection_read", args...)
+	} else {
+		p.log.Warn("palace projection_read", args...)
+	}
+}
+
+func coverageDiagnosticCause(cause string) string {
+	switch cause {
+	case "invalid_request", "store_unavailable", CauseProjectionUnavailable, CauseProjectionStale,
+		CauseProjectionRebuilding, CauseProjectionViewReleased, CauseProjectionBoundExceeded:
+		return cause
+	default:
+		return "read_failed"
+	}
+}
+
+func coverageLogIdentifier(value string) string {
+	if len(value) > 256 || !utf8.ValidString(value) {
+		return "[invalid]"
+	}
+	for _, r := range value {
+		if !unicode.IsPrint(r) {
+			return "[invalid]"
+		}
+	}
+	return value
+}
+
+func coverageLogCohort(cohort VectorCohort) string {
+	if len(cohort.Model) > 240 {
+		return "[invalid]"
+	}
+	return coverageLogIdentifier(cohortLabel(cohort))
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/jeffpierce/gormlin/internal/sandbox/container"
 	"log/slog"
@@ -38,8 +39,7 @@ func buildCommandJobs(ctx context.Context, l *homes.Homes, dataRoot string, log 
 	}
 	recovery, err := authority.Recover(ctx)
 	if err != nil {
-		closeCommandJobs(authority, log)
-		return nil, fmt.Errorf("command jobs: recovery: %w", err)
+		return nil, errors.Join(fmt.Errorf("command jobs: recovery: %w", err), closeCommandJobs(authority, log))
 	}
 	log.Info("command jobs ready", "module", "jobs", "receipt", true,
 		"owner_pid", owner.PID, "owner_creation_token", owner.CreationToken,
@@ -48,17 +48,23 @@ func buildCommandJobs(ctx context.Context, l *homes.Homes, dataRoot string, log 
 	return authority, nil
 }
 
-func closeCommandJobs(authority *jobcontrol.Authority, log *slog.Logger) {
+func closeCommandJobs(authority *jobcontrol.Authority, log *slog.Logger) error {
 	ctx, cancel := context.WithTimeout(context.Background(), windowCloseTimeout)
 	err := authority.Close(ctx)
 	cancel()
-	if err != nil {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		log.Warn("command jobs shutdown still draining; keeping homes open", "effect", "shutdown_waits_for_job_writers", "module", "jobs", "receipt", true, "cause", err.Error())
 		// The shell is already stopped. Retain the homes until owned process
 		// callbacks and output writers finish, rather than abandoning job file writers.
-		_ = authority.Close(context.Background())
+		err = authority.Close(context.Background())
+	}
+	if err != nil {
+		log.Error("command jobs shutdown unresolved", "module", "jobs", "receipt", true,
+			"cause", err.Error(), "effect", "retained jobs still require cleanup or terminal recovery")
+		return err
 	}
 	log.Info("command jobs shutdown complete", "module", "jobs", "receipt", true)
+	return nil
 }
 
 // Both authorities share the jobs home.

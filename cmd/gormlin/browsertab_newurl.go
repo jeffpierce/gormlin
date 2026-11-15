@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/shell"
 )
 
 // newTabURL is the one rule for a tab opened with no address of its own (the +
@@ -18,6 +19,6 @@ func (b *browserWiring) newTabURL(requested, path string, blankIsEmpty bool) str
 		chosen, basis = localBrowserHomeURL, "local_home"
 	}
 	b.log.Info("browser new tab url chosen", "module", string(seam.ModuleBrowser), "receipt", true,
-		"path", path, "requested_url", requested, "basis", basis, "navigation_url", chosen)
+		"path", path, "requested_url", shell.RedactNavigationURL(requested), "basis", basis, "navigation_url", shell.RedactNavigationURL(chosen))
 	return chosen
 }

@@ -19,8 +19,8 @@ type BrowserTab struct {
 	// ZoomPercent is the tab's current page zoom as the browser reports it
 	// (100 = unzoomed; absent until observed). Not saved with the layout.
 	ZoomPercent int `json:"zoom_percent,omitempty"`
-	// FaviconURL is the page's icon as an image the host fetched itself,
-	// a data: URL; empty until fetched or when the page has none. The
+	// FaviconURL is a small shell-local reference to the browser-fetched image;
+	// empty until fetched or when the page has none. The
 	// page-reported address never reaches the shell. Not saved with the layout.
 	FaviconURL string `json:"favicon_url,omitempty"`
 	// Bookmarked says the tab's address has a bookmark anywhere in the

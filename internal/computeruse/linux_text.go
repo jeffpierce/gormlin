@@ -15,7 +15,7 @@ const (
 // typeText types one rune at a time. A newline is Shift+Enter (balanced, as on
 // Windows, so a chat box does not submit); a character the layout lacks is
 // typed through a scratch key mapping that is always restored.
-func (x *x11) typeText(text string) *linuxFail {
+func (x *x11) typeText(text string) (result *linuxFail) {
 	km, f := x.loadKeymap()
 	if f != nil {
 		return f
@@ -24,6 +24,19 @@ func (x *x11) typeText(text string) *linuxFail {
 	if !ok {
 		return fail("unsupported_key", "the keyboard layout has no Shift key")
 	}
+	if f := x.beginRecovery(); f != nil {
+		if x.recovery != nil {
+			return failEffect("partial_text_input", "recovery admission unconfirmed: %s", f.msg)
+		}
+		return f
+	}
+	defer func() {
+		if result != nil && x.recovery != nil {
+			if cleanup := x.recoverInput(); cleanup != nil {
+				result = failEffect("partial_text_input", "%s; cleanup: %s", result.msg, cleanup.msg)
+			}
+		}
+	}()
 	typed := 0
 	var failure *linuxFail
 	for _, r := range text {
@@ -39,7 +52,13 @@ func (x *x11) typeText(text string) *linuxFail {
 		x.releaseShift(shiftCode)
 		return failEffect("partial_text_input", "typed %d of %d characters before: %s", typed, len([]rune(text)), failure.msg)
 	}
-	return x.sync()
+	if f := x.sync(); f != nil {
+		return failEffect("partial_text_input", "final input observation: %s", f.msg)
+	}
+	if f := x.clearRecovery(); f != nil {
+		return failEffect("partial_text_input", "final recovery cleanup: %s", f.msg)
+	}
+	return nil
 }
 
 func (x *x11) typeRune(km *keymap, shiftCode xproto.Keycode, r rune) *linuxFail {
@@ -100,6 +119,7 @@ func (x *x11) releaseInput(req Request) Response {
 	case "click", "double_click", "right_click", "drag":
 		note(x.fake(evButtonRel, buttonCode(req.Button, req.ReleaseAction), 0, 0))
 	case "key":
+		note(x.markInjecting(false))
 		syms, f := chordKeysyms(req.Key)
 		if f != nil {
 			return f.response()
@@ -114,15 +134,7 @@ func (x *x11) releaseInput(req Request) Response {
 			}
 		}
 	case "type_text":
-		km, f := x.loadKeymap()
-		if f != nil {
-			return f.response()
-		}
-		for _, s := range []uint32{symShiftL, symReturn} {
-			if code, _, ok := km.lookup(s); ok {
-				note(x.fake(evKeyRelease, byte(code), 0, 0))
-			}
-		}
+		note(x.recoverInput())
 	default:
 		return fail("unsupported_action", "release_input for %q", req.ReleaseAction).response()
 	}

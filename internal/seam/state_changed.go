@@ -40,6 +40,7 @@ const (
 	StateTopicDiagnostics     StateTopic = "diagnostics"
 	StateTopicCaptureRefusals StateTopic = "child_capture_refusals"
 	StateTopicConfig          StateTopic = "config"
+	StateTopicProviderProbe   StateTopic = "provider.probe"
 	StateTopicUsage           StateTopic = "usage"
 	// StateTopicRoutingAuto says the decision model's status on the local Ollama moved (ready, a download ended, what
 	// Ollama holds). The Chat menu's Auto rows and Admin's Auto setup row read it again.

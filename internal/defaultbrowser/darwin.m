@@ -41,11 +41,11 @@ const char* gormlin_db_own_bundle_id(void) {
   return identifier;
 }
 
-/* The bundle identifier of the app Launch Services would open an https URL
+/* The bundle identifier of the app Launch Services would open a scheme URL
  * with, or NULL when it reports none. The caller frees the result. */
-char* gormlin_db_default_handler(void) {
+char* gormlin_db_default_handler(const char* scheme) {
   @autoreleasepool {
-    NSURL* probe = [NSURL URLWithString:@"https://example.com/"];
+    NSURL* probe = [NSURL URLWithString:[NSString stringWithFormat:@"%s://example.com/", scheme]];
     NSURL* app = [[NSWorkspace sharedWorkspace] URLForApplicationToOpenURL:probe];
     if (app == nil) return NULL;
     NSString* identifier = [[NSBundle bundleWithURL:app] bundleIdentifier];

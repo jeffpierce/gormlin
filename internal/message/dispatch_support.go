@@ -35,6 +35,12 @@ func classifyTerminal(terminalType seam.StreamEventType, dispatchErr error, ctxE
 }
 
 func classifyDispatchTerminal(out seam.DispatchOutcome, dispatchErr error, ctxErr error, effectAttempted bool) (seam.Outcome, seam.Phase) {
+	// A held summary can have paid earlier chunks even though this local
+	// refusal happens before its next provider request. Keep those effects
+	// attributed while reporting the actual validation failure.
+	if ctxErr == nil && out.TerminalEventType == "" && isUnqualifiedSummaryBudget(dispatchErr) {
+		return seam.OutcomeFailed, seam.PhaseValidation
+	}
 	var refusal seam.UsageEffectRefusal
 	var typed seam.TypedError
 	if errors.As(dispatchErr, &refusal) && refusal.NoEffectQualified() &&

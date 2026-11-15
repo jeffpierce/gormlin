@@ -1,0 +1,187 @@
+package jobfiles
+
+import (
+	"errors"
+	"fmt"
+	"reflect"
+	"time"
+)
+
+// Write replaces the job's file with job, stamping UpdatedAt.
+func (s *Store) Write(job Job) error {
+	var notify func()
+	defer func() {
+		if notify != nil {
+			notify()
+		}
+	}()
+	_, err := s.write(job, false, &notify)
+	return err
+}
+
+// WriteIfAbsent creates an envelope only if neither active nor archived home
+// contains it. A false result requires the caller to read and validate the
+// existing owner record; it never replaces retained evidence.
+func (s *Store) WriteIfAbsent(job Job) (bool, error) {
+	var notify func()
+	defer func() {
+		if notify != nil {
+			notify()
+		}
+	}()
+	return s.write(job, true, &notify)
+}
+
+// WriteDeferred leaves the attempted-write notification to an outer owner.
+// The caller must pass a fresh, non-nil slot and invoke its callback after
+// releasing its locks, including during panic unwinding. A nil callback means
+// the writer was not called.
+func (s *Store) WriteDeferred(job Job, notify *func()) error {
+	if notify == nil {
+		return errors.New("job write requires a notification slot")
+	}
+	*notify = nil
+	_, err := s.write(job, false, notify)
+	return err
+}
+
+// WriteIfAbsentDeferred has the same notification and uncertainty contract as
+// WriteDeferred; false with no error means a retained job already existed.
+func (s *Store) WriteIfAbsentDeferred(job Job, notify *func()) (bool, error) {
+	if notify == nil {
+		return false, errors.New("job write requires a notification slot")
+	}
+	*notify = nil
+	return s.write(job, true, notify)
+}
+
+func (s *Store) write(job Job, onlyAbsent bool, notify *func()) (bool, error) {
+	return s.writeEnvelope(job, onlyAbsent, notify, nil)
+}
+
+func (s *Store) writeControl(job Job, notify *func(), reservation *ControlWriteReservation) (bool, error) {
+	return s.writeEnvelope(job, false, notify, reservation)
+}
+
+func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservation *ControlWriteReservation) (bool, error) {
+	_, err := path(job.ID)
+	if err != nil {
+		return false, err
+	}
+	if job.Kind == "" || job.State == "" {
+		return false, fmt.Errorf("job %s needs a kind and a state", job.ID)
+	}
+	job = cloneJob(job)
+	finish, err := s.beginUse()
+	if err != nil {
+		return false, err
+	}
+	attempted := false
+	defer func() {
+		if !attempted {
+			finish()
+		}
+	}()
+	now := time.Now().UTC()
+	if job.CreatedAt.IsZero() {
+		job.CreatedAt = now
+	}
+	if reservation == nil {
+		job.UpdatedAt = now
+	}
+	if err := validateEnvelopeWrite(job); err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	committed := false
+	defer func() {
+		if attempted && !committed {
+			s.active = nil
+		}
+		s.mu.Unlock()
+	}()
+	if err := s.authorizeKindMutationLocked(job.Kind, job.ID, nil); err != nil {
+		return false, err
+	}
+	if reservation == nil {
+		if err := s.checkEnvelopeAdmissionLocked(job.ID); err != nil {
+			return false, err
+		}
+	} else {
+		if err := s.refuseUncertainLocked(job.ID); err != nil {
+			return false, err
+		}
+		if watch := s.finalization[job.ID]; watch != nil && watch.exhausted {
+			return false, ErrFinalizationChanged
+		}
+		current, home, err := s.readRetainedLocked(job.ID)
+		if err != nil {
+			return false, err
+		}
+		if home != Folder || !reflect.DeepEqual(current, reservation.expected) {
+			return false, ErrFinalizationChanged
+		}
+	}
+	if _, deleted := s.retired[job.ID]; deleted {
+		return false, fmt.Errorf("job %s was deleted; stale owner cannot recreate it", job.ID)
+	}
+	home, err := s.uniqueLocked(job.ID, ".json")
+	if err != nil {
+		return false, err
+	}
+	if onlyAbsent && home != "" {
+		return false, nil
+	}
+	if home != "" {
+		// An ID names one retained job across both homes. A writer of a
+		// different kind must not replace that owner's envelope, including
+		// when the collision was discovered in the archived home.
+		current, _, err := s.readRetainedLocked(job.ID)
+		if err != nil {
+			return false, fmt.Errorf("read retained job %s before replacement: %w", job.ID, err)
+		}
+		if current.Kind != job.Kind {
+			return false, fmt.Errorf("job %s is retained for kind %q; kind %q cannot replace it", job.ID, current.Kind, job.Kind)
+		}
+	}
+	if onlyAbsent {
+		if err := s.rejectOrphanSidecarsLocked(job.ID); err != nil {
+			return false, err
+		}
+	}
+	// Even an error can leave the replacement outcome uncertain.
+	s.noteFinalizationMutationLocked(job.ID)
+	s.noteRetainedChangeLocked()
+	*notify = func() {
+		defer finish()
+		s.changed(job.Kind)
+		if committed {
+			s.log.Info("job file written", "module", "jobs", "job_id", job.ID, "kind", job.Kind, "state", job.State, "cause", job.Cause)
+		}
+	}
+	attempted = true
+	// A failed create could still have changed the inventory.
+	if home == "" {
+		s.inventoryVersion++
+	}
+	if home == ArchiveFolder {
+		s.archiveRevision++
+	}
+	writeHome := home
+	if writeHome == "" {
+		writeHome = Folder
+	}
+	if err := s.writeEnvelopeWithControlLocked(writeHome, job, reservation, nil); err != nil {
+		return false, err
+	}
+	if s.active != nil {
+		if home == ArchiveFolder {
+			delete(s.active, job.ID)
+		} else {
+			s.active[job.ID] = cloneJob(job)
+		}
+	}
+	s.completeEnvelopeWriteLocked(job.ID)
+	committed = true
+	return true, nil
+}

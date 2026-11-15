@@ -44,10 +44,15 @@ func (b *browserWiring) openPageMenuTab(handle cef.Handle, target string, secure
 			"receipt", true, "handle", handle, "item", item, "reason", "stale_tab")
 		return
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	work, finish, err := b.beginOrdinaryWork(context.Background())
+	if err != nil {
+		return
+	}
+	b.startBrowserSettlement(func() {
+		defer finish()
+		ctx, cancel := context.WithTimeout(work, 20*time.Second)
 		defer cancel()
-		ctx = cef.WithInputGuard(ctx, b.ownership.HumanGuard(owner.Revision))
+		ctx = cef.WithAdditionalInputGuard(ctx, b.ownership.HumanGuard(owner.Revision))
 		tabID, err := b.createTabWith(ctx, target, false, tabCreateOptions{secure: secure, cause: item})
 		if err != nil {
 			b.log.Warn("browser context menu tab failed", "effect", "page_menu_item_not_opened_in_a_new_tab",
@@ -58,5 +63,5 @@ func (b *browserWiring) openPageMenuTab(handle cef.Handle, target string, secure
 		b.log.Info("browser context menu tab opened", "module", string(seam.ModuleBrowser),
 			"receipt", true, "source_handle", handle, "item", item, "tab_id", tabID, "secure", secure,
 			"url", logTarget)
-	}()
+	})
 }

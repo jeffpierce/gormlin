@@ -12,6 +12,7 @@ export interface BrowserJSDialogProps {
   readonly activeTabId: string;
   /** Why the operator cannot answer now, in plain words; empty when they can. */
   readonly lockedReason: string;
+  readonly closing?: boolean;
   readonly onAction: (action: BrowserControlAction, url?: string, options?: BrowserControlOptions) => void;
 }
 
@@ -40,11 +41,12 @@ function beforeUnloadText(dialog: JSDialog): string {
  * A dialog on another tab waits for that tab: its tab is badged and this
  * announces it, nothing takes the stage.
  */
-export function BrowserJSDialog({ dialogs, tabs, activeTabId, lockedReason, onAction }: BrowserJSDialogProps): ReactElement | null {
+export function BrowserJSDialog({ dialogs, tabs, activeTabId, lockedReason, closing, onAction }: BrowserJSDialogProps): ReactElement | null {
   const zone = useLastInputZone();
   const [unfocusedId, setUnfocusedId] = useState<string | null>(null);
-  const mine = dialogs.find((d) => d.tab_id === activeTabId);
-  const elsewhere = dialogs.filter((d) => d.tab_id !== activeTabId);
+  const mine = dialogs.find((d) => d.tab_id === activeTabId)
+    ?? dialogs.find((d) => (closing && d.kind === 'beforeunload') || !tabs.some((t) => t.id === d.tab_id));
+  const elsewhere = dialogs.filter((d) => d.id !== mine?.id);
   const titleOf = (tabId: string): string => tabs.find((t) => t.id === tabId)?.title || 'a background tab';
   const announcement = mine !== undefined && mine.id === unfocusedId ? `The page is waiting on a dialog: ${wording(mine).title}`
     : elsewhere.length === 0 ? '' : `${titleOf(elsewhere[0]!.tab_id)} is waiting on a page dialog. Switch to that tab to answer it.`;
@@ -61,6 +63,7 @@ function DialogBox({ dialog, lockedReason, zone, onUnfocused, onAction }: {
   const ref = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const okRef = useRef<HTMLButtonElement>(null);
+  const ownsFocus = useRef(false);
   const [text, setText] = useState(dialog.default_text);
   const [sent, setSent] = useState(false);
   const titleId = useId(), bodyId = useId();
@@ -73,7 +76,15 @@ function DialogBox({ dialog, lockedReason, zone, onUnfocused, onAction }: {
     if (!take) onUnfocused(dialog.id);
     else if (dialog.kind === 'prompt' && inputRef.current !== null) { inputRef.current.focus(); inputRef.current.select(); } else okRef.current?.focus();
     const stop = watchDialogKeys(dialog.id, dialog.kind, (node) => node !== null && ref.current?.contains(node) === true, { last_input: lastInput, took_focus: take });
-    return () => { stop(); if (previous !== null && previous.isConnected) previous.focus(); };
+    const node = ref.current;
+    return () => {
+      stop();
+      // Stay/Leave may settle after the operator has moved to another shell
+      // control. Only return focus still owned by this particular dialog.
+      const active = document.activeElement;
+      if (ownsFocus.current && document.hasFocus() && previous?.isConnected
+        && (active === document.body || (active !== null && node?.contains(active)))) previous.focus();
+    };
   }, [dialog.id, dialog.kind]);
   const answer = (accept: boolean): void => {
     if (locked) return;
@@ -96,6 +107,8 @@ function DialogBox({ dialog, lockedReason, zone, onUnfocused, onAction }: {
   };
   const message = dialog.kind === 'beforeunload' ? beforeUnloadText(dialog) : dialog.message;
   return <div ref={ref} className="browser-js-dialog" role="alertdialog" aria-labelledby={titleId} aria-describedby={bodyId}
+    onFocusCapture={() => { ownsFocus.current = true; }}
+    onBlurCapture={(event) => { if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) ownsFocus.current = false; }}
     data-kind={dialog.kind} data-browser-overlay="js-dialog" data-browser-overlay-rect="js-dialog" onKeyDown={onKeyDown}>
     <h2 id={titleId} className="browser-js-dialog__title">{words.title}</h2>
     <p id={bodyId} className="browser-js-dialog__message">{message}</p>

@@ -143,7 +143,6 @@ int shim_context_menu_clipboard(int handle, long long frame_id,
   } else result = 0;
 done:
   if (frame != NULL) frame->base.release(&frame->base);
-  if (browser != NULL) browser->base.release(&browser->base);
   return result;
 }
 
@@ -167,10 +166,8 @@ int shim_context_menu_start_download(int handle, const unsigned short* url,
   shim_set_str(&target, url, url_len);
   host->start_download(host, &target);
   host->base.release(&host->base);
-  browser->base.release(&browser->base);
   return 0;
 failed:
-  if (browser != NULL) browser->base.release(&browser->base);
   return 1;
 }
 
@@ -198,12 +195,12 @@ int shim_context_menu_browser_message(cef_browser_t* browser,
   args = message->get_argument_list(message);
   if (args == NULL || args->get_size(args) < 7 ||
       shim_read_arg_text(args, 0, EFFECT_ID_CAP, &operation, &operation_len) != 0 ||
-      shim_read_arg_int(args, 1, &action) != 0 ||
+      shim_read_arg_int(args, 1, &action) != 1 ||
       shim_read_arg_text(args, 2, 32, &outcome, &outcome_len) != 0 ||
       shim_read_arg_text(args, 3, EFFECT_CAUSE_CAP, &cause, &cause_len) != 0 ||
-      shim_read_arg_int(args, 4, &png_bytes) != 0 ||
-      shim_read_arg_int(args, 5, &width) != 0 ||
-      shim_read_arg_int(args, 6, &height) != 0) goto malformed;
+      shim_read_arg_int(args, 4, &png_bytes) != 1 ||
+      shim_read_arg_int(args, 5, &width) != 1 ||
+      shim_read_arg_int(args, 6, &height) != 1) goto malformed;
   if ((action != SHIM_CONTEXT_CLIPBOARD_IMAGE &&
        action != SHIM_CONTEXT_CLIPBOARD_TEXT) || png_bytes < 0 ||
       png_bytes > 16 * 1024 * 1024 || width < 0 || height < 0) goto malformed;

@@ -18,14 +18,9 @@ package palace
 //     the earlier implementation's exact number — so the same expression
 //     produces the reported value and no consumer re-derives it from a constant
 //     it cannot see.
-//   - Nodes are rendered in ASCENDING memory id. GraphContext.Nodes is a map, so
-//     the stage's own render loop has no order to preserve; the contract's
-//     "Iteration is ascending memory ID at every step, including node rendering"
-//     is satisfied at this boundary, which is the only place an order is
-//     observable. This is safe rather than a re-selection: the stage's loop is
-//     bounded by len(visited), which is itself bounded by the cap, so its
-//     cap-overflow branch never fires and map order cannot change WHICH nodes
-//     were rendered — only the sequence, which is fixed here.
+//   - Nodes are rendered in ascending memory ID. The stage also orders each
+//     frontier and its candidates before applying the cap; sorting a completed
+//     map at this wire boundary alone would not fix selection.
 //   - OmittedNodesLowerBound is true for every depth other than 1, because
 //     OmittedNodes is exact only at depth 1 and can read zero when the cap
 //     genuinely cut nodes further out. Truncated remains the only answer to
@@ -85,9 +80,9 @@ func (svc *GraphContextService) GraphContext(ctx context.Context, in seam.Palace
 		Database: result.Database,
 		Generation: seam.PalaceGraphGeneration{Database: result.Database, Sequence: result.GenerationSeq,
 			Digest: result.GenerationDigest, GraphRevision: result.GenerationGraphRv},
-		Mode: mode, Depth: depth, SeedIDs: append([]int64(nil), in.SeedIDs...),
+		Mode: mode, Depth: depth, SeedIDs: append([]int64(nil), built.SeedIDs...),
 		NodeCap: GraphContextNodeCap(len(in.SeedIDs)),
-		Nodes:   graphContextNodesWire(result.Database, built.Nodes),
+		Nodes:   graphContextNodesWire(result.Database, built.Nodes, built.Archived),
 		Edges:   graphContextEdgesWire(built.Edges),
 		// Truncated and OmittedNodes come straight from the stage; only the
 		// lower-bound label is added, and only where the stage documents one.
@@ -106,7 +101,7 @@ func (svc *GraphContextService) GraphContext(ctx context.Context, in seam.Palace
 // GraphContext.NodeOrder (graph_context.go). Sorting the map keys again here is
 // independent of the stage's own ordering, so the wire order is correct even if a
 // future stage edit loses it — which is exactly why both are kept.
-func graphContextNodesWire(database string, nodes map[int64]string) []seam.PalaceGraphContextNode {
+func graphContextNodesWire(database string, nodes map[int64]string, archived map[int64]bool) []seam.PalaceGraphContextNode {
 	ids := make([]int64, 0, len(nodes))
 	for id := range nodes {
 		ids = append(ids, id)
@@ -115,7 +110,7 @@ func graphContextNodesWire(database string, nodes map[int64]string) []seam.Palac
 	out := make([]seam.PalaceGraphContextNode, 0, len(ids))
 	for _, id := range ids {
 		out = append(out, seam.PalaceGraphContextNode{MemoryID: id,
-			Node: crosslinkNodeIdentity(database, id), Summary: nodes[id]})
+			Node: crosslinkNodeIdentity(database, id), Summary: nodes[id], IsArchived: archived[id]})
 	}
 	return out
 }

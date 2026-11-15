@@ -36,7 +36,7 @@ func (r *Router) routeConfig(env Envelope, deps Deps, log *slog.Logger) {
 	if env.Kind == KindCommand {
 		lane = seam.LaneCommand
 	}
-	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		body, err := configRequest(ctx, env, deps)
@@ -68,9 +68,7 @@ func configRequest(ctx context.Context, env Envelope, deps Deps) (any, error) {
 			return nil, err
 		}
 		// Keep this input tuple identical to the tier frozen in message.Authority.send.
-		conversationTier := view.General.ConversationPermissionTiers[string(query.ConversationID)]
-		resolved, err := seam.ResolvePermissionTier(conversationTier, "", view.General.DefaultPermissionTier,
-			seam.ConfigRevisionInt(int64(view.Revision)))
+		resolved, err := composerPermissionTier(ctx, deps, view, query.ConversationID)
 		if err != nil {
 			return nil, fmt.Errorf("composer permission tier: %w", err)
 		}

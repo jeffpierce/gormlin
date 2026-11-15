@@ -15,7 +15,6 @@ import "C"
 
 import (
 	"context"
-	"errors"
 	"runtime"
 	"sync/atomic"
 	"time"
@@ -66,13 +65,13 @@ func currentWebMCPSink() seam.WebMCPPageSink {
 }
 
 // WebMCPPost sends one host body to the polyfill of exactly target in the
-// handle's main frame. It runs through DoContext with a 5 s deadline (less if
-// ctx ends first) and fails only with *seam.WebMCPPostError. A target that went
-// stale on the way is not an error here: it arrives through Sink.Undeliverable.
+// handle's main frame. The native wait is at most 5 s (less if ctx ends first).
+// A started dispatch retains its exact ticket through WebMCPPostError. A stale
+// native browser refuses before send; renderer context loss remains asynchronous.
 func (h *Host) WebMCPPost(ctx context.Context, handle Handle, target seam.BrowserReadContext,
 	callID, body string) error {
 	fail := func(code string) error {
-		return &seam.WebMCPPostError{Code: code, Handle: int32(handle), CallID: callID}
+		return &seam.WebMCPPostError{Code: code, Handle: int32(handle), CallID: callID, Delivery: seam.WebMCPDeliveryNotStarted}
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -94,11 +93,16 @@ func (h *Host) WebMCPPost(ctx context.Context, handle Handle, target seam.Browse
 	if _, fenced := h.RendererGone(handle); fenced {
 		return fail(seam.WebMCPPostRendererGone)
 	}
-	callCtx, cancel := readDeadline(ctx)
+	callCtx, cancel := context.WithTimeout(ctx, webmcpPostDeadline)
 	defer cancel()
 	renderer, contextID := utf16Units(target.RendererID), utf16Units(target.ContextID)
 	started := time.Now()
-	err := h.DoContext(callCtx, func() error {
+	ticket := h.Dispatch(callCtx, DispatchContent, func() error {
+		if err := h.refuseNativeCloseContent(handle); err != nil {
+			return err
+		}
+		return h.refuseRendererGone(handle, "webmcp.post")
+	}, func() error {
 		rc := int(C.shim_webmcp_post(C.int(handle), C.int(target.BrowserID),
 			u16ptr(renderer), C.int(len(renderer)), u16ptr(contextID), C.int(len(contextID)),
 			u16ptr(callUnits), C.int(len(callUnits)), u16ptr(bodyUnits), C.int(len(bodyUnits))))
@@ -110,41 +114,18 @@ func (h *Host) WebMCPPost(ctx context.Context, handle Handle, target seam.Browse
 		case 0:
 			return nil
 		case 2:
-			// The handle's browser is not the one the target names.
-			currentWebMCPSink().Undeliverable(int32(handle), target, callID,
-				seam.WebMCPUndeliverableStale)
-			return nil
+			return fail(seam.WebMCPPostStale)
 		case 3:
 			return fail(seam.WebMCPPostInvalidRequest)
 		default:
 			return fail(seam.WebMCPPostUnavailable)
 		}
 	})
-	code := ""
-	var postErr *seam.WebMCPPostError
-	switch {
-	case err == nil:
-	case errors.As(err, &postErr):
-		code = postErr.Code
-	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
-		code = seam.WebMCPPostTimeout
-	case errors.Is(err, ErrHostClosed):
-		code = seam.WebMCPPostClosed
-	case errors.Is(err, ErrHostBusy):
-		code = seam.WebMCPPostBusy
-	default:
-		var dispatch *DispatchError
-		if errors.As(err, &dispatch) && dispatch.Code == RendererGoneCode {
-			code = seam.WebMCPPostRendererGone
-		} else {
-			code = seam.WebMCPPostUnavailable
-		}
-	}
-	h.log.Debug("webmcp.post", "module", string(seam.ModuleBrowserWebMCP), "handle", int32(handle),
+	receipt := &webmcpPostReceipt{ticket: ticket, handle: int32(handle), callID: callID}
+	observed, err := receipt.Wait(callCtx)
+	h.log.Info("webmcp.post.observed", "receipt", true, "module", string(seam.ModuleBrowserWebMCP), "handle", int32(handle),
 		"call_id", callID, "context_id", target.ContextID, "body_units", len(bodyUnits),
-		"post_ms", time.Since(started).Milliseconds(), "refused", code)
-	if code != "" {
-		return fail(code)
-	}
-	return nil
+		"post_ms", time.Since(started).Milliseconds(), "delivery", observed.Delivery,
+		"dispatch_id", observed.DispatchID, "settled", observed.Settled, "cause", observed.Code)
+	return err
 }

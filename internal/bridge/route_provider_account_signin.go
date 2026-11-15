@@ -53,7 +53,7 @@ func (r *Router) routeProviderAccountSignIn(env Envelope, deps Deps, log *slog.L
 		kind, payload := OutboundWire(KindReply, SchemaProviderAccountSignIn, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	}
-	if ok, rejection := deps.Lanes.SubmitRecovery(seam.LaneCommand, env.CorrelationID, job); !ok {
+	if ok, rejection := deps.Lanes.SubmitRecoveryRequest(seam.LaneCommand, env, job); !ok {
 		r.replyRejection(env, rejection, log)
 	}
 }

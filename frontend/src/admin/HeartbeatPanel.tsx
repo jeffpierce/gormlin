@@ -34,14 +34,15 @@ const createIntentKey = (agentID: string, timing: object, prompt: string, enable
 const when = (v: string) => new Date(v).toLocaleString();
 const causeText = (cause: string | undefined): string => cause && cause !== 'failed' ? cause.replace(/_/g, ' ') : '';
 const occurrenceLabel = (o: HeartbeatOccurrence): string => {
+  if (o.resolution !== 'completed' && o.resolution !== 'operator_released' && o.execution?.reason === 'restart_historical_provenance_unavailable') return executionLabel(o) ?? 'Historical provenance unavailable; prior effects unknown';
   const cause = causeText(o.hold_reason);
   switch (o.resolution) {
     case 'completed': return 'Completed';
     case 'operator_released': return 'Released by operator';
-    case 'failed': return cause ? `Failed — ${cause}` : 'Failed';
-    case 'cancelled': return cause ? `Cancelled — ${cause}` : 'Cancelled';
-    case 'interrupted': return cause ? `Interrupted — ${cause}` : 'Interrupted';
-    case 'held': return cause ? `Held — ${cause}` : 'Held';
+    case 'failed': return cause ? `Failed â€” ${cause}` : 'Failed';
+    case 'cancelled': return cause ? `Cancelled â€” ${cause}` : 'Cancelled';
+    case 'interrupted': return cause ? `Interrupted â€” ${cause}` : 'Interrupted';
+    case 'held': return cause ? `Held â€” ${cause}` : 'Held';
     default: return executionLabel(o) ?? (o.state === 'enrolled' ? 'Awaiting execution observation' : o.state === 'pending' ? 'Pending admission' : 'Held');
   }
 };
@@ -64,6 +65,7 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
   const [readError, setReadError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [editing, setEditing] = useState<HeartbeatSchedule | null>(null);
+  const [pendingRelease, setPendingRelease] = useState<{ readonly client: HostClient; readonly agentID: string; readonly attempt: Extract<Pending, { action: 'release' }> } | null>(null);
   const live = useRef(true);
   const readGeneration = useRef(0);
   const mutationEpoch = useRef(0);
@@ -132,7 +134,10 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
     setBusy(true); setError(null);
     try {
       if (attempt.action === 'release') {
-        const o = await once(() => ownerClient.heartbeatRelease(attempt.command, attempt.scheduleID));
+        const o = await once(() => ownerClient.heartbeatRelease(attempt.command, attempt.scheduleID), () => {
+          if (live.current) setPendingRelease({ client: ownerClient, agentID: ownerAgent, attempt });
+        });
+        if (live.current) setPendingRelease((old) => old?.attempt.command.command_id === attempt.command.command_id ? null : old);
         if (!current()) return;
         setHistory((old) => ({ ...old, [attempt.scheduleID]: { occurrences: (old[attempt.scheduleID]?.occurrences ?? []).map((item) => item.occurrence_id === o.occurrence_id ? o : item), hasMore: old[attempt.scheduleID]?.hasMore ?? false } }));
         setStatus(`Occurrence ${o.due_sequence}: ${o.resolution}.`);
@@ -158,7 +163,11 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
           void client.uiEvent({ level: 'warn', event: `heartbeat.${attempt.action}_failed`, surface: 'admin', cause: message(e).slice(0, 200) }).catch(() => undefined);
           if (attempt.action === 'create' && unansweredCreate.current?.command.command_id === attempt.command.command_id)
             setError(`${message(e)} The save may have completed. Gormlin will reuse this request if you press Save again with the same draft; an edited draft waits until this outcome is known.`);
-          else if (definitiveRejection(e)) setError(message(e));
+          else if (attempt.action === 'release' && !definitiveRejection(e)) setError(`${message(e)} The release is unconfirmed. Retry the same request below.`);
+          else if (definitiveRejection(e)) {
+            if (attempt.action === 'release') setPendingRelease((old) => old?.attempt.command.command_id === attempt.command.command_id ? null : old);
+            setError(message(e));
+          }
           else setError(`${message(e)} The outcome is not confirmed. The saved heartbeat list is refreshing; check it, then try again.`);
         }
       }
@@ -206,8 +215,15 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
       expected_revision: s.revision, enabled: false } });
   };
   const edit = (s: HeartbeatSchedule) => { readGeneration.current += 1; setEditing(s); setPrompt(s.prompt.blocks.map((b) => b.text ?? '').join('\n')); setTimingKind(timingKindOf(s)); setCronExpr(s.cron ?? ''); setInterval(String((s.interval_seconds ?? 1800) / 60)); setEnabled(s.enabled); setStatus('Editing this heartbeat. Its saved route fields remain historical provenance; each occurrence enters the fixed conversation inbox and uses the current conversation selection on its next turn.'); };
-  const release = (s: HeartbeatSchedule, o: HeartbeatOccurrence) => void submit({ action: 'release', scheduleID: s.schedule_id,
-    command: { command_id: crypto.randomUUID(), occurrence_id: o.occurrence_id, expected_resolution_revision: o.resolution_revision } });
+  const release = (s: HeartbeatSchedule, o: HeartbeatOccurrence) => {
+    if (pendingRelease) {
+      if (pendingRelease.client === client && pendingRelease.agentID === agentID && pendingRelease.attempt.command.occurrence_id === o.occurrence_id) void submit(pendingRelease.attempt);
+      else setError('Resolve the unconfirmed release in its original view before starting another release.');
+      return;
+    }
+    void submit({ action: 'release', scheduleID: s.schedule_id,
+      command: { command_id: crypto.randomUUID(), occurrence_id: o.occurrence_id, expected_resolution_revision: o.resolution_revision } });
+  };
   const readHistory = async (s: HeartbeatSchedule) => {
     if (observationInFlight.current || mutationInFlight.current) {
       queuedHistory.current = s.schedule_id;
@@ -235,24 +251,25 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
     <HeartbeatScheduleHeader />
     <HeartbeatPauseAll client={client} version={schedules} onChanged={() => void observe()} />
     {error && <p role="alert" className="heartbeat__error"><CodedMessage text={error} /></p>}
+    {pendingRelease?.client === client && pendingRelease.agentID === agentID && <p role="status">A release remains unconfirmed. <button type="button" disabled={busy} onClick={() => void submit(pendingRelease.attempt)}>Retry the same release</button></p>}
     {readError && <p role="alert" className="heartbeat__error"><CodedMessage text={readError} /></p>}
     {status && <p role="status">{status}</p>}
     <div className="heartbeat__actions"><button type="button" disabled={busy} onClick={() => { setError(null); void observe(); }}>Refresh heartbeats</button></div>
-    {schedules === null ? <p>{readError ? 'Refresh to try reading saved heartbeats again.' : 'Reading saved heartbeats…'}</p> : schedules.length === 0 ? <p>No heartbeats configured for this agent.</p> : schedules.map((s) => { const holdReason = activeHoldReason(s, history[s.schedule_id]?.occurrences); return <article key={s.schedule_id} className="heartbeat__schedule">
+    {schedules === null ? <p>{readError ? 'Refresh to try reading saved heartbeats again.' : 'Reading saved heartbeatsâ€¦'}</p> : schedules.length === 0 ? <p>No heartbeats configured for this agent.</p> : schedules.map((s) => { const holdReason = activeHoldReason(s, history[s.schedule_id]?.occurrences); return <article key={s.schedule_id} className="heartbeat__schedule">
       <div className="heartbeat__heading"><StatusIndicator state={holdReason ? stateFor('holding') : s.enabled ? stateFor('healthy') : stateFor('unavailable')} showWord={false} /><strong>{!s.enabled ? (s.paused_by === 'pause_all' ? 'Paused by Pause all' : 'Paused') : 'Enabled'}</strong><span>{timingLabel(s)}</span></div>
       <p>{!s.enabled ? 'Saved due time' : 'Next due'}: {when(s.next_due_at)}</p>
       <p className="heartbeat__prompt">{s.prompt.blocks.map((b) => b.text ?? '').join('\n')}</p>
       {holdReason && <p className="heartbeat__error">Held: {holdReason.replace(/_/g, ' ')}</p>}
       <div className="heartbeat__actions">{s.enabled && <button type="button" disabled={busy} onClick={() => pause(s)}>Pause new occurrences</button>}<button type="button" disabled={busy} onClick={() => edit(s)}>Edit heartbeat</button><button type="button" disabled={busy} onClick={() => void readHistory(s)}>Read occurrence history</button><HeartbeatDelete client={client} schedule={s} disabled={busy} onDeleted={() => { setStatus('Heartbeat deleted. Work already queued or accepted for it is unchanged.'); void observe(); }} /></div>
       {history[s.schedule_id] && <div aria-label="Heartbeat occurrences">
-        {history[s.schedule_id].occurrences.length === 0 ? <p>No occurrences recorded.</p> : history[s.schedule_id].occurrences.map((o) => <div key={o.occurrence_id}><p>#{o.due_sequence} · {when(o.due_at)} · {occurrenceLabel(o)}</p>{canReleaseOccurrence(o) && <><button type="button" disabled={busy} onClick={() => release(s, o)}>Release occurrence {o.due_sequence}</button><small className="heartbeat__help" title="Releases this exact occurrence so the next cadence may proceed.">Releases this run so the next one can proceed.</small></>}</div>)}
+        {history[s.schedule_id].occurrences.length === 0 ? <p>No occurrences recorded.</p> : history[s.schedule_id].occurrences.map((o) => <div key={o.occurrence_id}><p>#{o.due_sequence} Â· {when(o.due_at)} Â· {occurrenceLabel(o)}</p>{canReleaseOccurrence(o) && <><button type="button" disabled={busy} onClick={() => release(s, o)}>Release occurrence {o.due_sequence}</button><small className="heartbeat__help" title="Releases this exact occurrence so the next cadence may proceed.">Releases this run so the next one can proceed.</small></>}</div>)}
         {history[s.schedule_id].hasMore && <p>Showing the 20 most recent occurrences; older ones are retained by the host.</p>}
       </div>}
     </article>; })}
     <form onSubmit={(e) => { e.preventDefault(); void create(); }}>
       <h4>{editing ? 'Edit heartbeat' : 'New heartbeat'}</h4>
       {editing && <button type="button" disabled={busy} onClick={() => { setEditing(null); setPrompt(''); setEnabled(false); }}>Cancel edit</button>}
-      <p className="heartbeat__help" title="The scheduled prompt is queued into this agent’s fixed conversation. The next shared inbox turn uses that conversation’s current selection.">Each run is queued into this agent’s own conversation.</p>
+      <p className="heartbeat__help" title="The scheduled prompt is queued into this agentâ€™s fixed conversation. The next shared inbox turn uses that conversationâ€™s current selection.">Each run is queued into this agentâ€™s own conversation.</p>
       <HeartbeatTimingFields kind={timingKind} interval={interval} cron={cronExpr} disabled={busy} onKind={setTimingKind} onInterval={setInterval} onCron={setCronExpr} />
       <label>Instructions<textarea rows={3} maxLength={60000} value={prompt} disabled={busy} onChange={(e) => setPrompt(e.target.value)} placeholder="What should this agent check or work on?" /></label>
       <label className="heartbeat__check"><input type="checkbox" checked={enabled} disabled={busy} onChange={(e) => setEnabled(e.target.checked)} />Enable recurring work when saved</label>

@@ -99,9 +99,8 @@ type PalaceSimilarityRecord struct {
 
 // PalaceSimilarityNeighborsReply is gormlin.palace.similarity.neighbors.v1's
 // reply. CohortMemories, CohortArchived, OtherCohorts and UnrecordedProvenance
-// are the index-coverage projection's counts and are zero-valued in this
-// leaf's v1 service until that projection lands (see the port brief's
-// request to its owner) — never fabricated, only not yet wired.
+// are the index-coverage projection's counts. The composed service refuses a
+// neighbors result if those counts cannot be qualified for its snapshot.
 type PalaceSimilarityNeighborsReply struct {
 	Database             string                        `json:"database"`
 	Generation           PalaceSimilarityGeneration    `json:"generation"`
@@ -117,6 +116,19 @@ type PalaceSimilarityNeighborsReply struct {
 	CohortArchived       int                           `json:"cohort_archived"`
 	OtherCohorts         []PalaceSimilarityOtherCohort `json:"other_cohorts"`
 	UnrecordedProvenance int                           `json:"unrecorded_provenance"`
+	// CoverageStamp describes the independently built coverage projection whose
+	// counts are attached. It must match this reply's snapshot and cohort.
+	CoverageStamp *PalaceSimilarityCoverageStamp `json:"coverage_stamp,omitempty"`
+}
+
+type PalaceSimilarityCoverageStamp struct {
+	Generation     PalaceIndexCoverageGeneration `json:"generation"`
+	Cohort         PalaceIndexCoverageCohort     `json:"cohort"`
+	ConfigRevision uint64                        `json:"config_revision"`
+	State          string                        `json:"state"`
+	BuiltAt        string                        `json:"built_at"`
+	PinStatus      string                        `json:"pin_status,omitempty"`
+	PinCause       string                        `json:"pin_cause,omitempty"`
 }
 
 // PalaceSimilarityStatsReply is gormlin.palace.similarity.stats.v1's reply.

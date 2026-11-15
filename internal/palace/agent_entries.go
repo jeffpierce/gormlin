@@ -161,10 +161,17 @@ func agentFromEntries(view View, def Memory) (*seam.StandingAgentDefinition, err
 
 func duplicateAgentDefs(id seam.OpaqueID, defs []Memory) error {
 	numbers := make([]string, 0, len(defs))
-	for _, def := range defs {
+	evidence := &seam.StandingAgentDuplicateEvidence{Total: len(defs)}
+	for i, def := range defs {
 		numbers = append(numbers, fmt.Sprintf("#%d", def.ID))
+		if i < len(evidence.EntryIDs) {
+			evidence.EntryIDs[i] = def.ID
+			evidence.Count++
+		}
 	}
-	return agentEntryError("agent_def_duplicate", fmt.Sprintf("%s has %d active agent_def entries (%s); archive all but one.", id, len(defs), strings.Join(numbers, ", ")))
+	err := agentEntryError("agent_def_duplicate", fmt.Sprintf("%s has %d active agent_def entries (%s); archive all but one.", id, len(defs), strings.Join(numbers, ", "))).(seam.TypedError)
+	err.StandingAgentDuplicate = evidence
+	return err
 }
 
 func agentEntryError(cause, message string) error {

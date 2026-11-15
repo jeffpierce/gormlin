@@ -19,6 +19,14 @@ func (s *Store) ReadConversationWindowChoice(ctx context.Context, endpoint seam.
 	return saved.window, err
 }
 
+func (s *Store) ReadConversationWindowChoiceRevision(ctx context.Context, id seam.OpaqueID) (string, int64, error) {
+	if _, err := readCoordinate(ctx, id); err != nil {
+		return "", 0, err
+	}
+	saved, _, err := loadConversationChoice(ctx, id)
+	return saved.window, saved.revision, err
+}
+
 // SetConversationWindowChoice changes only the window choice on the
 // conversation's model-choice fact line; route and effort stay as they are.
 func (s *Store) SetConversationWindowChoice(ctx context.Context, cmd seam.SetConversationWindowChoiceCommand) (result seam.ConversationModelChoice, err error) {
@@ -28,18 +36,20 @@ func (s *Store) SetConversationWindowChoice(ctx context.Context, cmd seam.SetCon
 	if cmd.CommandID == "" {
 		return result, catalogError(seam.CodeConversationActionConflict, "command_missing", "A window choice requires a command identity.")
 	}
-	if _, err = validateAttachment(ctx, cmd.AttachmentID); err != nil {
+	qualify := func() error {
+		return validateChoiceAttachment(ctx, cmd.AttachmentID, cmd.AttachmentRevision, cmd.Endpoint, cmd.ConversationID)
+	}
+	if err = qualify(); err != nil {
 		return result, err
 	}
 	if _, err = readCoordinate(ctx, cmd.ConversationID); err != nil {
 		return result, err
 	}
-	prior, _, err := loadConversationChoice(ctx, cmd.ConversationID)
+	prior, next, _, err := mutateConversationChoiceQualified(ctx, cmd.ConversationID, qualify, func(prior liveModelChoice, _ bool) (liveModelChoice, bool) {
+		prior.window = cmd.WindowChoice
+		return prior, true
+	})
 	if err != nil {
-		return result, err
-	}
-	next := liveModelChoice{route: prior.route, effort: prior.effort, window: cmd.WindowChoice, revision: prior.revision + 1}
-	if err = storeConversationChoice(ctx, cmd.ConversationID, next); err != nil {
 		return result, err
 	}
 	result.Source = "none"

@@ -50,6 +50,9 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 		}
 		cmd.Origin.InboxOperator = &operator
 		choice := seam.ConversationModelChoice{Source: "none"}
+		// The route is resolved again at delivery, so only that host read may
+		// qualify a later preference write for an accumulated inbox turn.
+		cmd.ModelChoiceRevision = nil
 		if choices, ok := a.store.(seam.ConversationModelChoiceStore); ok {
 			currentChoice, choiceErr := choices.ReadConversationModelChoice(ctx, coord.Endpoint, coord.ConversationID, nil)
 			if choiceErr != nil {
@@ -57,12 +60,49 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 				return
 			}
 			choice = currentChoice
+			revision := currentChoice.Revision
+			cmd.ModelChoiceRevision = &revision
 		}
 		selectionSource, derivedSource, preserved := selectInboxModelChoice(&cmd, choice)
 		a.logInboxModelSelection(cmd, coord, selectionSource, derivedSource, preserved)
+		holdStore, ok := a.store.(seam.InboxStartHoldStore)
+		if !ok {
+			a.log.Warn("message: inbox admission hold unavailable", "module", "message", "conversation_id", coord.ConversationID,
+				"effect", "the queued batch remains available without starting a send")
+			return
+		}
+		holdCtx, hold, holdErr := holdStore.ReserveInboxStart(ctx, cmd)
+		if holdErr != nil {
+			if inboxBatchChanged(holdErr) {
+				continue
+			}
+			a.log.Warn("message: inbox admission hold deferred", "module", "message", "conversation_id", coord.ConversationID,
+				"cause_type", typedCauseType(holdErr), "effect", "the queued batch remains available without starting a send")
+			return
+		}
+		if hold == nil {
+			return
+		}
 		sink := &inboxOperationSink{authority: a, store: store, ids: ids}
-		accepted, sendErr := a.Send(ctx, cmd, sink)
+		accepted, sendErr := a.Send(withInboxStartReservation(holdCtx, hold), cmd, sink)
+		if accepted.State == seam.AcceptanceAccepted && accepted.OperationID != "" {
+			if sendErr != nil {
+				a.log.Warn("message: accepted inbox delivery notification failed", "module", "message", "conversation_id", coord.ConversationID,
+					"command_id", cmd.CommandID, "operation_id", accepted.OperationID, "cause_type", typedCauseType(sendErr),
+					"effect", "the accepted operation retains the original batch")
+			} else {
+				a.log.Info("message: inbox next turn started", "module", "message", "conversation_id", coord.ConversationID, "operation_id", accepted.OperationID, "item_count", len(ids), "model_delivery", false)
+			}
+			return
+		}
 		if sendErr != nil {
+			var unsettled *seam.InboxStartAdmissionUnsettledError
+			if errors.As(sendErr, &unsettled) {
+				a.log.Warn("message: inbox admission unresolved", "module", "message", "conversation_id", coord.ConversationID,
+					"command_id", cmd.CommandID, "operation_id", unsettled.OperationID, "cause_type", typedCauseType(unsettled.Cause),
+					"effect", "the original queued batch remains held without a second send")
+				return
+			}
 			if inboxBatchChanged(sendErr) {
 				a.log.Debug("message: inbox batch refreshed", "module", "message", "conversation_id", coord.ConversationID, "item_count", len(ids), "cause", typedCauseType(sendErr))
 				continue
@@ -70,7 +110,7 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 			a.finishInboxStartFailure(store, coord, ids, "", sendErr)
 			return
 		}
-		if accepted.State != seam.AcceptanceAccepted {
+		if accepted.State != seam.AcceptanceAccepted || accepted.OperationID == "" {
 			failure := errors.New("inbox turn was not accepted")
 			if accepted.Error != nil {
 				failure = *accepted.Error
@@ -82,8 +122,6 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 			a.finishInboxStartFailure(store, coord, ids, "", failure)
 			return
 		}
-		a.log.Info("message: inbox next turn started", "module", "message", "conversation_id", coord.ConversationID, "operation_id", accepted.OperationID, "item_count", len(ids), "model_delivery", false)
-		return
 	}
 
 }
@@ -94,6 +132,7 @@ func selectInboxModelChoice(cmd *seam.SendCommand, choice seam.ConversationModel
 		cmd.ExecutionMode = choice.RouteModel.ExecutionMode
 		cmd.ModelBindingID = ""
 		cmd.ExpectedBinding = nil
+		cmd.ExpectedCredentialReference = ""
 		return "saved", "", true
 	}
 	if cmd.RouteModel != nil {

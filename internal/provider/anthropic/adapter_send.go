@@ -40,8 +40,8 @@ type sendResult struct {
 	applied sendPlan
 }
 
-// outputLimits remembers, for this process, a model's output limit learned from
-// Anthropic's own max_tokens rejection, for routes whose listing lacked it.
+// outputLimits retains the exact route-generation/model evidence for a limit
+// learned from Anthropic, using the same scope as preserved-thinking recovery.
 var outputLimits sync.Map
 
 var maxTokensRejection = regexp.MustCompile(`max_tokens: (\d+) > (\d+)`)
@@ -51,10 +51,10 @@ var maxTokensRejection = regexp.MustCompile(`max_tokens: (\d+) > (\d+)`)
 // thinking block (drop_block, then strip) or a max_tokens above the model's
 // output limit (lowered to that limit). The usage effect marker runs once.
 func (a *Adapter) sendWithRecovery(ctx context.Context, log *slog.Logger, req seam.DispatchRequest,
-	cred seam.HTTPCredentialHandle, body []byte, beforeEffect func(context.Context) error) sendResult {
+	cred seam.HTTPCredentialHandle, body []byte, encoded []seam.RequestAdjustment, beforeEffect func(context.Context) error) sendResult {
 	account, model := string(req.Binding.AccountID), req.Binding.VendorModelID
-	plan := sendPlan{dropBlock: rememberedBindingMode(account, model) == "drop_block"}
-	if limit, ok := outputLimits.Load(model); ok {
+	plan := sendPlan{dropBlock: rememberedBindingMode(req.Binding) == "drop_block"}
+	if limit, ok := outputLimits.Load(recoveryKey(req.Binding)); ok && recoveryScopeComplete(req.Binding) {
 		plan.maxTokens = limit.(int)
 	}
 	replays := map[string]int{}
@@ -64,6 +64,7 @@ func (a *Adapter) sendWithRecovery(ctx context.Context, log *slog.Logger, req se
 			log.Info("anthropic: max_tokens lowered to the model's output limit learned from Anthropic",
 				"receipt", true, "decision", "max_tokens_clamped", "model_id", model, "max_tokens_sent", applied.maxTokens)
 		}
+		logRequestDispatch(log.With("attempt", attempt), req, wire, append(seam.CloneRequestAdjustments(encoded), recoveryAdjustments(body, wire, applied)...))
 		trace := &sendTrace{}
 		effect := beforeEffect
 		if attempt > 1 {
@@ -86,7 +87,7 @@ func (a *Adapter) sendWithRecovery(ctx context.Context, log *slog.Logger, req se
 		}
 		ev, perr := captureNon2xx(resp)
 		_, canDropBlock := withDropBlock(wire)
-		next, decision, kind := nextSendPlan(applied, resp.StatusCode, perr, account, model, canDropBlock)
+		next, decision, kind := nextSendPlan(applied, resp.StatusCode, perr, req.Binding, canDropBlock)
 		if decision == "" || replays[kind] >= replayBudget[kind] {
 			if decision != "" {
 				log.Warn("anthropic: documented recovery already used for this request; not replaying",
@@ -130,27 +131,27 @@ func applySendPlan(body []byte, plan sendPlan) ([]byte, string, sendPlan) {
 // and which replay budget it spends ("thinking" or "max_tokens").
 // canDropBlock says the rejected body carries a thinking config the drop_block
 // control can sit beside; without one the strip recovery is the only option.
-func nextSendPlan(plan sendPlan, status int, perr error, account, model string, canDropBlock bool) (sendPlan, string, string) {
+func nextSendPlan(plan sendPlan, status int, perr error, binding seam.BindingCoordinate, canDropBlock bool) (sendPlan, string, string) {
 	provider, ok := perr.(*providerError)
 	if !ok || status != http.StatusBadRequest {
 		return plan, "", ""
 	}
 	if plan.dropBlock && betaRejected(provider.bodyPrefix) {
-		rememberBindingMode(account, model, "strip")
+		rememberBindingMode(binding, "strip")
 		return sendPlan{strip: true, maxTokens: plan.maxTokens}, "thinking_binding_beta_refused_strip_thinking", "thinking"
 	}
 	switch thinkingBindingRejection(provider.bodyPrefix) {
 	case "conversation":
-		remembered := rememberedBindingMode(account, model)
+		remembered := rememberedBindingMode(binding)
 		if !plan.dropBlock && !plan.strip && canDropBlock && remembered != "strip" {
-			rememberBindingMode(account, model, "drop_block")
+			rememberBindingMode(binding, "drop_block")
 			return sendPlan{dropBlock: true, maxTokens: plan.maxTokens}, "thinking_bound_to_changed_prefix_drop_block", "thinking"
 		}
 		if remembered == "" {
 			// No thinking config to carry drop_block (thinking unobserved, or
 			// agent "off"), but the check is enforced here: remember it so later
 			// requests omit stale completed-turn thinking up front.
-			rememberBindingMode(account, model, "enforced")
+			rememberBindingMode(binding, "enforced")
 		}
 		if !plan.strip {
 			return sendPlan{strip: true, maxTokens: plan.maxTokens}, "thinking_bound_to_changed_prefix_strip_thinking", "thinking"
@@ -164,7 +165,9 @@ func nextSendPlan(plan sendPlan, status int, perr error, account, model string, 
 	if match := maxTokensRejection.FindStringSubmatch(message); len(match) == 3 {
 		limit, err := strconv.Atoi(match[2])
 		if err == nil && limit > 0 && (plan.maxTokens == 0 || limit < plan.maxTokens) {
-			outputLimits.Store(model, limit)
+			if recoveryScopeComplete(binding) {
+				outputLimits.Store(recoveryKey(binding), limit)
+			}
 			next := sendPlan{dropBlock: plan.dropBlock, strip: plan.strip, maxTokens: limit}
 			return next, "max_tokens_above_model_output_limit_lowered", "max_tokens"
 		}

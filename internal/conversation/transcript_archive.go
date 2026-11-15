@@ -1,7 +1,6 @@
 package conversation
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -27,12 +26,20 @@ func (f *TranscriptFiles) archiveView() (*TranscriptFiles, error) {
 	if err := os.MkdirAll(f.archiveRoot(), 0o700); err != nil {
 		return nil, fmt.Errorf("create transcript archive folder: %w", err)
 	}
-	return &TranscriptFiles{root: f.archiveRoot(), open: map[string]*transcriptFileState{}, quiet: true}, nil
+	epochRoot := f.root
+	if f.epochRoot != "" {
+		epochRoot = f.epochRoot
+	}
+	return &TranscriptFiles{root: f.archiveRoot(), epochRoot: epochRoot, open: map[string]*transcriptFileState{}, quiet: true}, nil
 }
 
 // moveToArchive moves the active transcript into transcripts/archive/ and drops
 // its in-process copy under the transcript lock.
 func (f *TranscriptFiles) moveToArchive(conversationID string) error {
+	finishMutation := beginTranscriptMutation(f)
+	defer finishMutation()
+	f.commitMu.Lock()
+	defer f.commitMu.Unlock()
 	from, _, err := f.path(conversationID)
 	if err != nil {
 		return err
@@ -43,6 +50,12 @@ func (f *TranscriptFiles) moveToArchive(conversationID string) error {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.uncertain[conversationID] {
+		if err := syncTranscript(from); err != nil {
+			return fmt.Errorf("reconcile transcript before archive: %w", err)
+		}
+		delete(f.uncertain, conversationID)
+	}
 	if _, statErr := os.Stat(to); statErr == nil {
 		return fmt.Errorf("an archived transcript for conversation %s already exists", conversationID)
 	}
@@ -58,6 +71,10 @@ func (f *TranscriptFiles) moveToArchive(conversationID string) error {
 
 // moveFromArchive puts an archived transcript back among the active ones.
 func (f *TranscriptFiles) moveFromArchive(conversationID string) error {
+	finishMutation := beginTranscriptMutation(f)
+	defer finishMutation()
+	f.commitMu.Lock()
+	defer f.commitMu.Unlock()
 	to, _, err := f.path(conversationID)
 	if err != nil {
 		return err
@@ -81,6 +98,10 @@ func (f *TranscriptFiles) moveFromArchive(conversationID string) error {
 // removeTranscript deletes the conversation's file, active or archived, and
 // reports which it was. A conversation with no file is an error.
 func (f *TranscriptFiles) removeTranscript(conversationID string) (archived bool, err error) {
+	finishMutation := beginTranscriptMutation(f)
+	defer finishMutation()
+	f.commitMu.Lock()
+	defer f.commitMu.Unlock()
 	active, _, err := f.path(conversationID)
 	if err != nil {
 		return false, err
@@ -98,6 +119,7 @@ func (f *TranscriptFiles) removeTranscript(conversationID string) (archived bool
 		rmErr := os.Remove(candidate.path)
 		if rmErr == nil {
 			delete(f.open, conversationID)
+			delete(f.uncertain, conversationID)
 			return candidate.archived, nil
 		}
 		if !errors.Is(rmErr, os.ErrNotExist) {
@@ -105,20 +127,4 @@ func (f *TranscriptFiles) removeTranscript(conversationID string) (archived bool
 		}
 	}
 	return false, fmt.Errorf("conversation %s has no transcript file to delete", conversationID)
-}
-
-// archivedIDs lists the conversations in transcripts/archive/, at most limit.
-func (f *TranscriptFiles) archivedIDs(ctx context.Context, limit int) (ids []string, truncated bool, err error) {
-	view, err := f.archiveView()
-	if err != nil {
-		return nil, false, err
-	}
-	all, err := view.ConversationIDs(ctx)
-	if err != nil {
-		return nil, false, err
-	}
-	if len(all) > limit {
-		return all[:limit], true, nil
-	}
-	return all, false, nil
 }

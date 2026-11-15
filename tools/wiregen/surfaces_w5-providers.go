@@ -6,7 +6,7 @@ func init() {
 			Name: "providers",
 			Pkg:  seamPkg,
 			Roots: []string{
-				"ProviderTopology",
+				"ProviderTopology", "ProviderProbeOutcomeRequest", "ProviderProbeOutcomeReply",
 				"ProviderAccountUpdate", "ProviderAccountUpdateReply", "ProviderAccountSignIn", "ProviderAccountSignInReply",
 				"ProviderRouteEnrollment", "ProviderRouteEnrollmentReply", "ProviderEnrollment", "ProviderEnrollmentReply",
 				"ConnectionCancelRequest", "ConnectionCancelReply",
@@ -18,7 +18,7 @@ func init() {
 				"APIKeyConnectCommand", "APIKeyConnectReply", "CompatPresetsRequest", "CompatPresetsReply",
 			},
 			Schemas: []string{
-				"ProviderTopologySchema", "ProviderAccountUpdateSchema", "ProviderAccountSignInSchema", "ProviderRouteEnrollmentSchema",
+				"ProviderProbeOutcomeSchema", "ProviderTopologySchema", "ProviderAccountUpdateSchema", "ProviderAccountSignInSchema", "ProviderRouteEnrollmentSchema",
 				"ProviderModelsReadSchema", "ProviderModelsRefreshSchema", "SourceModelsSchema", "CredentialDiscoverySchema",
 				"CodexInstallSchema", "ClaudeCodeInstallSchema", "ClaudeCodeSignInSchema", "ClaudeCodeInstallCommandLine", "OnboardingAPIKeySchema", "CompatPresetsSchema",
 			},
@@ -27,7 +27,7 @@ func init() {
 		Surface{
 			Name:    "onboardingLocal",
 			Pkg:     seamPkg,
-			Roots:   []string{"LocalModelQuery", "LocalModelCommand", "LocalModelSnapshot"},
+			Roots:   []string{"LocalModelQuery", "LocalModelCommand", "LocalModelSnapshot", "LocalModelSetupJob", "LocalModelSetupJobsPage"},
 			Schemas: []string{"OnboardingLocalModelsSchema"},
 			Open:    []string{"OpaqueID"},
 		},

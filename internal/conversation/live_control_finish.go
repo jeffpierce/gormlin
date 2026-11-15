@@ -117,6 +117,12 @@ func mergeLiveControlResult(old, next seam.LiveControlResult) (seam.LiveControlR
 	if next.Reason != "" {
 		out.Reason = next.Reason
 	}
+	if next.Failure != nil {
+		out.Failure = next.Failure
+	}
+	if next.PriorFailure != nil {
+		out.PriorFailure = next.PriorFailure
+	}
 	if next.ReturnedTurnID != "" {
 		out.ReturnedTurnID = next.ReturnedTurnID
 	}

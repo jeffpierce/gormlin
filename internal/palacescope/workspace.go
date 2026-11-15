@@ -45,34 +45,11 @@ type workspaceScopeFile struct {
 // those roles. A captured personal identity database fills only personal.
 func ResolveWorkspaceBootstrap(ctx context.Context, root string, bootstrap seam.PalaceBootstrapService,
 	explicit seam.PalaceBootstrapRequest, explicitPersonal string) (WorkspaceBootstrapRoute, error) {
-	file, found, err := loadWorkspaceScope(root)
+	route, err := ResolveWorkspaceBootstrapUnresolved(root, explicit, explicitPersonal)
 	if err != nil {
-		return WorkspaceBootstrapRoute{Status: "workspace_file_invalid"}, err
+		return route, err
 	}
-	profile := file.Profile
-	if explicit.Profile != "" {
-		profile = explicit.Profile
-	}
-	var roles seam.PalaceBootstrapScope
-	if explicit.Profile == "" {
-		roles = file.scope()
-	}
-	roles = overlay(roles, explicit.Scope)
-	if profile == "" && roles.Personal == "" && explicitPersonal != "" {
-		roles.Personal = explicitPersonal
-	}
-
-	request := seam.PalaceBootstrapRequest{Profile: profile, Scope: nonemptyScope(roles),
-		SessionLimit: explicit.SessionLimit, ProjectLimit: explicit.ProjectLimit,
-		RecentLimit: explicit.RecentLimit, ContextLimit: explicit.ContextLimit}
-	route := WorkspaceBootstrapRoute{Request: request, ResolvedScope: roles,
-		PersonalDatabase: roles.Personal, Status: "no_workspace_route"}
-	if found {
-		route.Status = "workspace_route"
-	}
-	if explicit.Profile != "" {
-		route.Status = "explicit_profile"
-	}
+	request := route.Request
 	if !BootstrapRequestHasRoute(request) {
 		return route, nil
 	}
@@ -88,7 +65,9 @@ func ResolveWorkspaceBootstrap(ctx context.Context, root string, bootstrap seam.
 	resolved, err := resolver.ResolveBootstrapScope(ctx, request)
 	if err != nil {
 		route.Status = "workspace_route_invalid"
-		return WorkspaceBootstrapRoute{}, err
+		route.PersonalDatabase = ""
+		route.ResolvedScope = seam.PalaceBootstrapScope{}
+		return route, err
 	}
 	route.ResolvedScope = resolved
 	if request.Scope != nil {
@@ -126,31 +105,31 @@ func loadWorkspaceScope(root string) (workspaceScopeFile, bool, error) {
 		return workspaceScopeFile{}, false, nil
 	}
 	if err != nil {
-		return workspaceScopeFile{}, false, err
+		return workspaceScopeFile{}, false, workspaceError("open", err)
 	}
 	defer f.Close()
 	raw, err := io.ReadAll(io.LimitReader(f, maxWorkspaceScopeBytes+1))
 	if err != nil {
-		return workspaceScopeFile{}, true, err
+		return workspaceScopeFile{}, true, workspaceError("read", err)
 	}
 	if len(raw) > maxWorkspaceScopeBytes {
-		return workspaceScopeFile{}, true, errors.New("workspace .palace.toon exceeds 64 KiB")
+		return workspaceScopeFile{}, true, workspaceError("validate", errors.New("workspace .palace.toon exceeds 64 KiB"))
 	}
 	decoder := yaml.NewDecoder(strings.NewReader(string(raw)))
 	decoder.KnownFields(true)
 	var config workspaceScopeFile
 	if err := decoder.Decode(&config); err != nil {
-		return workspaceScopeFile{}, true, err
+		return workspaceScopeFile{}, true, workspaceError("parse", err)
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		if err == nil {
-			return workspaceScopeFile{}, true, errors.New("workspace .palace.toon contains multiple documents")
+			return workspaceScopeFile{}, true, workspaceError("validate", errors.New("workspace .palace.toon contains multiple documents"))
 		}
-		return workspaceScopeFile{}, true, err
+		return workspaceScopeFile{}, true, workspaceError("parse", err)
 	}
 	if strings.TrimSpace(config.Profile) != config.Profile {
-		return workspaceScopeFile{}, true, errors.New("workspace .palace.toon profile has surrounding whitespace")
+		return workspaceScopeFile{}, true, workspaceError("validate", errors.New("workspace .palace.toon profile has surrounding whitespace"))
 	}
 	return config, true, nil
 }

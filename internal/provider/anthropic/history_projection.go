@@ -11,7 +11,7 @@ type HistoryProjection struct {
 	InvalidPart   int
 	Unsupported   int
 	// BindingEnforced counts completed-turn thinking omitted because Anthropic
-	// enforces preserved thinking for this account and model (thinking_binding.go).
+	// enforces preserved thinking for this exact route generation and model (thinking_binding.go).
 	BindingEnforced int
 }
 
@@ -20,7 +20,7 @@ type HistoryProjection struct {
 // durable transcript is untouched; callers use this only on a detached request
 // projection. Current user input does not pass through this function.
 //
-// Once Anthropic has rejected this account and model's replayed thinking as
+// Once Anthropic has rejected this route generation and model's replayed thinking as
 // bound to a different conversation, completed-turn thinking is omitted too:
 // Gormlin's system prompt changes between turns, so those blocks are stale, and
 // removing that leading run is the vendor's documented way to keep the current
@@ -28,7 +28,7 @@ type HistoryProjection struct {
 func ProjectTranscriptHistory(turns []Turn, binding seam.BindingCoordinate) ([]Turn, HistoryProjection) {
 	projected := make([]Turn, 0, len(turns))
 	var stats HistoryProjection
-	enforced := rememberedBindingMode(string(binding.AccountID), binding.VendorModelID) != ""
+	enforced := rememberedBindingMode(binding) != ""
 	for _, turn := range turns {
 		if turn.Role != "assistant" {
 			projected = append(projected, turn)

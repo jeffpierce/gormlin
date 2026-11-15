@@ -21,6 +21,24 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		return seam.Accepted{}, failure
 	}
 	defer a.admissionWG.Done()
+	keepWorkSlot := false
+	var slotOwner *opState
+	if cmd.Origin != nil && cmd.Origin.Work != nil {
+		slotOwner = &opState{}
+		if !a.reserveWorkAdmissionSlot(slotOwner) {
+			a.logWith(operationID, traceID).Warn("message: work admission capacity held", "module", "message", "command_id", cmd.CommandID,
+				"limit", maxPendingWorkAdmissions, "effect", "this work has not entered admission and may be retried")
+			return seam.Accepted{}, conversationBusyError("Too many work admissions are being reconciled; retry when capacity is available.")
+		}
+		defer func() {
+			if !keepWorkSlot {
+				a.releaseWorkAdmissionSlot(slotOwner)
+			}
+		}()
+	}
+	if err := bindMessageOwners(ctx, operationID); err != nil {
+		return seam.Accepted{}, err
+	}
 	now := time.Now().UTC()
 	causalID := seam.NewOpaqueID()
 	if cmd.Origin != nil && cmd.Origin.Work != nil {
@@ -61,6 +79,19 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 			EmittedBy:          string(seam.ModuleMessage),
 		},
 	}
+	if revisionErr != nil {
+		typed := policyUnavailable(revisionErr)
+		return a.emitRejection(ctx, cmd, env, typed, sink, decide, log, "admission_config")
+	}
+	if settingsErr != nil {
+		typed := policyUnavailable(settingsErr)
+		return a.emitRejection(ctx, cmd, env, typed, sink, decide, log, "admission_config")
+	}
+	// Route-pool choice and runtime acquisition may have effects. Reserve the
+	// exact operation immediately before the first of those calls.
+	if err := markMessageReservation(ctx, operationID); err != nil {
+		return seam.Accepted{}, err
+	}
 
 	var binding seam.BindingCoordinate
 	var provider providerSnapshot
@@ -87,6 +118,9 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	}
 	if typedErr == nil && routeModel == nil {
 		typedErr = expectedBindingFailure(cmd.ExpectedBinding, binding, provider)
+	}
+	if typedErr == nil {
+		typedErr = expectedJobCredentialFailure(cmd.ExpectedCredentialReference, provider)
 	}
 	providerTransferred := false
 	defer func() {
@@ -149,7 +183,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 			}
 		}
 	}
-	permissionTier, tierErr := seam.ResolvePermissionTier(settings.ConversationPermissionTiers[string(cmd.ConversationID)], "", settings.DefaultPermissionTier, revision)
+	permissionTier, tierErr := seam.ResolveConfiguredPermissionTier(settings, cmd.ConversationID, cmd.StandingAgentID, revision)
 	if tierErr != nil && typedErr == nil {
 		typed := permissionTierFailure(tierErr)
 		typedErr = &typed
@@ -179,6 +213,11 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	cmd.SchemaVersion = seam.SchemaSendCommand
 	receiptID := seam.NewOpaqueID()
 	op := &opState{configRevision: revision, permissionTier: permissionTier, workspaceRoot: settings.WorkspaceRoot, workspaceSource: workspaceSelection.Source, workspaceRevision: workspaceSelection.Revision, standingAgentID: cmd.StandingAgentID, conversationID: cmd.ConversationID, operationID: operationID, traceID: traceID, commandID: cmd.CommandID, binding: binding, routeModel: routeModel, generalSettings: settings, acceptedAt: now}
+	if slotOwner != nil {
+		op.workAdmissionSlot = true
+		slotOwner.workAdmissionSlot = false
+		slotOwner = op
+	}
 	op.usageMetadata = provider.metadata
 	sink = &firstEventLogSink{down: sink, log: log, op: op}
 	op.requestSettings = seam.CloneModelRequestSettings(requestSettings)
@@ -217,64 +256,26 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		ReceiptID:                      receiptID,
 		Provenance:                     acceptedProvenance(cmd),
 	}
+	// Retain the exact owner before rethrowing an entered callback panic. The
+	// panic value itself is never logged or replaced with a synthetic refusal.
+	defer func() {
+		if value := recover(); value != nil {
+			if pending, ok := value.(retainedGUIPanic); ok {
+				if retained, _ := a.retainInboxStart(ctx, job, pending.accepted, pooled); retained != nil {
+					providerTransferred = true
+				}
+				panic(pending.value)
+			}
+			if pending, ok := value.(retainedWorkPanic); ok {
+				a.mu.Lock()
+				op.pendingWork = &pendingWorkAttempt{job: job, accepted: pending.accepted, pooled: pooled, owner: pending.owner}
+				a.mu.Unlock()
+				providerTransferred, keepWorkSlot = true, true
+				panic(pending.value)
+			}
+			panic(value)
+		}
+	}()
 	accepted, existing, admissionErr := a.admitCurrentHead(ctx, job, accepted, admit, log)
-	if admissionErr != nil {
-		a.releaseUndispatched(op)
-		typed := typedErrorFromJournal(admissionErr)
-		return a.emitRejection(ctx, cmd, env, typed, sink, decide, log, "journal")
-	}
-	if existing != nil {
-		a.releaseUndispatched(op)
-		logSendAcceptance(log, cmd, *existing, "same_command_replay")
-		return *existing, nil
-	}
-	a.captureGoalExecution(ctx, job, log)
-	job.policyAccepted = &accepted
-	cmd, env = job.cmd, accepted.Envelope
-	logAcceptedModelSettings(log, op)
-	a.announcePool(ctx, job, pooled, log)
-	if a.journal != nil {
-		a.mu.Lock()
-		op.journalAdmitted = true
-		a.mu.Unlock()
-	}
-	if job.nativeRefresh != nil {
-		log.Info("message: native tool refresh bound", "receipt", true, "refresh_command_id", job.nativeRefresh.CommandID, "refresh_receipt_id", job.nativeRefresh.ReceiptID, "source_session_id", job.nativeRefresh.SourceSessionID, "source_head", job.nativeRefresh.HeadID, "tool_catalog_digest", job.nativeRefresh.Snapshot.Tools.Digest, "tool_count", job.nativeRefresh.Snapshot.Tools.Count, "provider_effect", false)
-	}
-	a.logPalaceInstructions(job)
-	if a.journal != nil {
-		job.sink = newJournalSink(sink, a.journal, cmd, op)
-	}
-	a.mu.Lock()
-	depth := a.queuedCount
-	job.queuedAt = time.Now()
-	a.cmdQueue = append(a.cmdQueue, job)
-	a.queuedCount++
-	providerTransferred = true
-	select {
-	case a.cmdWake <- struct{}{}:
-	default:
-	}
-	a.mu.Unlock()
-	defer close(job.ready)
-
-	a.mu.Lock()
-	a.lastObserved = &seam.OperationSummary{
-		OperationID: operationID, TraceID: traceID, CommandID: cmd.CommandID,
-		Binding: &binding, StartedAt: now,
-	}
-	a.mu.Unlock()
-
-	log.Info("message: accepted", "model_binding_id", binding.ModelBindingID,
-		"account_id", binding.AccountID, "route_instance_id", binding.RouteInstanceID,
-		"vendor_model_id", binding.VendorModelID, "route_model_observation_id", routeModelObservationID(routeModel),
-		"decision_point", "route_selection", "queue_depth", depth+1, "bound", 0,
-		"config_revision", revision, "workspace_root", settings.WorkspaceRoot,
-		"workspace_source", workspaceSelection.Source, "workspace_revision", workspaceSelection.Revision)
-	logSendAcceptance(log, cmd, accepted, "admitted_to_dispatch_queue")
-
-	if err := job.sink.Accepted(accepted); err != nil {
-		return accepted, fmt.Errorf("message: emit accepted: %w", err)
-	}
-	return accepted, nil
+	return a.finishSendAdmission(ctx, job, accepted, existing, admissionErr, decide, pooled, log, &providerTransferred, &keepWorkSlot)
 }

@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -11,6 +12,10 @@ import (
 )
 
 const titleLimit = 80
+
+// All existing metadata read/modify/write paths share this owner. Creation of
+// a fresh, unpublished conversation has no competing metadata writer.
+var conversationMetadataMu sync.Mutex
 
 func firstInputTitle(input seam.Content) string {
 	var parts []string
@@ -51,13 +56,19 @@ func firstInputTitle(input seam.Content) string {
 
 func createRootWithTitleSource(ctx context.Context, agent seam.OpaqueID, title, source string) (seam.ConversationCoordinate, error) {
 	c := seam.ConversationCoordinate{ConversationID: seam.NewOpaqueID(), StandingAgentID: agent, HeadID: seam.NewOpaqueID()}
+	return createRootWithTitleSourceAt(ctx, c, title, source)
+}
+
+// createRootWithTitleSourceAt lets a composing owner reserve the minted
+// identity before the first transcript fact becomes visible.
+func createRootWithTitleSourceAt(ctx context.Context, c seam.ConversationCoordinate, title, source string) (seam.ConversationCoordinate, error) {
 	files, err := settledFiles()
 	if err != nil {
 		return c, err
 	}
 	id := string(c.ConversationID)
 	now := time.Now().UTC()
-	if err := files.AppendFact(ctx, id, factRoot, ConversationRoot{StandingAgentID: string(agent), CreatedAt: now}); err != nil {
+	if err := files.AppendFact(ctx, id, factRoot, ConversationRoot{StandingAgentID: string(c.StandingAgentID), CreatedAt: now, AdmissionCoverageVersion: 1}); err != nil {
 		return c, err
 	}
 	if err := files.AppendFact(ctx, id, factHead, makeHead(id, string(c.HeadID), 0, "", now)); err != nil {
@@ -84,6 +95,8 @@ func setPendingInputTitle(ctx context.Context, conversationID seam.OpaqueID, inp
 	if title == "" {
 		return false, nil
 	}
+	conversationMetadataMu.Lock()
+	defer conversationMetadataMu.Unlock()
 	meta, err := readConversationMeta(ctx, conversationID)
 	if err != nil || meta.TitleSource != "pending" {
 		return false, err
@@ -94,6 +107,8 @@ func setPendingInputTitle(ctx context.Context, conversationID seam.OpaqueID, inp
 }
 
 func setManualTitle(ctx context.Context, conversationID seam.OpaqueID, expectedRevision int64, title string) (bool, error) {
+	conversationMetadataMu.Lock()
+	defer conversationMetadataMu.Unlock()
 	meta, err := readConversationMeta(ctx, conversationID)
 	if err != nil {
 		return false, err

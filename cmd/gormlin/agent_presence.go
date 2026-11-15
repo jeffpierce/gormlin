@@ -81,10 +81,6 @@ func (r *agentPresenceRuntime) desired(ctx context.Context) (map[seam.OpaqueID]s
 		}
 		return nil, err
 	}
-	if observed.omittedRoutes > 0 {
-		r.log.Warn("agent.presence.assignment_limit", "effect", "routes_beyond_the_limit_are_not_assigned", "module", "shell",
-			"cause", "assignment_limit_reached", "requested", len(observed.routes)+len(observed.unavailable)+observed.omittedRoutes, "limit", 128)
-	}
 	r.reportAgentRefusals(observed)
 	desired := make(map[seam.OpaqueID]seam.StandingRoute, len(observed.definitions))
 	for _, definition := range observed.definitions {

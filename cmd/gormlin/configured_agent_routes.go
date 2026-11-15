@@ -23,7 +23,6 @@ type configuredAgentRoutes struct {
 	routes          map[seam.OpaqueID]seam.StandingRoute
 	unavailable     map[seam.OpaqueID]string
 	refusals        map[seam.OpaqueID]string
-	omittedRoutes   int
 }
 
 func readConfiguredAgentRoutes(ctx context.Context, configuration *config.Authority, store *conversation.Store, includeDisabled bool) (configuredAgentRoutes, error) {
@@ -57,14 +56,6 @@ func readConfiguredAgentRoutes(ctx context.Context, configuration *config.Author
 			resolvedIDs = append(resolvedIDs, definition.StandingAgentID)
 		}
 	}
-	omitted := 0
-	if len(resolvedIDs) > 128 {
-		if includeDisabled {
-			return configuredAgentRoutes{}, fmt.Errorf("configured agent route count %d exceeds 128", len(resolvedIDs))
-		}
-		omitted = len(resolvedIDs) - 128
-		resolvedIDs = resolvedIDs[:128]
-	}
 	catalogRevision, routes, unavailable, err := store.ReadAgentRoutes(ctx, resolvedIDs)
 	if err != nil {
 		return configuredAgentRoutes{}, err
@@ -77,5 +68,5 @@ func readConfiguredAgentRoutes(ctx context.Context, configuration *config.Author
 		return configuredAgentRoutes{}, errConfiguredAgentRoutesStale
 	}
 	return configuredAgentRoutes{configRevision: snapshot.Revision, catalogRevision: catalogRevision,
-		definitions: definitions, routes: routes, unavailable: unavailable, refusals: refusals, omittedRoutes: omitted}, nil
+		definitions: definitions, routes: routes, unavailable: unavailable, refusals: refusals}, nil
 }

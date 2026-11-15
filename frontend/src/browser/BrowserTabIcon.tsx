@@ -3,7 +3,7 @@ import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 
 /**
  * A tab's icon: the spinner while loading, else the page's own icon, else the
- * globe. The host fetches the icon itself and sends a data: image; the shell
+ * globe. The browser fetches the icon and sends a shell-local image reference; the shell
  * never requests a page-chosen address. An image that fails to decode is
  * recorded and the globe stays for it.
  */

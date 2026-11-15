@@ -20,16 +20,19 @@ type approvalVerdict struct {
 }
 
 type approvalParams struct {
-	Cwd       string          `json:"cwd"`
-	GrantRoot string          `json:"grantRoot"`
-	Changes   map[string]any  `json:"fileChanges"`
-	Perms     json.RawMessage `json:"permissions"`
+	Cwd       string                     `json:"cwd"`
+	GrantRoot string                     `json:"grantRoot"`
+	Changes   map[string]json.RawMessage `json:"fileChanges"`
+	Perms     json.RawMessage            `json:"permissions"`
 }
 
 type permissionsRequest struct {
 	FileSystem struct {
+		Read    []string `json:"read"`
+		Write   []string `json:"write"`
 		Entries []struct {
-			Path struct {
+			Access string `json:"access"`
+			Path   struct {
 				Type string `json:"type"`
 				Path string `json:"path"`
 			} `json:"path"`
@@ -61,19 +64,19 @@ func decideNativeApproval(tier seam.PermissionTier, workspace, method string, pa
 			return approvalVerdict{cause: "project tier runs commands only with cwd inside the conversation workspace"}
 		}
 	case appserver.ReqFileChangeApproval, appserver.ReqApplyPatchApproval:
-		paths := make([]string, 0, len(p.Changes)+1)
 		if p.GrantRoot != "" {
-			paths = append(paths, p.GrantRoot)
+			return nativeWorkspaceGrant(workspace, p.GrantRoot)
 		}
-		for path := range p.Changes {
-			paths = append(paths, path)
+		paths, err := nativeFileApprovalPaths(p)
+		if err != nil {
+			return approvalVerdict{cause: err.Error()}
 		}
 		if len(paths) == 0 {
 			return approvalVerdict{cause: "file change approval named no path to check against the workspace"}
 		}
 		for _, path := range paths {
-			if !withinWorkspace(workspace, path) {
-				return approvalVerdict{cause: "project tier writes only inside the conversation workspace"}
+			if v := nativeWorkspaceWrite(workspace, path); !v.grant {
+				return v
 			}
 		}
 	case appserver.ReqPermissionsApproval:
@@ -84,9 +87,21 @@ func decideNativeApproval(tier seam.PermissionTier, workspace, method string, pa
 		if req.Network.Enabled {
 			return approvalVerdict{cause: "project tier does not grant network access"}
 		}
+		// Both legacy write roots and entry grants can authorize descendants.
+		for _, path := range req.FileSystem.Write {
+			return nativeWorkspaceGrant(workspace, path)
+		}
+		for _, path := range req.FileSystem.Read {
+			if !withinWorkspace(workspace, path) {
+				return approvalVerdict{cause: "project tier grants filesystem access only to paths inside the conversation workspace"}
+			}
+		}
 		for _, entry := range req.FileSystem.Entries {
 			if entry.Path.Type != "path" || !withinWorkspace(workspace, entry.Path.Path) {
 				return approvalVerdict{cause: "project tier grants filesystem access only to paths inside the conversation workspace"}
+			}
+			if entry.Access != "read" {
+				return nativeWorkspaceGrant(workspace, entry.Path.Path)
 			}
 		}
 	}

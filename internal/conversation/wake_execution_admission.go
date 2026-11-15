@@ -16,6 +16,9 @@ func (s *Store) AdmitInboxWake(ctx context.Context, producer *WorkProducer, inpu
 	if err := producer.validFor(s); err != nil {
 		return wake, err
 	}
+	if input.InboxOrigin == "goal" {
+		return wake, admissionProtocol("goal_inbox_binding", "Goal continuation requires its goal binding.")
+	}
 	cmd, err := canonicalizeWakeCommand(input)
 	if err != nil {
 		return wake, err

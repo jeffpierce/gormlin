@@ -2,6 +2,8 @@ package container
 
 import (
 	"context"
+	"errors"
+	"sync"
 	"sync/atomic"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -24,41 +26,90 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	if !ok || process == nil {
 		return process, err
 	}
-	return &containerProcess{JobProcess: process, kill: kill, log: l.Manager}, err
+	uncertain := err != nil
+	if uncertain {
+		err = errors.Join(err, seam.ErrJobProcessExternalOutcomeUnknown)
+	}
+	return &containerProcess{JobProcess: process, kill: kill, log: l.Manager, launchUncertain: uncertain}, err
 }
 
 type containerProcess struct {
 	seam.JobProcess
-	kill   func(context.Context) error
-	log    *Manager
-	exited atomic.Bool
+	kill             func(context.Context) error
+	log              *Manager
+	exited           atomic.Bool
+	stopMu           sync.Mutex
+	stopErr          error
+	stopAccepted     bool
+	launchUncertain  bool
+	cleanupUncertain atomic.Bool
 }
 
 func (p *containerProcess) Terminate(ctx context.Context) error {
-	p.stop(ctx, "terminate")
-	return p.JobProcess.Terminate(ctx)
+	if !p.exited.Load() {
+		p.cleanupUncertain.Store(true)
+	}
+	return errors.Join(p.stop(ctx, "terminate"), p.JobProcess.Terminate(ctx))
 }
 
 func (p *containerProcess) Wait(ctx context.Context) (seam.JobProcessExit, error) {
 	exit, err := p.JobProcess.Wait(ctx)
-	if exit.RootExited {
+	// Output-drain errors do not erase a naturally observed root/group exit.
+	// A prior forced cleanup still retains its independent uncertainty.
+	if exit.RootExited && exit.GroupEmpty {
 		p.exited.Store(true)
+	}
+	if p.launchUncertain {
+		err = errors.Join(err, seam.ErrJobProcessExternalOutcomeUnknown)
 	}
 	return exit, err
 }
 
 func (p *containerProcess) Close() error {
 	if !p.exited.Load() {
-		p.stop(context.Background(), "close")
+		p.cleanupUncertain.Store(true)
 	}
-	return p.JobProcess.Close()
+	p.stopMu.Lock()
+	needsStop := !p.exited.Load() || p.stopErr != nil
+	p.stopMu.Unlock()
+	var err error
+	if needsStop {
+		err = p.stop(context.Background(), "close")
+	}
+	nativeErr := p.JobProcess.Close()
+	if p.launchUncertain || p.cleanupUncertain.Load() {
+		// A remote create request may outlive its CLI. Neither a dead CLI nor
+		// an earlier kill/not-found response establishes that request's outcome.
+		err = errors.Join(err, seam.ErrJobProcessExternalOutcomeUnknown)
+	}
+	return errors.Join(err, nativeErr)
 }
 
-func (p *containerProcess) stop(ctx context.Context, why string) {
-	if err := p.kill(ctx); err != nil {
-		p.log.log.WarnContext(ctx, "sandbox.container.kill failed", "module", "sandbox.container",
-			"reason", why, "cause", err.Error(), "effect", "container may keep running")
+func (p *containerProcess) ObserveCleanup(ctx context.Context) (seam.JobProcessExit, error) {
+	exit, err := seam.ObserveJobCleanup(ctx, p.JobProcess)
+	p.stopMu.Lock()
+	defer p.stopMu.Unlock()
+	if p.launchUncertain || p.cleanupUncertain.Load() {
+		err = errors.Join(err, seam.ErrJobProcessExternalOutcomeUnknown)
 	}
+	return exit, errors.Join(err, p.stopErr)
+}
+
+func (p *containerProcess) stop(ctx context.Context, why string) error {
+	p.stopMu.Lock()
+	defer p.stopMu.Unlock()
+	if p.stopAccepted {
+		return nil
+	}
+	p.stopErr = p.kill(ctx)
+	if p.stopErr == nil {
+		p.stopAccepted = true
+	}
+	if p.stopErr != nil {
+		p.log.log.WarnContext(ctx, "sandbox.container.kill failed", "module", "sandbox.container",
+			"reason", why, "cause", p.stopErr.Error(), "effect", "container may keep running; owner retained")
+	}
+	return p.stopErr
 }
 
 // claim returns the kill function registered for a spec Wrap produced.

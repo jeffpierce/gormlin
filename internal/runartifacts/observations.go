@@ -17,27 +17,22 @@ type pathObservation struct {
 
 // observeRunPaths reads only paths already named by retained run publications
 // or review manifests. It never enumerates a checkout.
-func (s *Store) observeRunPaths(ctx context.Context, endpoint seam.SurfaceEndpoint, run seam.OpaqueID) (map[string]pathObservation, error) {
-	run_, err := s.sources.ReadRun(ctx, run)
-	if err != nil {
-		return nil, err
-	}
-	owner := run_.Principal
+func (s *Store) observeRunPaths(ctx context.Context, run seam.OpaqueID, owner string, catalog *catalogSnapshot) map[string]pathObservation {
 	paths := map[string]pathIdentity{}
-	published, err := s.publishedPaths(ctx, run)
-	if err != nil {
-		return nil, err
-	}
-	for _, v := range published {
-		paths[canonicalLocationID(v.Repository, "workspace", v.Path)+"\x00"+v.Path] = pathIdentity{v.Repository, v.Path}
-	}
-	proposals, err := s.sources.ReviewProposals(ctx, owner, run)
-	if err != nil {
-		return nil, err
-	}
-	for _, proposal := range proposals {
-		addProposalPaths(paths, proposal.SnapshotJSON)
-	}
+	s.readSource(run, "publications", catalog, func() error {
+		published, err := s.publishedPaths(ctx, run)
+		for _, v := range published {
+			paths[canonicalLocationID(v.Repository, "workspace", v.Path)+"\x00"+v.Path] = pathIdentity{v.Repository, v.Path}
+		}
+		return err
+	})
+	s.readSource(run, "review", catalog, func() error {
+		proposals, err := s.sources.ReviewProposals(ctx, owner, run)
+		for _, proposal := range proposals {
+			addProposalPaths(paths, proposal.SnapshotJSON)
+		}
+		return err
+	})
 	out := make(map[string]pathObservation, len(paths))
 	for key, item := range paths {
 		changed, observeErr := explicitGitChange(ctx, item.repository, item.path)
@@ -56,7 +51,7 @@ func (s *Store) observeRunPaths(ctx context.Context, endpoint seam.SurfaceEndpoi
 		}
 		out[key] = observation
 	}
-	return out, nil
+	return out
 }
 
 type pathIdentity struct{ repository, path string }

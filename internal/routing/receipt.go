@@ -17,6 +17,7 @@ import (
 func LogChoice(ctx context.Context, log *slog.Logger, decisionPoint string, pool Pool, d Decision, v Verdict, state DecisionState, revision string) {
 	m := pool.Members[d.Chosen].Route
 	attrs := []any{"receipt", true, "decision_point", decisionPoint, "pool_id", pool.ID, "pool", pool.Name,
+		"decision_endpoint", v.Endpoint, "decision_config_revision", v.ConfigRevision,
 		"decider", DeciderName, "decision_model", v.Model, "model_digest", v.Digest, "question_version", QuestionVersion,
 		"level", d.Level, "gate", v.Gate, "work_p", round3(v.WorkP),
 		"p0", round3(v.P[0]), "p1", round3(v.P[1]), "p2", round3(v.P[2]), "p3", round3(v.P[3]),

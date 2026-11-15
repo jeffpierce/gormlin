@@ -32,12 +32,13 @@ type ReadHostSnapshot struct {
 }
 
 type TargetReadback struct {
-	Context    seam.BrowserReadContext `json:"execution_context"`
-	URL        string                  `json:"url"`
-	Title      string                  `json:"title"`
-	Value      string                  `json:"value"`
-	ObservedAt string                  `json:"observed_at"`
-	Truncated  bool                    `json:"truncated"`
+	Context       seam.BrowserReadContext `json:"execution_context"`
+	URL           string                  `json:"url"`
+	Title         string                  `json:"title"`
+	Value         string                  `json:"value"`
+	ValueWithheld string                  `json:"value_withheld,omitempty"`
+	ObservedAt    string                  `json:"observed_at"`
+	Truncated     bool                    `json:"truncated"`
 }
 
 func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.ToolResult, error) {
@@ -129,6 +130,13 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 }
 
 func (f *Family) readInputValue(ctx context.Context, target Target, selector string, result *actionResult) {
+	result.Readback = nil
+	result.ReadbackWithheldReason = ""
+	result.ReadbackErrorCode = ""
+	result.ReadbackContext = nil
+	result.ReadbackObservedAt = ""
+	result.ReadbackURL, result.ReadbackTitle = "", ""
+	result.ReadbackTruncated = nil
 	qualified, ok := f.DOM.(QualifiedDOM)
 	if !ok {
 		result.ReadbackStatus, result.ReadbackErrorCode = "unavailable", "unavailable"
@@ -142,15 +150,25 @@ func (f *Family) readInputValue(ctx context.Context, target Target, selector str
 	} else if !readback.Context.Valid() || readback.Context != target.Context || readback.ObservedAt == "" {
 		result.ReadbackStatus, result.ReadbackErrorCode = "failed", "invalid_context_reply"
 	} else {
-		result.ReadbackStatus = "observed"
-		result.Readback = &readback.Value
 		result.ReadbackContext = &readback.Context
 		result.ReadbackObservedAt = readback.ObservedAt
-		result.ReadbackTruncated = &readback.Truncated
 		result.ReadbackURL, result.ReadbackTitle = readback.URL, readback.Title
+		if readback.ValueWithheld != "" {
+			// Treat withholding as a separate observation, even if a malformed
+			// adapter also supplied a value. Never let that value reach JSONResult.
+			readback.Value = ""
+			readback.Truncated = false
+			result.ReadbackStatus = "withheld"
+			result.ReadbackWithheldReason = dom.NormalizeTargetValueWithheldReason(readback.ValueWithheld)
+		} else {
+			result.ReadbackStatus = "observed"
+			result.Readback = &readback.Value
+			result.ReadbackTruncated = &readback.Truncated
+		}
 	}
 	slog.InfoContext(ctx, "browser input readback observed", "module", FamilyModule,
 		"readback_status", result.ReadbackStatus, "read_error_code", result.ReadbackErrorCode,
+		"readback_withheld_reason", result.ReadbackWithheldReason,
 		"context_id", target.Context.ContextID, "renderer_id", target.Context.RendererID)
 }
 

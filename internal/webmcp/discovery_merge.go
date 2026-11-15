@@ -3,7 +3,6 @@ package webmcp
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -86,7 +85,7 @@ func (w *indexWriter) merge(ctx context.Context, site *pendingSite) (id int64, b
 			old = nil
 		}
 	}
-	doc := mergeSite(old, site.origin, site.path, site.tools, time.Now())
+	doc := mergePendingSite(old, site)
 	content, dropped, err := frameDoc(doc)
 	if err != nil {
 		return 0, 0, "", fail(seam.CodeWebMCPIndexUnavailable, seam.WebMCPCausePalaceUnavailable, "the site document could not be built: "+err.Error())

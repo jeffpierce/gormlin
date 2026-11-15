@@ -68,6 +68,9 @@ func (d *ToastDelivery) Close() {
 	case <-d.done:
 	case <-time.After(2 * time.Second):
 	}
+	if closer, ok := d.sender.(interface{ Close() }); ok {
+		closer.Close()
+	}
 }
 func (d *ToastDelivery) loop(ctx context.Context) {
 	defer close(d.done)
@@ -150,19 +153,26 @@ func (d *ToastDelivery) deliver(ctx context.Context) {
 		}
 		title, body := toastText(event)
 		notice := ToastNotice{Title: title, Body: body, Event: event}
+		if d.store.homes != nil && d.store.homes.Files != nil {
+			notice.ProfileRoot = d.store.homes.Files.Root()
+		}
+		if len(notice.LaunchArgument()) > maxToastLaunchBytes {
+			d.log.Error("alerts toast identity exceeds platform bound", "module", "alerts", "event_id", event.ID, "effect", "toast_not_sent_in_app_alert_retained")
+			continue
+		}
 		sendErr := d.sender.Send(ctx, notice)
 		if sendErr != nil {
 			_ = d.store.RecordDelivery(ctx, event, seam.AlertOSToast, "failed", sendErr.Error())
 			d.log.Warn("alerts toast failed", "effect", "this toast was not shown; in-app alert still shows", "event_id", event.ID, "event_kind", event.EventKind,
-				"toast_tag", ToastTag(event.ID), "error_type", "native_sink", "error", sendErr.Error())
+				"toast_tag", notice.Tag(), "error_type", "native_sink", "error", sendErr.Error())
 			continue
 		}
 		// The receipt names the identity the toast actually carries, so a later
 		// activation can be matched against what was delivered.
 		d.log.Debug("alerts toast delivered", "module", "alerts", "receipt", true,
 			"event_id", event.ID, "event_kind", event.EventKind, "hold_id", event.HoldID,
-			"hold_generation", event.HoldGeneration, "toast_tag", ToastTag(event.ID),
-			"toast_group", ToastGroup, "activation_identity_bytes", len(ToastLaunchArgument(event)),
+			"hold_generation", event.HoldGeneration, "toast_tag", notice.Tag(),
+			"toast_group", ToastGroup, "activation_identity_bytes", len(notice.LaunchArgument()),
 			"activation_receiver", toastActivationReceiver(d.sender))
 		if recordErr := d.store.RecordDelivery(ctx, event, seam.AlertOSToast, "delivered", ""); recordErr != nil {
 			d.log.Warn("alerts toast receipt failed", "event_id", event.ID, "error", recordErr.Error())

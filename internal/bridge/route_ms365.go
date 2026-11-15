@@ -28,15 +28,22 @@ func (r *Router) routeForMS365(schema string) routeHandler {
 	return nil
 }
 
-// routeMS365 serves the Teams MCP preset. Sign-in returns at once (the browser
-// step runs in the host), so the diagnostic-lane bound only covers install,
-// verify and sign-out.
+// routeMS365 retains long-running work under lane lifetime ownership without
+// occupying a FIFO drainer. Status also waits on the manager's operation lock,
+// so it must not block unrelated diagnostics while configure installs.
 func (r *Router) routeMS365(env Envelope, deps Deps, log *slog.Logger) {
+	lane := seam.LaneDiagnostic
+	if env.Kind == KindCommand && env.SchemaVersion == SchemaMS365Action {
+		lane = seam.LaneCommand
+	} else if env.Kind != KindQuery || env.SchemaVersion != SchemaMS365Status {
+		r.replyError(env, seam.CodeProtocolUnqualified, "Microsoft 365 actions require commands; status requires a query.", log)
+		return
+	}
 	if deps.MS365 == nil || deps.Lanes == nil {
 		r.replyErrorCause(env, seam.CodeRouteUnavailable, "The Teams MCP preset is unavailable.", seam.RefusalCapabilityNotWired, log)
 		return
 	}
-	ok, rejection := deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRecoveryRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 6*time.Minute)
 		defer cancel()
 		var (

@@ -63,7 +63,7 @@ func (r *Router) routeImageImport(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyError(env, seam.CodeProtocolUnqualified, "Image import owner could not be encoded.", log)
 		return
 	}
-	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		// An expired surface may still abort its own transient bytes. It may

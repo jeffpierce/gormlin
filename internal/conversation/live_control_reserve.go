@@ -27,6 +27,14 @@ func (s *Store) Reserve(ctx context.Context, actor seam.LiveControlActor, comman
 	if command.State != seam.LiveControlIntentRecorded {
 		return out, admissionConflict("live_control_state", "The live-control command is not reservable.")
 	}
+	if command.Action == seam.LiveControlStop && !seam.SameLiveStopOwner(command.Target, expected) {
+		f.mu.Lock()
+		if rec := f.live[commandID]; rec != nil && rec.cmd.State == seam.LiveControlIntentRecorded {
+			_ = s.refuseLiveLocked(rec, "live_control_stop_owner")
+		}
+		f.mu.Unlock()
+		return out, admissionConflict("live_control_stop_owner", "The current worker does not match the accepted Stop operation.")
+	}
 	if _, err = s.qualifyLiveControlTarget(ctx, expected); err != nil {
 		return out, err
 	}

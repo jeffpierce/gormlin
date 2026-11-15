@@ -6,7 +6,9 @@ import (
 )
 
 // LiveControlAction is the small operator vocabulary. The provider adapter
-// owns delivery; this seam owns durable intent, fencing, and receipts.
+// owns delivery; this seam owns process-local intent, fencing and effect
+// observations. Commands and history end with the process; no restart or replay
+// guarantee is provided.
 type LiveControlAction string
 
 const (
@@ -123,11 +125,20 @@ type LiveControlResult struct {
 	TerminalObserved           bool                 `json:"terminal_observed"`
 	TerminalStatus             string               `json:"terminal_status,omitempty"`
 	Reason                     string               `json:"reason,omitempty"`
+	Failure                    *LiveControlFailure  `json:"failure,omitempty"`
+	PriorFailure               *LiveControlFailure  `json:"prior_failure,omitempty"`
 	ReturnedTurnID             string               `json:"returned_turn_id,omitempty"`
 	ObservedProvider           ProviderLiveState    `json:"observed_provider"`
 	FinishedAt                 time.Time            `json:"finished_at,omitzero"`
 	Target                     LiveControlTarget    `json:"target"`
 	NoEffect                   bool                 `json:"no_effect"`
+}
+
+// LiveControlFailure retains a bounded diagnostic without provider payloads.
+type LiveControlFailure struct {
+	Source  string `json:"source"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 // LiveControlHistoryQuery reads retained commands after the live owner is gone.
@@ -154,8 +165,10 @@ type LiveControlReceipt struct {
 	FinishedAt  time.Time         `json:"finished_at,omitzero"`
 }
 
-// LiveControlStore is the durable MessageAuthority port. Implementations must
-// keep locks short and must never hold one over provider delivery.
+// LiveControlStore is the process-local MessageAuthority control port. Its
+// history does not survive process exit. Job, transcript and usage persistence
+// belongs to their separate stores under the four-homes storage ruling.
+// Keep locks short and never hold one over provider delivery.
 type LiveControlStore interface {
 	Qualify(context.Context, LiveControlActor, LiveControlTarget) (LiveControlTarget, error)
 	Begin(context.Context, LiveControlBegin) (LiveControlCommand, error)

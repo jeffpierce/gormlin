@@ -17,13 +17,16 @@ func (s *Store) completeRolloverSuccessor(ctx context.Context, files *Transcript
 	if succ == nil {
 		return nil, fmt.Errorf("rollover %s has no successor", fact.View.CommandID)
 	}
+	if err := validateRolloverSuccessorSetup(ctx, files, fact); err != nil {
+		return nil, err
+	}
 	id, at := string(succ.ConversationID), fact.View.UpdatedAt
 	var done []string
 	var root ConversationRoot
 	if found, err := files.ReadFact(ctx, id, factRoot, &root); err != nil {
 		return done, err
 	} else if !found {
-		if err = files.AppendFact(ctx, id, factRoot, ConversationRoot{StandingAgentID: string(succ.StandingAgentID), CreatedAt: at}); err != nil {
+		if err = files.AppendFact(ctx, id, factRoot, ConversationRoot{StandingAgentID: string(succ.StandingAgentID), CreatedAt: at, AdmissionCoverageVersion: 1}); err != nil {
 			return done, err
 		}
 		done = append(done, "root")
@@ -57,7 +60,7 @@ func (s *Store) completeRolloverSuccessor(ctx context.Context, files *Transcript
 	if _, found, err := loadConversationChoice(ctx, succ.ConversationID); err != nil {
 		return done, err
 	} else if !found {
-		if copied, err := copyModelChoice(ctx, fact.View.Predecessor.ConversationID, succ.ConversationID); err != nil {
+		if copied, err := copyRolloverModelChoice(ctx, files, fact.View.Predecessor.ConversationID, succ.ConversationID); err != nil {
 			return done, err
 		} else if copied != nil {
 			done = append(done, "model_choice")
@@ -83,18 +86,19 @@ func (s *Store) completeRolloverSuccessor(ctx context.Context, files *Transcript
 // settleRolloverSuccessor is the boot half: a committed rollover whose
 // successor was not finished (the host stopped between the rollover fact and
 // the successor's own facts) is finished here and the repair is a receipt.
-func (s *Store) settleRolloverSuccessor(ctx context.Context, files *TranscriptFiles, fact rolloverFact) {
+func (s *Store) settleRolloverSuccessor(ctx context.Context, files *TranscriptFiles, fact rolloverFact) error {
 	if fact.Title == "" {
-		return // written after the successor's own facts, so the successor is complete
+		return nil // written after the successor's own facts, so the successor is complete
 	}
 	done, err := s.completeRolloverSuccessor(ctx, files, fact)
 	if err != nil {
 		s.log.Error("conversation.context_rollover.successor_settle_failed", "module", "conversation", "command_id", fact.View.CommandID,
 			"successor_conversation_id", fact.View.Successor.ConversationID, "steps_written", strings.Join(done, ","), "cause", err.Error())
-		return
+		return fmt.Errorf("settle rollover successor %s: %w", fact.View.Successor.ConversationID, err)
 	}
 	if len(done) > 0 {
 		s.log.Info("conversation.context_rollover.successor_settled", "receipt", true, "module", "conversation", "command_id", fact.View.CommandID,
 			"successor_conversation_id", fact.View.Successor.ConversationID, "steps_written", strings.Join(done, ","))
 	}
+	return nil
 }

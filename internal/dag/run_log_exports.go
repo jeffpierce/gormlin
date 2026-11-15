@@ -2,53 +2,152 @@ package dag
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// maxLogExportRecords bounds the export receipts kept in one run's job body,
-// which is rewritten whole on every change. The oldest receipt goes first.
-const maxLogExportRecords = 50
+const logExportPageSize = 100
 
-// keepLogExport records a published transition log in the run's own job
-// body, so the run's artifact list and its Jobs panel can show it after the
-// export call has returned and after a restart.
-func (s *Store) keepLogExport(receipt seam.DAGLogExportReceipt) error {
-	dropped, kept := 0, 0
-	err := s.mutate(receipt.RunID, func(r *runDoc) error {
-		r.LogExports = append(r.LogExports, receipt)
-		if n := len(r.LogExports); n > maxLogExportRecords {
-			dropped = n - maxLogExportRecords
-			r.LogExports = append([]seam.DAGLogExportReceipt(nil), r.LogExports[dropped:]...)
+// Legacy bodies at the former cutoff may already have lost older receipts.
+// The retained prefix is still usable, but completeness cannot be established.
+var ErrLegacyLogExportsUnverified = errors.New("older transition-log exports may have been omitted by the previous retention limit")
+
+// logExportPage reads a captured legacy prefix followed by the sidecar.
+// Append-only byte offsets remain stable across separately read pages.
+func (s *Store) logExportPage(r *runDoc, cursor string, limit int, cutoff int64) ([]seam.DAGLogExportReceipt, string, error) {
+	legacy, offset := 0, int64(0)
+	if cursor != "" {
+		parts := strings.Split(cursor, ":")
+		if len(parts) != 2 {
+			return nil, "", fmt.Errorf("invalid log export cursor")
 		}
-		kept = len(r.LogExports)
-		return nil
+		var err error
+		legacy, err = strconv.Atoi(parts[0])
+		if err != nil {
+			return nil, "", fmt.Errorf("invalid log export cursor")
+		}
+		offset, err = strconv.ParseInt(parts[1], 10, 64)
+		if err != nil {
+			return nil, "", fmt.Errorf("invalid log export cursor")
+		}
+	}
+	if legacy < 0 || legacy > len(r.LogExports) || offset < 0 || (legacy < len(r.LogExports) && offset != 0) {
+		return nil, "", fmt.Errorf("invalid log export cursor")
+	}
+	end := min(legacy+limit, len(r.LogExports))
+	rows := append([]seam.DAGLogExportReceipt(nil), r.LogExports[legacy:end]...)
+	legacy = end
+	if len(rows) == limit && legacy < len(r.LogExports) {
+		return rows, fmt.Sprintf("%d:0", legacy), nil
+	}
+	var nextOffset int64
+	var more bool
+	err := s.withLogExportIndex(r.RunID, func(path string) error {
+		// Even when the legacy page is full, inspect one index record so the
+		// continuation does not claim there are no further exports.
+		capacity := limit - len(rows)
+		probe := capacity
+		if probe == 0 {
+			probe = 1
+		}
+		page, next, hasMore, readErr := readLogExportPage(path, r.RunID, offset, cutoff, probe, r.LogExportIndex)
+		if capacity == 0 {
+			if readErr != nil {
+				return readErr
+			}
+			more = len(page) > 0
+			nextOffset = offset
+			return nil
+		}
+		rows = append(rows, page...)
+		nextOffset, more = next, hasMore
+		return readErr
 	})
 	if err != nil {
-		return err
+		return rows, "", err
 	}
-	s.log.Debug("dag.run.log_export_kept", "module", "dag", "run_id", receipt.RunID, "receipt_id", receipt.ReceiptID,
-		"run_revision", receipt.RunRevision, "digest", receipt.Digest, "kept", kept, "dropped_oldest", dropped)
-	return nil
+	if more {
+		return rows, fmt.Sprintf("%d:%d", legacy, nextOffset), nil
+	}
+	return rows, "", nil
 }
 
-// RunLogExports returns the transition-log export receipts kept with the run,
-// oldest first.
-func (s *Store) RunLogExports(_ context.Context, runID seam.OpaqueID) ([]seam.DAGLogExportReceipt, error) {
-	var out []seam.DAGLogExportReceipt
+// RunLogExportsPage exposes bounded, oldest-first pages. The cursor is opaque
+// and is valid while the run retains the same legacy receipt prefix. The
+// final page can contain rows and ErrLegacyLogExportsUnverified together.
+func (s *Store) RunLogExportsPage(_ context.Context, runID seam.OpaqueID, cursor string, limit int) ([]seam.DAGLogExportReceipt, string, error) {
+	if limit < 1 || limit > logExportPageSize {
+		return nil, "", fmt.Errorf("log export page size must be 1..%d", logExportPageSize)
+	}
+	var rows []seam.DAGLogExportReceipt
+	var next string
 	err := s.read(runID, func(r *runDoc) error {
-		out = append(out, r.LogExports...)
-		return nil
+		var err error
+		rows, next, err = s.logExportPage(r, cursor, limit, -1)
+		if err == nil && next == "" && len(r.LogExports) >= 50 {
+			return ErrLegacyLogExportsUnverified
+		}
+		return err
 	})
-	return out, err
+	return rows, next, err
 }
 
-// latestLogExport is the newest kept export receipt, or nil when the run has
-// never had its transition log published.
-func latestLogExport(r *runDoc) *seam.DAGLogExportReceipt {
-	if len(r.LogExports) == 0 {
+// RunLogExports returns one consistent traversal for existing catalog readers.
+func (s *Store) RunLogExports(_ context.Context, runID seam.OpaqueID) ([]seam.DAGLogExportReceipt, error) {
+	var captured runDoc
+	if err := s.read(runID, func(r *runDoc) error {
+		captured.RunID, captured.LogExportIndex = r.RunID, r.LogExportIndex
+		captured.LogExports = append([]seam.DAGLogExportReceipt(nil), r.LogExports...)
 		return nil
+	}); err != nil {
+		return nil, err
 	}
-	latest := r.LogExports[len(r.LogExports)-1]
-	return &latest
+	var end int64
+	if err := s.withLogExportIndex(runID, func(path string) error {
+		var err error
+		end, err = logExportIndexEnd(path, captured.LogExportIndex)
+		return err
+	}); err != nil {
+		return captured.LogExports, err
+	}
+	var out []seam.DAGLogExportReceipt
+	cursor := ""
+	for {
+		rows, next, err := s.logExportPage(&captured, cursor, logExportPageSize, end)
+		out = append(out, rows...)
+		if err != nil {
+			return out, err
+		}
+		if next == "" {
+			if len(captured.LogExports) >= 50 {
+				return out, ErrLegacyLogExportsUnverified
+			}
+			return out, nil
+		}
+		if next == cursor {
+			return out, fmt.Errorf("log export cursor did not advance")
+		}
+		cursor = next
+	}
+}
+
+func (s *Store) latestLogExport(r *runDoc) (*seam.DAGLogExportReceipt, error) {
+	var latest *seam.DAGLogExportReceipt
+	err := s.withLogExportIndex(r.RunID, func(path string) error {
+		var err error
+		latest, err = readLatestLogExport(path, r.RunID, r.LogExportIndex)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if latest == nil && len(r.LogExports) > 0 {
+		value := r.LogExports[len(r.LogExports)-1]
+		latest = &value
+	}
+	return latest, nil
 }

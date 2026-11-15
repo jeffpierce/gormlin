@@ -11,6 +11,14 @@ func (s *Store) BindInboxAttempt(_ context.Context, ids []seam.OpaqueID, operati
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, id := range ids {
+		if r := f.inbox[id]; r != nil && r.start != nil {
+			return inboxStartPending()
+		}
+		if r := f.inbox[id]; r != nil && r.claim != nil {
+			return inboxClaimStatus(r.claim)
+		}
+	}
+	for _, id := range ids {
 		if r := f.inbox[id]; r != nil && r.item.OperationID == operationID && r.item.State == "preparing" {
 			r.attempt = attemptID
 		}
@@ -22,12 +30,22 @@ func (s *Store) BindInboxAttempt(_ context.Context, ids []seam.OpaqueID, operati
 // observation decides whether another process is still running. A possible
 // provider handoff is never silently replayed.
 func (s *Store) RecoverInbox(ctx context.Context, conversationID seam.OpaqueID, live []seam.OpaqueID) error {
+	ctx, flush := stateNotificationScope(ctx)
+	defer flush()
 	type reservation struct {
 		id, operation, attempt seam.OpaqueID
 		cause                  string
 	}
 	f := s.flight()
 	f.mu.Lock()
+	if f.inboxStartHolds[conversationID] != nil {
+		f.mu.Unlock()
+		return inboxStartPending()
+	}
+	if err := s.recoverInboxClaimsLocked(ctx, f, conversationID); err != nil {
+		f.mu.Unlock()
+		return err
+	}
 	var pending []reservation
 	for _, r := range f.inbox {
 		if r.item.ConversationID == conversationID && r.item.State == "preparing" {

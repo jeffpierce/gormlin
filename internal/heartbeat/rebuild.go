@@ -16,17 +16,25 @@ const RestartHoldReason = "process_restart_before_run"
 // with the schedule (last occurrence, due sequence, wake origin, hold reason,
 // resolution), so reads of it and the hold it left survive a restart. An
 // occurrence that was unresolved is marked held and interrupted with
-// RestartHoldReason; the schedule shows that reason too. Coordinates and prompt
-// are the schedule's own, since the claim-time copy was not saved.
-func (s *Store) rebuildLast(saved *seam.HeartbeatSchedule) (rebuilt, interrupted bool) {
+// RestartHoldReason; the schedule shows that reason too. Historical fields
+// remain empty for legacy settings without a claim snapshot.
+func (s *Store) rebuildLast(saved *seam.HeartbeatSchedule) (bool, bool) {
+	return s.rebuildLastSnapshot(saved, claimSnapshot{})
+}
+
+func (s *Store) rebuildLastSnapshot(saved *seam.HeartbeatSchedule, claim claimSnapshot) (rebuilt, interrupted bool) {
 	if saved.LastOccurrenceID == "" {
 		return false, false
 	}
 	o := seam.HeartbeatOccurrence{SchemaVersion: seam.HeartbeatOccurrenceSchema, OccurrenceID: saved.LastOccurrenceID, PrincipalID: saved.PrincipalID,
-		ScheduleID: saved.ScheduleID, ScheduleRevision: saved.Revision, DueSequence: saved.LastDueSequence, Destination: saved.Destination,
-		Binding: saved.Binding, RouteModel: saved.RouteModel, ExpectedConfigRevision: saved.ExpectedConfigRevision, Prompt: saved.Prompt,
+		ScheduleID: saved.ScheduleID, DueSequence: saved.LastDueSequence,
 		WakeOriginID: saved.LastWakeOriginID, EnrollmentSequence: saved.LastEnrollmentSequence, HoldReason: saved.LastHoldReason,
-		CreatedAt: saved.UpdatedAt, UpdatedAt: saved.UpdatedAt}
+		UpdatedAt: saved.UpdatedAt}
+	if s.rebuilt == nil {
+		s.rebuilt = make(map[string]bool)
+	}
+	s.rebuilt[string(o.OccurrenceID)] = claim.OccurrenceID != ""
+	claim.apply(&o)
 	switch {
 	case saved.LastResolution != "":
 		o.Resolution, o.ResolutionRevision = saved.LastResolution, 1

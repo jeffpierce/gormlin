@@ -1,7 +1,6 @@
 package main
 
 import (
-	"strings"
 	"time"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
@@ -63,6 +62,7 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 			b.observation.NativeBrowserID = int(ev.NativeBrowserID)
 		}
 		tab.NativeBrowserID = int(ev.NativeBrowserID)
+		tab.Key = ev.Key
 		b.mu.Unlock()
 		b.postState()
 	case cef.EventAddress:
@@ -70,24 +70,17 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		b.forgetFaviconOnOriginChangeLocked(tab, ev.Address)
 		tab.URL = ev.Address
 		tab.noteAddressReplayable(ev.Address, ev.PostReached)
-		if tab.untouchedHome && strings.TrimSuffix(ev.Address, "/") != strings.TrimSuffix(localBrowserHomeURL, "/") {
-			tab.untouchedHome = false // the replacement Home was used
-		}
+		observeFinalHomeAddressLocked(tab, ev.Address)
 		tab.LoadError, tab.loadErrorCode = "", 0
 		if ev.Handle == b.activeHandle {
 			b.url = ev.Address
 			b.stateError = ""
 		}
 		historyReason, historyEntryID, historyRequestID := "", "", uint64(0)
-		if ev.Handle == b.activeHandle {
-			historyReason, historyEntryID, historyRequestID = b.recordHistoryAddressLocked(tab, ev.Address)
-		}
-		markURL, markEpoch, readMark := b.claimBookmarkReadLocked(tab)
+		historyReason, historyEntryID, historyRequestID = b.recordHistoryAddressLocked(tab, ev.Address)
+		b.startTabZoomReadLocked(tab, "navigation_commit")
+		b.startTabBookmarkReadLocked(tab, "navigation_commit")
 		b.mu.Unlock()
-		go b.refreshTabZoom(ev.Handle, "navigation_commit")
-		if readMark {
-			go b.readTabBookmark(ev.Handle, markURL, markEpoch, "navigation_commit")
-		}
 		if historyReason != "" {
 			b.log.Info("browser history address observed", "module", string(seam.ModuleBrowser),
 				"receipt", true, "reason", historyReason, "entry_id", historyEntryID,
@@ -96,6 +89,9 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		b.postState()
 	case cef.EventLoadStart:
 		b.mu.Lock()
+		b.cancelFaviconReadLocked(tab)
+		tab.faviconSource = ""
+		tab.FaviconURL = cef.ReplaceFaviconAsset(tab.FaviconURL, nil)
 		tab.LoadError, tab.loadErrorCode = "", 0
 		if ev.Handle == b.activeHandle {
 			b.stateError = ""
@@ -105,6 +101,7 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		b.postState()
 	case cef.EventLoadingState:
 		b.mu.Lock()
+		tab.navCanGoBack, tab.navCanGoForward = ev.LoadingState.CanGoBack, ev.LoadingState.CanGoForward
 		if ev.Handle == b.activeHandle {
 			b.loading = ev.LoadingState.Loading
 		}
@@ -117,8 +114,8 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		b.postState()
 	case cef.EventLoadEnd:
 		b.mu.Lock()
+		b.startTabZoomReadLocked(tab, "load_end")
 		b.mu.Unlock()
-		go b.refreshTabZoom(ev.Handle, "load_end")
 		b.postState()
 	case cef.EventLoadError:
 		b.mu.Lock()
@@ -134,7 +131,7 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		b.postState()
 	}
 	if ev.Kind == cef.EventAddress || ev.Kind == cef.EventTitle || ev.Kind == cef.EventLoadError {
-		b.saveLibrary()
+		b.queueLibraryEventSave()
 	}
 	he := browsertools.HostEvent{Kind: hostEventKind(ev.Kind)}
 	switch ev.Kind {
@@ -159,6 +156,8 @@ func (b *browserWiring) postState() {
 	if b.browserWindowRetiring() { // a quit asking the pages still shows their prompts
 		return
 	}
+	b.postMu.Lock()
+	defer b.postMu.Unlock()
 	owner := b.ownerSnapshot()
 	b.mu.Lock()
 	if b.observationChanged != nil {
@@ -168,16 +167,15 @@ func (b *browserWiring) postState() {
 	if b.activeHandle != 0 && b.activeHandle != b.chrome.zoomSeenHandle {
 		// Any tab activation path ends here: read the newly shown tab's zoom.
 		b.chrome.zoomSeenHandle = b.activeHandle
-		go b.refreshTabZoom(b.activeHandle, "tab_activated")
+		b.startTabZoomReadLocked(b.activeTabLocked(), "tab_activated")
 	}
-	if markURL, markEpoch, readMark := b.claimBookmarkReadLocked(b.activeTabLocked()); readMark {
-		// The active tab's star is read when its address is not known yet: a
-		// restored tab, a tab never read, or the address of a failed load.
-		go b.readTabBookmark(b.activeHandle, markURL, markEpoch, "active_tab_address_unread")
-	}
+	// Locked helper captures the current epoch and exact target before launch.
+	b.startTabBookmarkReadLocked(b.activeTabLocked(), "active_tab_address_unread")
 	state := seam.BrowserStateEvent{
-		InputOwner: owner,
-		Attached:   b.attached, TargetID: b.targetID, Generation: b.generation,
+		Close:         b.closeStatus,
+		CloseRevision: b.closeRevision,
+		InputOwner:    owner,
+		Attached:      b.attached, TargetID: b.targetID, Generation: b.generation,
 		URL: b.url, Title: b.title, Loading: b.loading,
 		CanGoBack: b.canGoBack, CanGoForward: b.canGoForward,
 		Observation: b.observationLocked(), Navigation: b.lastNavigation,
@@ -207,6 +205,7 @@ func (b *browserWiring) postState() {
 	secureActive := activeTab != nil && activeTab.Secure
 	b.mu.Unlock()
 	state.Secure = b.secureStatus()
+	state.SessionSave = b.sessionSaveStatus()
 	b.reconcileCaptureExclusion(secureActive)
 	if err := b.router.PostBrowserState(state); err != nil {
 		if b.browserWindowRetiring() {
@@ -219,21 +218,14 @@ func (b *browserWiring) postState() {
 }
 
 func (b *browserWiring) refreshNavFlagsLocked() {
-	if b.adapter == nil {
-		return
-	}
 	tab := b.activeTabLocked()
 	if tab == nil {
+		b.canGoBack, b.canGoForward = false, false
 		return
 	}
-	back, backErr := b.adapter.host.CanGoBack(tab.Handle)
-	forward, forwardErr := b.adapter.host.CanGoForward(tab.Handle)
-	if backErr == nil {
-		b.canGoBack = back
-	}
-	if forwardErr == nil {
-		b.canGoForward = forward
-	}
+	// This is deliberately memory-only. Native queue guards can need b.mu;
+	// synchronous Host.Do here would deadlock behind such a guarded dispatch.
+	b.canGoBack, b.canGoForward = tab.navCanGoBack, tab.navCanGoForward
 }
 
 func (b *browserWiring) RepostState() { b.postState() }

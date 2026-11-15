@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/credentialauthority"
 	"github.com/jeffpierce/gormlin/internal/credentialsource"
 	"github.com/jeffpierce/gormlin/internal/provideractivation"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
@@ -23,7 +24,7 @@ func (a *EnrollmentAdmin) EnrollProviderRoute(ctx context.Context, request seam.
 }
 
 // before runs only after exact intent replay/commit resolution, before publication.
-func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.ProviderRouteEnrollment, endpoint seam.SurfaceEndpoint, before func(context.Context) error) (seam.ProviderRouteEnrollmentReply, error) {
+func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.ProviderRouteEnrollment, endpoint seam.SurfaceEndpoint, before func(context.Context) (*credentialauthority.PreparedMaterial, error)) (seam.ProviderRouteEnrollmentReply, error) {
 	var out seam.ProviderRouteEnrollmentReply
 	if ctx == nil || a == nil || a.db == nil || a.config == nil || a.resources == nil || a.resources.Activation == nil || a.resources.Runtime == nil || a.resources.Credentials == nil {
 		return out, enrollmentError(seam.CodeRouteUnavailable, "enrollment_admin_unavailable")
@@ -59,6 +60,12 @@ func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.
 	}
 	started := time.Now()
 	prepared := false
+	var material *credentialauthority.PreparedMaterial
+	defer func() {
+		if material != nil {
+			material.Discard()
+		}
+	}()
 	delay := 25 * time.Millisecond
 	for {
 		command, err = a.refreshRouteEnrollmentIntent(ctx, request, endpoint, command)
@@ -66,11 +73,12 @@ func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.
 			return out, err
 		}
 		if before != nil && !prepared {
-			if err = before(ctx); err != nil {
+			if material, err = before(ctx); err != nil {
 				return out, err
 			}
 			prepared = true
 		}
+		command = command.WithMaterial(material)
 		request.ExpectedRevision = command.Config.ExpectedRevision
 		receipt, applyErr := a.resources.Activation.ApplyProviders(ctx, command)
 		if applyErr != nil {

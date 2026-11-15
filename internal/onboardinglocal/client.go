@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/jeffpierce/gormlin/internal/ollamatags"
@@ -84,6 +85,8 @@ func (m *Manager) pull(op *operation) error {
 }
 
 func (m *Manager) tagsAt(ctx context.Context, endpoint string) ([]seam.LocalModel, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	parsed, scope, err := setupEndpoint(endpoint)
 	if err != nil {
 		return nil, err

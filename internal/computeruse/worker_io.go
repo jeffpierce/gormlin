@@ -15,12 +15,14 @@ import (
 var errWorkerOutputLimit = errors.New("computer helper output exceeded its limit")
 
 type workerOutput struct {
-	mu       sync.Mutex
-	count    int
-	stdout   bytes.Buffer
-	stderr   bytes.Buffer
-	overflow chan struct{}
-	limited  bool
+	mu          sync.Mutex
+	count       int
+	stdout      bytes.Buffer
+	stderr      bytes.Buffer
+	stderrHead  bytes.Buffer
+	stderrCount int
+	overflow    chan struct{}
+	limited     bool
 }
 
 func newWorkerOutput() *workerOutput { return &workerOutput{overflow: make(chan struct{}, 1)} }
@@ -30,6 +32,9 @@ func (o *workerOutput) accept(source seam.JobOutputSource, data []byte) {
 	if o.limited {
 		o.mu.Unlock()
 		return
+	}
+	if source == seam.JobStderr {
+		o.acceptStderr(data)
 	}
 	if len(data) > maxWorkerOutputBytes-o.count {
 		o.limited = true
@@ -43,20 +48,6 @@ func (o *workerOutput) accept(source seam.JobOutputSource, data []byte) {
 	o.count += len(data)
 	if source == seam.JobStdout {
 		_, _ = o.stdout.Write(data)
-	} else if source == seam.JobStderr {
-		// Keep the tail so a native fatal stack emitted after progress text is
-		// still present in the debug-only diagnostic.
-		if len(data) > maxWorkerStderrBytes {
-			data = data[len(data)-maxWorkerStderrBytes:]
-		}
-		combined := make([]byte, 0, o.stderr.Len()+len(data))
-		combined = append(combined, o.stderr.Bytes()...)
-		combined = append(combined, data...)
-		if len(combined) > maxWorkerStderrBytes {
-			combined = combined[len(combined)-maxWorkerStderrBytes:]
-		}
-		o.stderr.Reset()
-		_, _ = o.stderr.Write(combined)
 	}
 	o.mu.Unlock()
 }
@@ -76,7 +67,7 @@ func (o *workerOutput) stdoutBytes() []byte {
 func (o *workerOutput) stderrBytes() []byte {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return append([]byte(nil), o.stderr.Bytes()...)
+	return o.retainedStderr()
 }
 
 func writePrivateRequest(dataRoot string, request []byte) (string, error) {

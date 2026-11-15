@@ -49,5 +49,6 @@ type ChildResultReadRequest struct {
 	ParentConversationID OpaqueID `json:"parent_conversation_id,omitempty"`
 	ParentMessageID      OpaqueID `json:"parent_message_id,omitempty"`
 	AfterSequence        int64    `json:"after_sequence,omitempty"`
+	CursorEpoch          OpaqueID `json:"cursor_epoch,omitempty"`
 	Limit                int      `json:"limit,omitempty"`
 }

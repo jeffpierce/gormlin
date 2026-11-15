@@ -129,7 +129,9 @@ func list(ctx context.Context, cfg Config, options listOptions) (reply, error) {
 			Enabled: route.Enabled, RouteGeneration: state.RouteGenerations[route.ID],
 			CredentialReference: route.CredentialID, BillingLaneID: payer, ExecutionModes: modes,
 			PolicyStatus: policyStatus, Listing: listingView{Status: "unavailable", Cause: "not_observed", Models: []modelView{}}}
-		if !textMatch(out.Accounts[idx].AccountID, options.Account) || !textMatch(out.Accounts[idx].Label, options.Account) || !textMatch(out.Accounts[idx].Shortname, options.Account) || !textMatch(route.ID, options.Route) || !textMatch(route.TypeID, options.Route) || !textMatch(route.Label, options.Route) || !textMatch(out.Accounts[idx].VendorID, options.Vendor) {
+		accountMatches := textMatch(out.Accounts[idx].AccountID, options.Account) || textMatch(out.Accounts[idx].Label, options.Account) || textMatch(out.Accounts[idx].Shortname, options.Account)
+		routeMatches := textMatch(route.ID, options.Route) || textMatch(route.TypeID, options.Route) || textMatch(route.Label, options.Route)
+		if !accountMatches || !routeMatches || !textMatch(out.Accounts[idx].VendorID, options.Vendor) {
 			continue
 		}
 		if cfg.Inventory == nil {

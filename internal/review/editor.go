@@ -2,7 +2,6 @@ package review
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -20,30 +19,24 @@ type EditorConfig struct {
 type EditorReader func() EditorConfig
 
 func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.ReviewCommand) (seam.ReviewActionReceipt, error) {
-	if command.CommandID == "" || command.ProposalID == "" || command.Revision < 1 || command.Digest == "" || command.Feedback != "" {
+	if command.CommandID == "" || command.ProposalID == "" || command.Feedback != "" {
 		return seam.ReviewActionReceipt{}, errors.New("review: invalid editor command")
 	}
 	reply := seam.ReviewActionReceipt{CommandID: command.CommandID, ProposalID: command.ProposalID, Action: command.Action}
 	var proposal Proposal
-	var replayed bool
-	err := h.book.with(func() error {
-		if a := h.book.actionByCommand(string(endpoint.PrincipalID), string(command.CommandID)); a != nil {
-			reply.TaskID, reply.State, reply.Error = seam.OpaqueID(a.Task), seam.ReviewActionState(a.State), a.Error
-			replayed = true
-			return nil
+	// Opening a file is a read, not a persisted review operation.
+	h.book.mu.Lock()
+	err := h.book.sync()
+	if err == nil {
+		var row *proposalRow
+		row, err = h.book.proposal(string(command.ProposalID), string(endpoint.PrincipalID))
+		if err == nil {
+			proposal = row.Proposal
 		}
-		row, e := h.book.proposal(string(command.ProposalID), string(endpoint.PrincipalID))
-		if e != nil {
-			return e
-		}
-		proposal = row.Proposal
-		return nil
-	})
-	if replayed || err != nil {
-		return reply, err
 	}
-	if command.Revision != proposal.Revision || command.Digest != proposal.reviewDigest() {
-		return reply, errors.New("review: editor proposal identity is stale")
+	h.book.mu.Unlock()
+	if err != nil {
+		return reply, err
 	}
 	path, err := reviewEditorPath(proposal, command.LocationID, command.Path)
 	if err != nil {
@@ -63,27 +56,10 @@ func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, co
 	if !info.Mode().IsRegular() {
 		return reply, errors.New("review: configured editor is not an executable file")
 	}
-	intent, err := json.Marshal(struct {
-		Command seam.ReviewCommand `json:"command"`
-		Editor  EditorConfig       `json:"editor"`
-		Path    string             `json:"path"`
-	}{command, config, path})
-	if err != nil {
-		return reply, err
-	}
-	reply.TaskID, reply.State = seam.NewOpaqueID(), "launching"
-	err = h.book.with(func() error {
-		_, e := h.book.addAction(actionRow{Task: string(reply.TaskID), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),
-			ProposalID: string(command.ProposalID), Action: "open_editor", Request: string(intent), State: "launching"})
-		return e
-	})
-	if err != nil {
-		return reply, err
-	}
 	// Opening the configured interactive editor is the requested effect. There
 	// is no shell command parsing and no provider-controlled executable.
 	process := procspawn.Command(config.Executable, append(append([]string(nil), config.Arguments...), path)...)
-	process.Dir = proposal.Snapshot.Repository
+	process.Dir = filepath.Dir(path)
 	err = process.Start()
 	pid := 0
 	if err == nil {
@@ -97,14 +73,6 @@ func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, co
 			reply.State = "interrupted"
 		}
 	}
-	result, _ := json.Marshal(map[string]any{"editor_pid": pid, "path": path, "executable": config.Executable})
-	err = h.book.with(func() error {
-		a, e := h.book.actionByTask(string(reply.TaskID))
-		if e == nil {
-			h.book.setAction(a, string(reply.State), string(result), reply.Error)
-		}
-		return e
-	})
-	h.log.InfoContext(ctx, "review editor launch", "module", "review", "task_id", reply.TaskID, "proposal_id", proposal.ID, "config_revision", config.Revision, "pid", pid, "state", reply.State, "cause", reply.Error, "receipt_error", err, "settled_at", time.Now().UTC())
+	h.log.InfoContext(ctx, "review editor launch", "module", "review", "task_id", reply.TaskID, "proposal_id", proposal.ID, "config_revision", config.Revision, "pid", pid, "state", reply.State, "cause", reply.Error, "settled_at", time.Now().UTC())
 	return reply, err
 }

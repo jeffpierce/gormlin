@@ -78,8 +78,15 @@ func (r *AdminReader) ReadProviderTopology(ctx context.Context) (seam.ProviderTo
 		causes[string(failure.RouteInstanceID)] = failure.Cause
 	}
 	out := projectTopology(snapshot, state, bindingTargets, metadata, causes, diagnostics, stateName)
+	accountsByID := make(map[string]providerconfig.Account, len(state.Desired.Accounts))
+	for _, account := range state.Desired.Accounts {
+		accountsByID[account.ID] = account
+	}
 	for i := range out.Accounts {
-		account := state.Desired.Accounts[i]
+		account, found := accountsByID[out.Accounts[i].ID]
+		if !found {
+			continue
+		}
 		if label, repaired := providerconfig.RepairGeneratedAccountLabel(state.Desired, account); repaired {
 			out.Accounts[i].Label = label
 			for routeIndex := range out.Routes {

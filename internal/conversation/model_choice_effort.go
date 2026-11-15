@@ -22,18 +22,20 @@ func (s *Store) SetConversationModelEffort(ctx context.Context, cmd seam.SetConv
 	if cmd.CommandID == "" {
 		return result, catalogError(seam.CodeConversationActionConflict, "command_missing", "A model choice requires a command identity.")
 	}
-	if _, err = validateAttachment(ctx, cmd.AttachmentID); err != nil {
+	qualify := func() error {
+		return validateChoiceAttachment(ctx, cmd.AttachmentID, cmd.AttachmentRevision, cmd.Endpoint, cmd.ConversationID)
+	}
+	if err = qualify(); err != nil {
 		return result, err
 	}
 	if _, err = readCoordinate(ctx, cmd.ConversationID); err != nil {
 		return result, err
 	}
-	prior, _, err := loadConversationChoice(ctx, cmd.ConversationID)
+	_, next, _, err := mutateConversationChoiceQualified(ctx, cmd.ConversationID, qualify, func(prior liveModelChoice, _ bool) (liveModelChoice, bool) {
+		prior.effort = cmd.Effort
+		return prior, true
+	})
 	if err != nil {
-		return result, err
-	}
-	next := liveModelChoice{route: prior.route, effort: cmd.Effort, window: prior.window, revision: prior.revision + 1}
-	if err = storeConversationChoice(ctx, cmd.ConversationID, next); err != nil {
 		return result, err
 	}
 	result.Source = "none"

@@ -33,7 +33,7 @@ func (r *Router) routeShellPointerDown(env Envelope, event seam.UIEvent, deps De
 		r.replyUIEvent(env)
 		return
 	}
-	ok, rejection := deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
 		deps.ShellPointerDown(ctx, received)
 		r.replyUIEvent(env)
 	})

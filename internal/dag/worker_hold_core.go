@@ -65,7 +65,10 @@ func (s *Store) BeginHold(ctx context.Context, id seam.DAGWorkerIdentity, reques
 		return seam.DAGHoldSnapshot{}, invalid("worker_identity", "The parked worker identity is incomplete.")
 	}
 	if existing, found, err := s.holdForCall(id); err != nil || found {
-		return existing, err
+		if err != nil {
+			return existing, err
+		}
+		return s.ReadWorkerHold(ctx, id, existing.HoldID)
 	}
 	if !workerWaiting(s, id.OperationID, id.ToolCallID) {
 		return seam.DAGHoldSnapshot{}, held("worker_not_waiting", "The operator wait is not active for this call.")
@@ -81,6 +84,9 @@ func (s *Store) BeginHold(ctx context.Context, id seam.DAGWorkerIdentity, reques
 	}
 	holdID := seam.NewOpaqueID()
 	err = s.mutate(target.RunID, func(r *runDoc) error {
+		if err := s.unknownCatalogLocked(); err != nil {
+			return err
+		}
 		created := now()
 		r.Holds = append(r.Holds, &holdDoc{ID: holdID, Sequence: s.maxHoldSeqLocked() + 1, TaskID: target.TaskID, AttemptID: target.AttemptID,
 			OriginID: target.WorkOriginID, Operation: string(target.OperationID), ToolCallID: id.ToolCallID, Standing: string(target.StandingAgentID),

@@ -30,7 +30,7 @@ func (s *Service) deliverLocked(c *call, ev callEvent) {
 	case c.events <- ev:
 	default:
 		s.log.Warn("webmcp.call.events_full", "effect", "call_terminated", "call_id", c.id, "handle", c.handle)
-		c.terminate(fail(seam.CodeWebMCPUnavailable, seam.WebMCPCauseDegraded, "the page sent too many messages for one call"))
+		s.terminateLocked(c, nil, fail(seam.CodeWebMCPUnavailable, seam.WebMCPCauseDegraded, "the page sent too many messages for one call"))
 	}
 }
 

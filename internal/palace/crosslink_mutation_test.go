@@ -119,23 +119,20 @@ func TestCrosslinkLinkPersistsRevisionAndLeavesSnapshotsUntouched(t *testing.T) 
 	}
 }
 
-// TestCrosslinkRepeatedCommandIDIsJudgedByTheRow proves a repeated command id
-// is not a replay: the exact row already exists, so the repeat reports
-// already_present and applies nothing, whatever strength it carries.
-func TestCrosslinkRepeatedCommandIDIsJudgedByTheRow(t *testing.T) {
+// A repeated command returns its original result; changing its payload must
+// conflict even when a row with the same tuple still exists.
+func TestCrosslinkRepeatedCommandIDReplaysOrConflicts(t *testing.T) {
 	ctx, store, _ := crosslinkFixture(t)
 	first, err := store.MutateCrosslink(ctx, crosslinkLink("c1", 0, 0.5))
 	if err != nil {
 		t.Fatalf("MutateCrosslink(link): %v", err)
 	}
-	for _, strength := range []float64{0.5, 0.9} {
-		again, err := store.MutateCrosslink(ctx, crosslinkLink("c1", 0, strength))
-		if err != nil {
-			t.Fatalf("MutateCrosslink(repeat %v): %v", strength, err)
-		}
-		if !again.AlreadyPresent || again.Added != 0 || again.CrosslinkRevision != first.CrosslinkRevision {
-			t.Fatalf("a repeated command must report the existing row: %+v", again)
-		}
+	again, err := store.MutateCrosslink(ctx, crosslinkLink("c1", 0, 0.5))
+	if err != nil || again.Added != first.Added || again.SavedAt != first.SavedAt || again.CrosslinkRevision != first.CrosslinkRevision {
+		t.Fatalf("replay changed original result: %+v %v", again, err)
+	}
+	if _, err := store.MutateCrosslink(ctx, crosslinkLink("c1", 0, 0.9)); err == nil {
+		t.Fatal("changed payload reused an existing command")
 	}
 }
 
@@ -177,7 +174,11 @@ func TestCrosslinkUnlinkExactTupleAndZeroRemoval(t *testing.T) {
 	// so it is placed directly in the cloned state the way the citation repair
 	// will.
 	store.mu.Lock()
-	candidate := store.crosslinkStateLocked().clone()
+	candidate, cloneErr := store.crosslinkStateLocked().clone()
+	if cloneErr != nil {
+		store.mu.Unlock()
+		t.Fatal(cloneErr)
+	}
 	candidate.appendRow(&CrossDBEdge{SourceDB: "prime", SourceID: 1, TargetDB: "vault", TargetID: 1,
 		RelationType: RelationRelatesTo, Class: EdgeClassCitation, Strength: 1, CreatedBy: "palace.citations.repair"})
 	commitErr := store.commitCrosslinkStateLocked(candidate)
@@ -194,8 +195,12 @@ func TestCrosslinkUnlinkExactTupleAndZeroRemoval(t *testing.T) {
 		t.Fatalf("unexpected unlink receipt: %+v", receipt)
 	}
 	store.mu.Lock()
-	remaining := store.crosslinkStateLocked().clone().edges
+	remainingState, cloneErr := store.crosslinkStateLocked().clone()
 	store.mu.Unlock()
+	if cloneErr != nil {
+		t.Fatal(cloneErr)
+	}
+	remaining := remainingState.edges
 	if len(remaining) != 1 || remaining[0].Class != EdgeClassCitation {
 		t.Fatalf("unlink removed the wrong class: %+v", remaining)
 	}
@@ -223,8 +228,12 @@ func TestCrosslinkStoredStrengthAboveOneKeepsTheStoredNumber(t *testing.T) {
 		t.Fatalf("the strength clamp must read confidence 1: %v %v", confidence, clamped)
 	}
 	store.mu.Lock()
-	rows := store.crosslinkStateLocked().clone().edges
+	cloned, cloneErr := store.crosslinkStateLocked().clone()
 	store.mu.Unlock()
+	if cloneErr != nil {
+		t.Fatal(cloneErr)
+	}
+	rows := cloned.edges
 	if len(rows) != 1 || rows[0].Strength != 2.5 {
 		t.Fatalf("the stored row must keep the number it was written with: %+v", rows)
 	}

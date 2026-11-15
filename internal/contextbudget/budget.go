@@ -80,23 +80,26 @@ func (p Policy) Reserve(inputWindowTokens, replyMaxTokens int64) int64 {
 }
 
 func (p Policy) reserve(inputWindowTokens, replyMaxTokens int64) (int64, bool) {
-	if inputWindowTokens <= 0 || replyMaxTokens < 0 || p.BlorpReserveTokens < 0 || p.WindowMarginFraction < 0 {
+	if inputWindowTokens <= 0 || replyMaxTokens < 0 || p.BlorpReserveTokens < 0 ||
+		math.IsNaN(p.WindowMarginFraction) || math.IsInf(p.WindowMarginFraction, 0) || p.WindowMarginFraction < 0 {
 		return -1, false
 	}
-	marginValue := math.Ceil(float64(inputWindowTokens) * p.WindowMarginFraction)
-	if math.IsNaN(marginValue) || math.IsInf(marginValue, 0) || marginValue >= float64(math.MaxInt64-p.BlorpReserveTokens) {
-		return -1, false
-	}
-	margin := int64(marginValue)
-	controlled := p.BlorpReserveTokens + margin
-	if controlled < p.BlorpReserveTokens {
-		return -1, false
-	}
-	reserve := max(controlled, replyMaxTokens)
-	if ceiling := inputWindowTokens / 2; reserve > ceiling {
+	ceiling := inputWindowTokens / 2
+	if p.BlorpReserveTokens > ceiling || replyMaxTokens > ceiling {
 		return ceiling, true
 	}
-	return reserve, false
+	remaining := ceiling - p.BlorpReserveTokens
+	marginValue := math.Ceil(float64(inputWindowTokens) * p.WindowMarginFraction)
+	// Saturate against the policy cap before any float-to-int conversion. A
+	// valid but enormous margin must not disable compaction by overflowing.
+	if math.IsInf(marginValue, 0) || marginValue > float64(remaining) {
+		return ceiling, true
+	}
+	margin := int64(marginValue)
+	if margin > remaining { // float rounding near int64 boundaries
+		return ceiling, true
+	}
+	return max(p.BlorpReserveTokens+margin, replyMaxTokens), false
 }
 
 // ForWindow combines the raw provider input limit with a reply output maximum

@@ -12,7 +12,7 @@ export const ADMIN_SEARCH_KEYWORDS: Readonly<Record<AdminSection, readonly strin
   agents: ['Standing agents', 'Name', 'Enabled', 'Standing', 'Soul', 'Role', 'Agent instructions', 'Runtime overrides', 'Model', 'Fallback models', 'Effort', 'Max tokens', 'Context window', 'Temperature', 'Personal Palace database', 'Heartbeat', 'Retire agent', 'New agent'],
   teamsChannels: ['Team channels', 'Teams', 'Channels'],
   sessions: ['Conversations', 'Resume', 'Session mode', 'Session token budget', 'Routes', 'Catalog'],
-  memory: ['Memory Bank', 'Databases', 'Create database', 'Recall', 'Semantic search', 'Index', 'Graph', 'Relationships', 'Memories', 'Archived'],
+  memory: ['Memory Bank', 'Session orientation', 'Bootstrap', 'Profile', 'Role scope', 'Handoff', 'Databases', 'Create database', 'Recall', 'Semantic search', 'Index', 'Graph', 'Relationships', 'Memories', 'Archived'],
   tools: ['Editor executable', 'Editor arguments', 'Exec runtimes', 'Security', 'Sandbox', 'Egress', 'Permissions', 'Site permissions', 'Permission rules', 'Conversation grants', 'Agent sandboxes', 'Agent egress', 'Container runtime', 'Review attribution', 'Co-author', 'Registered tools'],
   secureBrowsing: ['Secure browsing', 'SSO', 'Single sign-on', 'Sign in', 'Sign out', 'Issuer', 'Client ID', 'Redirect URI', 'Entra', 'Roles', 'Reach', 'Origins'],
   integrations: ['Route pools', 'Pool', 'Fallback', 'Web search (Brave)', 'Brave API key', 'web_search', 'Palace tool faces', 'Palace profiles', 'MCP servers', 'Discord', 'Skills directories', 'Providers observed'],

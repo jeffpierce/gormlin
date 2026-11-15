@@ -12,15 +12,15 @@ func init() {
 		Surface{
 			Name:    "jobs",
 			Pkg:     seamPkg,
-			Roots:   []string{"JobsListRequest", "JobTarget", "JobOutputQuery", "JobCancelCommand", "JobList", "JobStatus", "JobOutputPage", "JobCancelAdmission", "JobGoalChoicesRequest", "JobGoalChoices", "JobGoalTagRequest", "GoalJobTagReceipt"},
-			Schemas: []string{"SchemaJobsList", "SchemaJobsStatus", "SchemaJobsOutput", "SchemaJobsCancel", "SchemaJobsGoalChoices", "SchemaJobsGoalTag"},
+			Roots:   []string{"JobsListRequest", "JobTarget", "JobOutputQuery", "JobActionPageQuery", "JobActionPage", "JobCancelCommand", "JobResolveResourcesCommand", "JobAdmission", "JobList", "JobStatus", "JobOutputPage", "JobCancelAdmission", "JobGoalChoicesRequest", "JobGoalChoices", "JobGoalTagRequest", "GoalJobTagReceipt"},
+			Schemas: []string{"SchemaJobsList", "SchemaJobsStatus", "SchemaJobsOutput", "SchemaJobsActions", "SchemaJobsCancel", "SchemaJobsResolveResources", "SchemaJobsGoalChoices", "SchemaJobsGoalTag"},
 			Open:    []string{"OpaqueID"},
 		},
 		Surface{
 			Name:    "jobFiles",
 			Pkg:     seamPkg,
-			Roots:   []string{"JobFileRequest", "JobFileReceipt", "ArchivedJobList"},
-			Schemas: []string{"SchemaJobsArchive", "SchemaJobsUnarchive", "SchemaJobsDelete", "SchemaJobsArchived"},
+			Roots:   []string{"JobFileRequest", "JobFileReceipt", "ArchivedJobList", "ArchivedChildReviewReply", "ArchivedJobPageRequest", "ArchivedJobPage"},
+			Schemas: []string{"SchemaJobsArchive", "SchemaJobsUnarchive", "SchemaJobsDelete", "SchemaJobsArchived", "SchemaJobsArchivedPage", "SchemaJobsArchivedChildReview"},
 			Open:    []string{"OpaqueID"},
 		},
 		Surface{

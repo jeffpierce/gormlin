@@ -125,7 +125,7 @@ func TestProbeMaxCompletionTokensHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := res.Dialect
-	if !d.TokenLimitParam.Is("max_completion_tokens") || !d.ToolCalling.Is("supported") || !d.ModelListing.Is("supported") ||
+	if !d.TokenLimitParam.Is("max_completion_tokens") || d.ToolCalling.Known() || !d.ModelListing.Is("supported") ||
 		!d.StreamUsage.Is("include_usage") || d.ReasoningField.State != compatdialect.Unknown || res.ModelCount != 2 {
 		t.Fatalf("dialect: %+v count=%d", d, res.ModelCount)
 	}
@@ -134,6 +134,9 @@ func TestProbeMaxCompletionTokensHost(t *testing.T) {
 	}
 	if d.RequireParameters.State != compatdialect.Unknown {
 		t.Fatalf("unobserved field must stay unknown: %+v", d.RequireParameters)
+	}
+	if len(res.Attempts) != 1 || res.Attempts[0].ToolResult != "accepted_request" || !res.Attempts[0].StreamComplete {
+		t.Fatalf("exact model observation missing: %+v", res.Attempts)
 	}
 }
 
@@ -154,7 +157,7 @@ func TestProbeToolsRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.Dialect.ToolCalling.Is("unsupported") || res.Dialect.TokenLimitParam.Known() || res.Steps[1].OK {
+	if res.Dialect.ToolCalling.Known() || res.Dialect.TokenLimitParam.Known() || res.Steps[1].OK {
 		t.Fatalf("tools rejected: %+v steps=%+v", res.Dialect, res.Steps)
 	}
 }

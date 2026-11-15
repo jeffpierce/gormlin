@@ -3,6 +3,7 @@ package goals
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -28,6 +29,24 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 		if d.BoundaryOperationID == obs.BoundaryOperationID && d.BoundaryCommandID == obs.BoundaryCommandID {
 			g.normalizeDecision(&d)
 			return d, nil
+		}
+	}
+	// An asynchronous Resume kickoff must not act on a newer lifecycle or
+	// a newer decision. Exact decision replay above remains idempotent.
+	if obs.BoundaryCommandID != "" {
+		for _, receipt := range g.body.Receipts {
+			if receipt.CommandID != obs.BoundaryCommandID || receipt.Action != seam.GoalResume {
+				continue
+			}
+			if receipt.Revision != g.revision() || g.body.State != seam.GoalActive {
+				return seam.GoalContinuationDecision{}, ErrContinuationInactive
+			}
+			for _, prior := range g.body.Decisions {
+				if !prior.RecordedAt.Before(receipt.CreatedAt) {
+					return seam.GoalContinuationDecision{}, ErrContinuationInactive
+				}
+			}
+			break
 		}
 	}
 	// Lifecycle and specification come from the latest state. A caller's
@@ -62,10 +81,23 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 	decision := seam.GoalContinuationDecision{DecisionID: seam.NewOpaqueID(), GoalID: obs.GoalID, GoalRevision: rev, BoundaryOperationID: obs.BoundaryOperationID,
 		BoundaryCommandID: obs.BoundaryCommandID, Outcome: seam.GoalBoundaryContinueReady, Target: target, BudgetObservations: cloneBudgetObservations(obs.Budgets),
 		OutstandingDAGRuns: append([]seam.GoalDAGRunObservation(nil), obs.OutstandingDAGRuns...), RecordedAt: obs.ObservedAt.UTC()}
+	if obs.TurnFailure != nil {
+		copied := *obs.TurnFailure
+		decision.TurnFailure = &copied
+	}
 	before := g.body.State
-	state, blocker, stalled := before, g.body.Blocker, 0
+	state, blocker := before, g.body.Blocker
 	if blocker == nil {
 		blocker = obs.Blocker
+	}
+	if blocker == nil && obs.TurnFailure != nil && (obs.TurnFailure.Code == "" || obs.TurnFailure.Cause == "") {
+		blocker = &seam.GoalBlocker{Kind: "primary_failure_cause_unavailable", Cause: "The goal turn failed, but its error code or cause was not available for comparison."}
+	}
+	if blocker == nil && obs.TurnFailure != nil && pacedFailure(obs.TurnFailure) && !obs.TurnFailure.Paced {
+		blocker = &seam.GoalBlocker{Kind: "provider_pacing_unavailable", Cause: "The goal turn was rate limited or encountered a server error, but pacing on its exact route could not be confirmed. " + obs.TurnFailure.Cause}
+	}
+	if blocker == nil && repeatedTurnFailure(g, obs.TurnFailure) {
+		blocker = &seam.GoalBlocker{Kind: "repeated_primary_failure", Cause: obs.TurnFailure.Cause}
 	}
 	switch {
 	case state != seam.GoalActive:
@@ -93,12 +125,7 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 			decision.Outcome = seam.GoalBoundaryJoinInbox
 			decision.ExistingInboxItems = append([]seam.OpaqueID(nil), obs.PendingInboxItemIDs...)
 		default:
-			if stalled = noProgressRun(g, obs.BoundaryOperationID, obs.ObservedAt.UTC()); stalled >= maxNoProgressContinuations {
-				decision.Outcome, decision.Reason = seam.GoalBoundaryNotActive, noProgressBlockerKind
-				blocker, state = noProgressBlocker(stalled), seam.GoalBlocked
-			} else {
-				decision.ContinuationCommand = seam.NewOpaqueID()
-			}
+			decision.ContinuationCommand = seam.NewOpaqueID()
 		}
 	}
 	for _, b := range obs.Budgets {
@@ -116,14 +143,32 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 		"boundary_command_id", obs.BoundaryCommandID, "outcome", decision.Outcome,
 		"reason", decision.Reason, "state", state, "pending_inbox_count", len(obs.PendingInboxItemIDs),
 		"outstanding_child_count", len(obs.OutstandingChildWork), "ended_child_dropped_count", endedChildren,
-		"outstanding_dag_run_count", len(obs.OutstandingDAGRuns), "no_progress_count", stalled)
-	if stalled >= maxNoProgressContinuations {
-		s.log.Info("goal continuation bound reached", "module", "goals", "receipt", true, "goal_id", obs.GoalID, "goal_revision", rev,
-			"decision_id", decision.DecisionID, "boundary_operation_id", obs.BoundaryOperationID, "count", stalled,
-			"bound", maxNoProgressContinuations, "state", state, "blocker", noProgressBlockerKind,
-			"effect", "no further continuation; the goal is blocked until the operator resumes or stops it")
-	}
+		"outstanding_dag_run_count", len(obs.OutstandingDAGRuns))
 	return decision, nil
+}
+
+// Only a prior primary operation is a previous turn; command boundaries do not reset it.
+// Rate limits and server failures continue through the provider's route pacer.
+func repeatedTurnFailure(g *goal, current *seam.GoalTurnFailure) bool {
+	if current == nil || current.Code == "" || current.Cause == "" {
+		return false
+	}
+	if pacedFailure(current) {
+		return false
+	}
+	for i := len(g.body.Decisions) - 1; i >= 0; i-- {
+		prior := g.body.Decisions[i]
+		if prior.BoundaryOperationID == "" {
+			continue
+		}
+		return prior.TurnFailure != nil && prior.TurnFailure.Code == current.Code && prior.TurnFailure.Cause == current.Cause
+	}
+	return false
+}
+
+func pacedFailure(f *seam.GoalTurnFailure) bool {
+	status, _ := strconv.Atoi(f.ProviderStatus)
+	return f.Paced || f.PacingRequired || f.Code == seam.CodeRateLimited || status == 429 || status >= 500 && status <= 599
 }
 
 func appendBudgetObservation(list []seam.GoalBudgetObservation, b seam.GoalBudgetObservation) []seam.GoalBudgetObservation {

@@ -31,12 +31,19 @@ type discordThreadLine struct {
 }
 
 type discordEventLine struct {
-	IntegrationID seam.OpaqueID `json:"integration_id"`
-	EventID       string        `json:"event_id"`
-	BotID         string        `json:"bot_id"`
-	OperatorID    string        `json:"operator_id"`
-	DMChannelID   string        `json:"dm_channel_id"`
-	ItemID        seam.OpaqueID `json:"item_id"`
+	IntegrationID   seam.OpaqueID            `json:"integration_id"`
+	EventID         string                   `json:"event_id"`
+	BotID           string                   `json:"bot_id"`
+	OperatorID      string                   `json:"operator_id"`
+	DMChannelID     string                   `json:"dm_channel_id"`
+	ItemID          seam.OpaqueID            `json:"item_id"`
+	Destination     *seam.DiscordDestination `json:"output_destination,omitempty"`
+	OutputStart     int64                    `json:"output_start,omitempty"`
+	RequestDigest   string                   `json:"request_digest,omitempty"`
+	PendingItem     *seam.InboxItem          `json:"pending_item,omitempty"`
+	PendingSend     *seam.SendCommand        `json:"pending_send,omitempty"`
+	PendingOrigin   *seam.AcceptedOrigin     `json:"pending_origin,omitempty"`
+	PendingEndpoint *seam.SurfaceEndpoint    `json:"pending_endpoint,omitempty"`
 }
 
 // discordRebuilt counts what applying Discord facts restored.
@@ -114,7 +121,19 @@ func applyDiscordFact(conversation seam.OpaqueID, fact string, at time.Time, val
 		st.mu.Lock()
 		key := [2]string{string(el.IntegrationID), el.EventID}
 		if _, ok := st.sources[key]; !ok {
-			st.sources[key] = discordSource{bot: el.BotID, operator: el.OperatorID, channel: el.DMChannelID, item: el.ItemID, conversation: conversation, rebuilt: true}
+			if el.PendingItem != nil && el.PendingSend != nil {
+				el.PendingItem.Send = el.PendingSend
+				el.PendingSend.Origin = el.PendingOrigin
+				if el.PendingOrigin != nil && el.PendingEndpoint != nil {
+					el.PendingOrigin.Endpoint = *el.PendingEndpoint
+				}
+			}
+			st.sources[key] = discordSource{bot: el.BotID, operator: el.OperatorID, channel: el.DMChannelID, item: el.ItemID, conversation: conversation, rebuilt: true, requestDigest: el.RequestDigest, pendingItem: el.PendingItem}
+			if el.Destination != nil {
+				x := st.sources[key]
+				x.destination, x.outputStart, x.outputPinned = *el.Destination, el.OutputStart, true
+				st.sources[key] = x
+			}
 			out.events++
 		}
 		st.mu.Unlock()
@@ -123,22 +142,38 @@ func applyDiscordFact(conversation seam.OpaqueID, fact string, at time.Time, val
 }
 
 func appendDiscordFactLine(conversation seam.OpaqueID, fact string, value any) error {
+	return appendDiscordFactLineContext(context.Background(), conversation, fact, value)
+}
+
+func appendDiscordFactLineContext(ctx context.Context, conversation seam.OpaqueID, fact string, value any) error {
 	files, err := settledFiles()
 	if err != nil {
 		return fmt.Errorf("conversation: record %s for %s: %w", fact, conversation, err)
 	}
-	return files.AppendFact(context.Background(), string(conversation), fact, value)
+	return files.AppendFact(context.WithoutCancel(ctx), string(conversation), fact, value)
 }
 
 // appendDiscordThreadBound records that a Discord thread belongs to a conversation.
 func appendDiscordThreadBound(conversation seam.OpaqueID, source seam.DiscordSourceEvent, attachment seam.OpaqueID) error {
-	return appendDiscordFactLine(conversation, factDiscordThreadBound, discordThreadLine{IntegrationID: source.IntegrationID, BotID: source.BotID,
+	return appendDiscordThreadBoundContext(context.Background(), conversation, source, attachment)
+}
+
+func appendDiscordThreadBoundContext(ctx context.Context, conversation seam.OpaqueID, source seam.DiscordSourceEvent, attachment seam.OpaqueID) error {
+	return appendDiscordFactLineContext(ctx, conversation, factDiscordThreadBound, discordThreadLine{IntegrationID: source.IntegrationID, BotID: source.BotID,
 		DMChannelID: source.DMChannelID, ThreadID: source.RouteIntent.RemoteThreadID, AttachmentID: attachment})
 }
 
 // appendDiscordEventAdmitted records that a Discord event became an inbox item
 // of a conversation.
-func appendDiscordEventAdmitted(conversation seam.OpaqueID, source seam.DiscordSourceEvent, item seam.OpaqueID) error {
-	return appendDiscordFactLine(conversation, factDiscordEventAdmitted, discordEventLine{IntegrationID: source.IntegrationID, EventID: source.EventID,
-		BotID: source.BotID, OperatorID: source.OperatorID, DMChannelID: source.DMChannelID, ItemID: item})
+func appendDiscordEventAdmitted(conversation seam.OpaqueID, source seam.DiscordSourceEvent, item seam.OpaqueID, starts ...int64) error {
+	return appendDiscordEventAdmittedContext(context.Background(), conversation, source, item, starts...)
+}
+
+func appendDiscordEventAdmittedContext(ctx context.Context, conversation seam.OpaqueID, source seam.DiscordSourceEvent, item seam.OpaqueID, starts ...int64) error {
+	start := int64(0)
+	if len(starts) > 0 {
+		start = starts[0]
+	}
+	return appendDiscordFactLineContext(ctx, conversation, factDiscordEventAdmitted, discordEventLine{IntegrationID: source.IntegrationID, EventID: source.EventID,
+		BotID: source.BotID, OperatorID: source.OperatorID, DMChannelID: source.DMChannelID, ItemID: item, OutputStart: start, Destination: &seam.DiscordDestination{IntegrationID: source.IntegrationID, BotID: source.BotID, OperatorID: source.OperatorID, DMChannelID: source.DMChannelID, BindingRev: source.BindingRev, ConfigRev: source.ConfigRev}})
 }

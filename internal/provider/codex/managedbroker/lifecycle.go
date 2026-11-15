@@ -2,6 +2,8 @@ package managedbroker
 
 import (
 	"context"
+	"errors"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -54,6 +56,8 @@ func (c *Coordinator) Retire(ctx context.Context, routeID seam.OpaqueID, generat
 	}
 }
 
+// Close joins every retained broker and its accepted accounting worker. A
+// caller timeout stops only observation; a completed cleanup error stays held.
 func (c *Coordinator) Close(ctx context.Context) error {
 	if c == nil {
 		return nil
@@ -76,27 +80,35 @@ func (c *Coordinator) Close(ctx context.Context) error {
 	}
 	c.signalLocked()
 	for {
-		pending := false
+		var pending <-chan struct{}
+		var result error
 		for _, b := range c.brokers {
-			if b.closeErr != nil {
-				c.mu.Unlock()
-				return b.closeErr
-			}
 			select {
 			case <-b.done:
+				result = errors.Join(result, b.closeErr)
+				// The bounded accounting phase can finish with an error while
+				// its callback still owns a store. Join that same worker too.
+				if b.lateDone != nil {
+					select {
+					case <-b.lateDone:
+					default:
+						pending = b.lateDone
+					}
+				}
 			default:
-				pending = true
+				pending = b.done
 			}
 		}
-		if !pending {
+		if pending == nil {
 			c.mu.Unlock()
-			return nil
+			return result
 		}
 		changed := c.changed
 		c.mu.Unlock()
 		select {
 		case <-ctx.Done():
-			return failure("shutdown_cleanup_unconfirmed")
+			return errors.Join(result, failure("shutdown_cleanup_unconfirmed"))
+		case <-pending:
 		case <-changed:
 		}
 		c.mu.Lock()

@@ -10,21 +10,14 @@ package main
 // rather than counted a second time, so Admin cannot show two different coverage
 // numbers for one snapshot.
 //
-// internal/palace's similarity service leaves all four zero and says so in its own
-// DIVERGENCE note (internal/palace/similarity_service.go:15-22), because the
-// coverage projection had not landed when it was written. It has landed. Filling
-// them belongs HERE rather than there for the same reason
-// palace_maintenance.go's indexCoverageReader lives in cmd/gormlin: "the source is
-// the real Store, and the coverage service is the SAME instance palace_index's
-// `coverage` action and the bridge query answer from" is a composition decision, and
-// internal/palace reading another projection inside a service call would be the
-// second count the contract's sentence exists to forbid.
-//
-// The decorator holds no state and caches nothing: one coverage read per neighbors
-// call, at the caller's own freshness.
+// When composition supplies the concrete coverage owner, similarity can attach
+// its canonical result from the exact held view. Otherwise this decorator joins
+// the independently supplied service by matching stamps. It caches nothing and
+// never computes a second set of coverage counts.
 
 import (
 	"context"
+	"log/slog"
 
 	palacestore "github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -38,13 +31,15 @@ import (
 type similarityCoverageReader struct {
 	inner    seam.PalaceSimilarityService
 	coverage seam.PalaceIndexCoverageService
+	log      *slog.Logger
 }
 
 var _ seam.PalaceSimilarityService = (*similarityCoverageReader)(nil)
 
-// SimilarityNeighbors answers from the real projection and then fills the coverage
-// fields from one coverage read at the SAME freshness the caller asked similarity
-// for, so the two halves of a reply describe one snapshot rather than two.
+// SimilarityNeighbors attaches counts only when independent observations agree
+// on database, generation, cohort and configuration revision. A stamped
+// mismatch retries both observations as current. Generation races retry while
+// observations advance; a repeated mismatch refuses rather than spinning.
 //
 // A COVERAGE REFUSAL REFUSES THE WHOLE READ, and that is the point rather than an
 // oversight: the four fields are how the contract keeps "an empty compatible cohort
@@ -55,15 +50,86 @@ var _ seam.PalaceSimilarityService = (*similarityCoverageReader)(nil)
 // and cause, so an operator sees which read failed.
 func (s *similarityCoverageReader) SimilarityNeighbors(ctx context.Context,
 	in seam.PalaceSimilarityNeighborsRequest) (seam.PalaceSimilarityNeighborsReply, error) {
-	reply, err := s.inner.SimilarityNeighbors(ctx, in)
-	if err != nil {
-		return seam.PalaceSimilarityNeighborsReply{}, err
+	var reply seam.PalaceSimilarityNeighborsReply
+	var coverage seam.PalaceIndexCoverageReply
+	request := in
+	var previous similarityCoverageObservation
+	havePrevious := false
+	for attempts := 1; ; attempts++ {
+		if err := ctx.Err(); err != nil {
+			return seam.PalaceSimilarityNeighborsReply{}, err
+		}
+		var err error
+		reply, err = s.inner.SimilarityNeighbors(ctx, request)
+		if err != nil {
+			return seam.PalaceSimilarityNeighborsReply{}, err
+		}
+		if err := ctx.Err(); err != nil {
+			return seam.PalaceSimilarityNeighborsReply{}, err
+		}
+		if reply.CoverageStamp != nil {
+			stamp := reply.CoverageStamp
+			attached := seam.PalaceIndexCoverageReply{Database: reply.Database, Generation: stamp.Generation,
+				Cohort: stamp.Cohort, ConfigRevision: stamp.ConfigRevision, State: stamp.State}
+			pinUsable := request.Freshness != seam.PalaceSimilarityFreshnessCurrent ||
+				(stamp.PinStatus != "unverified" && stamp.PinStatus != "different")
+			if pinUsable && similarityCoverageMatches(reply, attached) {
+				return reply, nil
+			}
+			return seam.PalaceSimilarityNeighborsReply{}, similarityCoverageUnavailable("coverage_stamp_mismatch")
+		}
+		if s.coverage == nil {
+			return seam.PalaceSimilarityNeighborsReply{}, similarityCoverageUnavailable("coverage_unwired")
+		}
+		coverage, err = s.coverage.ReadIndexCoverage(ctx, seam.PalaceIndexCoverageQuery{
+			Database: request.Database, Freshness: similarityCoverageFreshness(request.Freshness)})
+		if err != nil {
+			return seam.PalaceSimilarityNeighborsReply{}, err
+		}
+		if err := ctx.Err(); err != nil {
+			return seam.PalaceSimilarityNeighborsReply{}, err
+		}
+		pinUsable := request.Freshness != seam.PalaceSimilarityFreshnessCurrent ||
+			(coverage.PinStatus != "unverified" && coverage.PinStatus != "different")
+		if pinUsable && similarityCoverageMatches(reply, coverage) {
+			return attachSimilarityCoverage(reply, coverage), nil
+		}
+		if request.Freshness != seam.PalaceSimilarityFreshnessCurrent {
+			request.Freshness = seam.PalaceSimilarityFreshnessCurrent
+			continue
+		}
+		observation := similarityCoverageObservation{
+			simDatabase: reply.Database, simGeneration: reply.Generation, simCohort: reply.Cohort,
+			simRevision: reply.ConfigRevision, simState: reply.State,
+			coverageDatabase: coverage.Database, coverageGeneration: coverage.Generation, coverageCohort: coverage.Cohort,
+			coverageRevision: coverage.ConfigRevision, coverageState: coverage.State, pinStatus: coverage.PinStatus,
+		}
+		// A current dependency refusal or unusable pin is not evidence of a
+		// generation race. Neither is an identical mismatch on the next read.
+		if !pinUsable || !coverageCompleted(reply.State) || !coverageCompleted(coverage.State) ||
+			(havePrevious && observation == previous) {
+			s.logCoverageMismatch(in.Database, reply, coverage, attempts)
+			return seam.PalaceSimilarityNeighborsReply{}, similarityCoverageUnavailable("coverage_stamp_mismatch")
+		}
+		previous, havePrevious = observation, true
 	}
-	coverage, err := s.coverage.ReadIndexCoverage(ctx, seam.PalaceIndexCoverageQuery{
-		Database: in.Database, Freshness: similarityCoverageFreshness(in.Freshness)})
-	if err != nil {
-		return seam.PalaceSimilarityNeighborsReply{}, err
-	}
+}
+
+type similarityCoverageObservation struct {
+	simDatabase        string
+	simGeneration      seam.PalaceSimilarityGeneration
+	simCohort          seam.PalaceSimilarityCohort
+	simRevision        uint64
+	simState           string
+	coverageDatabase   string
+	coverageGeneration seam.PalaceIndexCoverageGeneration
+	coverageCohort     seam.PalaceIndexCoverageCohort
+	coverageRevision   uint64
+	coverageState      string
+	pinStatus          string
+}
+
+func attachSimilarityCoverage(reply seam.PalaceSimilarityNeighborsReply, coverage seam.PalaceIndexCoverageReply) seam.PalaceSimilarityNeighborsReply {
 	reply.CohortMemories = coverage.Embedded
 	// DIVERGENCE CLOSED 2026-09-22. This field used to carry coverage's SNAPSHOT-WIDE
 	// archived count, because the coverage projection's pinned EachVector pass
@@ -77,7 +143,10 @@ func (s *similarityCoverageReader) SimilarityNeighbors(ctx context.Context,
 	reply.CohortArchived = coverage.EmbeddedArchived
 	reply.UnrecordedProvenance = coverage.LegacyUnrecorded
 	reply.OtherCohorts = similarityOtherCohorts(coverage.OtherCohorts)
-	return reply, nil
+	reply.CoverageStamp = &seam.PalaceSimilarityCoverageStamp{Generation: coverage.Generation, Cohort: coverage.Cohort,
+		ConfigRevision: coverage.ConfigRevision, State: coverage.State, BuiltAt: coverage.BuiltAt,
+		PinStatus: coverage.PinStatus, PinCause: coverage.PinCause}
+	return reply
 }
 
 // SimilarityStats passes through unchanged: PalaceSimilarityStatsReply carries no

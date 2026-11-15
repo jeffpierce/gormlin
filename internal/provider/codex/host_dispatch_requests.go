@@ -131,13 +131,15 @@ func (h *hostDispatch) admit(a *Adapter, callID, tool string, rawArgs json.RawMe
 		return h.reject("arguments_not_object")
 	}
 	if old := h.calls[callID]; old != nil {
+		previous, previousErr := canonicalHostMCPArgs(old.call.Arguments)
+		current, currentErr := canonicalHostMCPArgs(rawArgs)
+		if old.call.Name != tool || previousErr != nil || currentErr != nil || string(previous) != string(current) {
+			reply(nil, fmt.Errorf("host tool call identity payload changed"))
+			return h.reject("call_identity_payload_changed")
+		}
 		if old.response != nil {
 			reply(old.response, nil)
 		} else {
-			if len(old.replies) >= maxHostInFlight {
-				reply(nil, fmt.Errorf("host call waiters full"))
-				return h.reject("duplicate_waiters_full")
-			}
 			old.replies = append(old.replies, reply)
 		}
 		h.log.Info("codex: host tool request replayed", "receipt", true, "call_id", callID, "tool", tool, "completed", old.response != nil)
@@ -146,10 +148,6 @@ func (h *hostDispatch) admit(a *Adapter, callID, tool string, rawArgs json.RawMe
 	if h.ctx.Err() != nil {
 		reply(nil, h.ctx.Err())
 		return h.reject("operation_cancelled")
-	}
-	if h.inFlight >= maxHostInFlight || len(h.calls) >= maxHostCalls {
-		reply(nil, fmt.Errorf("host tool capacity unavailable"))
-		return h.reject("host_tool_capacity")
 	}
 	call := seam.ToolCall{ID: seam.OpaqueID(callID), Name: tool, Arguments: rawArgs, Index: len(h.calls)}
 	if err := a.emitToolStarted(sink, seq, messageID, call, &callID, nativeStartedDelta(call)); err != nil {

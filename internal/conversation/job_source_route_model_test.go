@@ -30,22 +30,31 @@ func TestJobSourceUsesExactRouteModelWithoutBinding(t *testing.T) {
 	}
 	accepted := seam.Accepted{Envelope: seam.Envelope{ConfigRevision: seam.ConfigRevisionInt(9)}, SelectedBinding: choice.BindingProjection(), SelectedRouteModel: &choice,
 		ProviderSnapshot: &seam.AcceptedProviderSnapshot{Metadata: metadata, CredentialReferenceID: choice.CredentialReference, CredentialGeneration: choice.CredentialGeneration}}
-	usage := seam.UsageAttribution{SelectedRouteModel: &choice, Metadata: metadata,
+	usage := seam.UsageAttribution{SelectedBinding: choice.BindingProjection(), SelectedRouteModel: &choice, Metadata: metadata,
 		CredentialReferenceID: choice.CredentialReference, CredentialGeneration: choice.CredentialGeneration}
-	if err := compareAcceptedRouteModel(saved, accepted, usage); err != nil {
+	if err := compareAcceptedRouteModel(accepted, usage); err != nil {
 		t.Fatalf("exact route-model job source refused: %v", err)
 	}
 	changed := usage
 	other := choice
 	other.ObservationID = "other-observation"
 	changed.SelectedRouteModel = &other
-	if err := compareAcceptedRouteModel(saved, accepted, changed); err == nil {
+	if err := compareAcceptedRouteModel(accepted, changed); err == nil {
 		t.Fatal("job source accepted a different model observation")
 	}
 	changed = usage
 	changed.Metadata.BillingLaneID = "other-payer"
-	if err := compareAcceptedRouteModel(saved, accepted, changed); err == nil {
+	if err := compareAcceptedRouteModel(accepted, changed); err == nil {
 		t.Fatal("job source accepted a different payer")
+	}
+	changedAccepted := accepted
+	changedSnapshot := *accepted.ProviderSnapshot
+	changedSnapshot.Metadata.BillingLaneID = "other-payer"
+	changedAccepted.ProviderSnapshot = &changedSnapshot
+	changed = usage
+	changed.Metadata = changedSnapshot.Metadata
+	if err := compareAcceptedRouteModel(changedAccepted, changed); err == nil {
+		t.Fatal("job source accepted matching snapshot and usage for a different payer")
 	}
 }
 

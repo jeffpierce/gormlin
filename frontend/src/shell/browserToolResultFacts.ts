@@ -8,6 +8,10 @@ function text(result: Row | null, key: string): string {
 }
 function short(value: string, limit = 65): string { return value.length > limit ? `${value.slice(0, limit - 1)}…` : value; }
 function count(value: unknown): number | null { return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null; }
+const withheldReadbackLabels: Readonly<Record<string, string>> = {
+  password: 'password field', hidden: 'hidden field', file: 'file field',
+  autocomplete: 'sensitive autocomplete field', masked: 'masked field', unreadable: 'field classification unavailable',
+};
 
 /** The host retains JSON Data independently of its model-visible security
  * frame. Older transcript paths can expose either representation. Unwrap only
@@ -98,7 +102,18 @@ export function describeBrowserResult(action: string, result: Row | null): strin
       return `${direction}${amount === null ? '' : ` ${amount}px`} · ${movement}`;
     }
     if (action === 'click_selector') return `${pageName(result) || 'Click sent'} · page effect not observed`;
-    if (action === 'type_into_selector') return result.readback_status === 'observed' ? 'Entered value read back' : 'Text sent; value not read back';
+    if (action === 'type_into_selector') {
+      const status = text(result, 'readback_status');
+      if (status === 'observed') return typeof result.readback === 'string' && result.readback === '' ? 'Typing issued; field read back empty' : 'Typing issued; value read back';
+      if (status === 'withheld') {
+        const key = text(result, 'readback_withheld_reason');
+        const reason = Object.prototype.hasOwnProperty.call(withheldReadbackLabels, key) ? withheldReadbackLabels[key] : undefined;
+        return `Typing issued; readback withheld${reason ? ` (${reason})` : ''}`;
+      }
+      if (status === 'failed') return 'Typing issued; readback failed';
+      if (status === 'unavailable') return 'Typing issued; readback unavailable';
+      return 'Typing issued; value not read back';
+    }
     if (action === 'new_tab') return `${pageName(result) || 'Tab created'} · loading not confirmed`;
     if (['navigate', 'back', 'forward', 'reload'].includes(action)) {
       const observed = browserResultRow(result.observed_state);

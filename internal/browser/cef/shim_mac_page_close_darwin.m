@@ -47,19 +47,32 @@ static cef_rect_t CEF_CALLBACK win_bounds(cef_window_delegate_t* self, cef_windo
   shim_mac_page_window_t* pw = (shim_mac_page_window_t*)self;
   cef_rect_t r = {0, 0, pw->init_w, pw->init_h};
   (void)window;
+  if (window) window->base.base.base.release(&window->base.base.base);
   return r; /* never shown by CEF; the stage rect is applied to the NSWindow */
 }
 static int CEF_CALLBACK win_frameless(cef_window_delegate_t* self, cef_window_t* window) {
   (void)self; (void)window;
+  if (window) window->base.base.base.release(&window->base.base.base);
   return 1;
 }
 static int CEF_CALLBACK win_no(cef_window_delegate_t* self, cef_window_t* window) {
   (void)self; (void)window;
+  if (window) window->base.base.base.release(&window->base.base.base);
   return 0; /* resize, maximize and minimize: the stage rect owns the frame */
 }
 
 static void CEF_CALLBACK win_created(cef_window_delegate_t* self, cef_window_t* window) {
-  shim_mac_page_window_bind((shim_mac_page_window_t*)self, window);
+  shim_mac_page_window_t* pw = (shim_mac_page_window_t*)self;
+  pw->api.base.base.base.add_ref(&pw->api.base.base.base); /* delegate stack guard */
+  window->base.base.base.add_ref(&window->base.base.base); /* callback stack guard */
+  if (!pw->window && !pw->destroyed) {
+    window->base.base.base.add_ref(&window->base.base.base);
+    pw->window = window; /* retained before any reentrant close callback */
+  }
+  shim_mac_page_window_bind(pw, window);
+  window->base.base.base.release(&window->base.base.base);
+  window->base.base.base.release(&window->base.base.base); /* incoming CEF transfer */
+  pw->api.base.base.base.release(&pw->api.base.base.base);
 }
 
 /* The close is accepted: hide the window (kept alive) and stop presenting. */
@@ -83,6 +96,7 @@ static void begin_closing(shim_mac_page_window_t* pw, const char* source) {
  * Nothing here forces a close. */
 static int CEF_CALLBACK win_can_close(cef_window_delegate_t* self, cef_window_t* window) {
   shim_mac_page_window_t* pw = (shim_mac_page_window_t*)self;
+  pw->api.base.base.base.add_ref(&pw->api.base.base.base); /* callback stack guard */
   int ok = 1;
   (void)window;
   cef_browser_t* browser = pw->view ? pw->view->get_browser(pw->view) : NULL;
@@ -101,6 +115,8 @@ static int CEF_CALLBACK win_can_close(cef_window_delegate_t* self, cef_window_t*
     shim_mac_page_receipt("close_pending_operator", pw->handle, 0, pw->window_id, 0, 0, 0, 0,
                           "page_prompt_open_awaiting_stay_or_leave");
   }
+  if (window) window->base.base.base.release(&window->base.base.base);
+  pw->api.base.base.base.release(&pw->api.base.base.base);
   return ok;
 }
 
@@ -108,12 +124,18 @@ static void CEF_CALLBACK win_closing(cef_window_delegate_t* self, cef_window_t* 
   shim_mac_page_window_t* pw = (shim_mac_page_window_t*)self;
   (void)window;
   shim_mac_page_receipt("window_closing", pw->handle, 0, pw->window_id, 0, 0, 0, 0, "");
+  if (window) window->base.base.base.release(&window->base.base.base);
 }
 
 static void CEF_CALLBACK win_destroyed(cef_window_delegate_t* self, cef_window_t* window) {
   shim_mac_page_window_t* pw = (shim_mac_page_window_t*)self;
+  pw->api.base.base.base.add_ref(&pw->api.base.base.base); /* callback stack guard */
   (void)window;
   pw->destroyed = 1;
+  /* This is the native Views-window destruction callback, unlike the earlier
+   * browser BeforeClose and close request, so it is the window retire witness. */
+  shim_lifecycle_window_retire(pw->window_token);
+  pw->window_token = 0;
   shim_mac_content_t* r = shim_mac_content_get(pw->handle);
   int record_alive = r && r->incarnation == pw->incarnation;
   if (record_alive) {
@@ -133,6 +155,9 @@ static void CEF_CALLBACK win_destroyed(cef_window_delegate_t* self, cef_window_t
   pw->window = NULL;
   if (view) view->base.base.release(&view->base.base);
   if (owned) owned->base.base.base.release(&owned->base.base.base);
+  if (window) window->base.base.base.release(&window->base.base.base);
+  pw->api.base.base.base.release(&pw->api.base.base.base); /* registry owner */
+  pw->api.base.base.base.release(&pw->api.base.base.base); /* callback stack guard */
 }
 
 void shim_mac_page_window_install(shim_mac_page_window_t* pw) {

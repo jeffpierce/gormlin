@@ -8,9 +8,10 @@ import (
 // GoalAcceptedWorkQuery asks the conversation authority for durable accepted
 // provider operations across this exact goal target chain since creation.
 type GoalAcceptedWorkQuery struct {
-	GoalID    OpaqueID   `json:"goal_id"`
-	Target    GoalTarget `json:"target"`
-	CreatedAt time.Time  `json:"created_at"`
+	GoalID     OpaqueID   `json:"goal_id"`
+	Target     GoalTarget `json:"target"`
+	CreatedAt  time.Time  `json:"created_at"`
+	StartToken OpaqueID   `json:"start_token,omitempty"`
 }
 
 // GoalAcceptedWorkHistory is complete only when the exact target chain and all
@@ -26,4 +27,11 @@ type GoalAcceptedWorkHistory struct {
 // canonical conversation operation-state reader.
 type GoalAcceptedWorkReader interface {
 	ReadGoalAcceptedWork(context.Context, GoalAcceptedWorkQuery) (GoalAcceptedWorkHistory, error)
+}
+
+// GoalAcceptedWorkStarter orders the goal file save with accepted admissions.
+// commit is called exactly once; an empty token means the goal may be saved,
+// but its historical accepted-work coverage cannot be proven.
+type GoalAcceptedWorkStarter interface {
+	WithGoalAcceptedWorkStart(context.Context, OpaqueID, ConversationCoordinate, func(OpaqueID) error) error
 }

@@ -24,6 +24,17 @@ func UnavailableRoute(route providerconfig.Route, stage string, err error, comma
 	if cause == "route_settings_invalid" {
 		message = "The selected provider route settings are invalid (" + validationRule + "). Update this route's settings to restore it."
 	}
+	var homeFailure seam.TypedError
+	if errors.As(err, &homeFailure) && homeFailure.UnderlyingCause.Source == "provider.codex.managedhome" {
+		message = "The managed Codex home could not be prepared (" + cause + "). No provider process was started by this preparation."
+		if cause == "home_storage_changed" {
+			message = "The managed Codex home changed after preparation. Reprepare the same account's route or reopen its exact retained history before retrying; this operation was not redirected or started."
+		} else if homeFailure.Retryability == seam.RetrySafeAfterBackoff {
+			message += " It will be checked again; existing home data is preserved."
+		} else {
+			message += " Resolve the reported home contents, identity, path, or ownership problem before retry can succeed. Gormlin will not replace or delete the preserved data."
+		}
+	}
 	switch cause {
 	case "binary_unavailable":
 		message = "The Codex executable was not found (binary_unavailable)."

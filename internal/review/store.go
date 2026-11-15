@@ -87,18 +87,7 @@ func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspac
 	if err := s.book.with(func() (e error) { existing, found, e = s.book.replay(id); return }); err != nil || found {
 		return existing, err
 	}
-	if _, _, err := s.qualifyPublication(ctx, id, request.FeedbackItemID); err != nil {
-		return Proposal{}, err
-	}
-	snapshot, err := Capture(ctx, workspace, request.Paths)
-	if err != nil {
-		return Proposal{}, err
-	}
 	target, supersedes, err := s.qualifyPublication(ctx, id, request.FeedbackItemID)
-	if err != nil {
-		return Proposal{}, err
-	}
-	identity, err := json.Marshal(id)
 	if err != nil {
 		return Proposal{}, err
 	}
@@ -108,8 +97,37 @@ func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspac
 			return Proposal{}, err
 		}
 	}
+	var snapshot Snapshot
+	if worktree != nil {
+		snapshot, err = s.captureWorktreePublication(ctx, workspace, *worktree)
+	} else {
+		snapshot, err = Capture(ctx, workspace, request.Paths)
+	}
+	if err != nil {
+		return Proposal{}, err
+	}
+	current, currentSupersedes, err := s.qualifyPublication(ctx, id, request.FeedbackItemID)
+	if err != nil {
+		return Proposal{}, err
+	}
+	if current != target || currentSupersedes != supersedes {
+		return Proposal{}, errors.New("review: publication origin changed during capture")
+	}
+	if worktree != nil {
+		latest, e := s.worktrees.WorktreeOf(target.RunID, target.TaskID, target.AttemptID)
+		if e != nil {
+			return Proposal{}, e
+		}
+		if latest == nil || *latest != *worktree {
+			return Proposal{}, errors.New("review: worktree ownership changed during capture")
+		}
+	}
+	identity, err := json.Marshal(id)
+	if err != nil {
+		return Proposal{}, err
+	}
 	var proposal Proposal
-	err = s.book.with(func() error {
+	err = s.book.admit(func() error {
 		var e error
 		if existing, found, e = s.book.replay(id); e != nil || found {
 			return e

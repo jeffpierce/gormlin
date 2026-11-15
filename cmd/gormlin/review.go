@@ -14,43 +14,65 @@ import (
 	toolsrunartifacts "github.com/jeffpierce/gormlin/internal/tools/runartifacts"
 )
 
-func (w *windowStartup) composeReview(ctx context.Context, d windowDeps, workers *dag.Store) (*review.Host, *runartifacts.Store, error) {
-	root, err := resolveToolWorkspace(ctx, d.cfg)
-	if err != nil {
-		return nil, nil, err
-	}
-	storeAuthority := review.NewStore(d.homes, workers, w.log)
-	storeAuthority.SetConversationStore(w.store)
-	storeAuthority.SetWorktreeResolver(workers)
-	workers.SetWorktreeOfferer(storeAuthority)
-	// A rejected worker changeset frees its worktree; the branch stays for the record.
-	if err := storeAuthority.SetRejectedProposalHook(func(ctx context.Context, p review.Proposal) error {
-		if p.Worktree == nil {
-			return nil
+// reviewComposition retains the stores and registrations even when durable
+// recovery prevents the host loop from starting. Retrying only starts the host.
+type reviewComposition struct {
+	store         *review.Store
+	artifacts     *runartifacts.Store
+	feedback      *review.FeedbackAuthority
+	hookInstalled bool
+	registered    bool
+}
+
+func (w *windowStartup) composeReview(ctx context.Context, d windowDeps, workers *dag.Store, retained *reviewComposition) (*review.Host, *runartifacts.Store, error) {
+	if !retained.registered {
+		root, err := resolveToolWorkspace(ctx, d.cfg)
+		if err != nil {
+			return nil, nil, err
 		}
-		return gitworktree.Remove(ctx, w.log, p.Worktree.Repo, p.Worktree.Path)
-	}); err != nil {
-		return nil, nil, err
+		if retained.store == nil {
+			retained.store = review.NewStore(d.homes, workers, w.log)
+		}
+		storeAuthority := retained.store
+		storeAuthority.SetConversationStore(w.store)
+		storeAuthority.SetWorktreeResolver(workers)
+		workers.SetWorktreeOfferer(storeAuthority)
+		// A rejected worker changeset frees its worktree; the branch stays for the record.
+		if !retained.hookInstalled {
+			if err := storeAuthority.SetRejectedProposalHook(func(ctx context.Context, p review.Proposal) error {
+				if p.Worktree == nil {
+					return nil
+				}
+				return gitworktree.Remove(ctx, w.log, p.Worktree.Repo, p.Worktree.Path)
+			}); err != nil {
+				return nil, nil, err
+			}
+			retained.hookInstalled = true
+		}
+		storeAuthority.SetTaskTitleReader(workers)
+		store := storeAuthority.UseAgentNames(d.configAuthority)
+		retained.artifacts = runartifacts.NewStore(d.homes, *w.objects, workers, func() runartifacts.EditorConfig {
+			snapshot := d.configAuthority.Current()
+			return runartifacts.EditorConfig{Executable: snapshot.Config.EditorExecutable, Arguments: snapshot.Config.EditorArguments, Revision: uint64(snapshot.Revision)}
+		}, w.log)
+		artifacts := retained.artifacts
+		artifacts.SetRunSources(runartifacts.OwnedRunSources{Runs: workers, Reviews: store, Log: w.log})
+		store.SetRunReviewCatalog(artifacts)
+		artifacts.SetReviewDiffReader(store)
+		artifacts.SetAgentNameReader(d.configAuthority)
+		artifacts.SetTranscriptReader(w.store)
+		artifacts.SetTranscriptTargetResolver(workers)
+		artifacts.SetCallerWriter(workers)
+		w.registry.MustMountFamily(tools.DAGFamily, tools.Member{Prefix: "run_artifacts_", Def: toolsrunartifacts.Definition(), Handler: toolsrunartifacts.Handler(artifacts)})
+		w.registry.MustMountFamily(tools.DAGFamily, tools.Member{Prefix: "review_", Def: toolsreview.Definition(), Handler: toolsreview.Handler(store, root, toolsreview.WorkerPolicy{Log: w.log})})
+		retained.feedback = review.NewFeedbackAuthority(store, w.store, d.configAuthority.Read, w.ctx)
+		retained.registered = true
 	}
-	storeAuthority.SetTaskTitleReader(workers)
-	store := storeAuthority.UseAgentNames(d.configAuthority)
-	artifacts := runartifacts.NewStore(d.homes, *w.objects, workers, func() runartifacts.EditorConfig {
-		snapshot := d.configAuthority.Current()
-		return runartifacts.EditorConfig{Executable: snapshot.Config.EditorExecutable, Arguments: snapshot.Config.EditorArguments, Revision: uint64(snapshot.Revision)}
-	}, w.log)
-	artifacts.SetRunSources(runartifacts.OwnedRunSources{Runs: workers, Reviews: store, Log: w.log})
-	store.SetRunReviewCatalog(artifacts)
-	artifacts.SetReviewDiffReader(store)
-	artifacts.SetAgentNameReader(d.configAuthority)
-	artifacts.SetTranscriptReader(w.store)
-	artifacts.SetTranscriptTargetResolver(workers)
-	artifacts.SetCallerWriter(workers)
-	w.registry.MustMountFamily(tools.DAGFamily, tools.Member{Prefix: "run_artifacts_", Def: toolsrunartifacts.Definition(), Handler: toolsrunartifacts.Handler(artifacts)})
-	w.registry.MustMountFamily(tools.DAGFamily, tools.Member{Prefix: "review_", Def: toolsreview.Definition(), Handler: toolsreview.Handler(store, root, toolsreview.WorkerPolicy{Log: w.log})})
+	store, artifacts := retained.store, retained.artifacts
 	host, err := review.NewHostWithCoAuthors(w.ctx, store, func() review.EditorConfig {
 		snapshot := d.configAuthority.Current()
 		return review.EditorConfig{Executable: snapshot.Config.EditorExecutable, Arguments: snapshot.Config.EditorArguments, Revision: uint64(snapshot.Revision)}
-	}, review.NewFeedbackAuthority(store, w.store, d.configAuthority.Read, w.ctx), func() []string {
+	}, retained.feedback, func() []string {
 		return append([]string(nil), d.configAuthority.Current().Config.ReviewCoAuthorLines...)
 	})
 	return host, artifacts, err

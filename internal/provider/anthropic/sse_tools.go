@@ -23,6 +23,9 @@ func newToolAccumulator(index int, id, name string, initial json.RawMessage) (*t
 	if !validToolIdentity(name) {
 		return nil, fmt.Errorf("tool_use block at index %d has invalid tool name", index)
 	}
+	if len(initial) > maxAssistantBytes {
+		return nil, &StreamBoundError{Resource: "tool_arguments", Limit: maxAssistantBytes}
+	}
 	initial = normalizeToolArguments(initial)
 	if !json.Valid(initial) {
 		return nil, fmt.Errorf("tool_use block at index %d has invalid initial arguments", index)
@@ -33,7 +36,13 @@ func newToolAccumulator(index int, id, name string, initial json.RawMessage) (*t
 	}
 	return a, nil
 }
-func (a *toolAccumulator) appendJSON(partial string) { a.input.WriteString(partial) }
+func (a *toolAccumulator) appendJSON(partial string) error {
+	if len(partial) > maxAssistantBytes-a.input.Len() {
+		return &StreamBoundError{Resource: "tool_arguments", Limit: maxAssistantBytes}
+	}
+	a.input.WriteString(partial)
+	return nil
+}
 func (a *toolAccumulator) finalize() (ToolCall, error) {
 	arguments := bytes.TrimSpace([]byte(a.input.String()))
 	if len(arguments) == 0 {
@@ -73,8 +82,7 @@ func (s *toolAccumulatorSet) append(index int, partial string) error {
 	if !ok {
 		return fmt.Errorf("input_json_delta references unknown content block index %d", index)
 	}
-	a.appendJSON(partial)
-	return nil
+	return a.appendJSON(partial)
 }
 func (s *toolAccumulatorSet) finalize() ([]ToolCall, error) {
 	calls := make([]ToolCall, 0, len(s.ordered))
@@ -150,6 +158,9 @@ func (s *streamState) handleContentBlockStart(data []byte) error {
 	case "redacted_thinking":
 		return nil
 	case "tool_use":
+		if err := s.parts.reserveBytes(len(p.ContentBlock.Input)); err != nil {
+			return &SSEError{Event: "content_block_start", Cause: err}
+		}
 		a, err := s.tools.start(p.Index, p.ContentBlock.ID, p.ContentBlock.Name, p.ContentBlock.Input)
 		if err != nil {
 			return &SSEError{Event: "content_block_start", Cause: err}
@@ -189,8 +200,20 @@ func (s *streamState) handleContentBlockDelta(data []byte) error {
 	case "signature_delta":
 		return nil
 	case "input_json_delta":
+		if err := s.parts.reserveBytes(len(p.Delta.PartialJSON)); err != nil {
+			return &SSEError{Event: "content_block_delta", Cause: err}
+		}
+		a := s.tools.byIndex[p.Index]
+		replacesEmpty := a != nil && a.input.Len() == 0 && len(p.Delta.PartialJSON) > 0
 		if err := s.tools.append(p.Index, p.Delta.PartialJSON); err != nil {
 			return &SSEError{Event: "content_block_delta", Cause: err}
+		}
+		if observer, ok := s.sink.(seam.StreamToolArgumentObserver); ok {
+			count := int64(len(p.Delta.PartialJSON))
+			if replacesEmpty {
+				count -= 2 // The start event counted the replaced "{}" placeholder.
+			}
+			observer.ObserveStreamToolArgumentBytes(count)
 		}
 	default:
 		s.log.DebugContext(s.ctx, "anthropic.sse.ignored_delta", "index", p.Index, "delta_type", p.Delta.Type)

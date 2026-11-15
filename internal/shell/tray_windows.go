@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unsafe"
@@ -33,6 +34,8 @@ type tray struct {
 	tip            atomic.Pointer[string]
 	source         atomic.Pointer[TrayStatusSource]
 	stop           chan struct{}
+	stopOnce       sync.Once
+	readyWindow    chan struct{}
 	done           chan struct{}
 	taskbarCreated uint32
 }
@@ -41,22 +44,22 @@ var activeTray atomic.Pointer[tray]
 
 // startTray adds the notification icon. Called once, when the main window exists.
 func (s *Shell) startTray() error {
-	t := &tray{shell: s, stop: make(chan struct{}), done: make(chan struct{})}
+	t := &tray{shell: s, stop: make(chan struct{}), done: make(chan struct{}), readyWindow: make(chan struct{})}
 	if !activeTray.CompareAndSwap(nil, t) {
 		return fmt.Errorf("shell: tray icon already started")
 	}
+	s.tray = t
 	ready := make(chan error, 1)
 	go t.run(ready)
 	select {
 	case err := <-ready:
 		if err != nil {
-			activeTray.Store(nil)
 			return err
 		}
 	case <-time.After(trayStartTimeout):
+		t.requestStop()
 		return fmt.Errorf("shell: tray icon thread did not start within %s", trayStartTimeout)
 	}
-	s.tray = t
 	go pollTrayStatus(t.stop, func() TrayStatusSource {
 		if p := t.source.Load(); p != nil {
 			return *p
@@ -80,16 +83,28 @@ func (s *Shell) stopTray() {
 	if t == nil {
 		return
 	}
-	close(t.stop)
-	if err := postMessage(t.hwnd, wmTrayStop); err != nil {
-		slog.Warn("shell.tray.stop_post_failed", "effect", "tray_thread_not_asked_to_stop", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
-	}
+	t.requestStop()
 	select {
 	case <-t.done:
 	case <-time.After(trayStopTimeout):
 		slog.Warn("shell.tray.stop_timeout", "effect", "tray_thread_left_running", seam.LogKeyModule, string(seam.ModuleShell), "waited", trayStopTimeout.String())
 	}
-	activeTray.Store(nil)
+}
+
+func (t *tray) requestStop() {
+	t.stopOnce.Do(func() { close(t.stop) })
+	select {
+	case <-t.readyWindow:
+		select {
+		case <-t.done:
+			return
+		default:
+		}
+		if err := postMessage(t.hwnd, wmTrayStop); err != nil {
+			slog.Warn("shell.tray.stop_post_failed", "effect", "tray_stop_pending", "cause", err)
+		}
+	default: // run observes cancellation after late creation, on its OS thread.
+	}
 }
 
 func (t *tray) publish(text string) {
@@ -121,9 +136,18 @@ func (t *tray) run(ready chan<- error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer close(t.done)
+	defer activeTray.CompareAndSwap(t, nil)
 	if err := t.create(); err != nil {
 		ready <- err
 		return
+	}
+	close(t.readyWindow)
+	select {
+	case <-t.stop:
+		procDestroyWindow.Call(uintptr(t.hwnd))
+		ready <- fmt.Errorf("shell: tray startup cancelled")
+		return
+	default:
 	}
 	slog.Info("shell.tray.added", seam.LogKeyModule, string(seam.ModuleShell), "receipt", true,
 		"tray_window", fmt.Sprintf("0x%X", uintptr(t.hwnd)))

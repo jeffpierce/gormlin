@@ -52,7 +52,7 @@ func (c *Conn) answerToolCall(env envelope) {
 		c.queueToolError(env.ID, "tool call authority unavailable")
 		return
 	}
-	reply, ok := c.reserveToolCall(env.ID)
+	reply, ok := c.reserveHostToolCall(env.ID)
 	if !ok {
 		c.queueToolError(env.ID, "tool call capacity unavailable")
 		return
@@ -101,9 +101,10 @@ type deferredWrite struct {
 }
 
 type deferredToolReply struct {
-	conn *Conn
-	id   json.RawMessage
-	once sync.Once
+	conn      *Conn
+	id        json.RawMessage
+	once      sync.Once
+	unbounded bool
 }
 
 func (c *Conn) reserveToolCall(id json.RawMessage) (*deferredToolReply, bool) {
@@ -129,7 +130,7 @@ func (r *deferredToolReply) reply(result any, err error) {
 		c := r.conn
 		select {
 		case <-c.done:
-			c.releaseDeferred()
+			r.release()
 			slog.Debug("codex app-server: deferred tool reply arrived after close", "module", "provider.codex", "cause_type", "late_tool_reply")
 			return
 		default:
@@ -139,10 +140,14 @@ func (r *deferredToolReply) reply(result any, err error) {
 		if c.opts.SharedParticipants && err != nil {
 			queue = c.rejectionWrite
 		}
+		if r.unbounded {
+			c.enqueueHostReply(queue, item)
+			return
+		}
 		select {
 		case queue <- item:
 		default:
-			c.releaseDeferred()
+			r.release()
 			slog.Warn("codex app-server: deferred tool reply queue full", "module", "provider.codex", "cause_type", "tool_reply_overflow", "effect", "tool reply dropped")
 			if c.opts.SharedParticipants {
 				c.setReadErr(errors.New("appserver: tool reply capacity unavailable"))
@@ -169,10 +174,14 @@ func (r *deferredToolReply) refuse() {
 	r.once.Do(func() {
 		c := r.conn
 		item := deferredWrite{reply: r, id: r.id, err: errors.New("tool call refused")}
+		if r.unbounded {
+			c.enqueueHostReply(c.rejectionWrite, item)
+			return
+		}
 		select {
 		case c.rejectionWrite <- item:
 		default:
-			c.releaseDeferred()
+			r.release()
 			c.setReadErr(errors.New("appserver: rejection writer capacity unavailable"))
 			go c.Close()
 		}
@@ -195,14 +204,14 @@ func (c *Conn) rejectionReplyLoop() {
 		case item := <-c.rejectionWrite:
 			if err := c.write(errorResponse{ID: item.id, Error: rpcError{Code: codeInternalError, Message: "tool call refused"}}); err != nil {
 				if item.reply != nil {
-					item.reply.conn.releaseDeferred()
+					item.reply.release()
 				}
 				c.setReadErr(errors.New("appserver: rejection writer failed"))
 				go c.Close()
 				return
 			}
 			if item.reply != nil {
-				item.reply.conn.releaseDeferred()
+				item.reply.release()
 			}
 		}
 	}
@@ -217,7 +226,7 @@ func (c *Conn) deferredReplyLoop() {
 			select {
 			case <-c.done:
 				if item.reply != nil {
-					item.reply.conn.releaseDeferred()
+					item.reply.release()
 				}
 				continue
 			default:
@@ -232,7 +241,7 @@ func (c *Conn) deferredReplyLoop() {
 				writeErr = c.write(response{ID: item.id, Result: item.result})
 			}
 			if item.reply != nil {
-				item.reply.conn.releaseDeferred()
+				item.reply.release()
 			}
 			if writeErr != nil {
 				slog.Warn("codex app-server: deferred tool reply write failed", "module", "provider.codex", "cause_type", "tool_reply_write_failed", "effect", "connection closed; turn fails")

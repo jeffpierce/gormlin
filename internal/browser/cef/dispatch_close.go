@@ -19,7 +19,17 @@ func (h *Host) cancelQueuedWithError(r *doRequest, err error) {
 	if !r.state.CompareAndSwap(dispatchQueued, dispatchCancelled) {
 		return
 	}
-	r.reply <- err
+	defer r.finishBody()
+	r.stopCancellation()
+	if r.ticket != nil {
+		r.ticket.settle(err, false)
+	}
+	if r.reply != nil {
+		select {
+		case r.reply <- err:
+		default:
+		}
+	}
 	var dispatchErr *DispatchError
 	outcome := "cancelled_before_start"
 	if errors.As(err, &dispatchErr) {
@@ -56,6 +66,9 @@ func (h *Host) closeDispatch() {
 				h.cancelQueued(r, ErrHostClosed)
 			}
 		default:
+			if !h.life.initializeCalled.Load() {
+				processNativeOwner.CompareAndSwap(h, nil)
+			}
 			close(h.doneCh)
 			return
 		}

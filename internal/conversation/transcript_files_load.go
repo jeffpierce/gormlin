@@ -11,27 +11,50 @@ import (
 )
 
 func loadTranscriptFile(path, conversationID, transcriptID string) (*transcriptFileState, error) {
-	state := &transcriptFileState{byID: make(map[string]transcriptFileLine)}
+	return readTranscriptFile(path, conversationID, transcriptID, false)
+}
+
+// strict inspection refuses missing files and torn tails rather than presenting
+// an incomplete durable snapshot as a successful dump. Normal replay is unchanged.
+func readTranscriptFile(path, conversationID, transcriptID string, strict bool) (state *transcriptFileState, err error) {
+	state = &transcriptFileState{byID: make(map[string]transcriptFileLine)}
 	file, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
+	if errors.Is(err, os.ErrNotExist) && !strict {
 		return state, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("open conversation transcript %q: %w", transcriptID, err)
 	}
-	defer file.Close()
+	defer func() {
+		if closeErr := file.Close(); strict && closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close conversation transcript %q: %w", transcriptID, closeErr))
+		}
+	}()
 	reader := bufio.NewReader(file)
 	for lineNumber := 1; ; lineNumber++ {
 		raw, readErr := reader.ReadBytes('\n')
 		if len(raw) > 0 {
 			terminated := raw[len(raw)-1] == '\n'
 			if !terminated {
+				if strict {
+					return nil, fmt.Errorf("conversation transcript %q has an incomplete final line %d; read-only dump did not repair it: %w", transcriptID, lineNumber, errors.Join(io.ErrUnexpectedEOF, readErr))
+				}
 				break // Ignore only a torn final JSONL line.
 			}
 			var line transcriptFileLine
 			body := bytes.TrimSuffix(raw, []byte{'\n'})
 			if err := json.Unmarshal(body, &line); err != nil {
 				return nil, fmt.Errorf("decode conversation transcript %q line %d: %w", transcriptID, lineNumber, err)
+			}
+			// Historical writers sometimes stated the operation only on the
+			// envelope or only on its message. Missing is not conflicting evidence.
+			if line.Kind == "message" && line.Message != nil {
+				if line.OperationID == "" {
+					line.OperationID = line.Message.OperationID
+				}
+				if line.Message.OperationID == "" {
+					line.Message.OperationID = line.OperationID
+				}
 			}
 			if err := validateTranscriptLine(line, conversationID, transcriptID); err != nil {
 				return nil, fmt.Errorf("validate conversation transcript %q line %d: %w", transcriptID, lineNumber, err)
@@ -59,6 +82,7 @@ func validateTranscriptLine(line transcriptFileLine, conversationID, transcriptI
 	switch line.Kind {
 	case "message":
 		if line.Message == nil || line.Message.MessageID == "" || line.Message.ConversationID != conversationID ||
+			line.Message.OperationID != line.OperationID ||
 			line.Message.Generation != line.ConversationGeneration || line.Message.Role != line.Role ||
 			(line.Role != "user" && line.Role != "assistant") || len(line.Message.Content) == 0 {
 			return errors.New("malformed message entry")

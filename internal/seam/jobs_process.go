@@ -82,5 +82,8 @@ type JobProcess interface {
 	// the owned group. The caller must first record shutdown/cleanup intent;
 	// Close is never a way to manufacture a successful terminal observation.
 	// It must unblock owned pipe readers and be safe to repeat/concurrently call.
+	// An unresolved Close retains owned handles for a later retry; callers retain
+	// their operation/capacity/temp resources. ObserveJobCleanup can add newer
+	// exact-handle proof without changing Wait or implying output was drained.
 	Close() error
 }

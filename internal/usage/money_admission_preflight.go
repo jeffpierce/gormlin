@@ -3,6 +3,7 @@ package usage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"time"
 
@@ -13,9 +14,11 @@ type moneyAdmissionObservation struct {
 	selections    []moneyRuleSelection
 	authorization *seam.PolicyAdmissionAuthorization
 	summaries     map[string]seam.MoneyPolicySummary
-	generation    uint64
+	captures      []moneyPolicyCapture
 	reason        string
 }
+
+var errMoneyAdmissionChanged = errors.New("money admission capture changed; recapture before admission")
 
 // No pricing call runs under the usage lock. Its immutable captured
 // measurements are requalified under the lock before they can cause a hold.
@@ -30,6 +33,7 @@ func (s *Store) preflightMoneyAdmission(ctx context.Context, a seam.UsageAttribu
 		s.logMoneyPreflightCause(a, out.reason, nil, err)
 		return out, moneyContextError(ctx, err)
 	}
+	out.captures = captures
 	for _, captured := range captures {
 		summary, valueErr := s.valueMoneyPolicyCapture(ctx, captured)
 		if valueErr != nil {
@@ -54,9 +58,8 @@ func (s *Store) captureMoneyAdmission(ctx context.Context, a seam.UsageAttributi
 		if err != nil {
 			return nil, err
 		}
-		out.authorization = auth
+		out.authorization = cloneUsageData(auth)
 	}
-	out.generation = s.attempts.generation()
 	selections, _, reason, err := s.moneyPolicyRules(ctx, a, out.authorization)
 	if err != nil {
 		return nil, err
@@ -85,6 +88,9 @@ func moneyObservationKey(q seam.MoneyPolicyQuery) string {
 }
 
 func (o *moneyAdmissionObservation) applicable(ctx context.Context, b *book, selections []moneyRuleSelection, auth *seam.PolicyAdmissionAuthorization) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if o == nil {
 		return "money_snapshot_unavailable", nil
 	}
@@ -92,15 +98,26 @@ func (o *moneyAdmissionObservation) applicable(ctx context.Context, b *book, sel
 		return o.reason, nil
 	}
 	if !reflect.DeepEqual(o.selections, selections) {
-		return "money_effective_rules_changed", nil
+		return "money_effective_rules_changed", errMoneyAdmissionChanged
 	}
 	if !reflect.DeepEqual(o.authorization, auth) {
-		return "money_authorization_changed", nil
+		return "money_authorization_changed", errMoneyAdmissionChanged
 	}
-	// In-process change detection only: any attempt written since the
-	// preflight capture makes its measurement stale.
-	if b.generation() != o.generation {
-		return "money_usage_changed", nil
+	// Re-evaluate the same candidate predicate at the current boundary, so
+	// arrivals after capture are included. Unrelated accounts/models cannot
+	// invalidate a reached selected ceiling. No pricing runs under opMu.
+	for _, captured := range o.captures {
+		q := captured.summary.MoneyPolicyQuery
+		end := moneyEffectiveEnd(q, time.Now().UTC())
+		current := views(b.matching(func(st *attemptState) bool {
+			return moneyCandidate(st.view.Attribution, q, end)
+		}))
+		if !reflect.DeepEqual(captured.candidates, current) {
+			return "money_relevant_usage_changed", errMoneyAdmissionChanged
+		}
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 	}
 	return "", nil
 }

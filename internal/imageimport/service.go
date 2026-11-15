@@ -120,9 +120,11 @@ func (s *Service) Close() {
 	s.live = 0
 	s.mu.Unlock()
 	for _, ss := range all {
+		changed := false
 		ss.mu.Lock()
 		if ss.state == stateReceiving || ss.state == stateProcessing {
 			ss.state = stateAborted
+			changed = true
 			ss.errorCode, ss.errorMessage = normalizeCode("closed"), "image import service closed"
 			ss.data = nil
 			ss.terminalAt = time.Now()
@@ -130,6 +132,9 @@ func (s *Service) Close() {
 		}
 		ss.cancel()
 		ss.mu.Unlock()
+		if changed {
+			s.finished(ss.id)
+		}
 	}
 	s.wg.Wait()
 }
@@ -227,6 +232,7 @@ func (s *Service) expireIfDue(ss *session) {
 	ss.mu.Unlock()
 	s.markNotLive(ss)
 	s.trimTerminals()
+	s.finished(ss.id)
 }
 
 func (s *Service) reply(ss *session) Reply {

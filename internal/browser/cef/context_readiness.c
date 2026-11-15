@@ -5,8 +5,26 @@
 
 typedef struct {
   cef_request_context_handler_t api;
+  LONG refs;
   int kind;
+  void* profile;
 } context_readiness_handler_t;
+
+static void CEF_CALLBACK context_add(cef_base_ref_counted_t* b) {
+ InterlockedIncrement(&((context_readiness_handler_t*)b)->refs);
+}
+static int CEF_CALLBACK context_one(cef_base_ref_counted_t* b) {
+ return shim_life_atomic_load(&((context_readiness_handler_t*)b)->refs)==1;
+}
+static int CEF_CALLBACK context_any(cef_base_ref_counted_t* b) {
+ return shim_life_atomic_load(&((context_readiness_handler_t*)b)->refs)>0;
+}
+static int CEF_CALLBACK context_release(cef_base_ref_counted_t* b) {
+ context_readiness_handler_t* h=(context_readiness_handler_t*)b;
+ if(InterlockedDecrement(&h->refs))return 0;
+ if(h->profile)shim_profile_handler_destroyed(h->profile);
+ free(h);return 1;
+}
 
 /* Bits 0-2: content, shell, secure initialized; bits 3-5: the same contexts'
  * callbacks reported a nil context (context_readiness.go reads both masks). */
@@ -24,6 +42,7 @@ static void CEF_CALLBACK request_context_initialized(
   context_readiness_handler_t* handler =
       (context_readiness_handler_t*)self;
   unsigned int bit = ready_bit(handler->kind);
+  if(handler->profile)shim_profile_handler_ready(handler->profile,request_context!=NULL);
   if (bit == 0) return;
   if (request_context != NULL && handler->kind == SHIM_CONTEXT_CONTENT)
     shim_profile_prefs_apply(request_context);
@@ -50,13 +69,23 @@ unsigned int shim_context_readiness_state(void) {
 
 cef_request_context_t* shim_context_create_ready(
     const cef_request_context_settings_t* settings, int kind) {
+ return shim_context_create_profile(settings,kind,0);
+}
+cef_request_context_t* shim_context_create_profile(
+    const cef_request_context_settings_t* settings,int kind,uint64_t generation) {
   if (settings == NULL || ready_bit(kind) == 0 ||
       p_cef_request_context_create_context == NULL) return NULL;
   context_readiness_handler_t* handler =
-      (context_readiness_handler_t*)shim_nav_rc_new(
-          sizeof(cef_request_context_handler_t), sizeof(*handler));
+      (context_readiness_handler_t*)calloc(1,sizeof(*handler));
   if (handler == NULL) return NULL;
+  handler->api.base.size=sizeof(handler->api);
+  handler->api.base.add_ref=context_add;
+  handler->api.base.release=context_release;
+  handler->api.base.has_one_ref=context_one;
+  handler->api.base.has_at_least_one_ref=context_any;
+  handler->refs=1;
   handler->kind = kind;
+  handler->profile=shim_profile_handler_owner(generation);
   handler->api.on_request_context_initialized = request_context_initialized;
   handler->api.base.add_ref(&handler->api.base);
   cef_request_context_t* context =

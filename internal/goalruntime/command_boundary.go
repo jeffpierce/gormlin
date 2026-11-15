@@ -45,6 +45,9 @@ func (r *Runtime) ObserveCommandBoundary(ctx, lifetime context.Context, store co
 		observation.PendingInboxItemIDs = append(observation.PendingInboxItemIDs, item.ItemID)
 	}
 	decision, err := r.EvaluateGoalBoundary(ctx, observation)
+	if errors.Is(err, goals.ErrContinuationInactive) {
+		return nil
+	}
 	if err != nil || decision.Outcome != seam.GoalBoundaryContinueReady {
 		return err
 	}

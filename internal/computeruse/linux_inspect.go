@@ -125,6 +125,9 @@ func linuxInspect(req Request) Response {
 func (a *atspi) textTarget(wanted string, elements []Element) (string, bool) {
 	for _, e := range elements {
 		if (wanted != "" && e.ID == wanted) || (wanted == "" && e.Focused && hasPattern(e, "text")) {
+			if e.Password {
+				return "", false
+			}
 			if ref, f := parseElementID(e.ID); f == nil {
 				return a.text(ref, 32768)
 			}
@@ -209,7 +212,7 @@ func (a *atspi) element(r atspiRef, parent string) (Element, bool) {
 		if !e.Password {
 			e.Value, _ = a.text(r, maxElementText)
 		}
-	} else if ifaces[ifaceValue] {
+	} else if ifaces[ifaceValue] && !e.Password {
 		if v, err := a.prop(r, ifaceValue, "CurrentValue"); err == nil {
 			e.Value = formatValue(v.Value())
 		}
@@ -222,7 +225,7 @@ func patternsFor(ifaces map[string]bool, role string, bits uint64) []string {
 	if ifaces[ifaceAction] {
 		p = append(p, "invoke")
 	}
-	if ifaces[ifaceText] {
+	if ifaces[ifaceText] && role != "password_text" {
 		p = append(p, "text")
 	}
 	if ifaces[ifaceEditable] || ifaces[ifaceValue] {

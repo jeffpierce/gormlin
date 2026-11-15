@@ -118,6 +118,8 @@ func (s *FaceSet) reconcileLocked(faces []seam.FaceConfig, revision uint64, sour
 	refused := make([]seam.FaceState, 0)
 	listens := map[string]string{} // enabled listen address -> face id
 
+	s.retireRemovedLocked(faces, revision)
+
 	for _, face := range faces {
 		face = cloneFace(face)
 		id := face.ID

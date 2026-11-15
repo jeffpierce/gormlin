@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -207,7 +208,16 @@ func (a *Adapter) single(ctx context.Context, req seam.DispatchRequest, sink sea
 	}
 	if err := decodeBounded(body, &response); err != nil {
 		_ = sink.Emit(event(req, 1, seam.StreamMessageFailed, nil, true))
-		return out, errors.New("openai: invalid completion response")
+		return out, fmt.Errorf("openai: invalid completion response: %w", err)
+	}
+	usage, err := usageView(response.Usage)
+	if err != nil {
+		_ = sink.Emit(event(req, 1, seam.StreamMessageFailed, nil, true))
+		return out, err
+	}
+	out.Usage = withObservedServiceTier(usage, "openai.chat.completions", response.ServiceTier)
+	if obs := obsFrom(ctx); obs != nil {
+		obs.chatUsageFinal = response.Usage != nil
 	}
 	if len(response.Error) > 0 && string(response.Error) != "null" {
 		raw, _ := json.Marshal(response.Error)
@@ -216,12 +226,6 @@ func (a *Adapter) single(ctx context.Context, req seam.DispatchRequest, sink sea
 	if len(response.Choices) == 0 {
 		return failStream(req, sink, 1, parseStreamFailure("openai.chat.completions", "unparsed_error_event", nil), out)
 	}
-	usage, err := usageView(response.Usage)
-	if err != nil {
-		_ = sink.Emit(event(req, 1, seam.StreamMessageFailed, nil, true))
-		return out, err
-	}
-	out.Usage = withObservedServiceTier(usage, "openai.chat.completions", response.ServiceTier)
 	choice := response.Choices[0]
 	seq := int64(1)
 	var blocks []seam.ContentBlock

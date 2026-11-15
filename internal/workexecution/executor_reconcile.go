@@ -14,6 +14,7 @@ import (
 )
 
 func (e *Executor) reconcile(ctx context.Context) (err error) {
+	e.deliverRestartedChildren(ctx)
 	// Every producer shares the conversation inbox. Wake origins retain source
 	// provenance; this executor never turns them into separate provider calls.
 	defer func() {
@@ -90,7 +91,7 @@ func (e *Executor) parkMissingParent(ctx context.Context, enrollment seam.WorkEx
 	e.mu.Lock()
 	_, seen := e.parked[string(origin)]
 	if !seen {
-		if len(e.parked) >= maxCacheEntries {
+		if e.parked == nil || len(e.parked) >= maxCacheEntries {
 			e.parked = make(map[string]struct{})
 		}
 		e.parked[string(origin)] = struct{}{}
@@ -104,7 +105,7 @@ func (e *Executor) parkMissingParent(ctx context.Context, enrollment seam.WorkEx
 		e.log.Info("enrolled work parked: its parent conversation is not active", "receipt", true, "work_origin_id", safeID(origin),
 			"parent_conversation_id", safeID(enrollment.Producer.ConversationID), "parent_state", state, "waiting", waiting,
 			"cause", boundedError(err),
-			"effect", "nothing is delivered to it; rechecked about once a minute (a few in-memory reads and one file lookup) and resumes if the conversation is active again")
+			"effect", "nothing is delivered to it; rechecked with bounded backoff up to one minute and resumes if the conversation is active again")
 	}
 	return true
 }
@@ -130,6 +131,10 @@ func (e *Executor) reconcileOne(ctx context.Context, enrollment seam.WorkExecuti
 	}
 	snapshot, err := e.store.ReadWorkExecution(ctx, producer, enrollment.Command.WorkOriginID)
 	if err != nil {
+		var pending *seam.WorkAdmissionUnsettledError
+		if errors.As(err, &pending) {
+			return e.reconcilePendingAdmission(ctx, producer, enrollment.Command.WorkOriginID, allowSend)
+		}
 		return false, at("read_execution", err)
 	}
 	successorReady := snapshot.Invocation != nil && snapshot.RolloverCommandID != "" && snapshot.CurrentTarget.ConversationID != snapshot.Invocation.Command.Target.ConversationID

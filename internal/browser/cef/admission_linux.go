@@ -2,11 +2,10 @@
 
 package cef
 
-import "errors"
-
-var ErrHostShuttingDown = errors.New("cef: host is shutting down")
-
 func (h *Host) dispatchAdmissionErrorLocked(duringShutdown, contentCommand bool) error {
+	if err := h.lifecycleAdmissionError(duringShutdown); err != nil {
+		return err
+	}
 	if h.shutdownAdmission && !duringShutdown {
 		return ErrHostShuttingDown
 	}

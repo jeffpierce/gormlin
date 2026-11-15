@@ -31,7 +31,8 @@ type Prepared struct {
 	Executable string
 	Argv       []string
 	// Release removes the sandbox temp folder. It is nil when nothing was
-	// created, and callers of a foreground command call it after the run.
+	// created. The preparing caller owns it until successful job admission;
+	// admitted executions keep it through waiter detach and tool return.
 	Release func()
 }
 

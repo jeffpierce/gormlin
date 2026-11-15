@@ -38,7 +38,7 @@ func (r *Router) routeSourceModels(env Envelope, deps Deps, log *slog.Logger) {
 			"Source model listing requires command_id and either one discovered source or one enrolled account.", log)
 		return
 	}
-	ok, rejection := deps.Lanes.SubmitRecovery(seam.LaneCommand, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRecoveryRequest(seam.LaneCommand, env, func(ctx context.Context) {
 		reply, err := deps.SourceModels.List(ctx, request)
 		if err != nil {
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)

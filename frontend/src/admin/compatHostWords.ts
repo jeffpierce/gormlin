@@ -16,6 +16,12 @@ export const DIALECT_STATE_WORDS: Readonly<Record<CompatDialectState, string>> =
 
 /** Unknown is a plain fact, not a fault: it carries no value and no failure styling. */
 export function dialectCell(view: CompatDialectView): { readonly state: string; readonly value: string } {
+  if (view.name === 'tool_calling' && view.state === 'observed') {
+    return { state: 'Prior model observation', value: `${view.value ?? 'unknown'} (not a host-wide limit)` };
+  }
+  if (view.name === 'stream_usage' && view.state === 'observed' && view.value === 'always') {
+    return { state: 'Prior requested-usage observation', value: 'Unsolicited usage unproven; include_usage is still requested' };
+  }
   return { state: DIALECT_STATE_WORDS[view.state], value: view.state === 'unknown' ? '' : view.value ?? '' };
 }
 /** True when the stored dialect says nothing but unknown. */
@@ -32,6 +38,19 @@ const HOST_CAUSES: readonly (readonly [RegExp, string])[] = [
   [/listing_not_supported/, 'The host does not offer a model list'],
   [/tools_unsupported/, 'The host refused tool calling for this model'],
   [/stream_invalid/, 'The host answered, but sent no readable streamed reply'],
+  [/stream_terminal_missing/, 'The stream ended without its completion marker'],
+  [/stream_provider_error/, 'The stream reported a provider error'],
+  [/stream_read_failed/, 'Reading the stream failed'],
+  [/stream_too_large/, 'The stream exceeded the probe size limit'],
+  [/stream_usage_invalid/, 'The stream contained invalid numeric usage'],
+  [/usage_capture_failed/, 'Usage observations could not all be recorded'],
+  [/usage_finalization_failed/, 'Final usage durability is uncertain'],
+  [/usage_admission_failed|usage_owner_unavailable/, 'Usage admission was unavailable; the request was not sent'],
+  [/usage_effect_refused|usage_dispatch_refused/, 'The dispatch guard refused this request before provider contact'],
+  [/probe_http_rejected/, 'The host rejected this request; its HTTP status is shown below'],
+  [/probe_request_limit/, 'The selected request ceiling was reached'],
+  [/probe_time_limit/, 'The selected time ceiling was reached'],
+  [/probe_money_limit/, 'The selected money ceiling was reached'],
   [/request_timeout/, 'The host did not answer in time'],
   [/request_cancelled/, 'The request was cancelled'],
 ];

@@ -85,11 +85,13 @@ type ChildResultPublication struct {
 }
 
 type ChildResultEvent struct {
-	SchemaVersion        string                 `json:"schema_version"`
-	PublicationReceiptID OpaqueID               `json:"publication_receipt_id"`
-	WakeWorkOriginID     OpaqueID               `json:"wake_work_origin_id"`
-	WakeOperationID      OpaqueID               `json:"wake_operation_id"`
-	Observation          ChildResultObservation `json:"observation"`
+	SchemaVersion        string   `json:"schema_version"`
+	PublicationReceiptID OpaqueID `json:"publication_receipt_id"`
+	WakeWorkOriginID     OpaqueID `json:"wake_work_origin_id"`
+	WakeOperationID      OpaqueID `json:"wake_operation_id"`
+	// Observation is retained only for legacy full-payload frames.
+	Observation     *ChildResultObservation `json:"observation,omitempty"`
+	ResultReference *ChildResultReference   `json:"result_reference,omitempty"`
 }
 
 // ChildResultDisposition tells an owner's publication hook what the fan-in rule
@@ -102,4 +104,12 @@ type ChildResultDisposition struct {
 	Outstanding int
 	Children    int
 	Jobs        int
+}
+
+// ChildResultReference points to the immutable captured result in its child
+// assignment. Frames never duplicate the potentially 16 MiB observation.
+type ChildResultReference struct {
+	ResultID          OpaqueID `json:"result_id"`
+	ResultReceiptID   OpaqueID `json:"result_receipt_id"`
+	ChildWorkOriginID OpaqueID `json:"child_work_origin_id"`
 }

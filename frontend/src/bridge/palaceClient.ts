@@ -9,11 +9,15 @@ import type {
 import { PALACE_MEMORY_MAX_CONTENT_BYTES, PALACE_REQUEST_DEADLINE_MS } from './palaceConstants';
 import { palaceGraphRequests, type PalaceGraphClient } from './palaceGraphClient';
 import { palaceIndexRequests, type PalaceIndexClient } from './palaceIndexClient';
+import { palaceIndexRecoveryRequests, type PalaceIndexRecoveryClient } from './palaceIndexRecoveryClient';
 import { palaceRecallRequests, type PalaceRecallClient } from './palaceRecallClient';
+import { palaceCitationRequests, type PalaceCitationClient } from './palaceCitationClient';
+import { palaceSimilarityRequests, type PalaceSimilarityClient } from './palaceSimilarityClient';
 import { palaceSemanticRequests, type PalaceSemanticClient } from './palaceSemanticClient';
+import { palaceBootstrapRequests, type PalaceBootstrapClient } from './palaceBootstrapClient';
 import type { PalaceRequest } from './palaceTransport';
 
-export interface PalaceClient extends PalaceSemanticClient, PalaceIndexClient, PalaceGraphClient, PalaceRecallClient {
+export interface PalaceClient extends PalaceBootstrapClient, PalaceSemanticClient, PalaceIndexClient, PalaceIndexRecoveryClient, PalaceGraphClient, PalaceRecallClient, PalaceCitationClient, PalaceSimilarityClient {
   readonly palaceDatabases: () => Promise<PalaceDatabasesReply>;
   readonly palaceDatabaseCreate: (payload: PalaceDatabaseCreate) => Promise<PalaceDatabaseCreateReceipt>;
   readonly palaceRecent: (payload: { readonly database?: string; readonly limit?: number }) => Promise<PalaceRecentReply>;
@@ -45,7 +49,7 @@ export function palaceRequests(request: PalaceRequest): PalaceClient {
   const query = (schema: string, payload: Record<string, unknown>) => request('query', schema, payload, [schema], PALACE_REQUEST_DEADLINE_MS);
   const command = (schema: string, payload: Record<string, unknown>) => request('command', schema, payload, [schema], PALACE_REQUEST_DEADLINE_MS);
   return {
-    ...palaceGraphRequests(request), ...palaceSemanticRequests(request), ...palaceIndexRequests(request), ...palaceRecallRequests(request),
+    ...palaceBootstrapRequests(request), ...palaceGraphRequests(request), ...palaceSemanticRequests(request), ...palaceIndexRequests(request), ...palaceIndexRecoveryRequests(request), ...palaceRecallRequests(request), ...palaceCitationRequests(request), ...palaceSimilarityRequests(request),
     async palaceDatabases() { return (await query(SchemaPalaceDatabases, {})) as PalaceDatabasesReply; },
     async palaceDatabaseCreate(payload) { validateDatabaseCreate(payload); return (await command(SchemaPalaceDatabaseCreate, { ...payload })) as PalaceDatabaseCreateReceipt; },
     async palaceRecent(payload) { return (await query(SchemaPalaceRecent, { database: payload.database ?? '', limit: Math.max(1, Math.min(100, payload.limit ?? 50)) })) as PalaceRecentReply; },

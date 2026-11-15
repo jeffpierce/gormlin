@@ -1,6 +1,7 @@
 package ms365mcp
 
 import (
+	"fmt"
 	"os/exec"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -49,6 +50,9 @@ func envList(env map[string]string) []string {
 func (l Layout) ServerConfig(s Settings) (seam.MCPServerConfig, error) {
 	node, err := exec.LookPath("node")
 	if err != nil {
+		return seam.MCPServerConfig{}, fmt.Errorf("node_not_found: install Node.js 22 or newer: %w", err)
+	}
+	if err := checkNodeVersion(node); err != nil {
 		return seam.MCPServerConfig{}, err
 	}
 	return seam.MCPServerConfig{

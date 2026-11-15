@@ -6,20 +6,23 @@ import (
 )
 
 type browserTabState struct {
-	ID            string
-	Handle        cef.Handle
-	URL           string
-	Title         string
-	LoadError     string
-	loadErrorCode int64 // the net error LoadError reports; 0 when none
-	Loading       bool
-	Pinned        bool
+	ID                            string
+	Handle                        cef.Handle
+	Key                           cef.BrowserKey
+	URL                           string
+	Title                         string
+	LoadError                     string
+	loadErrorCode                 int64 // the net error LoadError reports; 0 when none
+	Loading                       bool
+	navCanGoBack, navCanGoForward bool // latest native LoadingState observation, also for background tabs
+	Pinned                        bool
 	// Secure is fixed at creation: the tab lives in the in-memory secure profile
 	// (cef.SecureContext), and only history and sealed cookies outlive it.
 	Secure                             bool
-	ZoomPercent                        int    // the browser's current zoom for this tab, 0 until read
-	FaviconURL                         string // fetched image as a data: URL, "" until fetched
-	faviconSource                      string // the page-reported icon address FaviconURL came from
+	ZoomPercent                        int          // the browser's current zoom for this tab, 0 until read
+	FaviconURL                         string       // bounded shell-local image reference, "" until fetched
+	faviconSource                      string       // the page-reported icon address FaviconURL came from
+	faviconRequest                     *faviconRead // exact admitted metadata body; F owns its lifecycle
 	NativeBrowserID                    int
 	historyEntryID, pendingHistoryKind string
 	pendingHistoryRequest              uint64
@@ -28,15 +31,30 @@ type browserTabState struct {
 	openerHandle                       cef.Handle // the tab a page opened this one from
 	// postReached: the current entry was reached with post data, so a GET of URL
 	// would not reproduce it. lastGetURL is the newest address a GET reproduces.
-	postReached bool
-	lastGetURL  string
+	postReached                                                         bool
+	lastGetURL                                                          string
+	initialReplayURL                                                    string
+	initialReplayAccepted, initialReplayObserved, initialReplayCanceled bool
 	// reopenSlot is 1 + the strip position the tab closed from, 0 when unknown
 	// (a closed tab restored from the saved layout): reopen puts it back there.
 	reopenSlot int
 	// untouchedHome: this tab is the Home that replaced a closed last tab and has
 	// shown nothing else since; reopen reuses it instead of adding a second tab.
-	untouchedHome bool
-	bookmark      tabBookmark // the address-bar star, read from the bookmarks store (browserbookmark.go)
+	untouchedHome    bool
+	homeIntent       *tabHomeIntent // ordinary final-Home intent; never a native-close witness
+	homeSettlement   *tabHomeIntent // one unresolved old snapshot, independent of future navigation authority
+	homePrompt       *tabHomeIntent // bounded exact prompt binding until answer/reset/document progress
+	homeAddressSeq   uint64
+	pinVersion       uint64
+	reopenOrder      uint64
+	reuseIntent      *tabHomeReuse
+	navigationIntent seam.OpaqueID // latest explicit host intent, not a native document token
+	adoption         *browserPopupAdoption
+	creation         *browserTabCreation
+	selection        *browserTabRestoreState
+	reopenSource     seam.OpaqueID // identifies one process-local final-Home snapshot, not its live tab
+	reopenAttempt    seam.OpaqueID // one claimed ordered snapshot; retained until native acceptance/refusal
+	bookmark         tabBookmark   // the address-bar star, read from the bookmarks store (browserbookmark.go)
 }
 
 func (b *browserWiring) activeTabLocked() *browserTabState { return b.tabs[b.activeHandle] }

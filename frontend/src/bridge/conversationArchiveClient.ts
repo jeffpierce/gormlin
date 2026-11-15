@@ -11,7 +11,7 @@ export function conversationArchiveRequests(request: Request) {
     conversationArchive: (conversationId: string) => act(SchemaConversationArchive, conversationId),
     conversationUnarchive: (conversationId: string) => act(SchemaConversationUnarchive, conversationId),
     conversationDelete: (conversationId: string) => act(SchemaConversationDelete, conversationId),
-    conversationArchived: async () =>
-      await request('query', SchemaConversationArchived, {}, [SchemaConversationArchived], 15_000) as ArchivedConversationList,
+    conversationArchived: async (cursor = '') =>
+      await request('query', SchemaConversationArchived, { cursor }, [SchemaConversationArchived], 15_000) as ArchivedConversationList,
   };
 }

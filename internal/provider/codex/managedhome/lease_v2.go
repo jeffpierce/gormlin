@@ -65,16 +65,12 @@ func (h *Home) AcquireAtomicJob(ctx context.Context, purpose Purpose) (*Lease, e
 		return nil, err
 	}
 	defer preparationLock.Close()
-	if err := secureDirectory(h.path, false); err != nil {
+	if err := h.checkStorageMapping(); err != nil {
 		return nil, err
 	}
-	if err := h.checkManifest(false); err != nil {
-		return nil, err
-	}
-	lock, err := openExclusive(filepath.Join(h.path, lockName))
+	lock, err := h.manager.lockInitializedHome(ctx, h, false, nil)
 	if err != nil {
-		h.manager.logLockFailure(h, err)
-		return nil, resourceRetry("home_lock_unavailable", err)
+		return nil, err
 	}
 	keep := false
 	defer func() {
@@ -82,7 +78,7 @@ func (h *Home) AcquireAtomicJob(ctx context.Context, purpose Purpose) (*Lease, e
 			_ = lock.Close()
 		}
 	}()
-	if err := h.checkManifest(false); err != nil {
+	if err := h.checkStorageMapping(); err != nil {
 		return nil, err
 	}
 	if marker, present, err := readMarker(h.path, h.storageID()); err != nil {

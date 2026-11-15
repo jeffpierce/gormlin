@@ -1,16 +1,25 @@
 import type {
   BrowserAnswerReference, BrowserBookmark, BrowserControlResult, BrowserDownload, BrowserFind, BrowserHistoryEntry,
-  BrowserHistoryStatus, BrowserKeyboardShortcut, BrowserNavigationReceipt, BrowserObservation, BrowserOwnership,
+  BrowserHistoryStatus, BrowserKeyboardShortcut, BrowserNavigationReceipt, BrowserObservation, BrowserOwnership as GeneratedBrowserOwnership,
   BrowserJSDialog, BrowserPagePermission, BrowserPopup, BrowserSecureStatus, BrowserSourceProgress, BrowserStateEvent, BrowserTab, PagePermissionRule,
+  BrowserSessionSaveStatus, BrowserCloseStatus,
 } from '../bridge/generated/browser.gen';
 
 export { SchemaBrowserControl, SchemaBrowserState } from '../bridge/generated/browser.gen';
 export type {
   BrowserActor, BrowserAnswerReference, BrowserBookmark, BrowserControlAction, BrowserControlEvent, BrowserControlOutcome,
   BrowserControlResult, BrowserDownload, BrowserFind, BrowserHistoryEntry, BrowserHistoryStatus, BrowserKeyboardShortcut,
-  BrowserNavigationReceipt, BrowserObservation, BrowserOwnerState, BrowserOwnership, BrowserJSDialog, BrowserPagePermission, BrowserPopup,
+  BrowserNavigationReceipt, BrowserObservation, BrowserOwnerState, BrowserJSDialog, BrowserPagePermission, BrowserPopup,
   BrowserSecureNotice, BrowserSecureStatus, BrowserSourceProgress, BrowserStateEvent, BrowserTab, PagePermissionRule,
 } from '../bridge/generated/browser.gen';
+
+export type BrowserLatchDurability = 'unknown' | 'saved' | 'pending' | 'failed';
+// The generated wire type is updated by the central browser wiregen gate. Keep
+// this consumer compatible with both that generated form and legacy snapshots.
+export type BrowserOwnership = GeneratedBrowserOwnership & {
+  readonly latch_durability?: BrowserLatchDurability;
+  readonly latch_durability_revision?: number;
+};
 
 /**
  * What the Browser surfaces render. It is the host's gormlin.browser.state.v1
@@ -20,6 +29,9 @@ export type {
  * neither is re-validated here.
  */
 export interface BrowserViewState {
+  readonly session_save?: BrowserSessionSaveStatus | null;
+  readonly close?: BrowserCloseStatus | null;
+  readonly close_revision?: number;
   readonly attached: boolean;
   readonly target_id: string | null;
   readonly generation: number | null;
@@ -56,6 +68,7 @@ export interface BrowserViewState {
 export const unavailableInputOwner: BrowserOwnership = {
   revision: 0, state: 'unavailable', auto_acquire: false, owner: null, previous_owner: null,
   resumable: false, expires_at: null, cause: 'Browser ownership has not been observed.', effect_unobserved: false,
+  latch_durability: 'unknown', latch_durability_revision: 0,
 };
 
 export const initialBrowserState: BrowserViewState = {
@@ -79,6 +92,7 @@ export function viewFromEvent(event: BrowserStateEvent): BrowserViewState {
  */
 export function viewFromResult(result: BrowserControlResult): BrowserViewState {
   return {
+    session_save: result.session_save, close: result.close, close_revision: result.close_revision,
     attached: result.attached, target_id: result.target_id, generation: result.generation,
     url: result.url ?? result.observation.url, title: result.title ?? result.observation.title,
     loading: result.loading, can_go_back: result.can_go_back, can_go_forward: result.can_go_forward,

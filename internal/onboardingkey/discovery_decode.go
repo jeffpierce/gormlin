@@ -30,7 +30,7 @@ func decodeAnthropicPage(raw []byte) (anthropicPage, error) {
 		HasMore bool              `json:"has_more"`
 		LastID  *string           `json:"last_id"`
 	}
-	if !completeJSON(raw, &body) {
+	if !completeJSON(raw, &body) || body.Data == nil {
 		return anthropicPage{}, invalid("inventory_invalid")
 	}
 	page := anthropicPage{Models: make([]seam.ProviderModel, 0, len(body.Data)), HasMore: body.HasMore}

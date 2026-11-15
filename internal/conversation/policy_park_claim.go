@@ -7,8 +7,8 @@ import (
 )
 
 // ClaimPolicyPark hands the held turn's original command and acceptance, with
-// its private checkpoint, to the executor of this process. A rebuilt hold has
-// no prior executor either: the only executor is this process.
+// its private checkpoint, to the executor of this process. Historical holds
+// are interrupted at boot and are never claimable here.
 func (s *Store) ClaimPolicyPark(_ context.Context, operationID, parkID seam.OpaqueID) (seam.PolicyParkContinuation, error) {
 	var zero seam.PolicyParkContinuation
 	if operationID == "" || parkID == "" || s.currentEndpoint == nil {

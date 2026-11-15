@@ -10,6 +10,7 @@ import (
 
 type dispatchUsageObserver struct {
 	store           seam.UsageWriter
+	retention       *nativeUsageRetention
 	id              seam.OpaqueID
 	nativeTurnReady chan struct{}
 	nativeTurnOnce  sync.Once

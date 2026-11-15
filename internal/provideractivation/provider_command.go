@@ -15,6 +15,7 @@ func copyProviderCommand(input ProviderCommand) (ProviderCommand, error) {
 		return cmd, failure("provider_command_encoding")
 	}
 	cmd.control = input.control
+	cmd.material = input.material
 	seen := map[string]bool{}
 	sourceMutations := map[string]bool{}
 	sourceReferences := map[string]int{}
@@ -47,4 +48,24 @@ func copyProviderCommand(input ProviderCommand) (ProviderCommand, error) {
 		return cmd, err
 	}
 	return cmd, nil
+}
+
+// WithMaterial attaches a private preparation candidate, excluded from wire copies.
+func (c ProviderCommand) WithMaterial(m *credentialauthority.PreparedMaterial) ProviderCommand {
+	c.material = m
+	return c
+}
+
+func validateCommandMaterial(c ProviderCommand) error {
+	if c.material == nil {
+		return nil
+	}
+	for _, ref := range c.Config.Desired.Credentials {
+		for _, route := range c.Config.Desired.Routes {
+			if route.CredentialID == ref.ID && route.AccountID == ref.AccountID && c.material.Matches(ref.SourceID, ref.AccountID, route.TypeID) {
+				return nil
+			}
+		}
+	}
+	return failure("prepared_material_command_identity_mismatch")
 }

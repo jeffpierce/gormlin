@@ -13,15 +13,20 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Probe is the operator-run test connection: a model listing, then one tiny
-// billed streamed chat to modelID. Only what it saw is Observed. A returned
+// Probe is the operator-run test connection: a model listing, then a tiny
+// billed streamed chat with at most one token-parameter retry to modelID.
+// Only qualified stream facts become dialect observations. A returned
 // error means the probe aborted (credential rejected, cancellation); step
 // failures that leave later steps possible are reported in Steps.
 func Probe(ctx context.Context, client *http.Client, settings providerconfig.CompatSettings,
-	cred seam.HTTPCredentialHandle, modelID string) (ProbeResult, error) {
+	cred seam.HTTPCredentialHandle, modelID string, accounting ...*ProbeUsage) (ProbeResult, error) {
 	host := hostOf(settings.BaseURL)
 	res := ProbeResult{Host: host, Model: modelID}
 	finish := func(err error) (ProbeResult, error) {
+		res.StepsSucceeded = len(res.Steps) == 2
+		for _, step := range res.Steps {
+			res.StepsSucceeded = res.StepsSucceeded && step.OK
+		}
 		res.Dialect = res.Dialect.Normalize()
 		res.Merged = settings.Dialect.Normalize().MergeObserved(res.Dialect)
 		res.Changes = buildChanges(settings.Dialect, res.Dialect)
@@ -53,11 +58,19 @@ func Probe(ctx context.Context, client *http.Client, settings providerconfig.Com
 	}
 
 	started = time.Now()
-	chat := probeChat(ctx, client, settings, modelID, cred)
+	var usage *ProbeUsage
+	if len(accounting) > 0 {
+		usage = accounting[0]
+	}
+	chat := probeChat(ctx, client, settings, modelID, cred, usage)
+	res.Attempts = chat.Attempts
 	res.Dialect = res.Dialect.MergeObserved(chat.Dialect)
 	step = ProbeStep{Name: "chat_stream", OK: chat.Err == nil, Cause: Cause(chat.Err), DurationMS: time.Since(started).Milliseconds()}
 	res.Steps = append(res.Steps, step)
 	logStep(host, modelID, step, chat.Dialect)
+	if ctx.Err() != nil {
+		return finish(ctx.Err())
+	}
 	if abort(chat.Err) {
 		return finish(chat.Err)
 	}

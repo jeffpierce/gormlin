@@ -57,6 +57,8 @@ func recordCodexLogin(logger *slog.Logger, records CodexLoginRecords, obs CodexL
 				"source_id", obs.SourceID, "account_id", obs.AccountID, "stage", obs.Stage, "cause", "login_record_write_failed", "effect", "a Codex login change after a restart may go unnoticed")
 		} else {
 			record, durable = saved, true
+			noteRecovered(logger, "codex-login-record:"+obs.SourceID, "codex login record persistence recovered",
+				"module", "credential", "source_id", obs.SourceID, "account_id", obs.AccountID, "stage", obs.Stage)
 		}
 	}
 	if obs.State != CodexSignInChatGPT || obs.LoginFP == "" {

@@ -12,12 +12,10 @@ type shellRetired string
 func (c shellRetired) Error() string { return "shell channel retired: " + string(c) }
 
 func (w *windowStartup) watchShellChannelRetirement(host *cef.Host) {
-	select {
-	case <-host.WindowClosing():
-		w.retireShellChannel("window_closing")
-	case <-host.WindowClosed():
-		w.retireShellChannel("window_closed")
-	}
+	<-host.Retired()
+	// Native retirement ends the page transport, not retained application
+	// observers. The coordinator joins final callbacks before cancelling w.ctx.
+	w.sh.RetireCEFPageChannel()
 }
 
 func (w *windowStartup) retireShellChannel(cause string) {

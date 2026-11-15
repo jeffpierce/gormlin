@@ -1,7 +1,8 @@
 import type { ConversationController } from './conversationControllerState';
 import { mergeChronologyGroups } from './conversationFrameChronology';
-import { outcomeRow, typedErrorRow, type ShellMessage } from './transcriptModel';
+import { outcomeRow, palaceContextNoticeRow, typedErrorRow, type ShellMessage } from './transcriptModel';
 import type { ConversationNotice } from '../bridge/generated/conversationNotice.gen';
+import { asRefusalCause, type RefusalCause } from '../bridge/refusalCause';
 
 function noticeKey(notice: ConversationNotice): string { return JSON.stringify([notice.code, notice.message, notice.anchor_operation_id || '']); }
 export function noticeFromRow(item: ConversationController, row: ShellMessage): ConversationNotice | null {
@@ -22,6 +23,7 @@ const CONTEXT_COMPACTED = new Set(['context_compacted_to_fit', 'context_compacte
   // A route pool's fallback use (internal/message/route_pool_report.go). Its choice line is not shown (mergeNoticeHistory).
   'route_pool_fallback']);
 function hostContextNoticeRow(notice: ConversationNotice): ShellMessage | null {
+  if (notice.code === 'palace_whiff_incomplete') return palaceContextNoticeRow(notice.message);
   if (notice.code === 'context_window_reached') return outcomeRow('failed', notice.message);
   return CONTEXT_COMPACTED.has(notice.code) ? outcomeRow('completed', notice.message) : null;
 }
@@ -35,6 +37,13 @@ export function noticeRow(notice: ConversationNotice): ShellMessage {
 }
 export function mergeNoticeHistory(item: ConversationController, durable: readonly ConversationNotice[]): readonly ShellMessage[] {
   const conditions = new Map<string, ConversationNotice>();
+  const localClasses = new Map<string, RefusalCause>();
+  for (const row of item.notices) {
+    const notice = noticeFromRow(item, row);
+    const segment = row.segments.find((part) => part.kind === 'tool-call');
+    const classified = segment?.kind === 'tool-call' && segment.toolCall.kind === 'typed-error' ? asRefusalCause(segment.toolCall.causeType) : undefined;
+    if (notice && classified) localClasses.set(noticeKey(notice), classified);
+  }
   for (const notice of [...item.notices.map((row) => noticeFromRow(item, row)).filter((value): value is ConversationNotice => value !== null), ...durable]) {
     const key = noticeKey(notice); const prior = conditions.get(key);
     const occurrences = new Map([...(prior?.occurrences ?? []), ...notice.occurrences].map((event) => [event.event_id, event]));
@@ -42,7 +51,11 @@ export function mergeNoticeHistory(item: ConversationController, durable: readon
   }
   // Auto's model choice is not a row in the chat (project lead, 2026-11-10: it showed as "completed", out of order, and read as
   // the model having stopped when it had only been picked). The host still logs the choice; a fallback keeps its row.
-  return [...conditions.values()].filter((notice) => notice.code !== 'route_pool_choice').map(noticeRow);
+  return [...conditions.values()].filter((notice) => notice.code !== 'route_pool_choice').map((notice) => {
+    const row = noticeRow(notice); const classified = localClasses.get(noticeKey(notice));
+    return classified ? { ...row, segments: row.segments.map((segment) => segment.kind === 'tool-call' && segment.toolCall.kind === 'typed-error'
+      ? { ...segment, toolCall: { ...segment.toolCall, causeType: classified } } : segment) } : row;
+  });
 }
 
 export function mergeLocalNotices(item: ConversationController, messages: readonly ShellMessage[], busy: boolean): ShellMessage[] {

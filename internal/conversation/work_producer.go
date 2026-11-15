@@ -98,8 +98,12 @@ func typedAdmissionError(err error, code seam.Code, phase seam.Phase, reason, me
 	if errors.As(err, &typed) {
 		return typed
 	}
+	var typedPointer *seam.TypedError
+	if errors.As(err, &typedPointer) && typedPointer != nil {
+		return *typedPointer
+	}
 	return seam.TypedError{Code: code, Phase: phase, Retryability: seam.RetryReconcileFirst,
 		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
 		Presentation: seam.PresentationUserAction, Message: message,
-		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation", Type: reason}}
+		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation", Type: reason, Message: safeDependencyCause(err)}}
 }

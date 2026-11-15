@@ -43,7 +43,7 @@ func (s *Store) projectGoalTarget(ctx context.Context, target seam.GoalTarget) s
 
 // readGoalCandidates lists the caller's goals after the keyset position, oldest
 // first, with the query's owner, id and completion filters applied.
-func (s *Store) readGoalCandidates(q seam.GoalReadQuery, afterStamp, afterID string) ([]*goal, error) {
+func (s *Store) readGoalCandidates(q seam.GoalReadQuery, after time.Time, afterID string) ([]*goal, error) {
 	goals, err := s.all()
 	if err != nil {
 		return nil, err
@@ -55,8 +55,7 @@ func (s *Store) readGoalCandidates(q seam.GoalReadQuery, afterStamp, afterID str
 			(q.GoalID != "" && g.id() != q.GoalID) || (q.ExcludeCompleted && b.State == seam.GoalCompleted) {
 			continue
 		}
-		created := stamp(g.job.CreatedAt)
-		if afterStamp != "" && !(created > afterStamp || (created == afterStamp && string(g.id()) > afterID)) {
+		if afterID != "" && !afterGoalCursor(g.job.CreatedAt, string(g.id()), after, afterID) {
 			continue
 		}
 		out = append(out, g)
@@ -131,14 +130,24 @@ func encodeCursor(stamp, id string) string {
 	return base64.RawURLEncoding.EncodeToString([]byte(stamp + "\n" + id))
 }
 
-func decodeCursor(cursor string) (string, string, error) {
+func decodeCursor(cursor string) (time.Time, string, error) {
 	if cursor == "" {
-		return "", "", nil
+		return time.Time{}, "", nil
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(cursor)
 	parts := strings.Split(string(raw), "\n")
 	if err != nil || len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return "", "", fmt.Errorf("goals: read cursor is invalid")
+		return time.Time{}, "", fmt.Errorf("goals: read cursor is invalid")
 	}
-	return parts[0], parts[1], nil
+	at, err := time.Parse(time.RFC3339Nano, parts[0])
+	if err != nil {
+		return time.Time{}, "", fmt.Errorf("goals: read cursor is invalid")
+	}
+	return at, parts[1], nil
+}
+
+// afterGoalCursor uses the same instant-and-ID ordering as the source lists.
+// Previously issued RFC3339Nano cursors remain valid, including short fractions.
+func afterGoalCursor(at time.Time, id string, after time.Time, afterID string) bool {
+	return at.After(after) || (at.Equal(after) && id > afterID)
 }

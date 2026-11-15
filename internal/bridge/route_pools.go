@@ -64,7 +64,7 @@ func (r *Router) routeRoutePools(env Envelope, deps Deps, log *slog.Logger) {
 	if write {
 		lane = seam.LaneCommand
 	}
-	accepted, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	accepted, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		var err error
 		reply := routing.PoolsReply{SchemaVersion: SchemaRoutePools, CommandID: request.CommandID, Pools: []routing.Pool{}}
 		switch request.Action {
@@ -93,7 +93,14 @@ func (r *Router) routeRoutePools(env Envelope, deps Deps, log *slog.Logger) {
 			reply.Pools, err = deps.RoutePools.List(ctx)
 		}
 		if err == nil && (request.Action == routing.PoolsList || request.Action == routing.PoolsSaveVendorOrder) {
-			order := deps.RoutePools.VendorOrder(ctx)
+			var order routing.VendorOrder
+			if reader, ok := deps.RoutePools.(interface {
+				ReadVendorOrder(context.Context) (routing.VendorOrder, error)
+			}); ok {
+				order, err = reader.ReadVendorOrder(ctx)
+			} else {
+				order = deps.RoutePools.VendorOrder(ctx)
+			}
 			reply.VendorOrder = &order
 		}
 		if err != nil {

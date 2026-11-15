@@ -37,7 +37,7 @@ type runtimeSession struct {
 	stderr          *stderrTail
 	protocolVersion string
 	closeTransport  func()
-	changed         chan<- string
+	changed         chan<- *runtimeSession
 	serverName      string
 	mu              sync.RWMutex
 	catalogMu       sync.Mutex
@@ -47,7 +47,9 @@ type runtimeSession struct {
 	refs            int
 	retired         bool
 	closing         bool
-	changedPending  atomic.Bool
+	catalogEpoch    uint64
+	catalogAttempt  uint64
+	changedPending  bool
 }
 
 func (s *runtimeSession) acquire() bool {
@@ -109,6 +111,10 @@ func (s *runtimeSession) close() {
 func (s *runtimeSession) refreshCatalog(ctx context.Context) error {
 	s.catalogMu.Lock()
 	defer s.catalogMu.Unlock()
+	s.mu.Lock()
+	epoch := s.catalogEpoch
+	s.catalogAttempt = epoch
+	s.mu.Unlock()
 	var next []seam.MCPRemoteTool
 	cursor := ""
 	seen := map[string]bool{}
@@ -117,12 +123,13 @@ func (s *runtimeSession) refreshCatalog(ctx context.Context) error {
 	for page := 0; page < maxCatalogPages; page++ {
 		token := uuid.NewString()
 		params := &mcp.ListToolsParams{Meta: mcp.Meta{"progressToken": token}, Cursor: cursor}
-		_, sdkErr := mcp.CallCustomMethod[*mcp.ListToolsParams, *mcp.ListToolsResult](ctx, s.client, "tools/list", params)
+		requestCtx, auth := observeAuthentication(ctx)
+		_, sdkErr := mcp.CallCustomMethod[*mcp.ListToolsParams, *mcp.ListToolsResult](requestCtx, s.client, "tools/list", params)
 		raw, captured := s.observer.take(token)
 		if !captured {
 			cause := errors.New("MCP catalog response was not correlated")
 			if sdkErr != nil {
-				cause = sdkErr
+				cause = authenticationError(requestCtx, auth, sdkErr)
 			}
 			s.markCatalogStale(cause)
 			return safeError(cause)
@@ -160,8 +167,10 @@ func (s *runtimeSession) refreshCatalog(ctx context.Context) error {
 			if hiddenCount > 0 {
 				logHiddenTools(s, hiddenCount, len(next))
 			}
-			s.catalogStale = false
-			s.catalogCause = ""
+			s.catalogStale = s.catalogEpoch != epoch
+			if !s.catalogStale {
+				s.catalogCause = ""
+			}
 			s.mu.Unlock()
 			return nil
 		}
@@ -183,24 +192,7 @@ func (s *runtimeSession) markCatalogStale(err error) {
 	s.mu.Unlock()
 }
 
-func (s *runtimeSession) notifyCatalogChanged() {
-	if s.changed == nil || !s.changedPending.CompareAndSwap(false, true) {
-		return
-	}
-	s.mu.Lock()
-	s.catalogStale = true
-	s.catalogCause = "remote_tool_list_changed"
-	s.mu.Unlock()
-	select {
-	case s.changed <- s.serverName:
-	default:
-		s.changedPending.Store(false)
-	}
-}
-
-func (s *runtimeSession) clearChanged() { s.changedPending.Store(false) }
-
-func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operationID seam.OpaqueID, generation, revision uint64, log *slog.Logger, changed chan<- string, confiner *sandbox.Confiner) (*runtimeSession, error) {
+func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operationID seam.OpaqueID, generation, revision uint64, log *slog.Logger, changed chan<- *runtimeSession, confiner *sandbox.Confiner) (*runtimeSession, error) {
 	if err := validateConfig(cfg); err != nil {
 		return nil, err
 	}
@@ -208,6 +200,7 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 	stopOnPrepareCancel := context.AfterFunc(ctx, cancel)
 	defer stopOnPrepareCancel()
 	obs := newRawObserver()
+	obs.log = log.With("module", "mcp.client", "server", cfg.Name, "generation", generation, "config_revision", revision)
 	var runtime atomic.Pointer[runtimeSession]
 	client := mcp.NewClient(&mcp.Implementation{Name: "gormlin-mcp-client", Version: "1"}, &mcp.ClientOptions{Logger: discardLogger(), Capabilities: &mcp.ClientCapabilities{}, MultiRoundTrip: &mcp.MultiRoundTripOptions{Disabled: true}, ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) {
 		if session := runtime.Load(); session != nil {
@@ -225,6 +218,7 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 		stderr, _ = command.Stderr.(*stderrTail)
 	}
 	connectCtx, stop := context.WithTimeout(baseCtx, 15*time.Second)
+	connectCtx, auth := observeAuthentication(connectCtx)
 	cs, err := client.Connect(connectCtx, transport, nil)
 	if err != nil {
 		stop()
@@ -233,7 +227,7 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 		if closeTransport != nil {
 			closeTransport()
 		}
-		if obs.requiresAuth() {
+		if isAuthenticationError(authenticationError(connectCtx, auth, err)) {
 			return nil, connectionFailure{cause: "auth_required", stderr: stderrText(stderr)}
 		}
 		return nil, connectionFailure{cause: safeCause(err), stderr: stderrText(stderr)}
@@ -253,7 +247,7 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 	catalogCtx, stopCatalog := context.WithTimeout(baseCtx, 30*time.Second)
 	defer stopCatalog()
 	if err := s.refreshCatalog(catalogCtx); err != nil {
-		if obs.requiresAuth() {
+		if isAuthenticationError(err) {
 			s.retire(true)
 			return nil, connectionFailure{cause: "auth_required", stderr: stderrText(stderr)}
 		}

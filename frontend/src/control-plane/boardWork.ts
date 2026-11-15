@@ -4,12 +4,15 @@ import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
 import type { HeartbeatOccurrence, HeartbeatSchedule } from '../bridge/generated/heartbeat.gen';
 import type { JobRecord } from '../bridge/generated/jobs.gen';
 import type { WorkerRosterRow } from '../bridge/workerRosterClient';
+import type { OllamaSetupJob } from '../bridge/onboardingLocalClient';
+import { setupJobNeedsReview } from '../onboarding/ollamaSetupFacts';
+import { setupAcknowledgmentBlocked } from './boardSetupStatus';
 import { stateFor, type PresentationState } from '../state-vocab';
 import type { BoardGoal } from './boardGoals';
 
 /** What a Board row is, shown as a small label under the name. */
-export type BoardKind = 'main' | 'tab' | 'child' | 'dag-worker' | 'dag-run' | 'command' | 'heartbeat' | 'goal';
-export const KIND_LABEL: Record<BoardKind, string> = { main: 'Main', tab: 'Tab', child: 'Child agent', 'dag-worker': 'Job worker', 'dag-run': 'Job run', command: 'Command job', heartbeat: 'Heartbeat', goal: 'Goal' };
+export type BoardKind = 'main' | 'tab' | 'child' | 'dag-worker' | 'dag-run' | 'command' | 'heartbeat' | 'goal' | 'embedding-setup';
+export const KIND_LABEL: Record<BoardKind, string> = { main: 'Main', tab: 'Tab', child: 'Child agent', 'dag-worker': 'Job worker', 'dag-run': 'Job run', command: 'Command job', heartbeat: 'Heartbeat', goal: 'Goal', 'embedding-setup': 'Ollama setup' };
 
 /** How a row is stopped: the existing request for its kind, or the stated reason there is none. */
 export type BoardStop = { readonly kind: 'conversation'; readonly operationId: string }
@@ -17,6 +20,7 @@ export type BoardStop = { readonly kind: 'conversation'; readonly operationId: s
   | { readonly kind: 'dag-run'; readonly run: DAGRunSummary }
   | { readonly kind: 'command'; readonly job: JobRecord }
   | { readonly kind: 'goal'; readonly goal: BoardGoal }
+  | { readonly kind: 'embedding-setup'; readonly job: OllamaSetupJob }
   | { readonly kind: 'none'; readonly reason: string };
 
 export interface BoardRow {
@@ -37,10 +41,26 @@ export interface BoardRow {
   readonly jobId?: string;
   /** Set on goal rows: the goal's steps, Jobs and identity. */
   readonly goal?: BoardGoal;
+  readonly setupJob?: OllamaSetupJob;
   readonly stop: BoardStop;
   /** A command an agent ran as a tool step: its outcome went back to that agent, which may fix and rerun it,
    * so it is not a Board failure of its own (project lead, 2026-11-04: failures for commands that get redone are not a good look). */
   readonly agentStep?: boolean;
+}
+
+export function setupJobRow(job: OllamaSetupJob): BoardRow {
+  const live = job.job_state === 'running' || job.job_state === 'held';
+  const status = String(job.operation.status);
+  const shown = job.job_state === 'interrupted' ? opState('interrupted') : status === 'succeeded' ? opState('completed') : opState(status);
+  const needsReview = setupJobNeedsReview(job);
+  const completedPhase = job.job_state === 'interrupted' && job.effect_state === 'completed' && Boolean(job.effect_phase);
+  const phaseDetail = completedPhase ? `${setupAcknowledgmentBlocked(job) ? 'Earlier observation: ' : 'Saved '}${job.effect_phase} phase returned successfully; overall setup result is unknown.` : '';
+  const details = [job.operation.stage || job.setup_action, job.operation.cause, phaseDetail || (needsReview ? 'Outcome unconfirmed; review before acknowledging.' : ''), job.cleanup_unconfirmed ? 'Cleanup is unconfirmed.' : ''].filter(Boolean).join(' · ');
+  return { key: `setup:${job.job_id}`, live, kind: 'embedding-setup', jobId: job.job_id, setupJob: job,
+    name: `Ollama ${job.operation.model}`, ...shown, task: details, startedAt: job.created_at, endedAt: live ? undefined : job.updated_at,
+    noTabReason: 'Setup is not attached to a conversation.',
+    ...(job.operation.total > 0 ? { progress: { done: job.operation.completed, total: job.operation.total } } : {}),
+    stop: live && !job.cancel_requested ? { kind: 'embedding-setup', job } : { kind: 'none', reason: live ? 'Stop already requested.' : 'This setup is not running.' } };
 }
 
 /** A presentation state plus the plain-language qualifier shown beside its word (the closed vocabulary has no `stopping` or `queued`). */
@@ -127,10 +147,19 @@ export function heartbeatRow(schedule: HeartbeatSchedule, occurrence: HeartbeatO
   const execution = occurrence.execution;
   if (!execution) return undefined;
   const live = ACTIVE_OP.includes(execution.state);
+  const interval = schedule.interval_seconds;
+  const intervalText = interval === undefined ? 'interval not observed' : formatHeartbeatInterval(interval);
   return { key: `hb:${occurrence.occurrence_id}`, live, kind: 'heartbeat', name: `Heartbeat ${schedule.standing_agent_id.split(':')[1] || schedule.standing_agent_id}`,
-    ...opState(execution.state), task: execution.reason || (schedule.cron ? `cron ${schedule.cron}` : `every ${Math.round((schedule.interval_seconds ?? 0) / 60)} min`), startedAt: occurrence.due_at,
+    ...opState(execution.state), task: execution.reason || (schedule.cron ? `cron ${schedule.cron}` : `every ${intervalText}`), startedAt: occurrence.due_at,
     endedAt: live ? undefined : execution.observed_at, conversationId: schedule.destination.conversation_id, noTabReason: '',
     stop: live && execution.operation_id && execution.state !== 'cancelling' ? { kind: 'conversation', operationId: execution.operation_id } : { kind: 'none', reason: 'This heartbeat run is not stoppable now.' } };
+}
+
+function formatHeartbeatInterval(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  const remainder = seconds % 60;
+  if (minutes === 0) return `${seconds} sec`;
+  return remainder === 0 ? `${minutes} min` : `${minutes} min ${remainder} sec`;
 }
 
 export const splitRows = (rows: readonly BoardRow[]) => ({ active: rows.filter((row) => row.live), recent: rows.filter((row) => !row.live)

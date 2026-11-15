@@ -39,6 +39,7 @@ func TestJobStartedInTheCreatingTurnIsTheGoalsChild(t *testing.T) {
 		t.Fatalf("creating turn after the create: %v %+v, want it under goal %s at revision %d", err, now, created.GoalID, created.Revision)
 	}
 	job := seam.JobTarget{JobID: "job1", JobAttemptID: "attempt1"}
+	retainCommandFixture(t, h, job)
 	linked, found, err := store.LinkGoalChildJobToParentOperation(ctx, "op1", job)
 	if err != nil || !found || linked.GoalID != created.GoalID || linked.GoalRevision != created.Revision {
 		t.Fatalf("job started later in the creating turn: found=%v err=%v %+v", found, err, linked)

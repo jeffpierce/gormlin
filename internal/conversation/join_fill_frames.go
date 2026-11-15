@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -21,12 +22,29 @@ func attachmentByID(_ context.Context, id seam.OpaqueID) (seam.ConversationAttac
 }
 
 // closeAttachment closes the attachment and returns it.
-func closeAttachment(_ context.Context, id seam.OpaqueID, revision int64) (seam.ConversationAttachment, error) {
+func closeAttachment(ctx context.Context, id seam.OpaqueID, revision int64) (seam.ConversationAttachment, error) {
+	current, ok := liveAttachmentByID(id)
+	if !ok {
+		return seam.ConversationAttachment{}, catalogError(seam.CodeAttachmentStale, "attachment_missing", "The conversation attachment is not open in this process.")
+	}
+	release, err := acquireChoiceTransaction(ctx, current.ConversationID)
+	if err != nil {
+		return seam.ConversationAttachment{}, err
+	}
+	defer release()
 	live.mu.Lock()
 	a, ok := live.attachments[id]
 	if !ok {
 		live.mu.Unlock()
 		return seam.ConversationAttachment{}, catalogError(seam.CodeAttachmentStale, "attachment_missing", "The conversation attachment is not open in this process.")
+	}
+	if err := ctx.Err(); err != nil {
+		live.mu.Unlock()
+		return seam.ConversationAttachment{}, err
+	}
+	if a.Closed || a.Revision != revision || a.ConversationID != current.ConversationID {
+		live.mu.Unlock()
+		return seam.ConversationAttachment{}, catalogError(seam.CodeAttachmentStale, "attachment_revision_mismatch", "The conversation attachment changed before it could be closed.")
 	}
 	a.Closed, a.Revision = true, a.Revision+1
 	closed := *a
@@ -55,12 +73,33 @@ func completedHeadReceiptAt(ctx context.Context, conversationID, headID string, 
 	if err != nil {
 		return nativeSessionFact{}, false, err
 	}
-	var fact nativeSessionFact
-	found, err := files.ReadFact(ctx, conversationID, factNativeSession, &fact)
-	if err != nil || !found || fact.HeadID != headID {
+	heads, err := headHistory(ctx, files, seam.OpaqueID(conversationID))
+	if err != nil {
 		return nativeSessionFact{}, false, err
 	}
-	return fact, true, nil
+	var generation int64 = -1
+	for _, head := range heads {
+		if head.HeadID == headID {
+			generation = head.Generation
+		}
+	}
+	if generation < 0 {
+		return nativeSessionFact{}, false, nil
+	}
+	facts, err := files.FactHistory(ctx, conversationID, factNativeSession)
+	if err != nil {
+		return nativeSessionFact{}, false, err
+	}
+	for i := len(facts) - 1; i >= 0; i-- {
+		var fact nativeSessionFact
+		if err := json.Unmarshal(facts[i], &fact); err != nil {
+			return fact, false, err
+		}
+		if fact.HeadID == headID && fact.Generation == generation {
+			return fact, true, nil
+		}
+	}
+	return nativeSessionFact{}, false, nil
 }
 
 // joinOperationStreamFrames: the retained stream-event payloads of an

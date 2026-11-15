@@ -50,14 +50,16 @@ type TierSetter interface {
 // Record is one plan proposal as the card shows it; the wire shape lives in seam.
 type Record = seam.PlanRecord
 
-// planLine is the persisted shape: one line per state change of a tool call.
+// planLine is the persisted shape. Accepted snapshots retain the entire plan
+// so bounded reads never need an old proposal to recover unfinished effects.
 type planLine struct {
-	ToolCallID string `json:"tool_call_id"`
-	State      string `json:"state"`
-	Plan       string `json:"plan,omitempty"`
-	EditedPlan string `json:"edited_plan,omitempty"`
-	Reason     string `json:"reason,omitempty"`
-	At         string `json:"at"`
+	Approval   *seam.PlanApproval `json:"approval,omitempty"`
+	ToolCallID string             `json:"tool_call_id"`
+	State      string             `json:"state"`
+	Plan       string             `json:"plan,omitempty"`
+	EditedPlan string             `json:"edited_plan,omitempty"`
+	Reason     string             `json:"reason,omitempty"`
+	At         string             `json:"at"`
 	// Objective and Steps are the structure the agent declared with the plan.
 	Objective string          `json:"objective,omitempty"`
 	Steps     []seam.GoalStep `json:"steps,omitempty"`

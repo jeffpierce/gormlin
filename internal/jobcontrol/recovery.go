@@ -27,6 +27,12 @@ type UnresolvedJob struct {
 // an OS handle from a numeric PID and never relaunches an accepted intent. Exact
 // owner death is necessary before any old job is settled as interrupted.
 func (a *Authority) Recover(ctx context.Context) (RecoveryResult, error) {
+	return a.recover(ctx, true)
+}
+
+func (a *Authority) recover(ctx context.Context, retryUnknown bool) (RecoveryResult, error) {
+	a.recoverMu.Lock()
+	defer a.recoverMu.Unlock()
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -41,7 +47,16 @@ func (a *Authority) Recover(ctx context.Context) (RecoveryResult, error) {
 			retainUnresolved(&result, job, "context_canceled")
 			return result, ctx.Err()
 		}
-		if a.lookup(job.JobTarget) != nil {
+		if e := a.lookup(job.JobTarget); e != nil {
+			select {
+			case <-e.done:
+				if e.holdRelease.Load() {
+					if err := a.recoverOwned(ctx, e, retryUnknown); err != nil {
+						retainUnresolved(&result, job, err.Error())
+					}
+				}
+			default:
+			}
 			continue
 		}
 		observation := seam.HostProcessObservation{State: "unavailable", Reason: "observer_unavailable"}
@@ -61,7 +76,21 @@ func (a *Authority) Recover(ctx context.Context) (RecoveryResult, error) {
 			a.logTempHeld(job, "owner_not_confirmed_dead")
 			continue
 		}
-		if job.Process != nil && a.KillOrphan != nil {
+		if seam.JobExternalOutcomeUnresolved(job) {
+			retainUnresolved(&result, job, "external_effect_completion_unconfirmed")
+			a.logTempHeld(job, "external_effect_completion_unconfirmed")
+			continue
+		}
+		if job.State == seam.JobStarting && job.Process == nil && job.ReasonCode != "launch_cleanup_pending_no_process" {
+			// Creation may have happened before its exact identity could be saved.
+			// Missing identity is not evidence that no process used LaunchTemp.
+			retainUnresolved(&result, job, "launch_process_identity_unrecorded")
+			a.logTempHeld(job, "launch_process_identity_unrecorded")
+			continue
+		}
+
+		groupEnded := job.Exit != nil && job.Exit.RootExited && job.Exit.GroupEmpty
+		if job.Process != nil && !groupEnded && a.KillOrphan != nil {
 			killed, orphanErr := a.KillOrphan(ctx, *job.Process)
 			if orphanErr != nil {
 				if ctx.Err() != nil {
@@ -89,7 +118,7 @@ func (a *Authority) Recover(ctx context.Context) (RecoveryResult, error) {
 				"kill_requested", killed,
 				"automatic_relaunch", false)
 		}
-		if job.Process != nil && a.KillOrphan == nil {
+		if job.Process != nil && !groupEnded && a.KillOrphan == nil {
 			retainUnresolved(&result, job, "orphan_observer_unavailable")
 			a.logTempHeld(job, "orphan_observer_unavailable")
 			a.repeats.Fail(a.Logger, slog.LevelWarn, "orphan:"+string(job.JobAttemptID), "orphan_observer_unavailable", "orphaned job process unresolved", "receipt", true, "job_id", job.JobID,
@@ -97,7 +126,11 @@ func (a *Authority) Recover(ctx context.Context) (RecoveryResult, error) {
 				"creation_token", job.Process.CreationToken, "cause", "orphan_observer_unavailable", "effect", "the process may still be running; no observer to check it")
 			continue
 		}
-		a.releaseOrphanTemp(job)
+		if err := a.releaseOrphanTemp(job); err != nil {
+			retainUnresolved(&result, job, "launch_temp_cleanup_failed")
+			a.logTempHeld(job, "launch_temp_cleanup_failed")
+			continue
+		}
 		// Missing capture is possible for an intent whose process never launched;
 		// output abandonment must never fabricate a process or a zero-length tail.
 		if _, inspectErr := a.OutputStore.Inspect(ctx, job.JobTarget); inspectErr == nil {
@@ -129,7 +162,7 @@ func (a *Authority) ReconcileOrphans(ctx context.Context) (RecoveryResult, error
 	}
 	var latest RecoveryResult
 	for {
-		result, err := a.Recover(ctx)
+		result, err := a.recover(ctx, false)
 		if err == nil {
 			latest = result
 		} else if ctx.Err() != nil {

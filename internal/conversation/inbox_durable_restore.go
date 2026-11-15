@@ -22,8 +22,8 @@ const (
 )
 
 // UnclaimedInboxItems reads every transcript that holds inbox_queue lines and
-// returns, in original order, the queued items that were neither settled nor
-// claimed. Each item is addressed to the conversation whose file holds it.
+// returns, in original order, unclaimed content as delivery-unknown, never
+// runnable pending work. Each item belongs to the conversation holding its file.
 func (f *TranscriptFiles) UnclaimedInboxItems(ctx context.Context) (out []seam.InboxItem, scanned, failed int, err error) {
 	entries, err := os.ReadDir(f.root)
 	if err != nil {
@@ -74,6 +74,11 @@ func (f *TranscriptFiles) unclaimedInConversation(ctx context.Context, conversat
 		return nil, err
 	}
 	queued := map[seam.OpaqueID]*seam.InboxItem{}
+	projection, err := projectCommitted(conversationID, state.ordered)
+	if err != nil {
+		return nil, err
+	}
+	possible := map[seam.OpaqueID]seam.InboxItem{}
 	var order []seam.OpaqueID
 	gone := map[seam.OpaqueID]bool{}
 	for _, line := range state.ordered {
@@ -94,13 +99,23 @@ func (f *TranscriptFiles) unclaimedInConversation(ctx context.Context, conversat
 				queued[q.ItemID] = &item
 			}
 		case line.Kind == "message" && line.Message != nil:
+			committed := projection.entries[line.EntryID]
 			for _, item := range line.Message.InboxItems {
-				gone[item.ItemID] = true
+				if committed {
+					gone[item.ItemID] = true
+				} else {
+					item.OperationID = seam.OpaqueID(line.OperationID)
+					possible[item.ItemID] = item
+				}
 			}
 			if line.Message.WorkingTurns != nil {
 				for _, turn := range line.Message.WorkingTurns.Turns {
 					for _, link := range turn.ControlLinks {
-						gone[link.InboxItemID] = true
+						if committed {
+							gone[link.InboxItemID] = true
+						} else if link.InboxItemID != "" {
+							possible[link.InboxItemID] = seam.InboxItem{OperationID: seam.OpaqueID(line.OperationID), Boundary: link.Boundary, Sequence: turn.Sequence}
+						}
 					}
 				}
 			}
@@ -121,14 +136,21 @@ func (f *TranscriptFiles) unclaimedInConversation(ctx context.Context, conversat
 		}
 		item := *queued[id]
 		item.ConversationID = seam.OpaqueID(conversationID)
+		// Four-homes makes queued work process-local. Absence of a body is
+		// not proof of no handoff: the previous host may have stopped before
+		// retaining it. Keep content for review, never rebuild executable work.
+		item.State, item.Cause = seam.InboxStateFailed, "host_interrupted_delivery_unknown"
+		if evidence, ok := possible[id]; ok {
+			item.State, item.Cause = seam.InboxStateFailed, "host_interrupted_delivery_unknown"
+			item.OperationID, item.Boundary, item.Sequence = evidence.OperationID, evidence.Boundary, evidence.Sequence
+		}
 		out = append(out, item)
 	}
 	return out, nil
 }
 
-// RestoreDurableInbox puts every unclaimed durable item back in the inbox, in
-// its original order, once per process. It is called before the pending-inbox
-// owners are listed, so a restored item wakes its conversation like any other.
+// RestoreDurableInbox recovers unclaimed content for review, not execution.
+// Queue facts preserve operator text but never authorize a new process to send.
 func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	f := s.flight()
 	f.mu.Lock()
@@ -146,6 +168,11 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	items, reconcileErr := s.reconcileRestoredInbox(ctx, items)
+	if reconcileErr != nil {
+		s.log.Error("conversation.inbox.restore_rehome_ambiguous", "module", "conversation", "cause", reconcileErr.Error(),
+			"effect", "ambiguous items remain on disk; other items are restored and placement can be retried")
+	}
 	files.notePass("inbox", started, scanned)
 	if len(items) > maxInboxRestoreItems {
 		s.log.Warn("conversation.inbox.restore_bound", "effect", "inbox items past the bound are not restored", "module", "conversation", "bound_items", maxInboxRestoreItems, "found_items", len(items))
@@ -157,17 +184,26 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 		return nil
 	}
 	restored := 0
+	blocked := 0
 	for _, item := range items {
 		if _, exists := f.inbox[item.ItemID]; exists {
 			continue
 		}
-		item.State, item.Revision, item.ArrivalSequence = "pending", 1, f.nextInboxSequence()
-		item.OperationID, item.Boundary, item.Sequence, item.Cause = "", "", 0, ""
+		if f.inboxSubmissions[item.ItemID] != nil || f.rehomeAttempts[item.ItemID] != nil || f.live[item.ItemID] != nil || f.wakes[item.ItemID] != nil {
+			blocked++
+			s.log.Warn("conversation.inbox.restore_identity_held", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID,
+				"effect", "saved item remains on disk and restore will retry after the active identity is resolved")
+			continue
+		}
+		item.Revision, item.ArrivalSequence = 1, f.nextInboxSequence()
+		s.log.Warn("conversation.inbox.interrupted_delivery_unknown", "module", "conversation", "receipt", true,
+			"conversation_id", item.ConversationID, "item_id", item.ItemID, "operation_id", item.OperationID,
+			"effect", "delivery may have occurred; item restored for operator review without automatic replay")
 		f.inbox[item.ItemID] = &inboxRecord{item: item, durable: true}
 		restored++
 	}
-	f.restored = true
+	f.restored = reconcileErr == nil && blocked == 0
 	s.log.Info("conversation.inbox.restored", "module", "conversation", "receipt", true, "item_count", restored,
 		"files_scanned", scanned, "failed_files", failed)
-	return nil
+	return reconcileErr
 }

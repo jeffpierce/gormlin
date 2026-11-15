@@ -57,6 +57,14 @@ const codeToolTierUnavailable = "ERR-TOOL-TIER-UNAVAILABLE"
 // surfaces the same way and NAMES WHICH FACE refused, because the remedy is
 // edited per face.
 func (s *Server) handleToolsCall(ctx context.Context, id json.RawMessage, rawParams json.RawMessage) *rpcResponse {
+	if s.opts.Permissions != nil {
+		owned, release, err := s.opts.Permissions.beginCall(ctx)
+		if err != nil {
+			return resultResponse(id, ToolsCallResult{IsError: true, Content: []ContentBlock{textBlock(err.Error())}})
+		}
+		defer release()
+		ctx = owned
+	}
 	var params ToolsCallParams
 	if err := json.Unmarshal(rawParams, &params); err != nil {
 		return errorResponse(id, codeInvalidParams, "could not parse tools/call params: "+err.Error())
@@ -192,7 +200,7 @@ func (s *Server) refuseUnavailablePermissionTier(id json.RawMessage, log *slog.L
 // warning, because a decode or validation failure legitimately ends before the
 // family reaches its gate; a call that SUCCEEDED without a decision is an error.
 func (s *Server) checkGateAsked(log *slog.Logger, family, _ string, gate *callGate, failed bool) {
-	if !IsAccessAware(family) || gate.Decisions() > 0 {
+	if (family != "palace" && !IsAccessAware(family)) || gate.Decisions() > 0 {
 		return
 	}
 	if failed {
@@ -221,7 +229,11 @@ func (s *Server) Origin() tools.Origin {
 // definition returns the served definition for name, or served=false when this
 // face's registry does not carry it.
 func (s *Server) definition(name string) (tools.ToolDefinition, bool) {
-	for _, def := range s.ServedTools() {
+	if s.opts.Registry == nil {
+		return tools.ToolDefinition{}, false
+	}
+	// Retained legacy calls stay dispatchable, but are not advertised.
+	for _, def := range s.opts.Registry.Definitions() {
 		if def.Name == name {
 			return def, true
 		}

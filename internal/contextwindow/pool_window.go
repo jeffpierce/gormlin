@@ -9,10 +9,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// SmallestMemberWindow is the window rule for a pool or Auto choice: the
-// smallest raw window among the admissible members (ties go to pool order),
-// each resolved through the shared order. member is nil when no member is
-// admissible; the scope's Reason then lists each member's cause.
+// SmallestMemberWindow retains the legacy raw-window calculation for callers
+// that need it; the Chat meter compares fully budgeted usable capacity instead.
 func SmallestMemberWindow(pool routing.Pool, members []routing.MemberRoute) (*seam.RouteModelIntent, contextbudget.Window, seam.ContextWindowScope) {
 	scope := seam.ContextWindowScope{PoolID: pool.ID, PoolName: pool.Name, Rule: seam.ContextWindowRuleSmallestMember, Members: len(members)}
 	var best *seam.RouteModelIntent

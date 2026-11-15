@@ -40,7 +40,7 @@ func (r *Router) routeClaudeCodeSignIn(env Envelope, deps Deps, log *slog.Logger
 		return
 	}
 	log.Info("bridge: claude code signin received", "command_id", command.CommandID)
-	accepted, rejection := deps.Lanes.SubmitRecovery(seam.LaneCommand, env.CorrelationID, func(ctx context.Context) {
+	accepted, rejection := deps.Lanes.SubmitRecoveryRequest(seam.LaneCommand, env, func(ctx context.Context) {
 		launchCtx, cancel := context.WithTimeout(ctx, claudeCodeSignInDeadline)
 		defer cancel()
 		plan, err := deps.ClaudeCodeSignIn(launchCtx, command.CommandID)

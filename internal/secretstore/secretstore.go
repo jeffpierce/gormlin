@@ -9,7 +9,9 @@
 package secretstore
 
 import (
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -38,6 +40,20 @@ func Protect(id string, plain []byte) (string, error) {
 		return "", errors.New("secret to protect is empty, too large or has no id")
 	}
 	return platformProtect(id, plain)
+}
+
+// ProtectVersion stages immutable material; choosing a version is a separate
+// settings publication. Existing references (including legacy IDs) stay valid.
+func ProtectVersion(id string, plain []byte) (string, error) {
+	if id == "" {
+		return "", errors.New("secret to protect has no id")
+	}
+	// Never overwrite a referenced item: settings publication chooses the version.
+	var version [16]byte
+	if _, err := rand.Read(version[:]); err != nil {
+		return "", err
+	}
+	return Protect(id+"/"+hex.EncodeToString(version[:]), plain)
 }
 
 // Unprotect returns the secret behind wire. protected is false when wire was

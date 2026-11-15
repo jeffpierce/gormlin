@@ -38,7 +38,7 @@ func (b *workerBackend) debugDiagnostic(ctx context.Context, stderr []byte) stri
 		return "; the helper reported: " + head
 	}
 	b.log.DebugContext(ctx, "computer helper stderr retained", "path", path, "bytes", len(stderr))
-	return "; the helper reported: " + head + " (full output: " + path + ")"
+	return "; the helper reported: " + head + " (retained output: " + path + ")"
 }
 
 func workerDebugEnabled(ctx context.Context, log *slog.Logger) bool {
@@ -134,11 +134,33 @@ func makeWorkerDiagnosticRoom(directory string, incoming int64) error {
 // stderrHead is the start of the helper's error output, at most 1,500 bytes, as one line of valid
 // text. A crash (an uncaught exception, a Go panic or fatal signal) writes its cause first and the
 // stacks of every idle goroutine after it, so the start is the part that says what failed. Cost: a
-// helper that writes more than 1,500 bytes before its error has that error only in the full output file.
+// helper that writes more than 1,500 bytes before its error has that error only in the retained output file, if it falls within the retained head or tail.
 func stderrHead(stderr []byte) string {
 	const limit = 1500
 	if len(stderr) > limit {
 		stderr = stderr[:limit]
 	}
 	return strings.Join(strings.Fields(strings.ToValidUTF8(string(stderr), "?")), " ")
+}
+
+// Successful transport can carry a typed refusal or useful native decision trace.
+func (b *workerBackend) retainWorkerTrace(ctx context.Context, response *Response, stderr []byte) {
+	if len(stderr) == 0 {
+		return
+	}
+	if !response.OK {
+		response.Message += b.debugDiagnostic(ctx, stderr)
+		return
+	}
+	if !workerDebugEnabled(ctx, b.log) {
+		return
+	}
+	b.diagnosticMu.Lock()
+	path, err := writeWorkerDiagnostic(b.dataRoot, stderr)
+	b.diagnosticMu.Unlock()
+	if err != nil {
+		b.log.WarnContext(ctx, "computer helper trace retention failed", "cause", err)
+		return
+	}
+	b.log.DebugContext(ctx, "computer helper decision trace retained", "path", path, "retained_bytes", len(stderr))
 }

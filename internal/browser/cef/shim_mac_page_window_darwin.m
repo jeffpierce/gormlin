@@ -66,6 +66,7 @@ void shim_mac_page_window_bind(shim_mac_page_window_t* pw, cef_window_t* window)
                                           ? "sharing_none" : "sharing_type_not_applied");
   }
   pw->ns_window = nw;
+  shim_lifecycle_window_bind(pw->window_token, (uintptr_t)nw);
   pw->window_id = (long)[nw windowNumber];
   shim_mac_content_t* r = shim_mac_content_get(pw->handle);
   if (r && r->incarnation == pw->incarnation) {

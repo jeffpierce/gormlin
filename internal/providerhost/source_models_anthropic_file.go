@@ -3,9 +3,11 @@ package providerhost
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/credentialauthority"
 	"github.com/jeffpierce/gormlin/internal/credentialsource"
 	"github.com/jeffpierce/gormlin/internal/onboardingkey"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -23,8 +25,8 @@ import (
 // internal/provider/anthropic/client.go:74, and Authorization: Bearer plus
 // anthropic-beta from internal/credential/anthropic/oauth.go:190-191.
 //
-// The token lives only in the frame below. It is never placed in the reply, a
-// log line, a receipt, a diagnostic, a digest, an error message, or storage.
+// The token never enters the reply, logs or diagnostics. A successful refresh
+// belongs to the profile's typed session owner, including before enrollment.
 
 const (
 	sourceModelsAnthropicOrigin = "https://api.anthropic.com"
@@ -86,17 +88,22 @@ func (c *SourceModelsCommand) listSignInFile(ctx context.Context, request seam.S
 type claudeSignInLister struct {
 	authority *config.Authority
 	now       func() time.Time
+	sessions  *credentialauthority.OAuthBundleStore
+	logger    *slog.Logger
 }
 
 // WithClaudeSignInFile wires the configured sign-in file to onboardingkey's
 // bounded Anthropic listing pipe. The account arm uses that same pipe with its
 // exact active credential lease. A nil authority leaves this source unsupported.
-func WithClaudeSignInFile(authority *config.Authority) SourceModelsOption {
+func WithClaudeSignInFile(authority *config.Authority, sessions ...*credentialauthority.OAuthBundleStore) SourceModelsOption {
 	return func(c *SourceModelsCommand) {
 		if c == nil || authority == nil {
 			return
 		}
-		lister := &claudeSignInLister{authority: authority, now: c.now}
+		lister := &claudeSignInLister{authority: authority, now: c.now, logger: c.log}
+		if len(sessions) > 0 {
+			lister.sessions = sessions[0]
+		}
 		c.signIn = lister.list
 	}
 }
@@ -110,9 +117,9 @@ func (l *claudeSignInLister) list(ctx context.Context) ([]seam.ProviderModel, er
 	if err != nil {
 		return nil, signInFailure(seam.SourceModelsCauseUnsupported, "signin_config_unavailable")
 	}
-	token, cause, _ := credentialsource.ObserveAnthropicSignInToken(ctx, snapshot.Config.ClaudeCredentialsPath, l.now())
+	token, cause, detail := credentialsource.ObserveDiscoveredClaudeSession(ctx, snapshot.Config.ClaudeCredentialsPath, l.now(), l.sessions, l.logger)
 	if cause != "" {
-		return nil, signInFailure(signInCredentialCause(cause), string(cause))
+		return nil, signInFailure(signInCredentialCause(cause), string(cause)+":"+detail)
 	}
 	models, listErr := onboardingkey.ListProviderModels(ctx, seam.APIKeyProviderAnthropicSubscriptionToken, token)
 	token = ""

@@ -11,12 +11,23 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// run drains the inbound queue and the per-tab snapshot slots until ctx ends.
+// run drains inbound records through retirement of the last lifetime owner.
 func (s *Service) run(ctx context.Context) {
+	done := ctx.Done()
 	for {
-		select {
-		case <-ctx.Done():
+		s.mu.Lock()
+		retired, changed := s.stopped && len(s.calls) == 0, s.callsChanged
+		s.mu.Unlock()
+		if retired {
+			s.drain()
 			return
+		}
+		select {
+		case <-done:
+			s.Stop()
+			done = nil
+			s.drain()
+		case <-changed:
 		case <-s.wake:
 			s.drain()
 		}
@@ -30,17 +41,17 @@ func (s *Service) drain() {
 	for {
 		s.mu.Lock()
 		queue, slots := s.queue, s.slots
-		s.queue, s.slots = nil, map[int32]seam.WebMCPPageMessage{}
+		s.queue, s.slots = nil, map[int32]inboundRecord{}
 		s.perTab = map[int32]int{}
 		s.mu.Unlock()
 		if len(queue) == 0 && len(slots) == 0 {
 			return
 		}
-		for _, msg := range queue {
-			s.process(msg)
+		for _, record := range queue {
+			s.processIngress(record)
 		}
-		for _, msg := range slots {
-			s.process(msg)
+		for _, record := range slots {
+			s.processIngress(record)
 		}
 	}
 }

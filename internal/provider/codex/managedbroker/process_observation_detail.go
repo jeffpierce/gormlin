@@ -2,6 +2,9 @@ package managedbroker
 
 import (
 	"encoding/json"
+	"github.com/jeffpierce/gormlin/internal/diag"
+	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -27,7 +30,7 @@ func processObservationDetail(method string, params []byte) (bool, []any) {
 			attrs = append(attrs, "provider_details", noticeText(*notice.Details))
 		}
 		if notice.ThreadID != nil {
-			attrs = append(attrs, "thread_id", *notice.ThreadID)
+			attrs = append(attrs, "thread_id", noticeText(*notice.ThreadID))
 		}
 		return true, attrs
 	case "account/rateLimits/updated":
@@ -37,7 +40,7 @@ func processObservationDetail(method string, params []byte) (bool, []any) {
 	_ = json.Unmarshal(params, &keys)
 	names := make([]string, 0, len(keys))
 	for key := range keys {
-		names = append(names, key)
+		names = append(names, noticeText(key))
 	}
 	sort.Strings(names)
 	return false, []any{"param_keys", strings.Join(names, ",")}
@@ -92,7 +95,20 @@ func rateLimitDetail(params []byte) (bool, []any) {
 	return warn, attrs
 }
 
+var noticeURL = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s<>"']+`)
+
 func noticeText(s string) string {
+	// Strip URL credentials before generic redaction can make the URL invalid.
+	s = noticeURL.ReplaceAllStringFunc(s, func(raw string) string {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return "<redacted-url>"
+		}
+		u.User, u.RawQuery, u.Fragment, u.RawFragment = nil, "", "", ""
+		u.ForceQuery = false
+		return u.String()
+	})
+	s, _ = diag.RedactText(s)
 	s = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return ' '

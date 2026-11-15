@@ -25,6 +25,8 @@ type Config struct {
 	GoalLinker        interface {
 		LinkGoalChildOriginToParentOperation(context.Context, seam.OpaqueID, seam.OpaqueID) (seam.GoalExecutionSnapshot, bool, error)
 		GoalExecutionForOperation(context.Context, seam.OpaqueID) (seam.GoalExecutionCaptureReply, error)
+		SettleUnenrolledGoalChild(context.Context, seam.GoalExecutionSnapshot, seam.OpaqueID) error
+		ActivateGoalChild(context.Context, seam.GoalExecutionSnapshot, seam.OpaqueID, func() error) error
 	}
 }
 type params struct {
@@ -59,7 +61,7 @@ func Handler(cfg Config) tools.RichHandler {
 		if call.ID == "" || execution.OperationID == "" || execution.AcceptedOrigin == nil || execution.StandingAgentID == "" || (execution.ToolCallID != "" && execution.ToolCallID != call.ID) {
 			return tools.ToolResult{}, errors.New("accepted child caller provenance missing")
 		}
-		_, _, accepted, err := cfg.Store.OpenMessageWorkProducer(ctx, cfg.Lifetime, execution.OperationID)
+		accepted, err := cfg.Store.ReadChildToolCaller(ctx, cfg.Lifetime, execution.OperationID, execution.StandingAgentID, execution.AcceptedOrigin)
 		if err != nil {
 			return tools.ToolResult{}, err
 		}
@@ -72,7 +74,7 @@ func Handler(cfg Config) tools.RichHandler {
 			if p.OriginID == "" || p.StandingAgentID != "" || p.BindingID != "" || p.RouteModel != nil || p.Title != "" || p.Input != "" {
 				return tools.ToolResult{}, errors.New("status/cancel require exact child origin without spawn fields")
 			}
-			producer, _, openErr := cfg.Store.OpenChildMessageProducer(ctx, cfg.Lifetime, execution.OperationID, p.OriginID)
+			producer, _, scopeGuard, openErr := cfg.Store.OpenScopedChildMessageProducer(ctx, cfg.Lifetime, execution.OperationID, p.OriginID)
 			if openErr != nil {
 				return tools.ToolResult{}, openErr
 			}
@@ -88,16 +90,28 @@ func Handler(cfg Config) tools.RichHandler {
 				if sourceErr != nil {
 					return tools.ToolResult{}, sourceErr
 				}
+				if scopeGuard != nil {
+					if guardErr := verifyChildControlScope(ctx, scopeGuard); guardErr != nil {
+						return tools.ToolResult{}, guardErr
+					}
+				}
 				reply = executionReply(snapshot, sources)
 				resultImages = executionImageBlocks(snapshot)
 			} else {
 				if p.OperationID == "" {
 					stopKey, _ := json.Marshal([]string{"gormlin.child.stop.v1", string(p.OriginID)})
 					sum := sha256.Sum256(stopKey)
-					stop, stopErr := cfg.Store.StopUnadmittedChild(ctx, producer, seam.ChildStopCommand{
+					command := seam.ChildStopCommand{
 						CommandID: seam.OpaqueID(hex.EncodeToString(sum[:])), ChildWorkOriginID: p.OriginID,
 						ProducerRevision: snapshot.Enrollment.Command.ProducerRevision,
-					})
+					}
+					var stop seam.ChildStopReply
+					var stopErr error
+					if scopeGuard == nil {
+						stop, stopErr = cfg.Store.StopUnadmittedChild(ctx, producer, command)
+					} else {
+						stop, stopErr = cfg.Store.StopUnadmittedChildWithGuard(ctx, producer, command, scopeGuard)
+					}
 					err = stopErr
 					if err == nil {
 						reply = stopReply(stop)
@@ -107,7 +121,11 @@ func Handler(cfg Config) tools.RichHandler {
 				if snapshot.Invocation == nil || snapshot.Invocation.Accepted.OperationID != p.OperationID {
 					return tools.ToolResult{}, errors.New("child cancellation operation does not match retained invocation")
 				}
-				outcome, cancelErr := cfg.Messages.Cancel(ctx, p.OperationID)
+				var outcome seam.CancelOutcome
+				var cancelErr error
+				outcome, cancelErr = cfg.Messages.CancelWithGuard(ctx, p.OperationID, message.CancellationCauseOperatorStop, func(guardCtx context.Context, operation seam.OpaqueID) (func(), error) {
+					return cfg.Store.GuardLatestChildWorkCancellation(guardCtx, producer, p.OriginID, operation, scopeGuard)
+				})
 				err = cancelErr
 				reply = struct {
 					OperationID seam.OpaqueID      `json:"operation_id"`
@@ -174,19 +192,23 @@ func spawn(ctx context.Context, cfg Config, call tools.ToolCall, p params, execu
 		return nil, err
 	}
 	if goal != nil && cfg.GoalLinker != nil {
-		hooks = append(hooks, func(linkCtx context.Context, child seam.ChildAdmission) error {
+		hooks = append(hooks, conversation.ChildAdmissionCommitHook{Link: func(linkCtx context.Context, child seam.ChildAdmission) error {
 			linked, found, linkErr := cfg.GoalLinker.LinkGoalChildOriginToParentOperation(linkCtx, goal.OperationID, child.WorkOriginID)
 			if linkErr != nil {
 				return linkErr
 			}
 			if !found {
-				return nil
+				return errors.New("accepted parent goal no longer resolves for child admission")
 			}
 			if linked.GoalID != goal.GoalID || linked.GoalRevision != goal.GoalRevision || linked.StandingAgentID != goal.StandingAgentID {
 				return errors.New("child goal inheritance differs from the accepted parent snapshot")
 			}
 			return nil
-		})
+		}, Activate: func(activateCtx context.Context, child seam.ChildAdmission, publish func() error) error {
+			return cfg.GoalLinker.ActivateGoalChild(activateCtx, *goal, child.WorkOriginID, publish)
+		}, NotEnrolled: func(settleCtx context.Context, child seam.ChildAdmission) error {
+			return cfg.GoalLinker.SettleUnenrolledGoalChild(settleCtx, *goal, child.WorkOriginID)
+		}})
 	}
 	admitted, err := cfg.Store.AdmitExecutableSelectionChild(ctx, producer, cmd, selection.parentBinding, selection.parentRouteModel, hooks...)
 	if err != nil {

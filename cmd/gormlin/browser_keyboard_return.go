@@ -26,7 +26,11 @@ func (b *browserWiring) observeKeyboardReturn(ev cef.Event) {
 	}
 	b.mu.Unlock()
 	if ev.KeyboardReturn == cef.KeyboardBackToPage {
-		go b.returnKeyboardToPage(ev.Handle, tabID)
+		work, finish, err := b.beginOrdinaryWork(context.Background())
+		if err != nil {
+			return
+		}
+		b.startBrowserSettlement(func() { defer finish(); b.returnKeyboardToPage(work, ev.Handle, tabID) })
 		return
 	}
 	b.log.Info("browser keyboard return", "module", string(seam.ModuleBrowser), "receipt", true,
@@ -38,7 +42,7 @@ func (b *browserWiring) observeKeyboardReturn(ev cef.Event) {
 // went to the shell. The page must still be the visible tab and the operator,
 // not an agent, must own input; otherwise the shell keeps the keyboard, as it
 // does when no page had it.
-func (b *browserWiring) returnKeyboardToPage(handle cef.Handle, tabID string) {
+func (b *browserWiring) returnKeyboardToPage(work context.Context, handle cef.Handle, tabID string) {
 	owner := b.ownerSnapshot()
 	b.mu.Lock()
 	active, visible := handle == b.activeHandle && b.tabs[handle] != nil, b.stageVisible
@@ -57,7 +61,7 @@ func (b *browserWiring) returnKeyboardToPage(handle cef.Handle, tabID string) {
 		cause = "input_not_human"
 	}
 	if cause == "" {
-		ctx, cancel := context.WithTimeout(context.Background(), keyboardFocusTimeout)
+		ctx, cancel := context.WithTimeout(work, keyboardFocusTimeout)
 		err := b.focusNativeTab(ctx, b.adapter.host, handle, tabID, "window_returned", visible)
 		cancel()
 		if err == nil {
@@ -72,7 +76,10 @@ func (b *browserWiring) returnKeyboardToPage(handle cef.Handle, tabID string) {
 			"error", "shell focus is not wired")...)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), keyboardFocusTimeout)
+	if work.Err() != nil {
+		return
+	} // canceled focus is not a new shell-focus request after Stay
+	ctx, cancel := context.WithTimeout(work, keyboardFocusTimeout)
 	err := b.focusAddress(ctx)
 	cancel()
 	if err != nil {

@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -32,6 +33,14 @@ func (s *Store) ReadChildOutcomeSources(ctx context.Context, producer *WorkProdu
 	if err != nil {
 		return out, err
 	}
+	retained, version, err := s.scanRetainedWorkDecisions(ctx, origin, producer.identity, afterKey, limit)
+	if err != nil {
+		return out, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "child_decision_history", "The child's retained outcome sources cannot be verified.")
+	}
+	if retained.AdmissionUnknown {
+		return out, journalError(seam.CodeRouteUnavailable, "child_decision_history_unknown", "The child's retained outcome sources need reconciliation.")
+	}
+	candidates = append(candidates, retained.Sources...)
 	if stop, stopErr := s.childStop(origin); stopErr != nil {
 		return out, stopErr
 	} else if stop != nil {
@@ -42,6 +51,12 @@ func (s *Store) ReadChildOutcomeSources(ctx context.Context, producer *WorkProdu
 	kept := candidates[:0]
 	for _, item := range candidates {
 		if item.Key > afterKey {
+			if len(kept) != 0 && kept[len(kept)-1].Key == item.Key {
+				if !reflect.DeepEqual(kept[len(kept)-1].Source, item.Source) {
+					return out, admissionConflict("child_source_conflict", "Retained child outcomes have conflicting identities.")
+				}
+				continue
+			}
 			kept = append(kept, item)
 		}
 	}
@@ -60,9 +75,18 @@ func (s *Store) ReadChildOutcomeSources(ctx context.Context, producer *WorkProdu
 		out.HasMore = true
 		candidates = candidates[:limit]
 	}
+	out.HasMore = out.HasMore || retained.HasMore
+	refusals, err := s.retainedRefusals(ctx)
+	if err != nil {
+		return seam.ChildOutcomeSourcePage{}, err
+	}
 	for _, item := range candidates {
 		out.ThroughKey = item.Key
-		if s.captureRefused(origin, item.Source) {
+		refused, refusalErr := captureRefused(refusals, origin, item.Source)
+		if refusalErr != nil {
+			return seam.ChildOutcomeSourcePage{}, refusalErr
+		}
+		if refused {
 			continue
 		}
 		out.Sources = append(out.Sources, item)
@@ -74,6 +98,15 @@ func (s *Store) ReadChildOutcomeSources(ctx context.Context, producer *WorkProdu
 	if len(raw) > 16<<20 {
 		return seam.ChildOutcomeSourcePage{}, admissionProtocol("source_page_bounds", "The child source page exceeds its read bound.")
 	}
+	files, err := s.archiveFiles()
+	if err != nil {
+		return seam.ChildOutcomeSourcePage{}, err
+	}
+	unlock, stable := lockTranscriptEpoch(files, version)
+	if !stable {
+		return seam.ChildOutcomeSourcePage{}, journalError(seam.CodeRouteUnavailable, "child_decision_history_changed", "The child's outcome sources changed; retry.")
+	}
+	unlock()
 	return out, nil
 }
 

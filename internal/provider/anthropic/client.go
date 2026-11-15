@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -23,10 +24,8 @@ import (
 // evidence.
 
 const (
-	// apiBaseURL is the fixed base for the selected subscription messages
-	// route. It is not read from configuration: the
-	// selected route is direct HTTP to Anthropic, never a configured legacy
-	// CLI base URL.
+	// apiBaseURL is the official default for NewAdapter. Production route
+	// factories use NewAdapterAtBase with their explicit configured endpoint.
 	apiBaseURL = "https://api.anthropic.com"
 	// messagesPath is the one endpoint this route ever calls.
 	messagesPath = "/v1/messages"
@@ -59,7 +58,7 @@ type transport struct {
 }
 
 func newTransport(httpClient *http.Client, baseURL string) *transport {
-	return &transport{httpClient: httpClient, baseURL: baseURL}
+	return &transport{httpClient: httpClient, baseURL: strings.TrimRight(baseURL, "/")}
 }
 
 // newRequest builds one *http.Request bound to ctx. Auth is applied last so

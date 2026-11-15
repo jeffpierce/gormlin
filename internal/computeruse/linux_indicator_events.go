@@ -3,7 +3,9 @@
 package computeruse
 
 import (
+	"encoding/binary"
 	"github.com/jezek/xgb/xproto"
+	"time"
 )
 
 // escapeModifiers are plain Escape with and without Caps Lock and Num Lock,
@@ -53,7 +55,20 @@ func releaseEscape(x *x11) {
 // (linux_keys.go markInjecting), so only the operator's own Escape revokes.
 func (x *x11) injected() bool {
 	reply, f := x.prop(x.root, injectingProp)
-	return f == nil && reply != nil
+	if f != nil || reply == nil {
+		return false
+	}
+	// One event consumes the marker. A killed worker cannot suppress Escape forever.
+	a, af := x.atom(injectingProp)
+	if af == nil {
+		_ = xproto.DeletePropertyChecked(x.c, x.root, a).Check()
+	}
+	if reply.Format != 8 || len(reply.Value) < 9 || len(reply.Value) > 1024 {
+		return false
+	}
+	expiry := int64(binary.LittleEndian.Uint64(reply.Value))
+	now := time.Now().UnixMilli()
+	return expiry >= now && expiry-now <= 2000
 }
 
 // events runs until the display connection closes (Hide).

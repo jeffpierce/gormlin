@@ -10,8 +10,8 @@ import (
 )
 
 // Queued items come back after a restart in their original order, except the
-// one settled, the one a committed message lists and the one an admission
-// line lists. An edit replaces the content.
+// one settled and the one an admission line lists. A raw message tail is
+// restored as delivery-unknown, never automatically pending. An edit replaces content.
 func TestUnclaimedInboxItemsAfterRestart(t *testing.T) {
 	ctx := context.Background()
 	files, err := NewTranscriptFiles(t.TempDir())
@@ -59,10 +59,16 @@ func TestUnclaimedInboxItemsAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	items, scanned, failed, err := fresh.UnclaimedInboxItems(ctx)
-	if err != nil || failed != 0 || scanned != 1 || len(items) != 2 {
+	if err != nil || failed != 0 || scanned != 1 || len(items) != 3 {
 		t.Fatalf("items=%+v scanned=%d failed=%d err=%v", items, scanned, failed, err)
 	}
-	if items[0].ItemID != "d" || items[1].ItemID != "e" || items[1].Content.Blocks[0].Text != "e edited" || items[1].ConversationID != conv {
+	for _, item := range items {
+		if item.State != seam.InboxStateFailed || item.Cause != "host_interrupted_delivery_unknown" {
+			t.Fatalf("prior-process queue became executable without handoff proof: %+v", item)
+		}
+	}
+	if items[0].ItemID != "a" || items[0].OperationID != "op2" ||
+		items[1].ItemID != "d" || items[2].ItemID != "e" || items[2].Content.Blocks[0].Text != "e edited" || items[2].ConversationID != conv {
 		t.Fatalf("restored items = %+v", items)
 	}
 }

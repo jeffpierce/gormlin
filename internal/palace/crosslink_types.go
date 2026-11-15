@@ -83,20 +83,23 @@ func (e *CrossDBEdge) identity() (crosslinkIdentity, bool) {
 		targetID: e.TargetID, relationType: e.RelationType, class: e.Class}, true
 }
 
-// clone detaches one row, including its metadata map, so a cloned state shares
-// nothing writable with the state it was cloned from.
-func (e *CrossDBEdge) clone() *CrossDBEdge {
+// clone detaches one row, including its writer and metadata graph, so a cloned
+// state shares nothing writable. Unsupported metadata refuses without a partial row.
+func (e *CrossDBEdge) clone() (*CrossDBEdge, error) {
 	if e == nil {
-		return nil
+		return nil, nil
 	}
 	out := *e
-	if e.Metadata != nil {
-		out.Metadata = make(map[string]interface{}, len(e.Metadata))
-		for key, value := range e.Metadata {
-			out.Metadata[key] = value
-		}
+	metadata, err := detachMetadata(e.Metadata)
+	if err != nil {
+		return nil, err
 	}
-	return &out
+	out.Metadata = metadata
+	if e.AuthoredBy != nil {
+		writer := *e.AuthoredBy
+		out.AuthoredBy = &writer
+	}
+	return &out, nil
 }
 
 // crosslinkMutationReceipt is the durable effect receipt for one crosslink
@@ -107,22 +110,22 @@ func (e *CrossDBEdge) clone() *CrossDBEdge {
 // number. ExistingID and ExistingCreatedAt are set only for the already-present
 // outcome, which applies nothing and advances no revision.
 type crosslinkMutationReceipt struct {
-	CommandID, Family          string
-	Action                     string
-	SourceDB                   string
-	SourceID                   int64
-	TargetDB                   string
-	TargetID                   int64
-	RelationType               string
-	Class                      EdgeClass
-	Bidirectional              bool
-	Added, Removed             int64
-	StoredStrength             float64
-	StrengthClamped            bool
-	CrosslinkRevision          uint64
-	SavedAt, ExistingCreatedAt string
-	ExistingID                 int64
-	AlreadyPresent             bool
+	CommandID, RequestDigest, Family string
+	Action                           string
+	SourceDB                         string
+	SourceID                         int64
+	TargetDB                         string
+	TargetID                         int64
+	RelationType                     string
+	Class                            EdgeClass
+	Bidirectional                    bool
+	Added, Removed                   int64
+	StoredStrength                   float64
+	StrengthClamped                  bool
+	CrosslinkRevision                uint64
+	SavedAt, ExistingCreatedAt       string
+	ExistingID                       int64
+	AlreadyPresent                   bool
 	// Writer is recorded provenance (who wrote the entry) and the receipt's key
 	// encoding. Nothing refuses or branches on it.
 	Writer *seam.WriterStamp

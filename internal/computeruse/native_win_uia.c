@@ -107,15 +107,17 @@ static int cu_inspect_cached(IUIAutomation *a,HWND h,int max,CUElement *out,int 
     IUIAutomationElement *root=NULL;HRESULT hr=IUIAutomation_ElementFromHandleBuildCache(a,h,cache,&root);
     IUIAutomationCacheRequest_Release(cache);
     if(FAILED(hr)||!root)return 0;
-    CUNode stack[601];int sp=0,n=0;stack[sp++]=(CUNode){root,""};*truncated=0;
+    CUNode *stack=calloc((size_t)max,sizeof(*stack));
+    if(!stack){IUIAutomationElement_Release(root);return 0;}
+    int sp=0,n=0;stack[sp++]=(CUNode){root,""};*truncated=0;
     while(sp>0&&n<max){
         CUNode node=stack[--sp];CUElement *dst=&out[n++];cu_element(node.e,node.parent,dst);
         if(!dst->id[0]){IUIAutomationElement_Release(node.e);*truncated=1;continue;}
         IUIAutomationElementArray *kids=NULL;
         if(SUCCEEDED(IUIAutomationElement_GetCachedChildren(node.e,&kids))&&kids){
             int len=0;IUIAutomationElementArray_get_Length(kids,&len);
-            for(int i=len-1;i>=0;i--){ /* reverse push: document order on pop */
-                if(sp>=600){*truncated=1;break;}
+            int take=len;if(take>max-sp){take=max-sp;*truncated=1;}
+            for(int i=take-1;i>=0;i--){ /* retain the first children, in document order */
                 IUIAutomationElement *child=NULL;
                 if(SUCCEEDED(IUIAutomationElementArray_GetElement(kids,i,&child))&&child){CUNode q={0};q.e=child;strncpy(q.parent,dst->id,sizeof(q.parent)-1);stack[sp++]=q;}
             }
@@ -125,9 +127,10 @@ static int cu_inspect_cached(IUIAutomation *a,HWND h,int max,CUElement *out,int 
     }
     if(sp>0)*truncated=1;
     while(sp>0){IUIAutomationElement *pending=stack[--sp].e;IUIAutomationElement_Release(pending);}
-    *count=n;return 1;
+    free(stack);*count=n;return 1;
 }
 int cu_inspect(const char *id,int max,CUElement *out,int *count,int *truncated,char *cause,size_t cap){
+    if(max<1||max>50000){cu_err(cause,cap,"max_nodes_out_of_range");return 0;}
     CUWindow w={0};if(!cu_validate_window(id,&w)){cu_err(cause,cap,"window_stale_or_invalid");return 0;}
     IUIAutomation *a=NULL;if(!cu_create(&a,cause,cap))return 0;
     if(cu_inspect_cached(a,(HWND)(uintptr_t)_strtoui64(id,NULL,10),max,out,count,truncated)){IUIAutomation_Release(a);return 1;}
@@ -137,25 +140,29 @@ int cu_inspect(const char *id,int max,CUElement *out,int *count,int *truncated,c
     if(FAILED(hr)||!root){IUIAutomationCacheRequest_Release(cache);IUIAutomation_Release(a);cu_err(cause,cap,"window_element_unavailable");return 0;}
     IUIAutomationTreeWalker *walker=NULL;hr=IUIAutomation_get_ControlViewWalker(a,&walker);
     if(FAILED(hr)||!walker){IUIAutomationElement_Release(root);IUIAutomationCacheRequest_Release(cache);IUIAutomation_Release(a);cu_err(cause,cap,"uia_tree_walker_unavailable");return 0;}
-    CUNode stack[601];int sp=0,n=0;stack[sp++]=(CUNode){root,""};*truncated=0;
+    CUNode *stack=calloc((size_t)max,sizeof(*stack));
+    if(!stack){IUIAutomationElement_Release(root);IUIAutomationTreeWalker_Release(walker);IUIAutomationCacheRequest_Release(cache);IUIAutomation_Release(a);cu_err(cause,cap,"uia_traversal_allocation_failed");return 0;}
+    int sp=0,n=0;stack[sp++]=(CUNode){root,""};*truncated=0;
     while(sp>0&&n<max){
         CUNode node=stack[--sp];CUElement *dst=&out[n++];cu_element(node.e,node.parent,dst);
         if(!dst->id[0]){IUIAutomationElement_Release(node.e);*truncated=1;continue;}
         IUIAutomationElement *child=NULL;
         if(SUCCEEDED(IUIAutomationTreeWalker_GetFirstChildElementBuildCache(walker,node.e,cache,&child))&&child){
-            int siblings=0;
+            int siblings=0,start=sp;
             while(child&&siblings<max){
                 IUIAutomationElement *next=NULL;IUIAutomationTreeWalker_GetNextSiblingElementBuildCache(walker,child,cache,&next);
                 if(sp>=max){IUIAutomationElement_Release(child);if(next)IUIAutomationElement_Release(next);child=NULL;*truncated=1;break;}
                 CUNode q={0};q.e=child;strncpy(q.parent,dst->id,sizeof(q.parent)-1);stack[sp++]=q;child=next;siblings++;
             }
             if(child){IUIAutomationElement_Release(child);*truncated=1;}
+            /* Siblings arrived first-to-last; reverse only this batch for DFS. */
+            for(int lo=start,hi=sp-1;lo<hi;lo++,hi--){CUNode q=stack[lo];stack[lo]=stack[hi];stack[hi]=q;}
         }
         IUIAutomationElement_Release(node.e);
     }
     if(sp>0)*truncated=1;
     while(sp>0){IUIAutomationElement *pending=stack[--sp].e;IUIAutomationElement_Release(pending);}
-    *count=n;IUIAutomationTreeWalker_Release(walker);IUIAutomationCacheRequest_Release(cache);IUIAutomation_Release(a);return 1;
+    free(stack);*count=n;IUIAutomationTreeWalker_Release(walker);IUIAutomationCacheRequest_Release(cache);IUIAutomation_Release(a);return 1;
 }
 static int cu_parse_id(const char *id,SAFEARRAY **out){
     if(strncmp(id,"uia:",4))return 0;LONG values[64];int count=0;const char *p=id+4;

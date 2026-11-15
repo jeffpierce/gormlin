@@ -38,23 +38,32 @@ type Service struct {
 	// mu guards everything below it except where a field says otherwise. It is
 	// held only for map and slice work, never across a Post, a file write or a
 	// wait.
-	mu       sync.Mutex
-	entries  map[int32]*entry
-	queue    []seam.WebMCPPageMessage
-	perTab   map[int32]int
-	slots    map[int32]seam.WebMCPPageMessage
-	calls    map[string]*call // by call_id
-	byTab    map[int32]*call  // the one in-flight call of a tab
-	consents map[seam.OpaqueID]*pendingConsent
-	opens    map[seam.OpaqueID]*openInteraction
-	answers  answerLedger
+	closeRevision uint64 // orders tab-owner lookup against closure, without retaining tombstones
+	mu            sync.Mutex
+	entries       map[int32]*entry
+	queue         []inboundRecord
+	perTab        map[int32]int
+	slots         map[int32]inboundRecord
+	calls         map[string]*call // by call_id
+	byTab         map[int32]*call  // the one in-flight call of a tab
+	consents      map[seam.OpaqueID]*pendingConsent
+	opens         map[seam.OpaqueID]*openInteraction
+	answers       answerLedger
 
-	wake     chan struct{}
-	sink     stateSinkRef
-	grantsMu sync.Mutex // serializes read-modify-write of the grants section
-	forgetMu sync.Mutex // makes a forget and its idempotency record one step
-	index    *indexWriter
-	watch    grantWatch
+	wake              chan struct{}
+	sink              stateSinkRef
+	grantsMu          sync.Mutex // serializes read-modify-write of the grants section
+	forgetMu          sync.Mutex // makes a forget and its idempotency record one step
+	index             *indexWriter
+	watch             grantWatch
+	closing           bool
+	stopped           bool
+	callsChanged      chan struct{}
+	lifetime          context.Context
+	stopLifetime      context.CancelFunc // immutable after New
+	stopOnce          sync.Once          // owns permanent cancellation; safe without mu
+	retired           chan struct{}      // immutable actual producer completion channel
+	producersReturned uint8
 }
 
 var (
@@ -62,9 +71,13 @@ var (
 	_ seam.WebMCPOperator = (*Service)(nil)
 )
 
-// New builds the service and starts its inbound worker and its Palace index
-// writer; both stop when ctx ends.
+// New builds the service and starts its inbound worker and Palace index writer.
+// Lifetime cancellation fences admission; inbound observation retains existing
+// call/native owners until their exact settlement, rather than abandoning them.
 func New(ctx context.Context, cfg Config) (*Service, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	switch {
 	case cfg.Pages == nil:
 		return nil, errors.New("webmcp: page port is required")
@@ -81,16 +94,20 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	if log == nil {
 		log = slog.Default()
 	}
+	lifetime, stopLifetime := context.WithCancel(ctx)
 	s := &Service{
 		cfg: cfg, log: log.With("module", string(seam.ModuleBrowserWebMCP)),
-		entries: map[int32]*entry{}, perTab: map[int32]int{}, slots: map[int32]seam.WebMCPPageMessage{},
+		entries: map[int32]*entry{}, perTab: map[int32]int{}, slots: map[int32]inboundRecord{},
 		calls: map[string]*call{}, byTab: map[int32]*call{},
 		consents: map[seam.OpaqueID]*pendingConsent{}, opens: map[seam.OpaqueID]*openInteraction{},
-		wake: make(chan struct{}, 1),
+		wake:         make(chan struct{}, 1),
+		callsChanged: make(chan struct{}),
+		lifetime:     lifetime,
+		stopLifetime: stopLifetime,
+		retired:      make(chan struct{}),
 	}
 	s.index = newIndexWriter(s)
-	go s.run(ctx)
-	go s.index.run(ctx)
 	s.log.Info("webmcp service started", "receipt", true)
+	s.startProducers()
 	return s, nil
 }

@@ -100,7 +100,7 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	if ctx.Err() != nil {
 		return out, ctx.Err()
 	}
-	warnBudgetAboveRuntime(log, req, plan.window)
+	warnPreparationBudgetAboveWindowBasis(log, req, plan.window)
 	if err = a.decideToolWindow(log, req, plan); err != nil {
 		return a.preflightFailure(ctx, log, err)
 	}
@@ -136,10 +136,17 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	log.Info("ollama request dispatch", dispatchAttrs(req, body, plan)...)
 	resp, sendErr := a.client.Do(httpReq) // Exactly one reserved effect; never retry.
 	if sendErr != nil {
-		if ctx.Err() != nil {
-			return out, ctx.Err()
+		var observeErr error
+		if req.UsageObserver != nil {
+			observation := observeUsage(withContextWindow(nil, plan.window), "", false, plan.window.evidence())
+			observation.Reason = "transport_failure"
+			observeErr = recordUsage(ctx, req.UsageObserver, observation)
 		}
-		return a.sendFailure(log, out, sendErr)
+		if ctx.Err() != nil {
+			return out, errors.Join(ctx.Err(), observeErr)
+		}
+		failed, failure := a.sendFailure(log, out, sendErr)
+		return failed, errors.Join(failure, observeErr)
 	}
 	defer resp.Body.Close()
 	requestID := boundedHeader(resp.Header.Get("x-request-id"))
@@ -154,8 +161,8 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	return out, err
 }
 
-// finishDecode reads Ollama's answer and records its usage, including the
-// context window this request ran with (ModelContextWindowFact).
+// finishDecode reads Ollama's answer and records usage plus separately
+// qualified planned and observed context-window evidence.
 func (a *Adapter) finishDecode(ctx context.Context, log *slog.Logger, req seam.DispatchRequest, sink seam.StreamSink,
 	resp *http.Response, out seam.DispatchOutcome, plan *requestPlan) (seam.DispatchOutcome, error) {
 	var textTools *textToolFilter
@@ -168,7 +175,7 @@ func (a *Adapter) finishDecode(ctx context.Context, log *slog.Logger, req seam.D
 	decoded = markContextWindowStop(log, req, decoded, facts)
 	reported := len(facts) != 0
 	facts = withContextWindow(facts, plan.window)
-	observation := observeUsage(facts, out.Evidence[0].ProviderRequestID, decodeErr == nil)
+	observation := observeUsage(facts, out.Evidence[0].ProviderRequestID, decodeErr == nil, plan.window.evidence())
 	if reported {
 		decoded.Usage = &seam.Usage{Source: "ollama.chat", Confidence: "provider_reported", Facts: observation.RawFacts}
 	}
@@ -185,7 +192,7 @@ func (a *Adapter) finishDecode(ctx context.Context, log *slog.Logger, req seam.D
 	log.Info("ollama dispatch ended", "terminal", decoded.TerminalEventType, "stop_reason", decoded.StopReason, "tool_calls", len(decoded.ToolCalls), "failed", decodeErr != nil)
 	var response *ResponseError
 	if errors.As(decodeErr, &response) && response.Reason == contextLengthExceeded {
-		return a.overflowOutcome(ctx, log, req, decoded, decodeErr, plan.window.effective)
+		return a.overflowOutcome(ctx, log, req, decoded, decodeErr, plan.window)
 	}
 	return decoded, decodeErr
 }

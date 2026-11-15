@@ -13,7 +13,7 @@ import (
 // projectRecoveryItems translates the installed camelCase ThreadItem union at
 // the provider boundary. It never executes an observed tool item and never
 // carries a raw provider object in canonical ContentBlock.Data.
-func projectRecoveryItems(items []json.RawMessage) (*seam.Content, []string, error) {
+func projectRecoveryItems(items []json.RawMessage, media ...turnEmitter) (*seam.Content, []string, error) {
 	blocks := make([]seam.ContentBlock, 0, len(items))
 	unsupported := map[string]struct{}{}
 	toolIndex := 0
@@ -36,7 +36,8 @@ func projectRecoveryItems(items []json.RawMessage) (*seam.Content, []string, err
 		case "userMessage":
 			// This is corroborating input evidence, not another assistant block.
 		case "commandExecution":
-			call, result, err := projectCommand(item, id, toolIndex)
+			projection, _, err := projectNativeItem(raw, toolIndex, true)
+			call, result := projection.call, projection.result
 			if err != nil {
 				return nil, nil, err
 			}
@@ -59,7 +60,7 @@ func projectRecoveryItems(items []json.RawMessage) (*seam.Content, []string, err
 				seam.ContentBlock{Type: seam.ContentBlockToolResult, ToolResult: &result},
 			)
 		default:
-			if !appendExtraRecoveryItem(&blocks, item, kind, id, &toolIndex) {
+			if !appendExtraRecoveryItem(&blocks, item, kind, id, &toolIndex, media...) {
 				unsupported[kind] = struct{}{}
 			}
 		}
@@ -133,58 +134,6 @@ func appendReasoning(blocks *[]seam.ContentBlock, item map[string]json.RawMessag
 		}
 	}
 	return nil
-}
-
-func projectCommand(item map[string]json.RawMessage, id string, index int) (seam.ToolCall, seam.ToolResult, error) {
-	command, err := requiredString(item, "command")
-	if err != nil {
-		return seam.ToolCall{}, seam.ToolResult{}, fmt.Errorf("commandExecution malformed: %w", err)
-	}
-	cwd, err := requiredString(item, "cwd")
-	if err != nil {
-		return seam.ToolCall{}, seam.ToolResult{}, fmt.Errorf("commandExecution malformed: %w", err)
-	}
-	status, err := requiredString(item, "status")
-	if err != nil || !oneOf(status, "inProgress", "completed", "failed", "declined") {
-		return seam.ToolCall{}, seam.ToolResult{}, fmt.Errorf("commandExecution malformed: status")
-	}
-	if raw, ok := item["commandActions"]; !ok || len(bytes.TrimSpace(raw)) == 0 || bytes.TrimSpace(raw)[0] != '[' {
-		return seam.ToolCall{}, seam.ToolResult{}, fmt.Errorf("commandExecution malformed: commandActions")
-	}
-	args, _ := json.Marshal(map[string]string{"command": command, "cwd": cwd})
-	text, err := commandResultText(item, status)
-	if err != nil {
-		return seam.ToolCall{}, seam.ToolResult{}, err
-	}
-	call := seam.ToolCall{ID: seam.OpaqueID(id), Name: "native.command_execution", Arguments: args, Index: index}
-	result := seam.ToolResult{
-		ToolCallID: seam.OpaqueID(id),
-		Content:    seam.TextContent(text),
-		IsError:    status == "failed" || status == "declined",
-	}
-	return call, result, nil
-}
-
-func commandResultText(item map[string]json.RawMessage, status string) (string, error) {
-	output, err := optionalString(item, "aggregatedOutput")
-	if err != nil {
-		return "", fmt.Errorf("commandExecution malformed: aggregatedOutput")
-	}
-	parts := []string{}
-	if output != "" {
-		parts = append(parts, output)
-	}
-	parts = append(parts, "status="+status)
-	for _, field := range []string{"exitCode", "durationMs"} {
-		if raw, ok := item[field]; ok && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-			var number json.Number
-			if json.Unmarshal(raw, &number) != nil {
-				return "", fmt.Errorf("commandExecution malformed: %s", field)
-			}
-			parts = append(parts, field+"="+number.String())
-		}
-	}
-	return strings.Join(parts, "\n"), nil
 }
 
 func projectMCP(item map[string]json.RawMessage, id string, index int) (seam.ToolCall, seam.ToolResult, map[string]struct{}, error) {

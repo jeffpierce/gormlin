@@ -16,7 +16,7 @@ func (b *browserWiring) reconcileCaptureExclusion(secureActive bool) {
 	same := b.secure.captureOn == secureActive // the window starts shared
 	b.secure.mu.Unlock()
 	if !same && b.adapter != nil {
-		go b.applyCaptureExclusion()
+		b.startBrowserSettlement(b.applyCaptureExclusion)
 	}
 }
 

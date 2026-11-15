@@ -36,6 +36,9 @@ func validateWorkContinuationScope(ctx context.Context, cmd seam.WorkDispatchCom
 	if successor.ConversationID != cmd.Target.ConversationID || successor.StandingAgentID != cmd.Target.StandingAgentID {
 		return admissionConflict("work_continuation_target", "The successor target differs from the committed rollover.")
 	}
+	if workRolloverSettlementPending(rollover.CommandID) {
+		return workRolloverSettlementRetry()
+	}
 	return nil
 }
 

@@ -13,7 +13,8 @@ export function checkUsageScope(reply: UsageSummaryReply, payload: UsageSummaryQ
   if (payload.calendar_date === 'today' && !/^\d{4}-\d{2}-\d{2}$/.test(reply.calendar_date)) throw new Error('Usage reply today scope did not resolve to a calendar date.');
   if (payload.window_start !== undefined && !sameInstant(reply.window_start, payload.window_start)) throw new Error('Usage reply window_start does not match the requested UTC window.');
   if (payload.window_end !== undefined && !sameInstant(reply.window_end, payload.window_end)) throw new Error('Usage reply window_end does not match the requested UTC window.');
-  if (payload.expected_revision !== undefined && reply.revision !== payload.expected_revision) throw new Error('Usage reply revision does not match the requested page revision.');
+  // Evidence pages are fresh captures, not retained revisions. The host's
+  // keyset cursor binds the filter/window; validate those coordinates below.
   const filter = payload.filter as Readonly<Record<string, string | undefined>>;
   const replyFilter = reply.filter as Readonly<Record<string, string | undefined>>;
   for (const key of ['account_id', 'route_instance_id', 'model_binding_id', 'billing_lane_id', 'conversation_id']) {

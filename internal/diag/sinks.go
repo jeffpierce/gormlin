@@ -27,7 +27,8 @@ const (
 	DefaultLogRetentionBudgetBytes int64 = 1 << 30
 )
 
-// DefaultLogRetentionAge is the hard age cap for retained segments.
+// DefaultLogRetentionAge is the retained-segment age limit. The single writer
+// checks it at startup, rotation, policy updates and each minute (IO permitting).
 const DefaultLogRetentionAge = 14 * 24 * time.Hour
 
 // NewStderrSink returns a synchronous, human-readable slog handler. The standard
@@ -67,7 +68,12 @@ type FileSink struct {
 	worker          sync.WaitGroup
 	done            chan struct{} // closed when the consumer has exited
 	errMu           sync.Mutex
-	err             error
+	runtimeErrors   map[string]error
+	writeErr        error // first irreversible record loss, never cleared
+	failedWrites    uint64
+	reopenAfter     time.Time
+	reopened        bool
+	pendingRotation *rotationReceipt
 }
 
 // fileSinkEvent is a record, or (ack non-nil) a flush marker the consumer
@@ -75,7 +81,7 @@ type FileSink struct {
 type fileSinkEvent struct {
 	handler slog.Handler
 	record  slog.Record
-	ack     chan struct{}
+	ack     chan error
 }
 
 // NewFileSink opens path and starts the single JSON-writing consumer. maxFiles
@@ -183,6 +189,8 @@ func (s *FileSink) currentHandler() slog.Handler {
 func (s *FileSink) consume() {
 	defer s.worker.Done()
 	defer close(s.done)
+	maintenance := time.NewTicker(time.Minute)
+	defer maintenance.Stop()
 	for {
 		select {
 		case event, ok := <-s.queue:
@@ -190,7 +198,7 @@ func (s *FileSink) consume() {
 				s.writePendingOverflow()
 				if s.file != nil {
 					if err := s.file.Close(); err != nil {
-						s.noteError(fmt.Errorf("diag: close log file: %w", err))
+						s.setOperationError("close", fmt.Errorf("diag: close log file: %w", err))
 					}
 					s.file = nil
 				}
@@ -198,11 +206,13 @@ func (s *FileSink) consume() {
 			}
 			s.writePendingOverflow()
 			if event.ack != nil {
-				close(event.ack)
+				event.ack <- s.flushError()
 				continue
 			}
 			s.writeEvent(event)
 		case <-s.wake:
+		case <-maintenance.C:
+			s.maintain()
 		case update := <-s.policyUpdates:
 			err := s.applyRetention(update.budgetBytes, update.maxAge)
 			update.done <- err
@@ -212,9 +222,12 @@ func (s *FileSink) consume() {
 func (s *FileSink) writeEvent(event fileSinkEvent) {
 	if event.handler != nil {
 		if err := event.handler.Handle(context.Background(), event.record); err != nil {
-			s.noteError(fmt.Errorf("diag: write log record: %w", err))
+			s.noteWriteError(fmt.Errorf("diag: write log record: %w", err))
+		} else {
+			s.reportWriteRecovery()
 		}
 	}
+	s.reportReopen()
 	s.rotateIfNeeded()
 }
 func (s *FileSink) writePendingOverflow() {
@@ -231,7 +244,9 @@ func (s *FileSink) writeOverflowWarning(dropped uint64) {
 		slog.Int("queue_capacity", cap(s.queue)),
 	)
 	if err := s.currentHandler().Handle(context.Background(), record); err != nil {
-		s.noteError(fmt.Errorf("diag: write overflow warning: %w", err))
+		s.noteWriteError(fmt.Errorf("diag: write overflow warning: %w", err))
+	} else {
+		s.reportWriteRecovery()
 	}
 }
 func (s *FileSink) takePendingOverflow() uint64 {

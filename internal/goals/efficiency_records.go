@@ -5,21 +5,9 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-// AppendEfficiencyAcceptance keeps an operator's efficiency acceptance event
-// in the goal it is about. The efficiency service owns its meaning; the goal
-// file only keeps it with the goal.
-func (s *Store) AppendEfficiencyAcceptance(ctx context.Context, event seam.GoalEfficiencyAcceptanceEvent) error {
-	if event.GoalID == "" || event.AcceptanceID == "" {
-		return fmt.Errorf("goals: efficiency acceptance needs its goal and id")
-	}
-	return s.mutate(event.GoalID, func(g *goal) error {
-		g.body.Acceptances = append(g.body.Acceptances, event)
-		return nil
-	})
-}
 
 // AppendEfficiencyAssessment keeps a computed assessment in the goal it is about.
 func (s *Store) AppendEfficiencyAssessment(ctx context.Context, assessment seam.GoalEfficiencyAssessment) error {
@@ -35,6 +23,8 @@ func (s *Store) AppendEfficiencyAssessment(ctx context.Context, assessment seam.
 // EfficiencyAssessments returns the stored assessments of the goals in scope,
 // oldest first.
 func (s *Store) EfficiencyAssessments(ctx context.Context, goalID, standing seam.OpaqueID) ([]seam.GoalEfficiencyAssessment, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	goals, err := s.all()
 	if err != nil {
 		return nil, err
@@ -53,7 +43,31 @@ func (s *Store) EfficiencyAssessments(ctx context.Context, goalID, standing seam
 // EfficiencyAcceptances returns the principal's acceptance events, oldest
 // first, for one goal or for every goal of one standing agent.
 func (s *Store) EfficiencyAcceptances(ctx context.Context, principal, goalID, standing seam.OpaqueID) ([]seam.GoalEfficiencyAcceptanceEvent, error) {
-	goals, err := s.all()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var goals []*goal
+	var err error
+	if goalID == "" && standing == "" {
+		// Cross-goal lineage must still find a predecessor after its goal is archived.
+		var jobs *jobfiles.Store
+		var retained []jobfiles.Job
+		jobs, err = s.jobs()
+		if err == nil {
+			retained, err = jobs.ListRetainedStrict(KindGoal)
+		}
+		if err == nil {
+			for _, job := range retained {
+				var g *goal
+				g, err = decodeGoal(job)
+				if err != nil {
+					break
+				}
+				goals = append(goals, g)
+			}
+		}
+	} else {
+		goals, err = s.all()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +76,17 @@ func (s *Store) EfficiencyAcceptances(ctx context.Context, principal, goalID, st
 		if (goalID != "" && g.id() != goalID) || (standing != "" && g.body.StandingAgentID != standing) {
 			continue
 		}
-		out = append(out, g.body.Acceptances...)
+		for _, event := range g.body.Acceptances {
+			if principal == "" || event.PrincipalID == principal {
+				out = append(out, event)
+			}
+		}
 	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].CreatedAt.Before(out[j].CreatedAt)
+		}
+		return out[i].AcceptanceID < out[j].AcceptanceID
+	})
 	return out, nil
 }

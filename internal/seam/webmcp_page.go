@@ -119,8 +119,9 @@ const (
 //   - PageMessage: one admitted page-to-host message.
 //   - Undeliverable: a host-to-page Post for callID reached the renderer but no
 //     live polyfill took it; cause is a WebMCPUndeliverable* value.
-//   - ContextReleased: the renderer released that main-frame context. Every
-//     call still bound to it can never settle.
+//   - ContextReleased: the renderer released that main-frame context. A result
+//     admitted before release still counts; later page observation ends, while
+//     any started native dispatch retains its settlement owner.
 type WebMCPPageSink interface {
 	PageMessage(msg WebMCPPageMessage)
 	Undeliverable(handle int32, target BrowserReadContext, callID, cause string)
@@ -132,16 +133,18 @@ type WebMCPPageSink interface {
 // type; internal/webmcp is the only caller.
 //
 // Post returns once the native process message is sent, or fails with a
-// *WebMCPPostError and sends nothing. It waits at most 5 s for the CEF UI
-// thread, less if ctx ends first. Delivery is asynchronous: a context that went
-// stale on the way is reported through WebMCPPageSink.Undeliverable, never by
+// *WebMCPPostError carrying delivery evidence. An error does NOT promise that
+// nothing was sent. It waits at most 5 s, less if ctx ends first; a started
+// native dispatch retains its exact receipt after that wait ends. Never replay
+// it. A native browser mismatch refuses before send. Renderer context loss in
+// transit is reported asynchronously through WebMCPPageSink.Undeliverable, not
 // Post. callID is the body's call_id (≤WebMCPMaxCallIDUnits) and body is at
 // most WebMCPMaxHostBodyUnits.
 type WebMCPPagePort interface {
 	Post(ctx context.Context, handle int32, target BrowserReadContext, callID, body string) error
 }
 
-// Codes of a refused Post.
+// Post failure/observation codes. Delivery evidence is independent of the code.
 const (
 	WebMCPPostUnavailable    = "unavailable"     // no host or no live browser for the handle
 	WebMCPPostInvalidRequest = "invalid_request" // target context or callID fails its bounds
@@ -149,19 +152,21 @@ const (
 	WebMCPPostRendererGone   = "renderer_gone"   // the tab's renderer is fenced as gone
 	WebMCPPostClosed         = "closed"          // the host or the browser is closing
 	WebMCPPostBusy           = "busy"            // the UI-thread task queue is full
-	WebMCPPostTimeout        = "timeout"         // the UI thread did not run it in 5 s
+	WebMCPPostTimeout        = "timeout"         // the caller's bounded native wait ended
+	WebMCPPostStale          = "stale_context"   // native browser identity refused before send
 )
 
-// WebMCPPostError is the only error WebMCPPagePort.Post returns. Code is a
-// WebMCPPost* value. The host maps renderer_gone and closed to
-// ERR-WEBMCP-CONTEXT-GONE and every other code to ERR-WEBMCP-UNAVAILABLE with
-// cause "post_failed:<code>".
+// WebMCPPostError is the only error WebMCPPagePort.Post returns. Receipt is
+// present when the dispatch may still settle. Its owner must retain it and the
+// same call/context reservation. A receipt is not a new execution opportunity.
 type WebMCPPostError struct {
-	Code   string
-	Handle int32
-	CallID string
+	Code     string
+	Handle   int32
+	CallID   string
+	Delivery WebMCPDelivery
+	Receipt  WebMCPPostReceipt
 }
 
 func (e *WebMCPPostError) Error() string {
-	return "webmcp post refused: " + e.Code
+	return "webmcp post: " + e.Code + " delivery=" + string(e.Delivery)
 }

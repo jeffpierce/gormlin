@@ -45,11 +45,12 @@ const maintenancePreviewRunes = 80
 // the contract's consumer list requires: the Admin Memory Bank maintenance area,
 // the palace_maintenance tool and the later loopback face all drive these two.
 type MaintenanceService struct {
-	store     *Store
-	source    ProjectionSource
-	authority *AuthorityProjection
-	coverage  *IndexCoverage
-	log       *slog.Logger
+	store       *Store
+	source      ProjectionSource
+	authority   *AuthorityProjection
+	coverage    *IndexCoverage
+	coveragePin func(context.Context) (VectorCohort, uint64, error)
+	log         *slog.Logger
 }
 
 var _ seam.PalaceMaintenanceService = (*MaintenanceService)(nil)
@@ -94,21 +95,23 @@ func (m *MaintenanceService) AuditPalace(ctx context.Context, in seam.PalaceMain
 	}
 	defer view.Release()
 
-	if err := m.authority.Rebuild(ctx, view); err != nil {
-		return seam.PalaceMaintenanceAudit{}, err
-	}
-	built, ok := m.authority.read(in.Database)
-	if !ok {
-		return seam.PalaceMaintenanceAudit{}, projectionUnavailable(
-			"The Palace authority projection has no state for this database.", CauseProjectionUnavailable)
-	}
-
 	generation := view.Generation()
 	audit := seam.PalaceMaintenanceAudit{
 		Database: in.Database, Generation: maintenanceGenerationWire(generation),
-		State: string(built.state), BuiltAt: built.builtAt.UTC().Format(time.RFC3339Nano),
 		Offset: offset, Limit: limit, Edges: view.EdgeCount(),
 		SimilarityDuplicatesOwner: "contracts/catalog/palace-similarity.v1.md",
+	}
+	_, err = m.authority.rebuildHeld(ctx, view, func(built *authorityBuilt) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		audit.State = string(built.state)
+		audit.BuiltAt = built.builtAt.UTC().Format(time.RFC3339Nano)
+		audit.Authority = maintenanceAuthorityFindings(*built, offset, limit)
+		return ctx.Err()
+	})
+	if err != nil {
+		return seam.PalaceMaintenanceAudit{}, err
 	}
 
 	present, err := m.auditMemories(ctx, view, offset, limit, &audit)
@@ -118,15 +121,25 @@ func (m *MaintenanceService) AuditPalace(ctx context.Context, in seam.PalaceMain
 	if err := m.auditEdges(ctx, view, present, offset, limit, &audit); err != nil {
 		return seam.PalaceMaintenanceAudit{}, err
 	}
-	m.auditCoverage(ctx, in.Database, &audit)
-	audit.Authority = maintenanceAuthorityFindings(built, offset, limit)
+	if err := m.auditCoverage(ctx, view, &audit); err != nil {
+		return seam.PalaceMaintenanceAudit{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return seam.PalaceMaintenanceAudit{}, err
+	}
 
-	m.log.Debug("palace maintenance audit", "module", "palace", "op", "maintenance_audit",
+	logFields := []any{"module", "palace", "op", "maintenance_audit",
 		"db", in.Database, "gen_seq", generation.Sequence, "digest", projectionDigestPrefix(generation.Digest),
-		"total", audit.Memories, "empty_subject", audit.EmptySubjectTotal, "missing_vector", audit.MissingVector,
+		"total", audit.Memories, "empty_subject", audit.EmptySubjectTotal,
 		"dangling_edges", audit.DanglingEdgeTotal, "unclassified_relations", audit.UnclassifiedRelationTotal,
 		"fork_heads", audit.Authority.ForkHeadTotal, "collapse", audit.Authority.Collapse,
-		"bundles", audit.Authority.ConflictTotal, "dur_ms", time.Since(started).Milliseconds(), "outcome", "ok")
+		"bundles", audit.Authority.ConflictTotal, "dur_ms", time.Since(started).Milliseconds(), "outcome", "ok"}
+	if audit.CoverageUnavailable != "" {
+		logFields = append(logFields, "coverage_unavailable", audit.CoverageUnavailable)
+	} else {
+		logFields = append(logFields, "missing_vector", audit.MissingVector)
+	}
+	m.log.Debug("palace maintenance audit", logFields...)
 	return audit, nil
 }
 

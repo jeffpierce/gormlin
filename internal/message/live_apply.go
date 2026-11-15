@@ -6,12 +6,23 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (a *Authority) applyLiveControl(ctx context.Context, v *liveInvocation, handle seam.ProviderLiveControl, command seam.LiveControlCommand) seam.LiveControlResult {
+func (a *Authority) applyLiveControl(ctx context.Context, v *liveInvocation, handle seam.ProviderLiveControl, command seam.LiveControlCommand, current seam.LiveControlTarget) seam.LiveControlResult {
 	result := seam.LiveControlResult{Target: command.Target}
 	reserved := false
+	beforeCalled := false
+	var reservationErr error
 	before := func(reserveCtx context.Context) error {
+		beforeCalled = true
 		// This is a fresh, one-shot control reservation, never usage MarkEffect.
-		if err := a.live.store.BeforeEffect(reserveCtx, command.Actor, command.CommandID, command.Target); err != nil {
+		a.mu.Lock()
+		validOwner := v.currentLocked() && !a.closing && !v.op.cancelRequested && v.stopCommand == command.CommandID && seam.SameLiveStopOwner(command.Target, v.target)
+		reservationTarget := cloneLiveControlTarget(v.target)
+		a.mu.Unlock()
+		if !validOwner {
+			return errors.New("live control owner changed before reservation")
+		}
+		if err := a.live.store.BeforeEffect(reserveCtx, command.Actor, command.CommandID, reservationTarget); err != nil {
+			reservationErr = err
 			return err
 		}
 		reserved = true
@@ -52,16 +63,50 @@ func (a *Authority) applyLiveControl(ctx context.Context, v *liveInvocation, han
 		err = before(ctx)
 		result.Reason = "local_stop_requested"
 	} else {
-		native, err = handle.Apply(ctx, seam.ProviderLiveCommand{CommandID: command.CommandID, Expected: command.Target.Provider, Action: seam.ProviderLiveStop}, before)
+		native, err = handle.Apply(ctx, seam.ProviderLiveCommand{CommandID: command.CommandID, Expected: current.Provider, Action: seam.ProviderLiveStop}, before)
 		result.Issued, result.Acknowledged, result.TerminalObserved = native.Issued, native.Acknowledged, native.TerminalObserved
 		result.ReturnedTurnID, result.TerminalStatus = native.ReturnedTurnID, native.TerminalStatus
 		result.ObservedProvider, result.Reason = cleanProviderLiveState(native.State), native.Reason
+		// A native snapshot can advance before its pre-reservation CAS. No
+		// native effect has occurred in this branch; reserve the same command
+		// and cancel its still-current host operation instead.
+		if !beforeCalled && !native.Issued && !native.Acknowledged && !native.TerminalObserved && native.Reason == "control_target_stale_or_unavailable" {
+			observed := err
+			if observed == nil {
+				observed = errors.New(native.Reason)
+			}
+			result.Failure = liveControlFailure("provider_snapshot", observed)
+			err = before(ctx)
+			if err == nil {
+				result.Reason = "local_cancellation_requested"
+			}
+		}
+	}
+	if err != nil {
+		source := "provider_apply"
+		cause := err
+		if reservationErr != nil {
+			source = "reservation"
+			cause = reservationErr
+			if result.PriorFailure == nil && result.Failure == nil && err.Error() != reservationErr.Error() {
+				result.PriorFailure = liveControlFailure("provider_apply", err)
+			}
+		}
+		if result.Failure != nil {
+			result.PriorFailure = result.Failure
+		}
+		result.Failure = liveControlFailure(source, cause)
+		a.logWith(command.Target.OperationID, command.Target.TraceID).Warn("live control failed", "receipt", true, "control_command_id", command.CommandID, "source", result.Failure.Source, "cause_type", result.Failure.Code, "cause", result.Failure.Message)
 	}
 	switch {
 	case !reserved && !result.Issued && !result.LocalCancellationRequested:
 		result.State, result.NoEffect = seam.LiveControlRefused, true
 		if result.TerminalObserved {
 			result.Reason = "terminal_before_control"
+		} else if reservationErr != nil {
+			result.Reason = "control_reservation_failed"
+		} else if err != nil {
+			result.Reason = "provider_control_failed"
 		} else {
 			result.Reason = "control_not_reserved"
 		}

@@ -19,9 +19,11 @@ import { UnavailableConversationTabs } from './UnavailableConversationTabs';
 import { Transcript } from './Transcript';
 import { TranscriptViewport } from './TranscriptViewport';
 import { TranscriptLocalNotice } from './TranscriptLocalNotice';
+import { ModelChoiceRefreshNotice } from './ModelChoiceRefreshNotice';
 import { ProviderWaitNotice } from './ProviderWaitNotice';
 import { branchEmptyMessage } from './branchEmptyMessage';
 import { PendingInbox } from './PendingInbox';
+import { DetachedDraftRecovery } from './DetachedDraftRecovery';
 import { representedInboxIDs } from './transcriptPresentation';
 import { TranscriptImageErrors } from './TranscriptImageErrors';
 import { ChatDropOverlay } from './ChatDropOverlay';
@@ -180,6 +182,7 @@ export function ChatSurface({
       <UnavailableConversationTabs tabs={host.unavailableTabs} stateError={host.windowStateError}
         onRetryState={host.retryWindowState} onRetryTab={host.retrySavedTab} onCloseTab={host.closeTab}
         run={runConversationAction} />
+      <DetachedDraftRecovery host={host} />
       <div className="layout__transcript">
         <TranscriptViewport key={conversationId ?? 'no-active-conversation'} revision={`${inbox.chips.map((chip) => `${chip.item.item_id}:${chip.item.state}:${chip.submitting}:${chip.error}`).join(',')}:${transcriptContentRevision}:${compact ? controlPanels.inlineReview?.revision ?? '' : ''}:${workflowError ?? ''}:${pasteError ?? ''}:${modelPicker.error}:${effortMutation.error ?? ''}:${usage.stripProps.error ?? ''}:${usage.notReadyNotice}:${usage.stripProps.cacheSpike ?? ''}:${host.chatModelsError ?? ''}:${host.operations.map((operation) => `${operation.requestId}:${operation.state}`).join(',')}:${host.active?.liveOperations.map((operation) => operation.provider_wait?.until ?? '').join(',') ?? ''}:${host.images.map((item) => `${item.id}:${item.state}:${item.error ?? ''}`).join(',')}`}>
           <ChildResultLabelSource.Provider value={host.client.readChildResultLabel}>
@@ -187,6 +190,8 @@ export function ChatSurface({
             onBranch={conversationId ? (request) => runConversationAction(host.branch(conversationId, request)) : undefined} localNotices={<>
             {host.active?.branchNotice && <TranscriptLocalNotice message={host.active.branchNotice} kind="success" action="Dismiss" onAction={host.dismissBranchNotice} />}
             {(workflowError || host.active?.stale) && <TranscriptLocalNotice message={workflowError || host.active!.stale!} action="Refresh saved state" onAction={() => runConversationAction(host.refreshTranscript())} />}{pasteError && <TranscriptLocalNotice message={pasteError} />}
+            <ModelChoiceRefreshNotice key={JSON.stringify([conversationId, host.active?.attachment?.attachment_id, host.active?.attachment?.attachment_revision])}
+              unverified={host.active?.modelChoiceProjectionInvalid === true} refresh={() => host.refreshTranscript(conversationId ?? undefined)} />
             {modelPicker.choiceError && <TranscriptLocalNotice message={modelPicker.choiceError} />}
             {modelPicker.error && <TranscriptLocalNotice message={modelPicker.error} action="Refresh models" onAction={() => { void modelPicker.load(); }} busy={modelPicker.busy} />}
             {modelPicker.inventoryNotice && <TranscriptLocalNotice message={modelPicker.inventoryNotice} />}

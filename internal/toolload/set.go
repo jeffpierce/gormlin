@@ -11,9 +11,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Core is the always-loaded set: DESIGN 6.7, "fs, palace, palace_message, and
-// exec are hot; the other twelve are deferred."
-var Core = map[string]bool{"fs": true, "palace": true, "palace_message": true, "exec": true}
+// Core names the tools that are always loaded when admitted to an operation.
+// The actual admitted catalog depends on the operation's role and policy.
+var Core = map[string]bool{"fs": true, "palace": true, "exec": true}
 
 // Set is the deferred/loaded state of one operation. It is shared by every
 // provider round of that operation and safe for concurrent use.
@@ -21,6 +21,7 @@ type Set struct {
 	mu       sync.Mutex
 	deferred map[string]entry
 	loaded   map[string]bool
+	eager    []string
 }
 
 type entry struct {
@@ -36,6 +37,7 @@ func New(all []seam.ToolDefinition) *Set {
 	s := &Set{deferred: map[string]entry{}, loaded: map[string]bool{}}
 	for _, def := range all {
 		if Core[def.Name] {
+			s.eager = append(s.eager, def.Name)
 			continue
 		}
 		s.deferred[def.Name] = entry{name: strings.ToLower(def.Name),
@@ -53,7 +55,7 @@ func (s *Set) Deferral() *seam.ToolDeferral {
 	for name := range s.deferred {
 		deferred[name] = true
 	}
-	return &seam.ToolDeferral{Search: SearchDefinition(), Deferred: deferred, Loaded: s.LoadedSet}
+	return &seam.ToolDeferral{Search: SearchDefinition(s.eager), Deferred: deferred, Loaded: s.LoadedSet}
 }
 
 // LoadedSet returns a copy of the loaded names.

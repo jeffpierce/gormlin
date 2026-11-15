@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"context"
 	"sort"
 	"sync"
 
@@ -8,33 +9,55 @@ import (
 )
 
 // inboxRecord is one live inbox item. The inbox is process state: a pending
-// item that was never delivered ends with the process, exactly as a queued
-// steer does. Only the delivered result is durable, as a transcript line.
+// item's execution lifetime ends with the process. Retained transcript copies
+// are review-only after restart; they never authorize an automatic resend.
 type inboxRecord struct {
-	item      seam.InboxItem
-	principal seam.OpaqueID
-	attempt   seam.OpaqueID
+	item            seam.InboxItem
+	principal       seam.OpaqueID
+	mode            string
+	requestIdentity []byte
+	attempt         seam.OpaqueID
 	// durable marks an item whose copy is an inbox_queue line in its
 	// conversation's transcript (inbox_durable.go).
 	durable bool
+	rehome  *inboxRehomeAttempt
+	claim   *inboxClaimAttempt
+	start   *inboxStartHold
+}
+
+type inboxSubmissionAttempt struct {
+	item            seam.InboxItem
+	principal       seam.OpaqueID
+	mode            string
+	requestIdentity []byte
+	cause           error
+	control         *inboxControlAttempt
 }
 
 // flightMemory is the mutex-guarded in-process state of the inbox, live
 // controls, wakes and recovery of one Store.
 type flightMemory struct {
-	mu       sync.Mutex
-	inbox    map[seam.OpaqueID]*inboxRecord
-	inboxSeq int64
+	mu               sync.Mutex
+	inbox            map[seam.OpaqueID]*inboxRecord
+	inboxSubmissions map[seam.OpaqueID]*inboxSubmissionAttempt
+	rolloverFences   map[seam.OpaqueID]seam.OpaqueID
+	rehomeAttempts   map[seam.OpaqueID]*inboxRehomeAttempt
+	rehomeBusy       map[seam.OpaqueID]bool
+	inboxStartHolds  map[seam.OpaqueID]*inboxStartHold
+	inboxSeq         int64
 	// restored is set once the durable inbox has been put back after boot.
-	restored bool
-	live     map[seam.OpaqueID]*liveRecord
-	wakes    map[seam.OpaqueID]*wakeRecord
-	wakeSeq  int64
-	stops    map[seam.OpaqueID]*seam.RecoveryStopIntent
-	previews map[seam.OpaqueID]seam.RecoveryPreviewSnapshot
-	attempts map[seam.OpaqueID]*seam.SavedProviderAttempt
-	events   []*recoveryEvent
-	grants   map[seam.OpaqueID]*recoveryGrant
+	restored              bool
+	live                  map[seam.OpaqueID]*liveRecord
+	wakes                 map[seam.OpaqueID]*wakeRecord
+	wakeSequenceMu        sync.Mutex
+	wakeSeq               int64
+	wakeSequenceRoots     map[string]bool
+	wakeVisibilityPending map[seam.OpaqueID]int
+	stops                 map[seam.OpaqueID]*seam.RecoveryStopIntent
+	previews              map[seam.OpaqueID]seam.RecoveryPreviewSnapshot
+	attempts              map[seam.OpaqueID]*seam.SavedProviderAttempt
+	events                []*recoveryEvent
+	grants                map[seam.OpaqueID]*recoveryGrant
 }
 
 // processFlight is the one in-process state. Operation, command and item
@@ -83,35 +106,166 @@ func sortByArrival(rows []*inboxRecord) {
 func itemsOf(rows []*inboxRecord) []seam.InboxItem {
 	out := make([]seam.InboxItem, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, r.item)
+		out = append(out, visibleInboxItem(r))
 	}
 	return out
 }
 
+func visibleInboxItem(r *inboxRecord) seam.InboxItem {
+	item := r.item
+	if r.start != nil {
+		item.Cause = "inbox_start_checking"
+		if r.start.uncertain {
+			item.Cause = "inbox_start_unknown"
+			if r.start.recoveryUnavailable {
+				item.Cause = "inbox_start_recovery_unavailable"
+			}
+		}
+	} else if r.rehome != nil {
+		item.Cause = "rollover_settlement_pending"
+		if r.rehome.ioPanic {
+			item.Cause = "rollover_io_unknown"
+		}
+	} else if r.claim != nil {
+		item.Cause = "inbox_claim_recovery_pending"
+		if r.claim.ioPanic {
+			item.Cause = "inbox_claim_io_unknown"
+		}
+	}
+	return item
+}
+
 // MovePendingInbox re-homes still-pending items to a rollover successor.
-func (s *Store) MovePendingInbox(from, to seam.OpaqueID) int {
+func (s *Store) MovePendingInbox(from, to seam.OpaqueID) (int, error) {
+	return s.movePendingInbox(context.Background(), from, to)
+}
+
+func (s *Store) movePendingInbox(ctx context.Context, from, to seam.OpaqueID) (int, error) {
+	if from == "" || to == "" || from == to {
+		return 0, admissionProtocol("inbox_rehome_scope", "A message move requires two different conversations.")
+	}
+	ctx, flushNotifications := stateNotificationScope(ctx)
+	defer flushNotifications()
+	files, err := settledFiles(s.transcriptFiles)
+	if err != nil {
+		return 0, err
+	}
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.rehomeBusy == nil {
+		f.rehomeBusy = make(map[seam.OpaqueID]bool)
+	}
+	if f.rehomeBusy[from] {
+		return 0, inboxRehomePending()
+	}
+	f.rehomeBusy[from] = true
+	defer delete(f.rehomeBusy, from)
+	if f.rehomeAttempts == nil {
+		f.rehomeAttempts = make(map[seam.OpaqueID]*inboxRehomeAttempt)
+	}
 	moved := 0
-	for _, r := range f.inbox {
-		if r.item.ConversationID == from && r.item.State == "pending" {
-			r.item.ConversationID = to
-			moved++
-			if r.durable {
-				if err := rehomeDurableInbox(from, r.item); err != nil {
-					s.log.Error("conversation.inbox.rehome_durable_failed", "module", "conversation", "item_id", r.item.ItemID,
-						"from_conversation_id", from, "to_conversation_id", to, "cause", err.Error())
-				}
+	marked := false
+	// A later item can fail after earlier items have moved. Publish those
+	// already committed changes even when this call returns an error.
+	defer func() {
+		if moved > 0 || marked {
+			notifyStateContext(ctx, seam.StateTopicConversationInbox, string(from), 0)
+			notifyStateContext(ctx, seam.StateTopicConversationInbox, string(to), 0)
+		}
+	}()
+	for {
+		if err := ctx.Err(); err != nil {
+			return moved, err
+		}
+		// An orphaned attempt remains an explicit hold; it is never replaced by
+		// a different record with the same item identity.
+		for id, a := range f.rehomeAttempts {
+			if a.from == from && (a.to != to || f.inbox[id] == nil || f.inbox[id].rehome != a) {
+				return moved, inboxRehomePending()
 			}
 		}
-	}
-	if moved > 0 {
-		notifyInbox(from)
-		notifyInbox(to)
+		rows := f.pendingOrdered(from, false)
+		if len(rows) == 0 {
+			break
+		}
+		for _, r := range rows {
+			if r.start != nil {
+				return moved, inboxStartPending()
+			}
+		}
+		// Freeze the whole observed batch before releasing flight.mu for I/O.
+		for _, r := range rows {
+			if r.claim != nil {
+				return moved, inboxClaimRecoveryPending()
+			}
+			if r.rehome == nil {
+				item := r.item
+				item.ConversationID, item.State = to, "pending"
+				r.rehome = &inboxRehomeAttempt{from: from, to: to, item: item, phase: "queue"}
+				marked = true
+			}
+			a := r.rehome
+			if a.from != from || a.to != to || a.ioBusy {
+				return moved, inboxRehomePending()
+			}
+			if old := f.rehomeAttempts[r.item.ItemID]; old != nil && old != a {
+				return moved, inboxRehomePending()
+			}
+			if a.snapshot == nil {
+				a.snapshot, err = snapshotInboxRehome(f, r)
+				if err != nil {
+					return moved, err
+				}
+			}
+			f.rehomeAttempts[r.item.ItemID] = a
+		}
+		for _, r := range rows {
+			a := r.rehome
+			if err := validateInboxRehomeLocked(f, r, a); err != nil {
+				return moved, err
+			}
+			var sequence int64
+			var finishVisibility func()
+			if f.wakes[r.item.ItemID] != nil {
+				err = inboxRehomeIO(f, a, func() error {
+					var reserveErr error
+					sequence, finishVisibility, reserveErr = s.reserveWakeVisibility(ctx, to)
+					return reserveErr
+				})
+				if err != nil {
+					return moved, err
+				}
+				if err = validateInboxRehomeLocked(f, r, a); err != nil {
+					finishRehomeVisibilityLocked(f, finishVisibility)
+					return moved, err
+				}
+			}
+			if r.durable {
+				if err = s.rehomeInboxExact(ctx, files, f, r, from, to); err != nil {
+					finishRehomeVisibilityLocked(f, finishVisibility)
+					s.log.Error("conversation.inbox.rehome_durable_failed", "module", "conversation", "item_id", a.item.ItemID,
+						"from_conversation_id", from, "to_conversation_id", to, "phase", a.phase, "cause", err.Error(), "effect", "item remains held; retry rollover settlement")
+					return moved, err
+				}
+			}
+			if err = ctx.Err(); err != nil {
+				finishRehomeVisibilityLocked(f, finishVisibility)
+				return moved, err
+			}
+			if wake := f.wakes[r.item.ItemID]; wake != nil {
+				wake.queueSequence = sequence
+			}
+			rehomed := r.item
+			rehomed.ConversationID = to
+			r.item, r.rehome = rehomed, nil
+			delete(f.rehomeAttempts, rehomed.ItemID)
+			moved++
+			finishRehomeVisibilityLocked(f, finishVisibility)
+		}
 	}
 	s.log.Info("conversation.inbox.rehomed", "module", "conversation", "from_conversation_id", from, "to_conversation_id", to, "item_count", moved)
-	return moved
+	return moved, nil
 }
 
 // ReadInboxItem returns one item by identity, whoever queued it.
@@ -123,5 +277,5 @@ func (s *Store) ReadInboxItem(id seam.OpaqueID) (seam.InboxItem, bool) {
 	if !ok {
 		return seam.InboxItem{}, false
 	}
-	return r.item, true
+	return visibleInboxItem(r), true
 }

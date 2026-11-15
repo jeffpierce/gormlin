@@ -64,9 +64,10 @@ func (r *activationRelay) deliverTarget(source, raw string) {
 	r.mu.Lock()
 	if r.openTarget == nil {
 		if len(r.pendingTargets) >= pendingTargetLimit {
-			r.pendingTargets = r.pendingTargets[1:]
-			r.log.Warn("url_open_queue_full", "effect", "oldest_held_link_dropped", "module", string(seam.ModuleBrowser),
-				"receipt", true, "queue_capacity", pendingTargetLimit)
+			r.mu.Unlock()
+			r.log.Warn("url_open_queue_full", "effect", "new_target_not_queued", "module", string(seam.ModuleBrowser),
+				"receipt", true, "source", source, "cause", "browser_not_composed", "queue_capacity", pendingTargetLimit)
+			return
 		}
 		r.pendingTargets = append(r.pendingTargets, heldTarget{source, raw})
 		held := len(r.pendingTargets)

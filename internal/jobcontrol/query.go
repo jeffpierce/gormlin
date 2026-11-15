@@ -3,6 +3,7 @@ package jobcontrol
 import (
 	"context"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -41,22 +42,66 @@ func (a *Authority) Status(ctx context.Context, actor seam.JobControlActor, targ
 			return seam.JobStatus{}, err
 		}
 	}
-	status.Actions, err = a.Store.Actions(ctx, target)
-	if err != nil {
-		return seam.JobStatus{}, err
+	if actor.Endpoint.PrincipalID == "" || actor.Endpoint.PrincipalID != job.Producer.PrincipalID || a.Owner.MachineID == "" || a.Owner.MachineID != job.Owner.MachineID {
+		status.ActionsError = "Command action history is outside the selected principal and machine."
+	} else if reader, ok := a.Store.(seam.JobActionPageRepository); ok {
+		page, readErr := reader.ActionPage(ctx, target, "", 50)
+		if readErr != nil {
+			status.ActionsError, _ = diag.RedactText(readErr.Error())
+			a.Logger.Warn("job action history unavailable", "job_id", target.JobID, "job_attempt_id", target.JobAttemptID, "cause", status.ActionsError)
+		} else {
+			status.Actions, status.ActionsNextCursor, status.ActionsIncompleteReason = page.Actions, page.NextCursor, page.IncompleteReason
+		}
+	} else {
+		status.ActionsError = "Command action history is unavailable."
 	}
 	if coverage, outputErr := a.OutputStore.Inspect(ctx, target); outputErr == nil {
 		status.Output, status.OutputUnavailable = &coverage, false
 	} else if errorCode(outputErr) != seam.CodeJobMissing || job.Process != nil {
-		return seam.JobStatus{}, outputErr
+		// Resource-recovery facts must remain inspectable when output is unreadable.
+		// The resolution action independently refuses any non-missing output error.
+		status.OutputError = string(errorCode(outputErr))
 	}
 	status.CanCancel = job.State != seam.JobTerminal && !a.closing.Load() &&
 		job.Producer.HostID == actor.Endpoint.HostID && a.lookup(target) != nil
+	if e := a.lookup(target); e != nil {
+		select {
+		case <-e.done:
+			status.CanCancel = false // Only cleanup/terminal persistence remains.
+		default:
+		}
+	}
 	if job.State != seam.JobTerminal && a.Observe != nil && a.lookup(target) == nil {
 		observation := a.Observe(ctx, job.Owner)
 		status.OwnerObservation = &observation
 	}
+	status.ResourceResolutionUnavailable = a.resourceResolutionReason(job, actor, status.OwnerObservation)
+	if status.ResourceResolutionUnavailable == "" && status.OutputError != "" && status.OutputError != string(seam.CodeJobMissing) {
+		status.ResourceResolutionUnavailable = "retained_output_unavailable"
+	}
+	status.CanResolveRetainingResources = status.ResourceResolutionUnavailable == ""
 	return status, nil
+}
+
+// ActionsPage reads history without making it a prerequisite for Stop or for
+// the separately observed status. The target and caller remain exact.
+func (a *Authority) ActionsPage(ctx context.Context, actor seam.JobControlActor, query seam.JobActionPageQuery) (seam.JobActionPage, error) {
+	actor, err := a.QualifyJobActor(ctx, actor)
+	if err != nil {
+		return seam.JobActionPage{}, err
+	}
+	job, err := a.Store.Get(ctx, query.JobTarget)
+	if err != nil {
+		return seam.JobActionPage{}, err
+	}
+	if actor.Endpoint.PrincipalID == "" || actor.Endpoint.PrincipalID != job.Producer.PrincipalID || a.Owner.MachineID == "" || a.Owner.MachineID != job.Owner.MachineID {
+		return seam.JobActionPage{}, problem(seam.CodeJobDenied, "command action history is outside the selected principal and machine")
+	}
+	reader, ok := a.Store.(seam.JobActionPageRepository)
+	if !ok {
+		return seam.JobActionPage{}, problem(seam.CodeRouteUnavailable, "command action history is unavailable")
+	}
+	return reader.ActionPage(ctx, query.JobTarget, query.Cursor, query.Limit)
 }
 
 func (a *Authority) Output(ctx context.Context, actor seam.JobControlActor, query seam.JobOutputQuery) (seam.JobOutputPage, error) {

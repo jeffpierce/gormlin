@@ -13,15 +13,19 @@ import (
 // that threw is a CallResult with Outcome page_error.
 func (s *Service) Execute(ctx context.Context, p Prepared) (CallResult, error) {
 	started := time.Now()
+	postCtx, stopPosts := context.WithCancel(ctx)
 	c := &call{
+		postCtx: postCtx, stopPosts: stopPosts, started: started, delivery: seam.WebMCPDeliveryNotStarted,
 		id: "wmc-" + string(seam.NewOpaqueID()), handle: p.handle, caller: p.caller, prepared: p,
 		context: p.context, phase: phaseAdmitted,
 		events: make(chan callEvent, maxCallEvents), term: make(chan *seam.WebMCPError, 1),
 	}
 	if werr := s.admit(c); werr != nil {
+		stopPosts()
 		return CallResult{}, s.refuse(c, nil, werr, started)
 	}
-	defer s.release(c)
+	defer s.finishCall(c)
+	s.progress(c)
 	s.mu.Lock()
 	pending := len(s.calls)
 	s.mu.Unlock()
@@ -30,6 +34,7 @@ func (s *Service) Execute(ctx context.Context, p Prepared) (CallResult, error) {
 		"tool_digest", p.tool.digest, "kind", string(p.tool.tool.Kind), "input_bytes", len(p.input), "pending_calls", pending)
 
 	consent, werr := s.decideConsent(ctx, c)
+	c.consent = &consent
 	if werr == nil {
 		werr = s.checkLive(c)
 	}
@@ -42,6 +47,7 @@ func (s *Service) Execute(ctx context.Context, p Prepared) (CallResult, error) {
 // refuse logs a call that never dispatched and returns it with its audit block.
 func (s *Service) refuse(c *call, consent *consentResult, werr *seam.WebMCPError, started time.Time) *CallFailure {
 	s.log.Info("webmcp.call.refused", "receipt", true, "operation_id", c.caller.OperationID, "call_id", c.id,
+		"delivery", seam.WebMCPDeliveryNotStarted, "effect_uncertain", false,
 		"code", string(werr.Code), "cause", werr.Cause, "elapsed_ms", time.Since(started).Milliseconds())
 	return failure(c, consent, werr, interactionStats{}, started)
 }
@@ -73,6 +79,12 @@ func (s *Service) checkLive(c *call) *seam.WebMCPError {
 }
 
 func (s *Service) liveLocked(c *call) *seam.WebMCPError {
+	if s.closing || s.lifetime.Err() != nil {
+		return failClosing()
+	}
+	if c.postCtx.Err() != nil {
+		return fail(seam.CodeWebMCPCancelled, seam.WebMCPCauseOperationCancelled, "")
+	}
 	p := c.prepared
 	e := s.entries[c.handle]
 	if e == nil || e.context != p.context {
@@ -103,6 +115,8 @@ func (s *Service) release(c *call) {
 		delete(s.opens, c.open.view.InteractionID)
 		c.open = nil
 	}
+	close(s.callsChanged)
+	s.callsChanged = make(chan struct{})
 }
 
 func (s *Service) setPhase(c *call, phase callPhase) {

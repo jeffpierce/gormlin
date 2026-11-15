@@ -32,7 +32,9 @@ func (s *Store) RecordCommandContinuationFailure(ctx context.Context, receipt se
 		if original.Action != seam.GoalCreate && original.Action != seam.GoalResume {
 			return fmt.Errorf("goals: continuation failure requires a saved create or resume")
 		}
-		if recorded || g.body.State != seam.GoalActive {
+		// The effect result belongs to the saved command's revision, not a
+		// later Resume, Stop, edit or operation that has since taken ownership.
+		if recorded || g.body.State != seam.GoalActive || g.revision() != original.Revision {
 			return errNothingToSave
 		}
 		at := time.Now().UTC()

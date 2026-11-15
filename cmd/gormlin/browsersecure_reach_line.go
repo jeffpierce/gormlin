@@ -32,11 +32,11 @@ func (r ssoReach) SecureReachState() (reach, cause, label string) {
 	case session.State == sso.StateSigningIn:
 		return "sign_in_only", cause, "Reach: sign-in pages only (signing in to SSO)"
 	case session.State == sso.StateRestoring:
-		return "none", cause, "Reach: none (restoring your SSO sign-in)"
+		return "sign_in_only", cause, "Reach: sign-in pages only (restoring your SSO sign-in)"
 	case session.Cause == sso.CauseSessionExpired:
-		return "none", cause, "Reach: none (SSO sign-in expired)"
+		return "sign_in_only", cause, "Reach: sign-in pages only (SSO sign-in expired)"
 	}
-	return "none", cause, "Reach: none (signed out of SSO)"
+	return "sign_in_only", cause, "Reach: sign-in pages only (signed out of SSO)"
 }
 
 // siteCount is "1 site" or "N sites".

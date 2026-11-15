@@ -39,13 +39,13 @@ func TestBootRebuildsRerouteToNewDestination(t *testing.T) {
 	old := seam.DiscordDelivery{DeliveryID: "d-old", EndpointID: "e1", AttachmentID: "a1", ConversationID: conv, OperationID: op, Destination: oldDest,
 		ThroughSequence: 7, AttemptID: "att-old"}
 	old.Chunks = renderDiscordChunks(reply, nil, true, old.DeliveryID)
-	if err = appendDiscordSendingLine(old, old.AttemptID, true); err != nil {
+	if err = appendDiscordSendingLine(old, old.AttemptID, true, 0, true); err != nil {
 		t.Fatal(err)
 	}
 	next := old
 	next.DeliveryID, next.Destination, next.AttemptID = "d-new", newDest, ""
 	next.Chunks = renderDiscordChunks(reply, nil, true, next.DeliveryID)
-	if err = appendDiscordRerouteLine(old.DeliveryID, next, true); err != nil {
+	if err = appendDiscordRerouteLine(old.DeliveryID, next, "fixture-reroute-command", 0, true); err != nil {
 		t.Fatal(err)
 	}
 	resetDiscordBooks()

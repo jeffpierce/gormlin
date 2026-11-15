@@ -37,13 +37,9 @@ func (a *Authority) ReadActiveCommandJobs(ctx context.Context) (seam.CommandJobA
 		}
 		return items[i].JobID < items[j].JobID
 	})
-	truncated := len(items) > seam.JobMaxActive
-	if truncated {
-		items = items[:seam.JobMaxActive]
-	}
 	return seam.CommandJobActivitySnapshot{
 		Jobs: items, ObservedAt: now, Available: !closing,
-		Closing: closing, Truncated: truncated,
+		Closing: closing, Truncated: false,
 	}, nil
 }
 

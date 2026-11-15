@@ -116,6 +116,7 @@ type subjectObservation struct {
 	ConfigRevision, CommandID        string
 }
 type PreparedActivationBatch struct {
+	publication         *preparedPublication // retained only across an interrupted joined publication
 	mu                  sync.Mutex
 	authority           *Authority
 	credentials         []*PreparedCredential

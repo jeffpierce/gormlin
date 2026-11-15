@@ -21,8 +21,8 @@ func (a *Adapter) dispatchLog(req seam.DispatchRequest) *slog.Logger {
 }
 
 // dispatchAttrs is the "ollama request dispatch" receipt: every decision that
-// shapes the request Ollama receives, including the context window it runs
-// with and whether num_ctx was sent.
+// shapes the request Ollama receives, with planned and observed window values
+// kept separate.
 func dispatchAttrs(req seam.DispatchRequest, body []byte, plan *requestPlan) []any {
 	think := decideOllamaThink(req.ReasoningEffort, req.RouteModel)
 	decision, cause := "dispatch_provider_request", "accepted_request_setting"
@@ -68,40 +68,57 @@ func dispatchAttrs(req seam.DispatchRequest, body []byte, plan *requestPlan) []a
 	return append(attrs, plan.temperature.logAttrs()...)
 }
 
-// budgetAttrs put the window context preparation budgeted this request
-// against beside the window Ollama runs it with (the two must match:
-// context_window_match "equal").
+// budgetAttrs keeps the preparation window distinct from the selected num_ctx
+// and any exact loaded-runner observation.
 func budgetAttrs(req seam.DispatchRequest, window contextWindowPlan) []any {
 	budget := req.ContextBudget
 	if budget == nil {
-		return []any{"budgeted_context_window", "not_budgeted", "context_window_match", "not_budgeted"}
+		return []any{"preparation_budget_window", "not_budgeted", "context_window_match", "not_budgeted",
+			"context_window_match_basis", window.contextDecisionBasis(),
+			"planned_context_window", window.numCtx, "observed_runner_context_window", window.observedTokens}
 	}
-	match := "equal"
-	switch {
-	case window.effective <= 0:
-		match = "runtime_not_observed"
-	case budget.WindowTokens > window.effective:
-		match = "budget_above_runtime"
-	case budget.WindowTokens < window.effective:
-		match = "budget_below_runtime"
+	match, basis := "no_provider_window_basis", window.contextDecisionBasis()
+	if window.observedTokens > 0 {
+		match = "equal_to_observed_runner"
+		if budget.WindowTokens > window.observedTokens {
+			match = "above_observed_runner"
+		} else if budget.WindowTokens < window.observedTokens {
+			match = "below_observed_runner"
+		}
+	} else if window.numCtx > 0 {
+		match = "equal_to_plan"
+		if budget.WindowTokens > window.numCtx {
+			match = "above_plan"
+		} else if budget.WindowTokens < window.numCtx {
+			match = "below_plan"
+		}
 	}
-	return []any{"budgeted_context_window", budget.WindowTokens, "budget_window_source", budget.WindowSource,
-		"budget_usable_tokens", budget.UsableTokens, "context_window_match", match}
+	return []any{"preparation_budget_window", budget.WindowTokens, "budgeted_context_window", budget.WindowTokens,
+		"budget_window_source", budget.WindowSource,
+		"budget_usable_tokens", budget.UsableTokens, "context_window_match", match,
+		"context_window_match_basis", basis, "planned_context_window", window.numCtx,
+		"observed_runner_context_window", window.observedTokens}
 }
 
-// warnBudgetAboveRuntime flags, at the decision point, a request budgeted
-// against a larger window than the one Ollama runs: typically the first turn
-// after a model switch, budgeted against the model list's limit.
-func warnBudgetAboveRuntime(log *slog.Logger, req seam.DispatchRequest, window contextWindowPlan) {
+// warnBudgetAboveRuntime compares preparation capacity with the best available
+// runner evidence without calling a plan an observed runtime limit.
+func warnPreparationBudgetAboveWindowBasis(log *slog.Logger, req seam.DispatchRequest, window contextWindowPlan) {
 	budget := req.ContextBudget
-	if budget == nil || window.effective <= 0 || budget.WindowTokens <= window.effective {
+	decisionTokens := window.contextTokensForDecision()
+	if budget == nil || decisionTokens <= 0 || budget.WindowTokens <= decisionTokens {
 		return
 	}
-	log.Info("ollama budget above runtime context", "receipt", true, "budgeted_context_window", budget.WindowTokens,
-		"budget_window_source", budget.WindowSource, "effective_context_window", window.effective,
-		"context_window_source", window.source, "num_ctx_sent", window.numCtx > 0,
-		"consequence", "Ollama rejects a request longer than its window (truncate false); the turn then compacts to that window "+
-			"and retries once, and later turns budget against the window this request reports")
+	attrs := []any{"receipt", true, "preparation_budget_window", budget.WindowTokens,
+		"budget_window_source", budget.WindowSource, "planned_context_window", window.numCtx,
+		"observed_runner_context_window", window.observedTokens, "context_window_match_basis", window.contextDecisionBasis(),
+		"num_ctx_sent", window.numCtx > 0}
+	if window.observedTokens > 0 {
+		attrs = append(attrs, "consequence", "Ollama rejects a request longer than its observed runner window (truncate false); the turn then compacts to that window and retries once")
+		log.Info("ollama preparation budget above observed runner context", attrs...)
+		return
+	}
+	attrs = append(attrs, "consequence", "the preparation budget exceeds planned num_ctx, but the actual runner window was not observed; the provider may accept or reject the prepared request")
+	log.Info("ollama preparation budget above planned context", attrs...)
 }
 
 func encodedOrOmitted(encoded bool) string {

@@ -12,6 +12,9 @@ import (
 // provider or response bodies into the review receipt.
 func (a *FeedbackAuthority) observeExecution(ctx context.Context, resource FeedbackResource) (seam.ReviewFeedbackReceipt, error) {
 	out := resource.Delivery
+	if out.ExecutionState == "interrupted" {
+		return out, nil
+	}
 	if a == nil || a.conversations == nil || out.WorkOriginID == "" {
 		return out, errors.New("review: feedback inbox observation is unavailable")
 	}
@@ -22,13 +25,7 @@ func (a *FeedbackAuthority) observeExecution(ctx context.Context, resource Feedb
 	delivery, err := a.conversations.ReadInboxWake(ctx, producer, out.WorkOriginID)
 	var typed seam.TypedError
 	if errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing {
-		// The wake origin and inbox item are process memory; after a restart the
-		// retained delivery receipt in the review home is all that is known.
-		out.ExecutionStage, out.ExecutionState = "delivery", "unobserved"
-		out.ExecutionCode = typed.UnderlyingCause.Type
-		out.ExecutionDetail = "Gormlin restarted since this feedback was delivered; the live inbox is not retained, so only the delivery receipt is shown."
-		a.logRestartDegrade(resource, typed.UnderlyingCause.Type)
-		return out, nil
+		return a.interruptFeedback(resource, "The feedback inbox is no longer available. Its execution outcome is unknown. Inspect the conversation before requesting changes again.")
 	}
 	if err != nil {
 		return out, err
@@ -39,9 +36,9 @@ func (a *FeedbackAuthority) observeExecution(ctx context.Context, resource Feedb
 	out.ExecutionStage, out.ExecutionState = "queued", "queued"
 	out.ExecutionDetail = "Feedback is queued in the shared conversation inbox; no shared operation acceptance is observed yet."
 	if delivery.Accepted == nil && (delivery.Item.State == "removed" || delivery.Item.State == "failed") {
-		out.ExecutionStage, out.ExecutionState = "delivery", string(delivery.Item.State)
+		out.ExecutionStage, out.ExecutionState = "queued", string(delivery.Item.State)
 		out.ExecutionCode, out.ExecutionDetail = delivery.Item.Cause, "The feedback item did not enter a shared accepted operation."
-		return out, nil
+		return a.interruptFeedback(resource, "The feedback item was removed or failed before shared operation acceptance; review is available again.")
 	}
 	if accepted := delivery.Accepted; accepted != nil {
 		expectedConversation := resource.Producer.ConversationID
@@ -64,6 +61,11 @@ func (a *FeedbackAuthority) observeExecution(ctx context.Context, resource Feedb
 			if result.Error != nil {
 				out.ExecutionCode, out.ExecutionDetail = string(result.Error.Code), result.Error.Message
 			}
+			if out.ExecutionState == "failed" || out.ExecutionState == "cancelled" {
+				resource.Delivery = out
+				return a.interruptFeedback(resource, "The feedback turn ended without completing the requested revision. Inspect its conversation and worktree before requesting changes again. "+out.ExecutionDetail)
+			}
+
 		}
 	}
 	return out, nil

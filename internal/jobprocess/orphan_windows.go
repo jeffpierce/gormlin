@@ -22,7 +22,9 @@ func KillOrphan(ctx context.Context, id seam.HostProcessIdentity) (bool, error) 
 	observation := hostprocess.Observe(ctx, id)
 	switch observation.State {
 	case "dead":
-		return false, nil
+		// Kill-on-last-close requests whole-job termination, but the unnamed
+		// handle is gone. A dead root alone cannot observe surviving descendants.
+		return false, &OrphanError{Reason: "group_end_unobservable_after_owner_exit"}
 	case "alive":
 		return false, &OrphanError{Reason: "root_alive_after_owner_exit"}
 	default:

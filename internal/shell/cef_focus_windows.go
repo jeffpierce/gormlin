@@ -48,7 +48,7 @@ func (s *Shell) FocusCEFShell(ctx context.Context) error {
 	if foreground != uintptr(s.hwnd) {
 		return fmt.Errorf("shell: CEF shell focus refused because host is not foreground")
 	}
-	if err := a.host.Focus(a.shellHandle); err != nil {
+	if err := a.host.FocusShellContext(ctx, a.shellHandle); err != nil {
 		return fmt.Errorf("shell: CEF shell focus request: %w", err)
 	}
 	snapshot, err := s.readFocusSnapshot(ctx, a)
@@ -111,7 +111,7 @@ func (s *Shell) readFocusSnapshot(ctx context.Context, a *cefAttachment) (FocusS
 			contentFocused = "true"
 		}
 	}
-	shellBrowser, shellErr := a.host.WindowHandle(a.shellHandle)
+	shellBrowser, shellErr := a.host.ShellWindowHandle(ctx, a.shellHandle)
 	shellViewFocused := "unavailable"
 	if shellErr == nil && shellBrowser != 0 && shellBrowser != uintptr(s.hwnd) {
 		shellViewFocused = "false"

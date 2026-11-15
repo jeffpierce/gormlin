@@ -3,7 +3,8 @@ package seam
 import "context"
 
 // ContinuationSnapshot is read atomically with the accepted durable head.
-// Receipt is the completed receipt that produced that head, never the latest
+// Receipt is the completed or qualified Codex overflow receipt that produced
+// that head, never the latest
 // provider receipt by wall-clock time. Pending names unresolved paid attempts.
 type ContinuationSnapshot struct {
 	NativeContextCheckpoint *NativeContextCheckpoint

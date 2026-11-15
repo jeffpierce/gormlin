@@ -18,6 +18,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -26,16 +27,10 @@ import (
 const trustedInputPage = `<!doctype html><meta charset=utf-8><title>probe</title>
 <input id=i style="position:fixed;left:0;top:0;width:300px;height:300px">
 <script>
-for (const type of ['mousedown','mouseup','click','keydown','keypress','keyup']) {
-  document.addEventListener(type, e => console.log('PROBE ' + JSON.stringify({type: e.type, trusted: e.isTrusted, key: e.key || ''})), true);
+for (const type of ['mousedown','mouseup','click','keydown','keypress','keyup','input']) {
+  document.addEventListener(type, e => console.log('PROBE ' + JSON.stringify({type: e.type, trusted: e.isTrusted, key: e.key || '', char_code: e.charCode || 0, data: e.data || '', value: e.target.value || ''})), true);
 }
 </script>`
-
-type probeEvent struct {
-	Type    string `json:"type"`
-	Trusted bool   `json:"trusted"`
-	Key     string `json:"key"`
-}
 
 // waitProbe collects PROBE console lines for handle until every wanted event
 // type has arrived, and fails naming the types that did not.
@@ -120,7 +115,7 @@ func TestHostInjectedInputIsTrusted(t *testing.T) {
 			t.Errorf("shutdown CEF host: %v", err)
 		}
 	}()
-	if _, err := host.CreateShellWindow("about:blank", Rect{X: 40, Y: 40, W: 900, H: 700}); err != nil {
+	if _, err := host.CreateShellWindow("about:blank", Rect{X: 40, Y: 40, W: 900, H: 700}, false); err != nil {
 		t.Fatalf("create window: %v", err)
 	}
 	handle, err := host.CreateBrowser(server.URL+"/", Rect{W: 800, H: 600})
@@ -136,20 +131,22 @@ func TestHostInjectedInputIsTrusted(t *testing.T) {
 		t.Fatalf("host click: %v", err)
 	}
 	clicks := waitProbe(t, host, handle, "mousedown", "mouseup", "click")
+	want, err := probeKeyExpectationFor(runtime.GOOS)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := injectProbeKey(ctx, host, handle); err != nil {
 		t.Fatalf("host key: %v", err)
 	}
-	keys := waitProbe(t, host, handle, "keydown", "keypress", "keyup")
+	keys := waitProbe(t, host, handle, want.eventTypes...)
 
-	for _, group := range []map[string]probeEvent{clicks, keys} {
-		for name, ev := range group {
-			if !ev.Trusted {
-				t.Errorf("%s arrived with isTrusted=false", name)
-			}
+	for name, ev := range clicks {
+		if !ev.Trusted {
+			t.Errorf("%s arrived with isTrusted=false", name)
 		}
 	}
-	if keys["keydown"].Key != "a" {
-		t.Errorf("keydown key = %q, want %q", keys["keydown"].Key, "a")
+	for _, problem := range want.problems(keys) {
+		t.Error(problem)
 	}
-	t.Logf("trusted: %v %v", clicks, keys)
+	t.Logf("observed clicks: %v; keys: %v", clicks, keys)
 }

@@ -15,12 +15,16 @@ const lateUsageDrainTimeout = 10 * time.Second
 // Tombstones retain only the original usage callback and bounded coordinates,
 // never a participant, stream sink, credential, or arbitrary transcript body.
 type lateOwner struct {
-	operation, trace string
-	participant      seam.OpaqueID
-	pending          int
-	key              turnKey
-	observe          func(context.Context, managedprocess.Event) error
-	err              error
+	operation, trace    string
+	participant         seam.OpaqueID
+	pending             int
+	key                 turnKey
+	observe             func(context.Context, managedprocess.Event) error
+	err                 error
+	attempt             seam.OpaqueID
+	authority           seam.OpaqueID
+	writer              usageRetentionWriter
+	persisted, released bool
 }
 type lateUsage struct {
 	owner *lateOwner
@@ -42,6 +46,9 @@ func (p *Participant) preserveUsageLocked() {
 		return
 	}
 	b := p.broker
+	if p.late != nil {
+		return
+	}
 	if b.lateOwners == nil {
 		b.lateOwners = make(map[turnKey]*lateOwner)
 	}
@@ -51,23 +58,35 @@ func (p *Participant) preserveUsageLocked() {
 		return
 	}
 	p.late = &lateOwner{operation: p.spec.OperationID, trace: p.spec.TraceID, participant: p.id, key: key, observe: p.spec.ObserveLateUsage}
+	if !p.retainUsageDescriptorLocked(p.late) {
+		return
+	}
+	p.late.released = p.released
 	b.lateOwners[key] = p.late
+	if p.released && p.late.persisted {
+		p.spec.ObserveLateUsage, p.spec.RetainedUsage = nil, nil
+		b.releaseLateOwnerLocked(p.late)
+	}
 }
 
-func (b *broker) routeLateUsageLocked(event managedprocess.Event, ids eventIdentity) bool {
+func (b *broker) routeLateUsageLocked(event managedprocess.Event, ids eventIdentity, stored ...*retainedTurn) bool {
 	if event.Request || event.Method != appserver.NotifTokenUsage {
 		return false
 	}
 	saved := b.lateOwners[turnKey{ids.ThreadID, ids.TurnID}]
+	if saved == nil && len(stored) > 0 && stored[0] != nil {
+		saved = b.loadLateOwnerLocked(turnKey{ids.ThreadID, ids.TurnID}, stored[0])
+	}
 	if saved == nil {
-		return false
+		return b.retentionErr != nil
 	}
 	b.enqueueLateUsageLocked(saved, event)
+	b.releaseLateOwnerLocked(saved)
 	return true
 }
 
 func (b *broker) enqueueLateUsageLocked(saved *lateOwner, event managedprocess.Event) {
-	if saved.observe == nil {
+	if saved.observe == nil && saved.writer == nil {
 		b.lateFailureLocked(saved, "late_usage_observer_missing")
 		return
 	}
@@ -113,6 +132,7 @@ func (b *broker) lateUsageLoop(ctx context.Context) {
 		} else {
 			b.lateRecord(job.owner, "late_usage_persisted", "none")
 		}
+		b.releaseLateOwnerLocked(job.owner)
 		b.owner.signalLocked()
 		b.owner.mu.Unlock()
 	}
@@ -126,6 +146,9 @@ func observeLateUsage(ctx context.Context, job lateUsage) (err error) {
 	}()
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if job.owner.writer != nil {
+		return job.owner.writer(ctx, job.owner.attempt, job.event)
 	}
 	return job.owner.observe(ctx, job.event)
 }

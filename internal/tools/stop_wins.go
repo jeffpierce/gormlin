@@ -45,5 +45,8 @@ func runUntilStopped(ctx context.Context, call ToolCall, run func() (ToolResult,
 			"tool", call.Name, "tool_call_id", call.ID, "result_discarded", true,
 			"is_error", late.err != nil || late.result.IsError, "elapsed_ms", time.Since(started).Milliseconds())
 	}()
+	if projected, ok := projectedStopResult(ctx, ctx.Err()); ok {
+		return bindToolResultIdentity(projected, call.ID), nil
+	}
 	return errorToolResultFromError(call.ID, ctx.Err()), nil
 }

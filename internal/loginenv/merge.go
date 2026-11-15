@@ -192,6 +192,10 @@ func mergeEnvironment(login map[string][]byte, credentialCandidates []string) (m
 
 func mergePath(loginPath, currentPath string) (string, int) {
 	seen := make(map[string]bool)
+	current := make(map[string]bool)
+	for _, entry := range filepath.SplitList(currentPath) {
+		current[entry] = true
+	}
 	entries := make([]string, 0)
 	added := 0
 	appendEntries := func(path string, isLogin bool) {
@@ -201,7 +205,7 @@ func mergePath(loginPath, currentPath string) (string, int) {
 			}
 			seen[entry] = true
 			entries = append(entries, entry)
-			if isLogin {
+			if isLogin && !current[entry] {
 				added++
 			}
 		}

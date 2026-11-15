@@ -28,6 +28,14 @@ const Kind = "command"
 type body struct {
 	Record seam.JobRecord  `json:"record"`
 	Waiter *seam.JobWaiter `json:"waiter,omitempty"`
+	// Exact envelope returned by the last read, for control-write comparison.
+	retained *jobfiles.Job
+	// The host qualified producer and parent together before foreground admission.
+	SourceQualified bool                        `json:"source_qualified,omitempty"`
+	Delivery        *seam.JobResultOutboxRecord `json:"result_delivery,omitempty"`
+	DeliveryEpoch   seam.OpaqueID               `json:"result_delivery_epoch,omitempty"`
+	// Last admission, committed with the job state, settles a prepared journal record after interruption.
+	ActionAnchor *seam.JobAction `json:"action_anchor,omitempty"`
 }
 
 // Store serializes every read-modify-write of a command job file under mu.
@@ -36,11 +44,17 @@ type Store struct {
 	jobs  *jobfiles.Store
 	log   *slog.Logger
 
-	mu          sync.Mutex
-	active      map[seam.JobTarget]struct{}                   // non-terminal jobs this process knows of
-	actions     map[seam.JobTarget][]seam.JobAction           // control progress, in-process only
-	outbox      map[seam.OpaqueID]*seam.JobResultOutboxRecord // pending result deliveries, in-process only
-	outboxByJob map[seam.JobTarget]seam.OpaqueID
+	mu            sync.Mutex
+	notifications []func()                                      // guarded by mu; flushed only after owner locks release
+	active        map[seam.JobTarget]struct{}                   // non-terminal jobs this process knows of
+	actions       map[seam.JobTarget][]seam.JobAction           // control progress, in-process only
+	outbox        map[seam.OpaqueID]*seam.JobResultOutboxRecord // pending result deliveries, in-process only
+	outboxByJob   map[seam.JobTarget]seam.OpaqueID
+	rebuildMu     sync.Mutex
+	rebuildAt     int
+	observerMu    sync.RWMutex
+	committed     ResultCommitted
+	deliveryEpoch seam.OpaqueID
 
 	skipped sync.Map // job id to the last decode error logged for it
 }
@@ -66,6 +80,7 @@ func newStore(files *filestore.Store, jobs *jobfiles.Store, log *slog.Logger) *S
 		active:  map[seam.JobTarget]struct{}{},
 		actions: map[seam.JobTarget][]seam.JobAction{},
 		outbox:  map[seam.OpaqueID]*seam.JobResultOutboxRecord{}, outboxByJob: map[seam.JobTarget]seam.OpaqueID{},
+		deliveryEpoch: seam.NewOpaqueID(),
 	}
 }
 
@@ -95,15 +110,26 @@ func decodeBody(job jobfiles.Job, target seam.JobTarget) (body, error) {
 	if b.Record.JobID != seam.OpaqueID(job.ID) || (target.JobAttemptID != "" && b.Record.JobAttemptID != target.JobAttemptID) {
 		return b, jobErr(seam.CodeJobMissing, "job target was not found")
 	}
+	b.retained = &job
 	return b, nil
 }
 
 // save replaces the job file with b. The envelope state is derived from the
 // record here and nowhere else. The caller holds mu.
-func (s *Store) save(b body) error {
+// saveMutation is used only while the exact job mutation admission and Store
+// lock are held; its notification is delivered by unlockMutation.
+func (s *Store) saveMutation(b body) error {
+	return s.writeBody(b, false, true)
+}
+
+func (s *Store) saveNew(b body) error {
+	return s.writeBody(b, true, true)
+}
+
+func jobFromBody(b body) (jobfiles.Job, error) {
 	raw, err := json.Marshal(b)
 	if err != nil {
-		return storeErr("encode job file", err)
+		return jobfiles.Job{}, storeErr("encode job file", err)
 	}
 	r := b.Record
 	state, cause := jobfiles.StateRunning, ""
@@ -120,11 +146,37 @@ func (s *Store) save(b body) error {
 			state = jobfiles.StateInterrupted
 		}
 	}
-	err = s.jobs.Write(jobfiles.Job{
+	job := jobfiles.Job{
 		ID: string(r.JobID), Kind: Kind, Title: commandTitle(r.Command), State: state, Cause: cause,
 		Owner:     jobfiles.Owner{ConversationID: string(r.Producer.ConversationID), StandingAgentID: string(r.Producer.StandingAgentID)},
 		CreatedAt: r.CreatedAt, Body: raw,
-	})
+	}
+	return job, nil
+}
+
+func (s *Store) writeBody(b body, onlyAbsent, deferred bool) error {
+	job, err := jobFromBody(b)
+	if err != nil {
+		return err
+	}
+	if !deferred {
+		return storeErr("write job file", s.jobs.Write(job))
+	}
+	var notify func()
+	defer func() {
+		if notify != nil {
+			s.afterMutation(notify)
+		}
+	}()
+	if onlyAbsent {
+		var created bool
+		created, err = s.jobs.WriteIfAbsentDeferred(job, &notify)
+		if err == nil && !created {
+			return jobErr(seam.CodeJobConflict, "job identity is already retained")
+		}
+	} else {
+		err = s.jobs.WriteDeferred(job, &notify)
+	}
 	return storeErr("write job file", err)
 }
 
@@ -159,30 +211,47 @@ func (s *Store) all() ([]body, error) {
 }
 
 func (s *Store) logState(record seam.JobRecord, event string) {
-	s.log.Info("job lifecycle", "event", event,
-		"job_id", record.JobID, "job_attempt_id", record.JobAttemptID,
-		"principal_id", record.Producer.PrincipalID, "host_id", record.Producer.HostID,
-		"state", record.State, "outcome", record.Outcome, "control_revision", record.ControlRevision)
+	s.afterMutation(func() {
+		s.log.Info("job lifecycle", "event", event,
+			"job_id", record.JobID, "job_attempt_id", record.JobAttemptID,
+			"principal_id", record.Producer.PrincipalID, "host_id", record.Producer.HostID,
+			"state", record.State, "outcome", record.Outcome, "control_revision", record.ControlRevision)
+	})
 }
 
 // RecordOutput is the only writer of JobRecord.Output.
-func (s *Store) RecordOutput(_ context.Context, target seam.JobTarget, coverage seam.JobOutputCoverage) error {
+func (s *Store) RecordOutput(ctx context.Context, target seam.JobTarget, coverage seam.JobOutputCoverage) error {
 	if err := validateTarget(target); err != nil {
 		return err
 	}
+	finish, err := s.beginMutation(ctx, target.JobID)
+	if err != nil {
+		return err
+	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockMutation(finish)
 	b, err := s.load(target)
 	if err != nil {
 		return err
 	}
+	if coverage.JobTarget != target || coverage.ReservedBytes < 0 || coverage.ReservedChunks < 0 ||
+		coverage.RetainedBytes < 0 || coverage.ReservedBytes > seam.JobOutputPerJobBytes ||
+		coverage.ReservedChunks > seam.JobOutputPerJobChunks || coverage.RetainedBytes > coverage.ReservedBytes {
+		return jobErr(seam.CodeJobInvalid, "output coverage identity or accounting is invalid")
+	}
+	if prior := b.Record.Output; prior != nil && (coverage.ReservedBytes < prior.ReservedBytes ||
+		coverage.ReservedChunks < prior.ReservedChunks || coverage.RetainedBytes < prior.RetainedBytes) {
+		return jobErr(seam.CodeJobConflict, "output coverage is older than the retained reservation; reconcile the exact capture")
+	}
 	b.Record.Output = &coverage
-	if err := s.save(b); err != nil {
+	if err := s.saveMutation(b); err != nil {
 		return err
 	}
-	s.log.Info("job output coverage recorded", "job_id", target.JobID, "job_attempt_id", target.JobAttemptID,
-		"durable_through", coverage.DurableThrough, "retained_bytes", coverage.RetainedBytes,
-		"dropped_bytes", coverage.DroppedBytes, "closed", coverage.Closed, "loss_reasons", coverage.LossReasons)
+	s.afterMutation(func() {
+		s.log.Info("job output coverage recorded", "job_id", target.JobID, "job_attempt_id", target.JobAttemptID,
+			"durable_through", coverage.DurableThrough, "retained_bytes", coverage.RetainedBytes,
+			"dropped_bytes", coverage.DroppedBytes, "closed", coverage.Closed, "loss_reasons", coverage.LossReasons)
+	})
 	return nil
 }
 
@@ -190,7 +259,7 @@ func (s *Store) RecordOutput(_ context.Context, target seam.JobTarget, coverage 
 func (s *Store) OutputReserved(context.Context) (int64, int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	jobs, err := s.all()
+	jobs, err := s.retainedBodies()
 	if err != nil {
 		return 0, 0, err
 	}

@@ -36,6 +36,9 @@ func validateParentOrigin(_ context.Context, id *seam.OpaqueID, parent seam.Conv
 		if adm.WorkOriginID != *id {
 			continue
 		}
+		if err := checkPendingChildCaptureOrigin(rec.loadedRoot, adm.WorkOriginID); err != nil {
+			return err
+		}
 		if (adm.Destination.ConversationID == parent.ConversationID && adm.Destination.StandingAgentID == parent.StandingAgentID) ||
 			(adm.Child.ConversationID == parent.ConversationID && adm.Child.StandingAgentID == parent.StandingAgentID) {
 			return nil
@@ -112,6 +115,9 @@ func safeLogID(id seam.OpaqueID) string {
 func childConversation(_ context.Context, conversation seam.OpaqueID) (bool, error) {
 	for _, rec := range allLoadedChildOrigins() {
 		if rec.Admission.Child.ConversationID == conversation {
+			if err := checkPendingChildCaptureOrigin(rec.loadedRoot, rec.Admission.WorkOriginID); err != nil {
+				return false, err
+			}
 			return true, nil
 		}
 	}

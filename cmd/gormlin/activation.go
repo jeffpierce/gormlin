@@ -54,6 +54,7 @@ type activationRelay struct {
 	authority *alerts.Authority
 	focus     alerts.WindowFocus
 	pending   []string
+	draining  bool
 
 	// The default-browser route (activation_open_url.go): targets the OS handed
 	// this process, held until the Browser can open them.
@@ -86,24 +87,13 @@ func (r *activationRelay) Deliver(uri string) {
 		return
 	}
 	r.mu.Lock()
-	authority := r.authority
-	if authority == nil {
-		if len(r.pending) >= pendingActivationLimit {
-			dropped := r.pending[0]
-			r.pending = r.pending[1:]
-			r.log.Warn("activation held queue full", "effect", "oldest_held_notification_click_dropped", "module", "alerts",
-				"error_type", "pending_activation_overflow", "cause", "queue_full", "dropped_bytes", len(dropped),
-				"queue_capacity", pendingActivationLimit)
-		}
-		r.pending = append(r.pending, uri)
-		held := len(r.pending)
-		r.mu.Unlock()
-		r.log.Info("activation held for composition", "module", "alerts", "receipt", true,
-			"uri_bytes", len(uri), "held", held)
-		return
+	if len(r.pending) >= pendingActivationLimit {
+		r.pending = r.pending[1:]
+		r.log.Warn("activation queue full", "module", "alerts", "effect", "oldest_pending_click_dropped", "queue_capacity", pendingActivationLimit)
 	}
+	r.pending = append(r.pending, uri)
+	r.startDrainLocked()
 	r.mu.Unlock()
-	go r.resolve(authority, uri)
 }
 
 // Bind hands the relay the composed authority and the shell's focus path, then
@@ -116,13 +106,30 @@ func (r *activationRelay) Bind(authority *alerts.Authority, focus alerts.WindowF
 	r.mu.Lock()
 	r.authority = authority
 	r.focus = focus
-	held := r.pending
-	r.pending = nil
+	r.startDrainLocked()
 	r.mu.Unlock()
-	r.log.Info("activation route bound", "module", "alerts", "receipt", true, "released", len(held))
-	for _, uri := range held {
-		go r.resolve(authority, uri)
+}
+
+// startDrainLocked gives all held and live clicks one FIFO consumer.
+func (r *activationRelay) startDrainLocked() {
+	if r.draining || r.authority == nil || len(r.pending) == 0 {
+		return
 	}
+	r.draining = true
+	go func() {
+		for {
+			r.mu.Lock()
+			if len(r.pending) == 0 || r.ctx.Err() != nil {
+				r.draining = false
+				r.mu.Unlock()
+				return
+			}
+			uri, authority := r.pending[0], r.authority
+			r.pending = r.pending[1:]
+			r.mu.Unlock()
+			r.resolve(authority, uri)
+		}
+	}()
 }
 
 // resolve runs one activation. Activate already logs the resolved target and its

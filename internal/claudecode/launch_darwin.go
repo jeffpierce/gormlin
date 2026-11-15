@@ -6,11 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 
 	"github.com/jeffpierce/gormlin/internal/procspawn"
-	"path/filepath"
+	"github.com/jeffpierce/gormlin/internal/signinterminal"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -25,18 +24,7 @@ func LaunchTerminal(ctx context.Context, executable string, args []string) error
 	if err != nil {
 		return refuse("signin-launch", pathRefusalCause(), DetailPathNotLaunchable, err)
 	}
-	path := filepath.Join(os.TempDir(), "gormlin-claude-signin.command")
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0700)
-	if err != nil {
-		return refuse("signin-launch", launchFailureCause(ctx, err), DetailTerminalOpenFailed, err)
-	}
-	if err = file.Chmod(0700); err == nil {
-		_, err = file.Write(script)
-	}
-	closeErr := file.Close()
-	if err == nil {
-		err = closeErr
-	}
+	path, err := signinterminal.Script(string(script))
 	if err != nil {
 		return refuse("signin-launch", launchFailureCause(ctx, err), DetailTerminalOpenFailed, err)
 	}
@@ -48,6 +36,7 @@ func LaunchTerminal(ctx context.Context, executable string, args []string) error
 	if second == nil {
 		return nil
 	}
+	signinterminal.Remove(path)
 	return refuse("signin-launch", launchFailureCause(ctx, second), DetailTerminalOpenFailed,
 		fmt.Errorf("open failed (%v); Terminal fallback failed (%w)", first, second))
 }

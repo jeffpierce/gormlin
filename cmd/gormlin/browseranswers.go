@@ -36,6 +36,9 @@ func (b *browserWiring) recordAnswerReference(ctx context.Context, cmd bridge.Br
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if err := b.admitOrdinaryMutationLocked(ctx); err != nil {
+		return err
+	}
 	if _, closed := b.closedAnswers[cmd.AnswerID]; closed {
 		return fmt.Errorf("answer reference is closed")
 	}
@@ -79,11 +82,17 @@ func (b *browserWiring) recordAnswerReference(ctx context.Context, cmd bridge.Br
 }
 
 func (b *browserWiring) closeAnswerReference(answerID string) error {
+	return b.closeAnswerReferenceContext(context.Background(), answerID)
+}
+func (b *browserWiring) closeAnswerReferenceContext(ctx context.Context, answerID string) error {
 	if answerID == "" {
 		return fmt.Errorf("answer id is required")
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if err := b.admitOrdinaryMutationLocked(ctx); err != nil {
+		return err
+	}
 	if b.closedAnswers == nil {
 		b.closedAnswers = make(map[string]struct{})
 	}

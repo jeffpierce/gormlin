@@ -67,13 +67,22 @@ func (a *Authority) FinishPending(ctx context.Context, sourceOperation seam.Opaq
 	if a.Store == nil {
 		return nil, nil
 	}
+	var preparationErr error
+	if preparer, ok := a.Store.(interface {
+		PreparePendingContextRollovers(context.Context) error
+	}); ok {
+		preparationErr = preparer.PreparePendingContextRollovers(ctx)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, errors.Join(preparationErr, err)
+	}
 	pending, err := a.Store.ListPendingContextRollovers(ctx)
 	a.observeListing(err)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(preparationErr, err)
 	}
 	var completed []seam.ContextRollover
-	var failures []error
+	failures := []error{preparationErr}
 	for _, item := range pending {
 		if sourceOperation != "" && item.SourceOperationID != sourceOperation {
 			continue
@@ -131,7 +140,7 @@ func (a *Authority) observeListing(err error) {
 }
 
 func (a *Authority) finish(ctx context.Context, item seam.ContextRollover) (seam.ContextRollover, error) {
-	if item.Phase != "handoff_ready" {
+	if item.Phase != "handoff_ready" && item.Phase != "committed" {
 		commit, err := a.retainPalaceHandoff(ctx, item)
 		if err != nil {
 			return item, err

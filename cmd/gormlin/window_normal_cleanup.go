@@ -5,25 +5,18 @@ import (
 	"errors"
 )
 
-// closePartial tears down a composition that failed before it was published.
-func (n *windowNormal) closePartial() error {
-	if n == nil {
-		return nil
-	}
-	result := n.closeOwners()
-	if n.authority != nil {
-		n.authority.Close()
-	}
-	return result
-}
-
 // closeOwners stops every composed owner except the message authority, in the
-// one order both the ordinary shutdown and a failed composition use. The policy
+// order used after actual native retirement for partial and full graphs. The policy
 // park loop goes first because it writes through the message authority and the
 // alerts store. The caller closes the message authority last: shutdown stops the
 // shell in between.
 func (n *windowNormal) closeOwners() error {
 	var result error
+	// Keep Palace, diagnostics and the root alive until all page-tool worker
+	// bodies and cancellation notifications actually stop using them.
+	if n.browser != nil {
+		result = errors.Join(result, n.browser.retirePageToolProducers(context.Background()))
+	}
 	if n.billing != nil {
 		n.billing.Close()
 	}

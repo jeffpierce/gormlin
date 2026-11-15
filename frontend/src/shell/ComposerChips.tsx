@@ -1,3 +1,4 @@
+import { usePickerMenuDiagnostics } from './composerPickerMenuDiagnostics';
 import { CodedMessage } from './CodedMessage';
 import { ChipChevron } from './ChipChevron';
 import type { ComposerBinding } from './composerTypes';
@@ -158,6 +159,7 @@ export function BindingChipSelect({ bindings, options = [], selectedRouteModel, 
   const choices = useMemo(() => options.filter((option) => canSelectComposerModel(option) || option.key === selectedKey), [options, selectedKey]);
   const arranged = useMemo(() => arrangeModels(choices, { pins: prefs.pins, recents: prefs.recents, filters, query }), [choices, prefs.pins, prefs.recents, filters, query]);
   const shown = useMemo(() => arranged.entries.slice(0, visibleCount), [arranged, visibleCount]);
+  usePickerMenuDiagnostics(open, choices.length, arranged, shown, selectedKey, filters, query);
   // The menu is empty when no provider model or pool is listed (an Auto row alone means its models are still being read).
   const noModels = choices.every((option) => isAutoPickerKey(option.key));
   const navigableChoices = useMemo(() => shown.map((entry) => entry.model), [shown]);

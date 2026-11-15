@@ -75,7 +75,7 @@ When you create, resume or revise a goal, the agent is told you did it, so its n
 
 A blocked goal waits for you. It stays blocked until you **Resume** or **Stop goal**. Common blockers:
 
-- **no_progress**: three continuation turns in a row changed nothing (no step status, plan, or job changed; a report that only says something does not count). The card reads "3 continuation turns in a row changed nothing (no step, child or plan change); the goal waits for you to resume or stop it." This limit keeps a stuck agent from spending money forever.
+- **repeated_primary_failure**: two consecutive goal turns failed with the same error code and cause. The card shows the cause. Rate limits and server errors continue through the provider route's pacing.
 - **budget_measurement_unavailable**: the card names the missing coverage.
 - **target_chain_unavailable**: Gormlin cannot follow the conversation across compactions.
 - A blocker the agent itself reported, with its own kind and cause.

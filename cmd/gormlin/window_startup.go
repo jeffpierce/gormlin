@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"github.com/jeffpierce/gormlin/internal/joblifecycle"
 	"log/slog"
 	"sync"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/computeruse"
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/jobcontrol"
+	"github.com/jeffpierce/gormlin/internal/joblifecycle"
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/providerhost"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -18,36 +18,40 @@ import (
 )
 
 type windowStartup struct {
-	computer         *computeruse.Service
-	harnessSecure    *harnessSecureProbe // harness_screenshot's secure-tab refusal (harness_screenshot.go)
-	ctx              context.Context
-	cancel           context.CancelCauseFunc
-	d                windowDeps
-	startup          *providerhost.StartupSession
-	providers        *providerhost.Resources
-	bootstrapOptions providerhost.BootstrapOptions // captured when providers opened; every bootstrap attempt uses it
-	jobs             *jobcontrol.Authority
-	jobFiles         *joblifecycle.Service
-	registry         *tools.Registry
-	store            *conversation.Store
-	surface          conversationSurface
-	objects          *objects.Store
-	lanes            *bridge.Lanes
-	sh               *shell.Shell
-	gate             *bridge.StartupSession
-	log              *slog.Logger
-	finalizeMu       sync.Mutex
-	finalized        bool
-	mu               sync.RWMutex
-	normal           *windowNormal
-	pendingClipboard map[string]string
-	published        bool
-	publishedCh      chan struct{} // closed once, when the normal host is published
-	publishOnce      sync.Once
-	closing          bool
-	workers          sync.WaitGroup
-	reposts          sync.WaitGroup
-	retireOnce       sync.Once
+	computer          *computeruse.Service
+	recovery          *shellRecovery
+	harnessSecure     *harnessSecureProbe // harness_screenshot's secure-tab refusal (harness_screenshot.go)
+	ctx               context.Context
+	cancel            context.CancelCauseFunc
+	d                 windowDeps
+	startup           *providerhost.StartupSession
+	providers         *providerhost.Resources
+	bootstrapOptions  providerhost.BootstrapOptions // captured when providers opened; every bootstrap attempt uses it
+	jobs              *jobcontrol.Authority
+	jobFiles          *joblifecycle.Service
+	registry          *tools.Registry
+	store             *conversation.Store
+	surface           conversationSurface
+	objects           *objects.Store
+	lanes             *bridge.Lanes
+	sh                *shell.Shell
+	gate              *bridge.StartupSession
+	log               *slog.Logger
+	finalizeMu        sync.Mutex
+	finalized         bool
+	mu                sync.RWMutex
+	normal            *windowNormal
+	composition       *normalComposition   // retained partial graph; finalizeMu guards advancement
+	compositionCancel context.CancelFunc   // w.mu; ends only the current attempt's waits
+	closeWork         windowWorkCloseState // retained reversible work owner; application lifetime coordinator
+	pendingClipboard  map[string]string
+	published         bool
+	publishedCh       chan struct{} // closed once, when the normal host is published
+	publishOnce       sync.Once
+	closing           bool
+	workers           sync.WaitGroup
+	reposts           sync.WaitGroup
+	retireOnce        sync.Once
 }
 
 // The early reader always observes the current owner graph. Failed Open never
@@ -59,42 +63,54 @@ func (w *windowStartup) ReadProviderTopology(ctx context.Context) (seam.Provider
 	return providerhost.NewAdminReader(w.d.configAuthority, providers).ReadProviderTopology(ctx)
 }
 
-// Retain successful composition across a later publication/readback failure.
-// Only a completed finalization is remembered; failures remain retryable.
-func (w *windowStartup) finalize(ctx context.Context) error {
+// Retain each completed stage, not just the all-or-nothing final result.
+func (w *windowStartup) finalize(ctx context.Context) (err error) {
 	w.finalizeMu.Lock()
 	defer w.finalizeMu.Unlock()
+	defer func() {
+		if w.composition != nil {
+			w.composition.err = err
+		}
+	}()
 	if w.finalized {
 		return nil
 	}
-	if err := ctx.Err(); err != nil {
+	if err := w.compositionAdmission(ctx); err != nil {
 		return err
 	}
-	if err := w.d.startConfig(); err != nil {
-		return err
-	}
-	snapshot, err := w.d.configAuthority.Read(ctx)
+	ctx, cancel, err := w.beginCompositionAttempt(ctx)
 	if err != nil {
 		return err
 	}
+	defer cancel()
 	d := w.d
-	d.rev, d.cfg = snapshot, snapshot.Config
-	w.mu.RLock()
-	normal := w.normal
-	w.mu.RUnlock()
-	if normal == nil {
-		normal, err = w.composeNormal(ctx, d)
+	if w.composition == nil || w.composition.next == 0 {
+		if err := w.d.startConfig(); err != nil {
+			return err
+		}
+		snapshot, err := w.d.configAuthority.Read(ctx)
 		if err != nil {
 			return err
 		}
-		w.mu.Lock()
-		w.normal = normal
-		w.mu.Unlock()
+		d.rev, d.cfg = snapshot, snapshot.Config
+	}
+	normal, err := w.composeNormal(ctx, d)
+	if err != nil {
+		return err
+	}
+	c := w.composition
+	d = c.d
+	// Bootstrap refreshes startup status on each automatic attempt. This is a
+	// live readback, not owner construction, and must be current at publication.
+	c.stage = "provider_readback"
+	if err := w.compositionAdmission(ctx); err != nil {
+		return err
 	}
 	if err := w.startup.MarkReady(ctx); err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
+	c.stage = "normal_publication"
+	if err := w.compositionAdmission(ctx); err != nil {
 		return err
 	}
 	router, err := w.gate.Publish(normal.deps)
@@ -107,8 +123,9 @@ func (w *windowStartup) finalize(ctx context.Context) error {
 	w.mu.Unlock()
 	w.publishOnce.Do(func() { close(w.publishedCh) })
 	w.finalized = true
+	c.stage = "ready"
 	w.log.Info("window receipt", "module", "cli", "receipt", true, "stage", "host-ready",
-		"config_revision", snapshot.Revision, "bindings", len(normal.ready.Bindings),
+		"config_revision", d.rev.Revision, "bindings", len(normal.ready.Bindings),
 		"conversation_id", string(d.standing.ConversationID), "ready_reposted", false)
 	w.postNormal(normal)
 	return nil

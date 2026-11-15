@@ -34,8 +34,9 @@ export function useShellKeyboard({ enabled, announce, driving, browser, focus, n
     onStopAgent: driving.stopAgent,
     focusChat: () => {
       // Focus after compact mode mounts the chat tab.
+      const intentRevision = focus.requestFocusZoneIntent('chat');
       navigation.openChat();
-      requestAnimationFrame(() => focus.focusZone('chat'));
+      requestAnimationFrame(() => focus.focusZone('chat', intentRevision));
     },
     focusStage: () => focus.focusZone('stage'),
     collapseChat: navigation.collapseChat,

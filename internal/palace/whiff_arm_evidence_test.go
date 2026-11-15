@@ -122,6 +122,7 @@ func whiffArmCohort(t *testing.T, bm25f, cosine float64) []WhiffCandidate {
 // the other's runner-up. The current behavior is asserted; the earlier assertion
 // is recorded here rather than deleted silently.
 func TestWhiffLexicalOnlyCandidateOrdersOnItsGateNormalisedScore(t *testing.T) {
+	denyWhiffFixtureNetwork(t)
 	// A lexical arm at 2.0 against a dense arm at 0.82. Both clear the admission
 	// bar on their own arm, and each is alone on that arm.
 	cohort := whiffArmCohort(t, 2.0, 0.82)
@@ -152,6 +153,7 @@ func TestWhiffLexicalOnlyCandidateOrdersOnItsGateNormalisedScore(t *testing.T) {
 // different arms, so there is no margin between them at all, and each is judged
 // against its own arm's runner-up or, with none, against the admission bar alone.
 func TestWhiffMixedArmCohortIsNotACrossArmMargin(t *testing.T) {
+	denyWhiffFixtureNetwork(t)
 	cohort := whiffArmCohort(t, 1.4, 0.82) // 0.58 apart, which used to suppress both
 	margin := NewWhiffMarginStage(cohort)
 	for i := range cohort {
@@ -162,27 +164,18 @@ func TestWhiffMixedArmCohortIsNotACrossArmMargin(t *testing.T) {
 		}
 	}
 
-	// The same 0.58 separation still suppresses BOTH when it is WITHIN one arm.
-	// That is the half of the old assertion that still holds, and it is what makes
-	// this a scoping change rather than a loosening of the bar.
-	// Both on the lexical arm, whose gate-normalised scale is unbounded above, so
-	// the pair can sit 0.58 apart with BOTH independently above the 0.60 bar: the
-	// suppression can then only come from the margin and never from the floor.
+	// Within one arm, only the unique leader passes; the 0.58 difference is not
+	// compared against a second numerical gap threshold.
 	sameArm := []WhiffCandidate{
 		{Database: "prime", MemoryID: 3, Subject: "lexical high", Score: 2.00, Arm: WhiffArmLexical},
 		{Database: "prime", MemoryID: 4, Subject: "lexical low", Score: 1.42, Arm: WhiffArmLexical},
 	}
 	within := NewWhiffMarginStage(sameArm)
-	for i := range sameArm {
-		decision := within.Evaluate(&sameArm[i])
-		if decision.Admit {
-			t.Fatalf("same-arm candidate %d = %+v, want suppressed: %v and %v are one arm's two values, 0.58 apart, under the %v bar",
-				sameArm[i].MemoryID, decision, sameArm[0].Score, sameArm[1].Score, WhiffAdmissionThreshold())
-		}
-		if decision.Reason != WhiffReasonAmbiguousMargin {
-			t.Fatalf("same-arm candidate %d suppressed as %q, want %q so the silence names the real cause",
-				sameArm[i].MemoryID, decision.Reason, WhiffReasonAmbiguousMargin)
-		}
+	if decision := within.Evaluate(&sameArm[0]); !decision.Admit {
+		t.Fatalf("unique lexical leader = %+v, want admitted", decision)
+	}
+	if decision := within.Evaluate(&sameArm[1]); decision.Admit || decision.Reason != WhiffReasonAmbiguousMargin {
+		t.Fatalf("lexical runner-up = %+v, want suppressed", decision)
 	}
 }
 

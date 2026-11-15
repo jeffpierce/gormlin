@@ -35,6 +35,65 @@ func TestProviderPaceKeepsRateLimitOnExactRoute(t *testing.T) {
 	}
 }
 
+func TestProviderPaceUsesTypedRateLimitWithoutHTTPStatus(t *testing.T) {
+	p := newProviderPacer(0)
+	a := providerRouteKey{accountID: "account-a", routeID: "route-1"}
+	b := providerRouteKey{accountID: "account-b", routeID: "route-1"}
+	hint := int64(60000)
+	decision := p.observeCooldown(a, seam.DispatchOutcome{Failure: &seam.TypedError{Code: seam.CodeRateLimited, UnderlyingCause: seam.UnderlyingCause{RetryAfterMS: &hint}}}, errors.New("rate limited"))
+	if decision.status != 0 || decision.delay < time.Minute || decision.cause != "typed_rate_limit" {
+		t.Fatalf("typed pacing: %+v", decision)
+	}
+	if _, err := p.wait(context.Background(), b); err != nil {
+		t.Fatal(err)
+	}
+	if p.observeCooldown(providerRouteKey{}, seam.DispatchOutcome{Failure: &seam.TypedError{Code: seam.CodeRateLimited}}, nil).delay != 0 {
+		t.Fatal("missing route acquired a fabricated cooldown")
+	}
+	if d := p.observeCooldown(b, seam.DispatchOutcome{}, seam.TypedError{Code: seam.CodeRateLimited}); d.delay <= 0 || d.status != 0 {
+		t.Fatalf("typed dispatch error did not pace: %+v", d)
+	}
+}
+
+func TestProviderPaceGeminiInBandFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		code seam.Code
+		kind string
+	}{
+		{"rate limit", seam.CodeRateLimited, "stream_rate_limited"},
+		{"server", seam.CodeProviderRejected, "stream_server_error"},
+		{"unavailable", seam.CodeProviderRejected, "stream_unavailable"},
+		{"deadline", seam.CodeProviderRejected, "stream_deadline_exceeded"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newProviderPacer(0)
+			key := providerRouteKey{accountID: "payer", routeID: "gemini"}
+			delay := int64(37000)
+			failure := &seam.TypedError{Code: tc.code, UnderlyingCause: seam.UnderlyingCause{Source: "provider.gemini", Type: tc.kind, ProviderStatus: "200", RetryAfterMS: &delay}}
+			result := seam.DispatchOutcome{Evidence: []seam.Evidence{{Source: "gemini.streamGenerateContent", ProviderStatus: "200"}}, Failure: failure}
+			got := p.observeCooldown(key, result, errors.New("synthetic provider failure"))
+			if got.status != 200 || got.delay != 37*time.Second || got.delaySource != "retry_after" {
+				t.Fatalf("in-band pacing: %+v", got)
+			}
+			if _, err := p.wait(context.Background(), providerRouteKey{accountID: "other", routeID: "gemini"}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	p := newProviderPacer(0)
+	key := providerRouteKey{accountID: "payer", routeID: "gemini"}
+	ordinary := &seam.TypedError{Code: seam.CodeProviderRejected, UnderlyingCause: seam.UnderlyingCause{Source: "provider.gemini", Type: "stream_daily_quota_exhausted", ProviderStatus: "200"}}
+	if got := p.observeCooldown(key, seam.DispatchOutcome{Evidence: []seam.Evidence{{Source: "gemini.streamGenerateContent", ProviderStatus: "200"}}, Failure: ordinary}, errors.New("quota")); got.delay != 0 {
+		t.Fatalf("quota was paced: %+v", got)
+	}
+	rate := &seam.TypedError{Code: seam.CodeRateLimited, UnderlyingCause: seam.UnderlyingCause{Source: "provider.gemini", Type: "stream_rate_limited", ProviderStatus: "200"}}
+	conflict := seam.DispatchOutcome{Evidence: []seam.Evidence{{Source: "gemini.streamGenerateContent", ProviderStatus: "200"}, {Source: "gemini.generateContent", ProviderStatus: "503"}}, Failure: rate}
+	if got := p.observeCooldown(key, conflict, errors.New("contradiction")); got.delay != 0 {
+		t.Fatalf("contradictory Gemini evidence paced: %+v", got)
+	}
+}
+
 func TestProviderPaceSerializesDifferentRoutesOnSameAccount(t *testing.T) {
 	p := newProviderPacer(2 * time.Second)
 	first := providerRouteKey{accountID: "account-a", routeID: "route-1"}

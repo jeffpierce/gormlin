@@ -4,6 +4,6 @@ package singleinstance
 
 import "log/slog"
 
-func Acquire(dataRoot string, log *slog.Logger) (*Holder, error) {
-	return acquireUnix(dataRoot, log)
+func acquire(dataRoot string, log *slog.Logger, window bool) (*Holder, error) {
+	return acquireUnix(dataRoot, log, window)
 }

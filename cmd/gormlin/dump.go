@@ -1,14 +1,13 @@
 package main
 
-// dump.go — the --dump-transcript output path, moved out of boot.go
-// to keep boot.go under the 300-line house limit once the window
-// route was wired in. Same package, no behavior change.
+// dump.go owns the read-only transcript diagnostic and its stable JSON format.
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
@@ -16,8 +15,8 @@ import (
 )
 
 // transcriptDump is the --dump-transcript output. The conversation tables
-// store no credential material and this dump adds none; transcript bodies
-// are exactly the diagnostic being requested, so bodies_included is true.
+// are copied as stored, including arbitrary user/tool bodies that may contain
+// credentials or other sensitive content. No redaction is applied.
 type transcriptDump struct {
 	Schema          string        `json:"schema"`
 	StandingAgentID string        `json:"standing_agent_id"`
@@ -38,18 +37,33 @@ type dumpMessage struct {
 }
 
 type dumpRedaction struct {
-	SecretsExcluded bool `json:"secrets_excluded"`
-	BodiesIncluded  bool `json:"bodies_included"`
+	SecretsExcluded bool   `json:"secrets_excluded"`
+	BodiesIncluded  bool   `json:"bodies_included"`
+	Notice          string `json:"notice"`
 }
 
-// dumpTranscript reads the standing main through conversation.LoadTranscript
-// and prints it as indented JSON on stdout, making the transcript contents
-// observable without a GUI.
+// dumpTranscript preserves explicit selection for existing in-package callers.
 func dumpTranscript(ctx context.Context, stdout io.Writer, l *homes.Homes, conversationID string) error {
-	t, err := conversation.LoadTranscript(ctx, l, conversationID)
+	if l == nil || l.Files == nil {
+		return fmt.Errorf("transcript dump requires a data root")
+	}
+	t, err := conversation.ReadTranscriptSnapshot(ctx, l.Files.Root(), conversationID)
 	if err != nil {
 		return err
 	}
+	return writeTranscriptDump(stdout, t)
+}
+
+// dumpBootTranscript is called before mutable boot stages and log-file setup.
+func dumpBootTranscript(ctx context.Context, stdout io.Writer, root string, _ *slog.Logger) error {
+	t, err := conversation.ReadTranscriptSnapshot(ctx, root, "")
+	if err != nil {
+		return err
+	}
+	return writeTranscriptDump(stdout, t)
+}
+
+func writeTranscriptDump(stdout io.Writer, t conversation.Transcript) error {
 	messages := make([]dumpMessage, 0, len(t.Messages))
 	for _, m := range t.Messages {
 		messages = append(messages, dumpMessage{
@@ -65,7 +79,8 @@ func dumpTranscript(ctx context.Context, stdout io.Writer, l *homes.Homes, conve
 		Generation:      t.Generation,
 		MessageCount:    len(messages),
 		Messages:        messages,
-		Redaction:       dumpRedaction{SecretsExcluded: true, BodiesIncluded: true},
+		Redaction: dumpRedaction{SecretsExcluded: false, BodiesIncluded: true,
+			Notice: "Exact stored message bodies; no redaction applied. May contain secrets or sensitive information. Review before sharing."},
 	}
 	encoded, err := json.MarshalIndent(dump, "", "  ")
 	if err != nil {

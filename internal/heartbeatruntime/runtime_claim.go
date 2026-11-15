@@ -13,6 +13,11 @@ import (
 // separate in-process call; a failure after the claim holds the occurrence with
 // its cause, so nothing is half-done and invisible.
 func (s *Service) tickSchedule(schedule seam.HeartbeatSchedule, now time.Time) {
+	unlock, err := s.own(s.Lifetime)
+	if err != nil {
+		return
+	}
+	defer unlock()
 	if schedule.LastOccurrenceID != "" && s.reconcile(schedule) {
 		return
 	}

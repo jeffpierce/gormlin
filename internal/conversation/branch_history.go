@@ -33,8 +33,15 @@ func copyBranchHistory(ctx context.Context, files *TranscriptFiles, conversation
 	if err != nil {
 		return err
 	}
-	if _, err := files.AppendCopiedMessages(ctx, conversationID, copies); err != nil {
+	refs, err := files.AppendCopiedMessages(ctx, conversationID, copies)
+	if err != nil {
 		return fmt.Errorf("conversation: copy branch history bodies: %w", err)
+	}
+	for i, ref := range refs {
+		copies[i], err = files.preparedMessage(ctx, conversationID, ref)
+		if err != nil {
+			return err
+		}
 	}
 	committedAt := time.Now().UTC()
 	for _, message := range copies {

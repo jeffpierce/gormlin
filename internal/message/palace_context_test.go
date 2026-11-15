@@ -48,7 +48,7 @@ func TestAutomaticPalaceContextPreservesOperationLifetime(t *testing.T) {
 	}
 }
 
-func TestAutomaticPalaceContextDoesNotPromoteGeneratedOrGlobalDatabaseToRole(t *testing.T) {
+func TestAutomaticPalaceContextUsesStandingAgentPersonalDatabase(t *testing.T) {
 	var got seam.PalaceTurnContextRequest
 	a := &Authority{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	a.palaceTurnContext = palaceTurnContextFunc(func(_ context.Context, in seam.PalaceTurnContextRequest) (seam.PalaceTurnContext, error) {
@@ -58,8 +58,9 @@ func TestAutomaticPalaceContextDoesNotPromoteGeneratedOrGlobalDatabaseToRole(t *
 	job := &dispatchJob{op: &opState{generalSettings: seam.GeneralSettings{MemoryDefaultDatabase: "global-default"}},
 		agentDefinition: &seam.StandingAgentDefinition{Standing: true}}
 	job.cmd.ConversationID = "no-explicit-role"
+	job.cmd.StandingAgentID = "standing-fixture"
 	a.addAutomaticPalaceContext(context.Background(), job, &seam.DispatchRequest{})
-	if got.Database != "" || !got.Bootstrap {
-		t.Fatalf("non-explicit database became an identity role: %+v", got)
+	if got.Database != seam.AgentPersonalDatabaseName(job.cmd.StandingAgentID) || !got.Bootstrap {
+		t.Fatalf("automatic context did not use the standing agent personal database: %+v", got)
 	}
 }

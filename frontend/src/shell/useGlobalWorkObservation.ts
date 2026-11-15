@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient, HostReady } from '../bridge/client';
 import { withLiveOperations, type ConversationController } from './conversationControllerState';
@@ -11,6 +12,13 @@ export function useGlobalWorkObservation(client: HostClient, ready: HostReady | 
   controllers: Readonly<Record<string, ConversationController>>,
   write: (update: (items: Record<string, ConversationController>) => Record<string, ConversationController>) => void) {
   const [counts, setCounts] = useState<HostReady['global_work_counts']>();
+  const [error, setError] = useState<string | null>(null);
+  const readRef = useRef<() => Promise<void>>(async () => undefined);
+  const retry = useCallback(() => readRef.current(), []);
+  // The host retains qualified operations while reporting unavailable readers.
+  const partial = (value: HostReady['global_work_counts'] | undefined) =>
+    ((value as (HostReady['global_work_counts'] & { issues?: readonly unknown[] }) | undefined)?.issues?.length ?? 0) > 0
+    || (value?.unobserved ?? 0) > 0;
   const apply = useCallback((value: HostReady['global_work_counts'] | undefined) => {
     const observations = (value?.operations ?? []) as readonly ActiveWorkItem[];
     write((items) => {
@@ -23,20 +31,47 @@ export function useGlobalWorkObservation(client: HostClient, ready: HostReady | 
     });
   }, [write]);
   useEffect(() => {
-    if (ready === null) return undefined;
+    if (ready === null) { setCounts(undefined); apply(undefined); setError(null); return undefined; }
     setCounts(ready.global_work_counts); apply(ready.global_work_counts);
-    let disposed = false;
-    // The count is read once and again whenever the host reports that work moved. Between pushes it is current by
-    // construction, so the observation is stamped with the time it was received rather than aging out on a timer.
-    const stop = subscribePushedRead(client, 'global_work', async () => {
-      const value = await client.globalWorkCounts();
-      if (disposed) return;
-      setCounts(value); apply(value);
-    }, { minGapMs: 1000 });
-    return () => { disposed = true; stop(); };
+    setError(partial(ready.global_work_counts) ? 'Some live work could not be observed. Retry to refresh.' : null);
+    let disposed = false, failed = false, again = false;
+    let pending: Promise<void> | null = null;
+    // Pushes and explicit retry share one reader. Demand arriving during a read
+    // gets one trailing fresh snapshot; attaching to the older read is not enough.
+    // Retired-session responses cannot restore authority in the new session.
+    const read = (): Promise<void> => {
+      if (pending !== null) { again = true; return pending; }
+      pending = (async () => {
+        do {
+          again = false;
+          try {
+            const value = await client.globalWorkCounts();
+            if (disposed) return;
+            if (value.scope !== 'host-active-work' || value.completeness !== 'active-only'
+              || !Number.isFinite(Date.parse(value.as_of))) throw new Error('Unqualified global-work snapshot');
+            setCounts(value); apply(value);
+            setError(partial(value) ? 'Some live work could not be observed. Retry to refresh.' : null);
+            if (failed) reportActiveUIEvent({ level: 'info', event: 'global_work.read.recovered', surface: 'shell' });
+            failed = false;
+          } catch (cause) {
+            if (disposed) return;
+            setCounts(undefined); apply(undefined);
+            setError('Live work status unavailable. Retry to refresh.');
+            if (!failed) reportActiveUIEvent({ level: 'warn', event: 'global_work.read.failed', surface: 'shell',
+              cause: cause instanceof Error ? cause.message : String(cause),
+              fields: { effect: 'live authority invalidated', recovery: 'next push or operator retry' } });
+            failed = true;
+          }
+        } while (again && !disposed);
+      })().finally(() => { pending = null; });
+      return pending;
+    };
+    readRef.current = read;
+    const stop = subscribePushedRead(client, 'global_work', read, { minGapMs: 1000 });
+    return () => { disposed = true; stop(); readRef.current = async () => undefined; };
   }, [apply, client, ready]);
   useEffect(() => {
     if (ready !== null) apply(counts);
   }, [apply, controllers, counts, ready]);
-  return counts;
+  return { counts: partial(counts) ? undefined : counts, error, retry };
 }

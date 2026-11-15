@@ -25,7 +25,7 @@ func (r *Router) RouteOnboardingAPIKey(env Envelope, handler seam.OnboardingAPIK
 	}
 	var control seam.ConnectionCancelRequest
 	if env.Kind == KindCommand && decodeAPIKey(env.Payload, &control) && control.Action == "cancel" && control.CommandID != "" {
-		ok, rejection := lanes.Submit(seam.LaneCancel, env.CorrelationID, func(ctx context.Context) {
+		ok, rejection := lanes.SubmitRequest(seam.LaneCancel, env, func(ctx context.Context) {
 			reply, err := handler.Cancel(ctx, control.CommandID)
 			if err != nil {
 				code, message := apiKeyError(err)
@@ -46,7 +46,8 @@ func (r *Router) RouteOnboardingAPIKey(env Envelope, handler seam.OnboardingAPIK
 		return
 	}
 	operation, finish := handler.Track(request.CommandID)
-	ok, rejection := lanes.SubmitRecovery(seam.LaneCommand, env.CorrelationID, func(ctx context.Context) {
+	env.cancelCleanup = finish
+	ok, rejection := lanes.SubmitRecoveryRequest(seam.LaneCommand, env, func(ctx context.Context) {
 		defer finish()
 		callCtx, cancel := context.WithCancel(ctx)
 		stop := context.AfterFunc(operation, cancel)

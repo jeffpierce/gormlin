@@ -1,5 +1,6 @@
 #ifndef CEF_SHIM_PAGE_ACCESS_H
 #define CEF_SHIM_PAGE_ACCESS_H
+#include <stdint.h>
 
 /* Page popups and permission requests (shim_popup.c, shim_page_permission.c).
  * CEF-free: included by shim.h for Go. */
@@ -21,14 +22,19 @@ enum {
 
 /* Answers one deferred page permission request. decision: 1 accept, 2 deny,
  * 3 dismiss. mode is what Chromium keeps afterwards: 1 default, 2 allow
- * (an Always-allow rule), 3 Allow once. Returns 1 when answered, 0 when the
- * request is unknown or already gone, -1 for a bad mode. CEF UI thread only. */
+ * (an Always-allow rule), 3 Allow once, 4 remembered Block. Returns 1 when answered, 0 when the
+ * request is unknown or already gone, -1 for a bad mode, -2 if an Allow-once
+ * grant cannot be retained (the native request is denied), -3 current rule
+ * changed/pending or -4 shadow reservation refused (callback remains held),
+ * -5 callback consumed but shadow/readback unconfirmed. CEF UI thread only. */
 int shim_page_permission_respond(unsigned long long request_id, int decision, int mode);
 
 /* Answers one held page JavaScript dialog (shim_jsdialog.c). accept 1 is OK;
  * text is the prompt input (UTF-16). Returns 1 when answered, 0 when the dialog
  * is unknown or already gone. CEF UI thread only. */
 int shim_jsdialog_respond(unsigned long long dialog_id, int accept, const unsigned short* text, int text_len);
+void shim_jsdialog_decline_attempt(uint64_t epoch,uint64_t attempt);
+int shim_jsdialog_pending(unsigned long long id);
 
 /* Linux X keyboard focus of a page tab (shim_linux_focus.c): -1 unavailable, else
  * bit 0 = the page view held focus, bit 1 = it still does after release. */
@@ -47,6 +53,9 @@ int shim_popup_close_for_opener(int handle);
 /* Closes one popup window by its native browser id (an app link left it
  * blank). Returns 1 when a close was issued. CEF UI thread only. */
 int shim_popup_close_one(int browser_id);
+/* Exact live popup census/context projection, called only on CEF UI. */
+int shim_popup_identity(int browser_id, uint64_t* epoch, uint64_t* key,
+    uint64_t* profile, int* kind);
 
 /* Whether a popup committed a document of its own (shim_popup_history.c),
  * read when its main frame asks for another application's link. */

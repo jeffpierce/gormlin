@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"time"
 
@@ -19,10 +20,19 @@ func (r *run) single(ctx context.Context, body io.Reader, out seam.DispatchOutco
 	if err := openai.DecodeBounded(body, &resp); err != nil {
 		_ = r.sink.Emit(openai.NewStreamEvent(r.req, r.nextSeq(), seam.StreamMessageFailed, nil, true))
 		r.l.WarnContext(ctx, "openaicompat invalid completion response", "cause", err.Error(), "effect", "turn failed")
-		return out, errors.New("openaicompat: invalid completion response")
+		return out, fmt.Errorf("openaicompat: invalid completion response: %w", err)
 	}
 	if resp.Model != "" {
 		r.served = resp.Model
+	}
+	rep := newReply()
+	if resp.Usage != nil {
+		usage, err := usageView(resp.Usage)
+		if err != nil {
+			return out, err
+		}
+		out.Usage = usage
+		rep.usage, r.usageSource, r.usageFinal = resp.Usage, "response_body", true
 	}
 	if resp.hasError() {
 		return r.fail(ctx, readErrorObject(resp.Error).Status, readErrorObject(resp.Error), out, nil)
@@ -31,18 +41,11 @@ func (r *run) single(ctx context.Context, body io.Reader, out seam.DispatchOutco
 		r.l.DebugContext(ctx, "openaicompat stream repair", "repair", "ok_without_choices")
 		return r.fail(ctx, 0, errInfo{Type: "response_without_choices"}, out, nil)
 	}
-	rep := newReply()
-	if resp.Usage != nil {
-		rep.usage, r.usageSource = resp.Usage, "response_body"
-	}
 	choice := resp.Choices[0]
 	if choice.FinishReason == "error" {
 		return r.fail(ctx, 0, errInfo{Type: "finish_reason_error", Code: "error"}, out, nil)
 	}
-	message := choice.Message
-	if message.Content == "" && len(message.ToolCalls) == 0 && message.Reasoning == "" && message.ReasoningContent == "" {
-		message = choice.Delta
-	}
+	message := choiceBody(choice.Message, choice.Delta)
 	rep.finish = choice.FinishReason
 	if err := r.apply(ctx, rep, message, true); err != nil {
 		return out, err
@@ -150,3 +153,11 @@ func (r *run) completed(ctx context.Context, out seam.DispatchOutcome, err error
 }
 
 func sinceMS(t time.Time) int64 { return time.Since(t).Milliseconds() }
+
+// A refusal-only message is present, just like text, reasoning, or tools.
+func choiceBody(message, fragment delta) delta {
+	if message.Content != "" || message.Refusal != "" || len(message.ToolCalls) != 0 || message.Reasoning != "" || message.ReasoningContent != "" {
+		return message
+	}
+	return fragment
+}

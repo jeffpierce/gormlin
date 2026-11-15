@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/egress"
@@ -61,8 +63,16 @@ func (s *Server) Start(addr string) (Listening, error) {
 //
 // Stop shuts the server down gracefully, which closes ln.
 func (s *Server) StartOn(ln net.Listener) Listening {
+	lifetime, cancelLifetime := context.WithCancel(context.Background())
+	var active atomic.Int64
+	handler := s.HTTPHandler()
 	srv := &http.Server{
-		Handler:           s.HTTPHandler(),
+		BaseContext: func(net.Listener) context.Context { return lifetime },
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			active.Add(1)
+			defer active.Add(-1)
+			handler.ServeHTTP(w, r)
+		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	address := ln.Addr().String()
@@ -77,17 +87,25 @@ func (s *Server) StartOn(ln net.Listener) Listening {
 	}()
 	log.Info("tool face listening", "receipt", true, "families", s.opts.Families, "hook", s.opts.Hook != nil,
 		"role", s.opts.Role, "loopback", seam.FaceListenIsLoopback(address), "allow_remote", s.opts.AllowRemote)
-	var once bool
+	var once sync.Once
 	return Listening{Address: address, Stop: func() {
-		unregisterPort()
-		ctx, cancel := context.WithTimeout(context.Background(), bindShutdownTimeout)
-		defer cancel()
-		if shutdownErr := srv.Shutdown(ctx); shutdownErr != nil {
-			log.Warn("tool face shutdown incomplete", "effect", "connections_may_linger", "err", shutdownErr)
-		}
-		if !once {
-			once = true
-			log.Info("tool face stopped", "receipt", true)
-		}
+		once.Do(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), bindShutdownTimeout)
+			defer cancel()
+			shutdownErr := srv.Shutdown(ctx)
+			// Shutdown bounds the grace period, not handler execution. Explicitly
+			// cancel every request lifetime and close remaining connections afterward.
+			cancelLifetime()
+			closeErr := srv.Close()
+			unregisterPort()
+			remaining := active.Load()
+			if shutdownErr != nil || closeErr != nil || remaining != 0 {
+				log.Warn("tool face shutdown cancellation issued", "receipt", true,
+					"effect", "listener_closed_requests_cancelled", "active_handlers", remaining,
+					"shutdown_error", shutdownErr, "close_error", closeErr)
+			}
+			log.Info("tool face listener stopped", "receipt", true, "active_handlers", remaining,
+				"requests_cancelled", true)
+		})
 	}}
 }

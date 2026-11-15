@@ -23,7 +23,7 @@ func (w *windowStartup) wireNormalProviderAdmin(d windowDeps, normal *windowNorm
 	})
 	normal.deps.CodexInstall = normal.codexInstall
 	normal.deps.SourceModels = providerhost.NewSourceModels(onboardingkey.ListProviderModels, nil, w.log,
-		providerhost.WithClaudeSignInFile(d.configAuthority),
+		providerhost.WithClaudeSignInFile(d.configAuthority, w.providers.OAuthSessions),
 		providerhost.WithCodexAppServer(w.providers),
 		providerhost.WithRuntimeAccountModels(w.providers.Runtime),
 		providerhost.WithRouteModelDiscovery(w.providers.ModelDiscovery),
@@ -38,6 +38,7 @@ func (w *windowStartup) wireNormalProviderAdmin(d windowDeps, normal *windowNorm
 	normal.deps.ModelAdmin = providerhost.NewModelAdmin(d.homes, d.configAuthority, w.providers, w.log)
 	accountAdmin := providerhost.NewAccountAdmin(d.homes, d.configAuthority, w.providers, w.log)
 	normal.deps.AccountAdmin = accountAdmin
+	normal.deps.StateSources = append(normal.deps.StateSources, accountAdmin.(interface{ SetStateChangeSink(seam.StateChangeSink) }))
 	normal.deps.AccountSignIn = accountAdmin.(seam.ProviderAccountSignInLauncher)
 	enrollmentAdmin := providerhost.NewProviderRouteEnrollmentAdmin(d.homes, d.configAuthority, w.providers, w.log)
 	normal.deps.RouteEnrollmentAdmin = enrollmentAdmin

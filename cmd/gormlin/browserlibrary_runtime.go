@@ -2,14 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
-	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/shell"
 )
 
 func closedTabStates(tabs []seam.BrowserTab) []browserTabState {
@@ -20,101 +18,36 @@ func closedTabStates(tabs []seam.BrowserTab) []browserTabState {
 	return result
 }
 
-func (b *browserWiring) restoreSavedTabs(ctx context.Context, host *cef.Host, saved []seam.BrowserTab, activeID string) error {
-	if len(saved) == 0 {
-		return nil
-	}
-	b.presentationMu.Lock()
-	defer b.presentationMu.Unlock()
-	b.mu.Lock()
-	rect, visible := b.stageRect, b.stageVisible
-	b.mu.Unlock()
-	renderer, source, err := b.resolveRendererRect(ctx, host, rect)
-	if err != nil {
-		return err
-	}
-	b.rememberRendererRect(renderer, source)
-	for _, savedTab := range saved {
-		if savedTab.ID == "" {
-			return fmt.Errorf("browser wiring: saved tab has no id")
-		}
-		handle, err := host.CreateBrowser(savedTab.URL, renderer)
-		if err != nil {
-			return fmt.Errorf("browser wiring: restore tab %q: %w", savedTab.ID, err)
-		}
-		if err := host.Show(handle, false); err != nil {
-			_ = host.Close(ctx, handle)
-			return fmt.Errorf("browser wiring: hide restored tab %q: %w", savedTab.ID, err)
-		}
-		b.mu.Lock()
-		b.tabs[handle] = &browserTabState{ID: savedTab.ID, Handle: handle, URL: savedTab.URL, Title: savedTab.Title, Loading: savedTab.Loading, Pinned: savedTab.Pinned}
-		b.tabOrder = append(b.tabOrder, handle)
-		b.mu.Unlock()
-		b.logNativeVisibility(handle, savedTab.ID, "restore.hide", causeRestore, false)
-		b.log.Info("browser tab restore issued", append([]any{"module", string(seam.ModuleBrowser), "receipt", true,
-			"tab_id", savedTab.ID, "navigation_url", shell.RedactNavigationURL(savedTab.URL)}, restoreBasisAttrs(savedTab)...)...)
-	}
-	b.mu.Lock()
-	b.pinnedFirstLocked()
-	b.mu.Unlock()
-	if activeID == "" {
-		return nil
-	}
-	b.mu.Lock()
-	var active *browserTabState
-	for _, tab := range b.tabs {
-		if tab.ID == activeID {
-			active = tab
-			break
-		}
-	}
-	old, oldID := b.activeHandle, b.activeTabID
-	if active == nil || active.Handle == old {
-		b.mu.Unlock()
-		return nil
-	}
-	rect, visible = b.stageRect, b.stageVisible
-	occlusions := cloneStageOcclusions(b.stageOcclusions)
-	b.mu.Unlock()
-	if err := host.Show(old, false); err != nil {
-		return err
-	}
-	b.logNativeVisibility(old, oldID, "restore.previous_hide", causeRestore, false)
-	if err := b.applyTabPresentation(active.Handle, rect, occlusions, visible); err != nil {
-		_ = host.Show(old, visible)
-		b.logNativeVisibility(old, oldID, "restore.rollback", causeRestore, visible)
-		return err
-	}
-	b.logNativeVisibility(active.Handle, active.ID, "restore.show", causeRestore, visible)
-	b.mu.Lock()
-	b.activeHandle, b.activeTabID = active.Handle, active.ID
-	b.url, b.title, b.loading = active.URL, active.Title, active.Loading
-	b.mu.Unlock()
-	return nil
-}
+func (b *browserWiring) saveLibrary() error { return b.saveLibraryContext(context.Background()) }
 
-// librarySaveFailing is true while the session save is failing, so only the transition is logged at ERROR.
-var librarySaveFailing diag.Transition
-
-func (b *browserWiring) saveLibrary() error {
+func (b *browserWiring) saveLibraryContext(parent context.Context) error {
 	if b.libraryStore == nil {
+		b.log.Warn("browser session queue failed", "module", "browser", "receipt", true, "effect", "session_snapshot_not_accepted", "cause", "browser library store unavailable")
 		return fmt.Errorf("browser library store unavailable")
 	}
 	// Serialize before capture, so an older capture cannot commit after a newer
 	// close or navigation snapshot and undo the observed state.
 	b.librarySaveMu.Lock()
 	defer b.librarySaveMu.Unlock()
-	snapshot := b.captureSession(b.configuredHomepage())
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	sessionErr := b.libraryStore.SaveSession(ctx, snapshot)
-	// ERROR on the transition to failing, DEBUG on repeats (this saves on every tab change), INFO on recovery.
-	if sessionErr == nil {
-		librarySaveFailing.Recover(b.log, "save", "browser library save recovered", "module", string(seam.ModuleBrowser))
-	} else {
-		librarySaveFailing.Fail(b.log, slog.LevelError, "save", "", "browser library save failed", "effect", "browser_session_not_saved_tabs_may_not_restore", "module", string(seam.ModuleBrowser), "error", sessionErr.Error())
+	if b.sessionSaveFenced() {
+		return errBrowserSessionFenced
 	}
+	snapshot := b.captureSession(b.configuredHomepage())
+	snapshot, _ = b.startupRestartSnapshot(snapshot)
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	defer cancel()
+	_, sessionErr := b.libraryStore.QueueSession(ctx, snapshot)
+	if sessionErr != nil {
+		cause, _ := diag.RedactText(sessionErr.Error())
+		if len(cause) > 512 {
+			cause = cause[:512] + "..."
+		}
+		b.log.Warn("browser session queue failed", "module", "browser", "receipt", true,
+			"effect", "session_snapshot_not_accepted", "cause", cause)
+	}
+	// Queue acceptance is not a durability receipt. The writer observer reports
+	// current-intent success/failure, including timer writes after this returns.
 	// A history storage failure must not undo an independently committed answer.
-	b.saveHistory(ctx, snapshot.History)
-	return sessionErr
+	historyErr := b.saveHistory(ctx, snapshot.History)
+	return errors.Join(sessionErr, historyErr)
 }

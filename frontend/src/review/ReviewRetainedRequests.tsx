@@ -94,6 +94,7 @@ export function ReviewRetainedRequests({ journal, onSelectRetained, onRefresh }:
             <div><dt>Digest</dt><dd><code title={entry.digest}>{digest}</code></dd></div>
             <div><dt>Command</dt><dd><code>{entry.command.command_id}</code></dd></div>
             {entry.command.feedback !== undefined && <div><dt>Feedback</dt><dd className="reviewRetained__text">{entry.command.feedback}</dd></div>}
+            {entry.command.reason !== undefined && <div><dt>Reason</dt><dd className="reviewRetained__text">{entry.command.reason}</dd></div>}
             {entry.command.path !== undefined && <div><dt>Path</dt><dd className="reviewRetained__text">{entry.command.path}</dd></div>}
             {receipt && <div><dt>Task</dt><dd><code>{receipt.task_id}</code></dd></div>}
             {receipt && <div><dt>Receipt state</dt><dd>{receipt.state}</dd></div>}

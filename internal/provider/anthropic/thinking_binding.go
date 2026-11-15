@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"sync"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // Preserved thinking (Anthropic model migration notes): on accounts created on or after 2026-08-31 a signed thinking
@@ -19,24 +21,34 @@ import (
 // touched, and the durable transcript keeps every block.
 const thinkingBindingBeta = "thinking-binding-controls-2026-08-01"
 
-// bindingModes remembers, for this process, accounts and models that enforce
-// the check, so later requests omit stale completed-turn thinking and send
-// drop_block up front instead of failing first. Value: "drop_block", "strip"
-// (the beta was refused) or "enforced" (seen on a request with no thinking
-// config, where drop_block cannot sit; whether the beta works is still unknown).
+// Recovery observations belong to one exact route generation and model. The
+// activation authority rotates RouteGeneration for endpoint/settings or credential
+// changes (provider_generation_decision.go); neither an account nor model alone
+// establishes that evidence. Incomplete coordinates never retain observations.
 var bindingModes sync.Map
 
-func bindingModeKey(account, model string) string { return account + "\x00" + model }
+func recoveryKey(binding seam.BindingCoordinate) seam.BindingCoordinate {
+	binding.ModelBindingID = "" // model bindings are not route ownership
+	return binding
+}
 
-func rememberedBindingMode(account, model string) string {
-	if value, ok := bindingModes.Load(bindingModeKey(account, model)); ok {
-		return value.(string)
+func recoveryScopeComplete(binding seam.BindingCoordinate) bool {
+	return completeAssistantBinding(binding) && binding.RouteGeneration > 0
+}
+
+func rememberedBindingMode(binding seam.BindingCoordinate) string {
+	if recoveryScopeComplete(binding) {
+		if value, ok := bindingModes.Load(recoveryKey(binding)); ok {
+			return value.(string)
+		}
 	}
 	return ""
 }
 
-func rememberBindingMode(account, model, mode string) {
-	bindingModes.Store(bindingModeKey(account, model), mode)
+func rememberBindingMode(binding seam.BindingCoordinate, mode string) {
+	if recoveryScopeComplete(binding) {
+		bindingModes.Store(recoveryKey(binding), mode)
+	}
 }
 
 // providerErrorMessage reads the provider's message for local decisions only.

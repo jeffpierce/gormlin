@@ -1,3 +1,4 @@
+import { claudeSessionOwnership } from '../admin/claudeSessionWords';
 import { CodexInstallPanel } from './CodexInstallPanel';
 /**
  * Question 1: "Who is your provider?"
@@ -110,6 +111,7 @@ function OnboardingRouteBody({ account, busy }: { readonly account: AddAccountCo
       provider={route.apiKeyProvider} label={`${route.label} key`} placeholder={guidance.placeholder}
       controller={apiKeys} describedBy="setup-key-state" disabled={busy} />}
 
+    {screen.source?.kind === 'claude-signin-file' && <p>{claudeSessionOwnership}</p>}
     {account.codexInstall.panelOpen && <CodexInstallPanel installer={account.codexInstall} />}
 
     {setup.panel === 'install' && <ClaudeCodeConsentPanel title={PANEL_TITLE}

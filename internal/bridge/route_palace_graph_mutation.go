@@ -67,7 +67,7 @@ func (r *Router) routePalaceGraphMutation(env Envelope, deps Deps, log *slog.Log
 		r.replyError(env, seam.CodeRouteUnavailable, "Palace relationship editing is unavailable.", log)
 		return
 	}
-	ok, rejection := deps.Lanes.Submit(seam.LaneCommand, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneCommand, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		var request seam.PalaceGraphMutation

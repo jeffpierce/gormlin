@@ -1,0 +1,6 @@
+.memoryCitations__scope { display: flex; flex-wrap: wrap; gap: 8px 14px; min-width: 0; margin: 0; padding: 10px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); }
+.memoryCitations__scope legend { padding-inline: 4px; color: var(--color-text-primary); font-size: var(--font-size-12-5); font-weight: var(--font-weight-semibold); }
+.memoryCitations__scope label, .memoryCitations__archive { display: flex; align-items: center; gap: 6px; min-height: var(--target-min); color: var(--color-text-primary); font-size: var(--font-size-12-5); overflow-wrap: anywhere; }
+.memoryBank__editor .memoryCitations__scope input, .memoryBank__editor .memoryCitations__archive input { width: 20px; min-height: 20px; padding: 0; flex: 0 0 auto; }
+.memoryCitations .memoryRelationships__body section { display: grid; gap: 8px; min-width: 0; }
+.memoryCitations .memoryRelationships__body h3 { margin: 0; color: var(--color-text-primary); font-size: var(--font-size-13); }

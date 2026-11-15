@@ -3,6 +3,7 @@
 package jobprocess
 
 import (
+	"errors"
 	"os"
 	"unsafe"
 
@@ -12,15 +13,14 @@ import (
 type processPipes struct {
 	out, stderr               *os.File
 	input, outWrite, errWrite windows.Handle
+	readers                   readerClosures
 }
 
 func createPipes() (*processPipes, error) {
 	p := &processPipes{}
 	sa := windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), InheritHandle: 1}
 	fail := func(stage string, err error) (*processPipes, error) {
-		p.closeChildEnds()
-		p.closeReaders()
-		return nil, failure(stage, err)
+		return nil, errors.Join(failure(stage, err), p.closeChildEnds(), p.closeReaders())
 	}
 	name, _ := windows.UTF16PtrFromString("NUL")
 	var err error
@@ -52,20 +52,16 @@ func createPipes() (*processPipes, error) {
 	return p, nil
 }
 
-func (p *processPipes) closeChildEnds() {
+func (p *processPipes) closeChildEnds() error {
+	var joined error
 	for _, h := range []*windows.Handle{&p.input, &p.outWrite, &p.errWrite} {
 		if *h != 0 {
-			windows.CloseHandle(*h)
-			*h = 0
+			if err := closeNative("child_stdio_close", *h); err != nil {
+				joined = errors.Join(joined, err)
+			} else {
+				*h = 0
+			}
 		}
 	}
-}
-
-func (p *processPipes) closeReaders() {
-	if p.out != nil {
-		p.out.Close()
-	}
-	if p.stderr != nil {
-		p.stderr.Close()
-	}
+	return joined
 }

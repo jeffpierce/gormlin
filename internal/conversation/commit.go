@@ -69,9 +69,8 @@ func (e *DuplicateCommandError) Error() string {
 	return fmt.Sprintf("conversation: duplicate command_id %q", e.CommandID)
 }
 
-// CommitCompleted writes the turn's result lines (two messages, the new head
-// and its receipt) to the conversation's transcript file. The turn is
-// committed when those lines are written.
+// CommitCompleted prepares the pair and publishes its terminal result line.
+// That result is the commit authority; trailing head facts are derived views.
 func CommitCompleted(ctx context.Context, l *homes.Homes, log *slog.Logger, req CommitRequest) (CommitResult, error) {
 	req.Outcome = "completed"
 	return commitPair(ctx, l, log, req)

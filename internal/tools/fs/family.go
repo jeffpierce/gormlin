@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"log/slog"
+	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -34,10 +36,17 @@ func (e *Error) Error() string {
 	if e == nil {
 		return "<nil>"
 	}
-	if e.Action != "" {
-		return fmt.Sprintf("%s (%s): %s", e.Code, e.Action, e.Message)
+	message, _ := diag.RedactText(e.Message)
+	if e.Cause != nil {
+		cause, _ := diag.RedactText(e.Cause.Error())
+		if cause != "" && !strings.Contains(message, cause) {
+			message += ": " + cause
+		}
 	}
-	return fmt.Sprintf("%s: %s", e.Code, e.Message)
+	if e.Action != "" {
+		return fmt.Sprintf("%s (%s): %s", e.Code, e.Action, message)
+	}
+	return fmt.Sprintf("%s: %s", e.Code, message)
 }
 
 func (e *Error) Unwrap() error { return e.Cause }
@@ -60,11 +69,11 @@ func FamilyDefinition() tools.ToolDefinition {
 
 const fsDescription = "Filesystem actions; relative paths use the workspace root. " +
 	"read: path; offset (default 0) and limit (default 2000) count lines; hash is SHA-256 hex of the whole file's bytes. Text files up to 10 MiB, and the text of PDF files (optional pages such as 3 or 2-5; scanned PDFs without a text layer are refused). " +
-	"write: path, content; default replaces or creates, overwrite:false creates only and refuses an existing file. append:true appends or creates; append cannot combine with hash or overwrite. hash guards replacement of existing content. Missing parents are created. " +
-	"edit: path, required current SHA-256 hash from read/write, edits[] of search and optional replace (omission deletes). Edits run in order; each search must match exactly once. A missing or repeated search reports its edit number and writes nothing; the file is written once after all matches succeed. " +
+	"write: path, content; default replaces or creates, overwrite:false creates only and refuses an existing file. append:true appends or creates; append cannot combine with hash or overwrite. hash guards replacement of existing content. Write content is UTF-8. Missing parents are created. " +
+	"edit: path, required current SHA-256 hash from read/write, edits[] of search and optional replace (omission deletes). Edits run in order; each search must match exactly once. A missing or repeated search reports its edit number and writes nothing; the file is written once after all matches succeed. UTF-16 BOM and byte order are preserved by edit. Content replacement follows symlinks and replaces only the named hard-link entry. Hash guards serialize fs mutations in this process and recheck before publication, but are not a compare-and-swap against external programs. " +
 	"list: required glob pattern, optional directory (default workspace root), limit (default 100); traverses subdirectories, basename patterns match at any depth, and {a,b} expands comma-separated alternatives. Supports * and ? within one path segment and ** across subdirectories; sorts newest first and has no cursor. Use a narrower pattern or higher limit for more results. " +
 	"search: required case-sensitive regular-expression pattern, optional directory, file-filter glob, limit (default 50 matches). " +
-	"delete: path; directories require recursive:true. move: source, destination; copy and overwrite default false. List/search results include examined, complete, and omitted counts; ignored means gitignored."
+	"delete: path; directories require recursive:true. move: source, destination; copy and overwrite default false. List/search results include examined, complete, and omitted counts; ignored counts gitignored entries (a skipped directory counts once, not its unseen descendants). No directory names are implicitly excluded."
 
 const fsSchema = `{
   "type":"object","additionalProperties":false,"required":["action"],

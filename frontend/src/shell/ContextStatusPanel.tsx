@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
 import type { ContextStatusReply } from '../bridge/generated/contextStatus.gen';
 import type { ConversationController } from './conversationControllerState';
+import { contextStatusCause, useContextStatusRead } from './useContextStatusRead';
 import './ContextStatusPanel.css';
 
 interface Props {
   readonly client: HostClient; readonly conversation: ConversationController | null;
   readonly onSendIntent: (text: string) => string | null;
-  readonly onOpenConversation: (id: string) => Promise<void>;
+  readonly onOpenConversation: (id: string, activate?: () => boolean) => Promise<void>;
   readonly nativeToolRefresh?: ReactNode;
 }
+
+type Navigation = { readonly commandID: string; readonly successorID: string; readonly opening: boolean; readonly offerRetry: boolean; readonly cause: string };
+type ContextAction = { readonly actionNote: string; readonly navigation?: Navigation;
+  readonly pendingAction: { readonly itemID: string; readonly mode: 'handoff' | 'summarize'; readonly baseline: string | null; readonly baselineReady: boolean } | null };
 
 function statusText(value: ContextStatusReply | null): string {
   const predecessor = value?.predecessor_rollover;
@@ -20,7 +24,12 @@ function statusText(value: ContextStatusReply | null): string {
   if (rollover?.phase === 'committed') return 'Handoff complete. The successor conversation is ready.';
   if (rollover?.phase === 'failed') return `Handoff could not finish${rollover.cause ? `: ${rollover.cause}` : '.'}`;
   if (value?.native_checkpoint && (!value.checkpoint || value.native_checkpoint.observed_at > value.checkpoint.created_at)) return 'The provider confirmed native context compaction. Token occupancy refreshes with the next provider usage observation.';
-  if (value?.checkpoint) return `Checkpoint covers generation ${value.checkpoint.covered_generation} and working sequence ${value.checkpoint.covered_working_sequence}; estimated input ${value.checkpoint.estimated_tokens_before.toLocaleString()} → ${value.checkpoint.estimated_tokens_after.toLocaleString()} tokens.`;
+  if (value?.checkpoint) {
+    const cp = value.checkpoint;
+    if (cp.compatibility === 'unusable') return 'The saved checkpoint format cannot be used. An older eligible summary or retained history is needed.';
+    const legacy = cp.compatibility === 'legacy_narrative' ? 'Legacy summary: its narrative can be used when eligible. ' : '';
+    return `${legacy}Saved checkpoint covers generation ${cp.covered_generation} and working sequence ${cp.covered_working_sequence}; historical estimated input ${cp.estimated_tokens_before.toLocaleString()} → ${cp.estimated_tokens_after.toLocaleString()} tokens.`;
+  }
   if (predecessor?.phase === 'committed') return `Continued from conversation ${predecessor.predecessor.conversation_id}; the saved handoff was loaded.`;
   return 'No saved context checkpoint is recorded for this conversation.';
 }
@@ -30,16 +39,14 @@ function checkpointIdentity(value: ContextStatusReply | null): string | null {
 }
 
 export function useContextStatusPanel({ client, conversation, onSendIntent, onOpenConversation, nativeToolRefresh }: Props) {
-  const [statusSnapshot, setStatusSnapshot] = useState<{ readonly conversationID: string; readonly status: ContextStatusReply | null; readonly loaded: boolean }>();
-  const [actions, setActions] = useState<Record<string, { readonly actionNote: string; readonly pendingAction: { readonly itemID: string; readonly mode: 'handoff' | 'summarize'; readonly baseline: string | null; readonly baselineReady: boolean } | null }>>({});
+  const [actions, setActions] = useState<Record<string, ContextAction>>({});
   const [busy, setBusy] = useState(false);
   const followed = useRef(new Set<string>());
+  const opening = useRef(new Map<string, string>());
+  const alive = useRef(true);
   const conversationID = conversation?.id ?? '';
-  const currentAction = actions[conversationID] ?? { actionNote: '', pendingAction: null };
-  const statusMatches = statusSnapshot?.conversationID === conversationID;
-  const status = statusMatches ? statusSnapshot.status : null;
-  const loaded = statusMatches && statusSnapshot.loaded;
-  const { actionNote, pendingAction } = currentAction;
+  const currentAction: ContextAction = actions[conversationID] ?? { actionNote: '', pendingAction: null };
+  const { actionNote, pendingAction, navigation } = currentAction;
   const updateAction = (id: string, update: Partial<typeof currentAction>) => setActions((previous) => ({
     ...previous, [id]: { ...(previous[id] ?? { actionNote: '', pendingAction: null }), ...update },
   }));
@@ -49,26 +56,65 @@ export function useContextStatusPanel({ client, conversation, onSendIntent, onOp
     conversation_id: conversation.id,
   } : null;
 
-  useEffect(() => {
-    if (target === null) return;
-    let disposed = false;
-    // The checkpoint, rollover and context state of one conversation: read when it is shown and when the host reports
-    // activity in it (a transcript line or a journal frame), at most once a second.
-    const stop = subscribePushedRead(client, 'conversation.activity', async () => {
-      const reply = await client.readContextStatus(target);
-      if (!disposed) setStatusSnapshot({ conversationID: target.conversation_id, status: reply, loaded: true });
-    }, { scope: target.conversation_id, minGapMs: 1000 });
-    return () => { disposed = true; stop(); };
-  }, [client, target?.attachment_id, target?.attachment_revision, target?.conversation_id]);
+  const selectionKey = JSON.stringify(target);
+  const selection = useRef({ key: selectionKey, revision: 0 });
+  if (selection.current.key !== selectionKey) selection.current = { key: selectionKey, revision: selection.current.revision + 1 };
+
+  const read = useContextStatusRead(client, target);
+  const displayStatus = read.status;
+  const status = read.error ? null : displayStatus;
+  const loaded = read.loaded && !read.error;
+
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+
+  const openSuccessor = (origin: string, commandID: string, successorID: string, offerRetry = false) => {
+    const key = JSON.stringify([origin, commandID, successorID]);
+    if (opening.current.has(origin)) return;
+    opening.current.set(origin, key);
+    followed.current.add(key);
+    updateAction(origin, { navigation: { commandID, successorID, opening: true, offerRetry, cause: '' } });
+    const initiatingSelection = selection.current;
+    const mayActivate = () => alive.current && initiatingSelection.key !== 'null'
+      && selection.current === initiatingSelection;
+    void Promise.resolve().then(() => onOpenConversation(successorID, mayActivate)).then(() => {
+      if (opening.current.get(origin) === key) opening.current.delete(origin);
+      if (alive.current) updateAction(origin, { navigation: undefined });
+    }).catch((reason: unknown) => {
+      if (opening.current.get(origin) === key) opening.current.delete(origin);
+      if (!alive.current) return;
+      const cause = contextStatusCause(reason, 'The conversation could not be opened.');
+      updateAction(origin, { navigation: { commandID, successorID, opening: false, offerRetry: true, cause } });
+      void client.uiEvent({ level: 'warn', event: 'context_status.successor_open_failed', surface: 'chat',
+        conversation_id: origin, cause: 'successor_open_failed', fields: { command_id: commandID,
+          successor_conversation_id: successorID, effect: 'navigation_not_confirmed' } }).catch(() => undefined);
+    });
+  };
+
+  const openRelated = (origin: string, destination: string) => {
+    void Promise.resolve().then(() => onOpenConversation(destination)).then(() => {
+      if (!alive.current) return;
+      setActions((previous) => {
+        const action = previous[origin];
+        return action?.actionNote.startsWith('Could not open the conversation: ')
+          ? { ...previous, [origin]: { ...action, actionNote: '' } } : previous;
+      });
+    }).catch((reason: unknown) => {
+      if (!alive.current) return;
+      updateAction(origin, { actionNote: `Could not open the conversation: ${contextStatusCause(reason, 'Try again.')}` });
+      void client.uiEvent({ level: 'warn', event: 'context_status.related_open_failed', surface: 'chat',
+        conversation_id: origin, cause: 'conversation_open_failed', fields: { target_conversation_id: destination,
+          effect: 'navigation_not_confirmed' } }).catch(() => undefined);
+    });
+  };
 
   useEffect(() => {
     const rollover = status?.rollover;
-    if (rollover?.phase !== 'committed' || !rollover.successor || followed.current.has(rollover.command_id)) return;
-    followed.current.add(rollover.command_id);
-    void onOpenConversation(rollover.successor.conversation_id).catch(() => {
-      updateAction(rollover.successor!.conversation_id, { actionNote: 'Handoff completed, but the successor did not open automatically. Use Open successor to continue.' });
-    });
-  }, [onOpenConversation, status]);
+    if (rollover?.phase !== 'committed' || !rollover.successor || !conversationID) return;
+    const successorID = rollover.successor.conversation_id;
+    const key = JSON.stringify([conversationID, rollover.command_id, successorID]);
+    if (followed.current.has(key)) return;
+    openSuccessor(conversationID, rollover.command_id, successorID);
+  }, [onOpenConversation, status, conversationID, navigation?.opening]);
 
   useEffect(() => {
     if (!pendingAction || conversation === null || conversation.id !== target?.conversation_id) return;
@@ -108,28 +154,43 @@ export function useContextStatusPanel({ client, conversation, onSendIntent, onOp
     } finally { setBusy(false); }
   };
 
-  const checkpoint = status?.checkpoint;
-  const nativeCheckpoint = status?.native_checkpoint;
-  const rollover = status?.rollover;
-  const predecessorRollover = status?.predecessor_rollover;
+  const checkpoint = displayStatus?.checkpoint;
+  const nativeCheckpoint = displayStatus?.native_checkpoint;
+  const rollover = displayStatus?.rollover;
+  const predecessorRollover = displayStatus?.predecessor_rollover;
   return (
     <section className="contextStatus" aria-labelledby="usage-context-heading">
       <h3 id="usage-context-heading">Context</h3>
       <div className="contextStatus__body">
         {!conversation?.attachment ? <p role="status" className="contextStatus__notice">Open this conversation in Chat to read its context status.</p>
-            : <p role="status" className="contextStatus__notice">{loaded ? statusText(status) : 'Loading saved context status…'}</p>}
+          : <p role="status" className="contextStatus__notice">{read.error
+            ? `Could not read saved context status: ${read.error}${read.loaded ? ' The last known status below may be out of date.' : ''}`
+            : read.loaded ? statusText(displayStatus) : 'Loading saved context status…'}</p>}
+        {read.error && read.loaded && <p className="contextStatus__meta">Last known status: {statusText(displayStatus)}</p>}
+        {conversation?.attachment && read.retryOffered && <div className="contextStatus__links">
+          <button type="button" className="target-size" aria-disabled={read.reading} onClick={read.retry}>
+            {read.error ? (read.reading ? 'Retrying context status…' : 'Retry context status') : 'Refresh context status'}
+          </button>
+        </div>}
         {checkpoint && <p className="contextStatus__meta">Saved {new Date(checkpoint.created_at).toLocaleString()} · checkpoint {checkpoint.id}</p>}
         {nativeCheckpoint && <p className="contextStatus__meta">Provider confirmation {new Date(nativeCheckpoint.observed_at).toLocaleString()} · checkpoint {nativeCheckpoint.id}</p>}
         {predecessorRollover?.phase === 'committed' && <div className="contextStatus__links">
           <span>Continued from conversation {predecessorRollover.predecessor.conversation_id}; the saved handoff was loaded.</span>
-          <button type="button" className="target-size" onClick={() => void onOpenConversation(predecessorRollover.predecessor.conversation_id)}>Open predecessor</button>
+          <button type="button" className="target-size" onClick={() => openRelated(conversationID, predecessorRollover.predecessor.conversation_id)}>Open predecessor</button>
         </div>}
         {rollover && <p className="contextStatus__meta">Handoff {rollover.command_id} · {rollover.phase}</p>}
         {rollover?.phase === 'failed' && rollover.cause && <p className="contextStatus__cause">Cause: {rollover.cause}</p>}
         {rollover?.phase === 'committed' && rollover.successor && <div className="contextStatus__links">
           <span>Handoff begins in conversation {rollover.predecessor.conversation_id}.</span>
-          <button type="button" className="target-size" onClick={() => void onOpenConversation(rollover.predecessor.conversation_id)}>Open previous conversation</button>
-          <button type="button" className="target-size" onClick={() => void onOpenConversation(rollover.successor!.conversation_id)}>Open successor</button>
+          <button type="button" className="target-size" onClick={() => openRelated(conversationID, rollover.predecessor.conversation_id)}>Open previous conversation</button>
+          <button type="button" className="target-size" aria-disabled={opening.current.has(conversationID)}
+            onClick={() => openSuccessor(conversationID, rollover.command_id, rollover.successor!.conversation_id, true)}>Open successor</button>
+        </div>}
+        {navigation && <div className="contextStatus__links">
+          <p role="status" className="contextStatus__notice">{navigation.opening ? 'Opening the successor conversation…'
+            : `Handoff completed, but successor ${navigation.successorID} could not be opened: ${navigation.cause}`}</p>
+          {navigation.offerRetry && <button type="button" className="target-size" aria-disabled={navigation.opening}
+            onClick={() => openSuccessor(conversationID, navigation.commandID, navigation.successorID, true)}>Retry opening successor</button>}
         </div>}
         <div className="contextStatus__actions" aria-label="Context compaction choices">
           <button type="button" className="target-size" disabled={!conversation?.attachment || !conversation.hydrated || busy || pendingAction !== null}

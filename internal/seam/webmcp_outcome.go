@@ -16,6 +16,8 @@ const (
 	WebMCPOutcomeCancelled          WebMCPOutcome = "cancelled"
 	WebMCPOutcomeResultTooLarge     WebMCPOutcome = "result_too_large"
 	WebMCPOutcomeRefused            WebMCPOutcome = "refused"
+	WebMCPOutcomeEffectUncertain    WebMCPOutcome = "effect_uncertain"
+	WebMCPOutcomeHostError          WebMCPOutcome = "host_error"
 )
 
 // WebMCPConsentNone is the audit block's consent source for a call refused

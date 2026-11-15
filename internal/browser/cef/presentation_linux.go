@@ -16,14 +16,14 @@ import (
 // ApplyPresentation applies bounds, popup holes and visibility in one queued
 // CEF UI-thread command. Linux content is a real X11 child of the CEF Views
 // shell; zoom has already been reflected by the stage rectangle.
-func (h *Host) ApplyPresentation(handle Handle, rect Rect, holes []OcclusionRect, _ float64, visible bool) (error, error) {
+func (h *Host) applyPresentationNative(handle Handle, rect Rect, holes []OcclusionRect, _ float64, visible bool) (error, error) {
 	raw := make([]C.shim_occlusion_rect_t, len(holes))
 	for i, hole := range holes {
 		raw[i].x, raw[i].y = C.int(hole.X), C.int(hole.Y)
 		raw[i].width, raw[i].height, raw[i].radius = C.int(hole.Width), C.int(hole.Height), C.int(hole.Radius)
 	}
 	var presentationErr error
-	err := h.DoContent(func() error {
+	err := func() error {
 		state := C.shim_linux_native(C.int(handle))
 		if state == nil || state.browser == 0 {
 			return errors.New("cef: Linux content lifetime unavailable")
@@ -47,7 +47,7 @@ func (h *Host) ApplyPresentation(handle Handle, rect Rect, holes []OcclusionRect
 			presentationErr = errors.New("cef: Linux native content visibility apply failed")
 		}
 		return nil
-	})
+	}()
 	if err != nil {
 		return err, nil
 	}

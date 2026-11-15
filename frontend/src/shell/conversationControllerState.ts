@@ -6,7 +6,7 @@ import { projectConversationFrames } from './conversationFrameProjection';
 import { entryRows } from './transcriptCanonical';
 import type { ShellMessage } from './transcriptModel';
 import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
-import type { ConversationModelChoice } from '../bridge/conversationModelChoiceClient';
+import { isQualifiedModelChoice, type ConversationModelChoice } from '../bridge/conversationModelChoiceClient';
 import type { RouteModelChoice } from './routeModelChoice';
 import type { InboxItem } from '../bridge/conversationInboxClient';
 import { mergeLocalNotices } from './conversationNotices';
@@ -107,14 +107,13 @@ export function sameAttachment(a: ConversationAttachment | null, b: Conversation
     && a.attachment_revision === b.attachment_revision;
 }
 
-const globalWorkFreshnessMs = 15_000;
-
 export function withLiveOperations(item: ConversationController, observations: readonly ActiveWorkItem[],
   asOf: string | undefined, scope: string | undefined, completeness: string | undefined): ConversationController {
   const observedAt = typeof asOf === 'string' ? Date.parse(asOf) : Number.NaN;
-  const age = Date.now() - observedAt;
+  // A qualified pushed snapshot remains current until its owner invalidates it.
+  // Local edits and elapsed time are not host lifecycle evidence.
   const fresh = scope === 'host-active-work' && completeness === 'active-only'
-    && Number.isFinite(observedAt) && age >= -5_000 && age <= globalWorkFreshnessMs;
+    && Number.isFinite(observedAt);
   const liveOperations = fresh ? observations.filter((operation) => operation.conversation_id === item.id
     && operation.standing_agent_id === item.coordinate.standing_agent_id) : [];
   // A provider-route wait changes what the user must be shown, not the state.
@@ -196,7 +195,8 @@ export function mergeControllerFrames(item: ConversationController, incoming: re
 }
 
 export function hydrateController(item: ConversationController, reply: ConversationHydrationReply, refreshChoice = true): ConversationController {
-  const modelChoice: ConversationModelChoice | null = reply.model_choice ?? null;
+  const modelChoice = isQualifiedModelChoice(reply.model_choice, item.id) ? reply.model_choice : null;
+  const applyChoice = refreshChoice && modelChoice !== null && modelChoice.revision >= item.modelChoiceRevision;
   const entries = reply.transcript.messages ?? [];
   const completed = new Set(entries.map((raw) => {
     const entry = raw as unknown as Record<string, unknown>; return entry.MessageID ?? entry.message_id;
@@ -205,9 +205,10 @@ export function hydrateController(item: ConversationController, reply: Conversat
     ? { ...op, state: 'completed' as const } : op);
   const currentFrames = item.frameLog.filter((frame) => frame.conversation_sequence > reply.snapshot_sequence);
   const base: ConversationController = { ...item,
-    ...(refreshChoice && modelChoice ? observedModelChoice(item, modelChoice) : item),
-    modelChoiceInitialized: item.modelChoiceInitialized || modelChoice !== null,
-    modelChoiceProjectionInvalid: reply.model_choice != null && modelChoice === null,
+    ...(applyChoice && modelChoice ? observedModelChoice(item, modelChoice) : item),
+    modelChoiceInitialized: item.modelChoiceInitialized || applyChoice,
+    modelChoiceProjectionInvalid: applyChoice ? false : refreshChoice ? true : item.modelChoiceProjectionInvalid,
+    modelChoiceEpoch: refreshChoice && !applyChoice && !item.modelChoiceProjectionInvalid ? item.modelChoiceEpoch + 1 : item.modelChoiceEpoch,
     baseMessages: entryRows(entries, computerUseFrameScopes(reply.pending_frames)), frameLog: reply.pending_frames,
     scannedSequence: reply.snapshot_sequence,
     snapshotSequence: reply.snapshot_sequence, throughSequence: reply.snapshot_sequence,

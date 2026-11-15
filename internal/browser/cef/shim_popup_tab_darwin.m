@@ -21,13 +21,12 @@ enum { MATCH_OPENER_ORDER = 2 };
 
 typedef struct {
   int handle, opener_id, opener_handle, popup_id, disposition; /* handle 0: free */
-  unsigned long long seq;
 } pending_tab_t;
 
 static pending_tab_t g_tabs[TAB_PENDING_MAX];
-static unsigned long long g_popup_seq;
 
-unsigned long long shim_popup_seq_next(void) { return ++g_popup_seq; }
+/* Retained as a compatibility projection only; adoption never uses sequence. */
+unsigned long long shim_popup_seq_next(void) { return 0; }
 /* Mac popups that are not tabs use CEF's own window; no Gormlin frames exist. */
 unsigned long long shim_popup_frame_oldest(int opener_id) { (void)opener_id; return 0; }
 
@@ -72,26 +71,29 @@ int shim_popup_tab_prepare(int opener_handle, int opener_id, int popup_id, int d
   p->opener_handle = opener_handle;
   p->popup_id = popup_id;
   p->disposition = disposition;
-  p->seq = shim_popup_seq_next();
   shim_mac_page_receipt("popup_tab_prepared", handle, 0, 0, r->x, r->y, r->width, r->height,
                         "reserved_slot_for_tab_popup");
   return 1;
 }
 
-static pending_tab_t* oldest_pending(int opener_id) {
-  pending_tab_t* best = NULL;
+static pending_tab_t* exact_pending(int opener_id, int popup_id) {
+  if (popup_id < 0) return NULL;
   for (int i = 0; i < TAB_PENDING_MAX; i++)
     if (g_tabs[i].handle != 0 && g_tabs[i].opener_id == opener_id &&
-        (best == NULL || g_tabs[i].seq < best->seq))
-      best = &g_tabs[i];
-  return best;
+        g_tabs[i].popup_id == popup_id) return &g_tabs[i];
+  return NULL;
+}
+
+int shim_popup_tab_reserved(int opener_id, int popup_id) {
+  return exact_pending(opener_id, popup_id) != NULL;
 }
 
 /* Returns 1 when browser is a tab popup: the opener has a pending tab request.
  * It is then in the slot table and its page window follows from the view. */
 int shim_popup_tab_adopt(cef_browser_t* browser, int opener_id) {
   static unsigned short url[SHIM_POPUP_URL_CAP];
-  pending_tab_t* p = oldest_pending(opener_id);
+  int popup_id = shim_lifecycle_popup_id(browser);
+  pending_tab_t* p = exact_pending(opener_id, popup_id);
   pending_tab_t t;
   int id = browser->get_identifier(browser), n;
   if (p == NULL) return 0;
@@ -101,13 +103,14 @@ int shim_popup_tab_adopt(cef_browser_t* browser, int opener_id) {
   if (slot == NULL || slot->retiring || slot->browser != NULL) {
     goCefPopupTabFailed(t.handle, t.opener_handle, t.popup_id, TAB_UNREQUESTED_UNTRACKED,
                         (char*)"tab_slot_not_available");
-    return 1;
+    return 0; /* Keep CEF's native default window; its lifecycle entry still owns it. */
   }
   browser->base.add_ref(&browser->base); /* the slot owned ref */
   slot->browser = browser;
   slot->browser_id = id;
   shim_mac_content_t* r = slot->mac_content;
   if (r) r->browser_id = id;
+  shim_lifecycle_adopted(browser, t.handle);
   n = t.popup_id >= 0 ? shim_popup_request_take(opener_id, t.popup_id, url) : -1;
   shim_mac_page_receipt("popup_tab_adopted", t.handle, id, 0, r ? r->x : 0, r ? r->y : 0,
                         r ? r->width : 0, r ? r->height : 0, "window_follows_popup_view");

@@ -1,0 +1,6 @@
+.browser-persistence { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 6px 16px; border-top: 1px solid var(--color-shell-divider); color: var(--color-shell-control-text); font-size: .8125rem; line-height: 1.5; }
+.browser-persistence[data-state='failed'], .browser-persistence[data-state='unavailable'] { border-inline-start: 3px solid var(--color-warning-text); }
+.browser-persistence button { min-height: 44px; padding: 6px 12px; border: 1px solid currentColor; border-radius: 4px; background: var(--color-shell-stage-chrome); color: inherit; font: inherit; cursor: pointer; }
+.browser-persistence button:disabled { cursor: wait; }
+.browser-persistence button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+@media (forced-colors: active) { .browser-persistence { border-color: CanvasText; } .browser-persistence button { border-color: ButtonText; } }

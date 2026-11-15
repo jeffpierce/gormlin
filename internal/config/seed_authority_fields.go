@@ -9,15 +9,13 @@ package config
 // authority" shape to lift.
 //
 // Named split of internal/config/seed.go at the authority-field boundary, for
-// the 300-line file limit. seed.go keeps the decode table and the layering;
-// this file holds the audit that decides what belongs in that table, the file
-// schema for the keys it was missing, and their apply.
+// the 300-line file limit. seed_file_fields.go owns the shared name/target
+// registry; this file holds the audit, authority-field schema, and apply.
 //
 // THE DEFECT THIS CLOSES, exactly as it was reproduced on 2026-09-22: a `gormlin.json`
 // merely NAMING `palace_tool_face` failed the ENTIRE boot with
-// `stage=config-seed`, `error="palace_tool_face: unknown field"`, because
-// seed.go's UnmarshalJSON default branch returns a FieldError for any key it does
-// not name and readFileConfig propagates it. The field was real, seeded correctly
+// `stage=config-seed`, `error="palace_tool_face: unknown field"`, because the
+// file decoder rejected a name the authority did not list. The field was real, seeded correctly
 // by Defaults(), and live-editable through the authority — there was simply no
 // boot-file door into it.
 //
@@ -77,70 +75,25 @@ import (
 // the ruled default. An explicit `[]` for palace_tool_faces is "no faces", which
 // is why it too is a pointer.
 type authorityFileFields struct {
-	DefaultPermissionTier       *seam.PermissionTier            `json:"default_permission_tier"`
-	ConversationPermissionTiers *map[string]seam.PermissionTier `json:"conversation_permission_tiers"`
-	ContextCompaction           *seam.ContextCompactionSettings `json:"context_compaction"`
-	PalaceToolFaces             *[]seam.FaceConfig              `json:"palace_tool_faces"`
-	PalaceToolFace              *seam.FaceConfig                `json:"palace_tool_face"`
-	PalaceSimilarity            *seam.PalaceSimilarityPolicy    `json:"palace_similarity"`
-	PalaceProfiles              *[]seam.PalaceProfile           `json:"palace_profiles"`
-	RequestLimits               *[]seam.RequestLimitRule        `json:"request_limits"`
-	TimeLimits                  *[]seam.TimeLimitRule           `json:"time_limits"`
-	MoneyLimits                 *[]seam.MoneyLimitRule          `json:"money_limits"`
-	ProviderOrigin              *string                         `json:"provider_origin"`
-	Providers                   *ProviderState                  `json:"providers"`
-	StandingAgentRevisions      *map[string]uint64              `json:"standing_agent_revisions"`
-	MCPServers                  *[]seam.MCPServerConfig         `json:"mcp_servers"`
-	BillingSources              *[]seam.BillingSourceConfig     `json:"billing_sources"`
-	ReviewCoAuthorLines         *[]string                       `json:"review_co_author_lines"`
-	ComputerUseHolders          *[]string                       `json:"computer_use_holders"`
-	PagePermissions             *[]seam.PagePermissionRule      `json:"page_permissions"`
-}
-
-// authorityFileTarget is seed.go's decode table for these keys. It returns the
-// address to unmarshal into and whether the name is one of ours, in the three
-// spellings seed.go accepts for every other key (snake, camel, Go field name), so
-// a hand-authored file may use whichever casing the rest of the file uses.
-func (f *authorityFileFields) authorityFileTarget(name string) (any, bool) {
-	switch name {
-	case "default_permission_tier", "defaultPermissionTier", "DefaultPermissionTier":
-		return &f.DefaultPermissionTier, true
-	case "conversation_permission_tiers", "conversationPermissionTiers", "ConversationPermissionTiers":
-		return &f.ConversationPermissionTiers, true
-	case "context_compaction", "contextCompaction", "ContextCompaction":
-		return &f.ContextCompaction, true
-	case "palace_tool_faces", "palaceToolFaces", "PalaceToolFaces":
-		return &f.PalaceToolFaces, true
-	case "palace_tool_face", "palaceToolFace", "PalaceToolFace":
-		return &f.PalaceToolFace, true
-	case "palace_similarity", "palaceSimilarity", "PalaceSimilarity":
-		return &f.PalaceSimilarity, true
-	case "palace_profiles", "palaceProfiles", "PalaceProfiles":
-		return &f.PalaceProfiles, true
-	case "request_limits", "requestLimits", "RequestLimits":
-		return &f.RequestLimits, true
-	case "time_limits", "timeLimits", "TimeLimits":
-		return &f.TimeLimits, true
-	case "money_limits", "moneyLimits", "MoneyLimits":
-		return &f.MoneyLimits, true
-	case "provider_origin", "providerOrigin", "ProviderOrigin":
-		return &f.ProviderOrigin, true
-	case "providers", "Providers":
-		return &f.Providers, true
-	case "standing_agent_revisions", "standingAgentRevisions", "StandingAgentRevisions":
-		return &f.StandingAgentRevisions, true
-	case "mcp_servers", "mcpServers", "MCPServers":
-		return &f.MCPServers, true
-	case "billing_sources", "billingSources", "BillingSources":
-		return &f.BillingSources, true
-	case "review_co_author_lines", "reviewCoAuthorLines", "ReviewCoAuthorLines":
-		return &f.ReviewCoAuthorLines, true
-	case "computer_use_holders", "computerUseHolders", "ComputerUseHolders":
-		return &f.ComputerUseHolders, true
-	case "page_permissions", "pagePermissions", "PagePermissions":
-		return &f.PagePermissions, true
-	}
-	return nil, false
+	DefaultPermissionTier        *seam.PermissionTier            `json:"default_permission_tier"`
+	ConversationPermissionTiers  *map[string]seam.PermissionTier `json:"conversation_permission_tiers"`
+	StandingAgentPermissionTiers *map[string]seam.PermissionTier `json:"standing_agent_permission_tiers"`
+	ContextCompaction            *seam.ContextCompactionSettings `json:"context_compaction"`
+	PalaceToolFaces              *[]seam.FaceConfig              `json:"palace_tool_faces"`
+	PalaceToolFace               *seam.FaceConfig                `json:"palace_tool_face"`
+	PalaceSimilarity             *seam.PalaceSimilarityPolicy    `json:"palace_similarity"`
+	PalaceProfiles               *[]seam.PalaceProfile           `json:"palace_profiles"`
+	RequestLimits                *[]seam.RequestLimitRule        `json:"request_limits"`
+	TimeLimits                   *[]seam.TimeLimitRule           `json:"time_limits"`
+	MoneyLimits                  *[]seam.MoneyLimitRule          `json:"money_limits"`
+	ProviderOrigin               *string                         `json:"provider_origin"`
+	Providers                    *ProviderState                  `json:"providers"`
+	StandingAgentRevisions       *map[string]uint64              `json:"standing_agent_revisions"`
+	MCPServers                   *[]seam.MCPServerConfig         `json:"mcp_servers"`
+	BillingSources               *[]seam.BillingSourceConfig     `json:"billing_sources"`
+	ReviewCoAuthorLines          *[]string                       `json:"review_co_author_lines"`
+	ComputerUseHolders           *[]string                       `json:"computer_use_holders"`
+	PagePermissions              *[]seam.PagePermissionRule      `json:"page_permissions"`
 }
 
 // applyAuthorityFileFields is the file layer for these keys. Each assignment
@@ -152,6 +105,9 @@ func (f *authorityFileFields) authorityFileTarget(name string) (any, bool) {
 // names BOTH is resolved by applyBootstrapFileInput before this runs (the legacy
 // key is skipped as superseded), so the switch below never sees both.
 func applyAuthorityFileFields(cfg *Config, from map[string]string, file authorityFileFields) error {
+	if err := applyStandingAgentTierFile(cfg, from, file.StandingAgentPermissionTiers); err != nil {
+		return err
+	}
 	if err := applyPermissionTierFileFields(cfg, from, file.DefaultPermissionTier, file.ConversationPermissionTiers); err != nil {
 		return err
 	}
@@ -193,6 +149,7 @@ func applyAuthorityFileFields(cfg *Config, from map[string]string, file authorit
 		if cfg.PalaceProfiles == nil {
 			cfg.PalaceProfiles = DefaultPalaceProfiles()
 		}
+		cfg.palaceProfilesLegacyDigest = ""
 		from["PalaceProfiles"] = "file"
 	}
 	if servers := file.MCPServers; servers != nil {

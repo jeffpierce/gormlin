@@ -35,6 +35,22 @@ func (b *browserWiring) closePromptRaised(id uint64, handle cef.Handle, tabID st
 	}
 	b.mu.Lock()
 	req := b.tabCloses[handle]
+	if req != nil && req.terminal {
+		req = nil
+	}
+	if tab := b.tabs[handle]; tab != nil {
+		intent := tab.homePrompt
+		if intent == nil {
+			intent = tab.homeSettlement
+		}
+		if intent == nil {
+			intent = tab.homeIntent
+		}
+		if intent != nil && !intent.declined {
+			intent.promptID = id
+			tab.homePrompt = intent
+		}
+	}
 	closeID := seam.OpaqueID("")
 	if req != nil {
 		closeID = req.closeID
@@ -64,7 +80,13 @@ func (b *browserWiring) closePromptAnswered(d pendingJSDialog, accept bool, sour
 		return
 	}
 	if !accept {
-		b.tabCloseDeclined(d.handle, source)
+		if b.declineFinalHome(d.handle, d.dialogID) {
+			b.postState()
+			b.saveLibrary()
+		}
+		// Native CloseTicket owns the exact browser/attempt Stay settlement.
+	} else {
+		b.releaseFinalHomePrompt(d.handle, d.dialogID)
 	}
 	b.presentNextClosePrompt("previous_prompt_answered")
 }
@@ -79,7 +101,8 @@ func (b *browserWiring) presentNextClosePrompt(why string) {
 	for i := range b.pageAccess.dialogs {
 		d := &b.pageAccess.dialogs[i]
 		activeHasDialog = activeHasDialog || d.dialog.TabID == b.activeTabID
-		if next == nil && closePrompt(d.dialog) && (b.tabCloses[d.handle] != nil || quitting) {
+		pending := b.tabCloses[d.handle] != nil && !b.tabCloses[d.handle].terminal
+		if next == nil && closePrompt(d.dialog) && (pending || quitting) {
 			next = d
 		}
 	}
@@ -91,16 +114,20 @@ func (b *browserWiring) presentNextClosePrompt(why string) {
 	if activeHasDialog || next == nil {
 		return
 	}
-	go func() {
+	b.startBrowserSettlement(func() {
 		if b.showClosePromptTab(chosen.dialog.TabID, chosen.dialogID, why) {
 			b.focusShellForDialog(chosen.dialogID, chosen.handle, true)
 		}
-	}()
+	})
 }
 
 func (b *browserWiring) showClosePromptTab(tabID string, dialogID uint64, why string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), closePromptSwitchTimeout)
 	defer cancel()
+	ctx, guardErr := b.closePromptPresentationContext(ctx, tabID, dialogID)
+	if guardErr != nil {
+		return false
+	}
 	err := b.switchTab(ctx, tabID)
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "dialog_id", dialogID, "tab_id", tabID, "why", why}
 	if err != nil {
@@ -130,51 +157,36 @@ func (b *browserWiring) watchQuitCancelled(ctx context.Context, host *cef.Host) 
 // pages are answered Stay, as Chrome keeps every tab when a quit is cancelled.
 func (b *browserWiring) reconcileQuitCancelled(host *cef.Host) {
 	b.mu.Lock()
-	handles := append([]cef.Handle(nil), b.tabOrder...)
+	keys := make([]cef.BrowserKey, 0, len(b.tabOrder))
+	for _, handle := range b.tabOrder {
+		if tab := b.tabs[handle]; tab != nil {
+			keys = append(keys, tab.Key)
+		}
+	}
 	b.mu.Unlock()
 	closed, last := 0, cef.Handle(0)
-	for _, handle := range handles {
-		if !host.HandleClosed(handle) {
+	for _, key := range keys {
+		if !key.Valid() || !host.BrowserClosed(key) {
 			continue
 		}
+		handle := key.Handle()
 		b.presentationMu.Lock()
-		reconciled, _ := b.reconcileClosedTabLocked(handle, "quit_cancelled")
+		reconciled, _ := b.reconcileClosedTabExactLocked(handle, key, "quit_cancelled")
 		b.presentationMu.Unlock()
 		if reconciled {
 			closed, last = closed+1, handle
 		}
-		b.settleTabClose(handle, "quit_cancelled", reconciled, nil)
+		b.settleTabCloseKey(key, "quit_cancelled", reconciled, nil)
 	}
-	dismissed := b.dismissQuitPrompts()
 	b.mu.Lock()
 	remaining := len(b.tabOrder)
 	b.mu.Unlock()
 	b.log.Info("browser quit cancelled", "module", string(seam.ModuleBrowser), "receipt", true,
-		"tabs_closed_during_quit", closed, "quit_prompts_answered_stay", dismissed, "remaining_tabs", remaining,
+		"tabs_closed_during_quit", closed, "quit_prompt_policy", "native_matching_attempt_only", "remaining_tabs", remaining,
 		"effect", "window_stays_open")
 	b.postState()
 	b.saveLibrary()
 	if closed > 0 {
 		b.restoreFinalTabIfNone(last, "quit_cancelled")
 	}
-}
-
-// dismissQuitPrompts answers Stay on close prompts the cancelled quit raised:
-// those of tabs whose own close nobody requested.
-func (b *browserWiring) dismissQuitPrompts() int {
-	b.mu.Lock()
-	var ids []string
-	for _, d := range b.pageAccess.dialogs {
-		if closePrompt(d.dialog) && b.tabCloses[d.handle] == nil {
-			ids = append(ids, d.dialog.ID)
-		}
-	}
-	b.mu.Unlock()
-	answered := 0
-	for _, id := range ids {
-		if _, _, err := b.answerJSDialog(id, false, "", "quit_cancelled"); err == nil {
-			answered++
-		}
-	}
-	return answered
 }

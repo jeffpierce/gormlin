@@ -31,8 +31,8 @@ type PolicyParkCheckpoint struct {
 	State            json.RawMessage `json:"state"`
 	// BeforeProviderRequest is true when no provider request of this operation
 	// was ever sent: nothing was streamed, no response part exists and no
-	// earlier attempt dispatched. Only such a hold can be resumed by a later
-	// process, from its admission line.
+	// earlier attempt dispatched. This is evidence, not authorization to resume
+	// the hold after process restart.
 	BeforeProviderRequest bool `json:"before_provider_request"`
 }
 

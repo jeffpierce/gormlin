@@ -40,18 +40,37 @@ func ApplyContextBudget(m seam.ContextWindowMeasurement, snapshot seam.ContextBu
 	if m.WindowTokens != nil && m.WindowSource != "" && !ProviderReported(m.WindowSource) {
 		// A configured or default window came from the measured request's
 		// settings; the settings in force now decide it instead.
-		input := WindowInput{MissingReason: m.WindowSourceReason, Configured: snapshot.RequestSettings.ContextWindowTokens}
+		input := WindowInput{MissingReason: m.WindowSourceReason, Configured: snapshot.RequestSettings.ContextWindowTokens,
+			FullInputWindow: snapshot.RequestSettings.FullInputWindow}
+		if m.WindowSource == seam.ContextWindowSourcePlannedRequest {
+			input.Provider, input.ProviderSource = *m.WindowTokens, seam.ContextWindowSourcePlannedRequest
+			if m.WindowEvidence != nil && m.WindowEvidence.PlannedTokens != nil && *m.WindowEvidence.PlannedTokens > 0 {
+				input.Provider = *m.WindowEvidence.PlannedTokens
+			}
+		}
 		if m.WindowSource == seam.ContextWindowSourceConfigured && m.WindowModelLimitTokens != nil {
 			input.Provider = *m.WindowModelLimitTokens
 			input.ProviderSource = seam.ContextWindowSourceRouteInventory
 		}
-		ResolveWindow(input).Apply(&m)
+		resolved := ResolveWindow(input)
+		if input.ProviderSource == seam.ContextWindowSourceRouteInventory && m.WindowPriceTierTokens != nil {
+			// The exact model's price line was retained when the operator bound
+			// was chosen. This DTO deliberately carries no route for a new lookup.
+			resolved.ModelLimit, resolved.PriceTier = input.Provider, *m.WindowPriceTierTokens
+			resolved.Vendor = m.WindowSourceVendor
+		}
+		if m.WindowSource == seam.ContextWindowSourcePlannedRequest && m.WindowModelLimitTokens != nil {
+			resolved.ModelLimit = *m.WindowModelLimitTokens
+		}
+		resolved.Apply(&m)
 	}
 	// A price-line cap follows the full-window answer in force too: the
 	// conversation's choice, else the account's switch.
 	m.WindowChoice = snapshot.RequestSettings.WindowChoice
 	m.WindowFullSource = snapshot.RequestSettings.FullInputWindowSource
-	ReapplyPriceTier(&m, snapshot.RequestSettings.FullInputWindow)
+	if m.WindowSource != seam.ContextWindowSourceConfigured {
+		ReapplyPriceTier(&m, snapshot.RequestSettings.FullInputWindow)
+	}
 	if m.WindowTokens == nil || *m.WindowTokens <= 0 {
 		// A window always resolves now; an unmeasured reading lacks usage.
 		m.BudgetReason = "provider_window_unavailable"

@@ -8,12 +8,14 @@ import (
 	"github.com/jeffpierce/gormlin/internal/diaghost"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/singleinstance"
 	"github.com/jeffpierce/gormlin/internal/usage"
 )
 
 // windowDeps holds boot-owned dependencies and the deferred configuration
 // admission callback. runWindow calls it only after provider bootstrap.
 type windowDeps struct {
+	instance        *singleinstance.Holder
 	configAuthority *config.Authority
 	startConfig     func() error
 	diagnostics     *diaghost.Service

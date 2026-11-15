@@ -130,8 +130,6 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	}
 	*adjustments = encoded
 
-	logRequestDispatch(log, req, body, encoded)
-
 	// The transport applies the credential while building its HTTP request.
 	// If that fails, BeforeEffect is never reached and no provider request can
 	// have been sent. Preserve that fact for the host's terminal classifier.
@@ -150,8 +148,8 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		}
 		return nil
 	}
-	sent := a.sendWithRecovery(ctx, log, req, cred, body, beforeEffect)
-	*adjustments = append(*adjustments, recoveryAdjustments(body, sent.applied)...)
+	sent := a.sendWithRecovery(ctx, log, req, cred, body, encoded, beforeEffect)
+	*adjustments = append(*adjustments, recoveryAdjustments(body, sent.wire, sent.applied)...)
 	if sent.err != nil {
 		return a.sendFailed(ctx, log, sent, effectBoundaryReached)
 	}

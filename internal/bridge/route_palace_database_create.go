@@ -41,7 +41,7 @@ func (r *Router) routePalaceDatabaseCreate(env Envelope, deps Deps, log *slog.Lo
 		r.replyErrorCause(env, seam.CodeRouteUnavailable, "Palace database creation is unavailable.", seam.RefusalCapabilityNotWired, log)
 		return
 	}
-	ok, rejection := deps.Lanes.Submit(seam.LaneCommand, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneCommand, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		var request seam.PalaceDatabaseCreate

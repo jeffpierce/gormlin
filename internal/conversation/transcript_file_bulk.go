@@ -20,6 +20,8 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	finishMutation := beginTranscriptMutation(f)
+	defer finishMutation()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	state, path, transcriptID, err := f.state(conversationID)
@@ -49,6 +51,9 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 			return nil, fmt.Errorf("copied transcript message %s: %w", message.MessageID, err)
 		}
 		if prior, exists := state.byID[line.EntryID]; exists {
+			if !sameTranscriptLine(prior, line) {
+				return nil, fmt.Errorf("copied transcript entry %s conflicts with retained history", line.EntryID)
+			}
 			refs[i] = transcriptRef(prior)
 			continue
 		}
@@ -56,8 +61,12 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 		if err != nil {
 			return nil, fmt.Errorf("encode copied transcript entry: %w", err)
 		}
+		var retained transcriptFileLine
+		if err := json.Unmarshal(data, &retained); err != nil {
+			return nil, err
+		}
 		body = append(append(body, data...), '\n')
-		pending = append(pending, line)
+		pending = append(pending, retained)
 		pendingIndex = append(pendingIndex, i)
 	}
 	if len(pending) == 0 {
@@ -77,7 +86,7 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 		err = closeErr
 	}
 	if err != nil {
-		delete(f.open, conversationID)
+		f.markTranscriptUncertain(conversationID)
 		return nil, fmt.Errorf("append copied conversation history: %w", err)
 	}
 	for n, line := range pending {

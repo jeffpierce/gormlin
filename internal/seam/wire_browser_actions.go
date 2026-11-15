@@ -5,6 +5,9 @@ package seam
 type BrowserControlAction string
 
 const (
+	BrowserActionRetrySessionSave        BrowserControlAction = "retry_session_save"
+	BrowserActionRetrySecureCookieSave   BrowserControlAction = "retry_secure_cookie_save"
+	BrowserActionRetryClose              BrowserControlAction = "retry_close"
 	BrowserActionNavigate                BrowserControlAction = "navigate"
 	BrowserActionHome                    BrowserControlAction = "home"
 	BrowserActionBack                    BrowserControlAction = "back"
@@ -47,6 +50,7 @@ const (
 	BrowserActionPagePermissionAlways    BrowserControlAction = "page_permission_always"
 	BrowserActionPagePermissionBlock     BrowserControlAction = "page_permission_block"
 	BrowserActionPagePermissionDismiss   BrowserControlAction = "page_permission_dismiss"
+	BrowserActionPagePermissionReconcile BrowserControlAction = "page_permission_reconcile"
 	BrowserActionPagePermissionForget    BrowserControlAction = "page_permission_forget"
 	BrowserActionOpenLocationSettings    BrowserControlAction = "open_location_settings"
 	BrowserActionJSDialogAccept          BrowserControlAction = "js_dialog_accept"

@@ -104,14 +104,15 @@ var found=null;
 for(var i=0;i<el.options.length;i++){var o=el.options[i];
  if((a[2]===''||eq(o.value,a[2]))&&(a[1]===''||eq(o.text,a[1]))){found=o;break;}}
 if(!found)return JSON.stringify({matched:false,warning:'none of the '+el.options.length+' options matched ('+a[3]+')'});
-if(found.disabled)return JSON.stringify({error:'the matching option is disabled'});
-var set=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set;
-set.call(el,found.value);
+if(found.disabled||(found.parentElement&&found.parentElement.tagName==='OPTGROUP'&&found.parentElement.disabled))return JSON.stringify({error:'the matching option is disabled'});
+var index=Array.prototype.indexOf.call(el.options,found);
+var set=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'selectedIndex').set;
+set.call(el,index);
 el.dispatchEvent(new Event('input',{bubbles:true}));
 el.dispatchEvent(new Event('change',{bubbles:true}));
-var ok=el.value===found.value;
+var ok=el.isConnected&&el.options[el.selectedIndex]===found&&found.selected;
 return JSON.stringify({matched:true,matched_text:found.text.slice(0,200),matched_value:found.value.slice(0,200),verified:ok,display_value:String(el.value).slice(0,200),
- warning:ok?'':'the select value did not read back as the matched option'});
+ warning:ok?'':'the requested option was not still selected after change handlers completed'});
 })(`+string(args)+`)`)
 	if err != nil {
 		return OptionSelection{}, wrapNativeError(err)

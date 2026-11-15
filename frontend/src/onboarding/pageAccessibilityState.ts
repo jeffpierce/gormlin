@@ -30,7 +30,7 @@ export class PageAccessibilityOwner {
   private listener?: (state: PageAccessibilityState) => void;
   constructor(private readonly client: Pick<RequestPolicyClient, 'readConfig' | 'applyConfig'>, private readonly report: (event: UIEventInput) => void, private readonly mint = () => crypto.randomUUID()) {}
   snapshot(): PageAccessibilityState { return { loaded: Boolean(this.current), version: this.version, preference: this.current?.preference, revision: this.current?.revision, persisting: Boolean(this.pending), error: this.error }; }
-  start(listener: (state: PageAccessibilityState) => void): void { this.alive = true; this.epoch += 1; this.listener = listener; this.publish(); void this.run(); }
+  start(listener: (state: PageAccessibilityState) => void): void { this.alive = true; this.epoch += 1; this.working = false; this.rerun = false; this.listener = listener; this.publish(); void this.run(); }
   stop(): void { this.alive = false; this.epoch += 1; this.listener = undefined; }
   setReady(ready: boolean): void { this.ready = ready; if (ready) void this.run(); }
   /** The operator's Retry: read again, and resend a pending choice with its same command id (or rebase it after a stale refusal). */
@@ -84,6 +84,7 @@ export class PageAccessibilityOwner {
         this.failed(stage, cause);
       }
     } finally {
+      if (epoch !== this.epoch) return;
       this.working = false; this.override = false;
       if (this.rerun) { this.rerun = false; void this.run(); }
     }
@@ -94,7 +95,7 @@ export class PageAccessibilityOwner {
       this.report({ level: 'info', event: 'onboarding.accessibility_saved', surface: 'onboarding', operation_id: pending.command, fields: { revision: receipt.resulting_revision, preference: pending.choice } });
       this.pending = undefined; this.error = '';
       if (this.queued && this.queued !== pending.choice) this.pending = { choice: this.queued, command: this.mint(), revision: this.current.revision, baseline: pending.choice };
-      this.queued = undefined; this.publish(); return;
+      this.queued = undefined; this.rerun = this.pending !== undefined; this.publish(); return;
     }
     if (receipt.outcome === 'rejected') pending.rejected = true;
     if (receipt.outcome === 'rejected' && receipt.error_code === 'ERR-CONFIG-STALE' && !pending.rebased) { this.rerun = true; return; }

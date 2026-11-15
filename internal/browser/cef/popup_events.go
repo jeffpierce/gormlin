@@ -40,6 +40,10 @@ type PopupInfo struct {
 	// OpenerHandle and MatchedBy describe a tab adoption (EventPopupTabAdopted).
 	OpenerHandle Handle
 	MatchedBy    string
+	// Context and Generation are captured from the adopted native owner before
+	// publication. Empty Context means isolation could not be established.
+	Context    BrowserContext
+	Generation SecureGeneration
 	// URLSource names where popup_opened's URL came from.
 	URLSource string
 	TrackedAt int // refused: popups already tracked at the cap

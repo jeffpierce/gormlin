@@ -24,12 +24,20 @@ const goalChildJobTimeout = 30 * time.Second
 // observer was composed (a restart interrupts them before goals compose), then
 // recovers unbound continuations.
 func composeGoalChildJobs(lifetime context.Context, jobs *jobcontrol.Authority, store *conversation.Store, goals *goalruntime.Runtime,
-	selectRoute goalruntime.GoalContinuationSelection, principal, standing seam.OpaqueID, log *slog.Logger) func(context.Context) error {
+	selectRoute goalruntime.GoalContinuationSelection, principal, standing seam.OpaqueID, log *slog.Logger) (func(context.Context) error, func(context.Context) error, <-chan struct{}) {
+	retryNeeded := make(chan struct{}, 1)
 	recoverContinuations := func(ctx context.Context) error {
 		return goals.RecoverUnboundContinuations(ctx, lifetime, store, principal, standing, selectRoute)
 	}
+	var read goalruntime.ChildJobReader
+	retryChildWakes := func(ctx context.Context) error {
+		if read == nil {
+			return goals.RetryChildJobWakes(ctx, lifetime, store, selectRoute)
+		}
+		return goals.ReconcileChildJobs(ctx, lifetime, store, read, selectRoute)
+	}
 	if jobs == nil {
-		return recoverContinuations
+		return recoverContinuations, retryChildWakes, retryNeeded
 	}
 	jobs.SetAdmissionLink(goalChildJobLink(goals))
 	observeEnd := func(job seam.JobRecord) {
@@ -38,11 +46,15 @@ func composeGoalChildJobs(lifetime context.Context, jobs *jobcontrol.Authority, 
 		if err := goals.ObserveChildJobTerminal(ctx, lifetime, store, job, selectRoute); err != nil && lifetime.Err() == nil {
 			log.Warn("goal child job terminal observation failed", "effect", "goal_not_advanced_by_that_job_result", "module", "goals", "job_id", job.JobID,
 				"job_attempt_id", job.JobAttemptID, "outcome", job.Outcome, "cause", err.Error())
+			select {
+			case retryNeeded <- struct{}{}:
+			default:
+			}
 		}
 	}
 	jobs.SetTerminalObserver(observeEnd)
 	goals.SetCommandJobTagging(commandJobLookup(jobs), observeEnd)
-	read := func(ctx context.Context, target seam.JobTarget) (seam.JobRecord, bool, error) {
+	read = func(ctx context.Context, target seam.JobTarget) (seam.JobRecord, bool, error) {
 		record, err := jobs.Store.Get(ctx, target)
 		var coded interface{ JobErrorCode() seam.Code }
 		if errors.As(err, &coded) && coded.JobErrorCode() == seam.CodeJobMissing {
@@ -55,7 +67,7 @@ func composeGoalChildJobs(lifetime context.Context, jobs *jobcontrol.Authority, 
 			log.Warn("goal child job reconciliation incomplete", "module", "goals", "cause", err.Error())
 		}
 		return recoverContinuations(ctx)
-	}
+	}, retryChildWakes, retryNeeded
 }
 
 // goalChildJobLink links a background job by spawn_agent's rule: only a tool

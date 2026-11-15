@@ -30,19 +30,22 @@ type headlessSurface struct {
 	operation seam.OpaqueID
 	targetID  string
 
+	navMu        sync.Mutex // serializes optimistic loading and refusal rollback
 	mu           sync.Mutex
 	loading      bool
+	navigation   uint64
 	revision     uint64 // every observed native event
 	document     uint64 // completed main-frame loads
 	httpStatus   int
 	lastEvent    string
 	rendererGone *int // termination status once the renderer died
 	changed      chan struct{}
+	retired      chan struct{} // actual event-pump return, not browser close request
 }
 
 func newHeadlessSurface(session *cef.AgentSession, operation seam.OpaqueID, log *slog.Logger) *headlessSurface {
 	s := &headlessSurface{session: session, log: log, operation: operation, loading: true,
-		targetID: fmt.Sprintf("headless:%d", session.Handle()), changed: make(chan struct{})}
+		targetID: fmt.Sprintf("headless:%d", session.Handle()), changed: make(chan struct{}), retired: make(chan struct{})}
 	go s.pump()
 	return s
 }
@@ -51,6 +54,7 @@ func newHeadlessSurface(session *cef.AgentSession, operation seam.OpaqueID, log 
 // navigation receipt and the liveness check read. It ends when the browser is
 // destroyed.
 func (s *headlessSurface) pump() {
+	defer close(s.retired)
 	for ev := range s.session.Events() {
 		s.mu.Lock()
 		s.revision++
@@ -107,29 +111,41 @@ func (s *headlessSurface) observation() seam.BrowserObservation {
 }
 
 func (s *headlessSurface) Navigate(ctx context.Context, url string) error {
-	s.markLoading()
-	return s.session.Navigate(ctx, url)
+	return s.dispatchLoading(func() error { return s.session.Navigate(ctx, url) })
 }
 
 func (s *headlessSurface) Back(ctx context.Context) error {
-	s.markLoading()
-	return s.session.Back(ctx)
+	return s.dispatchLoading(func() error { return s.session.Back(ctx) })
 }
 
 func (s *headlessSurface) Forward(ctx context.Context) error {
-	s.markLoading()
-	return s.session.Forward(ctx)
+	return s.dispatchLoading(func() error { return s.session.Forward(ctx) })
 }
 
 func (s *headlessSurface) Reload(ctx context.Context) error {
-	s.markLoading()
-	return s.session.Reload(ctx)
+	return s.dispatchLoading(func() error { return s.session.Reload(ctx) })
 }
 
-func (s *headlessSurface) markLoading() {
+func (s *headlessSurface) dispatchLoading(dispatch func() error) error {
+	s.navMu.Lock()
+	defer s.navMu.Unlock()
 	s.mu.Lock()
+	prior, revision := s.loading, s.revision
+	s.navigation++
+	command := s.navigation
 	s.loading = true
 	s.mu.Unlock()
+	err := dispatch()
+	if err != nil {
+		s.mu.Lock()
+		if s.navigation == command && s.revision == revision {
+			s.loading = prior
+			close(s.changed)
+			s.changed = make(chan struct{})
+		}
+		s.mu.Unlock()
+	}
+	return err
 }
 
 func (s *headlessSurface) MouseMove(ctx context.Context, x, y float64) error {

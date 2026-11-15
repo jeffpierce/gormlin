@@ -42,6 +42,9 @@ func resolveConversationResult(ctx context.Context, producer *WorkProducer, evid
 	// OriginalOperationID preserves lineage to the one immutable work invocation.
 	out.OriginalOperationID = first.OperationID
 	out.Outcome, out.Response, out.Error = result.Outcome, result.Response, result.Error
+	if err = setChildFinalReport(out, result); err != nil {
+		return err
+	}
 	out.SourceObservedAt = result.CreatedAt
 	if out.SourceObservedAt.IsZero() || !validChildOutcome(out.Outcome) {
 		return admissionProtocol("child_conversation_outcome", "The supplemental child result outcome is incomplete.")

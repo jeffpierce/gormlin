@@ -32,7 +32,8 @@ func reviewHoldKind(r *runDoc, t *taskDoc) string {
 	if t.Spec.Reviews != "" && t.Reason == "review_no_verdict" {
 		return holdKindNoVerdict
 	}
-	if strings.HasPrefix(t.Reason, "review_rejected") && reviewerOf(r, t) != nil {
+	cause, _, _ := strings.Cut(t.Reason, ":")
+	if (strings.HasPrefix(cause, "review_rejected") || cause == causeNoHigherMember) && reviewerOf(r, t) != nil {
 		return holdKindRejected
 	}
 	return ""
@@ -55,8 +56,8 @@ func attemptsText(n int) string {
 	return fmt.Sprintf("%d attempts", n)
 }
 
-// reviewHold builds the host's record of a review hold for the snapshot.
-func (s *Store) reviewHold(ctx context.Context, r *runDoc, t *taskDoc) *seam.DAGReviewHold {
+// reviewHoldDescription reads only run state and never calls an external pool.
+func reviewHoldDescription(r *runDoc, t *taskDoc) *seam.DAGReviewHold {
 	kind := reviewHoldKind(r, t)
 	if kind == "" {
 		return nil
@@ -65,16 +66,31 @@ func (s *Store) reviewHold(ctx context.Context, r *runDoc, t *taskDoc) *seam.DAG
 	if kind == holdKindNoVerdict {
 		h.Cause = "review_no_verdict"
 		h.Summary = fmt.Sprintf("Held: reviewer finished without a verdict (%s)", attemptsText(h.Attempts))
-		h.RetryChoices = append(h.RetryChoices, seam.DAGRetryChoice{ID: "rerun", Label: "Run the reviewer again"})
 	} else {
 		h.Cause, _, _ = strings.Cut(t.Reason, ":")
 		if v := latestVerdict(reviewerOf(r, t)); v != nil {
 			h.FirstReason = cutText(strings.TrimSpace(firstLine(v.Reasons)), 200)
 		}
 		h.Summary = fmt.Sprintf("Held: reviewer rejected (%s)", attemptsText(h.Attempts))
+		if h.Cause == causeNoHigherMember {
+			h.Summary += "; the pool has no higher-level member"
+		}
 		if h.FirstReason != "" {
 			h.Summary += " · " + h.FirstReason
 		}
+	}
+	return h
+}
+
+// reviewHold builds the host's record of a review hold for the snapshot.
+func (s *Store) reviewHold(ctx context.Context, r *runDoc, t *taskDoc) *seam.DAGReviewHold {
+	h := reviewHoldDescription(r, t)
+	if h == nil {
+		return nil
+	}
+	if h.Kind == holdKindNoVerdict {
+		h.RetryChoices = append(h.RetryChoices, seam.DAGRetryChoice{ID: "rerun", Label: "Run the reviewer again"})
+	} else {
 		h.RetryChoices = s.retryChoices(ctx, t)
 	}
 	if len(h.RetryChoices) > 0 {

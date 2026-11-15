@@ -139,7 +139,7 @@ export interface ReviewRecovery {
   readonly observed_head?: string;
 }
 
-export type ReviewRecoveryState = 'unresolved' | 'not_applied' | 'landed' | 'partially_landed' | 'index_repair_available' | 'reverted' | 'partially_reverted' | 'revert_repair_available';
+export type ReviewRecoveryState = 'unresolved' | 'not_applied' | 'landed' | 'merge_available' | 'partially_landed' | 'index_repair_available' | 'reverted' | 'partially_reverted' | 'revert_repair_available';
 
 export interface ReviewReply {
   readonly recovery?: ReviewRecovery;
@@ -195,6 +195,12 @@ export interface RunArtifactAction {
 
 export type RunArtifactActionKind = 'open' | 'diff';
 
+export interface RunArtifactAgentAttribution {
+  readonly standing_agent_id: string;
+  readonly display_name?: string;
+  readonly sources: readonly RunArtifactSourceRef[];
+}
+
 export interface RunArtifactFile {
   readonly artifact_id: string;
   readonly group: RunArtifactGroup;
@@ -205,6 +211,7 @@ export interface RunArtifactFile {
   readonly display_path?: string;
   readonly state: RunArtifactState;
   readonly agent_name?: string;
+  readonly agent_attributions?: readonly RunArtifactAgentAttribution[];
   readonly short_commit?: string;
   readonly exit_code?: number;
   readonly version_id?: string;
@@ -270,6 +277,8 @@ export interface RunArtifactsOpenReceipt {
   readonly digest?: string;
   readonly path?: string;
   readonly error_code?: string;
+  readonly error_message?: string;
+  readonly error_remedy?: string;
   readonly diff?: ReviewFileDiff;
 }
 

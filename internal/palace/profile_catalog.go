@@ -3,15 +3,10 @@ package palace
 import (
 	"context"
 	"errors"
-	"fmt"
 	"math"
-	"regexp"
-	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-var palaceProfileToken = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
 // InitializePalaceProfiles imports the configuration projection once into the
 // existing native catalog. An initialized empty list is distinct from a legacy
@@ -23,13 +18,13 @@ func (s *Store) InitializePalaceProfiles(ctx context.Context, profiles []seam.Pa
 	if err := memoryContext(ctx); err != nil {
 		return false, err
 	}
-	if err := validatePalaceProfiles(profiles); err != nil {
-		return false, err
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.palaceProfilesReady {
 		return false, nil
+	}
+	if err := validatePalaceProfiles(profiles); err != nil {
+		return false, err
 	}
 	previous, previousRevision := s.palaceProfiles, s.palaceProfileRevision
 	s.palaceProfiles = seam.ClonePalaceProfiles(profiles)
@@ -57,6 +52,31 @@ func (s *Store) ReplacePalaceProfiles(ctx context.Context, profiles []seam.Palac
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.replacePalaceProfilesLocked(profiles)
+}
+
+// RetryPalaceProfiles conditionally retries one failed settings effect. The
+// revision/initialized comparison and replacement share the native catalog lock,
+// so an intervening native edit is never overwritten by automatic recovery.
+func (s *Store) RetryPalaceProfiles(ctx context.Context, profiles []seam.PalaceProfile, revision uint64, initialized bool) (uint64, error) {
+	if s == nil {
+		return 0, errors.New("palace: profile catalog unavailable")
+	}
+	if err := memoryContext(ctx); err != nil {
+		return 0, err
+	}
+	if err := validatePalaceProfiles(profiles); err != nil {
+		return 0, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if (initialized && revision == 0) || s.palaceProfilesReady != initialized || s.palaceProfileRevision != revision {
+		return s.palaceProfileRevision, seam.ErrPalaceProfileCatalogChanged
+	}
+	return s.replacePalaceProfilesLocked(profiles)
+}
+
+func (s *Store) replacePalaceProfilesLocked(profiles []seam.PalaceProfile) (uint64, error) {
 	if s.palaceProfilesReady && !seam.PalaceProfilesChanged(s.palaceProfiles, profiles) {
 		return s.palaceProfileRevision, nil
 	}
@@ -112,40 +132,5 @@ func (s *Store) PalaceProfiles(ctx context.Context) (ProfileRegistry, uint64, er
 }
 
 func validatePalaceProfiles(profiles []seam.PalaceProfile) error {
-	if len(profiles) > seam.PalaceProfileMaxProfiles {
-		return fmt.Errorf("palace.profiles names %d profiles; at most %d are stored", len(profiles), seam.PalaceProfileMaxProfiles)
-	}
-	seen := make(map[string]struct{}, len(profiles))
-	for _, profile := range profiles {
-		if strings.TrimSpace(profile.Name) == "" || strings.TrimSpace(profile.Name) != profile.Name ||
-			len(profile.Name) > 128 || strings.ContainsAny(profile.Name, "\r\n\x00") {
-			return errors.New("palace.profiles contains an invalid profile name")
-		}
-		if _, ok := seen[profile.Name]; ok {
-			return fmt.Errorf("palace.profiles names profile %q twice", profile.Name)
-		}
-		seen[profile.Name] = struct{}{}
-		if len(profile.Databases) > seam.PalaceProfileMaxDatabases {
-			return fmt.Errorf("palace.profiles profile %q names too many databases", profile.Name)
-		}
-		databases := make(map[string]struct{}, len(profile.Databases))
-		for _, database := range profile.Databases {
-			if strings.TrimSpace(database) == "" || strings.TrimSpace(database) != database || strings.ContainsAny(database, `/\\:`+"\r\n\x00") {
-				return fmt.Errorf("palace.profiles profile %q contains an invalid database name", profile.Name)
-			}
-			if _, ok := databases[database]; ok {
-				return fmt.Errorf("palace.profiles profile %q names database %q twice", profile.Name, database)
-			}
-			databases[database] = struct{}{}
-		}
-		if profile.Roles != nil {
-			for _, name := range []string{profile.Roles.Personal, profile.Roles.Shared, profile.Roles.About,
-				profile.Roles.Project, profile.Roles.Sessions, profile.Roles.Handoff} {
-				if name != "" && !palaceProfileToken.MatchString(name) {
-					return fmt.Errorf("palace.profiles profile %q has an invalid role database name", profile.Name)
-				}
-			}
-		}
-	}
-	return nil
+	return seam.ValidatePalaceProfiles(profiles)
 }

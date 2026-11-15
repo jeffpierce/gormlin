@@ -248,14 +248,14 @@ NSDictionary *cu_mac_ax_action(NSDictionary *request, NSDictionary *window) {
     else if([action isEqualToString:@"scroll_into_view"])native=@"AXScrollToVisible";
     if(native)err=AXUIElementPerformAction(e,(__bridge CFStringRef)native);
     if([action isEqualToString:@"scroll"]){int dx=[request[@"delta_x"] intValue],dy=[request[@"delta_y"] intValue];if(dx==0&&dy==0)err=kAXErrorSuccess;else {native=(dy<0||dx<0)?@"AXIncrement":@"AXDecrement";err=AXUIElementPerformAction(e,(__bridge CFStringRef)native);}}
-    // The app's answer is not the last word: an app can act and still answer with an error (a press
-    // that opens a menu, a cell that selects its row). After an error the window is read again for
-    // up to half a second, and a change in it is the action having happened.
+    // An unrelated focus/window change cannot prove the requested effect. Keep
+    // the native error and report possible effects without claiming success.
     NSString *message=nil;
-    if(err!=kAXErrorSuccess){BOOL acted=NO;for(int i=0;i<10&&!acted;i++){usleep(50000);acted=![axEffectSnapshot(pid,e) isEqual:before];}
-        NSString *answer=[NSString stringWithFormat:@"%@ answered %@ (%d)",native?:action,axErrorName(err),(int)err];
-        if(acted){message=[answer stringByAppendingString:@", and the window changed after it, so the action is reported as done. Check the screenshot."];err=kAXErrorSuccess;}
-        else message=[NSString stringWithFormat:@"%@ and nothing in the window changed. This element offers: %@.",answer,[axActions(e) componentsJoinedByString:@", "]];}
+    if(err!=kAXErrorSuccess){
+        BOOL changed=![axEffectSnapshot(pid,e) isEqual:before];
+        message=[NSString stringWithFormat:@"%@ answered %@ (%d). %@ This element offers: %@.",native?:action,axErrorName(err),(int)err,
+            changed?@"Observed state changed, but the requested effect is unconfirmed.":@"The requested effect is unconfirmed.",[axActions(e) componentsJoinedByString:@", "]];
+    }
     if(err==kAXErrorSuccess)effect=YES;else if(err==kAXErrorActionUnsupported||err==kAXErrorAttributeUnsupported||err==kAXErrorNotImplemented)cause=@"uia_pattern_unavailable";else cause=@"uia_action_failed";
     CFRelease(e);if(err==kAXErrorAPIDisabled)cause=@"accessibility_permission_required";NSMutableDictionary *out=[@{@"ok":(err==kAXErrorSuccess?@YES:@NO),@"effect_possible":((err!=kAXErrorActionUnsupported&&err!=kAXErrorAttributeUnsupported)?@YES:@NO)} mutableCopy];if(cause)out[@"cause"]=cause;if(message)out[@"message"]=message;if(!effect)out[@"effect_possible"]=@NO;return out;
 }

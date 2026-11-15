@@ -13,22 +13,49 @@ import (
 // same orderly shutdown as Quit. SIGKILL cannot be caught and stays a crash.
 var bootQuitSignals = []os.Signal{os.Interrupt, syscall.SIGTERM}
 
+type bootWindowLifetimeKey struct{}
+type bootWindowQuitKey struct{}
+
+func withBootWindowLifetime(ctx context.Context, window bool) context.Context {
+	return context.WithValue(ctx, bootWindowLifetimeKey{}, window)
+}
+func bootWindowQuitRequests(ctx context.Context) <-chan struct{} {
+	ch, _ := ctx.Value(bootWindowQuitKey{}).(chan struct{})
+	return ch
+}
+
 // notifyBootQuit cancels the returned context on the first quit signal. The
 // receipt is written through log once it exists (the signal can arrive before
 // the diag sinks are built), naming the signal so the clean shutdown that
 // follows is attributable.
 func notifyBootQuit(parent context.Context) (ctx context.Context, stop func(), receipt func(*slog.Logger)) {
 	ctx, cancel := context.WithCancel(parent)
+	requests := make(chan struct{}, 1)
+	ctx = context.WithValue(ctx, bootWindowQuitKey{}, requests)
+	window, _ := parent.Value(bootWindowLifetimeKey{}).(bool)
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, bootQuitSignals...)
 	got := make(chan os.Signal, 1)
 	done := make(chan struct{})
 	go func() {
-		select {
-		case s := <-signals:
-			got <- s
-			cancel()
-		case <-done:
+		for {
+			select {
+			case s := <-signals:
+				select {
+				case got <- s:
+				default:
+				}
+				if window {
+					select {
+					case requests <- struct{}{}:
+					default:
+					}
+				} else {
+					cancel()
+				}
+			case <-done:
+				return
+			}
 		}
 	}()
 	stop = func() { signal.Stop(signals); close(done); cancel() }

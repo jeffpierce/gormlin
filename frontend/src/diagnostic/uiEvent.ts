@@ -44,10 +44,16 @@ async function flush(): Promise<void> {
   const send = activeSender;
   if (flushing || send === undefined || owners.size === 0 || outbox.length === 0) return;
   const item = outbox[0];
+  // Only the captured count is acknowledged; reports arriving during the send
+  // remain queued on this same item for the next flush.
+  const sentRepeats = item.repeats;
   flushing = true;
   try {
-    await send({ ...item.input, ...(item.repeats > 1 ? { fields: { ...item.input.fields, repeat: item.repeats } } : {}) });
-    if (outbox[0] === item) outbox.shift();
+    await send({ ...item.input, ...(sentRepeats > 1 ? { fields: { ...item.input.fields, repeat: sentRepeats } } : {}) });
+    if (outbox[0] === item) {
+      item.repeats -= sentRepeats;
+      if (item.repeats === 0) outbox.shift();
+    }
     retry = 250;
     schedule(0);
   } catch {

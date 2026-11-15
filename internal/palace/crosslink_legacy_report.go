@@ -61,37 +61,52 @@ func newCrosslinkImportReport(source, path string) CrosslinkImportReport {
 // when it opened with no crosslink bytes at all. It is the reporting half of
 // "quarantined, counted and reported": the count and the evidence
 // are readable without a log scrape, and authority-maintenance's audit item
-// consumes this rather than re-deriving it.
-func (s *Store) LegacyCrosslinkImport() *CrosslinkImportReport {
+// consumes this rather than re-deriving it. An unsupported metadata shape
+// returns an error instead of an aliased or incomplete report.
+func (s *Store) LegacyCrosslinkImport() (*CrosslinkImportReport, error) {
 	if s == nil {
-		return nil
+		return nil, nil
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	state := s.crosslinks
 	if state == nil || state.imported == nil {
-		return nil
+		return nil, nil
 	}
 	return state.imported.detached()
 }
 
 // detached copies a report so a caller cannot mutate the Store's copy through
 // the maps or the quarantine slice it was handed.
-func (r *CrosslinkImportReport) detached() *CrosslinkImportReport {
+func (r *CrosslinkImportReport) detached() (*CrosslinkImportReport, error) {
 	if r == nil {
-		return nil
+		return nil, nil
 	}
 	out := *r
-	out.ByClass = make(map[string]int, len(r.ByClass))
-	for key, value := range r.ByClass {
-		out.ByClass[key] = value
+	if r.ByClass != nil {
+		out.ByClass = make(map[string]int, len(r.ByClass))
+		for key, value := range r.ByClass {
+			out.ByClass[key] = value
+		}
 	}
-	out.ByReason = make(map[string]int, len(r.ByReason))
-	for key, value := range r.ByReason {
-		out.ByReason[key] = value
+	if r.ByReason != nil {
+		out.ByReason = make(map[string]int, len(r.ByReason))
+		for key, value := range r.ByReason {
+			out.ByReason[key] = value
+		}
 	}
-	out.Quarantine = append([]AmbiguousLegacyRow(nil), r.Quarantine...)
-	return &out
+	if r.Quarantine != nil {
+		out.Quarantine = make([]AmbiguousLegacyRow, len(r.Quarantine))
+		for i, value := range r.Quarantine {
+			row, err := detachedLegacyGraphRow(value.Row)
+			if err != nil {
+				return nil, err
+			}
+			out.Quarantine[i] = value
+			out.Quarantine[i].Row = row
+		}
+	}
+	return &out, nil
 }
 
 // crosslinkImportDiagnostic is the palace.crosslink module's

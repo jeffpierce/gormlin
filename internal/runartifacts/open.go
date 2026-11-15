@@ -30,10 +30,10 @@ func (s *Store) OpenRunArtifact(ctx context.Context, endpoint seam.SurfaceEndpoi
 		prepared, err = s.launchEditor(ctx, action, ref, config, prepared)
 	}
 	if err != nil {
-		prepared.State, prepared.ErrorCode = "failed", "artifact_action_failed"
+		prepared = failedActionReceipt(prepared, err)
 	}
 	s.mem.finishOpen(endpoint.PrincipalID, prepared.CommandID, prepared)
-	s.log.InfoContext(ctx, "run artifact action finished", "run_id", command.RunID, "command_id", command.CommandID, "action", command.Action, "state", prepared.State, "error_code", prepared.ErrorCode)
+	s.log.InfoContext(ctx, "run artifact action finished", "run_id", command.RunID, "command_id", command.CommandID, "action", command.Action, "state", prepared.State, "error_code", prepared.ErrorCode, "source_id", command.SourceID, "artifact_id", command.ArtifactID, "error_message", prepared.ErrorMessage, "remedy", prepared.ErrorRemedy)
 	return prepared, nil
 }
 
@@ -116,10 +116,11 @@ func interruptedReceipt(receipt seam.RunArtifactsOpenReceipt) seam.RunArtifactsO
 }
 
 func (s *Store) sourceObject(ctx context.Context, principal, runID, snapshotID seam.OpaqueID, action *seam.RunArtifactAction) (objects.Ref, error) {
-	v, ok, versionErr := s.publishedVersion(ctx, runID, action.VersionID)
-	if versionErr != nil {
-		return objects.Ref{}, versionErr
+	// Independent evidence must remain usable when publication records are unreadable.
+	if e, ok := s.mem.exportBySource(principal, runID, action.SourceID); ok {
+		return objects.Ref{Digest: e.Digest, MediaType: e.Media, Size: e.Size}, nil
 	}
+	v, ok, versionErr := s.publishedVersion(ctx, runID, action.VersionID)
 	if ok {
 		return objects.Ref{Digest: v.Digest, MediaType: v.Media, Size: v.Size}, nil
 	}
@@ -130,19 +131,17 @@ func (s *Store) sourceObject(ctx context.Context, principal, runID, snapshotID s
 			return objects.Ref{}, reviewErr
 		}
 	}
-	// SourceID is the exact immutable export version. ArtifactID is the stable
-	// logical file identity and can intentionally span multiple transcript versions.
-	if e, ok := s.mem.exportBySource(principal, runID, action.SourceID); ok {
-		return objects.Ref{Digest: e.Digest, MediaType: e.Media, Size: e.Size}, nil
-	}
 	rows, err := s.sources.LogExports(ctx, string(principal), runID)
-	if err != nil {
-		return objects.Ref{}, err
-	}
 	for _, row := range rows {
 		if row.ReceiptID == string(action.SourceID) {
 			return objects.Ref{Digest: row.Digest, MediaType: row.MediaType, Size: row.Size}, nil
 		}
+	}
+	if err != nil {
+		return objects.Ref{}, err
+	}
+	if versionErr != nil {
+		return objects.Ref{}, versionErr
 	}
 	return objects.Ref{}, artifactError("evidence_source_missing", "The exact retained evidence version is no longer available.")
 }

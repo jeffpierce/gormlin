@@ -84,6 +84,6 @@ func inboxDestinationWith(ctx context.Context, parent seam.ConversationCoordinat
 	if err != nil {
 		return seam.ConversationCoordinate{}, nil, err
 	}
-	destination, _, chain, err := childResultDestination(ctx, current)
+	destination, _, chain, err := childResultDestinationWith(ctx, current, read)
 	return destination, chain, err
 }

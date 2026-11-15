@@ -14,11 +14,12 @@ func (s *Store) InboxLifecycleCause(ctx context.Context, item seam.InboxItem) (s
 	}
 	s.mu.Lock()
 	binding, bound := s.ops.bindings[item.ItemID]
-	s.mu.Unlock()
 	if !bound {
+		s.mu.Unlock()
 		return "goal_lifecycle_binding_unavailable", nil
 	}
 	g, err := s.load(binding.GoalID)
+	s.mu.Unlock()
 	if err != nil {
 		return "", err
 	}

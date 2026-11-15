@@ -80,7 +80,9 @@ func (a *Authority) registerReference(ctx context.Context, request RegisterRefer
 	if err != nil {
 		return Receipt{}, err
 	}
-	a.log.Info("credential reference registered", "credential_reference_id", request.ReferenceID, "account_id", request.AccountID, "source_id", request.SourceID, "created", creating, "grants", len(request.Grants), "reference_revision", newRevision)
+	if !a.state.staged {
+		a.log.Info("credential reference registered", "credential_reference_id", request.ReferenceID, "account_id", request.AccountID, "source_id", request.SourceID, "created", creating, "grants", len(request.Grants), "reference_revision", newRevision)
+	}
 	receipt := a.receipt("register_reference", request.CommandID, request.ConfigRevision, now)
 	receipt.ReferenceID, receipt.AccountID, receipt.SourceID, receipt.ReferenceRevision, receipt.GrantRevision, receipt.Outcome = request.ReferenceID, request.AccountID, request.SourceID, newRevision, maxGrantRevision, "registered"
 	return receipt, nil

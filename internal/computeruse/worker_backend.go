@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -17,7 +16,6 @@ import (
 const (
 	maxWorkerRequestBytes = 1 << 20
 	maxWorkerOutputBytes  = 24 << 20
-	workerCleanupWait     = 8 * time.Second
 	workerDefaultDeadline = 15 * time.Second
 	maxWorkerStderrBytes  = 64 << 10
 )
@@ -35,8 +33,16 @@ type workerBackend struct {
 }
 
 type workerRun struct {
-	cancel  context.CancelFunc
-	process seam.JobProcess
+	mu               sync.Mutex
+	cancel           context.CancelFunc
+	process          seam.JobProcess
+	requestPath      string
+	starting         bool
+	executing        bool
+	cleanupIntent    bool
+	cleanupPending   bool
+	cleanupAttempted bool
+	cleanupError     error
 }
 
 // NewWorkerBackend creates a fresh contained helper process for each native
@@ -49,7 +55,7 @@ func NewWorkerBackend(executable, dataRoot string, log *slog.Logger) Backend {
 		launcher: jobprocess.NewWithOptions(log, jobprocess.Options{GuardLogPath: filepath.Join(dataRoot, "logs", "jobguard.log.jsonl")}), active: make(map[*workerRun]struct{})}
 }
 
-func (b *workerBackend) Execute(ctx context.Context, req Request) (Response, error) {
+func (b *workerBackend) Execute(ctx context.Context, req Request) (result Response, resultErr error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -60,7 +66,8 @@ func (b *workerBackend) Execute(ctx context.Context, req Request) (Response, err
 		return Response{Cause: "worker_configuration_invalid"}, errors.New("computer helper configuration is invalid")
 	}
 	callCtx, cancel := context.WithTimeout(ctx, requestDeadline(req))
-	run := &workerRun{cancel: cancel}
+	_ = b.retryPendingRuns()
+	run := &workerRun{cancel: cancel, executing: true}
 	b.mu.Lock()
 	if b.closed {
 		b.mu.Unlock()
@@ -72,9 +79,29 @@ func (b *workerBackend) Execute(ctx context.Context, req Request) (Response, err
 	b.mu.Unlock()
 	defer func() {
 		cancel()
-		b.mu.Lock()
-		delete(b.active, run)
-		b.mu.Unlock()
+		run.mu.Lock()
+		attempted := run.cleanupAttempted
+		needsFileCleanup := run.process == nil && !run.starting && run.requestPath != ""
+		run.mu.Unlock()
+		if !attempted || needsFileCleanup {
+			_, _, _ = b.settleWorkerRun(run, true)
+		}
+		run.mu.Lock()
+		run.executing = false
+		pending, cleanupErr := run.cleanupPending, run.cleanupError
+		run.mu.Unlock()
+		if pending {
+			result.CleanupUnconfirmed = true
+			if result.Cause == "" {
+				result.Cause = "worker_cleanup_unresolved"
+			}
+			if cleanupErr == nil {
+				cleanupErr = errors.New("computer helper cleanup remains unconfirmed")
+			}
+			resultErr = errors.Join(resultErr, cleanupErr)
+		} else {
+			b.removeSettledRun(run)
+		}
 		b.wg.Done()
 	}()
 
@@ -86,7 +113,9 @@ func (b *workerBackend) Execute(ctx context.Context, req Request) (Response, err
 	if err != nil {
 		return Response{Cause: "request_file_unavailable"}, err
 	}
-	defer os.Remove(requestPath)
+	run.mu.Lock()
+	run.requestPath = requestPath
+	run.mu.Unlock()
 	if err := callCtx.Err(); err != nil {
 		return Response{Cause: "cancelled"}, err
 	}
@@ -99,10 +128,25 @@ func (b *workerBackend) Execute(ctx context.Context, req Request) (Response, err
 		case <-callCtx.Done():
 		}
 	}()
+	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		return Response{Cause: "backend_closed"}, errors.New("computer helper backend is closed")
+	}
+	run.mu.Lock()
+	run.starting = true
+	run.mu.Unlock()
+	b.mu.Unlock()
 	process, startErr := b.launcher.Start(callCtx, seam.JobProcessSpec{
 		Executable: b.exe, Args: []string{"--computer-use-worker", requestPath},
 		Workdir: filepath.Dir(b.exe),
 	}, output.accept)
+	run.mu.Lock()
+	run.starting = false
+	if process != nil {
+		run.process = process
+	}
+	run.mu.Unlock()
 	if process == nil {
 		if startErr != nil {
 			return Response{Cause: "worker_start_failed"}, startErr
@@ -110,26 +154,33 @@ func (b *workerBackend) Execute(ctx context.Context, req Request) (Response, err
 		return Response{Cause: "worker_start_failed"}, errors.New("computer helper was not created")
 	}
 	b.mu.Lock()
-	run.process = process
 	closing := b.closed
 	b.mu.Unlock()
 	if closing {
 		cancel()
 	}
 	if startErr != nil {
-		exit, cleanupErr := finishWorkerProcess(process, true)
-		return Response{Cause: "worker_start_unconfirmed", EffectPossible: mayHaveEffect(req.Action), CleanupUnconfirmed: !exit.GroupEmpty}, errors.Join(startErr, cleanupErr)
+		_, cleanupErr, settled := b.settleWorkerRun(run, true)
+		cause := "worker_start_unconfirmed"
+		if !settled {
+			cause = "worker_cleanup_unresolved"
+		}
+		return Response{Cause: cause, EffectPossible: mayHaveEffect(req.Action), CleanupUnconfirmed: !settled}, errors.Join(startErr, cleanupErr)
 	}
 	if err := callCtx.Err(); err != nil {
-		exit, cleanupErr := finishWorkerProcess(process, true)
-		return Response{Cause: "worker_cancelled", EffectPossible: mayHaveEffect(req.Action), CleanupUnconfirmed: !exit.GroupEmpty}, errors.Join(err, cleanupErr)
+		_, cleanupErr, settled := b.settleWorkerRun(run, true)
+		cause := "worker_cancelled"
+		if !settled {
+			cause = "worker_cleanup_unresolved"
+		}
+		return Response{Cause: cause, EffectPossible: mayHaveEffect(req.Action), CleanupUnconfirmed: !settled}, errors.Join(err, cleanupErr)
 	}
 
 	exit, waitErr := process.Wait(callCtx)
 	cancelled := callCtx.Err() != nil
 	overflow := output.overflowed()
 	if cancelled || overflow || waitErr != nil {
-		exit, cleanupErr := finishWorkerProcess(process, true)
+		_, cleanupErr, settled := b.settleWorkerRun(run, true)
 		cause := "worker_observation_failed"
 		if overflow {
 			cause = "worker_output_limit"
@@ -140,24 +191,28 @@ func (b *workerBackend) Execute(ctx context.Context, req Request) (Response, err
 		} else if callCtx.Err() != nil {
 			cause = "worker_cancelled"
 		}
-		return Response{Cause: cause, EffectPossible: mayHaveEffect(req.Action), CleanupUnconfirmed: !exit.GroupEmpty}, errors.Join(waitErr, cleanupErr, contextError(cause, ctx, callCtx))
+		responseCause := cause
+		if !settled {
+			responseCause = "worker_cleanup_unresolved"
+		}
+		response := Response{Cause: responseCause, EffectPossible: mayHaveEffect(req.Action), CleanupUnconfirmed: !settled}
+		response.Message += b.debugDiagnostic(ctx, output.stderrBytes())
+		return response, errors.Join(waitErr, cleanupErr, contextError(cause, ctx, callCtx))
 	}
-	closeErr := process.Close()
-	finalExit, finalWaitErr := waitWorkerProcess(process)
-	if finalExit.GroupEmpty {
-		exit = finalExit
-	}
-	waitErr = finalWaitErr
-	if waitErr != nil || closeErr != nil || !validWorkerExit(exit) {
+	_, cleanupErr, settled := b.settleWorkerRun(run, false)
+	if !settled || !validWorkerExit(exit) {
 		cause := "worker_exit_unconfirmed"
-		response := Response{Cause: cause, EffectPossible: mayHaveEffect(req.Action), CleanupUnconfirmed: !exit.GroupEmpty}
-		if exit.RootExited && exit.RootExitCode != nil && *exit.RootExitCode != 0 {
+		response := Response{Cause: cause, EffectPossible: mayHaveEffect(req.Action), CleanupUnconfirmed: !settled}
+		if !settled {
+			response.Cause = "worker_cleanup_unresolved"
+		}
+		if settled && exit.RootExited && exit.RootExitCode != nil && *exit.RootExitCode != 0 {
 			cause = "native_worker_exit_failed"
 			response.Cause = cause
 			response.Message = fmt.Sprintf("computer helper exited with code %d", *exit.RootExitCode)
 			response.Message += b.debugDiagnostic(callCtx, output.stderrBytes())
 		}
-		return response, errors.Join(waitErr, closeErr, errors.New(cause))
+		return response, errors.Join(cleanupErr, errors.New(response.Cause))
 	}
 	if output.overflowed() {
 		return Response{Cause: "worker_output_limit", EffectPossible: mayHaveEffect(req.Action)}, errors.New("computer helper output exceeded its limit")
@@ -168,56 +223,39 @@ func (b *workerBackend) Execute(ctx context.Context, req Request) (Response, err
 		response.Message += b.debugDiagnostic(callCtx, output.stderrBytes())
 		return response, err
 	}
+	b.retainWorkerTrace(callCtx, &response, output.stderrBytes())
 	return response, nil
 }
 
 func (b *workerBackend) Close() error {
 	b.mu.Lock()
 	b.closed = true
-	processes := make([]seam.JobProcess, 0, len(b.active))
+	runs := make([]*workerRun, 0, len(b.active))
 	for run := range b.active {
 		run.cancel()
-		if run.process != nil {
-			processes = append(processes, run.process)
-		}
+		runs = append(runs, run)
 	}
 	b.mu.Unlock()
-	for _, process := range processes {
-		_ = process.Terminate(context.Background())
+	for _, run := range runs {
+		_, _, _ = b.settleWorkerRun(run, true)
 	}
 	b.wg.Wait()
-	return nil
-}
-
-func finishWorkerProcess(process seam.JobProcess, terminate bool) (seam.JobProcessExit, error) {
+	b.mu.Lock()
+	remaining := make([]*workerRun, 0, len(b.active))
+	for run := range b.active {
+		remaining = append(remaining, run)
+	}
+	b.mu.Unlock()
 	var errs []error
-	if terminate {
-		if err := process.Terminate(context.Background()); err != nil {
-			errs = append(errs, err)
+	for _, run := range remaining {
+		_, cleanupErr, settled := b.settleWorkerRun(run, true)
+		if settled {
+			b.removeSettledRun(run)
+		} else if cleanupErr != nil {
+			errs = append(errs, cleanupErr)
 		}
 	}
-	exit, waitErr := waitWorkerProcess(process)
-	if waitErr != nil {
-		errs = append(errs, waitErr)
-	}
-	if err := process.Close(); err != nil {
-		errs = append(errs, err)
-	}
-	finalExit, finalWaitErr := waitWorkerProcess(process)
-	if finalExit.GroupEmpty || !exit.GroupEmpty {
-		exit = finalExit
-	}
-	waitErr = finalWaitErr
-	if waitErr != nil {
-		errs = append(errs, waitErr)
-	}
-	return exit, errors.Join(errs...)
-}
-
-func waitWorkerProcess(process seam.JobProcess) (seam.JobProcessExit, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), workerCleanupWait)
-	defer cancel()
-	return process.Wait(ctx)
+	return errors.Join(errs...)
 }
 
 func validWorkerExit(exit seam.JobProcessExit) bool {

@@ -180,13 +180,13 @@ func RunToolLoop(ctx context.Context, p ToolLoopParams, initial ToolLoopOutcome)
 			}
 
 			duration := time.Since(started)
-			result, oversize := oversizeToolResult(call, result)
+			result, completedEvent, oversize := prepareToolCompleted(p.Sink, p.MessageID, call, result)
 			if oversize {
-				log.WarnContext(ctx, "message: tool result exceeds the frame retention bound; returned to the model as a tool error",
+				log.WarnContext(ctx, "message: tool result cannot be retained in one frame; returned to the model as a tool error",
 					"module", string(seam.ModuleMessage), seam.LogKeyOperationID, string(p.OperationID),
 					"tool_call_id", call.ID, "tool", call.Name, "cause", result.Content)
 			}
-			retentionErr := emitToolCompleted(p.Sink, p.MessageID, call, result)
+			retentionErr := p.Sink.emitPrepared(completedEvent)
 			summary := tools.SummarizeToolCall(call.Name, call.Arguments)
 			errorCode, cause := toolReceiptFailure(call.Name, result)
 			decision := "completed"

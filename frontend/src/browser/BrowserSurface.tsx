@@ -6,6 +6,7 @@ import type { BrowserControlApi } from './browserControl';
 import { BrowserChrome } from './BrowserChrome';
 import { takeWheelAvailable } from './browserOwnerActions';
 import { BrowserJSDialog } from './BrowserJSDialog';
+import { BrowserCloseStatus } from './BrowserCloseStatus';
 import { DefaultBrowserOffer } from './DefaultBrowserOffer';
 import { sourceProgressText } from './browserSourceProgress';
 import { useBrowserTrailLayout } from './useBrowserTrailLayout';
@@ -32,6 +33,13 @@ function ownerIndicator(state: BrowserControlApi['state']['input_owner']['state'
   return stateFor('healthy');
 }
 
+function inputOwnerStatus(state: BrowserControlApi['state']['input_owner']['state']): string {
+  if (state === 'human') return 'Human input is restored.';
+  if (state === 'agent') return 'An agent currently controls input.';
+  if (state === 'transition') return 'Input ownership is changing.';
+  return 'Browser input is unavailable.';
+}
+
 export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, askTargets, askTargetId }: BrowserSurfaceProps): ReactElement {
   const { state, error, control } = browser;
   const [draft, setDraft] = useState('');
@@ -40,10 +48,16 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
   const displayDefaults = useDisplayDefaults();
   const trail = useBrowserTrailLayout(displayDefaults.browserSidebarCollapsedByDefault ?? undefined, displayDefaults.browserSidebarWidth);
   const owner = state.input_owner;
+  const reportedLatchDurability = owner.latch_durability;
+  const reportedLatchRevision = owner.latch_durability_revision;
+  const hasLatchObservation = typeof reportedLatchRevision === 'number' && Number.isSafeInteger(reportedLatchRevision) && reportedLatchRevision > 0;
+  const latchDurability = hasLatchObservation && (reportedLatchDurability === 'saved' || reportedLatchDurability === 'pending' || reportedLatchDurability === 'failed')
+    ? reportedLatchDurability : 'unknown';
   const answerSelected = answer?.activeAnswerId !== null && answer?.activeAnswerId !== undefined;
   const agentOwned = owner.state === 'agent';
   const transition = owner.state === 'transition';
-  const navigationDisabled = !state.attached || state.target_id === null || state.generation === null || owner.state !== 'human';
+  const closing = state.close !== null && state.close !== undefined;
+  const navigationDisabled = closing || !state.attached || state.target_id === null || state.generation === null || owner.state !== 'human';
 
   useEffect(() => {
     if (!editingRef.current && state.url !== undefined) setDraft(state.url);
@@ -63,7 +77,7 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
     : state.navigation.outcome === 'effect_interrupted'
       ? `${state.navigation.action === 'stop' ? 'Stop' : 'Navigation'} effect was interrupted before its result was observed.`
       : `${state.navigation.action === 'stop' ? 'Stop' : 'Navigation'} request rejected.`;
-  const statusText = error || (answerSelected ? '' : state.error || requestNotice || (unavailable ? (state.reason ?? 'Browser host unavailable') : ''));
+  const statusText = (error === 'latch_persistence_failed' ? '' : error) || (answerSelected ? '' : state.error || requestNotice || (unavailable ? (state.reason ?? 'Browser host unavailable') : ''));
   // Loading is announced, never laid out: a row that comes and goes with the page's loading state resizes the page each time.
   const loadingAnnouncement = !answerSelected && state.loading ? 'Loading…' : '';
   const ownerLabel = owner.state === 'human' ? 'Human controls input'
@@ -81,7 +95,22 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
   const progress = observedProgress !== null && observedProgress.target_id === state.target_id
     && observedProgress.generation === state.generation
     && observedProgress.operation_id === owner.owner?.operation_id ? observedProgress : null;
-  const ownerVisible = owner.state !== 'human' || !owner.auto_acquire || owner.effect_unobserved || owner.resumable || owner.previous_owner !== null;
+  const ownerVisible = owner.state !== 'human' || !owner.auto_acquire || owner.effect_unobserved || owner.resumable || owner.previous_owner !== null || latchDurability !== 'saved';
+  const latchRecoveryNotice = latchDurability !== 'unknown' && owner.cause === 'latch_persistence_failed';
+  const inputStatus = inputOwnerStatus(owner.state);
+  const latchDurabilityText = latchRecoveryNotice
+    ? 'The Allow agent preference could not be saved. Automatic acquisition is off for new operations while Gormlin retries.'
+    : latchDurability === 'pending'
+      ? owner.auto_acquire
+        ? 'Saving the agent-access preference. New acquisitions are paused until the save succeeds.'
+        : `Saving the off preference. ${inputStatus} A restart before the save may restore the previous preference.`
+      : latchDurability === 'failed'
+        ? owner.auto_acquire
+          ? 'The agent-access preference could not be saved. New acquisitions remain paused while Gormlin retries.'
+          : `The off preference could not be saved. ${inputStatus} Gormlin will retry. A restart before saving may restore the previous preference.`
+        : latchDurability === 'unknown'
+          ? 'The saved agent-access preference has not been confirmed.'
+          : '';
   // Wire-driven, not gated to owner.state === 'human': a displaced operation can
   // stay resumable while a different acquisition currently owns input, and
   // "Watch it work" must co-present with "Take the wheel" in that case (both
@@ -91,7 +120,7 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
   const stopAvailable = (agentOwned || transition) && owner.owner !== null;
   // Why a page dialog cannot be answered here, by cause; Take the wheel is named only when the banner offers it.
   const takeWheel = takeoverAvailable ? ' Take the wheel to answer this yourself.' : '';
-  const dialogLock = !navigationDisabled ? ''
+  const dialogLock = closing || (owner.state === 'human' && state.target_id !== null && state.generation !== null) ? ''
     : unavailable ? 'The browser is not attached, so this dialog cannot be answered here.'
       : agentOwned ? `The agent controls input.${takeWheel}`
         : transition ? `Input ownership is changing.${takeWheel || ' You can answer once it settles.'}`
@@ -119,10 +148,14 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
         onTrailWidthChange={trail.setWidth}
         onTrailWidthCommit={trail.commitWidth}
         navigationDisabled={navigationDisabled}
+        dismissDisabled={state.target_id === null || state.generation === null || (!closing && owner.state !== 'human')}
         navigationBusy={navigationBusy}
         busyActions={busyActions}
       />
-      <DefaultBrowserOffer />
+      <div className="browser-surface__notices">
+        <DefaultBrowserOffer />
+        <BrowserCloseStatus state={state.close} pending={busyActions.has('retry_close')} onRetry={() => invoke('retry_close')} />
+      </div>
       {ownerVisible && <section className={`browser-surface__owner browser-surface__owner--${owner.state}`} aria-label="Browser input ownership">
         {agentOwned
           ? <span className="browser-surface__owner-dot" aria-hidden="true" />
@@ -133,6 +166,11 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
             <span className="browser-surface__owner-progress-text">{sourceProgressText(progress)}</span>
           </span>}
           {owner.effect_unobserved && <span className="browser-surface__owner-uncertain" role="status">Earlier browser actions may still finish.</span>}
+          {latchDurabilityText !== '' && <span
+            className={`browser-surface__owner-durability browser-surface__owner-durability--${latchDurability}`}
+            role={latchDurability === 'failed' || latchRecoveryNotice ? 'alert' : 'status'}
+            aria-live={latchDurability === 'failed' || latchRecoveryNotice ? 'assertive' : 'polite'}
+          >{latchDurabilityText}</span>}
         </span>
         <span className="browser-surface__owner-actions">
           {takeoverAvailable && <button type="button" className="browser-surface__owner-button browser-surface__owner-button--primary" disabled={ownerBusy('take_wheel')} onClick={() => invoke('take_wheel')}>Take the wheel</button>}
@@ -147,7 +185,7 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
           {statusText}
         </div>
       )}
-      <BrowserJSDialog dialogs={state.js_dialogs ?? []} tabs={state.tabs} activeTabId={state.active_tab_id} lockedReason={dialogLock} onAction={(action, url, options) => invoke(action, url, options)} />
+      <BrowserJSDialog dialogs={state.js_dialogs ?? []} tabs={state.tabs} activeTabId={state.active_tab_id} closing={closing} lockedReason={dialogLock} onAction={(action, url, options) => invoke(action, url, options)} />
       <div ref={hostRef} data-browser-host role="region" aria-label="Browser page" className="stage__browser-host browser-surface__host" />
       <span className="gormlin-visually-hidden" aria-live="polite">{attachedNote}</span>
     </div>

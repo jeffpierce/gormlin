@@ -52,21 +52,26 @@ func newTextToolFilter(definitions []seam.ToolDefinition) *textToolFilter {
 	return f
 }
 
-// push returns the visible text and the call bodies completed by s.
-func (f *textToolFilter) push(s string) (string, []string) {
+type textToolPart struct {
+	text string
+	call bool
+}
+
+// push returns text and call bodies in their original stream order.
+func (f *textToolFilter) push(s string) []textToolPart {
 	if !f.leadDone {
 		f.lead += s
 		trimmed := strings.TrimLeftFunc(f.lead, unicode.IsSpace)
 		if trimmed == "" {
-			return "", nil
+			return nil
 		}
 		f.leadDone, s, f.lead = true, f.lead, ""
 		f.bare = trimmed[0] == '{' || trimmed[0] == '[' || trimmed[0] == '`'
 	}
 	if f.bare {
 		f.bareText.WriteString(s)
-		if !strings.Contains(f.bareText.String(), textToolOpen) {
-			return "", nil
+		if textToolTagOutsideString(f.bareText.String(), textToolOpen) < 0 {
+			return nil
 		}
 		// An explicit tag inside switches to the tagged protocol.
 		f.bare, s = false, f.bareText.String()
@@ -75,22 +80,26 @@ func (f *textToolFilter) push(s string) (string, []string) {
 	return f.pushTagged(s)
 }
 
-func (f *textToolFilter) pushTagged(s string) (string, []string) {
-	var visible strings.Builder
-	var bodies []string
+func (f *textToolFilter) pushTagged(s string) []textToolPart {
+	var parts []textToolPart
+	text := func(s string) {
+		if s != "" {
+			parts = append(parts, textToolPart{text: s})
+		}
+	}
 	t := f.hold + s
 	f.hold = ""
 	for t != "" {
 		switch {
 		case f.inCall:
 			buffered := f.body.String() + t
-			end := strings.Index(buffered, textToolClose)
+			end := textToolTagOutsideString(buffered, textToolClose)
 			if end < 0 {
 				f.body.Reset()
 				f.body.WriteString(buffered)
-				return visible.String(), bodies
+				return parts
 			}
-			bodies = append(bodies, buffered[:end])
+			parts = append(parts, textToolPart{text: buffered[:end], call: true})
 			f.body.Reset()
 			f.inCall, f.afterCall, t = false, true, buffered[end+len(textToolClose):]
 		case f.afterCall:
@@ -98,14 +107,14 @@ func (f *textToolFilter) pushTagged(s string) (string, []string) {
 			held := f.tail.String()
 			start := strings.Index(held, textToolOpen)
 			if start < 0 {
-				return visible.String(), bodies
+				return parts
 			}
-			visible.WriteString(f.afterCallText(held[:start]))
+			text(f.afterCallText(held[:start]))
 			f.tail.Reset()
 			f.afterCall, f.inCall, t = false, true, held[start+len(textToolOpen):]
 		default:
 			if start := strings.Index(t, textToolOpen); start >= 0 {
-				visible.WriteString(beforeFence(t[:start]))
+				text(beforeFence(t[:start]))
 				f.inCall, t = true, t[start+len(textToolOpen):]
 				continue
 			}
@@ -116,47 +125,51 @@ func (f *textToolFilter) pushTagged(s string) (string, []string) {
 					break
 				}
 			}
-			visible.WriteString(t[:len(t)-keep])
+			text(t[:len(t)-keep])
 			f.hold, t = t[len(t)-keep:], ""
 		}
 	}
-	return visible.String(), bodies
+	return parts
 }
 
 // finish releases what is held when the answer ends. A tagged call the model
 // left without its close tag still counts when its body is a complete call.
-func (f *textToolFilter) finish() (string, []string) {
+func (f *textToolFilter) finish() []textToolPart {
 	switch {
 	case !f.leadDone:
 		visible := f.lead
 		f.lead = ""
-		return visible, nil
+		return []textToolPart{{text: visible}}
 	case f.bare:
 		raw := f.bareText.String()
 		f.bareText.Reset()
 		f.bare = false
 		if bodies, rest := f.bareCalls(raw); len(bodies) > 0 {
-			return f.afterCallText(rest), bodies
+			parts := make([]textToolPart, 0, len(bodies)+1)
+			for _, body := range bodies {
+				parts = append(parts, textToolPart{text: body, call: true})
+			}
+			return append(parts, textToolPart{text: f.afterCallText(rest)})
 		}
-		return raw, nil
+		return []textToolPart{{text: raw}}
 	case f.afterCall:
 		visible := f.afterCallText(f.tail.String())
 		f.tail.Reset()
 		f.afterCall = false
-		return visible, nil
+		return []textToolPart{{text: visible}}
 	}
 	visible := f.hold
 	f.hold = ""
 	if !f.inCall {
-		return visible, nil
+		return []textToolPart{{text: visible}}
 	}
 	body := f.body.String()
 	f.body.Reset()
 	f.inCall = false
 	if _, _, ok := parseTextToolCall(body); ok {
-		return visible, []string{body}
+		return []textToolPart{{text: visible}, {text: body, call: true}}
 	}
-	return visible + textToolOpen + body, nil
+	return []textToolPart{{text: visible + textToolOpen + body}}
 }
 
 // afterCallText is the prose a model wrote after a call: a fence it wrapped
@@ -186,7 +199,7 @@ func beforeFence(segment string) string {
 // offered tool, and nothing but whitespace, the closing fence and an invented
 // tool result may follow; otherwise none is a call and the answer is prose.
 func (f *textToolFilter) bareCalls(raw string) ([]string, string) {
-	text := strings.TrimSpace(strings.ReplaceAll(raw, textToolClose, ""))
+	text := strings.TrimSpace(raw)
 	fenced := strings.HasPrefix(text, "```")
 	if fenced {
 		text = text[3:]
@@ -213,6 +226,9 @@ func (f *textToolFilter) bareCalls(raw string) ([]string, string) {
 		bodies = append(bodies, string(candidate))
 	}
 	trailing := strings.TrimSpace(rest)
+	for strings.HasPrefix(trailing, textToolClose) {
+		trailing = strings.TrimSpace(strings.TrimPrefix(trailing, textToolClose))
+	}
 	if fenced {
 		trailing = strings.TrimSpace(strings.TrimPrefix(trailing, "```"))
 	}

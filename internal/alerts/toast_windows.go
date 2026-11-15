@@ -62,7 +62,7 @@ func encodeToast(script string) string {
 // Authority.Activate resolves the identity to an exact event - reporting a
 // settled or replaced hold as such instead of selecting a neighbour.
 func buildToastScript(notice ToastNotice) string {
-	activation := xmlEscape(ToastLaunchArgument(notice.Event))
+	activation := xmlEscape(notice.LaunchArgument())
 	return fmt.Sprintf(`$ErrorActionPreference = 'Stop'
 $aumid = 'HKCU:\Software\Classes\AppUserModelId\Gormlin'
 New-Item -Path $aumid -Force > $null
@@ -77,7 +77,7 @@ $toast.Group = '%s'
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Gormlin').Show($toast)`,
 		activation, xmlEscape(notice.Title), xmlEscape(notice.Body),
 		xmlEscape(ToastActionContent), activation,
-		ToastTag(notice.Event.ID), ToastGroup)
+		notice.Tag(), ToastGroup)
 }
 func xmlEscape(value string) string {
 	var b bytes.Buffer

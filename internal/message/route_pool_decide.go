@@ -23,6 +23,7 @@ func (a *Authority) decisionFailed(cmd *seam.SendCommand, pool routing.Pool, sta
 	}
 	log.Warn("routing: decision failed", "receipt", true, "effect", "the send is refused and the chat says why",
 		"decision_point", "route_choice", "pool_id", pool.ID, "pool", pool.Name, "cause", cause,
+		"decision_endpoint", verdict.Endpoint, "decision_config_revision", verdict.ConfigRevision,
 		"decider", routing.DeciderName, "decision_model", verdict.Model, "model_digest", verdict.Digest,
 		"question_version", routing.QuestionVersion, "state_bytes", state.Bytes, "state_capped", state.Capped, "state_cut", state.Cut,
 		"decision_latency_ms", verdict.LatencyMS, "work_latency_ms", verdict.WorkLatencyMS,

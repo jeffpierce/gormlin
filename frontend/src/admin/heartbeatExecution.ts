@@ -13,20 +13,22 @@ export function executionLabel(o: HeartbeatOccurrence): string | undefined {
     case 'completed': return 'Completed';
     case 'failed': return 'Failed';
     case 'cancelled': return 'Cancelled';
-    case 'held': return 'Held';
+    case 'held': return o.execution?.reason === 'restart_historical_provenance_unavailable' ? 'Held after restart; historical destination unavailable, prior effects unknown' : 'Held';
     case 'interrupted': return 'Interrupted';
     case 'stopped': return 'Stopped before dispatch';
     case 'removed': return 'Removed before delivery';
-    case 'delivery_failed': return `Delivery failed${o.execution?.reason ? ` — ${o.execution.reason.replace(/_/g, ' ')}` : ''}`;
-    case 'unavailable': return `Execution source unavailable${o.execution?.reason ? ` — ${o.execution.reason.replace(/_/g, ' ')}` : ''}`;
-    case 'partial': return `Execution partly observed${o.execution?.reason ? ` — ${o.execution.reason.replace(/_/g, ' ')}` : ''}`;
-    case 'observation_failed': return `Execution observation failed${o.execution?.reason ? ` — ${o.execution.reason.replace(/_/g, ' ')}` : ''}`;
+    case 'delivery_failed': return `Delivery failed${o.execution?.reason ? ` â€” ${o.execution.reason.replace(/_/g, ' ')}` : ''}`;
+    case 'unavailable': return `Execution source unavailable${o.execution?.reason ? ` â€” ${o.execution.reason.replace(/_/g, ' ')}` : ''}`;
+    case 'partial': return `Execution partly observed${o.execution?.reason ? ` â€” ${o.execution.reason.replace(/_/g, ' ')}` : ''}`;
+    case 'observation_failed': return `Execution observation failed${o.execution?.reason ? ` â€” ${o.execution.reason.replace(/_/g, ' ')}` : ''}`;
     default: return undefined;
   }
 }
 
 export function canReleaseOccurrence(o: HeartbeatOccurrence): boolean {
-  if (o.resolution === 'completed' || o.resolution === 'operator_released' || o.resolution === 'interrupted') return false;
+  if (o.resolution === 'completed' || o.resolution === 'operator_released') return false;
+  if (o.execution?.reason === 'restart_operator_release_available' || o.execution?.reason === 'restart_historical_provenance_unavailable') return true;
+  if (o.resolution === 'interrupted') return false;
   const state = o.execution?.state;
   if (state && (active.has(state) || state === 'unavailable' || state === 'partial' || state === 'observation_failed' || state === 'completed' || state === 'interrupted')) return false;
   if (state === 'failed' || state === 'cancelled' || state === 'held' || state === 'stopped' || state === 'enrolled' || state === 'removed' || state === 'delivery_failed') return true;

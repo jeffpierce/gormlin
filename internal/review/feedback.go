@@ -16,6 +16,7 @@ import (
 const maxFeedbackBytes = 64 << 10
 
 type FeedbackResource struct {
+	Worktree     *seam.WorktreeOrigin       `json:"worktree,omitempty"`
 	RunReviewSet *RunFeedbackSource         `json:"run_review_set,omitempty"`
 	Command      seam.ReviewCommand         `json:"command"`
 	Identity     seam.DAGWorkerIdentity     `json:"identity"`
@@ -85,8 +86,8 @@ func (a *FeedbackAuthority) RequestChanges(ctx context.Context, endpoint seam.Su
 		return a.requestRunChanges(ctx, endpoint, command, raw, snapshot.Revision)
 	}
 	proposal := row.Proposal
-	if len(row.Identity) == 0 {
-		return seam.ReviewActionReceipt{}, errors.New("review: request-changes is not available for a task-end worktree changeset: its worker already finished and published nothing itself")
+	if proposal.Worktree != nil {
+		return a.requestWorktreeChanges(ctx, endpoint, command, raw, row, snapshot.Revision)
 	}
 	identity, err := a.store.book.identity(&row)
 	if err != nil {
@@ -164,7 +165,7 @@ func (a *FeedbackAuthority) replayFeedbackLocked(ctx context.Context, task strin
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
-	if resource.Delivery.WorkOriginID == "" {
+	if resource.Delivery.WorkOriginID == "" && state != "interrupted" {
 		return seam.ReviewActionReceipt{}, errors.New("review: saved request-changes delivery is missing")
 	}
 	return seam.ReviewActionReceipt{TaskID: seam.OpaqueID(task), CommandID: command.CommandID, ProposalID: command.ProposalID, Action: command.Action, State: seam.ReviewActionState(state), Feedback: &resource.Delivery}, nil
@@ -203,13 +204,17 @@ func (a *FeedbackAuthority) OpenProducer(ctx, lifetime context.Context, resource
 	if err != nil {
 		return nil, zero, err
 	}
-	if resource.Delivery.WorkOriginID == "" {
+	if resource.Delivery.WorkOriginID == "" || resource.Delivery.ExecutionState == "interrupted" {
 		return nil, zero, errors.New("review: feedback delivery is not settled")
 	}
 	return a.producerForResource(lifetime, resource)
 }
 
 func (a *FeedbackAuthority) producerForResource(lifetime context.Context, resource FeedbackResource) (*conversation.WorkProducer, seam.WorkProducerIdentity, error) {
+	if resource.Worktree != nil {
+		producer, err := a.worktreeFeedbackProducer(lifetime, resource.Producer)
+		return producer, resource.Producer, err
+	}
 	if resource.RunReviewSet != nil {
 		producer, err := a.runFeedbackProducer(lifetime, resource.Producer)
 		return producer, resource.Producer, err

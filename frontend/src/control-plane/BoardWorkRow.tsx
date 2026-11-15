@@ -1,17 +1,21 @@
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { GoalRuns } from '../goals/GoalRuns';
 import { GoalSteps } from '../goals/GoalSteps';
+import { BoardSetupReview } from './BoardSetupReview';
+import type { OllamaSetupJob } from '../bridge/onboardingLocalClient';
 import { elapsedText, KIND_LABEL, type BoardRow } from './boardWork';
+import type { BoardPendingAction } from './useBoardWork';
 
 export interface BoardWorkRowProps {
   readonly row: BoardRow;
   readonly now: number;
   readonly recent?: boolean;
-  readonly busy: boolean;
+  readonly pending?: BoardPendingAction;
   readonly stopError?: string;
   readonly fileBusy?: boolean;
   readonly fileError?: string;
+  readonly setupStale?: boolean;
   readonly onArchive?: (row: BoardRow) => void;
   readonly onDelete?: (row: BoardRow) => void;
   readonly selected: boolean;
@@ -19,11 +23,21 @@ export interface BoardWorkRowProps {
   readonly onStop: (row: BoardRow) => void;
   readonly onSelectRun: (runId: string) => void;
   readonly onGoalAction?: (row: BoardRow, action: 'pause' | 'resume') => void;
+  readonly onAcknowledgeSetup?: (job: OllamaSetupJob) => void;
 }
 
 /** One 44px Board row: glyph, name, state word, current task, progress, elapsed, and the 148px action cell. */
-export function BoardWorkRow({ row, now, recent = false, busy, stopError, fileBusy = false, fileError, onArchive, onDelete, selected, onOpenConversation, onStop, onSelectRun, onGoalAction }: BoardWorkRowProps) {
+export function BoardWorkRow({ row, now, recent = false, pending, stopError, fileBusy = false, fileError, setupStale = false, onArchive, onDelete, selected, onOpenConversation, onStop, onSelectRun, onGoalAction, onAcknowledgeSetup }: BoardWorkRowProps) {
   const [confirming, setConfirming] = useState(false);
+  const confirmDescription = useId();
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  const confirmButton = useRef<HTMLButtonElement>(null);
+  const wasConfirming = useRef(false);
+  useEffect(() => {
+    if (confirming) confirmButton.current?.focus();
+    else if (wasConfirming.current) deleteButton.current?.focus();
+    wasConfirming.current = confirming;
+  }, [confirming]);
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState('');
   const stateText = row.note ? `${row.state.word}: ${row.note}` : row.state.word;
@@ -36,6 +50,7 @@ export function BoardWorkRow({ row, now, recent = false, busy, stopError, fileBu
     finally { setOpening(false); }
   };
   const stopReason = row.stop.kind === 'none' ? row.stop.reason : '';
+  const pendingText = pending ? `${pending === 'stop' ? 'Stopping' : pending === 'pause' ? 'Pausing' : 'Resuming'} ${row.name}` : '';
   const pct = row.progress && row.progress.total > 0 ? Math.round((row.progress.done / row.progress.total) * 100) : 0;
   const elapsed = !row.live && !row.endedAt ? 'unknown' : elapsedText(row.startedAt, row.endedAt, now);
   return <li className={`boardWork__row${recent ? ' boardWork__row--recent' : ''}${selected ? ' boardWork__row--selected' : ''}`} aria-label={label}>
@@ -56,25 +71,27 @@ export function BoardWorkRow({ row, now, recent = false, busy, stopError, fileBu
       <div className="boardWork__actions">
         <button type="button" onClick={() => void open()} disabled={!row.conversationId || opening}
           title={row.conversationId ? undefined : row.noTabReason} aria-label={row.conversationId ? `Open tab for ${row.name}` : `Open tab unavailable for ${row.name}: ${row.noTabReason}`}>{opening ? 'Opening…' : 'Open tab'}</button>
-        {!recent && row.goal && onGoalAction && row.goal.state === 'active' && <button type="button" onClick={() => onGoalAction(row, 'pause')} disabled={busy} aria-label={`Pause goal ${row.name}`}>Pause</button>}
-        {!recent && row.goal && onGoalAction && ['paused', 'blocked', 'budget_exhausted'].includes(row.goal.state) && <button type="button" onClick={() => onGoalAction(row, 'resume')} disabled={busy} aria-label={`Resume goal ${row.name}`}>Resume</button>}
-        {!recent && <button type="button" className="boardWork__stop" onClick={() => onStop(row)} disabled={row.stop.kind === 'none' || busy}
-          title={stopReason || undefined} aria-label={stopReason ? `Stop unavailable for ${row.name}: ${stopReason}` : `Stop ${row.name}`}>{busy ? 'Stopping…' : 'Stop'}</button>}
+        {!recent && row.goal && onGoalAction && (pending === 'pause' || (pending !== 'resume' && row.goal.state === 'active')) && <button type="button" onClick={() => onGoalAction(row, 'pause')} disabled={Boolean(pending)} aria-label={pending === 'pause' ? `Pausing goal ${row.name}` : `Pause goal ${row.name}`}>{pending === 'pause' ? 'Pausing…' : 'Pause'}</button>}
+        {!recent && row.goal && onGoalAction && (pending === 'resume' || (pending !== 'pause' && ['paused', 'blocked', 'budget_exhausted'].includes(row.goal.state))) && <button type="button" onClick={() => onGoalAction(row, 'resume')} disabled={Boolean(pending)} aria-label={pending === 'resume' ? `Resuming goal ${row.name}` : `Resume goal ${row.name}`}>{pending === 'resume' ? 'Resuming…' : 'Resume'}</button>}
+        {!recent && <button type="button" className="boardWork__stop" onClick={() => onStop(row)} disabled={setupStale || row.stop.kind === 'none' || Boolean(pending)}
+          title={stopReason || undefined} aria-label={pending === 'stop' ? `Stopping ${row.name}` : stopReason ? `Stop unavailable for ${row.name}: ${stopReason}` : `Stop ${row.name}`}>{pending === 'stop' ? 'Stopping…' : 'Stop'}</button>}
+        <span className="gormlin-visually-hidden" role="status" aria-live="polite" aria-atomic="true">{pendingText}</span>
         {/* A job worker has no job file of its own: its run is what is archived or deleted. */}
         {recent && row.kind === 'dag-worker' && row.runId && <button type="button" onClick={() => onSelectRun(row.runId!)} aria-label={`Show the run ${row.name} worked in`}>Show run</button>}
-        {recent && row.jobId && onArchive && onDelete && !confirming && <><button type="button" disabled={fileBusy} onClick={() => onArchive(row)} aria-label={`Archive ${row.name}`}>{fileBusy ? 'Working…' : 'Archive'}</button>
-          <button type="button" disabled={fileBusy} onClick={() => setConfirming(true)} aria-label={`Delete ${row.name}`}>Delete</button></>}
+        {recent && row.jobId && onArchive && onDelete && !confirming && <><button type="button" disabled={fileBusy || setupStale} onClick={() => onArchive(row)} aria-label={`Archive ${row.name}`}>{fileBusy ? 'Working…' : 'Archive'}</button>
+          <button ref={deleteButton} type="button" disabled={fileBusy || setupStale} onClick={() => setConfirming(true)} aria-label={`Delete ${row.name}`}>Delete</button></>}
       </div>
     </div>
-    {recent && row.jobId && confirming && <div className="boardWork__fileActions"><span>Delete {row.name} and its log for good?</span>
-      <button type="button" className="boardWork__danger" disabled={fileBusy} onClick={() => { setConfirming(false); onDelete?.(row); }} aria-label={`Confirm delete ${row.name}`}>Delete for good</button>
+    {recent && row.jobId && confirming && <div className="boardWork__fileActions"><span id={confirmDescription}>{row.kind === 'dag-run' ? <>Delete {row.name} and its log? A record of its actions will be kept to recognize retries. It may include the original task instructions.</> : <>Delete {row.name} and its log for good?</>}</span>
+      <button ref={confirmButton} type="button" className="boardWork__danger" disabled={fileBusy || setupStale} onClick={() => { setConfirming(false); onDelete?.(row); }} aria-label={`Confirm delete ${row.name}`} aria-describedby={confirmDescription}>{row.kind === 'dag-run' ? 'Delete run' : 'Delete for good'}</button>
       <button type="button" onClick={() => setConfirming(false)}>Keep</button></div>}
     {row.goal && (row.goal.steps.length > 0 || row.goal.runs.length > 0) && <details className="boardWork__goalDetail">
       <summary>Steps and Jobs for {row.name}</summary>
       {row.goal.steps.length > 0 && <GoalSteps steps={row.goal.steps} label={`Steps for ${row.name}`} />}
       <GoalRuns runs={row.goal.runs} runsMore={row.goal.runsMore} onOpenRun={onSelectRun} />
     </details>}
-    {(openError || stopError || fileError) && <p className="boardSurface__error" role="alert">{openError || stopError || fileError}</p>}
+    {row.setupJob && onAcknowledgeSetup && <BoardSetupReview job={row.setupJob} busy={fileBusy} stale={setupStale} onAcknowledge={onAcknowledgeSetup} />}
+    {[openError, stopError, fileError].filter(Boolean).map((message, index) => <p className="boardSurface__error" role="alert" key={index}>{message}</p>)}
     {!recent && stopReason && <p className="boardWork__reason">Stop unavailable: {stopReason}</p>}
   </li>;
 }

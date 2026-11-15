@@ -48,7 +48,8 @@ func PathDefaults() Config {
 		MemoryEmbeddingKeepAlive: defaultMemoryEmbeddingKeepAlive, MemoryEmbeddingTimeout: defaultMemoryEmbeddingTimeout,
 		BrowserHomepage: defaultBrowserHomepage, LoggingLevel: defaultLoggingLevel, LoggingFormat: defaultLoggingFormat, SessionMode: defaultSessionMode,
 		LoggingRetentionBudgetBytes: defaultLoggingRetentionBudgetBytes,
-		BrowserSearchURLPrefix:      defaultBrowserSearchURLPrefix, BrowserSidebarWidth: defaultBrowserSidebarWidth,
+		DAGReplayTotalBytes:         DefaultDAGReplayTotalBytes, DAGReplayMaxRecords: DefaultDAGReplayMaxRecords, DAGReplayPerRunBytes: DefaultDAGReplayPerRunBytes,
+		BrowserSearchURLPrefix: defaultBrowserSearchURLPrefix, BrowserSidebarWidth: defaultBrowserSidebarWidth,
 		MaxTokens: defaultMaxTokens, ThinkingLevel: defaultThinkingLevel, Temperature: defaultTemperature,
 		DefaultPermissionTier: seam.PermissionTierFull, ContextCompaction: &contextCompaction}
 }

@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react';
+import { useEffect, useRef, type ReactElement, type ReactNode } from 'react';
 import type { AlertBadgeObservation } from '../bridge/generated/alerts.gen';
 import { StageTabBar, stagePanelDomId, stageTabDomId } from './StageTabBar';
 import type { StageTab, SurfaceTab } from './StageTabBar';
@@ -105,6 +105,16 @@ export function Stage({
 }: StageProps): ReactElement {
   const active: SurfaceTab = chatTab?.selected === true ? 'chat' : stageTab;
   const { hostRef, attachedNote } = useStageRect();
+  const shownCloseAttempt = useRef<string | null>(null);
+  const closeAttempt = browser.state.close?.attempt ?? null;
+  useEffect(() => {
+    if (closeAttempt === null) { shownCloseAttempt.current = null; return; }
+    if (shownCloseAttempt.current === closeAttempt) return;
+    shownCloseAttempt.current = closeAttempt;
+    // Quit negotiation needs a visible reply/save surface even when the
+    // operator started from Chat or Admin. They may switch away afterwards.
+    onSelect('browser');
+  }, [closeAttempt, onSelect]);
 
   return (
     <section className="stage" data-focus-zone="stage">

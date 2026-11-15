@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/goals"
+	outcomeclass "github.com/jeffpierce/gormlin/internal/outcome"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -24,7 +26,7 @@ type commandBoundaryStore interface {
 }
 
 func (r *Runtime) ObserveTerminal(ctx, lifetime context.Context, store terminalStore, snapshot seam.GoalExecutionSnapshot,
-	command seam.SendCommand, binding seam.BindingCoordinate, bindingIntent seam.WorkBindingIntent, route *seam.RouteModelCoordinate, configRevision uint64, outcome seam.Outcome, code seam.Code) (resultErr error) {
+	command seam.SendCommand, binding seam.BindingCoordinate, bindingIntent seam.WorkBindingIntent, route *seam.RouteModelCoordinate, configRevision uint64, outcome seam.Outcome, failure *seam.TypedError, paced bool) (resultErr error) {
 	if r == nil || r.store == nil || store == nil || snapshot.GoalID == "" || snapshot.WorkRole != "primary" {
 		return fmt.Errorf("goal terminal observation lacks exact primary scope")
 	}
@@ -66,9 +68,23 @@ func (r *Runtime) ObserveTerminal(ctx, lifetime context.Context, store terminalS
 	for _, item := range items {
 		observation.PendingInboxItemIDs = append(observation.PendingInboxItemIDs, item.ItemID)
 	}
+	var code seam.Code
+	if failure != nil {
+		code = failure.Code
+	}
 	matchedInterrupts := matchingInboxInterruptItems(items, snapshot.OperationID, outcome, code)
 	if outcome != seam.OutcomeCompleted && len(matchedInterrupts) == 0 {
-		observation.Blocker = &seam.GoalBlocker{Kind: "primary_operation_" + string(outcome), Cause: string(code)}
+		if outcome == seam.OutcomeFailed && failure != nil {
+			cause := safeGoalFailureCause(failure)
+			observation.TurnFailure = &seam.GoalTurnFailure{Code: code, Cause: cause, ProviderStatus: failure.UnderlyingCause.ProviderStatus, Paced: paced, PacingRequired: outcomeclass.GeminiInBandTransient(failure)}
+		} else {
+			cause := string(code)
+			if failure != nil && failure.Message != "" {
+				cause = failure.Message
+			}
+			cause, _ = diag.RedactText(cause)
+			observation.Blocker = &seam.GoalBlocker{Kind: "primary_operation_" + string(outcome), Cause: cause}
+		}
 	}
 	observation.Budgets = r.budgetObservations(ctx, view, observation.ObservedAt)
 	decision, err := r.EvaluateGoalBoundary(ctx, observation)
@@ -121,6 +137,17 @@ func (r *Runtime) ObserveTerminal(ctx, lifetime context.Context, store terminalS
 		return nil
 	}
 	return err
+}
+
+// Redact even contractually safe errors: some local failure producers wrap an
+// underlying error directly. The same normalized cause is stored and compared.
+func safeGoalFailureCause(failure *seam.TypedError) string {
+	cause := failure.UnderlyingCause.Message
+	if cause == "" {
+		cause = failure.Message
+	}
+	safe, _ := diag.RedactText(cause)
+	return safe
 }
 
 func goalTargetIncludes(target seam.GoalTarget, conversation seam.OpaqueID) bool {

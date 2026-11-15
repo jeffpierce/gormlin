@@ -47,6 +47,9 @@ type SendCommand struct {
 	InboxBatch []InboxItem `json:"-"`
 	// Origin is supplied by trusted host ingress, never decoded from page JSON.
 	Origin *AcceptedOrigin `json:"-"`
+	// ExpectedCredentialReference is host-only provenance for a queued legacy
+	// job result. A saved conversation choice may replace that selection.
+	ExpectedCredentialReference CredentialReferenceID `json:"-"`
 
 	// CommandID is unique command identity, never reused after
 	// acknowledgement.
@@ -73,6 +76,10 @@ type SendCommand struct {
 	// picked (internal/message/route_pool.go). In-process only: the conversation
 	// keeps the pool as its choice, while the member is this turn's coordinate.
 	ChosenFromPool *RouteModelIntent `json:"-"`
+
+	// ModelChoiceRevision is the observed conversation choice at selection.
+	// It only guards the later preference write; it never gates accepted work.
+	ModelChoiceRevision *int64 `json:"model_choice_revision,omitempty"`
 	// Input is canonical user content; adapters do not change identity coordinates.
 	Input                Content               `json:"input"`
 	BrowserAnswerForward *BrowserAnswerForward `json:"browser_answer_forward,omitempty"`

@@ -107,6 +107,7 @@ func OpenAuthorityWithOptions(ctx context.Context, l *homes.Homes, seed Config, 
 	// reason to refuse the saved authority at startup.
 	a := NewAuthority(snapshot.Config, log)
 	a.homes, a.revision = l, snapshot.Revision
+	a.publishPagePermissionsLocked() // authority has not escaped construction
 	if changed {
 		a.writeMu.Lock()
 		err = a.persistLocked(snapshot.Config)
@@ -135,6 +136,9 @@ func decodeStoredConfig(raw []byte) (Config, string, bool, error) {
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return Config{}, "", false, configError(seam.CodePolicyUnavailable, "snapshot_invalid", "The saved configuration cannot be read.")
 	}
+	if err := migrateStoredPresence(raw, &cfg); err != nil {
+		return Config{}, "", false, err
+	}
 	envUpgrade := openMCPEnvironment(cfg.MCPServers)
 	if openWebSearchKey(&cfg) {
 		envUpgrade = true
@@ -152,29 +156,48 @@ func decodeStoredConfig(raw []byte) (Config, string, bool, error) {
 }
 
 // persistLocked writes cfg to settings.json. The caller holds writeMu.
-func (a *Authority) persistLocked(cfg Config) error {
+func (a *Authority) persistLocked(cfg Config, joined ...map[string]any) error {
 	stored, err := configForStorage(cfg)
 	if err != nil {
 		return configError(seam.CodeConfigInvalid, "provider_state_persistence_hold", "Provider state uses a route descriptor that is not registered for durable configuration.")
 	}
-	sealMCPEnvironment(stored.MCPServers)
-	sealWebSearchKey(&stored)
-	if err := a.homes.Settings.Write(settingsSection, stored); err != nil {
+	finish := stageConfigSecrets(&stored)
+	// A panic has an unknown outcome: retain staged material for readback.
+	committed := true
+	defer func() { finish(committed) }()
+	sections := map[string]any{}
+	for _, group := range joined {
+		for key, value := range group {
+			sections[key] = value
+		}
+	}
+	sections[settingsSection] = stored
+	if err := a.homes.Settings.WriteSections(sections); err != nil {
+		committed = false
 		a.log.Error("configuration persist failed", "module", "config", "revision", a.revision, "cause", err.Error())
 		return err
 	}
+	committed = true
 	return nil
 }
 
 // publishLocked saves next and makes it the live configuration: either the
 // file write succeeds and the in-process state moves to it, or nothing changes. The caller holds writeMu.
-func (a *Authority) publishLocked(next Snapshot, source string) error {
-	if err := a.persistLocked(next.Config); err != nil {
+func (a *Authority) publishLocked(next Snapshot, source string, joined ...map[string]any) error {
+	// writeMu -> bindingMu -> mu. A native write finishes before a newer
+	// desired snapshot is committed; native callbacks never acquire writeMu.
+	a.palaceProfilesBindingMu.Lock()
+	defer a.palaceProfilesBindingMu.Unlock()
+	if err := a.persistLocked(next.Config, joined...); err != nil {
 		return err
 	}
 	a.mu.Lock()
 	previous := a.revision
 	a.config, a.revision, a.source = cloneConfig(next.Config), next.Revision, source
+	a.publishPagePermissionsLocked()
+	if next.palaceProfilesEdit {
+		a.palaceProfilesIntent = next.Revision
+	}
 	a.mu.Unlock()
 	a.log.Info("configuration published", "module", "config", "previous_revision", previous,
 		"revision", next.Revision, "source", source)

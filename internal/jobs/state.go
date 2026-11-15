@@ -12,7 +12,7 @@ func (s *Store) Get(_ context.Context, target seam.JobTarget) (seam.JobRecord, e
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, err := s.load(target)
+	b, err := s.loadRetained(target)
 	return b.Record, err
 }
 
@@ -32,15 +32,19 @@ func (s *Store) Lookup(_ context.Context, id seam.OpaqueID) (seam.JobRecord, err
 // Settle writes the terminal evidence. A job that is already terminal keeps
 // its first evidence. A detached foreground job's parent is told through the
 // in-process result outbox once the file is written.
-func (s *Store) Settle(_ context.Context, target seam.JobTarget, owner seam.HostProcessIdentity, settlement seam.JobSettlement) (seam.JobRecord, error) {
+func (s *Store) Settle(ctx context.Context, target seam.JobTarget, owner seam.HostProcessIdentity, settlement seam.JobSettlement) (seam.JobRecord, error) {
 	if err := validateTarget(target); err != nil {
 		return seam.JobRecord{}, err
 	}
 	if !validOutcome(settlement.Outcome) || settlement.ReasonCode == "" {
 		return seam.JobRecord{}, jobErr(seam.CodeJobInvalid, "job settlement evidence is incomplete")
 	}
+	finish, err := s.beginMutation(ctx, target.JobID)
+	if err != nil {
+		return seam.JobRecord{}, err
+	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockMutation(finish)
 	b, err := s.load(target)
 	if err != nil {
 		return seam.JobRecord{}, err
@@ -50,8 +54,10 @@ func (s *Store) Settle(_ context.Context, target seam.JobTarget, owner seam.Host
 		return seam.JobRecord{}, jobErr(seam.CodeJobDenied, "job settlement owner does not match admission owner")
 	}
 	if record.State == seam.JobTerminal {
-		s.log.Info("job settlement ignored", "job_id", target.JobID, "job_attempt_id", target.JobAttemptID,
-			"decision", "already_terminal", "outcome", record.Outcome, "offered_outcome", settlement.Outcome)
+		s.afterMutation(func() {
+			s.log.Info("job settlement ignored", "job_id", target.JobID, "job_attempt_id", target.JobAttemptID,
+				"decision", "already_terminal", "outcome", record.Outcome, "offered_outcome", settlement.Outcome)
+		})
 		return record, nil
 	}
 	if err := validateSettlement(record, settlement); err != nil {
@@ -62,7 +68,7 @@ func (s *Store) Settle(_ context.Context, target seam.JobTarget, owner seam.Host
 	b.Record.Cause = settlement.Cause
 	b.Record.ControlRevision++
 	result := settleWaiter(&b)
-	if err = s.save(b); err != nil {
+	if err = s.saveMutation(b); err != nil {
 		return seam.JobRecord{}, err
 	}
 	delete(s.active, target)
@@ -74,6 +80,9 @@ func (s *Store) Settle(_ context.Context, target seam.JobTarget, owner seam.Host
 }
 
 func validateSettlement(record seam.JobRecord, settlement seam.JobSettlement) error {
+	if record.ExternalOutcomeUnconfirmed || settlement.ExternalOutcomeUnconfirmed {
+		return jobErr(seam.CodeJobConflict, "external container completion remains unconfirmed")
+	}
 	if settlement.NoProcessCreated && (record.Process != nil || settlement.Exit != nil) {
 		return jobErr(seam.CodeJobInvalid, "no-process evidence conflicts with process or exit evidence")
 	}
@@ -115,12 +124,16 @@ func cloneExit(exit *seam.JobProcessExit) *seam.JobProcessExit {
 	return &copy
 }
 
-func (s *Store) MarkShutdown(_ context.Context, target seam.JobTarget, owner seam.HostProcessIdentity) (seam.JobRecord, error) {
+func (s *Store) MarkShutdown(ctx context.Context, target seam.JobTarget, owner seam.HostProcessIdentity) (seam.JobRecord, error) {
 	if err := validateTarget(target); err != nil {
 		return seam.JobRecord{}, err
 	}
+	finish, err := s.beginMutation(ctx, target.JobID)
+	if err != nil {
+		return seam.JobRecord{}, err
+	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockMutation(finish)
 	b, err := s.load(target)
 	if err != nil {
 		return seam.JobRecord{}, err
@@ -134,7 +147,7 @@ func (s *Store) MarkShutdown(_ context.Context, target seam.JobTarget, owner sea
 	if !b.Record.ShutdownRequested {
 		b.Record.ShutdownRequested, b.Record.UpdatedAt = true, now()
 		b.Record.ControlRevision++
-		if err = s.save(b); err != nil {
+		if err = s.saveMutation(b); err != nil {
 			return seam.JobRecord{}, err
 		}
 	}

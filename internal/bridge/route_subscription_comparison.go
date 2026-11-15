@@ -106,9 +106,9 @@ func (r *Router) submitSubscription(env Envelope, deps Deps, log *slog.Logger, c
 	var ok bool
 	var rejection *seam.Rejection
 	if command {
-		ok, rejection = deps.Lanes.SubmitRecovery(seam.LaneCommand, env.CorrelationID, work)
+		ok, rejection = deps.Lanes.SubmitRecoveryRequest(seam.LaneCommand, env, work)
 	} else {
-		ok, rejection = deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, work)
+		ok, rejection = deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, work)
 	}
 	if !ok {
 		r.replyRejection(env, rejection, log)

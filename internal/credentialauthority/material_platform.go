@@ -16,7 +16,7 @@ func protectProviderMaterial(sourceID string, value []byte) (blob []byte, protec
 	if len(value) == 0 {
 		return nil, false, errors.New("provider material is empty")
 	}
-	wire, perr := secretstore.Protect("provider/"+sourceID, value)
+	wire, perr := secretstore.ProtectVersion("provider/"+sourceID, value)
 	if perr != nil {
 		secretstore.NoteUnprotected(materialSubject(sourceID), perr)
 		return append([]byte(nil), value...), false, nil

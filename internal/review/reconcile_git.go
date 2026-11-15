@@ -18,6 +18,11 @@ func ObserveLanding(ctx context.Context, proposal Proposal, receipt LandingRecei
 	if err := snapshot.Verify(); err != nil {
 		return out, err
 	}
+	if proposal.Worktree != nil {
+		if merged, settled, err := observeMergedWorktree(ctx, proposal, receipt); settled || err != nil {
+			return merged, err
+		}
+	}
 	if _, err := repositoryRoot(ctx, snapshot.Repository); err != nil {
 		return out, err
 	}
@@ -73,6 +78,9 @@ func ObserveLanding(ctx context.Context, proposal Proposal, receipt LandingRecei
 		out.State, out.Reason = "index_repair_available", "The exact approved commit is HEAD. Selected index entries still match their retained preimages; they can be synchronized without changing working files or unrelated staged entries."
 	} else {
 		out.State, out.Reason = "landed", "The exact approved commit and its selected index entries are present."
+		if proposal.Worktree != nil {
+			out.State, out.Reason = "merge_available", "The approved commit is on the task branch but has not reached the base branch. Resume the approved merge."
+		}
 	}
 	return out, nil
 }
@@ -146,7 +154,7 @@ func RepairLandingIndex(ctx context.Context, proposal Proposal, receipt LandingR
 	if err != nil {
 		return observation, err
 	}
-	if observation.State == "landed" {
+	if observation.State == "landed" || observation.State == "merge_available" {
 		return observation, nil
 	}
 	if observation.State != "index_repair_available" {

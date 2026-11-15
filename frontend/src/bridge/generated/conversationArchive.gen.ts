@@ -21,6 +21,7 @@ export interface ArchivedConversation {
 export interface ArchivedConversationList {
   readonly conversations: readonly ArchivedConversation[];
   readonly truncated: boolean;
+  readonly next_cursor?: string;
 }
 
 export interface ConversationArchiveCommand {

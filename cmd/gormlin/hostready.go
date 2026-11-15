@@ -106,7 +106,7 @@ func globalWorkCounts(ctx context.Context, d windowDeps, readers ...seam.GlobalW
 		return hostReadyWorkCounts{}, err
 	}
 	return hostReadyWorkCounts{
-		Running: counts.Running, Holds: counts.Holds, Unobserved: counts.Unobserved,
+		Running: counts.Running, Holds: counts.Holds, Unobserved: counts.Unobserved, Issues: counts.Issues,
 	}, nil
 }
 

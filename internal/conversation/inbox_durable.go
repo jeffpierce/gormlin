@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -36,6 +37,15 @@ func appendInboxQueued(conversation seam.OpaqueID, item seam.InboxItem) error {
 	return appendDiscordFactLine(conversation, factInboxQueue, inboxQueueLine{Op: inboxLineQueue, ItemID: item.ItemID, Item: &item, Send: item.Send})
 }
 
+func appendInboxQueuedContext(ctx context.Context, files *TranscriptFiles, item seam.InboxItem) error {
+	item.State = "pending"
+	return files.AppendFact(ctx, string(item.ConversationID), factInboxQueue, inboxQueueLine{Op: inboxLineQueue, ItemID: item.ItemID, Item: &item, Send: item.Send})
+}
+
+func appendInboxSettledContext(ctx context.Context, files *TranscriptFiles, conversation, item seam.OpaqueID, cause string) error {
+	return files.AppendFact(ctx, string(conversation), factInboxQueue, inboxQueueLine{Op: inboxLineSettle, ItemID: item, Cause: cause})
+}
+
 // appendInboxSettled writes that the item will not be delivered.
 func appendInboxSettled(conversation, item seam.OpaqueID, cause string) error {
 	return appendDiscordFactLine(conversation, factInboxQueue, inboxQueueLine{Op: inboxLineSettle, ItemID: item, Cause: cause})
@@ -48,6 +58,19 @@ func rehomeDurableInbox(from seam.OpaqueID, item seam.InboxItem) error {
 		return err
 	}
 	if err := appendInboxSettled(from, item.ItemID, "rolled_over"); err != nil {
+		return fmt.Errorf("conversation: settle rehomed inbox item %s on %s: %w", item.ItemID, from, err)
+	}
+	return nil
+}
+
+// rehomeDurableInboxContext keeps rehome notifications in the caller's
+// transaction scope, including a partially completed copy.
+func rehomeDurableInboxContext(ctx context.Context, files *TranscriptFiles, from seam.OpaqueID, item seam.InboxItem) error {
+	item.State = "pending"
+	if err := files.AppendFact(ctx, string(item.ConversationID), factInboxQueue, inboxQueueLine{Op: inboxLineQueue, ItemID: item.ItemID, Item: &item, Send: item.Send}); err != nil {
+		return err
+	}
+	if err := files.AppendFact(ctx, string(from), factInboxQueue, inboxQueueLine{Op: inboxLineSettle, ItemID: item.ItemID, Cause: "rolled_over"}); err != nil {
 		return fmt.Errorf("conversation: settle rehomed inbox item %s on %s: %w", item.ItemID, from, err)
 	}
 	return nil

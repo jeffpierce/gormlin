@@ -44,7 +44,12 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 	var g *goal
 	var err error
 	if command.Action == seam.GoalCreate {
-		if g, err = s.newGoal(command, caller, now); err != nil {
+		if caller.PlanOrigin != nil {
+			if prior, found, e := s.existingPlanGoal(command, caller); e != nil || found {
+				return prior, e
+			}
+		}
+		if g, err = s.newGoal(ctx, command, caller, now); err != nil {
 			return seam.GoalReceipt{}, err
 		}
 	} else {
@@ -53,6 +58,11 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 		}
 		if g, err = s.load(command.GoalID); err != nil {
 			return seam.GoalReceipt{}, err
+		}
+		if command.Action == seam.GoalStop && caller.PlanOrigin != nil {
+			if prior, found, e := existingPlanStop(g, command); e != nil || found {
+				return prior, e
+			}
 		}
 		if err = s.applyToExisting(g, command, caller); err != nil {
 			return seam.GoalReceipt{}, err
@@ -89,7 +99,13 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 	if command.Progress != nil {
 		g.body.Progress = append(g.body.Progress, progressRecord{Revision: revision, Progress: *command.Progress})
 	}
-	if err = s.save(g); err != nil {
+	save := func(token seam.OpaqueID) error { g.body.AcceptedWorkStart = token; return s.save(g) }
+	if command.Action == seam.GoalCreate && s.coverageStarter != nil {
+		err = s.coverageStarter.WithGoalAcceptedWorkStart(ctx, g.id(), g.body.Original, save)
+	} else {
+		err = s.save(g)
+	}
+	if err != nil {
 		return seam.GoalReceipt{}, err
 	}
 	s.logApply(receipt, "applied", nil)
@@ -99,7 +115,7 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 	return receipt, nil
 }
 
-func (s *Store) newGoal(command seam.GoalCommand, caller seam.GoalCommandContext, now time.Time) (*goal, error) {
+func (s *Store) newGoal(ctx context.Context, command seam.GoalCommand, caller seam.GoalCommandContext, now time.Time) (*goal, error) {
 	if command.Spec == nil {
 		return nil, refuse(seam.CodeJobInvalid, "goals: create requires a full specification")
 	}
@@ -111,7 +127,7 @@ func (s *Store) newGoal(command seam.GoalCommand, caller seam.GoalCommandContext
 		return nil, err
 	}
 	if caller.Actor == seam.GoalActorPrimaryAgent {
-		if err := s.refuseSecondGoal(spec); err != nil {
+		if err := s.refuseSecondGoal(ctx, spec, caller.PrincipalID); err != nil {
 			return nil, err
 		}
 	}
@@ -124,7 +140,10 @@ func (s *Store) newGoal(command seam.GoalCommand, caller seam.GoalCommandContext
 	spec.Target.PrincipalID = caller.PrincipalID
 	g := &goal{}
 	g.job.ID, g.job.CreatedAt = string(seam.NewOpaqueID()), now
-	g.body = goalBody{PrincipalID: caller.PrincipalID, StandingAgentID: spec.Target.StandingAgentID, Original: original,
+	if caller.PlanOrigin != nil {
+		g.job.ID = caller.PlanOrigin.GoalID
+	}
+	g.body = goalBody{PlanOrigin: caller.PlanOrigin, PrincipalID: caller.PrincipalID, StandingAgentID: spec.Target.StandingAgentID, Original: original,
 		Spec: spec, State: seam.GoalActive}
 	return g, nil
 }

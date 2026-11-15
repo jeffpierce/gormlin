@@ -30,7 +30,7 @@ func goCefPopupWindowAdopted(openerHandle, browserID, matchedBy C.int) {
 		slog.Warn("cef.popup.window.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser, "opener_handle", int(openerHandle))
 		return
 	}
-	how := map[int]string{1: "root_window", 2: "opener_pending_order"}[int(matchedBy)]
+	how := map[int]string{1: "root_window", 2: "opener_pending_order", 3: "exact_lifecycle_popup_no_widget"}[int(matchedBy)]
 	if how == "" {
 		h.log.Warn("cef.popup.window.adopted", "module", moduleBrowser, "receipt", true,
 			"opener_handle", int(openerHandle), "popup_browser_id", int(browserID),
@@ -49,7 +49,7 @@ func goCefPopupWindowClose(openerHandle, browserID, outcome C.int) {
 		return
 	}
 	what := map[int]string{1: "close_requested", 2: "teardown_in_progress", 3: "no_popup_window_destroyed",
-		4: "pending_window_dropped"}[int(outcome)]
+		4: "pending_window_dropped", 5: "native_destroy_pending"}[int(outcome)]
 	h.log.Info("cef.popup.window.close", "module", moduleBrowser, "receipt", true,
 		"opener_handle", int(openerHandle), "popup_browser_id", int(browserID), "outcome", what)
 }

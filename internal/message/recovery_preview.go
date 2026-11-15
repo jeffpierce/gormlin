@@ -19,7 +19,7 @@ func (a *Authority) PreviewRecovery(ctx context.Context, request seam.RecoveryPr
 		reply.Error = failure
 		return reply, nil
 	}
-	recovered := reader.ReadCompleted(ctx, attempt, handle)
+	recovered := a.readCompletedRecovery(ctx, reader, attempt, handle)
 	view, failure, err := a.classifyAdoption(ctx, c, attempt, handle, recovered)
 	if err != nil {
 		return reply, err

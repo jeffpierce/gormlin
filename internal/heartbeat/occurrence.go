@@ -25,6 +25,9 @@ func (s *Store) AttachOccurrence(_ context.Context, principal, occurrenceID, wak
 		if o.WakeOriginID != wakeOriginID || o.EnrollmentSequence != 0 {
 			return copyOccurrence(o), errors.New("heartbeat: occurrence attachment conflict")
 		}
+		if s.savePending {
+			return copyOccurrence(o), s.persistLocked()
+		}
 		return copyOccurrence(o), nil
 	}
 	if o.State == seam.HeartbeatOccurrenceHeld {
@@ -32,11 +35,9 @@ func (s *Store) AttachOccurrence(_ context.Context, principal, occurrenceID, wak
 	}
 	o.State, o.WakeOriginID, o.EnrollmentSequence, o.UpdatedAt = seam.HeartbeatOccurrenceEnrolled, wakeOriginID, 0, time.Now().UTC()
 	if schedule, ok := s.schedules[string(o.ScheduleID)]; ok && schedule.LastOccurrenceID == o.OccurrenceID {
-		previous := *schedule
 		schedule.LastWakeOriginID, schedule.LastEnrollmentSequence, schedule.UpdatedAt = wakeOriginID, 0, o.UpdatedAt
 		if err = s.persistLocked(); err != nil {
-			*schedule = previous
-			o.State, o.WakeOriginID, o.EnrollmentSequence = seam.HeartbeatOccurrencePending, "", 0
+			// Admission is already live. Never erase its only ownership link.
 			return copyOccurrence(o), err
 		}
 	}
@@ -68,7 +69,7 @@ func (s *Store) ResolveOccurrence(_ context.Context, principal seam.OpaqueID, cm
 	if err != nil {
 		return out, err
 	}
-	if cmd.Resolution == seam.HeartbeatResolutionCompleted && (o.WakeOriginID == "" || (o.State != seam.HeartbeatOccurrenceEnrolled && o.Resolution != seam.HeartbeatResolutionFailed && o.Resolution != seam.HeartbeatResolutionCancelled && o.Resolution != seam.HeartbeatResolutionInterrupted)) {
+	if cmd.Resolution == seam.HeartbeatResolutionCompleted && (o.WakeOriginID == "" || (o.State != seam.HeartbeatOccurrenceEnrolled && o.Resolution != seam.HeartbeatResolutionFailed && o.Resolution != seam.HeartbeatResolutionCancelled && o.Resolution != seam.HeartbeatResolutionInterrupted && !s.rebuilt[string(o.OccurrenceID)])) {
 		return copyOccurrence(o), errors.New("heartbeat: completion requires an enrolled wake origin")
 	}
 	if cmd.Resolution == seam.HeartbeatResolutionOperatorReleased && o.State != seam.HeartbeatOccurrenceHeld && !(o.State == seam.HeartbeatOccurrenceEnrolled && (cmd.HoldReason == "wake_stopped" || cmd.HoldReason == "operator_terminal_release")) {

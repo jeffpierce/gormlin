@@ -2,77 +2,7 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: PageStreamEvent).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { Actor, BindingCoordinate, Causal, Code, Content, ContentBlock, ContentBlockType, ContextOverflow, ExecutionMode, FallbackDisposition, FrameCoordinate, GeneratedMedia, GeneratedMediaFailure, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Phase, Presentation, ProviderPartState, Redaction, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TypedError, UnderlyingCause } from './common.gen';
-export type { Actor, BindingCoordinate, Causal, Code, Content, ContentBlock, ContentBlockType, ContextOverflow, ExecutionMode, FallbackDisposition, FrameCoordinate, GeneratedMedia, GeneratedMediaFailure, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Phase, Presentation, ProviderPartState, Redaction, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TypedError, UnderlyingCause };
+import type { Actor, BindingCoordinate, Causal, Code, Content, ContentBlock, ContentBlockType, ContextOverflow, ExecutionMode, FallbackDisposition, FrameCoordinate, GeneratedMedia, GeneratedMediaFailure, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, PageDeltaImage, PageStreamDelta, PageStreamEvent, PageToolError, Phase, Presentation, ProviderPartState, Redaction, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, StreamEventType, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, ToolStreamPayload, TypedError, UnderlyingCause } from './common.gen';
+export type { Actor, BindingCoordinate, Causal, Code, Content, ContentBlock, ContentBlockType, ContextOverflow, ExecutionMode, FallbackDisposition, FrameCoordinate, GeneratedMedia, GeneratedMediaFailure, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, PageDeltaImage, PageStreamDelta, PageStreamEvent, PageToolError, Phase, Presentation, ProviderPartState, Redaction, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, StreamEventType, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, ToolStreamPayload, TypedError, UnderlyingCause };
 
 export const SchemaStreamEvent = "gormlin.message.stream.v1";
-
-export interface PageDeltaImage {
-  readonly type: string;
-  readonly uri: string;
-  readonly media_type: string;
-  readonly size: number;
-  readonly filename: string;
-  readonly provider_item_id: string;
-  readonly generated: GeneratedMedia | null;
-}
-
-export interface PageStreamDelta {
-  readonly text?: string;
-  readonly images?: readonly PageDeltaImage[];
-  readonly tool_call_id?: string;
-  readonly name?: string;
-  readonly arguments?: unknown;
-  readonly action?: string;
-  readonly target?: string;
-  readonly note?: string;
-  readonly result?: unknown;
-  readonly error?: PageToolError;
-  readonly duration_ms?: number;
-  readonly is_error?: boolean;
-  readonly result_metadata?: unknown;
-  readonly structured_content?: unknown;
-  readonly original_result?: ToolResultArtifactRef;
-  readonly status?: boolean;
-}
-
-export interface PageStreamEvent {
-  readonly delivery?: FrameCoordinate;
-  readonly schema_version: string;
-  readonly operation_id: string;
-  readonly trace_id: string;
-  readonly causal: Causal;
-  readonly created_at: string;
-  readonly config_revision: string | number | null;
-  readonly actor: Actor;
-  readonly redaction: Redaction;
-  readonly stream_id: string;
-  readonly sequence: number;
-  readonly event_type: StreamEventType;
-  readonly message_id: string;
-  readonly delta: PageStreamDelta | null;
-  readonly provider_item_id: string | null;
-  readonly provider_phase?: string;
-  readonly terminal: boolean;
-  readonly underlying_cause: UnderlyingCause | null;
-  readonly tool_event?: ToolStreamPayload;
-}
-
-export interface PageToolError {
-  readonly code: string;
-  readonly message: string;
-  readonly content?: Content;
-}
-
-export type StreamEventType = 'message.started' | 'content.delta' | 'reasoning.delta' | 'tool.started' | 'tool.progress' | 'tool.completed' | 'message.completed' | 'message.failed' | 'message.cancelled';
-
-export interface ToolStreamPayload {
-  readonly tool_call_id: string;
-  readonly name?: string;
-  readonly arguments?: unknown;
-  readonly note?: string;
-  readonly result?: ToolResult;
-  readonly error?: TypedError;
-  readonly duration?: number;
-  readonly status?: boolean;
-}

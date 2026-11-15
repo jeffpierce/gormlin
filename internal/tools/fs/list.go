@@ -14,8 +14,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/workspace"
 )
 
-var skippedDirs = map[string]bool{".git": true, "node_modules": true, "vendor": true, "target": true}
-
 // List returns files matching pattern. Relative paths resolve from the
 // operation's workspace root (internal/workspace.RootFromContext).
 func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult, error) {
@@ -94,7 +92,8 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 				return nil
 			}
 			if entry.IsDir() {
-				if skippedDirs[entry.Name()] || ignorer.Ignored(filePath, true) {
+				if ignorer.Ignored(filePath, true) {
+					omissions.Skipped("ignored", filePath)
 					return filepath.SkipDir
 				}
 				return nil

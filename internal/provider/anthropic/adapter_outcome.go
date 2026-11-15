@@ -76,15 +76,20 @@ func httpFailed(ctx context.Context, log *slog.Logger, req seam.DispatchRequest,
 		toolPath, toolName, toolSchemaCause = providerErr.diagnosticToolFailure(sent.wire)
 		messagePath = providerErr.diagnosticMessagePath()
 	}
-	out := seam.DispatchOutcome{Evidence: []seam.Evidence{ev}}
+	out, classified := rejectedOutcome(log, req, ev, perr)
 	causeReason := ""
-	if failure := namedHTTPFailure(status, perr, sent.wire, req.Binding.VendorModelID, sent.applied); failure != nil {
+	if failure := namedHTTPFailure(status, perr, sent.wire, req.Binding.VendorModelID, sent.applied); out.Failure == nil && failure != nil {
 		out.Failure, causeReason = failure, failure.UnderlyingCause.Reason
 	}
+	if out.Failure != nil {
+		causeReason = out.Failure.UnderlyingCause.Reason
+	}
+	perr = classified
 	level := httpResponseLevel(status)
-	if pe, ok := perr.(*providerError); ok {
+	var pe *providerError
+	if errors.As(perr, &pe) {
 		if _, overflow := pe.contextOverflow(); overflow {
-			level = slog.LevelInfo // classified below as a context overflow (INFO)
+			level = slog.LevelInfo // classified as a context overflow (INFO)
 		}
 	}
 	log.Log(context.Background(), level, "anthropic: error response", "status", status, "request_id", ev.ProviderRequestID,
@@ -94,11 +99,6 @@ func httpFailed(ctx context.Context, log *slog.Logger, req seam.DispatchRequest,
 	if req.UsageObserver != nil {
 		obsErr := req.UsageObserver.Observe(context.WithoutCancel(ctx), usageObservation(nil, nil, ev.ProviderRequestID, "http_error", time.Now()))
 		perr = errors.Join(perr, obsErr)
-	}
-	if out.Failure == nil {
-		// Unnamed here on purpose (e.g. "prompt is too long"): the shared
-		// context-overflow classification decides, so compact-and-retry can act.
-		return rejectedOutcome(log, req, ev, perr)
 	}
 	return out, perr
 }

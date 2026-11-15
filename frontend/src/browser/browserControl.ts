@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pageHostClient } from '../bridge/client';
 import { Schema } from '../bridge/schemas';
-import type { BrowserControlEvent } from './browserClient';
+import type { BrowserControlEvent, BrowserOwnership } from './browserClient';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import { controlResultOf, initialBrowserState, stateEventOf, viewFromEvent, viewFromResult, type BrowserControlResult, type BrowserViewState } from './browserClient';
 import { chromeOptionsWire } from './browserDownloadsState';
@@ -17,19 +17,79 @@ export interface BrowserControlApi {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
+
+const latchStates = new Set(['unknown', 'saved', 'pending', 'failed']);
+
+function normalizedOwner(owner: BrowserOwnership): BrowserOwnership {
+  const revision = owner.latch_durability_revision;
+  const validRevision = typeof revision === 'number' && Number.isSafeInteger(revision) && revision > 0;
+  if (!validRevision || !latchStates.has(owner.latch_durability ?? '')) {
+    return { ...owner, latch_durability: 'unknown', latch_durability_revision: 0 };
+  }
+  return owner;
+}
+
+function sameActor(left: BrowserOwnership['owner'], right: BrowserOwnership['owner']): boolean {
+  if (left === null || right === null) return left === right;
+  return left.operation_id === right.operation_id && left.conversation_id === right.conversation_id
+    && left.standing_agent_id === right.standing_agent_id && left.host_id === right.host_id
+    && left.endpoint_id === right.endpoint_id && left.attachment_id === right.attachment_id
+    && left.attachment_revision === right.attachment_revision && left.accepted_at === right.accepted_at;
+}
+
+function sameOwnerIdentity(left: BrowserOwnership, right: BrowserOwnership): boolean {
+  return left.revision === right.revision && left.auto_acquire === right.auto_acquire
+    && sameActor(left.owner, right.owner) && sameActor(left.previous_owner, right.previous_owner)
+    && left.resumable === right.resumable;
+}
+
+function mergeOwner(previous: BrowserOwnership, incomingValue: BrowserOwnership): BrowserOwnership {
+  const incoming = normalizedOwner(incomingValue);
+  if (incoming.revision > previous.revision) {
+    if ((incoming.latch_durability_revision ?? 0) <= (previous.latch_durability_revision ?? 0)) {
+      // A newer control revision with a missing or reset observation sequence
+      // is still usable for control state, but cannot certify persistence.
+      return { ...incoming, latch_durability: 'unknown', latch_durability_revision: 0 };
+    }
+    return incoming;
+  }
+  if (incoming.revision < previous.revision || !sameOwnerIdentity(previous, incoming)) return previous;
+
+  const stateForward = incoming.state === previous.state
+    || (previous.state === 'transition' && (incoming.state === 'human' || incoming.state === 'agent'));
+  if (!stateForward) return previous;
+  const previousDurabilityRevision = previous.latch_durability_revision ?? 0;
+  const incomingDurabilityRevision = incoming.latch_durability_revision ?? 0;
+  if (incomingDurabilityRevision > previousDurabilityRevision) return incoming;
+  if (previousDurabilityRevision === 0 && incomingDurabilityRevision === 0
+    && previous.state === 'transition' && (incoming.state === 'human' || incoming.state === 'agent')) {
+    // Older/legacy hosts do not carry the ordering field. Accept the settled
+    // control state, but never infer that its preference is durably saved.
+    return { ...incoming, latch_durability: 'unknown', latch_durability_revision: 0 };
+  }
+  return previous;
+}
+
 function acceptState(previous: BrowserViewState, next: BrowserViewState): BrowserViewState {
   const sameTarget = previous.target_id !== null && previous.target_id === next.target_id
     && previous.generation === next.generation;
-  if (!sameTarget) return next;
+  if (!sameTarget) {
+    if (previous.target_id !== null && next.target_id !== null && previous.generation !== null
+      && next.generation !== null && next.generation < previous.generation) return previous;
+    return { ...next, input_owner: normalizedOwner(next.input_owner) };
+  }
   const observationFresh = previous.observation === null || (next.observation !== null
     && next.observation.revision >= previous.observation.revision);
-  const ownerFresh = next.input_owner.revision >= previous.input_owner.revision;
+  const inputOwner = mergeOwner(previous.input_owner, next.input_owner);
+  const closeFresh = (next.close_revision ?? 0) > (previous.close_revision ?? 0);
+  const close = closeFresh ? next.close : previous.close;
+  const closeRevision = closeFresh ? next.close_revision : previous.close_revision;
+  const ownerFresh = inputOwner !== previous.input_owner;
   const historyStatusFresh = historyStatusIsFresh(previous.history_status, next.history_status); const historyFresh = next.history_status === null ? previous.history_status === null && observationFresh : historyStatusFresh;
-  if (!observationFresh && !ownerFresh && !historyStatusFresh) return previous;
-  return { ...(observationFresh ? next : previous), input_owner: ownerFresh ? next.input_owner : previous.input_owner,
+  if (!observationFresh && !ownerFresh && !historyStatusFresh && !closeFresh) return previous;
+  return { ...(observationFresh ? next : previous), input_owner: inputOwner, close, close_revision: closeRevision,
     history: historyFresh ? next.history : previous.history, history_status: historyStatusFresh ? next.history_status : previous.history_status, history_error: previous.history_error };
 }
-function uuid(): string { return typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID() : `browser-${Date.now()}-${Math.random().toString(16).slice(2)}`; }
 export function useBrowserControl(): BrowserControlApi {
   const client = useMemo(() => pageHostClient(), []);
   const mounted = useRef(true);
@@ -51,9 +111,8 @@ export function useBrowserControl(): BrowserControlApi {
       observation_revision: result.observation?.revision ?? null, document_revision: result.observation?.document_revision ?? null,
     });
     const owner = result.input_owner;
-    setState((previous) => owner.revision >= previous.input_owner.revision
-      && result.target_id === previous.target_id && result.generation === previous.generation
-      ? { ...previous, input_owner: owner } : previous);
+    setState((previous) => result.target_id === previous.target_id && result.generation === previous.generation
+      ? { ...previous, input_owner: mergeOwner(previous.input_owner, owner) } : previous);
     const historyStatus = result.history_status, isHistoryRetry = result.action === 'retry_history';
     const history = result.history ?? [];
     const retryFailed = result.outcome === 'rejected' || Boolean(result.error); const retryError = retryFailed && !(result.error_code === 'history_retry_failed' && (historyStatus.read_error || historyStatus.write_error)) ? historyRetryError(result.error_code, result.error) : '';
@@ -65,17 +124,19 @@ export function useBrowserControl(): BrowserControlApi {
   }, [applyState]);
   /** One control request: the page client owns the correlation, the reply schema and the deadline. */
   const call = useCallback(async (payload: BrowserControlEvent): Promise<BrowserControlResult> => {
-    const correlation_id = uuid();
-    recordDiagnosticMetadata('browser.control.send', { kind: 'command', correlation_id, action: payload.action, target_id: payload.target_id, generation: payload.generation });
+    let correlation_id: string | null = null;
     try {
-      const result = controlResultOf(await client.request('command', Schema.BrowserControl, { ...payload }, [Schema.BrowserControl], 10_000));
-      if (mounted.current) applyReply(result, correlation_id);
+      const result = controlResultOf(await client.request('command', Schema.BrowserControl, { ...payload }, [Schema.BrowserControl], 10_000, (id) => {
+        correlation_id = id;
+        recordDiagnosticMetadata('browser.control.send', { kind: 'command', correlation_id: id, action: payload.action, target_id: payload.target_id, generation: payload.generation });
+      }));
+      if (mounted.current && correlation_id !== null) applyReply(result, correlation_id);
       return result;
     } catch (cause: unknown) {
       const code = typeof cause === 'object' && cause !== null && 'code' in cause && typeof cause.code === 'string' ? cause.code : 'unclassified';
       reportActiveUIEvent({ level: 'warn', event: 'browser.control.failed', surface: 'browser', cause: code, fields: { correlation_id, action: payload.action } });
       const text = typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string' ? cause.message : '';
-      throw new Error(text || 'Browser control failed');
+      throw Object.assign(new Error(text || 'Browser control failed'), { code, correlation_id, schema_version: Schema.BrowserControl });
     }
   }, [applyReply, client]);
   useEffect(() => {
@@ -94,6 +155,9 @@ export function useBrowserControl(): BrowserControlApi {
       ...(options?.answer_id === undefined ? {} : { answer_id: options.answer_id }),
       ...(options?.conversation_id === undefined ? {} : { conversation_id: options.conversation_id }),
       ...(options?.request_id === undefined ? {} : { request_id: options.request_id }),
+      ...(options?.request_revision === undefined ? {} : { request_revision: options.request_revision }),
+      ...(options?.session_save_revision === undefined ? {} : { session_save_revision: options.session_save_revision }),
+      ...(options?.secure_session_generation === undefined ? {} : { secure_session_generation: options.secure_session_generation }),
       ...(options?.text === undefined ? {} : { text: options.text }),
       ...(options?.operation_id === undefined ? {} : { operation_id: options.operation_id }),
       ...(options?.observed_url === undefined ? {} : { observed_url: options.observed_url }),

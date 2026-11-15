@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -54,22 +53,17 @@ func validateRunWorkspace(value seam.DAGRunWorkspace, parent seam.OpaqueID) erro
 	return nil
 }
 
-// inheritTaskWorkspace gives a freshly admitted child the run's workspace, or
-// its own worktree (isolated) when the attempt has one.
-func (s *Store) inheritTaskWorkspace(ctx context.Context, producer *conversation.WorkProducer, run *runDoc, originID seam.OpaqueID, isolated string) error {
-	value := run.Workspace
-	if value == nil {
+// taskWorkspace freezes the effective child root before executable enrollment.
+func taskWorkspace(run *runDoc, wt *worktreeDoc) *seam.AcceptedWorkspace {
+	var selected seam.AcceptedWorkspace
+	if run.Workspace != nil {
+		selected = run.Workspace.Selection
+	}
+	if wt != nil {
+		selected.Path = wt.Path
+	}
+	if selected.Path == "" {
 		return nil
 	}
-	if value.Selection.Path == "" {
-		s.log.Warn("Jobs workspace inheritance unavailable", "module", "dag", "run_id", run.RunID,
-			"work_origin_id", originID, "cause", "accepted_workspace_path_not_recorded", "effect", "worker starts without the run workspace")
-		return nil
-	}
-	selection := value.Selection
-	if isolated != "" {
-		selection.Path = isolated
-		s.log.Info("DAG worker workspace is its worktree", "module", "dag", "run_id", run.RunID, "work_origin_id", originID, "worktree", isolated, "run_workspace", value.Selection.Path)
-	}
-	return s.conversations.InheritChildWorkspace(ctx, producer, originID, selection)
+	return &selected
 }

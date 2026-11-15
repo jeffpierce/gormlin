@@ -25,16 +25,21 @@ func (a *Authority) StartForeground(ctx, parentLifetime context.Context, intent 
 	if !ok || parentLifetime == nil || foreground.ExecutionDeadline.IsZero() {
 		return seam.JobForegroundAdmission{}, problem(seam.CodeJobInvalid, "foreground job authority, parent lifetime and deadline are required")
 	}
-	producer, _, err := a.QualifyJobProducer(ctx, intent.Producer)
+	producer, parent, err := a.QualifyJobProducer(ctx, intent.Producer)
 	if err != nil {
 		return seam.JobForegroundAdmission{}, err
 	}
+	if !compatibleJobParent(parent, foreground.Parent) {
+		return seam.JobForegroundAdmission{}, problem(seam.CodeJobConflict, "foreground parent differs from the accepted source")
+	}
+	foreground.SourceQualified = true
 	intent.Producer = producer
 	if err := validateProducer(producer); err != nil {
 		return seam.JobForegroundAdmission{}, err
 	}
 	intent.Owner = a.Owner
 	intent.Command.Executable, intent.Command.ResolvedWorkdir = spec.Executable, spec.Workdir
+	intent.LaunchTemp = spec.TempDir
 	intent.Command.Argv = append([]string(nil), spec.Args...)
 	spec.Args, spec.Env = append([]string(nil), spec.Args...), cloneEnv(spec.Env)
 	a.admitMu.RLock()

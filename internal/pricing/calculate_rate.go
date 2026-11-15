@@ -41,6 +41,10 @@ func selectRate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnaps
 		if period != "" && rate.RatePeriod != period {
 			continue
 		}
+		if rate.ContextBand == bandUnresolved {
+			unresolved = true
+			continue
+		}
 		if rate.ContextBand != "" && rate.ContextMinInclusive == nil && rate.ContextMaxExclusive == nil {
 			if rate.ContextBand == bandUnresolved {
 				unresolved = true
@@ -60,6 +64,8 @@ func selectRate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnaps
 		count++
 	}
 	switch {
+	case unresolved:
+		return nil, "context_split_unresolved"
 	case count > 1:
 		return nil, "applicable_context_band_ambiguous"
 	case count == 0 && exceeded:

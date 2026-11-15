@@ -25,7 +25,7 @@ func composePalaceTurnContext(store *palacestore.Store, bootstrap palaceBootstra
 			return observation.Payload, err
 		}
 		if observation.Degraded {
-			return observation.Payload, palacecontext.ErrWhiffDegraded
+			return observation.Payload, palacecontext.WhiffDegraded(observation.DegradedCause)
 		}
 		return observation.Payload, nil
 	})

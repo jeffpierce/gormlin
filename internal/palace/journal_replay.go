@@ -115,7 +115,7 @@ func replayJournalFromStoreLocked(s *Store, database string, snap *snapshotData,
 	if err != nil {
 		return nil, err
 	}
-	_, _, _, validEnd, err := parseJournal(walRaw)
+	_, _, highest, validEnd, err := parseJournal(walRaw)
 	if err != nil {
 		return nil, err
 	}
@@ -136,6 +136,13 @@ func replayJournalFromStoreLocked(s *Store, database string, snap *snapshotData,
 			return nil, closeErr
 		}
 		if err := syncStoreDir(filepath.Dir(path)); err != nil {
+			return nil, err
+		}
+	}
+	// A whole-state checkpoint landed but its journal reset did not. Rebase
+	// only after validating/replaying the old pair, so the next append is usable.
+	if highest < replayed.AppliedWALSequence {
+		if err := s.resetJournalLocked(database, replayed, filepath.Join(s.dir, database+".gob")); err != nil {
 			return nil, err
 		}
 	}

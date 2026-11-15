@@ -39,6 +39,19 @@ func (s *Store) RecordGoalUsageAttributionRepair(ctx context.Context, repair sea
 		return false, fmt.Errorf("goals: child attribution candidate scope changed")
 	}
 	productive := false
+	if repair.Disposition == "source_verified" {
+		if !c.ParentSnapshotValid || g.body.PrincipalID != c.PrincipalID || repair.Source.PrincipalID != c.PrincipalID ||
+			repair.Source.WorkOriginID != c.WorkOriginID || repair.Source.ParentOperationID != c.ParentOperationID || repair.Source.OperationID == "" ||
+			repair.Source.OriginKind != "child" || repair.Source.ConversationID == "" || repair.Source.Target.ConversationID != repair.Source.ConversationID ||
+			repair.Source.Target.StandingAgentID == "" || repair.Source.ProducerStandingAgentID == "" ||
+			(c.ParentWorkOriginID != "" && repair.Source.ParentWorkOriginID != c.ParentWorkOriginID) {
+			return false, fmt.Errorf("goals: verified source does not match exact child attribution")
+		}
+		productive = qualifyPriorAttribution(g, repair)
+	}
+	if repair.Disposition == "incomplete" {
+		productive = qualifyUnprovenAttribution(g, repair)
+	}
 	if repair.Disposition == "attributed" {
 		conflict, changed, repairErr := s.repairGoalUsageMembership(g, repair)
 		if repairErr != nil {

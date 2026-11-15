@@ -86,7 +86,11 @@ new MutationObserver(scheduleScan).observe(doc, {
   subtree: true,
   childList: true,
   attributes: true,
-  attributeFilter: ['toolname', 'tooldescription', 'toolparamdescription', 'toolautosubmit', 'name', 'required', 'disabled', 'type'],
+  characterData: true,
+  // Keep this list aligned with collectFields, fieldSchema and labelText.
+  attributeFilter: ['toolname', 'tooldescription', 'toolparamdescription', 'toolautosubmit',
+    'name', 'required', 'disabled', 'type', 'min', 'max', 'step', 'minlength', 'maxlength',
+    'multiple', 'value', 'label', 'for', 'id', 'form', 'aria-description'],
 });
 if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', syncForms, { once: true });
 else syncForms();

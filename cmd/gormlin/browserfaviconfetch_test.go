@@ -1,65 +1,65 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/base64"
+	"fmt"
+	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
-
-	"github.com/jeffpierce/gormlin/internal/egress"
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-var png1x1, _ = base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
-
-func guard() *egress.Guard {
-	return &egress.Guard{Security: func() seam.SecurityConfig { return seam.SecurityConfig{} }, Log: slog.Default()}
+func TestFaviconSelectionCoalescesAndClearsRefusal(t *testing.T) {
+	tab := &browserTabState{}
+	b := &browserWiring{tabs: map[cef.Handle]*browserTabState{0: tab}, log: slog.Default()}
+	b.favicons.running = 4 // hold the workers: reports may retain only latest metadata
+	for i := 0; i < 200; i++ {
+		b.observeFavicon(cef.Event{FaviconURL: fmt.Sprintf("https://example.com/%d.png", i)})
+		if len(b.favicons.pending) != 1 {
+			t.Fatal("superseded metadata was not coalesced")
+		}
+	}
+	read := tab.faviconRequest
+	tab.FaviconURL = cef.ReplaceFaviconAsset("", []byte("previous decoded PNG"))
+	oldAsset := tab.FaviconURL
+	b.applyFetchedFavicon(read, nil)
+	if tab.FaviconURL != "" {
+		t.Fatal("permanent refusal left stale icon")
+	}
+	b.applyFetchedFavicon(&faviconRead{ctx: context.Background(), source: read.source}, []byte("stale"))
+	if tab.FaviconURL != "" {
+		t.Fatal("late callback resurrected old selection")
+	}
+	b.mu.Lock()
+	b.cancelFaviconReadLocked(tab)
+	b.mu.Unlock()
+	cef.ReplaceFaviconAsset(oldAsset, nil)
+	if len(b.favicons.pending) != 0 {
+		t.Fatal("closed selection remained queued")
+	}
 }
 
-// Prevents a page-chosen icon address from reaching metadata/link-local
-// services, and an oversize or non-image body from reaching the shell.
-func TestFetchFaviconImage(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/ok.png":
-			w.Write(png1x1)
-		case "/big.png":
-			w.Write(append(append([]byte{}, png1x1...), bytes.Repeat([]byte{0}, maxFaviconBytes)...))
-		case "/page.html":
-			w.Write([]byte("<html><script>alert(1)</script></html>"))
-		case "/a.svg":
-			w.Header().Set("Content-Type", "image/svg+xml")
-			w.Write([]byte(`<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>`))
-		case "/hop":
-			http.Redirect(w, r, "http://169.254.169.254/latest", http.StatusFound)
-		case "/busy.png":
-			w.WriteHeader(http.StatusServiceUnavailable)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-	cases := []struct{ path, cause string }{
-		{"/ok.png", ""}, {"/a.svg", ""}, {"/big.png", "too_large"}, {"/page.html", "not_an_image"},
-		{"/missing", "http_status"}, {"/busy.png", "http_unavailable"}, {"/hop", "egress_denied"},
-	}
-	for _, c := range cases {
-		data, cause, err := fetchFaviconImage(context.Background(), guard(), srv.URL+c.path)
-		if cause != c.cause {
-			t.Errorf("%s: cause %q (%v), want %q", c.path, cause, err, c.cause)
-		}
-		if c.cause == "" && !strings.HasPrefix(data, "data:image/") {
-			t.Errorf("%s: not a data image: %.30s", c.path, data)
+func TestFaviconReportValidation(t *testing.T) {
+	for _, raw := range []string{"https://example.com/icon.png", "http://example.com/favicon.ico"} {
+		if reason := validFaviconURL(raw); reason != "" {
+			t.Fatalf("valid icon refused: %s", reason)
 		}
 	}
-	if _, cause, _ := fetchFaviconImage(context.Background(), guard(), "http://169.254.169.254/favicon.ico"); cause != "egress_denied" {
-		t.Errorf("metadata address cause %q, want egress_denied", cause)
+	for _, raw := range []string{"file:///private/icon.png", "data:image/png;base64,AA==", "javascript:alert(1)"} {
+		if validFaviconURL(raw) == "" {
+			t.Fatal("unsafe icon scheme admitted")
+		}
 	}
-	if _, cause, _ := fetchFaviconImage(context.Background(), nil, srv.URL+"/ok.png"); cause != "egress_unwired" {
-		t.Errorf("nil guard cause %q", cause)
+}
+
+func TestFaviconStatusRetryable(t *testing.T) {
+	for _, status := range []int{408, 425, 429, 500, 503} {
+		if !faviconStatusRetryable(status) {
+			t.Fatalf("retryable status %d refused", status)
+		}
+	}
+	for _, status := range []int{200, 403, 404, 410} {
+		if faviconStatusRetryable(status) {
+			t.Fatalf("permanent status %d retried", status)
+		}
 	}
 }

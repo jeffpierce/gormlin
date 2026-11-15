@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Render a private Chocolatey package folder from exact release metadata."""
 import argparse
+import hashlib
 import json
 import re
 import shutil
 from pathlib import Path
+from windows_release import copy_runtime_helpers
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE = ROOT / "tools" / "release" / "chocolatey"
-HELPER = ROOT / "tools" / "release" / "windows-stage-update.ps1"
 SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 
 
@@ -35,12 +36,16 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     tools = output / "tools"
     tools.mkdir(exist_ok=True)
-    for name in ("chocolateyInstall.ps1", "chocolateyUninstall.ps1", "gormlin.cmd"):
+    for name in ("chocolateyInstall.ps1", "chocolateyUninstall.ps1", "gormlin-launcher.cs", "build-launcher.ps1"):
         shutil.copy2(TEMPLATE / name, tools / name)
-    shutil.copy2(HELPER, tools / "windows-stage-update.ps1")
+    copy_runtime_helpers(tools)
+    launcher_hash = hashlib.sha256((TEMPLATE / "gormlin-launcher.cs").read_bytes()).hexdigest()
+    command = (TEMPLATE / "gormlin.cmd").read_text(encoding="utf-8")
+    (tools / "gormlin.cmd").write_text(command.replace("@@LAUNCHER_SHA256@@", launcher_hash), encoding="utf-8")
+    shutil.copy2(ROOT / "tools" / "release" / "README.md", output / "README.md")
     meta = {"schema": 1, "id": args.id, "version": args.version,
             "buildVersion": args.build_version, "artifactUrl": args.url,
-            "sha256": args.sha256.lower()}
+            "sha256": args.sha256.lower(), "launcherSourceSha256": launcher_hash}
     (tools / "gormlin-package.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     nuspec = f"""<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">

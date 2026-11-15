@@ -16,9 +16,9 @@ import (
 // ApplyPresentation atomically applies content geometry, holes and visibility.
 // The second error reports a recoverable presentation cause; it never vetoes
 // tab identity or input. Native retries retain current state and incarnation.
-func (h *Host) ApplyPresentation(handle Handle, rect Rect, holes []OcclusionRect, zoom float64, visible bool) (error, error) {
+func (h *Host) applyPresentationNative(handle Handle, rect Rect, holes []OcclusionRect, zoom float64, visible bool) (error, error) {
 	var presentationErr error
-	err := h.Do(func() error {
+	err := func() error {
 		r := C.shim_mac_content_get(C.int(handle))
 		if r == nil || r.closing != 0 {
 			return errors.New("cef: native content lifetime unavailable")
@@ -53,7 +53,7 @@ func (h *Host) ApplyPresentation(handle Handle, rect Rect, holes []OcclusionRect
 			presentationErr = fmt.Errorf("cef: native presentation pending: %s", C.GoString(r.failure))
 		}
 		return nil
-	})
+	}()
 	if err != nil {
 		return err, nil
 	}

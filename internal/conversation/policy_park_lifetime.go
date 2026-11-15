@@ -11,7 +11,7 @@ func policyParkIsActive(state string) bool {
 }
 
 // retainedPolicyPark reports whether an active hold keeps this operation's
-// turn alive. Boot rebuilds holds from their transcript facts before the sweep.
+// turn alive. Boot interrupts historical holds before the admission sweep.
 func (s *Store) retainedPolicyPark(_ context.Context, operationID seam.OpaqueID) (bool, error) {
 	policyHolds.mu.Lock()
 	defer policyHolds.mu.Unlock()

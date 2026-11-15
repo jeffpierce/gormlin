@@ -34,6 +34,7 @@ static void CEF_CALLBACK f_view_rect(cef_render_handler_t* self,
   rect->y = 0;
   rect->width = FETCH_VIEW_W;
   rect->height = FETCH_VIEW_H;
+  if (browser) browser->base.release(&browser->base);
 }
 
 static void CEF_CALLBACK f_paint(cef_render_handler_t* self, cef_browser_t* browser,
@@ -43,8 +44,12 @@ static void CEF_CALLBACK f_paint(cef_render_handler_t* self, cef_browser_t* brow
   (void)self; (void)n; (void)dirty;
   /* web_fetch never uses pixels; only agent browsers keep their last frame. */
   if (type == PET_VIEW) shim_agent_store_frame(fetch_handle(browser), buffer, width, height);
+  if (browser) browser->base.release(&browser->base);
 }
 
+/* Lifespan backing hooks borrow their arguments from shim_lifecycle_client.
+ * Other installed handlers are direct CEF callbacks and consume each incoming
+ * RefPtr once, independently of the slot/census references retained below. */
 static int CEF_CALLBACK f_before_popup(
     cef_life_span_handler_t* self, cef_browser_t* browser, cef_frame_t* frame,
     int popup_id, const cef_string_t* target_url,
@@ -97,9 +102,12 @@ static void CEF_CALLBACK f_load_end(cef_load_handler_t* self,
                                     int status) {
   int h;
   (void)self;
-  if (frame == NULL || !frame->is_main(frame)) return;
-  h = fetch_handle(browser);
-  if (h != 0) shim_emit_event(h, SHIM_EV_FETCH_LOADEND, NULL, status);
+  if (frame != NULL && frame->is_main(frame)) {
+    h = fetch_handle(browser);
+    if (h != 0) shim_emit_event(h, SHIM_EV_FETCH_LOADEND, NULL, status);
+  }
+  if (frame) frame->base.release(&frame->base);
+  if (browser) browser->base.release(&browser->base);
 }
 
 static void CEF_CALLBACK f_load_error(cef_load_handler_t* self,
@@ -109,9 +117,12 @@ static void CEF_CALLBACK f_load_error(cef_load_handler_t* self,
                                       const cef_string_t* url) {
   int h;
   (void)self; (void)text; (void)url;
-  if (frame == NULL || !frame->is_main(frame)) return;
-  h = fetch_handle(browser);
-  if (h != 0) shim_emit_event(h, SHIM_EV_FETCH_LOADERROR, NULL, (int)code);
+  if (frame != NULL && frame->is_main(frame)) {
+    h = fetch_handle(browser);
+    if (h != 0) shim_emit_event(h, SHIM_EV_FETCH_LOADERROR, NULL, (int)code);
+  }
+  if (frame) frame->base.release(&frame->base);
+  if (browser) browser->base.release(&browser->base);
 }
 
 static int CEF_CALLBACK f_can_download(cef_download_handler_t* self,
@@ -122,6 +133,7 @@ static int CEF_CALLBACK f_can_download(cef_download_handler_t* self,
   (void)self; (void)url; (void)method;
   h = fetch_handle(browser);
   if (h != 0) shim_emit_event(h, SHIM_EV_FETCH_DOWNLOAD, NULL, 0);
+  if (browser) browser->base.release(&browser->base);
   return 0;
 }
 
@@ -133,6 +145,9 @@ static int CEF_CALLBACK f_before_download(
   (void)self; (void)item; (void)name; (void)callback;
   h = fetch_handle(browser);
   if (h != 0) shim_emit_event(h, SHIM_EV_FETCH_DOWNLOAD, NULL, 0);
+  if (callback) callback->base.release(&callback->base);
+  if (item) item->base.release(&item->base);
+  if (browser) browser->base.release(&browser->base);
   return 0; /* never continued: the download is cancelled */
 }
 
@@ -145,6 +160,7 @@ static void CEF_CALLBACK f_render_gone(cef_request_handler_t* self,
   (void)self; (void)error_code; (void)error_string;
   h = fetch_handle(browser);
   if (h != 0) shim_emit_event(h, SHIM_EV_FETCH_RENDERGONE, NULL, (int)status);
+  if (browser) browser->base.release(&browser->base);
 }
 
 /* Getters transfer one reference to CEF. */
@@ -221,11 +237,13 @@ static int create_windowless(const unsigned short* url, int url_len, int kind) {
   bs.windowless_frame_rate = kind == SHIM_CONTEXT_AGENT ? 10 : 5;
   if (kind == SHIM_CONTEXT_AGENT) bs.background_color = 0xFFFFFFFFu; /* opaque white page background */
   shim_set_str(&u, url, url_len);
-  g_fclient->base.add_ref(&g_fclient->base); /* consumed by the call */
+  cef_client_t* client=shim_lifecycle_client_for(g_fclient,handle,kind);
+  if(!client){context->base.base.release(&context->base.base);shim_table_free(handle);return 0;}
   previous = g_pending_handle;
   g_pending_handle = handle;
-  /* The call consumes our only context reference; the browser owns it. */
-  browser = p_cef_browser_host_create_browser_sync(&wi, g_fclient, &u, &bs,
+  /* CEF consumes the client and context transfer references. Any retained
+   * browser/lifespan references now own the reservation's final release. */
+  browser = p_cef_browser_host_create_browser_sync(&wi, client, &u, &bs,
                                                    NULL, context);
   g_pending_handle = previous;
   if (browser == NULL) {
@@ -244,7 +262,7 @@ static int create_windowless(const unsigned short* url, int url_len, int kind) {
   browser = shim_table_get(handle);
   if (browser == NULL) return shim_creation_fail("fetch_browser_retired_during_creation");
   if (!shim_fetch_context_isolated(browser)) {
-    shim_close_fetch_browser(handle);
+    /* The retained creation result owns exact-key cleanup after this error. */
     return shim_creation_fail("fetch_context_not_isolated");
   }
   return handle;
@@ -260,10 +278,8 @@ int shim_create_agent_browser(const unsigned short* url, int url_len) {
 
 void shim_close_fetch_browser(int handle) {
   cef_browser_t* br = shim_table_get(handle);
-  cef_browser_host_t* host;
   if (br == NULL) return;
-  host = br->get_host(br);
-  if (host == NULL) return;
-  host->close_browser(host, 1);
-  host->base.release(&host->base);
+  shim_lifecycle_browser_t* entry=shim_lifecycle_find_browser(br);
+  if(entry && (entry->kind==SHIM_CONTEXT_FETCH || entry->kind==SHIM_CONTEXT_AGENT))
+    shim_lifecycle_close(entry->token,0,1);
 }

@@ -11,7 +11,7 @@
 typedef struct shim_mac_page_window_t {
   cef_window_delegate_t api;
   int handle, closing, destroyed, pending;
-  uint64_t incarnation;
+  uint64_t incarnation, window_token;
   long window_id;
   int init_w, init_h;
   cef_window_t* window;     /* owned ref, released in on_window_destroyed */
@@ -27,10 +27,9 @@ void shim_mac_page_registry_each(void (*fn)(shim_mac_page_window_t*, void*), voi
 void shim_mac_page_window_install(shim_mac_page_window_t* pw); /* delegate callbacks */
 
 /* Window build (shim_mac_page_create_darwin.m): builds the Views window around
- * view, which must already carry the caller's reference. Returns NULL with
- * *cause naming the failure. */
-shim_mac_page_window_t* shim_mac_page_window_build(int handle, cef_browser_view_t* view,
-                                                   int w, int h, const char** cause);
+ * a borrowed BrowserView and retains its own ref. Returns NULL with *cause. */
+shim_mac_page_window_t* shim_mac_page_window_build(int handle, int window_kind,
+    uint64_t profile, cef_browser_view_t* view, int w, int h, const char** cause);
 
 /* Native side (shim_mac_page_window_darwin.m). */
 void shim_mac_page_window_bind(shim_mac_page_window_t* pw, cef_window_t* window);

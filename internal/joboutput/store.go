@@ -13,6 +13,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
 	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -48,16 +49,15 @@ type logLine struct {
 func logPath(target seam.JobTarget) string { return "jobs/" + string(target.JobID) + ".log" }
 
 type Store struct {
-	files *filestore.Store
-	jobs  seam.JobRepository
-	rec   outputRecorder
-	log   *slog.Logger
+	files      *filestore.Store
+	placement  *jobfiles.Store
+	jobs       seam.JobRepository
+	rec        outputRecorder
+	log        *slog.Logger
+	appendLine func(string, any) error
 
-	mu           sync.Mutex
-	live         map[seam.JobTarget]*capture
-	quotaSeeded  bool
-	globalBytes  int64
-	globalChunks int64
+	mu   sync.Mutex
+	live map[seam.JobTarget]*capture
 }
 
 var _ seam.JobOutputRepository = (*Store)(nil)
@@ -67,6 +67,8 @@ var _ seam.JobOutputRepository = (*Store)(nil)
 type outputRecorder interface {
 	RecordOutput(context.Context, seam.JobTarget, seam.JobOutputCoverage) error
 	OutputReserved(context.Context) (int64, int64, error)
+	RetainedOutputRecords(context.Context) ([]seam.JobRecord, error)
+	OutputLogPath(seam.JobTarget) (string, error)
 }
 
 // NewStore keeps the lines of a job's output in jobs/<id>.log under the data
@@ -76,11 +78,17 @@ func NewStore(l *homes.Homes, _ objects.Store, jobs seam.JobRepository, log *slo
 		log = slog.Default()
 	}
 	var files *filestore.Store
+	var placement *jobfiles.Store
+	var appendLine func(string, any) error
 	if l != nil {
 		files = l.Files
+		placement = l.Jobs
+		if files != nil {
+			appendLine = files.AppendJSONL
+		}
 	}
 	rec, _ := jobs.(outputRecorder)
-	return &Store{files: files, jobs: jobs, rec: rec, log: log.With("module", "jobs", "component", "output"), live: map[seam.JobTarget]*capture{}}
+	return &Store{files: files, placement: placement, jobs: jobs, rec: rec, appendLine: appendLine, log: log.With("module", "jobs", "component", "output"), live: map[seam.JobTarget]*capture{}}
 }
 
 func validTarget(target seam.JobTarget) bool {
@@ -100,34 +108,66 @@ func activeJob(record seam.JobRecord, owner seam.HostProcessIdentity) bool {
 
 // seedQuota reads what the retained jobs have already reserved, once, so the
 // global quota holds across restarts.
-func (s *Store) seedQuota(ctx context.Context) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.quotaSeeded {
-		return nil
-	}
-	bytes, chunks, err := s.rec.OutputReserved(ctx)
+func (s *Store) seedQuota(ctx context.Context, quota *quotaOwner) error {
+	err := quota.seed(ctx, func() (int64, int64, error) {
+		for {
+			if err := ctx.Err(); err != nil {
+				return 0, 0, err
+			}
+			stamp := s.placement.RetainedStamp()
+			if stamp.Epoch == "" {
+				return 0, 0, outputErr(seam.CodeJobInvalid, "job output quota authority is unavailable")
+			}
+			bytes, chunks, err := s.rec.OutputReserved(ctx)
+			var extraBytes, extraChunks int64
+			if err == nil {
+				extraBytes, extraChunks, err = s.unclosedReservations(ctx)
+			}
+			if s.placement.RetainedStamp() != stamp {
+				continue
+			}
+			if err != nil {
+				return 0, 0, err
+			}
+			bytes, chunks = bytes+extraBytes, chunks+extraChunks
+			return bytes, chunks, nil
+		}
+	})
 	if err != nil {
-		return err
+		s.log.Warn("job output quota initialization failed", "cause", err.Error(), "effect", "new capture refused until retained quota can be established")
 	}
-	extraBytes, extraChunks, err := s.unclosedReservations(ctx)
-	if err != nil {
-		return err
-	}
-	bytes, chunks = bytes+extraBytes, chunks+extraChunks
-	s.globalBytes, s.globalChunks, s.quotaSeeded = bytes, chunks, true
-	s.log.Info("job output global quota seeded", "reserved_bytes", bytes, "reserved_chunks", chunks,
-		"bytes_bound", seam.JobOutputTotalBytes, "chunks_bound", seam.JobOutputTotalChunks)
-	return nil
+	return err
 }
 
 func (s *Store) Open(ctx context.Context, target seam.JobTarget, owner seam.HostProcessIdentity) (seam.JobOutputCapture, error) {
 	if !validTarget(target) {
 		return nil, outputErr(seam.CodeJobInvalid, "output target is incomplete")
 	}
-	if s == nil || s.jobs == nil || s.rec == nil || s.files == nil {
+	if s == nil || s.jobs == nil || s.rec == nil || s.files == nil || s.placement == nil {
 		return nil, outputErr(seam.CodeJobInvalid, "job repository is unavailable")
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	finish, err := s.beginOutputOwner(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	transferred := false
+	defer func() {
+		if !transferred {
+			finish()
+		}
+	}()
+	finishCapture, err := beginOutputCapture(s.placement.AuthorityID(), target)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if !transferred {
+			finishCapture()
+		}
+	}()
 	record, err := s.jobs.Get(ctx, target)
 	if err != nil {
 		return nil, err
@@ -138,16 +178,28 @@ func (s *Store) Open(ctx context.Context, target seam.JobTarget, owner seam.Host
 	if record.Output != nil {
 		return nil, outputErr(seam.CodeJobConflict, "output capture was already opened")
 	}
-	if err = s.seedQuota(ctx); err != nil {
+	quota, releaseQuota, err := retainOutputQuota(s.placement.AuthorityID())
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if !transferred {
+			releaseQuota()
+		}
+	}()
+	if err = s.seedQuota(ctx, quota); err != nil {
 		return nil, err
 	}
 	c := newCapture(s, target)
+	c.quota = quota
+	c.ownerDone = func() { releaseQuota(); finishCapture(); finish() }
 	if err = s.rec.RecordOutput(ctx, target, c.row.coverage()); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
 	s.live[target] = c
 	s.mu.Unlock()
+	transferred = true
 	go c.publishLoop()
 	s.log.Info("job output capture opened", "job_id", target.JobID, "job_attempt_id", target.JobAttemptID, "path", logPath(target))
 	return c, nil
@@ -163,9 +215,22 @@ func (s *Store) liveCapture(target seam.JobTarget) *capture {
 // log is the only evidence left, so coverage is rebuilt from it with an
 // unobserved tail.
 func (s *Store) Abandon(ctx context.Context, target seam.JobTarget) (seam.JobOutputCoverage, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	finish, err := s.beginOutputOwner(ctx, target)
+	if err != nil {
+		return seam.JobOutputCoverage{}, err
+	}
+	defer finish()
 	if !validTarget(target) {
 		return seam.JobOutputCoverage{}, outputErr(seam.CodeJobInvalid, "output target is incomplete")
 	}
+	finishCapture, err := beginOutputCapture(s.placement.AuthorityID(), target)
+	if err != nil {
+		return seam.JobOutputCoverage{}, err
+	}
+	defer finishCapture()
 	if s.liveCapture(target) != nil {
 		return seam.JobOutputCoverage{}, outputErr(seam.CodeJobConflict, "output capture is live in this process")
 	}
@@ -174,15 +239,31 @@ func (s *Store) Abandon(ctx context.Context, target seam.JobTarget) (seam.JobOut
 		return seam.JobOutputCoverage{}, err
 	}
 	if record.Output == nil {
+		row := captureRow{target: target}
+		lines, err := s.fromLog(ctx, target, &row)
+		if err != nil {
+			return seam.JobOutputCoverage{}, err
+		}
+		if lines != 0 {
+			return seam.JobOutputCoverage{}, outputErr(seam.CodeJobInvalid, "retained output exists without capture metadata")
+		}
 		return seam.JobOutputCoverage{}, outputErr(seam.CodeJobMissing, "output capture was not found")
 	}
 	row := rowFromCoverage(*record.Output)
-	if row.closed {
+	if hasOutputReason(row.lossReasons, lossUnconfirmed) {
+		row.closed, row.unobservedTail, row.drainComplete = true, true, false
+		row.addReason(lossUnobservedTail)
+		if err = s.rec.RecordOutput(ctx, target, row.coverage()); err != nil {
+			return seam.JobOutputCoverage{}, err
+		}
 		return row.coverage(), nil
 	}
-	lines, err := s.fromLog(target, &row)
+	lines, err := s.fromLog(ctx, target, &row)
 	if err != nil {
 		return seam.JobOutputCoverage{}, err
+	}
+	if row.closed {
+		return row.coverage(), nil
 	}
 	retained := row.retainedBytes
 	row.closed, row.unobservedTail, row.drainComplete = true, true, false

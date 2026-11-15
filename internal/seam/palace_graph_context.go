@@ -68,9 +68,10 @@ type PalaceGraphContextQuery struct {
 // canonical identity `<database>/memory/<decimal id>` and Summary is
 // the bounded rendering the mode asked for, never a memory body.
 type PalaceGraphContextNode struct {
-	MemoryID int64  `json:"memory_id"`
-	Node     string `json:"node"`
-	Summary  string `json:"summary"`
+	MemoryID   int64  `json:"memory_id"`
+	Node       string `json:"node"`
+	Summary    string `json:"summary"`
+	IsArchived bool   `json:"is_archived"`
 }
 
 // PalaceGraphContextEdge is one semantic-class row the walk counted. It appears
@@ -91,7 +92,7 @@ type PalaceGraphContextReply struct {
 	Depth      int                   `json:"depth"`
 	SeedIDs    []int64               `json:"seed_ids"`
 	// NodeCap is the effective cap this call ran under: 30 plus the number of
-	// seeds that existed in the snapshot.
+	// requested seeds.
 	NodeCap    int                      `json:"node_cap"`
 	Nodes      []PalaceGraphContextNode `json:"nodes"`
 	Edges      []PalaceGraphContextEdge `json:"edges"`
@@ -151,7 +152,8 @@ type PalaceGraphExpandPath struct {
 }
 
 // PalaceGraphExpandCapHit records one bounded-walk decision. Taken is never
-// omitted: zero taken at a cap boundary is the meaningful case.
+// omitted: zero taken at a cap boundary is the meaningful case. Depth -1
+// denotes the seed-set boundary; At is the first seed omitted there.
 type PalaceGraphExpandCapHit struct {
 	Kind       string `json:"kind"`
 	At         string `json:"at"`

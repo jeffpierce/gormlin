@@ -92,7 +92,7 @@ func (r *Router) routeWebMCP(env Envelope, deps Deps, log *slog.Logger) {
 	if env.SchemaVersion == seam.SchemaWebMCPState {
 		lane = seam.LaneDiagnostic
 	}
-	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		started := time.Now()

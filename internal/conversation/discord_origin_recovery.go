@@ -1,0 +1,120 @@
+package conversation
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// Rebuild an unprojected terminal answer from its durable admission and result,
+// never the newest turn of the conversation or a former process's frame numbers.
+func (s *Store) enqueueDurableDiscordOrigin(ctx context.Context, endpoint seam.SurfaceEndpoint, source discordSource) ([]seam.DiscordDelivery, error) {
+	files, err := settledFiles(s.transcriptFiles)
+	if err != nil {
+		return nil, err
+	}
+	results, _, admissions, err := files.TerminalResults(ctx, string(source.conversation))
+	if err != nil {
+		return nil, err
+	}
+	operation := ""
+	for id, admission := range admissions {
+		var accepted seam.Accepted
+		if err := json.Unmarshal(admission.Accepted, &accepted); err != nil {
+			return nil, fmt.Errorf("Discord origin admission unreadable: %w", err)
+		}
+		match := accepted.CommandID == source.item
+		for _, item := range accepted.InboxItems {
+			match = match || item.ItemID == source.item
+		}
+		if match {
+			if operation != "" && operation != id {
+				return nil, fmt.Errorf("Discord origin has multiple admitted operations")
+			}
+			operation = id
+		}
+	}
+	if operation == "" {
+		s.noteDiscordOriginUnobserved(source)
+		return nil, nil
+	}
+	var terminal *TerminalResultLine
+	for i := range results {
+		if results[i].OperationID == operation {
+			terminal = &results[i]
+		}
+	}
+	if terminal == nil {
+		s.noteDiscordOriginUnobserved(source)
+		return nil, nil
+	}
+	st := discordState
+	st.mu.Lock()
+	var previous seam.DiscordDelivery
+	complete := false
+	for _, rec := range st.deliveries {
+		d := rec.delivery
+		if d.ConversationID != source.conversation || string(d.OperationID) != operation || d.Destination != source.destination {
+			continue
+		}
+		if d.Status == "delivered" && rec.final {
+			complete = true
+		}
+		if d.Status == "delivered" && d.ProjectionRev > previous.ProjectionRev {
+			previous = d
+		}
+	}
+	st.mu.Unlock()
+	if complete {
+		return nil, nil
+	}
+	var result seam.Result
+	if err := json.Unmarshal(terminal.Result, &result); err != nil {
+		return nil, fmt.Errorf("Discord origin terminal result unreadable: %w", err)
+	}
+	attachment, err := openAttachment(ctx, endpoint, source.conversation)
+	if err != nil {
+		return nil, err
+	}
+	p := discordProjection{OperationID: seam.OpaqueID(operation), AttachmentID: attachment.AttachmentID, Finished: true, Revision: previous.ProjectionRev, RemoteIDs: append([]string{}, previous.RemoteMessageIDs...), Frame: seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: source.conversation, FrameID: seam.OpaqueID(terminal.EntryID)}, OperationID: seam.OpaqueID(operation)}}
+	p.Content, p.Attachments, err = discordTerminalContent(result, source.conversation)
+	if err != nil {
+		return nil, err
+	}
+	d, err := createDiscordDelivery(endpoint, source.destination, source.conversation, p, 0)
+	if err != nil {
+		return nil, err
+	}
+	s.log.Info("conversation.discord.origin_output_restored", "module", "conversation", "item_id", source.item, "operation_id", operation, "delivery_id", d.DeliveryID, "effect", "original terminal reply queued from durable admission and result")
+	return []seam.DiscordDelivery{d}, nil
+}
+
+// Missing/unknown terminal metadata is not permission to send a completed reply.
+// Supported media uses the same artifact renderer as ordinary Discord delivery.
+func discordTerminalContent(result seam.Result, conversation seam.OpaqueID) (string, []seam.DiscordRenderAttachment, error) {
+	if result.ConversationID != "" && result.ConversationID != conversation {
+		return "", nil, fmt.Errorf("Discord terminal result conversation mismatch")
+	}
+	switch result.Outcome {
+	case seam.OutcomeCompleted:
+		if result.Response == nil {
+			return "", nil, fmt.Errorf("Discord completed result has no canonical response")
+		}
+	case seam.OutcomeFailed, seam.OutcomeCancelled, seam.OutcomeHeld, seam.OutcomeInterrupted:
+		if result.Error == nil {
+			return "", nil, fmt.Errorf("Discord noncompleted result lacks its required cause")
+		}
+	default:
+		return "", nil, fmt.Errorf("Discord result has unknown terminal outcome")
+	}
+	text := ""
+	var attachments []seam.DiscordRenderAttachment
+	if result.Response != nil {
+		text, attachments = discordText(result.Response), discordAttachments(result.Response)
+	}
+	if result.Outcome != seam.OutcomeCompleted {
+		text += "\n[The agent's message ended with outcome: " + string(result.Outcome) + ".]"
+	}
+	return text, attachments, nil
+}

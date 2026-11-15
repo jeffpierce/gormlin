@@ -41,6 +41,10 @@ func (s *Store) prepareLocked(a seam.UsageAttribution, p seam.PolicyParkPreparat
 	if g == nil || g.receipt.State != "ready" {
 		return nil, policyParkMalformed("policy_grant_source_missing", nil)
 	}
+	if active.id != p.Resume.ParkID || g.receipt.ParkID != active.id ||
+		g.receipt.OperationID != a.OperationID || active.conversation != a.ConversationID {
+		return nil, policyParkMalformed("policy_grant_source_changed", nil)
+	}
 	return withPolicyProvider(&seam.PolicyAdmissionAuthorization{SourceParkID: p.Resume.ParkID, RulingCommandID: p.Resume.RulingCommandID,
 		Action: g.command.Action, BoundaryDigest: p.Checkpoint.BoundaryDigest, ConsumesGrant: true,
 		SendOnce: g.command.Action == seam.PolicyParkSendOnce, Overrides: policyOverridesLocked(a.OperationID)}, p.Provider), nil

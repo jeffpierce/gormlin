@@ -1,0 +1,93 @@
+package goals
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// ResumeRecoveryCandidate returns the latest durable decision for this exact
+// Resume, without the bounded GoalView history projection. The caller must
+// distinguish a prepared wake, a claimed wake, and absent legacy evidence.
+func (s *Store) ResumeRecoveryCandidate(ctx context.Context, principal seam.OpaqueID, receipt seam.GoalReceipt) (*seam.GoalContinuationDecision, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g, err := s.load(receipt.GoalID)
+	if err != nil {
+		return nil, err
+	}
+	return resumeCandidate(g, principal, receipt)
+}
+
+func resumeCandidate(g *goal, principal seam.OpaqueID, receipt seam.GoalReceipt) (*seam.GoalContinuationDecision, error) {
+	if receipt.Action != seam.GoalResume || receipt.GoalID != g.id() || g.body.PrincipalID != principal || g.body.State != seam.GoalActive || g.revision() != receipt.Revision {
+		return nil, fmt.Errorf("goals: resume recovery no longer owns the exact active goal revision")
+	}
+	found := false
+	for _, r := range g.body.Receipts {
+		if r.ReceiptID == receipt.ReceiptID && r.CommandID == receipt.CommandID && r.Action == seam.GoalResume && r.Revision == receipt.Revision {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, fmt.Errorf("goals: exact saved resume receipt is unavailable")
+	}
+	if len(g.body.Decisions) == 0 {
+		return nil, nil
+	}
+	d := g.body.Decisions[len(g.body.Decisions)-1]
+	if !d.RecordedAt.Before(receipt.CreatedAt) {
+		return nil, fmt.Errorf("goals: a newer continuation decision changed the resume scope")
+	}
+	if d.Admission != nil || d.Outcome == seam.GoalBoundaryJoinInbox {
+		return &d, nil
+	}
+	if d.Outcome == seam.GoalBoundaryAwaitChildren || d.Outcome == seam.GoalBoundaryNotActive || d.Outcome == seam.GoalBoundaryCoverageUnavailable {
+		return nil, nil
+	}
+	if d.Outcome != seam.GoalBoundaryContinueReady || d.ContinuationCommand == "" {
+		return nil, fmt.Errorf("goals: previous continuation evidence is incomplete")
+	}
+	return &d, nil
+}
+
+// RestoreResumeBinding rechecks the Resume and decision while holding the
+// goal lock. Its caller owns the prepared wake lock and publishes only after
+// this function restores the process-local index and any missing binding.
+func (s *Store) RestoreResumeBinding(ctx context.Context, principal seam.OpaqueID, receipt seam.GoalReceipt, decisionID, itemID, commandID seam.OpaqueID) error {
+	if decisionID == "" || itemID == "" || commandID == "" {
+		return fmt.Errorf("goals: recovery requires exact decision, item and command")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g, err := s.load(receipt.GoalID)
+	if err != nil {
+		return err
+	}
+	d, err := resumeCandidate(g, principal, receipt)
+	if err != nil {
+		return err
+	}
+	if d == nil || d.DecisionID != decisionID || d.ContinuationCommand != commandID || d.Admission != nil {
+		return fmt.Errorf("goals: saved continuation changed or was already admitted")
+	}
+	binding := seam.GoalContinuationInboxBinding{GoalID: g.id(), DecisionID: decisionID, InboxItemID: itemID}
+	if d.InboxBinding != nil && *d.InboxBinding != binding {
+		return fmt.Errorf("goals: saved inbox binding differs from prepared wake")
+	}
+	if existing, ok := s.ops.bindings[itemID]; ok && (existing.GoalID != g.id() || existing.DecisionID != decisionID) {
+		return fmt.Errorf("goals: inbox item belongs to another continuation")
+	}
+	if d.InboxBinding == nil {
+		g.body.Decisions[len(g.body.Decisions)-1].InboxBinding = &binding
+		if err := s.save(g); err != nil {
+			return err
+		}
+	}
+	s.ops.bindings[itemID] = inboxBinding{GoalID: g.id(), DecisionID: decisionID, GoalRevision: d.GoalRevision, Command: commandID, InboxItemID: itemID, CreatedAt: time.Now().UTC()}
+	s.logEvent("goal resume continuation rebound", "goal_id", g.id(), "resume_revision", receipt.Revision, "decision_id", decisionID, "command_id", commandID, "inbox_item_id", itemID)
+	return nil
+}

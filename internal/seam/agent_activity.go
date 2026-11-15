@@ -38,7 +38,7 @@ type ActiveWorkItem struct {
 type ProviderWaitReason string
 
 const (
-	ProviderWaitCooldown ProviderWaitReason = "provider_cooldown" // an observed 429/5xx paused the exact route
+	ProviderWaitCooldown ProviderWaitReason = "provider_cooldown" // observed provider failure paced the exact route
 	ProviderWaitPace     ProviderWaitReason = "account_pace"      // ordinary per-account request spacing
 )
 
@@ -51,10 +51,10 @@ type ProviderRouteWait struct {
 	AccountID       OpaqueID           `json:"account_id"`
 	RouteInstanceID OpaqueID           `json:"route_instance_id"`
 	ProviderStatus  int                `json:"provider_status,omitempty"`
-	// ProviderCause is qualified_temporary_rate_limit, unconfirmed_429 or
-	// server_error, from the observed evidence.
+	// ProviderCause names observed rate-limit or server-error evidence, including
+	// typed_rate_limit and gemini_in_band_server_error when HTTP itself was 200.
 	ProviderCause string `json:"provider_cause,omitempty"`
-	// DelaySource is retry_after when the provider's Retry-After set the
+	// DelaySource is retry_after when the provider's retry delay set the
 	// wait, backoff when Gormlin's exponential backoff did.
 	DelaySource  string    `json:"delay_source,omitempty"`
 	RetryAfterMS *int64    `json:"retry_after_ms,omitempty"`

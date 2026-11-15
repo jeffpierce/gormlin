@@ -123,7 +123,9 @@ func (a *Authority) replaceSource(ctx context.Context, request ReplaceSourceRequ
 	if err != nil {
 		return Receipt{}, err
 	}
-	a.log.Info("credential source replaced", "source_id", request.SourceID, "account_id", source.AccountID, "kind", request.Kind, "source_revision", nextSourceRevision)
+	if !a.state.staged {
+		a.log.Info("credential source replaced", "source_id", request.SourceID, "account_id", source.AccountID, "kind", request.Kind, "source_revision", nextSourceRevision)
+	}
 	receipt := a.receipt("replace_source", request.CommandID, request.ConfigRevision, now)
 	receipt.SourceID, receipt.AccountID, receipt.SourceRevision, receipt.Outcome = request.SourceID, source.AccountID, nextSourceRevision, "replaced"
 	return receipt, nil

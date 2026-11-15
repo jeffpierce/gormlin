@@ -21,13 +21,21 @@ var ErrContinuationInactive = errors.New("goal is no longer active")
 // process memory that ends with the process, guarded by mu together with
 // every goal file write.
 type Store struct {
-	homes    *homes.Homes
-	resolver seam.GoalTargetResolver
-	log      *slog.Logger
+	homes           *homes.Homes
+	resolver        seam.GoalTargetResolver
+	log             *slog.Logger
+	coverageStarter seam.GoalAcceptedWorkStarter
 
 	mu      sync.Mutex
 	started time.Time
 	ops     opMemory
+}
+
+// SetAcceptedWorkStarter is composed before goal commands are admitted.
+func (s *Store) SetAcceptedWorkStarter(starter seam.GoalAcceptedWorkStarter) {
+	if s != nil {
+		s.coverageStarter = starter
+	}
 }
 
 func NewStore(l *homes.Homes, resolver seam.GoalTargetResolver, log *slog.Logger) *Store {
@@ -56,9 +64,13 @@ func (s *Store) logApply(receipt seam.GoalReceipt, outcome string, cause error) 
 		"state", receipt.State, "outcome", outcome}
 	if cause != nil {
 		attrs = append(attrs, "cause_type", fmt.Sprintf("%T", cause))
-		// Goal errors contain structural/runtime causes, never the objective or
-		// arbitrary supplied progress text.
-		attrs = append(attrs, "cause", cause.Error())
+		var typed seam.TypedError
+		if errors.As(cause, &typed) && typed.Code == seam.CodeGoalActiveExists {
+			// Its useful operator message contains the existing objective.
+			attrs = append(attrs, "cause_code", typed.Code, "cause", "conversation already has an active goal")
+		} else {
+			attrs = append(attrs, "cause", cause.Error())
+		}
 		if isRefusal(cause) {
 			// The caller's command was refused and the reason went back to
 			// the caller; this is not a host fault.

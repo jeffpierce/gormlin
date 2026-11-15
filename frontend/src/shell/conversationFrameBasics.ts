@@ -17,7 +17,7 @@ export function payload(frame: ConversationFrame): ObjectValue {
 
 export function frameChronology(frames: readonly ConversationFrame[], operationID: string): TranscriptChronology {
   const accepted = frames.find((frame) => frame.schema_version === 'gormlin.message.accepted.v1');
-  const stamped = accepted?.created_at !== '' ? accepted : frames.find((frame) => frame.created_at !== '');
+  const stamped = accepted !== undefined && accepted.created_at !== '' ? accepted : frames.find((frame) => frame.created_at !== '');
   const acceptedPayload = accepted === undefined ? {} : payload(accepted);
   const causal = object(acceptedPayload.causal);
   // A turn restored from its transcript result line has no accepted frame; the

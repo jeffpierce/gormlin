@@ -72,12 +72,7 @@ func (e storeRecallEmbedder) EmbedRecallQuery(ctx context.Context, text string) 
 	if e.store == nil {
 		return nil, seam.PalaceEmbeddingProfile{}, projectionUnavailable("The Palace recall service has no store to embed with.", CauseProjectionUnavailable)
 	}
-	vector, profile, err := e.store.generateEmbedding(ctx, text)
-	if err != nil {
-		cfg := e.store.EmbeddingConfig()
-		return nil, seam.PalaceEmbeddingProfile{ConfigRevision: cfg.Revision, Model: cfg.Model}, err
-	}
-	return vector, profile, nil
+	return e.store.generateEmbedding(ctx, text)
 }
 
 // RecallAuthorityExclusion is the stage-2 derived exclusion, owned by
@@ -131,7 +126,7 @@ type RecallService struct {
 	embed     RecallQueryEmbedder
 	authority RecallAuthorityStage
 	exclusion RecallAuthorityExclusion
-	intent    AuthorityIntent
+	coverage  *IndexCoverage
 	log       *slog.Logger
 
 	embedFailing diag.Transition // the failing episode from the first failed query embedding until one succeeds
@@ -150,7 +145,7 @@ func NewRecallService(source ProjectionSource, embed RecallQueryEmbedder, author
 		log = slog.Default()
 	}
 	return &RecallService{source: source, embed: embed, authority: authority,
-		exclusion: exclusion, intent: DefaultAuthorityIntent, log: log}
+		exclusion: exclusion, coverage: NewIndexCoverage(log), log: log}
 }
 
 // ProjectionName is the projection name assigned to this pipeline.
@@ -179,6 +174,9 @@ func (s *RecallService) RecallSingle(ctx context.Context, in seam.PalaceRecallSi
 		return seam.PalaceRecallPage{}, projectionUnavailable("The Palace recall service has no projection source.", CauseProjectionUnavailable)
 	}
 	vector, profile := s.embedQuery(ctx, op, in.Database, normalized)
+	if err := ctx.Err(); err != nil {
+		return s.recallPageFailure(op, in.Database, started, err)
+	}
 
 	view, err := s.source.AcquireView(ctx, in.Database)
 	if err != nil {
@@ -192,7 +190,13 @@ func (s *RecallService) RecallSingle(ctx context.Context, in seam.PalaceRecallSi
 		s.doneLog(op, in.Database, started, 0, local.searchMethod, "", "failed", "recall_stage_failed")
 		return seam.PalaceRecallPage{}, err
 	}
-	page := s.singlePage(ctx, view, normalized, local, profile)
+	page, err := s.singlePage(ctx, view, normalized, local, profile)
+	if err != nil {
+		return s.recallPageFailure(op, in.Database, started, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return s.recallPageFailure(op, in.Database, started, err)
+	}
 	s.doneLog(op, in.Database, started, page.Count, page.SearchMethod, string(page.GateReasonCode), "completed", "")
 	return page, nil
 }
@@ -219,7 +223,9 @@ func (s *RecallService) RecallMany(ctx context.Context, in seam.PalaceRecallMany
 		return seam.PalaceRecallPage{}, projectionUnavailable("The Palace recall service has no projection source.", CauseProjectionUnavailable)
 	}
 	vector, profile := s.embedQuery(ctx, op, "", normalized)
-	cohort := recallCohort(profile)
+	if err := ctx.Err(); err != nil {
+		return s.recallPageFailure(op, "", started, err)
+	}
 
 	views, err := s.source.AcquireViews(ctx, databases)
 	if err != nil {
@@ -235,14 +241,20 @@ func (s *RecallService) RecallMany(ctx context.Context, in seam.PalaceRecallMany
 			s.doneLog(op, database, started, 0, "", "", "failed", CauseProjectionUnavailable)
 			return seam.PalaceRecallPage{}, projectionUnavailable("A named Palace database is not in the acquired view set.", CauseProjectionUnavailable)
 		}
-		local, localErr := s.runLocalArms(ctx, op, view, normalized, vector, cohort)
+		local, localErr := s.runLocalArms(ctx, op, view, normalized, vector, profile)
 		if localErr != nil {
 			s.doneLog(op, database, started, 0, "", "", "failed", "recall_stage_failed")
 			return seam.PalaceRecallPage{}, localErr
 		}
 		locals = append(locals, local)
 	}
-	page := s.manyPage(ctx, op, views, normalized, locals, vector, profile)
+	page, err := s.manyPage(ctx, op, views, normalized, locals, vector, profile)
+	if err != nil {
+		return s.recallPageFailure(op, "", started, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return s.recallPageFailure(op, "", started, err)
+	}
 	s.doneLog(op, "", started, page.Count, page.SearchMethod, string(page.GateReasonCode), "completed", "")
 	return page, nil
 }
@@ -252,16 +264,22 @@ func (s *RecallService) RecallMany(ctx context.Context, in seam.PalaceRecallMany
 // degraded marker recall_page.go attaches.
 func (s *RecallService) embedQuery(ctx context.Context, op, database string, normalized recallNormalized) ([]float32, seam.PalaceEmbeddingProfile) {
 	s.log.Debug("recall_admit", "module", string(seam.ModulePalaceRecall), "op", op, "db", database,
-		"limit", normalized.Limit, "archive", normalized.Filter.Archive, "text_bytes", len(normalized.Query))
+		"limit", normalized.Limit, "archive", normalized.Filter.Archive, "intent", normalized.Intent, "text_bytes", len(normalized.Query))
+	if normalized.IntentWarning != "" {
+		s.log.Warn("recall intent defaulted", "module", string(seam.ModulePalaceRecall), "op", op, "db", database,
+			"cause", "unrecognized_authority_intent", "effect", "current recall used")
+	}
 	if s.embed == nil {
 		return nil, seam.PalaceEmbeddingProfile{}
 	}
 	vector, profile, err := s.embed.EmbedRecallQuery(ctx, normalized.Query)
+	err, cause := validateRecallQueryEmbedding(vector, profile, err)
 	if err != nil {
 		// Warn once on the transition to failing; repeats are per-request detail.
 		s.embedFailing.Fail(s.log, slog.LevelWarn, "embed", "", "recall_degraded", "module", string(seam.ModulePalaceRecall), "op", op, "db", database,
 			"mode", RetrievalModeDegradedNoEmbedding, "arms", []string{RetrievalArmBM25F, RetrievalArmExactAnchor},
-			"effect", "recall is keyword-only until embeddings return", "cause", "embedding_unavailable", "error_type", fmt.Sprintf("%T", err))
+			"effect", "recall is keyword-only until embeddings return", "cause", cause, "error_type", fmt.Sprintf("%T", err),
+			"profile_revision", profile.ConfigRevision, "profile_model", profile.Model)
 		return nil, profile
 	}
 	s.embedFailing.Recover(s.log, "embed", "recall_recovered", "module", string(seam.ModulePalaceRecall), "op", op, "db", database,

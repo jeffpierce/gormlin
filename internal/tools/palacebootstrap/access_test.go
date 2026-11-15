@@ -66,7 +66,7 @@ func TestAllowedBootstrapRunsTheAuthorizedRoutingExactly(t *testing.T) {
 	if _, err := Handler(service)(ctx, tools.ToolCall{Name: FamilyName, Arguments: json.RawMessage(`{"action":"bootstrap","profile":"codex"}`)}); err != nil {
 		t.Fatal(err)
 	}
-	if len(service.ran) != 1 || service.ran[0].Scope == nil || *service.ran[0].Scope != routing() || service.ran[0].Profile != "codex" {
+	if len(service.ran) != 1 || service.ran[0].Scope == nil || *service.ran[0].Scope != routing() || service.ran[0].Profile != "" {
 		t.Fatalf("executed request is not the authorized routing: %#v", service.ran)
 	}
 }

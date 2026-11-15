@@ -91,6 +91,8 @@ const (
 
 	WebMCPCauseContextReleased = "context_released"
 	WebMCPCauseTabClosed       = "tab_closed"
+	WebMCPCauseServiceClosing  = "service_closing"
+	WebMCPCauseHostInterrupted = "host_interrupted"
 	WebMCPCauseUndeliverable   = "undeliverable:"
 
 	WebMCPCauseResultTooLarge = "result_too_large"
@@ -114,12 +116,17 @@ const (
 // The bridge replies with Code and Error(); the tool family returns it as the
 // typed tool error.
 type WebMCPError struct {
-	Code   Code
-	Cause  string
-	Detail string
+	Code            Code
+	Cause           string
+	Detail          string
+	Delivery        WebMCPDelivery
+	EffectUncertain bool
 }
 
 func (e *WebMCPError) Error() string {
+	if e.EffectUncertain {
+		return string(e.Code) + " cause=" + e.Cause + " delivery=" + string(e.Delivery) + ": page effects are unresolved; do not replay"
+	}
 	if e.Detail == "" {
 		return string(e.Code) + " cause=" + e.Cause
 	}

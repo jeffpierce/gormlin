@@ -41,7 +41,8 @@ func (s *Service) Prepare(_ context.Context, req CallRequest) (Prepared, error) 
 		return Prepared{}, fail(seam.CodeWebMCPUnknownTool, seam.WebMCPCauseNotRegistered, fmt.Sprintf("%d tools registered on this tab", count))
 	}
 	prepared := Prepared{
-		caller: req.Caller, handle: tab.Handle, tabID: tab.TabID, context: e.context, origin: e.origin,
+		progress: req.Progress,
+		caller:   req.Caller, handle: tab.Handle, tabID: tab.TabID, context: e.context, origin: e.origin,
 		url: s.redactURL(e.frameURL), tool: *rec,
 	}
 	s.mu.Unlock()

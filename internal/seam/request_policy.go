@@ -47,6 +47,7 @@ type RequestLimitBinding struct {
 type GeneralSettings struct {
 	DefaultPermissionTier            PermissionTier            `json:"default_permission_tier"`
 	ConversationPermissionTiers      map[string]PermissionTier `json:"conversation_permission_tiers,omitempty"`
+	StandingAgentPermissionTiers     map[string]PermissionTier `json:"standing_agent_permission_tiers,omitempty"`
 	ShowThinkingByDefault            bool                      `json:"show_thinking_by_default"`
 	BrowserSidebarCollapsedByDefault bool                      `json:"browser_sidebar_collapsed_by_default"`
 	BrowserSearchURLPrefix           string                    `json:"browser_search_url_prefix"`
@@ -57,6 +58,9 @@ type GeneralSettings struct {
 	LoggingFormat                    string                    `json:"logging_format"`
 	LoggingFilePath                  string                    `json:"logging_file_path"`
 	LoggingRetentionBudgetBytes      int64                     `json:"logging_retention_budget_bytes"`
+	DAGReplayTotalBytes              int64                     `json:"dag_replay_total_bytes"`
+	DAGReplayMaxRecords              int                       `json:"dag_replay_max_records"`
+	DAGReplayPerRunBytes             int64                     `json:"dag_replay_per_run_bytes"`
 	SessionMode                      string                    `json:"session_mode"`
 	Onboarding                       OnboardingPreference      `json:"onboarding"`
 	PageAccessibilityPolicy          PageAccessibilityPolicy   `json:"page_accessibility_policy"`
@@ -98,6 +102,9 @@ type GeneralPatch struct {
 	LoggingFormat                    *string                  `json:"logging_format,omitempty"`
 	LoggingFilePath                  *string                  `json:"logging_file_path,omitempty"`
 	LoggingRetentionBudgetBytes      *int64                   `json:"logging_retention_budget_bytes,omitempty"`
+	DAGReplayTotalBytes              *int64                   `json:"dag_replay_total_bytes,omitempty"`
+	DAGReplayMaxRecords              *int                     `json:"dag_replay_max_records,omitempty"`
+	DAGReplayPerRunBytes             *int64                   `json:"dag_replay_per_run_bytes,omitempty"`
 	SessionMode                      *string                  `json:"session_mode,omitempty"`
 	Onboarding                       *OnboardingPreference    `json:"onboarding,omitempty"`
 	PageAccessibilityPolicy          *PageAccessibilityPolicy `json:"page_accessibility_policy,omitempty"`
@@ -133,6 +140,7 @@ type ConfigView struct {
 	SkillsDirectories     []string                  `json:"skills_directories"`
 	PalaceToolFaces       []FaceConfig              `json:"palace_tool_faces"`
 	PalaceProfiles        []PalaceProfile           `json:"palace_profiles"`
+	PalaceProfileStatus   PalaceProfileStatus       `json:"palace_profile_status"`
 	MCPServers            []MCPServerView           `json:"mcp_servers"`
 	BillingSources        []BillingSourceConfig     `json:"billing_sources"`
 	ReviewCoAuthorLines   []string                  `json:"review_co_author_lines"`
@@ -216,7 +224,8 @@ type ConfigPatch struct {
 	AccountPlanCredit      *AccountPlanCreditEdit      `json:"account_plan_credit,omitempty"`
 	// ConversationPermissionTier changes one conversation's selection or
 	// clears it when Tier is omitted.
-	ConversationPermissionTier *ConversationPermissionTierEdit `json:"conversation_permission_tier,omitempty"`
+	ConversationPermissionTier  *ConversationPermissionTierEdit  `json:"conversation_permission_tier,omitempty"`
+	StandingAgentPermissionTier *StandingAgentPermissionTierEdit `json:"standing_agent_permission_tier,omitempty"`
 	// PagePermission sets or clears one stored web-page permission decision.
 	PagePermission *PagePermissionEdit `json:"page_permission,omitempty"`
 	// Security replaces the whole security section: rules, sandboxes and egress

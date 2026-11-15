@@ -49,6 +49,9 @@ func copyTree(ctx context.Context, source, stage string, rootMode os.FileMode) (
 		if err != nil {
 			return fmt.Errorf("appdata: inspect source entry: %w", err)
 		}
+		if skip, err := runtimeOwnershipEntry(rel, info); err != nil || skip {
+			return err
+		}
 		destination, err := stagedEntryPath(stage, rel)
 		if err != nil {
 			return err
@@ -114,6 +117,9 @@ func stagedEntryPath(stage, rel string) (string, error) {
 	if err != nil || within == ".." || filepath.IsAbs(within) || len(within) > 3 && within[:3] == ".."+string(filepath.Separator) {
 		return "", errors.New("appdata: source entry escapes the staging directory")
 	}
+	if err := checkStageParents(stage, destination, false); err != nil {
+		return "", err
+	}
 	return destination, nil
 }
 
@@ -123,6 +129,13 @@ func copyRegular(ctx context.Context, source, destination string, before os.File
 		return 0, fmt.Errorf("appdata: open source file: %w", err)
 	}
 	defer in.Close()
+	opened, err := in.Stat()
+	if err != nil {
+		return 0, fmt.Errorf("appdata: inspect opened source file: %w", err)
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(before, opened) {
+		return 0, errors.New("appdata: source file identity changed before copying")
+	}
 	out, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, before.Mode().Perm())
 	if err != nil {
 		return 0, fmt.Errorf("appdata: create staged file: %w", err)
@@ -134,11 +147,11 @@ func copyRegular(ctx context.Context, source, destination string, before os.File
 		_ = os.Remove(destination)
 		return 0, errors.Join(copyErr, closeErr)
 	}
-	after, err := os.Stat(source)
+	after, err := os.Lstat(source)
 	if err != nil {
 		return 0, fmt.Errorf("appdata: verify source file: %w", err)
 	}
-	if before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) || before.Mode() != after.Mode() {
+	if !os.SameFile(before, after) || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) || before.Mode() != after.Mode() {
 		return 0, errors.New("appdata: profile file changed while it was copied")
 	}
 	stagedDigest := sha256.New()

@@ -23,7 +23,7 @@ func (h *Host) reconcileRunEffects(ctx context.Context, endpoint seam.SurfaceEnd
 	var replay seam.ReviewActionReceipt
 	var replayed bool
 	var receipt RunEffectReceipt
-	err = h.book.with(func() error {
+	err = h.book.admit(func() error {
 		var e error
 		if replay, replayed, e = h.book.replayLocked(endpoint, command); replayed || e != nil {
 			return e

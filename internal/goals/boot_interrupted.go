@@ -2,6 +2,7 @@ package goals
 
 import (
 	"log/slog"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -43,6 +44,14 @@ func MarkInterruptedAtBoot(jobs *jobfiles.Store, log *slog.Logger) (int, error) 
 		if before == seam.GoalActive {
 			g.body.State = seam.GoalBlocked
 			g.body.Blocker = &seam.GoalBlocker{Kind: InterruptedBlockerKind, Cause: interruptedCause}
+			at := time.Now().UTC()
+			observed := g.revision()
+			revision := g.commitRevision(at)
+			g.body.Receipts = append(g.body.Receipts, seam.GoalReceipt{
+				ReceiptID: seam.NewOpaqueID(), CommandID: seam.NewOpaqueID(), GoalID: g.id(),
+				Revision: revision, State: seam.GoalBlocked, Action: seam.GoalBoundaryAction,
+				Actor: seam.GoalActorSystem, ObservedGoalRevision: observed, CreatedAt: at, Cancellation: "not_requested",
+			})
 		}
 		derived, err := g.encode()
 		if err != nil {

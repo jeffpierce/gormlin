@@ -27,10 +27,7 @@ func warnTransition(logger *slog.Logger, key, cause, msg string, args ...any) {
 
 // noteRecovered logs recovery at INFO once, when key was last reported failing.
 func noteRecovered(logger *slog.Logger, key, msg string, args ...any) {
-	if logger == nil {
-		return
-	}
-	if prior, ok := failing.LoadAndDelete(key); ok {
+	if prior, ok := failing.LoadAndDelete(key); ok && logger != nil {
 		logger.Info(msg, append(args, "prior_cause", prior)...)
 	}
 }

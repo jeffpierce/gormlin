@@ -42,6 +42,7 @@ const maxReportedExclusions = 4096
 // inventory read and the operator's vendor preference, and reports each
 // left-out model and each vendor pick once.
 type AutoSource struct {
+	reportOwner *AutoSource
 	inventory   AutoInventory
 	vendorOrder func(context.Context) VendorOrder
 	log         *slog.Logger
@@ -94,11 +95,10 @@ func (s *AutoSource) read(ctx context.Context, choice seam.RouteModelIntent,
 	var view AutoView
 	switch {
 	case err != nil:
-		view = emptyAuto(AutoCauseRouteUnavailable, fmt.Sprintf(
-			"Auto's account route is no longer usable (%v). Choose Auto on an available account.", err))
+		view = emptyAuto(AutoCauseRouteUnavailable, inventoryErrorMessage(err))
+		s.log.Warn("routing: Auto route unavailable", "receipt", true, "account_id", choice.AccountID, "route_instance_id", choice.RouteInstanceID, "cause", inventoryDiagnostic(err))
 	case !route.Listed:
-		view = emptyAuto(AutoCauseNotListed, fmt.Sprintf(
-			"Auto needs this account route's model list, which has not been read yet (%s).", route.Cause))
+		view = emptyAuto(AutoCauseNotListed, inventoryListingMessage(route.Cause))
 	default:
 		order := s.vendorOrder(ctx)
 		view = BuildAuto(route.Route, route.ObservationID, route.Vendor, route.Models, order.Vendors)
@@ -109,13 +109,17 @@ func (s *AutoSource) read(ctx context.Context, choice seam.RouteModelIntent,
 		"execution_mode", choice.ExecutionMode, "observation_id", route.ObservationID, "route_vendor", route.Vendor,
 		"members", memberLevels(view.Pool), "levels", levelText(view.Levels), "excluded", len(view.Excluded),
 		"vendor_order", strings.Join(view.VendorOrder, ","), "vendor_order_source", view.VendorOrderSource,
-		"cause", view.Cause, "level_source", LevelSourceAutoTiers)
+		"cause", view.Cause, "inventory_cause", route.Cause, "level_source", LevelSourceAutoTiers)
 	return view
 }
 
 // report writes one INFO receipt per left-out model and route, and one per
 // vendor pick, once per process (the set is bounded; a full set starts over).
 func (s *AutoSource) report(choice seam.RouteModelIntent, view AutoView) {
+	if s.reportOwner != nil {
+		s.reportOwner.report(choice, view)
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	once := func(key string) bool {
@@ -166,4 +170,9 @@ func levelText(levels []AutoLevel) string {
 		parts = append(parts, fmt.Sprintf("%d=%s", l.Level, model))
 	}
 	return strings.Join(parts, ",")
+}
+
+// Capture changes operation inputs, not the lifetime of bounded log deduplication.
+func (s *AutoSource) Capture(inventory AutoInventory, order VendorOrder) *AutoSource {
+	return &AutoSource{inventory: inventory, vendorOrder: func(context.Context) VendorOrder { return order }, log: s.log, reportOwner: s}
 }

@@ -108,8 +108,14 @@ func normalizeRequestLimits(c Config) ([]seam.RequestLimitRule, bool) {
 }
 
 func validateAuthoredRequestLimit(c Config, rule seam.RequestLimitRule) error {
-	if strings.TrimSpace(rule.PolicyID) == "" || rule.Scope.ModelBindingID != "" ||
-		!routePolicyScope(rule.Scope) || !routePolicyTargetValid(c, rule.Scope) {
+	savedTarget := false
+	for _, current := range c.RequestLimits {
+		if current.PolicyID == rule.PolicyID && current.Scope == rule.Scope {
+			savedTarget = true
+		}
+	}
+	if strings.TrimSpace(rule.PolicyID) == "" || ((rule.Enabled || !savedTarget) &&
+		(rule.Scope.ModelBindingID != "" || !routePolicyScope(rule.Scope) || !routePolicyTargetValid(c, rule.Scope))) {
 		return invalidPolicy("Choose an active route and model coordinate for the request limit.")
 	}
 	_, startOffset := rule.WindowStart.Zone()

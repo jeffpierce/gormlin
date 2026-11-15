@@ -45,6 +45,7 @@ def main() -> int:
     except argparse.ArgumentTypeError as error:
         parser.error(str(error))
 
+    # Ventura matches LSMinimumSystemVersion=13.0 in tools/macos/Gormlin-Info.plist.
     # Omit zap directives so uninstalling the app leaves ~/.gormlin untouched.
     print(
         f'''cask "gormlin" do
@@ -57,7 +58,7 @@ def main() -> int:
   homepage "{homepage}"
 
   depends_on arch: :arm64
-  depends_on macos: ">= :monterey"
+  depends_on macos: ">= :ventura"
 
   app "Gormlin.app"
 end'''

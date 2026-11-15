@@ -30,13 +30,20 @@ type JobList struct {
 // request acknowledgement. ReasonCode is a bounded registered cause, never a
 // raw command, environment, arbitrary process output or raw OS error string.
 type JobSettlement struct {
-	Outcome          JobOutcome
-	ReasonCode       string
-	NoProcessCreated bool
-	// Cause is the failure's error text when no process was created; it never
+	Outcome                    JobOutcome
+	ReasonCode                 string
+	NoProcessCreated           bool
+	ExternalOutcomeUnconfirmed bool
+	// Cause is bounded failure text, including partial-creation setup failure; it never
 	// carries environment values or command output.
 	Cause string
 	Exit  *JobProcessExit
+}
+
+// JobCleanupRecorder retains observed process evidence while cleanup remains
+// pending. It never marks a job terminal or invents an exit from a kill request.
+type JobCleanupRecorder interface {
+	RecordCleanup(context.Context, JobTarget, HostProcessIdentity, *HostProcessIdentity, JobSettlement) (JobRecord, error)
 }
 
 // JobRepository owns the lifecycle of command jobs: one file per job

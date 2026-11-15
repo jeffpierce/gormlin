@@ -50,9 +50,9 @@ func (r *Router) routePermissions(env Envelope, deps Deps, log *slog.Logger) {
 	}
 	lane := seam.LaneDiagnostic
 	if env.SchemaVersion == SchemaPermissionRevoke {
-		lane = seam.LaneCommand
+		lane = seam.LaneCancel
 	}
-	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		_, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		if env.SchemaVersion == SchemaPermissionRevoke {

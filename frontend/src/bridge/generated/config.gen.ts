@@ -2,8 +2,8 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: ConfigView, ConfigReadQuery, ConfigApplyCommand, ConfigApplyReceipt, RequestTargetsView, RequestPolicyQuery, RequestPolicySummary, TimePolicySummary, FaceState).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { AgentEgress, AgentSandbox, BillingSourceConfig, Code, ConfigApplyReceipt, ContextCompactionSettings, EgressMode, ExecutionMode, FaceState, MCPSandbox, MCPTransport, MoneyLimitRule, PagePermissionRule, PalaceAccessLevel, PalaceFaceAccess, PermissionLevel, PermissionRule, PermissionTier, PermissionTierSource, RequestLimitRule, RequestLimitScope, RequestPolicySummary, RequestTarget, ResolvedPermissionTier, SandboxMode, SecurityConfig, StandingAgentRefusal, TimeLimitRule, TimePolicyGap, TimePolicySummary } from './common.gen';
-export type { AgentEgress, AgentSandbox, BillingSourceConfig, Code, ConfigApplyReceipt, ContextCompactionSettings, EgressMode, ExecutionMode, FaceState, MCPSandbox, MCPTransport, MoneyLimitRule, PagePermissionRule, PalaceAccessLevel, PalaceFaceAccess, PermissionLevel, PermissionRule, PermissionTier, PermissionTierSource, RequestLimitRule, RequestLimitScope, RequestPolicySummary, RequestTarget, ResolvedPermissionTier, SandboxMode, SecurityConfig, StandingAgentRefusal, TimeLimitRule, TimePolicyGap, TimePolicySummary };
+import type { AgentEgress, AgentSandbox, BillingSourceConfig, Code, ConfigApplyReceipt, ContextCompactionSettings, EgressMode, ExecutionMode, FaceState, MCPSandbox, MCPTransport, MoneyLimitRule, PagePermissionRule, PalaceAccessLevel, PalaceBootstrapScope, PalaceFaceAccess, PalaceSimilarityPolicy, PermissionLevel, PermissionRule, PermissionTier, PermissionTierSource, RequestLimitRule, RequestLimitScope, RequestPolicySummary, RequestTarget, ResolvedPermissionTier, SandboxMode, SecurityConfig, StandingAgentRefusal, TimeLimitRule, TimePolicyGap, TimePolicySummary } from './common.gen';
+export type { AgentEgress, AgentSandbox, BillingSourceConfig, Code, ConfigApplyReceipt, ContextCompactionSettings, EgressMode, ExecutionMode, FaceState, MCPSandbox, MCPTransport, MoneyLimitRule, PagePermissionRule, PalaceAccessLevel, PalaceBootstrapScope, PalaceFaceAccess, PalaceSimilarityPolicy, PermissionLevel, PermissionRule, PermissionTier, PermissionTierSource, RequestLimitRule, RequestLimitScope, RequestPolicySummary, RequestTarget, ResolvedPermissionTier, SandboxMode, SecurityConfig, StandingAgentRefusal, TimeLimitRule, TimePolicyGap, TimePolicySummary };
 
 export const SchemaConfigRead = "gormlin.config.read.v1";
 export const SchemaConfigApply = "gormlin.config.apply.v1";
@@ -77,6 +77,7 @@ export interface ConfigPatch {
   readonly account_image_generation?: AccountImageGenerationEdit;
   readonly account_plan_credit?: AccountPlanCreditEdit;
   readonly conversation_permission_tier?: ConversationPermissionTierEdit;
+  readonly standing_agent_permission_tier?: StandingAgentPermissionTierEdit;
   readonly page_permission?: PagePermissionEdit;
   readonly security?: SecurityConfig;
 }
@@ -99,6 +100,7 @@ export interface ConfigView {
   readonly skills_directories: readonly string[];
   readonly palace_tool_faces: readonly FaceConfig[];
   readonly palace_profiles: readonly PalaceProfile[];
+  readonly palace_profile_status: PalaceProfileStatus;
   readonly mcp_servers: readonly MCPServerView[];
   readonly billing_sources: readonly BillingSourceConfig[];
   readonly review_co_author_lines: readonly string[];
@@ -179,6 +181,7 @@ export interface GeneralPatch {
 export interface GeneralSettings {
   readonly default_permission_tier: PermissionTier;
   readonly conversation_permission_tiers?: Readonly<Record<string, PermissionTier>>;
+  readonly standing_agent_permission_tiers?: Readonly<Record<string, PermissionTier>>;
   readonly show_thinking_by_default: boolean;
   readonly browser_sidebar_collapsed_by_default: boolean;
   readonly browser_search_url_prefix: string;
@@ -269,15 +272,6 @@ export interface PagePermissionEdit {
   readonly decision?: PagePermissionChoice;
 }
 
-export interface PalaceBootstrapScope {
-  readonly personal?: string;
-  readonly shared?: string;
-  readonly about?: string;
-  readonly project?: string;
-  readonly sessions?: string;
-  readonly handoff?: string;
-}
-
 export interface PalaceProfile {
   readonly name: string;
   readonly databases: readonly string[];
@@ -285,11 +279,13 @@ export interface PalaceProfile {
   readonly roles?: PalaceBootstrapScope;
 }
 
-export interface PalaceSimilarityPolicy {
-  readonly threshold: number;
-  readonly top_k: number;
-  readonly margin: number;
-  readonly require_reciprocal: boolean;
+export interface PalaceProfileStatus {
+  readonly desired: readonly PalaceProfile[];
+  readonly native_state: string;
+  readonly native_revision: number;
+  readonly desired_matches_effective: boolean;
+  readonly apply_pending: boolean;
+  readonly cause?: string;
 }
 
 export type PlanCreditSelection = '' | 'free' | 'pro' | 'max' | 'team' | 'custom';
@@ -328,4 +324,9 @@ export interface StandingAgentDefinition {
   readonly thinkingLevel?: string;
   readonly effort?: string;
   readonly tools?: readonly string[];
+}
+
+export interface StandingAgentPermissionTierEdit {
+  readonly standing_agent_id: string;
+  readonly tier?: PermissionTier;
 }

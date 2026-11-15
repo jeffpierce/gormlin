@@ -33,6 +33,7 @@ type evidence struct {
 
 // selection is the active decision model and why.
 type selection struct {
+	err  error
 	spec routing.DecisionSpec
 	kind string
 	why  string
@@ -51,8 +52,11 @@ func processorOf(r resident) string {
 // counts: one with size_vram > 0 shows Ollama uses a GPU; models resident
 // with size_vram 0 everywhere show it runs on the CPU. Evidence from a
 // decision model is never replaced by another model's.
-func (c *Client) observe(ctx context.Context) (ev evidence, gpuLoaded bool) {
-	models := c.loadedModels(ctx)
+func (c *Client) observe(ctx context.Context) (ev evidence, gpuLoaded bool, err error) {
+	models, err := c.loadedModels(ctx)
+	if destinationFailure(err) != nil {
+		return evidence{}, false, err
+	}
 	rg, rc := c.residencyIn(models, routing.DecisionGPU), c.residencyIn(models, routing.DecisionCPU)
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -64,7 +68,7 @@ func (c *Client) observe(ctx context.Context) (ev evidence, gpuLoaded bool) {
 	case !c.proc.decision && len(models) > 0:
 		c.proc = otherEvidence(models)
 	}
-	return c.proc, rg.Loaded
+	return c.proc, rg.Loaded, nil
 }
 
 // otherEvidence reads the processor from resident models that are not a
@@ -95,7 +99,10 @@ func otherEvidence(models []psModel) evidence {
 // Only Decide sets it, at the start and after its own receipts: a status poll
 // that unloaded the 4B mid-decision made the load receipt report 0 bytes.
 func (c *Client) selectSpec(ctx context.Context, unload bool, tags *tagsOnce) selection {
-	ev, gpuLoaded := c.observe(ctx)
+	ev, gpuLoaded, err := c.observe(ctx)
+	if err != nil {
+		return selection{spec: routing.DecisionGPU, kind: routing.ProcessorUnknown, err: err}
+	}
 	var sel selection
 	switch ev.kind {
 	case routing.ProcessorGPU:
@@ -139,7 +146,7 @@ func (c *Client) noteSelection(ctx context.Context, sel selection, ev evidence) 
 		c.log.Info("routing: decision model selected", "receipt", true, "decision_model", sel.spec.Model,
 			"model_digest", c.digestOf(sel.spec), "previous_model", previous, "processor", sel.kind,
 			"evidence_model", ev.model, "evidence_size", ev.size, "evidence_size_vram", ev.sizeVRAM,
-			"why", sel.why, "ollama_url", c.baseURL(ctx))
+			"why", sel.why, "ollama_url", c.endpointLabel())
 	}
 }
 
@@ -150,6 +157,9 @@ func (c *Client) unloadGPUBuild(ctx context.Context, ev evidence) {
 	cause := ""
 	if err != nil {
 		cause = netCause(err)
+		if failure := destinationFailure(err); failure != nil {
+			cause = failure.Cause
+		}
 	}
 	c.log.Info("routing: decision model unloaded", "receipt", true, "decision_model", routing.DecisionGPU.Model,
 		"reason", "ollama_runs_it_on_cpu", "evidence_size", ev.size, "evidence_size_vram", ev.sizeVRAM, "ok", err == nil, "cause", cause)
@@ -163,7 +173,7 @@ func (c *Client) postJSON(ctx context.Context, path string, body any) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL(ctx)+path, bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.requestURL(path), bytes.NewReader(raw))
 	if err != nil {
 		return err
 	}
@@ -175,7 +185,7 @@ func (c *Client) postJSON(ctx context.Context, path string, body any) error {
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP %d from %s", resp.StatusCode, path)
+		return &localHTTPStatus{code: resp.StatusCode}
 	}
 	return nil
 }

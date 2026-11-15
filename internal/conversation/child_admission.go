@@ -148,14 +148,12 @@ func (s *Store) admitChild(ctx context.Context, producer *WorkProducer, input se
 		return out, err
 	}
 	prepared := preparedSelection.inner
+	if len(hooks) == 1 {
+		prepared.hook = &hooks[0]
+	}
 	out, err = s.admitChildPrepared(ctx, producer, prepared, parentBinding, parentRouteModel)
 	if err != nil {
 		return out, err
-	}
-	if len(hooks) == 1 && hooks[0] != nil {
-		if err = hooks[0](ctx, out); err != nil {
-			return out, err
-		}
 	}
 	if s.log != nil {
 		s.log.Info("conversation: child admitted", "module", "conversation",

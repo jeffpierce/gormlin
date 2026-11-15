@@ -19,8 +19,10 @@ func (e *RefError) Error() string { return e.Cause + ": " + e.Message }
 // decision model that picks the level for each message on either.
 type Pools struct {
 	*Store
-	auto    *AutoSource
-	decider Decider
+	auto            *AutoSource
+	decider         Decider
+	capture         func(context.Context) (*Pools, error)
+	readVendorOrder func(context.Context) (VendorOrder, error)
 }
 
 func NewPools(store *Store, auto *AutoSource, decider Decider) *Pools {
@@ -40,6 +42,16 @@ func (p *Pools) SetStateChangeSink(sink seam.StateChangeSink) {
 // members, and the decision model's status, both from what the host already
 // holds. Auto that cannot decide is shown with the decider's exact reason.
 func (p *Pools) Auto(ctx context.Context, choice seam.RouteModelIntent) (AutoView, error) {
+	if p.capture != nil {
+		bound, err := p.Bind(ctx)
+		if err != nil {
+			if refusal, ok := err.(*RefError); ok {
+				return emptyAuto(refusal.Cause, refusal.Message), nil
+			}
+			return AutoView{}, err
+		}
+		return bound.Auto(ctx, choice)
+	}
 	view := p.auto.Read(ctx, choice)
 	view.Decider = p.DeciderStatus(ctx)
 	if view.Cause == "" && !view.Decider.Ready {
@@ -49,7 +61,13 @@ func (p *Pools) Auto(ctx context.Context, choice seam.RouteModelIntent) (AutoVie
 }
 
 // VendorOrder is the effective vendor preference Auto picks by.
-func (p *Pools) VendorOrder(ctx context.Context) VendorOrder { return p.auto.vendorOrder(ctx) }
+func (p *Pools) VendorOrder(ctx context.Context) VendorOrder {
+	order, err := p.ReadVendorOrder(ctx)
+	if err != nil {
+		return VendorOrder{Source: "unreadable"}
+	}
+	return order
+}
 
 // DeciderStatus is the decision model's current status.
 func (p *Pools) DeciderStatus(ctx context.Context) DeciderStatus {

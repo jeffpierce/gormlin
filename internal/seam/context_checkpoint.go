@@ -61,6 +61,8 @@ type ContextCheckpointStore interface {
 
 // ContextCheckpointStatus deliberately excludes summary and transcript bodies.
 type ContextCheckpointStatus struct {
+	Compatibility          string    `json:"compatibility"`
+	CompatibilityCause     string    `json:"compatibility_cause,omitempty"`
 	ID                     OpaqueID  `json:"id"`
 	CoveredGeneration      int       `json:"covered_generation"`
 	CoveredWorkingSequence uint64    `json:"covered_working_sequence"`

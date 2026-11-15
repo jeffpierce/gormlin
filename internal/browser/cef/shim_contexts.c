@@ -104,8 +104,8 @@ static int create_browser(void* parent_hwnd, int x, int y, int w, int h,
   if (shim_kind_is_page(kind)) shim_page_no_zoom_bubble(&bs);
   shim_set_str(&u, url, url_len);
   /* CEF consumes one call ref; keep our permanent references alive. */
-  client = shim_client();
-  client->base.add_ref(&client->base);
+  client = shim_lifecycle_client_for(shim_client(),handle,kind);
+  if(!client){if(extra)extra->base.release(&extra->base);shim_table_free(handle);return 0;}
   context->base.base.add_ref(&context->base.base);
   int previous_pending = g_pending_handle;
   g_pending_handle = handle;

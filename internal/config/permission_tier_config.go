@@ -7,6 +7,9 @@ import (
 )
 
 func validatePermissionTiers(c Config) error {
+	if err := validateStandingAgentTiers(c.StandingAgentPermissionTiers); err != nil {
+		return err
+	}
 	if !c.DefaultPermissionTier.Valid() {
 		return &FieldError{Field: "DefaultPermissionTier", Reason: "must be plan, project, or full"}
 	}

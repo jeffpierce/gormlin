@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/browser/capture"
@@ -14,26 +13,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
-
-// harnessSecureProbe reports whether a secure tab is open. The window installs
-// the browser's predicate once the browser exists (wireNormalPermissions); until
-// then every capture is refused, so a secure tab's pixels never reach an agent
-// through a gap in startup ordering (OS capture exclusion is absent on Linux).
-type harnessSecureProbe struct{ probe atomic.Pointer[func() bool] }
-
-func (p *harnessSecureProbe) Set(open func() bool) { p.probe.Store(&open) }
-
-// refusal is the cause a capture is refused with now, or "" when it may run.
-func (p *harnessSecureProbe) refusal() string {
-	open := p.probe.Load()
-	switch {
-	case open == nil:
-		return "secure_probe_unwired"
-	case (*open)():
-		return "secure_tab_capture_refused"
-	}
-	return ""
-}
 
 // registerHarnessScreenshot gives the agent a read-only view of this process's
 // own window. The native backend verifies ownership and stable geometry; it
@@ -57,7 +36,8 @@ func registerHarnessScreenshot(registry *tools.Registry, host *cef.Host, shellHa
 			result.IsError = true
 			return result, nil
 		}
-		if cause := secure.refusal(); cause != "" {
+		captureStillAllowed, cause := secure.begin()
+		if cause != "" {
 			execution := tools.ExecutionContextFrom(ctx)
 			log.InfoContext(ctx, "browser.secure.refused", "module", "shell", "receipt", true,
 				"feature", "harness_screenshot", "cause", cause,
@@ -82,6 +62,11 @@ func registerHarnessScreenshot(registry *tools.Registry, host *cef.Host, shellHa
 		current, err := host.WindowHandleContext(ctx, shellHandle)
 		if err != nil || current != nativeView {
 			return tools.ToolResult{}, fmt.Errorf("harness_screenshot: shell window changed during capture")
+		}
+		if !captureStillAllowed() {
+			log.WarnContext(ctx, "harness screenshot discarded", "module", "shell", "receipt", true,
+				"tool_call_id", call.ID, "cause", "secure_state_changed", "effect", "screenshot_not_saved_or_returned")
+			return tools.ToolResult{}, fmt.Errorf("harness_screenshot: secure state changed during capture")
 		}
 		ref, err := store.Put(ctx, result.PNG, "image/png")
 		if err != nil {

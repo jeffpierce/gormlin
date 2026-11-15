@@ -20,6 +20,8 @@ type globalWorkCandidate struct {
 type globalWorkActivity struct {
 	snapshots map[seam.OpaqueID]seam.AgentActivitySnapshot
 	failed    map[seam.OpaqueID]bool
+	issues    []seam.GlobalWorkIssue
+	checked   map[string]bool
 }
 
 // globalWorkAgentIDs projects the exact bounded candidate snapshot into one
@@ -42,18 +44,26 @@ func globalWorkAgentIDs(candidates []globalWorkCandidate) []seam.OpaqueID {
 }
 
 func (s *Store) readGlobalWorkActivity(ctx context.Context, agents []seam.OpaqueID) globalWorkActivity {
-	activity := globalWorkActivity{snapshots: make(map[seam.OpaqueID]seam.AgentActivitySnapshot), failed: make(map[seam.OpaqueID]bool)}
+	activity := globalWorkActivity{snapshots: make(map[seam.OpaqueID]seam.AgentActivitySnapshot), failed: make(map[seam.OpaqueID]bool), checked: make(map[string]bool)}
 	if s.activityReader == nil {
+		activity.checked["agent_activity"] = true
+		activity.issues = append(activity.issues, seam.GlobalWorkIssue{Reader: "agent_activity", Cause: "activity reader is not installed"})
 		for _, agent := range agents {
 			activity.failed[agent] = true
 		}
 		return activity
 	}
+	activity.checked["agent_activity"] = true
 	for _, agent := range agents {
+		activity.checked["agent_activity:"+string(agent)] = true
 		snapshot, err := s.activityReader.ReadAgentWork(ctx, agent)
 		if err != nil {
 			activity.failed[agent] = true
+			activity.issues = append(activity.issues, seam.GlobalWorkIssue{Reader: "agent_activity", AgentID: agent, Cause: safeDependencyCause(err)})
 			continue
+		}
+		if !snapshot.Available || snapshot.Closing || snapshot.Truncated {
+			activity.issues = append(activity.issues, seam.GlobalWorkIssue{Reader: "agent_activity", AgentID: agent, Cause: fmt.Sprintf("snapshot unavailable (available=%t closing=%t truncated=%t)", snapshot.Available, snapshot.Closing, snapshot.Truncated)})
 		}
 		activity.snapshots[agent] = snapshot
 	}
@@ -103,7 +113,7 @@ func (s *Store) observeDispatch(candidates []globalWorkCandidate, activity globa
 			continue
 		}
 		snapshot, ok := activity.snapshots[candidate.agent]
-		if !ok || !snapshot.Available || snapshot.Closing {
+		if !ok || !snapshot.Available || snapshot.Closing || snapshot.Truncated {
 			unobserved++
 			continue
 		}

@@ -48,6 +48,12 @@ type outputLossSpan struct {
 }
 
 func runForeground(ctx context.Context, service seam.CommandJobs, policyService seam.ForegroundCommandJobs, producer seam.JobProducer, parent seam.JobParent, call tools.ToolCall, p Params, prepared Prepared, retainer TextResultRetainer) (tools.ToolResult, error) {
+	admitted := false
+	defer func() {
+		if !admitted && prepared.Release != nil {
+			prepared.Release()
+		}
+	}()
 	if policyService == nil {
 		return tools.ToolResult{}, &jobtools.Error{Code: jobtools.CodeUnavailable, Message: "foreground command jobs are unavailable"}
 	}
@@ -62,10 +68,14 @@ func runForeground(ctx context.Context, service seam.CommandJobs, policyService 
 	}}
 	foreground := seam.JobForegroundIntent{Parent: parent, ExecutionDeadline: deadline,
 		ExecutionTimeout: timeout, ParentDeadline: parentDeadline}
-	admission, err := policyService.StartForeground(ctx, ctx, intent, prepared.Spec, foreground)
+	spec := prepared.Spec
+	spec.Release = prepared.Release
+	admission, err := policyService.StartForeground(ctx, ctx, intent, spec, foreground)
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
+	// From this point the execution, not the waiter or returning tool, owns it.
+	admitted = true
 	_, actor, _, err := jobtools.Caller(ctx, call)
 	if err != nil {
 		return tools.ToolResult{}, err
@@ -88,6 +98,12 @@ func runForeground(ctx context.Context, service seam.CommandJobs, policyService 
 			retained := retainOutputStreams(ctx, retainer, stdout, stderr, preview.StdoutLimited, preview.StderrLimited)
 			result.StdoutOriginalResult, result.StderrOriginalResult = retained.Stdout, retained.Stderr
 			result.OutputRetentionNotice = retained.Notice
+			if preview.RedactedBytes > 0 {
+				result.OutputRetentionNotice += fmt.Sprintf(" Retained output projection masked %d credential-shaped bytes before paging.", preview.RedactedBytes)
+			}
+			if preview.RedactionContextIncomplete {
+				result.OutputRetentionNotice += " Redaction context is incomplete because output has gaps or an open/unknown tail."
+			}
 			result.Truncated = preview.Truncated || outputWasTruncated(stdout) || outputWasTruncated(stderr)
 			result.OutputLossSpans = preview.LossSpans
 			result.OutputLossReasons = append([]string(nil), preview.Page.Coverage.LossReasons...)

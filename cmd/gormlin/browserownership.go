@@ -34,9 +34,25 @@ func (b *browserWiring) startOwnership(ctx context.Context) error {
 	return nil
 }
 
+// closeOwnership joins the authority's in-memory latch writer before the
+// browser releases shared settings and data-root resources.
+func (b *browserWiring) closeOwnership() error {
+	if b.ownership == nil {
+		return nil
+	}
+	if err := b.ownership.Close(); err != nil {
+		b.log.Error("browser ownership shutdown durability unresolved", "module", "browser", "target_id", b.targetID,
+			"generation", b.generation, "cause", "latest_latch_write_failed", "error", err.Error())
+		return err
+	}
+	b.log.Info("browser ownership latch writer joined", "module", "browser", "target_id", b.targetID,
+		"generation", b.generation)
+	return nil
+}
+
 func (b *browserWiring) ownerSnapshot() seam.BrowserOwnership {
 	if b.ownership == nil {
-		return seam.BrowserOwnership{State: "unavailable", Cause: "ownership_not_initialized"}
+		return seam.BrowserOwnership{State: "unavailable", Cause: "ownership_not_initialized", LatchDurability: seam.BrowserLatchUnknown}
 	}
 	return b.ownership.Snapshot()
 }
@@ -93,6 +109,7 @@ func ownershipAction(action string) bool {
 func (b *browserWiring) controlOwnership(ctx context.Context, cmd bridge.BrowserControlEvent, result bridge.BrowserControlResult) bridge.BrowserControlResult {
 	intervention := cmd.Action == "take_wheel" || cmd.Action == "stop_agent"
 	if b.ownership == nil {
+		result.InputOwner = b.ownerSnapshot()
 		result.Outcome = "rejected"
 		result.ErrorCode = "ownership_unavailable"
 		b.logOwnershipControl(cmd, result, "")
@@ -120,7 +137,13 @@ func (b *browserWiring) controlOwnership(ctx context.Context, cmd bridge.Browser
 	if err != nil {
 		result.Outcome = "rejected"
 		result.ErrorCode = "ownership_rejected"
-		result.Error = err.Error()
+		if ownership.IsLatchPersistenceFailure(err) {
+			// The state banner carries the safe current-intent failure; do not
+			// expose a filesystem path or settings implementation detail to UI.
+			result.ErrorCode = "latch_persistence_failed"
+		} else {
+			result.Error = err.Error()
+		}
 	} else {
 		result.Outcome = "accepted"
 	}
@@ -132,9 +155,17 @@ func (b *browserWiring) controlOwnership(ctx context.Context, cmd bridge.Browser
 // logOwnershipControl writes the one receipt for an operator ownership
 // control, with the error code and cause of a rejection.
 func (b *browserWiring) logOwnershipControl(cmd bridge.BrowserControlEvent, result bridge.BrowserControlResult, resolved seam.OpaqueID) {
+	status := result.InputOwner.LatchDurability
+	pending := status == seam.BrowserLatchPending || status == seam.BrowserLatchFailed
+	durabilityFailure := ""
+	if status == seam.BrowserLatchFailed {
+		durabilityFailure = "settings_write_failed"
+	}
 	b.log.Info("browser ownership control", "module", "browser", "receipt", true, "action", cmd.Action,
 		"requested_target_id", cmd.TargetID, "requested_generation", cmd.Generation,
 		"target_id", result.TargetID, "generation", result.Generation,
 		"resolved_operation_id", resolved, "outcome", result.Outcome, "revision", result.InputOwner.Revision,
-		"error_code", result.ErrorCode, "error", result.Error)
+		"error_code", result.ErrorCode, "error", result.Error,
+		"latch_durability", result.InputOwner.LatchDurability,
+		"latch_write_pending", pending, "latch_write_failure", durabilityFailure)
 }

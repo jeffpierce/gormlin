@@ -16,7 +16,8 @@ import (
 // provider's models for a credential this machine already has, so nobody types
 // a model ID. The host resolves the credential itself. The resolved value lives
 // only in the call frame below; it never reaches the reply, a log line, a
-// receipt, a diagnostic, an error message, or durable storage. Enrolled route
+// receipt, a diagnostic or an error message. Claude refresh results are retained
+// by the profile's typed session owner, not by this listing command. Enrolled route
 // inventories are retained without credentials or bindings, with short host-
 // side suppression for repeated account reads.
 

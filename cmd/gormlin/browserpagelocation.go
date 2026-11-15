@@ -22,7 +22,7 @@ func (b *browserWiring) checkSystemLocation(requestID uint64, origin string, nam
 			"origin", origin, "system_location", "not_checked", "cause", oslocation.Check().Cause)
 		return
 	}
-	go func() {
+	b.startBrowserSettlement(func() {
 		started := time.Now()
 		access := oslocation.Check()
 		args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "request_id", requestID,
@@ -51,6 +51,12 @@ func (b *browserWiring) checkSystemLocation(requestID uint64, origin string, nam
 			}
 		}
 		b.mu.Unlock()
+		b.pageAccess.operationMu.Lock()
+		if op := b.pageAccess.operations[requestID]; op != nil && op.callback == "held" {
+			op.base.prompt.SystemLocation = note
+			op.base.prompt.SystemLocationSettings = access.Settings
+		}
+		b.pageAccess.operationMu.Unlock()
 		effect := "site_gets_no_position_after_allow; prompt_notes_it"
 		if !shown {
 			effect = "site_gets_no_position_after_allow; no_waiting_prompt_to_note"
@@ -59,7 +65,7 @@ func (b *browserWiring) checkSystemLocation(requestID uint64, origin string, nam
 		if shown {
 			b.postState()
 		}
-	}()
+	})
 }
 
 // openLocationSettings opens the system page that switches location on for

@@ -35,18 +35,19 @@ type indexIssue struct {
 }
 
 type indexRun struct {
-	RunID, CommandID, Database, Archive, Mode string
-	State                                     string
-	Revision                                  uint64
-	Attempt                                   int
-	Profile                                   seam.PalaceEmbeddingProfile
-	Config                                    EmbeddingConfig
-	CreatedAt, UpdatedAt                      string
-	Total, Pending, Succeeded, Failed, Stale  int
-	CurrentMemoryID                           int64
-	LastError                                 string
-	Targets                                   map[int64]indexTarget
-	Issues                                    map[int64]indexIssue
+	RunID, CommandID, Database, Archive, Mode         string
+	State                                             string
+	PreparationOnly                                   bool
+	Revision                                          uint64
+	Attempt                                           int
+	Profile                                           seam.PalaceEmbeddingProfile
+	Config                                            EmbeddingConfig
+	CreatedAt, UpdatedAt                              string
+	Total, Pending, Succeeded, Failed, Stale, Deleted int
+	CurrentMemoryID                                   int64
+	LastError                                         string
+	Targets                                           map[int64]indexTarget
+	Issues                                            map[int64]indexIssue
 }
 
 type indexCommandReceipt struct {

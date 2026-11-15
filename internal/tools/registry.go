@@ -81,8 +81,9 @@ type Registry struct {
 	policy   Policy
 	// permission and mcpRisk are the operator's permission authority and the
 	// reviewed-MCP lookup (permission.go); nil permission means no operator rules.
-	permission PermissionAuthority
-	mcpRisk    MCPRisk
+	permission    PermissionAuthority
+	mcpRisk       MCPRisk
+	palaceCatalog PalaceDatabaseCatalog
 }
 
 // NewRegistry returns an empty Registry ready for Register calls.
@@ -195,6 +196,9 @@ func (r *Registry) Run(ctx context.Context, call ToolCall) (result ToolResult, e
 			"tool_call_id", call.ID, "cause", "outside_admitted_set")
 		return errorToolResult(call.ID, execution.Admitted.Denial(family, action)), nil
 	}
+	if ctx, err = r.capturePalaceDatabase(ctx, family, args); err != nil {
+		return errorToolResultFromError(call.ID, err), nil
+	}
 	resource := admissionResource(family, action, args, workspaceRoots)
 	origin := OriginFromContext(ctx)
 	origin.PermissionTier = execution.PermissionTier
@@ -217,7 +221,7 @@ func (r *Registry) Run(ctx context.Context, call ToolCall) (result ToolResult, e
 			class := ActionClass(family, action)
 			return errorToolResult(call.ID, CodeToolTierDenied+": "+tierRefusalSentence(origin, resolved, family, action, class, decision.Reason)), nil
 		}
-		if refused := r.admitPermission(ctx, call, execution, origin, family, action, args, resource); refused != nil {
+		if refused := r.admitUnresolvedPermission(ctx, call, execution, origin, family, action, args, resource); refused != nil {
 			return *refused, nil
 		}
 		ctx = withTierAdmission(ctx, call.ID, family, action)
@@ -233,7 +237,9 @@ func (r *Registry) Run(ctx context.Context, call ToolCall) (result ToolResult, e
 			return errorToolResultFromError(call.ID, err), nil
 		}
 	}
-	return runUntilStopped(ctx, call, func() (ToolResult, error) { return invokeHandler(ctx, h, call, complete) })
+	return runWithStopResult(ctx, call, func(runCtx context.Context) (ToolResult, error) {
+		return r.invokePermissionHandler(runCtx, h, call, complete, execution, origin, family, args)
+	})
 }
 
 // invokeHandler runs one admitted handler. Its recover and completion fence
@@ -242,11 +248,11 @@ func invokeHandler(ctx context.Context, h registeredHandler, call ToolCall, comp
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			logHandlerPanic(call, recovered)
-			result = errorToolResult(call.ID, "tool handler panicked")
+			result = interruptedToolResult(ctx, call.ID, ToolResult{}, fmt.Errorf("tool handler panicked"))
 			err = nil
 		}
 		if completionErr := safeToolCompletion(complete, ctx); completionErr != nil {
-			result = errorToolResultFromError(call.ID, completionErr)
+			result = interruptedToolResult(ctx, call.ID, result, completionErr)
 			err = nil
 		}
 	}()

@@ -25,6 +25,9 @@ const (
 type ConversationRoot struct {
 	StandingAgentID string    `json:"standing_agent_id"`
 	CreatedAt       time.Time `json:"created_at"`
+	// AdmissionCoverageVersion 1 means this conversation was created by a
+	// writer that durably records every accepted dispatch before its effect.
+	AdmissionCoverageVersion int `json:"admission_coverage_version,omitempty"`
 }
 
 // ConversationMeta is the title and lineage of a conversation.
@@ -46,11 +49,13 @@ func (f *TranscriptFiles) AppendFact(ctx context.Context, conversationID, name s
 	if err != nil {
 		return fmt.Errorf("encode conversation fact %q: %w", name, err)
 	}
-	_, err = f.appendLine(conversationID, transcriptFileLine{EntryID: newUUID(), Kind: factKinds, Fact: name,
+	_, err = f.appendLineDurable(conversationID, transcriptFileLine{EntryID: newUUID(), Kind: factKinds, Fact: name,
 		At: time.Now().UTC(), Value: raw})
 	if err != nil {
+		recordRolloverSetupFactFailure(ctx, conversationID, name, raw, err)
 		return fmt.Errorf("append conversation fact %q for %s: %w", name, conversationID, err)
 	}
+	notifyActivityContext(ctx, conversationID)
 	slog.Default().Debug("conversation fact appended", "module", string(seam.ModuleConversation),
 		"conversation_id", conversationID, "fact", name, "bytes", len(raw))
 	return nil
@@ -67,6 +72,20 @@ func (f *TranscriptFiles) ReadFact(ctx context.Context, conversationID, name str
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
 		return false, err
+	}
+	if name == factHead {
+		projection, err := projectCommitted(conversationID, state.ordered)
+		if err != nil {
+			return false, err
+		}
+		if len(projection.heads) == 0 {
+			return false, nil
+		}
+		raw, err := json.Marshal(projection.heads[len(projection.heads)-1])
+		if err != nil {
+			return false, err
+		}
+		return true, json.Unmarshal(raw, out)
 	}
 	for i := len(state.ordered) - 1; i >= 0; i-- {
 		line := state.ordered[i]
@@ -89,28 +108,8 @@ func (f *TranscriptFiles) ReadFact(ctx context.Context, conversationID, name str
 // Messages returns the committed messages in causal order (generation, user
 // before assistant), exactly as their lines were written.
 func (f *TranscriptFiles) Messages(ctx context.Context, conversationID string) ([]Message, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	state, _, _, err := f.state(conversationID)
-	if err != nil {
-		return nil, err
-	}
-	var out []Message
-	for _, line := range state.ordered {
-		if line.Kind != "message" || line.Message == nil {
-			continue
-		}
-		m := line.Message
-		out = append(out, Message{MessageID: m.MessageID, ConversationID: m.ConversationID, Generation: m.Generation,
-			Role: m.Role, OperationID: m.OperationID, Outcome: m.Outcome, CreatedAt: m.CreatedAt,
-			Content: append(json.RawMessage(nil), m.Content...), InboxItems: m.InboxItems, AcceptedAt: m.AcceptedAt,
-			WorkingTurns: m.WorkingTurns, Provenance: m.Provenance, AgentDefinition: m.AgentDefinition,
-			FinalAssistantReport: m.FinalAssistantReport, SentKeyframe: m.SentKeyframe, HostPromptAppends: m.HostPromptAppends})
-	}
-	return out, nil
+	_, messages, err := f.committedSnapshot(ctx, conversationID)
+	return messages, err
 }
 
 // transcriptHead is the conversation's current head: the last head fact.

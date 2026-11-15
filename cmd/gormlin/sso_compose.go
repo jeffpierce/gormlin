@@ -10,12 +10,15 @@ import (
 
 // composeSSO builds the identity authority over the secure_browsing section of
 // settings.json and always installs it as the secure browser's reach gate,
-// before the browser starts. The gate reads the section on every decision, so
-// configuring, editing or clearing SSO applies to the next navigation; while
+// before the browser starts. The gate reads a validated in-memory snapshot; saves publish immediately
+// and hand edits refresh every second for the window lifetime. While
 // SSO is not configured it answers (true, "sso_not_configured").
 func (w *windowStartup) composeSSO(d windowDeps, browser *browserWiring) *sso.Authority {
 	vault := openSSOVault(d.cfg.DataRoot)
-	authority := sso.New(sso.Config{Store: sso.NewStore(d.homes.Settings, w.log), Vault: vault,
+	store := sso.NewStore(d.homes.Settings, w.log)
+	w.workers.Add(1)
+	go func() { defer w.workers.Done(); store.Watch(w.ctx) }()
+	authority := sso.New(sso.Config{Store: store, Vault: vault,
 		Lifetime: w.ctx, Log: w.log, Open: func(ctx context.Context, url string) error {
 			if browser.adapter == nil {
 				return errors.New("the browser engine is not available")

@@ -95,6 +95,10 @@ func (s *Setup) Install(ctx context.Context, commandID string, progress func(Sta
 		s.logInstallReceipt(commandID, outcome, detail)
 		return outcome, err
 	}
+	if !outcome.ClaudeFound {
+		s.logInstallReceipt(commandID, outcome, DetailClaudeAbsent)
+		return outcome, refuse("install", seam.RefusalDependencyUnavailable, DetailClaudeAbsent, nil)
+	}
 	outcome.State = StateDone
 	s.logInstallReceipt(commandID, outcome, "")
 	return outcome, nil

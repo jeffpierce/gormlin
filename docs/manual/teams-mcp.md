@@ -3,17 +3,19 @@
 Gormlin works with your Microsoft 365 work account (mail, calendar, files, Teams
 and the rest of the suite, reading and writing) through a pinned release of
 the open-source [ms-365-mcp-server](https://github.com/Softeria/ms-365-mcp-server)
-(MIT, version 0.182.2). Gormlin runs it as an ordinary sandboxed stdio MCP
+(MIT, version 0.182.2). Gormlin runs it as an ordinary host stdio MCP
 server named `ms365` with `--org-mode`, which serves the server's whole
 work-account tool set. Nothing is filtered out and nothing is read-only: an
 agent with this server can send mail and Teams messages and change calendar
-entries and files as you.
+entries and files as you. Host mode is unrestricted: it inherits Gormlin's host
+environment, including credentials, and can access the data root and OS credential
+stores with your account's privileges.
 
 The server's own account tools are hidden from agents, so an agent cannot sign you in or out. Signing in and out happens only in Admin, under Integrations, Microsoft 365. The six account tools (login, logout, verify-login, list-accounts, select-account and remove-account) are dropped from the catalog by the server's `hidden_tools` setting, and a call to one is refused with `tool_hidden`.
 
 ## What you need
 
-A Microsoft 365 work account, and Node.js with npm on this computer. Nothing is
+A Microsoft 365 work account, and stable Node.js 22 or newer with npm on this computer. The pinned dependency graph requires Node 22; Gormlin checks the resolved executable before setup, sign-in and server configuration, and installation enforces the lockfile engine requirements. Nothing is
 registered or configured in your tenant for Gormlin: it signs in with the
 server's own built-in application, the same one this server uses under a
 Microsoft 365 plugin or Codex. There is no application ID or tenant ID to
@@ -41,13 +43,13 @@ else the general work-account address is used.
 The server keeps its own Microsoft token cache. Gormlin never reads, copies or
 logs a token or authorization code.
 
-- Folder: `<data root>-mcp/ms365/auth/` (beside the data root, not inside it,
-  because sandboxed servers cannot read the data root).
+- Folder: `<data root>-mcp/ms365/auth/` (beside the data root, not inside it).
+  This location does not isolate the server from the data root.
 - Files: `.token-cache.json` holds the MSAL cache encrypted with AES-256-GCM,
   with the key in `.cache-key` beside it. Both are written with permission 0600
   on macOS and Linux; on Windows the folder inherits your profile's access
-  control. The key is a file because the sandbox hides OS credential stores from
-  servers, so the server's keychain option is turned off. Anyone who can read
+  control. The server's keychain option is turned off, so the key is stored in a
+  file; this is not an OS credential-store isolation guarantee. Anyone who can read
   your user folder can read both files.
 
 ## Failure causes Admin shows

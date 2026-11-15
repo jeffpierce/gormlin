@@ -61,7 +61,10 @@
 // launch flags seed the same configuration authority a later Admin, AI, or
 // watched-file edit changes, rather than being silently re-applied. It owns
 // composition only: every decision belongs to the authority it wired, and no
-// help or log output ever carries a secret.
+// help or log output ever carries a secret. The Windows-only opt-in
+// `--no-activation-registration` diagnostic flag skips only OS gormlin:
+// protocol registration; the local single-instance listener and activation
+// routing remain active.
 //
 // Debug module name: seam.ModuleCLI. Implements no seam interface; it
 // constructs the implementations of all of them.

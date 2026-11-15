@@ -16,11 +16,28 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 	if s == nil || s.homes == nil || limit < 1 || limit > workerRosterMaxPage {
 		return page, fmt.Errorf("worker roster read requires a page size 1..%d", workerRosterMaxPage)
 	}
-	cursor, err := parseWorkerRosterCursor(rawCursor, parentConversationID)
+	if !boundedIdentity(string(principal), 512) {
+		return page, admissionProtocol("worker_roster_principal", "The worker roster needs an exact operator principal. Refresh the host connection and try again.")
+	}
+	if parentConversationID != "" && !boundedIdentity(string(parentConversationID), 512) {
+		return page, admissionProtocol("worker_roster_parent", "The worker roster parent conversation is invalid.")
+	}
+	root, err := s.childCapturePendingRoot()
 	if err != nil {
 		return page, err
 	}
-	origins, err := s.childOriginList()
+	cursor, err := parseWorkerRosterCursor(rawCursor, principal, parentConversationID)
+	if err != nil {
+		return page, err
+	}
+	var after time.Time
+	if cursor.CreatedAt != "" {
+		after, err = time.Parse(time.RFC3339Nano, cursor.CreatedAt)
+		if err != nil {
+			return page, admissionProtocol("worker_roster_cursor", "The worker roster cursor is invalid.")
+		}
+	}
+	origins, stamp, pendingOrigins, err := s.workerRosterOrigins(ctx)
 	if err != nil {
 		return page, err
 	}
@@ -44,17 +61,32 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 	}
 	list := make([]item, 0, limit+1)
 	for _, rec := range origins {
+		if err := ctx.Err(); err != nil {
+			return page, err
+		}
 		adm := rec.Admission
+		if adm.Producer.PrincipalID == "" {
+			return page, admissionProtocol("worker_roster_principal_unknown", "A retained worker has no saved principal, so this worker list cannot be verified as complete. Inspect its retained assignment before retrying.")
+		}
+		if adm.Producer.PrincipalID != principal {
+			continue
+		}
+		if !validWorkerRosterAdmission(adm) {
+			return page, admissionProtocol("worker_roster_producer_identity", "A retained worker's producer identity is incomplete or inconsistent. Inspect its assignment before retrying.")
+		}
 		created := adm.CreatedAt.UTC().Format(time.RFC3339Nano)
 		if scope != nil && !scope[adm.Source.ConversationID] {
 			continue
 		}
-		if cursor.CreatedAt != "" && !(created > cursor.CreatedAt || (created == cursor.CreatedAt && string(adm.WorkOriginID) > string(cursor.WorkOriginID))) {
+		if cursor.CreatedAt != "" && !(adm.CreatedAt.After(after) || (adm.CreatedAt.Equal(after) && adm.WorkOriginID > cursor.WorkOriginID)) {
 			continue
 		}
 		title, revision, parentMeta, metaErr := joinConversationMeta(ctx, adm.Child.ConversationID)
 		if metaErr != nil {
-			return page, metaErr
+			if checkPendingChildCaptureOrigin(root, adm.WorkOriginID) == nil {
+				return page, metaErr
+			}
+			title, revision, parentMeta = rec.Command.Title, 0, ""
 		}
 		list = append(list, item{rec: rec, created: created, title: title, metadataRevision: revision, parentMeta: parentMeta})
 		if len(list) > limit {
@@ -65,11 +97,15 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 	if len(list) > limit {
 		list = list[:limit]
 		last := list[len(list)-1]
-		page.NextCursor, err = makeWorkerRosterCursor(workerRosterCursor{ParentConversationID: parentConversationID,
+		page.NextCursor, err = makeWorkerRosterCursor(workerRosterCursor{PrincipalID: principal, ParentConversationID: parentConversationID,
 			CreatedAt: last.created, WorkOriginID: last.rec.Admission.WorkOriginID})
 		if err != nil {
 			return seam.WorkerRosterPage{}, err
 		}
+	}
+	appendRow := func(row seam.WorkerRosterRow) {
+		pendingWorkerRosterRow(root, &row)
+		page.Rows = append(page.Rows, row)
 	}
 	for _, x := range list {
 		admission := x.rec.Admission
@@ -78,6 +114,10 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 			row.RequestedModel = rm.VendorModelID
 		}
 		row.Upstream = x.rec.Command.Upstream
+		if pendingWorkerRosterRow(root, &row) {
+			appendRow(row)
+			continue
+		}
 		inv, invErr := readLatestWorkInvocation(ctx, admission.WorkOriginID, s.transcriptFiles)
 		if invErr == nil {
 			row.OperationID = inv.Invocation.Accepted.OperationID
@@ -90,9 +130,9 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 			if err := readOriginalWorkResult(ctx, &inv, s.transcriptFiles); err != nil {
 				return seam.WorkerRosterPage{}, err
 			}
-			producer, identity, _, openErr := s.OpenMessageWorkProducer(ctx, ctx, admission.Producer.ResourceID)
+			producer, openErr := s.openWorkerRosterProducer(ctx, admission.Producer)
 			if openErr != nil {
-				missing, missingErr := workerRosterProducerResourceMissing(ctx, principal, admission)
+				missing, missingErr := workerRosterProducerResourceMissing(ctx, principal, admission, openErr)
 				if missingErr != nil {
 					return seam.WorkerRosterPage{}, missingErr
 				}
@@ -109,11 +149,9 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 					return seam.WorkerRosterPage{}, err
 				}
 				projectRosterOperatorStop(&row, inv.Invocation.Result, operatorStop, row.RolloverCommandID, true)
-				page.Rows = append(page.Rows, row)
+				s.annotateLegacyChildDelivery(ctx, &row)
+				appendRow(row)
 				continue
-			}
-			if identity != admission.Producer {
-				return seam.WorkerRosterPage{}, producerUnavailable("worker_roster_producer_identity")
 			}
 			execution, executionErr := s.ReadWorkExecution(ctx, producer, admission.WorkOriginID)
 			if executionErr != nil && !isExecutionEnrollmentMissing(executionErr) {
@@ -136,16 +174,16 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 				projectRosterOperatorStop(&row, inv.Invocation.Result, execution.OperatorStop, execution.RolloverCommandID, false)
 			}
 		} else if isWorkInvocationMissing(invErr) {
-			producer, identity, _, openErr := s.OpenMessageWorkProducer(ctx, ctx, admission.Producer.ResourceID)
+			producer, openErr := s.openWorkerRosterProducer(ctx, admission.Producer)
 			if openErr != nil {
-				missing, missingErr := workerRosterProducerResourceMissing(ctx, principal, admission)
+				missing, missingErr := workerRosterProducerResourceMissing(ctx, principal, admission, openErr)
 				if missingErr != nil {
 					return seam.WorkerRosterPage{}, missingErr
 				}
 				if !missing {
 					return seam.WorkerRosterPage{}, openErr
 				}
-				stop, stopErr := readChildStopForIdentity(ctx, admission.Producer, admission.WorkOriginID)
+				stop, stopErr := readChildStopForIdentity(ctx, s, admission.Producer, admission.WorkOriginID)
 				if stopErr != nil {
 					return seam.WorkerRosterPage{}, stopErr
 				}
@@ -154,11 +192,9 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 				} else if err := s.projectRosterJob(&row); err != nil {
 					return seam.WorkerRosterPage{}, err
 				}
-				page.Rows = append(page.Rows, row)
+				s.annotateLegacyChildDelivery(ctx, &row)
+				appendRow(row)
 				continue
-			}
-			if identity != admission.Producer {
-				return seam.WorkerRosterPage{}, producerUnavailable("worker_roster_producer_identity")
 			}
 			stop, stopErr := readChildStop(ctx, producer, admission.WorkOriginID)
 			if stopErr != nil {
@@ -168,7 +204,19 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 		} else {
 			return seam.WorkerRosterPage{}, invErr
 		}
-		page.Rows = append(page.Rows, row)
+		s.annotateLegacyChildDelivery(ctx, &row)
+		appendRow(row)
+	}
+	// The visitor's rows are provisional until all subsequent roster work is
+	// complete and its owning Store's retained snapshot is still current.
+	if err := ctx.Err(); err != nil {
+		return seam.WorkerRosterPage{}, err
+	}
+	if s.homes.Jobs.RetainedStamp() != stamp {
+		return seam.WorkerRosterPage{}, fmt.Errorf("worker assignments changed while the roster was read; refresh the worker list")
+	}
+	if err := validateWorkerRosterPending(root, pendingOrigins, page.Rows); err != nil {
+		return seam.WorkerRosterPage{}, err
 	}
 	return page, nil
 }

@@ -14,6 +14,8 @@ export function providerWaitCause(wait: ProviderRouteWait): string {
   const status = wait.provider_status ? `HTTP ${wait.provider_status}` : 'a failure';
   switch (wait.provider_cause) {
     case 'qualified_temporary_rate_limit': return `${status} (rate limit)`;
+    case 'typed_rate_limit': return wait.provider_status === 200 ? 'HTTP 200 with an in-stream rate limit' : `${status} (rate limit)`;
+    case 'gemini_in_band_server_error': return 'HTTP 200 with an in-stream provider server error';
     case 'unconfirmed_429': return `${status} (too many requests; the provider did not name the limit)`;
     case 'server_error': return wait.provider_status === 529 ? `${status} (provider overloaded)` : `${status} (provider server error)`;
     default: return status;
@@ -23,11 +25,11 @@ export function providerWaitCause(wait: ProviderRouteWait): string {
 /** Why the wait is this long: the provider's Retry-After or Gormlin's backoff. */
 export function providerWaitSource(wait: ProviderRouteWait): string {
   const hint = wait.retry_after_ms;
-  if (wait.delay_source === 'retry_after' && hint !== undefined) return `The provider's Retry-After asked for ${waitDuration(hint)}.`;
+  if (wait.delay_source === 'retry_after' && hint !== undefined) return `The provider requested a wait of ${waitDuration(hint)}.`;
   if (wait.delay_source === 'backoff') {
     return hint !== undefined
-      ? `Gormlin's backoff after repeated failures is longer than the provider's Retry-After (${waitDuration(hint)}).`
-      : 'The provider sent no Retry-After; this is Gormlin\'s backoff (1 s doubling to 30 s).';
+      ? `Gormlin's backoff after repeated failures is longer than the provider's requested wait (${waitDuration(hint)}).`
+      : 'The provider sent no retry delay; this is Gormlin\'s backoff (1 s doubling to 30 s).';
   }
   return 'The wait source was not reported.';
 }

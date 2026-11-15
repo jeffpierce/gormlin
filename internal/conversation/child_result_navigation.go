@@ -72,6 +72,13 @@ func (s *Store) parentWakeMessageID(ctx context.Context, producer *WorkProducer,
 // navigationProducer rebuilds the producer scope of the child that captured a
 // result, from the result and the child's admission.
 func (s *Store) navigationProducer(resultID seam.OpaqueID) (*WorkProducer, error) {
+	root, err := s.childCapturePendingRoot()
+	if err != nil {
+		return nil, err
+	}
+	if err = checkPendingChildCaptureResult(root, resultID); err != nil {
+		return nil, err
+	}
 	st, err := s.children()
 	if err != nil {
 		return nil, err
@@ -79,7 +86,13 @@ func (s *Store) navigationProducer(resultID seam.OpaqueID) (*WorkProducer, error
 	st.mu.Lock()
 	obs, ok := st.results[resultID]
 	rec, known := st.origins[obs.ChildWorkOriginID]
+	if !known {
+		rec, known = st.recoveredOrigins[obs.ChildWorkOriginID]
+	}
 	st.mu.Unlock()
+	if err = checkPendingChildCaptureResult(root, resultID); err != nil {
+		return nil, err
+	}
 	if !ok {
 		return nil, conversationMissing("child_result_missing")
 	}

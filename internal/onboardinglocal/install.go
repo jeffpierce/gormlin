@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobprocess"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -26,52 +25,58 @@ type platformInstaller interface {
 	start(context.Context, *Manager, *operation, string) error
 }
 
-func terminateOwned(process seam.JobProcess) {
-	if process == nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	_ = process.Terminate(ctx)
-	_ = process.Close()
+func runOwnedCommand(ctx context.Context, m *Manager, op *operation, executable string, args ...string) ([]byte, error) {
+	output, _, err := runOwnedCommandWithCreation(ctx, m, op, executable, args...)
+	return output, err
 }
 
-func runOwnedCommand(ctx context.Context, m *Manager, op *operation, executable string, args ...string) ([]byte, error) {
+func runOwnedCommandWithCreation(ctx context.Context, m *Manager, op *operation, executable string, args ...string) ([]byte, bool, error) {
+	return runOwnedCommandForCleanup(ctx, m, op, "", executable, args...)
+}
+
+func runOwnedCommandForCleanup(ctx context.Context, m *Manager, op *operation, cleanupPath, executable string, args ...string) ([]byte, bool, error) {
+	if op == nil {
+		if !m.beginOwnedWork() {
+			return nil, false, &Error{Cause: "host_shutting_down"}
+		}
+		defer m.wg.Done()
+	}
 	var output boundedOutput
-	process, err := m.launcher().Start(ctx, seam.JobProcessSpec{Executable: executable, Args: args}, output.write)
+	process, err, created := m.launchOwned(ctx, op, cleanupPath, seam.JobProcessSpec{Executable: executable, Args: args}, output.write)
 	if process == nil {
-		return output.bytes(), err
+		return output.bytes(), created, err
 	}
-	m.mu.Lock()
-	if op != nil {
-		op.process = process
-	}
-	m.mu.Unlock()
 	if err != nil {
-		terminateOwned(process)
-		m.clearProcess(op, process)
-		return output.bytes(), err
+		_, cleanupErr, settled := m.settleProcess(op, process, true)
+		if !settled {
+			return output.bytes(), true, errors.Join(err, cleanupErr)
+		}
+		return output.bytes(), true, err
 	}
 	exit, waitErr := process.Wait(ctx)
-	if waitErr != nil && ctx.Err() != nil {
-		terminateOwned(process)
-		exit, waitErr = process.Wait(context.Background())
+	_, cleanupErr, settled := m.settleProcess(op, process, waitErr != nil || !exit.RootExited || !exit.GroupEmpty)
+	if !settled {
+		return output.bytes(), true, errors.Join(waitErr, cleanupErr)
 	}
-	closeErr := process.Close()
-	m.clearProcess(op, process)
 	if waitErr != nil {
 		if ctx.Err() != nil {
-			return output.bytes(), ctx.Err()
+			return output.bytes(), true, ctx.Err()
 		}
-		return output.bytes(), waitErr
+		return output.bytes(), true, waitErr
 	}
 	if !exit.RootExited || !exit.GroupEmpty {
-		return output.bytes(), errors.New("owned process group did not settle")
+		return output.bytes(), true, errors.New("owned process group did not settle")
+	}
+	if !exit.OutputDrainComplete {
+		return output.bytes(), true, errors.New("owned process output drain did not complete")
+	}
+	if exit.RootExitCode == nil {
+		return output.bytes(), true, errors.New("owned process exit code was not observed")
 	}
 	if exit.RootExitCode != nil && *exit.RootExitCode != 0 {
-		return output.bytes(), fmt.Errorf("owned process exited with status %d", *exit.RootExitCode)
+		return output.bytes(), true, fmt.Errorf("owned process exited with status %d", *exit.RootExitCode)
 	}
-	return output.bytes(), closeErr
+	return output.bytes(), true, nil
 }
 
 func startOwnedCommand(ctx context.Context, m *Manager, op *operation, executable string, args ...string) error {
@@ -80,47 +85,45 @@ func startOwnedCommand(ctx context.Context, m *Manager, op *operation, executabl
 
 func startOwnedCommandWithEnv(ctx context.Context, m *Manager, op *operation, executable string, env []string, args ...string) error {
 	var output boundedOutput
-	process, err := m.launcher().Start(ctx, seam.JobProcessSpec{Executable: executable, Args: args, Env: env}, output.write)
+	process, err, _ := m.launchOwned(ctx, op, "", seam.JobProcessSpec{Executable: executable, Args: args, Env: env}, output.write)
 	if process == nil {
 		return err
 	}
 	if err != nil {
-		terminateOwned(process)
+		_, cleanupErr, settled := m.settleProcess(op, process, true)
+		if !settled {
+			return errors.Join(err, cleanupErr)
+		}
 		return err
 	}
 	if ctx.Err() != nil {
-		terminateOwned(process)
+		_, cleanupErr, settled := m.settleProcess(op, process, true)
+		if !settled {
+			return errors.Join(ctx.Err(), cleanupErr)
+		}
 		return ctx.Err()
 	}
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
-		terminateOwned(process)
+		_, _, _ = m.settleProcess(op, process, true)
 		return &Error{Cause: "host_shutting_down"}
-	}
-	m.ownedProcesses[process] = struct{}{}
-	if op != nil {
-		op.process = process
 	}
 	m.wg.Add(1)
 	m.mu.Unlock()
 	go func() {
 		defer m.wg.Done()
 		exit, waitErr := process.Wait(context.Background())
-		closeErr := process.Close()
+		_, cleanupErr, settled := m.settleProcess(op, process, false)
 		m.mu.Lock()
-		delete(m.ownedProcesses, process)
 		intentional := m.closed || (op != nil && op.cancelRequested)
-		if op != nil && op.process == process {
-			op.process = nil
-		}
 		m.mu.Unlock()
-		if !intentional && (waitErr != nil || closeErr != nil || !exit.GroupEmpty || (exit.RootExitCode != nil && *exit.RootExitCode != 0)) {
+		if !intentional && (waitErr != nil || !settled || !exit.GroupEmpty || !exit.OutputDrainComplete || exit.RootExitCode == nil || *exit.RootExitCode != 0) {
 			var exitCode any
 			if exit.RootExitCode != nil {
 				exitCode = *exit.RootExitCode
 			}
-			m.log.Warn("owned Ollama serve process ended with an error", "effect", "the local model server stopped; pulls and local chat fail until it is started again", "operation_id", operationID(op), "root_exit_code", exitCode)
+			m.log.Warn("owned Ollama serve process ended with an error", "effect", "the local model server stopped; pulls and local chat fail until it is started again", "operation_id", operationID(op), "root_exit_code", exitCode, "cleanup_unconfirmed", !settled, "cleanup_error", cleanupErr)
 		}
 	}()
 	return nil
@@ -138,17 +141,6 @@ func operationID(op *operation) string {
 		return ""
 	}
 	return op.id
-}
-
-func (m *Manager) clearProcess(op *operation, process seam.JobProcess) {
-	if op == nil {
-		return
-	}
-	m.mu.Lock()
-	if op.process == process {
-		op.process = nil
-	}
-	m.mu.Unlock()
 }
 
 type boundedOutput struct {

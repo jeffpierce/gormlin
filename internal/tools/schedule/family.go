@@ -11,15 +11,22 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
+// Control includes exact-ID reads so mutations never depend on list page size.
+type Control interface {
+	seam.HeartbeatControl
+	Read(context.Context, seam.SurfaceEndpoint, seam.OpaqueID) (seam.HeartbeatSchedule, error)
+}
+
 type Config struct {
 	Lifetime context.Context
 	// Control is the same service the Admin schedule editor reaches through the bridge.
-	Control  seam.HeartbeatControl
+	Control  Control
 	Endpoint seam.SurfaceEndpoint
 	Log      *slog.Logger
 }
 
 type request struct {
+	Cursor          string  `json:"cursor"`
 	Action          string  `json:"action"`
 	ScheduleID      string  `json:"schedule_id"`
 	IntervalSeconds *int64  `json:"interval_seconds"`
@@ -53,7 +60,7 @@ func Handler(cfg Config) tools.RichHandler {
 		)
 		switch p.Action {
 		case "list":
-			out, err = list(ctx, cfg)
+			out, err = list(ctx, cfg, p.Cursor)
 		case "create":
 			out, err = create(ctx, cfg, agent, p)
 		case "update":
@@ -99,8 +106,8 @@ func viewOf(s seam.HeartbeatSchedule) view {
 		NextDueAt: s.NextDueAt.Local(), LastHoldReason: s.LastHoldReason, Prompt: text}
 }
 
-func list(ctx context.Context, cfg Config) (any, error) {
-	page, err := cfg.Control.List(ctx, cfg.Endpoint, "", maxListed)
+func list(ctx context.Context, cfg Config, cursor string) (any, error) {
+	page, err := cfg.Control.List(ctx, cfg.Endpoint, cursor, maxListed)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +115,7 @@ func list(ctx context.Context, cfg Config) (any, error) {
 	for _, s := range page.Schedules {
 		out = append(out, viewOf(s))
 	}
-	return map[string]any{"schedules": out, "truncated": page.HasMore}, nil
+	return map[string]any{"schedules": out, "truncated": page.HasMore, "next_cursor": page.NextCursor}, nil
 }
 
 func create(ctx context.Context, cfg Config, agent seam.OpaqueID, p request) (any, error) {
@@ -140,62 +147,50 @@ func remove(ctx context.Context, cfg Config, p request) (any, error) {
 	if p.ScheduleID == "" {
 		return nil, errors.New("delete needs schedule_id")
 	}
-	page, err := cfg.Control.List(ctx, cfg.Endpoint, "", maxListed)
+	s, err := cfg.Control.Read(ctx, cfg.Endpoint, seam.OpaqueID(p.ScheduleID))
 	if err != nil {
 		return nil, err
 	}
-	for _, s := range page.Schedules {
-		if string(s.ScheduleID) != p.ScheduleID {
-			continue
-		}
-		if err := cfg.Control.Delete(ctx, cfg.Endpoint, seam.HeartbeatScheduleDelete{CommandID: seam.NewOpaqueID(), ScheduleID: s.ScheduleID, ExpectedRevision: s.Revision}); err != nil {
-			return nil, err
-		}
-		return map[string]any{"deleted": s.ScheduleID}, nil
+	if err := cfg.Control.Delete(ctx, cfg.Endpoint, seam.HeartbeatScheduleDelete{CommandID: seam.NewOpaqueID(), ScheduleID: s.ScheduleID, ExpectedRevision: s.Revision}); err != nil {
+		return nil, err
 	}
-	return nil, errors.New("no schedule with that schedule_id; use list")
+	return map[string]any{"deleted": s.ScheduleID}, nil
 }
 
 func update(ctx context.Context, cfg Config, p request) (any, error) {
 	if p.ScheduleID == "" {
 		return nil, errors.New("update needs schedule_id")
 	}
-	page, err := cfg.Control.List(ctx, cfg.Endpoint, "", maxListed)
+	s, err := cfg.Control.Read(ctx, cfg.Endpoint, seam.OpaqueID(p.ScheduleID))
 	if err != nil {
 		return nil, err
 	}
-	for _, s := range page.Schedules {
-		if string(s.ScheduleID) != p.ScheduleID {
-			continue
+	cmd := seam.HeartbeatScheduleUpdate{CommandID: seam.NewOpaqueID(), ScheduleID: s.ScheduleID, ExpectedRevision: s.Revision,
+		StandingAgentID: s.StandingAgentID, Destination: s.Destination, Binding: s.Binding, RouteModel: s.RouteModel,
+		ExpectedConfigRevision: s.ExpectedConfigRevision, IntervalSeconds: s.IntervalSeconds, Cron: s.Cron, Prompt: s.Prompt, Enabled: s.Enabled}
+	if p.IntervalSeconds != nil {
+		cmd.IntervalSeconds = *p.IntervalSeconds
+		if p.Cron == nil {
+			cmd.Cron = ""
 		}
-		cmd := seam.HeartbeatScheduleUpdate{CommandID: seam.NewOpaqueID(), ScheduleID: s.ScheduleID, ExpectedRevision: s.Revision,
-			StandingAgentID: s.StandingAgentID, Destination: s.Destination, Binding: s.Binding, RouteModel: s.RouteModel,
-			ExpectedConfigRevision: s.ExpectedConfigRevision, IntervalSeconds: s.IntervalSeconds, Cron: s.Cron, Prompt: s.Prompt, Enabled: s.Enabled}
-		if p.IntervalSeconds != nil {
-			cmd.IntervalSeconds = *p.IntervalSeconds
-			if p.Cron == nil {
-				cmd.Cron = ""
-			}
-		}
-		if p.Cron != nil {
-			cmd.Cron = *p.Cron
-			if p.IntervalSeconds == nil {
-				cmd.IntervalSeconds = 0
-			}
-		}
-		if p.Prompt != nil {
-			cmd.Prompt = seam.TextContent(*p.Prompt)
-		}
-		if p.Enabled != nil {
-			cmd.Enabled = *p.Enabled
-		}
-		saved, err := cfg.Control.Update(ctx, cfg.Endpoint, cmd)
-		if err != nil {
-			return nil, err
-		}
-		return viewOf(saved), nil
 	}
-	return nil, errors.New("no schedule with that schedule_id; use list")
+	if p.Cron != nil {
+		cmd.Cron = *p.Cron
+		if p.IntervalSeconds == nil {
+			cmd.IntervalSeconds = 0
+		}
+	}
+	if p.Prompt != nil {
+		cmd.Prompt = seam.TextContent(*p.Prompt)
+	}
+	if p.Enabled != nil {
+		cmd.Enabled = *p.Enabled
+	}
+	saved, err := cfg.Control.Update(ctx, cfg.Endpoint, cmd)
+	if err != nil {
+		return nil, err
+	}
+	return viewOf(saved), nil
 }
 
 func errorResult(message string) tools.ToolResult {

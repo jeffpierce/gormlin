@@ -34,9 +34,8 @@ func (a *Adapter) openStatusCard(sink seam.StreamSink, seq *int64, messageID sea
 		return nil
 	}
 	rawArgs, _ := json.Marshal(args)
-	itemID := id
 	if err := a.emitWithToolEvent(sink, seq, messageID, seam.StreamToolStarted,
-		statusBlock(map[string]any{"tool_call_id": id, "name": name, "arguments": json.RawMessage(rawArgs)}), &itemID,
+		statusBlock(map[string]any{"tool_call_id": id, "name": name, "arguments": json.RawMessage(rawArgs)}), nil,
 		&seam.ToolStreamPayload{ToolCallID: seam.OpaqueID(id), Name: name, Arguments: rawArgs, Status: true}); err != nil {
 		return err
 	}
@@ -48,9 +47,8 @@ func (a *Adapter) noteStatusCard(sink seam.StreamSink, seq *int64, messageID sea
 	if !card.open {
 		return nil
 	}
-	itemID := card.id
 	delta := seam.TextContent(note)
-	return a.emitWithToolEvent(sink, seq, messageID, seam.StreamToolProgress, &delta, &itemID,
+	return a.emitWithToolEvent(sink, seq, messageID, seam.StreamToolProgress, &delta, nil,
 		&seam.ToolStreamPayload{ToolCallID: seam.OpaqueID(card.id), Note: note, Status: true})
 }
 
@@ -58,12 +56,11 @@ func (a *Adapter) closeStatusCard(sink seam.StreamSink, seq *int64, messageID se
 	if !card.open {
 		return nil
 	}
-	itemID := card.id
 	card.open = false
 	// The typed payload carries the result so frame-based tool accounting
 	// sees this card as settled; the delta stays a legacy Data block.
 	result := seam.ToolResult{ToolCallID: seam.OpaqueID(card.id), Content: seam.TextContent(text)}
 	return a.emitWithToolEvent(sink, seq, messageID, seam.StreamToolCompleted,
-		statusBlock(map[string]any{"tool_call_id": card.id, "content": text}), &itemID,
+		statusBlock(map[string]any{"tool_call_id": card.id, "content": text}), nil,
 		&seam.ToolStreamPayload{ToolCallID: seam.OpaqueID(card.id), Result: &result, Status: true})
 }

@@ -44,6 +44,9 @@ func (s *Store) validateTaskRoute(ctx context.Context, revision uint64, choice s
 		return invalid("task_pool_unavailable", "Route pools are unavailable, so a task cannot name a pool.")
 	}
 	if _, found, err := s.pools.Get(ctx, choice.PoolID); err != nil {
+		if admissionNeedsReconciliation(err) {
+			return err
+		}
 		return invalid("task_pool_unreadable", "The route pool could not be read.")
 	} else if !found {
 		return invalid("task_pool_missing", "The task names a route pool that does not exist.")
@@ -59,7 +62,7 @@ func (s *Store) validateTaskRoute(ctx context.Context, revision uint64, choice s
 // admission by default (held, naming the member), or, with the pool's opt-in,
 // the next member is tried and each use is returned as a note for the run log.
 func (s *Store) resolveTaskPool(ctx context.Context, run *runDoc, task *taskDoc, snapshot config.Snapshot, minLevel int) (poolChoice, error) {
-	log := s.log.With("module", string(seam.ModuleRouting), "run_id", run.RunID, "task_id", task.ID)
+	log := s.admissionLogger(ctx).With("module", string(seam.ModuleRouting), "run_id", run.RunID, "task_id", task.ID)
 	ref := task.Binding.RouteModel
 	fail := func(cause, message string) (poolChoice, error) {
 		log.Warn("routing: pool unusable", "receipt", true, "decision_point", "dag_task", "pool_id", ref.PoolID, "cause", cause, "effect", "task held")
@@ -71,8 +74,27 @@ func (s *Store) resolveTaskPool(ctx context.Context, run *runDoc, task *taskDoc,
 	if s.pools == nil {
 		return fail("task_pool_unavailable", "Route pools are unavailable, so this task's pool cannot be resolved.")
 	}
-	pool, found, err := s.pools.Get(ctx, ref.PoolID)
+	source := s.pools
+	if binder, ok := source.(interface {
+		Bind(context.Context) (*routing.Pools, error)
+	}); ok {
+		bound, err := binder.Bind(ctx)
+		if err != nil {
+			if admissionNeedsReconciliation(err) {
+				return poolChoice{}, err
+			}
+			if refusal, ok := err.(*routing.RefError); ok {
+				return fail(refusal.Cause, refusal.Message)
+			}
+			return fail("route_pool_unreadable", "Route configuration could not be read.")
+		}
+		source = bound
+	}
+	pool, found, err := source.Get(ctx, ref.PoolID)
 	if err != nil {
+		if admissionNeedsReconciliation(err) {
+			return poolChoice{}, err
+		}
 		return fail("task_pool_unreadable", "The route pool could not be read.")
 	}
 	if !found {
@@ -92,7 +114,10 @@ func (s *Store) resolveTaskPool(ctx context.Context, run *runDoc, task *taskDoc,
 		verdict.Level = decision.Level
 	} else {
 		var err error
-		if verdict, err = s.pools.Decide(ctx, state); err != nil {
+		if verdict, err = source.Decide(ctx, state); err != nil {
+			if admissionNeedsReconciliation(err) {
+				return poolChoice{}, err
+			}
 			var failed *routing.DecideError
 			if errors.As(err, &failed) {
 				return fail(failed.Cause, failed.Message)
@@ -112,6 +137,9 @@ func (s *Store) resolveTaskPool(ctx context.Context, run *runDoc, task *taskDoc,
 		if err == nil {
 			effort := routing.EffortAsResolved(member, decision.JudgedEffort).Value
 			return poolChoice{Member: current, Effort: effort, Notes: notes, Level: decision.Level, Account: string(member.Route.AccountID), Model: member.Route.VendorModelID}, nil
+		}
+		if admissionNeedsReconciliation(err) {
+			return poolChoice{}, err
 		}
 		reason := poolCause(err)
 		label := fmt.Sprintf("member %d (model %s, account %s)", idx+1, member.Route.VendorModelID, member.Route.AccountID)

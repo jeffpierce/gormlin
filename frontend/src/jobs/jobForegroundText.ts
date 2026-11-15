@@ -20,11 +20,14 @@ export function waiterText(waiter: Waiter): string {
   return waiter.transfer_command_id ? `Detached; the job has ended${fence}` : `The job ended while it waited${fence}`;
 }
 
-/** Delivery of a detached job's result to its conversation. A held result is retried on every executor pass. */
+/** Delivery of a detached job's result to its conversation. */
 export function deliveryText(delivery: Delivery): string {
   if (delivery.state === 'wake_enrolled') return 'Sent to the conversation';
   if (delivery.state === 'pending') return 'Waiting to be sent to the conversation';
   const reason = delivery.reason_code ?? '';
+  if (reason === 'job_result_delivery_unknown') return 'Delivery may have reached the conversation; inspect its history before retrying';
+  if (reason === 'job_result_source_evidence_unavailable') return 'Original job source evidence is unavailable; the result is retained and will be checked again';
+  if (reason === 'job_result_withdrawn') return 'The result was removed from the conversation and will not be sent again';
   const cause = reason.includes(':') ? reason.slice(reason.indexOf(':') + 1) : '';
   return `Not sent yet; retrying${cause ? ` (${reasonText(cause)})` : ''}`;
 }

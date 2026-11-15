@@ -36,17 +36,24 @@ type headlessBrowsers struct {
 	objects *objects.Store
 	log     *slog.Logger
 
-	mu     sync.Mutex
-	leases map[seam.OpaqueID]*headlessLease
+	mu      sync.Mutex
+	leases  map[seam.OpaqueID]*headlessLease
+	workers int
+	changed chan struct{}
 }
 
 type headlessLease struct {
-	surface *headlessSurface
-	family  *browsertools.Family
+	surface  *headlessSurface
+	family   *browsertools.Family
+	creation *cef.AgentCreationTicket
+	ready    chan struct{}
+	done     <-chan struct{}
+	err      error
+	closing  bool // protected, like surface/family/err, by headlessBrowsers.mu
 }
 
 func newHeadlessBrowsers(host *cef.Host, wiring *browserWiring, store *objects.Store, log *slog.Logger) *headlessBrowsers {
-	return &headlessBrowsers{host: host, wiring: wiring, objects: store, log: log, leases: map[seam.OpaqueID]*headlessLease{}}
+	return &headlessBrowsers{host: host, wiring: wiring, objects: store, log: log, leases: map[seam.OpaqueID]*headlessLease{}, changed: make(chan struct{})}
 }
 
 // Dispatch runs one browser call on the calling operation's invisible browser,
@@ -56,6 +63,14 @@ func (p *headlessBrowsers) Dispatch(ctx context.Context, call tools.ToolCall) (t
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
+	ctx = cef.WithAdditionalInputGuard(ctx, func() error {
+		select {
+		case <-lease.done:
+			return errors.New("headless browser: owning operation ended before native effect")
+		default:
+			return nil
+		}
+	})
 	return lease.family.Dispatch(ctx, call)
 }
 
@@ -65,56 +80,70 @@ func (p *headlessBrowsers) lease(ctx context.Context) (*headlessLease, error) {
 		return nil, errors.New("headless browser: the call carries no operation identity or lifetime, so its browser could not be released")
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if lease, ok := p.leases[execution.OperationID]; ok {
-		return lease, nil
+		p.mu.Unlock()
+		return p.waitLease(ctx, lease)
+	}
+	select {
+	case <-execution.OperationDone:
+		p.mu.Unlock()
+		return nil, errors.New("headless browser: the owning operation has ended")
+	default:
 	}
 	if len(p.leases) >= headlessMaxBrowsers {
+		retained := len(p.leases)
+		p.mu.Unlock()
 		p.log.Info("headless browser pool full", "module", "browser", "receipt", true,
-			"operation_id", execution.OperationID, "open", len(p.leases), "limit", headlessMaxBrowsers)
-		return nil, fmt.Errorf("headless browser: %d agent browsers are already open; retry when another agent run ends", len(p.leases))
+			"operation_id", execution.OperationID, "retained", retained, "limit", headlessMaxBrowsers)
+		return nil, fmt.Errorf("headless browser: %d browser reservations are still creating, open or closing; retry after one retires", retained)
 	}
 	started := time.Now()
-	session, err := p.host.OpenAgentBrowser(ctx, "about:blank")
-	if err != nil {
-		p.log.Warn("headless browser open failed", "effect", "agent_browser_not_opened", "module", "browser", "receipt", true,
-			"operation_id", execution.OperationID, "cause", err)
-		return nil, fmt.Errorf("headless browser: open: %w", err)
-	}
-	surface := newHeadlessSurface(session, execution.OperationID, p.log)
-	family := &browsertools.Family{
-		AdmitMutation: func(ctx context.Context, _ string) (context.Context, error) { return ctx, surface.alive() },
-		Navigation:    p.wiring.headlessNavigation(surface),
-		NewTab:        surface.newTab,
-		Host:          surface,
-		DOM:           headlessDOM{surface: surface},
-		Objects:       p.objects,
-		Policy:        tools.TierPolicy{},
-	}
-	lease := &headlessLease{surface: surface, family: family}
+	lease := &headlessLease{ready: make(chan struct{}), done: execution.OperationDone}
+	// Reserve before native admission. Every result, including an interrupted
+	// first waiter, stays charged to this operation until exact retirement.
 	p.leases[execution.OperationID] = lease
-	p.log.Info("headless browser leased", "module", "browser", "receipt", true,
-		"operation_id", execution.OperationID, "handle", session.Handle(), "open", len(p.leases),
-		"origin_kind", execution.AcceptedOrigin.Work.OriginKind, "elapsed_ms", time.Since(started).Milliseconds())
-	go p.release(execution.OperationID, execution.OperationDone, lease)
-	return lease, nil
+	createCtx := cef.WithAdditionalInputGuard(ctx, func() error {
+		select {
+		case <-lease.done:
+			return errors.New("headless browser: owning operation ended before creation")
+		default:
+			return nil
+		}
+	})
+	lease.creation = p.host.OpenAgentBrowserTicket(createCtx, "about:blank")
+	p.workers += 2
+	p.mu.Unlock()
+	go p.publishLease(execution.OperationID, lease, started)
+	go p.release(execution.OperationID, lease)
+	return p.waitLease(ctx, lease)
 }
 
-// release closes the browser when its operation ends.
-func (p *headlessBrowsers) release(operation seam.OpaqueID, done <-chan struct{}, lease *headlessLease) {
-	<-done
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	err := lease.surface.session.Close(ctx)
-	p.mu.Lock()
-	delete(p.leases, operation)
-	open := len(p.leases)
-	p.mu.Unlock()
-	if err != nil {
-		p.log.Warn("headless browser close not confirmed", "effect", "agent_browser_may_stay_open", "module", "browser", "receipt", true,
-			"operation_id", operation, "handle", lease.surface.session.Handle(), "cause", err)
-		return
+func (p *headlessBrowsers) waitLease(ctx context.Context, lease *headlessLease) (*headlessLease, error) {
+	select {
+	case <-lease.ready:
+	case <-lease.done:
+		return nil, errors.New("headless browser: the owning operation has ended")
+	case <-ctx.Done():
+		observed, _ := lease.creation.Observe()
+		dispatch, _ := lease.creation.Dispatch().Observe()
+		p.log.Info("headless browser creation wait ended", "module", "browser", "receipt", true,
+			"browser_key", observed.Key.String(), "effect_started", dispatch.EffectStarted,
+			"execution_claimed", dispatch.ExecutionClaimed, "terminal", observed.Terminal,
+			"effect", "operation_retains_creation_and_capacity", "cause", ctx.Err())
+		return nil, fmt.Errorf("headless browser: creation wait ended; operation retains settlement: %w", ctx.Err())
 	}
-	p.log.Info("headless browser released", "module", "browser", "receipt", true,
-		"operation_id", operation, "handle", lease.surface.session.Handle(), "open", open)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	select {
+	case <-lease.done:
+		return nil, errors.New("headless browser: the owning operation has ended")
+	default:
+	}
+	if lease.closing {
+		return nil, errors.New("headless browser: the retained browser is closing")
+	}
+	if lease.err != nil {
+		return nil, fmt.Errorf("headless browser: open: %w", lease.err)
+	}
+	return lease, nil
 }

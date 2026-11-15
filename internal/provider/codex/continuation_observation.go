@@ -56,6 +56,11 @@ func (a *Adapter) inspectTip(ctx context.Context, raw json.RawMessage, turnsIncl
 			r.Failure = "thread_history_unqualified"
 			return r
 		}
+		if result.Thread.ID != r.ThreadID || (result.Thread.HistoryMode != "" && result.Thread.HistoryMode != "legacy") {
+			r.Failure = "thread_history_identity_changed"
+			return r
+		}
+		r.ThreadStatus = result.Thread.Status.Type
 	}
 	r.Complete = true
 	if n := len(result.Thread.Turns); n > 0 {

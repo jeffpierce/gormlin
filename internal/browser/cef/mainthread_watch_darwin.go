@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -52,6 +53,10 @@ type mainThreadStall struct {
 // main thread's wait chain; one WARN per blocked operation, then one line when
 // it returns. begin/end/takeLongest run only on the main thread.
 type mainThreadWatch struct {
+	stop, done   chan struct{}
+	stopOnce     sync.Once
+	stopped      atomic.Bool
+	retirement   mainThreadBodyRetirement
 	active       atomic.Pointer[mainThreadOperation]
 	menuDepth    func() int
 	menuSessions func() int
@@ -114,6 +119,9 @@ func (w *mainThreadWatch) resume(outer *mainThreadOperation) {
 // logStall logs one stall line at INFO when AppKit menu tracking, a live
 // resize, or first-boot startup holds the main thread, and at WARN otherwise.
 func (w *mainThreadWatch) logStall(msg string, expected bool, attrs []any) {
+	if w.stopped.Load() {
+		return
+	}
 	if expected {
 		slog.Default().Info(msg, append(attrs, "expected_cause", "appkit_menu_tracking_or_live_resize")...)
 		return
@@ -134,11 +142,11 @@ func newMainThreadWatch(menuDepth, menuSessions func() int) *mainThreadWatch {
 	if menuSessions == nil {
 		menuSessions = func() int { return 0 }
 	}
-	return &mainThreadWatch{menuDepth: menuDepth, menuSessions: menuSessions}
+	return &mainThreadWatch{menuDepth: menuDepth, menuSessions: menuSessions, stop: make(chan struct{}), done: make(chan struct{})}
 }
 
 func (w *mainThreadWatch) begin(stage string, request *doRequest) {
-	if w == nil {
+	if w == nil || w.stopped.Load() {
 		return
 	}
 	w.sequence++
@@ -154,7 +162,7 @@ func (w *mainThreadWatch) end() {
 		return
 	}
 	op := w.active.Swap(nil)
-	if op == nil {
+	if op == nil || w.stopped.Load() {
 		return
 	}
 	elapsed := time.Since(op.started)
@@ -174,11 +182,14 @@ func (w *mainThreadWatch) end() {
 }
 
 func (w *mainThreadWatch) run(stop <-chan struct{}) {
+	defer w.watchRunReturned()
 	ticker := time.NewTicker(mainStallThreshold)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-stop:
+			return
+		case <-w.stop:
 			return
 		case <-ticker.C:
 			op := w.active.Load()
@@ -192,6 +203,23 @@ func (w *mainThreadWatch) run(stop <-chan struct{}) {
 					mainThreadFields(op, elapsed, "menu_tracking", menu))
 			}
 		}
+	}
+}
+
+func (w *mainThreadWatch) stopWork() <-chan struct{} {
+	if w == nil {
+		return nil
+	}
+	w.retirement.mu.Lock()
+	w.stopped.Store(true)
+	w.closeJoinedLocked()
+	w.retirement.mu.Unlock()
+	w.stopOnce.Do(func() { close(w.stop) })
+	return w.done
+}
+func (w *mainThreadWatch) stopAndJoin() {
+	if done := w.stopWork(); done != nil {
+		<-done
 	}
 }
 

@@ -43,6 +43,15 @@ func (s *Store) feedbackResourceLocked(ctx context.Context, resourceID seam.Opaq
 	if json.Unmarshal([]byte(a.Receipt), &out) != nil {
 		return out, errors.New("review: feedback resource receipt is invalid")
 	}
+	if a.State == "interrupted" {
+		if out.Command != command || out.Producer.ResourceID != resourceID || out.Command.ProposalID != row.Proposal.ID {
+			return out, errors.New("review: interrupted feedback identity is invalid")
+		}
+		return out, nil
+	}
+	if out.Worktree != nil {
+		return readWorktreeFeedbackResource(resourceID, out, command, row, a.State)
+	}
 	if out.RunReviewSet != nil {
 		return readRunFeedbackResource(ctx, resourceID, out, command, seam.OpaqueID(a.Principal), row.Proposal, a.State)
 	}

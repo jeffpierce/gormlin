@@ -80,7 +80,7 @@ func (s *IndexService) ReadIndexActivity(ctx context.Context) (seam.PalaceIndexA
 		run, ok := loadedIndexRunLocked(s.store, handle.database, handle.runID)
 		if !ok {
 			if handle.reserved && !closing {
-				out.Runs = append(out.Runs, seam.PalaceIndexActivity{Database: handle.database, RunID: handle.runID, State: indexStateQueued, Observed: now})
+				out.Runs = append(out.Runs, seam.PalaceIndexActivity{Database: handle.database, RunID: handle.runID, Attempt: handle.attempt, State: indexStateQueued, Observed: now})
 				continue
 			}
 			state := "unavailable" // no native run record is loaded for this handle

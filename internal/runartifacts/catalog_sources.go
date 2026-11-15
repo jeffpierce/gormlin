@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -73,7 +75,7 @@ func (s *Store) readReviewProposals(ctx context.Context, run seam.OpaqueID, prin
 			legacyFallback = &ref
 		}
 		for _, rawFile := range proposal.Snapshot.Files {
-			s.addCatalogProposalFile(ctx, seam.OpaqueID(id), state, revision, name, proposal.Snapshot.Repository, proposal.Snapshot.Digest, proposal.Snapshot.Digest, legacyFallback, rawFile.normalized(), state == "proposed", observations, out)
+			s.addCatalogProposalFile(ctx, seam.OpaqueID(id), state, revision, seam.OpaqueID(proposal.StandingAgentID), name, proposal.Snapshot.Repository, proposal.Snapshot.Digest, proposal.Snapshot.Digest, legacyFallback, rawFile.normalized(), state == "proposed", observations, out)
 		}
 		if proposal.RunSet != nil {
 			for _, repository := range proposal.RunSet.Repositories {
@@ -81,7 +83,7 @@ func (s *Store) readReviewProposals(ctx context.Context, run seam.OpaqueID, prin
 					captured := normalizedProposalFile(repository.Snapshot.Files, sourceFile.Path)
 					captured.Sources = sourceFile.Sources
 					aggregateDiffQualified := aggregateLocationMatches(repository.Snapshot.Repository, repository.LocationID, sourceFile.Path)
-					s.addCatalogProposalFile(ctx, seam.OpaqueID(id), state, revision, name, repository.Snapshot.Repository, repository.Snapshot.Digest, proposal.RunSet.Digest, nil, captured, aggregateDiffQualified, observations, out)
+					s.addCatalogProposalFile(ctx, seam.OpaqueID(id), state, revision, seam.OpaqueID(proposal.StandingAgentID), name, repository.Snapshot.Repository, repository.Snapshot.Digest, proposal.RunSet.Digest, nil, captured, aggregateDiffQualified, observations, out)
 				}
 			}
 		}
@@ -91,12 +93,11 @@ func (s *Store) readReviewProposals(ctx context.Context, run seam.OpaqueID, prin
 
 func (s *Store) readLogExports(ctx context.Context, run seam.OpaqueID, principal string, out *catalogSnapshot) error {
 	rows, err := s.sources.LogExports(ctx, principal, run)
-	if err != nil {
-		return err
-	}
 	for _, row := range rows {
 		command, receipt, path, created, revision := row.CommandID, row.ReceiptID, row.Path, row.CreatedAt.UTC().Format(time.RFC3339Nano), row.RunRevision
-		location := digestString("dag-log" + path)
+		// Each publication is an independently retained version even when two
+		// exports contain identical bytes and therefore share one object path.
+		location := digestString("dag-log" + receipt + path)
 		ref := sourceRef(seam.OpaqueID(receipt), "dag_log_export", seam.OpaqueID(command), "", "", revision, created)
 		// The stored object is named by its digest; the row and the file the
 		// editor opens carry a readable name with the run revision it captured.
@@ -104,7 +105,15 @@ func (s *Store) readLogExports(ctx context.Context, run seam.OpaqueID, principal
 		file := seam.RunArtifactFile{ArtifactID: logicalArtifactID(location, path), Group: seam.RunArtifactEvidence, Kind: "log", LocationID: location, Path: path, DisplayPath: name, State: "retained", VersionID: seam.OpaqueID(receipt), Sources: []seam.RunArtifactSourceRef{ref}, Action: &seam.RunArtifactAction{Kind: "open", SourceID: ref.SourceID, VersionID: ref.SourceID, Path: name}}
 		out.Files = mergeFile(out.Files, file)
 	}
-	return nil
+	if errors.Is(err, dag.ErrLegacyLogExportsUnverified) {
+		out.Issues = append(out.Issues, seam.RunArtifactIssue{Source: "dag_logs", Code: "legacy_exports_unverified"})
+		return nil
+	}
+	if errors.Is(err, dag.ErrLogExportTailIncomplete) {
+		out.Issues = append(out.Issues, seam.RunArtifactIssue{Source: "dag_logs", Identity: run, Code: "log_export_tail_incomplete"})
+		return nil
+	}
+	return err
 }
 
 func (s *Store) readTranscriptExports(_ context.Context, run seam.OpaqueID, principal string, out *catalogSnapshot) error {
@@ -161,6 +170,8 @@ func mergeFile(files []seam.RunArtifactFile, item seam.RunArtifactFile) []seam.R
 	for i := range files {
 		if files[i].ArtifactID == item.ArtifactID {
 			files[i].Sources = append(files[i].Sources, item.Sources...)
+			files[i].AgentAttributions = mergeAgentAttributions(files[i].AgentAttributions, item.AgentAttributions)
+			syncLegacyAgentName(&files[i])
 			if groupPriority(item.Group) > groupPriority(files[i].Group) {
 				files[i].Group, files[i].State, files[i].ShortCommit, files[i].ExitCode = item.Group, item.State, item.ShortCommit, item.ExitCode
 				files[i].VersionID = item.VersionID
@@ -171,7 +182,66 @@ func mergeFile(files []seam.RunArtifactFile, item seam.RunArtifactFile) []seam.R
 			return files
 		}
 	}
+	item.AgentAttributions = mergeAgentAttributions(nil, item.AgentAttributions)
+	syncLegacyAgentName(&item)
 	return append(files, item)
+}
+
+func mergeAgentAttributions(existing, incoming []seam.RunArtifactAgentAttribution) []seam.RunArtifactAgentAttribution {
+	sourcesByAgent := map[seam.OpaqueID]map[string]seam.RunArtifactSourceRef{}
+	namesByAgent := map[seam.OpaqueID]map[string]bool{}
+	for _, group := range [][]seam.RunArtifactAgentAttribution{existing, incoming} {
+		for _, attribution := range group {
+			if attribution.StandingAgentID == "" {
+				continue
+			}
+			if sourcesByAgent[attribution.StandingAgentID] == nil {
+				sourcesByAgent[attribution.StandingAgentID] = map[string]seam.RunArtifactSourceRef{}
+				namesByAgent[attribution.StandingAgentID] = map[string]bool{}
+			}
+			if attribution.DisplayName != "" {
+				namesByAgent[attribution.StandingAgentID][attribution.DisplayName] = true
+			}
+			for _, source := range attribution.Sources {
+				encoded, _ := json.Marshal(source)
+				sourcesByAgent[attribution.StandingAgentID][string(encoded)] = source
+			}
+		}
+	}
+	ids := make([]seam.OpaqueID, 0, len(sourcesByAgent))
+	for id, sources := range sourcesByAgent {
+		if len(sources) > 0 {
+			ids = append(ids, id)
+		}
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	out := make([]seam.RunArtifactAgentAttribution, 0, len(ids))
+	for _, id := range ids {
+		keys := make([]string, 0, len(sourcesByAgent[id]))
+		for key := range sourcesByAgent[id] {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		refs := make([]seam.RunArtifactSourceRef, 0, len(keys))
+		for _, key := range keys {
+			refs = append(refs, sourcesByAgent[id][key])
+		}
+		attribution := seam.RunArtifactAgentAttribution{StandingAgentID: id, Sources: refs}
+		if names := namesByAgent[id]; len(names) == 1 {
+			for name := range names {
+				attribution.DisplayName = name
+			}
+		}
+		out = append(out, attribution)
+	}
+	return out
+}
+
+func syncLegacyAgentName(file *seam.RunArtifactFile) {
+	file.AgentName = ""
+	if len(file.AgentAttributions) == 1 {
+		file.AgentName = file.AgentAttributions[0].DisplayName
+	}
 }
 
 func mergeResource(resources []seam.RunArtifactResource, item seam.RunArtifactResource) []seam.RunArtifactResource {

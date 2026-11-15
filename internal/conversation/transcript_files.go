@@ -65,6 +65,8 @@ type transcriptFileLine struct {
 	// It is the only durable copy of the input of a turn that commits no user
 	// message; a committed turn also keeps its input on its message line.
 	Accepted json.RawMessage `json:"accepted,omitempty"`
+	// WorkReplay is present only on new trusted work admission lines.
+	WorkReplay *workReplayPayload `json:"work_replay,omitempty"`
 	// Origin is the admitted command's origin on an "admission" line (its
 	// process-local endpoint is not written), so a turn restored after a
 	// restart keeps the origin it was sent from.
@@ -83,9 +85,13 @@ type transcriptFileState struct {
 // and physical identity here because this domain has no transcript rotation;
 // head generation remains an entry coordinate, never a physical file ID.
 type TranscriptFiles struct {
-	root string
-	mu   sync.Mutex
-	open map[string]*transcriptFileState
+	root           string
+	epochRoot      string     // archive views share their active home's mutation epoch
+	commitMu       sync.Mutex // serializes head comparison through result-line publication
+	mu             sync.Mutex
+	open           map[string]*transcriptFileState
+	uncertain      map[string]bool   // process-local failed Sync/close, never a durable home
+	uncertainEpoch map[string]uint64 // changes on every possibly-written failure
 	// quiet marks the read-only view of transcripts/archive/: loading it
 	// registers no Discord routes.
 	quiet bool
@@ -141,6 +147,15 @@ func (f *TranscriptFiles) state(conversationID string) (*transcriptFileState, st
 	path, transcriptID, err := f.path(conversationID)
 	if err != nil {
 		return nil, "", "", err
+	}
+	if f.uncertain[conversationID] {
+		finishMutation := beginTranscriptMutation(f)
+		defer finishMutation()
+		if err := syncTranscript(path); err != nil {
+			return nil, "", "", fmt.Errorf("reconcile transcript durability: %w", err)
+		}
+		delete(f.uncertain, conversationID)
+		delete(f.open, conversationID)
 	}
 	if state := f.open[conversationID]; state != nil {
 		return state, path, transcriptID, nil

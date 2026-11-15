@@ -1,7 +1,17 @@
 import type { ContextWindowMeasurement } from '../bridge/generated/usage.gen';
+import { contextPercentEstimated, plannedWindowText } from './contextProvenance';
 import { windowScopeText, windowUnknownText } from './contextWindowScopeText';
 
 const unmeasuredReasons: Readonly<Record<string, string>> = {
+  estimate_target_unavailable: 'The selected conversation or model cannot be qualified for an estimate.',
+  estimate_coordinate_changed: 'The conversation changed while its next-request view was being read. Refresh to read the current head.',
+  estimate_active_operation: 'Work is active in this conversation; its next-request context cannot yet be counted coherently.',
+  estimate_native_context_unavailable: 'Retained provider-owned context is not visible to the host. No local occupancy estimate is available.',
+  estimate_checkpoint_unavailable: 'The saved context summary could not be read for this conversation head.',
+  estimate_configuration_changed: 'The configuration changed or could not be read during estimation. Refresh to try again.',
+  estimate_preparation_unavailable: 'The next request could not be prepared for a local estimate.',
+  estimate_cancelled: 'The local context estimate was cancelled.',
+  estimate_timeout: 'The local context estimate timed out.',
   conversation_not_selected: 'No conversation is selected.',
   no_request_observed: 'No provider request has completed in this conversation yet.',
   request_in_progress: 'The latest provider request is still running.',
@@ -27,7 +37,7 @@ const unmeasuredReasons: Readonly<Record<string, string>> = {
   usage_reader_unavailable: 'Request usage is unavailable from this host.',
   query_failed: 'The usage query failed.',
   window_unknown: 'No window applies to this selection.',
-  pool_member_not_listed: 'The pool member with the smallest window has no current model listing.',
+  pool_member_not_listed: 'The pool member with the tightest usable capacity has no current model listing.',
   pool_choice_not_resolved_to_member: 'A pool or Auto choice must be measured against one of its members.',
 };
 
@@ -104,15 +114,16 @@ function windowOriginText(measurement: ContextWindowMeasurement): string {
   const reason = measurement.window_source_reason ?? 'model_input_limit_unavailable';
   switch (measurement.window_source) {
     case 'route_inventory': return 'Window from the provider’s model list.';
+    case 'planned_request': return plannedWindowText(measurement);
     case 'native_provider':
       if (reason === 'ollama_kv_cache_memory_cap' && measurement.window_tokens !== null && measurement.window_model_limit_tokens !== undefined) {
-        return `Running at ${measurement.window_tokens.toLocaleString()} of ${measurement.window_model_limit_tokens.toLocaleString()}: the KV cache for the full window would not fit in this machine’s memory.`;
+        return `Last observed runner window: ${measurement.window_tokens.toLocaleString()} of ${measurement.window_model_limit_tokens.toLocaleString()}: the KV cache for the full window would not fit in this machine’s memory.`;
       }
       if (reason === 'ollama_kv_cache_cap_unreported' && measurement.window_tokens !== null) {
-        return `Running at the trained ${measurement.window_tokens.toLocaleString()}-token context; Gormlin could not estimate the KV-cache memory cap from the available model facts.`;
+        return `Last observed runner window: the trained ${measurement.window_tokens.toLocaleString()}-token context; Gormlin could not estimate the KV-cache memory cap from the available model facts.`;
       }
       if (reason === 'ollama_default_window' && measurement.window_tokens !== null) {
-        return `Running at Ollama’s own default of ${measurement.window_tokens.toLocaleString()} tokens: Gormlin could not size this model’s window safely. Set a Context window in Admin to choose one.`;
+        return `Last observed runner window: Ollama’s own default of ${measurement.window_tokens.toLocaleString()} tokens: Gormlin could not size this model’s window safely. Set a Context window in Admin to choose one.`;
       }
       return 'Window reported by the agent route for this turn.';
     case 'vendor_documented': return `Window from ${measurement.window_source_vendor ?? 'the vendor'}’s docs${measurement.window_source_derived
@@ -130,18 +141,21 @@ function windowOriginText(measurement: ContextWindowMeasurement): string {
 /** A quiet one-time notice next to the meter, keyed by its cause, or undefined. */
 export function contextWindowNotice(measurement: ContextWindowMeasurement): { readonly key: string; readonly text: string } | undefined {
   const model = measurement.model_id || 'This model';
+  if (measurement.window_source === 'planned_request') {
+    return { key: `planned:${measurement.window_tokens}:${measurement.window_evidence?.observation_reason ?? 'unconfirmed'}`, text: `${model}: ${plannedWindowText(measurement)}` };
+  }
   if (measurement.window_source_reason === 'ollama_kv_cache_memory_cap' && measurement.window_tokens !== null &&
     measurement.window_model_limit_tokens !== undefined) {
     return { key: `ollama-kv-cache:${measurement.window_tokens}:${measurement.window_model_limit_tokens}`,
-      text: `${model} is running at ${measurement.window_tokens.toLocaleString()} of ${measurement.window_model_limit_tokens.toLocaleString()} tokens: the KV cache for the full window would not fit in this machine’s memory.` };
+      text: `${model}: the last observed runner window was ${measurement.window_tokens.toLocaleString()} of ${measurement.window_model_limit_tokens.toLocaleString()} tokens: the KV cache for the full window would not fit in this machine’s memory.` };
   }
   if (measurement.window_source_reason === 'ollama_default_window' && measurement.window_tokens !== null) {
     return { key: `ollama-default-window:${measurement.window_tokens}`,
-      text: `${model} is running at Ollama’s own default of ${measurement.window_tokens.toLocaleString()} tokens: Gormlin could not size its window safely. Set a Context window in Admin to choose one.` };
+      text: `${model}: the last observed runner window was Ollama’s own default of ${measurement.window_tokens.toLocaleString()} tokens: Gormlin could not size its window safely. Set a Context window in Admin to choose one.` };
   }
   if (measurement.window_source_reason === 'ollama_kv_cache_cap_unreported' && measurement.window_tokens !== null) {
     return { key: 'ollama-kv-cache-unreported',
-      text: `${model} is using its trained ${measurement.window_tokens.toLocaleString()}-token context. Gormlin could not estimate the KV-cache memory cap because model facts were unavailable.` };
+      text: `${model}: the last observed runner window was its trained ${measurement.window_tokens.toLocaleString()}-token context. Gormlin could not estimate the KV-cache memory cap because model facts were unavailable.` };
   }
   if (measurement.window_source === 'gormlin_default') {
     const reason = measurement.window_source_reason ?? 'model_input_limit_unavailable';
@@ -164,7 +178,8 @@ function windowLabel(measurement: ContextWindowMeasurement): string {
   if (measurement.window_capped === 'long_context_pricing_tier') return 'long-context price-tier window';
   switch (measurement.window_source) {
     case 'vendor_documented': return measurement.window_source_derived ? 'derived documented input limit' : 'documented input limit';
-    case 'native_provider': return 'runtime window';
+    case 'native_provider': return 'observed runtime window';
+    case 'planned_request': return 'unconfirmed planned window';
     case 'configured_window': return 'configured window';
     case 'gormlin_default': return 'Gormlin default window';
     default: return 'raw provider input limit';
@@ -181,7 +196,7 @@ function usableText(measurement: ContextWindowMeasurement): string {
 export function contextMeasurementText(measurement: ContextWindowMeasurement, options: { readonly nativeAgent?: boolean } = {}): string {
   const scope = windowScopeText(measurement);
   const unknown = windowUnknownText(measurement);
-  if (unknown && (measurement.status === 'observed' || measurement.status === 'estimated')) return [scope, unknown].filter(Boolean).join(' ');
+  if (unknown && (measurement.status === 'observed' || measurement.status === 'estimated')) return [scope, unknown, plannedWindowText(measurement)].filter(Boolean).join(' ');
   const source = [scope, windowSourceText(measurement)].filter(Boolean).join(' ');
   const text = measurementText(measurement);
   if (measurement.status !== 'observed' && measurement.status !== 'estimated') {
@@ -198,7 +213,7 @@ function measurementText(measurement: ContextWindowMeasurement): string {
   const budget = budgetText(measurement);
   if (measurement.status === 'estimated' && measurement.input_tokens !== null && measurement.window_tokens !== null) {
     const how = measurement.measurement_source === 'next_request_estimate'
-      ? 'No provider has counted this conversation yet; this is Gormlin’s estimate of the next request (instructions, tools and the conversation so far).'
+      ? 'No usable provider count is available; this is Gormlin’s estimate of the next prepared request (instructions, advertised tools, saved summary and uncovered provider-view history).'
       : measurement.reason === 'cross_model_estimate'
       ? 'Estimated from the last observed request, which used a different model or account; the selected model has not been measured yet.'
       : measurement.reason === 'in_progress_estimate'
@@ -223,7 +238,8 @@ function measurementText(measurement: ContextWindowMeasurement): string {
         ? 'Context window and input usage came from the exact native provider turn. '
         : 'Input usage came from the exact native provider turn. ';
     const usable = usableText(measurement);
-    return `${pending}${source}${provenance}${windowEvidence}Last observed request: ${measurement.input_tokens.toLocaleString()} input tokens; ${windowLabel(measurement)} ${measurement.window_tokens.toLocaleString()} tokens; ${budget ? `${budget} ` : ''}${usable}${measurement.model_id ? ` for ${measurement.model_id}` : ''}${measurement.observed_at ? ` at ${measurement.observed_at}` : ''}.`;
+    const estimate = contextPercentEstimated(measurement) ? 'Percentage estimated from an unconfirmed planned window; input count is observed. ' : '';
+    return `${pending}${source}${provenance}${windowEvidence}${estimate}Last observed request: ${measurement.input_tokens.toLocaleString()} input tokens; ${windowLabel(measurement)} ${measurement.window_tokens.toLocaleString()} tokens; ${budget ? `${budget} ` : ''}${usable}${measurement.model_id ? ` for ${measurement.model_id}` : ''}${measurement.observed_at ? ` at ${measurement.observed_at}` : ''}.`;
   }
   return `Context ${measurement.status}: ${unmeasuredReasons[measurement.reason] ?? `The host recorded ${measurement.reason.replace(/_/g, ' ')}.`}${budget ? ` ${budget}` : ''}`;
 }

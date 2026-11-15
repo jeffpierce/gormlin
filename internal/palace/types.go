@@ -148,6 +148,7 @@ type snapshotData struct {
 	AutoEmbeds           map[int64]autoEmbedJob
 	IndexRuns            map[string]indexRun
 	IndexReceipts        map[string]indexCommandReceipt
+	IndexControlReplay   map[string]indexControlRecord
 	GraphReceipts        map[string]graphMutationReceipt
 }
 
@@ -210,4 +211,8 @@ type catalogSnapshot struct {
 	CrossEdges        []*CrossDBEdge
 	NextCrossID       int64
 	CrosslinkRevision uint64
+	// Historical receipts retain the original gob shape; new results use a
+	// separate pair-scoped key and an exact rendered-result snapshot.
+	CrossReceipts     map[string]crosslinkMutationReceipt
+	CrosslinkReplayV2 map[crosslinkReplayKey]crosslinkReplayRecord
 }

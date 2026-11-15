@@ -1,0 +1,259 @@
+//go:build darwin
+
+#import <AppKit/AppKit.h>
+#include "shim_mac_popup_window.h"
+#include "include/capi/views/cef_fill_layout_capi.h"
+#include "shim_mac_page_window.h"
+
+#define POPUP_WINDOWS_MAX 128
+typedef struct {
+  cef_window_delegate_t api;
+  uint64_t token;
+  int browser_id, closing, destroyed;
+  cef_runtime_style_t style;
+  cef_window_t* window;
+  cef_browser_view_t* view;
+} popup_window_t;
+
+static popup_window_t* g_popup_windows[POPUP_WINDOWS_MAX];
+
+static int popup_registry_add(popup_window_t* popup) {
+  for (int i = 0; i < POPUP_WINDOWS_MAX; ++i)
+    if (!g_popup_windows[i]) { g_popup_windows[i] = popup; return 1; }
+  return 0;
+}
+
+static void popup_registry_remove(popup_window_t* popup) {
+  for (int i = 0; i < POPUP_WINDOWS_MAX; ++i)
+    if (g_popup_windows[i] == popup) g_popup_windows[i] = NULL;
+}
+
+void shim_lifecycle_bind_browser_window(shim_lifecycle_browser_t* entry) {
+  if (!entry || !entry->window_token || entry->window_bound || !entry->browser ||
+      ![NSThread isMainThread]) return;
+  cef_browser_host_t* host = entry->browser->get_host(entry->browser);
+  NSView* view = host && host->get_window_handle
+      ? (NSView*)host->get_window_handle(host) : nil;
+  if (host) host->base.release(&host->base);
+  NSWindow* window = view ? [view window] : nil;
+  if (!window) return;
+  shim_lifecycle_window_bind(entry->window_token, (uintptr_t)window);
+  entry->window_bound = 1;
+}
+
+static cef_runtime_style_t CEF_CALLBACK popup_runtime_style(
+    cef_window_delegate_t* self) {
+  return ((popup_window_t*)self)->style;
+}
+
+static void CEF_CALLBACK popup_window_created(cef_window_delegate_t* self,
+                                               cef_window_t* window) {
+  popup_window_t* popup = (popup_window_t*)self;
+  popup->api.base.base.base.add_ref(&popup->api.base.base.base); /* delegate stack guard */
+  window->base.base.base.add_ref(&window->base.base.base); /* callback stack guard */
+  if (!popup->window && !popup->destroyed) {
+    window->base.base.base.add_ref(&window->base.base.base);
+    popup->window = window; /* retain before reentrant BeforeClose */
+  }
+  cef_browser_t* browser = popup->view ? popup->view->get_browser(popup->view) : NULL;
+  if (browser) {
+    shim_lifecycle_browser_t* entry = shim_lifecycle_find_browser(browser);
+    shim_lifecycle_bind_browser_window(entry);
+    browser->base.release(&browser->base);
+  }
+  (void)window;
+  window->base.base.base.release(&window->base.base.base);
+  window->base.base.base.release(&window->base.base.base); /* incoming CEF transfer */
+  popup->api.base.base.base.release(&popup->api.base.base.base);
+}
+
+static int CEF_CALLBACK popup_can_close(cef_window_delegate_t* self,
+                                        cef_window_t* window) {
+  popup_window_t* popup = (popup_window_t*)self;
+  popup->api.base.base.base.add_ref(&popup->api.base.base.base); /* callback stack guard */
+  if (popup->closing) {
+    if (window) window->base.base.base.release(&window->base.base.base);
+    popup->api.base.base.base.release(&popup->api.base.base.base);
+    return 1;
+  }
+  popup->closing = 1; /* Guard synchronous OnBeforeClose re-entry. */
+  cef_browser_t* browser = popup->view ? popup->view->get_browser(popup->view) : NULL;
+  cef_browser_host_t* host = browser ? browser->get_host(browser) : NULL;
+  int allowed = host ? host->try_close_browser(host) : 1;
+  if (host) host->base.release(&host->base);
+  if (browser) browser->base.release(&browser->base);
+  if (!allowed) popup->closing = 0;
+  (void)window;
+  if (window) window->base.base.base.release(&window->base.base.base);
+  popup->api.base.base.base.release(&popup->api.base.base.base);
+  return allowed;
+}
+
+static void CEF_CALLBACK popup_window_destroyed(cef_window_delegate_t* self,
+                                                 cef_window_t* window) {
+  popup_window_t* popup = (popup_window_t*)self;
+  popup->api.base.base.base.add_ref(&popup->api.base.base.base); /* callback stack guard */
+  popup->destroyed = 1;
+  shim_lifecycle_window_retire(popup->token);
+  popup->token = 0;
+  shim_mac_page_receipt("popup_window_destroyed", 0, popup->browser_id,
+      0, 0, 0, 0, 0, "cef_on_window_destroyed");
+  popup_registry_remove(popup);
+  cef_window_t* owned_window = popup->window;
+  cef_browser_view_t* owned_view = popup->view;
+  popup->window = NULL;
+  popup->view = NULL;
+  if (owned_view) owned_view->base.base.release(&owned_view->base.base);
+  if (owned_window) owned_window->base.base.base.release(&owned_window->base.base.base);
+  if (window) window->base.base.base.release(&window->base.base.base);
+  popup->api.base.base.base.release(&popup->api.base.base.base); /* registry owner */
+  popup->api.base.base.base.release(&popup->api.base.base.base); /* callback stack guard */
+  (void)window;
+}
+
+static void popup_close_window(popup_window_t* popup) {
+  cef_window_t* window = popup ? popup->window : NULL;
+  if (!window) return;
+  window->base.base.base.add_ref(&window->base.base.base);
+  if (!window->is_closed(window)) window->close(window);
+  window->base.base.base.release(&window->base.base.base);
+}
+
+static int popup_native_window_create(shim_lifecycle_browser_t* entry,
+                                      cef_browser_view_t* view, int is_devtools) {
+  if (!entry->window_token) {
+    /* Exact tab adoption can fail only after before_popup reserved the
+     * asynchronous browser creation. If it falls back here, take its native
+     * window token before this callback permits any window effect. */
+    entry->window_token = shim_lifecycle_window_reserve(SHIM_WINDOW_POPUP);
+    if (entry->window_token)
+      shim_lifecycle_window_profile(entry->window_token, entry->profile);
+    if (!entry->window_token) {
+      shim_mac_page_receipt("popup_window_failed", entry->handle, entry->browser_id,
+          0, 0, 0, 0, 0, "popup_window_reservation_missing");
+      return 1;
+    }
+  }
+  if (!p_cef_window_create_top_level) {
+    shim_lifecycle_window_retire(entry->window_token);
+    entry->window_token = 0;
+    shim_mac_page_receipt("popup_window_failed", entry->handle, entry->browser_id,
+        0, 0, 0, 0, 0, "cef_window_create_top_level_unavailable");
+    return 1;
+  }
+  popup_window_t* popup = (popup_window_t*)shim_nav_rc_new(
+      sizeof(cef_window_delegate_t), sizeof(popup_window_t));
+  if (!popup) {
+    shim_lifecycle_window_retire(entry->window_token);
+    entry->window_token = 0;
+    shim_mac_page_receipt("popup_window_failed", entry->handle, entry->browser_id,
+        0, 0, 0, 0, 0, "popup_window_delegate_allocation_failed");
+    return 1; /* Suppress an unobserved CEF default window. */
+  }
+  popup->token = entry->window_token;
+  popup->browser_id = entry->browser_id;
+  popup->style = view->get_runtime_style
+      ? view->get_runtime_style(view) : CEF_RUNTIME_STYLE_DEFAULT;
+  popup->view = view;
+  view->base.base.add_ref(&view->base.base);
+  popup->api.get_window_runtime_style = popup_runtime_style;
+  popup->api.on_window_created = popup_window_created;
+  popup->api.on_window_destroyed = popup_window_destroyed;
+  popup->api.can_close = popup_can_close;
+  popup->api.base.base.base.add_ref(&popup->api.base.base.base); /* registry owner */
+  if (!popup_registry_add(popup)) {
+    shim_lifecycle_window_retire(popup->token);
+    entry->window_token = popup->token = 0;
+    view->base.base.release(&view->base.base);
+    popup->view = NULL;
+    popup->api.base.base.base.release(&popup->api.base.base.base);
+    popup->api.base.base.base.release(&popup->api.base.base.base);
+    shim_mac_page_receipt("popup_window_failed", entry->handle, entry->browser_id,
+        0, 0, 0, 0, 0, "popup_window_registry_full");
+    return 1;
+  }
+
+  popup->api.base.base.base.add_ref(&popup->api.base.base.base); /* CEF call ref */
+  cef_window_t* returned = p_cef_window_create_top_level(&popup->api);
+  if (!returned) {
+    /* CEF may have made a partial native window; retain the delegate/view and
+     * token as a blocker because no destruction callback can prove otherwise. */
+    if (!popup->destroyed) {
+      shim_lifecycle_window_destroy_failed(popup->token);
+      shim_mac_page_receipt("popup_window_failed", entry->handle, entry->browser_id,
+          0, 0, 0, 0, 0, "cef_window_create_returned_null_destroy_witness_unavailable");
+    }
+    popup->api.base.base.base.release(&popup->api.base.base.base); /* local create ref */
+    return 1;
+  }
+  if (popup->destroyed) {
+    returned->base.base.base.release(&returned->base.base.base);
+    popup->api.base.base.base.release(&popup->api.base.base.base);
+    return 1;
+  }
+  if (popup->window) returned->base.base.base.release(&returned->base.base.base);
+  else popup->window = returned;
+  cef_window_t* window = popup->window;
+  window->base.base.base.add_ref(&window->base.base.base); /* setup stack guard */
+  cef_fill_layout_t* layout = window->base.set_to_fill_layout(&window->base);
+  if (layout) layout->base.base.release(&layout->base.base);
+  if (!popup->destroyed) {
+    view->base.base.add_ref(&view->base.base); /* add_child_view consumes this ref */
+    window->base.add_child_view(&window->base, &view->base);
+  }
+  if (!popup->destroyed) window->show(window);
+  if (!popup->destroyed) shim_lifecycle_bind_browser_window(entry);
+  if (!popup->destroyed && entry->retired) {
+    popup->closing = 1;
+    popup_close_window(popup);
+  }
+  window->base.base.base.release(&window->base.base.base);
+  if (popup->destroyed) {
+    popup->api.base.base.base.release(&popup->api.base.base.base);
+    return 1;
+  }
+  shim_mac_page_receipt("popup_window_created", entry->handle, entry->browser_id,
+      0, 0, 0, 0, 0, is_devtools ? "cef_views_devtools" : "cef_views_popup");
+  popup->api.base.base.base.release(&popup->api.base.base.base); /* local create ref */
+  return 1;
+}
+
+int CEF_CALLBACK shim_mac_popup_view_created(cef_browser_view_delegate_t* self,
+    cef_browser_view_t* browser_view, cef_browser_view_t* popup_view, int is_devtools) {
+  if (!popup_view) goto done;
+  cef_browser_t* browser = popup_view->get_browser(popup_view);
+  int browser_id = browser ? browser->get_identifier(browser) : 0;
+  shim_lifecycle_browser_t* entry = browser ? shim_lifecycle_find_browser(browser) : NULL;
+  if (browser) browser->base.release(&browser->base);
+  if (!entry) {
+    shim_mac_page_receipt("popup_window_failed", 0, browser_id, 0, 0, 0, 0, 0,
+        "lifecycle_browser_entry_missing");
+    goto done;
+  }
+  if (entry->handle > 0) {
+    (void)shim_mac_page_window_for_popup(entry->handle, popup_view);
+    goto done;
+  }
+  (void)self;
+  (void)browser_view;
+  (void)popup_native_window_create(entry, popup_view, is_devtools);
+done:
+  if (popup_view) popup_view->base.base.release(&popup_view->base.base);
+  if (browser_view) browser_view->base.base.release(&browser_view->base.base);
+  return 1;
+}
+
+void shim_mac_popup_browser_before_close(cef_browser_t* browser) {
+  shim_lifecycle_browser_t* entry = browser ? shim_lifecycle_find_browser(browser) : NULL;
+  if (!entry || !entry->window_token) return;
+  for (int i = 0; i < POPUP_WINDOWS_MAX; ++i) {
+    popup_window_t* popup = g_popup_windows[i];
+    if (!popup || popup->token != entry->window_token || !popup->window || popup->closing)
+      continue;
+    popup->closing = 1;
+    popup_close_window(popup);
+    shim_mac_page_receipt("popup_window_close_after_before_close", entry->handle,
+        entry->browser_id, 0, 0, 0, 0, 0, "on_window_destroyed_will_retire_token");
+    return;
+  }
+}

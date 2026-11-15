@@ -1,39 +1,72 @@
 package onboardinglocal
 
 import (
+	"context"
 	"io"
 	"log/slog"
-	"sync"
 	"testing"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+type observedOperationPush struct {
+	scope  string
+	status seam.LocalModelOperationStatus
+}
+
 type opSink struct {
-	mu   sync.Mutex
-	seen []string
+	manager *Manager
+	op      *operation
+	events  chan observedOperationPush
 }
 
 func (o *opSink) Changed(topic seam.StateTopic, scope string, _ int64) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	o.seen = append(o.seen, string(topic)+"/"+scope)
+	if topic != seam.StateTopicLocalModels {
+		return
+	}
+	o.manager.mu.Lock()
+	status := o.op.view.Status
+	o.manager.mu.Unlock()
+	o.events <- observedOperationPush{scope: scope, status: status}
 }
 
-// A local model operation's status and progress are pushed with the operation id as the scope, so the page that
-// follows a pull no longer reads it once a second.
+// A coalesced push must retain the operation's exact scope and make the final
+// state observable; delivery is asynchronous and may merge intermediate work.
 func TestOperationChangesArePushedWithTheirID(t *testing.T) {
 	m := &Manager{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	sink := &opSink{}
+	lease, err := m.ensureStateDelivery().TryReserve("pull-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := &operation{id: "pull-1", stateScope: lease}
+	sink := &opSink{manager: m, op: op, events: make(chan observedOperationPush, 8)}
 	m.SetStateChangeSink(sink)
-	op := &operation{id: "pull-1"}
+	t.Cleanup(func() {
+		lease.Release()
+		m.stateDelivery.FinishProducers()
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if !m.stateDelivery.CloseWithin(ctx) {
+			t.Error("state delivery did not finish")
+		}
+	})
 	m.setStatus(op, "running", "")
 	m.progress(op, "sha256:abc", 10, 100)
 	m.fail(op, "provider_pull_failed")
-	sink.mu.Lock()
-	defer sink.mu.Unlock()
-	want := []string{"onboarding.local/pull-1", "onboarding.local/pull-1", "onboarding.local/pull-1"}
-	if len(sink.seen) != 3 || sink.seen[0] != want[0] || sink.seen[1] != want[1] || sink.seen[2] != want[2] {
-		t.Fatalf("seen = %v, want three pushes scoped to pull-1", sink.seen)
+	timer := time.NewTimer(time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case event := <-sink.events:
+			if event.scope != "pull-1" {
+				t.Fatalf("push scope = %q, want pull-1", event.scope)
+			}
+			if event.status == seam.LocalModelFailed {
+				return
+			}
+		case <-timer.C:
+			t.Fatal("no exact-scope push observed the final failed state")
+		}
 	}
 }

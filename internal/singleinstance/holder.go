@@ -1,8 +1,10 @@
 package singleinstance
 
 import (
+	"errors"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 )
 
 // activationBuffer bounds queued activations. A human clicking toasts cannot
@@ -26,11 +28,18 @@ type Holder struct {
 
 	activations chan string
 
-	closeOnce sync.Once
-	closeErr  error
-	release   func() error
-	stop      chan struct{}
-	stopped   sync.WaitGroup
+	deliveryMu   sync.RWMutex
+	childrenMu   sync.Mutex
+	children     map[string]*Holder
+	closed       atomic.Bool
+	closeOnce    sync.Once
+	closeErr     error
+	stopListener func() error
+	release      func() error
+	prepareRoot  func() error
+	prepareStage func(string) error
+	stop         chan struct{}
+	stopped      sync.WaitGroup
 }
 
 // Role reports the observed standing: primary, secondary, or unsupported.
@@ -78,7 +87,7 @@ func (h *Holder) Receipt() []any {
 		return []any{"module", "singleinstance", "receipt", true, "role", string(RoleUnsupported)}
 	}
 	return []any{"module", "singleinstance", "receipt", true, "role", string(h.role),
-		"root_key", h.names.Key, "mutex", h.names.Mutex, "pipe", h.names.Pipe}
+		"root_key", h.names.Key, "mutex", h.names.Mutex, "pipe", h.names.Pipe, "accepts_window_activation", h.activations != nil}
 }
 
 // Close releases the OS objects and stops the listener. It is idempotent and
@@ -88,11 +97,18 @@ func (h *Holder) Close() error {
 		return nil
 	}
 	h.closeOnce.Do(func() {
+		h.deliveryMu.Lock()
+		h.closed.Store(true)
 		if h.stop != nil {
 			close(h.stop)
 		}
+		h.deliveryMu.Unlock()
+		if h.stopListener != nil {
+			h.closeErr = errors.Join(h.closeErr, h.stopListener())
+		}
+		h.closeErr = errors.Join(h.closeErr, h.closeChildren())
 		if h.release != nil {
-			h.closeErr = h.release()
+			h.closeErr = errors.Join(h.closeErr, h.release())
 		}
 		h.stopped.Wait()
 	})
@@ -102,7 +118,18 @@ func (h *Holder) Close() error {
 // deliver publishes one activation payload. A full buffer is a dropped
 // activation with a named cause, never a blocked listener.
 func (h *Holder) deliver(payload string) bool {
-	if h == nil || h.activations == nil {
+	if h == nil {
+		return false
+	}
+	h.deliveryMu.RLock()
+	defer h.deliveryMu.RUnlock()
+	if h.closed.Load() {
+		return false
+	}
+	if h.activations == nil {
+		h.log.Warn("singleinstance activation refused", "module", "singleinstance", "receipt", true,
+			"root_key", h.names.Key, "cause", "writer_has_no_window",
+			"effect", "launch_not_delivered_stop_the_nonwindow_writer_before_opening_a_window")
 		return false
 	}
 	select {
@@ -114,4 +141,42 @@ func (h *Holder) deliver(payload string) bool {
 			"queue_capacity", activationBuffer)
 		return false
 	}
+}
+
+// OwnsRoot verifies a live primary claim for the resolved directory identity.
+// Adoption uses it before mutation and publication; a closed or secondary
+// holder cannot authorize replacing a profile.
+func (h *Holder) OwnsRoot(root string) bool {
+	if !h.Primary() || h.closed.Load() {
+		return false
+	}
+	resolved, err := ResolveRoot(root)
+	return err == nil && h.names.Key == NamesFor(resolved).Key
+}
+
+// PrepareRoot requalifies the published directory against previous releases'
+// inode-local lock after adoption and before any runtime writer opens it.
+func (h *Holder) PrepareRoot(root string) error {
+	if !h.OwnsRoot(root) {
+		return errors.New("singleinstance: profile ownership is not held")
+	}
+	if h.prepareRoot != nil {
+		return h.prepareRoot()
+	}
+	return nil
+}
+
+// LegacyLockFilename is process-owned coordination, never profile content.
+const LegacyLockFilename = ".gormlin-singleinstance.lock"
+
+// PrepareAdoptionStage holds the future published inode's legacy claim before
+// atomic rename, so an older executable cannot win a publication-to-open gap.
+func (h *Holder) PrepareAdoptionStage(target, stage string) error {
+	if !h.OwnsRoot(target) {
+		return errors.New("singleinstance: adoption target ownership is not held")
+	}
+	if h.prepareStage != nil {
+		return h.prepareStage(stage)
+	}
+	return nil
 }

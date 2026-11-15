@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -27,7 +28,7 @@ const r=await cb(chrome.developerPrivate,'loadUnpacked',{failQuietly:true,popula
 return r||null}`
 
 // InstallExtensionFolder copies the unpacked extension at folder into the data
-// root and loads the copy. A copy Chrome refuses is removed.
+// root and loads the copy. Only a definitely refused copy is removed; uncertain loads retain their resources.
 func (a *Authority) InstallExtensionFolder(ctx context.Context, folder string) (seam.BrowserExtension, error) {
 	a.installs.Lock()
 	defer a.installs.Unlock()
@@ -40,8 +41,12 @@ func (a *Authority) InstallExtensionFolder(ctx context.Context, folder string) (
 	if err != nil {
 		return seam.BrowserExtension{}, err
 	}
-	loaded, err := a.loadCopy(ctx, dest)
+	loaded, safeToRemove, err := a.loadCopy(ctx, dest)
 	if err != nil {
+		if !safeToRemove {
+			a.log.Warn("extension load outcome uncertain", "module", string(seam.ModuleBrowser), "receipt", true, "copy", dest, "effect", "copy_preserved", "error", err)
+			return seam.BrowserExtension{}, fmt.Errorf("Extension installation could not be confirmed; its copy was preserved at %s. Refresh the extensions list before retrying: %w", dest, err)
+		}
 		if rmErr := os.RemoveAll(dest); rmErr != nil {
 			a.log.Warn("extension copy not removed", "effect", "orphan_folder_left_on_disk", "module", string(seam.ModuleBrowser),
 				"copy", dest, "error", rmErr)
@@ -53,35 +58,39 @@ func (a *Authority) InstallExtensionFolder(ctx context.Context, folder string) (
 	return loaded, nil
 }
 
-func (a *Authority) loadCopy(ctx context.Context, dest string) (seam.BrowserExtension, error) {
+// safeToRemove is true only before dispatch or after Chrome explicitly refuses.
+func (a *Authority) loadCopy(ctx context.Context, dest string) (loaded seam.BrowserExtension, safeToRemove bool, err error) {
 	release, err := a.control.ExtensionChooseFolder(ctx, dest)
 	if err != nil {
-		return seam.BrowserExtension{}, err
+		return loaded, true, err
 	}
 	defer release()
-	raw, err := a.control.ExtensionRun(ctx, loadBody)
-	if err != nil {
-		return seam.BrowserExtension{}, err
-	}
-	var answer *struct {
-		Error string `json:"error"`
-	}
-	if err := json.Unmarshal([]byte(raw), &answer); err != nil {
-		return seam.BrowserExtension{}, fmt.Errorf("Chrome's answer to the load could not be read: %w", err)
-	}
-	if answer != nil && answer.Error != "" {
-		return seam.BrowserExtension{}, refused(answer.Error)
-	}
-	entries, err := a.entries(ctx)
-	if err != nil {
-		return seam.BrowserExtension{}, err
-	}
-	for _, e := range entries {
-		if e.path != "" && strings.EqualFold(filepath.Clean(e.path), dest) {
-			return e.ext, nil
+	raw, loadErr := a.control.ExtensionRun(ctx, loadBody)
+	if loadErr == nil {
+		var answer *struct {
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(raw), &answer); err != nil {
+			loadErr = fmt.Errorf("Chrome's answer to the load could not be read: %w", err)
+		} else if answer != nil && answer.Error != "" {
+			return loaded, true, refused(answer.Error)
 		}
 	}
-	return seam.BrowserExtension{}, errors.New("Chrome accepted the extension but does not list it")
+	// A timeout may follow a committed load. Reconcile when the caller is still
+	// live; a missing entry is not proof that an in-flight Chrome load cannot finish.
+	if ctx.Err() != nil {
+		return loaded, false, errors.Join(loadErr, ctx.Err())
+	}
+	entries, listErr := a.entries(ctx)
+	if listErr != nil {
+		return loaded, false, errors.Join(loadErr, listErr)
+	}
+	for _, e := range entries {
+		if e.path != "" && sameExtensionPath(e.path, dest) {
+			return e.ext, false, nil
+		}
+	}
+	return loaded, false, errors.Join(loadErr, errors.New("Chrome does not yet list the extension"))
 }
 
 // copyFolder copies src to <managed>/<slug>-<8 hex> through a temp sibling and
@@ -181,4 +190,14 @@ func slug(name, fallback string) string {
 		return "extension"
 	}
 	return b.String()
+}
+
+// Windows paths are case-insensitive; distinct case-sensitive paths elsewhere
+// must not reconcile to an unrelated installed copy.
+func sameExtensionPath(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }

@@ -47,6 +47,9 @@ func (h *Home) AcquireDispatchSlot(ctx context.Context, operationID, traceID str
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if err := h.validatePreparedStorage(ctx); err != nil {
+		return nil, err
+	}
 	s := schedulerFor(h.manager.root, h.storageID())
 	w := &dispatchWaiter{ready: make(chan struct{}), op: boundedIdentity(operationID), trace: boundedIdentity(traceID), queued: time.Now()}
 	s.mu.Lock()
@@ -75,6 +78,10 @@ func (h *Home) AcquireDispatchSlot(ctx context.Context, operationID, traceID str
 			return nil, w.err
 		}
 		if err := ctx.Err(); err != nil {
+			s.release(h, operationID, traceID, false)
+			return nil, err
+		}
+		if err := h.validatePreparedStorage(ctx); err != nil {
 			s.release(h, operationID, traceID, false)
 			return nil, err
 		}

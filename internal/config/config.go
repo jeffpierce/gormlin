@@ -56,7 +56,8 @@ type Config struct {
 	// root seeds full from PathDefaults.
 	DefaultPermissionTier seam.PermissionTier `json:"DefaultPermissionTier,omitempty"`
 	// ConversationPermissionTiers stores explicit per-conversation choices.
-	ConversationPermissionTiers map[string]seam.PermissionTier `json:"ConversationPermissionTiers,omitempty"`
+	ConversationPermissionTiers  map[string]seam.PermissionTier `json:"ConversationPermissionTiers,omitempty"`
+	StandingAgentPermissionTiers map[string]seam.PermissionTier `json:"StandingAgentPermissionTiers,omitempty"`
 	// Tools carries the tools.* operator overrides.
 	Tools ToolsConfig
 	// Composer is consumed live by the message bar; nil preserves the default
@@ -79,6 +80,9 @@ type Config struct {
 	LoggingFormat               string `json:"LoggingFormat,omitempty"`
 	LoggingFilePath             string `json:"LoggingFilePath,omitempty"`
 	LoggingRetentionBudgetBytes int64  `json:"LoggingRetentionBudgetBytes,omitempty"`
+	DAGReplayTotalBytes         int64  `json:"DAGReplayTotalBytes,omitempty"`
+	DAGReplayMaxRecords         int    `json:"DAGReplayMaxRecords,omitempty"`
+	DAGReplayPerRunBytes        int64  `json:"DAGReplayPerRunBytes,omitempty"`
 	// SessionMode is consumed at shell startup by conversation_surface: auto
 	// resumes the exact standing-route target; manual opens a new root.
 	SessionMode string `json:"SessionMode,omitempty"`
@@ -143,6 +147,9 @@ type Config struct {
 	// internal/config/palace_profiles.go owns the validation and the whole-list
 	// apply.
 	PalaceProfiles []seam.PalaceProfile `json:"PalaceProfiles,omitempty"`
+	// Decode-only permission to retain this exact historically admitted list
+	// for repair. Never serialized; strict explicit replacements clear it.
+	palaceProfilesLegacyDigest string
 	// MCPServers is the ordered external MCP client configuration. Public views
 	// expose literal environment keys only; server settings live in this authority.
 	MCPServers []seam.MCPServerConfig `json:"mcp_servers,omitempty"`
@@ -195,6 +202,9 @@ func Defaults() Config {
 	cfg.BrowserSidebarWidth = defaultBrowserSidebarWidth
 	cfg.LoggingLevel = defaultLoggingLevel
 	cfg.LoggingRetentionBudgetBytes = defaultLoggingRetentionBudgetBytes
+	cfg.DAGReplayTotalBytes = DefaultDAGReplayTotalBytes
+	cfg.DAGReplayMaxRecords = DefaultDAGReplayMaxRecords
+	cfg.DAGReplayPerRunBytes = DefaultDAGReplayPerRunBytes
 	cfg.SessionMode = defaultSessionMode
 	cfg.MaxTokens = defaultMaxTokens
 	cfg.ThinkingLevel = defaultThinkingLevel

@@ -1,12 +1,8 @@
 #ifndef CEF_SHIM_INTERNAL_H
 #define CEF_SHIM_INTERNAL_H
 
-/* Shared internals for the shim .c files. Compiled against the CEF 154 C-API
- * headers (third_party/cef154/include via -I third_party/cef154). libcef.dll is
- * loaded dynamically (LoadLibrary/GetProcAddress) so no import library is
- * needed; everything else goes through function pointers embedded in the CEF
- * structs themselves, as in the trusted-input spike.
- */
+/* Shared native internals use the selected public CEF SDK headers. CEF is
+ * loaded dynamically; calls use resolved exports and the public C-API. */
 
 #if defined(_WIN32) && !defined(__APPLE__)
 #include <windows.h>
@@ -72,6 +68,7 @@ typedef cef_v8_exception_t cef_v8exception_t;
 #include "shim.h"
 #include "shim_slot_state.h"
 #include "shim_context_kind.h"
+#include "shim_lifecycle_internal.h"
 #include "shim_context_menu_internal.h"
 
 /* Implemented in Go (internal/browser/cef/host.go, cef-host task) and linked
@@ -170,6 +167,8 @@ typedef int (*fp_execute_process_t)(const cef_main_args_t*, cef_app_t*, void*);
 typedef int (*fp_initialize_t)(const cef_main_args_t*, const cef_settings_t*,
                                cef_app_t*, void*);
 typedef void (*fp_plain_t)(void);
+typedef int (*fp_command_id_t)(const char*);
+extern fp_command_id_t p_cef_id_for_command_id_name;
 typedef int (*fp_register_scheme_handler_factory_t)(
     const cef_string_t* scheme_name, const cef_string_t* domain_name,
     cef_scheme_handler_factory_t* factory);

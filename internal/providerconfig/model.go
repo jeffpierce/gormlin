@@ -135,12 +135,18 @@ type FallbackStep struct {
 	SpendPolicyID string    `json:"spend_policy_id"`
 }
 
-// DeepCopy returns an independent desired snapshot. Settings and every nested
-// slice are copied so an accepted operation cannot observe later edits.
+// DeepCopy returns an independent desired snapshot. Pointers, settings and every
+// nested slice are copied so an accepted operation cannot observe later edits.
 func (d Desired) DeepCopy() Desired {
 	out := d
 	out.Vendors = append([]Vendor(nil), d.Vendors...)
 	out.Accounts = append([]Account(nil), d.Accounts...)
+	for i := range out.Accounts {
+		if day := d.Accounts[i].PlanCreditBillingDay; day != nil {
+			copiedDay := *day
+			out.Accounts[i].PlanCreditBillingDay = &copiedDay
+		}
+	}
 	out.BillingLanes = append([]BillingLane(nil), d.BillingLanes...)
 	out.Credentials = make([]CredentialReference, len(d.Credentials))
 	for i := range d.Credentials {

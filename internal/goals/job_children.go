@@ -35,6 +35,11 @@ func (s *Store) LinkGoalChildJobToParentOperation(ctx context.Context, parentOpe
 	if parentOperationID == "" || job.JobID == "" || job.JobAttemptID == "" {
 		return seam.GoalExecutionSnapshot{}, false, fmt.Errorf("goals: exact parent operation and command job required")
 	}
+	finish, err := s.beginCommandJobLink(ctx, job)
+	if err != nil {
+		return seam.GoalExecutionSnapshot{}, false, err
+	}
+	defer finish()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	parent, found, added, err := s.linkRecordToParent(parentOperationID,
@@ -52,7 +57,7 @@ func (s *Store) LinkGoalChildJobToParentOperation(ctx context.Context, parentOpe
 // RecordGoalChildJobOutcome records a command job's terminal state on the goal
 // child it is linked to. found is false when no goal awaits this job.
 func (s *Store) RecordGoalChildJobOutcome(ctx context.Context, job seam.JobTarget, state string, observed time.Time) (ChildJobOutcome, bool, error) {
-	if job.JobID == "" || (state != "completed" && state != "failed" && state != "canceled" && state != "interrupted") {
+	if job.JobID == "" || job.JobAttemptID == "" || (state != "completed" && state != "failed" && state != "canceled" && state != "interrupted") {
 		return ChildJobOutcome{}, false, fmt.Errorf("goals: exact command job and terminal state required")
 	}
 	if observed.IsZero() {
@@ -80,11 +85,16 @@ func (s *Store) RecordGoalChildJobOutcome(ctx context.Context, job seam.JobTarge
 		return out, true, nil
 	}
 	c.State, c.ObservedAt = state, observed.UTC()
+	out.Continue, out.Wake = childJobWake(g)
+	wakeState := "not_required"
+	if out.Continue {
+		wakeState = "pending"
+	}
+	c.JobWake = &childJobWakeRecord{GoalRevision: g.revision(), State: wakeState, Reason: out.Wake}
 	if err = s.save(g); err != nil {
 		return out, true, err
 	}
 	out.Recorded = true
-	out.Continue, out.Wake = childJobWake(g)
 	s.logEvent("goal child job terminal recorded", "receipt", true, "goal_id", out.GoalID, "job_id", job.JobID,
 		"job_attempt_id", c.JobAttemptID, "origin", job.JobID, "parent_operation_id", out.ParentOperationID, "state", state,
 		"goal_state", g.body.State, "wake", out.Wake, "outstanding_child_count", outstandingChildCount(g))

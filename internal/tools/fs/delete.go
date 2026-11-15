@@ -28,6 +28,12 @@ func Delete(ctx context.Context, params map[string]any) (tools.ToolResult, error
 		return tools.ToolResult{}, err
 	}
 
+	unlock, err := beginMutation(ctx, "delete")
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	defer unlock()
+
 	slog.DebugContext(ctx, "fs delete starting", "module", fsModule,
 		"action", "delete", "path", path, "recursive", recursive)
 	info, err := os.Stat(path)

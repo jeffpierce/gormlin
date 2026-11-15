@@ -18,7 +18,7 @@ func (r *Router) routeRecoveryInspect(env Envelope, deps Deps, log *slog.Logger)
 		r.replyError(env, seam.CodeRouteUnavailable, "recovery authority is unavailable", log)
 		return
 	}
-	ok, rejection := deps.Lanes.SubmitRecovery(seam.LaneDiagnostic, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRecoveryRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
 		reply, err := authority.InspectRecovery(ctx, request)
 		if err != nil {
 			r.replyError(env, seam.CodeRouteUnavailable, err.Error(), log)
@@ -43,7 +43,7 @@ func (r *Router) routeRecoveryContinue(env Envelope, deps Deps, log *slog.Logger
 		r.replyError(env, seam.CodeRouteUnavailable, "recovery authority is unavailable", log)
 		return
 	}
-	ok, rejection := deps.Lanes.SubmitRecovery(seam.LaneCommand, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRecoveryRequest(seam.LaneCommand, env, func(ctx context.Context) {
 		reply, err := authority.ContinueRecovery(ctx, request)
 		if err != nil {
 			r.replyError(env, seam.CodeUnsafeRetry, err.Error(), log)

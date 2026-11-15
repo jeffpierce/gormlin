@@ -51,29 +51,38 @@ func (a *Authority) ControlLive(ctx context.Context, req seam.LiveControlBegin) 
 	if err != nil || command.State != seam.LiveControlIntentRecorded {
 		return command, err
 	}
-	v, current, handle, err := a.snapshotLiveInvocation(ctx, req.Target.OperationID)
-	if err != nil {
-		return a.finishControl(ctx, command, noEffectControl(command, "owner_unavailable"))
+	var v *liveInvocation
+	var current seam.LiveControlTarget
+	var handle seam.ProviderLiveControl
+	for {
+		v, current, handle, err = a.snapshotLiveInvocation(ctx, req.Target.OperationID)
+		if req.Action != seam.LiveControlStop || !errors.Is(err, errLiveSnapshotChanged) || ctx.Err() != nil {
+			break
+		}
 	}
-	if err := a.attachForegroundWaiters(ctx, req.Actor, req.Target.OperationID, &current); err != nil {
-		return command, err
+	if err != nil {
+		return a.finishControl(ctx, command, failedLiveControl(command, "owner_unavailable", "owner", err))
+	}
+	if req.Action == seam.LiveControlDetach {
+		if err := a.attachForegroundWaiters(ctx, req.Actor, req.Target.OperationID, &current); err != nil {
+			return a.finishControl(ctx, command, failedLiveControl(command, "waiters_unavailable", "waiters", err))
+		}
 	}
 	qualified, err := a.live.store.Qualify(ctx, req.Actor, current)
 	if err != nil {
-		var typed seam.TypedError
-		if !errors.As(err, &typed) {
-			return command, err
-		}
-		return a.finishControl(ctx, command, noEffectControl(command, "source_qualification_refused"))
+		return a.finishControl(ctx, command, failedLiveControl(command, "source_qualification_refused", "qualification", err))
 	}
-	if !sameControlTarget(qualified, req.Target) {
+	if req.Action == seam.LiveControlDetach && !sameControlTarget(qualified, req.Target) {
 		return a.finishControl(ctx, command, noEffectControl(command, "target_changed"))
 	}
 	if req.Action == seam.LiveControlDetach {
 		return a.applyDetach(ctx, req.Actor, v, current, command, req.Waiter)
 	}
+	if !seam.SameLiveStopOwner(qualified, req.Target) {
+		return a.finishControl(ctx, command, noEffectControl(command, "target_changed"))
+	}
 	a.mu.Lock()
-	stale := !v.currentLocked() || a.closing || v.op.cancelRequested || v.target.ControlGeneration != current.ControlGeneration
+	stale := !v.currentLocked() || a.closing || v.op.cancelRequested
 	// Stop remains independently admissible while Detach is doing status/DB I/O.
 	// The Jobs writer arbitrates cancellation versus transfer.
 	busy := v.stopCommand != ""
@@ -97,7 +106,7 @@ func (a *Authority) ControlLive(ctx context.Context, req seam.LiveControlBegin) 
 		}
 		a.mu.Unlock()
 	}()
-	result := a.applyLiveControl(ctx, v, handle, command)
+	result := a.applyLiveControl(ctx, v, handle, command, current)
 	settled, finishErr := a.finishControl(ctx, command, result)
 	if result.LocalCancellationRequested && !result.TerminalObserved {
 		settlementTransferred = true
@@ -134,6 +143,9 @@ func (a *Authority) finishControl(ctx context.Context, command seam.LiveControlC
 		return command, err
 	}
 	command.Result, command.State, command.UpdatedAt = &result, result.State, result.FinishedAt
+	if result.Failure != nil {
+		a.logWith(command.Target.OperationID, command.Target.TraceID).Warn("live control failure observed", "receipt", true, "control_command_id", command.CommandID, "source", result.Failure.Source, "cause_type", result.Failure.Code, "cause", result.Failure.Message)
+	}
 	a.logWith(command.Target.OperationID, command.Target.TraceID).Info("live control settled", "receipt", true, "control_command_id", command.CommandID, "registration_id", command.Target.RegistrationID, "action", command.Action, "state", result.State, "local_cancel_requested", result.LocalCancellationRequested, "issued", result.Issued, "acknowledged", result.Acknowledged, "terminal_observed", result.TerminalObserved, "reason", result.Reason)
 	return command, nil
 }

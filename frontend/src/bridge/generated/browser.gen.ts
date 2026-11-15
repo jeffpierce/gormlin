@@ -49,9 +49,19 @@ export interface BrowserBookmark {
   readonly created_at: string;
 }
 
-export type BrowserControlAction = 'navigate' | 'home' | 'back' | 'forward' | 'reload' | 'stop' | 'state' | 'new_tab' | 'new_secure_tab' | 'close_tab' | 'switch_tab' | 'reopen_closed_tab' | 'set_tab_pinned' | 'move_tab' | 'bookmark_add' | 'record_answer_ref' | 'close_answer_ref' | 'retry_history' | 'save_answer_palace' | 'answer_palace_state' | 'prepare_answer_prime' | 'answer_prime_state' | 'reload_hard' | 'close_other_tabs' | 'find' | 'stop_find' | 'download_open' | 'download_show' | 'download_cancel' | 'download_clear' | 'download_pause' | 'download_resume' | 'page_zoom_in' | 'page_zoom_out' | 'page_zoom_reset' | 'bookmark_remove' | 'history_remove' | 'history_clear' | 'page_permission_allow_once' | 'page_permission_always' | 'page_permission_block' | 'page_permission_dismiss' | 'page_permission_forget' | 'open_location_settings' | 'js_dialog_accept' | 'js_dialog_dismiss' | 'take_wheel' | 'resume_agent' | 'allow_agent' | 'stop_agent';
+export interface BrowserCloseStatus {
+  readonly attempt: string;
+  readonly phase: string;
+  readonly message?: string;
+  readonly retryable: boolean;
+}
+
+export type BrowserControlAction = 'retry_session_save' | 'retry_secure_cookie_save' | 'retry_close' | 'navigate' | 'home' | 'back' | 'forward' | 'reload' | 'stop' | 'state' | 'new_tab' | 'new_secure_tab' | 'close_tab' | 'switch_tab' | 'reopen_closed_tab' | 'set_tab_pinned' | 'move_tab' | 'bookmark_add' | 'record_answer_ref' | 'close_answer_ref' | 'retry_history' | 'save_answer_palace' | 'answer_palace_state' | 'prepare_answer_prime' | 'answer_prime_state' | 'reload_hard' | 'close_other_tabs' | 'find' | 'stop_find' | 'download_open' | 'download_show' | 'download_cancel' | 'download_clear' | 'download_pause' | 'download_resume' | 'page_zoom_in' | 'page_zoom_out' | 'page_zoom_reset' | 'bookmark_remove' | 'history_remove' | 'history_clear' | 'page_permission_allow_once' | 'page_permission_always' | 'page_permission_block' | 'page_permission_dismiss' | 'page_permission_reconcile' | 'page_permission_forget' | 'open_location_settings' | 'js_dialog_accept' | 'js_dialog_dismiss' | 'take_wheel' | 'resume_agent' | 'allow_agent' | 'stop_agent';
 
 export interface BrowserControlEvent {
+  readonly request_revision?: number;
+  readonly session_save_revision?: number;
+  readonly secure_session_generation?: string;
   readonly action: BrowserControlAction;
   readonly url?: string;
   readonly tab_id?: string;
@@ -78,6 +88,9 @@ export interface BrowserControlEvent {
 export type BrowserControlOutcome = 'issued' | 'accepted' | 'effect_interrupted' | 'rejected' | 'observed';
 
 export interface BrowserControlResult {
+  readonly session_save?: BrowserSessionSaveStatus;
+  readonly close?: BrowserCloseStatus;
+  readonly close_revision: number;
   readonly input_owner: BrowserOwnership;
   readonly action: BrowserControlAction;
   readonly observation: BrowserObservation;
@@ -174,6 +187,8 @@ export interface BrowserKeyboardShortcut {
   readonly error_code?: string;
 }
 
+export type BrowserLatchDurability = 'unknown' | 'saved' | 'pending' | 'failed';
+
 export interface BrowserNavigationReceipt {
   readonly operation_id: string;
   readonly parent_operation_id?: string;
@@ -219,6 +234,8 @@ export interface BrowserOwnership {
   readonly revision: number;
   readonly state: BrowserOwnerState;
   readonly auto_acquire: boolean;
+  readonly latch_durability: BrowserLatchDurability;
+  readonly latch_durability_revision: number;
   readonly owner: BrowserActor | null;
   readonly previous_owner: BrowserActor | null;
   readonly resumable: boolean;
@@ -236,6 +253,11 @@ export interface BrowserPageActivatedEvent {
 export type BrowserPageActivation = 'pointer_down' | 'focus';
 
 export interface BrowserPagePermission {
+  readonly callback_state?: string;
+  readonly recovery_state?: string;
+  readonly recovery_detail?: string;
+  readonly scope: BrowserPagePermissionScope;
+  readonly content_revision: number;
   readonly id: string;
   readonly tab_id: string;
   readonly origin: string;
@@ -246,6 +268,8 @@ export interface BrowserPagePermission {
   readonly system_location?: BrowserSystemLocation;
   readonly system_location_settings?: boolean;
 }
+
+export type BrowserPagePermissionScope = 'ordinary_site' | 'secure_session';
 
 export interface BrowserPopup {
   readonly id: number;
@@ -261,13 +285,33 @@ export interface BrowserSecureNotice {
   readonly tab_id?: string;
 }
 
+export interface BrowserSecureSaveStatus {
+  readonly state: string;
+  readonly generation: string;
+  readonly saved_at?: string;
+  readonly error_code?: string;
+  readonly message?: string;
+  readonly newest_unsaved: boolean;
+  readonly retryable: boolean;
+}
+
 export interface BrowserSecureStatus {
+  readonly save?: BrowserSecureSaveStatus;
   readonly reach: string;
   readonly reach_cause?: string;
   readonly reach_label: string;
   readonly cookies: string;
   readonly cookies_label?: string;
   readonly notice?: BrowserSecureNotice;
+}
+
+export interface BrowserSessionSaveStatus {
+  readonly state: string;
+  readonly latest_revision: number;
+  readonly persisted_revision: number;
+  readonly error_code?: string;
+  readonly message?: string;
+  readonly retryable: boolean;
 }
 
 export interface BrowserSourceProgress {
@@ -282,6 +326,9 @@ export interface BrowserSourceProgress {
 }
 
 export interface BrowserStateEvent {
+  readonly session_save?: BrowserSessionSaveStatus;
+  readonly close?: BrowserCloseStatus;
+  readonly close_revision: number;
   readonly input_owner: BrowserOwnership;
   readonly attached: boolean;
   readonly target_id: string;

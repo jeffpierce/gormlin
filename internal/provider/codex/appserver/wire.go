@@ -108,11 +108,12 @@ type errorResponse struct {
 }
 
 type envelope struct {
-	ID     json.RawMessage `json:"id"`
-	Method string          `json:"method"`
-	Result json.RawMessage `json:"result"`
-	Params json.RawMessage `json:"params"`
-	Error  *rpcError       `json:"error"`
+	ID           json.RawMessage `json:"id"`
+	Method       string          `json:"method"`
+	Result       json.RawMessage `json:"result"`
+	Params       json.RawMessage `json:"params"`
+	Error        *rpcError       `json:"error"`
+	invalidReply bool
 }
 
 func (e envelope) isRequest() bool      { return len(e.ID) > 0 && e.Method != "" }
@@ -161,12 +162,7 @@ func (c *Conn) answer(env envelope) {
 	}()
 	if env.Method == ReqChatgptTokensRefresh {
 		if gate := c.authGate.Load(); gate != nil {
-			result, err := gate.answerTokenRefresh(env.Params)
-			if err != nil {
-				_ = c.write(errorResponse{ID: env.ID, Error: rpcError{Code: codeInternalError, Message: "captured token refresh unavailable"}})
-				return
-			}
-			_ = c.write(response{ID: env.ID, Result: result})
+			c.deferTokenRefresh(gate, env)
 			return
 		}
 	}

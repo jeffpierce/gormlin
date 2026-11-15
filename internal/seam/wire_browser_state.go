@@ -57,12 +57,19 @@ type BrowserFind struct {
 // operator, anchored to its tab. Origin is scheme://host[:port]; Permissions
 // are the stable names also used by stored rules.
 type BrowserPagePermission struct {
-	ID          string   `json:"id"`
-	TabID       string   `json:"tab_id"`
-	Origin      string   `json:"origin"`
-	Permissions []string `json:"permissions"`
-	Media       bool     `json:"media"`
-	Popup       bool     `json:"popup"`
+	// Callback ownership and settings recovery are separate observations. In
+	// particular, unknown/consumed never authorize replaying the old answer.
+	CallbackState   string                     `json:"callback_state,omitempty"`
+	RecoveryState   string                     `json:"recovery_state,omitempty"`
+	RecoveryDetail  string                     `json:"recovery_detail,omitempty"`
+	Scope           BrowserPagePermissionScope `json:"scope"`
+	ContentRevision uint64                     `json:"content_revision"`
+	ID              string                     `json:"id"`
+	TabID           string                     `json:"tab_id"`
+	Origin          string                     `json:"origin"`
+	Permissions     []string                   `json:"permissions"`
+	Media           bool                       `json:"media"`
+	Popup           bool                       `json:"popup"`
 	// App is set when the page asks to open another application: its name as
 	// the operating system reports it. Permissions then holds one open_app_
 	// name for the link's scheme.
@@ -136,6 +143,9 @@ type BrowserKeyboardShortcut struct {
 // BrowserStateEvent is gormlin.browser.state.v1: the whole browser state the
 // host posts after every change. Error and Reason are absent when empty.
 type BrowserStateEvent struct {
+	SessionSave      *BrowserSessionSaveStatus `json:"session_save,omitempty"`
+	Close            *BrowserCloseStatus       `json:"close,omitempty"`
+	CloseRevision    uint64                    `json:"close_revision"`
 	InputOwner       BrowserOwnership          `json:"input_owner"`
 	Attached         bool                      `json:"attached"`
 	TargetID         string                    `json:"target_id"`

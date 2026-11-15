@@ -33,7 +33,6 @@ type hostMCPServer struct {
 	epoch          uint64
 	requests       map[[32]byte]*hostMCPReceipt
 	log            *slog.Logger
-	slots          chan struct{}
 	closeOnce      sync.Once
 	closed         bool
 	closeErr       error
@@ -62,8 +61,8 @@ func startHostMCPServer(control *seam.HostToolControl, host *hostDispatch, log *
 	}
 	path := "/" + base64.RawURLEncoding.EncodeToString(token)
 	endpoint := &hostMCPServer{listener: listener, path: path, host: host, log: log,
-		definitions: append([]seam.ToolDefinition(nil), control.Definitions...), slots: make(chan struct{}, maxHostInFlight),
-		epoch: 1, requests: make(map[[32]byte]*hostMCPReceipt)}
+		definitions: append([]seam.ToolDefinition(nil), control.Definitions...),
+		epoch:       1, requests: make(map[[32]byte]*hostMCPReceipt)}
 	endpoint.unregisterPort = egress.RegisterListener(listener.Addr()) // Gormlin's own port: agent egress never reaches it
 	endpoint.url = fmt.Sprintf("http://127.0.0.1:%d%s", listener.Addr().(*net.TCPAddr).Port, path)
 	endpoint.server = &http.Server{Handler: endpoint, ReadHeaderTimeout: 3 * time.Second, MaxHeaderBytes: 16 << 10}

@@ -143,7 +143,7 @@ func TestWorktreeConflictIsTypedAndNothingMerges(t *testing.T) {
 	f.git(f.repo, "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "base moves")
 	moved := f.git(f.repo, "rev-parse", "HEAD")
 	_, state, proposalState, cause := f.land(p)
-	if state != "failed" || proposalState != "conflict" || !strings.Contains(cause, string(gitworktree.ConflictCode)) || !strings.Contains(cause, "shared.txt") {
+	if state != "failed" || proposalState != "failed" || !strings.Contains(cause, string(gitworktree.ConflictCode)) || !strings.Contains(cause, "shared.txt") {
 		t.Fatalf("conflict outcome state=%s proposal=%s cause=%q", state, proposalState, cause)
 	}
 	if got := f.git(f.repo, "rev-parse", "HEAD"); got != moved {
@@ -183,7 +183,7 @@ func TestWorktreeCommittedWorkReviewLand(t *testing.T) {
 	if err != nil {
 		t.Fatalf("task-branch landing: %v", err)
 	}
-	if observed, err := ObserveLanding(f.ctx, p, receipt); err != nil || observed.State != "landed" {
+	if observed, err := ObserveLanding(f.ctx, p, receipt); err != nil || observed.State != "merge_available" {
 		t.Fatalf("landing observation %+v err=%v", observed, err)
 	}
 	state, proposalState, cause := settleWorktree(f.ctx, slog.Default(), p, &receipt)

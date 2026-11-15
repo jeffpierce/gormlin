@@ -89,7 +89,7 @@ func (s *Store) EmbedMemory(ctx context.Context, in seam.PalaceEmbedRequest) (se
 	candidate.EmbeddingReceipts[receiptKeyFor(receipt.Writer, in.CommandID)] = receipt
 	s.engines[in.Database] = candidate
 	if err := s.saveSnapshotLocked(in.Database); err != nil {
-		s.engines[in.Database] = engine
+		delete(s.engines, in.Database)
 		s.semanticDiagnostic("error", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", receipt.SourceUpdatedAt, "config_revision", profile.ConfigRevision, "model", profile.Model, "model_digest", profile.ModelDigest, "input_sha256", receipt.InputSHA256, "input_bytes", receipt.InputBytes, "saved_at", receipt.SavedAt, "outcome", "failed", "cause", "snapshot_save_failed")
 		return seam.PalaceEmbedReceipt{}, semanticError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst, "The embedding could not be persisted.", "snapshot_save_failed")
 	}

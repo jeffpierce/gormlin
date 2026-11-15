@@ -64,6 +64,17 @@ func TestBootKeepsPausedGoalAndInterruptsActiveGoal(t *testing.T) {
 	}
 	check(paused.GoalID, seam.GoalPaused, "")
 	check(active.GoalID, seam.GoalBlocked, InterruptedBlockerKind)
+	interrupted, err := store.loadShared(active.GoalID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if interrupted.revision() != active.Revision+1 || interrupted.body.Specs[active.Revision-1].State != seam.GoalActive || interrupted.body.Specs[active.Revision].State != seam.GoalBlocked {
+		t.Fatalf("interruption did not preserve active revision and append blocked revision: %+v", interrupted.body.Specs)
+	}
+	receipt := interrupted.body.Receipts[len(interrupted.body.Receipts)-1]
+	if receipt.Actor != seam.GoalActorSystem || receipt.Revision != active.Revision+1 || receipt.CreatedAt != interrupted.body.Specs[active.Revision].CreatedAt {
+		t.Fatalf("interruption receipt does not identify blocked revision: %+v", receipt)
+	}
 	if _, err := store.ApplyGoal(ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "k4", Action: seam.GoalResume,
 		GoalID: active.GoalID, GoalRevision: active.Revision}, operator); err != nil {
 		t.Fatalf("resume interrupted goal: %v", err)

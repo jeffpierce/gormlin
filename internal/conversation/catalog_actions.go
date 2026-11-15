@@ -14,6 +14,8 @@ type catalogMutation func(context.Context, *seam.ConversationMutation) error
 // catalogAction runs one conversation action. Actions are serialized so the
 // route/attachment/presentation reads inside apply see no interleaved writer.
 func (s *Store) catalogAction(ctx context.Context, action string, owner seam.CatalogActionOwner, request any, apply catalogMutation) (result seam.ConversationMutation, err error) {
+	ctx, flushNotifications := stateNotificationScope(ctx)
+	defer flushNotifications()
 	defer func() {
 		if err == nil || errors.Is(err, errAgentConfigChangedDuringCreate) {
 			return

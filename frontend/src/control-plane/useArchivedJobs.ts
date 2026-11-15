@@ -1,6 +1,6 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ArchivedJobList } from '../bridge/generated/jobFiles.gen';
+import type { ArchivedJob, ArchivedJobPage } from '../bridge/generated/jobFiles.gen';
 
 const messageOf = (cause: unknown, fallback: string): string =>
   typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string' && cause.message ? cause.message : fallback;
@@ -8,40 +8,77 @@ const messageOf = (cause: unknown, fallback: string): string =>
 /** The Archived view. It reads the archive when opened and after its own actions, never on a timer. */
 export function useArchivedJobs(client: HostClient, onRestored: () => void) {
   const [open, setOpen] = useState(false);
-  const [page, setPage] = useState<ArchivedJobList | undefined>();
+  const [page, setPage] = useState<ArchivedJobPage | undefined>();
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const [failedActions, setFailedActions] = useState<Readonly<Record<string, 'Unarchive' | 'Delete'>>>({});
   const [rowErrors, setRowErrors] = useState<Readonly<Record<string, string>>>({});
+  const [review, setReview] = useState<ArchivedJob>();
+  const [reviewError, setReviewError] = useState('');
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const reviewSequence = useRef(0);
+  const listSequence = useRef(0);
+  useLayoutEffect(() => { reviewSequence.current += 1; listSequence.current += 1; setPage(undefined); setError(''); setLoading(false); setLoadingMore(false); setReview(undefined); setReviewError(''); setReviewLoading(false); return () => { reviewSequence.current += 1; listSequence.current += 1; }; }, [client]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try { setPage(await client.jobsArchived()); setError(''); }
-    catch (cause) { setError(`The archive could not be read: ${messageOf(cause, 'the host gave no reason')}`); }
-    finally { setLoading(false); }
+  const reviewChild = useCallback(async (id: string) => {
+    const sequence = ++reviewSequence.current;
+    setReview(undefined); setReviewError(''); setReviewLoading(true);
+    try {
+      const reply = await client.jobsArchivedChildReview(id);
+      if (sequence === reviewSequence.current) setReview(reply.job);
+    } catch (cause) {
+      if (sequence === reviewSequence.current) setReviewError(messageOf(cause, 'The archived child could not be reviewed.'));
+    } finally { if (sequence === reviewSequence.current) setReviewLoading(false); }
   }, [client]);
 
+  const load = useCallback(async () => {
+    const sequence = ++listSequence.current; setLoading(true); setLoadingMore(false);
+    try { const next = await client.jobsArchivedPage(); if (sequence === listSequence.current) { setPage(next); setError(''); } }
+    catch (cause) { if (sequence === listSequence.current) setError(`The archive could not be read: ${messageOf(cause, 'the host gave no reason')}`); }
+    finally { if (sequence === listSequence.current) setLoading(false); }
+  }, [client]);
+
+  const loadMore = useCallback(async () => {
+    if (!page?.has_more || !page.next_cursor || loading || loadingMore) return;
+    const sequence = ++listSequence.current; setLoadingMore(true);
+    try {
+      const next = await client.jobsArchivedPage(page.next_cursor);
+      if (sequence === listSequence.current) {
+        const ids = new Set(page.jobs.map((job) => job.id));
+        if (next.total !== page.total || next.total_exact !== page.total_exact || next.jobs.some((job) => { if (ids.has(job.id)) return true; ids.add(job.id); return false; })) throw new Error('The archive changed or repeated a job. Refresh the archive.');
+        setPage({ ...next, jobs: [...page.jobs, ...next.jobs] }); setError('');
+      }
+    } catch (cause) { if (sequence === listSequence.current) setError(`More archived jobs could not be read: ${messageOf(cause, 'the host gave no reason')}`); }
+    finally { if (sequence === listSequence.current) setLoadingMore(false); }
+  }, [client, page, loading, loadingMore]);
+
   const toggle = useCallback(() => {
-    if (open) { setOpen(false); return; }
+    if (open) { reviewSequence.current += 1; listSequence.current += 1; setLoading(false); setLoadingMore(false); setReview(undefined); setReviewError(''); setReviewLoading(false); setOpen(false); return; }
     setOpen(true); void load();
   }, [open, load]);
 
   /** Called after a Recent-row action moved a job into (or out of) the archive. */
-  const changed = useCallback(() => { if (open) void load(); }, [open, load]);
+  const changed = useCallback(() => { reviewSequence.current += 1; setReview(undefined); setReviewError(''); setReviewLoading(false); if (open) void load(); }, [open, load]);
 
   const act = useCallback(async (id: string, verb: 'Unarchive' | 'Delete') => {
+    reviewSequence.current += 1; setReview(undefined); setReviewError(''); setReviewLoading(false);
     setBusy((current) => new Set(current).add(id));
     setRowErrors((current) => { const next = { ...current }; delete next[id]; return next; });
     try {
       if (verb === 'Unarchive') await client.jobsUnarchive(id); else await client.jobsDelete(id);
-      await load(); onRestored();
+      setFailedActions((current) => { const next = { ...current }; delete next[id]; return next; });
     } catch (cause) {
+      setFailedActions((current) => ({ ...current, [id]: verb }));
       setRowErrors((current) => ({ ...current, [id]: `${verb} failed: ${messageOf(cause, 'the host gave no reason')}` }));
     } finally {
+      await load(); onRestored();
       setBusy((current) => { const next = new Set(current); next.delete(id); return next; });
     }
   }, [client, load, onRestored]);
 
-  return { open, page, loading, error, busy, rowErrors, toggle, changed,
+  return { open, page, loading, loadingMore, error, busy, rowErrors, toggle, changed, load, loadMore, review, reviewError, reviewLoading, reviewChild,
+    retry: (id: string) => { const verb = failedActions[id]; if (verb) void act(id, verb); },
     unarchive: (id: string) => act(id, 'Unarchive'), remove: (id: string) => act(id, 'Delete') };
 }

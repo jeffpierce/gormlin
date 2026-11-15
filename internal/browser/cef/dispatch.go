@@ -10,9 +10,6 @@ import (
 	"time"
 )
 
-// DispatchError distinguishes refusal before the callback from an interrupted effect
-// after it started. Cause preserves errors.Is compatibility with context and
-// the pre-existing ErrHostBusy/ErrHostClosed sentinels.
 type DispatchError struct {
 	Code          string
 	EffectStarted bool
@@ -43,37 +40,40 @@ const (
 )
 
 type doRequest struct {
-	id             uint64
-	ctx            context.Context
-	fn             func() error
-	duringShutdown bool
-	contentCommand bool
-	reply          chan error
-	state          atomic.Uint32
-	queuedAt       time.Time
+	id                             uint64
+	ctx                            context.Context
+	fn                             func() error
+	guard                          func() error
+	duringShutdown, contentCommand bool
+	reply                          chan error // compatibility projection; ticket is the retained authority
+	state                          atomic.Uint32
+	queuedAt                       time.Time
+	ticket                         *DispatchTicket
+	cancelWatch                    atomic.Pointer[dispatchCancelStop]
+	bodyDone                       func()
+}
+type dispatchCancelStop struct{ stop func() bool }
+
+func (r *doRequest) finishBody() {
+	if r.bodyDone != nil {
+		r.bodyDone()
+	}
 }
 
-// Do preserves the original synchronous API; context-aware callers use
-// DoContext to distinguish queued cancellation from an already-started effect.
-func (h *Host) Do(fn func() error) error { return h.DoContext(context.Background(), fn) }
+func (r *doRequest) stopCancellation() {
+	if stop := r.cancelWatch.Swap(nil); stop != nil {
+		stop.stop()
+	}
+}
 
+func (h *Host) Do(fn func() error) error { return h.DoContext(context.Background(), fn) }
 func (h *Host) DoContext(ctx context.Context, fn func() error) error {
 	return h.doContext(ctx, fn, false, false)
 }
-
-// DoContentContext marks work that mutates or injects input into browser
-// content. Linux can refuse this work while a native shell close is pending,
-// without blocking the shell channel, state reads, or close acknowledgements.
 func (h *Host) DoContentContext(ctx context.Context, fn func() error) error {
 	return h.doContext(ctx, fn, false, true)
 }
-
-func (h *Host) DoContent(fn func() error) error {
-	return h.DoContentContext(context.Background(), fn)
-}
-
-// DoHandleMutationContext keeps shell/content handles on the normal dispatch
-// path, then checks the live native context on the CEF thread before effects.
+func (h *Host) DoContent(fn func() error) error { return h.DoContentContext(context.Background(), fn) }
 func (h *Host) DoHandleMutationContext(ctx context.Context, handle Handle, fn func() error) error {
 	if fn == nil {
 		return h.DoContext(ctx, nil)
@@ -85,13 +85,9 @@ func (h *Host) DoHandleMutationContext(ctx context.Context, handle Handle, fn fu
 		return fn()
 	})
 }
-
 func (h *Host) DoHandleMutation(handle Handle, fn func() error) error {
 	return h.DoHandleMutationContext(context.Background(), handle, fn)
 }
-
-// doDuringShutdown admits only lifecycle drain work after Linux has closed
-// ordinary command admission. Other platforms preserve their existing path.
 func (h *Host) doDuringShutdown(ctx context.Context, fn func() error) error {
 	return h.doContext(ctx, fn, true, false)
 }
@@ -100,44 +96,69 @@ func (h *Host) doContext(ctx context.Context, fn func() error, duringShutdown, c
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	admission := DispatchOrdinary
+	if contentCommand {
+		admission = DispatchContent
+	}
+	if duringShutdown {
+		admission = DispatchLifecycle
+	}
+	ticket := h.enqueueDispatch(ctx, admission, nil, fn)
+	_, err := ticket.Wait(ctx)
+	if err != nil && ctx.Err() != nil && ticket.request != nil {
+		return h.interruptRequest(ticket.request, ctx.Err())
+	}
+	return err
+}
+
+func (h *Host) enqueueDispatch(ctx context.Context, admission DispatchAdmission, guard func() error, fn func() error) *DispatchTicket {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	t := &DispatchTicket{host: h}
+	refuse := func(err error) *DispatchTicket { t.settle(err, false); return t }
 	if err := ctx.Err(); err != nil {
-		return beforeStartError(err)
+		return refuse(beforeStartError(err))
 	}
 	if h == nil || fn == nil {
-		return &DispatchError{Code: "host_unavailable", Cause: ErrHostClosed}
+		return refuse(beforeStartError(ErrHostClosed))
 	}
-	r := &doRequest{id: h.dispatchSequence.Add(1), ctx: ctx, fn: fn, duringShutdown: duringShutdown, contentCommand: contentCommand, reply: make(chan error, 1), queuedAt: time.Now()}
+	// Enqueue can race a fast native completion. Its own logging/cancel-watch
+	// publication is a separate body from the admitted request's completion.
+	enqueueDone := h.life.dispatchBodies.retain()
+	defer enqueueDone()
+	r := &doRequest{id: h.dispatchSequence.Add(1), ctx: ctx, fn: fn, guard: guard,
+		duringShutdown: admission == DispatchLifecycle, contentCommand: admission == DispatchContent,
+		reply: make(chan error, 1), queuedAt: time.Now(), ticket: t}
+	t.request = r
+	t.result.update(func(o *DispatchObservation) { o.ID = r.id })
 	h.dispatchMu.Lock()
-	if err := h.dispatchAdmissionErrorLocked(duringShutdown, contentCommand); err != nil {
+	if err := h.dispatchAdmissionErrorLocked(r.duringShutdown, r.contentCommand); err != nil {
 		h.dispatchMu.Unlock()
-		h.log.Info("cef.dispatch.refused", "module", moduleBrowser,
-			"dispatch_id", r.id, "outcome", "shutting_down",
-			"effect_started", false)
-		return &DispatchError{Code: "shutting_down", Cause: err}
+		return refuse(&DispatchError{Code: "shutting_down", Cause: err})
 	}
 	if h.dispatchClosedLocked() {
 		h.dispatchMu.Unlock()
-		return &DispatchError{Code: "host_unavailable", Cause: ErrHostClosed}
+		return refuse(beforeStartError(ErrHostClosed))
 	}
+	r.bodyDone = h.life.dispatchBodies.retain()
 	select {
 	case h.cmdCh <- r:
 		h.dispatchMu.Unlock()
-		h.log.Debug("cef.dispatch.queued", "module", dispatchModule(r.ctx), "dispatch_id", r.id, "depth", len(h.cmdCh), "capacity", cap(h.cmdCh))
 	default:
 		h.dispatchMu.Unlock()
-		h.log.Warn("cef.host.queue_full", "effect", "request_rejected_host_busy", "module", moduleBrowser, "dispatch_id", r.id, "depth", len(h.cmdCh), "cap", cap(h.cmdCh))
-		return &DispatchError{Code: "queue_full", Cause: ErrHostBusy}
+		r.finishBody()
+		return refuse(&DispatchError{Code: "queue_full", Cause: ErrHostBusy})
 	}
-	select {
-	case err := <-r.reply:
-		return err
-	case <-ctx.Done():
-		return h.interruptRequest(r, ctx.Err())
-	case <-h.stopCh:
-		return h.interruptRequest(r, ErrHostClosed)
-	case <-h.doneCh:
-		return h.interruptRequest(r, ErrHostClosed)
+	// Cancellation owns only a queued-to-cancelled transition, never native work.
+	// No cancellation goroutine owns a native resource or a cleanup lifetime.
+	stop := &dispatchCancelStop{context.AfterFunc(ctx, func() { h.cancelQueued(r, ctx.Err()) })}
+	r.cancelWatch.Store(stop)
+	if r.state.Load() >= dispatchCancelled {
+		r.stopCancellation()
 	}
+	h.log.Debug("cef.dispatch.queued", "module", dispatchModule(ctx), "dispatch_id", r.id, "depth", len(h.cmdCh), "capacity", cap(h.cmdCh))
+	return t
 }
 
 func beforeStartError(cause error) *DispatchError {
@@ -152,31 +173,14 @@ func beforeStartError(cause error) *DispatchError {
 }
 
 func (h *Host) interruptRequest(r *doRequest, cause error) error {
-	// A ready native reply is better evidence than a simultaneous cancellation.
-	select {
-	case err := <-r.reply:
-		return err
-	default:
+	h.cancelQueued(r, cause)
+	if r.ticket != nil {
+		o, _ := r.ticket.Observe()
+		if o.Settled {
+			return o.Error
+		}
 	}
-	if r.state.CompareAndSwap(dispatchQueued, dispatchCancelled) {
-		err := beforeStartError(cause)
-		r.reply <- err
-		h.log.Info("cef.dispatch.cancelled", "module", moduleBrowser, "dispatch_id", r.id, "outcome", err.Code, "effect_started", false, "queue_wait_ms", time.Since(r.queuedAt).Milliseconds(), "depth", len(h.cmdCh))
-		return err
-	}
-	select {
-	case err := <-r.reply:
-		return err
-	default:
-	}
-	if r.state.Load() == dispatchCancelled {
-		// The executor/close path already won cancellation and is publishing
-		// its buffered reply; no native work can be running for this request.
-		return <-r.reply
-	}
-	err := &DispatchError{Code: "effect_interrupted", EffectStarted: true, Cause: cause}
-	h.log.Info("cef.dispatch.cancelled", "module", moduleBrowser, "receipt", true, "cause", cause.Error(), "dispatch_id", r.id, "outcome", err.Code, "effect_started", true, "elapsed_ms", time.Since(r.queuedAt).Milliseconds(), "depth", len(h.cmdCh))
-	return err
+	return &DispatchError{Code: "effect_interrupted", EffectStarted: true, Cause: cause}
 }
 
 func (h *Host) executeRequest(r *doRequest) {
@@ -204,21 +208,28 @@ func (h *Host) executeRequest(r *doRequest) {
 		return
 	}
 	h.dispatchMu.Unlock()
-	// Check at execution as well as admission. If cancellation races this
-	// boundary after the claim, the caller may honestly report the interrupted effect.
+	if r.ticket != nil {
+		r.ticket.result.update(func(o *DispatchObservation) { o.ExecutionClaimed = true })
+	}
 	if err := r.ctx.Err(); err != nil {
 		h.completeRequest(r, beforeStartError(err), false)
 		return
 	}
-	select {
-	case <-h.stopCh:
-		h.completeRequest(r, beforeStartError(ErrHostClosed), false)
-		return
-	default:
+	if r.guard != nil {
+		if err := invokeDispatch(r.guard); err != nil {
+			h.completeRequest(r, err, false)
+			return
+		}
 	}
-	h.log.Debug("cef.dispatch.started", "module", dispatchModule(r.ctx), "dispatch_id", r.id, "queue_wait_ms", time.Since(r.queuedAt).Milliseconds(), "depth", len(h.cmdCh))
-	err := invokeDispatch(r.fn)
-	h.completeRequest(r, err, true)
+	if err := r.ctx.Err(); err != nil {
+		h.completeRequest(r, beforeStartError(err), false)
+		return
+	}
+	if r.ticket != nil {
+		r.ticket.result.update(func(o *DispatchObservation) { o.EffectStarted = true })
+	}
+	h.log.Debug("cef.dispatch.started", "module", dispatchModule(r.ctx), "dispatch_id", r.id, "queue_wait_ms", time.Since(r.queuedAt).Milliseconds())
+	h.completeRequest(r, invokeDispatch(r.fn), true)
 }
 
 func invokeDispatch(fn func() error) (err error) {
@@ -235,16 +246,21 @@ func invokeDispatch(fn func() error) (err error) {
 }
 
 func (h *Host) completeRequest(r *doRequest, err error, started bool) {
-	r.reply <- err
+	defer r.finishBody()
 	r.state.Store(dispatchCompleted)
+	r.stopCancellation()
+	if r.ticket != nil {
+		r.ticket.settle(err, started)
+	}
+	if r.reply != nil {
+		select {
+		case r.reply <- err:
+		default:
+		}
+	}
 	outcome := "completed"
 	if err != nil {
 		outcome = "failed"
 	}
-	var dispatchErr *DispatchError
-	if errors.As(err, &dispatchErr) {
-		outcome = dispatchErr.Code
-		started = dispatchErr.EffectStarted
-	}
-	h.log.Info("cef.dispatch.settled", "module", dispatchModule(r.ctx), "dispatch_id", r.id, "outcome", outcome, "effect_started", started, "elapsed_ms", time.Since(r.queuedAt).Milliseconds(), "depth", len(h.cmdCh))
+	h.log.Info("cef.dispatch.settled", "module", dispatchModule(r.ctx), "dispatch_id", r.id, "outcome", outcome, "effect_started", started, "elapsed_ms", time.Since(r.queuedAt).Milliseconds())
 }

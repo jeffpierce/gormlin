@@ -63,9 +63,9 @@ export function ChildResultCard({ declaration, itemID, content, onOpenLink, ...o
 function WorkerResultRow({ facts, onOpenLink, ...open }: OpenProps & { readonly facts: ChildResultFacts; readonly onOpenLink?: (url: string) => void }) {
   const { label } = useChildResultLabel(facts.resultID);
   const status = statusFor(facts.outcome);
-  const word: string = status.word;
+  const word: string = facts.admissionDecision?.label ?? status.word;
   const hasReply = facts.finalText.trim() !== '';
-  const note = facts.note || (hasReply ? '' : 'The child returned no final text.');
+  const note = facts.admissionDecision?.reason ?? (facts.note || (hasReply ? '' : 'The child returned no final text.'));
   const [expanded, setExpanded] = useState(true);
   const agent = label?.agent || facts.agentID || 'child';
   const title = label?.title ?? '';
@@ -75,18 +75,20 @@ function WorkerResultRow({ facts, onOpenLink, ...open }: OpenProps & { readonly 
   return <TranscriptRow kind="worker" stateKind={status.kind} contextMenuMessageId={facts.resultID}
     contextMenuMarkdown={hasReply ? facts.finalText : note} contextMenuFailed={false} glyph={<StatusIndicator state={status} showWord={false} />}
     name={agent} summary={summary} stateWord={word} stateColor={status.textColorToken}
-    ariaLabel={`Child result from ${agent}${title ? `, ${title}` : ''}, ${word}${expanded ? '' : `: ${oneLine(hasReply ? facts.finalText : note)}`}`}
+    ariaLabel={`Child result from ${agent}${title ? `, ${title}` : ''}, ${word}${facts.admissionDecision || !expanded ? `: ${oneLine(hasReply ? facts.finalText : note)}` : ''}`}
     expanded={expanded} onToggle={() => setExpanded((value) => !value)}>
     <div className="gormlinTranscript__workerReply" data-context-menu-message-content="">
       {hasReply && <TranscriptMarkdown text={facts.finalText} onOpenLink={onOpenLink} />}
       {note !== '' && <p className="childResultCard__note">{note}</p>}
-      <p className="childResultCard__meta">{calls}</p>
+      {facts.admissionDecision
+        ? <p className="childResultCard__meta">This records one dispatch decision; the child's later state may differ.</p>
+        : <p className="childResultCard__meta">{calls}</p>}
       {quiet > 0 ? <p className="childResultCard__meta">{quiet === 1 ? '1 earlier turn' : `${quiet} earlier turns`} ended with no text while this child's own work ran; recorded without waking this conversation.</p> : null}
     </div>
     <OpenChild resultID={facts.resultID} {...open} />
     <details className="toolCallRow__resultDetails"><summary className="toolCallRow__resultDetailsSummary">Technical details</summary>
       <dl className="toolCallRow__resultDetailsBody">
-        <dt>Outcome</dt><dd>{facts.outcome}</dd>
+        <dt>{facts.admissionDecision ? 'Dispatch outcome' : 'Outcome'}</dt><dd>{facts.outcome}</dd>
         <dt>Agent</dt><dd>{facts.agentID}</dd>
         <dt>Result</dt><dd>{facts.resultID}</dd>
         {quiet > 0 ? <><dt>Quiet turns folded</dt><dd>{quiet}</dd></> : null}

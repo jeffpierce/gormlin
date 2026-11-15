@@ -1,6 +1,6 @@
 import { useId, type ReactElement } from 'react';
 import type { UsageHistoryDay } from '../bridge/generated/usage.gen';
-import { chartSummary, compactNumber, dayCost, fullNumber, moneyText, niceMax } from './usageHistoryMath';
+import { chartSummary, compactNumber, dayCost, dayCostLabel, fullNumber, niceMax } from './usageHistoryMath';
 import { formatMoneyTick } from './usageMoney';
 
 const W = 960; const H = 240; const LEFT = 68; const RIGHT = 12; const TOP = 14; const BOTTOM = 32;
@@ -30,10 +30,12 @@ export function UsageHistoryChart({ points, currency, kind }: ChartProps): React
   const x = (i: number): number => LEFT + slot * i + (slot - barW) / 2;
   const title = kind === 'tokens' ? 'Daily input and output tokens' : `Daily estimated cost in ${currency}`;
   const tokenMax = niceMax(Math.max(0, ...points.map((p) => p.input_tokens + p.output_tokens)));
-  const costMax = niceMax(Math.max(0, ...points.map((p) => dayCost(p, currency))));
+  const costMax = niceMax(Math.max(0, ...points.map((p) => dayCost(p, currency) ?? 0)));
   const max = kind === 'tokens' ? tokenMax : costMax;
   const y = (v: number): number => TOP + PLOT_H - (PLOT_H * v) / max;
-  const path = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${(LEFT + slot * (i + 0.5)).toFixed(1)} ${y(dayCost(p, currency)).toFixed(1)}`).join(' ');
+  const costPaths: string[] = []; let activePath = '';
+  points.forEach((p, i) => { const value = dayCost(p, currency); if (value === null) { if (activePath) costPaths.push(activePath); activePath = ''; return; } activePath += `${activePath ? ' L' : 'M'}${(LEFT + slot * (i + 0.5)).toFixed(1)} ${y(value).toFixed(1)}`; });
+  if (activePath) costPaths.push(activePath);
   return <figure className="usageHistory__figure">
     <figcaption id={`${id}-t`}>{title}</figcaption>
     <svg className="usageHistory__svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-labelledby={`${id}-t ${id}-d`} preserveAspectRatio="xMidYMid meet">
@@ -41,15 +43,15 @@ export function UsageHistoryChart({ points, currency, kind }: ChartProps): React
       <Axes max={max} format={kind === 'tokens' ? compactNumber : (v) => formatMoneyTick(v, max, currency)} points={points} />
       {kind === 'tokens' ? points.map((p, i) => {
         const inH = (PLOT_H * p.input_tokens) / max; const outH = (PLOT_H * p.output_tokens) / max;
-        return <g key={p.date} className="usageHistory__day"><title>{`${p.date}: ${fullNumber(p.input_tokens)} input, ${fullNumber(p.output_tokens)} output tokens, ${p.requests} requests`}</title>
+        return <g key={p.date} className="usageHistory__day"><title>{`${p.date}: ${fullNumber(p.input_tokens)} observed input${p.missing_input_requests ? `, ${p.missing_input_requests} missing` : ''}, ${fullNumber(p.output_tokens)} observed output${p.missing_output_requests ? `, ${p.missing_output_requests} missing` : ''} tokens, ${p.requests} requests${!p.coverage_complete ? ', range coverage uncertain' : ''}`}</title>
           <rect className="usageHistory__hit" x={LEFT + slot * i} y={TOP} width={slot} height={PLOT_H} />
           <rect className="usageHistory__input" x={x(i)} y={TOP + PLOT_H - inH} width={barW} height={inH} />
           <rect className="usageHistory__output" x={x(i)} y={TOP + PLOT_H - inH - outH} width={barW} height={outH} /></g>;
       }) : <>
-        <path className="usageHistory__costLine" d={path} fill="none" />
-        {points.map((p, i) => <g key={p.date} className="usageHistory__day"><title>{`${p.date}: ${moneyText(dayCost(p, currency), currency)}`}</title>
+        {costPaths.map((d, i) => <path key={i} className="usageHistory__costLine" d={d} fill="none" />)}
+        {points.map((p, i) => { const value = dayCost(p, currency); return <g key={p.date} className="usageHistory__day"><title>{`${p.date}: ${dayCostLabel(p, currency)}${p.unpriced_cost_requests ? `, ${p.unpriced_cost_requests} unpriced` : ''}${!p.coverage_complete ? ', range coverage uncertain' : ''}`}</title>
           <rect className="usageHistory__hit" x={LEFT + slot * i} y={TOP} width={slot} height={PLOT_H} />
-          <circle className="usageHistory__costDot" cx={LEFT + slot * (i + 0.5)} cy={y(dayCost(p, currency))} r={points.length > 31 ? 2 : 3} /></g>)}
+          {value !== null ? <circle className="usageHistory__costDot" cx={LEFT + slot * (i + 0.5)} cy={y(value)} r={points.length > 31 ? 2 : 3} /> : null}</g>; })}
       </>}
     </svg>
   </figure>;

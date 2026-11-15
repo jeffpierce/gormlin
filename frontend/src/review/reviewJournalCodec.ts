@@ -96,7 +96,8 @@ export function decodeEntry(raw: string): ReviewJournalEntry | null {
 export function encodeEntry(entry: ReviewJournalEntry): string {
   const c = entry.command;
   const command: ReviewCommand = { command_id: c.command_id, proposal_id: c.proposal_id, revision: c.revision, digest: c.digest, action: c.action,
-    ...(c.path === undefined ? {} : { path: c.path }), ...(c.location_id === undefined ? {} : { location_id: c.location_id }), ...(c.feedback === undefined ? {} : { feedback: c.feedback }) };
+    ...(c.path === undefined ? {} : { path: c.path }), ...(c.location_id === undefined ? {} : { location_id: c.location_id }),
+    ...(c.feedback === undefined ? {} : { feedback: c.feedback }), ...(c.reason === undefined ? {} : { reason: c.reason }) };
   return JSON.stringify({ schema_version: REVIEW_JOURNAL_SCHEMA, run_id: entry.run_id, proposal_id: command.proposal_id,
     revision: command.revision, digest: command.digest, action: command.action, command, ...(entry.receipt === undefined ? {} : { receipt: entry.receipt }) });
 }

@@ -38,7 +38,9 @@ function hostMetadataPreview(value: unknown): Record<string, string | number | b
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
   const source = value as Record<string, unknown>;
   const preview: Record<string, string | number | boolean> = {};
-  for (const key of ['source', 'server', 'tool', 'content_block_count', 'is_error', 'untrusted_data']) {
+  for (const key of ['source', 'server', 'tool', 'content_block_count', 'is_error', 'untrusted_data',
+    'call_id', 'tool_call_id', 'delivery', 'effect_uncertain', 'settlement_observed', 'completion_error', 'outcome', 'code', 'cause']) {
+    if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
     const field = source[key];
     if (typeof field === 'string' || typeof field === 'boolean' || (key === 'content_block_count' && typeof field === 'number')) preview[key] = field;
   }

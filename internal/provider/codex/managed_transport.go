@@ -84,8 +84,16 @@ func (t *managedTransport) bridge() {
 func (t *managedTransport) releaseQueuedEvents() {
 	for {
 		select {
-		case event := <-t.process.Notifications():
-			event.Release()
+		case event, open := <-t.process.Notifications():
+			if !open {
+				return
+			}
+			method, params := event.Method, event.Params
+			if !event.Request {
+				method, params, _ = NormalizeNotification(method, params)
+			}
+			t.retainUndeliveredUsage(InboundMessage{Method: method, Params: params,
+				Request: event.Request, ReleasePayload: event.Release})
 		default:
 			return
 		}

@@ -233,7 +233,7 @@ export interface ChildResultSource {
   readonly recovery_event_id?: string;
 }
 
-export type Code = 'ERR-AGENT-BUSY' | 'ERR-AGENT-PROTECTED' | 'ERR-PRESENCE-LEASE-STALE' | 'ERR-PRESENCE-REGISTRATION' | 'ERR-BROWSER-EXTENSION-REFUSED' | 'ERR-CONTEXT-OVERFLOW' | 'ERR-CONVERSATION-MISSING' | 'ERR-STANDING-ROUTE-STALE' | 'ERR-ATTACHMENT-STALE' | 'ERR-CATALOG-STALE' | 'ERR-CONVERSATION-ACTION-CONFLICT' | 'ERR-CONVERSATION-BUSY' | 'ERR-CONVERSATION-CURRENT' | 'ERR-DAG-CONFLICT' | 'ERR-DAG-INVALID' | 'ERR-DAG-HELD' | 'ERR-BINDING-MISSING' | 'ERR-BINDING-AMBIGUOUS' | 'ERR-MODEL-SELECTION-HOLD' | 'ERR-GENERATION-STALE' | 'ERR-CREDENTIAL-UNAVAILABLE' | 'ERR-CREDENTIAL-WRONG-LANE' | 'ERR-AUTH-REJECTED' | 'ERR-DISTRIBUTION-RESTRICTED' | 'ERR-ROUTE-UNAVAILABLE' | 'ERR-PROTOCOL-UNQUALIFIED' | 'ERR-PROVIDER-REJECTED' | 'ERR-RATE-LIMITED' | 'ERR-STREAM-TERMINAL-LOST' | 'ERR-CANCELLED' | 'ERR-UNSAFE-RETRY' | 'ERR-FALLBACK-NOT-ALLOWED' | 'ERR-COMMIT-CONFLICT' | 'ERR-ADMISSION-QUEUE-FULL' | 'ERR-DISPATCH-JOURNAL-FAILED' | 'ERR-CONTEXT-SUMMARY-FAILED' | 'ERR-BRIDGE-UNKNOWN-SCHEMA' | 'ERR-GOAL-USAGE-UNRECORDED' | 'ERR-JOB-MISSING' | 'ERR-JOB-CONFLICT' | 'ERR-JOB-STALE' | 'ERR-JOB-CAPACITY' | 'ERR-GOAL-ACTIVE-EXISTS' | 'ERR-JOB-INVALID' | 'ERR-JOB-DENIED' | 'ERR-MONEY-LIMIT' | 'ERR-NATIVE-CATALOG-STALE' | 'ERR-NATIVE-CATALOG-UNAVAILABLE' | 'ERR-ORPHAN-HELD' | 'ERR-CONFIG-STALE' | 'ERR-CONFIG-INVALID' | 'ERR-CONFIG-COMMAND-CONFLICT' | 'ERR-REQUEST-LIMIT' | 'ERR-POLICY-UNAVAILABLE' | 'ERR-ROLE-WRITE-DENIED' | 'ERR-AGENT-UNAVAILABLE' | 'ERR-AGENT-DISABLED' | 'ERR-TIME-LIMIT' | 'ERR-WEBMCP-UNAVAILABLE' | 'ERR-WEBMCP-UNKNOWN-TOOL' | 'ERR-WEBMCP-STALE-CONTEXT' | 'ERR-WEBMCP-INPUT-INVALID' | 'ERR-WEBMCP-BUSY' | 'ERR-WEBMCP-DENIED' | 'ERR-WEBMCP-CONSENT-TIMEOUT' | 'ERR-WEBMCP-CONSENT-INTERRUPTED' | 'ERR-WEBMCP-GRANTS-UNAVAILABLE' | 'ERR-WEBMCP-TIMEOUT' | 'ERR-WEBMCP-CONTEXT-GONE' | 'ERR-WEBMCP-RESULT-TOO-LARGE' | 'ERR-WEBMCP-CANCELLED' | 'ERR-WEBMCP-PAGE-ERROR' | 'ERR-WEBMCP-INDEX-UNAVAILABLE' | 'ERR-WEBMCP-ANSWER-REFUSED';
+export type Code = 'ERR-AGENT-BUSY' | 'ERR-AGENT-PROTECTED' | 'ERR-PRESENCE-LEASE-STALE' | 'ERR-PRESENCE-REGISTRATION' | 'ERR-BROWSER-EXTENSION-REFUSED' | 'ERR-CONTEXT-OVERFLOW' | 'ERR-CONVERSATION-MISSING' | 'ERR-STANDING-ROUTE-STALE' | 'ERR-ATTACHMENT-STALE' | 'ERR-CATALOG-STALE' | 'ERR-CONVERSATION-ACTION-CONFLICT' | 'ERR-CONVERSATION-BUSY' | 'ERR-CONVERSATION-CURRENT' | 'ERR-DAG-CONFLICT' | 'ERR-DAG-INVALID' | 'ERR-DAG-HELD' | 'ERR-DAG-CREATE-UNCONFIRMED' | 'ERR-BINDING-MISSING' | 'ERR-BINDING-AMBIGUOUS' | 'ERR-MODEL-SELECTION-HOLD' | 'ERR-GENERATION-STALE' | 'ERR-CREDENTIAL-UNAVAILABLE' | 'ERR-CREDENTIAL-WRONG-LANE' | 'ERR-AUTH-REJECTED' | 'ERR-DISTRIBUTION-RESTRICTED' | 'ERR-ROUTE-UNAVAILABLE' | 'ERR-PROTOCOL-UNQUALIFIED' | 'ERR-PROVIDER-REJECTED' | 'ERR-RATE-LIMITED' | 'ERR-STREAM-TERMINAL-LOST' | 'ERR-CANCELLED' | 'ERR-UNSAFE-RETRY' | 'ERR-FALLBACK-NOT-ALLOWED' | 'ERR-COMMIT-CONFLICT' | 'ERR-ADMISSION-QUEUE-FULL' | 'ERR-DISPATCH-JOURNAL-FAILED' | 'ERR-CONTEXT-SUMMARY-FAILED' | 'ERR-BRIDGE-UNKNOWN-SCHEMA' | 'ERR-GOAL-USAGE-UNRECORDED' | 'ERR-GOAL-TAG-UNCONFIRMED' | 'ERR-JOB-MISSING' | 'ERR-JOB-CONFLICT' | 'ERR-JOB-STALE' | 'ERR-JOB-CAPACITY' | 'ERR-GOAL-ACTIVE-EXISTS' | 'ERR-JOB-INVALID' | 'ERR-JOB-DENIED' | 'ERR-MONEY-LIMIT' | 'ERR-NATIVE-CATALOG-STALE' | 'ERR-NATIVE-CATALOG-UNAVAILABLE' | 'ERR-SETUP-RECOVERY-REQUIRED' | 'ERR-SETUP-RECOVERY-OTHER-OPERATOR' | 'ERR-ORPHAN-HELD' | 'ERR-CONFIG-STALE' | 'ERR-CONFIG-INVALID' | 'ERR-CONFIG-COMMAND-CONFLICT' | 'ERR-REQUEST-LIMIT' | 'ERR-POLICY-UNAVAILABLE' | 'ERR-ROLE-WRITE-DENIED' | 'ERR-AGENT-UNAVAILABLE' | 'ERR-AGENT-DISABLED' | 'ERR-TIME-LIMIT' | 'ERR-WEBMCP-UNAVAILABLE' | 'ERR-WEBMCP-UNKNOWN-TOOL' | 'ERR-WEBMCP-STALE-CONTEXT' | 'ERR-WEBMCP-INPUT-INVALID' | 'ERR-WEBMCP-BUSY' | 'ERR-WEBMCP-DENIED' | 'ERR-WEBMCP-CONSENT-TIMEOUT' | 'ERR-WEBMCP-CONSENT-INTERRUPTED' | 'ERR-WEBMCP-GRANTS-UNAVAILABLE' | 'ERR-WEBMCP-TIMEOUT' | 'ERR-WEBMCP-CONTEXT-GONE' | 'ERR-WEBMCP-RESULT-TOO-LARGE' | 'ERR-WEBMCP-CANCELLED' | 'ERR-WEBMCP-PAGE-ERROR' | 'ERR-WEBMCP-INDEX-UNAVAILABLE' | 'ERR-WEBMCP-ANSWER-REFUSED';
 
 export interface ConfigApplyReceipt {
   readonly command_id: string;
@@ -425,6 +425,12 @@ export interface GeneratedMediaFailure {
   readonly message: string;
 }
 
+export interface GlobalWorkIssue {
+  readonly reader: string;
+  readonly agent_id?: string;
+  readonly cause: string;
+}
+
 export type GoalActor = 'operator' | 'primary_agent' | 'system';
 
 export interface GoalStep {
@@ -443,6 +449,12 @@ export interface HostProcessIdentity {
   readonly machine_id: string;
   readonly pid: number;
   readonly creation_token: string;
+}
+
+export interface HostProcessObservation {
+  readonly state: string;
+  readonly reason: string;
+  readonly observed_at: string;
 }
 
 export type InboxBoundary = 'tool_round';
@@ -484,6 +496,8 @@ export interface JobAction {
   readonly state: JobActionState;
   readonly reason_code?: string;
   readonly updated_at: string;
+  readonly replay_identity_observation?: string;
+  readonly progress_observation?: string;
 }
 
 export interface JobActionReceipt {
@@ -499,6 +513,7 @@ export interface JobActionReceipt {
   readonly expected_revision: number;
   readonly admitted_revision: number;
   readonly created_at: string;
+  readonly replay_identity_uncertainties?: readonly string[];
 }
 
 export type JobActionState = 'detached' | 'completed_before_detach' | 'admitted' | 'termination_requested' | 'observed_stopped' | 'completed_before_cancel' | 'failed' | 'interrupted' | 'unavailable';
@@ -586,11 +601,22 @@ export interface JobRecord {
   readonly shutdown_requested: boolean;
   readonly process?: HostProcessIdentity;
   readonly exit?: JobProcessExit;
+  readonly external_outcome_unconfirmed?: boolean;
+  readonly resource_resolution?: JobResourceResolution;
   readonly reason_code?: string;
   readonly cause?: string;
   readonly output?: JobOutputCoverage;
   readonly created_at: string;
   readonly updated_at: string;
+}
+
+export interface JobResourceResolution {
+  readonly disposition: string;
+  readonly reason_code: string;
+  readonly resolved_at: string;
+  readonly principal_id: string;
+  readonly host_id: string;
+  readonly owner_observation: HostProcessObservation;
 }
 
 export type JobState = 'accepted' | 'starting' | 'running' | 'terminal';
@@ -828,17 +854,90 @@ export interface OrphanReleaseReply {
 
 export type Outcome = 'completed' | 'failed' | 'cancelled' | 'held' | 'interrupted';
 
+export interface PageDeltaImage {
+  readonly type: string;
+  readonly uri: string;
+  readonly media_type: string;
+  readonly size: number;
+  readonly filename: string;
+  readonly provider_item_id: string;
+  readonly generated: GeneratedMedia | null;
+}
+
 export interface PagePermissionRule {
   readonly origin: string;
   readonly permission: string;
   readonly decision: string;
 }
 
+export interface PageStreamDelta {
+  readonly text?: string;
+  readonly images?: readonly PageDeltaImage[];
+  readonly tool_call_id?: string;
+  readonly name?: string;
+  readonly arguments?: unknown;
+  readonly action?: string;
+  readonly target?: string;
+  readonly note?: string;
+  readonly result?: unknown;
+  readonly error?: PageToolError;
+  readonly duration_ms?: number;
+  readonly is_error?: boolean;
+  readonly result_metadata?: unknown;
+  readonly structured_content?: unknown;
+  readonly original_result?: ToolResultArtifactRef;
+  readonly status?: boolean;
+}
+
+export interface PageStreamEvent {
+  readonly delivery?: FrameCoordinate;
+  readonly schema_version: string;
+  readonly operation_id: string;
+  readonly trace_id: string;
+  readonly causal: Causal;
+  readonly created_at: string;
+  readonly config_revision: string | number | null;
+  readonly actor: Actor;
+  readonly redaction: Redaction;
+  readonly stream_id: string;
+  readonly sequence: number;
+  readonly event_type: StreamEventType;
+  readonly message_id: string;
+  readonly delta: PageStreamDelta | null;
+  readonly provider_item_id: string | null;
+  readonly provider_phase?: string;
+  readonly terminal: boolean;
+  readonly underlying_cause: UnderlyingCause | null;
+  readonly tool_event?: ToolStreamPayload;
+}
+
+export interface PageToolError {
+  readonly code: string;
+  readonly message: string;
+  readonly content?: Content;
+}
+
 export type PalaceAccessLevel = 'none' | 'read' | 'write';
+
+export interface PalaceBootstrapScope {
+  readonly personal?: string;
+  readonly shared?: string;
+  readonly about?: string;
+  readonly project?: string;
+  readonly sessions?: string;
+  readonly handoff?: string;
+}
 
 export interface PalaceFaceAccess {
   readonly default?: PalaceAccessLevel;
   readonly databases?: Readonly<Record<string, PalaceAccessLevel>>;
+}
+
+export interface PalaceSimilarityPolicy {
+  readonly threshold: number;
+  readonly top_k: number;
+  readonly margin: number;
+  readonly require_reciprocal: boolean;
 }
 
 export type PermissionLevel = 'ask' | 'always_allow' | 'deny' | 'allow_conversation';
@@ -1147,6 +1246,8 @@ export interface StartupStatus {
   readonly next_retry_at?: string;
 }
 
+export type StreamEventType = 'message.started' | 'content.delta' | 'reasoning.delta' | 'tool.started' | 'tool.progress' | 'tool.completed' | 'message.completed' | 'message.failed' | 'message.cancelled';
+
 export interface SurfaceEndpoint {
   readonly endpoint_id: string;
   readonly principal_id: string;
@@ -1229,6 +1330,17 @@ export interface ToolResultArtifactRef {
   readonly media_type: string;
   readonly size: number;
   readonly sha256: string;
+}
+
+export interface ToolStreamPayload {
+  readonly tool_call_id: string;
+  readonly name?: string;
+  readonly arguments?: unknown;
+  readonly note?: string;
+  readonly result?: ToolResult;
+  readonly error?: TypedError;
+  readonly duration?: number;
+  readonly status?: boolean;
 }
 
 export interface TranscriptEntry {

@@ -8,9 +8,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// noticeHostToolsWithheld is a degraded-but-working condition: the reply
-// completed without Gormlin's tools (the NOTICE- prefix renders it that way,
-// frontend/src/shell/layoutTranscriptPresentation.ts).
+// noticeHostToolsWithheld names a request sent without Gormlin's tools.
+// The request may still fail; this notice does not assert that a reply arrived.
+// The NOTICE- prefix is rendered by layoutTranscriptPresentation.ts.
 const noticeHostToolsWithheld = "NOTICE-HOST-TOOLS-WITHHELD"
 
 func contextToolEstimate(job *dispatchJob) int64 {
@@ -82,5 +82,5 @@ func (a *Authority) noteHostToolsWithheld(ctx context.Context, job *dispatchJob,
 		"usage_attempt_id", job.currentUsageAttemptID, "tool_tokens", withheld.ToolTokens,
 		"window_tokens", withheld.WindowTokens, "required_window_tokens", withheld.RequiredWindowTokens,
 		"notice_recorded", receipt.recorded, "notice_store", receipt.store, "notice_cause", receipt.cause,
-		"consequence", "the model answered without Gormlin's tools")
+		"consequence", "the request was sent without Gormlin's tools; this does not confirm a reply")
 }

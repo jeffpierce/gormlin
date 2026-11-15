@@ -31,17 +31,39 @@ func (s *Store) ReadAgentRoute(ctx context.Context, id seam.OpaqueID) (seam.Stan
 	return route, err
 }
 
-// ReadAgentRoutes reads bounded agent routes, heads and the catalog revision
-// together so a Teams directory cannot mix generations from separate reads.
+// ReadAgentRoutes reads all requested agents under the catalog and transcript
+// mutation owners so routes, committed heads and revision describe one snapshot.
 func (s *Store) ReadAgentRoutes(ctx context.Context, ids []seam.OpaqueID) (int64, map[seam.OpaqueID]seam.StandingRoute, map[seam.OpaqueID]string, error) {
-	if len(ids) > 128 {
-		return 0, nil, nil, catalogError(seam.CodeProtocolUnqualified, "agent_route_limit", "At most 128 standing-agent routes may be read at once.")
+	hub.action.Lock()
+	defer hub.action.Unlock()
+	files, err := settledFiles(s.transcriptFiles)
+	if err != nil {
+		return 0, nil, nil, err
 	}
-	revision := hub.catalogRevision()
+	files.commitMu.Lock()
+	defer files.commitMu.Unlock()
+	// Copy route identities and their catalog revision under the same owner.
+	// Some startup route writers do not take action; they still take hub.mu.
+	hub.mu.Lock()
+	if err := hub.loadRoutesLocked(); err != nil {
+		hub.mu.Unlock()
+		return 0, nil, nil, err
+	}
+	revision := hub.catalogRev
+	held := make(map[seam.OpaqueID]hubRoute, len(ids))
+	for _, id := range ids {
+		if route := hub.routes[string(id)]; route != nil {
+			held[id] = *route
+		}
+	}
+	hub.mu.Unlock()
 	routes := make(map[seam.OpaqueID]seam.StandingRoute, len(ids))
 	unavailable := make(map[seam.OpaqueID]string)
 	seen := make(map[seam.OpaqueID]struct{}, len(ids))
 	for _, id := range ids {
+		if err := ctx.Err(); err != nil {
+			return 0, nil, nil, err
+		}
 		if id == "" || !boundedIdentity(string(id), 512) {
 			return 0, nil, nil, catalogError(seam.CodeProtocolUnqualified, "agent_route_identity_invalid", "The standing-agent route identity is invalid.")
 		}
@@ -49,7 +71,14 @@ func (s *Store) ReadAgentRoutes(ctx context.Context, ids []seam.OpaqueID) (int64
 			return 0, nil, nil, catalogError(seam.CodeProtocolUnqualified, "agent_route_duplicate", "The standing-agent route list contains a duplicate identity.")
 		}
 		seen[id] = struct{}{}
-		route, routeErr := agentRoute(ctx, id)
+		var route seam.StandingRoute
+		var routeErr error
+		if saved, exists := held[id]; exists {
+			route = seam.StandingRoute{RouteID: saved.id, RouteKey: string(saved.key), Revision: saved.revision}
+			route.Target, routeErr = readCoordinate(ctx, saved.conversation)
+		} else {
+			routeErr = errNotFound
+		}
 		if errors.Is(routeErr, errNotFound) {
 			unavailable[id] = "agent_route_missing"
 			continue

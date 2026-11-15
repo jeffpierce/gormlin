@@ -101,7 +101,11 @@ func terminalResponseUsage(ctx context.Context, raw json.RawMessage) *seam.Usage
 func observeDispatchUsage(ctx context.Context, observer seam.UsageObserver, out seam.DispatchOutcome, requestID string, dispatchErr error, source string) error {
 	accepted := dispatchErr == nil && out.TerminalEventType == seam.StreamMessageCompleted
 	if source != responsesSource || accepted {
-		return observeUsageSource(ctx, observer, out.Usage, requestID, accepted, "", source)
+		complete := accepted
+		if obs := obsFrom(ctx); obs != nil && source != responsesSource {
+			complete = complete || obs.chatUsageFinal
+		}
+		return observeUsageSource(ctx, observer, out.Usage, requestID, complete, "", source)
 	}
 	o, err := usageObservation(out.Usage, requestID, true, "", source)
 	if err != nil {

@@ -18,6 +18,13 @@ func readChildResult(_ context.Context, producer *WorkProducer, resultID seam.Op
 	if err := producer.validFor(producer.store); err != nil {
 		return out, err
 	}
+	root, err := producer.store.childCapturePendingRoot()
+	if err != nil {
+		return out, err
+	}
+	if err = checkPendingChildCaptureResult(root, resultID); err != nil {
+		return out, err
+	}
 	st, err := producer.store.children()
 	if err != nil {
 		return out, err
@@ -25,6 +32,9 @@ func readChildResult(_ context.Context, producer *WorkProducer, resultID seam.Op
 	st.mu.Lock()
 	out, ok := st.results[resultID]
 	st.mu.Unlock()
+	if err = checkPendingChildCaptureResult(root, resultID); err != nil {
+		return seam.ChildResultObservation{}, err
+	}
 	if !ok {
 		return seam.ChildResultObservation{}, conversationMissing("child_result_missing")
 	}
@@ -43,14 +53,17 @@ func (s *Store) ReadChildResult(ctx context.Context, producer *WorkProducer, res
 	}
 	out, err := readChildResult(ctx, producer, resultID)
 	if err == nil {
+		err = s.verifyHistoricalAdmissionDecision(ctx, producer, out)
+	}
+	if err == nil {
 		s.log.Debug("conversation.child.result_read", "module", "conversation", "result_id", out.ResultID, "receipt_id", out.ReceiptID, "child_origin_id", out.ChildWorkOriginID, "source_receipt_id", out.Source.ReceiptID, "outcome", out.Outcome)
 	}
 	return out, err
 }
 
-// ReadPendingChildResults lists this producer's captured results that have not
-// been published to their parent or recorded without a wake yet, in capture order.
-func (s *Store) ReadPendingChildResults(_ context.Context, producer *WorkProducer, afterSequence int64, limit int) (seam.PendingChildResultPage, error) {
+// ReadPendingChildResults lists captured results without a settled disposition,
+// including legacy publications whose parent delivery remains unconfirmed.
+func (s *Store) ReadPendingChildResults(ctx context.Context, producer *WorkProducer, afterSequence int64, limit int) (seam.PendingChildResultPage, error) {
 	var out seam.PendingChildResultPage
 	if producer == nil {
 		return out, producerUnavailable("producer_capability_invalid")
@@ -64,20 +77,53 @@ func (s *Store) ReadPendingChildResults(_ context.Context, producer *WorkProduce
 	if limit == 0 {
 		limit = 25
 	}
+	root, err := s.childCapturePendingRoot()
+	if err != nil {
+		return out, err
+	}
+	if err = checkPendingChildCapturesForProducer(root, producer.identity); err != nil {
+		return out, err
+	}
 	st, err := s.children()
 	if err != nil {
 		return out, err
 	}
+	if err = s.prepareChildResultSequence(ctx, st); err != nil {
+		return out, err
+	}
 	st.mu.Lock()
 	var pending []seam.ChildResultObservation
+	legacy := make(map[seam.OpaqueID]seam.ChildResultPublication)
 	for id, r := range st.results {
-		_, published := st.published[id]
-		_, quiet := st.quiet[id]
-		if !published && !quiet && r.Producer == producer.identity && r.ResultSequence > afterSequence {
+		if _, archivedRecovery := st.recoveredOrigins[r.ChildWorkOriginID]; archivedRecovery {
+			continue
+		}
+		published := childPublicationSettled(st, id)
+		quiet, recordedQuiet := st.quiet[id]
+		if !published && (!recordedQuiet || quiet.HookPending) && r.Producer == producer.identity && r.ResultSequence > afterSequence {
 			pending = append(pending, r)
+			if pub, ok := st.published[id]; ok {
+				if _, progressing := st.progress[id]; !progressing {
+					legacy[id] = pub
+				}
+			}
 		}
 	}
 	st.mu.Unlock()
+	filtered := pending[:0]
+	for _, obs := range pending {
+		if err := ctx.Err(); err != nil {
+			return out, err
+		}
+		if pub, ok := legacy[obs.ResultID]; ok {
+			confirmed, proofErr := s.legacyChildPublicationDelivered(ctx, obs, pub)
+			if proofErr == nil && confirmed {
+				continue
+			}
+		}
+		filtered = append(filtered, obs)
+	}
+	pending = filtered
 	sort.Slice(pending, func(a, b int) bool { return pending[a].ResultSequence < pending[b].ResultSequence })
 	out.HasMore = len(pending) > limit
 	if out.HasMore {
@@ -99,6 +145,9 @@ func (s *Store) ReadPendingChildResults(_ context.Context, producer *WorkProduce
 	}
 	if err = producer.validFor(s); err != nil {
 		return out, err
+	}
+	if err = checkPendingChildCapturesForProducer(root, producer.identity); err != nil {
+		return seam.PendingChildResultPage{}, err
 	}
 	s.log.Info("conversation.child.results_pending", "module", "conversation", "after_sequence", afterSequence, "through_sequence", out.ThroughSequence, "count", len(out.Results), "has_more", out.HasMore)
 	return out, nil

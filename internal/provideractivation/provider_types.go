@@ -58,6 +58,7 @@ type ProviderCommand struct {
 	// This command's own failure logs drop to DEBUG; no decision changes.
 	QuietRepeat bool
 	control     *config.PreparedControlChange
+	material    *credentialauthority.PreparedMaterial
 }
 
 type providerPreparation struct {
@@ -77,5 +78,7 @@ type providerPreparation struct {
 	candidate       *providerruntime.Candidate
 }
 type pendingProvider struct {
+	settled     bool
+	receipt     config.ProviderCommandReceipt
 	preparation *providerPreparation
 }

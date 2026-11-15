@@ -8,15 +8,14 @@ package palace
 // been combined. The palace_bootstrap family must authorize READ on all six
 // resolved role databases BEFORE any of them is touched, so this method runs
 // the SAME resolveRoute Bootstrap runs and stops there: it acquires no View,
-// reads no arm, writes nothing, and returns exactly the routing Bootstrap would
-// have read. The family then hands that pinned scope back to Bootstrap as an
-// explicit scope, so a profile edited between the two calls cannot make the
-// executed routing differ from the authorized one (explicit always wins).
+// reads no arm and writes nothing. Face authorization uses PrepareBootstrap
+// below, which captures the complete route and its revision for execution.
 //
 // Gormlin-native; nothing ported.
 
 import (
 	"context"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -36,4 +35,63 @@ func (b *BootstrapService) ResolveBootstrapScope(ctx context.Context, req seam.P
 		return seam.PalaceBootstrapScope{}, err
 	}
 	return route.toWire(), nil
+}
+
+// PrepareBootstrap captures the exact role routing and profile revision before
+// face authorization. The returned function closes over values, not caller-owned
+// pointers, and performs no further profile lookup. It must be invoked only after
+// the caller has authorized the separately returned scope.
+func (b *BootstrapService) PrepareBootstrap(ctx context.Context, req seam.PalaceBootstrapRequest, personalFallback, excludedPersonal string) (seam.PalaceBootstrapScope, func(context.Context) (seam.PalaceBootstrapResponse, error), error) {
+	started := time.Now()
+	operationID := string(seam.NewOpaqueID())
+	if b == nil || b.source == nil {
+		return seam.PalaceBootstrapScope{}, nil, projectionUnavailable("The Palace bootstrap service is unavailable.", CauseProjectionUnavailable)
+	}
+	if err := memoryContext(ctx); err != nil {
+		return seam.PalaceBootstrapScope{}, nil, err
+	}
+	route, revision, err := b.resolveRoute(ctx, req)
+	if err != nil {
+		b.diagnostic(operationID, req, seam.PalaceBootstrapResponse{}, started, "refused", err.Error())
+		return seam.PalaceBootstrapScope{}, nil, err
+	}
+	if route.Personal == "" && personalFallback != "" {
+		route.Personal = personalFallback
+		if err := route.validate(); err != nil {
+			return seam.PalaceBootstrapScope{}, nil, projectionRefused(err.Error(), "bootstrap_scope_invalid")
+		}
+	}
+	// A caller that failed to provision its exact intended personal database
+	// may omit that role while retaining the captured revision and other roles.
+	if excludedPersonal != "" && route.Personal == excludedPersonal {
+		route.Personal = ""
+	}
+	// Copy the pointer-valued limits before yielding to the gate.
+	req = copyBootstrapRequest(req)
+	return route.toWire(), func(callCtx context.Context) (seam.PalaceBootstrapResponse, error) {
+		if err := memoryContext(callCtx); err != nil {
+			b.diagnostic(operationID, req, seam.PalaceBootstrapResponse{}, started, "cancelled", err.Error())
+			return seam.PalaceBootstrapResponse{}, err
+		}
+		return b.bootstrapResolved(callCtx, req, route, revision, started, operationID)
+	}, nil
+}
+
+func copyBootstrapRequest(req seam.PalaceBootstrapRequest) seam.PalaceBootstrapRequest {
+	if req.Scope != nil {
+		scope := *req.Scope
+		req.Scope = &scope
+	}
+	copyLimit := func(v *int) *int {
+		if v == nil {
+			return nil
+		}
+		n := *v
+		return &n
+	}
+	req.SessionLimit = copyLimit(req.SessionLimit)
+	req.ProjectLimit = copyLimit(req.ProjectLimit)
+	req.RecentLimit = copyLimit(req.RecentLimit)
+	req.ContextLimit = copyLimit(req.ContextLimit)
+	return req
 }

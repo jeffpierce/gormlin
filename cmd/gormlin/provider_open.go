@@ -28,6 +28,10 @@ func providerOpeningFailure(cause string, err error) error { return &providerOpe
 // Opening owns no publication or configuration writer. On success the caller
 // owns resources even when a later route preparation must retry.
 func openHostProviderResources(ctx context.Context, authority *config.Authority, db *homes.Homes, usageStore *usage.Store, flags cliFlags, log *slog.Logger, registry *tools.Registry) (*providerhost.Resources, providerhost.BootstrapOptions, error) {
+	return openHostProviderResourcesForLifetime(ctx, ctx, authority, db, usageStore, flags, log, registry)
+}
+
+func openHostProviderResourcesForLifetime(ctx, lifetime context.Context, authority *config.Authority, db *homes.Homes, usageStore *usage.Store, flags cliFlags, log *slog.Logger, registry *tools.Registry) (*providerhost.Resources, providerhost.BootstrapOptions, error) {
 	options := providerhost.BootstrapOptions{}
 	snapshot, err := authority.Read(ctx)
 	if err != nil {
@@ -53,7 +57,8 @@ func openHostProviderResources(ctx context.Context, authority *config.Authority,
 		maxTokens = anthropicMaxTokens
 	}
 	resources, err := providerhost.Open(ctx, providerhost.Options{
-		Homes: db, Config: authority, FingerprintKey: key,
+		Lifetime: lifetime,
+		Homes:    db, Config: authority, FingerprintKey: key,
 		RequestCodec: anthropicRequestCodec{maxTokens: maxTokens, definitions: definitions, logger: log},
 		StreamCodec:  provanthropic.NewSSECodec(log), CodexExecutable: binary,
 		ManagedHomeRoot:   filepath.Join(snapshot.Config.DataRoot, "providers", "native-homes"),

@@ -43,127 +43,161 @@ func (p *SimilarityProjection) resolveCohort(ctx context.Context) (VectorCohort,
 	return VectorCohort{Model: profile.Model, InputScheme: profile.InputScheme, ModelDigest: profile.ModelDigest, Dimensions: profile.Dimensions}, nil
 }
 
-// Rebuild reads view and publishes the whole-database similarity projection
-// stamped with view's Generation: walk EachVector for the pinned cohort into a
-// candidate map (taking the archived flag from the View rather than a second
-// Memory lookup); run the earlier pipeline unchanged — all-pairs
-// cosine with a zero-norm source skipped and scores at or above Threshold
-// admitted, sort score-descending then target-ID-ascending, cap at TopK,
-// ApplySimilarityMarginPolicy, rank from 1, FilterSimilarityNeighborhoods then
-// MarkReciprocal over the complete projection. Empty neighborhoods are
-// omitted. Acquire (the caller's job), compute unlocked, then take this
-// projection's own lock only to publish.
+// Rebuild derives a complete summary against one held View. Small results are
+// retained; larger neighborhoods are recomputed from the matching held view.
 func (p *SimilarityProjection) Rebuild(ctx context.Context, view View) error {
+	return p.rebuildHeld(ctx, view, false)
+}
+
+func (p *SimilarityProjection) rebuildHeld(ctx context.Context, view View, reuse bool) error {
 	if p == nil || view == nil {
 		return projectionUnavailable("The Palace similarity projection is unavailable.", CauseProjectionUnavailable)
 	}
-	started := time.Now()
-	database := view.Database()
-	generation := view.Generation()
-
-	if err := memoryContext(ctx); err != nil {
-		return err
+	if p.store == nil {
+		return projectionUnavailable("The Palace similarity projection has no Store for temporary backing.", CauseProjectionUnavailable)
 	}
-
-	policy, configRevision, err := p.resolvePolicy(ctx)
+	started, database, generation := time.Now(), view.Database(), view.Generation()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	gate, leave, err := p.enterRebuild(ctx, database)
 	if err != nil {
 		p.diagnostic("warn", "projection_rebuild", database, generation, started, "unavailable", err.Error())
+		return err
+	}
+	defer leave()
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return projectionUnavailable("The Palace similarity projection is closed.", CauseProjectionUnavailable)
+	}
+	gate.cancel = cancel
+	coverageOwner := p.coverage
+	p.mu.Unlock()
+	if err := p.checkGeneration(ctx, database, generation); err != nil {
+		return err
+	}
+	policy, revision, err := p.resolvePolicy(ctx)
+	if err != nil {
 		return err
 	}
 	cohort, err := p.resolveCohort(ctx)
 	if err != nil {
+		return err
+	}
+	if reuse {
+		p.mu.Lock()
+		b := p.built[database]
+		matches := !gate.discarded && b != nil && b.generation.Digest == generation.Digest &&
+			b.builtUnder == (BuiltUnder{Cohort: cohort, ConfigRevision: revision}) && b.policy == policy
+		p.mu.Unlock()
+		if matches {
+			return nil
+		}
+	}
+
+	var neighbors map[int64][]SimilarityRecord
+	var archived map[int64]bool
+	var stats SimilarityStats
+	var entries, cohortSize int
+	var approxBytes int64
+	var onDemand bool
+	var file *similarityFileState
+	file, stats, entries, cohortSize, err = p.buildSimilarityFile(ctx, view, cohort, policy)
+	if file != nil {
+		approxBytes = file.retainedBytes
+	}
+	if err != nil {
 		p.diagnostic("warn", "projection_rebuild", database, generation, started, "unavailable", err.Error())
 		return err
 	}
-
-	candidates := make(map[int64][]float32, similarityMaxCohortVectors)
-	archived := make(map[int64]bool, similarityMaxCohortVectors)
-	exceeded := false
-	scanErr := view.EachVector(ctx, cohort, func(id int64, vector []float32, isArchived bool) bool {
-		if len(candidates) >= similarityMaxCohortVectors {
-			exceeded = true
-			return false
+	published := false
+	defer func() {
+		if !published {
+			p.closeSimilarityFile(file)
 		}
-		// Copy: the yielded slice is the snapshot's own backing array and must
-		// not be retained past Release.
-		candidates[id] = append([]float32(nil), vector...)
-		archived[id] = isArchived
-		return true
-	})
-	if scanErr != nil {
-		p.diagnostic("warn", "projection_rebuild", database, generation, started, "unavailable", scanErr.Error())
-		return scanErr
-	}
-	if exceeded {
-		err := projectionUnavailable("The Palace similarity cohort exceeds its 8,000-vector rebuild bound.", CauseProjectionBoundExceeded)
-		p.diagnostic("warn", "projection_rebuild", database, generation, started, "error", CauseProjectionBoundExceeded, "cohort_size", similarityMaxCohortVectors+1)
-		return err
-	}
-
-	scanned := ScanVectors(candidates, policy)
-	shaped := make([]SimilarityNeighborhood, 0, len(scanned))
-	for _, nb := range scanned {
-		records := ApplySimilarityMarginPolicy(nb.Records, policy)
-		if len(records) == 0 {
-			continue
+	}()
+	var coverage *seam.PalaceScopedIndexCoverageReply
+	if coverageOwner != nil {
+		releaseMemory, reserveErr := tryReserveSimilarityMemory(ctx, similarityWorkingReserve)
+		if reserveErr != nil {
+			p.diagnostic("warn", "projection_rebuild", database, generation, started, "unavailable", reserveErr.Error())
+			return reserveErr
 		}
-		for i := range records {
-			records[i].Rank = i + 1
+		if file != nil {
+			err = similarityWriteCapturedCoverage(ctx, coverageOwner, view, cohort, revision, file.session.dir)
+			file.hasCoverage = err == nil
+		} else {
+			coverage, err = similarityCaptureCoverage(ctx, coverageOwner, view, cohort, revision)
 		}
-		shaped = append(shaped, SimilarityNeighborhood{Source: nb.Source, Records: records})
-	}
-	final := MarkReciprocal(FilterSimilarityNeighborhoods(shaped, policy))
-
-	neighbors := make(map[int64][]SimilarityRecord, len(final))
-	entries := 0
-	for _, nb := range final {
-		if len(nb.Records) == 0 {
-			continue
+		releaseMemory()
+		if err != nil {
+			return err
 		}
-		neighbors[nb.Source] = nb.Records
-		entries += len(nb.Records)
-	}
-	approxBytes := int64(entries)*similarityBytesPerRecord + int64(len(neighbors))*similaritySourceOverheadBytes
-	if entries > ProjectionMaxEntries || approxBytes > ProjectionMaxRetainedBytes {
-		err := projectionUnavailable("The Palace similarity projection exceeds its retention bound.", CauseProjectionBoundExceeded)
-		p.diagnostic("warn", "projection_rebuild", database, generation, started, "error", CauseProjectionBoundExceeded, "entries", entries, "approx_bytes", approxBytes)
-		return err
-	}
-
-	elapsed := time.Since(started)
-	if elapsed > similarityRebuildCeiling {
-		// The scan already ran; a partial result is never published as
-		// complete, so the finished
-		// computation is discarded rather than trimmed or served stale.
-		err := projectionUnavailable("The Palace similarity rebuild exceeded its 60-second ceiling.", CauseProjectionBoundExceeded)
-		p.diagnostic("warn", "projection_rebuild", database, generation, started, "error", CauseProjectionBoundExceeded, "cohort_size", len(candidates))
-		return err
 	}
 	if err := memoryContext(ctx); err != nil {
-		// Cancelled: leave the previous state intact and publish nothing
-		// partial.
 		return err
 	}
-
+	currentPolicy, currentRevision, err := p.resolvePolicy(ctx)
+	if err != nil {
+		return err
+	}
+	currentCohort, err := p.resolveCohort(ctx)
+	if err != nil {
+		return err
+	}
+	if currentPolicy != policy || currentRevision != revision || currentCohort != cohort {
+		return similarityRebuildStale()
+	}
+	if err := p.checkGeneration(ctx, database, generation); err != nil {
+		return err
+	}
+	elapsed := time.Since(started)
 	built := &similarityBuilt{
-		generation:    generation,
-		builtUnder:    BuiltUnder{Cohort: cohort, ConfigRevision: configRevision},
-		policy:        policy,
-		state:         ProjectionReady,
-		neighbors:     neighbors,
-		archived:      archived,
-		entries:       entries,
-		approxBytes:   approxBytes,
-		builtAt:       time.Now().UTC(),
-		rebuildMillis: elapsed.Milliseconds(),
+		generation: generation, builtUnder: BuiltUnder{Cohort: cohort, ConfigRevision: revision},
+		policy: policy, state: ProjectionReady, neighbors: neighbors, archived: archived,
+		entries: entries, approxBytes: approxBytes,
+		onDemand: onDemand, stats: stats, builtAt: time.Now().UTC(), rebuildMillis: elapsed.Milliseconds(),
+		file: file, coverage: coverage,
 	}
 	p.mu.Lock()
+	if p.closed || gate.discarded || p.epochs[database] != gate.epoch || ctx.Err() != nil {
+		p.mu.Unlock()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return similarityRebuildStale()
+	}
+	p.nextIdentity++
+	built.identity = p.nextIdentity
+	retired := p.retireSimilarityLocked(p.built[database])
+	if p.built == nil {
+		p.built = make(map[string]*similarityBuilt)
+	}
 	p.built[database] = built
 	p.mu.Unlock()
-
+	published = true
+	p.closeSimilarityFile(retired)
 	p.diagnostic("info", "projection_rebuild", database, generation, started, "ok", "",
-		"config_revision", configRevision, "cohort_model", cohort.Model, "cohort_dimensions", cohort.Dimensions,
-		"cohort_size", len(candidates), "sources", len(neighbors), "records", entries, "entries", entries, "approx_bytes", approxBytes)
+		"config_revision", revision, "cohort_model", cohort.Model, "cohort_dimensions", cohort.Dimensions,
+		"cohort_size", cohortSize, "sources", stats.Sources, "records", stats.Records,
+		"entries", entries, "approx_bytes", built.approxBytes, "on_demand", onDemand)
+	return nil
+}
+
+func (p *SimilarityProjection) checkGeneration(ctx context.Context, database string, held Generation) error {
+	if err := memoryContext(ctx); err != nil {
+		return err
+	}
+	if p.store == nil {
+		return nil
+	}
+	current, err := p.store.CurrentGeneration(ctx, database)
+	if err != nil {
+		return err
+	}
+	if current.Database != held.Database || current.Digest != held.Digest {
+		return similarityRebuildStale()
+	}
 	return nil
 }
 

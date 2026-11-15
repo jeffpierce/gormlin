@@ -55,6 +55,11 @@ func newSequencedSink(down Sink, cfgRev seam.ConfigRevision, op *opState, cmd se
 // sequence would let a caller believe it saw every event when the adapter's
 // own accounting disagreed.
 func (s *sequencedSink) Emit(ev seam.StreamEvent) error {
+	return s.emitPrepared(s.stamp(ev))
+}
+
+// emitPrepared retains the exact envelope used by producer frame sizing.
+func (s *sequencedSink) emitPrepared(ev seam.StreamEvent) error {
 	s.mu.Lock()
 	if ev.Sequence != s.expectedSeq {
 		want := s.expectedSeq
@@ -83,6 +88,11 @@ func (s *sequencedSink) Emit(ev seam.StreamEvent) error {
 	}
 	s.mu.Unlock()
 
+	return asHostSink(s.down.Emit(ev))
+}
+
+func (s *sequencedSink) stamp(ev seam.StreamEvent) seam.StreamEvent {
+	seq := ev.Sequence
 	ev.SchemaVersion = seam.SchemaStreamEvent
 	ev.OperationID = s.op.operationID
 	ev.TraceID = s.op.traceID
@@ -104,7 +114,7 @@ func (s *sequencedSink) Emit(ev seam.StreamEvent) error {
 		EmittedBy:          string(seam.ModuleMessage),
 	}
 
-	return asHostSink(s.down.Emit(ev))
+	return ev
 }
 
 func providerItemID(id *string) string {

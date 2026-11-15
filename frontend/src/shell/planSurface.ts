@@ -4,11 +4,12 @@ import type { PermissionTier, ResolvedPermissionTier } from '../bridge/permissio
 
 export interface PlanDecisionInput {
   readonly toolCallId: string;
-  readonly decision: 'approve' | 'reject';
+  readonly decision: 'approve' | 'reject' | 'stop_recovery';
   readonly editedPlan?: string;
   readonly editedObjective?: string;
   readonly editedSteps?: readonly GoalStep[];
   readonly reason?: string;
+  readonly recreateMissingGoal?: boolean;
 }
 
 /** What a Plan card needs from the chat surface it sits in. */

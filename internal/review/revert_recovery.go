@@ -51,7 +51,7 @@ func (h *Host) reconcileRevert(ctx context.Context, endpoint seam.SurfaceEndpoin
 	var proposal Proposal
 	var receipt RevertReceipt
 	var replayed bool
-	err = h.book.with(func() error {
+	err = h.book.admit(func() error {
 		var e error
 		if reply, replayed, e = h.book.replayLocked(endpoint, command); replayed || e != nil {
 			return e

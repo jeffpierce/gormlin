@@ -11,7 +11,7 @@ const CONNECTION_WORDS: Readonly<Record<string, string>> = {
 };
 const DELIVERY_WORDS: Readonly<Record<string, string>> = {
   pending: 'Waiting to send', sending: 'Sending', delivered: 'Delivered', failed: 'Failed',
-  interrupted: 'Interrupted; it may have arrived', rerouted: 'Sent again',
+  interrupted: 'Interrupted; it may have arrived', rerouted: 'Replacement queued',
 };
 
 function observedSessionText(value: string | null | undefined): string {
@@ -28,6 +28,7 @@ export function DiscordAdminPanel({ client }: { readonly client: HostClient }) {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [rerouteChoice, setRerouteChoice] = useState<string | null>(null);
   const [operator, setOperator] = useState('');
   const [channel, setChannel] = useState('');
   const [token, setToken] = useState('');
@@ -69,7 +70,8 @@ export function DiscordAdminPanel({ client }: { readonly client: HostClient }) {
     setStatus(null);
     try {
       await client.rerouteDiscordDelivery(deliveryId);
-      setStatus('Sent again as a new delivery; the original stays in history.');
+      setRerouteChoice(null);
+      setStatus('Replacement queued. Delivery is not confirmed yet; the original stays in history.');
       await refreshHistory();
     } catch (cause) {
       setHistoryError(adminErrorText(cause, 'Discord delivery could not be rerouted.'));
@@ -122,7 +124,7 @@ export function DiscordAdminPanel({ client }: { readonly client: HostClient }) {
     <section aria-labelledby="discord-delivery-heading" className="adminRuntime__section">
       <div className="adminRuntime__cardHeader"><h3 id="discord-delivery-heading">Delivery history</h3>
         <button type="button" onClick={() => void refreshHistory()} disabled={historyBusy}>{historyBusy ? 'Refreshing…' : 'Refresh history'}</button></div>
-      <p className="adminRuntime__help" title="Each delivery keeps the bot, user and direct message it was addressed to. Send again creates a new delivery to the destination saved now; it never edits the old one. An interrupted delivery may already have arrived in Discord.">Send again delivers the same output as a new message.</p>
+      <p className="adminRuntime__help" title="Each delivery keeps the bot, user and direct message it was addressed to. Send again creates a new delivery to the destination saved now; it never edits the old one. An interrupted delivery may already have arrived in Discord.">Send again queues a new copy. Any earlier copy or partial delivery may still be in Discord.</p>
       {historyError && <p role="alert" className="adminRuntime__notice"><CodedMessage text={historyError} /></p>}
       {!history && !historyError && <p role="status" className="adminRuntime__notice">Reading delivery history…</p>}
       {history && history.items.length === 0 && <p className="adminRuntime__help">No Discord deliveries yet.</p>}
@@ -131,9 +133,14 @@ export function DiscordAdminPanel({ client }: { readonly client: HostClient }) {
         return <li key={delivery.delivery_id}>
           <span>{adminTime(delivery.updated_at || delivery.created_at)} · {DELIVERY_WORDS[delivery.status] ?? delivery.status} · to user {delivery.destination.operator_id}{attempts.length > 1 ? ` · ${attempts.length} attempts` : ''}{files.length > 0 ? ` · ${files.map((file) => file.filename || 'attachment').join(', ')}` : ''}</span>
           {delivery.cause && <span className="adminRuntime__cause">{delivery.cause}</span>}
-          {(delivery.status === 'pending' || delivery.status === 'interrupted' || delivery.status === 'failed') && <button type="button" disabled={busy || !settings?.configured || settings.connection_state !== 'connected'} onClick={() => void reroute(delivery.delivery_id)}>
+          {(delivery.status === 'pending' || delivery.status === 'interrupted' || delivery.status === 'failed') && <button type="button" disabled={busy || !settings?.configured || settings.connection_state !== 'connected'} onClick={() => setRerouteChoice(delivery.delivery_id)}>
             Send again
           </button>}
+          {rerouteChoice === delivery.delivery_id && ['pending', 'interrupted', 'failed'].includes(delivery.status) && <div role="group" aria-label="Confirm new Discord delivery">
+            <p>The previous request may already have delivered some or all of this reply. Queue a new copy to user {settings?.operator_id} in channel {settings?.dm_channel_id}? This can create duplicate messages.</p>
+            <button type="button" disabled={busy || settings?.connection_state !== 'connected'} onClick={() => void reroute(delivery.delivery_id)}>Queue another copy</button>
+            <button type="button" disabled={busy} onClick={() => setRerouteChoice(null)}>Cancel</button>
+          </div>}
         </li>;
       })}</ul>}
       {history?.next_before_delivery_id && <button type="button" onClick={() => void refreshHistory(true)} disabled={historyBusy}>{historyBusy ? 'Loading…' : 'Older deliveries'}</button>}

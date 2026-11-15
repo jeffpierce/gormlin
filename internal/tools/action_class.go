@@ -59,7 +59,7 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"dag", "task_hold"}: ActionExternal,
 	{"jobs", "list"}:     ActionRead, {"jobs", "status"}: ActionRead, {"jobs", "output"}: ActionRead,
 	{"jobs", "cancel"}:  ActionExternal,
-	{"jobs", "archive"}: ActionExternal, {"jobs", "unarchive"}: ActionExternal, {"jobs", "delete"}: ActionExternal, {"jobs", "archived"}: ActionRead,
+	{"jobs", "archive"}: ActionExternal, {"jobs", "unarchive"}: ActionExternal, {"jobs", "delete"}: ActionExternal, {"jobs", "archived"}: ActionRead, {"jobs", "archived_review"}: ActionRead,
 	{"agents", "conversation_list"}: ActionRead, {"agents", "conversation_archived"}: ActionRead, {"agents", "conversation_archive"}: ActionExternal,
 	{"agents", "conversation_unarchive"}: ActionExternal, {"agents", "conversation_delete"}: ActionExternal, {"teams", "post"}: ActionExternal,
 	{"mcp", "status"}: ActionRead, {"mcp", "list_tools"}: ActionRead, {"mcp", "read_result"}: ActionRead,

@@ -110,6 +110,10 @@ func flatDelta(ev seam.StreamEvent) *seam.PageStreamDelta {
 		return &seam.PageStreamDelta{Text: &text, Images: generatedDeltaImages(ev.Delta)}
 	case seam.StreamToolProgress:
 		callID, note := providerItem(ev), joinDeltaText(ev.Delta)
+		if ev.ToolEvent != nil {
+			callID = firstNonEmpty(string(ev.ToolEvent.ToolCallID), callID)
+			note = firstNonEmpty(ev.ToolEvent.Note, note)
+		}
 		return &seam.PageStreamDelta{ToolCallID: &callID, Note: &note}
 	case seam.StreamToolStarted:
 		d := decodeToolBlock(ev)

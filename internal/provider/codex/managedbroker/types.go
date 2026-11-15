@@ -15,10 +15,10 @@ import (
 )
 
 const (
-	maxParticipants  = 128
-	reconcileTimeout = 30 * time.Second
-	interruptTimeout = 8 * time.Second
-	maxTombstones    = 4096
+	maxParticipants       = 128
+	reconcileTimeout      = 30 * time.Second
+	interruptTimeout      = 8 * time.Second
+	retainedIdentityCache = 4096 // cache only; exact identities remain on disk
 )
 
 type Spec struct {
@@ -32,6 +32,7 @@ type Spec struct {
 	// ObserveLateUsage persists exact original-attempt usage after the stream
 	// stops consuming it. The callback must honor its bounded context.
 	ObserveLateUsage func(context.Context, managedprocess.Event) error
+	RetainedUsage    *UsageRetention
 }
 
 type route struct {
@@ -65,6 +66,15 @@ type broker struct {
 	threads              map[string]*Participant
 	fences               map[string]bool
 	tombstones           map[turnKey]bool
+	retentionReaders     int
+	retentionClosing     bool
+	retention            *retentionIndex
+	retentionErr         error
+	retentionVersion     uint64
+	retentionPending     map[retentionKey]*retentionPublication
+	eventRouter          *brokerEventRouter
+	replayGates          map[string]int
+	usageWriters         map[seam.OpaqueID]usageRetentionWriter
 	pendingThread        *Participant
 	pendingTurns         map[string]*Participant
 	early                []managedprocess.Event

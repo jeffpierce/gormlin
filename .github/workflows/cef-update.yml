@@ -13,6 +13,11 @@ permissions:
   contents: write
   pull-requests: write
 
+# Avoid two scheduled/manual runs creating the same update simultaneously.
+concurrency:
+  group: cef-update
+  cancel-in-progress: false
+
 jobs:
   prepare:
     runs-on: ubuntu-latest
@@ -27,6 +32,8 @@ jobs:
           node-version: 24
       - name: Check for a newer stable CEF
         id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set +e
           node tools/cef/pin.mjs check | tee check.txt
@@ -42,16 +49,25 @@ jobs:
           fi
           version=$(sed -n 's/^Update available: node tools\/cef\/pin.mjs update //p' check.txt)
           branch="cef-update/$version"
-          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
-            echo "Branch $branch already exists; its PR is the pending update."
+          open_pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state open --json number --jq 'length')
+          if [ "$open_pr" != 0 ]; then
+            echo "An open PR for $branch already tracks this update."
             echo "update=false" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "Reusing $branch: no open PR exists; rebuild and retry PR creation."
+            echo "reuse=true" >> "$GITHUB_OUTPUT"
+          else
+            rc=$?
+            # ls-remote uses 2 for no matching branch. Other failures are not absence.
+            if [ "$rc" != 2 ]; then exit "$rc"; fi
           fi
           echo "update=true" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
       - name: Rewrite the pin and push the branch
-        if: steps.check.outputs.update == 'true'
+        if: steps.check.outputs.update == 'true' && steps.check.outputs.reuse != 'true'
         run: |
           node tools/cef/pin.mjs update "${{ steps.check.outputs.version }}"
           git config user.name "cef-update"
@@ -94,7 +110,7 @@ jobs:
   macos:
     needs: prepare
     if: needs.prepare.outputs.update == 'true'
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
         with:

@@ -57,27 +57,80 @@ func (darwinInstaller) install(ctx context.Context, m *Manager, op *operation) e
 	if err != nil || home == "" {
 		return &Error{Cause: "install_path_unavailable"}
 	}
-	staging, err := os.MkdirTemp("", "gormlin-ollama-*")
+	staging, stagingID, err := m.createSetupStage(op, os.TempDir(), "gormlin-ollama-", "", "download_stage")
 	if err != nil {
 		return &Error{Cause: "install_staging_failed"}
 	}
-	defer os.RemoveAll(staging)
+	defer func() { _ = m.removeOwnedPath(op, staging) }()
 	dmg := filepath.Join(staging, "Ollama.dmg")
 	if err := downloadFile(ctx, m.downloadClient, "https://ollama.com/download/Ollama.dmg", dmg); err != nil {
 		return err
 	}
 	mount := filepath.Join(staging, "mount")
+	mountID, err := m.reserveSetupResource(op, "macos_mount", staging, mount, stagingID)
+	if err != nil {
+		return err
+	}
 	if err := os.Mkdir(mount, 0700); err != nil {
-		return &Error{Cause: "install_staging_failed"}
+		// This resource is the mount attachment; the attach command has not
+		// been entered even if the mountpoint directory already existed.
+		return errors.Join(&Error{Cause: "install_staging_failed"}, m.settleSetupResource(op, mountID, "not_created"))
 	}
-	if _, err := runOwnedCommand(ctx, m, op, "/usr/bin/hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, dmg); err != nil {
-		return &Error{Cause: "installer_mount_failed"}
-	}
-	defer func() {
+	mountAttempted := false
+	mountAttached := false
+	detachMount := func() error {
 		cleanup, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		_, _ = runOwnedCommand(cleanup, m, nil, "/usr/bin/hdiutil", "detach", mount)
+		_, _, err := runOwnedCommandForCleanup(cleanup, m, op, staging, "/usr/bin/hdiutil", "detach", mount)
+		if err != nil {
+			return err
+		}
+		if !mountAttached {
+			return errors.New("mount attachment outcome is unconfirmed")
+		}
+		// This is same-owner live detach evidence, not a cold mount identity.
+		return m.settleSetupResource(op, mountID, "released")
+	}
+	// Reserve the one cleanup obligation before attach can have an effect.
+	// Until attach returns or unwinds, retry cannot run the detach callback.
+	detachReservation, err := m.reserveRetainedPathCleanup(op, staging, detachMount)
+	if err != nil {
+		return errors.Join(err, m.settleSetupResource(op, mountID, "not_created"))
+	}
+	defer func() {
+		if err := m.finishRetainedPathCleanup(detachReservation, mountAttempted); err != nil {
+			m.log.Warn("Ollama installer mount cleanup ownership remains unconfirmed", "module", "onboarding.local",
+				"operation_id", operationID(op), "cause_type", "mount_detach_unconfirmed", "resource_retained", true)
+			return
+		}
+		if !mountAttempted {
+			_ = m.settleSetupResource(op, mountID, "not_created")
+			return
+		}
+		if m.hasOwnedProcessFor(op) {
+			m.log.Warn("Ollama installer mount detach remains unconfirmed", "module", "onboarding.local",
+				"operation_id", operationID(op), "cause_type", "mount_detach_waiting_for_owned_process", "resource_retained", true)
+			return
+		}
+		if !m.waitRetainedPath(context.Background(), staging) {
+			m.log.Warn("Ollama installer mount detach remains unconfirmed", "module", "onboarding.local",
+				"operation_id", operationID(op), "cause_type", "mount_detach_unconfirmed", "resource_retained", true)
+		}
 	}()
+	if op != nil {
+		m.changedOperation(op)
+	}
+	if err := m.persistSetup(op); err != nil {
+		return err
+	}
+	// A panic after entering the launcher cannot establish that no attach ran.
+	mountAttempted = true
+	_, created, err := runOwnedCommandWithCreation(ctx, m, op, "/usr/bin/hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, dmg)
+	mountAttempted = created
+	mountAttached = err == nil && created
+	if err != nil {
+		return &Error{Cause: "installer_mount_failed"}
+	}
 	source := filepath.Join(mount, "Ollama.app")
 	if _, err := os.Stat(source); err != nil {
 		return &Error{Cause: "installer_contents_unavailable"}
@@ -106,8 +159,16 @@ func (darwinInstaller) install(ctx context.Context, m *Manager, op *operation) e
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return &Error{Cause: "install_path_unavailable"}
 	}
-	copyPath := filepath.Join(applications, ".Ollama.app-install-"+strconv.FormatInt(time.Now().UnixNano(), 10)+".app")
-	defer os.RemoveAll(copyPath)
+	copyPath, copyID, err := m.createSetupStage(op, applications, ".Ollama.app-install-", ".app", "macos_copy_stage")
+	if err != nil {
+		return &Error{Cause: "install_staging_failed"}
+	}
+	published := false
+	defer func() {
+		if !published {
+			_ = m.removeOwnedPath(op, copyPath)
+		}
+	}()
 	if _, err := runOwnedCommand(ctx, m, op, "/usr/bin/ditto", source, copyPath); err != nil {
 		return &Error{Cause: "install_copy_failed"}
 	}
@@ -119,6 +180,10 @@ func (darwinInstaller) install(ctx context.Context, m *Manager, op *operation) e
 			return &Error{Cause: "install_target_exists"}
 		}
 		return &Error{Cause: "install_publish_failed"}
+	}
+	published = true
+	if err := m.settleSetupResource(op, copyID, "released"); err != nil {
+		return err
 	}
 	return nil
 }
@@ -141,6 +206,9 @@ func darwinBundleExecutable(ctx context.Context, m *Manager, op *operation, appP
 }
 
 func (darwinInstaller) start(ctx context.Context, m *Manager, op *operation, appPath string) error {
+	if cause := ownedEndpointCause("darwin", op.endpoint); cause != "" {
+		return &Error{Cause: cause}
+	}
 	if !filepath.IsAbs(appPath) || !strings.HasSuffix(appPath, ".app") {
 		return &Error{Cause: "install_launch_failed"}
 	}

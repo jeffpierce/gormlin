@@ -72,10 +72,13 @@ func emptyTokenBudgetObservation(ctx context.Context, runtime *Runtime, budget s
 		return unmeasured("goal-owned work or attribution evidence exists without a complete token projection", "goal_work_evidence", nil)
 	}
 	history, err := conversationReader.ReadGoalAcceptedWork(ctx, seam.GoalAcceptedWorkQuery{
-		GoalID: view.GoalID, Target: view.Target, CreatedAt: evidence.CreatedAt,
+		GoalID: view.GoalID, Target: view.Target, CreatedAt: evidence.CreatedAt, StartToken: evidence.AcceptedWorkStart,
 	})
 	if err != nil {
 		return unmeasured("exact conversation-chain accepted-work history is incomplete", "conversation_history", err)
+	}
+	if history.AcceptedOperationCount != 0 {
+		return unmeasured("accepted provider work exists without a complete token projection", "conversation_history", nil)
 	}
 	if !history.Complete {
 		reason := history.Reason
@@ -83,9 +86,6 @@ func emptyTokenBudgetObservation(ctx context.Context, runtime *Runtime, budget s
 			reason = "reader marked accepted-work coverage incomplete"
 		}
 		return unmeasured("exact conversation-chain accepted-work history is incomplete", "conversation_history", errors.New(reason))
-	}
-	if history.AcceptedOperationCount != 0 {
-		return unmeasured("accepted provider work exists without a complete token projection", "conversation_history", nil)
 	}
 	zero := "0"
 	observation.State, observation.Coverage, observation.ObservedValue, observation.ObservedAt, observation.Reason = "within_limit", "complete", &zero, history.ObservedAt, ""

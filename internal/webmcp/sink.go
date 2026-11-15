@@ -8,10 +8,14 @@ import (
 // It runs on the CEF UI thread and never blocks.
 func (s *Service) PageMessage(msg seam.WebMCPPageMessage) {
 	s.mu.Lock()
+	if s.permanentQuiescentLocked() {
+		s.mu.Unlock()
+		return
+	}
 	cause := s.admitLocked(msg)
 	s.mu.Unlock()
 	if cause == "late_result" {
-		// The call already ended (timeout, stop, navigation); its answer is moot.
+		// No matching live/retained reservation remains for this context.
 		s.log.Info("webmcp.inbound.dropped", "receipt", true, "handle", msg.Handle, "type", msg.Type, "cause", cause)
 		return
 	}
@@ -27,16 +31,25 @@ func (s *Service) PageMessage(msg seam.WebMCPPageMessage) {
 
 // admitLocked decides where msg goes and returns the cause when it is dropped.
 func (s *Service) admitLocked(msg seam.WebMCPPageMessage) string {
+	// A reversible close still observes registry changes, so Stay/Resume cannot
+	// resurrect a stale tool snapshot. Only permanent lifetime retirement drops
+	// new registry traffic; existing call outcomes retain their bounded owner.
+	if s.stopped && msg.Type != seam.WebMCPMsgResult && msg.Type != seam.WebMCPMsgNavigating && msg.Type != seam.WebMCPMsgInteraction {
+		return "service_closing"
+	}
 	switch msg.Type {
 	case seam.WebMCPMsgTools:
 		if _, held := s.slots[msg.Handle]; !held && len(s.slots) >= maxTabs {
 			return "slots_full"
 		}
-		s.slots[msg.Handle] = msg
+		if previous, held := s.slots[msg.Handle]; held {
+			s.completeIngressLocked(previous)
+		}
+		s.slots[msg.Handle] = s.inboundLocked(msg)
 		return ""
 	case seam.WebMCPMsgResult, seam.WebMCPMsgNavigating, seam.WebMCPMsgInteraction:
 		c := s.byTab[msg.Handle]
-		if c == nil || c.context != msg.Context {
+		if c == nil || c.context != msg.Context || c.ingressSealed {
 			return "late_result"
 		}
 	case seam.WebMCPMsgHello, seam.WebMCPMsgRejected:
@@ -47,7 +60,7 @@ func (s *Service) admitLocked(msg seam.WebMCPPageMessage) string {
 		s.degradeLocked(msg.Handle, msg.Context, "queue_full")
 		return "queue_full"
 	}
-	s.queue = append(s.queue, msg)
+	s.queue = append(s.queue, s.inboundLocked(msg))
 	s.perTab[msg.Handle]++
 	return ""
 }
@@ -66,14 +79,21 @@ func (s *Service) degradeLocked(handle int32, ctx seam.BrowserReadContext, cause
 // Undeliverable ends the call a host-to-page body was addressed to.
 func (s *Service) Undeliverable(handle int32, target seam.BrowserReadContext, callID, cause string) {
 	s.mu.Lock()
+	if s.permanentQuiescentLocked() {
+		s.mu.Unlock()
+		return
+	}
 	c := s.calls[callID]
+	matching := c != nil && c.handle == handle && c.context == target
+	if matching {
+		s.terminateLocked(c, &target, fail(seam.CodeWebMCPContextGone, seam.WebMCPCauseUndeliverable+cleanName(cause, seam.WebMCPMaxCauseUnits-len(seam.WebMCPCauseUndeliverable)), ""))
+	}
 	s.mu.Unlock()
-	if c == nil {
+	if !matching {
 		s.log.Debug("webmcp.call.late_result", "handle", handle, "call_id", callID, "cause", "undeliverable:"+cause)
 		return
 	}
-	s.log.Warn("webmcp.call.undeliverable", "effect", "call_failed", "handle", handle, "call_id", callID, "context_id", target.ContextID, "cause", cause)
-	c.terminate(fail(seam.CodeWebMCPContextGone, seam.WebMCPCauseUndeliverable+cleanName(cause, seam.WebMCPMaxCauseUnits-len(seam.WebMCPCauseUndeliverable)), ""))
+	s.log.Warn("webmcp.call.undeliverable", "effect", "target_failure_observed", "handle", handle, "call_id", callID, "context_id", target.ContextID, "cause", cause)
 }
 
 // internalReleased is the queue's own message type for ContextReleased, so a
@@ -85,12 +105,16 @@ const internalReleased = "_context_released"
 // waits for its next document (after a declarative submit) survives it.
 func (s *Service) ContextReleased(handle int32, target seam.BrowserReadContext) {
 	s.mu.Lock()
+	if s.permanentQuiescentLocked() {
+		s.mu.Unlock()
+		return
+	}
 	if len(s.queue) >= 2*maxQueue {
 		s.releaseLocked(handle, target)
 		s.mu.Unlock()
 		return
 	}
-	s.queue = append(s.queue, seam.WebMCPPageMessage{Handle: handle, Context: target, Type: internalReleased})
+	s.queue = append(s.queue, s.inboundLocked(seam.WebMCPPageMessage{Handle: handle, Context: target, Type: internalReleased}))
 	s.perTab[handle]++
 	s.mu.Unlock()
 	select {
@@ -111,11 +135,15 @@ func (s *Service) releaseLocked(handle int32, target seam.BrowserReadContext) {
 // can never settle. The join calls it from the renderer-gone event.
 func (s *Service) RendererGone(handle int32) {
 	s.mu.Lock()
+	if s.permanentQuiescentLocked() {
+		s.mu.Unlock()
+		return
+	}
 	if e := s.entries[handle]; e != nil {
 		s.clearLocked(e, seam.WebMCPCauseRendererGone, seam.WebMCPCauseRendererGone)
 	}
 	if c := s.byTab[handle]; c != nil {
-		c.terminate(fail(seam.CodeWebMCPContextGone, seam.WebMCPCauseRendererGone, ""))
+		s.terminateLocked(c, nil, fail(seam.CodeWebMCPContextGone, seam.WebMCPCauseRendererGone, ""))
 	}
 	s.mu.Unlock()
 }
@@ -123,28 +151,46 @@ func (s *Service) RendererGone(handle int32) {
 // TabClosed forgets the tab. The join calls it when a tab closes.
 func (s *Service) TabClosed(handle int32) {
 	s.mu.Lock()
+	s.closeRevision++
+	if s.permanentQuiescentLocked() {
+		s.mu.Unlock()
+		return
+	}
 	if e := s.entries[handle]; e != nil {
 		s.clearLocked(e, "", seam.WebMCPCauseTabClosed)
 		delete(s.entries, handle)
 	}
-	delete(s.slots, handle)
+	if previous, held := s.slots[handle]; held {
+		s.completeIngressLocked(previous)
+		delete(s.slots, handle)
+	}
 	if c := s.byTab[handle]; c != nil {
-		c.terminate(fail(seam.CodeWebMCPContextGone, seam.WebMCPCauseTabClosed, ""))
+		s.terminateLocked(c, nil, fail(seam.CodeWebMCPContextGone, seam.WebMCPCauseTabClosed, ""))
 	}
 	s.mu.Unlock()
 }
 
+// Final stop still accepts settlement while an exact reservation exists. Once
+// none remains, native callbacks do not refill a dead worker or log through
+// dependencies that composition may dispose after the actual producer join.
+func (s *Service) permanentQuiescentLocked() bool { return s.stopped && len(s.calls) == 0 }
+
 // clearLocked empties the entry (state none with entryCause) and fails the
-// call bound to its context with callCause, except a call waiting for its next
-// document.
+// call bound to its context with callCause. A context release retains the
+// navigation-survival exception until its admitted prefix has been applied.
 func (s *Service) clearLocked(e *entry, entryCause, callCause string) {
 	s.log.Info("webmcp.registry.cleared", "handle", e.handle, "context_id", e.context.ContextID, "cause", callCause, "tools", len(e.tools))
 	e.state, e.cause, e.tools, e.seq = seam.WebMCPRegistryNone, entryCause, nil, 0
 	c := s.byTab[e.handle]
-	if c == nil || c.context != e.context || c.phase == phaseNavigating {
+	if c == nil || c.context != e.context {
 		return
 	}
-	c.terminate(fail(seam.CodeWebMCPContextGone, callCause, ""))
+	err := fail(seam.CodeWebMCPContextGone, callCause, "")
+	if callCause == seam.WebMCPCauseContextReleased {
+		s.terminateReleasedLocked(c, e.context, err)
+		return
+	}
+	s.terminateLocked(c, nil, err)
 }
 
 // InteractionOpen reports whether a page on this tab is waiting for the

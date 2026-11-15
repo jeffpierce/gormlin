@@ -20,7 +20,7 @@ func NewManager(ctx context.Context, log *slog.Logger, confiner *sandbox.Confine
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(discardWriter{}, nil))
 	}
-	m := &Manager{ctx: managerCtx, cancel: cancel, log: log, servers: map[string]*serverEntry{}, changed: make(chan string, 64), confiner: confiner}
+	m := &Manager{ctx: managerCtx, cancel: cancel, log: log, servers: map[string]*serverEntry{}, changed: make(chan *runtimeSession, 64), confiner: confiner}
 	m.sessions = map[*runtimeSession]struct{}{}
 	m.loopDone = make(chan struct{})
 	go m.refreshLoop()
@@ -37,7 +37,7 @@ type Manager struct {
 	log       *slog.Logger
 	servers   map[string]*serverEntry
 	order     []string
-	changed   chan string
+	changed   chan *runtimeSession
 	closed    bool
 	closeOnce sync.Once
 	prepWG    sync.WaitGroup
@@ -48,43 +48,50 @@ type Manager struct {
 }
 
 type serverEntry struct {
-	config         seam.MCPServerConfig
-	revision       uint64
-	runtimeEnabled bool
-	state          string
-	cause          string
-	stderrTail     string
-	observed       time.Time
-	gen            uint64
-	nextGeneration uint64
-	intent         uint64
-	preparing      context.CancelFunc
-	current        *runtimeSession
-	sessions       map[*runtimeSession]struct{}
+	config          seam.MCPServerConfig
+	revision        uint64
+	runtimeEnabled  bool
+	runtimeDisabled bool
+	prepareContext  context.Context
+	state           string
+	cause           string
+	stderrTail      string
+	observed        time.Time
+	gen             uint64
+	nextGeneration  uint64
+	intent          uint64
+	preparing       context.CancelFunc
+	current         *runtimeSession
+	sessions        map[*runtimeSession]struct{}
 }
 
 var _ seam.MCPGateway = (*Manager)(nil)
 
 func (m *Manager) refreshLoop() {
 	defer close(m.loopDone)
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
 	for {
 		select {
 		case <-m.ctx.Done():
 			return
-		case name := <-m.changed:
-			m.refreshChanged(name)
+		case session := <-m.changed:
+			m.refreshChanged(session)
+		case <-ticker.C:
+			m.queueCatalogChanges()
 		}
 	}
 }
 
-func (m *Manager) refreshChanged(name string) {
+func (m *Manager) refreshChanged(current *runtimeSession) {
+	name := current.serverName
 	m.mu.RLock()
 	e := m.servers[name]
-	if e == nil || !e.runtimeEnabled || e.current == nil {
+	if e == nil || !e.runtimeEnabled || e.current != current {
 		m.mu.RUnlock()
+		current.clearChanged()
 		return
 	}
-	current := e.current
 	if !current.acquire() {
 		m.mu.RUnlock()
 		return
@@ -95,7 +102,7 @@ func (m *Manager) refreshChanged(name string) {
 	defer cancel()
 	if err := current.refreshCatalog(ctx); err != nil {
 		cause := safeCause(err)
-		if current.observer.requiresAuth() {
+		if isAuthenticationError(err) {
 			m.markAuthenticationRequired(name, current)
 			cause = "auth_required"
 			m.log.Info("mcp client authentication required", "module", "mcp.client", "operation_id", seam.NewOpaqueID(),
@@ -104,7 +111,14 @@ func (m *Manager) refreshChanged(name string) {
 		}
 		m.log.Warn("mcp client catalog refresh failed", "module", "mcp.client", "server", name, "generation", current.generation, "cause", cause, "effect", "MCP tool list may be stale")
 	}
+	current.mu.RLock()
+	count, stale, epoch, attempted := len(current.catalog), current.catalogStale, current.catalogEpoch, current.catalogAttempt
+	current.mu.RUnlock()
+	m.log.Info("mcp client catalog refresh observed", "module", "mcp.client", "server", name,
+		"generation", current.generation, "config_revision", current.configRevision, "catalog_count", count,
+		"catalog_stale", stale, "invalidation_epoch", epoch, "attempted_epoch", attempted, "refresh_again", epoch != attempted)
 	current.clearChanged()
+	current.queueCatalogChange()
 }
 
 func (m *Manager) markAuthenticationRequired(name string, session *runtimeSession) {
@@ -129,11 +143,16 @@ func (m *Manager) stateLocked(name string, e *serverEntry) seam.MCPServerState {
 		}
 		e.current.mu.RUnlock()
 	}
-	return state
+	return projectAuthentication(state, e)
 }
 
 func cloneConfig(c seam.MCPServerConfig) seam.MCPServerConfig {
 	c.Arguments = append([]string(nil), c.Arguments...)
+	c.HiddenTools = append([]string(nil), c.HiddenTools...)
+	if c.Sandbox != nil {
+		value := *c.Sandbox
+		c.Sandbox = &value
+	}
 	c.Environment = cloneMap(c.Environment)
 	c.EnvironmentFrom = cloneMap(c.EnvironmentFrom)
 	c.HeaderEnvironment = cloneMap(c.HeaderEnvironment)

@@ -22,7 +22,7 @@ static cef_scheme_handler_factory_t* g_home_factory = NULL;
 static cef_scheme_handler_factory_t* g_shell_factory = NULL;
 static int g_home_registered = 0;
 static int g_shell_registered = 0;
-static int g_secure_home_registered = 0;
+
 static int g_home_scheme_failed = 0;
 
 static void set_utf16(cef_string_t* out, const unsigned short* value) {
@@ -114,6 +114,21 @@ static cef_resource_handler_t* CEF_CALLBACK home_factory_create(
       p_cef_string_userfree_utf16_free((void*)raw_url);
     return NULL;
   }
+  /* Authenticated favicon bytes are shell UI assets, not general page
+   * resources. The factory is registered only on the shell request context;
+   * additionally reject unrelated frames/documents within that context. */
+  if (shell) {
+    const unsigned short* prefix = SHIM_UTF16_LITERAL("gormlin://shell/assets/favicon/");
+    int prefix_len = shim_utf16_length(prefix);
+    if (raw_url->length >= (size_t)prefix_len &&
+        memcmp(raw_url->str, prefix, (size_t)prefix_len * sizeof(unsigned short)) == 0 &&
+        (frame == NULL || frame->is_main == NULL || !frame->is_main(frame) ||
+         !shim_frame_url_has_prefix(frame, SHELL_URL_PREFIX))) {
+      if (p_cef_string_userfree_utf16_free != NULL)
+        p_cef_string_userfree_utf16_free((void*)raw_url);
+      return NULL;
+    }
+  }
   if (shell)
     ok = goCefShellLookup((const unsigned short*)raw_url->str,
                           (int)raw_url->length, &body, &body_len, &mime, &status);
@@ -182,31 +197,7 @@ void CEF_CALLBACK shim_home_on_register_custom_schemes(
 
 int shim_home_scheme_registration_failed(void) { return g_home_scheme_failed; }
 
-/* Secure tabs show the same local Home (and the secure block page). Called at
- * startup and again for each new secure context (shim_secure_context_renew). */
-int shim_home_secure_register(void) {
-  cef_string_t scheme, home_domain;
-  cef_request_context_t* secure = shim_context_for_kind(SHIM_CONTEXT_SECURE);
-  if (g_home_factory == NULL || secure == NULL || g_secure_home_registered) return 0;
-  set_utf16(&scheme, SHIM_UTF16_LITERAL("gormlin"));
-  set_utf16(&home_domain, SHIM_UTF16_LITERAL("home"));
-  g_home_factory->base.add_ref(&g_home_factory->base); /* consumed by the call */
-  if (!secure->register_scheme_handler_factory(secure, &scheme, &home_domain, g_home_factory))
-    return 0;
-  g_secure_home_registered = 1;
-  return 1;
-}
-
-void shim_home_secure_unregister(void) {
-  cef_string_t scheme, home_domain;
-  cef_request_context_t* secure = shim_context_for_kind(SHIM_CONTEXT_SECURE);
-  if (g_secure_home_registered && secure != NULL) {
-    set_utf16(&scheme, SHIM_UTF16_LITERAL("gormlin"));
-    set_utf16(&home_domain, SHIM_UTF16_LITERAL("home"));
-    secure->register_scheme_handler_factory(secure, &scheme, &home_domain, NULL);
-  }
-  g_secure_home_registered = 0;
-}
+cef_scheme_handler_factory_t* shim_home_factory(void) { return g_home_factory; }
 
 int shim_home_register(void) {
   cef_string_t scheme, home_domain, shell_domain;
@@ -238,38 +229,41 @@ int shim_home_register(void) {
   return 1;
 fail:
   shim_home_unregister();
-  if (g_home_factory != NULL) {
+  if (g_home_factory != NULL && !g_home_registered) {
     g_home_factory->base.release(&g_home_factory->base);
     g_home_factory = NULL;
   }
-  if (g_shell_factory != NULL) {
+  if (g_shell_factory != NULL && !g_shell_registered) {
     g_shell_factory->base.release(&g_shell_factory->base);
     g_shell_factory = NULL;
   }
   return 0;
 }
 
-void shim_home_unregister(void) {
+int shim_home_unregister_checked(void) {
   cef_string_t scheme, home_domain, shell_domain;
   cef_request_context_t* content = shim_context_for_kind(SHIM_CONTEXT_CONTENT);
   cef_request_context_t* shell = shim_context_for_kind(SHIM_CONTEXT_SHELL);
-  shim_external_unregister(shell);
+  if(!shim_external_unregister_checked(shell))return 0;
   set_utf16(&scheme, SHIM_UTF16_LITERAL("gormlin"));
   set_utf16(&home_domain, SHIM_UTF16_LITERAL("home"));
   set_utf16(&shell_domain, SHIM_UTF16_LITERAL("shell"));
-  shim_home_secure_unregister();
+  if(!shim_home_secure_unregister_checked())return 0;
   if (g_home_registered && content != NULL) {
-    content->register_scheme_handler_factory(content, &scheme,
-                                              &home_domain, NULL);
+    if(!content->register_scheme_handler_factory(content, &scheme,
+                                              &home_domain, NULL))return 0;
     g_home_registered = 0;
     g_home_factory->base.release(&g_home_factory->base);
     g_home_factory = NULL;
   }
   if (g_shell_registered && shell != NULL) {
-    shell->register_scheme_handler_factory(shell, &scheme,
-                                            &shell_domain, NULL);
+    if(!shell->register_scheme_handler_factory(shell, &scheme,
+                                            &shell_domain, NULL))return 0;
     g_shell_registered = 0;
     g_shell_factory->base.release(&g_shell_factory->base);
     g_shell_factory = NULL;
   }
+ return 1;
 }
+
+void shim_home_unregister(void){(void)shim_home_unregister_checked();}

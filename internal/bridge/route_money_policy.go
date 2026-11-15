@@ -21,7 +21,7 @@ func (r *Router) routeMoneyPolicySummary(env Envelope, deps Deps, log *slog.Logg
 		r.replyError(env, seam.CodeRouteUnavailable, "Estimated-money policy measurement is unavailable.", log)
 		return
 	}
-	ok, rejection := deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		var query seam.MoneyPolicyQuery

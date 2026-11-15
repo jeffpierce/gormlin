@@ -59,7 +59,7 @@ func (r *Router) routeShellZoom(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyError(env, seam.CodeRouteUnavailable, "Native app zoom is unavailable.", log)
 		return
 	}
-	ok, rejection := deps.Lanes.Submit(seam.LaneCommand, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneCommand, env, func(ctx context.Context) {
 		log.Info("shell zoom requested", "action", request.Action, "source_context", "shell_app")
 		observed, err := deps.ShellZoom(ctx, request)
 		if err != nil {

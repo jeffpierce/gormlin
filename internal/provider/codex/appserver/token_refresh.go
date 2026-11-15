@@ -38,8 +38,24 @@ func (s *CapturedAuthSession) SetTokenRefresher(call func(context.Context, strin
 }
 
 func (s *CapturedAuthSession) answerTokenRefresh(raw json.RawMessage) (any, error) {
+	return s.answerTokenRefreshContext(context.Background(), raw)
+}
+
+func (s *CapturedAuthSession) answerTokenRefreshContext(parent context.Context, raw json.RawMessage) (any, error) {
 	if s == nil || s.state.Load() != authStateReady {
 		return nil, authError("not_authenticated")
+	}
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+	s.refreshOnce.Do(func() { s.refreshSlot = make(chan struct{}, 1) })
+	select {
+	case s.refreshSlot <- struct{}{}:
+		defer func() { <-s.refreshSlot }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if s.state.Load() != authStateReady || ctx.Err() != nil {
+		return nil, authError("closed")
 	}
 	var request tokenRefreshRequest
 	if json.Unmarshal(raw, &request) != nil || request.Reason != "unauthorized" {
@@ -52,9 +68,10 @@ func (s *CapturedAuthSession) answerTokenRefresh(raw json.RawMessage) (any, erro
 	if refresher == nil || refresher.call == nil {
 		return nil, authError("refresh_unavailable")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	token, account, plan, err := refresher.call(ctx, request.PreviousAccountID)
+	if err == nil {
+		err = ctx.Err()
+	}
 	defer func() { token, account, plan = "", "", "" }()
 	if err != nil {
 		logTokenRefreshFailure(err)

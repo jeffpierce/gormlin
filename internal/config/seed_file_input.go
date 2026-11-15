@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"reflect"
 	"sort"
@@ -13,7 +14,7 @@ func decodeFileConfig(data []byte) fileConfig {
 	file := fileConfig{keyDigests: map[string]string{}}
 	var values map[string]json.RawMessage
 	if json.Unmarshal(data, &values) != nil || values == nil {
-		file.issues = []string{"file"}
+		file.issues = []fileInputIssue{{Field: "file", Cause: "invalid_json"}}
 		return file
 	}
 	keys := make([]string, 0, len(values))
@@ -21,27 +22,35 @@ func decodeFileConfig(data []byte) fileConfig {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
+	conflicts := fileConfigAliasConflicts(keys)
+	reportedConflicts := map[string]bool{}
 	for _, key := range keys {
+		canonical := canonicalFileKey(key)
+		if canonical == "" {
+			file.issues = append(file.issues, fileInputIssue{Field: safeFieldName(key), Cause: "unknown_file_key"})
+			continue
+		}
+		if conflicts[canonical] {
+			if !reportedConflicts[canonical] {
+				file.issues = append(file.issues, fileInputIssue{Field: canonical, Cause: "alias_conflict"})
+				reportedConflicts[canonical] = true
+			}
+			continue
+		}
+		if fileJSONValueIsNull(values[key]) {
+			file.issues = append(file.issues, fileInputIssue{Field: canonical, Cause: "null_not_supported"})
+			continue
+		}
 		var one fileConfig
 		keyJSON, _ := json.Marshal(key)
 		if err := json.Unmarshal(append(append(append([]byte{'{'}, keyJSON...), ':'), append(values[key], '}')...), &one); err != nil {
-			file.issues = append(file.issues, safeFieldName(key))
-			continue
-		}
-		canonical := canonicalFileKey(key)
-		if canonical == "" {
-			file.issues = append(file.issues, safeFieldName(key))
+			file.issues = append(file.issues, fileInputIssue{Field: canonical, Cause: "invalid_file_value"})
 			continue
 		}
 		mergeFileConfig(&file, one)
-		var semantic any
-		if json.Unmarshal(values[key], &semantic) != nil {
-			file.issues = append(file.issues, canonical)
-			continue
-		}
-		raw, err := json.Marshal(semantic)
+		raw, err := canonicalFileJSON(values[key])
 		if err != nil {
-			file.issues = append(file.issues, canonical)
+			file.issues = append(file.issues, fileInputIssue{Field: canonical, Cause: "invalid_file_value"})
 			continue
 		}
 		hash := digestBytes(raw)
@@ -49,6 +58,26 @@ func decodeFileConfig(data []byte) fileConfig {
 		file.inputFields = append(file.inputFields, seam.ConfigFileValue{Key: canonical, Value: raw, Hash: hash})
 	}
 	return file
+}
+
+func fileJSONValueIsNull(raw []byte) bool {
+	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
+}
+
+func nullFileValueDetail(field string) string {
+	return field + " cannot be null; omit the key or provide an explicit value"
+}
+
+// canonicalFileJSON sorts object keys on marshal while UseNumber preserves the
+// validated numeric token instead of rounding large integers through float64.
+func canonicalFileJSON(raw []byte) ([]byte, error) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, err
+	}
+	return json.Marshal(value)
 }
 
 func mergeFileConfig(dst *fileConfig, src fileConfig) {
@@ -76,20 +105,6 @@ func mergeFileStruct(dst, src reflect.Value) {
 			dst.Field(i).Set(sf)
 		}
 	}
-}
-
-// fileConfigKeys is the one list of keys gormlin.json accepts; matching
-// ignores case and underscores. file_report.go suggests from it.
-var fileConfigKeys = []string{"dataRoot", "debug", "debugModules", "skills.dirs", "shellUDF", "codexHome", "claudeCredentialsPath", "browserHomepage", "loggingLevel", "sessionMode", "onboarding", "pageAccessibilityPolicy", "maxTokens", "thinkingLevel", "temperature", "editorExecutable", "editorArguments", "memoryDatabaseDirectory", "memoryDefaultDatabase", "memoryEmbeddingOllamaURL", "memoryEmbeddingModel", "memoryEmbeddingKeepAlive", "memoryEmbeddingTimeout", "composer", "showThinkingByDefault", "browserSidebarCollapsedByDefault", "tools", "contextCompaction", "defaultPermissionTier", "conversationPermissionTiers", "palaceToolFace", "palaceToolFaces", "palaceSimilarity", "palaceProfiles", "requestLimits", "timeLimits", "providerOrigin", "providers", "standingAgentRevisions", "mcpServers", "billingSources"}
-
-func canonicalFileKey(name string) string {
-	key := strings.ToLower(strings.ReplaceAll(name, "_", ""))
-	for _, candidate := range fileConfigKeys {
-		if key == strings.ToLower(strings.ReplaceAll(candidate, "_", "")) {
-			return candidate
-		}
-	}
-	return ""
 }
 
 func safeFieldName(name string) string {

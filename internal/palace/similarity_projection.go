@@ -19,16 +19,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
-)
 
-// similarityMaxCohortVectors and similarityRebuildCeiling are this
-// projection's own candidate cap: at most 8,000 vectors in the scanned cohort per database and a
-// 60-second rebuild ceiling, whichever binds first, inside the seam's
-// 2,000,000-entry and 64 MiB retention bounds. The exact numbers are the v1
-// bound kept for measurement during the witness and re-set only by amendment.
-const (
-	similarityMaxCohortVectors = 8000
-	similarityRebuildCeiling   = 60 * time.Second
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // similarityBytesPerRecord and similaritySourceOverheadBytes are this
@@ -69,6 +61,11 @@ type similarityBuilt struct {
 	archived      map[int64]bool
 	entries       int
 	approxBytes   int64
+	onDemand      bool
+	stats         SimilarityStats
+	identity      uint64
+	file          *similarityFileState
+	coverage      *seam.PalaceScopedIndexCoverageReply
 	builtAt       time.Time
 	rebuildMillis int64
 }
@@ -84,8 +81,14 @@ type SimilarityProjection struct {
 	cohort SimilarityCohortReader
 	log    *slog.Logger
 
-	mu    sync.Mutex
-	built map[string]*similarityBuilt
+	mu           sync.Mutex
+	built        map[string]*similarityBuilt
+	gates        map[string]*similarityRebuildGate
+	epochs       map[string]*similarityEpoch
+	epochUsers   map[string]int
+	nextIdentity uint64
+	closed       bool
+	coverage     *IndexCoverage
 }
 
 var _ Projection = (*SimilarityProjection)(nil)
@@ -94,7 +97,11 @@ var _ Projection = (*SimilarityProjection)(nil)
 // may be nil (DefaultSimilarityPolicy at revision 0); cohort may be nil
 // (Store.captureIndexProfile); log may be nil (no diagnostics).
 func NewSimilarityProjection(store *Store, policy SimilarityPolicyReader, cohort SimilarityCohortReader, log *slog.Logger) *SimilarityProjection {
-	return &SimilarityProjection{store: store, policy: policy, cohort: cohort, log: log, built: map[string]*similarityBuilt{}}
+	p := &SimilarityProjection{store: store, policy: policy, cohort: cohort, log: log, built: map[string]*similarityBuilt{}}
+	if store != nil && !store.registerSimilarityProjection(p) {
+		p.closed = true
+	}
+	return p
 }
 
 func (p *SimilarityProjection) ProjectionName() string { return "similarity" }
@@ -114,8 +121,16 @@ func (p *SimilarityProjection) Stamp(database string) (Generation, ProjectionSta
 // Discard drops database's derived state and the bytes behind it.
 func (p *SimilarityProjection) Discard(database string) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.invalidateSimilarityEpochLocked(database)
+	if gate := p.gates[database]; gate != nil {
+		gate.discarded = true
+	}
+	old := p.built[database]
 	delete(p.built, database)
+	p.compactSimilarityBuiltLocked()
+	file := p.retireSimilarityLocked(old)
+	p.mu.Unlock()
+	p.closeSimilarityFile(file)
 }
 
 // Footprint reports what this projection retains for database, for the Admin
@@ -169,14 +184,24 @@ type similarityReadStamp struct {
 // built.
 func (p *SimilarityProjection) readNeighborhood(database string, source int64, opts SimilarityQueryOptions) (records []SimilarityRecord, stamp similarityReadStamp, ok bool) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	b := p.built[database]
 	if b == nil {
+		p.mu.Unlock()
 		return nil, similarityReadStamp{state: ProjectionEmpty}, false
 	}
-	visible := similarityVisibleRecords(source, b.neighbors[source], b.archived, opts)
-	return visible, similarityReadStamp{generation: b.generation, state: b.state, builtUnder: b.builtUnder, policy: b.policy,
-		builtAt: b.builtAt, rebuildMS: b.rebuildMillis, entries: b.entries, approxBytes: b.approxBytes}, true
+	stamp = similarityReadStamp{generation: b.generation, state: b.state, builtUnder: b.builtUnder, policy: b.policy,
+		builtAt: b.builtAt, rebuildMS: b.rebuildMillis, entries: b.entries, approxBytes: b.approxBytes}
+	file := b.file
+	if file == nil {
+		visible := similarityVisibleRecords(source, b.neighbors[source], b.archived, opts)
+		p.mu.Unlock()
+		return visible, stamp, true
+	}
+	file.readers++
+	p.mu.Unlock()
+	defer p.releaseSimilarity(file)
+	visible, err := file.backing.read(context.Background(), source, opts)
+	return visible, stamp, err == nil
 }
 
 // readStats serves database's built counts plus the stamp they were built
@@ -188,7 +213,10 @@ func (p *SimilarityProjection) readStats(database string) (stats SimilarityStats
 	if b == nil {
 		return SimilarityStats{}, similarityReadStamp{state: ProjectionEmpty}, false
 	}
-	computed := similarityComputeStats(b.neighbors)
+	computed := b.stats
+	if b.file == nil && !b.onDemand {
+		computed = similarityComputeStats(b.neighbors)
+	}
 	return computed, similarityReadStamp{generation: b.generation, state: b.state, builtUnder: b.builtUnder, policy: b.policy,
 		builtAt: b.builtAt, rebuildMS: b.rebuildMillis, entries: b.entries, approxBytes: b.approxBytes}, true
 }

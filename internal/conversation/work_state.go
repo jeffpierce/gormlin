@@ -12,18 +12,21 @@ import (
 // (work items are not a durable home). It is global because the
 // readers other files use are free functions without a Store.
 type workRegistry struct {
-	mu           sync.Mutex
-	origins      map[seam.OpaqueID]workOriginEntry
-	enrollments  map[seam.OpaqueID]workEnrollEntry
-	enrollOrder  []seam.OpaqueID
-	plans        map[seam.OpaqueID][]seam.WorkDispatchCommand
-	planCommands map[seam.OpaqueID]seam.OpaqueID // plan command id -> origin
-	decisions    map[workDecisionKey]seam.WorkAdmissionDecision
-	decided      map[seam.OpaqueID]seam.OpaqueID // decided command id -> origin
-	invocations  map[seam.OpaqueID][]workInvocationStored
-	stops        map[seam.OpaqueID]workStopEntry
-	turns        map[seam.OpaqueID][]storedWorkingTurn
-	publications map[seam.OpaqueID]seam.JobResultPublication
+	mu               sync.Mutex
+	origins          map[seam.OpaqueID]workOriginEntry
+	freshOrigins     map[seam.OpaqueID]seam.OpaqueID // origin -> exact host-minted child admission operation
+	freshCandidates  map[seam.OpaqueID]*freshWorkCandidate
+	enrollments      map[seam.OpaqueID]workEnrollEntry
+	enrollOrder      []seam.OpaqueID
+	plans            map[seam.OpaqueID][]seam.WorkDispatchCommand
+	planCommands     map[seam.OpaqueID]seam.OpaqueID // plan command id -> origin
+	decisions        map[workDecisionKey]seam.WorkAdmissionDecision
+	pendingDecisions map[seam.OpaqueID]*pendingWorkDecision
+	decided          map[seam.OpaqueID]seam.OpaqueID // decided command id -> origin
+	invocations      map[seam.OpaqueID][]workInvocationStored
+	stops            map[seam.OpaqueID]workStopEntry
+	turns            map[seam.OpaqueID][]storedWorkingTurn
+	publications     map[seam.OpaqueID]seam.JobResultPublication
 }
 
 type workOriginEntry struct {
@@ -61,16 +64,19 @@ var workAdmitMu sync.Mutex
 
 func newWorkRegistry() *workRegistry {
 	return &workRegistry{
-		origins:      map[seam.OpaqueID]workOriginEntry{},
-		enrollments:  map[seam.OpaqueID]workEnrollEntry{},
-		plans:        map[seam.OpaqueID][]seam.WorkDispatchCommand{},
-		planCommands: map[seam.OpaqueID]seam.OpaqueID{},
-		decisions:    map[workDecisionKey]seam.WorkAdmissionDecision{},
-		decided:      map[seam.OpaqueID]seam.OpaqueID{},
-		invocations:  map[seam.OpaqueID][]workInvocationStored{},
-		stops:        map[seam.OpaqueID]workStopEntry{},
-		turns:        map[seam.OpaqueID][]storedWorkingTurn{},
-		publications: map[seam.OpaqueID]seam.JobResultPublication{},
+		origins:          map[seam.OpaqueID]workOriginEntry{},
+		freshOrigins:     map[seam.OpaqueID]seam.OpaqueID{},
+		freshCandidates:  map[seam.OpaqueID]*freshWorkCandidate{},
+		enrollments:      map[seam.OpaqueID]workEnrollEntry{},
+		plans:            map[seam.OpaqueID][]seam.WorkDispatchCommand{},
+		planCommands:     map[seam.OpaqueID]seam.OpaqueID{},
+		decisions:        map[workDecisionKey]seam.WorkAdmissionDecision{},
+		pendingDecisions: map[seam.OpaqueID]*pendingWorkDecision{},
+		decided:          map[seam.OpaqueID]seam.OpaqueID{},
+		invocations:      map[seam.OpaqueID][]workInvocationStored{},
+		stops:            map[seam.OpaqueID]workStopEntry{},
+		turns:            map[seam.OpaqueID][]storedWorkingTurn{},
+		publications:     map[seam.OpaqueID]seam.JobResultPublication{},
 	}
 }
 

@@ -27,10 +27,9 @@ func (s *Store) holdKeepsOperation(operationID string) bool {
 	return policyHolds.activeForOperation(seam.OpaqueID(operationID)) != nil
 }
 
-// rebuildPolicyHolds restores the in-process holds from the facts on the
-// transcripts. A hold taken before any provider request is registered again
-// (with its turn's dispatch reservation); every other open hold is closed here
-// with an interrupted result naming the stop and a settled fact.
+// rebuildPolicyHolds settles historical open holds as interrupted. Four-homes
+// makes running holds process-local: transcript facts are evidence, not grants
+// to restart a previous process's provider work.
 func (s *Store) rebuildPolicyHolds(ctx context.Context, files *TranscriptFiles) error {
 	if s.currentEndpoint == nil {
 		return errors.New("conversation: policy hold rebuild needs the current endpoint")
@@ -144,16 +143,14 @@ func (s *Store) rebuildConversationHolds(ctx context.Context, files *TranscriptF
 	var results []TerminalResultLine
 	var committed map[string]bool
 	var admissions map[string]AdmissionLine
-	loaded := false
 	for _, h := range holds {
 		if h.settled {
 			continue
 		}
-		if !loaded {
-			if results, committed, admissions, err = files.TerminalResults(ctx, conversationID); err != nil {
-				return err
-			}
-			loaded = true
+		// A previous hold of this operation may just have written its terminal
+		// interruption. Observe it rather than publish a competing result.
+		if results, committed, admissions, err = files.TerminalResults(ctx, conversationID); err != nil {
+			return err
 		}
 		if err = s.rebuildOpenHold(ctx, files, conversationID, h, overrides[h.op], results, committed, admissions); err != nil {
 			return err
@@ -196,7 +193,7 @@ func (s *Store) rebuildOpenHold(ctx context.Context, files *TranscriptFiles, con
 	if stop != "" {
 		return s.closeStoppedHold(ctx, files, conversationID, h, adm, hasAdmission, stop)
 	}
-	return s.installHold(ctx, files, conversationID, h, adm, overrides)
+	return s.closeStoppedHold(ctx, files, conversationID, h, adm, hasAdmission, holdStopProcessEnded)
 }
 
 func (s *Store) closeHoldFact(files *TranscriptFiles, conversationID string, h *foldedHold, state, outcome, cause string) error {

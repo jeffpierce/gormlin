@@ -33,21 +33,6 @@ func (a *Authority) ApplySubjectPins(ctx context.Context, b *PreparedActivationB
 
 const timeRFC3339Nano = "2006-01-02T15:04:05.999999999Z07:00"
 
-func (a *Authority) ApplyPreparedBatch(ctx context.Context, b *PreparedActivationBatch) ([]Receipt, error) {
-	if err := a.ApplySubjectPins(ctx, b); err != nil {
-		return nil, err
-	}
-	receipts := make([]Receipt, 0, len(b.credentials))
-	for _, p := range b.credentials {
-		r, err := a.ApplyPrepared(ctx, p)
-		if err != nil {
-			return nil, err
-		}
-		receipts = append(receipts, r)
-	}
-	return receipts, nil
-}
-
 func (a *Authority) CheckPreparedBatchRead(ctx context.Context, b *PreparedActivationBatch, committed bool) error {
 	if a == nil || a.state == nil {
 		return storageFailure("subject_read_authority")
@@ -55,8 +40,13 @@ func (a *Authority) CheckPreparedBatchRead(ctx context.Context, b *PreparedActiv
 	if err := b.validateOwner(a); err != nil {
 		return err
 	}
+	a.writeMu.Lock()
+	defer a.writeMu.Unlock()
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if err := a.reconcilePreparedPublication(b, committed); err != nil {
+		return err
+	}
 	b.readbackAuthorized = false
 	b.readbackCommitted = false
 	a.mu.RLock()

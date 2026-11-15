@@ -9,8 +9,8 @@ package main
 //
 // The service is reached through the palace_bootstrap agent tool, the tool face
 // (toolface.FamilyDeps.Bootstrap) and context compaction (context_compaction.go).
-// The contract also names a bridge query gormlin.palace.bootstrap.v1 and an Admin
-// Memory Bank orientation panel; neither exists.
+// The bridge query gormlin.palace.bootstrap.v1 serves the Admin Memory Bank
+// orientation panel through this same service.
 //
 // ★ TWO DEPENDENCIES, AND THE SECOND ONE IS WHY THIS FILE EXISTS AT ALL.
 // The Store owns the live profile registry beside its database catalog. The
@@ -22,6 +22,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/config"
@@ -99,10 +100,9 @@ func composePalaceBootstrap(palace *palacestore.Store, authority *config.Authori
 
 // bindPalaceProfiles imports the saved palace.profiles list into a native catalog
 // that has no profile registry yet, then makes that registry the configuration's
-// profile view and the target of later profile edits. A catalog still without a
-// registry is not bound: config.Authority.Read fails whenever the bound projection
-// fails, so binding it would fail every configuration read in the process. The
-// release is nil when nothing was bound.
+// profile view and the target of later profile edits. Even an unavailable
+// registry stays bound: settings remain readable and correcting or retrying a
+// saved list can initialize this exact owner live, without a restart.
 func bindPalaceProfiles(palace *palacestore.Store, authority *config.Authority, log *slog.Logger) func() {
 	initial := authority.PalaceProfilesConfigInput()
 	migrated, initErr := palace.InitializePalaceProfiles(context.Background(), initial)
@@ -111,10 +111,9 @@ func bindPalaceProfiles(palace *palacestore.Store, authority *config.Authority, 
 		if cause == nil {
 			cause = errors.New("Palace native profile catalog is not initialized")
 		}
-		log.Warn("Palace profile catalog not initialized", "effect", "palace_profile_routing_unavailable_until_restart",
+		log.Warn("Palace profile catalog not initialized", "effect", "palace_profile_routing_unavailable_until_settings_repaired",
 			"module", string(seam.ModulePalace), "cause_type", "native_profile_catalog_initialize_failed",
-			"profiles", len(initial), "cause", cause.Error())
-		return nil
+			"profiles", len(initial), "cause_type_detail", fmt.Sprintf("%T", cause))
 	}
 	if migrated {
 		log.Info("Palace profile catalog migrated", "module", string(seam.ModulePalace),
@@ -126,7 +125,7 @@ func bindPalaceProfiles(palace *palacestore.Store, authority *config.Authority, 
 			return nil, 0, err
 		}
 		if !ready {
-			return nil, 0, errors.New("Palace native profile catalog is not initialized")
+			return nil, 0, config.ErrPalaceProfilesUninitialized
 		}
 		return profiles, revision, nil
 	}
@@ -134,7 +133,15 @@ func bindPalaceProfiles(palace *palacestore.Store, authority *config.Authority, 
 		_, err := palace.ReplacePalaceProfiles(ctx, profiles)
 		return err
 	}
-	release, err := authority.BindPalaceProfiles(projection, writer)
+	initialize := func(ctx context.Context, profiles []seam.PalaceProfile) error {
+		_, err := palace.InitializePalaceProfiles(ctx, profiles)
+		return err
+	}
+	retry := func(ctx context.Context, profiles []seam.PalaceProfile, revision uint64, ready bool) error {
+		_, err := palace.RetryPalaceProfiles(ctx, profiles, revision, ready)
+		return err
+	}
+	release, err := authority.BindPalaceProfiles(projection, writer, config.PalaceProfilesRecovery{Initialize: initialize, Retry: retry})
 	if err != nil {
 		log.Warn("Palace profile configuration projection unavailable", "effect", "palace_profile_settings_not_synced", "module", string(seam.ModulePalace),
 			"cause_type", "native_profile_projection_install_failed", "cause", err.Error())

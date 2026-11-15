@@ -45,6 +45,10 @@ func PreviewBootstrapFileInput(current Config, input *seam.ConfigFileInput) File
 			detail = "palaceToolFace is retired; this file's palaceToolFaces list is used instead"
 		case "palace_tool_faces_already_stored":
 			detail = "palaceToolFace is retired; the stored palaceToolFaces list is kept"
+		case "legacy_file_provenance_unknown":
+			detail = "This unchanged file has no per-key history. Gormlin kept the saved value. To resolve safely, temporarily remove the file keys and save, then add back only the keys the file should override."
+		case "null_not_supported":
+			detail = nullFileValueDetail(issue.Field)
 		default:
 			detail = issue.Field + " could not be read"
 		}

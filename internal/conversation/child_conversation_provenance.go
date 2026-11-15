@@ -60,6 +60,9 @@ func spawnedChildConversationIDs(ctx context.Context) (map[seam.OpaqueID]struct{
 	type seed struct{ conversation, agent string }
 	seeds := make([]seed, 0)
 	for _, rec := range allLoadedChildOrigins() {
+		if err := checkPendingChildCaptureOrigin(rec.loadedRoot, rec.Admission.WorkOriginID); err != nil {
+			return nil, err
+		}
 		seeds = append(seeds, seed{string(rec.Admission.Child.ConversationID), string(rec.Admission.Child.StandingAgentID)})
 	}
 	out := make(map[seam.OpaqueID]struct{}, len(seeds))

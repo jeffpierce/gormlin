@@ -1,0 +1,6 @@
+.memoryRecall__intent { display: grid; gap: 5px; max-width: 18rem; color: var(--color-text-primary); font-size: var(--font-size-12-5); font-weight: var(--font-weight-semibold); }
+.memoryRecall__intent select { box-sizing: border-box; min-width: 0; min-height: var(--target-min); padding: 8px 10px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-primary); background: var(--color-surface-sunken); font: inherit; font-size: var(--font-size-13); }
+.memoryRecall__authority { padding: 8px 10px; color: var(--color-text-primary); font-size: var(--font-size-12-5); overflow-wrap: anywhere; }
+.memoryRecall__authority summary { min-height: var(--target-min); cursor: pointer; }
+.memoryRecall__authority :is(ol, ul) { padding-inline-start: 1.5em; }
+.memoryRecall__authority summary:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }

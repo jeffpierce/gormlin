@@ -3,6 +3,7 @@
 #include "shim_internal.h"
 #include "shim_views_private.h"
 #include "shim_content_close_windows.h"
+#include "shim_page_close_destroy_windows.h"
 
 /* Closing a page tab asks its page first, as Chrome does. close_browser(0) lets
  * CEF run the page's beforeunload, which may ask the person (Leave this page?)
@@ -13,9 +14,9 @@
  * ready to be closed (no prompt, Leave, or window.close()) CEF sends WM_CLOSE
  * to the page window's root, which is the shell. The shell hands that WM_CLOSE
  * here first (shim_content_close_absorb_shell): the ready page's window is
- * moved under the close sink and destroyed on the next owner-thread turn, and
- * the WM_CLOSE is absorbed so it never closes the shell. Destroying the page
- * window is what completes CEF's close and brings BeforeClose.
+ * moved under the close sink and destruction is posted to the owner thread.
+ * The WM_CLOSE is absorbed so it never closes the shell. Only the page window's
+ * actual WM_NCDESTROY completes its retained native destruction obligation.
  *
  * Quitting asks every page tab the same way before the shell may close: the
  * shell's can_close holds while a page tab lives, the last page tab to close
@@ -27,12 +28,10 @@ enum {
   EV_ASKED = 1, EV_ASK_NO_BROWSER = 2, EV_READY = 3, EV_DESTROY_POST_FAILED = 4,
   EV_WINDOW_DESTROYED = 5, EV_QUIT_DEFERRED = 6, EV_QUIT_ACCEPTED = 7, EV_QUIT_CANCELLED = 8,
   EV_QUIT_PROMPT = 9, EV_QUIT_RESUME_POSTED = 10, EV_QUIT_RESUME_FAILED = 11, EV_QUIT_RESUMED = 12,
-  EV_WATCH_FAILED = 13, EV_CLOSED_BEFORE_READY = 14
+  EV_WATCH_FAILED = 13, EV_CLOSED_BEFORE_READY = 14, EV_DESTROY_PENDING = 15
 };
 
-#define WM_PAGE_CLOSE_DESTROY (WM_APP + 0x51)
 #define WM_PAGE_CLOSE_RESUME_QUIT (WM_APP + 0x52)
-#define ASK_MAX 64
 #define ASK_TIMER_ID 0x5167
 #define ASK_TIMER_MS 100
 
@@ -42,7 +41,6 @@ static int g_resume_posted;
 /* Page tabs asked to close whose page has not agreed yet. CEF's readiness is
  * read for them on a short owner-thread timer as well as when the shell gets
  * WM_CLOSE, so a page that agrees closes whichever way CEF reports it. */
-static int g_asked[ASK_MAX];
 static int g_timer_on;
 
 /* A windowed page tab whose browser is still live (not retiring). */
@@ -74,78 +72,68 @@ static HWND page_window(int handle, int* ready) {
   return hwnd;
 }
 
-static void asked_remove(int handle) {
-  for (int i = 0; i < ASK_MAX; i++)
-    if (g_asked[i] == handle) g_asked[i] = 0;
-}
+static void watch_asked(void);
 
-static int asked_add(int handle) {
-  int free_slot = -1;
-  for (int i = 0; i < ASK_MAX; i++) {
-    if (g_asked[i] == handle) return 1;
-    if (g_asked[i] == 0 && free_slot < 0) free_slot = i;
-  }
-  if (free_slot < 0) return 0;
-  g_asked[free_slot] = handle;
-  return 1;
-}
-
-static int asked_any(void) {
-  for (int i = 0; i < ASK_MAX; i++)
-    if (g_asked[i] != 0) return 1;
-  return 0;
-}
-
-/* The page agreed: its window leaves the shell (its teardown WM_CLOSE then
- * reaches the sink) and is destroyed on the next owner-thread turn, outside
- * whatever CEF or window call noticed it. */
+/* The page agreed: its exact WindowToken remains owned until WM_NCDESTROY. */
 static void finish_page_close(int handle, HWND hwnd, int event, int at_shell_notice) {
-  unsigned int err = 0;
-  HWND sink, shell = (HWND)(ULONG_PTR)shim_views_window_handle();
-  int in_shell = hwnd != NULL && IsWindow(hwnd) && shell != NULL && GetAncestor(hwnd, GA_ROOT) == shell;
-  int detached = shim_content_close_detach(handle, hwnd, &err);
-  if (in_shell && !at_shell_notice) shim_content_close_left_shell(handle);
-  asked_remove(handle);
-  shim_owner_forget(handle);
-  goCefPageCloseObservation(event, handle, detached, err);
-  if (hwnd == NULL || !IsWindow(hwnd)) return; /* already gone: CEF finishes on its own */
-  sink = shim_content_close_sink();
-  SetLastError(0);
-  if (sink == NULL || !PostMessageW(sink, WM_PAGE_CLOSE_DESTROY, (WPARAM)handle, (LPARAM)hwnd))
-    goCefPageCloseObservation(EV_DESTROY_POST_FAILED, handle, 0, GetLastError());
+  shim_page_close_owner_finish(handle, hwnd, event, at_shell_notice);
+  watch_asked();
 }
 
 /* Finishes handle's close when CEF says its page is ready to be closed.
  * at_shell_notice: the shell's WM_CLOSE being handled is that page's notice. */
-static int finish_if_ready(int handle, int at_shell_notice) {
+static int finish_if_ready(int handle, uint64_t browser_key, int at_shell_notice) {
   int ready = 0;
   HWND hwnd;
-  if (!live_page_tab(handle) || shim_slot_get(handle)->close_detached) {
-    asked_remove(handle); /* gone or already finishing */
+  shim_slot_t* slot = shim_slot_get(handle);
+  if (browser_key == 0 || shim_lifecycle_creation_key(handle) != browser_key) return 0;
+  shim_lifecycle_browser_t* owner = shim_lifecycle_find(browser_key);
+  if (owner != NULL && owner->handle == handle && owner->declined) return 0;
+  if (!live_page_tab(handle) || (slot != NULL && slot->close_detached)) {
+    if (!shim_page_close_destroy_asked(handle, browser_key)) return 0;
+    if (shim_page_close_destroy_handle_pending(handle, browser_key)) return 0;
+    shim_page_close_destroy_retry_asked(handle, browser_key);
     return 0;
   }
   hwnd = page_window(handle, &ready);
   if (!ready) return 0;
+  if (!shim_page_close_destroy_asked(handle, browser_key) &&
+      !shim_page_close_destroy_ask(handle, hwnd)) {
+    goCefPageCloseObservation(EV_WATCH_FAILED, handle, SHIM_PAGE_CLOSE_ASK_MAX,
+        ERROR_INVALID_WINDOW_HANDLE);
+    return 0;
+  }
   finish_page_close(handle, hwnd, EV_READY, at_shell_notice);
   return 1;
 }
 
 static void watch_asked(void) {
   HWND sink;
-  if (g_timer_on || !asked_any()) return;
+  DWORD error;
+  if (g_timer_on || !shim_page_close_destroy_any()) return;
   sink = shim_content_close_sink();
-  SetLastError(0);
-  if (sink != NULL && SetTimer(sink, ASK_TIMER_ID, ASK_TIMER_MS, NULL) != 0) {
-    g_timer_on = 1;
-    return;
+  if (sink != NULL) {
+    SetLastError(0);
+    if (SetTimer(sink, ASK_TIMER_ID, ASK_TIMER_MS, NULL) != 0) {
+      g_timer_on = 1;
+      return;
+    }
+    error = GetLastError();
+  } else {
+    error = GetLastError();
   }
-  goCefPageCloseObservation(EV_WATCH_FAILED, 0, 0, GetLastError());
+  goCefPageCloseObservation(EV_WATCH_FAILED, 0, 0, error);
 }
 
 static void asked_tick(HWND sink) {
-  for (int i = 0; i < ASK_MAX; i++)
-    if (g_asked[i] != 0) (void)finish_if_ready(g_asked[i], 0);
-  if (asked_any()) return;
+  for (int i = 0; i < SHIM_PAGE_CLOSE_ASK_MAX; i++) {
+    int handle = 0, close_event = 0;
+    uint64_t key = 0;
+    if (shim_page_close_destroy_asked_at(i, &handle, &key, &close_event) && close_event == 0)
+      (void)finish_if_ready(handle, key, 0);
+  }
+  shim_page_close_retry_destroy_pending();
+  if (shim_page_close_destroy_any()) return;
   KillTimer(sink, ASK_TIMER_ID);
   g_timer_on = 0;
 }
@@ -154,6 +142,7 @@ static void asked_tick(HWND sink) {
 int shim_close_ask(int handle) {
   cef_browser_t* browser;
   cef_browser_host_t* host;
+  HWND hwnd;
   if (shim_views_is_handle(handle)) { /* the shell and other Views browsers keep their close */
     shim_views_request_close(handle);
     return 1;
@@ -165,18 +154,26 @@ int shim_close_ask(int handle) {
     goCefPageCloseObservation(EV_ASK_NO_BROWSER, handle, 0, 0);
     return 0;
   }
+  hwnd = (HWND)host->get_window_handle(host);
+  if (!shim_page_close_destroy_ask(handle, hwnd)) {
+    host->base.release(&host->base);
+    goCefPageCloseObservation(EV_WATCH_FAILED, handle, SHIM_PAGE_CLOSE_ASK_MAX,
+        ERROR_INVALID_WINDOW_HANDLE);
+    return -1;
+  }
+  shim_lifecycle_browser_t* owner = shim_lifecycle_find(shim_lifecycle_creation_key(handle));
+  if (owner != NULL && owner->handle == handle) owner->declined = 0;
   host->close_browser(host, 0);
   host->base.release(&host->base);
   goCefPageCloseObservation(EV_ASKED, handle, g_quit_pending, 0);
-  if (finish_if_ready(handle, 0)) return 1; /* no beforeunload to run: it closes now */
-  if (!asked_add(handle)) goCefPageCloseObservation(EV_WATCH_FAILED, handle, ASK_MAX, 0);
+  if (finish_if_ready(handle, shim_lifecycle_creation_key(handle), 0)) return 1; /* no beforeunload to run: it closes now */
   watch_asked();
   return 1;
 }
 
 int shim_page_close_ready(void) {
   for (int handle = shim_table_next(0); handle; handle = shim_table_next(handle))
-    if (finish_if_ready(handle, 1)) return handle;
+    if (finish_if_ready(handle, shim_lifecycle_creation_key(handle), 1)) return handle;
   return 0;
 }
 
@@ -197,19 +194,9 @@ static void resume_quit(void) {
 }
 
 int shim_page_close_message(HWND sink, UINT message, WPARAM wparam, LPARAM lparam) {
+  if (shim_page_close_destroy_message(sink, message, wparam, lparam)) return 1;
   if (message == WM_TIMER && wparam == ASK_TIMER_ID) {
     asked_tick(sink);
-    return 1;
-  }
-  if (message == WM_PAGE_CLOSE_DESTROY) {
-    /* Only the window that is still this handle's page, or one rooted at the
-     * sink (only closing pages are): once a browser is gone its HWND value may
-     * have been reused by another window. */
-    HWND hwnd = (HWND)lparam;
-    int live = hwnd != NULL && IsWindow(hwnd) &&
-               (page_window((int)wparam, NULL) == hwnd || GetAncestor(hwnd, GA_ROOT) == sink);
-    if (live) DestroyWindow(hwnd);
-    goCefPageCloseObservation(EV_WINDOW_DESTROYED, (int)wparam, live, 0);
     return 1;
   }
   if (message == WM_PAGE_CLOSE_RESUME_QUIT) {
@@ -237,27 +224,35 @@ int shim_quit_can_close(void) {
 }
 
 /* A page tab's browser is closing (its slot is retiring, BeforeClose). An asked
- * page that CEF closed before its readiness was seen still has its window in
- * the shell: it is taken off and destroyed here, before the teardown
- * expectation is recorded. The last page tab to go resumes a waiting quit. */
+ * page that CEF closed before its readiness was seen is detached and scheduled
+ * here. Its exact native obligation remains until WM_NCDESTROY. The last page
+ * tab to go resumes a waiting quit. */
 void shim_page_close_retiring(int handle) {
   shim_slot_t* slot = shim_slot_get(handle);
-  int asked = 0;
+  uint64_t key = shim_lifecycle_creation_key(handle);
   HWND sink;
-  for (int i = 0; i < ASK_MAX; i++) asked = asked || g_asked[i] == handle;
-  if (asked && slot != NULL && !slot->close_detached)
+  DWORD error;
+  if (shim_page_close_destroy_asked(handle, key) && slot != NULL && !slot->close_detached) {
     finish_page_close(handle, page_window(handle, NULL), EV_CLOSED_BEFORE_READY, 0);
-  asked_remove(handle);
+  } else if (shim_page_close_destroy_asked(handle, key) &&
+             !shim_page_close_destroy_handle_pending(handle, key)) {
+    shim_page_close_destroy_retry_asked(handle, key);
+  }
   if (!g_quit_pending || g_resume_posted || page_tab_count() != 0) return;
   sink = shim_content_close_sink();
-  SetLastError(0);
-  if (sink != NULL && PostMessageW(sink, WM_PAGE_CLOSE_RESUME_QUIT, 0, 0)) {
-    g_resume_posted = 1;
-    goCefPageCloseObservation(EV_QUIT_RESUME_POSTED, 0, 0, 0);
-    return;
+  if (sink != NULL) {
+    SetLastError(0);
+    if (PostMessageW(sink, WM_PAGE_CLOSE_RESUME_QUIT, 0, 0)) {
+      g_resume_posted = 1;
+      goCefPageCloseObservation(EV_QUIT_RESUME_POSTED, 0, 0, 0);
+      return;
+    }
+    error = GetLastError();
+  } else {
+    error = GetLastError();
   }
   g_quit_pending = 0; /* nothing would close the shell: the person can quit again */
-  goCefPageCloseObservation(EV_QUIT_RESUME_FAILED, 0, 0, GetLastError());
+  goCefPageCloseObservation(EV_QUIT_RESUME_FAILED, 0, 0, error);
 }
 
 void shim_page_close_prompt_raised(int handle) {
@@ -265,7 +260,10 @@ void shim_page_close_prompt_raised(int handle) {
 }
 
 void shim_page_close_declined(int handle) {
-  asked_remove(handle); /* Stay: the page is not closing any more */
+  uint64_t key = shim_lifecycle_creation_key(handle);
+  shim_lifecycle_browser_t* owner = shim_lifecycle_find(key);
+  shim_page_close_destroy_stay(handle, key);
+  if (owner != NULL && owner->handle == handle) owner->declined = 1;
   if (!g_quit_pending) return;
   g_quit_pending = 0;
   goCefPageCloseObservation(EV_QUIT_CANCELLED, handle, page_tab_count(), 0);

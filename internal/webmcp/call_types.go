@@ -1,7 +1,9 @@
 package webmcp
 
 import (
+	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -21,19 +23,23 @@ type CallRequest struct {
 	Input    json.RawMessage // nil means {}
 	Expected *seam.BrowserReadContext
 	Caller   Caller
+	// Progress receives host-authored audit snapshots before any possible page
+	// effect. It must not block; the tool layer uses it for immediate Stop.
+	Progress func(Audit)
 }
 
 // Prepared is a validated call bound to the tab's live context. Execute
 // re-checks that the context is still the live one.
 type Prepared struct {
-	caller  Caller
-	handle  int32
-	tabID   string
-	context seam.BrowserReadContext
-	origin  string
-	url     string // redacted
-	tool    toolRec
-	input   json.RawMessage
+	progress func(Audit)
+	caller   Caller
+	handle   int32
+	tabID    string
+	context  seam.BrowserReadContext
+	origin   string
+	url      string // redacted
+	tool     toolRec
+	input    json.RawMessage
 }
 
 // Tool is the prepared call's tool name.
@@ -47,7 +53,7 @@ type callPhase int
 
 const (
 	phaseAdmitted   callPhase = iota // reserved; consent not yet settled
-	phaseExecuting                   // execute posted, waiting for the result
+	phaseExecuting                   // posting Execute or waiting for its result
 	phaseNavigating                  // declarative submit navigated; waiting for the next document
 	phaseDocument                    // document_response posted to the next document
 )
@@ -74,18 +80,34 @@ type callEvent struct {
 	openID      seam.OpaqueID // evOperatorDecline: the host's interaction id
 }
 
-// call is one in-flight tool call. The goroutine of Execute owns its progress;
-// the inbound worker, the sink and the operator only deliver events to it.
+// call is one in-flight tool call. Execute owns its progress, then may transfer
+// it to one retained cleanup owner. Inbound/sink/operator only deliver events.
 type call struct {
-	id       string
-	handle   int32
-	caller   Caller
-	prepared Prepared
+	id             string
+	handle         int32
+	caller         Caller
+	prepared       Prepared
+	postCtx        context.Context
+	stopPosts      context.CancelFunc
+	started        time.Time
+	consent        *consentResult
+	delivery       seam.WebMCPDelivery // Execute goroutine, then its retained cleanup owner
+	resultObserved bool
+	contextGone    bool
+	deadline       time.Time
+	cancelCause    string
+	posts          []seam.WebMCPPostReceipt
+	executePost    seam.WebMCPPostReceipt
 
 	// Guarded by Service.mu.
-	context seam.BrowserReadContext // the target of the next host-to-page body
-	phase   callPhase
-	open    *openInteraction
+	context        seam.BrowserReadContext // the target of the next host-to-page body
+	phase          callPhase
+	open           *openInteraction
+	ingressNext    uint64
+	ingressPending map[uint64]struct{}
+	ingressChanged chan struct{}
+	ingressSealed  bool
+	terminal       *pendingTerminal
 
 	events chan callEvent
 	term   chan *seam.WebMCPError // first terminal failure, capacity 1

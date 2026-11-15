@@ -8,6 +8,8 @@ import (
 )
 
 func (s *Store) EnrollWorkExecution(ctx context.Context, p *WorkProducer, c seam.WorkExecutionEnroll) (out seam.WorkExecutionEnrollment, err error) {
+	ctx, flush := stateNotificationScope(ctx)
+	defer flush()
 	if err = p.validFor(s); err != nil {
 		return out, err
 	}
@@ -15,13 +17,19 @@ func (s *Store) EnrollWorkExecution(ctx context.Context, p *WorkProducer, c seam
 	defer workAdmitMu.Unlock()
 	out, err = s.enrollWorkExecution(ctx, p, c)
 	if err != nil {
-		refusalLog(s.log, err, "conversation.work.execution_enroll_refused", "module", "conversation", "work_origin_id", c.WorkOriginID, "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err))
+		cause := err
+		finishAfterStateNotifications(ctx, func() {
+			refusalLog(s.log, cause, "conversation.work.execution_enroll_refused", "module", "conversation", "work_origin_id", c.WorkOriginID, "code", admissionErrorCode(cause), "cause_type", admissionErrorCause(cause))
+		})
 		return out, err
 	}
 	if err = p.validFor(s); err != nil {
 		return out, err
 	}
-	s.log.Info("conversation.work.execution_enrolled", "module", "conversation", "work_origin_id", out.Command.WorkOriginID, "sequence", out.Sequence, "origin_kind", out.OriginKind, "conversation_id", out.Target.ConversationID, "config_revision", out.Command.ExpectedConfigRevision)
+	completed := out
+	finishAfterStateNotifications(ctx, func() {
+		s.log.Info("conversation.work.execution_enrolled", "module", "conversation", "work_origin_id", completed.Command.WorkOriginID, "sequence", completed.Sequence, "origin_kind", completed.OriginKind, "conversation_id", completed.Target.ConversationID, "config_revision", completed.Command.ExpectedConfigRevision)
+	})
 	return out, nil
 }
 
@@ -34,8 +42,11 @@ func (s *Store) ReadWorkExecution(ctx context.Context, p *WorkProducer, origin s
 	if err = p.validFor(s); err != nil {
 		return out, err
 	}
-	out.Enrollment, err = s.readExecutionEnrollment(ctx, origin)
+	out.Enrollment, err = s.readExecutionEnrollment(ctx, origin, p.identity)
 	if err != nil {
+		return out, err
+	}
+	if err = pendingWorkAdmissionError(origin); err != nil {
 		return out, err
 	}
 	if out.Enrollment.OriginKind == "child" {
@@ -107,6 +118,10 @@ func (s *Store) applyExecutionRollover(ctx context.Context, out *seam.WorkExecut
 		if rollover.Successor == nil || rollover.Successor.ConversationID == "" || rollover.Successor.StandingAgentID != out.Enrollment.Target.StandingAgentID {
 			return admissionProtocol("work_rollover_successor", "The committed work successor is invalid.")
 		}
+		if workRolloverSettlementPending(rollover.CommandID) {
+			out.RolloverPending = true
+			return nil
+		}
 		successor, e := readCoordinate(ctx, rollover.Successor.ConversationID)
 		if e != nil {
 			return e
@@ -119,4 +134,17 @@ func (s *Store) applyExecutionRollover(ctx context.Context, out *seam.WorkExecut
 		return err
 	}
 	return nil
+}
+
+// A committed fact can precede successor setup and inbox rehome. The exact
+// command remains pending until those steps have settled.
+func workRolloverSettlementPending(command seam.OpaqueID) bool {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	r := hub.rollovers[command]
+	return r != nil && (r.settling || r.pendingErr != nil)
+}
+
+func workRolloverSettlementRetry() error {
+	return journalError(seam.CodeConversationBusy, "work_rollover_settlement_pending", "The continued conversation is still being prepared. Reconcile and retry the same work.")
 }

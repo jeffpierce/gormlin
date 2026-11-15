@@ -52,11 +52,13 @@ func (r *Router) routeProviderAccountUpdate(env Envelope, deps Deps, log *slog.L
 			r.replyTypedError(env, callErr, code, message, log)
 			return
 		}
+		// Probe value replies distinguish external observation from publication;
+		// an unsaved/pending report is not an applied account-change receipt.
 		reply.SchemaVersion = SchemaProviderAccountUpdate
 		kind, payload := OutboundWire(KindReply, SchemaProviderAccountUpdate, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	}
-	if ok, rejection := deps.Lanes.SubmitRecovery(seam.LaneCommand, env.CorrelationID, job); !ok {
+	if ok, rejection := deps.Lanes.SubmitRecoveryRequest(seam.LaneCommand, env, job); !ok {
 		request.Secret = ""
 		r.replyRejection(env, rejection, log)
 	}

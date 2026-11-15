@@ -10,10 +10,10 @@ import (
 )
 
 // contextWindow is the Chat meter's reading for the selected conversation and
-// choice. The size is always known: the last provider-reported input count
-// when there is one, else Gormlin's estimate of the next request. The window
+// choice. The size is a retained provider count or a qualified local estimate;
+// active, native-owned or changing state can leave it explicitly unavailable. The window
 // comes from one rule: a single model's own window, or for a pool or Auto the
-// smallest window among its admissible members (WindowScope names it).
+// tightest usable capacity among its admissible members (WindowScope names it).
 func contextWindow(ctx context.Context, deps Deps, req seam.UsageSummaryRequest, live seam.UsageLiveProjection) seam.ContextWindowMeasurement {
 	if req.SelectedRouteModel == nil && req.SelectedBindingID != "" &&
 		(live.SelectedBinding == nil || live.SelectedBinding.ModelBindingID != req.SelectedBindingID) {
@@ -25,27 +25,43 @@ func contextWindow(ctx context.Context, deps Deps, req seam.UsageSummaryRequest,
 		Binding:        live.SelectedBinding,
 		RouteModel:     req.SelectedRouteModel,
 	}
+	if target.RouteModel != nil {
+		target.Binding = nil // the explicit route selection owns the mode/target
+	}
 	if target.ConversationID == "" {
 		return contextwindow.Unavailable(target.ConversationID, "conversation_not_selected")
 	}
 	var scope *seam.ContextWindowScope
-	var poolWindow *contextbudget.Window
+	var poolDenominator *seam.ContextWindowMeasurement
+	var poolCapture *poolBudgetCapture
 	if target.RouteModel != nil && target.RouteModel.IsPool() {
-		member, window, resolved := poolMemberWindow(ctx, deps, *target.RouteModel)
+		member, denominator, resolved, capture := poolMemberWindow(ctx, deps, reader, target.ConversationID, *target.RouteModel)
 		scope = &resolved
 		if member == nil {
 			return withScope(inputOnly(ctx, deps, reader, target.ConversationID), scope)
 		}
-		target.RouteModel, poolWindow = member, &window
+		target.RouteModel, poolDenominator, poolCapture = member, &denominator, capture
 	}
 	// Only a pool member the host could not qualify is skipped; the operator's own
 	// choice is always measured, and Measure names any real model difference.
 	measurement := contextwindow.Unavailable(target.ConversationID, "pool_member_not_listed")
-	if poolWindow == nil || target.RouteModel.Complete() {
+	if poolDenominator == nil || target.RouteModel.Complete() {
 		measurement = contextwindow.Measure(ctx, reader, deps.ModelDiscovery, target)
 	}
 	if !measurement.HasUsage() {
-		measurement = nextRequestEstimate(ctx, deps, target, measurement, poolWindow)
+		measurement = nextRequestEstimate(ctx, deps, target, measurement, nil)
+	}
+	if poolDenominator != nil {
+		if !poolCapture.unchanged(ctx, target.ConversationID) {
+			if deps.Log != nil {
+				deps.Log.Debug("context.pool.changed", "module", "bridge", "conversation_id", target.ConversationID,
+					"pool_id", scope.PoolID, "effect", "denominator_unavailable")
+			}
+			scope.ModelID, scope.WindowTokens, scope.UsableTokens = "", 0, 0
+			scope.Reason = "pool budget changed during reading"
+			return withScope(inputOnly(ctx, deps, reader, target.ConversationID), scope)
+		}
+		return withScope(contextwindow.ApplyPoolDenominator(measurement, *poolDenominator), scope)
 	}
 	return withScope(applyBudget(ctx, deps, target, measurement), scope)
 }

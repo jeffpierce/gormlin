@@ -24,7 +24,13 @@ func (s *Store) Begin(ctx context.Context, req seam.LiveControlBegin) (out seam.
 	if used {
 		return seam.LiveControlCommand{}, admissionConflict("live_control_command_used", "This command identity already belongs to a live control.")
 	}
-	_, qualificationErr := s.qualifyLiveControlTarget(ctx, req.Target)
+	// Stop names an accepted operation, while the submitted provider-attempt
+	// snapshot may already have advanced. The message owner resolves and
+	// qualifies the current target before effect reservation.
+	var qualificationErr error
+	if req.Action != seam.LiveControlStop {
+		_, qualificationErr = s.qualifyLiveControlTarget(ctx, req.Target)
+	}
 	if qualificationErr != nil {
 		var typed seam.TypedError
 		if !errors.As(qualificationErr, &typed) {

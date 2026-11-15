@@ -2,18 +2,21 @@ package onboardinglocal
 
 import (
 	"context"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func (m *Manager) runEmbeddingSetup(op *operation) {
 	defer m.wg.Done()
-	defer close(op.done)
+	defer m.maybeReleaseSetupLease(op)
+	defer func() { m.mu.Lock(); close(op.done); m.bumpSetupProjection(); m.mu.Unlock() }()
 	defer op.cancel()
+	defer m.cleanupFailedSetup(op)
+	defer m.recoverSetupWorkerPanic(op)
 	m.setStatus(op, "running", "")
 	installed := false
 	startedApp := false
+	authorized := false
 	for {
 		if op.ctx.Err() != nil {
 			m.interrupted(op)
@@ -21,12 +24,28 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 		}
 		revision, endpoint, model, err := m.embeddingConfig(op.ctx)
 		if err != nil {
-			m.fail(op, typedCause(err, "config_unavailable"))
+			if op.ctx.Err() != nil {
+				m.interrupted(op)
+			} else {
+				m.fail(op, typedCause(err, "config_unavailable"))
+			}
+			return
+		}
+		if !setupConsentMatches(op.consent, revision, endpoint, model) {
+			m.fail(op, "setup_changed")
 			return
 		}
 		_, scope, _ := setupEndpoint(endpoint)
 		m.updateTarget(op, revision, endpoint, model)
 		state, models, observeErr := m.inspectTarget(op.ctx, endpoint, model)
+		if op.ctx.Err() != nil {
+			m.interrupted(op)
+			return
+		}
+		if state.EmbeddingState == "remote" {
+			m.fail(op, "embedding_remote")
+			return
+		}
 		if observeErr == nil {
 			if present, digest := embeddingPresent(models, model); present {
 				currentRevision, currentEndpoint, currentModel, configErr := m.embeddingConfig(op.ctx)
@@ -34,16 +53,31 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 					m.fail(op, typedCause(configErr, "config_unavailable"))
 					return
 				}
-				if currentEndpoint != endpoint || currentModel != model {
-					m.updateTarget(op, currentRevision, currentEndpoint, currentModel)
-					continue
+				if !setupConsentMatches(op.consent, currentRevision, currentEndpoint, currentModel) {
+					m.fail(op, "setup_changed")
+					return
 				}
 				m.updateTarget(op, currentRevision, currentEndpoint, currentModel)
 				m.finishSetup(op, "succeeded", "", digest)
 				return
 			}
 		}
-		if scope == "local" && !installed && state.InstallState == "missing" {
+		if !authorized {
+			if setupAction(state) != op.consent.Action {
+				if state.Cause == "owned_endpoint_unsupported" || state.Cause == "macos_custom_endpoint_manual" {
+					m.fail(op, state.Cause)
+				} else {
+					m.fail(op, "setup_changed")
+				}
+				return
+			}
+			authorized = true
+		}
+		if scope == "local" && !installed && state.InstallState == "missing" && state.DaemonState != "reachable" {
+			if op.consent.Action != "install" {
+				m.fail(op, "setup_changed")
+				return
+			}
 			if !state.InstallAvailable {
 				m.fail(op, state.Cause)
 				return
@@ -53,13 +87,34 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 				m.fail(op, typedCause(configErr, "config_unavailable"))
 				return
 			}
-			if currentEndpoint != endpoint || currentModel != model {
-				m.updateTarget(op, currentRevision, currentEndpoint, currentModel)
-				continue
+			if !setupConsentMatches(op.consent, currentRevision, currentEndpoint, currentModel) {
+				m.fail(op, "setup_changed")
+				return
 			}
 			m.updateTarget(op, currentRevision, currentEndpoint, currentModel)
+			// Recheck immediately before the installation side effect.
+			fresh, _, _ := m.inspectTarget(op.ctx, currentEndpoint, currentModel)
+			if op.ctx.Err() != nil {
+				m.interrupted(op)
+				return
+			}
+			if setupAction(fresh) != "install" {
+				m.fail(op, "setup_changed")
+				return
+			}
+			if !m.setupStillApproved(op) {
+				return
+			}
 			m.setStage(op, "install_download", currentRevision, currentEndpoint, currentModel)
-			if err := m.installer.install(op.ctx, m, op); err != nil {
+			if !m.setupEffectIntent(op, "install") {
+				m.interrupted(op)
+				return
+			}
+			installErr := m.installer.install(op.ctx, m, op)
+			if !m.setupEffectFinished(op, installErr) {
+				return
+			}
+			if err := installErr; err != nil {
 				m.interruptedOrFailed(op, err)
 				return
 			}
@@ -67,8 +122,23 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 			continue
 		}
 		if scope == "local" && !startedApp && state.InstallState == "installed" && state.DaemonState != "reachable" && state.AppPath != "" {
+			if op.consent.Action != "start" && !(op.consent.Action == "install" && installed) {
+				m.fail(op, "setup_changed")
+				return
+			}
+			if !m.setupStillApproved(op) {
+				return
+			}
 			m.setStage(op, "install_launch", revision, endpoint, model)
-			if err := m.installer.start(op.ctx, m, op, state.AppPath); err != nil {
+			if !m.setupEffectIntent(op, "start") {
+				m.interrupted(op)
+				return
+			}
+			startErr := m.installer.start(op.ctx, m, op, state.AppPath)
+			if !m.setupEffectFinished(op, startErr) {
+				return
+			}
+			if err := startErr; err != nil {
 				if _, probeErr := m.tagsAt(op.ctx, endpoint); probeErr != nil {
 					m.fail(op, typedCause(err, "install_launch_failed"))
 					return
@@ -77,6 +147,10 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 			startedApp = true
 		}
 		if state.DaemonState != "reachable" {
+			if op.consent.Action == "pull" {
+				m.fail(op, "setup_changed")
+				return
+			}
 			m.setStage(op, "reconnect", revision, endpoint, model)
 			if !m.waitForDaemon(op, state.Platform == "windows" || state.Platform == "linux") {
 				return
@@ -88,13 +162,48 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 			m.fail(op, typedCause(err, "config_unavailable"))
 			return
 		}
-		if checkEndpoint != endpoint || checkModel != model {
-			m.updateTarget(op, checkRevision, checkEndpoint, checkModel)
-			continue
+		if !setupConsentMatches(op.consent, checkRevision, checkEndpoint, checkModel) {
+			m.fail(op, "setup_changed")
+			return
+		}
+		if (op.consent.Action == "install" && !installed) || (op.consent.Action == "start" && !startedApp) {
+			m.fail(op, "setup_changed")
+			return
+		}
+		fresh, _, freshErr := m.inspectTarget(op.ctx, checkEndpoint, checkModel)
+		if op.ctx.Err() != nil {
+			m.interrupted(op)
+			return
+		}
+		if fresh.EmbeddingState == "remote" {
+			m.fail(op, "embedding_remote")
+			return
+		}
+		if freshErr != nil || fresh.DaemonState != "reachable" {
+			m.fail(op, "setup_changed")
+			return
+		}
+		if fresh.EmbeddingState == "present" {
+			if !m.setupStillApproved(op) {
+				return
+			}
+			m.finishSetup(op, "succeeded", "", fresh.Digest)
+			return
+		}
+		if !m.setupStillApproved(op) {
+			return
 		}
 		m.updateTarget(op, checkRevision, checkEndpoint, checkModel)
 		m.setStage(op, "pull", checkRevision, checkEndpoint, checkModel)
-		if err := m.pull(op); err != nil {
+		if !m.setupEffectIntent(op, "pull") {
+			m.interrupted(op)
+			return
+		}
+		pullErr := m.pull(op)
+		if !m.setupEffectFinished(op, pullErr) {
+			return
+		}
+		if err := pullErr; err != nil {
 			m.interruptedOrFailed(op, err)
 			return
 		}
@@ -103,9 +212,9 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 			m.fail(op, typedCause(err, "config_unavailable"))
 			return
 		}
-		if latestEndpoint != endpoint || latestModel != model {
-			m.updateTarget(op, latestRevision, latestEndpoint, latestModel)
-			continue
+		if !setupConsentMatches(op.consent, latestRevision, latestEndpoint, latestModel) {
+			m.fail(op, "setup_changed")
+			return
 		}
 		m.setStage(op, "verify", latestRevision, latestEndpoint, latestModel)
 		verified, models, err := m.inspectTarget(op.ctx, latestEndpoint, latestModel)
@@ -121,9 +230,13 @@ func (m *Manager) runEmbeddingSetup(op *operation) {
 			m.fail(op, typedCause(currentErr, "config_unavailable"))
 			return
 		}
-		if latestEndpoint != currentEndpoint || latestModel != currentModel {
-			m.updateTarget(op, currentRevision, currentEndpoint, currentModel)
-			continue
+		if !setupConsentMatches(op.consent, currentRevision, currentEndpoint, currentModel) {
+			m.fail(op, "setup_changed")
+			return
+		}
+		if verified.EmbeddingState == "remote" {
+			m.fail(op, "embedding_remote")
+			return
 		}
 		if present, digest := embeddingPresent(models, currentModel); present {
 			m.finishSetup(op, "succeeded", "", digest)
@@ -147,72 +260,10 @@ func (m *Manager) inspectTarget(ctx context.Context, endpoint, model string) (*s
 	models, err := m.tagsAt(ctx, endpoint)
 	if err != nil {
 		state.DaemonState, state.EmbeddingState, state.Cause = "unreachable", "unavailable", "endpoint_unavailable"
+		markOwnedEndpointUnavailable(state, endpoint)
 		return state, nil, err
 	}
 	state.DaemonState = "reachable"
 	state.EmbeddingState, state.Digest = embeddingPresence(models, model)
 	return state, models, nil
-}
-
-func (m *Manager) waitForDaemon(op *operation, managedServe bool) bool {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for {
-		if op.ctx.Err() != nil {
-			m.interrupted(op)
-			return false
-		}
-		revision, endpoint, model, err := m.embeddingConfig(op.ctx)
-		if err == nil {
-			m.updateTarget(op, revision, endpoint, model)
-			if _, err = m.tagsAt(op.ctx, endpoint); err == nil {
-				return true
-			}
-		}
-		if managedServe {
-			m.mu.Lock()
-			processEnded := op.process == nil
-			m.mu.Unlock()
-			if processEnded {
-				m.fail(op, "daemon_start_failed")
-				return false
-			}
-		}
-		select {
-		case <-op.ctx.Done():
-			m.interrupted(op)
-			return false
-		case <-ticker.C:
-		}
-	}
-}
-
-func (m *Manager) setStage(op *operation, stage string, revision uint64, endpoint, model string) {
-	m.mu.Lock()
-	op.stage, op.revision, op.endpoint, op.model, op.pullModel = stage, revision, endpoint, model, model
-	op.view.Stage, op.view.ConfigRevision, op.view.Endpoint, op.view.Model, op.view.ObservedAt = stage, revision, endpoint, model, now()
-	m.changed(op.id)
-	m.mu.Unlock()
-}
-
-func (m *Manager) updateTarget(op *operation, revision uint64, endpoint, model string) {
-	m.mu.Lock()
-	op.revision, op.endpoint, op.model, op.pullModel = revision, endpoint, model, model
-	op.view.ConfigRevision, op.view.Endpoint, op.view.Model, op.view.ObservedAt = revision, endpoint, model, now()
-	m.changed(op.id)
-	m.mu.Unlock()
-}
-
-func (m *Manager) finishSetup(op *operation, status, cause, digest string) {
-	m.mu.Lock()
-	if op.cancelRequested || op.ctx.Err() != nil {
-		status, cause, digest = "cancelled", "cancel_requested", ""
-		if m.ctx.Err() != nil {
-			cause = "host_shutdown"
-		}
-	}
-	op.view.Status, op.view.Cause, op.view.Digest, op.view.ObservedAt = seam.LocalModelOperationStatus(status), cause, digest, now()
-	m.changed(op.id)
-	m.mu.Unlock()
-	m.log.Info("Ollama embedding setup completed", "operation_id", op.id, "status", status, "cause", cause, "config_revision", op.revision)
 }

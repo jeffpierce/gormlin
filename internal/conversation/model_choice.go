@@ -95,22 +95,24 @@ func (s *Store) SetConversationModelChoice(ctx context.Context, cmd seam.SetConv
 	if field := missingRouteModelField(cmd.RouteModel); field != "" {
 		return result, catalogError(seam.CodeConfigInvalid, "model_choice_missing_"+field, fmt.Sprintf("The selected model is missing %s.", field))
 	}
-	attachment, err := validateAttachment(ctx, cmd.AttachmentID)
-	if err != nil {
+	qualify := func() error {
+		return validateChoiceAttachment(ctx, cmd.AttachmentID, cmd.AttachmentRevision, cmd.Endpoint, cmd.ConversationID)
+	}
+	if err = qualify(); err != nil {
 		return result, err
 	}
-	if _, err = readCoordinate(ctx, attachment.ConversationID); err != nil {
+	if _, err = readCoordinate(ctx, cmd.ConversationID); err != nil {
 		return result, err
 	}
-	revision, effort, err := saveRouteModelChoice(ctx, cmd.ConversationID, cmd.RouteModel)
+	_, choice, _, err := mutateConversationChoiceQualified(ctx, cmd.ConversationID, qualify, func(prior liveModelChoice, _ bool) (liveModelChoice, bool) {
+		prior.route = routeModelIntentPointer(cmd.RouteModel)
+		return prior, true
+	})
 	if err != nil {
 		return result, err
 	}
 	result = seam.ConversationModelChoice{ConversationID: cmd.ConversationID, RouteModel: routeModelIntentPointer(cmd.RouteModel),
-		Effort: effort, EffortOverride: effort, Revision: revision, Source: "saved"}
-	if saved, _, loadErr := loadConversationChoice(ctx, cmd.ConversationID); loadErr == nil {
-		result.WindowChoice = saved.window
-	}
+		Effort: choice.effort, EffortOverride: choice.effort, Revision: choice.revision, Source: "saved", WindowChoice: choice.window}
 	s.logModelChoiceCommand(cmd.CommandID, modelChoiceConversationAction, cmd.Endpoint, cmd.ConversationID, cmd.RouteModel, result.Revision, false)
 	return result, nil
 }
@@ -141,14 +143,13 @@ func missingRouteModelField(choice seam.RouteModelIntent) string {
 }
 
 // saveModelChoice writes the conversation's model-choice fact line and returns
-// its in-memory revision (a compare counter, not a durable one).
+// its durable fact revision.
 func saveModelChoice(ctx context.Context, conversationID seam.OpaqueID, choice seam.RouteModelIntent, effort string) (int64, error) {
-	prior, _, err := loadConversationChoice(ctx, conversationID)
-	if err != nil {
-		return 0, err
-	}
-	next := liveModelChoice{route: routeModelIntentPointer(choice), effort: effort, window: prior.window, revision: prior.revision + 1}
-	return next.revision, storeConversationChoice(ctx, conversationID, next)
+	_, next, _, err := mutateConversationChoice(ctx, conversationID, func(prior liveModelChoice, _ bool) (liveModelChoice, bool) {
+		prior.route, prior.effort = routeModelIntentPointer(choice), effort
+		return prior, true
+	})
+	return next.revision, err
 }
 
 // conversationEffortOverride reads the independent Chat effort override.
@@ -160,10 +161,45 @@ func conversationEffortOverride(ctx context.Context, conversationID seam.OpaqueI
 }
 
 func saveRouteModelChoice(ctx context.Context, conversationID seam.OpaqueID, choice seam.RouteModelIntent) (int64, string, error) {
-	effort, err := conversationEffortOverride(ctx, conversationID)
-	if err != nil {
-		return 0, "", err
+	next, err := updateRouteModelChoice(ctx, conversationID, choice)
+	return next.revision, next.effort, err
+}
+
+func updateRouteModelChoice(ctx context.Context, id seam.OpaqueID, choice seam.RouteModelIntent) (liveModelChoice, error) {
+	_, next, _, err := mutateConversationChoice(ctx, id, func(prior liveModelChoice, _ bool) (liveModelChoice, bool) {
+		prior.route = routeModelIntentPointer(choice)
+		return prior, true
+	})
+	return next, err
+}
+
+// rememberDispatchedChoice never replaces a saved route newer than the view
+// that chose the accepted send. A missing observation may only seed a route.
+func rememberDispatchedChoice(ctx context.Context, id seam.OpaqueID, choice seam.RouteModelIntent, observed *int64) (liveModelChoice, bool, string, error) {
+	return rememberDispatchedChoiceWithLock(ctx, id, choice, observed, false)
+}
+
+func rememberDispatchedChoiceWithLock(ctx context.Context, id seam.OpaqueID, choice seam.RouteModelIntent, observed *int64, locked bool) (liveModelChoice, bool, string, error) {
+	reason := "saved"
+	mutate := func(prior liveModelChoice, _ bool) (liveModelChoice, bool) {
+		if prior.route != nil && prior.route.SelectionComplete() && seam.SameRouteModelSelection(*prior.route, choice) {
+			reason = "already_selected"
+			return prior, false
+		}
+		if prior.route != nil && prior.route.SelectionComplete() && (observed == nil || prior.revision != *observed) {
+			reason = "newer_or_unqualified_choice"
+			return prior, false
+		}
+		prior.route = routeModelIntentPointer(choice)
+		return prior, true
 	}
-	revision, err := saveModelChoice(ctx, conversationID, choice, effort)
-	return revision, effort, err
+	var next liveModelChoice
+	var changed bool
+	var err error
+	if locked {
+		_, next, changed, err = mutateConversationChoiceAlreadyLocked(ctx, id, nil, mutate)
+	} else {
+		_, next, changed, err = mutateConversationChoice(ctx, id, mutate)
+	}
+	return next, changed, reason, err
 }

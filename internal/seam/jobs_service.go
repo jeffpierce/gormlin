@@ -3,14 +3,20 @@ package seam
 import "context"
 
 type JobStatus struct {
-	Job               JobRecord               `json:"job"`
-	Waiter            *JobWaiter              `json:"waiter,omitempty"`
-	ResultDelivery    *JobResultOutboxRecord  `json:"result_delivery,omitempty"`
-	Output            *JobOutputCoverage      `json:"output,omitempty"`
-	OutputUnavailable bool                    `json:"output_unavailable"`
-	Actions           []JobAction             `json:"actions"`
-	CanCancel         bool                    `json:"can_cancel"`
-	OwnerObservation  *HostProcessObservation `json:"owner_observation,omitempty"`
+	Job                           JobRecord               `json:"job"`
+	Waiter                        *JobWaiter              `json:"waiter,omitempty"`
+	ResultDelivery                *JobResultOutboxRecord  `json:"result_delivery,omitempty"`
+	Output                        *JobOutputCoverage      `json:"output,omitempty"`
+	OutputUnavailable             bool                    `json:"output_unavailable"`
+	Actions                       []JobAction             `json:"actions"`
+	ActionsNextCursor             string                  `json:"actions_next_cursor,omitempty"`
+	ActionsError                  string                  `json:"actions_error,omitempty"`
+	ActionsIncompleteReason       string                  `json:"actions_incomplete_reason,omitempty"`
+	CanCancel                     bool                    `json:"can_cancel"`
+	CanResolveRetainingResources  bool                    `json:"can_resolve_retaining_resources"`
+	ResourceResolutionUnavailable string                  `json:"resource_resolution_unavailable,omitempty"`
+	OutputError                   string                  `json:"output_error,omitempty"`
+	OwnerObservation              *HostProcessObservation `json:"owner_observation,omitempty"`
 }
 
 // CommandJobs is the one tool/operator authority. Its inputs are host-stamped;

@@ -50,7 +50,25 @@ type reply struct {
 func newReply() *reply { return &reply{tools: newToolAssembler(), repairs: map[string]int{}} }
 
 func (r *run) stream(ctx context.Context, body io.Reader, out seam.DispatchOutcome) (seam.DispatchOutcome, error) {
-	scanner := bufio.NewScanner(body)
+	reader := bufio.NewReader(body)
+	for {
+		first, err := reader.ReadByte()
+		if err != nil {
+			return out, err
+		}
+		if first == ' ' || first == '\n' || first == '\r' || first == '\t' {
+			continue
+		}
+		if err := reader.UnreadByte(); err != nil {
+			return out, err
+		}
+		if first == '{' {
+			r.repaired(ctx, "bare_json_body", 1)
+			return r.single(ctx, reader, out)
+		}
+		break
+	}
+	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 4096), 8<<20)
 	rep := newReply()
 	finished, chunks := false, 0
@@ -69,9 +87,7 @@ func (r *run) stream(ctx context.Context, body io.Reader, out seam.DispatchOutco
 		case strings.HasPrefix(line, "data:"):
 			raw = strings.TrimSpace(strings.TrimPrefix(line, "data:"))
 		case strings.HasPrefix(line, "{"):
-			// A 200 whose body is plain JSON (often only an error) instead of SSE.
-			rep.repairs["bare_json_body"]++
-			raw = line
+			return out, errors.New("openaicompat: bare JSON mixed into event stream")
 		default:
 			continue
 		}
@@ -85,22 +101,28 @@ func (r *run) stream(ctx context.Context, body io.Reader, out seam.DispatchOutco
 			return out, errors.New("openaicompat: invalid stream event")
 		}
 		chunks++
-		if chunk.hasError() {
-			rep.repairs["mid_stream_error"]++
-			r.flushRepairs(ctx, rep)
-			info := readErrorObject(chunk.Error)
-			return r.fail(ctx, info.Status, info, out, nil)
-		}
 		if chunk.Model != "" {
 			r.served = chunk.Model
 		}
 		if chunk.Usage != nil {
+			usage, err := usageView(chunk.Usage)
+			if err != nil {
+				return out, err
+			}
+			out.Usage = usage
+			r.usageFinal = len(chunk.Choices) == 0 || chunk.Choices[0].FinishReason != ""
 			rep.usage = chunk.Usage
 			r.usageSource = "final_chunk_empty_choices"
 			if len(chunk.Choices) > 0 {
 				r.usageSource = "chunk_with_choices"
 				rep.repairs["usage_with_choices"]++
 			}
+		}
+		if chunk.hasError() {
+			rep.repairs["mid_stream_error"]++
+			r.flushRepairs(ctx, rep)
+			info := readErrorObject(chunk.Error)
+			return r.fail(ctx, info.Status, info, out, nil)
 		}
 		if len(chunk.Choices) == 0 {
 			if chunk.Usage == nil {
@@ -114,7 +136,7 @@ func (r *run) stream(ctx context.Context, body io.Reader, out seam.DispatchOutco
 			r.flushRepairs(ctx, rep)
 			return r.fail(ctx, 0, errInfo{Type: "finish_reason_error", Code: "error"}, out, nil)
 		}
-		if err := r.apply(ctx, rep, choice.Delta, true); err != nil {
+		if err := r.apply(ctx, rep, choiceBody(choice.Message, choice.Delta), true); err != nil {
 			return out, err
 		}
 		if choice.FinishReason != "" {

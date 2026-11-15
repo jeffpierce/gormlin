@@ -170,6 +170,7 @@ export interface GoalContinuationDecision {
   readonly boundary_command_id?: string;
   readonly outcome: string;
   readonly reason?: string;
+  readonly turn_failure?: GoalTurnFailure;
   readonly existing_inbox_items?: readonly string[];
   readonly outstanding_dag_runs?: readonly GoalDAGRunObservation[];
   readonly continuation_command_id?: string;
@@ -401,6 +402,14 @@ export interface GoalTargetSuccessor {
   readonly predecessor: ConversationCoordinate;
   readonly successor: ConversationCoordinate;
   readonly committed_at: string;
+}
+
+export interface GoalTurnFailure {
+  readonly code: Code;
+  readonly cause: string;
+  readonly provider_status?: string;
+  readonly paced?: boolean;
+  readonly pacing_required?: boolean;
 }
 
 export interface GoalUsageMembership {

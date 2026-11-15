@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -27,6 +28,43 @@ const (
 )
 
 type configFileStatus = hostwire.ConfigFileStatus
+
+// configFileStatusRetention keeps the last readable outcome for one occurrence
+// so a transient read failure does not erase a rejected or applied result.
+type configFileStatusRetention struct {
+	status configFileStatus
+	set    bool
+}
+
+func (r *configFileStatusRetention) remember(status configFileStatus) {
+	if status.Outcome == configFileUnreadable || status.Outcome == configFileWaiting || status.FileDigest == "" {
+		return
+	}
+	status.Applied = append([]string(nil), status.Applied...)
+	status.Skipped = append([]config.FileIssue(nil), status.Skipped...)
+	r.status, r.set = status, true
+}
+
+func (r *configFileStatusRetention) forDigest(digest string) (configFileStatus, bool) {
+	if !r.set || r.status.FileDigest != digest || r.status.Outcome == configFileWaiting || r.status.Outcome == configFileUnreadable {
+		return configFileStatus{}, false
+	}
+	status := r.status
+	status.Applied = append([]string(nil), status.Applied...)
+	status.Skipped = append([]config.FileIssue(nil), status.Skipped...)
+	return status, true
+}
+
+func (r *configFileStatusRetention) republish(digest string, lastPublished *string, publish func(configFileStatus), fallback configFileStatus) {
+	if *lastPublished == digest {
+		return
+	}
+	status, ok := r.forDigest(digest)
+	if !ok {
+		status = fallback
+	}
+	publish(status)
+}
 
 // configFileStatusBoard holds the latest outcome for diagnostics and pushes
 // each new one to the page. One host process watches one file.
@@ -169,4 +207,61 @@ func appliedStatus(base configFileStatus, preview config.FileApplyPreview, readI
 		base.Message = fmt.Sprintf("gormlin.json read (configuration revision %s); no setting changed.", rev)
 	}
 	return base
+}
+
+func configApplyCause(err error, code seam.Code) string {
+	if code != "" {
+		return string(code)
+	}
+	var typed seam.TypedError
+	if errors.As(err, &typed) {
+		if typed.UnderlyingCause.Type != "" {
+			return typed.UnderlyingCause.Type
+		}
+		return string(typed.Code)
+	}
+	return "apply_failed"
+}
+
+func legacyFileProvenanceOnly(preview config.FileApplyPreview) bool {
+	if len(preview.Changed) == 0 || len(preview.Skipped) == 0 {
+		return false
+	}
+	changed := make(map[string]bool, len(preview.Changed))
+	for _, key := range preview.Changed {
+		changed[key] = true
+	}
+	for _, issue := range preview.Skipped {
+		if issue.Cause != "legacy_file_provenance_unknown" {
+			return false
+		}
+		delete(changed, issue.Key)
+	}
+	return len(changed) == 0
+}
+
+func fileIssueKeys(issues []config.FileIssue) []string {
+	keys := make([]string, 0, len(issues))
+	for _, issue := range issues {
+		key := issue.Key
+		if key == "" {
+			key = "gormlin.json"
+		}
+		keys = append(keys, key+":"+issue.Cause)
+	}
+	return keys
+}
+
+func consumerEffectFailureStatus(status configFileStatus) configFileStatus {
+	status.Skipped = append(status.Skipped, config.FileIssue{Cause: "consumer_effect_failed",
+		Detail: "The file values were saved, but one or more active settings consumers could not confirm the new effect. Effective state may still be older; check Diagnostics."})
+	if status.Outcome == configFileApplied || status.Outcome == configFileCurrent {
+		status.Outcome = configFilePartiallyApplied
+	}
+	if len(status.Applied) > 0 {
+		status.Message = "The file values were saved at configuration revision " + revisionText(status.Revision) + ", but one or more active settings consumers could not confirm the new effect. Effective state may still be older; check Diagnostics."
+	} else {
+		status.Message = "The gormlin.json result was recorded at configuration revision " + revisionText(status.Revision) + ", but one or more active settings consumers could not confirm the latest effect. No file keys were reported as applied; check Diagnostics."
+	}
+	return status
 }

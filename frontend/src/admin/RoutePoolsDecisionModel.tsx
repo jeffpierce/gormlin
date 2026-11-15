@@ -25,6 +25,8 @@ export function landOnAutoSetup(): void {
 
 /** One short line per cause the host reports (routing.Decider* causes); the host's full sentence is the tooltip. */
 const causeLine: Readonly<Record<string, string>> = {
+  decider_configuration_unreadable: 'Configuration could not be read.',
+  decider_endpoint_refused: 'Ollama tried to leave its configured local endpoint.',
   decider_model_absent: 'Not downloaded yet.',
   decider_digest_mismatch: 'A different version is installed.',
   decider_unreachable: 'Ollama isn’t running on this computer.',
@@ -40,7 +42,7 @@ function statusLine(status: RouteDeciderStatus): { readonly line: string; readon
   const pull = status.pull;
   if (pull?.state === 'running') {
     const done = pull.total_bytes ? ` ${Math.floor(((pull.completed_bytes ?? 0) * 100) / pull.total_bytes)}%` : '';
-    return { line: `Downloading…${done}`, detail: `${status.model}: ${pull.status ?? 'starting'}` };
+    return { line: `Downloading…${done}`, detail: `${pull.model} at ${pull.ollama_url} (configuration ${pull.config_revision}): ${pull.status ?? 'starting'}` };
   }
   if (status.ready) return { line: 'Ready.', detail: status.selection_why || `Decision model: ${status.model}.` };
   const failed = pull?.state === 'failed' ? `The last download failed: ${pull.cause ?? 'no cause given'}. ` : '';

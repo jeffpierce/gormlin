@@ -10,15 +10,12 @@ package palace
 // an ID, not a *Memory, so a cross-database call only has to remap IDs onto the
 // synthetic identity space global fusion needs.
 //
-// divergence: a multi-database call runs stages 0 through 6 and stops, exactly
-// as the earlier RecallMany does: it has no authority stage and no graph
-// expansion. Stage 7 reads one database's claims snapshot and stage 8 walks one
-// database's graph from its own seeds, so composing either across a globally
-// fused page is a decision no contract makes; it is left open rather than
-// invented here.
+// Authority and graph work run per pinned database after the global gate;
+// surviving flat results retain their global score, rank and ordering.
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"time"
 
@@ -38,33 +35,36 @@ type recallGlobalKey struct {
 // comparable across databases — reciprocal rank for the corpus-relative lexical
 // and anchor arms, raw cosine for the one shared vector space.
 func (s *RecallService) manyPage(ctx context.Context, op string, views ViewSet, normalized recallNormalized,
-	locals []recallLocal, vector []float32, profile seam.PalaceEmbeddingProfile) seam.PalaceRecallPage {
+	locals []recallLocal, vector []float32, profile seam.PalaceEmbeddingProfile) (seam.PalaceRecallPage, error) {
 	page := seam.PalaceRecallPage{
 		Scope:           seam.PalaceRecallScopeMulti,
 		ScopeWarning:    RecallScopeWarningMulti,
 		SearchMethod:    recallSearchMethod(normalized.Query, vector),
-		AuthorityIntent: string(s.intent),
-		Profile:         profile,
-		ObservedAt:      time.Now().UTC().Format(time.RFC3339Nano),
-		Results:         []seam.PalaceRecallItem{},
+		AuthorityIntent: string(normalized.Intent), AuthorityIntentWarning: normalized.IntentWarning,
+		Profile:    profile,
+		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano),
+		Results:    []seam.PalaceRecallItem{},
 	}
 	for _, gen := range views.Generations() {
 		page.Generations = append(page.Generations, seam.PalaceRecallGeneration{Database: gen.Database,
 			Sequence: gen.Sequence, Digest: gen.Digest})
 	}
+	emptyCohorts := 0
 	for _, local := range locals {
+		page.Coverage = append(page.Coverage, local.coverage)
 		if local.degradation != nil {
-			page.Degradation = &seam.PalaceRecallDegradation{Mode: local.degradation.Mode,
-				Arms: append([]string(nil), local.degradation.Arms...)}
-			break
+			if local.degradation.Mode == RetrievalModeDegradedEmptyCohort {
+				emptyCohorts++
+			}
+			page.Degradation = local.coverage.Degradation
 		}
+	}
+	if emptyCohorts > 0 && emptyCohorts < len(locals) {
+		page.Degradation = &seam.PalaceRecallDegradation{Mode: seam.PalaceRecallDegradedPartialCohort,
+			Arms: []string{RetrievalArmBM25F, RetrievalArmExactAnchor, seam.PalaceRecallArmDense}}
 	}
 
 	synthetic, bySynthetic := recallSyntheticIDs(locals)
-	if len(synthetic) == 0 {
-		page.GateReasonCode = seam.PalaceRecallGate(RelevanceReasonRejectedEmpty)
-		return page
-	}
 	arms := recallGlobalArms(locals, synthetic)
 	fused := FuseRRF(arms)
 	gate := GateFusedCandidates(fused)
@@ -83,17 +83,72 @@ func (s *RecallService) manyPage(ctx context.Context, op string, views ViewSet, 
 		if !ok {
 			continue
 		}
-		memory, present := recallMemoryFor(locals, key)
+		for i := range locals {
+			if locals[i].database == key.database {
+				candidate = recallLocalCandidate(candidate, key.id)
+				locals[i].accepted = append(locals[i].accepted, candidate)
+				break
+			}
+		}
+	}
+	for i := range locals {
+		local := &locals[i]
+		if err := s.applyAuthority(ctx, local, s.stageLog(op, local.database, local.view.Generation())); err != nil {
+			return seam.PalaceRecallPage{}, err
+		}
+		s.applyExpansion(ctx, local, normalized, recallCohort(profile), vector, s.stageLog(op, local.database, local.view.Generation()))
+		if err := ctx.Err(); err != nil {
+			return seam.PalaceRecallPage{}, err
+		}
+	}
+	for _, candidate := range accepted {
+		key, ok := bySynthetic[candidate.ID]
+		if !ok {
+			continue
+		}
+		local, survivor, present := recallManySurvivor(locals, key)
 		if !present {
 			continue
 		}
-		page.Results = append(page.Results, seam.PalaceRecallItem{Memory: recallSummary(s.source, memory),
-			Database: key.database, Score: candidate.FusionScore, Rank: candidate.Rank,
+		item := seam.PalaceRecallItem{Memory: recallSummary(s.source, local.pool[key.id]),
+			Database: key.database, Score: survivor.FusionScore, Rank: survivor.Rank,
 			Scope: seam.PalaceRecallScopeMulti, ScopeWarning: RecallScopeWarningMulti,
-			GateReasonCode: seam.PalaceRecallGate(reasons[candidate.ID]), Evidence: recallEvidence(candidate.Trace)})
+			GateReasonCode: seam.PalaceRecallGate(reasons[candidate.ID]), Evidence: recallEvidence(survivor.Trace)}
+		if raw := local.authorityOut.Bundles[key.id]; len(raw) > 0 {
+			item.AuthorityBundle = json.RawMessage(raw)
+		}
+		page.Results = append(page.Results, item)
+	}
+	contexts, err := s.manyGraphContexts(ctx, normalized, locals, page.Results)
+	if err != nil {
+		return seam.PalaceRecallPage{}, err
+	}
+	if len(contexts) > 0 {
+		page.GraphContext, err = json.Marshal(contexts)
+		if err != nil {
+			return seam.PalaceRecallPage{}, err
+		}
+	}
+	lastRank := 0
+	for _, item := range page.Results {
+		if item.Rank > lastRank {
+			lastRank = item.Rank
+		}
+	}
+	for _, local := range locals {
+		for _, item := range s.expandedItems(local, nil) {
+			item.Scope, item.ScopeWarning = seam.PalaceRecallScopeMulti, RecallScopeWarningMulti
+			lastRank++
+			item.Rank = lastRank
+			page.Results = append(page.Results, item)
+		}
+	}
+	page.GraphBundles, err = recallGraphBundles(locals...)
+	if err != nil {
+		return seam.PalaceRecallPage{}, err
 	}
 	page.Count = len(page.Results)
-	return page
+	return page, ctx.Err()
 }
 
 // recallSyntheticIDs assigns one stable synthetic ID per (database, memory)

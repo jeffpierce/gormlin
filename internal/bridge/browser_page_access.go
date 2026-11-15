@@ -10,6 +10,7 @@ const (
 	BrowserActionPagePermissionAlways    = "page_permission_always"
 	BrowserActionPagePermissionBlock     = "page_permission_block"
 	BrowserActionPagePermissionDismiss   = "page_permission_dismiss"
+	BrowserActionPagePermissionReconcile = "page_permission_reconcile"
 	BrowserActionPagePermissionForget    = "page_permission_forget"
 	// BrowserActionOpenLocationSettings opens the operating system's location
 	// settings from the note under a location prompt; it carries nothing.
@@ -19,7 +20,7 @@ const (
 func pagePermissionAction(action seam.BrowserControlAction) bool {
 	switch action {
 	case BrowserActionPagePermissionAllowOnce, BrowserActionPagePermissionAlways,
-		BrowserActionPagePermissionBlock, BrowserActionPagePermissionDismiss:
+		BrowserActionPagePermissionBlock, BrowserActionPagePermissionDismiss, BrowserActionPagePermissionReconcile:
 		return true
 	}
 	return false

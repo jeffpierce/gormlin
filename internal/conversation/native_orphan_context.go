@@ -9,13 +9,20 @@ import (
 // abandonedRequests keeps the inspect request each local abandonment was made
 // with, keyed by the abandoned operation. Like the abandonment itself it lasts
 // only as long as this process.
-var abandonedRequests = map[seam.OpaqueID]seam.OrphanInspectRequest{}
+type nativeAbandonRequest struct {
+	inspect   seam.OrphanInspectRequest
+	digest    [32]byte
+	qualified bool
+	complete  bool
+}
 
-func recordNativeAbandon(reply seam.NativeOrphanReleaseReply, request seam.OrphanInspectRequest) {
+var abandonedRequests = map[seam.OpaqueID]nativeAbandonRequest{}
+
+func recordNativeAbandon(reply seam.NativeOrphanReleaseReply, request seam.OrphanInspectRequest, digest [32]byte) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	live.abandoned[reply.OperationID] = reply
-	abandonedRequests[reply.OperationID] = request
+	abandonedRequests[reply.OperationID] = nativeAbandonRequest{inspect: request, digest: digest, qualified: true}
 }
 
 // readNativeAbandonAction returns the abandonment recorded for the source
@@ -38,9 +45,9 @@ func readNativeAbandonRequest(_ context.Context, _ string, base seam.OrphanRelea
 	defer live.mu.Unlock()
 	request, ok := abandonedRequests[base.OperationID]
 	if !ok {
-		return request, orphanHeld("native_abandon_request_invalid", "The retained recovery request does not name this original operation.")
+		return seam.OrphanInspectRequest{}, orphanHeld("native_abandon_request_invalid", "The retained recovery request does not name this original operation.")
 	}
-	return request, nil
+	return request.inspect, nil
 }
 
 // readNativeAbandonContext returns the abandonment of the conversation's

@@ -69,23 +69,14 @@ func (q *hostMCPIntentQueue) offer(call hostMCPCall) ([]hostMCPCall, bool, error
 		return nil, false, fmt.Errorf("MCP request identity payload changed")
 	}
 	if !known {
-		if len(q.identities) >= maxHostCalls {
-			return nil, false, fmt.Errorf("MCP request identity capacity full")
-		}
 		q.identities[call.callID] = hostMCPWireIdentity{tool: call.tool, args: identityArgs}
 	}
 	if _, claimed := q.claims[call.callID]; claimed {
 		return []hostMCPCall{call}, true, nil
 	}
 	if existing, pending := q.pending[call.callID]; pending {
-		if q.pendingCount() >= maxHostInFlight {
-			return nil, false, fmt.Errorf("pending MCP intent capacity full")
-		}
 		q.pending[call.callID] = append(existing, call)
 		return nil, false, nil
-	}
-	if q.pendingCount() >= maxHostInFlight {
-		return nil, false, fmt.Errorf("pending MCP intent capacity full")
 	}
 	for _, id := range q.intentOrder {
 		intent := q.intents[id]

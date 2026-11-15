@@ -50,7 +50,7 @@ type Config struct {
 	GoalContinuations         seam.GoalContinuationAuthority
 	GoalUsage                 seam.GoalUsageMembershipWriter
 	Goals                     seam.GoalAuthority
-	OnGoalTerminal            func(context.Context, seam.GoalExecutionSnapshot, seam.SendCommand, seam.BindingCoordinate, seam.WorkBindingIntent, *seam.RouteModelCoordinate, seam.Outcome, seam.Code, seam.OpaqueID) error
+	OnGoalTerminal            func(context.Context, seam.GoalExecutionSnapshot, seam.SendCommand, seam.BindingCoordinate, seam.WorkBindingIntent, *seam.RouteModelCoordinate, seam.Outcome, *seam.TypedError, bool, seam.OpaqueID) error
 	Store                     seam.MessageStore
 	Classifier                seam.OutcomeClassifier
 	Tools                     *tools.Registry

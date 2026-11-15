@@ -63,6 +63,32 @@ test('a missing final text shows the host note, never the payload', () => {
   assert.doesNotMatch(markup, /transcript_blocks/);
 });
 
+test('an earlier dispatch refusal or hold preserves its reason without declaring the child failed', () => {
+  const source = { kind: 'admission_decision', operation_id: 'earlier-op', receipt_id: 'earlier-receipt', decision_command_id: 'earlier-command' };
+  const cases = [
+    { outcome: 'failed', error: { message: 'The selected route is unavailable.' }, label: 'Earlier dispatch refused', reason: 'The selected route is unavailable.' },
+    { outcome: 'held', hold: { reason: 'Choose a model before sending.' }, label: 'Earlier dispatch held', reason: 'Choose a model before sending.' },
+  ];
+  for (const { label, reason, ...decision } of cases) {
+    const content = delivered('result-7', { ...decision, source, decision_id: 'decision', response: undefined },
+      { final_text: 'absent', final_text_note: 'The child reported no assistant content at all (outcome failed); see error/hold.' });
+    const markup = visible(renderRows(entryRows([entry(item('result-7', content))])));
+    assert.match(markup, new RegExp(label));
+    assert.ok(markup.includes(reason));
+    assert.match(markup, new RegExp(`aria-label="Child result from Scout, Ping check, ${label}:`));
+    assert.match(markup, /This records one dispatch decision; the child&#x27;s later state may differ\./);
+    assert.match(markup, /Dispatch outcome<\/dt>/);
+    assert.doesNotMatch(markup, /child reported no assistant content|child returned no final text|1 tool call</);
+  }
+});
+
+test('a dispatch decision with incomplete source identity remains visibly undecodable', () => {
+  const content = delivered('result-7', { outcome: 'failed', source: { kind: 'admission_decision' }, response: undefined }, { final_text: 'absent' });
+  const markup = visible(renderRows(entryRows([entry(item('result-7', content))])));
+  assert.match(markup, /dispatch decision identity is incomplete/);
+  assert.match(markup, /Raw text/);
+});
+
 // seam.ChildResultDelivery.QuietTurns: the fan-in wake's fold of quiet turns rides the same delivered payload.
 test('a fan-in wake shows the quiet turns the host folded into it', () => {
   const note = 'The child went idle with all of its subagents and jobs finished, and its last turn had no final text.';

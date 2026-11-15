@@ -41,13 +41,16 @@ type detailEntry struct {
 func starts(frames []frame) []frame {
 	started := map[string]bool{}
 	for _, f := range frames {
-		if f.event.EventType == seam.StreamToolStarted && f.event.ToolEvent != nil && f.event.ToolEvent.ToolCallID != "" {
+		if f.event.EventType == seam.StreamToolStarted && f.event.ToolEvent != nil && !f.event.ToolEvent.Status && f.event.ToolEvent.ToolCallID != "" {
 			started[f.op+"\x00"+string(f.event.ToolEvent.ToolCallID)] = true
 		}
 	}
 	var out []frame
 	for _, f := range frames {
 		if f.event.EventType != seam.StreamToolStarted {
+			continue
+		}
+		if f.event.ToolEvent != nil && f.event.ToolEvent.Status {
 			continue
 		}
 		if f.event.ToolEvent == nil {
@@ -176,7 +179,7 @@ func project(frames []frame, states map[string]string, f frame) (action, seam.St
 func completion(frames []frame, operationID string, sequence int64, callID string) *seam.StreamEvent {
 	for _, f := range frames {
 		if f.op == operationID && f.seq > sequence && f.event.EventType == seam.StreamToolCompleted &&
-			f.event.ToolEvent != nil && string(f.event.ToolEvent.ToolCallID) == callID {
+			f.event.ToolEvent != nil && !f.event.ToolEvent.Status && string(f.event.ToolEvent.ToolCallID) == callID {
 			event := f.event
 			return &event
 		}

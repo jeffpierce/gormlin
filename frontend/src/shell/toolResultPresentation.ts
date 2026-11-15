@@ -4,6 +4,7 @@ import { failedToolAction, failureWord } from './toolFailureVerb';
 import { describeToolAction, describeToolFailure, describeToolResult } from './toolResultFacts';
 import { isHostCancelledTool } from './toolCancellationFacts';
 import { withoutUntrustedFrames } from './untrustedFrameText';
+import { webmcpCallSummary } from './webmcpToolResultFacts';
 
 type LiveCall = Extract<ShellToolCall, { kind: 'live-tool-call' }>;
 
@@ -72,7 +73,7 @@ function observedStatus(call: LiveCall): LiveCall['status'] {
 
 /** Keep the summary grounded in the call and its observed result. Full source
  * arguments, IDs, and provider payload remain available in Technical details. */
-export function toolResultPresentation(call: LiveCall): { summary: string; stillRunning: boolean; stateWord?: 'Stopped' | 'denied'; observedStatus: LiveCall['status'] } {
+export function toolResultPresentation(call: LiveCall): { summary: string; stillRunning: boolean; hostQualified?: boolean; stateWord?: 'Stopped' | 'denied'; observedStatus: LiveCall['status'] } {
   const browserData = call.name === 'browser' ? call.blocks?.find((block) => block.kind === 'json') : undefined;
   const remoteMcp = isRemoteMcpCall(call);
   const summaryResult = browserData?.kind === 'json' ? browserData.text : remoteMcp ? '' : observedText(call);
@@ -85,6 +86,8 @@ export function toolResultPresentation(call: LiveCall): { summary: string; still
     if (call.result) return { summary: call.result, stillRunning: false, observedStatus: status };
     if (call.note) return { summary: call.note, stillRunning: false, observedStatus: status };
   }
+  const webmcp = webmcpCallSummary(call);
+  if (webmcp !== null) return { summary: webmcp, stillRunning: false, hostQualified: true, observedStatus: status };
   if (isHostCancelledTool(call)) return { summary: action, stillRunning: false, stateWord: 'Stopped', observedStatus: call.status };
   if (status === 'running') return { summary: `${action} · running`, stillRunning: false, observedStatus: status };
   if (status === 'unobserved') return { summary: `${action} · result not observed`, stillRunning: false, observedStatus: status };

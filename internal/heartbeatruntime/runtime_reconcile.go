@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/heartbeat"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -18,8 +17,13 @@ func (s *Service) reconcile(schedule seam.HeartbeatSchedule) bool {
 	ctx, cancel := context.WithTimeout(s.Lifetime, 700*time.Millisecond)
 	defer cancel()
 	o, err := s.Store.ReadOccurrence(ctx, schedule.PrincipalID, schedule.LastOccurrenceID)
-	if err == nil && o.Resolution == seam.HeartbeatResolutionInterrupted && o.HoldReason == heartbeat.RestartHoldReason {
-		return s.reconcileFromTranscript(ctx, schedule, o)
+	if err == nil && o.Resolution != seam.HeartbeatResolutionCompleted && o.Resolution != seam.HeartbeatResolutionOperatorReleased {
+		if restarted, exact := s.Store.RestartProvenance(o.PrincipalID, o.OccurrenceID); restarted {
+			if !exact {
+				return false
+			}
+			return s.reconcileFromTranscript(ctx, schedule, o)
+		}
 	}
 	if err != nil || o.WakeOriginID == "" || o.Resolution == seam.HeartbeatResolutionCompleted || o.Resolution == seam.HeartbeatResolutionOperatorReleased {
 		return false
@@ -78,7 +82,7 @@ func resolutionCommandID(o seam.HeartbeatOccurrence, receipt seam.OpaqueID) seam
 // occurrence takes that outcome; otherwise it stays held as interrupted until
 // the operator releases it. Nothing is re-run.
 func (s *Service) reconcileFromTranscript(ctx context.Context, schedule seam.HeartbeatSchedule, o seam.HeartbeatOccurrence) bool {
-	wake, err := s.Conversations.ReadTranscriptWake(ctx, o.Destination.ConversationID, heartbeatInboxSourceRef(o))
+	wake, err := s.Conversations.ReadHistoricalTranscriptWake(ctx, o.Destination, heartbeatInboxSourceRef(o))
 	if err != nil {
 		s.notes.Fail(s.Logger, slog.LevelWarn, "transcript:"+string(o.OccurrenceID), err.Error(), "heartbeat.transcript_read_failed", "module", "heartbeat", "occurrence_id", o.OccurrenceID, "effect", "occurrence stays unresolved; retried each tick", "cause", err.Error())
 		return false
@@ -89,6 +93,13 @@ func (s *Service) reconcileFromTranscript(ctx context.Context, schedule seam.Hea
 	}
 	resolution, ok := heartbeatResolution(wake.Result.Outcome)
 	if !ok || resolution == seam.HeartbeatResolutionInterrupted {
+		return false
+	}
+	if o.ResolutionReferenceID == wake.Result.ReceiptID {
+		return true
+	}
+	if err := s.Store.RememberRestartedWake(o.PrincipalID, o.OccurrenceID, wake.WorkOriginID); err != nil {
+		s.notes.Fail(s.Logger, slog.LevelWarn, "transcript_identity:"+string(o.OccurrenceID), err.Error(), "heartbeat.transcript_identity_failed", "cause", err.Error())
 		return false
 	}
 	cmd := seam.HeartbeatOccurrenceResolution{CommandID: resolutionCommandID(o, wake.Result.ReceiptID), OccurrenceID: o.OccurrenceID, ExpectedResolutionRevision: o.ResolutionRevision, Resolution: resolution, ReferenceID: wake.Result.ReceiptID, HoldReason: terminalCause(wake.Result)}

@@ -38,6 +38,10 @@ func (s *Service) openConsent(c *call, changed []string, alwaysOffered bool) (*p
 		ChangedFields: changed, AlwaysOffered: alwaysOffered, CreatedAt: now, ExpiresAt: now.Add(consentWait),
 	}
 	s.mu.Lock()
+	if s.closing || c.postCtx.Err() != nil || s.calls[c.id] != c {
+		s.mu.Unlock()
+		return nil, failClosing()
+	}
 	if len(s.consents) >= maxConsentsHost {
 		s.mu.Unlock()
 		return nil, fail(seam.CodeWebMCPBusy, seam.WebMCPCauseConsentsFull, "")
@@ -92,6 +96,15 @@ func (s *Service) AnswerConsent(_ context.Context, a seam.WebMCPConsentAnswer) (
 	}
 	if a.Decision == seam.WebMCPConsentAllowAlways && !pc.view.AlwaysOffered {
 		return seam.WebMCPConsentReply{}, s.refuseAnswer(a.CommandID, seam.WebMCPCauseAlwaysNotOffered)
+	}
+	// This is the grant-write claim, serialized against Close removing the
+	// exact prompt. No file I/O runs under the service lock. A claimed write
+	// keeps pc.mu and its call owner until settlement; Close cannot abandon it.
+	s.mu.Lock()
+	live := !s.closing && s.consents[a.ConsentID] == pc && pc.call.postCtx.Err() == nil && time.Now().Before(pc.view.ExpiresAt)
+	s.mu.Unlock()
+	if !live {
+		return seam.WebMCPConsentReply{}, s.refuseAnswer(a.CommandID, seam.WebMCPCauseConsentClosed)
 	}
 	written, werr := s.writeConsentGrant(pc, a)
 	if werr != nil {

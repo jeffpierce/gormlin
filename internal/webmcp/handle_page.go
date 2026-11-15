@@ -28,7 +28,24 @@ func (s *Service) onHello(msg seam.WebMCPPageMessage) error {
 		e.state, e.cause = seam.WebMCPRegistryNone, cause
 	}
 
-	s.mu.Lock()
+	// Lookup is outside the service lock (the tab owner has its own lock).
+	// A close between lookup and publication invalidates it and forces a reread.
+	for {
+		s.mu.Lock()
+		revision := s.closeRevision
+		s.mu.Unlock()
+		_, live := s.cfg.Tabs.Lookup(msg.Handle)
+		s.mu.Lock()
+		if revision != s.closeRevision {
+			s.mu.Unlock()
+			continue
+		}
+		if !live {
+			s.mu.Unlock()
+			return errNotLive
+		}
+		break
+	}
 	defer s.mu.Unlock()
 	old := s.entries[msg.Handle]
 	if old == nil && len(s.entries) >= maxTabs {
@@ -51,7 +68,7 @@ func (s *Service) helloCallLocked(e *entry) {
 		return
 	}
 	if c.phase != phaseNavigating {
-		c.terminate(fail(seam.CodeWebMCPContextGone, seam.WebMCPCauseContextReleased, ""))
+		s.terminateLocked(c, nil, fail(seam.CodeWebMCPContextGone, seam.WebMCPCauseContextReleased, ""))
 		return
 	}
 	c.context, c.phase = e.context, phaseDocument

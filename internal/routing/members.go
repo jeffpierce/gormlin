@@ -23,6 +23,13 @@ type MemberRoute struct {
 // account route cannot be qualified is kept with its cause, never dropped
 // silently.
 func (p *Pools) Members(ctx context.Context, choice seam.RouteModelIntent) (Pool, []MemberRoute, error) {
+	if p.capture != nil {
+		bound, err := p.Bind(ctx)
+		if err != nil {
+			return Pool{}, nil, err
+		}
+		return bound.Members(ctx, choice)
+	}
 	pool, err := p.resolve(ctx, choice, p.auto.Read)
 	if err != nil {
 		return Pool{}, nil, err
@@ -46,7 +53,7 @@ func (p *Pools) Members(ctx context.Context, choice seam.RouteModelIntent) (Pool
 		row := MemberRoute{Route: member.Route}
 		switch {
 		case r.err != nil:
-			row.Cause = "account_route_unusable: " + r.err.Error()
+			row.Cause = inventoryErrorMessage(r.err)
 		default:
 			qualified := r.route.Route
 			qualified.PoolID, qualified.ExplicitUnverified = "", false

@@ -85,10 +85,19 @@ func shapeChildDelivery(obs seam.ChildResultObservation) seam.ChildResultDeliver
 			}
 		}
 	}
+	imageCount := 0
 	for _, b := range reportBlocks[start:] {
 		if b.Type == seam.ContentBlockText && b.Text != "" {
 			final = append(final, seam.ContentBlock{Type: seam.ContentBlockText, Text: b.Text})
 			sum.DeliveredBytes += len(b.Text)
+		} else if b.Type == seam.ContentBlockImage {
+			// Carry only bounded immutable image references, never raw media or
+			// provider continuation state, with the selected final report.
+			images := childreport.ImageReferences(seam.Content{Blocks: []seam.ContentBlock{b}})
+			if len(images) > 0 && imageCount < childreport.MaxReportImages {
+				final = append(final, images[0])
+				imageCount++
+			}
 		}
 	}
 	hasText := false
@@ -96,7 +105,10 @@ func shapeChildDelivery(obs seam.ChildResultObservation) seam.ChildResultDeliver
 		hasText = hasText || strings.TrimSpace(b.Text) != ""
 	}
 	if !hasText {
-		final, sum.DeliveredBytes = nil, 0
+		// Whitespace is not a final answer, but an image reference is still
+		// report content if the no-text fan-in rule ultimately wakes the parent.
+		images := childreport.ImageReferences(seam.Content{Blocks: final})
+		final, sum.DeliveredBytes = images, 0
 	} else {
 		var joined strings.Builder
 		for _, b := range final {
@@ -105,7 +117,24 @@ func shapeChildDelivery(obs seam.ChildResultObservation) seam.ChildResultDeliver
 		bounded, truncated := childreport.BoundUTF8(joined.String(), childreport.MaxReportBytes)
 		sum.FinalTextTruncated = truncated
 		if truncated {
-			final = []seam.ContentBlock{{Type: seam.ContentBlockText, Text: bounded}}
+			// Preserve relative image positions while limiting the total text.
+			remaining := len(bounded)
+			boundedBlocks := make([]seam.ContentBlock, 0, len(final))
+			for _, block := range final {
+				if block.Type != seam.ContentBlockText {
+					boundedBlocks = append(boundedBlocks, block)
+					continue
+				}
+				if remaining == 0 {
+					continue
+				}
+				part, _ := childreport.BoundUTF8(block.Text, remaining)
+				if part != "" {
+					boundedBlocks = append(boundedBlocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: part})
+					remaining -= len(part)
+				}
+			}
+			final = boundedBlocks
 			sum.DeliveredBytes = len(bounded)
 			sum.FinalTextNote = "The final report was truncated at 32 KiB; use full_transcript.result_id and child_conversation_id to retrieve the complete child result."
 		}
@@ -113,6 +142,8 @@ func shapeChildDelivery(obs seam.ChildResultObservation) seam.ChildResultDeliver
 	sum.DeliveredBlocks = len(final)
 	sum.Elided = sum.Blocks > sum.DeliveredBlocks
 	switch {
+	case obs.Source.Kind == childSourceAdmission:
+		sum.FinalTextNote = "An earlier child dispatch was not admitted; see its recorded error or hold. This decision does not establish the child's later state."
 	case hasText && obs.Outcome == seam.OutcomeCompleted:
 		sum.FinalText = "present"
 	case hasText:
@@ -121,7 +152,7 @@ func shapeChildDelivery(obs seam.ChildResultObservation) seam.ChildResultDeliver
 	case obs.Response == nil:
 		sum.FinalTextNote = "The child reported no assistant content at all (outcome " + string(obs.Outcome) + "); see error/hold."
 	case obs.FinalAssistantReport != nil:
-		sum.FinalTextNote = "The canonical child result has no qualified final assistant report; the complete transcript remains available in the child conversation."
+		sum.FinalTextNote = "The canonical child result has no final assistant text; the complete transcript remains available in the child conversation."
 	default:
 		sum.FinalTextNote = "The child's last assistant turn contained no text (outcome " + string(obs.Outcome) + "); it ended on a tool call or reasoning only. This is not a successful answer."
 	}
@@ -129,7 +160,7 @@ func shapeChildDelivery(obs seam.ChildResultObservation) seam.ChildResultDeliver
 	out.Response = nil
 	out.FinalAssistantReport = nil
 	out.FinalAssistantContent = nil
-	if hasText {
+	if len(final) > 0 {
 		out.Response = &seam.Content{Blocks: final}
 	}
 	return seam.ChildResultDelivery{ChildResultObservation: out, Transcript: sum}

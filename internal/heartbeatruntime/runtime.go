@@ -12,10 +12,11 @@ import (
 
 type Service struct {
 	Config
-	cancel context.CancelFunc
-	done   chan struct{}
-	once   sync.Once
-	notes  diag.Transition
+	cancel    context.CancelFunc
+	done      chan struct{}
+	once      sync.Once
+	notes     diag.Transition
+	ownership chan struct{}
 }
 
 func New(ctx context.Context, cfg Config) (*Service, error) {
@@ -33,7 +34,7 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	}
 	lifetime, cancel := context.WithCancel(cfg.Lifetime)
 	cfg.Lifetime = lifetime
-	s := &Service{Config: cfg, cancel: cancel, done: make(chan struct{})}
+	s := &Service{Config: cfg, cancel: cancel, done: make(chan struct{}), ownership: make(chan struct{}, 1)}
 	go s.loop()
 	return s, nil
 }
@@ -62,6 +63,11 @@ func (s *Service) loop() {
 }
 
 func (s *Service) tick(now time.Time) {
+	if err := s.Store.RetryPendingSave(s.Lifetime); err != nil {
+		s.notes.Fail(s.Logger, slog.LevelWarn, "settings_join", err.Error(), "heartbeat.settings_join_pending", "cause", err.Error(), "effect", "live ownership retained; settings save retried next tick")
+	} else {
+		s.notes.Recover(s.Logger, "settings_join", "heartbeat.settings_join_recovered")
+	}
 	cursor := ""
 	for page := 0; page < 2; page++ {
 		ctx, cancel := context.WithTimeout(s.Lifetime, 800*time.Millisecond)

@@ -78,6 +78,8 @@ func joinOpenAIMarkdown(page *parsedPage, md *openAIMarkdown, supplement *pageSu
 		}
 		if !shortPricesAgree(page, shorts, row.short) {
 			report.Conflicts = appendUnique(report.Conflicts, key+":short_prices_disagree")
+			invalidateOpenAIModelTier(page, row.model, row.tier)
+			conflicted[key] = true
 			continue
 		}
 		display := ""
@@ -103,6 +105,9 @@ func joinOpenAIMarkdown(page *parsedPage, md *openAIMarkdown, supplement *pageSu
 				SourceLocator: fmt.Sprintf("markdown/line:%d/column:long_context_%s;sha256=%s", row.line, category, supplement.sha256)}
 			page.rates = append(page.rates, parsedRate{rate: rate, identityKey: row.model})
 			report.MarkdownLongRates++
+		}
+		if conflicted[key] {
+			invalidateOpenAIModelTier(page, row.model, row.tier)
 		}
 	}
 }
@@ -156,4 +161,17 @@ func appendUnique(list []string, value string) []string {
 		}
 	}
 	return append(list, value)
+}
+
+// Conflicting evidence cannot be restored by later threshold fallback or a
+// duplicate source row. Retain prices as diagnostic evidence, never valuation.
+func invalidateOpenAIModelTier(page *parsedPage, model, tier string) {
+	for i := range page.rates {
+		r := &page.rates[i]
+		if r.rate.VendorID == "openai" && r.identityKey == model && r.rate.ServiceTier == tier {
+			r.rate.ContextBand = bandUnresolved
+			r.rate.ContextMinInclusive, r.rate.ContextMaxExclusive = nil, nil
+			r.rate.SourceLocator += ";published_price_sources_disagree"
+		}
+	}
 }

@@ -3,13 +3,13 @@ package main
 import (
 	"fmt"
 	"strconv"
-	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/applink"
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -32,18 +32,10 @@ var appLinkSeq atomic.Uint64
 // fires links in a loop is dropped with a receipt once four are in flight.
 var appLinkLookups = make(chan struct{}, 4)
 
-// appLinkPermission is the stored permission name for a scheme: open_app_
-// plus the scheme with every character outside a-z and 0-9 written as an
-// underscore, so ms-teams and ms.teams share a rule. A scheme too long for a
-// permission name (64 characters) has none and is never offered.
+// appLinkPermission preserves the canonical scheme exactly. Configuration
+// owns validation and legacy-key classification for every settings source.
 func appLinkPermission(scheme string) (string, bool) {
-	name := "open_app_" + strings.Map(func(r rune) rune {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-			return r
-		}
-		return '_'
-	}, scheme)
-	return name, len(name) <= 64
+	return config.AppLinkPermissionName(scheme)
 }
 
 func (b *browserWiring) logAppLink(decision string, handle cef.Handle, scheme string, link cef.AppLinkRequest, args ...any) {
@@ -60,12 +52,16 @@ func (b *browserWiring) observeAppLink(ev cef.Event) {
 		b.logAppLink("not_offered", handle, "", ev.AppLink, "cause", "scheme_not_a_link_scheme")
 		return
 	}
+	if !b.pagePermissionProfileCurrent(ev.AppLink.Profile) {
+		b.logAppLink("not_offered", handle, scheme, ev.AppLink, "cause", "requesting_profile_unavailable")
+		return
+	}
 	select {
 	case appLinkLookups <- struct{}{}:
-		go func() {
+		b.startBrowserSettlement(func() {
 			defer func() { <-appLinkLookups }()
 			b.offerAppLink(handle, ev.AppLink, scheme)
-		}()
+		})
 	default:
 		b.logAppLink("not_offered", handle, scheme, ev.AppLink, "cause", "lookups_in_flight", "limit", cap(appLinkLookups))
 	}
@@ -112,14 +108,12 @@ func (b *browserWiring) offerAppLink(handle cef.Handle, link cef.AppLinkRequest,
 		b.logAppLink("no_application", handle, scheme, link, "tab_id", tabID, "origin", origin, "lookup_ms", lookupMS)
 		return
 	}
-	var rules []seam.PagePermissionRule
-	if b.pageAccess.current != nil {
-		rules, _ = b.pageAccess.current()
-	}
-	switch verdict, detail := pageVerdict(rules, origin, []string{permission}); verdict {
+	switch verdict, detail := b.pagePermissionVerdict(link.Profile, origin, []string{permission}); verdict {
 	case "allow":
 		b.logAppLink("stored_allow", handle, scheme, link, "tab_id", tabID, "origin", origin, "app", app, "lookup_ms", lookupMS)
-		_ = b.openAppLink(handle, scheme, app, origin, link.URL, "stored_rule")
+		p := pendingPagePrompt{handle: handle, appLink: link.URL, profile: link.Profile,
+			prompt: bridge.BrowserPagePermission{TabID: tabID, Origin: origin, Permissions: []string{permission}, App: app}}
+		_, _ = b.openAppLinkCurrent(p, cef.ChromiumKeepsAllow, false, "stored_rule")
 	case "block":
 		b.logAppLink("stored_block", handle, scheme, link, "tab_id", tabID, "origin", origin, "app", app, "lookup_ms", lookupMS)
 	case "invalid":
@@ -132,6 +126,9 @@ func (b *browserWiring) offerAppLink(handle cef.Handle, link cef.AppLinkRequest,
 // queueAppLinkPrompt shows the prompt on the tab. A tab holds one prompt per
 // scheme: a repeated link replaces the address the pending prompt opens.
 func (b *browserWiring) queueAppLinkPrompt(handle cef.Handle, tabID, origin, permission, scheme, app string, link cef.AppLinkRequest, lookupMS int64) {
+	if !b.pagePermissionProfileCurrent(link.Profile) {
+		return
+	}
 	b.mu.Lock()
 	if b.tabs[handle] == nil {
 		b.mu.Unlock()
@@ -140,10 +137,17 @@ func (b *browserWiring) queueAppLinkPrompt(handle cef.Handle, tabID, origin, per
 	}
 	for i := range b.pageAccess.prompts {
 		p := &b.pageAccess.prompts[i]
-		if p.appLink != "" && p.handle == handle && p.prompt.Permissions[0] == permission {
-			p.appLink = link.URL
+		if p.appLink != "" && p.handle == handle && p.profile == link.Profile && p.prompt.Origin == origin && len(p.prompt.Permissions) == 1 && p.prompt.Permissions[0] == permission && !p.deciding {
+			// Publish one immutable label/scheme/destination snapshot. A response
+			// to the previous rendered revision cannot authorize this replacement.
+			previousID := p.requestID
+			id, revision := appLinkIDBase+appLinkSeq.Add(1), p.prompt.ContentRevision+1
+			*p = pendingPagePrompt{requestID: id, handle: handle, asked: time.Now(), appLink: link.URL, profile: link.Profile,
+				prompt: bridge.BrowserPagePermission{ID: strconv.FormatUint(id, 10), TabID: tabID, Origin: origin,
+					Permissions: []string{permission}, App: app, Scope: pagePermissionScope(link.Profile), ContentRevision: revision}}
 			b.mu.Unlock()
-			b.logAppLink("pending_prompt_updated", handle, scheme, link, "tab_id", tabID, "origin", origin, "app", app, "request_id", p.requestID)
+			b.logAppLink("pending_prompt_updated", handle, scheme, link, "tab_id", tabID, "origin", origin, "app", app, "request_id", id, "replaced_request_id", previousID, "content_revision", revision)
+			b.postState()
 			return
 		}
 	}
@@ -153,9 +157,9 @@ func (b *browserWiring) queueAppLinkPrompt(handle cef.Handle, tabID, origin, per
 		return
 	}
 	id := appLinkIDBase + appLinkSeq.Add(1)
-	b.pageAccess.prompts = append(b.pageAccess.prompts, pendingPagePrompt{requestID: id, handle: handle, asked: time.Now(), appLink: link.URL,
+	b.pageAccess.prompts = append(b.pageAccess.prompts, pendingPagePrompt{requestID: id, handle: handle, asked: time.Now(), appLink: link.URL, profile: link.Profile,
 		prompt: bridge.BrowserPagePermission{ID: strconv.FormatUint(id, 10), TabID: tabID, Origin: origin,
-			Permissions: []string{permission}, App: app}})
+			Permissions: []string{permission}, App: app, Scope: pagePermissionScope(link.Profile), ContentRevision: 1}})
 	b.mu.Unlock()
 	b.logAppLink("awaiting_operator", handle, scheme, link, "tab_id", tabID, "origin", origin, "app", app, "request_id", id, "lookup_ms", lookupMS)
 	b.postState()
@@ -169,32 +173,26 @@ func (b *browserWiring) openAppLink(handle cef.Handle, scheme, app, origin, rawU
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "handle", handle, "origin", origin,
 		"scheme", scheme, "app", app, "source", source, "open_ms", time.Since(started).Milliseconds()}
 	if err != nil {
-		b.log.Warn("browser app link open failed", append(args, "effect", "application_not_opened", "error", err.Error())...)
+		// Helpers can echo the private destination, and an error after start
+		// cannot establish that no application effect occurred.
+		b.log.Warn("browser app link handoff unconfirmed", append(args, "effect", "application_delivery_unconfirmed", "cause", "os_handoff_error")...)
 		return err
 	}
-	b.log.Info("browser app link opened", args...)
+	b.log.Info("browser app link handed to operating system", append(args, "application_delivery", "unconfirmed")...)
 	return nil
 }
 
 // resolvePagePrompt carries a decided prompt to its effect: CEF's held
 // callback for a page permission, the operating system for an app link. The
 // first result is the error_code the reply carries on failure.
-func (b *browserWiring) resolvePagePrompt(p pendingPagePrompt, d cef.PagePermissionDecision, keep cef.ChromiumKeeps) (string, error) {
+func (b *browserWiring) resolvePagePrompt(p pendingPagePrompt, d cef.PagePermissionDecision, keep cef.ChromiumKeeps, settle func(bool)) (string, error) {
 	if p.appLink == "" {
-		if err := b.respondPagePermission(p.requestID, d, keep); err != nil {
-			return "page_permission_gone", err
-		}
-		return "", nil
+		return "page_permission_changed", fmt.Errorf("native callbacks require their exact retained operation owner")
 	}
 	if d != cef.PagePermissionAccept {
 		return "", nil
 	}
-	scheme, _ := applink.Scheme(p.appLink)
-	if err := b.openAppLink(p.handle, scheme, p.prompt.App, p.prompt.Origin, p.appLink, "operator"); err != nil {
-		// The operator reads this line; the cause is in the receipt openAppLink wrote.
-		return "app_link_open_failed", fmt.Errorf("%s could not be opened", p.prompt.App)
-	}
-	return "", nil
+	return b.openAppLinkCurrent(p, keep, settle != nil, "operator")
 }
 
 // withdrawAppLinkPrompts drops a tab's app-link prompts when the page that

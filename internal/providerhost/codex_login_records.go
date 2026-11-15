@@ -45,10 +45,11 @@ type codexLoginFile struct {
 // codexLoginRecords implements credentialsource.CodexLoginRecords over one
 // small JSON file, written atomically.
 type codexLoginRecords struct {
-	mu   sync.Mutex
-	path string
-	log  *slog.Logger
-	data codexLoginFile
+	mu    sync.Mutex
+	path  string
+	log   *slog.Logger
+	data  codexLoginFile
+	dirty bool // an identical observation must retry a failed durable save
 	// observed holds the sources observed by this process. An observer runs
 	// only for a configured source, so a record left by a source that is no
 	// longer configured is never observed and never counts as another account.
@@ -109,7 +110,7 @@ func (r *codexLoginRecords) ObserveCodexLogin(obs credentialsource.CodexLoginObs
 	}
 	sort.Strings(out.SharedWith)
 	before.ObservedAt = entry.ObservedAt
-	if before == entry && !out.ChangedNow {
+	if before == entry && !out.ChangedNow && !r.dirty {
 		return out, nil // only the observation time moved; skip the write
 	}
 	return out, r.saveLocked()
@@ -138,6 +139,9 @@ func (r *codexLoginRecords) forget(sourceID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.data.Sources[sourceID]; !ok {
+		if r.dirty {
+			_ = r.saveLocked()
+		}
 		return
 	}
 	delete(r.data.Sources, sourceID)
@@ -160,6 +164,7 @@ func (r *codexLoginRecords) entries() map[string]codexLoginEntry {
 }
 
 func (r *codexLoginRecords) saveLocked() error {
+	r.dirty = true
 	raw, err := json.MarshalIndent(r.data, "", "  ")
 	if err != nil {
 		return err
@@ -173,6 +178,9 @@ func (r *codexLoginRecords) saveLocked() error {
 	}
 	name := temp.Name()
 	_, writeErr := temp.Write(raw)
+	if writeErr == nil {
+		writeErr = temp.Sync()
+	}
 	closeErr := temp.Close()
 	if writeErr != nil || closeErr != nil {
 		_ = os.Remove(name)
@@ -182,6 +190,7 @@ func (r *codexLoginRecords) saveLocked() error {
 		_ = os.Remove(name)
 		return err
 	}
+	r.dirty = false
 	return nil
 }
 

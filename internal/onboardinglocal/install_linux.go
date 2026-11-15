@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -52,21 +51,26 @@ func (linuxInstaller) install(ctx context.Context, m *Manager, op *operation) er
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return &Error{Cause: "install_path_unavailable"}
 	}
-	work, err := os.MkdirTemp("", "gormlin-ollama-download-*")
+	work, _, err := m.createSetupStage(op, os.TempDir(), "gormlin-ollama-download-", "", "download_stage")
 	if err != nil {
 		return &Error{Cause: "install_staging_failed"}
 	}
-	defer os.RemoveAll(work)
+	defer func() { _ = m.removeOwnedPath(op, work) }()
 	archive := filepath.Join(work, archiveName)
 	url := "https://ollama.com/download/" + archiveName
 	if err := downloadFile(ctx, m.downloadClient, url, archive); err != nil {
 		return err
 	}
-	stage, err := os.MkdirTemp(parent, ".gormlin-ollama-install-*")
+	stage, stageID, err := m.createSetupStage(op, parent, ".gormlin-ollama-install-", "", "install_stage")
 	if err != nil {
 		return &Error{Cause: "install_staging_failed"}
 	}
-	defer os.RemoveAll(stage)
+	published := false
+	defer func() {
+		if !published {
+			_ = m.removeOwnedPath(op, stage)
+		}
+	}()
 	if err := extractLinuxOllamaArchive(ctx, archive, stage); err != nil {
 		return err
 	}
@@ -82,6 +86,10 @@ func (linuxInstaller) install(ctx context.Context, m *Manager, op *operation) er
 		}
 		return &Error{Cause: "install_publish_failed"}
 	}
+	published = true
+	if err := m.settleSetupResource(op, stageID, "released"); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -89,7 +97,12 @@ func (linuxInstaller) start(ctx context.Context, m *Manager, op *operation, exec
 	if !filepath.IsAbs(executable) || filepath.Base(executable) != "ollama" {
 		return &Error{Cause: "install_launch_failed"}
 	}
-	var env []string
+	host, ok := ownedOllamaHost(op.endpoint)
+	if !ok {
+		return &Error{Cause: "owned_endpoint_unsupported"}
+	}
+	env := withOwnedEnvironment(os.Environ(), "OLLAMA_HOST", host, false)
+	m.log.Info("starting owned Ollama server", "module", "onboarding.local", "operation_id", operationID(op), "config_revision", op.revision, "target", host)
 	if home, err := os.UserHomeDir(); err == nil {
 		userInstall := filepath.Join(home, ".local", "opt", "gormlin-ollama", "bin", "ollama")
 		libraryPath := ""
@@ -102,17 +115,7 @@ func (linuxInstaller) start(ctx context.Context, m *Manager, op *operation, exec
 			}
 		}
 		if libraryPath != "" {
-			env = os.Environ()
-			prefix := "OLLAMA_LIBRARY_PATH="
-			found := false
-			for index, value := range env {
-				if strings.HasPrefix(value, prefix) {
-					env[index], found = prefix+libraryPath, true
-				}
-			}
-			if !found {
-				env = append(env, prefix+libraryPath)
-			}
+			env = withOwnedEnvironment(env, "OLLAMA_LIBRARY_PATH", libraryPath, false)
 		}
 	}
 	if err := startOwnedCommandWithEnv(ctx, m, op, executable, env, "serve"); err != nil {

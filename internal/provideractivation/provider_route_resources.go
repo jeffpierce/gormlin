@@ -40,7 +40,7 @@ func routeFailureStage(err error) string {
 		return staged.stage
 	}
 	var typed seam.TypedError
-	if errors.As(err, &typed) && typed.UnderlyingCause.Source == "providerhost.native-resources" {
+	if errors.As(err, &typed) && (typed.UnderlyingCause.Source == "providerhost.native-resources" || typed.UnderlyingCause.Source == "provider.codex.managedhome") {
 		return "native_resources"
 	}
 	return "route_factory"

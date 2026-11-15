@@ -31,6 +31,7 @@ package palace
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -69,6 +70,7 @@ type crosslinkRequestView struct {
 	build       crosslinkFollowBuild
 	generations []Generation
 	scope       []string
+	version     uint64
 }
 
 // crosslinkFollowProjection is the SetProjection. Like citations it holds at most
@@ -86,6 +88,11 @@ type crosslinkFollowProjection struct {
 	built         crosslinkFollowBuild
 	builtAt       time.Time
 	rebuildMillis int64
+	gate          chan struct{}
+	epoch         uint64
+	version       uint64
+	leases        map[uint64]int
+	retired       map[uint64]crosslinkRetained
 }
 
 var _ SetProjection = (*crosslinkFollowProjection)(nil)
@@ -109,25 +116,55 @@ func (p *crosslinkFollowProjection) RebuildSet(ctx context.Context, views ViewSe
 }
 
 func (p *crosslinkFollowProjection) buildSet(ctx context.Context, views ViewSet) (crosslinkRequestView, error) {
+	release, epoch, err := p.enterBuild(ctx)
+	if err != nil {
+		return crosslinkRequestView{}, err
+	}
+	defer release()
 	started := time.Now()
 	scope := views.Databases()
-	rows, revision, err := p.rows.CrosslinkRows(ctx)
+	generations := views.Generations()
+	remainingEntries, remainingBytes := p.remainingBudget()
+	remainingBytes -= crosslinkScopeBytes(scope, generations)
+	source, ok := p.rows.(interface {
+		CrosslinkFollowRows(context.Context, int64, int) ([]CrossDBEdge, uint64, error)
+	})
+	if !ok {
+		return crosslinkRequestView{}, projectionUnavailable("The Palace crosslink source cannot provide a bounded follow snapshot.", CauseProjectionUnavailable)
+	}
+	if remainingEntries < 0 || remainingBytes < 0 {
+		return crosslinkRequestView{}, crosslinkFollowBoundError()
+	}
+	rows, revision, err := source.CrosslinkFollowRows(ctx, remainingBytes, remainingEntries)
 	if err != nil {
 		p.diagnostic("warn", scope, nil, 0, started, "unavailable", errorCause(err))
 		return crosslinkRequestView{}, err
 	}
 	endpoints := make(map[crosslinkEndpointKey]crosslinkEndpointFact)
+	remainingEntries -= len(rows)
+	for _, row := range rows {
+		remainingBytes -= crosslinkFollowRowBytes(row)
+	}
 	for _, row := range rows {
 		if err := memoryContext(ctx); err != nil {
 			return crosslinkRequestView{}, err
 		}
-		p.resolveEndpoint(views, endpoints, crosslinkEndpointKey{row.SourceDB, row.SourceID})
-		p.resolveEndpoint(views, endpoints, crosslinkEndpointKey{row.TargetDB, row.TargetID})
+		for _, key := range []crosslinkEndpointKey{{row.SourceDB, row.SourceID}, {row.TargetDB, row.TargetID}} {
+			fact, add := p.resolveEndpoint(views, endpoints, key)
+			if !add {
+				continue
+			}
+			remainingEntries--
+			remainingBytes -= crosslinkEndpointBytes(key, fact)
+			if remainingEntries < 0 || remainingBytes < 0 {
+				return crosslinkRequestView{}, crosslinkFollowBoundError()
+			}
+			endpoints[key] = fact
+		}
 	}
-	generations := views.Generations()
 
 	entries := len(rows) + len(endpoints)
-	approxBytes := crosslinkFootprintBytes(rows, endpoints)
+	approxBytes := crosslinkFootprintBytes(rows, endpoints) + crosslinkScopeBytes(scope, generations)
 	if entries > ProjectionMaxEntries || approxBytes > ProjectionMaxRetainedBytes {
 		p.diagnostic("warn", scope, generations, revision, started, "refused", CauseProjectionBoundExceeded,
 			"entries", entries, "approx_bytes", approxBytes)
@@ -136,6 +173,17 @@ func (p *crosslinkFollowProjection) buildSet(ctx context.Context, views ViewSet)
 	}
 
 	p.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		p.mu.Unlock()
+		return crosslinkRequestView{}, err
+	}
+	if p.epoch != epoch {
+		p.mu.Unlock()
+		return crosslinkRequestView{}, projectionUnavailable("The Palace crosslink projection was discarded while rebuilding.", CauseProjectionUnavailable)
+	}
+	p.retireCurrentLocked()
+	p.version++
+	version := p.version
 	p.scope = append([]string(nil), scope...)
 	p.generations = generations
 	p.state = ProjectionReady
@@ -146,7 +194,7 @@ func (p *crosslinkFollowProjection) buildSet(ctx context.Context, views ViewSet)
 
 	p.diagnostic("info", scope, generations, revision, started, "ok", "",
 		"rows", len(rows), "endpoints", len(endpoints), "entries", entries, "approx_bytes", approxBytes)
-	return crosslinkRequestView{build: crosslinkFollowBuild{revision: revision, rows: rows, endpoints: endpoints}, generations: append([]Generation(nil), generations...), scope: append([]string(nil), scope...)}, nil
+	return crosslinkRequestView{build: crosslinkFollowBuild{revision: revision, rows: rows, endpoints: endpoints}, generations: append([]Generation(nil), generations...), scope: append([]string(nil), scope...), version: version}, nil
 }
 
 // resolveEndpoint records one endpoint fact when its database is in the set. The
@@ -155,24 +203,23 @@ func (p *crosslinkFollowProjection) buildSet(ctx context.Context, views ViewSet)
 // retained past the Generation.
 func (p *crosslinkFollowProjection) resolveEndpoint(views ViewSet,
 	into map[crosslinkEndpointKey]crosslinkEndpointFact, key crosslinkEndpointKey,
-) {
+) (crosslinkEndpointFact, bool) {
 	if _, done := into[key]; done {
-		return
+		return crosslinkEndpointFact{}, false
 	}
 	view, ok := views.View(key.database)
 	if !ok || view == nil {
-		return
+		return crosslinkEndpointFact{}, false
 	}
 	memory, present := view.Memory(key.id)
 	if !present {
-		into[key] = crosslinkEndpointFact{missing: true}
-		return
+		return crosslinkEndpointFact{missing: true}, true
 	}
-	into[key] = crosslinkEndpointFact{
-		subject:   truncateGraphContextStr(crosslinkEndpointSubject(memory), crosslinkSubjectBound),
+	return crosslinkEndpointFact{
+		subject:   strings.Clone(truncateGraphContextStr(crosslinkEndpointSubject(memory), crosslinkSubjectBound)),
 		updatedAt: memory.UpdatedAt.UTC().Format(time.RFC3339Nano),
 		archived:  memory.IsArchived,
-	}
+	}, true
 }
 
 // crosslinkEndpointSubject prefers the stored subject and falls back to the
@@ -199,12 +246,18 @@ func (p *crosslinkFollowProjection) StampSet() ([]Generation, ProjectionState) {
 func (p *crosslinkFollowProjection) Footprint() ProjectionFootprint {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
+	entries, bytes := (crosslinkRetained{p.built, p.scope, p.generations}).size()
+	for _, old := range p.retired {
+		e, b := old.size()
+		entries += e
+		bytes += b
+	}
 	return ProjectionFootprint{
 		ProjectionName: crosslinkProjectionName,
 		BuiltSet:       append([]Generation(nil), p.generations...),
 		State:          p.state,
-		Entries:        len(p.built.rows) + len(p.built.endpoints),
-		ApproxBytes:    int64(crosslinkFootprintBytes(p.built.rows, p.built.endpoints)),
+		Entries:        entries,
+		ApproxBytes:    bytes,
 		BuiltAt:        p.builtAt.UTC().Format(time.RFC3339Nano),
 		RebuildMillis:  p.rebuildMillis,
 	}
@@ -215,6 +268,9 @@ func (p *crosslinkFollowProjection) Footprint() ProjectionFootprint {
 func (p *crosslinkFollowProjection) Discard() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.epoch++
+	p.retireCurrentLocked()
+	p.version++
 	p.scope, p.generations, p.state = nil, nil, ProjectionEmpty
 	p.built = crosslinkFollowBuild{}
 	p.builtAt, p.rebuildMillis = time.Time{}, 0

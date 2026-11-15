@@ -24,7 +24,12 @@ The tab strip sits at the top of the Browser, labelled "Browser tabs". Each tab 
 - **New secure tab** (the lock-with-plus button beside it, or Ctrl+Shift+N) opens a [secure tab](#secure-tabs).
 - Click a tab to switch to it. Ctrl+Tab and Ctrl+PageDown go to the next tab, Ctrl+Shift+Tab and Ctrl+PageUp to the previous one, Ctrl+1 to Ctrl+8 jump to that tab, and Ctrl+9 jumps to the last.
 - Click the close mark on a tab, or press Ctrl+W, to close it. A page with unsaved work asks first ("Leave this page?", see [JavaScript and page dialogs](#javascript-and-page-dialogs)).
-- You cannot close the last tab: if the final tab goes away, Gormlin opens a fresh Home tab so the Browser is never empty.
+- Closing the sole ordinary tab keeps that same tab and native browser, then asks it to navigate to the local Home page. The result reports navigation being issued, refused, or uncertain, not a completed tab close. Reopen can return its prior page in that same untouched Home tab. If the native browser actually closes, Gormlin may need to create a replacement Home tab.
+- Closing the last secure tab follows the page's real close/Leave/Stay flow. Its session, including secure popups, must actually retire before ordinary Home is restored. Stay keeps the surviving secure session alive. If retirement or Home creation is still pending or fails, the Browser says so rather than claiming the secure data is gone.
+
+The Browser save status distinguishes changes waiting to be saved from a completed session save. A failed save retains the latest session for retry and warns that a restart may restore the older copy; **Retry session save** retries that current snapshot. Quitting does not discard a failed snapshot or report it saved just because it was queued.
+
+Quit opens the Browser stage once for that close attempt so page and popup Leave/Stay prompts are reachable. A matching Stay cancels the attempt, preserves surviving pages and save/response owners, and reconciles pages that actually closed. It does not reopen closed pages or replay interrupted work. A later view or focus choice is not overridden by old quit updates. Prompt responses and save-retry controls remain available while closing. Pending close or session-save failures keep the application open with a retry action; an elapsed wait is never permission to force-close. A terminal best-effort secure-cookie save failure is reported separately and preserves the older jar. Native CEF shutdown runs once, only after actual browser, pending-creation and required window owners have drained and remaining callback ownership has safely transferred. Outer application owners remain held through the required save and native retirement joins. This is intended source behavior; native cross-platform operator and WCAG AA qualification remain pending.
 
 On a Mac the same chords use Command instead of Ctrl. The [keyboard page](keyboard.md) has the full list.
 
@@ -116,14 +121,18 @@ The panel lists only downloads started since Gormlin launched (at most 100). Chr
 
 ## Page permission prompts
 
+The choices below describe the [accepted page-consent contract](../../contracts/catalog/browser-page-consent.v1.md), including the [later permission ruling](../decisions/JEFF-RULINGS-2026-09-24.md#rulings-2026-11-14-browser-page-consent). Native Once, storage-access and exact-source app-link hooks are not yet complete in the stock browser build. Runtime, cross-platform and WCAG AA qualification remain pending; this section is not a claim that those paths are finished.
+
 When a site asks for something such as your camera, microphone, location or notifications, a bar appears above the page, never over it: "**example.com** wants to use your camera." Four buttons answer it:
 
-- **Allow once**: yes, this time only.
-- **Always allow**: yes, and remember it for this site and permission.
-- **Block**: no, and remember it.
-- **Not now**: no for now; the site will ask again.
+- **Allow once**: approve only the current request, without remembering approval for future requests in Gormlin or Chromium. Any resulting resource follows its normal browser lifetime; this is not a promise to revoke every resource when the document changes.
+- **Always allow**: yes, and remember it for this exact site origin and permission in ordinary browsing.
+- **Block**: no, and remember it for this exact site origin and permission in ordinary browsing.
+- **Not now**: dismiss this request without saving a choice; later requests may ask again.
 
-If other tabs are waiting on a prompt you see a note counting them. The prompt for a hidden tab waits until you switch to it.
+If other tabs are waiting on a prompt you see a note counting them. The prompt for a hidden tab waits until you switch to it. Arriving requests are announced without taking keyboard focus or making a choice. Use Tab to review them; an answer applies to the displayed request revision, not a newer replacement.
+
+Permission outcomes and recovery are separate from remembered choices. **Retry current settings** reconciles current choices without replaying an old grant or launch. Dismissing an outcome or finishing cleanup does not mean an earlier resource stopped or an application handoff was undone. Native or operating-system restrictions can still deny a request you approve.
 
 A site you allow to know your location gets it from your computer's own location service, the one other apps use:
 
@@ -133,9 +142,11 @@ A site you allow to know your location gets it from your computer's own location
 
 On Windows and Linux, when the system will not give a position, the location prompt says so under its buttons: "Location is turned off for apps in your system settings, so the site will get no location even if you allow it." On Windows an **Open location settings** button opens that settings page; turn location on there, then answer the prompt. On Linux, when xdg-desktop-portal or GeoClue is missing, the note reads "This computer has no location service running for apps ...". A site you have already allowed does not ask again, so while location is off it gets no position and no note appears.
 
-A link to another application, such as an email address or a meeting link, asks the same way: "**example.com** wants to open Mail." with **Open Mail**, **Always open**, **Never** and **Not now**. The page stays where it was. A link the page opens in a new tab or window asks on the page's own tab and opens no tab or window, so no empty tab is left behind. The same goes for a blank tab or window the page opened and then sent to such a link: the page's own tab asks, and the blank tab or window closes. A tab or window that had already shown a page of its own stays open. When no application on your computer handles the link, nothing is shown.
+A link to another application, such as an email address or a meeting link, asks the same way: "**example.com** wants to open Mail." with **Open Mail once**, **Always open**, **Never** and **Not now**. Open once approves only that request without remembering approval for future links. The page stays where it was. A link the page opens in a new tab or window asks on the page's own tab and opens no tab or window, so no empty tab is left behind. The same goes for a blank tab or window the page opened and then sent to such a link: the page's own tab asks, and the blank tab or window closes. A tab or window that had already shown a page of its own stays open. When no application on your computer handles the link, nothing is shown.
 
-Saved answers are listed under **Site permissions** in the Browser menu ("Saved site permissions"), each with **Forget**, which makes the site ask again. The same list is in [Admin](admin.md) under Tools & Sandbox, in the Security section, headed "Site permissions".
+The pending app-link request belongs to the exact document that initiated it, not the tab displaying the prompt or another page with the same address. When the browser observes navigation, replacement, close or process loss that invalidates that source, it withdraws pending lookup, choice and prompt work. Source identity, request revision and the current rule are rechecked after waits and immediately before the final operating-system handoff is admitted. This is browser-observed withdrawal, not an instantaneous cross-process revocation guarantee. A handoff already admitted is not undone or retried to resolve uncertainty; operating-system acceptance is not proof of delivery to the application.
+
+Saved ordinary-browsing answers are listed under **Site permissions** in the Browser menu ("Saved site permissions"), each with **Forget**, which removes the remembered decision for future requests without undoing earlier effects. The same list is in [Admin](admin.md) under Tools & Sandbox, in the Security section, headed "Site permissions". Neither saved Allow nor saved Block choices carry over into secure browsing.
 
 Pop-up windows a page opens are attached to its tab. A note says how many are open and from where, and they close with the tab.
 
@@ -153,14 +164,14 @@ A page with unsaved work, such as a half-filled form or an unsaved editor, can a
 
 ## Secure tabs
 
-A secure tab is for sites you need to keep away from everything else in Gormlin: an internal claims portal, say, where an agent, a screenshot or a saved history entry must never leak what is on the page. Open one with the lock-with-plus button, Ctrl+Shift+N, or **New secure tab** in the tab menu or Browser menu. It shows a lock icon, a **Secure** badge in the address field, and a status line under the toolbar.
+A secure tab is for sites you need to keep away from everything else in Gormlin: an internal claims portal, say, that agents must not read or drive. Screen-capture protection depends on the platform, and sealed sessions retain visit history as described below. Open one with the lock-with-plus button, Ctrl+Shift+N, or **New secure tab** in the tab menu or Browser menu. It shows a lock icon, a **Secure** badge in the address field, and a status line under the toolbar.
 
 ### What a secure tab keeps apart
 
 - **Agents cannot see or drive it.** No read, click, typing, screenshot, tab listing or any other action. An agent that tries gets "This is a secure tab; agents can't read or drive it." The same goes for page text, structure, URL, title and form data.
-- **Nothing from the page is saved.** You cannot bookmark a secure page or ask an agent about it, and secure tabs are not restored after a restart or offered by Reopen closed tab.
+- **Separate retention rules.** You cannot bookmark a secure page or ask an agent about it, and secure tabs are not restored after a restart or offered by Reopen closed tab. Sealed sessions retain visit history and can save cookies in the encrypted jar; incognito sessions retain neither history nor a cookie jar. See Cookies and history below.
 - **No downloads.** If a page tries, you see "Downloads are off in secure tabs."
-- **Its own profile.** A secure tab uses a separate in-memory browser profile. Cookies, site data and caches never touch your disk (except through the sealed cookie jar below). They are thrown away when the last secure tab closes, so the next secure session starts empty.
+- **Its own profile.** A secure tab uses a separate in-memory browser profile. Cookies, site data and caches never touch your disk (except through the sealed cookie jar below). Closing the last secure tab starts retirement of that session and its popups. Gormlin waits for the native profile's actual retirement before saying its data is gone or starting a replacement secure session.
 - **Kept out of screen capture and sharing.** On Windows, the whole Gormlin window is excluded from screen capture while a secure tab is the one on stage. On a Mac only the secure page itself goes blank in a share; see [Sharing your screen on a Mac](#sharing-your-screen-on-a-mac). On Linux this is not available, so do not rely on it.
 
 ### Reach (which sites it may open)
@@ -170,9 +181,9 @@ The status line under the toolbar says what a secure tab may reach. The text is 
 - "Reach: unrestricted (SSO not configured)": no sign-on is set up, so a secure tab opens any site.
 - "Reach: signed in, 3 sites": you are signed in and these many sites are allowed. While you sign in again, it adds "signing in again".
 - "Reach: sign-in pages only (signing in to SSO)": a sign-in is under way. Only the sign-in pages load until it finishes.
-- "Reach: none (restoring your SSO sign-in)": Gormlin is restoring your saved sign-in. Only the sign-in pages load until it finishes.
-- "Reach: none (SSO sign-in expired)": your sign-in ran out. Sign in again; only the sign-in pages load until you do.
-- "Reach: none (signed out of SSO)": sign-on is set up but you are signed out. Only the sign-in pages load.
+- "Reach: sign-in pages only (restoring your SSO sign-in)": Gormlin is restoring your saved sign-in. Only the sign-in pages load until it finishes.
+- "Reach: sign-in pages only (SSO sign-in expired)": your sign-in ran out. Sign in again; only the sign-in pages load until you do.
+- "Reach: sign-in pages only (signed out of SSO)": sign-on is set up but you are signed out. Only the sign-in pages load.
 - "Reach: none (secure browsing settings are invalid)": fix them in Admin.
 
 A site outside reach does not load; the tab shows a "Blocked in secure tab" page and a notice naming the site and why, for example "This site is not in your SSO reach." or "You are not signed in to SSO". Reach is checked on every navigation, so changing it in Admin takes effect with the next page you open, with no restart.
@@ -181,8 +192,12 @@ A site outside reach does not load; the tab shows a "Blocked in secure tab" page
 
 What a secure session remembers depends on whether SSO is configured, decided when the session starts (the first secure tab opens):
 
-- **SSO configured (sealed):** persistent cookies are saved to a sealed, encrypted jar and restored next time, so you stay signed in to your sites. Pages you visit appear in history. If the sealed jar cannot be opened (for example, the OS secret store is unavailable), cannot be read, or its cookies cannot be restored into the session, the status line says "Secure tab cookies are kept in memory only and end when the last secure tab closes" and why instead; the jar on disk is left unchanged and nothing is ever written in plain text.
+- **SSO configured (sealed):** persistent cookies are saved to a sealed, encrypted jar and restored next time, so you stay signed in to your sites. Pages you visit appear in history. If the sealed jar cannot be opened (for example, the OS secret store is unavailable), cannot be read, or its cookies cannot be completely restored into the session, the status line says "Secure tab cookies are kept in memory only and end when the last secure tab closes" and why instead. A partial, oversized or timed-out restoration keeps that whole live session memory-only; late callbacks cannot silently enable jar writes. The old jar is left unchanged and nothing is written in plain text.
 - **SSO not configured (incognito):** the status line says "Incognito: nothing from secure tabs is kept; cookies and site data end when the last secure tab closes (SSO not configured)." No history and no cookie jar.
+
+The secure cookie save status describes the last completed snapshot, not a promise that live cookies have not changed since then. An incomplete, capped or failed export does not replace the older sealed jar. A failed save stays visible, with **Retry secure cookie save** while that exact session still accepts new saves. Final retirement fences new retries and joins the writes already admitted before releasing the session. Stay preserves periodic saving for a surviving sealed session. Final close still retires the in-memory profile after its best-effort save; if the newest cookies could not be saved, the status says so and the older jar remains available for the next session. Secure pages are never offered by Reopen closed tab.
+
+Each secure session starts fresh for page permissions: ordinary saved **Allow and Block** choices neither seed the session nor act as a fallback. With no choice in that exact live session, the policy is **Ask**. **Allow once** still approves only the current request without remembering future approval. **Allow for this secure session** and **Block for this secure session** keep choices only in that session's memory, including across its tabs and **Stay**; app links use **Open for this secure session**. Actual session retirement clears its choices without clearing a newer session's choices. The next session starts at Ask again. Secure choices never change ordinary **Site permissions**, and this permission rule does not change the separate SSO cookie behavior above. The native completion and qualification limits in [Page permission prompts](#page-permission-prompts) still apply.
 
 ## Single sign-on (SSO)
 
@@ -211,6 +226,8 @@ An agent can browse with these actions: navigate, new tab, back, forward, reload
 
 When an agent reads the page it sees form fields as they are now, the way you see them: what is typed in a text box or text area (not what the page first put there), the option chosen in a list and whether a checkbox or radio button is ticked. Some fields are never read, so what is in them is never sent to the agent's provider: passwords, hidden fields, file pickers, fields the page marks as card details, one-time codes or passwords, and fields the page shows as dots. The agent is told such a field exists and why it was not read.
 
+After `type_into_selector`, Gormlin reports the readback separately from the typing action. A sensitive or unreadable field returns `readback_status: withheld` with a reason and no value. An ordinary empty field is reported as an observed empty value. If the readback is stale, unavailable or fails, its status explains that; it does not mean the authorized typing or submit was withheld.
+
 Only one party types and clicks at a time. While the human owns input, the address field and buttons work normally and agents wait. When an agent starts a browser action it takes ownership and you see a banner under the toolbar, "Browser input ownership":
 
 - "**name is browsing**" (for the main agent, "prime is browsing"), plus a line of progress such as what page it is reading.
@@ -219,10 +236,18 @@ Only one party types and clicks at a time. While the human owns input, the addre
 
 The banner's buttons:
 
-- **Take the wheel**: take input back now, without waiting. Agents stop auto-driving the Browser, so none grabs the wheel again until you press **Allow agent**.
+- **Take the wheel**: take input back now, without waiting for a settings write. Agents stop auto-driving the Browser for this run, so none grabs the wheel again until you press **Allow agent**.
 - **Stop agent**: end the agent's current run. It is greyed out ("No agent is driving this browser") when nobody is driving.
 - **Watch it work**: hand the wheel back to the agent whose action you took over, so it continues from where it was. It shows only while that is still possible.
 - **Allow agent**: shown while you hold the wheel with agent driving switched off. It lets agents drive again.
+
+Input ownership and the saved preference are shown separately. Take the wheel
+and Stop agent revoke the agent's in-memory permission immediately and start
+restoring physical input without waiting for a settings write. The banner keeps
+showing input ownership changing until the host confirms that restoration, and
+separately says when saving the off preference is pending or has failed. A
+failed save is retried. If the app closes before the newest off value is saved,
+the previously saved preference may be loaded on the next run.
 
 **Take the wheel** and **Stop agent** are also in the Browser menu (the three-line button at the far right of the toolbar, under COMMAND). The menu has **Reopen closed tab**, **Pin this tab**, **Bookmarks**, **Site permissions** and **Stop loading** as well.
 

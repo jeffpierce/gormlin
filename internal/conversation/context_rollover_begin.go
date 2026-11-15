@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"reflect"
 	"time"
 	"unicode/utf8"
 
@@ -18,15 +19,39 @@ func validRolloverStart(in seam.ContextRolloverStart) bool {
 // BeginContextRollover records the intent to continue a conversation in a
 // clean successor. The intent lives in this process until it commits.
 func (s *Store) BeginContextRollover(ctx context.Context, in seam.ContextRolloverStart) (seam.ContextRollover, error) {
+	ctx, flush := stateNotificationScope(ctx)
+	defer flush()
 	workOrigin := in.Attachment.AttachmentID == ""
 	if !validRolloverStart(in) {
 		return seam.ContextRollover{}, catalogError(seam.CodeProtocolUnqualified, "context_rollover_request", "Context rollover needs bounded session and handoff content, command, accepted source, head, and trigger.")
 	}
 	hub.action.Lock()
 	defer hub.action.Unlock()
-	if existing, err := readContextRollover(ctx, in.CommandID); err == nil {
-		return existing, nil
+	hub.mu.Lock()
+	existing := hub.rollovers[in.CommandID]
+	if existing != nil {
+		stored := existing.start
+		// Work-origin starts resolve their conversation from the accepted
+		// operation before being retained; callers may retry the original form.
+		if in.Attachment.AttachmentID == "" && in.Attachment.ConversationID == "" {
+			in.Attachment.ConversationID = stored.Attachment.ConversationID
+		}
+		matches := reflect.DeepEqual(stored, in)
+		pending := existing.preparing
+		view := existing.view
+		hub.mu.Unlock()
+		if !matches {
+			return seam.ContextRollover{}, catalogError(seam.CodeConversationActionConflict, "context_rollover_command_changed", "This rollover command was already used for a different request.")
+		}
+		if pending {
+			if err := s.prepareContextRollover(ctx, in.CommandID); err != nil {
+				return seam.ContextRollover{}, err
+			}
+			return readContextRollover(ctx, in.CommandID)
+		}
+		return view, nil
 	}
+	hub.mu.Unlock()
 	var predecessor seam.ConversationCoordinate
 	var err error
 	if workOrigin {
@@ -71,7 +96,13 @@ func (s *Store) BeginContextRollover(ctx context.Context, in seam.ContextRollove
 			return seam.ContextRollover{}, catalogError(seam.CodeCatalogStale, "context_rollover_source_operation", "The named active operation was admitted against another predecessor head.")
 		}
 	}
+	childCloseoutMu.Lock()
+	defer childCloseoutMu.Unlock()
 	hub.mu.Lock()
+	if err := rolloverReadIssueLocked(predecessor.ConversationID); err != nil {
+		hub.mu.Unlock()
+		return seam.ContextRollover{}, err
+	}
 	for _, id := range hub.rolloverOrder {
 		if hub.rollovers[id].view.Predecessor.ConversationID == predecessor.ConversationID {
 			hub.mu.Unlock()
@@ -84,11 +115,13 @@ func (s *Store) BeginContextRollover(ctx context.Context, in seam.ContextRollove
 		Profile: in.Profile, Scope: in.Scope, Writer: in.Writer, Endpoint: in.Attachment.Endpoint,
 		AttachmentID: in.Attachment.AttachmentID, AttachmentRevision: in.Attachment.AttachmentRevision,
 		Predecessor: predecessor, CreatedAt: now, UpdatedAt: now}
-	hub.rollovers[in.CommandID] = &rolloverRecord{view: view, start: in}
+	hub.rollovers[in.CommandID] = &rolloverRecord{view: view, start: in, preparing: true}
 	hub.rolloverOrder = append(hub.rolloverOrder, in.CommandID)
 	hub.mu.Unlock()
 	s.log.Info("conversation.context_rollover.started", "module", "conversation", "command_id", in.CommandID,
 		"predecessor_conversation_id", predecessor.ConversationID, "head_id", predecessor.HeadID, "generation", predecessor.Generation, "trigger", in.Trigger)
-	s.markCloseoutRollover(in.SourceOperationID, in.CommandID)
+	if err = s.finishRolloverPreparation(ctx, in.CommandID, in.SourceOperationID); err != nil {
+		return seam.ContextRollover{}, err
+	}
 	return view, nil
 }

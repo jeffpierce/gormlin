@@ -31,10 +31,10 @@ func applyLoggingSink(log *slog.Logger, slot *diag.FileSinkSlot, diagnostics *di
 	}
 	path = filepath.Clean(path)
 	budget := effectiveLogRetentionBudget(cfg.LoggingRetentionBudgetBytes)
-	_, _, observedFormat, observedPath, _ := slot.State()
+	_, _, observedFormat, observedPath, consumerError := slot.State()
 	if observedFormat == format && observedPath == path {
 		observedBudget, _ := slot.CurrentRetention()
-		if observedBudget != budget {
+		if observedBudget != budget || consumerError != "" || slot.RuntimeError() != "" {
 			if err := slot.ChangeRetention(format, path, budget, diag.DefaultLogRetentionAge); err != nil {
 				return noteLoggingPreparationFailure(log, slot, diagnostics, snapshot, format, path, err)
 			}
@@ -91,18 +91,14 @@ func effectiveLogRetentionBudget(budget int64) int64 {
 }
 
 func publishLoggingState(slot *diag.FileSinkSlot, diagnostics *diaghost.Service, revision uint64, desiredBudget int64) {
-	desiredFormat, desiredPath, observedFormat, observedPath, cause := slot.State()
-	observedBudget, maxAge := slot.CurrentRetention()
-	state := seam.HostLoggingDiagnostics{DesiredFormat: desiredFormat, DesiredPath: desiredPath,
-		DesiredRetentionBudgetBytes: desiredBudget, ObservedFormat: observedFormat, ObservedPath: observedPath,
-		ObservedRetentionBudgetBytes: observedBudget, ConsumerError: cause, RuntimeError: slot.RuntimeError(), ConfigurationRevision: revision}
-	if info, err := diag.InspectRetention(observedPath, observedBudget, maxAge); err != nil {
-		state.RetentionError = err.Error()
-	} else {
-		state.RetainedCompressedBytes = info.CompressedBytes
-		state.RetentionKeepingSeconds = int64(info.Keeping.Seconds())
+	read := func() seam.HostLoggingDiagnostics {
+		observed := slot.Observe()
+		return seam.HostLoggingDiagnostics{DesiredFormat: observed.DesiredFormat, DesiredPath: observed.DesiredPath,
+			DesiredRetentionBudgetBytes: desiredBudget, ObservedFormat: observed.Format, ObservedPath: observed.Path,
+			ObservedRetentionBudgetBytes: observed.Budget, ConsumerError: observed.ConsumerError,
+			RuntimeError: observed.RuntimeError, EvidenceLoss: observed.EvidenceLoss, ConfigurationRevision: revision}
 	}
-	diagnostics.SetLoggingState(state)
+	diagnostics.SetLoggingSource(read(), read)
 }
 
 func stateObservedFormat(slot *diag.FileSinkSlot) string {

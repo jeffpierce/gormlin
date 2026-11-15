@@ -9,11 +9,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Protects the witnessed 2026-11-04 cost loop: continuation turns that only
-// re-polled ran back to back at model speed. Three continuation turns in a row
-// that change nothing block the goal with the cause; a step change resets the
-// count, and an operator resume starts a fresh one.
-func TestContinuationsThatChangeNothingBlockTheGoalAtTheBound(t *testing.T) {
+// Continuation is not stopped by an arbitrary count of unchanged turns.
+func TestContinuationsDoNotStopAtAnArbitraryCount(t *testing.T) {
 	ctx := context.Background()
 	h, err := homes.Open(t.TempDir(), nil)
 	if err != nil {
@@ -86,31 +83,10 @@ func TestContinuationsThatChangeNothingBlockTheGoalAtTheBound(t *testing.T) {
 	if d = turn(d, progress(seam.GoalStepUpdate{Step: 1, Status: seam.GoalStepInProgress})); d.ContinuationCommand == "" {
 		t.Fatalf("a turn that changed a step: %s %s, want a continuation", d.Outcome, d.Reason)
 	}
-	// A summary-only progress report changes the revision but nothing else.
-	for i := 1; i < maxNoProgressContinuations; i++ {
+	// A summary-only report must not impose an arbitrary continuation cap.
+	for i := 0; i < 5; i++ {
 		if d = turn(d, progress()); d.ContinuationCommand == "" {
-			t.Fatalf("no-progress turn %d: %s %s, want a continuation below the bound", i, d.Outcome, d.Reason)
+			t.Fatalf("turn %d: %s %s, want continued work", i, d.Outcome, d.Reason)
 		}
-	}
-	d = turn(d, progress())
-	page, err := store.ReadGoal(ctx, seam.GoalReadQuery{GoalID: goalID, PrincipalID: "p1", Limit: 1, Projection: seam.GoalReadCurrent})
-	if err != nil || len(page.Goals) != 1 {
-		t.Fatalf("read goal: %v", err)
-	}
-	view := page.Goals[0]
-	if d.ContinuationCommand != "" || d.Reason != noProgressBlockerKind || view.State != seam.GoalBlocked || view.Blocker == nil || view.Blocker.Kind != noProgressBlockerKind {
-		t.Fatalf("turn %d without progress: %s %s continuation=%q state=%s blocker=%+v, want blocked no_progress", maxNoProgressContinuations,
-			d.Outcome, d.Reason, d.ContinuationCommand, view.State, view.Blocker)
-	}
-	resumed, err := store.ApplyGoal(ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "resume1", Action: seam.GoalResume,
-		GoalID: goalID, GoalRevision: view.Revision}, operator)
-	if err != nil || resumed.State != seam.GoalActive {
-		t.Fatalf("resume a no_progress goal: %v %+v", err, resumed)
-	}
-	if d = boundary("", resumed.CommandID); d.ContinuationCommand == "" {
-		t.Fatalf("resume boundary: %s %s, want a continuation", d.Outcome, d.Reason)
-	}
-	if d = turn(d, nil); d.ContinuationCommand == "" {
-		t.Fatalf("first turn after resume: %s %s, want the count started fresh", d.Outcome, d.Reason)
 	}
 }

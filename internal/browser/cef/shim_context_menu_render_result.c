@@ -68,10 +68,11 @@ static int send_clipboard_result(cef_frame_t* frame,
     int width, int height) {
   cef_process_message_t* message =
       shim_read_message("gormlin.contextmenu.clipboard.result.v1", 7);
-  cef_list_value_t* args;
+  cef_list_value_t* args = NULL;
   int sent = 0;
-  if (frame == NULL || frame->send_process_message == NULL || message == NULL ||
-      message->get_argument_list == NULL) return 0;
+  if (message == NULL) goto done;
+  if (frame == NULL || frame->send_process_message == NULL ||
+      message->get_argument_list == NULL) goto done;
   args = message->get_argument_list(message);
   if (args != NULL && shim_read_set_text(args, 0, operation, operation_len) &&
       args->set_int(args, 1, action) &&
@@ -80,10 +81,12 @@ static int send_clipboard_result(cef_frame_t* frame,
       args->set_int(args, 4, png_bytes) && args->set_int(args, 5, width) &&
       args->set_int(args, 6, height)) {
     args->base.release(&args->base);
+    args = NULL;
     frame->send_process_message(frame, PID_BROWSER, message);
     sent = 1;
     message = NULL;
   }
+done:
   if (args != NULL) args->base.release(&args->base);
   if (message != NULL) message->base.release(&message->base);
   return sent;

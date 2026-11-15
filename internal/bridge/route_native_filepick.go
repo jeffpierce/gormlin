@@ -82,7 +82,7 @@ func (r *Router) routeNativeFilePick(env Envelope, deps Deps, log *slog.Logger) 
 		return
 	}
 	log.Info("bridge: native file-pick received", "command_id", command.CommandID, "purpose", string(command.Purpose))
-	ok, rejection := deps.Lanes.SubmitRecovery(seam.LaneCommand, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRecoveryRequest(seam.LaneCommand, env, func(ctx context.Context) {
 		r.runNativeFilePick(ctx, env, deps.NativeFilePick, command, log)
 	})
 	if !ok {

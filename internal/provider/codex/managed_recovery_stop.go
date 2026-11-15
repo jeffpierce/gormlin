@@ -114,7 +114,10 @@ func (p *managedRecoveryProvider) StopRetained(
 	defer cancel()
 	transport, err := p.open(ctx, managedhome.PurposeStop)
 	if err != nil {
-		out.Reason = "managed_stop_open_failed"
+		out.Reason = managedRecoveryOpenReason(err, "managed_stop_open_failed")
+		if out.Reason != "managed_stop_open_failed" {
+			out.Observation.Reason = out.Reason
+		}
 		return out
 	}
 	defer func() {

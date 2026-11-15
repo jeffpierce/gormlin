@@ -46,9 +46,8 @@ func (c *providerRetryCard) closeInsideAttempt(offset *offsetSink, localSequence
 	result := seam.ToolResult{ToolCallID: c.id, Content: content}
 	if err := offset.insertAt(localSequence, seam.StreamEvent{
 		EventType: seam.StreamToolCompleted, MessageID: c.messageID,
-		Delta:          statusCardBlock(map[string]any{"tool_call_id": c.id, "content": text}),
-		ProviderItemID: stringPointer(string(c.id)),
-		ToolEvent:      &seam.ToolStreamPayload{ToolCallID: c.id, Result: &result, Status: true},
+		Delta:     statusCardBlock(map[string]any{"tool_call_id": c.id, "content": text}),
+		ToolEvent: &seam.ToolStreamPayload{ToolCallID: c.id, Result: &result, Status: true},
 	}); err != nil {
 		return err
 	}
@@ -57,12 +56,11 @@ func (c *providerRetryCard) closeInsideAttempt(offset *offsetSink, localSequence
 }
 
 func (c *providerRetryCard) emit(eventType seam.StreamEventType, delta *seam.Content, payload *seam.ToolStreamPayload) error {
-	id := string(c.id)
 	c.sink.seqMu.Lock()
 	defer c.sink.seqMu.Unlock()
 	sequence := nextSequence(c.sink)
 	if err := c.sink.Emit(seam.StreamEvent{Sequence: sequence, EventType: eventType, MessageID: c.messageID,
-		Delta: delta, ProviderItemID: &id, ToolEvent: payload}); err != nil {
+		Delta: delta, ToolEvent: payload}); err != nil {
 		return err
 	}
 	c.sink.hostInserted++
@@ -76,5 +74,3 @@ func statusCardBlock(fields map[string]any) *seam.Content {
 	raw, _ := json.Marshal(fields)
 	return &seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Data: raw}}}
 }
-
-func stringPointer(value string) *string { return &value }

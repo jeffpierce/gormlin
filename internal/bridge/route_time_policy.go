@@ -21,7 +21,7 @@ func (r *Router) routeTimePolicySummary(env Envelope, deps Deps, log *slog.Logge
 		r.replyError(env, seam.CodeRouteUnavailable, "Elapsed-time policy measurement is unavailable.", log)
 		return
 	}
-	ok, rejection := deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		var query seam.TimePolicyQuery

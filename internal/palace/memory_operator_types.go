@@ -55,6 +55,9 @@ func ensureSnapshotMaps(snap *snapshotData) {
 	if snap.IndexReceipts == nil {
 		snap.IndexReceipts = map[string]indexCommandReceipt{}
 	}
+	if snap.IndexControlReplay == nil {
+		snap.IndexControlReplay = map[string]indexControlRecord{}
+	}
 	if snap.GraphReceipts == nil {
 		snap.GraphReceipts = map[string]graphMutationReceipt{}
 	}

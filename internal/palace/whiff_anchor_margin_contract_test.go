@@ -9,13 +9,17 @@
 // without a knob this port does not carry.
 package palace
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 // TestWhiff_RareIdentifierCanFireExactAnchor pins the independent
 // qualification path for a rare identifier. An exact anchor must be able to
 // surface a useful pointer even when its fused score is below the live
 // admission floor.
 func TestWhiff_RareIdentifierCanFireExactAnchor(t *testing.T) {
+	denyWhiffFixtureNetwork(t)
 	threshold := WhiffAdmissionThreshold()
 	belowFloor := threshold / 6
 
@@ -44,11 +48,11 @@ func TestWhiff_RareIdentifierCanFireExactAnchor(t *testing.T) {
 }
 
 // TestWhiff_AmbiguousTopCandidatesReturnNothing pins the highest-risk false
-// positive: two candidates that both clear the admission floor but are too
-// close to distinguish must produce no whiff. The paired control changes
-// only the leading candidate's score, widening the margin enough for that
-// same candidate to fire while the runner-up remains suppressed.
+// positive: tied leading candidates that both clear the floor produce no whiff.
+// The paired control moves one score to the next representable value: the now
+// unique leader fires and the runner-up remains suppressed, with no gap floor.
 func TestWhiff_AmbiguousTopCandidatesReturnNothing(t *testing.T) {
+	denyWhiffFixtureNetwork(t)
 	threshold := WhiffAdmissionThreshold()
 
 	runnerUp := WhiffCandidate{
@@ -62,8 +66,8 @@ func TestWhiff_AmbiguousTopCandidatesReturnNothing(t *testing.T) {
 		Database: "whiff-margin-contract",
 		MemoryID: 201,
 		Subject:  "top candidate with an ambiguous margin",
-		Body:     "The top candidate is only barely ahead.",
-		Score:    threshold + threshold*0.01,
+		Body:     "The top candidate ties the runner-up.",
+		Score:    threshold,
 	}
 
 	if top.Score < threshold || runnerUp.Score < threshold {
@@ -90,7 +94,7 @@ func TestWhiff_AmbiguousTopCandidatesReturnNothing(t *testing.T) {
 	// candidate identities, runner-up, and every other field remain
 	// unchanged.
 	separatedTop := top
-	separatedTop.Score = runnerUp.Score + threshold + threshold*0.01
+	separatedTop.Score = math.Nextafter(runnerUp.Score, math.Inf(1))
 	separated := NewWhiffMarginStage([]WhiffCandidate{runnerUp, separatedTop})
 	positive := separated.Evaluate(&separatedTop)
 	if !positive.Admit {
@@ -111,6 +115,7 @@ func TestWhiff_AmbiguousTopCandidatesReturnNothing(t *testing.T) {
 // changes only the candidate's ExactAnchor signal and must fire at the same
 // score.
 func TestWhiff_GenericRelatesToExpansionDisabledByDefault(t *testing.T) {
+	denyWhiffFixtureNetwork(t)
 	threshold := WhiffAdmissionThreshold()
 
 	generic := &WhiffCandidate{

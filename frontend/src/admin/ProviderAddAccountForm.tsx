@@ -1,3 +1,4 @@
+import { claudeSessionOwnership } from './claudeSessionWords';
 import { CodexInstallPanel } from '../onboarding/CodexInstallPanel';
 import { useId } from 'react';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
@@ -62,6 +63,7 @@ export function ProviderAddAccountForm({ account, onDone }: { readonly account: 
         disabled={account.connecting} value={account.ollamaEndpoint} onChange={(event) => account.setOllamaEndpoint(event.target.value)} />
     </div>}
     <OnboardingStateRow state={screen.state} line={screen.line} cause={screen.cause} />
+    {screen.source?.kind === 'claude-signin-file' && <p className="providerAccounts__keyGuidance">{claudeSessionOwnership}</p>}
     {account.ollamaLine && <p className="providerAccounts__keyGuidance">{account.ollamaLine}</p>}
     {account.keyChoiceOffered && <KeySourceChoice value={account.keyChoice} onChange={account.setKeyChoice}
       disabled={account.connecting} className="providerAccounts__keyChoice" />}

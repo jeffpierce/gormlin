@@ -44,7 +44,7 @@ func (b *browserWiring) observeSourceRead(ctx context.Context, observedURL strin
 	b.sourceProgress = &next
 	b.mu.Unlock()
 	if fresh && execution.OperationDone != nil {
-		go b.clearSourceProgressWhenDone(execution.OperationID, execution.OperationDone)
+		b.startBrowserSettlement(func() { b.clearSourceProgressWhenDone(execution.OperationID, execution.OperationDone) })
 	}
 	b.log.Debug("browser source read observed", "module", string(seam.ModuleBrowser),
 		"operation_id", execution.OperationID, "standing_agent_id", execution.StandingAgentID,

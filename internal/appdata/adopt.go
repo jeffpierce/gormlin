@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/singleinstance"
 )
 
 // Options names the caller-selected legacy profile and release root.
@@ -17,6 +19,8 @@ type Options struct {
 	// SourceRoot is deliberately explicit: callers select the old profile.
 	SourceRoot string
 	TargetRoot string
+	// Ownership must remain held through adoption and subsequent profile use.
+	Ownership *singleinstance.Holder
 }
 
 // Receipt reports path and integrity metadata without profile contents.
@@ -35,8 +39,9 @@ type Receipt struct {
 	FinishedAt      time.Time
 }
 
-// Adopt copies an explicitly selected profile into an absent target. It never
-// changes the source, and an existing target is left byte-for-byte alone.
+// Adopt copies an explicitly selected profile without changing its source.
+// Initialized targets are untouched; interrupted targets are merged and parked.
+// The caller must hold the stable target-root claim throughout this operation.
 func Adopt(ctx context.Context, options Options) (Receipt, error) {
 	var empty Receipt
 	if ctx == nil {
@@ -56,6 +61,18 @@ func Adopt(ctx context.Context, options Options) (Receipt, error) {
 	if err != nil {
 		return empty, fmt.Errorf("appdata: resolve target root: %w", err)
 	}
+	selectedSource := source
+	source, err = canonicalProfilePath(source)
+	if err != nil {
+		return empty, fmt.Errorf("appdata: resolve source identity: %w", err)
+	}
+	target, err = singleinstance.ResolveRoot(target)
+	if err != nil {
+		return empty, fmt.Errorf("appdata: resolve target identity: %w", err)
+	}
+	if !options.Ownership.OwnsRoot(target) {
+		return empty, errors.New("appdata: adoption requires the live target-root ownership claim")
+	}
 	if samePath(source, target) || isWithin(source, target) || isWithin(target, source) {
 		return empty, errors.New("appdata: source and target roots overlap")
 	}
@@ -66,7 +83,7 @@ func Adopt(ctx context.Context, options Options) (Receipt, error) {
 	if !info.IsDir() {
 		return empty, errors.New("appdata: source root is not a directory")
 	}
-	if err := restoreParkedTarget(target); err != nil {
+	if err := restoreParkedTarget(target, options.Ownership); err != nil {
 		return empty, err
 	}
 	targetInfo, targetErr := os.Lstat(target)
@@ -113,8 +130,19 @@ func Adopt(ctx context.Context, options Options) (Receipt, error) {
 		}
 	}
 	relocationRoots := []string{source}
+	if selectedSource != source {
+		relocationRoots = append(relocationRoots, selectedSource)
+	}
 	if err := ctx.Err(); err != nil {
 		return empty, err
+	}
+	if !options.Ownership.OwnsRoot(target) {
+		return empty, errors.New("appdata: target-root ownership lost before publication")
+	}
+	// Claim the staged legacy lock inode before exposing it at the target.
+	// Older executables must never observe an unlocked publication window.
+	if err := options.Ownership.PrepareAdoptionStage(target, stage); err != nil {
+		return empty, fmt.Errorf("appdata: protect staged profile publication: %w", err)
 	}
 	parked := ""
 	if targetExists {
@@ -125,7 +153,9 @@ func Adopt(ctx context.Context, options Options) (Receipt, error) {
 	}
 	if err := os.Rename(stage, target); err != nil {
 		if parked != "" {
-			_ = os.Rename(parked, target)
+			if restoreErr := os.Rename(parked, target); restoreErr != nil {
+				return empty, fmt.Errorf("appdata: publish failed; original target remains preserved at %q: %w", parked, errors.Join(err, restoreErr))
+			}
 		}
 		return empty, fmt.Errorf("appdata: publish verified profile: %w", err)
 	}
@@ -136,6 +166,7 @@ func Adopt(ctx context.Context, options Options) (Receipt, error) {
 	finished := time.Now().UTC()
 	slog.Info("profile adopted", "module", "appdata", "outcome", outcome, "source", source, "target", target,
 		"files", manifest.FileCount, "bytes", manifest.ByteCount, "tree_sha256", manifest.TreeSHA256,
+		"preserved_target", parked,
 		"elapsed_ms", finished.Sub(started).Milliseconds())
 	return Receipt{Outcome: outcome, SourceRoot: source, TargetRoot: target,
 		RelocationRoots: relocationRoots,
@@ -148,6 +179,10 @@ func removeOwnedStage(parent, stage string) {
 	resolvedParent, parentErr := filepath.Abs(parent)
 	resolvedStage, stageErr := filepath.Abs(stage)
 	if parentErr == nil && stageErr == nil && filepath.Dir(resolvedStage) == resolvedParent {
+		info, err := os.Lstat(resolvedStage)
+		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return
+		}
 		_ = filepath.WalkDir(resolvedStage, func(path string, entry os.DirEntry, err error) error {
 			if err == nil {
 				if entry.IsDir() {

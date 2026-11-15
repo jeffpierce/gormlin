@@ -26,6 +26,7 @@ package palace
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -80,7 +81,9 @@ type IndexCoverage struct {
 	mu             sync.Mutex
 	cohort         VectorCohort
 	configRevision uint64
+	pinSet         bool
 	states         map[string]*indexCoverageState
+	gates          map[string]*indexCoverageGate
 
 	opSeq atomic.Uint64
 }
@@ -106,7 +109,11 @@ func NewIndexCoverage(log *slog.Logger) *IndexCoverage {
 func (p *IndexCoverage) SetPinnedCohort(cohort VectorCohort, configRevision uint64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.pinSet && configRevision < p.configRevision {
+		return
+	}
 	p.cohort, p.configRevision = cohort, configRevision
+	p.pinSet = true
 }
 
 func (p *IndexCoverage) ProjectionName() string { return "index_coverage" }
@@ -118,7 +125,7 @@ func (p *IndexCoverage) Stamp(database string) (Generation, ProjectionState, Bui
 	if !ok {
 		return Generation{}, ProjectionEmpty, BuiltUnder{}
 	}
-	return st.generation, st.state, st.builtUnder
+	return st.generation, p.coverageStateLocked(st), st.builtUnder
 }
 
 // Rebuild is whole-view and deterministic: it never writes to the Store,
@@ -127,42 +134,28 @@ func (p *IndexCoverage) Rebuild(ctx context.Context, view View) error {
 	if view == nil {
 		return projectionUnavailable("The Palace index coverage view is unavailable.", CauseProjectionUnavailable)
 	}
-	started := time.Now()
-	database := view.Database()
 	p.mu.Lock()
-	cohort, configRevision := p.cohort, p.configRevision
-	previous := ProjectionEmpty
-	if st, ok := p.states[database]; ok {
-		previous = st.state
-	}
+	pin := BuiltUnder{Cohort: p.cohort, ConfigRevision: p.configRevision}
 	p.mu.Unlock()
-
-	counts, missingSample, legacySample, err := computeIndexCoverage(ctx, view, cohort)
+	release, err := p.enterCoverage(ctx, view.Database())
 	if err != nil {
-		p.publish(database, &indexCoverageState{generation: view.Generation(),
-			builtUnder: BuiltUnder{Cohort: cohort, ConfigRevision: configRevision}, state: ProjectionUnavailable})
-		p.diagnosticRebuild(database, view.Generation(), cohort, configRevision, previous, ProjectionUnavailable,
-			indexCoverageCounts{}, started, "error", err.Error())
 		return err
 	}
-	st := &indexCoverageState{generation: view.Generation(), builtUnder: BuiltUnder{Cohort: cohort, ConfigRevision: configRevision},
-		state: ProjectionReady, counts: counts, missingSample: missingSample, legacySample: legacySample,
-		builtAt: time.Now().UTC(), rebuildMillis: time.Since(started).Milliseconds()}
-	p.publish(database, st)
-	p.diagnosticRebuild(database, view.Generation(), cohort, configRevision, previous, ProjectionReady, counts, started, "ok", "")
-	return nil
-}
-
-func (p *IndexCoverage) publish(database string, st *indexCoverageState) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.states[database] = st
+	defer release()
+	st, err := p.buildCoverage(ctx, view, pin)
+	if err != nil {
+		return err
+	}
+	return p.publishCoverage(ctx, view.Database(), st)
 }
 
 // Discard drops one database's derived state and the bytes behind it.
 func (p *IndexCoverage) Discard(database string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if gate := p.gates[database]; gate != nil {
+		gate.discarded = true
+	}
 	delete(p.states, database)
 }
 
@@ -173,10 +166,18 @@ func (p *IndexCoverage) Footprint(database string) ProjectionFootprint {
 	if !ok {
 		return ProjectionFootprint{ProjectionName: "index_coverage", State: ProjectionEmpty}
 	}
-	entries := len(st.missingSample) + len(st.legacySample) + len(st.counts.OtherCohorts)
-	approx := int64(entries)*8 + 128
-	return ProjectionFootprint{ProjectionName: "index_coverage", Built: st.generation, State: st.state,
+	entries, approx := indexCoverageFootprint(st)
+	return ProjectionFootprint{ProjectionName: "index_coverage", Built: st.generation, State: p.coverageStateLocked(st),
 		Entries: entries, ApproxBytes: approx, BuiltAt: st.builtAt.Format(time.RFC3339Nano), RebuildMillis: st.rebuildMillis}
+}
+
+// coverageStateLocked reports the retained state's relationship to the live
+// pin without mutating it: existing readers may still hold the old state.
+func (p *IndexCoverage) coverageStateLocked(st *indexCoverageState) ProjectionState {
+	if st.state == ProjectionReady && p.pinSet && st.builtUnder != (BuiltUnder{Cohort: p.cohort, ConfigRevision: p.configRevision}) {
+		return ProjectionStale
+	}
+	return st.state
 }
 
 // Read answers one coverage request. freshness=current rebuilds first or
@@ -186,8 +187,30 @@ func (p *IndexCoverage) Footprint(database string) ProjectionFootprint {
 // simply has not been rebuilt yet (state empty, honestly reported, never a
 // zeroed report standing in for "could not read the database").
 func (p *IndexCoverage) Read(ctx context.Context, source ProjectionSource, req seam.PalaceIndexCoverageQuery) (seam.PalaceIndexCoverageReply, error) {
+	if p == nil {
+		return seam.PalaceIndexCoverageReply{}, projectionUnavailable("The Palace index coverage projection is unavailable.", "store_unavailable")
+	}
+	p.mu.Lock()
+	cohort, revision := p.cohort, p.configRevision
+	p.mu.Unlock()
+	return p.ReadPinned(ctx, source, req, cohort, revision)
+}
+
+// ReadPinned binds one request to its own configuration rather than a later
+// caller's mutable pin. The returned generation belongs to this request.
+func (p *IndexCoverage) ReadPinned(ctx context.Context, source ProjectionSource, req seam.PalaceIndexCoverageQuery, cohort VectorCohort, revision uint64) (result seam.PalaceIndexCoverageReply, readErr error) {
+	started := time.Now()
+	op := p.coverageReadOperation()
+	defer func() {
+		if readErr != nil {
+			p.diagnosticReadFailure(op, req.Database, req.Freshness, req.SampleLimit, revision, cohort, started, readErr)
+		}
+	}()
 	if p == nil || source == nil {
 		return seam.PalaceIndexCoverageReply{}, projectionUnavailable("The Palace index coverage projection is unavailable.", "store_unavailable")
+	}
+	if err := ctx.Err(); err != nil {
+		return seam.PalaceIndexCoverageReply{}, err
 	}
 	database := strings.TrimSpace(req.Database)
 	freshness := req.Freshness
@@ -200,6 +223,12 @@ func (p *IndexCoverage) Read(ctx context.Context, source ProjectionSource, req s
 	}
 	names, err := source.DatabaseNames(ctx)
 	if err != nil {
+		if ctx.Err() != nil {
+			return seam.PalaceIndexCoverageReply{}, ctx.Err()
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return seam.PalaceIndexCoverageReply{}, err
+		}
 		return seam.PalaceIndexCoverageReply{}, projectionUnavailable("The Palace catalog is unavailable.", CauseProjectionUnavailable)
 	}
 	if !slices.Contains(names, database) {
@@ -211,19 +240,13 @@ func (p *IndexCoverage) Read(ctx context.Context, source ProjectionSource, req s
 		return seam.PalaceIndexCoverageReply{}, projectionUnavailable("The named Palace database is unavailable.", CauseProjectionUnavailable)
 	}
 	if freshness == string(FreshnessCurrent) {
-		view, acquireErr := source.AcquireView(ctx, database)
-		if acquireErr != nil {
-			// A CATALOGUED database whose snapshot would not load: within the
-			// one-entry bound, and load-bearing — a later stamped read must report unavailable
-			// rather than the empty state of a database that was never built.
-			p.publish(database, &indexCoverageState{state: ProjectionUnavailable})
-			return seam.PalaceIndexCoverageReply{}, projectionUnavailable("The named Palace database is unavailable.", CauseProjectionUnavailable)
-		}
-		defer view.Release()
-		if rebuildErr := p.Rebuild(ctx, view); rebuildErr != nil {
-			return seam.PalaceIndexCoverageReply{}, rebuildErr
-		}
+		return p.readCurrentCoverage(ctx, source, database, BuiltUnder{Cohort: cohort, ConfigRevision: revision}, req.SampleLimit, op, started)
 	}
+	release, err := p.enterCoverage(ctx, database)
+	if err != nil {
+		return seam.PalaceIndexCoverageReply{}, err
+	}
+	defer release()
 	p.mu.Lock()
 	st, ok := p.states[database]
 	p.mu.Unlock()
@@ -233,7 +256,18 @@ func (p *IndexCoverage) Read(ctx context.Context, source ProjectionSource, req s
 	if st.state == ProjectionUnavailable {
 		return seam.PalaceIndexCoverageReply{}, projectionUnavailable("The named Palace database is unavailable.", CauseProjectionUnavailable)
 	}
+	if err := ctx.Err(); err != nil {
+		return seam.PalaceIndexCoverageReply{}, err
+	}
+	if st.state == ProjectionReady && st.builtUnder != (BuiltUnder{Cohort: cohort, ConfigRevision: revision}) {
+		copy := *st
+		copy.state = ProjectionStale
+		st = &copy
+	}
 	reply := p.reply(database, st, req.SampleLimit)
-	p.diagnosticRead(database, freshness, req.SampleLimit, st, reply.CoveragePercent)
+	if err := ctx.Err(); err != nil {
+		return seam.PalaceIndexCoverageReply{}, err
+	}
+	p.diagnosticRead(op, database, freshness, req.SampleLimit, st, reply.CoveragePercent, started)
 	return reply, nil
 }

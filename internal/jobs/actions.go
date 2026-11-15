@@ -2,58 +2,62 @@ package jobs
 
 import (
 	"context"
-
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Control actions are in-process: they show an operator what was asked of a
-// running job and end with Gormlin. The job file records only the intent
-// (CancelRequested) and the outcome.
-
-func isFence(a seam.JobAction) bool { return a.Receipt.Action == "" && a.Receipt.Waiter != nil }
-
-// findAction returns the index of the action with commandID. The caller holds mu.
-func (s *Store) findAction(target seam.JobTarget, commandID seam.OpaqueID) int {
-	for i, a := range s.actions[target] {
-		if a.Receipt.CommandID == commandID {
-			return i
-		}
-	}
-	return -1
+// Endpoint incarnation is provenance, not part of action replay semantics.
+func sameActionActor(a, b seam.JobControlActor) bool {
+	return a.Endpoint.PrincipalID == b.Endpoint.PrincipalID && a.Endpoint.HostID == b.Endpoint.HostID && a.OperationID == b.OperationID && a.ToolCallID == b.ToolCallID
 }
 
-// addAction appends a, refusing an external action beyond the per-job bound.
-// Fence actions have their own two slots (one per fence reason). The caller holds mu.
-func (s *Store) addAction(target seam.JobTarget, a seam.JobAction) error {
-	if !isFence(a) {
-		external := 0
-		for _, prior := range s.actions[target] {
-			if !isFence(prior) {
-				external++
-			}
-		}
-		if external >= seam.JobMaxActionsPerJob {
-			s.log.Info("job action refused", "receipt", true, "job_id", target.JobID, "decision", "action_capacity", "bound", seam.JobMaxActionsPerJob)
-			return jobErr(seam.CodeJobCapacity, "job action capacity is full")
-		}
-	}
-	s.actions[target] = append(s.actions[target], a)
-	return nil
-}
-
-func (s *Store) AdmitCancel(_ context.Context, command seam.JobCancelCommand) (seam.JobCancelAdmission, error) {
+func (s *Store) AdmitCancel(ctx context.Context, command seam.JobCancelCommand) (seam.JobCancelAdmission, error) {
+	ctx, flush := actionNoticeContext(ctx)
+	defer flush()
 	if err := validateCancel(command); err != nil {
 		return seam.JobCancelAdmission{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	b, err := s.load(command.JobTarget)
+	release, global, err := s.acquireGlobalActionKeyForControl(ctx, command.JobTarget, command.Actor.Endpoint.PrincipalID, command.CommandID)
+	if err != nil {
+		return seam.JobCancelAdmission{}, err
+	}
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
+	finish, err := s.beginMutation(ctx, command.JobID)
+	if err != nil {
+		return seam.JobCancelAdmission{}, err
+	}
+	defer s.unlockMutation(func() {
+		finish()
+		release()
+		release = nil
+	})
+	b, prior, exists, committed, err := s.lockActionLookup(ctx, command.JobTarget, command.CommandID, false)
 	if err != nil {
 		return seam.JobCancelAdmission{}, err
 	}
 	job := b.Record
-	if i := s.findAction(job.JobTarget, command.CommandID); i >= 0 {
-		return seam.JobCancelAdmission{Job: job, Action: s.actions[job.JobTarget][i], Replayed: true}, nil
+	if (job.Producer.PrincipalID != "" && job.Producer.PrincipalID != command.Actor.Endpoint.PrincipalID) || (job.Producer.HostID != "" && job.Producer.HostID != command.Actor.Endpoint.HostID) {
+		return seam.JobCancelAdmission{}, jobErr(seam.CodeJobDenied, "cancel actor does not match the job principal and host")
+	}
+	if exists {
+		if (prior.Receipt.Action != "" && prior.Receipt.Action != "cancel") || prior.Receipt.Waiter != nil ||
+			prior.Receipt.ExpectedRevision != command.ExpectedRevision || !sameActionActor(prior.Receipt.Actor, command.Actor) {
+			return seam.JobCancelAdmission{}, jobErr(seam.CodeJobConflict, "cancel command identity was reused with different content")
+		}
+		if committed {
+			prior = s.observeActionReplay(job.JobTarget, prior, global)
+			return seam.JobCancelAdmission{Job: job, Action: prior, Replayed: true}, nil
+		}
+	}
+	if global == globalIdentityConflict {
+		return seam.JobCancelAdmission{}, jobErr(seam.CodeJobConflict, "action command identity already belongs to a different job")
+	}
+	uncertainties, err := s.actionIdentityUncertainties(job.JobTarget, global)
+	if err != nil {
+		return seam.JobCancelAdmission{}, err
 	}
 	admittedRevision := job.ControlRevision
 	if job.State != seam.JobTerminal && !job.CancelRequested {
@@ -71,68 +75,63 @@ func (s *Store) AdmitCancel(_ context.Context, command seam.JobCancelCommand) (s
 		ReceiptID: seam.NewOpaqueID(), ActionOperationID: seam.NewOpaqueID(),
 		TraceID: seam.NewOpaqueID(), Actor: command.Actor,
 		ExpectedRevision: command.ExpectedRevision, AdmittedRevision: admittedRevision, CreatedAt: created,
+		ReplayIdentityUncertainties: uncertainties,
 	}, State: state, UpdatedAt: created}
 	if state == seam.JobActionCompleted {
 		action.ReasonCode = "terminal_before_cancel"
 	}
-	if err = s.addAction(job.JobTarget, action); err != nil {
+	if err = s.commitAction(ctx, &b, action); err != nil {
 		return seam.JobCancelAdmission{}, err
-	}
-	if job.State != seam.JobTerminal && b.Record.CancelRequested && !job.CancelRequested {
-		if err = s.save(b); err != nil {
-			s.actions[job.JobTarget] = s.actions[job.JobTarget][:len(s.actions[job.JobTarget])-1]
-			return seam.JobCancelAdmission{}, err
-		}
 	}
 	s.logState(b.Record, "cancel-admitted")
 	return seam.JobCancelAdmission{Job: b.Record, Action: action}, nil
 }
 
-func (s *Store) SetAction(_ context.Context, target seam.JobTarget, commandID seam.OpaqueID, owner seam.HostProcessIdentity, state seam.JobActionState, reason string) (seam.JobAction, error) {
+func (s *Store) SetAction(ctx context.Context, target seam.JobTarget, commandID seam.OpaqueID, owner seam.HostProcessIdentity, state seam.JobActionState, reason string) (seam.JobAction, error) {
+	ctx, flush := actionNoticeContext(ctx)
+	defer flush()
 	if err := validateTarget(target); err != nil {
 		return seam.JobAction{}, err
 	}
 	if commandID == "" || !validActionState(state) {
 		return seam.JobAction{}, jobErr(seam.CodeJobInvalid, "job action identity or state is invalid")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	b, err := s.load(target)
+	finish, err := s.beginMutation(ctx, target.JobID)
+	if err != nil {
+		return seam.JobAction{}, err
+	}
+	defer s.unlockMutation(finish)
+	b, action, _, committed, err := s.lockActionLookup(ctx, target, commandID, false)
 	if err != nil {
 		return seam.JobAction{}, err
 	}
 	if !sameOwner(b.Record.Owner, owner) {
 		return seam.JobAction{}, jobErr(seam.CodeJobDenied, "job action owner does not match admission owner")
 	}
-	i := s.findAction(target, commandID)
-	if i < 0 {
+	if !committed {
 		return seam.JobAction{}, jobErr(seam.CodeJobMissing, "job action was not found")
 	}
-	action := s.actions[target][i]
 	if !actionTransition(action.State, state) {
 		return seam.JobAction{}, jobErr(seam.CodeJobConflict, "job action state transition is not allowed")
 	}
 	if action.State == state && action.ReasonCode == reason {
 		return action, nil
 	}
+	if action.ProgressObservation == seam.JobProgressPriorUnknown {
+		return seam.JobAction{}, jobErr(seam.CodeJobConflict, "action progress is unavailable; its prior state cannot be safely changed")
+	}
 	if actionFinal(action.State) {
 		return seam.JobAction{}, jobErr(seam.CodeJobConflict, "completed job action progress is immutable")
 	}
 	action.State, action.ReasonCode, action.UpdatedAt = state, reason, now()
-	s.actions[target][i] = action
-	s.log.Info("job action progress", "job_id", target.JobID, "job_attempt_id", target.JobAttemptID,
-		"command_id", commandID, "state", state, "reason", reason)
+	// A failed sidecar write may still have changed the journal or index.
+	s.afterMutation(func() { s.jobs.SidecarChanged(Kind) })
+	if err = s.appendAction(target, "progress", action); err != nil {
+		return seam.JobAction{}, err
+	}
+	s.afterMutation(func() {
+		s.log.Info("job action progress", "job_id", target.JobID, "job_attempt_id", target.JobAttemptID,
+			"command_id", commandID, "state", state, "reason", reason)
+	})
 	return action, nil
-}
-
-func (s *Store) Actions(_ context.Context, target seam.JobTarget) ([]seam.JobAction, error) {
-	if err := validateTarget(target); err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, err := s.load(target); err != nil {
-		return nil, err
-	}
-	return append([]seam.JobAction{}, s.actions[target]...), nil
 }

@@ -78,6 +78,8 @@ func (c *Client) ask(ctx context.Context, spec routing.DecisionSpec, state, id s
 func requestFailure(ctx, callCtx context.Context, call asked, verdict routing.Verdict) *routing.DecideError {
 	var notJSON *badJSON
 	switch {
+	case destinationFailure(call.err) != nil:
+		return destinationFailure(call.err)
 	case errors.As(call.err, &notJSON):
 		return &routing.DecideError{Cause: routing.DeciderBadReply, Message: fmt.Sprintf(
 			"Ollama's decision reply for question %q could not be read (%s), so this message was not sent.", call.id, bounded(notJSON.Error()))}
@@ -99,7 +101,7 @@ func requestFailure(ctx, callCtx context.Context, call asked, verdict routing.Ve
 // post sends one decision request; the reply is decoded for 200 and for an
 // error status (Ollama puts its cause in "error").
 func (c *Client) post(ctx context.Context, body []byte) (decideReply, int, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL(ctx)+"/v1/systemone", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.requestURL("/v1/systemone"), bytes.NewReader(body))
 	if err != nil {
 		return decideReply{}, 0, err
 	}

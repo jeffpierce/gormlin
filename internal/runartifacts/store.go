@@ -3,6 +3,7 @@ package runartifacts
 import (
 	"context"
 	"log/slog"
+	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/homes"
@@ -24,19 +25,22 @@ type EditorReader func() EditorConfig
 // Source adapters remain typed to their owning domains; this package does not
 // discover repository state by enumerating a working tree.
 type Store struct {
-	mem               *memory
-	sources           RunSources
-	objects           objects.Store
-	callers           seam.RunArtifactCallerQualifier
-	callerWriter      RunArtifactCallerRequalifier
-	review            ReviewDiffReader
-	transcripts       TranscriptReader
-	transcriptTargets TranscriptTargetResolver
-	agentNames        AgentNameReader
-	editor            EditorReader
-	jobs              CommandJobs
-	log               *slog.Logger
-	noted             diag.Transition // repeat_log.go: one episode per degraded-evidence key
+	transcriptCapture  sync.Mutex
+	transcriptStatusMu sync.Mutex
+	transcriptStatus   map[seam.OpaqueID][]seam.RunArtifactIssue
+	mem                *memory
+	sources            RunSources
+	objects            objects.Store
+	callers            seam.RunArtifactCallerQualifier
+	callerWriter       RunArtifactCallerRequalifier
+	review             ReviewDiffReader
+	transcripts        TranscriptReader
+	transcriptTargets  TranscriptTargetResolver
+	agentNames         AgentNameReader
+	editor             EditorReader
+	jobs               CommandJobs
+	log                *slog.Logger
+	noted              diag.Transition // repeat_log.go: one episode per degraded-evidence key
 }
 
 // CommandJobs reads the command jobs of a run: their job files and the output

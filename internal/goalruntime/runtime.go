@@ -89,6 +89,10 @@ func (r *Runtime) SetValuator(valuator seam.UsageValuator) {
 func (r *Runtime) SetGoalOperationStateReader(reader seam.GoalOperationStateReader) {
 	if r != nil {
 		r.operationStateReader = reader
+		starter, _ := reader.(seam.GoalAcceptedWorkStarter)
+		if r.store != nil {
+			r.store.SetAcceptedWorkStarter(starter)
+		}
 	}
 }
 

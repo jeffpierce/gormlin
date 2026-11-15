@@ -8,7 +8,7 @@ import (
 
 // finishInboxControl mirrors an inbox item's delivery state onto the live
 // control command that created it. The caller holds f.mu.
-func (s *Store) finishInboxControl(item seam.InboxItem) {
+func (s *Store) finishInboxControl(item seam.InboxItem, dispatchedAt *time.Time) {
 	f := s.flight()
 	rec, ok := f.live[item.ItemID]
 	if !ok {
@@ -23,14 +23,14 @@ func (s *Store) finishInboxControl(item seam.InboxItem) {
 		result.RequestHandedOff = true
 	case "failed":
 		state = seam.LiveControlRefused
-		result.NoEffect = item.Cause != "provider_handoff_unconfirmed"
+		result.NoEffect = !inboxDeliveryUncertain(item.Cause)
 		if !result.NoEffect {
 			state = seam.LiveControlInterrupted
 		}
 		result.Reason = item.Cause
 	case "removed":
 		state = seam.LiveControlRefused
-		result.NoEffect = item.Cause != "provider_handoff_unconfirmed"
+		result.NoEffect = !inboxDeliveryUncertain(item.Cause)
 		if !result.NoEffect {
 			state = seam.LiveControlInterrupted
 			result.Reason = "inbox_dismissed_handoff_unconfirmed"
@@ -61,10 +61,8 @@ func (s *Store) finishInboxControl(item seam.InboxItem) {
 	}
 	if result.RequestHandedOff && result.SteerDelivery.HandedAt.IsZero() {
 		result.SteerDelivery.HandedAt = result.FinishedAt
-		if attempt != "" {
-			if _, view, err := readTargetUsage(nil, attempt, item.OperationID); err == nil && view.DispatchedAt != nil {
-				result.SteerDelivery.HandedAt = *view.DispatchedAt
-			}
+		if dispatchedAt != nil {
+			result.SteerDelivery.HandedAt = *dispatchedAt
 		}
 	}
 	previous := command.State
@@ -73,4 +71,8 @@ func (s *Store) finishInboxControl(item seam.InboxItem) {
 	rec.addTransition(command, previous, state, result.Reason, &result)
 	s.log.Info("conversation.live_control.inbox_mirrored", "module", "conversation", "command_id", command.CommandID, "item_id", item.ItemID,
 		"from_state", previous, "to_state", state, "reason", result.Reason)
+}
+
+func inboxDeliveryUncertain(cause string) bool {
+	return cause == "provider_handoff_unconfirmed" || cause == "host_interrupted_delivery_unknown"
 }

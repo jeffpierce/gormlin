@@ -1,5 +1,5 @@
-import { SchemaJobsCancel, SchemaJobsGoalChoices, SchemaJobsGoalTag, SchemaJobsList, SchemaJobsOutput, SchemaJobsStatus } from './generated/jobs.gen';
-import type { GoalJobTagReceipt, JobCancelAdmission, JobCancelCommand, JobGoalChoices, JobGoalTagRequest, JobList, JobOutputPage, JobStatus, JobTarget } from './generated/jobs.gen';
+import { SchemaJobsActions, SchemaJobsCancel, SchemaJobsResolveResources, SchemaJobsGoalChoices, SchemaJobsGoalTag, SchemaJobsList, SchemaJobsOutput, SchemaJobsStatus } from './generated/jobs.gen';
+import type { GoalJobTagReceipt, JobActionPage, JobActionPageQuery, JobAdmission, JobResolveResourcesCommand, JobCancelAdmission, JobCancelCommand, JobGoalChoices, JobGoalTagRequest, JobList, JobOutputPage, JobStatus, JobTarget } from './generated/jobs.gen';
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, schemas: readonly string[], deadlineMs?: number) => Promise<unknown>;
 
@@ -9,8 +9,10 @@ export interface JobOutputQuery extends JobTarget { readonly cursor?: number; re
 export interface JobsClient {
   readonly jobsList: (query?: JobListQuery) => Promise<JobList>;
   readonly jobsStatus: (target: JobTarget) => Promise<JobStatus>;
+  readonly jobsActions: (query: JobActionPageQuery) => Promise<JobActionPage>;
   readonly jobsOutput: (query: JobOutputQuery) => Promise<JobOutputPage>;
   readonly jobsCancel: (command: JobCancelCommand) => Promise<JobCancelAdmission>;
+  readonly jobsResolveResources: (command: JobResolveResourcesCommand) => Promise<JobAdmission>;
   readonly jobsGoalChoices: () => Promise<JobGoalChoices>;
   readonly jobsGoalTag: (request: JobGoalTagRequest) => Promise<GoalJobTagReceipt>;
 }
@@ -35,6 +37,11 @@ export function jobsRequests(request: Request): JobsClient {
     async jobsStatus(target) {
       return (await request('query', SchemaJobsStatus, { job_id: target.job_id, job_attempt_id: target.job_attempt_id }, [SchemaJobsStatus], 30_000)) as JobStatus;
     },
+    async jobsActions(query) {
+      const limit = query.limit ?? 50;
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('Action history limit must be between 1 and 100.');
+      return (await request('query', SchemaJobsActions, { job_id: query.job_id, job_attempt_id: query.job_attempt_id, cursor: query.cursor ?? '', limit }, [SchemaJobsActions], 30_000)) as JobActionPage;
+    },
     async jobsOutput(query) {
       const maxBytes = query.max_bytes ?? 64 * 1024;
       if (!Number.isInteger(maxBytes) || maxBytes < 1 || maxBytes > 64 * 1024) throw new Error('Jobs output max_bytes must be between 1 and 65536.');
@@ -47,6 +54,11 @@ export function jobsRequests(request: Request): JobsClient {
         job_id: command.job_id, job_attempt_id: command.job_attempt_id,
         command_id: command.command_id, expected_revision: command.expected_revision,
       }, [SchemaJobsCancel], 30_000)) as JobCancelAdmission;
+    },
+    async jobsResolveResources(command) {
+      return (await request('command', SchemaJobsResolveResources, {
+        job_id: command.job_id, job_attempt_id: command.job_attempt_id, expected_revision: command.expected_revision,
+      }, [SchemaJobsResolveResources], 30_000)) as JobAdmission;
     },
     async jobsGoalChoices() {
       return (await request('query', SchemaJobsGoalChoices, {}, [SchemaJobsGoalChoices], 30_000)) as JobGoalChoices;

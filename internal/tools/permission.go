@@ -56,16 +56,19 @@ func (r *Registry) admitPermission(ctx context.Context, call ToolCall, execution
 		req.Subjects = toolperm.SubjectChain(family, action, "", "")
 	}
 	req.Scopes = permissionScopes(resource, origin.WorkspaceRoots)
-	verdict := authority.Evaluate(req)
+	return settlePermission(ctx, authority, execution, call, req, authority.Evaluate(req))
+}
+
+func settlePermission(ctx context.Context, authority PermissionAuthority, execution ExecutionContext, call ToolCall, req toolperm.Request, verdict toolperm.Verdict) *ToolResult {
 	switch verdict.Outcome {
 	case toolperm.Allow:
 		slog.DebugContext(ctx, "tool permission allowed", "module", "tools", "operation_id", req.OperationID,
-			"tool_call_id", call.ID, "subject", req.Subject(), "source", verdict.Source, "rule", verdict.RuleKey,
+			"tool_call_id", call.ID, "subject", req.Subject(), "scopes", req.Scopes, "source", verdict.Source, "rule", verdict.RuleKey,
 			"config_revision", verdict.Revision)
 		return nil
 	case toolperm.Deny:
 		slog.InfoContext(ctx, "tool permission denied", "module", "tools", "receipt", true, "operation_id", req.OperationID,
-			"tool_call_id", call.ID, "subject", req.Subject(), "rule", verdict.RuleKey, "config_revision", verdict.Revision)
+			"tool_call_id", call.ID, "subject", req.Subject(), "scopes", req.Scopes, "rule", verdict.RuleKey, "config_revision", verdict.Revision)
 		return refusal(call.ID, verdict.Reason)
 	}
 	if execution.EnterTool == nil || execution.AcceptedOrigin == nil {

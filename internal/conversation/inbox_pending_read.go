@@ -20,6 +20,12 @@ func (s *Store) CapturePendingInboxInterrupt(ctx context.Context, coord seam.Att
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.checkInboxRehome(coord.ConversationID); err != nil {
+		return result, err
+	}
+	if err := f.checkInboxClaimRecovery(coord.ConversationID); err != nil {
+		return result, err
+	}
 	for _, r := range f.pendingOrdered(coord.ConversationID, false) {
 		result.PendingItemIDs = append(result.PendingItemIDs, r.item.ItemID)
 		switch existing := r.item.InterruptOperationID; {
@@ -49,5 +55,11 @@ func (s *Store) ListPendingInboxForConversation(_ context.Context, conversation,
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.checkInboxRehome(conversation); err != nil {
+		return nil, err
+	}
+	if err := f.checkInboxClaimRecovery(conversation); err != nil {
+		return nil, err
+	}
 	return itemsOf(f.pendingOrdered(conversation, false)), nil
 }

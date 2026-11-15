@@ -10,7 +10,7 @@ import (
 // A policy hold is durable as "policy_hold" facts on the held conversation's
 // transcript: opened (identity and the decision inputs the surface shows), one
 // line per ruling state, and settled when the hold stops being active. The
-// in-process registry is rebuilt from these at boot (policy_hold_rebuild.go).
+// facts settle interrupted work at boot; they never recreate executable grants.
 const factPolicyHold = "policy_hold"
 
 const (
@@ -34,8 +34,8 @@ type policyHoldOpened struct {
 	Created time.Time             `json:"created"`
 	Owner   policyParkOwner       `json:"owner"`
 	Usage   seam.UsageAttemptView `json:"usage"`
-	// Checkpoint is kept only for a hold taken before any provider request:
-	// a later process can continue exactly that turn from its admission line.
+	// Historical checkpoint evidence is retained for diagnosis, never permission
+	// for a later process to continue the turn.
 	Checkpoint *seam.PolicyParkCheckpoint `json:"checkpoint,omitempty"`
 	// StopCause names why a later process cannot honor a ruling on this hold.
 	StopCause string `json:"stop_cause,omitempty"`
@@ -57,10 +57,13 @@ type policyHoldSettled struct {
 const (
 	holdStopAfterProviderStep = "policy_hold_after_provider_step"
 	holdStopGrantInFlight     = "policy_hold_approved_request_in_flight"
+	holdStopProcessEnded      = "policy_hold_process_interrupted"
 )
 
 func holdStopMessage(cause string) string {
 	switch cause {
+	case holdStopProcessEnded:
+		return "Gormlin stopped while this turn was paused. Running holds and one-shot approvals do not resume after restart. Review the conversation before sending again; an earlier request may have reached the provider."
 	case holdStopGrantInFlight:
 		return "Gormlin stopped after this turn's request was approved, while it was being sent. The paused turn was closed."
 	default:

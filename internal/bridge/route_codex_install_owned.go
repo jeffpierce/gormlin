@@ -24,7 +24,7 @@ func (r *Router) routeCodexInstallOwned(env Envelope, deps Deps, log *slog.Logge
 	} else if request, ok := decodeCodexInstall(env.Payload); ok && request.Action == seam.CodexInstallActionCancel {
 		lane = seam.LaneCancel
 	}
-	ok, rejection := deps.Lanes.SubmitRecovery(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRecoveryRequest(lane, env, func(ctx context.Context) {
 		if ctx.Err() == nil {
 			r.RouteCodexInstall(ctx, env, deps.CodexInstall, log)
 		}

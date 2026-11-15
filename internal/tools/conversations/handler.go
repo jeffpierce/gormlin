@@ -9,7 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-// listBound is the most active conversations the list action returns.
+// listBound is the maximum conversations one list page returns.
 const listBound = 100
 
 type Config struct {
@@ -19,6 +19,7 @@ type Config struct {
 }
 
 type request struct {
+	Cursor         string        `json:"cursor"`
 	Action         string        `json:"action"`
 	ConversationID seam.OpaqueID `json:"conversation_id"`
 }
@@ -34,6 +35,7 @@ type listRow struct {
 
 type listReply struct {
 	Conversations []listRow `json:"conversations"`
+	NextCursor    *string   `json:"next_cursor,omitempty"`
 	More          bool      `json:"more"`
 }
 
@@ -46,22 +48,30 @@ func Handler(cfg Config) tools.RichHandler {
 		}
 		var p request
 		if err := json.Unmarshal(call.Arguments, &p); err != nil {
-			return errorResult(`conversations takes {"action": list|archived|archive|unarchive|delete, "conversation_id": "..."}.`), nil
+			return errorResult(`conversations takes {"action": list|archived|archive|unarchive|delete, "conversation_id": "...", "cursor": "..."}.`), nil
 		}
 		switch p.Action {
 		case "list":
-			page, err := cfg.Catalog.QueryConversations(ctx, seam.ConversationCatalogQuery{Limit: listBound})
+			page, err := cfg.Catalog.QueryConversations(ctx, seam.ConversationCatalogQuery{Limit: listBound, Cursor: p.Cursor})
 			if err != nil {
 				return errorResult("Conversations could not be listed: " + err.Error()), nil
 			}
-			reply := listReply{Conversations: make([]listRow, 0, len(page.Conversations)), More: page.NextCursor != nil}
+			reply := listReply{Conversations: make([]listRow, 0, len(page.Conversations)), More: page.NextCursor != nil, NextCursor: page.NextCursor}
 			for _, c := range page.Conversations {
 				reply.Conversations = append(reply.Conversations, listRow{ConversationID: c.ConversationID,
 					StandingAgentID: c.StandingAgentID, Title: c.Title, CreatedAt: c.CreatedAt, IsAgentMain: c.IsCurrentAgentMain, SpawnedChild: c.SpawnedChild})
 			}
 			return tools.JSONResult(reply)
 		case "archived":
-			list, err := cfg.Archive.ListArchivedConversations(ctx)
+			var list seam.ArchivedConversationList
+			var err error
+			if pager, ok := cfg.Archive.(seam.ConversationArchivePager); ok {
+				list, err = pager.ListArchivedConversationPage(ctx, p.Cursor)
+			} else if p.Cursor != "" {
+				return errorResult("Archive pagination is unavailable."), nil
+			} else {
+				list, err = cfg.Archive.ListArchivedConversations(ctx)
+			}
 			if err != nil {
 				return errorResult("Archived conversations could not be listed: " + err.Error()), nil
 			}

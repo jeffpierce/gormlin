@@ -74,10 +74,19 @@ func TestCalendarRejectsInvalidAndUnpinnedPages(t *testing.T) {
 		t.Fatal(err)
 	}
 	scope := queryScope(seam.UsageFilter{}, w)
-	cursor := writeCursor(25, scope)
+	last := seam.UsageAttribution{AdmittedAt: w.start.Add(time.Hour), AttemptID: "attempt-25"}
+	cursor := writeCursor(last, scope)
 	q := seam.UsageSummaryRequest{Cursor: cursor, ExpectedRevision: "7"}
-	if offset, err := readCursor(q, scope); err != nil || offset != 25 {
-		t.Fatalf("valid page: %d %v", offset, err)
+	after, err := readCursor(q, scope)
+	if err != nil || after == nil || after.AttemptID != last.AttemptID || !after.AdmittedAt.Equal(last.AdmittedAt) {
+		t.Fatalf("valid keyset page: %+v %v", after, err)
+	}
+	if behindCursor(last, after) || behindCursor(seam.UsageAttribution{AdmittedAt: last.AdmittedAt.Add(time.Second), AttemptID: "new"}, after) {
+		t.Fatal("keyset repeated the last row or included a new arrival ahead of it")
+	}
+	if !behindCursor(seam.UsageAttribution{AdmittedAt: last.AdmittedAt, AttemptID: "attempt-24"}, after) ||
+		behindCursor(seam.UsageAttribution{AdmittedAt: last.AdmittedAt, AttemptID: "attempt-26"}, after) {
+		t.Fatal("keyset did not use descending attempt id to break admission-time ties")
 	}
 	if _, err := readCursor(q, queryScope(seam.UsageFilter{AccountID: "other-account"}, w)); err == nil {
 		t.Fatal("changed account accepted old cursor")

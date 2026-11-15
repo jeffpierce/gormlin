@@ -75,6 +75,16 @@ func (s *assistantParts) start(index int, kind, text, thinking, signature, data,
 	if (kind == "thinking" || kind == "redacted_thinking") && !completeAssistantBinding(s.binding) {
 		return fmt.Errorf("signed thinking has no exact routed binding")
 	}
+	if len(signature) > 256<<10 || len(data) > 256<<10 {
+		return &StreamBoundError{Resource: "thinking_signature", Limit: 256 << 10}
+	}
+	if kind == "thinking" && thinking == "" {
+		thinking = text
+		text = ""
+	}
+	if err := s.reserveBytes(len(text) + len(thinking) + len(signature) + len(data)); err != nil {
+		return err
+	}
 	p := &assistantPart{index: index, kind: kind, id: id, signature: signature, data: data}
 	if kind == "text" {
 		p.text.WriteString(text)
@@ -84,10 +94,6 @@ func (s *assistantParts) start(index int, kind, text, thinking, signature, data,
 			thinking = text
 		}
 		p.text.WriteString(thinking)
-	}
-	s.bytes += len(text) + len(thinking) + len(signature) + len(data)
-	if s.bytes > 8<<20 {
-		return fmt.Errorf("assistant content exceeds 8 MiB")
 	}
 	s.ordered = append(s.ordered, p)
 	return nil
@@ -103,29 +109,35 @@ func (s *assistantParts) delta(index int, kind, text, thinking, signature string
 		if p.kind != "text" {
 			return fmt.Errorf("text delta on %s block", p.kind)
 		}
+		if err := s.reserveBytes(len(text)); err != nil {
+			return err
+		}
 		p.text.WriteString(text)
-		s.bytes += len(text)
 	case "thinking_delta":
 		if p.kind != "thinking" || p.signature != "" {
 			return fmt.Errorf("thinking delta after signature or on %s block", p.kind)
 		}
+		if err := s.reserveBytes(len(thinking)); err != nil {
+			return err
+		}
 		p.text.WriteString(thinking)
-		s.bytes += len(thinking)
 	case "signature_delta":
 		if p.kind != "thinking" || p.signature != "" || signature == "" {
 			return fmt.Errorf("invalid thinking signature delta")
 		}
+		if len(signature) > 256<<10 {
+			return &StreamBoundError{Resource: "thinking_signature", Limit: 256 << 10}
+		}
+		if err := s.reserveBytes(len(signature)); err != nil {
+			return err
+		}
 		p.signature = signature
-		s.bytes += len(signature)
 	case "input_json_delta":
 		if p.kind != "tool_use" {
 			return fmt.Errorf("tool input delta on %s block", p.kind)
 		}
 	default:
 		return fmt.Errorf("unsupported assistant delta type %q", kind)
-	}
-	if s.bytes > 8<<20 || len(p.signature) > 256<<10 {
-		return fmt.Errorf("assistant content exceeds bound")
 	}
 	return nil
 }

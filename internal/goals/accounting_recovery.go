@@ -85,8 +85,7 @@ func (s *Store) CompletedAccountingRecoveryPage(ctx context.Context, cursor stri
 	out := seam.GoalAccountingRecoveryPage{}
 	var last *goal
 	for _, g := range goals {
-		created := stamp(g.job.CreatedAt)
-		if g.body.State != seam.GoalCompleted || (afterTime != "" && !(created > afterTime || (created == afterTime && string(g.id()) > afterID))) {
+		if g.body.State != seam.GoalCompleted || (afterID != "" && !afterGoalCursor(g.job.CreatedAt, string(g.id()), afterTime, afterID)) {
 			continue
 		}
 		if len(out.Goals) == limit {

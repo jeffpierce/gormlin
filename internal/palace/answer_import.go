@@ -25,7 +25,13 @@ func (s *Store) ImportAnswer(ctx context.Context, database string, in seam.Palac
 		return seam.PalaceAnswerReceipt{}, err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer func() {
+		owner := s.autoIndex
+		s.mu.Unlock()
+		if owner != nil {
+			owner.wakeAuto(database)
+		}
+	}()
 	database = s.resolveAnswerDatabase(database)
 	if err := contextErr(ctx); err != nil {
 		return seam.PalaceAnswerReceipt{}, err
@@ -91,6 +97,7 @@ func (s *Store) ImportAnswer(ctx context.Context, database string, in seam.Palac
 	memory.CreatedBy, memory.UpdatedBy = stampPtr(writer), stampPtr(writer)
 	s.writerDecision("answer_import", database, in.SourceKey, writer)
 	candidate.Memories[id] = &memory
+	queueAutoEmbed(candidate, database, memory)
 	item := browserAnswerImport{PrincipalID: in.Source.PrincipalID, ConversationID: in.Source.ConversationID,
 		OperationID: in.Source.OperationID, MessageID: in.Source.MessageID, SourceKey: in.SourceKey,
 		PayloadDigest: in.PayloadDigest, ObservedURL: in.ObservedURL, MemoryID: id,
@@ -192,24 +199,7 @@ func receiptForImport(item browserAnswerImport, database string, verified time.T
 }
 
 func (s *Store) writeAnswerSnapshot(database string, candidate *snapshotData) error {
-	tmp := filepath.Join(s.dir, database+".gob.tmp")
-	f, err := os.Create(tmp)
-	if err != nil {
-		return err
-	}
-	err = gobEncodeSync(f, candidate)
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, filepath.Join(s.dir, database+".gob")); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return s.commitSnapshotCandidateLocked(database, candidate)
 }
 
 func gobEncodeSync(w io.Writer, value *snapshotData) error {
@@ -236,7 +226,7 @@ func (s *Store) readAnswerSnapshot(database string) (*snapshotData, error) {
 	if err != nil {
 		return nil, err
 	}
-	return snap, nil
+	return replayJournalFromStoreLocked(s, database, snap, raw)
 }
 
 func verifyAnswerSnapshot(snap *snapshotData, database string, receipt seam.PalaceAnswerReceipt) (seam.PalaceAnswerReceipt, error) {

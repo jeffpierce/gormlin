@@ -31,6 +31,15 @@ func validateSnapshot(c Config) (Config, error) {
 	if c.LoggingRetentionBudgetBytes == 0 {
 		c.LoggingRetentionBudgetBytes = defaultLoggingRetentionBudgetBytes
 	}
+	if c.DAGReplayTotalBytes == 0 {
+		c.DAGReplayTotalBytes = DefaultDAGReplayTotalBytes
+	}
+	if c.DAGReplayMaxRecords == 0 {
+		c.DAGReplayMaxRecords = DefaultDAGReplayMaxRecords
+	}
+	if c.DAGReplayPerRunBytes == 0 {
+		c.DAGReplayPerRunBytes = DefaultDAGReplayPerRunBytes
+	}
 	if err := validatePermissionTiers(c); err != nil {
 		return Config{}, err
 	}
@@ -68,17 +77,8 @@ func validateSnapshot(c Config) (Config, error) {
 	if err := c.ContextCompaction.Validate(); err != nil {
 		return Config{}, configError(seam.CodeConfigInvalid, "invalid_context_compaction", err.Error())
 	}
-	// A revision written before palace.similarity existed decodes as the ZERO
-	// policy, and a zero threshold with a zero top-K is not "unset" — it is a
-	// policy that admits every pair and retains none of them. It is upgraded to
-	// the ruled default while it is read, exactly as BrowserHomepage above is,
-	// and the durable revision stays the source of truth for later live edits.
-	// palace.profiles has no such hazard (an absent list and an empty list are
-	// the same state) and is only normalized to non-nil so every reader walks a
-	// slice rather than branching on nil.
-	if c.PalaceSimilarity == (seam.PalaceSimilarityPolicy{}) {
-		c.PalaceSimilarity = DefaultPalaceSimilarity()
-	}
+	// Similarity absence is migrated only at stored decoding. An explicit
+	// all-zero policy means retain no neighbors and must survive every read.
 	if c.PalaceProfiles == nil {
 		c.PalaceProfiles = DefaultPalaceProfiles()
 	}

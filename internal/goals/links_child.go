@@ -43,6 +43,15 @@ func (s *Store) linkChild(goalID seam.OpaqueID, revision uint64, parent, origin 
 // whether it was added. The same link again is not a change; a link to another
 // goal, parent operation, revision or kind is an error, never a relink.
 func (s *Store) linkChildRecord(goalID seam.OpaqueID, link childRecord) (bool, error) {
+	files, err := s.jobs()
+	if err != nil || files == nil {
+		return false, fmt.Errorf("goals: child work identity authority unavailable: %v", err)
+	}
+	finish, err := files.BeginOwnerOperation(context.Background(), string(link.WorkOriginID))
+	if err != nil {
+		return false, err
+	}
+	defer finish()
 	goals, err := s.all()
 	if err != nil {
 		return false, err

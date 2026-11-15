@@ -90,7 +90,7 @@ func (r *responsesImages) open(ctx context.Context, sink seam.StreamSink, seq *i
 	r.cards[itemID] = true
 	obsFrom(ctx).imageCall(ctx, "openai image generation started", itemID, nil)
 	delta, payload := provider.ImageCardStart(imageCardID(itemID), ImageGenerationModel)
-	return r.emit(sink, seq, seam.StreamToolStarted, delta, imageCardID(itemID), payload, nil)
+	return r.emit(sink, seq, seam.StreamToolStarted, delta, itemID, payload, nil)
 }
 
 // record stores (or fails) one image call once and emits it; a later sighting
@@ -143,7 +143,7 @@ func (r *responsesImages) record(ctx context.Context, sink seam.StreamSink, seq 
 		return block, nil
 	}
 	delta, payload, cause := provider.ImageCardDone(imageCardID(item.ID), block)
-	return block, r.emit(sink, seq, seam.StreamToolCompleted, delta, imageCardID(item.ID), payload, cause)
+	return block, r.emit(sink, seq, seam.StreamToolCompleted, delta, item.ID, payload, cause)
 }
 
 // abandon names every image call that started but never produced a kept
@@ -184,10 +184,10 @@ func (r *responsesImages) emitDelta(sink seam.StreamSink, seq *int64, delta *sea
 	return nil
 }
 
-func (r *responsesImages) emit(sink seam.StreamSink, seq *int64, kind seam.StreamEventType, delta *seam.Content, cardID string,
+func (r *responsesImages) emit(sink seam.StreamSink, seq *int64, kind seam.StreamEventType, delta *seam.Content, itemID string,
 	payload *seam.ToolStreamPayload, cause *seam.UnderlyingCause) error {
 	ev := event(r.req, *seq, kind, delta, false)
-	ev.ProviderItemID, ev.ToolEvent, ev.UnderlyingCause = &cardID, payload, cause
+	ev.ProviderItemID, ev.ToolEvent, ev.UnderlyingCause = &itemID, payload, cause
 	if err := sink.Emit(ev); err != nil {
 		return err
 	}

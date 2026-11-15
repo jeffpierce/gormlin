@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -15,6 +16,10 @@ import (
 // frame already appended for the operation. User/tool-result/steering turns
 // do not advance assistant text coverage.
 func insertWorkingTurn(_ context.Context, operation seam.OpaqueID, turn seam.WorkingTurn) error {
+	copy, err := cloneWorkingTurn(turn)
+	if err != nil {
+		return err
+	}
 	var cutoff int64 = -1
 	if turn.Role == seam.WorkingTurnAssistant {
 		cutoff = operationStreamHead(operation)
@@ -25,8 +30,34 @@ func insertWorkingTurn(_ context.Context, operation seam.OpaqueID, turn seam.Wor
 	if uint64(len(list))+1 != turn.Sequence {
 		return admissionConflict("working_turn_sequence", "Working turns must use the next contiguous positive sequence.")
 	}
-	work.turns[operation] = append(list, storedWorkingTurn{turn: turn, frameCutoff: cutoff})
+	work.turns[operation] = append(list, storedWorkingTurn{turn: copy, frameCutoff: cutoff})
 	return nil
+}
+
+func appendWorkingSnapshot(turns []storedWorkingTurn) []storedWorkingTurn {
+	return append([]storedWorkingTurn(nil), turns...)
+}
+
+func sameStoredWorking(a, b []storedWorkingTurn) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !reflect.DeepEqual(a[i], b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func cloneWorkingTurn(turn seam.WorkingTurn) (seam.WorkingTurn, error) {
+	raw, err := json.Marshal(turn)
+	if err != nil {
+		return seam.WorkingTurn{}, err
+	}
+	var copy seam.WorkingTurn
+	err = json.Unmarshal(raw, &copy)
+	return copy, err
 }
 
 func workingTurnPayload(turn seam.WorkingTurn) (json.RawMessage, json.RawMessage, string, error) {
@@ -35,9 +66,6 @@ func workingTurnPayload(turn seam.WorkingTurn) (json.RawMessage, json.RawMessage
 		return nil, nil, "", err
 	}
 	canonicalLinks := append([]seam.WorkingTurnControlLink(nil), turn.ControlLinks...)
-	if turn.ControlLinks != nil && canonicalLinks == nil {
-		canonicalLinks = []seam.WorkingTurnControlLink{}
-	}
 	for index := range canonicalLinks {
 		canonicalLinks[index].InboxProvenance = nil // Derived view, never source authority or replay identity.
 	}

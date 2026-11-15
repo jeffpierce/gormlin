@@ -45,7 +45,10 @@ func TestClassifyLegacyRowClassPutsCreatedByBeforeTheRegistry(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			class, ambiguity := ClassifyLegacyRowClass(LegacyRowFromEdge("db", testCase.edge))
+			class, ambiguity, err := ClassifyLegacyRowClass(LegacyRowFromEdge("db", testCase.edge))
+			if err != nil {
+				t.Fatal(err)
+			}
 			if ambiguity != nil {
 				t.Fatalf("classifier refused %+v: %s (%s)", testCase.edge, ambiguity.Reason, ambiguity.Detail)
 			}
@@ -80,7 +83,10 @@ func TestClassifyLegacyRowClassRefusesRatherThanGuessing(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			class, ambiguity := ClassifyLegacyRowClass(LegacyRowFromEdge("db", testCase.edge))
+			class, ambiguity, err := ClassifyLegacyRowClass(LegacyRowFromEdge("db", testCase.edge))
+			if err != nil {
+				t.Fatal(err)
+			}
 			if ambiguity == nil {
 				t.Fatalf("classifier guessed class %d for %+v instead of refusing", class, testCase.edge)
 			}
@@ -105,7 +111,10 @@ func TestClassifyLegacyRowClassRefusesRatherThanGuessing(t *testing.T) {
 func TestClassifyLegacyRowClassIgnoresStrengthEntirely(t *testing.T) {
 	edge := edgeClassTestEdge(1, 2, RelationSupersedes, "user", EdgeClassUnclassified)
 	edge.Strength = 7.5
-	class, ambiguity := ClassifyLegacyRowClass(LegacyRowFromEdge("db", edge))
+	class, ambiguity, err := ClassifyLegacyRowClass(LegacyRowFromEdge("db", edge))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if ambiguity != nil {
 		t.Fatalf("an out-of-range strength refused a class decision: %s", ambiguity.Reason)
 	}

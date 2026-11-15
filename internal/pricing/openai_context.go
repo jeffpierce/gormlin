@@ -17,6 +17,11 @@ var openAIShortBandTooltip = regexp.MustCompile(`≤\s*([0-9,]+)\s*([KM]?)\s+inp
 var openAILongBandTooltip = regexp.MustCompile(`>\s*([0-9,]+)\s*([KM]?)\s+input tokens`)
 
 func openAIContextBoundaries(doc *html.Node) (*int64, *int64, bool) {
+	short, long, ok, _ := openAIContextBoundaryEvidence(doc)
+	return short, long, ok
+}
+
+func openAIContextBoundaryEvidence(doc *html.Node) (*int64, *int64, bool, bool) {
 	var short, long *int64
 	seen, conflict := false, false
 	var walk func(*html.Node)
@@ -45,13 +50,13 @@ func openAIContextBoundaries(doc *html.Node) (*int64, *int64, bool) {
 	}
 	walk(doc)
 	if conflict || !seen || short == nil || long == nil || *short != *long {
-		return nil, nil, false
+		return nil, nil, false, conflict
 	}
 	if *short == int64(^uint64(0)>>1) {
-		return nil, nil, false
+		return nil, nil, false, true
 	}
 	boundary := *short + 1
-	return &boundary, &boundary, true
+	return &boundary, &boundary, true, false
 }
 
 func appendOpenAIContextIslandRows(doc *html.Node, page *parsedPage) error {
@@ -60,6 +65,7 @@ func appendOpenAIContextIslandRows(doc *html.Node, page *parsedPage) error {
 		return nil
 	}
 	replaced := map[string]bool{}
+	contextModels := map[string]bool{}
 	foundContextIsland := false
 	var walk func(*html.Node) error
 	walk = func(n *html.Node) error {
@@ -112,7 +118,7 @@ func appendOpenAIContextIslandRows(doc *html.Node, page *parsedPage) error {
 					}
 					if rowIndex == 0 && !replaced[model+"|"+rowTier] {
 						removeOpenAIRates(page, model, rowTier)
-						markUnjoinedContextRates(page, model, rowTier)
+						contextModels[model] = true
 						replaced[model+"|"+rowTier] = true
 					}
 					for column, category := range []string{"input", "cache_read", "cache_write", "output", "input", "cache_read", "cache_write", "output"} {
@@ -141,6 +147,9 @@ func appendOpenAIContextIslandRows(doc *html.Node, page *parsedPage) error {
 	}
 	if err := walk(doc); err != nil {
 		return err
+	}
+	for model := range contextModels {
+		markUnjoinedContextRates(page, model)
 	}
 	if !foundContextIsland {
 		return fmt.Errorf("openai_context_table_shape_changed")
@@ -231,10 +240,10 @@ func removeOpenAIRates(page *parsedPage, model, tier string) {
 	page.rates = kept
 }
 
-func markUnjoinedContextRates(page *parsedPage, model, selectedTier string) {
+func markUnjoinedContextRates(page *parsedPage, model string) {
 	for i := range page.rates {
 		item := &page.rates[i]
-		if item.identityKey == model && item.rate.VendorID == "openai" && item.rate.ServiceTier != selectedTier {
+		if item.identityKey == model && item.rate.VendorID == "openai" && item.rate.ContextBand == "" {
 			item.rate.ContextBand = "context_split_unresolved"
 			item.rate.ContextMinInclusive = nil
 			item.rate.ContextMaxExclusive = nil

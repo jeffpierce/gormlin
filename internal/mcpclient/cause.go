@@ -13,6 +13,9 @@ func safeCause(err error) string {
 	if err == nil {
 		return ""
 	}
+	if originRefused(err) {
+		return originRefusedCause
+	}
 	switch {
 	case errors.Is(err, context.Canceled):
 		return "cancelled"

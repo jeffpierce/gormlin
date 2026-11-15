@@ -114,6 +114,7 @@ func sortedGrants(byKey map[string]storedGrant) []storedGrant {
 // credState is the authority's whole state: the durable projection plus the
 // in-process generations. One mutex guards both.
 type credState struct {
+	staged   bool // isolated preparation copy; published only by the owning join
 	mu       sync.Mutex
 	settings *settingsfile.File
 	log      *slog.Logger
@@ -152,16 +153,17 @@ func (s *credState) mutate(persist bool, fn func(d *durable, gens map[string]map
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := s.d.clone()
-	if err := fn(&next, s.gens); err != nil {
+	gens := cloneGenerations(s.gens)
+	if err := fn(&next, gens); err != nil {
 		return err
 	}
-	if persist {
+	if persist && !s.staged {
 		if err := s.settings.Write(credentialsSection, next.wire()); err != nil {
 			s.log.Error("credential state write failed", "effect", "the credential change was not saved and is refused; the previous state stays in force", "cause", err.Error())
 			return storageFailure("settings_write")
 		}
 	}
-	s.d = next
+	s.d, s.gens = next, gens
 	return nil
 }
 

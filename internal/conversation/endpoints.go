@@ -41,14 +41,37 @@ func endpointState(_ context.Context, e seam.SurfaceEndpoint) (bool, error) {
 
 // CloseEndpoint closes the endpoint and every open attachment it owns.
 func (s *Store) CloseEndpoint(ctx context.Context, endpoint seam.SurfaceEndpoint) error {
-	closed, err := endpointState(ctx, endpoint)
+	ids, done, err := beginEndpointClose(ctx, endpoint)
 	if err != nil {
+		s.log.Warn("conversation.endpoint.close_wait_failed", "module", "conversation", "endpoint_id", endpoint.EndpointID,
+			"cause", err.Error(), "effect", "endpoint close outcome must be rechecked")
 		return err
 	}
-	if closed {
+	if done == nil {
 		return nil
 	}
+	release, err := acquireChoiceTransactions(ctx, ids)
+	if err != nil {
+		finishEndpointClose(endpoint, done, false)
+		s.log.Warn("conversation.endpoint.close_wait_failed", "module", "conversation", "endpoint_id", endpoint.EndpointID,
+			"cause", err.Error(), "effect", "endpoint remains open and closure can be retried")
+		return err
+	}
+	defer release()
+	if err := ctx.Err(); err != nil {
+		finishEndpointClose(endpoint, done, false)
+		s.log.Warn("conversation.endpoint.close_wait_failed", "module", "conversation", "endpoint_id", endpoint.EndpointID,
+			"cause", err.Error(), "effect", "endpoint remains open and closure can be retried")
+		return err
+	}
 	live.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		live.mu.Unlock()
+		finishEndpointClose(endpoint, done, false)
+		s.log.Warn("conversation.endpoint.close_wait_failed", "module", "conversation", "endpoint_id", endpoint.EndpointID,
+			"cause", err.Error(), "effect", "endpoint remains open and closure can be retried")
+		return err
+	}
 	if saved, ok := live.endpoints[endpoint.EndpointID]; ok {
 		saved.closed = true
 	}
@@ -60,6 +83,7 @@ func (s *Store) CloseEndpoint(ctx context.Context, endpoint seam.SurfaceEndpoint
 		}
 	}
 	live.mu.Unlock()
+	finishEndpointClose(endpoint, done, true)
 	s.log.Info("conversation: endpoint closed", "module", "conversation",
 		"endpoint_id", endpoint.EndpointID, "host_id", endpoint.HostID, "attachments_closed", attachments)
 	return nil

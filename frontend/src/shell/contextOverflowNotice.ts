@@ -1,5 +1,5 @@
 import type { ConversationFrame } from '../bridge/generated/conversation.gen';
-import { outcomeRow, type ShellMessage } from './transcriptModel';
+import { outcomeRow, palaceContextNoticeRow, type ShellMessage } from './transcriptModel';
 
 /** Context notices (compacted to fit, reply cut at the context window) are
  * durable conversation notices (conversationNotices.ts), which survive reload.
@@ -18,6 +18,7 @@ export function contextNoticeRow(frame: ConversationFrame): ShellMessage | null 
   const value = outer.payload === undefined ? outer : record(outer.payload);
   const message = typeof value.message === 'string' ? value.message.trim() : '';
   if (message === '' || message.length > 600) return null;
+  if (value.code === 'palace_whiff_incomplete') return palaceContextNoticeRow(message);
   return outcomeRow(value.code === 'context_window_reached' ? 'failed' : 'completed', message);
 }
 

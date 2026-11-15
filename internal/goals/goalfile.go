@@ -18,12 +18,14 @@ const KindGoal = "goal"
 // job file. Every list only grows, and a record's position in its list is its
 // stable place in history paging.
 type goalBody struct {
-	PrincipalID     seam.OpaqueID               `json:"principal_id"`
-	StandingAgentID seam.OpaqueID               `json:"standing_agent_id"`
-	Original        seam.ConversationCoordinate `json:"original_target"`
-	Spec            seam.GoalSpec               `json:"spec"`
-	State           seam.GoalState              `json:"state"`
-	Blocker         *seam.GoalBlocker           `json:"blocker,omitempty"`
+	PlanOrigin        *seam.GoalPlanOrigin        `json:"plan_origin,omitempty"`
+	PrincipalID       seam.OpaqueID               `json:"principal_id"`
+	StandingAgentID   seam.OpaqueID               `json:"standing_agent_id"`
+	Original          seam.ConversationCoordinate `json:"original_target"`
+	AcceptedWorkStart seam.OpaqueID               `json:"accepted_work_start,omitempty"`
+	Spec              seam.GoalSpec               `json:"spec"`
+	State             seam.GoalState              `json:"state"`
+	Blocker           *seam.GoalBlocker           `json:"blocker,omitempty"`
 
 	Specs         []specRecord                       `json:"specs"`
 	Receipts      []seam.GoalReceipt                 `json:"receipts"`
@@ -39,6 +41,8 @@ type goalBody struct {
 	Repairs       []seam.GoalUsageAttributionRepair  `json:"repairs,omitempty"`
 	// Acceptances are the operator's efficiency acceptance events for this goal.
 	Acceptances []seam.GoalEfficiencyAcceptanceEvent `json:"efficiency_acceptances,omitempty"`
+	// AcceptanceCommands preserves exact command payload identities for replay.
+	AcceptanceCommands map[seam.OpaqueID]string `json:"efficiency_acceptance_commands,omitempty"`
 	// Assessments are the efficiency assessments computed for this goal, kept
 	// as produced so a later history read returns the same id, time and numbers.
 	Assessments []seam.GoalEfficiencyAssessment `json:"efficiency_assessments,omitempty"`
@@ -91,6 +95,15 @@ type childRecord struct {
 	// TagOperationID is the tool call operation that added a running command
 	// job to the goal by a tag; such a link has no parent operation.
 	TagOperationID seam.OpaqueID `json:"tag_operation_id,omitempty"`
+	// JobWake is recorded atomically with a command child's terminal outcome.
+	// Its absence on an older row means the continuation decision is unknown.
+	JobWake *childJobWakeRecord `json:"job_wake,omitempty"`
+}
+
+type childJobWakeRecord struct {
+	GoalRevision uint64 `json:"goal_revision"`
+	State        string `json:"state"`
+	Reason       string `json:"reason,omitempty"`
 }
 
 // goal is one loaded goal file.

@@ -112,8 +112,8 @@ export function WorkerRoster({ client, enabled, onOpenConversation, parentConver
   const activeCount = model.rows.filter((row) => ['admitted', 'queued', 'running', 'operator_wait', 'cancelling'].includes(row.state)).length;
   const title = parentConversationId ? 'Child agents' : 'Spawned workers';
   const waitingCount = model.rows.filter((row) => workerRosterWaitText(row.provider_wait, routeName)).length;
-  const countLabel = model.loaded ? `${activeCount} active shown${waitingCount ? ` · ${waitingCount} waiting on provider` : ''}` : model.error ? 'Status unavailable' : 'Checking…';
-  const rosterLabel = model.loaded ? `${title}, ${activeCount} active among ${model.rows.length} shown` : `${title}, ${countLabel}`;
+  const countLabel = model.error ? 'Status unavailable' : model.loaded ? `${activeCount} active shown${waitingCount ? ` · ${waitingCount} waiting on provider` : ''}` : 'Checking…';
+  const rosterLabel = model.error ? `${title}, status unavailable` : model.loaded ? `${title}, ${activeCount} active among ${model.rows.length} shown` : `${title}, ${countLabel}`;
   const canStop = (row: WorkerRosterRow) => row.state === 'admitted' || Boolean(!row.finished_at && row.operation_id && ['unavailable','queued','running','operator_wait','cancelling'].includes(row.state));
   const saveRename = async () => {
     if (!edit || !onRename) return;
@@ -138,7 +138,7 @@ export function WorkerRoster({ client, enabled, onOpenConversation, parentConver
     </details>
     {open && createPortal(<section ref={contentRef} id="spawned-workers-panel" data-browser-overlay="worker-roster-panel" data-browser-overlay-rect="worker-roster" className="workerRoster__content" aria-labelledby="spawned-workers-heading" tabIndex={-1} onKeyDown={keepTabOrder}>
       <div className="workerRoster__heading"><h2 id="spawned-workers-heading">{title}</h2><button type="button" onClick={() => void model.refresh()}>Refresh</button></div>
-      {model.error && <p role="status">{model.error}</p>}
+      {model.error && <div><p role="status">{model.error}</p><button type="button" onClick={model.dismissError}>Dismiss status</button></div>}
       {renameError && <p role="alert"><CodedMessage text={renameError} /></p>}
       {!model.loaded && !model.error && <p>Checking spawned workers…</p>}
       {model.loaded && model.rows.length === 0 && !model.error && <p>{parentConversationId ? 'No child agents have been retained for this conversation.' : 'No spawned workers have been retained.'}</p>}

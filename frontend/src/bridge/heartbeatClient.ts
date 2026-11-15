@@ -31,14 +31,15 @@ export function heartbeatRequests(request: Request) {
     },
     async heartbeatList(): Promise<readonly HeartbeatSchedule[]> {
       const result: HeartbeatSchedule[] = []; let cursor = '';
-      for (let i = 0; i < 2; i++) {
+      const seen = new Set<string>();
+      while (true) {
         const page = need((await call('query', 'list', { cursor, limit: 100 })).schedule_page, 'schedule page');
         result.push(...page.schedules);
         if (!page.has_more) return result;
-        if (!page.next_cursor || page.next_cursor === cursor) throw new Error('The host heartbeat list did not advance its cursor.');
+        if (!page.next_cursor || seen.has(page.next_cursor)) throw new Error('The host heartbeat list did not advance its cursor.');
+        seen.add(page.next_cursor);
         cursor = page.next_cursor;
       }
-      throw new Error('The host heartbeat list has more schedules than one view reads.');
     },
     async heartbeatOccurrences(schedule_id: string): Promise<{ occurrences: readonly HeartbeatOccurrence[]; hasMore: boolean }> {
       const page = need((await call('query', 'occurrences', { schedule_id, limit: 20 })).occurrence_page, 'occurrence page');

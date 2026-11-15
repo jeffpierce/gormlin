@@ -85,7 +85,7 @@ func (s *Store) MutateGraph(ctx context.Context, in seam.PalaceGraphMutation) (s
 	}
 	s.engines[in.Database] = candidate
 	if err := s.saveSnapshotLocked(in.Database); err != nil {
-		s.engines[in.Database] = engine
+		delete(s.engines, in.Database)
 		s.graphMutationDiagnostic(in, nextRevision, added, removed, "failed", err.Error())
 		return seam.PalaceGraphReceipt{}, graphError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst, "The graph change could not be persisted.", "snapshot_save_failed")
 	}

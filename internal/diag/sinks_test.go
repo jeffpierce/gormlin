@@ -160,8 +160,8 @@ func TestFileSinkOverflowDropsWithoutBlocking(t *testing.T) {
 	t.Logf("overflow: dropped=%d queue_capacity=%d producer_elapsed=%s", got, DefaultFileSinkQueueCapacity, time.Since(start))
 
 	close(release)
-	if err := sink.Close(); err != nil {
-		t.Fatal(err)
+	if err := sink.Close(); err == nil || !strings.Contains(err.Error(), "queue rejected") {
+		t.Fatalf("Close must retain overflow evidence, got %v", err)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {

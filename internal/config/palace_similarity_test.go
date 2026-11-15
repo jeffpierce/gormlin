@@ -87,20 +87,16 @@ func TestPalaceSimilarityPatchSwapsTheWholePolicy(t *testing.T) {
 	}
 }
 
-// A revision written before this field existed decodes as the ZERO policy, whose zero
-// threshold admits every pair and whose zero top-K retains none of them. validateSnapshot
-// upgrades it to the ruled default while reading, exactly as it does BrowserHomepage. An
-// EXPLICIT non-default policy must survive the same read untouched.
-func TestValidateSnapshotUpgradesAZeroSimilarityPolicyAndKeepsAnExplicitOne(t *testing.T) {
+// Zero is an explicit retain-nothing selection, not the absent legacy field.
+func TestValidateSnapshotKeepsZeroAndNonzeroSimilarityPolicies(t *testing.T) {
 	stale := Defaults()
 	stale.PalaceSimilarity = seam.PalaceSimilarityPolicy{}
 	upgraded, err := validateSnapshot(stale)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if upgraded.PalaceSimilarity != DefaultPalaceSimilarity() {
-		t.Fatalf("a pre-field revision read back as %+v, want the ruled default %+v",
-			upgraded.PalaceSimilarity, DefaultPalaceSimilarity())
+	if upgraded.PalaceSimilarity != stale.PalaceSimilarity {
+		t.Fatalf("an explicit zero policy was overwritten: %+v", upgraded.PalaceSimilarity)
 	}
 
 	explicit := Defaults()

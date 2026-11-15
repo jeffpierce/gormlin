@@ -11,91 +11,68 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-
-function Write-AtomicJson([string]$Path, $Value) {
-    $tmp = "$Path.$([Guid]::NewGuid().ToString('N')).tmp"
-    $backup = "$Path.$([Guid]::NewGuid().ToString('N')).bak"
-    try {
-        [IO.File]::WriteAllText($tmp, ($Value | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
-        if (Test-Path -LiteralPath $Path -PathType Leaf) { [IO.File]::Replace($tmp, $Path, $backup) }
-        else { [IO.File]::Move($tmp, $Path) }
-    } finally {
-        if (Test-Path -LiteralPath $tmp -PathType Leaf) { Remove-Item -LiteralPath $tmp -Force }
-        if (Test-Path -LiteralPath $backup -PathType Leaf) { Remove-Item -LiteralPath $backup -Force }
+foreach ($helper in @('windows-runtime-paths.ps1', 'windows-runtime-payload.ps1', 'windows-runtime-selection.ps1')) {
+    . (Join-Path $PSScriptRoot $helper)
+}
+$script:Root = Resolve-RuntimeRoot $RuntimeRoot
+if (-not $Rollback) {
+    if (-not $Version -or -not $BuildVersion -or $Sha256 -notmatch '^[a-fA-F0-9]{64}$') {
+        throw 'Install requires Version, BuildVersion, ArtifactUrl and a 64-digit SHA256.'
     }
+    Resolve-VersionPath $Version | Out-Null
+    $uri = [Uri]$ArtifactUrl
+    if (-not $uri.IsAbsoluteUri -or $uri.Scheme -ne 'https' -or $uri.UserInfo) { throw 'Artifacts must use absolute HTTPS URLs without credentials.' }
 }
-
-function Read-Json([string]$Path) {
-    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
-    return (Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json)
-}
-
-function Resolve-VersionPath([string]$Name) {
-    if ($Name -notmatch '^[0-9A-Za-z][0-9A-Za-z.+_-]{0,127}$') { throw "Invalid release version in pointer: $Name" }
-    return Join-Path (Join-Path $script:Root 'versions') $Name
-}
-
-function Set-Pointer([string]$Path, $Pointer) {
-    Write-AtomicJson $Path $Pointer
-}
-
-if (-not [IO.Path]::IsPathRooted($RuntimeRoot)) { throw 'RuntimeRoot must be an explicit absolute path.' }
-$script:Root = [IO.Path]::GetFullPath($RuntimeRoot)
-New-Item -ItemType Directory -Path $script:Root -Force | Out-Null
-New-Item -ItemType Directory -Path (Join-Path $script:Root 'versions') -Force | Out-Null
-
-$currentPath = Join-Path $script:Root 'current.json'
-if ($Rollback) {
-    $previous = Read-Json (Join-Path $script:Root 'previous.json')
-    if (-not $previous -or -not $previous.version) { throw 'No previous runtime is available for rollback.' }
-    $previousPath = Resolve-VersionPath $previous.version
-    if (-not (Test-Path -LiteralPath (Join-Path $previousPath 'gormlin.exe') -PathType Leaf)) { throw "Previous runtime is incomplete: $($previous.version)" }
-    $current = Read-Json $currentPath
-    if ($current) { Set-Pointer (Join-Path $script:Root 'previous.json') $current }
-    Set-Pointer $currentPath $previous
-    Write-Output "rollback=current:$($previous.version)"
-    exit 0
-}
-
-if (-not $Version -or -not $BuildVersion -or -not $ArtifactUrl -or $Sha256 -notmatch '^[0-9a-fA-F]{64}$') {
-    throw 'Install requires Version, BuildVersion, ArtifactUrl and a 64-digit SHA256.'
-}
-if ($Version -notmatch '^[0-9A-Za-z][0-9A-Za-z.+_-]{0,127}$') { throw 'Version contains unsupported characters.' }
-$uri = [Uri]$ArtifactUrl
-if ($uri.Scheme -ne 'https') { throw 'Artifacts must use HTTPS.' }
-
-$old = Read-Json $currentPath
-$stage = Join-Path $script:Root ('.stage-' + [Guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $stage | Out-Null
+$owner = Open-RuntimeLock
+$stage = $null
 try {
+    $versions = Join-Path $script:Root 'versions'
+    Assert-PlainPath $versions
+    [IO.Directory]::CreateDirectory($versions) | Out-Null
+    $old = Read-RuntimeSelection
+    if ($Rollback) { Invoke-RuntimeRollback $old $Version; return }
+    $candidate = Join-Path $script:Root ('.stage-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $candidate -ErrorAction Stop | Out-Null
+    $stage = $candidate
     $archive = Join-Path $stage 'artifact.zip'
+    Write-Output "stage=download version=$Version"
     Invoke-WebRequest -Uri $uri -OutFile $archive -UseBasicParsing
     $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
     if ($actual -ine $Sha256) { throw "Artifact SHA256 mismatch: expected=$Sha256 actual=$actual" }
-    $zip = [IO.Compression.ZipFile]::OpenRead($archive)
-    try {
-        foreach ($entry in $zip.Entries) {
-            if ($entry.FullName -match '(^/|^[A-Za-z]:|(^|/)\.\.(?:/|$))' -or $entry.FullName.Contains('\')) { throw "Unsafe ZIP entry: $($entry.FullName)" }
-            if (($entry.ExternalAttributes -shr 16 -band 0xF000) -eq 0xA000) { throw "ZIP contains a symbolic link: $($entry.FullName)" }
-        }
-    } finally { $zip.Dispose() }
     $payload = Join-Path $stage 'payload'
-    [IO.Compression.ZipFile]::ExtractToDirectory($archive, $payload)
-    $exe = Join-Path $payload 'gormlin.exe'
-    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Artifact is missing gormlin.exe.' }
-    foreach ($required in @('cef/libcef.dll','cef/chrome_elf.dll','cef/icudtl.dat')) {
-        if (-not (Test-Path -LiteralPath (Join-Path $payload ($required -replace '/', '\')) -PathType Leaf)) { throw "Artifact is missing required CEF runtime file: $required" }
-    }
-    # gormlin.exe is a windowed program: PowerShell waits for it and captures
-    # its output only when the output feeds a pipeline, so it is piped here.
-    $reported = ((& $exe '--version' | Write-Output) -join ' ').Trim()
-    if ($LASTEXITCODE -ne 0 -or $reported -notmatch ('\b' + [Regex]::Escape($BuildVersion) + '\s*$')) { throw "Executable version mismatch: expected=$BuildVersion actual=$reported" }
+    Expand-RuntimeArchive $archive $payload
+    $identity = Assert-RuntimePayload $payload $BuildVersion
     $final = Resolve-VersionPath $Version
-    if (Test-Path -LiteralPath $final) { throw "Version directory already exists: $final" }
-    Move-Item -LiteralPath $payload -Destination $final
-    if ($old) { Set-Pointer (Join-Path $script:Root 'previous.json') $old }
-    Set-Pointer $currentPath ([ordered]@{ schema = 1; version = $Version; buildVersion = $BuildVersion })
+    if (Test-Path -LiteralPath $final) {
+        $existing = Assert-RuntimePayload $final $BuildVersion $identity.payloadSha256
+        if ($existing.payloadSha256 -cne $identity.payloadSha256) { throw "Existing version contains different content; preserved without replacement: $Version" }
+        Write-Output "stage=reused-verified version=$Version payload=$($identity.payloadSha256)"
+    } else {
+        # Directory.Move refuses replacement, unlike Move-Item's directory nesting.
+        [IO.Directory]::Move($payload, $final)
+        Write-Output "stage=published version=$Version payload=$($identity.payloadSha256)"
+    }
+    $target = [ordered]@{ version = $Version; buildVersion = $BuildVersion; executable = 'gormlin.exe';
+        artifactSha256 = $Sha256.ToLowerInvariant(); payloadSha256 = $identity.payloadSha256;
+        executableSha256 = $identity.executableSha256 }
+    $previous = $null
+    $previousState = $old.previousState
+    if ($old.target) {
+        if ($old.target.version -ieq $Version) {
+            if ($old.target.version -cne $Version -or $old.target.buildVersion -cne $BuildVersion -or
+                $old.target.payloadSha256 -cne $target.payloadSha256 -or
+                ($old.target.artifactSha256 -and $old.target.artifactSha256 -ine $Sha256)) { throw 'Selected version identity conflicts with requested release; preserved.' }
+            $previous = $old.previous
+            $previousState = $old.previousState
+        } else { $previous = $old.target; $previousState = 'available' }
+    }
+    Publish-RuntimeSelection (New-RuntimeSelection $target $previous $previousState 'install')
     Write-Output "installed=$Version build=$BuildVersion root=$script:Root"
 } finally {
-    if (Test-Path -LiteralPath $stage -PathType Container) { Remove-Item -LiteralPath $stage -Recurse -Force }
+    try {
+        if ($stage) {
+            try { Remove-OwnedStage $stage }
+            catch { Write-Warning "Owned stage retained; cleanup could not be qualified: $stage. $($_.Exception.Message)" }
+        }
+    } finally { $owner.Dispose() }
 }

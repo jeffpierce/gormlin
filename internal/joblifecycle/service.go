@@ -6,9 +6,11 @@
 package joblifecycle
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -17,16 +19,28 @@ import (
 // Syncer is a kind owner's in-process copy of its jobs.
 type Syncer interface {
 	// JobDropped forgets a job that left the active view (archived or deleted).
-	JobDropped(id string)
+	JobDropped(id string, deleted bool) error
 	// JobRestored picks an unarchived job back up.
 	JobRestored(job jobfiles.Job) error
+}
+
+// DeletedSnapshotObserver invalidates owner views using the retained envelope
+// after file removal, including for jobs that were already archived.
+type DeletedSnapshotObserver interface {
+	JobDeleted(jobfiles.Job)
+}
+
+// ArchivedDeliveryReviewer projects kind-owned delivery evidence from the
+// retained envelope without changing it or holding a job placement lock.
+type ArchivedDeliveryReviewer interface {
+	ArchivedJobDeliveryReview(context.Context, jobfiles.Job) (string, error)
 }
 
 // Uncached is the Syncer of a kind that keeps no in-process copy and reads the
 // jobs home each time (goals).
 type Uncached struct{}
 
-func (Uncached) JobDropped(string)              {}
+func (Uncached) JobDropped(string, bool) error  { return nil }
 func (Uncached) JobRestored(jobfiles.Job) error { return nil }
 
 // ArchivedJob is one row of the Archived view; the wire shape lives in seam.
@@ -37,15 +51,82 @@ type Service struct {
 	jobs *jobfiles.Store
 	log  *slog.Logger
 
-	mu      sync.Mutex
-	syncers map[string]Syncer
+	mu                      sync.Mutex
+	syncers                 map[string]Syncer
+	deleteGuards            map[string][]DeleteGuard
+	deleteFences            map[string]DeleteFence
+	pendingDeletes          map[string]jobfiles.Job // Retry owner reconciliation after the final envelope removal.
+	pendingPlacementNotices map[string]*lifecycleNotification
+	pendingDeleteNotices    map[string]*lifecycleNotification
+	archivePrincipals       map[string]func(jobfiles.Job) (seam.OpaqueID, error)
+	archiveCursorKey        []byte
+	archiveOwnerRevision    uint64
+	ownedKinds              map[string]*KindRegistration
 }
 
 func New(jobs *jobfiles.Store, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{jobs: jobs, log: log, syncers: map[string]Syncer{}}
+	return &Service{jobs: jobs, log: log, syncers: map[string]Syncer{}, deleteGuards: map[string][]DeleteGuard{}, deleteFences: map[string]DeleteFence{}, pendingDeletes: map[string]jobfiles.Job{}, pendingPlacementNotices: map[string]*lifecycleNotification{}, pendingDeleteNotices: map[string]*lifecycleNotification{}, archivePrincipals: map[string]func(jobfiles.Job) (seam.OpaqueID, error){}, archiveCursorKey: []byte(seam.NewOpaqueID())}
+}
+
+// RegisterArchivePrincipal binds each kind's retained owner qualification.
+func (s *Service) RegisterArchivePrincipal(kind string, read func(jobfiles.Job) (seam.OpaqueID, error)) error {
+	if kind == "" || read == nil {
+		return fmt.Errorf("archive principal requires a kind and owner")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, exists := s.archivePrincipals[kind]; exists {
+		return fmt.Errorf("archive principal already registered")
+	}
+	if s.ownedKinds[kind] != nil {
+		return fmt.Errorf("archive principal belongs to an owned registration")
+	}
+	s.archivePrincipals[kind] = read
+	s.archiveOwnerRevision++
+	return nil
+}
+
+// JobFiles returns the exact jobs authority this service commits through.
+func (s *Service) JobFiles() *jobfiles.Store { return s.jobs }
+
+// DeleteGuard proves that deleting one exact retained envelope will not remove
+// an owed result. Verification runs without the jobfiles placement lock.
+type DeleteGuard func(context.Context, jobfiles.Job) error
+
+// DeleteFence performs the kind's local evidence recheck while acquiring any
+// owner lease needed to keep that evidence stable until final file removal.
+// It returns a release called before owner reconciliation or notifications.
+type DeleteFence func(context.Context, jobfiles.Job) (release func(), err error)
+
+// SetDeleteFence composes or replaces one kind's evidence owner.
+func (s *Service) SetDeleteFence(kind string, fence DeleteFence) error {
+	if kind == "" || fence == nil {
+		return fmt.Errorf("job deletion fence requires a kind and owner")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ownedKinds[kind] != nil {
+		return fmt.Errorf("job deletion fence belongs to an owned registration")
+	}
+	s.deleteFences[kind] = fence
+	return nil
+}
+
+// RegisterDeleteGuard adds a kind owner's evidence to the deletion path.
+func (s *Service) RegisterDeleteGuard(kind string, guard DeleteGuard) error {
+	if kind == "" || guard == nil {
+		return fmt.Errorf("job deletion verification requires a kind and owner")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ownedKinds[kind] != nil {
+		return fmt.Errorf("job deletion guard belongs to an owned registration")
+	}
+	s.deleteGuards[kind] = append(s.deleteGuards[kind], guard)
+	return nil
 }
 
 // Register binds the owner of a job kind. A kind registers once.
@@ -56,6 +137,7 @@ func (s *Service) Register(kind string, sy Syncer) error {
 		return fmt.Errorf("joblifecycle: kind %q already has an owner", kind)
 	}
 	s.syncers[kind] = sy
+	s.archiveOwnerRevision++
 	return nil
 }
 
@@ -69,91 +151,17 @@ func (s *Service) syncer(job jobfiles.Job) (Syncer, error) {
 
 // find returns the job and whether it is in the archive.
 func (s *Service) find(id string) (jobfiles.Job, bool, error) {
-	job, err := s.jobs.Read(id)
-	if err == nil {
-		return job, false, nil
-	}
-	if !jobfiles.IsMissing(err) {
-		return jobfiles.Job{}, false, err
-	}
-	archived, lerr := s.jobs.ListArchived("")
-	if lerr != nil {
-		return jobfiles.Job{}, false, lerr
-	}
-	for _, a := range archived {
-		if a.ID == id {
-			return a, true, nil
-		}
-	}
-	return jobfiles.Job{}, false, fmt.Errorf("job %s does not exist", id)
+	return s.jobs.ReadRetained(id)
 }
 
 // Archive moves an active job out of the active view.
 func (s *Service) Archive(id, by string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	job, archived, err := s.find(id)
-	if err != nil {
-		return s.fail("archive", id, by, err)
-	}
-	if archived {
-		return s.fail("archive", id, by, fmt.Errorf("job %s is already archived", id))
-	}
-	sy, err := s.syncer(job)
-	if err != nil {
-		return s.fail("archive", id, by, err)
-	}
-	if err := s.jobs.Archive(id); err != nil {
-		return s.fail("archive", id, by, err)
-	}
-	sy.JobDropped(id)
-	s.done("archive", job, by)
-	return nil
+	return s.place(id, by, true)
 }
 
 // Unarchive returns an archived job to the active view.
 func (s *Service) Unarchive(id, by string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	job, archived, err := s.find(id)
-	if err != nil {
-		return s.fail("unarchive", id, by, err)
-	}
-	if !archived {
-		return s.fail("unarchive", id, by, fmt.Errorf("job %s is not archived", id))
-	}
-	sy, err := s.syncer(job)
-	if err != nil {
-		return s.fail("unarchive", id, by, err)
-	}
-	if err := s.jobs.Unarchive(id); err != nil {
-		return s.fail("unarchive", id, by, err)
-	}
-	if err := sy.JobRestored(job); err != nil {
-		return s.fail("unarchive", id, by, fmt.Errorf("job %s is back in the active folder but its %s owner could not load it: %w", id, job.Kind, err))
-	}
-	s.done("unarchive", job, by)
-	return nil
-}
-
-// Delete removes a job and its log, active or archived.
-func (s *Service) Delete(id, by string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	job, _, err := s.find(id)
-	if err != nil {
-		return s.fail("delete", id, by, err)
-	}
-	sy, err := s.syncer(job)
-	if err != nil {
-		return s.fail("delete", id, by, err)
-	}
-	if err := s.jobs.Delete(id, by); err != nil {
-		return s.fail("delete", id, by, err)
-	}
-	sy.JobDropped(id)
-	s.done("delete", job, by)
-	return nil
+	return s.place(id, by, false)
 }
 
 // MaxArchivedShown bounds one Archived view read; Total says how many exist.
@@ -169,13 +177,48 @@ func (s *Service) ListArchived() (ArchivedPage, error) {
 	if err != nil {
 		return ArchivedPage{}, err
 	}
+	s.mu.Lock()
+	owners := make(map[string]Syncer, len(s.syncers))
+	releaseOwners := s.holdSnapshotKindsLocked()
+	defer releaseOwners()
+	for kind, owner := range s.syncers {
+		if r := s.ownedKinds[kind]; r != nil && (r.closing || r.closingIntent.Load()) {
+			continue
+		}
+		owners[kind] = owner
+	}
+	s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
 	out := make([]ArchivedJob, 0, min(len(jobs), MaxArchivedShown))
 	for i := len(jobs) - 1; i >= 0 && len(out) < MaxArchivedShown; i-- {
 		j := jobs[i]
-		out = append(out, ArchivedJob{ID: j.ID, Kind: j.Kind, Title: j.Title, State: j.State, Cause: j.Cause,
-			CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt, OwnerConversationID: j.Owner.ConversationID})
+		row := ArchivedJob{ID: j.ID, Kind: j.Kind, Title: j.Title, State: j.State, Cause: j.Cause,
+			CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt, OwnerConversationID: j.Owner.ConversationID}
+		if reviewer, ok := owners[j.Kind].(ArchivedDeliveryReviewer); ok {
+			review, reviewErr := reviewer.ArchivedJobDeliveryReview(ctx, j)
+			if reviewErr != nil {
+				review = "Result delivery could not be verified. Inspect the parent conversation before sending it again."
+				if j.Kind == "child" {
+					row.OwnerConversationID = ""
+				}
+			}
+			row.DeliveryReview = review
+		} else if j.Kind == "child" {
+			row.DeliveryReview = "Child result delivery could not be verified. Inspect the parent conversation before sending it again."
+			row.OwnerConversationID = ""
+		}
+		out = append(out, row)
 	}
-	return ArchivedPage{Jobs: out, Total: len(jobs)}, nil
+	orphans, total, err := s.jobs.ListOrphanSidecars(MaxArchivedShown)
+	if err != nil {
+		return ArchivedPage{}, err
+	}
+	retained := make([]seam.OrphanJobSidecars, 0, len(orphans))
+	for _, orphan := range orphans {
+		retained = append(retained, seam.OrphanJobSidecars{ID: orphan.ID, Paths: orphan.Paths})
+	}
+	return ArchivedPage{Jobs: out, Total: len(jobs), OrphanSidecars: retained, OrphanTotal: total}, nil
 }
 
 func (s *Service) done(action string, job jobfiles.Job, by string) {
@@ -186,4 +229,20 @@ func (s *Service) fail(action, id, by string, err error) error {
 	// The refusal is returned to the caller, who shows it; it is not a host fault, so it does not count as a warning.
 	s.log.Info("job lifecycle action refused", "module", "jobs", "receipt", true, "action", action, "job_id", id, "by", by, "cause", err.Error())
 	return err
+}
+
+// Placement errors may still have moved files. Reconcile the actual envelope,
+// outside jobfiles' lock, and preserve both the filesystem and owner failures.
+func (s *Service) reconcilePlacement(id string, sy Syncer) (func(), error) {
+	job, archived, err := s.find(id)
+	if err != nil {
+		return nil, err
+	}
+	if archived {
+		if drop, ok := sy.(deferredDropSyncer); ok {
+			return drop.JobDroppedDeferred(id, false)
+		}
+		return nil, sy.JobDropped(id, false)
+	}
+	return restoreJob(sy, job)
 }

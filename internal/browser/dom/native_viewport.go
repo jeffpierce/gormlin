@@ -25,9 +25,10 @@ type ViewportGeometry struct {
 // TargetScrollerRead is the nearest scrollable ancestor of the element under
 // the native wheel target. Kind is "nested" or "document"; offsets are CSS px.
 type TargetScrollerRead struct {
-	Kind    string  `json:"kind"`
-	ScrollX float64 `json:"scroll_x"`
-	ScrollY float64 `json:"scroll_y"`
+	Kind     string  `json:"kind"`
+	Identity string  `json:"identity,omitempty"`
+	ScrollX  float64 `json:"scroll_x"`
+	ScrollY  float64 `json:"scroll_y"`
 }
 
 func (s *TargetScrollerRead) valid() bool {
@@ -111,7 +112,12 @@ for(var el=hit;el&&el!==root;el=el.parentElement){
     var permits=function(value){return value==="auto"||value==="scroll"||value==="overlay";};
     var canX=permits(ox)&&el.scrollWidth>el.clientWidth;
     var canY=permits(oy)&&el.scrollHeight>el.clientHeight;
-    if(canX||canY)return {kind:"nested",scroll_x:Number(el.scrollLeft),scroll_y:Number(el.scrollTop)};
+    if(canX||canY){
+      var key=Symbol.for("gormlin.viewport.scroller-identities"),ids=window[key];
+      if(!ids){ids={nodes:new WeakMap(),next:0};Object.defineProperty(window,key,{value:ids});}
+      var id=ids.nodes.get(el);if(!id){id=String(++ids.next);ids.nodes.set(el,id);}
+      return {kind:"nested",identity:id,scroll_x:Number(el.scrollLeft),scroll_y:Number(el.scrollTop)};
+    }
   }catch(_){}
 }
 return {kind:"document",scroll_x:Number(scrollX),scroll_y:Number(scrollY)};

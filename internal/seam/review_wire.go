@@ -72,6 +72,7 @@ const (
 	ReviewRecoveryUnresolved            ReviewRecoveryState = "unresolved"
 	ReviewRecoveryNotApplied            ReviewRecoveryState = "not_applied"
 	ReviewRecoveryLanded                ReviewRecoveryState = "landed"
+	ReviewRecoveryMergeAvailable        ReviewRecoveryState = "merge_available"
 	ReviewRecoveryPartiallyLanded       ReviewRecoveryState = "partially_landed"
 	ReviewRecoveryIndexRepairAvailable  ReviewRecoveryState = "index_repair_available"
 	ReviewRecoveryReverted              ReviewRecoveryState = "reverted"

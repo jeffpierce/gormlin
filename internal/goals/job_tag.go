@@ -21,6 +21,11 @@ func (s *Store) TagGoalChildJob(ctx context.Context, goalID seam.OpaqueID, job s
 	if goalID == "" || job.JobID == "" || job.JobAttemptID == "" || operation == "" {
 		return 0, false, fmt.Errorf("goals: exact goal, command job and tagging operation required")
 	}
+	finish, err := s.beginCommandJobLink(ctx, job)
+	if err != nil {
+		return 0, false, err
+	}
+	defer finish()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	goals, err := s.all()

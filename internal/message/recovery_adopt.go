@@ -45,7 +45,7 @@ func (a *Authority) AdoptRecovery(ctx context.Context, request seam.RecoveryAdop
 		reply.Error = recoveryFailure("adoption_preview_stale", "The preview does not belong to this attempt and saved head; preview again.")
 		return reply, nil
 	}
-	recovered := reader.ReadCompleted(ctx, attempt, handle)
+	recovered := a.readCompletedRecovery(ctx, reader, attempt, handle)
 	view, failure, err := a.classifyAdoption(ctx, c, attempt, handle, recovered)
 	reply.Attempt = view
 	if err != nil {

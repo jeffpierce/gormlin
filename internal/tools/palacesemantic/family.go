@@ -34,7 +34,7 @@ func (e *Error) Error() string {
 func (e *Error) Unwrap() error { return e.Cause }
 
 func Definition() tools.ToolDefinition {
-	return tools.ToolDefinition{Name: FamilyName, Description: "Embed one saved Palace memory or search compatible semantic vectors in one database; standing-agent calls may omit it to use the captured personal Palace database. Embedding never changes memory text and search returns bounded summaries, scores, cohort coverage, model profile, and observation time; no content or vectors are exported.", InputSchema: []byte(schema)}
+	return tools.ToolDefinition{Name: FamilyName, Description: "Embed one saved Palace memory or search compatible semantic vectors in one database; an omitted database uses the captured personal Palace database, then the configured global default. Embedding never changes memory text and search returns bounded summaries, scores, cohort coverage, model profile, and observation time; no content or vectors are exported.", InputSchema: []byte(schema)}
 }
 
 func Register(registry *tools.Registry, service seam.PalaceSemanticService) {
@@ -51,7 +51,7 @@ func Handler(service seam.PalaceSemanticService) tools.RichHandler {
 		}
 		p.Database = tools.ResolvePalaceDatabase(ctx, p.Database)
 		if p.Database == "" {
-			return tools.ToolResult{}, invalid("database is required outside a standing-agent call")
+			return tools.ToolResult{}, invalid("database is required when neither a captured personal database nor a configured global default is available")
 		}
 		if err := authorize(ctx, p); err != nil {
 			return tools.ToolResult{}, err

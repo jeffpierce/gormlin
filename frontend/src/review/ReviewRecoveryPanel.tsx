@@ -18,7 +18,7 @@ const ACTION_LABEL: Record<RecoveryAction, string> = {
 const resultLabel = (state: string) => ({
   pending: 'pending', running: 'running', ref_pending: 'waiting for ref', completed: 'landed',
   failed: 'failed', interrupted: 'interrupted', not_applied: 'not applied', landed: 'landed',
-  index_repair_available: 'index repair available', unresolved: 'unresolved', reverted: 'reverted',
+  merge_available: 'approved merge ready to resume', index_repair_available: 'index repair available', unresolved: 'unresolved', reverted: 'reverted',
   revert_repair_available: 'revert repair available',
 }[state] ?? state);
 const resultState = (state: string): 'completed' | 'failed' | 'running' | 'holding' | 'interrupted' => state === 'landed' || state === 'completed' || state === 'reverted'
@@ -92,6 +92,7 @@ export function ReviewRecoveryPanel({ client, proposal, runId, journal, onRefres
       <button disabled={controlsDisabled} onClick={() => void inspect()}>Inspect current state</button>
     </div>
     {observation && <>
+      {observation.state === 'merge_available' && <button disabled={controlsDisabled} onClick={() => void act('reconcile')}>Resume approved merge onto base branch</button>}
       {observation.state === 'index_repair_available' && <button disabled={controlsDisabled} onClick={() => void act('repair_index')}>Synchronize approved index entries</button>}
       {observation.state === 'revert_repair_available' && <button disabled={controlsDisabled} onClick={() => void act('repair_revert')}>Complete retained inverse in index and files</button>}
       {['landed', 'not_applied', 'reverted', 'partially_landed', 'partially_reverted'].includes(observation.state) && <button disabled={controlsDisabled} onClick={() => void act(reconcileAction)}>{observation.state.startsWith('partially_') ? 'Record repository outcomes' : reverting ? (observation.state === 'reverted' ? 'Record verified revert' : 'Return to landed change') : (observation.state === 'landed' ? 'Record verified landing' : 'Return to proposal')}</button>}

@@ -55,7 +55,7 @@ func (h *Host) deliverOne() {
 		finished.NextAttemptAt = time.Now().UTC().Add(delay)
 	}
 	if err = h.sink.RecordDiscordDelivery(ctx, h.endpoint, finished); err != nil {
-		h.log.Error("discord delivery result could not be saved", "module", "discord", "effect", "the outcome is unrecorded and the delivery may be sent again", "delivery_id", delivery.DeliveryID,
+		h.log.Error("discord delivery result could not be confirmed", "module", "discord", "effect", "the confirmed remote IDs are retained and the exact local receipt will be reconciled before any later projection; no REST retry is started here", "delivery_id", delivery.DeliveryID,
 			"status", result.Status, "error_type", "result_receipt", "error", err.Error())
 		return
 	}

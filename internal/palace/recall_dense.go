@@ -60,20 +60,36 @@ func DenseCandidates(ctx context.Context, view View, cohort VectorCohort, pool m
 	if queryNorm == 0 {
 		return report, nil
 	}
+	if len(query) != cohort.Dimensions || math.IsNaN(queryNorm) || math.IsInf(queryNorm, 0) {
+		return DenseCandidateReport{}, projectionRefused("The recall query vector is invalid for its cohort.", "recall_query_vector_invalid")
+	}
 
+	var scanFailure error
 	err := view.EachVector(ctx, cohort, func(id int64, vector []float32, archived bool) bool {
 		if _, ok := pool[id]; !ok {
 			return true
 		}
+		if len(vector) != len(query) {
+			scanFailure = projectionUnavailable("The recall vector view returned an invalid cohort vector.", "recall_cohort_vector_invalid")
+			return false
+		}
+		score := denseCosine(query, vector, queryNorm)
+		if math.IsNaN(score) || math.IsInf(score, 0) {
+			scanFailure = projectionUnavailable("The recall vector view returned an invalid cohort vector.", "recall_cohort_vector_invalid")
+			return false
+		}
 		report.Candidates = append(report.Candidates, DenseCandidate{
 			ID:        id,
-			RawCosine: denseCosine(query, vector, queryNorm),
+			RawCosine: score,
 			Cohort:    cohort,
 		})
 		return true
 	})
 	if err != nil {
 		return DenseCandidateReport{}, err
+	}
+	if scanFailure != nil {
+		return DenseCandidateReport{}, scanFailure
 	}
 
 	sort.Slice(report.Candidates, func(i, j int) bool {
@@ -91,23 +107,24 @@ func DenseCandidates(ctx context.Context, view View, cohort VectorCohort, pool m
 
 // denseCosine computes dot(a, b) / (aNorm * norm(b)). aNorm is pre-computed
 // for the query vector, matching the earlier cosineSimilarity signature.
-func denseCosine(a, b []float32, aNorm float32) float64 {
+func denseCosine(a, b []float32, aNorm float64) float64 {
 	bNorm := denseL2Norm(b)
 	if bNorm == 0 {
 		return 0
 	}
-	var dot float32
+	var dot float64
 	for i := range a {
-		dot += a[i] * b[i]
+		dot += float64(a[i]) * float64(b[i])
 	}
-	return float64(dot) / float64(aNorm*bNorm)
+	return dot / (aNorm * bNorm)
 }
 
 // denseL2Norm returns the Euclidean norm of a vector.
-func denseL2Norm(v []float32) float32 {
-	var sum float32
+func denseL2Norm(v []float32) float64 {
+	var sum float64
 	for _, x := range v {
-		sum += x * x
+		value := float64(x)
+		sum += value * value
 	}
-	return float32(math.Sqrt(float64(sum)))
+	return math.Sqrt(sum)
 }

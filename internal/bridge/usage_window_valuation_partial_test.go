@@ -3,7 +3,6 @@ package bridge
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -26,8 +25,7 @@ func TestUsageGroupSeparatesPartialFromUnpriced(t *testing.T) {
 				ValuedSubtotal: &subtotal, Currency: &usd, Coverage: "partial", MissingCategories: []string{"cache_write"}}},
 		"none": {AttemptID: "none", State: seam.UsageValuationUnavailable, Reason: "no_successful_pricing_snapshot"},
 	}}
-	reply := seam.UsageSummaryReply{WindowStart: time.Now().Add(-time.Hour), WindowEnd: time.Now(), Revision: "1"}
-	result, reason := buildUsageWindowValuation(context.Background(), windowUsageStub{views}, values, reply)
+	result, reason := buildUsageWindowValuation(context.Background(), values, views)
 	if reason != "" || result == nil {
 		t.Fatalf("window valuation failed: %q", reason)
 	}

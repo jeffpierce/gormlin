@@ -24,6 +24,7 @@ export function branchNoticeText(title: string, throughGeneration: number, recei
     : `Opened ${title} with ${plural(copied, 'exchange', 'exchanges')}${receipt ? ` (about ${size(receipt.copied_bytes)} of history)` : ''}.`);
   if (editing) parts.push('Edit the message in the composer and send it; nothing is sent until you do.');
   if (omitted && omitted.images > 0) parts.push(`${plural(omitted.images, 'image', 'images')} from the original message ${omitted.images === 1 ? 'was' : 'were'} not carried over; attach ${omitted.images === 1 ? 'it' : 'them'} again if needed.`);
+  if (omitted && omitted.files > 0) parts.push(`${plural(omitted.files, 'file', 'files')} from the original message ${omitted.files === 1 ? 'was' : 'were'} not carried over; attach ${omitted.files === 1 ? 'it' : 'them'} again if needed.`);
   if (omitted && omitted.other > 0) parts.push(`${plural(omitted.other, 'other attached part', 'other attached parts')} of the original message ${omitted.other === 1 ? 'was' : 'were'} not carried over.`);
   if (receipt?.model_choice_source === 'last_accepted' && receipt.vendor_model_id) parts.push(`It runs on ${receipt.vendor_model_id}, the model the source last used.`);
   if (receipt?.model_choice_source === 'none') parts.push('The source had no recorded model, so this branch uses your default model; check the model before sending.');

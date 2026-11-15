@@ -6,7 +6,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/browser/dom"
@@ -14,8 +16,9 @@ import (
 )
 
 type cefFetchOpener struct {
-	host *cef.Host
-	log  *slog.Logger
+	host   *cef.Host
+	log    *slog.Logger
+	wiring *browserWiring
 }
 
 func (o cefFetchOpener) Open(ctx context.Context, url string) (webfetch.Session, error) {
@@ -23,8 +26,9 @@ func (o cefFetchOpener) Open(ctx context.Context, url string) (webfetch.Session,
 	if err != nil {
 		return nil, err
 	}
-	s := &cefFetchSession{session: session, out: make(chan webfetch.Event, 16), done: make(chan struct{}), log: o.log}
-	go s.pump()
+	s := &cefFetchSession{session: session, out: make(chan webfetch.Event, 16), done: make(chan struct{}), retired: make(chan struct{}), log: o.log}
+	finish := o.wiring.fetchPumps.start()
+	go func() { defer finish(); s.pump() }()
 	return s, nil
 }
 
@@ -32,12 +36,15 @@ type cefFetchSession struct {
 	session *cef.FetchSession
 	out     chan webfetch.Event
 	done    chan struct{}
+	retired chan struct{}
+	stop    sync.Once
 	log     *slog.Logger
 }
 
 // pump translates browser events until the browser is destroyed or Close
-// returns, whichever comes first.
+// is requested, whichever comes first. Retirement joins actual return.
 func (s *cefFetchSession) pump() {
+	defer close(s.retired)
 	for {
 		select {
 		case ev := <-s.session.Events():
@@ -82,6 +89,11 @@ func (s *cefFetchSession) Read(ctx context.Context) (webfetch.Page, error) {
 
 func (s *cefFetchSession) Close(ctx context.Context) error {
 	err := s.session.Close(ctx)
-	close(s.done)
-	return err
+	s.stop.Do(func() { close(s.done) })
+	select {
+	case <-s.retired:
+		return err
+	case <-ctx.Done():
+		return errors.Join(err, ctx.Err()) // application retains the pump join
+	}
 }

@@ -77,7 +77,7 @@ func (m *Manager) ApplyConfig(ctx context.Context, configs []seam.MCPServerConfi
 			entry.state, entry.cause, entry.observed = "stopped", "", time.Now().UTC()
 			continue
 		}
-		if !changed && wasPreparing {
+		if !changed && wasPreparing && entry.prepareContext != nil && entry.prepareContext.Err() == nil {
 			entry.observed = time.Now().UTC()
 			continue
 		}
@@ -87,7 +87,7 @@ func (m *Manager) ApplyConfig(ctx context.Context, configs []seam.MCPServerConfi
 		}
 		// A revision-only update must preserve an explicit runtime disable. A
 		// newly enabled or actually changed server still prepares automatically.
-		if !existed || !wasSavedEnabled || changed {
+		if !existed || !wasSavedEnabled || changed || !entry.runtimeDisabled {
 			preparations = append(preparations, m.beginPreparationLocked(ctx, entry, config, revision))
 		}
 	}
@@ -132,6 +132,8 @@ func (m *Manager) beginPreparationLocked(ctx context.Context, e *serverEntry, cf
 	prepCtx, cancel := context.WithCancel(m.ctx)
 	stopCaller := context.AfterFunc(ctx, cancel)
 	e.preparing = cancel
+	e.prepareContext = prepCtx
+	e.runtimeDisabled = false
 	e.state, e.cause, e.observed = "connecting", "", time.Now().UTC()
 	m.prepWG.Add(1)
 	// The tool call's operation ID when one dispatched this, so the stdio
@@ -180,14 +182,15 @@ func (m *Manager) runPreparation(p *preparation) (seam.MCPServerState, error) {
 	}
 	old := p.entry.current
 	p.entry.current, p.entry.gen, p.entry.runtimeEnabled = session, p.generation, true
-	p.entry.state, p.entry.cause, p.entry.observed = "connected", session.catalogCause, time.Now().UTC()
+	p.entry.state, p.entry.cause, p.entry.observed = "connected", "", time.Now().UTC()
 	p.entry.preparing = nil
 	state := m.stateLocked(p.config.Name, p.entry)
 	m.mu.Unlock()
+	session.queueCatalogChange()
 	if old != nil {
 		old.retire(false)
 	}
-	m.log.Info("mcp client connection ready", "module", "mcp.client", "server", p.config.Name, "transport", p.config.Transport, "generation", p.generation, "config_revision", p.revision, "catalog_count", len(session.catalog), "catalog_stale", session.catalogStale)
+	m.log.Info("mcp client connection ready", "module", "mcp.client", "server", p.config.Name, "transport", p.config.Transport, "generation", p.generation, "config_revision", p.revision, "catalog_count", state.CatalogCount, "catalog_stale", state.CatalogStale)
 	return state, nil
 }
 

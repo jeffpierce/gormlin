@@ -18,7 +18,7 @@ func (a *FeedbackAuthority) retainFeedbackRequest(endpoint seam.SurfaceEndpoint,
 		return nil, replay, false, err
 	}
 	b := a.store.book
-	err = b.with(func() error {
+	err = b.admit(func() error {
 		if saved := b.actionByCommand(string(endpoint.PrincipalID), string(command.CommandID)); saved != nil {
 			replayed = true
 			var e error

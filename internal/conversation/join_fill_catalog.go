@@ -113,6 +113,8 @@ func conversationFactsFrom(ctx context.Context, files *TranscriptFiles, id seam.
 
 // setConversationLineage appends the lineage fact line (root, parent, branch head).
 func setConversationLineage(ctx context.Context, id, root, parent, branchHead seam.OpaqueID) error {
+	conversationMetadataMu.Lock()
+	defer conversationMetadataMu.Unlock()
 	meta, err := readConversationMeta(ctx, id)
 	if err != nil {
 		return err
@@ -221,8 +223,23 @@ func joinSetChildWorkspace(_ context.Context, child seam.OpaqueID, path string) 
 }
 
 // newestCheckpointGeneration is the newest checkpointed generation at or before through.
-func newestCheckpointGeneration(_ context.Context, source seam.OpaqueID, through int) (int, error) {
-	return latestCheckpointGeneration(source, through), nil
+func newestCheckpointGeneration(ctx context.Context, source seam.OpaqueID, through int) (int, error) {
+	current, err := readCoordinate(ctx, source)
+	if err != nil {
+		return 0, err
+	}
+	hub.mu.Lock()
+	homes, log := hub.dataHomes, hub.log
+	hub.mu.Unlock()
+	s := &Store{homes: homes, log: log}
+	cp, err := s.selectContextCheckpoint(ctx, current, through, "")
+	if err != nil {
+		return 0, err
+	}
+	if cp == nil {
+		return 0, nil
+	}
+	return cp.CoveredGeneration, nil
 }
 
 // savedBranchChoice is the saved route choice of a conversation, nil when none.

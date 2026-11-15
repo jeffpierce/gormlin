@@ -20,10 +20,14 @@ func readTranscriptRef(_ context.Context, conversationID, kind, recordID string)
 	if err != nil {
 		return TranscriptFileRef{}, fmt.Errorf("read transcript file reference: %w", err)
 	}
+	projection, err := projectCommitted(conversationID, state.ordered)
+	if err != nil {
+		return TranscriptFileRef{}, err
+	}
 	for i := len(state.ordered) - 1; i >= 0; i-- {
 		line := state.ordered[i]
 		switch {
-		case kind == "message" && line.Kind == "message" && line.Message != nil && line.Message.MessageID == recordID,
+		case kind == "message" && line.Kind == "message" && line.Message != nil && line.Message.MessageID == recordID && projection.entries[line.EntryID],
 			kind == "result" && line.Kind == "result" && line.OperationID == recordID:
 			return transcriptRef(line), nil
 		}

@@ -41,6 +41,11 @@ func (a *Authority) reconcileProvider(ctx context.Context) (config.ProviderComma
 	if err = a.providers.Credentials.CheckPreparedBatchRead(ctx, p.credentialBatch, proposed); err != nil {
 		return receipt, err
 	}
+	if p.command.material != nil {
+		if err = p.command.material.Reconcile(proposed); err != nil {
+			return receipt, err
+		}
+	}
 	state, err := a.runtime.Reconcile(ctx, runtimeRevision)
 	if err != nil || state == providerruntime.CommitPending {
 		return receipt, err
@@ -52,6 +57,14 @@ func (a *Authority) reconcileProvider(ctx context.Context) (config.ProviderComma
 		if err = p.credentialBatch.MarkCommitted(); err != nil {
 			return receipt, err
 		}
+	}
+	if p.command.material != nil {
+		p.command.material.Discard()
+	}
+	a.releaseProviderReservation(p, string(state))
+	pending.settled = true
+	if state == providerruntime.Committed {
+		pending.receipt = receipt
 	}
 	a.pendingProvider = nil
 	a.log.Info("provider replacement uncertainty reconciled", "module", "config", "component", "provider-activation", "command_id", p.command.Config.CommandID, "attempt_id", p.attempt, "revision", saved.Revision, "outcome", string(state))

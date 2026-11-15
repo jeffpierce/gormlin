@@ -121,6 +121,22 @@ func TestRedactTextCredentialOutput(t *testing.T) {
 	}
 }
 
+func TestPasswordAssignmentsRedactForOutputProjection(t *testing.T) {
+	input := "password=synthetic-secret\npublic=visible\nDB_PASSWD:'quoted-secret' PASSWD=\"json-secret\""
+	got, count := RedactText(input)
+	if count != 3 || strings.Contains(got, "synthetic-secret") || strings.Contains(got, "quoted-secret") || strings.Contains(got, "json-secret") || !strings.Contains(got, "public=visible") {
+		t.Fatalf("RedactText = (%q, %d), expected three password value replacements", got, count)
+	}
+	projected, projectedCount := RedactTextPreservingLength(input)
+	if projectedCount != 3 || len(projected) != len(input) || strings.Contains(projected, "synthetic-secret") || !strings.Contains(projected, "public=visible") {
+		t.Fatalf("length-preserving output = (%q, %d), want masked values and unchanged offsets", projected, projectedCount)
+	}
+	ordinary := "the password is required; no assignment was made"
+	if safe, n := RedactText(ordinary); safe != ordinary || n != 0 {
+		t.Fatalf("narrative password changed: (%q, %d)", safe, n)
+	}
+}
+
 func TestLazyValue(t *testing.T) {
 	var droppedCalls int
 	discard := slog.New(&discardHandler{level: slog.LevelInfo})

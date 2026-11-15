@@ -12,52 +12,124 @@ const maxWorkingTurnsPerAppend = 64
 
 // AppendWorkingTurns appends immutable, contiguous host-owned context. The
 // accepted operation and usage/source coordinates are requalified before it is appended; no append can dispatch or cold-resume work.
-func (s *Store) AppendWorkingTurns(ctx context.Context, append seam.WorkingTurnAppend) (uint64, error) {
-	if err := validateLiveControlTarget(append.Target); err != nil {
+func (s *Store) AppendWorkingTurns(ctx context.Context, request seam.WorkingTurnAppend) (uint64, error) {
+	if err := validateLiveControlTarget(request.Target); err != nil {
 		return 0, err
 	}
-	if len(append.Turns) == 0 || len(append.Turns) > maxWorkingTurnsPerAppend {
+	if len(request.Turns) == 0 || len(request.Turns) > maxWorkingTurnsPerAppend {
 		return 0, admissionProtocol("working_turn_bounds", "The working-turn append is empty or exceeds its bound.")
 	}
 	workAdmitMu.Lock()
 	defer workAdmitMu.Unlock()
-	if _, err := s.qualifyLiveControlTarget(ctx, append.Target); err != nil {
+	if _, err := s.qualifyLiveControlTarget(ctx, request.Target); err != nil {
 		return 0, err
 	}
 	work.mu.Lock()
-	saved := work.turns[append.Target.OperationID]
+	saved := appendWorkingSnapshot(work.turns[request.Target.OperationID])
 	work.mu.Unlock()
 	current := int64(len(saved))
+	for i, row := range saved {
+		if row.turn.Sequence != uint64(i)+1 {
+			return 0, admissionConflict("working_turn_sequence", "Retained working context is not contiguous.")
+		}
+	}
+	if request.ExpectedRevision > uint64(current) {
+		return 0, admissionConflict("working_turn_revision", "The working-turn revision is ahead of retained context.")
+	}
 	exact := true
-	for i, turn := range append.Turns {
-		want := append.ExpectedRevision + uint64(i) + 1
+	for i, turn := range request.Turns {
+		want := request.ExpectedRevision + uint64(i) + 1
 		if turn.Sequence != want || turn.Sequence == 0 {
 			return 0, admissionConflict("working_turn_sequence", "Working turns must use the next contiguous positive sequence.")
 		}
-		if err := validateWorkingTurn(ctx, append.Target, turn); err != nil {
-			return 0, err
-		}
-		if _, _, _, marshalErr := workingTurnPayload(turn); marshalErr != nil {
+		_, _, identity, marshalErr := workingTurnPayload(turn)
+		if marshalErr != nil {
 			return 0, marshalErr
 		}
 		if turn.Sequence > uint64(len(saved)) {
+			if hasWorkingInboxLink(turn) {
+				return 0, admissionProtocol("working_turn_inbox_owner", "Inbox delivery links are recorded by the host inbox owner.")
+			}
+			if err := validateWorkingTurn(ctx, request.Target, turn); err != nil {
+				return 0, err
+			}
 			exact = false
+		} else {
+			_, _, retained, err := workingTurnPayload(saved[turn.Sequence-1].turn)
+			if err != nil {
+				return 0, err
+			}
+			if retained != identity {
+				return 0, admissionConflict("working_turn_payload", "The occupied working-turn sequence contains different context.")
+			}
+			if err := validateRetainedWorkingTurn(ctx, request.Target, turn); err != nil {
+				return 0, err
+			}
 		}
 	}
 	if exact {
+		work.mu.Lock()
+		unchanged := sameStoredWorking(work.turns[request.Target.OperationID], saved)
+		work.mu.Unlock()
+		if !unchanged {
+			return 0, admissionConflict("working_turn_revision", "Retained context changed during replay qualification.")
+		}
 		return uint64(current), nil
 	}
-	for _, turn := range append.Turns {
+	var pending []storedWorkingTurn
+	for _, turn := range request.Turns {
 		if turn.Sequence <= uint64(current) {
 			continue
 		}
-		if err := insertWorkingTurn(ctx, append.Target.OperationID, turn); err != nil {
+		copy, err := cloneWorkingTurn(turn)
+		if err != nil {
 			return 0, err
 		}
+		cutoff := int64(-1)
+		if turn.Role == seam.WorkingTurnAssistant {
+			cutoff = operationStreamHead(request.Target.OperationID)
+		}
+		pending = append(pending, storedWorkingTurn{turn: copy, frameCutoff: cutoff})
 	}
-	s.log.Debug("conversation.working_turns.appended", "module", "conversation", "operation_id", append.Target.OperationID,
-		"turns", len(append.Turns), "revision", append.ExpectedRevision+uint64(len(append.Turns)))
-	return append.ExpectedRevision + uint64(len(append.Turns)), nil
+	work.mu.Lock()
+	if !sameStoredWorking(work.turns[request.Target.OperationID], saved) {
+		work.mu.Unlock()
+		return 0, admissionConflict("working_turn_revision", "Retained context changed while preparing the append.")
+	}
+	work.turns[request.Target.OperationID] = append(saved, pending...)
+	work.mu.Unlock()
+	s.log.Debug("conversation.working_turns.appended", "module", "conversation", "operation_id", request.Target.OperationID,
+		"turns", len(request.Turns), "revision", request.ExpectedRevision+uint64(len(request.Turns)))
+	return request.ExpectedRevision + uint64(len(request.Turns)), nil
+}
+
+func hasWorkingInboxLink(turn seam.WorkingTurn) bool {
+	for _, link := range turn.ControlLinks {
+		if link.InboxItemID != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// A matching inbox link was already installed by its host owner. Requalify
+// source usage and any independent legacy control receipts, without trying to
+// turn the inbox item identity into a generic live-control command.
+func validateRetainedWorkingTurn(ctx context.Context, target seam.LiveControlTarget, turn seam.WorkingTurn) error {
+	if !hasWorkingInboxLink(turn) {
+		return validateWorkingTurn(ctx, target, turn)
+	}
+	if turn.Role != seam.WorkingTurnUser {
+		return admissionProtocol("working_turn_control_role", "A control receipt may only link a user working turn.")
+	}
+	retained := turn
+	retained.ControlLinks = nil
+	for _, link := range turn.ControlLinks {
+		if link.InboxItemID == "" {
+			retained.ControlLinks = append(retained.ControlLinks, link)
+		}
+	}
+	return validateWorkingTurn(ctx, target, retained)
 }
 
 func validateWorkingTurn(ctx context.Context, target seam.LiveControlTarget, turn seam.WorkingTurn) error {
@@ -136,7 +208,10 @@ func readWorkingTurns(ctx context.Context, operationID string) (*seam.WorkingTur
 	}
 	out := &seam.WorkingTurnSequence{}
 	for index, item := range saved {
-		turn := item.turn
+		turn, err := cloneWorkingTurn(item.turn)
+		if err != nil {
+			return nil, err
+		}
 		if turn.Sequence != uint64(index)+1 {
 			return nil, fmt.Errorf("conversation: working-turn sequence %d is not contiguous; expected %d", turn.Sequence, index+1)
 		}

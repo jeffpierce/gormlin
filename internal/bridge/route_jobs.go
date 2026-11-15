@@ -17,12 +17,14 @@ const (
 )
 
 func init() {
-	for _, schema := range []string{SchemaJobsList, SchemaJobsStatus, SchemaJobsOutput, seam.SchemaJobsGoalChoices} {
+	for _, schema := range []string{SchemaJobsList, SchemaJobsStatus, SchemaJobsOutput, seam.SchemaJobsActions, seam.SchemaJobsGoalChoices} {
 		schemaTable[KindQuery][schema] = struct{}{}
 		schemaTable[KindReply][schema] = struct{}{}
 	}
 	schemaTable[KindCommand][SchemaJobsCancel] = struct{}{}
 	schemaTable[KindReply][SchemaJobsCancel] = struct{}{}
+	schemaTable[KindCommand][seam.SchemaJobsResolveResources] = struct{}{}
+	schemaTable[KindReply][seam.SchemaJobsResolveResources] = struct{}{}
 	schemaTable[KindCommand][seam.SchemaJobsGoalTag] = struct{}{}
 	schemaTable[KindReply][seam.SchemaJobsGoalTag] = struct{}{}
 }
@@ -33,11 +35,11 @@ func (r *Router) routeJobs(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	lane := seam.LaneDiagnostic
-	if env.SchemaVersion == SchemaJobsCancel || env.SchemaVersion == seam.SchemaJobsGoalTag {
+	if env.SchemaVersion == SchemaJobsCancel || env.SchemaVersion == seam.SchemaJobsGoalTag || env.SchemaVersion == seam.SchemaJobsResolveResources {
 		lane = seam.LaneCancel
 	}
 	log.Info("bridge: job route", "lane", lane)
-	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		body, err := jobsRequest(ctx, env, deps)
@@ -80,6 +82,16 @@ func jobsRequest(ctx context.Context, env Envelope, deps Deps) (any, error) {
 			return nil, err
 		}
 		return deps.Jobs.Output(ctx, actor, q)
+	case seam.SchemaJobsActions:
+		var q seam.JobActionPageQuery
+		if err := decode(&q); err != nil {
+			return nil, err
+		}
+		reader, ok := deps.Jobs.(seam.JobActionPageReader)
+		if !ok {
+			return nil, seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Command action history is unavailable."}
+		}
+		return reader.ActionsPage(ctx, actor, q)
 	case seam.SchemaJobsGoalChoices:
 		return goalChoices(ctx, deps)
 	case seam.SchemaJobsGoalTag:
@@ -95,6 +107,17 @@ func jobsRequest(ctx context.Context, env Envelope, deps Deps) (any, error) {
 		}
 		command.Actor = actor
 		return deps.Jobs.Cancel(ctx, command)
+	case seam.SchemaJobsResolveResources:
+		var command seam.JobResolveResourcesCommand
+		if err := decode(&command); err != nil {
+			return nil, err
+		}
+		command.Actor = actor
+		resolver, ok := deps.Jobs.(seam.OperatorJobResourceResolver)
+		if !ok {
+			return nil, seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Resource resolution is unavailable."}
+		}
+		return resolver.ResolveResources(ctx, command)
 	}
 	return nil, seam.TypedError{Code: seam.CodeJobInvalid, Message: "Unsupported command-job request."}
 }

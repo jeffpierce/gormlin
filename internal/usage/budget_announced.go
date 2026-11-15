@@ -2,68 +2,54 @@ package usage
 
 import (
 	"context"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// announcedState records, per conversation, which thresholds are currently
-// crossed and already warned about. The crossing is a function of the log's
-// total and the budget in force: a threshold warns once when the total is at
-// or above it and it is not announced, and is un-announced when the total
-// falls below it (budget raised). A budget set or lowered later therefore warns
-// on that conversation's next request, and a restart re-derives the flags from
-// the log and the live budget at start instead of warning again.
-type announcedState map[seam.OpaqueID][len(budgetThresholds)]bool
-
-// seedAnnounced marks the thresholds each replayed conversation is already
-// past under the budget in force at start. Called once the config source exists.
-func (s *Store) seedAnnounced(ctx context.Context) {
-	budget, err := s.sessionBudget(ctx)
-	if err != nil {
-		s.log.Warn("usage: session budget unreadable at start", "effect", "session budget thresholds already passed may be announced again", "module", "usage",
-			"decision", "announced_not_seeded", "cause", err.Error())
-		return
-	}
-	s.budget.mu.Lock()
-	defer s.budget.mu.Unlock()
-	s.budget.announced = announcedState{}
-	if budget == 0 {
-		return
-	}
-	for conversation, tokens := range s.budget.tokens {
-		var flags [len(budgetThresholds)]bool
-		for i, percent := range budgetThresholds {
-			flags[i] = tokens >= budget*int64(percent)/100
-		}
-		s.budget.announced[conversation] = flags
-	}
-	crossings := s.seedCrossings(budget)
-	s.log.Info("usage: session thresholds seeded from log", "module", "usage", "budget", budget,
-		"conversations", len(s.budget.announced), "crossings_rebuilt", crossings, "decision", "already_crossed_not_rewarned")
-}
-
-// newlyCrossed returns the thresholds the conversation's total is now past and
-// has not been announced for, and records them. Budget 0 clears the flags.
-func (b *budgetTotals) newlyCrossed(conversation seam.OpaqueID, total, budget int64) []int {
+// Runs under opMu after durable append. No config read; final accounting is
+// captured before any late native context observation can replace its evidence.
+func (s *Store) budgetFinished(_ context.Context, v seam.UsageAttemptView) {
+	b := s.budget
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.announced == nil {
-		b.announced = announcedState{}
+	previous := make(map[int]bool)
+	for _, percent := range budgetThresholds {
+		_, previous[percent] = b.crossings[crossingKey{v.Attribution.ConversationID, percent}]
 	}
-	if budget == 0 {
-		delete(b.announced, conversation)
-		return nil
-	}
-	flags := b.announced[conversation]
-	var crossed []int
-	for i, percent := range budgetThresholds {
-		if total < budget*int64(percent)/100 {
-			flags[i] = false
-		} else if !flags[i] {
-			flags[i] = true
-			crossed = append(crossed, percent)
+	wasBound := b.replay.ConversationLimitReached
+	kept := b.addFinalized(v)
+	newlyBound := !wasBound && b.replay.ConversationLimitReached
+	var crossed []BudgetCrossing
+	if b.initialized && b.failure == nil {
+		if newlyBound {
+			b.publish(time.Now().UTC()) // replay incompleteness qualifies every row
+		} else if kept {
+			b.publishConversation(v.Attribution.ConversationID)
+			b.asOf = time.Now().UTC()
+		}
+		for _, percent := range budgetThresholds {
+			if crossing, ok := b.crossings[crossingKey{v.Attribution.ConversationID, percent}]; ok && !previous[percent] {
+				crossing.Standing = cloneBudgetRow(crossing.Standing)
+				crossed = append(crossed, crossing)
+			}
 		}
 	}
-	b.announced[conversation] = flags
-	return crossed
+	observe := b.observer
+	b.mu.Unlock()
+	if newlyBound {
+		s.log.Warn("usage: session conversation bound reached", "module", "usage", "receipt", true,
+			"bound", maxBudgetConversations, "conversation_id", v.Attribution.ConversationID,
+			"effect", "all session standing is incomplete; omitted conversations are not zero usage")
+	}
+	// Publish before invalidate, including changed evidence with no new threshold.
+	s.budgetChanged()
+	for _, crossing := range crossed {
+		s.log.Info("usage: session budget threshold crossed", "module", "usage", "receipt", true,
+			"operation_id", v.Attribution.OperationID, "conversation_id", crossing.Conversation,
+			"threshold", crossing.Percent, "tokens", crossing.Tokens, "budget", crossing.Budget,
+			"basis", crossing.Basis, "config_revision", crossing.ConfigRevision)
+		if observe != nil {
+			observe(crossing)
+		}
+	}
 }

@@ -7,17 +7,23 @@ import (
 )
 
 func (b *browserWiring) routeBeforeClose(ev cef.Event) {
+	if !ev.Key.Valid() {
+		b.log.Warn("browser close event lacks exact native identity", "module", "browser", "effect", "tab_retained_until_exact_close_fact")
+		return
+	}
 	b.logPopupsClosingWithOpener(ev.Handle)
 	b.withdrawAppLinkPrompts(ev.Handle, "tab_closed")
 	b.presentationMu.Lock()
-	reconciled, presentationErr := b.reconcileClosedTabLocked(ev.Handle, "before_close_event")
+	reconciled, presentationErr := b.reconcileClosedTabExactLocked(ev.Handle, ev.Key, "before_close_event")
 	b.presentationMu.Unlock()
-	if reconciled && !b.browserWindowTearingDown() {
+	if reconciled {
 		b.postState()
-		b.saveLibrary()
-		b.restoreFinalTabIfNone(ev.Handle, "before_close_event")
+		if !b.browserWindowTearingDown() && !b.sessionSaveFenced() {
+			b.saveLibrary()
+			b.restoreFinalTabIfNone(ev.Handle, "before_close_event")
+		}
 	}
-	b.settleTabClose(ev.Handle, "before_close_event", reconciled, presentationErr) // a close the page was asked for
+	b.settleTabCloseKey(ev.Key, "before_close_event", reconciled, presentationErr)
 	select {
 	case b.adapter.events <- browsertools.HostEvent{Kind: browsertools.HostEventBeforeClose}:
 	default:

@@ -15,19 +15,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// stdioTransport starts a stdio server: in a container when its sandbox field
-// says so, otherwise through the OS sandbox with no write limit and the data
-// root unreadable. The server is the operator's own choice and keeps its own
-// state, so it is never write-limited.
+// stdioTransport prepares a stdio server: in an operator-selected container,
+// otherwise on the host with Full privileges and the inherited environment.
+// Host mode does not hide the data root or credential stores.
 func stdioTransport(ctx context.Context, cfg seam.MCPServerConfig, observer *rawObserver, operationID seam.OpaqueID, generation, revision uint64, log *slog.Logger, confiner *sandbox.Confiner) (mcp.Transport, string, *procspawn.Cmd, func(), error) {
 	childEnv, withheld, explicitTargets, explicitSources := resolvedEnvironment(cfg.Environment, cfg.EnvironmentFrom)
-	log.InfoContext(ctx, "mcp client stdio child environment credentials withheld",
-		"module", "mcp.client", "operation_id", operationID, "server", cfg.Name,
-		"generation", generation, "config_revision", revision,
-		"decision", "withhold_inherited_credentials",
-		"cause", "stdio servers get a minimal environment plus the variables configured for this server",
-		"withheld_names", withheld, "explicit_environment_names", explicitTargets,
-		"explicit_source_names", explicitSources, "receipt", true)
 	if confiner == nil {
 		return nil, "", nil, nil, errors.New("sandbox_unavailable")
 	}
@@ -45,6 +37,7 @@ func stdioTransport(ctx context.Context, cfg seam.MCPServerConfig, observer *raw
 		command := procspawn.Command(launch.Spec.Executable, launch.Spec.Args...)
 		command.Stderr, command.Dir, command.Env = &stderrTail{}, cfg.WorkingDirectory, launch.Spec.Env
 		hideConsole(command)
+		logStdioLaunchPolicy(ctx, log, cfg.Name, operationID, generation, revision, true, withheld, explicitTargets, explicitSources)
 		stop := func() {
 			if err := launch.Kill(context.Background()); err != nil {
 				log.Warn("mcp client container kill failed", "module", "mcp.client", "server", cfg.Name, "cause", err.Error(), "effect", "container may keep running")
@@ -81,6 +74,7 @@ func stdioTransport(ctx context.Context, cfg seam.MCPServerConfig, observer *raw
 		return nil, "", nil, nil, fmt.Errorf("sandbox_refused: %w", err)
 	}
 	release := func() { closeToken(); confined.Release() }
+	logStdioLaunchPolicy(ctx, log, cfg.Name, operationID, generation, revision, false, nil, explicitTargets, explicitSources)
 	return &observedTransport{inner: &commandTransport{command: command}, observer: observer}, resolved, command, release, nil
 }
 

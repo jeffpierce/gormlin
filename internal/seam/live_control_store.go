@@ -11,9 +11,9 @@ const (
 	LiveControlMaxHistory    = 128
 )
 
-// LiveControlTransition is an append-only durable fact. Payloads contain
-// coordinates and outcomes only; implementations must not put transcript or
-// credential material in them.
+// LiveControlTransition is a process-local observation of a control transition.
+// History ends with the process; it is not a restart or replay guarantee.
+// Payloads contain coordinates and outcomes only, not transcript or credentials.
 type LiveControlTransition struct {
 	TransitionID OpaqueID           `json:"transition_id"`
 	CommandID    OpaqueID           `json:"command_id"`

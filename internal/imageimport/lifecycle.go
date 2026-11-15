@@ -80,6 +80,7 @@ func (s *Service) expire() {
 			ss.cancel()
 			ss.mu.Unlock()
 			s.markNotLive(ss)
+			s.finished(ss.id)
 			continue
 		}
 		terminal := (ss.state == stateReady || ss.state == stateFailed || ss.state == stateAborted) && !now.Before(ss.expiresAt)

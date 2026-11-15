@@ -9,11 +9,8 @@ package cef
 import "C"
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"sync/atomic"
 	"time"
 )
@@ -208,81 +205,3 @@ func (h *Host) Show(handle Handle, show bool) error {
 		return nil
 	})
 }
-
-// Close requests handle be closed and waits for its BeforeClose event, or
-// for ctx to end first.
-func (h *Host) Close(ctx context.Context, handle Handle) error {
-	wait := make(chan struct{})
-	if !h.registerCloseWaiter(handle, wait) {
-		return nil
-	}
-
-	if err := h.Do(func() error {
-		var win32 C.uint
-		if C.shim_close_checked(C.int(handle), &win32) < 0 {
-			return fmt.Errorf("cef: close refused for handle=%d: page window could not be moved off the shell window first (win32=%d)", handle, uint32(win32))
-		}
-		return nil
-	}); err != nil {
-		h.removeCloseWaiter(handle, wait)
-		return err
-	}
-
-	select {
-	case <-wait:
-		return nil
-	case <-ctx.Done():
-		h.removeCloseWaiter(handle, wait)
-		return ctx.Err()
-	}
-}
-
-// Shutdown closes every live browser, waits for their BeforeClose events
-// (or ctx), runs shim_shutdown on the host thread, stops run(), and then
-// performs a bounded diagnostic observation of same-binary child processes.
-// The observation does not guarantee that a crashed host left no orphan.
-func (h *Host) Shutdown(ctx context.Context) error {
-	h.mu.Lock()
-	live := make([]Handle, 0, len(h.handles))
-	for hd := range h.handles {
-		live = append(live, hd)
-	}
-	h.mu.Unlock()
-
-	for _, hd := range live {
-		if err := h.Close(ctx, hd); err != nil {
-			h.log.Warn("cef.shutdown.close_failed", "effect", "page_not_closed_before_shutdown", "module", moduleBrowser, "handle", hd, "error", err)
-		}
-	}
-
-	if err := h.Do(func() error {
-		h.pump.starve.beginTeardown("native_shutdown")
-		C.shim_shutdown()
-		return nil
-	}); err != nil && !errors.Is(err, ErrHostClosed) {
-		h.log.Error("cef.shutdown.shim_shutdown_failed", "module", moduleBrowser, "error", err, "effect", "native_cef_shutdown_incomplete")
-	}
-
-	h.stopOnce.Do(func() { close(h.stopCh) })
-	select {
-	case <-h.doneCh:
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	clearActiveHost(h)
-	retireHostShellBinding(h)
-
-	count, err := waitForCEFChildProcesses(ctx, uint32(os.Getpid()))
-	if err != nil {
-		h.log.Warn("cef.shutdown.process_check_failed", "module", moduleBrowser, "receipt", true, "orphan_children", "failed", "observed_children", count, "error", err)
-	} else if count != 0 {
-		h.log.Warn("cef.shutdown.process_check", "module", moduleBrowser, "receipt", true, "orphan_children", count,
-			"cause", "cef_helper_still_alive_after_shutdown", "effect", "helper_process_may_linger")
-	} else {
-		h.log.Info("cef.shutdown.process_check", "module", moduleBrowser, "receipt", true, "orphan_children", count)
-	}
-	return nil
-}
-
-// Child-process observation helpers live in proccheck_windows.go (split to keep
-// this file within the 300-line limit).

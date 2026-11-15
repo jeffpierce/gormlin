@@ -29,7 +29,10 @@ func (s *Store) reviewTarget(ctx context.Context, endpoint seam.SurfaceEndpoint,
 		return target, err
 	}
 	if target.Proposal.RunSet == nil {
-		return target, s.verifyCurrentAttempt(ctx, target)
+		if err := s.verifyCurrentAttempt(ctx, target); err != nil {
+			return target, err
+		}
+		return target, target.Proposal.checkWorktreeCurrent(ctx)
 	}
 	if s.runCatalog == nil {
 		return target, errors.New("review: aggregate origin authority is unavailable or inconsistent")
@@ -40,7 +43,7 @@ func (s *Store) reviewTarget(ctx context.Context, endpoint seam.SurfaceEndpoint,
 // verifyCurrentAttempt requalifies the proposing worker with the DAG and
 // requires its attempt to still be the one that proposed.
 func (s *Store) verifyCurrentAttempt(ctx context.Context, row proposalRow) error {
-	if len(row.Identity) == 0 {
+	if row.Proposal.Worktree != nil || len(row.Identity) == 0 {
 		return s.verifyWorktreeAttempt(row)
 	}
 	id, err := s.book.identity(&row)

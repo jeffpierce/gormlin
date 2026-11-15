@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"context"
 	"log/slog"
 	"testing"
 
@@ -27,8 +28,8 @@ func TestContextCheckpointSurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	NewStore(second, slog.Default())
-	got := hub.checkpointsOf("conv-restart", 10)
-	if len(got) != 1 || got[0].ID != "cp-restart" || got[0].Summary != "what happened so far" {
+	got, err := latestSavedCheckpoint(context.Background(), second, slog.Default(), "conv-restart", 10)
+	if err != nil || got == nil || got.ID != "cp-restart" || got.Summary != "what happened so far" {
 		t.Fatalf("checkpoints after restart = %+v, want the saved one", got)
 	}
 }

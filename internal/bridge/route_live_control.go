@@ -59,7 +59,7 @@ func (r *Router) routeLiveControl(env Envelope, deps Deps, log *slog.Logger) {
 			lane = seam.LaneCancel
 		}
 	}
-	ok, rejection := deps.Lanes.SubmitRecovery(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRecoveryRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, budget)
 		defer cancel()
 		reply, callErr := executeLiveControl(ctx, deps.LiveControls, actor, env.SchemaVersion, request)

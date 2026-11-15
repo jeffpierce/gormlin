@@ -71,13 +71,13 @@ Each pool shows its name, **Edit**, **Delete**, and a line such as `3 members: 0
 
 ## External MCP servers
 
-Connect other MCP servers so their tools are available to agents. Connections use host-managed MCP sessions. Secret values are never typed here: you name host environment variables, and Gormlin reads them.
+Connect other MCP servers so their tools are available to agents. Connections use host-managed MCP sessions. Secret values are never typed here: configured sources name host environment variables. Host-mode stdio servers also inherit the host environment.
 
 **New MCP server** adds a row (at most 64). Each row has:
 
 - **Stable name** and **Transport**: `stdio`, `streamable HTTP` or `legacy SSE`.
 - **Saved configuration enabled**.
-- For `stdio`: **Command**, **Working directory**, **Sandbox** (`OS sandbox`, or `Container` with a **Container image** such as `node:22-alpine`, which you must pull first and which runs with the working directory mounted), **Arguments, one argv entry per line**, and **Environment source, target variable=host variable** (one `name=value` pair per line, for example `NODE_ENV=NODE_ENV`). In an OS sandbox the server may write where it keeps its own state, and Gormlin's data folder stays unreadable to it.
+- For `stdio`: **Command**, **Working directory**, **Launch mode** (`Host (unrestricted)`, or `Container` with a **Container image** such as `node:22-alpine`, which you must pull first and which runs with the working directory mounted), **Arguments, one argv entry per line**, and **Environment source, target variable=host variable** (one `name=value` pair per line, for example `NODE_ENV=NODE_ENV`). Host mode (saved as `os`) runs with your account's privileges and inherits Gormlin's host environment, including credentials, plus configured overrides. It does not hide Gormlin's data folder or OS credential stores. Container mode passes only configured host variables into the image; the runtime CLI excludes known inherited provider credentials unless explicitly configured. The image can supply its own environment.
 - For HTTP and SSE: **HTTP URL** (credentials, query and fragment in a saved URL are hidden, and the saved URL stays as it is until you edit the field), **Header source, header name=host variable** (for example `Authorization=REMOTE_AUTH`), and **Bearer token host variable**.
 
 Each saved server shows its runtime state (enabled or disabled, generation, when it was observed), or `Needs authentication` or `No runtime observation`, and buttons **Enable** / **Disable**, **Reconnect**, **Refresh catalog** (which lists the tools it offers) and **Remove**. Those act at once. Edits to the form wait for **Save servers**; **Discard** reverts them, **Reload saved settings** rereads, and **Refresh status** rereads live state. A name used twice, or an environment or header line that is not an exact `name=value` pair, is refused with the cause.
@@ -86,7 +86,7 @@ Which tools an agent may call, and whether it must ask first, is set by permissi
 
 ## Microsoft 365
 
-A Microsoft 365 connection (mail, calendar, files, Teams and the rest of the suite, reading and writing) runs as a sandboxed MCP server named "ms365". Setup, sign-in, and the checklist your Microsoft 365 tenant administrator must complete are in [Microsoft 365 in Gormlin](teams-mcp.md).
+A Microsoft 365 connection (mail, calendar, files, Teams and the rest of the suite, reading and writing) runs as a host MCP server named "ms365" with unrestricted host access. Setup, sign-in, and the checklist your Microsoft 365 tenant administrator must complete are in [Microsoft 365 in Gormlin](teams-mcp.md).
 
 ## Discord operator DM
 
@@ -100,7 +100,7 @@ To set it up fill in **Bound Discord user ID**, **Direct message channel ID** an
 
 ## Integration state card
 
-A card with counts of **Vendors**, **Accounts**, **Routes**, **Activated bindings** and a **Runtime state** indicator, and **Refresh integration state**. It is the same provider status Providers shows.
+A card with counts of **Providers**, **Accounts**, **Routes**, and a **State** indicator, and **Refresh integration state**. It is the same provider status Providers shows.
 
 ## Skills directories
 

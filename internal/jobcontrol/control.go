@@ -53,8 +53,10 @@ func (a *Authority) executeCancel(admission seam.JobCancelAdmission) {
 		ctx, cancel := durableContext()
 		current, err := a.Store.Get(ctx, job.JobTarget)
 		cancel()
-		if err == nil {
+		if err == nil && current.State == seam.JobTerminal {
 			a.finishActions(current)
+		} else if err == nil {
+			a.action(current, action.Receipt.CommandID, seam.JobActionUnavailable, "cleanup_recovery_pending")
 		}
 		return
 	default:
@@ -72,10 +74,22 @@ func (a *Authority) executeCancel(admission seam.JobCancelAdmission) {
 		return
 	}
 	ctx, cancel := durableContext()
-	err := e.process.Terminate(ctx)
+	err := terminateOwned(ctx, e.process)
 	cancel()
 	if err != nil {
-		a.recordError(e, "terminate_request", err)
+		if terminationRequestUnconfirmed(err) {
+			// The native request may already have happened; retain the admitted
+			// action for terminal observation rather than claiming failure.
+			e.terminationEvidenceMu.Lock()
+			if e.terminationUnconfirmed == nil {
+				e.terminationUnconfirmed = make(map[seam.OpaqueID]error)
+			}
+			e.terminationUnconfirmed[action.Receipt.CommandID] = err
+			e.terminationEvidenceMu.Unlock()
+			a.recordProcessError(e, "terminate_request", err)
+			return
+		}
+		a.recordProcessError(e, "terminate_request", err)
 		a.action(job, action.Receipt.CommandID, seam.JobActionFailed, "termination_request_failed")
 		return
 	}
@@ -92,14 +106,10 @@ func (a *Authority) action(job seam.JobRecord, commandID seam.OpaqueID, state se
 		// A final observation may legitimately win. Verify that durable fact;
 		// other failures remain warning receipts even with debug disabled.
 		ctx, cancel = durableContext()
-		actions, readErr := a.Store.Actions(ctx, job.JobTarget)
+		prior, found, readErr := findControlAction(ctx, a.Store, job.JobTarget, commandID)
 		cancel()
-		if readErr == nil {
-			for _, prior := range actions {
-				if prior.Receipt.CommandID == commandID && prior.State != seam.JobActionAdmitted && prior.State != seam.JobActionRequested {
-					return
-				}
-			}
+		if readErr == nil && found && prior.State != seam.JobActionAdmitted && prior.State != seam.JobActionRequested {
+			return
 		}
 		a.Logger.Warn("job control progress persistence incomplete", "receipt", true, "job_id", job.JobID,
 			"command_id", commandID, "requested_state", state, "reason", reason, "cause_code", errorCode(err), "effect", "action progress not saved; may repeat after restart")
@@ -111,12 +121,7 @@ func (a *Authority) finishActions(job seam.JobRecord) {
 		return
 	}
 	ctx, cancel := durableContext()
-	actions, err := a.Store.Actions(ctx, job.JobTarget)
-	cancel()
-	if err != nil {
-		a.recordError(&execution{job: job}, "read_pending_actions", err)
-		return
-	}
+	defer cancel()
 	state, reason := seam.JobActionInterrupted, "job_outcome_interrupted"
 	if job.Outcome == seam.JobCancelled {
 		state, reason = seam.JobActionStopped, "job_cancelled_group_stopped"
@@ -127,10 +132,13 @@ func (a *Authority) finishActions(job seam.JobRecord) {
 	if job.Outcome == seam.JobSucceeded || job.Outcome == seam.JobFailed {
 		state, reason = seam.JobActionCompleted, "job_completed"
 	}
-	for _, action := range actions {
+	err := visitControlActions(ctx, a.Store, job.JobTarget, func(action seam.JobAction) {
 		if (action.Receipt.Action == "" || action.Receipt.Action == "cancel") && (action.State == seam.JobActionAdmitted || action.State == seam.JobActionRequested) {
 			a.action(job, action.Receipt.CommandID, state, reason)
 		}
+	})
+	if err != nil {
+		a.recordError(&execution{job: job}, "read_pending_actions", err)
 	}
 }
 
@@ -141,6 +149,17 @@ func (a *Authority) Close(ctx context.Context) error {
 	a.closeOnce.Do(func() { a.closing.Store(true); go a.shutdown() })
 	select {
 	case <-a.closed:
+		// Shutdown may have retained exact owners. A repeated Close explicitly
+		// retries their cleanup/persistence rather than replaying a stale verdict.
+		if _, err := a.Recover(ctx); err != nil {
+			return err
+		}
+		a.mu.Lock()
+		unresolved := len(a.live)
+		a.mu.Unlock()
+		if unresolved != 0 {
+			return problem(seam.CodeJobConflict, "command jobs stopped with unresolved process cleanup, output finalization, or terminal persistence; retained jobs require recovery")
+		}
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()

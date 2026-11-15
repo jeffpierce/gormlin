@@ -31,6 +31,14 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 		}
 	}
 	c = cloneConfig(c)
+	if edit := cmd.Patch.StandingAgentPermissionTier; edit != nil {
+		var err error
+		c, err = applyStandingAgentPermissionTier(c, cmd.Source, *edit)
+		if err != nil {
+			return Config{}, err
+		}
+	}
+
 	if cmd.Patch.ExecRuntimes != nil {
 		c.Tools.ExecRuntimes = cloneExecRuntimes(*cmd.Patch.ExecRuntimes)
 	}
@@ -187,6 +195,10 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 		return Config{}, err
 	}
 	c = applyLoggingGeneral(c, cmd.Patch.General)
+	c = applyDAGReplayGeneral(c, cmd.Patch.General)
+	if err := validateDAGReplayLimits(c); err != nil {
+		return Config{}, invalidPolicy(err.Error())
+	}
 	if general := cmd.Patch.General; general != nil && general.Onboarding != nil {
 		c.Onboarding = string(*general.Onboarding)
 	}

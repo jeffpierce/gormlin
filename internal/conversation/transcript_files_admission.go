@@ -35,7 +35,22 @@ func (f *TranscriptFiles) AppendAdmission(ctx context.Context, conversationID, o
 	if operationID == "" || len(accepted) == 0 {
 		return TranscriptFileRef{}, errors.New("conversation transcript admission identity is incomplete")
 	}
-	return f.appendLine(conversationID, transcriptFileLine{EntryID: admissionEntryID(conversationID, operationID), Kind: "admission",
+	return f.appendLineContext(ctx, conversationID, transcriptFileLine{EntryID: admissionEntryID(conversationID, operationID), Kind: "admission",
 		ConversationGeneration: generation, OperationID: operationID, At: time.Now().UTC(),
 		Accepted: append(json.RawMessage(nil), accepted...), Origin: &origin})
+}
+
+// AppendWorkAdmission keeps the frozen work command on the same deterministic
+// admission line as its acceptance. Retrying the exact line rechecks Sync.
+func (f *TranscriptFiles) AppendWorkAdmission(ctx context.Context, conversationID, operationID string, generation int64, accepted json.RawMessage, origin seam.AcceptedOrigin, command seam.WorkDispatchCommand) (TranscriptFileRef, error) {
+	if err := ctx.Err(); err != nil {
+		return TranscriptFileRef{}, err
+	}
+	payload := &workReplayPayload{Version: 1, Sequence: normalizedWorkSequence(command.Sequence), Command: command}
+	line := transcriptFileLine{EntryID: admissionEntryID(conversationID, operationID), Kind: "admission", ConversationID: conversationID,
+		ConversationGeneration: generation, OperationID: operationID, At: time.Now().UTC(), Accepted: append(json.RawMessage(nil), accepted...), Origin: &origin, WorkReplay: payload}
+	if err := validateWorkReplayLine(line); err != nil {
+		return TranscriptFileRef{}, err
+	}
+	return f.appendLineContext(ctx, conversationID, line)
 }

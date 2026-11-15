@@ -17,6 +17,8 @@ export interface ChildResultFacts {
   readonly quietTurns: number;
   /** The child's standing agent id, shown until its label is read. */
   readonly agentID: string;
+  /** A recorded decision about one dispatch, not the child's overall state. */
+  readonly admissionDecision?: { readonly label: string; readonly reason: string };
 }
 
 export type ChildResultDecode =
@@ -61,7 +63,23 @@ export function decodeChildResult(declaration: unknown, content: string): ChildR
   const texts = (Array.isArray(blocks) ? blocks : []).map(object)
     .filter((block) => block?.type === 'text' && typeof block.text === 'string').map((block) => block!.text as string);
   const agentID = typeof object(observation.child)?.standing_agent_id === 'string' ? object(observation.child)!.standing_agent_id as string : '';
-  return { ok: true, facts: { resultID, outcome: outcome as Outcome, finalText: texts.join('\n'), note: transcript.final_text_note ?? '', toolCalls: transcript.tool_calls, quietTurns: quiet?.count ?? 0, agentID } };
+  const source = object(observation.source);
+  let admissionDecision: ChildResultFacts['admissionDecision'];
+  if (source?.kind === 'admission_decision') {
+    if (typeof source.operation_id !== 'string' || !source.operation_id || typeof source.receipt_id !== 'string' || !source.receipt_id ||
+        typeof source.decision_command_id !== 'string' || !source.decision_command_id || typeof observation.decision_id !== 'string' || !observation.decision_id) {
+      return fail('its dispatch decision identity is incomplete');
+    }
+    if (outcome === 'completed' || observation.response !== undefined) return fail('its dispatch decision contains an unexpected completion or response');
+    const error = object(observation.error);
+    const hold = object(observation.hold);
+    const errorMessage = typeof error?.message === 'string' ? error.message.trim() : '';
+    const holdReason = typeof hold?.reason === 'string' ? hold.reason.trim() : '';
+    const held = hold !== undefined && (outcome === 'held' || error === undefined);
+    admissionDecision = { label: held ? 'Earlier dispatch held' : error !== undefined ? 'Earlier dispatch refused' : 'Earlier dispatch not admitted',
+      reason: (held ? holdReason || errorMessage : errorMessage || holdReason) || 'No reason was recorded for this dispatch decision.' };
+  }
+  return { ok: true, facts: { resultID, outcome: outcome as Outcome, finalText: texts.join('\n'), note: transcript.final_text_note ?? '', toolCalls: transcript.tool_calls, quietTurns: quiet?.count ?? 0, agentID, admissionDecision } };
 }
 
 const reported = new Set<string>();

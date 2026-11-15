@@ -5,7 +5,7 @@ import type { PageAccessibilityController } from './usePageAccessibilityPreferen
 import type { ModelDefaultController } from './useModelDefaultPreference';
 import { useOnboardingFlow } from './useOnboardingFlow';
 import { useOllamaSetup } from './useOllamaSetup';
-import { ollamaSetupAction, ollamaSetupContinueLabel, ollamaSetupReady, ollamaSetupRunning } from './ollamaSetupState';
+import { ollamaSetupAction, ollamaSetupContinueLabel } from './ollamaSetupState';
 import { OnboardingProviderQuestion } from './OnboardingProviderQuestion';
 import { OnboardingModelQuestion } from './OnboardingModelQuestion';
 import { OnboardingAccessibilityQuestion } from './OnboardingAccessibilityQuestion';
@@ -22,25 +22,19 @@ export interface OnboardingWizardProps {
   readonly accessibility: PageAccessibilityController; readonly modelDefault: ModelDefaultController;
   readonly onSkip?: () => void; readonly onOpenGormlin?: () => Promise<void> | void;
 }
-const titles = { provider: 'Connect a provider', model: 'Choose a starting model', ollama: 'Local embeddings', accessibility: 'Page accessibility', done: 'Open Gormlin' } as const;
+const titles = { provider: 'Connect a provider', model: 'Choose a starting model', ollama: 'Ollama embeddings', accessibility: 'Page accessibility', done: 'Open Gormlin' } as const;
 /** Conditional questions use the same provider/setup actions available in Admin. */
 export function OnboardingWizard({ client, topology, ready, accessibility, modelDefault, onSkip, onOpenGormlin }: OnboardingWizardProps) {
   useOnboardingInputObservation(client);
   const flow = useOnboardingFlow(client, topology, ready, modelDefault);
   const ollama = useOllamaSetup(client);
   const heading = useRef<HTMLHeadingElement>(null);
-  const ollamaEntry = useRef<number>();
   const accessibilityEntry = useRef<number>();
   useEffect(() => {
-    if (flow.step === 'ollama') { ollamaEntry.current = ollama.version; ollama.read(); }
-    else ollamaEntry.current = undefined;
+    if (flow.step === 'ollama') ollama.read();
     // Every visit requests a current check, even when an earlier read was ready.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flow.step]);
-  useEffect(() => {
-    if (flow.step === 'ollama' && ollamaEntry.current !== undefined && ollama.version > ollamaEntry.current
-      && !ollamaSetupRunning(ollama.reply) && ollamaSetupReady(ollama.reply?.setup_state)) flow.finishOllama();
-  }, [flow, ollama.reply, ollama.version]);
   useEffect(() => {
     if (flow.step === 'accessibility') { accessibilityEntry.current = accessibility.version; accessibility.read(); }
     else accessibilityEntry.current = undefined;

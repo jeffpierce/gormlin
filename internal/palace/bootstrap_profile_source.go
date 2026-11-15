@@ -25,7 +25,7 @@ import (
 )
 
 // ProfileRoleRoutingUnresolved is the refusal a caller receives for a profile that
-// exists and whose per-role routing the stored shape does not carry. It is a
+// exists but has no configured per-role routing. It is a
 // refusal and not an empty routing because an empty routing asserts "this profile
 // selects nothing", which is an unobserved state (show state, never assert an
 // unobserved one).
@@ -36,7 +36,7 @@ import (
 func ProfileRoleRoutingUnresolved(name string, configured []string) error {
 	return projectionRefused(
 		"Palace bootstrap profile "+name+" is configured but carries no per-role database routing: "+
-			"palace.profiles stores {name, databases, standing} and bootstrap routes six named roles "+
+			"Configure this profile's role routing in Admin > Palace profiles. Bootstrap routes six named roles "+
 			"(personal, shared, about, project, sessions, handoff). Pass an explicit \"scope\" object "+
 			"naming the roles you want. Configured profiles are: "+joinProfileNames(configured)+".",
 		seam.PalaceProfileRoleRoutingUnresolved)

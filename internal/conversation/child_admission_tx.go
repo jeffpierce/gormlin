@@ -11,10 +11,13 @@ import (
 )
 
 type canonicalChildAdmission struct {
-	cmd          seam.ChildCreateCommand
-	acceptedJSON []byte
-	agent        *config.PreparedStandingAgent
-	agentErr     error
+	cmd           seam.ChildCreateCommand
+	acceptedJSON  []byte
+	agent         *config.PreparedStandingAgent
+	agentErr      error
+	agentRecovery PreparedAgentRecovery
+	owner         *ChildAdmissionOwner
+	hook          *ChildAdmissionCommitHook
 }
 
 // PreparedChildAdmission may cross a caller-owned writer boundary. Its
@@ -27,6 +30,7 @@ func (s *Store) PrepareChildAdmission(ctx context.Context, input seam.ChildCreat
 		return PreparedChildAdmission{}, err
 	}
 	prepared.agent, prepared.agentErr = s.prepareAgentDefinition(ctx, prepared.cmd.ExpectedConfigRevision, prepared.cmd.ChildStandingAgentID)
+	prepared.agentRecovery = summarizePreparedAgentFailure(prepared.agentErr)
 	return PreparedChildAdmission{inner: prepared}, nil
 }
 
@@ -50,6 +54,8 @@ func (s *Store) admitChildCore(ctx context.Context, producer *WorkProducer, inpu
 }
 
 func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, prepared canonicalChildAdmission, parentBinding *seam.WorkBindingIntent, parentRouteModel *seam.RouteModelCoordinate) (out seam.ChildAdmission, err error) {
+	ctx, flushNotifications := stateNotificationScope(ctx)
+	defer flushNotifications()
 	if s == nil || s.homes == nil {
 		return out, admissionProtocol("store_unavailable", "The conversation store is unavailable.")
 	}
@@ -78,6 +84,13 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 	if _, err = s.children(); err != nil {
 		return out, err
 	}
+	if cmd.ParentWorkOriginID != nil {
+		finishParent, parentErr := s.beginParentChildOperation(ctx, *cmd.ParentWorkOriginID, cmd.Destination)
+		if parentErr != nil {
+			return out, parentErr
+		}
+		finishAfterStateNotifications(ctx, finishParent)
+	}
 	if err = validateParentOrigin(ctx, cmd.ParentWorkOriginID, cmd.Destination); err != nil {
 		return out, err
 	}
@@ -94,6 +107,9 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 		return out, producerUnavailable("producer_capability_ended")
 	}
 	if prepared.agentErr != nil {
+		if prepared.owner != nil && prepared.owner.AgentFailureSelection != nil {
+			prepared.owner.AgentFailureSelection.selectFailure(prepared.agentRecovery)
+		}
 		return out, prepared.agentErr
 	}
 	if err = s.validateChildDefinition(ctx, cmd.ExpectedConfigRevision, cmd.ChildStandingAgentID, prepared.agent); err != nil {
@@ -109,12 +125,22 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 		title = "New conversation"
 		source = "pending"
 	}
-	child, err := createRootWithTitleSource(ctx, cmd.ChildStandingAgentID, title, source)
+	child := seam.ConversationCoordinate{ConversationID: seam.NewOpaqueID(), StandingAgentID: cmd.ChildStandingAgentID, HeadID: seam.NewOpaqueID()}
+	creation, err := beginChildCreation(s.homes, child.ConversationID)
+	if err != nil {
+		return out, err
+	}
+	defer creation.finish()
+	child, err = createRootWithTitleSourceAt(ctx, child, title, source)
 	if err != nil {
 		return out, err
 	}
 	if cmd.Effort != "" {
-		if err = storeConversationChoice(ctx, child.ConversationID, liveModelChoice{effort: cmd.Effort, revision: 1}); err != nil {
+		_, _, _, err = mutateConversationChoice(ctx, child.ConversationID, func(prior liveModelChoice, _ bool) (liveModelChoice, bool) {
+			prior.effort = cmd.Effort
+			return prior, true
+		})
+		if err != nil {
 			return out, err
 		}
 		childLog(s).Info("child.effort_set", "module", "conversation", "conversation_id", child.ConversationID, "effort", cmd.Effort, "upstream", cmd.Upstream != nil)
@@ -142,9 +168,27 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 		Source: cmd.Source, Destination: cmd.Destination, Child: child, RootConversationID: rootID,
 		Binding: cmd.Binding, RouteModel: cmd.RouteModel, ConfigRevision: cmd.ExpectedConfigRevision, Attachment: childAttachment,
 		Upstream: cmd.Upstream, CreatedAt: created}
+	ctx = armFreshWorkOrigin(ctx, out.WorkOriginID, out.OperationID)
+	defer disarmFreshWorkOrigin(ctx, out.WorkOriginID)
+	finishChild, err := s.beginFreshChildOperation(ctx, out.WorkOriginID)
+	if err != nil {
+		return out, err
+	}
+	finishAfterStateNotifications(ctx, finishChild)
 	var accepted canonicalChildCommand
 	if err = json.Unmarshal(acceptedJSON, &accepted); err != nil {
 		return out, admissionProtocol("command_encoding", "The accepted child command could not be read back.")
+	}
+	if prepared.owner != nil {
+		if err = creation.markPossible(out); err != nil {
+			return out, err
+		}
+		if err = s.finishOwnedChild(ctx, producer, cmd, out, *prepared.owner, parentBinding, parentRouteModel); err != nil {
+			return out, err
+		}
+		creation.complete()
+		markFreshWorkOrigin(ctx, out.WorkOriginID)
+		return out, nil
 	}
 	var enroll []seam.WorkExecutionEnroll
 	if parentBinding != nil {
@@ -159,15 +203,18 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 		// with the host can still be delivered to its parent after a restart.
 		record.Delivery = &enroll[0]
 	}
-	if err = s.saveChildOrigin(record); err != nil {
+	if err = creation.markPossible(out); err != nil {
 		return out, err
 	}
-	for _, command := range enroll {
-		if _, err = s.enrollWorkExecution(ctx, producer, command); err != nil {
-			s.settleChildJob(out.WorkOriginID, "failed", "execution enrollment refused: "+err.Error())
-			return out, err
-		}
+	if err = s.saveChildOriginContext(ctx, record); err != nil {
+		return out, err
 	}
+	creation.complete()
+	if err = s.finishOrdinaryChildAdmission(ctx, producer, out, enroll, prepared.hook); err != nil {
+		return out, err
+	}
+
+	markFreshWorkOrigin(ctx, out.WorkOriginID)
 	return out, nil
 }
 

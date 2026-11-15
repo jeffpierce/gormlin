@@ -28,14 +28,9 @@ const (
 // endpoint already closed). The live chat renders it
 // (frontend/src/shell/contextOverflowNotice.ts); a reload does not keep it,
 // and the WARN line says which store was used.
-const schemaContextNotice = "gormlin.message.context_notice.v1"
+const schemaContextNotice = seam.SchemaContextNotice
 
-type contextNoticePayload struct {
-	Code        string        `json:"code"`
-	Message     string        `json:"message"`
-	OperationID seam.OpaqueID `json:"operation_id"`
-	ObservedAt  time.Time     `json:"observed_at"`
-}
+type contextNoticePayload = seam.ContextNoticePayload
 
 // noticeReceipt is what happened to one notice, for the WARN lines.
 type noticeReceipt struct {

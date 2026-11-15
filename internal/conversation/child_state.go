@@ -1,10 +1,10 @@
 package conversation
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"sort"
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
@@ -19,8 +19,9 @@ const childJobKind = "child"
 // childOriginRecord is one admitted child: its admission and the command that
 // asked for it (kept in canonical form so the hidden endpoint survives).
 type childOriginRecord struct {
-	Admission seam.ChildAdmission   `json:"admission"`
-	Command   canonicalChildCommand `json:"command"`
+	Admission  seam.ChildAdmission   `json:"admission"`
+	Command    canonicalChildCommand `json:"command"`
+	loadedRoot string                // process-local scope for checked global lookups
 	// Delivery is the parent result selection the work executor enrolled the
 	// child with; a child that ends with the host is delivered with it.
 	Delivery *seam.WorkExecutionEnroll `json:"delivery,omitempty"`
@@ -30,28 +31,46 @@ type childOriginRecord struct {
 	Results      []seam.ChildResultObservation `json:"results,omitempty"`
 	Publications []seam.ChildResultPublication `json:"publications,omitempty"`
 	// Quiet are the results recorded without waking the parent.
-	Quiet []childQuietResult `json:"quiet,omitempty"`
+	Quiet               []childQuietResult         `json:"quiet,omitempty"`
+	PublicationProgress []childPublicationProgress `json:"publication_progress,omitempty"`
+	// CaptureRefusals are the child's durable source-qualification failures.
+	CaptureRefusals []seam.ChildResultCaptureRefusal `json:"capture_refusals,omitempty"`
 }
 
 // childState is a Store's in-process child bookkeeping. The assignment, its
 // captured results and their publications are written to jobs/<origin>.json
-// and rebuilt from it at boot; refusals and stops end with the process.
+// and rebuilt from it at boot. Refusal facts are stored on their child jobs;
+// the in-memory list is a live notification projection. Stops end with the process.
 type childState struct {
-	mu        sync.Mutex
-	loaded    bool
-	origins   map[seam.OpaqueID]childOriginRecord
-	results   map[seam.OpaqueID]seam.ChildResultObservation
-	resultSeq int64
-	published map[seam.OpaqueID]seam.ChildResultPublication
-	quiet     map[seam.OpaqueID]childQuietResult
-	refusals  []seam.ChildResultCaptureRefusal
-	stops     map[seam.OpaqueID]seam.ChildStopReceipt
+	root        string // immutable canonical profile scope
+	authorityID string // immutable Jobs owner generation for this projection
+	mu          sync.Mutex
+	publishMu   sync.Mutex
+	progress    map[seam.OpaqueID]childPublicationProgress
+	loaded      bool
+	bootOrigins map[seam.OpaqueID]struct{}
+	origins     map[seam.OpaqueID]childOriginRecord
+	// recoveredOrigins are archived jobs projected for exact recovery reads only.
+	// They are not active roster entries or candidates for new delivery.
+	recoveredOrigins map[seam.OpaqueID]childOriginRecord
+	results          map[seam.OpaqueID]seam.ChildResultObservation
+	resultSeq        int64
+	resultSeqInitMu  sync.Mutex
+	resultSeqReady   bool
+	published        map[seam.OpaqueID]seam.ChildResultPublication
+	quiet            map[seam.OpaqueID]childQuietResult
+	refusals         []seam.ChildResultCaptureRefusal
+	// refusalSeq is a process-lifetime high-water mark. Removing archived or
+	// deleted children must never reuse a sequence already given to a reader.
+	refusalSeq int64
+	stops      map[seam.OpaqueID]seam.ChildStopReceipt
 }
 
 var childStates = struct {
 	mu      sync.Mutex
 	byStore map[*Store]*childState
-}{byStore: map[*Store]*childState{}}
+	byRoot  map[string]*childState
+}{byStore: map[*Store]*childState{}, byRoot: map[string]*childState{}}
 
 func childLog(s *Store) *slog.Logger {
 	if s != nil && s.log != nil {
@@ -63,26 +82,71 @@ func childLog(s *Store) *slog.Logger {
 // children returns the store's child state, reading its assignment jobs on
 // first use. A job file that cannot be read is an error at the point of cause.
 func (s *Store) children() (*childState, error) {
-	if s == nil || s.homes == nil {
+	if s == nil || s.homes == nil || s.homes.Jobs == nil {
 		return nil, admissionProtocol("child_state_unavailable", "The child assignment store is not available.")
+	}
+	authorityID := s.homes.Jobs.AuthorityID()
+	if authorityID == "" {
+		return nil, admissionProtocol("child_state_authority_unavailable", "The child assignment authority is not available.")
 	}
 	childStates.mu.Lock()
 	st := childStates.byStore[s]
-	if st == nil {
-		st = &childState{origins: map[seam.OpaqueID]childOriginRecord{}, results: map[seam.OpaqueID]seam.ChildResultObservation{},
-			published: map[seam.OpaqueID]seam.ChildResultPublication{}, quiet: map[seam.OpaqueID]childQuietResult{},
-			stops: map[seam.OpaqueID]seam.ChildStopReceipt{}}
-		childStates.byStore[s] = st
+	if st != nil && st.authorityID != authorityID {
+		childStates.mu.Unlock()
+		return nil, journalError(seam.CodeRouteUnavailable, "child_state_authority_changed", "The child assignment authority changed; reconcile the previous owner before retrying.")
 	}
 	childStates.mu.Unlock()
+	if st == nil {
+		root, err := s.childCapturePendingRoot()
+		if err != nil {
+			return nil, err
+		}
+		childStates.mu.Lock()
+		st = childStates.byStore[s]
+		if st != nil && st.authorityID != authorityID {
+			childStates.mu.Unlock()
+			return nil, journalError(seam.CodeRouteUnavailable, "child_state_authority_changed", "The child assignment authority changed; reconcile the previous owner before retrying.")
+		}
+		if st == nil {
+			st = childStates.byRoot[root]
+			if st != nil && st.authorityID != authorityID {
+				childStates.mu.Unlock()
+				return nil, journalError(seam.CodeRouteUnavailable, "child_state_authority_changed", "The child assignment authority changed; reconcile the previous owner before retrying.")
+			}
+			if st == nil {
+				st = &childState{root: root, authorityID: authorityID, origins: map[seam.OpaqueID]childOriginRecord{}, recoveredOrigins: map[seam.OpaqueID]childOriginRecord{}, results: map[seam.OpaqueID]seam.ChildResultObservation{},
+					published: map[seam.OpaqueID]seam.ChildResultPublication{}, progress: map[seam.OpaqueID]childPublicationProgress{}, quiet: map[seam.OpaqueID]childQuietResult{},
+					bootOrigins: map[seam.OpaqueID]struct{}{}, stops: map[seam.OpaqueID]seam.ChildStopReceipt{}}
+				childStates.byRoot[root] = st
+			}
+			childStates.byStore[s] = st
+		}
+		childStates.mu.Unlock()
+	}
+	st.mu.Lock()
+	if st.loaded {
+		st.mu.Unlock()
+		return st, nil
+	}
+	st.mu.Unlock()
+	root, err := s.childCapturePendingRoot()
+	if err != nil {
+		return nil, err
+	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.loaded {
 		return st, nil
 	}
+	if err = checkPendingChildCapturesForHome(root); err != nil {
+		return nil, err
+	}
 	jobs, err := s.homes.Jobs.List(childJobKind)
 	if err != nil {
 		return nil, fmt.Errorf("conversation: reading child assignment jobs: %w", err)
+	}
+	if err = checkPendingChildCapturesForHome(root); err != nil {
+		return nil, err
 	}
 	nResults, nPublications, nQuiet := 0, 0, 0
 	for _, job := range jobs {
@@ -91,12 +155,16 @@ func (s *Store) children() (*childState, error) {
 			childLog(s).Error("conversation.child.job_unreadable", "module", "conversation", "job_id", job.ID, "state", job.State)
 			continue
 		}
-		results, publications := st.adoptChildRecords(&rec)
+		results, publications, adoptErr := st.adoptChildRecords(&rec)
+		if adoptErr != nil {
+			return nil, fmt.Errorf("conversation: child assignment %s publication progress: %w", job.ID, adoptErr)
+		}
 		nResults += results
 		nPublications += publications
 		nQuiet += st.adoptQuietRecords(&rec)
 		registerChildWorkOrigin(rec)
 		st.origins[rec.Admission.WorkOriginID] = rec
+		st.bootOrigins[rec.Admission.WorkOriginID] = struct{}{}
 		recordChildWorkOrigin(rec.Admission)
 	}
 	st.loaded = true
@@ -115,30 +183,52 @@ func (s *Store) LoadChildOrigins() error {
 
 // childOrigin returns the admitted child with this origin id.
 func (s *Store) childOrigin(id seam.OpaqueID) (childOriginRecord, bool, error) {
+	root, err := s.childCapturePendingRoot()
+	if err != nil {
+		return childOriginRecord{}, false, err
+	}
+	if err = checkPendingChildCaptureOrigin(root, id); err != nil {
+		return childOriginRecord{}, false, err
+	}
 	st, err := s.children()
 	if err != nil {
 		return childOriginRecord{}, false, err
 	}
 	st.mu.Lock()
-	defer st.mu.Unlock()
 	rec, ok := st.origins[id]
+	st.mu.Unlock()
+	if err = checkPendingChildCaptureOrigin(root, id); err != nil {
+		return childOriginRecord{}, false, err
+	}
 	return rec, ok, nil
 }
 
 // childOriginByOperation finds a child by its admission operation id.
 func (s *Store) childOriginByOperation(op seam.OpaqueID) (childOriginRecord, bool, error) {
+	root, err := s.childCapturePendingRoot()
+	if err != nil {
+		return childOriginRecord{}, false, err
+	}
 	st, err := s.children()
 	if err != nil {
 		return childOriginRecord{}, false, err
 	}
 	st.mu.Lock()
-	defer st.mu.Unlock()
+	var found childOriginRecord
+	var ok bool
 	for _, rec := range st.origins {
 		if rec.Admission.OperationID == op {
-			return rec, true, nil
+			found, ok = rec, true
+			break
 		}
 	}
-	return childOriginRecord{}, false, nil
+	st.mu.Unlock()
+	if ok {
+		if err = checkPendingChildCaptureOrigin(root, found.Admission.WorkOriginID); err != nil {
+			return childOriginRecord{}, false, err
+		}
+	}
+	return found, ok, nil
 }
 
 // childOriginList returns the admitted children ordered by creation.
@@ -152,41 +242,21 @@ func (s *Store) childOriginList() ([]childOriginRecord, error) {
 	return sortedChildOrigins(st), nil
 }
 
-func sortedChildOrigins(st *childState) []childOriginRecord {
-	out := make([]childOriginRecord, 0, len(st.origins))
-	for _, rec := range st.origins {
-		out = append(out, rec)
-	}
-	sort.Slice(out, func(a, b int) bool {
-		x, y := out[a].Admission, out[b].Admission
-		if !x.CreatedAt.Equal(y.CreatedAt) {
-			return x.CreatedAt.Before(y.CreatedAt)
-		}
-		return x.WorkOriginID < y.WorkOriginID
-	})
-	return out
-}
-
-// allLoadedChildOrigins serves lookups that have no Store in reach.
-func allLoadedChildOrigins() []childOriginRecord {
-	childStates.mu.Lock()
-	states := make([]*childState, 0, len(childStates.byStore))
-	for _, st := range childStates.byStore {
-		states = append(states, st)
-	}
-	childStates.mu.Unlock()
-	var out []childOriginRecord
-	for _, st := range states {
-		st.mu.Lock()
-		out = append(out, sortedChildOrigins(st)...)
-		st.mu.Unlock()
-	}
-	return out
-}
-
 // saveChildOrigin records an admitted child in the process and writes its
 // assignment job.
 func (s *Store) saveChildOrigin(rec childOriginRecord) error {
+	return s.saveChildOriginContext(context.Background(), rec)
+}
+
+func (s *Store) saveChildOriginContext(ctx context.Context, rec childOriginRecord) error {
+	ctx, flush := stateNotificationScope(ctx)
+	defer flush()
+	var notify func()
+	defer func() {
+		if notify != nil {
+			finishAfterStateNotifications(ctx, notify)
+		}
+	}()
 	st, err := s.children()
 	if err != nil {
 		return err
@@ -199,8 +269,12 @@ func (s *Store) saveChildOrigin(rec childOriginRecord) error {
 	job := jobfiles.Job{ID: string(adm.WorkOriginID), Kind: childJobKind, Title: rec.Command.Title, State: jobfiles.StateRunning,
 		Owner:     jobfiles.Owner{ConversationID: string(adm.Source.ConversationID), StandingAgentID: string(adm.Child.StandingAgentID)},
 		CreatedAt: adm.CreatedAt, Body: body}
-	if err := s.homes.Jobs.Write(job); err != nil {
+	created, err := s.homes.Jobs.WriteIfAbsentDeferred(job, &notify)
+	if err != nil {
 		return fmt.Errorf("conversation: writing child assignment job %s: %w", job.ID, err)
+	}
+	if !created {
+		return admissionConflict("child_assignment_exists", "The child assignment already exists; its saved facts were preserved.")
 	}
 	registerChildWorkOrigin(rec)
 	st.mu.Lock()
@@ -214,41 +288,4 @@ func (s *Store) saveChildOrigin(rec childOriginRecord) error {
 // admitted child (DAG workers are children of a dag.run producer).
 func recordChildWorkOrigin(adm seam.ChildAdmission) {
 	RecordWorkOrigin(adm.WorkOriginID, string(adm.Producer.Kind), "child", string(adm.OperationID), adm.Producer)
-}
-
-// settleChildJob moves a child's assignment job to its final state. The job
-// stays readable after the child ends.
-func (s *Store) settleChildJob(origin seam.OpaqueID, state, cause string) {
-	childJobMu.Lock()
-	defer childJobMu.Unlock()
-	jobs := s.homes.Jobs
-	job, err := jobs.Read(string(origin))
-	if err != nil {
-		childLog(s).Error("conversation.child.job_settle_failed", "module", "conversation", "job_id", origin, "state", state, "cause", err.Error())
-		return
-	}
-	if cause != "" || job.State != state {
-		job.Cause = cause
-	}
-	job.State = state
-	if err := jobs.Write(job); err != nil {
-		childLog(s).Error("conversation.child.job_settle_failed", "module", "conversation", "job_id", origin, "state", state, "cause", err.Error())
-		return
-	}
-	childLog(s).Info("conversation.child.job_settled", "module", "conversation", "job_id", origin, "state", state)
-}
-
-func jobStateForOutcome(o seam.Outcome) string {
-	switch o {
-	case seam.OutcomeCompleted:
-		return jobfiles.StateDone
-	case seam.OutcomeCancelled:
-		return jobfiles.StateCancelled
-	case seam.OutcomeHeld:
-		return jobfiles.StateHeld
-	case seam.OutcomeInterrupted:
-		return jobfiles.StateInterrupted
-	default:
-		return jobfiles.StateFailed
-	}
 }

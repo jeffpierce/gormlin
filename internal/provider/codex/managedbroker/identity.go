@@ -33,6 +33,9 @@ func (c *Coordinator) validate(s Spec, launchers ...*managedprocess.Launcher) (p
 	if s.Home == nil || !identifier(s.OperationID) || !identifier(s.TraceID) {
 		return k, failure("spec_identity_invalid")
 	}
+	if s.Kind == "dispatch" && s.ObserveLateUsage != nil && !validUsageRetention(s.RetainedUsage) {
+		return k, failure("usage_retention_descriptor_required")
+	}
 	switch s.Kind {
 	case "dispatch":
 		if s.TurnID != "" {

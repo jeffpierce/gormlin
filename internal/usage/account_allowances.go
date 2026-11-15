@@ -14,24 +14,24 @@ import (
 // reader says "not reported" instead of leaving the account out.
 func (s *Store) accountAllowances() []seam.AccountAllowance {
 	byAccount := map[seam.OpaqueID]*seam.AccountAllowance{}
-	s.attempts.matching(func(st *attemptState) bool {
+	states := s.attempts.matching(func(st *attemptState) bool {
+		return strings.Contains(st.view.Attribution.Metadata.IntendedClass, "subscription")
+	})
+	for _, st := range states {
 		a := st.view.Attribution
-		if !strings.Contains(a.Metadata.IntendedClass, "subscription") {
-			return false
-		}
 		id := a.SelectedBinding.AccountID
 		row := byAccount[id]
 		if row == nil {
-			row = &seam.AccountAllowance{AccountID: id}
+			// Matching rows are newest admission first. Older observations may
+			// update the allowance below, but must not restore old account labels.
+			row = &seam.AccountAllowance{AccountID: id, AccountLabel: a.Metadata.AccountLabel, VendorID: a.Metadata.VendorID}
 			byAccount[id] = row
 		}
-		row.AccountLabel, row.VendorID = a.Metadata.AccountLabel, a.Metadata.VendorID
 		if o := st.view.LastObservation; o != nil && o.Allowance != nil && (row.ObservedAt == nil || o.ObservedAt.After(*row.ObservedAt)) {
 			observed := o.ObservedAt
 			row.ObservedAt, row.Allowance = &observed, o.Allowance
 		}
-		return false
-	})
+	}
 	out := make([]seam.AccountAllowance, 0, len(byAccount))
 	for _, row := range byAccount {
 		out = append(out, *row)

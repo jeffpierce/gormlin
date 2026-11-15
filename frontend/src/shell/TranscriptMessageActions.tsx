@@ -4,6 +4,7 @@ import './TranscriptMessageActions.css';
 /** Parts of a sent message that Edit and resend cannot put back in the composer. */
 export interface OmittedParts {
   readonly images: number;
+  readonly files: number;
   readonly other: number;
 }
 
@@ -26,16 +27,17 @@ function segmentText(segments: readonly TranscriptSegment<unknown>[]): string[] 
 }
 
 function omittedParts(segments: readonly TranscriptSegment<unknown>[]): OmittedParts {
-  let images = 0; let other = 0;
+  let images = 0; let files = 0; let other = 0;
   for (const segment of segments) {
     if (segment.kind === 'image') images += 1;
-    else if (segment.kind === 'inbox') images += segment.images.length;
+    else if (segment.kind === 'file') files += 1;
+    else if (segment.kind === 'inbox') { images += segment.images.length; files += segment.files?.length ?? 0; }
     else if (segment.kind === 'tool-call') other += 1;
     else if (segment.kind === 'input-item') {
-      const nested = omittedParts(segment.segments); images += nested.images; other += nested.other;
+      const nested = omittedParts(segment.segments); images += nested.images; files += nested.files; other += nested.other;
     }
   }
-  return { images, other };
+  return { images, files, other };
 }
 
 /**
@@ -57,7 +59,7 @@ export function TranscriptMessageActions<TToolCall>({ message, onBranch }: {
   const segments = message.segments as readonly TranscriptSegment<unknown>[];
   const draft = segmentText(segments).join('\n\n');
   const omitted = omittedParts(segments);
-  const carried = omitted.images + omitted.other === 0 ? '' : ' Only its text is carried over; the new tab names what was left out.';
+  const carried = omitted.images + omitted.files + omitted.other === 0 ? '' : ' Only its text is carried over; the new tab names what was left out.';
   return <button type="button" className="gormlinTranscript__messageAction" onClick={() => onBranch({ throughGeneration: generation - 1, draft, omitted })}
     aria-label={`Edit and resend: open a new conversation before exchange ${generation} with this message ready to edit`}
     title={`Open a new conversation that stops just before this message, with its text in the composer to edit and send.${carried} This conversation stays as it is.`}>Edit and resend</button>;

@@ -53,6 +53,16 @@ func browserTargetFromContext(ctx context.Context) (browserTargetBinding, bool) 
 }
 
 type browserWiring struct {
+	startupRestart browserStartupRestartState
+	startupState   browserStartupState
+	tabRestore     browserTabRestoreState
+	closeMu        sync.Mutex
+	closeAttempt   *cef.ShutdownAttempt
+	closeDeclined  bool
+	closeRevision  uint64
+	closeJoin      *browserWriterJoin
+	persistence    browserPersistenceState
+	closeStatus    *seam.BrowserCloseStatus
 	// externalOpenSeq counts links the OS handed this host (Gormlin as the default
 	// browser); the page reveals the Browser stage when it changes. Guarded by mu.
 	externalOpenSeq uint64
@@ -75,59 +85,72 @@ type browserWiring struct {
 	adapter      *cefBrowserHost
 	webmcpConfig webmcp.Config   // durable homes, set before Start (window_normal_browser.go)
 	webmcp       *webmcp.Service // built in Start before any reader runs (browser_webmcp.go)
+	fetchPumps   browserFetchPumps
+	headless     *headlessBrowsers // retained pool publication/cleanup owners
 
 	stopFanout         context.CancelFunc
+	fanoutDone         chan struct{}
 	observationChanged chan struct{}
 
-	mu                 sync.Mutex
-	presentationMu     sync.Mutex
-	librarySaveMu      sync.Mutex
-	shuttingDown       bool
-	attached           bool
-	url                string
-	title              string
-	reason             string
-	targetID           string
-	generation         uint64
-	loading            bool
-	canGoBack          bool
-	canGoForward       bool
-	stateError         string
-	surfaceVisible     bool
-	observation        seam.BrowserObservation
-	lastNavigation     *seam.BrowserNavigationReceipt
-	lastKeyboard       *bridge.BrowserKeyboardShortcut
-	chrome             browserChromeState // downloads and find (browserchrome.go)
-	pageAccess         pageAccessState    // page permission prompts and popups (browserpageaccess.go)
-	sourceProgress     *seam.BrowserSourceProgress
-	configRevision     func() seam.ConfigRevision
-	homepage           func() (string, seam.ConfigRevision)
-	searchPrefix       func() string // the configured search engine URL prefix (browser_context_tab.go)
-	toolbarOrigin      tools.Origin
-	favicons           faviconCache                                     // fetched tab icons for the session (browserfaviconfetch.go)
-	egress             *egress.Guard                                    // agent destination policy (browseregress.go)
-	agentTools         func(context.Context, string) (*[]string, error) // an agent role's tool list
-	tabs               map[cef.Handle]*browserTabState
-	tabOrder           []cef.Handle
-	activeHandle       cef.Handle
-	activeTabID        string
-	tabCloses          map[cef.Handle]*tabCloseRequest // tabs whose page was asked to close (browsertab_close.go)
-	closedTabs         []browserTabState
-	historyStatus      seam.BrowserHistoryStatus
-	history            []seam.BrowserHistoryEntry
-	bookmarks          []seam.BrowserBookmark
-	answers            []seam.BrowserAnswerReference
-	closedAnswers      map[string]struct{}
-	libraryStore       *browserlibrary.Store
-	stageRect          cef.Rect
-	rendererRect       cef.Rect
-	rendererRectSource string
-	stageZoom          float64
-	stageVisible       bool
-	stageShownOnce     bool
-	stageOcclusions    []cef.OcclusionRect
-	nativeVisible      map[cef.Handle]bool // last native readback per handle (browservisibility.go)
-	pageKeyboardAt     time.Time           // last host request to give a page the keyboard (browser_keyboard_return.go)
+	postMu              sync.Mutex // orders complete snapshots through publication
+	libraryEventMu      sync.Mutex
+	libraryEventPending bool
+	libraryEventRunning bool
+	mu                  sync.Mutex
+	presentationMu      sync.Mutex
+	librarySaveMu       sync.Mutex
+	shuttingDown        bool
+	workClosing         bool
+	workProducers       int
+	settlements         browserSettlementOwners
+	workChanged         chan struct{}
+	workContext         context.Context
+	workCancel          context.CancelFunc
+	attached            bool
+	url                 string
+	title               string
+	reason              string
+	targetID            string
+	generation          uint64
+	loading             bool
+	canGoBack           bool
+	canGoForward        bool
+	stateError          string
+	surfaceVisible      bool
+	observation         seam.BrowserObservation
+	lastNavigation      *seam.BrowserNavigationReceipt
+	lastKeyboard        *bridge.BrowserKeyboardShortcut
+	chrome              browserChromeState // downloads and find (browserchrome.go)
+	pageAccess          pageAccessState    // page permission prompts and popups (browserpageaccess.go)
+	sourceProgress      *seam.BrowserSourceProgress
+	configRevision      func() seam.ConfigRevision
+	homepage            func() (string, seam.ConfigRevision)
+	searchPrefix        func() string // the configured search engine URL prefix (browser_context_tab.go)
+	toolbarOrigin       tools.Origin
+	favicons            faviconQueue                                     // bounded tab-owned metadata reads
+	egress              *egress.Guard                                    // agent destination policy (browseregress.go)
+	agentTools          func(context.Context, string) (*[]string, error) // an agent role's tool list
+	tabs                map[cef.Handle]*browserTabState
+	tabOrder            []cef.Handle
+	activeHandle        cef.Handle
+	activeTabID         string
+	tabCloses           map[cef.Handle]*tabCloseRequest // tabs whose page was asked to close (browsertab_close.go)
+	closedTabs          []browserTabState
+	historyStatus       seam.BrowserHistoryStatus
+	history             []seam.BrowserHistoryEntry
+	bookmarks           []seam.BrowserBookmark
+	answers             []seam.BrowserAnswerReference
+	closedAnswers       map[string]struct{}
+	libraryStore        *browserlibrary.Store
+	stageRect           cef.Rect
+	rendererRect        cef.Rect
+	rendererRectSource  string
+	stageZoom           float64
+	stageVisible        bool
+	stageShownOnce      bool
+	stageOcclusions     []cef.OcclusionRect
+	nativeVisible       map[cef.Handle]bool // last native readback per handle (browservisibility.go)
+	pageKeyboardAt      time.Time           // last host request to give a page the keyboard (browser_keyboard_return.go)
 }
 
 func newBrowserWiring(gate Gate, sh *shell.Shell, log *slog.Logger) *browserWiring {
@@ -151,7 +174,10 @@ func (b *browserWiring) SetFocusAddress(fn func(context.Context) error) {
 // comment for the multiplexing contract.
 func (b *browserWiring) fanout(ctx context.Context, host *cef.Host) {
 	for {
+		dialogs, dialogChanged := host.ObserveJSDialogs()
+		b.reconcileNativeJSDialogs(dialogs)
 		select {
+		case <-dialogChanged:
 		case <-ctx.Done():
 			return
 		case ev, ok := <-host.Events():
@@ -160,6 +186,9 @@ func (b *browserWiring) fanout(ctx context.Context, host *cef.Host) {
 			}
 			if ctx.Err() != nil {
 				return
+			}
+			if ev.Kind == cef.EventJSDialog || ev.Kind == cef.EventJSDialogReset {
+				continue
 			}
 			if shellHandle, hasShell := b.sh.CEFShellHandle(); hasShell && ev.Handle == shellHandle {
 				if ev.Kind == cef.EventKeyboard {
@@ -175,15 +204,8 @@ func (b *browserWiring) fanout(ctx context.Context, host *cef.Host) {
 	}
 }
 
-func (b *browserWiring) logNativeOcclusion(handle cef.Handle, tabID, phase string, requested int, applyErr error) {
-	if b.adapter == nil || handle == 0 || !b.log.Enabled(context.Background(), slog.LevelDebug) {
-		return
-	}
-	rb, err := b.adapter.host.WindowReadback(handle)
-	if err != nil {
-		b.log.Warn("browser occlusion readback failed", "effect", "occlusion_not_verified", "module", string(seam.ModuleBrowser),
-			"receipt", true, "phase", phase, "handle", handle, "tab_id", tabID,
-			"requested_occlusions", requested, "error", err.Error())
+func (b *browserWiring) logNativeOcclusion(handle cef.Handle, tabID, phase string, requested int, applyErr error, rb *cef.WindowReadback) {
+	if rb == nil {
 		return
 	}
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "phase", phase,

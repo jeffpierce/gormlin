@@ -10,7 +10,6 @@ import "C"
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 )
@@ -23,15 +22,6 @@ const (
 	requestContextWaitLimit  = 5 * time.Second
 	requestContextPollPeriod = 33 * time.Millisecond
 )
-
-func (h *Host) cleanupAfterRequestContextFailure(waitErr error) error {
-	cleanupCtx, cancel := context.WithTimeout(context.Background(), requestContextWaitLimit)
-	defer cancel()
-	if shutdownErr := h.Shutdown(cleanupCtx); shutdownErr != nil {
-		return errors.Join(waitErr, fmt.Errorf("cef: cleanup after request-context startup failure: %w", shutdownErr))
-	}
-	return waitErr
-}
 
 func (h *Host) waitRequestContexts(parent context.Context) error {
 	if parent == nil {
@@ -71,7 +61,9 @@ func (h *Host) waitRequestContexts(parent context.Context) error {
 				h.log.Warn("cef.download_bubble.not_suppressed", "effect", "chromium_download_bubble_may_show", "module", moduleBrowser,
 					"state", bubble, "cause", bubbleCause)
 			}
-			h.settleChromiumAtStart()
+			if err := h.settleChromiumAtStart(); err != nil {
+				return fmt.Errorf("cef: initial page-permission reset: %w", err)
+			}
 			return nil
 		}
 		select {

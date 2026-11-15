@@ -6,6 +6,7 @@ import { waitDuration } from './providerWaitText';
 import type { TranscriptToolCallContext } from './Transcript';
 import type { SendAgainAction } from './messageActions';
 import './TranscriptErrorRow.css';
+import { asRefusalCause, refusalPresentation } from '../bridge/refusalCause';
 
 type Failure = Extract<ShellToolCall, { kind: 'typed-error' | 'outcome' }>;
 
@@ -21,6 +22,7 @@ export function TranscriptErrorRow({ error, context, onSendAgain }: {
   const causeType = error.kind === 'typed-error' ? error.cause?.type ?? error.causeType
     : error.error?.cause?.type ?? error.error?.causeType;
   const safetyFilterStop = ['refusal', 'content_filter', 'safety_stop'].includes(causeType ?? '');
+  const classification = refusalPresentation(asRefusalCause(causeType));
   const message = error.kind === 'typed-error'
     ? error.code === 'ERR-ROUTE-UNAVAILABLE' && error.causeType === 'tool_iterations_exceeded'
       ? 'This turn reached its tool-round limit. Completed tool calls remain in the transcript; send a new message to continue.'
@@ -48,7 +50,7 @@ export function TranscriptErrorRow({ error, context, onSendAgain }: {
       <details className="transcriptErrorRow__disclosure">
         <summary className="transcriptErrorRow__summary">
           {!error.historical && <StatusIndicator state={status} />}
-          <span className="transcriptErrorRow__message">{error.historical ? (notice ? 'Earlier notice' : 'Earlier error') : `${message}${retryText}`}{error.kind === 'typed-error' && (error.occurrences?.length ?? 0) > 1 ? ` (${error.occurrences!.length} occurrences)` : ''}</span>
+          <span className="transcriptErrorRow__message">{error.historical ? (notice ? 'Earlier notice' : 'Earlier error') : `${classification ? `${classification.word}: ` : ''}${message}${retryText}`}{error.kind === 'typed-error' && (error.occurrences?.length ?? 0) > 1 ? ` (${error.occurrences!.length} occurrences)` : ''}</span>
         </summary>
         <div className="transcriptErrorRow__details">
           {error.historical && <span>{message}</span>}

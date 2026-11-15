@@ -1,6 +1,9 @@
 package defaultbrowser
 
-import "sync"
+import (
+	"log/slog"
+	"sync"
+)
 
 // Open sources, named in receipts so a diagnosis can tell which door a target
 // came through.
@@ -28,7 +31,9 @@ func SetNativeReceiver(fn func(source, raw string)) {
 	native.mu.Lock()
 	native.fn = fn
 	held := native.pending
-	native.pending = nil
+	if fn != nil {
+		native.pending = nil
+	}
 	native.mu.Unlock()
 	if fn == nil {
 		return
@@ -44,7 +49,9 @@ func deliverNative(source, raw string) {
 	fn := native.fn
 	if fn == nil {
 		if len(native.pending) >= pendingNativeLimit {
-			native.pending = native.pending[1:]
+			native.mu.Unlock()
+			slog.Warn("url_open_refused", "module", "browser", "receipt", true, "source", source, "cause", "native_pending_queue_full", "effect", "new_target_not_queued", "queue_capacity", pendingNativeLimit)
+			return
 		}
 		native.pending = append(native.pending, [2]string{source, raw})
 	}

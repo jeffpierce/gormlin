@@ -13,7 +13,6 @@ package cef
 // host lifetime. Every shim_* call executes on that thread, either during
 // setup or through a closure admitted to cmdCh by Do.
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -72,6 +71,7 @@ var (
 // (see events.go's activeHost doc comment for why the shim's C ABI makes
 // that the natural shape here).
 type Host struct {
+	life hostLifecycle
 	opts Options
 	log  *slog.Logger
 	pump *pump
@@ -80,14 +80,15 @@ type Host struct {
 	// callers have migrated; browser creation checks this flag on that thread.
 	views bool
 
-	cmdCh            chan *doRequest
-	events           chan Event
-	reads            readState
-	axReads          axReadState
-	caption          captionObservationState
-	dispatchMu       sync.Mutex
-	dispatchClosing  bool
-	dispatchSequence atomic.Uint64
+	cmdCh                chan *doRequest
+	events               chan Event
+	reads                readState
+	axReads              axReadState
+	caption              captionObservationState
+	dispatchMu           sync.Mutex
+	dispatchClosing      bool
+	dispatchSequence     atomic.Uint64
+	pagePermissionPolicy atomic.Pointer[pagePermissionPolicyReader]
 
 	stopCh            chan struct{}
 	doneCh            chan struct{}
@@ -122,53 +123,6 @@ type Host struct {
 	rendererGone    map[Handle]RenderGoneInfo
 	shellObserverMu sync.Mutex
 	shellObserver   *shellEventObserver
-}
-
-// Start launches the host thread and blocks until it is ready (COM
-// initialized, thread ID logged) or setup failed. The returned Host becomes
-// the process's activeHost for goCefEvent/goCefSchedulePump dispatch.
-func Start(ctx context.Context, opts Options) (*Host, error) {
-	if err := validateContextOptions(&opts); err != nil {
-		return nil, err
-	}
-	if opts.Log == nil {
-		opts.Log = slog.Default()
-	}
-	h := &Host{
-		opts:          opts,
-		log:           opts.Log,
-		pump:          newPump(opts.Log),
-		cmdCh:         make(chan *doRequest, 64),
-		events:        make(chan Event, 256),
-		stopCh:        make(chan struct{}),
-		doneCh:        make(chan struct{}),
-		windowClosing: make(chan struct{}),
-		windowClosed:  make(chan struct{}),
-		windowBounds:  make(chan WindowBounds, 1),
-		taskbarReady:  make(chan struct{}),
-		handles:       make(map[Handle]struct{}),
-		closeWaiters:  make(map[Handle][]chan struct{}),
-		closedAcks:    make(map[Handle]struct{}),
-		rendererGone:  make(map[Handle]RenderGoneInfo),
-	}
-
-	ready := make(chan error, 1)
-	go h.run(ready)
-
-	select {
-	case err := <-ready:
-		if err != nil {
-			return nil, err
-		}
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-
-	setActiveHost(h)
-	if err := h.waitRequestContexts(ctx); err != nil {
-		return nil, h.cleanupAfterRequestContextFailure(err)
-	}
-	return h, nil
 }
 
 // run is the host thread body. It never returns control of this OS thread
@@ -207,6 +161,7 @@ func (h *Host) run(ready chan<- error) {
 		return
 	}
 	setActiveHost(h)
+	C.shim_lifecycle_initialize(C.uint64_t(h.life.epoch))
 	rc := int(C.shim_start(u16ptr(cache), C.int(len(cache)),
 		u16ptr(root), C.int(len(root)), u16ptr(shell), C.int(len(shell)),
 		u16ptr(logf), C.int(len(logf))))
@@ -215,12 +170,17 @@ func (h *Host) run(ready chan<- error) {
 	runtime.KeepAlive(shell)
 	runtime.KeepAlive(logf)
 	if rc != 0 {
-		clearActiveHost(h)
 		ready <- fmt.Errorf("cef: shim_start(cache=%q log=%q) failed rc=%d win32_error=%d",
 			h.opts.CachePath, h.opts.LogPath, rc, uint32(C.shim_last_error()))
-		return
+		var state C.shim_lifecycle_snapshot_t
+		C.shim_lifecycle_snapshot(&state)
+		if state.initialized == 0 {
+			clearActiveHost(h)
+			return
+		}
 	}
 	h.log.Info("cef.host.start", "module", moduleBrowser, "receipt", true,
+		"startup_complete", rc == 0,
 		"content_cache_path", h.opts.CachePath,
 		"shell_cache_path", h.opts.ShellCachePath,
 		"root_cache_path", filepath.Dir(h.opts.CachePath),
@@ -230,12 +190,14 @@ func (h *Host) run(ready chan<- error) {
 		"process_switches", processSwitches(), "net_log", os.Getenv(EnvNetLog))
 	logEngineWindowsVersion(h.log)
 
-	ready <- nil
+	if rc == 0 {
+		ready <- nil
+	}
 
 	statsTicker := time.NewTicker(5 * time.Second)
 	defer statsTicker.Stop()
 	native := newNativePump(h.log, h.threadID)
-	defer close(native.stop)
+	defer native.stopAndJoin()
 
 	for {
 		native.drain()

@@ -18,7 +18,7 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 		return
 	}
 	if ctx.Err() != nil || run.State == indexStateStopping {
-		s.settleWorker(ctx, database, runID)
+		s.settleWorker(ctx, database, runID, handle.attempt)
 		return
 	}
 	started, err := s.persistRun(database, runID, func(current *indexRun) {
@@ -32,13 +32,16 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 		return
 	}
 	if started.State != indexStateRunning {
-		s.settleWorker(ctx, database, runID)
+		s.settleWorker(ctx, database, runID, handle.attempt)
 		return
 	}
 
-	for _, memoryID := range indexIDs(run) {
+	queue := indexIDs(run)
+	for len(queue) != 0 {
+		memoryID := queue[0]
+		queue = queue[1:]
 		if ctx.Err() != nil {
-			s.settleWorker(ctx, database, runID)
+			s.settleWorker(ctx, database, runID, handle.attempt)
 			return
 		}
 		run, err = s.loadRun(database, runID)
@@ -48,7 +51,7 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 			return
 		}
 		target, ok := run.Targets[memoryID]
-		if !ok || target.State == "succeeded" || target.State == "stale" {
+		if !ok || target.State == "succeeded" || target.State == "deleted" {
 			continue
 		}
 		if _, err = s.persistRun(database, runID, func(current *indexRun) { current.CurrentMemoryID, current.UpdatedAt = memoryID, indexNow() }); err != nil {
@@ -68,31 +71,52 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 				return
 			}
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
-				s.settleWorker(ctx, database, runID)
+				s.settleWorker(ctx, database, runID, handle.attempt)
 				return
 			}
-			code, message := indexIssueFromError(err)
-			state := "failed"
 			if indexStale(err) {
-				state = "stale"
+				retry, reconcileErr := s.reconcileIndexTarget(ctx, database, runID, memoryID, target.UpdatedAt, false)
+				if reconcileErr != nil {
+					if ctx.Err() != nil || errors.Is(reconcileErr, context.Canceled) {
+						s.settleWorker(ctx, database, runID, handle.attempt)
+					} else {
+						s.markRuntimeFailure(database, runID, "The index run could not reconcile a changed record.")
+						s.indexDiagnostic("error", runID, database, "reconcile_failed", errorCause(reconcileErr))
+					}
+					return
+				}
+				if retry {
+					queue = append(queue, memoryID)
+				}
+				continue
 			}
-			if _, err = s.persistTarget(database, runID, memoryID, state, code, cleanIndexMessage(message)); err != nil {
+			code, message := indexIssueFromError(err)
+			if _, err = s.persistTarget(database, runID, memoryID, "failed", code, cleanIndexMessage(message)); err != nil {
 				s.markRuntimeFailure(database, runID, "The index run halted because progress could not be persisted.")
 				s.indexDiagnostic("error", runID, database, "failure_persist_failed", "snapshot_save_failed")
 				return
 			}
-			s.indexRecordDiagnostic("error", run, target, state, code)
+			s.indexRecordDiagnostic("error", run, target, "failed", code)
 			continue
 		}
-		if _, err = s.persistTarget(database, runID, memoryID, "succeeded", "", ""); err != nil {
+		retry, err := s.reconcileIndexTarget(ctx, database, runID, memoryID, target.UpdatedAt, true)
+		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+				s.settleWorker(ctx, database, runID, handle.attempt)
+				return
+			}
 			s.markRuntimeFailure(database, runID, "The index run halted because progress could not be persisted.")
 			s.indexDiagnostic("error", runID, database, "success_persist_failed", "snapshot_save_failed")
 			return
 		}
-		s.indexRecordDiagnostic("info", run, target, "succeeded", "")
+		if retry {
+			queue = append(queue, memoryID)
+		} else {
+			s.indexRecordDiagnostic("info", run, target, "settled", "")
+		}
 	}
 	if ctx.Err() != nil {
-		s.settleWorker(ctx, database, runID)
+		s.settleWorker(ctx, database, runID, handle.attempt)
 		return
 	}
 	finished, err := s.persistRun(database, runID, func(current *indexRun) {
@@ -113,24 +137,52 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 		return
 	}
 	if finished.State == indexStateStopping {
-		s.settleWorker(ctx, database, runID)
+		s.settleWorker(ctx, database, runID, handle.attempt)
 	}
 }
 
-func (s *IndexService) settleWorker(ctx context.Context, database, runID string) {
-	state := indexStateStopped
+func (s *IndexService) settleWorker(ctx context.Context, database, runID string, attempt int) {
+	s.store.mu.Lock()
 	s.mu.Lock()
 	closed := s.closed
 	s.mu.Unlock()
-	if closed || (errors.Is(ctx.Err(), context.Canceled) && s.ctx.Err() != nil) {
-		state = indexStateInterrupted
+	interrupt := closed || (errors.Is(ctx.Err(), context.Canceled) && s.ctx.Err() != nil)
+	engine, err := s.store.readExistingEngineLocked(database)
+	cause, outcome := "snapshot_unavailable", ""
+	if err == nil {
+		run, ok := engine.IndexRuns[runID]
+		if !ok {
+			cause = "run_unavailable"
+			err = errors.New("index run unavailable")
+		} else if run.Attempt != attempt || !stateIsLive(run.State) {
+			s.store.mu.Unlock()
+			s.indexDiagnostic("info", runID, database, "settlement_skipped", "attempt_or_state_changed")
+			return
+		} else {
+			candidate := cloneSnapshot(engine)
+			run = candidate.IndexRuns[runID]
+			state := indexStateStopped
+			if run.State != indexStateStopping && interrupt {
+				state = indexStateInterrupted
+			}
+			outcome = state
+			run.State, run.CurrentMemoryID, run.UpdatedAt, run.Revision = state, 0, indexNow(), run.Revision+1
+			recomputeIndexCounts(&run)
+			candidate.IndexRuns[runID] = run
+			s.store.engines[database] = candidate
+			if err = s.store.saveSnapshotLocked(database); err != nil {
+				cause = "snapshot_save_failed"
+				delete(s.store.engines, database)
+			}
+		}
 	}
-	if _, err := s.persistRun(database, runID, func(run *indexRun) {
-		run.State, run.CurrentMemoryID, run.UpdatedAt = state, 0, indexNow()
-		recomputeIndexCounts(run)
-	}); err != nil {
+	s.store.mu.Unlock()
+	if err != nil {
 		s.markRuntimeFailure(database, runID, "The index run could not persist its stopped state.")
-		s.indexDiagnostic("error", runID, database, "settlement_persist_failed", "snapshot_save_failed")
+		s.indexDiagnostic("error", runID, database, "settlement_persist_failed", cause)
+	} else {
+		s.changed(database)
+		s.store.semanticDiagnostic("info", "palace index maintenance", "module", "palace", "action", "index_settle", "database", database, "run_id", runID, "attempt", attempt, "outcome", outcome)
 	}
 }
 
@@ -184,7 +236,7 @@ func (s *IndexService) persistRun(database, runID string, mutate func(*indexRun)
 	candidate.IndexRuns[runID] = run
 	s.store.engines[database] = candidate
 	if err := s.store.saveSnapshotLocked(database); err != nil {
-		s.store.engines[database] = engine
+		delete(s.store.engines, database)
 		return original, err
 	}
 	s.changed(database)

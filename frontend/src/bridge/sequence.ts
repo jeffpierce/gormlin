@@ -63,7 +63,7 @@ export type OperationItem =
 
 // Dispatch reports, per ingested envelope, which operation it was resolved
 // against (if any) or that it could not be resolved ('orphan'). An orphan is
-// never dropped: it is recorded in the orphan log and, when it carries an
+// retained while unresolved: it is recorded in the orphan log and, when it carries an
 // operation_id or command_id, also buffered so a later 'accepted' can still
 // claim and replay it in original arrival order.
 export type Dispatch =
@@ -136,18 +136,30 @@ export function createOperationTracker(): OperationTracker {
     return state;
   }
 
+  function retire(state: OperationState): void {
+    if (operations.get(state.operationId) !== state) return;
+    operations.delete(state.operationId);
+    if (state.commandId && commandToOperation.get(state.commandId) === state.operationId) commandToOperation.delete(state.commandId);
+    state.queue.length = 0;
+    for (const waiter of state.waiters.splice(0)) waiter({ value: undefined, done: true });
+  }
+
+  function consumed(state: OperationState): void {
+    if (state.ended && state.queue.length === 0) retire(state);
+  }
+
   function pushItem(state: OperationState, item: OperationItem): void {
-    if (state.cancelled) return;
+    const terminal = item.kind === 'result' || item.kind === 'error';
+    if (terminal) { state.terminal = true; state.ended = true; }
+    if (state.cancelled) { if (terminal) retire(state); return; }
     const waiter = state.waiters.shift();
     if (waiter) {
       waiter({ value: item, done: false });
+      consumed(state);
     } else {
       state.queue.push(item);
     }
-    if (item.kind === 'result' || item.kind === 'error') {
-      state.terminal = true;
-      state.ended = true;
-    }
+
   }
 
   // Applies one non-accepted envelope to an already-known operation. This is
@@ -189,16 +201,11 @@ export function createOperationTracker(): OperationTracker {
         }
       }
     }
-    // Mark any orphan-log entries for this operation/command as claimed, for
-    // observability — they were legitimately unknown at ingest time but were
-    // not lost.
-    for (const rec of orphanLog) {
-      const env = rec.envelope;
-      const envOpId = 'operation_id' in env ? (env as { operation_id?: string }).operation_id : undefined;
-      const envCmdId = 'command_id' in env ? (env as { command_id?: string }).command_id : undefined;
-      if (envOpId === operationId || (commandId && envCmdId === commandId)) {
-        rec.claimed = true;
-      }
+    // Claimed payloads now belong to the operation queue/consumer, not a
+    // page-lifetime diagnostic history. orphans() exposes unresolved records.
+    for (let i = orphanLog.length - 1; i >= 0; i--) {
+      const env = orphanLog[i].envelope;
+      if (env.operation_id === operationId || (commandId && env.command_id === commandId)) orphanLog.splice(i, 1);
     }
   }
 
@@ -249,6 +256,7 @@ export function createOperationTracker(): OperationTracker {
           next(): Promise<IteratorResult<OperationItem>> {
             if (state.queue.length > 0) {
               const value = state.queue.shift()!;
+              consumed(state);
               return Promise.resolve({ value, done: false });
             }
             if (state.ended || state.cancelled) {
@@ -259,7 +267,7 @@ export function createOperationTracker(): OperationTracker {
             });
           },
           return(): Promise<IteratorResult<OperationItem>> {
-            state.cancelled = true;
+            cancelHandle(operationId);
             return Promise.resolve({ value: undefined, done: true });
           },
         };
@@ -277,6 +285,7 @@ export function createOperationTracker(): OperationTracker {
       waiter({ value: undefined, done: true });
     }
     state.queue.length = 0;
+    if (state.terminal) retire(state);
   }
 
   function orphans(): readonly OrphanRecord[] {
@@ -285,11 +294,3 @@ export function createOperationTracker(): OperationTracker {
 
   return { ingest, handle, cancelHandle, orphans };
 }
-
-// tsc-checked usage sketch (not executed; see task report for what was not
-// observed at runtime): tracker.ingest({type:'stream',operation_id:'op-1',
-// sequence:0}) before the matching 'accepted' buffers as an orphan; once
-// {type:'accepted',command_id:'cmd-1',operation_id:'op-1'} arrives it is
-// replayed into handle('op-1'); a later sequence:2 (expected 1) yields a
-// sequence-gap item before its own stream item; {type:'result',...} ends
-// the AsyncIterable.

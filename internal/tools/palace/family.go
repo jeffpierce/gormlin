@@ -1,6 +1,5 @@
-// Package palace presents the window's Palace tools as one model-facing family.
-// Existing family handlers remain registered for retained calls and for the
-// separate loopback tool face; this package owns only the in-app projection.
+// Package palace presents Palace tools as one family on every advertised face.
+// Existing family handlers remain registered for retained compatibility calls.
 package palace
 
 import (

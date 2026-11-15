@@ -14,6 +14,8 @@ export interface HostProblemCounts { readonly errors: number; readonly warnings:
 interface LiveClusterDisplayCounts extends LiveClusterCounts { readonly unobserved?: number; readonly as_of?: string; readonly scope?: string; readonly completeness?: string; }
 export interface LiveClusterProps {
   readonly counts?: LiveClusterDisplayCounts;
+  readonly workStatusError?: string | null;
+  readonly onRetryWorkStatus?: () => void;
   /** The host alerts badge's waiting_count, the one fact the Board card and tab badge show; undefined while stale or unobserved. */
   readonly waiting?: number;
   readonly problems?: HostProblemCounts | null;
@@ -65,10 +67,14 @@ function ProblemChip({ problems, error, onOpen }: { readonly problems?: HostProb
   return <button type="button" className={`gormlinLiveCluster__chip gormlinLiveCluster__chip--action ${className}`} aria-label={label} title={label} onClick={onOpen}>{body}</button>;
 }
 
-export function LiveCluster({ counts, waiting, problems, problemsError, onOpenDiagnostics, onOpenBoard }: LiveClusterProps) {
+export function LiveCluster({ counts, workStatusError, onRetryWorkStatus, waiting, problems, problemsError, onOpenDiagnostics, onOpenBoard }: LiveClusterProps) {
   return (
     <div className="gormlinLiveCluster" role="group" aria-label={counts?.scope === 'host-active-work' ? `Host work items observed, as of ${counts.as_of ?? 'not reported'}` : 'Host work counts unavailable'}>
-      <ClusterChip count={counts?.running} state={stateFor('running')} word="running" counts="work items running now" className="gormlinLiveCluster__chip--running" onOpen={onOpenBoard} />
+      {workStatusError ? <button type="button" className="gormlinLiveCluster__chip gormlinLiveCluster__chip--action gormlinLiveCluster__chip--unobserved"
+        aria-label={`${workStatusError} Retry live work status.`} title={workStatusError} onClick={onRetryWorkStatus}>
+        <StatusIndicator state={stateFor('temporarily-degraded')} inheritColor showWord={false} />
+        <span role="status">Work unavailable</span><span>Retry</span>
+      </button> : <ClusterChip count={counts?.running} state={stateFor('running')} word="running" counts="work items running now" className="gormlinLiveCluster__chip--running" onOpen={onOpenBoard} />}
       <ClusterChip count={waiting} state={stateFor('holding')} word="waiting on you" counts="items waiting on your ruling" className="gormlinLiveCluster__chip--holding" onOpen={onOpenBoard} />
       <ProblemChip problems={problems} error={problemsError} onOpen={onOpenDiagnostics} />
     </div>

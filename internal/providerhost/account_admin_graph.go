@@ -82,6 +82,17 @@ func removeAccountGraph(state *config.ProviderState, accountID string) removedAc
 	d := &state.Desired
 	out := removedAccount{notices: clearAccountDefault(d, accountID)}
 	bindings := accountBindingIDs(*d, accountID)
+	ownedLanes := map[string]bool{}
+	for _, route := range d.Routes {
+		if route.AccountID == accountID {
+			ownedLanes[route.BillingLaneID] = true
+		}
+	}
+	for _, binding := range d.Bindings {
+		if bindings[binding.ID] {
+			ownedLanes[binding.BillingLaneID] = true
+		}
+	}
 	removedIDs := map[string]bool{accountID: true}
 	for id := range bindings {
 		removedIDs[id] = true
@@ -129,7 +140,7 @@ func removeAccountGraph(state *config.ProviderState, accountID string) removedAc
 	}
 	lanes := d.BillingLanes[:0]
 	for _, lane := range d.BillingLanes {
-		if usedLanes[lane.ID] {
+		if !ownedLanes[lane.ID] || usedLanes[lane.ID] {
 			lanes = append(lanes, lane)
 			continue
 		}

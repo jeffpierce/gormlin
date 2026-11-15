@@ -47,13 +47,15 @@ func applyBrowserGeneral(c Config, patch seam.GeneralPatch) (Config, error) {
 func generalSettings(c Config) seam.GeneralSettings {
 	return seam.GeneralSettings{DefaultPermissionTier: c.DefaultPermissionTier,
 		ConversationPermissionTiers:      seam.ClonePermissionTierMap(c.ConversationPermissionTiers),
+		StandingAgentPermissionTiers:     seam.ClonePermissionTierMap(c.StandingAgentPermissionTiers),
 		ShowThinkingByDefault:            !c.HideThinkingByDefault,
 		BrowserSidebarCollapsedByDefault: c.BrowserTrailCollapsedByDefault,
 		BrowserSearchURLPrefix:           c.BrowserSearchURLPrefix, BrowserSidebarWidth: c.BrowserSidebarWidth,
 		WorkspaceRoot: c.Tools.WorkspaceRoot, BrowserHomepage: c.BrowserHomepage, LoggingLevel: c.LoggingLevel,
 		LoggingFormat: c.LoggingFormat, LoggingFilePath: c.LoggingFilePath,
 		LoggingRetentionBudgetBytes: c.LoggingRetentionBudgetBytes,
-		SessionMode:                 c.SessionMode, Onboarding: seam.OnboardingPreference(c.Onboarding), PageAccessibilityPolicy: seam.PageAccessibilityPolicy(c.PageAccessibilityPolicy),
+		DAGReplayTotalBytes:         c.DAGReplayTotalBytes, DAGReplayMaxRecords: c.DAGReplayMaxRecords, DAGReplayPerRunBytes: c.DAGReplayPerRunBytes,
+		SessionMode: c.SessionMode, Onboarding: seam.OnboardingPreference(c.Onboarding), PageAccessibilityPolicy: seam.PageAccessibilityPolicy(c.PageAccessibilityPolicy),
 		MaxTokens: c.MaxTokens, SessionBudgetTokens: c.SessionBudgetTokens, ThinkingLevel: c.ThinkingLevel, Temperature: c.Temperature,
 		EditorExecutable: c.EditorExecutable, EditorArguments: cloneStrings(c.EditorArguments),
 		MemoryDatabaseDirectory: c.MemoryDatabaseDirectory, MemoryDefaultDatabase: c.MemoryDefaultDatabase,
@@ -65,6 +67,9 @@ func generalSettings(c Config) seam.GeneralSettings {
 }
 
 func noGeneralFields(p seam.GeneralPatch) bool {
+	if p.DAGReplayTotalBytes != nil || p.DAGReplayMaxRecords != nil || p.DAGReplayPerRunBytes != nil {
+		return false
+	}
 	return p.DefaultPermissionTier == nil && p.ShowThinkingByDefault == nil && p.BrowserSidebarCollapsedByDefault == nil &&
 		p.BrowserSearchURLPrefix == nil && p.BrowserSidebarWidth == nil && p.WorkspaceRoot == nil &&
 		p.BrowserHomepage == nil && p.LoggingLevel == nil && p.LoggingFormat == nil && p.LoggingFilePath == nil && p.LoggingRetentionBudgetBytes == nil && p.SessionMode == nil && p.Onboarding == nil &&

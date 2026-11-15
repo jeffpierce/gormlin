@@ -2,6 +2,7 @@ package alerts
 
 import (
 	"log/slog"
+	"runtime"
 	"sync"
 )
 
@@ -62,10 +63,11 @@ const macNotificationDelegateReceiver = "macos-notification-delegate"
 const heldNativeActivationLimit = 8
 
 var nativeActivation struct {
-	mu      sync.Mutex
-	receive func(string)
-	held    []string
-	log     *slog.Logger
+	mu       sync.Mutex
+	receive  func(string)
+	held     []string
+	draining bool
+	log      *slog.Logger
 }
 
 // SetNativeActivationReceiver names where an in-process notification click is
@@ -75,23 +77,21 @@ var nativeActivation struct {
 func SetNativeActivationReceiver(receive func(uri string)) {
 	nativeActivation.mu.Lock()
 	nativeActivation.receive = receive
-	var held []string
-	if receive != nil {
-		held, nativeActivation.held = nativeActivation.held, nil
+	start := receive != nil && len(nativeActivation.held) > 0 && !nativeActivation.draining
+	if start {
+		nativeActivation.draining = true
 	}
-	log := nativeActivation.log
 	nativeActivation.mu.Unlock()
-	if len(held) == 0 {
-		return
+	if start {
+		drainNativeActivations()
 	}
-	if log == nil {
-		log = slog.Default()
+}
+
+func nativeNotificationReceiver() string {
+	if runtime.GOOS == "linux" {
+		return "linux-notification-action"
 	}
-	log.Info("alerts notification activations released", "module", "alerts", "receipt", true,
-		"held", len(held), "activation_receiver", macNotificationDelegateReceiver)
-	for _, uri := range held {
-		receive(uri)
-	}
+	return macNotificationDelegateReceiver
 }
 
 func deliverNativeActivation(uri string, log *slog.Logger) {
@@ -100,34 +100,44 @@ func deliverNativeActivation(uri string, log *slog.Logger) {
 	}
 	if !IsActivationURI(uri) {
 		log.Warn("alerts notification activation rejected", "module", "alerts", "receipt", true,
-			"effect", "the notification click was ignored",
-			"uri_bytes", len(uri), "error_type", "activation_identity",
-			"cause", "the clicked notification carried no Gormlin alert identity")
+			"effect", "the notification click was ignored", "uri_bytes", len(uri), "cause", "not_a_gormlin_activation")
 		return
 	}
 	nativeActivation.mu.Lock()
-	receive := nativeActivation.receive
-	if receive == nil {
-		dropped := 0
-		if len(nativeActivation.held) >= heldNativeActivationLimit {
-			dropped = len(nativeActivation.held[0])
-			nativeActivation.held = nativeActivation.held[1:]
-		}
-		nativeActivation.held = append(nativeActivation.held, uri)
-		nativeActivation.log = log
-		held := len(nativeActivation.held)
-		nativeActivation.mu.Unlock()
-		if dropped > 0 {
-			log.Warn("alerts notification activation dropped", "module", "alerts", "receipt", true,
-				"effect", "the oldest notification clicks were discarded",
-				"dropped_bytes", dropped, "held", held, "cause", "held activation queue full before a receiver registered")
-		}
-		log.Info("alerts notification activation held", "module", "alerts", "receipt", true,
-			"uri_bytes", len(uri), "held", held, "cause", "no activation receiver is registered yet")
-		return
+	if len(nativeActivation.held) >= heldNativeActivationLimit {
+		nativeActivation.held = nativeActivation.held[1:]
+		log.Warn("alerts notification activation dropped", "module", "alerts", "receipt", true,
+			"effect", "oldest_pending_click_dropped", "cause", "activation_queue_full")
+	}
+	nativeActivation.held = append(nativeActivation.held, uri)
+	nativeActivation.log = log
+	start := nativeActivation.receive != nil && !nativeActivation.draining
+	if start {
+		nativeActivation.draining = true
 	}
 	nativeActivation.mu.Unlock()
-	log.Info("alerts notification activated", "module", "alerts", "receipt", true,
-		"uri_bytes", len(uri), "activation_receiver", macNotificationDelegateReceiver)
-	receive(uri)
+	if start {
+		drainNativeActivations()
+	}
+}
+
+// The same FIFO drains held and newly arrived callbacks. Calling the consumer
+// outside the mutex permits receiver rebinding without reentrant deadlocks.
+func drainNativeActivations() {
+	for {
+		nativeActivation.mu.Lock()
+		if nativeActivation.receive == nil || len(nativeActivation.held) == 0 {
+			nativeActivation.draining = false
+			nativeActivation.mu.Unlock()
+			return
+		}
+		receive, uri, log := nativeActivation.receive, nativeActivation.held[0], nativeActivation.log
+		nativeActivation.held = nativeActivation.held[1:]
+		nativeActivation.mu.Unlock()
+		if log != nil {
+			log.Info("alerts native activation delivered", "module", "alerts", "receipt", true,
+				"activation_receiver", nativeNotificationReceiver(), "uri_bytes", len(uri))
+		}
+		receive(uri)
+	}
 }

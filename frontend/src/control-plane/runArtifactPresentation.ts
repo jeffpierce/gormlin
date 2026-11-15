@@ -34,7 +34,12 @@ export function projectRunArtifacts(snapshot: RunArtifactsSnapshot): { readonly 
       const id = JSON.stringify([snapshot.run_id, file.group, file.location_id, file.artifact_id]);
       const observedState = state(file);
       rows.set(id, file);
+      const agentAttributions = file.agent_attributions?.map((attribution) => ({
+        ...attribution,
+        sources: attribution.sources.map((source) => ({ ...source })),
+      }));
       return { id, path: file.group === 'evidence' && file.display_path !== undefined ? file.display_path : file.path, ...(file.repository === undefined ? {} : { repository: file.repository }), kind: file.kind, ...(file.agent_name === undefined ? {} : { agentName: file.agent_name }),
+        ...(agentAttributions === undefined ? {} : { agentAttributions }),
         ...(observedState === undefined ? {} : { state: observedState }), ...(file.action === undefined ? {} : { action: file.action.kind }) };
     }) })) };
   return { model, rows };

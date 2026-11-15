@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/provider/readhttp"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -12,7 +13,7 @@ import (
 
 func discoverAnthropicPages(ctx context.Context, client *http.Client, provider seam.APIKeyProvider,
 	origin string, apply func(*http.Request) error) (seam.ProviderModelList, error) {
-	endpoint, err := url.Parse(origin + providerListPath[provider])
+	endpoint, err := url.Parse(strings.TrimRight(origin, "/") + providerListPath[provider])
 	if err != nil {
 		return seam.ProviderModelList{}, invalid("request_build_failed")
 	}

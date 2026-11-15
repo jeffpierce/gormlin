@@ -75,7 +75,7 @@ func (t *Transition) Recover(log *slog.Logger, key, msg string, attrs ...any) bo
 	if !failing {
 		return false
 	}
-	attrs = append(attrs, "recovered", true, "repeats", ep.repeats)
+	attrs = append(attrs, "receipt", true, "recovered", true, "repeats", ep.repeats)
 	if ep.cause != "" {
 		attrs = append(attrs, "prior_cause", ep.cause)
 	}

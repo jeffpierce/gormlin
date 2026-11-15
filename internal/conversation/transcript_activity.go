@@ -19,6 +19,10 @@ func (f *TranscriptFiles) Activity(ctx context.Context, conversationID string) (
 	if err != nil {
 		return time.Time{}, 0, err
 	}
+	projection, err := projectCommitted(conversationID, state.ordered)
+	if err != nil {
+		return time.Time{}, 0, err
+	}
 	var last time.Time
 	messages := 0
 	for _, line := range state.ordered {
@@ -26,6 +30,9 @@ func (f *TranscriptFiles) Activity(ctx context.Context, conversationID string) (
 			continue
 		}
 		if line.Kind == "message" {
+			if !projection.entries[line.EntryID] {
+				continue
+			}
 			messages++
 		}
 		if line.At.After(last) {

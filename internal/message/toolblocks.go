@@ -26,13 +26,20 @@ func emitToolStarted(sink *sequencedSink, messageID seam.OpaqueID, call tools.To
 	return sink.Emit(ev)
 }
 
-// emitToolCompleted emits gormlin.message.stream.v1's tool.completed event
+// emitToolCompleted is the standalone completion helper. The loop uses the
+// prepared result too, so its canonical continuation matches the retained event.
+func emitToolCompleted(sink *sequencedSink, messageID seam.OpaqueID, call tools.ToolCall, result tools.ToolResult) error {
+	_, ev, _ := prepareToolCompleted(sink, messageID, call, result)
+	return sink.emitPrepared(ev)
+}
+
+// toolCompletedEvent builds gormlin.message.stream.v1's tool.completed event
 // for one call's result. The delta block is the same enriched tool_result
 // block the durable row carries (toolResultBlock). The page bridge consumes
 // its canonical ToolResult; older retained rows remain readable at the edge.
-func emitToolCompleted(sink *sequencedSink, messageID seam.OpaqueID, call tools.ToolCall, result tools.ToolResult) error {
+func toolCompletedEvent(sequence int64, messageID seam.OpaqueID, call tools.ToolCall, result tools.ToolResult) seam.StreamEvent {
 	ev := seam.StreamEvent{
-		Sequence:       nextSequence(sink),
+		Sequence:       sequence,
 		EventType:      seam.StreamToolCompleted,
 		MessageID:      messageID,
 		ProviderItemID: providerToolItemID(call),
@@ -44,7 +51,7 @@ func emitToolCompleted(sink *sequencedSink, messageID seam.OpaqueID, call tools.
 			Source: "internal/tools.Registry", Type: "tool_error", Message: result.Content,
 		}
 	}
-	return sink.Emit(ev)
+	return ev
 }
 
 func providerToolItemID(call tools.ToolCall) *string {

@@ -49,10 +49,10 @@ func largerContextSummaryOutputReserve(window, current int64) (int64, error) {
 type retainContextSummaryRetry func(request seam.DispatchRequest, consumed int, attempts []seam.OpaqueID) error
 
 func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
-	base, firstRequest seam.DispatchRequest, previous, remaining string, window, initialOutputTokens int64,
+	base, firstRequest seam.DispatchRequest, previous, remaining string, budget contextSummaryBudget, initialOutputTokens int64,
 	firstConsumed int, firstEstimate int64, retryAlreadyUsed bool, priorAttempts []seam.OpaqueID,
 	retain retainContextSummaryRetry, chunk int) (string, int, int64, []seam.OpaqueID, error) {
-	a.logContextSummaryRequest(job, firstRequest, window, chunk, firstConsumed, firstEstimate, "dispatch_summary",
+	a.logContextSummaryRequest(job, firstRequest, budget, chunk, firstConsumed, firstEstimate, "dispatch_summary",
 		"initial_chunk", len(previous))
 	candidate, id, err := a.summarizeContextChunk(ctx, job, adapter, firstRequest)
 	attempts := append([]seam.OpaqueID(nil), priorAttempts...)
@@ -78,7 +78,7 @@ func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dis
 		a.logContextSummaryCap(job, chunk, id, 2, firstRequest.MaxTokens, "fail", "output_cap_exhausted")
 		return "", firstConsumed, firstEstimate, attempts[len(priorAttempts):], errContextSummaryRetryExhausted
 	}
-	retryTokens, reserveErr := largerContextSummaryOutputReserve(window, initialOutputTokens)
+	retryTokens, reserveErr := largerContextSummaryOutputReserve(budget.ProviderWindow, initialOutputTokens)
 	if reserveErr != nil {
 		a.logContextSummaryCap(job, chunk, id, 1, firstRequest.MaxTokens, "fail", "retry_window_too_small")
 		return "", firstConsumed, firstEstimate, attempts[len(priorAttempts):], errContextSummaryRetryNoSpace
@@ -87,7 +87,7 @@ func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dis
 		"retry_output_reserve_tokens", retryTokens)
 	retryBase := base
 	retryBase.ContextSummaryRetry = true
-	retryRequest, retryConsumed, retryEstimate, fitErr := nextContextSummaryChunk(retryBase, previous, remaining, window, retryTokens)
+	retryRequest, retryConsumed, retryEstimate, fitErr := nextContextSummaryChunkWithin(retryBase, previous, remaining, budget.inputLimit(retryTokens), retryTokens)
 	if fitErr != nil {
 		a.logContextSummaryFailure(job, chunk, "retry_window_too_small", "retry_output_reserve_tokens", retryTokens)
 		return "", firstConsumed, retryEstimate, attempts[len(priorAttempts):], errContextSummaryRetryNoSpace
@@ -97,7 +97,7 @@ func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dis
 			return "", firstConsumed, retryEstimate, attempts[len(priorAttempts):], err
 		}
 	}
-	a.logContextSummaryRequest(job, retryRequest, window, chunk, retryConsumed, retryEstimate,
+	a.logContextSummaryRequest(job, retryRequest, budget, chunk, retryConsumed, retryEstimate,
 		"retry_summary", "retry_after_output_cap", len(previous))
 	retrySummary, retryID, retryErr := a.summarizeContextChunk(ctx, job, adapter, retryRequest)
 	if retryID != "" {
@@ -122,12 +122,14 @@ func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dis
 	return retrySummary, retryConsumed, retryEstimate, attempts[len(priorAttempts):], nil
 }
 
-func (a *Authority) logContextSummaryRequest(job *dispatchJob, request seam.DispatchRequest, window int64,
+func (a *Authority) logContextSummaryRequest(job *dispatchJob, request seam.DispatchRequest, budget contextSummaryBudget,
 	chunk, sourceBytes int, estimated int64, decision, cause string, previousBytes int) {
 	a.log.Info("message: context summary request prepared", "module", "message", "receipt", true,
 		"operation_id", job.op.operationID, "decision", decision, "cause", cause,
 		"chunk", chunk, "source_bytes", sourceBytes, "previous_summary_bytes", previousBytes,
-		"estimated_input_tokens", estimated, "input_budget_tokens", window-request.MaxTokens,
+		"estimated_input_tokens", estimated, "input_budget_estimate_tokens", budget.inputLimit(request.MaxTokens),
+		"summary_window_bound_tokens", budget.ProviderWindow, "recovery_bound", budget.RecoveryBound,
+		"estimate_per_provider_token", budget.Scale,
 		"output_reserve_tokens", request.MaxTokens, "thinking_off_retry", request.ContextSummaryRetry)
 }
 

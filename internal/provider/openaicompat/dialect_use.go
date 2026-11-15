@@ -51,7 +51,9 @@ func requestOptions(ctx context.Context, l *slog.Logger, d compatdialect.Dialect
 		l.DebugContext(ctx, "dialect assumed", "field", compatdialect.FieldTokenLimitParam, "assumed", opts.TokenLimitParam)
 	}
 	switch {
-	case d.StreamUsage.Is(compatdialect.UsageAlways), d.StreamUsage.Is(compatdialect.UsageAbsent):
+	// Historical probe observations of "always" came from requested usage.
+	// Only an explicit declaration qualifies omission on that basis.
+	case d.StreamUsage.State == compatdialect.Declared && d.StreamUsage.Is(compatdialect.UsageAlways), d.StreamUsage.Is(compatdialect.UsageAbsent):
 		opts.OmitStreamUsage = true
 	case !d.StreamUsage.Known():
 		l.DebugContext(ctx, "dialect assumed", "field", compatdialect.FieldStreamUsage, "assumed", "send stream_options.include_usage")
@@ -64,7 +66,8 @@ func requestOptions(ctx context.Context, l *slog.Logger, d compatdialect.Dialect
 }
 
 // checkTools fails at the point of cause when the request carries tools and the
-// dialect says the host cannot call them. Unknown never blocks.
+// operator explicitly declares the host cannot call them. An observed rejection
+// from one probed model is not a host-wide veto. Unknown never blocks.
 func checkTools(ctx context.Context, l *slog.Logger, a *Adapter, body []byte) error {
 	var probe struct {
 		Tools []json.RawMessage `json:"tools"`
@@ -74,7 +77,7 @@ func checkTools(ctx context.Context, l *slog.Logger, a *Adapter, body []byte) er
 		return nil
 	}
 	d := a.settings.Dialect
-	if d.ToolCalling.Is(compatdialect.Unsupported) {
+	if d.ToolCalling.State == compatdialect.Declared && d.ToolCalling.Is(compatdialect.Unsupported) {
 		l.InfoContext(ctx, "openaicompat tools refused before sending", "receipt", true, "tool_count", len(probe.Tools),
 			"field", compatdialect.FieldToolCalling, "state", d.ToolCalling.State, "request_sent", false)
 		refusal := provider.Refuse("openaicompat", "tool_calling_unsupported_by_host").(*provider.RequestRefusal)
@@ -83,6 +86,9 @@ func checkTools(ctx context.Context, l *slog.Logger, a *Adapter, body []byte) er
 	}
 	if !d.ToolCalling.Known() {
 		l.DebugContext(ctx, "dialect assumed", "field", compatdialect.FieldToolCalling, "assumed", "supported", "tool_count", len(probe.Tools))
+	} else if d.ToolCalling.State == compatdialect.Observed {
+		l.DebugContext(ctx, "model tool observation does not constrain host dispatch", "field", compatdialect.FieldToolCalling,
+			"observed", d.ToolCalling.Value, "selected_model", a.binding.VendorModelID, "tool_count", len(probe.Tools))
 	}
 	return nil
 }

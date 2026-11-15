@@ -3,13 +3,14 @@ package credentialsource
 import (
 	"context"
 	"encoding/json"
-	"errors"
+
+	"log/slog"
 	"path/filepath"
 	"time"
 )
 
 // anthropicSignInDocument is the one definition of Claude's OAuth record fields.
-// Refresh writes preserve unknown surrounding JSON fields as raw messages.
+// Private refresh merges preserve unknown surrounding JSON fields.
 type anthropicSignInDocument struct {
 	OAuth *anthropicSignInDocumentOAuth `json:"claudeAiOauth"`
 }
@@ -53,16 +54,24 @@ const anthropicUseSkew = anthropicPreflightSkew
 
 // ObserveAnthropicSignInToken returns the subscription access token for a
 // pre-flight call inside the caller's own frame. If it is near expiry, the
-// observer refreshes through the selected Claude Code store and writes the
-// rotated OAuth record back there. It never returns or logs the file contents.
-// Retry warnings carry only closed causes. The access token reaches only the
-// caller that makes the qualified provider request.
+// observer uses only a still-valid external token unless its request has an
+// explicit session owner. Production discovery uses ObserveDiscoveredClaudeSession;
+// enrolled handles supply their exact account owner. No vendor store is written.
 func ObserveAnthropicSignInToken(ctx context.Context, path string, now time.Time) (string, AnthropicSignInCause, string) {
 	return observeAnthropicSignIn(ctx, path, now, anthropicPreflightSkew)
 }
 
-// observeAnthropicSignIn is the single read of the sign-in file. skew is how much
-// remaining validity the caller requires; see the two constants above.
+// ObserveDiscoveredClaudeSession refreshes a host-derived discovery source using
+// the same profile's session authority. It does not invent an enrolled account.
+func ObserveDiscoveredClaudeSession(ctx context.Context, path string, now time.Time, sessions OAuthSessionOwner, logger *slog.Logger) (string, AnthropicSignInCause, string) {
+	const sourceID = "file:anthropic:claude-signin"
+	ctx = withCredentialReadLogContext(ctx, logger, sourceID)
+	ctx = withOAuthRetention(ctx, sessions, sourceID, "", true)
+	return observeAnthropicSignIn(ctx, path, now, anthropicPreflightSkew)
+}
+
+// observeAnthropicSignIn observes the external selection at use, then resolves
+// its current Gormlin-owned refresh lineage without writing the vendor store.
 func observeAnthropicSignIn(ctx context.Context, path string, now time.Time, skew time.Duration) (string, AnthropicSignInCause, string) {
 	if ctx == nil || ctx.Err() != nil {
 		return "", AnthropicSignInCancelled, ""
@@ -74,7 +83,7 @@ func observeAnthropicSignIn(ctx context.Context, path string, now time.Time, ske
 	for {
 		data, store, err := readAnthropicSignInStore(ctx, path)
 		if err != nil {
-			if errors.Is(ctx.Err(), context.Canceled) {
+			if ctx.Err() != nil {
 				return "", AnthropicSignInCancelled, ""
 			}
 			cause := readCause(err)
@@ -85,51 +94,31 @@ func observeAnthropicSignIn(ctx context.Context, path string, now time.Time, ske
 		}
 		var document anthropicSignInDocument
 		parseErr := json.Unmarshal(data, &document)
-		clear(data)
 		if parseErr != nil {
-			if ctx.Err() != nil {
-				if errors.Is(ctx.Err(), context.Canceled) {
-					return "", AnthropicSignInCancelled, ""
-				}
-				return "", AnthropicSignInFileUnreadable, credentialReadIncomplete
-			}
+			clear(data)
 			if retry.wait(ctx, credentialReadIncomplete, false) {
 				continue
 			}
-			if errors.Is(ctx.Err(), context.Canceled) {
+			if ctx.Err() != nil {
 				return "", AnthropicSignInCancelled, ""
 			}
 			return "", AnthropicSignInFileUnreadable, credentialReadIncomplete
 		}
 		if document.OAuth == nil || document.OAuth.AccessToken == "" {
+			clear(data)
 			return "", AnthropicSignInNoRecord, ""
 		}
-		logger, sourceID := credentialReadLogTarget(ctx)
-		resolved, hadPending := resolvePendingForRead(ctx, store, data, logger, sourceID, anthropicAccountLogID(ctx))
-		if hadPending {
-			clear(data)
-			data = resolved
-			if parseErr = json.Unmarshal(data, &document); parseErr != nil || document.OAuth == nil || document.OAuth.AccessToken == "" {
-				clear(data)
-				return "", AnthropicSignInFileUnreadable, credentialReadIncomplete
-			}
-		}
-		if !time.UnixMilli(document.OAuth.ExpiresAt).UTC().After(now.Add(skew)) {
-			logger, sourceID := credentialReadLogTarget(ctx)
-			token, cause, detail := refreshAnthropicSignInFrom(ctx, path, store, data, now, logger, sourceID)
-			clear(data)
-			return token, cause, detail
-		}
+		token, cause, detail := resolveClaudeSession(ctx, path, store, data, now, skew)
+		clear(data)
 		if ctx.Err() != nil {
-			clear(data)
 			return "", AnthropicSignInCancelled, ""
 		}
-		token := document.OAuth.AccessToken
-		clear(data)
-		return token, "", ""
+		if cause == claudeSourceChanged {
+			continue
+		}
+		return token, cause, detail
 	}
 }
-
 func logAnthropicSignInRead(ctx context.Context, store string, started time.Time, data []byte) {
 	logger, sourceID := credentialReadLogTarget(ctx)
 	args := []any{"module", "credential", "store", store, "bytes", len(data),

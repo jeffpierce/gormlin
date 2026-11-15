@@ -1,5 +1,6 @@
 import type { ContextCompactionSettings } from '../bridge/configClient';
 import type { ContextWindowMeasurement } from '../bridge/generated/usage.gen';
+import { contextPercentEstimated, plannedWindowText } from '../usage/contextProvenance';
 import { nextRequestEstimateText, windowScopeText, windowUnknownText } from '../usage/contextWindowScopeText';
 
 function tokenCount(value: number | null | undefined): string | undefined {
@@ -64,7 +65,7 @@ export function contextStripTooltipText(options: ContextStripTooltipOptions): st
   } else if (options.selectionMismatch) {
     parts.push('There is no context reading for the selected conversation and model. The previous reading belongs to a different selection.');
   } else if (used && usable && percent) {
-    parts.push(`Context: ${used} of ${usable} usable tokens for ${measurement?.window_scope ? 'that model' : 'this model'} (${percent}).`);
+    parts.push(`Context: ${used} of ${usable} usable tokens for ${measurement?.window_scope ? 'that model' : 'this model'} (${contextPercentEstimated(measurement) ? 'estimated ' : ''}${percent}).`);
   } else if (unknown) {
     parts.push(unknown);
   } else if (options.unavailableReason) {
@@ -79,6 +80,10 @@ export function contextStripTooltipText(options: ContextStripTooltipOptions): st
     parts.push('The context window or reserve is unavailable, so the usable context limit cannot be fully explained.');
   }
 
+  if (measurement) {
+    const planned = plannedWindowText(measurement);
+    if (planned) parts.push(planned);
+  }
   const nextEstimate = nextRequestEstimateText(measurement);
   if (nextEstimate) {
     parts.push(nextEstimate);

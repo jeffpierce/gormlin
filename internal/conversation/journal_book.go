@@ -42,7 +42,16 @@ var journal = &journalBook{intents: map[string]*dispatchIntent{}}
 func admitDispatchIntent(in dispatchIntent) error {
 	journal.mu.Lock()
 	defer journal.mu.Unlock()
+	if in.OperationID == "" {
+		return journalError(seam.CodeProtocolUnqualified, "dispatch_operation_missing", "The dispatch operation identity is unavailable.")
+	}
+	if journal.intents[in.OperationID] != nil {
+		return journalError(seam.CodeConversationActionConflict, "dispatch_operation_reused", "This operation identity is already owned by a dispatch.")
+	}
 	for _, other := range journal.intents {
+		if in.CommandID != "" && other.CommandID == in.CommandID {
+			return journalError(seam.CodeConversationActionConflict, "command_already_admitted", "This command is already owned by a dispatch.")
+		}
 		if in.Active && other.Active && other.ConversationID == in.ConversationID {
 			return journalError(seam.CodeConversationBusy, "operation_still_active", "A reply is still running for this conversation.")
 		}

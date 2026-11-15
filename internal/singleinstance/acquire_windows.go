@@ -3,9 +3,12 @@
 package singleinstance
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/sys/windows"
 )
@@ -20,11 +23,15 @@ import (
 //
 // A primary also starts the named-pipe listener before returning, so an
 // activation forwarded immediately after this call has somewhere to land.
-func Acquire(dataRoot string, log *slog.Logger) (*Holder, error) {
+func acquire(dataRoot string, log *slog.Logger, window bool) (*Holder, error) {
 	if log == nil {
 		log = slog.Default()
 	}
-	names := NamesFor(dataRoot)
+	root, err := ResolveRoot(dataRoot)
+	if err != nil {
+		return nil, err
+	}
+	names := NamesFor(root)
 	mutexName, err := windows.UTF16PtrFromString(names.Mutex)
 	if err != nil {
 		return nil, err
@@ -50,7 +57,7 @@ func Acquire(dataRoot string, log *slog.Logger) (*Holder, error) {
 		names:       names,
 		role:        RolePrimary,
 		log:         log,
-		activations: make(chan string, activationBuffer),
+		activations: activationQueue(window),
 		stop:        make(chan struct{}),
 	}
 	listener, err := newPipeListener(holder)
@@ -58,11 +65,12 @@ func Acquire(dataRoot string, log *slog.Logger) (*Holder, error) {
 		_ = windows.CloseHandle(handle)
 		return nil, err
 	}
+	holder.stopListener = listener.cancelActive
 	holder.release = func() error {
-		// Unblock the pending accept first: the listener is parked inside
-		// ConnectNamedPipe and only a connection wakes it. Then drop the mutex
-		// name so the next launch can become primary.
-		listener.unblock()
+		// Keep the root name until the exact outstanding operation and listener
+		// are drained. Close has already requested cancellation before children.
+		_ = listener.cancelActive()
+		holder.stopped.Wait()
 		return windows.CloseHandle(handle)
 	}
 	holder.stopped.Add(1)
@@ -83,20 +91,33 @@ func Acquire(dataRoot string, log *slog.Logger) (*Holder, error) {
 // give the already-running host; without the grant the primary can raise its
 // window and still lose the foreground race, and the click would look ignored.
 func Forward(dataRoot, payload string, timeout time.Duration, log *slog.Logger) error {
+	started := time.Now()
 	if log == nil {
 		log = slog.Default()
 	}
-	if len(payload) == 0 || len(payload) > maxPayloadBytes {
+	if timeout <= 0 {
+		timeout = 2 * time.Second
+	}
+	deadline := time.Now().Add(timeout)
+	if len(payload) == 0 || len(payload)+1 > maxPayloadBytes {
 		return errors.New("singleinstance: activation payload is empty or larger than the bounded limit")
 	}
-	names := NamesFor(dataRoot)
-	pipe, err := dialPipe(names.Pipe, timeout)
+	if !utf8.ValidString(payload) {
+		return errors.New("singleinstance: activation payload is not valid UTF-8")
+	}
+	root, err := ResolveRoot(dataRoot)
+	if err != nil {
+		return err
+	}
+	names := NamesFor(root)
+	pipe, err := dialPipe(names.Pipe, deadline)
 	if err != nil {
 		return err
 	}
 	defer windows.CloseHandle(pipe)
 
-	greeting, err := readMessage(pipe)
+	observer := pipeIOObserver{log: log, rootKey: names.Key, side: "client"}
+	greeting, err := readMessage(pipe, "greeting_read", deadline, nil, observer)
 	if err != nil {
 		return err
 	}
@@ -104,18 +125,24 @@ func Forward(dataRoot, payload string, timeout time.Duration, log *slog.Logger) 
 	if ok {
 		grantForeground(pid, names.Key, log)
 	}
-	if err = writeMessage(pipe, payload); err != nil {
+	if !time.Now().Before(deadline) {
+		return fmt.Errorf("singleinstance: forward deadline expired after foreground grant: %w", context.DeadlineExceeded)
+	}
+	if err = writeMessage(pipe, payload, "payload_write", deadline, nil, observer); err != nil {
 		return err
 	}
-	ack, err := readMessage(pipe)
+	ack, err := readMessage(pipe, "ack_read", deadline, nil, observer)
 	if err != nil {
 		return err
+	}
+	if ack == noWindowPayload {
+		return ErrNoWindowOwner
 	}
 	if ack != ackPayload {
 		return ErrForwardRefused
 	}
 	log.Info("single instance forwarded", "module", "singleinstance", "receipt", true,
 		"root_key", names.Key, "pipe", names.Pipe, "primary_pid", pid,
-		"payload_bytes", len(payload), "acknowledged", true)
+		"payload_bytes", len(payload), "acknowledged", true, "elapsed_ms", time.Since(started).Milliseconds())
 	return nil
 }

@@ -2,7 +2,7 @@ package conversation
 
 import (
 	"context"
-	"sort"
+	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -29,47 +29,73 @@ type rolloverFact struct {
 // rebuildCommittedRollovers refills the context hub's rollover books from the
 // rollover facts of the transcripts in files, logging one receipt line.
 func (s *Store) rebuildCommittedRollovers(ctx context.Context, files *TranscriptFiles) error {
+	ctx, flushNotifications := stateNotificationScope(ctx)
+	defer flushNotifications()
+	hub.action.Lock()
+	defer hub.action.Unlock()
 	started := time.Now()
-	ids, err := files.ConversationIDs(ctx)
+	retained, scanned, err := readRetainedRollovers(ctx, files)
 	if err != nil {
-		return err
-	}
-	defer func() { files.notePass("rollovers", started, len(ids)) }()
-	var facts []rolloverFact
-	for _, id := range ids {
-		has, hasErr := files.hasFact(id, factRollover)
-		if hasErr != nil {
-			return hasErr
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
-		if !has {
+		retained.unknown = errors.Join(retained.unknown, err)
+	}
+	defer func() { files.notePass("rollovers", started, scanned) }()
+	for _, entry := range retained.facts {
+		if retained.unknown != nil {
+			break
+		}
+		v := entry.fact.View
+		if retained.issues[v.Predecessor.ConversationID] != nil || retained.issues[v.Successor.ConversationID] != nil {
 			continue
 		}
-		var fact rolloverFact
-		found, factErr := files.ReadFact(ctx, id, factRollover, &fact)
-		if factErr != nil {
-			return factErr
-		}
-		if found && fact.View.Phase == "committed" && fact.View.Successor != nil {
-			s.settleRolloverSuccessor(ctx, files, fact)
-			facts = append(facts, fact)
-		}
-	}
-	sort.Slice(facts, func(a, b int) bool { return facts[a].View.CreatedAt.Before(facts[b].View.CreatedAt) })
-	hub.mu.Lock()
-	rebuilt := 0
-	for _, fact := range facts {
-		id := fact.View.CommandID
-		if _, exists := hub.rollovers[id]; exists {
+		if err := retained.checkLiveEntry(entry); err != nil {
+			retained.issue(err, v.Predecessor.ConversationID, v.Successor.ConversationID)
 			continue
 		}
-		start := fact.Start
-		start.Writer = fact.View.Writer
-		hub.rollovers[id] = &rolloverRecord{view: fact.View, start: start}
-		hub.rolloverOrder = append(hub.rolloverOrder, id)
-		hub.bootstraps[fact.View.Successor.ConversationID] = rolloverBootstrap{command: id, content: fact.View.Bootstrap}
-		rebuilt++
+		if err := retained.validateCoordinate(ctx, v.CommandID, v.Predecessor); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			retained.issue(err, v.Predecessor.ConversationID, v.Successor.ConversationID)
+			continue
+		}
+		if err := validateRolloverSuccessorSetup(ctx, retained.views[v.Successor.ConversationID], entry.fact); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			retained.issue(err, v.Predecessor.ConversationID, v.Successor.ConversationID)
+			continue
+		}
+		if !entry.archived && entry.fact.Title != "" {
+			// Rebuilding may finish missing successor facts just like a live
+			// commit. Keep those writes ordered with both conversations' other
+			// lifecycle owners, in the same action-then-lease order as commit.
+			lease, err := s.homes.ConversationLifecycle().Acquire(ctx, string(v.Predecessor.ConversationID), string(v.Successor.ConversationID))
+			if err == nil {
+				err = func() error {
+					defer lease.Release()
+					return s.settleRolloverSuccessor(ctx, files, entry.fact)
+				}()
+			}
+			if err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				retained.issue(err, v.Predecessor.ConversationID, v.Successor.ConversationID)
+				continue
+			}
+		}
+		if err := retained.validateCoordinate(ctx, v.CommandID, *v.Successor); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			retained.issue(err, v.Predecessor.ConversationID, v.Successor.ConversationID)
+		}
 	}
-	hub.mu.Unlock()
-	s.log.Info("conversation.context_rollover.rebuilt", "module", "conversation", "committed_rollovers", rebuilt)
+	retained.propagatePredecessorIssues()
+	rebuilt := retained.publish()
+	s.log.Info("conversation.context_rollover.rebuilt", "module", "conversation", "committed_rollovers", rebuilt, "affected_conversations", len(retained.issues), "unknown_evidence", retained.unknown != nil)
 	return nil
 }

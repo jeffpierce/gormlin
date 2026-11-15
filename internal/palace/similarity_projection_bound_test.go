@@ -12,8 +12,6 @@ import (
 	"context"
 	"log/slog"
 	"testing"
-
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type similarityFakeView struct {
@@ -49,18 +47,22 @@ func (v *similarityFakeView) EachVector(ctx context.Context, cohort VectorCohort
 }
 func (v *similarityFakeView) Release() {}
 
-func TestSimilarityProjectionRebuildBoundExceeded(t *testing.T) {
-	projection := NewSimilarityProjection(nil, nil, similarityTestCohortReader(2), slog.Default())
-	view := &similarityFakeView{database: "big", generation: Generation{Database: "big", Sequence: 1, Digest: "d"}, count: similarityMaxCohortVectors + 1}
-	err := projection.Rebuild(context.Background(), view)
-	if err == nil {
-		t.Fatal("a cohort over the 8,000-vector bound was accepted")
+func TestSimilarityProjectionAcceptsLargerCohort(t *testing.T) {
+	// A zero TopK makes this check linear while still traversing the entire
+	// cohort. It detects the former arbitrary 8,000-vector refusal.
+	policy := func(context.Context) (SimilarityPolicy, uint64, error) { return SimilarityPolicy{TopK: 0}, 0, nil }
+	store := &Store{dir: t.TempDir()}
+	defer store.Close()
+	projection := NewSimilarityProjection(store, policy, similarityTestCohortReader(2), slog.Default())
+	view := &similarityFakeView{database: "big", generation: Generation{Database: "big", Sequence: 1, Digest: "d"}, count: 8001}
+	file, _, entries, count, err := projection.buildSimilarityFile(context.Background(), view, similarityTestCohort(2), SimilarityPolicy{TopK: 0})
+	if err != nil {
+		t.Fatal(err)
 	}
-	typed, ok := err.(seam.TypedError)
-	if !ok || typed.UnderlyingCause.Type != CauseProjectionBoundExceeded {
-		t.Fatalf("bound-exceeded error = %v, want cause %s", err, CauseProjectionBoundExceeded)
+	if entries != 0 || count != 8001 {
+		t.Fatalf("entries=%d count=%d", entries, count)
 	}
-	if _, state, _ := projection.Stamp("big"); state != ProjectionEmpty {
-		t.Fatalf("state after a refused rebuild = %s, want empty (nothing partial published)", state)
+	if err := projection.closeSimilarityFile(file); err != nil {
+		t.Fatal(err)
 	}
 }

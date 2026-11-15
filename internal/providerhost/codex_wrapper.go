@@ -62,6 +62,13 @@ func wrapperTokens(text string) []string {
 	tokens := make([]string, 0, 8)
 	for _, field := range fields {
 		lower := strings.ToLower(field)
+		// Only Codex payloads are launch targets. npm condition probes and
+		// interpreter paths (notably node.exe) are never the payload.
+		name := lower[strings.LastIndexAny(lower, `/\`)+1:]
+		name = strings.TrimPrefix(name, "%~dp0")
+		if name != "codex.exe" && name != "codex.js" && name != "codex.cjs" && name != "codex.mjs" {
+			continue
+		}
 		for _, suffix := range []string{".js", ".cjs", ".mjs", ".exe"} {
 			// A bare extension (from a PATHEXT edit, say) names no file.
 			if strings.HasSuffix(lower, suffix) && len(lower) > len(suffix) {

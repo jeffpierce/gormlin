@@ -8,8 +8,8 @@ import (
 )
 
 // baseURL is the Ollama the client asks now: the configured URL (Gormlin's
-// one Ollama URL setting, MemoryEmbeddingOllamaURL, read live so an Admin edit
-// applies to the next call), else the fixed default.
+// one Ollama URL setting, MemoryEmbeddingOllamaURL, captured once so an Admin edit
+// applies to the next operation), else the fixed default.
 func (c *Client) baseURL(ctx context.Context) string {
 	if c.url != nil {
 		if configured := strings.TrimRight(strings.TrimSpace(c.url(ctx)), "/"); configured != "" {

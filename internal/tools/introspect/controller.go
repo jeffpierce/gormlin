@@ -49,11 +49,17 @@ func (c *Controller) Thinking(ctx context.Context, params map[string]interface{}
 	if err != nil {
 		return nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	switch mode {
 	case "index":
+		if stringParam(params, "cursor") != "" {
+			return nil, fmt.Errorf("cursor is supported only in thinking read mode")
+		}
 		return runIndex(turns, source, stringParam(params, "filter")), nil
 	case "read":
-		return runRead(turns, source, intParams(params, "turns"))
+		return runRead(turns, source, intParams(params, "turns"), stringParam(params, "cursor"), string(exec.ConversationTarget.ConversationID))
 	default:
 		return nil, fmt.Errorf("mode must be index or read")
 	}

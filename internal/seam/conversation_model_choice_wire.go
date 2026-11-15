@@ -17,12 +17,13 @@ const (
 // surface (conversation picks and the principal default). Fields not used by
 // the action are omitted by the page.
 type ConversationModelChoiceRequest struct {
-	Action         ModelChoiceAction `json:"action"`
-	CommandID      OpaqueID          `json:"command_id,omitempty"`
-	AttachmentID   OpaqueID          `json:"attachment_id,omitempty"`
-	ConversationID OpaqueID          `json:"conversation_id,omitempty"`
-	RouteModel     *RouteModelIntent `json:"route_model,omitempty"`
-	Effort         string            `json:"effort,omitempty"`
+	Action             ModelChoiceAction `json:"action"`
+	CommandID          OpaqueID          `json:"command_id,omitempty"`
+	AttachmentID       OpaqueID          `json:"attachment_id,omitempty"`
+	AttachmentRevision int64             `json:"attachment_revision,omitempty"`
+	ConversationID     OpaqueID          `json:"conversation_id,omitempty"`
+	RouteModel         *RouteModelIntent `json:"route_model,omitempty"`
+	Effort             string            `json:"effort,omitempty"`
 	// WindowChoice is used by set_window: "price_line", "full", or omitted
 	// to return the conversation to not chosen.
 	WindowChoice string `json:"window_choice,omitempty"`

@@ -36,16 +36,17 @@ func (w *windowStartup) startAutomaticStartup() {
 }
 
 func (w *windowStartup) startupAttempt(ctx context.Context) (string, error) {
+	ctx, finish, err := w.beginStartupWork(ctx)
+	if err != nil {
+		return "closing", err
+	}
+	defer finish()
 	w.mu.RLock()
 	providers, options := w.providers, w.bootstrapOptions
 	w.mu.RUnlock()
 	if providers == nil {
-		opened, captured, err := openHostProviderResources(ctx, w.d.configAuthority, w.d.homes, w.d.usage, w.d.flags, w.log, w.registry)
+		opened, captured, err := openHostProviderResourcesForLifetime(ctx, w.ctx, w.d.configAuthority, w.d.homes, w.d.usage, w.d.flags, w.log, w.registry)
 		if err != nil {
-			return "provider_resources", err
-		}
-		if err := w.startup.AttachResources(ctx, opened); err != nil {
-			_ = closeHostProviders(opened, w.log)
 			return "provider_resources", err
 		}
 		// A retry after a failed bootstrap reuses these options, so the operator's
@@ -53,13 +54,19 @@ func (w *windowStartup) startupAttempt(ctx context.Context) (string, error) {
 		w.mu.Lock()
 		w.providers, w.bootstrapOptions = opened, captured
 		w.mu.Unlock()
+		providers = opened
 		options = captured
+	}
+	// Publication is idempotent. An interrupted attachment keeps the same
+	// opened graph reachable for Retry/Stay and the terminal owner join.
+	if err := w.startup.AttachResources(ctx, providers); err != nil {
+		return "provider_resources", err
 	}
 	if _, err := w.startup.Bootstrap(ctx, options); err != nil {
 		return "providers", err
 	}
 	if err := w.finalize(ctx); err != nil {
-		return "workspace", err
+		return w.normalCompositionStage(), err
 	}
 	return "", nil
 }
@@ -76,7 +83,11 @@ func (w *windowStartup) watchLateEnvironment() {
 			w.log.Info("late login environment preparation started", "module", "providerhost", "configuration_revision", w.d.configAuthority.Current().Revision)
 			delay := 250 * time.Millisecond
 			for attempt := 1; w.ctx.Err() == nil; attempt++ {
-				err := w.providers.ReprepareEnvironment(w.ctx, w.d.configAuthority)
+				attemptCtx, finish, err := w.beginStartupWork(w.ctx)
+				if err == nil {
+					err = w.providers.ReprepareEnvironment(attemptCtx, w.d.configAuthority)
+					finish()
+				}
 				if err == nil {
 					w.log.Info("late login environment preparation completed", "module", "providerhost", "configuration_revision", w.d.configAuthority.Current().Revision, "attempts", attempt)
 					break

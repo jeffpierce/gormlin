@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -60,26 +61,33 @@ func capturePolicyRequest(req seam.DispatchRequest) policyRequestState {
 // rolling summary are conversation data. Coverage/digest must be requalified
 // against the retained parent, accepted history and canonical working revision.
 type policySummaryCursor struct {
-	ParentCheckpointID     seam.OpaqueID                `json:"parent_checkpoint_id,omitempty"`
-	SourceDigest           string                       `json:"source_digest"`
-	SourceView             string                       `json:"source_view,omitempty"`
-	PreparedSourceDigest   string                       `json:"prepared_source_digest,omitempty"`
-	CoveredGeneration      int                          `json:"covered_generation"`
-	CoveredWorkingSequence uint64                       `json:"covered_working_sequence"`
-	SummarizedTurns        []seam.ContextSummarizedTurn `json:"summarized_turns"`
-	WindowTokens           int64                        `json:"window_tokens"`
-	OutputTokens           int64                        `json:"output_tokens"`
-	PendingOutputTokens    int64                        `json:"pending_output_tokens,omitempty"`
-	RetryPending           bool                         `json:"retry_pending,omitempty"`
-	EstimatedTokensBefore  int64                        `json:"estimated_tokens_before"`
-	ModelWindow            *seam.UsageModelWindow       `json:"model_window,omitempty"`
-	SourceOffset           int                          `json:"source_offset"`
-	PendingSourceBytes     int                          `json:"pending_source_bytes"`
-	ChunkIndex             int                          `json:"chunk_index"`
-	RollingSummary         string                       `json:"rolling_summary"`
-	CompletedAttemptIDs    []seam.OpaqueID              `json:"completed_attempt_ids"`
-	PendingRequestDigest   string                       `json:"pending_request_digest"`
-	Manual                 bool                         `json:"manual"`
+	ParentCheckpointID      seam.OpaqueID                `json:"parent_checkpoint_id,omitempty"`
+	SourceDigest            string                       `json:"source_digest"`
+	SourceView              string                       `json:"source_view,omitempty"`
+	PreparedSourceDigest    string                       `json:"prepared_source_digest,omitempty"`
+	CoveredGeneration       int                          `json:"covered_generation"`
+	CoveredWorkingSequence  uint64                       `json:"covered_working_sequence"`
+	SummarizedTurns         []seam.ContextSummarizedTurn `json:"summarized_turns"`
+	WindowTokens            int64                        `json:"window_tokens"`
+	BudgetVersion           string                       `json:"budget_version,omitempty"`
+	ProviderWindowTokens    int64                        `json:"provider_window_tokens,omitempty"`
+	PreparationWindowTokens int64                        `json:"preparation_window_tokens,omitempty"`
+	KeepTailTokens          int64                        `json:"keep_tail_tokens,omitempty"`
+	FinalFitLimitTokens     int64                        `json:"final_fit_limit_tokens,omitempty"`
+	EstimateScale           float64                      `json:"estimate_scale,omitempty"`
+	RecoveryBound           bool                         `json:"recovery_bound,omitempty"`
+	OutputTokens            int64                        `json:"output_tokens"`
+	PendingOutputTokens     int64                        `json:"pending_output_tokens,omitempty"`
+	RetryPending            bool                         `json:"retry_pending,omitempty"`
+	EstimatedTokensBefore   int64                        `json:"estimated_tokens_before"`
+	ModelWindow             *seam.UsageModelWindow       `json:"model_window,omitempty"`
+	SourceOffset            int                          `json:"source_offset"`
+	PendingSourceBytes      int                          `json:"pending_source_bytes"`
+	ChunkIndex              int                          `json:"chunk_index"`
+	RollingSummary          string                       `json:"rolling_summary"`
+	CompletedAttemptIDs     []seam.OpaqueID              `json:"completed_attempt_ids"`
+	PendingRequestDigest    string                       `json:"pending_request_digest"`
+	Manual                  bool                         `json:"manual"`
 }
 
 func (cursor policySummaryCursor) pendingOutputTokens() int64 {
@@ -96,6 +104,7 @@ type policyStreamState struct {
 }
 
 type policyCheckpointState struct {
+	DispatchStartedAt          *time.Time                    `json:"dispatch_started_at,omitempty"`
 	Pending                    policyRequestState            `json:"pending"`
 	Canonical                  policyRequestState            `json:"canonical"`
 	Outer                      *policyRequestState           `json:"outer,omitempty"`
@@ -146,6 +155,7 @@ func makePolicyParkPreparation(job *dispatchJob, attemptID seam.OpaqueID, state 
 	state.InboxBoundaryHumanInput = job.inboxBoundaryHumanInput
 	state.LatestHumanInput = job.latestHumanInputID()
 	state.FinalWorkingStart, state.PossibleProviderEffect = job.finalWorkingStart, job.possibleProviderEffect
+	state.DispatchStartedAt = job.dispatchStartedAt
 	state.LastActual = job.policyLastEffect
 	state.GoalExecution, state.GoalControlEvents = job.op.goalExecution, job.op.goalControlEvents
 	state.RelatedGoalContext, state.RelatedGoalContextRead = job.op.relatedGoalContext, job.op.relatedGoalContextRead

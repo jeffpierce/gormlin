@@ -37,6 +37,7 @@ type CallSummaryInteractions struct {
 // *CallFailure instead. Audit is the host-authored block; it is not part of the
 // page-text JSON (the family prints it outside the untrusted frame).
 type CallResult struct {
+	Delivery    seam.WebMCPDelivery           `json:"delivery"`
 	Outcome     seam.WebMCPOutcome            `json:"outcome"`
 	Declarative seam.WebMCPDeclarativeOutcome `json:"declarative,omitempty"`
 	Value       json.RawMessage               `json:"result,omitempty"`

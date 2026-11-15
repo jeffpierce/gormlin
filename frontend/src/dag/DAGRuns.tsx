@@ -1,5 +1,5 @@
 import { CodedMessage } from '../shell/CodedMessage';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ConfigView } from '../bridge/configClient';
@@ -15,24 +15,19 @@ import { ReviewEvidence } from './ReviewEvidence';
 import { reasonText } from '../control-plane/reasonText';
 import { adminErrorText } from '../admin/adminErrorText';
 import { useDisclosureOpen } from './useDisclosureOpen';
+import { classifyDAGMutationFailure } from './dagMutationFailure';
+import { readRetainedDAGMutation as readRetainedForPage, setRetainedDAGMutation as setRetainedForPage, subscribeRetainedDAGMutation as subscribeRetainedForPage, type RetainedDAGMutation as Retained } from './dagMutationRetention';
 
 type FocusRef = { current: HTMLElement | null };
 type DraftTask = { key: string; title: string; instructions: string; standing_agent_id: string; route_model: HeartbeatChoice | null; depends_on: string[]; reviews: string };
 type Draft = { title: string; parent_route_model: HeartbeatChoice | null; tasks: DraftTask[] };
 type ChoiceOption = { key: string; label: string; choice: HeartbeatChoice; unavailable?: string; manual?: boolean };
-type Retained = { contextKey: string; kind: 'create'; payload: DAGCreateCommand } | { contextKey: string; kind: 'control'; payload: DAGTaskCommand };
 type Busy = 'create' | 'control' | null;
 
 const emptyTask = (): DraftTask => ({ key: '', title: '', instructions: '', standing_agent_id: '', route_model: null, depends_on: [], reviews: '' });
 const emptyDraft = (): Draft => ({ title: '', parent_route_model: null, tasks: [] });
 const choiceKey = (choice: HeartbeatChoice) => JSON.stringify([choice.account_id, choice.route_instance_id, choice.vendor_model_id, choice.execution_mode, choice.observation_id]);
 const errorText = (error: unknown): string => adminErrorText(error, 'The Jobs system host reply was unavailable.');
-const definitiveCodes = new Set(['ERR-DAG-CONFLICT', 'ERR-DAG-INVALID', 'ERR-DAG-HELD', 'ERR-GENERATION-STALE', 'ERR-ATTACHMENT-STALE', 'ERR-CONVERSATION-MISSING', 'ERR-CONVERSATION-ACTION-CONFLICT', 'ERR-CONVERSATION-BUSY', 'ERR-BINDING-MISSING', 'ERR-BINDING-AMBIGUOUS', 'ERR-MODEL-SELECTION-HOLD', 'ERR-ADMISSION-QUEUE-FULL', 'ERR-COMMIT-CONFLICT', 'ERR-CONFIG-STALE', 'ERR-CONFIG-INVALID', 'ERR-AGENT-DISABLED', 'ERR-AGENT-UNAVAILABLE']);
-const unanswered = (error: unknown): boolean => {
-  if (typeof error !== 'object' || error === null || Array.isArray(error)) return true;
-  const code = (error as Record<string, unknown>).code;
-  return typeof code !== 'string' || !definitiveCodes.has(code);
-};
 const retainedScope = (retained: Retained): string => retained.kind === 'create'
   ? `conversation ${retained.payload.conversation_id} · head ${retained.payload.expected_head_id} · attachment ${retained.payload.attachment_id}@${retained.payload.attachment_revision}`
   : `run ${retained.payload.run_id} · task ${retained.payload.task_id} · attempt ${retained.payload.expected_attempt_id}`;
@@ -73,10 +68,15 @@ export interface DAGRunsProps { readonly client: HostClient; readonly ready?: Ho
 
 export function DAGRuns({ client, ready = null, onResumeConversation, selectedRunId: sharedRunId, onSelectRun, runListObservation, open, onOpenChange }: DAGRunsProps) {
   const [expanded, setExpanded] = useDisclosureOpen(client, 'job_runs', 'admin', false, open, onOpenChange); const [snapshot, setSnapshot] = useState<DAGSnapshot | null>(null); const [config, setConfig] = useState<ConfigView | null>(null);
-  const [localRunId, setLocalRunId] = useState(''); const selectedRunId = sharedRunId ?? localRunId; const setSelectedRunId = onSelectRun ?? setLocalRunId; const [beforeSequence, setBeforeSequence] = useState<number | undefined>(undefined); const [draft, setDraft] = useState<Draft>(() => emptyDraft());
+  const [localRunId, setLocalRunId] = useState(''); const [beforeSequence, setBeforeSequence] = useState<number | undefined>(undefined);
+  // Automatic page choices belong to Admin; only an operator choice pins the
+  // shared Board/Jobs selection. Older pages must not clear the Board's choice.
+  const selectedRunId = beforeSequence === undefined ? (sharedRunId || localRunId) : localRunId;
+  const setSelectedRunId = (id: string) => { setLocalRunId(id); onSelectRun?.(id); };
+  const [draft, setDraft] = useState<Draft>(() => emptyDraft());
   const [busy, setBusy] = useState<Busy>(null); const [queryBusy, setQueryBusy] = useState(false); const [configBusy, setConfigBusy] = useState(false);
   const [choiceOptions, setChoiceOptions] = useState<readonly ChoiceOption[]>([]); const [choiceBusy, setChoiceBusy] = useState(false); const [choiceError, setChoiceError] = useState<string | null>(null);
-  const [queryError, setQueryError] = useState<string | null>(null); const [mutationError, setMutationError] = useState<string | null>(null); const [status, setStatus] = useState<string | null>(null); const [retained, setRetained] = useState<Retained | null>(null); const [focusRunId, setFocusRunId] = useState<string | null>(null);
+  const [queryError, setQueryError] = useState<string | null>(null); const [mutationError, setMutationError] = useState<string | null>(null); const [status, setStatus] = useState<string | null>(null); const retained = useSyncExternalStore(subscribeRetainedForPage, readRetainedForPage, readRetainedForPage); const [focusRunId, setFocusRunId] = useState<string | null>(null);
   const [childOpenId, setChildOpenId] = useState<string | null>(null); const [childOpenError, setChildOpenError] = useState<string | null>(null);
   const mounted = useRef(true); const querySequence = useRef(0); const mutationSequence = useRef(0); const configSequence = useRef(0);
   const queryInFlight = useRef(false); const configInFlight = useRef(false); const mutationInFlight = useRef(false); const choiceInFlight = useRef(false); const choiceRefreshRequested = useRef(false); const queryContextRef = useRef(''); const mutationContextRef = useRef(''); const runDetailRef = useRef<HTMLElement | null>(null); const inspectRef = useRef<() => void>(() => undefined); const loadConfigRef = useRef<() => void>(() => undefined);
@@ -103,7 +103,7 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
 
   const inspect = useCallback(async () => {
     if (!expanded || queryInFlight.current || mutationInFlight.current) return; const key = queryKey; const token = ++querySequence.current; queryInFlight.current = true; setQueryBusy(true);
-    try { const next = await client.queryDAG(query); if (ownsQuery(key, token)) { setQueryError(null); setSnapshot(next); const newest = selectedRunId ? undefined : newestRun(next.runs); if (newest) setSelectedRunId(newest.run_id); } }
+    try { const next = await client.queryDAG(query); if (ownsQuery(key, token)) { setQueryError(null); setSnapshot(next); const newest = selectedRunId ? undefined : newestRun(next.runs); if (newest) setLocalRunId(newest.run_id); } }
     catch { /* A failed background read keeps the last observed snapshot; the bridge already logged the cause. */ }
     finally { queryInFlight.current = false; if (mounted.current && querySequence.current === token) setQueryBusy(false); if (mounted.current && queryContextRef.current !== key && expanded && !mutationInFlight.current) inspectRef.current(); }
   }, [client, expanded, ownsQuery, query, queryKey, selectedRunId]);
@@ -163,15 +163,18 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
   const runMutation = useCallback(async (kind: Retained['kind'], payload: DAGCreateCommand | DAGTaskCommand, replayContextKey?: string) => {
     if (mutationInFlight.current || (retained !== null && replayContextKey === undefined)) return;
     const key = replayContextKey ?? mutationKey; const token = ++mutationSequence.current; mutationInFlight.current = true; setBusy(kind); setMutationError(null);
-    if (replayContextKey === undefined) setRetained(kind === 'create' ? { contextKey: key, kind, payload: payload as DAGCreateCommand } : { contextKey: key, kind, payload: payload as DAGTaskCommand });
+    if (replayContextKey === undefined) setRetainedForPage(kind === 'create' ? { contextKey: key, kind, payload: payload as DAGCreateCommand, held: true } : { contextKey: key, kind, payload: payload as DAGTaskCommand });
     try {
       const reply: DAGMutation = kind === 'create' ? await client.createDAG(payload as DAGCreateCommand) : await client.controlDAG(payload as DAGTaskCommand);
       if (ownsMutation(token)) {
-        setRetained(null); setMutationError(null); mutationInFlight.current = false; setBusy(null);
+        setRetainedForPage(null); setMutationError(null); mutationInFlight.current = false; setBusy(null);
         if (mutationContextRef.current === key) { setStatus(`${reply.disposition} · receipt ${reply.receipt_id}`); if (kind === 'create') { setFocusRunId(reply.run_id); setBeforeSequence(undefined); setSelectedRunId(reply.run_id); setSnapshot(null); } else inspectRef.current(); }
       }
     } catch (cause) {
-      if (ownsMutation(token)) { const unresolved = unanswered(cause); if (!unresolved) setRetained(null); setMutationError(errorText(cause)); }
+      const disposition = classifyDAGMutationFailure(kind, cause);
+      const currentRetained = readRetainedForPage();
+      if (kind === 'create' && disposition === 'hold' && currentRetained?.kind === 'create' && currentRetained.payload === payload) setRetainedForPage({ contextKey: key, kind, payload: payload as DAGCreateCommand, held: true, reason: errorText(cause) });
+      if (ownsMutation(token)) { if (disposition === 'settled') setRetainedForPage(null); setMutationError(errorText(cause)); }
     } finally { mutationInFlight.current = false; if (ownsMutation(token)) setBusy(null); if (choiceRefreshRequested.current && expanded) { choiceRefreshRequested.current = false; window.setTimeout(() => { void loadChoices(); }, 0); } }
   }, [client, expanded, loadChoices, mutationKey, ownsMutation, retained]);
   const submit = useCallback(() => {
@@ -179,7 +182,7 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
     const definition: DAGDefinition = { title: draft.title.trim(), tasks: draft.tasks.map((task): DAGTaskSpec => ({ key: task.key, title: task.title, instructions: task.instructions, standing_agent_id: task.standing_agent_id, route_model: task.route_model!, depends_on: task.reviews && !task.depends_on.includes(task.reviews) ? [...task.depends_on, task.reviews] : task.depends_on, ...(task.reviews ? { reviews: task.reviews } : {}) })) };
     void runMutation('create', { attachment_id: ready.attachment.attachment_id, attachment_revision: ready.attachment.attachment_revision, conversation_id: ready.conversation_id, command_id: crypto.randomUUID(), expected_head_id: ready.conversation_head_id, expected_generation: ready.conversation_generation, parent_route_model: draft.parent_route_model!, definition });
   }, [config, draft, ready, runMutation, validate]);
-  const retry = useCallback(() => { if (retained && busy === null) void runMutation(retained.kind, retained.payload, retained.contextKey); }, [busy, retained, runMutation]);
+  const retry = useCallback(() => { if (retained && busy === null && !(retained.kind === 'create' && retained.held)) void runMutation(retained.kind, retained.payload, retained.contextKey); }, [busy, retained, runMutation]);
   const control = useCallback((task: DAGTaskSnapshot, action: 'cancel' | 'retry', unknownRetry?: DAGNativeAbandonRetryReceipt | DAGOrdinaryOrphanRetryReceipt) => { if (retained || mutationInFlight.current) return; const attempt = task.attempts.find((item) => item.attempt_id === task.current_attempt_id); if (!attempt) return; const retryFields = unknownRetry === undefined ? {} : ('abandon_receipt_id' in unknownRetry ? { acknowledge_unknown_outcome: true, native_abandon_receipt_id: unknownRetry.abandon_receipt_id, expected_source_operation_id: unknownRetry.source_operation_id } : { acknowledge_unknown_outcome: true, orphan_release_receipt_id: unknownRetry.orphan_release_receipt_id, expected_source_operation_id: unknownRetry.source_operation_id }); void runMutation('control', { command_id: crypto.randomUUID(), action, run_id: currentRun?.run_id ?? '', task_id: task.task_id, expected_attempt_id: attempt.attempt_id, ...retryFields }); }, [currentRun, retained, runMutation]);
   const openChild = useCallback(async (conversationId: string) => {
     if (!onResumeConversation || childOpenId !== null || conversationId === '') return;
@@ -190,7 +193,7 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
   }, [childOpenId, onResumeConversation]);
   const updateTask = (index: number, patch: Partial<DraftTask>) => setDraft((previous) => ({ ...previous, tasks: previous.tasks.map((task, item) => item === index ? { ...task, ...patch } : task) }));
   const removeTask = (index: number) => setDraft((previous) => ({ ...previous, tasks: previous.tasks.filter((_, item) => item !== index).map((task) => ({ ...task, depends_on: task.depends_on.filter((dep) => dep !== previous.tasks[index]?.key), reviews: task.reviews === previous.tasks[index]?.key ? '' : task.reviews })) }));
-  const older = useCallback(() => { if (snapshot?.has_more && snapshot.next_before_sequence !== undefined) { setFocusRunId(null); setSelectedRunId(''); setBeforeSequence(snapshot.next_before_sequence); setSnapshot(null); } }, [snapshot]);
+  const older = useCallback(() => { if (snapshot?.has_more && snapshot.next_before_sequence !== undefined) { setFocusRunId(null); setLocalRunId(''); setBeforeSequence(snapshot.next_before_sequence); setSnapshot(null); } }, [snapshot]);
   const newest = useCallback(() => { if (beforeSequence !== undefined) { setFocusRunId(null); setSelectedRunId(''); setBeforeSequence(undefined); setSnapshot(null); } }, [beforeSequence]);
   const error = mutationError ?? queryError; const state = currentRun?.state ? indicatorFor(currentRun.state) : error ? stateFor('failed') : queryBusy ? stateFor('loading') : peekRun ? indicatorFor(peekRun.state) : peek ? stateFor('empty') : stateFor('no-data');
   return <details className="dagRuns" open={expanded} onToggle={(event) => { const next = event.currentTarget.open; setExpanded(next); if (!next) setFocusRunId(null); }}>
@@ -265,10 +268,10 @@ function UnknownOutcomeRetryCard({ retry, acknowledged, locked, onAcknowledge, o
   return <div className="dagRuns__warning" role="status"><div className="dagRuns__taskHeading"><StatusIndicator state={stateFor('cancelled')} /><strong>Local request abandoned</strong><span>Remote outcome not observed</span></div><p>The original {native ? 'native' : 'ordinary'} task was abandoned locally. No dependency success or provider completion is inferred.</p><details><summary>{native ? 'Abandonment' : 'Release'} receipt</summary><p className="dagRuns__ids">Source attempt {retry.source_attempt_id} · source operation {retry.source_operation_id} · receipt {receipt}</p></details><label><input type="checkbox" checked={acknowledged} onChange={(event) => onAcknowledge(event.target.checked)} disabled={locked} /> I acknowledge that the remote result and external effects may remain unobserved.</label><div className="dagRuns__actions"><button type="button" onClick={onRetry} disabled={locked || !acknowledged}>Retry as new task</button></div></div>;
 }
 
-function CreateForm({ draft, config, choices, choiceBusy, choiceError, ready, busy, configBusy, retained, contextKey, onRefreshChoices, onChange, onTask, onRemove, onSubmit, onRetry }: { draft: Draft; config: ConfigView | null; choices: readonly ChoiceOption[]; choiceBusy: boolean; choiceError: string | null; ready: HostReady | null; busy: Busy; configBusy: boolean; retained: Retained | null; contextKey: string; onRefreshChoices: () => void; onChange: (draft: Draft) => void; onTask: (index: number, patch: Partial<DraftTask>) => void; onRemove: (index: number) => void; onSubmit: () => void; onRetry: () => void }) {
+export function CreateForm({ draft, config, choices, choiceBusy, choiceError, ready, busy, configBusy, retained, contextKey, onRefreshChoices, onChange, onTask, onRemove, onSubmit, onRetry }: { draft: Draft; config: ConfigView | null; choices: readonly ChoiceOption[]; choiceBusy: boolean; choiceError: string | null; ready: HostReady | null; busy: Busy; configBusy: boolean; retained: Retained | null; contextKey: string; onRefreshChoices: () => void; onChange: (draft: Draft) => void; onTask: (index: number, patch: Partial<DraftTask>) => void; onRemove: (index: number) => void; onSubmit: () => void; onRetry: () => void }) {
   const parent = ready?.attachment && !ready.attachment.closed ? `${ready.standing_agent_id} · conversation ${ready.conversation_id} · head ${ready.conversation_head_id} · generation ${ready.conversation_generation}` : 'No open attached parent conversation.';
   const editingLocked = busy !== null || configBusy; const freshMutationLocked = editingLocked || retained !== null;
-  return <section className="dagRuns__create"><h3>Create job run</h3><label>Run title<input value={draft.title} maxLength={200} onChange={(event) => onChange({ ...draft, title: event.target.value })} disabled={editingLocked} /></label><RouteModelField label="Parent account, route, model, and mode" value={draft.parent_route_model} choices={choices} disabled={editingLocked || choiceBusy} onChange={(choice) => onChange({ ...draft, parent_route_model: choice })} /><p className="dagRuns__parent">Attached parent identity: {parent}</p><p className="dagRuns__ids">The selected account, route, model, payer, and mode are retained. Model IDs outside the route list are sent explicitly; provider acceptance or failure appears on the task.</p>{choiceError && <p className="dagRuns__warning" role="status">{choiceError}</p>}<div className="dagRuns__actions"><button type="button" onClick={onRefreshChoices} disabled={choiceBusy || editingLocked}>{choiceBusy ? 'Loading route choices…' : 'Refresh route choices'}</button></div>{retained && <p className="dagRuns__warning">An unresolved {retained.kind} is retained for its original scope ({retainedScope(retained)}). Retry last action replays its exact command and coordinates.</p>}{draft.tasks.map((task, index) => <TaskEditor key={index} task={task} index={index} draft={draft} config={config} choices={choices} locked={editingLocked} onTask={onTask} onRemove={onRemove} />)}<div className="dagRuns__actions"><button type="button" onClick={() => onChange({ ...draft, tasks: [...draft.tasks, emptyTask()] })} disabled={editingLocked || draft.tasks.length >= 32}>Add task</button><button type="button" onClick={onSubmit} disabled={freshMutationLocked}>Create run</button>{retained && <button type="button" onClick={onRetry} disabled={editingLocked}>Retry last action{retained.contextKey === contextKey ? '' : ' (original scope)'}</button>}</div></section>;
+  return <section className="dagRuns__create"><h3>Create job run</h3><label>Run title<input value={draft.title} maxLength={200} onChange={(event) => onChange({ ...draft, title: event.target.value })} disabled={editingLocked} /></label><RouteModelField label="Parent account, route, model, and mode" value={draft.parent_route_model} choices={choices} disabled={editingLocked || choiceBusy} onChange={(choice) => onChange({ ...draft, parent_route_model: choice })} /><p className="dagRuns__parent">Attached parent identity: {parent}</p><p className="dagRuns__ids">The selected account, route, model, payer, and mode are retained. Model IDs outside the route list are sent explicitly; provider acceptance or failure appears on the task.</p>{choiceError && <p className="dagRuns__warning" role="status">{choiceError}</p>}<div className="dagRuns__actions"><button type="button" onClick={onRefreshChoices} disabled={choiceBusy || editingLocked}>{choiceBusy ? 'Loading route choices…' : 'Refresh route choices'}</button></div>{retained && <p className="dagRuns__warning" role="status">{retained.kind === 'create' && retained.held ? <>Run creation needs attention. {retained.reason && <><CodedMessage text={retained.reason} /> </>}Check the saved run state before trying again; this request remains on hold for its original scope ({retainedScope(retained)}).</> : <>An unresolved {retained.kind} is retained for its original scope ({retainedScope(retained)}). Retry last action replays its exact command and coordinates.</>}</p>}{draft.tasks.map((task, index) => <TaskEditor key={index} task={task} index={index} draft={draft} config={config} choices={choices} locked={editingLocked} onTask={onTask} onRemove={onRemove} />)}<div className="dagRuns__actions"><button type="button" onClick={() => onChange({ ...draft, tasks: [...draft.tasks, emptyTask()] })} disabled={editingLocked || draft.tasks.length >= 32}>Add task</button><button type="button" onClick={onSubmit} disabled={freshMutationLocked}>Create run</button>{retained && !(retained.kind === 'create' && retained.held) && <button type="button" onClick={onRetry} disabled={editingLocked}>Retry last action{retained.contextKey === contextKey ? '' : ' (original scope)'}</button>}</div></section>;
 }
 
 function RouteModelField({ label, value, choices, disabled, onChange }: { label: string; value: HeartbeatChoice | null; choices: readonly ChoiceOption[]; disabled: boolean; onChange: (choice: HeartbeatChoice | null) => void }) {

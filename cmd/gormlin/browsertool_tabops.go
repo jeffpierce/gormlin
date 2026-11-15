@@ -48,6 +48,9 @@ func (b *browserWiring) closeToolTab(ctx context.Context, tabID string) browsert
 		r.Outcome, r.ErrorCode, r.Error = "rejected", "tab_close_failed", err.Error()
 	}
 	r.Navigation = navigation
+	if navigation != nil {
+		r.Outcome, r.ErrorCode, r.Error = navigation.Outcome, navigation.ErrorCode, navigation.Error
+	}
 	if err == nil && navigation == nil {
 		b.awaitToolTabClose(ctx, tabID, &r)
 	}

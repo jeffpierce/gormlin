@@ -59,7 +59,7 @@ func (h *Host) reconcile(ctx context.Context, endpoint seam.SurfaceEndpoint, com
 	var proposal Proposal
 	var receipt LandingReceipt
 	var replayed, runSet bool
-	err = h.book.with(func() error {
+	err = h.book.admit(func() error {
 		var e error
 		if reply, replayed, e = h.book.replayLocked(endpoint, command); replayed || e != nil {
 			return e
@@ -102,6 +102,30 @@ func (h *Host) reconcile(ctx context.Context, endpoint seam.SurfaceEndpoint, com
 	observation, effectErr := ObserveLanding(ctx, proposal, receipt)
 	if effectErr == nil && command.Action == "repair_index" {
 		observation, effectErr = RepairLandingIndex(ctx, proposal, receipt)
+	}
+	if effectErr == nil && observation.State == "merge_available" && command.Action == "reconcile" {
+		var origin proposalRow
+		originErr := h.book.with(func() error {
+			row, e := h.book.proposal(string(proposal.ID), string(endpoint.PrincipalID))
+			if e == nil {
+				origin = *row
+			}
+			return e
+		})
+		if originErr == nil {
+			originErr = h.verifyCurrentAttempt(ctx, origin)
+		}
+		if originErr != nil {
+			effectErr = originErr
+		} else {
+			state, _, cause := settleWorktree(ctx, h.log, proposal, &receipt)
+			if state != "completed" {
+				effectErr = errors.New(cause)
+			}
+			if effectErr == nil {
+				observation, effectErr = ObserveLanding(ctx, proposal, receipt)
+			}
+		}
 	}
 	next := "interrupted"
 	reply.State = "reconciled"

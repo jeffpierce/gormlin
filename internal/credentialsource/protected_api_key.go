@@ -83,6 +83,8 @@ func (o *ProtectedAPIKeyObserver) Resolve(ctx context.Context, source credential
 	handle := &providerHTTPHandle{provider: providerForName(o.Provider), authClass: seam.AuthClassAPIKey, token: string(key)}
 	identity := append([]byte(nil), key...)
 	zeroBytes(key)
+	noteRecovered(o.Logger, "protected-read:"+source.SourceID, "protected provider API credential read recovered",
+		"module", "credential", "source_id", source.SourceID, "account_id", source.AccountID, "source_kind", o.KindID)
 	if o.Logger != nil {
 		o.Logger.Debug("protected provider API credential observed", "module", "credential", "source_id", source.SourceID, "account_id", source.AccountID, "source_revision", source.Revision, "source_kind", o.KindID)
 	}

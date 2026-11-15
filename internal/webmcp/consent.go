@@ -102,6 +102,7 @@ func (s *Service) promptConsent(ctx context.Context, c *call, changed []string, 
 	s.mu.Lock()
 	delete(s.consents, pc.view.ConsentID)
 	s.mu.Unlock()
+	s.changed() // Close/Stop must retire the actual pushed prompt too.
 
 	wait := time.Since(started).Milliseconds()
 	result := consentResult{decision: decision, source: seam.WebMCPConsentOperator, consentID: pc.view.ConsentID, waitMS: wait}

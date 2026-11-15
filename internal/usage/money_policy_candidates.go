@@ -8,6 +8,13 @@ import (
 
 const moneyPolicyCandidateLimit = 10000
 
+func moneyEffectiveEnd(q seam.MoneyPolicyQuery, asOf time.Time) time.Time {
+	if asOf.Before(q.WindowEnd) {
+		return asOf.UTC()
+	}
+	return q.WindowEnd
+}
+
 // moneyCandidate narrows the book to attempts whose known coordinates are
 // compatible with this exact lane and whose admission lies in the rule window.
 // Unreported (empty) coordinates stay candidates so capture can report them.

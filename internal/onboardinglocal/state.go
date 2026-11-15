@@ -9,44 +9,75 @@ import (
 
 func (m *Manager) setStatus(op *operation, status, cause string) {
 	m.mu.Lock()
+	changed := false
 	if op.view.Status != "cancelled" && op.view.Status != "succeeded" && op.view.Status != "failed" {
 		if op.cancelRequested && status == "running" {
 			cause = "cancel_requested"
 		}
+		if op.view.Cause == "process_cleanup_unconfirmed" || op.setupPersistError {
+			cause = op.view.Cause
+		}
 		op.view.Status, op.view.Cause, op.view.ObservedAt = seam.LocalModelOperationStatus(status), cause, now()
-		m.changed(op.id)
+		m.bumpSetupProjection()
+		changed = true
 	}
 	m.mu.Unlock()
+	if changed {
+		m.changedOperation(op)
+	}
+	_ = m.persistSetup(op)
 }
 
 func (m *Manager) progress(op *operation, digest string, completed, total int64) {
 	m.mu.Lock()
 	shouldLog := false
+	changed := false
 	if op.view.Status != "cancelled" && !op.cancelRequested {
 		op.view.Digest, op.view.Completed, op.view.Total, op.view.ObservedAt = digest, completed, total, now()
-		m.changed(op.id)
+		m.bumpSetupProjection()
+		changed = true
 		if time.Since(op.lastProgress) >= 500*time.Millisecond || completed == total {
 			op.lastProgress, shouldLog = time.Now(), true
 		}
 	}
 	m.mu.Unlock()
+	if changed {
+		m.changedOperation(op)
+	}
 	if shouldLog {
+		_ = m.persistSetup(op)
 		m.log.Info("onboarding local model pull progress", "operation_id", op.id, "completed", completed, "total", total)
 	}
 }
 
 func (m *Manager) fail(op *operation, cause string) {
 	m.mu.Lock()
+	if op.cancelRequested || (op.ctx != nil && op.ctx.Err() != nil) {
+		m.mu.Unlock()
+		m.cancelled(op)
+		return
+	}
+	changed := false
 	if op.view.Status != "cancelled" {
+		if op.view.Cause == "process_cleanup_unconfirmed" || op.setupPersistError {
+			op.cleanupPreviousCause = cause
+			cause = op.view.Cause
+		}
 		op.view.Status, op.view.Cause, op.view.ObservedAt = "failed", cause, now()
-		m.changed(op.id)
+		m.bumpSetupProjection()
+		changed = true
 	}
 	m.mu.Unlock()
+	if changed {
+		m.changedOperation(op)
+	}
+	_ = m.persistSetup(op)
 	m.log.Warn("onboarding local model pull failed", "effect", "the model was not downloaded; the operator sees the failure and can retry", "operation_id", op.id, "cause", cause, "receipt", true)
 }
 
 func (m *Manager) cancelled(op *operation) {
 	m.mu.Lock()
+	changed := false
 	if op.view.Status != "cancelled" {
 		interruptCause := "interrupted"
 		if op.cancelRequested {
@@ -55,10 +86,18 @@ func (m *Manager) cancelled(op *operation) {
 		if m.ctx.Err() != nil {
 			interruptCause = "host_shutdown"
 		}
+		if op.view.Cause == "process_cleanup_unconfirmed" || op.setupPersistError {
+			interruptCause = op.view.Cause
+		}
 		op.view.Status, op.view.Cause, op.view.ObservedAt = "cancelled", interruptCause, now()
-		m.changed(op.id)
+		m.bumpSetupProjection()
+		changed = true
 	}
 	m.mu.Unlock()
+	if changed {
+		m.changedOperation(op)
+	}
+	_ = m.persistSetup(op)
 }
 
 func (m *Manager) interruptedOrFailed(op *operation, err error) {
@@ -74,6 +113,9 @@ func (m *Manager) interrupted(op *operation) { m.cancelled(op) }
 func cause(err error) string {
 	if err == nil {
 		return "none"
+	}
+	if typed := typedCause(err, ""); typed != "" {
+		return typed
 	}
 	if strings.Contains(err.Error(), "status") {
 		return "endpoint_rejected"

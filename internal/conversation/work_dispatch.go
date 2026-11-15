@@ -55,11 +55,18 @@ func (w *WorkDispatch) valid() error {
 	if w == nil || w.store == nil {
 		return producerUnavailable("dispatch_capability_invalid")
 	}
-	return w.producer.validFor(w.store)
+	if err := w.producer.validFor(w.store); err != nil {
+		return err
+	}
+	_, err := loadOriginForIdentity(context.Background(), w.producer.identity, w.command.WorkOriginID)
+	return err
 }
 func (w *WorkDispatch) Prepare(ctx context.Context) (seam.SendCommand, *seam.Accepted, error) {
 	if err := w.valid(); err != nil {
 		return seam.SendCommand{}, nil, err
+	}
+	if prior, pendingErr := w.reconcilePendingDecision(ctx); pendingErr != nil || prior != nil {
+		return seam.SendCommand{}, prior, pendingErr
 	}
 	if decision, replayErr := w.replayDecision(ctx); replayErr != nil || decision != nil {
 		return seam.SendCommand{}, decision, replayErr
@@ -68,17 +75,21 @@ func (w *WorkDispatch) Prepare(ctx context.Context) (seam.SendCommand, *seam.Acc
 	if err != nil {
 		return seam.SendCommand{}, nil, err
 	}
-	if w.command.Sequence > 1 {
-		if err = validateWorkContinuationScope(ctx, w.command); err != nil {
-			return seam.SendCommand{}, nil, err
-		}
-	}
 	if origin.kind != "child" {
 		return seam.SendCommand{}, nil, admissionProtocol("wake_uses_inbox", "Wake input is delivered by the conversation inbox.")
 	}
 	prior, err := w.replay(ctx)
 	if err != nil || prior != nil {
 		return seam.SendCommand{}, prior, err
+	}
+	prior, err = w.prepareRetainedWork(ctx, origin)
+	if err != nil || prior != nil {
+		return seam.SendCommand{}, prior, err
+	}
+	if w.command.Sequence > 1 {
+		if err = validateWorkContinuationScope(ctx, w.command); err != nil {
+			return seam.SendCommand{}, nil, err
+		}
 	}
 	if origin.kind == "child" {
 		stop, stopErr := readChildStop(ctx, w.producer, w.command.WorkOriginID)
@@ -114,7 +125,9 @@ func (w *WorkDispatch) prepared(origin dispatchOrigin) (seam.SendCommand, error)
 		Origin: &seam.AcceptedOrigin{Kind: "work", AttachmentCoordinate: seam.AttachmentCoordinate{Endpoint: w.owner, ConversationID: target.ConversationID},
 			Work: &seam.AcceptedWorkOrigin{WorkOriginID: w.command.WorkOriginID, OriginOperationID: origin.operationID, InvocationID: w.invocationID, OriginKind: origin.kind, Producer: w.producer.identity}}}, nil
 }
-func (w *WorkDispatch) BeginWorkDispatch(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) (out *seam.Accepted, err error) {
+func (w *WorkDispatch) beginWorkDispatch(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted, requestStop func(context.Context, seam.WorkStopCause) (seam.CancelOutcome, error), retainedOwner bool) (out *seam.Accepted, err error) {
+	ctx, flushNotifications := stateNotificationScope(ctx)
+	defer flushNotifications()
 	if err = w.valid(); err != nil {
 		return nil, err
 	}
@@ -123,8 +136,67 @@ func (w *WorkDispatch) BeginWorkDispatch(ctx context.Context, cmd seam.SendComma
 			refusalLog(w.store.log, err, "conversation.work.dispatch_refused", "module", "conversation", "work_origin_id", w.command.WorkOriginID, "command_id", w.command.CommandID, "cause_type", admissionErrorCause(err), "code", admissionErrorCode(err))
 		}
 	}()
+	if prior, pendingErr := w.reconcilePendingDecision(ctx); pendingErr != nil || prior != nil {
+		return prior, pendingErr
+	}
+	claim := commandClaimFromContext(ctx)
+	owned := claim == nil
+	if owned {
+		claim, err = reserveOwnedCommand(commandOwnerDispatch, w.command.CommandID, workCommandReservationIdentity(w.command, w.producer.identity))
+	} else {
+		claim, err = requireWorkCommandClaim(ctx, w.command, w.producer.identity)
+	}
+	if err != nil {
+		return nil, err
+	}
+	completed := false
+	if owned {
+		defer func() { claim.Finish(completed) }()
+	}
+	ctx = withCommandClaim(ctx, claim)
+	if !claim.existing {
+		if err = w.pendingWorkRequestError(); err != nil {
+			return nil, err
+		}
+		origin, loadErr := w.loadOrigin(ctx)
+		if loadErr != nil {
+			return nil, loadErr
+		}
+		if origin.kind != "child" {
+			return nil, admissionProtocol("wake_uses_inbox", "Wake input is delivered by the conversation inbox.")
+		}
+		if retained, replayErr := w.retainedWorkReplay(ctx, origin); replayErr != nil || retained != nil {
+			return retained, replayErr
+		}
+	}
 	workAdmitMu.Lock()
-	defer workAdmitMu.Unlock()
+	locked := true
+	admissionEntered := false
+	defer func() {
+		panicValue := recover()
+		if locked {
+			workAdmitMu.Unlock()
+		}
+		settlePending := func() {
+			if !admissionEntered {
+				return
+			}
+			deliverPendingWorkStop(ctx, w.command.WorkOriginID)
+			if !retainedOwner {
+				detachPendingWorkAdmission(w.command.WorkOriginID, accepted.OperationID)
+			}
+		}
+		if panicValue != nil {
+			func() {
+				defer func() { _ = recover() }()
+				settlePending()
+			}()
+			panic(panicValue)
+		}
+		if err != nil {
+			settlePending()
+		}
+	}()
 	if decision, replayErr := w.replayDecision(ctx); replayErr != nil || decision != nil {
 		return decision, replayErr
 	}
@@ -137,6 +209,9 @@ func (w *WorkDispatch) BeginWorkDispatch(ctx context.Context, cmd seam.SendComma
 	}
 	if prior, e := w.replay(ctx); e != nil || prior != nil {
 		return prior, e
+	}
+	if claim.existing {
+		return nil, admissionConflict("work_command_owned", "The work command already belongs to a different retained action.")
 	}
 	stop, stopErr := readChildStop(ctx, w.producer, w.command.WorkOriginID)
 	if stopErr != nil {
@@ -158,15 +233,6 @@ func (w *WorkDispatch) BeginWorkDispatch(ctx context.Context, cmd seam.SendComma
 			}
 			return nil, err
 		}
-		if err = w.store.claimInboxStart(ctx, cmd, accepted.OperationID); err != nil {
-			if errors.Is(err, errInboxLifecycleChanged) {
-				return nil, journalError(seam.CodeGenerationStale, "inbox_batch_changed", "Pending inputs changed; the host will gather the complete batch.")
-			}
-			return nil, err
-		}
-	}
-	if err = w.store.persistDispatchAdmission(ctx, cmd, accepted, false); err != nil {
-		return nil, err
 	}
 	sequence := uint64(1)
 	if w.command.Sequence > 1 {
@@ -176,7 +242,11 @@ func (w *WorkDispatch) BeginWorkDispatch(ctx context.Context, cmd seam.SendComma
 	if e != nil {
 		return nil, e
 	}
-	acceptedJSON, e := json.Marshal(accepted)
+	frozenSend, sendJSON, e := freezeWorkSend(cmd)
+	if e != nil {
+		return nil, e
+	}
+	frozenAccepted, acceptedJSON, e := freezeWorkAccepted(accepted)
 	if e != nil {
 		return nil, e
 	}
@@ -184,11 +254,45 @@ func (w *WorkDispatch) BeginWorkDispatch(ctx context.Context, cmd seam.SendComma
 	if e != nil {
 		return nil, e
 	}
-	recordWorkInvocation(workInvocationStored{
-		Invocation: seam.WorkInvocation{InvocationID: w.invocationID, WorkOriginID: w.command.WorkOriginID, Sequence: sequence,
-			Command: w.command, Accepted: accepted, CreatedAt: accepted.CreatedAt.UTC()},
-		CommandJSON: string(commandJSON), AcceptedJSON: string(acceptedJSON), OriginJSON: string(originJSON), OperationID: string(accepted.OperationID),
-	})
+	entry := workInvocationStored{Invocation: seam.WorkInvocation{InvocationID: w.invocationID, WorkOriginID: w.command.WorkOriginID, Sequence: sequence,
+		Command: w.command, Accepted: frozenAccepted, CreatedAt: accepted.CreatedAt.UTC()},
+		CommandJSON: string(commandJSON), AcceptedJSON: acceptedJSON, OriginJSON: string(originJSON), OperationID: string(accepted.OperationID)}
+	if w.command.Sequence > 1 {
+		if len(cmd.InboxItems) != 0 {
+			if err = claim.markPossibleEffectFor(accepted.OperationID); err != nil {
+				return nil, err
+			}
+		}
+		if err = w.store.claimInboxStart(ctx, cmd, accepted.OperationID); err != nil {
+			if errors.Is(err, errInboxLifecycleChanged) {
+				return nil, journalError(seam.CodeGenerationStale, "inbox_batch_changed", "Pending inputs changed; the host will gather the complete batch.")
+			}
+			return nil, err
+		}
+	}
+	if err = w.store.persistDispatchAdmission(ctx, cmd, accepted, false, &admissionEntered, func() error {
+		return w.admitAtWorkBoundary(ctx, frozenSend, frozenAccepted, entry, sendJSON, acceptedJSON, requestStop, retainedOwner)
+	}, &w.command); err != nil {
+		if claimErr := w.store.settleInboxClaimAdmission(ctx, cmd.InboxItems, accepted.OperationID, admissionEntered); claimErr != nil {
+			err = errors.Join(claimErr, err)
+		} else if admissionEntered {
+			markPendingWorkClaimSettled(w.command.WorkOriginID, accepted.OperationID)
+		}
+		if admissionEntered {
+			return nil, unsettledWorkAdmission(accepted.OperationID, err)
+		}
+		return nil, err
+	}
+	if err = w.store.settleInboxClaimAdmission(ctx, cmd.InboxItems, accepted.OperationID, true); err != nil {
+		return nil, unsettledWorkAdmission(accepted.OperationID, err)
+	}
+	markPendingWorkClaimSettled(w.command.WorkOriginID, accepted.OperationID)
+	workAdmitMu.Unlock()
+	locked = false
+	if err = finishWorkAdmission(ctx, w.command.WorkOriginID, entry); err != nil {
+		return nil, err
+	}
+	completed = true
 	w.store.log.Info("conversation.work.dispatched", "module", "conversation", "work_origin_id", w.command.WorkOriginID, "invocation_id", w.invocationID, "operation_id", accepted.OperationID, "origin_operation_id", origin.operationID, "conversation_id", cmd.ConversationID, "generation", cmd.ExpectedConversationGeneration, "config_revision", w.command.ExpectedConfigRevision, "outcome", "admitted")
 	return nil, nil
 }

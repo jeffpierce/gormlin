@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -14,14 +16,13 @@ import (
 
 type rawObserver struct {
 	mu            sync.Mutex
+	log           *slog.Logger
 	requestTokens map[string]string
 	results       map[string]json.RawMessage
 	invalidated   bool
-	authRequired  bool
+	authStatus    int
+	authObserved  time.Time
 }
-
-func (o *rawObserver) markAuthRequired()  { o.mu.Lock(); o.authRequired = true; o.mu.Unlock() }
-func (o *rawObserver) requiresAuth() bool { o.mu.Lock(); defer o.mu.Unlock(); return o.authRequired }
 
 func newRawObserver() *rawObserver {
 	return &rawObserver{requestTokens: map[string]string{}, results: map[string]json.RawMessage{}}

@@ -187,13 +187,14 @@ const (
 // cursorDelta is the OS cursor's displacement across one host-injected
 // sequence, carried on every click_selector/type_into_selector result.
 type cursorDelta struct {
-	DX int `json:"dx"`
-	DY int `json:"dy"`
+	Measured bool `json:"measured"`
+	DX       int  `json:"dx"`
+	DY       int  `json:"dy"`
 }
 
 // measureCursorDelta runs inject (the host-injected sequence) and returns the
 // cursor's displacement across it. A measurement failure is logged by the
-// caller and yields a zero delta rather than failing the action outright --
+// caller and marks the delta unmeasured rather than failing the action outright --
 // the delta is a diagnostic witness, not a precondition for success.
 func measureCursorDelta(inject func() error) (*cursorDelta, bool, error) {
 	beforeX, beforeY, beforeErr := getCursorPos()
@@ -202,5 +203,5 @@ func measureCursorDelta(inject func() error) (*cursorDelta, bool, error) {
 	if beforeErr != nil || afterErr != nil {
 		return &cursorDelta{}, false, injectErr
 	}
-	return &cursorDelta{DX: afterX - beforeX, DY: afterY - beforeY}, true, injectErr
+	return &cursorDelta{Measured: true, DX: afterX - beforeX, DY: afterY - beforeY}, true, injectErr
 }

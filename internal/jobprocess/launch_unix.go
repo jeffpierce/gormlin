@@ -15,7 +15,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink seam.JobOutputSink) (seam.JobProcess, error) {
+func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink seam.JobOutputSink) (out seam.JobProcess, retErr error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -49,7 +49,7 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	defer func() {
 		pipes.closeChildEnds()
 		if !created {
-			pipes.closeReaders()
+			retErr = errors.Join(retErr, pipes.closeReaders())
 		}
 	}()
 	if err = ctx.Err(); err != nil {

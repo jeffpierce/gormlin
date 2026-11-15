@@ -52,7 +52,7 @@ func (e *Error) Unwrap() error { return e.Cause }
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name: FamilyName,
-		Description: "Back up the Palace: copies the whole Palace data directory (every database, its journal and the catalog) into a new backups/<timestamp>/ folder beside the live files, while no Palace write is in flight. " +
+		Description: "Back up the Palace: copies every database, its journal and the catalog into a new backups/<timestamp>/ folder beside the live files, while no Palace write is in flight. Rebuildable temporary similarity data is omitted. " +
 			"Takes only {\"action\":\"backup\"} and returns the folder path, file count and byte count. To restore, stop Gormlin and copy the folder's files back over the Palace directory.",
 		InputSchema: []byte(schema),
 	}

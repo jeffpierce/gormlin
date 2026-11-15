@@ -36,12 +36,12 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// MutateCrosslink applies one link or unlink between two catalogued databases.
+// MutateCrosslink applies one link or unlink between two named databases.
 //
 // Order is the contract's, exactly: validate, then under the store lock check
-// both databases are catalogued and loadable, then the endpoint and identity
-// facts, then one atomic apply of rows, revision and receipt in a cloned state
-// flushed to the catalog file.
+// link endpoints are catalogued and loadable, then checks identity facts and
+// applies rows and revision in a cloned state flushed to the catalog file.
+// Unlink can repair a dangling row without loading the missing database.
 func (s *Store) MutateCrosslink(ctx context.Context, in seam.PalaceCrosslinkMutation) (seam.PalaceCrosslinkReceipt, error) {
 	started := time.Now()
 	if s == nil {
@@ -56,6 +56,7 @@ func (s *Store) MutateCrosslink(ctx context.Context, in seam.PalaceCrosslinkMuta
 		return seam.PalaceCrosslinkReceipt{}, graphError(seam.CodeProtocolUnqualified, seam.PhaseValidation,
 			seam.RetryNever, "The Palace crosslink request is invalid.", err.Error())
 	}
+	digest := crosslinkReplayDigest(in)
 	writer := s.writerStamp(ctx, "MutateCrosslink")
 
 	s.mu.Lock()
@@ -63,22 +64,47 @@ func (s *Store) MutateCrosslink(ctx context.Context, in seam.PalaceCrosslinkMuta
 	if err := contextErr(ctx); err != nil {
 		return seam.PalaceCrosslinkReceipt{}, err
 	}
-	source, target, err := s.crosslinkEndpointEnginesLocked(in)
-	if err != nil {
-		s.crosslinkDiagnostic(in, 0, 0, 0, "unavailable", err.Error(), started)
-		return seam.PalaceCrosslinkReceipt{}, graphError(seam.CodeRouteUnavailable, seam.PhaseRouting,
-			seam.RetryExplicitPolicyOnly, "A named Palace database is unavailable.", err.Error())
-	}
 	state := s.crosslinkStateLocked()
+	prior, err := state.replayResult(in, digest)
+	if err != nil {
+		s.crosslinkDiagnostic(in, state.revision, 0, 0, "refused", errorCause(err), started)
+		return seam.PalaceCrosslinkReceipt{}, err
+	}
+	if prior != nil {
+		s.crosslinkDiagnostic(in, prior.CrosslinkRevision, int64(prior.Added), int64(prior.Removed), "replay", "receipt_replayed", started)
+		return *prior, nil
+	}
 
 	key := crosslinkIdentity{sourceDB: in.SourceDB, sourceID: in.SourceID, targetDB: in.TargetDB,
 		targetID: in.TargetID, relationType: in.RelationType, class: EdgeClass(in.Class)}
 	if in.Action == "link" {
+		source, target, err := s.crosslinkEndpointEnginesLocked(in)
+		if err != nil {
+			s.crosslinkDiagnostic(in, 0, 0, 0, "unavailable", err.Error(), started)
+			return seam.PalaceCrosslinkReceipt{}, graphError(seam.CodeRouteUnavailable, seam.PhaseRouting,
+				seam.RetryExplicitPolicyOnly, "A named Palace database is unavailable.", err.Error())
+		}
 		present, refusal := s.planCrosslinkLink(in, source, target, state, started, key, writer)
 		if refusal != nil {
 			return seam.PalaceCrosslinkReceipt{}, refusal
 		}
 		if present != nil {
+			candidate, err := state.clone()
+			if err != nil {
+				s.crosslinkDiagnostic(in, state.revision, 0, 0, "failed", "metadata_detach_unsupported", started)
+				return seam.PalaceCrosslinkReceipt{}, graphError(seam.CodeRouteUnavailable, seam.PhaseCommit,
+					seam.RetryReconcileFirst, "The crosslink metadata cannot be detached safely.", "metadata_detach_unsupported")
+			}
+			candidate.rememberReplay(in, digest, *present)
+			if err := contextErr(ctx); err != nil {
+				return seam.PalaceCrosslinkReceipt{}, err
+			}
+			if err := s.commitCrosslinkReplayOnlyLocked(candidate); err != nil {
+				s.crosslinkDiagnostic(in, state.revision, 0, 0, "failed", "catalog_save_failed", started)
+				return seam.PalaceCrosslinkReceipt{}, graphError(seam.CodeCommitConflict, seam.PhaseCommit,
+					seam.RetryReconcileFirst, "The crosslink result could not be persisted.", "catalog_save_failed")
+			}
+			s.crosslinkDiagnostic(in, state.revision, 0, 0, "already_present", "receipt_persisted", started)
 			return *present, nil
 		}
 	}
@@ -98,7 +124,12 @@ func (s *Store) MutateCrosslink(ctx context.Context, in seam.PalaceCrosslinkMuta
 		s.crosslinkDiagnostic(in, state.revision, 0, 0, "failed", errorCause(err), started)
 		return seam.PalaceCrosslinkReceipt{}, err
 	}
-	candidate := state.clone()
+	candidate, err := state.clone()
+	if err != nil {
+		s.crosslinkDiagnostic(in, state.revision, 0, 0, "failed", "metadata_detach_unsupported", started)
+		return seam.PalaceCrosslinkReceipt{}, graphError(seam.CodeRouteUnavailable, seam.PhaseCommit,
+			seam.RetryReconcileFirst, "The crosslink metadata cannot be detached safely.", "metadata_detach_unsupported")
+	}
 	now := time.Now().UTC()
 	receipt := crosslinkMutationReceipt{CommandID: in.CommandID, Family: crosslinkReceiptFamily,
 		Action: in.Action, SourceDB: in.SourceDB, SourceID: in.SourceID, TargetDB: in.TargetDB, TargetID: in.TargetID,
@@ -116,6 +147,8 @@ func (s *Store) MutateCrosslink(ctx context.Context, in seam.PalaceCrosslinkMuta
 		receipt.Removed = candidate.remove(key)
 	}
 	candidate.revision = nextRevision
+	result := s.crosslinkReceiptWire(receipt)
+	candidate.rememberReplay(in, digest, result)
 	if err := contextErr(ctx); err != nil {
 		return seam.PalaceCrosslinkReceipt{}, err
 	}
@@ -126,7 +159,7 @@ func (s *Store) MutateCrosslink(ctx context.Context, in seam.PalaceCrosslinkMuta
 	}
 	s.crosslinkDiagnostic(in, nextRevision, receipt.Added, receipt.Removed, "applied", "catalog_persisted", started)
 	s.writerDecision("crosslink_"+in.Action, in.SourceDB+"->"+in.TargetDB, in.CommandID, writer)
-	return s.crosslinkReceiptWire(receipt), nil
+	return result, nil
 }
 
 // planCrosslinkLink is the link-only admission: both endpoint memories must
@@ -142,11 +175,8 @@ func (s *Store) planCrosslinkLink(in seam.PalaceCrosslinkMutation, source, targe
 			"A selected crosslink endpoint is unavailable.", "memory_missing")
 	}
 	if existing, ok := state.find(key); ok {
-		// Already present: nothing applied, no revision advance, no bytes
-		// written, and therefore no durable receipt — an outcome distinct from
-		// a write and from a replay, reported with the existing row's handle
-		// and creation time.
-		s.crosslinkDiagnostic(in, state.revision, 0, 0, "already_present", "crosslink_row_present", started)
+		// Already present changes no row or revision. The caller persists the
+		// resulting receipt separately so a later retry cannot create a new row.
 		wire := s.crosslinkReceiptWire(crosslinkMutationReceipt{CommandID: in.CommandID, Family: crosslinkReceiptFamily, Writer: stampPtr(writer),
 			Action: in.Action, SourceDB: in.SourceDB, SourceID: in.SourceID, TargetDB: in.TargetDB,
 			TargetID: in.TargetID, RelationType: in.RelationType, Class: EdgeClass(in.Class),

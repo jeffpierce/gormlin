@@ -2,6 +2,7 @@ package message
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -29,48 +30,103 @@ func (a *Authority) Cancel(ctx context.Context, targetOperationID seam.OpaqueID)
 // CancelWithCause preserves an attributable, fixed-schema cause in the target
 // operation context. It is used when a parent Stop cascades to an exact child.
 func (a *Authority) CancelWithCause(ctx context.Context, targetOperationID seam.OpaqueID, cause CancellationCause) (seam.CancelOutcome, error) {
+	return a.cancelWithGuard(ctx, targetOperationID, cause, nil)
+}
+
+// CancelGuard acquires the caller's short-lived authority for this exact
+// target. The guard must clean up any partial acquisition if it panics; its
+// release must not invoke callbacks or panic. A guard returning an error may
+// also return a release to dispose of partially acquired scope.
+type CancelGuard func(context.Context, seam.OpaqueID) (release func(), err error)
+
+// CancelWithGuard commits the exact in-flight cancellation while the guard
+// is held. Scope and message locks are released before any cancellation or
+// child-stop callback. A refused guard leaves the target unchanged.
+func (a *Authority) CancelWithGuard(ctx context.Context, targetOperationID seam.OpaqueID, cause CancellationCause, guard CancelGuard) (seam.CancelOutcome, error) {
+	if guard == nil {
+		return "", errors.New("message: cancellation guard is required")
+	}
+	return a.cancelWithGuard(ctx, targetOperationID, cause, guard)
+}
+
+func (a *Authority) cancelWithGuard(ctx context.Context, targetOperationID seam.OpaqueID, cause CancellationCause, guard CancelGuard) (seam.CancelOutcome, error) {
 	if cause == "" {
 		cause = CancellationCauseOperatorStop
 	}
 	cancelOpID := seam.NewOpaqueID()
 	cancelTraceID := seam.NewOpaqueID()
 	log := a.logWith(targetOperationID, cancelTraceID).With("cancel_operation_id", string(cancelOpID))
-
-	a.mu.Lock()
-	target, inFlight := a.inFlight[targetOperationID]
+	var release func()
+	if guard != nil {
+		var err error
+		release, err = guard(ctx, targetOperationID)
+		if err != nil {
+			if release != nil {
+				release()
+			}
+			return "", err
+		}
+		if release == nil {
+			return "", errors.New("message: cancellation guard returned no release")
+		}
+		defer func() {
+			if release != nil {
+				release()
+			}
+		}()
+	}
+	var target *opState
+	var inFlight bool
+	var targetMismatch bool
 	var cancelFunc context.CancelFunc
 	var cancelCauseFunc context.CancelCauseFunc
 	dispatchStarted := false
 	var outcome seam.CancelOutcome
-	switch {
-	case inFlight && !target.dispatchStarted:
-		target.cancelRequested = true
-		target.shutdownCancellation = false
-		if target.cancellationCause == "" {
-			target.cancellationCause = cause
+	func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		target, inFlight = a.inFlight[targetOperationID]
+		if guard != nil && inFlight && (target == nil || target.operationID != targetOperationID) {
+			targetMismatch = true
+			return
 		}
-		outcome = seam.CancelledBeforeStart
-	case inFlight && target.dispatchStarted:
-		target.cancelRequested = true
-		target.shutdownCancellation = false
-		dispatchStarted = true
-		cancelCauseFunc = target.cancelCauseFunc
-		if target.cancellationCause == "" {
-			target.cancellationCause = cause
+		switch {
+		case inFlight && !target.dispatchStarted:
+			target.cancelRequested = true
+			cancelFunc, cancelCauseFunc = target.cancelFunc, target.cancelCauseFunc
+			target.shutdownCancellation = false
+			if target.cancellationCause == "" {
+				target.cancellationCause = cause
+			}
+			outcome = seam.CancelledBeforeStart
+		case inFlight && target.dispatchStarted:
+			target.cancelRequested = true
+			cancelFunc, cancelCauseFunc = target.cancelFunc, target.cancelCauseFunc
+			target.shutdownCancellation = false
+			dispatchStarted = true
+			if target.cancellationCause == "" {
+				target.cancellationCause = cause
+			}
+			outcome = seam.CancelEffectUnobserved
+		default:
+			// Unknown or already evicted from the host's current operation
+			// registry. Never claim a Stop was sent or completed.
+			outcome = seam.CancelNotFound
 		}
-		cancelFunc = target.cancelFunc
-		outcome = seam.CancelEffectUnobserved
-	default:
-		// Unknown or already evicted from the host's current operation
-		// registry. Never claim a Stop was sent or completed.
-		outcome = seam.CancelNotFound
+	}()
+	if release != nil {
+		unlock := release
+		release = nil
+		unlock()
 	}
-	a.mu.Unlock()
+	if targetMismatch {
+		return "", errors.New("message: cancellation target identity is inconsistent")
+	}
 
 	// context.CancelFunc is documented safe to call from any goroutine any
 	// number of times, which is what makes calling it after releasing mu
 	// safe without a second lock on opState.
-	if dispatchStarted && cancelCauseFunc != nil {
+	if cancelCauseFunc != nil {
 		cancelCauseFunc(cause)
 	} else if cancelFunc != nil {
 		cancelFunc()

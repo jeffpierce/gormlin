@@ -9,11 +9,13 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/appdata"
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/singleinstance"
 )
 
 type bootProfile struct {
-	root    string
-	options config.InitialSeedOptions
+	root     string
+	instance *singleinstance.Holder // target claim retained across adoption publication
+	options  config.InitialSeedOptions
 	// adoption is the --adopt-profile-from receipt, nil without the flag.
 	// Adoption runs before the log file opens; reportProfileAdoption writes it.
 	adoption *appdata.Receipt
@@ -21,7 +23,7 @@ type bootProfile struct {
 
 // A normal fresh launch has an empty desired graph. Explicit bootstrap files
 // and existing durable configuration still take precedence over this seed.
-func prepareBootProfile(ctx context.Context, flags cliFlags) (bootProfile, error) {
+func prepareBootProfile(ctx context.Context, flags cliFlags, log *slog.Logger) (bootProfile, error) {
 	profile := bootProfile{root: flags.dataRoot, options: config.InitialSeedOptions{FreshEmptyProviders: true}}
 	if profile.root == "" {
 		var err error
@@ -47,10 +49,27 @@ func prepareBootProfile(ctx context.Context, flags cliFlags) (bootProfile, error
 	if !info.IsDir() {
 		return profile, fmt.Errorf("profile copy source is not a directory: %s", source)
 	}
+	profile.root, err = singleinstance.ResolveRoot(profile.root)
+	if err != nil {
+		return profile, err
+	}
+	if flags.noWindow {
+		profile.instance, err = singleinstance.AcquireWriter(profile.root, log)
+	} else {
+		profile.instance, err = singleinstance.Acquire(profile.root, log)
+	}
+	if err != nil {
+		return profile, fmt.Errorf("claim profile adoption target: %w", err)
+	}
+	if !profile.instance.Primary() {
+		_ = profile.instance.Close()
+		return profile, fmt.Errorf("profile adoption target ownership unavailable (root_key %s, role %s)", profile.instance.Names().Key, profile.instance.Role())
+	}
 	// The source folder is copied whole; its settings.json is read when the
 	// copy opens, so nothing in it is located or parsed here.
-	receipt, err := appdata.Adopt(ctx, appdata.Options{SourceRoot: source, TargetRoot: profile.root})
+	receipt, err := appdata.Adopt(ctx, appdata.Options{SourceRoot: source, TargetRoot: profile.root, Ownership: profile.instance})
 	if err != nil {
+		_ = profile.instance.Close()
 		return profile, fmt.Errorf("copy existing profile: %w", err)
 	}
 	profile.adoption = &receipt

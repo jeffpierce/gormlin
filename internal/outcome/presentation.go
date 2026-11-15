@@ -27,7 +27,10 @@ func presentationMessage(code seam.Code, ev seam.ClassificationEvidence, fallbac
 	case seam.CodeStreamTerminalLost:
 		return "The provider stream ended without a confirmed final result. The request may have reached the provider; inspect its recovery record if one is available before repeating it."
 	case seam.CodeRateLimited:
-		return provider + " limited this request (HTTP 429). Wait for the provider's limit to clear before another attempt."
+		if observedHTTPFailure(ev.Evidence) == 429 {
+			return provider + " limited this request (HTTP 429). Wait for the provider's limit to clear before another attempt."
+		}
+		return provider + " limited this request. Wait for the provider's limit to clear before another attempt."
 	case seam.CodeProviderRejected:
 		if ev.Binding != nil && isOllamaRoute(ev.Binding.RouteTypeID) &&
 			ev.Cause != nil && ev.Cause.Source == "provider.ollama" && ev.Cause.Type == "model_not_found" {
@@ -124,6 +127,38 @@ func observedHTTPFailure(evidence []seam.Evidence) int {
 // consistent inference HTTP failure was observed.
 func ObservedInferenceHTTPFailure(evidence []seam.Evidence) int {
 	return observedHTTPFailure(evidence)
+}
+
+// ObservedGeminiInBandResponse requires actual HTTP 200 Gemini inference
+// evidence. It does not interpret the provider's separate error envelope.
+func ObservedGeminiInBandResponse(evidence []seam.Evidence) bool {
+	found := false
+	for _, row := range evidence {
+		if !inferenceHTTPSource(row.Source) {
+			continue
+		}
+		if (row.Source != "gemini.generateContent" && row.Source != "gemini.streamGenerateContent") || row.ProviderStatus != "200" {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
+// GeminiInBandTransient recognizes only Gemini's typed stream failure classes;
+// ProviderStatus remains the actual outer HTTP status, never the RPC code.
+func GeminiInBandTransient(failure *seam.TypedError) bool {
+	if failure == nil || failure.UnderlyingCause.Source != "provider.gemini" || failure.UnderlyingCause.ProviderStatus != "200" {
+		return false
+	}
+	switch failure.UnderlyingCause.Type {
+	case "stream_rate_limited":
+		return failure.Code == seam.CodeRateLimited
+	case "stream_server_error", "stream_unavailable", "stream_deadline_exceeded":
+		return failure.Code == seam.CodeProviderRejected
+	default:
+		return false
+	}
 }
 
 func inferenceHTTPSource(source string) bool {

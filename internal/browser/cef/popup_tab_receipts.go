@@ -2,6 +2,9 @@
 
 package cef
 
+/*
+#include "shim.h"
+*/
 import "C"
 
 import "log/slog"
@@ -10,10 +13,10 @@ import "log/slog"
 // CEF creates at the stage and the shim adopts as a Gormlin tab.
 
 var (
-	tabMatches = map[int]string{1: "root_shell", 2: "opener_pending_order", 3: "no_pending_request"}
+	tabMatches = map[int]string{1: "root_shell", 2: "opener_pending_order", 3: "no_pending_request", 4: "exact_lifecycle_popup_no_widget"}
 	tabCauses  = map[int]string{1: "shell_window_unavailable", 2: "pending_table_full",
 		3: "webmcp_page_script_unavailable", 4: "tab_slot_allocation_failed", 5: "creation_aborted",
-		6: "tab_slot_unavailable", 7: "opener_closed_before_creation"}
+		6: "tab_slot_unavailable", 7: "opener_closed_before_creation", 8: "popup_adoption_failed"}
 )
 
 //export goCefPopupTabAdopted
@@ -32,9 +35,25 @@ func goCefPopupTabAdopted(handle, openerHandle, browserID, popupID, disposition,
 	} else {
 		h.log.Info("cef.popup.tab_adopted", args...)
 	}
-	h.dispatchEvent(Event{Handle: Handle(handle), Kind: EventPopupTabAdopted, Popup: PopupInfo{
+	key, _ := h.BrowserKey(Handle(handle))
+	var context BrowserContext
+	var generation SecureGeneration
+	actual, err := h.contextReadbackOnHost(Handle(handle)) // already on CEF UI
+	if err == nil && key.Valid() && actual.SameExpected && !actual.SharesOtherStorage && h.contextPathMatches(actual) {
+		if actual.Context == ContentContext {
+			context = ContentContext
+		} else if actual.Context == SecureContext {
+			generation = SecureGeneration{epoch: key.epoch, token: uint64(C.shim_profile_for_browser(C.uint64_t(key.token)))}
+			if generation.Valid() {
+				context = SecureContext
+			}
+		}
+	}
+	// Unknown isolation is deliberately not projected as an ordinary tab. Its
+	// exact key still lets the retained application owner close/reconcile it.
+	h.dispatchEvent(Event{Handle: Handle(handle), Key: key, Kind: EventPopupTabAdopted, Popup: PopupInfo{
 		BrowserID: int64(browserID), PopupID: int64(popupID), Disposition: int(disposition),
-		AsTab: true, OpenerHandle: Handle(openerHandle), MatchedBy: how, URL: decodeUTF16(url, urlLen)}})
+		AsTab: true, OpenerHandle: Handle(openerHandle), MatchedBy: how, Context: context, Generation: generation, URL: decodeUTF16(url, urlLen)}})
 }
 
 //export goCefPopupTabFailed
@@ -53,8 +72,8 @@ func goCefPopupTabFailed(handle, openerHandle, popupID, cause C.int, detail *C.c
 	switch cause {
 	case 5, 7:
 		h.log.Info("cef.popup.tab_released", append(args, "effect", "reserved_tab_slot_freed")...)
-	case 6:
-		h.log.Error("cef.popup.tab_adoption_failed", append(args, "effect", "popup_left_untracked_under_shell")...)
+	case 6, 8:
+		h.log.Error("cef.popup.tab_adoption_failed", append(args, "effect", "native_popup_retained_by_lifecycle_owner")...)
 	default:
 		h.log.Warn("cef.popup.tab_refused", append(args, "effect", "popup_not_created")...)
 	}

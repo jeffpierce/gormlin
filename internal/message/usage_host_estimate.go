@@ -17,6 +17,10 @@ type streamedOutput struct {
 	bytes atomic.Int64
 }
 
+func (s *streamedOutput) ObserveStreamToolArgumentBytes(delta int64) {
+	s.bytes.Add(delta)
+}
+
 // countStreamedOutput wraps sink; a nil sink stays nil so the adapter sees what
 // the caller passed.
 func countStreamedOutput(sink seam.StreamSink) (seam.StreamSink, *streamedOutput) {
@@ -35,8 +39,13 @@ func (s *streamedOutput) Emit(ev seam.StreamEvent) error {
 			}
 		}
 	}
-	if ev.ToolEvent != nil && ev.EventType == seam.StreamToolStarted {
+	// Status cards are host presentation, not provider-generated tool calls.
+	if ev.ToolEvent != nil && !ev.ToolEvent.Status && ev.EventType == seam.StreamToolStarted {
 		s.bytes.Add(int64(len(ev.ToolEvent.Name) + len(ev.ToolEvent.Arguments)))
+	} else if call, ok := seam.ProviderToolProposal(ev); ok {
+		// Ordinary adapters may emit the provider proposal as a content block
+		// instead of a typed ToolEvent. The helper rejects typed events.
+		s.bytes.Add(int64(len(call.Name) + len(call.Arguments)))
 	}
 	return s.next.Emit(ev)
 }

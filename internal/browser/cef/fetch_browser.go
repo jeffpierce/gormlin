@@ -2,21 +2,16 @@
 
 package cef
 
-/*
-#include "shim.h"
-*/
-import "C"
-
 import (
 	"context"
+	"errors"
 	"fmt"
-	"runtime"
 	"sync"
 )
 
 // fetchEventBuffer bounds one session's undelivered events. A full buffer
-// drops the event with a log line; load, error and close events are few, so
-// only a popup or download storm can reach it.
+// drops progress with a log line. A terminal event displaces progress instead,
+// so even a popup or download storm cannot lose the close notification.
 const fetchEventBuffer = 16
 
 // fetchRegistry maps live web_fetch handles to their sessions. It is
@@ -30,10 +25,12 @@ var fetchRegistry = struct {
 // context. It shares no cookies, cache, logins or storage with the content
 // or shell profile and persists nothing.
 type FetchSession struct {
-	host   *Host
-	handle Handle
-	events chan Event
-	closed chan struct{} // closed when the native browser is destroyed
+	host         *Host
+	handle       Handle
+	key          BrowserKey
+	events       chan Event
+	owner        *WindowlessCreationTicket
+	eventsClosed bool // protected by fetchRegistry.mu
 }
 
 // OpenFetchBrowser creates a windowless browser that starts loading url. The
@@ -47,30 +44,14 @@ func (h *Host) OpenFetchBrowser(ctx context.Context, url string) (*FetchSession,
 // agent browser (headless browsing) additionally keeps its frame and takes
 // input; a web_fetch browser does neither.
 func (h *Host) openWindowless(ctx context.Context, url string, agent bool) (*FetchSession, error) {
-	var s *FetchSession
-	err := h.DoContext(ctx, func() error {
-		u := utf16Units(url)
-		var handle C.int
-		if agent {
-			handle = C.shim_create_agent_browser(u16ptr(u), C.int(len(u)))
-		} else {
-			handle = C.shim_create_fetch_browser(u16ptr(u), C.int(len(u)))
-		}
-		runtime.KeepAlive(u)
-		if handle == 0 {
-			return fmt.Errorf("cef: create fetch browser failed: cause=%s", C.GoString(C.shim_creation_error()))
-		}
-		s = &FetchSession{host: h, handle: Handle(handle), events: make(chan Event, fetchEventBuffer), closed: make(chan struct{})}
-		fetchRegistry.mu.Lock()
-		fetchRegistry.sessions[s.handle] = s
-		fetchRegistry.mu.Unlock()
-		return nil
-	})
+	t := h.createWindowless(ctx, url, agent)
+	o, err := t.Wait(ctx)
 	if err != nil {
+		// The ticket, not this interrupted waiter, owns any eventual browser.
+		t.Abandon()
 		return nil, err
 	}
-	h.log.Info("cef.fetch.opened", "module", moduleBrowser, "handle", s.handle, "agent", agent)
-	return s, nil
+	return o.Session, nil
 }
 
 // Events delivers this session's load, refusal, renderer and close events.
@@ -87,33 +68,66 @@ func (s *FetchSession) Eval(ctx context.Context, expected *ReadContext, expressi
 // Close destroys the browser and waits for the native close to finish, or for
 // ctx to end first. The Closed event is also delivered on Events.
 func (s *FetchSession) Close(ctx context.Context) error {
-	err := s.host.Do(func() error {
-		C.shim_close_fetch_browser(C.int(s.handle))
-		return nil
-	})
-	if err != nil {
-		return err
+	s.owner.Abandon()
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	select {
-	case <-s.closed:
+	case <-s.owner.Retired():
 		return nil
 	case <-ctx.Done():
+		select {
+		case <-s.owner.Retired():
+			return nil
+		default:
+		}
 		return fmt.Errorf("cef: fetch browser %d close not confirmed: %w", s.handle, ctx.Err())
 	}
+}
+
+// Closed is an exact native terminal witness, independent of the event buffer.
+func (s *FetchSession) Closed() <-chan struct{} { return s.owner.Retired() }
+
+func (s *FetchSession) windowlessCall(ctx context.Context, effect func() error) error {
+	owned := s.host.browserGuard(s.key, func() error {
+		if err := checkInputGuard(ctx); err != nil {
+			return err
+		}
+		select {
+		case <-s.owner.abandoned:
+			return ErrCloseTargetGone
+		default:
+			return nil
+		}
+	})
+	guard := func() error {
+		if err := owned(); err != nil {
+			var dispatchErr *DispatchError
+			if errors.As(err, &dispatchErr) {
+				return err
+			}
+			return &DispatchError{Code: "agent_browser_gone", Cause: err}
+		}
+		return nil
+	}
+	_, err := s.host.Dispatch(ctx, DispatchContent, guard, effect).Wait(ctx)
+	return err
 }
 
 func (h *Host) deliverFetchEvent(ev Event) {
 	fetchRegistry.mu.Lock()
 	s := fetchRegistry.sessions[ev.Handle]
-	if ev.Kind == EventFetchClosed {
-		delete(fetchRegistry.sessions, ev.Handle)
-		if s != nil {
-			close(s.closed)
-		}
-	}
-	fetchRegistry.mu.Unlock()
 	if s == nil {
+		fetchRegistry.mu.Unlock()
 		h.log.Warn("cef.fetch.event.unowned", "effect", "event_dropped", "module", moduleBrowser, "handle", ev.Handle, "kind", ev.Kind)
+		return
+	}
+	defer fetchRegistry.mu.Unlock()
+	if s.eventsClosed {
+		return
+	}
+	if ev.Kind == EventFetchClosed {
+		s.publishClosedEvent()
 		return
 	}
 	select {
@@ -122,4 +136,32 @@ func (h *Host) deliverFetchEvent(ev Event) {
 		h.log.Warn("cef.fetch.event.dropped", "effect", "event_dropped_fetch_may_stall", "module", moduleBrowser, "handle", ev.Handle,
 			"kind", ev.Kind, "cause", "session event buffer full")
 	}
+}
+
+// fetchRegistry.mu serializes event producers. A terminal event displaces one
+// progress event if needed, so a full event buffer cannot strand its consumer.
+func (s *FetchSession) publishClosedEvent() {
+	if s.eventsClosed {
+		return
+	}
+	s.eventsClosed = true
+	select {
+	case s.events <- Event{Kind: EventFetchClosed, Handle: s.handle}:
+		return
+	default:
+	}
+	select {
+	case <-s.events:
+	default:
+	}
+	s.events <- Event{Kind: EventFetchClosed, Handle: s.handle}
+}
+
+func (s *FetchSession) retireWindowless() {
+	fetchRegistry.mu.Lock()
+	defer fetchRegistry.mu.Unlock()
+	if fetchRegistry.sessions[s.handle] == s {
+		delete(fetchRegistry.sessions, s.handle)
+	}
+	s.publishClosedEvent()
 }

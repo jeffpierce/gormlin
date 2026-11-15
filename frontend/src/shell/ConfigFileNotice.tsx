@@ -14,6 +14,8 @@ const TITLES: Readonly<Record<string, string>> = {
   current: 'Settings file has ignored keys',
 };
 
+const CONSUMER_EFFECT_FAILED = 'consumer_effect_failed';
+
 function noticeState(status: ConfigFileStatus): PresentationState {
   switch (status.outcome) {
     case 'applied': return stateFor('applied');
@@ -28,17 +30,24 @@ function noticeState(status: ConfigFileStatus): PresentationState {
 export function ConfigFileNotice({ client }: { readonly client: HostClient }) {
   const { notice, dismiss } = useConfigFileNotice(client);
   if (!notice) return null;
-  const urgent = notice.outcome === 'rejected' || notice.outcome === 'unreadable' || notice.outcome === 'not_applied';
+  const consumerEffectFailed = notice.skipped.some((issue) => issue.cause === CONSUMER_EFFECT_FAILED);
+  const urgent = consumerEffectFailed || notice.outcome === 'rejected' || notice.outcome === 'unreadable' || notice.outcome === 'not_applied';
+  const title = consumerEffectFailed
+    ? notice.applied_keys.length > 0 ? 'Settings saved, effect needs attention' : 'Configuration effect needs attention'
+    : TITLES[notice.outcome] ?? 'Settings file';
+  const issueSummary = consumerEffectFailed
+    ? notice.applied_keys.length > 0 ? 'Saved settings need attention' : 'Configuration effect needs attention'
+    : notice.skipped.length === 1 ? '1 setting not applied' : `${notice.skipped.length} settings not applied`;
   return (
     <div className="configFileNotice" role={urgent ? 'alert' : 'status'} data-outcome={notice.outcome}>
       <StatusIndicator state={noticeState(notice)} showWord />
       <span className="configFileNotice__copy">
-        <strong>{TITLES[notice.outcome] ?? 'Settings file'}</strong>
+        <strong>{title}</strong>
         <span>{notice.message}</span>
       </span>
       {notice.skipped.length > 0 && (
         <details className="configFileNotice__details">
-          <summary>{notice.skipped.length === 1 ? '1 setting not applied' : `${notice.skipped.length} settings not applied`}</summary>
+          <summary>{issueSummary}</summary>
           <ul>{notice.skipped.map((issue, index) => (
             <li key={`${issue.key}-${index}`}><code>{issue.key || 'gormlin.json'}</code> {issue.detail}</li>
           ))}</ul>

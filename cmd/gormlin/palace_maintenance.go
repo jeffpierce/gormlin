@@ -81,10 +81,8 @@ type palaceMaintenanceWiring struct {
 
 // palaceEmbeddingPin reads the configuration the coverage counts are relative to,
 // cheaply and with no network call: the configured embedding model and the
-// configuration revision it was read at. It returns ok=false when the read failed,
-// and the caller then leaves the previous pin in place rather than replacing a
-// known cohort with a blank one.
-type palaceEmbeddingPin func(ctx context.Context) (model string, configRevision uint64, ok bool)
+// configuration revision it was read at. A failed read retains its cause.
+type palaceEmbeddingPin func(ctx context.Context) (model string, configRevision uint64, err error)
 
 // configEmbeddingPin is that read against the one configuration authority both
 // boot paths already hold — the same authority Admin, the AI surface and a
@@ -95,12 +93,12 @@ func configEmbeddingPin(authority *config.Authority) palaceEmbeddingPin {
 	if authority == nil {
 		return nil
 	}
-	return func(ctx context.Context) (string, uint64, bool) {
+	return func(ctx context.Context) (string, uint64, error) {
 		snapshot, err := authority.Read(ctx)
 		if err != nil {
-			return "", 0, false
+			return "", 0, err
 		}
-		return snapshot.Config.MemoryEmbeddingModel, snapshot.Revision, true
+		return snapshot.Config.MemoryEmbeddingModel, snapshot.Revision, nil
 	}
 }
 
@@ -124,11 +122,10 @@ func composePalaceMaintenance(palace *palacestore.Store, authority *palacestore.
 	cohort, cohortSource := pinnedCohort(palace, model)
 	projection.SetPinnedCohort(cohort, configRevision)
 	reader := &indexCoverageReader{projection: projection, store: palace, pin: pin, log: log,
-		lastCohort: cohort, lastSource: cohortSource}
-	out := palaceMaintenanceWiring{
-		maintenance: palacestore.NewMaintenanceService(palace, authority, projection, log),
-		coverage:    reader,
-	}
+		lastCohort: cohort, lastSource: cohortSource, lastRevision: configRevision}
+	maintenance := palacestore.NewMaintenanceService(palace, authority, projection, log)
+	maintenance.SetCoveragePin(reader.maintenanceCoveragePin)
+	out := palaceMaintenanceWiring{maintenance: maintenance, coverage: reader}
 	// The receipt an operator reads to know this host can answer an audit, a
 	// repair and a coverage read — and under which pin — without reading source.
 	log.Info("palace maintenance receipt", "module", string(seam.ModulePalaceIndexCoverage), "receipt", true,
@@ -206,9 +203,15 @@ type indexCoverageReader struct {
 	// mu guards the last pin this reader applied, so a pin CHANGE gets exactly one
 	// receipt line however many concurrent reads observe it. It guards nothing the
 	// projection owns: SetPinnedCohort takes the projection's own lock.
-	mu         sync.Mutex
-	lastCohort palacestore.VectorCohort
-	lastSource string
+	mu           sync.Mutex
+	lastCohort   palacestore.VectorCohort
+	lastSource   string
+	lastRevision uint64
+	pinFailure   string
+	// pinResolve serializes network-free cohort resolution and publication, so
+	// two reads at the same configuration revision cannot publish out of order.
+	pinResolveOnce sync.Once
+	pinResolve     chan struct{}
 }
 
 var _ seam.PalaceIndexCoverageService = (*indexCoverageReader)(nil)
@@ -216,23 +219,40 @@ var _ seam.PalaceIndexCoverageService = (*indexCoverageReader)(nil)
 // ReadIndexCoverage re-pins from live configuration before reading, so an operator
 // who changes the embedding model through Admin, the AI surface or a watched-file
 // edit sees the next `freshness=current` read counted against the new model rather
-// than against whatever was configured at boot. A failed configuration read leaves
-// the previous pin standing; it never blanks it.
+// than against whatever was configured at boot. Failure refuses a current read;
+// a stamped read can still return the last built state with an unverified pin.
 func (r *indexCoverageReader) ReadIndexCoverage(ctx context.Context,
 	query seam.PalaceIndexCoverageQuery) (seam.PalaceIndexCoverageReply, error) {
 	if r.pin != nil {
-		if model, revision, ok := r.pin(ctx); ok {
-			// Resolved per read, not once at boot, for two reasons that both matter:
-			// the configured model can change under the operator, and the Store loads
-			// its snapshots lazily — so the index run that completes this cohort may
-			// only become readable after some database has been opened. Both are
-			// still network-free; see pinnedCohort.
-			cohort, source := pinnedCohort(r.store, model)
-			r.projection.SetPinnedCohort(cohort, revision)
-			r.notePin(cohort, source, revision)
+		model, revision, err := r.pin(ctx)
+		if err != nil {
+			return r.readWithPinFailure(ctx, query, err)
 		}
+		// Resolved per read, not once at boot, for two reasons that both matter:
+		// the configured model can change under the operator, and the Store loads
+		// its snapshots lazily — so the index run that completes this cohort may
+		// only become readable after some database has been opened. Both are
+		// still network-free; see pinnedCohort.
+		cohort, err := r.resolveCoveragePin(ctx, model, revision)
+		if err != nil {
+			return seam.PalaceIndexCoverageReply{}, err
+		}
+		r.notePinRecovery()
+		reply, err := r.projection.ReadPinned(ctx, r.store, query, cohort, revision)
+		if err == nil {
+			if coveragePinMatches(reply, cohort, revision) {
+				reply.PinStatus = "verified"
+			} else {
+				reply.PinStatus, reply.PinCause = "different", "built_pin_differs"
+			}
+		}
+		return reply, err
 	}
-	return r.projection.Read(ctx, r.store, query)
+	reply, err := r.projection.Read(ctx, r.store, query)
+	if err == nil {
+		reply.PinStatus = "boot_only"
+	}
+	return reply, err
 }
 
 // notePin emits one receipt when the pin this reader applies actually CHANGES —
@@ -241,8 +261,12 @@ func (r *indexCoverageReader) ReadIndexCoverage(ctx context.Context,
 // instead of counting reads.
 func (r *indexCoverageReader) notePin(cohort palacestore.VectorCohort, source string, revision uint64) {
 	r.mu.Lock()
-	changed := cohort != r.lastCohort || source != r.lastSource
-	r.lastCohort, r.lastSource = cohort, source
+	if revision < r.lastRevision {
+		r.mu.Unlock()
+		return
+	}
+	changed := cohort != r.lastCohort || source != r.lastSource || revision != r.lastRevision
+	r.lastCohort, r.lastSource, r.lastRevision = cohort, source, revision
 	r.mu.Unlock()
 	if !changed {
 		return

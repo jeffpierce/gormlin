@@ -45,23 +45,25 @@ var (
 )
 
 type Host struct {
+	life  hostLifecycle
 	opts  Options
 	log   *slog.Logger
 	pump  *pump
 	views bool
 
-	cmdCh             chan *doRequest
-	events            chan Event
-	reads             readState
-	axReads           axReadState
-	dispatchMu        sync.Mutex
-	dispatchClosing   bool
-	shutdownAdmission bool
-	shutdownActive    bool
-	nativeCloseGate   bool
-	nativeQuitAsking  bool // the shell's close waits on pages that may ask the person
-	dispatchSequence  atomic.Uint64
-	shutdownMu        sync.Mutex
+	cmdCh                chan *doRequest
+	events               chan Event
+	reads                readState
+	axReads              axReadState
+	dispatchMu           sync.Mutex
+	dispatchClosing      bool
+	shutdownAdmission    bool
+	shutdownActive       bool
+	nativeCloseGate      bool
+	nativeQuitAsking     bool // the shell's close waits on pages that may ask the person
+	dispatchSequence     atomic.Uint64
+	pagePermissionPolicy atomic.Pointer[pagePermissionPolicyReader]
+	shutdownMu           sync.Mutex
 
 	stopCh            chan struct{}
 	doneCh            chan struct{}
@@ -86,7 +88,7 @@ type Host struct {
 
 // Start marshals CEF initialization onto RunMainThread's locked process-main
 // thread. Callers must use the returned Host for every subsequent CEF action.
-func Start(ctx context.Context, opts Options) (*Host, error) {
+func AllocateHost(opts Options) (*Host, error) {
 	if err := validateContextOptions(&opts); err != nil {
 		return nil, err
 	}
@@ -106,10 +108,42 @@ func Start(ctx context.Context, opts Options) (*Host, error) {
 		closedAcks:       make(map[Handle]struct{}),
 		rendererGone:     make(map[Handle]RenderGoneInfo),
 	}
+	h.initLifecycle()
+	return h, nil
+}
+
+func Start(ctx context.Context, opts Options) (*Host, error) {
+	h, err := AllocateHost(opts)
+	if err != nil {
+		return nil, err
+	}
+	return h, h.Start(ctx)
+}
+
+func (h *Host) Start(ctx context.Context) error {
+	opts := h.opts
+	_ = opts
+	h.life.startMu.Lock()
+	if h.life.started {
+		h.life.startMu.Unlock()
+		return errors.New("cef: host already started")
+	}
+	h.life.started = true
+	h.life.startMu.Unlock()
+	if err := h.claimProcessLifetime(); err != nil {
+		h.closeDispatch()
+		return err
+	}
 	ready := make(chan error, 1)
 	err := dispatchOnMain(func() {
+		if err := ctx.Err(); err != nil {
+			h.closeDispatch()
+			ready <- err
+			return
+		}
 		loop := activeMainThread.Load()
 		if loop == nil || loop.host != nil || loop.engineState != cefEngineNotStarted {
+			h.closeDispatch()
 			ready <- errors.New("cef: main thread already owns a host")
 			return
 		}
@@ -120,6 +154,7 @@ func Start(ctx context.Context, opts Options) (*Host, error) {
 		if storeErr != nil {
 			clearActiveHost(h)
 			loop.host = nil
+			h.closeDispatch()
 			ready <- storeErr
 			return
 		}
@@ -127,6 +162,7 @@ func Start(ctx context.Context, opts Options) (*Host, error) {
 		root := utf16Units(filepath.Dir(opts.CachePath))
 		shell := utf16Units(opts.ShellCachePath)
 		logf := utf16Units(opts.LogPath)
+		C.shim_lifecycle_initialize(C.uint64_t(h.life.epoch))
 		rc := int(C.shim_start(u16ptr(cache), C.int(len(cache)),
 			u16ptr(root), C.int(len(root)), u16ptr(shell), C.int(len(shell)),
 			u16ptr(logf), C.int(len(logf))))
@@ -135,10 +171,17 @@ func Start(ctx context.Context, opts Options) (*Host, error) {
 		runtime.KeepAlive(shell)
 		runtime.KeepAlive(logf)
 		if rc != 0 {
-			clearActiveHost(h)
-			loop.host = nil
 			ready <- fmt.Errorf("cef: Linux shim_start failed rc=%d native_error=%d",
 				rc, uint32(C.shim_last_error()))
+			var state C.shim_lifecycle_snapshot_t
+			C.shim_lifecycle_snapshot(&state)
+			if state.initialized != 0 {
+				loop.engineState = cefEngineActive
+			} else {
+				clearActiveHost(h)
+				loop.host = nil
+				h.closeDispatch()
+			}
 			return
 		}
 		loop.engineState = cefEngineActive
@@ -155,19 +198,20 @@ func Start(ctx context.Context, opts Options) (*Host, error) {
 		ready <- nil
 	})
 	if err != nil {
-		return nil, err
+		h.closeDispatch()
+		return err
 	}
 	select {
 	case err := <-ready:
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if err := h.waitRequestContexts(ctx); err != nil {
-			return nil, h.cleanupAfterRequestContextFailure(err)
+			return err
 		}
-		return h, nil
+		return nil
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return ctx.Err()
 	}
 }
 

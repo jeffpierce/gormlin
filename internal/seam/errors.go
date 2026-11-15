@@ -137,6 +137,9 @@ type TypedError struct {
 	// refusal-vocabulary amendment: a closed value from refusal_cause.go, or
 	// omitted. It is never free text and never carries secret material.
 	CauseType RefusalCause `json:"cause_type,omitempty"`
+	// StandingAgentDuplicate is process-local structured evidence for bounded
+	// recovery. It does not change the operator message or the wire shape.
+	StandingAgentDuplicate *StandingAgentDuplicateEvidence `json:"-"`
 }
 
 // Error renders the operator-safe summary. Only Code and Message are used:

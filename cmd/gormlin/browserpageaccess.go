@@ -2,6 +2,8 @@ package main
 
 import (
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
@@ -22,25 +24,47 @@ type pendingPagePrompt struct {
 	asked     time.Time
 	// appLink is the address an app-link prompt opens (browserapplink.go);
 	// empty for a permission CEF is holding a callback for.
-	appLink string
+	appLink  string
+	profile  cef.PagePermissionProfile
+	deciding bool
+	intentID uint64
 }
 
 type openPopup struct {
 	bridge.BrowserPopup
 	opener cef.Handle
 	opened time.Time
-	// secure is the popup's own profile: CEF creates a popup in its opener's
-	// request context, read when it opened. The opener may close first.
-	secure bool
+	// Native classification is independent of the opener's Go-tab lifetime.
+	key        cef.BrowserKey
+	context    cef.BrowserContext
+	generation cef.SecureGeneration
 }
 
 // pageAccessState is the page-permission prompts and popups of this run,
-// guarded by browserWiring.mu. The stored decisions live in the config
+// guarded by browserWiring.mu, except sessionRules (its memory-only sessionMu
+// and immutable publication), operations (operationMu) and work lifetime
+// (workMu). The stored decisions live in the config
 // authority (settings.json), reached through config, current and subscribe.
 type pageAccessState struct {
-	prompts []pendingPagePrompt
-	popups  []openPopup
-	dialogs []pendingJSDialog // page JavaScript dialogs (browserjsdialog.go)
+	prompts                      []pendingPagePrompt
+	popups                       []openPopup
+	dialogs                      []pendingJSDialog // page JavaScript dialogs (browserjsdialog.go)
+	sessionRules                 map[cef.SecureGeneration]map[pageRuleKey]*sessionPageChoice
+	sessionMu                    sync.Mutex // only bounded memory edits, never native/IO/waits
+	sessionPolicy                atomic.Pointer[sessionPagePolicy]
+	retiredPermissionGenerations map[cef.SecureGeneration]bool
+	sessionRevision              uint64
+	wakePolicy                   func()
+	operationMu                  sync.Mutex
+	projectionMu                 sync.Mutex // serializes snapshots; never acquired by native memory ports
+	operations                   map[uint64]*pagePermissionOperation
+	recoveries                   []bridge.BrowserPagePermission
+	workMu                       sync.Mutex
+	workStop                     func()
+	workDone                     chan struct{}
+	workReady                    chan struct{}
+	workStartError               error
+	workHost                     *cef.Host
 
 	config    seam.ConfigControl
 	current   func() ([]seam.PagePermissionRule, uint64)
@@ -107,11 +131,10 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 		"popup_browser_id", p.BrowserID, "kind", ev.Kind.String()}
 	b.mu.Lock()
 	openerTab := b.tabIDLocked(ev.Handle)
-	secure := b.tabs[ev.Handle] != nil && b.tabs[ev.Handle].Secure
-	if pop := b.popupLocked(p.BrowserID); pop != nil {
-		secure = pop.secure // closing with its opener, the popup outlives the opener's tab record
-	}
-	args = append(args, "opener_tab_id", openerTab, "secure", secure)
+	// Unknown isolation is redacted, never guessed ordinary from the opener.
+	secure := p.Context != cef.ContentContext
+	args = append(args, "opener_tab_id", openerTab, "secure", p.Context == cef.SecureContext, "profile_context", p.Context,
+		"native_browser_key", ev.Key.String(), "profile_generation", p.Generation.String())
 	changed := false
 	switch ev.Kind {
 	case cef.EventPopupRequested:
@@ -132,13 +155,13 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 	case cef.EventPopupAborted:
 		args = append(args, "popup_id", p.PopupID)
 	case cef.EventPopupOpened:
-		b.pageAccess.popups = append(b.pageAccess.popups, openPopup{opener: ev.Handle, opened: time.Now(), secure: secure,
+		b.pageAccess.popups = append(b.pageAccess.popups, openPopup{opener: ev.Handle, opened: time.Now(), key: ev.Key, context: p.Context, generation: p.Generation,
 			BrowserPopup: bridge.BrowserPopup{ID: p.BrowserID, OpenerTabID: openerTab, URL: shell.RedactNavigationURL(p.URL)}})
 		args = append(args, "url", secureLogURL(secure, p.URL), "url_source", p.URLSource)
 		changed = true
 	case cef.EventPopupAddress, cef.EventPopupTitle:
 		for i := range b.pageAccess.popups {
-			if b.pageAccess.popups[i].ID != p.BrowserID {
+			if b.pageAccess.popups[i].ID != p.BrowserID || b.pageAccess.popups[i].key != ev.Key {
 				continue
 			}
 			if ev.Kind == cef.EventPopupAddress {
@@ -151,7 +174,7 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 	case cef.EventPopupClosed:
 		kept := b.pageAccess.popups[:0]
 		for _, pop := range b.pageAccess.popups {
-			if pop.ID == p.BrowserID {
+			if pop.ID == p.BrowserID && pop.key == ev.Key {
 				args = append(args, "recorded_opener_tab_id", pop.OpenerTabID, "open_ms", time.Since(pop.opened).Milliseconds())
 				changed = true
 				continue
@@ -219,6 +242,7 @@ func (b *browserWiring) pageAccessLocked() ([]bridge.BrowserPagePermission, []br
 	for _, p := range b.pageAccess.prompts {
 		prompts = append(prompts, p.prompt)
 	}
+	prompts = append(prompts, b.pageAccess.recoveries...)
 	popups := make([]bridge.BrowserPopup, 0, len(b.pageAccess.popups))
 	for _, p := range b.pageAccess.popups {
 		popups = append(popups, p.BrowserPopup)

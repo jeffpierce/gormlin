@@ -62,6 +62,10 @@ type PalaceIndexCoverageReply struct {
 	ConfigRevision uint64                        `json:"config_revision"`
 	State          string                        `json:"state"`
 	BuiltAt        string                        `json:"built_at"`
+	// PinStatus describes whether the live configuration was checked for this
+	// read; the cohort and revision above always remain the built state's own.
+	PinStatus string `json:"pin_status,omitempty"`
+	PinCause  string `json:"pin_cause,omitempty"`
 
 	Memories         int `json:"memories"`
 	Archived         int `json:"archived"`

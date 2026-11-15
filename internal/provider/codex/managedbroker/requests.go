@@ -73,9 +73,19 @@ func (p *Participant) Do(ctx context.Context, method string, params, out any) er
 	// Preserve the validated JSON object across the any-typed process boundary;
 	// a plain []byte would become a base64 JSON string in the RPC envelope.
 	err = b.process.Do(requestCtx, method, json.RawMessage(raw), &result)
-	c.mu.Lock()
+	retained := retentionSnapshot{}
+	if err == nil && method == appserver.MethodTurnStart {
+		var reply appserver.TurnResult
+		if json.Unmarshal(result, &reply) == nil && identifier(reply.Turn.ID) {
+			retained, err = b.lookupCurrentRetention(requestCtx, turnKey{ids.ThreadID, reply.Turn.ID})
+		} else {
+			c.mu.Lock()
+		}
+	} else {
+		c.mu.Lock()
+	}
 	if start {
-		err = p.completeStartLocked(method, result, err)
+		err = p.completeStartLocked(method, result, err, retained.closed)
 	} else if method == appserver.MethodThreadCompactStart && err != nil && definitiveRefusal(err) {
 		p.compactionIssued = false
 	} else if mutation && err != nil && !definitiveRefusal(err) {
@@ -180,7 +190,7 @@ func (p *Participant) admitRequestLocked(method, thread, turn, expected string) 
 		b.record(p, "context_compaction_started", "none")
 		return nil
 	case appserver.MethodTurnStart:
-		if p.spec.Kind != "dispatch" || p.turnIssued || b.pendingTurns[thread] != nil || len(b.tombstones) >= maxTombstones {
+		if p.spec.Kind != "dispatch" || p.turnIssued || b.pendingTurns[thread] != nil {
 			return failure("turn_start_refused")
 		}
 		p.turn = ""
@@ -201,86 +211,4 @@ func (p *Participant) admitRequestLocked(method, thread, turn, expected string) 
 	default:
 		return failure("request_method_refused")
 	}
-}
-
-func (p *Participant) completeStartLocked(method string, raw json.RawMessage, requestErr error) error {
-	b := p.broker
-	if requestErr != nil {
-		if definitiveRefusal(requestErr) {
-			if method == appserver.MethodThreadStart && p.thread == "" && len(b.early) == 0 {
-				b.pendingThread = nil
-				return requestErr
-			}
-			if method == appserver.MethodTurnStart && p.turn == "" {
-				delete(b.pendingTurns, p.thread)
-				p.turnIssued = false
-				return requestErr
-			}
-		}
-		// A bounded RPC rejection is not authentication failure. But a possibly
-		// issued start still owns its provisional slot until identity is reconciled.
-		if method == appserver.MethodThreadStart && p.thread == "" {
-			b.failLocked(failure("thread_start_identity_unconfirmed"))
-		} else if method == appserver.MethodThreadStart {
-			b.pendingThread = nil
-			b.flushEarlyLocked()
-			p.failLocked(failure("thread_start_reply_lost"))
-		} else {
-			p.ambiguous = p.turn == ""
-			if !p.ambiguous {
-				delete(b.pendingTurns, p.thread)
-			}
-			p.failLocked(failure("turn_start_identity_unconfirmed"))
-			if p.thread != "" {
-				b.fences[p.thread] = true
-			}
-		}
-		return requestErr
-	}
-	if method == appserver.MethodThreadStart {
-		var result appserver.ThreadResult
-		if json.Unmarshal(raw, &result) != nil || p.bindThreadLocked(result.Thread.ID) != nil {
-			b.failLocked(failure("thread_start_identity_mismatch"))
-			return b.err
-		}
-		b.pendingThread = nil
-		b.flushEarlyLocked()
-	} else {
-		var result appserver.TurnResult
-		if json.Unmarshal(raw, &result) != nil || p.bindTurnLocked(result.Turn.ID) != nil {
-			p.ambiguous = true
-			p.failLocked(failure("turn_start_identity_mismatch"))
-			b.fences[p.thread] = true
-			return p.failure
-		}
-		delete(b.pendingTurns, p.thread)
-	}
-	return p.failure
-}
-
-func (p *Participant) bindThreadLocked(id string) error {
-	b := p.broker
-	if !identifier(id) || (p.thread != "" && p.thread != id) || (b.threads[id] != nil && b.threads[id] != p) || b.fences[id] {
-		return failure("thread_identity_mismatch")
-	}
-	p.thread = id
-	p.snapshotLocked()
-	b.threads[id] = p
-	b.record(p, "thread_bound", "none")
-	return nil
-}
-func (p *Participant) bindTurnLocked(id string) error {
-	if !identifier(id) || (p.turn != "" && p.turn != id) || p.broker.tombstones[turnKey{p.thread, id}] {
-		return failure("turn_identity_mismatch")
-	}
-	if p.turn == "" && p.broker.pendingTurns[p.thread] == p {
-		p.ambiguous = false
-	}
-	p.turn = id
-	p.snapshotLocked()
-	if p.closing || p.released || p.failure != nil {
-		p.preserveUsageLocked()
-	}
-	p.broker.record(p, "turn_bound", "none")
-	return nil
 }

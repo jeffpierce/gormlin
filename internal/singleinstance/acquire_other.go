@@ -7,14 +7,9 @@ import (
 	"time"
 )
 
-// Acquire on a non-Windows host establishes no ownership and claims none.
-//
-// The single-instance rule exists to route a Windows OS activation to the
-// running host. Without that activation source there is nothing to route, so
-// this returns RoleUnsupported: the process runs normally, and every receipt
-// says plainly that no ownership was established rather than reporting a
-// primary this host never claimed.
-func Acquire(dataRoot string, log *slog.Logger) (*Holder, error) {
+// Unsupported platforms report no ownership; write-capable boot refuses to
+// proceed rather than opening shared state without a process claim.
+func acquire(dataRoot string, log *slog.Logger, window bool) (*Holder, error) {
 	if log == nil {
 		log = slog.Default()
 	}

@@ -6,10 +6,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// chatProfile is what Gormlin can drive on a listed model. Google's models
-// list says only which methods a model serves, so the model family decides
-// whether a generateContent model is a chat model at all, and whether it takes
-// a system instruction and function declarations. Checked against the live
+// chatProfile contains request-shaping facts and advisory notes for a listed
+// model. Google's models list says which methods a model serves; family names
+// do not decide whether a generateContent model is selectable. Checked against the live
 // API on 2026-10-21: omni, antigravity and deep-research models answer
 // generateContent with "This model only supports Interactions API"; lyria
 // makes music; *-transcribe refuses systemInstruction ("Developer
@@ -20,10 +19,10 @@ import (
 type chatProfile struct {
 	systemInstruction bool
 	functionCalling   bool
-	// unavailable is the closed "gemini: ..." code for a model that cannot
-	// hold a Gormlin chat; the picker leaves it out and Admin shows why.
+	// unavailable is retained for source compatibility with old callers; new
+	// inventory classifications are advisory notes, never picker exclusions.
 	unavailable string
-	// note is the human sentence shown with a usable but limited model.
+	// note is an advisory operation/capability note for a listed model.
 	note string
 }
 
@@ -46,23 +45,23 @@ func chatProfileFor(model string) chatProfile {
 	profile := chatProfile{systemInstruction: true, functionCalling: true}
 	switch {
 	case strings.Contains(id, "-tts"):
-		profile.unavailable = "gemini: speech_output_model"
+		profile.note = "Speech-output model family; chat support is unverified until the provider accepts a chat request."
 	case strings.HasPrefix(id, "lyria"):
-		profile.unavailable = "gemini: music_output_model"
+		profile.note = "Music-generation model family; chat support is unverified until the provider accepts a chat request."
 	case strings.Contains(id, "native-audio") || strings.Contains(id, "-live") || strings.HasPrefix(id, "live-"):
-		profile.unavailable = "gemini: live_audio_model"
+		profile.note = "Live-audio model family; chat support is unverified until the provider accepts a chat request."
 	case strings.HasPrefix(id, "imagen"):
-		profile.unavailable = "gemini: image_output_model"
+		profile.note = "Image-generation model family; chat support is unverified until the provider accepts a chat request."
 	case imageOutputModel(id):
 		profile.systemInstruction, profile.functionCalling, profile.note = false, false, imageModelNote
 	case strings.Contains(id, "omni") || strings.HasPrefix(id, "antigravity") || strings.HasPrefix(id, "deep-research"):
-		profile.unavailable = "gemini: interactions_api_only"
+		profile.note = "This model family may require Google's Interactions API; chat support is unverified until the provider accepts a request."
 	case strings.Contains(id, "computer-use"):
-		profile.unavailable = "gemini: computer_use_model"
+		profile.note = "Computer-use model family; chat support is unverified until the provider accepts a chat request."
 	case strings.Contains(id, "embedding") || strings.HasPrefix(id, "aqa"):
-		profile.unavailable = "gemini: not_chat_model"
+		profile.note = "Model name suggests a specialized operation; chat support is unverified until the provider accepts a request."
 	case strings.Contains(id, "transcribe"):
-		profile.unavailable = "gemini: transcription_model"
+		profile.note = "Transcription model family; chat support is unverified until the provider accepts a chat request."
 	case strings.HasPrefix(id, "gemma-3") || strings.HasPrefix(id, "gemma-2"):
 		profile.systemInstruction, profile.functionCalling, profile.note = false, false, limitedNote
 	}

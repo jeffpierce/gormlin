@@ -1,13 +1,14 @@
-import { ProviderAccountSignInSchema, ProviderAccountUpdateSchema } from './generated/providers.gen';
+import { ProviderAccountSignInSchema, ProviderAccountUpdateSchema, ProviderProbeOutcomeSchema } from './generated/providers.gen';
 import type {
-  ProviderAccountAction, ProviderAccountSignIn, ProviderAccountSignInReply, ProviderAccountUpdate, ProviderAccountUpdateReply,
+  ProviderProbeOutcomeReply, ProviderAccountAction, ProviderAccountSignIn, ProviderAccountSignInReply, ProviderAccountUpdate, ProviderAccountUpdateReply,
 } from './generated/providers.gen';
 import type { ClientRequest } from './clientRequests';
 import { publishProviderModelInvalidation } from './providerModelInvalidationEvents';
 
 export interface ProviderAccountClient {
+  readonly readProviderProbeOutcome: (commandID: string, accountID: string) => Promise<ProviderProbeOutcomeReply>;
   /** One account Save. `secret` is only sent for replace_key; `model` only for probe. */
-  readonly updateProviderAccount: (input: { accountID: string; action: ProviderAccountAction; secret?: string; model?: string }) => Promise<ProviderAccountUpdateReply>;
+  readonly updateProviderAccount: (input: { accountID: string; action: ProviderAccountAction; secret?: string; model?: string; commandID?: string }) => Promise<ProviderAccountUpdateReply>;
   /** Opens the vendor's own sign-in for this account where it reads its login. */
   readonly launchProviderAccountSignIn: (accountID: string) => Promise<ProviderAccountSignInReply>;
 }
@@ -22,15 +23,18 @@ const invalidationCause = (action: ProviderAccountAction) =>
 // travels once in the replace_key command and is never kept or echoed here.
 export function providerAccountRequests(request: ClientRequest): ProviderAccountClient {
   return {
+    async readProviderProbeOutcome(commandID, accountID) {
+      return (await request('query', ProviderProbeOutcomeSchema, { command_id: commandID, account_id: accountID }, [ProviderProbeOutcomeSchema], 10_000)) as ProviderProbeOutcomeReply;
+    },
     async updateProviderAccount(input) {
       const payload: ProviderAccountUpdate = {
-        command_id: crypto.randomUUID(), account_id: input.accountID, action: input.action,
+        command_id: input.action === 'probe' ? input.commandID ?? crypto.randomUUID() : crypto.randomUUID(), account_id: input.accountID, action: input.action,
         ...(input.action === 'replace_key' ? { secret: input.secret ?? '' } : {}),
         ...(input.action === 'probe' ? { model: input.model ?? '' } : {}),
       };
       const reply = (await request('command', ProviderAccountUpdateSchema, { ...payload }, [ProviderAccountUpdateSchema], 130_000)) as ProviderAccountUpdateReply;
       const cause = invalidationCause(input.action);
-      if (cause) publishProviderModelInvalidation({ cause, accountId: reply.account_id, configurationRevision: reply.resulting_revision });
+      if (cause && (input.action !== 'probe' || reply.probe?.save_state === 'saved')) publishProviderModelInvalidation({ cause, accountId: reply.account_id, configurationRevision: reply.resulting_revision });
       return reply;
     },
     async launchProviderAccountSignIn(accountID) {

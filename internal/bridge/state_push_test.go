@@ -49,6 +49,7 @@ func settle(t *testing.T, c *pushChannel, want int) {
 func TestStatePublisherCoalescesAndAdvancesSequence(t *testing.T) {
 	ch := &pushChannel{}
 	p := newStatePublisher(ch, slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)))
+	t.Cleanup(p.Close)
 	for i := 0; i < 50; i++ {
 		p.Changed(seam.StateTopicConversationFrames, "c1", int64(i))
 	}
@@ -76,6 +77,7 @@ func TestStatePublisherLogsFailedPostAsError(t *testing.T) {
 	p.Changed(seam.StateTopicConversationInbox, "c9", 0)
 	settle(t, ch, 1)
 	time.Sleep(20 * time.Millisecond)
+	p.Close()
 	line := out.String()
 	if !strings.Contains(line, "level=ERROR") || !strings.Contains(line, "topic=conversation.inbox") || !strings.Contains(line, "scope=c9") || !strings.Contains(line, "sequence=1") {
 		t.Fatalf("failed post log = %q, want ERROR with topic, scope and sequence", line)

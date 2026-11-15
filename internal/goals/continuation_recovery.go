@@ -57,7 +57,7 @@ func (s *Store) ListUnboundContinuationRecovery(ctx context.Context, principal, 
 		for _, d := range g.body.Decisions {
 			created := stamp(d.RecordedAt)
 			if d.Outcome != seam.GoalBoundaryContinueReady || d.ContinuationCommand == "" || d.InboxBinding != nil || d.RecordedAt.Before(s.started) ||
-				!(created > afterTime || (created == afterTime && string(d.DecisionID) > afterID)) {
+				(afterID != "" && !afterGoalCursor(d.RecordedAt, string(d.DecisionID), afterTime, afterID)) {
 				continue
 			}
 			if _, bound := s.boundInboxFor(d.DecisionID); bound || hasSupersededRecovery(g, d.DecisionID) {
@@ -67,8 +67,8 @@ func (s *Store) ListUnboundContinuationRecovery(ctx context.Context, principal, 
 		}
 	}
 	sort.Slice(items, func(i, j int) bool {
-		if items[i].created != items[j].created {
-			return items[i].created < items[j].created
+		if !items[i].d.RecordedAt.Equal(items[j].d.RecordedAt) {
+			return items[i].d.RecordedAt.Before(items[j].d.RecordedAt)
 		}
 		return items[i].d.DecisionID < items[j].d.DecisionID
 	})
@@ -82,7 +82,7 @@ func (s *Store) ListUnboundContinuationRecovery(ctx context.Context, principal, 
 		switch {
 		case item.g.body.State != seam.GoalActive:
 			candidate.Disposition, candidate.CauseCode, candidate.Cause = "superseded", "goal_not_active", "The goal is no longer active."
-		case hasLaterGoalBoundary(item.g, item.created, item.d.DecisionID):
+		case hasLaterGoalBoundary(item.g, item.d.RecordedAt, item.d.DecisionID):
 			candidate.Disposition, candidate.CauseCode, candidate.Cause = "superseded", "later_goal_boundary", "A later goal boundary superseded this continuation intent."
 		case hasLaterLifecycleCommand(item.g, item.d.GoalRevision):
 			candidate.Disposition, candidate.CauseCode, candidate.Cause = "superseded", "later_lifecycle_command", "A later pause, stop, resume, or completion superseded this continuation intent."
@@ -105,10 +105,9 @@ func hasSupersededRecovery(g *goal, decision seam.OpaqueID) bool {
 	return false
 }
 
-func hasLaterGoalBoundary(g *goal, created string, decision seam.OpaqueID) bool {
+func hasLaterGoalBoundary(g *goal, created time.Time, decision seam.OpaqueID) bool {
 	for _, d := range g.body.Decisions {
-		at := stamp(d.RecordedAt)
-		if at > created || (at == created && d.DecisionID > decision) {
+		if afterGoalCursor(d.RecordedAt, string(d.DecisionID), created, string(decision)) {
 			return true
 		}
 	}
@@ -157,7 +156,9 @@ func (s *Store) RecordContinuationRecoveryObservation(ctx context.Context, decis
 	}
 	attrs := []any{"goal_id", decision.GoalID, "decision_id", decisionID, "boundary_operation_id", decision.BoundaryOperationID,
 		"boundary_command_id", decision.BoundaryCommandID, "disposition", observation.Disposition, "cause_code", observation.CauseCode,
-		"conversation_id", observation.Target.ConversationID, "head_id", observation.Target.HeadID,
+		"cause", observation.Cause,
+		"conversation_id", observation.Target.ConversationID, "standing_agent_id", observation.Target.StandingAgentID,
+		"head_id", observation.Target.HeadID,
 		"generation", observation.Target.Generation, "configuration_revision", recoveryConfigRevision(observation.Route)}
 	if observation.Route != nil {
 		attrs = append(attrs, "account_id", observation.Route.AccountID, "route_instance_id", observation.Route.RouteInstanceID,

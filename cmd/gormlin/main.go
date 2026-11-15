@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 
 	"github.com/jeffpierce/gormlin/internal/assets"
 	"github.com/jeffpierce/gormlin/internal/diag"
@@ -26,6 +27,7 @@ const (
 type cliFlags struct {
 	codexExecutable            string
 	dataRoot                   string
+	bootDataRoot               string // resolved identity for boot failure readback
 	adoptProfileFrom           string
 	browserMockKeychain        bool
 	netLog                     string
@@ -37,6 +39,7 @@ type cliFlags struct {
 	showVersion                bool
 	dumpTranscript             bool
 	noWindow                   bool
+	noActivationRegistration   bool
 	autorunStage               string
 	exitAfterSeconds           int
 	dumpGoroutinesAfterSeconds int
@@ -105,8 +108,10 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 	fs.StringVar(&flags.debug, "debug", "", "comma-separated list of registered debug modules, or all")
 	fs.BoolVar(&flags.debugList, "debug-list", false, "print the registered debug module names and exit")
 	fs.BoolVar(&flags.showVersion, "version", false, "print the version and exit")
-	fs.BoolVar(&flags.dumpTranscript, "dump-transcript", false, "print the standing main transcript as JSON and exit")
+	fs.BoolVar(&flags.dumpTranscript, "dump-transcript", false, "print the standing main transcript as unredacted JSON (may contain secrets) and exit")
 	fs.BoolVar(&flags.noWindow, "no-window", false, "boot headless: run the boot stages without opening the shell window")
+	fs.BoolVar(&flags.noActivationRegistration, "no-activation-registration", false,
+		"Windows diagnostics only: skip OS gormlin: protocol registration; keep the local activation listener and routing")
 	fs.StringVar(&flags.autorunStage, "autorun-stage", "",
 		"diagnostics only: open the named Stage tab on boot (valid: browser)")
 	fs.IntVar(&flags.exitAfterSeconds, "exit-after-seconds", -1,
@@ -140,6 +145,10 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 		fmt.Fprintln(stdout, diag.RenderDebugList(registryNames()))
 		return exitOK
 	}
+	if flags.noActivationRegistration && runtime.GOOS != "windows" {
+		fmt.Fprintln(stderr, "gormlin: --no-activation-registration is available only on Windows")
+		return exitUsage
+	}
 	if err := validateProviderFlags(flags); err != nil {
 		fmt.Fprintf(stderr, "gormlin: %v\n", err)
 		return exitUsage
@@ -172,7 +181,7 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 		}
 		flags.debugModules = mods
 	}
-	if flags.dataRoot == "" {
+	if flags.dataRoot == "" && !notificationLaunch {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			fmt.Fprintf(stderr, "gormlin: resolve user home: %v\n", err)
@@ -196,12 +205,9 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 	}
 
 	// A gormlin: URI in argv is an OS notification activation (activation.go).
-	// It is handled before boot so the forwarding process never materializes a
+	// Boot resolves its effective data identity before forwarding, without a
 	// window, the homes, or a second host for one data root.
 	if uri, present := activationArgument(fs.Args()); present {
-		if code, handled := forwardActivation(uri, flags, stdout, stderr); handled {
-			return code
-		}
 		flags.activationURI = uri
 	} else if payload, present, tooLong := openTargetArgument(fs.Args()); present {
 		// The OS handed this process a link or HTML file because Gormlin is the

@@ -109,8 +109,12 @@ func (a *ManagedAdapter) Dispatch(ctx context.Context, req seam.DispatchRequest,
 		"route_generation", a.binding.RouteGeneration, "home_id", a.affinity.HomeID,
 		"credential_generation", a.admission.Binding.CredentialGeneration)
 	ctx = managedprocess.WithDispatchIdentity(ctx, string(req.Command.OperationID), string(req.Command.TraceID))
+	retention, err := managedUsageRetention(req.UsageObserver)
+	if err != nil {
+		return managedPreflightOutcome(err)
+	}
 	lateUsage := managedLateUsage(req.UsageObserver)
-	process, err := a.broker.Acquire(ctx, managedbroker.Spec{Home: a.home, Admission: a.admission, Binding: a.binding, RouteModel: req.RouteModel, OperationID: string(req.Command.OperationID), TraceID: string(req.Command.TraceID), Kind: managedhome.PurposeDispatch, ObserveLateUsage: lateUsage})
+	process, err := a.broker.Acquire(ctx, managedbroker.Spec{Home: a.home, Admission: a.admission, Binding: a.binding, RouteModel: req.RouteModel, OperationID: string(req.Command.OperationID), TraceID: string(req.Command.TraceID), Kind: managedhome.PurposeDispatch, ObserveLateUsage: lateUsage, RetainedUsage: retention})
 	if err != nil {
 		return managedPreflightOutcome(err)
 	}

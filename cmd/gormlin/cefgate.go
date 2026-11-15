@@ -14,6 +14,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/browser/capture"
 	"github.com/jeffpierce/gormlin/internal/jobguard"
+	"github.com/jeffpierce/gormlin/internal/nativeui"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -96,6 +97,9 @@ func RunCEFGateOrExit() (Gate, error) {
 	// Explicit capture-only process mode: no CEF/config/homes/shell startup.
 	// All normal host and CEF child arguments continue through the usual gate.
 	if handled, code := capture.WorkerMain(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); handled {
+		os.Exit(code)
+	}
+	if handled, code := nativeui.WorkerMain(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); handled {
 		os.Exit(code)
 	}
 	if handled, code := jobguard.WorkerMain(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); handled {

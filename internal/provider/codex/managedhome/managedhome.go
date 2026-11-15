@@ -33,6 +33,7 @@ type Home struct {
 	affinity         seam.NativeHomeAffinity
 	manifestAffinity seam.NativeHomeAffinity
 	path             string
+	directory        directoryIdentity
 }
 
 // Lease owns the exclusive OS lock and its durable marker.
@@ -102,12 +103,17 @@ func (m *Manager) prepare(ctx context.Context, affinity seam.NativeHomeAffinity,
 	}
 	defer preparationLock.Close()
 	if create && affinity.LayoutVersion == 2 {
-		m.adoptLegacy(ctx, affinity)
+		if err := m.adoptLegacy(ctx, affinity); err != nil {
+			return nil, err
+		}
 	}
 	homePath := filepath.Join(m.root, affinity.HomeID)
 	manifestAffinity := affinity
 	if !create && affinity.LayoutVersion == 1 {
-		homePath, manifestAffinity = m.legacyExistingPath(affinity)
+		homePath, manifestAffinity, err = m.legacyExistingPath(affinity)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if affinity.LayoutVersion == 2 {
 		var err error
@@ -116,38 +122,15 @@ func (m *Manager) prepare(ctx context.Context, affinity seam.NativeHomeAffinity,
 			return nil, err
 		}
 	}
-	_, statErr := os.Lstat(homePath)
-	homeCreated := false
-	if errors.Is(statErr, os.ErrNotExist) && create {
-		if err := os.Mkdir(homePath, 0700); err == nil {
-			homeCreated = true
-		} else if !errors.Is(err, os.ErrExist) {
-			return nil, resourceFailure("home_create_failed")
-		}
-	} else if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
-		return nil, resourceFailure("home_path_unsafe")
-	}
-	if err := secureDirectory(homePath, false); err != nil {
-		return nil, err
-	}
-	if err := contextErr(ctx); err != nil {
-		return nil, err
-	}
 	home := &Home{manager: m, affinity: affinity, manifestAffinity: manifestAffinity, path: homePath}
-	lock, err := openExclusive(filepath.Join(homePath, lockName))
+	// Only the direct requested path can be created. A missing physical alias
+	// is missing history, never permission to recreate that legacy home.
+	initialize := create && homePath == filepath.Join(m.root, affinity.HomeID) && manifestAffinity == affinity
+	lock, err := m.lockInitializedHome(ctx, home, initialize, nil)
 	if err != nil {
-		m.logLockFailure(home, err)
-		return nil, resourceRetry("home_lock_unavailable", err)
-	}
-	keep := false
-	defer func() {
-		if !keep {
-			_ = lock.Close()
-		}
-	}()
-	if err := home.checkManifest(homeCreated); err != nil {
 		return nil, err
 	}
+	defer lock.Close()
 	if marker, present, err := readMarker(homePath, home.storageID()); err != nil {
 		return nil, err
 	} else if present {
@@ -155,12 +138,12 @@ func (m *Manager) prepare(ctx context.Context, affinity seam.NativeHomeAffinity,
 			return nil, err
 		}
 	}
-	if homeCreated {
-		if _, err := os.Stat(filepath.Join(homePath, manifestName)); errors.Is(err, os.ErrNotExist) {
-			if err := atomicWrite(filepath.Join(homePath, manifestName), manifestBytes(affinity), false); err != nil {
-				return nil, resourceFailure("manifest_write_failed")
-			}
-		}
+	home.directory, err = observeHomeDirectory(home.path)
+	if err != nil {
+		return nil, resourceCause("home_directory_identity_unavailable", err)
+	}
+	if err := contextErr(ctx); err != nil {
+		return nil, err
 	}
 	m.logState(map[bool]string{true: "prepared", false: "opened_existing"}[create], home, "", 0)
 	return home, nil
@@ -174,21 +157,25 @@ func (m *Manager) logState(event string, h *Home, purpose string, pid int) {
 		"home_id", h.affinity.HomeID, "actual_home_id", h.storageID(), "purpose", purpose, "pid", pid)
 }
 
-func (h *Home) checkManifest(create bool) error {
+func (h *Home) inspectManifest() (seam.NativeHomeAffinity, error) {
 	path := filepath.Join(h.path, manifestName)
 	data, err := boundedRead(path, maxManifestBytes)
 	if errors.Is(err, os.ErrNotExist) {
-		if create {
-			return nil
-		}
-		return resourceFailure("manifest_missing")
+		return seam.NativeHomeAffinity{}, resourceFailure("manifest_missing")
 	}
 	if err != nil {
-		return resourceFailure("manifest_unavailable")
+		return seam.NativeHomeAffinity{}, resourceCause("manifest_unavailable", err)
 	}
-	found, err := decodeManifest(data)
+	return decodeManifest(data)
+}
+
+func (h *Home) checkManifest() error {
+	found, err := h.inspectManifest()
 	if err != nil {
 		return err
+	}
+	if !h.manifestCompatible(found) {
+		return resourceFailure("manifest_conflict")
 	}
 	expected := h.manifestAffinity
 	if expected.IsZero() {
@@ -199,13 +186,18 @@ func (h *Home) checkManifest(create bool) error {
 	}
 	// Finish a rename whose manifest replacement was interrupted. The account
 	// remains exact; stored v1 receipts are unaffected by this current manifest.
-	if expected.LayoutVersion == 2 && found.LayoutVersion == 1 && found.AccountID == expected.AccountID && found.Namespace == expected.Namespace {
-		if err := atomicWrite(path, manifestBytes(expected), true); err != nil {
-			return resourceRetry("adoption_manifest_unavailable", err)
-		}
-		return nil
+	if err := atomicWrite(filepath.Join(h.path, manifestName), manifestBytes(expected), true); err != nil {
+		return resourceRetry("adoption_manifest_unavailable", err)
 	}
-	return resourceFailure("manifest_conflict")
+	return nil
+}
+
+func (h *Home) manifestCompatible(found seam.NativeHomeAffinity) bool {
+	expected := h.manifestAffinity
+	if expected.IsZero() {
+		expected = h.affinity
+	}
+	return found == expected || expected.LayoutVersion == 2 && found.LayoutVersion == 1 && found.AccountID == expected.AccountID && found.Namespace == expected.Namespace
 }
 
 func (h *Home) Affinity() seam.NativeHomeAffinity {
@@ -237,19 +229,15 @@ func (h *Home) Acquire(ctx context.Context, purpose Purpose) (*Lease, error) {
 		return nil, err
 	}
 	defer preparationLock.Close()
-	if err := secureDirectory(h.path, false); err != nil {
-		return nil, err
-	}
 	if !validPurpose(purpose) {
 		return nil, resourceFailure("lease_purpose_invalid")
 	}
-	if err := h.checkManifest(false); err != nil {
+	if err := h.checkStorageMapping(); err != nil {
 		return nil, err
 	}
-	lock, err := openExclusive(filepath.Join(h.path, lockName))
+	lock, err := h.manager.lockInitializedHome(ctx, h, false, nil)
 	if err != nil {
-		h.manager.logLockFailure(h, err)
-		return nil, resourceRetry("home_lock_unavailable", err)
+		return nil, err
 	}
 	keep := false
 	defer func() {
@@ -257,7 +245,7 @@ func (h *Home) Acquire(ctx context.Context, purpose Purpose) (*Lease, error) {
 			_ = lock.Close()
 		}
 	}()
-	if err := h.checkManifest(false); err != nil {
+	if err := h.checkStorageMapping(); err != nil {
 		return nil, err
 	}
 	if marker, present, err := readMarker(h.path, h.storageID()); err != nil {

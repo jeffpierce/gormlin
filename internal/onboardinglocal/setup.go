@@ -9,45 +9,11 @@ import (
 )
 
 func (m *Manager) ReadSetup(ctx context.Context, operationID string) (seam.LocalModelSnapshot, error) {
-	if operationID != "" && invalidToken(operationID, 128) {
-		return seam.LocalModelSnapshot{}, &Error{Cause: "invalid_request", Message: "The setup operation id is invalid."}
-	}
-	revision, endpoint, model, err := m.embeddingConfig(ctx)
-	if err != nil {
-		return seam.LocalModelSnapshot{}, err
-	}
-	return m.setupSnapshot(ctx, operationID, revision, endpoint, model)
+	return seam.LocalModelSnapshot{}, &Error{Cause: "principal_required", Message: "Setup requires a qualified operator."}
 }
 
-func (m *Manager) StartEmbeddingSetup(ctx context.Context, commandID string) (seam.LocalModelSnapshot, error) {
-	if invalidToken(commandID, 128) {
-		return seam.LocalModelSnapshot{}, &Error{Cause: "invalid_request", Message: "Setup requires a bounded command id."}
-	}
-	revision, endpoint, model, err := m.embeddingConfig(ctx)
-	if err != nil {
-		return seam.LocalModelSnapshot{}, err
-	}
-	m.mu.Lock()
-	if existing := m.ops[commandID]; existing != nil {
-		m.mu.Unlock()
-		return m.setupSnapshot(ctx, commandID, revision, endpoint, model)
-	}
-	if m.closed {
-		m.mu.Unlock()
-		return seam.LocalModelSnapshot{}, &Error{Cause: "host_shutting_down", Message: "The local model host is shutting down."}
-	}
-	opCtx, cancel := context.WithCancel(m.ctx)
-	m.seq++
-	op := &operation{id: commandID, model: model, pullModel: model, endpoint: endpoint, revision: revision,
-		kind: "embedding_setup", stage: "detect", ctx: opCtx, cancel: cancel, seq: m.seq, done: make(chan struct{}),
-		view: seam.LocalModelOperation{OperationID: commandID, Kind: "embedding_setup", Stage: "detect", Model: model,
-			Status: "queued", Endpoint: endpoint, ConfigRevision: revision, ObservedAt: now()}}
-	m.ops[commandID] = op
-	m.wg.Add(1)
-	m.mu.Unlock()
-	m.log.Info("onboarding Ollama embedding setup accepted", "operation_id", commandID, "config_revision", revision)
-	go m.runEmbeddingSetup(op)
-	return m.setupSnapshot(ctx, commandID, revision, endpoint, model)
+func (m *Manager) StartEmbeddingSetup(ctx context.Context, commandID string, consent seam.LocalModelSetupConsent) (seam.LocalModelSnapshot, error) {
+	return seam.LocalModelSnapshot{}, &Error{Cause: "principal_required", Message: "Setup requires a qualified operator."}
 }
 
 func (m *Manager) embeddingConfig(ctx context.Context) (uint64, string, string, error) {
@@ -95,6 +61,14 @@ func (m *Manager) setupSnapshot(ctx context.Context, operationID string, revisio
 	}
 	if op != nil {
 		view := op.view
+		if view.Cause != "process_cleanup_unconfirmed" {
+			for _, owner := range m.retainedPaths {
+				if owner == op {
+					view.Cause = "staging_cleanup_unconfirmed"
+					break
+				}
+			}
+		}
 		snapshot.Operation = &view
 	} else if operationID != "" {
 		snapshot.OperationError = "operation_not_found"
@@ -106,6 +80,7 @@ func (m *Manager) setupSnapshot(ctx context.Context, operationID string, revisio
 		if state.Cause == "" || state.Cause == "observation_pending" {
 			state.Cause = "endpoint_unavailable"
 		}
+		markOwnedEndpointUnavailable(state, endpoint)
 		return snapshot, nil
 	}
 	snapshot.Models, snapshot.InventoryObserved = models, true
@@ -114,6 +89,8 @@ func (m *Manager) setupSnapshot(ctx context.Context, operationID string, revisio
 	state.EmbeddingState, state.Digest = embeddingPresence(models, model)
 	if state.EmbeddingState == "present" {
 		state.Cause = ""
+	} else if state.EmbeddingState == "remote" {
+		state.Cause = "embedding_remote"
 	} else if state.Cause == "" || state.Cause == "observation_pending" {
 		state.Cause = "embedding_missing"
 	}
@@ -138,19 +115,28 @@ func (m *Manager) setupMetadata(endpoint, model string, revision uint64, obs ins
 }
 
 func embeddingPresence(models []seam.LocalModel, target string) (seam.LocalModelEmbeddingState, string) {
-	if present, digest := embeddingPresent(models, target); present {
-		return "present", digest
+	remote := false
+	for _, model := range models {
+		if canonicalModel(target) != canonicalModel(model.ID) {
+			continue
+		}
+		if model.RemoteModel != "" || model.RemoteHost != "" {
+			remote = true
+			continue
+		}
+		if model.Digest != "" {
+			return "present", model.Digest
+		}
+	}
+	if remote {
+		return "remote", ""
 	}
 	return "missing", ""
 }
 
 func embeddingPresent(models []seam.LocalModel, target string) (bool, string) {
-	for _, model := range models {
-		if canonicalModel(target) == canonicalModel(model.ID) && model.Digest != "" {
-			return true, model.Digest
-		}
-	}
-	return false, ""
+	state, digest := embeddingPresence(models, target)
+	return state == "present", digest
 }
 
 func typedCause(err error, fallback string) string {

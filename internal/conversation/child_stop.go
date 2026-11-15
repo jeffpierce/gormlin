@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
@@ -31,6 +32,19 @@ func qualifyChildStopProducer(ctx context.Context, producer *WorkProducer, revis
 // StopUnadmittedChild records a pre-admission stop or returns the exact
 // provider invocation that won the admission race.
 func (s *Store) StopUnadmittedChild(ctx context.Context, producer *WorkProducer, command seam.ChildStopCommand) (out seam.ChildStopReply, err error) {
+	return s.stopUnadmittedChild(ctx, producer, command, nil)
+}
+
+// StopUnadmittedChildWithGuard qualifies a successor's control authority at
+// the exact process-local Stop commit; no lifecycle lease spans settlement.
+func (s *Store) StopUnadmittedChildWithGuard(ctx context.Context, producer *WorkProducer, command seam.ChildStopCommand, guard ChildControlGuard) (seam.ChildStopReply, error) {
+	if guard == nil {
+		return seam.ChildStopReply{}, admissionProtocol("child_control_guard_missing", "The child control authority cannot be verified.")
+	}
+	return s.stopUnadmittedChild(ctx, producer, command, guard)
+}
+
+func (s *Store) stopUnadmittedChild(ctx context.Context, producer *WorkProducer, command seam.ChildStopCommand, guard ChildControlGuard) (out seam.ChildStopReply, err error) {
 	defer func() {
 		if err != nil && s != nil && s.log != nil {
 			refusalLog(s.log, err, "conversation.child.stop_refused", "module", "conversation",
@@ -48,9 +62,30 @@ func (s *Store) StopUnadmittedChild(ctx context.Context, producer *WorkProducer,
 	if !boundedIdentity(string(command.CommandID), 512) || !boundedIdentity(string(command.ChildWorkOriginID), 512) || command.ProducerRevision <= 0 {
 		return out, admissionProtocol("child_stop_shape", "The child stop command is invalid.")
 	}
+	finish, err := s.beginChildStopOperation(ctx, producer, command.ChildWorkOriginID)
+	if err != nil {
+		return out, err
+	}
+	defer finish()
 	st, err := s.children()
 	if err != nil {
 		return out, err
+	}
+	st.mu.Lock()
+	recovered, archivedRecovery := st.recoveredOrigins[command.ChildWorkOriginID]
+	archivedStop, hasArchivedStop := st.stops[command.ChildWorkOriginID]
+	st.mu.Unlock()
+	if archivedRecovery {
+		if recovered.Admission.Producer != producer.identity {
+			return out, admissionProtocol("child_result_producer_mismatch", "The child assignment belongs to a different work producer.")
+		}
+		if hasArchivedStop && archivedStop.Producer == producer.identity {
+			if err := checkChildControlGuard(ctx, command.ChildWorkOriginID, guard); err != nil {
+				return out, err
+			}
+			return seam.ChildStopReply{Disposition: "stopped", Stop: &archivedStop}, nil
+		}
+		return out, admissionConflict("child_archived_recovery", "The retained child assignment is archived. Unarchive it before requesting new child control.")
 	}
 	// One stop per child: a second request answers with the first.
 	saved, err := readChildStop(ctx, producer, command.ChildWorkOriginID)
@@ -58,6 +93,12 @@ func (s *Store) StopUnadmittedChild(ctx context.Context, producer *WorkProducer,
 		return out, err
 	}
 	if saved != nil {
+		if err := checkChildControlGuard(ctx, command.ChildWorkOriginID, guard); err != nil {
+			return out, err
+		}
+		if err := s.settleStoppedChildAssignment(ctx, command.ChildWorkOriginID); err != nil {
+			return seam.ChildStopReply{}, err
+		}
 		out = seam.ChildStopReply{Disposition: "stopped", Stop: saved}
 		s.log.Info("conversation.child.stop_existing", "module", "conversation", "child_work_origin_id", command.ChildWorkOriginID, "stop_id", saved.StopID, "operation_id", saved.OperationID, "receipt_id", saved.ReceiptID)
 		return out, nil
@@ -69,6 +110,9 @@ func (s *Store) StopUnadmittedChild(ctx context.Context, producer *WorkProducer,
 	invocation, invocationErr := readWorkInvocation(ctx, command.ChildWorkOriginID)
 	if invocationErr == nil {
 		if err = qualifyChildStopProducer(ctx, producer, command.ProducerRevision); err != nil {
+			return out, err
+		}
+		if err := checkChildControlGuard(ctx, command.ChildWorkOriginID, guard); err != nil {
 			return out, err
 		}
 		out = seam.ChildStopReply{Disposition: "already_admitted", Invocation: &invocation.Invocation}
@@ -91,10 +135,31 @@ func (s *Store) StopUnadmittedChild(ctx context.Context, producer *WorkProducer,
 	if err = producer.validFor(s); err != nil {
 		return out, err
 	}
-	st.mu.Lock()
-	st.stops[command.ChildWorkOriginID] = receipt
-	st.mu.Unlock()
-	s.settleChildJob(command.ChildWorkOriginID, jobfiles.StateCancelled, "stopped before provider admission")
+	out, created, err := commitUnadmittedStop(ctx, st, producer, receipt, guard)
+	if err != nil {
+		return seam.ChildStopReply{}, err
+	}
+	if !created {
+		if out.Stop != nil {
+			if err := s.settleStoppedChildAssignment(ctx, command.ChildWorkOriginID); err != nil {
+				return seam.ChildStopReply{}, err
+			}
+			s.log.Info("conversation.child.stop_existing", "module", "conversation", "child_work_origin_id", command.ChildWorkOriginID, "stop_id", out.Stop.StopID, "operation_id", out.Stop.OperationID, "receipt_id", out.Stop.ReceiptID)
+		} else {
+			s.log.Info("conversation.child.stop_admission_won", "module", "conversation", "child_work_origin_id", command.ChildWorkOriginID, "invocation_id", out.Invocation.InvocationID, "operation_id", out.Invocation.Accepted.OperationID)
+		}
+		return out, nil
+	}
+	if err := s.settleStoppedChildAssignment(ctx, command.ChildWorkOriginID); err != nil {
+		return seam.ChildStopReply{}, err
+	}
 	s.log.Info("conversation.child.stop_created", "module", "conversation", "child_work_origin_id", command.ChildWorkOriginID, "stop_id", receipt.StopID, "operation_id", receipt.OperationID, "receipt_id", receipt.ReceiptID, "producer_revision", command.ProducerRevision, "disposition", "stopped")
 	return seam.ChildStopReply{Disposition: "stopped", Stop: &receipt}, nil
+}
+
+func (s *Store) settleStoppedChildAssignment(ctx context.Context, origin seam.OpaqueID) error {
+	if err := s.settleChildJobContext(ctx, origin, jobfiles.StateCancelled, "stopped before provider admission"); err != nil {
+		return fmt.Errorf("child Stop was recorded locally, but assignment settlement could not be verified; retry the same Stop: %w", err)
+	}
+	return nil
 }

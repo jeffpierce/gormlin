@@ -52,9 +52,11 @@ function Attempts({ accounting }: { readonly accounting: GoalAccountingView }) {
   </li>)}</ul>;
 }
 
-function Snapshot({ value }: { readonly value: GoalAccountingSnapshot }) {
+function Snapshot({ value, unallocated }: { readonly value: GoalAccountingSnapshot; readonly unallocated: readonly string[] }) {
+	const missing = unallocated.filter((id) => !value.accounting.unallocated_attempt_ids.includes(id));
   return <section className="goals__snapshot">
     <h4>{value.state === 'provisional' ? 'Provisional completion snapshot' : 'Settled completion snapshot'}</h4>
+    {missing.length > 0 && <p className="goals__cause" role="status">This historical snapshot predates unresolved usage attribution. Its totals are not current; a newer accounting snapshot is needed to include the evidence.</p>}
     <p>Completion receipt {value.completion_receipt_id} · goal revision {value.goal_revision} · captured {when(value.created_at)}</p>
     <p>Snapshot {value.snapshot_id}{value.previous_snapshot_id ? ` · linked from ${value.previous_snapshot_id}` : ''}</p>
     <p>Evidence fingerprint: {value.evidence_fingerprint}{value.reason ? ` · ${value.reason}` : ''}</p>
@@ -63,7 +65,7 @@ function Snapshot({ value }: { readonly value: GoalAccountingSnapshot }) {
   </section>;
 }
 
-export function GoalAccountingPanel({ live, snapshots }: { readonly live?: GoalAccountingView; readonly snapshots: readonly GoalAccountingSnapshot[] }) {
+export function GoalAccountingPanel({ live, snapshots, unallocated }: { readonly live?: GoalAccountingView; readonly snapshots: readonly GoalAccountingSnapshot[]; readonly unallocated: readonly string[] }) {
   return <details className="goals__accounting">
     <summary>Usage, valuation, and completion snapshots</summary>
     {live ? <>
@@ -79,11 +81,11 @@ export function GoalAccountingPanel({ live, snapshots }: { readonly live?: GoalA
         {entry.work_role} · {entry.vendor_id ?? 'Vendor not reported'} · {entry.model_id ?? 'Model not reported'} · account {entry.account_id ?? 'Not reported'} · route {entry.route_id ?? 'Not reported'} generation {entry.route_generation ?? 'Not reported'} · lane {entry.billing_lane_id ?? 'Not reported'} · {entry.coverage} · attempts {entry.attempt_ids.join(', ') || 'none'}
       </li>)}</ul>
       <h4>Valuation coverage</h4><Spend accounting={live} />
-      {live.unallocated_attempt_ids.length > 0 && <p className="goals__cause">Unallocated usage is outside this goal: {live.unallocated_attempt_ids.join(', ')}</p>}
-      <p>Efficiency: {live.efficiency.state === 'unavailable' ? 'Unavailable until an accepted baseline or rubric and comparable complete workload exist.' : live.efficiency.state}{live.efficiency.reason ? ` ${live.efficiency.reason}` : ''}</p>
+      {live.unallocated_attempt_ids.length > 0 && <p className="goals__cause">Usage attribution needs review: {live.unallocated_attempt_ids.join(', ')}</p>}
+      <p>Efficiency assessments are shown separately in Goal efficiency. This usage view does not report their eligibility.</p>
       <h4>Attempt evidence</h4><Attempts accounting={live} />
     </> : <p>Live usage accounting has not been observed yet.</p>}
     <h4>Immutable completion accounting</h4>
-    {snapshots.length ? snapshots.map((snapshot) => <Snapshot key={snapshot.snapshot_id} value={snapshot} />) : <p>No completion snapshot has been retained.</p>}
+    {snapshots.length ? snapshots.map((snapshot) => <Snapshot key={snapshot.snapshot_id} value={snapshot} unallocated={unallocated} />) : <p>No completion snapshot has been retained.</p>}
   </details>;
 }

@@ -92,6 +92,7 @@ func Read(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 		slog.Default().ErrorContext(ctx, "fs read failed", "module", fsModule, "action", "read", "path", path, "error", err, "receipt", true)
 		return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q could not be read", rawPath), err)
 	}
+	fileHash := sha256Hex(data)
 	if decoded, encoding, ok := decodeUTF16Text(data); ok {
 		// PowerShell's ">" writes UTF-16LE with a BOM; that is text, not binary.
 		slog.Default().InfoContext(ctx, "fs read decoded text", "module", fsModule,
@@ -99,11 +100,11 @@ func Read(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 			"cause", "utf16_bom", "encoding", encoding, "size_bytes", len(data), "receipt", true)
 		data = decoded
 	}
-	fileHash := sha256Hex(data)
 	pages, err := pagesParam(params)
 	if err != nil {
 		return it.ToolResult{}, err
 	}
+	extractedPDF := false
 	if bytes.HasPrefix(data, []byte("%PDF-")) {
 		pdfText, pageCount, pdfErr := readPDFText(data, pages)
 		if pdfErr != nil {
@@ -114,10 +115,11 @@ func Read(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 		slog.Default().InfoContext(ctx, "fs read extracted PDF text", "module", fsModule, "action", "read",
 			"operation_id", string(it.ExecutionContextFrom(ctx).OperationID), "size_bytes", len(data), "pages", pageCount, "text_bytes", len(pdfText), "receipt", true)
 		data = []byte(pdfText)
+		extractedPDF = true // The parser has already produced text, not a source binary.
 	} else if pages != "" {
 		return it.ToolResult{}, newToolError(CodePath, "the pages parameter applies to PDF files only", nil)
 	}
-	if kind, cause, binary := detectBinary(path, data); binary {
+	if kind, cause, binary := detectBinary(path, data); binary && !extractedPDF {
 		op := it.ExecutionContextFrom(ctx).OperationID
 		slog.Default().InfoContext(ctx, "fs read refused binary", "module", fsModule, "operation_id", string(op),
 			"decision", "refused_binary", "cause", cause, "detected_type", kind, "size_bytes", len(data), "receipt", true)

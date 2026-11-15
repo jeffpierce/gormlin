@@ -23,11 +23,13 @@ func (l *Lanes) trackJob(which seam.AdmissionLane, j laneJob) (uint64, time.Time
 }
 
 func (l *Lanes) settleJob(jobID uint64, which seam.AdmissionLane, j laneJob, startedAt time.Time) {
-	ctxErr := l.jobCtx.Err()
+	var ctxErr error
+	if j.ctx != nil { ctxErr = j.ctx.Err() }
 	l.mu.Lock()
 	delete(l.active, jobID)
 	delete(l.marks, j.corr)
 	l.pendingJobs--
+	if !j.closeSafe { l.ordinaryJobs--; l.signalOrdinaryLocked() }
 	l.mu.Unlock()
 	l.log.Info("job.settled", "module", j.logModule(), "lane", string(which),
 		"correlation_id", j.corr, "recovery", j.recovery,

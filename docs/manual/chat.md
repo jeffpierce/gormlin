@@ -6,7 +6,7 @@ Chat is where you talk to Gormlin's agents. This page covers the conversation it
 
 Every agent has one standing conversation called its Main. When you open Gormlin you land in it, and its tab title ends in "Main" in the saved-conversation list. Main is a pointer, not a special file: you can start a new conversation, or promote any saved one, and Main moves to it.
 
-- The conversation picker at the top of Chat is the button showing the current title and a count of saved conversations. Click it to open "Saved conversations": a search box ("Search all conversations"), and the buttons **New**, **Make Main** and **Repository…**.
+- The conversation picker at the top of Chat is the button showing the current title and a count of saved conversations. Click it to open "Saved conversations": a search box ("Search conversation titles"), and the buttons **New**, **Make Main** and **Repository…**.
 - **New** creates a new conversation on the prime standing route. The plus button at the end of the tab strip ("New conversation") does the same job from the tab bar, and `/new` in the composer does it from the keyboard.
 - **Make Main** makes the selected conversation the Main of its agent.
 - Each row has **Rename** (1 to 200 characters), **Archive** and **Delete**. Delete asks "Delete for good?" in the row and needs a second click on **Delete** (or **Keep** to back out).
@@ -135,7 +135,11 @@ If the provider rejects a request as too large, Gormlin compacts and retries. If
 
 ### Where to start a compaction by clicking
 
-Usage detail, then its **Context** section, shows the saved context status and two buttons: **Fresh conversation with handoff (preferred)** and **Summarize context**. These send `/compact` and `/compact summarize` for you. The section reads, for example, "No saved context checkpoint is recorded for this conversation." or "Checkpoint covers generation N and working sequence N; estimated input A → B tokens." After a handoff it shows **Open successor**, **Open previous conversation** and, in the new conversation, **Open predecessor**. For native-agent models it may say "The provider confirmed native context compaction."
+Usage detail, then its **Context** section, shows the saved context status and two buttons: **Fresh conversation with handoff (preferred)** and **Summarize context**. These send `/compact` and `/compact summarize` for you. The section reads, for example, "No saved context checkpoint is recorded for this conversation." or "Saved checkpoint covers generation N and working sequence N; historical estimated input A → B tokens." After a handoff it shows **Open successor**, **Open previous conversation** and, in the new conversation, **Open predecessor**. For native-agent models it may say "The provider confirmed native context compaction."
+
+Saved checkpoint estimates describe the operation that created the checkpoint; the next request is measured separately. An older retained-source checkpoint can contribute its narrative when eligible without putting its old envelope into a request. If a saved format cannot be used, the status says so; Gormlin tries an older eligible summary or retains the full history.
+
+If context status cannot be read, the section shows the cause and offers **Retry context status**. A previously read status is labeled as last known and may be out of date. If the handoff completes but the successor does not open, the original conversation shows the failure and **Retry opening successor**.
 
 ## Context meter
 
@@ -144,6 +148,9 @@ The usage strip under the composer has a bar labeled "Context usage". It reads l
 - It uses the provider's own count from the latest completed request when it has one. If it has to guess it adds "estimated" and shows `~`. "previous" means a newer request is still running. "stale" means the last refresh failed.
 - Only a request on another account, route, payer, model or mode counts as a different selection; then the meter estimates from that request and says it used a different model or account. A model picked from a row marked "Unverified model ID" is still the same model: after you send, the meter shows that request's count. Its window is then not the listed one, and the hover text says to refresh models and choose it again to read the real limit.
 - With no reading it says why instead of showing a dash: "ctx no request yet", "ctx reading", "ctx no chat" or "ctx host not ready".
+- Without a usable provider count, the local estimate counts the next prepared request: instructions, advertised tools, the saved compaction summary and uncovered provider-view history. It does not count the entire retained archive after summarizing. Active work, changing conversation/configuration state, or unseen native context can make this estimate unavailable; these are not zero usage.
+- Ollama's selected `num_ctx` is a planned request window until an exact loaded-runner observation confirms it. A percentage against an unconfirmed plan says **estimated** and **planned window**, even when the input count itself is observed. Hover, keyboard focus and Usage detail distinguish the planned window, observed runner and host preparation budget. Older records without this distinction are explicitly unconfirmed.
+- For a pool or Auto, the meter uses the tightest usable capacity among admissible members after each member's own window policy and reserve. Its explanation names the member and effective window. If a member's budget cannot be established, the pool limit is unavailable instead of assuming a larger capacity. The actual send still uses the model selected for that request.
 - Hover or focus the bar for the full explanation: tokens used of usable tokens, the window and reserve arithmetic, and the current warn and automatic thresholds.
 - Next to it, "Today" shows input and output tokens for the day and an estimated spend, the lane chip names the payer lane, and **Usage detail** opens the full usage view.
 

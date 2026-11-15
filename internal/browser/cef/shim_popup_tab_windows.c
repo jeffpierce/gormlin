@@ -1,6 +1,7 @@
 //go:build windows
 
 #include "shim_internal.h"
+#include "shim_popup_frame_lifetime_windows.h"
 
 /* A page's NEW_FOREGROUND_TAB/NEW_BACKGROUND_TAB popup is created by CEF as a Chrome
  * child of the shell, window.opener intact, and adopted into the slot table as a tab. */
@@ -12,19 +13,19 @@ extern void goCefPopupTabFailed(int handle, int opener_handle, int popup_id, int
 
 #define TAB_PENDING_MAX 16
 enum { TAB_SHELL_GONE = 1, TAB_TABLE_FULL = 2, TAB_EXTRA_UNAVAILABLE = 3, TAB_SLOT_FAILED = 4,
-       TAB_ABORTED = 5, TAB_UNREQUESTED_UNTRACKED = 6, TAB_OPENER_CLOSED = 7 };
-enum { MATCH_ROOT_SHELL = 1, MATCH_OPENER_ORDER = 2, MATCH_UNREQUESTED = 3 };
+       TAB_ABORTED = 5, TAB_UNREQUESTED_UNTRACKED = 6, TAB_OPENER_CLOSED = 7,
+       TAB_ADOPTION_FAILED = 8 };
+enum { MATCH_ROOT_SHELL = 1, MATCH_EXACT_NO_WIDGET = 4 };
 
 typedef struct {
   int handle, opener_id, opener_handle, popup_id, disposition; /* handle 0: free */
   RECT rect; /* opener tab bounds in shell client pixels; empty when unknown */
-  unsigned long long seq;
 } pending_tab_t;
 
 static pending_tab_t g_tabs[TAB_PENDING_MAX];
 static unsigned long long g_popup_seq;
 
-/* One order across pending tabs and frames, for a popup with no widget yet. */
+/* Retained as a compatibility sequence projection, never an ownership key. */
 unsigned long long shim_popup_seq_next(void) { return ++g_popup_seq; }
 
 static HWND shell_window(void) {
@@ -87,7 +88,6 @@ int shim_popup_tab_prepare(int opener_handle, int opener_id, int popup_id, int d
   p->popup_id = popup_id;
   p->disposition = disposition;
   p->rect = r;
-  p->seq = shim_popup_seq_next();
   dpi = shell_dpi(shell);
   wi->parent_window = shell;
   wi->style = WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_TABSTOP;
@@ -100,43 +100,60 @@ int shim_popup_tab_prepare(int opener_handle, int opener_id, int popup_id, int d
   return 1;
 }
 
-static pending_tab_t* oldest_pending(int opener_id) {
-  pending_tab_t* best = NULL;
+static pending_tab_t* exact_pending(int opener_id, int popup_id) {
+  if (popup_id < 0) return NULL;
   for (int i = 0; i < TAB_PENDING_MAX; i++)
     if (g_tabs[i].handle != 0 && g_tabs[i].opener_id == opener_id &&
-        (best == NULL || g_tabs[i].seq < best->seq))
-      best = &g_tabs[i];
-  return best;
+        g_tabs[i].popup_id == popup_id) return &g_tabs[i];
+  return NULL;
+}
+int shim_popup_tab_reserved(int opener_id,int popup_id){return exact_pending(opener_id,popup_id)!=NULL;}
+
+static void fail_pending_tab(pending_tab_t* p, int cause, const char* detail) {
+  pending_tab_t failed;
+  shim_slot_t* slot;
+  if (p == NULL) return;
+  failed = *p;
+  memset(p, 0, sizeof(*p));
+  slot = shim_slot_get(failed.handle);
+  if (slot != NULL && !slot->retiring && slot->browser == NULL)
+    shim_table_free(failed.handle);
+  goCefPopupTabFailed(failed.handle, failed.opener_handle, failed.popup_id, cause, (char*)detail);
 }
 
-/* Returns 1 when browser is a tab popup: rooted at the shell, or (no widget yet)
- * the opener's oldest pending popup is a tab. It is then in the slot table. */
+/* Returns 1 when the exact tab reservation was adopted or failed closed. A
+ * missing exact match is never allowed to consume a different popup request. */
 int shim_popup_tab_adopt(cef_browser_t* browser, int opener_id) {
   static unsigned short url[SHIM_POPUP_URL_CAP];
   HWND hwnd = browser_window(browser), shell = shell_window();
   HWND root = hwnd != NULL ? GetAncestor(hwnd, GA_ROOT) : NULL;
-  pending_tab_t* p = oldest_pending(opener_id);
+  int popup_id = shim_lifecycle_popup_id(browser);
+  pending_tab_t* p = exact_pending(opener_id, popup_id);
   pending_tab_t t;
-  unsigned long long frame = shim_popup_frame_oldest(opener_id);
+  int frame_pending = shim_popup_frame_pending(opener_id, popup_id);
   int id = browser->get_identifier(browser), match = MATCH_ROOT_SHELL, n;
+  int opener_handle = shim_table_find_by_browser_id(opener_id);
   shim_slot_t* slot;
-  if (root != NULL && root != shell) return 0; /* a popup frame, or CEF's own window */
-  if (root == NULL) {
-    if (p == NULL || (frame != 0 && frame < p->seq)) return 0;
-    match = MATCH_OPENER_ORDER;
+  if (opener_handle == 0) opener_handle = shim_popup_opener_handle(opener_id);
+  if (root != NULL && root != shell) {
+    if (p == NULL) return 0; /* another exact frame/default window may own this route */
+    fail_pending_tab(p, TAB_ADOPTION_FAILED, "exact_popup_window_root_mismatch");
+    return 1;
+  }
+  if (p == NULL) {
+    if (root == NULL && frame_pending) return 0; /* exact frame adapter owns this popup */
+    goCefPopupTabFailed(0, opener_handle, popup_id, TAB_ADOPTION_FAILED,
+                        "no_exact_pending_lifecycle_match");
+    return 1;
+  }
+  if (frame_pending) {
+    fail_pending_tab(p, TAB_ADOPTION_FAILED, "duplicate_exact_popup_reservations");
+    return 1;
   }
   memset(&t, 0, sizeof(t));
-  if (p != NULL) {
-    t = *p;
-    memset(p, 0, sizeof(*p));
-  } else { /* rooted at the shell with no request: still a tab, never a stray child */
-    match = MATCH_UNREQUESTED;
-    t.handle = shim_table_alloc();
-    t.opener_handle = shim_table_find_by_browser_id(opener_id);
-    if (t.opener_handle == 0) t.opener_handle = shim_popup_opener_handle(opener_id);
-    t.popup_id = -1;
-    if (t.handle != 0) shim_slot_get(t.handle)->context_kind = shim_popup_opener_kind(t.opener_handle);
-  }
+  t = *p;
+  memset(p, 0, sizeof(*p));
+  if (root == NULL) match = MATCH_EXACT_NO_WIDGET;
   slot = shim_slot_get(t.handle);
   if (slot == NULL || slot->retiring || slot->browser != NULL) {
     goCefPopupTabFailed(t.handle, t.opener_handle, t.popup_id, TAB_UNREQUESTED_UNTRACKED,
@@ -146,6 +163,7 @@ int shim_popup_tab_adopt(cef_browser_t* browser, int opener_id) {
   browser->base.add_ref(&browser->base); /* the slot's owned ref */
   slot->browser = browser;
   slot->browser_id = id;
+  shim_lifecycle_adopted(browser, t.handle);
   /* Exact stage pixels; a background tab waits behind the active one. */
   if (hwnd != NULL && !IsRectEmpty(&t.rect))
     SetWindowPos(hwnd, t.disposition == CEF_WOD_NEW_BACKGROUND_TAB ? HWND_BOTTOM : HWND_TOP,

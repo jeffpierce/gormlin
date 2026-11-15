@@ -1,0 +1,96 @@
+#ifndef GORMLIN_SHIM_LIFECYCLE_INTERNAL_H
+#define GORMLIN_SHIM_LIFECYCLE_INTERNAL_H
+#include "shim_lifecycle.h"
+#include "include/capi/cef_cookie_capi.h"
+
+static inline LONG shim_life_atomic_load(LONG* p) {
+#if defined(_WIN32)
+ return InterlockedCompareExchange(p,0,0);
+#else
+ return __atomic_load_n(p,__ATOMIC_ACQUIRE);
+#endif
+}
+static inline void shim_life_atomic_store(LONG* p,LONG value) {
+#if defined(_WIN32)
+ InterlockedExchange(p,value);
+#else
+ __atomic_store_n(p,value,__ATOMIC_RELEASE);
+#endif
+}
+
+// Projection storage is part of the exact reservation, not a second capped
+// table or a fallible allocation after CEF has already admitted DevTools.
+typedef struct {
+ uint64_t key;
+ int browser_id, opener_browser_id, opener_handle, closing;
+ cef_browser_t* browser; /* owned until popup BeforeClose projection clears */
+ void* frame; /* independent WindowToken owns actual native destruction */
+} shim_popup_projection_t;
+
+typedef struct shim_lifecycle_browser {
+ struct shim_lifecycle_browser* next;
+ struct shim_lifecycle_browser* fallback_next;
+ uint64_t epoch, token, profile, close_attempt,join_attempt,window_token,root_window_token;
+ int window_bound,root_window_bound,is_shell;
+ int handle, kind, browser_id, opener_id, popup_id;
+ int created, retired, adopted, closing, declined, presented,close_on_created,popup_capacity_reserved;
+ shim_popup_projection_t popup;
+ LONG envelope_released;
+ cef_browser_t* browser; /* census owner until BeforeClose epilogue */
+} shim_lifecycle_browser_t;
+
+extern uint64_t shim_lifecycle_epoch, shim_lifecycle_attempt;
+extern int shim_lifecycle_phase, shim_lifecycle_shell_permitted;
+extern shim_lifecycle_browser_t* shim_lifecycle_browsers;
+extern unsigned int shim_lifecycle_callbacks;
+extern void goCefLifecycleWake(unsigned long long epoch);
+extern void goCefInitializeEntering(unsigned long long epoch);
+extern void goCefLifecycleNativeEntering(unsigned long long epoch,unsigned long long attempt);
+extern void goCefLifecycleBrowser(unsigned long long epoch, unsigned long long key,
+ int handle, int browser_id, int kind, unsigned long long profile,
+ unsigned long long attempt, int state);
+
+void shim_lifecycle_changed(void);
+void shim_lifecycle_native_reservation_failed(void);
+void shim_lifecycle_poll_windows(void);
+int shim_lifecycle_command_fenced(cef_browser_t* browser,int command);
+shim_lifecycle_browser_t* shim_lifecycle_reserve(int handle, int kind,
+ uint64_t profile, int opener_id, int popup_id);
+shim_lifecycle_browser_t* shim_lifecycle_reserve_native(int kind,uint64_t profile,int opener_id);
+shim_lifecycle_browser_t* shim_lifecycle_find(uint64_t token);
+shim_lifecycle_browser_t* shim_lifecycle_find_browser(cef_browser_t* browser);
+void shim_lifecycle_created(shim_lifecycle_browser_t* entry, cef_browser_t* browser);
+void shim_lifecycle_adopted(cef_browser_t* browser, int handle);
+void shim_lifecycle_presented(cef_browser_t* browser);
+void shim_lifecycle_bind_browser_window(shim_lifecycle_browser_t* entry);
+cef_client_t* shim_lifecycle_client_for(cef_client_t* backing,int handle,int kind);
+void shim_lifecycle_before_close(cef_browser_t* browser);
+void shim_lifecycle_declined(uint64_t key, uint64_t attempt);
+void shim_lifecycle_popup_aborted(int opener_id, int popup_id);
+int shim_lifecycle_popup_id(cef_browser_t* browser);
+uint64_t shim_lifecycle_close_attempt(cef_browser_t* browser);
+/* Lifespan hooks on backing borrow browser/frame arguments from this proxy.
+ * Replacing popup client/extra-info consumes the old reference at assignment;
+ * the proxy consumes unchanged by-ref inputs after the backing hook returns.
+ * Other handler callbacks and process-message callbacks consume CEF transfers.
+ * The backing client and its lifespan handler are retained independently. */
+cef_client_t* shim_lifecycle_client(cef_client_t* backing, shim_lifecycle_browser_t* entry);
+void shim_lifecycle_envelope_released(shim_lifecycle_browser_t* entry);
+shim_lifecycle_browser_t* shim_lifecycle_popup_scope_enter(shim_lifecycle_browser_t* entry);
+void shim_lifecycle_popup_scope_leave(shim_lifecycle_browser_t* previous);
+int shim_lifecycle_popup_capacity_reserve_current(void);
+unsigned int shim_lifecycle_popup_capacity_count(void);
+uint64_t shim_lifecycle_secure_generation(void);
+cef_request_context_t* shim_profile_context_acquire(uint64_t epoch,uint64_t generation);
+cef_request_context_t* shim_profile_context_borrow(uint64_t epoch,uint64_t generation);
+cef_cookie_manager_t* shim_profile_cookie_manager(uint64_t operation);
+void* shim_profile_handler_owner(uint64_t generation);
+void shim_profile_handler_ready(void* owner,int success);
+void shim_profile_handler_destroyed(void* owner);
+int shim_profile_admits_creation(uint64_t generation);
+unsigned int shim_profile_application_leases(void);
+int shim_home_secure_unregister_exact(cef_request_context_t* context);
+cef_request_context_t* shim_context_create_profile(
+ const cef_request_context_settings_t* settings,int kind,uint64_t generation);
+
+#endif

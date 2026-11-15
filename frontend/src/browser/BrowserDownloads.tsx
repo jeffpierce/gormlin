@@ -59,7 +59,7 @@ export function BrowserDownloads({ downloads, open, disabled, onOpenChange, onAc
           </span>
         </li>)}
       </ul>}
-      <p className="browser-downloads__note">Lists downloads started since Gormlin launched. Chromium keeps its own download records, which Gormlin cannot read, so earlier downloads are not shown.</p>
+      <p className="browser-downloads__note">Lists all unfinished downloads and the most recent 100 finished downloads since Gormlin launched. Chromium keeps its own download records, which Gormlin cannot read, so earlier downloads are not shown.</p>
     </section>}
   </span>;
 }

@@ -35,6 +35,7 @@ const (
 )
 
 var browserControlActions = map[seam.BrowserControlAction]struct{}{
+	"retry_session_save": {}, "retry_secure_cookie_save": {}, "retry_close": {},
 	BrowserActionNavigate: {}, BrowserActionHome: {}, BrowserActionBack: {}, BrowserActionForward: {},
 	BrowserActionReload: {}, BrowserActionStop: {}, BrowserActionState: {},
 	BrowserActionNewTab: {}, BrowserActionNewSecureTab: {}, BrowserActionCloseTab: {}, BrowserActionSwitchTab: {},
@@ -49,7 +50,7 @@ var browserControlActions = map[seam.BrowserControlAction]struct{}{
 	BrowserActionPageZoomIn: {}, BrowserActionPageZoomOut: {}, BrowserActionPageZoomReset: {},
 	BrowserActionBookmarkRemove: {}, BrowserActionHistoryRemove: {}, BrowserActionHistoryClear: {},
 	BrowserActionPagePermissionAllowOnce: {}, BrowserActionPagePermissionAlways: {}, BrowserActionPagePermissionBlock: {},
-	BrowserActionPagePermissionDismiss: {}, BrowserActionPagePermissionForget: {}, BrowserActionOpenLocationSettings: {},
+	BrowserActionPagePermissionDismiss: {}, BrowserActionPagePermissionReconcile: {}, BrowserActionPagePermissionForget: {}, BrowserActionOpenLocationSettings: {},
 	BrowserActionJSDialogAccept: {}, BrowserActionJSDialogDismiss: {},
 }
 
@@ -106,10 +107,6 @@ func (r *Router) routeBrowserControl(env Envelope, deps Deps, log *slog.Logger) 
 		r.replyError(env, seam.CodeProtocolUnqualified, "browser dialog request id is required", log)
 		return
 	}
-	if cmd.Action == BrowserActionPagePermissionForget && (cmd.Origin == "" || cmd.Permission == "") {
-		r.replyError(env, seam.CodeProtocolUnqualified, "browser page permission origin and permission are required", log)
-		return
-	}
 	if cmd.Action == BrowserActionMoveTab && cmd.ToIndex == nil {
 		r.replyError(env, seam.CodeProtocolUnqualified, "browser tab destination index is required", log)
 		return
@@ -139,10 +136,10 @@ func (r *Router) routeBrowserControl(env Envelope, deps Deps, log *slog.Logger) 
 	}
 	// An answer to a page dialog (Leave this page? among them) releases work that
 	// waits on it, so it never queues behind a command on the command lane.
-	if cmd.Action == BrowserActionStop || cmd.Action == "take_wheel" || cmd.Action == "stop_agent" || jsDialogAction(cmd.Action) {
+	if cmd.Action == BrowserActionStop || cmd.Action == "take_wheel" || cmd.Action == "stop_agent" || jsDialogAction(cmd.Action) || cmd.Action == BrowserActionPagePermissionDismiss {
 		lane = seam.LaneCancel
 	}
-	ok, rej := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rej := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		result, err := deps.BrowserControl(ctx, cmd)
 		if err != nil {
 			log.Error("bridge: browser.control failed", "action", cmd.Action, "error_type", fmt.Sprintf("%T", err), "error", err.Error())

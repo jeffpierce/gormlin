@@ -71,8 +71,14 @@ func (s *citationServiceImpl) QueryCitations(ctx context.Context, in seam.Palace
 	default:
 		err = projectionRefused("The Palace citation action is unknown.", "citation_action_unknown")
 	}
+	if err == nil {
+		err = ctx.Err()
+	}
 	s.readDiagnostic(in.Action, scope, started, err)
-	return reply, err
+	if err != nil {
+		return seam.PalaceCitationsReply{}, err
+	}
+	return reply, nil
 }
 
 func (s *citationServiceImpl) forward(ctx context.Context, in seam.PalaceCitationsQuery, scope []string, limit int) (seam.PalaceCitationsReply, error) {
@@ -83,8 +89,14 @@ func (s *citationServiceImpl) forward(ctx context.Context, in seam.PalaceCitatio
 	if err != nil {
 		return seam.PalaceCitationsReply{}, err
 	}
+	defer view.release()
 	result, generations, builtScope := view.result, view.generations, view.scope
 	src := MemoryRef{Database: in.Database, ID: in.MemoryID}
+	temp := s.projection.newCitationLease()
+	defer temp.release()
+	if err := reserveCitationQueryRefs(ctx, temp, result.index, src, true); err != nil {
+		return seam.PalaceCitationsReply{}, err
+	}
 	targets := result.index.Forward(src)
 	page := targets
 	if limit > 0 && limit < len(page) {
@@ -92,7 +104,7 @@ func (s *citationServiceImpl) forward(ctx context.Context, in seam.PalaceCitatio
 	}
 	postings := make([]seam.PalaceCitationsPosting, 0, len(page))
 	for _, target := range page {
-		postings = append(postings, wirePosting(src, target, result.resolved[CitationPosting{Source: src, Target: target}]))
+		postings = append(postings, wirePosting(src, target, result.resolved[CitationPosting{Source: src, Target: target}], inScope(builtScope, target.Database)))
 	}
 	return s.reply("forward", builtScope, generations, func(r *seam.PalaceCitationsReply) {
 		r.Forward = postings
@@ -108,14 +120,20 @@ func (s *citationServiceImpl) backlinks(ctx context.Context, in seam.PalaceCitat
 	if err != nil {
 		return seam.PalaceCitationsReply{}, err
 	}
+	defer view.release()
 	result, generations, builtScope := view.result, view.generations, view.scope
 	target := MemoryRef{Database: in.Database, ID: in.MemoryID}
 	opts := CitationQueryOptions{IncludeArchived: in.IncludeArchived, Limit: limit}
+	temp := s.projection.newCitationLease()
+	defer temp.release()
+	if err := reserveCitationQueryRefs(ctx, temp, result.index, target, false); err != nil {
+		return seam.PalaceCitationsReply{}, err
+	}
 	sources := result.index.Backlinks(target, opts)
 	total := result.index.BacklinkCount(target, CitationQueryOptions{IncludeArchived: in.IncludeArchived})
 	postings := make([]seam.PalaceCitationsPosting, 0, len(sources))
 	for _, source := range sources {
-		postings = append(postings, wirePosting(source, target, result.resolved[CitationPosting{Source: source, Target: target}]))
+		postings = append(postings, wirePosting(source, target, result.resolved[CitationPosting{Source: source, Target: target}], inScope(builtScope, target.Database)))
 	}
 	return s.reply("backlinks", builtScope, generations, func(r *seam.PalaceCitationsReply) {
 		r.Backlinks = postings
@@ -128,6 +146,7 @@ func (s *citationServiceImpl) stats(ctx context.Context, scope []string) (seam.P
 	if err != nil {
 		return seam.PalaceCitationsReply{}, err
 	}
+	defer view.release()
 	result, generations, builtScope := view.result, view.generations, view.scope
 	wire := seam.PalaceCitationsStats{
 		Sources: result.stats.Sources, Targets: result.stats.Targets, Postings: result.stats.Postings,
@@ -145,10 +164,18 @@ func (s *citationServiceImpl) drift(ctx context.Context, scope []string) (seam.P
 	if err != nil {
 		return seam.PalaceCitationsReply{}, err
 	}
+	defer view.release()
 	result, generations, builtScope := view.result, view.generations, view.scope
+	temp := s.projection.newCitationLease()
+	defer temp.release()
+	for _, drift := range result.perDB {
+		if err := temp.reserveScaled(ctx, len(drift.Missing)+len(drift.Extra), 2, 384); err != nil {
+			return seam.PalaceCitationsReply{}, err
+		}
+	}
 	drifts := make([]seam.PalaceCitationsDrift, 0, len(result.perDB)+1)
 	for _, d := range result.perDB {
-		drifts = append(drifts, wireDrift(d))
+		drifts = append(drifts, wireDrift(d, result.present, builtScope))
 	}
 	rows, ok := s.projection.source.(CrosslinkRowSource)
 	var crossDrift CitationDrift
@@ -157,13 +184,13 @@ func (s *citationServiceImpl) drift(ctx context.Context, scope []string) (seam.P
 		crossDrift = CitationDrift{Quarantined: CitationQuarantineNotObserved, StoredUnavailable: true}
 	} else {
 		var revision uint64
-		crossDrift, revision, err = reconcileCrossCitations(ctx, result.desiredCross, builtScope, rows)
+		crossDrift, revision, err = reconcileCrossCitations(ctx, result.desiredCross, builtScope, rows, temp)
 		if err != nil {
 			return seam.PalaceCitationsReply{}, err
 		}
 		crosslinkRevision = &revision
 	}
-	drifts = append(drifts, wireDrift(crossDrift))
+	drifts = append(drifts, wireDrift(crossDrift, result.present, builtScope))
 	reply := s.reply("drift", builtScope, generations, func(r *seam.PalaceCitationsReply) {
 		r.Drift = drifts
 	})
@@ -219,18 +246,27 @@ func wireRef(ref MemoryRef) seam.PalaceCitationsRef {
 	return seam.PalaceCitationsRef{Database: ref.Database, ID: ref.ID}
 }
 
-func wirePosting(source, target MemoryRef, resolved bool) seam.PalaceCitationsPosting {
-	return seam.PalaceCitationsPosting{Source: wireRef(source), Target: wireRef(target), Resolved: resolved}
+func wirePosting(source, target MemoryRef, resolved, targetInScope bool) seam.PalaceCitationsPosting {
+	resolution := "out_of_scope"
+	if targetInScope {
+		resolution = "dangling"
+		if resolved {
+			resolution = "resolved"
+		}
+	}
+	return seam.PalaceCitationsPosting{Source: wireRef(source), Target: wireRef(target), Resolved: resolved, Resolution: resolution}
 }
 
-func wireDrift(d CitationDrift) seam.PalaceCitationsDrift {
+func wireDrift(d CitationDrift, present map[MemoryRef]struct{}, scope []string) seam.PalaceCitationsDrift {
 	missing := make([]seam.PalaceCitationsPosting, 0, len(d.Missing))
 	for _, p := range d.Missing {
-		missing = append(missing, wirePosting(p.Source, p.Target, false))
+		_, exists := present[p.Target]
+		missing = append(missing, wirePosting(p.Source, p.Target, exists, inScope(scope, p.Target.Database)))
 	}
 	extra := make([]seam.PalaceCitationsPosting, 0, len(d.Extra))
 	for _, p := range d.Extra {
-		extra = append(extra, wirePosting(p.Source, p.Target, true))
+		_, exists := present[p.Target]
+		extra = append(extra, wirePosting(p.Source, p.Target, exists, inScope(scope, p.Target.Database)))
 	}
 	return seam.PalaceCitationsDrift{
 		Database: d.Database, Missing: missing, Extra: extra,

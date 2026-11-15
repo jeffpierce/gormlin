@@ -20,7 +20,7 @@ export function AlertBadgePreview({ badge, capability, stale }: {
           {text && <span aria-hidden="true" className={`alertsCeilings__badge ${stopped ? 'is-ceiling' : ''} ${!known ? 'is-unknown' : ''}`}>{text}</span>}
         </div>
         <strong>{label}</strong>
-        <span>{badge?.reason ? `${badge.reason} ` : ''}{capability?.reason || (capability?.supported ? 'The badge is enabled by the channel settings below.' : 'Badge availability has not been observed.')}</span>
+        <span>{badge?.reason ? `${badge.reason} ` : ''}{capability?.reason || (capability?.supported ? 'This channel supports badges; the settings below decide which alerts show one.' : 'Badge availability has not been observed.')}</span>
       </div>
     </div>
   </section>;

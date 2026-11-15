@@ -69,7 +69,7 @@ func (r *Router) routePalaceGraph(env Envelope, deps Deps, log *slog.Logger) {
 			seam.RefusalCapabilityNotWired, log)
 		return
 	}
-	ok, rejection := deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		var query seam.PalaceGraphQuery

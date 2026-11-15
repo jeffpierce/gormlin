@@ -21,9 +21,10 @@ const kindDAG = "dag"
 // registry is the in-process copy of every run Body. The Store mutex guards
 // it; nothing outside this file touches the files directly.
 type registry struct {
-	loaded  bool
-	runs    map[seam.OpaqueID]*runDoc
-	catalog int64 // in-process change counter for snapshots; resets at exit
+	loaded       bool
+	runs         map[seam.OpaqueID]*runDoc
+	catalog      int64 // in-process change counter for snapshots; resets at exit
+	writeUnknown map[seam.OpaqueID]bool
 }
 
 func (s *Store) jobs() (*jobfiles.Store, error) {
@@ -35,7 +36,7 @@ func (s *Store) jobs() (*jobfiles.Store, error) {
 
 // loadLocked reads every dag job file once. A file that cannot be decoded is
 // logged with its cause and left out; it never hides the other runs.
-func (s *Store) loadLocked() error {
+func (s *Store) loadLocked(notices *[]func()) error {
 	if s.reg.loaded {
 		return nil
 	}
@@ -51,17 +52,20 @@ func (s *Store) loadLocked() error {
 	for _, j := range list {
 		var r runDoc
 		if err := json.Unmarshal(j.Body, &r); err != nil || r.RunID == "" {
-			s.log.Error("dag run file unreadable", "module", "dag", "job_id", j.ID, "error", fmt.Sprint(err), "effect", "run skipped at load")
+			id, cause := j.ID, fmt.Sprint(err)
+			*notices = append(*notices, func() {
+				s.log.Error("dag run file unreadable", "module", "dag", "job_id", id, "error", cause, "effect", "run skipped at load")
+			})
 			continue
 		}
 		s.reg.runs[r.RunID] = &r
-		s.matchEnvelope(&r, j)
+		s.matchEnvelope(&r, j, notices)
 	}
 	s.reg.loaded = true
-	s.log.Info("dag runs loaded", "module", "dag", "runs", len(s.reg.runs))
+	count := len(s.reg.runs)
+	*notices = append(*notices, func() { s.log.Info("dag runs loaded", "module", "dag", "runs", count) })
 	return nil
 }
-
 func envelopeState(r *runDoc) string {
 	switch r.State {
 	case "completed":
@@ -78,19 +82,54 @@ func envelopeState(r *runDoc) string {
 	return jobfiles.StateRunning
 }
 
-func (s *Store) persist(r *runDoc) error {
+func (s *Store) persistDeferred(r *runDoc, notices *[]func()) error {
+	_, err := s.persistDeferredAttempt(r, notices)
+	return err
+}
+
+// The local notification slot is set by Jobs immediately before its writer
+// enters I/O. Other notices queued during load do not describe this attempt.
+func (s *Store) persistDeferredAttempt(r *runDoc, notices *[]func()) (attempted bool, err error) {
+	if err = s.unknownRunLocked(r.RunID); err != nil {
+		return false, err
+	}
+	if len(s.reg.writeUnknown) >= maxUnknownRunWrites {
+		return false, held("run_write_capacity", "Too many run writes need reconciliation; retry later.")
+	}
 	jobs, err := s.jobs()
 	if err != nil {
-		return err
+		return false, err
 	}
 	body, err := json.Marshal(r)
 	if err != nil {
-		return err
+		return false, err
 	}
 	created := parseTime(r.CreatedAt)
 	state := envelopeState(r)
-	return jobs.Write(jobfiles.Job{ID: string(r.RunID), Kind: kindDAG, Title: r.Title, State: state, Cause: runCause(r, state), CreatedAt: created,
-		Owner: jobfiles.Owner{ConversationID: string(r.Parent.ConversationID), StandingAgentID: string(r.Parent.StandingAgentID)}, Body: body})
+	var notice func()
+	defer func() {
+		original := recover()
+		if notice != nil {
+			*notices = append(*notices, notice)
+			if original != nil || err != nil {
+				if s.reg.writeUnknown == nil {
+					s.reg.writeUnknown = make(map[seam.OpaqueID]bool)
+				}
+				if !s.reg.writeUnknown[r.RunID] {
+					// The observable catalog changed to an unconfirmed state even
+					// though the file outcome itself is not yet known.
+					s.reg.catalog++
+				}
+				s.reg.writeUnknown[r.RunID] = true
+			}
+		}
+		if original != nil {
+			panic(original)
+		}
+	}()
+	err = jobs.WriteDeferred(jobfiles.Job{ID: string(r.RunID), Kind: kindDAG, Title: r.Title, State: state, Cause: runCause(r, state), CreatedAt: created,
+		Owner: jobfiles.Owner{ConversationID: string(r.Parent.ConversationID), StandingAgentID: string(r.Parent.StandingAgentID)}, Body: body}, &notice)
+	return notice != nil, err
 }
 
 func cloneRun(r *runDoc) (*runDoc, error) {
@@ -99,69 +138,46 @@ func cloneRun(r *runDoc) (*runDoc, error) {
 		return nil, err
 	}
 	var c runDoc
-	return &c, json.Unmarshal(b, &c)
-}
-
-// mutate runs fn on a private copy of the run. Only if fn returns nil is the
-// copy written to the run's file and swapped in; fn must not call the
-// conversation store, which may call back into this Store.
-func (s *Store) mutate(id seam.OpaqueID, fn func(*runDoc) error) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.loadLocked(); err != nil {
-		return err
+	if err := json.Unmarshal(b, &c); err != nil {
+		return nil, err
 	}
-	r, ok := s.reg.runs[id]
-	if !ok {
-		return invalid("run_missing", "The DAG run does not exist.")
+	if err := copyNativeRetryHostActors(r, &c); err != nil {
+		return nil, err
 	}
-	c, err := cloneRun(r)
-	if err != nil {
-		return err
+	if err := copyPendingAdmissionHostFields(r, &c); err != nil {
+		return nil, err
 	}
-	if err := fn(c); err != nil {
-		if errors.Is(err, errNoChange) {
-			return nil
-		}
-		return err
-	}
-	if err := s.persist(c); err != nil {
-		s.log.Error("dag run write failed", "module", "dag", "run_id", id, "error", err.Error(), "effect", "change not saved")
-		return err
-	}
-	s.reg.runs[id] = c
-	s.reg.catalog++
-	return nil
-}
-
-// insert adds a new run, assigning the next sequence.
-func (s *Store) insert(r *runDoc) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.loadLocked(); err != nil {
-		return err
-	}
-	for _, o := range s.reg.runs {
-		if o.Sequence >= r.Sequence {
-			r.Sequence = o.Sequence + 1
-		}
-	}
-	if r.Sequence == 0 {
-		r.Sequence = 1
-	}
-	if err := s.persist(r); err != nil {
-		return err
-	}
-	s.reg.runs[r.RunID] = r
-	s.reg.catalog++
-	return nil
+	return &c, nil
 }
 
 // read gives fn the current run. fn must treat it as read-only.
 func (s *Store) read(id seam.OpaqueID, fn func(*runDoc) error) error {
+	return s.readWithNotices(id, fn, nil)
+}
+
+// readWithNotices lets an outer admission owner defer load diagnostics until
+// its own lock is released. Its caller flushes on success, error and panic.
+func (s *Store) readWithNotices(id seam.OpaqueID, fn func(*runDoc) error, deferred *[]func()) error {
+	var notices []func()
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.loadLocked(); err != nil {
+	defer func() {
+		original := recover()
+		s.mu.Unlock()
+		defer func() {
+			if original != nil {
+				panic(original)
+			}
+		}()
+		if deferred != nil {
+			*deferred = append(*deferred, notices...)
+		} else {
+			flushRunNotices(&notices)
+		}
+	}()
+	if err := s.loadLocked(&notices); err != nil {
+		return err
+	}
+	if err := s.unknownRunLocked(id); err != nil {
 		return err
 	}
 	r, ok := s.reg.runs[id]
@@ -173,9 +189,22 @@ func (s *Store) read(id seam.OpaqueID, fn func(*runDoc) error) error {
 
 // readAll gives fn every run in ascending sequence order.
 func (s *Store) readAll(fn func([]*runDoc) error) error {
+	var notices []func()
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.loadLocked(); err != nil {
+	defer func() {
+		original := recover()
+		s.mu.Unlock()
+		defer func() {
+			if original != nil {
+				panic(original)
+			}
+		}()
+		flushRunNotices(&notices)
+	}()
+	if err := s.loadLocked(&notices); err != nil {
+		return err
+	}
+	if err := s.unknownCatalogLocked(); err != nil {
 		return err
 	}
 	all := make([]*runDoc, 0, len(s.reg.runs))

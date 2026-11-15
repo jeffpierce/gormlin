@@ -10,6 +10,7 @@ package palace
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 
@@ -26,6 +27,7 @@ func (m *MaintenanceService) auditEdges(ctx context.Context, view View, present 
 	offset, limit int, audit *seam.PalaceMaintenanceAudit) error {
 	dangling := make([]seam.PalaceMaintenanceDanglingEdge, 0)
 	byLabel := map[string]*seam.PalaceMaintenanceUnclassifiedRelation{}
+	var metadataErr error
 	err := view.EachEdge(ctx, func(edge Edge) bool {
 		_, haveSource := present[edge.SourceID]
 		_, haveTarget := present[edge.TargetID]
@@ -41,7 +43,11 @@ func (m *MaintenanceService) auditEdges(ctx context.Context, view View, present 
 			audit.UnclassifiedRows++
 		}
 		row := LegacyRowFromEdge(audit.Database, edge)
-		class, ambiguity := ClassifyLegacyRowClass(row)
+		class, ambiguity, err := ClassifyLegacyRowClass(row)
+		if err != nil {
+			metadataErr = projectionUnavailable("The Palace graph metadata cannot be detached safely.", "metadata_detach_unsupported")
+			return false
+		}
 		if ambiguity == nil {
 			if edge.Class == EdgeClassUnclassified && class != EdgeClassUnclassified {
 				audit.ClassifiedOnRead++
@@ -61,6 +67,9 @@ func (m *MaintenanceService) auditEdges(ctx context.Context, view View, present 
 	})
 	if err != nil {
 		return err
+	}
+	if metadataErr != nil {
+		return metadataErr
 	}
 	sort.Slice(dangling, func(i, j int) bool {
 		if dangling[i].SourceID != dangling[j].SourceID {
@@ -88,24 +97,48 @@ func (m *MaintenanceService) auditEdges(ctx context.Context, view View, present 
 // read that cannot answer sets CoverageUnavailable with its cause; audit never
 // falls back to counting vectors itself, because two counts over one snapshot is
 // exactly the disagreement this delegation exists to prevent.
-func (m *MaintenanceService) auditCoverage(ctx context.Context, database string, audit *seam.PalaceMaintenanceAudit) {
+// SetCoveragePin installs the composition-owned live config/cohort reader.
+// It is set before the service is exposed and never mutated during reads.
+func (m *MaintenanceService) SetCoveragePin(pin func(context.Context) (VectorCohort, uint64, error)) {
+	m.coveragePin = pin
+}
+
+func (m *MaintenanceService) auditCoverage(ctx context.Context, view View, audit *seam.PalaceMaintenanceAudit) error {
 	if m.coverage == nil {
 		audit.CoverageUnavailable = "index_coverage_unwired"
-		return
+		return nil
 	}
-	reply, err := m.coverage.Read(ctx, m.source, seam.PalaceIndexCoverageQuery{Database: database})
+	var cohort VectorCohort
+	var revision uint64
+	var err error
+	if m.coveragePin == nil {
+		audit.CoverageUnavailable = "coverage_pin_unavailable"
+		return nil
+	}
+	cohort, revision, err = m.coveragePin(ctx)
 	if err != nil {
-		audit.CoverageUnavailable = CauseProjectionUnavailable
-		m.log.Warn("palace maintenance audit coverage unavailable", "module", "palace",
-			"effect", "the audit omits index coverage",
-			"op", "maintenance_audit", "db", database, "cause", err.Error())
-		return
+		return m.auditCoverageFailure(ctx, view.Database(), audit, err, "coverage_pin_unavailable")
 	}
-	audit.MissingVector, audit.Embedded = reply.Missing, reply.Embedded
+	reply, err := m.coverage.ReadScoped(ctx, view, cohort, revision, seam.PalaceArchiveAll, func(int64) bool { return true })
+	if err != nil {
+		return m.auditCoverageFailure(ctx, view.Database(), audit, err, CauseProjectionUnavailable)
+	}
+	gen := view.Generation()
+	if reply.Database != view.Database() || reply.Generation.Sequence != gen.Sequence || reply.Generation.Digest != gen.Digest ||
+		reply.Generation.GraphRevision != gen.GraphRevision || reply.State != string(ProjectionReady) ||
+		reply.Scope != "eligible" || reply.Archive != seam.PalaceArchiveAll || reply.ConfigRevision != revision ||
+		reply.Cohort.Model != cohort.Model || reply.Cohort.InputScheme != cohort.InputScheme ||
+		reply.Cohort.ModelDigest != cohort.ModelDigest || reply.Cohort.Dimensions != cohort.Dimensions ||
+		!reply.CohortQualified || reply.Embedded == nil || reply.EmbeddedArchived == nil {
+		audit.CoverageUnavailable = "coverage_unqualified"
+		m.log.Warn("palace maintenance audit coverage unavailable", "module", "palace", "op", "maintenance_audit", "db", view.Database(), "cause", audit.CoverageUnavailable)
+		return nil
+	}
+	audit.MissingVector, audit.Embedded = reply.Missing, *reply.Embedded
 	cohorts := []seam.PalaceMaintenanceCohort{{
 		Model: reply.Cohort.Model, InputScheme: reply.Cohort.InputScheme,
 		ModelDigest: reply.Cohort.ModelDigest, Dimensions: reply.Cohort.Dimensions,
-		Memories: reply.Embedded, Archived: reply.Archived,
+		Memories: *reply.Embedded, Archived: *reply.EmbeddedArchived,
 	}}
 	for _, other := range reply.OtherCohorts {
 		cohorts = append(cohorts, seam.PalaceMaintenanceCohort{
@@ -114,6 +147,19 @@ func (m *MaintenanceService) auditCoverage(ctx context.Context, database string,
 		})
 	}
 	audit.Cohorts = cohorts
+	return nil
+}
+
+func (m *MaintenanceService) auditCoverageFailure(ctx context.Context, database string, audit *seam.PalaceMaintenanceAudit, err error, cause string) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	audit.CoverageUnavailable = cause
+	m.log.Warn("palace maintenance audit coverage unavailable", "module", "palace", "effect", "the audit omits index coverage", "op", "maintenance_audit", "db", database, "cause", cause)
+	return nil
 }
 
 // maintenanceAuthorityFindings renders the authority half of one built state, paged
@@ -134,8 +180,10 @@ func maintenanceAuthorityFindings(built authorityBuilt, offset, limit int) seam.
 	return seam.PalaceMaintenanceAuthorityFindings{
 		Claims: len(built.claims), Excluded: len(built.excluded),
 		Collapse: built.collapse, CollapseCause: built.collapseCause,
-		ForkHeadTotal:  len(built.forkHeads),
-		ForkHeads:      authorityReceiptsWire(maintenancePageSlice(built.forkHeads, offset, limit)),
+		ForkHeadTotal:     len(built.forkHeads),
+		ForkHeads:         authorityReceiptsWire(maintenancePageSlice(built.forkHeads, offset, limit)),
+		ForkHeadsComplete: built.skippedRows == 0 && built.forkCycles == 0,
+		ForkHeadCycles:    built.forkCycles, ForkHeadSkippedSourceRows: built.skippedRows,
 		ConflictTotal:  len(conflicts),
 		Conflicts:      authorityConflictsWire(maintenancePageSlice(conflicts, offset, limit)),
 		WriteForkTotal: len(built.writeForks),

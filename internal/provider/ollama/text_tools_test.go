@@ -47,14 +47,19 @@ func TestTextToolFilterRecognizesCallsAcrossShapes(t *testing.T) {
 			f := newTextToolFilter(definitions)
 			var visible strings.Builder
 			var bodies []string
-			for _, chunk := range tc.chunks {
-				text, calls := f.push(chunk)
-				visible.WriteString(text)
-				bodies = append(bodies, calls...)
+			collect := func(parts []textToolPart) {
+				for _, part := range parts {
+					if part.call {
+						bodies = append(bodies, part.text)
+					} else {
+						visible.WriteString(part.text)
+					}
+				}
 			}
-			text, calls := f.finish()
-			visible.WriteString(text)
-			bodies = append(bodies, calls...)
+			for _, chunk := range tc.chunks {
+				collect(f.push(chunk))
+			}
+			collect(f.finish())
 			var names []string
 			for _, body := range bodies {
 				name, _, ok := parseTextToolCall(body)

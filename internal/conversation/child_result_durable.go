@@ -1,10 +1,12 @@
 package conversation
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"sync"
 
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -14,24 +16,67 @@ var childJobMu sync.Mutex
 // updateChildJobBody rewrites the childOriginRecord body of a child's job file
 // through the jobs home writer, leaving the envelope as it is.
 func (s *Store) updateChildJobBody(origin seam.OpaqueID, mutate func(*childOriginRecord)) error {
+	return s.updateChildJobBodyChecked(origin, func(rec *childOriginRecord) error {
+		mutate(rec)
+		return nil
+	})
+}
+
+func (s *Store) updateChildJobBodyChecked(origin seam.OpaqueID, mutate func(*childOriginRecord) error) error {
+	return s.updateChildJobBodyCheckedContext(context.Background(), origin, mutate)
+}
+
+// Publication passes a notification scope so sinks run after its outer locks.
+// The exact active preimage is compared once; a changed or uncertain job is
+// returned to the caller for reconciliation, never blindly overwritten.
+func (s *Store) updateChildJobBodyCheckedContext(ctx context.Context, origin seam.OpaqueID, mutate func(*childOriginRecord) error) error {
+	return s.updateChildJobBodyPrepared(ctx, origin, mutate, nil)
+}
+
+func (s *Store) updateChildJobBodyPrepared(ctx context.Context, origin seam.OpaqueID, mutate func(*childOriginRecord) error, beforeWrite func(jobfiles.Job) error) error {
+	ctx, flush := stateNotificationScope(ctx)
+	defer flush()
 	childJobMu.Lock()
 	defer childJobMu.Unlock()
-	job, err := s.homes.Jobs.Read(string(origin))
+	job, archived, err := s.homes.Jobs.ReadRetained(string(origin))
 	if err != nil {
 		return fmt.Errorf("conversation: reading child job %s: %w", origin, err)
+	}
+	if archived {
+		return journalError(seam.CodeRouteUnavailable, "child_job_archived", "The child assignment is archived; retry after recovery.")
 	}
 	var rec childOriginRecord
 	if err = json.Unmarshal(job.Body, &rec); err != nil {
 		return fmt.Errorf("conversation: decoding child job %s: %w", origin, err)
 	}
-	mutate(&rec)
-	if job.Body, err = json.Marshal(rec); err != nil {
+	if err = mutate(&rec); err != nil {
+		return err
+	}
+	next := job
+	if next.Body, err = json.Marshal(rec); err != nil {
 		return fmt.Errorf("conversation: encoding child job %s: %w", origin, err)
 	}
-	if err = s.homes.Jobs.Write(job); err != nil {
+	next = jobfiles.PrepareActiveReplacement(next)
+	if beforeWrite != nil {
+		if err = beforeWrite(next); err != nil {
+			return err
+		}
+	}
+	matched, _, notify, err := s.homes.Jobs.ReplaceActiveIfUnchangedDeferred(ctx, job, next)
+	if notify != nil {
+		finishAfterStateNotifications(ctx, notify)
+	}
+	if err != nil {
 		return fmt.Errorf("conversation: writing child job %s: %w", origin, err)
 	}
+	if !matched {
+		return journalError(seam.CodeRouteUnavailable, "child_job_changed", "The child assignment changed during publication; retry after reconciliation.")
+	}
 	return nil
+}
+
+func (s *Store) updateChildJobBodyContext(ctx context.Context, origin seam.OpaqueID, mutate func(*childOriginRecord)) error {
+	return s.updateChildJobBodyCheckedContext(ctx, origin, func(rec *childOriginRecord) error { mutate(rec); return nil })
 }
 
 // recordChildResultDurable keeps a captured result in the child's job file:
@@ -50,8 +95,8 @@ func (s *Store) recordChildResultDurable(obs seam.ChildResultObservation) error 
 
 // recordChildPublicationDurable keeps a result's publication receipt in the
 // child's job file.
-func (s *Store) recordChildPublicationDurable(origin seam.OpaqueID, pub seam.ChildResultPublication) error {
-	return s.updateChildJobBody(origin, func(rec *childOriginRecord) {
+func (s *Store) recordChildPublicationDurable(ctx context.Context, origin seam.OpaqueID, pub seam.ChildResultPublication) error {
+	return s.updateChildJobBodyContext(ctx, origin, func(rec *childOriginRecord) {
 		for i := range rec.Publications {
 			if rec.Publications[i].ResultID == pub.ResultID {
 				rec.Publications[i] = pub
@@ -65,7 +110,21 @@ func (s *Store) recordChildPublicationDurable(origin seam.OpaqueID, pub seam.Chi
 // adoptChildRecords moves the results and publications stored in a job body
 // into the in-process books; the origin book keeps only the assignment.
 // It returns how many results and publications it adopted.
-func (st *childState) adoptChildRecords(rec *childOriginRecord) (results, publications int) {
+func (st *childState) adoptChildRecords(rec *childOriginRecord) (results, publications int, err error) {
+	incoming := make(map[seam.OpaqueID]seam.ChildResultObservation, len(rec.Results))
+	for _, obs := range rec.Results {
+		incoming[obs.ResultID] = obs
+	}
+	for _, progress := range rec.PublicationProgress {
+		obs, exists := incoming[progress.Publication.ResultID]
+		if !exists || obs.ChildWorkOriginID != rec.Admission.WorkOriginID {
+			return 0, 0, fmt.Errorf("child publication progress has no exact captured result %s", progress.Publication.ResultID)
+		}
+		if err := validateChildPublicationProgress(progress, obs, rec.Admission.Producer); err != nil {
+			return 0, 0, err
+		}
+	}
+	// No partial projection is exposed if validation above fails.
 	for _, obs := range rec.Results {
 		st.results[obs.ResultID] = obs
 		if obs.ResultSequence > st.resultSeq {
@@ -73,10 +132,15 @@ func (st *childState) adoptChildRecords(rec *childOriginRecord) (results, public
 		}
 		results++
 	}
+	for _, progress := range rec.PublicationProgress {
+		progress.restarted = true
+		st.progress[progress.Publication.ResultID] = progress
+	}
+	rec.PublicationProgress = nil
 	for _, pub := range rec.Publications {
 		st.published[pub.ResultID] = pub
 		publications++
 	}
 	rec.Results, rec.Publications = nil, nil
-	return results, publications
+	return results, publications, nil
 }

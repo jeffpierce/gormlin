@@ -151,6 +151,11 @@ func (a *atspi) extents(r atspiRef) (Rect, bool) {
 }
 
 func (a *atspi) text(r atspiRef, limit int) (string, bool) {
+	// Recheck at the read boundary, including focused/explicit text requests.
+	role := a.roleName(r)
+	if role == "" || role == "password_text" {
+		return "", false
+	}
 	v, err := a.prop(r, ifaceText, "CharacterCount")
 	if err != nil {
 		return "", false

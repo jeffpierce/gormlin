@@ -39,7 +39,7 @@ type Config struct{ Service seam.PalaceMemoryService }
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name:        FamilyName,
-		Description: "Find and manage Palace memories. Actions: databases lists the databases and which one this call uses by default (it takes no database argument); query searches a database with the top-level text field (archive selects active, archived, or all); get reads one memory by memory_id; save writes one; delete removes one by memory_id. Name the database on every action but databases; a standing agent that omits it uses its personal database. Saving a new memory to a database name that does not exist creates that database (1-64 letters, digits, _ or -, starting with a letter or digit). Save with no memory_id creates a memory and returns its memory_id; save with a memory_id changes that memory, and subject and memory_type you leave out stay as they are. Content may be up to 8 MiB. Get returns up to max_bytes (default 65536) of content from offset_bytes, with the total size and the next offset.",
+		Description: "Find and manage Palace memories. Actions: databases lists the databases and which one this call uses by default (it takes no database argument); query searches a database with the top-level text field (archive selects active, archived, or all); get reads one memory by memory_id; save writes one; delete removes one by memory_id. An explicit database wins; omitting it uses the captured personal database, then the configured global default. Saving a new memory to a database name that does not exist creates that database (1-64 letters, digits, _ or -, starting with a letter or digit). Save with no memory_id creates a memory and returns its memory_id; save with a memory_id changes that memory, and subject and memory_type you leave out stay as they are. Content may be up to 8 MiB. Get returns up to max_bytes (default 65536) of content from offset_bytes, with the total size and the next offset.",
 		InputSchema: []byte(schema),
 	}
 }
@@ -63,7 +63,7 @@ func Handler(service seam.PalaceMemoryService) tools.RichHandler {
 			p.Database = tools.ResolvePalaceDatabase(ctx, p.Database)
 		}
 		if p.Action != "databases" && p.Database == "" {
-			return tools.ToolResult{}, invalid("database is required outside a standing-agent call")
+			return tools.ToolResult{}, invalid("database is required when neither a captured personal database nor a configured global default is available")
 		}
 		if err := ctx.Err(); err != nil {
 			return tools.ToolResult{}, &Error{Code: seam.CodeCancelled, Message: "Palace memory operation was cancelled", Cause: err}

@@ -14,6 +14,9 @@ import (
 func (w *windowStartup) readDiagnosticToolFaces(context.Context) (seam.HostToolFacesDiagnostics, error) {
 	w.mu.RLock()
 	normal := w.normal
+	if !w.published {
+		normal = nil
+	}
 	w.mu.RUnlock()
 	states := []seam.FaceState{}
 	if normal == nil || normal.toolFace == nil {

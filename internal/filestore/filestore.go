@@ -58,23 +58,35 @@ func (s *Store) Path(rel string) (string, error) {
 // folder is written, synced and renamed over the old one, so a reader sees the
 // old file or the new one, never a mix.
 func (s *Store) WriteJSON(rel string, v any) error {
+	_, err := s.writeJSON(rel, v, false, nil)
+	return err
+}
+
+// WriteJSONWithReplacementProbe additionally reports a trusted, specific
+// pre-rename Windows sharing denial. True means rename was not entered; all
+// other errors remain unqualified, including a later rename failure.
+func (s *Store) WriteJSONWithReplacementProbe(rel string, v any) (bool, error) {
+	return s.writeJSON(rel, v, true, nil)
+}
+
+func (s *Store) writeJSON(rel string, v any, probe bool, afterProbe func()) (bool, error) {
 	path, err := s.Path(rel)
 	if err != nil {
-		return err
+		return false, err
 	}
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
-		return fmt.Errorf("encode %s: %w", rel, err)
+		return false, fmt.Errorf("encode %s: %w", rel, err)
 	}
 	if len(data) > MaxFileBytes {
-		return fmt.Errorf("%s would be %d bytes, over the %d-byte file bound", rel, len(data), MaxFileBytes)
+		return false, fmt.Errorf("%s would be %d bytes, over the %d-byte file bound", rel, len(data), MaxFileBytes)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("create folder for %s: %w", rel, err)
+		return false, fmt.Errorf("create folder for %s: %w", rel, err)
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
 	if err != nil {
-		return fmt.Errorf("create temp file for %s: %w", rel, err)
+		return false, fmt.Errorf("create temp file for %s: %w", rel, err)
 	}
 	_, err = tmp.Write(append(data, '\n'))
 	if err == nil {
@@ -84,14 +96,24 @@ func (s *Store) WriteJSON(rel string, v any) error {
 		err = closeErr
 	}
 	if err == nil {
+		if probe {
+			blocked, probeErr := replacementSharingProbe(path)
+			if blocked {
+				_ = os.Remove(tmp.Name())
+				return true, fmt.Errorf("replace %s was blocked before rename: %w", rel, probeErr)
+			}
+		}
+		if afterProbe != nil {
+			afterProbe()
+		}
 		err = os.Rename(tmp.Name(), path)
 	}
 	if err != nil {
 		_ = os.Remove(tmp.Name())
-		return fmt.Errorf("write %s: %w", rel, err)
+		return false, fmt.Errorf("write %s: %w", rel, err)
 	}
 	syncDir(filepath.Dir(path))
-	return nil
+	return false, nil
 }
 
 // ReadJSON decodes rel into v. A missing file returns an error that satisfies
@@ -202,9 +224,16 @@ func (s *Store) ReadJSONL(rel string, fn func(line []byte) error) error {
 		return fmt.Errorf("open %s: %w", rel, err)
 	}
 	defer file.Close()
-	reader := bufio.NewReaderSize(file, 64<<10)
+	return s.readJSONL(rel, file, fn)
+}
+
+func (s *Store) readJSONL(rel string, input io.Reader, fn func(line []byte) error) error {
+	reader := bufio.NewReaderSize(input, 64<<10)
 	for n := 1; ; n++ {
 		line, readErr := readLine(reader)
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return fmt.Errorf("read %s line %d: %w", rel, n, readErr)
+		}
 		if len(line) > 0 {
 			if line[len(line)-1] != '\n' {
 				s.log.Warn("filestore torn line skipped", "module", "filestore", "path", rel, "line", n, "bytes", len(line), "cause", "interrupted write", "effect", "incomplete final line ignored")
@@ -216,9 +245,6 @@ func (s *Store) ReadJSONL(rel string, fn func(line []byte) error) error {
 		}
 		if errors.Is(readErr, io.EOF) {
 			return nil
-		}
-		if readErr != nil {
-			return fmt.Errorf("read %s line %d: %w", rel, n, readErr)
 		}
 	}
 }

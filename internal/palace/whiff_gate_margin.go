@@ -39,11 +39,10 @@ type whiffMarginArm struct {
 // construction time; Evaluate must be called with the candidate that the caller
 // intends to render.
 //
-// A candidate must clear the live whiff admission bar, and it must beat the
-// runner-up ON ITS OWN ARM by at least that same bar. Reusing the live bar gives
-// the margin rule an explicit, operator-tunable meaning without introducing a
-// second hardcoded score floor. With no runner-up on that arm, there is no
-// score-based ambiguity; the admission bar still applies.
+// A candidate must clear the recall admission floor and be the unique leader
+// ON ITS OWN ARM. Exact ties are ambiguous; a positive separation is sufficient
+// and no second score-gap threshold is introduced. With no runner-up on that
+// arm, there is no score-based ambiguity; the admission floor still applies.
 //
 // Consequence, stated rather than hidden: a cohort holding a clear dense leader
 // and a clear lexical leader now admits BOTH; one cohort-wide margin let the
@@ -95,8 +94,7 @@ func NewWhiffMarginStage(candidates []WhiffCandidate) *WhiffMarginStage {
 // Name identifies this stage in decision receipts.
 func (WhiffMarginStage) Name() string { return whiffMarginStageName }
 
-// Evaluate admits only the leading candidate of its own arm, and only when its
-// separation from that arm's runner-up clears the live admission bar. A
+// Evaluate admits only the unique leading candidate of its own arm. A
 // non-leading candidate on the same arm is never admitted by this stage. Its
 // ambiguous-margin decision is deliberate: this stage has no independent reason
 // code for "not the winner", and a caller should render only an admitted leading
@@ -106,7 +104,7 @@ func (s WhiffMarginStage) Evaluate(c *WhiffCandidate) WhiffDecision {
 	decision := WhiffDecision{
 		Stage:   s.Name(),
 		Reason:  WhiffReasonBelowThreshold,
-		Applied: threshold,
+		Applied: threshold, // the relevance floor, not a score-gap threshold
 	}
 	if c == nil || !whiffMarginFinite(threshold) || !whiffMarginFinite(c.Score) ||
 		c.Score < threshold {
@@ -130,12 +128,9 @@ func (s WhiffMarginStage) Evaluate(c *WhiffCandidate) WhiffDecision {
 		return decision
 	}
 
-	if arm.hasSecond {
-		margin := arm.bestScore - arm.secondBestScore
-		if !whiffMarginFinite(margin) || margin < threshold {
-			decision.Reason = WhiffReasonAmbiguousMargin
-			return decision
-		}
+	if arm.hasSecond && arm.bestScore == arm.secondBestScore {
+		decision.Reason = WhiffReasonAmbiguousMargin
+		return decision
 	}
 
 	decision.Admit = true

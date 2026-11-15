@@ -9,7 +9,7 @@
 // Test carried: authority_fork_heads_test.go, whole file, assertions unchanged.
 package palace
 
-import "sort"
+import "context"
 
 // SortForkHeads returns a detached copy of heads ordered by each NodeRef's
 // canonical String representation. The copy preserves every entry, including
@@ -35,6 +35,10 @@ func SortForkHeads(heads []NodeRef) []NodeRef {
 // that fact in its Reason so a consumer reading only the data cannot mistake
 // position for precedence.
 func PresentForkHeads(lineage NodeRef, heads []NodeRef) AuthorityReceipt {
+	return presentSortedForkHeads(lineage, SortForkHeads(heads))
+}
+
+func presentSortedForkHeads(lineage NodeRef, heads []NodeRef) AuthorityReceipt {
 	receipt := newAuthorityReceipt(
 		AuthorityActionForkPresentation,
 		&lineage,
@@ -42,7 +46,7 @@ func PresentForkHeads(lineage NodeRef, heads []NodeRef) AuthorityReceipt {
 		"heads are ordered by NodeRef for stable presentation; order is not a rank and no head is selected",
 		nil,
 	)
-	receipt.Nodes = SortForkHeads(heads)
+	receipt.Nodes = heads
 	return receipt
 }
 
@@ -51,8 +55,8 @@ func PresentForkHeads(lineage NodeRef, heads []NodeRef) AuthorityReceipt {
 //
 // A supersedes claim is authored from the newer node to the older node (the
 // relation registry names its inverse "superseded_by"), so a lineage forks
-// when two or more active claims name the SAME older node as their target:
-// the competing heads are the claims' From endpoints. Grouping the other way
+// when two or more distinct terminal nodes descend from the same older node.
+// Grouping the other way
 // round — one newer node superseding several older nodes — is a lineage
 // merge, and the graph write path's temporal validation reports that condition
 // for the write path. The heads presented here are exactly the set
@@ -62,27 +66,12 @@ func PresentForkHeads(lineage NodeRef, heads []NodeRef) AuthorityReceipt {
 // A claim is active when it is a non-retracted semantic-class supersedes row;
 // validity timestamps are deliberately not interpreted. This is a
 // presentation projection, not resolution: order is stable only for
-// rendering, no claim is selected as a winner, and no head is collapsed.
+// rendering, no claim is selected as a winner, and duplicate paths to the same
+// terminal node do not invent another head.
 func PresentSupersessionForkHeads(edges []ClassedSemanticEdge) []AuthorityReceipt {
-	byLineage := make(map[NodeRef][]NodeRef)
-	for _, edge := range edges {
-		if !authorityClaimActive(edge, RelationSupersedes) {
-			continue
-		}
-		byLineage[edge.To] = append(byLineage[edge.To], edge.From)
+	receipts, _, err := projectSupersessionForks(context.Background(), edges, nil)
+	if err != nil {
+		panic(err) // background context and the unbounded pure projection cannot fail
 	}
-
-	receipts := make([]AuthorityReceipt, 0, len(byLineage))
-	for lineage, heads := range byLineage {
-		if len(heads) < 2 {
-			continue
-		}
-		receipts = append(receipts, PresentForkHeads(lineage, heads))
-	}
-
-	// Every fork receipt has a lineage subject, so the sort key is total.
-	sort.SliceStable(receipts, func(left, right int) bool {
-		return receipts[left].Subject.String() < receipts[right].Subject.String()
-	})
 	return receipts
 }

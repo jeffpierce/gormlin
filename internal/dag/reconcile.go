@@ -2,6 +2,7 @@ package dag
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -20,6 +21,9 @@ type observed struct {
 // Reconcile brings a run's attempts, holds, task readiness and state in line
 // with the qualified child results the conversation side has produced.
 func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) error {
+	if err := s.RecoverAdmissions(ctx, runID); err != nil {
+		return err
+	}
 	producer, identity, err := s.OpenWorkProducer(ctx, s.lifetime, runID)
 	if err != nil {
 		return err
@@ -31,7 +35,7 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) error {
 	var seen []observed
 	for _, t := range run.Tasks {
 		for _, a := range t.Attempts {
-			if a.WorkOriginID == "" {
+			if a.WorkOriginID == "" || a.AdmissionPending != nil {
 				continue
 			}
 			o := observed{task: t.ID, attempt: a.ID}
@@ -52,34 +56,7 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) error {
 			seen = append(seen, o)
 		}
 	}
-	if err = s.mutate(runID, func(r *runDoc) error {
-		changed := false
-		for _, o := range seen {
-			if s.applyObserved(r, o) {
-				changed = true
-			}
-		}
-		if settleHolds(r, seen) {
-			changed = true
-		}
-		if s.settleVerdicts(r) {
-			changed = true
-		}
-		if refreshReadyTasks(r) {
-			changed = true
-		}
-		if settleStoppedTasks(r) {
-			changed = true
-		}
-		if refreshRunState(r) {
-			changed = true
-		}
-		if !changed {
-			return errNoChange
-		}
-		r.touch()
-		return nil
-	}); err != nil {
+	if err = s.commitReconciled(ctx, runID, seen); err != nil {
 		return err
 	}
 	return s.offerFinishedWorktrees(ctx, runID)
@@ -87,6 +64,10 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) error {
 
 // applyObserved records new results and the attempt's state on r.
 func (s *Store) applyObserved(r *runDoc, o observed) bool {
+	return s.applyObservedWithLogger(s.log, r, o)
+}
+
+func (s *Store) applyObservedWithLogger(log *slog.Logger, r *runDoc, o observed) bool {
 	t, a := r.attempt(o.attempt)
 	if a == nil {
 		return false
@@ -109,7 +90,7 @@ func (s *Store) applyObserved(r *runDoc, o observed) bool {
 		a.OperationID = o.operation
 		changed = true
 	}
-	current := t.Current == a.ID
+	current := t.Current == a.ID && !(r.StopRequested && t.State == "cancelled")
 	if o.latest.ResultID != "" {
 		state := string(o.latest.Outcome)
 		if state != a.State {
@@ -119,7 +100,7 @@ func (s *Store) applyObserved(r *runDoc, o observed) bool {
 				t.State, t.Reason = state, reason
 			}
 			r.appendLog("attempt_reconciled", string(t.ID), string(a.ID), reason, o.latest.Outcome)
-			s.log.Info("DAG attempt reconciled", "module", "dag", "run_id", r.RunID, "task_id", t.ID, "attempt_id", a.ID, "state", state, "reason", reason, "source", o.latest.Source.Kind)
+			log.Info("DAG attempt reconciliation prepared", "module", "dag", "run_id", r.RunID, "task_id", t.ID, "attempt_id", a.ID, "state", state, "reason", reason, "source", o.latest.Source.Kind, "effect", "transition prepared; run persistence follows")
 			changed = true
 		}
 		return changed
@@ -143,11 +124,21 @@ func (s *Store) applyObserved(r *runDoc, o observed) bool {
 		return changed
 	}
 	if activeHold(r, a.ID) {
+		holdChanged := false
 		if !terminalAttempt(a.State) && (a.State != "held" || a.Reason != "operator_wait") {
 			a.State, a.Reason = "held", "operator_wait"
+			holdChanged = true
 		}
 		if !terminalAttempt(t.State) && (t.State != "held" || t.Reason != "operator_wait") {
 			t.State, t.Reason = "held", "operator_wait"
+			holdChanged = true
+		}
+		if holdChanged {
+			changed = true
+			log.Info("DAG worker hold transition prepared", "module", "dag", "run_id", r.RunID,
+				"run_revision", r.Revision, "task_id", t.ID, "attempt_id", a.ID, "operation_id", a.OperationID,
+				"config_revision", a.ConfigRevision, "task_state", t.State, "attempt_state", a.State,
+				"reason", "operator_wait", "effect", "transition prepared; run persistence follows")
 		}
 		return changed
 	}
@@ -166,15 +157,6 @@ func (s *Store) applyObserved(r *runDoc, o observed) bool {
 		changed = true
 	}
 	return changed
-}
-
-func activeHold(r *runDoc, attempt seam.OpaqueID) bool {
-	for _, h := range r.Holds {
-		if h.AttemptID == attempt && (h.State == holdOpen || h.State == holdRuled || h.State == holdCancel) {
-			return true
-		}
-	}
-	return false
 }
 
 // settleHolds closes active holds whose attempt reached a terminal result.

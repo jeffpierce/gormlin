@@ -22,7 +22,9 @@ func (s *Store) Advance(ctx context.Context, runID seam.OpaqueID, limit int) (in
 	if err != nil {
 		return 0, err
 	}
-	s.advanceReviews(ctx, producer, runID)
+	if err = s.advanceReviews(ctx, producer, runID); err != nil {
+		return 0, err
+	}
 	ids, err := s.readyTaskIDs(runID, maxTasks)
 	if err != nil {
 		return 0, err
@@ -39,6 +41,9 @@ func (s *Store) Advance(ctx context.Context, runID seam.OpaqueID, limit int) (in
 			continue
 		}
 		s.log.Info("DAG admission refused", "module", "dag", "run_id", runID, "task_id", id, "cause", diagnosticCause(admitErr))
+		if admissionNeedsReconciliation(admitErr) {
+			return count, admitErr
+		}
 		if holdErr := s.holdReadyTask(runID, id, admitErr); holdErr != nil && firstErr == nil {
 			firstErr = holdErr
 		}

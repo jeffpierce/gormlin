@@ -2,8 +2,6 @@ package message
 
 import (
 	"context"
-	"errors"
-	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/contextplan"
 	"github.com/jeffpierce/gormlin/internal/provider"
@@ -13,51 +11,119 @@ import (
 
 var _ seam.UsageContextEstimator = (*Authority)(nil)
 
-// EstimateNextRequest is Gormlin's local estimate of the next request this
-// conversation would send when no provider has counted one: the standing
-// agent's instructions, the host tool catalog its role admits (as advertised,
-// after deferral) and the transcript. A new empty conversation is its
-// instructions plus tools plus the host blocks a turn adds (keyframe, Palace
-// context and bootstrap, skills index, permission tier). It makes no provider call and admits nothing; the
-// Chat meter shows it as an estimate.
-func (a *Authority) EstimateNextRequest(ctx context.Context, conversationID seam.OpaqueID) (seam.ContextRequestEstimate, error) {
+// EstimateNextRequest counts a detached provider view, never the canonical
+// archive. It admits no operation and cannot inspect unseen native context.
+func (a *Authority) EstimateNextRequest(ctx context.Context, target seam.ContextWindowTarget) (seam.ContextRequestEstimate, error) {
+	fail := func(reason seam.ContextRequestEstimateReason) (seam.ContextRequestEstimate, error) {
+		if err := ctx.Err(); err != nil {
+			return seam.ContextRequestEstimate{}, err
+		}
+		a.logWith("", "").Debug("message: next-request estimate unavailable", "decision_point", "next_request_estimate",
+			"conversation_id", target.ConversationID, "reason", reason)
+		return seam.ContextRequestEstimate{}, seam.ContextRequestEstimateUnavailableError{Reason: reason}
+	}
+	mode, binding, valid := estimateTarget(target)
 	coordinates, ok := a.store.(seam.ConversationCoordinateReader)
-	if !ok {
-		return seam.ContextRequestEstimate{}, errors.New("conversation coordinates unavailable")
+	if !valid || !ok {
+		return fail(seam.ContextEstimateTargetUnavailable)
 	}
-	conversation, err := coordinates.ReadConversationCoordinate(ctx, conversationID)
-	if err != nil {
-		return seam.ContextRequestEstimate{}, fmt.Errorf("read conversation: %w", err)
+	if a.contextEstimateActive(target.ConversationID) {
+		return fail(seam.ContextEstimateActiveOperation)
 	}
-	revision, err := a.acceptanceRevision(ctx)
-	if err != nil {
-		return seam.ContextRequestEstimate{}, fmt.Errorf("read configuration revision: %w", err)
+	conversation, err := coordinates.ReadConversationCoordinate(ctx, target.ConversationID)
+	if err != nil || conversation.ConversationID != target.ConversationID || conversation.StandingAgentID == "" {
+		return fail(seam.ContextEstimateTargetUnavailable)
 	}
-	cmd := seam.SendCommand{ConversationID: conversationID, StandingAgentID: conversation.StandingAgentID}
+	revision, general, err := a.readContextBudgetConfig(ctx)
+	if err != nil || revision.String() == "" {
+		return fail(seam.ContextEstimateConfigurationChanged)
+	}
+	cmd := seam.SendCommand{ConversationID: conversation.ConversationID, StandingAgentID: conversation.StandingAgentID,
+		ConversationHeadID: conversation.HeadID, ExpectedConversationGeneration: conversation.Generation, ExecutionMode: mode,
+		ModelBindingID: binding.ModelBindingID, RouteModel: target.RouteModel}
 	definition, typed := a.resolveStandingAgent(ctx, revision, &cmd)
 	if typed != nil {
-		return seam.ContextRequestEstimate{}, fmt.Errorf("resolve standing agent: %s", typed.UnderlyingCause.Type)
+		return fail(seam.ContextEstimatePreparationUnavailable)
 	}
 	_, defs, roleErr := a.admitRole(conversation.StandingAgentID, definition)
 	if roleErr != nil {
-		return seam.ContextRequestEstimate{}, fmt.Errorf("admit role tools: %s", roleErr.UnderlyingCause.Type)
+		return fail(seam.ContextEstimatePreparationUnavailable)
 	}
 	if set := toolload.New(defs); set != nil {
 		control := &seam.HostToolControl{Definitions: defs, Deferral: set.Deferral()}
 		defs, _ = control.Advertised(false)
 	}
-	transcript, err := a.store.LoadTranscript(ctx, conversationID)
+	canonical, err := a.store.LoadTranscript(ctx, conversation.ConversationID)
 	if err != nil {
-		return seam.ContextRequestEstimate{}, fmt.Errorf("load transcript: %w", err)
+		return fail(seam.ContextEstimatePreparationUnavailable)
 	}
-	tools := seam.EstimateToolDefinitionTokens(defs)
-	req := seam.DispatchRequest{AgentDefinition: definition, History: transcript}
-	a.nextRequestHostBlocks(ctx, revision, cmd, definition, transcript, &req)
-	body := contextplan.Estimate(req)
-	a.logWith("", "").Debug("message: next-request estimate parts", "decision_point", "next_request_estimate", "conversation_id", conversationID,
-		"body_tokens", body, "tool_tokens", tools, "history_entries", len(transcript.Entries), "instructions_bytes", instructionBytes(definition),
-		"keyframe_bytes", len(req.Keyframe), "skills_index_bytes", len(req.SkillsIndex))
-	return seam.ContextRequestEstimate{InputTokens: body + tools, ToolTokens: tools, HistoryEntries: len(transcript.Entries)}, nil
+	if !estimateCoordinateMatches(canonical, conversation) {
+		return fail(seam.ContextEstimateCoordinateChanged)
+	}
+	if mode == seam.ExecutionModeNativeAgent && nativeContextRetained(canonical) {
+		return fail(seam.ContextEstimateNativeContextUnavailable)
+	}
+	replay, _, _, _ := replayHistory(canonical)
+	req := seam.DispatchRequest{Command: cmd, Binding: binding, AgentDefinition: definition, History: replay}
+	req.RequestSettings, err = seam.CaptureAcceptedModelRequestSettings(general, definition)
+	if err != nil || req.RequestSettings == nil {
+		return fail(seam.ContextEstimatePreparationUnavailable)
+	}
+	choice, err := a.readWindowChoice(ctx, seam.SurfaceEndpoint{}, conversation.ConversationID)
+	if err != nil {
+		return fail(seam.ContextEstimatePreparationUnavailable)
+	}
+	seam.ApplyWindowPolicy(req.RequestSettings, general, binding.AccountID, choice)
+	if err := a.nextRequestHostBlocks(ctx, revision, general, cmd, definition, canonical, &req); err != nil {
+		return fail(seam.ContextEstimatePreparationUnavailable)
+	}
+	var checkpoint *seam.ContextCheckpoint
+	if mode != seam.ExecutionModeNativeAgent {
+		if reader, supported := a.store.(seam.ContextCheckpointProjectionReader); supported {
+			checkpoint, err = reader.ReadContextCheckpointProjection(ctx, conversation)
+			if err != nil {
+				return seam.ContextRequestEstimate{}, err
+			}
+		} else if _, usesCheckpoints := a.store.(seam.ContextCheckpointStore); usesCheckpoints {
+			return fail(seam.ContextEstimateCheckpointUnavailable)
+		}
+	}
+	projected, compatibility, err := contextplan.ProjectWithCompatibility(req, checkpoint)
+	if err != nil {
+		return fail(seam.ContextEstimatePreparationUnavailable)
+	}
+	checkpointCause := ""
+	if checkpoint != nil && !compatibility.Usable() {
+		checkpointCause = compatibility.Cause
+		checkpoint = nil
+	}
+	confirmed, err := coordinates.ReadConversationCoordinate(ctx, conversation.ConversationID)
+	if err != nil || confirmed != conversation {
+		return fail(seam.ContextEstimateCoordinateChanged)
+	}
+	currentRevision, err := a.acceptanceRevision(ctx)
+	if err != nil || currentRevision.String() != revision.String() {
+		return fail(seam.ContextEstimateConfigurationChanged)
+	}
+	if a.contextEstimateActive(target.ConversationID) {
+		return fail(seam.ContextEstimateActiveOperation)
+	}
+	if err := ctx.Err(); err != nil {
+		return seam.ContextRequestEstimate{}, err
+	}
+	tools, body := seam.EstimateToolDefinitionTokens(defs), contextplan.Estimate(projected)
+	out := seam.ContextRequestEstimate{InputTokens: body + tools, ToolTokens: tools, HistoryEntries: len(projected.History.Entries),
+		Coordinate: conversation, ConfigRevision: revision, ExecutionMode: mode}
+	if checkpoint != nil {
+		out.CheckpointID = checkpoint.ID
+	}
+	a.logWith("", "").Debug("message: next-request estimate parts", "decision_point", "next_request_estimate",
+		"conversation_id", conversation.ConversationID, "conversation_head_id", conversation.HeadID, "generation", conversation.Generation,
+		"config_revision", revision.String(), "execution_mode", mode, "checkpoint_id", out.CheckpointID, "checkpoint_skip_cause", checkpointCause,
+		"body_tokens", body, "tool_tokens", tools, "history_entries", out.HistoryEntries, "canonical_entries", len(canonical.Entries),
+		"summary_bytes", len(projected.ContextSummary), "instructions_bytes", instructionBytes(definition),
+		"keyframe_bytes", len(projected.Keyframe), "skills_index_bytes", len(projected.SkillsIndex))
+	return out, nil
 }
 
 func instructionBytes(definition *seam.StandingAgentDefinition) int {

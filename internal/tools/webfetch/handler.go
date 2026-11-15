@@ -70,7 +70,7 @@ func handler(opener Opener, g *gate, check Egress) tools.RichHandler {
 			"queued_ms", waited.Milliseconds(), "queue_depth_at_join", depth, "tool_call_id", call.ID)
 		session, err := opener.Open(ctx, t.URL)
 		if err != nil {
-			return refuse(ctx, fetchID, t.Host, &failure{"ERR-WEB-FETCH-BROWSER", "the fetch browser could not be started: " + err.Error()}, began)
+			return refuse(ctx, fetchID, t.Host, &failure{"ERR-WEB-FETCH-BROWSER", "the fetch browser was not ready; creation or cleanup may still be settling: " + err.Error()}, began)
 		}
 		out, f := run(ctx, session)
 		closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)

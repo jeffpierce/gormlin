@@ -1,6 +1,9 @@
 package compatinfo
 
-import "github.com/jeffpierce/gormlin/internal/provider/compatdialect"
+import (
+	"github.com/jeffpierce/gormlin/internal/provider/compatdialect"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
 
 // ProbeStep is one thing the probe tried. Cause is empty when OK.
 type ProbeStep struct {
@@ -23,13 +26,15 @@ type FieldChange struct {
 // ProbeResult. Dialect holds observed fields only (the rest stay Unknown);
 // Merged is settings.Dialect.MergeObserved(Dialect).
 type ProbeResult struct {
-	Host       string                `json:"host"`
-	Model      string                `json:"model"`
-	Dialect    compatdialect.Dialect `json:"dialect"`
-	Merged     compatdialect.Dialect `json:"merged"`
-	Changes    []FieldChange         `json:"changes,omitempty"`
-	Steps      []ProbeStep           `json:"steps"`
-	ModelCount int                   `json:"model_count"`
+	Host           string                    `json:"host"`
+	Model          string                    `json:"model"`
+	Dialect        compatdialect.Dialect     `json:"dialect"`
+	Merged         compatdialect.Dialect     `json:"merged"`
+	Changes        []FieldChange             `json:"changes,omitempty"`
+	Steps          []ProbeStep               `json:"steps"`
+	Attempts       []seam.CompatProbeAttempt `json:"attempts"`
+	StepsSucceeded bool                      `json:"steps_succeeded"`
+	ModelCount     int                       `json:"model_count"`
 }
 
 func buildChanges(previous, observed compatdialect.Dialect) []FieldChange {

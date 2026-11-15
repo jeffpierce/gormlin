@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/homes"
@@ -18,6 +19,20 @@ import (
 func buildUsageStore(db *homes.Homes, authority *config.Authority, log *slog.Logger) *usage.Store {
 	store := usage.NewStore(db, log)
 	store.SetPolicyConfigSource(livePolicyConfig(authority, log))
+	// The supplied committed snapshot is the only config input to this consumer.
+	// A nested Read would wait for this same serial consumer dispatcher, while
+	// usage finalization may already hold opMu. Reconciliation takes neither.
+	applyBudget := func(snapshot config.Snapshot) error {
+		return store.ApplySessionBudget(seam.SessionBudgetUpdate{ConfigRevision: snapshot.Revision,
+			BudgetTokens: snapshot.Config.SessionBudgetTokens, ObservedAt: time.Now().UTC()})
+	}
+	authority.SubscribeConsumer("usage-session-budget", applyBudget)
+	// Subscribe first; the store's revision fence makes a racing newer callback
+	// win over this bootstrap read. No consumer runs a config read to initialize.
+	if err := applyBudget(authority.Current()); err != nil {
+		log.Error("usage session budget initialization failed", "module", "usage",
+			"effect", "session budget standing is unavailable until reconciliation succeeds", "cause", err.Error())
+	}
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "usage-authority",
 		"configuration_revision", authority.Current().Revision)
 	return store

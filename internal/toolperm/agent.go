@@ -57,6 +57,8 @@ func (a *Authority) AskForAgent(ctx context.Context, base Request, ask AgentRequ
 	case verdict.Source == "rule" && verdict.Outcome == Allow:
 		return AgentAnswer{Allowed: true, Remembered: "always"}, nil
 	}
+	// Remember exactly the target the agent asked about, not the matched rule scope.
+	verdict.GrantScope = scope
 	verdict.Source, verdict.Reason = "agent", "the agent asked before acting"
 	decision, err := a.Ask(ctx, req, verdict, "The agent asks before it acts: "+ask.Summary)
 	if err != nil {

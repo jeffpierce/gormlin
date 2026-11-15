@@ -2,7 +2,7 @@ package palace
 
 // maintenance_repair_apply.go — the one atomic write of RepairPalace: clone the
 // snapshot, apply every eligible add-only change together, swap the pointer,
-// persist, and put the previous snapshot back if the persist fails. The live
+// persist, and invalidate the cache if persistence needs reconciliation. The live
 // snapshot is never mutated before persistence. A target whose updated_at moved
 // since the plan is a NAMED stale skip inside an otherwise successful command,
 // never a silent overwrite.
@@ -67,10 +67,12 @@ func (m *MaintenanceService) repairApply(ctx context.Context, in seam.PalaceMain
 			updated.UpdatedAt, updated.UpdatedBy = now, stampPtr(writer)
 			// The old vector described the old text; clear it (and its model
 			// stamp) rather than leave it claiming to describe the new subject.
-			// Re-embedding belongs to the index owner's backfill.
+			// Admit the new revision to the durable automatic index queue.
 			updated.Vector = nil
 			updated.EmbedModel, updated.EmbedModelVersion, updated.EmbedModelDigest = "", "", ""
 			candidate.Memories[updated.ID] = &updated
+			queueAutoEmbed(candidate, in.Database, updated)
+			target.Reason = "subject repaired; automatic embedding queued"
 			target.Disposition = seam.PalaceMaintenanceDispositionRepaired
 			receipt.Repaired++
 		}
@@ -80,15 +82,24 @@ func (m *MaintenanceService) repairApply(ctx context.Context, in seam.PalaceMain
 
 	m.store.engines[in.Database] = candidate
 	if err := m.store.saveSnapshotLocked(in.Database); err != nil {
-		m.store.engines[in.Database] = engine
+		delete(m.store.engines, in.Database)
+		owner := m.store.autoIndex
 		m.store.mu.Unlock()
-		m.log.Error("palace maintenance repair: persist failed", "module", "palace", "effect", "the repair was rolled back in memory and nothing was saved", "op", "maintenance_repair",
+		if owner != nil {
+			owner.wakeAuto(in.Database)
+		}
+		m.authority.Discard(in.Database)
+		m.log.Error("palace maintenance repair: persist failed", "module", "palace", "effect", "disk outcome requires reconciliation; cached state invalidated", "op", "maintenance_repair",
 			"db", in.Database, "error", err)
 		return seam.PalaceMaintenanceRepairReceipt{}, projectionError(seam.CodeCommitConflict,
 			seam.PhaseCommit, seam.RetryReconcileFirst,
-			"The Palace repair could not be persisted: "+err.Error(), "snapshot_save_failed")
+			"The Palace repair needs disk reconciliation before retry: "+err.Error(), "snapshot_save_failed")
 	}
+	owner := m.store.autoIndex
 	m.store.mu.Unlock()
+	if receipt.Repaired > 0 && owner != nil {
+		owner.wakeAuto(in.Database)
+	}
 
 	receipt.Outcome, receipt.SavedAt = seam.PalaceMaintenanceOutcomeApplied, now.Format(time.RFC3339Nano)
 	next, err := m.source.CurrentGeneration(ctx, in.Database)

@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
+
 	"io"
-	"log/slog"
+
 	"net/http"
 	"regexp"
 	"strconv"
@@ -43,152 +43,13 @@ func (e *oauthRefreshError) diagnostic() string {
 	return strconv.Itoa(e.status) + " " + code
 }
 
-func refreshAnthropicSignInFrom(ctx context.Context, path string, initial signInStore, initialData []byte, now time.Time, logger *slog.Logger, sourceID string) (string, AnthropicSignInCause, string) {
-	if ctx == nil || ctx.Err() != nil || initial == nil {
-		return "", AnthropicSignInCancelled, ""
-	}
-	unlock := lockSignInLocator(initial.Locator())
-	defer unlock()
-	store := initial
-	data := append([]byte(nil), initialData...)
-	defer clear(data)
-	readStore := true
-	var pending *pendingSignInWrite
-	var expectedVersion [32]byte
-	expectedVersionSet := false
-	if pending = pendingWrite(store.Locator()); pending != nil {
-		current, sameSource, mergeErr := currentPendingMerge(ctx, pending)
-		var doc anthropicSignInDocument
-		if mergeErr == nil {
-			clear(data)
-			data = current
-			readStore = false
-			if !sameSource {
-				clearPendingWrite(store.Locator(), pending)
-				pending = nil
-			} else {
-				expectedVersion, expectedVersionSet = pending.expected, true
-				if err := store.WriteBack(ctx, current); err == nil {
-					clearPendingWrite(store.Locator(), pending)
-					pending = nil
-					expectedVersion, expectedVersionSet = signInOAuthVersion(current)
-				} else if logger != nil {
-					logPendingWriteFailure(logger, store, err, 1, sourceID, anthropicAccountLogID(ctx))
-				}
-			}
-		} else {
-			// Keep the already-read source as the request input, but never write
-			// while the current backing store cannot be compared.
-			expectedVersion, expectedVersionSet = pending.expected, true
-			readStore = false
-		}
-		if json.Unmarshal(data, &doc) == nil && doc.OAuth != nil && doc.OAuth.AccessToken != "" {
-			if time.UnixMilli(doc.OAuth.ExpiresAt).After(now) {
-				return doc.OAuth.AccessToken, "", ""
-			}
-		}
-	}
-	if readStore {
-		current, err := store.Read(ctx)
-		if err != nil {
-			return refreshFallback(ctx, path, now, logger, sourceID, err)
-		}
-		clear(data)
-		data = current
-	}
-	var existing anthropicSignInDocument
-	if err := json.Unmarshal(data, &existing); err != nil {
-		return "", AnthropicSignInFileUnreadable, credentialReadIncomplete
-	}
-	if existing.OAuth == nil || existing.OAuth.AccessToken == "" {
-		return "", AnthropicSignInNoRecord, ""
-	}
-	if time.UnixMilli(existing.OAuth.ExpiresAt).After(now.Add(anthropicPreflightSkew)) {
-		return existing.OAuth.AccessToken, "", ""
-	}
-	if existing.OAuth.RefreshToken == "" {
-		return refreshFallback(ctx, path, now, logger, sourceID, &oauthRefreshError{code: "refresh_token_unavailable"})
-	}
-	updated, token, expiresAt, refreshErr := requestAnthropicRefresh(ctx, data, existing.OAuth)
-	if refreshErr != nil {
-		return refreshFallback(ctx, path, now, logger, sourceID, refreshErr)
-	}
-	if ctx.Err() != nil {
-		clear(updated)
-		return "", AnthropicSignInCancelled, ""
-	}
-	if !expectedVersionSet {
-		expectedVersion, expectedVersionSet = signInOAuthVersion(data)
-	}
-	if writeErr := store.WriteBack(ctx, updated); writeErr != nil {
-		pending := &pendingSignInWrite{store: store, data: append([]byte(nil), updated...), expected: expectedVersion, logger: logger, sourceID: sourceID, accountID: anthropicAccountLogID(ctx)}
-		if setPendingWrite(store.Locator(), pending) {
-			startWriteRetry(store.Locator(), pending)
-		}
-		if logger != nil {
-			args := []any{"module", "credential", "store", store.Name(), "cause", readCause(writeErr), "attempt", 1, "refreshed_token_retained", true, "source_id", sourceID, "account_id", anthropicAccountLogID(ctx)}
-			if exit, ok := credentialReadSecurityExit(writeErr); ok {
-				args = append(args, "security_exit", exit)
-			}
-			warnTransition(logger, "signin-write:"+sourceID+":"+store.Name(), readCause(writeErr), signInWriteRetryMessage(store),
-				append(args, "effect", "the refreshed Claude token is held in memory only and will be lost on restart until it is written back")...)
-		}
-	} else {
-		if pending != nil {
-			clearPendingWrite(store.Locator(), pending)
-		}
-		if logger != nil {
-			args := []any{"module", "credential", "store", store.Name(), "source_id", sourceID, "old_expires_at", existing.OAuth.ExpiresAt, "new_expires_at", expiresAt}
-			if accountID := anthropicAccountLogID(ctx); accountID != "" {
-				args = append(args, "account_id", accountID)
-			}
-			logger.Info("claude sign-in refreshed", args...)
-		}
-	}
-	clear(updated)
-	return token, "", ""
-}
-
-func refreshFallback(ctx context.Context, path string, now time.Time, logger *slog.Logger, sourceID string, refreshErr error) (string, AnthropicSignInCause, string) {
-	if ctx != nil && ctx.Err() != nil {
-		return "", AnthropicSignInCancelled, ""
-	}
-	data, store, err := readAnthropicSignInStore(ctx, path)
-	if err == nil {
-		defer clear(data)
-		var doc anthropicSignInDocument
-		if json.Unmarshal(data, &doc) == nil && doc.OAuth != nil && doc.OAuth.AccessToken != "" &&
-			time.UnixMilli(doc.OAuth.ExpiresAt).After(now) {
-			if logger != nil {
-				logger.Info("claude sign-in refreshed by Claude Code", "module", "credential", "store", store.Name(), "source_id", sourceID)
-			}
-			return doc.OAuth.AccessToken, "", ""
-		}
-	}
-	var oauthErr *oauthRefreshError
-	diagnostic := "refresh_failed"
-	if errors.As(refreshErr, &oauthErr) {
-		diagnostic = oauthErr.diagnostic()
-	} else if err != nil {
-		diagnostic = readCause(err)
-	}
-	if logger != nil {
-		args := []any{"module", "credential", "source_id", sourceID, "cause", diagnostic}
-		if accountID := anthropicAccountLogID(ctx); accountID != "" {
-			args = append(args, "account_id", accountID)
-		}
-		warnTransition(logger, "signin-refresh:"+sourceID, diagnostic, "claude sign-in refresh failed",
-			append(args, "effect", "requests through this Claude account fail until the sign-in is refreshed")...)
-	}
-	return "", AnthropicSignInRefreshFailed, diagnostic
-}
-
 type refreshOAuthResponse struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token,omitempty"`
 	ExpiresIn    int64  `json:"expires_in"`
 	TokenType    string `json:"token_type"`
 	Error        string `json:"error"`
+	expiresAt    int64
 }
 
 func requestAnthropicRefresh(ctx context.Context, original []byte, oauth *anthropicSignInDocumentOAuth) ([]byte, string, int64, error) {
@@ -216,7 +77,7 @@ func requestAnthropicRefreshAt(ctx context.Context, endpoint string, original []
 	req.Header.Set("anthropic-beta", claudeOAuthBeta)
 	response, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {
-		return nil, "", 0, &oauthRefreshError{code: "network_error"}
+		return nil, "", 0, &oauthRefreshError{code: "refresh_outcome_unconfirmed"}
 	}
 	defer response.Body.Close()
 	body, readErr := io.ReadAll(io.LimitReader(response.Body, maxCredentialFileBytes+1))
@@ -230,11 +91,16 @@ func requestAnthropicRefreshAt(ctx context.Context, endpoint string, original []
 		refreshed.AccessToken == "" || refreshed.ExpiresIn <= 0 {
 		return nil, "", 0, &oauthRefreshError{status: response.StatusCode, code: safeResponseError(refreshed.Error)}
 	}
+	// Compute once so returned metadata and retained payload name one result.
+	if refreshed.ExpiresIn > int64((1<<63-1)/int64(time.Second)) {
+		return nil, "", 0, &oauthRefreshError{status: response.StatusCode, code: "response_unusable"}
+	}
+	refreshed.expiresAt = time.Now().Add(time.Duration(refreshed.ExpiresIn) * time.Second).UnixMilli()
 	updated, err := mergeRefreshedClaudeOAuth(original, refreshed)
 	if err != nil {
 		return nil, "", 0, &oauthRefreshError{status: response.StatusCode, code: "response_unusable"}
 	}
-	return updated, refreshed.AccessToken, time.Now().Add(time.Duration(refreshed.ExpiresIn) * time.Second).UnixMilli(), nil
+	return updated, refreshed.AccessToken, refreshed.expiresAt, nil
 }
 
 func safeResponseError(value string) string {
@@ -246,10 +112,12 @@ func safeResponseError(value string) string {
 
 func mergeRefreshedClaudeOAuth(original []byte, refreshed refreshOAuthResponse) ([]byte, error) {
 	var document map[string]json.RawMessage
+	defer func() { clearRawClaudeFields(document) }()
 	if err := json.Unmarshal(original, &document); err != nil {
 		return nil, err
 	}
 	var oauth map[string]json.RawMessage
+	defer func() { clearRawClaudeFields(oauth) }()
 	if raw := document["claudeAiOauth"]; len(raw) != 0 {
 		if err := json.Unmarshal(raw, &oauth); err != nil {
 			return nil, err
@@ -258,10 +126,14 @@ func mergeRefreshedClaudeOAuth(original []byte, refreshed refreshOAuthResponse) 
 	if oauth == nil {
 		oauth = make(map[string]json.RawMessage)
 	}
-	expires := time.Now().Add(time.Duration(refreshed.ExpiresIn) * time.Second).UnixMilli()
+	expires := refreshed.expiresAt
+	if expires == 0 {
+		expires = time.Now().Add(time.Duration(refreshed.ExpiresIn) * time.Second).UnixMilli()
+	}
 	put := func(name string, value any) error {
 		data, err := json.Marshal(value)
 		if err == nil {
+			clear(oauth[name])
 			oauth[name] = data
 		}
 		return err
@@ -278,6 +150,7 @@ func mergeRefreshedClaudeOAuth(original []byte, refreshed refreshOAuthResponse) 
 	if raw, err := json.Marshal(oauth); err != nil {
 		return nil, err
 	} else {
+		clear(document["claudeAiOauth"])
 		document["claudeAiOauth"] = raw
 	}
 	return json.Marshal(document)

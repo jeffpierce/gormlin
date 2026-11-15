@@ -1,7 +1,7 @@
 import { describeWebFetchResult } from './webFetchResultFacts'; import { unfoldToolView } from './foldedToolView'; import { actionVerb } from './toolActionVerbs'; import { describeJobsSystemAction, describeJobsSystemResult } from './jobsSystemToolResultFacts';
 import { describeAskUserAction, describeAskUserResult } from './askUserToolResultFacts';
 import { describePalaceResult } from './palaceToolResultFacts'; import { describeMcpResult } from './mcpToolResultFacts'; import { describeGoalToolResult } from './goalToolResultFacts'; import { describeFileWriteAction } from './fileWriteActionFacts';
-import { browserResultAction, browserResultRow, describeBrowserAction, describeBrowserResult } from './browserToolResultFacts';
+import { browserResultAction, browserResultRow, describeBrowserAction, describeBrowserResult } from './browserToolResultFacts'; import { detachResultMessage } from '../jobs/jobActionText';
 
 type Row = Record<string, unknown>;
 
@@ -208,7 +208,7 @@ function specificResult(name: string, action: string, rows: Row[], rawArguments?
       const result = row(command.result); const issued = result?.issued === true; const terminal = result?.terminal_observed === true;
       if (action === 'stop') return terminal ? 'Worker stopped; terminal state observed' : issued ? 'Stop request issued; terminal state not yet observed' : 'Stop request recorded; issuance is not confirmed';
       if (action === 'steer') return result?.request_handed_off === true ? 'Instruction handed to the worker' : result?.steer_delivery ? 'Instruction queued for a safe boundary; delivery not yet confirmed' : 'Instruction request recorded; delivery is not confirmed';
-      if (action === 'detach') return row(result?.detach) !== null ? 'Wait detached from the worker' : 'Detach request recorded; outcome not confirmed';
+      if (action === 'detach') return detachResultMessage(result?.detach, text(command, 'state'));
       return `${text(command, 'state') ? `Control request ${words(text(command, 'state'))}` : 'Control request recorded'}`;
     }
   }

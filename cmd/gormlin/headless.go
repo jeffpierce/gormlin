@@ -11,6 +11,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/homes"
 	palacestore "github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/singleinstance"
 	toolspalacebackup "github.com/jeffpierce/gormlin/internal/tools/palacebackup"
 	toolspalacebootstrap "github.com/jeffpierce/gormlin/internal/tools/palacebootstrap"
 	toolspalacecitations "github.com/jeffpierce/gormlin/internal/tools/palacecitations"
@@ -53,7 +54,7 @@ type headlessPalace struct {
 	storedFace []seam.FaceConfig
 }
 
-func runHeadless(ctx context.Context, flags cliFlags, stdout io.Writer, db *homes.Homes, usageStore *usage.Store, authority *config.Authority, startConfig func() error, conversationID string, log *slog.Logger) (err error) {
+func runHeadless(ctx context.Context, flags cliFlags, stdout io.Writer, db *homes.Homes, usageStore *usage.Store, authority *config.Authority, startConfig func() error, conversationID string, rootOwner *singleinstance.Holder, log *slog.Logger) (err error) {
 	reason := "no-window"
 	if flags.dumpTranscript {
 		reason = "dump-transcript"
@@ -65,7 +66,7 @@ func runHeadless(ctx context.Context, flags cliFlags, stdout io.Writer, db *home
 		defer func() { err = errors.Join(err, closeHostProviders(providers, log)) }()
 		mcpClients := newExternalMCPClients(ctx, authority, log)
 		defer func() { err = errors.Join(err, mcpClients.Close()) }()
-		side, closePalace, palaceErr := openHeadlessPalace(ctx, authority, log)
+		side, closePalace, palaceErr := openHeadlessPalace(ctx, authority, rootOwner, log)
 		if palaceErr != nil {
 			return palaceErr
 		}
@@ -159,7 +160,7 @@ func runHeadless(ctx context.Context, flags cliFlags, stdout io.Writer, db *home
 //
 // The face is started by runHeadless from what this call returns, through the
 // one shared startToolFace; nothing about the face is constructed here.
-func openHeadlessPalace(ctx context.Context, authority *config.Authority, log *slog.Logger) (headlessPalace, func() error, error) {
+func openHeadlessPalace(ctx context.Context, authority *config.Authority, rootOwner *singleinstance.Holder, log *slog.Logger) (headlessPalace, func() error, error) {
 	snapshot := authority.Current()
 	cfg := snapshot.Config
 	// Carried even when there is no Palace: a hook-only face still reports the
@@ -173,12 +174,12 @@ func openHeadlessPalace(ctx context.Context, authority *config.Authority, log *s
 			"stage", "palace-open", "status", "not-configured", "reason", "no-memory-database-directory")
 		return side, func() error { return nil }, nil
 	}
-	palace, err := palacestore.Open(ctx, cfg.MemoryDatabaseDirectory, cfg.MemoryDefaultDatabase, log)
+	palace, _, err := openOwnedPalace(ctx, cfg, rootOwner, log)
 	if err != nil {
 		return side, func() error { return nil }, fmt.Errorf("open private palace store: %w", err)
 	}
 	if err := palace.EnsureAgentsDatabase(ctx); err != nil {
-		return side, func() error { return nil }, err
+		return side, func() error { return nil }, errors.Join(err, palace.Close())
 	}
 	migrateRetiredRoleTools(ctx, palace, log)
 	palace.ConfigureEmbedding(palacestore.EmbeddingConfig{OllamaURL: cfg.MemoryEmbeddingOllamaURL,
@@ -216,6 +217,7 @@ func openHeadlessPalace(ctx context.Context, authority *config.Authority, log *s
 	// that did reach it reported coverage_unavailable=index_coverage_unwired.
 	side.maintenance = composePalaceMaintenance(palace, side.surfaces.recall.Authority,
 		cfg.MemoryEmbeddingModel, snapshot.Revision, configEmbeddingPin(authority), log)
+	side.maintenance.bindRecallCoverage(side.surfaces.recall, log)
 	// Similarity takes the SAME index-coverage service the audit and palace_index's
 	// `coverage` action read, so the four cohort-coverage fields cannot report
 	// different numbers for one snapshot (palace_similarity.go, "THE COVERAGE

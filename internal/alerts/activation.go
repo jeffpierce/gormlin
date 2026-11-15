@@ -32,6 +32,7 @@ const ActivationPrefix = ToastActivationScheme + "://" + ToastActivationAuthorit
 // "the notification named no generation at all", because substituting a
 // generation is forbidden.
 type Activation struct {
+	ProfileRoot       string
 	EventID           string
 	EventKind         seam.AlertEventKind
 	HoldID            string
@@ -59,8 +60,11 @@ type Activation struct {
 //
 // It carries no credential, no token, no transcript or page body, and no
 // free-form provider message: only durable event coordinates.
-func ToastLaunchArgument(event seam.AlertEvent) string {
+func ToastLaunchArgument(event seam.AlertEvent, profileRoot ...string) string {
 	identity := url.Values{}
+	if len(profileRoot) > 0 && profileRoot[0] != "" {
+		identity.Set("profile_root", profileRoot[0])
+	}
 	identity.Set("event_id", event.ID)
 	identity.Set("event_kind", string(event.EventKind))
 	if event.HoldID != "" {
@@ -125,6 +129,7 @@ func ParseActivation(raw string) (Activation, error) {
 	}
 	values := parsed.Query()
 	out := Activation{
+		ProfileRoot:  values.Get("profile_root"),
 		EventID:      values.Get("event_id"),
 		EventKind:    seam.AlertEventKind(values.Get("event_kind")),
 		HoldID:       values.Get("hold_id"),

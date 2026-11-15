@@ -36,7 +36,7 @@ type accountUpdatePlan struct {
 
 // planAccountUpdate builds the next provider graph for one action against the
 // snapshot it was given. It never mutates the snapshot it reads.
-func (a *AccountAdmin) planAccountUpdate(ctx context.Context, snapshot config.Snapshot, request seam.ProviderAccountUpdate, secret []byte, endpoint seam.SurfaceEndpoint) (accountUpdatePlan, error) {
+func (a *AccountAdmin) planAccountUpdate(ctx context.Context, snapshot config.Snapshot, request seam.ProviderAccountUpdate, secret []byte, endpoint seam.SurfaceEndpoint, observations ...*accountProbeObservation) (accountUpdatePlan, error) {
 	var plan accountUpdatePlan
 	state := snapshot.Config.Providers.DeepCopy()
 	index := -1
@@ -86,7 +86,7 @@ func (a *AccountAdmin) planAccountUpdate(ctx context.Context, snapshot config.Sn
 		}
 		plan.removed = effects
 	case seam.ProviderAccountProbe:
-		return a.planProbe(ctx, snapshot, state, request, endpoint, plan)
+		return a.planProbe(ctx, snapshot, state, request, endpoint, plan, observations...)
 	case seam.ProviderAccountReplaceKey:
 		keyPlan, err := a.planReplaceKey(ctx, snapshot, state, request, secret, endpoint)
 		keyPlan.routes = plan.routes

@@ -84,7 +84,7 @@ func (l *Launcher) open(ctx context.Context, home *managedhome.Home, admission A
 	}()
 	env := codexChildEnvironment(l.env, filepath.Dir(l.binary), home.Path())
 	startedIdentity := appserver.ProcessIdentity{}
-	conn, err := appserver.Dial(openCtx, appserver.Options{Binary: l.binary, Dir: home.Path(), Env: env, RequireProcessTree: true, ProcessTreeName: lease.JobName(), OnProcessStarted: func(id appserver.ProcessIdentity) error {
+	conn, err := appserver.Dial(openCtx, appserver.Options{Binary: l.binary, CommandBinary: l.launchBinary, CommandPrefix: append([]string(nil), l.launchPrefix...), Dir: home.Path(), Env: env, RequireProcessTree: true, ProcessTreeName: lease.JobName(), OnProcessStarted: func(id appserver.ProcessIdentity) error {
 		if err := lease.ObserveProcessIdentity(id.PID, id.CreationToken); err != nil {
 			return err
 		}

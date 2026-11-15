@@ -77,15 +77,16 @@ type UsageAttribution struct {
 // thread_cumulative is native thread lifetime usage. Last never independently
 // adds to cumulative totals. RawFacts contains numeric usage facts only.
 type UsageObservation struct {
-	Source              string           `json:"source"`
-	SourceKey           string           `json:"source_key"`
-	Scope               string           `json:"scope"`
-	Counters            UsageCounters    `json:"counters"`
-	Last                *UsageCounters   `json:"last"`
-	RawFacts            json.RawMessage  `json:"raw_facts"`
-	ProviderRequestID   string           `json:"provider_request_id"`
-	ProviderSession     *ProviderSession `json:"provider_session"`
-	ObservedServiceTier string           `json:"observed_service_tier,omitempty"`
+	Source              string                 `json:"source"`
+	SourceKey           string                 `json:"source_key"`
+	Scope               string                 `json:"scope"`
+	Counters            UsageCounters          `json:"counters"`
+	Last                *UsageCounters         `json:"last"`
+	RawFacts            json.RawMessage        `json:"raw_facts"`
+	ContextWindow       *ContextWindowEvidence `json:"context_window,omitempty"`
+	ProviderRequestID   string                 `json:"provider_request_id"`
+	ProviderSession     *ProviderSession       `json:"provider_session"`
+	ObservedServiceTier string                 `json:"observed_service_tier,omitempty"`
 	// Allowance is the subscription allowance the provider reported with this
 	// response; nil when it reported none (API-key traffic, other providers).
 	Allowance     *Allowance `json:"allowance,omitempty"`

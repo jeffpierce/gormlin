@@ -46,7 +46,7 @@ func parseSource(ctx context.Context, vendor string, body []byte, supplement *pa
 	if page.currency == "" {
 		page.currency = "USD"
 	}
-	page.identityMapping = mapPricingIdentities(ctx, vendor, page.rates, inventory)
+	page.rates, page.identityMapping = mapPricingIdentities(ctx, vendor, page.rates, inventory)
 	return page, nil
 }
 

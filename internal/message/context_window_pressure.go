@@ -30,15 +30,23 @@ func (a *Authority) resolveContextPreparation(ctx context.Context, job *dispatch
 		configured, full = req.RequestSettings.ContextWindowTokens, req.RequestSettings.FullInputWindow
 	}
 	resolved, observed := a.preparationWindow(ctx, req, configured, full)
+	// A failed/incomplete request may still have qualified window evidence.
+	// Use it for preparation even when no input count could be retained.
+	if m.WindowEvidence != nil && m.WindowTokens != nil && *m.WindowTokens > 0 {
+		resolved.Tokens, resolved.Source, resolved.Reason = *m.WindowTokens, m.WindowSource, m.WindowSourceReason
+		if m.WindowModelLimitTokens != nil {
+			resolved.ModelLimit = *m.WindowModelLimitTokens
+		}
+	}
 	if m.HasUsage() && m.WindowTokens != nil && *m.WindowTokens > 0 {
 		return m, contextbudget.LimitWindow(*m.WindowTokens, configured), observed
 	}
 	if !m.HasUsage() && !freshConversation(req.History, m) {
 		tools, _ := job.deliveredToolTokens(contextbudget.LimitWindow(resolved.Tokens, configured))
 		estimate := contextplan.Estimate(projected) + tools
-		local := seam.ContextWindowMeasurement{Status: "estimated", Reason: m.Reason,
-			MeasurementSource: seam.ContextMeasurementLocalEstimate, ConversationID: m.ConversationID,
-			InputTokens: &estimate, ModelID: req.Binding.VendorModelID}
+		local := m
+		local.Status, local.MeasurementSource = seam.ContextStatusEstimated, seam.ContextMeasurementLocalEstimate
+		local.InputTokens, local.ModelID, local.AttemptID, local.ObservedAt = &estimate, req.Binding.VendorModelID, "", nil
 		resolved.Apply(&local)
 		m = contextbudget.ApplyContextBudget(local, requestContextBudget(job, req))
 	}

@@ -125,16 +125,20 @@ type PalaceMaintenanceCohort struct {
 // write-fork conditions. Collapse is ok, fork or cycle; a fork or cycle is a
 // graph-authoring problem reported here, never a retrieval failure.
 type PalaceMaintenanceAuthorityFindings struct {
-	Claims         int                       `json:"claims"`
-	Excluded       int                       `json:"excluded"`
-	Collapse       string                    `json:"collapse"`
-	CollapseCause  string                    `json:"collapse_cause,omitempty"`
-	ForkHeadTotal  int                       `json:"fork_head_total"`
-	ForkHeads      []PalaceAuthorityReceipt  `json:"fork_heads"`
-	ConflictTotal  int                       `json:"conflict_total"`
-	Conflicts      []PalaceAuthorityConflict `json:"conflicts"`
-	WriteForkTotal int                       `json:"write_fork_total"`
-	WriteForks     []PalaceAuthorityReceipt  `json:"write_forks"`
+	Claims        int                      `json:"claims"`
+	Excluded      int                      `json:"excluded"`
+	Collapse      string                   `json:"collapse"`
+	CollapseCause string                   `json:"collapse_cause,omitempty"`
+	ForkHeadTotal int                      `json:"fork_head_total"`
+	ForkHeads     []PalaceAuthorityReceipt `json:"fork_heads"`
+	// Complete is explicit so older saved replies without it remain unknown.
+	ForkHeadsComplete         bool                      `json:"fork_heads_complete"`
+	ForkHeadCycles            int                       `json:"fork_head_cycles,omitempty"`
+	ForkHeadSkippedSourceRows int                       `json:"fork_head_skipped_source_rows,omitempty"`
+	ConflictTotal             int                       `json:"conflict_total"`
+	Conflicts                 []PalaceAuthorityConflict `json:"conflicts"`
+	WriteForkTotal            int                       `json:"write_fork_total"`
+	WriteForks                []PalaceAuthorityReceipt  `json:"write_forks"`
 }
 
 // PalaceMaintenanceAudit is the audit reply for one named Generation. An EMPTY

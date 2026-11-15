@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -14,9 +15,17 @@ import (
 // accepted invocation for the bridge's existing exact-operation cancellation.
 func (s *Store) StopChildForOperator(ctx context.Context, principal, originID seam.OpaqueID) (seam.WorkerRosterStopReply, error) {
 	var out seam.WorkerRosterStopReply
-	if !boundedIdentity(string(originID), 512) {
-		return out, admissionProtocol("worker_roster_stop_shape", "An exact child origin is required.")
+	if !boundedIdentity(string(principal), 512) || !boundedIdentity(string(originID), 512) {
+		return out, admissionProtocol("worker_roster_stop_shape", "An exact operator principal and child origin are required.")
 	}
+	if s == nil || s.homes == nil || s.homes.Jobs == nil {
+		return out, producerUnavailable("worker_roster_jobs_unavailable")
+	}
+	finish, err := s.homes.Jobs.BeginOwnerOperation(ctx, string(originID))
+	if err != nil {
+		return out, err
+	}
+	defer finish()
 	rec, found, err := s.childOrigin(originID)
 	if err != nil {
 		return out, err
@@ -25,7 +34,27 @@ func (s *Store) StopChildForOperator(ctx context.Context, principal, originID se
 		return out, conversationMissing("worker_roster_origin_missing")
 	}
 	identity, revision := rec.Admission.Producer, rec.Admission.ProducerRevision
-	producer, _, _, err := s.OpenMessageWorkProducer(ctx, ctx, identity.ResourceID)
+	if identity.PrincipalID == "" {
+		return out, admissionProtocol("worker_roster_principal_unknown", "This retained worker has no saved principal. Inspect its assignment before stopping it.")
+	}
+	if identity.PrincipalID != principal {
+		return out, conversationMissing("worker_roster_origin_missing")
+	}
+	if !validWorkerRosterAdmission(rec.Admission) || rec.Admission.WorkOriginID != originID {
+		return out, admissionProtocol("worker_roster_producer_identity", "This worker's saved producer identity is incomplete or inconsistent.")
+	}
+	job, archived, err := s.homes.Jobs.ReadRetained(string(originID))
+	if err != nil {
+		return out, fmt.Errorf("read retained worker assignment: %w", err)
+	}
+	if archived {
+		return out, admissionConflict("worker_roster_child_archived", "This worker assignment is archived. Unarchive it before requesting Stop.")
+	}
+	var retained childOriginRecord
+	if job.Kind != childJobKind || json.Unmarshal(job.Body, &retained) != nil || !reflect.DeepEqual(retained.Admission, rec.Admission) {
+		return out, admissionProtocol("worker_roster_retained_identity", "This worker's retained assignment differs from its loaded identity. Refresh and inspect it before stopping.")
+	}
+	producer, err := s.openWorkerRosterProducer(ctx, identity)
 	if err != nil {
 		return out, err
 	}

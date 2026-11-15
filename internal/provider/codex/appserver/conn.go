@@ -27,8 +27,11 @@ const (
 // callers own credential filtering and may leave it nil to inherit the parent.
 type Options struct {
 	Binary string
-	Dir    string
-	Env    []string
+	// Command fields preserve a captured interpreter+script launch without changing payload identity.
+	CommandBinary string
+	CommandPrefix []string
+	Dir           string
+	Env           []string
 
 	// RequireProcessTree opts into managed containment; false preserves legacy behavior.
 	RequireProcessTree bool
@@ -93,6 +96,11 @@ func Dial(ctx context.Context, opts Options) (*Conn, error) {
 	if opts.Binary == "" {
 		return nil, errors.New("appserver: no codex binary path was given")
 	}
+	var launchErr error
+	opts, launchErr = resolveLaunchOptions(opts)
+	if launchErr != nil {
+		return nil, launchErr
+	}
 	if opts.ClientName == "" {
 		opts.ClientName = "gormlin"
 	}
@@ -106,7 +114,7 @@ func Dial(ctx context.Context, opts Options) (*Conn, error) {
 		return nil, err
 	}
 	procCtx, procCancel := context.WithCancel(context.Background())
-	cmd := procspawn.CommandContext(procCtx, opts.Binary, "app-server")
+	cmd := procspawn.CommandContext(procCtx, opts.CommandBinary, launchArgs(opts)...)
 	cmd.Dir = opts.Dir
 	cmd.Env = append([]string(nil), opts.Env...)
 	prepareChildProcess(cmd)
@@ -199,7 +207,7 @@ func (c *Conn) Do(ctx context.Context, method string, params, out any) error {
 	c.pmu.Lock()
 	if len(c.pending) >= c.maxPending {
 		c.pmu.Unlock()
-		return errors.New("appserver: request admission capacity unavailable")
+		return errRequestCapacity
 	}
 	c.pending[id] = ch
 	c.pmu.Unlock()
@@ -228,6 +236,9 @@ func (c *Conn) Do(ctx context.Context, method string, params, out any) error {
 }
 
 func (c *Conn) decodeReply(method string, env envelope, out any) error {
+	if !env.validReply() {
+		return errReplyShape
+	}
 	if env.Error != nil {
 		return *env.Error
 	}

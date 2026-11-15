@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"github.com/jeffpierce/gormlin/internal/settingsfile"
 	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
@@ -26,6 +27,23 @@ func (a *Authority) ValidateCredentialMutation(ctx context.Context, request seam
 	if err != nil {
 		return err
 	}
+	return validateCredentialSnapshot(snapshot, request)
+}
+
+// ValidatePreparedCredentialMutation checks the exact candidate before its joined
+// publication. ApplyPreparedProviderCommand still enforces the live revision CAS.
+func (a *Authority) ValidatePreparedCredentialMutation(p *PreparedProviderCommand, request seam.CredentialConfigValidationRequest) error {
+	if p == nil || p.authority != a || p.candidate == nil {
+		return credentialConfigMismatch("credential_candidate_owner")
+	}
+	snapshot := p.Snapshot()
+	if request.ConfigRevision.String() != strconv.FormatUint(snapshot.Revision, 10) {
+		return credentialConfigMismatch("credential_config_revision")
+	}
+	return validateCredentialSnapshot(snapshot, request)
+}
+
+func validateCredentialSnapshot(snapshot Snapshot, request seam.CredentialConfigValidationRequest) error {
 	if snapshot.Config.Providers == nil {
 		return credentialConfigMismatch("normalized_provider_state_required")
 	}
@@ -120,4 +138,10 @@ func validateCredentialGrants(desired providerconfig.Desired, ref providerconfig
 
 func credentialConfigMismatch(cause string) error {
 	return configError(seam.CodeConfigInvalid, cause, "The credential mutation does not match the exact saved provider configuration.")
+}
+
+// AcceptsMaterialOwner verifies the joined section belongs to this exact opened
+// profile without exposing its settings writer or accepting another profile.
+func (a *Authority) AcceptsMaterialOwner(owner interface{ OwnsSettings(*settingsfile.File) bool }) bool {
+	return a != nil && a.homes != nil && owner != nil && owner.OwnsSettings(a.homes.Settings)
 }

@@ -234,7 +234,7 @@ func (p *managedRecoveryProvider) Inspect(ctx context.Context, attempt seam.Save
 	defer cancel()
 	transport, err := p.open(ctx, managedhome.PurposeInspect)
 	if err != nil {
-		out.Reason = "managed_inspection_open_failed"
+		out.Reason = managedRecoveryOpenReason(err, "managed_inspection_open_failed")
 		return out
 	}
 	defer func() { cleanupObservation(&out, transport.Close()) }()

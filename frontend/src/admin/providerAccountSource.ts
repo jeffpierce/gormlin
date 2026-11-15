@@ -1,3 +1,4 @@
+import { claudeSessionOwnership } from './claudeSessionWords';
 /**
  * Pure projection of one account's credential source for Admin: where its
  * credential comes from (never the credential), which key it can take, and
@@ -49,7 +50,7 @@ export function accountSource(view: ProviderTopology | null, row: ProviderAccoun
     case 'sign_in_file':
       return codex
         ? { ...base, summary: codexSummary(credential), detail: `Uses the ChatGPT login Codex keeps in ${credential.sign_in_location ?? '(location not recorded)'}. ${codexLoginLine(credential)}Sign in replaces it.` }
-        : { ...base, summary: 'Claude sign-in', detail: `Uses the Claude Code sign-in in ${credential.sign_in_location ?? '(location not recorded)'}.` };
+        : { ...base, summary: 'Claude sign-in', detail: `Observes the Claude Code sign-in in ${credential.sign_in_location ?? '(location not recorded)'}. ${claudeSessionOwnership}` };
     case 'local_endpoint':
       return { ...base, detail: 'Uses a local server; no credential.' };
     default:
@@ -92,8 +93,9 @@ export function accountReceiptLines(reply: ProviderAccountUpdateReply): readonly
       case 'conversation_default_cleared': lines.push('This account held the default model, so the default is now cleared. Choose a new model in the chat panel.'); break;
       case 'fallback_steps_removed': lines.push('Fallback steps that used this account\'s models were removed.'); break;
       case 'source_converted_to_pasted_key': lines.push('This account now uses the pasted key instead of the one it read before.'); break;
+      case 'stored_key_unlinked': lines.push('This profile no longer references the key. Protected copies are retained because other profiles or backups may still use them.'); break;
       case 'stored_key_erased': lines.push('The key Gormlin stored for this account was erased.'); break;
-      case 'stored_key_not_erased': lines.push('The key Gormlin stored for this account could not be erased; the host log names it. Nothing uses it any more.'); break;
+      case 'stored_key_not_erased': lines.push('The saved key reference could not be removed from this profile; the host log names it. Protected copies may also remain in other profiles or backups.'); break;
       case 'codex_sign_in_erased': lines.push(`The ChatGPT sign-in Gormlin kept for this account was erased${reply.sign_in_location ? ` (${reply.sign_in_location})` : ''}.`); break;
       case 'codex_sign_in_not_erased': lines.push(`The ChatGPT sign-in Gormlin kept for this account could not be erased and is still in ${reply.sign_in_location ?? 'its sign-in folder'}. Delete that folder to remove the login.`); break;
       case 'codex_cli_sign_in_kept': lines.push(`This account used the Codex CLI's own sign-in${reply.sign_in_location ? ` in ${reply.sign_in_location}` : ''}. Codex itself still uses it, so Gormlin left it in place.`); break;

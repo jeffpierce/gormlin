@@ -20,7 +20,7 @@ package defaultbrowser
 int gormlin_db_bundled(void);
 int gormlin_db_declares_http(void);
 const char* gormlin_db_own_bundle_id(void);
-char* gormlin_db_default_handler(void);
+char* gormlin_db_default_handler(const char* scheme);
 int gormlin_db_set_default(void);
 void gormlin_db_install_handlers(void);
 */
@@ -29,6 +29,7 @@ import "C"
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"unsafe"
 
@@ -62,15 +63,26 @@ func Read(ctx context.Context) State {
 		return state
 	}
 	state.Registered = C.gormlin_db_bundled() != 0 && C.gormlin_db_declares_http() != 0
-	handler := C.gormlin_db_default_handler()
+	http, https := nativeHandler("http"), nativeHandler("https")
+	state.Handler = https
+	if http == "" || https == "" {
+		state.Cause = "no_default_browser_reported: HTTP and HTTPS must both be observed"
+	} else if http != https {
+		state.Cause = fmt.Sprintf("split_browser_associations: HTTP uses %q; HTTPS uses %q. Make Gormlin default to repair both.", http, https)
+	}
+	state.IsDefault = state.Registered && http == C.GoString(C.gormlin_db_own_bundle_id()) && https == http
+	return state
+}
+
+func nativeHandler(scheme string) string {
+	value := C.CString(scheme)
+	defer C.free(unsafe.Pointer(value))
+	handler := C.gormlin_db_default_handler(value)
 	if handler == nil {
-		state.Cause = "no_default_browser_reported"
-		return state
+		return ""
 	}
 	defer C.free(unsafe.Pointer(handler))
-	state.Handler = C.GoString(handler)
-	state.IsDefault = state.Registered && state.Handler == C.GoString(C.gormlin_db_own_bundle_id())
-	return state
+	return C.GoString(handler)
 }
 
 // MakeDefault asks macOS to make this bundle the handler for http, https and

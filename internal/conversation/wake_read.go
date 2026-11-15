@@ -45,11 +45,17 @@ func (s *Store) ReadWakeAdmission(ctx context.Context, producer *WorkProducer, o
 
 // ReadPendingWakes returns one ordered snapshot for the exact standing-agent
 // and conversation pair. It is a trusted host read and intentionally spans
-// all producer identities that target the pair.
-func (s *Store) ReadPendingWakes(ctx context.Context, standingAgentID, conversationID seam.OpaqueID, afterSequence int64, limit int) (out seam.PendingWakePage, err error) {
+// all producer identities that target the pair. Pass the returned CursorVersion
+// with a positive ThroughSequence. Unversioned old cursors cannot be safely
+// interpreted after restart; start again at zero to obtain a versioned cursor.
+func (s *Store) ReadPendingWakes(ctx context.Context, standingAgentID, conversationID seam.OpaqueID, afterSequence int64, limit int, cursorVersion ...string) (out seam.PendingWakePage, err error) {
 	if !boundedIdentity(string(standingAgentID), 512) || !boundedIdentity(string(conversationID), 512) || afterSequence < 0 {
 		return out, admissionProtocol("pending_wake_bounds", "The pending wake target or sequence is invalid.")
 	}
+	if len(cursorVersion) > 1 || (len(cursorVersion) == 1 && cursorVersion[0] != seam.WakeVisibilityCursorVersion) || (afterSequence > 0 && len(cursorVersion) == 0) {
+		return out, admissionProtocol("wake_cursor_refresh_required", "This wake cursor has no supported visibility version. Refresh from the first page.")
+	}
+	out.CursorVersion = seam.WakeVisibilityCursorVersion
 	if limit == 0 {
 		limit = defaultPendingWakeLimit
 	}
@@ -67,18 +73,30 @@ func (s *Store) ReadPendingWakes(ctx context.Context, standingAgentID, conversat
 	out.ThroughSequence = afterSequence
 	f := s.flight()
 	f.mu.Lock()
+	if f.wakeVisibilityPending[conversationID] != 0 {
+		f.mu.Unlock()
+		return out, admissionConflict("wake_visibility_pending", "Pending wake publication is in progress. Retry the wake page.")
+	}
+	if err := f.checkInboxRehome(conversationID); err != nil {
+		f.mu.Unlock()
+		return out, err
+	}
+	if err := f.checkInboxClaimRecovery(conversationID); err != nil {
+		f.mu.Unlock()
+		return out, err
+	}
 	var candidates []seam.PendingWake
 	for id, w := range f.wakes {
 		r := f.inbox[id]
 		a := w.admission
-		if r == nil || r.item.State != "pending" || r.item.ConversationID != conversationID || a.Destination.StandingAgentID != standingAgentID || a.WakeSequence <= afterSequence {
+		if r == nil || r.item.State != "pending" || r.item.ConversationID != conversationID || a.Destination.StandingAgentID != standingAgentID || w.queueSequence <= afterSequence {
 			continue
 		}
-		candidates = append(candidates, seam.PendingWake{Admission: a, State: r.item.State, Input: w.command.Input})
+		candidates = append(candidates, seam.PendingWake{Admission: a, QueueSequence: w.queueSequence, State: r.item.State, Input: w.command.Input})
 	}
 	f.mu.Unlock()
 	sort.Slice(candidates, func(i, j int) bool {
-		return candidates[i].Admission.WakeSequence < candidates[j].Admission.WakeSequence
+		return candidates[i].QueueSequence < candidates[j].QueueSequence
 	})
 	out.Wakes = make([]seam.PendingWake, 0, limit)
 	for _, candidate := range candidates {
@@ -87,7 +105,7 @@ func (s *Store) ReadPendingWakes(ctx context.Context, standingAgentID, conversat
 			break
 		}
 		out.Wakes = append(out.Wakes, candidate)
-		out.ThroughSequence = candidate.Admission.WakeSequence
+		out.ThroughSequence = candidate.QueueSequence
 		encoded, marshalErr := json.Marshal(out)
 		if marshalErr != nil {
 			return out, marshalErr
@@ -97,7 +115,7 @@ func (s *Store) ReadPendingWakes(ctx context.Context, standingAgentID, conversat
 			if len(out.Wakes) == 0 {
 				return out, admissionProtocol("pending_wake_bytes", "A pending wake is too large for the bounded read page.")
 			}
-			out.ThroughSequence = out.Wakes[len(out.Wakes)-1].Admission.WakeSequence
+			out.ThroughSequence = out.Wakes[len(out.Wakes)-1].QueueSequence
 			out.HasMore = true
 			break
 		}

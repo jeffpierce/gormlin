@@ -60,10 +60,12 @@ const (
 // values every later stage reads. Vector and Cohort are filled by stage 0's
 // embedding capture in recall.go, not here.
 type recallNormalized struct {
-	Query  string
-	Limit  int
-	Filter RecallPoolFilter
-	Opts   seam.RecallOptions
+	Query         string
+	Limit         int
+	Filter        RecallPoolFilter
+	Opts          seam.RecallOptions
+	Intent        AuthorityIntent
+	IntentWarning string
 }
 
 // recallNormalize is stage 0, admission. It validates the request and
@@ -108,6 +110,16 @@ func recallNormalize(opts seam.RecallOptions) (recallNormalized, error) {
 		return out, projectionRefused("The recall archive filter is not one of active, archived or all.", "recall_archive_invalid")
 	}
 	out.Filter = RecallPoolFilter{Archive: string(archive)}
+	out.Intent = AuthorityIntent(opts.AuthorityIntent)
+	if out.Intent == "" {
+		out.Intent = DefaultAuthorityIntent
+	} else if out.Intent.Validate() != nil {
+		out.Intent = DefaultAuthorityIntent
+		out.IntentWarning = "Unrecognized authority intent; current recall was used."
+		if opts.GraphExpand {
+			out.IntentWarning = "Unrecognized authority intent; current recall was used and graph expansion was skipped."
+		}
+	}
 
 	if opts.GraphTopN < 0 {
 		return out, projectionRefused("The recall graph seed count cannot be negative.", "recall_graph_top_n_invalid")

@@ -138,6 +138,7 @@ func (k EventKind) String() string {
 // Exactly one of the payload fields is populated, per Kind; the others are
 // the zero value.
 type Event struct {
+	Key               BrowserKey // Exact native incarnation, captured before close removes projections.
 	Handle            Handle
 	Kind              EventKind
 	Title             string
@@ -261,6 +262,10 @@ func goCefEvent(handle C.int, kind C.int, str *C.ushort, length C.int, aux C.int
 		return
 	}
 	ev := decodeEvent(Handle(handle), int(kind), decodeUTF16(str, length), int64(aux))
+	capturePopupIdentity(&ev)
+	if ev.Kind == EventCreated || ev.Kind == EventBeforeClose {
+		ev.Key, _ = h.BrowserKey(ev.Handle)
+	}
 	h.dispatchEvent(ev)
 }
 

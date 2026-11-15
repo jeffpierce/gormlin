@@ -1,5 +1,5 @@
 import { CodedMessage } from '../shell/CodedMessage';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ConfigView, StandingAgentDefinition } from '../bridge/configClient';
 import type { PalaceMemory } from '../bridge/generated/palace.gen';
@@ -14,6 +14,7 @@ import { listAgentEntries } from './agentEntryList';
 import { StandingAgentRuntime } from './StandingAgentRuntime';
 import { UnreadableAgentRow } from './UnreadableAgentRow';
 import type { PalaceMemorySummary } from '../bridge/generated/palace.gen';
+import { StandingAgentPermission } from './StandingAgentPermission';
 import './standingAgents.css';
 
 interface EntryDraft { readonly memory: PalaceMemory | null; readonly number: string; readonly text: string }
@@ -48,6 +49,10 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
   const [retired, setRetired] = useState<readonly RetiredAgent[]>([]);
   const [busy, setBusy] = useState(false);
   const [touched, setTouched] = useState(false);
+  const selectionGeneration = useRef(0);
+  const layerGeneration = useRef<Record<AgentLayer, number>>({ soul: 0, role: 0, agent_instructions: 0 });
+  const [pendingLayers, setPendingLayers] = useState<readonly AgentLayer[]>([]);
+  const [unresolvedLayers, setUnresolvedLayers] = useState<readonly AgentLayer[]>([]);
   useEffect(() => { onUnsavedChange?.(touched); return () => onUnsavedChange?.(false); }, [touched, onUnsavedChange]);
   const [error, setError] = useState<string | null>(null); const [status, setStatus] = useState<string | null>(null);
   const selected = useMemo(() => config?.standing_agents.find((agent) => agent.standing_agent_id === selectedId), [config, selectedId]);
@@ -57,30 +62,39 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
     const memory = await client.palaceMemoryGet({ database: AGENTS_DATABASE, memory_id: entry });
     return { memory, number: String(entry), text: memory.content };
   }, [client]);
-  const choose = useCallback(async (agent: StandingAgentDefinition | undefined) => {
-    setIsNew(false); setSelectedId(agent?.standing_agent_id ?? ''); setError(null); setFieldProblem(null); setTouched(false);
-    if (!agent) { setAgentDef(null); setEntries(blankEntries()); setRuntime(BLANK_RUNTIME); return; }
-    setName(agent.display_name); setEnabled(agent.enabled); setStanding(agent.standing ?? false);
+  const choose = useCallback(async (agent: StandingAgentDefinition | undefined): Promise<boolean> => {
+    const generation = ++selectionGeneration.current;
+    setError(null); setStatus(null); setPendingLayers([]);
+    if (!agent) { setBusy(false); setPendingLayers([]); setUnresolvedLayers([]); setIsNew(false); setSelectedId(''); setIdDraft(''); setAgentDef(null); setName(''); setEnabled(true); setStanding(false); setEntries(blankEntries()); setRuntime(BLANK_RUNTIME); setFieldProblem(null); setTouched(false); return true; }
     setBusy(true);
     try {
       const def = await client.palaceMemoryGet({ database: AGENTS_DATABASE, memory_id: agent.agent_def_entry });
       const [soul, role, agentInstructions] = await Promise.all(AGENT_LAYERS.map((layer) => readEntry(entryOf(agent, layer.key))));
+      if (generation !== selectionGeneration.current) return false;
+      setIsNew(false); setSelectedId(agent.standing_agent_id); setName(agent.display_name); setEnabled(agent.enabled); setStanding(agent.standing ?? false);
       setAgentDef(def); setRuntime(readAgentRuntime(def.content)); setEntries({ soul: soul!, role: role!, agent_instructions: agentInstructions! });
-      setStatus(`Editing ${agent.display_name}.`);
-    } catch (reason) { setError(`Could not read this agent's entries: ${message(reason)}`); }
-    finally { setBusy(false); }
+      setPendingLayers([]); setUnresolvedLayers([]); setFieldProblem(null); setTouched(false);
+      setStatus(`Editing ${agent.display_name}.`); return true;
+    } catch (reason) { if (generation === selectionGeneration.current) setError(`Could not read ${agent.display_name}; the previous loaded agent and its draft remain selected. ${message(reason)}`); return false; }
+    finally { if (generation === selectionGeneration.current) setBusy(false); }
   }, [client, readEntry]);
-  const load = useCallback(async (preferredId?: string) => {
-    setBusy(true); setError(null);
+  const load = useCallback(async (preferredId?: string): Promise<boolean> => {
+    const generation = ++selectionGeneration.current;
+    setBusy(true); setPendingLayers([]); setError(null);
     try {
-      const next = await client.readConfig(); setConfig(next);
-      setChoices(await listAgentEntries(client));
-      setRetired(await client.agentRetired());
+      const next = await client.readConfig();
+      const nextChoices = await listAgentEntries(client);
+      const nextRetired = await client.agentRetired();
+      if (generation !== selectionGeneration.current) return false;
       const id = preferredId ?? selectedId;
-      await choose(next.standing_agents.find((a) => a.standing_agent_id === id)
-        ?? next.standing_agents.find((a) => a.standing_agent_id === PRIME_ID) ?? next.standing_agents[0]);
-    } catch (reason) { setError(message(reason)); }
-    finally { setBusy(false); }
+      const agent = next.standing_agents.find((a) => a.standing_agent_id === id)
+        ?? next.standing_agents.find((a) => a.standing_agent_id === PRIME_ID) ?? next.standing_agents[0];
+      const chosen = await choose(agent);
+      if (!chosen || selectionGeneration.current !== generation + 1) return false;
+      setConfig(next); setChoices(nextChoices); setRetired(nextRetired);
+      return true;
+    } catch (reason) { if (generation === selectionGeneration.current) setError(message(reason)); return false; }
+    finally { if (generation === selectionGeneration.current) setBusy(false); }
   }, [client, choose, selectedId]);
   useEffect(() => { void load(); }, [client]);
 
@@ -90,15 +104,28 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
   };
   const setEntry = (layer: AgentLayer, patch: Partial<EntryDraft>) => { setTouched(true); setEntries((current) => ({ ...current, [layer]: { ...current[layer], ...patch } })); setStatus(null); };
   const pointAt = async (layer: AgentLayer, raw: string) => {
+    const generation = selectionGeneration.current;
+    const layerToken = ++layerGeneration.current[layer];
+    const owner = `${isNew ? idDraft : selectedId}:${agentDef?.id ?? 'new'}`;
+    const priorText = entries[layer].text;
     setEntry(layer, { number: raw });
     const entry = Number(raw);
-    if (!raw.trim() || !Number.isSafeInteger(entry) || entry < 1) { setEntry(layer, { number: raw, memory: null, text: '' }); return; }
-    try { setEntry(layer, await readEntry(entry)); } catch (reason) { setError(`Could not read that saved text: ${message(reason)}`); }
+    if (!raw.trim() || !Number.isSafeInteger(entry) || entry < 1) { setPendingLayers((current) => current.filter((item) => item !== layer)); setUnresolvedLayers((current) => current.filter((item) => item !== layer)); setEntry(layer, { number: raw, memory: null, text: '' }); return; }
+    setUnresolvedLayers((current) => current.includes(layer) ? current : [...current, layer]);
+    setPendingLayers((current) => current.includes(layer) ? current : [...current, layer]);
+    try {
+      const loaded = await readEntry(entry);
+      if (generation !== selectionGeneration.current || layerToken !== layerGeneration.current[layer] || owner !== `${isNew ? idDraft : selectedId}:${agentDef?.id ?? 'new'}`) return;
+      setEntries((current) => ({ ...current, [layer]: { ...loaded, text: current[layer].text !== priorText ? current[layer].text : loaded.text } }));
+      setUnresolvedLayers((current) => current.filter((item) => item !== layer));
+    } catch (reason) { if (generation === selectionGeneration.current && layerToken === layerGeneration.current[layer] && owner === `${isNew ? idDraft : selectedId}:${agentDef?.id ?? 'new'}`) setError(`Could not read that saved text: ${message(reason)}`); }
+    finally { if (generation === selectionGeneration.current && layerToken === layerGeneration.current[layer]) setPendingLayers((current) => current.filter((item) => item !== layer)); }
   };
-  const newAgent = () => { setIsNew(true); setSelectedId(''); setIdDraft(''); setAgentDef(null); setName(''); setEnabled(true); setStanding(false); setEntries(blankEntries()); setRuntime(BLANK_RUNTIME); setFieldProblem(null); setTouched(false); setError(null); setStatus('New agent: give it an id, a name and its soul, role and instructions.'); };
+  const newAgent = () => { ++selectionGeneration.current; setPendingLayers([]); setUnresolvedLayers([]); setBusy(false); setIsNew(true); setSelectedId(''); setIdDraft(''); setAgentDef(null); setName(''); setEnabled(true); setStanding(false); setEntries(blankEntries()); setRuntime(BLANK_RUNTIME); setFieldProblem(null); setTouched(false); setError(null); setStatus('New agent: give it an id, a name and its soul, role and instructions.'); };
 
   const save = async () => {
     const agentId = isNew ? idDraft.trim() : selectedId;
+    if (busy || pendingLayers.length || unresolvedLayers.length || (!isNew && (!selected || selected.standing_agent_id !== selectedId || agentDef?.subject !== selectedId))) { setError(pendingLayers.length ? 'Wait for the selected saved text to finish loading before saving.' : unresolvedLayers.length ? 'A saved text selection has not loaded successfully. Choose a readable entry or New text before saving.' : 'Load the selected agent successfully before saving.'); return; }
     if (!agentId || /\s/.test(agentId) || !name.trim()) { setError('An agent needs an id without spaces and a name.'); return; }
     // A second agent_def for an id makes that agent unavailable (the host refuses it); checking
     // here also keeps this save from writing soul, role and instructions entries first.
@@ -136,8 +163,8 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
         await client.palaceMemoryMutate({ command_id: commandId('agent-def'), database: AGENTS_DATABASE, action: 'save', expected_updated_at: agentDef?.updated_at ?? '',
           memory: agentDef ? { ...agentDef, content } : { id: 0, created_at: '', updated_at: '', memory_type: 'agent_def', subject: agentId, content, foundational: false, archived: false } });
       }
-      await load(agentId);
-      setStatus(`Saved ${name.trim()}. Its next turn reads these settings.`);
+      const refreshed = await load(agentId);
+      setStatus(refreshed ? `Saved ${name.trim()}. Its next turn reads these settings.` : `Save command completed for ${name.trim()}, but the current roster could not be read back. Reload before further edits.`);
     } catch (reason) { setError(`Not saved: ${message(reason)}`); setStatus(null); }
     finally { setBusy(false); }
   };
@@ -148,18 +175,28 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
     setBusy(true); setError(null); setStatus(`Retiring ${selected.display_name}…`);
     try {
       const receipt = await client.agentRetire(retiringId);
-      await load(PRIME_ID);
-      setStatus(`Retired ${receipt.display_name}. Restore it from the Retired list.`);
-    } catch (reason) { setError(`Not retired: ${message(reason)}`); setStatus(null); }
+      const refreshed = await load(PRIME_ID);
+      setStatus(refreshed ? `Retired ${receipt.display_name}. Restore it from the Retired list.` : `Retirement completed for ${receipt.display_name}, but roster readback failed. Reload before retrying.`);
+    } catch (reason) {
+      const uncertain = typeof reason === 'object' && reason !== null && 'code' in reason && (reason as { code: string }).code === 'ERR-COMMIT-CONFLICT';
+      if (uncertain) { await load(); setError(`Retirement outcome is uncertain. The current roster was refreshed where possible. ${message(reason)}`); }
+      else setError(`Retirement was refused or did not complete: ${message(reason)}`);
+      setStatus(null);
+    }
     finally { setBusy(false); }
   };
   const restore = async (agentId: string, displayName: string) => {
     setBusy(true); setError(null); setStatus(`Restoring ${displayName}…`);
     try {
       const receipt = await client.agentRestore(agentId);
-      await load(agentId);
-      setStatus(`Restored ${receipt.display_name}.`);
-    } catch (reason) { setError(`Not restored: ${message(reason)}`); setStatus(null); }
+      const refreshed = await load(agentId);
+      setStatus(refreshed ? `Restored ${receipt.display_name}.` : `Restore completed for ${receipt.display_name}, but roster readback failed. Reload before retrying.`);
+    } catch (reason) {
+      const uncertain = typeof reason === 'object' && reason !== null && 'code' in reason && (reason as { code: string }).code === 'ERR-COMMIT-CONFLICT';
+      if (uncertain) { await load(); setError(`Restore outcome is uncertain. The current roster was refreshed where possible. ${message(reason)}`); }
+      else setError(`Restore was refused or did not complete: ${message(reason)}`);
+      setStatus(null);
+    }
     finally { setBusy(false); }
   };
   const deleted = async (agentId: string) => {
@@ -214,12 +251,13 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
         {/* Another agent's definition remounts the overrides, so they start open only when that agent has some. */}
         <StandingAgentRuntime key={agentDef ? `def-${agentDef.id}` : 'new'} draft={runtime} disabled={busy} problem={fieldProblem} onChange={editRuntime} />
         <div className="standingAgents__actions">
-          <button type="submit" disabled={busy}>Save</button>
+          <button type="submit" disabled={busy || pendingLayers.length > 0 || unresolvedLayers.length > 0}>{pendingLayers.length ? 'Loading selected text.' : unresolvedLayers.length ? 'Resolve text selection to save.' : 'Save'}</button>
           <button type="button" onClick={() => void load(selectedId)} disabled={busy}>Reload agents</button>
           <button type="button" onClick={() => void startConversation()} disabled={!canStart}>New conversation</button>
           {selected && !isNew && <button type="button" onClick={() => void retire()} disabled={busy || selected.standing_agent_id === PRIME_ID} title={selected.standing_agent_id === PRIME_ID ? 'The primary agent cannot be retired.' : undefined}>Retire agent</button>}
         </div>
-      </form>{selected && <HeartbeatPanel key={selected.standing_agent_id} client={client} agentID={selected.standing_agent_id} topology={topology} />}</div>
+      </form>{selected && <StandingAgentPermission key={selected.standing_agent_id} client={client} config={config} agentID={selected.standing_agent_id} onRefresh={setConfig} disabled={busy} />}
+        {selected && <HeartbeatPanel key={selected.standing_agent_id} client={client} agentID={selected.standing_agent_id} topology={topology} />}</div>
     </div>}
   </section>;
 }

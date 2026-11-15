@@ -181,6 +181,7 @@ export interface HostLoggingDiagnostics {
   readonly retention_keeping_seconds: number;
   readonly retention_error?: string;
   readonly runtime_error?: string;
+  readonly evidence_loss?: string;
   readonly consumer_error?: string;
   readonly configuration_revision: number;
 }

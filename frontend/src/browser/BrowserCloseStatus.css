@@ -1,0 +1,13 @@
+.browser-close-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  color: var(--color-text-primary);
+  background: var(--color-surface-sunken);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.browser-close-status button { min-height: 2.75rem; padding: 0.4rem 0.75rem; }
+.browser-close-status button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }

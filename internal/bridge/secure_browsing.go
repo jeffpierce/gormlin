@@ -58,7 +58,10 @@ func (r *Router) routeSecureBrowsing(env Envelope, deps Deps, log *slog.Logger) 
 	if write {
 		lane = seam.LaneCommand
 	}
-	accepted, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	if request.Action == sso.ActionCancelSignIn {
+		lane = seam.LaneCancel
+	}
+	accepted, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		var err error
 		switch request.Action {
 		case sso.ActionSave:

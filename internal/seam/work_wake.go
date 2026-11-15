@@ -5,6 +5,9 @@ import "time"
 const WakeAdmissionSchema = "gormlin.work.wake-admission.v1"
 const WorkQueuedSchema = "gormlin.conversation.work-queued.v1"
 
+// WakeVisibilityCursorVersion identifies durable queue-visibility cursors.
+const WakeVisibilityCursorVersion = "gormlin.wake-visibility.v1"
+
 // WakeCreateCommand admits input to an existing conversation inbox.
 // Observed head, route and configuration are provenance, not delivery gates.
 // The opaque producer capability and host attachment remain out of page JSON.
@@ -64,13 +67,17 @@ type WorkQueuedEvent struct {
 
 type PendingWake struct {
 	Admission WakeAdmission `json:"admission"`
-	State     InboxState    `json:"state"`
-	Input     Content       `json:"input"`
+	// QueueSequence orders this publication in the current durable visibility
+	// stream. A recovered wake keeps its original admission sequence.
+	QueueSequence int64      `json:"queue_sequence"`
+	State         InboxState `json:"state"`
+	Input         Content    `json:"input"`
 }
 
 type PendingWakePage struct {
 	Target          ConversationCoordinate `json:"target"`
 	Wakes           []PendingWake          `json:"wakes"`
+	CursorVersion   string                 `json:"cursor_version"`
 	ThroughSequence int64                  `json:"through_sequence"`
 	HasMore         bool                   `json:"has_more"`
 }

@@ -174,7 +174,7 @@ func (s *Shell) FocusCEFShell(ctx context.Context) error {
 	if state == WindowStateClosed || state == WindowStateMinimized {
 		return fmt.Errorf("shell: CEF shell focus unavailable in state %q", state)
 	}
-	if err := host.Focus(handle); err != nil {
+	if err := host.FocusShellContext(ctx, handle); err != nil {
 		return fmt.Errorf("shell: CEF shell focus request: %w", err)
 	}
 	// CEF has accepted the focus request; native focus readback is a separate

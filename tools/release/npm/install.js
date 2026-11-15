@@ -5,6 +5,7 @@ const path = require('node:path');
 const https = require('node:https');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
+const windows = require('./windows-runtime');
 
 const targets = require('./targets.json');
 const names = { 'win32-x64': 'windows-x64', 'darwin-arm64': 'macos-arm64', 'linux-x64': 'linux-x64' };
@@ -18,8 +19,7 @@ if (!target || target.status !== 'supported') {
 
 function runtimeRoot() {
   if (process.platform === 'win32') {
-    if (!process.env.LOCALAPPDATA) throw new Error('LOCALAPPDATA is required on Windows');
-    return path.join(process.env.LOCALAPPDATA, 'GormlinRuntime');
+    return windows.root();
   }
   if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Caches', 'GormlinRuntime');
   return path.join(os.homedir(), '.cache', 'gormlin-runtime');
@@ -88,11 +88,9 @@ async function installUnix(root) {
 }
 
 function installWindows(root) {
-  const helper = path.join(__dirname, '..', 'windows-stage-update.ps1');
-  const result = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', helper,
-    '-RuntimeRoot', root, '-Version', target.version, '-BuildVersion', target.buildVersion,
-    '-ArtifactUrl', target.artifactUrl, '-Sha256', target.sha256], { stdio: 'inherit' });
-  if (result.status !== 0) throw new Error(`Windows runtime stage failed with status ${result.status}`);
+  const code = windows.stage(root, ['-Version', target.version, '-BuildVersion', target.buildVersion,
+    '-ArtifactUrl', target.artifactUrl, '-Sha256', target.sha256]);
+  if (code !== 0) { process.exitCode = code; throw new Error(`Windows runtime stage failed with status ${code}`); }
 }
 
 try {
@@ -102,5 +100,5 @@ try {
   else installUnix(root).catch(error => { console.error(error.message); process.exitCode = 1; });
 } catch (error) {
   console.error(error.message);
-  process.exitCode = 1;
+  process.exitCode = process.exitCode || 1;
 }

@@ -3,20 +3,18 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func workerRosterProducerResourceMissing(ctx context.Context, principal seam.OpaqueID, admission seam.ChildAdmission) (bool, error) {
-	var found bool
-	for _, rec := range allLoadedChildOrigins() {
-		if rec.Admission.WorkOriginID != admission.WorkOriginID {
-			continue
-		}
-		found = true
+func workerRosterProducerResourceMissing(ctx context.Context, principal seam.OpaqueID, admission seam.ChildAdmission, openErr error) (bool, error) {
+	if principal == "" || admission.Producer.PrincipalID != principal {
+		return false, producerUnavailable("worker_roster_principal_identity")
 	}
-	if !found {
-		return false, conversationMissing("worker_roster_origin_missing")
+	var typed seam.TypedError
+	if admission.Producer.Kind != MessageWorkProducerKind || !errors.As(openErr, &typed) || typed.UnderlyingCause.Type != "message_operation_not_in_process" {
+		return false, nil
 	}
 	_, present, err := joinDispatchIntent(ctx, admission.Producer.ResourceID)
 	if err != nil {
@@ -27,7 +25,7 @@ func workerRosterProducerResourceMissing(ctx context.Context, principal seam.Opa
 
 // Retain qualified enrollment, stop, and rollover facts without a live parent.
 func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, admission seam.ChildAdmission, inv *workInvocationStored, row *seam.WorkerRosterRow) (*seam.WorkOperatorStopReceipt, error) {
-	childStop, err := readChildStopForIdentity(ctx, admission.Producer, admission.WorkOriginID)
+	childStop, err := readChildStopForIdentity(ctx, s, admission.Producer, admission.WorkOriginID)
 	if err != nil {
 		return nil, err
 	}
@@ -38,7 +36,7 @@ func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, admission
 	if err != nil {
 		return nil, err
 	}
-	enrollment, err := s.readExecutionEnrollment(ctx, admission.WorkOriginID)
+	enrollment, err := s.readExecutionEnrollment(ctx, admission.WorkOriginID, admission.Producer)
 	if isExecutionEnrollmentMissing(err) {
 		return operatorStop, nil
 	}

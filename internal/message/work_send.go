@@ -2,6 +2,7 @@ package message
 
 import (
 	"context"
+	"errors"
 	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -17,10 +18,14 @@ func (a *Authority) SendWork(ctx context.Context, admission seam.WorkDispatchAdm
 	}
 	cmd, replay, err := admission.Prepare(ctx)
 	if err != nil {
+		var pending *seam.WorkAdmissionUnsettledError
+		if errors.As(err, &pending) {
+			return a.retryPendingWork(ctx, admission, pending)
+		}
 		return seam.WorkSendResult{}, err
 	}
 	if replay != nil {
-		return seam.WorkSendResult{Accepted: *replay}, nil
+		return a.replayPreparedWork(ctx, admission, replay)
 	}
 	if isNilWorkValue(a.runtime) || isNilWorkValue(a.journal) || isNilWorkValue(a.usageStore) {
 		return seam.WorkSendResult{}, workRefusal("work_dependencies_missing", "fresh work dispatch requires runtime, journal, and usage authority")
@@ -31,12 +36,69 @@ func (a *Authority) SendWork(ctx context.Context, admission seam.WorkDispatchAdm
 	if sink == nil || isNilWorkValue(sink) {
 		return seam.WorkSendResult{}, workRefusal("work_sink_missing", "fresh work dispatch requires a sink")
 	}
+	var reservation seam.MessageCommandReservation
+	if owner, ok := admission.(interface {
+		ReserveWorkCommand(context.Context) (context.Context, seam.MessageCommandReservation, error)
+	}); ok {
+		var reserveErr error
+		ctx, reservation, reserveErr = owner.ReserveWorkCommand(ctx)
+		if reserveErr != nil {
+			var ready *seam.WorkCommandReplayReadyError
+			if errors.As(reserveErr, &ready) {
+				_, again, replayErr := admission.Prepare(ctx)
+				if replayErr != nil {
+					var pending *seam.WorkAdmissionUnsettledError
+					if errors.As(replayErr, &pending) {
+						return a.retryPendingWork(ctx, admission, pending)
+					}
+					return seam.WorkSendResult{}, replayErr
+				}
+				if again != nil {
+					return a.replayPreparedWork(ctx, admission, again)
+				}
+				return seam.WorkSendResult{}, workRefusal("work_replay_unavailable", "The original work command could not be verified for replay.")
+			}
+			return seam.WorkSendResult{}, reserveErr
+		}
+	}
+	completed := false
+	if reservation != nil {
+		ctx = withMessageReservation(ctx, &messageReservationState{reservation: reservation})
+		defer finishMessageReservation(reservation, &completed)
+	}
+	retainedCall := &retainedWorkCall{}
+	ctx = context.WithValue(ctx, retainedWorkCallKey{}, retainedCall)
 	accepted, err := a.send(ctx, cmd, sink, func(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) (*seam.Accepted, error) {
+		if retained, ok := admission.(retainedWorkOwner); ok {
+			retainedCall.owner = retained
+			return a.beginRetainedWork(ctx, retained, cmd, accepted, func(stopCtx context.Context, cause seam.WorkStopCause) (seam.CancelOutcome, error) {
+				return a.CancelWithCause(stopCtx, accepted.OperationID, CancellationCause(cause))
+			})
+		}
+		if controlled, ok := admission.(seam.WorkDispatchAdmissionWithStop); ok {
+			return controlled.BeginWorkDispatchWithStop(ctx, cmd, accepted, func(stopCtx context.Context, cause seam.WorkStopCause) (seam.CancelOutcome, error) {
+				return a.CancelWithCause(stopCtx, accepted.OperationID, CancellationCause(cause))
+			})
+		}
 		return admission.BeginWorkDispatch(ctx, cmd, accepted)
 	}, func(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted, outcome seam.Outcome) (*seam.WorkAdmissionDecision, *seam.Accepted, error) {
 		return admission.RecordWorkDecision(ctx, cmd, accepted, outcome)
 	})
+	completed = accepted.State == seam.AcceptanceAccepted && accepted.ReceiptID != ""
 	return seam.WorkSendResult{Accepted: accepted}, err
+}
+
+func (a *Authority) replayPreparedWork(ctx context.Context, admission seam.WorkDispatchAdmission, replay *seam.Accepted) (seam.WorkSendResult, error) {
+	// A durable replay can become visible before the original message owner
+	// has finished its retained local handoff.
+	a.mu.Lock()
+	op := a.inFlight[replay.OperationID]
+	held := op != nil && op.pendingWork != nil
+	a.mu.Unlock()
+	if held {
+		return a.retryPendingWork(ctx, admission, &seam.WorkAdmissionUnsettledError{OperationID: replay.OperationID, Cause: errors.New("the original work handoff is still settling")})
+	}
+	return seam.WorkSendResult{Accepted: *replay}, nil
 }
 
 func isNilWorkValue(value any) bool {

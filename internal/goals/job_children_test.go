@@ -39,6 +39,7 @@ func TestRunningChildJobParksGoalAndItsEndContinuesOnce(t *testing.T) {
 		t.Fatalf("goal turn capture: %v %+v", err, captured)
 	}
 	job := seam.JobTarget{JobID: "job1", JobAttemptID: "attempt1"}
+	retainCommandFixture(t, h, job)
 	if _, found, err := store.LinkGoalChildJobToParentOperation(ctx, "op1", job); err != nil || !found {
 		t.Fatalf("link job to goal turn: found=%v err=%v", found, err)
 	}

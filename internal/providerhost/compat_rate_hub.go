@@ -24,7 +24,7 @@ func (h *CompatRateHub) Set(p seam.CompatRatePublisher) {
 
 // publish turns one listing into rates according to the account price source:
 // listing uses each model own listed price, operator applies the typed pair to
-// every listed model, unpriced publishes nothing.
+// every listed model, unpriced withdraws the previous rates with an empty publication.
 func (h *CompatRateHub) publish(accountID string, settings providerconfig.CompatSettings, models []seam.ProviderModel) (source string, count int) {
 	if h == nil {
 		return "", 0
@@ -44,9 +44,9 @@ func (h *CompatRateHub) publish(accountID string, settings providerconfig.Compat
 			rates = append(rates, seam.CompatModelRate{Model: m.ID, InputPerMillion: settings.OperatorPrice.InputPerMillion, OutputPerMillion: settings.OperatorPrice.OutputPerMillion})
 		}
 	default:
-		return "unpriced", 0
+		source = "unpriced"
 	}
-	if p := h.target.Load(); p != nil && len(rates) > 0 {
+	if p := h.target.Load(); p != nil {
 		(*p).PublishCompatRates(accountID, source, rates)
 	}
 	return source, len(rates)

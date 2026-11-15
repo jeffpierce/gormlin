@@ -229,4 +229,6 @@ type WhiffObservation struct {
 	Decisions      []WhiffDecision
 	Payload        WhiffPayload
 	Degraded       bool
+	// DegradedCause is a bounded, body-free classification for diagnostics.
+	DegradedCause string
 }

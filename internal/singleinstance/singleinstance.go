@@ -44,14 +44,19 @@ var ErrUnsupported = errors.New("singleinstance: forwarding is unsupported on th
 // payload. The caller must not silently treat the activation as delivered.
 var ErrForwardRefused = errors.New("singleinstance: the running host did not acknowledge the activation")
 
-// maxPayloadBytes bounds one forwarded message. An activation identity is a
-// bounded event-coordinate string, so anything larger
-// is rejected at the edge rather than read into the host.
+// ErrNoWindowOwner names a live writer that cannot deliver window activations.
+var ErrNoWindowOwner = errors.New("singleinstance: this data is owned by a writer without a window; stop that writer before opening a window")
+
+const noWindowPayload = "singleinstance:no_window"
+
+// maxPayloadBytes bounds one newline-terminated forwarded message, including
+// the terminator. An activation identity is a bounded event-coordinate string,
+// so anything larger is rejected at the edge rather than read into the host.
 const maxPayloadBytes = 4096
 
-// pingPayload is the liveness/unblock probe. The listener acknowledges it and
-// delivers nothing, so Close can unblock its own accept without inventing an
-// activation.
+// pingPayload is a legacy liveness/compatibility probe. The listener
+// acknowledges it and delivers nothing; shutdown cancels and drains the exact
+// outstanding pipe operation instead of self-connecting.
 const pingPayload = "singleinstance:ping"
 
 // FocusPayload is an ordinary second launch, without an alert/event identity.
@@ -68,8 +73,8 @@ type Names struct {
 	Pipe string
 }
 
-// NamesFor derives the OS object names for dataRoot. On macOS it returns zero
-// names when the root does not yet exist, because no filesystem identity exists.
+// NamesFor derives the OS object names for dataRoot. Unix uses its canonical
+// path, including an absent root awaiting atomic profile adoption.
 func NamesFor(dataRoot string) Names {
 	if names, platformSpecific := platformNamesFor(dataRoot); platformSpecific {
 		return names
@@ -83,8 +88,8 @@ func NamesFor(dataRoot string) Names {
 }
 
 // RootKey is the platform's stable data-root identity. Windows uses a digest
-// over a cleaned, case-folded path. macOS uses the filesystem identity of an
-// existing root and returns empty when it cannot observe one. Other platforms
+// over a cleaned, case-folded path. Unix uses the resolved canonical path,
+// stable across atomic directory replacement. Other platforms
 // retain the cleaned-path digest while forwarding is unsupported.
 func RootKey(dataRoot string) string {
 	if names, platformSpecific := platformNamesFor(dataRoot); platformSpecific {

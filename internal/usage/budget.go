@@ -2,168 +2,101 @@ package usage
 
 import (
 	"context"
-	"log/slog"
+	"errors"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/usagelog"
 )
 
-// budgetBoundWarned and budgetUnreadableWarned keep a per-request failure to one
-// WARN on the transition into it; repeats log at debug.
-var budgetBoundWarned, budgetUnreadableWarned diag.Transition
-
-// Session budget thresholds, in whole percent of the budget.
 var budgetThresholds = [...]int{80, 100}
 
-// maxBudgetConversations bounds the per-conversation totals kept in memory.
-// Reaching it is logged once per request that cannot be added.
 const maxBudgetConversations = 20000
 
-// BudgetCrossing is one conversation passing one threshold of the session
-// token budget with the request that just finished.
+var errSessionBudgetUnavailable = errors.New("session_budget_unavailable")
+
+// BudgetCrossing names a stable threshold, not the exact current percentage.
 type BudgetCrossing struct {
-	Conversation seam.OpaqueID
-	Percent      int
-	Tokens       int64
-	Budget       int64
-	At           time.Time
+	Conversation   seam.OpaqueID
+	Percent        int
+	Tokens         int64
+	Budget         int64
+	At             time.Time
+	Standing       seam.UsageSessionBudget
+	Basis          string // measured, known_subtotal, estimated
+	ConfigRevision uint64
 }
 
-// budgetTotals is each conversation's input plus output tokens over every
-// request line in the usage log. It is rebuilt from the log at start; which
-// thresholds have warned is derived from these totals and the live budget
-// (see announcedState), so neither a restart nor a budget change misleads.
+// One derived in-memory accumulator. Immutable finalized contributions come
+// from existing request lines, never late observations. Lock order is opMu ->
+// mu; a config consumer takes only mu, never opMu/config.
 type budgetTotals struct {
-	mu        sync.Mutex
-	tokens    map[seam.OpaqueID]int64
-	observer  func(BudgetCrossing)
-	announced announcedState
-	// crossings is where each announced threshold was passed; it is rebuilt
-	// from the log at start (see seedCrossings).
-	crossings map[crossingKey]crossingRecord
-	overBound bool
+	mu             sync.Mutex
+	conversations  map[seam.OpaqueID]*budgetEvidence
+	replay         seam.UsageSessionReplayCoverage
+	observer       func(BudgetCrossing)
+	revision       uint64
+	failedRevision uint64
+	budget         int64
+	asOf           time.Time
+	initialized    bool
+	failure        error
+	rows           map[seam.OpaqueID]seam.UsageSessionBudget
+	crossings      map[crossingKey]BudgetCrossing
 }
 
 func newBudgetTotals() *budgetTotals {
-	return &budgetTotals{tokens: map[seam.OpaqueID]int64{}, crossings: map[crossingKey]crossingRecord{}}
+	return &budgetTotals{conversations: make(map[seam.OpaqueID]*budgetEvidence),
+		rows: make(map[seam.OpaqueID]seam.UsageSessionBudget), crossings: make(map[crossingKey]BudgetCrossing)}
 }
 
-func lineTokens(c seam.UsageCounters) int64 {
-	var n int64
-	if c.InputTokens != nil {
-		n += *c.InputTokens
-	}
-	if c.OutputTokens != nil {
-		n += *c.OutputTokens
-	}
-	return n
-}
-
-// seedBudget totals the replayed request lines.
-func (s *Store) seedBudget() {
+func (s *Store) seedBudget(coverage usagelog.ReplayCoverage) {
 	s.budget = newBudgetTotals()
+	s.budget.replay = seam.UsageSessionReplayCoverage{Complete: coverage.Complete,
+		ReplayMonths: coverage.ReplayMonths, OmittedMonthFiles: coverage.OmittedMonthFiles,
+		UnreadableFiles: coverage.UnreadableFiles, UnreadableLines: coverage.UnreadableLines, ListingFailed: coverage.ListingFailed}
 	for _, st := range s.attempts.matching(func(*attemptState) bool { return true }) {
-		s.budget.add(st.view.Attribution.ConversationID, lineTokens(st.view.Counters))
+		s.budget.addFinalized(st.view)
 	}
-	s.budget.mu.Lock()
-	n := len(s.budget.tokens)
-	s.budget.mu.Unlock()
-	s.log.Info("usage: session totals seeded from log", "module", "usage", "conversations", n, "decision", "computed_in_memory")
+	s.log.Info("usage: session evidence seeded", "module", "usage", "receipt", true,
+		"conversations", len(s.budget.conversations), "replay_complete", s.budget.replay.Complete,
+		"omitted_month_files", coverage.OmittedMonthFiles, "unreadable_files", coverage.UnreadableFiles,
+		"unreadable_lines", coverage.UnreadableLines, "conversation_bound_reached", s.budget.replay.ConversationLimitReached)
 }
 
-func (b *budgetTotals) add(conversation seam.OpaqueID, tokens int64) (before, after int64, ok bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	before, known := b.tokens[conversation]
-	if !known && len(b.tokens) >= maxBudgetConversations {
-		b.overBound = true
-		return 0, 0, false
-	}
-	after = before + tokens
-	b.tokens[conversation] = after
-	return before, after, true
-}
-
-// SetBudgetObserver installs who hears about threshold crossings. It runs
-// inside the request's finalization, so it must not block.
+// Compatibility observer for actual finalized-request crossings only.
+// Committed configuration callbacks never invoke this external observer.
 func (s *Store) SetBudgetObserver(observe func(BudgetCrossing)) {
 	s.budget.mu.Lock()
 	s.budget.observer = observe
 	s.budget.mu.Unlock()
 }
 
-// budgetFinished adds a finished request line to its conversation's total and
-// reports each threshold it crossed. A warning never holds or stops a turn: a
-// budget that cannot be read is logged and the request proceeds.
-func (s *Store) budgetFinished(ctx context.Context, v seam.UsageAttemptView) {
-	conversation := v.Attribution.ConversationID
-	_, after, ok := s.budget.add(conversation, lineTokens(v.Counters))
-	if !ok {
-		budgetBoundWarned.Fail(s.log, slog.LevelWarn, "bound", "", "usage: session total not kept", "module", "usage", "conversation_id", conversation,
-			"bound", maxBudgetConversations, "decision", "not_counted", "effect", "this conversation gets no session budget warnings")
-		return
-	}
-	budget, err := s.sessionBudget(ctx)
-	if err != nil {
-		budgetUnreadableWarned.Fail(s.log, slog.LevelWarn, "unreadable", "", "usage: session budget unreadable", "module", "usage", "cause", err.Error(), "conversation_id", conversation,
-			"decision", "no_warning_checked", "effect", "session budget warnings are not checked until the setting is readable")
-		return
-	}
-	budgetUnreadableWarned.Clear("unreadable")
-	crossed := s.budget.newlyCrossed(conversation, after, budget)
-	if len(crossed) == 0 {
-		return
-	}
-	now := time.Now().UTC()
-	s.budget.mu.Lock()
-	observe := s.budget.observer
-	for _, percent := range crossed {
-		s.budget.crossings[crossingKey{conversation, percent}] = crossingRecord{at: now, tokens: after, budget: budget}
-	}
-	s.budget.mu.Unlock()
-	for _, percent := range crossed {
-		s.log.Info("usage: session budget threshold crossed", "module", "usage", "receipt", true,
-			"operation_id", v.Attribution.OperationID, "conversation_id", conversation, "percent", percent,
-			"tokens_after", after, "budget", budget, "observer_installed", observe != nil)
-		if observe != nil {
-			observe(BudgetCrossing{Conversation: conversation, Percent: percent, Tokens: after, Budget: budget, At: now})
-		}
-	}
-}
-
-// sessionBudget is the live setting: tokens per conversation, 0 when off.
-func (s *Store) sessionBudget(ctx context.Context) (int64, error) {
-	snapshot, err := s.policyConfigAt(ctx, 0)
-	if err != nil {
-		return 0, err
-	}
-	return snapshot.Config.SessionBudgetTokens, nil
-}
-
-// UsageHistory serves the graphs and the budget standing.
 func (s *Store) UsageHistory(ctx context.Context, request seam.UsageHistoryRequest) (seam.UsageHistoryReply, error) {
+	if err := ctx.Err(); err != nil {
+		return seam.UsageHistoryReply{}, err
+	}
 	reply, err := s.usageLog.History(time.Now(), request.Days, time.Local)
 	if err != nil {
 		return reply, err
 	}
-	budget, err := s.sessionBudget(ctx)
-	if err != nil {
-		return reply, err
+	b := s.budget
+	b.mu.Lock()
+	if !b.initialized || b.failure != nil {
+		b.mu.Unlock()
+		return reply, errSessionBudgetUnavailable
 	}
-	reply.BudgetTokens = budget
-	s.budget.mu.Lock()
-	rows := make([]seam.UsageSessionBudget, 0, len(s.budget.tokens))
-	for conversation, tokens := range s.budget.tokens {
-		row := seam.UsageSessionBudget{ConversationID: conversation, Tokens: tokens}
-		if budget > 0 {
-			row.Percent = int(tokens * 100 / budget)
-		}
-		rows = append(rows, row)
+	reply.BudgetTokens, reply.BudgetAsOf = b.budget, b.asOf
+	reply.BudgetConfigRevision = strconv.FormatUint(b.revision, 10)
+	reply.SessionReplayCoverage = b.replay
+	rows := make([]seam.UsageSessionBudget, 0, len(b.rows))
+	for _, row := range b.rows {
+		rows = append(rows, cloneBudgetRow(row))
 	}
-	s.budget.mu.Unlock()
+	b.mu.Unlock()
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].Tokens != rows[j].Tokens {
 			return rows[i].Tokens > rows[j].Tokens
@@ -175,9 +108,11 @@ func (s *Store) UsageHistory(ctx context.Context, request seam.UsageHistoryReque
 		rows = rows[:seam.UsageHistorySessionsShown]
 	}
 	reply.Sessions = rows
-	s.log.Debug("usage: history served", "module", "usage", "days", reply.Days, "budget_tokens", budget,
-		"sessions", reply.SessionsTotal, "sessions_shown", len(rows), "decision", "served")
+	s.log.Debug("usage: history served", "module", "usage", "days", reply.Days,
+		"budget_tokens", reply.BudgetTokens, "budget_config_revision", reply.BudgetConfigRevision,
+		"sessions", reply.SessionsTotal, "session_replay_complete", reply.SessionReplayCoverage.Complete)
 	return reply, nil
 }
 
 var _ seam.UsageHistoryReader = (*Store)(nil)
+var _ seam.SessionBudgetReconciler = (*Store)(nil)

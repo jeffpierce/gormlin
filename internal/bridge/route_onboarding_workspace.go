@@ -35,7 +35,7 @@ func (r *Router) routeOnboardingWorkspace(env Envelope, deps Deps, log *slog.Log
 	if request.Action == "cancel" {
 		lane = seam.LaneCancel
 	}
-	ok, rejection := deps.Lanes.SubmitRecovery(lane, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRecoveryRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		var result seam.WorkspaceSnapshot

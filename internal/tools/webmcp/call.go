@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync/atomic"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -20,9 +21,11 @@ type pageErrorResult struct {
 
 // hostFailure is a host-authored refusal. It holds no page text.
 type hostFailure struct {
-	Code   seam.Code `json:"code"`
-	Cause  string    `json:"cause"`
-	Detail string    `json:"detail,omitempty"`
+	Code            seam.Code           `json:"code"`
+	Cause           string              `json:"cause"`
+	Detail          string              `json:"detail,omitempty"`
+	Delivery        seam.WebMCPDelivery `json:"delivery"`
+	EffectUncertain bool                `json:"effect_uncertain"`
 }
 
 // call validates the call, runs the tool on the page and frames what comes
@@ -42,9 +45,29 @@ func (f *Family) call(ctx context.Context, call tools.ToolCall, args arguments) 
 		return tools.ToolResult{}, &Error{Code: CodeDenied, Action: "call",
 			Message: "the operator holds the browser (" + cause + "); a site tool runs only after they choose Allow agent"}
 	}
+	var snapshot atomic.Pointer[webmcp.Audit]
+	snapshot.Store(&webmcp.Audit{Delivery: seam.WebMCPDeliveryNotStarted, Outcome: seam.WebMCPOutcomeCancelled,
+		Code: seam.CodeWebMCPCancelled, Cause: seam.WebMCPCauseOperationCancelled})
+	tools.SetStopResult(ctx, func(cause error) tools.ToolResult {
+		audit := *snapshot.Load()
+		audit.Code, audit.Cause, audit.Outcome = seam.CodeWebMCPCancelled, seam.WebMCPCauseOperationCancelled, seam.WebMCPOutcomeCancelled
+		if !errors.Is(cause, context.Canceled) && !errors.Is(cause, context.DeadlineExceeded) {
+			audit.Code, audit.Cause, audit.Outcome = seam.CodeWebMCPUnavailable, seam.WebMCPCauseHostInterrupted, seam.WebMCPOutcomeHostError
+			if audit.Delivery == seam.WebMCPDeliveryNotStarted {
+				audit.Outcome = seam.WebMCPOutcomeRefused
+			}
+			if audit.EffectUncertain {
+				audit.Outcome = seam.WebMCPOutcomeEffectUncertain
+			}
+		}
+		res, _ := frameCall(ctx, audit, hostFailure{Code: audit.Code, Cause: audit.Cause,
+			Delivery: audit.Delivery, EffectUncertain: audit.EffectUncertain}, true, false)
+		return res
+	})
 
 	prepared, err := f.Host.Prepare(ctx, webmcp.CallRequest{
-		Tool: args.Tool, Input: args.Input, Expected: args.ExpectedContext,
+		Progress: func(audit webmcp.Audit) { snapshot.Store(&audit) },
+		Tool:     args.Tool, Input: args.Input, Expected: args.ExpectedContext,
 		Caller: webmcp.Caller{OperationID: execution.OperationID, ConversationID: execution.AcceptedOrigin.ConversationID,
 			StandingAgentID: execution.StandingAgentID, ToolCallID: call.ID},
 	})
@@ -57,7 +80,8 @@ func (f *Family) call(ctx context.Context, call tools.ToolCall, args arguments) 
 	res, err := f.Host.Execute(ctx, prepared)
 	var failed *webmcp.CallFailure
 	if errors.As(err, &failed) {
-		return frameCall(ctx, failed.Audit, hostFailure{Code: failed.Err.Code, Cause: failed.Err.Cause, Detail: failed.Err.Detail}, true, false)
+		return frameCall(ctx, failed.Audit, hostFailure{Code: failed.Err.Code, Cause: failed.Err.Cause, Detail: failed.Err.Detail,
+			Delivery: failed.Err.Delivery, EffectUncertain: failed.Err.EffectUncertain}, true, false)
 	}
 	if err != nil {
 		return tools.ToolResult{}, err
@@ -88,6 +112,20 @@ func frameCall(ctx context.Context, audit webmcp.Audit, body any, isError, pageT
 	}
 	res.Content = auditText + "\n" + res.Content
 	res.Blocks = append([]tools.Block{{Type: tools.BlockTypeText, Text: auditText}}, res.Blocks...)
+	metadata, err := json.Marshal(map[string]any{"source": "webmcp", "tool_call_id": tools.ExecutionContextFrom(ctx).ToolCallID,
+		"call_id": audit.CallID, "delivery": audit.Delivery, "effect_uncertain": audit.EffectUncertain,
+		"settlement_observed": audit.SettlementObserved,
+		"outcome":             audit.Outcome, "code": audit.Code, "cause": audit.Cause, "is_error": isError})
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	content := seam.Content{}
+	for _, block := range res.Blocks {
+		content.Blocks = append(content.Blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: block.Text,
+			Data: append(json.RawMessage(nil), block.Data...)})
+	}
+	res.ToolCallID = tools.ExecutionContextFrom(ctx).ToolCallID
+	res.Canonical = &seam.ToolResult{ToolCallID: seam.OpaqueID(res.ToolCallID), Content: content, IsError: isError, Metadata: metadata}
 	return res, nil
 }
 

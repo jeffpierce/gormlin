@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
@@ -15,6 +16,11 @@ func (b *browserWiring) focusNativeTab(ctx context.Context, host *cef.Host, hand
 	owner := b.ownerSnapshot()
 	b.mu.Lock()
 	targetID, generation := b.targetID, b.generation
+	tab := b.tabs[handle]
+	key := cef.BrowserKey{}
+	if tab != nil && tab.ID == tabID {
+		key = tab.Key
+	}
 	b.mu.Unlock()
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true,
 		"focus_attempt", false, "reason", reason, "handle", handle, "tab_id", tabID,
@@ -32,15 +38,30 @@ func (b *browserWiring) focusNativeTab(ctx context.Context, host *cef.Host, hand
 		return nil
 	}
 	args[5] = true
-	// A shell click reported before this moment must not take the keyboard
-	// back from the page this gives it to (browser_keyboard_return.go).
-	b.mu.Lock()
-	b.pageKeyboardAt = time.Now()
-	b.mu.Unlock()
-	guarded := cef.WithInputGuard(ctx, b.ownership.HumanGuard(owner.Revision))
+	guarded := cef.WithAdditionalInputGuard(ctx, b.ownership.HumanGuard(owner.Revision))
+	scope, promptScoped := ctx.Value(browserSelectionScopeKey{}).(browserSelectionScope)
+	if promptScoped && scope.guard != nil {
+		guarded = cef.WithAdditionalInputGuard(guarded, scope.guard)
+	}
+	guarded = cef.WithAdditionalInputGuard(guarded, func() error {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if !promptScoped || scope.guard == nil {
+			if err := b.admitOrdinaryMutationLocked(ctx); err != nil {
+				return err
+			}
+		}
+		tab := b.tabs[handle]
+		if !key.Valid() || tab == nil || tab.Key != key || tab.ID != tabID || b.activeHandle != handle ||
+			b.targetID != targetID || b.generation != generation || !b.attached || !b.stageVisible {
+			return errors.New("browser focus selection changed")
+		}
+		b.pageKeyboardAt = time.Now()
+		return nil
+	})
 	focusCtx, cancel := context.WithTimeout(guarded, 10*time.Second)
 	defer cancel()
-	err := host.FocusContext(focusCtx, handle)
+	_, err := host.FocusBrowser(focusCtx, key).Wait(focusCtx)
 	if err != nil {
 		args = append(args, "outcome", "rejected", "error", err.Error())
 		b.log.Warn("browser native focus attempt", append(args, "effect", "address_bar_focus_not_moved_to_the_page_view")...)

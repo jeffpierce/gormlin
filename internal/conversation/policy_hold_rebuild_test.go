@@ -76,9 +76,8 @@ func resultOutcome(t *testing.T, store *Store, conversation, operation seam.Opaq
 	return "", ""
 }
 
-// A hold taken before any provider request survives a restart with its
-// ruling and is left alone by the sweep; one taken after a provider step is
-// closed, with the stop named on the interrupted turn.
+// All running holds end with the process. Even an earlier ready approval is
+// evidence only, never permission to restart the provider request.
 func TestPolicyHoldsAcrossARestart(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "transcripts")
 	first := restartStore(t, root)
@@ -97,11 +96,11 @@ func TestPolicyHoldsAcrossARestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(page.Items) != 1 || page.Items[0].ParkID != park || page.Items[0].State != "ready" {
-		t.Fatalf("restored holds = %+v, want only the pre-request hold, ruled ready", page.Items)
+	if len(page.Items) != 0 {
+		t.Fatalf("restored holds = %+v, want no executable prior-process holds", page.Items)
 	}
-	if outcome, _ := resultOutcome(t, next, conv, op); outcome != "" {
-		t.Fatalf("a restored hold's turn was settled %q", outcome)
+	if outcome, cause := resultOutcome(t, next, conv, op); outcome != "interrupted" || cause != holdStopProcessEnded {
+		t.Fatalf("pre-request hold turn = %q/%q, want interrupted/%s", outcome, cause, holdStopProcessEnded)
 	}
 	if outcome, cause := resultOutcome(t, next, laterConv, laterOp); outcome != "interrupted" || cause != holdStopAfterProviderStep {
 		t.Fatalf("post-step hold turn = %q/%q, want interrupted/%s", outcome, cause, holdStopAfterProviderStep)
@@ -109,15 +108,15 @@ func TestPolicyHoldsAcrossARestart(t *testing.T) {
 	if _, err = next.ReadPolicyParkSignal(context.Background(), laterOp, laterPark); err == nil {
 		t.Fatal("the closed hold is still answerable")
 	}
-	if signal, err := next.ReadPolicyParkSignal(context.Background(), op, park); err != nil || signal.Resume == nil {
-		t.Fatalf("restored ruling signal = %+v, %v", signal, err)
+	if signal, err := next.ReadPolicyParkSignal(context.Background(), op, park); err == nil || signal.Resume != nil {
+		t.Fatalf("historical ruling remains executable: %+v, %v", signal, err)
 	}
 
 	again := restartStore(t, root)
 	if err = again.SettleInterruptedDispatches(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if page, _ = again.ReadPolicyParks(context.Background(), seam.PolicyParkQuery{}); len(page.Items) != 1 {
-		t.Fatalf("second restart holds = %d, want the one open hold again", len(page.Items))
+	if page, _ = again.ReadPolicyParks(context.Background(), seam.PolicyParkQuery{}); len(page.Items) != 0 {
+		t.Fatalf("second restart holds = %d, want none", len(page.Items))
 	}
 }

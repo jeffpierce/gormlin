@@ -28,18 +28,23 @@ func projectedPlanCredit(ctx context.Context, reader seam.UsageReader, valuator 
 		return out
 	}
 	filter := seam.UsageFilter{AccountID: seam.OpaqueID(account.ID)}
-	summary, err := reader.Summary(ctx, seam.UsageSummaryRequest{WindowStart: out.PeriodStart, WindowEnd: &now, Filter: filter, Limit: 1})
+	captured, coherent, err := captureUsageSummary(ctx, reader, seam.UsageSummaryRequest{WindowStart: out.PeriodStart, WindowEnd: &now, Filter: filter, Limit: 1})
 	if err != nil {
 		out.Reason = "period_usage_unavailable"
 		return out
 	}
+	if !coherent {
+		out.Reason = "coherent_usage_capture_unavailable"
+		return out
+	}
+	summary := captured.Summary
 	out.AttemptCount = summary.Totals.Attempts
 	if summary.Totals.Attempts == 0 {
 		out.EstimatedSpend, out.Coverage, out.Reason = "0", "complete", ""
 		out.State = planCreditState(out.EstimatedSpend, out.CreditAmount)
 		return out
 	}
-	window, reason := buildUsageWindowValuation(ctx, reader, valuator, summary)
+	window, reason := buildUsageWindowValuation(ctx, valuator, captured.Attempts)
 	if reason != "" || window == nil || window.EstimatedAPICost == nil {
 		if reason != "" {
 			out.Reason = reason

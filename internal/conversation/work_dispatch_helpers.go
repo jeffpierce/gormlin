@@ -10,9 +10,13 @@ import (
 
 // persistDispatchAdmission is shared by both ingress paths. The caller owns
 // the writer and adds its ingress-specific authority before this common fence.
-func (s *Store) persistDispatchAdmission(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted, requireGUI bool) error {
+func (s *Store) persistDispatchAdmission(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted, requireGUI bool, admissionAttempted *bool, workAdmission func() error, workCommand *seam.WorkDispatchCommand) error {
 	if cmd.Origin == nil || cmd.CommandID == "" || accepted.OperationID == "" {
 		return journalError(seam.CodeAttachmentStale, "missing_origin", "A live conversation attachment is required.")
+	}
+	claim, err := requireCommandClaim(ctx, cmd.CommandID)
+	if err != nil {
+		return err
 	}
 	if cmd.BrowserAnswerForward != nil && (!requireGUI || cmd.Origin.Kind != "local-gui") {
 		return journalError(seam.CodeAttachmentStale, "forward_non_gui", "Browser answer forwarding is available only from a live GUI attachment.")
@@ -58,14 +62,21 @@ func (s *Store) persistDispatchAdmission(ctx context.Context, cmd seam.SendComma
 		return journalError(seam.CodeConversationBusy, "durable_conversation_reserved", "A reply is still being settled for this conversation.")
 	}
 	if requireGUI {
+		if accepted.NativeCatalogRefresh != nil {
+			if err := claim.markPossibleEffectFor(accepted.OperationID); err != nil {
+				return err
+			}
+		}
 		if err := s.consumeNativeCatalogRefresh(ctx, cmd, accepted); err != nil {
 			return err
 		}
 	}
-	if err := s.admitBrowserAnswerForward(ctx, cmd, accepted); err != nil {
-		return err
+	if cmd.BrowserAnswerForward != nil {
+		if err := claim.markPossibleEffectFor(accepted.OperationID); err != nil {
+			return err
+		}
 	}
-	if err := joinAdmitDispatch(ctx, cmd, accepted, *cmd.Origin, cmd.Origin.Endpoint); err != nil {
+	if err := s.admitBrowserAnswerForward(ctx, cmd, accepted); err != nil {
 		return err
 	}
 	// The admission line keeps the operator's input durable from this moment,
@@ -74,21 +85,62 @@ func (s *Store) persistDispatchAdmission(ctx context.Context, cmd seam.SendComma
 	if err != nil {
 		return err
 	}
-	if _, err = files.AppendAdmission(ctx, string(cmd.ConversationID), string(accepted.OperationID), int64(cmd.ExpectedConversationGeneration), acceptedJSON, *cmd.Origin); err != nil {
+	// A goal-start marker and its goal-file save cannot cross an accepted
+	// intent that has not yet reached its durable admission line.
+	err = func() error {
+		unlock := lockAcceptedWork(cmd.ConversationID)
+		defer unlock()
+		admit := workAdmission
+		if admit == nil {
+			admit = func() error { return joinAdmitDispatch(ctx, cmd, accepted, *cmd.Origin, cmd.Origin.Endpoint) }
+		}
+		if err := claim.markPossibleEffectFor(accepted.OperationID); err != nil {
+			return err
+		}
+		if err := admit(); err != nil {
+			return err
+		}
+		// joinAdmitDispatch either returns before changing journal.intents or
+		// returns success after installing the owner under journal.mu.
+		*admissionAttempted = true
+		if workCommand != nil {
+			_, err := files.AppendWorkAdmission(ctx, string(cmd.ConversationID), string(accepted.OperationID), int64(cmd.ExpectedConversationGeneration), acceptedJSON, *cmd.Origin, *workCommand)
+			return err
+		}
+		_, err := files.AppendAdmission(ctx, string(cmd.ConversationID), string(accepted.OperationID), int64(cmd.ExpectedConversationGeneration), acceptedJSON, *cmd.Origin)
+		return err
+	}()
+	if err != nil {
 		return err
 	}
 	s.log.Debug("conversation.turn_admission.persisted", "module", "conversation", "operation_id", accepted.OperationID,
 		"conversation_id", cmd.ConversationID, "generation", cmd.ExpectedConversationGeneration, "accepted_bytes", len(acceptedJSON))
-	_, err = appendFrame(ctx, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.ConversationID},
+	return s.completeDispatchAdmissionAfterAppend(ctx, cmd, accepted, acceptedJSON, requireGUI)
+}
+
+// completeDispatchAdmissionAfterAppend can resume the exact operation after
+// its admission line is verified. Reused frames must match, not just share a key.
+func (s *Store) completeDispatchAdmissionAfterAppend(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted, acceptedJSON []byte, requireGUI bool) error {
+	return s.completeDispatchAdmissionWithChoice(ctx, cmd, accepted, acceptedJSON, requireGUI, false)
+}
+
+func (s *Store) completeDispatchAdmissionWithChoice(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted, acceptedJSON []byte, requireGUI, choiceLocked bool) error {
+	stored, err := appendFrame(ctx, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.ConversationID},
 		OperationID: accepted.OperationID, SchemaVersion: seam.SchemaAccepted, EventKey: "accepted", Payload: acceptedJSON, CreatedAt: accepted.CreatedAt})
 	if err != nil {
 		return err
+	}
+	if stored.ConversationID != cmd.ConversationID || stored.OperationID != accepted.OperationID || stored.SchemaVersion != seam.SchemaAccepted || stored.EventKey != "accepted" || string(stored.Payload) != string(acceptedJSON) {
+		return journalError(seam.CodeProtocolUnqualified, "accepted_frame_changed", "The existing accepted frame does not match the original admission.")
 	}
 	changedTitle, err := setPendingInputTitle(ctx, cmd.ConversationID, dispatchTitleInput(cmd))
 	if err != nil {
 		return err
 	}
-	if changedTitle {
+	// A prior title append may have reached disk before reporting an error,
+	// without its catalog bump. Reconciliation invalidates that view once the
+	// exact admission is verified even if the title is now already derived.
+	if changedTitle || (choiceLocked && firstInputTitle(dispatchTitleInput(cmd)) != "") {
 		if err = bumpCatalogRevision(ctx); err != nil {
 			return err
 		}
@@ -103,16 +155,23 @@ func (s *Store) persistDispatchAdmission(ctx context.Context, cmd seam.SendComma
 			if cmd.ChosenFromPool != nil {
 				choice = *cmd.ChosenFromPool
 			}
-			revision, _, err := saveRouteModelChoice(ctx, cmd.ConversationID, choice)
+			current, changed, reason, err := rememberDispatchedChoiceWithLock(ctx, cmd.ConversationID, choice, cmd.ModelChoiceRevision, choiceLocked)
 			if err != nil {
 				return err
 			}
+			if !changed {
+				s.log.Info("conversation.model_choice.preserved", "module", "conversation", "command_id", cmd.CommandID,
+					"operation_id", accepted.OperationID, "conversation_id", cmd.ConversationID, "revision", current.revision,
+					"reason", reason, "effect", "accepted send keeps its selected route; saved choice unchanged")
+				return nil
+			}
+			revision := current.revision
 			s.log.Info("conversation.model_choice.set", "module", "conversation", "command_id", cmd.CommandID,
 				"conversation_id", cmd.ConversationID, "account_id", accepted.SelectedRouteModel.AccountID,
 				"route_instance_id", accepted.SelectedRouteModel.RouteInstanceID,
 				"vendor_model_id", accepted.SelectedRouteModel.VendorModelID, "pool_id", choice.PoolID,
 				"revision", revision, "prior_revision", revision-1)
-		} else if err := s.seedAcceptedWorkRouteModelChoice(ctx, cmd, accepted); err != nil {
+		} else if err := s.seedAcceptedWorkRouteModelChoiceWithLock(ctx, cmd, accepted, choiceLocked); err != nil {
 			return err
 		}
 	}
@@ -120,6 +179,10 @@ func (s *Store) persistDispatchAdmission(ctx context.Context, cmd seam.SendComma
 }
 
 func (s *Store) seedAcceptedWorkRouteModelChoice(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) error {
+	return s.seedAcceptedWorkRouteModelChoiceWithLock(ctx, cmd, accepted, false)
+}
+
+func (s *Store) seedAcceptedWorkRouteModelChoiceWithLock(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted, choiceLocked bool) error {
 	if cmd.Origin == nil || cmd.Origin.Work == nil || accepted.SelectedRouteModel == nil {
 		return nil
 	}
@@ -127,15 +190,28 @@ func (s *Store) seedAcceptedWorkRouteModelChoice(ctx context.Context, cmd seam.S
 	if !choice.SelectionComplete() {
 		return nil
 	}
-	if saved, found, err := joinRouteModelChoice(ctx, cmd.ConversationID); err != nil {
-		return err
-	} else if found && saved.SelectionComplete() {
-		return nil
+	mutate := func(prior liveModelChoice, _ bool) (liveModelChoice, bool) {
+		if prior.route != nil && prior.route.SelectionComplete() {
+			return prior, false
+		}
+		prior.route = routeModelIntentPointer(choice)
+		return prior, true
 	}
-	revision, _, err := saveRouteModelChoice(ctx, cmd.ConversationID, choice)
+	var next liveModelChoice
+	var changed bool
+	var err error
+	if choiceLocked {
+		_, next, changed, err = mutateConversationChoiceAlreadyLocked(ctx, cmd.ConversationID, nil, mutate)
+	} else {
+		_, next, changed, err = mutateConversationChoice(ctx, cmd.ConversationID, mutate)
+	}
 	if err != nil {
 		return err
 	}
+	if !changed {
+		return nil
+	}
+	revision := next.revision
 	s.log.Info("conversation.model_choice.seeded_from_work", "module", "conversation", "command_id", cmd.CommandID,
 		"operation_id", accepted.OperationID, "conversation_id", cmd.ConversationID,
 		"config_revision", accepted.ConfigRevision.String(), "selection_source", "accepted_work",

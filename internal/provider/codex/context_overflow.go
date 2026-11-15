@@ -107,7 +107,7 @@ func nativeTurnOverflow(log *slog.Logger, req seam.DispatchRequest, out seam.Dis
 	overflow := seam.ContextOverflow{Provider: "codex", ProviderCode: codexContextWindowExceeded}
 	typed := seam.NewContextOverflowError("codex.app-server", overflow,
 		"Codex reported that this thread is longer than "+provider.ModelPossessive(req.Binding.VendorModelID)+
-			" context window. Codex compacts the thread itself before its next turn; send your message again to continue, or use /compact if it repeats.")
+			" context window. Send a follow-up with the same account and model to resume this thread so Codex can compact it before its next turn, or use /compact if it repeats. The failed turn's input is already in the thread.")
 	typed.UnderlyingCause.ProviderStatus = "turn/completed:failed"
 	out.Failure = &typed
 	log.Info("codex: context overflow classified", "receipt", true, "model", req.Binding.VendorModelID,

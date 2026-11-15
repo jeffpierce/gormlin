@@ -37,6 +37,7 @@ import (
 type citationRebuildResult struct {
 	index        *CitationIndex
 	resolved     map[CitationPosting]bool
+	present      map[MemoryRef]struct{}
 	perDB        []CitationDrift // sorted by Database
 	desiredCross []CitationPosting
 	stats        CitationStats
@@ -45,14 +46,17 @@ type citationRebuildResult struct {
 // rebuildCitations walks every database in views, in ascending memory-ID
 // order within each, deriving citation postings from the current memory
 // text. It never writes: this is the earlier dry run, and v1's only mode.
-func rebuildCitations(ctx context.Context, vocabulary []string, views ViewSet) (citationRebuildResult, error) {
+func rebuildCitations(ctx context.Context, vocabulary []string, views ViewSet, lease *citationLease) (citationRebuildResult, error) {
 	names := append([]string(nil), views.Databases()...)
 	sort.Strings(names)
 
-	knownDBs := make(map[string]bool, len(vocabulary))
-	for _, name := range vocabulary {
-		knownDBs[name] = true
+	matcherLease := lease.p.newCitationLease()
+	defer matcherLease.release()
+	matcher, err := newCitationMatcher(ctx, vocabulary, func(entries, bytes int) error { return matcherLease.reserve(ctx, entries, bytes) })
+	if err != nil {
+		return citationRebuildResult{}, err
 	}
+
 	inScope := make(map[string]bool, len(names))
 	for _, name := range names {
 		inScope[name] = true
@@ -67,8 +71,19 @@ func rebuildCitations(ctx context.Context, vocabulary []string, views ViewSet) (
 		return found
 	}
 
+	// Reserve reconciliation's edge maps and drift slices before walking them.
+	for _, name := range names {
+		view, ok := views.View(name)
+		if !ok {
+			return citationRebuildResult{}, projectionUnavailable("A named Palace database in the citation scope is unavailable.", CauseProjectionUnavailable)
+		}
+		if err := lease.reserveScaled(ctx, view.EdgeCount(), 2, 256); err != nil {
+			return citationRebuildResult{}, err
+		}
+	}
 	index := newCitationIndex()
 	resolvedPostings := make(map[CitationPosting]bool)
+	present := make(map[MemoryRef]struct{})
 	desiredLocal := make(map[string]map[int64][]MemoryRef, len(names))
 	desiredCross := make([]CitationPosting, 0)
 	totals := ResolveTotals{}
@@ -79,9 +94,39 @@ func rebuildCitations(ctx context.Context, vocabulary []string, views ViewSet) (
 		if !ok {
 			return citationRebuildResult{}, projectionUnavailable("A named Palace database in the citation scope is unavailable.", CauseProjectionUnavailable)
 		}
+		var budgetErr error
 		walkErr := view.EachMemory(ctx, func(memory Memory) bool {
+			if err := ctx.Err(); err != nil {
+				budgetErr = err
+				return false
+			}
+			scratch := lease.p.newCitationLease()
+			defer scratch.release()
 			src := MemoryRef{Database: name, ID: memory.ID}
-			result := ResolveRefs(src, memory.Subject, memory.Content, knownDBs, exists)
+			result, ordered, err := resolveCitationWithMatcher(ctx, matcher, src, memory.Subject, memory.Content, exists, scratch)
+			if err != nil {
+				budgetErr = err
+				return false
+			}
+			if len(name) > (ProjectionMaxRetainedBytes-512)/8 {
+				budgetErr = citationBoundExceeded()
+				return false
+			}
+			if err := lease.reserve(ctx, 8, 512+len(name)*8); err != nil {
+				budgetErr = err
+				return false
+			}
+			for _, ref := range ordered {
+				if len(ref.Database) > (ProjectionMaxRetainedBytes-768-len(name)*8)/8 {
+					budgetErr = citationBoundExceeded()
+					return false
+				}
+				if err := lease.reserve(ctx, 8, 768+len(ref.Database)*8+len(name)*8); err != nil {
+					budgetErr = err
+					return false
+				}
+			}
+			present[src] = struct{}{}
 
 			for _, target := range result.Resolved {
 				resolvedPostings[CitationPosting{Source: src, Target: target}] = true
@@ -96,10 +141,7 @@ func rebuildCitations(ctx context.Context, vocabulary []string, views ViewSet) (
 			}
 			totals.SelfRefsSkipped += result.SelfRefs
 
-			targets := make([]MemoryRef, 0, len(result.Resolved)+len(result.Dangling))
-			targets = append(targets, result.Resolved...)
-			targets = append(targets, result.Dangling...)
-			index.SetForward(src, targets)
+			index.SetForward(src, ordered)
 			index.SetArchived(src, memory.IsArchived)
 
 			local := make([]MemoryRef, 0, len(result.Resolved))
@@ -113,6 +155,9 @@ func rebuildCitations(ctx context.Context, vocabulary []string, views ViewSet) (
 			desiredLocal[name][memory.ID] = local
 			return true
 		})
+		if budgetErr != nil {
+			return citationRebuildResult{}, budgetErr
+		}
 		if walkErr != nil {
 			return citationRebuildResult{}, walkErr
 		}
@@ -128,6 +173,6 @@ func rebuildCitations(ctx context.Context, vocabulary []string, views ViewSet) (
 		perDB = append(perDB, drift)
 	}
 	stats := index.Stats(totals, CitationQuarantineNotObserved)
-	return citationRebuildResult{index: index, resolved: resolvedPostings, perDB: perDB,
+	return citationRebuildResult{index: index, resolved: resolvedPostings, present: present, perDB: perDB,
 		desiredCross: append([]CitationPosting(nil), desiredCross...), stats: stats}, nil
 }

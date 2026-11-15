@@ -64,7 +64,7 @@ func TestProposeSupersedeDecide(t *testing.T) {
 		t.Fatal("a decided plan must not be decided again")
 	}
 	st, _ = s.Read(ctx, "c")
-	if st.Plans[1].State != StateApproved || st.Plans[1].EditedPlan != "second, edited" || st.ReturnTier != "" {
+	if st.Plans[1].State != StateApproved || st.Plans[1].EditedPlan != "second, edited" || st.ReturnTier != "project" {
 		t.Fatalf("unexpected state after approve %+v", st)
 	}
 }
@@ -95,8 +95,8 @@ func TestApproveCreatesOneGoalFromEditedSteps(t *testing.T) {
 		!strings.Contains(out.Message, "goal-1") || !strings.Contains(out.Message, "goal-0") || !strings.Contains(out.Message, "two, edited") {
 		t.Fatalf("goal %+v record %+v message %q", goals.got, out.Record, out.Message)
 	}
-	if _, err := s.Decide(ctx, DecideInput{ConversationID: "c", ToolCallID: "t1", Decision: DecisionApprove}, nil, goals); err == nil || len(goals.got) != 1 {
-		t.Fatal("a decided plan must not create a second goal")
+	if _, err := s.Decide(ctx, DecideInput{ConversationID: "c", ToolCallID: "t1", Decision: DecisionApprove}, nil, goals); err != nil || len(goals.got) != 1 {
+		t.Fatal("re-delivering a decided plan must not create a second goal")
 	}
 }
 

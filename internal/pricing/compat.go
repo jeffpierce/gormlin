@@ -11,11 +11,10 @@ import (
 )
 
 // PublishCompatRates records one account's stated rates as a snapshot keyed by
-// the account's own pricing identity. An empty list publishes nothing: the
-// account keeps reading as unpriced until a source states a rate. Nothing here
-// guesses a price.
+// the account's own pricing identity. An empty successful publication replaces
+// current prices with an empty snapshot; old snapshots remain historical evidence.
 func (s *Store) PublishCompatRates(accountID, source string, rates []seam.CompatModelRate) {
-	if accountID == "" || len(rates) == 0 {
+	if accountID == "" {
 		return
 	}
 	vendor := seam.PricingVendorForCompatAccount(accountID)
@@ -41,8 +40,12 @@ func (s *Store) PublishCompatRates(accountID, source string, rates []seam.Compat
 		LastObservedAt: &now, LastSuccessAt: &now, ContentSHA256: snapshot.ContentSHA256, ParserVersion: snapshot.ParserVersion,
 		SnapshotID: snapshot.SnapshotID}
 	s.mem.addSnapshot(snapshot, status)
+	effect := "current_account_prices_replaced"
+	if len(rows) == 0 {
+		effect = "current_account_prices_withdrawn"
+	}
 	s.log.Info("pricing: account rates published", "module", "pricing", "vendor", vendor, "source", source,
-		"models", len(sorted), "snapshot_id", snapshot.SnapshotID)
+		"models", len(sorted), "snapshot_id", snapshot.SnapshotID, "effect", effect)
 }
 
 var _ seam.CompatRatePublisher = (*Store)(nil)

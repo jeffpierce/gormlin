@@ -94,6 +94,10 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 		v := append([]string{}, (*cmd.Patch.ComputerUseHolders)...)
 		cmd.Patch.ComputerUseHolders = &v
 	}
+	if cmd.Patch.AccountShortname != nil {
+		v := *cmd.Patch.AccountShortname
+		cmd.Patch.AccountShortname = &v
+	}
 	if cmd.Patch.AccountFullInputWindow != nil {
 		v := *cmd.Patch.AccountFullInputWindow
 		cmd.Patch.AccountFullInputWindow = &v
@@ -109,6 +113,14 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 			v.BillingDay = &day
 		}
 		cmd.Patch.AccountPlanCredit = &v
+	}
+	if cmd.Patch.StandingAgentPermissionTier != nil {
+		v := *cmd.Patch.StandingAgentPermissionTier
+		if v.Tier != nil {
+			tier := *v.Tier
+			v.Tier = &tier
+		}
+		cmd.Patch.StandingAgentPermissionTier = &v
 	}
 	if cmd.Patch.ConversationPermissionTier != nil {
 		v := *cmd.Patch.ConversationPermissionTier
@@ -155,6 +167,18 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 		if v.LoggingRetentionBudgetBytes != nil {
 			budget := *v.LoggingRetentionBudgetBytes
 			v.LoggingRetentionBudgetBytes = &budget
+		}
+		if v.DAGReplayTotalBytes != nil {
+			value := *v.DAGReplayTotalBytes
+			v.DAGReplayTotalBytes = &value
+		}
+		if v.DAGReplayMaxRecords != nil {
+			value := *v.DAGReplayMaxRecords
+			v.DAGReplayMaxRecords = &value
+		}
+		if v.DAGReplayPerRunBytes != nil {
+			value := *v.DAGReplayPerRunBytes
+			v.DAGReplayPerRunBytes = &value
 		}
 		if v.Onboarding != nil {
 			value := *v.Onboarding

@@ -183,7 +183,7 @@ func (p *AuthorityProjection) ApplyRecallAuthority(ctx context.Context, in Recal
 			continue
 		}
 		out.Receipts += len(authority.Receipts)
-		encoded, err := json.Marshal(authority)
+		encoded, err := json.Marshal(authorityResultWire(authority))
 		if err != nil {
 			// A bundle that cannot be encoded is dropped for this one result
 			// rather than failing the whole page: the result set, its order and

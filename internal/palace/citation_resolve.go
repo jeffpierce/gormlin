@@ -12,6 +12,8 @@
 // OutOfScope afterward.
 package palace
 
+import "strings"
+
 // ResolveRefs extracts the references written in a memory's subject and
 // content, then separates existing targets from well-formed dangling ones.
 // Extraction stays delegated to ExtractMemoryRefs so its known-database
@@ -23,7 +25,13 @@ func ResolveRefs(
 	knownDBs map[string]bool,
 	exists func(MemoryRef) bool,
 ) ResolvedRefs {
+	result, _ := resolveOrderedRefs(src, subject, content, knownDBs, exists)
+	return result
+}
+
+func resolveOrderedRefs(src MemoryRef, subject, content string, knownDBs map[string]bool, exists func(MemoryRef) bool) (ResolvedRefs, []MemoryRef) {
 	result := ResolvedRefs{Source: src}
+	var ordered []MemoryRef
 	seen := make(map[MemoryRef]struct{})
 
 	classify := func(ref MemoryRef) {
@@ -36,6 +44,10 @@ func ResolveRefs(
 			result.SelfRefs++
 			return
 		}
+		// Matches borrow the full subject/content backing string; retain only
+		// the bounded database token beyond this view's lifetime.
+		ref.Database = strings.Clone(ref.Database)
+		ordered = append(ordered, ref)
 		if exists != nil && exists(ref) {
 			result.Resolved = append(result.Resolved, ref)
 			return
@@ -50,5 +62,5 @@ func ResolveRefs(
 		classify(ref)
 	}
 
-	return result
+	return result, ordered
 }

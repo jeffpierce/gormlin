@@ -60,7 +60,7 @@ func (r *Router) routeDiscordDelivery(env Envelope, deps Deps, log *slog.Logger)
 	if command != nil {
 		lane = seam.LaneCommand
 	}
-	accepted, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	accepted, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 		var value any
@@ -108,7 +108,7 @@ func (r *Router) routeDiscordAdmin(env Envelope, deps Deps, log *slog.Logger) {
 	if command != nil {
 		lane = seam.LaneCommand
 	}
-	accepted, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	accepted, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		var value any

@@ -1,6 +1,9 @@
 package dom
 
-import "strconv"
+import (
+	"encoding/json"
+	"strconv"
+)
 
 // A page read shows what a person sees in a form: the text in a text box or
 // text area as it is now, a select's chosen option, a checkbox's state. A field
@@ -34,6 +37,15 @@ func withheldReason(reason string) string {
 		return reason
 	}
 	return "unreadable"
+}
+
+// NormalizeTargetValueWithheldReason preserves known classifier reasons and
+// collapses any unknown page-returned reason to the stable unreadable outcome.
+func NormalizeTargetValueWithheldReason(reason string) string {
+	if reason == "" {
+		return ""
+	}
+	return withheldReason(reason)
 }
 
 func normalizeFieldValues(values FieldValues) FieldValues {
@@ -114,3 +126,19 @@ function readField(el,tag,item){
   item.value=clip(value,limit);
   fieldState.budget-=item.value.length;
 }`
+
+// NativeTargetValueExpression builds the qualified post-input read using the
+// same fieldWithheld classifier as page snapshots. It decides before touching
+// el.value and returns no value for a withheld or unreadable classification.
+func NativeTargetValueExpression(selector string) string {
+	quoted, _ := json.Marshal(selector)
+	return `(function(){` + nativeFieldFunctions + `
+var el=document.querySelector(` + string(quoted) + `);
+if(!el)return JSON.stringify({error:"target_missing"});
+var withheld="";
+try{withheld=fieldWithheld(el);}catch(_){withheld="unreadable";}
+var metadata={url:String(location.href).slice(0,4096),title:String(document.title).slice(0,512)};
+if(withheld)return JSON.stringify({value_withheld:withheld,url:metadata.url,title:metadata.title});
+var value=String(el.value==null?"":el.value);
+return JSON.stringify({value:value.slice(0,20000),truncated:value.length>20000,url:metadata.url,title:metadata.title});})()`
+}

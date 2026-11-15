@@ -45,12 +45,26 @@ func (r *Router) routeWorkerRoster(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyError(env, seam.CodeProtocolUnqualified, "Worker stop requires action stop and one exact work_origin_id.", log)
 			return
 		}
-		ok, rejection := deps.Lanes.SubmitRecovery(seam.LaneCancel, env.CorrelationID, func(ctx context.Context) {
+		ok, rejection := deps.Lanes.SubmitRecoveryRequest(seam.LaneCancel, env, func(ctx context.Context) {
 			ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
 			defer cancel()
 			result, err := deps.WorkerRosterStop.StopChildForOperator(ctx, principal, req.WorkOriginID)
 			if err != nil {
-				r.replyError(env, typedCode(err, seam.CodeRouteUnavailable), "The child stop could not be settled; refresh its retained state before retrying.", log)
+				var pending *seam.WorkAdmissionUnsettledError
+				if errors.As(err, &pending) && pending != nil {
+					message := "The work admission outcome and Stop are unconfirmed. Refresh to inspect the worker's state."
+					operation := string(pending.OperationID)
+					if rosterOperationID.MatchString(operation) && safeRosterErrorText(operation) == operation {
+						message = "The work admission outcome and Stop for operation " + operation + " are unconfirmed. Refresh to inspect the worker's state."
+					}
+					r.replyError(env, seam.CodeRouteUnavailable, message, log)
+					return
+				}
+				_, cause := workerRosterFailureCause(err)
+				if cause == "" {
+					cause = "the retained worker state is unavailable"
+				}
+				r.replyError(env, typedCode(err, seam.CodeRouteUnavailable), "The child stop could not be settled: "+cause, log)
 				return
 			}
 			if result.Disposition == "cancel_requested" {
@@ -93,7 +107,7 @@ func (r *Router) routeWorkerRoster(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyError(env, seam.CodeProtocolUnqualified, "Worker roster page size must be 1..50.", log)
 		return
 	}
-	ok, rejection := deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		started := time.Now()
@@ -188,6 +202,7 @@ func rosterCauseInContext(err, inner error, description string) string {
 }
 
 var (
+	rosterOperationID      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 	rosterSecretAssignment = regexp.MustCompile(`(?i)\b((?:[A-Za-z_]*(?:API_KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTHORIZATION|COOKIE)[A-Za-z_]*)\s*[:=]\s*)[^\s,;]+`)
 	rosterBearerToken      = regexp.MustCompile(`(?i)\b(Bearer\s+)[A-Za-z0-9._~+/-]{8,}`)
 	rosterAPIKey           = regexp.MustCompile(`\b(?:sk-(?:ant-|proj-)?|AIza)[A-Za-z0-9_-]{10,}`)

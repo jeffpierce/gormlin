@@ -139,8 +139,8 @@ func TestDarwinFilesystemAliasesUseOneRootIdentity(t *testing.T) {
 	if _, err = os.Stat(unownedRoot); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("forward created absent profile-adoption target %q: stat err=%v", unownedRoot, err)
 	}
-	if got := NamesFor(unownedRoot); got != (Names{}) || RootKey(unownedRoot) != "" {
-		t.Fatalf("absent root was assigned an owner identity: names=%+v key=%q", got, RootKey(unownedRoot))
+	if got := NamesFor(unownedRoot); got.Key == "" || RootKey(unownedRoot) != got.Key {
+		t.Fatalf("absent root has no stable pre-publication identity: names=%+v key=%q", got, RootKey(unownedRoot))
 	}
 }
 

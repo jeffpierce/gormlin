@@ -1,7 +1,6 @@
 package credentialauthority
 
 import (
-	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -34,7 +33,11 @@ func NewProtectedMaterialStore(db *homes.Homes) *ProtectedMaterialStore {
 	return &ProtectedMaterialStore{db: db}
 }
 
-func (s *ProtectedMaterialStore) PutAPIKey(_ context.Context, sourceID, accountID, providerID, routeTypeID string, key []byte) error {
+func (s *ProtectedMaterialStore) PutAPIKey(ctx context.Context, sourceID, accountID, providerID, routeTypeID string, key []byte) error {
+	return s.putAPIKey(ctx, sourceID, accountID, providerID, routeTypeID, key, nil)
+}
+
+func (s *ProtectedMaterialStore) putAPIKey(_ context.Context, sourceID, accountID, providerID, routeTypeID string, key []byte, prior *MaterialSnapshot) error {
 	if s == nil || s.db == nil || sourceID == "" || accountID == "" || providerID == "" || routeTypeID == "" || len(key) == 0 || len(key) > maxProtectedMaterial {
 		return errors.New("protected provider material coordinates are invalid")
 	}
@@ -48,23 +51,29 @@ func (s *ProtectedMaterialStore) PutAPIKey(_ context.Context, sourceID, accountI
 		return err
 	}
 	defer zeroMaterial(protected)
-	var replaced []byte
 	err = s.materialMutate("put", func(rows []materialRow) ([]materialRow, error) {
+		if prior != nil && !prior.matches(rows) {
+			return nil, errors.New("provider material changed before replacement")
+		}
 		for i := range rows {
 			if rows[i].SourceID == sourceID {
 				if rows[i].AccountID != accountID || rows[i].ProviderID != providerID || rows[i].RouteTypeID != routeTypeID {
 					return nil, errors.New("provider material identity mismatch")
 				}
-				replaced = rows[i].Blob
 				rows[i].Blob = append([]byte(nil), protected...)
 				return rows, nil
 			}
 		}
 		return append(rows, materialRow{SourceID: sourceID, AccountID: accountID, ProviderID: providerID, RouteTypeID: routeTypeID, Blob: append([]byte(nil), protected...)}), nil
 	})
-	if err == nil && replaced != nil && !bytes.Equal(replaced, protected) {
-		releaseReplaced(sourceID, replaced)
+	if err != nil {
+		releaseReplaced(sourceID, protected)
 	}
+	if err == nil && prior != nil {
+		prior.candidate = append([]byte(nil), protected...)
+	}
+	// Keep formerly published versions: snapshots and copied profiles can still
+	// reference them. Only unpublished material is safe to automatically remove.
 	return err
 }
 
@@ -77,6 +86,9 @@ func releaseReplaced(sourceID string, blob []byte) {
 }
 
 func (s *ProtectedMaterialStore) ReadAPIKey(ctx context.Context, sourceID, accountID, providerID, routeTypeID string) ([]byte, error) {
+	if key, matched, err := s.readPrepared(ctx, sourceID, accountID, providerID, routeTypeID); matched {
+		return key, err
+	}
 	return s.readAPIKey(ctx, sourceID, accountID, providerID, routeTypeID, 0)
 }
 
@@ -167,7 +179,7 @@ func (s *ProtectedMaterialStore) rewriteMaterial(_ context.Context, sourceID str
 		return replaceBlobIf(rows, sourceID, oldBlob, blob)
 	})
 	if err != nil {
-		if sealed && errors.Is(err, errLegacyMaterialChanged) {
+		if sealed {
 			releaseReplaced(sourceID, blob)
 		}
 		return err
@@ -192,7 +204,7 @@ func (s *ProtectedMaterialStore) DeleteAPIKey(_ context.Context, sourceID string
 		return withoutSource(rows, sourceID), nil
 	})
 	if err == nil && removed != nil {
-		releaseReplaced(sourceID, removed)
+		// Retain published material for copied profiles/backups; remove only this row.
 		secretstore.ClearNotice(materialSubject(sourceID))
 	}
 	return err

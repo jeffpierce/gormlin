@@ -65,8 +65,10 @@ const (
 // internal/palace never imports internal/seam's wire package for a bare
 // string and internal/seam never imports internal/palace's projection types.
 const (
-	PalaceRecallDegradedNoEmbedding = "degraded_no_embedding"
-	PalaceRecallDegradedEmptyCohort = "degraded_empty_cohort"
+	PalaceRecallDegradedNoEmbedding       = "degraded_no_embedding"
+	PalaceRecallDegradedEmptyCohort       = "degraded_empty_cohort"
+	PalaceRecallDegradedPartialCohort     = "degraded_partial_cohort"
+	PalaceRecallDegradedUnqualifiedCohort = "degraded_unqualified_cohort"
 )
 
 // RecallOptions is the sole declaration of the recall request shape:
@@ -75,16 +77,20 @@ const (
 // semantic surface. Limit is PalaceRecallMinLimit..PalaceRecallMaxLimit and
 // defaults to PalaceRecallDefaultLimit; a caller sending 0 gets the default,
 // never an empty page. Archive defaults to PalaceRecallArchiveActive.
+// AuthorityIntent defaults to current; historical includes superseded results
+// and their lineage. An unrecognized intent uses current with a warning and
+// cannot authorize graph expansion.
 // GraphExpand and GraphContext are independently kill-gated, off by default
 // (stage 8 and stage 9 of the contract); GraphTopN applies only to
 // GraphContext and defaults to 5 at depth 1 when zero.
 type RecallOptions struct {
-	Query        string        `json:"query"`
-	Archive      PalaceArchive `json:"archive,omitempty"`
-	Limit        int           `json:"limit,omitempty"`
-	GraphExpand  bool          `json:"graph_expand,omitempty"`
-	GraphContext bool          `json:"graph_context,omitempty"`
-	GraphTopN    int           `json:"graph_top_n,omitempty"`
+	Query           string        `json:"query"`
+	Archive         PalaceArchive `json:"archive,omitempty"`
+	AuthorityIntent string        `json:"authority_intent,omitempty"`
+	Limit           int           `json:"limit,omitempty"`
+	GraphExpand     bool          `json:"graph_expand,omitempty"`
+	GraphContext    bool          `json:"graph_context,omitempty"`
+	GraphTopN       int           `json:"graph_top_n,omitempty"`
 }
 
 // PalaceRecallSingleRequest is the single-database call (action "single"):
@@ -150,18 +156,21 @@ type PalaceRecallItem struct {
 // PalaceRecallPage is the bounded page shape the bridge query, the
 // palace_recall tool and the HTTP/MCP face all return.
 type PalaceRecallPage struct {
-	Scope           string                   `json:"scope"`
-	ScopeWarning    string                   `json:"scope_warning,omitempty"`
-	Results         []PalaceRecallItem       `json:"results"`
-	Count           int                      `json:"count"`
-	SearchMethod    string                   `json:"search_method"`
-	GateReasonCode  PalaceRecallGate         `json:"gate_reason_code"`
-	AuthorityIntent string                   `json:"authority_intent,omitempty"`
-	Degradation     *PalaceRecallDegradation `json:"degradation,omitempty"`
-	GraphContext    json.RawMessage          `json:"graph_context,omitempty"`
-	Profile         PalaceEmbeddingProfile   `json:"profile"`
-	Generations     []PalaceRecallGeneration `json:"generations"`
-	ObservedAt      string                   `json:"observed_at"`
+	Scope                  string                    `json:"scope"`
+	ScopeWarning           string                    `json:"scope_warning,omitempty"`
+	Results                []PalaceRecallItem        `json:"results"`
+	Count                  int                       `json:"count"`
+	SearchMethod           string                    `json:"search_method"`
+	GateReasonCode         PalaceRecallGate          `json:"gate_reason_code"`
+	AuthorityIntent        string                    `json:"authority_intent,omitempty"`
+	AuthorityIntentWarning string                    `json:"authority_intent_warning,omitempty"`
+	Degradation            *PalaceRecallDegradation  `json:"degradation,omitempty"`
+	Coverage               []PalaceRecallCoverage    `json:"coverage"`
+	GraphBundles           []PalaceRecallGraphBundle `json:"graph_bundles,omitempty"`
+	GraphContext           json.RawMessage           `json:"graph_context,omitempty"`
+	Profile                PalaceEmbeddingProfile    `json:"profile"`
+	Generations            []PalaceRecallGeneration  `json:"generations"`
+	ObservedAt             string                    `json:"observed_at"`
 }
 
 // PalaceRecallService is the recall leaf's consumer surface. Its

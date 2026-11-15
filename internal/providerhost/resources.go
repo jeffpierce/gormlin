@@ -23,6 +23,9 @@ import (
 )
 
 type Options struct {
+	// Lifetime owns retained observers and operations. Open's context only
+	// bounds construction. Nil preserves the caller's existing context contract.
+	Lifetime        context.Context
 	Homes           *homes.Homes
 	Config          *config.Authority
 	FingerprintKey  credentialauthority.FingerprintKeyProvider
@@ -44,6 +47,7 @@ type Options struct {
 type Resources struct {
 	Credentials       *credentialauthority.Authority
 	ProtectedMaterial *credentialauthority.ProtectedMaterialStore
+	OAuthSessions     *credentialauthority.OAuthBundleStore
 	Runtime           *providerruntime.Registry
 	Activation        *provideractivation.Authority
 	ManagedRecovery   seam.ManagedRecoveryResolver
@@ -62,6 +66,8 @@ type Resources struct {
 	closeMu           sync.Mutex
 	closeErr          error
 	closeDone         chan struct{}
+	closeChanged      chan struct{}
+	closeRetired      bool
 	progress          shutdownProgress
 	diagnosticMu      sync.Mutex
 	nativeVersions    map[string]*nativeVersionObservation
@@ -73,6 +79,13 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 	if ctx == nil || ctx.Err() != nil {
 		return nil, resourceError("context_invalid")
 	}
+	lifetime := options.Lifetime
+	if lifetime == nil {
+		lifetime = ctx
+	}
+	if lifetime.Err() != nil {
+		return nil, resourceError("lifetime_closed")
+	}
 	if options.Homes == nil || options.Config == nil || options.FingerprintKey == nil ||
 		options.RequestCodec == nil || options.StreamCodec == nil || options.Usage == nil {
 		return nil, resourceError("explicit_dependencies_required")
@@ -82,6 +95,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 		log = slog.Default()
 	}
 	protectedMaterial := credentialauthority.NewProtectedMaterialStore(options.Homes)
+	oauthSessions := credentialauthority.NewOAuthBundleStore(options.Homes, log)
 	readEnvironment := options.NativeEnvironment
 	if readEnvironment == nil {
 		base := append([]string(nil), options.BaseEnv...)
@@ -92,7 +106,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 		Homes: options.Homes, Logger: log, FingerprintKey: options.FingerprintKey,
 		ConfigValidator: options.Config.ValidateCredentialMutation,
 		Adapters: []credentialauthority.SourceAdapter{
-			&credentialsource.AnthropicObserver{Logger: log},
+			&credentialsource.AnthropicObserver{Logger: log, Sessions: oauthSessions},
 			&credentialsource.CodexObserver{Logger: log, RefreshImportedExecutable: newCodexExecutableRefresh(readEnvironment), Logins: codexLogins.asRecords()},
 			&credentialsource.AnthropicEnvTokenObserver{Logger: log},
 			&credentialsource.GeminiAPIKeyObserver{Logger: log},
@@ -125,16 +139,18 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 	runtime := providerruntime.New(providerruntime.Options{Logger: log, RetireTimeout: runtimeRetireTimeout})
 	gens := providergeneration.New(log)
 	native := newNativeResourceOwner(options, credentials, log)
+	resources := &Resources{
+		Credentials: credentials, ProtectedMaterial: protectedMaterial, OAuthSessions: oauthSessions, Runtime: runtime,
+		ManagedRecovery: native, native: native, Usage: options.Usage, log: log,
+		operations: newResourceOperations(lifetime), codexLogins: codexLogins,
+	}
 	factory, err := newRouteFactory(ctx, options, native, log)
 	compatRates := &CompatRateHub{}
 	if factory != nil {
 		factory.compatRates = compatRates
 	}
 	if err != nil {
-		_ = native.close(ctx)
-		_ = credentials.Close()
-		runtime.Close()
-		return nil, err
+		return nil, resources.closeFailedOpen(err)
 	}
 	activation, err := provideractivation.New(provideractivation.Options{
 		Config: options.Config, Homes: options.Homes, Runtime: runtime, Logger: log,
@@ -146,20 +162,12 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 		},
 	})
 	if err != nil {
-		_ = native.close(ctx)
-		_ = credentials.Close()
-		runtime.Close()
-		return nil, err
+		return nil, resources.closeFailedOpen(err)
 	}
-	resources := &Resources{
-		Credentials: credentials, ProtectedMaterial: protectedMaterial, Runtime: runtime, Activation: activation,
-		ManagedRecovery: native, native: native, Usage: options.Usage, log: log,
-		ModelDiscovery: modeldiscovery.New(options.Homes, runtime, log),
-		operations:     newResourceOperations(ctx),
-		codexLogins:    codexLogins,
-		CompatRates:    compatRates,
-	}
-	resources.recovery = newRouteRecovery(ctx, resources, options.Config, log)
+	resources.Activation = activation
+	resources.ModelDiscovery = modeldiscovery.New(options.Homes, runtime, log)
+	resources.CompatRates = compatRates
+	resources.recovery = newRouteRecovery(lifetime, resources, options.Config, log)
 	runtime.SetRouteRecovery(resources.recovery.recover)
 	return resources, nil
 }

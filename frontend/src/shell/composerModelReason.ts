@@ -1,8 +1,6 @@
 import { modelNoteText } from '../bridge/modelInventoryText';
 
-const notChatReasons = new Set(['ollama: chat_completion_unsupported', 'gemini: speech_output_model',
-  'gemini: music_output_model', 'gemini: interactions_api_only', 'gemini: transcription_model', 'gemini: live_audio_model',
-  'gemini: image_output_model', 'gemini: computer_use_model', 'gemini: not_chat_model']);
+const notChatReasons = new Set(['ollama: chat_completion_unsupported']);
 
 /** Route failures retain their actual cause; model inventory has separate advisory copy. */
 export function composerModelReason(reason: string | undefined): string | undefined {
@@ -33,11 +31,11 @@ export function composerModelNote(note: string | undefined): string | undefined 
   return unmappedModelNoteCode(note) ? UNMAPPED_MODEL_NOTE : note;
 }
 
-/** Models whose provider listing says they cannot chat (Ollama embedders; Gemini
- * speech, music, transcription, image and live-audio generators; OpenAI embedding,
+/** Models whose provider listing says they cannot chat (Ollama embedders; OpenAI embedding,
  * speech, transcription, image, video, moderation, realtime, audio and
- * legacy-completions families) are not chat choices. Admin still lists them with
- * the reason, and the onboarding picker already excludes them. */
+ * legacy-completions families) are not chat choices. Gemini name-family
+ * classifications are advisory because its inventory lists generateContent
+ * support; the provider decides whether a selected model accepts the request. */
 export function isChatCapableModel(model: { readonly unavailable_reason?: string }): boolean {
   const reason = model.unavailable_reason;
   if (reason === undefined) return true;

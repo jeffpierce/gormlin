@@ -11,8 +11,11 @@ import (
 func openAttachment(_ context.Context, endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID) (seam.ConversationAttachment, error) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
+	if registered := live.endpoints[endpoint.EndpointID]; registered != nil && (registered.closed || registered.closing) {
+		return seam.ConversationAttachment{}, catalogError(seam.CodeAttachmentStale, "endpoint_closing", "This host endpoint is closing; open the conversation on an active host.")
+	}
 	for _, a := range live.attachments {
-		if a.ConversationID == conversationID && !a.Closed {
+		if a.ConversationID == conversationID && a.EndpointID == endpoint.EndpointID && !a.Closed {
 			return *a, nil
 		}
 	}

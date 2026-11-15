@@ -17,7 +17,7 @@ export interface UsageStripProps {
   readonly contextTooltip?: string;
   readonly contextPending?: boolean;
   readonly contextStale?: boolean;
-  /** Estimated from the last request on a different model; rendered with a ~ prefix. */
+  /** Percentage uses an estimated input or an unconfirmed planned window; rendered with a ~ prefix. */
   readonly contextEstimated?: boolean;
   /** The host confirmed no provider request has happened in this conversation yet. */
   readonly contextNoRequest?: boolean;
@@ -71,7 +71,7 @@ function compactCount(value: UsageValue): string {
 
 /** Windows the model did not report stay named on the face, not only in the tooltip. */
 function windowSourceSuffix(source: string | undefined): string {
-  return source === 'gormlin_default' ? ' · default window' : source === 'configured_window' ? ' · your window' : '';
+  return source === 'gormlin_default' ? ' · default window' : source === 'configured_window' ? ' · your window' : source === 'planned_request' ? ' · planned window' : '';
 }
 
 function percentText(value: UsageValue, estimated = false): string {
@@ -141,13 +141,16 @@ export function UsageStrip({
   contextTools,
 }: UsageStripProps): ReactElement {
   const contextPercentNumber = percentValue(contextPercent);
+  const percentEstimated = contextEstimated || (contextWindowSource === 'planned_request' && contextPercentNumber !== undefined);
   // Neither face is ever a bare dash: a percentage, else the count, else the stated reason.
   const fallback = contextFallback ?? (contextNoRequest ? 'no request yet' : 'unavailable');
+  const qualifiers = `${percentEstimated ? ' · estimated' : ''}${windowSourceSuffix(contextWindowSource)}${contextPending ? ' · previous' : ''}${contextStale ? ' · stale' : ''}`;
   const contextLabel = !hasValue(contextTokens) && !hasValue(contextPercent)
-    ? `ctx ${fallback}`
-    : `ctx ${hasValue(contextTokens) ? supplied(contextTokens) : ''}${hasValue(contextPercent) ? `${hasValue(contextTokens) ? ' · ' : ''}${percentText(contextPercent, contextEstimated)}` : ''}${contextEstimated ? ' · estimated' : ''}${windowSourceSuffix(contextWindowSource)}${contextPending ? ' · previous' : ''}${contextStale ? ' · stale' : ''}`;
-  const compactLabel = hasValue(contextPercent) ? percentText(contextPercent, contextEstimated)
+    ? `ctx ${fallback}${qualifiers}`
+    : `ctx ${hasValue(contextTokens) ? supplied(contextTokens) : ''}${hasValue(contextPercent) ? `${hasValue(contextTokens) ? ' · ' : ''}${percentText(contextPercent, percentEstimated)}` : ''}${qualifiers}`;
+  const compactValue = hasValue(contextPercent) ? percentText(contextPercent, percentEstimated)
     : hasValue(contextTokens) ? `${contextEstimated ? '~' : ''}${supplied(contextTokens)}` : fallback;
+  const compactLabel = `${compactValue}${qualifiers}`;
   const inputLowerBound = hasValue(todayInput) && todayInputPartial;
   const outputLowerBound = hasValue(todayOutput) && todayOutputPartial;
   const contextHelp = contextTooltip ?? 'Context usage is unavailable until the host can measure a provider request.';
@@ -175,7 +178,7 @@ export function UsageStrip({
           <span className="usage-strip__context gormlin-focus-ring" role="group" aria-label="Context usage">
             <span
               className="usage-strip__context-bar"
-              data-measurement={contextPercentNumber === undefined ? 'unmeasured' : contextEstimated ? 'estimated' : 'observed'}
+              data-measurement={contextPercentNumber === undefined ? 'unmeasured' : percentEstimated ? 'estimated' : 'observed'}
               role={contextPercentNumber === undefined ? 'status' : 'meter'}
               aria-label="Usable context budget usage"
               aria-valuemin={0}

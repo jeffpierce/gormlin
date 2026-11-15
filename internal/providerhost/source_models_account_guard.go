@@ -21,6 +21,7 @@ type sourceModelsAccountListing struct {
 }
 
 type sourceModelsAccountFlight struct {
+	identity  SourceModelsAccountRoute
 	done      chan struct{}
 	startedAt time.Time
 	waiters   uint64
@@ -89,17 +90,25 @@ func (c *SourceModelsCommand) guardedAccountListing(ctx context.Context,
 	if flight := guard.inFlight[key]; flight != nil {
 		flight.waiters++
 		waiters := flight.waiters
+		same := sameAccountListingIdentity(flight.identity, route)
 		guard.mu.Unlock()
-		c.logSuppressedListing(request, key, route, "identical_request_in_flight", "coalesced", 0, "", waiters)
+		c.logSuppressedListing(request, key, route, accountFlightCause(same), "coalesced", 0, "", waiters)
 		select {
 		case <-flight.done:
+			if !same {
+				if ctx.Err() != nil {
+					return nil, route, seam.SourceModelsCauseProviderUnavailable
+				}
+				request.Force = true
+				return c.listAccount(ctx, request)
+			}
 			age := nonnegativeDuration(c.now().Sub(flight.listing.completedAt))
 			return flight.listing.result("coalesced", age)
 		case <-ctx.Done():
 			return nil, route, seam.SourceModelsCauseProviderUnavailable
 		}
 	}
-	flight := &sourceModelsAccountFlight{done: make(chan struct{}), startedAt: now}
+	flight := &sourceModelsAccountFlight{done: make(chan struct{}), startedAt: now, identity: route}
 	guard.inFlight[key] = flight
 	trigger := "first_observation"
 	if hasRetained {

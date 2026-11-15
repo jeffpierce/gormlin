@@ -55,6 +55,7 @@ func (s *Service) ReadHistory(ctx context.Context, q seam.GoalEfficiencyHistoryQ
 	var assessments []seam.GoalEfficiencyAssessment
 	for _, a := range stored {
 		if inScope[a.GoalID] {
+			a = s.qualifyHistoricalAssessment(ctx, q.PrincipalID, a)
 			assessments = append(assessments, a)
 		}
 	}
@@ -70,6 +71,35 @@ func (s *Service) ReadHistory(ctx context.Context, q seam.GoalEfficiencyHistoryQ
 		out.NextCursor = encodeCursor(offset + limit)
 	}
 	return out, nil
+}
+
+// Historical records stay immutable. This read projection prevents an old
+// assessment from claiming current eligibility after its accounting changes.
+func (s *Service) qualifyHistoricalAssessment(ctx context.Context, principal seam.OpaqueID, assessment seam.GoalEfficiencyAssessment) seam.GoalEfficiencyAssessment {
+	reader, ok := s.specs.(interface {
+		EfficiencyCompletionCurrent(context.Context, seam.OpaqueID, seam.GoalEfficiencyCompletion) (bool, error)
+	})
+	if !ok || len(assessment.LinkedCompletions) == 0 {
+		markHistoricalAssessmentIncomplete(&assessment, "Current completion accounting could not be verified for this historical assessment.")
+		return assessment
+	}
+	for _, linked := range assessment.LinkedCompletions {
+		current, err := reader.EfficiencyCompletionCurrent(ctx, principal, linked)
+		if err != nil {
+			markHistoricalAssessmentIncomplete(&assessment, "Current completion accounting could not be verified for this historical assessment.")
+			return assessment
+		}
+		if !current {
+			markHistoricalAssessmentIncomplete(&assessment, "Completion accounting changed or requires attribution review since this historical assessment; assess again.")
+			return assessment
+		}
+	}
+	return assessment
+}
+
+func markHistoricalAssessmentIncomplete(assessment *seam.GoalEfficiencyAssessment, reason string) {
+	markMetricsIncomplete(assessment, reason)
+	assessment.Eligibility, assessment.EligibilityReason = "incomplete", reason
 }
 
 // newestPage returns one page of items, newest first (items arrive oldest first).

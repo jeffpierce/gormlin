@@ -1,8 +1,18 @@
 package conversation
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"sync"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
+
+// Orders rollover intent publication and result capture through their durable
+// child-job writes. No producer or owner callback is invoked under this lock.
+var childCloseoutMu sync.Mutex
 
 // A completed result whose source operation started a context rollover is a
 // handoff closeout, not the work origin's result. Rollover intents that have
@@ -14,46 +24,158 @@ import (
 
 // closeoutRolloverFor names the rollover started from the result's source
 // operation, when the result is a completed closeout.
-func closeoutRolloverFor(obs seam.ChildResultObservation) seam.OpaqueID {
+type childRolloverEvidenceError struct{ cause error }
+
+func (e childRolloverEvidenceError) Error() string {
+	return "read child rollover evidence: " + e.cause.Error()
+}
+func (e childRolloverEvidenceError) Unwrap() error { return e.cause }
+
+func closeoutRolloverFor(ctx context.Context, obs seam.ChildResultObservation) (seam.OpaqueID, error) {
 	if obs.Outcome != seam.OutcomeCompleted {
-		return ""
+		return "", nil
 	}
-	view, found := rolloverFromSource(obs.Source.OperationID)
+	command, found, err := joinRolloverCommandBySource(ctx, obs.Source.OperationID)
+	if err != nil {
+		return "", childRolloverEvidenceError{cause: err}
+	}
 	if !found {
-		return ""
+		return "", nil
 	}
-	return view.CommandID
+	return command, nil
+}
+
+// Replays must not turn incomplete rollover evidence into a successful result.
+// The caller holds childCloseoutMu, as for a newly captured observation.
+func (s *Store) qualifyCapturedCloseout(ctx context.Context, st *childState, obs seam.ChildResultObservation) (seam.ChildResultObservation, error) {
+	command, err := closeoutRolloverFor(ctx, obs)
+	if err != nil || command == "" || command == obs.CloseoutRolloverCommandID {
+		return obs, err
+	}
+	if err = s.persistCloseoutMarker(ctx, obs, command); err != nil {
+		return seam.ChildResultObservation{}, fmt.Errorf("save child result %s closeout: %w", obs.ResultID, err)
+	}
+	st.mu.Lock()
+	current, found := st.results[obs.ResultID]
+	if found {
+		current.CloseoutRolloverCommandID = command
+		st.results[obs.ResultID] = current
+		obs = current
+	}
+	st.mu.Unlock()
+	return obs, nil
 }
 
 // markCloseoutRollover stamps the already captured completed results of the
 // operation a rollover started from.
-func (s *Store) markCloseoutRollover(operation, command seam.OpaqueID) {
+// The caller holds childCloseoutMu. Each retained marker is committed before
+// its process projection changes; a retry verifies and reuses saved markers.
+func (s *Store) markCloseoutRollover(ctx context.Context, operation, command seam.OpaqueID) error {
 	if operation == "" {
-		return
+		return nil
 	}
 	st, err := s.children()
 	if err != nil {
-		s.log.Error("conversation.child.closeout_mark_failed", "module", "conversation", "operation_id", operation, "command_id", command, "cause", err.Error())
-		return
+		return err
 	}
-	var marked []seam.ChildResultObservation
-	st.mu.Lock()
-	for id, r := range st.results {
-		if r.Source.OperationID == operation && r.Outcome == seam.OutcomeCompleted && r.CloseoutRolloverCommandID == "" {
-			r.CloseoutRolloverCommandID = command
-			st.results[id] = r
-			marked = append(marked, r)
+	// Captures reserve under childCloseoutMu before their durable replacement.
+	// A released-but-unconfirmed attempt must not become rollover evidence just
+	// because its bytes happen to be visible to the retained scan.
+	if err = checkPendingChildCaptureOperation(st.root, operation); err != nil {
+		return err
+	}
+	marked, err := s.retainedCloseoutResults(ctx, st, operation)
+	if err != nil {
+		return err
+	}
+	sort.Slice(marked, func(i, j int) bool {
+		if marked[i].ChildWorkOriginID != marked[j].ChildWorkOriginID {
+			return marked[i].ChildWorkOriginID < marked[j].ChildWorkOriginID
 		}
-	}
-	st.mu.Unlock()
+		return marked[i].ResultID < marked[j].ResultID
+	})
+	var finish []func()
+	defer func() {
+		for i := len(finish) - 1; i >= 0; i-- {
+			finish[i]()
+		}
+	}()
+	owners := make(map[seam.OpaqueID]bool)
 	for _, r := range marked {
-		if err = s.recordChildResultDurable(r); err != nil {
-			s.log.Error("conversation.child.closeout_mark_failed", "module", "conversation", "result_id", r.ResultID, "command_id", command, "cause", err.Error())
+		if owners[r.ChildWorkOriginID] {
 			continue
 		}
+		done, beginErr := s.homes.Jobs.BeginOwnerOperation(ctx, string(r.ChildWorkOriginID))
+		if beginErr != nil {
+			return beginErr
+		}
+		owners[r.ChildWorkOriginID] = true
+		finish = append(finish, done)
+	}
+	for _, r := range marked {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		if err = s.persistCloseoutMarker(ctx, r, command); err != nil {
+			return fmt.Errorf("save child result %s closeout: %w", r.ResultID, err)
+		}
+		st.mu.Lock()
+		current, exists := st.results[r.ResultID]
+		if exists {
+			current.CloseoutRolloverCommandID = command
+			st.results[r.ResultID] = current
+		}
+		st.mu.Unlock()
 		s.log.Info("conversation.child.closeout_marked", "module", "conversation", "result_id", r.ResultID, "child_origin_id", r.ChildWorkOriginID,
 			"operation_id", operation, "command_id", command)
 	}
+	return nil
+}
+
+func (s *Store) persistCloseoutMarker(ctx context.Context, obs seam.ChildResultObservation, command seam.OpaqueID) error {
+	ctx, flush := stateNotificationScope(ctx)
+	defer flush()
+	childJobMu.Lock()
+	var notify func()
+	defer func() {
+		childJobMu.Unlock()
+		if notify != nil {
+			finishAfterStateNotifications(ctx, notify)
+		}
+	}()
+	job, _, err := s.homes.Jobs.ReadRetained(string(obs.ChildWorkOriginID))
+	if err != nil {
+		return err
+	}
+	var rec childOriginRecord
+	if err = json.Unmarshal(job.Body, &rec); err != nil {
+		return err
+	}
+	if job.Kind != childJobKind || rec.Admission.WorkOriginID != obs.ChildWorkOriginID || rec.Admission.Producer != obs.Producer || rec.Admission.Child != obs.Child || rec.Admission.Destination != obs.Parent {
+		return fmt.Errorf("child assignment identity changed")
+	}
+	for i := range rec.Results {
+		r := &rec.Results[i]
+		if r.ResultID != obs.ResultID {
+			continue
+		}
+		if r.ChildWorkOriginID != obs.ChildWorkOriginID || r.ReceiptID != obs.ReceiptID || r.ResultSequence != obs.ResultSequence ||
+			r.Source != obs.Source || r.Outcome != obs.Outcome || r.Producer != obs.Producer || r.Child != obs.Child || r.Parent != obs.Parent {
+			return fmt.Errorf("retained child result identity changed")
+		}
+		if r.CloseoutRolloverCommandID != "" {
+			if r.CloseoutRolloverCommandID != command {
+				return fmt.Errorf("child result already names a different rollover")
+			}
+			return nil
+		}
+		r.CloseoutRolloverCommandID = command
+		if job.Body, err = json.Marshal(rec); err != nil {
+			return err
+		}
+		return s.homes.Jobs.WriteDeferred(job, &notify)
+	}
+	return fmt.Errorf("retained child result is missing")
 }
 
 // ChildResultCloseoutRollover reads the rollover a retained result closed out,

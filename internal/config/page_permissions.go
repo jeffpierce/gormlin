@@ -24,6 +24,9 @@ var pagePermissionName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 func PagePermissionDecision(rules []seam.PagePermissionRule, origin, permission string) string {
 	for _, r := range rules {
 		if r.Origin == origin && r.Permission == permission {
+			if state := PagePermissionNameState(permission); state != "active" {
+				return state // never turn an ambiguous legacy key into authorization
+			}
 			return r.Decision
 		}
 	}
@@ -36,8 +39,8 @@ func validatePagePermissionEdit(edit seam.PagePermissionEdit) error {
 		(parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return fmt.Errorf("page permission origin %q must be scheme://host[:port] with no path", edit.Origin)
 	}
-	if !pagePermissionName.MatchString(edit.Permission) {
-		return fmt.Errorf("page permission name %q must be lower-case letters, digits and underscores", edit.Permission)
+	if PagePermissionNameState(edit.Permission) != "active" {
+		return fmt.Errorf("page permission name %q is invalid or an ambiguous legacy application scheme; choose the exact scheme again", edit.Permission)
 	}
 	switch edit.Decision {
 	case "", PagePermissionAllow, PagePermissionBlock:
@@ -49,6 +52,24 @@ func validatePagePermissionEdit(edit seam.PagePermissionEdit) error {
 // applyPagePermission sets, replaces or clears one rule. Origin is stored in
 // the canonical lower-case scheme://host[:port] form CEF reports.
 func applyPagePermission(c Config, edit seam.PagePermissionEdit) (Config, error) {
+	// File input deliberately stays loadable even when malformed. An exact
+	// existing stored row can always be removed, without normalizing its bytes
+	// into a different row or validating it as permission to create a grant.
+	if edit.Decision == "" {
+		rules := make([]seam.PagePermissionRule, 0, len(c.PagePermissions))
+		found := false
+		for _, r := range c.PagePermissions {
+			if r.Origin == edit.Origin && r.Permission == edit.Permission {
+				found = true
+				continue
+			}
+			rules = append(rules, r)
+		}
+		if found {
+			c.PagePermissions = rules
+			return c, nil
+		}
+	}
 	edit.Origin = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(edit.Origin), "/"))
 	if err := validatePagePermissionEdit(edit); err != nil {
 		return Config{}, invalidPolicy(err.Error())
@@ -98,7 +119,8 @@ func (a *Authority) logPagePermissionApplied(cmd seam.ConfigApplyCommand, receip
 	if edit.Decision != "" {
 		action, decision = "set", string(edit.Decision)
 	}
+	origin, permission := PagePermissionReceiptTarget(edit.Origin, edit.Permission)
 	a.log.Info("page permission "+action, "receipt", true, "module", "config", "operation_id", cmd.CommandID,
-		"origin", strings.ToLower(strings.TrimSuffix(strings.TrimSpace(edit.Origin), "/")), "permission", edit.Permission, "decision", decision,
+		"origin", origin, "permission", permission, "decision", decision,
 		"config_revision", *receipt.ResultingRevision, "cause", "operator_configuration_edit")
 }

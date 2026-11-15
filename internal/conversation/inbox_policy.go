@@ -1,0 +1,83 @@
+package conversation
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// pendingInbox lists the pending batch of one conversation. The goal source
+// policy runs outside the state lock because it may call back into the store.
+func (s *Store) pendingInbox(ctx context.Context, conversationID seam.OpaqueID, boundary bool) ([]seam.InboxItem, bool, error) {
+	ctx, flushNotifications := stateNotificationScope(ctx)
+	defer flushNotifications()
+	f := s.flight()
+	f.mu.Lock()
+	hold := f.inboxStartHolds[conversationID]
+	owner := ownInboxStartLocked(ctx, f, conversationID)
+	if hold != nil && owner == nil {
+		f.mu.Unlock()
+		return nil, false, inboxStartPending()
+	}
+	if err := s.recoverInboxClaimsLocked(ctx, f, conversationID); err != nil {
+		f.mu.Unlock()
+		return nil, false, err
+	}
+	if err := f.checkInboxRehome(conversationID); err != nil {
+		f.mu.Unlock()
+		return nil, false, err
+	}
+	items := inboxStartRows(f, f.pendingOrdered(conversationID, boundary), owner)
+	f.mu.Unlock()
+	if s.inboxSourcePolicy == nil {
+		return items, false, nil
+	}
+	retained := make([]seam.InboxItem, 0, len(items))
+	changed := false
+	for _, item := range items {
+		if item.Origin != "goal" || item.EditedBy != "" {
+			retained = append(retained, item)
+			continue
+		}
+		cause, policyErr := s.inboxSourcePolicy(ctx, item)
+		if policyErr != nil {
+			return nil, changed, policyErr
+		}
+		if cause == "" {
+			retained = append(retained, item)
+			continue
+		}
+		if len(cause) > 128 {
+			return nil, changed, fmt.Errorf("conversation: inbox source policy cause exceeds its bound")
+		}
+		if !s.cancelPendingInbox(ctx, item, cause) {
+			return nil, changed, journalError(seam.CodeGenerationStale, "inbox_policy_changed", "A pending message changed while its source was being checked. Refresh before delivery.")
+		}
+		changed = true
+	}
+	return retained, changed, nil
+}
+
+func (s *Store) cancelPendingInbox(ctx context.Context, item seam.InboxItem, cause string) bool {
+	ctx, flushNotifications := stateNotificationScope(ctx)
+	defer flushNotifications()
+	f := s.flight()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.inbox[item.ItemID]
+	if !ok || r.rehome != nil || r.claim != nil || r.start != nil || r.item.State != "pending" || r.item.Origin != "goal" || r.item.EditedBy != "" || !sameJSON(r.item, item) {
+		return false
+	}
+	if err := s.supersedeGoalWake(ctx, r.item); err != nil {
+		s.log.Error("conversation.wake.supersede_failed", "module", "conversation", "item_id", item.ItemID,
+			"conversation_id", item.ConversationID, "cause", err.Error(), "effect", "item remains pending and is not delivered")
+		return false
+	}
+	r.item.State, r.item.Cause, r.item.Revision = "cancelled", cause, r.item.Revision+1
+	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(r.item.ConversationID), 0)
+	s.finishInboxControl(r.item, nil)
+	s.log.Info("conversation.inbox.goal_policy_decision", "module", "conversation", "conversation_id", r.item.ConversationID,
+		"item_id", item.ItemID, "state", r.item.State, "cause", cause, "revision", r.item.Revision)
+	return true
+}

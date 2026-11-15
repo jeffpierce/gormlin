@@ -2,6 +2,7 @@ package toolperm
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -43,10 +44,17 @@ func cardOptions(subject, scope, agent string) []cardOption {
 	return []cardOption{
 		{ChoiceOnce, askuser.Option{Label: "Allow once", Description: "Run this call only."}},
 		{ChoiceConversation, askuser.Option{Label: "Allow for this conversation",
-			Description: "Until Gormlin stops. Never saved; you can revoke it in Admin."}},
+			Description: boundedOptionDescription("Until Gormlin stops, for " + scope + ". Never saved; revoke in Admin.")}},
 		{ChoiceAlways, askuser.Option{Label: "Always allow", Description: rule}},
 		{ChoiceDeny, askuser.Option{Label: "Deny", Description: "Refuse it. Type your own reply instead to tell the agent why."}},
 	}
+}
+
+func boundedOptionDescription(value string) string {
+	if len(value) > askuser.MaxOptionDescriptionChars {
+		return value[:askuser.MaxOptionDescriptionChars-3] + "..."
+	}
+	return value
 }
 
 func cardQuestion(req Request, v Verdict, intro string) string {
@@ -82,7 +90,7 @@ func (a *Authority) Ask(ctx context.Context, req Request, v Verdict, intro strin
 	}
 	reply, err := a.deps.Questions.Wait(ctx, askuser.Identity{
 		ConversationID: seam.OpaqueID(req.ConversationID), OperationID: seam.OpaqueID(req.OperationID),
-		ToolCallID: req.ToolCallID + "#permission",
+		ToolCallID: fmt.Sprintf("%s#permission-%x", req.ToolCallID, sha256.Sum256([]byte(v.GrantSubject+"\x00"+v.GrantScope))),
 	}, askuser.Request{Question: cardQuestion(req, v, intro), Options: cardOpts})
 	if err != nil {
 		return Decision{}, err
@@ -98,6 +106,7 @@ func (a *Authority) Ask(ctx context.Context, req Request, v Verdict, intro strin
 	a.log.Log(ctx, level, "tool permission asked", "module", "tools", "receipt", true,
 		"operation_id", req.OperationID, "tool_call_id", req.ToolCallID, "conversation_id", req.ConversationID,
 		"subject", req.Subject(), "agent", agentOrStar(req.Agent), "source", v.Source, "rule", v.RuleKey,
+		"scopes", req.Scopes, "grant_scope", v.GrantScope,
 		"config_revision", v.Revision, "outcome", reply.Outcome, "choice", string(decision.Choice),
 		"wait_ms", time.Since(started).Milliseconds(), "error", errText(err))
 	return decision, err

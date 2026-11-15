@@ -30,10 +30,15 @@ function refusalWord(reason: unknown): string {
   return code === 'no-host' ? 'Host unavailable' : code || 'Not observed';
 }
 
-const installProgress = (record: ClaudeCodeInstallReply): SetupProgress => ({
-  state: INSTALL_STATE[record.state], line: INSTALL_LINE[record.state],
-  ...(!record.cause_type ? {} : { cause: refusalPresentation(record.cause_type)?.word ?? record.cause_type }),
-});
+const installProgress = (record: ClaudeCodeInstallReply): SetupProgress => {
+  if (!record.claude_found && (record.state === 'done' || (record.state === 'failed' && record.npm_path && record.exit_code === 0))) {
+    return { state: stateFor('failed'), line: 'The install command finished, but Claude Code was not found. Check your PATH, then check again.', cause: 'Executable not observed' };
+  }
+  return {
+    state: INSTALL_STATE[record.state], line: INSTALL_LINE[record.state],
+    ...(!record.cause_type ? {} : { cause: refusalPresentation(record.cause_type)?.word ?? record.cause_type }),
+  };
+};
 
 export interface ClaudeCodeSetup {
   readonly panel: SetupPanel;
@@ -71,7 +76,7 @@ export function useClaudeCodeSetup(client: HostClient): ClaudeCodeSetup {
     try {
       const reply = await client.launchClaudeCodeSignIn({ command_id: crypto.randomUUID() });
       setProgress(reply.state === 'launched'
-        ? { state: stateFor('running'), line: 'Sign-in window opened — finish there, then check again' }
+        ? { state: stateFor('running'), line: 'Sign-in window opened â€” finish there, then check again' }
         : { state: stateFor('failed'), line: 'The sign-in did not launch',
           ...(!reply.cause_type ? {} : { cause: refusalPresentation(reply.cause_type)?.word ?? reply.cause_type }) });
     } catch (reason) {

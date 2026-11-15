@@ -16,7 +16,7 @@ import (
 // is never a duplicate of itself. When the stored keys cannot be scanned the
 // connection proceeds and the log says so: this check protects presentation,
 // it never stands between the operator and a working account.
-func (a *EnrollmentAdmin) refuseDuplicateAPIKey(ctx context.Context, provider seam.APIKeyProvider, route, sourceID, accountID string, commandID seam.OpaqueID, secret []byte) error {
+func (a *EnrollmentAdmin) refuseDuplicateAPIKey(ctx context.Context, provider seam.APIKeyProvider, route, sourceID, accountID string, commandID seam.OpaqueID, secret []byte, endpoint ...string) error {
 	if a == nil || a.resources == nil || a.config == nil || len(secret) == 0 {
 		return nil
 	}
@@ -27,6 +27,13 @@ func (a *EnrollmentAdmin) refuseDuplicateAPIKey(ctx context.Context, provider se
 		return nil
 	}
 	holders := currentSourceHolders(snapshot)
+	if provider == seam.APIKeyProviderOpenAICompat {
+		base := ""
+		if len(endpoint) > 0 {
+			base = endpoint[0]
+		}
+		holders = compatibleEndpointHolders(snapshot, holders, base)
+	}
 	if a.resources.Credentials != nil {
 		if summaries, err := a.resources.Credentials.ReadSourceSummaries(ctx); err != nil {
 			a.log.Warn("api key environment duplicate check unavailable", "effect", "the key is connected without checking whether an environment variable already supplies it", "module", "providerhost",

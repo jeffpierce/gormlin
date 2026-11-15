@@ -80,18 +80,15 @@ func TestStartToolFaceBindsWithNoWindowAndNoStore(t *testing.T) {
 	}
 }
 
-// An absent --tool-face is the default and constructs no listener and no face, on
-// the headless path exactly as on the windowed one.
-//
-// It is no longer SILENT: this boot must say that a later
-// enabling edit takes effect at next start, so the path now emits one receipt.
-// toolface_next_start_test.go asserts that receipt and the matching note on the
-// configuration authority's reply; this test keeps the part that did not change,
-// which is that nothing is constructed.
-func TestStartToolFaceWithoutTheFlagIsSilent(t *testing.T) {
-	if face := startToolFace(faceComposition{flags: cliFlags{noWindow: true}}, nil); face != nil {
-		face.Close()
-		t.Fatal("a face was constructed without --tool-face")
+// An empty selection composes an idle set without opening a listener.
+func TestStartToolFaceWithoutTheFlagIsIdle(t *testing.T) {
+	face := startToolFace(faceComposition{flags: cliFlags{noWindow: true}}, nil)
+	if face == nil {
+		t.Fatal("empty set was not composed")
+	}
+	defer face.Close()
+	if len(face.States()) != 0 {
+		t.Fatal("idle set unexpectedly contains faces")
 	}
 }
 

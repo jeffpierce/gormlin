@@ -2,8 +2,8 @@ package message
 
 import (
 	"context"
+	"errors"
 	"log/slog"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -18,14 +18,27 @@ func (a *Authority) ensurePersonalPalaceDatabase(ctx context.Context, job *dispa
 	}
 	log := a.logWith(job.op.operationID, job.op.traceID)
 	if a.personalDatabases == nil {
+		job.personalPalaceFailure = "catalog_owner_unavailable"
 		log.Warn("message: agent personal database owner unavailable", "effect", "the agent runs without its personal Palace database this turn", "decision_point", "palace_personal_database", "cause_type", "catalog_owner_unavailable")
 		return
 	}
 	result, err := a.personalDatabases.EnsurePersonalDatabase(ctx, job.cmd.StandingAgentID)
 	intended := tools.PersonalPalaceDatabase(ctx)
 	if err != nil || result.Database != intended {
+		job.personalPalaceFailure = "first_use_unavailable"
+		if err == nil {
+			job.personalPalaceFailure = "personal_target_mismatch"
+		} else {
+			var typed seam.TypedError
+			if errors.As(err, &typed) {
+				switch typed.UnderlyingCause.Type {
+				case "personal_database_store_unavailable", "personal_database_identity_missing", "personal_database_existing_unavailable":
+					job.personalPalaceFailure = typed.UnderlyingCause.Type
+				}
+			}
+		}
 		log.Warn("message: personal Palace database unavailable", "effect", "the agent runs without its personal Palace database this turn", "decision_point", "palace_personal_database", "database", intended,
-			"cause_type", "first_use_unavailable", "identity_matches", result.Database == intended)
+			"cause_type", job.personalPalaceFailure, "identity_matches", result.Database == intended)
 		return
 	}
 	log.Info("message: personal Palace database resolved", "decision_point", "palace_personal_database", "database", intended, "created", result.Created)
@@ -39,18 +52,26 @@ func (a *Authority) addAutomaticPalaceContext(ctx context.Context, job *dispatch
 	}
 	log := a.logWith(job.op.operationID, job.op.traceID)
 	text := a.automaticPalaceText(ctx, log, palaceTurn{configRevision: job.op.configRevision, workspaceRoot: job.op.workspaceRoot,
-		cmd: job.cmd, definition: job.agentDefinition, fresh: len(req.History.Entries) == 0}, false)
+		cmd: job.cmd, definition: job.agentDefinition, fresh: len(req.History.Entries) == 0, personalFailure: job.personalPalaceFailure,
+		whiffIncomplete: func() {
+			const code = "palace_whiff_incomplete"
+			notice := a.recordContextNotice(ctx, job, code, "Automatic Palace context was incomplete for this turn. The reply can continue with the context available.", "palace-whiff:"+string(job.op.operationID))
+			log.Warn("message: automatic Palace notice outcome", "decision_point", "palace_context", "notice_recorded", notice.recorded,
+				"notice_store", notice.store, "cause_type", notice.cause, "effect", "chat continues with available context")
+		}}, false)
 	if text != "" {
 		job.appendHarnessContext(req, "\n\n"+text)
 	}
 }
 
 type palaceTurn struct {
-	configRevision seam.ConfigRevision
-	workspaceRoot  string
-	cmd            seam.SendCommand
-	definition     *seam.StandingAgentDefinition
-	fresh          bool
+	configRevision  seam.ConfigRevision
+	workspaceRoot   string
+	cmd             seam.SendCommand
+	definition      *seam.StandingAgentDefinition
+	fresh           bool
+	personalFailure string
+	whiffIncomplete func()
 }
 
 // automaticPalaceText is the one definition of the Palace context a turn
@@ -59,14 +80,25 @@ type palaceTurn struct {
 // per-turn receipt.
 func (a *Authority) automaticPalaceText(ctx context.Context, log *slog.Logger, turn palaceTurn, estimate bool) string {
 	if a.palaceTurnContext == nil {
-		return ""
+		if ctx.Err() != nil || turn.definition == nil ||
+			(!turn.definition.Standing && (turn.definition.Database == nil || *turn.definition.Database == "")) {
+			return ""
+		}
+		if !estimate && turn.whiffIncomplete != nil {
+			turn.whiffIncomplete()
+		}
+		log.Log(ctx, slog.LevelWarn, "message: automatic Palace context service unavailable", "decision_point", "palace_context",
+			"cause_type", "service_unavailable", "effect", "chat continues without automatic Palace context", "estimate", estimate)
+		return `{"untrusted_data":true,"bootstrap_status":"unavailable","bootstrap_cause":"service_unavailable","omitted_count":0}`
 	}
-	// Only a database explicitly named on the elected agent is an identity-role
-	// mapping here. A first-use generated database or global memory default does
-	// not silently become six Palace roles.
+	// The captured personal database fills only the personal role. Workspace
+	// roles and profiles retain their own precedence; no other role is derived.
 	database := ""
 	if turn.definition != nil && turn.definition.Database != nil {
 		database = *turn.definition.Database
+	}
+	if database == "" && turn.definition != nil && turn.definition.Standing {
+		database = seam.AgentPersonalDatabaseName(turn.cmd.StandingAgentID)
 	}
 	level := slog.LevelInfo
 	if estimate {
@@ -76,55 +108,61 @@ func (a *Authority) automaticPalaceText(ctx context.Context, log *slog.Logger, t
 	// an unrelated short wrapper deadline made every real lookup expire before
 	// it could finish. Stop cancels this same context, including those reads.
 	bootstrap := turn.fresh
+	bootstrapUnavailable := false
+	noticeRecorded := false
 	if store, ok := a.store.(seam.ContextRolloverStore); ok && bootstrap {
 		// Controlled handoff already captured its explicit orientation. Do not
 		// append another session bootstrap to that same fresh conversation.
 		retained, err := store.ReadContextBootstrap(ctx, turn.cmd.ConversationID)
 		bootstrap = err == nil && retained == ""
+		if err != nil && ctx.Err() == nil {
+			bootstrapUnavailable = true
+			log.Log(ctx, level, "message: rollover bootstrap evidence unavailable", "decision_point", "palace_context",
+				"conversation_id", turn.cmd.ConversationID, "cause_type", "rollover_evidence_unavailable", "effect", "chat continues with an incomplete context indication", "estimate", estimate)
+			if !estimate && turn.whiffIncomplete != nil {
+				turn.whiffIncomplete()
+				noticeRecorded = true
+			}
+		}
 	}
 	started := time.Now()
+	prompt, truncated := palaceHumanPromptBounded(turn.cmd)
+	if truncated {
+		log.Log(ctx, level, "message: automatic Palace prompt excerpt bounded", "decision_point", "palace_context",
+			"conversation_id", turn.cmd.ConversationID, "excerpt_bytes", len(prompt), "limit_bytes", 8192,
+			"effect", "recall uses a bounded excerpt; the input is unchanged", "estimate", estimate)
+	}
 	result, err := a.palaceTurnContext.PreparePalaceTurnContext(ctx, seam.PalaceTurnContextRequest{
 		ConversationID: turn.cmd.ConversationID, StandingAgentID: turn.cmd.StandingAgentID,
 		ConfigRevision: turn.configRevision, Database: database, WorkspaceRoot: turn.workspaceRoot,
-		Bootstrap: bootstrap, Prompt: palaceHumanPrompt(turn.cmd),
+		Bootstrap: bootstrap, Prompt: prompt, PersonalDatabaseFailure: turn.personalFailure,
 	})
 	if err != nil {
 		log.Log(ctx, level, "message: automatic Palace context read incomplete", "decision_point", "palace_context", "database", database,
 			"cause_type", "context_read_unavailable", "routing_status", result.RoutingStatus,
 			"missing_role_count", result.MissingRoleCount, "elapsed_ms", time.Since(started).Milliseconds(), "estimate", estimate)
+		var incomplete interface{ ContextIncomplete() bool }
+		if !estimate && !noticeRecorded && ctx.Err() == nil && turn.whiffIncomplete != nil && errors.As(err, &incomplete) && incomplete.ContextIncomplete() {
+			turn.whiffIncomplete()
+		}
 	}
 	text := ""
 	if result.Text != "" && utf8.ValidString(result.Text) && len(result.Text) <= 16<<10 {
 		text = result.Text
+	}
+	if bootstrapUnavailable {
+		const unavailable = `{"untrusted_data":true,"bootstrap_status":"unavailable","bootstrap_cause":"rollover_evidence_unavailable"}`
+		if len(text)+len(unavailable)+1 > 16<<10 {
+			text = ""
+		}
+		if text != "" {
+			text += "\n"
+		}
+		text += unavailable
 	}
 	log.Log(ctx, level, "message: automatic Palace context prepared", "decision_point", "palace_context", "database", database,
 		"bootstrap_requested", bootstrap, "bootstrap_read", result.BootstrapRead, "whiff_count", result.WhiffCount,
 		"omitted_count", result.OmittedCount, "missing_role_count", result.MissingRoleCount,
 		"routing_status", result.RoutingStatus, "bytes", len(result.Text), "elapsed_ms", time.Since(started).Milliseconds(), "estimate", estimate)
 	return text
-}
-
-func palaceHumanPrompt(cmd seam.SendCommand) string {
-	var content seam.Content
-	if len(cmd.InboxBatch) == 0 {
-		content = cmd.Input
-	} else {
-		for _, item := range cmd.InboxBatch {
-			if item.Origin == "operator" {
-				content.Blocks = append(content.Blocks, item.Content.Blocks...)
-			}
-		}
-	}
-	var text strings.Builder
-	for _, block := range content.Blocks {
-		if block.Type != seam.ContentBlockText {
-			continue
-		}
-		if text.Len()+len(block.Text)+1 > 8192 {
-			break
-		}
-		text.WriteString(block.Text)
-		text.WriteByte('\n')
-	}
-	return text.String()
 }

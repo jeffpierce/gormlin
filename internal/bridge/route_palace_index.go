@@ -51,7 +51,13 @@ func (r *Router) routePalaceIndex(env Envelope, deps Deps, log *slog.Logger) {
 	if env.Kind == KindCommand {
 		lane = seam.LaneCommand
 	}
-	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+	// Start can probe the embedding provider. Status and control remain on
+	// their short lanes so they can observe or stop a preparing run.
+	submit := deps.Lanes.SubmitRequest
+	if env.SchemaVersion == SchemaPalaceIndexStart {
+		submit = deps.Lanes.SubmitRecoveryRequest
+	}
+	ok, rejection := submit(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		defer cancel()
 		var body any
@@ -79,6 +85,14 @@ func (r *Router) routePalaceIndex(env Envelope, deps Deps, log *slog.Logger) {
 			err = errors.New("unknown Palace index schema")
 		}
 		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+				r.replyError(env, seam.CodeCancelled, "The Palace index request was cancelled. Refresh index status to check any committed changes.", log)
+				return
+			}
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				r.replyError(env, seam.CodeRouteUnavailable, "The Palace index request timed out. Refresh index status to check any committed changes before retrying.", log)
+				return
+			}
 			code := typedCode(err, seam.CodeProtocolUnqualified)
 			log.Warn("bridge: Palace index refused", "schema", env.SchemaVersion, "code", code)
 			r.replyError(env, code, err.Error(), log)

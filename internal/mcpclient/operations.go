@@ -76,6 +76,7 @@ func (m *Manager) Disable(ctx context.Context, name string) (seam.MCPServerState
 	}
 	e.current = nil
 	e.runtimeEnabled = false
+	e.runtimeDisabled = true
 	e.state = "stopped"
 	e.cause = ""
 	e.observed = time.Now().UTC()
@@ -111,7 +112,7 @@ func (m *Manager) Catalog(ctx context.Context, name string, refresh bool) ([]sea
 	defer s.release()
 	if refresh {
 		if err := s.refreshCatalog(ctx); err != nil {
-			if s.observer.requiresAuth() {
+			if isAuthenticationError(err) {
 				m.markAuthenticationRequired(name, s)
 				execution := tools.ExecutionContextFrom(ctx)
 				operationID := execution.OperationID
@@ -166,8 +167,10 @@ func (m *Manager) Call(ctx context.Context, name, tool string, arguments json.Ra
 	execution := tools.ExecutionContextFrom(ctx)
 	logCallStart(m.log, s, name, tool, token, execution)
 	params := &mcp.CallToolParams{Meta: mcp.Meta{"progressToken": token}, Name: tool, Arguments: arguments}
+	callCtx, auth := observeAuthentication(callCtx)
 	_, typedErr := s.client.CallTool(callCtx, params)
-	authRequired := typedErr != nil && s.observer.requiresAuth()
+	typedErr = authenticationError(callCtx, auth, typedErr)
+	authRequired := isAuthenticationError(typedErr)
 	if authRequired {
 		m.markAuthenticationRequired(name, s)
 		operationID := execution.OperationID

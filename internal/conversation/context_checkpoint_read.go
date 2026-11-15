@@ -3,34 +3,8 @@ package conversation
 import (
 	"context"
 	"errors"
-	"sort"
-	"strings"
-
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-// checkpointsOf lists a conversation's checkpoints newest-covered first.
-func (h *contextHub) checkpointsOf(conversationID seam.OpaqueID, maxGeneration int) []seam.ContextCheckpoint {
-	h.mu.Lock()
-	var out []seam.ContextCheckpoint
-	for _, cp := range h.checkpoints {
-		if cp.ConversationID == conversationID && cp.CoveredGeneration <= maxGeneration {
-			out = append(out, cp)
-		}
-	}
-	h.mu.Unlock()
-	sort.Slice(out, func(i, j int) bool {
-		a, b := out[i], out[j]
-		if a.CoveredGeneration != b.CoveredGeneration {
-			return a.CoveredGeneration > b.CoveredGeneration
-		}
-		if !a.CreatedAt.Equal(b.CreatedAt) {
-			return a.CreatedAt.After(b.CreatedAt)
-		}
-		return a.ID > b.ID
-	})
-	return out
-}
 
 // validateCheckpointTarget proves the target names the conversation's head and
 // the accepted dispatch that produced it, with the working-turn revision the
@@ -103,33 +77,7 @@ func (s *Store) LoadContextCheckpoint(ctx context.Context, target seam.ContextCh
 	if err != nil {
 		return nil, err
 	}
-	for _, cp := range hub.checkpointsOf(target.ConversationID, target.Generation) {
-		if cp.CoveredGeneration == current.Generation && cp.CoveredHeadID != current.HeadID {
-			continue // a head that was never this conversation's
-		}
-		// A saved checkpoint is never a reason to refuse the turn. SaveContextCheckpoint
-		// validated it when it was written; the operation that wrote it is process state
-		// and is gone after a restart, so nothing here compares against it. A record
-		// with no summary cannot stand in for history and is passed over, with a warning.
-		if strings.TrimSpace(cp.Summary) == "" {
-			s.log.Warn("conversation: context checkpoint passed over", "module", "conversation", "checkpoint_id", cp.ID,
-				"conversation_id", cp.ConversationID, "covered_generation", cp.CoveredGeneration, "cause", "empty_summary",
-				"effect", "an older checkpoint or the full transcript is used for this turn")
-			continue
-		}
-		if cp.WorkingOperationID != "" && cp.WorkingOperationID != target.OperationID {
-			committed, e := checkpointOperationCommitted(ctx, cp.WorkingOperationID)
-			if e != nil {
-				return nil, e
-			}
-			if !committed {
-				continue
-			}
-		}
-		found := cp
-		return &found, nil
-	}
-	return nil, nil
+	return s.selectContextCheckpoint(ctx, current, target.Generation, target.OperationID)
 }
 
 // checkpointOperationCommitted reports whether the operation that produced a
@@ -147,15 +95,4 @@ func checkpointOperationCommitted(ctx context.Context, operationID seam.OpaqueID
 		return true, nil
 	}
 	return facts.State == "completed" && !facts.Active, nil
-}
-
-// latestCheckpointGeneration is the newest generation (>0) a checkpoint of
-// source covers at or before through; 0 when none. Branch receipts report it.
-func latestCheckpointGeneration(source seam.OpaqueID, through int) int {
-	for _, cp := range hub.checkpointsOf(source, through) {
-		if cp.CoveredGeneration > 0 {
-			return cp.CoveredGeneration
-		}
-	}
-	return 0
 }

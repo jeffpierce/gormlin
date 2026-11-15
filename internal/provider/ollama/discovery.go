@@ -56,6 +56,7 @@ func (a *Adapter) DiscoverModels(ctx context.Context, c seam.CredentialHandle) (
 		}
 	}
 	result := seam.ProviderModelList{Models: make([]seam.ProviderModel, 0, len(models)), ProviderRequestID: requestID}
+	retainedTags := make([]modelRecord, 0, len(models))
 	for _, m := range models {
 		id := m.ID()
 		unavailable := reason
@@ -83,12 +84,13 @@ func (a *Adapter) DiscoverModels(ctx context.Context, c seam.CredentialHandle) (
 		if modalities := ollamatags.InputModalities(m.Capabilities); modalities != nil {
 			capabilities = &seam.ModelCapabilities{InputModalities: modalities}
 		}
+		retainedTags = append(retainedTags, m)
 		result.Models = append(result.Models, seam.ProviderModel{ID: id, DisplayName: m.Name, Digest: m.Digest,
 			RemoteHost: m.RemoteHost, RemoteModel: m.RemoteModel, Methods: append([]string(nil), m.Capabilities...),
 			InputTokenLimit: contextLength, UnavailableReason: unavailable, Capabilities: capabilities})
 	}
 	observed := newShowObservations(len(result.Models))
-	observed.seedModelFacts(models)
+	observed.seedModelFacts(retainedTags)
 	if err := onboardingkey.EnrichOllamaModelFactsObserved(ctx, result.Models, func(showCtx context.Context, modelID string) ([]byte, error) {
 		body, _ := json.Marshal(map[string]string{"model": modelID})
 		var raw json.RawMessage

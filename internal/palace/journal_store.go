@@ -15,7 +15,7 @@ import (
 func journalPath(dir, database string) string { return filepath.Join(dir, database+".gob.wal") }
 
 func rejectOrphanJournal(dir, database string) error {
-	if _, err := os.Stat(journalPath(dir, database)); err == nil {
+	if _, err := os.Lstat(journalPath(dir, database)); err == nil {
 		return errors.New("palace: journal exists without its snapshot")
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -246,7 +246,10 @@ func (s *Store) writeSnapshotBytesLocked(database string, engine *snapshotData) 
 	if err := os.Rename(tmp, filepath.Join(s.dir, database+".gob")); err != nil {
 		return err
 	}
-	return syncStoreDir(s.dir)
+	if err := syncStoreDir(s.dir); err != nil {
+		return &checkpointOutcomeError{cause: err, outcome: "snapshot replaced but directory sync failed"}
+	}
+	return nil
 }
 
 func (s *Store) resetJournalLocked(database string, engine *snapshotData, snapshotPath string) error {
@@ -263,13 +266,20 @@ func (s *Store) resetJournalLocked(database string, engine *snapshotData, snapsh
 	return atomicWriteSync(journalPath(s.dir, database), raw)
 }
 
-func (s *Store) checkpointJournalLocked(database string, engine *snapshotData) error {
+func (s *Store) checkpointJournalLocked(database string, engine *snapshotData) (err error) {
+	defer func() {
+		if err != nil {
+			s.markJournalUncertain(database)
+		}
+	}()
+	if err := s.prepareCheckpointSequenceLocked(database, engine); err != nil {
+		return err
+	}
 	if err := s.writeSnapshotBytesLocked(database, engine); err != nil {
 		return err
 	}
 	if err := s.resetJournalLocked(database, engine, filepath.Join(s.dir, database+".gob")); err != nil {
-		s.markJournalUncertain(database)
-		return fmt.Errorf("palace: snapshot committed but journal reset uncertain: %w", err)
+		return &checkpointOutcomeError{cause: err, outcome: "snapshot committed but journal reset uncertain"}
 	}
 	s.journalCheckpointDiagnostic(database, journalFrame{Sequence: engine.AppliedWALSequence})
 	return nil

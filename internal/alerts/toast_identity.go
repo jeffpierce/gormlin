@@ -11,9 +11,10 @@ import (
 // event it was raised for. The identity travels with the notice so a delivered
 // toast names the event it came from rather than a category.
 type ToastNotice struct {
-	Title string
-	Body  string
-	Event seam.AlertEvent
+	ProfileRoot string
+	Title       string
+	Body        string
+	Event       seam.AlertEvent
 }
 
 const (
@@ -40,4 +41,15 @@ const ToastActionContent = "Open in Gormlin"
 func ToastTag(eventID string) string {
 	sum := sha256.Sum256([]byte(eventID))
 	return hex.EncodeToString(sum[:16])
+}
+
+// LaunchArgument binds the event to the profile that produced it.
+func (n ToastNotice) LaunchArgument() string { return ToastLaunchArgument(n.Event, n.ProfileRoot) }
+
+// Tag isolates identical durable event IDs in different profiles in the OS center.
+func (n ToastNotice) Tag() string {
+	if n.ProfileRoot == "" {
+		return ToastTag(n.Event.ID)
+	}
+	return ToastTag(n.ProfileRoot + "\x00" + n.Event.ID)
 }

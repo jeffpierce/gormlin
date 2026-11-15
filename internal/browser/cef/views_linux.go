@@ -28,8 +28,9 @@ var ErrWindowActionUnavailable = errors.New("cef: window action unavailable")
 
 // CreateShellWindow creates the CEF-owned top-level application window and
 // shell BrowserView on the shell request context. Pass about:blank, bind the
-// privileged channel, then navigate to the local shell origin.
-func (h *Host) CreateShellWindow(url string, size Rect) (Handle, error) {
+// privileged channel, then navigate to the local shell origin. centerDefault
+// centers only an unsaved launch; restored coordinates are fitted, not recentered.
+func (h *Host) CreateShellWindow(url string, size Rect, centerDefault bool) (Handle, error) {
 	if size.W <= 0 || size.H <= 0 {
 		return 0, fmt.Errorf("cef: invalid shell window size %dx%d", size.W, size.H)
 	}
@@ -38,9 +39,13 @@ func (h *Host) CreateShellWindow(url string, size Rect) (Handle, error) {
 		if h.views {
 			return errors.New("cef: shell window already created")
 		}
+		center := C.int(0)
+		if centerDefault {
+			center = 1
+		}
 		title := utf16Units(h.opts.Title)
 		u := utf16Units(url)
-		handle = Handle(C.shim_create_shell_window(C.int(size.X), C.int(size.Y), C.int(size.W), C.int(size.H),
+		handle = Handle(C.shim_create_shell_window(C.int(size.X), C.int(size.Y), C.int(size.W), C.int(size.H), center,
 			u16ptr(title), C.int(len(title)), u16ptr(u), C.int(len(u)), nil, 0))
 		runtime.KeepAlive(title)
 		runtime.KeepAlive(u)
@@ -113,7 +118,7 @@ func (h *Host) WindowAction(action string) error {
 
 func (h *Host) WindowState() (WindowState, error) {
 	var state WindowState
-	err := h.Do(func() error {
+	err := h.doDuringShutdown(context.Background(), func() error {
 		bits := int(C.shim_views_window_state())
 		state = WindowState{Present: bits&1 != 0, Visible: bits&2 != 0,
 			Minimized: bits&4 != 0, Maximized: bits&8 != 0, Closed: bits&16 != 0}

@@ -84,7 +84,8 @@ func (d cefDOM) ReadAxeAudit(ctx context.Context, expected *seam.BrowserReadCont
 		return dom.AxeAuditRead{}, err
 	}
 	key, _ := json.Marshal("__gormlin_a11y_" + hex.EncodeToString(nonce[:]))
-	startScript := dom.AxeSource + "\n;" + fmt.Sprintf(auditStartScript, string(key))
+	startScript := "(function(){var previousAxeDescriptor=Object.getOwnPropertyDescriptor(window,\"axe\");\n" + dom.AxeSource + "\n;return " + fmt.Sprintf(auditStartScript, string(key)) + ";})()"
+	defer d.cleanupAudit(scope, nativeContext, string(key))
 	started, err := d.hostAdapter.host.ReadBundledScriptEval(ctx, scope.handle, &nativeContext, startScript)
 	if err != nil {
 		return dom.AxeAuditRead{}, err
@@ -172,22 +173,17 @@ type auditPollState struct {
 	Result  *dom.AxeAuditRead `json:"result"`
 }
 
-const auditStartScript = `(function(){
-var key=%s;
-if(!window.axe || window.axe.version!=="4.13.0" || typeof window.axe.run!=="function") return "invalid_axe";
-var slot={status:"running",version:window.axe.version,result:null,document:document};
-window[key]=slot;
-var clipped=false;
-var trim=function(v,n){var s=String(v==null?"":v);if(s.length>n)clipped=true;return s.slice(0,n)};
-var nodes=function(items){return (items||[]).slice(0,2).map(function(n){if((n.target||[]).length>2)clipped=true;return {html:trim(n.html,200),target:(n.target||[]).slice(0,2).map(function(t){return trim(t,200)}),failure_summary:trim(n.failureSummary,300)}})};
-var findings=function(items){return (items||[]).slice(0,10).map(function(f){return {id:trim(f.id,100),impact:trim(f.impact,40),description:trim(f.description,240),help:trim(f.help,240),help_url:trim(f.helpUrl,400),nodes:nodes(f.nodes),node_count:(f.nodes||[]).length}})};
-try {window.axe.run(document,{iframes:false,resultTypes:["violations","incomplete"]}).then(function(r){
-var v=r.violations||[],i=r.incomplete||[];
-slot.result={url:trim(location.href,4096),title:trim(document.title,512),violations:findings(v),incomplete:findings(i),violation_count:v.length,incomplete_count:i.length,truncated:clipped||v.length>10||i.length>10||v.some(function(x){return x.nodes.length>2})||i.some(function(x){return x.nodes.length>2})};
-slot.status="done";
-},function(e){slot.status="failed:"+trim(e&&e.message,120)});
-} catch(e){slot.status="failed:"+trim(e&&e.message,120)}
-return slot.version;
-})()`
-
-const auditPollScript = `(function(){var slot=window[%s];return JSON.stringify(slot?{status:slot.document===document?slot.status:"replaced",version:slot.version,result:slot.result}:{status:"missing"});})()`
+// Cleanup targets the exact native document, never whichever tab is now active.
+// Its short independent context still runs after caller cancellation. The page
+// timer releases the same owned slot if the renderer cannot answer this read.
+func (d cefDOM) cleanupAudit(scope auditScope, native seam.BrowserReadContext, key string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	ctx = withBrowserTarget(ctx, browserTargetBinding{handle: scope.handle, targetID: scope.targetID, generation: scope.generation})
+	_, err := d.hostAdapter.host.ReadBundledScriptEval(ctx, scope.handle, &native, fmt.Sprintf(auditCleanupScript, key))
+	if err != nil {
+		slog.WarnContext(ctx, "browser axe cleanup unconfirmed", "module", "browser", "receipt", true,
+			"tab_id", scope.tabID, "document_revision", scope.documentRevision,
+			"effect", "document_timer_or_teardown_cleanup_pending", "error", err)
+	}
+}

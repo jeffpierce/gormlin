@@ -1,11 +1,9 @@
 package config
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"log/slog"
 	"strings"
-	"sync"
 	"unicode"
 
 	"github.com/jeffpierce/gormlin/internal/secretstore"
@@ -22,14 +20,6 @@ const (
 	webSearchKeyMax     = 512
 )
 
-var (
-	webSearchMu     sync.Mutex
-	webSearchSealed struct {
-		plainHash [sha256.Size]byte
-		wire      string
-	}
-)
-
 // validateWebSearchKey states why a typed key is refused, before it is stored.
 // An empty key is how the operator clears it.
 func validateWebSearchKey(key string) error {
@@ -44,37 +34,10 @@ func validateWebSearchKey(key string) error {
 
 // sealWebSearchKey protects the key in the storage copy. A key the store cannot
 // protect stays plaintext and raises the Admin notice; saving never fails for
-// it. Clearing the key removes its keychain item.
+// it. Clearing the key removes its settings reference only after publication.
 func sealWebSearchKey(stored *Config) {
-	webSearchMu.Lock()
-	defer webSearchMu.Unlock()
-	key := stored.WebSearchBraveKey
-	if key == "" {
-		if webSearchSealed.wire != "" {
-			if err := secretstore.Delete(webSearchSealed.wire); err != nil {
-				slog.Default().Warn("web search keychain item not removed", "module", "config", "cause", err.Error())
-			}
-			webSearchSealed.wire = ""
-		}
-		secretstore.ClearNotice(webSearchKeySubject)
-		return
-	}
-	if secretstore.IsProtected(key) {
-		return // unreadable at load; written back untouched
-	}
-	hash := sha256.Sum256([]byte(key))
-	if webSearchSealed.wire != "" && webSearchSealed.plainHash == hash {
-		stored.WebSearchBraveKey = webSearchSealed.wire
-		return
-	}
-	wire, err := secretstore.Protect(webSearchKeyID, []byte(key))
-	if err != nil {
-		secretstore.NoteUnprotected(webSearchKeySubject, err)
-		return
-	}
-	secretstore.ClearNotice(webSearchKeySubject)
-	webSearchSealed.plainHash, webSearchSealed.wire = hash, wire
-	stored.WebSearchBraveKey = wire
+	finish := stageConfigSecrets(stored)
+	finish(true)
 }
 
 // openWebSearchKey replaces a protected stored key with its plaintext. upgrade
@@ -83,8 +46,6 @@ func sealWebSearchKey(stored *Config) {
 // logged, so web_search refuses (it is not a usable key) instead of sending a
 // wrong one.
 func openWebSearchKey(cfg *Config) (upgrade bool) {
-	webSearchMu.Lock()
-	defer webSearchMu.Unlock()
 	value := cfg.WebSearchBraveKey
 	plain, protected, err := secretstore.Unprotect(value)
 	if err != nil {
@@ -94,7 +55,6 @@ func openWebSearchKey(cfg *Config) (upgrade bool) {
 	if !protected {
 		return value != ""
 	}
-	webSearchSealed.plainHash, webSearchSealed.wire = sha256.Sum256(plain), value
 	cfg.WebSearchBraveKey = string(plain)
 	return false
 }

@@ -14,6 +14,8 @@ import (
 var errInboxLifecycleChanged = errors.New("conversation: pending goal input was cancelled by lifecycle policy")
 
 func (s *Store) claimInboxStart(ctx context.Context, cmd seam.SendCommand, operationID seam.OpaqueID) error {
+	ctx, flushNotifications := stateNotificationScope(ctx)
+	defer flushNotifications()
 	if len(cmd.InboxItems) == 0 {
 		return nil
 	}
@@ -30,6 +32,20 @@ func (s *Store) claimInboxStart(ctx context.Context, cmd seam.SendCommand, opera
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.rolloverFences[cmd.ConversationID] != "" {
+		return inboxClaimRecoveryPending()
+	}
+	hold := f.inboxStartHolds[cmd.ConversationID]
+	owner := ownInboxStartLocked(ctx, f, cmd.ConversationID)
+	if hold != nil && (owner != hold || hold.command != cmd.CommandID || hold.operation != operationID || cmd.Origin == nil || cmd.Origin.Endpoint.PrincipalID != hold.principal) {
+		return inboxStartPending()
+	}
+	if err = f.checkInboxRehome(cmd.ConversationID); err != nil {
+		return err
+	}
+	if err = validatePendingInboxSnapshot(inboxStartRows(f, f.pendingOrdered(cmd.ConversationID, false), owner), cmd.InboxItems, cmd.InboxBatch); err != nil {
+		return err
+	}
 	items := make([]seam.InboxItem, 0, len(cmd.InboxItems))
 	for _, id := range cmd.InboxItems {
 		r := f.inbox[id]
@@ -47,7 +63,14 @@ func (s *Store) claimInboxStart(ctx context.Context, cmd seam.SendCommand, opera
 	if !reflect.DeepEqual(seam.InboxContent(items), cmd.Input) {
 		return journalError(seam.CodeGenerationStale, "inbox_input_changed", "The pending message changed before delivery; the host will use its latest content.")
 	}
-	f.prepareInboxItemsLocked(items, operationID, "next_turn", 0)
+	claim, err := s.beginInboxClaimLocked(ctx, f, items, operationID, "next_turn", 0)
+	if err != nil {
+		return err
+	}
+	f.prepareInboxItemsLocked(ctx, items, operationID, "next_turn", 0)
+	if claim != nil {
+		claim.preparing = true
+	}
 	s.log.Info("conversation.inbox.claimed", "module", "conversation", "conversation_id", cmd.ConversationID, "operation_id", operationID, "item_count", len(items), "boundary", "next_turn")
 	return nil
 }

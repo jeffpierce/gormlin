@@ -10,7 +10,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func readCompletedConnected(ctx context.Context, inspector *RecoveryInspector, transport Transport, observation seam.RecoveryObservation) (out seam.RecoveredProviderResponse) {
+func readCompletedConnected(ctx context.Context, inspector *RecoveryInspector, transport Transport, observation seam.RecoveryObservation, media ...turnEmitter) (out seam.RecoveredProviderResponse) {
 	out.Unsupported = []string{}
 	out.Observation = inspector.inspectConnected(ctx, transport, observation)
 	if !completedRecoveryTip(out.Observation) {
@@ -23,7 +23,7 @@ func readCompletedConnected(ctx context.Context, inspector *RecoveryInspector, t
 		return out
 	}
 	out.Items = items
-	out.Response, out.Unsupported, err = projectRecoveryItems(items)
+	out.Response, out.Unsupported, err = projectRecoveryItems(items, media...)
 	if err != nil {
 		out.Response = nil
 		out.Reason = "response_projection_unqualified"
@@ -54,7 +54,11 @@ func readCompletedConnected(ctx context.Context, inspector *RecoveryInspector, t
 	return out
 }
 
-func (p *managedRecoveryProvider) ReadCompleted(ctx context.Context, attempt seam.SavedProviderAttempt, credential seam.CredentialHandle) (out seam.RecoveredProviderResponse) {
+func (p *managedRecoveryProvider) ReadCompleted(ctx context.Context, attempt seam.SavedProviderAttempt, credential seam.CredentialHandle) seam.RecoveredProviderResponse {
+	return p.ReadCompletedWithMedia(ctx, attempt, credential, nil)
+}
+
+func (p *managedRecoveryProvider) ReadCompletedWithMedia(ctx context.Context, attempt seam.SavedProviderAttempt, credential seam.CredentialHandle, media seam.ModelMediaStore) (out seam.RecoveredProviderResponse) {
 	out.Observation = p.initialObservation()
 	if !p.validCall(attempt, credential) {
 		out.Reason = "managed_recovery_coordinates_mismatch"
@@ -64,7 +68,10 @@ func (p *managedRecoveryProvider) ReadCompleted(ctx context.Context, attempt sea
 	defer cancel()
 	transport, err := p.open(ctx, managedhome.PurposePreview)
 	if err != nil {
-		out.Reason = "managed_preview_open_failed"
+		out.Reason = managedRecoveryOpenReason(err, "managed_preview_open_failed")
+		if out.Reason != "managed_preview_open_failed" {
+			out.Observation.Reason = out.Reason
+		}
 		return out
 	}
 	defer func() {
@@ -75,7 +82,7 @@ func (p *managedRecoveryProvider) ReadCompleted(ctx context.Context, attempt sea
 			out.Reason = "cleanup_unconfirmed"
 		}
 	}()
-	out = readCompletedConnected(ctx, &RecoveryInspector{log: p.log}, transport, out.Observation)
+	out = readCompletedConnected(ctx, &RecoveryInspector{log: p.log}, transport, out.Observation, turnEmitter{ctx: ctx, media: media, log: p.log, binding: attempt.Authority.Binding, session: &attempt.Session})
 	return out
 }
 

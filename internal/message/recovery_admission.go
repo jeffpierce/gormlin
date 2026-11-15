@@ -46,6 +46,7 @@ func (a *Authority) admitAgainstRecovery(op *opState) bool {
 		}
 	}
 	a.inFlight[op.operationID] = op
+	a.poolOwnerRevision++
 	return true
 }
 
@@ -55,5 +56,8 @@ func (a *Authority) admitAgainstRecovery(op *opState) bool {
 func (a *Authority) releaseUndispatched(op *opState) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	delete(a.inFlight, op.operationID)
+	if _, found := a.inFlight[op.operationID]; found {
+		delete(a.inFlight, op.operationID)
+		a.poolOwnerRevision++
+	}
 }

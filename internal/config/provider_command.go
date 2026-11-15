@@ -18,7 +18,15 @@ func (a *Authority) PrepareProviderCommand(_ context.Context, cmd ProviderComman
 	if a == nil || a.homes == nil {
 		return nil, configError(seam.CodePolicyUnavailable, "homes_missing", "Durable configuration is unavailable.")
 	}
-	return &PreparedProviderCommand{authority: a, command: cmd, candidate: candidate}, nil
+	prior, err := a.activeSnapshot()
+	if err != nil {
+		return nil, err
+	}
+	if candidate == nil || candidate.authority != a || candidate.expected != cmd.ExpectedRevision ||
+		prior.Revision != cmd.ExpectedRevision || candidate.next.Revision != cmd.ExpectedRevision+1 {
+		return nil, configError(seam.CodeConfigStale, "provider_command_revision_changed", "Provider settings changed before command preparation.")
+	}
+	return &PreparedProviderCommand{authority: a, command: cmd, candidate: candidate, prior: prior}, nil
 }
 
 func validateProviderCommand(cmd ProviderCommand) error {

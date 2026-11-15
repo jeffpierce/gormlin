@@ -16,6 +16,8 @@ const providerErrorLimit = 64 << 10
 // text, never a credential); the other fields are closed tokens.
 type HTTPError struct {
 	Code int
+	// InBand distinguishes an envelope code from the actual HTTP 200 response.
+	InBand bool
 	// GoogleStatus is the RPC status name, e.g. INVALID_ARGUMENT or
 	// RESOURCE_EXHAUSTED.
 	GoogleStatus string
@@ -33,6 +35,10 @@ type HTTPError struct {
 
 func (e *HTTPError) Error() string {
 	out := "gemini: HTTP " + strconv.Itoa(e.Code)
+	if e.InBand {
+		out = "gemini: " + httpLabel(e)
+		return out
+	}
 	if e.GoogleStatus != "" {
 		out += " " + e.GoogleStatus
 	}
@@ -42,7 +48,12 @@ func (e *HTTPError) Error() string {
 	return out
 }
 
-func (e *HTTPError) Status() int { return e.Code }
+func (e *HTTPError) Status() int {
+	if e.InBand {
+		return 200
+	}
+	return e.Code
+}
 
 // googleError is google.rpc.Status as the Generative Language API returns it.
 type googleError struct {
@@ -93,7 +104,7 @@ func readHTTPError(status int, body io.Reader) *HTTPError {
 // stream chunk.
 func parseStreamError(raw json.RawMessage) *HTTPError {
 	var g googleError
-	e := &HTTPError{}
+	e := &HTTPError{InBand: true}
 	if json.Unmarshal(raw, &g) != nil {
 		return e
 	}

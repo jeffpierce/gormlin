@@ -40,10 +40,11 @@ type HostReadyStanding struct {
 
 // HostReadyWorkCounts is the global-work summary carried by host ready.
 type HostReadyWorkCounts struct {
-	Running    int  `json:"running"`
-	Holds      int  `json:"holds"`
-	Errors     *int `json:"errors,omitempty"`
-	Unobserved int  `json:"unobserved"`
+	Running    int                    `json:"running"`
+	Holds      int                    `json:"holds"`
+	Errors     *int                   `json:"errors,omitempty"`
+	Unobserved int                    `json:"unobserved"`
+	Issues     []seam.GlobalWorkIssue `json:"issues,omitempty"`
 }
 
 // HostReadyTool is the safe, operator-facing part of a registered tool

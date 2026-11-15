@@ -12,9 +12,8 @@ type Parts = { readonly frames?: boolean; readonly choice?: boolean; readonly no
 const ALL: Parts = { frames: true, choice: true, notices: true };
 
 /**
- * A failed or expired background read (a typed host failure such as reply-timeout) keeps the last observed
- * conversation and shows nothing; the bridge already logged the cause. Only a host reply that violates the wire
- * contract is a fault the operator must see.
+ * Keep a bounded wire-contract explanation when available. Other read failures retain the last observed
+ * conversation and surface an explicit incomplete-state notice with the existing Refresh saved state action.
  */
 function journalContractFault(error: unknown): string | null {
   if (typedErrorOf(error) || !(error instanceof Error)) return null;
@@ -88,7 +87,8 @@ export function useConversationJournal(client: HostClient,
       await acknowledge(id);
     } catch (error) {
       const fault = journalContractFault(error);
-      if (fault && epochs.current.get(id) === epoch) mutate(id, (item) => ({ ...item, stale: fault }));
+      if (alive.current && epochs.current.get(id) === epoch) mutate(id, (item) => sameAttachment(item.attachment, a)
+        ? { ...item, stale: fault ?? 'Saved conversation could not be loaded. Refresh saved state to try again.' } : item);
     } finally { hydrating.current.delete(id); }
   }, [acknowledge, client, mutate, onCommittedHeadAdvanced]);
   const refreshChoice = useCallback(async (id: string) => {
@@ -96,13 +96,32 @@ export function useConversationJournal(client: HostClient,
     if (!alive.current || !before?.hydrated || a == null) return;
     try {
       const choice = await client.conversationModelChoiceRead({ conversation_id: id,
-        attachment_id: a.attachment_id });
-      mutate(id, (item) => sameAttachment(item.attachment, a) && sameModelChoiceObservation(item, before)
-        ? observedModelChoice(item, choice) : item);
+        attachment_id: a.attachment_id, attachment_revision: a.attachment_revision });
+      if (choice.revision < before.modelChoiceRevision) throw new Error('The host returned an older saved model choice.');
+      let recovered = false;
+      mutate(id, (item) => {
+        if (!sameAttachment(item.attachment, a) || !sameModelChoiceObservation(item, before)) return item;
+        recovered = item.modelChoiceProjectionInvalid;
+        return observedModelChoice(item, choice);
+      });
+      if (recovered) void client.uiEvent({ level: 'info', event: 'conversation.model_choice.read_recovered',
+        surface: 'chat', conversation_id: id }).catch(() => undefined);
     } catch (error) {
-      const cause = typedErrorOf(error)?.code ?? 'unavailable';
-      if (alive.current) void client.uiEvent({ level: cause === 'reply-timeout' ? 'info' : 'warn', event: 'conversation.model_choice.read_failed',
-        surface: 'chat', conversation_id: id, cause }).catch(() => undefined);
+      const cause = typedErrorOf(error)?.code ?? (error instanceof Error && error.message.startsWith('The host returned an invalid conversation model choice.')
+        ? 'invalid_choice_reply' : error instanceof Error && error.message === 'The host returned an older saved model choice.'
+          ? 'stale_choice_reply' : 'unavailable');
+      if (alive.current) {
+        // A late failure cannot invalidate a newer pick or a new attachment.
+        // Advancing the epoch also fences older hydration/choice replies.
+        let failed = false;
+        mutate(id, (item) => {
+          if (!sameAttachment(item.attachment, a) || !sameModelChoiceObservation(item, before) || item.modelChoiceProjectionInvalid) return item;
+          failed = true;
+          return { ...item, modelChoiceProjectionInvalid: true, modelChoiceEpoch: item.modelChoiceEpoch + 1 };
+        });
+        if (failed) void client.uiEvent({ level: cause === 'reply-timeout' ? 'info' : 'warn', event: 'conversation.model_choice.read_failed',
+          surface: 'chat', conversation_id: id, cause }).catch(() => undefined);
+      }
     }
   }, [client, mutate]);
   /** Reads the saved frames after the scan cursor (and hydrates first when the conversation has never been read). */
@@ -128,7 +147,12 @@ export function useConversationJournal(client: HostClient,
         scannedSequence: Math.max(latest.scannedSequence, page.through_sequence) }, []) : latest);
       await acknowledge(id);
       if (!isLive()) return;
-      if (!page.has_more) break;
+      if (!page.has_more) return;
+      if (pageNumber === 9) {
+        // Continue a finite backlog without needing a new push. Yield between bounded batches.
+        wanted.current.set(id, { ...wanted.current.get(id), frames: true });
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+      }
     }
   }, [acknowledge, client, hydrate, ingest, mutate]);
   const readNotices = useCallback(async (id: string, isLive: () => boolean) => {
@@ -150,7 +174,8 @@ export function useConversationJournal(client: HostClient,
     mutate(id, (latest) => mergeControllerFrames({ ...latest, notices: mergeNoticeHistory(latest, notices) }, []));
   }, [client, mutate]);
   const readParts = useCallback(async (id: string, parts: Parts) => {
-    const isLive = () => alive.current;
+    const attachment = current.current[id]?.attachment;
+    const isLive = () => alive.current && sameAttachment(current.current[id]?.attachment ?? null, attachment ?? null);
     try {
       if (parts.frames) await readFrames(id, isLive);
       if (!isLive()) return;
@@ -159,7 +184,7 @@ export function useConversationJournal(client: HostClient,
       if (parts.notices) await readNotices(id, isLive);
     } catch (error) {
       const fault = journalContractFault(error);
-      if (fault && isLive()) mutate(id, (item) => ({ ...item, stale: fault }));
+      if (isLive()) mutate(id, (item) => ({ ...item, stale: fault ?? 'Saved conversation refresh is incomplete. Refresh the conversation to try again.' }));
     }
   }, [mutate, readFrames, readNotices, refreshChoice]);
   /** Runs the named reads for one conversation; pushes that arrive while it runs are merged into one follow-up run. */
@@ -169,7 +194,7 @@ export function useConversationJournal(client: HostClient,
     const existing = running.current.get(id);
     if (existing) return existing;
     const run = (async () => {
-      while (wanted.current.has(id)) {
+      while (alive.current && wanted.current.has(id)) {
         const next = wanted.current.get(id)!; wanted.current.delete(id);
         await readParts(id, next);
       }

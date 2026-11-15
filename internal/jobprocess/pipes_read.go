@@ -14,9 +14,9 @@ type pipeResult struct {
 	err    error
 }
 
-func readPipe(file *os.File, source seam.JobOutputSource, sink seam.JobOutputSink, done chan<- pipeResult) {
+func readPipe(file *os.File, closeReader func() error, source seam.JobOutputSource, sink seam.JobOutputSink, done chan<- pipeResult) {
 	result := pipeResult{source: source}
-	defer func() { file.Close(); done <- result }()
+	defer func() { result.err = errors.Join(result.err, closeReader()); done <- result }()
 	buf := make([]byte, seam.JobOutputChunkBytes)
 	for {
 		n, err := file.Read(buf)

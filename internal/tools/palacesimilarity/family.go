@@ -26,7 +26,7 @@
 //  1. Nothing semantic lives here. The positive memory_id, the 1..100 limit and
 //     its default of 20, the finite min_score, the freshness vocabulary and its
 //     stamped default, the catalogued-database rule, the threshold/top_k/margin
-//     policy and the 8,000-vector cap all have exactly one authority —
+//     policy all have exactly one authority —
 //     internal/palace's similarity service and projection under that contract —
 //     and that stage's own typed cause is what a caller gets. This leaf enforces
 //     the strict-decode SHAPE and nothing else. Restating a bound here would
@@ -52,7 +52,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -68,13 +67,6 @@ const resultBound = 256 << 10
 
 // maxArguments bounds the request itself, before any decode.
 const maxArguments = 64 << 10
-
-// callBudget is one similarity call's deadline. A freshness=current read may
-// rebuild the whole projection — an all-pairs cosine scan over the cohort, which
-// the contract caps at 8,000 vectors and 60 seconds — so the budget is generous;
-// it exists so a wedged projection cannot hold a tool call open forever, not to
-// express a performance expectation.
-const callBudget = 2 * time.Minute
 
 // schema is advisory shape for the caller. Every number in it restates a bound
 // whose ONE authority is the similarity service (see rule 1 in the package
@@ -111,7 +103,7 @@ func (e *Error) Unwrap() error { return e.Cause }
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name: FamilyName,
-		Description: "Read the Palace similarity projection: cosine neighborhoods derived from stored embedding vectors. Both actions require database, explicitly named and catalogued; there is no implicit default target and nothing enumerates the catalog. " +
+		Description: "Read the Palace similarity projection: cosine neighborhoods derived from stored embedding vectors. Both actions use the explicitly supplied database, or when omitted the captured personal database, then the captured configured default database. The selected database must exist; nothing enumerates the catalog. " +
 			"neighbors takes memory_id (positive) and returns that memory's neighbors with target_id, score, rank, reciprocal and margin, plus the Generation, the cohort the scan ran under, the policy (threshold, top_k, margin, require_reciprocal) and the configuration revision that policy was read at. limit is 1..100 and 0 means the default of 20; include_archived, min_score and reciprocal_only filter at read time. " +
 			"stats returns that database's built counts: sources, records, reciprocal, entries, approx_bytes and rebuild_millis. " +
 			"freshness is stamped (default: answer from the built Generation and name it) or current (rebuild to the current Generation first, or refuse). " +
@@ -140,54 +132,63 @@ func Handler(service seam.PalaceSimilarityService) tools.RichHandler {
 			return tools.ToolResult{}, err
 		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return tools.ToolResult{}, &Error{Code: seam.CodeCancelled,
-				Message: "Palace similarity operation was cancelled", Cause: ctxErr}
+			return tools.ToolResult{}, serviceError(ctxErr)
 		}
-		workCtx, cancel := context.WithTimeout(ctx, callBudget)
-		defer cancel()
 		switch action {
 		case actionNeighbors:
 			p, decodeErr := decodeNeighbors(call.Arguments)
 			if decodeErr != nil {
 				return tools.ToolResult{}, decodeErr
 			}
-			p.Database = tools.ResolvePalaceDatabase(workCtx, p.Database)
+			p.Database = tools.ResolvePalaceDatabase(ctx, p.Database)
 			if p.Database == "" {
-				return tools.ToolResult{}, invalid("database is required outside a standing-agent call")
+				return tools.ToolResult{}, invalid("No Palace database was supplied or available as a default")
 			}
 			req, describeErr := describeNeighbors(p)
-			if err := authorize(workCtx, req, describeErr); err != nil {
+			if err := authorize(ctx, req, describeErr); err != nil {
+				if ctxErr := ctx.Err(); ctxErr != nil {
+					return tools.ToolResult{}, serviceError(ctxErr)
+				}
 				return tools.ToolResult{}, err
 			}
 			if service == nil {
 				return tools.ToolResult{}, unavailable("Palace similarity is unavailable on this host")
 			}
-			reply, callErr := service.SimilarityNeighbors(workCtx, p.request())
+			reply, callErr := service.SimilarityNeighbors(ctx, p.request())
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return tools.ToolResult{}, serviceError(ctxErr)
+			}
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(neighborsResult{Neighbors: reply})
+			return boundedJSONContext(ctx, neighborsResult{Neighbors: reply})
 		case actionStats:
 			p, decodeErr := decodeStats(call.Arguments)
 			if decodeErr != nil {
 				return tools.ToolResult{}, decodeErr
 			}
-			p.Database = tools.ResolvePalaceDatabase(workCtx, p.Database)
+			p.Database = tools.ResolvePalaceDatabase(ctx, p.Database)
 			if p.Database == "" {
-				return tools.ToolResult{}, invalid("database is required outside a standing-agent call")
+				return tools.ToolResult{}, invalid("No Palace database was supplied or available as a default")
 			}
 			req, describeErr := describeStats(p)
-			if err := authorize(workCtx, req, describeErr); err != nil {
+			if err := authorize(ctx, req, describeErr); err != nil {
+				if ctxErr := ctx.Err(); ctxErr != nil {
+					return tools.ToolResult{}, serviceError(ctxErr)
+				}
 				return tools.ToolResult{}, err
 			}
 			if service == nil {
 				return tools.ToolResult{}, unavailable("Palace similarity is unavailable on this host")
 			}
-			reply, callErr := service.SimilarityStats(workCtx, p.request())
+			reply, callErr := service.SimilarityStats(ctx, p.request())
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return tools.ToolResult{}, serviceError(ctxErr)
+			}
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(statsResult{Stats: reply})
+			return boundedJSONContext(ctx, statsResult{Stats: reply})
 		default:
 			return tools.ToolResult{}, invalid("action must be neighbors or stats")
 		}
@@ -204,6 +205,19 @@ type neighborsResult struct {
 
 type statsResult struct {
 	Stats seam.PalaceSimilarityStatsReply `json:"stats"`
+}
+
+// boundedJSONContext avoids publishing a success after the caller ended the
+// request, including cancellation while the bounded response was encoded.
+func boundedJSONContext(ctx context.Context, value any) (tools.ToolResult, error) {
+	if err := ctx.Err(); err != nil {
+		return tools.ToolResult{}, serviceError(err)
+	}
+	result, err := boundedJSON(value)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return tools.ToolResult{}, serviceError(ctxErr)
+	}
+	return result, err
 }
 
 func boundedJSON(value any) (tools.ToolResult, error) {
@@ -233,11 +247,14 @@ func unavailable(message string) error {
 // cause projection_stale, and ERR-ROUTE-UNAVAILABLE with cause
 // projection_rebuilding, projection_unavailable, projection_bound_exceeded or
 // projection_view_released. This leaf classifies nothing it did not decide, so a
-// caller can tell a cohort that exceeded its cap from a database that would not
-// load without parsing a message. A cancelled context is reported as cancelled,
-// not as a route failure.
+// caller can distinguish an unavailable projection from a malformed request.
+// A caller deadline and an explicit cancellation keep their distinct messages and
+// wrapped context causes without inventing a new wire code.
 func serviceError(err error) error {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return &Error{Code: seam.CodeCancelled, Message: "The caller's deadline expired during Palace similarity", Cause: err}
+	}
+	if errors.Is(err, context.Canceled) {
 		return &Error{Code: seam.CodeCancelled, Message: "Palace similarity operation was cancelled", Cause: err}
 	}
 	var typed seam.TypedError

@@ -2,8 +2,8 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: LiveControlRequest, LiveControlReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { AcceptedOrigin, AcceptedWorkOrigin, AuthClass, BindingCoordinate, Code, ConversationCoordinate, ExecutionMode, HostProcessIdentity, InboxBoundary, JobAction, JobActionReceipt, JobActionState, JobCommand, JobControlActor, JobOutcome, JobOutputCoverage, JobParent, JobProcessExit, JobProducer, JobRecord, JobState, JobUpstream, JobWaiter, JobWaiterState, JobWaiterTarget, LiveControlActor, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, NativeHomeAffinity, NativeStandingInstructionState, ProviderSession, RouteModelCoordinate, RouteModelObservationProvenance, SurfaceEndpoint, WorkBindingIntent, WorkProducerIdentity } from './common.gen';
-export type { AcceptedOrigin, AcceptedWorkOrigin, AuthClass, BindingCoordinate, Code, ConversationCoordinate, ExecutionMode, HostProcessIdentity, InboxBoundary, JobAction, JobActionReceipt, JobActionState, JobCommand, JobControlActor, JobOutcome, JobOutputCoverage, JobParent, JobProcessExit, JobProducer, JobRecord, JobState, JobUpstream, JobWaiter, JobWaiterState, JobWaiterTarget, LiveControlActor, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, NativeHomeAffinity, NativeStandingInstructionState, ProviderSession, RouteModelCoordinate, RouteModelObservationProvenance, SurfaceEndpoint, WorkBindingIntent, WorkProducerIdentity };
+import type { AcceptedOrigin, AcceptedWorkOrigin, AuthClass, BindingCoordinate, Code, ConversationCoordinate, ExecutionMode, HostProcessIdentity, HostProcessObservation, InboxBoundary, JobAction, JobActionReceipt, JobActionState, JobCommand, JobControlActor, JobOutcome, JobOutputCoverage, JobParent, JobProcessExit, JobProducer, JobRecord, JobResourceResolution, JobState, JobUpstream, JobWaiter, JobWaiterState, JobWaiterTarget, LiveControlActor, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, NativeHomeAffinity, NativeStandingInstructionState, ProviderSession, RouteModelCoordinate, RouteModelObservationProvenance, SurfaceEndpoint, WorkBindingIntent, WorkProducerIdentity } from './common.gen';
+export type { AcceptedOrigin, AcceptedWorkOrigin, AuthClass, BindingCoordinate, Code, ConversationCoordinate, ExecutionMode, HostProcessIdentity, HostProcessObservation, InboxBoundary, JobAction, JobActionReceipt, JobActionState, JobCommand, JobControlActor, JobOutcome, JobOutputCoverage, JobParent, JobProcessExit, JobProducer, JobRecord, JobResourceResolution, JobState, JobUpstream, JobWaiter, JobWaiterState, JobWaiterTarget, LiveControlActor, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, NativeHomeAffinity, NativeStandingInstructionState, ProviderSession, RouteModelCoordinate, RouteModelObservationProvenance, SurfaceEndpoint, WorkBindingIntent, WorkProducerIdentity };
 
 export const SchemaLiveControlQuery = "gormlin.worker.control.query.v1";
 export const SchemaLiveControlCommand = "gormlin.worker.control.command.v1";
@@ -47,6 +47,12 @@ export interface LiveControlCommand {
   readonly created_at: string;
   readonly updated_at: string;
   readonly result?: LiveControlResult;
+}
+
+export interface LiveControlFailure {
+  readonly source: string;
+  readonly code: string;
+  readonly message: string;
 }
 
 export interface LiveControlReceipt {
@@ -101,6 +107,8 @@ export interface LiveControlResult {
   readonly terminal_observed: boolean;
   readonly terminal_status?: string;
   readonly reason?: string;
+  readonly failure?: LiveControlFailure;
+  readonly prior_failure?: LiveControlFailure;
   readonly returned_turn_id?: string;
   readonly observed_provider: ProviderLiveState;
   readonly finished_at?: string;

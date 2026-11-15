@@ -5,10 +5,10 @@ import json
 import re
 import shutil
 from pathlib import Path
+from windows_release import copy_runtime_helpers
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ROOT / "tools" / "release" / "npm"
-HELPER = ROOT / "tools" / "release" / "windows-stage-update.ps1"
 REQUIRED_TARGETS = {"windows-x64", "macos-arm64", "linux-x64"}
 SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 
@@ -55,15 +55,16 @@ def main():
     if output.exists() and any(output.iterdir()):
         parser.error(f"refusing to overwrite non-empty output: {output}")
     output.mkdir(parents=True, exist_ok=True)
-    for name in ("install.js", "bin-gormlin.js"):
+    for name in ("install.js", "bin-gormlin.js", "windows-runtime.js"):
         shutil.copy2(SOURCES / name, output / name)
-    shutil.copy2(HELPER, output / "windows-stage-update.ps1")
+    helpers = copy_runtime_helpers(output)
+    shutil.copy2(ROOT / "tools" / "release" / "README.md", output / "README.md")
     manifest = {"schema": 1, "package": args.name, "version": args.version, "targets": targets}
     (output / "targets.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     package = {"name": args.name, "version": args.version, "description": "Gormlin runtime installer",
                "license": "MIT", "bin": {"gormlin": "bin-gormlin.js"},
                "scripts": {"postinstall": "node install.js"}, "engines": {"node": ">=18"},
-               "files": ["install.js", "bin-gormlin.js", "targets.json", "windows-stage-update.ps1"]}
+               "files": ["install.js", "bin-gormlin.js", "windows-runtime.js", "targets.json", "README.md", *helpers]}
     (output / "package.json").write_text(json.dumps(package, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"package": args.name, "version": args.version, "output": str(output),
                       "targets": {key: value["status"] for key, value in targets.items()}}, indent=2))

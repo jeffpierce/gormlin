@@ -36,21 +36,29 @@ type RunArtifactSourceRef struct {
 	ObservedAt  time.Time `json:"observed_at,omitempty"`
 }
 
+type RunArtifactAgentAttribution struct {
+	StandingAgentID OpaqueID               `json:"standing_agent_id"`
+	DisplayName     string                 `json:"display_name,omitempty"`
+	Sources         []RunArtifactSourceRef `json:"sources"`
+}
+
 type RunArtifactFile struct {
-	ArtifactID  OpaqueID               `json:"artifact_id"`
-	Group       RunArtifactGroup       `json:"group"`
-	Kind        RunArtifactKind        `json:"kind"`
-	LocationID  string                 `json:"location_id"`
-	Repository  string                 `json:"repository,omitempty"`
-	Path        string                 `json:"path"`
-	DisplayPath string                 `json:"display_path,omitempty"`
-	State       RunArtifactState       `json:"state"`
-	AgentName   string                 `json:"agent_name,omitempty"`
-	ShortCommit string                 `json:"short_commit,omitempty"`
-	ExitCode    *int                   `json:"exit_code,omitempty"`
-	VersionID   OpaqueID               `json:"version_id,omitempty"`
-	Action      *RunArtifactAction     `json:"action,omitempty"`
-	Sources     []RunArtifactSourceRef `json:"sources"`
+	ArtifactID  OpaqueID         `json:"artifact_id"`
+	Group       RunArtifactGroup `json:"group"`
+	Kind        RunArtifactKind  `json:"kind"`
+	LocationID  string           `json:"location_id"`
+	Repository  string           `json:"repository,omitempty"`
+	Path        string           `json:"path"`
+	DisplayPath string           `json:"display_path,omitempty"`
+	State       RunArtifactState `json:"state"`
+	// AgentName remains for older consumers when one observed attribution is unambiguous.
+	AgentName         string                        `json:"agent_name,omitempty"`
+	AgentAttributions []RunArtifactAgentAttribution `json:"agent_attributions,omitempty"`
+	ShortCommit       string                        `json:"short_commit,omitempty"`
+	ExitCode          *int                          `json:"exit_code,omitempty"`
+	VersionID         OpaqueID                      `json:"version_id,omitempty"`
+	Action            *RunArtifactAction            `json:"action,omitempty"`
+	Sources           []RunArtifactSourceRef        `json:"sources"`
 }
 
 // RunArtifactAction is a host-qualified effect target, never inferred from
@@ -110,19 +118,21 @@ type RunArtifactsOpenCommand struct {
 }
 
 type RunArtifactsOpenReceipt struct {
-	CommandID  OpaqueID              `json:"command_id"`
-	RunID      OpaqueID              `json:"run_id"`
-	ArtifactID OpaqueID              `json:"artifact_id"`
-	SourceID   OpaqueID              `json:"source_id"`
-	LocationID string                `json:"location_id,omitempty"`
-	Effect     RunArtifactOpenEffect `json:"effect"`
-	State      RunArtifactOpenState  `json:"state"`
-	ProposalID OpaqueID              `json:"proposal_id,omitempty"`
-	Revision   int64                 `json:"revision,omitempty"`
-	Digest     string                `json:"digest,omitempty"`
-	Path       string                `json:"path,omitempty"`
-	ErrorCode  string                `json:"error_code,omitempty"`
-	Diff       *ReviewFileDiff       `json:"diff,omitempty"`
+	CommandID    OpaqueID              `json:"command_id"`
+	RunID        OpaqueID              `json:"run_id"`
+	ArtifactID   OpaqueID              `json:"artifact_id"`
+	SourceID     OpaqueID              `json:"source_id"`
+	LocationID   string                `json:"location_id,omitempty"`
+	Effect       RunArtifactOpenEffect `json:"effect"`
+	State        RunArtifactOpenState  `json:"state"`
+	ProposalID   OpaqueID              `json:"proposal_id,omitempty"`
+	Revision     int64                 `json:"revision,omitempty"`
+	Digest       string                `json:"digest,omitempty"`
+	Path         string                `json:"path,omitempty"`
+	ErrorCode    string                `json:"error_code,omitempty"`
+	ErrorMessage string                `json:"error_message,omitempty"`
+	ErrorRemedy  string                `json:"error_remedy,omitempty"`
+	Diff         *ReviewFileDiff       `json:"diff,omitempty"`
 }
 
 type RunArtifactFileInput struct {

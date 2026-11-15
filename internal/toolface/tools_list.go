@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 
 	"github.com/jeffpierce/gormlin/internal/tools"
+	toolspalace "github.com/jeffpierce/gormlin/internal/tools/palace"
 )
 
 // ToolsListResult is the tools/list wire result.
@@ -40,7 +41,7 @@ func (s *Server) ServedTools() []tools.ToolDefinition {
 	if s.opts.Registry == nil {
 		return nil
 	}
-	return s.opts.Registry.Definitions()
+	return toolspalace.ModelFacingDefinitions(s.opts.Registry.Definitions())
 }
 
 // handleToolsList serves each exposed family's registered descriptor whole.

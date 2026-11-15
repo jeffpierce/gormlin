@@ -3,6 +3,8 @@
 package computeruse
 
 import (
+	"encoding/binary"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -99,6 +101,15 @@ func (x *x11) bindScratch(k *keymap, sym uint32) *linuxFail {
 	k.original = append([]xproto.Keysym(nil), k.syms[idx:idx+k.per]...)
 	bound := make([]xproto.Keysym, k.per)
 	bound[0] = xproto.Keysym(sym)
+	if x.recovery == nil {
+		return fail("input_recovery_missing", "scratch mapping requires recovery journal")
+	}
+	x.recovery.Code = byte(k.scratch)
+	x.recovery.Original = k.original
+	x.recovery.Bound = bound
+	if f := x.saveRecovery(); f != nil {
+		return f
+	}
 	if err := xproto.ChangeKeyboardMappingChecked(x.c, 1, k.scratch, byte(k.per), bound).Check(); err != nil {
 		return fail("x11_keymap_failed", "binding keysym %#x to a scratch key: %v", sym, err)
 	}
@@ -109,10 +120,22 @@ func (x *x11) restoreScratch(k *keymap) *linuxFail {
 	if k.original == nil {
 		return nil
 	}
+	current, readErr := xproto.GetKeyboardMapping(x.c, k.scratch, 1).Reply()
+	if readErr != nil {
+		return failEffect("partial_text_input", "reading scratch mapping before restore: %v", readErr)
+	}
+	if x.recovery == nil || (!slices.Equal(current.Keysyms, k.original) && !slices.Equal(current.Keysyms, x.recovery.Bound)) {
+		return failEffect("partial_text_input", "scratch mapping changed independently; recovery retained")
+	}
 	err := xproto.ChangeKeyboardMappingChecked(x.c, 1, k.scratch, byte(k.per), k.original).Check()
-	k.original = nil
 	if err != nil {
 		return failEffect("partial_text_input", "restoring the scratch key mapping: %v", err)
+	}
+	k.original = nil
+	if x.recovery != nil {
+		x.recovery.Original = nil
+		x.recovery.Bound = nil
+		return x.saveRecovery()
 	}
 	return nil
 }
@@ -125,13 +148,26 @@ func (x *x11) markInjecting(on bool) *linuxFail {
 		return f
 	}
 	if on {
-		err := xproto.ChangePropertyChecked(x.c, xproto.PropModeReplace, x.root, a, xproto.AtomCardinal, 32, 1, []byte{1, 0, 0, 0}).Check()
+		expiry := make([]byte, 8)
+		binary.LittleEndian.PutUint64(expiry, uint64(time.Now().Add(2*time.Second).UnixMilli()))
+		expiry = append(expiry, []byte(x.recoveryID)...)
+		err := xproto.ChangePropertyChecked(x.c, xproto.PropModeReplace, x.root, a, xproto.AtomCardinal, 8, uint32(len(expiry)), expiry).Check()
 		if err != nil {
 			return fail("x11_property_failed", "marking injected Escape: %v", err)
 		}
 		return nil
 	}
 	time.Sleep(injectingGrace)
+	marker, readFailure := x.prop(x.root, injectingProp)
+	if readFailure != nil {
+		return readFailure
+	}
+	if marker == nil {
+		return nil
+	}
+	if len(marker.Value) >= 8 && string(marker.Value[8:]) != x.recoveryID {
+		return nil
+	}
 	if err := xproto.DeletePropertyChecked(x.c, x.root, a).Check(); err != nil {
 		return fail("x11_property_failed", "clearing injected Escape mark: %v", err)
 	}

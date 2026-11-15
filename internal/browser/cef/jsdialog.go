@@ -8,6 +8,7 @@ package cef
 import "C"
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -45,6 +46,7 @@ type JSDialogRequest struct {
 	MessageUnits int
 	DefaultText  string
 	Popup        bool
+	Secure       bool
 	// Reload is set for beforeunload when the page is being reloaded, not left.
 	Reload bool
 	// ResetCause is set on EventJSDialogReset: "reset" when CEF cancelled the
@@ -54,7 +56,7 @@ type JSDialogRequest struct {
 }
 
 //export goCefJSDialogRaised
-func goCefJSDialogRaised(handle C.int, dialogID C.ulonglong, kind C.int, popup C.int, reload C.int,
+func goCefJSDialogRaised(handle C.int, dialogID C.ulonglong, kind C.int, popup C.int, reload C.int, secure C.int,
 	origin *C.ushort, originLen C.int, message *C.ushort, messageLen C.int, messageFull C.int,
 	defaultText *C.ushort, defaultLen C.int) {
 	h := getActiveHost()
@@ -64,10 +66,12 @@ func goCefJSDialogRaised(handle C.int, dialogID C.ulonglong, kind C.int, popup C
 	}
 	req := JSDialogRequest{DialogID: uint64(dialogID), Kind: jsDialogKinds[int(kind)], Origin: decodeUTF16(origin, originLen),
 		Message: decodeUTF16(message, messageLen), MessageUnits: int(messageFull), DefaultText: decodeUTF16(defaultText, defaultLen),
-		Popup: popup != 0, Reload: reload != 0}
+		Popup: popup != 0, Reload: reload != 0, Secure: secure != 0}
 	h.log.Debug("cef.jsdialog.raised", "module", moduleBrowser, "handle", int(handle), "dialog_id", req.DialogID,
 		"kind", string(req.Kind), "popup", req.Popup, "message_units", req.MessageUnits)
-	h.dispatchEvent(Event{Handle: Handle(handle), Kind: EventJSDialog, JSDialog: req})
+	ev := Event{Handle: Handle(handle), Kind: EventJSDialog, JSDialog: req}
+	h.rememberJSDialog(ev)
+	h.dispatchEvent(ev)
 }
 
 //export goCefJSDialogReset
@@ -77,7 +81,8 @@ func goCefJSDialogReset(handle C.int, dialogID C.ulonglong, cause C.int) {
 		slog.Warn("cef.jsdialog.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser, "dialog_id", uint64(dialogID))
 		return
 	}
-	why := map[int]string{1: "reset", 2: "closed", 3: "browser_closed"}[int(cause)]
+	why := map[int]string{1: "reset", 2: "closed", 3: "browser_closed", 4: "quit_declined"}[int(cause)]
+	h.forgetJSDialog(uint64(dialogID))
 	h.dispatchEvent(Event{Handle: Handle(handle), Kind: EventJSDialogReset,
 		JSDialog: JSDialogRequest{DialogID: uint64(dialogID), ResetCause: why}})
 }
@@ -87,7 +92,7 @@ func goCefJSDialogReset(handle C.int, dialogID C.ulonglong, cause C.int) {
 // pending (answered, reset by navigation, or its tab closed).
 func (h *Host) RespondJSDialog(dialogID uint64, accept bool, text string) error {
 	units := utf16.Encode([]rune(text))
-	return h.Do(func() error {
+	return h.doDuringShutdown(context.Background(), func() error {
 		var ptr *C.ushort
 		if len(units) > 0 {
 			ptr = (*C.ushort)(unsafe.Pointer(&units[0]))
@@ -99,6 +104,7 @@ func (h *Host) RespondJSDialog(dialogID uint64, accept bool, text string) error 
 		if C.shim_jsdialog_respond(C.ulonglong(dialogID), okInt, ptr, C.int(len(units))) == 0 {
 			return fmt.Errorf("%w: dialog %d", ErrJSDialogGone, dialogID)
 		}
+		h.forgetJSDialog(dialogID)
 		return nil
 	})
 }
@@ -111,7 +117,7 @@ var ErrJSDialogGone = errors.New("cef: page JavaScript dialog is no longer pendi
 // release is set, moves it from the page view to the shell (Linux X focus; other
 // platforms report "unavailable"). The names are receipt vocabulary.
 func (h *Host) PageFocusOwner(handle Handle, release bool) (before, after string, err error) {
-	err = h.Do(func() error {
+	err = h.doDuringShutdown(context.Background(), func() error {
 		rel := C.int(0)
 		if release {
 			rel = 1
@@ -141,7 +147,7 @@ func (h *Host) PageFocusOwner(handle Handle, release bool) (before, after string
 // the page view the dialog's Esc/Enter/Tab never reach the shell) and back on.
 // It reports whether it applied; other platforms and owner-mode tabs report false.
 func (h *Host) SetPageInput(handle Handle, enabled bool) (applied bool, err error) {
-	err = h.Do(func() error {
+	err = h.doDuringShutdown(context.Background(), func() error {
 		on := C.int(0)
 		if enabled {
 			on = 1

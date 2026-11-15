@@ -41,19 +41,20 @@ func NewAPIKeyConnector(db *homes.Homes, authority *config.Authority, resources 
 		if !ok || !baseOK || !protectedSourceWired(route, kind) {
 			return out, apiKeyRefusal(seam.CodeProtocolUnqualified, "api_key_provider_unregistered", seam.RefusalTargetNotFound)
 		}
-		if err := admin.refuseDuplicateAPIKey(ctx, request.Provider, route, request.CredentialSourceID, request.AccountID, request.CommandID, secret); err != nil {
+		if err := admin.refuseDuplicateAPIKey(ctx, request.Provider, route, request.CredentialSourceID, request.AccountID, request.CommandID, secret, base); err != nil {
 			return out, err
 		}
 		enrollment := seam.ProviderRouteEnrollment{CommandID: request.CommandID, RouteTypeID: route, ExecutionMode: seam.ExecutionModeOrdinary, AccountID: request.AccountID, AccountLabel: request.AccountLabel, AccountPurpose: request.AccountPurpose, BillingLaneID: request.BillingLaneID, BillingLaneLabel: request.BillingLaneLabel, RouteInstanceID: request.RouteInstanceID, RouteLabel: request.RouteLabel, CredentialSourceID: request.CredentialSourceID, CredentialSourceKind: kind, CredentialReferenceID: request.CredentialReferenceID, BaseURL: base, RouteSettings: routeSettings}
 		inventory := seam.APIKeyInventory{Models: []seam.ProviderModel{}, Cause: "inventory_not_observed"}
-		before := func(op context.Context) error {
+		before := func(op context.Context) (*credentialauthority.PreparedMaterial, error) {
 			if resources == nil || resources.ProtectedMaterial == nil {
-				return apiKeyRefusal(seam.CodeCredentialUnavailable, "api_key_material_store_unavailable", seam.RefusalCredentialUnavailable)
+				return nil, apiKeyRefusal(seam.CodeCredentialUnavailable, "api_key_material_store_unavailable", seam.RefusalCredentialUnavailable)
 			}
-			admin.log.Info("api key connect storing exact selected source", "module", "providerhost", "command_id", request.CommandID, "account_id", request.AccountID, "route_instance_id", request.RouteInstanceID, "credential_source_id", request.CredentialSourceID)
-			if err := resources.ProtectedMaterial.PutAPIKeyForEnrollment(op, request.CredentialSourceID, request.AccountID, string(request.Provider), route, secret); err != nil {
+			admin.log.Info("api key connect preparing exact selected source", "module", "providerhost", "command_id", request.CommandID, "account_id", request.AccountID, "route_instance_id", request.RouteInstanceID, "credential_source_id", request.CredentialSourceID)
+			candidate, err := resources.ProtectedMaterial.PrepareAPIKey(op, request.CredentialSourceID, request.AccountID, string(request.Provider), route, secret, true)
+			if err != nil {
 				if op.Err() != nil {
-					return op.Err()
+					return nil, op.Err()
 				}
 				cause := "api_key_material_store_unavailable"
 				var material *credentialauthority.MaterialEnrollmentError
@@ -64,19 +65,26 @@ func NewAPIKeyConnector(db *homes.Homes, authority *config.Authority, resources 
 				errors.As(err, &errno)
 				admin.log.Error("api key material effect failed", "effect", "the key was not stored; the connect is refused", "module", "providerhost", "command_id", request.CommandID,
 					"cause", cause, "errno", int(errno))
-				return &apiKeyMaterialFailure{apiKeyRefusal(seam.CodeCredentialUnavailable, cause, seam.RefusalCredentialUnavailable), err}
+				return nil, &apiKeyMaterialFailure{apiKeyRefusal(seam.CodeCredentialUnavailable, cause, seam.RefusalCredentialUnavailable), err}
 			}
+			accepted := false
+			defer func() {
+				if !accepted {
+					candidate.Discard()
+				}
+			}()
 			if list != nil {
 				var err error
 				inventory, err = list(op)
 				if err != nil {
-					return err
+					return nil, err
 				}
 			}
 			if inventory.AuthRejected {
-				return apiKeyRejected
+				return nil, apiKeyRejected
 			}
-			return nil
+			accepted = true
+			return candidate, nil
 		}
 		receipt, err := admin.enrollProviderRoute(ctx, enrollment, endpoint, before)
 		if err != nil {

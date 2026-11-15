@@ -52,17 +52,13 @@ func loadTranscript(ctx context.Context, conversationID string, fileSets ...*Tra
 	if err != nil {
 		return Transcript{}, err
 	}
-	head, err := transcriptHead(ctx, files, conversationID)
+	head, messages, err := files.committedSnapshot(ctx, conversationID)
 	if err != nil {
 		return Transcript{}, err
 	}
 	var root ConversationRoot
 	if _, err := files.ReadFact(ctx, conversationID, factRoot, &root); err != nil {
 		return Transcript{}, err
-	}
-	messages, err := files.Messages(ctx, conversationID)
-	if err != nil {
-		return Transcript{}, fmt.Errorf("load conversation messages %q: %w", conversationID, err)
 	}
 	continuation, err := readContinuation(ctx, files, conversationID, head.HeadID, head.Generation)
 	if err != nil {

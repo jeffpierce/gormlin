@@ -1,64 +1,195 @@
 package conversation
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"log/slog"
+	"os"
+	"sync/atomic"
+	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/filestore"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// contextCheckpointFile holds every saved compaction checkpoint, one JSON
-// object per line, appended when the checkpoint is made.
 const contextCheckpointFile = "context/checkpoints.jsonl"
 
-// maxLoadedCheckpoints bounds what one start reads back; the newest are kept.
-const maxLoadedCheckpoints = 4096
+// Four streaming reads bound concurrent line buffers without serializing all
+// conversations behind one large history scan. The writer gate gives each
+// scan a stable file length and serializes duplicate checks with append+sync.
+var checkpointReadSlots = make(chan struct{}, 4)
+var checkpointWriter = make(chan struct{}, 1)
+var checkpointQueue atomic.Int32
+var checkpointFileEpoch atomic.Uint64
+var checkpointReadFailures = diag.NewTransition(32)
+var checkpointTornTails = diag.NewTransition(32)
 
-// loadContextCheckpoints reads the saved checkpoints back into the hub at
-// start. Without it a compaction lasted only as long as the process: after any
-// restart the whole transcript went to the provider again and compaction
-// started over (project lead, 2026-11-10; 340,767 input tokens on the first request of
-// a turn after a restart, twice in twenty minutes).
+type checkpointHeader struct {
+	ID                seam.OpaqueID `json:"id"`
+	ConversationID    seam.OpaqueID `json:"conversation_id"`
+	CoveredGeneration int           `json:"covered_generation"`
+	CreatedAt         time.Time     `json:"created_at"`
+}
+
 func loadContextCheckpoints(l *homes.Homes, log *slog.Logger) {
+	if l != nil && l.Files != nil {
+		log.Info("conversation: context checkpoint history available on demand", "module", "conversation", "receipt", true,
+			"selection", "streaming_durable_history", "concurrent_read_limit", cap(checkpointReadSlots))
+	}
+}
+
+func acquireCheckpointGate(ctx context.Context, gate chan struct{}) (func(), error) {
+	select {
+	case gate <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-gate
+			return nil, err
+		}
+		return func() { <-gate }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// scanCheckpointHistory opens a length-qualified snapshot while append is
+// excluded, then scans only that length without holding the writer gate.
+func scanCheckpointHistory(ctx context.Context, l *homes.Homes, log *slog.Logger, operation, target string,
+	visit func(checkpointHeader, []byte) error) (err error) {
 	if l == nil || l.Files == nil {
-		return
+		return errors.New("conversation: context checkpoint storage is unavailable")
 	}
-	var saved []seam.ContextCheckpoint
-	unreadable := 0
-	err := l.Files.ReadJSONL(contextCheckpointFile, func(line []byte) error {
-		var cp seam.ContextCheckpoint
-		if json.Unmarshal(line, &cp) != nil || cp.ID == "" {
-			unreadable++
-			return nil
+	if log == nil {
+		log = slog.Default()
+	}
+	started := time.Now()
+	depth := checkpointQueue.Add(1)
+	releaseRead, err := acquireCheckpointGate(ctx, checkpointReadSlots)
+	checkpointQueue.Add(-1)
+	if err != nil {
+		return err
+	}
+	defer releaseRead()
+	releaseWriter, err := acquireCheckpointGate(ctx, checkpointWriter)
+	if err != nil {
+		return err
+	}
+	file, size, openErr := openCheckpointSnapshot(l)
+	releaseWriter()
+	log.Debug("conversation: context checkpoint history scan admitted", "module", "conversation", "operation", operation,
+		"target_id", target, "queue_depth", depth, "wait_ms", time.Since(started).Milliseconds())
+	return readCheckpointSnapshot(ctx, file, size, openErr, l, log, operation, target, started, visit)
+}
+
+func openCheckpointSnapshot(l *homes.Homes) (*os.File, int64, error) {
+	path, err := l.Files.Path(contextCheckpointFile)
+	if err != nil {
+		return nil, 0, err
+	}
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, 0, err
+	}
+	return f, info.Size(), nil
+}
+
+func readCheckpointSnapshot(ctx context.Context, file *os.File, size int64, openErr error, l *homes.Homes, log *slog.Logger,
+	operation, target string, started time.Time, visit func(checkpointHeader, []byte) error) (err error) {
+	key := l.Files.Root() + ":" + operation + ":" + target
+	lines := 0
+	defer func() {
+		if file != nil {
+			_ = file.Close()
 		}
-		saved = append(saved, cp)
-		return nil
-	})
-	dropped := 0
-	if len(saved) > maxLoadedCheckpoints {
-		dropped = len(saved) - maxLoadedCheckpoints
-		saved = saved[dropped:]
+		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			checkpointReadFailures.Fail(log, slog.LevelWarn, key, "checkpoint_history_unavailable", "conversation: context checkpoint history read failed",
+				"module", "conversation", "operation", operation, "target_id", target, "lines_read", lines, "cause", err,
+				"effect", "checkpoint-dependent operation refused")
+		} else if err == nil {
+			checkpointReadFailures.Recover(log, key, "conversation: context checkpoint history read recovered", "module", "conversation", "operation", operation, "target_id", target)
+		}
+		log.Debug("conversation: context checkpoint history scan finished", "module", "conversation", "operation", operation,
+			"target_id", target, "lines_read", lines, "snapshot_bytes", size, "elapsed_ms", time.Since(started).Milliseconds(), "outcome", checkpointScanOutcome(err))
+	}()
+	if openErr != nil {
+		return fmt.Errorf("conversation: open context checkpoint history: %w", openErr)
 	}
-	hub.mu.Lock()
-	known := make(map[seam.OpaqueID]bool, len(hub.checkpoints))
-	for _, cp := range hub.checkpoints {
-		known[cp.ID] = true
+	if file == nil {
+		return ctx.Err()
 	}
-	added := 0
-	for _, cp := range saved {
-		if !known[cp.ID] {
-			known[cp.ID] = true
-			hub.checkpoints = append(hub.checkpoints, cp)
-			added++
+	reader := bufio.NewReaderSize(io.NewSectionReader(file, 0, size), 64<<10)
+	var bytesRead int64
+	for {
+		line, readErr := readCheckpointLine(ctx, reader)
+		bytesRead += int64(len(line))
+		if errors.Is(readErr, io.EOF) && bytesRead < size {
+			return fmt.Errorf("conversation: context checkpoint snapshot changed while reading: %w", io.ErrUnexpectedEOF)
+		}
+		if len(line) > 0 {
+			if line[len(line)-1] != '\n' {
+				if readErr != nil && !errors.Is(readErr, io.EOF) {
+					return fmt.Errorf("conversation: read context checkpoint history: %w", readErr)
+				}
+				checkpointTornTails.Fail(log, slog.LevelWarn, l.Files.Root(), "incomplete_final_record", "conversation: incomplete context checkpoint tail ignored",
+					"module", "conversation", "cause", "incomplete_final_record", "effect", "last uncommitted record ignored; earlier checkpoints retained")
+				return nil
+			}
+			lines++
+			var header checkpointHeader
+			raw := line[:len(line)-1]
+			if json.Unmarshal(raw, &header) != nil || header.ID == "" || header.ConversationID == "" {
+				return fmt.Errorf("conversation: context checkpoint history has an unreadable record at line %d", lines)
+			}
+			if err := visit(header, raw); err != nil {
+				return err
+			}
+		}
+		if errors.Is(readErr, io.EOF) {
+			checkpointTornTails.Recover(log, l.Files.Root(), "conversation: context checkpoint tail recovered", "module", "conversation")
+			return ctx.Err()
+		}
+		if readErr != nil {
+			return fmt.Errorf("conversation: read context checkpoint history: %w", readErr)
 		}
 	}
-	hub.mu.Unlock()
-	if err != nil || unreadable > 0 || dropped > 0 {
-		log.Warn("conversation: context checkpoints loaded with losses", "module", "conversation", "loaded", added,
-			"unreadable_lines", unreadable, "over_bound_dropped", dropped, "cause", err,
-			"effect", "a conversation whose checkpoint was lost sends its whole transcript and compacts again")
-		return
+}
+
+func readCheckpointLine(ctx context.Context, reader *bufio.Reader) ([]byte, error) {
+	var line []byte
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		chunk, err := reader.ReadSlice('\n')
+		if len(line)+len(chunk) > filestore.MaxLineBytes+1 {
+			return nil, errors.New("context checkpoint record exceeds the file line bound")
+		}
+		line = append(line, chunk...)
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return line, err
+		}
 	}
-	log.Info("conversation: context checkpoints loaded", "module", "conversation", "receipt", true, "loaded", added)
+}
+
+func checkpointScanOutcome(err error) string {
+	if err == nil {
+		return "complete"
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return "cancelled"
+	}
+	return "failed"
 }

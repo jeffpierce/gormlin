@@ -29,15 +29,6 @@ type attemptState struct {
 type book struct {
 	mu       sync.RWMutex
 	attempts map[seam.OpaqueID]attemptState
-	// gen counts writes in this process so a measurement taken before the
-	// admission writer can be recognized as stale. It is not persisted.
-	gen uint64
-}
-
-func (b *book) generation() uint64 {
-	b.mu.RLock()
-	defer b.mu.RUnlock()
-	return b.gen
 }
 
 func newBook() *book { return &book{attempts: map[seam.OpaqueID]attemptState{}} }
@@ -46,25 +37,25 @@ func (b *book) get(id seam.OpaqueID) (attemptState, bool) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	st, ok := b.attempts[id]
-	return st, ok
+	return cloneAttemptState(st), ok
 }
 
 func (b *book) put(st attemptState) {
 	b.mu.Lock()
-	b.attempts[st.view.Attribution.AttemptID] = st
-	b.gen++
+	b.attempts[st.view.Attribution.AttemptID] = cloneAttemptState(st)
 	b.mu.Unlock()
 }
 
-// matching returns copies of the attempts for which keep is true, newest
-// admission first (ties by attempt id, descending).
+// matching returns detached copies for which the read-only predicate is true,
+// newest admission first (ties by attempt id, descending). The predicate must
+// not retain pointers: only matching results leave this book read.
 func (b *book) matching(keep func(*attemptState) bool) []attemptState {
 	b.mu.RLock()
 	out := make([]attemptState, 0)
 	for _, st := range b.attempts {
 		st := st
 		if keep(&st) {
-			out = append(out, st)
+			out = append(out, cloneAttemptState(st))
 		}
 	}
 	b.mu.RUnlock()
@@ -87,13 +78,13 @@ func views(states []attemptState) []seam.UsageAttemptView {
 }
 
 // replay loads the request lines of the usage log into memory at startup.
-func (b *book) replay(log *usagelog.Log) (lines int) {
-	log.Replay(func(line usagelog.Line) {
+func (b *book) replay(log *usagelog.Log) (lines int, coverage usagelog.ReplayCoverage) {
+	coverage = log.ReplayWithCoverage(func(line usagelog.Line) {
 		if line.Kind != usagelog.KindRequest || line.Request == nil {
 			return
 		}
 		b.put(stateFromLine(line))
 		lines++
 	})
-	return lines
+	return lines, coverage
 }

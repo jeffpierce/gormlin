@@ -125,31 +125,8 @@ func startToolFace(c faceComposition, log *slog.Logger) *toolface.FaceSet {
 		log = slog.Default()
 	}
 	faces, source := toolFaceSelection(c.flags, c.stored)
-	if len(faces) == 0 {
-		// Nothing is watching either: a live edit that ENABLES a face asks for a
-		// listener this boot never composed the deps for, and binding one from a
-		// consumer callback would produce a face with no Palace services behind
-		// it. Enabling a face is a restart.
-		//
-		// The Admin panel and the config authority's reply must SHOW that state
-		// ('takes effect at next start') rather than silently
-		// accept the edit. Returning nil here was the silence. Both halves are
-		// closed in these three lines: the composition fact reaches the
-		// configuration authority, which appends the note to the receipt of an
-		// enabling edit (internal/config/palace_tool_face_next_start.go), and the
-		// bring-up receipt states it too, so an operator reading the log of a
-		// no-face boot learns what a later enable will and will not do without
-		// having to make the edit to find out.
-		reportToolFaceRuntime(c.configAuthority, false)
-		log.Info("palace tool face receipt", "module", string(seam.ModulePalaceToolFace), "receipt", true,
-			"stage", "tool-face-not-composed", "enabled", false, "source", source,
-			"live_enable_effect", config.PalaceToolFaceNextStartNote)
-		return nil
-	}
-	// A face WAS composed. It is reported before Start, because a bind that fails
-	// still has Palace services behind it and is rebindable live — which is exactly
-	// why watchToolFaceConfig below is registered on the failure path too, and why an
-	// enabling edit on this boot must NOT be told it takes effect at next start.
+	// Services are already composed, even with an empty selection. Keep the
+	// empty set subscribed so the first face can be enabled live.
 	reportToolFaceRuntime(c.configAuthority, true)
 	// The hook handler is built by a factory, once per face that turns the hook
 	// on, so a live edit that enables it later has a handler to mount. It returns
@@ -166,7 +143,7 @@ func startToolFace(c faceComposition, log *slog.Logger) *toolface.FaceSet {
 	// has a database at none never serves the hook, whatever this factory builds
 	// (internal/toolface/runtime.go).
 	hookFactory := func() http.Handler {
-		return toolface.NewHookHandler(toolface.HookOptions{Whiff: c.surfaces.recall.whiffService()})
+		return toolface.NewHookHandler(toolface.HookOptions{Whiff: c.surfaces.recall.whiffService(), Build: version})
 	}
 	set, err := toolface.StartSet(toolface.SetConfig{
 		Deps:               c.familyDeps(),
@@ -193,6 +170,11 @@ func startToolFace(c faceComposition, log *slog.Logger) *toolface.FaceSet {
 	// the faces it serves, so a --tool-face face is replaced only by an edit of
 	// that list.
 	watchToolFaceConfig(c.configAuthority, set, c.stored, log)
+	if len(faces) == 0 {
+		log.Info("palace tool face receipt", "module", string(seam.ModulePalaceToolFace), "receipt", true,
+			"stage", "tool-face-idle", "enabled", false, "source", source,
+			"live_enable_available", c.configAuthority != nil)
+	}
 	return set
 }
 

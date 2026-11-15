@@ -46,8 +46,12 @@ func (s *Store) effectiveResultID(ctx context.Context, id seam.WorkProducerIdent
 				return "", err
 			}
 			if !effective {
+				cause, causeErr := s.notEffectiveCause(ctx, ref.Source.Kind, attempt.WorkOriginID, observation)
+				if causeErr != nil {
+					return "", causeErr
+				}
 				s.log.Debug("jobs result source not effective", "module", "jobs", "run_id", id.ResourceID, "task_id", task.TaskID, "result_id", ref.ResultID,
-					"source_kind", ref.Source.Kind, "source_operation_id", ref.Source.OperationID, "cause", s.notEffectiveCause(ref.Source.Kind, attempt.WorkOriginID, observation))
+					"source_kind", ref.Source.Kind, "source_operation_id", ref.Source.OperationID, "cause", cause)
 				continue
 			}
 			if preferredObservation(best, observation) {
@@ -76,9 +80,19 @@ func resultOutcome(found seam.OpaqueID) string {
 	return "found"
 }
 
-func (s *Store) notEffectiveCause(kind string, origin seam.OpaqueID, obs seam.ChildResultObservation) string {
-	if s.invocationsLeftBehind(origin) && s.leftBehindRolloverCloseout(obs) {
-		return "rollover_closeout_successor_result_not_retained" // marked on the retained result, or a committed rollover's source
+func (s *Store) notEffectiveCause(ctx context.Context, kind string, origin seam.OpaqueID, obs seam.ChildResultObservation) (string, error) {
+	leftBehind, err := s.invocationsLeftBehind(origin)
+	if err != nil {
+		return "", err
 	}
-	return "superseded_by_later_invocation"
+	if leftBehind {
+		closeout, err := s.leftBehindRolloverCloseout(ctx, obs)
+		if err != nil {
+			return "", err
+		}
+		if closeout {
+			return "rollover_closeout_successor_result_not_retained", nil
+		}
+	}
+	return "superseded_by_later_invocation", nil
 }

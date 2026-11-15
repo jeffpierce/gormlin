@@ -35,6 +35,9 @@ func (s *Store) qualifiedAttemptObservations(ctx context.Context, producer *conv
 	if a == nil || t.ID != taskID {
 		return nil, invalid("attempt_missing", "The DAG attempt does not belong to this task.")
 	}
+	if a.Admission == nil && (a.AdmissionPending != nil || a.AdmissionAborted) {
+		return nil, nil
+	}
 	ad := a.Admission
 	if ad == nil || a.WorkOriginID == "" {
 		return nil, invalid("origin_missing", "The DAG attempt has no admitted child origin.")
@@ -67,9 +70,16 @@ func (s *Store) qualifiedAttemptObservations(ctx context.Context, producer *conv
 }
 
 func (s *Store) qualifiesSource(ctx context.Context, id seam.WorkProducerIdentity, origin seam.OpaqueID, obs seam.ChildResultObservation) (bool, error) {
+	if _, err := s.conversations.WorkInvocationPresence(origin); err != nil {
+		return false, err
+	}
 	switch obs.Source.Kind {
 	case "provider_result", "recovered_completion", "recovery_retirement", "native_local_abandon", "ordinary_local_abandon", "operator_work_stop":
-		if s.invocationsLeftBehind(origin) {
+		leftBehind, err := s.invocationsLeftBehind(origin)
+		if err != nil {
+			return false, err
+		}
+		if leftBehind {
 			return true, nil
 		}
 		_, found, err := readDAGInvocation(ctx, s.conversations, id, origin, obs.Source.OperationID)
@@ -89,12 +99,20 @@ func (s *Store) qualifiesSource(ctx context.Context, id seam.WorkProducerIdentit
 }
 
 func (s *Store) effectiveSource(ctx context.Context, id seam.WorkProducerIdentity, origin seam.OpaqueID, obs seam.ChildResultObservation) (bool, error) {
+	if _, err := s.conversations.WorkInvocationPresence(origin); err != nil {
+		return false, err
+	}
 	if obs.Source.Kind == "restart_interrupted" {
 		return true, nil
 	}
 	if obs.Source.Kind != "admission_decision" {
-		if s.invocationsLeftBehind(origin) {
-			return !s.leftBehindRolloverCloseout(obs), nil
+		leftBehind, err := s.invocationsLeftBehind(origin)
+		if err != nil {
+			return false, err
+		}
+		if leftBehind {
+			closeout, err := s.leftBehindRolloverCloseout(ctx, obs)
+			return !closeout && err == nil, err
 		}
 		latest, found, err := readDAGInvocation(ctx, s.conversations, id, origin, "")
 		if err != nil {
@@ -134,8 +152,9 @@ func (s *Store) invocationOperation(ctx context.Context, id seam.WorkProducerIde
 // retained across a restart. The result captured in the child's job file is
 // then the retained fact, as with restart_interrupted. An origin that has any
 // invocation in this process is still checked against it exactly.
-func (s *Store) invocationsLeftBehind(origin seam.OpaqueID) bool {
-	return !s.conversations.WorkOriginHasInvocation(origin)
+func (s *Store) invocationsLeftBehind(origin seam.OpaqueID) (bool, error) {
+	has, err := s.conversations.WorkInvocationPresence(origin)
+	return !has, err
 }
 
 // leftBehindRolloverCloseout applies the live rule to a result whose
@@ -143,22 +162,22 @@ func (s *Store) invocationsLeftBehind(origin seam.OpaqueID) bool {
 // rollover is a historical handoff, not the task's result, until the
 // successor's own result exists. The rollover is read from the successor's
 // transcript fact; a rollover that never committed left no record.
-func (s *Store) leftBehindRolloverCloseout(obs seam.ChildResultObservation) bool {
+func (s *Store) leftBehindRolloverCloseout(ctx context.Context, obs seam.ChildResultObservation) (bool, error) {
 	if obs.Outcome != seam.OutcomeCompleted {
-		return false
+		return false, nil
 	}
 	// The retained result carries the rollover it closed out. Results written
 	// before that field existed carry none and keep the committed-rollover
 	// check below, which cannot see a rollover that never committed.
 	if s.closeoutOf != nil {
 		if _, marked := s.closeoutOf(obs.ResultID); marked {
-			return true
+			return true, nil
 		}
 	} else if _, marked := s.conversations.ChildResultCloseoutRollover(obs.ResultID); marked {
-		return true
+		return true, nil
 	}
 	if s.hasRollover != nil {
-		return s.hasRollover(obs.Source.OperationID)
+		return s.hasRollover(obs.Source.OperationID), nil
 	}
-	return s.conversations.OperationHasRollover(obs.Source.OperationID)
+	return s.conversations.OperationHasRollover(ctx, obs.Source.OperationID)
 }

@@ -53,8 +53,8 @@ const (
 )
 
 // Inbox messages belong to a conversation, never an observed operation generation.
-// Pending survives process restart; preparing is an internal immutable delivery
-// reservation, not evidence that a model received the message.
+// Pending is process-local; retained content is review-only after restart.
+// Preparing is an immutable reservation, not evidence of model receipt.
 type InboxItem struct {
 	Provenance           *TranscriptProvenance `json:"provenance,omitempty"`
 	ItemID               OpaqueID              `json:"item_id"`

@@ -65,6 +65,7 @@ func (a *Authority) startConsumers() {
 
 // Close stops notification delivery. Call after the host refresh loop stops. Registered callbacks are local, bounded work.
 func (a *Authority) Close() {
+	a.closePalaceProfiles()
 	if a.consumerStop == nil {
 		return
 	}
@@ -97,6 +98,7 @@ func (a *Authority) deliverConsumers(s Snapshot) error {
 		s = a.snapshotLocked()
 	} else {
 		a.config, a.revision = cloneConfig(s.Config), s.Revision
+		a.publishPagePermissionsLocked()
 	}
 	subs := append([]subscriber(nil), a.subscribers...)
 	a.mu.Unlock()

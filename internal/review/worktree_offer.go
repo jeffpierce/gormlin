@@ -18,27 +18,30 @@ func (s *Store) SetWorktreeResolver(r seam.WorktreeResolver) { s.worktrees = r }
 
 // OfferWorktree makes the finished attempt worktree that task one changeset.
 // If the worker already published a proposal for the attempt, that proposal is
-// the changeset and is returned unchanged. If the worktree has no changes it
+// the changeset only while it still covers the full current worktree. Otherwise a
+// new immutable changeset supersedes it. If the worktree has no changes it
 // returns an empty ID: there is nothing to review.
 func (s *Store) OfferWorktree(ctx context.Context, offer seam.WorktreeOffer) (seam.OpaqueID, error) {
 	if s == nil || s.book == nil {
 		return "", fmt.Errorf("review: worktree offer authority unavailable")
 	}
-	var existing seam.OpaqueID
+	var existing Proposal
 	if err := s.book.with(func() error {
 		for _, p := range s.book.proposals {
 			if p.Proposal.AttemptID == offer.AttemptID && p.Proposal.RunID == offer.RunID {
-				existing = p.Proposal.ID
+				existing = p.Proposal
 			}
 		}
 		return nil
 	}); err != nil {
 		return "", err
 	}
-	if existing != "" {
-		s.log.InfoContext(ctx, "review worktree offer: worker already published", "module", "review", "run_id", offer.RunID,
-			"task_id", offer.TaskID, "attempt_id", offer.AttemptID, "proposal_id", existing)
-		return existing, nil
+	if existing.ID != "" {
+		if existing.State != "proposed" || (existing.Worktree != nil && *existing.Worktree == offer.Worktree && existing.checkWorktreeCurrent(ctx) == nil) {
+			s.log.InfoContext(ctx, "review worktree offer: retained publication remains authoritative", "module", "review", "run_id", offer.RunID, "proposal_id", existing.ID, "state", existing.State)
+			return existing.ID, nil
+		}
+		s.log.InfoContext(ctx, "review worktree offer: refreshing stale publication with a new changeset", "module", "review", "run_id", offer.RunID, "proposal_id", existing.ID)
 	}
 	// Everything since the run base commit is the worker's: what it committed
 	// on its branch and what it left uncommitted or untracked.
@@ -55,14 +58,23 @@ func (s *Store) OfferWorktree(ctx context.Context, offer seam.WorktreeOffer) (se
 	if len(paths) > MaxFiles {
 		return "", fmt.Errorf("review: worktree %s changed %d files since base %s; a changeset holds at most %d", offer.Worktree.Branch, len(paths), base, MaxFiles)
 	}
-	snapshot, err := CaptureWorktree(ctx, offer.Worktree.Path, base, paths)
+	snapshot, err := s.captureWorktreePublication(ctx, offer.Worktree.Path, offer.Worktree)
 	if err != nil {
 		return "", err
 	}
 	origin := offer.Worktree
-	proposal := Proposal{ID: seam.NewOpaqueID(), RunID: offer.RunID, TaskID: offer.TaskID, AttemptID: offer.AttemptID, StandingAgentID: offer.StandingAgentID,
+	proposal := Proposal{ID: seam.NewOpaqueID(), SupersedesProposalID: existing.ID, RunID: offer.RunID, TaskID: offer.TaskID, AttemptID: offer.AttemptID, StandingAgentID: offer.StandingAgentID,
 		Intent: offer.Intent, State: "proposed", Revision: 1, CreatedAt: time.Now().UTC(), Snapshot: snapshot, Worktree: &origin}
-	err = s.book.with(func() error {
+	err = s.book.admit(func() error {
+		if existing.ID != "" {
+			prior, e := s.book.proposal(string(existing.ID), string(offer.Principal))
+			if e != nil {
+				return e
+			}
+			if prior.Proposal.Revision != existing.Revision || prior.Proposal.State != "proposed" {
+				return fmt.Errorf("review: earlier publication changed during worktree offer")
+			}
+		}
 		s.book.addProposal(&proposalRow{Principal: string(offer.Principal), OriginKind: "worker_proposal", Proposal: proposal})
 		return nil
 	})

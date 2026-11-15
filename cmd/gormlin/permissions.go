@@ -48,9 +48,9 @@ func (w *windowStartup) wireNormalPermissions(d windowDeps, normal *windowNormal
 	w.computer.SetPromptProbe(operatorPromptProbe(questions, browser))
 	if browser != nil {
 		w.computer.SetSecureProbe(browser.anySecureTab)
-		w.harnessSecure.Set(browser.anySecureTab)
+		w.harnessSecure.Set(browser.harnessCaptureState)
 	} else {
-		w.harnessSecure.Set(func() bool { return false }) // no browser: no secure tab can exist
+		w.harnessSecure.Set(func() harnessCaptureState { return harnessCaptureState{} }) // no browser: no secure tab can exist
 	}
 	perms, err := composePermissions(w.registry, d.configAuthority, questions, w.log)
 	if err != nil {

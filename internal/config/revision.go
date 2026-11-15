@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -13,8 +14,11 @@ import (
 // Snapshot is an immutable view of the configuration authority at one
 // in-process revision (a counter that restarts at 1 each boot). The authority copies every slice before storing or returning it.
 type Snapshot struct {
-	Config   Config
-	Revision uint64
+	Config              Config
+	Revision            uint64
+	PalaceProfileStatus seam.PalaceProfileStatus
+	// Explicit same-value saves still request a native effect. In-process only.
+	palaceProfilesEdit bool
 	// Source is the trusted entry point that created this revision.
 	// It is observer metadata only; consumers must not use it to authorize work.
 	Source string
@@ -32,8 +36,9 @@ type subscriber struct {
 // complete apply, including synchronous notifications, ahead of the next
 // apply so subscribers observe revisions in order.
 type Authority struct {
-	mu    sync.RWMutex
-	homes *homes.Homes
+	pagePermissionSnapshot atomic.Pointer[pagePermissionSnapshot]
+	mu                     sync.RWMutex
+	homes                  *homes.Homes
 
 	applyMu sync.Mutex
 	// writeMu serializes publication of a new configuration (durable.go
@@ -54,12 +59,10 @@ type Authority struct {
 	controlDelegate             ControlDelegate
 	securityGuard               SecurityEditGuard
 	palaceProfilesBindingMu     sync.Mutex
-	palaceProfilesProjection    PalaceProfilesProjection
-	palaceProfilesWriter        PalaceProfilesWriter
-	palaceProfilesLastConfig    []seam.PalaceProfile
-	palaceProfilesLastNative    []seam.PalaceProfile
-	palaceProfilesNativeValid   bool
-	palaceProfilesBindingID     uint64
+	palaceProfilesBinding       *palaceProfileBinding
+	palaceProfilesNextBindingID uint64 // protected by palaceProfilesBindingMu
+	palaceProfilesIntent        uint64 // protected by mu; set with publication
+	palaceProfilesClosed        bool   // protected by palaceProfilesBindingMu
 	palaceProfilesConsumerBound bool
 	standingAgentsMu            sync.RWMutex
 	standingAgents              seam.StandingAgentEntries
@@ -77,11 +80,13 @@ func NewAuthority(c Config, log *slog.Logger) *Authority {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Authority{
+	a := &Authority{
 		config:   cloneConfig(c),
 		revision: 1,
 		log:      log,
 	}
+	a.publishPagePermissionsLocked()
+	return a
 }
 
 // Current returns an immutable copy of the currently active configuration.
@@ -89,13 +94,7 @@ func (a *Authority) Current() Snapshot {
 	a.mu.RLock()
 	snapshot := a.snapshotLocked()
 	a.mu.RUnlock()
-	if err := a.projectPalaceProfiles(context.Background(), &snapshot); err != nil {
-		a.mu.RLock()
-		if a.palaceProfilesNativeValid {
-			snapshot.Config.PalaceProfiles = seam.ClonePalaceProfiles(a.palaceProfilesLastNative)
-		}
-		a.mu.RUnlock()
-	}
+	_ = a.projectPalaceProfiles(context.Background(), &snapshot, false)
 	return snapshot
 }
 
@@ -135,6 +134,7 @@ func (a *Authority) ApplyDebugModules(mods []string) (Snapshot, error) {
 	updated.DebugModules = cloneStrings(mods)
 	a.config = updated
 	a.revision++
+	a.publishPagePermissionsLocked()
 	current := a.snapshotLocked()
 	subscribers := append([]subscriber(nil), a.subscribers...)
 	a.mu.Unlock()
@@ -199,11 +199,13 @@ func (a *Authority) notify(fn func(Snapshot), snapshot Snapshot) {
 
 func cloneSnapshot(snapshot Snapshot) Snapshot {
 	snapshot.Config = cloneConfig(snapshot.Config)
+	snapshot.PalaceProfileStatus = seam.ClonePalaceProfileStatus(snapshot.PalaceProfileStatus)
 	return snapshot
 }
 
 func cloneConfig(c Config) Config {
 	c.ConversationPermissionTiers = seam.ClonePermissionTierMap(c.ConversationPermissionTiers)
+	c.StandingAgentPermissionTiers = seam.ClonePermissionTierMap(c.StandingAgentPermissionTiers)
 	c.Composer = cloneComposer(c.Composer)
 	c.ModelPicker = cloneModelPicker(c.ModelPicker)
 	// BrowserHomepage is immutable as a string; no clone is needed, unlike

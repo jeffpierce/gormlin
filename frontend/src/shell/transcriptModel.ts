@@ -21,6 +21,7 @@ export type { ToolResultArtifactRef, ToolResultBlock } from './transcriptToolRes
  * and a lost/terminal stream marks it 'unobserved' without claiming remote failure.
  * with whatever the event actually carried (never an invented result). */
 export type ShellToolCall =
+  | { readonly kind: 'palace-context-notice'; readonly message: string }
   | { readonly kind: 'typed-error'; readonly code: string; readonly message: string; readonly causeType?: string; readonly cause?: TypedFailureCause; readonly references?: TypedFailureReferences; readonly historical?: boolean; readonly occurrences?: ConversationNotice['occurrences'] }
   | { readonly kind: 'outcome'; readonly outcome: string; readonly detail: string; readonly historical?: boolean; readonly error?: NonNullable<ReturnType<typeof typedErrorOf>> }
   | {
@@ -143,6 +144,11 @@ export function outcomeRow(outcome: string, detail: string, historical = false, 
     role: 'assistant',
     segments: [{ kind: 'tool-call', id: `${id}-tc`, toolCall: { kind: 'outcome', outcome, detail, historical, ...(error ? { error } : {}) } }],
   };
+}
+
+export function palaceContextNoticeRow(message: string): ShellMessage {
+  const id = mintRowId('palace-notice');
+  return { id, role: 'assistant', segments: [{ kind: 'tool-call', id: `${id}-tc`, toolCall: { kind: 'palace-context-notice', message } }] };
 }
 
 /** One tool call as its own row, minted the moment tool.started is actually

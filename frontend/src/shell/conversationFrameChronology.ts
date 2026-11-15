@@ -15,6 +15,10 @@ function terminalError(row: ShellMessage): boolean {
   return segment.kind === 'tool-call' && segment.toolCall.kind === 'typed-error';
 }
 
+function palaceNotice(row: ShellMessage): boolean {
+  return row.segments.some((segment) => segment.kind === 'tool-call' && segment.toolCall.kind === 'palace-context-notice');
+}
+
 function groups(rows: readonly ShellMessage[]): Group[] {
   const result = new Map<string, Group>();
   rows.forEach((row, index) => {
@@ -65,7 +69,7 @@ export function joinCommittedEvidence(base: readonly ShellMessage[], retained: r
     const committedOutcome = group.rows.map(outcomeState).find((state) => state !== undefined && state !== 'completed');
     const controls = new Set(group.rows.flatMap((row) => row.segments.flatMap((segment) => segment.kind === 'inbox' ? segment.itemIDs : [])));
     const evidenceRows = evidenceGroups.flatMap((evidence) => evidence.rows).flatMap((row) => {
-      if (outcomeState(row) !== undefined || terminalError(row)) return [row];
+      if (outcomeState(row) !== undefined || terminalError(row) || palaceNotice(row)) return [row];
       const segments = row.segments.filter((segment) => {
         if (segment.kind !== 'inbox' || segment.itemIDs.every((id) => controls.has(id))) return false;
         for (const id of segment.itemIDs) controls.add(id);
@@ -92,9 +96,9 @@ export function joinCommittedEvidence(base: readonly ShellMessage[], retained: r
         && !(state === 'failed' && retainedTerminalError));
     });
     const added = evidenceGroups.some((evidence) => !matched.has(evidence)) ? evidenceRows : [];
-    const controlsBeforeReply = added.filter((row) => outcomeState(row) === undefined && !terminalError(row))
+    const controlsBeforeReply = added.filter((row) => outcomeState(row) === undefined && !terminalError(row) && !palaceNotice(row))
       .map((row) => ({ ...row, chronology: group.chronology ?? row.chronology }));
-    const terminal = added.filter((row) => outcomeState(row) !== undefined || terminalError(row));
+    const terminal = added.filter((row) => outcomeState(row) !== undefined || terminalError(row) || palaceNotice(row));
     const firstAssistant = savedRows.findIndex((row) => row.role === 'assistant');
     const split = firstAssistant < 0 ? savedRows.length : firstAssistant;
     baseline.push(...savedRows.slice(0, split), ...controlsBeforeReply, ...savedRows.slice(split), ...terminal);

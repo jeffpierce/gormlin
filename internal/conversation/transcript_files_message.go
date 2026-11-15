@@ -10,13 +10,15 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// AppendMessage durably appends or reuses one committed message line. Its
-// stable key is conversation/generation/role, matching the domain's one pair
-// per committed generation. On an assistant retry, it returns the first
-// synced message ID instead of creating an orphan duplicate identity.
+// AppendMessage durably prepares or exactly reuses one operation-scoped body.
+// The result line publishes its pair. A retry retains the first assistant ID;
+// a different operation can never inherit an abandoned generation's content.
 func (f *TranscriptFiles) AppendMessage(ctx context.Context, message Message, generation int64, role, operationID string) (Message, TranscriptFileRef, error) {
 	if err := ctx.Err(); err != nil {
 		return Message{}, TranscriptFileRef{}, err
+	}
+	if operationID == "" {
+		return Message{}, TranscriptFileRef{}, errors.New("prepared transcript message requires an operation; copied history uses AppendCopiedMessages")
 	}
 	if message.CreatedAt.IsZero() {
 		message.CreatedAt = time.Now().UTC()
@@ -30,27 +32,14 @@ func (f *TranscriptFiles) AppendMessage(ctx context.Context, message Message, ge
 		AgentDefinition: message.AgentDefinition, FinalAssistantReport: message.FinalAssistantReport,
 		SentKeyframe: message.SentKeyframe, HostPromptAppends: append([]seam.HostPromptAppend(nil), message.HostPromptAppends...),
 	}
-	line := transcriptFileLine{EntryID: messageEntryID(message.ConversationID, generation, role), Kind: "message",
+	line := transcriptFileLine{EntryID: operationMessageEntryID(message.ConversationID, operationID, generation, role), Kind: "message",
 		ConversationGeneration: generation, OperationID: operationID, Role: role, At: message.CreatedAt.UTC(), Message: &entry}
-	ref, err := f.appendLine(message.ConversationID, line)
+	ref, err := f.appendLineContext(ctx, message.ConversationID, line)
 	if err != nil {
 		return Message{}, TranscriptFileRef{}, err
 	}
-	f.mu.Lock()
-	stored := f.open[message.ConversationID].byID[ref.EntryID]
-	f.mu.Unlock()
-	if stored.Message == nil {
-		return Message{}, TranscriptFileRef{}, errors.New("conversation transcript message reference is malformed")
-	}
-	return Message{
-		MessageID: stored.Message.MessageID, ConversationID: stored.Message.ConversationID,
-		Generation: stored.Message.Generation, Role: stored.Message.Role, OperationID: stored.Message.OperationID,
-		Outcome: stored.Message.Outcome, CreatedAt: stored.Message.CreatedAt,
-		Content: append(json.RawMessage(nil), stored.Message.Content...), InboxItems: append([]seam.InboxItem(nil), stored.Message.InboxItems...),
-		AcceptedAt: stored.Message.AcceptedAt, WorkingTurns: stored.Message.WorkingTurns, Provenance: stored.Message.Provenance,
-		AgentDefinition: stored.Message.AgentDefinition, FinalAssistantReport: stored.Message.FinalAssistantReport,
-		SentKeyframe: stored.Message.SentKeyframe, HostPromptAppends: append([]seam.HostPromptAppend(nil), stored.Message.HostPromptAppends...),
-	}, ref, nil
+	retained, err := f.preparedMessage(ctx, message.ConversationID, ref)
+	return retained, ref, err
 }
 
 // AppendResult stores a complete terminal result as a JSONL body entry. The
@@ -67,7 +56,7 @@ func (f *TranscriptFiles) AppendResult(ctx context.Context, conversationID, oper
 		ConversationGeneration: generation, OperationID: operationID,
 		At: time.Now().UTC(), Result: append(json.RawMessage(nil), result...), SentKeyframe: sentKeyframe,
 		HostPromptAppends: append([]seam.HostPromptAppend(nil), appends...)}
-	return f.appendLine(conversationID, line)
+	return f.appendLineContext(ctx, conversationID, line)
 }
 
 // ReadEntry returns the transcript line a reference names.
@@ -77,15 +66,25 @@ func (f *TranscriptFiles) ReadEntry(ctx context.Context, conversationID string, 
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	state, _, _, err := f.state(conversationID)
+	state, _, transcriptID, err := f.state(conversationID)
 	if err != nil {
 		return nil, err
+	}
+	if ref.TranscriptID != transcriptID {
+		return nil, errors.New("conversation transcript reference belongs to another transcript")
 	}
 	line, ok := state.byID[ref.EntryID]
 	if !ok {
 		return nil, fmt.Errorf("conversation transcript entry %s is missing", ref.EntryID)
 	}
 	if line.Kind == "message" && line.Message != nil {
+		projection, err := projectCommitted(conversationID, state.ordered)
+		if err != nil {
+			return nil, err
+		}
+		if !projection.entries[line.EntryID] {
+			return nil, errors.New("conversation transcript message is not committed")
+		}
 		return append(json.RawMessage(nil), line.Message.Content...), nil
 	}
 	if line.Kind == "result" {
@@ -102,21 +101,23 @@ func (f *TranscriptFiles) ReadMessage(ctx context.Context, conversationID string
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	state, _, _, err := f.state(conversationID)
+	state, _, transcriptID, err := f.state(conversationID)
 	if err != nil {
 		return Message{}, err
+	}
+	if ref.TranscriptID != transcriptID {
+		return Message{}, errors.New("conversation transcript reference belongs to another transcript")
 	}
 	line, ok := state.byID[ref.EntryID]
 	if !ok || line.Kind != "message" || line.Message == nil {
 		return Message{}, fmt.Errorf("conversation transcript message entry %s is missing", ref.EntryID)
 	}
-	m := line.Message
-	return Message{
-		MessageID: m.MessageID, ConversationID: m.ConversationID, Generation: m.Generation,
-		Role: m.Role, OperationID: m.OperationID, Outcome: m.Outcome, CreatedAt: m.CreatedAt,
-		Content: append(json.RawMessage(nil), m.Content...), InboxItems: append([]seam.InboxItem(nil), m.InboxItems...),
-		AcceptedAt: m.AcceptedAt, WorkingTurns: m.WorkingTurns, Provenance: m.Provenance,
-		AgentDefinition: m.AgentDefinition, FinalAssistantReport: m.FinalAssistantReport,
-		SentKeyframe: m.SentKeyframe, HostPromptAppends: append([]seam.HostPromptAppend(nil), m.HostPromptAppends...),
-	}, nil
+	projection, err := projectCommitted(conversationID, state.ordered)
+	if err != nil {
+		return Message{}, err
+	}
+	if !projection.entries[line.EntryID] {
+		return Message{}, errors.New("conversation transcript message is not committed")
+	}
+	return detachedMessage(line.Message)
 }

@@ -31,14 +31,17 @@ const causeWebMCPInteractionOpen = "webmcp_user_interaction_open"
 // durable homes (window_normal_browser.go); this fills the two ports only the
 // started browser has.
 func (b *browserWiring) startWebMCP(ctx context.Context, reg *tools.Registry, host *cef.Host) error {
-	cfg := b.webmcpConfig
-	cfg.Pages = webmcpPagePort{host: host}
-	cfg.Tabs = browserWebMCPTabs{b: b}
-	svc, err := webmcp.New(ctx, cfg)
-	if err != nil {
-		return fmt.Errorf("browser wiring: webmcp host service: %w", err)
+	if b.webmcp == nil {
+		cfg := b.webmcpConfig
+		cfg.Pages = webmcpPagePort{host: host}
+		cfg.Tabs = browserWebMCPTabs{b: b}
+		svc, err := webmcp.New(ctx, cfg)
+		b.webmcp = svc
+		if err != nil {
+			return fmt.Errorf("browser wiring: webmcp host service: %w", err)
+		}
 	}
-	b.webmcp = svc
+	svc := b.webmcp
 	if err := webmcptools.Register(reg, &webmcptools.Family{Host: svc, AgentsMayAct: b.agentsMayActInBrowser}); err != nil {
 		return fmt.Errorf("browser wiring: %w", err)
 	}

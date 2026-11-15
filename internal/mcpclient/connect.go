@@ -36,7 +36,12 @@ func makeTransport(ctx context.Context, cfg seam.MCPServerConfig, observer *rawO
 			return nil, "", nil, nil, errors.New("http_transport_unavailable")
 		}
 		transport := base.Clone()
-		client := &http.Client{Transport: &observedRoundTripper{base: transport, observer: observer, config: cloneConfig(cfg)}}
+		if log == nil {
+			log = slog.Default()
+		}
+		boundary := &httpOriginBoundary{endpoint: parsed, log: log.With("server", cfg.Name,
+			"operation_id", operationID, "generation", generation, "config_revision", revision)}
+		client := &http.Client{Transport: &observedRoundTripper{base: transport, observer: observer, config: cloneConfig(cfg), boundary: boundary}, CheckRedirect: boundary.redirect}
 		closeFn := func() { transport.CloseIdleConnections() }
 		if cfg.Transport == "sse" {
 			return &mcp.SSEClientTransport{Endpoint: cfg.URL, HTTPClient: client, MaxEventSize: maxObservedFrame}, "", nil, closeFn, nil

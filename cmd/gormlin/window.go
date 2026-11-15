@@ -27,7 +27,8 @@ const windowCloseTimeout = 5 * time.Second
 // The native shell renders before provider startup. One automatic owner retries
 // unfinished stages while the same page handler retains valid early requests.
 func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason string, err error) {
-	ctx, cancel := context.WithCancelCause(ctx)
+	quitContext := ctx
+	ctx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
 	defer cancel(nil)
 	log := d.log
 	if log == nil {
@@ -45,7 +46,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	if err != nil {
 		return "", preSurfaceFailure("window-jobs", err)
 	}
-	defer timedTeardown(log, "command-jobs", func() { closeCommandJobs(commandJobs, log) })
+	defer timedTeardown(log, "command-jobs", func() { err = errors.Join(err, closeCommandJobs(commandJobs, log)) })
 	jobFiles, err := newJobLifecycle(d.homes, commandJobs, log)
 	if err != nil {
 		return "", preSurfaceFailure("window-jobs", err)
@@ -116,17 +117,24 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 		WindowStatePath:  filepath.Join(d.cfg.DataRoot, "window-layout.json"),
 		Title:            "Gormlin " + assets.BuildVersion,
 	})
+	if sh != nil {
+		defer func() { err = errors.Join(err, retainWindowNativeOwner(sh, log)) }()
+	}
 	if err != nil {
+		recordWindowStartupFailure(log, "window-shell-start", err)
 		closeCtx, stop := context.WithTimeout(context.Background(), windowCloseTimeout)
 		defer stop()
 		_ = lanes.Close(closeCtx)
 		return "", preSurfaceFailure("window-shell-start", err)
 	}
 	host, shellHandle, err := sh.AttachCEFShell(ctx, log, initialURL)
+	attachStage := "window-shell-attach"
 	if err == nil {
+		attachStage = "window-page-channel"
 		err = sh.AttachCEFPageChannel()
 	}
 	if err != nil {
+		recordWindowStartupFailure(log, attachStage, err)
 		closeCtx, stop := context.WithTimeout(context.Background(), windowCloseTimeout)
 		defer stop()
 		_ = sh.Stop(closeCtx)
@@ -142,7 +150,8 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 		harnessSecure: harnessSecure,
 		jobs:          commandJobs, jobFiles: jobFiles, registry: registry, store: store,
 		surface: surface, objects: objects, lanes: lanes, sh: sh, log: log}
-	go w.watchShellChannelRetirement(host)
+	w.workers.Add(1)
+	go func() { defer w.workers.Done(); w.watchShellChannelRetirement(host) }()
 	defer timedTeardown(log, "provider-host", func() { err = errors.Join(err, closeHostProviders(w.providers, log)) },
 		func() []any { return w.providers.ShutdownProgress() })
 	w.gate = bridge.AttachStartup(sh, bridge.StartupDeps{
@@ -166,9 +175,11 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 			return false
 		}
 	})
+	w.recovery = recovery
 	stopShellObservation, err := observeCEFShell(host, shellHandle, sh, log, recovery,
 		func(ev cef.Event) { w.routeShellContextMenu(host, shellHandle, ev) })
 	if err != nil {
+		recordWindowStartupFailure(log, "window-shell-observation", err)
 		return "", errors.Join(fmt.Errorf("window: observe CEF shell: %w", err), w.shutdown())
 	}
 	defer timedTeardown(log, "shell-observation", stopShellObservation)
@@ -188,10 +199,12 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 		}
 	})
 	if err != nil {
+		recordWindowStartupFailure(log, "window-shell-activation", err)
 		return "", errors.Join(fmt.Errorf("window: observe CEF shell activation: %w", err), w.shutdown())
 	}
 	defer timedTeardown(log, "shell-activation", stopShellActivation)
 	if err := sh.NavigateCEFShell(); err != nil {
+		recordWindowStartupFailure(log, "window-shell-navigation", err)
 		return "", errors.Join(fmt.Errorf("window: navigate CEF shell: %w", err), w.shutdown())
 	}
 	// The normal shell, Admin, and chat controls
@@ -200,15 +213,13 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	// the normal owners, marks startup ready, publishes the router, and posts the
 	// normal state.
 	if err := w.registerDiagnostics(); err != nil {
+		recordWindowStartupFailure(log, "window-diagnostics", err)
 		return "", errors.Join(err, w.shutdown())
 	}
 	w.startAutomaticStartup()
 	w.startRecoveryObservers()
 	w.repost()
-	reason = waitForWindowExit(ctx, sh.Done(), exitAfterSeconds, recovery.Lost(),
-		platformQuitRequested())
-	log.Info("window receipt", "module", "cli", "receipt", true, "stage", "run", "reason", reason)
-	return reason, w.shutdown()
+	return w.runWindowLifetime(quitContext, host, exitAfterSeconds, recovery.Lost())
 }
 
 // ## Amendment record (2026-09-24)

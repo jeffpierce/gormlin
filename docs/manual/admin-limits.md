@@ -104,3 +104,7 @@ Each click saves immediately. If it cannot be saved, a message says so and the t
 
 A table with one row per route and model that has a ceiling: **Lane**, **Measured in**, **Ceiling**, **Used this period**, and **When it's reached**. The used figure is a bar with a percentage, for a request ceiling `N of M requests`; for money it says `at least ...` when coverage is incomplete. **Refresh** rereads. **Review usage** opens the Usage view. A line shows when it was observed and whether the reading is complete. Set or change a ceiling under [Usage & limits](#policy-limits) above.
 
+
+### Session token warnings
+
+The **Session token budget** in [General](admin-general.md) is separate from admission ceilings: it never parks or stops a turn. Saving a raise, reduction or disable updates current standing and active alerts immediately, including idle conversations. A warning names the threshold reached, not the exact current percentage. Recorded partial usage can prove that a threshold was reached, but cannot prove that a conversation below it is within budget. Host-estimated crossings are labelled estimated. Already delivered threshold notifications keep their identity across configuration changes and restart.

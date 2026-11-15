@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"sort"
@@ -27,6 +28,10 @@ var frameStore = &frameBook{byID: map[string][]seam.ConversationFrame{}, byKey: 
 // it. One frame per (operation, event key): a second one returns the stored
 // frame with a frame_duplicate error.
 func storeJournalFrame(frame seam.ConversationFrame) (seam.ConversationFrame, error) {
+	return storeJournalFrameContext(context.Background(), frame)
+}
+
+func storeJournalFrameContext(ctx context.Context, frame seam.ConversationFrame) (seam.ConversationFrame, error) {
 	frameStore.mu.Lock()
 	key := workFrameKey{frame.OperationID, frame.EventKey}
 	if existing, dup := frameStore.byKey[key]; dup {
@@ -51,8 +56,8 @@ func storeJournalFrame(frame seam.ConversationFrame) (seam.ConversationFrame, er
 	slog.Debug("frame stored", "module", "conversation", "operation_id", frame.OperationID, "event_key", frame.EventKey,
 		"conversation_id", frame.ConversationID, "sequence", frame.ConversationSequence, "schema", frame.SchemaVersion)
 	recordActionFrame(frame)
-	notifyState(seam.StateTopicConversationFrames, conv, frame.ConversationSequence)
-	notifyActivity(conv)
+	notifyStateContext(ctx, seam.StateTopicConversationFrames, conv, frame.ConversationSequence)
+	notifyActivityContext(ctx, conv)
 	return frame, nil
 }
 

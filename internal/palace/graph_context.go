@@ -12,15 +12,8 @@
 // than in types.go: the earlier code has them in types.go, but that file is one of the
 // Store owner's shared files, so they are declared in the
 // one file that produces them instead.
-// divergences: the 30-plus-seed cap, the edge dedup key, Truncated's exactness
-// and OmittedNodes' documented undercount at depth>=2 all port unchanged.
-// ONE BEHAVIORAL DIVERGENCE FROM THE EARLIER IMPLEMENTATION (2026-09-22): deterministic order.
-// It rendered its node map by `for id := range visited`, Go map order,
-// while the graph-query rule is "ascending memory ID at every step,
-// including node rendering". The render pass below walks a sorted id slice and
-// publishes that order as GraphContext.NodeOrder, so the order the stage used is
-// observable state rather than an unobservable claim. graph_context_wire.go's
-// own ascending sort stays as the belt-and-braces.
+// The breadth-first walk orders each frontier and its eligible neighbors by
+// memory ID before applying the node cap; rendering uses the same stable order.
 package palace
 
 import (
@@ -33,14 +26,15 @@ const maxGraphNodes = 30
 // GraphContext is the BFS-expanded neighborhood around a set of seed
 // memories, built by BuildGraphContext.
 type GraphContext struct {
-	Nodes      map[int64]string
+	Nodes map[int64]string
+	// Archived records the snapshot's archive state for every rendered node.
+	Archived   map[int64]bool
 	Edges      []GraphEdge
 	SeedIDs    []int64
 	TotalEdges int
 	// Truncated reports whether the BFS was cut short by the node cap, exact
-	// at every depth: it is true whenever the queue still held unexplored
-	// items or a neighbour was rejected while its parent was in flight, and
-	// it is never set for an ordinary depth-limit stop. Use this field, not
+	// at every depth: it is true when an eligible neighbor is rejected by
+	// the node cap, and never for an ordinary depth-limit stop. Use this field, not
 	// OmittedNodes, to answer "was the result complete."
 	Truncated bool
 	// OmittedNodes counts neighbours dropped because the cap was already
@@ -72,6 +66,9 @@ type GraphEdge struct {
 // or its caps. A cancelled context propagates its own error and returns no
 // partial GraphContext.
 func BuildGraphContext(ctx context.Context, view View, seedIDs []int64, depth int, mode string) (*GraphContext, error) {
+	if err := memoryContext(ctx); err != nil {
+		return nil, err
+	}
 	if depth <= 0 {
 		depth = 1
 	}
@@ -79,115 +76,18 @@ func BuildGraphContext(ctx context.Context, view View, seedIDs []int64, depth in
 		mode = "summary"
 	}
 
-	gctx := &GraphContext{
-		Nodes:   make(map[int64]string),
-		SeedIDs: seedIDs,
-	}
-
-	visited := make(map[int64]bool)
-	// dropped tracks DISTINCT neighbour ids rejected below because the cap
-	// was already full when they were first encountered, as in the
-	// earlier implementation (preserved in intent): a map, not a counter, so the
-	// same node rejected from both an out-edge and an in-edge, or from two
-	// different current nodes, counts once.
-	dropped := make(map[int64]bool)
-	type queueItem struct {
-		id    int64
-		depth int
-	}
-	queue := make([]queueItem, 0, len(seedIDs))
-
-	for _, id := range seedIDs {
-		if _, exists := view.Memory(id); exists {
-			visited[id] = true
-			queue = append(queue, queueItem{id, 0})
-		}
-	}
-
-	var allEdges []GraphEdge
-	totalEdgeCount := 0
+	seeds := append([]int64(nil), seedIDs...)
+	slices.Sort(seeds)
+	gctx := &GraphContext{Nodes: make(map[int64]string), Archived: make(map[int64]bool), SeedIDs: seeds}
 	cap := maxGraphNodes + len(seedIDs)
-
-	type edgeDedupKey struct {
-		source, target int64
-		relType        string
+	visited, edges, omitted, err := walkGraphContext(ctx, view, seeds, depth, cap)
+	if err != nil {
+		return nil, err
 	}
-	seenEdges := make(map[edgeDedupKey]bool)
+	gctx.Truncated = len(omitted) > 0
+	gctx.OmittedNodes = len(omitted)
 
-	for len(queue) > 0 && len(visited) < cap {
-		if err := memoryContext(ctx); err != nil {
-			return nil, err
-		}
-		current := queue[0]
-		queue = queue[1:]
-
-		mem, exists := view.Memory(current.id)
-		if !exists {
-			continue
-		}
-
-		// Clamp foundational nodes to depth 1 to prevent hub explosion.
-		maxDepth := depth
-		if mem.Foundational && current.depth > 0 {
-			maxDepth = 1
-		}
-		if current.depth >= maxDepth {
-			continue
-		}
-
-		for _, e := range crosslinkSemanticEdges(view.OutEdges(current.id)) {
-			key := edgeDedupKey{e.SourceID, e.TargetID, e.RelationType}
-			if !seenEdges[key] {
-				seenEdges[key] = true
-				totalEdgeCount++
-				if mode == "full" {
-					allEdges = append(allEdges, GraphEdge{Source: e.SourceID, Target: e.TargetID, Type: e.RelationType, Strength: e.Strength})
-				}
-			}
-			if !visited[e.TargetID] {
-				if len(visited) < cap {
-					visited[e.TargetID] = true
-					queue = append(queue, queueItem{e.TargetID, current.depth + 1})
-				} else {
-					dropped[e.TargetID] = true
-				}
-			}
-		}
-
-		for _, e := range crosslinkSemanticEdges(view.InEdges(current.id)) {
-			key := edgeDedupKey{e.SourceID, e.TargetID, e.RelationType}
-			if !seenEdges[key] {
-				seenEdges[key] = true
-				totalEdgeCount++
-				if mode == "full" {
-					allEdges = append(allEdges, GraphEdge{Source: e.SourceID, Target: e.TargetID, Type: e.RelationType, Strength: e.Strength})
-				}
-			}
-			if !visited[e.SourceID] {
-				if len(visited) < cap {
-					visited[e.SourceID] = true
-					queue = append(queue, queueItem{e.SourceID, current.depth + 1})
-				} else {
-					dropped[e.SourceID] = true
-				}
-			}
-		}
-	}
-
-	gctx.Truncated = len(queue) > 0 || len(dropped) > 0
-
-	for id := range dropped {
-		if !visited[id] {
-			gctx.OmittedNodes++
-		}
-	}
-
-	// THE RENDER PASS IS ORDERED INSIDE THE STAGE. visited is a
-	// map, so the earlier `for id := range visited` decided both the rendered
-	// summaries' order and, once the cap is reached, WHICH node the cap drops,
-	// from Go's randomised map order. Sorting here makes two builds over one
-	// Generation identical in both, which is what the contract's "ascending
-	// memory ID at every step, including node rendering" asks for.
+	// Render in the same deterministic memory-ID order as selection.
 	renderOrder := make([]int64, 0, len(visited))
 	for id := range visited {
 		renderOrder = append(renderOrder, id)
@@ -196,6 +96,9 @@ func BuildGraphContext(ctx context.Context, view View, seedIDs []int64, depth in
 
 	nodeCount := 0
 	for _, id := range renderOrder {
+		if err := memoryContext(ctx); err != nil {
+			return nil, err
+		}
 		if nodeCount >= cap {
 			gctx.OmittedNodes++
 			continue
@@ -213,14 +116,18 @@ func BuildGraphContext(ctx context.Context, view View, seedIDs []int64, depth in
 			}
 			gctx.Nodes[id] = subj
 		}
+		gctx.Archived[id] = mem.IsArchived
 		gctx.NodeOrder = append(gctx.NodeOrder, id)
 		nodeCount++
 	}
 
 	if mode == "full" {
-		gctx.Edges = allEdges
+		gctx.Edges = edges
 	}
-	gctx.TotalEdges = totalEdgeCount
+	gctx.TotalEdges = len(edges)
+	if err := memoryContext(ctx); err != nil {
+		return nil, err
+	}
 	return gctx, nil
 }
 

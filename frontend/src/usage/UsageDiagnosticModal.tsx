@@ -21,6 +21,8 @@ export interface UsageDiagnosticModalProps {
   readonly ambientStale?: boolean;
   readonly ambientLoading?: boolean;
   readonly refreshAmbient?: () => Promise<void>;
+  /** Pushed usage invalidation, independent of the selected summary scope. */
+  readonly usageRefreshKey?: number;
   /** Conversation titles from the host's conversation projection, by conversation id. */
   readonly conversationTitles?: ReadonlyMap<string, string>;
   readonly contextTools?: ReactNode;
@@ -50,8 +52,8 @@ function QueryControls({ query, reply, ambientReply, onChange }: {
   accountOptions(ambientReply, reply).forEach((option) => observedAccounts.current.set(option.key, option));
   const options = [...observedAccounts.current].map(([key, item]) => ({ id: item.account_id, label: item.account_label, vendor: item.vendor_id, key }));
   const selectedDate = query.calendar_date === 'today' || query.calendar_date === undefined ? '' : query.calendar_date;
-  const setDate = (value: string) => onChange({ ...query, calendar_date: value === '' ? 'today' : value, calendar_timezone: query.calendar_timezone ?? 'local', cursor: undefined, expected_revision: undefined });
-  const setZone = (value: 'local' | 'UTC') => onChange({ ...query, calendar_timezone: value, calendar_date: query.calendar_date ?? 'today', cursor: undefined, expected_revision: undefined });
+  const setDate = (value: string) => onChange({ ...query, calendar_date: value === '' ? 'today' : value, calendar_timezone: query.calendar_timezone ?? 'local', window_start: undefined, window_end: undefined, cursor: undefined, expected_revision: undefined });
+  const setZone = (value: 'local' | 'UTC') => onChange({ ...query, calendar_timezone: value, calendar_date: query.calendar_date ?? 'today', window_start: undefined, window_end: undefined, cursor: undefined, expected_revision: undefined });
   const setAccount = (value: string) => onChange({ ...query, filter: value === '' ? { ...query.filter, account_id: undefined } : { ...query.filter, account_id: value }, cursor: undefined, expected_revision: undefined });
   return <div className="usageDiagnostic__filters" aria-label="Usage query scope">
     <label>Historical date <input type="date" value={selectedDate} onChange={(event) => setDate(event.target.value)} /></label>
@@ -61,13 +63,14 @@ function QueryControls({ query, reply, ambientReply, onChange }: {
   </div>;
 }
 
-export function UsageDiagnosticModal({ client, open, onClose, returnFocusRef, query, ambientReply = null, ambientError = null, ambientStale = false, ambientLoading = false, refreshAmbient, conversationTitles, contextTools, density = 'aaa' }: UsageDiagnosticModalProps) {
+export function UsageDiagnosticModal({ client, open, onClose, returnFocusRef, query, ambientReply = null, ambientError = null, ambientStale = false, ambientLoading = false, refreshAmbient, usageRefreshKey = 0, conversationTitles, contextTools, density = 'aaa' }: UsageDiagnosticModalProps) {
   const refreshRef = useRef<HTMLButtonElement>(null);
   const [reply, setReply] = useState<UsageSummaryView | null>(null);
   const [pageQuery, setPageQuery] = useState(query);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [queryStale, setQueryStale] = useState(false);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
   const replyRef = useRef<UsageSummaryView | null>(null);
   replyRef.current = reply;
   const requestGeneration = useRef(0);
@@ -110,10 +113,12 @@ export function UsageDiagnosticModal({ client, open, onClose, returnFocusRef, qu
   const selectedLabel = pageQuery.calendar_date && pageQuery.calendar_date !== 'today' ? pageQuery.calendar_date : 'today';
   const nextPage = shown?.next_cursor === '' ? undefined : shown?.next_cursor;
   const loadNext = () => {
-    if (shown === null || nextPage === undefined) return;
+    if (busy || shown === null || nextPage === undefined) return;
     const pinnedDate = shown.calendar_date === '' ? undefined : shown.calendar_date;
     const pinnedZone = shown.calendar_timezone === '' ? undefined : shown.calendar_timezone as 'local' | 'UTC';
-    void load({ ...pageQuery, calendar_date: pinnedDate, calendar_timezone: pinnedZone, cursor: nextPage, expected_revision: shown.revision });
+    void load({ ...pageQuery, calendar_date: pinnedDate, calendar_timezone: pinnedZone,
+      window_start: pinnedDate ? undefined : shown.window_start, window_end: pinnedDate ? undefined : shown.window_end,
+      cursor: nextPage, expected_revision: undefined });
   };
   const onScopeChange = (nextQuery: UsageSummaryQuery) => {
     requestGeneration.current += 1; pendingQuery.current = null;
@@ -122,6 +127,7 @@ export function UsageDiagnosticModal({ client, open, onClose, returnFocusRef, qu
     else void load(nextQuery);
   };
   const refresh = () => {
+    setHistoryRefresh((value) => value + 1);
     if (shared) void refreshAmbient?.();
     else void load({ ...pageQuery, cursor: undefined, expected_revision: undefined });
   };
@@ -131,12 +137,24 @@ export function UsageDiagnosticModal({ client, open, onClose, returnFocusRef, qu
   return <Modal open={open} onClose={onClose} title="Token usage" returnFocusRef={returnFocusRef} initialFocusRef={refreshRef} className="usage-modal" data-density={density}
     headerActions={<><span className="usageDiagnostic__updated">{shown ? `Updated ${new Date(shown.as_of).toLocaleString()}` : 'No observation yet'}</span>
       <button ref={refreshRef} type="button" className="usageDiagnostic__button usageDiagnostic__refresh" aria-busy={busy} aria-disabled={busy || undefined} onClick={busy ? undefined : refresh}><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M13.65 2.35A8 8 0 1 0 15 8h-2a6 6 0 1 1-1.05-3.38L10 6h5V1l-1.35 1.35z" /></svg>{busy ? 'Refreshing…' : 'Refresh'}</button></>}>
-    <div className="usageDiagnostic" aria-busy={busy}>
+    <div className="usageDiagnostic">
       {contextTools}
-      {scopeNotice !== null ? <p className="usageDiagnostic__stale" role="status">{scopeNotice}</p> : null}
-      {shown === null && shownError === null ? <p role="status">Loading usage details…</p> : null}
-      {shownError !== null ? <p className="usageDiagnostic__error" role="alert">Usage query failed: {shownError}</p> : null}
-      {shown !== null && !shown.error ? <><UsageDashboard reply={shown} selectedDateLabel={selectedLabel} billingReportClient={client} /><UsageHistoryPanel client={client} refreshKey={shown.as_of} titles={conversationTitles} /><SubscriptionPeriodComparison client={client} accounts={comparisonAccounts} /><details className="usageDiagnostic__query"><summary>Scope: {selectedLabel} · {pageQuery.calendar_timezone ?? 'local'}{pageQuery.filter.account_id ? ` · account ${pageQuery.filter.account_id}` : ' · all accounts'}</summary><QueryControls query={pageQuery} reply={shown} ambientReply={ambientReply} onChange={onScopeChange} /><p className="usageDiagnostic__notice">The composer shows Today in host local time. These controls change only the detail scope.</p></details>{nextPage !== undefined ? <button type="button" className="usageDiagnostic__button" onClick={loadNext} disabled={busy}>Load next evidence page</button> : null}</> : null}
+      <div className="usageDiagnostic__results">
+        {scopeNotice !== null ? <p className="usageDiagnostic__stale" role="status">{scopeNotice}</p> : null}
+        {shown === null && shownError === null ? <p role="status">Loading usage details.</p> : null}
+        {shownError !== null ? <p className="usageDiagnostic__error" role="alert">Usage query failed: {shownError}</p> : null}
+        <div aria-busy={busy}>
+          {shown !== null && !shown.error ? <UsageDashboard reply={shown} selectedDateLabel={selectedLabel} billingReportClient={client} /> : null}
+        </div>
+      </div>
+      {open ? <UsageHistoryPanel client={client} refreshKey={`${usageRefreshKey}:${historyRefresh}:${shown?.as_of ?? ""}`} titles={conversationTitles} /> : null}
+      {shown !== null && !shown.error ? <SubscriptionPeriodComparison client={client} accounts={comparisonAccounts} /> : null}
+      <details className="usageDiagnostic__query">
+        <summary>Scope: {selectedLabel} | {pageQuery.calendar_timezone ?? 'local'}{pageQuery.filter.account_id ? ` | account ${pageQuery.filter.account_id}` : ' | all accounts'}</summary>
+        <QueryControls query={pageQuery} reply={reply} ambientReply={ambientReply} onChange={onScopeChange} />
+        <p className="usageDiagnostic__notice">The composer shows Today in host local time. These controls change only the detail scope. Each evidence page refreshes totals; Refresh returns to the newest evidence.</p>
+      </details>
+      {shown !== null && !shown.error && nextPage !== undefined ? <button type="button" className="usageDiagnostic__button" onClick={busy ? undefined : loadNext} aria-disabled={busy || undefined}>Load next evidence page</button> : null}
     </div>
   </Modal>;
 }

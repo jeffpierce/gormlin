@@ -45,7 +45,7 @@ func TestPalaceGraphMountsWithoutAGraphContextService(t *testing.T) {
 	if len(unavailable) != 0 {
 		t.Fatalf("unavailable = %v, want none", unavailable)
 	}
-	if registry == nil || len(registry.Definitions()) != 1 {
+	if registry == nil || len(registry.Definitions()) != 2 {
 		t.Fatal("the family was reported mounted but is not in the registry")
 	}
 }

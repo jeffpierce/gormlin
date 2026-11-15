@@ -13,6 +13,16 @@ import (
 // turn.
 func (a *Authority) loadDispatchHistory(ctx context.Context, cmd seam.SendCommand, log *slog.Logger) (seam.Transcript, *seam.TypedError) {
 	transcript, err := a.store.LoadTranscript(ctx, cmd.ConversationID)
+	if err != nil {
+		log.WarnContext(ctx, "message: conversation history could not be read", "receipt", true,
+			"module", "message", "decision_point", "context_assembly", "conversation_id", cmd.ConversationID,
+			"effect", "provider dispatch did not start; repair or reconcile the retained transcript", "cause", err.Error())
+		return seam.Transcript{}, &seam.TypedError{Code: seam.CodeDispatchJournalFailed, Phase: seam.PhaseReconciliation,
+			Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
+			Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationOperatorAttention,
+			Message:         "The retained conversation history could not be read before provider dispatch.",
+			UnderlyingCause: seam.UnderlyingCause{Source: "internal/message", Type: "load_transcript_failed", Message: err.Error()}}
+	}
 	c := transcript.Conversation
 	reason := "generation_mismatch"
 	if err != nil {
@@ -35,12 +45,7 @@ func (a *Authority) loadDispatchHistory(ctx context.Context, cmd seam.SendComman
 	}
 	// Committed partial pairs are real conversation history. Non-committed
 	// failed attempts remain separate host-origin recovery observations.
-	completed := make([]seam.TranscriptEntry, 0, len(transcript.Entries))
-	for _, entry := range transcript.Entries {
-		if entry.Outcome == seam.OutcomeCompleted || entry.PartialCommitted {
-			completed = append(completed, entry)
-		}
-	}
+	replayed, excluded, repair, dropped := replayHistory(transcript)
 	recoveryAttempts, recoveryBytes, recoveryTruncated := 0, 0, false
 	if transcript.Recovery != nil {
 		recoveryAttempts = transcript.Recovery.AttemptCount
@@ -49,23 +54,20 @@ func (a *Authority) loadDispatchHistory(ctx context.Context, cmd seam.SendComman
 	}
 	log.Info("message: history snapshot ready", "decision_point", "context_assembly",
 		"conversation_id", c.ConversationID, "conversation_head_id", c.HeadID,
-		"conversation_generation", c.Generation, "history_entries", len(completed),
-		"excluded_entries", len(transcript.Entries)-len(completed), "execution_mode", cmd.ExecutionMode,
+		"conversation_generation", c.Generation, "history_entries", len(transcript.Entries)-excluded,
+		"excluded_entries", excluded, "execution_mode", cmd.ExecutionMode,
 		"recovery_attempts", recoveryAttempts, "recovery_bytes", recoveryBytes,
 		"recovery_truncated", recoveryTruncated)
 	// A crash mid-tool leaves a call with no recorded outcome. Close it for
 	// replay on a detached copy; the durable transcript is untouched.
-	closed, repair := seam.CloseOrphanedToolCalls(completed)
 	if repair.Closed > 0 {
 		log.Info("message: interrupted tool calls closed for replay", "decision_point", "context_assembly",
 			"conversation_id", c.ConversationID, "interrupted_calls_closed", repair.Closed,
 			"tool_names", repair.Tools, "reason", "host_exited_before_tool_result")
 	}
-	replay, dropped := seam.DropUnansweredStoppedTurns(closed)
 	if dropped > 0 {
 		log.Info("message: stopped turns without a reply left out of replay", "receipt", true,
 			"decision_point", "context_assembly", "conversation_id", c.ConversationID, "stopped_turns_left_out", dropped)
 	}
-	transcript.Entries = replay
-	return transcript, nil
+	return replayed, nil
 }

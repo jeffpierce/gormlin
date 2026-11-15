@@ -25,9 +25,15 @@ func validateTaskControlShape(cmd seam.DAGTaskCommand) error {
 
 // stopRun fences the run: nothing new is admitted, tasks without an attempt
 // are cancelled, and every live attempt gets a cancel request.
-func (s *Store) stopRun(_ context.Context, cmd seam.DAGTaskCommand) (seam.DAGMutation, error) {
+func (s *Store) stopRun(ctx context.Context, cmd seam.DAGTaskCommand) (seam.DAGMutation, error) {
+	if err := lockAdmission(ctx, &s.activation); err != nil {
+		return seam.DAGMutation{}, controlNotStarted{err}
+	}
+	var notices []func()
+	defer s.releaseActivation(&notices)
 	receiptID := seam.NewOpaqueID()
-	err := s.mutate(cmd.RunID, func(r *runDoc) error {
+	out := seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: receiptID, RunID: cmd.RunID, Disposition: "stop_requested"}
+	err := s.mutateWithNotices(cmd.RunID, func(r *runDoc) error {
 		if r.StopRequested {
 			return held("run_stop_requested", "A Stop fence is already recorded for this run.")
 		}
@@ -55,13 +61,20 @@ func (s *Store) stopRun(_ context.Context, cmd seam.DAGTaskCommand) (seam.DAGMut
 		l := r.appendLog("run_stop_requested", "", "", "run_stop_fence", "")
 		l.CommandID, l.ReceiptID = string(cmd.CommandID), string(receiptID)
 		r.touch()
+		attachControlReplayMarker(ctx, r, out)
 		return nil
-	})
+	}, &notices)
 	if err != nil {
 		return seam.DAGMutation{}, err
 	}
-	out := seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: receiptID, RunID: cmd.RunID, Revision: s.catalogRevision(), Disposition: "stop_requested"}
-	s.log.Info("DAG run Stop admitted", "module", "dag", "run_id", out.RunID, "command_id", out.CommandID, "disposition", out.Disposition)
+	if marker := controlReplayFromContext(ctx); marker != nil && marker.Result.Revision != 0 {
+		out = marker.Result
+	} else {
+		out.Revision = s.catalogRevision()
+	}
+	notices = append(notices, func() {
+		s.log.Info("DAG run Stop admitted", "module", "dag", "run_id", out.RunID, "command_id", out.CommandID, "disposition", out.Disposition)
+	})
 	return out, nil
 }
 
@@ -72,36 +85,44 @@ func queueRunStopCancels(r *runDoc) {
 		if a == nil || a.State == "completed" || a.State == "failed" || a.State == "cancelled" || a.State == string(seam.OutcomeInterrupted) {
 			continue
 		}
-		a.CancelRequested = true
-		queued := false
-		for _, c := range r.Cancels {
-			if c.AttemptID == a.ID {
-				queued = true
-			}
-		}
-		if !queued {
-			r.Cancels = append(r.Cancels, &cancelDoc{CommandID: seam.NewOpaqueID(), TaskID: t.ID, AttemptID: a.ID, WorkOriginID: a.WorkOriginID, CreatedAt: now()})
-		}
+		queueAttemptCancel(r, t, a)
 	}
 }
 
-// settleStoppedTasks cancels, on a stopped run, every task that was
-// interrupted: its worker ended without finishing (a Gormlin restart, a lost
-// child), so no worker is left to answer the Stop and the run would stay held
-// with its board warning forever (project lead, 2026-11-10). Reconcile applies it too,
-// which ends runs stopped before this rule existed.
+// settleStoppedTasks cancels unresolved task/review decisions after Stop
+// when their attempt is already terminal. The historical attempt outcome is
+// retained unchanged; only the task and its pending escalation are settled.
 func settleStoppedTasks(r *runDoc) bool {
 	if !r.StopRequested {
 		return false
 	}
 	changed := false
 	for _, t := range r.Tasks {
-		if t.State != string(seam.OutcomeInterrupted) {
+		a := r.currentAttempt(t)
+		if t.State == "completed" || t.State == "failed" || t.State == "cancelled" {
 			continue
 		}
-		t.State, t.Reason = "cancelled", "run_stopped_after_interruption"
+		if t.State != string(seam.OutcomeInterrupted) && (a == nil || !terminalAttempt(a.State)) {
+			continue
+		}
+		t.State, t.Reason, t.Pending = "cancelled", "run_stopped_after_interruption", nil
 		r.appendLog("task_cancelled", string(t.ID), string(t.Current), "run_stopped_after_interruption", "")
 		changed = true
 	}
 	return changed
+}
+
+// Reservations without an origin have no executable effect to cancel yet.
+// Retain queues the same attempt if child identity arrives after the fence.
+func queueAttemptCancel(r *runDoc, t *taskDoc, a *attemptDoc) {
+	a.CancelRequested = true
+	if a.WorkOriginID == "" {
+		return
+	}
+	for _, c := range r.Cancels {
+		if c.AttemptID == a.ID {
+			return
+		}
+	}
+	r.Cancels = append(r.Cancels, &cancelDoc{CommandID: seam.NewOpaqueID(), TaskID: t.ID, AttemptID: a.ID, WorkOriginID: a.WorkOriginID, CreatedAt: now()})
 }

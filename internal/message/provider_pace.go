@@ -1,6 +1,7 @@
 package message
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -95,6 +96,26 @@ func (p *providerPacer) observeCooldown(key providerRouteKey, result seam.Dispat
 		return providerCooldown{}
 	}
 	status := outcome.ObservedInferenceHTTPFailure(result.Evidence)
+	failure := result.Failure
+	if failure == nil {
+		var value seam.TypedError
+		var pointer *seam.TypedError
+		if errors.As(dispatchErr, &value) {
+			failure = &value
+		} else if errors.As(dispatchErr, &pointer) {
+			failure = pointer
+		}
+	}
+	inBand := outcome.GeminiInBandTransient(failure) && outcome.ObservedGeminiInBandResponse(result.Evidence)
+	if inBand {
+		status = 200
+	} // Actual transport status; the typed failure carries the in-band class.
+	// A Gemini in-band response must carry the matching outer-200 inference
+	// evidence; contradictory or missing transport evidence is not silently
+	// treated as an ordinary statusless rate limit.
+	geminiInBandClaim := failure != nil && failure.UnderlyingCause.Source == "provider.gemini" && failure.UnderlyingCause.ProviderStatus == "200"
+	typedRateLimit := failure != nil && failure.Code == seam.CodeRateLimited && (inBand || status == 0 && !geminiInBandClaim)
+	typedServerError := inBand && failure.Code == seam.CodeProviderRejected
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	state := p.routes[key]
@@ -102,7 +123,7 @@ func (p *providerPacer) observeCooldown(key providerRouteKey, result seam.Dispat
 		p.routes[key] = clearedPaceState(state, true, time.Now())
 		return providerCooldown{status: status}
 	}
-	if status != 429 && (status < 500 || status > 599) {
+	if !typedRateLimit && !typedServerError && status != 429 && (status < 500 || status > 599) {
 		if dispatchErr == nil || status >= 400 && status < 500 {
 			p.routes[key] = clearedPaceState(state, false, time.Now())
 		}
@@ -114,6 +135,13 @@ func (p *providerPacer) observeCooldown(key providerRouteKey, result seam.Dispat
 	state.lastStatus = status
 	state.confirmedRateLimit = status == 429 && outcome.ObservedTemporaryRateLimit(result.Evidence)
 	state.lastCause = "server_error"
+	if typedRateLimit {
+		state.lastCause = "typed_rate_limit"
+		state.confirmedRateLimit = true
+	}
+	if typedServerError {
+		state.lastCause = "gemini_in_band_server_error"
+	}
 	if status == 429 {
 		state.lastCause = "unconfirmed_429"
 		if state.confirmedRateLimit {
@@ -126,6 +154,16 @@ func (p *providerPacer) observeCooldown(key providerRouteKey, result seam.Dispat
 	}
 	source := "backoff"
 	var retryAfter *time.Duration
+	if (typedRateLimit || typedServerError) && failure.UnderlyingCause.RetryAfterMS != nil {
+		ms := *failure.UnderlyingCause.RetryAfterMS
+		if ms >= 0 && ms <= int64((24*time.Hour)/time.Millisecond) {
+			hint := time.Duration(ms) * time.Millisecond
+			retryAfter = &hint
+			if hint > delay {
+				delay, source = hint, "retry_after"
+			}
+		}
+	}
 	for _, row := range result.Evidence {
 		if row.ProviderStatus != fmt.Sprint(status) || row.RetryAfterMS == nil || *row.RetryAfterMS < 0 || *row.RetryAfterMS > int64((24*time.Hour)/time.Millisecond) {
 			continue
@@ -174,10 +212,10 @@ func durationMS(value *time.Duration) int64 {
 // observeProviderPace records the provider result against the exact route. A
 // cooldown is a degradation of every later request on that route, so it is a
 // WARN with the evidence that started it and the exact resume time.
-func (a *Authority) observeProviderPace(key providerRouteKey, operationID seam.OpaqueID, result seam.DispatchOutcome, err error) {
+func (a *Authority) observeProviderPace(key providerRouteKey, operationID seam.OpaqueID, result seam.DispatchOutcome, err error) bool {
 	decision := a.requestPacer.observeCooldown(key, result, err)
 	if decision.delay <= 0 {
-		return
+		return false
 	}
 	// observed_* is this response's own evidence; blocked_* is the schedule in
 	// force, which an earlier, longer cooldown may still own (schedule_extended
@@ -191,4 +229,5 @@ func (a *Authority) observeProviderPace(key providerRouteKey, operationID seam.O
 		"blocked_status", decision.blockedStatus, "blocked_cause", decision.blockedCause,
 		"blocked_delay_source", decision.blockedSource, "blocked_retry_after_ms", durationMS(decision.blockedRetryAfter),
 		"decision_point", "provider_pace", "effect", "later requests on this account route wait; nothing is resent")
+	return true
 }

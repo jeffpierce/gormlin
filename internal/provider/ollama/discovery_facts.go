@@ -35,6 +35,7 @@ func newShowObservations(n int) *showObservations {
 		modelSize: make(map[int]uint64, n), kvProfile: make(map[int]kvCacheProfile, n), localBlob: make(map[int]bool)}
 }
 
+// models must match the emitted provider rows by index, after route filtering.
 func (o *showObservations) seedModelFacts(models []ollamatags.Model) {
 	for index, model := range models {
 		o.modelSize[index] = uint64(model.Size)

@@ -1,14 +1,18 @@
 package cef
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
-func TestConsoleLogAttrsNeverCarryPageText(t *testing.T) {
-	attrs := consoleLogAttrs(ConsoleMessage{Source: "gormlin://shell/assets/app.js?v=1", Line: 7, Message: "Secret token abc"})
-	if attrs[1] != "gormlin://shell/assets/app.js" || attrs[5] != "" {
-		t.Fatalf("attrs = %v, want source without query and no tag for free text", attrs)
-	}
-	attrs = consoleLogAttrs(ConsoleMessage{Message: "bridge.client.unparsed {reason}"})
-	if attrs[5] != "bridge.client.unparsed" {
-		t.Fatalf("tag = %v, want our own event name", attrs[5])
+func TestConsoleLogAttrsUseOnlyHostAuthoredMetadata(t *testing.T) {
+	attrs := consoleLogAttrs(ConsoleMessage{
+		Source:  "https://user:secret@example.test/private?token=sentinel",
+		Line:    7,
+		Message: "bridge.client.unparsed secret-sentinel",
+	})
+	want := []any{"event_code", "cef.page_console", "host_log_level", "info", "event_count", 1}
+	if !reflect.DeepEqual(attrs, want) {
+		t.Fatalf("attrs = %v, want fixed host metadata %v", attrs, want)
 	}
 }

@@ -54,6 +54,13 @@ func (r *Recorder) Record(conversationID, operationID string, event seam.StreamE
 	if event.EventType != seam.StreamToolStarted && event.EventType != seam.StreamToolCompleted {
 		return
 	}
+	if event.ToolEvent != nil && event.ToolEvent.Status {
+		if event.EventType == seam.StreamToolStarted {
+			slog.Debug("actionlog: host status excluded", "module", "actionlog", "conversation_id", conversationID,
+				"operation_id", operationID, "tool_call_id", event.ToolEvent.ToolCallID, "effect", "status_not_a_tool_action")
+		}
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	c := r.convs[conversationID]

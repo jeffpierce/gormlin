@@ -145,7 +145,7 @@ func externalResource(rawURL string, kind int) ([]byte, string, string, int) {
 
 func safeResourcePart(part string) bool {
 	return part != "" && part != "." && part != ".." &&
-		!strings.ContainsAny(part, `/\\:*?"<>|\x00`) && utf8.ValidString(part)
+		!strings.ContainsAny(part, "/\\:*?\"<>|\x00") && utf8.ValidString(part)
 }
 
 func lowerHex(s string) bool {

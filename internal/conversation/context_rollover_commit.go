@@ -19,6 +19,9 @@ func (s *Store) RetainContextRolloverHandoff(ctx context.Context, in seam.Contex
 	if !ok {
 		return seam.ContextRollover{}, catalogError(seam.CodeConversationMissing, "context_rollover_intent_missing", "The rollover intent is unavailable.")
 	}
+	if record.preparing {
+		return seam.ContextRollover{}, admissionConflict("context_rollover_preparing", "The closeout is still being saved. Retry after it is resolved.")
+	}
 	view := &record.view
 	if view.Phase == "handoff_ready" || view.Phase == "committed" {
 		return *view, nil
@@ -43,22 +46,56 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 	if err := s.reconcileRolloverSource(ctx, commandID); err != nil {
 		return seam.ContextRollover{}, err
 	}
+	ctx, flushNotifications := stateNotificationScope(ctx)
+	defer flushNotifications()
 	hub.action.Lock()
 	defer hub.action.Unlock()
+	// Keep committed successor publication and inbox rehome ordered with wake
+	// binding. Neither owner waits for this mutex while holding hub.mu.
+	wakeHookAdmissionMu.Lock()
+	defer wakeHookAdmissionMu.Unlock()
 	hub.mu.Lock()
 	record, ok := hub.rollovers[commandID]
 	var view seam.ContextRollover
 	var start seam.ContextRolloverStart
+	var candidate seam.ConversationCoordinate
+	var preparing bool
 	if ok {
 		view, start = record.view, record.start
+		preparing = record.preparing
+		if view.Successor != nil {
+			candidate = *view.Successor
+		} else if record.pendingFact != nil && record.pendingFact.View.Successor != nil {
+			candidate = *record.pendingFact.View.Successor
+		} else {
+			candidate = seam.ConversationCoordinate{ConversationID: seam.NewOpaqueID(), HeadID: seam.NewOpaqueID(), Generation: 1}
+		}
 	}
 	hub.mu.Unlock()
 	if !ok {
 		return seam.ContextRollover{}, catalogError(seam.CodeConversationMissing, "context_rollover_intent_missing", "The rollover intent is unavailable.")
 	}
+	if preparing {
+		return seam.ContextRollover{}, admissionConflict("context_rollover_preparing", "The closeout is still being saved. Retry after it is resolved.")
+	}
+	if view.Predecessor.ConversationID == "" || candidate.ConversationID == "" || view.Predecessor.ConversationID == candidate.ConversationID {
+		return seam.ContextRollover{}, admissionConflict("context_rollover_identity", "The saved rollover identities cannot be verified.")
+	}
+	lease, err := s.homes.ConversationLifecycle().Acquire(ctx, string(view.Predecessor.ConversationID), string(candidate.ConversationID))
+	if err != nil {
+		return seam.ContextRollover{}, err
+	}
+	defer lease.Release()
+	if err = s.armInboxRolloverClaimFence(view.Predecessor.ConversationID, commandID); err != nil {
+		return view, err
+	}
+	defer s.releaseInboxRolloverClaimFence(view.Predecessor.ConversationID, commandID, record)
 	if view.Phase == "committed" {
 		// A retry after a commit whose successor facts did not all land
 		// finishes that successor; a finished one is untouched.
+		hub.mu.Lock()
+		record.settling = true
+		hub.mu.Unlock()
 		if view.Successor != nil {
 			files, err := settledFiles(s.transcriptFiles)
 			if err != nil {
@@ -68,58 +105,71 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 			if found, err := files.ReadFact(ctx, string(view.Successor.ConversationID), factRollover, &fact); err != nil {
 				return seam.ContextRollover{}, err
 			} else if found && fact.Title != "" {
-				if _, err = s.completeRolloverSuccessor(ctx, files, fact); err != nil {
+				if _, err = s.completeRolloverSuccessorRecorded(ctx, files, fact, record); err != nil {
 					return seam.ContextRollover{}, err
 				}
-				s.finishRolloverLive(start, view.Predecessor.ConversationID, view.Successor.ConversationID)
+				if err = s.finishRolloverLiveContext(ctx, start, view.Predecessor.ConversationID, view.Successor.ConversationID); err != nil {
+					return view, err
+				}
+			} else {
+				return view, admissionConflict("context_rollover_fact_missing", "The committed successor's rollover fact is unavailable. Review the saved conversation before retrying.")
 			}
+		} else {
+			return view, admissionConflict("context_rollover_successor_missing", "The committed successor identity is unavailable.")
 		}
+		hub.mu.Lock()
+		record.settling = false
+		record.view.Cause = ""
+		view = record.view
+		hub.mu.Unlock()
 		return view, nil
 	}
 	if view.Phase != "handoff_ready" {
 		return seam.ContextRollover{}, catalogError(seam.CodeConversationActionConflict, "context_rollover_handoff_missing", "Palace references and bootstrap must be retained before the successor is minted.")
 	}
-	current, err := readCoordinate(ctx, view.Predecessor.ConversationID)
-	if err != nil {
-		return seam.ContextRollover{}, err
+	// A possibly written direct inbox line must be reconciled on the
+	// predecessor before the handoff can choose where it belongs.
+	f := s.flight()
+	f.mu.Lock()
+	for _, pending := range f.inboxSubmissions {
+		if pending.item.ConversationID == view.Predecessor.ConversationID {
+			f.mu.Unlock()
+			return seam.ContextRollover{}, admissionConflict("context_rollover_inbox_uncertain", "A message's saved state is still being checked. Retry that message before continuing this conversation.")
+		}
 	}
-	if err = rolloverHeadFence(ctx, start, current); err != nil {
-		return seam.ContextRollover{}, retainRolloverFailure(ctx, commandID, err)
-	}
-	facts, err := readConversationFacts(ctx, current.ConversationID)
-	if err != nil {
-		return seam.ContextRollover{}, err
-	}
-	files, err := settledFiles(s.transcriptFiles)
-	if err != nil {
-		return seam.ContextRollover{}, err
-	}
+	f.mu.Unlock()
 	// The rollover fact is the first line of the successor's file: the
 	// successor, its model choice and its workspace exist only after it.
-	successor := seam.ConversationCoordinate{ConversationID: seam.NewOpaqueID(), StandingAgentID: current.StandingAgentID, HeadID: seam.NewOpaqueID(),
-		Generation: 1} // the retained handoff is its generation 1 (writeRolloverHandoff)
-	committed := view
-	committed.Phase, committed.Successor, committed.Predecessor, committed.UpdatedAt = "committed", &successor, current, time.Now().UTC()
-	fact := rolloverFact{View: committed, Start: start, Title: facts.Title + " (continued)", TitleSource: facts.TitleSource}
-	if err = files.AppendFact(ctx, string(successor.ConversationID), factRollover, fact); err != nil {
+	fact, files, err := s.prepareRolloverFact(ctx, commandID, record, view, start, candidate)
+	if err != nil {
 		s.log.Error("conversation.context_rollover.fact_failed", "module", "conversation", "command_id", commandID,
-			"successor_conversation_id", successor.ConversationID, "cause", err.Error())
+			"successor_conversation_id", candidate.ConversationID, "cause", err.Error())
 		return seam.ContextRollover{}, err
 	}
+	committed := fact.View
+	successor := *committed.Successor
+	current := committed.Predecessor
 	hub.mu.Lock()
 	record.view = committed
+	record.settling = true
+	record.pendingFact, record.pendingErr = nil, nil
 	view = committed
 	hub.bootstraps[successor.ConversationID] = rolloverBootstrap{command: commandID, content: view.Bootstrap}
 	hub.catalogRev++
 	hub.mu.Unlock()
-	if _, err = s.completeRolloverSuccessor(ctx, files, fact); err != nil {
+	if _, err = s.completeRolloverSuccessorRecorded(ctx, files, fact, record); err != nil {
 		s.log.Error("conversation.context_rollover.successor_incomplete", "module", "conversation", "command_id", commandID,
 			"successor_conversation_id", successor.ConversationID, "cause", err.Error())
 		return seam.ContextRollover{}, err
 	}
-	s.finishRolloverLive(start, current.ConversationID, successor.ConversationID)
+	if err = s.finishRolloverLiveContext(ctx, start, current.ConversationID, successor.ConversationID); err != nil {
+		return view, err
+	}
 	hub.mu.Lock()
 	hub.catalogRev++ // the successor is a listed conversation only now
+	record.settling = false
+	record.view.Cause = ""
+	view = record.view
 	hub.mu.Unlock()
 	s.log.Info("conversation.context_rollover.committed", "module", "conversation", "command_id", commandID,
 		"predecessor_conversation_id", current.ConversationID, "successor_conversation_id", successor.ConversationID, "source_operation_id", start.SourceOperationID)
@@ -131,7 +181,11 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 // The pin and mute are written to the window's durable state; a pending item
 // has no durable copy (its producer re-derives it along the committed rollover
 // chain). A retried commit runs both again; both are idempotent.
-func (s *Store) finishRolloverLive(start seam.ContextRolloverStart, predecessor, successor seam.OpaqueID) {
+func (s *Store) finishRolloverLive(start seam.ContextRolloverStart, predecessor, successor seam.OpaqueID) error {
+	return s.finishRolloverLiveContext(context.Background(), start, predecessor, successor)
+}
+
+func (s *Store) finishRolloverLiveContext(ctx context.Context, start seam.ContextRolloverStart, predecessor, successor seam.OpaqueID) error {
 	if start.Attachment.AttachmentID != "" {
 		st, err := hub.presentationOf(successor)
 		if err == nil && st.revision == 0 {
@@ -142,7 +196,8 @@ func (s *Store) finishRolloverLive(start seam.ContextRolloverStart, predecessor,
 				"successor_conversation_id", successor, "cause", err.Error())
 		}
 	}
-	s.MovePendingInbox(predecessor, successor)
+	_, err := s.movePendingInbox(ctx, predecessor, successor)
+	return err
 }
 
 func rolloverHeadFence(ctx context.Context, start seam.ContextRolloverStart, current seam.ConversationCoordinate) error {
@@ -174,7 +229,13 @@ func copyRolloverWorkspace(ctx context.Context, from, to seam.OpaqueID) error {
 	if err != nil || workspace.Revision == 0 {
 		return err
 	}
-	return hub.setWorkspace(to, workspaceEntry{Path: workspace.Path, Revision: workspace.Revision})
+	entry := workspaceEntry{Path: workspace.Path, Revision: workspace.Revision}
+	recordRolloverWorkspace(ctx, to, &entry)
+	if err = hub.setWorkspace(to, entry); err != nil {
+		return err
+	}
+	recordRolloverWorkspace(ctx, to, nil)
+	return nil
 }
 
 // copyRolloverPresentation carries the tab's saved pin and mute to the

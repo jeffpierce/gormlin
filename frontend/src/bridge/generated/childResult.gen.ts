@@ -40,6 +40,7 @@ export interface ChildResultCaptureRefusalPage {
   readonly schema_version: string;
   readonly refusals: readonly ChildResultCaptureRefusal[];
   readonly through_sequence: number;
+  readonly cursor_epoch: string;
   readonly has_more: boolean;
 }
 
@@ -128,6 +129,7 @@ export interface ChildResultReadRequest {
   readonly parent_conversation_id?: string;
   readonly parent_message_id?: string;
   readonly after_sequence?: number;
+  readonly cursor_epoch?: string;
   readonly limit?: number;
 }
 

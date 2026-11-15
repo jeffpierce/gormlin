@@ -12,6 +12,7 @@ import (
 // execution and attribution records. It carries no transcript data.
 type GoalWorkEvidence struct {
 	CreatedAt           time.Time
+	AcceptedWorkStart   seam.OpaqueID
 	Snapshots           uint64
 	Memberships         uint64
 	Unallocated         uint64
@@ -33,6 +34,7 @@ func (s *Store) ReadGoalWorkEvidence(ctx context.Context, principal, goalID seam
 		return out, err
 	}
 	out.CreatedAt = g.job.CreatedAt
+	out.AcceptedWorkStart = g.body.AcceptedWorkStart
 	out.Memberships = uint64(len(g.body.Memberships))
 	out.Unallocated = uint64(len(g.body.Unallocated))
 	out.ChildOrigins = uint64(len(g.body.Children))
