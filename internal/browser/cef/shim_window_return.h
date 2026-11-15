@@ -18,7 +18,9 @@ enum {
   SHIM_KEYBOARD_BACK_BY_CLICK = 6,      /* window activated by a click: the click decides */
   SHIM_KEYBOARD_PAGE_KEYS_TO_SHELL = 7, /* Linux: keys reach this page only through the pointer; they go to the shell */
   SHIM_KEYBOARD_PAGE_KEYS_TO_PAGE = 8,  /* Linux: this page holds the keyboard again and keeps its keys */
-  SHIM_KEYBOARD_PAGE_RELEASED = 9       /* Linux: the shell asked for the keyboard; this page gave up X focus */
+  SHIM_KEYBOARD_PAGE_RELEASED = 9,      /* Linux: the shell asked for the keyboard; this page gave up X focus */
+  SHIM_KEYBOARD_PAGE_TOOK = 10,         /* Linux: this page gained focus (a click in it, or the host) and took X focus */
+  SHIM_KEYBOARD_PAGE_NOT_TAKEN = 11     /* Linux: this page gained focus while hidden or while another window held X focus */
 };
 
 #if !defined(__APPLE__)
@@ -40,6 +42,12 @@ void shim_window_return_note_shell(void);
 /* The shell asked for the keyboard (shim_focus on the shell): any page holding
  * X focus gives it up to the application window (shim_linux_key_route.c). */
 void shim_linux_shell_takes_keyboard(void);
+/* A page gained keyboard focus inside Chromium (a click in it, or the host
+ * focusing it): it takes X focus from the application window, which X never
+ * moves to a child window by itself (shim_linux_key_route.c). */
+void shim_linux_page_takes_keyboard(int handle);
+/* 1 while a pointer button is held with the pointer inside this page. */
+int shim_linux_pointer_pressed_in_page(int handle);
 /* 1 when this page's key went to the shell instead (shim_linux_key_route.c).
  * Include after shim_internal.h, which brings the CEF key event type. */
 int shim_linux_page_key_to_shell(int handle, const cef_key_event_t* event);

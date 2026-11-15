@@ -52,6 +52,10 @@ void shim_focus(int handle) {
 #endif
   shim_views_request_focus(handle);
   h->set_focus(h, 1);
+#if defined(__linux__)
+  /* A page that already had focus inside Chromium gets no focus callback. */
+  if (handle != g_shell_handle) shim_linux_page_takes_keyboard(handle);
+#endif
   release_ref(&h->base);
 }
 

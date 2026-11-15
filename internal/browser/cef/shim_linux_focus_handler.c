@@ -6,8 +6,9 @@
 
 /* Linux learns which page last gained keyboard focus from CEF, because X focus
  * has already moved to the other window by the time the application window is
- * told it was deactivated (shim_window_return.c). Nothing here changes where
- * focus goes; every other focus callback keeps CEF's default. */
+ * told it was deactivated (shim_window_return.c). A page that gained focus by
+ * a pointer press inside it also takes X focus from the application window
+ * (shim_linux_key_route.c); every other focus callback keeps CEF's default. */
 static cef_focus_handler_t* focus_handler;
 
 static void CEF_CALLBACK focus_got(cef_focus_handler_t* self,
@@ -18,8 +19,13 @@ static void CEF_CALLBACK focus_got(cef_focus_handler_t* self,
   if (browser == NULL) return;
   handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
   slot = handle > 0 ? shim_slot_get(handle) : NULL;
-  if (slot != NULL && !slot->retiring && shim_kind_is_page(slot->context_kind))
+  if (slot != NULL && !slot->retiring && shim_kind_is_page(slot->context_kind)) {
     shim_window_return_note_page(handle);
+    /* Chromium also focuses a page when a key reaches it only because the
+     * pointer rests over it; that is not the operator choosing the page. */
+    if (shim_linux_pointer_pressed_in_page(handle))
+      shim_linux_page_takes_keyboard(handle);
+  }
 }
 
 static cef_focus_handler_t* CEF_CALLBACK get_focus(cef_client_t* client) {

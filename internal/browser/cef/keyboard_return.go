@@ -20,6 +20,8 @@ const (
 	KeyboardPageKeysToShell = "page_keys_to_shell" // Linux: keys over this page go to the shell
 	KeyboardPageKeysToPage  = "page_keys_to_page"  // Linux: this page holds the keyboard again
 	KeyboardPageReleased    = "page_released"      // Linux: the shell asked; this page gave up X focus
+	KeyboardPageTook        = "page_took"          // Linux: this page gained focus and took X focus
+	KeyboardPageNotTaken    = "page_not_taken"     // Linux: this page gained focus while hidden or outside the window's focus
 )
 
 func keyboardReturnDecision(aux int64) string {
@@ -42,6 +44,10 @@ func keyboardReturnDecision(aux int64) string {
 		return KeyboardPageKeysToPage
 	case 9:
 		return KeyboardPageReleased
+	case 10:
+		return KeyboardPageTook
+	case 11:
+		return KeyboardPageNotTaken
 	default:
 		return rawCode("keyboard_return", int(aux))
 	}

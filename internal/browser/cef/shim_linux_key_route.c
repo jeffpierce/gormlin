@@ -4,19 +4,24 @@
 #include "shim_views_private.h"
 #include "shim_window_return.h"
 
-/* On Linux each page is its own X window, a child of the application window.
- * Two X rules decide where a key goes, and both are answered here so that a
- * click into the application's own controls (chat box, address bar, panels)
- * takes the keyboard from the page, as in any desktop application:
- *  - X focus stays on a page's window until something moves it. When the
- *    shell asks for the keyboard, X focus moves to the application window.
- *  - X gives a key to the deepest window under the pointer that lies inside
- *    the focus window. With X focus on the application window and the pointer
- *    resting over a page, a key would reach the page; it is handed to the
- *    shell browser instead and the page never sees it.
- * A page that holds X focus itself (clicked, or focused by the host) keeps its
- * keys, and so does a page an agent is driving (its input gate owns input).
- * Each change of route is one SHIM_EV_KEYBOARD_RETURN; no key is reported. */
+/* On Linux each page is its own X window, a child of the application window,
+ * and the application's own controls (chat box, address bar, panels) are drawn
+ * in the application window itself. Two X rules decide where a key goes:
+ *  - X focus does not move to a page's window when the page is clicked. A page
+ *    that the operator presses, or the host focuses, is given X focus
+ *    (shim_linux_page_keyboard.c) and keeps its keys wherever the pointer is.
+ *    When the shell asks for the keyboard, X focus goes back to the
+ *    application window.
+ *  - X gives a key to the window under the pointer when that lies inside the
+ *    focus window. With X focus on the application window and the pointer
+ *    resting over a page, a key reaches the page; it is handed to the shell
+ *    browser instead and the page never sees it.
+ * A page an agent is driving is left alone (its input gate owns input).
+ * Each change of route is one SHIM_EV_KEYBOARD_RETURN; no key is reported.
+ *
+ * Known limit: CEF works out a handed-over key's character from its key code
+ * on a US layout, so a character that needs another layout or a compose
+ * sequence arrives wrong in the shell while the pointer rests over a page. */
 static int keys_to_shell; /* the page whose keys go to the shell, 0 when none */
 
 static Display* route_display(void) {
@@ -46,6 +51,19 @@ int shim_linux_page_key_to_shell(int handle, const cef_key_event_t* event) {
   host = browser != NULL ? browser->get_host(browser) : NULL;
   if (host == NULL) return 0;
   host->send_key_event(host, event);
+  /* Chromium drops the character and the key-up that follow a key-down taken
+   * from a page, so the shell would see a key that types nothing. Both are
+   * sent here, in the order Chromium itself produces them, with the key code
+   * as it came: CEF works the character out from it. */
+  if (event->type == KEYEVENT_RAWKEYDOWN) {
+    cef_key_event_t next = *event;
+    if (event->character != 0) {
+      next.type = KEYEVENT_CHAR;
+      host->send_key_event(host, &next);
+    }
+    next.type = KEYEVENT_KEYUP;
+    host->send_key_event(host, &next);
+  }
   host->base.release(&host->base);
   if (keys_to_shell != handle) {
     keys_to_shell = handle;
