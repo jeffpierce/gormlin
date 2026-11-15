@@ -17,10 +17,10 @@ export function executionLabel(o: HeartbeatOccurrence): string | undefined {
     case 'interrupted': return 'Interrupted';
     case 'stopped': return 'Stopped before dispatch';
     case 'removed': return 'Removed before delivery';
-    case 'delivery_failed': return `Delivery failed${o.execution?.reason ? ` â€” ${o.execution.reason.replace(/_/g, ' ')}` : ''}`;
-    case 'unavailable': return `Execution source unavailable${o.execution?.reason ? ` â€” ${o.execution.reason.replace(/_/g, ' ')}` : ''}`;
-    case 'partial': return `Execution partly observed${o.execution?.reason ? ` â€” ${o.execution.reason.replace(/_/g, ' ')}` : ''}`;
-    case 'observation_failed': return `Execution observation failed${o.execution?.reason ? ` â€” ${o.execution.reason.replace(/_/g, ' ')}` : ''}`;
+    case 'delivery_failed': return `Delivery failed${o.execution?.reason ? ` — ${o.execution.reason.replace(/_/g, ' ')}` : ''}`;
+    case 'unavailable': return `Execution source unavailable${o.execution?.reason ? ` — ${o.execution.reason.replace(/_/g, ' ')}` : ''}`;
+    case 'partial': return `Execution partly observed${o.execution?.reason ? ` — ${o.execution.reason.replace(/_/g, ' ')}` : ''}`;
+    case 'observation_failed': return `Execution observation failed${o.execution?.reason ? ` — ${o.execution.reason.replace(/_/g, ' ')}` : ''}`;
     default: return undefined;
   }
 }

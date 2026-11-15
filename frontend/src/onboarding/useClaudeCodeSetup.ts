@@ -76,7 +76,7 @@ export function useClaudeCodeSetup(client: HostClient): ClaudeCodeSetup {
     try {
       const reply = await client.launchClaudeCodeSignIn({ command_id: crypto.randomUUID() });
       setProgress(reply.state === 'launched'
-        ? { state: stateFor('running'), line: 'Sign-in window opened â€” finish there, then check again' }
+        ? { state: stateFor('running'), line: 'Sign-in window opened — finish there, then check again' }
         : { state: stateFor('failed'), line: 'The sign-in did not launch',
           ...(!reply.cause_type ? {} : { cause: refusalPresentation(reply.cause_type)?.word ?? reply.cause_type }) });
     } catch (reason) {

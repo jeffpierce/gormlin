@@ -39,10 +39,10 @@ const occurrenceLabel = (o: HeartbeatOccurrence): string => {
   switch (o.resolution) {
     case 'completed': return 'Completed';
     case 'operator_released': return 'Released by operator';
-    case 'failed': return cause ? `Failed â€” ${cause}` : 'Failed';
-    case 'cancelled': return cause ? `Cancelled â€” ${cause}` : 'Cancelled';
-    case 'interrupted': return cause ? `Interrupted â€” ${cause}` : 'Interrupted';
-    case 'held': return cause ? `Held â€” ${cause}` : 'Held';
+    case 'failed': return cause ? `Failed — ${cause}` : 'Failed';
+    case 'cancelled': return cause ? `Cancelled — ${cause}` : 'Cancelled';
+    case 'interrupted': return cause ? `Interrupted — ${cause}` : 'Interrupted';
+    case 'held': return cause ? `Held — ${cause}` : 'Held';
     default: return executionLabel(o) ?? (o.state === 'enrolled' ? 'Awaiting execution observation' : o.state === 'pending' ? 'Pending admission' : 'Held');
   }
 };
@@ -255,21 +255,21 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
     {readError && <p role="alert" className="heartbeat__error"><CodedMessage text={readError} /></p>}
     {status && <p role="status">{status}</p>}
     <div className="heartbeat__actions"><button type="button" disabled={busy} onClick={() => { setError(null); void observe(); }}>Refresh heartbeats</button></div>
-    {schedules === null ? <p>{readError ? 'Refresh to try reading saved heartbeats again.' : 'Reading saved heartbeatsâ€¦'}</p> : schedules.length === 0 ? <p>No heartbeats configured for this agent.</p> : schedules.map((s) => { const holdReason = activeHoldReason(s, history[s.schedule_id]?.occurrences); return <article key={s.schedule_id} className="heartbeat__schedule">
+    {schedules === null ? <p>{readError ? 'Refresh to try reading saved heartbeats again.' : 'Reading saved heartbeats…'}</p> : schedules.length === 0 ? <p>No heartbeats configured for this agent.</p> : schedules.map((s) => { const holdReason = activeHoldReason(s, history[s.schedule_id]?.occurrences); return <article key={s.schedule_id} className="heartbeat__schedule">
       <div className="heartbeat__heading"><StatusIndicator state={holdReason ? stateFor('holding') : s.enabled ? stateFor('healthy') : stateFor('unavailable')} showWord={false} /><strong>{!s.enabled ? (s.paused_by === 'pause_all' ? 'Paused by Pause all' : 'Paused') : 'Enabled'}</strong><span>{timingLabel(s)}</span></div>
       <p>{!s.enabled ? 'Saved due time' : 'Next due'}: {when(s.next_due_at)}</p>
       <p className="heartbeat__prompt">{s.prompt.blocks.map((b) => b.text ?? '').join('\n')}</p>
       {holdReason && <p className="heartbeat__error">Held: {holdReason.replace(/_/g, ' ')}</p>}
       <div className="heartbeat__actions">{s.enabled && <button type="button" disabled={busy} onClick={() => pause(s)}>Pause new occurrences</button>}<button type="button" disabled={busy} onClick={() => edit(s)}>Edit heartbeat</button><button type="button" disabled={busy} onClick={() => void readHistory(s)}>Read occurrence history</button><HeartbeatDelete client={client} schedule={s} disabled={busy} onDeleted={() => { setStatus('Heartbeat deleted. Work already queued or accepted for it is unchanged.'); void observe(); }} /></div>
       {history[s.schedule_id] && <div aria-label="Heartbeat occurrences">
-        {history[s.schedule_id].occurrences.length === 0 ? <p>No occurrences recorded.</p> : history[s.schedule_id].occurrences.map((o) => <div key={o.occurrence_id}><p>#{o.due_sequence} Â· {when(o.due_at)} Â· {occurrenceLabel(o)}</p>{canReleaseOccurrence(o) && <><button type="button" disabled={busy} onClick={() => release(s, o)}>Release occurrence {o.due_sequence}</button><small className="heartbeat__help" title="Releases this exact occurrence so the next cadence may proceed.">Releases this run so the next one can proceed.</small></>}</div>)}
+        {history[s.schedule_id].occurrences.length === 0 ? <p>No occurrences recorded.</p> : history[s.schedule_id].occurrences.map((o) => <div key={o.occurrence_id}><p>#{o.due_sequence} · {when(o.due_at)} · {occurrenceLabel(o)}</p>{canReleaseOccurrence(o) && <><button type="button" disabled={busy} onClick={() => release(s, o)}>Release occurrence {o.due_sequence}</button><small className="heartbeat__help" title="Releases this exact occurrence so the next cadence may proceed.">Releases this run so the next one can proceed.</small></>}</div>)}
         {history[s.schedule_id].hasMore && <p>Showing the 20 most recent occurrences; older ones are retained by the host.</p>}
       </div>}
     </article>; })}
     <form onSubmit={(e) => { e.preventDefault(); void create(); }}>
       <h4>{editing ? 'Edit heartbeat' : 'New heartbeat'}</h4>
       {editing && <button type="button" disabled={busy} onClick={() => { setEditing(null); setPrompt(''); setEnabled(false); }}>Cancel edit</button>}
-      <p className="heartbeat__help" title="The scheduled prompt is queued into this agentâ€™s fixed conversation. The next shared inbox turn uses that conversationâ€™s current selection.">Each run is queued into this agentâ€™s own conversation.</p>
+      <p className="heartbeat__help" title="The scheduled prompt is queued into this agent’s fixed conversation. The next shared inbox turn uses that conversation’s current selection.">Each run is queued into this agent’s own conversation.</p>
       <HeartbeatTimingFields kind={timingKind} interval={interval} cron={cronExpr} disabled={busy} onKind={setTimingKind} onInterval={setInterval} onCron={setCronExpr} />
       <label>Instructions<textarea rows={3} maxLength={60000} value={prompt} disabled={busy} onChange={(e) => setPrompt(e.target.value)} placeholder="What should this agent check or work on?" /></label>
       <label className="heartbeat__check"><input type="checkbox" checked={enabled} disabled={busy} onChange={(e) => setEnabled(e.target.checked)} />Enable recurring work when saved</label>

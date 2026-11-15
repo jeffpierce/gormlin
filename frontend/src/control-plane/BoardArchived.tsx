@@ -40,7 +40,7 @@ function ArchivedRow({ job, archived, onOpenConversation, setupJob, setupIsCurre
         {confirming
           ? <><button ref={confirmButton} type="button" className="boardWork__danger" disabled={busy || setupStale} onClick={() => { setConfirming(false); if (job.kind !== 'embedding_setup' || (setupJob && setupIsCurrent(setupJob))) void archived.remove(job.id); }} aria-label={`Confirm delete ${name}`} aria-describedby={confirmDescription}>{job.kind === 'dag' ? 'Delete run' : 'Delete for good'}</button>
             <button type="button" onClick={() => setConfirming(false)}>Keep</button></>
-          : <><button type="button" disabled={busy || setupStale} onClick={() => { if (job.kind !== 'embedding_setup' || (setupJob && setupIsCurrent(setupJob))) void archived.unarchive(job.id); }} aria-label={`Unarchive ${name}`}>{busy ? 'Workingâ€¦' : 'Unarchive'}</button>
+          : <><button type="button" disabled={busy || setupStale} onClick={() => { if (job.kind !== 'embedding_setup' || (setupJob && setupIsCurrent(setupJob))) void archived.unarchive(job.id); }} aria-label={`Unarchive ${name}`}>{busy ? 'Working…' : 'Unarchive'}</button>
             <button ref={deleteButton} type="button" disabled={busy || setupStale} onClick={() => setConfirming(true)} aria-label={`Delete ${name}`}>Delete</button></>}
       </div>
     </div>
@@ -85,7 +85,7 @@ export function BoardArchived({ archived, onOpenConversation, setupJobs = [], se
       </form>
       {archived.reviewError && <p role="alert"><CodedMessage text={archived.reviewError} /></p>}
       {archived.review && <ExactChildReview key={archived.review.id} job={archived.review} onOpenConversation={onOpenConversation} />}
-      {archived.loading && !archived.page && <p className="boardSurface__empty">Reading the archiveâ€¦</p>}
+      {archived.loading && !archived.page && <p className="boardSurface__empty">Reading the archive…</p>}
       {archived.loading && archived.page && <p role="status">Refreshing archived jobs…</p>}
       {archived.error && <p className="boardSurface__error" role="alert"><CodedMessage text={archived.error} /> <button type="button" disabled={archived.loading} onClick={() => void archived.load()}>Refresh archive</button></p>}
       {Object.entries(archived.rowErrors).filter(([id]) => !jobs.some((job) => job.id === id) && !(archived.page?.orphan_sidecars ?? []).some((row) => row.id === id)).map(([id, message]) =>
