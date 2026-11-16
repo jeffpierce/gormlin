@@ -293,6 +293,7 @@ export interface RunArtifactsQuery {
   readonly run_id: string;
   readonly snapshot_id?: string;
   readonly cursor?: string;
+  readonly refresh?: boolean;
 }
 
 export interface RunArtifactsReply {

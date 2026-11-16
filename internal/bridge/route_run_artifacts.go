@@ -28,6 +28,9 @@ func (r *Router) routeRunArtifacts(env Envelope, deps Deps, log *slog.Logger) {
 	var query seam.RunArtifactsQuery
 	var command seam.RunArtifactsOpenCommand
 	var target any = &query
+	// A catalog read is a state query and answers from the catalog already
+	// built unless a source moved (internal/runartifacts/catalog_parts.go), so
+	// it belongs on the diagnostic lane; opening a file is a command.
 	lane := seam.LaneDiagnostic
 	if env.SchemaVersion == seam.RunArtifactsOpenSchema {
 		target = &command
@@ -62,7 +65,14 @@ func (r *Router) routeRunArtifacts(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
-		log.Info("run artifact request replied", "run_id", runID, "action", action, "duration_ms", time.Since(started).Milliseconds())
+		// An Open or diff is an operator action and always leaves a receipt; a
+		// catalog read reports itself (run artifact catalog read), at INFO
+		// only when slow, so a page reading on every push does not fill the log.
+		level := slog.LevelInfo
+		if action == "query" {
+			level = slog.LevelDebug
+		}
+		log.Log(ctx, level, "run artifact request replied", "run_id", runID, "action", action, "refresh", query.Refresh, "duration_ms", time.Since(started).Milliseconds())
 		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})

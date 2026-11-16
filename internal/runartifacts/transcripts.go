@@ -14,15 +14,17 @@ import (
 // CaptureRunTranscripts exports only the parent and qualified accepted
 // invocations attached to the retained run. It runs from the independent
 // evidence refresh loop, so transcript changes become immutable new versions.
+// While a capture runs, readers see the status the last capture settled and
+// every export already recorded; the status changes when this capture settles.
 func (s *Store) CaptureRunTranscripts(ctx context.Context, run seam.OpaqueID) error {
 	if s == nil || s.mem == nil || s.transcripts == nil || s.transcriptTargets == nil || run == "" {
 		return artifactError("transcript_reader_unavailable", "The qualified transcript reader is unavailable.")
 	}
 	s.transcriptCapture.Lock()
 	defer s.transcriptCapture.Unlock()
-	s.setTranscriptIssues(run, []seam.RunArtifactIssue{{Source: "transcripts", Code: "source_read_failed"}})
 	targets, err := s.transcriptTargets.ResolveRunTranscriptTargets(ctx, run)
 	if err != nil {
+		s.setTranscriptIssues(run, []seam.RunArtifactIssue{{Source: "transcripts", Code: "source_read_failed"}})
 		return err
 	}
 	issues := []seam.RunArtifactIssue{}
@@ -100,6 +102,7 @@ func (s *Store) storeTranscriptExport(ctx context.Context, target seam.RunTransc
 	s.mem.addExport(&exportRecord{ID: seam.NewOpaqueID(), Artifact: seam.NewOpaqueID(), Source: seam.NewOpaqueID(), Principal: principal, Run: target.RunID,
 		Kind: "transcript", Resource: target.ConversationID, Attempt: target.AttemptID, Path: path, Digest: ref.Digest, Media: ref.MediaType,
 		Size: ref.Size, Coverage: mustJSON(coverage), Created: time.Now().UTC()})
+	s.evidenceChanged(target.RunID)
 	s.log.InfoContext(ctx, "run transcript evidence exported", "run_id", target.RunID, "conversation_id", target.ConversationID, "digest", ref.Digest, "bytes", ref.Size)
 	return nil
 }

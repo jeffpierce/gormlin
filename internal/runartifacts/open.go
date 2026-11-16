@@ -33,6 +33,7 @@ func (s *Store) OpenRunArtifact(ctx context.Context, endpoint seam.SurfaceEndpoi
 		prepared = failedActionReceipt(prepared, err)
 	}
 	s.mem.finishOpen(endpoint.PrincipalID, prepared.CommandID, prepared)
+	s.openChanged(command.RunID)
 	s.log.InfoContext(ctx, "run artifact action finished", "run_id", command.RunID, "command_id", command.CommandID, "action", command.Action, "state", prepared.State, "error_code", prepared.ErrorCode, "source_id", command.SourceID, "artifact_id", command.ArtifactID, "error_message", prepared.ErrorMessage, "remedy", prepared.ErrorRemedy)
 	return prepared, nil
 }
@@ -73,6 +74,7 @@ func (s *Store) prepareOpen(ctx context.Context, endpoint seam.SurfaceEndpoint, 
 	receipt.State = "launching"
 	s.mem.addOpen(&openRecord{Principal: endpoint.PrincipalID, Run: command.RunID, Snapshot: command.SnapshotID, Artifact: command.ArtifactID,
 		Source: command.SourceID, CommandID: command.CommandID, ConfigRevision: config.Revision, State: "launching", Receipt: receipt, Created: time.Now().UTC()})
+	s.openChanged(command.RunID)
 	return receipt, ref, action, nil
 }
 

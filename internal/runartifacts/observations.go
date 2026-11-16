@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -16,28 +18,55 @@ type pathObservation struct {
 }
 
 // observeRunPaths reads only paths already named by retained run publications
-// or review manifests. It never enumerates a checkout.
-func (s *Store) observeRunPaths(ctx context.Context, run seam.OpaqueID, owner string, catalog *catalogSnapshot) map[string]pathObservation {
+// or review manifests. It never enumerates a checkout: Git is asked about the
+// named paths of each repository in one status call, and each named file that
+// can be read is hashed.
+func (s *Store) observeRunPaths(ctx context.Context, run seam.OpaqueID, published []publishedVersion, publishedErr error, review *runReview, catalog *catalogSnapshot, trace *catalogTrace) map[string]pathObservation {
 	paths := map[string]pathIdentity{}
 	s.readSource(run, "publications", catalog, func() error {
-		published, err := s.publishedPaths(ctx, run)
-		for _, v := range published {
-			paths[canonicalLocationID(v.Repository, "workspace", v.Path)+"\x00"+v.Path] = pathIdentity{v.Repository, v.Path}
+		for _, item := range published {
+			if v := item.Version; v.Intent == "workspace" {
+				paths[canonicalLocationID(v.Repository, "workspace", v.Path)+"\x00"+v.Path] = pathIdentity{v.Repository, v.Path}
+			}
 		}
-		return err
+		return publishedErr
 	})
 	s.readSource(run, "review", catalog, func() error {
-		proposals, err := s.sources.ReviewProposals(ctx, owner, run)
-		for _, proposal := range proposals {
+		for _, proposal := range review.proposals {
 			addProposalPaths(paths, proposal.SnapshotJSON)
 		}
-		return err
+		return review.err
 	})
+	byRepository := map[string][]string{}
+	for _, item := range paths {
+		byRepository[item.repository] = append(byRepository[item.repository], item.path)
+	}
+	repositories := make([]string, 0, len(byRepository))
+	for repository := range byRepository {
+		repositories = append(repositories, repository)
+	}
+	sort.Strings(repositories)
+	changed := make(map[string]map[string]bool, len(repositories))
+	failed := make(map[string]error)
+	started := time.Now()
+	for _, repository := range repositories {
+		list := byRepository[repository]
+		sort.Strings(list)
+		found, runs, err := gitStatusChanges(ctx, repository, list)
+		trace.gitRuns += runs
+		s.stats.gitRuns.Add(int64(runs))
+		if err != nil {
+			failed[repository] = err
+			continue
+		}
+		changed[repository] = found
+	}
+	trace.stage("git_status", started)
+	started = time.Now()
 	out := make(map[string]pathObservation, len(paths))
 	for key, item := range paths {
-		changed, observeErr := explicitGitChange(ctx, item.repository, item.path)
-		observation := pathObservation{Known: observeErr == nil, Changed: changed}
-		if observeErr == nil {
+		observation := pathObservation{Known: failed[item.repository] == nil, Changed: changed[item.repository][pathKey(item.path)]}
+		if observation.Known {
 			absolute := filepath.Join(item.repository, filepath.FromSlash(item.path))
 			data, _, readErr := readFile(ctx, absolute)
 			if readErr == nil {
@@ -51,6 +80,8 @@ func (s *Store) observeRunPaths(ctx context.Context, run seam.OpaqueID, owner st
 		}
 		out[key] = observation
 	}
+	trace.stage("file_digest", started)
+	trace.paths, trace.repositories = len(paths), len(repositories)
 	return out
 }
 

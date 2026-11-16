@@ -106,9 +106,9 @@ func (f catalogProposalFile) normalized() seam.ReviewFile {
 	return out
 }
 
-func (s *Store) addCatalogProposalFile(ctx context.Context, proposal seam.OpaqueID, state string, revision int64, standingAgentID seam.OpaqueID, agentName, repository, snapshotDigest, reviewDigest string, fallback *seam.RunArtifactSourceRef, file seam.ReviewFile, diffEligible, revertable bool, observations map[string]pathObservation, out *catalogSnapshot) {
+func (s *Store) addCatalogProposalFile(ctx context.Context, review *runReview, proposal seam.OpaqueID, state string, revision int64, standingAgentID seam.OpaqueID, agentName, repository, snapshotDigest, reviewDigest string, fallback *seam.RunArtifactSourceRef, file seam.ReviewFile, diffEligible, revertable bool, observations map[string]pathObservation, out *catalogSnapshot) {
 	location := canonicalLocationID(repository, "workspace", file.Path)
-	group, fileState, commit, landingRef := proposalFileState(ctx, s.sources, proposal, state, repository, location, snapshotDigest, reviewDigest, file.Path, reviewFileChanged(file), observations, out)
+	group, fileState, commit, landingRef := proposalFileState(ctx, review, proposal, state, repository, location, snapshotDigest, reviewDigest, file.Path, reviewFileChanged(file), observations, out)
 	if group == "" {
 		return
 	}
@@ -117,7 +117,7 @@ func (s *Store) addCatalogProposalFile(ctx context.Context, proposal seam.Opaque
 	if landingRef != nil {
 		refs = append(refs, *landingRef)
 	}
-	refs = append(refs, proposalInverseRefs(ctx, s.sources, proposal, repository, location, snapshotDigest, revision)...)
+	refs = append(refs, proposalInverseRefs(ctx, review, proposal, repository, location, snapshotDigest, revision)...)
 	item := seam.RunArtifactFile{ArtifactID: logicalArtifactID(location, file.Path), Group: group, Kind: fileKind(file.Path), LocationID: location, Repository: repository, Path: file.Path, State: seam.RunArtifactState(fileState), ShortCommit: shortCommit(commit), Sources: refs}
 	if standingAgentID != "" && len(attributionRefs) > 0 {
 		item.AgentAttributions = []seam.RunArtifactAgentAttribution{{StandingAgentID: standingAgentID, DisplayName: agentName, Sources: append([]seam.RunArtifactSourceRef{}, attributionRefs...)}}

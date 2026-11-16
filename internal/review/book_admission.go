@@ -11,7 +11,7 @@ import (
 // Admissions touch one run, matching the atomic sidecar write boundary.
 func (b *book) admit(fn func() error) error {
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	defer b.unlock()
 	if err := b.sync(); err != nil {
 		return err
 	}

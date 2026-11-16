@@ -24,6 +24,12 @@ type RunArtifactsQuery struct {
 	RunID      OpaqueID `json:"run_id"`
 	SnapshotID OpaqueID `json:"snapshot_id,omitempty"`
 	Cursor     string   `json:"cursor,omitempty"`
+	// Refresh asks for the working tree to be observed again. The working tree
+	// publishes no change of its own, so the page sets it when the person can
+	// have changed files outside Gormlin: when the view opens, on window focus,
+	// and on Refresh. Without it, an unchanged run answers from the catalog
+	// already built. It applies only to a query without SnapshotID.
+	Refresh bool `json:"refresh,omitempty"`
 }
 
 type RunArtifactSourceRef struct {

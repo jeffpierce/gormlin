@@ -4,6 +4,8 @@ import type { ReviewOpenTarget } from '../bridge/reviewProposal';
 import type { RunArtifactsOpenCommand, RunArtifactsOpenReceipt } from '../bridge/generated/review.gen';
 import type { ReviewActionReceipt, ReviewCommand, RunReviewCaptureCommand, RunReviewCaptureReply } from '../bridge/generated/review.gen';
 import { ARTIFACT_READ_SUPERSEDED, readRunArtifactsSnapshot, type RunArtifactsSnapshot } from './readRunArtifactsSnapshot';
+import { ARTIFACT_TOPICS, focusReadDue, observesWorkingTree, PUSHED_READ_GAP_MS, type ArtifactReadReason } from './runArtifactsReadPolicy';
+import { subscribePushedRead } from '../bridge/stateTopic';
 import { projectRunArtifacts, runReviewSet } from './runArtifactPresentation';
 import { controlPlaneError } from './useControlPlane';
 import { adminErrorText } from '../admin/adminErrorText';
@@ -21,19 +23,28 @@ const commandTarget = (record: ArtifactCommandRecord): string => record.kind ===
   : record.kind === 'revert' ? `revert:${record.command.proposal_id}`
     : `open:${record.command.artifact_id}:${record.command.action}`;
 
+/**
+ * A run's artifact catalog and its commands. `active` is a surface that may run artifact commands (Jobs and
+ * Board); `showing` is a surface with the catalog on screen (Jobs). Only a showing surface reads on its own:
+ * once when it opens, once per pushed change marker, and on window focus. Board reads when Refresh is pressed.
+ */
 export function useDAGJobsArtifacts(client: HostClient, options: {
-  readonly runId: string; readonly enabled: boolean; readonly active: boolean;
+  readonly runId: string; readonly enabled: boolean; readonly active: boolean; readonly showing?: boolean;
   readonly onReviewProposal?: (id: string, target?: ReviewOpenTarget) => void;
 }) {
   const { runId, enabled, active, onReviewProposal } = options;
+  const showing = active && options.showing !== false;
   const qualified = enabled && Boolean(runId);
   const scope = JSON.stringify([qualified, runId]);
-  const live = useRef({ scope, active, onReviewProposal, epoch: 0 });
-  live.current = { scope, active, onReviewProposal, epoch: live.current.epoch + (live.current.scope !== scope || live.current.active !== active ? 1 : 0) };
+  const live = useRef({ scope, active, showing, onReviewProposal, epoch: 0 });
+  live.current = { scope, active, showing, onReviewProposal, epoch: live.current.epoch + (live.current.scope !== scope || live.current.active !== active ? 1 : 0) };
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [stored, setStored] = useState<Observation>(() => empty(''));
   const [refreshId, setRefreshId] = useState(0);
+  const nextReason = useRef<ArtifactReadReason>('opened');
+  const handledRefresh = useRef(0);
+  const lastTreeRead = useRef(0);
   const queryFlight = useRef<Promise<void> | null>(null);
   const commandFlights = useRef(new Map<string, object>());
   const observation = stored.scope === scope ? stored : empty(scope);
@@ -41,39 +52,61 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
     if (!mounted.current || live.current.scope !== captured) return;
     setStored((previous) => change(previous.scope === captured ? previous : empty(captured)));
   }, []);
-  const refresh = useCallback(() => setRefreshId((value) => value + 1), []);
+  const reread = useCallback((reason: ArtifactReadReason) => { nextReason.current = reason; setRefreshId((value) => value + 1); }, []);
+  const refresh = useCallback(() => reread('refresh'), [reread]);
+
+  /** One serialized read of the whole catalog; reads that observe the working tree say so to the host. */
+  const readCatalog = useCallback(async (reason: ArtifactReadReason, current: () => boolean) => {
+    while (queryFlight.current) await queryFlight.current;
+    if (!current()) return;
+    const tree = observesWorkingTree(reason);
+    if (tree) lastTreeRead.current = Date.now();
+    void client.uiEvent({ level: 'debug', event: 'jobs.artifacts.read', surface: 'jobs', fields: { run_id: runId, reason, working_tree: tree } }).catch(() => undefined);
+    patch(scope, (previous) => ({ ...previous, loading: true }));
+    const request = readRunArtifactsSnapshot(client, runId, current, tree);
+    const flight = request.then(() => undefined, () => undefined);
+    queryFlight.current = flight;
+    try {
+      const snapshot = await request;
+      if (current()) patch(scope, (previous) => ({ ...previous, snapshot, error: '' }));
+    } catch (cause) {
+      // Retain a prior snapshot but make every read failure visible, including
+      // typed bridge failures which are plain objects rather than Errors.
+      if (cause !== ARTIFACT_READ_SUPERSEDED && current()) patch(scope, (previous) => ({ ...previous, error: adminErrorText(cause, 'The artifact observation is unavailable. Refresh to try again.') }));
+    } finally {
+      if (queryFlight.current === flight) queryFlight.current = null;
+      if (current()) patch(scope, (previous) => ({ ...previous, loading: false }));
+    }
+  }, [client, patch, runId, scope]);
 
   useEffect(() => {
-    if (!qualified || !active) return;
-    // DECLARED EXCEPTION (same reason as Review): the run artifacts view includes review proposals and their git diffs,
-    // which no host owner reports changes to, so it is still read on a timer while the run is shown.
-    let alive = true; let timer: ReturnType<typeof setTimeout> | undefined;
-    const current = () => alive && live.current.scope === scope && live.current.active;
-    const read = async () => {
-      while (queryFlight.current) await queryFlight.current;
-      if (!current()) return;
-      patch(scope, (previous) => ({ ...previous, loading: true }));
-      const request = readRunArtifactsSnapshot(client, runId, current);
-      const flight = request.then(() => undefined, () => undefined);
-      queryFlight.current = flight;
-      try {
-        const snapshot = await request;
-        if (current()) patch(scope, (previous) => ({ ...previous, snapshot, error: '' }));
-      } catch (cause) {
-        // Retain a prior snapshot but make every read failure visible, including
-        // typed bridge failures which are plain objects rather than Errors.
-        if (cause !== ARTIFACT_READ_SUPERSEDED && current()) patch(scope, (previous) => ({ ...previous, error: adminErrorText(cause, 'The artifact observation is unavailable. Refresh to try again.') }));
-      } finally {
-        if (queryFlight.current === flight) queryFlight.current = null;
-        if (current()) {
-          patch(scope, (previous) => ({ ...previous, loading: false }));
-          timer = setTimeout(() => void read(), 2000);
-        }
-      }
+    if (!qualified || !showing) return;
+    // The host pushes a change marker when anything the catalog shows moves (ARTIFACT_TOPICS); the working
+    // tree publishes none, so opening, Refresh, a command and a window focus ask the host to observe it.
+    let alive = true; let first = true;
+    handledRefresh.current = refreshId;
+    const opening = nextReason.current; nextReason.current = 'opened';
+    const current = () => alive && live.current.scope === scope && live.current.showing;
+    const stop = subscribePushedRead(client, ARTIFACT_TOPICS, async () => {
+      const reason: ArtifactReadReason = first ? opening : 'pushed'; first = false;
+      await readCatalog(reason, current);
+    }, { minGapMs: PUSHED_READ_GAP_MS });
+    const onFocus = () => {
+      if (document.visibilityState !== 'hidden' && focusReadDue(live.current.showing, lastTreeRead.current, Date.now())) void readCatalog('focus', current);
     };
-    void read();
-    return () => { alive = false; if (timer !== undefined) clearTimeout(timer); };
-  }, [active, client, patch, qualified, refreshId, runId, scope]);
+    window.addEventListener('focus', onFocus); document.addEventListener('visibilitychange', onFocus);
+    return () => { alive = false; stop(); window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); };
+  }, [client, qualified, readCatalog, refreshId, scope, showing]);
+
+  useEffect(() => {
+    // A surface that does not show the catalog reads it only when asked (Board's Refresh, a retried command).
+    if (!qualified || !active || showing || refreshId === handledRefresh.current) return;
+    handledRefresh.current = refreshId;
+    const reason = nextReason.current; nextReason.current = 'opened';
+    let alive = true;
+    void readCatalog(reason, () => alive && live.current.scope === scope && live.current.active);
+    return () => { alive = false; };
+  }, [active, qualified, readCatalog, refreshId, scope, showing]);
 
   const snapshot = observation.snapshot;
   const presentation = useMemo(() => snapshot ? projectRunArtifacts(snapshot) : undefined, [snapshot]);
@@ -108,7 +141,7 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
         saveCommand({ ...record, pending: false, error: '', receipt });
         if (mounted.current && live.current.scope === scope && live.current.epoch === epoch && live.current.active) live.current.onReviewProposal?.(receipt.proposal.proposal_id, { digest: receipt.proposal.digest, revision: receipt.proposal.revision });
       }
-      if (mounted.current && live.current.scope === scope) refresh();
+      if (mounted.current && live.current.scope === scope) reread('command');
     } catch (cause) { saveCommand({ ...record, pending: false, error: controlPlaneError(cause) }); }
     finally { if (commandFlights.current.get(record.command.command_id) === token) commandFlights.current.delete(record.command.command_id); }
   };

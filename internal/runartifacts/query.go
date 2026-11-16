@@ -2,7 +2,6 @@ package runartifacts
 
 import (
 	"context"
-	"sort"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -26,6 +25,8 @@ type catalogSnapshot struct {
 	SourceSetDigest  string                         `json:"source_set_digest,omitempty"`
 }
 
+// QueryRunArtifacts answers the first page of the run's current catalog
+// (catalog_cache.go), or a later page of the exact snapshot named.
 func (s *Store) QueryRunArtifacts(ctx context.Context, endpoint seam.SurfaceEndpoint, request seam.RunArtifactsQuery) (seam.RunArtifactsReply, error) {
 	if s == nil || s.mem == nil || request.RunID == "" {
 		return seam.RunArtifactsReply{}, artifactError("query_shape", "A run artifact query requires an exact run.")
@@ -33,7 +34,7 @@ func (s *Store) QueryRunArtifacts(ctx context.Context, endpoint seam.SurfaceEndp
 	var snapshot catalogSnapshot
 	if request.SnapshotID == "" {
 		var err error
-		snapshot, err = s.createSnapshot(ctx, endpoint, request.RunID)
+		snapshot, err = s.currentSnapshot(ctx, request.RunID, request.Refresh)
 		if err != nil {
 			return seam.RunArtifactsReply{}, err
 		}
@@ -58,57 +59,6 @@ func (s *Store) QueryRunArtifacts(ctx context.Context, endpoint seam.SurfaceEndp
 		reply.NextCursor = encodeCursor(end)
 	}
 	return reply, nil
-}
-
-func (s *Store) createSnapshot(ctx context.Context, endpoint seam.SurfaceEndpoint, runID seam.OpaqueID) (catalogSnapshot, error) {
-	var out catalogSnapshot
-	agentNames := s.readRunAgentNames(ctx, endpoint, runID)
-	run, err := s.sources.ReadRun(ctx, runID)
-	if err != nil {
-		return out, err
-	}
-	principal, revision := run.Principal, run.Revision
-	out = catalogSnapshot{RunID: runID, SnapshotID: seam.NewOpaqueID(), Revision: revision, ObservedAt: time.Now().UTC(), Files: []seam.RunArtifactFile{}, Resources: []seam.RunArtifactResource{}, OpenReceipts: []seam.RunArtifactsOpenReceipt{}, Issues: []seam.RunArtifactIssue{}}
-	observations := s.observeRunPaths(ctx, runID, principal, &out)
-	out.Issues = append(out.Issues, s.transcriptIssues(runID)...)
-	s.readSource(runID, "publications", &out, func() error { return s.readPublishedFiles(ctx, runID, principal, observations, &out) })
-	s.readSource(runID, "review", &out, func() error {
-		return s.readReviewProposals(ctx, runID, principal, observations, agentNames, &out)
-	})
-	s.readSource(runID, "dag_logs", &out, func() error { return s.readLogExports(ctx, runID, principal, &out) })
-	s.readSource(runID, "job_output", &out, func() error { return s.readJobOutputs(ctx, runID, principal, &out) })
-	s.readSource(runID, "transcripts", &out, func() error { return s.readTranscriptExports(ctx, runID, principal, &out) })
-	s.readSource(runID, "open_actions", &out, func() error { return s.readOpenReceipts(ctx, runID, principal, &out) })
-	sort.Slice(out.Files, func(i, j int) bool {
-		if out.Files[i].Group != out.Files[j].Group {
-			return out.Files[i].Group < out.Files[j].Group
-		}
-		if out.Files[i].LocationID != out.Files[j].LocationID {
-			return out.Files[i].LocationID < out.Files[j].LocationID
-		}
-		return out.Files[i].Path < out.Files[j].Path
-	})
-	out.FileCount = intPtr(len(out.Files))
-	out.UncommittedCount = intPtr(countGroup(out.Files, seam.RunArtifactUncommitted))
-	out.ResourceCount = intPtr(len(out.Resources))
-	if fileMembershipIncomplete(out.Issues, "publications", "review", "dag_logs", "job_output", "transcripts") {
-		out.FileCount = nil
-	}
-	if uncommittedMembershipIncomplete(out.Issues) {
-		out.UncommittedCount = nil
-	}
-	if resourceReadIncomplete(out.Issues, "job_output", "transcripts") {
-		out.ResourceCount = nil
-	}
-	if out.UncommittedCount != nil && *out.UncommittedCount > 0 {
-		out.SourceSetID = seam.NewOpaqueID()
-		out.SourceSetDigest = sourceSetDigest(out.Files)
-	}
-	s.mem.putSnapshot(seam.OpaqueID(principal), out)
-	s.log.InfoContext(ctx, "run artifact catalog snapshot built", "run_id", runID, "snapshot_id", out.SnapshotID,
-		"catalog_revision", revision, "files", len(out.Files), "resources", len(out.Resources), "issues", len(out.Issues), "issue_kinds", issueSummary(out.Issues),
-		"file_count_shown", out.FileCount != nil, "uncommitted_count_shown", out.UncommittedCount != nil)
-	return out, nil
 }
 
 func (s *Store) readSnapshot(ctx context.Context, endpoint seam.SurfaceEndpoint, runID, snapshotID seam.OpaqueID) (catalogSnapshot, error) {

@@ -75,6 +75,10 @@ func (c *normalComposition) stateSources(ctx context.Context) error {
 	// Owners of pushed topics (internal/bridge/state_push.go): each reports its own changes once the router publishes.
 	c.normal.deps.StateSources = append(c.normal.deps.StateSources, c.questions, c.toastDelivery.store, d.homes.Jobs, c.d.usage)
 	c.normal.deps.StateSources = append(c.normal.deps.StateSources, d.diagnostics, configStateSource{authority: d.configAuthority})
+	if c.normal.runArtifacts != nil {
+		// A run's evidence exports and transcript status change in this process only.
+		c.normal.deps.StateSources = append(c.normal.deps.StateSources, c.normal.runArtifacts)
+	}
 	if c.normal.browser.webmcp != nil {
 		c.normal.deps.StateSources = append(c.normal.deps.StateSources, c.normal.browser.webmcp)
 	}

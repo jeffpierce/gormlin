@@ -6,8 +6,11 @@ export interface RunArtifactsSnapshot extends Omit<RunArtifactsReply, 'has_more'
 const metadata = (page: RunArtifactsReply) => JSON.stringify([page.run_id, page.snapshot_id, page.catalog_revision, page.observed_at,
   page.file_count ?? null, page.uncommitted_count ?? null, page.resource_count ?? null, page.source_set_id ?? null, page.source_set_digest ?? null, page.resources, page.issues, page.open_receipts]);
 
-/** Complete one immutable catalog snapshot; rows never establish the header totals. */
-export async function readRunArtifactsSnapshot(client: Pick<RunArtifactsClient, 'queryRunArtifacts'>, runId: string, current: () => boolean): Promise<RunArtifactsSnapshot> {
+/**
+ * Complete one immutable catalog snapshot; rows never establish the header totals. `refresh` asks the host to
+ * observe the working tree again for the first page; later pages read the same snapshot.
+ */
+export async function readRunArtifactsSnapshot(client: Pick<RunArtifactsClient, 'queryRunArtifacts'>, runId: string, current: () => boolean, refresh = false): Promise<RunArtifactsSnapshot> {
   let first: RunArtifactsReply | undefined;
   let cursor: string | undefined;
   let pages = 0;
@@ -15,7 +18,7 @@ export async function readRunArtifactsSnapshot(client: Pick<RunArtifactsClient, 
   const fileKeys = new Set<string>();
   do {
     if (!current()) throw ARTIFACT_READ_SUPERSEDED;
-    const page = await client.queryRunArtifacts({ run_id: runId, ...(first ? { snapshot_id: first.snapshot_id } : {}), ...(cursor ? { cursor } : {}) });
+    const page = await client.queryRunArtifacts({ run_id: runId, ...(first ? { snapshot_id: first.snapshot_id } : refresh ? { refresh: true } : {}), ...(cursor ? { cursor } : {}) });
     if (!current()) throw ARTIFACT_READ_SUPERSEDED;
     if (page.run_id !== runId || (first && metadata(page) !== metadata(first))) throw new Error('Artifact pages did not belong to the same catalog snapshot.');
     first ??= page;

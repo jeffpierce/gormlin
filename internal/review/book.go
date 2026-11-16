@@ -70,6 +70,11 @@ type book struct {
 	actions   []*actionRow
 	captures  []*captureRow
 	dirty     map[string]struct{}
+	// changes counts runs written, attempted, loaded or let go (ReviewChanges);
+	// written counts review files written under the current lock, published
+	// as a DAG job's sidecar change once the lock is released.
+	changes uint64
+	written int
 }
 
 func newBook(jobs *jobfiles.Store, log *slog.Logger) *book {
@@ -81,7 +86,7 @@ func newBook(jobs *jobfiles.Store, log *slog.Logger) *book {
 // returned to the caller.
 func (b *book) with(fn func() error) error {
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	defer b.unlock()
 	if err := b.sync(); err != nil {
 		return err
 	}
@@ -161,6 +166,7 @@ func (b *book) loadRun(run string) error {
 	}
 
 	b.runs[run] = struct{}{}
+	b.changes++
 	return nil
 }
 
@@ -171,12 +177,15 @@ func (b *book) evict(run string) {
 	b.captures = slices.DeleteFunc(b.captures, func(c *captureRow) bool { return c.RunID == run })
 	delete(b.runs, run)
 	delete(b.dirty, run)
+	b.changes++
 	b.log.Debug("review run left the active folder", "module", "review", "run_id", run)
 }
 
 func (b *book) flush() error {
 	var first error
 	for run := range b.dirty {
+		// The run's rows in memory changed whether or not the write below lands.
+		b.changes++
 		file := runFile{Proposals: []*proposalRow{}, Actions: []*actionRow{}}
 		for _, p := range b.proposals {
 			if string(p.Proposal.RunID) == run {
@@ -202,6 +211,7 @@ func (b *book) flush() error {
 		}
 		delete(b.dirty, run)
 		b.runs[run] = struct{}{}
+		b.written++
 		b.log.Debug("review run sidecar written", "module", "review", "run_id", run, "proposals", len(file.Proposals), "actions", len(file.Actions))
 	}
 	return first

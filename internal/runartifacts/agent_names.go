@@ -11,19 +11,20 @@ import (
 
 const agentNameBatch = 33
 
-func (s *Store) readRunAgentNames(ctx context.Context, endpoint seam.SurfaceEndpoint, run seam.OpaqueID) map[seam.OpaqueID]string {
+// readRunAgentNames reads the display names of the agents whose changesets the
+// run's review holds.
+func (s *Store) readRunAgentNames(ctx context.Context, run seam.OpaqueID, review *runReview) map[seam.OpaqueID]string {
 	out := map[seam.OpaqueID]string{}
-	if s == nil || s.sources == nil {
+	if s == nil || review == nil {
 		return out
 	}
-	proposals, err := s.sources.ReviewProposals(ctx, string(endpoint.PrincipalID), run)
-	if err != nil {
-		s.logAgentNameIssue(ctx, run, "proposal_ids_unavailable", 0, fmt.Sprintf("%T", err))
+	if review.err != nil {
+		s.logAgentNameIssue(ctx, run, "proposal_ids_unavailable", 0, fmt.Sprintf("%T", review.err))
 		return out
 	}
 	seen := map[string]bool{}
 	ids := make([]seam.OpaqueID, 0)
-	for _, proposal := range proposals {
+	for _, proposal := range review.proposals {
 		var snapshot struct {
 			StandingAgentID string `json:"standing_agent_id"`
 		}

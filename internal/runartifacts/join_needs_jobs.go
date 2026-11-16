@@ -86,6 +86,24 @@ func (o OwnedRunSources) ReviewProposal(ctx context.Context, proposal seam.Opaqu
 	return ProposalRow{ID: r.ID, SnapshotJSON: r.SnapshotJSON, State: r.State, Revision: r.Revision, CreatedAt: r.CreatedAt}, nil
 }
 
+// RunReview reads the run's changesets (manifests, no file bytes) and actions
+// in one review book read.
+func (o OwnedRunSources) RunReview(ctx context.Context, principal string, run seam.OpaqueID) (RunReviewRows, error) {
+	rows, err := o.Reviews.RunReview(ctx, principal, run)
+	out := RunReviewRows{Proposals: make([]ProposalRow, 0, len(rows.Proposals)), Actions: make([]RunReviewAction, 0, len(rows.Actions)), Changes: rows.Changes}
+	for _, r := range rows.Proposals {
+		out.Proposals = append(out.Proposals, ProposalRow{ID: r.ID, SnapshotJSON: r.SnapshotJSON, State: r.State, Revision: r.Revision, CreatedAt: r.CreatedAt})
+	}
+	for _, a := range rows.Actions {
+		out.Actions = append(out.Actions, RunReviewAction{ProposalID: a.ProposalID, ReviewActionRow: ReviewActionRow{TaskID: a.TaskID, Action: a.Action,
+			State: a.State, ReceiptJSON: a.ReceiptJSON, CreatedAt: a.CreatedAt}})
+	}
+	return out, err
+}
+
+// ReviewChanges is the review book's change count (review.Store.ReviewChanges).
+func (o OwnedRunSources) ReviewChanges() uint64 { return o.Reviews.ReviewChanges() }
+
 func (o OwnedRunSources) LatestReviewAction(ctx context.Context, proposal seam.OpaqueID, actions ...string) (ReviewActionRow, bool, error) {
 	r, found, err := o.Reviews.LatestRunAction(ctx, proposal, actions...)
 	if err != nil || !found {

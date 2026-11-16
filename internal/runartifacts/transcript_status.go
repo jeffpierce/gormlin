@@ -1,15 +1,26 @@
 package runartifacts
 
-import "github.com/jeffpierce/gormlin/internal/seam"
+import (
+	"reflect"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
 
 // Rebuildable evidence status is process-local, like the exports themselves.
+// A run's status changes only when a capture settles with a different result,
+// so a capture that finds what the last one found changes nothing a reader sees.
 func (s *Store) setTranscriptIssues(run seam.OpaqueID, issues []seam.RunArtifactIssue) {
 	s.transcriptStatusMu.Lock()
-	defer s.transcriptStatusMu.Unlock()
 	if s.transcriptStatus == nil {
 		s.transcriptStatus = make(map[seam.OpaqueID][]seam.RunArtifactIssue)
 	}
-	s.transcriptStatus[run] = append([]seam.RunArtifactIssue{}, issues...)
+	prior, observed := s.transcriptStatus[run]
+	next := append([]seam.RunArtifactIssue{}, issues...)
+	s.transcriptStatus[run] = next
+	s.transcriptStatusMu.Unlock()
+	if !observed || !reflect.DeepEqual(prior, next) {
+		s.evidenceChanged(run)
+	}
 }
 
 func (s *Store) transcriptIssues(run seam.OpaqueID) []seam.RunArtifactIssue {

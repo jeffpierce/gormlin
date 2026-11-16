@@ -7,8 +7,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func proposalInverseRefs(ctx context.Context, sources RunSources, proposal seam.OpaqueID, repository, location, snapshotDigest string, revision int64) []seam.RunArtifactSourceRef {
-	row, found, err := sources.LatestReviewAction(ctx, proposal, "revert", "reconcile_revert", "repair_revert")
+func proposalInverseRefs(ctx context.Context, review *runReview, proposal seam.OpaqueID, repository, location, snapshotDigest string, revision int64) []seam.RunArtifactSourceRef {
+	row, found, err := review.latest(ctx, proposal, "revert", "reconcile_revert", "repair_revert")
 	if err != nil || !found {
 		return nil
 	}

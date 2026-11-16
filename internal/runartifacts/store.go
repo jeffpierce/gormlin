@@ -41,6 +41,14 @@ type Store struct {
 	jobs               CommandJobs
 	log                *slog.Logger
 	noted              diag.Transition // repeat_log.go: one episode per degraded-evidence key
+	genMu              sync.Mutex      // evidence_generation.go
+	gens               map[seam.OpaqueID]uint64
+	sinkMu             sync.Mutex
+	sink               seam.StateChangeSink
+	pushPending        bool         // a coalesced evidence push is scheduled
+	stamps             jobStamps    // catalog_parts.go: the jobs home's in-process change stamps
+	cache              catalogCache // catalog_cache.go
+	stats              catalogStats // catalog_trace.go
 }
 
 // CommandJobs reads the command jobs of a run: their job files and the output
@@ -120,6 +128,9 @@ func NewStore(db *homes.Homes, objectStore objects.Store,
 	if db != nil {
 		jobStore := jobs.NewStore(db, log)
 		s.jobs = commandJobs{Store: jobStore, out: joboutput.NewStore(db, objectStore, jobStore, log)}
+		if db.Jobs != nil {
+			s.stamps = db.Jobs
+		}
 	}
 	return s
 }

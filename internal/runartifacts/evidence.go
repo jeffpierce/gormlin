@@ -71,6 +71,7 @@ func (s *Store) CaptureRunArtifactEvidence(ctx context.Context, request seam.Run
 	s.mem.addExport(&exportRecord{ID: publication, Artifact: artifactID, Source: sourceID, Principal: seam.OpaqueID(principal), Run: request.RunID,
 		Kind: "job_output", Resource: request.ResourceID, Attempt: request.AttemptID, Path: path, Digest: ref.Digest, Media: ref.MediaType, Size: ref.Size,
 		Coverage: mustJSON(coverage), ExitObserved: true, ExitCode: exitCode(record.Exit), Created: time.Now().UTC()})
+	s.evidenceChanged(request.RunID)
 	s.log.InfoContext(ctx, "run output evidence exported", "run_id", request.RunID, "resource_id", request.ResourceID, "attempt_id", request.AttemptID, "digest", ref.Digest, "bytes", ref.Size)
 	return seam.RunArtifactEvidenceReceipt{RunID: request.RunID, PublicationID: publication, ArtifactID: artifactID, SourceID: sourceID, Path: path, Digest: ref.Digest, Size: ref.Size, ExitObserved: true, ExitCode: exitCode(record.Exit)}, nil
 }

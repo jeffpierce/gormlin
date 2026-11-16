@@ -13,10 +13,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Store) readPublishedFiles(ctx context.Context, run seam.OpaqueID, principal string, observations map[string]pathObservation, out *catalogSnapshot) error {
-	published, err := s.publishedVersions(ctx, run)
-	if err != nil {
-		return err
+func (s *Store) readPublishedFiles(published []publishedVersion, readErr error, observations map[string]pathObservation, out *catalogSnapshot) error {
+	if readErr != nil {
+		return readErr
 	}
 	for _, item := range published {
 		v := item.Version
@@ -57,12 +56,11 @@ func (s *Store) readPublishedFiles(ctx context.Context, run seam.OpaqueID, princ
 	return nil
 }
 
-func (s *Store) readReviewProposals(ctx context.Context, run seam.OpaqueID, principal string, observations map[string]pathObservation, agentNames map[seam.OpaqueID]string, out *catalogSnapshot) error {
-	rows, err := s.sources.ReviewProposals(ctx, principal, run)
-	if err != nil {
-		return err
+func (s *Store) readReviewProposals(ctx context.Context, run seam.OpaqueID, review *runReview, observations map[string]pathObservation, agentNames map[seam.OpaqueID]string, out *catalogSnapshot) error {
+	if review.err != nil {
+		return review.err
 	}
-	for _, row := range rows {
+	for _, row := range review.proposals {
 		id, raw, state, revision, created := string(row.ID), row.SnapshotJSON, row.State, row.Revision, row.CreatedAt.UTC().Format(time.RFC3339Nano)
 		var proposal catalogProposal
 		if json.Unmarshal([]byte(raw), &proposal) != nil {
@@ -77,7 +75,7 @@ func (s *Store) readReviewProposals(ctx context.Context, run seam.OpaqueID, prin
 		revertable, reason := proposal.revertable(state)
 		s.logRevertOffer(ctx, run, seam.OpaqueID(id), state, revertable, reason)
 		for _, rawFile := range proposal.Snapshot.Files {
-			s.addCatalogProposalFile(ctx, seam.OpaqueID(id), state, revision, seam.OpaqueID(proposal.StandingAgentID), name, proposal.Snapshot.Repository, proposal.Snapshot.Digest, proposal.Snapshot.Digest, legacyFallback, rawFile.normalized(), state == "proposed", revertable && proposal.RunSet == nil, observations, out)
+			s.addCatalogProposalFile(ctx, review, seam.OpaqueID(id), state, revision, seam.OpaqueID(proposal.StandingAgentID), name, proposal.Snapshot.Repository, proposal.Snapshot.Digest, proposal.Snapshot.Digest, legacyFallback, rawFile.normalized(), state == "proposed", revertable && proposal.RunSet == nil, observations, out)
 		}
 		if proposal.RunSet != nil {
 			for _, repository := range proposal.RunSet.Repositories {
@@ -85,7 +83,7 @@ func (s *Store) readReviewProposals(ctx context.Context, run seam.OpaqueID, prin
 					captured := normalizedProposalFile(repository.Snapshot.Files, sourceFile.Path)
 					captured.Sources = sourceFile.Sources
 					aggregateDiffQualified := aggregateLocationMatches(repository.Snapshot.Repository, repository.LocationID, sourceFile.Path)
-					s.addCatalogProposalFile(ctx, seam.OpaqueID(id), state, revision, seam.OpaqueID(proposal.StandingAgentID), name, repository.Snapshot.Repository, repository.Snapshot.Digest, proposal.RunSet.Digest, nil, captured, aggregateDiffQualified, revertable, observations, out)
+					s.addCatalogProposalFile(ctx, review, seam.OpaqueID(id), state, revision, seam.OpaqueID(proposal.StandingAgentID), name, repository.Snapshot.Repository, repository.Snapshot.Digest, proposal.RunSet.Digest, nil, captured, aggregateDiffQualified, revertable, observations, out)
 				}
 			}
 		}
@@ -95,6 +93,11 @@ func (s *Store) readReviewProposals(ctx context.Context, run seam.OpaqueID, prin
 
 func (s *Store) readLogExports(ctx context.Context, run seam.OpaqueID, principal string, out *catalogSnapshot) error {
 	rows, err := s.sources.LogExports(ctx, principal, run)
+	return s.logExportFiles(rows, err, run, out)
+}
+
+// logExportFiles lists the run's transition-log exports as evidence files.
+func (s *Store) logExportFiles(rows []LogExportRow, err error, run seam.OpaqueID, out *catalogSnapshot) error {
 	for _, row := range rows {
 		command, receipt, path, created, revision := row.CommandID, row.ReceiptID, row.Path, row.CreatedAt.UTC().Format(time.RFC3339Nano), row.RunRevision
 		// Each publication is an independently retained version even when two
@@ -136,8 +139,9 @@ func (s *Store) readTranscriptExports(_ context.Context, run seam.OpaqueID, prin
 	return nil
 }
 
-func (s *Store) readJobOutputs(ctx context.Context, run seam.OpaqueID, principal string, out *catalogSnapshot) error {
-	jobs, err := s.jobs.JobsForRun(ctx, run)
+// jobOutputFiles lists the output of the run's command jobs as resources, and
+// each exported output as an evidence file.
+func (s *Store) jobOutputFiles(jobs []seam.JobRecord, err error, run seam.OpaqueID, principal string, out *catalogSnapshot) error {
 	if err != nil {
 		return err
 	}

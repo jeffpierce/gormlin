@@ -83,7 +83,8 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
   useEffect(() => { saveShellLayout({ ...readShellLayout(), reviewLayout }); }, [reviewLayout]);
   const onReviewProposal = (id: string, target?: ReviewOpenTarget) => { review.select(id, target); if (reviewLayout === 'single') setReviewLayout('stacked'); showBoardPaneOwnContent('review'); onSelectSurface('board'); };
   const onSelectRetainedReview = (runId: string, proposalId: string) => { review.selectIn(runId, proposalId); plane.selectRun(runId); if (reviewLayout === 'single') setReviewLayout('stacked'); showBoardPaneOwnContent('review'); onSelectSurface('board'); };
-  const artifactController = useDAGJobsArtifacts(client, { runId: plane.selectedRunId, enabled: enabled && ready, active: enabled && ready && (activeSurface === 'jobs' || activeSurface === 'board'), onReviewProposal });
+  // Commands run from Jobs and Board; only Jobs shows the catalog, so only Jobs reads it without being asked.
+  const artifactController = useDAGJobsArtifacts(client, { runId: plane.selectedRunId, enabled: enabled && ready, active: enabled && ready && (activeSurface === 'jobs' || activeSurface === 'board'), showing: activeSurface === 'jobs', onReviewProposal });
   const jobReviews = useDAGJobsReviews(client, selectedRun?.run_id, selectedRun?.revision);
   const runEvidence = selectedRun ? <DAGJobsRunEvidence run={selectedRun} artifacts={artifactController} /> : null;
   // Landing changes no run state, so the run's list takes each change's state from the review pane's newer read.
