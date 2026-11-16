@@ -29,6 +29,11 @@ type Store struct {
 	mu      sync.Mutex
 	started time.Time
 	ops     opMemory
+	// unchanged counts saves skipped because nothing changed, for one log line a minute.
+	unchanged struct {
+		count  int
+		logged time.Time
+	}
 }
 
 // SetAcceptedWorkStarter is composed before goal commands are admitted.

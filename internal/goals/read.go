@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -43,8 +44,12 @@ func (s *Store) projectGoalTarget(ctx context.Context, target seam.GoalTarget) s
 
 // readGoalCandidates lists the caller's goals after the keyset position, oldest
 // first, with the query's owner, id and completion filters applied.
+//
+// A read that leaves completed goals out does not open them: a goal's file
+// says it is completed in its envelope, so a finished goal, whose record is
+// the largest a goal ever has, costs such a read nothing.
 func (s *Store) readGoalCandidates(q seam.GoalReadQuery, after time.Time, afterID string) ([]*goal, error) {
-	goals, err := s.all()
+	goals, err := s.allExcept(func(job jobfiles.Job) bool { return q.ExcludeCompleted && job.State == jobfiles.StateDone })
 	if err != nil {
 		return nil, err
 	}

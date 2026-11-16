@@ -49,8 +49,12 @@ func (s *Store) load(id seam.OpaqueID) (*goal, error) {
 	return decodeGoal(job)
 }
 
-// all returns every active goal, oldest first.
-func (s *Store) all() ([]*goal, error) {
+// all returns every goal, oldest first.
+func (s *Store) all() ([]*goal, error) { return s.allExcept(nil) }
+
+// allExcept returns every goal whose file the skip rule does not leave out,
+// oldest first. A skipped file is not decoded.
+func (s *Store) allExcept(skip func(jobfiles.Job) bool) ([]*goal, error) {
 	jobs, err := s.jobs()
 	if err != nil {
 		return nil, err
@@ -61,6 +65,9 @@ func (s *Store) all() ([]*goal, error) {
 	}
 	out := make([]*goal, 0, len(list))
 	for _, job := range list {
+		if skip != nil && skip(job) {
+			continue
+		}
 		g, err := decodeGoal(job)
 		if err != nil {
 			return nil, err
@@ -76,7 +83,8 @@ func (s *Store) all() ([]*goal, error) {
 	return out, nil
 }
 
-// save writes the goal file. The caller holds s.mu.
+// save writes the goal file unless it would write exactly what was read. The
+// caller holds s.mu.
 func (s *Store) save(g *goal) error {
 	jobs, err := s.jobs()
 	if err != nil {
@@ -86,9 +94,14 @@ func (s *Store) save(g *goal) error {
 	if err != nil {
 		return err
 	}
+	if unchangedOnDisk(g.job, job) {
+		s.noteUnchangedSave(job.ID)
+		return nil
+	}
 	if err = jobs.Write(job); err != nil {
 		return err
 	}
+	g.job.Kind, g.job.Title, g.job.State, g.job.Cause, g.job.Owner, g.job.Body = job.Kind, job.Title, job.State, job.Cause, job.Owner, job.Body
 	g.job.UpdatedAt = time.Now().UTC()
 	return nil
 }
