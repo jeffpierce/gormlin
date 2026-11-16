@@ -44,7 +44,7 @@ export function MemoryBankAdminPanel({ client, controller: c, semantic, index, g
   const contentOverLimit = contentBytes > PALACE_MEMORY_MAX_CONTENT_BYTES; const baseBusy = c.crossTargetBusy || semantic.crossTargetBusy || index.crossTargetBusy || creatingDatabase; const busy = baseBusy || graph.crossTargetBusy;
   useEffect(() => { if (c.editorFocusToken > 0) requestAnimationFrame(() => editorHeading.current?.focus()); }, [c.editorFocusToken]);
   return <section className="adminView__section memoryBank" aria-labelledby="admin-memory-heading">
-    <header className="adminView__pageHeader"><h1 id="admin-memory-heading" tabIndex={-1}>Memory Bank</h1><p>Find and maintain durable Palace memories.</p></header>
+    <header className="adminView__pageHeader"><h1 id="admin-memory-heading" tabIndex={-1}>Memory Bank</h1><p>Find and maintain saved memories.</p></header>
     <MemoryGraphRecovery controller={graph} />
     <MemoryBootstrap client={client} />
     <div className="memoryBank__searchModes" role="group" aria-label="Memory search method"><button type="button" aria-pressed={searchMode === 'browse'} onClick={() => setSearchMode('browse')}>Browse</button><button type="button" aria-pressed={searchMode === 'recall'} onClick={() => setSearchMode('recall')}>Recall</button><button type="button" aria-pressed={searchMode === 'semantic'} onClick={() => setSearchMode('semantic')}>Similarity</button><button type="button" aria-pressed={searchMode === 'graph'} onClick={() => setSearchMode('graph')}>Graph</button></div>

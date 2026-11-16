@@ -21,14 +21,16 @@
 .generalPanel__field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .generalPanel__label { display: flex; align-items: center; gap: 8px; min-height: 18px; color: var(--color-text-primary); font-size: var(--font-size-12-5); font-weight: var(--font-weight-semibold); }
 .generalPanel__dirty { display: none; width: 6px; height: 6px; border-radius: 50%; background: var(--color-info); }
-.generalPanel__control { box-sizing: border-box; width: 100%; min-width: 0; min-height: 38px; padding: 0 11px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-secondary); background: var(--color-surface-sunken); font: inherit; font-size: var(--font-size-13); }
+.generalPanel__control { box-sizing: border-box; width: 100%; min-width: 0; min-height: 38px; padding: 0 11px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-primary); background: var(--color-surface-sunken); font: inherit; font-size: var(--font-size-13); }
+.generalPanel__control--mono { font-family: var(--font-mono); }
+.generalPanel__options { display: block; font-family: var(--font-mono); font-size: 11.5px; color: var(--color-text-secondary); }
 .generalPanel__control::placeholder { color: var(--color-text-secondary); opacity: 1; }
 .generalPanel__control:disabled { cursor: not-allowed; opacity: 1; }
 .generalPanel__field--dirty .generalPanel__control { border-color: var(--color-info); }
 .generalPanel__field--dirty .generalPanel__dirty { display: inline-block; }
 .generalPanel__help { color: var(--color-text-emphasis); font-size: var(--font-size-12); line-height: 1.45; }
 .generalPanel__toggleRow { grid-column: span 6; display: flex; align-items: flex-start; gap: 12px; padding-top: 2px; }
-.generalPanel__toggle { flex: 0 0 auto; width: 40px; height: 22px; padding: 3px; border: 0; border-radius: 11px; background: var(--color-border-default); }
+.generalPanel__toggle { flex: 0 0 auto; width: 40px; height: 22px; padding: 3px; border: 0; border-radius: var(--radius-panel); background: var(--color-border-default); }
 .generalPanel__toggle span { display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--color-text-emphasis); transition: transform 120ms ease; }
 .generalPanel__toggle:not(:disabled) { cursor: pointer; }
 .generalPanel__toggle[aria-checked="true"] { background: var(--color-action-primary-background); }
@@ -41,13 +43,14 @@
 .generalPanel__toggleRow strong, .generalPanel__toggleRow small { display: block; }
 .generalPanel__toggleRow strong { color: var(--color-text-primary); font-size: var(--font-size-13); font-weight: var(--font-weight-regular); }
 .generalPanel__toggleRow small { max-width: 620px; margin-top: 3px; color: var(--color-text-emphasis); font-size: var(--font-size-12); line-height: 1.45; }
-.generalPanel__sectionBadge { display: inline-flex; align-items: center; min-height: 18px; margin-inline-start: 8px; padding: 0 6px; border: 1px solid var(--color-info); border-radius: 999px; color: var(--color-info); font-size: var(--font-size-12); font-weight: var(--font-weight-regular); vertical-align: 1px; }
-.generalPanel__footer { position: sticky; bottom: -26px; z-index: 2; display: flex; align-items: center; gap: 10px; min-height: 54px; margin: 26px calc(-1 * var(--admin-body-inline, 26px)) -26px; padding: 0 var(--admin-body-inline, 26px); border-top: 1px solid var(--color-border-default); background: var(--color-surface-raised); color: var(--color-text-emphasis); font-size: var(--font-size-12-5); }
+.generalPanel__sectionBadge { display: inline-flex; align-items: center; min-height: 18px; margin-inline-start: 8px; padding: 0 6px; border: 1px solid var(--color-info); border-radius: 999px; color: var(--color-info-text); font-size: var(--font-size-12); font-weight: var(--font-weight-regular); vertical-align: 1px; }
+.generalPanel__footer { position: sticky; bottom: -26px; z-index: 2; display: flex; align-items: center; gap: 10px; min-height: 54px; margin: 26px calc(-1 * var(--admin-body-inline, 26px)) -26px; padding: 0 var(--admin-body-inline, 26px); border-top: 1px solid var(--color-border-subtle); background: var(--color-surface-sunken); color: var(--color-text-emphasis); font-size: var(--font-size-12-5); }
 .generalPanel__footerDot { width: 7px; height: 7px; border-radius: 50%; background: var(--color-border-default); }
 .generalPanel__footerDot--dirty { background: var(--color-info); }
 .generalPanel__footerNote { margin-inline-start: auto; color: var(--color-text-emphasis); }
-.generalPanel__footer button { min-height: var(--target-min); padding: 0 12px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-primary); background: var(--color-surface-sunken); font: inherit; }
+.generalPanel__footer button { position: relative; height: 36px; min-height: 36px; padding: 0 12px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-primary); background: var(--color-surface-sunken); font: inherit; }
 .generalPanel__footer button:last-child { border-color: var(--color-action-primary-background); color: var(--color-action-primary-text); background: var(--color-action-primary-background); }
+.generalPanel__footer button::after { content: ''; position: absolute; inset: -4px 0; }
 .generalPanel__footer button:disabled { cursor: not-allowed; opacity: .55; }
 /* The embeddings setup panel follows the Memory palace grid; give its heading air. */
 .generalPanel .setup__question { margin-top: 24px; }

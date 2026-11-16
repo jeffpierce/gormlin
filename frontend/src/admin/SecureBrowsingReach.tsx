@@ -17,7 +17,7 @@ export function SecureBrowsingReach({ drafts, disabled, onChange }: {
   return <fieldset className="secureBrowsing__reach" disabled={disabled}>
     <legend>Reach</legend>
     <p className="secureBrowsing__help">Which sites each role may open in a secure tab.</p>
-    <p className="secureBrowsing__help">A role is an app role&apos;s <strong>Value</strong> from the identity provider. Each origin is <code>https://host</code> or <code>https://host:port</code>, one per line, with no path. A signed-in person reaches the origins of every role they hold; the identity provider&apos;s own sign-in pages are always reachable.</p>
+    <p className="secureBrowsing__help" title="A role is an app role's Value from the identity provider. A signed-in person reaches the origins of every role they hold; the identity provider's own sign-in pages are always reachable.">Each origin is https://host or https://host:port, one per line, with no path.</p>
     {drafts.length === 0 && <p className="secureBrowsing__help">No roles yet. While SSO is configured and no role lists an origin, signed-in secure tabs reach only the sign-in pages.</p>}
     {drafts.map((draft, index) => <div key={index} className="secureBrowsing__rule">
       <label>Role<input value={draft.role} spellCheck={false} autoComplete="off" placeholder="Claims.Reader" onChange={(event) => set(index, { ...draft, role: event.target.value })} /></label>

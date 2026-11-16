@@ -7,6 +7,19 @@ export const buildFields = [
   ['Data root', 'data_root'], ['Data root source', 'data_root_source'], ['Logs', 'log_dir'],
 ] as const;
 
+// Launch sources the host reports for the data root, written as words; any other value is shown as observed.
+const dataRootSourceWords = new Map<string, string>([
+  ['flag', 'Set by --data-root at launch'],
+  ['default-profile-selector', 'Chosen by the saved default profile'],
+  ['default', 'Default location'],
+]);
+
+/** The text shown for one build field. */
+export function buildValue(key: string, value: string | undefined): string | undefined {
+  if (key === 'data_root_source' && value !== undefined) return dataRootSourceWords.get(value) ?? value;
+  return value;
+}
+
 export function record(value: unknown): Readonly<Record<string, unknown>> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Readonly<Record<string, unknown>> : null;
 }
@@ -35,7 +48,7 @@ export function runtimeRows(reply: HostDiagnosticsReply | null): readonly (reado
 
 export function buildIdentityText(reply: HostDiagnosticsReply | null): string {
   const rows: readonly (readonly [string, unknown])[] = [
-    ...buildFields.map(([label, key]) => [label, reply?.build?.[key]] as const),
+    ...buildFields.map(([label, key]) => [label, buildValue(key, reply?.build?.[key])] as const),
     ['Unavailable build values', reply?.build?.unavailable], ['Build observation error', reply?.section_errors?.build],
     ['Captured at', reply?.captured_at], ['Session', reply?.session_id], ...runtimeRows(reply),
     ['Credential sources found', reply?.components?.credential_sources],

@@ -143,7 +143,7 @@ export function runtimeState(view: ProviderTopology | null, stale: boolean): Pre
     if (stale)
         return stateFor('stale');
     if (view.runtime_state === 'active')
-        return currentProviderTopology(view) ? stateFor('healthy') : stateFor('stale');
+        return view.accounts.length === 0 ? stateFor('empty') : currentProviderTopology(view) ? stateFor('applied') : stateFor('stale');
     if (view.runtime_state === 'held')
         return stateFor('pending');
     if (view.runtime_state === 'revision_mismatch')

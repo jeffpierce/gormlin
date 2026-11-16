@@ -58,7 +58,7 @@ export function RoutePoolsSettings({ client, topology }: { readonly client: Host
   };
   return <section className="routePools" aria-labelledby="route-pools-heading">
     <header><h2 id="route-pools-heading">Route pools</h2><p title="A pool is a named list of exact models. Pick it like a model in the chat model menu or as the global default, or name it as an agent's model with pool:NAME. For each message a local decision model picks the level, as below.">A pool is a named list of exact models.</p></header>
-    <ul className="routePools__rules" aria-label="How a member is picked">{routePoolRules.map((rule) => <li key={rule.short} title={rule.detail}>{rule.short}</li>)}</ul>
+    <details className="routePools__rules"><summary>How pools choose</summary><ul aria-label="How a member is picked">{routePoolRules.map((rule) => <li key={rule.short} title={rule.detail}>{rule.short}</li>)}</ul></details>
     <RoutePoolsDecisionModel client={client} />
     <RoutePoolsVendorOrder client={client} />
     {pools.length === 0 && !draft && <p className="routePools__help">No pools yet.</p>}

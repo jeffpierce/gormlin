@@ -7,11 +7,13 @@
 .adminView__searchBox input { min-height: 0; box-sizing: border-box; width: 100%; min-width: 0; height: 30px; padding: 0; border: 0; outline: 0; color: var(--color-text-secondary); background: transparent; font: inherit; font-size: var(--font-size-12-5); }
 .adminView__search input::placeholder { color: var(--color-text-secondary); opacity: 1; }
 .adminView__nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 10px; }
-.adminView__navButton { box-sizing: border-box; width: 100%; min-height: 38px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 9px; border: 0; border-left: 3px solid transparent; color: var(--color-text-secondary); background: transparent; font: inherit; font-size: var(--font-size-13); font-weight: var(--font-weight-medium); text-align: start; cursor: pointer; }
+.adminView__navButton { box-sizing: border-box; width: 100%; min-height: 38px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 9px; border: 0; border-left: 3px solid transparent; color: var(--color-text-emphasis); background: transparent; font: inherit; font-size: var(--font-size-13); font-weight: var(--font-weight-medium); text-align: start; cursor: pointer; position: relative; }
+[data-density='compact'] .adminView__navButton { min-height: 32px; }
+[data-density='compact'] .adminView__navButton::after { content: ''; position: absolute; inset: -6px 0; }
 .adminView__navButton > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adminView__navButton:hover { background: var(--color-surface-raised); color: var(--color-text-primary); }
 .adminView__navButton--selected { border-left-color: var(--color-border-selected); color: var(--color-text-primary); background: var(--color-surface-selected); font-weight: var(--font-weight-semibold); }
-.adminView__badge { min-width: 17px; height: 17px; display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; padding: 0 4px; border-radius: var(--radius-pill); color: var(--color-badge-count-text); background: var(--color-badge-count-background); font-size: var(--font-size-10-5); font-weight: var(--font-weight-bold); }
+.adminView__badge { min-width: 17px; height: 17px; display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; padding: 0 4px; border-radius: var(--radius-pill); color: var(--color-badge-plain-text); background: var(--color-badge-plain-background); font-size: var(--font-size-10-5); font-weight: var(--font-weight-bold); }
 .adminView__main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--color-surface-base); }
 /* admin-body is the settings column beside the rail; --admin-body-inline lets
  * full-bleed children (the General footer) follow its inline padding. */
@@ -77,7 +79,7 @@
    and word). */
 .adminRuntime__list--toolFace li { grid-template-columns: minmax(160px, auto) 1fr; }
 .adminRuntime__list--toolFace li > span { grid-column: 2; }
-.adminRuntime__cause { color: var(--color-text-failed, var(--color-text-emphasis)); }
+.adminRuntime__cause { color: var(--color-error-text); }
 
 /* The single-surface shell reclaims chrome without shrinking text. */
 [data-shell-mode='compact'] .adminView__body { padding: 14px 18px 18px; --admin-body-inline: 18px; }
@@ -102,7 +104,8 @@
   box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary);
 }
 
-.adminView__badge--error { color: oklch(0.88 0.15 25); background: oklch(0.28 0.09 25); }
+.adminView__badge--error { color: var(--color-cluster-failed-text); background: var(--color-cluster-failed-background); }
+.adminView__badge--plain { color: var(--color-badge-plain-text); background: var(--color-badge-plain-background); }
 .adminView__srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .adminView__unsaved { width: 8px; height: 8px; flex: 0 0 auto; margin-inline-start: auto; border-radius: 50%; background: var(--color-border-focus); }
 /* A matched heading can have its description directly under it with no margin (Route pools): the ring stays

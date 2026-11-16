@@ -57,7 +57,7 @@ export function ProviderAccountsPanel({ client, observation }: {
     <header className="providerAccounts__header">
       <span className="providerAccounts__runtime" title={view ? `Configuration revision ${view.config_revision}; runtime revision ${view.runtime_revision}` : undefined}>
         <StatusIndicator state={runtimeState(view, observation.stale)} />
-        <span>{view ? view.runtime_state.replace('_', ' ') : observation.busy ? 'Reading provider status' : 'Provider status not read yet'}</span>
+        <span>{view ? (view.accounts.length === 0 && view.runtime_state === 'active' ? 'Nothing configured' : view.runtime_state.replace('_', ' ')) : observation.busy ? 'Reading provider status' : 'Provider status not read yet'}</span>
       </span>
       <button type="button" className="providerAccounts__refresh" disabled={observation.busy}
         onClick={() => { void observation.refresh().catch(() => undefined); void refreshAccountConfig(); }}>Refresh</button>
@@ -78,7 +78,7 @@ export function ProviderAccountsPanel({ client, observation }: {
         refreshTopology={observation.refresh}
         modelIds={(view?.bindings ?? []).filter((b) => b.account_id === row.account.account_id).map((b) => b.vendor_model_id)}
         onChanged={async () => { await observation.refresh().catch(() => undefined); await refreshAccountConfig(); }} />)}
-      {rows.length === 0 && view && <li className="providerAccounts__row"><StatusIndicator state={stateFor('empty')} /></li>}
+      {rows.length === 0 && view && <li className="providerAccounts__row"><StatusIndicator state={stateFor('empty')} showWord={false} /><span>No providers</span></li>}
       {!view && <li className="providerAccounts__row"><StatusIndicator state={stateFor(observation.busy ? 'loading' : 'no-data')} /></li>}
     </ul>
 

@@ -55,7 +55,7 @@ export function useSessionTokens(client: HostClient) {
   const stale = tokens !== null && (error !== null || loading);
   const status = error !== null ? tokens ? `Session usage is stale; retaining the reading from ${new Date(tokens.asOf).toLocaleString()}.` : 'Session usage is unavailable.'
     : loading ? tokens ? 'Refreshing session usage; retained readings are not current yet.' : 'Reading session usage.'
-      : tokens ? 'Session budget standing updated.' : '';
+      : '';
   return { tokens, error, stale, status, announcement, reload: load };
 }
 

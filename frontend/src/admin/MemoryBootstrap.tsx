@@ -35,7 +35,7 @@ export function MemoryBootstrap({ client }: { readonly client: OrientationClient
       setProfiles(saved.palace_profiles ?? []);
       setProfile((current) => saved.palace_profiles?.some((item) => item.name === current) ? current : '');
       const status = saved.palace_profile_status;
-      setProfileStatus(status?.cause || (status?.apply_pending ? 'Profile changes are pending. Orientation uses the currently effective profile catalog.' : `Effective profile catalog revision ${status?.native_revision ?? 0}.`));
+      setProfileStatus(status?.cause || (status?.apply_pending ? 'Profile changes are pending. Orientation uses the currently effective profile catalog.' : ''));
     } catch (cause) {
       if (mounted.current && turn === epoch.current) { setProfiles([]); setProfile(''); setProfileError(adminErrorText(cause, 'Profiles could not be read. Explicit role routing is still available.')); }
     } finally { if (mounted.current && turn === epoch.current) setLoadingProfiles(false); }
@@ -56,7 +56,7 @@ export function MemoryBootstrap({ client }: { readonly client: OrientationClient
   const locked = pending || loadingProfiles;
   return <section className="memoryBootstrap" aria-labelledby={heading} aria-busy={locked}>
     <h2 id={heading}>Session orientation</h2>
-    <p>Read a profile or explicit role databases. This does not search, check messages, or change memories. Blank role fields keep the profile baseline.</p>
+    <p title="This does not search, check messages, or change memories. Blank role fields keep the profile baseline.">Read a profile or explicit role databases.</p>
     <div className="memoryBootstrap__controls"><label>Configured profile<select value={profile} disabled={locked || !!profileError} onChange={(event) => { changed(); setProfile(event.target.value); }}><option value="">Explicit roles only</option>{profiles.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}</select></label><button type="button" disabled={locked} onClick={() => void loadProfiles()}>{loadingProfiles ? 'Loading profiles…' : 'Reload profiles'}</button></div>
     {profileError && <p role="alert">{profileError}</p>}{profileStatus && <p>{profileStatus}</p>}
     <fieldset disabled={locked}><legend>Explicit role overrides</legend><div className="memoryBootstrap__fields">{roles.map((role) => <label key={role}>{role}<input value={scope[role] ?? ''} onChange={(event) => { changed(); setScope((old) => ({ ...old, [role]: event.target.value })); }} placeholder="Exact database name" maxLength={64} autoComplete="off" /></label>)}</div></fieldset>

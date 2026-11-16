@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { PalaceProfile, PalaceProfileStatus } from '../bridge/configClient';
 import { adminErrorText } from './adminErrorText';
+import { useAnnouncer } from '../shell/useAnnouncer';
 import './PalaceProfilesSettings.css';
 
 const roleNames = ['personal', 'shared', 'about', 'project', 'sessions', 'handoff'] as const;
@@ -71,6 +72,7 @@ export function PalaceProfilesSettings({ client }: { readonly client: HostClient
   const [draftBase, setDraftBase] = useState<SavedProfilesSnapshot | null>(null); const [draft, setDraft] = useState<ProfileDraft[]>([]);
   const [busy, setBusy] = useState(false); const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null); const [status, setStatus] = useState<string | null>(null);
+  const { announce: announceLive } = useAnnouncer();
   const mounted = useRef(false); const readSequence = useRef(0);
   // A preserved draft stays an intentional edit until saved or discarded, even
   // if it is manually reverted to its older base after a newer saved read.
@@ -92,7 +94,7 @@ export function PalaceProfilesSettings({ client }: { readonly client: HostClient
         return;
       }
       loadSaved(snapshot);
-      if (announce) setStatus(`Loaded saved Palace profiles at revision ${view.revision}.`);
+      if (announce) announceLive('polite', 'Loaded saved Palace profiles.');
     } catch (cause) {
       if (mounted.current && sequence === readSequence.current) {
         const detail = adminErrorText(cause, 'configuration readback failed.');
@@ -122,7 +124,7 @@ export function PalaceProfilesSettings({ client }: { readonly client: HostClient
       // The earlier read is now known to predate this save. Until readback
       // succeeds it must not supply Discard or a purported saved-value retry.
       setLatestSaved(null);
-      const messages = [`Palace profiles saved at revision ${receipt.resulting_revision}.`];
+      const messages = ['Palace profiles saved.'];
       if (receipt.consumer_errors.length) messages.push(`Consumer reported: ${receipt.consumer_errors.join(' · ')}`);
       await read(false, false, receipt.resulting_revision);
       if (mounted.current) setStatus(messages.join(' '));
@@ -131,24 +133,21 @@ export function PalaceProfilesSettings({ client }: { readonly client: HostClient
   };
   const locked = busy || refreshing;
   const retry = profileStatus && (profileStatus.apply_pending || !profileStatus.desired_matches_effective);
-  const editorStatus = !latestSaved ? `Saved settings need readback; editor based on revision ${revision}`
-    : dirty ? `Unsaved changes · based on revision ${revision}` : `Saved configuration revision ${revision}`;
+  const editorStatus = !latestSaved ? 'Saved settings have not been read yet.'
+    : dirty ? 'Unsaved changes' : 'All changes saved';
   return <section className="palaceProfiles" aria-labelledby="palace-profiles-heading">
     <header><h2 id="palace-profiles-heading">Palace bootstrap profiles</h2><p title="Configure literal database names for the six bootstrap roles.">Map each bootstrap role to an exact database name.</p></header>
     <div className="palaceProfiles__list">{draft.map((profile) => <ProfileEditor key={profile.draftKey} profile={profile} disabled={locked} onChange={(next) => setDraft((items) => items.map((item) => item.draftKey === profile.draftKey ? next : item))} onRemove={() => setDraft((items) => items.filter((item) => item.draftKey !== profile.draftKey))} />)}</div>
     <div className="palaceProfiles__actions"><span>{editorStatus}</span><button type="button" disabled={locked} onClick={() => void read(true)}>{refreshing ? 'Reloading…' : 'Reload saved settings'}</button><button type="button" disabled={locked} onClick={() => setDraft((items) => [...items, blankProfile()])}>Add profile</button><button type="button" disabled={locked || !dirty || !latestSaved} onClick={() => { if (latestSaved) { loadSaved(latestSaved); setError(null); setStatus(`Loaded saved Palace profiles at revision ${latestSaved.revision}.`); } }}>Discard</button><button className="palaceProfiles__primary" type="button" disabled={locked || !dirty} onClick={() => void save()}>{busy ? 'Saving…' : 'Save profiles'}</button></div>
-    {profileStatus && <p role="status">Saved revision {latestSaved?.revision}: {nativeStatusText(profileStatus)}</p>}
+    {profileStatus && nativeStatusText(profileStatus) !== '' && <p role="status">{nativeStatusText(profileStatus)}</p>}
     {retry && !dirty && <button type="button" disabled={locked} onClick={() => void save(true)}>Retry saved profiles</button>}
     {error && <p className="palaceProfiles__error" role="alert"><CodedMessage text={error} /></p>}{status && <p role="status">{status}</p>}
   </section>;
 }
 
 function nativeStatusText(value: PalaceProfileStatus): string {
-  const native = value.native_state === 'available' ? `Native catalog revision ${value.native_revision} is available.`
-    : value.native_state === 'last_known' ? `The native catalog cannot be read. Its last known revision is ${value.native_revision}.`
-      : 'Native profile routing is unavailable.';
-  if (value.cause === 'saved_profiles_invalid') return `${native} Saved profiles contain an invalid name. Correct the profile names in the editor and save them; no saved profiles have been erased.`;
-  if (value.apply_pending) return `${native} Profiles are saved but not yet effective. Retry the saved profiles after correcting the reported problem. Cause: ${value.cause || 'application pending'}.`;
-  if (!value.desired_matches_effective) return `${native} Saved profiles differ from the native catalog. The native catalog remains authoritative; saving explicitly applies the editor's list. Cause: ${value.cause || 'not synchronized'}.`;
-  return `${native} Saved profiles match the effective native profiles.`;
+  if (value.cause === 'saved_profiles_invalid') return 'Saved profiles contain an invalid name. Correct the profile names and save them; no saved profiles have been erased.';
+  if (value.apply_pending) return `Saved profiles are not in use yet. Cause: ${value.cause || 'application pending'}.`;
+  if (!value.desired_matches_effective) return `Saved profiles are not in use yet. Saving applies the editor's list. Cause: ${value.cause || 'not synchronized'}.`;
+  return '';
 }

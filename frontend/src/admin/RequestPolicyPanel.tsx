@@ -57,6 +57,9 @@ const reportPolicyReadFailure = (client: HostClient, event: string, stage: strin
 
 export interface RequestPolicyPanelProps { readonly client: HostClient }
 
+const UNIT_WORDS: Readonly<Record<'requests' | 'elapsed' | 'money', string>> = { requests: 'Requests', elapsed: 'Elapsed time', money: 'Estimated API cost' };
+const unitForLane = (intendedClass: string | undefined): 'requests' | 'elapsed' | 'money' => intendedClass === 'local' ? 'elapsed' : intendedClass === 'metered-api' ? 'money' : 'requests';
+
 export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
   const [config, setConfig] = useState<ConfigView | null>(null);
   const [targets, setTargets] = useState<readonly RequestTarget[]>([]);
@@ -64,7 +67,6 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
   const [selectedIdentity, setSelectedIdentity] = useState<RequestTarget | null>(null);
   const [draft, setDraft] = useState<Draft>(() => emptyDraft());
   const [savedDraft, setSavedDraft] = useState<Draft>(() => emptyDraft());
-  const [limitKind, setLimitKind] = useState<'requests' | 'elapsed' | 'money'>('requests');
   const [summary, setSummary] = useState<RequestPolicySummary | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -78,6 +80,8 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
 
   const target = useMemo(() => targets.find((item) => requestLimitScopeKey(item.scope) === selectedId), [targets, selectedId]);
   const binding = target;
+  // The lane decides the ceiling unit: local = elapsed time, subscription = requests, metered = estimated cost.
+  const limitKind = unitForLane(binding?.scope.intended_class);
   const rule = useMemo(() => target && config ? ruleFor(config, target) : undefined, [target, config]);
   const timeRules = useMemo(() => target && config ? timeRulesFor(config, target) : [], [target, config]);
   const moneyRules = useMemo(() => target && config ? moneyRulesFor(config, target) : [], [target, config]);
@@ -167,14 +171,14 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
       if (receipt.outcome !== 'applied') { setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); setStatus('Your draft is still here.'); return; }
       const consumerMessage = receipt.consumer_errors.length > 0 ? receipt.consumer_errors.join('; ') : '';
       await loadConfig(false);
-      setStatus(`Configuration applied as revision ${receipt.resulting_revision ?? receipt.observed_revision}.`);
+      setStatus('Saved.');
       if (consumerMessage) setError(`Saved setting is authoritative, but a consumer reported: ${consumerMessage}`);
     } catch (reason) { setError(errorText(reason)); }
     finally { setBusy(false); }
   };
 
   return <section className="requestPolicy" aria-label="Policy limits administration">
-    <header className="requestPolicy__header"><div><h2>Policy limits</h2><p>Set a limit for this route and model.</p></div><div className="requestPolicy__revision">{config ? `Saved revision ${config.revision}` : 'Configuration not loaded'}</div></header>
+    <header className="requestPolicy__header"><div><h2>Policy limits</h2><p>Set a limit for this route and model.</p></div><div className="requestPolicy__revision">{config ? 'Saved' : 'Configuration not loaded'}</div></header>
     {loadNotes.length > 0 && <div className="requestPolicy__error" role="alert">{loadNotes.map((note, index) => <div key={index}><CodedMessage text={note} /></div>)}</div>}
     {error && <div className="requestPolicy__error" role="alert"><CodedMessage text={error} /></div>}
     {status && <div className="requestPolicy__status" role="status">{status}</div>}
@@ -184,8 +188,8 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
         {targets.map((item) => <option key={requestLimitScopeKey(item.scope)} value={requestLimitScopeKey(item.scope)}>{requestTargetChoice(item)}{item.current_observed ? '' : ' · saved, inventory not observed'}</option>)}
       </select></label>
       {binding && <p className="requestPolicy__scope">{requestTargetScope(binding)}</p>}
-      <label className="requestPolicy__field"><span>Ceiling unit</span><select value={limitKind} onChange={(event) => setLimitKind(event.target.value as 'requests' | 'elapsed')} disabled={busy || !binding}>
-        <option value="requests">Requests</option><option value="elapsed">Elapsed time</option><option value="money">Estimated API cost</option>
+      <label className="requestPolicy__field"><span>Ceiling unit</span><select value={limitKind} disabled>
+        <option value={limitKind}>{UNIT_WORDS[limitKind]}</option>
       </select></label>
       {limitKind === 'elapsed' ? binding ? <TimePolicyPanel client={client} config={config} target={binding} rules={timeRules}
         reload={() => loadConfig(false)} onError={setError} onStatus={setStatus} /> : <>
@@ -198,19 +202,12 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
       <>
         <div className="requestPolicy__form">
           <label className="requestPolicy__field requestPolicy__check"><input type="checkbox" checked={draft.enabled} onChange={(event) => update({ enabled: event.target.checked })} disabled={busy || !binding} /> Enabled</label>
-          <label className="requestPolicy__field"><span>Request limit</span><input type="number" min="0" step="1" value={draft.requestLimit} onChange={(event) => update({ requestLimit: event.target.value })} disabled={busy || !binding} /></label>
+          <label className="requestPolicy__field" title="Counts include tool follow-up requests. A send whose outcome is uncertain stays counted."><span>Request limit</span><input type="number" min="0" step="1" value={draft.requestLimit} onChange={(event) => update({ requestLimit: event.target.value })} disabled={busy || !binding} /></label>
           <label className="requestPolicy__field"><span>UTC start</span><input type="datetime-local" step="1" value={draft.windowStart} onChange={(event) => update({ windowStart: event.target.value })} disabled={busy || !binding} /></label>
           <label className="requestPolicy__field"><span>UTC end</span><input type="datetime-local" step="1" value={draft.windowEnd} onChange={(event) => update({ windowEnd: event.target.value })} disabled={busy || !binding} /></label>
         </div>
         <div className="requestPolicy__actions"><button type="button" onClick={() => void save()} disabled={busy || !binding || !dirty}>Save request limit</button><button type="button" onClick={() => void loadConfig(dirty)} disabled={busy}>Refresh saved configuration</button><button type="button" onClick={() => void loadConfig(dirty, true, true)} disabled={busy}>Refresh models</button><button type="button" onClick={() => void refreshSummary()} disabled={busy || !binding}>Refresh counts</button></div>
-        <dl className="requestPolicy__note">
-          <div><dt>New sends</dt><dd>Use the saved setting.</dd></div>
-          <div><dt>Already accepted sends</dt><dd>Keep the setting they started with.</dd></div>
-          <div><dt>Counts</dt><dd>Include tool follow-up requests.</dd></div>
-          <div><dt>Uncertain outcome</dt><dd>Possible effect stays counted.</dd></div>
-          <div><dt>Balance</dt><dd>Not a subscription balance.</dd></div>
-          <div><dt>Outside this UTC window</dt><dd>No limit applies.</dd></div>
-        </dl>
+        <p className="requestPolicy__muted">New sends use the saved setting; no limit applies outside this window.</p>
         {dirty && rule && <p className="requestPolicy__saved">Saved setting: {rule.enabled ? 'enabled' : 'disabled'}, limit {rule.request_limit}, {inputDate(rule.window_start).replace('T', ' ')} UTC to {inputDate(rule.window_end).replace('T', ' ')} UTC.</p>}
         {summary && <div className="requestPolicy__counts"><h3>Observed count detail</h3><dl>{[['Occupied', summary.occupied], ['Possible effect', summary.possible_effect], ['Reserved', summary.reserved], ['Held', summary.held], ['Released', summary.released], ['Unknown', 'not reported']].map(([label, value]) => <div key={String(label)}><dt>{label}</dt><dd>{String(value)}</dd></div>)}</dl><p>UTC {summary.window_start} to {summary.window_end} · as of {summary.as_of}{summary.completeness === 'complete' ? '' : ' · incomplete'}{summary.reason ? ` · ${summary.reason}` : ''}</p></div>}
       </>

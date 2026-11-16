@@ -1,6 +1,6 @@
 .securityPanel { display: grid; gap: 16px; }
 .securityPanel__heading { margin: 0; }
 .securityPanel__table { width: 100%; border-collapse: collapse; }
-.securityPanel__table th, .securityPanel__table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.3)); vertical-align: middle; overflow-wrap: anywhere; }
+.securityPanel__table th, .securityPanel__table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--color-border-subtle); vertical-align: middle; overflow-wrap: anywhere; }
 .securityPanel__add { display: grid; gap: 8px; margin-top: 12px; }
 .securityPanel__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

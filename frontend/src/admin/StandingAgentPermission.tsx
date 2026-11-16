@@ -33,7 +33,7 @@ export function StandingAgentPermission({ client, config, agentID, onRefresh, di
       <option value="">Inherit Admin ({config.general.default_permission_tier})</option>
       <option value="plan">Plan</option><option value="project">Project</option><option value="full">Full</option>
     </select></label>
-    <p>Conversation selection takes priority, then this agent default, then Admin. Plan is read-only with no commands. Project limits file tools to the workspace; commands still run with your privileges. Full has no fences. These modes are not OS isolation.</p>
+    <p title="Conversation selection takes priority, then this agent default, then Admin. Plan is read-only with no commands. Project limits file tools to the workspace; commands still run with your privileges. Full has no fences. These modes are not OS isolation.">Used unless a conversation picks its own access. Modes are not OS isolation; commands run with your privileges.</p>
     <button type="button" disabled={disabled || busy || tier === saved} onClick={() => void save()}>Save access default</button>
     {status && <p role="status">{status}</p>}{error && <p role="alert">{error}</p>}
   </section>;

@@ -27,7 +27,7 @@ const pickedCodexSource = (path: string, installationPath: string): DiscoveredCr
     label: path, state: 'found', endpoint: path, installation_path: installationPath, provenance: 'user-picked'
 });
 export function useAddAccount(client: HostClient, active: boolean, revision: number, taken: readonly string[], refreshTopology: () => Promise<ProviderTopology>, freshSetup = false, existing: ProviderTopology | null = null) {
-    const [routeId, setRouteId] = useState<ProviderRouteId>(DEFAULT_PROVIDER_ROUTE);
+    const [routeId, setRouteId] = useState<ProviderRouteId>(freshSetup ? 'ollama-local' : DEFAULT_PROVIDER_ROUTE);
     const [keyChoice, setKeyChoice] = useState<KeyChoice>('found');
     const [picked, setPicked] = useState<DiscoveredCredentialSource | null>(null);
     const [connecting, setConnecting] = useState(false);
@@ -88,7 +88,7 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
     useEffect(() => {
         if (!active)
             return;
-        setRouteId(DEFAULT_PROVIDER_ROUTE);
+        setRouteId(freshSetup ? 'ollama-local' : DEFAULT_PROVIDER_ROUTE);
         setKeyChoice('found');
         setPicked(null);
         sourceIntent.current = undefined;

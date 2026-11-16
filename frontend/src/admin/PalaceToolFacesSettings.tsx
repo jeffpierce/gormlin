@@ -144,8 +144,8 @@ export function PalaceToolFacesSettings({ client, ready }: { readonly client: Ho
       if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) { setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
       const savedRevision = receipt.resulting_revision;
       setStatus(receipt.consumer_errors.length
-        ? `Saved at revision ${savedRevision}. Consumer reported: ${receipt.consumer_errors.join(' · ')}`
-        : `Face configuration saved at revision ${savedRevision}.`);
+        ? `Saved. Consumer reported: ${receipt.consumer_errors.join(' · ')}`
+        : 'Face configuration saved.');
       try { await read(); } catch (cause) { setError(`Saved at revision ${savedRevision}, but readback failed: ${adminErrorText(cause, 'configuration readback failed.')}`); }
       await refreshRuntime();
     } catch (cause) { setError(adminErrorText(cause, 'Palace face configuration could not be saved.')); }
@@ -154,10 +154,12 @@ export function PalaceToolFacesSettings({ client, ready }: { readonly client: Ho
   const liveRuntime = runtime !== null;
   const runtimeFaces = runtime?.faces ?? ready?.tool_faces ?? (ready?.tool_face ? [ready.tool_face] : []);
   const removedRuntime = runtimeFaces.filter((item) => item.id && !draft.some((face) => face.id === item.id || saved.some((previous) => previous.draftKey === face.draftKey && previous.id === item.id)));
+  const duplicateID = draft.some((face, index) => face.id !== '' && draft.findIndex((item) => item.id === face.id) !== index);
   return <section className="palaceFaces" aria-labelledby="palace-faces-heading">
-    <header><h2 id="palace-faces-heading">Palace MCP faces</h2><p title="Each face has its own listener and database access table. An omitted access default means read.">Each face has its own listener and access table.</p></header>
-    <p className="palaceFaces__notice" title="Validation: IDs must be unique tokens; listening addresses must be host:port and cannot collide. A face with any database resolving to “none” cannot enable the hook or palace_backup. Exact database names are preserved.">Face IDs and listen addresses must be unique.</p>
-    <div className="palaceFaces__runtimeHeader"><span>{runtime ? `${runtime.composed ? 'Live runtime state' : 'No FaceSet composed this boot'} · captured ${adminTime(runtime.capturedAt)}` : 'Live runtime state unavailable'}. Compared with loaded configuration revision {revision}.</span><button type="button" onClick={() => void refreshRuntime(true)} disabled={refreshing || busy}>{refreshing ? 'Refreshing…' : 'Refresh saved and runtime state'}</button></div>
+    <header><h2 id="palace-faces-heading">Memory tool servers</h2><p title="Each server has its own address and database access. An omitted access default means read.">Each server has its own address and database access.</p></header>
+    {duplicateID && <p className="palaceFaces__error" role="alert">Server IDs must be unique.</p>}
+    <p className="palaceFaces__notice" title="A server with any database set to none cannot enable the hook or palace_backup. Exact database names are preserved.">Listen addresses must be host:port and cannot collide.</p>
+    <div className="palaceFaces__runtimeHeader"><span>{runtime ? (runtime.composed ? `Captured ${adminTime(runtime.capturedAt)}. ` : `No servers started when Gormlin launched. Captured ${adminTime(runtime.capturedAt)}. `) : 'Running servers unknown. '}{dirty ? 'Unsaved edits are not running yet.' : 'No unsaved edits.'}</span><button type="button" onClick={() => void refreshRuntime(true)} disabled={refreshing || busy}>{refreshing ? 'Refreshing…' : 'Refresh saved and runtime state'}</button></div>
     {runtimeError && <p className="palaceFaces__error" role="alert"><CodedMessage text={runtimeError} /> {ready?.tool_faces || ready?.tool_face ? 'Showing startup host-ready data as a labeled fallback.' : 'No startup runtime observation is available.'}</p>}
     <div className="palaceFaces__list">{draft.map((face, index) => {
       const savedFace = saved.find((item) => item.draftKey === face.draftKey);
@@ -165,7 +167,7 @@ export function PalaceToolFacesSettings({ client, ready }: { readonly client: Ho
       return <FaceEditor key={face.draftKey} face={face} index={index} live={liveRuntime} disabled={busy} savedFace={savedFace} runtime={runtimeFaces.find((item) => item.id === runtimeID)} onChange={(next) => setDraft((items) => items.map((item) => item.draftKey === face.draftKey ? next : item))} onRemove={() => setDraft((items) => items.filter((item) => item.draftKey !== face.draftKey))} />;
     })}</div>
     {removedRuntime.length > 0 && <div className="palaceFaces__list" aria-label="Runtime observations without a draft face"><h3>Runtime observations without a draft face</h3>{removedRuntime.map((face) => <div className="palaceFaces__runtime" key={face.id}><strong>{face.id} · {liveRuntime ? 'live observation' : 'startup host-ready snapshot'} · revision {face.config_revision}</strong><span>{face.serving ? 'Serving' : face.cause ? 'Failed' : 'Not serving'} · bound address: <code>{face.address || 'none reported'}</code></span>{saved.some((item) => item.id === face.id) ? <span>This face remains in saved configuration but is removed from the current draft.</span> : <span>No matching saved face.</span>}{face.cause && <span className="palaceFaces__error">{face.cause}</span>}</div>)}</div>}
-    <div className="palaceFaces__actions"><span>{dirty ? 'Unsaved changes' : `Saved configuration revision ${revision}`}</span><button type="button" disabled={busy} onClick={() => setDraft((items) => [...items, blankFace()])}>Add face</button><button type="button" disabled={busy || !dirty} onClick={() => { setDraft(cloneDrafts(saved)); setError(null); setStatus(null); }}>Discard</button><button className="palaceFaces__primary" type="button" disabled={busy || !dirty} onClick={() => void save()}>{busy ? 'Saving…' : 'Save faces'}</button></div>
+    <div className="palaceFaces__actions"><span>{dirty ? 'Unsaved changes' : 'All changes saved'}</span><button type="button" disabled={busy} onClick={() => setDraft((items) => [...items, blankFace()])}>Add face</button><button type="button" disabled={busy || !dirty} onClick={() => { setDraft(cloneDrafts(saved)); setError(null); setStatus(null); }}>Discard</button><button className="palaceFaces__primary" type="button" disabled={busy || !dirty} onClick={() => void save()}>{busy ? 'Saving…' : 'Save faces'}</button></div>
     {error && <p className="palaceFaces__error" role="alert"><CodedMessage text={error} /></p>}{status && <p role="status">{status}</p>}
   </section>;
 }

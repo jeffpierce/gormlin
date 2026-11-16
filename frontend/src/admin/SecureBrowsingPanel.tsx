@@ -26,10 +26,11 @@ const signInBlock = (state: SessionView['state'], dirty: boolean): string | unde
 
 const localTime = (iso?: string) => iso ? new Date(iso).toLocaleString() : 'Unavailable';
 
-function Copyable({ label, value }: { readonly label: string; readonly value: string }) {
+function Copyable({ label, value, title, help }: { readonly label: string; readonly value: string; readonly title?: string; readonly help?: string }) {
   const [copied, setCopied] = useState(false);
-  return <div className="secureBrowsing__copy"><span>{label}</span><input readOnly value={value} onFocus={(event) => event.target.select()} aria-label={label} />
-    <button type="button" onClick={() => { void navigator.clipboard?.writeText(value).then(() => setCopied(true), () => setCopied(false)); }}>{copied ? 'Copied' : 'Copy'}</button></div>;
+  return <>
+  <div className="secureBrowsing__copy" title={title}><span>{label}</span><input readOnly value={value} onFocus={(event) => event.target.select()} aria-label={label} />
+    <button type="button" onClick={() => { void navigator.clipboard?.writeText(value).then(() => setCopied(true), () => setCopied(false)); }}>{copied ? 'Copied' : 'Copy'}</button></div>{help && <p className="secureBrowsing__help">{help}</p>}</>;
 }
 
 /** Admin's Secure browsing page: the SSO identity provider, its registration, the sign-in and the reach policy. */
@@ -101,10 +102,9 @@ export function SecureBrowsingPanel({ client, onOpenBrowser }: { readonly client
         </div>
         <h3>Register this in the identity provider</h3>
         <Copyable label="Platform" value={view.registration.platform} />
-        <Copyable label="Redirect URI" value={view.registration.redirect_uri} />
-        <Copyable label="Manifest key (Entra: http loopback URIs go in the manifest)" value={view.registration.manifest_key} />
+        <Copyable label="Redirect URI" value={view.registration.redirect_uri} title="The provider ignores the port of a loopback redirect, so Gormlin listens on a fresh port for each sign-in." />
+        <Copyable label="Manifest key" value={view.registration.manifest_key} help="Entra: http loopback URIs go in the manifest." />
         <Copyable label="Scopes requested" value={view.registration.scopes} />
-        <p className="secureBrowsing__help" title="The provider ignores the port of a loopback redirect, so Gormlin listens on a fresh port for each sign-in.">The provider ignores the port of a loopback redirect.</p>
       </div>
       <div className="adminRuntime__card secureBrowsing__card">
         <SecureBrowsingReach drafts={draft.reach} disabled={busy} onChange={(reach) => setDraft({ ...draft, reach })} />

@@ -212,7 +212,7 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
   };
 
   return <section className="standingAgents" aria-label="Standing agents administration">
-    <header className="standingAgents__header"><div><h2>Standing agents</h2><p title="Each agent is a soul, a role and agent instructions: three entries in the Palace agents database.">Each agent is soul, role and instructions in Palace.</p></div></header>
+    <header className="standingAgents__header"><div><h2>Standing agents</h2><p title="Each agent has a soul, a role and agent instructions, saved as three entries.">Each agent has a soul, a role and instructions.</p></div></header>
     {error && <div className="standingAgents__error" role="alert"><CodedMessage text={error} /></div>}{status && <div className="standingAgents__status" role="status">{status}</div>}
     {!config ? <p className="standingAgents__muted">{busy ? 'Reading standing agents…' : 'No configuration readback.'}</p> : <div className="standingAgents__body">
       <div className="standingAgents__list" aria-label="Standing agents">
@@ -237,13 +237,13 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
         {isNew && <label><span>Agent id</span><input value={idDraft} onChange={(event) => { setIdDraft(event.target.value); setTouched(true); }} disabled={busy} maxLength={128} placeholder="agent:name:main" /></label>}
         <label><span>Name</span><input value={name} onChange={(event) => { setName(event.target.value); setTouched(true); }} disabled={busy} maxLength={128} /></label>
         <label className="standingAgents__check"><input type="checkbox" checked={enabled} onChange={(event) => { setEnabled(event.target.checked); setTouched(true); }} disabled={busy} /><span>Enabled for new turns</span></label>
-        <label className="standingAgents__check"><input type="checkbox" checked={standing} onChange={(event) => { setStanding(event.target.checked); setTouched(true); }} disabled={busy} /><span>Start on boot (standing)</span></label>
+        <label className="standingAgents__check"><input type="checkbox" checked={standing} onChange={(event) => { setStanding(event.target.checked); setTouched(true); }} disabled={busy} /><span>Start when Gormlin starts</span></label>
         {AGENT_LAYERS.map((layer) => <fieldset key={layer.key} className="standingAgents__entry">
           <legend>{layer.label} <small>{layer.help}</small></legend>
           <label><span>Saved {layer.label.toLowerCase()}</span><select value={entries[layer.key].number} onChange={(event) => void pointAt(layer.key, event.target.value)} disabled={busy} aria-describedby={`agent-entry-${layer.key}-help`}>
             <option value="">New text</option>
-            {entries[layer.key].memory && !choices[layer.key].some((item) => item.id === entries[layer.key].memory!.id) && <option value={entries[layer.key].number}>#{entries[layer.key].memory!.id} {entries[layer.key].memory!.subject}</option>}
-            {choices[layer.key].map((item) => <option key={item.id} value={String(item.id)}>#{item.id} {item.subject}</option>)}
+            {entries[layer.key].memory && !choices[layer.key].some((item) => item.id === entries[layer.key].memory!.id) && <option value={entries[layer.key].number}>{layer.label} · current entry</option>}
+            {choices[layer.key].map((item) => <option key={item.id} value={String(item.id)}>{layer.label} · {item.subject} · saved {new Date(item.updated_at).toLocaleDateString()}</option>)}
           </select></label>
           <small id={`agent-entry-${layer.key}-help`}>{entries[layer.key].memory ? 'Saving changes this saved text for every agent that uses it.' : 'Saving stores this as new text.'}</small>
           <textarea aria-label={layer.label} value={entries[layer.key].text} onChange={(event) => setEntry(layer.key, { text: event.target.value })} disabled={busy} rows={6} />

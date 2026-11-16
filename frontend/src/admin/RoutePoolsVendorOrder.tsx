@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import { ROUTE_POOLS_CHANGED, type RouteVendorOrder } from '../bridge/routePoolsClient';
 import { adminErrorText } from './adminErrorText';
+import { vendorName } from './vendorName';
 
 /** Admin > Route pools > Vendor preference: the one ordered vendor list Auto picks by when one account route lists
  * current models of several vendors at one tier (an aggregator offering Haiku, Luna and a Gemini Flash). */
@@ -40,7 +41,7 @@ export function RoutePoolsVendorOrder({ client }: { readonly client: HostClient 
     <header><h3 id="route-pools-vendor-heading">Vendor preference</h3></header>
     <p className="routePools__help" title={explanation}>On a shared tier, Auto uses the first vendor. {order ? sourceShort : 'Reading…'}</p>
     <ol className="routePools__vendors" aria-label="Vendors, most preferred first">{vendors.map((vendor, index) => <li key={vendor}>
-      <span>{vendor}</span>
+      <span>{vendorName(vendor, vendor)}</span>
       <button type="button" disabled={busy || index === 0} onClick={() => move(index, -1)} aria-label={`Move ${vendor} up`}>Move up</button>
       <button type="button" disabled={busy || index === vendors.length - 1} onClick={() => move(index, 1)} aria-label={`Move ${vendor} down`}>Move down</button>
     </li>)}</ol>
