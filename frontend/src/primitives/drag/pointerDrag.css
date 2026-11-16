@@ -1,0 +1,6 @@
+/* While a pointer drag is under way nothing is text-selected and every element shows the grabbing cursor. */
+:root[data-pointer-dragging],
+:root[data-pointer-dragging] * {
+  cursor: grabbing;
+  user-select: none;
+}

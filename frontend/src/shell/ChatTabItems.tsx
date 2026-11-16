@@ -4,6 +4,7 @@ import { tabLabel, tabSlot, tabWidth } from '../primitives/tabs/utils';
 import { StatusIndicator } from '../primitives/status-indicator';
 import { stateFor } from '../state-vocab';
 import type { ChatTabState } from './backgroundTabSignals';
+import { useBoardPaneContext } from './boardPaneContext';
 
 /** A tab with no live or unseen state shows the idle (pending) glyph. */
 const signalGlyph = (signal: ChatTabState) => stateFor(signal === 'working' ? 'running' : signal === 'waiting' ? 'holding' : signal === 'failed' ? 'failed' : 'completed');
@@ -16,13 +17,16 @@ export function ChatTabItems({ tabs, activeId, focusedId, refs, onActivate, onFo
   onClose: (id: string) => void;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>, id: string) => void;
 }) {
+  // A tab dragged onto a Board pane shows its conversation there (useBoardPaneDrag); a press that does not move is a click.
+  const boardPanes = useBoardPaneContext();
   return <div className="chat-tab-strip__items">
     {tabs.map((tab) => <div key={tab.id} className="chat-tab-strip__item" role="presentation" data-selected={tab.id === activeId} style={{ width: tabWidth(tab, activeId) }}>
       <button type="button" role="tab" className="chat-tab-strip__tab" data-tab-id={tab.id}
         ref={(element) => { if (element) refs.current.set(tab.id, element); else refs.current.delete(tab.id); }}
         aria-selected={tab.id === activeId} aria-label={tab.ariaLabel} disabled={tab.disabled}
         tabIndex={tab.id === focusedId && !tab.disabled ? 0 : -1}
-        onFocus={() => onFocus(tab.id)} onClick={() => onActivate(tab.id)} onKeyDown={(event) => onKeyDown(event, tab.id)}>
+        onFocus={() => onFocus(tab.id)} onClick={() => onActivate(tab.id)} onKeyDown={(event) => onKeyDown(event, tab.id)}
+        onPointerDown={(event) => { if (!tab.disabled) boardPanes?.beginTabDrag(event, tab.id); }}>
         {tabSlot(tab)}<span className="chat-tab-strip__signal" data-signal={tab.signal ?? 'idle'} aria-hidden="true"><StatusIndicator state={tab.signal ? signalGlyph(tab.signal) : stateFor('pending')} showWord={false} /></span>
         <span className="chat-tab-strip__label">{tabLabel(tab)}</span>
         {tab.muted ? <span className="chat-tab-strip__state" aria-label="Muted">Muted</span> : null}

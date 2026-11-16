@@ -31,6 +31,8 @@ export function useConversationWindowTabs(options: {
   const order = useRef<readonly string[]>([]);
   const [restoreFailures, setRestoreFailures] = useState<Readonly<Record<string, string>>>({});
   const [stateError, setStateError] = useState('');
+  // True once the saved tabs have been read and reopened: from then on tabOrder is the window's real membership.
+  const [settled, setSettled] = useState(false);
   const selectionEpoch = useRef(0);
   const membershipIntents = useRef<MembershipIntent[]>([]);
   const desiredActive = useRef<string | null>(null);
@@ -151,6 +153,7 @@ export function useConversationWindowTabs(options: {
       if (desiredActive.current !== null && missing.includes(desiredActive.current)) desiredActive.current = null;
       save(kept, desiredActive.current);
     }
+    setSettled(true);
     const active = desiredActive.current;
     if (epoch === selectionEpoch.current && active && current.current[active]?.attachment) {
       activeID.current = active; setActiveID(active);
@@ -184,7 +187,7 @@ export function useConversationWindowTabs(options: {
           } else if (!ids.includes(intent.id)) ids.push(intent.id);
         }
         membershipIntents.current.splice(0, membershipIntents.current.length);
-        setOrder(ids);
+        setOrder(ids); setSettled(true);
         if (epoch === selectionEpoch.current) desiredActive.current = boot.conversation_id;
         const active = desiredActive.current;
         if (active && current.current[active]?.attachment) {
@@ -255,7 +258,7 @@ export function useConversationWindowTabs(options: {
     forgetTab(id);
   }, [client, current, forgetTab]);
 
-  return { activeId, activeID, tabOrder, select, openMutation, closeTab, forgetTab, retrySavedTab,
+  return { activeId, activeID, tabOrder, settled, select, openMutation, closeTab, forgetTab, retrySavedTab,
     unavailableTabs: tabOrder.filter((id) => restoreFailures[id]).map((id) => ({
       id, title: current.current[id]?.title ?? `Conversation ${id.slice(0, 8)}`, reason: restoreFailures[id],
     })), stateError, retryRestore: restore };

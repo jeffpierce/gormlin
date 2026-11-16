@@ -28,6 +28,7 @@ import { useReview } from '../review/useReview';
 import { offeredChangesetIds } from '../review/offeredChangesets';
 import { ReviewPane } from '../review/ReviewPane';
 import { BoardReviewLayout, ReviewLayoutControl, type ReviewLayout } from '../review/BoardReviewLayout';
+import { showBoardPaneOwnContent } from '../shell/boardPaneContext';
 import { useBoardLaneDismissal } from './useBoardLaneDismissal';
 import { readShellLayout, saveShellLayout } from '../shell/shellLayoutPreferences';
 import { WorkerRoster } from './WorkerRoster';
@@ -49,7 +50,7 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
   const onOpenBoard = () => { onSelectSurface('board'); };
   const onOpenRun = useCallback((runId: string) => { plane.selectRun(runId); onSelectSurface('jobs'); }, [onSelectSurface, plane.selectRun]);
   const onNavigateToHold = useCallback((target: HoldTarget) => {
-    plane.selectHold(target); onSelectSurface('board');
+    plane.selectHold(target); showBoardPaneOwnContent('board'); onSelectSurface('board');
   }, [onSelectSurface, plane.selectHold]);
   const onOpenAlertRun = useCallback((event: AlertEvent): boolean => {
     if (!event.run_id) return false;
@@ -79,8 +80,8 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
   const [initialLayout] = useState(readShellLayout);
   const [reviewLayout, setReviewLayout] = useState<ReviewLayout>(initialLayout.reviewLayout);
   useEffect(() => { saveShellLayout({ ...readShellLayout(), reviewLayout }); }, [reviewLayout]);
-  const onReviewProposal = (id: string, target?: ReviewOpenTarget) => { review.select(id, target); if (reviewLayout === 'single') setReviewLayout('stacked'); onSelectSurface('board'); };
-  const onSelectRetainedReview = (runId: string, proposalId: string) => { review.selectIn(runId, proposalId); plane.selectRun(runId); if (reviewLayout === 'single') setReviewLayout('stacked'); onSelectSurface('board'); };
+  const onReviewProposal = (id: string, target?: ReviewOpenTarget) => { review.select(id, target); if (reviewLayout === 'single') setReviewLayout('stacked'); showBoardPaneOwnContent('review'); onSelectSurface('board'); };
+  const onSelectRetainedReview = (runId: string, proposalId: string) => { review.selectIn(runId, proposalId); plane.selectRun(runId); if (reviewLayout === 'single') setReviewLayout('stacked'); showBoardPaneOwnContent('review'); onSelectSurface('board'); };
   const artifactController = useDAGJobsArtifacts(client, { runId: plane.selectedRunId, enabled: enabled && ready, active: enabled && ready && (activeSurface === 'jobs' || activeSurface === 'board'), onReviewProposal });
   const jobReviews = useDAGJobsReviews(client, selectedRun?.run_id, selectedRun?.revision);
   const runEvidence = selectedRun ? <DAGJobsRunEvidence run={selectedRun} artifacts={artifactController} /> : null;

@@ -1,0 +1,16 @@
+/* While the pane shows its own content the slot adds no box, so the pane's own layout rules hold unchanged. */
+.boardPaneSlot,
+.boardPaneSlot__own { display: contents; }
+.boardPaneSlot__own[hidden] { display: none; }
+/* In a flex pane (the review region) the pane's content fills it, as it did before the slot wrapped it. */
+.boardPaneSlot__own > * { flex: 1 1 0; }
+
+/* Showing a conversation, the slot fills the pane. */
+.boardPaneSlot[data-showing] {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}

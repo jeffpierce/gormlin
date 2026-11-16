@@ -61,6 +61,8 @@ import { ContextWindowChoice } from '../usage/ContextWindowChoice';
 import { windowChoiceAnnouncement, windowChoiceOptions } from '../usage/contextWindowChoiceText';
 import { useWindowChoiceMutation } from './useWindowChoiceMutation';
 import { sendAgain, type SendAgainActionRequest } from './messageActions';
+import { useBoardPanes } from './useBoardPanes';
+import { BoardPanesProvider } from './BoardPaneDragLayer';
 export function Layout() {
   const shell = useShellState();
   useTextSizing();
@@ -127,7 +129,7 @@ export function Layout() {
     sendPreparedAnswer: host.sendPreparedBrowserAnswer, openConversation, onPrimeObserved: host.reconcileBrowserAnswerPrime });
   const openTranscriptLink = useTranscriptLinks({ browser, openBrowser: () => openStage('browser'),
     selectPage: () => browserAnswer.answer?.onSelectAnswer(''), reportError: setWorkflowError, announce });
-  useShellContextMenu(host.client, { openLink: openTranscriptLink, send: host.send });
+  useShellContextMenu(host.client, { openLink: openTranscriptLink, send: (text, interrupt, conversationId) => host.send(text, interrupt, undefined, conversationId) });
   const controlPanels = useWorkspacePanels({ host, usage, announce, displayControls: <ShellLayoutControls density={density} panePosition={shell.panePosition} onDensity={shell.setDensityOverride} onPanePosition={shell.setPanePosition} />, enabled: Boolean(host.ready) && !(compact && compactChat)
     && ['board', 'jobs', 'teams'].includes(shell.stageTab), activeSurface: compact && compactChat ? 'chat' : shell.stageTab,
     onOpenConversation: openConversation, onSelectSurface: openStage, onOpenChat: openChat,
@@ -161,6 +163,7 @@ export function Layout() {
     return sendAgain(text, host.send, receipt);
   }, [host.send]);
   const renderToolCall = useLayoutToolCalls(host.selectedRouteModel !== null, sendAgainFromFailure);
+  const boardPanes = useBoardPanes({ host, compact, stageTab: shell.stageTab, openStage, announce, renderToolCall, openLink: openTranscriptLink, modelOptions: modelPicker.options });
   const selectedModel = modelPicker.options.find((option) => option.routeModel && effectiveRouteChoice
     && (option.routeModel.pool_id ?? '') === (effectiveRouteChoice.pool_id ?? '')
     && option.routeModel.account_id === effectiveRouteChoice.account_id
@@ -206,7 +209,7 @@ export function Layout() {
       {controlPanels.admin}
     </Stage>
   ); return (
-    <WebMCPContext.Provider value={webmcp}>
+    <WebMCPContext.Provider value={webmcp}><BoardPanesProvider value={boardPanes.context} store={boardPanes.store}>
     <div
       className="layout"
       data-shell-mode={responsive.mode}
@@ -263,7 +266,7 @@ export function Layout() {
         )}
       </div>
     </div>
-    </WebMCPContext.Provider>
+    </BoardPanesProvider></WebMCPContext.Provider>
   );
 }
 export default Layout;

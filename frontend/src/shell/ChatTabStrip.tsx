@@ -9,6 +9,7 @@ import {
 import { useRovingTabIndex } from '../primitives/focus';
 import { OverflowMenu } from '../primitives/tabs/OverflowMenu';
 import { ChatTabItems } from './ChatTabItems';
+import { ChatTabBoardMenuItems } from './ChatTabBoardMenuItems';
 import '../primitives/target-size/target-size.css';
 import type { ConversationTab, TabId } from '../primitives/tabs';
 import {
@@ -231,6 +232,7 @@ export function ChatTabStrip({
           onClick={() => activateMenuAction('duplicate')}>Branch (empty, no history)</button>
         <button type="button" role="menuitem" className="target-size" onClick={() => activateMenuAction('mute')}>{tabs.find((tab) => tab.id === menuTabId)?.muted ? 'Unmute this stream' : 'Mute this stream'}</button>
         {onRepository && <button type="button" role="menuitem" className="target-size" onClick={() => activateMenuAction('repository')}>Repository…</button>}
+        <ChatTabBoardMenuItems conversationId={menuTabId} onDone={() => { setMenuTabId(undefined); tabRefs.current.get(menuTabId)?.focus(); }} />
         <button type="button" role="menuitem" className="target-size chat-tab-strip__danger" onClick={() => activateMenuAction('close')}>Close tab</button>
       </div> : null}
     </div>

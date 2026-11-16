@@ -8,7 +8,8 @@ import { ContextMenuLabel, installShellContextMenuSurface, matchingContextMenuTa
 
 export interface ShellContextMenuOptions {
   readonly openLink: (url: string) => void;
-  readonly send: (text: string, interrupt: boolean) => string | null;
+  /** Sends to the named conversation, or to the active chat tab when none is named. */
+  readonly send: (text: string, interrupt: boolean, conversationId?: string) => string | null;
 }
 
 interface CommandEvent { readonly schema_version: string; readonly payload: Record<string, unknown> }
@@ -188,7 +189,9 @@ async function execute(client: HostClient, options: ShellContextMenuOptions, com
       return;
     }
     try {
-      const requestID = sendAgain(source, options.send);
+      // A failed message in a Board pane goes again to that pane's conversation, not to the active chat tab.
+      const paneConversation = target.message?.closest<HTMLElement>('[data-board-pane-conversation]')?.dataset.boardPaneConversation;
+      const requestID = sendAgain(source, (text, interrupt) => options.send(text, interrupt, paneConversation));
       if (!requestID) {
         publishShellContextMenuNotice('Gormlin could not send this message again. Check the Chat composer and try again.');
         report(client, command, label, false, 'normal_send_path_refused');

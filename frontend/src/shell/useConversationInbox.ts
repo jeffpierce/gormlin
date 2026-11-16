@@ -152,8 +152,9 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
   const composerBusy = (controller: ConversationController | null | undefined): boolean => hasComposerBusy(controller,
     controller !== undefined && controller !== null && [...held.current.values()].some((local) =>
       local.chip.item.conversation_id === controller.id && local.phase === 'submitting'), awaiting.current);
-  const send = useCallback((text: string, interrupt = false, sendAgain?: SendAgainIntent): string | null => {
-    const id = sendAgain?.conversationId ?? activeID.current; const controller = id === null ? undefined : current.current[id];
+  // `target` names a conversation shown outside Chat (a Board pane); without it the active tab is meant.
+  const send = useCallback((text: string, interrupt = false, sendAgain?: SendAgainIntent, target?: string): string | null => {
+    const id = sendAgain?.conversationId ?? target ?? activeID.current; const controller = id === null ? undefined : current.current[id];
     if (id && transitioning?.current.has(id)) { announce?.('assertive', 'Wait for the conversation action to finish before sending.'); return null; }
     const busy = composerBusy(controller);
     if (!id || !controller?.hydrated || (!controller.selectedRouteModel && !busy) || !scopeOf(controller)) {
@@ -181,18 +182,18 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     changed(); return itemID;
   }, [activeID, announce, current, holdMS, mutate, submit, transitioning]);
 
-  const stop = useCallback(async (intent: 'stop' | 'interrupt' = 'stop') => {
-    const id = activeID.current; const controller = id && current.current[id]; const scope = controller && scopeOf(controller);
+  const stop = useCallback(async (intent: 'stop' | 'interrupt' = 'stop', target?: string) => {
+    const id = target ?? activeID.current; const controller = id && current.current[id]; const scope = controller && scopeOf(controller);
     if (!id || !scope) return;
     await client.conversationStop(scope, intent); void poll(id); void refresh(id);
   }, [activeID, client, current, poll, refresh]);
-  const interrupt = useCallback(async () => {
-    const id = activeID.current; if (!id) return;
+  const interrupt = useCallback(async (target?: string) => {
+    const id = target ?? activeID.current; if (!id) return;
     for (const [key, local] of held.current) if (local.chip.item.conversation_id === id) await submit(id, key, 'accumulate');
-    await stop('interrupt');
+    await stop('interrupt', id);
   }, [activeID, stop, submit]);
-  const escape = useCallback((): boolean => {
-    const id = activeID.current; if (!id) return false;
+  const escape = useCallback((target?: string): boolean => {
+    const id = target ?? activeID.current; if (!id) return false;
     const locals = [...held.current.values()].filter((local) => local.chip.item.conversation_id === id && local.phase === 'held');
     const local = locals[locals.length - 1];
     if (local) {
@@ -204,7 +205,7 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     }
     const controller = current.current[id];
     if (controller?.draft.trim() || controller?.images.length) return true;
-    void stop().catch((error) => announce?.('assertive', typedErrorOf(error)?.message ?? 'Stop was not confirmed.'));
+    void stop('stop', id).catch((error) => announce?.('assertive', typedErrorOf(error)?.message ?? 'Stop was not confirmed.'));
     return true;
   }, [activeID, announce, current, mutate, stop]);
 

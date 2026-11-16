@@ -176,6 +176,8 @@ export function useConversationControllers(options: UseConversationControllersOp
     await run;
   }, [client, current, mutate, write]);
   const setDraft = useCallback((draft: string) => { if (activeID.current !== null) mutate(activeID.current, (item) => ({ ...item, draft })); }, [mutate]);
+  // A conversation shown outside Chat (a Board pane) edits the same saved draft its tab shows.
+  const setDraftFor = useCallback((id: string, draft: string) => mutate(id, (item) => ({ ...item, draft })), [mutate]);
   const appendDraft = useCallback((text: string): boolean => {
     const id = activeID.current;
     if (id === null || !current.current[id]) return false;
@@ -220,8 +222,8 @@ export function useConversationControllers(options: UseConversationControllersOp
       standingAgentId: item.coordinate.standing_agent_id, title: item.title, operations: item.operations,
       messages: item.messages, hydrated: item.hydrated })),
     loadBrowserConversation,
-    tabs: tabsFor(controllers, catalog, tabs.tabOrder, activeId),
-    active, activeId, select, setDraft, appendDraft, send: inbox.send, inbox, sendBrowserAsk: operations.sendBrowserAsk, sendPreparedBrowserAnswer,
+    tabs: tabsFor(controllers, catalog, tabs.tabOrder, activeId), tabOrder: tabs.tabOrder, tabsSettled: tabs.settled, conversations: controllers,
+    active, activeId, select, setDraft, setDraftFor, appendDraft, send: inbox.send, inbox, sendBrowserAsk: operations.sendBrowserAsk, sendPreparedBrowserAnswer,
     recoverableDrafts: Object.values(controllers).filter((item) => (item.id !== activeId || !item.attachment) && (item.draft || item.images.length > 0)),
     reconcileBrowserAnswerPrime: operations.reconcileBrowserAnswerPrime, cancel: operations.cancel,
     create, createForAgent, resume, promote, detach: tabs.closeTab, closeTab: tabs.closeTab,

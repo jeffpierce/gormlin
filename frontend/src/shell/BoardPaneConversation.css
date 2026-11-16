@@ -1,0 +1,82 @@
+@import '../primitives/target-size/target-size.css';
+
+/* The conversation fills its Board pane: header, the transcript as its own scroller, then the composer. */
+.boardPaneConversation {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  background: var(--color-shell-chat);
+  color: var(--color-text-primary);
+}
+
+.boardPaneConversation__header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 40px;
+  padding: 0 var(--space-sm) 0 var(--space-lg);
+  border-bottom: 1px solid var(--color-shell-border);
+  background: var(--color-shell-chat-chrome);
+}
+
+.boardPaneConversation__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font: var(--font-weight-semibold) var(--font-size-13) var(--font-sans);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.boardPaneConversation__giveBack {
+  display: inline-flex;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+.boardPaneConversation__giveBack:hover { background: var(--color-surface-overlay); color: var(--color-text-primary); }
+
+.boardPaneConversation__transcript {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.boardPaneConversation__note {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: var(--space-lg);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-13);
+}
+
+/* Clear of the composer's focus ring, which is drawn outside its box. */
+.boardPaneConversation__model {
+  margin: var(--space-sm) 0 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-12);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Files are attached from Chat; the pane offers no attach control it cannot carry out. */
+.boardPaneConversation .gormlinComposer__attach { display: none; }
+
+@media (forced-colors: active) {
+  .boardPaneConversation__header { border-bottom-color: CanvasText; }
+  .boardPaneConversation__giveBack { border: 1px solid CanvasText; color: CanvasText; background: Canvas; }
+}

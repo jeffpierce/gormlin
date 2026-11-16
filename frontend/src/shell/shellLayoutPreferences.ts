@@ -1,5 +1,6 @@
 import type { Density, PanePosition, StageLayout, StageTab } from './useShellState';
 import { TEAMS_UI_RELEASED } from './releaseFeatures';
+import { NO_PLACEMENTS, readBoardPanePlacements, type BoardPanePlacements } from './boardPanePlacement';
 
 const KEY = 'gormlin.shell.layout.v1';
 export interface ShellLayoutPreferences {
@@ -13,11 +14,13 @@ export interface ShellLayoutPreferences {
   readonly reviewLayout: 'single' | 'stacked' | 'side';
   readonly reviewStack: number;
   readonly reviewSide: number;
+  /** Conversations shown in Board panes in place of the pane's own content (boardPanePlacement.ts). */
+  readonly boardPanes: BoardPanePlacements;
 }
 export const DEFAULT_SHELL_LAYOUT: ShellLayoutPreferences = {
   stageTab: 'board', stageLayout: 'single', panePosition: 'left', chatSplit: 40,
   densityOverride: null, compactChat: true, chatCollapsed: false,
-  reviewLayout: 'stacked', reviewStack: 54, reviewSide: (1.1 / 2.1) * 100,
+  reviewLayout: 'stacked', reviewStack: 54, reviewSide: (1.1 / 2.1) * 100, boardPanes: NO_PLACEMENTS,
 };
 const tabs = ['board', 'browser', 'jobs', 'admin', ...(TEAMS_UI_RELEASED ? ['teams'] : [])];
 const layouts = ['single', 'stacked', 'side'];
@@ -43,6 +46,7 @@ export function readShellLayout(): ShellLayoutPreferences {
       reviewLayout: layouts.includes(String(value.reviewLayout)) ? value.reviewLayout as ShellLayoutPreferences['reviewLayout'] : DEFAULT_SHELL_LAYOUT.reviewLayout,
       reviewStack: bounded(value.reviewStack, 20, 80, DEFAULT_SHELL_LAYOUT.reviewStack),
       reviewSide: bounded(value.reviewSide, 20, 80, DEFAULT_SHELL_LAYOUT.reviewSide),
+      boardPanes: readBoardPanePlacements(value.boardPanes),
     };
   } catch (cause: unknown) {
     console.warn('shell.layout.restore_failed', { cause_kind: cause instanceof Error ? cause.name : typeof cause, effect: 'default layout used' });
