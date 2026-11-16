@@ -1,0 +1,6 @@
+// The application manifest of gormlin.exe, as resource 1 of type 24
+// (RT_MANIFEST): the one Windows reads when it starts the executable. The
+// browser engine's processes are this executable started again, so every one
+// of them runs under it. tools/build-cgo.ps1 compiles this file with windres
+// into the object the C toolchain links as the executable's manifest.
+1 24 "gormlin.exe.manifest"

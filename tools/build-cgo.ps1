@@ -1,12 +1,15 @@
 #Requires -Version 5.1
-# Helper for tools/build.ps1: resolves the pinned cgo compiler and ensures
-# CEF is fetched beside the exe. Split out of build.ps1 to keep that file
-# under the 300-line convention.
+# Helper for tools/build.ps1: resolves the pinned cgo compiler, ensures CEF is
+# fetched beside the exe, and links the executable's application manifest.
+# Split out of build.ps1 to keep that file under the 300-line convention.
 #
-# Exposes function Resolve-CgoBuildInputs, called via dot-sourcing:
+# Exposes these functions, called via dot-sourcing:
 #   . (Join-Path $PSScriptRoot 'build-cgo.ps1')
-#   $cgo = Resolve-CgoBuildInputs -RepoRoot $repoRoot -ToolsDir $PSScriptRoot
-#     -> @{ CcPath = <string>; GccVersionLine = <string>; CefDistSize = <string> }
+#   $cgo = Resolve-CgoBuildInputs -RepoRoot $repoRoot -ToolsDir $PSScriptRoot -OutputPath $exe
+#     -> @{ CcPath; GccVersionLine; CefDistSize; CefCflags }
+#   $manifest = New-ExecutableManifestObject -CcPath $cgo.CcPath -ToolsDir $PSScriptRoot -WorkDir $dir
+#     -> @{ Windres; ExtLdflags }
+#   Test-ExecutableManifest -Windres $manifest.Windres -ExePath $exe
 $ErrorActionPreference = 'Stop'
 
 function Resolve-CgoBuildInputs {
@@ -115,5 +118,94 @@ function Resolve-CgoBuildInputs {
         GccVersionLine = $gccVersionLine
         CefDistSize    = $cefDistSize
         CefCflags      = $cefCflags
+    }
+}
+
+# The executable's application manifest is tools/windows/gormlin.exe.manifest.
+# gcc links an object named default-manifest.o into every executable and looks
+# for it in each -B directory before its own library directory. This compiles
+# the manifest, with the windres beside the C compiler, into that object in
+# WorkDir and returns the linker flag that puts WorkDir first, so the
+# executable carries this manifest alone. The toolchain's own default manifest
+# declares no Windows version, and it cannot be overridden from a .syso: ld
+# then keeps both manifests (".rsrc merge failure: multiple non-default
+# manifests").
+function New-ExecutableManifestObject {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$CcPath,
+
+        [Parameter(Mandatory)]
+        [string]$ToolsDir,
+
+        [Parameter(Mandatory)]
+        [string]$WorkDir
+    )
+
+    # Tool errors are read from the exit code; Continue keeps Windows
+    # PowerShell from stopping on the first line a tool writes to stderr.
+    $ErrorActionPreference = 'Continue'
+    $manifestDir = Join-Path $ToolsDir 'windows'
+    $windres = Join-Path (Split-Path -Parent $CcPath) 'windres.exe'
+    if (-not (Test-Path -LiteralPath $windres -PathType Leaf)) {
+        throw "STEP executable manifest: windres.exe is not beside the C compiler: $windres"
+    }
+    New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null
+    $object = Join-Path $WorkDir 'default-manifest.o'
+    & $windres --include-dir $manifestDir -i (Join-Path $manifestDir 'gormlin-manifest.rc') -O coff -o $object 2>&1 |
+        ForEach-Object { Write-Host "$_" }
+    if ($LASTEXITCODE -ne 0) { throw "STEP executable manifest: windres failed with exit code $LASTEXITCODE" }
+
+    # gcc splits the -B folder at spaces when it puts default-manifest.o on
+    # the link line, so a folder whose path has spaces goes by its short name.
+    $prefixDir = [System.IO.Path]::GetFullPath($WorkDir)
+    if ($prefixDir -match '\s') {
+        $prefixDir = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($prefixDir).ShortPath
+    }
+    if ($prefixDir -match '\s') {
+        throw "STEP executable manifest: the folder has spaces in its path and no short name, which the C toolchain cannot link from: $WorkDir"
+    }
+    $prefix = $prefixDir.Replace('\', '/').TrimEnd('/') + '/'
+    $expected = [System.IO.Path]::GetFullPath((Join-Path $prefixDir 'default-manifest.o'))
+    $toolchainDefault = [System.IO.Path]::GetFullPath(((& $CcPath '-print-file-name=default-manifest.o') -join '').Trim())
+    $linked = ((& $CcPath "-B$prefix" '-print-file-name=default-manifest.o') -join '').Trim()
+    if ([System.IO.Path]::GetFullPath($linked) -ne $expected) {
+        throw "STEP executable manifest: with -B$prefix gcc links $linked instead of $expected"
+    }
+    Write-Host "manifest: the link takes $expected (tools/windows/gormlin.exe.manifest) in place of the toolchain's $toolchainDefault"
+    return @{
+        Windres    = $windres
+        ExtLdflags = "-extldflags -B$prefix"
+    }
+}
+
+# Reads the application manifest back out of the linked executable with the
+# toolchain's windres. The build fails unless the executable carries exactly
+# one manifest and it declares Windows 10 and 11; without that, Windows
+# reports version 6.2 to every Gormlin process.
+function Test-ExecutableManifest {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Windres,
+
+        [Parameter(Mandatory)]
+        [string]$ExePath
+    )
+
+    $ErrorActionPreference = 'Continue'
+    $windows10 = '{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}'
+    $resources = (& $Windres -J coff -O rc -i $ExePath 2>&1 | ForEach-Object { "$_" }) -join "`n"
+    if ($LASTEXITCODE -ne 0) {
+        throw "STEP executable manifest check: windres could not read $ExePath (exit code $LASTEXITCODE): $resources"
+    }
+    $manifests = [regex]::Matches($resources, '/\* RT_MANIFEST \*/').Count
+    $declared = @([regex]::Matches($resources, 'supportedOS Id=""(\{[0-9A-Fa-f-]+\})""') |
+        ForEach-Object { $_.Groups[1].Value })
+    $declaredText = if ($declared.Count -gt 0) { $declared -join ' ' } else { 'none' }
+    Write-Host "manifest: $ExePath carries $manifests manifest resource(s); supportedOS $declaredText"
+    if ($manifests -ne 1 -or $declared -notcontains $windows10) {
+        throw "STEP executable manifest check: $ExePath must carry one manifest that declares Windows 10 and 11 ($windows10)"
     }
 }

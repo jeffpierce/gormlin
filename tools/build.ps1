@@ -183,7 +183,12 @@ try {
         $oldCgoEnabled = $env:CGO_ENABLED
         $oldCc = $env:CC
         $oldCgoCflags = $env:CGO_CFLAGS
+        # The application manifest (tools/windows/gormlin.exe.manifest) is
+        # compiled for this link alone, into a folder of its own.
+        $manifestWork = Join-Path ([System.IO.Path]::GetTempPath()) ('gormlin-manifest-' + [guid]::NewGuid().ToString('N'))
         try {
+            Write-Host '==> executable manifest (windres)'
+            $manifest = New-ExecutableManifestObject -CcPath $cgo.CcPath -ToolsDir $PSScriptRoot -WorkDir $manifestWork
             $env:CGO_ENABLED = '1'
             $env:CC = $cgo.CcPath
             $env:CGO_CFLAGS = (($cgo.CefCflags + ' ' + $oldCgoCflags).Trim())
@@ -191,7 +196,7 @@ try {
                 'build',
                 '-trimpath',
                 '-ldflags',
-                $ldflags,
+                "$ldflags $($manifest.ExtLdflags)",
                 '-o',
                 $exePath,
                 './cmd/gormlin'
@@ -201,10 +206,15 @@ try {
             $env:CGO_ENABLED = $oldCgoEnabled
             $env:CC = $oldCc
             $env:CGO_CFLAGS = $oldCgoCflags
+            if (Test-Path -LiteralPath $manifestWork) {
+                Remove-Item -LiteralPath $manifestWork -Recurse -Force
+            }
         }
         if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
             throw "STEP go build reported success but the output is missing: $exePath"
         }
+        Write-Host '==> executable manifest check'
+        Test-ExecutableManifest -Windres $manifest.Windres -ExePath $exePath
         Write-Host ("Built {0} -> {1} in {2}s" -f $gitDescribe, $exePath, $stopwatch.Elapsed.TotalSeconds.ToString('F2', [Globalization.CultureInfo]::InvariantCulture))
     }
     finally {
