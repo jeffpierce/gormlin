@@ -23,14 +23,12 @@
   .onboarding .onboarding__checkRow > button { margin-inline-start: auto; }
   .onboarding .onboarding__laneFields label { min-width: 0; max-width: 100%; }
   .onboarding .onboarding__laneFields :is(input, select, button) { max-width: 100%; }
-  .onboarding .onboarding__agentGrid label { grid-column: span 3; }
-  .onboarding .onboarding__agentGrid label:last-child { grid-column: 1 / -1; }
+  .onboarding .onboarding__agentGrid .onboarding__agentField { grid-column: 1 / -1; }
 }
 @media (max-width: 560px) {
   .onboarding .onboarding__rail { padding-inline: 12px; }
   .onboarding .onboarding__content { padding: 24px 12px; }
   .onboarding .onboarding__lane { padding: 21px 16px; }
-  .onboarding .onboarding__agentGrid label { grid-column: 1 / -1; }
   .onboarding .onboarding__footer { display: grid; grid-template-columns: auto auto; justify-content: space-between; padding: 12px; }
   .onboarding .onboarding__footer > span { grid-column: 1 / -1; grid-row: 2; margin: 0; white-space: normal; overflow-wrap: anywhere; }
   .onboarding .onboarding__footer > .onboarding__continue { grid-column: 2; grid-row: 1; }

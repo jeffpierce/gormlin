@@ -44,13 +44,21 @@ func (r *Router) routeSourceModels(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
+		startWindows := addStartWindows(ctx, deps, request, &reply)
+		tooSmall, unknown := startWindowCounts(reply.StartWindows)
+		if startWindows != "answered" && startWindows != "not_asked" && startWindows != "no_inventory" {
+			log.Info("source models start windows not answered", "module", "bridge", "operation_id", string(request.CommandID),
+				"decision_point", "first_run_start_window", "account_id", reply.AccountID, "route_instance_id", reply.RouteInstanceID,
+				"cause", startWindows, "effect", "the model list is shown without window marks")
+		}
 		kind, payload := OutboundWire(KindReply, seam.SourceModelsSchema, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 		log.Debug("source models bridge reply", "module", "bridge",
 			"operation_id", string(request.CommandID), "decision", "reply_posted",
 			"source_id", reply.SourceID, "account_id", reply.AccountID, "route_type_id", reply.RouteTypeID,
 			"inventory_observed", reply.InventoryObserved, "cause_type", string(reply.CauseType),
-			"models", len(reply.Models), "served_from", reply.ServedFrom, "age", reply.Age)
+			"models", len(reply.Models), "served_from", reply.ServedFrom, "age", reply.Age,
+			"start_windows", startWindows, "start_windows_too_small", tooSmall, "start_windows_unknown", unknown)
 	})
 	if !ok {
 		r.replyRejection(env, rejection, log)

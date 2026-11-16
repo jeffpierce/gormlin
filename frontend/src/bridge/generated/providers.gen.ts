@@ -653,6 +653,16 @@ export interface ProviderTopologyVendor {
   readonly enabled: boolean;
 }
 
+export interface SourceModelStartWindow {
+  readonly vendor_model_id: string;
+  readonly window_tokens: number;
+  readonly usable_tokens: number;
+  readonly start_tokens: number;
+  readonly window_source?: string;
+  readonly forces_compaction: boolean;
+  readonly unknown?: string;
+}
+
 export type SourceModelsCause = 'credential-absent' | 'credential-unreadable' | 'credential-rejected' | 'provider-unavailable' | 'inventory-invalid' | 'unsupported';
 
 export interface SourceModelsReply {
@@ -674,6 +684,7 @@ export interface SourceModelsReply {
   readonly cause_detail?: string;
   readonly served_from?: SourceModelsServedFrom;
   readonly age?: string;
+  readonly start_windows?: readonly SourceModelStartWindow[];
 }
 
 export interface SourceModelsRequest {
@@ -686,6 +697,7 @@ export interface SourceModelsRequest {
   readonly endpoint?: string;
   readonly account_id?: string;
   readonly route_instance_id?: string;
+  readonly start_windows?: boolean;
 }
 
 export type SourceModelsServedFrom = 'retained' | 'coalesced';

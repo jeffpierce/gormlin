@@ -67,10 +67,16 @@ export function useOnboardingFlow(client: HostClient, topology: ProviderTopology
     reporter.current?.report({ level: 'info', event: 'onboarding.existing_account_offered', surface: 'onboarding',
       fields: { route: account.route.id, account_id: existing.accountId, route_instance_id: existing.routeInstanceId, healthy_accounts: existing.count } });
   }, [account.route.id, connected, existing?.accountId, existing?.routeInstanceId, modelDefault.loaded]);
+  // A model the person (or the saved default) chose stays chosen, too small or not. Otherwise the step preselects the
+  // host-backed preferred model, and nothing when every listed model is too small: Continue then waits for a choice.
   useEffect(() => {
     if (models.observed && models.choices.length === 0) { setModelId(''); return; }
-    if (models.choices.length && !models.choices.some((row) => row.id === modelId)) setModelId(models.choices[0].id);
-  }, [models.choices, models.observed, modelId]);
+    if (!models.choices.length || models.choices.some((row) => row.id === modelId)) return;
+    setModelId(models.preferred);
+    const position = models.choices.findIndex((row) => row.id === models.preferred);
+    reporter.current?.report({ level: 'info', event: 'onboarding.model_preselected', surface: 'onboarding',
+      fields: { model: models.preferred || null, passed_over: position < 0 ? models.choices.length : position, listed: models.choices.length } });
+  }, [models.choices, models.observed, models.preferred, modelId]);
   const failure = (value: unknown) => {
     const cause = setupCause(value); setError(`Setup could not confirm this step: ${causeWords(cause)}. You can still skip setup.`);
     reporter.current?.report({ level: 'warn', event: 'onboarding.step_failed', surface: 'onboarding', cause, fields: { step, route: compatKind ? `compat:${compatKind}` : account.route.id } });

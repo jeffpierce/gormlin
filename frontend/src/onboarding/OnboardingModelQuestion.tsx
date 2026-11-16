@@ -1,14 +1,19 @@
 /**
- * Step 2, "Which model do you want to start with?": the primary agent's starting model.
+ * Step 2, "Which model do you want to start with?": the primary agent's starting model, its
+ * display name and the default thinking level.
  *
- * The provider listed these; nobody types a model id. The first entry is selected
- * so the person can simply continue, and a listing the host could not make is one
- * state row with its own cause word - never an invented list and never a sentence
- * about what the control will not do.
+ * The provider listed these models; nobody types a model id. The first model a new
+ * conversation fits is selected so the person can simply continue; a model the host
+ * found too small stays in the list, marked, and can still be chosen. When every model
+ * is too small nothing is selected and one line says why. A listing the host could not
+ * make is one state row with its own cause word - never an invented list and never a
+ * sentence about what the control will not do. The name and the level are shown only
+ * after the host's own values were read (usePrimaryAgentFields).
  */
 import type { RefObject } from 'react';
 import { OnboardingStateRow } from './OnboardingStateRow';
-import type { RouteModels } from './useRouteModels';
+import { preferredChoice, type RouteModels } from './useRouteModels';
+import type { PrimaryAgentFields } from './usePrimaryAgentFields';
 import type { ProviderRoute } from '../providers/providerRoutes';
 import { stateFor } from '../state-vocab';
 import { modelInventoryReuseText } from '../bridge/modelInventoryText';
@@ -20,14 +25,21 @@ export interface OnboardingModelQuestionProps {
   readonly modelId: string;
   readonly busy: boolean;
   readonly onModel: (id: string) => void;
+  readonly primary: PrimaryAgentFields;
   readonly heading: RefObject<HTMLHeadingElement>;
 }
 
 const LEDE = 'Your primary agent starts on this model. Change it any time.';
+/** The design's levels. A saved value outside them stays selectable so it is never silently replaced. */
+const LEVELS = ['minimal', 'low', 'medium', 'high', 'max'];
+const levelLabel = (level: string): string => level === 'provider_default' ? 'Model default' : level;
 
-export function OnboardingModelQuestion({ route, models, modelId, busy, onModel, heading }: OnboardingModelQuestionProps) {
+export function OnboardingModelQuestion({ route, models, modelId, busy, onModel, primary, heading }: OnboardingModelQuestionProps) {
   const empty = models.observed && models.choices.length === 0;
+  const noneFits = models.choices.length > 0 && preferredChoice(models.choices) === '';
   const reuseNote = models.inventory ? modelInventoryReuseText(models.inventory) : undefined;
+  const levels = primary.level && !LEVELS.includes(primary.level) ? [primary.level, ...LEVELS] : LEVELS;
+  const locked = busy || primary.saving;
   return <section className="setup__question">
     <h2 ref={heading} tabIndex={-1}>Which model do you want to start with?</h2>
     <p className="onboarding__lede">{LEDE}</p>
@@ -40,16 +52,36 @@ export function OnboardingModelQuestion({ route, models, modelId, busy, onModel,
         ? `Selected model ${modelId || '(unknown)'} unavailable: its provider was removed. Choose another provider and model.`
         : `No ${route.label} model list`} cause={models.failure === 'account_removed' ? undefined : causeWords(models.failure)} live="alert" />}
     {!models.listing && empty && <OnboardingStateRow state={stateFor('empty')} line={models.inventory?.models.length ? 'No chat models available on this connection' : `${route.label} listed no models`} />}
-    {!models.listing && models.choices.length > 0 && <div className="onboarding__agentGrid">
-      <div className="setup__field onboarding__modelField">
+    {!models.listing && noneFits && <p role="status">None of these models can hold a new conversation without summarising it first.</p>}
+    {primary.error && <OnboardingStateRow state={stateFor(primary.loaded ? 'failed' : 'unavailable')} line={primary.error} live="alert"
+      retry={{ run: primary.loaded ? () => void primary.save() : primary.read }} />}
+    {primary.saving && <OnboardingStateRow state={stateFor('loading')} line="Saving the primary agent" />}
+    <div className="onboarding__agentGrid">
+      {primary.loaded && <div className="setup__field onboarding__agentField onboarding__agentField--name">
+        <label htmlFor="setup-agent-name">Display name</label>
+        <input id="setup-agent-name" value={primary.name} disabled={locked} maxLength={128} autoComplete="off"
+          onChange={(event) => primary.setName(event.target.value)} />
+      </div>}
+      {!models.listing && models.choices.length > 0 && <div className="setup__field onboarding__agentField onboarding__agentField--model">
         <label htmlFor="setup-model">Model</label>
-        <select id="setup-model" value={modelId} disabled={busy} onChange={(event) => onModel(event.target.value)}>
+        <select id="setup-model" value={modelId} disabled={locked} onChange={(event) => onModel(event.target.value)}>
+          {!modelId && <option value="" disabled>Choose a model</option>}
           {models.choices.map((choice) => <option key={choice.id} value={choice.id}>
-            {choice.label}
+            {choice.tooSmall ? `${choice.label} (window too small)` : choice.label}
           </option>)}
         </select>
-      </div>
-    </div>}
+      </div>}
+      {primary.loaded && <div className="setup__field onboarding__agentField">
+        <label htmlFor="setup-thinking-level">Default thinking level</label>
+        <select id="setup-thinking-level" value={primary.level} disabled={locked} aria-describedby="setup-thinking-level-help"
+          onChange={(event) => primary.setLevel(event.target.value)}>
+          {levels.map((level) => <option key={level} value={level}>{levelLabel(level)}</option>)}
+        </select>
+        <small id="setup-thinking-level-help">{primary.ownLevel
+          ? `${primary.name.trim() || 'The primary agent'} sets its own level, ${levelLabel(primary.ownLevel)}; agents that set none use this.`
+          : 'minimal, low, medium, high, max.'}</small>
+      </div>}
+    </div>
   </section>;
 }
 

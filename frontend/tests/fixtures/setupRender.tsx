@@ -9,13 +9,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { ClaudeCodeConsentPanel, type ClaudeCodeConsentPanelProps } from '../../src/onboarding/ClaudeCodeConsentPanel';
 import { OnboardingModelQuestion } from '../../src/onboarding/OnboardingModelQuestion';
 import { OnboardingStateRow } from '../../src/onboarding/OnboardingStateRow';
-import { modelChoices, type RouteModels } from '../../src/onboarding/useRouteModels';
+import { modelChoices, preferredChoice, type RouteModels } from '../../src/onboarding/useRouteModels';
+import type { PrimaryAgentFields } from '../../src/onboarding/usePrimaryAgentFields';
 import { routeScreen } from '../../src/onboarding/providerRouteScreen';
 import { PROVIDER_ROUTES, providerRoute, type ProviderRouteId } from '../../src/providers/providerRoutes';
 import type { DiscoveredCredentialSource } from '../../src/bridge/generated/providers.gen';
-import type { ProviderModel } from '../../src/bridge/generated/providers.gen';
+import type { ProviderModel, SourceModelStartWindow } from '../../src/bridge/generated/providers.gen';
 
-export { modelChoices, routeScreen, providerRoute, PROVIDER_ROUTES };
+export { modelChoices, preferredChoice, routeScreen, providerRoute, PROVIDER_ROUTES };
 export { ClaudeCodeInstallCommandLine, ClaudeCodeInstallCommandLine as INSTALL_COMMAND_LINE } from '../../src/bridge/generated/providers.gen';
 export { credentialDiscoveryRequests } from '../../src/bridge/credentialDiscoveryClient';
 export { sourceModelsRequests } from '../../src/bridge/sourceModelsClient';
@@ -24,12 +25,19 @@ export { sourceModelsCauseText } from '../../src/admin/providerAddAccount';
 export const renderConsentPanel = (props: ClaudeCodeConsentPanelProps): string =>
   renderToStaticMarkup(<ClaudeCodeConsentPanel {...props} />);
 
-/** Question 2 with a listing that came from a mocked host, and nothing else supplied. */
-export function renderModelQuestion(routeId: ProviderRouteId, models: readonly ProviderModel[], modelId: string): string {
-  const listing: RouteModels = { choices: modelChoices(models), listing: false, observed: true, failure: null };
+/** The primary agent's name and level before the host's values were read: the two fields are not shown. */
+const UNREAD_PRIMARY: PrimaryAgentFields = { loaded: false, name: '', level: '', saving: false, error: '',
+  setName: () => undefined, setLevel: () => undefined, read: () => undefined, save: async () => true };
+
+/** Question 2 with a listing (and its start-window answer, when given) that came from a mocked host. */
+export function renderModelQuestion(routeId: ProviderRouteId, models: readonly ProviderModel[], modelId: string,
+  windows?: readonly SourceModelStartWindow[]): string {
+  const choices = modelChoices(models, windows);
+  const listing: RouteModels = { choices, listing: false, observed: true, failure: null, refresh: () => undefined, stale: false,
+    preferred: preferredChoice(choices) };
   const noop = () => undefined;
   return renderToStaticMarkup(<OnboardingModelQuestion route={providerRoute(routeId)} models={listing}
-    modelId={modelId} busy={false} onModel={noop} heading={{ current: null }} />);
+    modelId={modelId} busy={false} onModel={noop} primary={UNREAD_PRIMARY} heading={{ current: null }} />);
 }
 
 /** A failed listing: one state row carrying the host's own cause word. */
@@ -37,7 +45,7 @@ export function renderModelFailure(routeId: ProviderRouteId, failure: string): s
   const listing: RouteModels = { choices: [], listing: false, observed: false, failure };
   const noop = () => undefined;
   return renderToStaticMarkup(<OnboardingModelQuestion route={providerRoute(routeId)} models={listing}
-    modelId="" busy={false} onModel={noop} heading={{ current: null }} />);
+    modelId="" busy={false} onModel={noop} primary={UNREAD_PRIMARY} heading={{ current: null }} />);
 }
 
 /** Question 1's row for one route, rendered from real discovery rows. */

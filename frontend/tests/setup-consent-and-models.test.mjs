@@ -116,6 +116,43 @@ test('question 2 lists the models the mocked host returned, first one selected',
   assert.equal(markup.includes('<input'), false, markup);
 });
 
+/*
+ * A local Ollama's first-listed model had a window smaller than Gormlin's own first request, and first run
+ * preselected it: the new chat's meter opened at ~229.9%. The host now answers, per listed model, whether the
+ * conversation "Open Gormlin" opens fits; the step preselects the first that is not too small, keeps the others
+ * selectable and marked, never marks a model whose window is unknown, and preselects nothing when none fits.
+ */
+test('question 2 preselects the first model a new conversation fits, and nothing when none fits', async () => {
+  const { modelChoices, preferredChoice } = render;
+  const models = [{ id: 'tiny:1b' }, { id: 'mystery:7b' }, { id: 'roomy:8b' }];
+  const row = (id, extra) => ({ vendor_model_id: id, window_tokens: 0, usable_tokens: 0, start_tokens: 9400, forces_compaction: false, ...extra });
+  const windows = [row('tiny:1b', { window_tokens: 4096, usable_tokens: 4096, forces_compaction: true }),
+    row('mystery:7b', { unknown: 'route_inventory_stale' }), row('roomy:8b', { window_tokens: 40960, usable_tokens: 32768 })];
+  const client = sourceModelsRequests(async (_kind, _schema, payload) => {
+    assert.equal(payload.start_windows, true);
+    return { schema_version: 'gormlin.source-models.v1', command_id: 'c3', source_id: 'account:a1', account_id: 'a1',
+      observed_at: '2026-11-15T12:00:00.000Z', models, inventory_observed: true, start_windows: windows };
+  });
+  const reply = await client.listSourceModels({ command_id: 'c3', account_id: 'a1', route_instance_id: 'r1', start_windows: true });
+  const choices = modelChoices(reply.models, reply.start_windows);
+  // Unknown is not a failure: the unknown model is the first one not too small.
+  assert.equal(preferredChoice(choices), 'mystery:7b');
+  assert.equal(preferredChoice(modelChoices(reply.models)), 'tiny:1b', 'with no answer the first listed model stays the default');
+  const markup = renderModelQuestion('ollama-local', reply.models, preferredChoice(choices), reply.start_windows);
+  assert.ok(markup.includes('<option value="tiny:1b">tiny:1b (window too small)</option>'), markup);
+  assert.ok(markup.includes('<option value="mystery:7b" selected="">mystery:7b</option>'), markup);
+  assert.ok(markup.includes('<option value="roomy:8b">roomy:8b</option>'), markup);
+  assert.equal(markup.includes('None of these models'), false, markup);
+  const tooSmall = windows.map((window) => ({ ...window, unknown: undefined, window_tokens: 4096, usable_tokens: 4096, forces_compaction: true }));
+  const none = modelChoices(reply.models, tooSmall);
+  assert.equal(preferredChoice(none), '');
+  const noneMarkup = renderModelQuestion('ollama-local', reply.models, '', tooSmall);
+  assert.ok(noneMarkup.includes('None of these models can hold a new conversation without summarising it first.'), noneMarkup);
+  // Nothing is selected, and every model can still be chosen.
+  assert.ok(noneMarkup.includes('<option value="" disabled="" selected="">Choose a model</option>'), noneMarkup);
+  assert.ok(noneMarkup.includes('<option value="roomy:8b">roomy:8b (window too small)</option>'), noneMarkup);
+});
+
 test('a listing the host could not make is one state row with its cause word', () => {
   const markup = renderModelFailure('openai-codex', 'Not supported');
   assert.ok(markup.includes('No OpenAI Codex model list'), markup);

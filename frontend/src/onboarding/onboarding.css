@@ -64,11 +64,13 @@
 .onboarding button:disabled { cursor: not-allowed; opacity: .55; }
 .onboarding .onboarding__step:disabled { cursor: default; opacity: 1; }
 .onboarding__agentGrid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 22px; max-width: 980px; margin-top: 28px; }
-.onboarding__agentGrid label { display: flex; flex-direction: column; min-width: 0; gap: 7px; grid-column: span 2; color: var(--onboarding-label); font-size: var(--font-size-13); font-weight: 600; }
-.onboarding__agentGrid label:nth-child(4), .onboarding__agentGrid label:nth-child(5) { grid-column: span 3; }
+/* The design's grid: the name on the first row (span 2), the model and the thinking level side by side below it (span 3 each). */
+.onboarding__agentGrid .onboarding__agentField { grid-column: span 3; max-width: none; min-width: 0; margin: 0; gap: 7px; }
+.onboarding__agentGrid .onboarding__agentField--name { grid-column: 1 / span 2; }
+.onboarding__agentGrid .onboarding__agentField--model { grid-column: 1 / span 3; }
+.onboarding__agentGrid .onboarding__agentField > label { color: var(--onboarding-label); font-size: var(--font-size-13); font-weight: 600; }
+.onboarding__agentGrid .onboarding__agentField > input { width: 100%; min-height: 44px; }
 .onboarding__agentGrid input, .onboarding__agentGrid select { font-size: var(--font-size-14); font-weight: 400; }
-.onboarding__agentGrid label:first-child input { font-family: var(--font-mono); }
-.onboarding__agentGrid .onboarding__modelField { grid-column: span 3; max-width: none; }
 .onboarding__agentGrid small { color: var(--onboarding-help); font-size: var(--font-size-12-5); font-weight: 400; line-height: 1.5; }
 .onboarding__checks { max-width: 1060px; margin-top: 24px; overflow: hidden; border: 1px solid var(--onboarding-border); border-radius: 12px; background: var(--onboarding-lane-bg); }
 .onboarding__checkRow { display: flex; align-items: flex-start; gap: 14px; padding: 16px 18px; border-bottom: 1px solid var(--onboarding-row-border); }

@@ -56,6 +56,10 @@ const (
 //
 // Exactly one form per request. AccountID together with any discovery
 // coordinate is refused, and so is a request that names neither.
+//
+// StartWindows (account form only) asks the reply to say, per listed model,
+// whether the conversation "Open Gormlin" opens fits it (SourceModelStartWindow).
+// First run asks it to choose the model it preselects; nothing else pays for it.
 type SourceModelsRequest struct {
 	CommandID       OpaqueID                 `json:"command_id"`
 	Force           bool                     `json:"force,omitempty"`
@@ -66,6 +70,7 @@ type SourceModelsRequest struct {
 	Endpoint        string                   `json:"endpoint,omitempty"`
 	AccountID       string                   `json:"account_id,omitempty"`
 	RouteInstanceID string                   `json:"route_instance_id,omitempty"`
+	StartWindows    bool                     `json:"start_windows,omitempty"`
 }
 
 // SourceModelsAccountForm reports whether this request names an enrolled
@@ -87,7 +92,7 @@ func (r SourceModelsRequest) ValidForm() bool {
 	if r.SourceModelsAccountForm() {
 		return r.SourceID == "" && r.Provider == "" && r.Kind == "" && r.EnvName == "" && r.Endpoint == ""
 	}
-	return !r.Force && r.RouteInstanceID == "" && r.SourceID != "" && r.Provider != "" && r.Kind != ""
+	return !r.Force && !r.StartWindows && r.RouteInstanceID == "" && r.SourceID != "" && r.Provider != "" && r.Kind != ""
 }
 
 // SourceModelsReply is secret-free. InventoryObserved true with an empty Models
@@ -127,6 +132,10 @@ type SourceModelsReply struct {
 	ServedFrom SourceModelsServedFrom `json:"served_from,omitempty"`
 	// Age is a compact duration (for example "42s") for a retained observation.
 	Age string `json:"age,omitempty"`
+	// StartWindows answers a request's StartWindows, one row per listed model
+	// that can be chosen, in Models order. Absent when not asked for, when the
+	// inventory was not observed, or when no answer could be made.
+	StartWindows []SourceModelStartWindow `json:"start_windows,omitempty"`
 }
 
 // SourceModels lists or reuses an enrolled-route inventory. The host may serve

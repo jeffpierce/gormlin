@@ -11,7 +11,7 @@ export function designStepOf(step: OnboardingStep): DesignStep {
 
 export const RAIL_COPY: Readonly<Record<DesignStep, { readonly title: string; readonly body: string }>> = {
   Provider: { title: 'Set up your provider', body: 'Choose the provider you have. Nothing here is required except one working provider.' },
-  'Primary agent': { title: 'Your primary agent', body: 'One agent answers you directly. Pick the model it starts on.' },
+  'Primary agent': { title: 'Your primary agent', body: 'One agent answers you directly. Name it and pick the model it starts on.' },
   Review: { title: 'Before you start', body: 'A list of what was actually observed, so you know what will work before you find out the hard way.' },
 };
 
