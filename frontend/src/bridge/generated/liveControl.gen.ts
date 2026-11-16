@@ -30,7 +30,7 @@ export interface JobDetachAdmission {
   readonly refusal?: JobDetachRefusal;
 }
 
-export type JobDetachRefusal = 'execution_deadline_reached' | 'cancel_requested' | 'host_shutdown';
+export type JobDetachRefusal = 'execution_deadline_reached' | 'cancel_requested' | 'host_shutdown' | 'already_moved';
 
 export type LiveControlAction = 'stop' | 'steer' | 'detach' | 'stop' | 'steer' | 'detach';
 

@@ -83,6 +83,18 @@ func (s *Store) AdmitCancel(ctx context.Context, command seam.JobCancelCommand) 
 	if err = s.commitAction(ctx, &b, action); err != nil {
 		return seam.JobCancelAdmission{}, err
 	}
+	// A cancel is never refused: it stops a moved job, and finds a job that
+	// is already stopping or ended unchanged. The receipt names what was first.
+	if first := decidedFirst(job, b.Waiter); first != "" {
+		effect := "the job was already stopping or ended; nothing changed"
+		if !job.CancelRequested && job.State != seam.JobTerminal {
+			effect = "the job was moved to the background; this cancel stops it"
+		}
+		s.afterMutation(func() {
+			s.log.Info("job cancel found an earlier decision", "receipt", true, "job_id", job.JobID, "command_id", command.CommandID,
+				"decision", first, "effect", effect)
+		})
+	}
 	s.logState(b.Record, "cancel-admitted")
 	return seam.JobCancelAdmission{Job: b.Record, Action: action}, nil
 }

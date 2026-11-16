@@ -144,22 +144,26 @@ func (s *Store) commitAction(ctx context.Context, b *body, action seam.JobAction
 	if b.retained == nil {
 		return jobErr(seam.CodeJobConflict, "the retained job for this control is unavailable")
 	}
-	reservation, err := s.jobs.TryReserveControlWrite(ctx, *b.retained, job)
+	reservation, waited, err := s.reserveControlWrite(ctx, *b.retained, job)
+	s.logReserveWait(b.Record.JobID, action.Receipt.CommandID, waited)
 	if err != nil {
-		s.afterMutation(func() {
-			s.actionMutationLog(slog.LevelWarn, "job control write reservation unavailable", "module", "jobs", "job_id", b.Record.JobID,
-				"command_id", action.Receipt.CommandID, "cause", err.Error(), "effect", "control action was not prepared")
-		})
-		if errors.Is(err, jobfiles.ErrControlReserveCapacity) {
+		s.actionMutationLog(slog.LevelWarn, "job control write reservation unavailable", "job_id", b.Record.JobID,
+			"command_id", action.Receipt.CommandID, "attempts", waited.attempts, "wait_ms", waited.waited.Milliseconds(),
+			"cause", err.Error(), "effect", "control action was not prepared")
+		switch {
+		case errors.Is(err, jobfiles.ErrControlReserveCapacity):
 			return &Error{Code: seam.CodeJobConflict, Message: "control recovery capacity is full; retry after retained write recovery", cause: err}
+		case errors.Is(err, jobfiles.ErrFinalizationBusy) && ctx.Err() == nil:
+			return &Error{Code: seam.CodeJobConflict, Message: "the jobs home stayed busy; the control was not recorded", cause: err}
 		}
 		return storeErr("reserve job control write", err)
 	}
 	var notify func()
 	defer func() {
-		// Return unused credit after the action, replay and Store locks. Close
-		// precedes observers so a reentrant control can acquire that credit.
-		s.afterMutation(reservation.Close)
+		// Return unused credit before this job's mutation admission is released,
+		// so the job's next control never finds this one's reservation held.
+		// Close also precedes observers, so a reentrant control can acquire it.
+		reservation.Close()
 		if notify != nil {
 			s.afterMutation(notify)
 		}

@@ -74,17 +74,19 @@ func (s *Store) TransferWaiter(ctx context.Context, command seam.JobDetachComman
 		}
 		return seam.JobDetachAdmission{Job: job, Waiter: waiter, Action: action}, nil
 	}
-	if waiter.State != seam.JobWaiterAttached {
-		return seam.JobDetachAdmission{}, jobErr(seam.CodeJobConflict, "foreground waiter is already transferred")
-	}
 	if refusal := detachRefusal(job, waiter); refusal != "" {
-		// The deadline, a cancel or shutdown was recorded first by this same
-		// writer: that outcome stands and the move changes nothing.
+		// Another move, the deadline, the turn stop, a cancel or shutdown was
+		// recorded first by this same writer: that outcome stands and this move
+		// changes nothing.
+		decision := decidedFirst(job, &waiter)
 		s.afterMutation(func() {
-			s.log.Info("foreground move refused", "job_id", job.JobID, "job_attempt_id", job.JobAttemptID, "waiter_id", waiter.WaiterID,
-				"command_id", command.CommandID, "decision", "already_ending", "refusal", refusal)
+			s.log.Info("foreground move refused", "receipt", true, "job_id", job.JobID, "job_attempt_id", job.JobAttemptID, "waiter_id", waiter.WaiterID,
+				"command_id", command.CommandID, "decision", decision, "refusal", refusal, "moved_by", waiter.TransferCommandID)
 		})
 		return seam.JobDetachAdmission{Job: job, Waiter: waiter, Refusal: refusal}, nil
+	}
+	if waiter.State != seam.JobWaiterAttached {
+		return seam.JobDetachAdmission{}, jobErr(seam.CodeJobConflict, "foreground waiter state is not one a move can follow")
 	}
 	// The transfer is also the end of the execution deadline: FenceForeground
 	// refuses a deadline fence once this waiter is transferred, under this lock.
@@ -103,9 +105,12 @@ func (s *Store) TransferWaiter(ctx context.Context, command seam.JobDetachComman
 	return seam.JobDetachAdmission{Job: job, Waiter: waiter, Action: action}, nil
 }
 
-// detachRefusal names what already decided a job that is not yet terminal.
+// detachRefusal names what already decided a job that is not yet terminal. A
+// waiter already moved by another command keeps that move.
 func detachRefusal(job seam.JobRecord, waiter seam.JobWaiter) seam.JobDetachRefusal {
 	switch {
+	case waiter.State == seam.JobWaiterTransferred:
+		return seam.JobDetachRefusedMoved
 	case job.ShutdownRequested:
 		return seam.JobDetachRefusedShutdown
 	case job.CancelRequested && waiter.FenceReason == seam.JobFenceExecutionDeadline:

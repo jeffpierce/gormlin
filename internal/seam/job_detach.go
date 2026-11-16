@@ -81,19 +81,21 @@ type JobDetachAdmission struct {
 	Waiter JobWaiter `json:"waiter"`
 	Action JobAction `json:"action"`
 	// Refusal names what had already decided the job when the move arrived:
-	// its execution deadline fired, it was cancelled, or the host is shutting
-	// down. Nothing was recorded for the move; the job keeps that outcome.
+	// its execution deadline fired, it was cancelled or its turn stopped, the
+	// host is shutting down, or another move already put it in the background.
+	// Nothing was recorded for the move; the job keeps that outcome.
 	Refusal JobDetachRefusal `json:"refusal,omitempty"`
 }
 
 // JobDetachRefusal is why a move to the background found the job already
-// being ended. Empty means the Jobs writer decided the move itself (Action).
+// decided. Empty means the Jobs writer decided the move itself (Action).
 type JobDetachRefusal string
 
 const (
 	JobDetachRefusedDeadline JobDetachRefusal = "execution_deadline_reached"
 	JobDetachRefusedCancel   JobDetachRefusal = "cancel_requested"
 	JobDetachRefusedShutdown JobDetachRefusal = "host_shutdown"
+	JobDetachRefusedMoved    JobDetachRefusal = "already_moved"
 )
 
 // StartForeground retains job+waiter+deadline before launch. parentLifetime is
@@ -124,7 +126,22 @@ type JobForegroundFence struct {
 	Waiter  JobWaiter  `json:"waiter"`
 	Action  *JobAction `json:"action,omitempty"`
 	Applied bool       `json:"applied"`
+	// Refusal names what had already decided the waiter when a fence was not
+	// applied; the fence recorded nothing and that outcome stands.
+	Refusal JobFenceRefusal `json:"refusal,omitempty"`
 }
+
+// JobFenceRefusal names the decision a fence found already recorded.
+type JobFenceRefusal string
+
+const (
+	JobFenceRefusedMoved    JobFenceRefusal = "moved_to_background_first"
+	JobFenceRefusedDeadline JobFenceRefusal = "execution_deadline_first"
+	JobFenceRefusedParent   JobFenceRefusal = "parent_cancelled_first"
+	JobFenceRefusedCancel   JobFenceRefusal = "cancelled_first"
+	JobFenceRefusedShutdown JobFenceRefusal = "shutdown_first"
+	JobFenceRefusedEnded    JobFenceRefusal = "ended_first"
+)
 
 // These are additive ports; background JobRepository/CommandJobs remain valid.
 // Existing concrete Settle must atomically settle any waiter and create exactly

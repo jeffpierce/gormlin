@@ -63,6 +63,8 @@ export function backgroundOutcomeOf(reply: LiveControlReply): BackgroundOutcome 
   if (command?.state === 'detached') return { phase: 'moved', outcome: 'moved', reason };
   if (reply.error !== undefined || command === undefined || command.state === 'interrupted') return { phase: 'uncertain', outcome: 'unconfirmed', reason };
   if (reason.startsWith('job_completed_before_detach')) return { phase: 'refused', outcome: 'already_finished', reason };
+  // A second move finds the command already in the background: for the person that is the move having happened.
+  if (reason === 'moved_before_detach') return { phase: 'moved', outcome: 'moved', reason };
   if (reason === 'execution_deadline_before_detach') return { phase: 'refused', outcome: 'time_limit_first', reason };
   if (reason === 'cancel_before_detach' || reason === 'shutdown_before_detach') return { phase: 'refused', outcome: 'already_stopping', reason };
   if (command.state === 'refused_no_effect') return { phase: 'refused', outcome: 'changed', reason };

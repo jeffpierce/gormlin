@@ -72,16 +72,17 @@ func (s *Store) FenceForeground(ctx context.Context, target seam.JobWaiterIdenti
 	}
 	// A transferred waiter (moved to the background) has neither a parent to
 	// follow nor a deadline: this writer recorded the move first, so it won.
-	if job.State == seam.JobTerminal || waiter.State != seam.JobWaiterAttached || job.CancelRequested || job.ShutdownRequested {
-		decision := "already_decided"
-		if waiter.State == seam.JobWaiterTransferred && job.State != seam.JobTerminal {
-			decision = "moved_to_background_first"
+	// Likewise a cancel, the other fence, shutdown or the job's end recorded
+	// first stands; the fence is refused and names that decision.
+	if refusal := decidedFirst(job, &waiter); refusal != "" || waiter.State != seam.JobWaiterAttached {
+		if refusal == "" {
+			refusal = seam.JobFenceRefusedEnded
 		}
 		s.afterMutation(func() {
-			s.log.Info("foreground fence not applied", "job_id", job.JobID, "waiter_id", waiter.WaiterID, "reason", reason,
-				"decision", decision, "job_state", job.State, "waiter_state", waiter.State)
+			s.log.Info("foreground fence not applied", "receipt", true, "job_id", job.JobID, "waiter_id", waiter.WaiterID, "reason", reason,
+				"decision", refusal, "job_state", job.State, "waiter_state", waiter.State)
 		})
-		return seam.JobForegroundFence{Job: job, Waiter: waiter}, nil
+		return seam.JobForegroundFence{Job: job, Waiter: waiter, Refusal: refusal}, nil
 	}
 	created := now()
 	b.Record.CancelRequested, b.Record.UpdatedAt = true, created

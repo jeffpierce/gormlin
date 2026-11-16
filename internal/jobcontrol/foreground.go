@@ -217,13 +217,16 @@ func (a *Authority) fenceForeground(e *execution, target seam.JobWaiterIdentity,
 	}
 }
 
-// fenceDecision says which of a fence and a move to the background won.
+// fenceDecision names what won: this fence, or the decision the Jobs writer
+// found already recorded (a move to the background, the other fence, a
+// cancel, shutdown or the job's end). A refused fence is an outcome, not a
+// failure, and is never retried.
 func fenceDecision(cause string, fence seam.JobForegroundFence) string {
 	switch {
 	case fence.Applied:
 		return cause + "_first"
-	case fence.Waiter.State == seam.JobWaiterTransferred:
-		return "moved_to_background_first"
+	case fence.Refusal != "":
+		return string(fence.Refusal)
 	default:
 		return "already_decided"
 	}

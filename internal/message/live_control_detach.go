@@ -95,8 +95,8 @@ func (a *Authority) applyDetach(ctx context.Context, actor seam.LiveControlActor
 		return a.finishControl(ctx, command, uncertainDetach(command, &admission))
 	}
 	if admission.Refusal != "" {
-		// The job was already ending (its deadline fired first, or a cancel or
-		// shutdown): that outcome stands and nothing was moved.
+		// The job was already decided (its deadline fired first, a cancel or
+		// shutdown, or another move): that outcome stands and nothing was moved.
 		result.State, result.NoEffect = seam.LiveControlRefused, true
 		result.Reason = detachRefusalReason(admission.Refusal)
 	} else if admission.Waiter.State == seam.JobWaiterTransferred || admission.Action.State == seam.JobActionDetached {
@@ -114,6 +114,8 @@ func detachRefusalReason(refusal seam.JobDetachRefusal) string {
 		return "execution_deadline_before_detach"
 	case seam.JobDetachRefusedShutdown:
 		return "shutdown_before_detach"
+	case seam.JobDetachRefusedMoved:
+		return "moved_before_detach"
 	default:
 		return "cancel_before_detach"
 	}
