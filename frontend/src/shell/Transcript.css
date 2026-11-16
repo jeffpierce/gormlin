@@ -118,7 +118,7 @@
 .gormlinTranscript__message:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
 .gormlinTranscript__inboxLabel { display: block; }
 
-.gormlinTranscript__handoff { border-left: 2px solid var(--gormlin-accent, #6b7bd6); padding: 4px 0 4px 12px; }
+.gormlinTranscript__handoff { border-left: 2px solid var(--color-border-selected); padding: 4px 0 4px 12px; }
 .gormlinTranscript__handoffHeader { display: block; margin-bottom: 6px; opacity: 0.85; }
 .gormlinTranscript__handoffDetails { margin-top: 8px; opacity: 0.8; }
 .gormlinTranscript__handoffDetails summary { cursor: pointer; }

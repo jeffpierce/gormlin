@@ -19,12 +19,12 @@ export function tabsFor(controllers: Record<string, ConversationController>, cat
     const isAgentMain = catalog.find((entry) => entry.conversation_id === item.id)?.is_current_agent_main === true;
     const baseTitle = item.title.replace(/ · Main$/, '');
     const title = `${baseTitle}${isAgentMain && baseTitle !== 'Main' ? ' · Main' : ''}`;
-    // Background tabs carry their state and unread count in the accessible
-    // name; the active tab is the one being read.
-    const signal = item.id === activeId ? null : chatTabState(item);
+    // Every tab shows its state glyph; background tabs also carry the state
+    // word and unread count in the accessible name, since the active tab is the one being read.
+    const signal = chatTabState(item) ?? undefined;
     const unread = item.muted ? 0 : item.unread;
-    const details = [signal ? chatTabStateWord(signal) : '', unread > 0 ? `${unread} unread` : '', item.muted ? 'muted' : ''].filter(Boolean);
+    const details = [item.id !== activeId && signal ? chatTabStateWord(signal) : '', unread > 0 ? `${unread} unread` : '', item.muted ? 'muted' : ''].filter(Boolean);
     return { id: item.id, title, ariaLabel: details.length > 0 ? `${title}, ${details.join(', ')}` : title,
-      unread, muted: item.muted, signal: signal ?? undefined };
+      unread, muted: item.muted, signal };
   });
 }

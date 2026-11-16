@@ -46,7 +46,7 @@
 [data-density='aaa'] .stage-tab-bar[data-variant='stage'] .stage-tab {
   box-sizing: border-box;
   height: auto;
-  min-height: 30px;
+  min-height: var(--target-min);
   min-width: 0;
   padding-inline: 13px;
   border-radius: 7px;
@@ -100,7 +100,7 @@
 
 .stage-tab[aria-selected='true'] {
   background: var(--color-shell-tab-selected);
-  color: var(--color-primary-text);
+  color: var(--color-text-primary);
   font-weight: 600;
 }
 
@@ -143,7 +143,7 @@
 .stage-tab-bar[data-variant='surface'] .stage-tab[aria-selected='true'] {
   background: transparent;
   border-bottom-color: var(--color-border-selected);
-  color: var(--color-primary-text);
+  color: var(--color-text-primary);
 }
 
 .stage-tab__icon {
@@ -279,6 +279,7 @@
 .stage-tab-bar[data-variant='surface'] { padding-inline: 10px; }
 .stage-tab-bar[data-variant='surface'] .stage-tab-bar__tabs { gap: 2px; }
 .stage-tab-bar[data-variant='surface'] .stage-tab { gap: 7px; padding-inline: 12px; }
+.stage-tab-bar__density + .stage-tab-bar__toolbar { margin-inline-start: 0; }
 .stage-tab-bar__density { margin-inline-start: auto; padding-inline: 10px; color: var(--color-compact-text); font: var(--font-size-11) var(--font-mono); white-space: nowrap; }
 
 .layout[data-shell-mode='compact'][data-density='compact'] .stage-tab-bar[data-variant='surface'] .stage-tab__label { line-height: normal; }

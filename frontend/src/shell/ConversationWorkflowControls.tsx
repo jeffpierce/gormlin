@@ -59,7 +59,7 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
   };
   const activeEntry = catalog.find((entry) => entry.conversation_id === activeId);
   const activeIsMain = activeEntry?.is_current_agent_main === true;
-  const activeTitle = activeEntry?.title || 'All conversations';
+  const activeTitle = activeEntry?.title || '';
   const savedConversations = catalog.filter((entry) => !entry.spawned_child);
   const visible = savedConversations.filter((entry) => `${entry.title} ${entry.conversation_id}`.toLowerCase().includes(query.trim().toLowerCase()));
   const roving = useRovingTabIndex<HTMLButtonElement>({ itemCount: visible.length, orientation: 'vertical' });
@@ -119,9 +119,11 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
   const togglePicker = () => { const next = !open; setOpen(next); recordDiagnosticMetadata('conversation-picker.summary-click', { open_before: open, open_after: next }); };
   return <div ref={detailsRef} data-browser-overlay="conversation-picker" className={`conversationWorkflowControls gormlinTopBar__conversationPicker${open ? ' conversationWorkflowControls--open' : ''}`}
     onKeyDown={(event) => { if (!inputMethodOwnsKey(event, 'conversation_picker', 'shell') && event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); close(); } }}>
-    <button ref={summaryRef} type="button" className="conversationWorkflowControls__summary target-size" data-session-picker="" aria-label={`${activeTitle}, ${savedConversations.length} saved conversations`} aria-expanded={open} aria-controls="conversation-workflow-menu" onClick={togglePicker}>
+    <button ref={summaryRef} type="button" className="conversationWorkflowControls__summary target-size" data-session-picker="" aria-label={`All conversations, ${savedConversations.length} saved${activeTitle ? `, current: ${activeTitle}` : ''}`} title={activeTitle ? `Current conversation: ${activeTitle}` : undefined} aria-expanded={open} aria-controls="conversation-workflow-menu" onClick={togglePicker}>
       <svg width="14" height="14" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M2.6 4.6h12.8M2.6 9h12.8M2.6 13.4h7" /></svg>
-      <span className="conversationWorkflowControls__summaryTitle">{activeTitle}</span>
+      {/* Split shell: the chat tab strip names the conversation, so the pill reads "All conversations". Compact shell has no strip, so the pill names the current one. */}
+      <span className="conversationWorkflowControls__summaryTitle conversationWorkflowControls__summaryAll">All conversations</span>
+      <span className="conversationWorkflowControls__summaryTitle conversationWorkflowControls__summaryCurrent">{activeTitle || 'All conversations'}</span>
       <span className="conversationWorkflowControls__count">{savedConversations.length}</span>
       <span className="conversationWorkflowControls__chevron" aria-hidden="true" />
     </button>
@@ -159,7 +161,7 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
         </div>
       )}
       {archive && <ArchivedConversations actions={archive} onFailed={setRenameError} />}
-      {dispatches.length > 0 ? <details className="conversationWorkflowControls__retained"><summary>Retained work</summary>{dispatches.map((dispatch) => <p key={dispatch.operation_id} role="status">{dispatch.operation_id.slice(0, 8)} · {dispatch.state}{dispatch.active ? ' · possibly active' : ''}</p>)}</details> : null}
+      {dispatches.length > 0 ? <details className="conversationWorkflowControls__retained"><summary>Retained work</summary>{dispatches.map((dispatch) => <p key={dispatch.operation_id} role="status" title={`Operation ${dispatch.operation_id} · state ${dispatch.state}`}>{activeEntry?.title || 'This conversation'} · {dispatch.active ? 'possibly active' : 'not active'}</p>)}</details> : null}
     </div>}
   </div>;
 });

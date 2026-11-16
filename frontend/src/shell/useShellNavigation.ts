@@ -14,6 +14,10 @@ interface ShellNavigationOptions {
   resume: (id: string) => Promise<unknown>;
 }
 
+const STAGE_LABEL: Record<StageTab, string> = {
+  board: 'Board', jobs: 'Jobs', browser: 'Browser', teams: 'Teams', admin: 'Admin', help: 'Help',
+};
+
 export function useShellNavigation({ setStageTab, announce, compact, focus, resume }: ShellNavigationOptions) {
   const [initialLayout] = useState(readShellLayout);
   const [compactChat, setCompactChat] = useState(initialLayout.compactChat);
@@ -33,7 +37,8 @@ export function useShellNavigation({ setStageTab, announce, compact, focus, resu
     }
     setCompactChat(false);
     setStageTab(tab);
-  }, [openChat, setStageTab]);
+    announce('polite', `Stage. ${STAGE_LABEL[tab]}.`);
+  }, [announce, openChat, setStageTab]);
   const openConversation = async (id: string) => {
     await resume(id);
     openChat();

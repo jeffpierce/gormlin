@@ -1,28 +1,17 @@
 import { useState, type ReactNode } from 'react';
 import { TranscriptRow } from './TranscriptRow';
+import { StatusIndicator } from '../primitives/status-indicator';
 import { stateFor } from '../state-vocab';
 
 /*
- * The design calls for an "idle glyph" on thinking rows. The state
- * vocabulary (state-vocab/types.ts) has no distinct `idle` StateKind — the
- * seven TaskStatus kinds plus the section-9.6 kinds do not include one.
- * `pending` supplies the existing hollow-circle token pair used by the idle
- * rows in the prototypes. It is only a visual source here: thinking is not a
- * pending lifecycle state. Keep the marker decorative so assistive technology
- * receives the visible "Thinking" label instead of an unrelated "pending"
- * announcement.
+ * Thinking rows use the idle glyph: the hollow pending circle from the shared
+ * StatusIndicator, not a thought bubble. The glyph is decorative; assistive
+ * technology gets the visible "Thinking" label instead of a "pending" announcement.
  */
-const THINKING_GLYPH_COLOR = stateFor('pending').colorToken;
-
 export function ThinkingGlyph({ pulse = false }: { readonly pulse?: boolean }) {
   return (
     <span className={pulse ? 'gormlinTranscript__waitingGlyph' : undefined} aria-hidden="true">
-      <svg width="15" height="15" viewBox="0 0 12 12" aria-hidden="true" focusable="false" style={{ color: THINKING_GLYPH_COLOR }}>
-        {/* A thought bubble: the cloud and its two trailing dots, so the row reads as thinking and not as an empty status ring. */}
-        <ellipse cx="7" cy="4.6" rx="4.4" ry="3.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
-        <circle cx="3.4" cy="8.6" r="1.1" fill="currentColor" />
-        <circle cx="1.6" cy="10.6" r="0.7" fill="currentColor" />
-      </svg>
+      <StatusIndicator state={stateFor('pending')} showWord={false} />
     </span>
   );
 }

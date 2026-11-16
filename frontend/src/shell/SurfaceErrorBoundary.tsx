@@ -2,6 +2,7 @@ import { Component, Fragment, createRef, type ErrorInfo, type ReactNode } from '
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import './surface-error.css';
+import { ANNOUNCER_ASSERTIVE_ID } from './Announcer';
 import { reportSurfaceFailure, surfaceFailureDiagnostic } from './surfaceFailureDiagnostic';
 
 export type SurfaceName = 'board' | 'jobs' | 'teams' | 'browser' | 'admin' | 'chat' | 'help';
@@ -30,6 +31,14 @@ export interface SurfaceErrorBoundaryProps {
 
 function surfaceLabel(surface: SurfaceName): string {
   return surface[0].toUpperCase() + surface.slice(1);
+}
+
+/** A surface crash changes what the operator should do next, so it interrupts through the assertive region. */
+function announceAssertive(text: string): void {
+  const region = typeof document === 'undefined' ? null : document.getElementById(ANNOUNCER_ASSERTIVE_ID);
+  if (region === null) return;
+  region.textContent = '';
+  requestAnimationFrame(() => { region.textContent = text; });
 }
 
 function localTraceId(): string {
@@ -86,6 +95,7 @@ export class SurfaceErrorBoundary extends Component<SurfaceErrorBoundaryProps, S
   public componentDidCatch(error: unknown, info: ErrorInfo): void {
     const diagnostic = surfaceFailureDiagnostic(error, info);
     const traceId = this.state.traceId!;
+    announceAssertive(`The ${surfaceLabel(this.props.surface)} surface stopped rendering.`);
     this.setState((state) => ({ diagnostic, failureClass: this.props.probeGeneration !== state.probeGenerationSeen ? 'explicit diagnostic' : state.failureClass }));
     void reportSurfaceFailure(this.props.surface, traceId, this.state.capturedAt!, diagnostic).then(
       () => { if (this.mounted && this.state.traceId === traceId) this.setState({ reportState: 'recorded' }); },
@@ -121,12 +131,11 @@ export class SurfaceErrorBoundary extends Component<SurfaceErrorBoundaryProps, S
   public render(): ReactNode {
     const label = surfaceLabel(this.props.surface);
     const headingId = `surface-error-heading-${this.state.traceId ?? this.props.surface}`;
-    if (this.state.failureClass !== null) return <section className="surfaceErrorBoundary__fallback" role="alert" aria-labelledby={headingId}>
-      <div className="surfaceErrorBoundary__title"><StatusIndicator state={stateFor('failed')} /><h2 id={headingId} ref={this.headingRef} tabIndex={-1}>{label} surface stopped rendering</h2></div>
-      <p>Each surface has its own render boundary, so this failure did not tear down the other surfaces. Whether the run itself is still going is not something this boundary can see — the Board reads it from the host.</p>
-      <p className="surfaceErrorBoundary__details">Raw details omitted to protect conversation and page content. Trace <code>{this.state.traceId ?? 'not observed'}</code>.</p>
-      <p>{this.state.diagnostic?.cause}</p>
-      <p role="status">{this.state.reportState === 'recorded' ? 'Failure recorded in host diagnostics with this trace.' : this.state.reportState === 'failed' ? 'Host diagnostic recording was not confirmed. Copy the trace to retain the safe failure details.' : 'Recording failure in host diagnostics...'}</p>
+    if (this.state.failureClass !== null) return <section className="surfaceErrorBoundary__fallback" aria-labelledby={headingId}>
+      <div className="surfaceErrorBoundary__title"><StatusIndicator state={stateFor('failed')} /><h2 id={headingId} ref={this.headingRef} tabIndex={-1}>The {label} surface stopped rendering</h2></div>
+      <p>Each surface is mounted in its own boundary, so the others were not torn down with this one. Whether the run itself is still going is not something this boundary can see — the Board reads it from the host.</p>
+      <p className="surfaceErrorBoundary__details">Trace <code>{this.state.traceId ?? 'not observed'}</code> · {this.state.reportState === 'recorded' ? 'recorded' : this.state.reportState === 'failed' ? 'not recorded' : 'recording'}</p>
+      <pre className="surfaceErrorBoundary__frame"><code>{this.state.diagnostic?.cause ?? 'cause not classified'}<br />{this.state.diagnostic?.source ?? 'code location not available'}</code></pre>
       <div className="surfaceErrorBoundary__actions"><button type="button" onClick={this.reload}>Reload this surface</button><button type="button" onClick={this.copyTrace}>Copy the trace</button></div>
       <p className="surfaceErrorBoundary__status" role="status">{this.state.copyState === 'copied' ? 'Trace copied.' : this.state.copyState === 'failed' ? 'Trace could not be copied.' : this.state.copyState === 'unavailable' ? 'Trace copy is unavailable in this host.' : ''}</p>
     </section>;

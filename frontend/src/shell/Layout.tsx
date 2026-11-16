@@ -82,8 +82,8 @@ export function Layout() {
     setWorkflowError(null);
     void action.catch((error) => {
       const typed = typedErrorOf(error);
-      const text = typed ? (typed.message.startsWith(typed.code) ? typed.message : `${typed.code}: ${typed.message}`)
-        : 'Conversation action could not be completed. Refresh the saved state.';
+      // The sentence is shown; the error code stays out of the visible notice.
+      const text = typed ? typed.message : 'Conversation action could not be completed. Refresh the saved state.';
       setWorkflowError(text); announce('assertive', text);
     });
   };
@@ -104,7 +104,8 @@ export function Layout() {
   const driving = useBrowserDriving(browser.state.input_owner, browser, () => announce('assertive', 'Agent stopped'));
   const responsive = useShellMode({ announce: (message) => announce('polite', message) });
   const compact = responsive.mode === 'compact';
-  const density = shell.density;
+  // The compact shell defaults to Compact density; an explicit saved choice wins.
+  const density = shell.densityOverride ?? (compact ? 'compact' : 'aaa');
   const focusRef = useRef<ReturnType<typeof useFocusZones> | null>(null);
   const focusProxy = {
     get activeZone() { return focusRef.current?.activeZone ?? 'topbar'; },
@@ -194,7 +195,7 @@ export function Layout() {
       onTabBarNaturalWidth={responsive.reportTabBarWidth}
       boardBadge={controlPanels.alerts.stale ? undefined : controlPanels.alerts.view?.badge}
       browser={browser}
-	      toolbar={shell.stageTab === 'board' && !(compact && compactChat) ? <>{controlPanels.boardLayoutControl}<GoalsPanel client={host.client} coordinate={host.active?.coordinate ?? null} enabled={Boolean(host.ready)} /></> : undefined}
+	      toolbar={shell.stageTab === 'board' && !(compact && compactChat) ? <><GoalsPanel client={host.client} coordinate={host.active?.coordinate ?? null} enabled={Boolean(host.ready)} />{controlPanels.boardLayoutControl}</> : undefined}
       browserAsk={browserAnswer.onAsk} browserAnswer={browserAnswer.answer}
       browserAskTargets={browserAnswer.askTargets}
       browserAskTargetId={browserAnswer.askTargetId}
@@ -209,7 +210,6 @@ export function Layout() {
     <div
       className="layout"
       data-shell-mode={responsive.mode}
-      // The narrow shell defaults to Compact; an explicit Layout choice wins.
       data-density={density}
       // Receipt for DOM inspection: the derived collapse threshold in px.
       data-shell-viability-width={responsive.viabilityWidth}
@@ -230,7 +230,8 @@ export function Layout() {
       <WebMCPInteractionNotice onShowBrowser={() => openStage('browser')} />
       <TopBar
         conversationCount={host.conversationCount}
-        liveCluster={<LiveCluster counts={host.counts} workStatusError={host.workStatusError} onRetryWorkStatus={() => void host.retryWorkStatus()} waiting={controlPanels.alerts.stale || controlPanels.alerts.view?.badge.observed !== true ? undefined : controlPanels.alerts.view.badge.waiting_count} onOpenBoard={() => openStage('board')} onOpenDiagnostics={() => controlPanels.onOpenAdmin('diagnostics')}
+        liveCluster={<LiveCluster counts={host.counts} workStatusError={host.workStatusError} onRetryWorkStatus={() => void host.retryWorkStatus()} waiting={controlPanels.alerts.stale || controlPanels.alerts.view?.badge.observed !== true ? undefined : controlPanels.alerts.view.badge.waiting_count}
+          ceilingStopped={!controlPanels.alerts.stale && controlPanels.alerts.view?.badge.observed === true && controlPanels.alerts.view.badge.ceiling_stopped} onOpenBoard={() => openStage('board')} onOpenDiagnostics={() => controlPanels.onOpenAdmin('diagnostics')}
           problems={hostProblems.error !== null || hostProblems.reply === null ? null : { errors: hostProblems.unseen, warnings: hostProblems.unseenWarnings }}
           problemsError={hostProblems.error} />}
         conversationPicker={<ConversationWorkflowControls ref={conversationPickerRef}

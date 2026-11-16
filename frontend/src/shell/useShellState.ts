@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
-import type { ConversationTab, TabId } from '../primitives/tabs/types';
+import type { TabId } from '../primitives/tabs/types';
 import { readShellLayout, saveShellLayout } from './shellLayoutPreferences';
 
 export type StageTab = 'board' | 'browser' | 'jobs' | 'admin' | 'teams' | 'help';
@@ -21,10 +21,9 @@ export interface ShellState {
   stageLayout: StageLayout;
   panePosition: PanePosition;
   chatSplit: number;
-  /** Explicit saved choice; null uses the AAA default at every window width. */
+  /** Explicit saved choice; null lets the shell mode pick the default (Compact in the compact shell, AAA otherwise). */
   densityOverride: Density | null;
   readonly density: Density;
-  chatTabs: ConversationTab[];
   mutedChatTabs: ReadonlySet<TabId>;
   usageModalOpen: boolean;
 }
@@ -35,7 +34,6 @@ export interface ShellStateActions {
   setPanePosition: Dispatch<SetStateAction<PanePosition>>;
   setChatSplit: (value: number) => void;
   setDensityOverride: Dispatch<SetStateAction<Density | null>>;
-  setChatTabs: Dispatch<SetStateAction<ConversationTab[]>>;
   setMutedChatTabs: Dispatch<SetStateAction<ReadonlySet<TabId>>>;
   setUsageModalOpen: Dispatch<SetStateAction<boolean>>;
 }
@@ -55,7 +53,6 @@ export function useShellState(): UseShellStateResult {
   const [panePosition, setPanePosition] = useState<PanePosition>(initialLayout.panePosition);
   const [chatSplit, setChatSplitState] = useState<number>(boundedChatSplit(initialLayout.chatSplit));
   const [densityOverride, setDensityOverride] = useState<Density | null>(initialLayout.densityOverride);
-  const [chatTabs, setChatTabs] = useState<ConversationTab[]>([]);
   const [mutedChatTabs, setMutedChatTabs] = useState<ReadonlySet<TabId>>(new Set());
   const [usageModalOpen, setUsageModalOpen] = useState<boolean>(false);
 
@@ -75,7 +72,6 @@ export function useShellState(): UseShellStateResult {
     chatSplit,
     densityOverride,
     density: densityOverride ?? 'aaa',
-    chatTabs,
     mutedChatTabs,
     usageModalOpen,
     setStageTab,
@@ -83,7 +79,6 @@ export function useShellState(): UseShellStateResult {
     setPanePosition,
     setChatSplit,
     setDensityOverride,
-    setChatTabs,
     setMutedChatTabs,
     setUsageModalOpen,
   };

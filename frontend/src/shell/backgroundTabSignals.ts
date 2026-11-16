@@ -2,7 +2,7 @@ import type { ComposerOperationState } from './composerTypes';
 import { hasActiveConversationWork, type ConversationController, type TabSignal } from './conversationControllerState';
 
 /** What an inactive chat tab shows: work still running, a turn waiting on the
- * operator, or an unseen outcome. Active tabs show none of these. */
+ * operator, or an unseen outcome. A tab with none of these shows the idle glyph. */
 export type ChatTabState = 'working' | 'waiting' | 'failed' | 'finished';
 
 export type OperationStates = ReadonlyMap<string, ComposerOperationState>;

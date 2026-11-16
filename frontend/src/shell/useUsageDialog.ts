@@ -243,9 +243,8 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   const planCreditDetail = selectedOllamaPlanCreditDetail({ selectedRouteModel, topology,
     reply: ambientTodayReply, stale: ambientTodayStale });
   const stripProps: UsageStripAmbientProps = {
-    contextTokens: contextInput !== null && contextInput !== undefined && contextLimit !== null && contextLimit !== undefined
-      ? `${compact(contextInput)}/${compact(contextLimit)}`
-      : contextInput !== null && contextInput !== undefined ? `${compact(contextInput)} tokens` : startupZero ? 0 : undefined,
+    // The face shows only the used count; the limit stays in the tooltip.
+    contextTokens: contextInput !== null && contextInput !== undefined ? compact(contextInput) : startupZero ? 0 : undefined,
     contextFallback,
     contextPercent: contextInput !== null && contextInput !== undefined && contextLimit !== null && contextLimit !== undefined && contextLimit > 0
       ? Number((contextInput / contextLimit * 100).toFixed(1)) : undefined,

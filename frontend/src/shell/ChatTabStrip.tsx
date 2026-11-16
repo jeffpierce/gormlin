@@ -21,7 +21,7 @@ import type { ChatTabState } from './backgroundTabSignals';
 export interface ChatConversationTab extends ConversationTab {
   unread?: number;
   muted?: boolean;
-  /** Background-tab state glyph (backgroundTabSignals.ts); absent on the active tab. */
+  /** The tab's state glyph (backgroundTabSignals.ts); absent when the tab is idle. */
   signal?: ChatTabState;
 }
 

@@ -230,8 +230,8 @@ export function StageTabBar({
           );
         })}
       </div>
-      {toolbar === undefined ? null : <div className="stage-tab-bar__toolbar">{toolbar}</div>}
       {variant === 'surface' && <span className="stage-tab-bar__density">{density === 'compact' ? 'Compact' : 'AAA'}</span>}
+      {toolbar === undefined ? null : <div className="stage-tab-bar__toolbar">{toolbar}</div>}
     </div>
   );
 }

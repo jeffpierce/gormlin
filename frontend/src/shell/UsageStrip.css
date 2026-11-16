@@ -57,7 +57,7 @@
   height: calc(var(--space-xs) + var(--space-hairline) * 2);
   overflow: hidden;
   border-radius: calc(var(--radius-chip) - var(--space-hairline));
-  background: var(--color-surface-raised);
+  background: var(--color-shell-border);
 }
 
 .usage-strip__context-fill {

@@ -28,7 +28,6 @@ export function TopBar({ conversationCount, liveCluster, conversationPicker, onS
       {liveCluster !== undefined ? <div className="gormlinTopBar__liveCluster">{liveCluster}</div> : null}
       <button type="button" className="gormlinTopBar__search target-size" onClick={onSearch} disabled={onSearch === undefined} aria-label="Search conversation titles" aria-keyshortcuts="Control+K" title="Search conversation titles (Ctrl K)">
         <svg className="gormlinTopBar__icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="4.4" /><path d="M10.4 10.4L14 14" /></svg>
-        <span className="gormlinTopBar__searchLabel">Search conversation titles</span>
         <span className="gormlinTopBar__searchKey">Ctrl K</span>
       </button>
       {onHelp !== undefined ? (

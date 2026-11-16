@@ -44,7 +44,9 @@ export function useBackgroundTabSignals(client: HostClient, controllers: Readonl
     for (const event of events) {
       mutate(event.id, (item) => ({ ...item, signal: strongerSignal(item.signal, event.signal),
         unread: item.muted ? item.unread : item.unread + event.count }));
-      if (!event.muted) announceRef.current?.(event.signal === 'failed' ? 'assertive' : 'polite', signalAnnouncement(event.title, event.signal));
+      // A failure or a wait for the operator changes what to do next, so it interrupts; a finish waits its turn.
+      const level = event.signal === 'finished' ? 'polite' : 'assertive';
+      if (!event.muted) announceRef.current?.(level, signalAnnouncement(event.title, event.signal));
       void client.uiEvent({ level: 'info', event: 'conversation.tab.signal', surface: 'chat', conversation_id: event.id,
         fields: { signal: event.signal, operations: event.count, muted: event.muted } }).catch(() => undefined);
     }

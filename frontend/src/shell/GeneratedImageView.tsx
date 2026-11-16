@@ -16,7 +16,7 @@ export function GeneratedImageView({ block, info }: {
     const failure = info.failure ?? { code: 'not_reported', message: 'The image was not generated.' };
     return <div className="generatedImage__failure" role="note">
       <StatusIndicator state={stateFor('failed')} />
-      <span>Image generation failed: {failure.message} <code>{failure.code}</code></span>
+      <span title={failure.code}>Image generation failed: {failure.message}</span>
     </div>;
   }
   const alt = generatedImageAlt(info);

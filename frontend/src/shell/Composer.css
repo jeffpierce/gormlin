@@ -7,7 +7,7 @@
  */
 .gormlinComposer {
   --composer-measure: 820px;
-  --composer-icon-size: 34px;
+  --composer-icon-size: var(--target-min);
   --composer-chip-height: calc(var(--space-xl) + var(--space-xs) / 2);
   box-sizing: border-box;
   display: flex;

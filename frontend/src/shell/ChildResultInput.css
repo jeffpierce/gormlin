@@ -1,5 +1,5 @@
 .childResultCard__note { color: var(--color-text-secondary); margin: var(--space-xs) 0 0; overflow-wrap: anywhere; }
-.childResultCard__meta { color: var(--color-text-muted); font-size: var(--font-size-11-5); margin: var(--space-xs) 0 0; }
+.childResultCard__meta { color: var(--color-text-secondary); font-size: var(--font-size-11-5); margin: var(--space-xs) 0 0; }
 .childResultCard__undecodable { color: var(--color-warning-text); overflow-wrap: anywhere; }
 .childResultCard__undecodable p { margin: 0; }
 .childResultCard__raw {

@@ -1,5 +1,5 @@
 .conversationWorkflowControls {
-  width: min(360px, 42vw);
+  width: auto;
   position: relative;
   min-width: 96px;
 }
@@ -7,7 +7,7 @@
   box-sizing: border-box;
   display: flex;
   min-width: 96px;
-  width: 100%;
+  width: auto;
   flex: 0 1 auto;
   height: 32px;
   align-items: center;
@@ -28,12 +28,14 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.conversationWorkflowControls__summaryCurrent { display: none; }
+.layout[data-shell-mode='compact'] .conversationWorkflowControls__summaryAll { display: none; }
+.layout[data-shell-mode='compact'] .conversationWorkflowControls__summaryCurrent { display: block; }
 .conversationWorkflowControls__count, .conversationWorkflowControls__rowMeta {
   color: var(--color-text-secondary);
   font-family: var(--font-mono);
   font-size: var(--font-size-11-5);
 }
-.conversationWorkflowControls__count { margin-inline-start: auto; }
 .conversationWorkflowControls__chevron { width: 8px; height: 8px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); }
 .conversationWorkflowControls--open .conversationWorkflowControls__chevron { transform: translateY(2px) rotate(225deg); }
 .conversationWorkflowControls__menu {
@@ -113,7 +115,7 @@
 .conversationWorkflowControls__actions button:disabled { cursor: not-allowed; opacity: 0.55; }
 .conversationWorkflowControls__retained { margin-top: var(--space-sm); border-top: 1px solid var(--color-border-subtle); padding: var(--space-sm) var(--space-xs) 0; color: var(--color-text-secondary); font-size: var(--font-size-12); }
 .conversationWorkflowControls__retained summary { min-height: var(--target-min); cursor: pointer; }
-.conversationWorkflowControls__retained p { margin: var(--space-xs) 0; font-family: var(--font-mono); overflow-wrap: anywhere; }
+.conversationWorkflowControls__retained p { margin: var(--space-xs) 0; overflow-wrap: anywhere; }
 .conversationWorkflowControls__summary:focus-visible, .conversationWorkflowControls__row:focus-visible, .conversationWorkflowControls__renameButton:focus-visible, .conversationWorkflowControls__rename button:focus-visible, .conversationWorkflowControls__actions button:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
 .conversationWorkflowControls__picker {
   display: grid;

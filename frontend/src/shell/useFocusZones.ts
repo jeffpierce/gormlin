@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { wrapTabInRoot, zoneAnnouncement } from './focusZoneTabs';
 
 export type FocusZone = 'topbar' | 'chat' | 'stage';
 
@@ -177,7 +178,7 @@ export function useFocusZones(
       publishFocusZone(zone, 'focus');
       setActive(zone);
       memory.current[zone] = target!;
-      announceRef.current?.(`Focus zone changed — ${zone}.`);
+      announceRef.current?.(`Focus zone changed — ${zoneAnnouncement(zone)}`);
       return true;
     };
     requestFocusZoneIntent(zone);
@@ -279,11 +280,11 @@ export function useFocusZones(
       if (event.defaultPrevented || document.querySelector('[data-shell-mode="onboarding"]')) return;
       // Modal owns its focus trap; shell shortcuts cannot escape it.
       if (Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"],dialog[open]')).some(isVisible)) return;
-      if (event.key === 'F6') {
-        event.preventDefault();
-        focusNextZone(event.shiftKey);
-        return;
-      }
+      if (event.key === 'F6') { event.preventDefault(); focusNextZone(event.shiftKey); return; }
+      if (event.key !== 'Tab') return;
+      const zone = focusZoneForTarget(document.activeElement);
+      const root = zone === null ? null : zoneRoot(zone);
+      if (root !== null) wrapTabInRoot(event, root, isVisible);
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
@@ -291,9 +292,7 @@ export function useFocusZones(
 
   useEffect(() => () => cancelPendingFocus(), [cancelPendingFocus]);
 
-  useEffect(() => {
-    setActive(activeZone);
-  }, [activeZone, setActive]);
+  useEffect(() => { setActive(activeZone); }, [activeZone, setActive]);
 
   return { activeZone, focusZone, focusNextZone, requestFocusZoneIntent };
 }

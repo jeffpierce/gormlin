@@ -8,7 +8,6 @@
 .gormlinTopBar__liveCluster { flex: 0 0 auto; min-width: 0; }
 .gormlinTopBar__search { cursor: pointer; margin-inline-start: auto; }
 .gormlinTopBar__search:disabled { opacity: 0.62; }
-.gormlinTopBar__searchLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .gormlinTopBar__searchKey { flex-shrink: 0; padding: 1px 5px; border-radius: var(--radius-chip); background: var(--color-shell-border); font-size: var(--font-size-11-5); }
 .gormlinTopBar__icon { display: block; flex: 0 0 auto; }
 [data-density='aaa'] .gormlinTopBar__sessionPicker,
@@ -18,7 +17,7 @@
 @media (forced-colors: active) { .gormlinTopBar__sessionPicker, .gormlinTopBar__search { background: Canvas; border: 1px solid CanvasText; color: CanvasText; } }
 
 .layout[data-shell-mode='compact'] .gormlinTopBar { gap: 10px; padding-inline: 12px; }
-.layout[data-shell-mode='compact'] .gormlinTopBar__search { height: 30px; gap: 9px; padding-inline: 11px; border-radius: 7px; }
+.layout[data-shell-mode='compact'] .gormlinTopBar__search { width: 30px; height: 30px; justify-content: center; gap: 9px; padding: 0; border-radius: 7px; }
 .layout[data-shell-mode='compact'] .gormlinTopBar__searchKey { display: none; }
 .layout[data-shell-mode='compact'] .conversationWorkflowControls__summary { height: 30px; gap: 9px; padding-inline: 11px; border-radius: 7px; }
 .layout[data-shell-mode='compact'] .conversationWorkflowControls__summaryTitle { color: var(--color-text-primary); font-weight: 500; }
@@ -30,7 +29,6 @@
  * give up their words, so no label truncates ("Search conversatio...") and the
  * bar's controls never touch. The wide-label search needs ~810px beside the picker. */
 @media (max-width: 860px) {
-  .gormlinTopBar__searchLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .gormlinTopBar__search { flex: 0 0 32px; width: 32px; justify-content: center; padding: 0; }
 }
 @media (max-width: 640px) {

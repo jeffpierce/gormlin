@@ -108,12 +108,11 @@ export function useConversationOperations(client: HostClient, journal: Conversat
   }, [activeID, announce, client, consume, current, ingest, mutate, notice, onAcceptedInput, poll]);
   const sendBrowserAsk = useCallback((text: string, observedURL: string, conversationId?: string): string | null => {
     const url = observedURL.trim();
-    if (url === '') {
-      announce?.('assertive', 'Ask requires an observed page URL.');
-      return null;
-    }
-    return send(`${text.trim()}\n\nObserved page URL: ${url}`, { conversationId });
-  }, [announce, send]);
+    // A question about no page (empty URL) is sent as the prompt alone.
+    const page = url === '' ? '' : `\n\nObserved page URL: ${url}`;
+    // The answer ends with one caveat block naming anything the agent could not verify (see browserAnswerCaveat.ts).
+    return send(`${text.trim()}${page}\n\nEnd your answer with one blockquote that begins "> [!CAUTION]" and names what you could not verify on the page (write "None" if there is nothing).`, { conversationId });
+  }, [send]);
   const sendBrowserAnswer = useCallback(async (preparation: BrowserAnswerPrimePreparation): Promise<Accepted> => {
     const id = preparation.target.target.conversation_id;
     const item = current.current[id];

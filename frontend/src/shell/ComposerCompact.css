@@ -41,7 +41,6 @@
 }
 
 /* Compact composer: 44px field and one 24px settings/usage row. */
-.layout[data-shell-mode='compact'] .gormlinComposer { --composer-icon-size: 32px; }
 .layout[data-shell-mode='compact'] .gormlinComposer__field { gap: 9px; padding: 0 7px 0 12px; border-radius: 9px; }
 .layout[data-shell-mode='compact'] .gormlinComposer__attach { margin-inline-end: 3px; }
 .layout[data-shell-mode='compact'] .gormlinComposer__send svg { width: 14px; height: 14px; }

@@ -5,6 +5,7 @@ import { StatusIndicator } from '../primitives/status-indicator';
 import { stateFor } from '../state-vocab';
 import type { ChatTabState } from './backgroundTabSignals';
 
+/** A tab with no live or unseen state shows the idle (pending) glyph. */
 const signalGlyph = (signal: ChatTabState) => stateFor(signal === 'working' ? 'running' : signal === 'waiting' ? 'holding' : signal === 'failed' ? 'failed' : 'completed');
 
 /** Separate close button: interactive descendants of a tab button are invalid. */
@@ -22,7 +23,7 @@ export function ChatTabItems({ tabs, activeId, focusedId, refs, onActivate, onFo
         aria-selected={tab.id === activeId} aria-label={tab.ariaLabel} disabled={tab.disabled}
         tabIndex={tab.id === focusedId && !tab.disabled ? 0 : -1}
         onFocus={() => onFocus(tab.id)} onClick={() => onActivate(tab.id)} onKeyDown={(event) => onKeyDown(event, tab.id)}>
-        {tabSlot(tab)}{tab.id !== activeId && tab.signal ? <span className="chat-tab-strip__signal" data-signal={tab.signal} aria-hidden="true"><StatusIndicator state={signalGlyph(tab.signal)} showWord={false} /></span> : null}
+        {tabSlot(tab)}<span className="chat-tab-strip__signal" data-signal={tab.signal ?? 'idle'} aria-hidden="true"><StatusIndicator state={tab.signal ? signalGlyph(tab.signal) : stateFor('pending')} showWord={false} /></span>
         <span className="chat-tab-strip__label">{tabLabel(tab)}</span>
         {tab.muted ? <span className="chat-tab-strip__state" aria-label="Muted">Muted</span> : null}
         {tab.id !== activeId && !tab.muted && (tab.unread ?? 0) > 0 ? <span className="chat-tab-strip__badge" aria-label={`${tab.unread} unread`}>{tab.unread}</span> : null}

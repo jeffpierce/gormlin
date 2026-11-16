@@ -9,7 +9,7 @@
 .layout[data-density='compact'] .gormlinTranscript__message[data-role='user'] .gormlinTranscript__text { padding-inline-start: 13px; }
 
 /* Compact: PRIME colour and the quoted human paragraph's own rhythm. */
-.layout[data-density='compact'] .gormlinTranscript__message[data-role='assistant'] .gormlinTranscript__roleLabel { color: oklch(0.86 0.10 275); }
+.layout[data-density='compact'] .gormlinTranscript__message[data-role='assistant'] .gormlinTranscript__roleLabel { color: var(--color-chat-prime); }
 .layout[data-density='compact'] .gormlinTranscript__message[data-role='user'] .gormlinTranscript__text { line-height: 1.58; }
 
 /* Compact message spacing and uniform heading/time colour. */

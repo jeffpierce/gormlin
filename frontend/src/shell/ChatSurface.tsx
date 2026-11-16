@@ -173,7 +173,7 @@ export function ChatSurface({
           tabs={chatTabs}
           activeTabId={conversationId}
           onActivate={host.select}
-          onClose={(id) => runConversationAction(host.detach(id))}
+          onClose={(id) => { announce('polite', 'Conversation tab closed.'); runConversationAction(host.detach(id)); }}
           onNew={() => runConversationAction(host.create())}
           onDuplicate={(id) => runConversationAction(host.duplicate(id))}
           onMute={(id) => runConversationAction(host.mute(id))}

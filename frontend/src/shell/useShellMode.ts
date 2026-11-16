@@ -26,8 +26,8 @@ import {
   SPLIT_VIEW_STAGE_MIN_WIDTH,
 } from '../primitives/splitview';
 
-// 'compact' describes collapsed peer surfaces, independently of the user's
-// AAA/Compact density choice. AAA remains the default at every width.
+// 'compact' describes collapsed peer surfaces. The density default follows it
+// (Compact in the compact shell, AAA in the split shell) unless the user saved a choice.
 export type ShellMode = 'split' | 'compact';
 
 export interface UseShellModeOptions {

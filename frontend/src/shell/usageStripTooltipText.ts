@@ -69,7 +69,7 @@ export function contextStripTooltipText(options: ContextStripTooltipOptions): st
   } else if (unknown) {
     parts.push(unknown);
   } else if (options.unavailableReason) {
-    parts.push(`The host has no context reading for this selection (${options.unavailableReason}).`);
+    parts.push('The host has no context reading for this selection.');
   } else {
     parts.push('The context percentage is unavailable because the host does not have both a complete input count and a usable context limit.');
   }
