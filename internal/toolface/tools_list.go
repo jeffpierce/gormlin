@@ -4,7 +4,7 @@
 // Definitions() is ALREADY name-sorted and already carries the marshalled
 // InputSchema, so the earlier registration-order walk over Tool.Name()/
 // Description()/Schema() plus its dynamic tool source become one call; the
-// drop branch therefore fires on an InputSchema that is not valid JSON rather
+// drop branch therefore fires on an InputSchema that cannot be served rather
 // than on a Schema() that will not marshal, which is the same defect one step
 // earlier in Gormlin's pipeline.
 // divergences: the served order is name-sorted, not
@@ -16,25 +16,16 @@ package toolface
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 
 	"github.com/jeffpierce/gormlin/internal/tools"
 	toolspalace "github.com/jeffpierce/gormlin/internal/tools/palace"
 )
 
-// ToolsListResult is the tools/list wire result.
-type ToolsListResult struct {
-	Tools []ToolDescriptor `json:"tools"`
-}
-
-// ToolDescriptor is one served tool. InputSchema is passed through verbatim.
-type ToolDescriptor struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	InputSchema json.RawMessage `json:"inputSchema"`
-}
-
 // ServedTools returns the definitions this face currently serves, in the exact
-// order handleToolsList reports them. Exported so a consumer that needs the
+// order tools/list reports them. Exported so a consumer that needs the
 // served set (a diagnostics dump, an Admin readback) derives it from the ACTUAL
 // served set rather than a second hand-maintained list that could drift.
 func (s *Server) ServedTools() []tools.ToolDefinition {
@@ -44,47 +35,82 @@ func (s *Server) ServedTools() []tools.ToolDefinition {
 	return toolspalace.ModelFacingDefinitions(s.opts.Registry.Definitions())
 }
 
-// handleToolsList serves each exposed family's registered descriptor whole.
+// advertised is the tool list this face offers right now, with no protocol
+// envelope in it, so any transport can serve it: the served set, less any
+// definition whose schema cannot be served, narrowed to the face's role
+// (re-read for every list, so an edit to the role applies at once), in the
+// registry's name order.
 //
-// Descriptions are served WHOLE, unmodified. This package's earlier
-// predecessor trimmed every description to a 2000-byte budget on the
-// unverified claim that Claude Code truncates MCP tool descriptions at 2KB —
-// Ticket-125 found the trim unsupported and harmful (a real tool's served
-// manual lost a whole documented action), so no truncation exists here.
+// Descriptions are served WHOLE, unmodified, and a schema the role does not
+// narrow is served verbatim. This package's earlier predecessor trimmed every
+// description to a 2000-byte budget on the unverified claim that Claude Code
+// truncates MCP tool descriptions at 2KB; the trim was found unsupported and
+// harmful (a real tool's served manual lost a whole documented action), so no
+// truncation exists here.
 //
 // Pagination (cursor/nextCursor) is deliberately not implemented: the served
 // set is a handful of Palace families, nowhere near needing pages, and a
 // client-supplied cursor is ignored, which per spec returns the full
 // single-page list again.
-func (s *Server) handleToolsList(ctx context.Context, id json.RawMessage) *rpcResponse {
+//
+// A failure is a *jsonrpc.Error with the internal-error code.
+func (s *Server) advertised(ctx context.Context) ([]tools.ToolDefinition, error) {
 	admitted, err := s.admitted(ctx)
 	if err != nil {
-		return errorResponse(id, codeInternalError, "tool face could not resolve the tools its role grants: "+err.Error())
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError,
+			Message: "tool face could not resolve the tools its role grants: " + err.Error()}
 	}
-	registered, err := admitted.FilterDefinitions(s.ServedTools())
+	// Unservable schemas leave first, so one defective family neither fails
+	// the role narrowing for every other tool nor reaches the client.
+	narrowed, err := admitted.FilterDefinitions(s.servableDefinitions(s.ServedTools()))
 	if err != nil {
-		return errorResponse(id, codeInternalError, "tool face could not narrow its tools to its role: "+err.Error())
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError,
+			Message: "tool face could not narrow its tools to its role: " + err.Error()}
 	}
-	descriptors := make([]ToolDescriptor, 0, len(registered))
-	for _, def := range registered {
-		if !json.Valid(def.InputSchema) {
-			// A definition whose schema is not valid JSON is a programming
-			// error in its family. Skip it — do not fail the whole list —
-			// because turning one bad tool into a hard failure would deny
-			// every tool to the client. Unlike a silent `continue`, drop it
-			// LOUDLY: log at ERROR naming the tool, and count it so a test
-			// can assert this fired instead of eyeballing log text.
-			s.log().Error("tool dropped from tools/list: InputSchema is not valid JSON", "effect", "tool_not_offered",
-				"tool", def.Name, "schema_bytes", len(def.InputSchema))
-			s.drops.Add(1)
+	s.log().Debug("tools/list served", "tools", len(narrowed), "families", s.opts.Families)
+	return narrowed, nil
+}
+
+// servableDefinitions drops every definition whose schema cannot be served.
+// Such a definition is a programming error in its family. It is skipped — the
+// whole list is not failed — because turning one bad tool into a hard failure
+// would deny every tool to the client, and a client that receives it rejects
+// the whole list. It is dropped LOUDLY: a warning naming the tool and the
+// cause, and a counter (SchemaMarshalDrops) a test or an operator can read.
+func (s *Server) servableDefinitions(defs []tools.ToolDefinition) []tools.ToolDefinition {
+	kept := make([]tools.ToolDefinition, 0, len(defs))
+	for _, def := range defs {
+		defect := schemaDefect(def.InputSchema)
+		if defect == "" {
+			kept = append(kept, def)
 			continue
 		}
-		descriptors = append(descriptors, ToolDescriptor{
-			Name:        def.Name,
-			Description: def.Description,
-			InputSchema: def.InputSchema,
-		})
+		total := s.drops.Add(1)
+		s.log().Warn("tool dropped from tools/list: its input schema cannot be served", "receipt", true,
+			"effect", "tool_not_offered", "tool", def.Name, "cause", defect,
+			"schema_bytes", len(def.InputSchema), "schema_drops_total", total)
 	}
-	s.log().Debug("tools/list served", "tools", len(descriptors), "families", s.opts.Families)
-	return resultResponse(id, ToolsListResult{Tools: descriptors})
+	return kept
+}
+
+// schemaDefect says why an input schema cannot be served, or "" when it can.
+// MCP requires a tool's input schema to be a JSON object whose top-level
+// "type" is "object"; the SDK server refuses to register anything else.
+func schemaDefect(schema json.RawMessage) string {
+	if !json.Valid(schema) {
+		return "the schema is not valid JSON"
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(schema, &object); err != nil || object == nil {
+		return "the schema is not a JSON object"
+	}
+	raw, ok := object["type"]
+	if !ok {
+		return `the schema has no top-level "type"`
+	}
+	var kind string
+	if json.Unmarshal(raw, &kind) != nil || kind != "object" {
+		return fmt.Sprintf(`the schema's top-level "type" is %.40s, not "object"`, string(raw))
+	}
+	return ""
 }

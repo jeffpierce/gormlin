@@ -22,22 +22,16 @@ package toolface
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
-
-// ToolsCallParams is the tools/call request's params member.
-type ToolsCallParams struct {
-	Name      string          `json:"name"`
-	Arguments json.RawMessage `json:"arguments"`
-}
 
 // callSequence numbers this process's face dispatches for the log only
 // ("call_seq"). It restarts at 1 with the process, so it is NOT an identity:
@@ -48,91 +42,119 @@ var callSequence atomic.Int64
 
 const codeToolTierUnavailable = "ERR-TOOL-TIER-UNAVAILABLE"
 
-// handleToolsCall runs one tools/call request.
+// callOutcome is one tools/call's outcome before any wire encoding.
+type callOutcome struct {
+	// family is the served tool's registered name: the name result mapping
+	// uses for its resource URIs and spill files. Empty when the call ended
+	// before its name was resolved.
+	family   string
+	result   tools.ToolResult
+	protoErr *jsonrpc.Error
+	// faceText marks a result the face wrote itself (a refusal or a dispatch
+	// failure). The hand-written transport sends it as one text block,
+	// verbatim, outside the result clamp, because it is the face's own
+	// sentence rather than tool output.
+	faceText bool
+}
+
+// runCall runs one tools/call through every step this face applies, with no
+// protocol envelope in it, so any transport can serve it.
 //
-// Error taxonomy, carried from the earlier implementation: an unknown tool or undecodable
-// arguments is a PROTOCOL error (a JSON-RPC error object); a tool that runs and
-// fails is an EXECUTION error (isError:true) so the caller sees the owner's own
-// instructive message and code and can correct its next call. A policy denial
-// surfaces the same way and NAMES WHICH FACE refused, because the remedy is
-// edited per face.
-func (s *Server) handleToolsCall(ctx context.Context, id json.RawMessage, rawParams json.RawMessage) *rpcResponse {
-	if s.opts.Permissions != nil {
-		owned, release, err := s.opts.Permissions.beginCall(ctx)
-		if err != nil {
-			return resultResponse(id, ToolsCallResult{IsError: true, Content: []ContentBlock{textBlock(err.Error())}})
-		}
-		defer release()
-		ctx = owned
+// Error taxonomy, carried from the earlier implementation: an unknown tool or
+// arguments that are not a JSON object is a PROTOCOL error (protoErr, invalid
+// params, naming the face); a tool that runs and fails, and every refusal
+// (application closing, permission mode unavailable, policy, role, tier,
+// operator permission, database access), is an EXECUTION error: an IsError
+// result carrying the owner's own instructive message and code, so the caller
+// can correct its next call. A refusal NAMES WHICH FACE refused, because the
+// remedy is edited per face.
+func (s *Server) runCall(ctx context.Context, name string, args json.RawMessage) (family string, result tools.ToolResult, protoErr *jsonrpc.Error) {
+	owned, release, refused := s.beginFaceCall(ctx)
+	if refused != nil {
+		return refused.family, refused.result, refused.protoErr
 	}
-	var params ToolsCallParams
-	if err := json.Unmarshal(rawParams, &params); err != nil {
-		return errorResponse(id, codeInvalidParams, "could not parse tools/call params: "+err.Error())
+	defer release()
+	outcome := s.dispatchCall(owned, name, args)
+	return outcome.family, outcome.result, outcome.protoErr
+}
+
+// beginFaceCall registers the call with the application-close tracker, so a
+// reversible close cancels it and waits for it. While the application is
+// closing the call is refused before anything else is read.
+func (s *Server) beginFaceCall(ctx context.Context) (context.Context, func(), *callOutcome) {
+	if s.opts.Permissions == nil {
+		return ctx, func() {}, nil
 	}
-	definition, served := s.definition(params.Name)
+	owned, release, err := s.opts.Permissions.beginCall(ctx)
+	if err != nil {
+		s.log().Info("tools/call refused before dispatch", "receipt", true,
+			"decision", "denied", "cause", err.Error())
+		refused := s.faceRefusal("", err.Error())
+		return ctx, func() {}, &refused
+	}
+	return owned, release, nil
+}
+
+// dispatchCall is every step after the close tracker, in order: served name,
+// argument shape, records, permission mode, face policy, face origin, role,
+// execution context (with the Ask-card conversation), access gate and writer
+// stamp, guarded registry dispatch, gate-asked detection, outcome record.
+func (s *Server) dispatchCall(ctx context.Context, name string, args json.RawMessage) callOutcome {
+	definition, served := s.definition(name)
 	if !served {
 		// A family this face does not expose is not listed and not callable.
 		// It is reported as an unknown tool, because from this face's caller's
 		// point of view it does not exist here.
-		return errorResponse(id, codeInvalidParams, fmt.Sprintf(
+		s.log().Info("tools/call refused: no such tool on this face", "receipt", true,
+			"decision", "denied", "tool", name)
+		return callOutcome{protoErr: invalidParams(fmt.Sprintf(
 			"unknown tool %q on tool face %q — call tools/list for the set this face serves",
-			params.Name, s.opts.Label))
+			name, s.opts.Label))}
 	}
+	family := definition.Name
 
 	arguments := map[string]any{}
-	if len(params.Arguments) > 0 {
-		if err := json.Unmarshal(params.Arguments, &arguments); err != nil {
-			return errorResponse(id, codeInvalidParams, fmt.Sprintf(
-				"arguments for %q must be a JSON object: %v", params.Name, err))
+	if len(args) > 0 {
+		if err := json.Unmarshal(args, &arguments); err != nil {
+			s.log().Info("tools/call refused: arguments are not a JSON object", "receipt", true,
+				"decision", "denied", "family", family, "cause", err.Error())
+			return callOutcome{family: family, protoErr: invalidParams(fmt.Sprintf(
+				"arguments for %q must be a JSON object: %v", name, err))}
 		}
 	}
-	action, _ := arguments["action"].(string)
-	if action == "" {
-		action = "invoke"
-	}
+	action, recorded := callActions(family, arguments)
 
 	operationID := string(seam.NewOpaqueID())
 	log := s.log().With(seam.LogKeyOperationID, operationID, "call_seq", callSequence.Add(1),
-		"face_id", s.opts.FaceID, "family", definition.Name, "action", action)
-	if s.opts.ReadPermissionTier == nil {
-		return s.refuseUnavailablePermissionTier(id, log, definition.Name, action,
-			errors.New("permission mode reader is not configured"))
+		"face_id", s.opts.FaceID, "family", family, "action", recorded)
+	permissionTier, refused := s.resolvePermissionTier(ctx, log, family, action)
+	if refused != nil {
+		return *refused
 	}
-	permissionTier, tierErr := s.opts.ReadPermissionTier(ctx)
-	if tierErr == nil && (!permissionTier.Tier.Valid() || permissionTier.Source != seam.PermissionTierSourceAdminDefault) {
-		tierErr = errors.New("permission mode reader did not return a valid Admin default")
-	}
-	if tierErr != nil {
-		return s.refuseUnavailablePermissionTier(id, log, definition.Name, action, tierErr)
-	}
-	log.Info("tool face permission mode resolved", "receipt", true,
-		"decision", "resolved", "tier", permissionTier.Tier,
-		"tier_source", permissionTier.Source, "config_revision", permissionTier.ConfigRevision)
 
 	origin := s.Origin()
 	// A missing face policy remains a transport wiring refusal. Configured face
 	// policies are compatibility allow adapters; the Registry tier gate still
 	// runs before the family's per-database PalaceGate.
-	decision := s.opts.Policy.Decide(ctx, origin, definition.Name, action, tools.Resource{})
+	decision := s.opts.Policy.Decide(ctx, origin, family, action, tools.Resource{})
 	if !decision.Allow {
 		log.Info("tools/call refused by policy", "receipt", true,
 			"decision", "denied", "code", decision.Code, "cause", decision.Reason)
-		return resultResponse(id, ToolsCallResult{
-			IsError: true,
-			Content: []ContentBlock{textBlock(fmt.Sprintf(
-				"%s: tool face %q refused %q: %s. Edit this face's palace.tool_face families to change it.",
-				decision.Code, s.opts.Label, params.Name, decision.Reason))},
-		})
+		return s.faceRefusal(family, fmt.Sprintf(
+			"%s: tool face %q refused %q: %s. Edit this face's palace.tool_face families to change it.",
+			decision.Code, s.opts.Label, name, decision.Reason))
 	}
 
 	// The face's own identity, exactly. WithOrigin, not WithOriginFallback: a
 	// face never inherits another provenance and never borrows the local GUI's.
 	ctx = tools.WithOrigin(ctx, origin)
+	// The role is re-read for every call, so an edit to the role applies to the
+	// next call. Registry.Run enforces the admitted set per family and action.
 	admitted, roleErr := s.admitted(ctx)
 	if roleErr != nil {
-		return resultResponse(id, ToolsCallResult{IsError: true, Content: []ContentBlock{textBlock(fmt.Sprintf(
+		return s.faceRefusal(family, fmt.Sprintf(
 			"%s: tool face %q could not resolve the tools its role %q grants, so %s %s was not run: %v",
-			tools.CodeToolRoleDenied, s.opts.Label, s.opts.Role, definition.Name, action, roleErr))}})
+			tools.CodeToolRoleDenied, s.opts.Label, s.opts.Role, family, action, roleErr))
 	}
 	execution := tools.ExecutionContext{
 		OperationID: seam.OpaqueID(operationID), ToolCallID: operationID,
@@ -158,108 +180,19 @@ func (s *Server) handleToolsCall(ctx context.Context, id json.RawMessage, rawPar
 	ctx = seam.WithWriter(ctx, stamp)
 
 	start := time.Now()
-	result, execErr := s.executeSafely(ctx, definition.Name, params.Arguments, operationID)
+	result, execErr := s.executeSafely(ctx, log, family, args, operationID)
 	duration := time.Since(start)
 	tierDenied := execErr == nil && result.IsError && strings.HasPrefix(result.Content, tools.CodeToolTierDenied+":")
 	if !tierDenied {
-		s.checkGateAsked(log, definition.Name, action, gate, execErr != nil || result.IsError)
+		s.checkGateAsked(log, family, action, gate, execErr != nil || result.IsError)
 	}
 	if execErr != nil {
 		log.Warn("tools/call failed", "effect", "error_returned_to_caller", "decision", "allowed", "outcome", "error",
 			"duration_ms", duration.Milliseconds(), "cause", execErr.Error())
-		return resultResponse(id, ToolsCallResult{
-			IsError: true,
-			Content: []ContentBlock{textBlock(execErr.Error())},
-		})
+		return s.faceRefusal(family, execErr.Error())
 	}
-
-	mapped := s.toolResultCallResult(definition.Name, result)
 	log.Debug("tools/call served", "decision", "allowed",
-		"outcome", outcomeWord(mapped.IsError), "duration_ms", duration.Milliseconds(),
-		"result_bytes", len(result.Content), "blocks", len(mapped.Content))
-	return resultResponse(id, mapped)
-}
-
-func (s *Server) refuseUnavailablePermissionTier(id json.RawMessage, log *slog.Logger,
-	family, action string, cause error) *rpcResponse {
-	log.Info("tool face permission mode unavailable", "receipt", true,
-		"decision", "denied", "error_code", codeToolTierUnavailable,
-		"cause", cause.Error())
-	message := fmt.Sprintf("%s: tool face %q could not read Gormlin's permission mode, so %s %s was not run.",
-		codeToolTierUnavailable, s.opts.Label, family, action)
-	return resultResponse(id, ToolsCallResult{
-		IsError: true,
-		Content: []ContentBlock{textBlock(message)},
-	})
-}
-
-// checkGateAsked is the detection half of the fail-closed rule. An
-// access-aware family must ask the gate before it touches a service; if one
-// returns without asking even once, the effect may already have happened, so
-// this can only report it. A call that ended in an error is reported as a
-// warning, because a decode or validation failure legitimately ends before the
-// family reaches its gate; a call that SUCCEEDED without a decision is an error.
-func (s *Server) checkGateAsked(log *slog.Logger, family, _ string, gate *callGate, failed bool) {
-	if (family != "palace" && !IsAccessAware(family)) || gate.Decisions() > 0 {
-		return
-	}
-	if failed {
-		log.Info("access-aware family ended in an error without asking the face gate", "receipt", true,
-			"decision", "none", "note", "expected for a decode or validation failure; a gap if an effect happened")
-		return
-	}
-	log.Error("access-aware family finished a call without asking the face gate", "receipt", true,
-		"decision", "none", "note", "the call has already run: this is detection, not prevention")
-}
-
-func outcomeWord(isError bool) string {
-	if isError {
-		return "tool-error"
-	}
-	return "ok"
-}
-
-// Origin is the identity this face stamps on every dispatch. The Kind is the
-// tools owner's; the ID is this face's own label, never a
-// caller-supplied value.
-func (s *Server) Origin() tools.Origin {
-	return tools.Origin{Kind: seam.FaceOriginKind, ID: s.opts.Label}
-}
-
-// definition returns the served definition for name, or served=false when this
-// face's registry does not carry it.
-func (s *Server) definition(name string) (tools.ToolDefinition, bool) {
-	if s.opts.Registry == nil {
-		return tools.ToolDefinition{}, false
-	}
-	// Retained legacy calls stay dispatchable, but are not advertised.
-	for _, def := range s.opts.Registry.Definitions() {
-		if def.Name == name {
-			return def, true
-		}
-	}
-	return tools.ToolDefinition{}, false
-}
-
-// executeSafely dispatches through the registry with a panic guard. The
-// registry guards its own handlers too; this second guard is the transport's,
-// so a panic anywhere under Run becomes an execution error on this one call
-// instead of tearing down the HTTP handler goroutine and the client's
-// connection with it.
-func (s *Server) executeSafely(ctx context.Context, name string, arguments json.RawMessage, operationID string) (result tools.ToolResult, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			s.log().Error("tool panicked under the face", "effect", "call_failed", "tool", name, "panic", fmt.Sprint(r))
-			result, err = tools.ToolResult{}, fmt.Errorf("tool %q panicked: %v", name, r)
-		}
-	}()
-	if s.opts.Registry == nil {
-		return tools.ToolResult{}, fmt.Errorf("tool face %q has no tool registry", s.opts.Label)
-	}
-	result, err = s.opts.Registry.Run(ctx, tools.ToolCall{
-		ID:        operationID,
-		Name:      name,
-		Arguments: arguments,
-	})
-	return result, err
+		"outcome", outcomeWord(result.IsError), "duration_ms", duration.Milliseconds(),
+		"result_bytes", len(result.Content), "blocks", mappedBlockCount(result))
+	return callOutcome{family: family, result: result}
 }

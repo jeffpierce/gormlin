@@ -10,8 +10,14 @@
 package toolface
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 
 	"github.com/jeffpierce/gormlin/internal/tools"
 	"github.com/jeffpierce/gormlin/internal/tools/palacegraph"
@@ -122,5 +128,110 @@ func TestHandleToolsList_HealthySchemasDoNotIncrementDropCounter(t *testing.T) {
 	}
 	if got := s.SchemaMarshalDrops(); got != before {
 		t.Fatalf("healthy tools/list must not move SchemaMarshalDrops: before=%d after=%d", before, got)
+	}
+}
+
+func advertisedNames(defs []tools.ToolDefinition) string {
+	names := make([]string, 0, len(defs))
+	for _, def := range defs {
+		names = append(names, def.Name)
+	}
+	return strings.Join(names, ",")
+}
+
+// advertised lists the role's tools in name order with each description and
+// schema exactly as registered, and re-reads the role for every list.
+func TestAdvertised_RoleNarrowedNameSortedAndVerbatim(t *testing.T) {
+	const schema = `{"type":"object","properties":{"limit":{"type":"integer","maximum":9007199254740993}}}`
+	s := newTestServer(
+		fakeFamily{name: "gamma", description: "third", schema: schema},
+		fakeFamily{name: "alpha", description: strings.Repeat("a long manual line. ", 200), schema: schema},
+		fakeFamily{name: "beta", description: "second", schema: schema},
+	)
+	defs, err := s.advertised(context.Background())
+	if err != nil || advertisedNames(defs) != "alpha,beta,gamma" {
+		t.Fatalf("advertised = %s, %v; want alpha,beta,gamma", advertisedNames(defs), err)
+	}
+	for _, def := range defs {
+		if string(def.InputSchema) != schema {
+			t.Errorf("%s schema changed on the way out: %s", def.Name, def.InputSchema)
+		}
+	}
+	if defs[0].Description != strings.Repeat("a long manual line. ", 200) {
+		t.Errorf("alpha description was altered: %d bytes", len(defs[0].Description))
+	}
+	s.opts.RoleTools = func(_ context.Context, role string, registry *tools.Registry) (*tools.AdmittedTools, error) {
+		return tools.ResolveAdmitted(role, []string{"gamma", "alpha"}, registry.Definitions())
+	}
+	if defs, err = s.advertised(context.Background()); err != nil || advertisedNames(defs) != "alpha,gamma" {
+		t.Fatalf("role-narrowed advertised = %s, %v; want alpha,gamma", advertisedNames(defs), err)
+	}
+	s.opts.RoleTools = func(context.Context, string, *tools.Registry) (*tools.AdmittedTools, error) {
+		return nil, errors.New("agents database unavailable")
+	}
+	_, err = s.advertised(context.Background())
+	var wire *jsonrpc.Error
+	if !errors.As(err, &wire) || wire.Code != jsonrpc.CodeInternalError ||
+		wire.Message != "tool face could not resolve the tools its role grants: agents database unavailable" {
+		t.Fatalf("unresolvable role: %v", err)
+	}
+}
+
+// Every schema MCP cannot carry is dropped from the list with a warning that
+// names the face, the tool and the cause, and the counter moves once per drop.
+// A defective schema no longer fails a role-narrowed list for every other tool.
+func TestAdvertised_UnservableSchemasAreDroppedLoudly(t *testing.T) {
+	var logs bytes.Buffer
+	defective := map[string]string{
+		"bad_json":    `{"type":"object","broken":}`,
+		"array":       `[]`,
+		"null_schema": `null`,
+		"string_type": `{"type":"string"}`,
+		"no_type":     `{"properties":{}}`,
+	}
+	families := []fakeFamily{{name: "good"}}
+	for name, schema := range defective {
+		families = append(families, fakeFamily{name: name, schema: schema})
+	}
+	s := runCallFace(&logs, families...)
+	before := s.SchemaMarshalDrops()
+	defs, err := s.advertised(context.Background())
+	if err != nil || advertisedNames(defs) != "good" {
+		t.Fatalf("advertised = %s, %v; want only good", advertisedNames(defs), err)
+	}
+	if got := s.SchemaMarshalDrops(); got != before+int64(len(defective)) {
+		t.Fatalf("drop counter moved %d, want %d", got-before, len(defective))
+	}
+	warned := map[string]bool{}
+	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		var record map[string]any
+		if json.Unmarshal([]byte(line), &record) != nil || record["msg"] != "tool dropped from tools/list: its input schema cannot be served" {
+			continue
+		}
+		if record["level"] != "WARN" || record["face"] != testFaceLabel || record["cause"] == "" || record["schema_drops_total"] == nil {
+			t.Errorf("drop record lacks level, face, cause or count: %+v", record)
+		}
+		tool, _ := record["tool"].(string)
+		warned[tool] = true
+	}
+	for name := range defective {
+		if !warned[name] {
+			t.Errorf("no warning names dropped tool %s: %s", name, logs.String())
+		}
+	}
+	s.opts.RoleTools = func(_ context.Context, role string, registry *tools.Registry) (*tools.AdmittedTools, error) {
+		return tools.ResolveAdmitted(role, []string{"good", "bad_json"}, registry.Definitions())
+	}
+	// Baseline: narrowing the set with the defective schema still in it fails
+	// for every tool, which is what dropping it first prevents.
+	admitted, err := s.admitted(context.Background())
+	if err != nil || admitted == nil {
+		t.Fatalf("role did not resolve: %v", err)
+	}
+	if _, err := admitted.FilterDefinitions(s.ServedTools()); err == nil {
+		t.Fatal("narrowing the unfiltered set succeeded; this test no longer shows what the early drop prevents")
+	}
+	if defs, err = s.advertised(context.Background()); err != nil || advertisedNames(defs) != "good" {
+		t.Fatalf("role-narrowed list with a defective schema = %s, %v; want good", advertisedNames(defs), err)
 	}
 }
