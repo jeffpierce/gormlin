@@ -89,8 +89,9 @@ func policyCauseType(err error) string {
 	}
 	return name
 }
+
 // continuing: the operation is already running (operationAdmitted), so a
-// reached limit admits this request instead of holding it.
+// reached limit admits this request instead of holding it (reachedCeilingAdmits).
 func (s *Store) policyDecisionWithAuthorization(ctx context.Context, a seam.UsageAttribution, auth *seam.PolicyAdmissionAuthorization, continuing bool) (seam.RequestPolicyDecision, bool, string, error) {
 	now := a.AdmittedAt.UTC()
 	d := seam.RequestPolicyDecision{DecisionID: seam.NewOpaqueID(), AttemptID: a.AttemptID, ConfigRevision: a.ConfigRevision, Outcome: policyUnguarded, CreatedAt: now}
@@ -136,14 +137,16 @@ func (s *Store) policyDecisionWithAuthorization(ctx context.Context, a seam.Usag
 	d.PolicyID = selected.PolicyID
 	d.Rule = selected
 	d.ConfigRevision = authorizedRuleRevision(overrideRevisions, false, selected.PolicyID, a.ConfigRevision)
-	counts := s.countOccupancy(selected.Scope, selected.WindowStart, selected.WindowEnd)
+	// A recurring rule counts only its current period (seam.CeilingPeriodAt).
+	period := selected.PeriodQuery(now)
+	counts := s.countOccupancy(selected.Scope, period.WindowStart, period.WindowEnd)
 	d.OccupiedBefore = counts.occupied
 	if counts.occupied >= selected.RequestLimit {
 		if validSendOnce(auth, authorizationReason) {
 			d.Outcome = policyAllowed
 			return d, false, "operator_send_once", nil
 		}
-		if continuing && authorizationReason == "" {
+		if reachedCeilingAdmits(measureRequests, continuing) && authorizationReason == "" {
 			d.Outcome = policyAllowed
 			return d, false, reasonInFlight, nil
 		}

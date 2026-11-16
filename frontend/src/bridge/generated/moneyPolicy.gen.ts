@@ -11,5 +11,6 @@ export interface MoneyPolicyQuery {
   readonly scope: RequestLimitScope;
   readonly window_start: string;
   readonly window_end: string;
+  readonly period?: string;
   readonly currency: string;
 }

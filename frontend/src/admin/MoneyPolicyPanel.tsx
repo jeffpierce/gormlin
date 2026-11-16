@@ -6,8 +6,10 @@ import type { MoneyPolicyQuery, MoneyPolicySummary } from '../bridge/generated/m
 import { isFiniteMoneyDecimal } from '../bridge/moneyDecimal';
 import { adminErrorText } from './adminErrorText';
 import { billingClassWord, requestTargetScope } from './requestTargetWords';
+import { CeilingPeriodField, MeasuredPeriod, periodField } from './CeilingPeriodField';
+import { repeatsText } from '../control-plane/ceilingPeriod';
 
-interface Draft { policyId: string; enabled: boolean; amount: string; currency: string; windowStart: string; windowEnd: string }
+interface Draft { policyId: string; enabled: boolean; amount: string; currency: string; windowStart: string; windowEnd: string; period: string }
 interface Props {
   readonly client: HostClient; readonly config: ConfigView; readonly target: RequestTarget; readonly rules: readonly MoneyLimitRule[];
   readonly reload: () => Promise<void>; readonly onError: (message: string | null) => void; readonly onStatus: (message: string | null) => void;
@@ -20,8 +22,8 @@ const utcDate = (value: string): string | null => {
 };
 const draftFor = (rule?: MoneyLimitRule): Draft => rule ? {
   policyId: rule.policy_id, enabled: rule.enabled, amount: rule.limit_amount, currency: rule.currency,
-  windowStart: inputDate(rule.window_start), windowEnd: inputDate(rule.window_end),
-} : { policyId: crypto.randomUUID(), enabled: false, amount: '', currency: '', windowStart: '', windowEnd: '' };
+  windowStart: inputDate(rule.window_start), windowEnd: inputDate(rule.window_end), period: rule.period ?? '',
+} : { policyId: crypto.randomUUID(), enabled: false, amount: '', currency: '', windowStart: '', windowEnd: '', period: '' };
 const errorText = (error: unknown) => adminErrorText(error, 'The estimated-money policy host reply was unavailable.');
 
 export function MoneyPolicyPanel({ client, config, target, rules, reload, onError, onStatus }: Props) {
@@ -31,8 +33,9 @@ export function MoneyPolicyPanel({ client, config, target, rules, reload, onErro
   const [busy, setBusy] = useState(false);
   const [summary, setSummary] = useState<MoneyPolicySummary | null>(null);
   const selectedRule = useMemo(() => rules.find((item) => item.policy_id === selected), [rules, selected]);
-  const summaryIsMetered = summary?.scope.intended_class === 'metered-api';
-  const summaryIsNonMetered = summary?.scope.intended_class === 'local' || summary?.scope.intended_class === 'subscription';
+  // The host says which lanes are priced per token (metered, and Ollama's cloud plan); only those have spend to show.
+  const summaryIsMetered = summary !== null && target.priced_per_token;
+  const summaryIsNonMetered = summary !== null && !target.priced_per_token && (summary.scope.intended_class === 'local' || summary.scope.intended_class === 'subscription');
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
   const targetKey = requestLimitScopeKey(target.scope);
 
@@ -57,7 +60,7 @@ export function MoneyPolicyPanel({ client, config, target, rules, reload, onErro
     try {
       const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { money_limit: {
         policy_id: draft.policyId, scope: selectedRule?.scope ?? target.scope, enabled: draft.enabled,
-        limit_amount: amount, currency, window_start: start, window_end: end,
+        limit_amount: amount, currency, window_start: start, window_end: end, ...periodField(draft.period),
       } } });
       if (receipt.outcome !== 'applied') { onError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); onStatus('Your draft is still here.'); return; }
       const consumerMessage = receipt.consumer_errors.join('; ');
@@ -70,7 +73,7 @@ export function MoneyPolicyPanel({ client, config, target, rules, reload, onErro
     if (!selectedRule) { onError('Save an estimated-money window before refreshing its measurement.'); return; }
     setBusy(true); onError(null);
     try {
-      setSummary(await client.moneyPolicySummary({ scope: selectedRule.scope as MoneyPolicyQuery['scope'], window_start: selectedRule.window_start, window_end: selectedRule.window_end, currency: selectedRule.currency }));
+      setSummary(await client.moneyPolicySummary({ scope: selectedRule.scope as MoneyPolicyQuery['scope'], window_start: selectedRule.window_start, window_end: selectedRule.window_end, currency: selectedRule.currency, ...periodField(selectedRule.period) }));
       onStatus('Estimated API cost refreshed.');
     } catch (error) { setSummary(null); onError(errorText(error)); }
     finally { setBusy(false); }
@@ -78,7 +81,7 @@ export function MoneyPolicyPanel({ client, config, target, rules, reload, onErro
 
   return <div className="requestPolicy__time">
     {rules.length > 0 && <label className="requestPolicy__field"><span>Saved estimated-money window</span><select value={selected} onChange={(event) => chooseRule(event.target.value)} disabled={busy}>
-      {rules.map((rule) => <option key={rule.policy_id} value={rule.policy_id}>{rule.currency} · {inputDate(rule.window_start).replace('T', ' ')} UTC · {rule.enabled ? 'enabled' : 'disabled'}</option>)}
+      {rules.map((rule) => <option key={rule.policy_id} value={rule.policy_id}>{rule.currency} · {inputDate(rule.window_start).replace('T', ' ')} UTC · {repeatsText(rule.period)} · {rule.enabled ? 'enabled' : 'disabled'}</option>)}
       <option value="new">Add another window</option>
     </select></label>}
     {!selectedRule && <p className="requestPolicy__muted">No estimated-money ceiling is saved for this exact route and model. New rules start disabled.</p>}
@@ -89,9 +92,10 @@ export function MoneyPolicyPanel({ client, config, target, rules, reload, onErro
       <label className="requestPolicy__field"><span>Currency</span><input type="text" maxLength={3} value={draft.currency} onChange={(event) => update({ currency: event.target.value })} disabled={busy} /></label>
       <label className="requestPolicy__field"><span>UTC start</span><input type="datetime-local" step="1" value={draft.windowStart} onChange={(event) => update({ windowStart: event.target.value })} disabled={busy} /></label>
       <label className="requestPolicy__field"><span>UTC end</span><input type="datetime-local" step="1" value={draft.windowEnd} onChange={(event) => update({ windowEnd: event.target.value })} disabled={busy} /></label>
+      <CeilingPeriodField value={draft.period} onChange={(period) => update({ period })} disabled={busy} />
     </div>
     <div className="requestPolicy__actions"><button type="button" onClick={() => void save()} disabled={busy || !dirty}>Save estimated-money limit</button><button type="button" onClick={() => void refresh()} disabled={busy || !selectedRule}>Refresh estimated API cost</button></div>
-    {selectedRule && dirty && <p className="requestPolicy__saved">Saved: {selectedRule.enabled ? 'enabled' : 'disabled'}, {selectedRule.limit_amount} {selectedRule.currency}, {inputDate(selectedRule.window_start).replace('T', ' ')} UTC to {inputDate(selectedRule.window_end).replace('T', ' ')} UTC.</p>}
-    {summary && <div className="requestPolicy__counts"><h3>Estimated API cost</h3>{summaryIsMetered ? <><dl><div><dt>Valued amount</dt><dd>{summary.complete ? summary.amount : `at least ${summary.valued_subtotal}`} {summary.currency}</dd></div><div><dt>Coverage</dt><dd>{summary.complete ? 'Complete' : 'Incomplete'}</dd></div><div><dt>Attempts with a cost</dt><dd>{summary.valued_attempts}</dd></div><div><dt>Attempts with no cost</dt><dd>{summary.no_effect_attempts}</dd></div></dl><p>UTC {summary.window_start} to {summary.window_end} · as of {summary.as_of} · {summary.scanned_attempts} attempts checked{summary.has_more ? ' · more are still to be checked' : ''}</p>{summary.gaps.length > 0 && <p>{summary.gaps.reduce((total, gap) => total + gap.attempt_count, 0)} attempt(s) could not be priced, so the amount may be low.</p>}</> : <><p>{summaryIsNonMetered ? `Not applicable to ${billingClassWord(summary.scope.intended_class).toLowerCase()} work.` : 'Unavailable for this billing class.'}</p><p>UTC {summary.window_start} to {summary.window_end} · as of {summary.as_of}</p></>}</div>}
+    {selectedRule && dirty && <p className="requestPolicy__saved">Saved: {selectedRule.enabled ? 'enabled' : 'disabled'}, {selectedRule.limit_amount} {selectedRule.currency}, {repeatsText(selectedRule.period)}, {inputDate(selectedRule.window_start).replace('T', ' ')} UTC to {inputDate(selectedRule.window_end).replace('T', ' ')} UTC.</p>}
+    {summary && <div className="requestPolicy__counts"><h3>Estimated API cost</h3>{summaryIsMetered ? <><dl><div><dt>Valued amount</dt><dd>{summary.complete ? summary.amount : `at least ${summary.valued_subtotal}`} {summary.currency}</dd></div><MeasuredPeriod summary={summary} /><div><dt>Coverage</dt><dd>{summary.complete ? 'Complete' : 'Incomplete'}</dd></div><div><dt>Attempts with a cost</dt><dd>{summary.valued_attempts}</dd></div><div><dt>Attempts with no cost</dt><dd>{summary.no_effect_attempts}</dd></div></dl><p>UTC {summary.window_start} to {summary.window_end} · as of {summary.as_of} · {summary.scanned_attempts} attempts checked{summary.has_more ? ' · more are still to be checked' : ''}</p>{summary.gaps.length > 0 && <p>{summary.gaps.reduce((total, gap) => total + gap.attempt_count, 0)} attempt(s) could not be priced, so the amount may be low.</p>}</> : <><p>{summaryIsNonMetered ? `Not applicable to ${billingClassWord(summary.scope.intended_class).toLowerCase()} work.` : 'Unavailable for this billing class.'}</p><p>UTC {summary.window_start} to {summary.window_end} · as of {summary.as_of}</p></>}</div>}
   </div>;
 }

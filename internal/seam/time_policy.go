@@ -16,7 +16,9 @@ type TimeLimitRule struct {
 	LimitMilliseconds int64             `json:"limit_milliseconds"`
 	WindowStart       time.Time         `json:"window_start"`
 	WindowEnd         time.Time         `json:"window_end"`
-	InactiveReason    string            `json:"inactive_reason,omitempty"`
+	// Period: as on RequestLimitRule.
+	Period         string `json:"period,omitempty"`
+	InactiveReason string `json:"inactive_reason,omitempty"`
 }
 
 type TimePolicyQuery = RequestPolicyQuery

@@ -115,10 +115,15 @@ func (a *Authority) Read(ctx context.Context) (seam.AlertsView, error) {
 	if a.targets != nil {
 		targetView = a.targets.ResolveRequestTargets(ctx, view)
 	} else {
+		vendors := make(map[string]string, len(view.Accounts))
+		for _, account := range view.Accounts {
+			vendors[account.AccountID] = account.VendorID
+		}
 		for _, rule := range view.Rules {
 			if rule.Scope.ModelBindingID == "" {
 				targetView.Targets = append(targetView.Targets, seam.RequestTarget{Scope: rule.Scope, Label: rule.Scope.VendorModelID,
-					AccountLabel: rule.Scope.AccountID, Model: rule.Scope.VendorModelID, ExecutionMode: rule.Scope.ExecutionMode})
+					AccountLabel: rule.Scope.AccountID, Model: rule.Scope.VendorModelID, ExecutionMode: rule.Scope.ExecutionMode,
+					PricedPerToken: seam.PricedPerToken(vendors[rule.Scope.AccountID], rule.Scope.IntendedClass)})
 			}
 		}
 	}
@@ -168,7 +173,8 @@ func (a *Authority) Read(ctx context.Context) (seam.AlertsView, error) {
 				ceiling.Reason = "Usage policy authority is unavailable."
 				out.Completeness = "partial"
 			} else {
-				summary, summaryErr := a.policy.PolicySummary(ctx, seam.RequestPolicyQuery{Scope: policyScope, WindowStart: ceiling.Rule.WindowStart, WindowEnd: ceiling.Rule.WindowEnd})
+				// The row counts the rule's current period (seam.CeilingPeriodAt).
+				summary, summaryErr := a.policy.PolicySummary(ctx, ceiling.Rule.PeriodQuery(asOf))
 				if summaryErr != nil {
 					ceiling.Reason = "Usage for this ceiling is unavailable: " + summaryErr.Error()
 					out.Completeness = "partial"

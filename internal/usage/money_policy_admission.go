@@ -6,8 +6,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// continuing: the operation is already running (operationAdmitted), so a
-// reached limit admits this request instead of holding it.
+// continuing: the operation is already running (operationAdmitted). A reached
+// money limit still holds its next request (reachedCeilingAdmits): money is the
+// exception to "in-flight work finishes".
 func (s *Store) moneyPolicyDecision(ctx context.Context, a seam.UsageAttribution, auth *seam.PolicyAdmissionAuthorization, observed *moneyAdmissionObservation, continuing bool) (*seam.MoneyPolicyDecision, bool, error) {
 	if !s.requirePolicy {
 		return nil, false, nil
@@ -19,7 +20,7 @@ func (s *Store) moneyPolicyDecision(ctx context.Context, a seam.UsageAttribution
 			return nil, false, contextErr
 		}
 		base.Outcome, base.Reason = state, reason
-		s.logMoneyPolicyDecision(a, &base, err)
+		s.logMoneyPolicyDecision(a, &base, err, continuing)
 		return &base, false, nil
 	}
 	observationReason, err := observed.applicable(ctx, s.attempts, selections, auth)
@@ -30,7 +31,7 @@ func (s *Store) moneyPolicyDecision(ctx context.Context, a seam.UsageAttribution
 	}
 	if len(selections) == 0 {
 		base.Outcome, base.Reason = state, reason
-		s.logMoneyPolicyDecision(a, &base, nil)
+		s.logMoneyPolicyDecision(a, &base, nil, continuing)
 		return &base, false, nil
 	}
 	var fallback *seam.MoneyPolicyDecision
@@ -43,20 +44,21 @@ func (s *Store) moneyPolicyDecision(ctx context.Context, a seam.UsageAttribution
 			d.Reason = observationReason
 		}
 		if d.Reason == "" {
-			summary, ok := observed.summaries[moneyObservationKey(moneyRuleQuery(rule))]
+			query := moneyRuleQuery(rule, a.AdmittedAt)
+			summary, ok := observed.summaries[moneyObservationKey(query)]
 			comparison, valid := seam.CompareMoneyAmounts(summary.ValuedSubtotal, rule.LimitAmount)
-			if !ok || !valid || moneyObservationKey(summary.MoneyPolicyQuery) != moneyObservationKey(moneyRuleQuery(rule)) {
+			if !ok || !valid || moneyObservationKey(summary.MoneyPolicyQuery) != moneyObservationKey(query) {
 				d.Reason = "money_valuation_unavailable"
 			} else {
 				d.Summary = &summary
 				switch {
 				case comparison >= 0 && validSendOnce(auth, ""):
 					d.Outcome, d.Reason = "allowed", "operator_send_once"
-				case comparison >= 0 && continuing:
+				case comparison >= 0 && reachedCeilingAdmits(measureMoney, continuing):
 					d.Outcome, d.Reason = "allowed", reasonInFlight
 				case comparison >= 0:
 					d.Outcome, d.Reason = "held", "estimated_lower_bound_reached"
-					s.logMoneyPolicyDecision(a, &d, nil)
+					s.logMoneyPolicyDecision(a, &d, nil, continuing)
 					return &d, true, typedPolicy(seam.CodeMoneyLimit, "The estimated-money limit is reached for this connection and period.", "estimated_money_limit_reached")
 				case !summary.Complete || summary.HasMore:
 					d.Reason = "estimated_money_measurement_incomplete"
@@ -65,7 +67,7 @@ func (s *Store) moneyPolicyDecision(ctx context.Context, a seam.UsageAttribution
 				}
 			}
 		}
-		s.logMoneyPolicyDecision(a, &d, err)
+		s.logMoneyPolicyDecision(a, &d, err, continuing)
 		if fallback == nil || (fallback.Outcome != "unavailable" && d.Outcome == "unavailable") {
 			copyDecision := d
 			fallback = &copyDecision
@@ -74,12 +76,14 @@ func (s *Store) moneyPolicyDecision(ctx context.Context, a seam.UsageAttribution
 	return fallback, false, nil
 }
 
-func (s *Store) logMoneyPolicyDecision(a seam.UsageAttribution, d *seam.MoneyPolicyDecision, cause error) {
+func (s *Store) logMoneyPolicyDecision(a seam.UsageAttribution, d *seam.MoneyPolicyDecision, cause error, continuing bool) {
 	var amount, limit, currency any
 	var complete, revision any
 	var gaps, refs any
+	var period, periodStart any
 	if d.Rule != nil {
 		limit, currency = d.Rule.LimitAmount, d.Rule.Currency
+		period, periodStart = d.Rule.Period, moneyRuleQuery(*d.Rule, a.AdmittedAt).WindowStart
 	}
 	if d.Summary != nil {
 		amount, complete, revision = d.Summary.ValuedSubtotal, d.Summary.Complete, d.Summary.Revision
@@ -87,6 +91,9 @@ func (s *Store) logMoneyPolicyDecision(a seam.UsageAttribution, d *seam.MoneyPol
 	}
 	s.log.Info("usage: money policy admission", "module", "usage", "operation_id", a.OperationID, "attempt_id", a.AttemptID,
 		"config_revision", d.ConfigRevision, "policy_id", d.PolicyID, "outcome", d.Outcome, "reason", d.Reason,
-		"valued_subtotal", amount, "currency", currency, "limit_amount", limit, "complete", complete, "usage_revision", revision,
-		"gap_count", gaps, "estimate_reference_count", refs, "cause_type", policyCauseType(cause), "provider_dispatch_attempted", false)
+		"valued_subtotal", amount, "currency", currency, "limit_amount", limit, "period", period, "period_start", periodStart,
+		"complete", complete, "usage_revision", revision,
+		"gap_count", gaps, "estimate_reference_count", refs, "cause_type", policyCauseType(cause),
+		"operation_in_flight", continuing, "vendor_id", a.Metadata.VendorID, "intended_class", a.Metadata.IntendedClass,
+		"priced_per_token", seam.PricedPerToken(a.Metadata.VendorID, a.Metadata.IntendedClass), "provider_dispatch_attempted", false)
 }

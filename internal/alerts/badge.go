@@ -71,8 +71,9 @@ func (a *Authority) currentRequestCeiling(ctx context.Context, rules []seam.Requ
 			reason = "Current request-count ceiling state is unavailable."
 			continue
 		}
-		summary, err := a.policy.PolicySummary(ctx, seam.RequestPolicyQuery{Scope: scope, WindowStart: rule.WindowStart, WindowEnd: rule.WindowEnd})
-		if err != nil || !sameScope(summary.Scope, scope) || !summary.WindowStart.Equal(rule.WindowStart) || !summary.WindowEnd.Equal(rule.WindowEnd) || summary.Occupied < 0 {
+		query := rule.PeriodQuery(now)
+		summary, err := a.policy.PolicySummary(ctx, query)
+		if err != nil || !sameScope(summary.Scope, scope) || !summary.WindowStart.Equal(query.WindowStart) || !summary.WindowEnd.Equal(query.WindowEnd) || summary.Occupied < 0 {
 			unknown = true
 			reason = "Current request-count ceiling state is unavailable."
 			continue

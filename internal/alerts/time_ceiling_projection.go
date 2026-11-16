@@ -42,11 +42,13 @@ func projectTimeCeiling(ctx context.Context, policy seam.RequestPolicyReader, ru
 	if !ok {
 		return &rule, nil, "Elapsed-time measurement authority is unavailable."
 	}
-	summary, err := reader.TimePolicySummary(ctx, seam.TimePolicyQuery{Scope: rule.Scope, WindowStart: rule.WindowStart, WindowEnd: rule.WindowEnd})
+	// The row measures the rule's current period (seam.CeilingPeriodAt).
+	query := rule.PeriodQuery(asOf)
+	summary, err := reader.TimePolicySummary(ctx, query)
 	if err != nil {
 		return &rule, nil, "Elapsed-time measurement is unavailable for this rule."
 	}
-	if !sameScope(summary.Scope, rule.Scope) || !summary.WindowStart.Equal(rule.WindowStart) || !summary.WindowEnd.Equal(rule.WindowEnd) {
+	if !sameScope(summary.Scope, rule.Scope) || !summary.WindowStart.Equal(query.WindowStart) || !summary.WindowEnd.Equal(query.WindowEnd) {
 		return &rule, nil, "Elapsed-time measurement did not match the saved rule window."
 	}
 	return &rule, &summary, ""

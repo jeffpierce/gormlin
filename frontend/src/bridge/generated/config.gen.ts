@@ -300,6 +300,7 @@ export interface RequestPolicyQuery {
   readonly scope: RequestLimitScope;
   readonly window_start: string;
   readonly window_end: string;
+  readonly period?: string;
 }
 
 export interface RequestTargetsView {

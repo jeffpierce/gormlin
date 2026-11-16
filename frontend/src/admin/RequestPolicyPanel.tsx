@@ -9,14 +9,16 @@ import { refreshRequestPolicyInventories } from './refreshRequestPolicyInventori
 import { adminErrorText } from './adminErrorText';
 import { requestTargetChoice, requestTargetScope } from './requestTargetWords';
 import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';
+import { CeilingPeriodField, MeasuredPeriod, periodField } from './CeilingPeriodField';
+import { repeatsText } from '../control-plane/ceilingPeriod';
 import './requestPolicy.css';
 
-interface Draft { policyId: string; enabled: boolean; requestLimit: string; windowStart: string; windowEnd: string }
+interface Draft { policyId: string; enabled: boolean; requestLimit: string; windowStart: string; windowEnd: string; period: string }
 const utcWindowDefaults = (): Pick<Draft, 'windowStart' | 'windowEnd'> => {
   const now = new Date(); const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   return { windowStart: inputDate(start.toISOString()), windowEnd: inputDate(new Date(start.valueOf() + 24 * 60 * 60 * 1000).toISOString()) };
 };
-const emptyDraft = (): Draft => ({ policyId: crypto.randomUUID(), enabled: false, requestLimit: '', ...utcWindowDefaults() });
+const emptyDraft = (): Draft => ({ policyId: crypto.randomUUID(), enabled: false, requestLimit: '', ...utcWindowDefaults(), period: '' });
 const sameScope = (a: RequestTarget['scope'], b: RequestTarget['scope']) =>
   requestLimitScopeKey(a) === requestLimitScopeKey(b);
 const ruleFor = (config: ConfigView, target: RequestTarget): RequestLimitRule | undefined =>
@@ -38,7 +40,7 @@ const utcDate = (value: string): string | null => {
   return Number.isNaN(date.valueOf()) ? null : date.toISOString();
 };
 const draftFor = (rule: RequestLimitRule | undefined): Draft => rule ? {
-  policyId: rule.policy_id, enabled: rule.enabled, requestLimit: String(rule.request_limit), windowStart: inputDate(rule.window_start), windowEnd: inputDate(rule.window_end),
+  policyId: rule.policy_id, enabled: rule.enabled, requestLimit: String(rule.request_limit), windowStart: inputDate(rule.window_start), windowEnd: inputDate(rule.window_end), period: rule.period ?? '',
 } : emptyDraft();
 const errorText = (error: unknown): string => adminErrorText(error, 'The request-policy host reply was unavailable.');
 const policyReadCause = (error: unknown): string => {
@@ -57,8 +59,18 @@ const reportPolicyReadFailure = (client: HostClient, event: string, stage: strin
 
 export interface RequestPolicyPanelProps { readonly client: HostClient }
 
-const UNIT_WORDS: Readonly<Record<'requests' | 'elapsed' | 'money', string>> = { requests: 'Requests', elapsed: 'Elapsed time', money: 'Estimated API cost' };
-const unitForLane = (intendedClass: string | undefined): 'requests' | 'elapsed' | 'money' => intendedClass === 'local' ? 'elapsed' : intendedClass === 'metered-api' ? 'money' : 'requests';
+type CeilingUnit = 'requests' | 'elapsed' | 'money';
+const UNIT_WORDS: Readonly<Record<CeilingUnit, string>> = { requests: 'Requests', elapsed: 'Elapsed time', money: 'Estimated API cost' };
+// The units a lane's ceilings come in: a local lane only exhausts time; a subscription is counted in requests;
+// a lane the host reports as priced per token (metered, and Ollama's cloud plan) also takes an estimated-cost
+// ceiling, so Ollama's cloud offers both.
+const unitsForLane = (target: RequestTarget | undefined): readonly CeilingUnit[] => {
+  const intendedClass = target?.scope.intended_class;
+  if (intendedClass === 'local') return ['elapsed'];
+  const units: CeilingUnit[] = intendedClass === 'metered-api' ? [] : ['requests'];
+  if (target?.priced_per_token) units.push('money');
+  return units.length > 0 ? units : ['requests'];
+};
 
 export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
   const [config, setConfig] = useState<ConfigView | null>(null);
@@ -80,11 +92,14 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
 
   const target = useMemo(() => targets.find((item) => requestLimitScopeKey(item.scope) === selectedId), [targets, selectedId]);
   const binding = target;
-  // The lane decides the ceiling unit: local = elapsed time, subscription = requests, metered = estimated cost.
-  const limitKind = unitForLane(binding?.scope.intended_class);
+  const units = unitsForLane(binding);
+  const [chosenUnit, setChosenUnit] = useState<CeilingUnit | null>(null);
   const rule = useMemo(() => target && config ? ruleFor(config, target) : undefined, [target, config]);
   const timeRules = useMemo(() => target && config ? timeRulesFor(config, target) : [], [target, config]);
   const moneyRules = useMemo(() => target && config ? moneyRulesFor(config, target) : [], [target, config]);
+  // A lane with two units opens on the one it has a saved ceiling in, cost when only that is saved.
+  const limitKind: CeilingUnit = chosenUnit && units.includes(chosenUnit) ? chosenUnit
+    : units.includes('money') && moneyRules.length > 0 && !rule ? 'money' : units[0];
   const dirty = JSON.stringify(draft) !== JSON.stringify(savedDraft);
 
   const loadConfig = useCallback(async (preserveDraft: boolean, refreshInventories = false, forceInventories = false) => {
@@ -143,7 +158,7 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
   useEffect(() => subscribeProviderModelInvalidation(() => { void loadConfig(false, true); }), [loadConfig]);
 
   const selectBinding = (id: string) => {
-    setSelectedId(id); setSummary(null); setStatus(null); setError(null);
+    setSelectedId(id); setSummary(null); setStatus(null); setError(null); setChosenUnit(null);
     const nextTarget = targets.find((item) => requestLimitScopeKey(item.scope) === id);
     setSelectedIdentity(nextTarget ?? null);
     const nextRule = nextTarget && config ? ruleFor(config, nextTarget) : undefined;
@@ -156,7 +171,7 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
     if (!start || !end) { setError('Enter an explicit UTC start and end before refreshing counts.'); return; }
     if (new Date(end).valueOf() <= new Date(start).valueOf()) { setError('The UTC end must be after the UTC start.'); return; }
     setBusy(true); setError(null);
-    try { setSummary(await client.policySummary({ scope: rule?.scope ?? binding.scope, window_start: start, window_end: end })); setStatus('Observed policy counts refreshed.'); }
+    try { setSummary(await client.policySummary({ scope: rule?.scope ?? binding.scope, window_start: start, window_end: end, ...periodField(draft.period) })); setStatus('Observed policy counts refreshed.'); }
     catch (reason) { setError(errorText(reason)); setSummary(null); }
     finally { setBusy(false); }
   };
@@ -167,7 +182,7 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
     if (!start || !end || new Date(end).valueOf() <= new Date(start).valueOf()) { setError('Enter an explicit UTC period with end after start.'); return; }
     setBusy(true); setError(null);
     try {
-      const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { request_limit: { policy_id: draft.policyId, scope: rule?.scope ?? binding.scope, enabled: draft.enabled, request_limit: limit, window_start: start, window_end: end } } });
+      const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { request_limit: { policy_id: draft.policyId, scope: rule?.scope ?? binding.scope, enabled: draft.enabled, request_limit: limit, window_start: start, window_end: end, ...periodField(draft.period) } } });
       if (receipt.outcome !== 'applied') { setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); setStatus('Your draft is still here.'); return; }
       const consumerMessage = receipt.consumer_errors.length > 0 ? receipt.consumer_errors.join('; ') : '';
       await loadConfig(false);
@@ -188,8 +203,8 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
         {targets.map((item) => <option key={requestLimitScopeKey(item.scope)} value={requestLimitScopeKey(item.scope)}>{requestTargetChoice(item)}{item.current_observed ? '' : ' · saved, inventory not observed'}</option>)}
       </select></label>
       {binding && <p className="requestPolicy__scope">{requestTargetScope(binding)}</p>}
-      <label className="requestPolicy__field"><span>Ceiling unit</span><select value={limitKind} disabled>
-        <option value={limitKind}>{UNIT_WORDS[limitKind]}</option>
+      <label className="requestPolicy__field"><span>Ceiling unit</span><select value={limitKind} onChange={(event) => setChosenUnit(event.target.value as CeilingUnit)} disabled={busy || units.length < 2}>
+        {units.map((unit) => <option key={unit} value={unit}>{UNIT_WORDS[unit]}</option>)}
       </select></label>
       {limitKind === 'elapsed' ? binding ? <TimePolicyPanel client={client} config={config} target={binding} rules={timeRules}
         reload={() => loadConfig(false)} onError={setError} onStatus={setStatus} /> : <>
@@ -205,11 +220,12 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
           <label className="requestPolicy__field" title="Counts include tool follow-up requests. A send whose outcome is uncertain stays counted."><span>Request limit</span><input type="number" min="0" step="1" value={draft.requestLimit} onChange={(event) => update({ requestLimit: event.target.value })} disabled={busy || !binding} /></label>
           <label className="requestPolicy__field"><span>UTC start</span><input type="datetime-local" step="1" value={draft.windowStart} onChange={(event) => update({ windowStart: event.target.value })} disabled={busy || !binding} /></label>
           <label className="requestPolicy__field"><span>UTC end</span><input type="datetime-local" step="1" value={draft.windowEnd} onChange={(event) => update({ windowEnd: event.target.value })} disabled={busy || !binding} /></label>
+          <CeilingPeriodField value={draft.period} onChange={(period) => update({ period })} disabled={busy || !binding} />
         </div>
         <div className="requestPolicy__actions"><button type="button" onClick={() => void save()} disabled={busy || !binding || !dirty}>Save request limit</button><button type="button" onClick={() => void loadConfig(dirty)} disabled={busy}>Refresh saved configuration</button><button type="button" onClick={() => void loadConfig(dirty, true, true)} disabled={busy}>Refresh models</button><button type="button" onClick={() => void refreshSummary()} disabled={busy || !binding}>Refresh counts</button></div>
         <p className="requestPolicy__muted">New sends use the saved setting; no limit applies outside this window.</p>
-        {dirty && rule && <p className="requestPolicy__saved">Saved setting: {rule.enabled ? 'enabled' : 'disabled'}, limit {rule.request_limit}, {inputDate(rule.window_start).replace('T', ' ')} UTC to {inputDate(rule.window_end).replace('T', ' ')} UTC.</p>}
-        {summary && <div className="requestPolicy__counts"><h3>Observed count detail</h3><dl>{[['Occupied', summary.occupied], ['Possible effect', summary.possible_effect], ['Reserved', summary.reserved], ['Held', summary.held], ['Released', summary.released], ['Unknown', 'not reported']].map(([label, value]) => <div key={String(label)}><dt>{label}</dt><dd>{String(value)}</dd></div>)}</dl><p>UTC {summary.window_start} to {summary.window_end} · as of {summary.as_of}{summary.completeness === 'complete' ? '' : ' · incomplete'}{summary.reason ? ` · ${summary.reason}` : ''}</p></div>}
+        {dirty && rule && <p className="requestPolicy__saved">Saved setting: {rule.enabled ? 'enabled' : 'disabled'}, limit {rule.request_limit}, {repeatsText(rule.period)}, {inputDate(rule.window_start).replace('T', ' ')} UTC to {inputDate(rule.window_end).replace('T', ' ')} UTC.</p>}
+        {summary && <div className="requestPolicy__counts"><h3>Observed count detail</h3><dl>{[['Occupied', summary.occupied], ['Possible effect', summary.possible_effect], ['Reserved', summary.reserved], ['Held', summary.held], ['Released', summary.released], ['Unknown', 'not reported']].map(([label, value]) => <div key={String(label)}><dt>{label}</dt><dd>{String(value)}</dd></div>)}<MeasuredPeriod summary={summary} /></dl><p>UTC {summary.window_start} to {summary.window_end} · as of {summary.as_of}{summary.completeness === 'complete' ? '' : ' · incomplete'}{summary.reason ? ` · ${summary.reason}` : ''}</p></div>}
       </>
       </>}
     </>}

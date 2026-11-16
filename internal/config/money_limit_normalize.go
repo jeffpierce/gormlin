@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/jeffpierce/gormlin/contracts/catalog"
-	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -53,11 +52,15 @@ func normalizeMoneyLimits(c Config) ([]seam.MoneyLimitRule, bool) {
 		if reason == "" && !validMoneyLimitWindow(*rule) {
 			reason = "invalid_window"
 		}
+		if reason == "" && !seam.ValidCeilingPeriod(rule.Period) {
+			reason = "invalid_period"
+		}
 		if reason == "" {
 			metadata, err := routePolicyMetadata(c, rule.Scope)
 			if err != nil {
 				reason = "route_missing"
-			} else if metadata.IntendedClass != providerconfig.BillingMeteredAPI {
+			} else if !seam.PricedPerToken(metadata.VendorID, metadata.IntendedClass) {
+				// A money ceiling needs a lane priced per token (seam.PricedPerToken).
 				reason = "not_metered_api"
 			}
 			rule.WindowStart, rule.WindowEnd = rule.WindowStart.UTC(), rule.WindowEnd.UTC()
@@ -105,6 +108,9 @@ func validateAuthoredMoneyLimit(c Config, rule seam.MoneyLimitRule) error {
 	if strings.TrimSpace(rule.PolicyID) == "" || !seam.ValidMoneyAmount(rule.LimitAmount) ||
 		!seam.ValidMoneyCurrency(rule.Currency) || !validMoneyLimitWindow(rule) {
 		return invalidMoneyPolicy("Choose a policy ID, nonnegative decimal amount, uppercase currency and positive UTC window.")
+	}
+	if !seam.ValidCeilingPeriod(rule.Period) {
+		return invalidMoneyPolicy(periodRefusal)
 	}
 	completeScope := routePolicyScope(rule.Scope)
 	if !completeScope && (rule.Enabled || !sameUnavailableMoneyTarget(c.MoneyLimits, rule)) {

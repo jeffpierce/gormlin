@@ -93,3 +93,29 @@
 .alertsCeilings__badgeExample { width: auto; flex-direction: row; align-items: center; gap: 16px; text-align: start; }
 .alertsCeilings__badgeExample > span { text-align: start; max-width: 44rem; }
 .alertsCeilings__badgeExample > strong { white-space: nowrap; }
+
+/* A lane heading row: its toggle opens the lane's per-model rows; the count spans the measure columns. */
+.alertsCeilings__laneGroup { min-height: 52px; background: var(--color-alerts-header); }
+.alertsCeilings__laneGroup > .alertsCeilings__laneCount { grid-column: 2 / -1; color: var(--color-text-emphasis); font-size: var(--font-size-13-5); }
+.alertsCeilings__laneToggle { display: flex; min-width: 0; min-height: var(--target-min); align-items: center; gap: .6875rem; padding: 0; border: 0; color: inherit; background: transparent; font: inherit; text-align: start; cursor: pointer; }
+.alertsCeilings__laneToggle strong { font-weight: var(--font-weight-semibold); }
+.alertsCeilings__laneChevron { flex: 0 0 auto; width: 1em; color: var(--color-text-emphasis); }
+
+/* The ceilings table is its own size container, so it fits whatever width Admin gives it without sideways
+ * scrolling. The five design columns need 953px plus the row padding; below that, "When it's reached" moves
+ * under its row (its header stays for screen readers), and below 640px each row stacks its cells. */
+.alertsCeilings__ceilingTable { container: ceilings-table / inline-size; }
+.alertsCeilings__ceilingHead { position: relative; }
+/* The window line under a row's action reads as its own line, like the lane line under a model name. */
+.alertsCeilings__onHit small { display: block; margin-top: .25rem; color: var(--color-text-emphasis); font-size: var(--font-size-12); }
+@container ceilings-table (max-width: 992px) {
+  .alertsCeilings__ceilingRow { min-width: 0; grid-template-columns: minmax(150px, 210px) minmax(110px, 168px) minmax(140px, 200px) minmax(120px, 1fr); row-gap: 6px; }
+  .alertsCeilings__ceilingRow > .alertsCeilings__onHit { grid-column: 2 / -1; }
+  .alertsCeilings__ceilingHead > :nth-child(5) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@container ceilings-table (max-width: 639px) {
+  .alertsCeilings__ceilingRow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .alertsCeilings__ceilingRow > :is(.alertsCeilings__lane, .alertsCeilings__used, .alertsCeilings__onHit, .alertsCeilings__laneCount) { grid-column: 1 / -1; }
+  .alertsCeilings__ceilingHead { min-height: 0; padding: 0; }
+  .alertsCeilings__ceilingHead > * { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}

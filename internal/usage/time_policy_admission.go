@@ -17,7 +17,8 @@ const (
 )
 
 // A reached limit holds the request unless the lane only warns
-// (seam.TimeLimitWarnsOnly) or the operation is already running (continuing).
+// (seam.TimeLimitWarnsOnly) or the operation is already running
+// (continuing, reachedCeilingAdmits).
 func (s *Store) timePolicyDecisionWithAuthorization(ctx context.Context, a seam.UsageAttribution, auth *seam.PolicyAdmissionAuthorization, continuing bool) (*seam.TimePolicyDecision, bool, error) {
 	if !s.requirePolicy {
 		return nil, false, nil
@@ -143,7 +144,8 @@ func (s *Store) timePolicyDecisionWithAuthorization(ctx context.Context, a seam.
 	}
 	d.PolicyID, d.Rule = selected.PolicyID, cloneTimeLimitRule(selected)
 	d.ConfigRevision = authorizedRuleRevision(overrideRevisions, true, selected.PolicyID, a.ConfigRevision)
-	q := seam.TimePolicyQuery{Scope: selected.Scope, WindowStart: selected.WindowStart, WindowEnd: selected.WindowEnd}
+	// A recurring rule measures only its current period (seam.CeilingPeriodAt).
+	q := selected.PeriodQuery(now)
 	if err := validTimePolicyQuery(q); err != nil {
 		return markUnavailable("invalid_exact_rule_window_or_scope", nil)
 	}
@@ -174,7 +176,7 @@ func (s *Store) timePolicyDecisionWithAuthorization(ctx context.Context, a seam.
 				"vendor_model_id", selected.Scope.VendorModelID, "intended_class", selected.Scope.IntendedClass)
 			return d, false, nil
 		}
-		if continuing && authorizationReason == "" {
+		if reachedCeilingAdmits(measureElapsed, continuing) && authorizationReason == "" {
 			d.Outcome, d.Reason = timePolicyAllowed, reasonInFlight
 			s.logTimePolicyDecision(a, d, nil)
 			return d, false, nil
@@ -214,14 +216,20 @@ func (s *Store) logTimePolicyDecision(a seam.UsageAttribution, d *seam.TimePolic
 	var elapsed any
 	var complete, more any
 	var gaps, intervals any
+	var period, periodStart, periodEnd any
+	if d.Rule != nil {
+		period = d.Rule.Period
+	}
 	if d.Summary != nil {
 		elapsed, complete, more = d.Summary.ElapsedMilliseconds, d.Summary.Complete, d.Summary.HasMore
 		gaps, intervals = len(d.Summary.Gaps), d.Summary.QualifiedIntervals
+		periodStart, periodEnd = d.Summary.WindowStart, d.Summary.WindowEnd
 	}
 	s.log.Info("usage: time policy admission", "module", "usage", "operation_id", a.OperationID,
 		"attempt_id", a.AttemptID, "config_revision", a.ConfigRevision, "policy_id", d.PolicyID,
 		"outcome", d.Outcome, "reason", d.Reason, "limit_milliseconds", limitMilliseconds(d.Rule),
 		"elapsed_milliseconds", elapsed, "complete", complete, "has_more", more,
+		"period", period, "period_start", periodStart, "period_end", periodEnd,
 		"qualified_intervals", intervals, "gap_count", gaps, "cause_type", policyCauseType(cause),
 		"account_id", scope.AccountID, "route_instance_id", scope.RouteInstanceID,
 		"vendor_model_id", scope.VendorModelID, "execution_mode", scope.ExecutionMode,

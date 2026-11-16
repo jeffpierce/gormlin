@@ -12,6 +12,9 @@ type RequestTarget struct {
 	Model         string            `json:"model"`
 	ExecutionMode ExecutionMode     `json:"execution_mode"`
 	Observed      bool              `json:"current_observed"`
+	// PricedPerToken is PricedPerToken for the target's vendor and class: a
+	// money ceiling can be set on it.
+	PricedPerToken bool `json:"priced_per_token"`
 }
 
 type RequestTargetsView struct {

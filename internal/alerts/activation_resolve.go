@@ -67,7 +67,7 @@ func (s *Store) ResolveActivation(ctx context.Context, activation Activation) (s
 		out.EventKind, out.RunID, out.TaskID, out.AttemptID = event.EventKind, event.RunID, event.TaskID, event.AttemptID
 		return out, nil
 	}
-	out.Reason = "The event this notification named is no longer retained."
+	out.Reason = "The event this notification named was not found in this profile."
 	return out, nil
 }
 

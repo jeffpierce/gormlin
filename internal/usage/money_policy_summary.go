@@ -28,6 +28,10 @@ func (s *Store) SetMoneyPolicyValuator(value func(context.Context, []seam.UsageA
 
 func (s *Store) MoneyPolicySummary(ctx context.Context, q seam.MoneyPolicyQuery) (seam.MoneyPolicySummary, error) {
 	asOf := time.Now().UTC()
+	if !seam.ValidCeilingPeriod(q.Period) {
+		return seam.MoneyPolicySummary{MoneyPolicyQuery: q, AsOf: asOf, ValuedSubtotal: "0", Gaps: []seam.MoneyPolicyGap{}, EstimateReferences: []seam.MoneyPolicyEstimateReference{}}, errPolicyQueryPeriod
+	}
+	q.RequestPolicyQuery = q.RequestPolicyQuery.InPeriod(asOf)
 	captured := moneyPolicyCapture{summary: seam.MoneyPolicySummary{MoneyPolicyQuery: q, AsOf: asOf, Amount: nil, ValuedSubtotal: "0", Gaps: []seam.MoneyPolicyGap{}, EstimateReferences: []seam.MoneyPolicyEstimateReference{}}}
 	if !validMoneyPolicyQuery(q) {
 		return captured.summary, errors.New("money policy summary requires an exact scope, positive UTC window and valid currency")
@@ -51,7 +55,9 @@ func (s *Store) captureMoneyPolicy(ctx context.Context, q seam.MoneyPolicyQuery,
 		return out, err
 	}
 	gaps := map[string]*moneyPolicyGapCount{}
-	if q.Scope.IntendedClass != "metered-api" {
+	// Only a lane priced per token has spend to measure; the scope names no
+	// vendor, so each request below is checked with its own (seam.PricedPerToken).
+	if !seam.MayBePricedPerToken(q.Scope.IntendedClass) {
 		addMoneyPolicyGap(gaps, "not_metered_api", "")
 		out.summary.Gaps = finishMoneyPolicyGaps(gaps)
 		return out, nil
@@ -84,7 +90,7 @@ func (s *Store) captureMoneyPolicy(ctx context.Context, q seam.MoneyPolicyQuery,
 			addMoneyPolicyGap(gaps, "attempt_scope_unqualified", seam.OpaqueID(id))
 			continue
 		}
-		if view.Attribution.Metadata.IntendedClass != "metered-api" {
+		if !seam.PricedPerToken(view.Attribution.Metadata.VendorID, view.Attribution.Metadata.IntendedClass) {
 			addMoneyPolicyGap(gaps, "attempt_not_metered_api", seam.OpaqueID(id))
 			continue
 		}
@@ -109,7 +115,7 @@ func (s *Store) captureMoneyPolicy(ctx context.Context, q seam.MoneyPolicyQuery,
 		"route_instance_id", q.Scope.RouteInstanceID, "model_binding_id", q.Scope.ModelBindingID,
 		"vendor_model_id", q.Scope.VendorModelID, "execution_mode", q.Scope.ExecutionMode,
 		"billing_lane_id", q.Scope.BillingLaneID, "intended_class", q.Scope.IntendedClass,
-		"currency", q.Currency, "window_start", q.WindowStart, "window_end", q.WindowEnd,
+		"currency", q.Currency, "window_start", q.WindowStart, "window_end", q.WindowEnd, "period", q.Period,
 		"as_of", out.summary.AsOf, "scanned_attempts", out.summary.ScannedAttempts, "candidate_views", len(out.views),
 		"no_effect_attempts", out.summary.NoEffectAttempts, "has_more", out.summary.HasMore,
 		"gap_reasons", moneyPolicyGapReasons(out.summary.Gaps), "capture_duration_ms", time.Since(started).Milliseconds())

@@ -88,7 +88,8 @@ func (a *Authority) ResolveRequestTargets(ctx context.Context, config seam.Confi
 				}
 				seen[scope] = true
 				out.Targets = append(out.Targets, seam.RequestTarget{Scope: scope, Label: label, AccountLabel: account.Label,
-					Model: model.ID, ExecutionMode: mode, Observed: true})
+					Model: model.ID, ExecutionMode: mode, Observed: true,
+					PricedPerToken: seam.PricedPerToken(account.VendorID, lane.IntendedClass)})
 			}
 		}
 	}
@@ -101,7 +102,9 @@ func (a *Authority) ResolveRequestTargets(ctx context.Context, config seam.Confi
 
 func appendSaved(out seam.RequestTargetsView, config seam.ConfigView, routeLabels map[string]string) seam.RequestTargetsView {
 	accountLabels := make(map[string]string, len(config.Accounts))
+	vendors := make(map[string]string, len(config.Accounts))
 	for _, account := range config.Accounts {
+		vendors[account.AccountID] = account.VendorID
 		label := account.Label
 		if label == "" {
 			label = account.Shortname
@@ -115,19 +118,19 @@ func appendSaved(out seam.RequestTargetsView, config seam.ConfigView, routeLabel
 		seen[target.Scope] = true
 	}
 	for _, rule := range config.Rules {
-		out = appendSavedScope(out, seen, accountLabels, routeLabels, rule.Scope)
+		out = appendSavedScope(out, seen, accountLabels, routeLabels, vendors, rule.Scope)
 	}
 	for _, rule := range config.TimeRules {
-		out = appendSavedScope(out, seen, accountLabels, routeLabels, rule.Scope)
+		out = appendSavedScope(out, seen, accountLabels, routeLabels, vendors, rule.Scope)
 	}
 	for _, rule := range config.MoneyRules {
-		out = appendSavedScope(out, seen, accountLabels, routeLabels, rule.Scope)
+		out = appendSavedScope(out, seen, accountLabels, routeLabels, vendors, rule.Scope)
 	}
 	return out
 }
 
 func appendSavedScope(out seam.RequestTargetsView, seen map[seam.RequestLimitScope]bool,
-	accountLabels, routeLabels map[string]string, scope seam.RequestLimitScope) seam.RequestTargetsView {
+	accountLabels, routeLabels, vendors map[string]string, scope seam.RequestLimitScope) seam.RequestTargetsView {
 	if scope.ModelBindingID != "" || seen[scope] {
 		return out
 	}
@@ -141,6 +144,7 @@ func appendSavedScope(out seam.RequestTargetsView, seen map[seam.RequestLimitSco
 		accountLabel = scope.AccountID
 	}
 	out.Targets = append(out.Targets, seam.RequestTarget{Scope: scope, Label: label,
-		AccountLabel: accountLabel, Model: scope.VendorModelID, ExecutionMode: scope.ExecutionMode})
+		AccountLabel: accountLabel, Model: scope.VendorModelID, ExecutionMode: scope.ExecutionMode,
+		PricedPerToken: seam.PricedPerToken(vendors[scope.AccountID], scope.IntendedClass)})
 	return out
 }

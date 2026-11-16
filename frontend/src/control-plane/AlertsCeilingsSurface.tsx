@@ -14,7 +14,8 @@ import { requestLimitScopeKey } from '../bridge/configClient';
 import { TimeCeilingRow } from './TimeCeilingRow';
 import { ceilingLaneText, MoneyCeilingRow, MoneyReasonRow } from './MoneyCeilingRow';
 import { dateText } from './DAGJobsShared';
-import { LANE_FILL, windowPeriodLabel, withPeriod } from './ceilingPeriod';
+import { LANE_FILL, periodLabel, withPeriod } from './ceilingPeriod';
+import { CeilingLaneGroups } from './CeilingLaneGroup';
 
 /** When the ceilings were read, and why some are missing when the host reports a partial view. */
 const observedText = (view: AlertsView): string => view.completeness === 'complete'
@@ -27,12 +28,12 @@ function usagePercent(ceiling: AlertCeiling): number | undefined {
   return Math.min(100, Math.max(0, (used / limit) * 100));
 }
 
-// Request-count units follow the rule's own UTC window rather than implying a
-// recurring vendor reset or a fixed period.
+// Request-count units name the rule's own period ('requests / day') only when
+// the rule repeats; a one-off window is just 'requests'.
 function ceilingUnit(ceiling: AlertCeiling): string {
   const rule = ceiling.rule;
   if (!rule) return 'no rule';
-  const period = windowPeriodLabel(rule.window_start, rule.window_end);
+  const period = periodLabel(rule.period);
   return period ? `requests / ${period}` : 'requests';
 }
 
@@ -49,7 +50,7 @@ function ceilingMarkerKind(ceiling: AlertCeiling): StateKind {
 function CeilingRow({ ceiling }: { readonly ceiling: AlertCeiling }) {
   const percent = usagePercent(ceiling); const rule = ceiling.rule; const binding = ceiling.target;
   const used = ceiling.summary?.completeness === 'complete' ? String(ceiling.summary.occupied) : 'not measured';
-  const ceilingValue = rule ? rule.enabled ? withPeriod(String(rule.request_limit), rule.window_start, rule.window_end) : 'disabled' : 'no rule';
+  const ceilingValue = rule ? rule.enabled ? withPeriod(String(rule.request_limit), rule.period) : 'disabled' : 'no rule';
   const reason = ceiling.reason || ceiling.summary?.reason || 'Stop dispatching new tasks. A throttled lane fails mid-run otherwise.';
   const moneyCeilings = ceiling.money_ceilings?.length ? ceiling.money_ceilings : ceiling.money_rule ? [{ rule: ceiling.money_rule, summary: ceiling.money_summary, reason: ceiling.money_reason }] : [];
   // With no money entry the host's money reason (an unusable saved rule) has no row of its own to carry it.
@@ -119,6 +120,6 @@ export function AlertsCeilingsSurface({ client, active, notifications, activatio
     <AlertBadgePreview badge={badge} capability={channels.get('badge')} stale={notifications?.stale ?? !view} />
     {onOpenEvent && <AlertActivity view={view} loading={!view && !error} stale={notifications?.stale} activation={activation} onOpenEvent={onOpenEvent} />}
     <AlertEventMatrix view={view} preferences={preferences} channels={channels} busy={!active || saving || reading || Boolean(notifications?.stale)} onToggle={(kind, channel) => void toggle(kind, channel)} />
-    <section className="alertsCeilings__block" aria-labelledby="alerts-ceilings-heading-table"><div className="alertsCeilings__sectionTitle"><h2 id="alerts-ceilings-heading-table" tabIndex={-1}>Ceilings, per lane</h2></div><div className="alertsCeilings__ceilingTable" role="table" tabIndex={0} aria-label="Observed ceilings by lane"><div className="alertsCeilings__ceilingRow alertsCeilings__ceilingHead" role="row"><span role="columnheader">Lane</span><span role="columnheader">Measured in</span><span role="columnheader">Ceiling</span><span role="columnheader">Used this period</span><span role="columnheader">When it’s reached</span></div>{view?.ceilings.length ? view.ceilings.map((ceiling) => <CeilingRow key={requestLimitScopeKey(ceiling.target.scope)} ceiling={ceiling} />) : <div role="row"><span role="cell" aria-colspan={5} className="alertsCeilings__empty">{!view ? reading ? 'Reading host ceilings…' : 'Host ceilings are unavailable.' : view.completeness === 'partial' ? view.reason || 'Current model inventory is unavailable.' : view.reason || 'No provider is connected yet.'}</span></div>}</div><div className="alertsCeilings__observation"><button type="button" className="alertsCeilings__refresh" onClick={() => void refresh()} disabled={!active || saving || reading}>Refresh</button>{onOpenUsage && <button type="button" className="alertsCeilings__refresh" onClick={onOpenUsage}>Review usage</button>}<p className="alertsCeilings__asOf">{view ? observedText(view) : 'Host ceiling state is unavailable.'}</p></div></section>
+    <section className="alertsCeilings__block" aria-labelledby="alerts-ceilings-heading-table"><div className="alertsCeilings__sectionTitle"><h2 id="alerts-ceilings-heading-table" tabIndex={-1}>Ceilings, per lane</h2></div><div className="alertsCeilings__ceilingTable" role="table" tabIndex={0} aria-label="Observed ceilings by lane"><div className="alertsCeilings__ceilingRow alertsCeilings__ceilingHead" role="row"><span role="columnheader">Lane</span><span role="columnheader">Measured in</span><span role="columnheader">Ceiling</span><span role="columnheader">Used this period</span><span role="columnheader">When it’s reached</span></div>{view?.ceilings.length ? <CeilingLaneGroups ceilings={view.ceilings} renderRow={(ceiling) => <CeilingRow key={requestLimitScopeKey(ceiling.target.scope)} ceiling={ceiling} />} /> : <div role="row"><span role="cell" aria-colspan={5} className="alertsCeilings__empty">{!view ? reading ? 'Reading host ceilings…' : 'Host ceilings are unavailable.' : view.completeness === 'partial' ? view.reason || 'Current model inventory is unavailable.' : view.reason || 'No provider is connected yet.'}</span></div>}</div><div className="alertsCeilings__observation"><button type="button" className="alertsCeilings__refresh" onClick={() => void refresh()} disabled={!active || saving || reading}>Refresh</button>{onOpenUsage && <button type="button" className="alertsCeilings__refresh" onClick={onOpenUsage}>Review usage</button>}<p className="alertsCeilings__asOf">{view ? observedText(view) : 'Host ceiling state is unavailable.'}</p></div></section>
   </section>;
 }

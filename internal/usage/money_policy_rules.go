@@ -3,6 +3,7 @@ package usage
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -56,7 +57,8 @@ func (s *Store) moneyPolicyRules(ctx context.Context, a seam.UsageAttribution, a
 		if slot.reason == "" && rule.InactiveReason != "" {
 			slot.reason = "inactive_exact_rule"
 		}
-		if a.Metadata.IntendedClass != "metered-api" {
+		// Only a lane priced per token has spend to measure (seam.PricedPerToken).
+		if !seam.PricedPerToken(a.Metadata.VendorID, a.Metadata.IntendedClass) {
 			slot.reason = "not_metered_api"
 		}
 		selected = append(selected, slot)
@@ -80,8 +82,11 @@ func (s *Store) moneyPolicyRules(ctx context.Context, a seam.UsageAttribution, a
 	return nil, "disabled", "all_exact_money_rules_disabled", nil
 }
 
-func moneyRuleQuery(rule seam.MoneyLimitRule) seam.MoneyPolicyQuery {
-	return seam.MoneyPolicyQuery{RequestPolicyQuery: seam.RequestPolicyQuery{Scope: rule.Scope, WindowStart: rule.WindowStart, WindowEnd: rule.WindowEnd}, Currency: rule.Currency}
+// moneyRuleQuery is what a money rule measures for one admission: the period
+// containing the attempt's admission time, so the preflight capture and the
+// decision under the writer lock name the same window.
+func moneyRuleQuery(rule seam.MoneyLimitRule, admittedAt time.Time) seam.MoneyPolicyQuery {
+	return rule.PeriodQuery(admittedAt)
 }
 
 func moneyContextError(ctx context.Context, err error) error {

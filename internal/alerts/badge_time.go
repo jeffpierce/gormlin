@@ -44,8 +44,9 @@ func currentTimeCeiling(ctx context.Context, log *slog.Logger, policy seam.Reque
 			reason = "Elapsed-time measurement authority is unavailable."
 			continue
 		}
-		summary, err := reader.TimePolicySummary(ctx, seam.TimePolicyQuery{Scope: scope, WindowStart: rule.WindowStart, WindowEnd: rule.WindowEnd})
-		if err != nil || !sameScope(summary.Scope, scope) || !summary.WindowStart.Equal(rule.WindowStart) || !summary.WindowEnd.Equal(rule.WindowEnd) || summary.ElapsedMilliseconds < 0 {
+		query := rule.PeriodQuery(now)
+		summary, err := reader.TimePolicySummary(ctx, query)
+		if err != nil || !sameScope(summary.Scope, scope) || !summary.WindowStart.Equal(query.WindowStart) || !summary.WindowEnd.Equal(query.WindowEnd) || summary.ElapsedMilliseconds < 0 {
 			unknown = true
 			reason = "Current elapsed-time ceiling measurement is unavailable."
 			continue

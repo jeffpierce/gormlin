@@ -26,13 +26,16 @@ type RequestLimitScope struct {
 }
 
 type RequestLimitRule struct {
-	PolicyID       string            `json:"policy_id"`
-	Scope          RequestLimitScope `json:"scope"`
-	Enabled        bool              `json:"enabled"`
-	RequestLimit   int64             `json:"request_limit"`
-	WindowStart    time.Time         `json:"window_start"`
-	WindowEnd      time.Time         `json:"window_end"`
-	InactiveReason string            `json:"inactive_reason,omitempty"`
+	PolicyID     string            `json:"policy_id"`
+	Scope        RequestLimitScope `json:"scope"`
+	Enabled      bool              `json:"enabled"`
+	RequestLimit int64             `json:"request_limit"`
+	WindowStart  time.Time         `json:"window_start"`
+	WindowEnd    time.Time         `json:"window_end"`
+	// Period makes the count start again each day, week or month inside the
+	// window (CeilingPeriodAt); empty is one count over the whole window.
+	Period         string `json:"period,omitempty"`
+	InactiveReason string `json:"inactive_reason,omitempty"`
 }
 
 type RequestLimitBinding struct {
@@ -260,10 +263,13 @@ type ConfigControl interface {
 	ApplyConfig(context.Context, ConfigApplyCommand) (ConfigApplyReceipt, error)
 }
 
+// A query with a Period names a saved recurring rule's whole window; the
+// reader measures the period containing its read time (InPeriod).
 type RequestPolicyQuery struct {
 	Scope       RequestLimitScope `json:"scope"`
 	WindowStart time.Time         `json:"window_start"`
 	WindowEnd   time.Time         `json:"window_end"`
+	Period      string            `json:"period,omitempty"`
 }
 
 type RequestPolicySummary struct {

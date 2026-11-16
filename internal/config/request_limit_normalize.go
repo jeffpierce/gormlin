@@ -61,6 +61,9 @@ func normalizeRequestLimits(c Config) ([]seam.RequestLimitRule, bool) {
 			startOffset != 0 || endOffset != 0 || !rule.WindowEnd.After(rule.WindowStart)) {
 			reason = "invalid_window"
 		}
+		if reason == "" && !seam.ValidCeilingPeriod(rule.Period) {
+			reason = "invalid_period"
+		}
 		if reason == "" && rule.Enabled && priorReason == "overlapping_window" {
 			reason = priorReason
 		}
@@ -124,6 +127,9 @@ func validateAuthoredRequestLimit(c Config, rule seam.RequestLimitRule) error {
 		endOffset != 0 || !rule.WindowEnd.After(rule.WindowStart) {
 		return invalidPolicy("Use a nonnegative request limit and a positive UTC period.")
 	}
+	if !seam.ValidCeilingPeriod(rule.Period) {
+		return invalidPolicy(periodRefusal)
+	}
 	if rule.Enabled {
 		for _, current := range c.RequestLimits {
 			if current.PolicyID != rule.PolicyID && current.Enabled && current.Scope == rule.Scope &&
@@ -142,6 +148,10 @@ func validRequestLimitWindow(rule seam.RequestLimitRule) bool {
 	return rule.RequestLimit >= 0 && !rule.WindowStart.IsZero() && !rule.WindowEnd.IsZero() &&
 		startOffset == 0 && endOffset == 0 && rule.WindowEnd.After(rule.WindowStart)
 }
+
+// periodRefusal is the one line every ceiling form shows for a period it
+// cannot repeat on.
+const periodRefusal = "Choose how often the ceiling starts again: once, every day, every week or every month."
 
 func requestLimitWindowsOverlap(startA, endA, startB, endB time.Time) bool {
 	return startA.Before(endB) && startB.Before(endA)

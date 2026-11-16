@@ -11,13 +11,16 @@ import (
 )
 
 // CeilingStop is the rule a parked request reached: its measure, its exact
-// lane scope, its limit and its window. The park's owner records it with the
-// ceiling event, and it lives in process memory as long as that event.
+// lane scope, its limit, its period and the window it counted (for a
+// recurring rule, the period the request fell in). The park's owner records
+// it with the ceiling event, and it lives in process memory as long as that
+// event.
 type CeilingStop struct {
 	Measure     string // "requests", "time" or "money"
 	PolicyID    string
 	Limit       string
 	Scope       seam.RequestLimitScope
+	Period      string
 	WindowStart time.Time
 	WindowEnd   time.Time
 }
@@ -29,26 +32,29 @@ const heldDecision = "held"
 // CeilingStopOf reads the rule that refused a park's request: the first held
 // decision among request count, elapsed time and estimated money.
 func CeilingStopOf(park seam.PolicyParkView) (CeilingStop, bool) {
+	// The decision was made at its CreatedAt, so the period it counted is the
+	// one containing that moment (seam.CeilingPeriodAt), as in admission.
 	if d := park.RequestPolicy; d != nil && d.Outcome == heldDecision && d.Rule != nil {
-		r := d.Rule
+		r, q := d.Rule, d.Rule.PeriodQuery(d.CreatedAt)
 		return CeilingStop{Measure: "requests", PolicyID: r.PolicyID, Limit: strconv.FormatInt(r.RequestLimit, 10),
-			Scope: r.Scope, WindowStart: r.WindowStart, WindowEnd: r.WindowEnd}, true
+			Scope: r.Scope, Period: r.Period, WindowStart: q.WindowStart, WindowEnd: q.WindowEnd}, true
 	}
 	if d := park.TimePolicy; d != nil && d.Outcome == heldDecision && d.Rule != nil {
-		r := d.Rule
+		r, q := d.Rule, d.Rule.PeriodQuery(d.CreatedAt)
 		return CeilingStop{Measure: "time", PolicyID: r.PolicyID, Limit: strconv.FormatInt(r.LimitMilliseconds, 10),
-			Scope: r.Scope, WindowStart: r.WindowStart, WindowEnd: r.WindowEnd}, true
+			Scope: r.Scope, Period: r.Period, WindowStart: q.WindowStart, WindowEnd: q.WindowEnd}, true
 	}
 	if d := park.MoneyPolicy; d != nil && d.Outcome == heldDecision && d.Rule != nil {
-		r := d.Rule
+		r, q := d.Rule, d.Rule.PeriodQuery(d.CreatedAt)
 		return CeilingStop{Measure: "money", PolicyID: r.PolicyID, Limit: r.LimitAmount + " " + r.Currency,
-			Scope: r.Scope, WindowStart: r.WindowStart, WindowEnd: r.WindowEnd}, true
+			Scope: r.Scope, Period: r.Period, WindowStart: q.WindowStart, WindowEnd: q.WindowEnd}, true
 	}
 	return CeilingStop{}, false
 }
 
 // key: every park under one rule, limit and window is one ceiling stop, and a
-// ceiling stop is one toast. A raised limit or a new window is a new stop.
+// ceiling stop is one toast. A raised limit, a new window or a recurring
+// rule's next period is a new stop.
 func (c CeilingStop) key() string {
 	return c.Measure + "\x00" + c.PolicyID + "\x00" + c.Limit + "\x00" + c.WindowStart.UTC().Format(time.RFC3339Nano)
 }
@@ -93,6 +99,10 @@ func periodWord(start, end time.Time) string {
 	return ""
 }
 
+// recurringWord names a recurring rule by its period; a rule with no period is
+// named from its window's length (periodWord).
+var recurringWord = map[string]string{seam.CeilingPeriodDay: "daily", seam.CeilingPeriodWeek: "weekly", seam.CeilingPeriodMonth: "monthly"}
+
 // ceilingNotice words a ceiling stop in the past tense and with no figure: the
 // ceilings table owns the numbers. lane is the lane's name, or empty. A parked
 // request waits for the operator's ruling, so the body says that and nothing
@@ -102,7 +112,11 @@ func ceilingNotice(stop CeilingStop, found bool, lane string) (title, body strin
 		lane = "A lane"
 	}
 	title = lane + " reached its ceiling"
-	if period := periodWord(stop.WindowStart, stop.WindowEnd); found && period != "" {
+	period := recurringWord[stop.Period]
+	if period == "" && stop.Period == "" {
+		period = periodWord(stop.WindowStart, stop.WindowEnd)
+	}
+	if found && period != "" {
 		title = lane + " reached its " + period + " ceiling"
 	}
 	return title, "New requests to this lane are held until you rule on them."

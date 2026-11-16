@@ -12,14 +12,16 @@ const SchemaMoneyPolicySummary = "gormlin.money_policy.summary.v1"
 // Money amounts stay exact finite-decimal text. This estimates metered API
 // work; subscription equivalence, local elapsed time and actual bills differ.
 type MoneyLimitRule struct {
-	PolicyID       string            `json:"policy_id"`
-	Scope          RequestLimitScope `json:"scope"`
-	Enabled        bool              `json:"enabled"`
-	LimitAmount    string            `json:"limit_amount"`
-	Currency       string            `json:"currency"`
-	WindowStart    time.Time         `json:"window_start"`
-	WindowEnd      time.Time         `json:"window_end"`
-	InactiveReason string            `json:"inactive_reason,omitempty"`
+	PolicyID    string            `json:"policy_id"`
+	Scope       RequestLimitScope `json:"scope"`
+	Enabled     bool              `json:"enabled"`
+	LimitAmount string            `json:"limit_amount"`
+	Currency    string            `json:"currency"`
+	WindowStart time.Time         `json:"window_start"`
+	WindowEnd   time.Time         `json:"window_end"`
+	// Period: as on RequestLimitRule.
+	Period         string `json:"period,omitempty"`
+	InactiveReason string `json:"inactive_reason,omitempty"`
 }
 
 type MoneyPolicyQuery struct {

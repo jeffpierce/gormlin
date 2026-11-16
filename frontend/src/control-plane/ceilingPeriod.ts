@@ -1,13 +1,20 @@
-/** The period a ceiling window spans, as a word: 'hour', 'day', 'week', 'month', or hours. Undefined for a window that is not a whole period. */
-export function windowPeriodLabel(startIso: string, endIso: string): string | undefined {
-  const start = Date.parse(startIso); const end = Date.parse(endIso);
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return undefined;
-  const hours = (end - start) / 3_600_000;
-  if (Math.abs(hours - 1) < 0.05) return 'hour';
-  if (Math.abs(hours - 24) < 1) return 'day';
-  if (Math.abs(hours - 168) < 2) return 'week';
-  if (Math.abs(hours - 720) < 24 || Math.abs(hours - 744) < 24) return 'month';
-  return hours >= 1 ? `${Math.round(hours)}h` : undefined;
+/** How often a saved ceiling starts counting again: '' is once over its whole window. The host decides which period a moment falls in. */
+export const CEILING_PERIODS: readonly { readonly value: string; readonly label: string }[] = [
+  { value: '', label: 'Once, over the whole window' },
+  { value: 'day', label: 'Every day' },
+  { value: 'week', label: 'Every week' },
+  { value: 'month', label: 'Every month' },
+];
+
+/** The word a recurring rule's figures are 'per', as in '600 / day'; undefined for a rule that does not repeat. */
+export function periodLabel(period: string | undefined): string | undefined {
+  return period === 'day' || period === 'week' || period === 'month' ? period : undefined;
+}
+
+/** How often a rule repeats, for a saved-rule line: 'every day', or 'once'. */
+export function repeatsText(period: string | undefined): string {
+  const label = periodLabel(period);
+  return label ? `every ${label}` : 'once';
 }
 
 /** A wall-clock duration in hours and minutes, with zero units dropped: '4h', '1h 12m', '12m'. Seconds are not shown. */
@@ -30,10 +37,10 @@ export function moneyText(amount: string, currency: string): string {
   return symbol ? `${symbol}${shown}` : `${shown} ${currency}`;
 }
 
-/** A value with its window's period after it, as in '$20.00 / week'. The value alone when the window is not a whole period. */
-export function withPeriod(value: string, startIso: string, endIso: string): string {
-  const period = windowPeriodLabel(startIso, endIso);
-  return period ? `${value} / ${period}` : value;
+/** A value with its rule's period after it, as in '$20.00 / week'. The value alone for a rule that does not repeat. */
+export function withPeriod(value: string, period: string | undefined): string {
+  const label = periodLabel(period);
+  return label ? `${value} / ${label}` : value;
 }
 
 /** The usage bar's fill class for a lane, from its billing class: the same colours the usage page uses. */

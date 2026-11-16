@@ -73,7 +73,7 @@ func (s *Store) captureMoneyAdmission(ctx context.Context, a seam.UsageAttributi
 		if selection.reason != "" {
 			continue
 		}
-		captured, err := s.captureMoneyPolicy(ctx, moneyRuleQuery(selection.rule), time.Now().UTC())
+		captured, err := s.captureMoneyPolicy(ctx, moneyRuleQuery(selection.rule, a.AdmittedAt), time.Now().UTC())
 		if err != nil {
 			return nil, err
 		}

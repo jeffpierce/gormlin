@@ -35,6 +35,10 @@ func validTimePolicyQuery(q seam.TimePolicyQuery) error {
 
 func (s *Store) TimePolicySummary(ctx context.Context, q seam.TimePolicyQuery) (seam.TimePolicySummary, error) {
 	asOf := time.Now().UTC()
+	if !seam.ValidCeilingPeriod(q.Period) {
+		return seam.TimePolicySummary{TimePolicyQuery: q, AsOf: asOf, Gaps: []seam.TimePolicyGap{}}, errPolicyQueryPeriod
+	}
+	q = q.InPeriod(asOf)
 	out := seam.TimePolicySummary{TimePolicyQuery: q, WarnOnly: seam.TimeLimitWarnsOnly(q.Scope), AsOf: asOf, Gaps: []seam.TimePolicyGap{}}
 	if err := validTimePolicyQuery(q); err != nil {
 		return out, err
@@ -54,7 +58,7 @@ func (s *Store) timePolicySummary(ctx context.Context, q seam.TimePolicyQuery, a
 	}
 	if !out.AsOf.After(q.WindowStart) {
 		out.Complete = true
-		s.log.Info("usage: time policy summary read", "module", "usage", "account_id", q.Scope.AccountID, "route_instance_id", q.Scope.RouteInstanceID, "model_binding_id", q.Scope.ModelBindingID, "vendor_model_id", q.Scope.VendorModelID, "execution_mode", q.Scope.ExecutionMode, "billing_lane_id", q.Scope.BillingLaneID, "intended_class", q.Scope.IntendedClass, "window_start", q.WindowStart.UTC(), "window_end", q.WindowEnd.UTC(), "as_of", out.AsOf, "scanned_attempts", 0, "qualified_intervals", 0, "open_intervals", 0, "no_effect_attempts", 0, "elapsed_milliseconds", 0, "gap_reasons", 0, "has_more", false, "complete", true, "read_duration_ms", time.Since(started).Milliseconds())
+		s.log.Info("usage: time policy summary read", "module", "usage", "account_id", q.Scope.AccountID, "route_instance_id", q.Scope.RouteInstanceID, "model_binding_id", q.Scope.ModelBindingID, "vendor_model_id", q.Scope.VendorModelID, "execution_mode", q.Scope.ExecutionMode, "billing_lane_id", q.Scope.BillingLaneID, "intended_class", q.Scope.IntendedClass, "window_start", q.WindowStart.UTC(), "window_end", q.WindowEnd.UTC(), "period", q.Period, "as_of", out.AsOf, "scanned_attempts", 0, "qualified_intervals", 0, "open_intervals", 0, "no_effect_attempts", 0, "elapsed_milliseconds", 0, "gap_reasons", 0, "has_more", false, "complete", true, "read_duration_ms", time.Since(started).Milliseconds())
 		return out, nil
 	}
 	effectiveEnd := q.WindowEnd
@@ -147,7 +151,7 @@ func (s *Store) timePolicySummary(ctx context.Context, q seam.TimePolicyQuery, a
 	for _, gap := range out.Gaps {
 		gapReasons = append(gapReasons, gap.Reason)
 	}
-	s.log.Info("usage: time policy summary read", "module", "usage", "account_id", q.Scope.AccountID, "route_instance_id", q.Scope.RouteInstanceID, "model_binding_id", q.Scope.ModelBindingID, "vendor_model_id", q.Scope.VendorModelID, "execution_mode", q.Scope.ExecutionMode, "billing_lane_id", q.Scope.BillingLaneID, "intended_class", q.Scope.IntendedClass, "window_start", q.WindowStart.UTC(), "window_end", q.WindowEnd.UTC(), "as_of", out.AsOf, "scanned_attempts", out.ScannedAttempts, "qualified_intervals", out.QualifiedIntervals, "open_intervals", out.OpenIntervals, "no_effect_attempts", out.NoEffectAttempts, "elapsed_milliseconds", out.ElapsedMilliseconds, "gap_reasons", gapReasons, "has_more", out.HasMore, "complete", out.Complete, "read_duration_ms", time.Since(started).Milliseconds())
+	s.log.Info("usage: time policy summary read", "module", "usage", "account_id", q.Scope.AccountID, "route_instance_id", q.Scope.RouteInstanceID, "model_binding_id", q.Scope.ModelBindingID, "vendor_model_id", q.Scope.VendorModelID, "execution_mode", q.Scope.ExecutionMode, "billing_lane_id", q.Scope.BillingLaneID, "intended_class", q.Scope.IntendedClass, "window_start", q.WindowStart.UTC(), "window_end", q.WindowEnd.UTC(), "period", q.Period, "as_of", out.AsOf, "scanned_attempts", out.ScannedAttempts, "qualified_intervals", out.QualifiedIntervals, "open_intervals", out.OpenIntervals, "no_effect_attempts", out.NoEffectAttempts, "elapsed_milliseconds", out.ElapsedMilliseconds, "gap_reasons", gapReasons, "has_more", out.HasMore, "complete", out.Complete, "read_duration_ms", time.Since(started).Milliseconds())
 	return out, nil
 }
 

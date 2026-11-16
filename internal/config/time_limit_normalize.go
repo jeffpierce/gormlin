@@ -46,6 +46,9 @@ func normalizeTimeLimits(c Config) ([]seam.TimeLimitRule, bool) {
 		if reason == "" && !validTimeLimitWindow(*rule) {
 			reason = "invalid_window"
 		}
+		if reason == "" && !seam.ValidCeilingPeriod(rule.Period) {
+			reason = "invalid_period"
+		}
 		if reason == "" && rule.Enabled && priorReason == "overlapping_window" {
 			reason = priorReason
 		}
@@ -113,6 +116,9 @@ func normalizeLegacyTimeScope(c Config, scope seam.RequestLimitScope, bindings m
 func validateAuthoredTimeLimit(c Config, rule seam.TimeLimitRule) error {
 	if strings.TrimSpace(rule.PolicyID) == "" || !validTimeLimitWindow(rule) {
 		return invalidTimePolicy("Choose a complete route/model scope and a nonnegative limit with a positive UTC window.")
+	}
+	if !seam.ValidCeilingPeriod(rule.Period) {
+		return invalidTimePolicy(periodRefusal)
 	}
 	completeScope := routePolicyScope(rule.Scope)
 	if !completeScope {

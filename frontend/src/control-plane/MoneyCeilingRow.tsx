@@ -35,12 +35,15 @@ export function MoneyCeilingRow({ target, ceiling }: { readonly target: AlertCei
     ? 'no-data' : reached ? 'failed' : usage >= 80 ? 'holding' : 'healthy';
   const used = summary ? `${summary.complete ? '' : 'at least '}${moneyText(summary.amount ?? summary.valued_subtotal, rule.currency)}` : 'no spend summary';
   const reason = ceiling.reason || (reached ? 'Reached; new work is stopped and held on the Board.' : summary ? STOP_AND_PARK : 'Estimated API cost unavailable.');
+  // Requests the host could not price (no published price for the model) are named, never counted as free.
+  const unpriced = summary && !summary.complete ? summary.gaps.filter((gap) => gap.reason.startsWith('valuation_')).reduce((n, gap) => n + gap.attempt_count, 0) : 0;
+  const coverage = summary?.complete ? 'complete coverage' : unpriced > 0 ? `${unpriced} request${unpriced === 1 ? '' : 's'} could not be priced, so the amount may be low` : 'incomplete coverage';
   return <div className="alertsCeilings__ceilingRow" role="row">
     <span className="alertsCeilings__lane" role="rowheader"><StatusIndicator className="alertsCeilings__laneMark" state={stateFor(state)} showWord={false} /><span><strong>{target.label || target.model}</strong><small>{ceilingLaneText(target, `${rule.currency} estimated API cost`)}</small></span></span>
     <span className="alertsCeilings__unit" role="cell">estimated API cost / {rule.currency}</span>
-    <span className="alertsCeilings__limitCell" role="cell"><span className="alertsCeilings__limit">{rule.enabled ? withPeriod(moneyText(rule.limit_amount, rule.currency), rule.window_start, rule.window_end) : 'disabled'}</span></span>
+    <span className="alertsCeilings__limitCell" role="cell"><span className="alertsCeilings__limit">{rule.enabled ? withPeriod(moneyText(rule.limit_amount, rule.currency), rule.period) : 'disabled'}</span></span>
     <span className="alertsCeilings__used" role="cell">{usage === undefined || state === 'no-data' ? <span className="alertsCeilings__unknownValue">{used}</span> : <><span className={`alertsCeilings__track ${LANE_FILL[target.scope.intended_class] ?? ''}`} role="progressbar" aria-label={`${rule.currency} estimated API cost ceiling for ${target.label || target.model}`} aria-valuetext={`${used} of ${moneyText(rule.limit_amount, rule.currency)}${summary?.complete ? '' : ', lower bound'}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={usage}><span style={{ width: `${usage}%` }} /></span><span>{used}</span></>}</span>
-    <span className="alertsCeilings__onHit" role="cell">{reason}<small>{summary ? `${ceilingWindowText(summary.window_start, summary.window_end)} · ${summary.complete ? 'complete coverage' : 'incomplete coverage'}` : ceilingWindowText(rule.window_start, rule.window_end)}</small></span>
+    <span className="alertsCeilings__onHit" role="cell">{reason}<small>{summary ? `${ceilingWindowText(summary.window_start, summary.window_end)} · ${coverage}` : ceilingWindowText(rule.window_start, rule.window_end)}</small></span>
   </div>;
 }
 

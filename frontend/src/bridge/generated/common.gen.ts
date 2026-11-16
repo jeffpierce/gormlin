@@ -743,6 +743,7 @@ export interface MoneyLimitRule {
   readonly currency: string;
   readonly window_start: string;
   readonly window_end: string;
+  readonly period?: string;
   readonly inactive_reason?: string;
 }
 
@@ -775,6 +776,7 @@ export interface MoneyPolicySummary {
   readonly scope: RequestLimitScope;
   readonly window_start: string;
   readonly window_end: string;
+  readonly period?: string;
   readonly currency: string;
   readonly as_of: string;
   readonly revision: number;
@@ -1079,6 +1081,7 @@ export interface RequestLimitRule {
   readonly request_limit: number;
   readonly window_start: string;
   readonly window_end: string;
+  readonly period?: string;
   readonly inactive_reason?: string;
 }
 
@@ -1107,6 +1110,7 @@ export interface RequestPolicySummary {
   readonly scope: RequestLimitScope;
   readonly window_start: string;
   readonly window_end: string;
+  readonly period?: string;
   readonly as_of: string;
   readonly occupied: number;
   readonly possible_effect: number;
@@ -1124,6 +1128,7 @@ export interface RequestTarget {
   readonly model: string;
   readonly execution_mode: ExecutionMode;
   readonly current_observed: boolean;
+  readonly priced_per_token: boolean;
 }
 
 export interface ResolvedPermissionTier {
@@ -1261,6 +1266,7 @@ export interface TimeLimitRule {
   readonly limit_milliseconds: number;
   readonly window_start: string;
   readonly window_end: string;
+  readonly period?: string;
   readonly inactive_reason?: string;
 }
 
@@ -1286,6 +1292,7 @@ export interface TimePolicySummary {
   readonly scope: RequestLimitScope;
   readonly window_start: string;
   readonly window_end: string;
+  readonly period?: string;
   readonly warn_only: boolean;
   readonly as_of: string;
   readonly revision: number;

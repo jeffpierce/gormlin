@@ -39,12 +39,12 @@ func projectMoneyCeiling(ctx context.Context, reader seam.MoneyPolicyReader, rul
 		} else if reader == nil {
 			entry.Reason = "Estimated-money measurement authority is unavailable."
 		} else {
-			query := seam.MoneyPolicyQuery{RequestPolicyQuery: seam.RequestPolicyQuery{Scope: rule.Scope,
-				WindowStart: rule.WindowStart, WindowEnd: rule.WindowEnd}, Currency: rule.Currency}
+			// The row measures the rule's current period (seam.CeilingPeriodAt).
+			query := rule.PeriodQuery(asOf)
 			summary, err := reader.MoneyPolicySummary(ctx, query)
 			if err != nil {
 				entry.Reason = "Estimated-money measurement is unavailable for this rule."
-			} else if !validMoneySummaryForRule(summary, rule) {
+			} else if !validMoneySummaryForQuery(summary, query) {
 				entry.Reason = "Estimated-money measurement did not match the saved rule scope, currency, or window."
 			} else {
 				entry.Summary = &summary
@@ -75,7 +75,7 @@ func currentMoneyCeiling(ctx context.Context, reader seam.MoneyPolicyReader, rul
 		}
 		byLane[laneCurrency{scope: rule.Scope, currency: rule.Currency}] = append(byLane[laneCurrency{scope: rule.Scope, currency: rule.Currency}], rule)
 	}
-	for lane, applicable := range byLane {
+	for _, applicable := range byLane {
 		if len(applicable) != 1 {
 			unknown, reason = true, "More than one estimated-money ceiling applies to an exact lane and currency."
 			continue
@@ -89,10 +89,9 @@ func currentMoneyCeiling(ctx context.Context, reader seam.MoneyPolicyReader, rul
 			unknown, reason = true, "Estimated-money measurement authority is unavailable."
 			continue
 		}
-		query := seam.MoneyPolicyQuery{RequestPolicyQuery: seam.RequestPolicyQuery{Scope: lane.scope,
-			WindowStart: rule.WindowStart, WindowEnd: rule.WindowEnd}, Currency: lane.currency}
+		query := rule.PeriodQuery(now)
 		summary, err := reader.MoneyPolicySummary(ctx, query)
-		if err != nil || !validMoneySummaryForRule(summary, rule) {
+		if err != nil || !validMoneySummaryForQuery(summary, query) {
 			unknown, reason = true, "Current estimated-money ceiling measurement is unavailable."
 			continue
 		}
@@ -110,9 +109,10 @@ func currentMoneyCeiling(ctx context.Context, reader seam.MoneyPolicyReader, rul
 	return hit, unknown, reason
 }
 
-func validMoneySummaryForRule(summary seam.MoneyPolicySummary, rule seam.MoneyLimitRule) bool {
-	if summary.Scope != rule.Scope || summary.Currency != rule.Currency ||
-		!summary.WindowStart.Equal(rule.WindowStart) || !summary.WindowEnd.Equal(rule.WindowEnd) ||
+// validMoneySummaryForQuery: the summary answers exactly the rule's period query.
+func validMoneySummaryForQuery(summary seam.MoneyPolicySummary, query seam.MoneyPolicyQuery) bool {
+	if summary.Scope != query.Scope || summary.Currency != query.Currency ||
+		!summary.WindowStart.Equal(query.WindowStart) || !summary.WindowEnd.Equal(query.WindowEnd) ||
 		!seam.ValidMoneyAmount(summary.ValuedSubtotal) {
 		return false
 	}

@@ -131,16 +131,18 @@ func (s *Store) admitCapturedAttempt(ctx context.Context, a seam.UsageAttributio
 		admissionReason = "estimated_money_limit_reached"
 	}
 	scope := policyScope(a)
-	var requestLimit any
+	var requestLimit, period, periodStart any
 	if decision.Rule != nil {
 		requestLimit = decision.Rule.RequestLimit
+		period, periodStart = decision.Rule.Period, decision.Rule.PeriodQuery(a.AdmittedAt).WindowStart
 	}
 	s.log.Info("usage: request policy admission", "module", "usage", "operation_id", a.OperationID,
 		"attempt_id", a.AttemptID, "config_revision", a.ConfigRevision, "policy_id", decision.PolicyID,
 		"policy_outcome", decision.Outcome, "decision_reason", countReason, "request_held", requestHeld, "admission_held", held,
 		"admission_reason", admissionReason, "operation_in_flight", continuing,
+		"in_flight_rule", admissionCeilingRule(continuing, requestHeld, timeHeld, moneyHeld, countReason, timeReason(timeDecision), moneyReason(moneyDecision)),
 		"policy_cause_type", policyCauseType(policyErr),
-		"occupied_before", decision.OccupiedBefore, "request_limit", requestLimit,
+		"occupied_before", decision.OccupiedBefore, "request_limit", requestLimit, "period", period, "period_start", periodStart,
 		"account_id", scope.AccountID, "route_instance_id", scope.RouteInstanceID,
 		"vendor_model_id", scope.VendorModelID, "execution_mode", scope.ExecutionMode,
 		"model_binding_id", scope.ModelBindingID, "billing_lane_id", scope.BillingLaneID)

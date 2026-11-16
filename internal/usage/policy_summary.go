@@ -8,6 +8,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// errPolicyQueryPeriod refuses a summary of a period no ceiling repeats on.
+var errPolicyQueryPeriod = errors.New("a ceiling summary period must be day, week or month")
+
 func validPolicyQuery(q seam.RequestPolicyQuery) error {
 	scope := q.Scope
 	legacy := scope.ModelBindingID != "" && scope.VendorModelID == "" && scope.ExecutionMode == ""
@@ -25,6 +28,10 @@ func validPolicyQuery(q seam.RequestPolicyQuery) error {
 // snapshot.
 func (s *Store) PolicySummary(ctx context.Context, q seam.RequestPolicyQuery) (seam.RequestPolicySummary, error) {
 	now := time.Now().UTC()
+	if !seam.ValidCeilingPeriod(q.Period) {
+		return seam.RequestPolicySummary{RequestPolicyQuery: q, AsOf: now}, errPolicyQueryPeriod
+	}
+	q = q.InPeriod(now)
 	out := seam.RequestPolicySummary{RequestPolicyQuery: q, AsOf: now, Completeness: "complete"}
 	if err := validPolicyQuery(q); err != nil {
 		return out, err
@@ -37,7 +44,7 @@ func (s *Store) PolicySummary(ctx context.Context, q seam.RequestPolicyQuery) (s
 	out.Released = counts.released
 	// A read changes nothing, and the alerts badge polls it every two seconds
 	// while a ceiling is enabled; admission logs its own receipt.
-	s.log.Debug("usage: policy summary read", "module", "usage", "account_id", q.Scope.AccountID, "route_instance_id", q.Scope.RouteInstanceID, "model_binding_id", q.Scope.ModelBindingID, "vendor_model_id", q.Scope.VendorModelID, "execution_mode", q.Scope.ExecutionMode, "billing_lane_id", q.Scope.BillingLaneID, "window_start", q.WindowStart, "window_end", q.WindowEnd, "occupied", out.Occupied, "possible_effect", out.PossibleEffect, "reserved", out.Reserved, "held", out.Held, "released", out.Released, "completeness", out.Completeness)
+	s.log.Debug("usage: policy summary read", "module", "usage", "account_id", q.Scope.AccountID, "route_instance_id", q.Scope.RouteInstanceID, "model_binding_id", q.Scope.ModelBindingID, "vendor_model_id", q.Scope.VendorModelID, "execution_mode", q.Scope.ExecutionMode, "billing_lane_id", q.Scope.BillingLaneID, "window_start", q.WindowStart, "window_end", q.WindowEnd, "period", q.Period, "occupied", out.Occupied, "possible_effect", out.PossibleEffect, "reserved", out.Reserved, "held", out.Held, "released", out.Released, "completeness", out.Completeness)
 	return out, nil
 }
 
