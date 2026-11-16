@@ -7,9 +7,10 @@ export interface LiveClusterCounts {
   readonly holds?: number; // not shown: the waiting chip reads the host alerts badge
 }
 
-/** Unseen current-session host problems from Admin > Diagnostics; null when
- * the host's diagnostics could not be read. */
-export interface HostProblemCounts { readonly errors: number; readonly warnings: number }
+/** Unseen current-session host errors from Admin > Diagnostics; null when
+ * the host's diagnostics could not be read. Log warnings are not counted here:
+ * they are notes for diagnosis, not something the person can act on. */
+export interface HostProblemCounts { readonly errors: number }
 
 interface LiveClusterDisplayCounts extends LiveClusterCounts { readonly unobserved?: number; readonly as_of?: string; readonly scope?: string; readonly completeness?: string; }
 export interface LiveClusterProps {
@@ -42,7 +43,6 @@ function ClusterChip({ count, state, className, word = state.word, counts, onOpe
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
-/** Errors first; warnings (logged degradations) show when nothing failed. */
 function problemsUnreadLabel(error?: string | null) {
   const cause = error?.trim().replace(/[.\s]+$/, '');
   return cause ? `Host problem count unavailable: ${cause}. Open Diagnostics.` : 'Host problem count not read yet. Open Diagnostics.';
@@ -51,19 +51,16 @@ function problemsUnreadLabel(error?: string | null) {
 function ProblemChip({ problems, error, onOpen }: { readonly problems?: HostProblemCounts | null; readonly error?: string | null; readonly onOpen?: () => void }) {
   const known = problems !== undefined && problems !== null;
   const errors = problems?.errors ?? 0;
-  const warnings = problems?.warnings ?? 0;
   const [state, className, count, word] = !known
     ? [error ? stateFor('failed') : stateFor('loading'), 'gormlinLiveCluster__chip--neutral', undefined, 'errors'] as const
     : errors > 0 ? [stateFor('failed'), 'gormlinLiveCluster__chip--failed', errors, plural(errors, 'error', 'errors')] as const
-      : warnings > 0 ? [stateFor('temporarily-degraded'), 'gormlinLiveCluster__chip--holding', warnings, plural(warnings, 'warning', 'warnings')] as const
-        : [stateFor('healthy'), 'gormlinLiveCluster__chip--neutral', 0, 'errors'] as const;
+      : [stateFor('healthy'), 'gormlinLiveCluster__chip--neutral', 0, 'errors'] as const;
   const label = !known ? problemsUnreadLabel(error)
-    : `${errors} ${plural(errors, 'host error', 'host errors')} and ${warnings} ${plural(warnings, 'warning', 'warnings')} not yet seen. Open Diagnostics.`;
+    : `${errors} ${plural(errors, 'host error', 'host errors')} not yet seen. Open Diagnostics.`;
   const body = <>
     <StatusIndicator state={state} inheritColor showWord={false} />
     <span className="gormlinLiveCluster__count">{count ?? 'unread'}</span>
     <span className="gormlinLiveCluster__word">{word}</span>
-    {errors > 0 && warnings > 0 ? <span className="gormlinLiveCluster__extra">+{warnings} warn</span> : null}
   </>;
   if (!onOpen) return <div className={`gormlinLiveCluster__chip ${className}`} role="group" aria-label={label} title={label}>{body}</div>;
   return <button type="button" className={`gormlinLiveCluster__chip gormlinLiveCluster__chip--action ${className}`} aria-label={label} title={label} onClick={onOpen}>{body}</button>;

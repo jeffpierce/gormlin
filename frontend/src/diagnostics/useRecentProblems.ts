@@ -14,8 +14,9 @@ function storedSeen(session: string): number {
 }
 
 /**
- * Host problems recorded this session that the operator has not seen in
- * Admin > Diagnostics. Several views share one cursor: the Diagnostics view
+ * Host errors recorded this session that the operator has not seen in
+ * Admin > Diagnostics. Warnings are log lines for diagnosis: they are listed
+ * there and never counted in front of the person using the app. Several views share one cursor: the Diagnostics view
  * marks everything through newest_seq as seen, and every other observer
  * (the Admin rail badge, the top bar's host-problem chip) re-reads it.
  */
@@ -23,7 +24,6 @@ export function useRecentProblems(client: HostClient, active: boolean) {
   const [reply, setReply] = useState<HostDiagnosticsReply | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [unseen, setUnseen] = useState(0);
-  const [unseenWarnings, setUnseenWarnings] = useState(0);
   const seen = useRef<{ session: string; seq: number } | null>(null);
   useEffect(() => {
     let live = true;
@@ -46,8 +46,8 @@ export function useRecentProblems(client: HostClient, active: boolean) {
           seen.current = { session: result.session_id, seq: through };
           try { localStorage.setItem(seenKey(result.session_id), String(through)); } catch { /* storage can be disabled */ }
           if (advanced) window.dispatchEvent(new Event(SEEN_EVENT));
-          setUnseen(0); setUnseenWarnings(0);
-        } else { setUnseen(result.recent.errors_after); setUnseenWarnings(result.recent.warnings_after); }
+          setUnseen(0);
+        } else setUnseen(result.recent.errors_after);
         setReply(result); setError(null);
       } catch (cause) { if (live) setError(cause instanceof Error ? cause.message : 'Host diagnostics could not be read.'); }
       finally { inFlight = false; }
@@ -55,9 +55,9 @@ export function useRecentProblems(client: HostClient, active: boolean) {
     };
     const onSeen = () => { if (!active) void poll(); };
     window.addEventListener(SEEN_EVENT, onSeen);
-    // A new warning or error row in the host's ring is the push; the first read is made on subscribing.
+    // A new row in the host's ring is the push; the first read is made on subscribing.
     const stop = subscribePushedRead(client, 'diagnostics', poll);
     return () => { live = false; window.removeEventListener(SEEN_EVENT, onSeen); stop(); };
   }, [client, active]);
-  return { reply, error, unseen, unseenWarnings };
+  return { reply, error, unseen };
 }

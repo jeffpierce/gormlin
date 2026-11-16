@@ -74,7 +74,6 @@ func (s *Service) ReadHostDiagnostics(ctx context.Context, request seam.HostDiag
 	}
 	_, _, _, errorsAfter, _ := s.ring.Snapshot(countAfter, 0)
 	reply.Recent.ErrorsAfter = errorsAfter
-	reply.Recent.WarningsAfter = s.ring.WarningsAfter(countAfter)
 	for _, name := range requestedSections(request.Sections) {
 		fill := s.section(name)
 		if fill == nil {

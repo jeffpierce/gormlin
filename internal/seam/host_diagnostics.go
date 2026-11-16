@@ -48,17 +48,14 @@ type HostDiagnosticEntry struct {
 }
 
 type HostRecentDiagnostics struct {
-	Entries        []HostDiagnosticEntry `json:"entries"`
-	NewestSeq      int64                 `json:"newest_seq"`
-	NewestErrorSeq int64                 `json:"newest_error_seq"`
-	ErrorsAfter    int                   `json:"errors_after"`
-	// WarningsAfter counts current-session WARN rows after the same cursor
-	// as ErrorsAfter; the shell's host-problem indicator shows both.
-	WarningsAfter int                    `json:"warnings_after"`
-	RolledOff     uint64                 `json:"rolled_off"`
-	Capacity      int                    `json:"capacity"`
-	LogPath       string                 `json:"log_path"`
-	Logging       HostLoggingDiagnostics `json:"logging"`
+	Entries        []HostDiagnosticEntry  `json:"entries"`
+	NewestSeq      int64                  `json:"newest_seq"`
+	NewestErrorSeq int64                  `json:"newest_error_seq"`
+	ErrorsAfter    int                    `json:"errors_after"`
+	RolledOff      uint64                 `json:"rolled_off"`
+	Capacity       int                    `json:"capacity"`
+	LogPath        string                 `json:"log_path"`
+	Logging        HostLoggingDiagnostics `json:"logging"`
 }
 
 type HostLoggingDiagnostics struct {

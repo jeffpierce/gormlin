@@ -12,10 +12,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// The shell's host-problem chip parses errors_after and warnings_after as
-// required integers from one counts-only query; a missing field breaks the
-// Diagnostics view. Previous-session rows are history and never count.
-func TestHostDiagnosticsReplyCountsUnseenWarningsAndErrors(t *testing.T) {
+// The shell's host-problem chip parses errors_after as a required integer
+// from one counts-only query. Warnings are log lines for diagnosis, listed in
+// Diagnostics, and are not counted for the person using the app.
+// Previous-session rows are history and never count.
+func TestHostDiagnosticsReplyCountsUnseenErrorsOnly(t *testing.T) {
 	previous := filepath.Join(t.TempDir(), "gormlin.log.jsonl")
 	if err := os.WriteFile(previous, []byte(`{"time":"2026-10-20T10:00:00Z","level":"WARN","msg":"old warning","module":"cli","session_id":"old"}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -48,8 +49,8 @@ func TestHostDiagnosticsReplyCountsUnseenWarningsAndErrors(t *testing.T) {
 	if err = json.Unmarshal(raw, &wire); err != nil {
 		t.Fatal(err)
 	}
-	if string(wire.Recent["errors_after"]) != "1" || string(wire.Recent["warnings_after"]) != "2" {
-		t.Fatalf("counts after seq %d = errors %s warnings %s, want 1 and 2 (wire %s)", seen,
-			wire.Recent["errors_after"], wire.Recent["warnings_after"], raw)
+	if _, counted := wire.Recent["warnings_after"]; string(wire.Recent["errors_after"]) != "1" || counted {
+		t.Fatalf("counts after seq %d = errors %s, warnings counted %v, want 1 error and no warning count (wire %s)", seen,
+			wire.Recent["errors_after"], counted, raw)
 	}
 }

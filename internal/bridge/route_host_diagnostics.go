@@ -31,7 +31,7 @@ func (r *Router) routeHostDiagnostics(env Envelope, deps Deps, log *slog.Logger)
 		}
 		kind, payload := OutboundWire(KindReply, SchemaHostDiagnostics, env.CorrelationID, reply)
 		log.Info("bridge: reply", "schema", SchemaHostDiagnostics, "newest_seq", reply.Recent.NewestSeq,
-			"errors_after", reply.Recent.ErrorsAfter, "warnings_after", reply.Recent.WarningsAfter,
+			"errors_after", reply.Recent.ErrorsAfter,
 			"entries", len(reply.Recent.Entries))
 		r.post(kind, payload, env.CorrelationID)
 	})

@@ -255,7 +255,6 @@ export interface HostRecentDiagnostics {
   readonly newest_seq: number;
   readonly newest_error_seq: number;
   readonly errors_after: number;
-  readonly warnings_after: number;
   readonly rolled_off: number;
   readonly capacity: number;
   readonly log_path: string;

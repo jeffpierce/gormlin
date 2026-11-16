@@ -237,7 +237,7 @@ export function Layout() {
         conversationCount={host.conversationCount}
         liveCluster={<LiveCluster counts={host.counts} workStatusError={host.workStatusError} onRetryWorkStatus={() => void host.retryWorkStatus()} waiting={controlPanels.alerts.stale || controlPanels.alerts.view?.badge.observed !== true ? undefined : controlPanels.alerts.view.badge.waiting_count}
           ceilingStopped={!controlPanels.alerts.stale && controlPanels.alerts.view?.badge.observed === true && controlPanels.alerts.view.badge.ceiling_stopped} onOpenBoard={() => openStage('board')} onOpenDiagnostics={() => controlPanels.onOpenAdmin('diagnostics')}
-          problems={hostProblems.error !== null || hostProblems.reply === null ? null : { errors: hostProblems.unseen, warnings: hostProblems.unseenWarnings }}
+          problems={hostProblems.error !== null || hostProblems.reply === null ? null : { errors: hostProblems.unseen }}
           problemsError={hostProblems.error} />}
         conversationPicker={<ConversationWorkflowControls ref={conversationPickerRef}
           catalog={host.catalog}
