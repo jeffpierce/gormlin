@@ -11,6 +11,8 @@ import (
 
 type record struct {
 	question Question
+	key      string
+	check    func(map[string]FieldValue) error
 	lifetime context.Context
 	reply    Reply
 	done     chan struct{}
@@ -70,15 +72,20 @@ func (s *Service) wait(ctx context.Context, id Identity, request Request, secret
 	if err := validateRequest(request); err != nil {
 		return Reply{}, err
 	}
+	q := Question{ID: seam.NewOpaqueID(), ConversationID: id.ConversationID,
+		OperationID: id.OperationID, ToolCallID: id.ToolCallID, Question: request.Question,
+		Options: append([]Option{}, request.Options...), FreeformOnly: request.FreeformOnly, Secret: secret, Multiple: request.Multiple,
+		Suggested: request.SuggestedAnswer, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	return s.park(ctx, callKey(id), q, nil, secret)
+}
+
+// park opens the question under key, or joins the open one a retried tool
+// call already put, and waits until it is answered or its lifetime ends.
+func (s *Service) park(ctx context.Context, key string, q Question, check func(map[string]FieldValue) error, secret bool) (Reply, error) {
 	s.mu.Lock()
-	key := callKey(id)
 	r := s.byCall[key]
 	if r == nil {
-		q := Question{ID: seam.NewOpaqueID(), ConversationID: id.ConversationID,
-			OperationID: id.OperationID, ToolCallID: id.ToolCallID, Question: request.Question,
-			Options: append([]Option{}, request.Options...), FreeformOnly: request.FreeformOnly, Secret: secret, Multiple: request.Multiple,
-			Suggested: request.SuggestedAnswer, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
-		r = &record{question: q, lifetime: ctx, done: make(chan struct{})}
+		r = &record{question: q, key: key, check: check, lifetime: ctx, done: make(chan struct{})}
 		s.byID[q.ID], s.byCall[key] = r, r
 		s.ordered = append(s.ordered, q.ID)
 		s.pruneSettled()
@@ -126,7 +133,7 @@ func (s *Service) pruneSettled() {
 		r := s.byID[id]
 		if remaining > 256 && r.reply.Outcome != "" {
 			delete(s.byID, id)
-			delete(s.byCall, callKey(Identity{OperationID: r.question.OperationID, ToolCallID: r.question.ToolCallID}))
+			delete(s.byCall, r.key)
 			remaining--
 			continue
 		}
@@ -144,6 +151,7 @@ func (s *Service) Pending() []Question {
 		if r != nil && r.reply.Outcome == "" {
 			question := r.question
 			question.Options = append([]Option{}, question.Options...)
+			question.Form = append([]Field(nil), question.Form...)
 			out = append(out, question)
 		}
 	}
@@ -160,6 +168,11 @@ func (s *Service) Answer(answer Answer) (Reply, error) {
 	if err := validateAnswer(answer, r.question); err != nil {
 		return Reply{}, err
 	}
+	if r.check != nil && answer.Outcome == OutcomeSubmitted && r.reply.Outcome == "" {
+		if err := r.check(answer.Values); err != nil {
+			return Reply{}, fmt.Errorf("ERR-ASK-USER-INVALID: %v", err)
+		}
+	}
 	if r.reply.Outcome != "" {
 		if sameRecordAnswer(r, answer) {
 			return r.reply, nil
@@ -173,7 +186,7 @@ func (s *Service) Answer(answer Answer) (Reply, error) {
 		return Reply{}, fmt.Errorf("ERR-ASK-USER-INTERRUPTED: the agent turn has ended")
 	}
 	reply := Reply{QuestionID: answer.QuestionID, CommandID: answer.CommandID,
-		Outcome: answer.Outcome, Selected: append([]int(nil), answer.Selected...), Text: answer.Text}
+		Outcome: answer.Outcome, Selected: append([]int(nil), answer.Selected...), Text: answer.Text, Values: answer.Values}
 	for _, index := range answer.Selected {
 		reply.Labels = append(reply.Labels, r.question.Options[index].Label)
 	}
@@ -190,6 +203,9 @@ func (s *Service) Answer(answer Answer) (Reply, error) {
 
 func sameAnswer(reply Reply, answer Answer) bool {
 	if reply.CommandID != answer.CommandID || reply.Outcome != answer.Outcome || reply.Text != answer.Text || len(reply.Selected) != len(answer.Selected) {
+		return false
+	}
+	if !sameValues(reply.Values, answer.Values) {
 		return false
 	}
 	for i, index := range reply.Selected {

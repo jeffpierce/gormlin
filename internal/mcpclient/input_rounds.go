@@ -1,0 +1,177 @@
+package mcpclient
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// From protocol revision 2026-07-28 a server asks for input by ending a tool
+// call with resultType "input_required" and a map of input requests; the
+// client answers each and sends the call again with the answers and the
+// server's opaque state. Bounds match the SDK's own loop.
+const (
+	maxInputRounds        = 10
+	maxLoadSheddingRounds = 3
+	cancelDeliveryTimeout = 10 * time.Second
+)
+
+type roundsOutcome struct {
+	raw      json.RawMessage
+	captured bool
+	// typedErr is the SDK's error for the last round sent, auth-classified.
+	typedErr error
+	// err ends the call on Gormlin's side; cause is its log word.
+	err    error
+	cause  string
+	rounds int
+}
+
+// callWithInputRounds sends the call and answers its input rounds until the
+// server returns a complete result. Every input request gets its own receipt;
+// a stopped turn cancels the open questions and the server is sent the
+// protocol's cancel in one last round, whose result is discarded.
+func (s *runtimeSession) callWithInputRounds(ctx context.Context, call *trackedCall, tool string, arguments json.RawMessage) roundsOutcome {
+	var responses mcp.InputResponseMap
+	state, shed := "", 0
+	for round := 1; ; round++ {
+		out := s.sendRound(ctx, tool, arguments, responses, state)
+		out.rounds = round
+		if !out.captured || isAuthenticationError(out.typedErr) {
+			return out
+		}
+		var pending struct {
+			ResultType    string              `json:"resultType"`
+			InputRequests mcp.InputRequestMap `json:"inputRequests"`
+			RequestState  string              `json:"requestState"`
+		}
+		if err := json.Unmarshal(out.raw, &pending); err != nil {
+			out.err, out.cause = errors.New("MCP server asked for input Gormlin cannot read"), "malformed_input_request"
+			return out
+		}
+		if pending.ResultType != "input_required" {
+			return out
+		}
+		if len(pending.InputRequests) == 0 {
+			if shed++; shed >= maxLoadSheddingRounds {
+				out.err, out.cause = errors.New("MCP server stayed too busy to take the call"), "load_shedding_bound"
+				return out
+			}
+		}
+		if round >= maxInputRounds {
+			out.err, out.cause = fmt.Errorf("MCP server asked for input more than %d times in one call", maxInputRounds-1), "input_round_bound"
+			return out
+		}
+		s.requests.log.Debug("mcp client input round", "module", "mcp.client", "server", s.serverName,
+			"generation", s.generation, "operation_id", call.execution.OperationID, "tool_call_id", call.execution.ToolCallID,
+			"round", round, "input_requests", len(pending.InputRequests), "kinds", inputKinds(pending.InputRequests))
+		answers, err := s.requests.fulfill(call, pending.InputRequests, inputRoundOrders(out.raw))
+		if err != nil {
+			out.err, out.cause = err, "input_request_unanswerable"
+			return out
+		}
+		responses, state = answers, pending.RequestState
+		if ctx.Err() != nil {
+			s.deliverCancel(ctx, call, tool, arguments, responses, state)
+			out.err, out.cause = errors.New("MCP call stopped while the server's question was open"), "stopped_during_input"
+			return out
+		}
+	}
+}
+
+func (s *runtimeSession) sendRound(ctx context.Context, tool string, arguments json.RawMessage, responses mcp.InputResponseMap, state string) roundsOutcome {
+	token := uuid.NewString()
+	params := &mcp.CallToolParams{Meta: mcp.Meta{"progressToken": token}, Name: tool, Arguments: arguments,
+		InputResponses: responses, RequestState: state}
+	roundCtx, auth := observeAuthentication(ctx)
+	_, typedErr := s.client.CallTool(roundCtx, params)
+	typedErr = authenticationError(roundCtx, auth, typedErr)
+	raw, ok := s.observer.take(token)
+	return roundsOutcome{raw: raw, captured: ok, typedErr: typedErr}
+}
+
+// deliverCancel sends the answers of a stopped round, the open questions
+// answered cancel, so the server learns the person did not answer.
+func (s *runtimeSession) deliverCancel(ctx context.Context, call *trackedCall, tool string, arguments json.RawMessage, responses mcp.InputResponseMap, state string) {
+	cancelCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), cancelDeliveryTimeout)
+	defer stop()
+	out := s.sendRound(cancelCtx, tool, arguments, responses, state)
+	decision, cause := "cancel_delivered", ""
+	if !out.captured {
+		decision, cause = "cancel_not_delivered", callFailureCause(cancelCtx, out.typedErr)
+	}
+	s.requests.log.Info("mcp client stopped call told the server", "module", "mcp.client", "receipt", true, "server", s.serverName,
+		"generation", s.generation, "operation_id", call.execution.OperationID, "tool_call_id", call.execution.ToolCallID,
+		"decision", decision, "cause", cause, "effect", "the result of the cancel round is discarded")
+}
+
+// fulfill answers one round's input requests together, so several questions
+// are open on the card at once.
+func (r *serverRequests) fulfill(call *trackedCall, requests mcp.InputRequestMap, orders map[string][]string) (mcp.InputResponseMap, error) {
+	corr := forCall(call)
+	responses := make(mcp.InputResponseMap, len(requests))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	var first error
+	for id, request := range requests {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			response, err := r.fulfillOne(corr, id, request, orders[id])
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil && first == nil {
+				first = err
+			}
+			if response != nil {
+				responses[id] = response
+			}
+		}()
+	}
+	wg.Wait()
+	return responses, first
+}
+
+func (r *serverRequests) fulfillOne(corr *correlation, id string, request mcp.InputRequest, order []string) (mcp.InputResponse, error) {
+	switch params := request.(type) {
+	case *mcp.ElicitParams:
+		receipt := r.receipt("elicitation", id, corr, "input_round")
+		result, err := r.elicit(corr, receipt, params, order)
+		if err != nil {
+			// The question never reached the person; an input round has no
+			// error channel, so the server is told decline.
+			return &mcp.ElicitResult{Action: elicitDecline}, nil
+		}
+		return result, nil
+	case *mcp.ListRootsParams:
+		return r.rootsInRound(corr, id), nil
+	case *mcp.CreateMessageParams, *mcp.CreateMessageWithToolsParams:
+		r.receipt("sampling", id, corr, "input_round").finish("refused", "sampling_not_offered")
+		return nil, errors.New("the MCP server asked Gormlin to run a model, which Gormlin does not offer to servers")
+	default:
+		return nil, fmt.Errorf("the MCP server asked for an input Gormlin does not know (%T)", request)
+	}
+}
+
+func inputKinds(requests mcp.InputRequestMap) map[string]int {
+	kinds := map[string]int{}
+	for _, request := range requests {
+		switch request.(type) {
+		case *mcp.ElicitParams:
+			kinds["elicitation"]++
+		case *mcp.ListRootsParams:
+			kinds["roots"]++
+		case *mcp.CreateMessageParams, *mcp.CreateMessageWithToolsParams:
+			kinds["sampling"]++
+		default:
+			kinds["unknown"]++
+		}
+	}
+	return kinds
+}

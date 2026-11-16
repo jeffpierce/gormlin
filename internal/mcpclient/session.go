@@ -4,13 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"sync"
-	"sync/atomic"
-	"time"
 
 	"github.com/google/uuid"
-	"github.com/jeffpierce/gormlin/internal/sandbox"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -23,6 +19,7 @@ const (
 
 type runtimeSession struct {
 	client          *mcp.ClientSession
+	requests        *serverRequests
 	observer        *rawObserver
 	ctx             context.Context
 	cancel          context.CancelFunc
@@ -191,104 +188,3 @@ func (s *runtimeSession) markCatalogStale(err error) {
 	s.catalogCause = safeCause(err)
 	s.mu.Unlock()
 }
-
-func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operationID seam.OpaqueID, generation, revision uint64, log *slog.Logger, changed chan<- *runtimeSession, confiner *sandbox.Confiner) (*runtimeSession, error) {
-	if err := validateConfig(cfg); err != nil {
-		return nil, err
-	}
-	baseCtx, cancel := context.WithCancel(ownerCtx)
-	stopOnPrepareCancel := context.AfterFunc(ctx, cancel)
-	defer stopOnPrepareCancel()
-	obs := newRawObserver()
-	obs.log = log.With("module", "mcp.client", "server", cfg.Name, "generation", generation, "config_revision", revision)
-	var runtime atomic.Pointer[runtimeSession]
-	client := mcp.NewClient(&mcp.Implementation{Name: "gormlin-mcp-client", Version: "1"}, &mcp.ClientOptions{Logger: discardLogger(), Capabilities: &mcp.ClientCapabilities{}, MultiRoundTrip: &mcp.MultiRoundTripOptions{Disabled: true}, ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) {
-		if session := runtime.Load(); session != nil {
-			session.notifyCatalogChanged()
-		}
-	}})
-	transport, resolved, command, closeTransport, err := makeTransport(ctx, cfg, obs, operationID, generation, revision, log, confiner)
-	if err != nil {
-		stopOnPrepareCancel()
-		cancel()
-		return nil, err
-	}
-	var stderr *stderrTail
-	if command != nil {
-		stderr, _ = command.Stderr.(*stderrTail)
-	}
-	connectCtx, stop := context.WithTimeout(baseCtx, 15*time.Second)
-	connectCtx, auth := observeAuthentication(connectCtx)
-	cs, err := client.Connect(connectCtx, transport, nil)
-	if err != nil {
-		// Classify while the connect context is live: stop() cancels it, and a
-		// cancelled context reads as the caller's cancellation, not a 401 or 403.
-		authRequired := isAuthenticationError(authenticationError(connectCtx, auth, err))
-		stop()
-		stopOnPrepareCancel()
-		cancel()
-		if closeTransport != nil {
-			closeTransport()
-		}
-		if authRequired {
-			return nil, connectionFailure{cause: "auth_required", stderr: stderrText(stderr)}
-		}
-		return nil, connectionFailure{cause: safeCause(err), stderr: stderrText(stderr)}
-	}
-	stop()
-	state := cs.InitializeResult()
-	version := ""
-	if state != nil {
-		version = state.ProtocolVersion
-	}
-	processID := 0
-	if command != nil && command.Process != nil {
-		processID = command.Process.Pid
-	}
-	s := &runtimeSession{client: cs, observer: obs, ctx: baseCtx, cancel: cancel, generation: generation, configRevision: revision, resolvedCommand: resolved, processID: processID, stderr: stderr, protocolVersion: version, closeTransport: closeTransport, changed: changed, serverName: cfg.Name, hidden: hiddenSet(cfg.HiddenTools), done: make(chan struct{})}
-	runtime.Store(s)
-	catalogCtx, stopCatalog := context.WithTimeout(baseCtx, 30*time.Second)
-	defer stopCatalog()
-	if err := s.refreshCatalog(catalogCtx); err != nil {
-		if isAuthenticationError(err) {
-			s.retire(true)
-			return nil, connectionFailure{cause: "auth_required", stderr: stderrText(stderr)}
-		}
-		log.Warn("mcp client connected with stale catalog", "module", "mcp.client", "server", cfg.Name, "generation", generation, "config_revision", revision, "cause", safeCause(err), "effect", "MCP tool list may be stale")
-	}
-	if err := ctx.Err(); err != nil {
-		s.retire(true)
-		return nil, err
-	}
-	stopOnPrepareCancel()
-	return s, nil
-}
-
-func stderrText(t *stderrTail) string {
-	if t == nil {
-		return ""
-	}
-	return t.String()
-}
-
-func validateCompleteResult(raw json.RawMessage) error {
-	var result struct {
-		ResultType string          `json:"resultType"`
-		Content    json.RawMessage `json:"content"`
-		Structured json.RawMessage `json:"structuredContent"`
-	}
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return errors.New("MCP call returned a malformed result")
-	}
-	if result.ResultType == "input_required" {
-		return errors.New("MCP call requires operator input; no input response was supplied")
-	}
-	if len(result.Content) == 0 || string(result.Content) == "null" {
-		if len(result.Structured) == 0 || string(result.Structured) == "null" {
-			return errors.New("MCP call returned an incomplete result")
-		}
-	}
-	return nil
-}
-
-func discardLogger() *slog.Logger { return slog.New(slog.NewTextHandler(discardWriter{}, nil)) }

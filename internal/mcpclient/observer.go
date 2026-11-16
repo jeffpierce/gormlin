@@ -22,6 +22,9 @@ type rawObserver struct {
 	invalidated   bool
 	authStatus    int
 	authObserved  time.Time
+	// orders keeps the written field order of question frames (elicit_order.go).
+	orders    map[string][]string
+	orderKeys []string
 }
 
 func newRawObserver() *rawObserver {
@@ -65,9 +68,18 @@ func (o *rawObserver) outbound(frame []byte) {
 func (o *rawObserver) inbound(frame []byte) {
 	var message struct {
 		ID     json.RawMessage `json:"id"`
+		Method string          `json:"method"`
+		Params json.RawMessage `json:"params"`
 		Result json.RawMessage `json:"result"`
 	}
-	if json.Unmarshal(frame, &message) != nil || len(message.ID) == 0 || len(message.Result) == 0 {
+	if json.Unmarshal(frame, &message) != nil || len(message.ID) == 0 {
+		return
+	}
+	if message.Method == "elicitation/create" {
+		o.noteElicitation(message.Params)
+		return
+	}
+	if len(message.Result) == 0 {
 		return
 	}
 	key := idKey(message.ID)

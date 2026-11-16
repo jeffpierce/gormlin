@@ -222,7 +222,7 @@ export function Layout() {
         onSkipStage={() => { openStage(shell.stageTab); requestAnimationFrame(() => focusSkipTarget('[data-stage-content]')); }}
       />
       <Announcer key="announcer" />
-      <AskUserDialog client={host.client} enabled={Boolean(host.ready)} />
+      <AskUserDialog client={host.client} enabled={Boolean(host.ready)} onOpenLink={openTranscriptLink} />
       <WebMCPConsentDialog />
       <QuickActions open={quickActionsOpen} onClose={() => setQuickActionsOpen(false)} actions={quickActions} />
       {usage.modalProps ? <UsageDiagnosticModal {...usage.modalProps} conversationTitles={conversationTitles} density={density} contextTools={<><ContextWindowChoice measurement={windowMeasurementHere} choice={host.modelChoiceWindow}

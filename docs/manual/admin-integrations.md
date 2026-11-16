@@ -84,6 +84,8 @@ Each saved server shows its runtime state (enabled or disabled, generation, when
 
 Which tools an agent may call, and whether it must ask first, is set by permission rules (see [Tools and Security](admin-tools.md#security)).
 
+During a tool call, a server can ask you a question: it opens in the same question card as an agent's own question, names the server, and your answer, **Decline** or **Dismiss** goes back to that server only; stopping the agent cancels it. A server that asks you to open a link shows the whole address, and it opens in Gormlin's Browser only when you choose **Open link**. A server is told one folder: the workspace folder of the conversation whose tool call it is serving (see [Workspace](admin-tools.md#workspace)), or none when there is no workspace.
+
 ## Microsoft 365
 
 A Microsoft 365 connection (mail, calendar, files, Teams and the rest of the suite, reading and writing) runs as a host MCP server named "ms365" with unrestricted host access. Setup, sign-in, and the checklist your Microsoft 365 tenant administrator must complete are in [Microsoft 365 in Gormlin](teams-mcp.md).

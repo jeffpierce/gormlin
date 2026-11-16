@@ -156,7 +156,7 @@ func (m *Manager) runPreparation(p *preparation) (seam.MCPServerState, error) {
 	if failure := unreadableSecret(p.config); failure != nil {
 		return m.finishPreparationFailure(p, *failure)
 	}
-	session, err := openRuntime(p.ctx, m.ctx, p.config, p.operationID, p.generation, p.revision, m.log, m.changed, m.confiner)
+	session, err := openRuntime(p.ctx, m.ctx, p.config, p.operationID, p.generation, p.revision, m.log, m.changed, m.confiner, m.requestDeps())
 	if err != nil {
 		return m.finishPreparationFailure(p, err)
 	}

@@ -4,6 +4,7 @@ import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
 import type { AskUserAnswer, AskUserQuestion } from '../bridge/askUserClient';
 import { Modal } from '../primitives/modal/Modal';
+import { initialMcpDraft, McpFormFields, mcpDraftValues, type McpDraft } from './AskUserMcpForm';
 import './AskUserDialog.css';
 
 type Mode = 'options' | 'typed';
@@ -11,11 +12,13 @@ type Dictation = { start(): void; lang: string; onresult: ((event: { results: Ar
 type SpeechWindow = Window & { SpeechRecognition?: new () => Dictation; webkitSpeechRecognition?: new () => Dictation };
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : 'The question host could not be reached.';
 
-export function AskUserDialog({ client, enabled }: { readonly client: HostClient; readonly enabled: boolean }) {
+/** The agent's questions and an MCP server's questions share this one card. */
+export function AskUserDialog({ client, enabled, onOpenLink }: { readonly client: HostClient; readonly enabled: boolean; readonly onOpenLink?: (url: string) => void }) {
   const [questions, setQuestions] = useState<readonly AskUserQuestion[]>([]);
   const [selected, setSelected] = useState<readonly number[]>([]);
   const [mode, setMode] = useState<Mode>('options');
   const [text, setText] = useState('');
+  const [draft, setDraft] = useState<McpDraft>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [retained, setRetained] = useState<AskUserAnswer | null>(null);
@@ -23,6 +26,7 @@ export function AskUserDialog({ client, enabled }: { readonly client: HostClient
   const intro = useRef<HTMLParagraphElement>(null);
   const textInput = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
   const active = questions[0];
+  const server = active?.mcp_server;
   const reading = useRef(false);
 
   const refresh = useCallback(async () => {
@@ -43,26 +47,39 @@ export function AskUserDialog({ client, enabled }: { readonly client: HostClient
   }, [enabled, refresh]);
   useEffect(() => {
     setSelected([]); setMode(active?.freeform_only ? 'typed' : 'options'); setText(active?.secret ? '' : active?.suggested_answer ?? '');
-    setRetained(null); setError(null);
+    setDraft(initialMcpDraft(active)); setRetained(null); setError(null);
   }, [active?.question_id]);
   useEffect(() => {
     const speech = window as SpeechWindow;
     setCanDictate(Boolean(speech.SpeechRecognition || speech.webkitSpeechRecognition));
   }, []);
 
-  const send = useCallback(async (answer: AskUserAnswer) => {
-    if (busy || !active || answer.question_id !== active.question_id) return;
+  const send = useCallback(async (answer: AskUserAnswer): Promise<boolean> => {
+    if (busy || !active || answer.question_id !== active.question_id) return false;
     setBusy(true); setRetained(answer); setError(null);
     try {
       await client.answerAskUser(answer);
       setRetained(null);
       if (active.secret) setText('');
       await refresh();
-    } catch (cause) { setError(messageOf(cause)); }
+      return true;
+    } catch (cause) { setError(messageOf(cause)); return false; }
     finally { setBusy(false); }
   }, [active, busy, client, refresh]);
   const submit = (outcome: AskUserAnswer['outcome']) => {
     if (!active || retained) return;
+    if (server) {
+      let values: ReturnType<typeof mcpDraftValues>['values'] | undefined;
+      if (outcome === 'submitted' && !active.url) {
+        const form = mcpDraftValues(active, draft);
+        if (form.problem) { setError(form.problem); return; }
+        values = form.values;
+      }
+      const link = outcome === 'submitted' ? active.url : undefined;
+      void send({ question_id: active.question_id, command_id: crypto.randomUUID(), outcome, ...(values ? { values } : {}) })
+        .then((sent) => { if (sent && link) onOpenLink?.(link); });
+      return;
+    }
     const answer: AskUserAnswer = { question_id: active.question_id, command_id: crypto.randomUUID(), outcome,
       ...(outcome === 'selected' ? { selected } : {}), ...(outcome === 'typed' ? { text: active.secret ? text : text.trim() } : {}) };
     void send(answer);
@@ -89,13 +106,20 @@ export function AskUserDialog({ client, enabled }: { readonly client: HostClient
     try { recognition.start(); } catch { setError('Voice input could not start. You can type or use device dictation.'); }
   };
   if (!active) return null;
+  const locked = busy || retained !== null;
   return <Modal open onClose={() => submit('dismissed')} closeLabel="Dismiss question" title={active.question} initialFocusRef={intro} className="askUserDialog">
-    <p ref={intro} tabIndex={-1} className="askUserDialog__intro">{active.secret
-      ? 'Your answer goes directly to the provider for this question. It is hidden while you type and is not saved as a tool result.'
-      : active.freeform_only ? 'Type your answer, or dismiss this question.'
-        : 'Choose an answer. Nothing is selected yet. You can type your own answer or dismiss this question.'}</p>
+    <p ref={intro} tabIndex={-1} className="askUserDialog__intro">{server
+      ? active.url ? `The MCP server “${server}” asks you to open this link. It opens in Gormlin's Browser only if you choose Open link.`
+        : `Asked by the MCP server “${server}” during a tool call. Your answer goes to that server, not to the agent.`
+      : active.secret
+        ? 'Your answer goes directly to the provider for this question. It is hidden while you type and is not saved as a tool result.'
+        : active.freeform_only ? 'Type your answer, or dismiss this question.'
+          : 'Choose an answer. Nothing is selected yet. You can type your own answer or dismiss this question.'}</p>
     {questions.length > 1 && <p className="askUserDialog__queued">Question 1 of {questions.length}</p>}
-    {!active.freeform_only && <fieldset className="askUserDialog__choices" disabled={busy || retained !== null}>
+    {server && active.url && <p className="askUserDialog__url">{active.url}</p>}
+    {server && !active.url && <McpFormFields question={active} draft={draft} disabled={locked}
+      onChange={(name, value) => setDraft((current) => ({ ...current, [name]: value }))} />}
+    {!server && !active.freeform_only && <fieldset className="askUserDialog__choices" disabled={locked}>
       <legend>{active.multiple ? 'Choose one or more' : 'Choose one'}</legend>
       {active.options.map((option, index) => <label key={`${active.question_id}:${index}`} className="askUserDialog__choice">
         <input type={active.multiple ? 'checkbox' : 'radio'} name={`ask-user-${active.question_id}`} checked={mode === 'options' && selected.includes(index)} onChange={() => {
@@ -106,17 +130,22 @@ export function AskUserDialog({ client, enabled }: { readonly client: HostClient
         <span><strong>{option.label}</strong>{option.description && <small>{option.description}</small>}</span>
       </label>)}
     </fieldset>}
-    {!active.freeform_only && <button type="button" className="askUserDialog__typeChoice" aria-pressed={mode === 'typed'} onClick={() => { setMode('typed'); setSelected([]); requestAnimationFrame(() => textInput.current?.focus()); }} disabled={busy || retained !== null}>Type your own</button>}
-    {mode === 'typed' && <div className="askUserDialog__freeText"><label htmlFor="ask-user-text">Your answer</label>{active.secret
-      ? <input id="ask-user-text" type="password" ref={(node) => { textInput.current = node; }} value={text} onChange={(event) => setText(event.target.value)} autoComplete="off" spellCheck={false} maxLength={8192} disabled={busy || retained !== null} />
-      : <textarea id="ask-user-text" ref={(node) => { textInput.current = node; }} value={text} onChange={(event) => setText(event.target.value)} maxLength={8192} rows={3} disabled={busy || retained !== null} />}
-      {canDictate && !active.secret && <button type="button" onClick={dictate} disabled={busy || retained !== null}>Dictate answer</button>}
+    {!server && !active.freeform_only && <button type="button" className="askUserDialog__typeChoice" aria-pressed={mode === 'typed'} onClick={() => { setMode('typed'); setSelected([]); requestAnimationFrame(() => textInput.current?.focus()); }} disabled={locked}>Type your own</button>}
+    {!server && mode === 'typed' && <div className="askUserDialog__freeText"><label htmlFor="ask-user-text">Your answer</label>{active.secret
+      ? <input id="ask-user-text" type="password" ref={(node) => { textInput.current = node; }} value={text} onChange={(event) => setText(event.target.value)} autoComplete="off" spellCheck={false} maxLength={8192} disabled={locked} />
+      : <textarea id="ask-user-text" ref={(node) => { textInput.current = node; }} value={text} onChange={(event) => setText(event.target.value)} maxLength={8192} rows={3} disabled={locked} />}
+      {canDictate && !active.secret && <button type="button" onClick={dictate} disabled={locked}>Dictate answer</button>}
     </div>}
     {error && <p className="askUserDialog__error" role="alert"><CodedMessage text={error} /></p>}
     <div className="askUserDialog__actions">
-      {retained ? <button type="button" className="askUserDialog__primary" onClick={() => void send(retained)} disabled={busy}>Retry same answer</button>
-        : <button type="button" className="askUserDialog__primary" onClick={() => submit(mode === 'typed' ? 'typed' : 'selected')} disabled={busy || (mode === 'typed' ? active.secret ? text.length === 0 : !text.trim() : selected.length === 0)}>Send answer</button>}
-      <button type="button" onClick={() => submit('dismissed')} disabled={busy || retained !== null}>Dismiss</button>
+      {retained ? <button type="button" className="askUserDialog__primary" onClick={() => {
+        const link = server && retained.outcome === 'submitted' ? active.url : undefined;
+        void send(retained).then((sent) => { if (sent && link) onOpenLink?.(link); });
+      }} disabled={busy}>Retry same answer</button>
+        : server ? <button type="button" className="askUserDialog__primary" onClick={() => submit('submitted')} disabled={busy || (Boolean(active.url) && !onOpenLink)}>{active.url ? 'Open link' : 'Send answer'}</button>
+          : <button type="button" className="askUserDialog__primary" onClick={() => submit(mode === 'typed' ? 'typed' : 'selected')} disabled={busy || (mode === 'typed' ? active.secret ? text.length === 0 : !text.trim() : selected.length === 0)}>Send answer</button>}
+      {server && <button type="button" onClick={() => submit('declined')} disabled={locked}>Decline</button>}
+      <button type="button" onClick={() => submit('dismissed')} disabled={locked}>Dismiss</button>
       <button type="button" className="askUserDialog__stop" onClick={() => void stop()} disabled={busy}>Stop agent</button>
     </div>
   </Modal>;

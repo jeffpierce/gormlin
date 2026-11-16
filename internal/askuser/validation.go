@@ -59,6 +59,12 @@ func validateAnswer(answer Answer, question Question) error {
 	if answer.QuestionID != question.ID || answer.CommandID == "" {
 		return fmt.Errorf("ERR-ASK-USER-INVALID: exact question and command IDs are required")
 	}
+	if question.MCPServer != "" {
+		return validateMCPAnswer(answer, question)
+	}
+	if len(answer.Values) != 0 {
+		return fmt.Errorf("ERR-ASK-USER-INVALID: form values answer only an MCP server's question")
+	}
 	switch answer.Outcome {
 	case OutcomeSelected:
 		if answer.Text != "" || len(answer.Selected) == 0 || (!question.Multiple && len(answer.Selected) != 1) || len(answer.Selected) > len(question.Options) {

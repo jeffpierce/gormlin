@@ -18,7 +18,18 @@
 .askUserDialog__freeText input[type='password'] { width: 100%; min-height: 56px; box-sizing: border-box; padding: var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-sunken); color: var(--color-text-primary); font: inherit; }
 .askUserDialog__freeText button { justify-self: start; }
 .askUserDialog__error { color: var(--color-error-text); line-height: 1.5; }
-.askUserDialog__actions { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: var(--space-md); margin-top: var(--space-xl); padding-top: var(--space-md); background: var(--color-surface-overlay); }
+/* The actions stay in view while a long question scrolls. The bar reaches down over the modal content's own 24px bottom padding, so nothing scrolls into view beneath it. */
+.askUserDialog__actions { position: sticky; bottom: -24px; display: flex; flex-wrap: wrap; gap: var(--space-md); margin-top: var(--space-xl); margin-bottom: -24px; padding-top: var(--space-md); padding-bottom: 24px; background: var(--color-surface-overlay); }
 .askUserDialog__actions .askUserDialog__primary { background: var(--color-action-primary-background); color: var(--color-action-primary-text); border-color: var(--color-action-primary-background); }
 .askUserDialog__actions .askUserDialog__stop { margin-inline-start: auto; border-color: var(--color-error); color: var(--color-error-text); }
 .askUserDialog button:disabled { cursor: not-allowed; opacity: .6; }
+.askUserDialog__url { margin: 0 0 var(--space-lg); padding: var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-sunken); color: var(--color-text-primary); font-family: var(--font-family-mono, monospace); overflow-wrap: anywhere; white-space: pre-wrap; }
+.askUserDialog__form { display: grid; gap: var(--space-lg); }
+.askUserDialog__field { display: grid; gap: var(--space-sm); margin: 0; padding: 0; border: 0; min-width: 0; }
+.askUserDialog__field > label, .askUserDialog__field legend { color: var(--color-text-emphasis); font-size: var(--font-size-14); }
+.askUserDialog__field legend { margin-bottom: var(--space-sm); }
+.askUserDialog__required { color: var(--color-text-secondary); }
+.askUserDialog__fieldHelp { color: var(--color-text-secondary); font-size: var(--font-size-14); line-height: 1.4; white-space: pre-wrap; }
+.askUserDialog__field input:not([type='radio']):not([type='checkbox']), .askUserDialog__field select { width: 100%; min-height: 48px; box-sizing: border-box; padding: var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-sunken); color: var(--color-text-primary); font: inherit; }
+.askUserDialog__fieldChoice { display: flex; align-items: center; gap: var(--space-md); min-height: 44px; color: var(--color-text-primary); cursor: pointer; }
+.askUserDialog__fieldChoice input { width: 20px; height: 20px; flex: 0 0 20px; margin: 0; accent-color: var(--color-border-focus); }

@@ -11,6 +11,38 @@ export interface Answer {
   readonly outcome: Outcome;
   readonly selected?: readonly number[];
   readonly text?: string;
+  readonly values?: Readonly<Record<string, FieldValue>>;
+}
+
+export interface Field {
+  readonly name: string;
+  readonly title?: string;
+  readonly description?: string;
+  readonly kind: FieldKind;
+  readonly required?: boolean;
+  readonly format?: string;
+  readonly min_length?: number;
+  readonly max_length?: number;
+  readonly minimum?: number;
+  readonly maximum?: number;
+  readonly min_items?: number;
+  readonly max_items?: number;
+  readonly choices?: readonly FieldChoiceOption[];
+  readonly default?: FieldValue;
+}
+
+export interface FieldChoiceOption {
+  readonly value: string;
+  readonly label: string;
+}
+
+export type FieldKind = 'text' | 'number' | 'integer' | 'boolean' | 'choice' | 'choices';
+
+export interface FieldValue {
+  readonly text?: string;
+  readonly number?: number;
+  readonly bool?: boolean;
+  readonly choices?: readonly string[];
 }
 
 export interface Option {
@@ -18,7 +50,7 @@ export interface Option {
   readonly description?: string;
 }
 
-export type Outcome = 'selected' | 'typed' | 'dismissed' | 'interrupted';
+export type Outcome = 'submitted' | 'declined' | 'selected' | 'typed' | 'dismissed' | 'interrupted';
 
 export interface PendingReply {
   readonly questions: readonly Question[];
@@ -36,6 +68,9 @@ export interface Question {
   readonly multiple: boolean;
   readonly suggested_answer?: string;
   readonly created_at: string;
+  readonly mcp_server?: string;
+  readonly form?: readonly Field[];
+  readonly url?: string;
 }
 
 export interface Reply {
@@ -45,4 +80,5 @@ export interface Reply {
   readonly selected?: readonly number[];
   readonly labels?: readonly string[];
   readonly text?: string;
+  readonly values?: Readonly<Record<string, FieldValue>>;
 }

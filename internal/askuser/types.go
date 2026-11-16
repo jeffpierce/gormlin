@@ -67,6 +67,12 @@ type Question struct {
 	Multiple       bool          `json:"multiple"`
 	Suggested      string        `json:"suggested_answer,omitempty"`
 	CreatedAt      string        `json:"created_at"`
+	// MCPServer is the configured name of the MCP server asking; empty for the
+	// agent's own question. Such a question has no Options: it carries Form
+	// (possibly empty), or URL when the server wants a link opened.
+	MCPServer string  `json:"mcp_server,omitempty"`
+	Form      []Field `json:"form,omitempty"`
+	URL       string  `json:"url,omitempty"`
 }
 
 type Answer struct {
@@ -75,13 +81,16 @@ type Answer struct {
 	Outcome    Outcome       `json:"outcome"`
 	Selected   []int         `json:"selected,omitempty"`
 	Text       string        `json:"text,omitempty"`
+	// Values is a submitted MCP form, keyed by field name.
+	Values map[string]FieldValue `json:"values,omitempty"`
 }
 
 type Reply struct {
-	QuestionID seam.OpaqueID `json:"question_id"`
-	CommandID  seam.OpaqueID `json:"command_id,omitempty"`
-	Outcome    Outcome       `json:"outcome"`
-	Selected   []int         `json:"selected,omitempty"`
-	Labels     []string      `json:"labels,omitempty"`
-	Text       string        `json:"text,omitempty"`
+	QuestionID seam.OpaqueID         `json:"question_id"`
+	CommandID  seam.OpaqueID         `json:"command_id,omitempty"`
+	Outcome    Outcome               `json:"outcome"`
+	Selected   []int                 `json:"selected,omitempty"`
+	Labels     []string              `json:"labels,omitempty"`
+	Text       string                `json:"text,omitempty"`
+	Values     map[string]FieldValue `json:"values,omitempty"`
 }

@@ -28,6 +28,10 @@ type externalMCPClients struct {
 	closed        bool
 	closeOnce     sync.Once
 	closeErr      error
+	// bootWorkspace is the folder found at start, the workspace of a
+	// conversation that pins none when Admin > Tools sets none.
+	bootWorkspace       string
+	configuredWorkspace string
 }
 
 func newExternalMCPClients(parent context.Context, authority *config.Authority, log *slog.Logger) *externalMCPClients {
@@ -55,6 +59,8 @@ func (c *externalMCPClients) accept(snapshot config.Snapshot) error {
 	}
 	c.accepted = snapshot.Revision
 	c.hasAccepted = true
+	c.configuredWorkspace = snapshot.Config.Tools.WorkspaceRoot
+	bootWorkspace := c.bootWorkspace
 	copy := snapshot
 	c.latest = &copy
 	var activeCancel context.CancelFunc
@@ -62,6 +68,7 @@ func (c *externalMCPClients) accept(snapshot config.Snapshot) error {
 		activeCancel = c.applyCancel
 	}
 	c.mu.Unlock()
+	c.manager.SetWorkspaceRoots(bootWorkspace, snapshot.Config.Tools.WorkspaceRoot)
 	if activeCancel != nil {
 		activeCancel()
 	}
@@ -118,6 +125,17 @@ func (c *externalMCPClients) run() {
 			}
 		}
 	}
+}
+
+// answerServerRequests lets a server's question reach the person through the
+// question owner, and tells servers the workspace folder.
+func (c *externalMCPClients) answerServerRequests(questions mcpclient.Questions, bootWorkspace string) {
+	c.mu.Lock()
+	c.bootWorkspace = bootWorkspace
+	configured := c.configuredWorkspace
+	c.mu.Unlock()
+	c.manager.SetQuestions(questions)
+	c.manager.SetWorkspaceRoots(bootWorkspace, configured)
 }
 
 func (c *externalMCPClients) Close() error {
