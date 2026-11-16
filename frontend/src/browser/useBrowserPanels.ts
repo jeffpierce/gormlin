@@ -3,10 +3,10 @@ import { createTransport, type FlatEnvelope } from '../bridge/transport';
 import { SchemaBrowserPageActivated } from '../bridge/generated/browser.gen';
 import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 
-export type BrowserPanelName = 'downloads' | 'bookmarks' | 'site_rules' | 'site_tools';
+export type BrowserPanelName = 'downloads' | 'bookmarks' | 'site_rules' | 'site_tools' | 'extensions';
 
 /**
- * The browser's one open panel (Downloads, Bookmarks, Site permissions, Site tools). Opening
+ * The browser's one open panel (Downloads, Bookmarks, Site permissions, Site tools, Extensions). Opening
  * one replaces the others; Escape, a pointer-down outside a [data-browser-panel]
  * element, or the host's page-activated event (a click in, or focus moved to,
  * the web page, which is its own native window the shell never sees) closes it.

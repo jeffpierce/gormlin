@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import type { BrowserViewState } from './browserControl';
 import type { BrowserAnswerState } from './useBrowserAnswer';
-import { AnswerIcon } from './browserChromeIcons';
+import { AnswerIcon, PinIcon } from './browserChromeIcons';
 import { TabIcon } from './BrowserTabIcon';
 import { SecureTabIcon } from './BrowserSecureStatusLine';
 
@@ -37,12 +37,15 @@ export function buildTabItems(
 ): BrowserTabItem[] {
   const waiting = (tabId: string): boolean => (state.js_dialogs ?? []).some((d) => d.tab_id === tabId);
   return [...state.tabs.map((tab) => ({
-    id: `page:${tab.id}`, label: waiting(tab.id) ? <><span className="browser-chrome__dialog-badge" aria-hidden="true">!</span>{tab.title || 'New tab'}</> : tab.title || 'New tab',
+    id: `page:${tab.id}`, label: tab.title || 'New tab',
     ariaLabel: `${tab.secure ? 'Secure tab: ' : ''}${tab.title || 'New tab'}${tab.loading ? ', loading' : ''}${waiting(tab.id) ? ', waiting on a page dialog' : ''}`,
-    icon: tab.secure ? <SecureTabIcon /> : <TabIcon loading={tab.loading} faviconURL={tab.favicon_url} />,
+    // The pin marker and the page-dialog count sit beside the icon, so a collapsed (pinned) tab keeps them.
+    icon: <>{tab.secure ? <SecureTabIcon /> : <TabIcon loading={tab.loading} faviconURL={tab.favicon_url} />}
+      {tab.pinned && <span className="browser-chrome__pin-mark" aria-hidden="true"><PinIcon /></span>}
+      {waiting(tab.id) && <span className="browser-chrome__dialog-badge" aria-hidden="true">!</span>}</>,
     tone: tab.secure ? 'secure' as const : undefined,
-    width: tab.pinned ? 44 : tab.id === state.active_tab_id ? 180 : 140, pinned: tab.pinned,
-    onClose: tab.pinned ? undefined : () => onAction('close_tab', undefined, { tab_id: tab.id }),
+    width: tab.pinned ? 44 : Math.min(200, Math.max(100, 48 + 7 * (tab.title || 'New tab').length)), pinned: tab.pinned,
+    onClose: () => onAction('close_tab', undefined, { tab_id: tab.id }),
     onContextMenu: (anchor: { readonly x: number; readonly y: number }) => openTabMenu(anchor, tab.id),
   })), ...(answer?.tabs.map((item) => {
     const question = item.prompt || 'Answer';

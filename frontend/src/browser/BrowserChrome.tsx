@@ -1,6 +1,5 @@
 import { type FocusEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactElement, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
-import type { BrowserAskTarget } from './useBrowserAnswer';
 import { addressURL, BrowserOneFieldSuggestions, intentLabel, navigateURL, nextIntent, searchURL, type BrowserIntent, type BrowserOneFieldSuggestion } from './BrowserOneField';
 import { BrowserTrail } from './BrowserTrail';
 import { BrowserAnswerPage } from './BrowserAnswerPage';
@@ -16,7 +15,9 @@ import { BrowserTabMenu } from './BrowserTabMenu';
 import { useBrowserPanels, usePageActivated } from './useBrowserPanels';
 import { useBrowserShortcutReceipts, useBrowserShortcuts } from './useBrowserShortcuts';
 import { Tabs } from '../primitives/tabs';
-import { BookmarkIcon, LockIcon, SendIcon } from './browserChromeIcons';
+import { AnswerIcon, ArrowRightIcon, BookmarkIcon, LockIcon, SendIcon } from './browserChromeIcons';
+import { promptFor } from './browserChromePrompt';
+import { barHint } from './browserChromeHint';
 import { BrowserNavButtons } from './BrowserNavButtons';
 import { useBrowserShortcutFocus } from './useBrowserShortcutFocus';
 import { useBrowserChromeKeys } from './useBrowserChromeKeys';
@@ -32,6 +33,7 @@ import './BrowserChrome.css';
 export type { BrowserChromeProps };
 
 function isHTTPS(url?: string): boolean { return url?.startsWith('https://') === true; }
+const INPUT_LOCKED = 'An agent is using the browser. Take the wheel to type here.';
 
 export function BrowserChrome({
   state, draft, onDraftChange, onEditingChange, onSubmit, onAction, navigationDisabled, dismissDisabled, navigationBusy, busyActions, onAsk,
@@ -74,7 +76,7 @@ export function BrowserChrome({
   const mode = typed.startsWith('>') ? 'command' : typed.startsWith('@') ? 'ask' : typed.startsWith('/') ? 'page' : modeOverride ?? inferredMode;
   const answerResting = answerSelected && !editing;
   const answerFieldValue = answerResting ? answer.prompt || answer.observedURL : draft;
-  const markEditing = (value: boolean): void => { setEditing(value); onEditingChange?.(value); };
+  const markEditing = (value: boolean): void => { setEditing(value); if (!value) setModeOverride(null); onEditingChange?.(value); };
   usePageActivated(() => { if (editing) { markEditing(false); inputRef.current?.blur(); } }); // the page took the keyboard: the field and its list let go
   const beginInputEditing = (): void => {
     if (answerResting) onDraftChange('');
@@ -91,11 +93,13 @@ export function BrowserChrome({
   };
   const clearSelectedAnswer = (): void => { if (answerSelected) answer?.onSelectAnswer(''); };
   const dispatchNavigation = (action: BrowserControlAction, url?: string, options?: BrowserControlOptions): void => {
+    // Back on an answer returns to the page it was asked about: the answer is the only thing that leaves.
+    if (action === 'back' && answerSelected) { clearSelectedAnswer(); return; }
     // A new tab acts on no tab: it goes to the host, which creates it or says why not.
     const human = state.input_owner.state === 'human', targeted = state.target_id !== null && state.generation !== null;
     const recoverTab = action === 'switch_tab' && state.close == null && human && targeted && state.tabs.some((tab) => tab.id === options?.tab_id);
     if (navigationDisabled && !(((action === 'new_tab' || action === 'new_secure_tab') && human && targeted) || recoverTab)) {
-      setNotice(!human ? 'Browser input is unavailable until human ownership is observed.' : `Browser is not attached${state.reason ? `: ${state.reason}` : ''}.`);
+      setNotice(!human ? INPUT_LOCKED : `Browser is not attached${state.reason ? `: ${state.reason}` : ''}.`);
       return;
     }
     clearSelectedAnswer(); onAction(action, url, options);
@@ -122,13 +126,6 @@ export function BrowserChrome({
     const id = target.agentId.toLowerCase(); const label = target.label.toLowerCase();
     return address === id || address.startsWith(id + ' ') || address === label || address.startsWith(label + ' ');
   });
-  const promptForTarget = (target: BrowserAskTarget): string => {
-    if (!typed.startsWith('@')) return typed;
-    const address = typed.slice(1).trim();
-    const names = [target.agentId, target.label].sort((a, b) => b.length - a.length);
-    const name = names.find((candidate) => address.toLowerCase() === candidate.toLowerCase() || address.toLowerCase().startsWith(candidate.toLowerCase() + ' '));
-    return (name === undefined ? address : address.slice(name.length)).trim() || 'Summarize this page.';
-  };
   const suggestions = useMemo(() => buildSuggestions({ typed, mode, state, askEnabled: onAsk !== undefined, askTargets, matchingTargets, defaultAskTarget, observedURL, addressLike, searchURLPrefix, explicitCommand, explicitSearch, nativeLoading }),
     [addressLike, askTargets, defaultAskTarget, explicitCommand, explicitSearch, matchingTargets, mode, nativeLoading, onAsk, observedURL, searchURLPrefix, state, typed]);
   const recommendedKind = typed.startsWith('>') || mode === 'command' ? 'command' : typed.startsWith('@') || (mode === 'ask' && defaultAskTarget) ? 'ask' : addressLike ? 'navigate' : 'search';
@@ -137,7 +134,8 @@ export function BrowserChrome({
   const suggestionIndex = highlightedIndex >= 0 ? highlightedIndex : recommendedIndex >= 0 ? recommendedIndex : suggestions.findIndex((suggestion) => !suggestion.disabled);
   const selectedSuggestion = suggestionIndex >= 0 ? suggestions[suggestionIndex] : undefined;
   const selectedTarget = selectedSuggestion?.kind === 'ask' ? askTargets.find((target) => target.conversationId === selectedSuggestion.value) : undefined;
-  const toolbarLabel = answerResting ? 'Answer' : selectedSuggestion?.kind === 'ask' ? (selectedTarget ? 'Ask ' + selectedTarget.label : 'Ask') : selectedSuggestion?.kind === 'search' ? 'Search' : selectedSuggestion?.kind === 'command' ? 'Command' : intentLabel(mode);
+  const toolbarLabel = answerResting ? 'Answer' : selectedSuggestion?.kind === 'ask' ? (selectedTarget ? 'Ask ' + selectedTarget.label : 'Ask') : intentLabel(mode);
+  const hint = barHint({ editing, agentLabel: selectedTarget?.label, url: state.url, answerCreatedAt: answerSelected ? answer?.createdAt : undefined });
   const historyNotice = Boolean(state.history_status?.read_error || state.history_status?.write_error || state.history_status?.truncated || state.history_status?.loading || state.history_error || busyActions.has('retry_history'));
   const suggestionOpen = editing && ((typed !== '' || mode === 'command') && suggestions.length > 0 || historyNotice);
   useEffect(() => {
@@ -151,7 +149,7 @@ export function BrowserChrome({
   useBrowserShortcuts({ state, navigationDisabled, onAction, ...panelHandlers });
   useBrowserShortcutReceipts(state, panelHandlers);
   const closeFind = (): void => { setFindOpen(false); onAction('stop_find'); };
-  useEffect(() => { setFindOpen(false); setTabMenu(null); }, [state.active_tab_id, state.observation?.document_revision]);
+  useEffect(() => { setFindOpen(false); setTabMenu(null); setModeOverride(null); panels.hide('extensions'); }, [state.active_tab_id, state.observation?.document_revision]);
   const moveSuggestion = (direction: 1 | -1): void => {
     const enabled = suggestions.map((suggestion, index) => suggestion.disabled ? -1 : index).filter((index) => index >= 0);
     if (enabled.length === 0) return;
@@ -167,11 +165,11 @@ export function BrowserChrome({
   };
   const activate = (suggestion: BrowserOneFieldSuggestion): void => {
     if (suggestion.disabled) { setNotice(suggestion.detail); return; }
-    if (navigationDisabled) { setNotice('Browser input is unavailable until human ownership is observed.'); return; }
+    if (navigationDisabled) { setNotice(INPUT_LOCKED); return; }
     markEditing(false); setHighlightedSuggestionId(null); releaseToPage();
     if (suggestion.kind === 'command') { if (!runCommand(suggestion.value ?? '')) setNotice('That browser command is unavailable.'); return; }
     if (suggestion.kind === 'tab' && suggestion.tabId) { dispatchNavigation('switch_tab', undefined, { tab_id: suggestion.tabId }); return; }
-    if (suggestion.kind === 'ask' && onAsk && observedURL) { const target = askTargets.find((candidate) => candidate.conversationId === suggestion.value); if (target) onAsk(promptForTarget(target), observedURL, target.conversationId); return; }
+    if (suggestion.kind === 'ask' && onAsk && observedURL) { const target = askTargets.find((candidate) => candidate.conversationId === suggestion.value); if (target) onAsk(promptFor(typed, target), observedURL, target.conversationId); return; }
     if (suggestion.kind === 'search') { const url = searchURL(suggestion.value ?? '', searchURLPrefix); if (url) dispatchNavigation('navigate', url); return; }
     if (suggestion.kind === 'navigate' || suggestion.kind === 'history' || suggestion.kind === 'bookmark') { dispatchNavigation('navigate', suggestion.value); return; }
     setNotice('There is no agent to ask.');
@@ -180,10 +178,10 @@ export function BrowserChrome({
   const runSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     if (answerResting) { beginInputEditing(); return; }
-    if (navigationDisabled) { setNotice('Browser input is unavailable until human ownership is observed.'); return; }
+    if (navigationDisabled) { setNotice(INPUT_LOCKED); return; }
     const selected = selectedSuggestion;
     if (selected) { activate(selected); return; }
-    if (mode === 'ask' && typed !== '') { const target = typed.startsWith('@') ? (matchingTargets.length === 1 ? matchingTargets[0] : undefined) : defaultAskTarget; if (target && onAsk && observedURL) onAsk(promptForTarget(target), observedURL, target.conversationId); else setNotice('Open a page and choose one agent with @ before asking.'); markEditing(false); return; }
+    if (mode === 'ask' && typed !== '') { const target = typed.startsWith('@') ? (matchingTargets.length === 1 ? matchingTargets[0] : undefined) : defaultAskTarget; if (target && onAsk && observedURL) onAsk(promptFor(typed, target), observedURL, target.conversationId); else setNotice('Open a page and choose one agent with @ before asking.'); markEditing(false); return; }
     if (mode === 'command' || typed.startsWith('>')) { if (!runCommand(explicitCommand)) setNotice('That browser command is unavailable.'); markEditing(false); return; }
     if (typed !== '') { const url = typed.startsWith('/') ? searchURL(explicitSearch, searchURLPrefix) : navigateURL(typed, searchURLPrefix); if (url) dispatchNavigation('navigate', url); markEditing(false); return; }
     onSubmit(event); markEditing(false);
@@ -237,9 +235,9 @@ export function BrowserChrome({
         <BrowserNewTabButtons onNewTab={() => dispatchNavigation('new_tab', 'about:blank')} onNewSecureTab={() => dispatchNavigation('new_secure_tab', 'about:blank')} />
         </div>
         <form ref={toolbarRef} className="browser-chrome__toolbar" onSubmit={submit} onBlur={handleFocusBoundaryBlur} aria-label={`${toolbarLabel} browser input`}>
-        <BrowserNavButtons state={state} disabled={navigationDisabled} busy={navigationBusy} busyActions={busyActions} nativeLoading={nativeLoading} lifecycle={lifecycle} onNavigate={dispatchNavigation} />
+        <BrowserNavButtons state={state} answerSelected={answerSelected} disabled={navigationDisabled} busy={navigationBusy} busyActions={busyActions} nativeLoading={nativeLoading} lifecycle={lifecycle} onNavigate={dispatchNavigation} />
         <div className="browser-chrome__chatbar" data-editing={editing} data-intent={mode} data-secure={activeSecure ? 'true' : undefined}>
-        <button type="button" className="browser-chrome__mode target-size" aria-label={`Current intent ${toolbarLabel}; click to cycle`} onClick={() => { if (answerSelected) beginInputEditing(); setModeOverride(nextIntent(mode)); setHighlightedSuggestionId(null); }}>{toolbarLabel}<kbd>Tab</kbd>
+        <button type="button" className="browser-chrome__mode target-size" aria-label={`Current intent ${toolbarLabel}; click to cycle`} onClick={() => { beginInputEditing(); setModeOverride(nextIntent(mode)); setHighlightedSuggestionId(null); }}><span className="browser-chrome__mode-icon" aria-hidden="true">{mode === 'ask' && !answerResting ? <AnswerIcon /> : <ArrowRightIcon />}</span>{toolbarLabel}<kbd>Tab</kbd>
         </button>{activeSecure && <BrowserSecureBadge />}{!answerSelected && !activeSecure && isHTTPS(state.url) && <span className="browser-chrome__lock" aria-label="HTTPS page">
         <LockIcon />
         </span>}
@@ -258,6 +256,7 @@ export function BrowserChrome({
           spellCheck={false}
           disabled={inputDisabled} />
         <BrowserZoomBadge tabId={state.active_tab_id} percent={state.tabs.find((tab) => tab.id === state.active_tab_id)?.zoom_percent ?? 100} onReset={() => onAction('page_zoom_reset')} />
+        {hint !== '' && <span className="browser-chrome__hint">{hint}</span>}
         <button ref={sendRef} type="submit" className="browser-chrome__send target-size" aria-label={toolbarLabel} disabled={answerResting || navigationDisabled || navigationBusy || typed === ''}>
         <SendIcon />
         </button>
@@ -271,9 +270,9 @@ export function BrowserChrome({
           onClick={() => (bookmarked ? onAction('bookmark_remove', state.url) : onAction('bookmark_add'))}>
         <BookmarkIcon filled={bookmarked} />
         </button>
-        <BrowserDownloads downloads={state.downloads ?? []} open={downloadsOpen} disabled={navigationDisabled} onOpenChange={(next) => (next ? panels.show('downloads') : panels.hide('downloads'))} onAction={onAction} />
-        <BrowserExtensions />
         <WebMCPSiteTools open={panels.open === 'site_tools'} onOpenChange={(next) => (next ? panels.show('site_tools') : panels.hide('site_tools'))} />
+        <BrowserDownloads downloads={state.downloads ?? []} open={downloadsOpen} disabled={navigationDisabled} onOpenChange={(next) => (next ? panels.show('downloads') : panels.hide('downloads'))} onAction={onAction} />
+        <BrowserExtensions open={panels.open === 'extensions'} onOpenChange={(next) => (next ? panels.show('extensions') : panels.hide('extensions'))} />
         <BrowserCommandMenu state={state} nativeLoading={nativeLoading} onBookmarks={() => panels.show('bookmarks')} onSitePermissions={() => panels.show('site_rules')} onNavigate={dispatchNavigation} onAction={onAction} />
         </form>
         <BrowserPersistenceStatus state={state} activeSecure={activeSecure} busyActions={busyActions} onAction={onAction} />
@@ -293,7 +292,7 @@ export function BrowserChrome({
         {findOpen && <BrowserFindBar find={state.find ?? null} focusRequest={findFocus} disabled={navigationDisabled} onAction={onAction} onClose={closeFind} />}
         {tabMenu !== null && state.tabs.some((tab) => tab.id === tabMenu.tabId) && <BrowserTabMenu anchor={tabMenu} tab={state.tabs.find((tab) => tab.id === tabMenu.tabId)!} openTabs={state.tabs.length} disabled={navigationDisabled} onAction={onAction} onClose={() => setTabMenu(null)} />}
       </div></div>
-    {answerSelected && answer && <BrowserAnswerPage answer={answer} onOpenLink={(url) => dispatchNavigation('new_tab', url)} onFollowUp={followUp} followUpDisabled={navigationDisabled || onAsk === undefined || activeTarget === undefined} />}
+    {answerSelected && answer && <BrowserAnswerPage answer={answer} progress={state.source_progress?.operation_id === answer.operationId ? state.source_progress : null} onOpenLink={(url) => dispatchNavigation('new_tab', url)} onFollowUp={followUp} followUpDisabled={navigationDisabled || onAsk === undefined || activeTarget === undefined} />}
   </>;
 }
 

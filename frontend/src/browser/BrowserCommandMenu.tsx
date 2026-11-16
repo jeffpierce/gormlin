@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { usePageActivated } from './useBrowserPanels';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import type { BrowserViewState } from './browserControl';
 import { takeWheelAvailable } from './browserOwnerActions';
@@ -33,6 +34,9 @@ export function BrowserCommandMenu({ state, nativeLoading, onSitePermissions, on
     document.addEventListener('pointerdown', closeOutside);
     return () => document.removeEventListener('pointerdown', closeOutside);
   }, [open]);
+  // The page is its own native window: a click in it, or a tab change, closes the menu.
+  usePageActivated(() => { if (open) close(false); });
+  useEffect(() => { setOpen(false); }, [state.active_tab_id]);
   const run = (action: BrowserControlAction, options?: BrowserControlOptions): void => {
     if (action === 'take_wheel' || action === 'stop_agent' || options !== undefined) onAction(action, undefined, options);
     else onNavigate(action);

@@ -1,7 +1,7 @@
 .webmcpSiteTools { position: relative; flex: 0 0 auto; }
-.webmcpSiteTools__button { min-height: 30px; padding: 2px 8px; border: 0; border-radius: 4px; background: transparent; color: var(--color-shell-control-text); font: inherit; font-size: .75rem; white-space: nowrap; cursor: pointer; }
+.webmcpSiteTools__button { position: relative; width: 30px; min-width: 30px; height: 30px; min-height: 30px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--color-shell-control-text); font: inherit; cursor: pointer; }
 .webmcpSiteTools__button:hover, .webmcpSiteTools__button[aria-expanded='true'] { background: var(--color-shell-menu-selected); }
-.webmcpSiteTools__panel { position: absolute; z-index: 40; top: 40px; right: 0; display: grid; width: 380px; max-width: calc(100vw - 32px); max-height: 420px; gap: 6px; overflow: auto; padding: 10px; border: 1px solid var(--color-shell-menu-border); border-radius: 8px; background: var(--color-shell-menu); color: var(--color-shell-control-text); box-shadow: 0 8px 28px rgb(0 0 0 / .35); }
+.webmcpSiteTools__panel { position: absolute; z-index: 40; top: 40px; right: 0; display: grid; width: 380px; max-width: calc(100vw - 32px); max-height: 420px; gap: 6px; overflow: auto; padding: 10px; border: 1px solid var(--color-shell-menu-border); border-radius: 8px; background: var(--color-shell-menu); color: var(--color-shell-control-text); box-shadow: 0 8px 28px var(--color-shadow-menu); }
 .webmcpSiteTools__panel header { display: flex; align-items: center; gap: 6px; }
 .webmcpSiteTools__panel h2 { flex: 1 1 auto; margin: 0; padding: 3px 6px; color: var(--color-shell-grip); font-size: .625rem; font-weight: 600; letter-spacing: .12em; }
 .webmcpSiteTools__panel h3 { margin: 4px 6px 0; color: var(--color-shell-grip); font-size: .6875rem; font-weight: 600; }
@@ -17,12 +17,6 @@
 .webmcpSiteTools__meta { color: var(--color-shell-grip); font-size: .6875rem; }
 .webmcpSiteTools .webmcpChips { margin: 0; }
 @media (forced-colors: active) { .webmcpSiteTools__panel { border-color: CanvasText; } }
-.webmcpSiteTools__button { display: inline-flex; align-items: center; gap: 5px; }
-.webmcpSiteTools__icon { display: none; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.3; }
-/* In a narrow page column the words give way to a tool glyph and the count; the
- * button keeps its full accessible name ("Site tools (N)") and tooltip. */
-@container browser-main (max-width: 620px) {
-  .webmcpSiteTools__icon { display: block; }
-  .webmcpSiteTools__text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .webmcpSiteTools__button { min-width: 30px; justify-content: center; }
-}
+.webmcpSiteTools__button { display: inline-flex; align-items: center; justify-content: center; }
+.webmcpSiteTools__icon { display: block; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.3; }
+.webmcpSiteTools__badge { position: absolute; top: 2px; right: 2px; }

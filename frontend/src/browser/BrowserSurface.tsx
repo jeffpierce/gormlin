@@ -157,9 +157,7 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
         <BrowserCloseStatus state={state.close} pending={busyActions.has('retry_close')} onRetry={() => invoke('retry_close')} />
       </div>
       {ownerVisible && <section className={`browser-surface__owner browser-surface__owner--${owner.state}`} aria-label="Browser input ownership">
-        {agentOwned
-          ? <span className="browser-surface__owner-dot" aria-hidden="true" />
-          : <StatusIndicator state={ownerIndicator(owner.state)} />}
+        <StatusIndicator state={ownerIndicator(owner.state)} />
         <span className="browser-surface__owner-copy">
           <strong>{agentOwned && ownerAgentId ? browsingLabel : ownerLabel}</strong>
           {progress !== null && <span className="browser-surface__owner-progress">

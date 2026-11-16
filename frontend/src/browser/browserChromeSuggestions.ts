@@ -23,7 +23,7 @@ export function buildSuggestions(input: SuggestionInput): readonly BrowserOneFie
       const targets = forcedAsk ? matchingTargets : [...(defaultAskTarget ? [defaultAskTarget] : []), ...askTargets.filter((target) => target.conversationId !== defaultAskTarget?.conversationId)];
       if (observedURL && (!forcedAsk || targets.length === 1)) rows.push(...targets.slice(0, 3).map((target) => ({ id: `ask:${target.conversationId}`, label: `Ask ${target.label} about this page`, detail: observedURL,
         group: 'ASK' as const, kind: 'ask' as const, value: target.conversationId })));
-      else if (forcedAsk || mode === 'ask') rows.push({ id: 'ask:unavailable',
+      else if ((forcedAsk || mode === 'ask')) rows.push({ id: 'ask:unavailable',
         ...(!observedURL ? { label: 'Nothing to ask about yet', detail: 'Open a page first.' }
           : targets.length > 1 ? { label: 'More than one agent matches', detail: 'Type more of the name after @.' }
             : { label: 'No agent matches that name', detail: 'Type @ and an agent or conversation name.' }),
@@ -55,10 +55,9 @@ export function buildSuggestions(input: SuggestionInput): readonly BrowserOneFie
     const query = (forcedCommand ? explicitCommand : typed).trim().toLowerCase();
     const queryVerb = query.split(/\s+/, 1)[0];
     if (state.active_tab_id && (queryVerb === 'pin' || queryVerb === 'unpin')) {
-      commands.push(['Pin current tab', 'pin current tab', pinned ? 'Keeps this tab pinned' : 'A pinned tab has no close button'],
-        ['Unpin current tab', 'unpin current tab', pinned ? 'Gives this tab its close button back' : 'Keeps this tab unpinned']);
+      commands.push(['Pin this tab', 'pin current tab', ''], ['Unpin this tab', 'unpin current tab', '']);
     } else if (state.active_tab_id) {
-      commands.push(pinned ? ['Unpin current tab', 'unpin current tab', 'Gives this tab its close button back'] : ['Pin current tab', 'pin current tab', 'A pinned tab has no close button']);
+      commands.push(pinned ? ['Unpin this tab', 'unpin current tab', ''] : ['Pin this tab', 'pin current tab', '']);
     }
     rows.push(...commands.filter(([label, value]) => {
       const valueVerb = value.split(/\s+/, 1)[0];

@@ -20,11 +20,11 @@ export interface BrowserOneFieldSuggestion {
 }
 
 export function intentLabel(intent: BrowserIntent): string {
-  return intent === 'ask' ? 'Ask' : intent === 'command' ? 'Command' : 'Page';
+  return intent === 'ask' ? 'Ask' : 'Page';
 }
 
 export function nextIntent(intent: BrowserIntent, backwards = false): BrowserIntent {
-  const order: readonly BrowserIntent[] = ['page', 'ask', 'command'];
+  const order: readonly BrowserIntent[] = ['page', 'ask'];
   const index = order.indexOf(intent);
   return order[(index + (backwards ? order.length - 1 : 1)) % order.length];
 }
@@ -101,14 +101,14 @@ export function BrowserOneFieldSuggestions({
     {suggestions.map((suggestion, index) => {
       const heading = suggestion.group !== previousGroup;
       previousGroup = suggestion.group;
-      return <div className="browser-one-field__group" key={suggestion.id}>
+      return <div className="browser-one-field__group" data-group={suggestion.group} key={suggestion.id}>
         {heading && <div className="browser-one-field__group-heading"><span>{suggestion.group}</span><span aria-hidden="true" />{suggestion.group !== 'NAVIGATE' && <kbd aria-label={`${suggestion.group.toLowerCase()} shortcut`}>{suggestion.group === 'ASK' ? '@' : suggestion.group === 'SEARCH' ? '/' : '>'}</kbd>}</div>}
         <button id={`${id}-${index}`} type="button" role="option" aria-selected={index === activeIndex} aria-disabled={suggestion.disabled || undefined} disabled={suggestion.disabled}
           className={index === activeIndex ? 'browser-one-field__suggestion browser-one-field__suggestion--active' : 'browser-one-field__suggestion'}
           onMouseDown={(event) => event.preventDefault()} onClick={() => !suggestion.disabled && onActivate(suggestion)}>
           <SuggestionIcon kind={suggestion.kind} /><span className="browser-one-field__suggestion-copy"><strong>{suggestion.label}</strong><small>{suggestion.detail}</small></span>
           {suggestion.kind === 'unavailable' && <span className="browser-one-field__tag">Unavailable</span>}
-          {(suggestion.kind === 'bookmark' || suggestion.kind === 'history') && <span className="browser-one-field__tag" data-kind={suggestion.kind}>{suggestion.kind === 'bookmark' ? 'Bookmark' : 'History'}</span>}
+          {(suggestion.kind === 'bookmark' || suggestion.kind === 'history') && <span className="browser-one-field__tag" data-kind={suggestion.kind}>{suggestion.kind === 'bookmark' ? 'bookmark' : 'history'}</span>}
           {index === activeIndex && !suggestion.disabled && <kbd>Enter</kbd>}
         </button>
       </div>;

@@ -3,6 +3,7 @@ import { webmcpFailure } from '../bridge/webmcpClient';
 import type { WebMCPActiveTab, WebMCPGrantView, WebMCPSiteTool } from '../bridge/generated/webmcp.gen';
 import { AnnotationChips, GRANT_LABEL } from './WebMCPChips';
 import { useWebMCP } from './useWebMCPState';
+import { Badge } from '../primitives/badge';
 import './WebMCPSiteTools.css';
 
 // The causes a shown tab can carry (internal/webmcp registry.go, handle_page.go, sink.go); the code itself stays in the host log.
@@ -60,8 +61,8 @@ export function WebMCPSiteTools({ open, onOpenChange }: { readonly open: boolean
   };
 
   return <span className="webmcpSiteTools">
-    <button ref={button} type="button" className="webmcpSiteTools__button target-size" aria-expanded={open} aria-haspopup="dialog" data-browser-panel="site_tools-toggle"
-      aria-label={label} title={label} onClick={() => (open ? close() : onOpenChange(true))}><svg className="webmcpSiteTools__icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M9.6 2.4a3.4 3.4 0 0 0-3.1 4.6L2.6 11a1.3 1.3 0 0 0 1.8 1.8l3.9-3.9a3.4 3.4 0 0 0 4.6-3.1l-2 1.1-1.6-.4-.4-1.6z" /></svg><span className="webmcpSiteTools__text">Site tools </span><span className="webmcpSiteTools__count">({tab?.tools.length ?? 0})</span></button>
+    <button ref={button} type="button" className="webmcpSiteTools__button browser-chrome__icon-button target-size" aria-expanded={open} aria-haspopup="dialog" data-browser-panel="site_tools-toggle"
+      aria-label={label} title={label} onClick={() => (open ? close() : onOpenChange(true))}><svg className="webmcpSiteTools__icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M9.6 2.4a3.4 3.4 0 0 0-3.1 4.6L2.6 11a1.3 1.3 0 0 0 1.8 1.8l3.9-3.9a3.4 3.4 0 0 0 4.6-3.1l-2 1.1-1.6-.4-.4-1.6z" /></svg>{(tab?.tools.length ?? 0) > 0 && <Badge count={tab?.tools.length ?? 0} size="xs" className="webmcpSiteTools__badge" />}</button>
     {open && <section className="webmcpSiteTools__panel" role="dialog" aria-label="Site tools" data-browser-panel="site_tools" data-browser-overlay="site-tools" data-browser-overlay-rect="site-tools"
       onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } }}>
       <header><h2 ref={heading} tabIndex={-1}>SITE TOOLS</h2><button type="button" onClick={close}>Close</button></header>

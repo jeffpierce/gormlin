@@ -222,7 +222,7 @@ export function useBrowserAnswerBridge({ activeId, conversations, loadConversati
       prime, onSendToPrime: sendToPrime, onRetryPrime: retryPrime, onOpenPrime: openPrime };
   }, [activeAnswerId, onBackToPage, onCloseAnswer, onRetry, onSelectAnswer, openPrime, palaceFor, primeFor, recordErrors, requests, retryPrime, saveSelected, sendToPrime, tabs]);
   const askTargets = conversations.filter((item) => item.hydrated).map((item) => ({
-    conversationId: item.conversationId, agentId: item.standingAgentId, label: item.title || item.standingAgentId,
+    conversationId: item.conversationId, agentId: item.standingAgentId, label: item.agentName || item.title || item.standingAgentId,
   }));
   return { onAsk, answer, askTargets, askTargetId: activeId };
 }

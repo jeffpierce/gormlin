@@ -10,5 +10,5 @@
 .browser-js-dialog button:hover:not(:disabled) { background: var(--color-shell-menu-selected); }
 .browser-js-dialog button:disabled { color: var(--color-shell-grip); cursor: not-allowed; }
 .browser-js-dialog button:focus-visible, .browser-js-dialog__input:focus-visible { outline: 2px solid var(--color-shell-grip); outline-offset: 1px; }
-.browser-chrome__dialog-badge { display: inline-block; margin-inline-end: 6px; min-width: 14px; padding: 0 4px; border-radius: 7px; background: oklch(.62 .18 275); color: white; font-size: .625rem; font-weight: 700; line-height: 14px; text-align: center; }
+.browser-chrome__dialog-badge { display: inline-block; margin-inline-end: 6px; min-width: 14px; padding: 0 4px; border-radius: 7px; background: var(--color-badge-count-background); color: var(--color-badge-count-text); font-size: .625rem; font-weight: 700; line-height: 14px; text-align: center; }
 @media (forced-colors: active) { .browser-js-dialog { border-color: CanvasText; } .browser-chrome__dialog-badge { border: 1px solid CanvasText; } }

@@ -9,6 +9,8 @@ export interface BrowserAskTarget {
 export interface BrowserAnswerConversation {
   readonly conversationId: string;
   readonly standingAgentId: string;
+  /** The agent's display name from the standing-agent roster, when the shell supplies it. */
+  readonly agentName?: string;
   readonly title: string;
   readonly hydrated: boolean;
   readonly operations: readonly ComposerOperation[];

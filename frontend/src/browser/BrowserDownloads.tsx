@@ -3,6 +3,7 @@ import type { BrowserControlAction, BrowserControlOptions } from './browserSchem
 import { downloadStatus } from './browserDownloadsState';
 import type { BrowserDownload } from './browserClient';
 import { chordAria, chordText } from './browserChord';
+import { Badge } from '../primitives/badge';
 import './BrowserPanels.css';
 
 export interface BrowserDownloadsProps {
@@ -39,7 +40,7 @@ export function BrowserDownloads({ downloads, open, disabled, onOpenChange, onAc
     <span className="gormlin-visually-hidden" role="status" aria-live="polite">{announcement}</span>
     <button type="button" data-browser-panel="downloads-toggle" className="browser-chrome__icon-button target-size" aria-label={running > 0 ? `Downloads, ${running} running` : 'Downloads'}
       aria-expanded={open} aria-keyshortcuts={chordAria('J')} title={`Downloads (${chordText('J')})`} onClick={() => onOpenChange(!open)}>
-      <DownloadIcon />{running > 0 && <span className="browser-downloads__badge" aria-hidden="true">{running}</span>}
+      <DownloadIcon />{running > 0 && <Badge count={running} size="xs" className="browser-downloads__badge" />}
     </button>
     {open && <section ref={panelRef} className="browser-downloads__panel" aria-label="Downloads" data-browser-panel="downloads" data-browser-overlay="downloads" data-browser-overlay-rect="downloads"
       onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onOpenChange(false); } }}>
@@ -59,7 +60,6 @@ export function BrowserDownloads({ downloads, open, disabled, onOpenChange, onAc
           </span>
         </li>)}
       </ul>}
-      <p className="browser-downloads__note">Lists all unfinished downloads and the most recent 100 finished downloads since Gormlin launched. Chromium keeps its own download records, which Gormlin cannot read, so earlier downloads are not shown.</p>
     </section>}
   </span>;
 }

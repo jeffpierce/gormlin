@@ -48,10 +48,15 @@ function ExtensionRow({ item, busy, anyBusy, confirming, onConfirm, api }: {
   </li>;
 }
 
-/** Toolbar button and the panel listing the browser profile's extensions. */
-export function BrowserExtensions({ disabled = false }: { readonly disabled?: boolean }): ReactElement {
+export interface BrowserExtensionsProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly disabled?: boolean;
+}
+
+/** Toolbar button and the panel listing the browser profile's extensions. The browser's panel state owns open. */
+export function BrowserExtensions({ open, onOpenChange, disabled = false }: BrowserExtensionsProps): ReactElement {
   const api = useBrowserExtensions();
-  const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
   const panelRef = useRef<HTMLElement>(null);
   const anyBusy = api.busy !== null;
@@ -59,12 +64,12 @@ export function BrowserExtensions({ disabled = false }: { readonly disabled?: bo
   useEffect(() => { if (open) panelRef.current?.querySelector<HTMLElement>('button')?.focus(); }, [open]);
   // The list is read when the panel opens, never on toolbar mount; a failed list is retried on the next open.
   useEffect(() => { if (open && extensions === null) refresh(); }, [open, extensions, refresh]);
-  const close = (): void => { setOpen(false); setConfirming(null); };
+  const close = (): void => { onOpenChange(false); setConfirming(null); };
   return <span className="browser-extensions">
-    <button type="button" className="browser-chrome__icon-button target-size" aria-label="Extensions" aria-expanded={open} title="Extensions" disabled={disabled} onClick={() => (open ? close() : setOpen(true))}>
+    <button type="button" data-browser-panel="extensions-toggle" className="browser-chrome__icon-button target-size" aria-label="Extensions" aria-expanded={open} title="Extensions" disabled={disabled} onClick={() => (open ? close() : onOpenChange(true))}>
       <PuzzleIcon />
     </button>
-    {open && <section ref={panelRef} className="browser-extensions__panel" aria-label="Extensions" data-browser-overlay="extensions" data-browser-overlay-rect="extensions"
+    {open && <section ref={panelRef} className="browser-extensions__panel" aria-label="Extensions" data-browser-panel="extensions" data-browser-overlay="extensions" data-browser-overlay-rect="extensions"
       onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } }}>
       <header><strong>EXTENSIONS</strong>
         <button type="button" className="target-size" disabled={anyBusy} onClick={api.addFromFolder}>{api.busy === 'install' ? 'Adding…' : 'Add from folder...'}</button>

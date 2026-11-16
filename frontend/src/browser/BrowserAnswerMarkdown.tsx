@@ -34,7 +34,7 @@ function sourceNumber(value: string, sources: readonly BrowserAnswerSource[]): n
 }
 
 function citation(number: number | null): ReactNode {
-  return number === null ? null : <sup className="browser-answer-page__citation" aria-label={`Source ${number}; content not verified by Gormlin`} title="Reference retained from the answer; source content was not verified by Gormlin">{number}</sup>;
+  return number === null ? null : <sup className="browser-answer-page__citation" aria-label={`Source ${number}`} title="This source was not checked.">{number}</sup>;
 }
 
 interface MarkdownRenderContext { readonly sources: readonly BrowserAnswerSource[]; readonly onOpenLink?: (url: string) => void; }

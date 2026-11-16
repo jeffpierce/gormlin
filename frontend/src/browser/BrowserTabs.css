@@ -2,34 +2,34 @@
  * Compact paints 34px inside a 44px target. Its final 4px lie in the toolbar's
  * 11px top padding. The scroll viewport reserves 6px around the targets for
  * the dual focus ring without changing the strip layout height. */
-.browser-chrome__tabs { box-sizing: border-box; display: flex; align-items: flex-start; min-height: 44px; height: 44px; gap: 2px; padding: 0 10px; overflow: visible; border-bottom: 1px solid oklch(.26 .01 260); background: oklch(.112 .008 260); }
+.browser-chrome__tabs { box-sizing: border-box; display: flex; align-items: flex-start; min-height: 44px; height: 44px; gap: 2px; padding: 0 10px; overflow: visible; border-bottom: 1px solid oklch(.26 .01 260); background: var(--color-surface-sunken); }
 .browser-chrome__tab-primitive { min-width: 0; flex: 1 1 auto; flex-direction: row; background: transparent; }
 .browser-chrome__tab-primitive .tabs__bar { min-width: 0; height: 44px; flex: 1 1 auto; align-items: flex-start; padding: 0; overflow: visible; border: 0; background: transparent; }
 .browser-chrome__tab-primitive .tabs__tablist { height: 44px; align-items: flex-start; overflow: visible; }
 .browser-chrome__tab-primitive .tabs__viewport { box-sizing: border-box; height: 56px; margin: -6px; padding: 6px; gap: 2px; align-items: flex-start; align-self: flex-start; overflow-x: auto; overflow-y: hidden; }
-.browser-chrome__tab-primitive .tabs__item { position: relative; display: inline-flex; height: 44px; min-width: 0; align-items: stretch; border: 0; color: oklch(.88 .01 260); }
+.browser-chrome__tab-primitive .tabs__item { position: relative; display: inline-flex; height: 44px; min-width: 0; align-items: stretch; border: 0; color: var(--color-text-emphasis); }
 .browser-chrome__tab-primitive .tabs__item:focus-within { z-index: 4; }
 .browser-chrome__tab-primitive .tabs__tab { min-width: 0; min-height: 44px; height: 44px; gap: 8px; padding: 0 8px; border-radius: 7px 7px 0 0; background: transparent; color: inherit; font-size: .78125rem; font-weight: 500; }
 .browser-chrome__tab-primitive .tabs__tab[aria-selected='true'] { min-width: 0; color: oklch(.98 .01 260); font-weight: 600; }
 .browser-chrome__tab-primitive .tabs__item--closeable .tabs__tab { padding-inline-end: 30px; }
-.browser-chrome__tab-primitive .tabs__tab::before { display: block; inset: 0; border-radius: 7px 7px 0 0; background: oklch(.158 .008 260); pointer-events: none; }
-.browser-chrome__tab-primitive .tabs__tab[aria-selected='true']::before { background: oklch(.20 .04 272); }
-.browser-chrome__tab-primitive .tabs__tab::after { display: block; inset: 0 0 auto; height: 2px; background: transparent; pointer-events: none; }
-.browser-chrome__tab-primitive .tabs__tab[aria-selected='true']::after { background: oklch(.60 .20 275); }
+.browser-chrome__tab-primitive .tabs__tab::before { display: block; inset: 6px 0 4px; border-radius: 7px 7px 0 0; background: oklch(.158 .008 260); pointer-events: none; }
+.browser-chrome__tab-primitive .tabs__tab[aria-selected='true']::before { background: var(--color-surface-selected); }
+.browser-chrome__tab-primitive .tabs__tab::after { display: block; inset: 6px 0 auto; height: 2px; background: transparent; pointer-events: none; }
+.browser-chrome__tab-primitive .tabs__tab[aria-selected='true']::after { background: var(--color-border-selected); }
 .browser-chrome__tab-primitive .tabs__tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.browser-chrome__tab-primitive .tabs__tab-icon { color: oklch(.84 .01 260); }
-.browser-chrome__tab-primitive .tabs__tab-close { display: flex; width: 24px; height: 24px; align-items: center; justify-content: center; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: oklch(.78 .01 260); cursor: pointer; }
+.browser-chrome__tab-primitive .tabs__tab-icon { color: var(--color-text-emphasis); }
+.browser-chrome__pin-mark { display: inline-flex; width: 11px; height: 11px; margin-inline-end: 3px; color: var(--color-link-hover); }
+.browser-chrome__pin-mark svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.4; }
+.browser-chrome__tab-primitive .tabs__tab-close { display: flex; width: 24px; height: 24px; align-items: center; justify-content: center; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--color-text-secondary); cursor: pointer; }
 .browser-chrome__tab-primitive .tabs__item:has([aria-selected='true']) .tabs__tab-close { color: oklch(.86 .03 272); }
 .browser-chrome__tab-primitive .tabs__item--pinned .tabs__tab-close { display: none; }
 .browser-chrome__tab-primitive .tabs__item--pinned:is(:hover, :focus-within) .tabs__tab-close { display: flex; }
 .browser-chrome__tab-primitive .tabs__tab-close:hover { background: oklch(.22 .04 272); }
 .browser-chrome__tab-primitive .tabs__panels { display: none; }
-.browser-chrome__tab-primitive .tabs__overflow-button { height: 44px; padding: 0 9px; border-radius: 7px 7px 0 0; background: oklch(.158 .008 260); color: oklch(.88 .01 260); font-size: .75rem; }
+.browser-chrome__tab-primitive .tabs__overflow-button { height: 44px; padding: 0 9px; border-radius: 7px 7px 0 0; background: oklch(.158 .008 260); color: var(--color-text-emphasis); font-size: .75rem; }
 [data-density='compact'] .browser-chrome__tabs { min-height: 40px; height: 40px; }
 [data-density='compact'] .browser-chrome__tab-primitive .tabs__bar { height: 40px; }
 [data-density='compact'] .browser-chrome__tab-primitive .tabs__tab { padding-top: 2px; }
-[data-density='compact'] .browser-chrome__tab-primitive .tabs__tab::before { inset: 6px 0 4px; }
-[data-density='compact'] .browser-chrome__tab-primitive .tabs__tab::after { top: 6px; }
 [data-density='compact'] .browser-chrome__tab-primitive .tabs__tab-close { top: 23px; }
 [data-density='compact'] .browser-chrome__tab-primitive .tabs__overflow-wrap { align-self: flex-start; }
 [data-density='compact'] .browser-chrome__tab-primitive .tabs__overflow-button { background: linear-gradient(transparent 6px, oklch(.158 .008 260) 6px, oklch(.158 .008 260) 40px, transparent 40px); }

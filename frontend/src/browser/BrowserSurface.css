@@ -55,14 +55,6 @@
   font-size: var(--font-size-12-5);
 }
 
-.browser-surface__owner-dot {
-  flex: 0 0 7px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: oklch(.66 .14 195);
-  box-shadow: 0 0 7px oklch(.66 .14 195);
-}
 
 .browser-surface__owner-progress {
   display: flex;
@@ -77,7 +69,7 @@
   white-space: normal;
 }
 
-.browser-surface__owner--agent .browser-surface__owner-progress { color: var(--owner-agent-sub); }
+.browser-surface__owner--agent .browser-surface__owner-progress { color: var(--color-text-secondary); }
 
 .browser-surface__owner-actions {
   display: flex;
@@ -114,16 +106,16 @@
 }
 
 .browser-surface__owner-button--primary {
-  border-color: oklch(.86 .11 195);
-  background: oklch(.86 .11 195);
-  color: oklch(.16 .02 200);
+  border-color: var(--color-action-primary-background);
+  background: var(--color-action-primary-background);
+  color: var(--color-action-primary-text);
   font-weight: var(--font-weight-bold);
 }
 
 .browser-surface__owner--agent .browser-surface__owner-button:not(.browser-surface__owner-button--primary) {
-  border-color: oklch(.44 .08 200);
+  border-color: var(--color-border-default);
   background: transparent;
-  color: oklch(.90 .08 195);
+  color: var(--color-text-primary);
 }
 
 .browser-surface__owner-button:disabled {
@@ -153,29 +145,21 @@
 /* "Prime is browsing" strip: local tokens with literal values, applied only
    to the agent-owned banner (the only owner state the design specifies). */
 .browser-surface__owner--agent {
-  --owner-agent-bg: oklch(.20 .03 200);
-  --owner-agent-border: oklch(.30 .05 200);
-  --owner-agent-text: oklch(.90 .10 195);
-  --owner-agent-sub: oklch(.86 .06 195);
-  --owner-agent-primary-bg: oklch(.86 .11 195);
-  --owner-agent-primary-text: oklch(.16 .02 200);
-  --owner-agent-secondary-border: oklch(.44 .08 200);
-  --owner-agent-secondary-text: oklch(.90 .08 195);
-  background: var(--owner-agent-bg);
-  border-bottom-color: var(--owner-agent-border);
+  background: var(--color-cluster-running-background);
+  border-bottom-color: var(--color-border-default);
 }
 
 .browser-surface__owner--agent .browser-surface__owner-copy strong {
-  color: var(--owner-agent-text);
+  color: var(--color-cluster-running-text);
   font-size: var(--font-size-12-5);
   font-weight: var(--font-weight-semibold);
 }
 
 .browser-surface__owner--agent .browser-surface__owner-button--primary {
   border: 0;
-  border-color: var(--owner-agent-primary-bg);
-  background: var(--owner-agent-primary-bg);
-  color: var(--owner-agent-primary-text);
+  border-color: var(--color-action-primary-background);
+  background: var(--color-action-primary-background);
+  color: var(--color-action-primary-text);
 }
 
 [data-density='compact'] .browser-surface__owner {
