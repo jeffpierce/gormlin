@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	whiffEmbeddingCacheEntries = whiffMaxBlocks
+	whiffEmbeddingCacheEntries = maxEmbeddingBatchInputs
 	whiffEmbeddingCacheBytes   = 16 << 20
 )
 

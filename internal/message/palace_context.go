@@ -55,8 +55,13 @@ func (a *Authority) addAutomaticPalaceContext(ctx context.Context, job *dispatch
 		cmd: job.cmd, definition: job.agentDefinition, fresh: len(req.History.Entries) == 0, personalFailure: job.personalPalaceFailure,
 		whiffIncomplete: func() {
 			const code = "palace_whiff_incomplete"
-			notice := a.recordContextNotice(ctx, job, code, "Automatic Palace context was incomplete for this turn. The reply can continue with the context available.", "palace-whiff:"+string(job.op.operationID))
-			log.Warn("message: automatic Palace notice outcome", "decision_point", "palace_context", "notice_recorded", notice.recorded,
+			notice := a.recordContextNotice(ctx, job, code, "Some saved memories could not be checked for this message.", "palace-whiff:"+string(job.op.operationID))
+			// The context loss itself is the Palace's one WARN; a recorded notice is its receipt.
+			level := slog.LevelWarn
+			if notice.recorded {
+				level = slog.LevelInfo
+			}
+			log.Log(ctx, level, "message: automatic Palace notice outcome", "decision_point", "palace_context", "notice_recorded", notice.recorded,
 				"notice_store", notice.store, "cause_type", notice.cause, "effect", "chat continues with available context")
 		}}, false)
 	if text != "" {

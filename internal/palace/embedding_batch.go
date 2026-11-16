@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 )
 
+// maxEmbeddingBatchInputs is the most one automatic whiff sends in its one
+// request: every block of the prompt and every exact anchor lifted out of it.
 const (
-	maxEmbeddingBatchInputs     = whiffMaxBlocks
+	maxEmbeddingBatchInputs     = whiffMaxBlocks + whiffMaxAnchors
 	embeddingBatchResponseLimit = 64 << 20
 )
 

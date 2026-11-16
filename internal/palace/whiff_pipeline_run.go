@@ -6,8 +6,9 @@
 // admit, authorityStages, claimsFor), and whiff_pipeline.go carries the order
 // itself. Same header, same seam adaptation and same divergences: see
 // whiff_pipeline.go. What is added here and stated nowhere else is the View
-// lifetime: one View per database, acquired at most once per run and released by
-// release() when Run returns, so nothing is held past its Generation.
+// lifetime: one ViewSet over the run's databases, acquired once per run and
+// released by release() when Run returns, so nothing is held past its
+// Generation and every segment of the prompt reads the same Generation.
 package palace
 
 import (
@@ -25,34 +26,52 @@ type whiffCandidateKey struct {
 	memoryID int64
 }
 
+// whiffPinnedRecall is recall over Views the run already holds, with every
+// segment's query embedded in one batch (recall_pinned.go,
+// recall_query_batch.go). The in-package RecallService provides it; a recall
+// service that does not is called per segment through the seam.
+type whiffPinnedRecall interface {
+	embedWhiffQueries(ctx context.Context, texts []string) (map[string][]float32, seam.PalaceEmbeddingProfile)
+	recallOnViews(ctx context.Context, views ViewSet, databases []string, opts seam.RecallOptions,
+		vector []float32, profile seam.PalaceEmbeddingProfile) (seam.PalaceRecallPage, error)
+}
+
 // whiffRun is one Run's private state. It is built on Run's stack and never
 // escapes, so nothing in it needs a lock of its own; the only object it shares
 // with anyone is the caller-owned habituation stage, which is internally
 // synchronized, and the Views it borrows, which are immutable once published.
 type whiffRun struct {
+	// ctx carries the run's budget; parent is the caller's own context, so a
+	// budget that ended is told apart from a caller that cancelled.
 	ctx         context.Context
+	parent      context.Context
 	source      ProjectionSource
 	log         *slog.Logger
 	redundancy  *ContextRedundancyStage
 	habituation *WhiffHabituationStage
 	promptShape string
 	observation *WhiffObservation
+	report      *whiffReport
 
 	// degraded is installed only when segmentation reported a dead or failed
 	// embedder. Non-nil means broad retrieval is not trusted at all and only
 	// exact anchors may be admitted.
 	degraded *WhiffDegradedStage
 
-	// views, claims and bodies resolve the database-local authority view and the
-	// candidate text. A View is acquired at most ONCE per database per run and
-	// released by release(), so the whole run resolves supersession, duplicates
-	// and candidate bodies against exactly one Generation per database — the same
-	// guarantee recall gets by taking one claims snapshot for its two stages.
-	// A database whose View could not be acquired is cached as absent so one
-	// refusal is not retried once per segment.
-	views         map[string]View
+	// set is the run's one ViewSet over its databases. Claims and candidate
+	// bodies are resolved against it, and with pinned recall every segment is
+	// ranked against it too, so the whole run reads one Generation per database.
+	// viewsFailed records that the Store could not hand the set out at all.
+	set           ViewSet
+	viewsFailed   bool
 	claims        map[string][]ClassedSemanticEdge
 	claimFailures map[string]bool
+
+	// pinned, vectors and profile are set when recall ranks over set: the
+	// query vectors are embedded once for the run, keyed by query text.
+	pinned  whiffPinnedRecall
+	vectors map[string][]float32
+	profile seam.PalaceEmbeddingProfile
 
 	// candidate holds the candidate-major decisions in evaluation order. They
 	// are appended after the prompt-scoped ones so the receipt reads in the
@@ -63,13 +82,14 @@ type whiffRun struct {
 func (p *WhiffPipeline) newRun(ctx context.Context, observation *WhiffObservation, modelContext, prompt string) *whiffRun {
 	run := &whiffRun{
 		ctx:           ctx,
+		parent:        ctx,
 		source:        p.source,
 		log:           p.log,
 		redundancy:    NewWhiffRedundancyStage(modelContext, p.contextEmbedders()...),
 		habituation:   p.Habituation,
 		promptShape:   whiffPromptShape(prompt),
 		observation:   observation,
-		views:         make(map[string]View, len(p.databases)),
+		report:        &whiffReport{},
 		claims:        make(map[string][]ClassedSemanticEdge, len(p.databases)),
 		claimFailures: make(map[string]bool, len(p.databases)),
 	}
@@ -88,12 +108,10 @@ func (p *WhiffPipeline) newRun(ctx context.Context, observation *WhiffObservatio
 // release ends every borrow this run took. Run defers it, so a View is never
 // held past the call that acquired it, whatever path Run returns by.
 func (r *whiffRun) release() {
-	for _, view := range r.views {
-		if view != nil {
-			view.Release()
-		}
+	if r.set != nil {
+		r.set.Release()
 	}
-	r.views = nil
+	r.set = nil
 }
 
 func (r *whiffRun) record(decision WhiffDecision) {
@@ -141,14 +159,13 @@ func (r *whiffRun) evaluate(candidate *WhiffCandidate, margin *WhiffMarginStage,
 	// THE AMBIGUOUS-MARGIN GATE IS SCORE-SCOPED, AND EXACT ANCHORS BYPASS IT.
 	//
 	// WhiffMarginStage asks whether the score has a unique leader on its arm;
-	// an exact tie is ambiguous. An exact
-	// anchor was never admitted on score — whiff_anchor_rescue.go admits it
-	// without consulting one, whiff_degraded.go records Applied=0 for it, and
-	// whiff_token_pack.go admits it in a branch that never reads Score. Feeding
-	// it to a gate whose first act is `c.Score < threshold` would suppress every
-	// rare identifier the anchor path exists to surface. Anchors are therefore
-	// skipped here, exactly as they are skipped by every other score-reading
-	// gate in this family.
+	// an exact tie is ambiguous. An exact anchor was never admitted on score —
+	// whiff_anchor_rescue.go admits it without consulting one, whiff_degraded.go
+	// records Applied=0 for it, and whiff_token_pack.go admits it in a branch
+	// that never reads Score. Feeding it to a gate whose first act is
+	// `c.Score < threshold` would suppress every rare identifier the anchor path
+	// exists to surface, so anchors are skipped here, exactly as they are
+	// skipped by every other score-reading gate in this family.
 	//
 	// The cohort the gate was built from is the segment's FULL retrieved set,
 	// not the survivors: a runner-up removed by an earlier gate was still close
@@ -161,13 +178,11 @@ func (r *whiffRun) evaluate(candidate *WhiffCandidate, margin *WhiffMarginStage,
 	}
 
 	// Habituation last, because it RECORDS what it admits. Anything earlier
-	// would record candidates that a later gate then threw away.
-	//
-	// KNOWN AND ACCEPTED IMPRECISION: a candidate suppressed only by the pack
-	// quota has already been recorded here as shown, so an identical next prompt
-	// habituates it. That follows from the landed stage's own
-	// admission-is-shown semantics (whiff_habituation.go), and it errs toward
-	// silence, which is the direction this engine is required to err in.
+	// would record candidates that a later gate then threw away. A candidate
+	// suppressed only by the pack quota has already been recorded here as shown,
+	// so an identical next prompt habituates it; that follows from the landed
+	// stage's admission-is-shown semantics (whiff_habituation.go) and errs
+	// toward silence, the direction this engine is required to err in.
 	return r.admit(r.habituation.EvaluateWithContext(r.promptShape, "", candidate))
 }
 
@@ -195,68 +210,50 @@ func (r *whiffRun) authorityStages(cohort []WhiffCandidate) map[string]*Authorit
 
 // claimsFor snapshots one database's authored authority claims, at most once per
 // run. Caching is not an optimization: it is what stops two segments of one
-// prompt resolving the same supersession against two different graphs. The
-// the earlier implementation read engine.authorityClaims() under the engine's lock; this reads the
-// already-acquired View's edges through the one claim lift the crosslink owner
-// declares, and a refused View yields no claims rather than a
-// fabricated empty graph presented as authority.
+// prompt resolving the same supersession against two different graphs. A View
+// the run does not hold, or an edge read that fails, yields no claims rather
+// than a fabricated empty graph presented as authority; the candidates that
+// needed them are counted under claims_unavailable in the run's report.
 func (r *whiffRun) claimsFor(database string) []ClassedSemanticEdge {
 	if claims, cached := r.claims[database]; cached {
 		return claims
 	}
 	var claims []ClassedSemanticEdge
 	view := r.viewFor(database)
-	if view != nil {
-		authority, _, skipped, err := GraphAndAuthorityClaims(r.ctx, database, view)
-		if err != nil {
-			r.claimFailures[database] = true
-			r.log.Warn("whiff_claims", "module", string(seam.ModulePalaceToolFace), "db", database,
-				"outcome", "failed", "cause_type", "claims_snapshot", "cause", whiffRetrievalCause(err))
-		} else {
-			claims = authority
-		}
+	if view == nil {
+		r.claimFailures[database] = true
+	} else if authority, _, skipped, err := GraphAndAuthorityClaims(r.ctx, database, view); err != nil {
+		r.claimFailures[database] = true
+		r.log.Debug("whiff_claims", "module", string(seam.ModulePalaceToolFace), "db", database,
+			"outcome", "failed", "cause", whiffRetrievalCause(err))
+	} else {
+		claims = authority
 		if skipped > 0 {
 			r.log.Debug("whiff_claims", "module", string(seam.ModulePalaceToolFace), "db", database,
 				"claims", len(claims), "skipped", skipped)
 		}
 	}
-	if view == nil {
-		r.claimFailures[database] = true
-	}
 	r.claims[database] = claims
 	return claims
 }
 
-// viewFor acquires one database's View at most once per run. A nil return is the
-// honest answer for an unavailable database: the claims snapshot is then empty
-// and the candidate body unread, and both are reported rather than inferred.
+// viewFor is one database's member of the run's ViewSet, or nil when the run
+// holds none for it.
 func (r *whiffRun) viewFor(database string) View {
-	if view, cached := r.views[database]; cached {
-		return view
+	if r.set == nil || database == "" {
+		return nil
 	}
-	var view View
-	if r.source != nil && database != "" {
-		acquired, err := r.source.AcquireView(r.ctx, database)
-		if err != nil {
-			r.log.Warn("whiff_view", "module", string(seam.ModulePalaceToolFace), "db", database,
-				"outcome", "unavailable", "cause", whiffRetrievalCause(err))
-		} else if acquired != nil {
-			view = acquired
-			r.log.Debug("whiff_view", "module", string(seam.ModulePalaceToolFace), "db", database,
-				"gen_seq", acquired.Generation().Sequence, "gen_digest", whiffDigestPrefix(acquired.Generation().Digest))
-		} else {
-			r.log.Warn("whiff_view", "module", string(seam.ModulePalaceToolFace), "db", database,
-				"outcome", "unavailable", "cause", "empty_view")
-		}
+	view, ok := r.set.View(database)
+	if !ok {
+		return nil
 	}
-	r.views[database] = view
 	return view
 }
 
 // bodyFor reads one candidate's content out of the same View its claims came
-// from. The recall wire carries a bounded summary and never content, so this is
-// where WhiffCandidate.Body comes from; an absent memory yields an empty body,
-// which the redundancy gate already handles by falling back to the subject.
+// from. The recall wire carries a bounded summary and never content; an absent
+// memory yields an empty body, which the redundancy gate already handles by
+// falling back to the subject.
 func (r *whiffRun) bodyFor(database string, id int64) string {
 	view := r.viewFor(database)
 	if view == nil {
@@ -267,15 +264,4 @@ func (r *whiffRun) bodyFor(database string, id int64) string {
 		return ""
 	}
 	return memory.Content
-}
-
-// whiffDigestPrefix is the short Generation digest the diagnostics lines carry.
-// A prefix, never the whole digest, matching the recall module's own gen_digest
-// field.
-func whiffDigestPrefix(digest string) string {
-	const prefix = 12
-	if len(digest) <= prefix {
-		return digest
-	}
-	return digest[:prefix]
 }

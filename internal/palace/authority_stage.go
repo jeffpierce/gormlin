@@ -143,6 +143,7 @@ func (p *AuthorityProjection) ApplyRecallAuthority(ctx context.Context, in Recal
 
 	out.Results = kept
 	out.Bundles = make(map[int64][]byte, len(kept))
+	unencoded := 0
 	for index := range kept {
 		node := nodes[index]
 		authority := ResultAuthority{Intent: intent}
@@ -187,12 +188,18 @@ func (p *AuthorityProjection) ApplyRecallAuthority(ctx context.Context, in Recal
 		if err != nil {
 			// A bundle that cannot be encoded is dropped for this one result
 			// rather than failing the whole page: the result set, its order and
-			// every score are already correct without it.
-			p.log.Warn("palace authority bundle not encoded", "module", "palace", "effect", "that result is returned without its authority bundle", "op", "authority_stage",
+			// every score are already correct without it. Each is a DEBUG line;
+			// the page's one WARN below counts them.
+			p.log.Debug("palace authority bundle not encoded", "module", "palace", "op", "authority_stage",
 				"db", in.Database, "id", kept[index].ID, "cause", "bundle_encode_failed")
+			unencoded++
 			continue
 		}
 		out.Bundles[kept[index].ID] = encoded
+	}
+	if unencoded > 0 {
+		p.log.Warn("palace authority bundle not encoded", "module", "palace", "effect", "those results are returned without their authority bundle",
+			"op", "authority_stage", "db", in.Database, "results", unencoded, "cause", "bundle_encode_failed")
 	}
 
 	p.log.Debug("palace authority stage applied", "module", "palace", "op", "authority_stage",

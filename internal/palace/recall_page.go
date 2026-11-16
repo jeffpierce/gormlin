@@ -117,7 +117,7 @@ func (s *RecallService) expandedItems(local recallLocal, reasons map[int64]strin
 		return nil
 	}
 	items := make([]seam.PalaceRecallItem, 0, len(local.expanded))
-	rank := 0
+	rank, dropped := 0, 0
 	for _, candidate := range local.accepted {
 		if candidate.Rank > rank {
 			rank = candidate.Rank
@@ -139,11 +139,18 @@ func (s *RecallService) expandedItems(local recallLocal, reasons map[int64]strin
 		if raw, err := json.Marshal(detail); err == nil {
 			item.GraphExpansion = json.RawMessage(raw)
 		} else {
-			s.log.Warn("palace recall graph receipt encoding failed", "module", string(seam.ModulePalaceRecall),
+			// One DEBUG line per neighbour; the page's one WARN below counts them.
+			s.log.Debug("palace recall graph receipt encoding failed", "module", string(seam.ModulePalaceRecall),
 				"database", local.database, "memory_id", expanded.ID, "cause", "invalid_path_receipt")
+			dropped++
 			continue
 		}
 		items = append(items, item)
+	}
+	if dropped > 0 {
+		s.log.Warn("palace recall graph receipt encoding failed", "module", string(seam.ModulePalaceRecall),
+			"database", local.database, "neighbours", dropped, "cause", "invalid_path_receipt",
+			"effect", "those graph neighbours are left off the page")
 	}
 	return items
 }

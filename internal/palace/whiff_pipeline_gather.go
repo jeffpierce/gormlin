@@ -1,44 +1,66 @@
 // ported from the earlier implementation
 // ported 2026-09-21
 // Named split of whiff_pipeline.go at a function boundary for the
-// 300-line file limit: this file carries step 4's retrieval (gather), the segmenter
-// resolution, the redundancy gate's optional embedder and the habituation key's
-// prompt shape. whiff_pipeline.go carries the order. Same header, same seam
-// adaptation and same divergences: see whiff_pipeline.go, in particular that the
-// segment vector cannot be handed to the recall seam service (a surviving
-// segment pays its own query embed) and that seam.RecallOptions exposes no
-// record filters and no ReadOnly.
+// 300-line file limit: this file carries step 4's retrieval (prepare, gather),
+// the segmenter resolution, the redundancy gate's optional embedder and the
+// habituation key's prompt shape. whiff_pipeline.go carries the order. Same
+// header, same seam adaptation and same divergences: see whiff_pipeline.go, in
+// particular that seam.RecallOptions exposes no record filters and no ReadOnly.
 package palace
 
 import (
+	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// prepare readies one run's retrieval. It takes the run's one ViewSet and,
+// while the Store hands it out, settles every segment's query vector
+// (whiff_query_vectors.go) when the recall service can rank over Views it is
+// handed. A recall service that cannot is called through the seam per segment,
+// as before, and acquires its own View each time; the run's set then serves
+// only claims and bodies.
+func (p *WhiffPipeline) prepare(run *whiffRun, queries []WhiffSegment, anchors *whiffAnchorBatch) {
+	pending := run.startAcquire(p.databases)
+	pinned, canPin := p.recall.(whiffPinnedRecall)
+	if canPin && pending != nil {
+		run.vectors, run.profile = whiffQueryVectors(run.ctx, pinned, queries, anchors)
+		run.report.queryVectors = len(run.vectors)
+	}
+	run.finishAcquire(pending)
+	run.report.views = "per_call"
+	if canPin && run.set != nil {
+		run.pinned, run.report.views = pinned, "held"
+	}
+	if run.set != nil {
+		for _, gen := range run.set.Generations() {
+			run.report.generations = append(run.report.generations,
+				fmt.Sprintf("%s:%d/%s", gen.Database, gen.Sequence, projectionDigestPrefix(gen.Digest)))
+		}
+	}
+}
+
 // gather runs one segment's retrieval across every named database and returns
-// the candidates in the page's own rank order.
+// the candidates in the page's own rank order, and whether the retrieval ran
+// to completion.
 //
-// The earlier code handed RecallMany the vector segmentation had already paid for. The
-// seam service owns its own embedding capture at stage 0 and takes query text
-// only, so the vector is not passed; see whiff_pipeline.go's divergences. What
-// is unchanged is which arms run, which floors apply and what a Score means: the
-// score on every candidate below is the fused score recall defines
-// for that one call.
-//
-// A single named database is a single-database call (scope
-// database_local_single_call); two or more is the explicitly named ViewSet call.
-// The earlier code always took the multi path because its only entry point was
-// RecallMany; naming the scope correctly is the adaptation, not a behaviour
-// change — the fusion, the gate and the order are the same stages either way.
-func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) []WhiffCandidate {
+// The score on every candidate below is the fused score recall defines for
+// that one call, and which arms run and which floors apply are recall's: a
+// single named database is a single-database call (scope
+// database_local_single_call); two or more is the explicitly named merge.
+func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) ([]WhiffCandidate, bool) {
 	if p.recall == nil || len(p.databases) == 0 {
 		run.failRetrieval("recall_unavailable", "", segment.Index)
-		return nil
+		return nil, false
+	}
+	if run.viewsFailed {
+		return nil, false
 	}
 	opts := p.Recall
-	opts.Query = segment.Text
+	opts.Query = whiffRecallQuery(segment.Text)
 	opts.Limit = whiffSegmentRecallLimit
 	// An involuntary channel must not pay for a graph walk the whiff is only
 	// inviting the model to take itself.
@@ -47,11 +69,15 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) []WhiffCandi
 
 	page, err := p.recallPage(run, opts)
 	if err != nil {
+		if run.ctx.Err() != nil {
+			// The budget ended or the caller cancelled; the run reports that.
+			return nil, false
+		}
 		// Fail closed and explicable: retrieval refused, so this segment
 		// contributes nothing and the run is degraded. The reserved reason
 		// vocabulary is not extended for it (whiff_pipeline.go's divergence).
 		run.failRetrieval(whiffRetrievalCause(err), "", segment.Index)
-		return nil
+		return nil, false
 	}
 	if page.Degradation != nil {
 		run.failRetrieval("recall_degraded", "", segment.Index)
@@ -66,13 +92,8 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) []WhiffCandi
 			run.failRetrieval("database_out_of_scope", "", segment.Index)
 			continue
 		}
-		view, ok := run.qualifyRecallItem(page.Generations, item.Database, item.Memory.ID, segment.Index)
+		memory, ok := run.qualifyRecallItem(item, segment.Index)
 		if !ok {
-			continue
-		}
-		memory, ok := view.Memory(item.Memory.ID)
-		if !ok {
-			run.failRetrieval("memory_missing", item.Database, segment.Index)
 			continue
 		}
 		_ = run.claimsFor(item.Database)
@@ -105,8 +126,8 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) []WhiffCandi
 	p.log.Debug("whiff_retrieval", "module", string(seam.ModulePalaceToolFace),
 		"segment", segment.Index, "kind", string(segment.Kind), "databases", len(p.databases),
 		"candidates", len(candidates), "search_method", page.SearchMethod,
-		"gate_reason", page.GateReasonCode)
-	return candidates
+		"gate_reason", page.GateReasonCode, "views", run.report.views)
+	return candidates, true
 }
 
 // The score every score-reading whiff stage weighs comes from the page's own
@@ -119,15 +140,37 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) []WhiffCandi
 // whiff_arm_evidence.go's whiffArmEvidence; that file also
 // carries the scale note this one used to hold open.
 //
-// recallPage makes the one retrieval call for a segment, naming its scope from
-// how many databases the pipeline was built over.
+// recallPage makes the one retrieval call for a segment: over the run's own
+// Views with the run's batch vector when recall can take them, otherwise
+// through the seam, naming its scope from how many databases the pipeline was
+// built over.
 func (p *WhiffPipeline) recallPage(run *whiffRun, opts seam.RecallOptions) (seam.PalaceRecallPage, error) {
+	if run.pinned != nil {
+		return run.pinned.recallOnViews(run.ctx, run.set, p.databases, opts, run.vectors[opts.Query], run.profile)
+	}
 	if len(p.databases) == 1 {
 		return p.recall.RecallSingle(run.ctx, seam.PalaceRecallSingleRequest{
 			Database: p.databases[0], RecallOptions: opts})
 	}
 	return p.recall.RecallMany(run.ctx, seam.PalaceRecallManyRequest{
 		Databases: p.databases, RecallOptions: opts})
+}
+
+// whiffRecallQuery is the text one segment asks recall for. Recall refuses a
+// query longer than seam.PalaceRecallMaxQueryBytes rather than answer a
+// different question than the one asked; the whiff asks on the person's
+// behalf, so it asks what it can: the segment's leading text up to that limit,
+// cut on a rune boundary, the rule the message owner uses to bound the prompt
+// it hands the whiff. A long message still stirs memories from its opening.
+func whiffRecallQuery(text string) string {
+	if len(text) <= seam.PalaceRecallMaxQueryBytes {
+		return text
+	}
+	cut := seam.PalaceRecallMaxQueryBytes
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut]
 }
 
 // segmenter resolves the segmenter for one run. The configured embedder is the

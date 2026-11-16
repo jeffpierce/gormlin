@@ -152,6 +152,8 @@ func similarityTempSweep(ctx context.Context, parent string, log *slog.Logger) e
 			log.Warn("similarity temp cleanup scan close failed", "module", "palace.similarity", "path", parent, "cause", err)
 		}
 	}()
+	failures := &similarityTempSweepFailures{}
+	defer failures.report(log)
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -161,7 +163,7 @@ func similarityTempSweep(ctx context.Context, parent string, log *slog.Logger) e
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			similarityTempSweepEntry(ctx, parent, entry, log)
+			similarityTempSweepEntry(ctx, parent, entry, log, failures)
 		}
 		if readErr != nil {
 			if !errors.Is(readErr, io.EOF) {
@@ -172,13 +174,13 @@ func similarityTempSweep(ctx context.Context, parent string, log *slog.Logger) e
 	}
 }
 
-func similarityTempSweepEntry(ctx context.Context, parent string, entry os.DirEntry, log *slog.Logger) {
+func similarityTempSweepEntry(ctx context.Context, parent string, entry os.DirEntry, log *slog.Logger, failures *similarityTempSweepFailures) {
 	if !strings.HasPrefix(entry.Name(), similaritySessionPrefix) {
 		return
 	}
 	dir := filepath.Join(parent, entry.Name())
 	if err := similarityTempValidSession(parent, dir); err != nil {
-		log.Warn("similarity temp cleanup refused", "module", "palace.similarity", "path", dir, "cause", err)
+		failures.add(log, "similarity temp cleanup refused", dir, err)
 		return
 	}
 	lock, err := similarityTempAcquire(filepath.Join(dir, similaritySessionLockFile), true)
@@ -186,14 +188,42 @@ func similarityTempSweepEntry(ctx context.Context, parent string, entry os.DirEn
 		return
 	}
 	if err != nil {
-		log.Warn("similarity temp cleanup lock failed", "module", "palace.similarity", "path", dir, "cause", err)
+		failures.add(log, "similarity temp cleanup lock failed", dir, err)
 		return
 	}
 	if err = lock.Close(); err == nil && ctx.Err() == nil {
 		err = os.RemoveAll(dir)
 	}
 	if err != nil {
-		log.Warn("similarity temp cleanup failed", "module", "palace.similarity", "path", dir, "cause", err)
+		failures.add(log, "similarity temp cleanup failed", dir, err)
+	}
+}
+
+// similarityTempSweepFailures counts the stale sessions one sweep could not
+// clear, by outcome: each is a DEBUG line, and the sweep writes one WARN per
+// outcome naming how many and the first one.
+type similarityTempSweepFailures struct {
+	order []string
+	count map[string]int
+	first map[string][2]string
+}
+
+func (f *similarityTempSweepFailures) add(log *slog.Logger, msg, path string, err error) {
+	log.Debug(msg, "module", "palace.similarity", "path", path, "cause", err)
+	if f.count == nil {
+		f.count, f.first = map[string]int{}, map[string][2]string{}
+	}
+	if f.count[msg] == 0 {
+		f.order = append(f.order, msg)
+		f.first[msg] = [2]string{path, err.Error()}
+	}
+	f.count[msg]++
+}
+
+func (f *similarityTempSweepFailures) report(log *slog.Logger) {
+	for _, msg := range f.order {
+		first := f.first[msg]
+		log.Warn(msg, "module", "palace.similarity", "sessions", f.count[msg], "path", first[0], "cause", first[1])
 	}
 }
 

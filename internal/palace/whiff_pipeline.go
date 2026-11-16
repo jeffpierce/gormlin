@@ -9,7 +9,10 @@
 // Named splits for the 300-line file limit, each at a function boundary and
 // each carrying this same header: whiff_pipeline_run.go (the per-run state and
 // the ordered candidate gates) and whiff_pipeline_gather.go (step 4's retrieval
-// through the recall seam service, the segmenter and the habituation key).
+// through recall, the segmenter and the habituation key). Gormlin-native
+// companions: whiff_pipeline_budget.go (the run's time budget and its one
+// report), whiff_pipeline_views.go (the run's one ViewSet) and
+// whiff_pipeline_qualification.go (what the run keeps from a recall page).
 //
 // seam adaptation, in one place so no split repeats it:
 //   - []*Engine becomes []string, a list of explicitly named databases, plus
@@ -33,14 +36,16 @@
 //   - whiff admission belongs to the tool face; recall consumes
 //     candidates. This file owns the order, the quota (through
 //     whiff_token_pack.go) and nothing numeric of its own.
-//   - the segment vector segmentation already paid for cannot be handed to
-//     the retrieval call: recall is FreshnessCurrent only and its stage 0 owns
-//     the embedding capture, and seam.RecallOptions carries query TEXT, never a
-//     vector, because no vector leaves the pipeline. So one prompt costs one
-//     batched segmentation embed plus one query embed per surviving segment,
-//     where the earlier code reused the batch. That is a COST divergence, not a
-//     ranking one: the arms, the floors and the order are unchanged. Recorded
-//     here rather than smuggling a vector onto the wire.
+//   - seam.RecallOptions carries query TEXT, never a vector, because no vector
+//     leaves the pipeline. The in-package RecallService ranks every segment
+//     over the run's one ViewSet with a vector the run hands it
+//     (recall_pinned.go), so as in the earlier code one prompt costs one
+//     batched embedding request: a prose segment's vector is the one
+//     segmentation produced (the mean of its blocks' vectors), and the
+//     prompt's anchors ride on the same request, where the earlier code gave
+//     an anchor query no vector at all (whiff_query_vectors.go). A recall
+//     service other than the in-package one is called through the seam per
+//     segment and embeds each query text itself.
 //   - seam.RecallOptions is the sole request shape and exposes none of the
 //     earlier MemoryType/Project/Tag/InstanceID retrieval filters (the same
 //     request recall_options.go already recorded), so WhiffPipeline.Recall
@@ -68,6 +73,7 @@ package palace
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -154,6 +160,10 @@ type WhiffPipeline struct {
 	// whatever the caller put there is overwritten: an involuntary channel is
 	// un-expanded, and that is not negotiable per call.
 	Recall seam.RecallOptions
+
+	// Budget bounds one whole Run. Zero means WhiffBudget
+	// (whiff_pipeline_budget.go).
+	Budget time.Duration
 
 	embedder Embedder
 	log      *slog.Logger

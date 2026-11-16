@@ -64,44 +64,24 @@ func (s *RecallService) runLocalArms(ctx context.Context, op string, view View, 
 	gen := view.Generation()
 	log := s.stageLog(op, local.database, gen)
 
-	authorityClaims, graphClaims, skipped, err := GraphAndAuthorityClaims(ctx, local.database, view)
+	// Stages 1 through 3 do not read the query, so an operation asking several
+	// queries of one Generation builds them once (recall_corpus.go).
+	corpus, reused, err := s.recallCorpusFor(ctx, view, normalized, profile, log)
 	if err != nil {
 		return local, err
 	}
-	local.authorityClaims, local.graphClaims = authorityClaims, graphClaims
-	if skipped > 0 {
-		log.Warn("recall_claims", "skipped", skipped, "cause", "edge_lift_refused")
-	}
-
-	excluded, err := s.excludedIDs(ctx, local.database, local.intent, authorityClaims, log)
-	if err != nil {
-		return local, err
-	}
-
-	pool, ordered, scanned, excludedCount, err := recallPool(ctx, view, normalized.Filter, excluded)
-	if err != nil {
-		return local, err
-	}
-	local.pool, local.scanned, local.excluded = pool, scanned, excludedCount
-	log.Debug("recall_pool", "scanned", scanned, "pool", len(pool), "excluded_authority", excludedCount)
-
-	stats := NewFieldStats()
-	stats.Rebuild(ordered)
-	anchors := NewAnchorIndex()
-	anchors.Rebuild(ordered)
-	log.Debug("recall_artifacts", "pool", len(ordered), "terms", stats.TotalDocuments(), "anchors", len(ordered), "reused", false)
+	local.authorityClaims, local.graphClaims = corpus.authorityClaims, corpus.graphClaims
+	local.pool, local.scanned, local.excluded = corpus.pool, corpus.scanned, corpus.excluded
+	log.Debug("recall_artifacts", "pool", len(corpus.pool), "terms", corpus.stats.TotalDocuments(), "anchors", len(corpus.pool), "reused", reused)
 
 	armLimit := recallArmLimit(normalized.Limit)
-	local.lexical = BM25FCandidates(stats, pool, normalized.Query, armLimit)
+	local.lexical = BM25FCandidates(corpus.stats, local.pool, normalized.Query, armLimit)
 	log.Debug("recall_arm", "arm", RetrievalArmBM25F, "candidates", len(local.lexical), "truncated", len(local.lexical) == armLimit)
-	local.anchor = recallAnchorCandidates(anchors, normalized.Query, pool, armLimit)
+	local.anchor = recallAnchorCandidates(corpus.anchors, normalized.Query, local.pool, armLimit)
 	log.Debug("recall_arm", "arm", RetrievalArmExactAnchor, "candidates", len(local.anchor), "truncated", len(local.anchor) == armLimit)
 
 	cohort := recallCohort(profile)
-	local.coverage, err = s.recallCoverage(ctx, local, cohort, profile, seam.PalaceArchive(normalized.Filter.Archive))
-	if err != nil {
-		return local, err
-	}
+	local.coverage = corpus.coverage
 	local.degradation, err = s.denseArm(ctx, &local, cohort, vector, armLimit, log)
 	if err != nil {
 		return local, err
@@ -131,13 +111,20 @@ func (s *RecallService) denseArm(ctx context.Context, local *recallLocal, cohort
 	if !local.coverage.CohortReady || local.coverage.Embedded == nil {
 		marker := DegradationMarker{Mode: seam.PalaceRecallDegradedUnqualifiedCohort,
 			Arms: []string{RetrievalArmBM25F, RetrievalArmExactAnchor}}
-		log.Warn("recall_degraded", "mode", marker.Mode, "cause", "incomplete_embedding_cohort")
+		// One WARN when a database's cohort turns incomplete; every query after
+		// it (a whiff asks one per prompt segment) repeats at DEBUG.
+		s.cohortIncomplete.Fail(log, slog.LevelWarn, local.database, "", "recall_degraded", "mode", marker.Mode, "cause", "incomplete_embedding_cohort")
 		return &marker, nil
 	}
+	s.cohortIncomplete.Recover(log, local.database, "recall_recovered", "cause", "embedding_cohort_complete")
 	cohortHits := *local.coverage.Embedded
 	report, err := DenseCandidates(ctx, local.view, cohort, local.pool, vector, armLimit)
 	if err != nil {
-		log.Warn("recall_arm", "arm", "dense", "outcome", "failed", "cause", "vector_scan_failed")
+		level := slog.LevelWarn
+		if ctx.Err() != nil {
+			level = slog.LevelDebug // the caller stopped waiting; nothing failed
+		}
+		log.Log(ctx, level, "recall_arm", "arm", "dense", "outcome", "failed", "cause", "vector_scan_failed")
 		return nil, err
 	}
 	local.dense = report

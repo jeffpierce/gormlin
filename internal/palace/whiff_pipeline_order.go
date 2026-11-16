@@ -29,9 +29,12 @@
 //     question is whether the ANSWER is already in context, which is the
 //     question the stage was written to answer.
 //
-//  4. RETRIEVAL (the recall seam service). The cost steps 1-3 exist to avoid
-//     paying. One recall call per surviving segment over the named databases,
-//     so every candidate below has already cleared recall's own
+//  4. RETRIEVAL (recall). The cost steps 1-3 exist to avoid paying. The run
+//     takes one ViewSet and embeds every surviving segment's query in one
+//     batch, then makes one recall call per segment over the named databases
+//     against that one set (whiff_pipeline_gather.go's prepare), all inside
+//     the run's one time budget (whiff_pipeline_budget.go). Every candidate
+//     below has already cleared recall's own
 //     relevance gate, by EITHER of that gate's arms. The value the later
 //     score-reading stages weigh is the gate-normalised score of the arm that
 //     admitted the candidate — the raw cosine for the dense arm, the BM25F score
@@ -66,6 +69,7 @@ package palace
 
 import (
 	"context"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -92,9 +96,15 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if ctx.Err() != nil {
-		observation.Degraded = true
-		observation.DegradedCause = "cancelled"
+	// One budget for the whole run (whiff_pipeline_budget.go). parent stays the
+	// caller's context so a cancelled caller is told apart from a budget that
+	// ended; the run's one INFO line is written whichever way Run returns.
+	report := &whiffReport{started: time.Now(), budget: p.budget(), outcome: "completed", views: "none"}
+	defer p.logWhiffDone(&observation, report)
+	parent := ctx
+	ctx, cancel := context.WithTimeout(parent, report.budget)
+	defer cancel()
+	if whiffStopped(parent, ctx, &observation, report) {
 		return observation
 	}
 
@@ -102,20 +112,23 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	eligibility := NewPromptEligibilityStage(prompt).Evaluate(nil)
 	observation.Decisions = append(observation.Decisions, eligibility)
 	if !eligibility.Admit {
+		report.outcome = "ineligible"
 		p.log.Debug("whiff_admit", "module", string(seam.ModulePalaceToolFace),
 			"stage", eligibility.Stage, "admit", false, "reason", string(eligibility.Reason))
 		return observation
 	}
-	// Segmenter and recall share only this eligible lookup's exact-input cache.
-	// It is created after prompt admission and expires with this Run.
-	ctx = withWhiffEmbeddingCache(ctx)
+	// Segmenter and recall share only this eligible lookup's exact-input cache,
+	// and every segment's recall shares one corpus build per Generation. Both
+	// are created after prompt admission and expire with this Run.
+	ctx = withRecallCorpusCache(withWhiffEmbeddingCache(ctx))
 
-	// STEP 2 — segmentation. One batched embed call, never a blob.
-	segmentation := p.segmenter().Segment(ctx, prompt)
+	// STEP 2 — segmentation. One batched embed call, never a blob; the
+	// prompt's anchors ride on it so their query vectors cost no second call.
+	segmenter, anchorBatch := p.runSegmenter(prompt)
+	segmentation := segmenter.Segment(ctx, prompt)
 	observation.PromptSegments = len(segmentation.Segments)
-	if ctx.Err() != nil {
-		observation.Degraded = true
-		observation.DegradedCause = "cancelled"
+	report.segmentedAt = time.Since(report.started)
+	if whiffStopped(parent, ctx, &observation, report) {
 		return observation
 	}
 	if segmentation.Degraded {
@@ -126,12 +139,15 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 			Reason:  segmentation.Reason,
 			Applied: WhiffAdmissionThreshold(),
 		})
+		report.fail("segmentation_degraded", "", -1)
 	}
 	if len(segmentation.Segments) == 0 {
+		report.outcome = "no_query"
 		return observation
 	}
 
 	run := p.newRun(ctx, &observation, modelContext, prompt)
+	run.parent, run.report = parent, report
 	defer run.release()
 
 	// GATE 3 — context redundancy on the QUERY. Still before retrieval; see the
@@ -153,30 +169,30 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 		queries = append(queries, segment)
 	}
 	if len(queries) == 0 {
+		report.outcome = "no_query"
 		observation.Decisions = run.appendCandidateDecisions(observation.Decisions)
 		return observation
 	}
 
-	// STEPS 4 AND 5 — retrieval, then the candidate gates, per segment.
+	// STEPS 4 AND 5 — retrieval, then the candidate gates, per segment. The
+	// run's Views and every query vector are prepared once, then each segment
+	// is retrieved and ruled on in turn until the segments or the budget end.
+	p.prepare(run, queries, anchorBatch)
+	report.preparedAt = time.Since(report.started)
 	survivors := make([]WhiffCandidate, 0, WhiffMaxHits)
 	admitted := make(map[whiffCandidateKey]struct{}, WhiffMaxHits)
 	for _, segment := range queries {
-		if ctx.Err() != nil {
-			observation.Degraded = true
-			if observation.DegradedCause == "" {
-				observation.DegradedCause = "cancelled"
-			}
+		if run.stopped() {
 			break
 		}
-		cohort := p.gather(run, segment)
-		if ctx.Err() != nil {
-			observation.Degraded = true
-			if observation.DegradedCause == "" {
-				observation.DegradedCause = "cancelled"
+		cohort, complete := p.gather(run, segment)
+		if !complete {
+			if run.stopped() {
+				break
 			}
-			observation.Decisions = run.appendCandidateDecisions(observation.Decisions)
-			return observation
+			continue
 		}
+		report.retrieved++
 		// Considered counts what retrieval produced, which is not the same as
 		// what was ruled on: a memory a later segment reaches again was
 		// considered again but is not re-evaluated (see the dedupe below).
@@ -209,11 +225,10 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 			survivors = append(survivors, *candidate)
 		}
 	}
-	if ctx.Err() != nil {
-		observation.Degraded = true
-		if observation.DegradedCause == "" {
-			observation.DegradedCause = "cancelled"
-		}
+	if parent.Err() != nil {
+		// A cancelled caller is not answered; a run that ended on its budget
+		// still packs what it gathered.
+		whiffStopped(parent, ctx, &observation, report)
 		observation.Decisions = run.appendCandidateDecisions(observation.Decisions)
 		return observation
 	}
@@ -231,9 +246,5 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	}
 	observation.Payload = packWhiffPayload(survivors)
 	observation.Decisions = run.appendCandidateDecisions(observation.Decisions)
-	p.log.Debug("whiff_done", "module", string(seam.ModulePalaceToolFace),
-		"segments", observation.PromptSegments, "considered", observation.Considered,
-		"hits", len(observation.Payload.Hits), "truncated", observation.Payload.TruncatedCount,
-		"degraded", observation.Degraded, "decisions", len(observation.Decisions))
 	return observation
 }

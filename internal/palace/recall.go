@@ -5,9 +5,10 @@ package palace
 // service and its two entry points. The named splits for the 300-line bound,
 // each at a function boundary, are: recall_options.go (stage 0 admission and
 // the stage-2 pool predicate), recall_stages.go (stages 1 through 8 for one
-// View), recall_page.go (stage 9 and the single-database page shaping) and
-// recall_page_many.go (the cross-database global merge). recall_test.go is the
-// targeted regression support for all five.
+// View), recall_page.go (stage 9 and the single-database page shaping),
+// recall_page_many.go (the cross-database global merge) and recall_pinned.go
+// (the stages over Views the caller already holds, which both entry points
+// below end in). recall_test.go is the targeted regression support.
 //
 // Adaptation at the type seam: Engine becomes View, the DBManager's []*Engine
 // becomes a ViewSet of explicitly named databases, and no View, ViewSet or
@@ -129,7 +130,8 @@ type RecallService struct {
 	coverage  *IndexCoverage
 	log       *slog.Logger
 
-	embedFailing diag.Transition // the failing episode from the first failed query embedding until one succeeds
+	embedFailing     diag.Transition // the failing episode from the first failed query embedding until one succeeds
+	cohortIncomplete diag.Transition // per database: from an incomplete embedding cohort until a complete one
 }
 
 var _ seam.PalaceRecallService = (*RecallService)(nil)
@@ -184,21 +186,7 @@ func (s *RecallService) RecallSingle(ctx context.Context, in seam.PalaceRecallSi
 		return seam.PalaceRecallPage{}, err
 	}
 	defer view.Release()
-
-	local, err := s.runLocal(ctx, op, view, normalized, vector, profile)
-	if err != nil {
-		s.doneLog(op, in.Database, started, 0, local.searchMethod, "", "failed", "recall_stage_failed")
-		return seam.PalaceRecallPage{}, err
-	}
-	page, err := s.singlePage(ctx, view, normalized, local, profile)
-	if err != nil {
-		return s.recallPageFailure(op, in.Database, started, err)
-	}
-	if err := ctx.Err(); err != nil {
-		return s.recallPageFailure(op, in.Database, started, err)
-	}
-	s.doneLog(op, in.Database, started, page.Count, page.SearchMethod, string(page.GateReasonCode), "completed", "")
-	return page, nil
+	return s.singleOnView(ctx, op, started, view, normalized, vector, profile)
 }
 
 // RecallMany is the multi-database call, scope database_global_multi_call. The
@@ -233,30 +221,7 @@ func (s *RecallService) RecallMany(ctx context.Context, in seam.PalaceRecallMany
 		return seam.PalaceRecallPage{}, err
 	}
 	defer views.Release()
-
-	locals := make([]recallLocal, 0, len(databases))
-	for _, database := range databases {
-		view, ok := views.View(database)
-		if !ok {
-			s.doneLog(op, database, started, 0, "", "", "failed", CauseProjectionUnavailable)
-			return seam.PalaceRecallPage{}, projectionUnavailable("A named Palace database is not in the acquired view set.", CauseProjectionUnavailable)
-		}
-		local, localErr := s.runLocalArms(ctx, op, view, normalized, vector, profile)
-		if localErr != nil {
-			s.doneLog(op, database, started, 0, "", "", "failed", "recall_stage_failed")
-			return seam.PalaceRecallPage{}, localErr
-		}
-		locals = append(locals, local)
-	}
-	page, err := s.manyPage(ctx, op, views, normalized, locals, vector, profile)
-	if err != nil {
-		return s.recallPageFailure(op, "", started, err)
-	}
-	if err := ctx.Err(); err != nil {
-		return s.recallPageFailure(op, "", started, err)
-	}
-	s.doneLog(op, "", started, page.Count, page.SearchMethod, string(page.GateReasonCode), "completed", "")
-	return page, nil
+	return s.manyOnViews(ctx, op, started, views, databases, normalized, vector, profile)
 }
 
 // embedQuery is stage 0's embedding capture. An embedding failure is not an
