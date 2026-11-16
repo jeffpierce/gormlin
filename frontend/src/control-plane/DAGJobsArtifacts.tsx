@@ -1,4 +1,6 @@
+import { useEffect, useRef } from 'react';
 import { CodedMessage } from '../shell/CodedMessage';
+import { useAnnouncer } from '../shell/useAnnouncer';
 import type { RunArtifactAgentAttribution } from '../bridge/generated/review.gen';
 import { getFocusRingProps } from '../primitives/focus';
 import '../primitives/target-size/target-size.css';
@@ -52,9 +54,9 @@ export interface DAGJobsArtifactsProps {
 }
 
 const groups: Record<DAGJobsArtifactGroupKind, { readonly label: string; readonly note: string }> = {
-  uncommitted: { label: 'UNCOMMITTED IN YOUR WORKING TREE', note: 'needs a decision before this job lands' },
+  uncommitted: { label: 'UNCOMMITTED IN YOUR WORKING TREE', note: 'needs a decision before this DAG lands' },
   committed: { label: 'COMMITTED THIS RUN', note: 'already landed \u2014 nothing to decide' },
-  outside_repo: { label: 'OUTSIDE THE REPO', note: 'kept out of the tree on purpose' },
+  outside_repo: { label: 'OUTSIDE THE REPO', note: 'kept out of the tree on purpose; cancel and revert do not reach these' },
   evidence: { label: 'LOGS & TRANSCRIPTS', note: 'evidence only \u2014 nothing to decide' },
 };
 
@@ -76,6 +78,17 @@ function groupHeading(group: DAGJobsArtifactGroup, model: DAGJobsArtifactsModel)
 
 export function DAGJobsArtifacts({ model, canReviewAll, reviewAllUnavailable, reviewAllPending, reviewAllError, onReviewAll, onDiff, onOpen }: DAGJobsArtifactsProps) {
   const reviewDisabled = canReviewAll !== true || !onReviewAll || reviewAllPending === true;
+  const { announce } = useAnnouncer();
+  // Rows that appeared since the last read of this run are announced once, politely. The first read of a run is silent.
+  const seen = useRef<{ readonly runId: string; readonly ids: ReadonlySet<string> } | null>(null);
+  useEffect(() => {
+    const ids = model.groups.flatMap((group) => group.rows.map((row) => row.id));
+    const previous = seen.current;
+    seen.current = { runId: model.runId, ids: new Set(ids) };
+    if (previous === null || previous.runId !== model.runId) return;
+    const landed = ids.filter((id) => !previous.ids.has(id)).length;
+    if (landed > 0) announce('polite', landed === 1 ? 'An artifact landed.' : `${landed} artifacts landed.`);
+  }, [model, announce]);
   return <section className="dagArtifacts" aria-label="Run artifacts">
     <header className="dagArtifacts__header">
       <h3>ARTIFACTS</h3>
@@ -88,7 +101,7 @@ export function DAGJobsArtifacts({ model, canReviewAll, reviewAllUnavailable, re
       <button {...getFocusRingProps('dagArtifacts__review target-size')} type="button" disabled={reviewDisabled} title={reviewDisabled && !reviewAllPending ? reviewAllUnavailable || undefined : undefined} onClick={onReviewAll}>Review as one change</button>
     </header>
     {model.issues.length > 0 && <ul className="dagArtifacts__issues" aria-label="Parts of this list that could not be read">{model.issues.map((line) => <li key={line}>{line}</li>)}</ul>}
-    <div className="dagArtifacts__list">{model.groups.map((group, index) => {
+    <div className="dagArtifacts__list">{model.groups.filter((group) => group.rows.length > 0 || model.incompleteGroups.includes(group.kind) || (group.kind === 'uncommitted' && (model.uncommittedCount ?? 0) > 0)).map((group, index) => {
       const heading = groupHeading(group, model);
       return <section className="dagArtifacts__group" data-group={group.kind} aria-label={heading.label} key={`${group.kind}:${index}`}>
         <header className="dagArtifacts__groupHeader"><i aria-hidden="true" /><span className="dagArtifacts__groupLabel">{heading.label}</span><span className="dagArtifacts__groupNote">{heading.note}</span></header>
@@ -121,9 +134,9 @@ function ArtifactAttribution({ attributions = [], legacyName }: { readonly attri
     if (!item.display_name) return item.standing_agent_id;
     return nameCounts.get(item.display_name) === 1 ? item.display_name : `${item.display_name} (ID: ${item.standing_agent_id})`;
   };
-  const names = attributions.map(identityLabel);
+  const names = attributions.map((item) => item.display_name || item.standing_agent_id);
   if (names.length === 0 && legacyName) names.push(legacyName);
-  const label = names.length === 0 ? 'Attribution not observed' : `Associated: ${names.join(', ')}`;
+  const label = names.length === 0 ? '—' : names.join(', ');
   return <div className="dagArtifacts__agent">
     <span>{label}</span>
     {attributions.length > 0 && <details className="dagArtifacts__agentSources">

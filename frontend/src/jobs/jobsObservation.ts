@@ -38,12 +38,17 @@ export function observationTime(observedAt: number | null): string {
   return observedAt === null ? 'no successful read yet' : new Date(observedAt).toLocaleString();
 }
 
+/** The time of day alone, for a status line that sits beside its refresh control. */
+function timeOfDay(observedAt: number): string {
+  return new Date(observedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
 export function observationMessage(observation: ObservationStatus, subject: string): string {
   const target = observation.requestedIdentity ?? observation.identity ?? 'the selected target';
   const retained = observation.identity === null ? '' : `; showing ${observation.identity}, last observed ${observationTime(observation.observedAt)}`;
   switch (observation.state) {
     case 'loading': return observation.observedAt === null ? `Reading ${subject} for ${target}.` : `Refreshing ${subject} for ${target}${retained}.`;
-    case 'current': return `${subject} for ${observation.identity} is current as of ${observationTime(observation.observedAt)}.`;
+    case 'current': return observation.observedAt === null ? 'Up to date.' : `Updated ${timeOfDay(observation.observedAt)}.`;
     case 'stale': return `Showing stale ${subject}${retained}. The latest read for ${target} failed: ${observation.cause ?? 'cause unavailable'}`;
     case 'unavailable': return observation.observedAt === null
       ? `No ${subject} observation is available for ${target}. ${observation.cause ?? 'A successful read has not returned.'}`

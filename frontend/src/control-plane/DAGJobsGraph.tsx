@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DAGAgentSummary, DAGRunSnapshot, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import { stateFor } from '../state-vocab';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
-import { agentName } from './DAGJobsShared';
+import { agentName, taskStateLabel } from './DAGJobsShared';
 
 const NODE_WIDTH = 204;
 const NODE_HEIGHT = 52;
@@ -22,7 +22,6 @@ const indicator = (state: string) => {
   return stateFor('unavailable');
 };
 const taskVisual = (state: string) => state === 'held' ? 'holding' : state === 'ready' ? 'pending' : state;
-const taskLabel = (state: string) => ({ pending: 'Pending', ready: 'Pending', running: 'Running', held: 'Holding', completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled', interrupted: 'Interrupted' } as Record<string, string>)[state] ?? state;
 type Point = { readonly x: number; readonly y: number };
 type Layout = { readonly nodes: readonly { readonly task: DAGTaskSnapshot; readonly point: Point }[]; readonly edges: readonly { readonly from: Point; readonly to: Point; readonly state: string }[]; readonly width: number; readonly height: number };
 
@@ -56,7 +55,7 @@ function makeLayout(run: DAGRunSnapshot): Layout {
   return { nodes, edges, width: Math.max(NODE_WIDTH + PADDING * 2, columns.size * (NODE_WIDTH + COLUMN_GAP) - COLUMN_GAP + PADDING * 2), height: Math.max(NODE_HEIGHT + PADDING * 2, maxRows * (NODE_HEIGHT + ROW_GAP) - ROW_GAP + PADDING * 2) };
 }
 
-export function DAGJobsGraph({ run, agents, selectedTaskId, onSelectTask }: { readonly run: DAGRunSnapshot; readonly agents: readonly DAGAgentSummary[]; readonly selectedTaskId: string; readonly onSelectTask: (taskId: string) => void }) {
+export function DAGJobsGraph({ run, agents, selectedTaskId, onSelectTask, live = false }: { readonly live?: boolean; readonly run: DAGRunSnapshot; readonly agents: readonly DAGAgentSummary[]; readonly selectedTaskId: string; readonly onSelectTask: (taskId: string) => void }) {
   const layout = useMemo(() => makeLayout(run), [run]);
   const viewport = useRef<HTMLDivElement>(null);
   const [viewportSize, setViewportSize] = useState({ width: 900, height: 600 });
@@ -71,8 +70,7 @@ export function DAGJobsGraph({ run, agents, selectedTaskId, onSelectTask }: { re
   useEffect(() => { const next = fittedZoom(viewportSize, layout); if (next !== undefined && next > 0) setZoom(next); }, [viewportSize.width, viewportSize.height, layout.width, layout.height]);
   const fit = () => { const next = fittedZoom(viewportSize, layout); if (next !== undefined && next > 0) setZoom(next); };
   return <div className="dagJobs__graphPanel"><div className="dagJobs__graphTools" role="group" aria-label="Graph zoom controls"><div className="dagJobs__zoomCapsule"><button type="button" className="target-size" aria-label="Zoom out" onClick={() => setZoom((value) => Math.max(Number.MIN_VALUE, value > .15 ? value - .15 : value / 2))}>−</button><span aria-live="polite">{Math.round(zoom * 100)}%</span><button type="button" className="target-size" aria-label="Zoom in" onClick={() => setZoom((value) => Math.min(2, value + .15))}>+</button><i aria-hidden="true" /><button type="button" className="target-size" onClick={fit}>Fit</button></div></div><div className="dagJobs__graphViewport" ref={viewport} tabIndex={0} aria-label="Jobs graph viewport; use the task buttons to select a task"><svg width={layout.width * zoom} height={layout.height * zoom} viewBox={`0 0 ${layout.width} ${layout.height}`} role="group" aria-label="Job dependency graph">
-    <defs><marker id="dagJobsArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 1 L9 5 L0 9 z" fill="context-stroke" /></marker></defs>
-    <g aria-hidden="true" className="dagJobs__edges">{layout.edges.map((edge, index) => <path key={index} className={`dagJobs__edge--${taskVisual(edge.state)}`} markerEnd="url(#dagJobsArrow)" strokeDasharray={['pending', 'ready', 'gated', 'interrupted'].includes(edge.state) ? '4 4' : undefined} d={edge.from.y === edge.to.y ? `M${edge.from.x} ${edge.from.y} H${edge.to.x}` : `M${edge.from.x} ${edge.from.y} H${edge.to.x - COLUMN_GAP / 2} V${edge.to.y} H${edge.to.x}`} />)}</g>
-    {layout.nodes.map(({ task, point }) => <foreignObject key={task.task_id} x={point.x} y={point.y} width={NODE_WIDTH} height={NODE_HEIGHT}><button type="button" className={`dagJobs__node dagJobs__node--${taskVisual(task.state)}${task.task_id === selectedTaskId ? ' dagJobs__node--selected' : ''}`} aria-pressed={task.task_id === selectedTaskId} onClick={() => onSelectTask(task.task_id)}><span className="dagJobs__nodeTitle"><StatusIndicator state={indicator(task.state)} showWord={false} /><span className="dagJobs__nodeLabel">{task.spec.title || task.spec.key}</span></span><span className="dagJobs__nodeMeta">{task.spec.standing_agent_id ? agentName(agents, task.spec.standing_agent_id) : 'agent not observed'} · {taskLabel(task.state)}</span></button></foreignObject>)}
-  </svg></div></div>;
+    <g aria-hidden="true" className="dagJobs__edges">{layout.edges.map((edge, index) => <path key={index} className={`dagJobs__edge--${taskVisual(edge.state)}`} strokeDasharray={['pending', 'ready', 'gated', 'interrupted'].includes(edge.state) ? '4 4' : undefined} d={edge.from.y === edge.to.y ? `M${edge.from.x} ${edge.from.y} H${edge.to.x}` : `M${edge.from.x} ${edge.from.y} H${edge.to.x - COLUMN_GAP / 2} V${edge.to.y} H${edge.to.x}`} />)}</g>
+    {layout.nodes.map(({ task, point }) => <foreignObject key={task.task_id} x={point.x} y={point.y} width={NODE_WIDTH} height={NODE_HEIGHT}><button type="button" className={`dagJobs__node dagJobs__node--${taskVisual(task.state)}${task.task_id === selectedTaskId ? ' dagJobs__node--selected' : ''}`} aria-pressed={task.task_id === selectedTaskId} onClick={() => onSelectTask(task.task_id)}><span className="dagJobs__nodeGlyph"><StatusIndicator state={indicator(task.state)} showWord={false} /></span><span className="dagJobs__nodeText"><span className="dagJobs__nodeLabel">{task.spec.title || task.spec.key}</span><span className="dagJobs__nodeMeta">{task.spec.standing_agent_id ? agentName(agents, task.spec.standing_agent_id) : 'agent not observed'} · {taskStateLabel(task.state)}</span></span></button></foreignObject>)}
+  </svg></div>{live && <span className="dagJobs__live">Live · updates as tasks change</span>}</div>;
 }

@@ -42,6 +42,11 @@
 .dagHolds__order { color: var(--color-text-secondary); white-space: pre-wrap; }
 .dagHolds__reply { display: grid; gap: var(--space-xs); margin-block: var(--space-sm); font-size: var(--font-size-12-5); }
 .dagHolds__reply textarea { min-height: 100px; padding: var(--space-xs); resize: vertical; }
+.dagHolds__held { margin-inline-start: auto; color: var(--color-text-secondary); font-family: var(--font-mono); font-size: var(--font-size-11-5); font-weight: 400; }
+.dagHolds .dagHolds__spacer { flex: 1 0 20px; }
+.dagHolds .dagHolds__approve { border-color: var(--color-state-holding-indicator); color: var(--color-state-holding-text); }
+.dagHolds .dagHolds__danger { border-color: var(--color-error); color: var(--color-error-text); }
+.dagHolds .dagHolds__orderToggle { display: inline-flex; align-items: center; gap: var(--space-xs); }
 @media (forced-colors: active) {
   .dagRuns, .dagHolds { border-color: CanvasText; background: Canvas; }
   .dagRuns :is(button, select, input, textarea), .dagHolds :is(button, select, input, textarea) { border-color: ButtonText; background: ButtonFace; color: ButtonText; }

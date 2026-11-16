@@ -68,7 +68,7 @@ function phaseText(target?: LiveControlTarget): string {
 }
 
 export function LiveWorkerControls({ client, operationId, label = 'Worker controls', terminal = false }: LiveWorkerControlsProps) {
-  const headingId = useId(); const textId = useId(); const helpId = useId();
+  const headingId = useId(); const textId = useId();
   const epoch = useRef(0); const querySerial = useRef(0); const currentOperation = useRef(operationId);
   const retained = useRef(new Map<string, Retained[]>());
   const [, redraw] = useState(0);
@@ -195,16 +195,15 @@ export function LiveWorkerControls({ client, operationId, label = 'Worker contro
       <button type="button" onClick={() => void send('stop')} disabled={!canStop}>Request Stop</button>
       <button type="button" onClick={() => void send('detach')} disabled={!canDetach}>Detach selected foreground job</button>
     </div>
-    <p id={helpId} title="Detach releases one selected foreground job to continue after this worker view ends. Even a single waiter must be selected explicitly. Stop requests cancellation; it does not prove the worker has stopped.">Detach lets one selected job keep running after this view.</p>
     <label htmlFor={`${headingId}-waiter`}>Foreground job to detach</label>
-    <select id={`${headingId}-waiter`} value={selectedWaiterId} onChange={(event) => setSelectedWaiterId(event.target.value)} disabled={visible.refreshing || waiters.length === 0} aria-describedby={helpId}>
+    <select id={`${headingId}-waiter`} value={selectedWaiterId} onChange={(event) => setSelectedWaiterId(event.target.value)} disabled={visible.refreshing || waiters.length === 0} title="Detach releases one selected foreground job to continue after this worker view ends. Stop requests cancellation; it does not prove the worker has stopped.">
       <option value="">Select a foreground job</option>
-      {waiters.map((waiter) => <option key={waiter.waiter_id} value={waiter.waiter_id}>{waiter.job_id} · attempt {waiter.job_attempt_id} · waiter {waiter.waiter_id}</option>)}
+      {waiters.map((waiter, index) => <option key={waiter.waiter_id} value={waiter.waiter_id}>Foreground job {index + 1}</option>)}
     </select>
     {waiters.length === 0 && <p>No active foreground waiter is currently qualified for this operation.</p>}
     <label htmlFor={textId}>Worker correction</label>
     <textarea id={textId} value={text} rows={3} maxLength={65536} onChange={(event) => setText(event.target.value)} disabled={!canSteer} />
-    <p>{canSteer ? `${textBytes} / 65536 bytes. ${target?.host?.can_queue_steer ? 'Correction waits for a safe tool or response boundary.' : 'Correction targets the current native turn.'} Delivery does not prove it was followed.` : 'Steering is unavailable in the current observation. Refresh to check the current owner.'}</p>
+    {canSteer ? <p>{textBytes} / 65536 bytes</p> : <p>Steering is unavailable in the current observation. Refresh to check the current owner.</p>}
     <button type="button" onClick={() => void send('steer')} disabled={!canSteer || text.trim() === '' || textBytes > 65536}>Send correction</button>
     {entries.map((entry) => <div className="liveWorkerControls__receipt" key={entry.input.command_id}>
       <p role="status">{entry.waiting ? `${entry.input.action === 'steer' ? 'Correction' : entry.input.action === 'detach' ? 'Detach' : 'Stop'} request pending. Refresh to inspect current capabilities.` : observation(entry.input.action, entry.command?.result, entry.command?.state)}</p>

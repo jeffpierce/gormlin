@@ -13,6 +13,7 @@ import { isCompleteGlobalRulingEmpty, type GlobalRulingObservation } from './rul
 import './dag.css';
 import { adminErrorText } from '../admin/adminErrorText';
 import { useDisclosureOpen } from './useDisclosureOpen';
+import { useNow } from '../control-plane/useNow';
 
 type Retained = { readonly command: DAGHoldRulingCommand; readonly hold: DAGHoldSnapshot };
 const definitiveCodes = new Set(['ERR-DAG-CONFLICT', 'ERR-DAG-INVALID', 'ERR-DAG-HELD', 'ERR-GENERATION-STALE', 'ERR-CATALOG-STALE', 'ERR-CONFIG-STALE', 'ERR-CONFIG-INVALID']);
@@ -85,6 +86,10 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   const holdKey = (hold: DAGHoldSnapshot) => `${hold.run_id}:${hold.task_id}:${hold.attempt_id}:${hold.hold_id}:${hold.generation}`;
   const globalHoldKeys = new Set(globalHolds.map(holdKey));
   const displayHolds = [...globalHolds, ...(snapshot?.holds ?? []).filter((hold) => !globalHoldKeys.has(holdKey(hold)))];
+  // How long the oldest open hold has waited, read from its creation time and ticking while any hold is open.
+  const oldestOpenAt = displayHolds.filter(isActiveHold).reduce<number | undefined>((oldest, hold) => { const at = Date.parse(hold.created_at); return Number.isFinite(at) ? Math.min(oldest ?? at, at) : oldest; }, undefined);
+  const heldNow = useNow(oldestOpenAt !== undefined);
+  const heldText = oldestOpenAt === undefined ? undefined : (() => { const seconds = Math.max(0, Math.floor((heldNow - oldestOpenAt) / 1000)); return `held ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`; })();
   const exactTargetHold = focusHold === null || focusHold === undefined ? undefined : displayHolds.find((hold) => hold.run_id === focusHold.runId && hold.task_id === focusHold.taskId && hold.attempt_id === focusHold.attemptId && hold.hold_id === focusHold.holdId);
   const targetMatches = exactTargetHold !== undefined && exactTargetHold.generation === focusHold?.generation && exactTargetHold.state === 'open';
   const matchingHolds = focusHold
@@ -208,11 +213,12 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   if (hideEmptyRulingInbox) return null;
   return <details className={`dagHolds${rulingBoard ? ' dagHolds--rulingInbox' : ''}`} open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}>
     <summary className={`dagRuns__summary${rulingBoard ? ' dagHolds__rulingSummary' : ''}`}>
-      {rulingBoard ? <><svg aria-hidden="true" width="14" height="14" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="1" y="1" width="10" height="10" rx="2" /><path d="M4.5 3.5v5M7.5 3.5v5" /></svg><span>NEEDS YOUR RULING</span>{rulingHoldCount !== undefined && policyParkCount !== undefined && <span className="dagHolds__rulingCount">{combinedCount}{globalRulings?.pageBound || more ? '+' : ` of ${combinedCount}`}</span>}</> : <>
+      {rulingBoard ? <><StatusIndicator state={stateFor('holding')} showWord={false} /><span>NEEDS YOUR RULING</span>{rulingHoldCount !== undefined && policyParkCount !== undefined && <span className="dagHolds__rulingCount">{combinedCount}{globalRulings?.pageBound || more ? '+' : ` of ${combinedCount}`}</span>}</> : <>
         <span>NEEDS YOUR RULING</span>
         {activeHoldCount !== undefined ? <Badge count={combinedCount} aria-label={`${combinedCount} pending ruling${combinedCount === 1 ? '' : 's'}${more ? ', more worker holds on later pages' : ''}`} /> : null}
         <StatusIndicator state={holdChip} />
       </>}
+      {heldText && <span className="dagHolds__held">{heldText}</span>}
     </summary>
     <div className={`dagRuns__body${rulingBoard ? ' dagHolds__rulingBody' : ''}`}>
       {rulingInbox}
@@ -230,15 +236,16 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
 }
 
 function HoldCard({ hold, reply, locked, onReply, onAction, targetRef, replyRef, selected }: { hold: DAGHoldSnapshot; reply: string; locked: boolean; onReply: (value: string) => void; onAction: (hold: DAGHoldSnapshot, action: DAGHoldAction) => void; targetRef?: Ref<HTMLElement>; replyRef?: Ref<HTMLTextAreaElement>; selected: boolean }) {
+  const [orderOpen, setOrderOpen] = useState(false);
   const hasProposal = Boolean(hold.proposal?.proposal_id); const rulingText = hold.ruling ? (hold.ruling.received_at ? 'Ruling received by the waiting worker.' : 'Ruling recorded; delivery is pending.') : 'No ruling recorded.';
   return <article ref={targetRef} tabIndex={-1} aria-label={`Worker hold: ${hold.question}`} className={`dagHolds__card${selected ? ' dagHolds__card--selected' : ''}`}>
     {selected && <p className="dagRuns__status">Selected task hold</p>}
     <div className="dagRuns__taskHeading"><StatusIndicator state={statusFor(hold)} /><strong>{hold.question}</strong><span>{rulingText}</span></div>
-    <p>{holdStateText(hold)}</p>{hold.evidence && <p>{hold.evidence}</p>}<details><summary>Show the order</summary><p className="dagHolds__order">{hold.order}</p></details>
+    <p>{holdStateText(hold)}</p>{hold.evidence && <p>{hold.evidence}</p>}
     {!hold.worker_available && isActiveHold(hold) && <p className="dagRuns__warning">Worker unavailable{hold.unavailable_reason ? `: ${hold.unavailable_reason}` : '.'}</p>}
-    {hasProposal ? <details><summary>Proposed resolution</summary><p>{hold.proposal?.summary}</p><p>{hold.proposal?.resolution}</p>{!hold.can_approve && <p className="dagRuns__warning">Approval unavailable{hold.approval_unavailable_reason ? `: ${hold.approval_unavailable_reason}` : '.'}</p>}</details> : <p className="dagRuns__warning">No proposed resolution is stored; approval unavailable.</p>}
-    {hold.can_reply && <label className="dagHolds__reply">Reply to worker<textarea ref={replyRef} value={reply} maxLength={8192} rows={4} placeholder="Answer the worker — pick a ref, correct the order, or call it a failure. Ctrl+Enter releases the hold." onChange={(event) => onReply(event.target.value)} onKeyDown={(event) => { if (!inputMethodOwnsKey(event, 'hold_reply', 'board') && event.ctrlKey && event.key === 'Enter' && !locked && reply.trim()) { event.preventDefault(); onAction(hold, 'reply'); } }} disabled={locked} /><span>Choose an option, correct the order, or explain the failure. Ctrl+Enter releases this hold.</span></label>}
-    <div className="dagRuns__actions">{hold.can_reply && <button type="button" onClick={() => onAction(hold, 'reply')} disabled={locked || !reply.trim()}>Reply &amp; release</button>}{hasProposal && <button type="button" onClick={() => onAction(hold, 'approve_proposal')} disabled={locked || !hold.can_approve}>Approve as proposed</button>}{hold.can_cancel && <button type="button" onClick={() => onAction(hold, 'cancel')} disabled={locked}>Cancel task</button>}</div>
+    {hasProposal && <details><summary>Proposed resolution</summary><p>{hold.proposal?.summary}</p><p>{hold.proposal?.resolution}</p>{!hold.can_approve && <p className="dagRuns__warning">Approval unavailable{hold.approval_unavailable_reason ? `: ${hold.approval_unavailable_reason}` : '.'}</p>}</details>}
+    {hold.can_reply && <label className="dagHolds__reply">Reply to worker<textarea ref={replyRef} value={reply} maxLength={8192} rows={4} placeholder="Answer the worker — pick a ref, correct the order, or call it a failure. Ctrl+Enter releases the hold." onChange={(event) => onReply(event.target.value)} onKeyDown={(event) => { if (!inputMethodOwnsKey(event, 'hold_reply', 'board') && event.ctrlKey && event.key === 'Enter' && !locked && reply.trim()) { event.preventDefault(); onAction(hold, 'reply'); } }} disabled={locked} /></label>}
+    <div className="dagRuns__actions">{hold.can_reply && <button type="button" onClick={() => onAction(hold, 'reply')} disabled={locked || !reply.trim()}>Reply &amp; release</button>}{isActiveHold(hold) && <button type="button" className="dagHolds__approve" onClick={() => onAction(hold, 'approve_proposal')} disabled={locked || !hasProposal || !hold.can_approve} title={!hasProposal ? 'No proposed resolution is stored; approval unavailable.' : !hold.can_approve ? `Approval unavailable${hold.approval_unavailable_reason ? `: ${hold.approval_unavailable_reason}` : '.'}` : undefined}>Approve as proposed</button>}{hold.can_cancel && <button type="button" className="dagHolds__danger" onClick={() => onAction(hold, 'cancel')} disabled={locked}>Cancel task</button>}<span className="dagHolds__spacer" aria-hidden="true" /><button type="button" className="dagHolds__orderToggle" aria-expanded={orderOpen} onClick={() => setOrderOpen((value) => !value)}><svg aria-hidden="true" width="14" height="14" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="1" y="1" width="10" height="10" rx="2" /><path d="M4.5 3.5v5M7.5 3.5v5" /></svg>Show the order</button></div>{orderOpen && <p className="dagHolds__order">{hold.order}</p>}
     <details><summary>Durable hold and ruling details</summary><p className="dagRuns__ids">Hold {hold.hold_id} · run {hold.run_id} · task {hold.task_id} · attempt {hold.attempt_id} · generation {hold.generation}</p><p className="dagRuns__ids">Operation {hold.operation_id} · work origin {hold.work_origin_id} · tool call {hold.tool_call_id} · child {hold.child.conversation_id}</p>{hold.ruling && <p className="dagRuns__ids">Ruling {hold.ruling.ruling_id} · command {hold.ruling.command_id} · receipt {hold.ruling.receipt_id} · action {hold.ruling.action}</p>}</details>
   </article>;
 }

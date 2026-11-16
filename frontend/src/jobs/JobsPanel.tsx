@@ -247,7 +247,7 @@ export function useJobsPanel(client: HostClient | undefined): ReactElement {
     : listObservation.observedAt !== null && listClientRef.current !== client ? `The host connection changed. Showing ${listObservation.identity} last observed ${observationTime(listObservation.observedAt)}; refresh the list to confirm this host.${listObservation.cause ? ` Latest read cause: ${listObservation.cause}` : ''}`
     : observationMessage(listObservation, 'command jobs');
   const listObserved = listObservation.identity !== null; const emptyList = listObserved && jobs.length === 0 && shownJob === undefined;
-  return <div className="jobs" aria-labelledby="jobs-heading"><header className="jobs__header"><div><h1 id="jobs-heading">Command jobs</h1><p>Background command work retained by the host.</p></div><StatusIndicator state={observationIndicator(listState)} /></header>
+  return <div className="jobs" aria-labelledby="jobs-heading"><header className="jobs__header"><div><h1 id="jobs-heading">Command jobs</h1></div></header>
     {notice ? <div className="jobs__notice" role="status">{notice}</div> : null}{cancelError ? <div className="jobs__notice jobs__notice--error" role="alert">Cancellation was not confirmed: {cancelError}</div> : null}
     <div className={`jobs__observation jobs__observation--${listState}`} role="status" aria-live="polite"><StatusIndicator state={observationIndicator(listState)} /><span>{listMessage}</span><button type="button" className="jobs__load-more" disabled={client === undefined} onClick={() => void refreshObservation()}>Refresh jobs</button></div>
     {emptyList ? <p className="jobs__empty">{listState === 'current' ? 'No command jobs were observed on this page.' : 'The last successful jobs page was empty.'}</p> : null}

@@ -87,6 +87,6 @@
 .jobs__goal-tag-button:focus-visible, .jobs__goal-tag-choice:focus-visible { outline: 3px solid var(--color-info-text); outline-offset: 2px; }
 .jobs__goal-tag-list { flex-basis: 100%; list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-sm); }
 .jobs__goal-tag-choice { width: 100%; }
-.jobs__goal-tag-error { color: var(--color-danger-text, #ff8a80); }
+.jobs__goal-tag-error { color: var(--color-error-text); }
 .dagJobs__goalTag { grid-column: 1 / -1; }
 .dagJobs__goalTag .jobs__goal-tag { margin: 0; }

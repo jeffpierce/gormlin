@@ -58,7 +58,7 @@ export function JobGoalTag({ client, jobId, running }: JobGoalTagProps): ReactEl
     try {
       const receipt = await client.jobsGoalTag({ job_id: jobId, goal_id: goal.goal_id, standing_agent_id: goal.standing_agent_id });
       finishGoalTag(client, hold);
-      if (sameScope()) setResult({ text: `${receipt.outcome === 'tagged' ? 'Added to goal' : 'Already part of goal'} “${goalLabel(goal)}” (goal revision ${receipt.goal_revision}, ${receipt.job_kind}). ${sentence(receipt.effect)}.`, failed: false });
+      if (sameScope()) setResult({ text: `${receipt.outcome === 'tagged' ? 'Added to goal' : 'Already part of goal'} “${goalLabel(goal)}”. ${sentence(receipt.effect)}.`, failed: false });
     } catch (cause: unknown) {
       if (goalTagDefinitelyRefused(cause)) { finishGoalTag(client, hold); if (sameScope()) setResult({ text: messageOf(cause), failed: true }); }
       else { finishGoalTag(client, hold, `The goal tag for job ${hold.jobId} and goal ${hold.goalId} could not be confirmed. Check the job and goal before trying another tag. ${messageOf(cause)}`); if (sameScope()) setResult(null); }
@@ -67,7 +67,7 @@ export function JobGoalTag({ client, jobId, running }: JobGoalTagProps): ReactEl
 
   return <div className="jobs__goal-tag">
     <button type="button" className="jobs__goal-tag-button" disabled={reason !== null || busy} aria-expanded={open} title={reason ?? 'Make the goal wait for this job and continue on its result'} onClick={() => setOpen((value) => !value)}>Add to goal…</button>
-    {reason !== null ? <span className={held?.status === 'unconfirmed' ? 'jobs__goal-tag-error' : 'jobs__muted'} role={held?.status === 'unconfirmed' ? 'alert' : 'note'}>{reason}</span> : null}
+    {reason !== null && held?.status === 'unconfirmed' ? <span className="jobs__goal-tag-error" role="alert">{reason}</span> : null}
     {result !== null ? <span className={result.failed ? 'jobs__goal-tag-error' : 'jobs__muted'} role={result.failed ? 'alert' : 'status'}>{result.text}</span> : null}
     {open && reason === null && !busy && choices !== null ? <ul className="jobs__goal-tag-list" aria-label="Active goals">{choices.map((goal) => <li key={goal.goal_id}><button type="button" className="jobs__goal-tag-choice" onClick={() => void tag(goal)}>{goalLabel(goal)}</button></li>)}</ul> : null}
   </div>;

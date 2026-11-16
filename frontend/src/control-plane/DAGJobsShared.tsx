@@ -25,8 +25,24 @@ export const indicator = (state: string): PresentationState => {
 };
 
 export const runStateLabel = (state: string): string => {
-  const label = ({ pending: 'Pending', planning: 'Planning', awaiting_approval: 'Awaiting approval', held: 'Held', interrupted: 'Interrupted', running: 'Running', complete: 'Complete', completed: 'Complete', failed: 'Failed', canceled: 'Cancelled', cancelled: 'Cancelled' } as Record<string, string>)[state];
+  const label = ({ pending: 'Pending', planning: 'Planning', awaiting_approval: 'Awaiting approval', held: 'Held', interrupted: 'Interrupted', running: 'Running', complete: 'Complete', completed: 'Complete', failed: 'Failed', canceled: 'Canceled', cancelled: 'Canceled' } as Record<string, string>)[state];
   return label ?? (state || 'No state');
+};
+
+/** The leading characters of a run, task or conversation id, as the Jobs surface shows an id. */
+export const shortId = (value: string): string => value.slice(0, 13);
+
+/** Task state words as the Jobs table shows them. */
+export const taskStateLabel = (state: string): string => ({ pending: 'Pending', ready: 'Pending', running: 'Running', held: 'Holding', completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled', interrupted: 'Interrupted' } as Record<string, string>)[state] ?? state;
+
+/** The tone a run or task state is drawn in: its indicator token for borders and bars, its text token for words. */
+export type StateTone = 'running' | 'completed' | 'holding' | 'failed' | 'neutral';
+export const stateTone = (state: string): StateTone => {
+  if (state === 'running') return 'running';
+  if (state === 'complete' || state === 'completed') return 'completed';
+  if (state === 'failed') return 'failed';
+  if (state === 'held' || state === 'holding' || state === 'awaiting_approval' || state === 'interrupted') return 'holding';
+  return 'neutral';
 };
 
 export const count = (value: number | undefined): string => (value === undefined ? 'not read' : String(value));
@@ -49,11 +65,11 @@ export const elapsedRunning = (state: string): boolean => !terminalTask.has(stat
 
 /** A finished task's elapsed time runs to `ended` (when the host observed its result); without one it is unknown. */
 export const elapsedText = (value: string | undefined, state: string, ended: string | undefined, now: number): string => {
-  if (!value) return 'not started';
-  if (terminalTask.has(state) && !ended) return 'not recorded';
+  if (!value) return '—';
+  if (terminalTask.has(state) && !ended) return '—';
   const start = new Date(value);
   const end = terminalTask.has(state) && ended ? new Date(ended).getTime() : now;
-  if (!Number.isFinite(start.valueOf()) || !Number.isFinite(end)) return 'not recorded';
+  if (!Number.isFinite(start.valueOf()) || !Number.isFinite(end)) return '—';
   const seconds = Math.max(0, Math.floor((end - start.getTime()) / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 };

@@ -59,14 +59,15 @@ export function DAGJobsTaskDetails({ client, run, task, agents, stopRequested, h
     finally { setOpening(null); }
   };
   const taskById = new Map(run.tasks.map((item) => [item.task_id, item]));
+  const taskByKey = new Map(run.tasks.map((item) => [item.spec.key, item]));
   return <section className="dagJobs__details" aria-label={`Task details for ${taskTitle(task)}`}>
     <div className="dagJobs__detailsHeader"><div><StatusIndicator state={indicator(task.state)} /><h3>{taskTitle(task)}</h3></div></div>
     <ReviewHoldPanel client={client} runId={run.run_id} task={task} className="dagJobs__ids" />
     {task.reason && task.reason !== task.state && !task.review_hold && <p title={task.reason}>Reason: {reasonText(task.reason)}</p>}
-    <dl className="dagJobs__facts"><dt>Key</dt><dd>{task.spec.key}</dd><dt>Depends on</dt><dd>{task.spec.depends_on.length ? task.spec.depends_on.join(', ') : 'none observed'}</dd>{task.spec.reviews && <><dt>Reviews</dt><dd>{task.spec.reviews}</dd></>}</dl>
+    <dl className="dagJobs__facts"><dt>Depends on</dt><dd>{task.spec.depends_on.length ? task.spec.depends_on.map((key) => taskByKey.get(key)?.spec.title || key).join(', ') : 'Nothing'}</dd>{task.spec.reviews && <><dt>Reviews</dt><dd>{taskByKey.get(task.spec.reviews)?.spec.title || task.spec.reviews}</dd></>}</dl>
     <p className="dagJobs__instructions">{task.spec.instructions}</p>
     <div className="dagJobs__actions">
-      {canCancel && <button type="button" disabled={busy} onClick={() => { void runControl('cancel'); }}>Cancel current attempt</button>}
+      {canCancel && <button type="button" disabled={busy} onClick={() => { void runControl('cancel'); }}>Cancel task</button>}
       {canRetry && <button type="button" disabled={busy} onClick={() => { void runControl('retry'); }}>Start fresh retry</button>}
       {localRetry && <label><input type="checkbox" checked={acknowledged} disabled={busy} onChange={(event) => setAcknowledged(event.target.checked)} /> I acknowledge the remote outcome remains unobserved.</label>}
       {localRetry && <details><summary>Unobserved outcome retry evidence</summary><p>This task’s {attemptName(task, localRetry.source_attempt_id)} was released here{localRetry.native ? ' from its native agent' : ''} before its remote outcome was observed. Retry creates a new task attempt.</p></details>}
@@ -74,13 +75,13 @@ export function DAGJobsTaskDetails({ client, run, task, agents, stopRequested, h
       {hasHold && <button type="button" onClick={() => { onSelectTask(task.task_id); onOpenBoard(); }}>Rule on it</button>}
     </div>
     {actionMatches && taskActions.error && <p className="dagJobs__error" role="alert"><CodedMessage text={taskActions.error} /> {taskActions.unanswered ? 'The original command is retained; check it before retrying.' : ''}</p>}
-    {actionMatches && taskActions.pending && <p className="dagJobs__status" role="status">Task control request sent; waiting for the saved reply.</p>}
+    {actionMatches && taskActions.pending && <p className="dagJobs__status" role="status">Waiting for the host to confirm.</p>}
     {!actionMatches && busy && <p className="dagJobs__status" role="status">A control request for {taskActions.scope?.run_id === run.run_id && taskActions.scope ? taskById.get(taskActions.scope.task_id)?.spec.title || 'another task' : 'a task in another run'} is still unresolved. Its original command is retained.</p>}
     {!actionMatches && taskActions.unanswered && <button type="button" disabled={stale} onClick={() => { void taskActions.recover(); }}>Check that original task control command</button>}
     {actionMatches && taskActions.unanswered && <button type="button" disabled={stale} onClick={() => { void taskActions.recover(); }}>Check original task control command</button>}
     {current?.operation_id && <WorkerControlsDisclosure client={client} operationId={current.operation_id} terminal={terminalStates.has(current.state) || abandonment !== undefined} />}
     {current?.child.conversation_id && <DAGJobsCostCoverage client={client} attempt={current} />}
-    <details open><summary>Attempts, results, and dependency evidence ({task.attempts.length})</summary>
+    <details open><summary>Attempts and results ({task.attempts.length})</summary>
       {task.attempts.map((attempt) => <Attempt key={attempt.attempt_id} client={client} agentName={agentName(agents, task.spec.standing_agent_id)} task={task} attempt={attempt} current={attempt.attempt_id === current?.attempt_id} taskById={taskById} opening={opening} openError={openError} onOpen={openChild} />)}
     </details>
   </section>;
@@ -88,11 +89,11 @@ export function DAGJobsTaskDetails({ client, run, task, agents, stopRequested, h
 
 function Attempt({ client, agentName: name, task, attempt, current, taskById, opening, openError, onOpen }: { readonly client: HostClient; readonly agentName: string; readonly task: DAGTaskSnapshot; readonly attempt: DAGAttemptSnapshot; readonly current: boolean; readonly taskById: ReadonlyMap<string, DAGTaskSnapshot>; readonly opening: string | null; readonly openError: { readonly conversationId: string; readonly message: string } | null; readonly onOpen: (id: string) => Promise<void> }) {
   const retry = attempt.ordinary_orphan_retry ?? attempt.native_abandon_retry;
-  return <article className="dagJobs__attempt"><h4>{current ? 'Current ' : 'Historical '}attempt · {attempt.ordinal}</h4>
+  return <article className="dagJobs__attempt"><h4>{current ? 'Current attempt' : 'Earlier attempt'}</h4>
     <p className="dagJobs__ids"><StatusIndicator state={indicator(attempt.state)} /> · started {dateText(attempt.created_at)}</p>
     <button type="button" disabled={!attempt.child.conversation_id || opening !== null} onClick={() => { void onOpen(attempt.child.conversation_id); }}>{opening === attempt.child.conversation_id ? 'Opening child conversation…' : 'Open child conversation'}</button>
     {openError && openError.conversationId === attempt.child.conversation_id && <p className="dagJobs__error" role="alert"><CodedMessage text={openError.message} /></p>}
-    {attempt.cancel_requested && <p>Cancellation requested{attempt.cancel_response ? ` · ${attempt.cancel_response}` : ''}; source outcome remains authoritative.</p>}
+    {attempt.cancel_requested && <p>Cancellation requested.</p>}
     {retry && <details><summary>Retry source · unobserved outcome acknowledged</summary><p>This attempt retried this task’s {attemptName(task, retry.source_attempt_id)} and started fresh; the original remote outcome remains unobserved.</p></details>}
     {attempt.worktree && <p className="dagJobs__ids">Worktree {reasonText(attempt.worktree.state).toLowerCase()} · branch {attempt.worktree.branch}{attempt.worktree.error ? ` · ${attempt.worktree.error}` : ''}</p>}
     <ReviewEvidence attempt={attempt} className="dagJobs__ids" />
