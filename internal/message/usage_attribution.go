@@ -22,7 +22,7 @@ func (a *Authority) makeUsageAttribution(ctx context.Context, job *dispatchJob, 
 		RequestedBinding: job.binding, SelectedBinding: req.Binding, Metadata: provider.metadata,
 		CredentialReferenceID: req.Credential.ReferenceID(), CredentialGeneration: req.Credential.Generation(),
 		EffectiveAuthSource: &auth, AuthEvidenceClass: "observed", ConfigRevision: job.op.configRevision, AdmittedAt: time.Now().UTC(),
-		SelectedRouteModel: seam.CloneRouteModelCoordinate(req.RouteModel), Purpose: req.Purpose, ReplyMaxTokens: req.MaxTokens}
+		SelectedRouteModel: seam.CloneRouteModelCoordinate(req.RouteModel), Purpose: req.Purpose, RequestedBy: job.requestedBy, ReplyMaxTokens: req.MaxTokens}
 	if req.RequestSettings != nil && req.RequestSettings.ContextWindowTokens != nil {
 		window := *req.RequestSettings.ContextWindowTokens
 		attr.ContextWindowTokens = &window

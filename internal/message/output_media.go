@@ -10,7 +10,7 @@ import (
 // will run it (after any policy or admission swap). Context preparation never
 // makes images and gets neither.
 func (a *Authority) attachOutputMedia(job *dispatchJob, adapter seam.ProviderAdapter, req *seam.DispatchRequest) {
-	if req.Purpose == "context_compaction" {
+	if req.Purpose == seam.PurposeContextCompaction || req.Purpose == seam.PurposeMCPSampling {
 		req.ModelMedia, req.OutputMediaInstructions = nil, ""
 		return
 	}

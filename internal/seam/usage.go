@@ -39,7 +39,9 @@ type UsageModelWindow struct {
 }
 
 type UsageAttribution struct {
-	Purpose               string                     `json:"purpose,omitempty"`
+	Purpose string `json:"purpose,omitempty"`
+	// RequestedBy names the MCP server a sampling request was made for.
+	RequestedBy           string                     `json:"requested_by,omitempty"`
 	ReplyMaxTokens        int64                      `json:"reply_max_tokens,omitempty"`
 	ContextWindowTokens   *int64                     `json:"context_window_tokens,omitempty"`
 	FullInputWindow       bool                       `json:"full_input_window,omitempty"`

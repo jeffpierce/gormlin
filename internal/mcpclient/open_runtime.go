@@ -2,6 +2,7 @@ package mcpclient
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync/atomic"
 	"time"
@@ -38,14 +39,23 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 	if command != nil {
 		stderr, _ = command.Stderr.(*stderrTail)
 	}
-	connectCtx, stop := context.WithTimeout(baseCtx, 15*time.Second)
+	// The handshake is bounded, but its context is not cancelled once the
+	// handshake succeeds: a transport may open its stream under it (the older
+	// SSE transport's event stream is), so it lives as long as the session.
+	connectCtx, stop := context.WithCancelCause(baseCtx)
+	handshake := time.AfterFunc(15*time.Second, func() { stop(context.DeadlineExceeded) })
 	connectCtx, auth := observeAuthentication(connectCtx)
 	cs, err := client.Connect(connectCtx, transport, nil)
+	handshake.Stop()
 	if err != nil {
 		// Classify while the connect context is live: stop() cancels it, and a
 		// cancelled context reads as the caller's cancellation, not a 401 or 403.
 		authRequired := isAuthenticationError(authenticationError(connectCtx, auth, err))
-		stop()
+		cause := safeCause(err)
+		if errors.Is(context.Cause(connectCtx), context.DeadlineExceeded) {
+			cause = "timed_out"
+		}
+		stop(context.Canceled)
 		stopOnPrepareCancel()
 		cancel()
 		if closeTransport != nil {
@@ -54,9 +64,8 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 		if authRequired {
 			return nil, connectionFailure{cause: "auth_required", stderr: stderrText(stderr)}
 		}
-		return nil, connectionFailure{cause: safeCause(err), stderr: stderrText(stderr)}
+		return nil, connectionFailure{cause: cause, stderr: stderrText(stderr)}
 	}
-	stop()
 	state := cs.InitializeResult()
 	version := ""
 	if state != nil {

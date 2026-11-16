@@ -32,6 +32,8 @@ func (t *observedRoundTripper) RoundTrip(request *http.Request) (*http.Response,
 			copyRequest.Header.Set(name, value)
 		}
 	}
+	owner := ""
+	var sent []byte
 	if request.Body != nil {
 		prefix, err := io.ReadAll(io.LimitReader(request.Body, maxObservedFrame+1))
 		if err != nil {
@@ -40,6 +42,7 @@ func (t *observedRoundTripper) RoundTrip(request *http.Request) (*http.Response,
 		}
 		if len(prefix) <= maxObservedFrame {
 			t.observer.outbound(prefix)
+			owner, sent = progressTokenOf(prefix), prefix
 		}
 		copyRequest.Body = &replayedBody{Reader: io.MultiReader(bytes.NewReader(prefix), request.Body), original: request.Body}
 	}
@@ -47,9 +50,16 @@ func (t *observedRoundTripper) RoundTrip(request *http.Request) (*http.Response,
 	if err != nil {
 		return nil, err
 	}
+	if sent != nil {
+		t.observer.delivered(sent)
+	}
 	t.observer.observeHTTP(request.Context(), response.StatusCode)
 	if response.Body != nil {
-		response.Body = &observedBody{ReadCloser: response.Body, observer: t.observer, eventStream: strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream")}
+		if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
+			response.Body = &eventStreamBody{ReadCloser: response.Body, observer: t.observer, owner: owner}
+		} else {
+			response.Body = &observedBody{ReadCloser: response.Body, observer: t.observer}
+		}
 	}
 	return response, nil
 }

@@ -38,6 +38,7 @@ type Request struct {
 	Agent        seam.OpaqueID  `json:"agent,omitempty"`
 	AgentRun     *seam.OpaqueID `json:"agent_run,omitempty"`
 	Purpose      string         `json:"purpose,omitempty"`
+	RequestedBy  string         `json:"requested_by,omitempty"`
 
 	Account         seam.OpaqueID      `json:"account"`
 	AccountLabel    string             `json:"account_label,omitempty"`

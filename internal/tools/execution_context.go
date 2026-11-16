@@ -37,6 +37,16 @@ type ExecutionContext struct {
 	AcceptedAt    time.Time
 	OperationDone <-chan struct{}
 	EnterTool     func(context.Context, string, bool) (func(context.Context) error, error)
+	// ParkForOperator lets a host tool that is already running wait on the
+	// person mid-call (an MCP server's question): the operation then reads as
+	// waiting on the person, exactly as for an operator-wait tool, until resume
+	// is called. Nil when no operation owns the call.
+	ParkForOperator func(ctx context.Context, callID string) (resume func(context.Context) error, err error)
+	// Sample runs a model request an MCP server asked for during this call on
+	// the operation's own route, admitted, capped and recorded as the
+	// operation's usage; the reply is for the server only. Nil when no
+	// operation owns the call.
+	Sample func(ctx context.Context, request seam.MCPSamplingRequest) (seam.MCPSamplingReply, error)
 	// LatestHumanInput reads the latest actually-delivered human input identity
 	// for this operation. It is host-owned and cannot be supplied by tool args.
 	LatestHumanInput func() seam.OpaqueID

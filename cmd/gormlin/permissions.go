@@ -57,6 +57,9 @@ func (w *windowStartup) wireNormalPermissions(d windowDeps, normal *windowNormal
 		return fmt.Errorf("compose tool permissions: %w", err)
 	}
 	normal.deps.Permissions = perms
+	if normal.mcpClients != nil {
+		normal.mcpClients.manager.SetSamplingConsent(perms)
+	}
 	normal.deps.Containers = newContainerRuntimeBridge(w.log)
 	normal.deps.DefaultBrowser = newDefaultBrowserBridge(d.homes.Settings, w.log)
 	review, err := mcpReviewTable()

@@ -55,6 +55,9 @@ type fakeServerSetup struct {
 	versions []string
 	tools    func(*mcp.Server)
 	options  *mcp.ServerOptions
+	// sse serves the older HTTP+SSE transport, where every server message
+	// arrives on one stream.
+	sse bool
 }
 
 type harness struct {
@@ -78,8 +81,13 @@ func newHarness(t *testing.T, setup fakeServerSetup, bootRoot string) *harness {
 	// The SDK serves 2026-07-28 only statelessly; a stateful server negotiates
 	// the revision before it.
 	stateless := len(setup.versions) == 1 && setup.versions[0] == modernProtocol
-	listener := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
-		&mcp.StreamableHTTPOptions{Stateless: stateless}))
+	var handler http.Handler = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
+		&mcp.StreamableHTTPOptions{Stateless: stateless})
+	transport := "streamable-http"
+	if setup.sse {
+		handler, transport = mcp.NewSSEHandler(func(*http.Request) *mcp.Server { return server }, nil), "sse"
+	}
+	listener := httptest.NewServer(handler)
 	t.Cleanup(listener.Close)
 	logs := &lockedLog{}
 	manager := NewManager(context.Background(), slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})), nil)
@@ -88,7 +96,7 @@ func newHarness(t *testing.T, setup fakeServerSetup, bootRoot string) *harness {
 	manager.SetQuestions(questions)
 	manager.SetWorkspaceRoots(bootRoot, "")
 	name := "asking"
-	cfg := seam.MCPServerConfig{Name: name, Enabled: true, Transport: "streamable-http", URL: listener.URL}
+	cfg := seam.MCPServerConfig{Name: name, Enabled: true, Transport: seam.MCPTransport(transport), URL: listener.URL}
 	if err := manager.ApplyConfig(context.Background(), []seam.MCPServerConfig{cfg}, 1); err != nil {
 		t.Fatalf("connect to the fake server: %v", err)
 	}
@@ -136,7 +144,7 @@ func (h *harness) waitQuestion() askuser.Question {
 // receipts copies the server-request and capability receipts into the test
 // output, where the run's evidence is read.
 func (h *harness) receipts() {
-	for _, words := range [][]string{{"capabilities negotiated"}, {"server request settled"}, {"roots changed"}, {"stopped call told"}, {"input round"}, {"question shape"}} {
+	for _, words := range [][]string{{"capabilities negotiated"}, {"server request settled"}, {"roots changed"}, {"stopped call told"}, {"answered the server first"}, {"input round"}, {"question shape"}, {"sampling"}, {"link required"}} {
 		for _, line := range h.log.lines(words...) {
 			h.t.Log(line)
 		}

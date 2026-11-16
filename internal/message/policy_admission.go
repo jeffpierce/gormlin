@@ -79,7 +79,10 @@ func (a *Authority) admitProviderBoundary(ctx context.Context, job *dispatchJob,
 		if err != nil {
 			return zero, err
 		}
-		if a.policyParks {
+		// A server's sampling request is never parked for a ruling: a ceiling
+		// that holds it is the server's refusal (sampling.go).
+		parks := a.policyParks && prepared.Purpose != seam.PurposeMCPSampling
+		if parks {
 			preparation, prepareErr := a.preparePolicyPark(job, id, prepared, canonical)
 			if prepareErr != nil {
 				return zero, prepareErr
@@ -107,7 +110,7 @@ func (a *Authority) admitProviderBoundary(ctx context.Context, job *dispatchJob,
 			job.policyResume = nil
 			return policyBoundaryAdmission{attribution: attr, request: prepared, adapter: adapter}, nil
 		}
-		if !a.policyParks {
+		if !parks {
 			return zero, err
 		}
 		parkID := seam.OpaqueID("")

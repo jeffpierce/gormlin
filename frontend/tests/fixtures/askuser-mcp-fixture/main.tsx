@@ -8,7 +8,7 @@ import type { AskUserAnswer, AskUserQuestion } from '../../../src/bridge/askUser
 
 const base = { conversation_id: 'c-main', operation_id: 'op-1', tool_call_id: 'call-1', options: [], multiple: false, created_at: '2026-11-15T22:00:00Z' };
 
-/** One question of each shape an MCP server can ask: a form with every field kind, a link, and an agent's own question for comparison. */
+/** One question of each shape an MCP server can ask: a form with every field kind, a link, the consent ask for its sampling request, and an agent's own question for comparison. */
 const QUESTIONS: readonly AskUserQuestion[] = [
   { ...base, question_id: 'q-form', mcp_server: 'issue-tracker', question: 'Which project should the new issue go to, and how urgent is it?',
     form: [
@@ -21,6 +21,16 @@ const QUESTIONS: readonly AskUserQuestion[] = [
     ] },
   { ...base, question_id: 'q-url', mcp_server: 'issue-tracker', question: 'Sign in to the issue tracker to continue.',
     url: 'https://tracker.example.com/oauth/authorize?client=gormlin&state=4f9a2c' },
+  // The consent ask before a server runs the agent's model below Full access: the existing permission card,
+  // worded as toolperm's cardQuestion builds it for subject mcp.sample.
+  { ...base, question_id: 'q-sampling', tool_call_id: 'call-1#sampling-1',
+    question: "The MCP server \"issue-tracker\" asks to run this conversation's model once. Its request is shown below as the server wrote it; the reply goes to the server only, and the request counts toward this conversation's usage."
+      + "\n\nAction: mcp.sample\nAgent: agent\nTarget: mcp_server:issue-tracker\nWhy you are asked: a server asks to run the agent's model under an access tier below Full"
+      + '\n\nCall: 1 message(s), a system prompt of 19 characters, up to 400 tokens. Message to answer: Summarize the three newest issues in one paragraph.',
+    options: [{ label: 'Allow once', description: 'Run this call only.' },
+      { label: 'Allow for this conversation', description: 'Until Gormlin stops, for mcp_server:issue-tracker. Never saved; revoke in Admin.' },
+      { label: 'Always allow', description: 'Saved rule: mcp.sample for agent on mcp_server:issue-tracker.' },
+      { label: 'Deny', description: 'Refuse it. Type your own reply instead to tell the agent why.' }] },
   { ...base, question_id: 'q-agent', question: 'Should I rebase the branch before opening the pull request?',
     options: [{ label: 'Yes, rebase first' }, { label: 'No, open it as it is' }] },
 ] as unknown as readonly AskUserQuestion[];

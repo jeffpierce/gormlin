@@ -27,7 +27,7 @@ func (s *Store) PreviousCompletedContextAttempt(ctx context.Context, latest seam
 		if a.AdmittedAt.After(latest.AdmittedAt) || (a.AdmittedAt.Equal(latest.AdmittedAt) && a.AttemptID >= latest.AttemptID) {
 			return false
 		}
-		if a.Purpose == "context_compaction" || !completedInputObservation(v.LastObservation) {
+		if !seam.MeasuresConversationContext(a.Purpose) || !completedInputObservation(v.LastObservation) {
 			return false
 		}
 		if selected != nil {

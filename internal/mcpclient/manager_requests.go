@@ -18,11 +18,13 @@ type Questions interface {
 // installed after a session opened still receives it.
 type requestDeps struct {
 	questions   func() Questions
+	consent     func() SamplingConsent
 	defaultRoot string
 }
 
 type askSettings struct {
 	questions Questions
+	consent   SamplingConsent
 	// bootRoot and configuredRoot give the workspace folder of a conversation
 	// that pins none: the Admin > Tools setting, else the folder found at start.
 	bootRoot, configuredRoot string
@@ -40,6 +42,15 @@ func (a askSettings) defaultRoot() string {
 func (m *Manager) SetQuestions(questions Questions) {
 	m.asksMu.Lock()
 	m.asks.questions = questions
+	m.asksMu.Unlock()
+}
+
+// SetSamplingConsent installs the tool-permission authority that asks the
+// person before a server runs the agent's model below Full access. Without
+// one, such a request is refused there.
+func (m *Manager) SetSamplingConsent(consent SamplingConsent) {
+	m.asksMu.Lock()
+	m.asks.consent = consent
 	m.asksMu.Unlock()
 }
 
@@ -76,5 +87,9 @@ func (m *Manager) requestDeps() requestDeps {
 		m.asksMu.Lock()
 		defer m.asksMu.Unlock()
 		return m.asks.questions
+	}, consent: func() SamplingConsent {
+		m.asksMu.Lock()
+		defer m.asksMu.Unlock()
+		return m.asks.consent
 	}}
 }

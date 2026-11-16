@@ -39,6 +39,10 @@ func (m *Manager) Call(ctx context.Context, name, tool string, arguments json.Ra
 	defer cancel()
 	stop := context.AfterFunc(s.ctx, cancel)
 	defer stop()
+	// The SDK request is cancelled only after a stopped call has handed the
+	// server the person's cancel for any question it was still asking.
+	sendCtx, cancelSend := context.WithCancel(context.WithoutCancel(callCtx))
+	defer cancelSend()
 	callID := uuid.NewString()
 	started := time.Now()
 	execution := tools.ExecutionContextFrom(ctx)
@@ -47,8 +51,15 @@ func (m *Manager) Call(ctx context.Context, name, tool string, arguments json.Ra
 	// Gormlin while serving it belongs to this call's conversation.
 	tracked := s.requests.calls.begin(callCtx, execution)
 	defer s.requests.calls.end(tracked)
+	stopSend := context.AfterFunc(callCtx, func() { s.requests.settle(tracked); cancelSend() })
+	defer stopSend()
 	s.requests.announceForCall(tracked)
-	outcome := s.callWithInputRounds(callCtx, tracked, tool, arguments)
+	outcome := s.callWithInputRounds(callCtx, sendCtx, tracked, tool, arguments)
+	if outcome.err == nil && callCtx.Err() != nil {
+		// A stopped call's result is not used, even when the server finished
+		// after reading the person's cancel.
+		outcome.err, outcome.cause = errors.New("MCP call stopped"), "stopped"
+	}
 	typedErr := outcome.typedErr
 	authRequired := isAuthenticationError(typedErr)
 	if authRequired {
@@ -67,6 +78,10 @@ func (m *Manager) Call(ctx context.Context, name, tool string, arguments json.Ra
 		return seam.MCPCallResult{}, outcome.err
 	}
 	if !outcome.captured {
+		if refusal := tracked.refused(); refusal != "" && typedErr != nil {
+			logCallEnd(m.log, s, name, tool, callID, execution, started, "failed", "server_request_refused", "input_rounds", outcome.rounds)
+			return seam.MCPCallResult{}, errors.New(refusal)
+		}
 		if typedErr != nil {
 			cause := callFailureCause(callCtx, typedErr)
 			logCallEnd(m.log, s, name, tool, callID, execution, started, "failed", cause, "input_rounds", outcome.rounds)
@@ -94,7 +109,7 @@ func (m *Manager) Call(ctx context.Context, name, tool string, arguments json.Ra
 		result, cause = "raw_result_recovered", "typed_result_rejected"
 	}
 	logCallEnd(m.log, s, name, tool, callID, execution, started, result, cause, "input_rounds", outcome.rounds)
-	return seam.MCPCallResult{Server: name, Tool: tool, Generation: s.generation, Result: raw}, nil
+	return seam.MCPCallResult{Server: name, Tool: tool, Generation: s.generation, Result: raw, Notes: tracked.takeNotes()}, nil
 }
 
 // validateCompleteResult checks the final result of a call. A result asking

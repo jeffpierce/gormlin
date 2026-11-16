@@ -44,7 +44,9 @@ func (r *serverRequests) elicit(corr *correlation, receipt *requestReceipt, para
 		return &mcp.ElicitResult{Action: elicitDecline}, nil
 	}
 	id := askuser.Identity{ConversationID: corr.conversation, OperationID: corr.operation, ToolCallID: corr.toolCall}
+	endAsking := corr.call.beginAsking()
 	reply, err := questions.WaitMCP(corr.ctx, id, string(receipt.requestID), request)
+	endAsking()
 	if err != nil {
 		if corr.ctx.Err() != nil {
 			receipt.finish("cancelled", "turn_stopped", "sent", elicitCancel)

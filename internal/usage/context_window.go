@@ -29,7 +29,7 @@ func (s *Store) RecentConversationAttempts(ctx context.Context, conversationID s
 	}
 	states := s.attempts.matching(func(st *attemptState) bool {
 		a := st.view.Attribution
-		return a.ConversationID == conversationID && a.Purpose != "context_compaction"
+		return a.ConversationID == conversationID && seam.MeasuresConversationContext(a.Purpose)
 	})
 	if len(states) > limit {
 		states = states[:limit]
@@ -52,7 +52,7 @@ func (s *Store) RecentAccountAttempts(ctx context.Context, accountID seam.Opaque
 		if a.SelectedRouteModel != nil {
 			account = a.SelectedRouteModel.AccountID
 		}
-		return account == accountID && a.Purpose != "context_compaction"
+		return account == accountID && seam.MeasuresConversationContext(a.Purpose)
 	})
 	if len(states) > limit {
 		states = states[:limit]

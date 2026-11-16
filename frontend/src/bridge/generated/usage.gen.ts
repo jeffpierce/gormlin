@@ -319,6 +319,7 @@ export interface UsageAttemptView {
 
 export interface UsageAttribution {
   readonly purpose?: string;
+  readonly requested_by?: string;
   readonly reply_max_tokens?: number;
   readonly context_window_tokens?: number;
   readonly full_input_window?: boolean;

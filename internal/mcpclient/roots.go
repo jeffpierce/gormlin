@@ -51,21 +51,27 @@ func fileURI(path string) string {
 	return (&url.URL{Scheme: "file", Path: clean}).String()
 }
 
-// answerRootsRequest answers a roots/list the server sends as its own request.
-func (r *serverRequests) answerRootsRequest(ctx context.Context) (mcp.Result, error) {
-	corr, release, _ := r.calls.correlate(ctx)
+// answerRootsRequest answers a roots/list the server sends as its own request:
+// the folder of the call it was sent for; with no call in flight, the folder
+// the server was last told; with calls from several conversations and nothing
+// on the wire saying which, the folder they share, or a refusal.
+func (r *serverRequests) answerRootsRequest(ctx context.Context, meta mcp.Meta) (mcp.Result, error) {
+	corr, release, cause := r.calls.correlate(ctx, meta)
 	defer release()
-	receipt := r.receipt("roots", "", corr, "server_request")
+	receipt := r.serverReceipt("roots", corr, meta)
 	workspace, inFlight, shared := r.calls.sharedWorkspace()
-	if !shared {
-		receipt.finish("refused", "tool_calls_with_different_workspaces_in_flight", "calls_in_flight", inFlight)
-		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "Tool calls from conversations with different workspace folders are in progress on this server; ask again during one of them."}
-	}
 	source := "tool_call"
-	if inFlight == 0 {
+	switch {
+	case corr != nil:
+		workspace = corr.workspace
+	case cause == "no_tool_call_in_flight":
 		r.roots.mu.Lock()
 		workspace, source = r.roots.announced, "last_announced"
 		r.roots.mu.Unlock()
+	case !shared:
+		sentence := r.calls.refuseUnrelated("asked for its folders")
+		receipt.finish("refused", "unrelated_request_during_several_conversations", "calls_in_flight", inFlight)
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: sentence}
 	}
 	roots := rootList(workspace)
 	receipt.finish("answered", "", "root_count", len(roots), "source", source, "calls_in_flight", inFlight)

@@ -111,7 +111,11 @@ func Handler(deps Deps) tools.RichHandler {
 			if callErr != nil {
 				return tools.ToolResult{}, callErr
 			}
-			return deps.MapResult(ctx, result)
+			mapped, mapErr := deps.MapResult(ctx, result)
+			if mapErr == nil {
+				appendHostNotes(&mapped, result.Notes)
+			}
+			return mapped, mapErr
 		case "read_result":
 			if deps.ReadResult == nil {
 				return tools.ToolResult{}, errors.New("MCP result artifact reader is unavailable")

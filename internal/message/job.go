@@ -78,6 +78,9 @@ type dispatchJob struct {
 	preparedEstimate int64
 	contextOverflow  *contextOverflowRecovery
 	rejectedSummary  *rejectedRequest
+	// requestedBy names the MCP server a sampling side job runs for
+	// (sampling.go); empty for the turn's own requests.
+	requestedBy string
 	// providerRejectedImages is set for the rest of the operation once the
 	// provider refused its images (image_provider_rejection.go): every later
 	// request replaces non-newest images with placeholders.

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -25,6 +24,10 @@ type rawObserver struct {
 	// orders keeps the written field order of question frames (elicit_order.go).
 	orders    map[string][]string
 	orderKeys []string
+	// relations, deliveries: observer_relation.go.
+	relations    map[string]string
+	relationKeys []string
+	deliveries   map[string]chan struct{}
 }
 
 func newRawObserver() *rawObserver {
@@ -65,7 +68,11 @@ func (o *rawObserver) outbound(frame []byte) {
 	o.mu.Unlock()
 }
 
-func (o *rawObserver) inbound(frame []byte) {
+func (o *rawObserver) inbound(frame []byte) { o.inboundOn(frame, "") }
+
+// inboundOn observes one incoming frame; owner is the progress token of the
+// call whose HTTP response carried it, empty when none did.
+func (o *rawObserver) inboundOn(frame []byte, owner string) {
 	var message struct {
 		ID     json.RawMessage `json:"id"`
 		Method string          `json:"method"`
@@ -75,8 +82,11 @@ func (o *rawObserver) inbound(frame []byte) {
 	if json.Unmarshal(frame, &message) != nil || len(message.ID) == 0 {
 		return
 	}
-	if message.Method == "elicitation/create" {
-		o.noteElicitation(message.Params)
+	if serverRequestMethods[message.Method] {
+		o.noteServerRequest(message.ID, owner)
+		if message.Method == "elicitation/create" {
+			o.noteElicitation(message.Params)
+		}
 		return
 	}
 	if len(message.Result) == 0 {
@@ -120,10 +130,15 @@ type observedConnection struct {
 }
 
 func (c *observedConnection) Write(ctx context.Context, message jsonrpc.Message) error {
-	if frame, err := jsonrpc.EncodeMessage(message); err == nil {
+	frame, encodeErr := jsonrpc.EncodeMessage(message)
+	if encodeErr == nil {
 		c.observer.outbound(frame)
 	}
-	return c.Connection.Write(ctx, message)
+	err := c.Connection.Write(ctx, message)
+	if err == nil && encodeErr == nil {
+		c.observer.delivered(frame)
+	}
+	return err
 }
 func (c *observedConnection) Read(ctx context.Context) (jsonrpc.Message, error) {
 	message, err := c.Connection.Read(ctx)
@@ -131,62 +146,29 @@ func (c *observedConnection) Read(ctx context.Context) (jsonrpc.Message, error) 
 		if frame, encodeErr := jsonrpc.EncodeMessage(message); encodeErr == nil {
 			c.observer.inbound(frame)
 		}
+		message = annotateMessage(message, c.observer)
 	}
 	return message, err
 }
 
-func parseSSEFrames(data []byte, accept func([]byte), pending *[]byte) {
-	*pending = append(*pending, data...)
-	for {
-		end := bytes.Index(*pending, []byte("\n\n"))
-		width := 2
-		if end < 0 {
-			end = bytes.Index(*pending, []byte("\r\n\r\n"))
-			width = 4
-		}
-		if end < 0 {
-			if len(*pending) > maxObservedFrame {
-				*pending = (*pending)[:0]
-			}
-			return
-		}
-		frame := append([]byte(nil), (*pending)[:end]...)
-		*pending = append((*pending)[:0], (*pending)[end+width:]...)
-		var lines []string
-		for _, line := range strings.Split(strings.ReplaceAll(string(frame), "\r\n", "\n"), "\n") {
-			if strings.HasPrefix(line, "data:") {
-				lines = append(lines, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
-			}
-		}
-		if len(lines) > 0 {
-			accept([]byte(strings.Join(lines, "\n")))
-		}
-	}
-}
-
+// observedBody observes a JSON (not event-stream) response body: its one
+// message is a response, never a request of the server's.
 type observedBody struct {
 	io.ReadCloser
-	observer    *rawObserver
-	eventStream bool
-	buf         []byte
-	pending     []byte
-	oversized   bool
-	once        sync.Once
+	observer  *rawObserver
+	buf       []byte
+	oversized bool
+	once      sync.Once
 }
 
 func (b *observedBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
-	if n > 0 {
-		chunk := p[:n]
-		if b.eventStream {
-			parseSSEFrames(chunk, b.observer.inbound, &b.pending)
-		} else if !b.oversized {
-			if len(b.buf)+n <= maxObservedFrame {
-				b.buf = append(b.buf, chunk...)
-			} else {
-				b.buf = nil
-				b.oversized = true
-			}
+	if n > 0 && !b.oversized {
+		if len(b.buf)+n <= maxObservedFrame {
+			b.buf = append(b.buf, p[:n]...)
+		} else {
+			b.buf = nil
+			b.oversized = true
 		}
 	}
 	if err == io.EOF {
@@ -197,7 +179,7 @@ func (b *observedBody) Read(p []byte) (int, error) {
 func (b *observedBody) Close() error { b.finish(); return b.ReadCloser.Close() }
 func (b *observedBody) finish() {
 	b.once.Do(func() {
-		if !b.eventStream && !b.oversized && len(b.buf) > 0 {
+		if !b.oversized && len(b.buf) > 0 {
 			b.observer.inbound(b.buf)
 		}
 	})

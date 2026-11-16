@@ -20,7 +20,9 @@ func attemptModelRoute(binding seam.BindingCoordinate) (model, route string) {
 
 // Each adapter invocation is its own accounting attempt, including tool loops.
 func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter, req seam.DispatchRequest, sink seam.StreamSink) (returned seam.DispatchOutcome, returnedErr error) {
-	preparingContext := req.Purpose == "context_compaction"
+	// Sampling (sampling.go) is detached like the summary and never claims the live attempt.
+	sampling := req.Purpose == seam.PurposeMCPSampling
+	preparingContext := req.Purpose == seam.PurposeContextCompaction || sampling
 	if preparingContext {
 		previousID, previousEffect, previousEffectAt := job.currentUsageAttemptID, job.currentAttemptEffect, job.currentAttemptEffectAt
 		previousModel, previousRoute := job.currentAttemptModel, job.currentAttemptRoute
@@ -67,7 +69,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	job.currentAttemptEffectAt = time.Time{}
 	job.currentUsageAttemptID, job.currentAttemptModel, job.currentAttemptRoute = "", "", ""
 	a.mu.Lock()
-	if a.inFlight[job.op.operationID] == job.op {
+	if a.inFlight[job.op.operationID] == job.op && !sampling {
 		job.op.attemptID = ""
 	}
 	a.mu.Unlock()
@@ -194,13 +196,13 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		}
 	}
 	a.mu.Lock()
-	if a.inFlight[job.op.operationID] == job.op {
+	if a.inFlight[job.op.operationID] == job.op && !sampling {
 		job.op.attemptID = id
 	}
 	a.mu.Unlock()
 	defer func() {
 		a.mu.Lock()
-		if a.inFlight[job.op.operationID] == job.op && job.op.attemptID == id {
+		if a.inFlight[job.op.operationID] == job.op && job.op.attemptID == id && !sampling {
 			job.op.attemptID = ""
 		}
 		a.mu.Unlock()

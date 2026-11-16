@@ -9,6 +9,11 @@ import (
 // HostContextInstructions combines detached host policy for the provider's
 // system/developer channel, separately from chat content.
 func HostContextInstructions(req seam.DispatchRequest) string {
+	if req.Purpose == seam.PurposeMCPSampling {
+		// A server's sampling request carries its own system prompt only:
+		// nothing of the conversation, the agent or the host's policy.
+		return strings.TrimSpace(req.ContextPreparationInstructions)
+	}
 	preparation, media := "", req.OutputMediaInstructions
 	if req.Purpose == "context_compaction" {
 		preparation, media = req.ContextPreparationInstructions, ""

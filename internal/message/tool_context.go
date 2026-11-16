@@ -55,7 +55,7 @@ func dispatchToolContextOn(parent context.Context, a *Authority, job *dispatchJo
 		personalDatabase = seam.AgentPersonalDatabaseName(cmd.StandingAgentID)
 	}
 	ctx = tools.WithExecutionContext(ctx, tools.ExecutionContext{OperationID: job.op.operationID, ConfigRevision: job.op.configRevision, PermissionTier: job.op.permissionTier,
-		AcceptedOrigin: accepted, StandingAgentID: cmd.StandingAgentID, AcceptedAt: job.acceptedAt, OperationDone: ctx.Done(), EnterTool: a.enterTool(job.op),
+		AcceptedOrigin: accepted, StandingAgentID: cmd.StandingAgentID, AcceptedAt: job.acceptedAt, OperationDone: ctx.Done(), EnterTool: a.enterTool(job.op), ParkForOperator: a.parkRunningTool(job.op), Sample: a.sampleForTool(job),
 		LatestHumanInput: latestHumanInput, Writer: writer, PersonalPalaceDatabase: personalDatabase,
 		ExplicitPersonalPalaceDatabase: explicitPersonalDatabase, WorkspaceRoot: job.op.workspaceRoot,
 		GoalExecution: job.op.goalExecution, HumanSourceMessageID: goalHumanSource(job, latestHumanInput()),

@@ -109,12 +109,13 @@ func TestServerQuestionIsAnsweredOnTheCard(t *testing.T) {
 			if got := h.log.lines("kind=elicitation", "outcome=answered", "conversation_id=conversation-1", "operation_id=operation-1"); len(got) != 1 {
 				t.Fatalf("answered receipts = %v", got)
 			}
-			if lines := h.log.lines("capabilities negotiated", "protocol_version="+protocol, "sampling=false"); len(lines) != 1 {
+			if lines := h.log.lines("capabilities negotiated", "protocol_version="+protocol, "sampling=true", "sampling_tools=false"); len(lines) != 1 {
 				t.Fatalf("capability receipt = %v", lines)
 			}
 			if protocol == legacyProtocol {
 				caps := <-capabilities
-				if caps.Elicitation == nil || caps.Elicitation.Form == nil || caps.Elicitation.URL == nil || !caps.Roots.ListChanged || caps.Sampling != nil {
+				if caps.Elicitation == nil || caps.Elicitation.Form == nil || caps.Elicitation.URL == nil || !caps.Roots.ListChanged ||
+					caps.Sampling == nil || caps.Sampling.Tools != nil || caps.Sampling.Context != nil {
 					t.Fatalf("server saw capabilities %+v", caps)
 				}
 			}
@@ -164,15 +165,16 @@ func TestStoppedTurnCancelsTheOpenQuestion(t *testing.T) {
 			if len(h.questions.Pending()) != 0 {
 				t.Fatal("the question stayed on the card after the turn stopped")
 			}
-			if protocol == modernProtocol {
-				select {
-				case line := <-seen:
-					if !strings.HasPrefix(line, "action=cancel ") {
-						t.Fatalf("server was told %q, want the protocol's cancel", line)
-					}
-				case <-time.After(5 * time.Second):
-					t.Fatal("the server was not told the question was cancelled")
+			// Both protocols: the server reads the person's cancel. On the older
+			// one it arrives before the call's own cancellation, which would
+			// otherwise withdraw the question unanswered.
+			select {
+			case line := <-seen:
+				if !strings.HasPrefix(line, "action=cancel ") {
+					t.Fatalf("server was told %q, want the protocol's cancel", line)
 				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the server was not told the question was cancelled")
 			}
 			for len(h.log.lines("kind=elicitation", "outcome=cancelled", "cause=turn_stopped")) == 0 && time.Now().Before(deadline) {
 				time.Sleep(5 * time.Millisecond)

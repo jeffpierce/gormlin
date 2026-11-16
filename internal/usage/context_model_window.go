@@ -20,7 +20,7 @@ func (s *Store) RetainedOperationModelWindow(ctx context.Context, latest seam.Us
 		a := st.view.Attribution
 		return a.OperationID == latest.OperationID && a.ConversationID == latest.ConversationID &&
 			!a.AdmittedAt.After(cutoff) && a.AttemptID != latest.AttemptID &&
-			a.Purpose != "context_compaction" && a.ModelWindow != nil && a.ModelWindow.InputTokenLimit > 0
+			seam.MeasuresConversationContext(a.Purpose) && a.ModelWindow != nil && a.ModelWindow.InputTokenLimit > 0
 	})
 	for _, st := range states {
 		view := st.view

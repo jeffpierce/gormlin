@@ -92,6 +92,9 @@ type MCPCallResult struct {
 	Tool       string          `json:"tool"`
 	Generation uint64          `json:"generation"`
 	Result     json.RawMessage `json:"result"`
+	// Notes are host-authored lines for the call's result, never server
+	// content (for example that the server ran the agent's model).
+	Notes []string `json:"notes,omitempty"`
 }
 
 type MCPStatusReply struct {

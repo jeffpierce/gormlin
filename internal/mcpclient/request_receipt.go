@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // requestReceipt is the one INFO line every request a server makes of Gormlin
@@ -14,9 +15,11 @@ type requestReceipt struct {
 	kind           string
 	requestID      seam.OpaqueID
 	inputRequestID string
-	path           string
-	corr           *correlation
-	started        time.Time
+	// serverRequestID is the JSON-RPC id of a request the server sent as its own.
+	serverRequestID string
+	path            string
+	corr            *correlation
+	started         time.Time
 }
 
 // receipt starts one. path is input_round when the request came inside a tool
@@ -26,6 +29,13 @@ func (r *serverRequests) receipt(kind, inputRequestID string, corr *correlation,
 		path: path, corr: corr, started: time.Now()}
 }
 
+// serverReceipt starts the receipt of a request the server sent as its own.
+func (r *serverRequests) serverReceipt(kind string, corr *correlation, meta mcp.Meta) *requestReceipt {
+	receipt := r.receipt(kind, "", corr, "server_request")
+	receipt.serverRequestID, _ = requestAnnotation(meta)
+	return receipt
+}
+
 // finish logs the outcome: answered, declined, cancelled or refused (with the
 // cause). extra carries counts or decisions, never values.
 func (rc *requestReceipt) finish(outcome, cause string, extra ...any) {
@@ -33,6 +43,9 @@ func (rc *requestReceipt) finish(outcome, cause string, extra ...any) {
 		"config_revision", rc.r.revision, "kind", rc.kind, "request_id", rc.requestID, "path", rc.path}
 	if rc.inputRequestID != "" {
 		args = append(args, "input_request_id", rc.inputRequestID)
+	}
+	if rc.serverRequestID != "" {
+		args = append(args, "server_request_id", rc.serverRequestID)
 	}
 	if rc.corr != nil {
 		args = append(args, "conversation_id", rc.corr.conversation, "operation_id", rc.corr.operation, "tool_call_id", rc.corr.toolCall)

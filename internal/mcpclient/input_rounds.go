@@ -37,12 +37,25 @@ type roundsOutcome struct {
 // server returns a complete result. Every input request gets its own receipt;
 // a stopped turn cancels the open questions and the server is sent the
 // protocol's cancel in one last round, whose result is discarded.
-func (s *runtimeSession) callWithInputRounds(ctx context.Context, call *trackedCall, tool string, arguments json.RawMessage) roundsOutcome {
+//
+// ctx is the call's stop signal; send is the context each round is sent
+// under, which is cancelled only once the person's answers are handed over.
+func (s *runtimeSession) callWithInputRounds(ctx, send context.Context, call *trackedCall, tool string, arguments json.RawMessage) roundsOutcome {
 	var responses mcp.InputResponseMap
-	state, shed := "", 0
+	state, shed, linkRetries := "", 0, 0
 	for round := 1; ; round++ {
-		out := s.sendRound(ctx, tool, arguments, responses, state)
+		out := s.sendRound(send, call, tool, arguments, responses, state)
 		out.rounds = round
+		if !out.captured && linkRetries < maxLinkRetries {
+			if handled, failure, cause := s.answerLinkRequired(ctx, call, out.typedErr); handled {
+				if failure != nil {
+					out.err, out.cause = failure, cause
+					return out
+				}
+				linkRetries++
+				continue
+			}
+		}
 		if !out.captured || isAuthenticationError(out.typedErr) {
 			return out
 		}
@@ -85,8 +98,9 @@ func (s *runtimeSession) callWithInputRounds(ctx context.Context, call *trackedC
 	}
 }
 
-func (s *runtimeSession) sendRound(ctx context.Context, tool string, arguments json.RawMessage, responses mcp.InputResponseMap, state string) roundsOutcome {
+func (s *runtimeSession) sendRound(ctx context.Context, call *trackedCall, tool string, arguments json.RawMessage, responses mcp.InputResponseMap, state string) roundsOutcome {
 	token := uuid.NewString()
+	call.addToken(token)
 	params := &mcp.CallToolParams{Meta: mcp.Meta{"progressToken": token}, Name: tool, Arguments: arguments,
 		InputResponses: responses, RequestState: state}
 	roundCtx, auth := observeAuthentication(ctx)
@@ -101,7 +115,7 @@ func (s *runtimeSession) sendRound(ctx context.Context, tool string, arguments j
 func (s *runtimeSession) deliverCancel(ctx context.Context, call *trackedCall, tool string, arguments json.RawMessage, responses mcp.InputResponseMap, state string) {
 	cancelCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), cancelDeliveryTimeout)
 	defer stop()
-	out := s.sendRound(cancelCtx, tool, arguments, responses, state)
+	out := s.sendRound(cancelCtx, call, tool, arguments, responses, state)
 	decision, cause := "cancel_delivered", ""
 	if !out.captured {
 		decision, cause = "cancel_not_delivered", callFailureCause(cancelCtx, out.typedErr)
@@ -151,9 +165,12 @@ func (r *serverRequests) fulfillOne(corr *correlation, id string, request mcp.In
 		return result, nil
 	case *mcp.ListRootsParams:
 		return r.rootsInRound(corr, id), nil
-	case *mcp.CreateMessageParams, *mcp.CreateMessageWithToolsParams:
-		r.receipt("sampling", id, corr, "input_round").finish("refused", "sampling_not_offered")
-		return nil, errors.New("the MCP server asked Gormlin to run a model, which Gormlin does not offer to servers")
+	case *mcp.CreateMessageWithToolsParams:
+		// An input round has no error per request: a refusal ends the call
+		// with its plain cause.
+		return r.sample(corr, r.receipt("sampling", id, corr, "input_round"), params)
+	case *mcp.CreateMessageParams:
+		return r.sample(corr, r.receipt("sampling", id, corr, "input_round"), asWithTools(params))
 	default:
 		return nil, fmt.Errorf("the MCP server asked for an input Gormlin does not know (%T)", request)
 	}
