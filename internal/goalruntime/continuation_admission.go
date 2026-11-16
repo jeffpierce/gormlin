@@ -16,7 +16,7 @@ func (r *Runtime) admitContinuation(ctx context.Context, store terminalStore, pr
 		ProducerRevision: 1, Source: target, Destination: target, Binding: binding, RouteModel: seam.CloneRouteModelCoordinate(route),
 		ExpectedConfigRevision: configRevision, Input: goalContinuationInput()}
 	if decision.Reason == seam.GoalBoundaryReasonCheckIn {
-		wake.Input = goalCheckInInput(len(decision.OutstandingDAGRuns))
+		wake.Input = goalCheckInInput()
 	}
 	if parent != nil {
 		origin := *parent

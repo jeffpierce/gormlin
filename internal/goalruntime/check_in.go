@@ -75,15 +75,8 @@ func (r *Runtime) checkIn(ctx, lifetime context.Context, store commandBoundarySt
 // goalCheckInInput is what the agent is told at a check-in. The goal context
 // of the operation carries the goal itself; this says why the turn started and
 // what it is for.
-func goalCheckInInput(outstandingRuns int) seam.Content {
-	waiting := "work you started for it"
-	if outstandingRuns == 1 {
-		waiting = "work you started for it, including 1 Jobs run"
-	} else if outstandingRuns > 1 {
-		waiting = fmt.Sprintf("work you started for it, including %d Jobs runs", outstandingRuns)
-	}
-	return seam.TextContent(fmt.Sprintf("Goal check-in. The active goal has been waiting on %s for at least %d minutes, and none of it has reported in that time. "+
-		"Check the actual state of each piece now: running, finished, failed, held, or never started. Act on what you find (restart or replace what is stuck, use what has finished) and continue the goal. "+
-		"If everything is running as it should, say so in one line and end the turn; the host checks in again while the goal stays active.",
-		waiting, int(seam.GoalCheckInInterval/time.Minute)))
+func goalCheckInInput() seam.Content {
+	return seam.TextContent(fmt.Sprintf("Goal check-in: the work this goal is waiting on has not reported for %d minutes. "+
+		"Check the actual state of each piece, act on anything stuck or finished, and continue the goal. If all of it is running as it should, say so in one line.",
+		int(seam.GoalCheckInInterval/time.Minute)))
 }
