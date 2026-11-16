@@ -83,7 +83,7 @@ export function ReviewFeedbackButton({ proposal, runId, journal, stale, onRefres
 
   const submitDisabled = busy || invalidState || validation !== '';
   return <>
-    <button ref={buttonRef} type="button" disabled={invalidState} aria-label={invalidState ? 'Request changes unavailable for this proposal state' : undefined} onClick={() => setOpen(true)}>Request changes</button>
+    <button ref={buttonRef} type="button" aria-disabled={invalidState || undefined} aria-label={invalidState ? `Request changes unavailable ${stale ? 'while the retained change is stale' : 'for this proposal state'}` : undefined} onClick={() => { if (!invalidState) setOpen(true); }}>Request changes</button>
     <Modal open={open} onClose={() => setOpen(false)} title="Request changes" returnFocusRef={buttonRef} initialFocusRef={textareaRef} className="reviewFeedback__modal">
       <form className="reviewFeedback" onSubmit={(event) => void submit(event)}>
         <p className="reviewFeedback__context"><strong>{proposal.intent || 'This review proposal'}</strong> needs your requested changes before it can move forward.</p>

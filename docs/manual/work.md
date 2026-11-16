@@ -218,18 +218,24 @@ On the Jobs tab, choose a task and look at **Cost & coverage**. It reads the usa
 
 ## Reviewing a run's changes
 
-When a run's agents edit files, the changes come back as a proposal you approve before they land. It shows on the Board next to the run, titled **What changes** until a proposal exists ("No change has been proposed for this run."), then with the intent, file count and `+`/`-` line totals, a file index and one continuous diff. The layout buttons are **Board only**, **Board over diff** and **Board beside diff**.
+When a run's agents edit files, the changes come back as a proposal you approve before they land. It shows on the Board next to the run, titled **What changes**, with the intent, file count and `+`/`-` line totals, a file index and one continuous diff. The layout buttons are **Board only**, **Board over diff** and **Board beside diff**.
 
-The buttons on a proposal:
+The pane shows a change that needs you: one waiting for your decision, or one whose landing or revert needs a recovery. When the Board opens, after a restart, and when you choose another run, it opens the run's newest such change; a change still landing is shown so you see it land. With none, it reads "No change to review."
+
+The buttons on a proposal are the ones its state can use:
 
 - **Approve change** lands the change. While landing it shows "Approving…"; if only some repositories landed it becomes **Retry remaining repositories**.
 - **Request changes** (then **Send feedback**) sends your comments back to the agent, which can propose a replacement.
 - **Reject change** (optionally with a reason).
-- **Revert this change** after landing: it creates an inverse commit and keeps unrelated work.
+- **Revert this change** on a landed change: it creates an inverse commit and keeps unrelated work.
 - **Open in editor** opens the file you are on in your editor.
 - **Refresh changes** re-reads the proposal.
 
-States read as "Approved · waiting for landing", "Change landed", "Change partially landed", "Change rejected", "Change reverted by an inverse commit". A landing or revert that was cut off shows "Landing interrupted · reconcile before another attempt" and a recovery panel where you record what actually happened.
+States read as "Approved · waiting for landing", "Landing approved change", "Change partially landed", "Creating the inverse commit", and on a finished change you open again "Change landed", "Change rejected" or "Change reverted by an inverse commit". A landing or revert that was cut off shows "Landing interrupted · reconcile before another attempt" and a recovery panel where you record what actually happened; a change that failed to land stays in the pane with that panel.
+
+When a change you are looking at lands, is rejected or is reverted, it leaves the pane at once: the pane moves to the run's next change that needs you, or reads "No change to review." A line at the top says what happened, for example "Change landed: Docs site: read-only MVP", for about ten seconds, and a screen reader hears it once.
+
+To undo a landed change, open it again on purpose: under **REVIEW PROPOSALS** in the run's detail on the Board, each change shows its state ("Landed") and **Review this change**; or, under **Saved review requests**, the approval you sent has **Open original review**. A change opened this way stays in the pane, with **Revert this change** and **Open in editor**, until you open something else or it is reverted.
 
 ## See also
 

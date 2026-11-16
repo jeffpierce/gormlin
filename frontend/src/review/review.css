@@ -31,7 +31,9 @@
 .reviewPane button { position: relative; min-height: var(--target-min); display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 12px; border: 1px solid var(--color-border-default); border-radius: 6px; color: var(--color-panel-text); background: transparent; font: 600 var(--font-size-12-5) var(--font-sans); cursor: pointer; }
 .reviewPane__actions button { box-sizing: border-box; height: 30px; min-height: 30px; }
 .reviewPane__actions button::after { content: ''; position: absolute; inset: -7px 0; border-radius: inherit; }
-.reviewPane button:disabled { cursor: not-allowed; opacity: .62; }
+.reviewPane button:is(:disabled, [aria-disabled='true']:not([aria-busy='true'])) { cursor: not-allowed; opacity: .62; }
+.reviewPane__left { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 15px; overflow-wrap: anywhere; border-bottom: 1px solid var(--color-shell-border); font-size: var(--font-size-12-5); }
+.reviewPane--empty .reviewPane__left { padding-inline: 0; border-bottom: 0; }
 .reviewPane button:focus-visible, .reviewPane__scroll:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
 .reviewPane .reviewPane__approve { padding-inline: 13px; border-color: transparent; color: var(--color-review-approve-text); background: var(--color-review-approve-background); }
 .reviewPane__index { position: relative; z-index: 6; flex: 0 0 auto; height: 36px; min-height: 36px; overflow: visible; border-bottom: 1px solid var(--color-shell-border); background: var(--review-index); }
@@ -110,6 +112,7 @@
 .reviewRetained__empty { margin: 0; color: var(--color-text-emphasis); font-size: var(--font-size-11-5); }
 .reviewRetained__list { display: grid; gap: var(--space-sm); margin: 0; padding: 0; max-height: 260px; overflow-y: auto; list-style: none; }
 .reviewRetained__item { display: grid; gap: 6px; padding: var(--space-sm); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-surface-raised); }
+.reviewRetained__title { min-width: 0; overflow-wrap: anywhere; color: var(--color-text-primary); font-weight: var(--font-weight-semibold); }
 .reviewRetained__state { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; font-weight: var(--font-weight-semibold); }
 .reviewRetained__identity { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 4px var(--space-md); margin: 0; }
 .reviewRetained__identity dt { color: var(--color-text-emphasis); font-size: var(--font-size-11-5); font-weight: var(--font-weight-semibold); }

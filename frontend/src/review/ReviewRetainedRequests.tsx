@@ -4,6 +4,7 @@ import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor, type PresentationState } from '../state-vocab';
 import { isUnresolved, type ReviewCommandJournal, type ReviewJournalAction, type ReviewJournalEntry } from './useReviewCommandJournal';
 import { useReviewControlFlight } from './useReviewControlFlight';
+import type { ReviewProposal } from '../bridge/generated/review.gen';
 import './review.css';
 
 const ACTION_LABEL: Record<ReviewJournalAction, string> = {
@@ -37,6 +38,8 @@ function receiptLabel(entry: ReviewJournalEntry): string {
 
 export interface ReviewRetainedRequestsProps {
   readonly journal: ReviewCommandJournal;
+  /** The shown run's changes, so an entry for one of them is headed by the change's title. */
+  readonly proposals?: readonly ReviewProposal[];
   readonly onSelectRetained?: (runId: string, proposalId: string) => void;
   readonly onRefresh: () => void;
 }
@@ -46,7 +49,7 @@ export interface ReviewRetainedRequestsProps {
  * currently observed run/proposal/revision. No effect here
  * ever sends a command on its own: retry and clear are both explicit, per-entry operator acts.
  */
-export function ReviewRetainedRequests({ journal, onSelectRetained, onRefresh }: ReviewRetainedRequestsProps) {
+export function ReviewRetainedRequests({ journal, proposals, onSelectRetained, onRefresh }: ReviewRetainedRequestsProps) {
   const [retryErrors, setRetryErrors] = useState<Record<string, string>>({});
   const [clearErrors, setClearErrors] = useState<Record<string, string>>({});
   const flights = useReviewControlFlight();
@@ -90,7 +93,9 @@ export function ReviewRetainedRequests({ journal, onSelectRetained, onRefresh }:
         const unresolved = isUnresolved(entry);
         const receipt = entry.receipt;
         const digest = entry.digest ? `${entry.digest.slice(0, 12)}${entry.digest.length > 12 ? '…' : ''}` : 'not observed';
+        const title = proposals?.find((item) => item.proposal_id === entry.proposal_id)?.intent;
         return <li key={entry.command.command_id} className="reviewRetained__item">
+          {title && <strong className="reviewRetained__title">{title}</strong>}
           <div className="reviewRetained__state"><span aria-hidden={receipt?.state === 'partial' || undefined}><StatusIndicator state={receiptState(entry)} showWord={false} /></span><span>{receiptLabel(entry)}</span></div>
           <dl className="reviewRetained__identity">
             <div><dt>Action</dt><dd>{ACTION_LABEL[entry.action]}</dd></div>

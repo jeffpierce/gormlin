@@ -42,7 +42,7 @@ export function ReviewRejectButton({ proposal, runId, journal, stale, onRefresh 
   };
 
   return <>
-    <button ref={buttonRef} type="button" disabled={unavailable} aria-label={unavailable ? 'Reject change unavailable for this proposal state' : undefined} onClick={() => setOpen(true)}>Reject change</button>
+    <button ref={buttonRef} type="button" aria-disabled={unavailable || undefined} aria-label={unavailable ? `Reject change unavailable ${stale ? 'while the retained change is stale' : 'for this proposal state'}` : undefined} onClick={() => { if (!unavailable) setOpen(true); }}>Reject change</button>
     <Modal open={open} onClose={() => setOpen(false)} title="Reject change" returnFocusRef={buttonRef} initialFocusRef={textareaRef} className="reviewFeedback__modal">
       <form className="reviewFeedback" onSubmit={(event) => void submit(event)}>
         <p className="reviewFeedback__context"><strong>{proposal.intent || 'This review proposal'}</strong> will end as rejected. Nothing is committed.</p>

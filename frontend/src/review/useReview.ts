@@ -3,34 +3,22 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ReviewActionReceipt, ReviewFileDiff, ReviewProposal } from '../bridge/generated/review.gen';
 import type { ReviewOpenTarget } from '../bridge/reviewProposal';
-import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
 import { useReviewCommandJournal } from './useReviewCommandJournal';
 import { canApproveReview, resolveReviewRequestedFile, reviewFileKey, reviewManifest, type ReviewManifestFile } from './reviewManifest';
 import { IdleBackoff } from '../bridge/idleBackoff';
 import { useReviewControlFlight } from './useReviewControlFlight';
 import { useReviewOfferDiagnostics } from './useReviewOfferDiagnostics';
+import { blankOlder, mergeById, mergeLatestById, noteOlderHistory, type OlderPage, type OlderWalk } from './reviewHistoryPages';
+import { defaultReviewSelection, REVIEW_SETTLING as SETTLING, type ReviewSelectionOrigin } from './reviewSelection';
+import { useReviewLeave } from './useReviewLeave';
 
 const proposalKey = (item: ReviewProposal) => `${item.proposal_id}:${item.revision}:${item.digest}:${item.state}`;
 const diffKey = (item: ReviewProposal) => `${item.proposal_id}:${item.digest}`;
 const listSignature = (items: readonly ReviewProposal[], hasMore: boolean, nextCursor?: string) => `${items.map(proposalKey).join(',')}|${hasMore}|${nextCursor ?? ''}`;
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
-const SETTLING = ['approved', 'landing', 'revert_queued', 'reverting'];
 const SUPERSEDED = Symbol('review read superseded');
 const validCursor = (cursor: unknown): cursor is string => typeof cursor === 'string' && /^[1-9]\d*$/.test(cursor);
 const messageOf = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : (typeof cause === 'object' && cause !== null && 'message' in cause ? String((cause as { message: unknown }).message) : fallback);
-const mergeById = (base: readonly ReviewProposal[], incoming: readonly ReviewProposal[]): readonly ReviewProposal[] => {
-  const seen = new Set(base.map((item) => item.proposal_id));
-  const merged = base.slice();
-  for (const item of incoming) if (!seen.has(item.proposal_id)) { seen.add(item.proposal_id); merged.push(item); }
-  return merged;
-};
-const mergeLatestById = (base: readonly ReviewProposal[], incoming: readonly ReviewProposal[]): readonly ReviewProposal[] => { const merged = new Map(base.map((item) => [item.proposal_id, item] as const));
-  for (const item of incoming) merged.set(item.proposal_id, item); return [...merged.values()];
-};
-interface OlderPage { readonly view: string; readonly proposals: readonly ReviewProposal[]; readonly loading: boolean; readonly error: string; readonly complete: boolean }
-const blankOlder = (view: string): OlderPage => ({ view, proposals: [], loading: false, error: '', complete: true });
-interface OlderWalk { readonly view: string; readonly cursor: string; readonly retryId: number; active: boolean; outcome: 'active' | 'complete' | 'failed' | 'cancelled' }
-const noteOlderHistory = (runId: string, outcome: string, pages: number, proposals: number, level: 'info' | 'warn' = 'info') => recordDiagnosticMetadata('review.history.older_pages', { run_id: runId, outcome, pages, proposals }, level);
 
 interface Detail {
   readonly view: string; readonly selected: string; readonly proposal: ReviewProposal | null; readonly actions: readonly ReviewActionReceipt[];
@@ -40,7 +28,7 @@ interface Detail {
 const NO_DIFFS: ReadonlyMap<string, ReviewFileDiff> = new Map();
 const NO_OFFERS: readonly string[] = [];
 const blank = (view: string, selected: string, waiting: boolean): Detail => ({ view, selected, proposal: null, actions: [], diffs: NO_DIFFS, readError: '', stale: waiting, loading: waiting, error: '' });
-interface ReviewSelection { readonly run: string; readonly id: string; readonly target?: ReviewOpenTarget; readonly sequence?: number }
+interface ReviewSelection { readonly run: string; readonly id: string; readonly target?: ReviewOpenTarget; readonly sequence?: number; readonly origin?: ReviewSelectionOrigin }
 
 export function useReview(client: HostClient, enabled: boolean, runId: string, offered: readonly string[] = NO_OFFERS) {
   const journal = useReviewCommandJournal(client);
@@ -86,9 +74,13 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
   }, [isCurrent]);
   const refresh = useCallback(() => setRefreshId((id) => id + 1), []);
   const retryOlderProposals = useCallback(() => { setOlderRetryId((id) => id + 1); refresh(); }, [refresh]);
-  const select = useCallback((id: string, target?: ReviewOpenTarget) => { setPendingSelection(null); setSelection({ run: runId, id, target, sequence: ++selectionSequence.current }); }, [runId]);
+  // A finished change leaves the pane; the pane's own choice of what to show next is a default selection.
+  const moveTo = useCallback((id: string) => { setPendingSelection(null); setSelection({ run: runId, id, origin: 'default', sequence: ++selectionSequence.current }); }, [runId]);
+  const left = useReviewLeave({ client, runId, selected, origin: requested?.origin ?? 'default', identity: `${runId}|${selected}|${requested?.sequence ?? ''}`, proposal: detail.proposal, proposals, moveTo });
+  const { clearNotice } = left;
+  const select = useCallback((id: string, target?: ReviewOpenTarget) => { clearNotice(); setPendingSelection(null); setSelection({ run: runId, id, target, origin: 'deliberate', sequence: ++selectionSequence.current }); }, [clearNotice, runId]);
   /** Select a proposal in a run that may not be the observed run yet; applied once that run is observed. */
-  const selectIn = useCallback((run: string, id: string, target?: ReviewOpenTarget) => setPendingSelection({ run, id, target, sequence: ++selectionSequence.current }), []);
+  const selectIn = useCallback((run: string, id: string, target?: ReviewOpenTarget) => { clearNotice(); setPendingSelection({ run, id, target, origin: 'deliberate', sequence: ++selectionSequence.current }); }, [clearNotice]);
   useEffect(() => { if (pendingSelection !== null && pendingSelection.run === runId) { setSelection(pendingSelection); setPendingSelection(null); } }, [pendingSelection, runId]);
 
   /** Detail reads are serialized. A queued read rechecks its identity after waiting, before it may start. */
@@ -127,7 +119,8 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
             && previous.hasMore === reply.has_more && previous.anchorCursor === anchorCursor && same(previous.currentProposals, items)
             ? previous : { view, offeredKey, proposals, currentProposals: items, hasMore: reply.has_more, anchorCursor };
         });
-        if (selected === '') { if (items.length > 0) setSelection((previous) => previous.run === runId && previous.id !== '' ? previous : { run: runId, id: items[0]?.proposal_id ?? '' }); return; }
+        // Nothing shown: open the first change that needs the person (first load, a run switch, a restart).
+        if (selected === '') { const first = defaultReviewSelection(items); if (first !== '') setSelection((previous) => previous.run === runId && previous.id !== '' ? previous : { run: runId, id: first, origin: 'default' }); return; }
         const observed = now.current.detail.proposal;
         const listed = items.find((item) => item.proposal_id === selected);
         if (!listed && !reply.has_more) {
@@ -294,7 +287,7 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
   };
 
   return { client, qualified, proposal, proposals, offeredUnlisted, olderProposalsLoading, olderProposalsError, retryOlderProposals, selected, select, selectIn, diffs: detail.diffs, error: detail.error || detail.readError, readError: detail.readError,
-    requestedFile: detail.requestedFile,
+    requestedFile: detail.requestedFile, leftNotice: left.notice,
     stale, loading: detail.loading, refresh, actions: detail.actions, approving, approve, canApprove, openingEditor, openEditor, canOpenEditor, journal };
 }
 export type ReviewModel = ReturnType<typeof useReview>;

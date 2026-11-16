@@ -26,6 +26,7 @@ import type { HoldTarget } from './useControlPlane';
 import { namesHold } from './alertDestination';
 import { useReview } from '../review/useReview';
 import { offeredChangesetIds } from '../review/offeredChangesets';
+import { withObservedReviewStates } from '../review/reviewSelection';
 import { ReviewPane } from '../review/ReviewPane';
 import { BoardReviewLayout, ReviewLayoutControl, type ReviewLayout } from '../review/BoardReviewLayout';
 import { showBoardPaneOwnContent } from '../shell/boardPaneContext';
@@ -85,7 +86,8 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
   const artifactController = useDAGJobsArtifacts(client, { runId: plane.selectedRunId, enabled: enabled && ready, active: enabled && ready && (activeSurface === 'jobs' || activeSurface === 'board'), onReviewProposal });
   const jobReviews = useDAGJobsReviews(client, selectedRun?.run_id, selectedRun?.revision);
   const runEvidence = selectedRun ? <DAGJobsRunEvidence run={selectedRun} artifacts={artifactController} /> : null;
-  const runWork = selectedRun ? <DAGJobsRunWork client={client} run={selectedRun} review={jobReviews} onReviewProposal={onReviewProposal} /> : null;
+  // Landing changes no run state, so the run's list takes each change's state from the review pane's newer read.
+  const runWork = selectedRun ? <DAGJobsRunWork client={client} run={selectedRun} review={{ ...jobReviews, proposals: withObservedReviewStates(jobReviews.proposals, review.proposals) }} onReviewProposal={onReviewProposal} /> : null;
   const status = <ControlPlaneStatus plane={plane} />;
   const observationControls = <ControlPlaneObservation plane={plane} />;
   return {

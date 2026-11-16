@@ -1,0 +1,12 @@
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--color-shell-chat); color: var(--color-text-primary); font-family: var(--font-sans); }
+.reviewClears { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.reviewClears__bar { flex: 0 0 auto; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; min-height: 44px; padding: 4px 16px; border-bottom: 1px solid var(--color-shell-border); background: var(--color-review-header); color: var(--color-text-emphasis); font-size: var(--font-size-12-5); }
+.reviewClears__bar strong { color: var(--color-text-primary); }
+.reviewClears__bar > button { min-height: 30px; padding: 0 10px; border: 1px solid var(--color-border-default); border-radius: 6px; color: var(--color-panel-text); background: transparent; font: 600 var(--font-size-12) var(--font-sans); cursor: pointer; }
+.reviewClears__bar .reviewLayoutControl { margin-inline-start: 0; }
+.reviewClears__states { flex: 0 0 auto; margin: 0; padding: 4px 16px; border-bottom: 1px solid var(--color-shell-border); color: var(--color-text-emphasis); font-size: var(--font-size-12); }
+.reviewClears__log { flex: 0 0 auto; max-height: 140px; margin: 0; padding: 4px 16px 4px 32px; overflow-y: auto; border-bottom: 1px solid var(--color-shell-border); color: var(--color-text-secondary); font: var(--font-size-11-5) var(--font-mono); }
+.reviewClears__stage { flex: 1; min-height: 0; display: flex; }
+.reviewClears__board { height: 100%; overflow-y: auto; padding: 12px 16px; box-sizing: border-box; background: var(--color-panel-content); }
+.reviewClears__hint { margin: 0 0 8px; color: var(--color-text-emphasis); font-size: var(--font-size-12); }
