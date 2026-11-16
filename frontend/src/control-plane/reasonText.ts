@@ -23,6 +23,7 @@ const REASONS: Readonly<Record<string, string>> = {
   reviewed_task_cancelled: 'The task it reviews was cancelled',
   operator_cancelled: 'Cancelled by a ruling on its review hold',
   dependency_cancelled: 'Cancelled because a task it depends on was cancelled',
+  model_price_unavailable: 'Held: this model has no published price, so its money ceiling cannot measure it',
 };
 
 /** Sentence for a reason code; unknown codes lose the ERR- prefix and underscores rather than showing raw. */

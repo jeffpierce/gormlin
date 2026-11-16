@@ -32,6 +32,7 @@ func selectRate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnaps
 	}
 	var found *seam.PricingRate
 	count := 0
+	counted := map[string]bool{}
 	exceeded, unbounded, unresolved := false, false, false
 	for i := range snapshot.Rates {
 		rate := &snapshot.Rates[i]
@@ -59,6 +60,12 @@ func selectRate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnaps
 		if rate.ContextMaxExclusive != nil && total >= *rate.ContextMaxExclusive {
 			exceeded = true
 			continue
+		}
+		if cell := ollamaCell(rate); cell != "" {
+			if counted[cell] {
+				continue
+			}
+			counted[cell] = true
 		}
 		found = rate
 		count++

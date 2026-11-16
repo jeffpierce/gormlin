@@ -10,6 +10,10 @@ import (
 )
 
 const moneyPolicyValuationBatch = 200
+
+// recordedRateSource is the rate source of an estimate read back from the cost
+// a usage line recorded, not computed again from a published price.
+const recordedRateSource = "recorded_usage_line"
 const moneyPolicyReferenceLimit = 32
 
 type exactMoneySum struct {
@@ -76,9 +80,13 @@ func (s *Store) valueMoneyPolicyCapture(ctx context.Context, captured moneyPolic
 			continue
 		}
 		estimate := item.Estimate
+		// A computed estimate names the price snapshot it used. One read back
+		// from the cost its usage line recorded names none: that line is the
+		// record of the price applied, so spend recorded before a restart counts.
+		snapshotKnown := estimate.SnapshotID != "" || estimate.RateSource == recordedRateSource
 		if item.AttemptID != id || estimate.AttemptID != id || estimate.Kind != seam.PricingEstimatedAPI ||
 			item.Kind != seam.PricingEstimatedAPI || item.MeasurementFingerprint == "" ||
-			estimate.MeasurementFingerprint != item.MeasurementFingerprint || estimate.EstimateID == "" || estimate.SnapshotID == "" {
+			estimate.MeasurementFingerprint != item.MeasurementFingerprint || estimate.EstimateID == "" || !snapshotKnown {
 			addMoneyPolicyGap(gaps, "estimate_identity_unqualified", id)
 			continue
 		}
@@ -97,11 +105,16 @@ func (s *Store) valueMoneyPolicyCapture(ctx context.Context, captured moneyPolic
 			}
 			amount = *estimate.Amount
 		case "partial":
-			if estimate.ValuedSubtotal == nil || !seam.ValidMoneyAmount(*estimate.ValuedSubtotal) {
+			subtotal := estimate.ValuedSubtotal
+			if subtotal == nil && estimate.RateSource == recordedRateSource {
+				// A usage line records a partly priced request's valued subtotal as its amount (costOf).
+				subtotal = estimate.Amount
+			}
+			if subtotal == nil || !seam.ValidMoneyAmount(*subtotal) {
 				addMoneyPolicyGap(gaps, "partial_valuation_unavailable", id)
 				continue
 			}
-			amount = *estimate.ValuedSubtotal
+			amount = *subtotal
 			addMoneyPolicyGap(gaps, "valuation_partial", id)
 		default:
 			addMoneyPolicyGap(gaps, "valuation_coverage_unavailable", id)

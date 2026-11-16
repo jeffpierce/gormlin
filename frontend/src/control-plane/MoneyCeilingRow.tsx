@@ -4,7 +4,7 @@ import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator'
 import { stateFor } from '../state-vocab';
 import { requestTargetScope } from '../admin/requestTargetWords';
 import { dateText } from './DAGJobsShared';
-import { LANE_FILL, moneyText, withPeriod } from './ceilingPeriod';
+import { LANE_FILL, moneyText, unpricedText, withPeriod } from './ceilingPeriod';
 
 /** A money lane's action on reaching its limit: the lane is metered, so new work stops and the DAG parks as a hold. */
 const STOP_AND_PARK = 'Stop dispatching new tasks, park the DAG as a hold.';
@@ -36,8 +36,7 @@ export function MoneyCeilingRow({ target, ceiling }: { readonly target: AlertCei
   const used = summary ? `${summary.complete ? '' : 'at least '}${moneyText(summary.amount ?? summary.valued_subtotal, rule.currency)}` : 'no spend summary';
   const reason = ceiling.reason || (reached ? 'Reached; new work is stopped and held on the Board.' : summary ? STOP_AND_PARK : 'Estimated API cost unavailable.');
   // Requests the host could not price (no published price for the model) are named, never counted as free.
-  const unpriced = summary && !summary.complete ? summary.gaps.filter((gap) => gap.reason.startsWith('valuation_')).reduce((n, gap) => n + gap.attempt_count, 0) : 0;
-  const coverage = summary?.complete ? 'complete coverage' : unpriced > 0 ? `${unpriced} request${unpriced === 1 ? '' : 's'} could not be priced, so the amount may be low` : 'incomplete coverage';
+  const coverage = summary?.complete ? 'complete coverage' : (summary && unpricedText(summary.gaps)) || 'incomplete coverage';
   return <div className="alertsCeilings__ceilingRow" role="row">
     <span className="alertsCeilings__lane" role="rowheader"><StatusIndicator className="alertsCeilings__laneMark" state={stateFor(state)} showWord={false} /><span><strong>{target.label || target.model}</strong><small>{ceilingLaneText(target, `${rule.currency} estimated API cost`)}</small></span></span>
     <span className="alertsCeilings__unit" role="cell">estimated API cost / {rule.currency}</span>

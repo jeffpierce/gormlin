@@ -34,6 +34,10 @@ type Store struct {
 	policyAdmission  *PolicyAdmissionAuthority
 	policyConfig     func(context.Context, uint64) (config.Snapshot, error)
 	moneyValuator    func(context.Context, []seam.UsageAttemptView) (seam.UsageValuationReply, error)
+	moneyQuoter      func(context.Context, seam.UsageAttemptView) (seam.PricingEstimate, string)
+	// unpricedWarned: the models and lanes already warned as held without a
+	// price (noteMoneyPrice). Guarded by opMu.
+	unpricedWarned map[unpricedLane]bool
 }
 
 // SetDispatchGuard installs the conversation owner's recovery fence before the
@@ -129,6 +133,9 @@ func (s *Store) admitCapturedAttempt(ctx context.Context, a seam.UsageAttributio
 	}
 	if moneyHeld {
 		admissionReason = "estimated_money_limit_reached"
+		if moneyReason(moneyDecision) == reasonModelPriceUnavailable {
+			admissionReason = reasonModelPriceUnavailable
+		}
 	}
 	scope := policyScope(a)
 	var requestLimit, period, periodStart any

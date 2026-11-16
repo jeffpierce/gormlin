@@ -45,7 +45,11 @@ func (s *Store) existingAttempt(ctx context.Context, a seam.UsageAttribution, pr
 		return true, newAdmissionError(typedPolicy(seam.CodeTimeLimit, "The elapsed-time limit is reached for this connection and period.", "retained_elapsed_limit"), &v, true)
 	}
 	if v.MoneyPolicyDecision != nil && v.MoneyPolicyDecision.Outcome == "held" {
-		return true, newAdmissionError(typedPolicy(seam.CodeMoneyLimit, "The estimated-money limit is reached for this connection and period.", "retained_money_limit"), &v, true)
+		message := "The estimated-money limit is reached for this connection and period."
+		if v.MoneyPolicyDecision.Reason == reasonModelPriceUnavailable {
+			message = requestModel(v.Attribution) + " has no published price, so its money ceiling cannot measure it."
+		}
+		return true, newAdmissionError(typedPolicy(seam.CodeMoneyLimit, message, "retained_money_limit"), &v, true)
 	}
 	if v.PolicyDecision != nil && v.PolicyDecision.Outcome == policyUnavailable {
 		return true, newAdmissionError(typedPolicy(seam.CodePolicyUnavailable, "The request policy decision is retained and provider dispatch is not repeated.", "retained_policy_unavailable"), &v, true)

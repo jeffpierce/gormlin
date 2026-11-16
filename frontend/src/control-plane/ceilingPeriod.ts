@@ -43,5 +43,15 @@ export function withPeriod(value: string, period: string | undefined): string {
   return label ? `${value} / ${label}` : value;
 }
 
+/**
+ * What a money summary's gaps say about recorded requests the host could not price (its 'valuation_' gaps),
+ * or undefined when there are none. They are named, never counted as free. Other gaps (a request still
+ * running, more requests to check) are not about prices.
+ */
+export function unpricedText(gaps: readonly { readonly reason: string; readonly attempt_count: number }[]): string | undefined {
+  const n = gaps.filter((gap) => gap.reason.startsWith('valuation_')).reduce((total, gap) => total + gap.attempt_count, 0);
+  return n > 0 ? `${n} request${n === 1 ? '' : 's'} could not be priced, so the amount may be low` : undefined;
+}
+
 /** The usage bar's fill class for a lane, from its billing class: the same colours the usage page uses. */
 export const LANE_FILL: Readonly<Record<string, string>> = { local: 'is-local', subscription: 'is-subscription', 'metered-api': 'is-metered' };

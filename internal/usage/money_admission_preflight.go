@@ -16,6 +16,17 @@ type moneyAdmissionObservation struct {
 	summaries     map[string]seam.MoneyPolicySummary
 	captures      []moneyPolicyCapture
 	reason        string
+	// price: whether the request's own model has a price, asked only when a
+	// money rule measures this lane (moneyPriceProbe).
+	price moneyPriceProbe
+}
+
+// priceProbe is the observation's price probe, or none.
+func (o *moneyAdmissionObservation) priceProbe() moneyPriceProbe {
+	if o == nil {
+		return moneyPriceProbe{}
+	}
+	return o.price
 }
 
 var errMoneyAdmissionChanged = errors.New("money admission capture changed; recapture before admission")
@@ -34,6 +45,12 @@ func (s *Store) preflightMoneyAdmission(ctx context.Context, a seam.UsageAttribu
 		return out, moneyContextError(ctx, err)
 	}
 	out.captures = captures
+	if measuresLane(out.selections) {
+		out.price = s.probeMoneyPrice(ctx, a)
+		if err := ctx.Err(); err != nil {
+			return out, err
+		}
+	}
 	for _, captured := range captures {
 		summary, valueErr := s.valueMoneyPolicyCapture(ctx, captured)
 		if valueErr != nil {
@@ -80,6 +97,17 @@ func (s *Store) captureMoneyAdmission(ctx context.Context, a seam.UsageAttributi
 		captures = append(captures, captured)
 	}
 	return captures, nil
+}
+
+// measuresLane: at least one selected money rule applies to this request's
+// lane and can measure it.
+func measuresLane(selections []moneyRuleSelection) bool {
+	for _, selection := range selections {
+		if selection.reason == "" {
+			return true
+		}
+	}
+	return false
 }
 
 func moneyObservationKey(q seam.MoneyPolicyQuery) string {

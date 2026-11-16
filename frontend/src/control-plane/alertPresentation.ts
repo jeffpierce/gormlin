@@ -20,7 +20,8 @@ export const alertDetails = (event: AlertEvent): string => event.reason ? reason
 export function alertPresentation(event: AlertEvent): AlertPresentation {
   if (event.policy_park_id) {
     return {
-      title: 'A request reached its ceiling',
+      // A money ceiling holds a model with no price although nothing was reached.
+      title: event.reason === 'model_price_unavailable' ? 'A request is held: its model has no price' : 'A request reached its ceiling',
       body: 'This request is waiting for your ruling.',
       details: alertDetails(event),
       state: stateFor('holding'),

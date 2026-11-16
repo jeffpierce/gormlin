@@ -11,7 +11,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const pricingCheckInterval = time.Hour
+// pricingCheckInterval is how often the sources are looked at. A source with
+// a successful snapshot is fetched again only when that snapshot is older than
+// pricingMaxAge; a source that failed is fetched again at the next look, so a
+// price list that did not load at startup is not missing for an hour.
+const pricingCheckInterval = 5 * time.Minute
 const pricingMaxAge = 24 * time.Hour
 
 // pricingIdentityCheckInterval is how often a saved snapshot is checked
@@ -30,6 +34,9 @@ type pricingHost struct {
 	log              *slog.Logger
 	identityMu       sync.Mutex
 	identityAttempts map[string]string
+	// settleAttempts: when each source was last fetched for a request that
+	// needed its price (settledQuote). Guarded by identityMu.
+	settleAttempts map[string]time.Time
 }
 
 func newPricingHost(lifetime context.Context, inventory seam.PricingModelInventory, log *slog.Logger) *pricingHost {
@@ -39,7 +46,7 @@ func newPricingHost(lifetime context.Context, inventory seam.PricingModelInvento
 func newPricingHostWithStore(lifetime context.Context, store *pricing.Store, log *slog.Logger) *pricingHost {
 	ctx, cancel := context.WithCancel(lifetime)
 	host := &pricingHost{Store: store, cancel: cancel, done: make(chan struct{}), log: log,
-		identityAttempts: make(map[string]string)}
+		identityAttempts: make(map[string]string), settleAttempts: make(map[string]time.Time)}
 	go host.run(ctx)
 	return host
 }

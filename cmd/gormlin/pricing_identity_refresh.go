@@ -42,7 +42,7 @@ func (h *pricingHost) refreshForIdentityGap(ctx context.Context, source seam.Pri
 	}
 	// Refresh reports a page that did not fetch or parse as a refresh_failed
 	// state with a nil error. The unmapped snapshot stays in force, and the
-	// hourly refresh (refreshDue) is the next attempt for a failed source.
+	// next scheduled look (refreshDue) is the next attempt for a failed source.
 	attrs := []any{"effect", "model_prices_stay_missing_until_a_pricing_refresh_succeeds", "module", "pricing",
 		"vendor_id", source.VendorID, "snapshot_id", string(need.SnapshotID),
 		"recoverable_rate_count", need.RecoverableRateCount}

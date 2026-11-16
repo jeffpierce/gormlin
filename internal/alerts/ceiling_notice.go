@@ -23,7 +23,14 @@ type CeilingStop struct {
 	Period      string
 	WindowStart time.Time
 	WindowEnd   time.Time
+	// Unpriced: a money ceiling held the request because its model has no
+	// price, not because the limit was reached.
+	Unpriced bool
 }
+
+// unpricedReason is the money decision's reason for a request held because
+// its model has no price (usage's admission rule).
+const unpricedReason = "model_price_unavailable"
 
 // heldDecision is the outcome a usage policy decision carries when its limit
 // refused admission.
@@ -47,16 +54,21 @@ func CeilingStopOf(park seam.PolicyParkView) (CeilingStop, bool) {
 	if d := park.MoneyPolicy; d != nil && d.Outcome == heldDecision && d.Rule != nil {
 		r, q := d.Rule, d.Rule.PeriodQuery(d.CreatedAt)
 		return CeilingStop{Measure: "money", PolicyID: r.PolicyID, Limit: r.LimitAmount + " " + r.Currency,
-			Scope: r.Scope, Period: r.Period, WindowStart: q.WindowStart, WindowEnd: q.WindowEnd}, true
+			Scope: r.Scope, Period: r.Period, WindowStart: q.WindowStart, WindowEnd: q.WindowEnd,
+			Unpriced: d.Reason == unpricedReason}, true
 	}
 	return CeilingStop{}, false
 }
 
 // key: every park under one rule, limit and window is one ceiling stop, and a
 // ceiling stop is one toast. A raised limit, a new window or a recurring
-// rule's next period is a new stop.
+// rule's next period is a new stop, and so is a hold for a missing price.
 func (c CeilingStop) key() string {
-	return c.Measure + "\x00" + c.PolicyID + "\x00" + c.Limit + "\x00" + c.WindowStart.UTC().Format(time.RFC3339Nano)
+	measure := c.Measure
+	if c.Unpriced {
+		measure += ":unpriced"
+	}
+	return measure + "\x00" + c.PolicyID + "\x00" + c.Limit + "\x00" + c.WindowStart.UTC().Format(time.RFC3339Nano)
 }
 
 // RecordCeilingStop records a ceiling event with the rule it reached. The rule
@@ -108,6 +120,20 @@ var recurringWord = map[string]string{seam.CeilingPeriodDay: "daily", seam.Ceili
 // request waits for the operator's ruling, so the body says that and nothing
 // about work finishing.
 func ceilingNotice(stop CeilingStop, found bool, lane string) (title, body string) {
+	// A model with no price did not reach the ceiling: the notice names the
+	// model and the missing price, which is what the person can act on.
+	if found && stop.Unpriced {
+		model := stop.Scope.VendorModelID
+		switch {
+		case model != "":
+		case lane != "":
+			model = "a model on " + lane
+		default:
+			model = "a model"
+		}
+		return "No published price for " + model,
+			"Its money ceiling can't measure it, so requests to it are held until you rule on them."
+	}
 	if lane == "" {
 		lane = "A lane"
 	}
