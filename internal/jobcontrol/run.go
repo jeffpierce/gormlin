@@ -40,7 +40,7 @@ func (a *Authority) run(launchCtx context.Context, e *execution, spec seam.JobPr
 		a.noProcess(e, "launch_not_admitted", err)
 		return
 	}
-	ctx, cancel = durableContext()
+	ctx, cancel = outputOpenContext(launchCtx)
 	e.capture, err = a.OutputStore.Open(ctx, e.job.JobTarget, a.Owner)
 	cancel()
 	if err != nil {

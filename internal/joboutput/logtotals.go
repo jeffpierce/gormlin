@@ -50,11 +50,12 @@ func (s *Store) fromLog(ctx context.Context, target seam.JobTarget, row *capture
 
 // unclosedReservations includes all retained non-live captures, terminal and
 // archived too. Valid log evidence can only raise durable reservations.
-func (s *Store) unclosedReservations(ctx context.Context) (int64, int64, error) {
+func (s *Store) unclosedReservations(ctx context.Context, stats *seedStats) (int64, int64, error) {
 	active, err := s.rec.RetainedOutputRecords(ctx)
 	if err != nil {
 		return 0, 0, err
 	}
+	stats.jobs = len(active)
 	var bytes, chunks int64
 	for _, record := range active {
 		if s.liveCapture(record.JobTarget) != nil {
@@ -70,9 +71,11 @@ func (s *Store) unclosedReservations(ctx context.Context) (int64, int64, error) 
 			// inspect or repair that tail as a way to lower its retained quota.
 			continue
 		}
-		if _, err := s.fromLog(ctx, record.JobTarget, &row); err != nil {
+		lines, err := s.fromLog(ctx, record.JobTarget, &row)
+		if err != nil {
 			return 0, 0, fmt.Errorf("job %s output quota log: %w", record.JobID, err)
 		}
+		stats.logs, stats.lines = stats.logs+1, stats.lines+lines
 		bytes += row.reservedBytes - coverage.ReservedBytes
 		chunks += row.reservedChunks - coverage.ReservedChunks
 	}

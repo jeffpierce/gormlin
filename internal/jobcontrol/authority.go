@@ -42,6 +42,8 @@ type Authority struct {
 	link      atomic.Pointer[AdmissionLink]    // observers.go
 	terminal  atomic.Pointer[TerminalObserver] // observers.go
 	repeats   diag.Transition                  // orphan reconciliation: one episode per key
+	// quotaCancel ends the start-time output quota reading; shutdown calls it.
+	quotaCancel context.CancelFunc
 }
 
 type execution struct {

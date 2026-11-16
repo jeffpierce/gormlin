@@ -106,39 +106,6 @@ func activeJob(record seam.JobRecord, owner seam.HostProcessIdentity) bool {
 	return record.State == seam.JobAccepted || record.State == seam.JobStarting || record.State == seam.JobRunning
 }
 
-// seedQuota reads what the retained jobs have already reserved, once, so the
-// global quota holds across restarts.
-func (s *Store) seedQuota(ctx context.Context, quota *quotaOwner) error {
-	err := quota.seed(ctx, func() (int64, int64, error) {
-		for {
-			if err := ctx.Err(); err != nil {
-				return 0, 0, err
-			}
-			stamp := s.placement.RetainedStamp()
-			if stamp.Epoch == "" {
-				return 0, 0, outputErr(seam.CodeJobInvalid, "job output quota authority is unavailable")
-			}
-			bytes, chunks, err := s.rec.OutputReserved(ctx)
-			var extraBytes, extraChunks int64
-			if err == nil {
-				extraBytes, extraChunks, err = s.unclosedReservations(ctx)
-			}
-			if s.placement.RetainedStamp() != stamp {
-				continue
-			}
-			if err != nil {
-				return 0, 0, err
-			}
-			bytes, chunks = bytes+extraBytes, chunks+extraChunks
-			return bytes, chunks, nil
-		}
-	})
-	if err != nil {
-		s.log.Warn("job output quota initialization failed", "cause", err.Error(), "effect", "new capture refused until retained quota can be established")
-	}
-	return err
-}
-
 func (s *Store) Open(ctx context.Context, target seam.JobTarget, owner seam.HostProcessIdentity) (seam.JobOutputCapture, error) {
 	if !validTarget(target) {
 		return nil, outputErr(seam.CodeJobInvalid, "output target is incomplete")
@@ -187,7 +154,7 @@ func (s *Store) Open(ctx context.Context, target seam.JobTarget, owner seam.Host
 			releaseQuota()
 		}
 	}()
-	if err = s.seedQuota(ctx, quota); err != nil {
+	if err = s.seedQuota(ctx, quota, nil); err != nil {
 		return nil, err
 	}
 	c := newCapture(s, target)
