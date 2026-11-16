@@ -17,9 +17,14 @@ type runEvidenceRefresh struct {
 	refresh  func(context.Context, seam.OpaqueID) error
 	log      *slog.Logger
 	failures map[seam.OpaqueID]string
+	// refreshed holds, per finished run, the revision its evidence was last
+	// refreshed at; such a run is not refreshed again until it changes.
+	refreshed map[seam.OpaqueID]int64
 }
 
-// A separate cursor visits every retained run, including cold-start history.
+// A separate cursor visits every retained run once, including cold-start
+// history; a finished run whose evidence was refreshed is not visited again
+// until its record changes, so an idle application refreshes nothing.
 // No file export blocks the execution/cancellation loop or enters its backoff.
 // The source owner qualifies terminal/drained resources before exporting them.
 func startRunEvidenceRefresh(ctx context.Context, scan runEvidenceScan, refresh func(context.Context, seam.OpaqueID) error, log *slog.Logger) <-chan struct{} {
@@ -27,7 +32,7 @@ func startRunEvidenceRefresh(ctx context.Context, scan runEvidenceScan, refresh 
 		return nil
 	}
 	done := make(chan struct{})
-	runtime := runEvidenceRefresh{ctx: ctx, scan: scan, refresh: refresh, log: log, failures: make(map[seam.OpaqueID]string)}
+	runtime := runEvidenceRefresh{ctx: ctx, scan: scan, refresh: refresh, log: log, failures: make(map[seam.OpaqueID]string), refreshed: make(map[seam.OpaqueID]int64)}
 	go func() { defer close(done); runtime.loop() }()
 	return done
 }
@@ -60,9 +65,17 @@ func (r *runEvidenceRefresh) loop() {
 				if r.ctx.Err() != nil {
 					return
 				}
+				if revision, done := r.refreshed[run.RunID]; done && revision == run.Revision && finishedRun(run.State) {
+					continue
+				}
 				ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
-				r.observe(ctx, run.RunID)
+				ok := r.observe(ctx, run.RunID)
 				cancel()
+				if ok && finishedRun(run.State) {
+					r.refreshed[run.RunID] = run.Revision
+				} else {
+					delete(r.refreshed, run.RunID)
+				}
 			}
 			if more && len(runs) > 0 {
 				cursor = runs[len(runs)-1].Sequence
@@ -78,10 +91,11 @@ func (r *runEvidenceRefresh) loop() {
 	}
 }
 
-func (r *runEvidenceRefresh) observe(ctx context.Context, run seam.OpaqueID) {
+// observe refreshes one run's evidence and reports whether it succeeded.
+func (r *runEvidenceRefresh) observe(ctx context.Context, run seam.OpaqueID) bool {
 	err := r.refresh(ctx, run)
 	if errors.Is(err, context.Canceled) && r.ctx.Err() != nil {
-		return
+		return false
 	}
 	prior := r.failures[run]
 	if err == nil {
@@ -89,7 +103,7 @@ func (r *runEvidenceRefresh) observe(ctx context.Context, run seam.OpaqueID) {
 			r.log.Info("Jobs run evidence refresh recovered", "run_id", run, "source", "run_artifacts")
 			delete(r.failures, run)
 		}
-		return
+		return true
 	}
 	reason := cause(err)
 	if reason != prior {
@@ -99,4 +113,5 @@ func (r *runEvidenceRefresh) observe(ctx context.Context, run seam.OpaqueID) {
 		clear(r.failures)
 	}
 	r.failures[run] = reason
+	return false
 }

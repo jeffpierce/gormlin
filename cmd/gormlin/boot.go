@@ -144,6 +144,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	reportStaleInstanceSocket(log, instance)
 	reportLaunchConsole(log)
 	armGoroutineDump(log, logsDir, flags.dumpGoroutinesAfterSeconds)
+	armCPUProfile(log, logsDir, flags.cpuProfileAfterSeconds, flags.cpuProfileSeconds)
 	crashReported := armCrashOutput(log, logsDir, sessionID, instance.Primary() && !flags.noWindow)
 
 	// Stage: cef-gate. The gate itself already ran as main()'s FIRST

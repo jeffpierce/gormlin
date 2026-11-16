@@ -43,6 +43,8 @@ type cliFlags struct {
 	autorunStage               string
 	exitAfterSeconds           int
 	dumpGoroutinesAfterSeconds int
+	cpuProfileAfterSeconds     int
+	cpuProfileSeconds          int
 	// The Palace tool face's operational-mode flags (toolface.go). They seed
 	// the face selection `palace.tool_face` will own; every receipt records
 	// launch-flag as its source rather than claiming a stored value.
@@ -121,6 +123,9 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 		"diagnostics only: shut down N seconds after boot (0 = immediately; unset = run until interrupted)")
 	fs.IntVar(&flags.dumpGoroutinesAfterSeconds, "dump-goroutines-after-seconds", 0,
 		"diagnostics only: write every goroutine's stack to <data-root>/logs/goroutines-<unix>.txt N seconds after boot (0 = never)")
+	fs.IntVar(&flags.cpuProfileAfterSeconds, "cpu-profile-after-seconds", 0,
+		"diagnostics only: start a CPU profile N seconds after boot, written to <data-root>/logs/cpu-<unix>.pprof (0 = never)")
+	fs.IntVar(&flags.cpuProfileSeconds, "cpu-profile-seconds", 30, "diagnostics only: how long the CPU profile runs")
 	fs.Usage = func() { printUsage(fs) }
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
