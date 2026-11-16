@@ -137,6 +137,21 @@ func retainedTranscriptName(entry os.DirEntry, dir string) (seam.OpaqueID, bool,
 	return seam.OpaqueID(raw), true, nil
 }
 
+// keeps reports whether later, a pin made after p, holds the same transcript
+// of conversation that p does: the same file in the same place, no shorter,
+// and with no write made uncertain since. Lines appended between the two
+// instants are allowed; a move, replacement, shortening or uncertain write is
+// a change.
+func (p *workReplayPin) keeps(later *workReplayPin, conversation string) bool {
+	if p == nil || later == nil {
+		return false
+	}
+	before, pinned := p.byID[conversation]
+	after, still := later.byID[conversation]
+	return pinned && still && !after.uncertain && after.path == before.path && os.SameFile(before.info, after.info) &&
+		after.info.Size() >= before.info.Size() && after.epoch == before.epoch
+}
+
 // open is openWorkReplaySnapshot under the pin: the returned FileInfo is the
 // pinned one, so every read stops at the pinned length.
 func (p *workReplayPin) open(files *TranscriptFiles, conversation string) (*os.File, string, string, os.FileInfo, uint64, error) {

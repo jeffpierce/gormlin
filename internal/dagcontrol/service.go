@@ -61,6 +61,13 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	go s.loop()
 	return s, nil
 }
+
+// runPassBudget bounds one run's pass: recovering its admissions and
+// reconciling its results. After a restart both read the saved conversation
+// history, which on a large profile takes longer than ten seconds; a bound
+// shorter than the read fails every pass and the run never advances.
+const runPassBudget = 90 * time.Second
+
 func (s *Service) Close() {
 	if s != nil {
 		s.once.Do(func() {
@@ -142,7 +149,8 @@ func (s *Service) tick() {
 		cancelCtx, stopCancel := context.WithTimeout(s.ctx, 10*time.Second)
 		cancelErr := s.cancelPending(cancelCtx, run.RunID)
 		stopCancel()
-		ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+		started := time.Now()
+		ctx, cancel := context.WithTimeout(s.ctx, runPassBudget)
 		recoveryErr := s.cfg.Store.RecoverAdmissions(ctx, run.RunID)
 		stage := ""
 		if cancelErr != nil {
@@ -168,13 +176,13 @@ func (s *Service) tick() {
 		}
 		cancel()
 		if err != nil {
-			s.hold(run.RunID, string(run.State), stage, err)
+			s.hold(run.RunID, string(run.State), stage, err, time.Since(started))
 		} else if !time.Now().Before(state.until) {
 			delete(s.holds, run.RunID)
 		}
 	}
 }
-func (s *Service) hold(run seam.OpaqueID, state, stage string, err error) {
+func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapsed time.Duration) {
 	if errors.Is(err, context.Canceled) {
 		return
 	}
@@ -198,12 +206,23 @@ func (s *Service) hold(run seam.OpaqueID, state, stage string, err error) {
 		s.cfg.Logger.Log(context.Background(), level, "DAG run parked: its parent conversation no longer exists", "receipt", true, "run_id", run, "run_state", state, "cause", reason,
 			"effect", "the run is not advanced or reconciled")
 	} else if prior.reason != reason {
-		s.cfg.Logger.Warn("DAG reconciliation held", "run_id", run, "cause", reason, "effect", "run not advanced; retrying")
+		s.cfg.Logger.Warn("DAG reconciliation held", "run_id", run, "cause", reason, "detail", causeDetail(err), "elapsed", elapsed, "effect", "run not advanced; retrying")
 	}
 	if len(s.holds) >= 4096 {
 		clear(s.holds)
 	}
 	s.holds[run] = holdState{reason: reason, until: time.Now().Add(delay), delay: delay}
+}
+
+// causeDetail is the redacted underlying cause a typed error carries. It
+// tells apart holds that share a code and type, such as a pass that ran out
+// of time and a history that changed while it was read.
+func causeDetail(err error) string {
+	var typed seam.TypedError
+	if errors.As(err, &typed) {
+		return typed.UnderlyingCause.Message
+	}
+	return ""
 }
 func cause(err error) string {
 	var typed seam.TypedError

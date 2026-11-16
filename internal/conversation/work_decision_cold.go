@@ -10,6 +10,16 @@ import (
 
 // readRetainedWorkDecision qualifies a cold decision against the exact
 // producer, original child and committed lineage before exposing its source.
+//
+// The lookup reads the retained history pinned at one instant. The
+// verification reads it again pinned at an instant after the command
+// reservation is held, so a line for this command written before the
+// reservation is seen there, and no other owner in this process can write one
+// after it. Lines appended to any transcript (another conversation streaming
+// its reply, or the child's own later turns) fail neither read. A move,
+// replacement, shortening or uncertain write of a pinned transcript fails the
+// read that observes it, and of the decision's own transcript between the two
+// instants it fails the verification.
 func (s *Store) readRetainedWorkDecision(ctx context.Context, producer *WorkProducer, origin, command seam.OpaqueID) (seam.WorkAdmissionDecision, error) {
 	var zero seam.WorkAdmissionDecision
 	if err := producer.validFor(s); err != nil {
@@ -19,7 +29,13 @@ func (s *Store) readRetainedWorkDecision(ctx context.Context, producer *WorkProd
 	if err != nil {
 		return zero, err
 	}
-	occurrence, version, err := s.scanRetainedWorkCommand(ctx, command)
+	lookup := ctx
+	var lookupPin, verifyPin *workReplayPinHolder
+	files, filesErr := s.archiveFiles()
+	if filesErr == nil {
+		lookup, lookupPin = withWorkReplayPin(ctx, files)
+	}
+	occurrence, version, err := s.scanRetainedWorkCommand(lookup, command)
 	if err != nil {
 		return zero, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "work_decision_history", "The retained work decision cannot be verified.")
 	}
@@ -53,7 +69,11 @@ func (s *Store) readRetainedWorkDecision(ctx context.Context, producer *WorkProd
 			return zero, admissionConflict("work_decision_owner", "The retained decision conflicts with its live owner.")
 		}
 	}
-	observation, err := w.retainedWorkReplay(withCommandClaim(ctx, claim), actualOrigin)
+	verify := withCommandClaim(ctx, claim)
+	if filesErr == nil {
+		verify, verifyPin = withWorkReplayPin(verify, files)
+	}
+	observation, err := w.retainedWorkReplay(verify, actualOrigin)
 	if err != nil {
 		return zero, err
 	}
@@ -65,14 +85,16 @@ func (s *Store) readRetainedWorkDecision(ctx context.Context, producer *WorkProd
 	if string(left) != string(right) {
 		return zero, journalError(seam.CodeRouteUnavailable, "work_decision_history_changed", "The retained decision changed during verification.")
 	}
-	files, err := s.archiveFiles()
-	if err != nil {
-		return zero, err
+	if filesErr != nil {
+		return zero, filesErr
 	}
-	unlock, stable := lockReplayEpoch(ctx, files, version)
+	unlock, stable := lockReplayEpoch(lookup, files, version)
 	if !stable {
 		return zero, journalError(seam.CodeRouteUnavailable, "work_decision_history_changed", "The retained decision changed during verification.")
 	}
 	unlock()
+	if !lookupPin.current().keeps(verifyPin.current(), string(occurrence.ConversationID)) {
+		return zero, journalError(seam.CodeRouteUnavailable, "work_decision_history_changed", "The retained decision changed during verification.")
+	}
 	return d, nil
 }
