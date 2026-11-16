@@ -26,21 +26,26 @@ export function PricingSnapshotCard({ snapshot, detail, selected, loading, onSel
           />
           Select pricing snapshot
         </label>
-        <span>{detail ? `${detail.rates.length} rate rows loaded` : 'Rate rows load when selected'}</span>
+        {detail ? <span>{`${detail.rates.length} rate rows loaded`}</span> : null}
       </div>
       <dl>
-        <div><dt>Snapshot</dt><dd><code>{snapshot.snapshot_id}</code></dd></div>
         <div><dt>Observed</dt><dd>{when(snapshot.observed_at)}</dd></div>
         <div><dt>Effective date</dt><dd>{shown(snapshot.effective_date)}</dd></div>
         <div><dt>Currency</dt><dd>{shown(snapshot.currency)}</dd></div>
-        <div><dt>Calculation version</dt><dd>{snapshot.calculation_version}</dd></div>
-        <div><dt>Parser version</dt><dd>{snapshot.parser_version}</dd></div>
-        <div><dt>Content SHA-256</dt><dd><code>{snapshot.content_sha256}</code></dd></div>
         <div>
           <dt>Official source</dt>
           <dd><a href={snapshot.source_url} target="_blank" rel="noreferrer">{snapshot.source_url}</a></dd>
         </div>
       </dl>
+      <details className="pricing__technical">
+        <summary>Technical details</summary>
+        <dl>
+          <div><dt>Snapshot</dt><dd><code>{snapshot.snapshot_id}</code></dd></div>
+          <div><dt>Calculation version</dt><dd>{snapshot.calculation_version}</dd></div>
+          <div><dt>Parser version</dt><dd>{snapshot.parser_version}</dd></div>
+          <div><dt>Content SHA-256</dt><dd><code>{snapshot.content_sha256}</code></dd></div>
+        </dl>
+      </details>
       {selected && loading && <p role="status">Reading published rate rows…</p>}
       {selected && detail && <PricingRateTable snapshot={detail} />}
     </article>

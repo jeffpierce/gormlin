@@ -21,12 +21,12 @@
 .usageHistory__meter { display: inline-block; width: 64px; height: 6px; vertical-align: middle; border-radius: 3px; background: var(--color-usage-track); overflow: hidden; }
 .usageHistory__meter > span { display: block; height: 100%; background: var(--color-info); }
 .usageHistory__budgetRow--warn .usageHistory__meter > span { background: var(--color-warning); }
-.usageHistory__budgetRow--over .usageHistory__meter > span { background: var(--color-danger, var(--color-warning)); }
+.usageHistory__budgetRow--over .usageHistory__meter > span { background: var(--color-error); }
 .usageHistory__budgetRow--over td:last-child, .usageHistory__budgetRow--warn td:last-child { font-weight: 600; }
 .usageHistory__budgetTable, .usageHistory__dataTable { min-width: 0; table-layout: auto; }
 .usageHistory__budgetTable th, .usageHistory__budgetTable td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
 .usageHistory__budgetTable td:last-child { min-width: 12rem; }
-.usageHistory__budgetScroll:focus-visible { outline: 2px solid var(--color-focus-ring, currentColor); outline-offset: 3px; }
+.usageHistory__budgetScroll:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
 @media (max-width: 640px) {
   .usageHistory__budgetTable { min-width: 38rem; }
   .usageHistory__controls > div { flex-wrap: wrap; }
@@ -35,6 +35,6 @@
   .usageHistory__meter { border: 1px solid CanvasText; background: Canvas; }
   .usageHistory__meter > span,
   .usageHistory__budgetRow--warn .usageHistory__meter > span,
-  .usageHistory__budgetRow--over .usageHistory__meter > span { background: Highlight; forced-color-adjust: none; }
+  .usageHistory__budgetRow--over .usageHistory__meter > span { background: Highlight; }
   .usageHistory__budgetScroll:focus-visible { outline-color: Highlight; }
 }

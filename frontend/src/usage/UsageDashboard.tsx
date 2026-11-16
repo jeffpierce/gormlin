@@ -88,13 +88,16 @@ export function UsageDashboard({ reply, selectedDateLabel, billingReportClient }
   const ollamaSpend = hasOllamaEstimate(reply.window_valuation);
   const liveMetadata: UsageBindingMetadata | null = reply.live.selected_metadata;
   const cost = { valuation: reply.window_valuation, reason: reply.window_valuation_reason };
+  const contextText = contextMeasurementText(reply.context_window);
+  const contextMeasured = reply.context_window.status === 'observed' || reply.context_window.status === 'estimated';
   return <div className="usageDashboard" aria-label="Usage details">
     <div className="usageDashboard__cards">
       <article className="usageDashboard__card"><h3>Tokens {selectedDateLabel.toLowerCase()}</h3><strong aria-label={`Known token total: ${tokenCountLabel(totals.counters.total_tokens, tokenLowerBound(totals, 'total'))}; ${totalsLabel(totals)}`}>{compactText(totals.counters.total_tokens, tokenLowerBound(totals, 'total'))}</strong></article>
-      <article className="usageDashboard__card usageDashboard__card--cost"><h3>Estimated API cost {selectedDateLabel.toLowerCase()}</h3><strong className={costText.length > 16 ? 'usageDashboard__costStatus' : undefined} aria-label={`Estimated API cost ${costText}${ollamaSpend ? `; ${OLLAMA_RATE_PROVENANCE}` : ''}`}>{costText}</strong>{ollamaSpend && <span>{OLLAMA_RATE_PROVENANCE}</span>}</article>
+      <article className="usageDashboard__card usageDashboard__card--cost"><h3>Cost {selectedDateLabel.toLowerCase()}</h3><strong className={costText.length > 16 ? 'usageDashboard__costStatus' : undefined} aria-label={`Estimated API cost ${costText}${ollamaSpend ? `; ${OLLAMA_RATE_PROVENANCE}` : ''}`}>{costText}</strong><span>Estimate, not a provider charge.</span>{ollamaSpend && <span>{OLLAMA_RATE_PROVENANCE}</span>}</article>
       <article className="usageDashboard__card"><h3>Active sessions</h3><strong aria-label={`Active sessions: ${numberText(reply.live.active_sessions)}`}>{compactText(reply.live.active_sessions)}</strong></article>
     </div>
-    <p className="usageDashboard__explanation">{contextMeasurementText(reply.context_window)}</p>
+    {contextMeasured ? <p className="usageDashboard__explanation">{contextText}</p>
+      : <details className="usageDashboard__explanation"><summary>Context size is not known yet. Why?</summary><p>{contextText}</p></details>}
     <UsageLanes lanes={reply.lanes} totalTokens={totals.counters.total_tokens} cost={cost} details={(group) => group.buckets.map((bucket, i) => <BucketDetails key={i} bucket={bucket} />)} />
     <AccountAllowances accounts={reply.allowances} />
     <UsageTable kind="provider" groups={reply.providers} cost={cost} planCredits={reply.plan_credits} planCreditReason={reply.plan_credit_reason} />

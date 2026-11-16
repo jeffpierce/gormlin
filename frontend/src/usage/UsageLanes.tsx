@@ -2,9 +2,17 @@ import type { ReactNode } from 'react';
 import type { UsageGroup } from '../bridge/generated/usage.gen';
 import { tokenCount, tokenCountLabel, tokenLowerBound } from './usageTokenDisplay';
 import { UsageGroupCost, type UsageCostSource } from './UsageGroupCost';
+import { vendorName } from '../admin/vendorName';
 
 const names: Record<string, string> = { local: 'Local', subscription: 'Subscription', 'metered-api': 'Metered' };
 const colors: Record<string, string> = { local: 'var(--color-usage-local)', subscription: 'var(--color-usage-subscription)', 'metered-api': 'var(--color-usage-metered)' };
+
+/** The lane's name with the provider its buckets ran on, e.g. "Local (Ollama)". */
+const legendName = (lane: UsageGroup): string => {
+  const base = names[lane.id] ?? (lane.id || 'Unattributed');
+  const providers = [...new Set(lane.buckets.map((bucket) => vendorName(bucket.vendor_id, '')).filter((name) => name !== ''))];
+  return providers.length ? `${base} (${providers.join(', ')})` : base;
+};
 
 export function UsageLanes({ lanes, totalTokens, details, cost }: {
   lanes?: readonly UsageGroup[]; totalTokens: number | null; details: (group: UsageGroup) => ReactNode; cost: UsageCostSource;
@@ -20,7 +28,7 @@ export function UsageLanes({ lanes, totalTokens, details, cost }: {
         </div>
         <div className="usageDashboard__laneLegend">{lanes.map((lane) => <span key={lane.id}>
           <span className="usageDashboard__laneSwatch" style={{ background: colors[lane.id] ?? 'var(--color-text-secondary)' }} aria-hidden="true" />
-          <strong>{names[lane.id] ?? (lane.id || 'Unattributed')}</strong>
+          <strong>{legendName(lane)}</strong>
           <span aria-label={`${tokenCountLabel(lane.totals.counters.total_tokens, tokenLowerBound(lane.totals, 'total'))} tokens`}>{tokenCount(lane.totals.counters.total_tokens, tokenLowerBound(lane.totals, 'total'))}</span>
           <UsageGroupCost dimension="lane" id={lane.id} source={cost} />
         </span>)}</div>

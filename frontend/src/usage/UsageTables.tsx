@@ -8,6 +8,7 @@ import { tokenCount, tokenCountLabel, tokenLowerBound } from './usageTokenDispla
 export { tokenCount } from './usageTokenDisplay';
 const dateText = (value: string | null, absent: string): string => value === null || value === '' ? absent : (Number.isNaN(Date.parse(value)) ? value : new Date(value).toLocaleString());
 const laneColor: Record<string, string> = { local: 'var(--color-usage-local)', subscription: 'var(--color-usage-subscription)', 'metered-api': 'var(--color-usage-metered)' };
+const laneWord: Record<string, string> = { local: 'local', subscription: 'subscription', 'metered-api': 'metered' };
 
 /** Provider groups may span buckets; show configured class only when every bucket agrees. */
 const configuredClass = (group: UsageGroup): string => {
@@ -32,7 +33,7 @@ interface UsageTableProps {
 
 export function UsageTable({ kind, groups, totalTokens, cost, planCredits, planCreditReason }: UsageTableProps) {
   const title = kind === 'provider' ? 'By provider' : kind === 'agent' ? 'By agent' : 'Session history';
-  const columns = kind === 'provider' ? ['Provider', 'Input', 'Output', 'Cache R', 'Cache W', 'Calls', 'Est. cost']
+  const columns = kind === 'provider' ? ['Provider', 'Input', 'Output', 'Cache R', 'Cache W', 'Calls', 'Cost']
     : kind === 'agent' ? ['Agent', 'Share of known tokens', 'Tokens', 'Calls', 'Est. cost']
       : ['Session', 'Started', 'Ended', 'Tokens', 'Calls', 'Est. cost'];
   return <section className="usageDashboard__section" aria-labelledby={`usage-${kind}`}>
@@ -40,7 +41,7 @@ export function UsageTable({ kind, groups, totalTokens, cost, planCredits, planC
     {!groups.length ? <p className="usageDashboard__empty">No {kind} usage recorded in this scope.</p>
       : <div className="usageDashboard__tableScroll" role="region" aria-label={title} tabIndex={0}>
         <table className={`usageDashboard__table usageDashboard__table--${kind}`}>
-          <thead><tr>{columns.map((column) => <th scope="col" key={column} title={column === 'Est. cost' ? 'Published-price estimate for this row, not a provider charge. Subscription API-equivalent rows are labeled separately.' : undefined}>{column}</th>)}</tr></thead>
+          <thead><tr>{columns.map((column) => <th scope="col" key={column} title={column === 'Est. cost' || column === 'Cost' ?'Published-price estimate for this row, not a provider charge. Subscription API-equivalent rows are labeled separately.' : undefined}>{column}</th>)}</tr></thead>
           <tbody>{groups.map((group) => {
             const counters = group.totals.counters;
             const share = counters.total_tokens !== null && totalTokens != null && totalTokens > 0
@@ -58,7 +59,7 @@ export function UsageTable({ kind, groups, totalTokens, cost, planCredits, planC
               }) : [];
             return <tr key={group.id}>
                 <th scope="row"><span className="usageDashboard__identity">
-                  {kind === 'provider' ? <span className="usageDashboard__providerIdentity"><span className="usageDashboard__laneSwatch" style={{ background: laneColor[lane] ?? 'var(--color-text-secondary)' }} aria-hidden="true" /><span>{name}</span><span className="usageDashboard__laneBadge">configured {lane}</span></span> : identity}
+                  {kind === 'provider' ? <span className="usageDashboard__providerIdentity"><span className="usageDashboard__laneSwatch" style={{ background: laneColor[lane] ?? 'var(--color-text-secondary)' }} aria-hidden="true" /><span>{name}</span><span className="usageDashboard__laneBadge">{laneWord[lane] ?? lane}</span></span> : identity}
                 </span>{accountCredits.length > 0 && <div className="usageDashboard__planCredits">{accountCredits.map((credit) => <div key={credit.accountId}>
                   <strong>{credit.label}</strong><PlanCreditDisplay context="usage" projection={credit.projection} />
                 </div>)}</div>}{provider && !planCredits && <p className="usageDashboard__empty">{planCreditReasonText(planCreditReason)}</p>}</th>
@@ -80,5 +81,6 @@ export function UsageTable({ kind, groups, totalTokens, cost, planCredits, planC
           })}</tbody>
         </table>
       </div>}
+    {kind === 'provider' && groups.length > 0 && <p className="usageDashboard__cacheNote">Cache writes are called out because a mid-session model demotion bills a fresh one. A spike here without a matching rise in calls is the tell.</p>}
   </section>;
 }

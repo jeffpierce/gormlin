@@ -17,6 +17,8 @@
 .pricing__history { display: grid; gap: 10px; }
 .pricing__snapshotHead { margin-bottom: 8px; color: var(--color-text-emphasis); }
 .pricing__snapshotHead label { display: flex; align-items: center; gap: 8px; color: var(--color-text-primary); font-weight: var(--font-weight-semibold); }
+.pricing__technical { margin-top: 8px; }
+.pricing__technical > summary { min-height: 44px; align-content: center; cursor: pointer; color: var(--color-text-emphasis); }
 .pricing__rates { margin-top: 12px; border-top: 1px solid var(--color-border-subtle); }
 .pricing__rates summary, .pricing__estimate details summary { min-height: 36px; display: flex; align-items: center; cursor: pointer; color: var(--color-text-primary); }
 .pricing__tableWrap { max-height: 440px; overflow: auto; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); }

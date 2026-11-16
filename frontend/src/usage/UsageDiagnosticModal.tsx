@@ -8,6 +8,7 @@ import type { SubscriptionComparisonClient } from './subscriptionClient';
 import type { BillingReportPageClient } from './billingReportClient';
 import type { UsageHistoryClient } from './usageHistoryClient';
 import { UsageHistoryPanel } from './UsageHistoryPanel';
+import { UsageLoading } from './UsageLoading';
 import './usage.css';
 
 export interface UsageDiagnosticModalProps {
@@ -135,19 +136,19 @@ export function UsageDiagnosticModal({ client, open, onClose, returnFocusRef, qu
     ? `This scope is stale; showing its last observed values from ${shown?.as_of ?? 'a time the host did not report'}.` : null;
   const comparisonAccounts = accountOptions(ambientReply, shown);
   return <Modal open={open} onClose={onClose} title="Token usage" returnFocusRef={returnFocusRef} initialFocusRef={refreshRef} className="usage-modal" data-density={density}
-    headerActions={<><span className="usageDiagnostic__updated">{shown ? `Updated ${new Date(shown.as_of).toLocaleString()}` : 'No observation yet'}</span>
+    headerActions={<><span className="usageDiagnostic__updated">{shown ? `Updated ${new Date(shown.as_of).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : 'No observation yet'}</span>
       <button ref={refreshRef} type="button" className="usageDiagnostic__button usageDiagnostic__refresh" aria-busy={busy} aria-disabled={busy || undefined} onClick={busy ? undefined : refresh}><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M13.65 2.35A8 8 0 1 0 15 8h-2a6 6 0 1 1-1.05-3.38L10 6h5V1l-1.35 1.35z" /></svg>{busy ? 'Refreshing…' : 'Refresh'}</button></>}>
     <div className="usageDiagnostic">
-      {contextTools}
       <div className="usageDiagnostic__results">
         {scopeNotice !== null ? <p className="usageDiagnostic__stale" role="status">{scopeNotice}</p> : null}
-        {shown === null && shownError === null ? <p role="status">Loading usage details.</p> : null}
+        {shown === null && shownError === null ? <UsageLoading /> : null}
         {shownError !== null ? <p className="usageDiagnostic__error" role="alert">Usage query failed: {shownError}</p> : null}
         <div aria-busy={busy}>
           {shown !== null && !shown.error ? <UsageDashboard reply={shown} selectedDateLabel={selectedLabel} billingReportClient={client} /> : null}
         </div>
       </div>
       {open ? <UsageHistoryPanel client={client} refreshKey={`${usageRefreshKey}:${historyRefresh}:${shown?.as_of ?? ""}`} titles={conversationTitles} /> : null}
+      {contextTools}
       {shown !== null && !shown.error ? <SubscriptionPeriodComparison client={client} accounts={comparisonAccounts} /> : null}
       <details className="usageDiagnostic__query">
         <summary>Scope: {selectedLabel} | {pageQuery.calendar_timezone ?? 'local'}{pageQuery.filter.account_id ? ` | account ${pageQuery.filter.account_id}` : ' | all accounts'}</summary>

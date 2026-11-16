@@ -99,7 +99,7 @@ export function UsageValuationPanel({
   const windowHasOllamaSpend = hasOllamaEstimate(windowValuation);
   const windowPanel = <section className="usageValuation" aria-label="Published price estimates for full selected window">
     <h3>Published-price estimates for the full selected window</h3>
-    <p>These are estimates from the retained published-price snapshot, not reported provider charges. They may omit account-specific discounts or regional pricing. Subscription API-equivalent values are shown separately from metered API cost.</p>
+    <p title="These are estimates from published prices, not reported provider charges. They may omit account-specific discounts or regional pricing. Subscription API-equivalent values are shown separately from metered API cost.">Estimates from published prices, not provider charges.</p>
     {!windowValuation
       ? <p>{windowValuationReason ? `Unavailable: ${windowValuationReason}` : 'No full-window estimate was returned.'}</p>
       : <>

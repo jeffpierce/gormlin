@@ -255,7 +255,6 @@ export function PricingPanel({ client }: { readonly client: HostClient }): React
 
       <section className="pricing__inspect">
         <h3>Inspect a retained estimate</h3>
-        <p>Enter an estimate ID already shown in saved usage evidence. This reads that exact retained calculation.</p>
         <label>
           Estimate ID
           <input value={estimateId} onChange={(event) => changeEstimateId(event.target.value)} />
