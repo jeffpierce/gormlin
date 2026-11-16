@@ -47,3 +47,25 @@ func TestCompatRatesPriceByAccountAndUnpricedStaysUnpriced(t *testing.T) {
 		t.Fatalf("a model with no listed rate was priced complete")
 	}
 }
+
+// A typed price is one rate for every model of the account (seam.CompatEveryModel):
+// any model of that account is priced from it, no other account is.
+func TestCompatTypedPricePricesEveryModelOfItsAccountOnly(t *testing.T) {
+	s := NewStore(nil, nil, nil)
+	s.PublishCompatRates("acct-typed", seam.CompatRateSourceOperator, []seam.CompatModelRate{
+		{Model: seam.CompatEveryModel, InputPerMillion: "0.15", OutputPerMillion: "0.60"}})
+	for _, model := range []string{"meta/llama", "never/listed"} {
+		got, err := s.Estimate(context.Background(), compatRequest("acct-typed", model))
+		if err != nil || got.Coverage != "complete" || got.Amount == nil || *got.Amount != "0.6" {
+			t.Fatalf("%s: coverage %q amount %v err %v, want 0.6 complete", model, got.Coverage, got.Amount, err)
+		}
+	}
+	if other, _ := s.Estimate(context.Background(), compatRequest("acct-other", "meta/llama")); other.Coverage == "complete" {
+		t.Fatal("a typed price priced another account")
+	}
+	s.PublishCompatRates("acct-zero", seam.CompatRateSourceOperator, []seam.CompatModelRate{
+		{Model: seam.CompatEveryModel, InputPerMillion: "0", OutputPerMillion: "0"}})
+	if zero, _ := s.Estimate(context.Background(), compatRequest("acct-zero", "any/model")); zero.Coverage != "complete" || zero.Amount == nil || *zero.Amount != "0" {
+		t.Fatalf("a typed 0 values a request at 0, complete: %+v", zero)
+	}
+}

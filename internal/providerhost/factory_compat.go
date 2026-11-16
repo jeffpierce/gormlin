@@ -106,6 +106,12 @@ func (f *routeFactory) buildCompatHTTP(ctx context.Context, prep provideractivat
 		"host_kind", settings.HostKind, "price_source", settings.PriceSource)
 	classes.observe(settings, nil, false, "route_prepared")
 	warnCompatPriceMissing(f.log, prep.Route.AccountID, prep.Route.ID, settings)
+	// A price the settings state is in pricing from the moment the route is
+	// prepared (at start, and on every settings change), with no listing read.
+	if source, models, published := f.compatRates.publishSettled(prep.Route.AccountID, settings); published {
+		f.log.Info("openai-compat account rates published at route preparation", "module", "providerhost", "account_id", prep.Route.AccountID,
+			"route_instance_id", prep.Route.ID, "generation", prep.Generation, "price_source", settings.PriceSource, "rate_source", source, "models", models)
+	}
 	for _, binding := range prep.Bindings {
 		if binding.RouteInstanceID != seam.OpaqueID(prep.Route.ID) || binding.RouteTypeID != seam.OpaqueID(prep.Route.TypeID) ||
 			binding.AccountID != seam.OpaqueID(prep.Route.AccountID) || binding.RouteGeneration != prep.Generation || binding.ExecutionMode != seam.ExecutionModeOrdinary {

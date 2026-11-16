@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -61,12 +62,15 @@ type compatPriceHost struct {
 	account   string
 	route     string
 	baseURL   string
+	listings  *atomic.Int32
 }
 
 func launchCompatPriceHost(t *testing.T) *compatPriceHost {
 	t.Helper()
 	ctx := context.Background()
+	listings := &atomic.Int32{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		listings.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"test/model-a","object":"model"}]}`)
 	}))
@@ -94,7 +98,7 @@ func launchCompatPriceHost(t *testing.T) *compatPriceHost {
 	resources.CompatRates.Set(prices)
 	endpoint := seam.SurfaceEndpoint{EndpointID: seam.NewOpaqueID(), PrincipalID: seam.NewOpaqueID(), HostID: seam.NewOpaqueID()}
 	host := &compatPriceHost{resources: resources, authority: authority, admin: NewAccountAdmin(h, authority, resources, log), endpoint: endpoint,
-		prices: prices, logs: logs, account: string(seam.NewOpaqueID()), route: string(seam.NewOpaqueID()), baseURL: server.URL + "/v1"}
+		prices: prices, logs: logs, account: string(seam.NewOpaqueID()), route: string(seam.NewOpaqueID()), baseURL: server.URL + "/v1", listings: listings}
 	connector := NewAPIKeyConnector(h, authority, resources, endpoint, log)
 	t.Cleanup(connector.Close)
 	request := seam.APIKeyConnectRequest{Action: "connect", CommandID: seam.NewOpaqueID(), Provider: seam.APIKeyProviderOpenAICompat,

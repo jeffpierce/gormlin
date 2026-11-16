@@ -56,6 +56,7 @@ type Resources struct {
 	CompatRates       *CompatRateHub
 	Usage             *usage.Store
 	log               *slog.Logger
+	config            *config.Authority
 	native            *nativeResourceOwner
 	recovery          *routeRecovery
 	controlMu         sync.Mutex
@@ -141,7 +142,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 	native := newNativeResourceOwner(options, credentials, log)
 	resources := &Resources{
 		Credentials: credentials, ProtectedMaterial: protectedMaterial, OAuthSessions: oauthSessions, Runtime: runtime,
-		ManagedRecovery: native, native: native, Usage: options.Usage, log: log,
+		ManagedRecovery: native, native: native, Usage: options.Usage, log: log, config: options.Config,
 		operations: newResourceOperations(lifetime), codexLogins: codexLogins,
 	}
 	factory, err := newRouteFactory(ctx, options, native, log)

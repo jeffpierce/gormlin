@@ -68,8 +68,12 @@ func TestTypedZeroPriceValuesTheNextRequestAtZero(t *testing.T) {
 	if _, reason := h.quote("test/model-a"); reason == "" {
 		t.Fatalf("an account with no price must not be priced: %q", reason)
 	}
+	listed := h.listings.Load()
 	if _, err := h.setPrice(seam.CompatPriceOperator, "0", "0"); err != nil {
 		t.Fatalf("set price: %v", err)
+	}
+	if h.listings.Load() != listed {
+		t.Fatal("a typed price needed a model listing")
 	}
 	estimate, reason := h.quote("test/model-a")
 	if reason != "" || estimate.Amount == nil || *estimate.Amount != "0" || estimate.Coverage != "complete" {
@@ -79,8 +83,8 @@ func TestTypedZeroPriceValuesTheNextRequestAtZero(t *testing.T) {
 	if valued.State != seam.UsageValuationEstimated || valued.Estimate == nil || valued.Estimate.Amount == nil || *valued.Estimate.Amount != "0" || valued.Estimate.Coverage != "complete" {
 		t.Fatalf("a recorded request at a typed 0 is valued at 0, complete: %+v", valued)
 	}
-	if lines := h.logs.lines("openai-compat account price set"); len(lines) != 1 || !strings.Contains(lines[0], "price_listing=read") || !strings.Contains(lines[0], "host_class=loopback") {
-		t.Fatalf("the receipt says the listing was read on the new generation: %q", lines)
+	if lines := h.logs.lines("openai-compat account price set"); len(lines) != 1 || !strings.Contains(lines[0], "price_listing=not_needed") || !strings.Contains(lines[0], "host_class=loopback") {
+		t.Fatalf("the receipt says no listing was needed for a typed price: %q", lines)
 	}
 	// No price is allowed again for a host on this computer, and withdraws the rates.
 	if _, err := h.setPrice(seam.CompatPriceUnpriced, "", ""); err != nil {
@@ -154,4 +158,35 @@ func TestAccountPriceFieldsAreExact(t *testing.T) {
 	if validateAccountPriceFields(ok, 3) == nil {
 		t.Error("a secret on set_price was accepted")
 	}
+}
+
+// Routes are prepared before pricing opens: what the settings state is kept
+// until pricing attaches and handed over then, and a later publication wins.
+func TestCompatRatesPublishedBeforePricingOpensAreHandedOver(t *testing.T) {
+	hub := &CompatRateHub{}
+	typed := providerconfig.CompatSettings{PriceSource: compatdialect.PriceOperator, OperatorPrice: &providerconfig.OperatorPrice{InputPerMillion: "1", OutputPerMillion: "2"}}
+	if _, models, ok := hub.publishSettled("acct-typed", typed); !ok || models != "all" {
+		t.Fatalf("a typed price is published from the settings: %q %v", models, ok)
+	}
+	if _, _, ok := hub.publishSettled("acct-list", providerconfig.CompatSettings{PriceSource: compatdialect.PriceListing, HostKind: compatdialect.KindOpenRouter}); ok {
+		t.Fatal("a host price list is stated only by its listing")
+	}
+	hub.publishSettled("acct-none", providerconfig.CompatSettings{PriceSource: compatdialect.PriceUnpriced})
+	hub.publishSettled("acct-none", typed)
+	got := map[string]string{}
+	hub.Set(publisherFunc(func(account, source string, rates []seam.CompatModelRate) {
+		got[account] = source
+		if len(rates) != 1 || rates[0].Model != seam.CompatEveryModel || rates[0].InputPerMillion != "1" {
+			t.Errorf("%s: rates %+v", account, rates)
+		}
+	}))
+	if len(got) != 2 || got["acct-typed"] != seam.CompatRateSourceOperator || got["acct-none"] != seam.CompatRateSourceOperator {
+		t.Fatalf("handed over %v", got)
+	}
+}
+
+type publisherFunc func(account, source string, rates []seam.CompatModelRate)
+
+func (f publisherFunc) PublishCompatRates(account, source string, rates []seam.CompatModelRate) {
+	f(account, source, rates)
 }

@@ -34,9 +34,13 @@ type pricingHost struct {
 	log              *slog.Logger
 	identityMu       sync.Mutex
 	identityAttempts map[string]string
-	// settleAttempts: when each source was last fetched for a request that
-	// needed its price (settledQuote). Guarded by identityMu.
+	// settleAttempts: when each source, or each OpenAI-compatible account's
+	// price list, was last fetched for a request that needed its price
+	// (settledQuote). Guarded by identityMu.
 	settleAttempts map[string]time.Time
+	// compatPriceList reads one OpenAI-compatible account's price list
+	// (providerhost.Resources.ReadCompatPriceList); nil without providers.
+	compatPriceList func(context.Context, string) string
 }
 
 func newPricingHost(lifetime context.Context, inventory seam.PricingModelInventory, log *slog.Logger) *pricingHost {
@@ -136,10 +140,13 @@ func (h *pricingHost) identityGaps(ctx context.Context) {
 
 var _ seam.PricingAuthority = (*pricingHost)(nil)
 
-// attachCompatRates sends the stated rates of OpenAI-compatible accounts from
-// their model listings to pricing; the providers open before pricing does.
+// attachCompatRates sends the stated rates of OpenAI-compatible accounts to
+// pricing: those their settings state, published as their routes were
+// prepared before pricing opened, and those their model listings state. It
+// also lets a request that needs an account's price have its price list read.
 func attachCompatRates(providers *providerhost.Resources, prices *pricingHost) {
 	if providers != nil && prices != nil {
 		providers.CompatRates.Set(prices.Store)
+		prices.compatPriceList = providers.ReadCompatPriceList
 	}
 }

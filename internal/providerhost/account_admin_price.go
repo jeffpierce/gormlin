@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/modeldiscovery"
@@ -12,10 +11,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-// priceListingTimeout bounds the listing set_price reads on the new route
-// generation so the reply is not held by a slow host.
-const priceListingTimeout = 15 * time.Second
 
 // validateAccountPriceFields admits the price fields exactly on set_price: a
 // known price source, and the two typed prices exactly when it is operator.
@@ -104,49 +99,27 @@ func patchCompatPrice(saved json.RawMessage, request seam.ProviderAccountUpdate)
 }
 
 // settlePrice publishes the account's rates under the new price as the change
-// commits, and writes its receipt (never the URL). The settings settle the
-// rates at once for every model the route is known to serve: a typed price
-// for each, or none. A price comes per model, so for a typed price or the
-// host's price list the route's models are then listed again on its new
-// generation, whose listing publishes the rates for every model it lists.
+// commits, and writes its receipt (never the URL). A typed price, or none, is
+// stated by the settings alone and already published by the new route
+// generation's preparation; publishing it here too keeps the order of a fast
+// second change. A host price list is read again on the new generation, whose
+// listing publishes the host's own prices.
 func (a *AccountAdmin) settlePrice(ctx context.Context, request seam.ProviderAccountUpdate, route providerconfig.Route,
 	before, after providerconfig.CompatSettings, models []seam.ProviderModel) {
-	source, rates := "", 0
+	source, priced := "", 0
 	if a.resources.CompatRates != nil {
-		source, rates = a.resources.CompatRates.publish(request.AccountID, after, models)
+		source, priced = a.resources.CompatRates.publish(request.AccountID, after, models)
 	}
 	listing := "not_needed"
-	if after.PriceSource != compatdialect.PriceUnpriced {
-		listing = a.readPriceListing(ctx, request, route)
+	if after.PriceSource == compatdialect.PriceListing {
+		ctx, cancel := context.WithTimeout(ctx, CompatPriceListTimeout)
+		listing = a.resources.ReadCompatPriceList(ctx, request.AccountID)
+		cancel()
 	}
 	a.log.Info("openai-compat account price set", "module", "providerhost", "receipt", true, "command_id", request.CommandID,
 		"account_id", request.AccountID, "route_instance_id", route.ID, "host_class", providerconfig.CompatHostClass(after.BaseURL),
 		"previous_price_source", before.PriceSource, "price_source", after.PriceSource, "rate_source", source,
-		"published_rates", rates, "price_listing", listing)
-}
-
-// readPriceListing lists the route's models on its new generation; that
-// route's discoverer publishes the rates under the new price.
-func (a *AccountAdmin) readPriceListing(ctx context.Context, request seam.ProviderAccountUpdate, route providerconfig.Route) string {
-	if a.resources.ModelDiscovery == nil || a.config == nil {
-		return "discovery_unavailable"
-	}
-	snapshot, err := a.config.Read(ctx)
-	if err != nil || snapshot.Config.Providers == nil {
-		return "configuration_unavailable"
-	}
-	ctx, cancel := context.WithTimeout(ctx, priceListingTimeout)
-	defer cancel()
-	_, err = a.resources.ModelDiscovery.RefreshRoute(ctx, snapshot.Revision, modeldiscovery.RouteCoordinate{AccountID: seam.OpaqueID(route.AccountID),
-		RouteInstanceID: seam.OpaqueID(route.ID), RouteTypeID: seam.OpaqueID(route.TypeID), RouteGeneration: snapshot.Config.Providers.RouteGenerations[route.ID],
-		CredentialReference: seam.CredentialReferenceID(route.CredentialID)})
-	if err != nil {
-		a.log.Warn("openai-compat price listing not read", "module", "providerhost", "command_id", request.CommandID,
-			"effect", "the new price covers only the models already known until the host's next model listing",
-			"account_id", request.AccountID, "route_instance_id", route.ID, "cause", boundedCause(err))
-		return "failed"
-	}
-	return "read"
+		"priced_models", priced, "price_listing", listing)
 }
 
 // knownCompatModels is every model a request to the route can name before its

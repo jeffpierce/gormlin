@@ -13,6 +13,7 @@ import (
 // PublishCompatRates records one account's stated rates as a snapshot keyed by
 // the account's own pricing identity. An empty successful publication replaces
 // current prices with an empty snapshot; old snapshots remain historical evidence.
+// A rate for seam.CompatEveryModel prices every model of the account.
 func (s *Store) PublishCompatRates(accountID, source string, rates []seam.CompatModelRate) {
 	if accountID == "" {
 		return
@@ -46,6 +47,14 @@ func (s *Store) PublishCompatRates(accountID, source string, rates []seam.Compat
 	}
 	s.log.Info("pricing: account rates published", "module", "pricing", "vendor", vendor, "source", source,
 		"models", len(sorted), "snapshot_id", snapshot.SnapshotID, "effect", effect)
+}
+
+// compatEveryModelRate says whether rate is an OpenAI-compatible account's
+// typed price (Model seam.CompatEveryModel) for the account and tier the
+// request names: that one rate prices every model of the account.
+func compatEveryModelRate(rate *seam.PricingRate, request seam.PricingEstimateRequest) bool {
+	return rate.VendorModelID == seam.CompatEveryModel && rate.VendorID == request.VendorID && request.VendorModelID != "" &&
+		strings.HasPrefix(request.VendorID, seam.PricingSourceOpenAICompat+":") && rate.ServiceTier == request.ServiceTier
 }
 
 var _ seam.CompatRatePublisher = (*Store)(nil)

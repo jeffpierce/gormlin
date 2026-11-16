@@ -120,6 +120,9 @@ func rateMatchesRequest(rate *seam.PricingRate, request seam.PricingEstimateRequ
 	if request.VendorID == "ollama" {
 		return ollamaRateMatchesModel(rate, request.VendorModelID) && rate.ServiceTier == request.ServiceTier
 	}
+	if compatEveryModelRate(rate, request) {
+		return true
+	}
 	if rate.VendorID != request.VendorID || rate.VendorModelID == "" || rate.VendorModelID != request.VendorModelID || rate.ServiceTier != request.ServiceTier {
 		return false
 	}

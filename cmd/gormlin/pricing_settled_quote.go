@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"strings"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/providerhost"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -26,10 +28,13 @@ func (h *pricingHost) settledQuote(quote func(context.Context, seam.UsageAttempt
 			return estimate, cause
 		}
 		vendor, ok := seam.PricingSourceVendorID(view.Attribution.Metadata.VendorID)
-		if !ok || vendor == seam.PricingSourceOpenAICompat {
-			// An OpenAI-format host's prices come from its own model listing,
-			// not from a published page this host can fetch.
+		if !ok {
 			return estimate, cause
+		}
+		if vendor == seam.PricingSourceOpenAICompat {
+			// An OpenAI-format host's prices come from its own settings or
+			// its own model listing, not from a published page.
+			return h.settledCompatQuote(ctx, view, quote, estimate, cause)
 		}
 		started := time.Now()
 		action := h.settle(ctx, vendor)
@@ -44,6 +49,56 @@ func (h *pricingHost) settledQuote(quote func(context.Context, seam.UsageAttempt
 			"elapsed_ms", time.Since(started).Milliseconds())
 		return settled, after
 	}
+}
+
+// settledCompatQuote is settledQuote for an OpenAI-compatible account. A typed
+// price, or no price, is stated by the account's settings and is in pricing
+// from the moment its route is prepared, so nothing is read for it: a host
+// elsewhere saved with no price stays without one. A host price list is known
+// only once its listing is read, and model listings and prices are kept in
+// memory only, so after a restart it is read here: once per request that needs
+// it, bounded, and at most once a minute per account, before the request is
+// reported as having no price. When the read fails the cause says the price
+// list was not read, not that the model has no price.
+func (h *pricingHost) settledCompatQuote(ctx context.Context, view seam.UsageAttemptView, quote func(context.Context, seam.UsageAttemptView) (seam.PricingEstimate, string),
+	estimate seam.PricingEstimate, cause string) (seam.PricingEstimate, string) {
+	account := string(view.Attribution.SelectedBinding.AccountID)
+	if route := view.Attribution.SelectedRouteModel; route != nil {
+		account = string(route.AccountID)
+	}
+	if h.compatPriceList == nil || account == "" {
+		return estimate, cause
+	}
+	key := seam.PricingVendorForCompatAccount(account)
+	h.identityMu.Lock()
+	last, tried := h.settleAttempts[key]
+	due := !tried || time.Since(last) >= pricingSettleRetry
+	if due {
+		h.settleAttempts[key] = time.Now()
+	}
+	h.identityMu.Unlock()
+	action := "price_list_tried_within_retry_interval"
+	started := time.Now()
+	if due {
+		readCtx, cancel := context.WithTimeout(ctx, providerhost.CompatPriceListTimeout)
+		action = h.compatPriceList(readCtx, account)
+		cancel()
+	}
+	if ctx.Err() != nil {
+		return estimate, cause
+	}
+	settled, after := estimate, cause
+	switch {
+	case action == providerhost.CompatPriceListRead:
+		settled, after = quote(ctx, view)
+	case strings.HasPrefix(action, providerhost.CompatPriceListNotRead) && !strings.Contains(after, action):
+		after += ";" + action
+	}
+	h.log.Info("pricing settled before an OpenAI-compatible model was reported without a price", "module", "pricing",
+		"operation_id", view.Attribution.OperationID, "attempt_id", view.Attribution.AttemptID, "account_id", account,
+		"vendor_model_id", view.Attribution.SelectedBinding.VendorModelID, "action", action, "cause_before", cause,
+		"cause_after", after, "priced_after", after == "", "elapsed_ms", time.Since(started).Milliseconds())
+	return settled, after
 }
 
 // settle brings one published price source up to date and names what it did.

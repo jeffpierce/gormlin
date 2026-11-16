@@ -14,6 +14,11 @@ type CompatRatePublisher interface {
 	PublishCompatRates(accountID, source string, rates []CompatModelRate)
 }
 
+// CompatEveryModel is the Model of an account's typed price: one rate that
+// prices every model of that account, as its settings say, whether or not a
+// model listing has been read.
+const CompatEveryModel = "*"
+
 // Rate sources: who stated the rate.
 const (
 	CompatRateSourceListing  = "provider_listing"
