@@ -53,6 +53,8 @@ Each goal in the panel is a card:
 
 Buttons: **Edit** (while the goal is not completed; **Save changes**), **Pause** (while active), **Resume** (while paused, stopped, blocked or out of budget), **Stop goal**, and for a completed goal **Reopen as new goal** and **Efficiency comparison**.
 
+In the chat column the conversation's goal is one line above the message box: the objective, steps done over total and the state. Click it to open the checklist, the goal's Jobs and **Pause**, **Resume** and **Stop goal**; click again to fold it away.
+
 On the Board a goal that is not completed or stopped has its own row: state `running` when active, otherwise `holding` with a note ("paused", "blocked: <kind> (<cause>)" or "out of budget"). The row shows steps done over total, the current step ("now: ...") and has **Pause** or **Resume** and **Stop**. A folded "Steps and Jobs for <goal>" lists the checklist and the goal's jobs.
 
 ## The goal loop
