@@ -63,7 +63,8 @@ func generalSettings(c Config) seam.GeneralSettings {
 		MemoryEmbeddingKeepAlive: c.MemoryEmbeddingKeepAlive, MemoryEmbeddingTimeout: c.MemoryEmbeddingTimeout,
 		WebSearchBraveKeyConfigured: c.WebSearchBraveKey != "",
 		ContextCompaction:           *c.ContextCompaction,
-		FullInputWindowAccounts:     fullInputWindowAccounts(c), ImageGenerationAccounts: imageGenerationAccounts(c)}
+		FullInputWindowAccounts:     fullInputWindowAccounts(c), ImageGenerationAccounts: imageGenerationAccounts(c),
+		AboutDatabase: seam.SetupAboutDatabase(c.PalaceProfiles)}
 }
 
 func noGeneralFields(p seam.GeneralPatch) bool {

@@ -219,6 +219,7 @@ export interface GeneralSettings {
   readonly context_compaction: ContextCompactionSettings;
   readonly full_input_window_accounts?: readonly string[];
   readonly image_generation_accounts?: readonly string[];
+  readonly about_database?: string;
 }
 
 export interface MCPServerPatch {

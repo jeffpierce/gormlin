@@ -106,7 +106,7 @@ func OpenAuthorityWithOptions(ctx context.Context, l *homes.Homes, seed Config, 
 	// A changed watched file or path is input to the live file layer, not a
 	// reason to refuse the saved authority at startup.
 	a := NewAuthority(snapshot.Config, log)
-	a.homes, a.revision = l, snapshot.Revision
+	a.homes, a.revision, a.createdNew = l, snapshot.Revision, !found
 	a.publishPagePermissionsLocked() // authority has not escaped construction
 	if changed {
 		a.writeMu.Lock()

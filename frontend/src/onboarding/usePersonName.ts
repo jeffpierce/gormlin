@@ -15,6 +15,8 @@ export interface PersonNameField {
   readonly value: string;
   /** Why the value cannot be saved, or '' when it can (personName.ts). */
   readonly problem: string;
+  /** The database setup routed the about role to, or '' when it routed none (General's about_database). */
+  readonly aboutDatabase: string;
   readonly saving: boolean;
   readonly error: string;
   readonly setValue: (value: string) => void;
@@ -28,6 +30,7 @@ const facts = (name: string) => ({ person_name_set: name !== '', person_name_cha
 export function usePersonName(client: HostClient, active: boolean): PersonNameField {
   const [saved, setSaved] = useState<string | null>(null);
   const [value, setValue] = useState('');
+  const [aboutDatabase, setAboutDatabase] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const alive = useRef(true);
@@ -40,7 +43,7 @@ export function usePersonName(client: HostClient, active: boolean): PersonNameFi
     try {
       const config = await client.readConfig(); if (!alive.current) return;
       const name = config.general.person_name ?? '';
-      setSaved(name); setValue(name); setError('');
+      setSaved(name); setValue(name); setAboutDatabase(config.general.about_database ?? ''); setError('');
       reporter.current?.report({ level: 'debug', event: 'onboarding.person_name_read', surface: 'onboarding', fields: { config_revision: config.revision, ...facts(name) } });
     } catch (cause) {
       if (!alive.current) return;
@@ -74,5 +77,5 @@ export function usePersonName(client: HostClient, active: boolean): PersonNameFi
     } finally { if (alive.current) setSaving(false); }
   }, [client, saved, value]);
 
-  return { loaded: saved !== null, value, problem: personNameProblem(value), saving, error, setValue, read: () => void read(), save };
+  return { loaded: saved !== null, value, problem: personNameProblem(value), aboutDatabase, saving, error, setValue, read: () => void read(), save };
 }

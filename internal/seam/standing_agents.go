@@ -22,6 +22,9 @@ type StandingAgentDefinition struct {
 	// PersonName is what the person asked to be called, filled from configuration
 	// when the definition is resolved for a turn; empty when they gave no name.
 	PersonName string `json:"-"`
+	// AboutDatabase is the database the setup profile routes the about role to
+	// (SetupAboutDatabase), filled the same way; empty when no setup routed it.
+	AboutDatabase string `json:"-"`
 	// Entry numbers in the Palace agents database (a tooltip shows them).
 	AgentDefEntry     int64 `json:"agent_def_entry"`
 	SoulEntry         int64 `json:"soul_entry,omitempty"`
@@ -69,17 +72,28 @@ type StandingAgentRefusal struct {
 }
 
 // EffectiveInstructions is the standing-agent text every provider request
-// carries: the soul, role and agent_instructions entries, then a Person
-// section naming who the agent works with when the person gave a name. With no
-// name the entries' text is sent unchanged.
+// carries: the soul, role and agent_instructions entries, then a Person section
+// when the person gave a name or setup routed the about role. It names who the
+// agent works with and says notes about them go to the about role's database.
+// The bootstrap lists that database but nothing else says what the role holds.
+// With neither, the entries' text is sent unchanged.
 func (d *StandingAgentDefinition) EffectiveInstructions() string {
 	if d == nil {
 		return ""
 	}
-	if d.PersonName == "" {
+	if d.PersonName == "" && d.AboutDatabase == "" {
 		return d.Instructions
 	}
-	person := "Person:\nThe person you work with asks to be called " + d.PersonName + "."
+	person, them := "Person:\n", "the person you work with"
+	if d.PersonName != "" {
+		person, them = person+"The person you work with asks to be called "+d.PersonName+".", "them"
+	}
+	if d.AboutDatabase != "" {
+		if d.PersonName != "" {
+			person += " "
+		}
+		person += "Keep notes about " + them + " in the Palace database for the about role."
+	}
 	if d.Instructions == "" {
 		return person
 	}

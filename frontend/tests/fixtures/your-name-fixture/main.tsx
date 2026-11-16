@@ -29,8 +29,8 @@ function SetupState({ id, title, initial }: { readonly id: string; readonly titl
   const [value, setValue] = useState(initial);
   const primary: PrimaryAgentFields = { loaded: true, name: agent, level, saving: false, error: '', setName: setAgent, setLevel,
     read: noop, save: async () => true };
-  const person: PersonNameField = { loaded: true, value, problem: personNameProblem(value), saving: false, error: '', setValue,
-    read: noop, save: async () => true };
+  const person: PersonNameField = { loaded: true, value, problem: personNameProblem(value), aboutDatabase: 'about', saving: false, error: '',
+    setValue, read: noop, save: async () => true };
   return <section className="yourName__state" id={id} aria-label={title}>
     <p className="yourName__caption">{title}</p>
     <div className="onboarding setup"><main className="onboarding__main"><div className="onboarding__content">

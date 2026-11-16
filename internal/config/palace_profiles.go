@@ -3,7 +3,9 @@ package config
 import "github.com/jeffpierce/gormlin/internal/seam"
 
 // DefaultPalaceProfiles is an explicit empty registry. Missing profiles never
-// imply database enumeration or derived role names.
+// imply database enumeration or derived role names. A new profile's setup adds
+// one profile, seam.SetupAboutProfile, routing the about role to "about"; every
+// other role is routed only when someone sets it.
 func DefaultPalaceProfiles() []seam.PalaceProfile { return []seam.PalaceProfile{} }
 
 // File input and live patches share the native catalog's admissibility rules.

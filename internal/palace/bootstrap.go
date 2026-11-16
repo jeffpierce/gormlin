@@ -130,7 +130,8 @@ func (b *BootstrapService) bootstrapResolved(ctx context.Context, req seam.Palac
 // resolveRoute combines profile and scope into one routing, exactly two ways
 // in that compose: a named profile supplies the baseline, an explicit scope
 // object overrides individual roles, explicit always wins. Naming neither is
-// a hard refusal; there is no derived default.
+// a hard refusal; there is no derived default. The one install-wide route is
+// the about role a new profile's setup writes (fillSetupAbout).
 func (b *BootstrapService) resolveRoute(ctx context.Context, req seam.PalaceBootstrapRequest) (ScopeProfile, uint64, error) {
 	explicit := scopeFromWire(req.Scope)
 	if err := explicit.validate(); err != nil {
@@ -138,13 +139,14 @@ func (b *BootstrapService) resolveRoute(ctx context.Context, req seam.PalaceBoot
 	}
 
 	var route ScopeProfile
+	var registry ProfileRegistry
 	var profileRevision uint64
 	if req.Profile != "" {
-		registry, revision, err := b.profileRegistry(ctx)
+		var err error
+		registry, profileRevision, err = b.profileRegistry(ctx)
 		if err != nil {
 			return ScopeProfile{}, 0, err
 		}
-		profileRevision = revision
 		resolved, err := registry.lookup(req.Profile)
 		if err != nil {
 			return ScopeProfile{}, 0, projectionRefused(err.Error(), "bootstrap_unknown_profile")
@@ -169,6 +171,7 @@ func (b *BootstrapService) resolveRoute(ctx context.Context, req seam.PalaceBoot
 	if err := route.validate(); err != nil {
 		return ScopeProfile{}, 0, projectionRefused(err.Error(), "bootstrap_scope_invalid")
 	}
+	route, profileRevision = b.fillSetupAbout(ctx, route, registry, profileRevision)
 	return route, profileRevision, nil
 }
 

@@ -33,7 +33,10 @@ export interface OnboardingModelQuestionProps {
 }
 
 const LEDE = 'Your primary agent starts on this model. Change it any time.';
-const PERSON_HELP = 'Optional; your agents will call you by this name.';
+/** Setup says where notes about the person are kept only when it routed the about role there. */
+const personHelp = (aboutDatabase: string): string => aboutDatabase
+  ? `Optional; your agents will call you by this name and keep their notes about you in a memory database called ${aboutDatabase}.`
+  : 'Optional; your agents will call you by this name.';
 /** The design's levels. A saved value outside them stays selectable so it is never silently replaced. */
 const LEVELS = ['minimal', 'low', 'medium', 'high', 'max'];
 const levelLabel = (level: string): string => level === 'provider_default' ? 'Model default' : level;
@@ -74,7 +77,7 @@ export function OnboardingModelQuestion({ route, models, modelId, busy, onModel,
         <input id="setup-person-name" value={person.value} disabled={locked} autoComplete="nickname" spellCheck={false}
           aria-invalid={person.problem ? true : undefined} aria-describedby="setup-person-name-help setup-person-name-problem"
           onChange={(event) => person.setValue(event.target.value)} />
-        <small id="setup-person-name-help">{PERSON_HELP}</small>
+        <small id="setup-person-name-help">{personHelp(person.aboutDatabase)}</small>
         <small id="setup-person-name-problem" className="onboarding__fieldProblem" aria-live="polite">{person.problem}</small>
       </div>}
       {!models.listing && models.choices.length > 0 && <div className="setup__field onboarding__agentField onboarding__agentField--model">

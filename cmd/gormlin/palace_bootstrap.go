@@ -91,7 +91,7 @@ func composePalaceBootstrap(palace *palacestore.Store, authority *config.Authori
 		"profiles_wired", out.profilesWired, "profiles_configured", nativeProfileCount(palace),
 		"profiles_with_role_routing", routedProfiles, "profiles_without_role_routing", unresolvedProfiles,
 		"profile_source", "native_palace_catalog",
-		"routing", "profile-baseline-plus-explicit-role-overrides", "recall_arm", false, "mailbox_arm", false,
+		"routing", "profile-baseline-plus-explicit-role-overrides-plus-setup-about", "recall_arm", false, "mailbox_arm", false,
 		"writes", false, "handoff_max_bytes", seam.PalaceBootstrapMaxHandoffBytes,
 		"profile_alone_routes", routedProfiles > 0,
 		"profile_alone_cause", seam.PalaceProfileRoleRoutingUnresolved)
@@ -104,6 +104,8 @@ func composePalaceBootstrap(palace *palacestore.Store, authority *config.Authori
 // registry stays bound: settings remain readable and correcting or retrying a
 // saved list can initialize this exact owner live, without a restart.
 func bindPalaceProfiles(palace *palacestore.Store, authority *config.Authority, log *slog.Logger) func() {
+	// A new profile's about role is written before the catalog's first write.
+	setupAboutRole(context.Background(), palace, authority, log)
 	initial := authority.PalaceProfilesConfigInput()
 	migrated, initErr := palace.InitializePalaceProfiles(context.Background(), initial)
 	if _, _, ready, readErr := palace.ReadPalaceProfiles(context.Background()); readErr != nil || !ready {

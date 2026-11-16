@@ -56,12 +56,23 @@ func applyPersonNameGeneral(c Config, patch *seam.GeneralPatch) Config {
 	return c
 }
 
-// livePersonName reads the active snapshot's name for a turn being prepared,
-// without the whole-snapshot copy Current makes.
-func (a *Authority) livePersonName() string {
+// liveIdentity reads, for a turn being prepared, the person's name and the
+// database the setup profile routes the about role to, without the whole-snapshot
+// copy Current makes.
+func (a *Authority) liveIdentity() (string, string) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return a.config.PersonName
+	return a.config.PersonName, seam.SetupAboutDatabase(a.config.PalaceProfiles)
+}
+
+// CreatedNew reports whether this authority created the profile's settings when
+// it opened (none were saved). A new profile's setup keys on it (the about
+// database); every profile opened from saved settings is an existing one.
+func (a *Authority) CreatedNew() bool {
+	if a == nil {
+		return false
+	}
+	return a.createdNew
 }
 
 // renderPersonName is the boot receipt's value for the name: whether it is set

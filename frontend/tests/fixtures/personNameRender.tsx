@@ -16,11 +16,12 @@ const noop = () => undefined;
 const MODELS: RouteModels = { choices: [{ id: 'fixture-model', label: 'Fixture model' }], listing: false, observed: true, failure: null,
   refresh: noop, stale: false, preferred: 'fixture-model' };
 
-/** The primary-agent step with the agent named `agentName` and the person's field holding `value`. */
-export function renderSetupStep(agentName: string, value: string): string {
+/** The primary-agent step with the agent named `agentName`, the person's field holding `value`, and the database
+ * setup routed the about role to ('' when none). */
+export function renderSetupStep(agentName: string, value: string, aboutDatabase = 'about'): string {
   const primary: PrimaryAgentFields = { loaded: true, name: agentName, level: 'medium', saving: false, error: '',
     setName: noop, setLevel: noop, read: noop, save: async () => true };
-  const person: PersonNameField = { loaded: true, value, problem: personNameProblem(value), saving: false, error: '',
+  const person: PersonNameField = { loaded: true, value, problem: personNameProblem(value), aboutDatabase, saving: false, error: '',
     setValue: noop, read: noop, save: async () => true };
   return renderToStaticMarkup(<OnboardingModelQuestion route={{ label: 'Fixture host' }} models={MODELS} modelId="fixture-model"
     busy={false} onModel={noop} primary={primary} person={person} heading={{ current: null }} />);

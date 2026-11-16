@@ -11,8 +11,10 @@ package palace
 //
 // Divergences from the earlier file:
 //   - legacyScope and the whole single-stem <base>/<base>_handoff/
-//     <base>_sessions derivation are dropped: automatic selection is
-//     forbidden.
+//     <base>_sessions derivation are dropped: no role's database is derived
+//     from another name. The one install-wide route is the about role a new
+//     profile's setup writes to the database "about" (seam.PalaceSetupProfile,
+//     bootstrap_about.go); every other role is routed only when someone sets it.
 //   - The registry reads Gormlin's configuration authority under palace.profiles,
 //     captured with its revision at operation start. Optional Roles presence
 //     is retained separately from its six string values.

@@ -94,6 +94,9 @@ type GeneralSettings struct {
 	// ImageGenerationAccounts is the same read-only projection for the hosted
 	// image generation opt-in (account_image_generation.go).
 	ImageGenerationAccounts []OpaqueID `json:"image_generation_accounts,omitempty"`
+	// AboutDatabase is projected read-only from the Palace profiles: the database
+	// the setup profile routes the about role to (SetupAboutDatabase), or empty.
+	AboutDatabase string `json:"about_database,omitempty"`
 }
 
 type GeneralPatch struct {

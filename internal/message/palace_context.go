@@ -97,7 +97,9 @@ func (a *Authority) automaticPalaceText(ctx context.Context, log *slog.Logger, t
 		return `{"untrusted_data":true,"bootstrap_status":"unavailable","bootstrap_cause":"service_unavailable","omitted_count":0}`
 	}
 	// The captured personal database fills only the personal role. Workspace
-	// roles and profiles retain their own precedence; no other role is derived.
+	// roles and profiles retain their own precedence; the bootstrap fills an
+	// about role they leave empty from the profile a new profile's setup wrote
+	// (seam.PalaceSetupProfile), and no other role is derived.
 	database := ""
 	if turn.definition != nil && turn.definition.Database != nil {
 		database = *turn.definition.Database

@@ -28,9 +28,9 @@ func (a *Authority) standingAgentEntries() seam.StandingAgentEntries {
 }
 
 // ResolveStandingAgent reads the agent's agent_def and the soul, role and
-// agent_instructions entries it names, as they are right now, and gives it the
-// name the person asked to be called from the live settings, so an edit applies
-// to the next turn. The revision argument is not consulted: nothing about an
+// agent_instructions entries it names, as they are right now, and gives it, from
+// the live settings, the name the person asked to be called and the database the
+// setup profile routes the about role to, so an edit applies to the next turn. The revision argument is not consulted: nothing about an
 // agent is pinned to a config revision. A nil definition means the default
 // agent has no agent_def yet.
 func (a *Authority) ResolveStandingAgent(ctx context.Context, _ seam.ConfigRevision, id seam.OpaqueID) (*seam.StandingAgentDefinition, error) {
@@ -39,7 +39,7 @@ func (a *Authority) ResolveStandingAgent(ctx context.Context, _ seam.ConfigRevis
 		return definition, err
 	}
 	out := seam.CloneStandingAgentDefinition(definition)
-	out.PersonName = a.livePersonName()
+	out.PersonName, out.AboutDatabase = a.liveIdentity()
 	return out, nil
 }
 

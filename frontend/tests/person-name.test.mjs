@@ -39,7 +39,9 @@ test('setup asks what the named agent should call the person, beside its name, a
   const html = renderSetupStep('Prime', '');
   assert.match(html, /<label for="setup-agent-name">Display name<\/label>/);
   assert.match(html, /<label for="setup-person-name">What should Prime call you\?<\/label>/);
-  assert.match(html, /Optional; your agents will call you by this name\./);
+  assert.match(html, /<small id="setup-person-name-help">Optional; your agents will call you by this name and keep their notes about you in a memory database called about\.<\/small>/);
+  // Where setup routed no about role (a profile that already had one, or one that is not new), the sentence says only what is true.
+  assert.match(renderSetupStep('Prime', '', ''), /<small id="setup-person-name-help">Optional; your agents will call you by this name\.<\/small>/);
   assert.match(html, /id="setup-person-name"[^>]*aria-describedby="setup-person-name-help setup-person-name-problem"/);
   assert.doesNotMatch(html, /aria-invalid/);
   assert.match(renderSetupStep('', ''), /What should your agent call you\?/);

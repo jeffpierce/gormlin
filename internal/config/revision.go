@@ -49,6 +49,8 @@ type Authority struct {
 	// source is the trusted entry point of the last applied change.
 	source string
 	log    *slog.Logger
+	// createdNew is set once at open when no saved settings existed (person_name.go).
+	createdNew bool
 
 	nextSubscriberID            uint64
 	subscribers                 []subscriber

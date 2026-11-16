@@ -36,6 +36,8 @@ A profile names a set of Palace databases a standing profile covers, and optiona
 
 Per profile: **Profile name**, a **Standing profile** checkbox, and **Databases covered by this profile, one exact name per line** (at most 16, no duplicates). Tick **Configure six-role bootstrap routing** to give each of the six roles (`personal`, `shared`, `about`, `project`, `sessions`, `handoff`) a whole database name (letters, digits, underscore or hyphen, up to 64 characters), or a blank. Without it, the profile has no roles and bootstrap keeps its explicit refusal to route roles for that profile.
 
+A profile named `setup` is the one exception to naming a profile: its `about` role is used by every bootstrap that leaves the about role empty. A new profile's first start writes it, routing `about` to a database called `about` where agents keep notes about you. Change or remove its about role here to route those notes elsewhere or not at all.
+
 **Add profile**, **Remove profile**, **Save profiles**, **Discard**, and **Reload saved settings**. There can be at most 64 profiles.
 
 ## Route pools
@@ -84,7 +86,7 @@ Each saved server shows its runtime state (enabled or disabled, generation, when
 
 Which tools an agent may call, and whether it must ask first, is set by permission rules (see [Tools and Security](admin-tools.md#security)).
 
-During a tool call, a server can ask you a question: it opens in the same question card as an agent's own question, names the server, and your answer, **Decline** or **Dismiss** goes back to that server only; stopping the agent cancels it. A server that asks you to open a link shows the whole address, and it opens in Gormlin's Browser only when you choose **Open link**. A server is told one folder: the workspace folder of the conversation whose tool call it is serving (see [Workspace](admin-tools.md#workspace)), or none when there is no workspace.
+During a tool call, a server can ask you a question: it opens in the same question card as an agent's own question, names the server, and your answer, **Decline** or **Dismiss** goes back to that server only. While it is open the conversation shows as waiting on you, and stopping the agent cancels it. A server that asks you to open a link shows the whole address, and it opens in Gormlin's Browser only when you choose **Open link**. A server is told one folder: the workspace folder of the conversation whose tool call it is serving (see [Workspace](admin-tools.md#workspace)), or none when there is no workspace. A server can also ask Gormlin to run a model for it: it runs on the conversation's own model and account and counts toward that conversation's usage and ceilings (the usage page marks the request with the server's name). Under Full access it runs without asking; under any other access tier you are asked each time with the permission card, unless your own rule or grant for `mcp.sample` already answers. The reply goes to the server only, and the tool call's result notes that the model was run.
 
 ## Microsoft 365
 
