@@ -13,12 +13,12 @@
 .boardReviewLayout--side .boardReviewLayout__splitter > span { flex-direction: column; }
 .boardReviewLayout__splitter i { width: 2px; height: 2px; border-radius: 1px; background: var(--color-shell-grip); }
 .boardReviewLayout__splitter:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
-.reviewLayoutControl { display: flex; align-items: center; gap: 2px; margin-inline-start: auto; padding-inline: 3px; border-radius: 7px; background: var(--color-panel-control); }
-.reviewLayoutControl button { position: relative; display: flex; width: var(--target-min); height: var(--target-min); align-items: center; justify-content: center; border: 0; border-radius: 5px; color: var(--color-text-emphasis); background: transparent; cursor: pointer; }
+.reviewLayoutControl { display: flex; align-items: center; gap: 2px; height: 30px; margin-inline-start: auto; padding-inline: 3px; border-radius: 7px; background: var(--color-panel-control); }
+.reviewLayoutControl button { position: relative; display: flex; width: 26px; height: 24px; align-items: center; justify-content: center; border: 0; border-radius: 5px; color: var(--color-text-emphasis); background: transparent; cursor: pointer; }
+/* The visible button is 26x24; its hit area is the 44px square around it. */
+.reviewLayoutControl button::after { content: ''; position: absolute; inset: -10px -9px; border-radius: inherit; }
 .reviewLayoutControl button[aria-pressed='true'] { color: var(--color-text-primary); background: var(--color-review-layout-selected); }
 .reviewLayoutControl button:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
-[data-density='compact'] .reviewLayoutControl button { width: 44px; height: 30px; }
-[data-density='compact'] .reviewLayoutControl button::after { content: ''; position: absolute; inset: -7px 0; border-radius: inherit; }
 [data-density='compact'] .reviewLayoutControl button:focus-visible { outline: 0; box-shadow: none; }
 [data-density='compact'] .reviewLayoutControl button:focus-visible::after { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
 @media (forced-colors: active) {

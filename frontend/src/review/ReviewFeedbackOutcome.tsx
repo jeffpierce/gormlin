@@ -23,14 +23,5 @@ export function ReviewFeedbackOutcome({ feedback, replacement, onSelect }: {
     <StatusIndicator state={stateFor(state)} /><span>{label}</span>
     {feedback?.execution_detail && <span>{feedback.execution_detail}</span>}
     {replacement && <button type="button" onClick={() => onSelect(replacement.proposal_id)}>Review revised change</button>}
-    {feedback && <details className="reviewPane__feedbackDetails"><summary>Feedback delivery details</summary>
-      <dl><dt>Receipt</dt><dd><code>{feedback.receipt_id}</code></dd>
-        <dt>Work origin</dt><dd><code>{feedback.work_origin_id}</code></dd>
-        <dt>Queue / enrollment</dt><dd>{feedback.wake_sequence} / {feedback.enrollment_sequence}</dd>
-        {feedback.execution_code && <><dt>Reason code</dt><dd><code>{feedback.execution_code}</code></dd></>}
-        {feedback.decision_id && <><dt>Admission decision</dt><dd><code>{feedback.decision_id}</code></dd></>}
-        {feedback.outcome_receipt_id && <><dt>Outcome receipt</dt><dd><code>{feedback.outcome_receipt_id}</code></dd></>}
-        <dt>Provider operation</dt><dd>{feedback.provider_operation_id ? <code>{feedback.provider_operation_id}</code> : 'Not observed yet'}</dd></dl>
-    </details>}
   </div>;
 }

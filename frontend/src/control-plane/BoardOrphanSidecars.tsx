@@ -11,7 +11,6 @@ export function BoardOrphanSidecars({ archived }: { archived: Archived }) {
   if (rows.length === 0) return null;
   return <section aria-label="Job files without envelopes">
     <h4>Files left by incomplete job deletion</h4>
-    <p>The job envelopes are missing. Their kind, title and outcome are unknown. Keep these files for inspection, or explicitly delete them.</p>
     <ul>{rows.map((row) => <li key={row.id}>
       <strong>{row.id}</strong><ul>{row.paths.map((path) => <li key={path}>{path}</li>)}</ul>
       {confirming === row.id ? <>

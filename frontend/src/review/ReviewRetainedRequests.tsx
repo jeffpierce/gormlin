@@ -76,10 +76,12 @@ export function ReviewRetainedRequests({ journal, onSelectRetained, onRefresh }:
     } finally { flights.end('clear-resolved'); }
   };
 
+  // No saved request, no section: an empty journal shows nothing.
+  if (journal.entries.length === 0) return null;
   const hasResolved = journal.entries.some((entry) => !isUnresolved(entry));
-  return <section className="reviewRetained" aria-label="Retained review requests">
-    <h3 className="reviewRetained__heading">Retained review requests</h3>
-    {journal.entries.length === 0 ? <p className="reviewRetained__empty">No retained review requests.</p> : <ul className="reviewRetained__list">
+  return <section className="reviewRetained" aria-label="Saved review requests">
+    <h3 className="reviewRetained__heading">Saved review requests</h3>
+    <ul className="reviewRetained__list">
       {journal.entries.map((entry) => {
         const unresolved = isUnresolved(entry);
         const receipt = entry.receipt;
@@ -111,7 +113,7 @@ export function ReviewRetainedRequests({ journal, onSelectRetained, onRefresh }:
           {clearErrors[entry.command.command_id] && <p role="alert" className="reviewRetained__error">{clearErrors[entry.command.command_id]}</p>}
         </li>;
       })}
-    </ul>}
+    </ul>
     {hasResolved && <button type="button" className="reviewRetained__clearAll" disabled={clearingAll} onClick={() => void clearAllResolved()}>{clearingAll ? 'Clearing verified receipts…' : 'Clear all verified receipts'}</button>}
     {clearAllError && <p role="alert" className="reviewRetained__error"><CodedMessage text={clearAllError} /></p>}
   </section>;

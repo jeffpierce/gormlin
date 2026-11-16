@@ -26,8 +26,14 @@ function withOpacity(token: string, opacity: number): string {
   return `${color.slice(0, 7)}${alpha}`;
 }
 
+/** Forced-colours windows (Windows High Contrast) get Monaco's high-contrast theme; the review palette cannot survive them. */
+const forcedColors = (): boolean => window.matchMedia('(forced-colors: active)').matches;
+/** The theme name the diff editor is created with. */
+export const reviewThemeName = (): string => (forcedColors() ? 'hc-black' : REVIEW_THEME);
+
 /** Define the review theme from the app's current tokens and select it. */
 export function applyReviewTheme(monaco: typeof Monaco): void {
+  if (forcedColors()) { monaco.editor.setTheme('hc-black'); return; }
   monaco.editor.defineTheme(REVIEW_THEME, {
     // Review surfaces and tokens are dark-only until the light palette is approved.
     base: 'vs-dark', inherit: true, rules: [],

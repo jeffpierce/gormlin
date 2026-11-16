@@ -91,7 +91,7 @@ export function BoardArchived({ archived, onOpenConversation, setupJobs = [], se
       {Object.entries(archived.rowErrors).filter(([id]) => !jobs.some((job) => job.id === id) && !(archived.page?.orphan_sidecars ?? []).some((row) => row.id === id)).map(([id, message]) =>
         <p className="boardSurface__error" role="alert" key={id}>{id}: {message} <button type="button" disabled={archived.busy.has(id)} onClick={() => archived.retry(id)}>Retry</button></p>)}
       {archived.page && !archived.page.total_exact && <p role="status">Some archived records could not be attributed or ordered. The total is unavailable; only verified, orderable jobs are shown.</p>}
-      {archived.page && jobs.length === 0 && archived.page.total_exact && <p className="boardSurface__empty">Nothing is archived for this principal.</p>}
+      {archived.page && jobs.length === 0 && archived.page.total_exact && <p className="boardSurface__empty">Nothing is archived.</p>}
       {archived.page && jobs.length === 0 && !archived.page.total_exact && <p className="boardSurface__empty">No verified archived jobs were found.</p>}
       {jobs.length > 0 && <ul>{jobs.map((job) => <ArchivedRow key={job.id} job={job} archived={archived} onOpenConversation={onOpenConversation} setupJob={setupJobs.find((item) => item.job_id === job.id && item.archived)} setupIsCurrent={setupIsCurrent} setupBusy={setupBusy?.has(`setup:${job.id}`) ?? false} setupError={setupErrors?.[`setup:${job.id}`]} onAcknowledgeSetup={onAcknowledgeSetup} />)}</ul>}
       <BoardOrphanSidecars archived={archived} />

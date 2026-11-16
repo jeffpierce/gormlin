@@ -8,6 +8,7 @@
 .boardSurface button[aria-disabled='true'] { color: var(--color-text-secondary); background: var(--color-surface-sunken); cursor: not-allowed; }
 .boardSurface button:focus-visible, .boardSurface select:focus-visible, .boardSurface summary:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: 2px; }
 .boardSurface .boardSurface__stop:not(:disabled) { color: var(--color-error-text); border-color: var(--color-error); }
+.boardSurface .boardSurface__stop:not(:disabled):hover, .boardSurface .boardLane__stop:not(:disabled):hover, .boardSurface .boardWork__stop:not(:disabled):hover, .boardSurface .boardWork__danger:not(:disabled):hover { background: var(--color-surface-selected); }
 .boardSurface summary { min-height: 44px; cursor: pointer; align-content: center; }
 .boardSurface__heading, .boardSurface__runHeading, .boardSurface__runTitle, .boardSurface__runTools, .boardSurface__lanesHeading { display: flex; align-items: center; flex-wrap: wrap; gap: 13px; }
 .boardSurface__heading { margin-block-end: 16px; }
@@ -17,61 +18,69 @@
 .boardSurface__activeDAG { margin-block: 18px 12px; }
 .boardSurface__runHeading { gap: 13px; }
 .boardSurface__runTitle { min-width: 0; }
-.boardSurface__runTitle h3 { margin: 0; overflow-wrap: anywhere; font-family: 'JetBrains Mono', monospace; font-size: 13.5px; font-weight: 500; }
-.boardSurface__eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .09em; color: var(--color-text-secondary); }
-.boardSurface__runSelect { display: grid; gap: 3px; min-width: 190px; margin-inline-start: auto; color: var(--color-text-secondary); font-size: 11.5px; }
+.boardSurface__runTitle h3 { margin: 0; overflow-wrap: anywhere; font-family: 'JetBrains Mono', monospace; font-size: var(--font-size-13-5); font-weight: 500; }
+.boardSurface__eyebrow { font-size: var(--font-size-12); font-weight: 700; letter-spacing: .09em; color: var(--color-text-secondary); }
+.boardSurface__runSelect { display: grid; gap: 3px; min-width: 190px; margin-inline-start: auto; color: var(--color-text-secondary); font-size: var(--font-size-11-5); }
 .boardSurface__runSelect select { min-height: 38px; padding-block: 4px; }
 .boardSurface__progressLine { display: flex; align-items: center; flex-wrap: wrap; gap: 13px; }
 .boardSurface__progressTrack { width: 170px; height: 6px; border-radius: 3px; background: var(--color-shell-border); overflow: hidden; }
-.boardSurface__progressTrack > span { display: block; height: 6px; background: oklch(0.62 0.13 195); }
-.boardSurface__tally { font-size: 12.5px; white-space: nowrap; }
-.boardSurface__tally--running { color: oklch(0.82 0.12 195); }
+.boardSurface__progressTrack > span { display: block; height: 6px; background: var(--color-state-running-indicator); }
+.boardSurface__count { font-family: 'JetBrains Mono', monospace; font-size: var(--font-size-12-5); font-weight: 400; }
+.boardSurface__age { color: var(--color-text-secondary); font-size: var(--font-size-12-5); white-space: nowrap; }
+.boardSurface__tally { display: inline-flex; align-items: center; gap: 4px; font-size: var(--font-size-12-5); white-space: nowrap; }
+.boardSurface__tally--running { color: var(--color-state-running-text); }
 .boardSurface__tally--holding { color: var(--color-warning-text); }
 .boardSurface__tally--failed { color: var(--color-error-text); }
 .boardSurface__tally--cancelled { color: var(--color-text-secondary); }
-.boardSurface__stop { margin-inline-start: auto; }
+.boardSurface .boardSurface__stop { min-height: 30px; position: relative; margin-inline-start: auto; }
+.boardSurface .boardSurface__stop::after { content: ''; position: absolute; inset: -7px 0; }
 .boardSurface__runTools { margin-block-start: 10px; }
 .boardSurface__runTools .boardSurface__runSelect { margin-inline-start: 0; }
-.boardSurface__runMeta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-block-start: 9px; color: var(--color-text-secondary); font-size: 12px; }
+.boardSurface__runMeta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-block-start: 9px; color: var(--color-text-secondary); font-size: var(--font-size-12); }
 .boardSurface__notice { color: var(--color-warning-text); }
-.boardSurface__identity { margin-block-start: 5px; font-size: 12px; }
+.boardSurface__identity { margin-block-start: 5px; font-size: var(--font-size-12); }
 .boardSurface__identity p { overflow-wrap: anywhere; }
 .boardSurface__lanes { margin-block-start: 12px; }
 .boardSurface__lanesHeading h3 { margin: 0; }
-.boardSurface__dismissalTools { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-block: 10px; color: var(--color-text-secondary); font-size: 12px; }
+.boardSurface__dismissalTools { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-block: 10px; color: var(--color-text-secondary); font-size: var(--font-size-12); }
 .boardSurface__dismissalNotice { color: var(--color-warning-text); }
-.boardLane__dismissReason { grid-column: 2 / -1; margin: -4px 0 8px; }
-.boardSurface__laneTable { border: 1px solid var(--color-shell-border); border-radius: 10px; background: var(--color-shell-control); overflow: hidden; }
-.boardSurface__laneHeader, .boardLane__row { display: grid; grid-template-columns: 8px 142px 82px minmax(160px, 1fr) 140px 82px max-content; align-items: center; gap: 13px; padding-inline: 15px; }
-.boardSurface__laneHeader { min-height: 32px; background: var(--color-shell-chip); border-bottom: 1px solid var(--color-shell-border); font-size: 11.5px; font-weight: 700; letter-spacing: .08em; color: var(--color-text-secondary); }
+.boardSurface__laneTable { border: 1px solid var(--color-panel-border); border-radius: 10px; background: var(--color-shell-control); overflow: hidden; }
+.boardSurface__laneHeader, .boardLane__row { display: grid; grid-template-columns: 8px 142px 82px minmax(160px, 1fr) 140px 54px 148px; align-items: center; gap: 13px; padding-inline: 15px; }
+.boardSurface__laneHeader { min-height: 32px; background: var(--color-shell-chip); border-bottom: 1px solid var(--color-shell-border); font-size: var(--font-size-11-5); font-weight: 700; letter-spacing: .08em; color: var(--color-text-secondary); }
 .boardSurface__laneHeader > span:nth-child(4) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.boardLane { border-bottom: 1px solid var(--color-shell-border); background: var(--color-shell-control); }
+.boardLane { border-bottom: 1px solid var(--color-panel-row-border); background: var(--color-shell-control); }
 .boardLane:last-child { border-bottom: 0; }
 .boardLane__row { min-height: 44px; }
 .boardLane--selected { box-shadow: inset 3px 0 0 currentColor; }
 .boardLane__glyph { width: 8px; overflow: visible; }
 .boardLane__agent, .boardLane__task { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.boardLane__agent { font-size: 13.5px; font-weight: 600; }
+.boardLane__agent { font-size: var(--font-size-13-5); font-weight: 600; }
+.boardLane--idle .boardLane__agent, .boardLane--idle .boardLane__taskLink { color: var(--color-text-secondary); }
 .boardLane__definitionRefusal { color: var(--color-error-text); font-size: var(--font-size-11-5); margin-left: var(--space-sm); }
-.boardLane__state { font-size: 12px; font-weight: 600; }
-.boardLane__taskLink { width: 100%; min-height: 44px !important; padding-inline: 0 !important; border: 0 !important; background: transparent !important; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'JetBrains Mono', monospace !important; font-size: 12.5px !important; }
-.boardLane__progress, .boardLane__elapsed { color: var(--color-text-secondary); font-family: 'JetBrains Mono', monospace; font-size: 11.5px; }
+.boardLane__state { font-size: var(--font-size-12); font-weight: 600; }
+.boardLane__taskLink { width: 100%; min-height: 44px !important; padding-inline: 0 !important; border: 0 !important; background: transparent !important; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'JetBrains Mono', monospace !important; font-size: var(--font-size-12-5) !important; }
+.boardLane__progress, .boardLane__elapsed { color: var(--color-text-secondary); font-family: 'JetBrains Mono', monospace; font-size: var(--font-size-11-5); }
 .boardLane__progress { display: flex; align-items: center; gap: 8px; }
 .boardLane__progressTrack { flex: 1; min-width: 0; height: 5px; border-radius: 3px; background: var(--color-shell-border); overflow: hidden; display: block; }
-.boardLane__progressTrack > span { display: block; height: 5px; background: oklch(0.62 0.13 195); }
+.boardLane__progressTrack > span { display: block; height: 5px; background: var(--color-state-running-indicator); }
 .boardLane__progressSteps { flex: 0 0 auto; }
 .boardLane__elapsed { text-align: right; white-space: nowrap; }
 .boardLane__actions { display: flex; justify-content: flex-end; flex-wrap: nowrap; min-width: 0; gap: 6px; }
-.boardLane__actions button { min-height: 44px; padding-inline: 10px; }
+.boardLane__actions button { position: relative; min-height: 28px; padding-inline: 10px; white-space: nowrap; }
+.boardLane__actions button::after { content: ''; position: absolute; inset: -8px 0; }
 .boardLane__actions .boardLane__stop:not(:disabled) { color: var(--color-error-text); border-color: var(--color-error); }
-.boardLane__details { padding: 0 15px 8px; font-size: 12px; }
-.boardLane__details summary { min-height: 38px; color: var(--color-text-secondary); }
+.boardSurface .boardLane__agentToggle { position: relative; display: block; max-width: 100%; min-height: 28px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.boardSurface .boardLane__agentToggle:hover { background: transparent; border-color: transparent; }
+.boardLane__details { display: grid; gap: 8px; padding: 0 15px 8px; font-size: var(--font-size-12); }
+.boardLane__more { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.boardLane__more button { position: relative; min-height: 28px; padding-inline: 10px; white-space: nowrap; }
+.boardLane__more button::after, .boardLane__agentToggle::after { content: ''; position: absolute; inset: -8px 0; }
 .boardLane__details ul, .boardSurface__unbound ul { display: grid; gap: 6px; margin: 0; padding-inline-start: 20px; }
 .boardLane__details li, .boardSurface__unbound li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .boardLane__details li button, .boardSurface__unbound li button { min-height: 38px; padding-block: 4px; }
 .boardSurface__unbound { margin-block-start: 10px; padding: 0 12px; border: 1px solid var(--color-shell-border); background: var(--color-shell-control); }
 .boardSurface__unbound summary { color: var(--color-warning-text); }
-/* The column rows need 1081px of Board pane (fixed columns, four actions, a 160px current
+/* The column rows need about 842px of Board pane (fixed columns, two actions, a 160px current
  * task). Narrower, a lane stacks: name; state and task; progress and elapsed;
  * its actions beside, or below them at 520px. BoardWork.css shares the shape. */
 @container board-pane (max-width: 1080px) {
@@ -101,19 +110,18 @@
   .boardSurface__activeDAG, .boardSurface__laneTable, .boardLane, .boardSurface__unbound { border-color: CanvasText; background: Canvas; }
   .boardLane--selected { border-inline-start: 3px solid Highlight; box-shadow: none; }
   .boardSurface__stop, .boardLane__stop, .boardSurface__error, .boardSurface__notice { color: CanvasText; }
-  .boardLane__progressTrack { background: Canvas; border: 1px solid CanvasText; }
+  .boardLane__progressTrack, .boardSurface__progressTrack { border: 1px solid CanvasText; background: Canvas; }
+  .boardLane__progressTrack > span, .boardSurface__progressTrack > span { background: CanvasText !important; }
 }
 
-/* The compact lane is a 38px visual row with 44px action hit areas. */
+/* The compact density is a 38px lane row; its row actions stay 28px with a 44px hit area in every density. */
 [data-shell-mode='compact'] .boardSurface { padding: 14px 16px 18px; }
-[data-shell-mode='compact'] .boardLane__row { min-height: var(--shell-row-visual); }
-[data-density='compact'] .boardLane__taskLink,
-[data-density='compact'] .boardLane__actions button {
+[data-density='compact'] .boardLane__row { min-height: 38px; }
+[data-density='compact'] .boardLane__taskLink {
   position: relative;
   min-height: var(--density-secondary-visual) !important;
 }
-[data-density='compact'] .boardLane__taskLink::after,
-[data-density='compact'] .boardLane__actions button::after {
+[data-density='compact'] .boardLane__taskLink::after {
   content: '';
   position: absolute;
   inset: -6px 0;

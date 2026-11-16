@@ -26,7 +26,7 @@ export interface BoardWorkRowProps {
   readonly onAcknowledgeSetup?: (job: OllamaSetupJob) => void;
 }
 
-/** One 44px Board row: glyph, name, state word, current task, progress, elapsed, and the 148px action cell. */
+/** One 44px Board row: glyph, name, state word, current task, progress, elapsed, and the action cell. */
 export function BoardWorkRow({ row, now, recent = false, pending, stopError, fileBusy = false, fileError, setupStale = false, onArchive, onDelete, selected, onOpenConversation, onStop, onSelectRun, onGoalAction, onAcknowledgeSetup }: BoardWorkRowProps) {
   const [confirming, setConfirming] = useState(false);
   const confirmDescription = useId();
@@ -58,14 +58,13 @@ export function BoardWorkRow({ row, now, recent = false, pending, stopError, fil
       <StatusIndicator state={row.state} showWord={false} className="boardWork__glyph" />
       <div className="boardWork__name">
         {row.runId && row.kind === 'dag-run'
-          ? <button type="button" className="boardWork__nameLink" onClick={() => onSelectRun(row.runId!)} aria-label={`Show run details for ${row.name}`} aria-pressed={selected}>{row.name}</button>
-          : <strong>{row.name}</strong>}
-        <small>{KIND_LABEL[row.kind]}</small>
+          ? <button type="button" className="boardWork__nameLink" onClick={() => onSelectRun(row.runId!)} aria-label={`Show run details for ${row.name}`} aria-pressed={selected} title={KIND_LABEL[row.kind]}>{row.name}</button>
+          : <strong title={KIND_LABEL[row.kind]}>{row.name}</strong>}
       </div>
-      <span className="boardWork__state">{row.state.word}{row.note && <small>{row.note}</small>}</span>
+      <span className="boardWork__state" style={{ color: row.state.textColorToken }} title={row.note ? `${row.state.word}: ${row.note}` : undefined}>{row.state.word}{row.note && <small>{row.note}</small>}</span>
       <span className="boardWork__task" title={row.task}>{row.task}</span>
       <span className="boardWork__progress" {...(row.progress ? { 'aria-label': `Progress ${row.progress.done} of ${row.progress.total}` } : {})}>
-        {row.progress ? <><span className="boardWork__track" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span><span>{row.progress.done}/{row.progress.total}</span></> : null}
+        {row.progress ? <><span className="boardWork__track" aria-hidden="true"><span style={{ width: `${pct}%`, background: row.state.colorToken }} /></span><span>{row.progress.done}/{row.progress.total}</span></> : null}
       </span>
       <span className="boardWork__elapsed" aria-label={`Elapsed ${elapsed}`}>{elapsed}</span>
       <div className="boardWork__actions">

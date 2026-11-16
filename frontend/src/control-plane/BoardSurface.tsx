@@ -9,7 +9,8 @@ import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import type { DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import type { ControlPlane } from './useControlPlane';
 import { BoardAgentLane } from './BoardTaskLane';
-import { dateText, indicator, runStateLabel } from './DAGJobsShared';
+import { ageText, dateText, indicator, runStateLabel } from './DAGJobsShared';
+import { stateFor, type StateKind } from '../state-vocab';
 import type { BoardLaneDismissalController } from './useBoardLaneDismissal';
 import type { DAGTaskActions } from './useDAGTaskActions';
 import { usePolicyParks } from './usePolicyParks';
@@ -36,12 +37,12 @@ export interface BoardSurfaceProps {
   readonly rulingBannerState: RulingBannerState;
   /** The host alerts badge's waiting count when it is observed and fresh: the one count of held runs and parked ceilings. */
   readonly waitingCount?: number;
-  /** The host's running count, the top bar running chip's fact; undefined while unobserved. */
+  /** Not shown on the Board: the top bar's running chip owns the running count. */
   readonly runningCount?: number;
   /** Conversations mid-turn right now, from the shell's host work observation. */
   readonly operations?: readonly ActiveWorkItem[];
   readonly catalog?: readonly ConversationCatalogEntry[];
-  /** The usage strip's Today spend text. */
+  /** Not shown on the Board: the usage strip owns today's spend. */
   readonly spendToday?: string | number;
 }
 
@@ -50,11 +51,14 @@ const taskTitle = (task: DAGTaskSnapshot): string => task.spec.title || task.spe
 /** The run heading's eyebrow, from the run's own state: only a live run is an active job. */
 const RUN_EYEBROW: Readonly<Record<string, string>> = { running: 'ACTIVE JOB', pending: 'QUEUED JOB', ready: 'QUEUED JOB', held: 'JOB WAITING FOR YOU', completed: 'FINISHED JOB', failed: 'FAILED JOB', cancelled: 'CANCELLED JOB', interrupted: 'INTERRUPTED JOB' };
 
-export function BoardSurface({ active, plane, client, onOpenConversation, onOpenJobs, dismissal, taskActions, observationBody, runEvidence, runWork, policyParkFocusId, rulingBannerState, waitingCount, runningCount, operations = [], catalog = [], spendToday }: BoardSurfaceProps) {
+export function BoardSurface({ active, plane, client, onOpenConversation, onOpenJobs, dismissal, taskActions, observationBody, runEvidence, runWork, policyParkFocusId, rulingBannerState, waitingCount, operations = [], catalog = [] }: BoardSurfaceProps) {
   const [detailOpen, setDetailOpen] = useState(false);
   const policyParks = usePolicyParks(client, active);
   const { snapshot } = plane;
   const run = snapshot?.run?.run_id === plane.selectedRunId ? snapshot?.run : undefined;
+  // A live run opens its detail (and its agent lanes) without a click.
+  const liveRunId = run && ['running', 'pending', 'ready', 'held'].includes(run.state) ? run.run_id : undefined;
+  const runAge = run && Number.isFinite(Date.parse(run.created_at)) ? ageText(run.created_at) : undefined;
   const selectedTask = run?.tasks.find((task) => task.task_id === plane.selectedTaskId);
   const progress = run?.progress;
   const runStatus = run ? indicator(run.state) : undefined;
@@ -63,16 +67,16 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
   const heldRunIds = new Set([...rulingBannerState.observedHolds, ...(snapshot?.holds ?? [])].filter((hold) => ['open', 'ruled', 'cancel_requested'].includes(hold.state)).map((hold) => hold.run_id));
   const stuckRuns = (snapshot?.runs ?? []).filter((item) => item.state === 'held' && !heldRunIds.has(item.run_id));
   useEffect(() => { if (plane.selectedHold) setDetailOpen(true); }, [plane.selectedHold]);
+  useEffect(() => { if (liveRunId) setDetailOpen(true); }, [liveRunId]);
   const selectRun = (runId: string) => { plane.selectRun(runId); setDetailOpen(true); };
   const agents = snapshot?.agents ?? [];
   const visibleAgents = agents.filter((agent) => !dismissal.hidden(plane.selectedRunId, agent.standing_agent_id));
-  const assigned = new Set(run?.tasks.map((task) => task.spec.standing_agent_id));
   const unboundTasks = run?.tasks.filter((task) => !agents.some((agent) => agent.standing_agent_id === task.spec.standing_agent_id)) ?? [];
   const runEnded = Boolean(run && ['completed', 'failed', 'cancelled', 'interrupted'].includes(run.state));
   const stopDisabled = !run || Boolean(plane.error) || ['completed', 'failed', 'cancelled'].includes(run.state)
     || run.stop_requested !== false || plane.stopPending || Boolean(plane.unansweredStop);
   const completion = progress && progress.total > 0 ? Math.round((progress.completed / progress.total) * 100) : undefined;
-  const tally: readonly (readonly [string, number, string])[] = progress ? ([
+  const tally: readonly (readonly [string, number, StateKind])[] = progress ? ([
     ['Active', progress.active, 'running'], ['Held', progress.held, 'holding'],
     ['Failed', progress.failed, 'failed'], ['Cancelled', progress.cancelled, 'cancelled'],
   ] as const).filter(([, value]) => value > 0) : [];
@@ -82,7 +86,7 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
     {run && !snapshot?.runs.some((item) => item.run_id === run.run_id) && <option value={run.run_id}>{run.title || run.run_id} · {runStateLabel(run.state)}</option>}
   </select></label>;
   return <section className="boardSurface" aria-label="Board control plane">
-    <BoardSummaryCards running={runningCount} recent={work.recent} rulings={rulings} spendToday={spendToday} />
+    <BoardSummaryCards recent={work.recent} rulings={rulings} />
     <DAGHolds client={client} runId={plane.selectedRunId || undefined} active={active} focusTaskId={plane.selectedTaskId} focusAttemptId={selectedTask?.current_attempt_id ?? null} focusHold={plane.selectedHold}
       projection={snapshot} onRefreshProjection={() => { void plane.refresh(); }} projectionLoading={plane.loading} projectionError={plane.error} globalRulings={rulingBannerState}
       initiallyExpanded holdView={plane.holdView} stuckRunCount={stuckRuns.length}
@@ -99,30 +103,30 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
       <div className="boardSurface__runHeading"><div className="boardSurface__runTitle">{runStatus && <StatusIndicator state={runStatus} showWord={false} />}
         <span className="boardSurface__eyebrow">{run ? RUN_EYEBROW[run.state] ?? 'JOB' : 'JOB'}</span>{run ? <h3>{run.title || run.run_id}</h3> : <h3>No run selected</h3>}</div>
         {run && <><div className="boardSurface__progressLine"><span className="boardSurface__progressTrack" role="progressbar" aria-label="Completed tasks" aria-valuemin={0} aria-valuemax={progress?.total ?? undefined} aria-valuenow={progress?.completed ?? undefined}><span style={{ width: completion === undefined ? '0%' : `${completion}%` }} /></span>
-          <strong>{progress ? `${progress.completed}/${progress.total}` : 'no task counts'}</strong>{tally.map(([label, value, state]) => <span className={`boardSurface__tally boardSurface__tally--${state}`} key={label}>{label} {value}</span>)}</div>
-          {!runEnded && <button type="button" className="boardSurface__stop" onClick={plane.stopRun} disabled={stopDisabled}
-            aria-label={`Stop job: all work in selected run ${run.title || run.run_id}`}>{plane.stopPending ? 'Requesting Stop…' : run.stop_requested ? 'Stop requested' : 'Stop job'}</button>}</>}
+          <strong className="boardSurface__count">{progress ? `${progress.completed}/${progress.total}` : 'no task counts'}</strong>{runAge && <span className="boardSurface__age">{runAge === 'now' ? 'just now' : `${runAge} ago`}</span>}
+          {tally.map(([label, value, state]) => <span className={`boardSurface__tally boardSurface__tally--${state}`} key={label}><StatusIndicator state={stateFor(state)} showWord={false} />{label} {value}</span>)}</div>
+          {!runEnded && run.stop_requested !== undefined && <button type="button" className="boardSurface__stop" onClick={plane.stopRun} disabled={stopDisabled}
+            aria-label={`Stop job: all work in selected run ${run.title || run.run_id}`}>{plane.stopPending ? 'Requesting Stop…' : run.stop_requested ? 'Stop requested' : 'Stop all'}</button>}</>}
         {!run && runPicker}
       </div>
       <div className="boardSurface__runTools">{run && runPicker}{plane.beforeSequence !== undefined && <button type="button" disabled={plane.loading} onClick={() => plane.changePage()}>Newest runs</button>}
         {snapshot?.has_more && snapshot.next_before_sequence !== undefined && <button type="button" disabled={plane.loading}
           onClick={() => { if (snapshot?.next_before_sequence !== undefined) plane.changePage(snapshot.next_before_sequence); }}>Older runs</button>}</div>
-      {run && <>{((run.stop_requested && !runEnded) || run.stop_requested === undefined || (progress?.interrupted ?? 0) > 0) && <div className="boardSurface__runMeta">{run.stop_requested && !runEnded && <span className="boardSurface__notice">Stop requested; existing attempts retain their observed outcomes.</span>}
-        {run.stop_requested === undefined && <span className="boardSurface__muted">Run-wide Stop availability not reported.</span>}{progress && progress.interrupted > 0 && <span className="boardSurface__muted">Interrupted tasks: {progress.interrupted}.</span>}</div>}
+      {run && <>{((run.stop_requested && !runEnded) || (progress?.interrupted ?? 0) > 0) && <div className="boardSurface__runMeta">{run.stop_requested && !runEnded && <span className="boardSurface__notice">Stop requested; existing attempts retain their observed outcomes.</span>}
+        {progress && progress.interrupted > 0 && <span className="boardSurface__muted">Interrupted tasks: {progress.interrupted}.</span>}</div>}
         {runWork}
         <details className="boardSurface__identity"><summary>Run history</summary><p>Created <time dateTime={run.created_at}>{dateText(run.created_at)}</time></p>{observationBody}{runEvidence}</details></>}
     </section>
     {run && <section className="boardSurface__lanes" aria-label="Agent supervision lanes"><div className="boardSurface__lanesHeading"><h3>Agents</h3><button type="button" onClick={onOpenJobs}>View all tasks in Jobs</button></div>
-      <div className="boardSurface__dismissalTools"><button type="button" ref={dismissal.restoreButtonRef} onClick={() => { if (dismissal.hiddenCount > 0 && !dismissal.pending) dismissal.restore(); }} aria-disabled={dismissal.hiddenCount === 0 || dismissal.pending} title={dismissal.hiddenCount === 0 ? 'No lane has been dismissed from this run.' : undefined}>Restore dismissed lanes ({dismissal.hiddenCount})</button><span>Only this selected run · Board view</span></div>
+      {dismissal.hiddenCount > 0 && <div className="boardSurface__dismissalTools"><button type="button" ref={dismissal.restoreButtonRef} onClick={() => { if (dismissal.hiddenCount > 0 && !dismissal.pending) dismissal.restore(); }} aria-disabled={dismissal.pending}>Restore dismissed lanes ({dismissal.hiddenCount})</button></div>}
       {dismissal.notice && <p className="boardSurface__dismissalNotice" role={dismissal.notice.role}>{dismissal.notice.text}</p>}
       {visibleAgents.length === 0 ? <p className="boardSurface__empty">{agents.length === 0 ? 'No agent summaries were observed for this run.' : 'All observed agent lanes are dismissed for this run.'}</p> : <div className="boardSurface__laneTable"><div className="boardSurface__laneHeader" aria-hidden="true"><span /><span>AGENT</span><span>STATE</span><span>CURRENT TASK</span><span>PROGRESS</span><span>ELAPSED</span><span /></div>{visibleAgents.map((agent) => <BoardAgentLane key={agent.standing_agent_id} agent={agent}
         tasks={run.tasks.filter((task) => task.spec.standing_agent_id === agent.standing_agent_id)}
         parentConversationId={run.parent.standing_agent_id === agent.standing_agent_id ? run.parent.conversation_id : undefined}
         client={client} selectedTaskId={plane.selectedTaskId} runId={run.run_id} runStopRequested={run.stop_requested === true} taskActions={taskActions}
         onInspect={(taskId) => { plane.selectTask(taskId); onOpenJobs(); }} onOpenConversation={onOpenConversation} dismissal={dismissal} />)}</div>}
-      {unboundTasks.length > 0 && <details className="boardSurface__unbound"><summary>{unboundTasks.length} task binding{unboundTasks.length === 1 ? '' : 's'} without an observed agent summary</summary><ul>{unboundTasks.map((task) => <li key={task.task_id}><button type="button" onClick={() => { plane.selectTask(task.task_id); onOpenJobs(); }}>{taskTitle(task)}</button><span>{task.spec.standing_agent_id} · {indicator(task.state).word}</span></li>)}</ul></details>}
+      {unboundTasks.length > 0 && <details className="boardSurface__unbound"><summary>{unboundTasks.length} task{unboundTasks.length === 1 ? '' : 's'} with no agent shown</summary><ul>{unboundTasks.map((task) => <li key={task.task_id}><button type="button" onClick={() => { plane.selectTask(task.task_id); onOpenJobs(); }}>{taskTitle(task)}</button><span>{task.spec.standing_agent_id} · {indicator(task.state).word}</span></li>)}</ul></details>}
       {run.tasks.length === 0 && <p className="boardSurface__empty">No tasks are retained in this saved run.</p>}
-      {agents.length > 0 && assigned.size === 0 && <p className="boardSurface__muted">Observed agents have no task bindings in this run.</p>}
     </section>}
     </section>}
   </section>;
