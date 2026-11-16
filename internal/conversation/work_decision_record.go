@@ -36,6 +36,11 @@ func (w *WorkDispatch) RecordWorkDecision(ctx context.Context, cmd seam.SendComm
 		defer func() { claim.finish(completed) }()
 	}
 	ctx = withCommandClaim(ctx, claim)
+	defer func() {
+		if err != nil {
+			refusalLog(w.store.log, err, "conversation.work.decision_refused", "module", "conversation", "work_origin_id", w.command.WorkOriginID, "command_id", w.command.CommandID, "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err))
+		}
+	}()
 	if !claim.existing {
 		origin, loadErr := w.loadOrigin(ctx)
 		if loadErr != nil {
@@ -45,11 +50,6 @@ func (w *WorkDispatch) RecordWorkDecision(ctx context.Context, cmd seam.SendComm
 			return nil, retained, replayErr
 		}
 	}
-	defer func() {
-		if err != nil {
-			refusalLog(w.store.log, err, "conversation.work.decision_refused", "module", "conversation", "work_origin_id", w.command.WorkOriginID, "command_id", w.command.CommandID, "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err))
-		}
-	}()
 	workAdmitMu.Lock()
 	locked := true
 	defer func() {

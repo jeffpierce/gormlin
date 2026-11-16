@@ -31,9 +31,19 @@ func (w *WorkDispatch) prepareRetainedWork(ctx context.Context, origin dispatchO
 // retainedWorkReplay scans only while the exact command reservation is held.
 // A clean absence is usable solely for an independently proven fresh host
 // plan; it is not proof about a previously deleted transcript.
+//
+// The scan reads the retained history pinned at one instant. While the
+// reservation is held no other owner in this process can write this command,
+// so a line appended after that instant (another conversation streaming its
+// reply) cannot change the answer and does not fail the read. A move,
+// replacement, shortening or uncertain write of a pinned transcript still
+// fails it, as does a change to the lineage checked below.
 func (w *WorkDispatch) retainedWorkReplay(ctx context.Context, origin dispatchOrigin) (*seam.Accepted, error) {
 	if _, err := requireWorkReplayClaim(ctx, w.command, w.producer.identity); err != nil {
 		return nil, err
+	}
+	if files, filesErr := w.store.archiveFiles(); filesErr == nil {
+		ctx, _ = withWorkReplayPin(ctx, files)
 	}
 	occurrence, version, err := w.store.scanRetainedWorkCommand(ctx, w.command.CommandID)
 	if err != nil {

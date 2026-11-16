@@ -37,6 +37,7 @@ type commandClaim struct {
 	existing  bool
 	operation seam.OpaqueID
 	committed bool
+	refusals  commandRefusals
 }
 
 type commandClaimContextKey struct{}
@@ -73,9 +74,9 @@ func reserveOwnedCommand(kind string, id seam.OpaqueID, request any) (*commandCl
 			return nil, unsettledWorkAdmission(operation, fmt.Errorf("the original work command is still settling"))
 		}
 		if uncertain {
-			return nil, journalError(seam.CodeRouteUnavailable, "command_effect_uncertain", "This exact command may have taken effect. Reconcile its original operation before retrying.")
+			return nil, prior.refuse("command_effect_uncertain", "This exact command may have taken effect. Reconcile its original operation before retrying.")
 		}
-		return nil, journalError(seam.CodeRouteUnavailable, "command_in_progress", "This exact command is still in progress. Retry after it settles.")
+		return nil, prior.refuse("command_in_progress", "This exact command is still in progress. Retry after it settles.")
 	}
 	if len(pendingCommands.entries) >= maxPendingCommands {
 		pendingCommands.Unlock()

@@ -46,5 +46,20 @@ func (w *WorkDispatch) ReserveWorkCommand(ctx context.Context) (context.Context,
 		claim.finish(true)
 		return ctx, nil, err
 	}
-	return reservedCtx, claim, nil
+	return reservedCtx, workCommandReservation{claim}, nil
+}
+
+// workCommandReservation is the message authority's handle on a reserved work
+// command. A work command can take effect only where this package marks its
+// claim itself: entering durable admission, claiming queued inputs, or keeping
+// a pending decision. The authority's mark before route selection therefore
+// only binds the operation: route choice and runtime leases are released when
+// the send is refused, and nothing reaches a provider or a transcript before
+// admission. A send refused before those boundaries leaves no uncertain
+// command, so a retry of the same command is judged afresh; once a boundary
+// was crossed the command stays uncertain until it is reconciled.
+type workCommandReservation struct{ *commandClaim }
+
+func (r workCommandReservation) MarkPossibleEffect(operation seam.OpaqueID) error {
+	return r.BindOperation(operation)
 }
