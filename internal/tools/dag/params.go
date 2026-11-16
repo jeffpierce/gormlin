@@ -60,6 +60,9 @@ func decode(raw []byte) (params, error) {
 		allowed["run_id"], allowed["limit"], allowed["before_sequence"] = true, true, true
 	case "cancel", "retry", "accept_anyway", "retry_at", "cancel_task":
 		allowed["run_id"], allowed["task_id"], allowed["expected_attempt_id"] = true, true, true
+		if p.Action == "accept_anyway" || p.Action == "retry_at" || p.Action == "cancel_task" {
+			allowed["text"] = true // the ruling's reason; the host requires it from the run's parent agent
+		}
 		if p.Action == "retry_at" {
 			allowed["retry_choice"] = true
 			if p.RetryChoice == "" {

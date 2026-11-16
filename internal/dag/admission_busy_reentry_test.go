@@ -70,11 +70,12 @@ func TestAdmissionPoolReentryIsRetryableWithoutEffects(t *testing.T) {
 			s.pools = reenterAdmissionPool{pool: original, call: func(context.Context) { panic("refusal consulted pool") }}
 			agentCmd := cmd
 			agentCmd.FromAgent = true
-			// Test the operator-only review owner independently; the actual
-			// public entrypoint additionally requires accepted tool provenance.
+			// Test the review owner's refusal of an agent with no caller
+			// independently; the actual public entrypoint additionally requires
+			// accepted tool provenance.
 			_, refused := s.reviewHoldControl(context.Background(), agentCmd)
 			var refusedTyped seam.TypedError
-			if !errors.As(refused, &refusedTyped) || refusedTyped.UnderlyingCause.Type != "review_hold_operator_only" {
+			if !errors.As(refused, &refusedTyped) || refusedTyped.UnderlyingCause.Type != "review_hold_not_parent" {
 				t.Fatalf("agent refusal: %v", refused)
 			}
 			// The same operator command may be retried after a definite busy refusal.

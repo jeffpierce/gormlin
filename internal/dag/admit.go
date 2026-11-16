@@ -99,7 +99,7 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 			added.NativeRetry, added.OrdinaryRetry = retainedNative, retainedOrdinary
 			r.appendLog("retry_source_retained", string(taskID), string(attemptID), string(command.ExpectedAttemptID), "")
 			if command.Action == seam.DAGActionRetryAt {
-				added.Operator = ruling(command, "operator", "reviewer run again")
+				added.Operator = ruling(command, commandRuler(command), "reviewer run again")
 			}
 		}
 		t.Attempts = append(t.Attempts, added)

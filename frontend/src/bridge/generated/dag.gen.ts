@@ -232,6 +232,9 @@ export interface DAGOperatorReceipt {
   readonly action: DAGTaskAction;
   readonly actor: string;
   readonly reason?: string;
+  readonly ruling_reason?: string;
+  readonly conversation_id?: string;
+  readonly standing_agent_id?: string;
   readonly created_at: string;
 }
 
@@ -362,6 +365,7 @@ export interface DAGTaskCommand {
   readonly expected_attempt_id: string;
   readonly expected_run_revision?: number;
   readonly retry_choice?: string;
+  readonly reason?: string;
 }
 
 export interface DAGTaskCounts {

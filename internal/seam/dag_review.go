@@ -44,7 +44,8 @@ type DAGEscalationReceipt struct {
 	AccountID         string   `json:"account_id"`
 	Model             string   `json:"model"`
 	Reasons           string   `json:"reasons"`
-	// Actor is "reviewer" (empty on older receipts) or "operator" when a ruling on a review hold ordered the retry.
+	// Actor is "reviewer" (empty on older receipts), or who ruled on a review
+	// hold to order the retry: "operator" or "parent_agent".
 	Actor     string    `json:"actor,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
@@ -56,13 +57,20 @@ type DAGWorkerVerdicts interface {
 }
 
 // DAGOperatorReceipt records a ruling on a review hold: who ruled, what they
-// ruled and the rejection it answered. Retry rulings also write an escalation
-// receipt (actor operator) on the attempt they order.
+// ruled, why, and what it answered. Actor is "operator" (Board or Jobs) or
+// "parent_agent" (the agent whose conversation submitted the run, through the
+// dag tool), and then ConversationID and StandingAgentID name that agent.
+// Reason is what the ruling answered (the rejection, the retry choice or the
+// cancelled dependents); RulingReason is the ruler's own reason. Retry rulings
+// also write an escalation receipt with the same actor on the attempt they order.
 type DAGOperatorReceipt struct {
-	Action    DAGTaskAction `json:"action"`
-	Actor     string        `json:"actor"`
-	Reason    string        `json:"reason,omitempty"`
-	CreatedAt time.Time     `json:"created_at"`
+	Action          DAGTaskAction `json:"action"`
+	Actor           string        `json:"actor"`
+	Reason          string        `json:"reason,omitempty"`
+	RulingReason    string        `json:"ruling_reason,omitempty"`
+	ConversationID  OpaqueID      `json:"conversation_id,omitempty"`
+	StandingAgentID OpaqueID      `json:"standing_agent_id,omitempty"`
+	CreatedAt       time.Time     `json:"created_at"`
 }
 
 // DAGReviewHold is the host's record of why a task waits on a reviewer's

@@ -95,11 +95,14 @@ escalation, the verdict and the hold reason on the task and attempt.
 A task held by a reviewer's verdict (reviewed task rejected, or a reviewer with
 no verdict) carries `review_hold` in `status` and in Board and Jobs: the host's
 `summary` ("Held: reviewer rejected (3 attempts) · first reason"), the `actions`
-it accepts and its `retry_choices`. Only the operator rules (Board stuck-run card, Jobs task details). The
-dag tool accepts the same three actions but refuses them with a typed
-`review_hold_operator_only` error naming the hold summary: a hold keeps the
-work and blocks for a human, so the agent tree a reviewer gates cannot overrule
-it. The rulings are:
+it accepts and its `retry_choices`. Agents escalate to the person only the
+holds they cannot handle themselves: the run's parent agent (the standing agent
+that submitted the run, calling from that conversation or its context-rollover
+successor) rules on its own run's holds through the dag tool, with `text` as the
+reason (required; refused as `review_ruling_reason_required` without it). Any
+other agent, including the run's workers, is refused with a typed
+`review_hold_not_parent` error naming the hold summary. The operator rules on
+any run from the Board stuck-run card or the Jobs task details. The rulings are:
 
 - `accept_anyway`: records an accept ruling; the reviewer completes and
   dependents proceed.
@@ -109,6 +112,8 @@ it. The rulings are:
 - `cancel_task`: cancels the task, its reviewer and their unstarted dependents.
 
 Each takes `run_id`, `task_id`, `expected_attempt_id` from `status`. Every ruling
-writes `operator_ruling` on the attempt (action, actor `operator`),
-an `operator_*` run-log event and a `receipt=true` debug line; a retry also
-writes an `escalation` receipt with the actor.
+writes `operator_ruling` on the attempt (action; actor `operator` or
+`parent_agent` with that agent's `conversation_id` and `standing_agent_id`;
+`ruling_reason`; time), an `operator_*` run-log event and a `receipt=true`
+debug line with `ruled_by` and the reason's length; a retry also writes an
+`escalation` receipt with the actor.

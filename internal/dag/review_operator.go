@@ -4,7 +4,6 @@ import (
 	"context"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -33,16 +32,12 @@ func reviewTarget(r *runDoc, cmd seam.DAGTaskCommand) (x *taskDoc, a *attemptDoc
 	return x, a, kind, rv, nil
 }
 
-func ruling(cmd seam.DAGTaskCommand, actor, reason string) *seam.DAGOperatorReceipt {
-	return &seam.DAGOperatorReceipt{Action: cmd.Action, Actor: actor, Reason: reason, CreatedAt: time.Now().UTC()}
-}
-
 // reviewHoldControl carries out accept_anyway, retry_at and cancel_task on a
 // task a reviewer's verdict holds. One path serves the operator surfaces and
-// the dag tool's refusal; only the operator rules. A hold keeps all the work
-// and blocks for a human, so the agent tree a reviewer gates cannot overrule
-// it. Every ruling writes a receipt on the attempt, in the run log and in the
-// debug log.
+// the dag tool: the operator rules on any run, the run's parent agent on its
+// own run with a reason, and any other agent is refused (reviewRuler). Every
+// ruling writes a receipt naming who ruled on the attempt, in the run log and
+// in the debug log.
 func (s *Store) reviewHoldControl(ctx context.Context, cmd seam.DAGTaskCommand) (seam.DAGMutation, error) {
 	ctx, flushNotifications := conversation.StateNotificationScope(ctx)
 	defer flushNotifications()
@@ -51,17 +46,16 @@ func (s *Store) reviewHoldControl(ctx context.Context, cmd seam.DAGTaskCommand) 
 	}
 	ctx, notices := beginAdmissionNotices(ctx)
 	defer s.releaseAdmission(notices)
-	const actor = "operator"
-	if cmd.FromAgent {
-		return seam.DAGMutation{}, s.refuseAgentRuling(ctx, cmd)
+	by, err := s.reviewRuler(ctx, cmd)
+	if err != nil {
+		return seam.DAGMutation{}, err
 	}
 	out := seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), RunID: cmd.RunID, TaskID: cmd.TaskID, AttemptID: cmd.ExpectedAttemptID}
-	var err error
 	switch cmd.Action {
 	case seam.DAGActionAcceptAnyway:
 		out.Disposition = "review_accepted"
 		err = s.admissionMutate(ctx, cmd.RunID, func(r *runDoc) error {
-			if err := s.acceptAnyway(r, cmd, actor); err != nil {
+			if err := s.acceptAnyway(r, cmd, by); err != nil {
 				return err
 			}
 			attachControlReplayMarker(ctx, r, out)
@@ -70,7 +64,7 @@ func (s *Store) reviewHoldControl(ctx context.Context, cmd seam.DAGTaskCommand) 
 	case seam.DAGActionCancelTask:
 		out.Disposition = "review_cancelled"
 		err = s.admissionMutate(ctx, cmd.RunID, func(r *runDoc) error {
-			if err := s.cancelHeldTask(r, cmd, actor); err != nil {
+			if err := s.cancelHeldTask(r, cmd, by); err != nil {
 				return err
 			}
 			attachControlReplayMarker(ctx, r, out)
@@ -78,7 +72,7 @@ func (s *Store) reviewHoldControl(ctx context.Context, cmd seam.DAGTaskCommand) 
 		})
 	default:
 		out.Disposition = "review_retried"
-		out, err = s.retryHeldTask(ctx, cmd, actor, out)
+		out, err = s.retryHeldTask(ctx, cmd, by, out)
 	}
 	if marker := controlReplayFromContext(ctx); marker != nil && marker.Result.Revision != 0 {
 		out = marker.Result
@@ -87,12 +81,13 @@ func (s *Store) reviewHoldControl(ctx context.Context, cmd seam.DAGTaskCommand) 
 	}
 	if err == nil {
 		s.admissionLogger(ctx).Info("DAG review hold ruled", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "attempt_id", cmd.ExpectedAttemptID,
-			"action", cmd.Action, "actor", actor, "retry_choice", cmd.RetryChoice, "disposition", out.Disposition, "receipt", true)
+			"action", cmd.Action, "ruled_by", by.Actor, "conversation_id", by.ConversationID, "standing_agent_id", by.StandingAgentID, "operation_id", by.OperationID,
+			"reason_bytes", len(by.Reason), "retry_choice", cmd.RetryChoice, "disposition", out.Disposition, "receipt", true)
 	}
 	return out, err
 }
 
-func (s *Store) acceptAnyway(r *runDoc, cmd seam.DAGTaskCommand, actor string) error {
+func (s *Store) acceptAnyway(r *runDoc, cmd seam.DAGTaskCommand, by ruler) error {
 	x, a, kind, rv, err := reviewTarget(r, cmd)
 	if err != nil {
 		return err
@@ -109,18 +104,18 @@ func (s *Store) acceptAnyway(r *runDoc, cmd seam.DAGTaskCommand, actor string) e
 	if kind == holdKindRejected {
 		rv.State, rv.Reason = "completed", ""
 		if va := r.currentAttempt(rv); va != nil && va.Verdict != nil {
-			va.Verdict.Outcome, va.Verdict.OutcomeReason = seam.DAGVerdictOperatorAccepted, actor
+			va.Verdict.Outcome, va.Verdict.OutcomeReason = seam.DAGVerdictOperatorAccepted, rulerLabel(by.Actor)
 		}
 	}
-	a.Operator = ruling(cmd, actor, reason)
-	r.appendLog("operator_accept", string(x.ID), string(a.ID), "by "+actor+": accepted anyway; rejection was: "+reason, "")
+	a.Operator = ruling(cmd, by, reason)
+	r.appendLog("operator_accept", string(x.ID), string(a.ID), "by "+rulerLabel(by.Actor)+": accepted anyway; rejection was: "+reason+rulingNote(by), "")
 	refreshReadyTasks(r)
 	refreshRunState(r)
 	r.touch()
 	return nil
 }
 
-func (s *Store) cancelHeldTask(r *runDoc, cmd seam.DAGTaskCommand, actor string) error {
+func (s *Store) cancelHeldTask(r *runDoc, cmd seam.DAGTaskCommand, by ruler) error {
 	x, a, kind, rv, err := reviewTarget(r, cmd)
 	if err != nil {
 		return err
@@ -130,13 +125,13 @@ func (s *Store) cancelHeldTask(r *runDoc, cmd seam.DAGTaskCommand, actor string)
 	if kind == holdKindRejected {
 		rv.State, rv.Reason = "cancelled", "reviewed_task_cancelled"
 		if va := r.currentAttempt(rv); va != nil && va.Verdict != nil {
-			va.Verdict.Outcome, va.Verdict.OutcomeReason = seam.DAGVerdictOperatorCancelled, actor
+			va.Verdict.Outcome, va.Verdict.OutcomeReason = seam.DAGVerdictOperatorCancelled, rulerLabel(by.Actor)
 		}
 		roots = append(roots, rv.ID)
 	}
 	cascaded := cancelDependents(r, roots)
-	a.Operator = ruling(cmd, actor, strings.Join(cascaded, ","))
-	r.appendLog("operator_cancel", string(x.ID), string(a.ID), "by "+actor+": task cancelled; dependents cancelled: "+strconv.Itoa(len(cascaded)), "")
+	a.Operator = ruling(cmd, by, strings.Join(cascaded, ","))
+	r.appendLog("operator_cancel", string(x.ID), string(a.ID), "by "+rulerLabel(by.Actor)+": task cancelled; dependents cancelled: "+strconv.Itoa(len(cascaded))+rulingNote(by), "")
 	refreshRunState(r)
 	r.touch()
 	return nil
@@ -169,7 +164,7 @@ func cancelDependents(r *runDoc, roots []seam.OpaqueID) []string {
 // retryHeldTask orders one more attempt: a chosen pool member or the pinned
 // model for a rejected task (the reviewer then judges the new result), or the
 // reviewer again when it gave no verdict. The ladder bound does not apply.
-func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, actor string, out seam.DAGMutation) (seam.DAGMutation, error) {
+func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, by ruler, out seam.DAGMutation) (seam.DAGMutation, error) {
 	run, err := s.admissionCopyRun(ctx, cmd.RunID)
 	if err != nil {
 		return out, err
@@ -179,7 +174,7 @@ func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, acto
 		return out, err
 	}
 	if kind == holdKindNoVerdict {
-		return s.rerunReviewer(ctx, cmd, actor, out, x)
+		return s.rerunReviewer(ctx, cmd, by, out, x)
 	}
 	var member *int
 	pinned := cmd.RetryChoice == "pinned"
@@ -223,12 +218,12 @@ func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, acto
 			from = *a.Level
 		}
 		x.Pending = &pendingEscalation{FromLevel: from, MinLevel: minLevel, Reasons: va.Verdict.Reasons, ReviewerTaskID: rv.ID, ReviewerAttemptID: va.ID,
-			Actor: actor, MemberIndex: member, Pinned: pinned}
+			Actor: by.Actor, MemberIndex: member, Pinned: pinned}
 		x.State, x.Reason = "pending", reasonEscalating
 		rv.State, rv.Reason = "pending", reasonEscalating
-		va.Verdict.Outcome, va.Verdict.OutcomeReason = seam.DAGVerdictEscalating, "retry ordered by "+actor
-		a.Operator = ruling(cmd, actor, cmd.RetryChoice)
-		r.appendLog("operator_retry", string(x.ID), string(a.ID), "by "+actor+": retry at "+cmd.RetryChoice+", ladder bound bypassed", "")
+		va.Verdict.Outcome, va.Verdict.OutcomeReason = seam.DAGVerdictEscalating, "retry ordered by "+rulerLabel(by.Actor)
+		a.Operator = ruling(cmd, by, cmd.RetryChoice)
+		r.appendLog("operator_retry", string(x.ID), string(a.ID), "by "+rulerLabel(by.Actor)+": retry at "+cmd.RetryChoice+", ladder bound bypassed"+rulingNote(by), "")
 		refreshRunState(r)
 		r.touch()
 		attachControlReplayMarker(ctx, r, out)
@@ -237,7 +232,7 @@ func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, acto
 }
 
 // rerunReviewer admits a new attempt of a reviewer that gave no verdict.
-func (s *Store) rerunReviewer(ctx context.Context, cmd seam.DAGTaskCommand, actor string, out seam.DAGMutation, rv *taskDoc) (seam.DAGMutation, error) {
+func (s *Store) rerunReviewer(ctx context.Context, cmd seam.DAGTaskCommand, by ruler, out seam.DAGMutation, rv *taskDoc) (seam.DAGMutation, error) {
 	if cmd.RetryChoice != "rerun" {
 		return out, invalid("retry_choice", "Choose \"rerun\" to run the reviewer again.")
 	}
@@ -252,30 +247,12 @@ func (s *Store) rerunReviewer(ctx context.Context, cmd seam.DAGTaskCommand, acto
 	out.AttemptID = attempt.AttemptID
 	return out, s.admissionMutate(ctx, cmd.RunID, func(r *runDoc) error {
 		if _, a := r.attempt(attempt.AttemptID); a != nil {
-			a.Operator = ruling(cmd, actor, "reviewer run again")
-			r.appendLog("operator_retry", string(rv.ID), string(a.ID), "by "+actor+": reviewer run again", "")
+			a.Operator = ruling(cmd, by, "reviewer run again")
+			r.appendLog("operator_retry", string(rv.ID), string(a.ID), "by "+rulerLabel(by.Actor)+": reviewer run again"+rulingNote(by), "")
 			r.touch()
 			attachControlReplayMarker(ctx, r, out)
 			return nil
 		}
 		return errNoChange
 	})
-}
-
-// refuseAgentRuling is the typed refusal an agent gets for any review-hold
-// ruling: the hold waits for the operator in Board or Jobs, and the message
-// names the host's hold summary.
-func (s *Store) refuseAgentRuling(ctx context.Context, cmd seam.DAGTaskCommand) error {
-	summary := "this task is not held by a reviewer"
-	_ = s.admissionRead(ctx, cmd.RunID, func(r *runDoc) error {
-		if t := r.task(cmd.TaskID); t != nil {
-			if h := reviewHoldDescription(r, t); h != nil {
-				summary = h.Summary
-			}
-		}
-		return nil
-	})
-	s.admissionLogger(ctx).Info("DAG review-hold ruling refused", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "action", cmd.Action,
-		"cause", "review_hold_operator_only", "receipt", true, "effect", "hold unchanged; waits for the operator")
-	return held("review_hold_operator_only", "Review-hold rulings are the operator's. "+summary+". The hold waits for the operator's ruling in Board or Jobs; the agent cannot accept, retry or cancel it.")
 }

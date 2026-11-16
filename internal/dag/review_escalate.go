@@ -35,7 +35,7 @@ func recordEscalation(r *runDoc, t *taskDoc, a *attemptDoc, plan taskAdmissionPl
 		FromLevel: p.FromLevel, ToLevel: to, AccountID: plan.PoolAccount, Model: plan.PoolModel, Reasons: summarize80(p.Reasons), Actor: actor, CreatedAt: time.Now().UTC()}
 	t.Pending = nil
 	r.appendLog("review_escalated", string(t.ID), string(a.ID),
-		fmt.Sprintf("by %s: attempt %d level %d->%d model %s account %s: %s", actor, a.Ordinal, p.FromLevel, to, plan.PoolModel, plan.PoolAccount, summarize80(p.Reasons)), "")
+		fmt.Sprintf("by %s: attempt %d level %d->%d model %s account %s: %s", rulerLabel(actor), a.Ordinal, p.FromLevel, to, plan.PoolModel, plan.PoolAccount, summarize80(p.Reasons)), "")
 }
 
 // summarize80 is the first line of text, cut to 80 bytes on a rune boundary.

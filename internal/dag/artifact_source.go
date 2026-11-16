@@ -49,19 +49,33 @@ func (s *Store) ValidateRunArtifactCaller(ctx context.Context, input seam.RunArt
 // requireParentLineage proves the accepted Prime operation is in the run's
 // retained parent lineage.
 func (s *Store) requireParentLineage(ctx context.Context, run *runDoc, accepted seam.Accepted) error {
-	if accepted.StandingAgentID != run.Parent.StandingAgentID || accepted.ConversationID == "" {
-		return invalid("artifact_parent_lineage", "The accepted Prime operation is outside the run's parent lineage.")
-	}
-	lineage, err := s.conversations.ReadInboxLineageWrite(ctx, run.Parent)
+	inside, err := s.parentLineageHas(ctx, run.Parent, accepted)
 	if err != nil {
 		return err
 	}
+	if !inside {
+		return invalid("artifact_parent_lineage", "The accepted Prime operation is outside the run's parent lineage.")
+	}
+	return nil
+}
+
+// parentLineageHas reports whether the accepted operation is the run's parent
+// agent: its standing agent, in the parent conversation or a context-rollover
+// successor of it.
+func (s *Store) parentLineageHas(ctx context.Context, parent seam.ConversationCoordinate, accepted seam.Accepted) (bool, error) {
+	if accepted.StandingAgentID != parent.StandingAgentID || accepted.ConversationID == "" {
+		return false, nil
+	}
+	lineage, err := s.conversations.ReadInboxLineageWrite(ctx, parent)
+	if err != nil {
+		return false, err
+	}
 	for _, coordinate := range lineage {
 		if coordinate.ConversationID == accepted.ConversationID {
-			return nil
+			return true, nil
 		}
 	}
-	return invalid("artifact_parent_lineage", "The accepted Prime operation is outside the run's parent lineage.")
+	return false, nil
 }
 
 func sameRunWorkspace(a, b *seam.DAGRunWorkspace) bool {

@@ -163,6 +163,8 @@ An attempt created by a rejection shows a **Review evidence** block: "Routing le
 
 A review hold is not a worker question, so it has no reply box. The task's reason reads `review_rejected_pinned_model`, `review_rejected_level_unknown`, `review_rejected_exhausted`, `review_no_higher_member` or `review_no_verdict` (with the reviewer's reasons after the colon). In the task details in Jobs, or on a stuck-run card when the run is held, you can **Accept anyway**, choose an available retry and **Retry**, or **Cancel task**. Retry choices reflect the current pool; when none can be read, retry is unavailable until the pool is available. You can also stop the run.
 
+The agent that started the run can make the same three rulings on its own run's review holds, from its own conversation, and it must give a reason; any other agent, including the run's workers, is refused. The attempt's **Review evidence** block then says who ruled and why, for example "Accepted by the agent that started this run: fixed the contract break and re-ran the check" or "Accepted by the operator".
+
 ## Stuck runs
 
 A run can be `held` with no worker question to answer, for example when a task failed and others depend on it. Those runs are still waiting on you, so the Board shows a **Stuck run: <title>** card marked "Waiting on you" with a sentence saying why. The sentence is built from the run's tasks, for example:

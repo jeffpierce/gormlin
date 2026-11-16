@@ -69,7 +69,11 @@ type DAGTaskCommand struct {
 	ExpectedRunRevision       int64                     `json:"expected_run_revision,omitempty"`
 	// RetryChoice names one of the task's review_hold.retry_choices (retry_at only).
 	RetryChoice string `json:"retry_choice,omitempty"`
-	// FromAgent marks a command the dag tool issued for an agent; review-hold rulings refuse it. Set by the host, never decoded.
+	// Reason is the ruler's own reason for a review-hold ruling (accept_anyway,
+	// retry_at, cancel_task): optional from the operator, required from an agent.
+	Reason string `json:"reason,omitempty"`
+	// FromAgent marks a command the dag tool issued for an agent; a review-hold
+	// ruling from it is accepted only from the run's parent agent. Set by the host, never decoded.
 	FromAgent bool `json:"-"`
 }
 type DAGQuery struct {

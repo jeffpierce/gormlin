@@ -244,7 +244,7 @@ type pendingEscalation struct {
 	Reasons           string        `json:"reasons"`
 	ReviewerTaskID    seam.OpaqueID `json:"reviewer_task_id"`
 	ReviewerAttemptID seam.OpaqueID `json:"reviewer_attempt_id"`
-	// Actor is "" (the reviewer's reject) or "operator" when a ruling ordered it.
+	// Actor is "" (the reviewer's reject), or who ruled to order it: "operator" or "parent_agent".
 	Actor string `json:"actor,omitempty"`
 	// MemberIndex pins the retry to one pool member; Pinned retries the task's own pinned model. Both bypass the ladder.
 	MemberIndex *int `json:"member_index,omitempty"`
