@@ -6,7 +6,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Store) moneyPolicyDecision(ctx context.Context, a seam.UsageAttribution, auth *seam.PolicyAdmissionAuthorization, observed *moneyAdmissionObservation) (*seam.MoneyPolicyDecision, bool, error) {
+// continuing: the operation is already running (operationAdmitted), so a
+// reached limit admits this request instead of holding it.
+func (s *Store) moneyPolicyDecision(ctx context.Context, a seam.UsageAttribution, auth *seam.PolicyAdmissionAuthorization, observed *moneyAdmissionObservation, continuing bool) (*seam.MoneyPolicyDecision, bool, error) {
 	if !s.requirePolicy {
 		return nil, false, nil
 	}
@@ -50,6 +52,8 @@ func (s *Store) moneyPolicyDecision(ctx context.Context, a seam.UsageAttribution
 				switch {
 				case comparison >= 0 && validSendOnce(auth, ""):
 					d.Outcome, d.Reason = "allowed", "operator_send_once"
+				case comparison >= 0 && continuing:
+					d.Outcome, d.Reason = "allowed", reasonInFlight
 				case comparison >= 0:
 					d.Outcome, d.Reason = "held", "estimated_lower_bound_reached"
 					s.logMoneyPolicyDecision(a, &d, nil)

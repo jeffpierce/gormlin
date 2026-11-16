@@ -27,6 +27,7 @@ type linuxToastSender struct {
 	tags    map[string]uint32
 	log     *slog.Logger
 	reason  string
+	cause   string
 	owner   string
 	closed  bool
 }
@@ -45,7 +46,7 @@ func (s *linuxToastSender) Reason() string {
 	if s.reason != "" {
 		return s.reason
 	}
-	return "Linux desktop notifications with exact-event actions are available."
+	return "New events you switch on here are sent as desktop notifications."
 }
 func (s *linuxToastSender) Available() bool {
 	s.mu.Lock()
@@ -60,11 +61,12 @@ func (s *linuxToastSender) prepare(ctx context.Context) error {
 	if s.closed {
 		return fmt.Errorf("alerts: Linux notification sender closed")
 	}
-	fail := func(err error) error { s.reason = "Linux notification service unavailable: " + err.Error(); return err }
+	// The operator reads a plain sentence; the bus error goes to the log.
+	fail := func(reason string, err error) error { s.noteUnavailable(reason, err); return err }
 	if s.conn == nil || !s.conn.Connected() {
 		conn, err := dbus.ConnectSessionBus()
 		if err != nil {
-			return fail(err)
+			return fail(reasonNoSessionBus, err)
 		}
 		signals := make(chan *dbus.Signal, 64)
 		conn.Signal(signals)
@@ -72,7 +74,7 @@ func (s *linuxToastSender) prepare(ctx context.Context) error {
 		if err != nil {
 			conn.RemoveSignal(signals)
 			conn.Close()
-			return fail(err)
+			return fail(reasonNoNotificationAnswer, err)
 		}
 		s.conn, s.signals = conn, signals
 		s.ids, s.tags = map[uint32]string{}, map[string]uint32{}
@@ -80,7 +82,7 @@ func (s *linuxToastSender) prepare(ctx context.Context) error {
 	}
 	var owner string
 	if err := s.conn.BusObject().CallWithContext(ctx, "org.freedesktop.DBus.GetNameOwner", 0, notificationService).Store(&owner); err != nil {
-		return fail(err)
+		return fail(reasonNoNotificationService, err)
 	}
 	if owner != s.owner {
 		s.ids, s.tags = map[uint32]string{}, map[string]uint32{}
@@ -88,7 +90,7 @@ func (s *linuxToastSender) prepare(ctx context.Context) error {
 	}
 	var caps []string
 	if err := s.conn.Object(notificationService, notificationPath).CallWithContext(ctx, notificationService+".GetCapabilities", 0).Store(&caps); err != nil {
-		return fail(err)
+		return fail(reasonNoNotificationAnswer, err)
 	}
 	actions := false
 	for _, cap := range caps {
@@ -97,10 +99,32 @@ func (s *linuxToastSender) prepare(ctx context.Context) error {
 		}
 	}
 	if !actions {
-		return fail(fmt.Errorf("desktop does not support notification actions"))
+		return fail(reasonNoNotificationActions, fmt.Errorf("desktop does not support notification actions"))
 	}
-	s.reason = ""
+	if s.reason != "" {
+		s.log.Info("alerts Linux notification service available", "module", "alerts", "receipt", true, "owner", owner)
+	}
+	s.reason, s.cause = "", ""
 	return nil
+}
+
+// Why desktop notifications cannot be sent, in the operator's words.
+const (
+	reasonNoSessionBus          = "Desktop notifications are not available in this session."
+	reasonNoNotificationService = "No desktop notification service is running."
+	reasonNoNotificationAnswer  = "The desktop notification service did not answer."
+	reasonNoNotificationActions = "This desktop's notifications cannot open Gormlin when clicked, so none are sent."
+)
+
+// noteUnavailable runs under mu. It keeps the operator's reason and logs the
+// bus error once per change, at INFO: a desktop without the service is normal.
+func (s *linuxToastSender) noteUnavailable(reason string, err error) {
+	cause := err.Error()
+	if reason != s.reason || cause != s.cause {
+		s.log.Info("alerts Linux notification service unavailable", "module", "alerts", "receipt", true,
+			"reason", reason, "cause", cause, "effect", "OS toasts are not sent; in-app alerts still show")
+	}
+	s.reason, s.cause = reason, cause
 }
 func (s *linuxToastSender) Send(ctx context.Context, n ToastNotice) error {
 	if strings.TrimSpace(n.Title) == "" || strings.TrimSpace(n.Body) == "" || n.Event.ID == "" {

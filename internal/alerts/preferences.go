@@ -26,8 +26,9 @@ func (s *Store) readSection() (alertsSection, error) {
 	return sec, nil
 }
 
-// readPreferences returns every kind/channel pair, stored choices first and
-// defaults for the rest.
+// readPreferences returns every offered kind/channel pair (validPreference),
+// stored choices first and defaults for the rest. A pair it does not list has
+// no delivery behind it, and the page shows no switch for it.
 func (s *Store) readPreferences() ([]seam.AlertPreference, error) {
 	sec, err := s.readSection()
 	if err != nil {
@@ -36,8 +37,13 @@ func (s *Store) readPreferences() ([]seam.AlertPreference, error) {
 	seen := map[string]bool{}
 	out := make([]seam.AlertPreference, 0, len(seam.AlertEventKinds)*len(seam.AlertChannels))
 	for _, row := range sec.Preferences {
-		if !validPreference(row.EventKind, row.Channel) {
+		if !definedPreference(row.EventKind, row.Channel) {
 			s.log.Warn("alerts stored preference ignored: event kind no longer exists", "module", "alerts", "effect", "that stored preference has no effect", "cause", "event kind or channel is no longer defined", "event_kind", row.EventKind, "channel", row.Channel)
+			continue
+		}
+		if !validPreference(row.EventKind, row.Channel) {
+			// Kept in settings.json, not offered: the channel never carried this kind.
+			s.log.Debug("alerts stored preference not offered", "module", "alerts", "decision", "omitted_from_view", "cause", "channel does not carry this event kind", "event_kind", row.EventKind, "channel", row.Channel)
 			continue
 		}
 		out = append(out, seam.AlertPreference{EventKind: row.EventKind, Channel: row.Channel, Enabled: row.Enabled})
@@ -45,7 +51,7 @@ func (s *Store) readPreferences() ([]seam.AlertPreference, error) {
 	}
 	for _, kind := range seam.AlertEventKinds {
 		for _, channel := range seam.AlertChannels {
-			if !seen[string(kind)+"/"+string(channel)] {
+			if validPreference(kind, channel) && !seen[string(kind)+"/"+string(channel)] {
 				out = append(out, seam.AlertPreference{EventKind: kind, Channel: channel, Enabled: defaultEnabled(kind, channel)})
 			}
 		}

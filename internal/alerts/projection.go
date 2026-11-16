@@ -46,6 +46,13 @@ func (s *Store) attachDiscordReceipts(events []seam.AlertEvent) {
 	}
 }
 
+// badgeCounts names the kinds the badge counts: what waits on the operator (a
+// hold, a blocked goal, a request parked at a ceiling). Routine outcomes never
+// inflate it, so no badge switch is offered for any other kind.
+func badgeCounts(kind seam.AlertEventKind) bool {
+	return kind == seam.AlertTaskHolding || kind == seam.AlertGoalBlocked || kind == seam.AlertCeilingReached
+}
+
 // badge counts operator holds (held DAG jobs), blocked goals and recorded
 // policy parks.
 func (s *Store) badge(preferences []seam.AlertPreference, events []seam.AlertEvent) seam.AlertBadgeObservation {

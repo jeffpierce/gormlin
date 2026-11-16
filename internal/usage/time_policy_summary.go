@@ -35,7 +35,7 @@ func validTimePolicyQuery(q seam.TimePolicyQuery) error {
 
 func (s *Store) TimePolicySummary(ctx context.Context, q seam.TimePolicyQuery) (seam.TimePolicySummary, error) {
 	asOf := time.Now().UTC()
-	out := seam.TimePolicySummary{TimePolicyQuery: q, AsOf: asOf, Gaps: []seam.TimePolicyGap{}}
+	out := seam.TimePolicySummary{TimePolicyQuery: q, WarnOnly: seam.TimeLimitWarnsOnly(q.Scope), AsOf: asOf, Gaps: []seam.TimePolicyGap{}}
 	if err := validTimePolicyQuery(q); err != nil {
 		return out, err
 	}
@@ -45,7 +45,7 @@ func (s *Store) TimePolicySummary(ctx context.Context, q seam.TimePolicyQuery) (
 // timePolicySummary is reusable by the admission writer.
 func (s *Store) timePolicySummary(ctx context.Context, q seam.TimePolicyQuery, asOf time.Time) (seam.TimePolicySummary, error) {
 	started := time.Now()
-	out := seam.TimePolicySummary{TimePolicyQuery: q, AsOf: asOf.UTC(), Gaps: []seam.TimePolicyGap{}}
+	out := seam.TimePolicySummary{TimePolicyQuery: q, WarnOnly: seam.TimeLimitWarnsOnly(q.Scope), AsOf: asOf.UTC(), Gaps: []seam.TimePolicyGap{}}
 	if err := validTimePolicyQuery(q); err != nil {
 		return out, err
 	}

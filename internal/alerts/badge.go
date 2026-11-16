@@ -23,7 +23,7 @@ func (a *Authority) currentCeilingBadge(ctx context.Context, view seam.ConfigVie
 
 	now := time.Now().UTC()
 	hit, unknown, reason := a.currentRequestCeiling(ctx, view.Rules, now)
-	timeHit, timeUnknown, timeReason := currentTimeCeiling(ctx, a.policy, view.TimeRules, now)
+	timeHit, timeUnknown, timeReason := currentTimeCeiling(ctx, a.log, a.policy, view.TimeRules, now)
 	moneyHit, moneyUnknown, moneyReason := currentMoneyCeiling(ctx, a.money, view.MoneyRules, now)
 	hit = hit || timeHit || moneyHit
 	unknown = unknown || timeUnknown || moneyUnknown

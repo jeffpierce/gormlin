@@ -21,12 +21,21 @@ type linuxBadgeSender struct {
 	mu     sync.Mutex
 	conn   *dbus.Conn
 	reason string
+	cause  string
 	closed bool
+	log    *slog.Logger
 }
 
-func NewTaskbarBadgeSender(uintptr, <-chan struct{}, func() error, *slog.Logger) TaskbarBadgeSender {
-	return &linuxBadgeSender{}
+func NewTaskbarBadgeSender(_ uintptr, _ <-chan struct{}, _ func() error, log *slog.Logger) TaskbarBadgeSender {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &linuxBadgeSender{log: log}
 }
+
+// Supported stays true: a launcher service that starts after Gormlin is picked
+// up on the next update. While none runs, Available is false and the Alerts
+// page says the badge is not available here.
 func (s *linuxBadgeSender) Supported() bool { return true }
 func (s *linuxBadgeSender) Reason() string {
 	s.mu.Lock()
@@ -34,7 +43,25 @@ func (s *linuxBadgeSender) Reason() string {
 	if s.reason != "" {
 		return s.reason
 	}
-	return "The desktop launcher accepts Gormlin's waiting count and ceiling attention state."
+	return "The launcher shows how many things wait for you."
+}
+
+// Why the launcher badge cannot be shown, in the operator's words.
+const (
+	reasonNoBadgeBus     = "The launcher badge is not available in this session."
+	reasonNoBadgeService = "This desktop has no launcher badge."
+)
+
+// noteUnavailable runs under mu. It keeps the operator's reason and logs the
+// bus error once per change, at INFO: most desktops have no launcher badge.
+func (s *linuxBadgeSender) noteUnavailable(reason string, err error) error {
+	cause := err.Error()
+	if reason != s.reason || cause != s.cause {
+		s.log.Info("alerts Linux launcher badge unavailable", "module", "alerts", "receipt", true, "sink", badgeSinkName,
+			"reason", reason, "cause", cause, "effect", "no launcher badge; the in-app badge still shows")
+	}
+	s.reason, s.cause = reason, cause
+	return err
 }
 func (s *linuxBadgeSender) Available() bool {
 	s.mu.Lock()
@@ -44,14 +71,13 @@ func (s *linuxBadgeSender) Available() bool {
 	return s.prepare(ctx) == nil
 }
 func (s *linuxBadgeSender) prepare(ctx context.Context) error {
-	fail := func(err error) error { s.reason = "Linux launcher badge unavailable: " + err.Error(); return err }
 	if s.closed {
-		return fail(fmt.Errorf("sender closed"))
+		return fmt.Errorf("alerts: launcher badge sender closed")
 	}
 	if s.conn == nil || !s.conn.Connected() {
 		conn, err := dbus.ConnectSessionBus()
 		if err != nil {
-			return fail(err)
+			return s.noteUnavailable(reasonNoBadgeBus, fmt.Errorf("%w: %v", errBadgeServiceAbsent, err))
 		}
 		s.conn = conn
 	}
@@ -59,14 +85,17 @@ func (s *linuxBadgeSender) prepare(ctx context.Context) error {
 		var owned bool
 		err := s.conn.BusObject().CallWithContext(ctx, "org.freedesktop.DBus.NameHasOwner", 0, service).Store(&owned)
 		if err != nil {
-			return fail(err)
+			return s.noteUnavailable(reasonNoBadgeBus, err)
 		}
 		if owned {
-			s.reason = ""
+			if s.reason != "" {
+				s.log.Info("alerts Linux launcher badge available", "module", "alerts", "receipt", true, "sink", badgeSinkName, "service", service)
+			}
+			s.reason, s.cause = "", ""
 			return nil
 		}
 	}
-	return fail(fmt.Errorf("no compatible Unity or Plasma launcher service is running"))
+	return s.noteUnavailable(reasonNoBadgeService, fmt.Errorf("%w: no Unity or Plasma launcher service is running", errBadgeServiceAbsent))
 }
 func (s *linuxBadgeSender) Set(ctx context.Context, observation seam.AlertBadgeObservation) error {
 	if !observation.Observed {
@@ -81,9 +110,13 @@ func (s *linuxBadgeSender) Set(ctx context.Context, observation seam.AlertBadgeO
 	}
 	return s.emit(observation)
 }
+
+// emit: a ceiling stop supersedes the count, because no number says dispatch
+// has stopped. The launcher signal has no stop mark, so the count is hidden and
+// the urgent flag raised, the nearest it allows.
 func (s *linuxBadgeSender) emit(o seam.AlertBadgeObservation) error {
 	return s.conn.Emit("/com/canonical/unity/launcherentry/gormlin", "com.canonical.Unity.LauncherEntry.Update", "application://gormlin.desktop", map[string]dbus.Variant{
-		"count": dbus.MakeVariant(o.WaitingCount), "count-visible": dbus.MakeVariant(o.WaitingCount > 0), "urgent": dbus.MakeVariant(o.CeilingStopped),
+		"count": dbus.MakeVariant(o.WaitingCount), "count-visible": dbus.MakeVariant(o.WaitingCount > 0 && !o.CeilingStopped), "urgent": dbus.MakeVariant(o.CeilingStopped),
 	})
 }
 func (s *linuxBadgeSender) Close() {

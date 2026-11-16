@@ -30,7 +30,9 @@ func composeAlerts(l *homes.Homes, cfg *config.Authority, policy seam.RequestPol
 	badge := alerts.NewTaskbarBadgeSender(hwnd, taskbarReady, taskbarReadyError, log)
 	authority.SetTaskbarBadgeSender(badge)
 	authority.SetInAppConsumer(true)
-	return authority, &alertDeliveries{authority: authority, store: store, toast: alerts.NewToastDelivery(store, sender, log), badge: alerts.NewTaskbarBadgeDelivery(authority, badge, log)}
+	toast := alerts.NewToastDelivery(store, sender, log)
+	toast.SetLaneNames(authority.LaneName)
+	return authority, &alertDeliveries{authority: authority, store: store, toast: toast, badge: alerts.NewTaskbarBadgeDelivery(authority, badge, log)}
 }
 
 // One window owns both native deliveries and closes them before the HWND.

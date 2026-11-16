@@ -2,6 +2,7 @@ package alerts
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -101,16 +102,21 @@ func (d *TaskbarBadgeDelivery) loop(ctx context.Context) {
 		writeCtx, cancelWrite := context.WithTimeout(ctx, 3*time.Second)
 		writeErr := d.sender.Set(writeCtx, badge)
 		cancelWrite()
-		failure := ""
-		if err != nil {
-			failure = "read: " + err.Error()
-		}
-		if writeErr != nil {
-			failure += " native: " + writeErr.Error()
+		// The failure text is the cause alone; which step failed is its own field.
+		failure, stage := "", ""
+		switch {
+		case err != nil:
+			failure, stage = err.Error(), "read"
+		case writeErr != nil:
+			failure, stage = writeErr.Error(), "write"
 		}
 		signature := fmt.Sprintf("%t/%d/%t", badge.Observed, badge.WaitingCount, badge.CeilingStopped)
-		if failure != "" && failure != previousFailure {
-			d.log.Warn("taskbar badge update failed", "module", "alerts", "sink", badgeSinkName, "effect", "the taskbar badge is stale until the next successful update", "error", failure)
+		absent := err == nil && errors.Is(writeErr, errBadgeServiceAbsent)
+		if absent && failure != previousFailure {
+			d.log.Info("taskbar badge not shown", "module", "alerts", "receipt", true, "sink", badgeSinkName,
+				"decision", "skipped", "cause", failure, "effect", "this desktop shows no badge; the Alerts page says so")
+		} else if failure != "" && failure != previousFailure {
+			d.log.Warn("taskbar badge update failed", "module", "alerts", "sink", badgeSinkName, "stage", stage, "effect", "the taskbar badge is stale until the next successful update", "error", failure)
 		} else if failure == "" && (signature != previous || previousFailure != "") {
 			// sink_available=false: written, but the OS settings hide it (the
 			// sink's Reason, on the Alerts surface, says which).

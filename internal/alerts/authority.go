@@ -27,6 +27,8 @@ type Authority struct {
 	// the host process, not on disk: an activation is a live operator
 	// gesture, and a restart has nothing to replay.
 	activation activationState
+	// discordNote keeps the Discord channel state last logged (discord_channel.go).
+	discordNote discordChannelNote
 }
 
 func (a *Authority) SetToastSender(sender ToastSender) {
@@ -91,12 +93,11 @@ func (a *Authority) Read(ctx context.Context) (seam.AlertsView, error) {
 	}
 	badge := a.currentCeilingBadge(ctx, view, projection.Preferences, projection.Badge)
 	toastAvailable := a.toast != nil && a.toast.Available()
-	discordAvailable := a.discord != nil
 	toastReason := sinkReason(a.toast)
 	if toastReason == "" {
-		toastReason = "No native OS toast sink is registered in this host."
+		toastReason = "Desktop notifications are not available on this computer."
 		if toastAvailable {
-			toastReason = "Native Windows toast delivery is active for new hold and ceiling events."
+			toastReason = "New events you switch on here are sent as Windows notifications."
 		}
 	}
 	asOf := time.Now().UTC()
@@ -104,7 +105,7 @@ func (a *Authority) Read(ctx context.Context) (seam.AlertsView, error) {
 		{Channel: seam.AlertInApp, Supported: a.inApp, Reason: inAppReason(a.inApp)},
 		{Channel: seam.AlertBadge, Supported: a.badge != nil && a.badge.Available(), Reason: taskbarReason(a.badge)},
 		{Channel: seam.AlertOSToast, Supported: toastAvailable, Reason: toastReason, Degraded: toastAvailable && sinkDegraded(a.toast)},
-		{Channel: seam.AlertDiscord, Supported: discordAvailable, Reason: discordReason(discordAvailable)},
+		a.discordCapability(ctx),
 	}}
 	if !badge.Observed {
 		out.Completeness = "partial"
@@ -179,7 +180,8 @@ func (a *Authority) Read(ctx context.Context) (seam.AlertsView, error) {
 		out.Ceilings = append(out.Ceilings, ceiling)
 	}
 	if len(out.Ceilings) == 0 && out.Reason == "" {
-		out.Reason = "No model routes with an observed model are currently active."
+		out.Reason = emptyCeilingsReason(view.Accounts)
+		a.log.Debug("alerts ceilings empty", "module", "alerts", "config_revision", view.Revision, "accounts", len(view.Accounts), "reason", out.Reason)
 	}
 	return out, nil
 }
@@ -194,8 +196,8 @@ func (a *Authority) Apply(ctx context.Context, cmd seam.AlertPreferenceCommand) 
 		return seam.AlertApplyReceipt{}, fmt.Errorf("alerts: os_toast delivery is unavailable: no host sink is registered")
 	}
 	if cmd.Channel == seam.AlertDiscord {
-		if a.discord == nil {
-			return seam.AlertApplyReceipt{}, fmt.Errorf("alerts: discord delivery is unavailable: no Discord authority is registered")
+		if capability := a.discordCapability(ctx); !capability.Supported {
+			return seam.AlertApplyReceipt{}, fmt.Errorf("alerts: discord delivery is unavailable: %s", capability.Reason)
 		}
 	}
 	if cmd.Channel == seam.AlertInApp && !a.inApp {
@@ -215,6 +217,17 @@ func sameScope(a, b seam.RequestLimitScope) bool {
 
 var _ seam.AlertsAuthority = (*Authority)(nil)
 
+// emptyCeilingsReason says why the ceilings table has no row when every target
+// was read: no provider is set up, or none has reported a model yet.
+func emptyCeilingsReason(accounts []seam.ConfigAccount) string {
+	for _, account := range accounts {
+		if account.Enabled {
+			return "No connected provider has reported a model yet."
+		}
+	}
+	return "No provider is connected yet."
+}
+
 func inAppReason(available bool) string {
 	if available {
 		return "The application reads retained events and announces new enabled notifications."
@@ -228,12 +241,5 @@ func taskbarReason(sender TaskbarBadgeSender) string {
 	if sender != nil && sender.Available() {
 		return "Current waiting state is sent to this window's native taskbar badge."
 	}
-	return "The native taskbar badge is not available yet, or this host does not support it."
-}
-
-func discordReason(available bool) string {
-	if available {
-		return "Discord alerts are delivered to the authenticated, currently bound operator DM."
-	}
-	return "No Discord notification sender is registered in this host."
+	return "The badge is not available on this computer yet."
 }

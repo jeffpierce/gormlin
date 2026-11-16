@@ -16,7 +16,9 @@ const (
 	timePolicyNotConfigured = "not_configured"
 )
 
-func (s *Store) timePolicyDecisionWithAuthorization(ctx context.Context, a seam.UsageAttribution, auth *seam.PolicyAdmissionAuthorization) (*seam.TimePolicyDecision, bool, error) {
+// A reached limit holds the request unless the lane only warns
+// (seam.TimeLimitWarnsOnly) or the operation is already running (continuing).
+func (s *Store) timePolicyDecisionWithAuthorization(ctx context.Context, a seam.UsageAttribution, auth *seam.PolicyAdmissionAuthorization, continuing bool) (*seam.TimePolicyDecision, bool, error) {
 	if !s.requirePolicy {
 		return nil, false, nil
 	}
@@ -159,6 +161,21 @@ func (s *Store) timePolicyDecisionWithAuthorization(ctx context.Context, a seam.
 	if summary.ElapsedMilliseconds >= selected.LimitMilliseconds {
 		if validSendOnce(auth, authorizationReason) {
 			d.Outcome, d.Reason = timePolicyAllowed, "operator_send_once"
+			s.logTimePolicyDecision(a, d, nil)
+			return d, false, nil
+		}
+		if seam.TimeLimitWarnsOnly(selected.Scope) {
+			d.Outcome, d.Reason = timePolicyAllowed, "elapsed_limit_reached_warn_only"
+			s.logTimePolicyDecision(a, d, nil)
+			s.log.Warn("usage: elapsed-time ceiling reached; this lane only warns, so work goes on", "module", "usage",
+				"operation_id", a.OperationID, "attempt_id", a.AttemptID, "policy_id", d.PolicyID,
+				"limit_milliseconds", selected.LimitMilliseconds, "elapsed_milliseconds", summary.ElapsedMilliseconds,
+				"account_id", selected.Scope.AccountID, "route_instance_id", selected.Scope.RouteInstanceID,
+				"vendor_model_id", selected.Scope.VendorModelID, "intended_class", selected.Scope.IntendedClass)
+			return d, false, nil
+		}
+		if continuing && authorizationReason == "" {
+			d.Outcome, d.Reason = timePolicyAllowed, reasonInFlight
 			s.logTimePolicyDecision(a, d, nil)
 			return d, false, nil
 		}

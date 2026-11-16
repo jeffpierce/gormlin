@@ -2,6 +2,7 @@ package alerts
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -9,7 +10,7 @@ import (
 
 // currentTimeCeiling treats elapsed summaries as lower bounds. A reached
 // lower bound is definitive even when the rest of the scan has gaps.
-func currentTimeCeiling(ctx context.Context, policy seam.RequestPolicyReader, rules []seam.TimeLimitRule, now time.Time) (hit, unknown bool, reason string) {
+func currentTimeCeiling(ctx context.Context, log *slog.Logger, policy seam.RequestPolicyReader, rules []seam.TimeLimitRule, now time.Time) (hit, unknown bool, reason string) {
 	byScope := make(map[seam.RequestLimitScope][]seam.TimeLimitRule)
 	for _, rule := range rules {
 		if !rule.Enabled || rule.InactiveReason != "" {
@@ -49,7 +50,14 @@ func currentTimeCeiling(ctx context.Context, policy seam.RequestPolicyReader, ru
 			reason = "Current elapsed-time ceiling measurement is unavailable."
 			continue
 		}
-		if summary.ElapsedMilliseconds >= rule.LimitMilliseconds {
+		// A warn-only lane past its limit keeps dispatching, so it is no stop
+		// and the badge does not say dispatch has halted.
+		if summary.ElapsedMilliseconds >= rule.LimitMilliseconds && summary.WarnOnly {
+			if log != nil {
+				log.Debug("alerts time ceiling reached on a warn-only lane", "module", "alerts", "policy_id", rule.PolicyID,
+					"billing_lane_id", scope.BillingLaneID, "decision", "not_a_ceiling_stop", "cause", "lane warns only")
+			}
+		} else if summary.ElapsedMilliseconds >= rule.LimitMilliseconds {
 			hit = true
 		} else if !summary.Complete || summary.HasMore {
 			unknown = true

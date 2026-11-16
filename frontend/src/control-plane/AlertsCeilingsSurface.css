@@ -24,6 +24,7 @@
 .alertsCeilings__toggle::after { content: ''; position: absolute; inset-inline: 0; inset-block: 50% auto; height: max(100%, var(--target-min)); transform: translateY(-50%); border-radius: inherit; }
 .alertsCeilings__toggle.is-on { color: var(--color-alerts-on); }
 .alertsCeilings__channel { display: flex; justify-content: center; }
+.alertsCeilings__notOffered { color: var(--color-text-secondary); font-size: var(--font-size-13); }
 .alertsCeilings__matrixHead > span:not(:first-child) { text-align: center; }
 .alertsCeilings__toggle:disabled { cursor: not-allowed; }
 .alertsCeilings__legend { display: flex; flex-wrap: wrap; gap: 1.625rem; margin-top: .875rem; color: var(--color-text-emphasis); font-size: var(--font-size-13); }

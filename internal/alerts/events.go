@@ -43,6 +43,7 @@ func (s *Store) Retire(eventID string) {
 	s.mu.Lock()
 	_, had := s.recorded[eventID]
 	delete(s.recorded, eventID)
+	delete(s.ceilings, eventID)
 	s.mu.Unlock()
 	if had {
 		s.changed()

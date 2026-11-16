@@ -61,9 +61,9 @@ func TestRaiseReadiesTheHeldTurnUnderTheRaisedRule(t *testing.T) {
 	}
 	store.SetCurrentEndpoint(endpoint)
 	store.SetStandingAgentAuthority(authority)
-	operation, park := seam.NewOpaqueID(), seam.NewOpaqueID()
+	operation, park, conversationID := seam.NewOpaqueID(), seam.NewOpaqueID(), seam.NewOpaqueID()
 	view := seam.UsageAttemptView{Outcome: "held", Reason: "request_limit",
-		Attribution:    seam.UsageAttribution{AttemptID: park, OperationID: operation, ConversationID: seam.NewOpaqueID(), AdmittedAt: time.Now().UTC()},
+		Attribution:    seam.UsageAttribution{AttemptID: park, OperationID: operation, ConversationID: conversationID, AdmittedAt: time.Now().UTC()},
 		PolicyDecision: &seam.RequestPolicyDecision{PolicyID: held.PolicyID, Outcome: "held", Rule: &held}}
 	if err = store.CreatePolicyPark(ctx, view, seam.PolicyParkPreparation{}); err != nil {
 		t.Fatal(err)
@@ -98,7 +98,7 @@ func TestRaiseReadiesTheHeldTurnUnderTheRaisedRule(t *testing.T) {
 	if err != nil || signal.State != "ready" || signal.Resume == nil {
 		t.Fatalf("held turn is not ready to resume: signal=%+v err=%v", signal, err)
 	}
-	auth, err := store.PreviewPolicyAdmission(ctx, seam.UsageAttribution{OperationID: operation}, seam.PolicyParkPreparation{Resume: signal.Resume})
+	auth, err := store.PreviewPolicyAdmission(ctx, seam.UsageAttribution{OperationID: operation, ConversationID: conversationID}, seam.PolicyParkPreparation{Resume: signal.Resume})
 	if err != nil || auth == nil || len(auth.Overrides) != 1 || auth.Overrides[0].CountRule == nil || auth.Overrides[0].CountRule.RequestLimit != 5 ||
 		auth.Overrides[0].ConfigRevision.IsZero() || auth.Overrides[0].ConfigCommandID != receipt.ConfigCommandID {
 		t.Fatalf("resumed admission does not carry the raised rule: auth=%+v err=%v", auth, err)

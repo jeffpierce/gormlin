@@ -111,12 +111,13 @@ func (s *Store) admitCapturedAttempt(ctx context.Context, a seam.UsageAttributio
 	if err != nil {
 		return err
 	}
-	decision, requestHeld, reason, policyErr := s.policyDecisionWithAuthorization(ctx, a, authorization)
-	timeDecision, timeHeld, timeErr := s.timePolicyDecisionWithAuthorization(ctx, a, authorization)
+	continuing := s.attempts.operationAdmitted(a.OperationID)
+	decision, requestHeld, reason, policyErr := s.policyDecisionWithAuthorization(ctx, a, authorization, continuing)
+	timeDecision, timeHeld, timeErr := s.timePolicyDecisionWithAuthorization(ctx, a, authorization, continuing)
 	if timeErr != nil && !timeHeld {
 		return timeErr
 	}
-	moneyDecision, moneyHeld, moneyErr := s.moneyPolicyDecision(ctx, a, authorization, moneyObservation)
+	moneyDecision, moneyHeld, moneyErr := s.moneyPolicyDecision(ctx, a, authorization, moneyObservation, continuing)
 	if moneyErr != nil && !moneyHeld {
 		return moneyErr
 	}
@@ -137,7 +138,7 @@ func (s *Store) admitCapturedAttempt(ctx context.Context, a seam.UsageAttributio
 	s.log.Info("usage: request policy admission", "module", "usage", "operation_id", a.OperationID,
 		"attempt_id", a.AttemptID, "config_revision", a.ConfigRevision, "policy_id", decision.PolicyID,
 		"policy_outcome", decision.Outcome, "decision_reason", countReason, "request_held", requestHeld, "admission_held", held,
-		"admission_reason", admissionReason,
+		"admission_reason", admissionReason, "operation_in_flight", continuing,
 		"policy_cause_type", policyCauseType(policyErr),
 		"occupied_before", decision.OccupiedBefore, "request_limit", requestLimit,
 		"account_id", scope.AccountID, "route_instance_id", scope.RouteInstanceID,

@@ -9,7 +9,8 @@ import (
 )
 
 // policyParkAlerts keeps exactly one ceiling_reached alert per active policy
-// park in the alerts store. The park host calls sync after each complete read
+// park in the alerts store (each park waits for its own ruling); the toast
+// reports each ceiling stop once. The park host calls sync after each complete read
 // of the active parks: a park seen for the first time is recorded, and a
 // recorded park that is no longer active (granted, cancelled, settled) is
 // retired. Both sides are in-process and end with the process.
@@ -44,10 +45,18 @@ func (a *policyParkAlerts) sync(active []seam.PolicyParkView) {
 		if a.alerted[park.ParkID] {
 			continue
 		}
-		a.store.Record(policyParkAlertEvent(park))
+		// The rule the request reached names the toast's lane and period and
+		// makes every park under that rule one ceiling stop (one toast).
+		stop, reached := alerts.CeilingStopOf(park)
+		if reached {
+			a.store.RecordCeilingStop(policyParkAlertEvent(park), stop)
+		} else {
+			a.store.Record(policyParkAlertEvent(park))
+		}
 		a.alerted[park.ParkID] = true
 		a.log.Info("policypark.alert_recorded", "module", "alerts", "park_id", park.ParkID,
-			"operation_id", park.OperationID, "conversation_id", park.ConversationID, "reason", park.Reason, "state", park.State)
+			"operation_id", park.OperationID, "conversation_id", park.ConversationID, "reason", park.Reason, "state", park.State,
+			"rule_found", reached, "measure", stop.Measure, "policy_id", stop.PolicyID)
 	}
 	for id := range a.alerted {
 		if seen[id] {

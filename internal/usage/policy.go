@@ -89,7 +89,9 @@ func policyCauseType(err error) string {
 	}
 	return name
 }
-func (s *Store) policyDecisionWithAuthorization(ctx context.Context, a seam.UsageAttribution, auth *seam.PolicyAdmissionAuthorization) (seam.RequestPolicyDecision, bool, string, error) {
+// continuing: the operation is already running (operationAdmitted), so a
+// reached limit admits this request instead of holding it.
+func (s *Store) policyDecisionWithAuthorization(ctx context.Context, a seam.UsageAttribution, auth *seam.PolicyAdmissionAuthorization, continuing bool) (seam.RequestPolicyDecision, bool, string, error) {
 	now := a.AdmittedAt.UTC()
 	d := seam.RequestPolicyDecision{DecisionID: seam.NewOpaqueID(), AttemptID: a.AttemptID, ConfigRevision: a.ConfigRevision, Outcome: policyUnguarded, CreatedAt: now}
 	if !s.requirePolicy {
@@ -140,6 +142,10 @@ func (s *Store) policyDecisionWithAuthorization(ctx context.Context, a seam.Usag
 		if validSendOnce(auth, authorizationReason) {
 			d.Outcome = policyAllowed
 			return d, false, "operator_send_once", nil
+		}
+		if continuing && authorizationReason == "" {
+			d.Outcome = policyAllowed
+			return d, false, reasonInFlight, nil
 		}
 		d.Outcome = policyHeld
 		return d, true, "request_limit_reached", typedPolicy(seam.CodeRequestLimit, "The request limit is reached for this connection and period.", "request_limit_reached")

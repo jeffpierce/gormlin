@@ -20,9 +20,12 @@ type Store struct {
 	homes *homes.Homes
 	log   *slog.Logger
 
-	mu         sync.Mutex
-	revision   uint64
-	recorded   map[string]seam.AlertEvent
+	mu       sync.Mutex
+	revision uint64
+	recorded map[string]seam.AlertEvent
+	// ceilings holds the rule each recorded ceiling event reached, by event id,
+	// for the toast's words and its one-toast-per-ceiling rule.
+	ceilings   map[string]CeilingStop
 	deliveries map[string]*deliveryState
 	discord    map[string]*discordPin
 	attempts   map[string]*discordAttempt
@@ -38,7 +41,7 @@ func NewStore(l *homes.Homes, log *slog.Logger) *Store {
 		log = slog.Default()
 	}
 	return &Store{homes: l, log: log, revision: 1,
-		recorded: map[string]seam.AlertEvent{}, deliveries: map[string]*deliveryState{},
+		recorded: map[string]seam.AlertEvent{}, ceilings: map[string]CeilingStop{}, deliveries: map[string]*deliveryState{},
 		discord: map[string]*discordPin{}, attempts: map[string]*discordAttempt{}}
 }
 
@@ -49,8 +52,10 @@ func defaultEnabled(kind seam.AlertEventKind, channel seam.AlertChannel) bool {
 	if channel == seam.AlertBadge {
 		return true
 	}
+	// Only a hold and a ceiling stop interrupt by default; a toast for any other
+	// kind is one the operator switches on.
 	if channel == seam.AlertOSToast {
-		return kind == seam.AlertTaskHolding || kind == seam.AlertCeilingReached || kind == seam.AlertSessionBudget || kind == seam.AlertAgentNotify || kind == seam.AlertGoalBlocked
+		return kind == seam.AlertTaskHolding || kind == seam.AlertCeilingReached
 	}
 	return kind == seam.AlertTaskHolding || kind == seam.AlertCeilingReached || kind == seam.AlertTaskFailed || kind == seam.AlertDAGComplete
 }
@@ -71,6 +76,7 @@ func (s *Store) Revision(ctx context.Context) (uint64, error) {
 
 func (s *Store) Apply(ctx context.Context, cmd seam.AlertPreferenceCommand) (seam.AlertApplyReceipt, error) {
 	if err := preferenceError(cmd.EventKind, cmd.Channel); err != nil {
+		s.log.Info("alerts preference refused", "module", "alerts", "submitted_revision", cmd.ExpectedRevision, "event_kind", cmd.EventKind, "channel", cmd.Channel, "decision", "not_saved", "cause", err.Error())
 		return seam.AlertApplyReceipt{}, err
 	}
 	if s == nil || s.homes == nil {

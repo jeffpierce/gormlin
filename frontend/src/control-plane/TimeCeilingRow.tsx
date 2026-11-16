@@ -4,8 +4,11 @@ import { stateFor } from '../state-vocab';
 import { ceilingLaneText, ceilingWindowText } from './MoneyCeilingRow';
 import { LANE_FILL, durationText, withPeriod } from './ceilingPeriod';
 
-/** A time lane's action on reaching its limit: the lane is local, so it warns and does not stop. */
+/** What reaching the limit does, as the host decided it for this lane (the summary's warn_only): a local lane warns; every other lane stops new work. */
 const WARN_ONLY = 'Warn only. Nothing is being billed, so a hard stop costs you more than it saves.';
+const WARNED = 'Reached. Work goes on, since nothing is billed.';
+const STOP_AND_PARK = 'Stop dispatching new tasks, park the DAG as a hold.';
+const STOPPED = 'Reached; new work is stopped and held on the Board.';
 
 const percent = (ceiling: AlertCeiling): number | undefined => {
   const rule = ceiling.time_rule, summary = ceiling.time_summary;
@@ -18,9 +21,11 @@ export function TimeCeilingRow({ ceiling }: { readonly ceiling: AlertCeiling }) 
   const rule = ceiling.time_rule, summary = ceiling.time_summary, value = percent(ceiling), target = ceiling.target;
   const used = summary ? `${summary.complete ? '' : 'at least '}${durationText(summary.elapsed_milliseconds)}` : 'no elapsed-time summary';
   const reached = value !== undefined && value >= 100;
-  const state = value === undefined || (summary !== undefined && !summary.complete && !reached) ? 'no-data' : reached ? 'failed' : value! >= 80 ? 'holding' : 'healthy';
+  const warnOnly = summary?.warn_only === true;
+  // A warn-only lane that reached its limit is a warning (amber), not a stop (red).
+  const state = value === undefined || (summary !== undefined && !summary.complete && !reached) ? 'no-data' : reached ? (warnOnly ? 'holding' : 'failed') : value! >= 80 ? 'holding' : 'healthy';
   const limit = rule ? rule.enabled ? withPeriod(durationText(rule.limit_milliseconds), rule.window_start, rule.window_end) : 'disabled' : 'no rule';
-  const reason = ceiling.time_reason || WARN_ONLY;
+  const reason = ceiling.time_reason || (warnOnly ? (reached ? WARNED : WARN_ONLY) : (reached ? STOPPED : STOP_AND_PARK));
   return <div className="alertsCeilings__ceilingRow" role="row">
     <span className="alertsCeilings__lane" role="rowheader"><StatusIndicator className="alertsCeilings__laneMark" state={stateFor(state)} showWord={false} /><span><strong>{target.label || target.model}</strong><small>{ceilingLaneText(target, 'Elapsed time')}</small></span></span>
     <span className="alertsCeilings__unit" role="cell">elapsed time / window</span>

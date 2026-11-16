@@ -1286,6 +1286,7 @@ export interface TimePolicySummary {
   readonly scope: RequestLimitScope;
   readonly window_start: string;
   readonly window_end: string;
+  readonly warn_only: boolean;
   readonly as_of: string;
   readonly revision: number;
   readonly elapsed_milliseconds: number;

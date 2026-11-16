@@ -41,7 +41,7 @@ func (s *Store) PrimeChannelDelivery(ctx context.Context, channel seam.AlertChan
 	primed := 0
 	for _, event := range events {
 		key := deliveryKey(event.ID, channel)
-		if _, ok := s.deliveries[key]; ok || (channel == seam.AlertOSToast && !toastSends(event.EventKind)) {
+		if _, ok := s.deliveries[key]; ok {
 			continue
 		}
 		// No line for this event on this channel: it existed before this

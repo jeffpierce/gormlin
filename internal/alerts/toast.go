@@ -24,13 +24,18 @@ type ToastDelivery struct {
 	// a change is logged once, not every tick.
 	sinkUp  bool
 	sinkSet bool
+	// laneName names a ceiling's lane in its toast (SetLaneNames).
+	laneName func(context.Context, seam.RequestLimitScope) string
+	// ceilingToasts maps a ceiling stop's key to the event whose toast reported
+	// it (loop goroutine only).
+	ceilingToasts map[string]string
 }
 
 func NewToastDelivery(store *Store, sender ToastSender, log *slog.Logger) *ToastDelivery {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &ToastDelivery{store: store, sender: sender, log: log, stop: make(chan struct{}), done: make(chan struct{})}
+	return &ToastDelivery{store: store, sender: sender, log: log, stop: make(chan struct{}), done: make(chan struct{}), ceilingToasts: map[string]string{}}
 }
 func (d *ToastDelivery) Start(ctx context.Context) error {
 	if d == nil {
@@ -116,21 +121,14 @@ func (d *ToastDelivery) deliver(ctx context.Context) {
 		return
 	}
 	for _, event := range events {
-		if !toastSends(event.EventKind) {
-			continue
-		}
+		// Every kind is delivered by its switch: a kind whose switch is off is
+		// recorded as skipped below, never silently passed over.
 		state, found, stateErr := d.store.DeliveryState(ctx, event.ID, seam.AlertOSToast)
 		if stateErr != nil {
 			d.log.Warn("alerts toast state failed", "effect", "this toast was skipped this pass", "event_id", event.ID, "error", stateErr.Error())
 			continue
 		}
-		if found && state == "delivered" {
-			continue
-		}
-		if found && state == "skipped_startup" {
-			continue
-		}
-		if found && state == "skipped_disabled" {
+		if found && toastSettled(state) {
 			continue
 		}
 		enabled, prefErr := d.store.PreferenceEnabled(ctx, event.EventKind, seam.AlertOSToast)
@@ -151,7 +149,15 @@ func (d *ToastDelivery) deliver(ctx context.Context) {
 				"operation_id", event.OperationID, "error_type", "native_sink_unavailable", "reason", reason)
 			continue
 		}
-		title, body := toastText(event)
+		stop, isStop := d.store.ceilingStop(event.ID)
+		if first, reported := d.ceilingToasts[stop.key()]; isStop && reported {
+			_ = d.store.RecordDelivery(ctx, event, seam.AlertOSToast, toastSameCeiling, "")
+			d.log.Info("alerts ceiling toast not repeated", "module", "alerts", "receipt", true, "event_id", event.ID,
+				"policy_park", event.PolicyParkID, "measure", stop.Measure, "policy_id", stop.PolicyID,
+				"reported_by_event", first, "cause", "an earlier toast reported this ceiling stop; the in-app alert still shows")
+			continue
+		}
+		title, body := d.toastText(ctx, event)
 		notice := ToastNotice{Title: title, Body: body, Event: event}
 		if d.store.homes != nil && d.store.homes.Files != nil {
 			notice.ProfileRoot = d.store.homes.Files.Root()
@@ -174,27 +180,13 @@ func (d *ToastDelivery) deliver(ctx context.Context) {
 			"hold_generation", event.HoldGeneration, "toast_tag", notice.Tag(),
 			"toast_group", ToastGroup, "activation_identity_bytes", len(notice.LaunchArgument()),
 			"activation_receiver", toastActivationReceiver(d.sender))
+		if isStop {
+			d.ceilingToasts[stop.key()] = event.ID
+		}
 		if recordErr := d.store.RecordDelivery(ctx, event, seam.AlertOSToast, "delivered", ""); recordErr != nil {
 			d.log.Warn("alerts toast receipt failed", "event_id", event.ID, "error", recordErr.Error())
 		}
 	}
 }
-func toastText(event seam.AlertEvent) (string, string) {
-	if event.EventKind == seam.AlertTaskHolding || event.EventKind == seam.AlertGoalBlocked {
-		return noticeText(event)
-	}
-	if event.EventKind == seam.AlertAgentNotify {
-		return event.Title, event.Reason
-	}
-	if event.EventKind == seam.AlertSessionBudget {
-		return "Session token budget warning", event.Reason
-	}
-	return "Provider ceiling reached", "A provider lane reached its configured request ceiling. New dispatch is held."
-}
 
 var _ = (*ToastDelivery)(nil)
-
-// toastSends names the event kinds the OS toast channel notifies.
-func toastSends(kind seam.AlertEventKind) bool {
-	return kind == seam.AlertTaskHolding || kind == seam.AlertCeilingReached || kind == seam.AlertSessionBudget || kind == seam.AlertAgentNotify || kind == seam.AlertGoalBlocked
-}
