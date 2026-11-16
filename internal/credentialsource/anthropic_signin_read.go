@@ -106,7 +106,7 @@ func observeAnthropicSignIn(ctx context.Context, path string, now time.Time, ske
 		}
 		if document.OAuth == nil || document.OAuth.AccessToken == "" {
 			clear(data)
-			return "", AnthropicSignInNoRecord, ""
+			return retainedClaudeSession(ctx, store, now, skew, requestAnthropicRefresh)
 		}
 		token, cause, detail := resolveClaudeSession(ctx, path, store, data, now, skew)
 		clear(data)

@@ -265,6 +265,7 @@ Gormlin reads the Claude sign-in that Claude Code keeps (a file, or on macOS the
 | `claude sign-in refreshed` (INFO) | A refresh worked. Nothing to do. |
 | `claude sign-in refreshed by Claude Code` (INFO) | Claude Code refreshed it first; Gormlin used that one. |
 | `claude sign-in refresh failed` (WARN) | `effect`: requests through this Claude account fail until the sign-in is refreshed. `cause` names why, for example `refresh_token_unavailable`. Sign in again with Claude Code, then try again. |
+| `Claude Code's saved sign-in is blank; using the session Gormlin kept` (WARN) | Claude Code cleared its saved sign-in (it does this when its own refresh is refused, which can follow Gormlin refreshing the shared session). Requests continue on the session Gormlin kept for as long as it can be refreshed. Sign in to Claude Code again when convenient; Gormlin selects the new sign-in on its next use. If nothing was kept, the request fails with "The Claude sign-in has no usable subscription sign-in record." |
 | `claude sign-in file write retry` / `claude sign-in keychain write retry` (WARN) | The refreshed token could not be saved; it is held in memory only and will be lost on restart until it is written back. Gormlin keeps retrying. Check the file's permissions, or the keychain. |
 | `credential read retried` (WARN) | A read of the credential file or keychain needed retries, so the request was delayed |
 | `message: credential resolution failed` (WARN) | The turn failed before anything was sent; nothing reached the provider. The `err` field says why. |

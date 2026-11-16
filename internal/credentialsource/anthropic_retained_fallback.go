@@ -1,0 +1,82 @@
+package credentialsource
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/credentialauthority"
+)
+
+// latestSessionOwner is a session owner that can return the session it kept
+// most recently for a sign-in, whatever external record it was derived from.
+type latestSessionOwner interface {
+	LoadLatest(credentialauthority.OAuthCoordinate) ([]byte, [32]byte, error)
+}
+
+// retainedClaudeSession answers a request when the external sign-in holds no
+// usable record. The external store is shared with another application, and
+// that application blanks its record when its own refresh is refused, which
+// happens after this host refreshed the shared session for itself. The
+// session this host kept is then still good, so the request uses it, and
+// refreshes it when it is near expiry, instead of failing every request until
+// a person signs in again. With nothing kept the answer is no record, as
+// before. A new external sign-in is selected on the next observation.
+func retainedClaudeSession(ctx context.Context, store signInStore, now time.Time, skew time.Duration, refresh claudeRefresher) (string, AnthropicSignInCause, string) {
+	unlock := lockSignInLocator(store.Locator())
+	defer unlock()
+	if ctx.Err() != nil {
+		return "", AnthropicSignInCancelled, ""
+	}
+	target := oauthTarget(ctx, store)
+	owner, ok := target.store.(latestSessionOwner)
+	if !ok {
+		return "", AnthropicSignInNoRecord, ""
+	}
+	retained, baseline, err := owner.LoadLatest(target.coordinate)
+	defer clear(retained)
+	var kept anthropicSignInDocument
+	if err != nil || len(retained) == 0 || json.Unmarshal(retained, &kept) != nil || kept.OAuth == nil || kept.OAuth.AccessToken == "" {
+		return "", AnthropicSignInNoRecord, ""
+	}
+	logger, sourceID := credentialReadLogTarget(ctx)
+	warnTransition(logger, "signin-sync:"+sourceID, "external_record_blank", "Claude Code's saved sign-in is blank; using the session Gormlin kept",
+		"module", "credential", "source_id", sourceID, "account_id", target.coordinate.AccountID,
+		"effect", "requests continue on the kept session while it can be refreshed; a new Claude Code sign-in is selected on the next use")
+	if time.UnixMilli(kept.OAuth.ExpiresAt).After(now.Add(skew)) {
+		return kept.OAuth.AccessToken, "", ""
+	}
+	if kept.OAuth.RefreshToken == "" {
+		if token := validClaudeToken(retained, now); token != "" {
+			return token, "", ""
+		}
+		return "", AnthropicSignInRefreshFailed, "refresh_token_unavailable"
+	}
+	updated, token, _, refreshErr := refresh(ctx, retained, kept.OAuth)
+	if refreshErr != nil {
+		if ctx.Err() != nil {
+			return "", AnthropicSignInCancelled, ""
+		}
+		if token := validClaudeToken(retained, now); token != "" {
+			return token, "", ""
+		}
+		diagnostic := "refresh_failed"
+		var oauthErr *oauthRefreshError
+		if errors.As(refreshErr, &oauthErr) {
+			diagnostic = oauthErr.diagnostic()
+		}
+		warnTransition(logger, "signin-refresh:"+sourceID, diagnostic, "Claude session refresh failed",
+			"module", "credential", "source_id", sourceID, "cause", diagnostic, "effect", "the kept session can no longer be refreshed; sign in to Claude Code again")
+		return "", AnthropicSignInRefreshFailed, diagnostic
+	}
+	defer clear(updated)
+	// Kept under the same baseline before cancellation is considered, as a
+	// refresh from a present external record is.
+	_ = target.store.Retain(target.coordinate, baseline, updated)
+	logger.Info("Claude refreshed session retained by Gormlin", "module", "credential", "source_id", sourceID, "account_id", target.coordinate.AccountID, "external_store_written", false)
+	if ctx.Err() != nil {
+		return "", AnthropicSignInCancelled, ""
+	}
+	return token, "", ""
+}
