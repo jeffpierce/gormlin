@@ -4,30 +4,22 @@
 // ordered Blocks + IsError) rather than the earlier implementation's interface{} union of
 // string / tools.ToolResult / tools.ImageResult / raw value, because Gormlin's
 // registry always returns a ToolResult; its per-shape switch
-// therefore collapses into the Blocks walk plus one Content fallback. The
-// seven block kinds, the document-to-embedded-resource rule with its
-// deterministic gormlin:// URI, the no-HTML-escaping rule and the clamp note
-// are all preserved. The wire types came from the earlier implementation's parent internal/mcp
-// package, which Gormlin does not have, so they are declared here.
-// divergences: results carry no trust marking (the project lead's ruling: Gormlin's own
-// tool results are platform content from a single-operator agent platform, not
-// distrusted). Gormlin's tools.ToolResult has no
-// StructuredContent field, so the earlier implementation's separate structuredContent envelope
-// member is not carried — named here rather than silently absent, and it
-// returns the moment Gormlin's ToolResult grows one. Gormlin's Block has no Name/Title/
-// Description members, so a resource link's name comes from Filename.
+// therefore collapses into the Blocks walk plus one Content fallback.
+// divergences: the face now answers through the MCP SDK (result_sdk.go), so
+// these hand-written wire types serve only the tests: they are the parity
+// oracle the SDK mapping is checked against, and the shape the tests decode a
+// raw tools/call result into.
 package toolface
 
 import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"net/url"
 
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-// ContentBlock is MCP's content union as it goes out on this face.
+// ContentBlock is MCP's content union as the tests read it off the wire.
 type ContentBlock struct {
 	Type        string            `json:"type"`
 	Text        *string           `json:"text,omitempty"`
@@ -62,19 +54,15 @@ func textBlock(text string) ContentBlock {
 	return ContentBlock{Type: "text", Text: &text}
 }
 
-// toolResultCallResult maps Gormlin's internal result envelope onto MCP's exact wire
-// union, preserving order. MCP calls an embedded resource `type:"resource"`; a
-// local document has no MCP content variant, so it becomes an embedded
-// resource with a deterministic gormlin:// URI rather than a nonstandard
-// document block or a local-path leak.
+// toolResultCallResult is the hand-written mapping of Gormlin's result
+// envelope onto MCP's wire union, preserving order: the oracle the SDK
+// mapping's parity test compares against.
 func (s *Server) toolResultCallResult(toolName string, result tools.ToolResult) ToolsCallResult {
 	blocks := result.Blocks
 	if len(blocks) == 0 {
 		if result.Content == "" {
 			return ToolsCallResult{Content: []ContentBlock{}, IsError: result.IsError}
 		}
-		// The registry normally fills Blocks itself; a handler that returned
-		// only the text rendering still reaches the caller.
 		blocks = []tools.Block{{Type: tools.BlockTypeText, Text: result.Content}}
 	}
 	content := make([]ContentBlock, 0, len(blocks))
@@ -89,8 +77,6 @@ func (s *Server) contentBlockToMCP(toolName string, index int, block tools.Block
 	case tools.BlockTypeText:
 		return textBlock(s.clampText(toolName, block.Text))
 	case tools.BlockTypeJSON:
-		// Gormlin's json block is a text rendering of a marshalled value; it goes out
-		// as a text block, already unescaped by tools.MarshalResult.
 		if block.Text != "" {
 			return textBlock(s.clampText(toolName, block.Text))
 		}
@@ -127,8 +113,6 @@ func (s *Server) contentBlockToMCP(toolName string, index int, block tools.Block
 			Size:     optionalInt64(block.Size),
 		}
 	default:
-		// The contract admits seven kinds. Keep a forward-compatible value
-		// visible rather than emitting malformed MCP JSON.
 		return textBlock(fmt.Sprintf("[unrecognized tool-result block type %q]", block.Type))
 	}
 }
@@ -140,36 +124,22 @@ func embeddedResourceBlock(toolName string, index int, kind string, block tools.
 	}
 	resource := &ResourceContents{URI: uri, MimeType: optionalString(block.MediaType)}
 	if block.Type == "document" {
-		// MCP has no document union member. This private metadata records the
-		// source semantic kind so a paired reader maps the standard embedded
-		// resource back to document without relying on MIME guesses.
 		resource.Meta = json.RawMessage(`{"gormlin.blockType":"document"}`)
 	}
 	if len(block.Data) > 0 {
 		encoded := base64.StdEncoding.EncodeToString(block.Data)
 		resource.Blob = &encoded
 	} else {
-		// A text resource requires its text member even when empty, so this
-		// deliberately does not use optionalString.
+		// The hand-written wire kept a text resource's text member even when
+		// empty; the SDK omits it (result_sdk.go names that difference).
 		text := block.Text
 		resource.Text = &text
 	}
 	return ContentBlock{Type: "resource", Resource: resource}
 }
 
-func resultResourceURI(toolName string, index int, kind string) string {
-	return fmt.Sprintf("gormlin://tool-result/%s/%s/%d", kind, url.PathEscape(toolName), index)
-}
-
 func optionalString(value string) *string {
 	if value == "" {
-		return nil
-	}
-	return &value
-}
-
-func optionalInt64(value int64) *int64 {
-	if value == 0 {
 		return nil
 	}
 	return &value

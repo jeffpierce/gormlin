@@ -129,13 +129,13 @@ func (s *Server) Origin() tools.Origin {
 }
 
 // definition returns the served definition for name, or served=false when this
-// face's registry does not carry it.
-func (s *Server) definition(name string) (tools.ToolDefinition, bool) {
-	if s.opts.Registry == nil {
+// set's registry does not carry it.
+func (f *servedFamilies) definition(name string) (tools.ToolDefinition, bool) {
+	if f.registry == nil {
 		return tools.ToolDefinition{}, false
 	}
 	// Retained legacy calls stay dispatchable, but are not advertised.
-	for _, def := range s.opts.Registry.Definitions() {
+	for _, def := range f.registry.Definitions() {
 		if def.Name == name {
 			return def, true
 		}
@@ -148,17 +148,17 @@ func (s *Server) definition(name string) (tools.ToolDefinition, bool) {
 // so a panic anywhere under Run becomes an execution error on this one call
 // instead of tearing down the serving goroutine and the client's connection
 // with it.
-func (s *Server) executeSafely(ctx context.Context, log *slog.Logger, name string, arguments json.RawMessage, operationID string) (result tools.ToolResult, err error) {
+func (s *Server) executeSafely(ctx context.Context, log *slog.Logger, registry *tools.Registry, name string, arguments json.RawMessage, operationID string) (result tools.ToolResult, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			log.Error("tool panicked under the face", "effect", "call_failed", "tool", name, "panic", fmt.Sprint(r))
 			result, err = tools.ToolResult{}, fmt.Errorf("tool %q panicked: %v", name, r)
 		}
 	}()
-	if s.opts.Registry == nil {
+	if registry == nil {
 		return tools.ToolResult{}, fmt.Errorf("tool face %q has no tool registry", s.opts.Label)
 	}
-	result, err = s.opts.Registry.Run(ctx, tools.ToolCall{
+	result, err = registry.Run(ctx, tools.ToolCall{
 		ID:        operationID,
 		Name:      name,
 		Arguments: arguments,

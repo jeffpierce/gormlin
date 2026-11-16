@@ -31,6 +31,10 @@ type RuntimeConfig struct {
 	// RoleTools resolves the admitted tools of Face.Role on every list and
 	// call. Required: a face with no resolver is refused at bind.
 	RoleTools RoleToolsFunc
+	// RoleRevision is the cheap "may the role have changed?" read the face's
+	// role watch makes while a client listens for list changes. Nil makes the
+	// watch read the role itself each interval.
+	RoleRevision RoleRevisionFunc
 	// Permissions is the late-bound toolperm authority; nil leaves face calls
 	// to the tier and the face policy alone (the headless path).
 	Permissions *FacePermissions

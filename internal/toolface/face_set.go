@@ -32,8 +32,10 @@ type SetConfig struct {
 	ReadPermissionTier PermissionTierReader
 	// HookFactory builds a hook handler for a face that enables the hook.
 	HookFactory func() http.Handler
-	// RoleTools resolves each face's role to its admitted tools.
-	RoleTools RoleToolsFunc
+	// RoleTools resolves each face's role to its admitted tools; RoleRevision
+	// is the cheap read each face's role watch makes (RuntimeConfig).
+	RoleTools    RoleToolsFunc
+	RoleRevision RoleRevisionFunc
 	// Permissions is the late-bound toolperm authority for every face; nil
 	// leaves face calls to the tier and policy (the headless path).
 	Permissions *FacePermissions
@@ -165,7 +167,8 @@ func (s *FaceSet) reconcileLocked(faces []seam.FaceConfig, revision uint64, sour
 		}
 		runtime, err := Start(RuntimeConfig{
 			Face: face, ConfigRevision: revision, Source: source, Deps: s.cfg.Deps,
-			ReadPermissionTier: s.cfg.ReadPermissionTier, RoleTools: s.cfg.RoleTools, Permissions: s.cfg.Permissions,
+			ReadPermissionTier: s.cfg.ReadPermissionTier, RoleTools: s.cfg.RoleTools, RoleRevision: s.cfg.RoleRevision,
+			Permissions: s.cfg.Permissions,
 			HookFactory: s.cfg.HookFactory, Name: s.cfg.Name, Version: s.cfg.Version,
 			Instructions: s.cfg.Instructions, SpillDir: s.cfg.SpillDir, Log: s.log,
 		})

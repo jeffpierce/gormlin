@@ -7,8 +7,13 @@
 //   - ACCESS ONLY: the face swaps its validated access snapshot atomically
 //     (Server.SetAccess). The listener is not touched; the next call decides with
 //     the new table.
-//   - LISTEN, FAMILIES, HOOK, LABEL or ENABLED: the existing rebind path stops the
-//     listener, binds the new one, and restores the old one if that fails.
+//   - FAMILIES ONLY: the face swaps its registry in place and reconciles its
+//     advertised tools (runtime_families.go). The listener is not touched and
+//     connected clients stay connected; a listening client is told the list
+//     changed.
+//   - LISTEN, HOOK, LABEL, ROLE, REMOTE or ENABLED (with or without families):
+//     the rebind path stops the listener, binds the new one, and restores the
+//     old one if that fails.
 //
 // The rule that holds in every outcome: the ACTIVE access is the latest
 // validated edit. Access is applied to the running server FIRST, before the
@@ -35,7 +40,8 @@ func structureKey(face seam.FaceConfig) string {
 
 // Apply reconciles the running face with one desired configuration. It is the
 // entry for a configuration delivery: an unchanged delivery touches nothing, an
-// access-only edit swaps the table, and anything else rebinds.
+// access-only edit swaps the table, a families-only edit swaps the registry,
+// and anything else rebinds.
 //
 // A nil return means the face now matches the desired configuration (or nothing
 // needed to change). A non-nil return is the exact refusal; the face keeps
@@ -99,6 +105,10 @@ func (r *Runtime) applyLocked(face seam.FaceConfig, revision uint64, source stri
 		return nil
 	case !face.Enabled && !r.state.Serving && same:
 		return nil
+	case face.Enabled && r.state.Serving && r.server != nil && familiesOnlyEdit(reference, face):
+		// Only the families changed: swapped in place, no rebind
+		// (runtime_families.go).
+		return r.swapFamiliesLocked(face, revision, source)
 	case r.failedKey == failureKey(face, revision):
 		// This exact edit already failed at this revision. Retrying on every
 		// delivery of an unchanged snapshot would stop and re-bind a working

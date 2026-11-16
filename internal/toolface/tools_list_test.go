@@ -224,7 +224,7 @@ func TestAdvertised_UnservableSchemasAreDroppedLoudly(t *testing.T) {
 	}
 	// Baseline: narrowing the set with the defective schema still in it fails
 	// for every tool, which is what dropping it first prevents.
-	admitted, err := s.admitted(context.Background())
+	admitted, err := s.admitted(context.Background(), s.familiesNow().registry)
 	if err != nil || admitted == nil {
 		t.Fatalf("role did not resolve: %v", err)
 	}

@@ -5,8 +5,10 @@
 // tools/list and tools/call; a tools/call for a name the face does not
 // advertise still reaches the call path (a retained legacy family name
 // dispatches, anything else is refused there naming the face); a legacy
-// initialize answer says listChanged false; and every request leaves a debug
-// record of its protocol and client, with one receipt per distinct client.
+// initialize answer says listChanged false; a listen stream that asked for tool
+// list changes is counted while open, which is what runs the role watch; and
+// every request leaves a debug record of its protocol and client, with one
+// receipt per distinct client.
 // Sending: a tools/list_changed notification leaves the face only on a
 // subscriptions/listen stream, never toward a client told listChanged false.
 package toolface
@@ -22,10 +24,11 @@ import (
 )
 
 const (
-	methodToolsList          = "tools/list"
-	methodToolsCall          = "tools/call"
-	methodInitialize         = "initialize"
-	notificationToolsChanged = "notifications/tools/list_changed"
+	methodToolsList           = "tools/list"
+	methodToolsCall           = "tools/call"
+	methodInitialize          = "initialize"
+	methodSubscriptionsListen = "subscriptions/listen"
+	notificationToolsChanged  = "notifications/tools/list_changed"
 )
 
 func (s *Server) receivingMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
@@ -34,15 +37,25 @@ func (s *Server) receivingMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
 		var err error
 		switch method {
 		case methodToolsList:
-			if err = s.reconcileTools(ctx, method); err == nil {
+			if err = s.reconcileTools(ctx, method); err != nil {
+				s.logRoleUnavailable(method, err)
+			} else {
 				result, err = next(ctx, method, req)
 			}
 		case methodToolsCall:
 			// A role that cannot be read is refused inside the call path, as a
-			// result naming the face, so a failed read here only leaves the
-			// served set as it was.
+			// result naming the face and one record of the cause, so a failed
+			// read here only leaves the served set as it was.
 			_ = s.reconcileTools(ctx, method)
 			result, err = s.routeToolsCall(ctx, method, req, next)
+		case methodSubscriptionsListen:
+			// The SDK holds the stream open inside next; while it is open the
+			// role watch runs (face_mcp_watch.go).
+			release := s.watch.listening(req)
+			result, err = func() (mcp.Result, error) {
+				defer release()
+				return next(ctx, method, req)
+			}()
 		default:
 			result, err = next(ctx, method, req)
 		}
@@ -106,6 +119,25 @@ type requestIdentity interface {
 	GetExtra() *mcp.RequestExtra
 }
 
+// protocolNotStated is recorded for a request that names no protocol version.
+// An older client states its version only in initialize, a separate POST this
+// stateless face does not tie to the ones after it; a request without the
+// Mcp-Protocol-Version header is served by the SDK under 2025-03-26 rules, as
+// the MCP specification directs. That is the server's assumption, not the
+// client's version, so it is never recorded as one.
+const protocolNotStated = "not stated"
+
+// statedProtocol is the protocol version a request itself states: the
+// negotiated version for a current revision (its _meta, which the SDK requires
+// to equal the header), the header's version for an older one, or
+// protocolNotStated when the request carries no header.
+func statedProtocol(id requestIdentity) string {
+	if extra := id.GetExtra(); extra != nil && extra.Header != nil && extra.Header.Get("Mcp-Protocol-Version") == "" {
+		return protocolNotStated
+	}
+	return id.ProtocolVersion()
+}
+
 // noteClient leaves a debug record for every request and one receipt per
 // distinct (client, client version, protocol) this face process has served.
 // For initialize the protocol is the negotiated one, not the one requested.
@@ -114,7 +146,7 @@ func (s *Server) noteClient(method string, req mcp.Request, result mcp.Result) {
 	if !ok {
 		return
 	}
-	protocol := id.ProtocolVersion()
+	protocol := statedProtocol(id)
 	if init, ok := result.(*mcp.InitializeResult); ok {
 		protocol = init.ProtocolVersion
 	}

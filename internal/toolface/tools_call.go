@@ -94,8 +94,13 @@ func (s *Server) beginFaceCall(ctx context.Context) (context.Context, func(), *c
 // argument shape, records, permission mode, face policy, face origin, role,
 // execution context (with the Ask-card conversation), access gate and writer
 // stamp, guarded registry dispatch, gate-asked detection, outcome record.
+//
+// The served families are pinned once, here: the name, the policy, the role's
+// admitted set and the dispatch all use the registry the call started with, so
+// a families edit during the call neither splits it nor ends it.
 func (s *Server) dispatchCall(ctx context.Context, name string, args json.RawMessage) callOutcome {
-	definition, served := s.definition(name)
+	pinned := s.familiesNow()
+	definition, served := pinned.definition(name)
 	if !served {
 		// A family this face does not expose is not listed and not callable.
 		// It is reported as an unknown tool, because from this face's caller's
@@ -131,7 +136,7 @@ func (s *Server) dispatchCall(ctx context.Context, name string, args json.RawMes
 	// A missing face policy remains a transport wiring refusal. Configured face
 	// policies are compatibility allow adapters; the Registry tier gate still
 	// runs before the family's per-database PalaceGate.
-	decision := s.opts.Policy.Decide(ctx, origin, family, action, tools.Resource{})
+	decision := pinned.policy.Decide(ctx, origin, family, action, tools.Resource{})
 	if !decision.Allow {
 		log.Info("tools/call refused by policy", "receipt", true,
 			"decision", "denied", "code", decision.Code, "cause", decision.Reason)
@@ -145,8 +150,9 @@ func (s *Server) dispatchCall(ctx context.Context, name string, args json.RawMes
 	ctx = tools.WithOrigin(ctx, origin)
 	// The role is re-read for every call, so an edit to the role applies to the
 	// next call. Registry.Run enforces the admitted set per family and action.
-	admitted, roleErr := s.admitted(ctx)
+	admitted, roleErr := s.admitted(ctx, pinned.registry)
 	if roleErr != nil {
+		s.logRoleUnavailable(methodToolsCall, roleErr)
 		return s.faceRefusal(family, fmt.Sprintf(
 			"%s: tool face %q could not resolve the tools its role %q grants, so %s %s was not run: %v",
 			tools.CodeToolRoleDenied, s.opts.Label, s.opts.Role, family, action, roleErr))
@@ -175,7 +181,7 @@ func (s *Server) dispatchCall(ctx context.Context, name string, args json.RawMes
 	ctx = seam.WithWriter(ctx, stamp)
 
 	start := time.Now()
-	result, execErr := s.executeSafely(ctx, log, family, args, operationID)
+	result, execErr := s.executeSafely(ctx, log, pinned.registry, family, args, operationID)
 	duration := time.Since(start)
 	tierDenied := execErr == nil && result.IsError && strings.HasPrefix(result.Content, tools.CodeToolTierDenied+":")
 	if !tierDenied {

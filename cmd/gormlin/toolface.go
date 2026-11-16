@@ -149,6 +149,7 @@ func startToolFace(c faceComposition, log *slog.Logger) *toolface.FaceSet {
 		Deps:               c.familyDeps(),
 		ReadPermissionTier: c.readPermissionTier,
 		RoleTools:          faceRoleTools(c.palace),
+		RoleRevision:       faceRoleRevision(c.palace),
 		Permissions:        c.permissions,
 		HookFactory:        hookFactory,
 		Name:               "gormlin-palace",

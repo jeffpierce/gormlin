@@ -19,15 +19,27 @@ import (
 // refuses rather than serve a guess.
 type RoleToolsFunc func(ctx context.Context, role string, registry *tools.Registry) (*tools.AdmittedTools, error)
 
-// admitted resolves this face's role for one request.
-func (s *Server) admitted(ctx context.Context) (*tools.AdmittedTools, error) {
+// RoleRevisionFunc answers, cheaply, whether role may have changed: an opaque
+// token, compared for equality only, that changes whenever the store the role
+// is read from changes. It may change for an edit to some other role; the face
+// then reads its own role and finds nothing moved. A role whose tools cannot
+// change by an edit may answer a constant. A face given none reads its role on
+// every watch tick instead (face_mcp_watch.go).
+type RoleRevisionFunc func(ctx context.Context, role string) (string, error)
+
+// admitted resolves this face's role against registry for one request. It
+// logs nothing: each consumer records a failure exactly once, with its cause
+// and what it was doing (logRoleUnavailable).
+func (s *Server) admitted(ctx context.Context, registry *tools.Registry) (*tools.AdmittedTools, error) {
 	if s.opts.RoleTools == nil {
 		return nil, nil
 	}
-	set, err := s.opts.RoleTools(ctx, s.opts.Role, s.opts.Registry)
-	if err != nil {
-		s.log().Error("tool face could not resolve its role's tools", "effect", "role_tools_unavailable", "receipt", true, "role", s.opts.Role,
-			"decision", "refused", "cause", err.Error())
-	}
-	return set, err
+	return s.opts.RoleTools(ctx, s.opts.Role, registry)
+}
+
+// logRoleUnavailable is the one record of a role that could not be resolved
+// for one list, call or watch read.
+func (s *Server) logRoleUnavailable(trigger string, err error) {
+	s.log().Error("tool face could not resolve its role's tools", "effect", "role_tools_unavailable", "receipt", true,
+		"role", s.opts.Role, "trigger", trigger, "decision", "refused", "cause", err.Error())
 }

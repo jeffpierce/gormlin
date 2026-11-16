@@ -5,7 +5,9 @@
 // their descriptions whole and their schemas verbatim (advertised,
 // tools_list.go) — and is the one handler every tools/call reaches. The role is
 // re-read on every list and call, so an edit to it reaches the next request;
-// when the set changes, the SDK tells every client holding a
+// while a client listens, the role watch (face_mcp_watch.go) reconciles without
+// waiting for a request, and a families edit reconciles at once
+// (face_families.go). When the set changes, the SDK tells every client holding a
 // subscriptions/listen stream.
 package toolface
 
@@ -23,15 +25,29 @@ import (
 // toolSet is what the SDK server currently serves: each name with the
 // description and schema it was added with, so an edit in place is seen.
 type toolSet struct {
-	mu     sync.Mutex
-	served map[string]string
+	// reconcile serializes whole reconciles, read and apply together, so a
+	// reconcile that read the role or the families earlier can never apply
+	// after one that read them later.
+	reconcile sync.Mutex
+	mu        sync.Mutex
+	served    map[string]string
 }
+
+// What made a reconcile read the role. A request reconciles under its own
+// method name (tools/list, tools/call).
+const (
+	triggerWatch        = "watch"
+	triggerFamiliesEdit = "families_edit"
+)
 
 // reconcileTools makes the SDK server's tool set equal advertised(ctx): new
 // names are added, edited ones replaced, vanished ones removed, and a change is
 // one receipt naming what moved and what triggered the read. A failure is
-// advertised's own error (a *jsonrpc.Error) and leaves the set as it was.
+// advertised's own error (a *jsonrpc.Error), leaves the set as it was, and is
+// recorded by the caller.
 func (s *Server) reconcileTools(ctx context.Context, trigger string) error {
+	s.toolSet.reconcile.Lock()
+	defer s.toolSet.reconcile.Unlock()
 	definitions, err := s.advertised(ctx)
 	if err != nil {
 		return err
@@ -113,7 +129,7 @@ func (s *Server) callTool(ctx context.Context, req *mcp.CallToolRequest) (*mcp.C
 	defer call.release()
 	family, result, protoErr := s.runCall(call.ctx, req.Params.Name, req.Params.Arguments)
 	if call.ctx.Err() != nil {
-		s.logCancelled(call, req.ProtocolVersion(), req.Params.Name)
+		s.logCancelled(call, statedProtocol(req), req.Params.Name)
 	}
 	if protoErr != nil {
 		return nil, protoErr

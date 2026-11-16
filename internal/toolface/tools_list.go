@@ -29,10 +29,14 @@ import (
 // served set (a diagnostics dump, an Admin readback) derives it from the ACTUAL
 // served set rather than a second hand-maintained list that could drift.
 func (s *Server) ServedTools() []tools.ToolDefinition {
-	if s.opts.Registry == nil {
+	return servedDefinitions(s.familiesNow().registry)
+}
+
+func servedDefinitions(registry *tools.Registry) []tools.ToolDefinition {
+	if registry == nil {
 		return nil
 	}
-	return toolspalace.ModelFacingDefinitions(s.opts.Registry.Definitions())
+	return toolspalace.ModelFacingDefinitions(registry.Definitions())
 }
 
 // advertised is the tool list this face offers right now, with no protocol
@@ -51,21 +55,26 @@ func (s *Server) ServedTools() []tools.ToolDefinition {
 // Pagination (cursor/nextCursor) is the MCP SDK's, in pages of 1000; the served
 // set is a handful of Palace families, so a list is always one page.
 //
-// A failure is a *jsonrpc.Error with the internal-error code.
+// The served families are read once, so the role is resolved against the same
+// registry the list is built from even while a families edit swaps it.
+//
+// A failure is a *jsonrpc.Error with the internal-error code; the caller
+// records it (logRoleUnavailable), so one request leaves one record.
 func (s *Server) advertised(ctx context.Context) ([]tools.ToolDefinition, error) {
-	admitted, err := s.admitted(ctx)
+	served := s.familiesNow()
+	admitted, err := s.admitted(ctx, served.registry)
 	if err != nil {
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError,
 			Message: "tool face could not resolve the tools its role grants: " + err.Error()}
 	}
 	// Unservable schemas leave first, so one defective family neither fails
 	// the role narrowing for every other tool nor reaches the client.
-	narrowed, err := admitted.FilterDefinitions(s.servableDefinitions(s.ServedTools()))
+	narrowed, err := admitted.FilterDefinitions(s.servableDefinitions(servedDefinitions(served.registry)))
 	if err != nil {
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError,
 			Message: "tool face could not narrow its tools to its role: " + err.Error()}
 	}
-	s.log().Debug("tool face advertised set read", "tools", len(narrowed), "families", s.opts.Families)
+	s.log().Debug("tool face advertised set read", "tools", len(narrowed), "families", served.families)
 	return narrowed, nil
 }
 

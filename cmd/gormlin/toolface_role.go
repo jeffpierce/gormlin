@@ -40,3 +40,22 @@ func faceRoleTools(store *palace.Store) toolface.RoleToolsFunc {
 		return tools.ResolveServedAdmitted(role, *def.Tools, registry.Definitions())
 	}
 }
+
+// faceRoleRevision is the cheap read a face's role watch makes while a client
+// listens for tool list changes: the agents database's revision token, which
+// moves on any write to that database. The face reads its role only when it
+// moves. Prime's set is every tool whatever its role entry says, so a face
+// serving Prime has nothing to watch and reads nothing. With no Palace store
+// there is no token, and the face falls back to reading the role, which
+// refuses with the same cause.
+func faceRoleRevision(store *palace.Store) toolface.RoleRevisionFunc {
+	if store == nil {
+		return nil
+	}
+	return func(ctx context.Context, role string) (string, error) {
+		if seam.OpaqueID(role) == seam.StandingAgentID {
+			return "prime admits every tool", nil
+		}
+		return store.AgentsRevision(ctx)
+	}
+}

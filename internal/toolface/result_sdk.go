@@ -1,17 +1,25 @@
+// Gormlin-native mapping onto the MCP SDK's content types. The rules it keeps
+// came from the earlier implementation's result mapping: the seven block kinds,
+// the document-to-embedded-resource rule with its deterministic gormlin:// URI,
+// and the clamp note. Results carry no trust marking (the project lead's
+// ruling: Gormlin's own tool results are platform content). Gormlin's
+// tools.ToolResult has no StructuredContent field, so none is sent; and its
+// Block has no Name/Title/Description members, so a resource link's name comes
+// from Filename.
 package toolface
 
 import (
 	"fmt"
+	"net/url"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-// sdkCallResult maps a Gormlin tool result onto the SDK's call result with the
-// same observable content as toolResultCallResult: the same block order, the
-// same text clamp and spill (through clampText), the same deterministic
-// gormlin:// URIs, and the same private document marker.
+// sdkCallResult maps a Gormlin tool result onto the SDK's call result,
+// preserving block order, with the text clamp and spill (through clampText),
+// deterministic gormlin:// URIs, and a private document marker.
 //
 // Rules the mapping follows:
 //   - Image and audio blocks carry the raw bytes; the SDK base64-encodes them
@@ -93,4 +101,17 @@ func sdkEmbeddedResource(toolName string, index int, kind string, block tools.Bl
 		resource.Text = block.Text
 	}
 	return &mcp.EmbeddedResource{Resource: resource}
+}
+
+// resultResourceURI names a block that has no URI of its own, deterministically
+// by tool, kind and position, so no local path ever reaches the caller.
+func resultResourceURI(toolName string, index int, kind string) string {
+	return fmt.Sprintf("gormlin://tool-result/%s/%s/%d", kind, url.PathEscape(toolName), index)
+}
+
+func optionalInt64(value int64) *int64 {
+	if value == 0 {
+		return nil
+	}
+	return &value
 }

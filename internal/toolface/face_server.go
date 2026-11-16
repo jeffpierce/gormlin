@@ -77,9 +77,11 @@ type Options struct {
 	// closed refusal, never an implicit full tier.
 	ReadPermissionTier PermissionTierReader
 
-	// Registry is the served set: Gormlin's tools-contract registry, already
-	// name-sorted by Definitions(). The face serves it verbatim and
-	// assembles no second set. Nil serves no tools.
+	// Registry is the served set at construction: Gormlin's tools-contract
+	// registry, already name-sorted by Definitions(). The face serves it
+	// verbatim and assembles no second set. Nil serves no tools. A families
+	// edit replaces it, with Policy and Families, through SetFamilies; nothing
+	// reads these three fields after New.
 	Registry *tools.Registry
 
 	// Policy gates every tools/call. Nil is NOT "no gate": New installs a
@@ -87,8 +89,8 @@ type Options struct {
 	// not go wide open because bring-up forgot to wire one.
 	Policy tools.Policy
 
-	// Families is this face's configured, mounted family list, reported by
-	// a denial so the operator knows which stanza to edit. The enforcing
+	// Families is this face's configured, mounted family list, reported in
+	// its records so the operator knows which stanza to edit. The enforcing
 	// copy lives in the Policy; this one is for the message.
 	Families []string
 
@@ -113,6 +115,10 @@ type Options struct {
 	// never builds a face without both.
 	Role      string
 	RoleTools RoleToolsFunc
+	// RoleRevision, when non-nil, is the cheap read the role watch makes on
+	// each tick while a client listens for list changes; the role itself is
+	// read only when the token moves (face_mcp_watch.go).
+	RoleRevision RoleRevisionFunc
 	// Permissions, when non-nil, puts the toolperm authority on every call:
 	// Deny refuses, Ask raises the card in Role's main conversation.
 	Permissions *FacePermissions
@@ -160,6 +166,12 @@ type Server struct {
 	bridge  cancelBridge
 	seen    sightings
 
+	// served is the registry, policy and family names the face serves now
+	// (face_families.go); watch notices a role edit while a client listens
+	// (face_mcp_watch.go).
+	served atomic.Pointer[servedFamilies]
+	watch  roleWatch
+
 	// schemaMarshalDrops counts definitions skipped from tools/list because
 	// their InputSchema is not valid JSON (tools_list.go). A tool vanishing
 	// from the served set produces no error on the wire, so this counter is
@@ -200,6 +212,8 @@ func New(opts Options) *Server {
 		opts.Log = slog.Default()
 	}
 	s := &Server{opts: opts}
+	s.served.Store(&servedFamilies{registry: opts.Registry, policy: opts.Policy, families: append([]string(nil), opts.Families...)})
+	s.watch.init(roleWatchInterval)
 	s.access.Store(&accessSnapshot{access: opts.Access.Clone(), revision: opts.ConfigRevision})
 	s.mcp = s.newMCPServer()
 	s.sdk = s.newSDKHandler()

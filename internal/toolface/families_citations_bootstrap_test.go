@@ -108,7 +108,7 @@ func assertServedPalaceFamilies(t *testing.T, registry *tools.Registry, names []
 			t.Fatalf("registry does not hold %s; registered = %v", name, registered)
 		}
 	}
-	served := (&Server{opts: Options{Registry: registry}}).ServedTools()
+	served := New(Options{Registry: registry, FaceID: "served-tools"}).ServedTools()
 	if len(served) != 1 || served[0].Name != toolspalace.FamilyName {
 		t.Fatalf("tools/list would show %+v, want only %s", served, toolspalace.FamilyName)
 	}

@@ -88,11 +88,16 @@ func (s *Server) StartOn(ln net.Listener) Listening {
 			log.Error("tool face serve loop ended", "effect", "face_stopped_serving", "err", serveErr)
 		}
 	}()
-	log.Info("tool face listening", "receipt", true, "families", s.opts.Families, "hook", s.opts.Hook != nil,
+	// The role watch lives exactly as long as this listener (face_mcp_watch.go).
+	stopWatch := s.startRoleWatch()
+	log.Info("tool face listening", "receipt", true, "families", s.familiesNow().families, "hook", s.opts.Hook != nil,
 		"role", s.opts.Role, "loopback", seam.FaceListenIsLoopback(address), "allow_remote", s.opts.AllowRemote)
 	var once sync.Once
 	return Listening{Address: address, Stop: func() {
 		once.Do(func() {
+			// First, so nothing reconciles while the listener is going away;
+			// stopWatch returns only after the watch goroutine has ended.
+			stopWatch()
 			ctx, cancel := context.WithTimeout(context.Background(), bindShutdownTimeout)
 			defer cancel()
 			// An open subscriptions/listen stream never ends by itself, so the

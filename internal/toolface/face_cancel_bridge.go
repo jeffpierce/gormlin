@@ -110,9 +110,10 @@ func (s *Server) logCancelled(call bridgedCall, protocol, tool string) {
 
 // protocolEra names the two transport behaviours the face serves: current
 // revisions carry their version on every request and need no initialize;
-// legacy ones negotiate through initialize.
+// legacy ones negotiate through initialize. A request that states no version
+// is a legacy one: a current revision must state it.
 func protocolEra(protocol string) string {
-	if protocol >= "2026-07-28" {
+	if protocol != protocolNotStated && protocol >= "2026-07-28" {
 		return "current"
 	}
 	return "legacy"
