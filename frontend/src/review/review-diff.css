@@ -1,0 +1,46 @@
+/*
+ * Unified diff rows. Each file's rows scroll sideways inside their own group so
+ * a long line never widens the pane; the lead cell (edge, line numbers, sign)
+ * stays pinned while the code scrolls under it.
+ */
+.reviewDiff { overflow-x: auto; overflow-y: hidden; }
+.reviewDiff:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: calc(-1 * var(--focus-outline-width)); }
+.reviewDiff__rows { width: max-content; min-width: 100%; }
+.reviewDiff__row { display: flex; align-items: stretch; }
+.reviewDiff__lead { position: sticky; left: 0; z-index: 1; display: flex; flex: 0 0 auto; border-inline-start-width: 3px; border-inline-start-style: solid; background: var(--review-bg); user-select: none; }
+.reviewDiff__number { flex: 0 0 54px; text-align: right; color: var(--review-line-number); }
+.reviewDiff__number--old { padding-right: 10px; }
+.reviewDiff__number--new { padding-right: 12px; }
+.reviewDiff__sign { flex: 0 0 16px; white-space: pre; }
+.reviewDiff__text { flex: 1 0 auto; padding-right: 16px; white-space: pre; color: var(--review-context); }
+.reviewDiff__row--note .reviewDiff__text { font-style: italic; }
+
+/* Two line-number gutters at wide widths; below 1600px only the new-side gutter, which leaves removed lines unnumbered. */
+@media (max-width: 1599px) {
+  .reviewDiff__number--old { display: none; }
+}
+
+/* The inline card in a conversation uses the compact sample's narrower gutter and sign column. */
+.reviewPane--embedded .reviewDiff__number { flex-basis: 42px; padding-right: 9px; }
+.reviewPane--embedded .reviewDiff__sign { flex-basis: 14px; }
+.reviewPane--embedded .reviewDiff__text { padding-right: 12px; }
+
+@media (forced-colors: none) {
+  .reviewDiff__lead { border-inline-start-color: transparent; }
+  .reviewDiff__row--added, .reviewDiff__row--added .reviewDiff__lead { background: var(--color-review-add-background); }
+  .reviewDiff__row--added .reviewDiff__lead { border-inline-start-color: var(--color-review-add-edge); }
+  .reviewDiff__row--added .reviewDiff__sign { color: var(--review-add-count); }
+  .reviewDiff__row--added .reviewDiff__text { color: var(--review-add); }
+  .reviewDiff__row--removed, .reviewDiff__row--removed .reviewDiff__lead { background: var(--color-review-remove-background); }
+  .reviewDiff__row--removed .reviewDiff__lead { border-inline-start-color: var(--color-review-remove-edge); }
+  .reviewDiff__row--removed .reviewDiff__sign { color: var(--review-remove-count); }
+  .reviewDiff__row--removed .reviewDiff__text { color: var(--review-remove); }
+  .reviewDiff__row--hunk, .reviewDiff__row--hunk .reviewDiff__lead { background: var(--review-index); }
+  .reviewDiff__row--hunk .reviewDiff__text, .reviewDiff__row--note .reviewDiff__text { color: var(--color-text-secondary); }
+}
+
+/* Forced colours drop the tints; the shared system-mode rule draws the add and remove edges from data-gormlin-diff. */
+@media (forced-colors: active) {
+  .reviewDiff__lead:not([data-gormlin-diff]) { border-inline-start-color: Canvas; }
+  .reviewDiff:focus-visible { outline: 2px solid Highlight; }
+}
