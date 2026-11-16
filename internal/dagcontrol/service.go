@@ -37,6 +37,7 @@ type Service struct {
 	cancelCursor         string
 	cancelWorkers        atomic.Int32
 	holds                map[seam.OpaqueID]holdState
+	settled              map[seam.OpaqueID]int64 // finished runs passed at this revision
 	evidenceDone         <-chan struct{}
 	scanFailing          diag.Transition // the current discovery failure episode
 	cancelRecoverFailing diag.Transition
@@ -144,6 +145,9 @@ func (s *Service) tick() {
 		if s.ctx.Err() != nil {
 			return
 		}
+		if s.settledRun(run) {
+			continue
+		}
 		// Stop reaches already retained workers before any fallible admission
 		// repair. Repair cannot suppress cancellation or consume its deadline.
 		cancelCtx, stopCancel := context.WithTimeout(s.ctx, 10*time.Second)
@@ -177,7 +181,7 @@ func (s *Service) tick() {
 		cancel()
 		if err != nil {
 			s.hold(run.RunID, string(run.State), stage, err, time.Since(started))
-		} else if !time.Now().Before(state.until) {
+		} else if s.noteSettled(run); !time.Now().Before(state.until) {
 			delete(s.holds, run.RunID)
 		}
 	}
