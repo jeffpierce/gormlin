@@ -157,7 +157,15 @@ func (s *Store) stopUnadmittedChild(ctx context.Context, producer *WorkProducer,
 	return seam.ChildStopReply{Disposition: "stopped", Stop: &receipt}, nil
 }
 
+// settleStoppedChildAssignment marks a stopped child's job cancelled. A child
+// of an earlier run whose job had already ended keeps how it ended: a Stop in
+// this process stopped nothing of it.
 func (s *Store) settleStoppedChildAssignment(ctx context.Context, origin seam.OpaqueID) error {
+	if state, finished := s.childFinishedAtStart(origin); finished {
+		childLog(s).Info("conversation.child.stop_kept_finished_job", "module", "conversation", "child_work_origin_id", origin, "job_state", state,
+			"effect", "the stop is recorded in this process; the job keeps its ended state")
+		return nil
+	}
 	if err := s.settleChildJobContext(ctx, origin, jobfiles.StateCancelled, "stopped before provider admission"); err != nil {
 		return fmt.Errorf("child Stop was recorded locally, but assignment settlement could not be verified; retry the same Stop: %w", err)
 	}

@@ -14,7 +14,7 @@ import { setupAcknowledgmentBlocked } from './boardSetupStatus';
 import { useArchivedJobs } from './useArchivedJobs';
 import { readBoardGoals } from './boardGoals';
 import { readBoardJobs, readBoardRoster } from './boardWorkReads';
-import { conversationRows, dagRunRow, heartbeatRow, jobRow, rosterRow, setupJobRow, splitRows, type BoardRow } from './boardWork';
+import { childStopNotice, conversationRows, dagRunRow, heartbeatRow, jobRow, rosterRow, setupJobRow, splitRows, type BoardRow } from './boardWork';
 
 async function readSetupJobs(client: HostClient): Promise<{ jobs: OllamaSetupJob[]; partial: boolean }> {
   const rows: OllamaSetupJob[] = [];
@@ -164,8 +164,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
       if (request.kind === 'conversation') {
         if ((await client.cancel(request.operationId)).outcome === 'not_found') notice = notActive;
       } else if (request.kind === 'child') {
-        const reply = await client.stopChild(request.row.work_origin_id, request.row.operation_id);
-        if (reply.disposition === 'cancel_requested' && reply.cancel_outcome === 'not_found') notice = notActive;
+        notice = childStopNotice(await client.stopChild(request.row.work_origin_id, request.row.operation_id));
       } else if (request.kind === 'dag-run') await client.stopDAGRun({ command_id: crypto.randomUUID(), action: 'stop_run', run_id: request.run.run_id, expected_run_revision: request.run.revision });
       else if (request.kind === 'embedding-setup') {
         let command = setupStopCommands.current.get(row.key);

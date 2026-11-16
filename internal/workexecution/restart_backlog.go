@@ -70,18 +70,23 @@ func (e *Executor) restartPass(ctx context.Context) (time.Duration, bool) {
 		return wait, false
 	}
 	if !b.loaded {
-		candidates, err := e.store.RestartChildCandidates()
+		start := time.Now()
+		scan, err := e.store.ScanRestartChildren(ctx)
 		if err != nil {
 			b.initRetry = nextRestartRetry(b.initRetry)
 			e.notes.Fail(e.log, slog.LevelError, "restart_scan", boundedError(err), "restarted child scan held", "cause", boundedError(err), "effect", "boot-only scan retried with bounded backoff")
 			return b.initRetry.delay, false
 		}
-		for _, c := range candidates {
+		for _, c := range scan.Candidates {
 			b.entries = append(b.entries, restartEntry{candidate: c})
 		}
 		b.loaded, b.initRetry = true, retryState{}
 		e.notes.Recover(e.log, "restart_scan", "restarted child scan recovered")
-		e.log.Info("restart result backlog captured", "receipt", true, "candidates", len(b.entries))
+		settled, left := countTotal(scan.Settled), countTotal(scan.Leftover)
+		e.log.Info("restart result backlog captured", "receipt", true, "examined", scan.Examined,
+			"settled", settled, "settled_by", countText(scan.Settled), "leftover", left, "leftover_by", countText(scan.Leftover),
+			"candidates", len(b.entries), "elapsed", time.Since(start).Round(time.Millisecond),
+			"effect", "settled children are not read again; each leftover is classified against retained history")
 	}
 	settled, kept := 0, b.entries[:0]
 	for i := range b.entries {

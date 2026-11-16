@@ -174,6 +174,9 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 				projectRosterOperatorStop(&row, inv.Invocation.Result, execution.OperatorStop, execution.RolloverCommandID, false)
 			}
 		} else if isWorkInvocationMissing(invErr) {
+			// A child loaded at start never runs in this process: its assignment
+			// job, not a stop of this process, says how it ended.
+			boot := s.childLoadedAtStart(admission.WorkOriginID)
 			producer, openErr := s.openWorkerRosterProducer(ctx, admission.Producer)
 			if openErr != nil {
 				missing, missingErr := workerRosterProducerResourceMissing(ctx, principal, admission, openErr)
@@ -187,7 +190,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 				if stopErr != nil {
 					return seam.WorkerRosterPage{}, stopErr
 				}
-				if stop != nil {
+				if stop != nil && !boot {
 					projectRosterPreAdmissionStop(&row, stop)
 				} else if err := s.projectRosterJob(&row); err != nil {
 					return seam.WorkerRosterPage{}, err
@@ -200,7 +203,13 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 			if stopErr != nil {
 				return seam.WorkerRosterPage{}, stopErr
 			}
-			projectRosterPreAdmissionStop(&row, stop)
+			if boot {
+				if err := s.projectRosterJob(&row); err != nil {
+					return seam.WorkerRosterPage{}, err
+				}
+			} else {
+				projectRosterPreAdmissionStop(&row, stop)
+			}
 		} else {
 			return seam.WorkerRosterPage{}, invErr
 		}

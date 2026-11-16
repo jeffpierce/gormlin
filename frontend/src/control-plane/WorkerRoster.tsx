@@ -8,7 +8,7 @@ import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 import { useWorkerRoster } from './useWorkerRoster';
 import type { HostClient } from '../bridge/client';
 import { workerRosterWaitText, type RosterRouteName } from './workerRosterWait';
-import { opState } from './boardWork';
+import { canStopChild, isActiveRoster, opState } from './boardWork';
 import './workerRoster.css';
 
 /** The state in words: the qualifier when the vocabulary word needs one ("waiting for you", "stopping"), else the word. */
@@ -109,12 +109,11 @@ export function WorkerRoster({ client, enabled, onOpenConversation, parentConver
     };
   }, [open]);
 
-  const activeCount = model.rows.filter((row) => ['admitted', 'queued', 'running', 'operator_wait', 'cancelling'].includes(row.state)).length;
+  const activeCount = model.rows.filter(isActiveRoster).length;
   const title = parentConversationId ? 'Child agents' : 'Spawned workers';
   const waitingCount = model.rows.filter((row) => workerRosterWaitText(row.provider_wait, routeName)).length;
   const countLabel = model.error ? 'Status unavailable' : model.loaded ? `${activeCount} active shown${waitingCount ? ` · ${waitingCount} waiting on provider` : ''}` : 'Checking…';
   const rosterLabel = model.error ? `${title}, status unavailable` : model.loaded ? `${title}, ${activeCount} active among ${model.rows.length} shown` : `${title}, ${countLabel}`;
-  const canStop = (row: WorkerRosterRow) => row.state === 'admitted' || Boolean(!row.finished_at && row.operation_id && ['unavailable','queued','running','operator_wait','cancelling'].includes(row.state));
   const saveRename = async () => {
     if (!edit || !onRename) return;
     const title = edit.title.trim();
@@ -150,7 +149,7 @@ export function WorkerRoster({ client, enabled, onOpenConversation, parentConver
         <div className="workerRoster__actions"><button type="button" onClick={() => void onOpenConversation(row.current_target?.conversation_id ?? row.conversation_id)}>{row.current_target && row.current_target.conversation_id !== row.conversation_id ? 'Open continued chat' : 'Open'}</button>
           {row.parent_conversation_id && <button type="button" onClick={() => void onOpenConversation(row.parent_conversation_id)}>Parent</button>}
           {onRename && <button type="button" onClick={() => { setRenameError(''); setEdit({ originId: row.work_origin_id, conversationId: row.conversation_id, revision: row.metadata_revision, title: row.title }); }}>Rename</button>}
-          {canStop(row) && <button type="button" disabled={Boolean(model.busy)} onClick={() => void model.stop(row)}>{model.busy === row.work_origin_id ? 'Requesting…' : 'Request stop'}</button>}
+          {canStopChild(row) && <button type="button" disabled={Boolean(model.busy)} onClick={() => void model.stop(row)}>{model.busy === row.work_origin_id ? 'Requesting…' : 'Request stop'}</button>}
         </div>
       </li>)}</ul>
       {model.hasMore && <button type="button" disabled={model.loadingMore} onClick={() => void model.loadMore()}>{model.loadingMore ? 'Loading…' : 'Load more workers'}</button>}

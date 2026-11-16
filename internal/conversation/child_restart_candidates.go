@@ -17,9 +17,11 @@ type ChildRestartCandidate struct {
 }
 
 // RestartChildCandidates excludes every admission made by this process, even
-// when the executor's first successful scan happens long after startup.
+// when the executor's first successful scan happens long after startup, and
+// every child whose own records settle it (ScanRestartChildren).
 func (s *Store) RestartChildCandidates() ([]ChildRestartCandidate, error) {
-	return s.childRestartCandidates(true)
+	scan, err := s.ScanRestartChildren(context.Background())
+	return scan.Candidates, err
 }
 
 func (s *Store) childRestartCandidates(bootOnly bool) ([]ChildRestartCandidate, error) {
@@ -167,6 +169,10 @@ func (s *Store) classifyRestartCandidate(ctx context.Context, candidate ChildRes
 		c.Case = RestartNoDelivery
 	case progressing && progress.Phase == "review" && !progress.HookPending:
 		c.Case = RestartNoDelivery // review copy and accounting already settled; never wake
+	case progressing && progress.Phase == "settled" && !progress.HookPending:
+		// Settled is written only after the parent's wake was admitted and its
+		// accounting ran, so an earlier process's settled publication is delivered.
+		c.Case = RestartDelivered
 	case progressing && progress.Phase != "prepared" && progress.restarted:
 		c.Case = RestartReview // canonical publication reconciles evidence/accounting only
 	case progressing && (progress.Phase != "settled" || progress.HookPending):
@@ -180,7 +186,7 @@ func (s *Store) classifyRestartCandidate(ctx context.Context, candidate ChildRes
 		} else {
 			c.Case = RestartReview
 		}
-	case (progressing && progress.Phase == "settled" && !progress.HookPending) || (quietFound && !quiet.HookPending):
+	case quietFound && !quiet.HookPending:
 		c.Case = RestartDelivered
 	case quietFound:
 		c.Case = RestartRepublish // quiet owner accounting still owed

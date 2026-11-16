@@ -3,7 +3,7 @@ import type { DAGRunSummary } from '../bridge/generated/dag.gen';
 import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
 import type { HeartbeatOccurrence, HeartbeatSchedule } from '../bridge/generated/heartbeat.gen';
 import type { JobRecord } from '../bridge/generated/jobs.gen';
-import type { WorkerRosterRow } from '../bridge/workerRosterClient';
+import type { WorkerRosterRow, WorkerRosterStopOutcome } from '../bridge/workerRosterClient';
 import type { OllamaSetupJob } from '../bridge/onboardingLocalClient';
 import { setupJobNeedsReview } from '../onboarding/ollamaSetupFacts';
 import { setupAcknowledgmentBlocked } from './boardSetupStatus';
@@ -96,7 +96,15 @@ export function conversationRows(ops: readonly ActiveWorkItem[], catalog: readon
   });
 }
 
-const canStopChild = (row: WorkerRosterRow) => row.state === 'admitted' || Boolean(!row.finished_at && row.operation_id && ['unavailable', 'queued', 'running', 'operator_wait', 'cancelling'].includes(row.state));
+/** A child that has a finish time has ended: it is never active and has nothing to stop. */
+export const canStopChild = (row: WorkerRosterRow) => !row.finished_at && (row.state === 'admitted' || Boolean(row.operation_id && ['unavailable', 'queued', 'running', 'operator_wait', 'cancelling'].includes(row.state)));
+
+/** What a settled child Stop means for the person; empty when the refreshed row says it all. */
+export function childStopNotice(reply: WorkerRosterStopOutcome): string {
+  if (reply.disposition === 'already_finished') return 'This agent had already finished.';
+  if (reply.disposition === 'cancel_requested' && reply.cancel_outcome === 'not_found') return 'That operation is no longer active; refreshed state will show its retained outcome.';
+  return '';
+}
 
 export function rosterRow(row: WorkerRosterRow): BoardRow {
   const dag = row.upstream !== undefined;
@@ -108,7 +116,7 @@ export function rosterRow(row: WorkerRosterRow): BoardRow {
     stop: stoppable ? { kind: 'child', row } : { kind: 'none', reason: row.state === 'cancelling' ? 'Stop already requested.' : 'This worker is not running.' } };
 }
 
-export const isActiveRoster = (row: WorkerRosterRow) => ACTIVE_OP.includes(row.state);
+export const isActiveRoster = (row: WorkerRosterRow) => !row.finished_at && ACTIVE_OP.includes(row.state);
 
 export function dagRunRow(run: DAGRunSummary): BoardRow {
   const live = ['running', 'held', 'pending', 'ready'].includes(run.state);

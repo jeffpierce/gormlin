@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { HostClient } from '../bridge/client';
 import type { WorkerRosterPage } from '../bridge/workerRosterClient';
 import type { WorkerRosterRow } from '../bridge/workerRosterClient';
+import { childStopNotice } from './boardWork';
 
 type ScopedPage = { readonly client: HostClient; readonly scope: string; readonly page: WorkerRosterPage; readonly loadedPages: number };
 type ScopedError = { readonly client: HostClient; readonly scope: string; readonly message: string };
@@ -99,8 +100,8 @@ export function useWorkerRoster(client: HostClient, enabled: boolean, parentConv
   const stop = useCallback(async (row: WorkerRosterRow) => {
     setBusy(row.work_origin_id);
     try {
-      const reply = await client.stopChild(row.work_origin_id, row.operation_id);
-      if (reply.disposition === 'cancel_requested' && reply.cancel_outcome === 'not_found') setStopErrorState({ client, scope, message: 'That operation is no longer active; refreshed state will show its retained outcome.' });
+      const notice = childStopNotice(await client.stopChild(row.work_origin_id, row.operation_id));
+      if (notice) setStopErrorState({ client, scope, message: notice });
       await refresh();
     } catch (cause) { setStopErrorState({ client, scope, message: failureMessage(cause, 'Stop request could not be settled.') }); }
     finally { setBusy(''); }
