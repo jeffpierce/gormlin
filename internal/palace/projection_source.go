@@ -34,6 +34,19 @@ import (
 
 var _ ProjectionSource = (*Store)(nil)
 
+// errNotCatalogued: the catalog lists every database that has been created, so
+// a name absent from it was never created (nothing has been remembered yet).
+// That is an expected empty state and logs at info. A catalogued database whose
+// file is missing or unreadable is a real failure and stays a warning.
+var errNotCatalogued = errors.New("named Palace database is not catalogued")
+
+func unavailableLevel(err error) string {
+	if errors.Is(err, errNotCatalogued) {
+		return "info"
+	}
+	return "warn"
+}
+
 // DatabaseNames is the catalog's vocabulary, sorted, read under the catalog
 // lock alone. It loads no snapshot, acquires nothing, and creates
 // nothing, so a citation parser can know a name is spellable without any
@@ -66,7 +79,7 @@ func (s *Store) AcquireView(ctx context.Context, database string) (View, error) 
 	view, err := s.acquireViewLocked(database)
 	s.mu.Unlock()
 	if err != nil {
-		s.projectionDiagnostic("warn", "projection_acquire", database, Generation{}, started, "unavailable", err.Error())
+		s.projectionDiagnostic(unavailableLevel(err), "projection_acquire", database, Generation{}, started, "unavailable", err.Error())
 		return nil, projectionUnavailable("The named Palace database is unavailable.", CauseProjectionUnavailable)
 	}
 	s.projectionDiagnostic("info", "projection_acquire", database, view.generation, started, "acquired", "",
@@ -101,7 +114,7 @@ func (s *Store) AcquireViews(ctx context.Context, databases []string) (ViewSet, 
 				acquired.Release()
 			}
 			s.mu.Unlock()
-			s.projectionDiagnostic("warn", "projection_acquire_set", database, Generation{}, started, "unavailable", acquireErr.Error(), "databases", len(names))
+			s.projectionDiagnostic(unavailableLevel(acquireErr), "projection_acquire_set", database, Generation{}, started, "unavailable", acquireErr.Error(), "databases", len(names))
 			return nil, projectionUnavailable("A named Palace database in the set is unavailable.", CauseProjectionUnavailable)
 		}
 		views[database] = view
@@ -127,7 +140,7 @@ func (s *Store) CurrentGeneration(ctx context.Context, database string) (Generat
 	defer s.mu.Unlock()
 	raw, wal, err := s.readPublishedArtifactsLocked(database)
 	if err != nil {
-		s.projectionDiagnostic("warn", "projection_generation", database, Generation{}, started, "unavailable", err.Error())
+		s.projectionDiagnostic(unavailableLevel(err), "projection_generation", database, Generation{}, started, "unavailable", err.Error())
 		return Generation{}, projectionUnavailable("The named Palace database is unavailable.", CauseProjectionUnavailable)
 	}
 	digest := journalGenerationDigest(raw, wal)
@@ -181,7 +194,7 @@ func (s *Store) readPublishedBytesLocked(database string) ([]byte, error) {
 		return nil, errors.New("Palace catalog is unavailable")
 	}
 	if _, ok := s.catalog[database]; !ok {
-		return nil, errors.New("named Palace database is not catalogued")
+		return nil, errNotCatalogued
 	}
 	path := filepath.Join(s.dir, database+".gob")
 	info, err := os.Stat(path)

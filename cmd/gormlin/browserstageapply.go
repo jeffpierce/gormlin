@@ -41,11 +41,7 @@ func (b *browserWiring) applyStageRect(ctx context.Context, ev bridge.StageRectE
 		if err := admit(); err != nil {
 			return err
 		}
-		tab := b.tabs[handle]
-		if b.adapter != host || b.activeHandle != handle || b.activeTabID != tabID || tab == nil || tab.Key != key {
-			return errors.New("browser stage target superseded")
-		}
-		return nil
+		return b.stageTargetChangeLocked(host, handle, tabID, key)
 	}
 	cause := stageVisibilityCause(ev, previousVisible)
 	// Stage hiding is independent of zoom/renderer geometry availability.
@@ -54,7 +50,7 @@ func (b *browserWiring) applyStageRect(ctx context.Context, ev bridge.StageRectE
 		if !b.persistence.stageApply.current(sequence) {
 			return
 		}
-		if hideErr != nil {
+		if hideErr != nil && !b.stageEffectReplaced("hide", handle, tabID, cause, hideErr) {
 			b.log.Warn("browser stage hide failed", "effect", "tab_may_stay_visible", "module", "browser", "handle", handle, "visibility_cause", cause, "cause", hideErr)
 		}
 		b.mu.Lock()
@@ -150,6 +146,9 @@ func (b *browserWiring) applyStageRect(ctx context.Context, ev bridge.StageRectE
 	var pending *cef.PresentationError
 	if errors.As(err, &pending) && pending.Secondary {
 		presentationErr, err = pending.Cause, nil
+	}
+	if err != nil && b.stageEffectReplaced("presentation", handle, tabID, cause, err) {
+		return
 	}
 	if err != nil {
 		b.log.Warn("browser stage apply failed", "effect", "page_view_not_updated_remeasure_requested", "module", string(seam.ModuleBrowser), "handle", handle, "tab_id", tabID, "cause", err)

@@ -4,6 +4,7 @@ package defaultbrowser
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -24,6 +25,12 @@ import (
 // ... unknown desktop environment". Those go straight to xdg-mime.
 // detectDE matches the whole variable; this table also matches each entry of a
 // colon list ("ubuntu:GNOME"), as the Desktop Entry spec defines the variable.
+
+// noHandlerError means the desktop answered that no handler is registered for
+// a web scheme.
+type noHandlerError struct{ scheme string }
+
+func (e noHandlerError) Error() string { return "no " + e.scheme + " handler reported" }
 
 const (
 	toolSettings = "xdg-settings"
@@ -71,7 +78,7 @@ func readVia(ctx context.Context, tool string) (string, error) {
 			return "", fmt.Errorf("read %s association: %w", scheme, err)
 		}
 		if value == "" {
-			return "", fmt.Errorf("no %s handler reported", scheme)
+			return "", noHandlerError{scheme: scheme}
 		}
 		handlers[i] = value
 	}
@@ -91,10 +98,17 @@ func setVia(ctx context.Context, tool string) error {
 }
 
 // logTool records the route decision and the chosen tool's observed result.
+//
+// A desktop with no http or https handler registered is a fact about the
+// desktop, not a failure: it logs at Info. A tool that errors stays a warning.
 func logTool(ctx context.Context, op, desktop, tool string, err error, result string) {
 	level, cause := slog.LevelInfo, ""
 	if err != nil {
-		level, cause = slog.LevelWarn, err.Error()
+		cause = err.Error()
+		var none noHandlerError
+		if !errors.As(err, &none) {
+			level = slog.LevelWarn
+		}
 	}
 	slog.Default().Log(ctx, level, "default browser "+op, "module", "browser", "receipt", true,
 		"desktop", desktop, "via", tool, "result", result, "error", cause)
