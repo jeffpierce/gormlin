@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import type { BrowserOwnership } from '../browser/browserClient';
 import type { BrowserControlApi } from '../browser/browserControl';
+import { useAgentNavigationAnnouncement } from './useAgentNavigationAnnouncement';
 
 export interface UseBrowserDrivingResult {
   readonly browserDriving: boolean;
@@ -10,9 +11,11 @@ export interface UseBrowserDrivingResult {
 /** Browser ownership is host state. Tool stream activity is not an ownership signal. */
 export function useBrowserDriving(
   inputOwner: BrowserOwnership,
-  browser: Pick<BrowserControlApi, 'control'>,
+  browser: Pick<BrowserControlApi, 'control' | 'state'>,
   onStopped?: () => void,
 ): UseBrowserDrivingResult {
+  // Where an agent takes the browser is spoken while it drives.
+  useAgentNavigationAnnouncement(browser.state);
   const stopAgent = useCallback((): void => {
     if (inputOwner.owner === null || (inputOwner.state !== 'agent' && inputOwner.state !== 'transition')) return;
     void browser.control('stop_agent').then((reply) => {

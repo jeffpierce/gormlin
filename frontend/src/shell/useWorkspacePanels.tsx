@@ -14,6 +14,7 @@ import { useAlertActivationRoute } from '../control-plane/useAlertActivationRout
 import { alertDestination } from '../control-plane/alertDestination';
 import type { AlertEvent } from '../bridge/generated/alerts.gen';
 import type { AnnouncementLevel } from './useAnnouncer';
+import { useTaskCompletionAnnouncements } from './useTaskCompletionAnnouncements';
 import { useMemoryBankController } from '../admin/useMemoryBankController';
 import { useMemorySemanticController } from '../admin/useMemorySemanticController';
 import { useMemoryIndexController } from '../admin/useMemoryIndexController';
@@ -49,6 +50,7 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
  useEffect(() => { if (setup.accessibility.error) announce('polite', setup.accessibility.error); }, [setup.accessibility.error, announce]);
  useEffect(() => { if (setup.modelDefault.error) announce('polite', setup.modelDefault.error); }, [setup.modelDefault.error, announce]);
   const alerts = useAlertNotifications(host.client, Boolean(host.ready) && setup.phase !== 'setup', announce);
+  useTaskCompletionAnnouncements(host.client, Boolean(host.ready) && setup.phase !== 'setup');
   const onOpenAdmin = (section: AdminSection) => {
     setAdminSection(section); onSelectSurface('admin');
     requestAnimationFrame(() => (document.getElementById(`admin-section-${section}`) ?? document.getElementById(`admin-${section}-heading`))?.focus());

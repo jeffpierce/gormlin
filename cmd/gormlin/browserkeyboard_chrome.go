@@ -14,11 +14,23 @@ import (
 
 const keyboardActionTimeout = 10 * time.Second
 
+// shellSearchAction opens the shell's search (Ctrl+K, Command+K on macOS). The
+// page left the key unhandled before it reached the host (shim_keyboard.c).
+const shellSearchAction = "open_search"
+
 // chromeKeyAction maps the Chrome-on-Windows Ctrl chords (Ctrl+Tab, Ctrl+1..9,
-// Ctrl+R, Ctrl+F, Ctrl+D, Ctrl+H, Ctrl+J, Ctrl+Shift+O, Ctrl+Shift+N). The caller has already required
-// the platform's primary modifier alone.
+// Ctrl+R, Ctrl+F, Ctrl+D, Ctrl+H, Ctrl+J, Ctrl+Shift+O, Ctrl+Shift+N) and the
+// shell's own chords a page passes on (Ctrl+F6, Ctrl+K). The caller has already
+// required the platform's primary modifier alone.
 func chromeKeyAction(key int64, shift bool) (string, string, bool) {
 	switch {
+	case key == 0x75: // Ctrl+F6 / Ctrl+Shift+F6 leave the page as F6 / Shift+F6 do
+		if shift {
+			return "Ctrl+F6", "focus_zone_previous", true
+		}
+		return "Ctrl+F6", "focus_zone_next", true
+	case key == 0x4b && !shift:
+		return "K", shellSearchAction, true
 	case key == 0x09: // Tab
 		if shift {
 			return "Tab", "prev_tab", true
@@ -73,10 +85,31 @@ func bareKeyAction(key, modifiers int64) (string, string, bool) {
 	return "", "", false
 }
 
-// uiOnlyShortcut actions only ask the frontend to show a panel; they touch no
-// page and need no input ownership.
+// uiOnlyShortcut actions only ask the frontend to show a panel or the shell's
+// search; they touch no page and need no input ownership.
 func uiOnlyShortcut(action string) bool {
-	return action == "open_history" || action == "open_downloads" || action == "open_bookmarks"
+	return action == "open_history" || action == "open_downloads" || action == "open_bookmarks" ||
+		action == shellSearchAction
+}
+
+// focusShellForSearch moves the keyboard from the page to the shell's view, so
+// the search field the receipt opens can take it. Without that handoff the
+// field would open while typed keys still reached the page, so the receipt is
+// refused instead.
+func (b *browserWiring) focusShellForSearch(ctx context.Context, tabID string) error {
+	if b.focusAddress == nil {
+		b.log.Warn("browser keyboard shell search refused", "module", "browser", "tab_id", tabID,
+			"cause", "native_focus_unavailable", "effect", "search_not_opened")
+		return fmt.Errorf("native shell focus callback is not configured")
+	}
+	if err := b.focusAddress(ctx); err != nil {
+		b.log.Warn("browser keyboard shell search refused", "module", "browser", "tab_id", tabID,
+			"cause", "native_focus_failed", "effect", "search_not_opened", "error", err.Error())
+		return err
+	}
+	b.log.Debug("browser keyboard shell search", "module", "browser", "tab_id", tabID,
+		"decision", "shell_focused", "effect", "frontend_opens_search")
+	return nil
 }
 
 func (b *browserWiring) activeTabLoading() bool {
@@ -88,8 +121,12 @@ func (b *browserWiring) activeTabLoading() bool {
 // runChromeShortcut performs a Chrome shortcut that is not a focus, tab-create,
 // close, move or zoom action. open_find, open_history, open_downloads and open_bookmarks do
 // nothing here: the published keyboard receipt is what asks the frontend to
-// show the find bar, history trail, downloads panel or bookmarks list.
+// show the find bar, history trail, downloads panel or bookmarks list. The
+// shell's search also needs the keyboard back in the shell first.
 func (b *browserWiring) runChromeShortcut(ctx context.Context, action, tabID string, ownerRevision uint64, binding browserTargetBinding) error {
+	if action == shellSearchAction {
+		return b.focusShellForSearch(ctx, tabID)
+	}
 	if uiOnlyShortcut(action) || action == "open_find" {
 		return nil
 	}

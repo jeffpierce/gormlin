@@ -22,6 +22,15 @@ extern void shim_native_input_observe(int handle, int phase);
 #define GORMLIN_NOT_PRIMARY_MODS (EVENTFLAG_ALT_DOWN | EVENTFLAG_COMMAND_DOWN | EVENTFLAG_ALTGR_DOWN)
 #endif
 
+/* Modifiers that keep F6 with the page; Shift (and Ctrl off macOS) leave it
+ * a focus-zone key. */
+#if defined(__APPLE__)
+#define GORMLIN_F6_EXCLUDED_MODS (EVENTFLAG_COMMAND_DOWN | EVENTFLAG_CONTROL_DOWN | \
+                                  EVENTFLAG_ALT_DOWN | EVENTFLAG_ALTGR_DOWN)
+#else
+#define GORMLIN_F6_EXCLUDED_MODS (EVENTFLAG_COMMAND_DOWN | EVENTFLAG_ALT_DOWN | EVENTFLAG_ALTGR_DOWN)
+#endif
+
 static cef_keyboard_handler_t* g_keyboard = NULL;
 
 static int CEF_CALLBACK on_pre_key_event(cef_keyboard_handler_t* self,
@@ -65,11 +74,11 @@ static int CEF_CALLBACK on_pre_key_event(cef_keyboard_handler_t* self,
     }
   }
 #endif
-  /* F6 / Shift+F6 in a page leave it for the shell's focus zones on every OS;
-   * the shell's own view keeps F6 for its DOM listener. */
-  if (event->windows_key_code == 0x75 &&
-      !(event->modifiers & (EVENTFLAG_COMMAND_DOWN | EVENTFLAG_CONTROL_DOWN | EVENTFLAG_ALT_DOWN |
-                            EVENTFLAG_ALTGR_DOWN))) {
+  /* F6 / Shift+F6 in a page leave it for the shell's focus zones on every OS,
+   * and Ctrl+F6 / Ctrl+Shift+F6 do the same on Windows and Linux. On macOS
+   * Control+F6 stays with the page: the host's macOS chord table takes
+   * Command chords only. The shell's own view keeps F6 for its DOM listener. */
+  if (event->windows_key_code == 0x75 && !(event->modifiers & GORMLIN_F6_EXCLUDED_MODS)) {
     int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
     if (!h || !shim_kind_is_page(shim_slot_get(h)->context_kind)) return 0;
     if (is_keyboard_shortcut) *is_keyboard_shortcut = 1;
@@ -138,6 +147,17 @@ static int view_source_chord(const cef_key_event_t* event) {
          (event->windows_key_code & 0xffff) == 0x55 && mods == chord;
 }
 
+/* The shell's search: Ctrl+K on Windows and Linux, Command+K on macOS. Like
+ * view source it is taken only after the page left the key unhandled, so a
+ * site with its own Ctrl+K (a command palette, a search box) keeps it. */
+static int search_chord(const cef_key_event_t* event) {
+  int mods = event->modifiers & (EVENTFLAG_SHIFT_DOWN | EVENTFLAG_CONTROL_DOWN |
+                                 EVENTFLAG_ALT_DOWN | EVENTFLAG_COMMAND_DOWN |
+                                 EVENTFLAG_ALTGR_DOWN);
+  return event->type == KEYEVENT_RAWKEYDOWN &&
+         (event->windows_key_code & 0xffff) == 0x4b && mods == GORMLIN_PRIMARY_MOD;
+}
+
 static int CEF_CALLBACK on_key_event(cef_keyboard_handler_t* self,
     cef_browser_t* browser, const cef_key_event_t* event, cef_event_handle_t os_event) {
   (void)self; (void)os_event;
@@ -147,10 +167,10 @@ static int CEF_CALLBACK on_key_event(cef_keyboard_handler_t* self,
 #if defined(__linux__)
   if (h != 0) shim_native_input_observe(h, NATIVE_INPUT_BROWSER_KEY_POST);
 #endif
-  if (h != 0 && view_source_chord(event) && shim_slot_get(h) != NULL &&
+  if (h != 0 && (view_source_chord(event) || search_chord(event)) && shim_slot_get(h) != NULL &&
       shim_kind_is_page(shim_slot_get(h)->context_kind)) {
     goCefEvent(h, SHIM_EV_KEYBOARD, NULL, 0,
-               0x55 | ((event->modifiers & 0xffff) << 16));
+               (event->windows_key_code & 0xffff) | ((event->modifiers & 0xffff) << 16));
     return 1;
   }
 #if defined(__APPLE__)

@@ -89,8 +89,8 @@ export function useKeyboardMap(callbacks: KeyboardMapCallbacks = {}): void {
        * The early return after `closed` prevents one keypress from both
        * closing an overlay and stopping the agent.
        * Existing bindings remain: Ctrl/Cmd+1 chat, +2 stage, +5 Teams,
-       * +6 Browser, +7 Jobs, +8 Usage, +\\ collapse chat, and +K global
-       * search announcement; Escape still closes the three surfaces.
+       * +6 Browser, +7 Jobs, +8 Usage, +\\ collapse chat, and +K the
+       * header's search field; Escape still closes the three surfaces.
        */
       const closed = [
         current.closeModal,

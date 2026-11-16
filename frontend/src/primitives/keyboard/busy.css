@@ -1,0 +1,5 @@
+/* A busy control keeps its look and its place in the tab order; the pointer
+ * says its action is in progress. Activation is ignored by busyActivation.ts. */
+:where(button, summary, [role="button"], [role="menuitem"], [role="tab"], [role="switch"], [role="option"])[aria-busy="true"] {
+  cursor: progress;
+}

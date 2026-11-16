@@ -1,5 +1,7 @@
 import { useKeyboardMap } from './useKeyboardMap';
 import { useBrowserChatbarFocus } from './useBrowserChatbarFocus';
+import { usePageShellShortcuts } from './usePageShellShortcuts';
+import { useBusyActivationGuard } from '../primitives/keyboard/busyActivation';
 import { TEAMS_UI_RELEASED } from './releaseFeatures';
 import type { useAnnouncer } from './useAnnouncer';
 import type { useBrowserDriving } from './useBrowserDriving';
@@ -27,6 +29,11 @@ interface ShellKeyboardOptions {
 export function useShellKeyboard({ enabled, announce, driving, browser, focus, navigation, usage,
   conversationPickerRef, usageModalOpen, openQuickActions, openHelp }: ShellKeyboardOptions) {
   const focusBrowserChatbar = useBrowserChatbarFocus(() => navigation.openStage('browser'));
+  // Ctrl+K: the header's search field, which searches saved conversation titles.
+  const openSearch = () => conversationPickerRef.current?.openSearch();
+  useBusyActivationGuard();
+  // The same chord from a web page that left it unhandled (shim_keyboard.c).
+  usePageShellShortcuts(browser.state, enabled ? openSearch : undefined);
   useKeyboardMap({
     enabled,
     announce: (message) => announce('polite', message),
@@ -47,8 +54,8 @@ export function useShellKeyboard({ enabled, announce, driving, browser, focus, n
     openUsage: usage.open,
     openQuickActions,
     openHelp,
-    openSearch: () => conversationPickerRef.current?.openSearch(),
-    openPicker: () => conversationPickerRef.current?.openSearch(),
+    openSearch,
+    openPicker: openSearch,
     closeModal: usageModalOpen ? usage.close : undefined,
   });
 }

@@ -5,6 +5,7 @@ import './ConversationWorkflowControls.css';
 import { useRovingTabIndex } from '../primitives/focus';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
 import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
+import { busyControlProps } from '../primitives/keyboard/busyActivation';
 import { typedErrorOf } from './transcriptModel';
 import { failureCode, failureSentence } from './failureSentence';
 import type { ConversationArchiveActions } from './useConversationArchive';
@@ -141,9 +142,10 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
         <div className="conversationWorkflowControls__list" role="list" aria-label="Saved conversations">
           {visible.map((entry, index) => <div key={entry.conversation_id} role="listitem" className="conversationWorkflowControls__item">
             {edit?.id === entry.conversation_id ? <form className="conversationWorkflowControls__rename" onSubmit={(event) => { event.preventDefault(); void saveRename(); }}>
-              <input ref={renameInputRef} className="conversationWorkflowControls__renameInput gormlin-focus-ring" aria-label={`Rename ${entry.title || 'conversation'}`} value={edit.draft} maxLength={200} disabled={renameBusy} onChange={(event) => setEdit({ ...edit, draft: event.target.value })} />
-              <button type="submit" disabled={renameBusy || !edit.draft.trim()} aria-label={`Save name for ${entry.title || 'conversation'}`}>Save</button>
-              <button type="button" disabled={renameBusy} onClick={cancelRename}>Cancel</button>
+              {/* While the rename saves, the field and both buttons keep the keyboard and ignore activation. */}
+              <input ref={renameInputRef} className="conversationWorkflowControls__renameInput gormlin-focus-ring" aria-label={`Rename ${entry.title || 'conversation'}`} value={edit.draft} maxLength={200} readOnly={renameBusy} aria-busy={renameBusy || undefined} onChange={(event) => setEdit({ ...edit, draft: event.target.value })} />
+              <button type="submit" disabled={!renameBusy && !edit.draft.trim()} {...busyControlProps(renameBusy)} aria-label={`Save name for ${entry.title || 'conversation'}`}>Save</button>
+              <button type="button" {...busyControlProps(renameBusy)} onClick={cancelRename}>Cancel</button>
             </form> : <>
               <button {...roving.getItemProps(index)} type="button" aria-current={entry.conversation_id === activeId ? 'true' : undefined} className="conversationWorkflowControls__row target-size" onClick={() => selectConversation(entry.conversation_id)}>
                 <span className="conversationWorkflowControls__rowTitle">{entry.title || `Conversation ${entry.conversation_id.slice(0, 8)}`}</span>
