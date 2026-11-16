@@ -107,7 +107,10 @@ func (r *Router) routeWorkerRoster(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyError(env, seam.CodeProtocolUnqualified, "Worker roster page size must be 1..50.", log)
 		return
 	}
-	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
+	// A roster page is a state read, but the first one in a process reads every
+	// retained job file. It runs beside the diagnostic drainer, so page reads
+	// and UI receipts never queue behind it.
+	ok, rejection := deps.Lanes.SubmitRecoveryRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		started := time.Now()

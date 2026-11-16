@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -32,15 +30,22 @@ const (
 
 // RetainedEntry names one physical entry; ID is empty if its name is invalid.
 // Problem and Err are populated instead of Job when the item cannot be read.
+// ReadSeq names the read of the file that produced the entry: an entry a later
+// scan reports with the same nonzero ReadSeq was not read again and has the
+// same bytes. Zero means the entry is not kept between scans.
 type RetainedEntry struct {
 	ID       string
 	Archived bool
 	Job      Job
 	Problem  RetainedProblem
 	Err      error
+	ReadSeq  uint64
 }
 
-func (s *Store) noteRetainedChangeLocked() {
+// noteRetainedChangeLocked records a write, move or delete of job id: the
+// stamp moves and what scans kept for id is dropped.
+func (s *Store) noteRetainedChangeLocked(id string) {
+	s.forgetScannedLocked(id)
 	if s.retainedRevision == ^uint64(0) {
 		s.retainedEpoch = string(seam.NewOpaqueID())
 		s.retainedRevision = 0
@@ -62,109 +67,65 @@ func (s *Store) RetainedStamp() RetainedStamp {
 	return RetainedStamp{Epoch: s.retainedEpoch, Revision: s.retainedRevision}
 }
 
-// ScanRetained streams both homes without holding the placement lock across
-// visit. It validates each physical filename and reports unreadable,
-// conflicting, or malformed entries rather than silently skipping them.
-// Callers must not publish visited data until this function succeeds, and
-// must recheck RetainedStamp after any subsequent work before publication.
-// Work is proportional to the full retained inventory; memory is bounded by
-// one envelope and a small directory batch, excluding data retained by visit.
+// ScanRetained visits every entry of both homes without holding the placement
+// lock across visit. It validates each physical filename and reports
+// unreadable, conflicting, or malformed entries rather than silently skipping
+// them. Callers must not publish visited data until this function succeeds,
+// and must recheck RetainedStamp after any subsequent work before publication.
+// Listing is proportional to the retained inventory; an envelope is opened
+// only when its file changed since a scan last read it (retained_scan_cache.go).
+// Each visited Job owns its Body.
 func (s *Store) ScanRetained(ctx context.Context, visit func(RetainedEntry) error) (RetainedStamp, error) {
+	stamp, _, err := s.ScanRetainedKind(ctx, "", visit)
+	return stamp, err
+}
+
+// ScanRetainedKind is ScanRetained for a caller that reads the bodies of one
+// kind: every entry is visited, but only entries of kind carry Job.Body (""
+// gives every entry its body). It also reports what the scan opened.
+func (s *Store) ScanRetainedKind(ctx context.Context, kind string, visit func(RetainedEntry) error) (RetainedStamp, RetainedScanCounts, error) {
+	var counts RetainedScanCounts
 	if ctx == nil || visit == nil {
-		return RetainedStamp{}, errors.New("retained scan requires a context and visitor")
+		return RetainedStamp{}, counts, errors.New("retained scan requires a context and visitor")
 	}
 	finish, err := s.beginUse()
 	if err != nil {
-		return RetainedStamp{}, err
+		return RetainedStamp{}, counts, err
 	}
 	defer finish()
 	s.mu.Lock()
 	uncertain := len(s.uncertainWrites) != 0
 	s.mu.Unlock()
 	if uncertain {
-		return RetainedStamp{}, ErrWriteUnconfirmed
+		return RetainedStamp{}, counts, ErrWriteUnconfirmed
 	}
 	start := s.RetainedStamp()
-	for _, folder := range []string{Folder, ArchiveFolder} {
-		if err := s.scanRetainedFolder(ctx, folder, visit); err != nil {
-			return start, err
-		}
+	listing, err := s.listRetained(ctx)
+	if err != nil {
+		return start, counts, err
+	}
+	if err = s.visitRetained(ctx, listing, kind, visit, &counts); err != nil {
+		return start, counts, err
 	}
 	if err := ctx.Err(); err != nil {
-		return start, err
+		return start, counts, err
 	}
 	s.mu.Lock()
 	changed := s.retainedEpoch != start.Epoch || s.retainedRevision != start.Revision
 	uncertain = len(s.uncertainWrites) != 0
 	s.mu.Unlock()
 	if uncertain {
-		return start, ErrWriteUnconfirmed
+		return start, counts, ErrWriteUnconfirmed
 	}
 	if changed {
-		return start, ErrRetainedChanged
+		return start, counts, ErrRetainedChanged
 	}
-	return start, nil
+	return start, counts, nil
 }
 
-func (s *Store) scanRetainedFolder(ctx context.Context, folder string, visit func(RetainedEntry) error) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	name, err := s.files.Path(folder)
-	if err != nil {
-		return err
-	}
-	dir, err := os.Open(name)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("open retained jobs inventory: %w", err)
-	}
-	defer dir.Close()
-	for {
-		entries, readErr := dir.ReadDir(64)
-		for _, entry := range entries {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			name := entry.Name()
-			if !strings.HasSuffix(name, ".json") {
-				if strings.HasSuffix(strings.ToLower(name), ".json") {
-					if err := visit(RetainedEntry{Archived: folder == ArchiveFolder, Problem: RetainedInvalidIdentity, Err: errors.New("retained job filename is not canonical")}); err != nil {
-						return err
-					}
-				}
-				continue
-			}
-			id := strings.TrimSuffix(name, ".json")
-			if !validID.MatchString(id) || entry.IsDir() {
-				if err := visit(RetainedEntry{Archived: folder == ArchiveFolder, Problem: RetainedInvalidIdentity, Err: errors.New("retained job filename is invalid")}); err != nil {
-					return err
-				}
-				continue
-			}
-			item, err := s.readRetainedEntry(id, folder)
-			if err != nil {
-				return err
-			}
-			if err = visit(item); err != nil {
-				return err
-			}
-		}
-		if readErr != nil {
-			if errors.Is(readErr, io.EOF) {
-				return nil
-			}
-			return fmt.Errorf("read retained jobs inventory: %w", readErr)
-		}
-	}
-}
-
-func (s *Store) readRetainedEntry(id, folder string) (RetainedEntry, error) {
+// readRetainedEntryLocked reads one listed envelope under the placement lock.
+func (s *Store) readRetainedEntryLocked(id, folder string) (RetainedEntry, error) {
 	item := RetainedEntry{ID: id, Archived: folder == ArchiveFolder}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	active, err := s.exists(Folder + "/" + id + ".json")
 	if err != nil {
 		return item, fmt.Errorf("inspect retained job placement: %w", err)

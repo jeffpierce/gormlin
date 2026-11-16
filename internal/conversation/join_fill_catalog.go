@@ -25,6 +25,15 @@ func conversationRootMissing(id seam.OpaqueID) error {
 // listConversationFacts lists every conversation transcript's facts. A
 // transcript file with no owner fact is not a conversation; it is reported.
 func listConversationFacts(ctx context.Context) ([]conversationFacts, error) {
+	return listConversationFactsTraced(ctx, nil)
+}
+
+// listConversationFactsTraced is listConversationFacts counting, in trace,
+// what it did with each transcript. The directory is listed every time, so a
+// transcript another process added or removed is in or out of the next list;
+// a conversation whose parsed lines did not change is answered from the facts
+// kept on them (transcript_catalog_facts.go).
+func listConversationFactsTraced(ctx context.Context, trace *catalogTrace) ([]conversationFacts, error) {
 	files, err := settledFiles()
 	if err != nil {
 		return nil, err
@@ -33,9 +42,12 @@ func listConversationFacts(ctx context.Context) ([]conversationFacts, error) {
 	if err != nil {
 		return nil, err
 	}
+	if trace != nil {
+		trace.listed = len(ids)
+	}
 	out := make([]conversationFacts, 0, len(ids))
 	for _, id := range ids {
-		facts, err := conversationFactsFrom(ctx, files, seam.OpaqueID(id))
+		facts, err := files.conversationFacts(ctx, seam.OpaqueID(id), trace)
 		var typed seam.TypedError
 		if errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing {
 			// One transcript that does not state a conversation is reported
@@ -66,49 +78,10 @@ func readConversationFacts(ctx context.Context, id seam.OpaqueID) (conversationF
 	return conversationFactsFrom(ctx, files, id)
 }
 
+// conversationFactsFrom reads one conversation's facts from files (the active
+// folder or the archive view): owner, head, title and lineage, last turn.
 func conversationFactsFrom(ctx context.Context, files *TranscriptFiles, id seam.OpaqueID) (conversationFacts, error) {
-	var root ConversationRoot
-	found, err := files.ReadFact(ctx, string(id), factRoot, &root)
-	if err != nil {
-		return conversationFacts{}, err
-	}
-	if !found {
-		return conversationFacts{}, conversationRootMissing(id)
-	}
-	head, err := transcriptHead(ctx, files, string(id))
-	var missing *NotFoundError
-	if errors.As(err, &missing) {
-		return conversationFacts{}, catalogError(seam.CodeConversationMissing, "conversation_head_missing", "The exact conversation has no saved head.")
-	}
-	if err != nil {
-		return conversationFacts{}, err
-	}
-	var meta ConversationMeta
-	if found, err = files.ReadFact(ctx, string(id), factMeta, &meta); err != nil {
-		return conversationFacts{}, err
-	}
-	if !found || meta.RootID == "" {
-		return conversationFacts{}, catalogError(seam.CodeConversationMissing, "conversation_meta_missing", "The exact conversation has no saved title or lineage.")
-	}
-	updated, messages, err := files.Activity(ctx, string(id))
-	if err != nil {
-		return conversationFacts{}, err
-	}
-	if updated.Before(root.CreatedAt) {
-		updated = root.CreatedAt
-	}
-	out := conversationFacts{ConversationID: id, UpdatedAt: updated, MessageCount: messages, StandingAgentID: seam.OpaqueID(root.StandingAgentID),
-		HeadID: seam.OpaqueID(head.HeadID), Generation: int(head.Generation), CreatedAt: root.CreatedAt,
-		Title: meta.Title, TitleSource: meta.TitleSource, MetadataRevision: meta.Revision, Root: seam.OpaqueID(meta.RootID)}
-	if meta.ParentID != "" {
-		parent := seam.OpaqueID(meta.ParentID)
-		out.Parent = &parent
-	}
-	if meta.BranchHeadID != "" {
-		branchHead := seam.OpaqueID(meta.BranchHeadID)
-		out.BranchHead = &branchHead
-	}
-	return out, nil
+	return files.conversationFacts(ctx, id, nil)
 }
 
 // setConversationLineage appends the lineage fact line (root, parent, branch head).

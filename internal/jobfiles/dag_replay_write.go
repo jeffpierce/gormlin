@@ -55,7 +55,7 @@ func (s *Store) createDAGReplayAtStamp(ctx context.Context, stamp RetainedStamp,
 		return
 	}
 	s.noteFinalizationMutationLocked(job.ID)
-	s.noteRetainedChangeLocked()
+	s.noteRetainedChangeLocked(job.ID)
 	s.inventoryVersion++
 	slot.Attempted, attempted = true, true
 	if err = s.writeEnvelopeLocked(Folder, job); err != nil {
@@ -156,7 +156,7 @@ func (s *Store) replaceDAGReplay(ctx context.Context, expected, next Job, slot *
 		return ErrFinalizationChanged
 	}
 	s.noteFinalizationMutationLocked(expected.ID)
-	s.noteRetainedChangeLocked()
+	s.noteRetainedChangeLocked(expected.ID)
 	s.inventoryVersion++
 	slot.Attempted = cloneJob(next)
 	if err = s.writeEnvelopeLocked(home, next); err != nil {

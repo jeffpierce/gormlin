@@ -75,9 +75,16 @@ type transcriptFileLine struct {
 	Value  json.RawMessage      `json:"value,omitempty"`
 }
 
+// transcriptFileState is one transcript as parsed. Lines are only appended
+// to it; a transcript read again from disk gets a new state. What is derived
+// from its lines is kept on it at the line count it was derived at: the
+// committed projection (transcript_committed_fold.go) and the conversation
+// list facts (transcript_catalog_facts.go).
 type transcriptFileState struct {
-	byID    map[string]transcriptFileLine
-	ordered []transcriptFileLine
+	byID      map[string]transcriptFileLine
+	ordered   []transcriptFileLine
+	committed *committedFold
+	catalog   *catalogFactsMemo
 }
 
 // TranscriptFiles implements the earlier implementation's append-only JSONL generation model

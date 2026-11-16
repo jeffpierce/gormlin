@@ -106,7 +106,7 @@ func (s *Store) CreateIfAbsentAtStamp(ctx context.Context, expected RetainedStam
 	}
 	// Invalidate before I/O, including errors or a panic after publication.
 	s.noteFinalizationMutationLocked(prepared.ID)
-	s.noteRetainedChangeLocked()
+	s.noteRetainedChangeLocked(prepared.ID)
 	s.inventoryVersion++
 	attempted = true
 	if err = s.writeEnvelopeLocked(Folder, prepared); err != nil {

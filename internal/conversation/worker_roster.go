@@ -11,7 +11,16 @@ import (
 
 const workerRosterMaxPage = 50
 
+// ReadWorkerRoster reads one page of the principal's workers and writes the
+// read's one log line (worker_roster_trace.go).
 func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversationID seam.OpaqueID, rawCursor string, limit int) (seam.WorkerRosterPage, error) {
+	started, trace := time.Now(), &rosterTrace{}
+	page, err := s.readWorkerRosterPage(ctx, principal, parentConversationID, rawCursor, limit, trace)
+	s.logRosterRead(principal, parentConversationID, rawCursor, limit, page, trace, started, err)
+	return page, err
+}
+
+func (s *Store) readWorkerRosterPage(ctx context.Context, principal, parentConversationID seam.OpaqueID, rawCursor string, limit int, trace *rosterTrace) (seam.WorkerRosterPage, error) {
 	page := seam.WorkerRosterPage{Rows: []seam.WorkerRosterRow{}, ObservedAt: time.Now().UTC()}
 	if s == nil || s.homes == nil || limit < 1 || limit > workerRosterMaxPage {
 		return page, fmt.Errorf("worker roster read requires a page size 1..%d", workerRosterMaxPage)
@@ -37,7 +46,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 			return page, admissionProtocol("worker_roster_cursor", "The worker roster cursor is invalid.")
 		}
 	}
-	origins, err := s.workerRosterOrigins(ctx)
+	origins, scanned, err := s.workerRosterOrigins(ctx, trace)
 	if err != nil {
 		return page, err
 	}
@@ -145,7 +154,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 				}
 				if inv.Invocation.Result != nil {
 					projectRosterTerminal(&row, inv.Invocation.Result, inv.Invocation.TerminalAt)
-				} else if err := s.projectRosterJob(&row); err != nil {
+				} else if err := s.projectRosterJob(&row, scanned, trace); err != nil {
 					return seam.WorkerRosterPage{}, err
 				}
 				projectRosterOperatorStop(&row, inv.Invocation.Result, operatorStop, row.RolloverCommandID, true)
@@ -192,7 +201,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 				}
 				if stop != nil && !boot {
 					projectRosterPreAdmissionStop(&row, stop)
-				} else if err := s.projectRosterJob(&row); err != nil {
+				} else if err := s.projectRosterJob(&row, scanned, trace); err != nil {
 					return seam.WorkerRosterPage{}, err
 				}
 				s.annotateLegacyChildDelivery(ctx, &row)
@@ -204,7 +213,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 				return seam.WorkerRosterPage{}, stopErr
 			}
 			if boot {
-				if err := s.projectRosterJob(&row); err != nil {
+				if err := s.projectRosterJob(&row, scanned, trace); err != nil {
 					return seam.WorkerRosterPage{}, err
 				}
 			} else {

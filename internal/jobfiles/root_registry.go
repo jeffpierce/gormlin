@@ -31,6 +31,8 @@ type rootAuthority struct {
 	archiveRevision       uint64
 	retainedEpoch         string
 	retainedRevision      uint64
+	scanned               map[string]scannedEnvelope // envelopes kept between scans (retained_scan_cache.go)
+	scanReads             uint64
 	finalization          map[string]*finalizationWatch
 	baselineWatchCount    int // bounded independently of release reservations
 	baselineBatchCount    int

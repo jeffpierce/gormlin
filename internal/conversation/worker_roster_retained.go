@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -16,23 +17,35 @@ import (
 // unrelated damaged evidence is fatal. Assignments being written while the
 // list is read (agents at work) are not damage: the roster shows what the
 // process holds, and a change during the read is shown by the next read.
-func (s *Store) workerRosterOrigins(ctx context.Context) ([]childOriginRecord, error) {
+//
+// Every page checks the whole retained inventory, at the cost of what changed:
+// the jobs home opens only files that changed since a scan last read them, and
+// a child body already checked at that same read is not decoded again. The
+// active assignment envelopes the scan saw are returned for the rows; when the
+// home changed during the scan none are returned and each row reads its own.
+func (s *Store) workerRosterOrigins(ctx context.Context, trace *rosterTrace) ([]childOriginRecord, map[seam.OpaqueID]jobfiles.Job, error) {
 	if s == nil || s.homes == nil || s.homes.Jobs == nil {
-		return nil, fmt.Errorf("worker assignment storage is unavailable")
+		return nil, nil, fmt.Errorf("worker assignment storage is unavailable")
 	}
 	root, err := s.childCapturePendingRoot()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	started := time.Now()
 	origins, err := s.childOriginList()
+	trace.listed = time.Since(started)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	known := make(map[seam.OpaqueID]bool, len(origins))
 	for _, rec := range origins {
 		known[rec.Admission.WorkOriginID] = true
 	}
-	_, err = s.homes.Jobs.ScanRetained(ctx, func(entry jobfiles.RetainedEntry) error {
+	checked := s.rosterChecks.snapshot()
+	next := make(map[seam.OpaqueID]uint64, len(checked))
+	envelopes := make(map[seam.OpaqueID]jobfiles.Job, len(origins))
+	started = time.Now()
+	stamp, counts, err := s.homes.Jobs.ScanRetainedKind(ctx, childJobKind, func(entry jobfiles.RetainedEntry) error {
 		id := seam.OpaqueID(entry.ID)
 		isPending := known[id] && checkPendingChildCaptureOrigin(root, id) != nil
 		if entry.Problem != "" {
@@ -50,14 +63,31 @@ func (s *Store) workerRosterOrigins(ctx context.Context) ([]childOriginRecord, e
 		if entry.Archived || entry.Job.Kind != childJobKind {
 			return nil
 		}
-		var retained childOriginRecord
-		if json.Unmarshal(entry.Job.Body, &retained) != nil || retained.Admission.WorkOriginID == "" || string(retained.Admission.WorkOriginID) != entry.ID {
-			return fmt.Errorf("worker assignment %s is unreadable or has a conflicting origin", entry.ID)
+		if entry.ReadSeq == 0 || checked[id] != entry.ReadSeq {
+			var retained childOriginRecord
+			if json.Unmarshal(entry.Job.Body, &retained) != nil || retained.Admission.WorkOriginID == "" || string(retained.Admission.WorkOriginID) != entry.ID {
+				return fmt.Errorf("worker assignment %s is unreadable or has a conflicting origin", entry.ID)
+			}
+			trace.decoded++
+		} else {
+			trace.kept++
 		}
+		if entry.ReadSeq != 0 {
+			next[id] = entry.ReadSeq
+		}
+		envelope := entry.Job
+		envelope.Body = nil
+		envelopes[id] = envelope
 		return nil
 	})
+	trace.scan, trace.stamp, trace.scanned = counts, stamp, time.Since(started)
 	if err != nil && !errors.Is(err, jobfiles.ErrRetainedChanged) {
-		return nil, fmt.Errorf("read retained worker assignments: %w", err)
+		return nil, nil, fmt.Errorf("read retained worker assignments: %w", err)
 	}
-	return origins, ctx.Err()
+	if err != nil {
+		trace.changed, envelopes = true, nil
+	} else {
+		s.rosterChecks.replace(next)
+	}
+	return origins, envelopes, ctx.Err()
 }

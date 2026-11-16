@@ -56,7 +56,14 @@ func (r *Router) routeConversation(env Envelope, deps Deps, log *slog.Logger) {
 	if env.Kind == KindCommand {
 		lane = seam.LaneCommand
 	}
-	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
+	submit := deps.Lanes.SubmitRequest
+	if env.SchemaVersion == SchemaConversationCatalog {
+		// The conversation list is a state read, but the first one in a
+		// process parses every transcript. It runs beside the diagnostic
+		// drainer, so page reads and UI receipts never queue behind it.
+		submit = deps.Lanes.SubmitRecoveryRequest
+	}
+	ok, rejection := submit(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		body, err := conversationRequest(ctx, env, deps, log)

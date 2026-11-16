@@ -8,11 +8,18 @@ import (
 // projectRosterJob sets a row from the child's assignment job, the one durable
 // record of how a child ended. In-process invocations, results and dispatch
 // intents end with the host, so a child of an earlier run is read from here;
-// boot has already turned a job left running or held into interrupted.
-func (s *Store) projectRosterJob(row *seam.WorkerRosterRow) error {
-	job, err := s.homes.Jobs.Read(string(row.WorkOriginID))
-	if err != nil {
-		return err
+// boot has already turned a job left running or held into interrupted. The
+// envelope is the one this page's scan saw when it has it, else the job file.
+func (s *Store) projectRosterJob(row *seam.WorkerRosterRow, scanned map[seam.OpaqueID]jobfiles.Job, trace *rosterTrace) error {
+	job, seen := scanned[row.WorkOriginID]
+	if !seen {
+		var err error
+		if job, err = s.homes.Jobs.Read(string(row.WorkOriginID)); err != nil {
+			return err
+		}
+		if trace != nil {
+			trace.opened++
+		}
 	}
 	switch job.State {
 	case jobfiles.StateDone:

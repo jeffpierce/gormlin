@@ -151,7 +151,7 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 	}
 	// Even an error can leave the replacement outcome uncertain.
 	s.noteFinalizationMutationLocked(job.ID)
-	s.noteRetainedChangeLocked()
+	s.noteRetainedChangeLocked(job.ID)
 	*notify = func() {
 		defer finish()
 		s.changed(job.Kind)

@@ -96,7 +96,7 @@ func (s *Store) placeDeferred(id, to string) (notify func(), result error) {
 	// Partial progress is visible even on failure; invalidate every affected view.
 	changed, kind = true, job.Kind
 	s.noteFinalizationMutationLocked(id)
-	s.noteRetainedChangeLocked()
+	s.noteRetainedChangeLocked(id)
 	for _, ext := range Sidecars {
 		home, err := s.uniqueLocked(id, ext)
 		if err != nil {
@@ -210,7 +210,7 @@ func (s *Store) deleteRetainedSlot(id, by string, expected *Job, notify *func())
 		}
 	}
 	s.noteFinalizationMutationLocked(id)
-	s.noteRetainedChangeLocked()
+	s.noteRetainedChangeLocked(id)
 	for _, ext := range Sidecars {
 		for _, home := range []string{Folder, ArchiveFolder} {
 			rel := home + "/" + id + ext

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"sort"
 	"time"
 
@@ -51,6 +52,8 @@ func newer(a, b conversationFacts) bool {
 // transcript facts. The cursor is a keyset coordinate within one in-process
 // catalog revision; a changed revision refuses the page.
 func (s *Store) QueryConversations(ctx context.Context, query seam.ConversationCatalogQuery) (out seam.ConversationCatalog, err error) {
+	started, trace := time.Now(), &catalogTrace{}
+	defer func() { s.logCatalogRead(query, out, trace, started, err) }()
 	out.Conversations = []seam.ConversationCatalogEntry{}
 	limit := query.Limit
 	if limit == 0 {
@@ -71,7 +74,7 @@ func (s *Store) QueryConversations(ctx context.Context, query seam.ConversationC
 	if err != nil {
 		return out, err
 	}
-	all, err := listConversationFacts(ctx)
+	all, err := listConversationFactsTraced(ctx, trace)
 	if err != nil {
 		return out, err
 	}
@@ -116,9 +119,31 @@ func (s *Store) QueryConversations(ctx context.Context, query seam.ConversationC
 		}
 		out.Conversations = append(out.Conversations, entry)
 	}
-	s.log.Info("conversation: catalog snapshot", "module", "conversation", "catalog_revision", out.Revision,
-		"standing_route_id", out.StandingRoute.RouteID, "route_revision", out.StandingRoute.Revision,
-		"main_conversation_id", out.StandingRoute.Target.ConversationID,
-		"rows", len(out.Conversations), "has_next", out.NextCursor != nil, "limit", limit)
 	return out, nil
+}
+
+// logCatalogRead writes the list read's one line: at debug always, at INFO
+// when it took longer than slowListRead. It names counts and identities only.
+func (s *Store) logCatalogRead(query seam.ConversationCatalogQuery, out seam.ConversationCatalog, trace *catalogTrace, started time.Time, err error) {
+	if s == nil || s.log == nil {
+		return
+	}
+	elapsed := time.Since(started)
+	level := slog.LevelDebug
+	if elapsed >= slowListRead {
+		level = slog.LevelInfo
+	}
+	outcome := "served"
+	if err != nil {
+		outcome = "failed"
+	}
+	limit := query.Limit
+	if limit == 0 {
+		limit = 25
+	}
+	s.log.Log(context.Background(), level, "conversation: catalog read", "module", string(seam.ModuleConversation), "outcome", outcome,
+		"limit", limit, "cursor_present", query.Cursor != "", "rows", len(out.Conversations), "has_next", out.NextCursor != nil,
+		"transcripts_known", trace.listed, "transcripts_parsed", trace.loaded, "conversations_derived", trace.computed, "conversations_kept", trace.kept,
+		"catalog_revision", out.Revision, "standing_route_id", out.StandingRoute.RouteID, "route_revision", out.StandingRoute.Revision,
+		"main_conversation_id", out.StandingRoute.Target.ConversationID, "elapsed_ms", elapsed.Milliseconds())
 }

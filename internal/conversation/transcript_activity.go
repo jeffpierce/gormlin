@@ -19,25 +19,15 @@ func (f *TranscriptFiles) Activity(ctx context.Context, conversationID string) (
 	if err != nil {
 		return time.Time{}, 0, err
 	}
-	projection, err := projectCommitted(conversationID, state.ordered)
-	if err != nil {
-		return time.Time{}, 0, err
+	return stateActivity(conversationID, state)
+}
+
+// stateActivity reads Activity from the kept projection: a message counts
+// once a result committed it, and each committed message line is one entry.
+func stateActivity(conversationID string, state *transcriptFileState) (time.Time, int, error) {
+	projection := state.committedOf(conversationID)
+	if projection.err != nil {
+		return time.Time{}, 0, projection.err
 	}
-	var last time.Time
-	messages := 0
-	for _, line := range state.ordered {
-		if line.Kind != "message" && line.Kind != "result" && line.Kind != "admission" {
-			continue
-		}
-		if line.Kind == "message" {
-			if !projection.entries[line.EntryID] {
-				continue
-			}
-			messages++
-		}
-		if line.At.After(last) {
-			last = line.At
-		}
-	}
-	return last.UTC(), messages, nil
+	return projection.lastTurn.UTC(), len(projection.p.entries), nil
 }

@@ -149,7 +149,7 @@ func (s *Store) replaceRetainedPinnedWithKind(ctx context.Context, expected, nex
 	}
 	entry.revision = pin.revision
 	next.Body = append([]byte(nil), next.Body...)
-	s.noteRetainedChangeLocked()
+	s.noteRetainedChangeLocked(expected.ID)
 	if archived {
 		s.archiveRevision++
 	}

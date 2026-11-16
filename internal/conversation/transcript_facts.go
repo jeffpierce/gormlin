@@ -73,15 +73,22 @@ func (f *TranscriptFiles) ReadFact(ctx context.Context, conversationID, name str
 	if err != nil {
 		return false, err
 	}
+	return readStateFact(conversationID, state, name, out)
+}
+
+// readStateFact is ReadFact over a parsed transcript; the caller holds the
+// transcript lock. The head is the last head of the kept projection.
+func readStateFact(conversationID string, state *transcriptFileState, name string, out any) (bool, error) {
 	if name == factHead {
-		projection, err := projectCommitted(conversationID, state.ordered)
-		if err != nil {
-			return false, err
+		projection := state.committedOf(conversationID)
+		if projection.err != nil {
+			return false, projection.err
 		}
-		if len(projection.heads) == 0 {
+		heads := projection.p.heads
+		if len(heads) == 0 {
 			return false, nil
 		}
-		raw, err := json.Marshal(projection.heads[len(projection.heads)-1])
+		raw, err := json.Marshal(heads[len(heads)-1])
 		if err != nil {
 			return false, err
 		}
