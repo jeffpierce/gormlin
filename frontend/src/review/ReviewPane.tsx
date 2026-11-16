@@ -10,6 +10,7 @@ import { ReviewDiffFile } from './ReviewDiffFile';
 import { ReviewRecoveryPanel } from './ReviewRecoveryPanel';
 import { ReviewRejectButton } from './ReviewRejectButton';
 import { ReviewRevertButton } from './ReviewRevertButton';
+import { ReviewCancelLandingButton } from './ReviewCancelLandingButton';
 import { ReviewFeedbackButton } from './ReviewFeedbackButton';
 import { ReviewFeedbackOutcome } from './ReviewFeedbackOutcome';
 import { ReviewRetainedRequests } from './ReviewRetainedRequests';
@@ -120,9 +121,11 @@ export function ReviewPane({ model, embedded = false, projection, onSelectRetain
     </button>)}</div></nav>
     {proposal.state === 'changes_requested' && <ReviewFeedbackOutcome feedback={feedback} replacement={replacement} onSelect={model.select} />}
     {model.actions[0]?.action === 'open_editor' && <div className="reviewPane__outcome" role="status"><StatusIndicator state={stateFor(model.actions[0].state === 'launched' ? 'completed' : model.actions[0].state === 'failed' ? 'failed' : model.actions[0].state === 'interrupted' ? 'interrupted' : 'pending')} /><span>{model.actions[0].state === 'launched' ? 'Editor process launched' : model.actions[0].error || `Editor launch: ${model.actions[0].state}`}</span></div>}
+    {proposal.state === 'proposed' && model.actions[0]?.action === 'approve' && model.actions[0].state === 'cancelled' && <div className="reviewPane__outcome" role="status"><StatusIndicator state={stateFor('cancelled')} /><span>Landing cancelled before the change was applied</span></div>}
     {proposal.state !== 'proposed' && proposal.state !== 'changes_requested' && <div className="reviewPane__outcome" role="status"><span aria-hidden={partial || undefined}><StatusIndicator showWord={!partial} state={stateFor(['landed', 'reverted', 'rejected'].includes(proposal.state) ? 'completed' : proposal.state === 'failed' ? 'failed' : ['interrupted', 'revert_interrupted'].includes(proposal.state) ? 'failed' : partial ? 'holding' : 'running')} /></span>
       <span>{proposal.state === 'partially_landed' ? 'Change partially landed' : proposal.state === 'partially_reverted' ? 'Change partially reverted' : proposal.state === 'landed' ? 'Change landed' : proposal.state === 'rejected' ? 'Change rejected' : proposal.state === 'approved' ? 'Approved · waiting for landing' : proposal.state === 'landing' ? 'Landing approved change' : proposal.state === 'interrupted' ? 'Landing interrupted · reconcile before another attempt' : proposal.state === 'revert_queued' ? 'Revert queued' : proposal.state === 'reverting' ? aggregate ? 'Creating inverse commits' : 'Creating the inverse commit' : proposal.state === 'reverted' ? aggregate ? 'Change reverted by inverse commits' : 'Change reverted by an inverse commit' : proposal.state === 'revert_interrupted' ? 'Revert interrupted · inspect before another effect' : proposal.state}</span>
       {model.actions[0]?.commit && <code>{model.actions[0].commit}</code>}{model.actions[0]?.error && <span>{model.actions[0].error}</span>}
+      {!aggregate && (proposal.state === 'approved' || proposal.state === 'landing') && <ReviewCancelLandingButton key={`cancel:${proposal.proposal_id}`} proposal={proposal} runId={proposal.run_id} journal={model.journal} onRefresh={model.refresh} />}
     </div>}
     {rejectionReason !== undefined && <details className="reviewPane__feedbackDetails reviewPane__helper"><summary>Rejection reason</summary>
       <dl><dt>Submitted reason</dt><dd className="reviewRetained__text">{rejectionReason}</dd></dl>

@@ -42,22 +42,29 @@ func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, co
 	if err != nil {
 		return reply, err
 	}
-	if h.editor == nil {
-		return reply, errors.New("review: configure an editor executable in Admin before opening files")
+	// The reader supplies the editor set in Admin, or the system's own opener
+	// for the file when none is set; an empty executable means neither exists.
+	config := EditorConfig{}
+	if h.editor != nil {
+		config = h.editor()
 	}
-	config := h.editor()
+	refuse := func(message string, cause error) (seam.ReviewActionReceipt, error) {
+		h.log.WarnContext(ctx, "review editor launch refused", "module", "review", "proposal_id", proposal.ID, "config_revision", config.Revision,
+			"executable", filepath.Base(config.Executable), "decision", message, "cause", cause)
+		return reply, errors.New(message)
+	}
 	if !filepath.IsAbs(config.Executable) {
-		return reply, errors.New("review: configure an absolute editor executable in Admin")
+		return refuse("No editor was found. Set one in Admin to open files.", nil)
 	}
 	info, err := os.Stat(config.Executable)
 	if err != nil {
-		return reply, err
+		return refuse("The editor program could not be found. Check the editor set in Admin.", err)
 	}
 	if !info.Mode().IsRegular() {
-		return reply, errors.New("review: configured editor is not an executable file")
+		return refuse("The editor set in Admin is not a program file.", nil)
 	}
-	// Opening the configured interactive editor is the requested effect. There
-	// is no shell command parsing and no provider-controlled executable.
+	// Opening the editor is the requested effect. There is no shell command
+	// parsing and no provider-controlled executable.
 	process := procspawn.Command(config.Executable, append(append([]string(nil), config.Arguments...), path)...)
 	process.Dir = filepath.Dir(path)
 	err = process.Start()
@@ -73,6 +80,6 @@ func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, co
 			reply.State = "interrupted"
 		}
 	}
-	h.log.InfoContext(ctx, "review editor launch", "module", "review", "task_id", reply.TaskID, "proposal_id", proposal.ID, "config_revision", config.Revision, "pid", pid, "state", reply.State, "cause", reply.Error, "settled_at", time.Now().UTC())
+	h.log.InfoContext(ctx, "review editor launch", "module", "review", "task_id", reply.TaskID, "proposal_id", proposal.ID, "config_revision", config.Revision, "executable", filepath.Base(config.Executable), "pid", pid, "state", reply.State, "cause", reply.Error, "settled_at", time.Now().UTC())
 	return reply, err
 }

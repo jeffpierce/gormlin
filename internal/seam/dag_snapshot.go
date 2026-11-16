@@ -54,6 +54,9 @@ type DAGTaskSnapshot struct {
 	Attempts          []DAGAttemptSnapshot `json:"attempts"`
 	// ReviewHold is the host's record of a hold a reviewer's verdict caused; absent on every other task.
 	ReviewHold *DAGReviewHold `json:"review_hold,omitempty"`
+	// GatedBy names the held task a pending task waits behind, directly or
+	// through other waiting tasks; absent when nothing it waits on is held.
+	GatedBy OpaqueID `json:"gated_by,omitempty"`
 }
 type DAGRunSummary struct {
 	StopRequested bool                   `json:"stop_requested"`

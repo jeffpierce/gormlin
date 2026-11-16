@@ -9,7 +9,7 @@ func (h *Host) interruptUnsettled(task string) {
 		if err != nil {
 			return err
 		}
-		if action.State != "running" && action.State != "ref_pending" {
+		if action.State != "running" && action.State != "ref_pending" && action.State != "cancel_requested" {
 			return nil
 		}
 		row, err := h.book.proposal(action.ProposalID, "")

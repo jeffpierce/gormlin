@@ -54,6 +54,8 @@ const (
 	ReviewCmdRevert          ReviewCommandAction = "revert"
 	ReviewCmdReconcileRevert ReviewCommandAction = "reconcile_revert"
 	ReviewCmdRepairRevert    ReviewCommandAction = "repair_revert"
+	// ReviewCmdCancelLanding stops an approved change's landing while no ref has moved (internal/review/landing_cancel.go).
+	ReviewCmdCancelLanding ReviewCommandAction = "cancel_landing"
 )
 
 type ReviewDiffLineKind string
@@ -115,6 +117,10 @@ const (
 	ReviewActionRepairingRevert ReviewActionState = "repairing_revert"
 	// ReviewActionRejected is the receipt of a reject command (internal/review/reject.go).
 	ReviewActionRejected ReviewActionState = "rejected"
+	// A landing asked to stop before its ref update, and one stopped with the
+	// repository read back at its state before the landing.
+	ReviewActionCancelRequested ReviewActionState = "cancel_requested"
+	ReviewActionCancelled       ReviewActionState = "cancelled"
 )
 
 type ReviewFeedbackStage string

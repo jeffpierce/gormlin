@@ -72,4 +72,4 @@ func (b *book) countActions(proposalID string, states ...string) int {
 
 // activeEffectStates are the action states during which an effect or its
 // reconciliation may be running.
-var activeEffectStates = []string{"queued", "running", "ref_pending", "reconciling", "repairing_index", "repairing_revert"}
+var activeEffectStates = []string{"queued", "running", "ref_pending", "cancel_requested", "reconciling", "repairing_index", "repairing_revert"}

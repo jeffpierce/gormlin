@@ -3,13 +3,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { DAGAgentSummary, DAGAttemptSnapshot, DAGTaskCommand, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
-import { stateFor } from '../state-vocab';
+import { stateFor, type PresentationState } from '../state-vocab';
+import type { ActiveWorkState } from '../bridge/generated/common.gen';
 import WorkerControlsDisclosure from '../worker-control/WorkerControlsDisclosure';
 import { controlPlaneError } from './useControlPlane';
 import type { BoardLaneDismissalController } from './useBoardLaneDismissal';
 import type { DAGTaskActions } from './useDAGTaskActions';
 import { reasonText } from './reasonText';
-import { indicator } from './DAGJobsShared';
+import { indicator, taskShownState } from './DAGJobsShared';
 import { useNow } from './useNow';
 
 const cancelableAttemptStates = new Set(['pending', 'ready', 'running', 'held']);
@@ -34,6 +35,8 @@ interface BoardAgentLaneProps {
   readonly agent: DAGAgentSummary;
   readonly tasks: readonly DAGTaskSnapshot[];
   readonly parentConversationId?: string;
+  /** The host's work state for the parent conversation, when this lane is the run's parent and it is mid-turn. */
+  readonly conversationWork?: ActiveWorkState;
   readonly client: HostClient;
   readonly selectedTaskId: string;
   readonly runId: string;
@@ -45,15 +48,24 @@ interface BoardAgentLaneProps {
 }
 
 const taskPriority = (task: DAGTaskSnapshot): number => ({ running: 0, held: 1, ready: 2, pending: 3, interrupted: 4, failed: 5, completed: 6, cancelled: 7 }[task.state] ?? 8);
-const laneState = (tasks: readonly DAGTaskSnapshot[]) => {
-  if (tasks.length === 0) return stateFor('empty');
-  if (tasks.some((task) => task.state === 'running')) return stateFor('running');
-  if (tasks.some((task) => task.state === 'held')) return stateFor('holding');
-  if (tasks.some((task) => task.state === 'failed')) return stateFor('failed');
-  if (tasks.some((task) => task.state === 'interrupted')) return stateFor('interrupted');
-  if (tasks.some((task) => task.state === 'pending' || task.state === 'ready')) return stateFor('pending');
-  if (tasks.every((task) => task.state === 'cancelled')) return stateFor('cancelled');
-  return stateFor('completed');
+type LaneStatus = { readonly glyph: PresentationState; readonly word: 'Working' | 'Holding' | 'Error' | 'Interrupted' | 'Queued' | 'Idle' };
+const lane = (glyph: PresentationState, word: LaneStatus['word']): LaneStatus => ({ glyph, word });
+/**
+ * A lane's state word, from what the host reports for this run's work on the lane: a running task is Working, a
+ * held one Holding, a failed one Error; admitted work that has not started is Queued; nothing under way is Idle.
+ * A lane with no task in the run (the run's parent) reads its conversation's host work state instead. There is
+ * no Thinking: the host does not tell an agent's reasoning apart from its other work.
+ */
+const laneStatus = (tasks: readonly DAGTaskSnapshot[], conversationWork?: ActiveWorkState): LaneStatus => {
+  if (tasks.some((task) => task.state === 'running')) return lane(stateFor('running'), 'Working');
+  if (tasks.some((task) => task.state === 'held')) return lane(stateFor('holding'), 'Holding');
+  if (tasks.some((task) => task.state === 'failed')) return lane(stateFor('failed'), 'Error');
+  if (tasks.some((task) => task.state === 'interrupted')) return lane(stateFor('interrupted'), 'Interrupted');
+  if (tasks.some((task) => (task.state === 'pending' || task.state === 'ready') && task.current_attempt_id !== undefined)) return lane(stateFor('pending'), 'Queued');
+  if (tasks.length === 0 && (conversationWork === 'running' || conversationWork === 'cancelling')) return lane(stateFor('running'), 'Working');
+  if (tasks.length === 0 && conversationWork === 'operator_wait') return lane(stateFor('holding'), 'Holding');
+  if (tasks.length === 0 && conversationWork === 'queued') return lane(stateFor('pending'), 'Queued');
+  return lane(stateFor('empty'), 'Idle');
 };
 
 const currentTask = (tasks: readonly DAGTaskSnapshot[]): DAGTaskSnapshot | undefined => [...tasks]
@@ -68,9 +80,9 @@ const retainedNavigationTask = (tasks: readonly DAGTaskSnapshot[]): DAGTaskSnaps
   tasks.find((task) => observedChildAttempt(task) !== undefined);
 const taskTitle = (task: DAGTaskSnapshot): string => task.spec.title || task.spec.key;
 
-export function BoardAgentLane({ agent, tasks, parentConversationId, client, selectedTaskId, runId, runStopRequested, taskActions, onInspect, onOpenConversation, dismissal }: BoardAgentLaneProps) {
+export function BoardAgentLane({ agent, tasks, parentConversationId, conversationWork, client, selectedTaskId, runId, runStopRequested, taskActions, onInspect, onOpenConversation, dismissal }: BoardAgentLaneProps) {
   const selected = tasks.some((task) => task.task_id === selectedTaskId);
-  const status = laneState(tasks);
+  const { glyph: status, word: statusWord } = laneStatus(tasks, conversationWork);
   const task = currentTask(tasks);
   const attempt = currentAttempt(task);
   const progress = laneProgress(tasks);
@@ -114,13 +126,13 @@ export function BoardAgentLane({ agent, tasks, parentConversationId, client, sel
     const command: DAGTaskCommand = { command_id: crypto.randomUUID(), action: 'cancel', run_id: runId, task_id: task.task_id, expected_attempt_id: attempt.attempt_id };
     void taskActions.issue(command);
   };
-  const idle = status.kind === 'empty' || status.kind === 'completed' || status.kind === 'cancelled';
-  return <article className={`boardLane${selected ? ' boardLane--selected' : ''}${idle ? ' boardLane--idle' : ''}`} aria-label={`${agentName}, ${status.word}`}>
+  const idle = statusWord === 'Idle';
+  return <article className={`boardLane${selected ? ' boardLane--selected' : ''}${idle ? ' boardLane--idle' : ''}`} aria-label={`${agentName}, ${statusWord}`}>
     <div className="boardLane__row">
       <StatusIndicator state={status} showWord={false} className="boardLane__glyph" />
       <div className="boardLane__agent"><button type="button" className="boardLane__agentToggle" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}><strong>{agentName}</strong></button>{agent.definition_refusal &&
         <small className="boardLane__definitionRefusal" title={`${agent.definition_refusal.code}: ${agent.definition_refusal.cause}`}>Definition unavailable</small>}</div>
-      <div className="boardLane__state"><span style={{ color: status.textColorToken }}>{status.word}</span></div>
+      <div className="boardLane__state"><span style={{ color: status.textColorToken }}>{statusWord}</span></div>
       <div className="boardLane__task"><button type="button" className="boardLane__taskLink" onClick={() => task && onInspect(task.task_id)} disabled={!task}>{title}</button></div>
       <div className="boardLane__progress" aria-label={progress.known ? `Progress ${progress.text} tasks completed` : 'Task progress not reported'}>
         <span className="boardLane__progressTrack" role="progressbar" aria-hidden="true" aria-valuemin={0} aria-valuemax={tasks.length || undefined} aria-valuenow={progress.known ? tasks.filter((item) => item.state === 'completed').length : undefined}>
@@ -141,7 +153,7 @@ export function BoardAgentLane({ agent, tasks, parentConversationId, client, sel
     {expanded && <div className="boardLane__details">
       {tasks.length > 0 ? <ul>{tasks.map((item) => <li key={item.task_id}>
         <button type="button" onClick={() => onInspect(item.task_id)} aria-current={item.task_id === selectedTaskId ? 'true' : undefined}>{taskTitle(item)}</button>
-        <StatusIndicator state={indicator(item.state)} />
+        <StatusIndicator state={indicator(taskShownState(item))} />
         <span className="boardSurface__muted" title={item.reason || undefined}>{item.reason ? reasonText(item.reason) : item.state}</span>
       </li>)}</ul> : <p className="boardSurface__muted">No task assigned in this run.</p>}
       {controlsAttempt?.operation_id && <WorkerControlsDisclosure key={controlsAttempt.operation_id} client={client} operationId={controlsAttempt.operation_id}

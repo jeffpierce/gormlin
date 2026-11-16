@@ -23,7 +23,7 @@ export interface ReviewActionReceipt {
   readonly error?: string;
 }
 
-export type ReviewActionState = 'queued' | 'running' | 'ref_pending' | 'completed' | 'partial' | 'failed' | 'interrupted' | 'launching' | 'launched' | 'reconciling' | 'repairing_index' | 'reconciled' | 'repairing_revert' | 'rejected';
+export type ReviewActionState = 'queued' | 'running' | 'ref_pending' | 'completed' | 'partial' | 'failed' | 'interrupted' | 'launching' | 'launched' | 'reconciling' | 'repairing_index' | 'reconciled' | 'repairing_revert' | 'rejected' | 'cancel_requested' | 'cancelled';
 
 export interface ReviewCommand {
   readonly command_id: string;
@@ -37,7 +37,7 @@ export interface ReviewCommand {
   readonly reason?: string;
 }
 
-export type ReviewCommandAction = 'approve' | 'request_changes' | 'reject' | 'open_editor' | 'reconcile' | 'repair_index' | 'revert' | 'reconcile_revert' | 'repair_revert';
+export type ReviewCommandAction = 'approve' | 'request_changes' | 'reject' | 'open_editor' | 'reconcile' | 'repair_index' | 'revert' | 'reconcile_revert' | 'repair_revert' | 'cancel_landing';
 
 export interface ReviewDiffLine {
   readonly kind: ReviewDiffLineKind;
@@ -216,6 +216,7 @@ export interface RunArtifactFile {
   readonly exit_code?: number;
   readonly version_id?: string;
   readonly action?: RunArtifactAction;
+  readonly revert?: RunArtifactRevert;
   readonly sources: readonly RunArtifactSourceRef[];
 }
 
@@ -239,6 +240,12 @@ export interface RunArtifactResource {
   readonly label: string;
   readonly coverage?: JobOutputCoverage;
   readonly sources: readonly RunArtifactSourceRef[];
+}
+
+export interface RunArtifactRevert {
+  readonly proposal_id: string;
+  readonly revision: number;
+  readonly digest: string;
 }
 
 export interface RunArtifactSourceRef {

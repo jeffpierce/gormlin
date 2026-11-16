@@ -40,7 +40,7 @@ func NewHostWithCoAuthors(ctx context.Context, store *Store, editor EditorReader
 		}
 		moved := map[string]bool{}
 		for _, a := range store.book.actions {
-			if a.State != "running" && a.State != "ref_pending" && a.State != "repairing_revert" || moved[a.ProposalID] {
+			if a.State != "running" && a.State != "ref_pending" && a.State != "repairing_revert" && a.State != "cancel_requested" || moved[a.ProposalID] {
 				continue
 			}
 			moved[a.ProposalID] = true
@@ -57,7 +57,7 @@ func NewHostWithCoAuthors(ctx context.Context, store *Store, editor EditorReader
 		}
 		for _, a := range store.book.actions {
 			switch a.State {
-			case "running", "ref_pending", "launching", "reconciling", "repairing_index", "repairing_revert":
+			case "running", "ref_pending", "launching", "reconciling", "repairing_index", "repairing_revert", "cancel_requested":
 				store.book.setAction(a, "interrupted", "", "Host stopped before the effect outcome was retained; inspect its exact receipt before another effect.")
 			}
 		}
@@ -106,6 +106,9 @@ func (h *Host) Command(ctx context.Context, endpoint seam.SurfaceEndpoint, comma
 	}
 	if command.Action == "open_editor" {
 		return h.openEditor(ctx, endpoint, command)
+	}
+	if command.Action == "cancel_landing" {
+		return h.cancelLanding(ctx, endpoint, command)
 	}
 	if command.Action != "approve" || command.CommandID == "" || command.ProposalID == "" || command.Revision < 1 || command.Digest == "" || command.Feedback != "" || command.Path != "" || command.LocationID != "" || command.Reason != "" {
 		return seam.ReviewActionReceipt{}, errors.New("review: invalid approval command")
@@ -225,11 +228,10 @@ func (h *Host) execute(task string, proposal Proposal) {
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(h.ctx, 2*time.Minute)
 	defer cancel()
-	coAuthors := h.currentCoAuthors()
-	h.logLandingAttribution(task, proposal, coAuthors)
-	receipt, landingErr := LandWithCoAuthors(ctx, proposal, coAuthors, func(receipt LandingReceipt) error {
-		return h.saveReceipt(ctx, task, receipt)
-	})
+	receipt, cancelled, landingErr := h.landUnlessCancelled(ctx, task, proposal)
+	if cancelled {
+		return
+	}
 	state, proposalState, cause := "completed", "landed", ""
 	if landingErr != nil {
 		state, proposalState, cause = "failed", "failed", landingErr.Error()

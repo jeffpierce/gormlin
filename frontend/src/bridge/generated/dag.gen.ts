@@ -384,6 +384,7 @@ export interface DAGTaskSnapshot {
   readonly effective_result_id?: string;
   readonly attempts: readonly DAGAttemptSnapshot[];
   readonly review_hold?: DAGReviewHold;
+  readonly gated_by?: string;
 }
 
 export interface DAGTaskSpec {

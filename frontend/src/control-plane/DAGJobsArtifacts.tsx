@@ -22,6 +22,8 @@ export interface DAGJobsArtifactRow {
   readonly agentAttributions?: readonly RunArtifactAgentAttribution[];
   readonly state?: DAGJobsArtifactState;
   readonly action?: 'diff' | 'open';
+  /** The host offers the revert of the landed change this committed file came from. */
+  readonly revert?: true;
 }
 
 export interface DAGJobsArtifactGroup {
@@ -51,6 +53,8 @@ export interface DAGJobsArtifactsProps {
   readonly onReviewAll?: () => void;
   readonly onDiff?: (rowID: string) => void;
   readonly onOpen?: (rowID: string) => void;
+  readonly onRevert?: (rowID: string) => void;
+  readonly reverting?: (rowID: string) => boolean;
 }
 
 const groups: Record<DAGJobsArtifactGroupKind, { readonly label: string; readonly note: string }> = {
@@ -76,7 +80,7 @@ function groupHeading(group: DAGJobsArtifactGroup, model: DAGJobsArtifactsModel)
   return groups.committed;
 }
 
-export function DAGJobsArtifacts({ model, canReviewAll, reviewAllUnavailable, reviewAllPending, reviewAllError, onReviewAll, onDiff, onOpen }: DAGJobsArtifactsProps) {
+export function DAGJobsArtifacts({ model, canReviewAll, reviewAllUnavailable, reviewAllPending, reviewAllError, onReviewAll, onDiff, onOpen, onRevert, reverting }: DAGJobsArtifactsProps) {
   const reviewDisabled = canReviewAll !== true || !onReviewAll || reviewAllPending === true;
   const { announce } = useAnnouncer();
   // Rows that appeared since the last read of this run are announced once, politely. The first read of a run is silent.
@@ -105,13 +109,13 @@ export function DAGJobsArtifacts({ model, canReviewAll, reviewAllUnavailable, re
       const heading = groupHeading(group, model);
       return <section className="dagArtifacts__group" data-group={group.kind} aria-label={heading.label} key={`${group.kind}:${index}`}>
         <header className="dagArtifacts__groupHeader"><i aria-hidden="true" /><span className="dagArtifacts__groupLabel">{heading.label}</span><span className="dagArtifacts__groupNote">{heading.note}</span></header>
-        <div role="list">{group.rows.map((row) => <ArtifactRow key={row.id} row={row} onDiff={onDiff} onOpen={onOpen} />)}</div>
+        <div role="list">{group.rows.map((row) => <ArtifactRow key={row.id} row={row} onDiff={onDiff} onOpen={onOpen} onRevert={onRevert} reverting={reverting?.(row.id) === true} />)}</div>
       </section>;
     })}</div>
   </section>;
 }
 
-function ArtifactRow({ row, onDiff, onOpen }: Pick<DAGJobsArtifactsProps, 'onDiff' | 'onOpen'> & { readonly row: DAGJobsArtifactRow }) {
+function ArtifactRow({ row, onDiff, onOpen, onRevert, reverting }: Pick<DAGJobsArtifactsProps, 'onDiff' | 'onOpen' | 'onRevert'> & { readonly row: DAGJobsArtifactRow; readonly reverting: boolean }) {
   const separator = Math.max(row.path.lastIndexOf('/'), row.path.lastIndexOf('\\')) + 1;
   const action = row.action === 'diff' ? onDiff : row.action === 'open' ? onOpen : undefined;
   const actionLabel = row.action === 'diff' ? 'Diff' : 'Open';
@@ -121,7 +125,9 @@ function ArtifactRow({ row, onDiff, onOpen }: Pick<DAGJobsArtifactsProps, 'onDif
     <span className="dagArtifacts__path" title={qualifiedPath}><span>{row.path.slice(0, separator)}</span>{row.path.slice(separator)}</span>
     <ArtifactAttribution attributions={row.agentAttributions} legacyName={row.agentName} />
     <span className="dagArtifacts__stateColumn">{row.state && <ArtifactState state={row.state} />}</span>
-    <span className="dagArtifacts__actions">{row.action && <button {...getFocusRingProps('dagArtifacts__action target-size')} type="button" disabled={!action} onClick={() => action?.(row.id)} aria-label={`${actionLabel} ${qualifiedPath}`}>{actionLabel}</button>}</span>
+    <span className="dagArtifacts__actions">{row.action && <button {...getFocusRingProps('dagArtifacts__action target-size')} type="button" disabled={!action} onClick={() => action?.(row.id)} aria-label={`${actionLabel} ${qualifiedPath}`}>{actionLabel}</button>}
+      {row.revert && <button {...getFocusRingProps('dagArtifacts__action target-size')} type="button" disabled={!onRevert || reverting} onClick={() => onRevert?.(row.id)}
+        title="Reverts the whole change this file landed with" aria-label={`Revert the change that committed ${qualifiedPath}`}>{reverting ? 'Reverting…' : 'Revert'}</button>}</span>
   </div>;
 }
 

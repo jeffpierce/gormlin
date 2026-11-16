@@ -9,7 +9,7 @@ import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import type { DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import type { ControlPlane } from './useControlPlane';
 import { BoardAgentLane } from './BoardTaskLane';
-import { ageText, dateText, indicator, runStateLabel } from './DAGJobsShared';
+import { ageText, dateText, indicator, runStateLabel, taskShownState } from './DAGJobsShared';
 import { stateFor, type StateKind } from '../state-vocab';
 import type { BoardLaneDismissalController } from './useBoardLaneDismissal';
 import type { DAGTaskActions } from './useDAGTaskActions';
@@ -19,6 +19,7 @@ import { PolicyParkCards } from './PolicyParkCard';
 import type { RulingBannerState } from './useRulingBanner';
 import { StuckRunCards } from './StuckRunCards';
 import { dagRunRow } from './boardWork';
+import { liveRunStates } from '../dag/newestRun';
 import './BoardSurface.css';
 
 export interface BoardSurfaceProps {
@@ -56,8 +57,8 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
   const policyParks = usePolicyParks(client, active);
   const { snapshot } = plane;
   const run = snapshot?.run?.run_id === plane.selectedRunId ? snapshot?.run : undefined;
-  // A live run opens its detail (and its agent lanes) without a click.
-  const liveRunId = run && ['running', 'pending', 'ready', 'held'].includes(run.state) ? run.run_id : undefined;
+  // A live run opens its detail (and its agent lanes) without a click; the control plane's default run is the newest live one.
+  const liveRunId = run && liveRunStates.has(run.state) ? run.run_id : undefined;
   const runAge = run && Number.isFinite(Date.parse(run.created_at)) ? ageText(run.created_at) : undefined;
   const selectedTask = run?.tasks.find((task) => task.task_id === plane.selectedTaskId);
   const progress = run?.progress;
@@ -123,9 +124,10 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
       {visibleAgents.length === 0 ? <p className="boardSurface__empty">{agents.length === 0 ? 'No agent summaries were observed for this run.' : 'All observed agent lanes are dismissed for this run.'}</p> : <div className="boardSurface__laneTable"><div className="boardSurface__laneHeader" aria-hidden="true"><span /><span>AGENT</span><span>STATE</span><span>CURRENT TASK</span><span>PROGRESS</span><span>ELAPSED</span><span /></div>{visibleAgents.map((agent) => <BoardAgentLane key={agent.standing_agent_id} agent={agent}
         tasks={run.tasks.filter((task) => task.spec.standing_agent_id === agent.standing_agent_id)}
         parentConversationId={run.parent.standing_agent_id === agent.standing_agent_id ? run.parent.conversation_id : undefined}
+        conversationWork={run.parent.standing_agent_id === agent.standing_agent_id ? operations.find((item) => item.conversation_id === run.parent.conversation_id)?.state : undefined}
         client={client} selectedTaskId={plane.selectedTaskId} runId={run.run_id} runStopRequested={run.stop_requested === true} taskActions={taskActions}
         onInspect={(taskId) => { plane.selectTask(taskId); onOpenJobs(); }} onOpenConversation={onOpenConversation} dismissal={dismissal} />)}</div>}
-      {unboundTasks.length > 0 && <details className="boardSurface__unbound"><summary>{unboundTasks.length} task{unboundTasks.length === 1 ? '' : 's'} with no agent shown</summary><ul>{unboundTasks.map((task) => <li key={task.task_id}><button type="button" onClick={() => { plane.selectTask(task.task_id); onOpenJobs(); }}>{taskTitle(task)}</button><span>{task.spec.standing_agent_id} · {indicator(task.state).word}</span></li>)}</ul></details>}
+      {unboundTasks.length > 0 && <details className="boardSurface__unbound"><summary>{unboundTasks.length} task{unboundTasks.length === 1 ? '' : 's'} with no agent shown</summary><ul>{unboundTasks.map((task) => <li key={task.task_id}><button type="button" onClick={() => { plane.selectTask(task.task_id); onOpenJobs(); }}>{taskTitle(task)}</button><span>{task.spec.standing_agent_id} · {indicator(taskShownState(task)).word}</span></li>)}</ul></details>}
       {run.tasks.length === 0 && <p className="boardSurface__empty">No tasks are retained in this saved run.</p>}
     </section>}
     </section>}

@@ -53,7 +53,8 @@ func (w *windowStartup) composeReview(ctx context.Context, d windowDeps, workers
 		store := storeAuthority.UseAgentNames(d.configAuthority)
 		retained.artifacts = runartifacts.NewStore(d.homes, *w.objects, workers, func() runartifacts.EditorConfig {
 			snapshot := d.configAuthority.Current()
-			return runartifacts.EditorConfig{Executable: snapshot.Config.EditorExecutable, Arguments: snapshot.Config.EditorArguments, Revision: uint64(snapshot.Revision)}
+			executable, arguments := editorCommand(w.log, snapshot.Config.EditorExecutable, snapshot.Config.EditorArguments, uint64(snapshot.Revision))
+			return runartifacts.EditorConfig{Executable: executable, Arguments: arguments, Revision: uint64(snapshot.Revision)}
 		}, w.log)
 		artifacts := retained.artifacts
 		artifacts.SetRunSources(runartifacts.OwnedRunSources{Runs: workers, Reviews: store, Log: w.log})
@@ -71,7 +72,8 @@ func (w *windowStartup) composeReview(ctx context.Context, d windowDeps, workers
 	store, artifacts := retained.store, retained.artifacts
 	host, err := review.NewHostWithCoAuthors(w.ctx, store, func() review.EditorConfig {
 		snapshot := d.configAuthority.Current()
-		return review.EditorConfig{Executable: snapshot.Config.EditorExecutable, Arguments: snapshot.Config.EditorArguments, Revision: uint64(snapshot.Revision)}
+		executable, arguments := editorCommand(w.log, snapshot.Config.EditorExecutable, snapshot.Config.EditorArguments, uint64(snapshot.Revision))
+		return review.EditorConfig{Executable: executable, Arguments: arguments, Revision: uint64(snapshot.Revision)}
 	}, retained.feedback, func() []string {
 		return append([]string(nil), d.configAuthority.Current().Config.ReviewCoAuthorLines...)
 	})

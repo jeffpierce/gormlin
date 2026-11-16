@@ -2,14 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ReviewOpenTarget } from '../bridge/reviewProposal';
 import type { RunArtifactsOpenCommand, RunArtifactsOpenReceipt } from '../bridge/generated/review.gen';
-import type { RunReviewCaptureCommand, RunReviewCaptureReply } from '../bridge/generated/review.gen';
+import type { ReviewActionReceipt, ReviewCommand, RunReviewCaptureCommand, RunReviewCaptureReply } from '../bridge/generated/review.gen';
 import { ARTIFACT_READ_SUPERSEDED, readRunArtifactsSnapshot, type RunArtifactsSnapshot } from './readRunArtifactsSnapshot';
 import { projectRunArtifacts, runReviewSet } from './runArtifactPresentation';
 import { controlPlaneError } from './useControlPlane';
 import { adminErrorText } from '../admin/adminErrorText';
 
 export type ArtifactCommandRecord = { readonly kind: 'open'; readonly command: RunArtifactsOpenCommand; readonly receipt?: RunArtifactsOpenReceipt; readonly pending: boolean; readonly error: string }
-  | { readonly kind: 'capture'; readonly command: RunReviewCaptureCommand; readonly receipt?: RunReviewCaptureReply; readonly pending: boolean; readonly error: string };
+  | { readonly kind: 'capture'; readonly command: RunReviewCaptureCommand; readonly receipt?: RunReviewCaptureReply; readonly pending: boolean; readonly error: string }
+  | { readonly kind: 'revert'; readonly command: ReviewCommand; readonly receipt?: ReviewActionReceipt; readonly pending: boolean; readonly error: string };
 interface Observation {
   readonly scope: string; readonly snapshot?: RunArtifactsSnapshot; readonly loading: boolean; readonly error: string;
   readonly commands: readonly ArtifactCommandRecord[];
@@ -17,7 +18,8 @@ interface Observation {
 const empty = (scope: string): Observation => ({ scope, loading: false, error: '', commands: [] });
 /** Commands with the same target: a newer command for it replaces the earlier settled one. */
 const commandTarget = (record: ArtifactCommandRecord): string => record.kind === 'capture' ? 'capture'
-  : `open:${record.command.artifact_id}:${record.command.action}`;
+  : record.kind === 'revert' ? `revert:${record.command.proposal_id}`
+    : `open:${record.command.artifact_id}:${record.command.action}`;
 
 export function useDAGJobsArtifacts(client: HostClient, options: {
   readonly runId: string; readonly enabled: boolean; readonly active: boolean;
@@ -94,6 +96,13 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
         if (mounted.current && live.current.scope === scope && live.current.epoch === epoch && live.current.active && receipt.effect === 'review_diff_loaded' && receipt.state === 'loaded') {
           live.current.onReviewProposal?.(receipt.proposal_id!, { path: receipt.path, location_id: receipt.location_id, digest: receipt.digest, revision: receipt.revision });
         }
+      } else if (record.kind === 'revert') {
+        // The review host admits the revert of this exact landed change; its progress shows in the change's review.
+        const receipt = await client.reviewCommand(record.command);
+        const failed = receipt.state === 'failed' || receipt.state === 'interrupted';
+        saveCommand({ ...record, pending: false, error: failed ? receipt.error || 'The revert was not queued.' : '', receipt });
+        console.info('jobs.artifact.revert', { run_id: runId, proposal_id: record.command.proposal_id, command_id: record.command.command_id, state: receipt.state });
+        if (!failed && mounted.current && live.current.scope === scope && live.current.epoch === epoch && live.current.active) live.current.onReviewProposal?.(receipt.proposal_id);
       } else {
         const receipt = await client.captureRunReview(record.command);
         saveCommand({ ...record, pending: false, error: '', receipt });
@@ -111,6 +120,16 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
       artifact_id: file.artifact_id, source_id: target.source_id, action: target.kind,
       ...(target.version_id === undefined ? {} : { version_id: target.version_id }), ...(target.location_id === undefined ? {} : { location_id: target.location_id }) };
     void execute({ kind: 'open', command, pending: false, error: '' });
+  };
+  const revert = (rowId: string) => {
+    const target = presentation?.rows.get(rowId)?.revert;
+    if (!target) return;
+    const command: ReviewCommand = { command_id: crypto.randomUUID(), proposal_id: target.proposal_id, revision: target.revision, digest: target.digest, action: 'revert' };
+    void execute({ kind: 'revert', command, pending: false, error: '' });
+  };
+  const reverting = (rowId: string): boolean => {
+    const target = presentation?.rows.get(rowId)?.revert;
+    return target !== undefined && observation.commands.some((record) => record.kind === 'revert' && record.pending && record.command.proposal_id === target.proposal_id);
   };
   const sourceSet = snapshot ? runReviewSet(snapshot) : undefined;
   const canReviewAll = qualified && active && !observation.error && Boolean(onReviewProposal && sourceSet) && snapshot?.uncommitted_count !== 0;
@@ -130,6 +149,7 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
   return { ...observation, model: presentation?.model, canReviewAll, reviewAll, reviewAllUnavailable,
     reviewAllPending: capture?.pending === true, reviewAllError: capture?.error ?? '',
     onDiff: onReviewProposal && !observation.error ? (id: string) => open(id, 'diff') : undefined, onOpen: !observation.error ? (id: string) => open(id, 'open') : undefined,
+    onRevert: !observation.error ? revert : undefined, reverting,
     refresh, retry: (record: ArtifactCommandRecord) => void execute(record) };
 }
 export type DAGJobsArtifactsController = ReturnType<typeof useDAGJobsArtifacts>;

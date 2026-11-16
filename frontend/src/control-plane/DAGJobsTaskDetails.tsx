@@ -8,7 +8,7 @@ import { ReviewHoldPanel } from '../dag/ReviewHoldPanel';
 import WorkerControlsDisclosure from '../worker-control/WorkerControlsDisclosure';
 import { ChildResultProse } from './ChildResultProse';
 import { DAGJobsCostCoverage } from './DAGJobsCostCoverage';
-import { agentName, dateText, indicator } from './DAGJobsShared';
+import { agentName, dateText, indicator, taskShownState } from './DAGJobsShared';
 import type { DAGTaskActions } from './useDAGTaskActions';
 import { controlPlaneError } from './useControlPlane';
 import { reasonText } from './reasonText';
@@ -61,7 +61,7 @@ export function DAGJobsTaskDetails({ client, run, task, agents, stopRequested, h
   const taskById = new Map(run.tasks.map((item) => [item.task_id, item]));
   const taskByKey = new Map(run.tasks.map((item) => [item.spec.key, item]));
   return <section className="dagJobs__details" aria-label={`Task details for ${taskTitle(task)}`}>
-    <div className="dagJobs__detailsHeader"><div><StatusIndicator state={indicator(task.state)} /><h3>{taskTitle(task)}</h3></div></div>
+    <div className="dagJobs__detailsHeader"><div><StatusIndicator state={indicator(taskShownState(task))} /><h3>{taskTitle(task)}</h3></div></div>
     <ReviewHoldPanel client={client} runId={run.run_id} task={task} className="dagJobs__ids" />
     {task.reason && task.reason !== task.state && !task.review_hold && <p title={task.reason}>Reason: {reasonText(task.reason)}</p>}
     <dl className="dagJobs__facts"><dt>Depends on</dt><dd>{task.spec.depends_on.length ? task.spec.depends_on.map((key) => taskByKey.get(key)?.spec.title || key).join(', ') : 'Nothing'}</dd>{task.spec.reviews && <><dt>Reviews</dt><dd>{taskByKey.get(task.spec.reviews)?.spec.title || task.spec.reviews}</dd></>}</dl>

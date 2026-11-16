@@ -9,6 +9,7 @@ import './review.css';
 const ACTION_LABEL: Record<ReviewJournalAction, string> = {
   approve: 'Approve change', request_changes: 'Request changes', reject: 'Reject change', open_editor: 'Open in editor', revert: 'Revert this change',
   reconcile: 'Reconcile landing', repair_index: 'Synchronize approved index entries', reconcile_revert: 'Reconcile revert', repair_revert: 'Complete retained inverse',
+  cancel_landing: 'Cancel landing',
 };
 
 /** Shape+colour only. The word shown beside it is the specific, observed label below. */
@@ -19,7 +20,8 @@ function receiptState(entry: ReviewJournalEntry): PresentationState {
   if (state === 'partial') return stateFor('holding');
   if (state === 'failed') return stateFor('failed');
   if (state === 'completed' || state === 'rejected' || state === 'launched' || state === 'reconciled') return stateFor('completed');
-  if (state === 'queued' || state === 'ref_pending') return stateFor('pending');
+  if (state === 'queued' || state === 'ref_pending' || state === 'cancel_requested') return stateFor('pending');
+  if (state === 'cancelled') return stateFor('cancelled');
   return stateFor('running'); // running, launching, reconciling, repairing_index, repairing_revert
 }
 function receiptLabel(entry: ReviewJournalEntry): string {
@@ -28,6 +30,8 @@ function receiptLabel(entry: ReviewJournalEntry): string {
   if (receipt.state === 'partial') return ['revert', 'reconcile_revert', 'repair_revert'].includes(receipt.action) ? 'Change partially reverted' : 'Change partially landed';
   if (receipt.state === 'interrupted') return 'Host reported an interrupted outcome';
   if (receipt.state === 'queued') return 'Queued by the host';
+  if (receipt.state === 'cancel_requested') return 'Cancel requested';
+  if (receipt.state === 'cancelled') return 'Landing cancelled';
   return `Host reported: ${receipt.state}`;
 }
 

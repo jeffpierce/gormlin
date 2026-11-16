@@ -48,6 +48,8 @@
 .dagJobs__runId{color: var(--color-text-secondary); font-family: var(--font-mono); font-size: var(--font-size-12); white-space: nowrap;}
 .dagJobs__actions, .dagJobs__counts{display: flex; flex-wrap: wrap; align-items: center; gap: 8px;}
 .dagJobs__stop{border-color: var(--color-error); color: var(--color-error-text);}
+/* The one filled action in an expanded row: the ruling pair, as the hold card's Reply & release. */
+.dagJobs .dagJobs__ruleOnIt{border-color: var(--color-action-ruling-background); color: var(--color-action-ruling-text); background: var(--color-action-ruling-background); font-weight: var(--font-weight-bold);}
 .dagJobs__started, .dagJobs__ids, .dagJobs__status{color: var(--color-panel-text); font-size: var(--font-size-12-5);}
 .dagJobs__started{margin-inline-start: auto;}
 .dagJobs__mono{font-family: var(--font-mono); overflow-wrap: anywhere;}
@@ -81,6 +83,7 @@
 .dagJobs__node--failed{border-color: var(--color-state-failed-indicator);}
 .dagJobs__node--completed{border-color: var(--color-state-completed-indicator);}
 .dagJobs__node--pending, .dagJobs__node--uncertain{border-style: dashed;}
+.dagJobs__node--gated{border-style: dashed; border-color: var(--color-state-gated-indicator);}
 .dagJobs__node--cancelled{color: var(--color-panel-text); background: var(--color-surface-sunken);}
 .dagJobs__node--selected{box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-border-focus) 25%, transparent);}
 .dagJobs__nodeLabel{min-width: 0; overflow: hidden; color: inherit; font-family: var(--font-mono); font-size: .75rem; font-weight: 500; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap;}
@@ -186,6 +189,7 @@
 .dagJobs [data-tone='running']{--tone-indicator: var(--color-state-running-indicator); --tone-text: var(--color-state-running-text);}
 .dagJobs [data-tone='completed']{--tone-indicator: var(--color-state-completed-indicator); --tone-text: var(--color-state-completed-text);}
 .dagJobs [data-tone='holding']{--tone-indicator: var(--color-state-holding-indicator); --tone-text: var(--color-state-holding-text);}
+.dagJobs [data-tone='gated']{--tone-indicator: var(--color-state-gated-indicator); --tone-text: var(--color-state-gated-text);}
 .dagJobs [data-tone='failed']{--tone-indicator: var(--color-state-failed-indicator); --tone-text: var(--color-state-failed-text);}
 .dagJobs [data-tone='neutral']{--tone-indicator: var(--color-state-pending-indicator); --tone-text: var(--color-state-pending-text);}
 .dagJobs__emptyState{display: grid; justify-items: center; gap: 8px; padding: 36px 18px; text-align: center;}

@@ -58,7 +58,18 @@ type RunArtifactFile struct {
 	ExitCode          *int                          `json:"exit_code,omitempty"`
 	VersionID         OpaqueID                      `json:"version_id,omitempty"`
 	Action            *RunArtifactAction            `json:"action,omitempty"`
-	Sources           []RunArtifactSourceRef        `json:"sources"`
+	// Revert is the landed change a committed file came from, present while
+	// that change is one the review host reverts.
+	Revert  *RunArtifactRevert     `json:"revert,omitempty"`
+	Sources []RunArtifactSourceRef `json:"sources"`
+}
+
+// RunArtifactRevert names the exact landed change a review revert command
+// targets. The review host admits or refuses the revert; this only offers it.
+type RunArtifactRevert struct {
+	ProposalID OpaqueID `json:"proposal_id"`
+	Revision   int64    `json:"revision"`
+	Digest     string   `json:"digest"`
 }
 
 // RunArtifactAction is a host-qualified effect target, never inferred from

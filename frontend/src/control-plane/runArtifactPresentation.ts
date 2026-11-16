@@ -40,7 +40,8 @@ export function projectRunArtifacts(snapshot: RunArtifactsSnapshot): { readonly 
       }));
       return { id, path: file.group === 'evidence' && file.display_path !== undefined ? file.display_path : file.path, ...(file.repository === undefined ? {} : { repository: file.repository }), kind: file.kind, ...(file.agent_name === undefined ? {} : { agentName: file.agent_name }),
         ...(agentAttributions === undefined ? {} : { agentAttributions }),
-        ...(observedState === undefined ? {} : { state: observedState }), ...(file.action === undefined ? {} : { action: file.action.kind }) };
+        ...(observedState === undefined ? {} : { state: observedState }), ...(file.action === undefined ? {} : { action: file.action.kind }),
+        ...(file.revert === undefined ? {} : { revert: true }) };
     }) })) };
   return { model, rows };
 }

@@ -74,8 +74,10 @@ func (s *Store) readReviewProposals(ctx context.Context, run seam.OpaqueID, prin
 			ref := sourceRef(seam.OpaqueID(id), "review_proposal", seam.OpaqueID(id), proposal.TaskID, proposal.AttemptID, revision, created)
 			legacyFallback = &ref
 		}
+		revertable, reason := proposal.revertable(state)
+		s.logRevertOffer(ctx, run, seam.OpaqueID(id), state, revertable, reason)
 		for _, rawFile := range proposal.Snapshot.Files {
-			s.addCatalogProposalFile(ctx, seam.OpaqueID(id), state, revision, seam.OpaqueID(proposal.StandingAgentID), name, proposal.Snapshot.Repository, proposal.Snapshot.Digest, proposal.Snapshot.Digest, legacyFallback, rawFile.normalized(), state == "proposed", observations, out)
+			s.addCatalogProposalFile(ctx, seam.OpaqueID(id), state, revision, seam.OpaqueID(proposal.StandingAgentID), name, proposal.Snapshot.Repository, proposal.Snapshot.Digest, proposal.Snapshot.Digest, legacyFallback, rawFile.normalized(), state == "proposed", revertable && proposal.RunSet == nil, observations, out)
 		}
 		if proposal.RunSet != nil {
 			for _, repository := range proposal.RunSet.Repositories {
@@ -83,7 +85,7 @@ func (s *Store) readReviewProposals(ctx context.Context, run seam.OpaqueID, prin
 					captured := normalizedProposalFile(repository.Snapshot.Files, sourceFile.Path)
 					captured.Sources = sourceFile.Sources
 					aggregateDiffQualified := aggregateLocationMatches(repository.Snapshot.Repository, repository.LocationID, sourceFile.Path)
-					s.addCatalogProposalFile(ctx, seam.OpaqueID(id), state, revision, seam.OpaqueID(proposal.StandingAgentID), name, repository.Snapshot.Repository, repository.Snapshot.Digest, proposal.RunSet.Digest, nil, captured, aggregateDiffQualified, observations, out)
+					s.addCatalogProposalFile(ctx, seam.OpaqueID(id), state, revision, seam.OpaqueID(proposal.StandingAgentID), name, repository.Snapshot.Repository, repository.Snapshot.Digest, proposal.RunSet.Digest, nil, captured, aggregateDiffQualified, revertable, observations, out)
 				}
 			}
 		}

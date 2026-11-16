@@ -159,9 +159,14 @@ func (s *Store) snapshotRun(ctx context.Context, r *runDoc) (seam.DAGRunSnapshot
 		s.log.Warn("DAG transition-log latest export unavailable", "module", "dag", "run_id", r.RunID, "cause", err.Error(), "effect", "latest export hidden; run remains usable")
 	}
 	out.Tasks = []seam.DAGTaskSnapshot{}
+	gates := taskGates(r)
 	for _, t := range r.Tasks {
 		snap := seam.DAGTaskSnapshot{TaskID: t.ID, Spec: cloneDAGTaskSpec(t.Spec), State: seam.DAGTaskState(t.State), Reason: t.Reason, CurrentAttemptID: t.Current, Attempts: []seam.DAGAttemptSnapshot{}}
 		snap.ReviewHold = s.reviewHold(ctx, r, t)
+		if held := gates[t.ID]; held != "" {
+			snap.GatedBy = held
+			logTaskGate(ctx, s.log, r, t.ID, held)
+		}
 		if snap.Spec.Key == "" {
 			snap.Spec.Key = t.Key
 		}

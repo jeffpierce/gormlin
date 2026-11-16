@@ -2,6 +2,7 @@ package runartifacts
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -12,6 +13,25 @@ type catalogProposal struct {
 	StandingAgentID seam.OpaqueID           `json:"standing_agent_id"`
 	Snapshot        catalogProposalSnapshot `json:"snapshot"`
 	RunSet          *catalogProposalRunSet  `json:"run_set"`
+	// Worktree is present when the change was made in a worker worktree and
+	// landed as a merge onto the base branch.
+	Worktree json.RawMessage `json:"worktree,omitempty"`
+}
+
+// revertable says whether the review host reverts this landed change, by the
+// rule its revert admission applies: a worktree change landed as a merge and
+// is not reverted there; a whole-run change reverts while landed, partly
+// landed or partly reverted; a single change reverts while landed.
+func (p catalogProposal) revertable(state string) (bool, string) {
+	switch {
+	case len(p.Worktree) > 0 && string(p.Worktree) != "null":
+		return false, "worktree_merge"
+	case p.RunSet != nil:
+		ok := state == "landed" || state == "partially_landed" || state == "partially_reverted" || state == "revert_interrupted"
+		return ok, "whole_run_" + state
+	default:
+		return state == "landed", "change_" + state
+	}
 }
 
 type catalogProposalSnapshot struct {
@@ -86,7 +106,7 @@ func (f catalogProposalFile) normalized() seam.ReviewFile {
 	return out
 }
 
-func (s *Store) addCatalogProposalFile(ctx context.Context, proposal seam.OpaqueID, state string, revision int64, standingAgentID seam.OpaqueID, agentName, repository, snapshotDigest, reviewDigest string, fallback *seam.RunArtifactSourceRef, file seam.ReviewFile, diffEligible bool, observations map[string]pathObservation, out *catalogSnapshot) {
+func (s *Store) addCatalogProposalFile(ctx context.Context, proposal seam.OpaqueID, state string, revision int64, standingAgentID seam.OpaqueID, agentName, repository, snapshotDigest, reviewDigest string, fallback *seam.RunArtifactSourceRef, file seam.ReviewFile, diffEligible, revertable bool, observations map[string]pathObservation, out *catalogSnapshot) {
 	location := canonicalLocationID(repository, "workspace", file.Path)
 	group, fileState, commit, landingRef := proposalFileState(ctx, s.sources, proposal, state, repository, location, snapshotDigest, reviewDigest, file.Path, reviewFileChanged(file), observations, out)
 	if group == "" {
@@ -109,6 +129,32 @@ func (s *Store) addCatalogProposalFile(ctx context.Context, proposal seam.Opaque
 		item.Action = &seam.RunArtifactAction{Kind: "open", SourceID: proposal, VersionID: proposal, ProposalID: proposal, Revision: revision, Digest: reviewDigest, Path: file.Path, LocationID: location}
 	}
 	out.Files = mergeFile(out.Files, item)
+	if group == seam.RunArtifactCommitted && revertable {
+		offerRevert(out.Files, item.ArtifactID, seam.RunArtifactRevert{ProposalID: proposal, Revision: revision, Digest: reviewDigest})
+	}
+}
+
+// offerRevert puts the revert of a landed change on its committed row. A row
+// whose Open shows another change keeps that change's revert, so both
+// actions on one row always name the same change.
+func offerRevert(files []seam.RunArtifactFile, artifact seam.OpaqueID, revert seam.RunArtifactRevert) {
+	for i := range files {
+		if files[i].ArtifactID != artifact {
+			continue
+		}
+		if files[i].Group == seam.RunArtifactCommitted && files[i].Revert == nil && files[i].Action != nil && files[i].Action.ProposalID == revert.ProposalID {
+			files[i].Revert = &revert
+		}
+		return
+	}
+}
+
+// logRevertOffer records whether a proposal's committed rows offer a revert and why.
+func (s *Store) logRevertOffer(ctx context.Context, run, proposal seam.OpaqueID, state string, revertable bool, reason string) {
+	if state == "proposed" {
+		return
+	}
+	s.log.DebugContext(ctx, "run artifact revert offer", "run_id", run, "proposal_id", proposal, "state", state, "offered", revertable, "reason", reason)
 }
 
 func catalogProposalSources(sources []seam.RunReviewSourceReference, fallback *seam.RunArtifactSourceRef) []seam.RunArtifactSourceRef {

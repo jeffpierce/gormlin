@@ -197,14 +197,14 @@ export function LiveWorkerControls({ client, operationId, label = 'Worker contro
     </div>
     <label htmlFor={`${headingId}-waiter`}>Foreground job to detach</label>
     <select id={`${headingId}-waiter`} value={selectedWaiterId} onChange={(event) => setSelectedWaiterId(event.target.value)} disabled={visible.refreshing || waiters.length === 0} title="Detach releases one selected foreground job to continue after this worker view ends. Stop requests cancellation; it does not prove the worker has stopped.">
-      <option value="">Select a foreground job</option>
+      <option value="">{waiters.length === 0 ? 'No foreground job' : 'Select a foreground job'}</option>
       {waiters.map((waiter, index) => <option key={waiter.waiter_id} value={waiter.waiter_id}>Foreground job {index + 1}</option>)}
     </select>
-    {waiters.length === 0 && <p>No active foreground waiter is currently qualified for this operation.</p>}
     <label htmlFor={textId}>Worker correction</label>
     <textarea id={textId} value={text} rows={3} maxLength={65536} onChange={(event) => setText(event.target.value)} disabled={!canSteer} />
-    {canSteer ? <p>{textBytes} / 65536 bytes</p> : <p>Steering is unavailable in the current observation. Refresh to check the current owner.</p>}
-    <button type="button" onClick={() => void send('steer')} disabled={!canSteer || text.trim() === '' || textBytes > 65536}>Send correction</button>
+    {canSteer && <p>{textBytes} / 65536 bytes</p>}
+    <button type="button" onClick={() => void send('steer')} disabled={!canSteer || text.trim() === '' || textBytes > 65536}
+      title={canSteer ? undefined : 'Steering is unavailable right now. Refresh to check again.'}>Send correction</button>
     {entries.map((entry) => <div className="liveWorkerControls__receipt" key={entry.input.command_id}>
       <p role="status">{entry.waiting ? `${entry.input.action === 'steer' ? 'Correction' : entry.input.action === 'detach' ? 'Detach' : 'Stop'} request pending. Refresh to inspect current capabilities.` : observation(entry.input.action, entry.command?.result, entry.command?.state)}</p>
       {entry.needsRead && !entry.waiting && <p>The command needs inspection before another {entry.input.action} request. No automatic retry was sent.</p>}

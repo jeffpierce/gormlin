@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
 import type { DAGMutation, DAGRunStopCommand, DAGSnapshot } from '../bridge/generated/dag.gen';
-import { newestRun } from '../dag/newestRun';
+import { defaultRun } from '../dag/newestRun';
 
 export interface HoldTarget {
   readonly runId: string;
@@ -42,9 +42,10 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
   const generation = useRef(0);
   const selection = useRef({ runId: '', before: undefined as number | undefined });
   const holdSelection = useRef(holdQuery);
-  // The default run follows the newest run until the operator navigates:
-  // picking a run, task, hold or hold page pins the selection; paging runs or
-  // choosing no run returns to the newest default.
+  // The default run (newest live run, else the run in view, else the newest:
+  // defaultRun) applies until the operator navigates: picking a run, task, hold
+  // or hold page pins the selection; paging runs or choosing no run returns to
+  // the default.
   const pinned = useRef(false);
   useLayoutEffect(() => {
     generation.current += 1;
@@ -114,19 +115,19 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
         include_settled_holds: holdSelection.current.includeSettled, limit: 32, hold_limit: 100 });
       if (!mounted.current || token !== generation.current) return;
       if (selected.runId && next.run?.run_id !== selected.runId) throw new RunMismatch('The host returned a different run; refresh the selected run.');
-      const newest = pinned.current ? undefined : newestRun(next.runs);
-      const autoRunId = newest && newest.run_id !== selected.runId ? newest.run_id : '';
+      const choice = pinned.current ? undefined : defaultRun(next.runs, selected.runId);
+      const autoRunId = choice && choice.run.run_id !== selected.runId ? choice.run.run_id : '';
       // With no run selected yet the page alone is a true observation. An earlier default keeps its own detail
-      // and holds until the newest run's detail is read, so a failed read leaves the last observed run in view.
+      // and holds until the new default's detail is read, so a failed read leaves the last observed run in view.
       if (!autoRunId || !selected.runId) { setSnapshot(next); setError(null); }
-      if (newest && autoRunId) {
-        // The page query carried no run or the earlier default; the newest run's detail and holds need their own read.
+      if (choice && autoRunId) {
+        // The page query carried no run or the earlier default; the new default's detail and holds need their own read.
         const withRun = await client.queryDAG({ run_id: autoRunId,
           ...(selected.before === undefined ? {} : { before_sequence: selected.before }),
           ...(holdSelection.current.after === undefined ? {} : { holds_after_sequence: holdSelection.current.after }),
           include_settled_holds: holdSelection.current.includeSettled, limit: 32, hold_limit: 100 });
         if (!mounted.current || token !== generation.current) return;
-        console.info('control_plane.run.default_selected', { run_id: autoRunId, created_at: newest.created_at, previous_run_id: selected.runId || undefined, page_runs: withRun.runs.length, generated_at: withRun.generated_at });
+        console.info('control_plane.run.default_selected', { run_id: autoRunId, reason: choice.reason, state: choice.run.state, created_at: choice.run.created_at, previous_run_id: selected.runId || undefined, page_runs: withRun.runs.length, generated_at: withRun.generated_at });
         selection.current = { ...selected, runId: autoRunId };
         setSelectedRunId(autoRunId);
         setSnapshot(withRun); setError(null);

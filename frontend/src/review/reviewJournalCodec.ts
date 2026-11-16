@@ -26,8 +26,8 @@ export interface ReviewJournalEntry {
   readonly action: ReviewJournalAction; readonly command: ReviewCommand; readonly receipt?: ReviewActionReceipt;
 }
 
-export const REVIEW_JOURNAL_ACTIONS: readonly ReviewJournalAction[] = ['approve', 'request_changes', 'reject', 'open_editor', 'revert', 'reconcile', 'repair_index', 'reconcile_revert', 'repair_revert'];
-const RECEIPT_STATES = ['queued', 'running', 'ref_pending', 'completed', 'partial', 'failed', 'interrupted', 'launching', 'launched', 'rejected', 'reconciling', 'repairing_index', 'repairing_revert', 'reconciled'];
+export const REVIEW_JOURNAL_ACTIONS: readonly ReviewJournalAction[] = ['approve', 'request_changes', 'reject', 'open_editor', 'revert', 'reconcile', 'repair_index', 'reconcile_revert', 'repair_revert', 'cancel_landing'];
+const RECEIPT_STATES = ['queued', 'running', 'ref_pending', 'completed', 'partial', 'failed', 'interrupted', 'launching', 'launched', 'rejected', 'reconciling', 'repairing_index', 'repairing_revert', 'reconciled', 'cancel_requested', 'cancelled'];
 const FEEDBACK_STAGES = ['queued', 'planned', 'admission', 'dispatch', 'result'];
 const encoder = new TextEncoder();
 

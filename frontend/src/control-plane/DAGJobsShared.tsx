@@ -15,33 +15,40 @@ export const FILTER_LABELS: Readonly<Record<RunFilter, string>> = { all: 'All', 
 const terminalTask = new Set(['completed', 'failed', 'cancelled']);
 export const runTerminal = new Set(['complete', 'completed', 'failed', 'canceled', 'cancelled']);
 
+/** 'gated' is not a host state: it is how a pending task is drawn when the host names the held task it waits behind. */
 export const indicator = (state: string): PresentationState => {
   if (state === 'held') return stateFor('holding');
   if (state === 'interrupted') return stateFor('interrupted');
   if (state === 'ready') return stateFor('pending');
-  if (state === 'planning' || state === 'awaiting_approval') return stateFor('pending');
+  if (state === 'gated') return stateFor('gated');
   if (state === 'pending' || state === 'running' || state === 'completed' || state === 'failed' || state === 'cancelled') return stateFor(state);
   return stateFor('unavailable');
 };
 
+/** Run state words. The host's run states are pending, running, held, completed, failed and cancelled; it has no planning or approval phase for a run. */
 export const runStateLabel = (state: string): string => {
-  const label = ({ pending: 'Pending', planning: 'Planning', awaiting_approval: 'Awaiting approval', held: 'Held', interrupted: 'Interrupted', running: 'Running', complete: 'Complete', completed: 'Complete', failed: 'Failed', canceled: 'Canceled', cancelled: 'Canceled' } as Record<string, string>)[state];
+  const label = ({ pending: 'Pending', held: 'Held', interrupted: 'Interrupted', running: 'Running', complete: 'Complete', completed: 'Complete', failed: 'Failed', canceled: 'Canceled', cancelled: 'Canceled' } as Record<string, string>)[state];
   return label ?? (state || 'No state');
 };
+
+/** The state a task is drawn as: its host state, or gated when the host names a held task it waits behind. */
+export const taskShownState = (task: { readonly state: string; readonly gated_by?: string }): string =>
+  task.state === 'pending' && task.gated_by ? 'gated' : task.state;
 
 /** The leading characters of a run, task or conversation id, as the Jobs surface shows an id. */
 export const shortId = (value: string): string => value.slice(0, 13);
 
 /** Task state words as the Jobs table shows them. */
-export const taskStateLabel = (state: string): string => ({ pending: 'Pending', ready: 'Pending', running: 'Running', held: 'Holding', completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled', interrupted: 'Interrupted' } as Record<string, string>)[state] ?? state;
+export const taskStateLabel = (state: string): string => ({ pending: 'Pending', ready: 'Pending', gated: 'Gated', running: 'Running', held: 'Holding', completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled', interrupted: 'Interrupted' } as Record<string, string>)[state] ?? state;
 
 /** The tone a run or task state is drawn in: its indicator token for borders and bars, its text token for words. */
-export type StateTone = 'running' | 'completed' | 'holding' | 'failed' | 'neutral';
+export type StateTone = 'running' | 'completed' | 'holding' | 'gated' | 'failed' | 'neutral';
 export const stateTone = (state: string): StateTone => {
   if (state === 'running') return 'running';
   if (state === 'complete' || state === 'completed') return 'completed';
   if (state === 'failed') return 'failed';
-  if (state === 'held' || state === 'holding' || state === 'awaiting_approval' || state === 'interrupted') return 'holding';
+  if (state === 'gated') return 'gated';
+  if (state === 'held' || state === 'holding' || state === 'interrupted') return 'holding';
   return 'neutral';
 };
 
