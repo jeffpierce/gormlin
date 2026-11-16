@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/jeffpierce/gormlin/internal/provider/compatdialect"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -18,7 +19,11 @@ func compatRouteView(route providerconfig.Route) *seam.CompatRouteView {
 		return nil
 	}
 	view := &seam.CompatRouteView{DisplayName: settings.DisplayName, HostKind: seam.CompatHostKind(settings.HostKind),
-		BaseURL: settings.BaseURL, PriceSource: seam.CompatPriceSource(settings.PriceSource)}
+		BaseURL: settings.BaseURL, PriceSource: seam.CompatPriceSource(settings.PriceSource),
+		OnThisComputer: providerconfig.CompatHostOnThisComputer(settings.BaseURL), ReadsPriceList: compatdialect.ListingStatesPrices(settings.HostKind)}
+	if settings.OperatorPrice != nil {
+		view.OperatorInputPerMillion, view.OperatorOutputPerMillion = settings.OperatorPrice.InputPerMillion, settings.OperatorPrice.OutputPerMillion
+	}
 	for _, nf := range settings.Dialect.Fields() {
 		view.Dialect = append(view.Dialect, seam.CompatDialectView{Name: seam.CompatDialectName(nf.Name), State: seam.CompatDialectState(nf.Field.State), Value: nf.Field.Value})
 	}
@@ -43,7 +48,7 @@ func logCompatAccounts(log *slog.Logger, routes []seam.ProviderTopologyRoute) {
 				known++
 			}
 		}
-		signature := route.Compat.DisplayName + "|" + string(route.Availability) + "|" + dialectSignature(route.Compat.Dialect)
+		signature := route.Compat.DisplayName + "|" + string(route.Compat.PriceSource) + "|" + string(route.Availability) + "|" + dialectSignature(route.Compat.Dialect)
 		if previous, seen := compatListed.Swap(route.ID, signature); seen && previous == signature {
 			continue
 		}

@@ -193,12 +193,19 @@ type ProviderTopologyRoute struct {
 }
 
 // CompatRouteView is the non-secret registration of one OpenAI-compatible route.
+// OnThisComputer and ReadsPriceList are the host's own answers to what decides
+// the price choices Admin offers for it; the operator prices are set when the
+// price source is operator.
 type CompatRouteView struct {
-	DisplayName string              `json:"display_name"`
-	HostKind    CompatHostKind      `json:"host_kind"`
-	BaseURL     string              `json:"base_url"`
-	PriceSource CompatPriceSource   `json:"price_source"`
-	Dialect     []CompatDialectView `json:"dialect"`
+	DisplayName              string              `json:"display_name"`
+	HostKind                 CompatHostKind      `json:"host_kind"`
+	BaseURL                  string              `json:"base_url"`
+	PriceSource              CompatPriceSource   `json:"price_source"`
+	OperatorInputPerMillion  string              `json:"operator_input_per_million,omitempty"`
+	OperatorOutputPerMillion string              `json:"operator_output_per_million,omitempty"`
+	OnThisComputer           bool                `json:"on_this_computer"`
+	ReadsPriceList           bool                `json:"reads_price_list"`
+	Dialect                  []CompatDialectView `json:"dialect"`
 }
 
 type ProviderTopologyBinding struct {

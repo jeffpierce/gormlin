@@ -87,6 +87,10 @@ func (a *AccountAdmin) planAccountUpdate(ctx context.Context, snapshot config.Sn
 		plan.removed = effects
 	case seam.ProviderAccountProbe:
 		return a.planProbe(ctx, snapshot, state, request, endpoint, plan, observations...)
+	case seam.ProviderAccountSetPrice:
+		pricePlan, err := a.planSetPrice(ctx, snapshot, state, request, endpoint)
+		pricePlan.routes = plan.routes
+		return pricePlan, err
 	case seam.ProviderAccountReplaceKey:
 		keyPlan, err := a.planReplaceKey(ctx, snapshot, state, request, secret, endpoint)
 		keyPlan.routes = plan.routes

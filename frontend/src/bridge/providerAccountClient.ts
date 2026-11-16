@@ -1,14 +1,15 @@
 import { ProviderAccountSignInSchema, ProviderAccountUpdateSchema, ProviderProbeOutcomeSchema } from './generated/providers.gen';
 import type {
-  ProviderProbeOutcomeReply, ProviderAccountAction, ProviderAccountSignIn, ProviderAccountSignInReply, ProviderAccountUpdate, ProviderAccountUpdateReply,
+  CompatPriceSource, ProviderProbeOutcomeReply, ProviderAccountAction, ProviderAccountSignIn, ProviderAccountSignInReply, ProviderAccountUpdate, ProviderAccountUpdateReply,
 } from './generated/providers.gen';
 import type { ClientRequest } from './clientRequests';
 import { publishProviderModelInvalidation } from './providerModelInvalidationEvents';
 
 export interface ProviderAccountClient {
   readonly readProviderProbeOutcome: (commandID: string, accountID: string) => Promise<ProviderProbeOutcomeReply>;
-  /** One account Save. `secret` is only sent for replace_key; `model` only for probe. */
-  readonly updateProviderAccount: (input: { accountID: string; action: ProviderAccountAction; secret?: string; model?: string; commandID?: string }) => Promise<ProviderAccountUpdateReply>;
+  /** One account Save. `secret` is only sent for replace_key; `model` only for probe; the price only for set_price. */
+  readonly updateProviderAccount: (input: { accountID: string; action: ProviderAccountAction; secret?: string; model?: string; commandID?: string;
+    price?: { source: CompatPriceSource; input?: string; output?: string } }) => Promise<ProviderAccountUpdateReply>;
   /** Opens the vendor's own sign-in for this account where it reads its login. */
   readonly launchProviderAccountSignIn: (accountID: string) => Promise<ProviderAccountSignInReply>;
 }
@@ -31,6 +32,8 @@ export function providerAccountRequests(request: ClientRequest): ProviderAccount
         command_id: input.action === 'probe' ? input.commandID ?? crypto.randomUUID() : crypto.randomUUID(), account_id: input.accountID, action: input.action,
         ...(input.action === 'replace_key' ? { secret: input.secret ?? '' } : {}),
         ...(input.action === 'probe' ? { model: input.model ?? '' } : {}),
+        ...(input.action === 'set_price' && input.price ? { price_source: input.price.source,
+          ...(input.price.source === 'operator' ? { operator_input_per_million: input.price.input ?? '', operator_output_per_million: input.price.output ?? '' } : {}) } : {}),
       };
       const reply = (await request('command', ProviderAccountUpdateSchema, { ...payload }, [ProviderAccountUpdateSchema], 130_000)) as ProviderAccountUpdateReply;
       const cause = invalidationCause(input.action);

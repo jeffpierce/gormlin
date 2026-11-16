@@ -7,12 +7,14 @@ import { adminErrorText } from './adminErrorText';
 import { CompatDialectTable } from './CompatDialectTable';
 import { CompatProbeResult } from './CompatProbeResult';
 import { useProbeOutcome } from './useProbeOutcome';
-import { baseURLHost, dialectAllUnknown, priceSourceWord } from './compatHostWords';
+import { baseURLHost, dialectAllUnknown, priceFactText } from './compatHostWords';
+import { CompatPriceSetting } from './CompatPriceSetting';
 
-/** Host facts, the stored dialect, and the Probe this host control for one OpenAI-compatible account. */
-export function CompatAccountSection({ client, accountID, compat, models, onProbed }: {
+/** Host facts with Set price, the stored dialect, and the Probe this host control for one OpenAI-compatible account. */
+export function CompatAccountSection({ client, accountID, compat, models, onProbed, priceOpen, onPriceOpen }: {
   readonly client: HostClient; readonly accountID: string; readonly compat: CompatRouteView;
   readonly models: readonly string[]; readonly onProbed: () => Promise<unknown>;
+  readonly priceOpen: boolean; readonly onPriceOpen: (open: boolean) => void;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -33,8 +35,9 @@ export function CompatAccountSection({ client, accountID, compat, models, onProb
     <dl className="compatHost__facts">
       <div><dt>Host</dt><dd>{compat.display_name}</dd></div>
       <div><dt>Base URL host</dt><dd>{baseURLHost(compat.base_url)}</dd></div>
-      <div><dt>Price</dt><dd>{priceSourceWord(compat.price_source)}</dd></div>
+      <div><dt>Price</dt><dd>{priceFactText(compat.price_source, compat.operator_input_per_million, compat.operator_output_per_million)}</dd></div>
     </dl>
+    <CompatPriceSetting client={client} accountID={accountID} compat={compat} open={priceOpen} onOpenChange={onPriceOpen} onSaved={onProbed} />
     <CompatDialectTable dialect={compat.dialect} caption="Dialect Gormlin holds for this host" />
     {dialectAllUnknown(compat.dialect) && !report && <p className="providerAccounts__meta">No stored dialect observations.</p>}
     {!open && <button type="button" onClick={() => setOpen(true)}>Probe this host</button>}

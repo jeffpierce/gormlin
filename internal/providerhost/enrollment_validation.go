@@ -216,6 +216,8 @@ func enrollmentError(code seam.Code, cause string) error {
 		message = "Provider settings changed during this connection attempt. No route was published, and Gormlin could not apply the account to the new settings."
 	case "enrollment_receipt_unconfirmed", "enrollment_readback_unavailable":
 		message = "The connection may have been saved, but Gormlin could not confirm its current state."
+	case providerconfig.CompatPriceRequiredCause:
+		message = providerconfig.CompatPriceRequiredMessage
 	}
 	return seam.TypedError{Code: code, Phase: seam.PhaseValidation, Retryability: seam.RetryReconcileFirst,
 		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,

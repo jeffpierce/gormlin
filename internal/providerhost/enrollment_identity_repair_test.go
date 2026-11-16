@@ -38,7 +38,8 @@ func TestEnrollmentRebaseRetainsFreshSourcePayload(t *testing.T) {
 
 func TestCompatiblePayerMatchesOnlySameEndpoint(t *testing.T) {
 	route := func(id, base string) providerconfig.Route {
-		request := compatEnrollment(t, &seam.CompatConnect{BaseURL: base, HostKind: "custom", DisplayName: "Fixture", PriceSource: "unpriced"})
+		request := compatEnrollment(t, &seam.CompatConnect{BaseURL: base, HostKind: "custom", DisplayName: "Fixture", PriceSource: "operator",
+			OperatorInputPerMillion: "1", OperatorOutputPerMillion: "1"})
 		return providerconfig.Route{ID: id, TypeID: providerconfig.RouteTypeOpenAICompatHTTP, CredentialID: id, Settings: request.RouteSettings}
 	}
 	snapshot := config.Snapshot{Config: config.Config{Providers: &config.ProviderState{Desired: providerconfig.Desired{

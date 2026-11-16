@@ -47,9 +47,7 @@ func (d CompatClassDecision) LogAttrs() []any {
 // The saved lane keeps its class; only the requests change.
 func CompatRequestClass(laneClass string, settings CompatSettings, listing string) CompatClassDecision {
 	d := CompatClassDecision{Class: laneClass, HostClass: CompatHostRemote, Listing: listing}
-	if compatHostOnThisComputer(settings.BaseURL) {
-		d.HostClass = CompatHostLoopback
-	}
+	d.HostClass = CompatHostClass(settings.BaseURL)
 	switch {
 	case laneClass != BillingMeteredAPI:
 		d.Cause = "lane_not_metered"
@@ -92,10 +90,10 @@ func CompatAccountListing(settings CompatSettings, models []seam.ProviderModel, 
 
 // CompatListingStatesPrices says whether an account's listing is read for
 // prices: only when its price source is the listing and its host kind is the
-// one whose listing documents prices (OpenRouter's). Listing decoding reads a
-// model's price under this rule and no other.
+// one whose listing documents prices (compatdialect.ListingStatesPrices).
+// Listing decoding reads a model's price under this rule and no other.
 func CompatListingStatesPrices(settings CompatSettings) bool {
-	return settings.PriceSource == compatdialect.PriceListing && settings.HostKind == compatdialect.KindOpenRouter
+	return settings.PriceSource == compatdialect.PriceListing && compatdialect.ListingStatesPrices(settings.HostKind)
 }
 
 // CompatClassPossible says whether class is one CompatRequestClass can give a
@@ -106,11 +104,23 @@ func CompatClassPossible(laneClass string, settings CompatSettings, class string
 	return class == laneClass || class == CompatRequestClass(laneClass, settings, CompatAccountListing(settings, nil, true)).Class
 }
 
-// compatHostOnThisComputer decides by the base URL's host name alone, with no
+// CompatHostClass names where a base URL's host is: CompatHostLoopback on
+// this computer, CompatHostRemote anywhere else. It is the log and wire word
+// for CompatHostOnThisComputer.
+func CompatHostClass(baseURL string) string {
+	if CompatHostOnThisComputer(baseURL) {
+		return CompatHostLoopback
+	}
+	return CompatHostRemote
+}
+
+// CompatHostOnThisComputer decides by the base URL's host name alone, with no
 // lookup: localhost or a name ending in .localhost, an address in
 // 127.0.0.0/8, or ::1. A LAN address or a name that happens to resolve to this
-// computer is not on it.
-func compatHostOnThisComputer(baseURL string) bool {
+// computer is not on it. The registration form mirrors this rule
+// (frontend/src/bridge/compatHostPlace.ts); testdata/compat_on_this_computer.json
+// is the table both are checked against.
+func CompatHostOnThisComputer(baseURL string) bool {
 	u, err := url.Parse(baseURL)
 	if err != nil {
 		return false

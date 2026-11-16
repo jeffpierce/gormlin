@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
@@ -18,6 +18,7 @@ import { adminErrorText } from './adminErrorText';
 import { PlanCreditDisplay } from '../usage/PlanCreditDisplay';
 import { CompatAccountSection } from './CompatAccountSection';
 import { CompatHostForm } from './CompatHostForm';
+import { CompatPriceWarning, compatAccountNeedsPrice } from './CompatPriceWarning';
 import { useCompatConnect } from './useCompatConnect';
 import { COMPAT_ROUTE_TYPE_ID } from '../bridge/compatConnect';
 import './providerAccounts.css';
@@ -91,11 +92,14 @@ function AccountRow({ row, client, revision, shortname, shortnameRevision, onSho
   readonly source: AccountSource; readonly refreshTopology: ProviderTopologyObservation['refresh']; readonly onChanged: () => Promise<unknown>; readonly modelIds: readonly string[];
 }) {
   const compatRoute = row.routes.find(({ route }) => route.route_type_id === COMPAT_ROUTE_TYPE_ID && route.compat);
+  const [priceOpen, setPriceOpen] = useState(false);
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const openPrice = () => { if (detailsRef.current) detailsRef.current.open = true; setPriceOpen(true); };
   const label = generatedCollisionLabel(row, shortname) ?? row.account.label;
   const ollamaSubscription = row.routes.some(({ route }) => route.route_type_id === 'RT-OLLAMA-SUBSCRIPTION-CLOUD-HTTP'
     || route.route_type_id === 'RT-OLLAMA-SUBSCRIPTION-LOCAL-RELAY');
   return <li className="providerAccounts__row providerAccounts__account">
-    <details>
+    <details ref={detailsRef}>
       <summary>
         <StatusIndicator state={row.state} />
         <strong>{label}</strong>
@@ -108,6 +112,7 @@ function AccountRow({ row, client, revision, shortname, shortnameRevision, onSho
         </span>)}
         {row.note && <span className="providerAccounts__cause">{row.note}</span>}
         {source.notice && <span className="providerAccounts__cause" role="status">{source.notice}</span>}
+        {compatAccountNeedsPrice(compatRoute?.route.compat) && <CompatPriceWarning onSetPrice={openPrice} />}
       </summary>
       <div className="providerAccounts__accountSettings">
         {shortname ? <ProviderAccountShortname client={client} accountId={row.account.account_id} accountLabel={shortname.shortname} value={shortname.shortname}
@@ -124,7 +129,7 @@ function AccountRow({ row, client, revision, shortname, shortnameRevision, onSho
         <ProviderAccountActions client={client} row={row} source={source} onChanged={onChanged} />
       </div>
       {compatRoute?.route.compat && <CompatAccountSection client={client} accountID={row.account.account_id} compat={compatRoute.route.compat}
-        models={modelIds} onProbed={onChanged} />}
+        models={modelIds} onProbed={onChanged} priceOpen={priceOpen} onPriceOpen={setPriceOpen} />}
       <ProviderAccountModels client={client} row={row} revision={revision} refreshTopology={refreshTopology} />
       <details className="providerAccounts__identity"><summary>Details Gormlin keeps</summary>
         <dl>

@@ -30,12 +30,17 @@ const (
 	// to Model (with one possible token-parameter retry), records qualified route
 	// observations and returns the report. Each request may bill; it never runs on its own.
 	ProviderAccountProbe ProviderAccountAction = "probe"
+	// ProviderAccountSetPrice sets the price of an OpenAI-compatible account:
+	// PriceSource, and the two typed prices exactly when it is operator. Only
+	// the route's price changes. A host that is not on this computer is refused
+	// a source that gives no price.
+	ProviderAccountSetPrice ProviderAccountAction = "set_price"
 )
 
 // Valid reports whether the action is in the closed vocabulary.
 func (a ProviderAccountAction) Valid() bool {
 	switch a {
-	case ProviderAccountDisable, ProviderAccountEnable, ProviderAccountRemove, ProviderAccountReplaceKey, ProviderAccountProbe:
+	case ProviderAccountDisable, ProviderAccountEnable, ProviderAccountRemove, ProviderAccountReplaceKey, ProviderAccountProbe, ProviderAccountSetPrice:
 		return true
 	}
 	return false
@@ -51,6 +56,11 @@ type ProviderAccountUpdate struct {
 	Secret    string                `json:"secret,omitempty"`
 	// Model names the exact model for the probe chat and any parameter retry.
 	Model string `json:"model,omitempty"`
+	// PriceSource and the operator prices are set only for set_price; the
+	// prices are decimal dollars per million tokens, 0 or more.
+	PriceSource              CompatPriceSource `json:"price_source,omitempty"`
+	OperatorInputPerMillion  string            `json:"operator_input_per_million,omitempty"`
+	OperatorOutputPerMillion string            `json:"operator_output_per_million,omitempty"`
 }
 
 // ProviderAccountUpdateReply is the applied receipt plus the current topology.

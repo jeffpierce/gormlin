@@ -6,7 +6,7 @@
 .providerAccounts select { padding: 0 var(--space-sm); cursor: pointer; }
 .providerAccounts input:not([type="checkbox"]) { padding: 0 var(--space-sm); }
 .providerAccounts button { cursor: pointer; font-weight: var(--font-weight-semibold); }
-.providerAccounts button:disabled { color: var(--color-text-secondary); cursor: not-allowed; }
+.providerAccounts button:is(:disabled, [aria-disabled="true"]) { color: var(--color-text-secondary); cursor: not-allowed; }
 .providerAccounts .providerAccounts__primary { color: var(--color-action-primary-text); background: var(--color-action-primary-background); }
 .providerAccounts :is(button, input, summary):focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
 .providerAccounts summary { cursor: pointer; }

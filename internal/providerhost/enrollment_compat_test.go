@@ -82,7 +82,7 @@ func TestCompatConnectRefusesPlainHTTPOffLoopbackAndBadPriceSource(t *testing.T)
 // route type's metered lane and the stored key source is the protected kind.
 func TestCompatEnrollmentBuildsValidGraphWithMeteredLane(t *testing.T) {
 	r := compatEnrollment(t, &seam.CompatConnect{BaseURL: "https://api.fireworks.ai/inference/v1", HostKind: compatdialect.KindFireworks,
-		DisplayName: "Fireworks", PriceSource: compatdialect.PriceUnpriced})
+		DisplayName: "Fireworks", PriceSource: compatdialect.PriceOperator, OperatorInputPerMillion: "0.90", OperatorOutputPerMillion: "0.90"})
 	if err := ValidateProviderRouteEnrollment(r); err != nil {
 		t.Fatal(err)
 	}

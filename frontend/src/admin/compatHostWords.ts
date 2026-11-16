@@ -2,9 +2,18 @@ import type { CompatDialectName, CompatDialectState, CompatDialectView } from '.
 
 /** Words for the OpenAI-compatible host UI. Pure data and small functions; no rendering. */
 export const PRICE_SOURCE_WORDS: Readonly<Record<string, string>> = {
-  listing: 'Host price list', operator: 'Operator price', unpriced: 'Unpriced',
+  listing: 'Host price list', operator: 'Typed price', unpriced: 'No price',
 };
 export const priceSourceWord = (source: string): string => PRICE_SOURCE_WORDS[source] ?? source;
+
+/** An account's price in words: the source, and the typed price when there is one. */
+export function priceFactText(source: string, input?: string, output?: string): string {
+  return source === 'operator' && input !== undefined && output !== undefined
+    ? `${priceSourceWord(source)}: ${input} in, ${output} out (dollars per million tokens)` : priceSourceWord(source);
+}
+
+/** The account row's warning for a host that is not on this computer and has no price. */
+export const PRICE_MISSING_WARNING = 'This host has no price, so its spending is not measured and a money ceiling holds its requests.';
 
 export const DIALECT_FIELD_WORDS: Readonly<Record<CompatDialectName, string>> = {
   model_listing: 'Model listing', tool_calling: 'Tool calling', stream_usage: 'Streamed usage',

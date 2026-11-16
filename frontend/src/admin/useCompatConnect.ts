@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import { compatProblem, type CompatConnect, type CompatHostKind, type CompatPriceSource } from '../bridge/compatConnect';
-import type { APIKeyConnectReply, CompatPreset } from '../bridge/generated/providers.gen';
+import type { CompatHostKind } from '../bridge/compatConnect';
+import type { APIKeyConnectReply } from '../bridge/generated/providers.gen';
 import { apiKeyMetadata } from '../onboarding/apiKeyMetadata';
 import { useOnboardingAPIKeys } from '../onboarding/useOnboardingAPIKeys';
 import { connectionCancelLine } from '../bridge/providerConnectionCancel';
@@ -9,31 +9,23 @@ import { adminErrorText } from './adminErrorText';
 import { enrollmentFailureLine } from './providerAddAccount';
 import { hostCauseWords } from './compatHostWords';
 import { useCompatPresets } from './useCompatPresets';
+import { compatBlock, compatFormFromPreset, compatFormPlace, compatFormProblems, editCompatForm, type CompatFormState, type CompatFormValues } from './compatFormValues';
 
 const PROVIDER = 'openai-compat' as const;
 
-export interface CompatFormValues {
-  readonly kind: CompatHostKind; readonly displayName: string; readonly baseURL: string; readonly priceSource: CompatPriceSource;
-  readonly inputPrice: string; readonly outputPrice: string;
-}
-const fromPreset = (kind: CompatHostKind, presets: readonly CompatPreset[] | null): CompatFormValues => {
-  const preset = presets?.find((p) => p.kind === kind);
-  return { kind, displayName: kind === 'custom' || !preset ? '' : preset.label, baseURL: preset?.base_url ?? '',
-    priceSource: preset?.price_source ?? 'unpriced', inputPrice: '', outputPrice: '' };
-};
-export function compatBlock(v: CompatFormValues): CompatConnect {
-  return { base_url: v.baseURL.trim(), host_kind: v.kind, display_name: v.displayName.trim(), price_source: v.priceSource,
-    ...(v.priceSource === 'operator' ? { operator_input_per_million: v.inputPrice.trim(), operator_output_per_million: v.outputPrice.trim() } : {}) };
-}
+export type { CompatFormValues };
+export { compatBlock };
 
 /**
  * One Add-an-OpenAI-compatible-host session, shared by Admin and first run. The key lives only in the shared key
  * hook and is cleared on success. `step` names the first-run step; when set, each attempt reports a receipt line.
+ * The price choices follow where the typed URL is (compatFormValues); Connect waits for a price the host accepts.
  */
 export function useCompatConnect(client: HostClient, refreshTopology: () => Promise<unknown>, step?: string) {
   const apiKeys = useOnboardingAPIKeys(client.connectOnboardingAPIKey, false, client.cancelOnboardingAPIKey, client.uiEvent);
   const { presets, failure: presetFailure, retry: retryPresets } = useCompatPresets(client);
-  const [values, setValues] = useState<CompatFormValues>(() => fromPreset('openrouter', null));
+  const [form, setForm] = useState<CompatFormState>(() => compatFormFromPreset('openrouter', null));
+  const values = form.values;
   const touched = useRef(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [success, setSuccess] = useState<APIKeyConnectReply | null>(null);
@@ -41,20 +33,22 @@ export function useCompatConnect(client: HostClient, refreshTopology: () => Prom
   const key = apiKeys.value(PROVIDER);
   const status = apiKeys.status(PROVIDER);
   const connecting = status === 'connecting';
-  const problem = useMemo(() => compatProblem(compatBlock(values)), [values]);
+  const place = useMemo(() => compatFormPlace(values.kind, values.baseURL, presets), [values.kind, values.baseURL, presets]);
+  const problems = useMemo(() => compatFormProblems(values, place), [values, place]);
+  const problem = problems.any, formProblem = problems.form;
   // Presets arrive after mount; until the person edits, the form takes the host's values for the kind it shows.
-  useEffect(() => { if (presets && !touched.current) setValues((old) => fromPreset(old.kind, presets)); }, [presets]);
+  useEffect(() => { if (presets && !touched.current) setForm((old) => compatFormFromPreset(old.values.kind, presets)); }, [presets]);
 
   // Any edit starts a new connection intent: the key hook keeps a prior request for retries, so drop it.
-  const edited = useCallback((next: CompatFormValues) => {
+  const edited = useCallback((next: CompatFormState) => {
     if (connecting) return;
     touched.current = true;
     const held = key;
     apiKeys.setValue(PROVIDER, ''); apiKeys.setValue(PROVIDER, held);
-    setValues(next); setFailure(null); setSuccess(null); setNote(null);
+    setForm(next); setFailure(null); setSuccess(null); setNote(null);
   }, [apiKeys, connecting, key]);
-  const choosePreset = useCallback((kind: CompatHostKind) => { if (presets) edited(fromPreset(kind, presets)); }, [edited, presets]);
-  const change = useCallback((patch: Partial<CompatFormValues>) => edited({ ...values, ...patch }), [edited, values]);
+  const choosePreset = useCallback((kind: CompatHostKind) => { if (presets) edited(compatFormFromPreset(kind, presets)); }, [edited, presets]);
+  const change = useCallback((patch: Partial<CompatFormValues>) => edited(editCompatForm(form, patch, presets)), [edited, form, presets]);
   const setKey = useCallback((value: string) => { if (!connecting) { apiKeys.setValue(PROVIDER, value); setFailure(null); setNote(null); } }, [apiKeys, connecting]);
 
   const canConnect = !connecting && presets !== null && key.length > 0 && problem === undefined;
@@ -88,6 +82,7 @@ export function useCompatConnect(client: HostClient, refreshTopology: () => Prom
     try { setNote(connectionCancelLine(await apiKeys.cancel(PROVIDER))); receipt('info', 'cancel_requested'); }
     catch (cause) { setNote(`Cancellation was not confirmed: ${adminErrorText(cause, 'Not confirmed')}`); }
   }, [apiKeys, receipt]);
-  return { values, presets, presetFailure, retryPresets, choosePreset, change, key, setKey, problem, canConnect, connecting, connect, cancel, failure, success, note, status };
+  return { values, place, priceNote: form.priceNote, presets, presetFailure, retryPresets, choosePreset, change, key, setKey,
+    problem, formProblem, canConnect, connecting, connect, cancel, failure, success, note, status };
 }
 export type CompatConnectController = ReturnType<typeof useCompatConnect>;

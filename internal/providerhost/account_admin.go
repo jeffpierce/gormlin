@@ -192,6 +192,9 @@ func validateAccountUpdate(request seam.ProviderAccountUpdate, secretLength int,
 	if !enrollmentText(string(request.CommandID)) || !enrollmentText(request.AccountID) || !request.Action.Valid() {
 		return accountError(seam.CodeProtocolUnqualified, "account_request_invalid")
 	}
+	if err := validateAccountPriceFields(request, secretLength); err != nil {
+		return err
+	}
 	if request.Action == seam.ProviderAccountReplaceKey {
 		if secretLength == 0 {
 			return accountError(seam.CodeProtocolUnqualified, "account_key_missing")

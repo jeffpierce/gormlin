@@ -9,11 +9,14 @@ const CompatPresetsSchema = "gormlin.compat-presets.v1"
 type CompatPresetsRequest struct{}
 
 // CompatPreset prefills one host kind in the registration form.
+// ReadsPriceList is whether Gormlin reads prices from this kind's model
+// listing: only then does the form offer the host's own price list.
 type CompatPreset struct {
-	Kind        CompatHostKind    `json:"kind"`
-	Label       string            `json:"label"`
-	BaseURL     string            `json:"base_url"`
-	PriceSource CompatPriceSource `json:"price_source"`
+	Kind           CompatHostKind    `json:"kind"`
+	Label          string            `json:"label"`
+	BaseURL        string            `json:"base_url"`
+	PriceSource    CompatPriceSource `json:"price_source"`
+	ReadsPriceList bool              `json:"reads_price_list"`
 }
 
 // CompatPresetsReply lists the presets in the order the form offers them.

@@ -19,7 +19,9 @@ import (
 
 // compatConnectSettings turns the operator's registration into the strict
 // route settings record. The preset for the host kind supplies only declared
-// dialect facts; everything else stays unknown until the operator probes.
+// dialect facts; everything else stays unknown until the operator probes. A
+// registration is a new save, so the price rule applies: a host that is not on
+// this computer is refused without a price, in the sentence the form shows.
 func compatConnectSettings(c *seam.CompatConnect) (providerconfig.CompatSettings, error) {
 	if c == nil {
 		return providerconfig.CompatSettings{}, apiKeyRefusal(seam.CodeProtocolUnqualified, "compat_registration_missing", seam.RefusalTargetNotFound)
@@ -36,7 +38,9 @@ func compatConnectSettings(c *seam.CompatConnect) (providerconfig.CompatSettings
 	if c.PriceSource == compatdialect.PriceOperator {
 		settings.OperatorPrice = &providerconfig.OperatorPrice{InputPerMillion: c.OperatorInputPerMillion, OutputPerMillion: c.OperatorOutputPerMillion}
 	}
-	if err := settings.Validate(); err != nil {
+	if err := settings.ValidateForSave(); errors.Is(err, providerconfig.ErrCompatPriceRequired) {
+		return providerconfig.CompatSettings{}, apiKeyRefusal(seam.CodeProtocolUnqualified, providerconfig.CompatPriceRequiredCause, seam.RefusalTargetNotFound)
+	} else if err != nil {
 		return providerconfig.CompatSettings{}, apiKeyRefusal(seam.CodeProtocolUnqualified, "compat_registration_invalid: "+err.Error(), seam.RefusalTargetNotFound)
 	}
 	return settings, nil

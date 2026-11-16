@@ -81,13 +81,19 @@ Press **Add an OpenAI-compatible host** on the Providers page. In first-run setu
 
 1. Choose a **Host**: OpenRouter, Fireworks, or Custom host. The first two fill in the base URL.
 2. Enter a **Display name**, the **Base URL** (for example `https://host.example/v1`) and an **API key**. The key is not shown again and is not kept in the form after Connect.
-3. Choose a **Price source**:
-   - "Use the price the host publishes"
-   - "I type a price per million input and output tokens" (two fields appear: **Input dollars per million tokens** and **Output dollars per million tokens**)
-   - "No price: spending is shown as not valued"
-4. Press **Connect**. On success it reads "Connected. N models found." (or says the host did not list its models). **Cancel connection** stops a connect in progress.
+3. Choose a **Price source**. A host that is not on this computer needs a price, so the choices depend on the base URL:
+   - "Use the price the host publishes", offered only for a host whose price list Gormlin reads (OpenRouter), and chosen for it to start with.
+   - "I type a price per million input and output tokens" (two fields appear: **Input dollars per million tokens** and **Output dollars per million tokens**). Type 0 in both for a host that is free. Both must be numbers of 0 or more.
+   - "No price: runs on this computer", offered only when the base URL is on this computer (`localhost`, a name ending in `.localhost`, an address starting `127.`, or `[::1]`), and chosen for it to start with. Such a host runs the model on your own hardware.
 
-Open the host's account row and you will see a host panel with the host name, the base URL's host, the price source (Host price list, Operator price or Unpriced), and a table of what Gormlin has learned about the host's dialect (model listing, tool calling, streamed usage, and so on), each marked Declared, Observed or Unknown. **Probe this host** asks for a model id (**Model id to probe with**) and **Run probe** sends a small chat request, with one retry if the host rejects the token-limit parameter. Each request may incur usage charges and has a separate shared usage attempt; the report distinguishes pending, recorded and uncertain recording. Until a probe runs, unknown facts are assumed to follow the OpenAI Chat Completions shape.
+   If you change the base URL from this computer to somewhere else while "No price" is chosen, the form switches to a typed price with empty fields and says "A host that is not on this computer needs a price. Enter one, or 0 if it is free."
+4. Press **Connect**. It stays unavailable until the host details and the price are complete. On success it reads "Connected. N models found." (or says the host did not list its models). **Cancel connection** stops a connect in progress.
+
+Gormlin refuses to save a host that is not on this computer without a price, with that same sentence. An account saved before this rule still works, but its row says "This host has no price, so its spending is not measured and a money ceiling holds its requests." with a **Set price** button.
+
+Open the host's account row and you will see a host panel with the host name, the base URL's host, the price (Host price list, Typed price with its two amounts, or No price) with **Set price**, and a table of what Gormlin has learned about the host's dialect (model listing, tool calling, streamed usage, and so on), each marked Declared, Observed or Unknown. **Probe this host** asks for a model id (**Model id to probe with**) and **Run probe** sends a small chat request, with one retry if the host rejects the token-limit parameter. Each request may incur usage charges and has a separate shared usage attempt; the report distinguishes pending, recorded and uncertain recording. Until a probe runs, unknown facts are assumed to follow the OpenAI Chat Completions shape.
+
+**Set price** opens the same price choices as the add form for where this host is, then **Save** (unavailable until the price is complete) or **Close**. Only the price changes, and the next request is priced from it; it reads "Price saved: ... New requests are priced from it."
 
 The panel remembers the command before sending it, shows queued and accounting progress, and reads that same outcome after a delayed reply or reopening the panel. **Refresh probe status** only reads the outcome; it never sends another paid request. **Run probe** stays disabled while that command is known active. Temporary command history does not survive a host restart.
 
@@ -212,7 +218,7 @@ Treat every cost figure as an estimate:
 
 A request Gormlin cannot price is counted, not hidden. The totals say "N unpriced" for requests with no usable price and "N partially priced" where some parts (for example OpenAI image-model prompt tokens) could not be priced, and a dollar figure with unpriced requests is a lower bound ("valued subtotal"). When a provider reports no usage for a request, Gormlin prices it from its own token count and says "N estimated from the host's token measurement (provider reported no usage)".
 
-A model is unpriced when no published price covers it, for example a model the vendor's price page does not list, or an OpenAI-compatible host set to "No price". The model menu shows "unpriced" for it.
+A model is unpriced when no published price covers it, for example a model the vendor's price page does not list, or an OpenAI-compatible host that is not on this computer and was saved without a price before Gormlin required one (use **Set price** on its row). The model menu shows "unpriced" for it. An OpenAI-compatible host on this computer set to "No price" runs on your own hardware: its requests count as local and are not valued. A typed price of 0 is a price: those requests are valued at $0.
 
 **Published model pricing** (Admin, **Usage & limits**) shows where prices come from. It has one card each for OpenAI, Anthropic, Gemini and Ollama, with the current observation, the last successful snapshot, the last refresh failure, the effective date and the source URL, plus **Refresh official source** and **Refresh status**. The host checks at startup and on a schedule the panel states, refreshing a source when its last good snapshot is too old. You can also inspect a retained estimate by id.
 

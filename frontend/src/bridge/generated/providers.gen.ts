@@ -165,6 +165,7 @@ export interface CompatPreset {
   readonly label: string;
   readonly base_url: string;
   readonly price_source: CompatPriceSource;
+  readonly reads_price_list: boolean;
 }
 
 export interface CompatPresetsReply {
@@ -235,6 +236,10 @@ export interface CompatRouteView {
   readonly host_kind: CompatHostKind;
   readonly base_url: string;
   readonly price_source: CompatPriceSource;
+  readonly operator_input_per_million?: string;
+  readonly operator_output_per_million?: string;
+  readonly on_this_computer: boolean;
+  readonly reads_price_list: boolean;
   readonly dialect: readonly CompatDialectView[];
 }
 
@@ -303,7 +308,7 @@ export interface NativeHomeProjection {
   readonly pin_revision: number;
 }
 
-export type ProviderAccountAction = 'disable' | 'enable' | 'remove' | 'replace_key' | 'probe';
+export type ProviderAccountAction = 'disable' | 'enable' | 'remove' | 'replace_key' | 'probe' | 'set_price';
 
 export type ProviderAccountNotice = 'conversation_default_cleared' | 'fallback_steps_removed' | 'source_converted_to_pasted_key' | 'stored_key_unlinked' | 'stored_key_erased' | 'stored_key_not_erased' | 'codex_sign_in_erased' | 'codex_sign_in_not_erased' | 'codex_cli_sign_in_kept' | 'routes_left_disabled';
 
@@ -335,6 +340,9 @@ export interface ProviderAccountUpdate {
   readonly action: ProviderAccountAction;
   readonly secret?: string;
   readonly model?: string;
+  readonly price_source?: CompatPriceSource;
+  readonly operator_input_per_million?: string;
+  readonly operator_output_per_million?: string;
 }
 
 export interface ProviderAccountUpdateReply {

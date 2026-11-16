@@ -105,6 +105,7 @@ func (f *routeFactory) buildCompatHTTP(ctx context.Context, prep provideractivat
 		"route_instance_id", prep.Route.ID, "generation", prep.Generation, "display_name", settings.DisplayName,
 		"host_kind", settings.HostKind, "price_source", settings.PriceSource)
 	classes.observe(settings, nil, false, "route_prepared")
+	warnCompatPriceMissing(f.log, prep.Route.AccountID, prep.Route.ID, settings)
 	for _, binding := range prep.Bindings {
 		if binding.RouteInstanceID != seam.OpaqueID(prep.Route.ID) || binding.RouteTypeID != seam.OpaqueID(prep.Route.TypeID) ||
 			binding.AccountID != seam.OpaqueID(prep.Route.AccountID) || binding.RouteGeneration != prep.Generation || binding.ExecutionMode != seam.ExecutionModeOrdinary {

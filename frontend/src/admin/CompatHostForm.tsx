@@ -1,23 +1,20 @@
 import { useId } from 'react';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
-import type { CompatHostKind, CompatPriceSource } from '../bridge/compatConnect';
+import type { CompatHostKind } from '../bridge/compatConnect';
 import type { CompatConnectController } from './useCompatConnect';
-
-const PRICE_CHOICES: readonly (readonly [CompatPriceSource, string])[] = [
-  ['listing', 'Use the price the host publishes'],
-  ['operator', 'I type a price per million input and output tokens'],
-  ['unpriced', 'No price: spending is shown as not valued'],
-];
+import { CompatPriceFields } from './CompatPriceFields';
 
 /**
- * Add an OpenAI-compatible host: preset, names, key, and price source. The key is never echoed or kept after Connect.
+ * Add an OpenAI-compatible host: preset, names, key, and price. The key is never echoed or kept after Connect.
+ * The price choices follow where the base URL is: No price only for a host on this computer.
  * First run embeds the same form: the host is chosen in its provider list, and its footer owns Connect and Close.
+ * Connect looks unavailable until the host details and price are complete, and stays focusable.
  */
 export function CompatHostForm({ compat, onDone, embedded = false }: { readonly compat: CompatConnectController; readonly onDone?: () => void; readonly embedded?: boolean }) {
   const id = useId();
   const { values, connecting } = compat;
-  const shownProblem = values.baseURL.length > 0 || values.displayName.length > 0 ? compat.problem : undefined;
+  const shownProblem = values.baseURL.length > 0 || values.displayName.length > 0 ? compat.formProblem : undefined;
   return <form className="providerAccounts__form compatHost" aria-label="Add an OpenAI-compatible host" autoComplete="off"
     onSubmit={(event) => { event.preventDefault(); if (!embedded) void compat.connect(); }}>
     {!embedded && <h3 className="compatHost__title">Add an OpenAI-compatible host</h3>}
@@ -48,30 +45,14 @@ export function CompatHostForm({ compat, onDone, embedded = false }: { readonly 
           placeholder="API key" onChange={(e) => compat.setKey(e.target.value)} />
       </div>
     </div>
-    <fieldset disabled={connecting}>
-      <legend>Price source</legend>
-      {PRICE_CHOICES.map(([value, label]) => <label key={value} className="compatHost__radio">
-        <input type="radio" name={`${id}-price`} value={value} checked={values.priceSource === value} onChange={() => compat.change({ priceSource: value })} />
-        <span>{label}</span>
-      </label>)}
-    </fieldset>
-    {values.priceSource === 'operator' && <div className="providerAccounts__fields">
-      <div className="providerAccounts__field">
-        <label htmlFor={`${id}-in`}>Input dollars per million tokens</label>
-        <input id={`${id}-in`} inputMode="decimal" value={values.inputPrice} disabled={connecting} placeholder="0.25" onChange={(e) => compat.change({ inputPrice: e.target.value })} />
-      </div>
-      <div className="providerAccounts__field">
-        <label htmlFor={`${id}-out`}>Output dollars per million tokens</label>
-        <input id={`${id}-out`} inputMode="decimal" value={values.outputPrice} disabled={connecting} placeholder="1.00" onChange={(e) => compat.change({ outputPrice: e.target.value })} />
-      </div>
-    </div>}
+    <CompatPriceFields place={compat.place} values={values} note={compat.priceNote} disabled={connecting} onChange={compat.change} />
     {shownProblem && <p className="providerAccounts__problem" role="status">{shownProblem}</p>}
     {compat.failure && <p className="providerAccounts__cause" role="alert"><StatusIndicator state={stateFor('failed')} />{compat.failure}</p>}
     {compat.success && <p className="compatHost__success" role="status"><StatusIndicator state={stateFor('completed')} />
       Connected. {compat.success.models.length} {compat.success.models.length === 1 ? 'model' : 'models'} found{compat.success.inventory_observed ? '' : ' (the host did not list its models)'}.</p>}
     {compat.note && <p className="providerAccounts__meta" role="status">{compat.note}</p>}
     {!embedded && <div className="providerAccounts__actions">
-      {!compat.success && <button type="submit" className="providerAccounts__primary" disabled={!compat.canConnect}>{connecting ? 'Connecting' : 'Connect'}</button>}
+      {!compat.success && <button type="submit" className="providerAccounts__primary" aria-disabled={!compat.canConnect}>{connecting ? 'Connecting' : 'Connect'}</button>}
       {connecting && <button type="button" onClick={() => void compat.cancel()}>Cancel connection</button>}
       <button type="button" disabled={connecting} onClick={onDone}>{compat.success ? 'Done' : 'Close'}</button>
     </div>}

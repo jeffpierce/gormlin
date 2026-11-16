@@ -10,6 +10,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
 	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -30,6 +31,13 @@ func NewAPIKeyConnector(db *homes.Homes, authority *config.Authority, resources 
 		if request.Provider == seam.APIKeyProviderOpenAICompat {
 			settings, err := compatConnectSettings(request.Compat)
 			if err != nil {
+				_, cause := enrollmentFailureCategory(err)
+				attrs := []any{"module", "providerhost", "receipt", true, "command_id", request.CommandID, "account_id", request.AccountID, "cause", cause}
+				if request.Compat != nil {
+					attrs = append(attrs, "host_kind", request.Compat.HostKind, "price_source", request.Compat.PriceSource,
+						"host_class", providerconfig.CompatHostClass(request.Compat.BaseURL))
+				}
+				admin.log.Info("openai-compat connect refused", attrs...)
 				return out, err
 			}
 			base, baseOK, routeSettings = settings.BaseURL, true, compatSettingsJSON(settings)
