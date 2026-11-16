@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import { Transcript, type TranscriptToolCallContext, type TranscriptToolCallSegment } from './Transcript';
 import { TranscriptViewport } from './TranscriptViewport';
 import { Composer } from './Composer';
+import { RunInBackgroundButton, RunInBackgroundNote } from './RunInBackground';
 import { PendingInbox, type InboxComposerControl } from './PendingInbox';
 import { representedInboxIDs } from './transcriptPresentation';
 import { transcriptRevision } from './layoutTranscriptPresentation';
@@ -68,6 +69,7 @@ export function BoardPaneConversation({ view, inbox, noHost, onSend, onStop, onD
         </TranscriptViewport>
       </div>
       <Composer onSend={(text, interrupt) => onSend(text, interrupt === true)} onStop={onStop} inbox={inbox} modelLabel={view.modelLabel}
+        besideSend={<RunInBackgroundButton conversationId={view.id} surface="board" />} fieldNote={<RunInBackgroundNote conversationId={view.id} />}
         effortLevel={null} effortOverride="" effortSource="admin" accessTier={null} noHost={noHost}
         selectedRouteModel={view.selectedRouteModel} value={view.draft} onValueChange={onDraft} images={view.images} onRemoveImage={onRemoveImage}
         placeholder={`Message ${agentName}…`} renderUsageStrip={() => <p className="boardPaneConversation__model">{view.modelLabel}</p>} />

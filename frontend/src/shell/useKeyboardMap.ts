@@ -23,6 +23,8 @@ export interface KeyboardMapCallbacks {
   openHelp?: () => void;
   /** Ctrl/Cmd+Shift+P. Ctrl+K stays on conversation search. */
   openQuickActions?: () => void;
+  /** Ctrl/Cmd+B with focus in a conversation: run its waiting commands in the background; false leaves the key alone. */
+  runInBackground?: (origin: EventTarget | null) => boolean;
 }
 
 function call(callback: (() => void) | undefined): boolean {
@@ -72,6 +74,10 @@ export function useKeyboardMap(callbacks: KeyboardMapCallbacks = {}): void {
           current.openSearch?.();
           return;
         }
+        if (event.key.toLowerCase() === 'b' && current.runInBackground?.(event.target)) {
+          event.preventDefault();
+          return;
+        }
       }
 
       if (event.key !== 'Escape') return;
@@ -89,8 +95,9 @@ export function useKeyboardMap(callbacks: KeyboardMapCallbacks = {}): void {
        * The early return after `closed` prevents one keypress from both
        * closing an overlay and stopping the agent.
        * Existing bindings remain: Ctrl/Cmd+1 chat, +2 stage, +5 Teams,
-       * +6 Browser, +7 Jobs, +8 Usage, +\\ collapse chat, and +K the
-       * header's search field; Escape still closes the three surfaces.
+       * +6 Browser, +7 Jobs, +8 Usage, +\\ collapse chat, +K the header's
+       * search field, and +B (focus in a conversation) Run in background;
+       * Escape still closes the three surfaces.
        */
       const closed = [
         current.closeModal,

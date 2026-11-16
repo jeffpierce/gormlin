@@ -52,7 +52,8 @@ func (a *Authority) StartForeground(ctx, parentLifetime context.Context, intent 
 		return admission, err
 	}
 	launchCtx, cancel := context.WithCancel(context.Background())
-	e := &execution{job: admission.Job, launchCancel: cancel, ready: make(chan struct{}), done: make(chan struct{}), transferred: make(chan struct{})}
+	e := &execution{job: admission.Job, launchCancel: cancel, ready: make(chan struct{}), done: make(chan struct{}), transferred: make(chan struct{}),
+		waiter: admission.Waiter.JobWaiterIdentity}
 	a.mu.Lock()
 	a.live[e.job.JobTarget] = e
 	a.wg.Add(1)
@@ -158,12 +159,15 @@ func (a *Authority) Detach(ctx context.Context, command seam.JobDetachCommand) (
 	}
 	a.Logger.Info("foreground transfer observed", "receipt", true, "job_id", admission.Job.JobID,
 		"job_attempt_id", admission.Job.JobAttemptID, "waiter_id", admission.Waiter.WaiterID,
-		"command_id", command.CommandID, "action_state", admission.Action.State)
+		"command_id", command.CommandID, "action_state", admission.Action.State, "refusal", admission.Refusal,
+		"execution_deadline_ended", admission.Waiter.TransferReceiptID != "")
 	return admission, nil
 }
 
-// Parent cancellation and the absolute execution deadline are separate signals.
-// Only the durable writer decides whether a transfer already won.
+// Parent cancellation and the absolute execution deadline are separate signals,
+// and a transfer (the move to the background) ends both. Only the durable
+// writer decides which came first; a fence asked for after the transfer is
+// refused there, so the moment between the two cannot cancel a moved job.
 func (a *Authority) watchForeground(parent context.Context, e *execution, waiter seam.JobWaiter) {
 	defer a.controls.Done()
 	timer := time.NewTimer(time.Until(waiter.ExecutionDeadline))
@@ -172,6 +176,10 @@ func (a *Authority) watchForeground(parent context.Context, e *execution, waiter
 	for {
 		select {
 		case <-e.done:
+			return
+		case <-e.transferred:
+			a.Logger.Info("foreground execution deadline ended", "receipt", true, "job_id", e.job.JobID,
+				"waiter_id", waiter.WaiterID, "cause", "moved_to_background", "deadline_was", waiter.ExecutionDeadline)
 			return
 		case <-parentDone:
 			parentDone = nil
@@ -194,7 +202,8 @@ func (a *Authority) fenceForeground(e *execution, target seam.JobWaiterIdentity,
 				a.executeCancel(seam.JobCancelAdmission{Job: fence.Job, Action: *fence.Action})
 			}
 			a.Logger.Info("foreground lifetime fence observed", "receipt", true, "job_id", e.job.JobID,
-				"waiter_id", target.WaiterID, "cause", cause, "applied", fence.Applied, "waiter_state", fence.Waiter.State)
+				"waiter_id", target.WaiterID, "cause", cause, "applied", fence.Applied, "waiter_state", fence.Waiter.State,
+				"decision", fenceDecision(cause, fence))
 			return
 		}
 		a.recordError(e, "foreground_lifetime_fence", err)
@@ -205,6 +214,18 @@ func (a *Authority) fenceForeground(e *execution, target seam.JobWaiterIdentity,
 			return
 		case <-timer.C:
 		}
+	}
+}
+
+// fenceDecision says which of a fence and a move to the background won.
+func fenceDecision(cause string, fence seam.JobForegroundFence) string {
+	switch {
+	case fence.Applied:
+		return cause + "_first"
+	case fence.Waiter.State == seam.JobWaiterTransferred:
+		return "moved_to_background_first"
+	default:
+		return "already_decided"
 	}
 }
 

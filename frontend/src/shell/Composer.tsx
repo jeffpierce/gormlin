@@ -29,6 +29,8 @@ const INTERRUPT_HINT = 'Enter queues; Ctrl or Cmd+Enter sends now and interrupts
 export function Composer({
   onSend,
   onStop,
+  besideSend,
+  fieldNote,
   inbox,
   modelLabel,
   effortLevel,
@@ -233,6 +235,7 @@ export function Composer({
             if (event.target.files !== null && event.target.files.length > 0) onImagePasteFeedback?.(onImageFiles?.(Array.from(event.target.files), chooserCapture.current) ?? null);
             chooserCapture.current = null; event.target.value = '';
           }} />
+          {besideSend}
           <button
             type="button"
             className="gormlinComposer__iconButton gormlinComposer__send target-size"
@@ -249,6 +252,7 @@ export function Composer({
           </button>
         </div>
 
+        {fieldNote}
         <ComposerImageChips images={images} onRemove={onRemoveImage ?? (() => undefined)} />
         {hasBlockedImage && hasFailedImage && !stopAction ? <p className="gormlinComposer__imageNote" id={sendReasonId} role="status">{sendReason}</p> : null}
         {imageNotes && images.some((image) => image.canonical?.type !== 'document') ? (

@@ -80,12 +80,27 @@ type JobDetachAdmission struct {
 	Job    JobRecord `json:"job"`
 	Waiter JobWaiter `json:"waiter"`
 	Action JobAction `json:"action"`
+	// Refusal names what had already decided the job when the move arrived:
+	// its execution deadline fired, it was cancelled, or the host is shutting
+	// down. Nothing was recorded for the move; the job keeps that outcome.
+	Refusal JobDetachRefusal `json:"refusal,omitempty"`
 }
+
+// JobDetachRefusal is why a move to the background found the job already
+// being ended. Empty means the Jobs writer decided the move itself (Action).
+type JobDetachRefusal string
+
+const (
+	JobDetachRefusedDeadline JobDetachRefusal = "execution_deadline_reached"
+	JobDetachRefusedCancel   JobDetachRefusal = "cancel_requested"
+	JobDetachRefusedShutdown JobDetachRefusal = "host_shutdown"
+)
 
 // StartForeground retains job+waiter+deadline before launch. parentLifetime is
 // execution cancellation authority while attached; ctx only bounds admission.
 // WaitForeground's ctx is observational. Detach releases that wait only after
-// durable transfer; neither method changes the original execution deadline.
+// durable transfer, and that same transfer ends the execution deadline: from
+// then on the job runs like a background job until it ends or is cancelled.
 type ForegroundCommandJobs interface {
 	StartForeground(ctx, parentLifetime context.Context, intent JobStartIntent, process JobProcessSpec, foreground JobForegroundIntent) (JobForegroundAdmission, error)
 	WaitForeground(context.Context, JobControlActor, JobWaiterIdentity) (JobForegroundResult, error)
@@ -101,8 +116,9 @@ const (
 )
 
 // A host callback uses immutable waiter identity, not a stale revision, to
-// arbitrate parent cancellation or the saved deadline. Parent cancellation is
-// a no-op after transfer. Deadline enforcement also applies after transfer.
+// arbitrate parent cancellation or the saved deadline. Both are no-ops after
+// transfer: the waiter's ExecutionDeadline is then the limit it had while
+// attached, not one that still applies.
 type JobForegroundFence struct {
 	Job     JobRecord  `json:"job"`
 	Waiter  JobWaiter  `json:"waiter"`

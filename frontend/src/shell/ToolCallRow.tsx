@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { PresentationState } from '../state-vocab';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import '../primitives/target-size/target-size.css';
@@ -27,6 +27,10 @@ export interface ToolCallRowProps {
   readonly resultMetadata?: unknown;
   readonly originalResult?: ToolResultArtifactRef;
   readonly structuredContent?: unknown;
+  /** A small control at the row's end (TranscriptRow action). */
+  readonly action?: ReactNode;
+  /** The status in words for assistive technology, when the vocabulary word would not be true (a command moved to the background). */
+  readonly spokenState?: string;
 }
 
 function formatDuration(durationMs: number | undefined): string {
@@ -56,7 +60,7 @@ function inputText(value: unknown): string {
 export function ToolCallRow({
   status, name, summary, detail, stateWord, durationMs, expanded, onToggle, toolCallId, arguments: input,
   contextMenuInput, contextMenuOutput,
-  blocks, resultMetadata, originalResult, structuredContent,
+  blocks, resultMetadata, originalResult, structuredContent, action, spokenState,
 }: ToolCallRowProps) {
   const [auditOpen, setAuditOpen] = useState(false);
   const duration = formatDuration(durationMs);
@@ -68,13 +72,14 @@ export function ToolCallRow({
   const visibleStateWord = stateWord !== undefined && !summary.toLowerCase().includes(stateWord.toLowerCase()) ? stateWord : undefined;
   // The status icon is aria-hidden, so the accessible name carries the status word unless the
   // summary already says it, plus any visible state word that adds something new.
-  const spokenStatus = summary.toLowerCase().includes(status.word.toLowerCase()) ? '' : ` · ${status.word}`;
-  const labelledStateWord = visibleStateWord !== undefined && visibleStateWord.toLowerCase() !== status.word.toLowerCase() ? visibleStateWord : undefined;
+  const statusWord = spokenState ?? status.word;
+  const spokenStatus = summary.toLowerCase().includes(statusWord.toLowerCase()) ? '' : ` · ${statusWord}`;
+  const labelledStateWord = visibleStateWord !== undefined && visibleStateWord.toLowerCase() !== statusWord.toLowerCase() ? visibleStateWord : undefined;
   const ariaLabel = `${name}: ${summary}${spokenStatus}${labelledStateWord === undefined ? '' : `, ${labelledStateWord}`}`;
   return <TranscriptRow kind="tool" stateKind={status.kind} toolCallId={toolCallId} contextMenuInput={contextMenuInput} contextMenuOutput={contextMenuOutput}
     glyph={<StatusIndicator state={status} showWord={false} />}
     name={name} summary={summary} ariaLabel={ariaLabel} stateWord={visibleStateWord} stateColor={status.textColorToken}
-    duration={duration} expanded={expanded} onToggle={onToggle}>
+    duration={duration} expanded={expanded} onToggle={onToggle} action={action}>
     <div className="toolCallRow__auditLabel">Input</div><pre className="toolCallRow__sourceText">{inputText(input)}</pre>
     <div className="toolCallRow__auditLabel">Output</div>{hasOutputBlocks
       ? <ToolResultContent blocks={blocks ?? []} />

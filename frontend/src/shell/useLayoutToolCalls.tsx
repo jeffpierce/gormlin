@@ -12,6 +12,8 @@ import { PlanCard } from './PlanCard';
 import { planStructureOf, planTextOf } from './planToolArguments';
 import { browserNavigationPresentation } from './browserNavigationPresentation';
 import { toolResultPresentation } from './toolResultPresentation';
+import { BackgroundRowAction } from './RunInBackground';
+import { FOREGROUND_JOB_TOOLS } from './backgroundCallsModel';
 
 function toolInputText(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -46,7 +48,7 @@ export function useLayoutToolCalls(configHoldCleared = false, onSendAgain?: Send
       const browserPresentation = browserReceipt === undefined ? undefined : browserNavigationPresentation(browserReceipt);
       const human = toolCall.kind === 'live-tool-call' ? toolResultPresentation(toolCall) : undefined;
       const status = browserPresentation !== undefined ? stateFor(browserPresentation.status)
-        : human?.stateWord === 'denied' ? stateFor('denied')
+        : human?.stateWord === 'denied' ? stateFor('denied') : human?.movedToBackground ? stateFor('accepted')
           : human?.stillRunning ? stateFor('running') : toolCallStatus(toolCall, human?.observedStatus);
       // Copy policy: a tool with no result yet shows only its state word, not
       // an invented summary sentence.
@@ -78,6 +80,8 @@ export function useLayoutToolCalls(configHoldCleared = false, onSendAgain?: Send
           resultMetadata={toolCall.kind === 'live-tool-call' ? toolCall.resultMetadata : undefined}
           originalResult={toolCall.kind === 'live-tool-call' ? toolCall.originalResult : undefined}
           structuredContent={toolCall.kind === 'live-tool-call' ? toolCall.structuredContent : undefined}
+          action={toolCall.kind === 'live-tool-call' && FOREGROUND_JOB_TOOLS.has(toolCall.name) ? <BackgroundRowAction toolCall={toolCall} /> : undefined}
+          spokenState={human?.movedToBackground ? 'moved to the background' : undefined}
           expanded={expanded.has(segment.id)}
           onToggle={() => setExpanded((prev) => {
             const next = new Set(prev);

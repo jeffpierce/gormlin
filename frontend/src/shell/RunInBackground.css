@@ -1,0 +1,34 @@
+/* "Run in background": a plain text button beside Stop in the composer field,
+ * and a small one at the end of a running command's transcript row. */
+.runInBackground__composer,
+.runInBackground__row {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 0 var(--space-sm);
+  border: var(--space-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  font: inherit;
+  font-family: var(--font-sans);
+  font-size: var(--font-size-12-5);
+  white-space: nowrap;
+}
+
+.runInBackground__composer { height: var(--composer-icon-size); }
+/* The row keeps its height; .target-size gives the 44px hit area. */
+.runInBackground__row { height: var(--space-xl); }
+
+.runInBackground__composer:hover:not([aria-disabled='true']),
+.runInBackground__row:hover:not([aria-disabled='true']) {
+  background: var(--color-surface-selected);
+}
+
+.runInBackground__note { margin-inline-start: var(--space-xs); }
+
+@media (forced-colors: active) {
+  .runInBackground__composer,
+  .runInBackground__row { border-color: ButtonText; background: ButtonFace; color: ButtonText; }
+}

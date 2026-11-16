@@ -1,0 +1,4 @@
+/* A row with an action keeps the toggle and the action on one line. */
+.toolCallRow__line { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; }
+.toolCallRow__line > .toolCallRow__toggle { flex: 1 1 auto; width: auto; min-width: 0; }
+

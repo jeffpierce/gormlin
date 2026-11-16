@@ -77,9 +77,17 @@ func (s *Store) TransferWaiter(ctx context.Context, command seam.JobDetachComman
 	if waiter.State != seam.JobWaiterAttached {
 		return seam.JobDetachAdmission{}, jobErr(seam.CodeJobConflict, "foreground waiter is already transferred")
 	}
-	if job.CancelRequested || job.ShutdownRequested {
-		return seam.JobDetachAdmission{}, jobErr(seam.CodeJobDenied, "job cancellation or shutdown already fences detach")
+	if refusal := detachRefusal(job, waiter); refusal != "" {
+		// The deadline, a cancel or shutdown was recorded first by this same
+		// writer: that outcome stands and the move changes nothing.
+		s.afterMutation(func() {
+			s.log.Info("foreground move refused", "job_id", job.JobID, "job_attempt_id", job.JobAttemptID, "waiter_id", waiter.WaiterID,
+				"command_id", command.CommandID, "decision", "already_ending", "refusal", refusal)
+		})
+		return seam.JobDetachAdmission{Job: job, Waiter: waiter, Refusal: refusal}, nil
 	}
+	// The transfer is also the end of the execution deadline: FenceForeground
+	// refuses a deadline fence once this waiter is transferred, under this lock.
 	action := newDetachAction(command, job, seam.JobActionDetached, "waiter_transferred")
 	action.Receipt.ReplayIdentityUncertainties = uncertainties
 	waiter.State, waiter.TransferCommandID, waiter.TransferReceiptID = seam.JobWaiterTransferred, command.CommandID, seam.NewOpaqueID()
@@ -93,6 +101,19 @@ func (s *Store) TransferWaiter(ctx context.Context, command seam.JobDetachComman
 		s.log.Info("foreground waiter transferred", "job_id", job.JobID, "job_attempt_id", job.JobAttemptID, "waiter_id", waiter.WaiterID, "command_id", command.CommandID)
 	})
 	return seam.JobDetachAdmission{Job: job, Waiter: waiter, Action: action}, nil
+}
+
+// detachRefusal names what already decided a job that is not yet terminal.
+func detachRefusal(job seam.JobRecord, waiter seam.JobWaiter) seam.JobDetachRefusal {
+	switch {
+	case job.ShutdownRequested:
+		return seam.JobDetachRefusedShutdown
+	case job.CancelRequested && waiter.FenceReason == seam.JobFenceExecutionDeadline:
+		return seam.JobDetachRefusedDeadline
+	case job.CancelRequested:
+		return seam.JobDetachRefusedCancel
+	}
+	return ""
 }
 
 func validateDetach(command seam.JobDetachCommand) error {

@@ -20,6 +20,7 @@ type ForegroundResult struct {
 	Status                string                      `json:"status"`
 	JobState              seam.JobState               `json:"job_state"`
 	WaiterState           seam.JobWaiterState         `json:"waiter_state"`
+	Notice                string                      `json:"notice,omitempty"`
 	Outcome               *seam.JobOutcome            `json:"outcome"`
 	ReasonCode            *string                     `json:"reason_code"`
 	Error                 string                      `json:"error,omitempty"`
@@ -139,6 +140,7 @@ func compactForeground(job seam.JobRecord, observation seam.JobForegroundResult)
 	result := ForegroundResult{JobID: job.JobID, JobAttemptID: job.JobAttemptID,
 		JobState: status.Job.State, WaiterState: observation.Waiter.State,
 		Runtime: runtimeID, CWD: job.Command.ResolvedWorkdir, OutputState: "unavailable"}
+	result.Notice = backgroundNotice(job, observation.Waiter, status.Job.State)
 	if status.Job.State == seam.JobTerminal {
 		result.Status = "terminal"
 		if status.Job.Outcome != "" {

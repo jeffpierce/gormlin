@@ -24,10 +24,11 @@ interface ShellKeyboardOptions {
   usageModalOpen: ReturnType<typeof useShellState>['usageModalOpen'];
   openQuickActions: () => void;
   openHelp: () => void;
+  runInBackground?: (origin: EventTarget | null) => boolean;
 }
 
 export function useShellKeyboard({ enabled, announce, driving, browser, focus, navigation, usage,
-  conversationPickerRef, usageModalOpen, openQuickActions, openHelp }: ShellKeyboardOptions) {
+  conversationPickerRef, usageModalOpen, openQuickActions, openHelp, runInBackground }: ShellKeyboardOptions) {
   const focusBrowserChatbar = useBrowserChatbarFocus(() => navigation.openStage('browser'));
   // Ctrl+K: the header's search field, which searches saved conversation titles.
   const openSearch = () => conversationPickerRef.current?.openSearch();
@@ -57,5 +58,6 @@ export function useShellKeyboard({ enabled, announce, driving, browser, focus, n
     openSearch,
     openPicker: openSearch,
     closeModal: usageModalOpen ? usage.close : undefined,
+    runInBackground,
   });
 }

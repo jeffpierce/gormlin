@@ -31,6 +31,7 @@ import { useChatFileDrop } from './useChatFileDrop';
 import { ChildResultCaptureRefusalRows } from './ChildResultCaptureRefusalRows';
 import { ChildResultLabelSource } from './childResultLabels';
 import { Composer, type ComposerFocusObservation } from './Composer';
+import { RunInBackgroundButton, RunInBackgroundNote } from './RunInBackground';
 import type { ComposerImageInput } from './composerInterface';
 import { UsageStrip } from './UsageStrip';
 import { RecoveryPanel } from '../recovery/RecoveryPanel';
@@ -225,6 +226,7 @@ export function ChatSurface({
           host.send(text, interrupt);
         }}
         onStop={() => runConversationAction(host.inbox.stop())}
+        besideSend={<RunInBackgroundButton conversationId={conversationId} surface="chat" />} fieldNote={<RunInBackgroundNote conversationId={conversationId} />}
         inbox={inbox}
         modelLabel={modelChip}
         placeholder={`Message ${host.active?.coordinate.standing_agent_id.split(':')[1] || 'prime'}…`}

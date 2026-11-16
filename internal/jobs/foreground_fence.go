@@ -70,10 +70,16 @@ func (s *Store) FenceForeground(ctx context.Context, target seam.JobWaiterIdenti
 	if err != nil {
 		return seam.JobForegroundFence{}, err
 	}
-	if job.State == seam.JobTerminal || (waiter.State != seam.JobWaiterAttached && waiter.State != seam.JobWaiterTransferred) || job.CancelRequested || job.ShutdownRequested || (reason == seam.JobFenceParentCancelled && waiter.State == seam.JobWaiterTransferred) {
+	// A transferred waiter (moved to the background) has neither a parent to
+	// follow nor a deadline: this writer recorded the move first, so it won.
+	if job.State == seam.JobTerminal || waiter.State != seam.JobWaiterAttached || job.CancelRequested || job.ShutdownRequested {
+		decision := "already_decided"
+		if waiter.State == seam.JobWaiterTransferred && job.State != seam.JobTerminal {
+			decision = "moved_to_background_first"
+		}
 		s.afterMutation(func() {
 			s.log.Info("foreground fence not applied", "job_id", job.JobID, "waiter_id", waiter.WaiterID, "reason", reason,
-				"decision", "already_decided", "job_state", job.State, "waiter_state", waiter.State)
+				"decision", decision, "job_state", job.State, "waiter_state", waiter.State)
 		})
 		return seam.JobForegroundFence{Job: job, Waiter: waiter}, nil
 	}

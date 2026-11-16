@@ -5,6 +5,7 @@ import { describeToolAction, describeToolFailure, describeToolResult } from './t
 import { isHostCancelledTool } from './toolCancellationFacts';
 import { withoutUntrustedFrames } from './untrustedFrameText';
 import { webmcpCallSummary } from './webmcpToolResultFacts';
+import { FOREGROUND_JOB_TOOLS, movedJobOf } from './backgroundCallsModel';
 
 type LiveCall = Extract<ShellToolCall, { kind: 'live-tool-call' }>;
 
@@ -73,7 +74,7 @@ function observedStatus(call: LiveCall): LiveCall['status'] {
 
 /** Keep the summary grounded in the call and its observed result. Full source
  * arguments, IDs, and provider payload remain available in Technical details. */
-export function toolResultPresentation(call: LiveCall): { summary: string; stillRunning: boolean; hostQualified?: boolean; stateWord?: 'Stopped' | 'denied'; observedStatus: LiveCall['status'] } {
+export function toolResultPresentation(call: LiveCall): { summary: string; stillRunning: boolean; hostQualified?: boolean; stateWord?: 'Stopped' | 'denied' | 'moved to the background'; movedToBackground?: boolean; observedStatus: LiveCall['status'] } {
   const browserData = call.name === 'browser' ? call.blocks?.find((block) => block.kind === 'json') : undefined;
   const remoteMcp = isRemoteMcpCall(call);
   const summaryResult = browserData?.kind === 'json' ? browserData.text : remoteMcp ? '' : observedText(call);
@@ -91,6 +92,8 @@ export function toolResultPresentation(call: LiveCall): { summary: string; still
   if (isHostCancelledTool(call)) return { summary: action, stillRunning: false, stateWord: 'Stopped', observedStatus: call.status };
   if (status === 'running') return { summary: `${action} · running`, stillRunning: false, observedStatus: status };
   if (status === 'unobserved') return { summary: `${action} · result not observed`, stillRunning: false, observedStatus: status };
+  // The call returned because its command was moved to the background; the job keeps running and reports back later.
+  if (status === 'done' && FOREGROUND_JOB_TOOLS.has(call.name) && movedJobOf(call.result) !== null) return { summary: `${action} · moved to the background`, stillRunning: false, stateWord: 'moved to the background', movedToBackground: true, observedStatus: status };
   if (status === 'error') {
     const meta = typeof call.resultMetadata === 'object' && call.resultMetadata !== null ? call.resultMetadata as Record<string, unknown> : null;
     // MCP failures keep their canonical body in errorMessage (result is

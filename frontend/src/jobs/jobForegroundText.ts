@@ -12,12 +12,16 @@ function fenceText(reason: string | undefined): string {
   return ` · stopped: ${reasonText(reason)}`;
 }
 
-/** The conversation turn that started a foreground job: still waiting, detached, or done. */
+/**
+ * The conversation turn that started a foreground job: still waiting, moved to
+ * the background, or done. Moving it to the background ended its time limit,
+ * so a moved job is described with none.
+ */
 export function waiterText(waiter: Waiter): string {
   const fence = fenceText(waiter.fence_reason);
   if (waiter.state === 'attached') return `Waiting for this job${fence}`;
-  if (waiter.state === 'transferred') return `Detached; gets the result when the job ends${fence}`;
-  return waiter.transfer_command_id ? `Detached; the job has ended${fence}` : `The job ended while it waited${fence}`;
+  if (waiter.state === 'transferred') return `Moved to the background, with no time limit; the conversation gets the result when it ends${fence}`;
+  return waiter.transfer_command_id ? `Moved to the background; the job has ended${fence}` : `The job ended while it waited${fence}`;
 }
 
 /** Delivery of a detached job's result to its conversation. */

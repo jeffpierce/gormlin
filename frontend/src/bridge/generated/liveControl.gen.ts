@@ -27,7 +27,10 @@ export interface JobDetachAdmission {
   readonly job: JobRecord;
   readonly waiter: JobWaiter;
   readonly action: JobAction;
+  readonly refusal?: JobDetachRefusal;
 }
+
+export type JobDetachRefusal = 'execution_deadline_reached' | 'cancel_requested' | 'host_shutdown';
 
 export type LiveControlAction = 'stop' | 'steer' | 'detach' | 'stop' | 'steer' | 'detach';
 

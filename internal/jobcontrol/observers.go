@@ -13,7 +13,8 @@ import (
 type AdmissionLink func(context.Context, seam.JobRecord) error
 
 // TerminalObserver is told of each background job that reaches its terminal
-// record (a foreground job's caller waits for its own result). It runs on its
+// record, including one moved to the background (a foreground job's caller
+// still waiting gets its own result). It runs on its
 // own goroutine, which Close waits for; it must bound its own work.
 type TerminalObserver func(seam.JobRecord)
 

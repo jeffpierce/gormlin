@@ -17,7 +17,9 @@ func (a *Authority) attachForegroundWaiters(ctx context.Context, actor seam.Live
 	}
 	target.ForegroundWaiters = make([]seam.JobWaiterTarget, 0, len(waiters))
 	for i := range waiters {
-		if waiters[i].State == seam.JobWaiterAttached {
+		// A fenced waiter (its deadline fired or its turn stopped) is already
+		// ending its job, so it is not offered as something to move.
+		if waiters[i].State == seam.JobWaiterAttached && waiters[i].FenceReason == "" {
 			target.ForegroundWaiters = append(target.ForegroundWaiters, waiters[i].JobWaiterTarget)
 		}
 	}
@@ -44,7 +46,10 @@ func waiterSelected(target seam.LiveControlTarget, selected *seam.JobWaiterTarge
 	return false
 }
 
-func (a *Authority) applyDetach(ctx context.Context, actor seam.LiveControlActor, v *liveInvocation, current seam.LiveControlTarget, command seam.LiveControlCommand, selected *seam.JobWaiterTarget) (seam.LiveControlCommand, error) {
+func (a *Authority) applyDetach(ctx context.Context, actor seam.LiveControlActor, v *liveInvocation, current seam.LiveControlTarget, command seam.LiveControlCommand, selected *seam.JobWaiterTarget) (settled seam.LiveControlCommand, err error) {
+	var status seam.JobStatus
+	// One receipt per Detach decision, whichever branch below settles it.
+	defer func() { a.logDetachDecision(actor, command, selected, status.Job, settled, err) }()
 	if a.live.foreground == nil || a.live.jobs == nil || !waiterSelected(command.Target, selected) {
 		return a.finishControl(ctx, command, noEffectControl(command, "foreground_waiter_stale"))
 	}
@@ -66,8 +71,9 @@ func (a *Authority) applyDetach(ctx context.Context, actor seam.LiveControlActor
 		a.live.controlWG.Done()
 	}()
 	statusCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	status, statusErr := a.live.jobs.Status(statusCtx, jobActor(actor), selected.JobTarget)
+	observed, statusErr := a.live.jobs.Status(statusCtx, jobActor(actor), selected.JobTarget)
 	cancel()
+	status = observed
 	if statusErr != nil {
 		return a.finishControl(ctx, command, noEffectControl(command, "foreground_status_unavailable"))
 	}
@@ -88,13 +94,29 @@ func (a *Authority) applyDetach(ctx context.Context, actor seam.LiveControlActor
 	if detachErr != nil {
 		return a.finishControl(ctx, command, uncertainDetach(command, &admission))
 	}
-	if admission.Waiter.State == seam.JobWaiterTransferred || admission.Action.State == seam.JobActionDetached {
+	if admission.Refusal != "" {
+		// The job was already ending (its deadline fired first, or a cancel or
+		// shutdown): that outcome stands and nothing was moved.
+		result.State, result.NoEffect = seam.LiveControlRefused, true
+		result.Reason = detachRefusalReason(admission.Refusal)
+	} else if admission.Waiter.State == seam.JobWaiterTransferred || admission.Action.State == seam.JobActionDetached {
 		result.State, result.Reason = seam.LiveControlDetached, "transfer_receipt_observed"
 	} else {
 		result.State, result.NoEffect = seam.LiveControlRefused, true
 		result.Reason = "job_completed_before_detach"
 	}
 	return a.finishControl(ctx, command, result)
+}
+
+func detachRefusalReason(refusal seam.JobDetachRefusal) string {
+	switch refusal {
+	case seam.JobDetachRefusedDeadline:
+		return "execution_deadline_before_detach"
+	case seam.JobDetachRefusedShutdown:
+		return "shutdown_before_detach"
+	default:
+		return "cancel_before_detach"
+	}
 }
 
 func sameDetachSource(job seam.JobRecord, target seam.LiveControlTarget) bool {

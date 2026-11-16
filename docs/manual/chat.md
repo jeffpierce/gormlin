@@ -22,6 +22,7 @@ The message box says "Message…" until you type. It grows as you type, up to a 
 | Shift+Enter | New line. |
 | Ctrl+Enter or Cmd+Enter | While a reply is running, sends now and interrupts it. |
 | Escape | Takes back a message that is still in its short hold (see below). If the box is empty and a reply is running, it stops the reply. |
+| Ctrl+B or Cmd+B | While the agent is waiting on a command it ran, moves that command to the background (see [Stopping a reply](#stopping-a-reply)). With nothing waiting it does nothing. |
 
 While an input method (Japanese, Chinese, Korean and so on) is still composing text, the Enter that accepts its candidate sends nothing, and the Escape that cancels the composition takes back or stops nothing. See [Keyboard shortcuts](keyboard.md#typing-through-an-input-method).
 
@@ -176,7 +177,7 @@ A child result card shows:
 
 If a card cannot be read, it says "Child result could not be shown: ..." with the cause and a "Raw text" disclosure. Pending results from children, jobs or other automatic sources also show in the queue with the labels "Worker result", "Job result" or "Automated input".
 
-Stopping a reply also asks the children that reply started to stop. See [Work](work.md) for how running agents, jobs and the board show up beyond Chat.
+Stopping a reply does not stop the children it started: they keep running, their results still arrive here, and each one is stopped from its own row. See [Work](work.md) for how running agents, jobs and the board show up beyond Chat.
 
 ## When the agent asks you a question
 
@@ -191,11 +192,13 @@ When the agent needs a decision it can ask you with a dialog. The title is the q
 
 ## Stopping a reply
 
-Press the send button when it reads "Stop current chat", or press Escape in an empty composer. Gormlin asks the running reply to stop, and also asks the child agents that reply started to stop. A stop is a request: Gormlin does not claim the work has stopped until it observes that. If a turn has not yet reached the provider, it is simply cancelled before it starts. A stopped compaction leaves the conversation unchanged.
+Press the send button when it reads "Stop current chat", or press Escape in an empty composer. Gormlin asks the running reply to stop, together with the tool calls it is running itself. Child agents the reply started keep running and their results still arrive in the conversation; each one is stopped from its own row, and the line shown after the stop says how many are still running. A command moved to the background (see below) also keeps running; it is stopped from Jobs. A stop is a request: Gormlin does not claim the work has stopped until it observes that. If a turn has not yet reached the provider, it is simply cancelled before it starts. A stopped compaction leaves the conversation unchanged.
 
 A stopped reply keeps the work it had done, and its heading shows **Stopped** beside the time. A reply whose final result never arrived (the provider's stream was lost, or Gormlin closed while it ran) keeps what it had shown so far and its heading shows **Interrupted** instead; hover the word to read what happened. Neither adds a sentence or a row to the reply. A tool that was cut off says on its own row that no result was observed or kept, and it is not run again.
 
 To interrupt and send something new in one step, press Ctrl or Cmd+Enter.
+
+While the agent is waiting on a command it ran, a **Run in background** button appears beside Stop and on the command's row; Ctrl+B (Cmd+B on a Mac) does the same with the keyboard anywhere in the chat or in a Board pane's conversation. The command keeps running, the agent carries on at once, and when the command finishes its result arrives in the conversation as a **Job result**; meanwhile the command is listed in Jobs, where it can be stopped. Moving a command to the background ends its time limit: it runs until it finishes or is stopped from Jobs, and stopping the reply afterwards does not stop it.
 
 ## Archive and delete
 

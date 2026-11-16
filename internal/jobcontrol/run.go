@@ -268,6 +268,6 @@ func (a *Authority) settle(e *execution, evidence seam.JobSettlement) bool {
 	e.pendingSettlement = nil
 	e.holdRelease.Store(false)
 	a.finishActions(job)
-	a.observeTerminal(job, e.transferred != nil)
+	a.observeTerminal(job, a.endsInForeground(e))
 	return true
 }

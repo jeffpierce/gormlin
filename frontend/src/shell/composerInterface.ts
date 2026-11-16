@@ -12,6 +12,9 @@ export interface ComposerProps {
   readonly onSend: (text: string, interrupt?: boolean) => void;
   /** Stops the currently attached conversation through its authoritative inbox. */
   readonly onStop?: () => void;
+  /** A control beside Stop/Send in the field (Run in background), and its one-line note under the field. */
+  readonly besideSend?: ReactNode;
+  readonly fieldNote?: ReactNode;
   readonly inbox?: InboxComposerControl;
   /** Full model ID for the next message, or the empty-state label. */
   readonly modelLabel: string;

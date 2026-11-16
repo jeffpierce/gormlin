@@ -1,6 +1,7 @@
 // Package jobcontrol joins durable command-job state, contained processes and
 // bounded output. Background jobs have independent lifetimes; foreground parent
-// cancellation remains authoritative until their exact waiter is transferred.
+// cancellation and the execution deadline remain authoritative until their
+// exact waiter is transferred, which makes the job a background job.
 package jobcontrol
 
 import (
@@ -56,6 +57,7 @@ type execution struct {
 	launchCancel             context.CancelFunc
 	ready, done              chan struct{}
 	transferred              chan struct{}
+	waiter                   seam.JobWaiterIdentity // a foreground job's waiter; zero for background
 	transferOnce             sync.Once
 	readyOnce                sync.Once
 	shutdown                 atomic.Bool

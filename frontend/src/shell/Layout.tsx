@@ -63,6 +63,7 @@ import { useWindowChoiceMutation } from './useWindowChoiceMutation';
 import { sendAgain, type SendAgainActionRequest } from './messageActions';
 import { useBoardPanes } from './useBoardPanes';
 import { BoardPanesProvider } from './BoardPaneDragLayer';
+import { useBackgroundCalls } from './useBackgroundCalls'; import { BackgroundCallsContext } from './backgroundCallsContext';
 export function Layout() {
   const shell = useShellState();
   useTextSizing();
@@ -116,6 +117,7 @@ export function Layout() {
   const navigation = useShellNavigation({ setStageTab: shell.setStageTab, announce, compact,
     focus: focusProxy, resume: host.resume });
   const { compactChat, setCompactChat, chatCollapsed, openStage, openChat, openConversation, collapseChat } = navigation;
+  const background = useBackgroundCalls({ client: host.client, conversations: host.conversations, activeId: host.activeId, announce, openJobs: () => openStage('jobs') });
   useExternalOpenReveal(browser, openStage);
   const [boardProbeGeneration, setBoardProbeGeneration] = useState(0);
   const conversationPickerRef = useRef<ConversationWorkflowControlsHandle | null>(null);
@@ -139,7 +141,7 @@ export function Layout() {
   const hostProblems = useRecentProblems(host.client, false);
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
   useShellKeyboard({ enabled: !controlPanels.onboardingActive, announce, driving, browser, focus, navigation, usage,
-    conversationPickerRef, usageModalOpen: shell.usageModalOpen, openQuickActions: () => setQuickActionsOpen(true), openHelp: () => openStage('help') });
+    conversationPickerRef, usageModalOpen: shell.usageModalOpen, openQuickActions: () => setQuickActionsOpen(true), openHelp: () => openStage('help'), runInBackground: background.fromKeyboard });
   // The macOS Help menu runs this event in the shell page (shim_mac_help_darwin.m).
   useEffect(() => {
     const open = (): void => openStage('help');
@@ -209,7 +211,7 @@ export function Layout() {
       {controlPanels.admin}
     </Stage>
   ); return (
-    <WebMCPContext.Provider value={webmcp}><BoardPanesProvider value={boardPanes.context} store={boardPanes.store}>
+    <WebMCPContext.Provider value={webmcp}><BackgroundCallsContext.Provider value={background}><BoardPanesProvider value={boardPanes.context} store={boardPanes.store}>
     <div
       className="layout"
       data-shell-mode={responsive.mode}
@@ -266,7 +268,7 @@ export function Layout() {
         )}
       </div>
     </div>
-    </BoardPanesProvider></WebMCPContext.Provider>
+    </BoardPanesProvider></BackgroundCallsContext.Provider></WebMCPContext.Provider>
   );
 }
 export default Layout;
