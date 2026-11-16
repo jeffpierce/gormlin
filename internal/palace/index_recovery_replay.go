@@ -8,7 +8,9 @@ import (
 
 // ReplayRecordedIndexCommand checks the selected saved record and reads its
 // current run under the same Store lock. A missing record never enters StartIndex
-// or ControlIndex and therefore cannot become a new effect after restore.
+// or ControlIndex and therefore cannot become a new effect after restore. The
+// record is found by the run's own identity and the saved request, never by
+// reusing a caller's command_id, so it works for a command any caller sent.
 func (s *IndexService) ReplayRecordedIndexCommand(ctx context.Context, in seam.PalaceIndexRecordedReplay) (seam.PalaceIndexRun, error) {
 	if err := memoryContext(ctx); err != nil {
 		return seam.PalaceIndexRun{}, err
@@ -39,12 +41,7 @@ func (s *IndexService) ReplayRecordedIndexCommand(ctx context.Context, in seam.P
 			s.store.mu.Unlock()
 			return seam.PalaceIndexRun{}, indexRecoveryInvalid("The selected saved start is invalid.")
 		}
-		matched, found, e := findIndexStartLocked(engine, *start)
-		if e != nil {
-			s.store.mu.Unlock()
-			return seam.PalaceIndexRun{}, e
-		}
-		if !found || matched.RunID != in.RunID {
+		if run.CommandID == "" || run.CommandID != start.CommandID || run.Archive != string(start.Archive) || run.Mode != string(start.Mode) {
 			s.store.mu.Unlock()
 			return seam.PalaceIndexRun{}, indexRecoveryMissing()
 		}
@@ -54,12 +51,12 @@ func (s *IndexService) ReplayRecordedIndexCommand(ctx context.Context, in seam.P
 			s.store.mu.Unlock()
 			return seam.PalaceIndexRun{}, indexRecoveryInvalid("The selected saved control is invalid.")
 		}
-		matched, e := lookupIndexControlLocked(engine, control)
+		found, e := recordedIndexControlLocked(ctx, engine, control, in.Record.AppliedAttempt)
 		if e != nil {
 			s.store.mu.Unlock()
 			return seam.PalaceIndexRun{}, e
 		}
-		if !matched || engine.IndexControlReplay[control.CommandID].AppliedAttempt != in.Record.AppliedAttempt {
+		if !found {
 			s.store.mu.Unlock()
 			return seam.PalaceIndexRun{}, indexRecoveryMissing()
 		}
@@ -101,6 +98,21 @@ func (s *IndexService) ReplayRecordedIndexCommand(ctx context.Context, in seam.P
 		"outcome", "replayed_observation", "cancel_disposition", cancelDisposition)
 	s.store.semanticDiagnostic("info", "palace index maintenance", args...)
 	return observed, nil
+}
+
+// recordedIndexControlLocked reports whether this exact saved control exists for
+// the run, whichever caller sent it. The store lock is held.
+func recordedIndexControlLocked(ctx context.Context, engine *snapshotData, control seam.PalaceIndexControl, applied int) (bool, error) {
+	for key, saved := range engine.IndexControlReplay {
+		if err := memoryContext(ctx); err != nil {
+			return false, err
+		}
+		if saved.Database == control.Database && saved.RunID == control.RunID && saved.Action == string(control.Action) &&
+			saved.ExpectedAttempt == control.ExpectedAttempt && saved.AppliedAttempt == applied && indexControlCommandID(key, saved) == control.CommandID {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func indexRecoveryMissing() error {

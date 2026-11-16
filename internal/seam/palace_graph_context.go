@@ -20,8 +20,9 @@ package seam
 //     NodeCap reports the effective number that call used, so
 //     nobody re-derives it.
 //   - Truncated is EXACT and is the only answer to whether the result was
-//     complete. OmittedNodes is exact only at depth 1 and is otherwise a lower
-//     bound that can read zero when nodes were cut, which is why
+//     complete. OmittedNodes is nonzero exactly when Truncated is true and is
+//     exact at depth 1; at depth 2 a node cut short of the last level is not
+//     expanded, so it is a lower bound, which is why
 //     OmittedNodesLowerBound travels beside it instead of a footnote.
 //   - Every expansion decision carries a reason code AND a nonempty reason, and
 //     both directions of every first-set relation are enumerable, so an audit

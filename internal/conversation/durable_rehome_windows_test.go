@@ -11,8 +11,10 @@ import (
 )
 
 // The successor queue can be saved before settling the predecessor. A real
-// Windows sharing violation at that second write must leave one live pending
-// item on the predecessor, and a retry must reconcile the retained copies.
+// Windows sharing violation at that second write, made by the commit's own
+// move of pending input, must leave one live pending item on the predecessor,
+// and a retry must reconcile the retained copies. Input sent after the commit
+// is refused by the predecessor, so the item is queued before the commit.
 func TestDurableRehomePredecessorWriteFailureOnWindows(t *testing.T) {
 	ctx := context.Background()
 	s, from, _ := rehomeFixture(t)
@@ -23,11 +25,6 @@ func TestDurableRehomePredecessorWriteFailureOnWindows(t *testing.T) {
 	hub.rollovers[rollID] = &rolloverRecord{view: view, start: start}
 	hub.rolloverOrder = append(hub.rolloverOrder, rollID)
 	hub.mu.Unlock()
-	committed, err := s.CommitContextRollover(ctx, rollID)
-	if err != nil || committed.Successor == nil {
-		t.Fatalf("commit: %+v %v", committed, err)
-	}
-	to := *committed.Successor
 	item, err := s.SubmitInbox(ctx, seam.InboxSubmit{AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: from.ConversationID},
 		ItemID: seam.NewOpaqueID(), Content: seam.TextContent("saved input"), Mode: "accumulate"})
 	if err != nil {
@@ -45,13 +42,15 @@ func TestDurableRehomePredecessorWriteFailureOnWindows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	moved, moveErr := s.MovePendingInbox(from.ConversationID, to.ConversationID)
+	committed, moveErr := s.CommitContextRollover(ctx, rollID)
 	if err = windows.CloseHandle(handle); err != nil {
 		t.Fatal(err)
 	}
-	if moveErr == nil || moved != 0 {
-		t.Fatalf("predecessor settlement failure: moved=%d err=%v", moved, moveErr)
+	if moveErr == nil || committed.Phase != "committed" || committed.Successor == nil {
+		t.Fatalf("predecessor settlement failure: rollover=%+v err=%v", committed, moveErr)
 	}
+	to := *committed.Successor
+	var moved int
 	actual, found := s.ReadInboxItem(item.ItemID)
 	if !found || actual.ConversationID != from.ConversationID || actual.State != "pending" {
 		t.Fatalf("live item after failure: %+v", actual)

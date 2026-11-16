@@ -16,10 +16,7 @@ import (
 
 func TestSimilarityServiceValidation(t *testing.T) {
 	ctx := context.Background()
-	store, err := Open(ctx, t.TempDir(), "main", slog.Default())
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := similarityTestOpenStore(t)
 	projection := NewSimilarityProjection(store, nil, similarityTestCohortReader(2), slog.Default())
 	service := NewSimilarityService(store, projection)
 
@@ -43,10 +40,7 @@ func TestSimilarityServiceValidation(t *testing.T) {
 
 func TestSimilarityServiceNeighborsEmptyBeforeRebuild(t *testing.T) {
 	ctx := context.Background()
-	store, err := Open(ctx, t.TempDir(), "main", slog.Default())
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := similarityTestOpenStore(t)
 	a := similarityTestSaveMemory(t, store, "main", "save-a", "a")
 	projection := NewSimilarityProjection(store, nil, similarityTestCohortReader(2), slog.Default())
 	service := NewSimilarityService(store, projection)

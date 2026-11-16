@@ -45,6 +45,12 @@ func TestJobListHelperProcess(t *testing.T) {
 		fmt.Fprintln(os.Stdout, "owned-stdout")
 		fmt.Fprintln(os.Stderr, "owned-stderr")
 		os.Exit(23)
+	case "marker":
+		// Leaves a file behind only if this process ever runs an instruction.
+		if err := os.WriteFile(os.Getenv("GORMLIN_JOB_LIST_MARKER"), []byte("ran"), 0o644); err != nil {
+			os.Exit(94)
+		}
+		os.Exit(0)
 	default:
 		os.Exit(93)
 	}

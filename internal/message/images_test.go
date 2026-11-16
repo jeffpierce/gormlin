@@ -277,10 +277,12 @@ func TestTextOnlyRouteProjectsVerifiedToolImageAsExplicitReference(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The route never receives the bytes, so the object is not read: a saved
+	// image that is unavailable cannot block a text-only route.
 	projected := got.Command.Input.Blocks[0].ToolResult.Content.Blocks
-	if reader.calls != 1 || len(projected) != 2 || projected[1].Type != seam.ContentBlockText ||
+	if reader.calls != 0 || len(projected) != 2 || projected[1].Type != seam.ContentBlockText ||
 		!strings.Contains(projected[1].Text, "was not attached as media") || !strings.Contains(projected[1].Text, image.URI) {
-		t.Fatalf("tool image was not truthfully projected after object verification: blocks=%+v reads=%d", projected, reader.calls)
+		t.Fatalf("tool image was not projected as an explicit reference without reading its object: blocks=%+v reads=%d", projected, reader.calls)
 	}
 	if !bytes.Equal(before, imageWireJSON(t, req)) {
 		t.Fatal("provider projection mutated canonical tool result or image artifact reference")

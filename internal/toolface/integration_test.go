@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	toolspalace "github.com/jeffpierce/gormlin/internal/tools/palace"
 	"github.com/jeffpierce/gormlin/internal/tools/palacegraph"
 	"github.com/jeffpierce/gormlin/internal/tools/palacememory"
 )
@@ -110,18 +111,30 @@ func TestIntegration_ExposedFamilyOverHTTP(t *testing.T) {
 		return result
 	}
 
-	// tools/list serves exactly the configured family, with its description
-	// untrimmed.
+	// tools/list serves exactly one tool, the consolidated palace tool, whose
+	// only area is the configured family and whose description carries that
+	// family's own description untrimmed.
 	var list ToolsListResult
 	decodeResult(t, handle(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`), &list)
-	if len(list.Tools) != 1 || list.Tools[0].Name != palacememory.FamilyName {
-		t.Fatalf("tools/list served %+v, want exactly [%s]", list.Tools, palacememory.FamilyName)
+	if len(list.Tools) != 1 || list.Tools[0].Name != toolspalace.FamilyName {
+		t.Fatalf("tools/list served %+v, want exactly [%s]", list.Tools, toolspalace.FamilyName)
 	}
-	if list.Tools[0].Description != palacememory.Definition().Description {
-		t.Errorf("served description does not match the family's own, byte for byte")
+	var schema struct {
+		Properties struct {
+			Area struct {
+				Enum []string `json:"enum"`
+			} `json:"area"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(list.Tools[0].InputSchema, &schema); err != nil || len(schema.Properties.Area.Enum) != 1 || schema.Properties.Area.Enum[0] != "memory" {
+		t.Fatalf("served palace areas = %v (%v), want exactly [memory]", schema.Properties.Area.Enum, err)
+	}
+	if !strings.Contains(list.Tools[0].Description, palacememory.Definition().Description) {
+		t.Errorf("served description does not carry the family's own description whole")
 	}
 
-	// save: the arguments reach the owning service intact.
+	// save: the arguments reach the owning service intact, by the family's
+	// retained name, which stays callable on the face that exposes it.
 	saved := call(2, `{"name":"palace_memory","arguments":{"action":"save","database":"witness","command_id":"cmd-1","memory":{"id":0,"subject":"tool face witness","content":"reachable over MCP","memory_type":"test"}}}`)
 	if saved.IsError {
 		t.Fatalf("save came back as an error: %s", *saved.Content[0].Text)
@@ -155,6 +168,12 @@ func TestIntegration_ExposedFamilyOverHTTP(t *testing.T) {
 	}
 	if !strings.Contains(rpcErr.Message, "witness-face") || !strings.Contains(rpcErr.Message, palacegraph.FamilyName) {
 		t.Errorf("refusal does not name the face and the family: %q", rpcErr.Message)
+	}
+	// The consolidated tool offers no way around that: an area for a family
+	// this face does not expose is refused too.
+	viaPalace, rpcErr := callRaw(5, `{"name":"palace","arguments":{"area":"graph","request":{"action":"context"}}}`)
+	if rpcErr == nil && !viaPalace.IsError {
+		t.Fatalf("an unexposed family was reachable through the palace tool: %+v", viaPalace)
 	}
 }
 

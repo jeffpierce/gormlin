@@ -2,7 +2,6 @@ package palace
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -10,27 +9,45 @@ import (
 
 // indexControlRecord is a minimal exact request identity in the Palace snapshot.
 // The response is the current observation of the saved run, not a stale result.
+// Records are keyed by the caller's receipt key (receiptKeyFor), so two callers
+// sending one command_id are two commands. CommandID is the caller's own value;
+// records saved before it was recorded are keyed by that bare command_id.
 type indexControlRecord struct {
 	Database, RunID, Action string
+	CommandID               string
 	ExpectedAttempt         int
 	AppliedAttempt          int
 }
 
 func indexControlRecordFor(in seam.PalaceIndexControl) indexControlRecord {
-	return indexControlRecord{Database: in.Database, RunID: in.RunID, Action: string(in.Action), ExpectedAttempt: in.ExpectedAttempt}
+	return indexControlRecord{Database: in.Database, RunID: in.RunID, Action: string(in.Action), CommandID: in.CommandID, ExpectedAttempt: in.ExpectedAttempt}
 }
 
-// The store lock is held. Old records cannot establish the observed attempt.
-func lookupIndexControlLocked(engine *snapshotData, in seam.PalaceIndexControl) (bool, error) {
+// indexControlCommandID is the command_id a saved control record was sent with.
+func indexControlCommandID(key string, record indexControlRecord) string {
+	if record.CommandID != "" {
+		return record.CommandID
+	}
+	return key
+}
+
+// indexCommandKey is the per-caller identity of one index start or control.
+func indexCommandKey(writer seam.WriterStamp, commandID string) string {
+	return receiptKeyFor(&writer, commandID)
+}
+
+// The store lock is held. key is indexCommandKey for the caller. Old records
+// cannot establish the observed attempt.
+func lookupIndexControlLocked(engine *snapshotData, in seam.PalaceIndexControl, key string) (bool, error) {
 	for _, run := range engine.IndexRuns {
-		if run.CommandID == in.CommandID {
+		if run.CommandKey == key {
 			return false, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetryNever, "This index command ID belongs to a start request.", "index_command_conflict")
 		}
 	}
-	if err := checkLegacyIndexCommandLocked(engine, in.CommandID); err != nil {
+	if err := checkLegacyIndexCommandLocked(engine, key, in.CommandID); err != nil {
 		return false, err
 	}
-	if saved, ok := engine.IndexControlReplay[in.CommandID]; ok {
+	if saved, ok := engine.IndexControlReplay[key]; ok {
 		if saved.Database != in.Database || saved.RunID != in.RunID || saved.Action != string(in.Action) || saved.ExpectedAttempt != in.ExpectedAttempt {
 			return false, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetryNever, "This index command ID belongs to a different request.", "index_control_command_conflict")
 		}
@@ -39,37 +56,21 @@ func lookupIndexControlLocked(engine *snapshotData, in seam.PalaceIndexControl) 
 	return false, nil
 }
 
-func checkLegacyIndexCommandLocked(engine *snapshotData, commandID string) error {
-	for key, old := range engine.IndexReceipts {
-		if old.CommandID == commandID || legacyIndexReceiptKeyMatches(key, commandID) {
+// checkLegacyIndexCommandLocked refuses a command an older receipt may already
+// have applied, since it cannot be replayed exactly. A receipt keyed under a
+// caller belongs to that caller only; a bare key names no caller and stays
+// uncertain for every caller sending that command_id.
+func checkLegacyIndexCommandLocked(engine *snapshotData, key, commandID string) error {
+	for stored, old := range engine.IndexReceipts {
+		bare := !strings.HasPrefix(stored, receiptKeyPrefix)
+		if stored == key || (bare && (stored == commandID || old.CommandID == commandID)) {
 			return indexError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryReconcileFirst, "A historical index command cannot be replayed exactly; inspect the run before trying again.", "legacy_index_control_uncertain")
 		}
 	}
 	return nil
 }
 
-// Historical keys were either bare command IDs or length-prefixed writer keys.
-// The writer coordinate is evidence only; it is not an authorization gate.
-func legacyIndexReceiptKeyMatches(key, commandID string) bool {
-	if key == commandID {
-		return true
-	}
-	rest, ok := strings.CutPrefix(key, receiptKeyPrefix)
-	if !ok {
-		return false
-	}
-	width, remainder, ok := strings.Cut(rest, ":")
-	if !ok {
-		return false
-	}
-	length, err := strconv.Atoi(width)
-	if err != nil || length < 0 || length >= len(remainder) || remainder[length] != ':' {
-		return false
-	}
-	return remainder[length+1:] == commandID
-}
-
-func (s *IndexService) replayIndexControl(ctx context.Context, in seam.PalaceIndexControl) (seam.PalaceIndexRun, bool, error) {
+func (s *IndexService) replayIndexControl(ctx context.Context, in seam.PalaceIndexControl, key string) (seam.PalaceIndexRun, bool, error) {
 	if err := memoryContext(ctx); err != nil {
 		return seam.PalaceIndexRun{}, false, err
 	}
@@ -79,7 +80,7 @@ func (s *IndexService) replayIndexControl(ctx context.Context, in seam.PalaceInd
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, false, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryReconcileFirst, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
-	matched, err := lookupIndexControlLocked(engine, in)
+	matched, err := lookupIndexControlLocked(engine, in, key)
 	if err != nil || !matched {
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, false, err
@@ -89,7 +90,7 @@ func (s *IndexService) replayIndexControl(ctx context.Context, in seam.PalaceInd
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, false, indexError(seam.CodeGenerationStale, seam.PhaseReconciliation, seam.RetryReconcileFirst, "The index command was saved but its run is unavailable.", "index_control_run_missing")
 	}
-	record := engine.IndexControlReplay[in.CommandID]
+	record := engine.IndexControlReplay[key]
 	if run.State == indexStateInterrupted {
 		if failure := s.runtimeFailure(in.Database, in.RunID); failure != "" {
 			run.LastError = failure
@@ -104,8 +105,8 @@ func (s *IndexService) replayIndexControl(ctx context.Context, in seam.PalaceInd
 	return observed, true, nil
 }
 
-func (s *IndexService) controlReplayAfterUnlock(ctx context.Context, in seam.PalaceIndexControl) (seam.PalaceIndexRun, error) {
-	run, found, err := s.replayIndexControl(ctx, in)
+func (s *IndexService) controlReplayAfterUnlock(ctx context.Context, in seam.PalaceIndexControl, key string) (seam.PalaceIndexRun, error) {
+	run, found, err := s.replayIndexControl(ctx, in, key)
 	if err != nil {
 		return seam.PalaceIndexRun{}, err
 	}

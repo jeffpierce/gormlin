@@ -63,20 +63,24 @@ func TestEmbeddingSetupRequiresReviewAfterConfigChange(t *testing.T) {
 	defer server.Close()
 	manager := New(context.Background(), nil, nil)
 	defer manager.Close()
+	bindSetupJobs(t, manager)
 	manager.installer = &fixtureInstaller{}
 	manager.SetEmbeddingSetupConfig(func(context.Context) (uint64, string, string, error) {
 		configMu.Lock()
 		defer configMu.Unlock()
 		return revision, server.URL, configured, nil
 	})
-	accepted, err := manager.StartEmbeddingSetup(context.Background(), "config-change", seam.LocalModelSetupConsent{Action: "pull", ConfigRevision: 1, Endpoint: server.URL, Model: "embed-a"})
+	accepted, err := startSetup(manager, "config-change", seam.LocalModelSetupConsent{Action: "pull", ConfigRevision: 1, Endpoint: server.URL, Model: "embed-a"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	op := setupOperation(manager, accepted.Operation.OperationID)
+	if op == nil {
+		t.Fatal("accepted setup operation is not live")
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		manager.mu.Lock()
-		op := manager.ops[accepted.Operation.OperationID]
 		view := op.view
 		manager.mu.Unlock()
 		if view.Status == "failed" {
@@ -162,30 +166,33 @@ func TestEmbeddingSetupPullsConfiguredModelAndVerifiesDigest(t *testing.T) {
 
 	manager := New(context.Background(), nil, nil)
 	defer manager.Close()
+	bindSetupJobs(t, manager)
 	installer := &fixtureInstaller{}
 	manager.installer = installer
 	manager.SetEmbeddingSetupConfig(func(context.Context) (uint64, string, string, error) {
 		return 7, server.URL, "embed", nil
 	})
-	setup, err := manager.ReadSetup(context.Background(), "")
+	setup, err := readSetup(manager, "")
 	if err != nil || setup.SetupState == nil || setup.SetupState.EndpointScope != "local" {
 		t.Fatalf("initial setup read = %#v, %v", setup.SetupState, err)
 	}
-	accepted, err := manager.StartEmbeddingSetup(context.Background(), "fixture-command", seam.LocalModelSetupConsent{Action: "pull", ConfigRevision: 7, Endpoint: server.URL, Model: "embed"})
+	accepted, err := startSetup(manager, "fixture-command", seam.LocalModelSetupConsent{Action: "pull", ConfigRevision: 7, Endpoint: server.URL, Model: "embed"})
 	if err != nil || accepted.Operation == nil || accepted.Operation.Kind != "embedding_setup" {
 		t.Fatalf("setup admission = %#v, %v", accepted.Operation, err)
 	}
-	reconnected, err := manager.ReadSetup(context.Background(), "")
+	reconnected, err := readSetup(manager, "")
 	if err != nil || reconnected.Operation == nil || reconnected.Operation.OperationID != accepted.Operation.OperationID {
 		t.Fatalf("bare setup reconnect = %#v, %v", reconnected.Operation, err)
 	}
-	missing, err := manager.ReadSetup(context.Background(), "previous-host-operation")
-	if err != nil || missing.Operation != nil || missing.OperationError != "operation_not_found" {
+	// An id with no retained setup job for this operator is reported as not
+	// found and never attaches to the live operation.
+	missing, err := readSetup(manager, "unknown-operation")
+	if typedCause(err, "") != "operation_not_found" || missing.Operation != nil {
 		t.Fatalf("missing setup reconnect = %#v, %v", missing, err)
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		result, err := manager.ReadSetup(context.Background(), accepted.Operation.OperationID)
+		result, err := readSetup(manager, accepted.Operation.OperationID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -221,11 +228,12 @@ func TestSetupCancelAndCloseTerminateOnlyOwnedServeProcess(t *testing.T) {
 			}))
 			defer server.Close()
 			manager := New(context.Background(), nil, nil)
+			bindSetupJobs(t, manager)
 			manager.SetEmbeddingSetupConfig(func(context.Context) (uint64, string, string, error) {
 				return 1, server.URL, "embed", nil
 			})
 			manager.installer = &ownedServeFixture{executable: powershell}
-			accepted, err := manager.StartEmbeddingSetup(context.Background(), "owned-"+shutdown, seam.LocalModelSetupConsent{Action: "start", ConfigRevision: 1, Endpoint: server.URL, Model: "embed"})
+			accepted, err := startSetup(manager, "owned-"+shutdown, seam.LocalModelSetupConsent{Action: "start", ConfigRevision: 1, Endpoint: server.URL, Model: "embed"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -248,7 +256,7 @@ func TestSetupCancelAndCloseTerminateOnlyOwnedServeProcess(t *testing.T) {
 				t.Fatal("owned serve process was not registered")
 			}
 			if shutdown == "cancel" {
-				_, err = manager.Cancel(context.Background(), accepted.Operation.OperationID)
+				_, err = manager.CancelSetupForPrincipal(context.Background(), setupTestPrincipal, accepted.Operation.OperationID)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -261,9 +269,10 @@ func TestSetupCancelAndCloseTerminateOnlyOwnedServeProcess(t *testing.T) {
 			if err != nil || !exit.RootExited || !exit.GroupEmpty {
 				t.Fatalf("owned process exit = %#v, %v", exit, err)
 			}
-			manager.mu.Lock()
-			op := manager.ops[accepted.Operation.OperationID]
-			manager.mu.Unlock()
+			op := setupOperation(manager, accepted.Operation.OperationID)
+			if op == nil {
+				t.Fatal("setup operation is no longer live")
+			}
 			select {
 			case <-op.done:
 			case <-waitCtx.Done():

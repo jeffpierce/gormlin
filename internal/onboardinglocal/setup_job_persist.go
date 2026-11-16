@@ -36,7 +36,9 @@ func (m *Manager) persistSetupFenced(ctx context.Context, op *operation, expecte
 		m.mu.Unlock()
 		m.maybeReleaseSetupLease(op)
 	}()
-	m.setupMu.Lock()
+	if err := m.lockSetupStatusWriter(ctx, op); err != nil {
+		return err
+	}
 	setupLocked := true
 	unlockSetup := func() {
 		if setupLocked {
@@ -45,18 +47,7 @@ func (m *Manager) persistSetupFenced(ctx context.Context, op *operation, expecte
 		}
 	}
 	defer unlockSetup()
-	if err := ctx.Err(); err != nil {
-		unlockSetup()
-		return err
-	}
 	store := m.setupJobs
-	m.mu.Lock()
-	if op.setupStatusAttempt != nil {
-		m.mu.Unlock()
-		unlockSetup()
-		return &Error{Cause: "persistence_unconfirmed", Message: "The previous setup status write remains unconfirmed."}
-	}
-	m.mu.Unlock()
 	write, err := m.beginSetupAuxPin(ctx, store, op.setupJobID, op)
 	if err != nil {
 		unlockSetup()
@@ -170,6 +161,7 @@ func (m *Manager) persistSetupFenced(ctx context.Context, op *operation, expecte
 			m.mu.Lock()
 			if op.setupStatusAttempt == attempt {
 				attempt.inFlight = false
+				wakeSetupStatusWritersLocked(op)
 				m.bumpSetupProjection()
 			}
 			m.mu.Unlock()
@@ -196,6 +188,7 @@ func (m *Manager) persistSetupFenced(ctx context.Context, op *operation, expecte
 		m.mu.Lock()
 		if op.setupStatusAttempt == attempt {
 			attempt.inFlight = false
+			wakeSetupStatusWritersLocked(op)
 			m.bumpSetupProjection()
 		}
 		m.mu.Unlock()
@@ -212,6 +205,7 @@ func (m *Manager) persistSetupFenced(ctx context.Context, op *operation, expecte
 	if noticeErr := write.notifyOnce(); noticeErr != nil {
 		m.mu.Lock()
 		attempt.inFlight = false
+		wakeSetupStatusWritersLocked(op)
 		m.bumpSetupProjection()
 		m.mu.Unlock()
 		return m.failSetupStatusWrite(op, noticeErr)
@@ -219,6 +213,7 @@ func (m *Manager) persistSetupFenced(ctx context.Context, op *operation, expecte
 	if writeErr != nil {
 		m.mu.Lock()
 		attempt.inFlight = false
+		wakeSetupStatusWritersLocked(op)
 		m.bumpSetupProjection()
 		m.mu.Unlock()
 		return m.failSetupStatusWrite(op, writeErr)
@@ -226,6 +221,7 @@ func (m *Manager) persistSetupFenced(ctx context.Context, op *operation, expecte
 	if err = m.confirmSetupStatusAttempt(context.Background(), op, attempt); err != nil {
 		m.mu.Lock()
 		attempt.inFlight = false
+		wakeSetupStatusWritersLocked(op)
 		m.bumpSetupProjection()
 		m.mu.Unlock()
 		return m.failSetupStatusWrite(op, err)

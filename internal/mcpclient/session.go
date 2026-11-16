@@ -221,13 +221,16 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 	connectCtx, auth := observeAuthentication(connectCtx)
 	cs, err := client.Connect(connectCtx, transport, nil)
 	if err != nil {
+		// Classify while the connect context is live: stop() cancels it, and a
+		// cancelled context reads as the caller's cancellation, not a 401 or 403.
+		authRequired := isAuthenticationError(authenticationError(connectCtx, auth, err))
 		stop()
 		stopOnPrepareCancel()
 		cancel()
 		if closeTransport != nil {
 			closeTransport()
 		}
-		if isAuthenticationError(authenticationError(connectCtx, auth, err)) {
+		if authRequired {
 			return nil, connectionFailure{cause: "auth_required", stderr: stderrText(stderr)}
 		}
 		return nil, connectionFailure{cause: safeCause(err), stderr: stderrText(stderr)}

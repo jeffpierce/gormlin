@@ -23,9 +23,14 @@ import (
 // the seam's documented zeros. This is the 2e verdict's "cohort_* fields hardcoded 0"
 // turned into an assertion, at the exact seam that fills them.
 func TestCoverageReaderFillsTheFourCohortFieldsFromTheProjection(t *testing.T) {
+	// Counts attach only when both reads name one snapshot: the same generation,
+	// cohort and configuration revision, each in a completed state.
 	inner := &stubSimilarityService{reply: seam.PalaceSimilarityNeighborsReply{
 		Database: "prime", State: "ready", Total: 3, Returned: 1,
-		Records: []seam.PalaceSimilarityRecord{{TargetID: 8, Score: 0.94, Rank: 1}}}}
+		Generation:     seam.PalaceSimilarityGeneration{Sequence: 12, Digest: "sha256:aa11", GraphRevision: 5},
+		Cohort:         seam.PalaceSimilarityCohort{Model: "nomic", InputScheme: "subject+content", ModelDigest: "sha256:cc33", Dimensions: 768},
+		ConfigRevision: 4,
+		Records:        []seam.PalaceSimilarityRecord{{TargetID: 8, Score: 0.94, Rank: 1}}}}
 	// Archived and EmbeddedArchived are DIFFERENT NUMBERS on purpose: 4 rows archived
 	// across the whole snapshot, 2 of them inside the pinned cohort. cohort_archived
 	// must be the cohort-scoped one. Before index_coverage.go counted the archived
@@ -33,7 +38,11 @@ func TestCoverageReaderFillsTheFourCohortFieldsFromTheProjection(t *testing.T) {
 	// said so as a recorded divergence; distinct values are what makes the fix
 	// falsifiable rather than a rename.
 	coverage := &stubCoverageService{reply: seam.PalaceIndexCoverageReply{
-		Database: "prime", Memories: 130, Archived: 4, EmbeddedArchived: 2,
+		Database: "prime", State: "ready",
+		Generation:     seam.PalaceIndexCoverageGeneration{Sequence: 12, Digest: "sha256:aa11", GraphRevision: 5},
+		Cohort:         seam.PalaceIndexCoverageCohort{Model: "nomic", InputScheme: "subject+content", ModelDigest: "sha256:cc33", Dimensions: 768},
+		ConfigRevision: 4,
+		Memories:       130, Archived: 4, EmbeddedArchived: 2,
 		Embedded: 113, LegacyUnrecorded: 6,
 		OtherCohorts: []seam.PalaceIndexCoverageOtherCohort{{
 			PalaceIndexCoverageCohort: seam.PalaceIndexCoverageCohort{Model: "mxbai",

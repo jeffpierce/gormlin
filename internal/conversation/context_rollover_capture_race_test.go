@@ -31,7 +31,7 @@ func TestRolloverPreparationCoordinatesCapture(t *testing.T) {
 			}
 			s := NewStore(h, logger)
 			conv, origin, first, operation, command := seam.NewOpaqueID(), seam.NewOpaqueID(), seam.NewOpaqueID(), seam.NewOpaqueID(), seam.NewOpaqueID()
-			fault.path = filepath.Join(root, "jobs", string(origin)+".json")
+			fault.path, fault.jobID = filepath.Join(root, "jobs", string(origin)+".json"), string(origin)
 			child := seam.ConversationCoordinate{ConversationID: conv, StandingAgentID: "agent"}
 			parent := seam.ConversationCoordinate{ConversationID: seam.NewOpaqueID(), StandingAgentID: "parent", HeadID: seam.NewOpaqueID()}
 			identity := seam.WorkProducerIdentity{Kind: MessageWorkProducerKind, ResourceID: seam.NewOpaqueID(), PrincipalID: "principal", ConversationID: parent.ConversationID, StandingAgentID: parent.StandingAgentID}
@@ -155,8 +155,15 @@ func TestRolloverPreparationCoordinatesCapture(t *testing.T) {
 				}
 			}
 			if settlementFailure {
-				if faultErr := <-fault.result; faultErr != nil {
-					t.Fatal(faultErr)
+				// Capture has returned and job notices are delivered before it
+				// returns, so an absent notice means the atomic write never committed.
+				select {
+				case faultErr := <-fault.result:
+					if faultErr != nil {
+						t.Fatal(faultErr)
+					}
+				default:
+					t.Fatalf("capture returned without the committed %q notice for child job %s", capturePinnedReplaceNotice, origin)
 				}
 				if fault.settleFailed.Load() || !visibilitySink.seen.Load() {
 					t.Fatal("atomic capture did not publish its unlocked result projection")

@@ -24,16 +24,16 @@ func (m *Manager) readSetupForPrincipalOwned(ctx context.Context, principal seam
 	if err != nil {
 		return seam.LocalModelSnapshot{}, err
 	}
-	retainedStamp, err := retainedStore.TryRetainedStamp(ctx)
+	retainedStamp, err := m.retainedStampForRead(ctx, retainedStore, operationID)
 	if errors.Is(err, jobfiles.ErrWriteUnconfirmed) {
 		return m.setupPartialRecoverySnapshot(ctx, principal, operationID)
 	}
 	if err != nil {
-		return seam.LocalModelSnapshot{}, unavailableSetupStorage()
+		return seam.LocalModelSnapshot{}, m.setupReadRefused(operationID, "jobs_stamp_unavailable", err)
 	}
 	live, ok := m.setupProjectionVersion()
 	if !ok {
-		return seam.LocalModelSnapshot{}, unavailableSetupStorage()
+		return seam.LocalModelSnapshot{}, m.setupReadRefused(operationID, "projection_saturated", nil)
 	}
 	if operationID != "" {
 		view, err := m.ReadSetupJob(ctx, principal, setupJobID(principal, operationID))
@@ -70,7 +70,7 @@ func (m *Manager) readSetupForPrincipalOwned(ctx context.Context, principal seam
 		}
 		currentLive, ok := m.setupProjectionVersion()
 		if !ok || currentLive != live || retainedStore.RetainedStamp() != retainedStamp {
-			return seam.LocalModelSnapshot{}, unavailableSetupStorage()
+			return seam.LocalModelSnapshot{}, m.setupReadRefused(operationID, "setup_changed_during_read", nil)
 		}
 		return snapshot, nil
 	}
@@ -86,13 +86,27 @@ func (m *Manager) readSetupForPrincipalOwned(ctx context.Context, principal seam
 	}
 	currentRevision, currentEndpoint, currentModel, configErr := m.embeddingConfig(ctx)
 	if configErr != nil || currentRevision != revision || currentEndpoint != endpoint || currentModel != model {
-		return seam.LocalModelSnapshot{}, unavailableSetupStorage()
+		return seam.LocalModelSnapshot{}, m.setupReadRefused(operationID, "configuration_changed_during_read", configErr)
 	}
 	currentLive, ok := m.setupProjectionVersion()
-	if !ok || currentLive != live || retainedStore.RetainedStamp() != retainedStamp {
-		return seam.LocalModelSnapshot{}, unavailableSetupStorage()
+	if !ok || currentLive != live {
+		return seam.LocalModelSnapshot{}, m.setupReadRefused(operationID, "setup_changed_during_read", nil)
+	}
+	if retainedStore.RetainedStamp() != retainedStamp {
+		return seam.LocalModelSnapshot{}, m.setupReadRefused(operationID, "jobs_changed_during_read", nil)
 	}
 	return snapshot, nil
+}
+
+// setupReadRefused names the check that stopped a setup read. The reader is
+// told only that setup storage could not be confirmed.
+func (m *Manager) setupReadRefused(operationID, check string, cause error) error {
+	attrs := []any{"module", "onboarding.local", "operation_id", operationID, "check", check, "cause_type", "setup_storage_unavailable"}
+	if cause != nil {
+		attrs = append(attrs, "error", cause.Error())
+	}
+	m.log.Debug("onboarding setup read refused", attrs...)
+	return unavailableSetupStorage()
 }
 
 func (m *Manager) cancelSetupForPrincipalOwned(ctx context.Context, principal seam.OpaqueID, operationID string) (seam.LocalModelSnapshot, error) {

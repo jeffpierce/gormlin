@@ -88,27 +88,16 @@ func TestKnownFamiliesIncludesTheSevenRecallEraFamilies(t *testing.T) {
 	}
 }
 
-// The listing leg: a face naming all seven serves seven tools, with palace_recall
-// and palace_maintenance among them. This is the live listing observation with the
-// two names that were missing.
+// The listing leg: a face naming all seven serves all seven, with palace_recall
+// and palace_maintenance among them, as areas of the one palace tool. This is the
+// live listing observation with the two names that were missing.
 func TestToolsListShowsSevenFamiliesIncludingRecallAndMaintenance(t *testing.T) {
 	names, deps := allSevenFamilies()
 	registry, mounted, unavailable := MountFamilies(names, deps)
 	if len(mounted) != 7 || len(unavailable) != 0 {
 		t.Fatalf("mounted = %v unavailable = %v, want all seven mounted", mounted, unavailable)
 	}
-	listed := make(map[string]bool)
-	for _, definition := range registry.Definitions() {
-		listed[definition.Name] = true
-	}
-	if len(listed) != 7 {
-		t.Fatalf("tools/list would show %d families, want 7: %v", len(listed), listed)
-	}
-	for _, name := range names {
-		if !listed[name] {
-			t.Fatalf("tools/list would not show %s; listed = %v", name, listed)
-		}
-	}
+	assertServedPalaceFamilies(t, registry, names)
 }
 
 // Each family's ONE service decides whether it mounts. A nil reports the family

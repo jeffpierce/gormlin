@@ -8,7 +8,7 @@ import (
 
 // replayIndexStart uses the command coordinates already retained on each run.
 // It returns the current observation, not the original admission response.
-func (s *IndexService) replayIndexStart(ctx context.Context, in seam.PalaceIndexStart) (seam.PalaceIndexRun, bool, error) {
+func (s *IndexService) replayIndexStart(ctx context.Context, in seam.PalaceIndexStart, key string) (seam.PalaceIndexRun, bool, error) {
 	if err := memoryContext(ctx); err != nil {
 		return seam.PalaceIndexRun{}, false, err
 	}
@@ -18,7 +18,7 @@ func (s *IndexService) replayIndexStart(ctx context.Context, in seam.PalaceIndex
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, false, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryReconcileFirst, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
-	matched, found, err := findIndexStartLocked(engine, in)
+	matched, found, err := findIndexStartLocked(engine, in, key)
 	if err != nil || !found {
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, false, err
@@ -28,19 +28,20 @@ func (s *IndexService) replayIndexStart(ctx context.Context, in seam.PalaceIndex
 	return s.indexStartObservation(in, run), true, nil
 }
 
-// The caller holds store.mu. Run IDs from old versions may already occupy the
-// new command's key even when their own command identity is different.
-func findIndexStartLocked(engine *snapshotData, in seam.PalaceIndexStart) (indexRun, bool, error) {
-	if err := checkLegacyIndexCommandLocked(engine, in.CommandID); err != nil {
+// The caller holds store.mu. A start replays only the run saved under the same
+// caller key (principal and command_id); the same command_id from another
+// caller is a new command. A run saved without a key never replays.
+func findIndexStartLocked(engine *snapshotData, in seam.PalaceIndexStart, key string) (indexRun, bool, error) {
+	if err := checkLegacyIndexCommandLocked(engine, key, in.CommandID); err != nil {
 		return indexRun{}, false, err
 	}
-	if _, occupied := engine.IndexControlReplay[in.CommandID]; occupied {
+	if _, occupied := engine.IndexControlReplay[key]; occupied {
 		return indexRun{}, false, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetryNever, "This index command ID belongs to a control request.", "index_command_conflict")
 	}
 	var matched indexRun
 	count := 0
 	for _, run := range engine.IndexRuns {
-		if run.Database == in.Database && run.CommandID == in.CommandID {
+		if run.Database == in.Database && run.CommandKey == key {
 			matched = run
 			count++
 		}
@@ -49,9 +50,6 @@ func findIndexStartLocked(engine *snapshotData, in seam.PalaceIndexStart) (index
 		return indexRun{}, false, indexError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryReconcileFirst, "More than one index run has this command ID; inspect the retained runs before retrying.", "ambiguous_start_command")
 	}
 	if count == 0 {
-		if _, occupied := engine.IndexRuns[in.CommandID]; occupied {
-			return indexRun{}, false, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetryNever, "This index run ID is already in use by a different command.", "start_run_id_conflict")
-		}
 		return indexRun{}, false, nil
 	}
 	if matched.Archive != string(in.Archive) || matched.Mode != string(in.Mode) {

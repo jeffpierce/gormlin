@@ -36,6 +36,23 @@ func similarityTestCohortReader(dimensions int) SimilarityCohortReader {
 	return func(context.Context) (VectorCohort, error) { return cohort, nil }
 }
 
+// similarityTestOpenStore opens a temporary Store and closes it before the
+// directory is removed: a built projection holds a locked session directory
+// under the Store root until the Store or the projection is closed.
+func similarityTestOpenStore(t *testing.T) *Store {
+	t.Helper()
+	store, err := Open(context.Background(), t.TempDir(), "main", slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Errorf("close store: %v", err)
+		}
+	})
+	return store
+}
+
 // similarityTestSaveMemory creates one memory through the ordinary mutation
 // path, matching every other Palace regression test's fixture setup.
 func similarityTestSaveMemory(t *testing.T, store *Store, database, commandID, subject string) int64 {
@@ -98,11 +115,7 @@ func similarityTestRebuild(t *testing.T, projection *SimilarityProjection, store
 }
 
 func TestSimilarityProjectionRebuildRanksMarginsAndReciprocal(t *testing.T) {
-	ctx := context.Background()
-	store, err := Open(ctx, t.TempDir(), "main", slog.Default())
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := similarityTestOpenStore(t)
 	anchor := similarityTestSaveMemory(t, store, "main", "save-anchor", "anchor")
 	close95 := similarityTestSaveMemory(t, store, "main", "save-close", "close neighbour")
 	farther72 := similarityTestSaveMemory(t, store, "main", "save-farther", "farther neighbour")
@@ -173,10 +186,7 @@ func TestSimilarityProjectionRebuildRanksMarginsAndReciprocal(t *testing.T) {
 
 func TestSimilarityProjectionStaleAfterMutationThenRebuild(t *testing.T) {
 	ctx := context.Background()
-	store, err := Open(ctx, t.TempDir(), "main", slog.Default())
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := similarityTestOpenStore(t)
 	a := similarityTestSaveMemory(t, store, "main", "save-a", "a")
 	b := similarityTestSaveMemory(t, store, "main", "save-b", "b")
 	similarityTestSetVector(t, store, "main", a, []float32{1, 0})
@@ -222,11 +232,7 @@ func TestSimilarityProjectionStaleAfterMutationThenRebuild(t *testing.T) {
 }
 
 func TestSimilarityProjectionDiscard(t *testing.T) {
-	ctx := context.Background()
-	store, err := Open(ctx, t.TempDir(), "main", slog.Default())
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := similarityTestOpenStore(t)
 	a := similarityTestSaveMemory(t, store, "main", "save-a", "a")
 	b := similarityTestSaveMemory(t, store, "main", "save-b", "b")
 	similarityTestSetVector(t, store, "main", a, []float32{1, 0})

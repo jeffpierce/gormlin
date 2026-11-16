@@ -74,6 +74,7 @@ func TestKeycloakShapedSignIn(t *testing.T) {
 			if err := r.sec.Write(SectionName, r.f.policy(t, ReachRule{Role: "SecureBrowse.Test", Origins: []string{"https://claims.example.test"}}).Settings()); err != nil {
 				t.Fatal(err)
 			}
+			r.a.cfg.Store.Refresh() // the settings watcher publishes this hand edit before the next decision
 			r.signIn(t)
 			view := r.a.View("").Session
 			if view.State != StateSignedIn || len(view.Roles) != len(tc.roles) || len(view.ReachOrigins) != len(tc.roles) {

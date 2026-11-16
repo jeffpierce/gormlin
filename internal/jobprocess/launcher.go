@@ -46,7 +46,17 @@ type Error struct {
 	Cause error
 }
 
-func (e *Error) Error() string                { return "job process " + e.Stage + " failed" }
+// Error names the stage and, for a native refusal, the system's own text for
+// its code, so a recorded job cause says why the launch failed.
+func (e *Error) Error() string {
+	text := "job process " + e.Stage + " failed"
+	var number syscall.Errno
+	if errors.As(e.Cause, &number) && number != 0 {
+		text += ": " + number.Error()
+	}
+	return text
+}
+
 func (e *Error) Unwrap() error                { return e.Cause }
 func (e *Error) ProcessFailureStage() string  { return e.Stage }
 func failure(stage string, cause error) error { return &Error{stage, cause} }

@@ -60,6 +60,9 @@ type cliFlags struct {
 	// resolve itself, because no running host owned the data root when it was
 	// handed one. It is set by run(), never by a flag.
 	activationURI string
+	// linkProfileSource is why a gormlin: link opened its profile
+	// (activation_profile.go); empty for any other launch.
+	linkProfileSource string
 	// testDecisionDigest replaces the decision model's pinned digest; test
 	// and witness use only (provider_flags.go).
 	testDecisionDigest string
@@ -181,6 +184,8 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 		}
 		flags.debugModules = mods
 	}
+	// A gormlin: link chooses its profile in activation_profile.go, where the
+	// profile the link names outranks this selector.
 	if flags.dataRoot == "" && !notificationLaunch {
 		home, err := os.UserHomeDir()
 		if err != nil {

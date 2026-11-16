@@ -89,18 +89,18 @@ func (s *IndexService) ReadRecordedIndexCommands(ctx context.Context, in seam.Pa
 		}
 		add("s\x00"+start.CommandID, seam.PalaceIndexRecordedCommand{RunID: in.RunID, Start: &start})
 	}
-	for id, saved := range engine.IndexControlReplay {
+	for key, saved := range engine.IndexControlReplay {
 		if err := memoryContext(ctx); err != nil {
 			return seam.PalaceIndexRecoveryPage{}, err
 		}
 		if saved.RunID != in.RunID {
 			continue
 		}
-		control := seam.PalaceIndexControl{CommandID: id, Database: saved.Database, RunID: saved.RunID, ExpectedAttempt: saved.ExpectedAttempt, Action: seam.PalaceIndexAction(saved.Action)}
+		control := seam.PalaceIndexControl{CommandID: indexControlCommandID(key, saved), Database: saved.Database, RunID: saved.RunID, ExpectedAttempt: saved.ExpectedAttempt, Action: seam.PalaceIndexAction(saved.Action)}
 		if saved.Database != in.Database || saved.AppliedAttempt < 1 || validIndexControl(control) != nil {
 			return seam.PalaceIndexRecoveryPage{}, indexRecoveryUnavailable("invalid_saved_control")
 		}
-		add("c\x00"+id, seam.PalaceIndexRecordedCommand{RunID: in.RunID, Control: &control, AppliedAttempt: saved.AppliedAttempt})
+		add(indexRecoveryControlOrder(control.CommandID, key), seam.PalaceIndexRecordedCommand{RunID: in.RunID, Control: &control, AppliedAttempt: saved.AppliedAttempt})
 	}
 	// Older runs may lack a reconstructible Start identity; absence is not
 	// evidence that no command was ever issued.
@@ -124,6 +124,14 @@ func (s *IndexService) ReadRecordedIndexCommands(ctx context.Context, in seam.Pa
 		page.Records = append(page.Records, entry.row)
 	}
 	return page, nil
+}
+
+// indexRecoveryControlOrder orders saved controls by command_id. Two callers
+// may each have sent one command_id, so a short digest of the record's own key
+// keeps both rows distinct while the cursor stays bounded.
+func indexRecoveryControlOrder(commandID, key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return "c\x00" + commandID + "\x00" + hex.EncodeToString(sum[:8])
 }
 
 func validateIndexRecoveryTarget(database, runID string) error {

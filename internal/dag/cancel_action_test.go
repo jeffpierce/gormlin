@@ -28,9 +28,10 @@ func cancelActionFixture(t *testing.T) (*Store, *Store, *conversation.WorkProduc
 	if err != nil {
 		t.Fatal(err)
 	}
-	other := *h
-	other.Jobs = peer
-	return &Store{homes: h}, &Store{homes: &other}, producer, id
+	// The peer is a distinct Homes instance over the same root: it shares the
+	// plain-file homes and has its own Jobs wrapper and lifecycle gate.
+	other := &homes.Homes{Files: h.Files, Settings: h.Settings, Jobs: peer, Usage: h.Usage}
+	return &Store{homes: h}, &Store{homes: other}, producer, id
 }
 
 func TestCancelActionExactStoppedCapture(t *testing.T) {

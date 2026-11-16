@@ -56,7 +56,10 @@ func (m *Manager) Close() {
 	}
 	m.tryFinishStateProducers()
 	if !delivery.CloseWithin(ctx) {
-		m.log.Warn("onboarding state delivery remains unconfirmed", "module", "onboarding.local", "cause_type", "state_delivery_unconfirmed", "resource_retained", true)
+		m.mu.Lock()
+		blocker := m.stateProducerBlockerLocked()
+		m.mu.Unlock()
+		m.log.Warn("onboarding state delivery remains unconfirmed", "module", "onboarding.local", "cause_type", "state_delivery_unconfirmed", "resource_retained", true, "still_owned", blocker)
 	}
 }
 

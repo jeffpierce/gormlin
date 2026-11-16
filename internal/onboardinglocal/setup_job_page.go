@@ -97,7 +97,7 @@ func (m *Manager) listSetupJobsForPrincipalOwned(ctx context.Context, principal 
 	if err != nil {
 		return page, err
 	}
-	if _, err := store.TryRetainedStamp(ctx); errors.Is(err, jobfiles.ErrWriteUnconfirmed) {
+	if _, err := m.retainedStampForRead(ctx, store, ""); errors.Is(err, jobfiles.ErrWriteUnconfirmed) {
 		return m.setupPartialRecoveryPage(ctx, principal, cursor, limit)
 	} else if err != nil {
 		return page, unavailableSetupStorage()

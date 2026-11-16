@@ -16,9 +16,14 @@ func TestRolloverSetupExactFactReadback(t *testing.T) {
 			ctx := context.Background()
 			s, from, _ := rehomeFixture(t)
 			to := seam.ConversationCoordinate{ConversationID: seam.NewOpaqueID(), StandingAgentID: from.StandingAgentID, HeadID: seam.NewOpaqueID(), Generation: 1}
-			fact := rolloverFact{View: seam.ContextRollover{CommandID: seam.NewOpaqueID(), Predecessor: from, Successor: &to, UpdatedAt: time.Now().UTC()}, Title: "continued"}
+			// A minted successor starts at generation 1 with its handoff, and its
+			// rollover fact is the first line of its transcript.
+			fact := rolloverFact{View: seam.ContextRollover{CommandID: seam.NewOpaqueID(), Predecessor: from, Successor: &to, Bootstrap: "continue from the closeout", UpdatedAt: time.Now().UTC()}, Title: "continued"}
 			root := ConversationRoot{StandingAgentID: string(to.StandingAgentID), CreatedAt: fact.View.UpdatedAt, AdmissionCoverageVersion: 1}
 			files := s.transcriptFiles
+			if err := files.AppendFact(ctx, string(to.ConversationID), factRollover, fact); err != nil {
+				t.Fatal(err)
+			}
 			if err := files.AppendFact(ctx, string(to.ConversationID), factRoot, root); err != nil {
 				t.Fatal(err)
 			}

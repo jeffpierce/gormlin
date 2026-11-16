@@ -80,7 +80,9 @@ func FormatWhiffs(hits []palace.WhiffRenderedHit) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("[palace] memories stirred by this prompt — use palace_memory with action get (database, memory_id) only if relevant:\n")
+	// The face lists one consolidated palace tool, so the hint names that tool
+	// and the area and action that read one memory.
+	b.WriteString("[palace] memories stirred by this prompt — use palace with area memory and request action get (database, memory_id) only if relevant:\n")
 	// RULING 63 — the rendered order is arm-major (dense, lexical, anchor) and
 	// then descending score within one arm, because one Score field carries two
 	// scales and only a same-arm comparison means anything

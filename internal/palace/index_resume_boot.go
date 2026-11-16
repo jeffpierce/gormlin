@@ -17,6 +17,49 @@ func markIndexOwnerLost(run *indexRun) {
 	run.UpdatedAt = indexNow()
 }
 
+// reconcileOwnerLoss settles every run a previous owner left live, at boot and
+// before any page exists.
+func (s *IndexService) reconcileOwnerLoss() {
+	if s == nil || s.store == nil {
+		return
+	}
+	s.store.mu.Lock()
+	defer s.store.mu.Unlock()
+	for database := range s.store.catalog {
+		engine, err := s.store.readExistingEngineLocked(database)
+		if err != nil {
+			s.markUnresolvedDatabase(database)
+			continue
+		}
+		changed := false
+		candidate := cloneSnapshot(engine)
+		for id, run := range candidate.IndexRuns {
+			if !stateIsLive(run.State) {
+				continue
+			}
+			markIndexOwnerLost(&run)
+			run.Revision++
+			run.CurrentMemoryID = 0
+			candidate.IndexRuns[id] = run
+			changed = true
+		}
+		if changed {
+			s.store.engines[database] = candidate
+			saveErr := s.store.saveSnapshotLocked(database)
+			if saveErr != nil {
+				delete(s.store.engines, database)
+				s.markUnresolvedDatabase(database)
+				s.store.semanticDiagnostic("error", "palace index maintenance", "module", "palace", "receipt", true, "action", "index", "database", database, "outcome", "owner_loss_reconcile_failed", "cause", "snapshot_save_failed")
+			} else {
+				s.clearUnresolvedDatabase(database)
+				s.store.semanticDiagnostic("info", "palace index maintenance", "module", "palace", "receipt", true, "action", "index", "database", database, "outcome", "owner_loss_reconciled", "cause", "owner_unavailable")
+			}
+		} else {
+			s.clearUnresolvedDatabase(database)
+		}
+	}
+}
+
 // resumeInterrupted resumes only the latest run in each database. A newer run
 // represents later operator intent and must not resurrect an older run.
 // ControlIndex persists the new attempt before launching the captured-profile

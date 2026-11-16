@@ -52,9 +52,9 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 
 	// Resolve the clicked notification's profile before any profile writes.
 	var activationErr error
-	flags, activationErr = notificationProfileFlags(flags)
+	flags, activationErr = notificationProfileFlags(flags, early)
 	if activationErr != nil {
-		return failBoot(ctx, early, "activation-forward", activationErr, nil, nil, stderrSink, flags)
+		return failBoot(ctx, early, linkProfileStage(activationErr), activationErr, nil, nil, stderrSink, flags)
 	}
 	// Resolve the effective bootstrap identity before opening writable state.
 	if flags.dumpTranscript && flags.adoptProfileFrom != "" {
@@ -136,7 +136,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 		// session this profile's instance lock proves dead from a headless one.
 		"pid", os.Getpid(), "window_owner", instance.Primary() && !flags.noWindow, "writer_owner", instance.Primary())
 	log.Info("data ownership selected", "module", "singleinstance", "receipt", true,
-		"bootstrap_root", profile.root, "data_root", cfg.DataRoot, "root_key", instance.Names().Key)
+		"bootstrap_root", profile.root, "data_root", cfg.DataRoot, "root_key", instance.Names().Key, "link_profile_source", flags.linkProfileSource)
 	for _, source := range sources {
 		log.Info("configuration field", "module", "config", "field", source.Field, "value", source.Value, "source", source.From)
 	}

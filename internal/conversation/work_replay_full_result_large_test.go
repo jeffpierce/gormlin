@@ -33,6 +33,8 @@ func TestRetainedWorkFullResultPayloadBoundary(t *testing.T) {
 			}
 			manifest := writeColdWorkFixture(t, ctx, s)
 			entry := manifest.Entries[0]
+			// Restart candidates are minted only for assignments loaded at boot.
+			dropProcessChildState(t, s)
 			s = NewStore(h, nil)
 			if err = s.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
 				t.Fatal(err)

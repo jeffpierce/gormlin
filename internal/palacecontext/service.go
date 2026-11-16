@@ -91,7 +91,11 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 		var err error
 		if prepared != nil {
 			if palacescope.BootstrapRequestHasRoute(seam.PalaceBootstrapRequest{Scope: &route.ResolvedScope}) {
-				response, err = prepared(ctx)
+				// Every unrouted role is reported missing and the answer incomplete,
+				// as readBootstrap reports it for an unprepared read.
+				if response, err = prepared(ctx); err == nil {
+					response = seam.WithMissingPalaceBootstrapRoles(response)
+				}
 			} else {
 				response = seam.WithMissingPalaceBootstrapRoles(seam.PalaceBootstrapResponse{Complete: false})
 			}

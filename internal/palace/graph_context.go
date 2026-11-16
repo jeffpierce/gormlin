@@ -37,12 +37,13 @@ type GraphContext struct {
 	// the node cap, and never for an ordinary depth-limit stop. Use this field, not
 	// OmittedNodes, to answer "was the result complete."
 	Truncated bool
-	// OmittedNodes counts neighbours dropped because the cap was already
-	// full when they were first encountered. It is exact only at depth 1; at
-	// depth >= 2 it is a lower bound that can read exactly zero even when
-	// the cap genuinely cut real nodes further out, because a whole
-	// unexamined subtree behind a still-queued node never touches this
-	// counter. See graph_context_test.go for the measured cases.
+	// OmittedNodes counts the distinct eligible neighbours the cap rejected.
+	// Every admitted node at an expandable depth is examined, so it is
+	// nonzero exactly when Truncated is true, and exact when the cut falls
+	// on the last level walked. An omitted node is not expanded, so at
+	// depth >= 2 its own neighbours further out are not counted and the
+	// value is then a lower bound. See graph_context_test.go for the
+	// measured cases.
 	OmittedNodes int
 	// NodeOrder is the ascending memory-id order the render pass actually
 	// walked, published so the order is observable and not merely asserted

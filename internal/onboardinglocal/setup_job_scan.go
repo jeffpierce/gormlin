@@ -17,21 +17,21 @@ func (m *Manager) scanSetupJobs(ctx context.Context, visit func(jobfiles.Job, bo
 	}
 	pending, valid := m.pendingSetupAdmissions()
 	if !valid || len(pending) > 1 {
-		return jobfiles.RetainedStamp{}, unavailableSetupStorage()
+		return jobfiles.RetainedStamp{}, m.setupReadRefused("", "admission_candidate_unresolved", nil)
 	}
 	cold, epoch, valid := m.coldSetupReads()
 	if !valid {
-		return jobfiles.RetainedStamp{}, unavailableSetupStorage()
+		return jobfiles.RetainedStamp{}, m.setupReadRefused("", "cold_attempts_unresolved", nil)
 	}
 	seenCold := make(map[string]bool, len(cold))
 	seenPending := false
 	stamp, err := store.ScanRetained(ctx, func(entry jobfiles.RetainedEntry) error {
 		if entry.Problem != "" || entry.Err != nil {
-			return unavailableSetupStorage()
+			return m.setupReadRefused("", "retained_job_unreadable", entry.Err)
 		}
 		if len(pending) == 1 && entry.ID == pending[0].ID {
 			if entry.Archived || !sameSetupJobEnvelope(entry.Job, pending[0]) {
-				return unavailableSetupStorage()
+				return m.setupReadRefused("", "admission_candidate_differs_from_retained", nil)
 			}
 			seenPending = true
 		}
@@ -51,7 +51,7 @@ func (m *Manager) scanSetupJobs(ctx context.Context, visit func(jobfiles.Job, bo
 		}
 		body, err := decodeSetupJob(entry.Job)
 		if err != nil {
-			return unavailableSetupStorage()
+			return m.setupReadRefused("", "retained_setup_job_invalid", err)
 		}
 		if read, ok := cold[entry.ID]; ok && body.PrincipalID != read.principal {
 			return unavailableSetupStorage()
@@ -62,7 +62,7 @@ func (m *Manager) scanSetupJobs(ctx context.Context, visit func(jobfiles.Job, bo
 		if ctx.Err() != nil {
 			return stamp, ctx.Err()
 		}
-		return stamp, unavailableSetupStorage()
+		return stamp, m.setupReadRefused("", "jobs_scan_failed", err)
 	}
 	if len(seenCold) != len(cold) {
 		return stamp, unavailableSetupStorage()
@@ -80,10 +80,10 @@ func (m *Manager) scanSetupJobs(ctx context.Context, visit func(jobfiles.Job, bo
 		return stamp, err
 	}
 	if store.RetainedStamp() != stamp {
-		return stamp, unavailableSetupStorage()
+		return stamp, m.setupReadRefused("", "jobs_changed_during_scan", nil)
 	}
 	if current, ok := m.setupProjectionVersion(); !ok || current != epoch {
-		return stamp, unavailableSetupStorage()
+		return stamp, m.setupReadRefused("", "setup_changed_during_scan", nil)
 	}
 	return stamp, nil
 }

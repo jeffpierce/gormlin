@@ -87,6 +87,15 @@ func measureAttempt(ctx context.Context, reader seam.UsageContextReader, invento
 	}
 	hasInput := view.LastObservation != nil && view.LastObservation.Scope == "request_cumulative" &&
 		view.LastObservation.Counters.InputTokens != nil && *view.LastObservation.Counters.InputTokens >= 0 && view.LastObservation.Complete
+	// A missing input count is named before a model mismatch: the estimate that
+	// follows comes from an earlier counted request, which may be this target's
+	// own model, so it must not be labelled as another model's count.
+	mismatch := func(reason string) seam.ContextWindowMeasurement {
+		if !hasInput {
+			reason = "request_usage_unavailable"
+		}
+		return unavailable(reason)
+	}
 	var inventoryLimit int64
 	var observationID, routeType, windowAttemptID seam.OpaqueID
 	var modelID, missing string
@@ -99,7 +108,7 @@ func measureAttempt(ctx context.Context, reader seam.UsageContextReader, invento
 		// model is measured; only its window source differs (selectedModelWindow).
 		if a.SelectedRouteModel == nil || a.SelectedBinding.ModelBindingID != "" ||
 			!sameRequestModel(a.SelectedRouteModel.RouteModelIntent, *choice) {
-			return unavailable("selected_route_model_mismatch")
+			return mismatch("selected_route_model_mismatch")
 		}
 		modelID, routeType = choice.VendorModelID, choice.RouteTypeID
 		evidence, reason := resolveModelWindow(ctx, reader, inventory, view, *choice)
@@ -114,7 +123,7 @@ func measureAttempt(ctx context.Context, reader seam.UsageContextReader, invento
 	} else {
 		if target.Binding == nil || target.Binding.ModelBindingID == "" ||
 			a.SelectedBinding != *target.Binding || a.SelectedRouteModel != nil {
-			return unavailable("selected_binding_mismatch")
+			return mismatch("selected_binding_mismatch")
 		}
 		modelID, routeType = target.Binding.VendorModelID, target.Binding.RouteTypeID
 		inventoryLimit, observationID, missing = bindingInventoryLimit(ctx, inventory, *target.Binding, a)

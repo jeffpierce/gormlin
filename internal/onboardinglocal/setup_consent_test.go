@@ -10,8 +10,49 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/filestore"
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
+
+// Setup is admitted only for the operator the host endpoint identifies; the
+// unqualified entry points refuse every caller.
+const setupTestPrincipal seam.OpaqueID = "operator-fixture"
+
+// bindSetupJobs binds a durable jobs home the way the host does before it
+// offers setup. A setup command has no transient fallback. Register this
+// before the manager's own cleanup so the manager closes first.
+func bindSetupJobs(t *testing.T, manager *Manager) {
+	t.Helper()
+	files, err := filestore.New(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := jobfiles.New(files, nil)
+	t.Cleanup(func() { _ = store.Close() })
+	if err := manager.SetSetupJobStore(store); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.EnableSetupJobLifecycle(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func startSetup(manager *Manager, commandID string, consent seam.LocalModelSetupConsent) (seam.LocalModelSnapshot, error) {
+	return manager.StartEmbeddingSetupForPrincipal(context.Background(), setupTestPrincipal, commandID, consent)
+}
+
+func readSetup(manager *Manager, operationID string) (seam.LocalModelSnapshot, error) {
+	return manager.ReadSetupForPrincipal(context.Background(), setupTestPrincipal, operationID)
+}
+
+// setupOperation finds a live setup operation by the operator's command id;
+// live setup operations are keyed by their durable job id.
+func setupOperation(manager *Manager, commandID string) *operation {
+	manager.mu.Lock()
+	defer manager.mu.Unlock()
+	return manager.ops[setupJobID(setupTestPrincipal, commandID)]
+}
 
 // This client is installed at construction, before any Manager exists. It
 // cannot open a socket even if a future fixture invokes a client too early.
@@ -71,15 +112,14 @@ func setupSyntheticManager(t *testing.T) (*Manager, *setupSyntheticTransport, *s
 	manager.installer = installer
 	consent := seam.LocalModelSetupConsent{Action: "pull", ConfigRevision: 7, Endpoint: "http://127.0.0.1:11434", Model: "embed"}
 	manager.SetEmbeddingSetupConfig(func(context.Context) (uint64, string, string, error) { return 7, consent.Endpoint, consent.Model, nil })
+	bindSetupJobs(t, manager)
 	t.Cleanup(manager.Close)
 	return manager, transport, installer, consent
 }
 
 func setupSyntheticWait(t *testing.T, manager *Manager, id string) seam.LocalModelOperation {
 	t.Helper()
-	manager.mu.Lock()
-	op := manager.ops[id]
-	manager.mu.Unlock()
+	op := setupOperation(manager, id)
 	if op == nil {
 		t.Fatal("operation not found")
 	}
@@ -96,7 +136,7 @@ func setupSyntheticWait(t *testing.T, manager *Manager, id string) seam.LocalMod
 
 func TestSetupReachableDaemonSkipsInstall(t *testing.T) {
 	manager, transport, installer, consent := setupSyntheticManager(t)
-	if _, err := manager.StartEmbeddingSetup(context.Background(), "reachable", consent); err != nil {
+	if _, err := startSetup(manager, "reachable", consent); err != nil {
 		t.Fatal(err)
 	}
 	result := setupSyntheticWait(t, manager, "reachable")
@@ -108,11 +148,11 @@ func TestSetupReachableDaemonSkipsInstall(t *testing.T) {
 func TestSetupRemoteRowDoesNotPull(t *testing.T) {
 	manager, transport, installer, consent := setupSyntheticManager(t)
 	transport.remote.Store(true)
-	snapshot, err := manager.ReadSetup(context.Background(), "")
+	snapshot, err := readSetup(manager, "")
 	if err != nil || snapshot.SetupState.EmbeddingState != "remote" || snapshot.SetupState.Digest != "" {
 		t.Fatalf("remote state=%+v err=%v", snapshot.SetupState, err)
 	}
-	if _, err := manager.StartEmbeddingSetup(context.Background(), "remote", consent); err != nil {
+	if _, err := startSetup(manager, "remote", consent); err != nil {
 		t.Fatal(err)
 	}
 	result := setupSyntheticWait(t, manager, "remote")
@@ -124,7 +164,7 @@ func TestSetupRemoteRowDoesNotPull(t *testing.T) {
 func TestSetupChangedActionDoesNotInstall(t *testing.T) {
 	manager, transport, installer, consent := setupSyntheticManager(t)
 	transport.unreachable.Store(true)
-	if _, err := manager.StartEmbeddingSetup(context.Background(), "changed", consent); err != nil {
+	if _, err := startSetup(manager, "changed", consent); err != nil {
 		t.Fatal(err)
 	}
 	result := setupSyntheticWait(t, manager, "changed")
@@ -138,7 +178,7 @@ func TestSetupInstallerCauseRetained(t *testing.T) {
 	transport.unreachable.Store(true)
 	installer.failure = &Error{Cause: "installer_signature_invalid", Message: "signature check failed"}
 	consent.Action = "install"
-	if _, err := manager.StartEmbeddingSetup(context.Background(), "signature", consent); err != nil {
+	if _, err := startSetup(manager, "signature", consent); err != nil {
 		t.Fatal(err)
 	}
 	result := setupSyntheticWait(t, manager, "signature")
@@ -150,7 +190,7 @@ func TestSetupInstallerCauseRetained(t *testing.T) {
 func TestSetupRejectsChangedTarget(t *testing.T) {
 	manager, transport, installer, consent := setupSyntheticManager(t)
 	consent.Model = "older-model"
-	_, err := manager.StartEmbeddingSetup(context.Background(), "stale", consent)
+	_, err := startSetup(manager, "stale", consent)
 	if typedCause(err, "") != "configuration_changed" || transport.pulls.Load() != 0 || installer.installs.Load() != 0 {
 		t.Fatalf("error=%v", err)
 	}

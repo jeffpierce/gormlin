@@ -35,7 +35,11 @@ type indexIssue struct {
 }
 
 type indexRun struct {
-	RunID, CommandID, Database, Archive, Mode         string
+	RunID, CommandID, Database, Archive, Mode string
+	// CommandKey is the starting caller's receipt key (receiptKeyFor): a start
+	// replays only for the same principal and command_id. Runs saved before it
+	// was recorded have none and never replay.
+	CommandKey                                        string
 	State                                             string
 	PreparationOnly                                   bool
 	Revision                                          uint64

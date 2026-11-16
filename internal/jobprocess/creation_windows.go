@@ -4,6 +4,7 @@ package jobprocess
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"unsafe"
 
@@ -18,14 +19,39 @@ const (
 	desktopAppBreakawayDisableProcessTree = 0x02
 )
 
-// createContainedProcess returns a suspended child already in the exact job.
-// There is deliberately no create-then-assign fallback: a rejected JOB_LIST or
-// incompatible parent/package job is a native launch failure, not an excuse to
-// create an uncontained child. The caller owns job/pipes throughout; success
-// additionally transfers both PROCESS_INFORMATION handles to that caller.
-func createContainedProcess(ctx context.Context, prepared preparedSpec, token windows.Token, job windows.Handle, pipes *processPipes) (windows.ProcessInformation, error) {
+// createContainedProcess returns a suspended child that is already a member
+// of the job *job holds. Joining at creation is the first choice: the child
+// never exists outside the job, so no grandchild can start outside it either.
+// CreateProcess refuses a creation-time job list with ERROR_ACCESS_DENIED for
+// an App Execution Alias such as a Microsoft Store pwsh. On that one refusal
+// the child is created suspended without the list and assigned to a new job
+// before its first instruction (see createInNewJob). Every other refusal
+// returns unchanged. The caller owns *job and pipes throughout, including a
+// replaced job; success transfers both PROCESS_INFORMATION handles.
+func createContainedProcess(ctx context.Context, prepared preparedSpec, token windows.Token, job *windows.Handle, pipes *processPipes) (windows.ProcessInformation, containment, error) {
+	pi, err := createSuspendedProcess(ctx, prepared, token, *job, pipes, true)
+	if err == nil || !jobListRefused(err) {
+		return pi, containment{path: containmentJobList}, err
+	}
+	return createInNewJob(ctx, prepared, token, job, pipes)
+}
+
+// jobListRefused reports the creation-time refusal that the suspended
+// assignment answers: native creation itself denied with the job list set.
+func jobListRefused(err error) bool {
+	var detail *Error
+	return errors.As(err, &detail) && detail.Stage == "create_process" && errors.Is(detail.Cause, windows.ERROR_ACCESS_DENIED)
+}
+
+// createSuspendedProcess creates the child suspended with its stdio handle
+// list and desktop-app tree policy, and with the job list when withJobList.
+func createSuspendedProcess(ctx context.Context, prepared preparedSpec, token windows.Token, job windows.Handle, pipes *processPipes, withJobList bool) (windows.ProcessInformation, error) {
 	var pi windows.ProcessInformation
-	attributes, err := windows.NewProcThreadAttributeList(3)
+	count := uint32(2)
+	if withJobList {
+		count = 3
+	}
+	attributes, err := windows.NewProcThreadAttributeList(count)
 	if err != nil {
 		return pi, failure("attribute_list", err)
 	}
@@ -45,12 +71,15 @@ func createContainedProcess(ctx context.Context, prepared preparedSpec, token wi
 	}
 	// JOB_LIST associates the child during native creation. The job owner is
 	// NOT inherited: only the three stdio handles appear in HANDLE_LIST.
-	if err = attributes.Update(procThreadAttributeJobList, unsafe.Pointer(&jobs[0]), unsafe.Sizeof(job)); err != nil {
-		return pi, failure("creation_job_list", err)
+	if withJobList {
+		if err = attributes.Update(procThreadAttributeJobList, unsafe.Pointer(&jobs[0]), unsafe.Sizeof(job)); err != nil {
+			return pi, failure("creation_job_list", err)
+		}
 	}
-	// Preserve the existing desktop-app tree policy. A packaged root must not
-	// release descendants from its desktop runtime environment (and our job).
-	// This does not claim qualification for an unavailable Store alias.
+	// A packaged root, such as a Microsoft Store pwsh reached through its App
+	// Execution Alias, by default creates its children outside its package's
+	// desktop app environment, which takes them out of every job, ours too,
+	// still holding the inherited output pipes. This keeps the tree inside.
 	if err = attributes.Update(procThreadAttributeDesktopAppPolicy, unsafe.Pointer(&policy), unsafe.Sizeof(policy)); err != nil {
 		return pi, failure("desktop_app_policy", err)
 	}
@@ -72,7 +101,7 @@ func createContainedProcess(ctx context.Context, prepared preparedSpec, token wi
 	}
 	runtime.KeepAlive(prepared)
 	if err != nil {
-		return pi, failure("create_process", err)
+		return windows.ProcessInformation{}, failure("create_process", err)
 	}
 	return pi, nil
 }

@@ -22,8 +22,9 @@ func TestEnrollmentRetainsWrapperAndDiscoveryResolvesItsCurrentExecutable(t *tes
 	}
 	root := t.TempDir()
 	wrapper := filepath.Join(root, "npm", "codex.cmd")
-	first := filepath.Join(root, "versions", "first.exe")
-	second := filepath.Join(root, "versions", "second.exe")
+	// The wrapper's payload is a Codex executable in a version folder.
+	first := filepath.Join(root, "versions", "first", "codex.exe")
+	second := filepath.Join(root, "versions", "second", "codex.exe")
 	if err := os.MkdirAll(filepath.Dir(wrapper), 0o700); err != nil {
 		t.Fatal(err)
 	}

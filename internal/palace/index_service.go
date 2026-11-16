@@ -22,6 +22,7 @@ type IndexService struct {
 	sink                atomic.Pointer[indexSinkBox]
 }
 type indexSinkBox struct{ sink seam.StateChangeSink }
+
 // SetStateChangeSink gives the service the sink index run changes are pushed through.
 func (s *IndexService) SetStateChangeSink(sink seam.StateChangeSink) {
 	s.sink.Store(&indexSinkBox{sink: sink})
@@ -41,6 +42,7 @@ type indexWorkerHandle struct {
 	cancel    context.CancelFunc
 	preparing *indexPreparation
 }
+
 func NewIndexService(ctx context.Context, store *Store) *IndexService {
 	if ctx == nil {
 		ctx = context.Background()
@@ -86,17 +88,20 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 		return seam.PalaceIndexRun{}, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The Palace index service is unavailable.", "store_unavailable")
 	}
 	writer := s.store.writerStamp(ctx, "StartIndex")
+	key := indexCommandKey(writer, in.CommandID)
 	if err := s.reconcileDatabase(in.Database); err != nil {
 		return seam.PalaceIndexRun{}, err
 	}
-	if run, found, err := s.replayIndexStart(ctx, in); found || err != nil {
+	if run, found, err := s.replayIndexStart(ctx, in, key); found || err != nil {
 		return run, err
 	}
-	runID := in.CommandID
+	// The run's identity is its own opaque id, never the caller's command_id:
+	// two callers may send one command_id, and derived embed commands key off the RunID.
+	runID := string(seam.NewOpaqueID())
 	probeCtx, cancelProbe := context.WithCancel(ctx)
 	stopLifetime := context.AfterFunc(s.ctx, cancelProbe)
 	defer func() { stopLifetime(); cancelProbe() }()
-	if !s.reservePreparation(in, runID, cancelProbe) {
+	if !s.reservePreparation(in, runID, key, cancelProbe) {
 		return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetryReconcileFirst, "Another index run is active for this database.", "index_run_active")
 	}
 	defer s.wg.Done()
@@ -106,7 +111,7 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 			s.releaseReservation(in.Database, runID)
 		}
 	}()
-	if run, found, err := s.replayIndexStart(ctx, in); found || err != nil {
+	if run, found, err := s.replayIndexStart(ctx, in, key); found || err != nil {
 		return run, err
 	}
 	cfg, profile, err := s.store.captureIndexProfile(probeCtx)
@@ -122,7 +127,7 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
-	if prior, found, err := findIndexStartLocked(engine, in); found || err != nil {
+	if prior, found, err := findIndexStartLocked(engine, in, key); found || err != nil {
 		if err != nil {
 			s.store.mu.Unlock()
 			return seam.PalaceIndexRun{}, err
@@ -137,7 +142,7 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 			return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetryReconcileFirst, "Another index run is active for this database.", "index_run_active")
 		}
 	}
-	run := indexRun{RunID: runID, CommandID: in.CommandID, Database: in.Database, Archive: string(in.Archive), Mode: string(in.Mode),
+	run := indexRun{RunID: runID, CommandID: in.CommandID, CommandKey: key, Database: in.Database, Archive: string(in.Archive), Mode: string(in.Mode),
 		State: indexStateQueued, Revision: 1, Attempt: 1, Profile: profile, Config: cfg, CreatedAt: indexNow(), UpdatedAt: indexNow(), Targets: map[int64]indexTarget{}, Issues: map[int64]indexIssue{}}
 	for id, memory := range engine.Memories {
 		if memory != nil && archiveIndexMatch(*memory, string(in.Archive)) && indexTargetEligible(*memory, string(in.Mode), profile) {
@@ -253,46 +258,6 @@ func (s *IndexService) clearUnresolvedDatabase(database string) {
 	s.mu.Lock()
 	delete(s.unresolvedDatabases, database)
 	s.mu.Unlock()
-}
-func (s *IndexService) reconcileOwnerLoss() {
-	if s == nil || s.store == nil {
-		return
-	}
-	s.store.mu.Lock()
-	defer s.store.mu.Unlock()
-	for database := range s.store.catalog {
-		engine, err := s.store.readExistingEngineLocked(database)
-		if err != nil {
-			s.markUnresolvedDatabase(database)
-			continue
-		}
-		changed := false
-		candidate := cloneSnapshot(engine)
-		for id, run := range candidate.IndexRuns {
-			if !stateIsLive(run.State) {
-				continue
-			}
-			markIndexOwnerLost(&run)
-			run.Revision++
-			run.CurrentMemoryID = 0
-			candidate.IndexRuns[id] = run
-			changed = true
-		}
-		if changed {
-			s.store.engines[database] = candidate
-			saveErr := s.store.saveSnapshotLocked(database)
-			if saveErr != nil {
-				delete(s.store.engines, database)
-				s.markUnresolvedDatabase(database)
-				s.store.semanticDiagnostic("error", "palace index maintenance", "module", "palace", "receipt", true, "action", "index", "database", database, "outcome", "owner_loss_reconcile_failed", "cause", "snapshot_save_failed")
-			} else {
-				s.clearUnresolvedDatabase(database)
-				s.store.semanticDiagnostic("info", "palace index maintenance", "module", "palace", "receipt", true, "action", "index", "database", database, "outcome", "owner_loss_reconciled", "cause", "owner_unavailable")
-			}
-		} else {
-			s.clearUnresolvedDatabase(database)
-		}
-	}
 }
 
 var _ seam.PalaceIndexService = (*IndexService)(nil)

@@ -61,30 +61,6 @@ func newHostDispatch(ctx context.Context, req seam.DispatchRequest, session *sea
 	}
 	return h
 }
-func (h *hostDispatch) close() {
-	close(h.closed)
-	h.cancel()
-	h.cancelPendingMCPIntents(fmt.Errorf("host turn closed"))
-	for {
-		select {
-		case request := <-h.mcpCalls:
-			if request.reply != nil {
-				request.reply(nil, fmt.Errorf("host turn closed"))
-			}
-		default:
-			goto pendingDrained
-		}
-	}
-pendingDrained:
-	for id, c := range h.calls {
-		if c.response == nil {
-			h.log.Warn("codex: host tool unfinished at turn exit", "receipt", true, "call_id", id, "tool", c.call.Name, "result", "incomplete", "effect", "tool call abandoned; waiting callers released with an error")
-			for _, reply := range c.replies {
-				reply(nil, fmt.Errorf("host turn closed"))
-			}
-		}
-	}
-}
 func (h *hostDispatch) execute(call seam.ToolCall, requestCtx context.Context) {
 	done := hostCallDone{id: string(call.ID)}
 	started := time.Now()

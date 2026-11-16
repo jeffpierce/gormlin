@@ -48,6 +48,7 @@ func (m *Manager) retrySetupStatusAttempt(ctx context.Context, op *operation, at
 		changed := false
 		if op.setupStatusAttempt == attempt {
 			attempt.inFlight = false
+			wakeSetupStatusWritersLocked(op)
 			m.bumpSetupProjection()
 			changed = true
 		}
@@ -142,6 +143,7 @@ func (m *Manager) confirmSetupStatusAttempt(ctx context.Context, op *operation, 
 			op.setupPersistError = false
 		}
 		op.setupStatusAttempt = nil
+		wakeSetupStatusWritersLocked(op)
 		m.bumpSetupProjection()
 		return func() {
 			if rollbackFence != nil {

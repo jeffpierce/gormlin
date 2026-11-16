@@ -132,6 +132,11 @@ func boundedAlertText(value string, maxRunes int) string {
 	return string(runes[:maxRunes-1]) + "…"
 }
 
+// presentBootAlert is the one native dialog path for boot failures. The dialog
+// is modal and returns only when dismissed; a test process replaces it with a
+// recorder so a boot failure is reported instead of waiting on a dialog.
+var presentBootAlert = nativealert.Show
+
 // showBootAlert is the narrow integration hook for a confirmed pre-surface
 // window-creation failure. Call it only when the lifecycle owner knows no app
 // surface could render; failBoot deliberately skips the ambiguous window stage.
@@ -139,7 +144,7 @@ func boundedAlertText(value string, maxRunes int) string {
 // the caller supplies no path. The error's Go type goes to the log only.
 func showBootAlert(log bootAlertLogger, stage string, err error, logPath string, stderr io.Writer) {
 	body := bootAlertBody(stage, err, logPath)
-	showErr := nativealert.Show(nativealert.Alert{Title: "Gormlin could not start", Body: body})
+	showErr := presentBootAlert(nativealert.Alert{Title: "Gormlin could not start", Body: body})
 	if showErr == nil {
 		if log != nil {
 			log.Info("boot alert shown", "module", "cli", "receipt", true, "stage", stage, "error_type", fmt.Sprintf("%T", err))

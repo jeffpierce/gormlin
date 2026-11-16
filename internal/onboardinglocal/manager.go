@@ -43,9 +43,9 @@ type operation struct {
 	effectAdmitted                                                        bool
 	setupPersistError                                                     bool
 	setupStatusPreparations                                               int
-	setupWorkerPanicked                                                   bool
+	setupWorkerPanicked, setupReconciling                                 bool
 	setupStatusAttempt                                                    *setupStatusAttempt
-	setupReconciling                                                      bool
+	setupStatusSettled                                                    chan struct{}
 	setupReconciledView                                                   *seam.LocalModelOperation
 	setupAdmissionEnvelope                                                *jobfiles.Job
 	setupAdmissionPin                                                     *setupPinnedAttempt

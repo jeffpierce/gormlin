@@ -66,21 +66,26 @@ func TestEntrypointWrapperRetargetIsResolvedAtCall(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("this wrapper observation uses a Windows cmd locator")
 	}
+	// A wrapper's payload is a Codex executable; the retarget moves it from one
+	// version folder to another, the way an update rewrites the wrapper.
 	dir := t.TempDir()
-	first := filepath.Join(dir, "first.exe")
-	second := filepath.Join(dir, "second.exe")
+	first := filepath.Join(dir, "first", "codex.exe")
+	second := filepath.Join(dir, "second", "codex.exe")
 	wrapper := filepath.Join(dir, "codex.cmd")
 	for _, path := range []string{first, second} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(path, []byte("MZ"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	writeWrapper(t, wrapper, "%~dp0\\first.exe")
+	writeWrapper(t, wrapper, "%~dp0\\first\\codex.exe")
 	selection := providerconfig.NativeInstallation{Kind: providerconfig.InstallationEntrypoint, Path: wrapper}
 	if got := resolveCodexInstallation(selection, slog.Default(), "wrapper-before"); got.Path != first || got.Installation.Path != wrapper {
 		t.Fatalf("first resolution got %+v; want executable %q and locator %q", got, first, wrapper)
 	}
-	writeWrapper(t, wrapper, "%~dp0\\second.exe")
+	writeWrapper(t, wrapper, "%~dp0\\second\\codex.exe")
 	if got := resolveCodexInstallation(selection, slog.Default(), "wrapper-after"); got.Path != second || got.Installation.Path != wrapper {
 		t.Fatalf("retargeted resolution got %+v; want executable %q and locator %q", got, second, wrapper)
 	}

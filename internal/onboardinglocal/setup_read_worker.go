@@ -71,12 +71,18 @@ func runSetupRead[T any](m *Manager, ctx context.Context, slot *bool, read func(
 
 func (m *Manager) ReadSetupForPrincipal(ctx context.Context, principal seam.OpaqueID, operationID string) (seam.LocalModelSnapshot, error) {
 	return runSetupRead(m, ctx, &m.setupReadWorker, func(readCtx context.Context) (seam.LocalModelSnapshot, error) {
-		return m.readSetupForPrincipalOwned(readCtx, principal, operationID)
+		return retryChangedSetupRead(m, readCtx, "read_setup", func(s seam.LocalModelSnapshot) bool { return s.ConfigurationError == "setup_history_unconfirmed" },
+			func(attemptCtx context.Context) (seam.LocalModelSnapshot, error) {
+				return m.readSetupForPrincipalOwned(attemptCtx, principal, operationID)
+			})
 	})
 }
 
 func (m *Manager) ListSetupJobsForPrincipal(ctx context.Context, principal seam.OpaqueID, cursor string, limit int) (seam.LocalModelSetupJobsPage, error) {
 	return runSetupRead(m, ctx, &m.setupListWorker, func(readCtx context.Context) (seam.LocalModelSetupJobsPage, error) {
-		return m.listSetupJobsForPrincipalOwned(readCtx, principal, cursor, limit)
+		return retryChangedSetupRead(m, readCtx, "list_setup_jobs", func(p seam.LocalModelSetupJobsPage) bool { return p.ConfigurationError == "setup_history_unconfirmed" },
+			func(attemptCtx context.Context) (seam.LocalModelSetupJobsPage, error) {
+				return m.listSetupJobsForPrincipalOwned(attemptCtx, principal, cursor, limit)
+			})
 	})
 }

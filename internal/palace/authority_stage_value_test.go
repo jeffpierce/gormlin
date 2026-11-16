@@ -15,11 +15,19 @@ import (
 	"log/slog"
 	"testing"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const authorityStageTestDB = "stage"
 
 func authorityStageNode(id int64) NodeRef { return authorityNodeForMemory(authorityStageTestDB, id) }
+
+// authorityStageWireNode is the node as a bundle consumer reads it.
+func authorityStageWireNode(id int64) seam.PalaceAuthorityNode {
+	node := authorityStageNode(id)
+	return seam.PalaceAuthorityNode{Namespace: node.Namespace, Kind: node.Kind, StableID: node.StableID}
+}
 
 func authorityStageClaim(from, to int64, relation string) ClassedSemanticEdge {
 	return ClassedSemanticEdge{
@@ -44,13 +52,14 @@ func authorityStageInput(claims []ClassedSemanticEdge, ids ...int64) RecallAutho
 		Claims: claims, Results: results, Pool: pool}
 }
 
-func authorityStageBundle(t *testing.T, out RecallAuthorityOutput, id int64) ResultAuthority {
+// authorityStageBundle decodes a bundle as seam.PalaceResultAuthority, the one wire shape consumers read.
+func authorityStageBundle(t *testing.T, out RecallAuthorityOutput, id int64) seam.PalaceResultAuthority {
 	t.Helper()
 	raw, ok := out.Bundles[id]
 	if !ok {
 		t.Fatalf("no authority bundle for memory %d", id)
 	}
-	var authority ResultAuthority
+	var authority seam.PalaceResultAuthority
 	if err := json.Unmarshal(raw, &authority); err != nil {
 		t.Fatalf("decode bundle for %d: %v", id, err)
 	}
@@ -98,10 +107,10 @@ func TestApplyRecallAuthorityCollapsesDuplicateAndKeepsOrderAndScores(t *testing
 		t.Fatalf("collapsed = %d, want 1", out.Collapsed)
 	}
 	authority := authorityStageBundle(t, out, 1)
-	if len(authority.Receipts) == 0 || authority.Receipts[0].Action != AuthorityActionDuplicateCollapse {
+	if len(authority.Receipts) == 0 || authority.Receipts[0].Action != seam.PalaceAuthorityActionDuplicateCollapse {
 		t.Fatalf("survivor receipts = %+v, want a duplicate_collapse receipt first", authority.Receipts)
 	}
-	if len(authority.Receipts[0].Nodes) != 1 || authority.Receipts[0].Nodes[0] != authorityStageNode(2) {
+	if len(authority.Receipts[0].Nodes) != 1 || authority.Receipts[0].Nodes[0] != authorityStageWireNode(2) {
 		t.Fatalf("collapse receipt nodes = %+v, want the absorbed node 2", authority.Receipts[0].Nodes)
 	}
 }
@@ -143,17 +152,18 @@ func TestApplyRecallAuthorityNamesHeadsForSupersededResult(t *testing.T) {
 		t.Fatalf("heads = %d, want exactly the superseded result to report heads", out.Heads)
 	}
 	authority := authorityStageBundle(t, out, 1)
-	if len(authority.Heads) != 1 || authority.Heads[0] != authorityStageNode(2) {
+	if len(authority.Heads) != 1 || authority.Heads[0] != authorityStageWireNode(2) {
 		t.Fatalf("heads = %+v, want node 2", authority.Heads)
 	}
 	found := false
 	for _, receipt := range authority.Receipts {
-		if receipt.Action != AuthorityActionHeadSelection {
+		if receipt.Action != seam.PalaceAuthorityActionHeadSelection {
 			continue
 		}
 		found = true
-		if len(receipt.Edges) != 1 || receipt.Edges[0].From != authorityStageNode(2) {
-			t.Fatalf("head receipt edges = %+v, want the direct supersedes claim", receipt.Edges)
+		// The wire carries the claim's storage class as its stored number.
+		if len(receipt.Edges) != 1 || receipt.Edges[0].From != authorityStageWireNode(2) || receipt.Edges[0].Class != int(EdgeClassSemantic) {
+			t.Fatalf("head receipt edges = %+v, want the direct semantic supersedes claim", receipt.Edges)
 		}
 	}
 	if !found {
@@ -183,13 +193,13 @@ func TestApplyRecallAuthorityBundlesAmendmentsAndConflictsWithoutInjecting(t *te
 		t.Fatalf("counts = amendments %d conflicts %d, want 1 and 1", out.Amendments, out.Conflicts)
 	}
 	authority := authorityStageBundle(t, out, 1)
-	if len(authority.Amendments) != 1 || authority.Amendments[0] != authorityStageNode(5) {
+	if len(authority.Amendments) != 1 || authority.Amendments[0] != authorityStageWireNode(5) {
 		t.Fatalf("amendments = %+v, want node 5", authority.Amendments)
 	}
 	if len(authority.Conflicts) != 1 {
 		t.Fatalf("conflicts = %+v, want one bundle", authority.Conflicts)
 	}
-	if _, ok := authority.Conflicts[0].Receipt.SubjectNode(); ok {
+	if authority.Conflicts[0].Receipt.Subject != nil {
 		t.Fatal("a symmetric contradiction bundle named a subject, inventing a precedence")
 	}
 }
@@ -221,7 +231,7 @@ func TestApplyRecallAuthorityUnknownIntentDegradesToCurrent(t *testing.T) {
 		t.Fatalf("ApplyRecallAuthority: %v", err)
 	}
 	authority := authorityStageBundle(t, out, 1)
-	if authority.Intent != DefaultAuthorityIntent {
+	if authority.Intent != seam.PalaceAuthorityIntentCurrent {
 		t.Fatalf("intent = %q, want the default current view", authority.Intent)
 	}
 	if authority.Lineage != nil {
@@ -241,6 +251,11 @@ func TestApplyRecallAuthorityHistoricalIntentWalksLineage(t *testing.T) {
 	authority := authorityStageBundle(t, out, 1)
 	if authority.Lineage == nil || len(authority.Lineage.Successors) != 1 {
 		t.Fatalf("lineage = %+v, want one successor branch under the historical intent", authority.Lineage)
+	}
+	// A hop carries the authored claim as "claim", apart from its traversal direction.
+	hops := authority.Lineage.Successors[0].Hops
+	if len(hops) != 1 || hops[0].Claim.From != authorityStageWireNode(2) || hops[0].Claim.RelationType != RelationSupersedes {
+		t.Fatalf("successor hops = %+v, want one hop carrying the 2 supersedes 1 claim", hops)
 	}
 }
 

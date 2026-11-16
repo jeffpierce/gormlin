@@ -53,8 +53,14 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 			retErr = errors.Join(retErr, io.closeReaders(), windows.CloseHandle(job))
 		}
 	}()
-	pi, err := createContainedProcess(ctx, prepared, token, job, io)
+	// The deferred cleanup reads job when it runs: a job the fallback replaced
+	// was already closed, and the replacement is the one owned from here on.
+	pi, contained, err := createContainedProcess(ctx, prepared, token, &job, io)
 	if err != nil {
+		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			l.log.Warn("job process not created", append(append([]any{"module", "jobs",
+				"confinement", string(spec.Confinement)}, contained.logFields(prepared.name)...), errorFields(err)...)...)
+		}
 		return nil, err
 	}
 	// From this boundary onward every return transfers the created owner, even
@@ -70,8 +76,8 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	if identityErr != nil {
 		launchErr = failure("root_identity_after_creation", identityErr)
 	}
-	// Native creation already established membership. Suspension only protects
-	// the remaining identity/setup boundary, never a later assignment operation.
+	// Membership is already established, at creation or by assignment while
+	// suspended. Suspension now only protects the identity/setup boundary.
 	if launchErr == nil {
 		if _, err = windows.ResumeThread(pi.Thread); err != nil {
 			launchErr = failure("resume_thread", err)
@@ -85,10 +91,11 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	}
 	launchErr = errors.Join(launchErr, io.closeChildEnds())
 	p := newProcess(job, pi.Process, thread, true, id, io, sink, l.log)
-	fields := []any{"module", "jobs", "pid", id.PID, "creation_token", id.CreationToken,
-		"containment", "creation_job_list", "membership_confirmed", true,
+	fields := append([]any{"module", "jobs", "pid", id.PID, "creation_token", id.CreationToken},
+		contained.logFields(prepared.name)...)
+	fields = append(fields, "membership_confirmed", true,
 		"kill_on_close", true, "confinement", string(spec.Confinement),
-		"root_packaged", packaged(pi.Process), "elapsed_ms", time.Since(started).Milliseconds()}
+		"root_packaged", packaged(pi.Process), "elapsed_ms", time.Since(started).Milliseconds())
 	if launchErr != nil {
 		l.log.Error("created process setup incomplete; ownership transferred for cleanup", append(fields, errorFields(launchErr)...)...)
 		return p, launchErr

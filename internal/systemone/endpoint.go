@@ -49,7 +49,12 @@ func (c *Client) Bind(endpoint Endpoint) (*Client, error) {
 	}
 	parsed, err := url.Parse(raw)
 	if err != nil || !localURL(raw) {
-		return nil, &routing.DecideError{Cause: routing.DeciderNotLocal, Message: "Auto asks only this machine's Ollama. Configure localhost or a loopback address to use Auto."}
+		label := "invalid_endpoint"
+		if err == nil {
+			label = parsed.Scheme + "://" + parsed.Host
+		}
+		return nil, &endpointRefusal{label: label, decide: &routing.DecideError{Cause: routing.DeciderNotLocal, Message: "Auto asks only this machine's Ollama; the configured Ollama URL " +
+			label + " is not this machine. Configure localhost or a loopback address to use Auto."}}
 	}
 
 	key := fmt.Sprintf("%d:%s", endpoint.Revision, raw)
@@ -79,8 +84,20 @@ func (c *Client) endpointLabel() string {
 	return u.Scheme + "://" + u.Host
 }
 
+// endpointRefusal is a configured endpoint Auto will not call. Its label is the
+// endpoint's scheme://host: it names the destination for the operator without
+// the URL's credentials, path or query.
+type endpointRefusal struct {
+	label  string
+	decide *routing.DecideError
+}
+
+func (e *endpointRefusal) Error() string { return e.decide.Error() }
+func (e *endpointRefusal) Unwrap() error { return e.decide }
+
 func endpointDecisionError(err error) *routing.DecideError {
-	if typed, ok := err.(*routing.DecideError); ok {
+	var typed *routing.DecideError
+	if errors.As(err, &typed) {
 		return typed
 	}
 	return &routing.DecideError{Cause: routing.DeciderOriginRefused, Message: "Auto refused a request outside its captured local Ollama endpoint."}
@@ -88,7 +105,12 @@ func endpointDecisionError(err error) *routing.DecideError {
 
 func endpointStatus(err error) routing.DeciderStatus {
 	failure := endpointDecisionError(err)
-	return routing.DeciderStatus{Cause: failure.Cause, Message: failure.Message}
+	status := routing.DeciderStatus{Cause: failure.Cause, Message: failure.Message}
+	var refusal *endpointRefusal
+	if errors.As(err, &refusal) {
+		status.OllamaURL = refusal.label
+	}
+	return status
 }
 
 // A download is still one operator-started operation across endpoint edits.

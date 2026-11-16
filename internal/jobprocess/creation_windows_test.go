@@ -39,9 +39,13 @@ func TestCreationJobListSuspendedMembership(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			pi, err := createContainedProcess(context.Background(), prepared, token, job, pipes)
+			pi, contained, err := createContainedProcess(context.Background(), prepared, token, &job, pipes)
 			if err != nil {
 				t.Fatalf("native creation: %v (%v)", err, errors.Unwrap(err))
+			}
+			// An ordinary executable joins at creation; the fallback is never its path.
+			if contained.path != containmentJobList || contained.refusal != 0 {
+				t.Fatalf("ordinary child took containment %+v, want %s", contained, containmentJobList)
 			}
 			defer windows.CloseHandle(pi.Process)
 			defer windows.CloseHandle(pi.Thread)
@@ -100,15 +104,19 @@ func TestCreationJobListRejectsWithoutFallback(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	pi, err := createContainedProcess(ctx, prepared, 0, job, pipes)
+	pi, _, err := createContainedProcess(ctx, prepared, 0, &job, pipes)
 	if !errors.Is(err, context.Canceled) || pi.Process != 0 || pi.Thread != 0 {
 		t.Fatalf("canceled native creation returned owner=%+v error=%v", pi, err)
 	}
-	// A null job handle cannot contain the child. Native refusal must return
-	// unchanged rather than retrying without JOB_LIST or assigning afterwards.
-	pi, err = createContainedProcess(context.Background(), prepared, 0, 0, pipes)
+	// A null job handle cannot contain the child. Any refusal other than the
+	// App Execution Alias denial returns unchanged: no retry without JOB_LIST.
+	var null windows.Handle
+	pi, contained, err := createContainedProcess(context.Background(), prepared, 0, &null, pipes)
 	if err == nil || pi.Process != 0 || pi.Thread != 0 {
 		t.Fatalf("invalid JOB_LIST returned owner=%+v error=%v", pi, err)
+	}
+	if contained.path != containmentJobList || contained.refusal != 0 || null != 0 {
+		t.Fatalf("invalid JOB_LIST took the fallback: %+v job=%#x error=%v", contained, null, err)
 	}
 	t.Logf("invalid_job_list_refused=true error=%v native_cause=%v", err, errors.Unwrap(err))
 }

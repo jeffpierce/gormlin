@@ -8,6 +8,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	palacestore "github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -31,8 +32,20 @@ func TestConfiguredAgentRoutesListPalaceAgentsWithoutRevisionMap(t *testing.T) {
 	cfg.StandingAgentRevisions = nil
 	authority := config.NewAuthority(cfg, log)
 	authority.SetStandingAgentEntries(palace)
+	// Routes are read under the transcript commit owner, so the store is opened
+	// the way boot opens it: homes first, then <data root>/transcripts.
+	root := t.TempDir()
+	h, err := homes.Open(root, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.Close() })
+	store := conversation.NewStore(h, log)
+	if err := store.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
+		t.Fatal(err)
+	}
 
-	got, err := readConfiguredAgentRoutes(ctx, authority, conversation.NewStore(nil, log), true)
+	got, err := readConfiguredAgentRoutes(ctx, authority, store, true)
 	if err != nil {
 		t.Fatal(err)
 	}

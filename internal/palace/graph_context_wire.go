@@ -21,10 +21,11 @@ package palace
 //   - Nodes are rendered in ascending memory ID. The stage also orders each
 //     frontier and its candidates before applying the cap; sorting a completed
 //     map at this wire boundary alone would not fix selection.
-//   - OmittedNodesLowerBound is true for every depth other than 1, because
-//     OmittedNodes is exact only at depth 1 and can read zero when the cap
-//     genuinely cut nodes further out. Truncated remains the only answer to
-//     whether the result was complete.
+//   - OmittedNodesLowerBound is true for every depth other than 1, because a
+//     node the cap omitted short of the last level is not expanded, so its own
+//     neighbours further out are not counted. OmittedNodes is nonzero exactly
+//     when Truncated is true; Truncated remains the answer to whether the
+//     result was complete.
 
 import (
 	"context"

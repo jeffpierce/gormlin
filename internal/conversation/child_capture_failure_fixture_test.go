@@ -27,24 +27,41 @@ type captureProjectionSink struct {
 
 // This fixture moves only its temporary job after the atomic capture write,
 // verifying result and state were saved together without a second settlement.
+// Capture saves result and state with one pinned exact replacement, so the
+// signal is that replacement's committed notice for the child's own job.
 type captureSettlementFault struct {
 	armed        atomic.Bool
 	settleFailed atomic.Bool
 	path         string
+	jobID        string
 	result       chan error
 }
+
+const capturePinnedReplaceNotice = "job file replaced after exact comparison"
 
 func (f *captureSettlementFault) Enabled(context.Context, slog.Level) bool { return true }
 func (f *captureSettlementFault) WithAttrs([]slog.Attr) slog.Handler       { return f }
 func (f *captureSettlementFault) WithGroup(string) slog.Handler            { return f }
 func (f *captureSettlementFault) Handle(_ context.Context, record slog.Record) error {
-	if record.Message == "job file written" && f.armed.CompareAndSwap(true, false) {
+	if record.Message == capturePinnedReplaceNotice && recordJobID(record) == f.jobID && f.armed.CompareAndSwap(true, false) {
 		f.result <- os.Rename(f.path, f.path+".settlement-fixture")
 	}
 	if record.Message == "conversation.child.job_settle_failed" {
 		f.settleFailed.Store(true)
 	}
 	return nil
+}
+
+func recordJobID(record slog.Record) string {
+	id := ""
+	record.Attrs(func(a slog.Attr) bool {
+		if a.Key == "job_id" {
+			id = a.Value.String()
+			return false
+		}
+		return true
+	})
+	return id
 }
 
 func (sink *captureProjectionSink) Changed(topic seam.StateTopic, _ string, _ int64) {

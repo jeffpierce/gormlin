@@ -12,6 +12,7 @@ func (m *Manager) abandonUnattemptedSetupFence(op *operation, attempt *setupStat
 	valid := attempt.fence.validLocked(m, op)
 	attempt.inFlight = false
 	op.setupStatusAttempt = nil
+	wakeSetupStatusWritersLocked(op)
 	op.setupAggregateFence = nil
 	if valid {
 		op.setupPersistError = false

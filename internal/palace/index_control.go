@@ -17,21 +17,22 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 		return seam.PalaceIndexRun{}, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The Palace index service is unavailable.", "store_unavailable")
 	}
 	writer := s.store.writerStamp(ctx, "ControlIndex")
+	key := indexCommandKey(writer, in.CommandID)
 	if err := s.reconcileDatabase(in.Database); err != nil {
 		return seam.PalaceIndexRun{}, err
 	}
-	if run, found, err := s.replayIndexControl(ctx, in); found || err != nil {
+	if run, found, err := s.replayIndexControl(ctx, in, key); found || err != nil {
 		return run, err
 	}
 	if in.Action == "stop" {
-		if preparing, handled, err := s.stopPreparation(ctx, in); handled || err != nil {
+		if preparing, handled, err := s.stopPreparation(ctx, in, key); handled || err != nil {
 			return preparing, err
 		}
 	}
 	reserved := false
 	if in.Action == "resume" {
 		if !s.reserve(in.Database, in.RunID) {
-			if run, found, err := s.replayIndexControl(ctx, in); found || err != nil {
+			if run, found, err := s.replayIndexControl(ctx, in, key); found || err != nil {
 				return run, err
 			}
 			return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetryReconcileFirst, "Another index run is active for this database.", "index_run_active")
@@ -49,12 +50,12 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
-	if matched, err := lookupIndexControlLocked(engine, in); matched || err != nil {
+	if matched, err := lookupIndexControlLocked(engine, in, key); matched || err != nil {
 		s.store.mu.Unlock()
 		if err != nil {
 			return seam.PalaceIndexRun{}, err
 		}
-		return s.controlReplayAfterUnlock(ctx, in)
+		return s.controlReplayAfterUnlock(ctx, in, key)
 	}
 	run, ok := engine.IndexRuns[in.RunID]
 	if !ok || run.Database != in.Database {
@@ -92,7 +93,7 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 	candidate.IndexRuns[run.RunID] = run
 	record := indexControlRecordFor(in)
 	record.AppliedAttempt = run.Attempt
-	candidate.IndexControlReplay[in.CommandID] = record
+	candidate.IndexControlReplay[key] = record
 	if err := memoryContext(ctx); err != nil {
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, err

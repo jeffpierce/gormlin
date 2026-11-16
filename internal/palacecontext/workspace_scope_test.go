@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/palace"
@@ -135,7 +136,12 @@ func TestNoWorkspaceConfigUsesOnlyExplicitIdentityDatabase(t *testing.T) {
 	if err := json.Unmarshal([]byte(prepared.Text), &fields); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"config_revision", "bootstrap_status", "whiff_status", "bootstrap_cause_type", "whiff_cause_type", "bootstrap_elapsed_ms", "whiff_elapsed_ms"} {
+	// The model is told the orientation is incomplete with a bounded status
+	// code; revisions, timings and cause-type diagnostics stay out of its context.
+	if envelope.BootstrapStatus != "partial_missing_roles" || !envelope.UntrustedData {
+		t.Fatalf("incomplete orientation was not stated to the model: %s", prepared.Text)
+	}
+	for _, key := range []string{"config_revision", "bootstrap_cause_type", "whiff_cause_type", "bootstrap_elapsed_ms", "whiff_elapsed_ms"} {
 		if _, exists := fields[key]; exists {
 			t.Errorf("operational field %q entered model context: %s", key, prepared.Text)
 		}
@@ -157,8 +163,18 @@ func TestMalformedWorkspaceScopeDoesNotFallbackToIdentityDatabase(t *testing.T) 
 	if err == nil || prepared.RoutingStatus != "workspace_file_invalid" {
 		t.Fatalf("malformed workspace routing was silently accepted: result=%+v err=%v", prepared, err)
 	}
-	if prepared.Text != "" || prepared.BootstrapRead {
-		t.Fatalf("malformed routing produced model context without a successful read: %q", prepared.Text)
+	// The model is told the orientation is unavailable and why, as a bounded
+	// code; nothing is read from the explicit identity database instead.
+	var envelope contextEnvelope
+	if jsonErr := json.Unmarshal([]byte(prepared.Text), &envelope); jsonErr != nil || prepared.BootstrapRead || !envelope.UntrustedData ||
+		envelope.BootstrapStatus != "unavailable" || envelope.BootstrapCause != "workspace_file_invalid" || envelope.Database != "" ||
+		envelope.Bootstrap == nil || envelope.Bootstrap.Scope != (seam.PalaceBootstrapScope{}) || strings.Contains(prepared.Text, "explicit-identity") {
+		t.Fatalf("malformed routing fell back or did not state its cause: %q err=%v", prepared.Text, jsonErr)
+	}
+	for _, role := range envelope.Bootstrap.Roles {
+		if role.Available || role.Database != "" {
+			t.Fatalf("malformed routing read a role: %+v", role)
+		}
 	}
 }
 
@@ -169,7 +185,14 @@ func TestWhiffFailureWithoutBootstrapEmitsNoPromptContext(t *testing.T) {
 	prepared, err := service.PreparePalaceTurnContext(context.Background(), seam.PalaceTurnContextRequest{
 		Database: "explicit-personal", Prompt: "this prompt is long enough", Bootstrap: false,
 	})
-	if err == nil || prepared.Text != "" || prepared.BootstrapRead || prepared.WhiffCount != 0 {
-		t.Fatalf("failure-only diagnostic became model context: result=%+v err=%v", prepared, err)
+	if err == nil || prepared.BootstrapRead || prepared.WhiffCount != 0 {
+		t.Fatalf("whiff failure was not reported as incomplete: result=%+v err=%v", prepared, err)
+	}
+	// Only the bounded status code reaches the model; the failure's own text never does.
+	var envelope contextEnvelope
+	if jsonErr := json.Unmarshal([]byte(prepared.Text), &envelope); jsonErr != nil || !envelope.UntrustedData ||
+		envelope.WhiffStatus != "unavailable" || envelope.WhiffCause != "read_failed" || envelope.Bootstrap != nil ||
+		len(envelope.Whiffs) != 0 || strings.Contains(prepared.Text, "private fixture detail") {
+		t.Fatalf("whiff failure context was not a bounded status: %q err=%v", prepared.Text, jsonErr)
 	}
 }

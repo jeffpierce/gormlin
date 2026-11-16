@@ -30,7 +30,7 @@ func TestBootRebuildsRerouteToNewDestination(t *testing.T) {
 	ctx := context.Background()
 	const conv, op = "conv-reroute", "op-1"
 	reply := strings.Repeat("a", 2500)
-	result, _ := json.Marshal(seam.Result{Response: &seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: reply}}}})
+	result, _ := json.Marshal(seam.Result{Outcome: seam.OutcomeCompleted, Response: &seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: reply}}}})
 	if _, err = files.AppendResult(ctx, conv, op, 1, result, nil, nil); err != nil {
 		t.Fatal(err)
 	}

@@ -124,10 +124,18 @@ func (f *fakeIndexCoverageSource) DatabaseNames(context.Context) ([]string, erro
 	return f.names, nil
 }
 
+// generationFor names the requested database on the fixture generation, as
+// the Store's own views and generations always do.
+func (f *fakeIndexCoverageSource) generationFor(database string) Generation {
+	gen := f.gen
+	gen.Database = database
+	return gen
+}
+
 func (f *fakeIndexCoverageSource) AcquireView(_ context.Context, database string) (View, error) {
 	for _, name := range f.names {
 		if name == database {
-			return newStoreView(database, f.gen, f.snap, nil), nil
+			return newStoreView(database, f.generationFor(database), f.snap, nil), nil
 		}
 	}
 	return nil, projectionUnavailable("no such database", CauseProjectionUnavailable)
@@ -137,8 +145,8 @@ func (f *fakeIndexCoverageSource) AcquireViews(context.Context, []string) (ViewS
 	return nil, projectionUnavailable("not supported by this fixture", CauseProjectionUnavailable)
 }
 
-func (f *fakeIndexCoverageSource) CurrentGeneration(context.Context, string) (Generation, error) {
-	return f.gen, nil
+func (f *fakeIndexCoverageSource) CurrentGeneration(_ context.Context, database string) (Generation, error) {
+	return f.generationFor(database), nil
 }
 
 func TestIndexCoverageReadFreshnessAndFailure(t *testing.T) {

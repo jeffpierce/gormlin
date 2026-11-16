@@ -17,6 +17,9 @@ import (
 type preparedSpec struct {
 	app, command, dir *uint16
 	env               []uint16
+	// name is the resolved executable's file name, the only part of the
+	// command line that diagnostics carry.
+	name string
 }
 
 func prepareSpec(spec seam.JobProcessSpec) (preparedSpec, error) {
@@ -49,6 +52,7 @@ func prepareSpec(spec seam.JobProcessSpec) (preparedSpec, error) {
 	if err != nil {
 		return result, failure("executable_encoding", err)
 	}
+	result.name = filepath.Base(resolved)
 	result.command, err = windows.UTF16PtrFromString(windows.ComposeCommandLine(cmd.Args))
 	if err != nil {
 		return result, failure("argv_encoding", err)

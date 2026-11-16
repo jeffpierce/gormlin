@@ -8,13 +8,16 @@ import (
 
 // indexPreparation is a live owner observation, not a saved index run. Its
 // profile and target set are not known until the probe and admission complete.
+// commandID and commandKey are the start's own command and its caller's key.
 type indexPreparation struct {
-	run      seam.PalaceIndexRun
-	cancel   context.CancelFunc
-	stopping bool
+	run        seam.PalaceIndexRun
+	commandID  string
+	commandKey string
+	cancel     context.CancelFunc
+	stopping   bool
 }
 
-func (s *IndexService) reservePreparation(in seam.PalaceIndexStart, runID string, cancel context.CancelFunc) bool {
+func (s *IndexService) reservePreparation(in seam.PalaceIndexStart, runID, key string, cancel context.CancelFunc) bool {
 	s.mu.Lock()
 	_, occupied := s.active[in.Database]
 	if s.closed || occupied {
@@ -25,7 +28,7 @@ func (s *IndexService) reservePreparation(in seam.PalaceIndexStart, runID string
 	run := seam.PalaceIndexRun{RunID: runID, Database: in.Database, Attempt: 1,
 		State: seam.PalaceIndexState(indexStateQueued), Mode: in.Mode, Archive: in.Archive,
 		CreatedAt: now, UpdatedAt: now, Preparing: true, Issues: []seam.PalaceIndexIssue{}}
-	s.active[in.Database] = &indexWorkerHandle{runID: runID, attempt: 1, preparing: &indexPreparation{run: run, cancel: cancel}}
+	s.active[in.Database] = &indexWorkerHandle{runID: runID, attempt: 1, preparing: &indexPreparation{run: run, commandID: in.CommandID, commandKey: key, cancel: cancel}}
 	s.wg.Add(1)
 	s.mu.Unlock()
 	s.changed(in.Database)
@@ -46,20 +49,20 @@ func (s *IndexService) preparationStatus(database, runID string) (seam.PalaceInd
 
 // stopPreparation cancels only the exact still-probing owner. Once admission
 // has crossed the durable fence, ordinary ControlIndex stops the saved run.
-func (s *IndexService) stopPreparation(ctx context.Context, in seam.PalaceIndexControl) (seam.PalaceIndexRun, bool, error) {
+func (s *IndexService) stopPreparation(ctx context.Context, in seam.PalaceIndexControl, key string) (seam.PalaceIndexRun, bool, error) {
 	s.store.mu.Lock()
 	engine, err := s.store.readExistingEngineLocked(in.Database)
 	if err != nil {
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, false, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryReconcileFirst, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
-	matched, err := lookupIndexControlLocked(engine, in)
+	matched, err := lookupIndexControlLocked(engine, in, key)
 	if matched || err != nil {
 		s.store.mu.Unlock()
 		if err != nil {
 			return seam.PalaceIndexRun{}, true, err
 		}
-		run, replayErr := s.controlReplayAfterUnlock(ctx, in)
+		run, replayErr := s.controlReplayAfterUnlock(ctx, in, key)
 		return run, true, replayErr
 	}
 	s.mu.Lock()
@@ -69,7 +72,7 @@ func (s *IndexService) stopPreparation(ctx context.Context, in seam.PalaceIndexC
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, false, nil
 	}
-	if in.CommandID == handle.preparing.run.RunID {
+	if key == handle.preparing.commandKey {
 		s.mu.Unlock()
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, true, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetryNever, "This index command ID belongs to the preparing start request.", "index_command_conflict")
@@ -81,7 +84,7 @@ func (s *IndexService) stopPreparation(ctx context.Context, in seam.PalaceIndexC
 	}
 	preparing := handle.preparing
 	observed := preparing.run
-	run := indexRun{RunID: observed.RunID, CommandID: observed.RunID, Database: observed.Database,
+	run := indexRun{RunID: observed.RunID, CommandID: preparing.commandID, CommandKey: preparing.commandKey, Database: observed.Database,
 		Archive: string(observed.Archive), Mode: string(observed.Mode), State: indexStateStopping,
 		PreparationOnly: true, Revision: 1, Attempt: observed.Attempt, CreatedAt: observed.CreatedAt,
 		UpdatedAt: indexNow(), LastError: "Preparation was cancelled before profile capture. Wait for it to finish, then start a new run.",
@@ -95,7 +98,7 @@ func (s *IndexService) stopPreparation(ctx context.Context, in seam.PalaceIndexC
 	candidate.IndexRuns[run.RunID] = run
 	record := indexControlRecordFor(in)
 	record.AppliedAttempt = run.Attempt
-	candidate.IndexControlReplay[in.CommandID] = record
+	candidate.IndexControlReplay[key] = record
 	s.store.engines[in.Database] = candidate
 	err = s.store.saveSnapshotLocked(in.Database)
 	if err != nil {

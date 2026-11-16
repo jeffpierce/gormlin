@@ -89,27 +89,16 @@ func TestKnownFamiliesIncludesTheNineSimilarityEraFamilies(t *testing.T) {
 	}
 }
 
-// The listing leg: a face naming all nine serves nine tools, with palace_similarity
-// and palace_backup among them. This is the live listing observation with the two names
-// that had no consumer at all.
+// The listing leg: a face naming all nine serves all nine, with palace_similarity
+// and palace_backup among them, as areas of the one palace tool. This is the live
+// listing observation with the two names that had no consumer at all.
 func TestToolsListShowsNineFamiliesIncludingSimilarityAndBackup(t *testing.T) {
 	names, deps := allNineFamilies()
 	registry, mounted, unavailable := MountFamilies(names, deps)
 	if len(mounted) != 9 || len(unavailable) != 0 {
 		t.Fatalf("mounted = %v unavailable = %v, want all nine mounted", mounted, unavailable)
 	}
-	listed := make(map[string]bool)
-	for _, definition := range registry.Definitions() {
-		listed[definition.Name] = true
-	}
-	if len(listed) != 9 {
-		t.Fatalf("tools/list would show %d families, want 9: %v", len(listed), listed)
-	}
-	for _, name := range names {
-		if !listed[name] {
-			t.Fatalf("tools/list would not show %s; listed = %v", name, listed)
-		}
-	}
+	assertServedPalaceFamilies(t, registry, names)
 	// Every one of the nine definitions must carry an advertised schema, because a
 	// family whose InputSchema is absent or unparseable is DROPPED from tools/list by
 	// the server (tools_list.go logs "tool dropped from tools/list"), which would

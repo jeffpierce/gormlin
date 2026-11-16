@@ -24,10 +24,14 @@ package toolface
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
+	toolspalace "github.com/jeffpierce/gormlin/internal/tools/palace"
 	"github.com/jeffpierce/gormlin/internal/tools/palacebackup"
 	"github.com/jeffpierce/gormlin/internal/tools/palacebootstrap"
 	"github.com/jeffpierce/gormlin/internal/tools/palacecitations"
@@ -85,28 +89,57 @@ func TestKnownFamiliesIsExactlyTheElevenPalaceFamilies(t *testing.T) {
 	}
 }
 
-// The listing leg: a face naming all eleven serves eleven tools, with
-// palace_citations and palace_bootstrap among them. This is the same leg the
-// nine-family test reads, with the two names the 2f verdicts recorded as having no
-// consumer at all.
+// assertServedPalaceFamilies checks what a face naming these families offers a
+// client. Every family keeps its own handler in the registry, so a retained call
+// by its old name still dispatches; tools/list serves the one consolidated palace
+// tool, with one area per named family and each family's description carried
+// whole inside the served description.
+func assertServedPalaceFamilies(t *testing.T, registry *tools.Registry, names []string) {
+	t.Helper()
+	registered := make(map[string]bool)
+	for _, definition := range registry.Definitions() {
+		registered[definition.Name] = true
+	}
+	if len(registered) != len(names)+1 || !registered[toolspalace.FamilyName] {
+		t.Fatalf("registry holds %d tools, want the %d families and %s: %v", len(registered), len(names), toolspalace.FamilyName, registered)
+	}
+	for _, name := range names {
+		if !registered[name] {
+			t.Fatalf("registry does not hold %s; registered = %v", name, registered)
+		}
+	}
+	served := (&Server{opts: Options{Registry: registry}}).ServedTools()
+	if len(served) != 1 || served[0].Name != toolspalace.FamilyName {
+		t.Fatalf("tools/list would show %+v, want only %s", served, toolspalace.FamilyName)
+	}
+	var schema struct {
+		Properties struct {
+			Area struct {
+				Enum []string `json:"enum"`
+			} `json:"area"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(served[0].InputSchema, &schema); err != nil || len(schema.Properties.Area.Enum) != len(names) {
+		t.Fatalf("served palace areas = %v (%v), want one per family %v", schema.Properties.Area.Enum, err, names)
+	}
+	for _, definition := range registry.Definitions() {
+		if definition.Name != toolspalace.FamilyName && !strings.Contains(served[0].Description, definition.Description) {
+			t.Errorf("served palace description does not carry %s's description whole", definition.Name)
+		}
+	}
+}
+
+// The listing leg: a face naming all eleven serves all eleven, with
+// palace_citations and palace_bootstrap among them, as areas of the one palace
+// tool. This is the same leg the nine-family test reads, with the two names the
+// 2f verdicts recorded as having no consumer at all.
 func TestToolsListShowsElevenFamiliesIncludingCitationsAndBootstrap(t *testing.T) {
 	names, deps := allElevenFamilies()
 	registry, mounted, unavailable := MountFamilies(names, deps)
 	if len(mounted) != 11 || len(unavailable) != 0 {
 		t.Fatalf("mounted = %v unavailable = %v, want all eleven mounted", mounted, unavailable)
 	}
-	listed := make(map[string]bool)
-	for _, definition := range registry.Definitions() {
-		listed[definition.Name] = true
-	}
-	if len(listed) != 11 {
-		t.Fatalf("tools/list would show %d families, want 11: %v", len(listed), listed)
-	}
-	for _, name := range names {
-		if !listed[name] {
-			t.Fatalf("tools/list would not show %s; listed = %v", name, listed)
-		}
-	}
+	assertServedPalaceFamilies(t, registry, names)
 	// Every one of the eleven definitions must carry an advertised schema, because a
 	// family whose InputSchema is absent or unparseable is DROPPED from tools/list by
 	// the server (tools_list.go logs "tool dropped from tools/list"), which would

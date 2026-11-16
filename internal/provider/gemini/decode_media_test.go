@@ -3,6 +3,9 @@ package gemini
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -54,8 +57,19 @@ func TestImageOutputModelReplyKeepsTheImage(t *testing.T) {
 	if profile := chatProfileFor("models/gemini-2.5-flash-image"); profile.unavailable != "" || profile.functionCalling {
 		t.Fatalf("image-output Gemini model must be a limited chat choice: %+v", profile)
 	}
-	if profile := chatProfileFor("models/imagen-4.0-generate-001"); profile.unavailable != "gemini: image_output_model" {
-		t.Fatalf("Imagen cannot chat and must stay out of pickers: %+v", profile)
+	// A model family name is advice, never an exclusion: Imagen stays out of
+	// pickers because Google lists it for predict, not generateContent.
+	if profile := chatProfileFor("models/imagen-4.0-generate-001"); profile.unavailable != "" || profile.note == "" {
+		t.Fatalf("Imagen's family name must give an advisory note, not an exclusion code: %+v", profile)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"models":[{"name":"models/imagen-4.0-generate-001","supportedGenerationMethods":["predict"]},`+
+			`{"name":"models/gemini-2.5-flash-image","supportedGenerationMethods":["generateContent"]}]}`)
+	}))
+	defer server.Close()
+	list, err := DiscoverModelsWithHTTP(context.Background(), server.Client(), server.URL, func(*http.Request) error { return nil })
+	if err != nil || len(list.Models) != 1 || list.Models[0].ID != "models/gemini-2.5-flash-image" {
+		t.Fatalf("Imagen (predict only) must stay out of the chat inventory: %+v err=%v", list.Models, err)
 	}
 }
 

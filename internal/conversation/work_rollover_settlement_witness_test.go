@@ -112,8 +112,13 @@ func TestLocalWakeReadHoldsUnsettledRehome(t *testing.T) {
 	f.inbox[wake.WorkOriginID].claim = nil
 	f.inbox[wake.WorkOriginID].rehome = &inboxRehomeAttempt{from: from.ConversationID, to: to.ConversationID}
 	f.mu.Unlock()
+	// An item that is itself being moved reports its own move, as a send or a
+	// move of the same item does; the rollover-level hold is checked below.
 	_, err = s.ReadInboxWake(ctx, producer, wake.WorkOriginID)
-	requireSettlementRetry(t, err)
+	var rehomeErr seam.TypedError
+	if !errors.As(err, &rehomeErr) || rehomeErr.Code != seam.CodeConversationBusy || rehomeErr.Retryability != seam.RetryReconcileFirst || rehomeErr.UnderlyingCause.Type != "inbox_rehome_pending" {
+		t.Fatalf("item move: %v", err)
+	}
 	f.mu.Lock()
 	f.inbox[wake.WorkOriginID].rehome = nil
 	f.mu.Unlock()

@@ -5,12 +5,11 @@
 // port builds fixtures through the real Store command surface — Open,
 // MutateMemory, MutateGraph — the seam's fresh-temporary-store fixture
 // — then AcquireView and calls the free-function
-// BuildGraphContext(ctx, view, ...). Edge insertion order is preserved
-// exactly (MutateGraph appends to the same OutEdges/InEdges slices the
-// the earlier linkLocked did), so the hand-traced BFS derivations in every
-// comment below are unchanged and every asserted number is unchanged.
-// divergences: none to the three ported assertions; this is the seam's
-// mechanical fixture adaptation only.
+// BuildGraphContext(ctx, view, ...).
+// divergences: the walk selects one whole level at a time in ascending memory
+// ID and expands every admitted node at an expandable depth, so the two
+// depth-2 cases below count every node the cap cut; their numbers are
+// derived for that walk. The depth-1 case is unchanged.
 package palace
 
 import (
@@ -134,38 +133,21 @@ func TestBuildGraphContext_OmittedNodesCountsCapDrops(t *testing.T) {
 	}
 }
 
-// TestBuildGraphContext_OmittedNodesUndercountsAtDepthTwo documents — it does
-// NOT assert correctness of — a known limitation: OmittedNodes is a LOWER
-// BOUND, not an exact count, once depth >= 2. See the field doc on
-// GraphContext.OmittedNodes (graph_context.go) and the comment above the
-// counting loop in BuildGraphContext for the mechanism.
+// TestBuildGraphContext_OmittedNodesCountsEveryCutAtDepthTwo pins the exact
+// count when the cap cuts only at the last level of a depth-2 walk. This
+// shape used to report 4 of the 14 nodes it cut, because a depth-1 node still
+// queued when the cap filled was never examined.
 //
-// This graph is shaped so the cap fills partway through a THIRD depth-1
-// node's own edge walk (leaving some of ITS depth-2 children correctly
-// recorded in `dropped`), while a FOURTH depth-1 node is still sitting
-// unprocessed in the queue when the outer loop exits — so that fourth
-// node's entire set of depth-2 children is never even examined, and
-// therefore never reaches `dropped` at all.
-//
-// The numbers below were derived by hand-tracing the BFS and confirmed by
-// the earlier implementation's run of this test: root has 4 depth-1 children
-// (L1_1..L1_4), each with 10 depth-2 children of its own. cap =
-// maxGraphNodes(30) + 1 seed = 31. Processing order is root, then L1_1..L1_4
-// (FIFO). root -> 4 children costs 4 (visited=5). L1_1's 10 children all fit
-// (visited=15). L1_2's 10 children all fit (visited=25). L1_3's children fit
-// until the 7th (visited hits 31 after 6), so 4 of L1_3's children land in
-// `dropped`. The outer loop then exits (visited==cap) BEFORE L1_4 is ever
-// dequeued, so all 10 of L1_4's children are never considered as candidates
-// and never appear in `dropped`.
-//
-// So: reported OmittedNodes == 4 (only L1_3's overflow), while the TRUE
-// number of depth-2 nodes that exist but were cut is 14 (L1_3's 4 plus
-// L1_4's entirely-unexamined 10). This test pins the REPORTED value at 4 —
-// not because 4 is "correct", but so a future traversal-order change does
-// not silently move the undercount around unnoticed. The load-bearing
-// assertion is OmittedNodes > 0: it still fires at depth 2, it just names
-// less than the truth.
-func TestBuildGraphContext_OmittedNodesUndercountsAtDepthTwo(t *testing.T) {
+// Derivation: root has 4 depth-1 children (L1_1..L1_4), each with 10 depth-2
+// children of its own, created in that order so the depth-2 memory IDs ascend
+// L1_1's ten, then L1_2's, L1_3's and L1_4's. cap = maxGraphNodes(30) + 1
+// seed = 31. Level 0 expands root and admits all 4 children (visited=5).
+// Level 1 expands all four depth-1 nodes, gathers the 40 depth-2 candidates
+// and admits them in ascending memory ID until the cap: 26 fit (all of L1_1's
+// and L1_2's, the first 6 of L1_3's), visited=31. The other 14 (L1_3's last 4
+// and all 10 of L1_4's) are omitted and counted. Nothing lies beyond depth 2
+// and nothing was cut at depth 1, so 14 is the whole truth.
+func TestBuildGraphContext_OmittedNodesCountsEveryCutAtDepthTwo(t *testing.T) {
 	f := newGraphContextFixture(t)
 
 	rootID := f.memory("root")
@@ -195,48 +177,33 @@ func TestBuildGraphContext_OmittedNodesUndercountsAtDepthTwo(t *testing.T) {
 		t.Fatal("expected non-nil GraphContext")
 	}
 
-	// The load-bearing assertion: the cap DID bite at depth 2, and
-	// OmittedNodes must still fire (not silently report 0) even though it
-	// cannot name every node that was cut.
-	if gctx.OmittedNodes <= 0 {
-		t.Fatal("OmittedNodes == 0 at depth 2 despite the cap actually cutting nodes — this is a WORSE finding than a mere undercount, it means the field is silent exactly when depth>=2 callers need it most")
+	// The cap cut 14 real depth-2 nodes and OmittedNodes names all of them.
+	const wantOmitted = numL1*childrenPerL1 - (maxGraphNodes - numL1) // 40 - 26
+	if gctx.OmittedNodes != wantOmitted {
+		t.Errorf("OmittedNodes = %d, want %d (L1_3's last 4 plus L1_4's 10 depth-2 children)",
+			gctx.OmittedNodes, wantOmitted)
 	}
-
-	// Pinned to the hand-traced value so a BFS traversal-order change is
-	// caught rather than silently shifting the undercount.
-	const wantReported = 4
-	const trueOmitted = 14 // L1_3's 4 recorded drops + L1_4's 10 unexamined children
-	if gctx.OmittedNodes != wantReported {
-		t.Errorf("OmittedNodes = %d, want %d (the known-undercounted value; true omitted count is %d) — if this moved, the BFS traversal order changed and the derivation in this test's comment needs re-deriving",
-			gctx.OmittedNodes, wantReported, trueOmitted)
+	if len(gctx.NodeOrder) != maxGraphNodes+1 {
+		t.Errorf("rendered %d nodes, want the full cap of %d", len(gctx.NodeOrder), maxGraphNodes+1)
 	}
-
-	// Truncated is the field that is SUPPOSED to catch what OmittedNodes
-	// undercounts here — and it does: the cap really did cut real nodes.
 	if !gctx.Truncated {
 		t.Error("Truncated = false despite 14 real depth-2 nodes being cut, want true")
 	}
 }
 
-// TestBuildGraphContext_OmittedNodesIsZeroDespiteRealCutoff is the sharper
-// finding behind Truncated's existence: OmittedNodes is not merely a LOWER
-// BOUND at depth>=2, it can read EXACTLY ZERO while a real cutoff happened,
-// because dropped (in BuildGraphContext) only gains entries when a candidate
-// neighbour overflows an ALREADY-DEQUEUED node's edge walk. If the cap
-// instead fills EXACTLY at the end of a fully-successful walk — no single
-// neighbour overflowed, the running total simply hit the cap on the last one
-// that fit — dropped gets nothing from that walk, and every item still
-// sitting in the queue (plus its entire subtree) is lost with no trace in
-// `dropped` at all.
+// TestBuildGraphContext_OmittedNodesCountsCutAfterCapFillsExactly pins the
+// case where the cap fills exactly at the end of one level with no overflow
+// there. This shape used to report zero omitted nodes while 150 were cut,
+// because the walk stopped as soon as the cap filled and never examined the
+// depth-1 nodes still queued.
 //
 // Derivation: root has exactly maxGraphNodes(30) depth-1 children. cap =
-// maxGraphNodes(30) + 1 seed = 31, so root's own edge walk adds all 30
-// (visited goes 1 -> 31) with ZERO overflow — nothing lands in `dropped`.
-// The outer loop then rechecks `len(visited) < cap`: 31 < 31 is false, so it
-// exits immediately, before a SINGLE depth-1 child is ever dequeued. Each of
-// those 30 children has 5 depth-2 children of its own (150 total) that are
-// therefore never examined as candidates and never touch `dropped` either.
-func TestBuildGraphContext_OmittedNodesIsZeroDespiteRealCutoff(t *testing.T) {
+// maxGraphNodes(30) + 1 seed = 31, so level 0 admits all 30 (visited goes
+// 1 -> 31) and omits nothing. Level 1 still expands every one of those 30
+// admitted nodes, because they sit at an expandable depth; their 150 depth-2
+// children are candidates, the cap is already full, and all 150 are omitted
+// and counted.
+func TestBuildGraphContext_OmittedNodesCountsCutAfterCapFillsExactly(t *testing.T) {
 	f := newGraphContextFixture(t)
 	rootID := f.memory("root")
 
@@ -265,17 +232,12 @@ func TestBuildGraphContext_OmittedNodesIsZeroDespiteRealCutoff(t *testing.T) {
 		t.Fatal("expected non-nil GraphContext")
 	}
 
-	// Pinning the known-bad number: if this ever stops being 0, the BFS's
-	// traversal order or cap arithmetic changed and this test's derivation
-	// needs re-deriving — it is not a "this got fixed" signal on its own.
-	if gctx.OmittedNodes != 0 {
-		t.Errorf("OmittedNodes = %d, want 0 (this test exists to pin the known-bad exactly-zero case; if it moved, re-derive the comment above)", gctx.OmittedNodes)
+	// Every one of the 150 depth-2 nodes the cap cut is counted.
+	const wantOmitted = numL1 * childrenPerL1
+	if gctx.OmittedNodes != wantOmitted {
+		t.Errorf("OmittedNodes = %d, want %d (every depth-2 child of the 30 admitted depth-1 nodes)", gctx.OmittedNodes, wantOmitted)
 	}
-
-	// The load-bearing assertion: Truncated must still say "incomplete" even
-	// though OmittedNodes said nothing was cut. This is the whole point —
-	// it's what makes Truncated a usable signal where OmittedNodes is not.
 	if !gctx.Truncated {
-		t.Fatal("Truncated = false despite 150 depth-2 nodes never being examined — Truncated must catch exactly what OmittedNodes misses")
+		t.Fatal("Truncated = false despite 150 depth-2 nodes being cut, want true")
 	}
 }
