@@ -12,8 +12,9 @@
  *    'absent' is a completed search that resolved nothing; 'not-checked' is a
  *    search that could not run and keeps its own cause word. Nothing is assumed
  *    absent, and nothing here narrates.
- *  - No line names an environment variable, a file path, an endpoint, or asks the
- *    person a fact about their own machine. Labels come from providerRoutes.
+ *  - No state line names an environment variable, a file path or an endpoint; the
+ *    detection pill beside the route names the address the host reached. Nothing asks
+ *    the person a fact about their own machine. Labels come from providerRoutes.
  *  - No line says what a control will not do.
  */
 import { sourceCauseText, sourceIndicatorState } from '../admin/providerAddAccount';

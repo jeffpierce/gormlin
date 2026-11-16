@@ -10,6 +10,7 @@ import type { CompatHostKind } from '../bridge/compatConnect';
 import { createUIEventReporter } from '../diagnostic/uiEvent';
 import { onboardingModelSelection, onboardingProviderRoute, desiredDefaultPresent, existingAccountFor } from './onboardingSelection';
 import { setupCause } from './setupDiagnostics';
+import { causeWords } from './onboardingCauseWords';
 import { useRouteModels } from './useRouteModels';
 import type { ModelDefaultController } from './useModelDefaultPreference';
 
@@ -71,7 +72,7 @@ export function useOnboardingFlow(client: HostClient, topology: ProviderTopology
     if (models.choices.length && !models.choices.some((row) => row.id === modelId)) setModelId(models.choices[0].id);
   }, [models.choices, models.observed, modelId]);
   const failure = (value: unknown) => {
-    const cause = setupCause(value); setError(`Setup could not confirm this step (${cause}). You can still skip setup.`);
+    const cause = setupCause(value); setError(`Setup could not confirm this step: ${causeWords(cause)}. You can still skip setup.`);
     reporter.current?.report({ level: 'warn', event: 'onboarding.step_failed', surface: 'onboarding', cause, fields: { step, route: compatKind ? `compat:${compatKind}` : account.route.id } });
   };
   const connectChosen = async (): Promise<Connected | null> => {
@@ -130,5 +131,5 @@ export function useOnboardingFlow(client: HostClient, topology: ProviderTopology
     compat: { controller: compat, kind: compatKind, choose: (kind: CompatHostKind) => { resetChoice(); setCompatKind(kind); compat.choosePreset(kind); } },
     canContinueProvider: Boolean(connected) || (compatKind ? compat.canConnect : account.canConnect),
     continueProvider, continueModel, finishOllama: () => setStep('accessibility'), answerAccessibility: () => setStep('done'),
-    back: () => { setError(''); setStep('provider'); } };
+    back: () => { setError(''); setStep('provider'); }, toModel: () => { setError(''); setStep('model'); } };
 }

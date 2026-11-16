@@ -11,6 +11,9 @@ import { OnboardingModelQuestion } from './OnboardingModelQuestion';
 import { OnboardingAccessibilityQuestion } from './OnboardingAccessibilityQuestion';
 import { OllamaSetupPanel } from './OllamaSetupPanel';
 import { OnboardingStateRow } from './OnboardingStateRow';
+import { OnboardingStepper } from './OnboardingStepper';
+import { OnboardingReview } from './OnboardingReview';
+import { designStepOf, footNote, RAIL_COPY, type DesignStep } from './onboardingSteps';
 import { useOnboardingInputObservation } from './useOnboardingInputObservation';
 import { stateFor } from '../state-vocab';
 import raccoon from '../assets/raccoon.svg';
@@ -22,7 +25,6 @@ export interface OnboardingWizardProps {
   readonly accessibility: PageAccessibilityController; readonly modelDefault: ModelDefaultController;
   readonly onSkip?: () => void; readonly onOpenGormlin?: () => Promise<void> | void;
 }
-const titles = { provider: 'Connect a provider', model: 'Choose a starting model', ollama: 'Ollama embeddings', accessibility: 'Page accessibility', done: 'Open Gormlin' } as const;
 /** Conditional questions use the same provider/setup actions available in Admin. */
 export function OnboardingWizard({ client, topology, ready, accessibility, modelDefault, onSkip, onOpenGormlin }: OnboardingWizardProps) {
   useOnboardingInputObservation(client);
@@ -45,20 +47,23 @@ export function OnboardingWizard({ client, topology, ready, accessibility, model
   useEffect(() => {
     if (flow.step === 'accessibility' && accessibilityCurrent && accessibility.preference !== '') flow.answerAccessibility();
   }, [flow, accessibilityCurrent, accessibility.preference]);
+  const designStep = designStepOf(flow.step);
+  const pendingReview = ollamaSetupAction(ollama.reply?.setup_state) ? 1 : 0;
+  const goto = (step: DesignStep) => { if (step === 'Provider') flow.back(); else flow.toModel(); };
   const continueAction = flow.step === 'provider' ? () => void flow.continueProvider()
     : flow.step === 'model' ? flow.continueModel : flow.step === 'ollama' ? flow.finishOllama
       : () => { void onOpenGormlin?.(); };
-  const label = flow.step === 'provider' ? flow.chosenAccount ? 'Continue' : 'Connect provider'
-    : flow.step === 'model' ? 'Save starting model and continue' : flow.step === 'ollama' ? ollamaSetupContinueLabel(ollamaSetupAction(ollama.reply?.setup_state)) : 'Open Gormlin';
+  const label = flow.step === 'done' ? 'Open Gormlin' : flow.step === 'ollama' ? ollamaSetupContinueLabel(ollamaSetupAction(ollama.reply?.setup_state)) : 'Continue';
   const disabled = flow.step === 'provider' ? flow.busy || !flow.canContinueProvider
     : flow.step === 'model' ? !flow.modelId || !flow.models.observed : onOpenGormlin === undefined && flow.step !== 'ollama';
   return <div className="onboarding setup" aria-label="Gormlin first-run setup">
     <aside className="onboarding__rail">
       <img className="onboarding__mark" src={raccoon} alt="" />
-      <h1>{titles[flow.step]}</h1>
-      <p>Choose a provider and starting model. Gormlin also checks local embeddings and asks for your page accessibility preference.</p>
+      <h1>{RAIL_COPY[designStep].title}</h1>
+      <p>{RAIL_COPY[designStep].body}</p>
+      <OnboardingStepper current={designStep} onGoto={goto} />
       <div className="onboarding__skipNote"><strong>SKIPPABLE</strong>
-        <p>You can open setup again from Admin. Chat needs a provider connection and model choice to send a message.</p></div>
+        <p>{flow.connected !== null ? 'All of this is in Admin afterwards. Skipping keeps the provider you connected.' : 'All of this is in Admin afterwards. Skipping leaves no connected provider, so the first message you send will fail.'}</p></div>
     </aside>
     <main className="onboarding__main">
       <div className="onboarding__content">
@@ -67,7 +72,7 @@ export function OnboardingWizard({ client, topology, ready, accessibility, model
         {modelDefault.error && <OnboardingStateRow state={stateFor('unavailable')} line={modelDefault.error} live="alert" retry={{ run: modelDefault.read }} />}
         {modelDefault.persisting && <OnboardingStateRow state={stateFor('loading')} line="Saving the starting model" />}
         {flow.step === 'provider' && <OnboardingProviderQuestion account={flow.account} compat={flow.compat} busy={flow.busy} heading={heading} selectedAccount={flow.chosenAccount}
-          otherAccounts={flow.existingAccounts} onSetUpAnother={flow.declineExisting} />}
+          otherAccounts={flow.existingAccounts} onSetUpAnother={flow.declineExisting} onVerify={() => void flow.continueProvider()} canVerify={flow.canContinueProvider} />}
         {flow.step === 'model' && <>
           <OnboardingModelQuestion route={flow.compat.kind ? { label: flow.compat.controller.values.displayName || 'Host' } : flow.account.route} models={flow.models} modelId={flow.modelId} busy={false} onModel={flow.setModelId} heading={heading} />
           {flow.route && flow.route.execution_modes.length > 1 && <label>Execution mode<select value={flow.mode}
@@ -79,13 +84,13 @@ export function OnboardingWizard({ client, topology, ready, accessibility, model
           : <section className="setup__question"><h2 ref={heading} tabIndex={-1}>Page accessibility</h2>
             <OnboardingStateRow state={stateFor('loading')} line="Reading the current accessibility preference" />
             {accessibility.error && <OnboardingStateRow state={stateFor('unavailable')} line={accessibility.error} live="alert" retry={{ run: accessibility.read }} />}</section>)}
-        {flow.step === 'done' && <section className="setup__question"><h2 ref={heading} tabIndex={-1}>Open Gormlin</h2>
-          <p>Open Chat whenever you are ready. A preference save still in progress finishes in the background. If one fails, the failure shows at the top of the workspace with a Retry button; nothing is retried on its own.</p></section>}
+        {flow.step === 'done' && <section className="setup__question"><h2 ref={heading} tabIndex={-1}>What is set, and what is not</h2>
+          <p className="onboarding__lede">Every line is something Gormlin observed during setup. Anything it could not observe says so rather than assuming it worked.</p>
+          <OnboardingReview ollama={ollama} account={flow.account} /></section>}
       </div>
       <footer className="onboarding__footer">
         <button type="button" onClick={onSkip} disabled={onSkip === undefined}>Skip setup</button>
-        {flow.step !== 'provider' && <button type="button" onClick={flow.back}>Change provider or model</button>}
-        <span role="status">{flow.busy ? 'Connecting provider…' : ''}</span>
+        <span role="status">{flow.busy ? 'Connecting provider…' : flow.step === 'accessibility' && accessibilityCurrent ? 'One choice left' : footNote(designStep, flow.connected !== null, pendingReview)}</span>
         {flow.step !== 'accessibility' || !accessibilityCurrent ? <button type="button" className="onboarding__continue" onClick={continueAction} disabled={disabled}>{label}</button> : null}
       </footer>
     </main>

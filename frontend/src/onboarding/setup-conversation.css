@@ -1,5 +1,5 @@
 /*
- * Route setup in the Lanes / Primary agent / Review shell. It reuses the
+ * Route setup in the Provider / Primary agent / Review shell. It reuses the
  * onboarding tokens and 44px controls; the route screen shows one field,
  * one observed state row, and a consent panel when a command needs approval.
  *
@@ -15,6 +15,8 @@
 .setup__field { display: flex; flex-direction: column; gap: 6px; margin: 22px 0 18px; max-width: 460px; }
 .setup__field > label { color: var(--onboarding-neutral); font-size: var(--font-size-13); }
 .setup__field > select { width: 100%; min-height: 44px; }
+/* The cost chip hugs its text beside the question, rather than stretching to the field width. */
+.setup__field > .onboarding__chip { align-self: flex-start; }
 
 .setup__row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 14px 0 0; padding: 10px 14px; border: 1px solid var(--onboarding-border); border-radius: 10px; background: var(--onboarding-lane-bg); font-size: var(--font-size-14-5); }
 .setup__rowState { flex: 0 0 auto; }
@@ -25,7 +27,7 @@
 
 .setup__link { margin: 10px 0 0; font-size: var(--font-size-13-5); }
 /* A link is a target too: the padded inline-flex keeps it at 44px without moving the text. */
-.setup__link a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 2px; color: var(--color-chat-tab-accent); }
+.setup__link a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 2px; color: var(--color-link); }
 
 .setup__actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 22px; }
 .setup__actions button, .setup__consentActions button { min-height: 44px; padding: 0 18px; border: 1px solid var(--onboarding-input-border); border-radius: 8px; color: var(--onboarding-body); background: transparent; font: 600 var(--font-size-13-5) var(--font-sans); }

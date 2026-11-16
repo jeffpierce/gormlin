@@ -218,7 +218,7 @@ test('stale acknowledgement and unavailable configuration stay visible and block
   const markup = renderOllamaSetup({ ...owner.snapshot(), read() {}, review() {}, start() {}, cancel() {}, readJobs() {}, acknowledgeJob() {} });
   assert.match(markup, /Current embedding settings could not be read/); assert.match(markup, /http:\/\/old\.invalid/);
   const archived = renderOllamaSetup({ ...owner.snapshot(), jobs: [{ ...row, archived: true }], read() {}, review() {}, start() {}, cancel() {}, readJobs() {}, acknowledgeJob() {} });
-  assert.match(archived, /Unarchive job/); assert.doesNotMatch(archived, /I checked this result; acknowledge uncertainty/);
+  assert.match(archived, /Unarchive this job/); assert.doesNotMatch(archived, /I checked this result; acknowledge uncertainty/);
   failList = true; await owner.readJobs(); assert.match(owner.snapshot().jobsError, /history could not be confirmed/);
   await owner.start({ setup_action: 'pull', expected_config_revision: 7, expected_endpoint: 'http://current.invalid', expected_model: 'model' });
   assert.equal(sent, 0); stop();

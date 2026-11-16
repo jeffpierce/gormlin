@@ -103,7 +103,7 @@ test('a second stale after a rebase is shown as a failure and never loops', BOUN
     let state; owner.start((next) => { state = next; }); owner.setReady(true); await wait(30);
     owner.finish('skipped'); await wait(300);
     assert.equal(host.calls.length, 2, 'exactly one rebase, then stop');
-    assert.match(state.error, /could not be saved \(ERR-CONFIG-STALE\)/);
+    assert.match(state.error, /could not be saved: settings changed while saving/);
   });
 });
 

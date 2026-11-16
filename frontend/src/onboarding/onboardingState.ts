@@ -1,5 +1,6 @@
 import type { ConfigApplyReceipt, ConfigView, OnboardingPreference, RequestPolicyClient } from '../bridge/configClient';
 import type { UIEventInput } from '../bridge/uiEventClient';
+import { causeWords } from './onboardingCauseWords';
 
 export type OnboardingChoice = Exclude<OnboardingPreference, ''>;
 export interface OnboardingState {
@@ -88,7 +89,7 @@ export class OnboardingStateOwner {
   }
   private failed(stage: 'read' | 'persist', value: unknown): void {
     const cause = classifiedCause(value);
-    this.error = `Setup preference could not be ${stage === 'read' ? 'read' : 'saved'} (${cause}).${this.workspace ? ' Chat is open for this session.' : ''}`;
+    this.error = `Setup preference could not be ${stage === 'read' ? 'read' : 'saved'}: ${causeWords(cause)}.${this.workspace ? ' Chat is open for this session.' : ''}`;
     this.report(`onboarding.${stage}_failed`, cause);
     this.publish();
   }

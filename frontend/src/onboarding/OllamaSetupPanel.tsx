@@ -9,6 +9,10 @@ import { stateFor } from '../state-vocab';
 const stages: Readonly<Record<string, string>> = { detect: 'Checking Ollama', install_download: 'Downloading Ollama', install_launch: 'Starting Ollama', reconnect: 'Connecting to Ollama', pull: 'Pulling the embedding model', verify: 'Verifying the embedding model' };
 const resourceNames: Readonly<Record<string, string>> = { process: 'Setup process', download_stage: 'Downloaded installer files', install_stage: 'Installation staging', macos_copy_stage: 'Application copy staging', macos_mount: 'Installer mount' };
 const effectNames: Readonly<Record<string, string>> = { install: 'installation', start: 'server start', pull: 'model pull' };
+/** Words for the host's recorded states; a value this screen does not name is shown as not confirmed. */
+const resourceStates: Readonly<Record<string, string>> = { released: 'released', not_created: 'not created', unconfirmed: 'not confirmed' };
+const setupStatuses: Readonly<Record<string, string>> = { queued: 'waiting to start', running: 'running', completed: 'completed', failed: 'failed', cancelled: 'cancelled', interrupted: 'interrupted' };
+const wordFor = (words: Readonly<Record<string, string>>, value: string): string => words[value] ?? 'not confirmed';
 const recoveryReasons: Readonly<Record<string, string>> = {
   platform_unsupported: 'Process recovery is unavailable on this platform.',
   unsupported_resource: 'Automatic recovery is unavailable for this resource.',
@@ -28,7 +32,7 @@ function SetupResource({ job, resource, setup }: { readonly job: OllamaSetupJob;
   const released = !stale && !setup.jobsLoading && !checking && !job.persistence_in_flight && !setupJobPersistencePending(job) && resource.kind === 'process' && resource.state === 'released';
   const checkedRelease = released && setup.cleanupEvidence?.jobID === job.job_id && setup.cleanupEvidence.resourceID === resource.resource_id && setup.cleanupEvidence.version === job.version;
   return <div>
-    <p><strong>{resourceNames[resource.kind] ?? 'Setup resource'}</strong>: {stale ? 'previously recorded as ' : job.persistence_in_flight || setupJobPersistencePending(job) ? 'status not yet saved: ' : ''}{resource.state}.</p>
+    <p><strong>{resourceNames[resource.kind] ?? 'Setup resource'}</strong>: {stale ? 'previously recorded as ' : job.persistence_in_flight || setupJobPersistencePending(job) ? 'status not yet saved: ' : ''}{wordFor(resourceStates, resource.state)}.</p>
     {checkedRelease && <p role="status">This owned process cleanup is confirmed. Other setup resources are tracked separately.</p>}
     {resource.recovery_state === 'observed' && <p role="status">The recorded process group was observed absent. Other setup cleanup is checked separately.</p>}
     {pending && <p role="status">Process recovery was requested, but its result is not confirmed. Check again; Gormlin will not repeat it automatically.</p>}
@@ -37,7 +41,7 @@ function SetupResource({ job, resource, setup }: { readonly job: OllamaSetupJob;
       ? `Owned process: ${resource.cleanup_check_root_exited ? 'observed exited' : 'not observed exited'}; process group: ${resource.cleanup_check_group_empty ? 'observed empty' : 'not observed empty'}.`
       : 'The process observation was incomplete.'} Cleanup remains unconfirmed.</p>}
     {!stale && !checking && !released && resource.cleanup_check_state === 'unconfirmed' && <p role="status">The owned process check was unconfirmed. Cleanup remains unconfirmed.</p>}
-    {checkAvailable && <><p>This checks the process handle already owned by Gormlin. It will not stop the process or close the handle again. Cleanup can only be confirmed if the earlier handle close and process exit are confirmed.</p>
+    {checkAvailable && <>
       <button type="button" disabled={setup.jobsLoading || checking} onClick={() => void setup.checkOwnedProcessCleanup(job, resource)}
         aria-label={`Check owned process for ${job.operation.model} on ${job.operation.endpoint}, resource ${resource.resource_id}`}>Check owned process</button></>}
     {!stale && !released && !available && !checkAvailable && !pending && resource.recovery_state !== 'observed' && <p>{recoveryReasons[resource.recovery_unavailable_reason ?? ''] ?? 'Recovery is unavailable for this resource or its identity is unconfirmed.'}</p>}
@@ -67,7 +71,7 @@ export function OllamaSetupPanel({ setup, heading }: { readonly setup: OllamaSet
     {unknown && operation && <div role="status"><p>Earlier embedding setup was interrupted. Its outcome is unknown; Gormlin will not repeat it automatically.</p>
       <p>Earlier server: <code>{operation.endpoint}</code></p><p>Earlier model: <strong>{operation.model}</strong></p></div>}
     {!unknown && operation?.kind === 'embedding_setup' && !running && (configurationError || operation.endpoint !== reply?.endpoint || operation.model !== state?.configured_model) &&
-      <div><p>Earlier setup: {operation.status}.</p><p>Earlier server: <code>{operation.endpoint}</code></p><p>Earlier model: <strong>{operation.model}</strong></p></div>}
+      <div><p>Earlier setup: {wordFor(setupStatuses, operation.status)}.</p><p>Earlier server: <code>{operation.endpoint}</code></p><p>Earlier model: <strong>{operation.model}</strong></p></div>}
     {state && <>
       <p>Configured Ollama server: <code>{reply?.endpoint}</code></p>
       <p>Configured embedding model: <strong>{state.configured_model}</strong></p>
@@ -109,14 +113,14 @@ export function OllamaSetupPanel({ setup, heading }: { readonly setup: OllamaSet
         {job.cancel_requested && job.operation.status !== 'cancelled' && <p role="status">Cancellation was requested. Its outcome is not yet confirmed.</p>}
         {setupJobPersistencePending(job) && <><p>The latest setup status has not been saved. Retrying the save will not repeat the setup.</p>
           {job.persistence_in_flight && <p role="status">Saving setup status is in progress. Check again when it finishes.</p>}
-          {job.archived ? <p>Unarchive job <code>{job.job_id}</code> in the Board, then refresh setup to retry saving.</p> :
+          {job.archived ? <p>Unarchive this job in the Board, then refresh setup to retry saving.</p> :
             <button type="button" disabled={setup.jobsLoading || setup.staleJobIds.includes(job.job_id) || job.persistence_in_flight || ['queued', 'running'].includes(job.operation.status)} onClick={() => void setup.retryJobPersistence(job)}
               aria-label={`Retry saving setup status for ${job.operation.model} on ${job.operation.endpoint}`}>Retry saving setup status</button>}</>}
         {job.job_state === 'interrupted' && job.effect_phase && job.effect_state === 'completed' && <p>{setup.staleJobIds.includes(job.job_id) || setupJobPersistencePending(job) ? 'The earlier observation shows the ' : 'The '}{effectNames[job.effect_phase] ?? 'recorded'} step completed. The overall setup was interrupted; its outcome remains unknown.</p>}
         {setupJobNeedsReview(job) && <>{job.effect_state === 'completed' && job.job_state === 'interrupted'
           ? <p>Review the interrupted setup and current conditions before another attempt.</p>
-          : <p>The result of an earlier {job.setup_action} action is unknown. Check what happened before acknowledging it.</p>}
-          {job.archived ? <p>Unarchive job <code>{job.job_id}</code> in the Board, then refresh setup to acknowledge it.</p> : setupJobPersistencePending(job) ? <p>Save the setup status before acknowledging the outcome.</p> :
+          : <p>The result of an earlier {effectNames[job.setup_action] ?? 'setup'} step is unknown. Check what happened before acknowledging it.</p>}
+          {job.archived ? <p>Unarchive this job in the Board, then refresh setup to acknowledge it.</p> : setupJobPersistencePending(job) ? <p>Save the setup status before acknowledging the outcome.</p> :
             <button type="button" disabled={setup.jobsLoading || setup.staleJobIds.includes(job.job_id) || job.job_state === 'running' || job.job_state === 'held'} onClick={() => void setup.acknowledgeJob(job)}
               aria-label={`${job.effect_state === 'completed' && job.job_state === 'interrupted' ? 'Review interrupted setup' : 'Acknowledge unknown setup result'} for ${job.operation.model} on ${job.operation.endpoint}`}>{job.effect_state === 'completed' && job.job_state === 'interrupted' ? 'I reviewed this interrupted setup' : 'I checked this result; acknowledge uncertainty'}</button>}</>}
         {job.cleanup_unconfirmed && <p>Process or staging cleanup is unconfirmed. Acknowledging the outcome does not confirm cleanup.</p>}

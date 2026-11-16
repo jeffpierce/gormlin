@@ -22,7 +22,8 @@ export interface OnboardingStateRowProps {
 
 export function OnboardingStateRow({ state, line, cause, live = 'status', retry }: OnboardingStateRowProps) {
   return <p className={`setup__row setup__row--${state.kind}`} role={live}>
-    <StatusIndicator state={state} className="setup__rowState" inheritColor />
+    {/* A found row says what was found in its line; the word "healthy" would certify more than discovery observed. */}
+    <StatusIndicator state={state} showWord={state.kind !== 'healthy'} className="setup__rowState" inheritColor />
     <span className="setup__rowLine">{line}</span>
     {cause !== undefined && <span className="setup__rowCause">{cause}</span>}
     {retry !== undefined && <button type="button" className="setup__retry" onClick={retry.run}>{retry.label ?? 'Retry'}</button>}

@@ -1,13 +1,9 @@
-import { claudeSessionOwnership } from '../admin/claudeSessionWords';
-import { CodexInstallPanel } from './CodexInstallPanel';
 /**
- * Question 1: "Who is your provider?"
+ * Step 1, "Who is your provider?": one provider is chosen from a list
  *
- * One question, one answer, one state row, one next control. The dropdown is
- * the project lead's route list in the project lead's order (providerRoutes.ts); picking one runs
- * discovery behind the scenes and the screen reports what the host saw. Nothing
- * here names an environment variable, a file path or an endpoint, and nothing
- * asks the person a fact about their own machine.
+ * One dropdown picks one route; the screen reports what the host saw for it. The
+ * route's own state row and its detection pill are the only observations shown.
+ * Nothing here asks the person a fact about their own machine.
  *
  * Installation requires a consent panel. Claude sign-in launches directly when
  * the operator selects that action.
@@ -18,6 +14,8 @@ import { ClaudeCodeConsentPanel } from './ClaudeCodeConsentPanel';
 import { OnboardingAPIKeyField } from './OnboardingAPIKeyField';
 import { OnboardingStateRow } from './OnboardingStateRow';
 import { KeySourceChoice } from './KeySourceChoice';
+import { CodexInstallPanel } from './CodexInstallPanel';
+import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { PROVIDER_ROUTE_CHOICES, type ProviderRouteId } from '../providers/providerRoutes';
 import { CompatHostForm } from '../admin/CompatHostForm';
 import type { CompatHostKind } from '../bridge/compatConnect';
@@ -39,6 +37,9 @@ export interface OnboardingProviderQuestionProps {
   readonly otherAccounts?: number;
   /** Turns the offered existing account down, so the route's own connect form shows. */
   readonly onSetUpAnother?: () => void;
+  /** Runs the same connect as Continue; the key field's Verify button calls it. */
+  readonly onVerify?: () => void;
+  readonly canVerify?: boolean;
 }
 
 /** Claude Code's install is long-running, so its Run control says what it starts. */
@@ -46,13 +47,18 @@ const RUN_LABEL = 'Run the install';
 const PANEL_TITLE = 'Install Claude Code';
 /** Select values for the OpenAI-compatible hosts are the preset kind behind this prefix; route ids never carry it. */
 const COMPAT_PREFIX = 'compat:';
+const LEDE = 'One working provider is enough to start. Add more in Admin.';
+const OLLAMA_BODY = 'Runs on hardware you already own. Reasoning is supported, and the memory palace needs an Ollama embedding model whichever other providers you add.';
+const GEMINI_BODY = 'API key only. Thinking is supported end to end.';
+const ANTHROPIC_BODY = 'Claude models via API key, or via the local Claude CLI for subscription billing. Reasoning delivery differs between those two routes on some models — if that matters to your work, test it before you rely on it.';
 
-export function OnboardingProviderQuestion({ account, compat, busy, heading, selectedAccount, otherAccounts = 0, onSetUpAnother }: OnboardingProviderQuestionProps) {
+export function OnboardingProviderQuestion({ account, compat, busy, heading, selectedAccount, otherAccounts = 0, onSetUpAnother, onVerify, canVerify = false }: OnboardingProviderQuestionProps) {
   const { route, setup } = account;
   const hosts = compat.controller.presets;
   const panelOpen = setup.panel !== 'none' || account.codexInstall.panelOpen;
   return <section className="setup__question">
     <h2 ref={heading} tabIndex={-1}>Who is your provider?</h2>
+    <p className="onboarding__lede">{LEDE}</p>
     <div className="setup__field">
       <label htmlFor="setup-provider-route">Provider</label>
       <select id="setup-provider-route" value={compat.kind ? `${COMPAT_PREFIX}${compat.kind}` : route.id}
@@ -72,7 +78,7 @@ export function OnboardingProviderQuestion({ account, compat, busy, heading, sel
     {compat.kind && !selectedAccount && <CompatHostForm compat={compat.controller} embedded />}
     {compat.kind && selectedAccount && <p>Current account: <strong>{selectedAccount}</strong>. Continue keeps this exact account and provider route.</p>}
     {!compat.kind && selectedAccount && <ExistingAccountChoice label={selectedAccount} count={otherAccounts} busy={busy} onSetUpAnother={onSetUpAnother} />}
-    {!compat.kind && !selectedAccount && <OnboardingRouteBody account={account} busy={busy} />}
+    {!compat.kind && !selectedAccount && <OnboardingRouteBody account={account} busy={busy} onVerify={onVerify} canVerify={canVerify} />}
     {compat.controller.presetFailure && !hosts && <p className="providerAccounts__meta" role="status">
       OpenAI-compatible hosts are not listed: the presets could not be read ({compat.controller.presetFailure}). <button type="button" onClick={compat.controller.retryPresets}>Try again</button></p>}
   </section>;
@@ -91,14 +97,27 @@ function ExistingAccountChoice({ label, count, busy, onSetUpAnother }: { readonl
   </>;
 }
 
+/** The detection pill: the address the host reached, or the Codex CLI it found. It states what was observed and nothing more. */
+function detectedWords(routeId: ProviderRouteId, endpoint: string | undefined): string | undefined {
+  if (routeId === 'openai-codex') return 'codex CLI found';
+  return endpoint ? `detected at ${endpoint}` : undefined;
+}
+
 /** Everything the question shows for a route Gormlin discovers or takes a key for. */
-function OnboardingRouteBody({ account, busy }: { readonly account: AddAccountController; readonly busy: boolean }) {
+function OnboardingRouteBody({ account, busy, onVerify, canVerify }: { readonly account: AddAccountController; readonly busy: boolean;
+  readonly onVerify?: () => void; readonly canVerify: boolean }) {
   const { route, screen, setup, apiKeys } = account;
   const guidance = account.keyGuidance ? providerKeyGuidance[account.keyGuidance] : undefined;
   const panelOpen = setup.panel !== 'none' || account.codexInstall.panelOpen;
+  const detected = screen.source && screen.state.kind === 'healthy' ? detectedWords(route.id, screen.source.endpoint) : undefined;
   return <>
     <OnboardingStateRow state={screen.state} line={screen.line} cause={screen.cause} />
-    {account.ollamaLine && <p>{account.ollamaLine}</p>}
+    {detected && <span className="onboarding__detection onboarding__detection--healthy">
+      <StatusIndicator state={stateFor('healthy')} showWord={false} inheritColor />{detected}
+    </span>}
+    {route.id === 'ollama-local' ? <p>{OLLAMA_BODY}</p> : account.ollamaLine && <p>{account.ollamaLine}</p>}
+    {route.id === 'gemini-api' && <p>{GEMINI_BODY}</p>}
+    {(route.id === 'claude-subscription' || route.id === 'claude-api') && <p>{ANTHROPIC_BODY}</p>}
     {account.keyChoiceOffered && <KeySourceChoice value={account.keyChoice} onChange={account.setKeyChoice}
       disabled={busy} className="setup__field" />}
     {account.route.id === 'openai-codex' && screen.source && <p>{account.codexSignInLine}</p>}
@@ -106,12 +125,12 @@ function OnboardingRouteBody({ account, busy }: { readonly account: AddAccountCo
       <a href={screen.link.url} target="_blank" rel="noreferrer">{screen.link.label}</a>
     </p>}
 
-    {/* Key guidance is mandatory wherever a paste field appears: where to get it, the link, what it looks like. */}
+    {/* Key guidance is mandatory wherever a paste field appears: the placeholder shows the shape, and the key page is linked beside the field. */}
     {screen.pasteKey && route.apiKeyProvider !== undefined && guidance !== undefined && <OnboardingAPIKeyField
-      provider={route.apiKeyProvider} label={`${route.label} key`} placeholder={guidance.placeholder}
-      controller={apiKeys} describedBy="setup-key-state" disabled={busy} />}
+      provider={route.apiKeyProvider} label="API key" placeholder={guidance.placeholder} keyPageUrl={guidance.url}
+      controller={apiKeys} describedBy="setup-key-state" disabled={busy}
+      onVerify={screen.controls.includes('verify-key') ? onVerify : undefined} verifyDisabled={busy || !canVerify} />}
 
-    {screen.source?.kind === 'claude-signin-file' && <p>{claudeSessionOwnership}</p>}
     {account.codexInstall.panelOpen && <CodexInstallPanel installer={account.codexInstall} />}
 
     {setup.panel === 'install' && <ClaudeCodeConsentPanel title={PANEL_TITLE}

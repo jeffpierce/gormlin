@@ -8,7 +8,7 @@ export function OnboardingAccessibilityQuestion({ preference, heading, onAnswere
 }) {
   return <section className="setup__question">
     <h2 ref={heading} tabIndex={-1}>Use automatic page accessibility?</h2>
-    <p>Save a default preference for automatic page accessibility transforms and generated image alt text.</p>
+    <p>Accept to have Gormlin adjust pages for accessibility and write descriptions for images by default.</p>
     {preference.error && <OnboardingStateRow state={stateFor('unavailable')} line={preference.error} live="alert" retry={{ run: preference.read }} />}
     <div className="setup__actions">
       <button type="button" className="setup__primary" onClick={() => { preference.choose('auto'); onAnswered(); }}>Accept</button>

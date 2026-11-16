@@ -55,5 +55,5 @@ const ollamaCauses: Readonly<Record<string, string>> = {
 export function ollamaSetupCauseText(cause: string): string {
   if (ollamaCauses[cause]) return ollamaCauses[cause];
   if (/^installer_http_status_[0-9]{3}$/.test(cause)) return 'The installer download was rejected. Check the connection and try again.';
-  return `Setup could not be completed (${cause}). Check again before retrying.`;
+  return 'Setup could not be completed. Check again before retrying.';
 }
