@@ -7,6 +7,7 @@ import { JobGoalTag } from './JobGoalTag';
 import { JobActionHistory } from './JobActionHistory';
 import { JobOutputCoverageReasons } from './JobOutputCoverageReasons';
 import { JobResourceResolution } from './JobResourceResolution';
+import { JobsListRow } from './JobsListRow';
 import { actionHeading, actionMessage } from './jobActionText';
 import { deliveryText, waiterText } from './jobForegroundText';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
@@ -254,7 +255,8 @@ export function useJobsPanel(client: HostClient | undefined): ReactElement {
     {!listObserved && listObservation.state === 'unavailable' ? <p className="jobs__empty">No command jobs could be read yet.</p> : null}
     {listObserved && !emptyList ? <div className="jobs__body">
       <section className="jobs__list" aria-label="Command jobs" aria-busy={listBusy || undefined}>
-        {jobs.length === 0 ? <p className="jobs__muted">No jobs in this observed page.</p> : jobs.map((job) => <button type="button" aria-pressed={selected !== null && targetKey(selected) === targetKey(job)} aria-current={selected !== null && targetKey(selected) === targetKey(job) ? 'true' : undefined} className={`jobs__row${selected && targetKey(selected) === targetKey(job) ? ' jobs__row--selected' : ''}`} key={targetKey(job)} onClick={() => selectTarget(job)}><StatusIndicator state={statusState(job)} /><span className="jobs__row-command">{commandLabel(job)}</span><span className="jobs__row-id">{displayId(job.job_id)}</span></button>)}
+        {jobs.length === 0 ? <p className="jobs__muted">No jobs in this observed page.</p> : jobs.map((job) => <JobsListRow key={targetKey(job)} job={job} state={statusState(job)} label={commandLabel(job)} shortId={displayId(job.job_id)}
+          selected={selected !== null && targetKey(selected) === targetKey(job)} onSelect={selectTarget} canCancel={canCancel && !pendingCurrent && selectedStatus !== null && targetKey(selectedStatus.job) === targetKey(job)} onCancel={() => void cancel()} />)}
         <div className="jobs__page-actions">{pageHistory.length ? <button type="button" className="jobs__load-more" onClick={() => { const history = [...pageHistory]; const cursor = history.pop(); void requestList(cursor, history); }}>Previous jobs</button> : null}{nextCursor ? <button type="button" className="jobs__load-more" onClick={() => void requestList(nextCursor, [...pageHistory, pageCursor])}>Next jobs</button> : null}</div>
       </section>
       <section className="jobs__detail" aria-label="Selected command job" aria-busy={busy || undefined}>

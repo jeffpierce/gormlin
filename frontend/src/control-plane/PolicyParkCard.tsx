@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { SchemaPolicyParkRule, type MoneyLimitRule, type PolicyParkAction, type PolicyParkRuleRequest, type PolicyParkView, type RequestLimitRule, type TimeLimitRule } from '../bridge/generated/policyPark.gen';
 import { compareMoneyDecimals, isFiniteMoneyDecimal } from '../bridge/moneyDecimal';
 import type { PolicyParkController } from './usePolicyParks';
+import { RowMenuName, useRowMenu } from '../primitives/menu';
+import { bindRowMenu } from '../primitives/menu/rowMenuTypes';
+import { parkMenu } from './runRowMenu';
+import { copyFromRowMenu, openFromRowMenu } from './rowMenuActions';
 import './PolicyParkCard.css';
 
 type Candidate = { readonly key: string; readonly label: string; readonly current: number; readonly kind: 'count' | 'time'; readonly rule: RequestLimitRule | TimeLimitRule; readonly revision: number | string | null }
@@ -34,7 +38,7 @@ const windowLabel = (start: string, end: string): string => {
 const canRule = (state: string): boolean => state === 'parked';
 const canCancel = (state: string): boolean => state === 'parked' || state === 'ready';
 
-export function PolicyParkCards({ controller, focusParkId, active = true }: { readonly controller: PolicyParkController; readonly focusParkId?: string; readonly active?: boolean }) {
+export function PolicyParkCards({ controller, focusParkId, active = true, onOpenConversation }: { readonly controller: PolicyParkController; readonly focusParkId?: string; readonly active?: boolean; readonly onOpenConversation?: (id: string) => Promise<void> }) {
   const parks = controller.page?.items ?? [], focusSearch = useRef(''), focusConsumed = useRef('');
   useEffect(() => {
     if (!active || !focusParkId) { focusSearch.current = ''; focusConsumed.current = ''; return; }
@@ -46,14 +50,14 @@ export function PolicyParkCards({ controller, focusParkId, active = true }: { re
   return <div className="policyParkInbox">
     {(controller.error || controller.mutationError) && <p className="policyParkInbox__error" role="alert">{controller.error || controller.mutationError}</p>}
     {controller.retained && <div className="policyParkInbox__retained"><span>Ruling not confirmed.</span><button type="button" onClick={controller.retry} disabled={controller.busy}>Retry exact ruling</button></div>}
-    {parks.map((park) => <PolicyParkCard key={park.park_id} park={park} controller={controller} focused={active && park.park_id === focusParkId && focusConsumed.current !== focusParkId} onFocused={() => { focusConsumed.current = focusParkId ?? ''; }} />)}
+    {parks.map((park) => <PolicyParkCard key={park.park_id} park={park} controller={controller} focused={active && park.park_id === focusParkId && focusConsumed.current !== focusParkId} onFocused={() => { focusConsumed.current = focusParkId ?? ''; }} onOpenConversation={onOpenConversation} />)}
     {controller.after !== undefined && <button type="button" className="policyParkInbox__more" onClick={controller.first} disabled={controller.busy || Boolean(controller.retained)}>First rulings</button>}
     {controller.page?.has_more && <button type="button" className="policyParkInbox__more" onClick={controller.more} disabled={controller.busy || Boolean(controller.retained)}>More rulings</button>}
   </div>;
 }
 
-function PolicyParkCard({ park, controller, focused, onFocused }: { readonly park: PolicyParkView; readonly controller: PolicyParkController; readonly focused: boolean; readonly onFocused: () => void }) {
-  const element = useRef<HTMLElement>(null), candidates = useMemo(() => candidatesFor(park), [park]);
+function PolicyParkCard({ park, controller, focused, onFocused, onOpenConversation }: { readonly park: PolicyParkView; readonly controller: PolicyParkController; readonly focused: boolean; readonly onFocused: () => void; readonly onOpenConversation?: (id: string) => Promise<void> }) {
+  const element = useRef<HTMLElement>(null), candidates = useMemo(() => candidatesFor(park), [park]), raiseInput = useRef<HTMLInputElement>(null);
   const [selectedKey, setSelectedKey] = useState(candidates[0]?.key ?? ''), [draft, setDraft] = useState('');
   const selected = candidates.find((item) => item.key === selectedKey) ?? candidates[0];
   const retained = controller.retained?.park.park_id === park.park_id;
@@ -89,13 +93,19 @@ function PolicyParkCard({ park, controller, focused, onFocused }: { readonly par
   const model = unpriced ?? (selected?.rule.scope.vendor_model_id || selected?.label || 'Policy limit');
   const question = unpriced !== undefined ? `${unpriced} has no published price, so its money ceiling cannot measure it.`
     : selected ? `${measured} · ceiling ${ceiling} · ${windowLabel(selected.rule.window_start, selected.rule.window_end)}` : 'A policy ceiling is waiting for your decision.';
+  // The card's menu: Send once and Cancel under the buttons' rules, the raise field to type a new ceiling in, and the request's conversation.
+  const menu = useRowMenu({ surface: 'board', kind: 'ceiling_ruling', state: park.state, id: park.park_id, label: `Ceiling ruling actions for ${model}` },
+    bindRowMenu(parkMenu({ parkId: park.park_id, state: park.state, locked, raisable: candidates.length > 0, conversationId: onOpenConversation ? park.conversation_id : undefined }), {
+      raise: () => raiseInput.current?.focus(), send_once: () => rule('send_once'), cancel: () => rule('cancel'),
+      open_conversation: () => { if (onOpenConversation) openFromRowMenu(onOpenConversation, park.conversation_id, 'board'); },
+      copy_id: () => copyFromRowMenu(park.park_id, 'ruling ID', 'board') }));
   return <article ref={element} id={`policy-park-${park.park_id}`} data-policy-park-id={park.park_id} tabIndex={-1}
-    className={`policyParkCard${focused ? ' policyParkCard--focused' : ''}`} aria-label="Pending ceiling ruling">
-    <div className="policyParkCard__meta"><strong title={model}>{model}</strong><span className="policyParkCard__state">{stateLabel(park.state)}</span></div>
+    className={`policyParkCard${focused ? ' policyParkCard--focused' : ''}`} aria-label="Pending ceiling ruling" {...menu.rowProps}>
+    <div className="policyParkCard__meta"><RowMenuName menu={menu} label={`Actions for ${model}`}><strong title={model}>{model}</strong></RowMenuName><span className="policyParkCard__state">{stateLabel(park.state)}</span></div>
     <p className="policyParkCard__question">{question}</p>
     {canRule(park.state) && candidates.length > 0 && <div className="policyParkCard__raise">
       {candidates.length > 1 && <label>Rule<select value={selected?.key ?? ''} onChange={(event) => setSelectedKey(event.target.value)} disabled={locked}>{candidates.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>}
-      {selected && <label>New {raiseLabel}<input type={selected.kind === 'money' ? 'text' : 'number'} inputMode="decimal" min={selected.kind === 'count' ? selected.current + 1 : selected.kind === 'time' ? selected.current / 1000 + 0.001 : undefined} step={selected.kind === 'money' ? undefined : selected.kind === 'count' ? 1 : 0.001} maxLength={selected.kind === 'money' ? 128 : undefined} value={draft} onChange={(event) => setDraft(event.target.value)} disabled={locked} /></label>}
+      {selected && <label>New {raiseLabel}<input ref={raiseInput} type={selected.kind === 'money' ? 'text' : 'number'} inputMode="decimal" min={selected.kind === 'count' ? selected.current + 1 : selected.kind === 'time' ? selected.current / 1000 + 0.001 : undefined} step={selected.kind === 'money' ? undefined : selected.kind === 'count' ? 1 : 0.001} maxLength={selected.kind === 'money' ? 128 : undefined} value={draft} onChange={(event) => setDraft(event.target.value)} disabled={locked} /></label>}
     </div>}
     <div className="policyParkCard__actions">
       {(unpriced === undefined || candidates.length > 0) && <button type="button" onClick={raise} disabled={locked || !canRule(park.state) || !selected || !validRaise}>Raise the ceiling</button>}
@@ -105,5 +115,6 @@ function PolicyParkCard({ park, controller, focused, onFocused }: { readonly par
     <details className="policyParkCard__details"><summary>Ruling details</summary><p>{park.reason}</p><p>Operation {park.operation_id} · attempt {park.attempt_id} · revision {park.revision}</p><p>Park {park.park_id} · standing agent {park.standing_agent_id} · conversation {park.conversation_id}</p>
       {candidates.map((item) => <p key={item.key}>{item.label}: {item.rule.window_start} to {item.rule.window_end}</p>)}
       {retained && <p>Command {controller.retained?.command.command_id}</p>}</details>
+    {menu.element}
   </article>;
 }

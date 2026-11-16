@@ -150,6 +150,8 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
     reviewAllPending: capture?.pending === true, reviewAllError: capture?.error ?? '',
     onDiff: onReviewProposal && !observation.error ? (id: string) => open(id, 'diff') : undefined, onOpen: !observation.error ? (id: string) => open(id, 'open') : undefined,
     onRevert: !observation.error ? revert : undefined, reverting,
+    /** Opens one change in the Board's review pane, as Review this change does; absent where this surface has no review pane. */
+    reviewProposal: onReviewProposal ? (proposalId: string) => onReviewProposal(proposalId) : undefined,
     refresh, retry: (record: ArtifactCommandRecord) => void execute(record) };
 }
 export type DAGJobsArtifactsController = ReturnType<typeof useDAGJobsArtifacts>;

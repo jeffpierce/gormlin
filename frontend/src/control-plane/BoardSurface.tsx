@@ -90,8 +90,8 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
     <BoardSummaryCards recent={work.recent} rulings={rulings} />
     <DAGHolds client={client} runId={plane.selectedRunId || undefined} active={active} focusTaskId={plane.selectedTaskId} focusAttemptId={selectedTask?.current_attempt_id ?? null} focusHold={plane.selectedHold}
       projection={snapshot} onRefreshProjection={() => { void plane.refresh(); }} projectionLoading={plane.loading} projectionError={plane.error} globalRulings={rulingBannerState}
-      initiallyExpanded holdView={plane.holdView} stuckRunCount={stuckRuns.length}
-      rulingInbox={<><StuckRunCards client={client} runs={stuckRuns} onOpenRun={selectRun} onStopRun={(item) => void work.stop(dagRunRow(item))} stopping={(runId) => work.busy.has(`run:${runId}`)} stopError={(runId) => work.stopErrors[`run:${runId}`]} /><PolicyParkCards controller={policyParks} focusParkId={policyParkFocusId} active={active} /></>}
+      initiallyExpanded holdView={plane.holdView} stuckRunCount={stuckRuns.length} onShowRun={selectRun} onOpenConversation={onOpenConversation}
+      rulingInbox={<><StuckRunCards client={client} runs={stuckRuns} onOpenRun={selectRun} onStopRun={(item) => void work.stop(dagRunRow(item))} stopping={(runId) => work.busy.has(`run:${runId}`)} stopError={(runId) => work.stopErrors[`run:${runId}`]} /><PolicyParkCards controller={policyParks} focusParkId={policyParkFocusId} active={active} onOpenConversation={onOpenConversation} /></>}
       policyParkCount={policyParks.page?.total} policyParkComplete={Boolean(policyParks.page && policyParks.after === undefined && !policyParks.page.has_more && policyParks.page.items.length === 0)}
       policyParkLoading={policyParks.loading} policyParkError={policyParks.error}
       policyParkAttention={policyParks.busy || Boolean(policyParks.mutationError || policyParks.retained)} policyParkFocusId={policyParkFocusId} />

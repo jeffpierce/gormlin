@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DAGAgentSummary, DAGRunSnapshot, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
+import { useRowMenu } from '../primitives/menu';
+import type { RowMenuItem } from '../primitives/menu/rowMenuTypes';
 import { agentName, indicator, taskShownState, taskStateLabel } from './DAGJobsShared';
 
 const NODE_WIDTH = 204;
@@ -48,7 +50,15 @@ function makeLayout(run: DAGRunSnapshot): Layout {
   return { nodes, edges, width: Math.max(NODE_WIDTH + PADDING * 2, columns.size * (NODE_WIDTH + COLUMN_GAP) - COLUMN_GAP + PADDING * 2), height: Math.max(NODE_HEIGHT + PADDING * 2, maxRows * (NODE_HEIGHT + ROW_GAP) - ROW_GAP + PADDING * 2) };
 }
 
-export function DAGJobsGraph({ run, agents, selectedTaskId, onSelectTask, live = false }: { readonly live?: boolean; readonly run: DAGRunSnapshot; readonly agents: readonly DAGAgentSummary[]; readonly selectedTaskId: string; readonly onSelectTask: (taskId: string) => void }) {
+/** One task node; its menu is the task's menu in the table, bound by the surface. */
+function GraphNode({ task, agents, selected, onSelectTask, menuFor }: { readonly task: DAGTaskSnapshot; readonly agents: readonly DAGAgentSummary[]; readonly selected: boolean; readonly onSelectTask: (taskId: string) => void; readonly menuFor?: (task: DAGTaskSnapshot) => RowMenuItem[] }) {
+  const shown = taskShownState(task);
+  const title = task.spec.title || task.spec.key;
+  const menu = useRowMenu({ surface: 'jobs', kind: 'task', state: task.state, id: task.task_id, label: `Task actions for ${title}` }, menuFor?.(task) ?? []);
+  return <><button type="button" className={`dagJobs__node dagJobs__node--${taskVisual(shown)}${selected ? ' dagJobs__node--selected' : ''}`} aria-pressed={selected} onClick={() => onSelectTask(task.task_id)} {...menu.rowProps} {...(menuFor ? menu.triggerProps : {})}><span className="dagJobs__nodeGlyph"><StatusIndicator state={indicator(shown)} showWord={false} /></span><span className="dagJobs__nodeText"><span className="dagJobs__nodeLabel">{title}</span><span className="dagJobs__nodeMeta">{task.spec.standing_agent_id ? agentName(agents, task.spec.standing_agent_id) : 'agent not observed'} · {taskStateLabel(shown)}</span></span></button>{menu.element}</>;
+}
+
+export function DAGJobsGraph({ run, agents, selectedTaskId, onSelectTask, live = false, menuFor }: { readonly live?: boolean; readonly run: DAGRunSnapshot; readonly agents: readonly DAGAgentSummary[]; readonly selectedTaskId: string; readonly onSelectTask: (taskId: string) => void; readonly menuFor?: (task: DAGTaskSnapshot) => RowMenuItem[] }) {
   const layout = useMemo(() => makeLayout(run), [run]);
   const viewport = useRef<HTMLDivElement>(null);
   const [viewportSize, setViewportSize] = useState({ width: 900, height: 600 });
@@ -64,6 +74,6 @@ export function DAGJobsGraph({ run, agents, selectedTaskId, onSelectTask, live =
   const fit = () => { const next = fittedZoom(viewportSize, layout); if (next !== undefined && next > 0) setZoom(next); };
   return <div className="dagJobs__graphPanel"><div className="dagJobs__graphTools" role="group" aria-label="Graph zoom controls"><div className="dagJobs__zoomCapsule"><button type="button" className="target-size" aria-label="Zoom out" onClick={() => setZoom((value) => Math.max(Number.MIN_VALUE, value > .15 ? value - .15 : value / 2))}>−</button><span aria-live="polite">{Math.round(zoom * 100)}%</span><button type="button" className="target-size" aria-label="Zoom in" onClick={() => setZoom((value) => Math.min(2, value + .15))}>+</button><i aria-hidden="true" /><button type="button" className="target-size" onClick={fit}>Fit</button></div></div><div className="dagJobs__graphViewport" ref={viewport} tabIndex={0} aria-label="Jobs graph viewport; use the task buttons to select a task"><svg width={layout.width * zoom} height={layout.height * zoom} viewBox={`0 0 ${layout.width} ${layout.height}`} role="group" aria-label="Job dependency graph">
     <g aria-hidden="true" className="dagJobs__edges">{layout.edges.map((edge, index) => <path key={index} className={`dagJobs__edge--${taskVisual(edge.state)}`} strokeDasharray={['pending', 'ready', 'gated', 'interrupted'].includes(edge.state) ? '4 4' : undefined} d={edge.from.y === edge.to.y ? `M${edge.from.x} ${edge.from.y} H${edge.to.x}` : `M${edge.from.x} ${edge.from.y} H${edge.to.x - COLUMN_GAP / 2} V${edge.to.y} H${edge.to.x}`} />)}</g>
-    {layout.nodes.map(({ task, point }) => { const shown = taskShownState(task); return <foreignObject key={task.task_id} x={point.x} y={point.y} width={NODE_WIDTH} height={NODE_HEIGHT}><button type="button" className={`dagJobs__node dagJobs__node--${taskVisual(shown)}${task.task_id === selectedTaskId ? ' dagJobs__node--selected' : ''}`} aria-pressed={task.task_id === selectedTaskId} onClick={() => onSelectTask(task.task_id)}><span className="dagJobs__nodeGlyph"><StatusIndicator state={indicator(shown)} showWord={false} /></span><span className="dagJobs__nodeText"><span className="dagJobs__nodeLabel">{task.spec.title || task.spec.key}</span><span className="dagJobs__nodeMeta">{task.spec.standing_agent_id ? agentName(agents, task.spec.standing_agent_id) : 'agent not observed'} · {taskStateLabel(shown)}</span></span></button></foreignObject>; })}
+    {layout.nodes.map(({ task, point }) => <foreignObject key={task.task_id} x={point.x} y={point.y} width={NODE_WIDTH} height={NODE_HEIGHT}><GraphNode task={task} agents={agents} selected={task.task_id === selectedTaskId} onSelectTask={onSelectTask} menuFor={menuFor} /></foreignObject>)}
   </svg></div>{live && <span className="dagJobs__live">Live · updates as tasks change</span>}</div>;
 }

@@ -1,0 +1,109 @@
+/* A row's action menu: the chat tab menu's look, placed at the pointer above the page. */
+.rowMenu {
+  position: fixed;
+  z-index: 80;
+  display: flex;
+  min-width: 234px;
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  flex-direction: column;
+  gap: 1px;
+  overflow-y: auto;
+  padding: 5px;
+  border: 1px solid var(--color-shell-menu-border);
+  border-radius: var(--radius-control);
+  background: var(--color-shell-menu);
+  box-shadow: 0 18px 40px var(--color-shadow-menu);
+}
+
+.rowMenu button {
+  display: flex;
+  height: 44px;
+  min-height: 44px;
+  flex: none;
+  align-items: center;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--color-text-emphasis);
+  font: inherit;
+  font-size: var(--font-size-13);
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rowMenu button:hover,
+.rowMenu button:focus-visible,
+.rowMenu button:focus {
+  background: var(--color-shell-menu-selected);
+  color: var(--color-text-primary);
+  outline: none;
+}
+
+.rowMenu .rowMenu__danger {
+  color: var(--color-error-text);
+}
+
+.rowMenu__separator {
+  height: 1px;
+  flex: none;
+  margin: 4px 6px;
+  background: var(--color-shell-menu-border);
+}
+
+/* A row name that opens the row's menu reads as the name it replaced. The repeated class outranks a surface's
+ * own button rules (.boardSurface button:not(:disabled):hover is three classes and an element). */
+button.rowMenu__name.rowMenu__name.rowMenu__name.rowMenu__name {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 24px;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.rowMenu__name:hover > * {
+  text-decoration: underline;
+}
+
+.rowMenu__name > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A long name (a worker's question) wraps as it did before it became the menu button. */
+.rowMenu__name--wrap > * {
+  overflow: visible;
+  white-space: normal;
+}
+
+@media (forced-colors: active) {
+  .rowMenu,
+  .rowMenu button {
+    forced-color-adjust: auto;
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .rowMenu__separator {
+    background: CanvasText;
+  }
+
+  .rowMenu button:hover,
+  .rowMenu button:focus-visible,
+  .rowMenu button:focus {
+    background: Highlight;
+    color: HighlightText;
+  }
+}

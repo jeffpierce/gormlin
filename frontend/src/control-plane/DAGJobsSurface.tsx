@@ -17,6 +17,7 @@ import { ageText, dateText, indicator, isActiveHold, runStateLabel, shortId, sta
 import type { DAGTaskActions } from './useDAGTaskActions';
 import { useNow } from './useNow';
 import { Modal } from '../primitives/modal';
+import { taskMenuItems, type TaskMenuContext, type TaskRowOpen } from './taskMenuItems';
 import './DAGJobs.css';
 
 const terminal = new Set(['completed', 'failed', 'cancelled']);
@@ -41,7 +42,7 @@ export function DAGJobsSurface({ plane, client, taskActions, artifacts, onOpenCo
   const stopDisabled = plane.stopPending || plane.unansweredStop !== null || plane.error !== null || !run || run.stop_requested !== false || terminal.has(run?.state ?? '');
   return <section className="dagJobs" aria-label="Jobs" ref={root}>
     <div className="dagJobs__body">
-      <DAGJobsRunList plane={plane} filter={filter} onFilter={setFilter} />
+      <DAGJobsRunList plane={plane} filter={filter} onFilter={setFilter} canStopSelected={!stopDisabled} onOpenConversation={onOpenConversation} />
       <main className="dagJobs__main">{!run ? <EmptyPane snapshot={snapshot} onAskPrime={onAskPrime} /> : <RunView active={active} artifacts={artifacts} client={client} plane={plane} taskActions={taskActions} run={run} task={task} stopDisabled={stopDisabled} stale={plane.error !== null} view={view} onView={setView} compact={compact} onOpenConversation={onOpenConversation} onOpenBoard={onOpenBoard} />}</main></div>
   </section>;
 }
@@ -83,11 +84,16 @@ function RunView({ active, artifacts, client, plane, taskActions, run, task, sto
   const [graphOpen, setGraphOpen] = useState(false);
   const graphTrigger = useRef<HTMLButtonElement>(null);
   const agents = plane.snapshot?.agents ?? [];
+  // A task's menu reveals the task before an action whose outcome shows in its details: the table holds them.
+  const revealTask = (taskId: string) => { plane.selectTask(taskId); if (compact && view === 'graph') onView('table'); if (graphOpen) setGraphOpen(false); };
+  const menuContext: TaskMenuContext = { run, holds: plane.snapshot?.holds ?? [], selectedTaskId: plane.selectedTaskId, taskActions, stale, onSelectTask: plane.selectTask,
+    onOpenBoard, onOpenConversation, reviewProposal: artifacts.reviewProposal, revealTask };
+  const menuFor = (item: DAGTaskSnapshot, row?: TaskRowOpen) => taskMenuItems(menuContext, item, row);
   const details = task && <DAGJobsTaskDetails client={client} run={run} task={task} agents={agents} taskActions={taskActions} stale={stale} stopRequested={run.stop_requested === true} hasHold={task.current_attempt_id !== undefined && plane.snapshot?.holds.some((hold) => hold.run_id === run.run_id && hold.task_id === task.task_id && hold.attempt_id === task.current_attempt_id && isActiveHold(hold.state)) === true} onOpenConversation={onOpenConversation} onOpenBoard={onOpenBoard} onSelectTask={plane.selectTask} />;
   return <div className="dagJobs__run"><header className="dagJobs__runHeader"><div className="dagJobs__runTitle" data-tone={stateTone(run.state)}><StatusIndicator state={indicator(run.state)} showWord={false} /><h3>{run.title || 'Untitled run'}</h3><b>{runStateLabel(run.state)}</b><span className="dagJobs__runId">{shortId(run.run_id)}</span></div><div className="dagJobs__actions"><RunStarted createdAt={run.created_at} live={!terminal.has(run.state)} />{/* A finished run has nothing to stop; its state label says why there is no Stop. */}{!terminal.has(run.state) && <button type="button" className="target-size dagJobs__stop" disabled={stopDisabled} onClick={plane.stopRun}>{plane.stopPending ? 'Stopping…' : run.stop_requested ? 'Stop requested' : 'Stop DAG'}</button>}</div><div className="dagJobs__progress">{progress && progress.total > 0 ? <span className="dagJobs__progressBar"><i style={{ width: `${completion}%` }} /></span> : <span className="dagJobs__progressBar" aria-hidden="true" />}<strong>{progress ? `${progress.completed}/${progress.total}` : 'no task counts'}</strong><DAGJobsTally progress={progress} /><div className="dagJobs__viewToggle" aria-label="Jobs presentation"><button type="button" className="target-size" aria-pressed={view === 'graph'} disabled={!run} onClick={() => onView('graph')}>Graph</button><button type="button" className="target-size" aria-pressed={view === 'table'} disabled={!run} onClick={() => onView('table')}>Table</button></div></div></header>
-    <div className="dagJobs__graphTable"><div className={view === 'graph' ? '' : 'dagJobs__viewHidden'}><DAGJobsGraph run={run} agents={agents} selectedTaskId={plane.selectedTaskId} onSelectTask={plane.selectTask} live={!stale && !terminal.has(run.state)} /></div><div className={view === 'table' || !compact ? '' : 'dagJobs__viewHidden'}><DAGJobsTaskTable client={client} active={active && (view === 'table' || !compact)} run={run} agents={agents} holds={plane.snapshot?.holds ?? []} selectedTaskId={plane.selectedTaskId} onSelectTask={plane.selectTask} onOpenBoard={onOpenBoard} onOpenConversation={onOpenConversation} search="" details={details} /></div></div>
+    <div className="dagJobs__graphTable"><div className={view === 'graph' ? '' : 'dagJobs__viewHidden'}><DAGJobsGraph run={run} agents={agents} selectedTaskId={plane.selectedTaskId} onSelectTask={plane.selectTask} live={!stale && !terminal.has(run.state)} menuFor={menuFor} /></div><div className={view === 'table' || !compact ? '' : 'dagJobs__viewHidden'}><DAGJobsTaskTable client={client} active={active && (view === 'table' || !compact)} run={run} agents={agents} holds={plane.snapshot?.holds ?? []} selectedTaskId={plane.selectedTaskId} onSelectTask={plane.selectTask} onOpenBoard={onOpenBoard} onOpenConversation={onOpenConversation} search="" details={details} menuFor={menuFor} /></div></div>
     {compact && <button ref={graphTrigger} type="button" className="dagJobs__openGraph" onClick={() => setGraphOpen(true)}>Open graph full screen</button>}
-    {compact && <Modal className="dagJobs__graphModal" open={graphOpen} onClose={() => setGraphOpen(false)} title={`${run.title || 'Untitled run'} · dependency graph`} returnFocusRef={graphTrigger}><DAGJobsGraph run={run} agents={agents} selectedTaskId={plane.selectedTaskId} onSelectTask={plane.selectTask} /></Modal>}
+    {compact && <Modal className="dagJobs__graphModal" open={graphOpen} onClose={() => setGraphOpen(false)} title={`${run.title || 'Untitled run'} · dependency graph`} returnFocusRef={graphTrigger}><DAGJobsGraph run={run} agents={agents} selectedTaskId={plane.selectedTaskId} onSelectTask={plane.selectTask} menuFor={menuFor} /></Modal>}
     <RunArtifacts artifacts={artifacts} />
     <div className="dagJobs__goalTag"><JobGoalTag client={client} jobId={run.run_id} running={!terminal.has(run.state)} /></div>
   </div>;

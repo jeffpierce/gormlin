@@ -12,6 +12,10 @@ import type { DAGTaskActions } from './useDAGTaskActions';
 import { reasonText } from './reasonText';
 import { indicator, taskShownState } from './DAGJobsShared';
 import { useNow } from './useNow';
+import { useRowMenu } from '../primitives/menu';
+import { bindRowMenu } from '../primitives/menu/rowMenuTypes';
+import { laneMenu } from './taskRowMenu';
+import { copyFromRowMenu, revealSteerInput } from './rowMenuActions';
 
 const cancelableAttemptStates = new Set(['pending', 'ready', 'running', 'held']);
 
@@ -127,13 +131,22 @@ export function BoardAgentLane({ agent, tasks, parentConversationId, conversatio
     void taskActions.issue(command);
   };
   const idle = statusWord === 'Idle';
-  return <article className={`boardLane${selected ? ' boardLane--selected' : ''}${idle ? ' boardLane--idle' : ''}`} aria-label={`${agentName}, ${statusWord}`}>
+  const laneRef = useRef<HTMLElement>(null);
+  const steer = () => { setExpanded(true); requestAnimationFrame(() => { revealSteerInput(laneRef.current); }); };
+  const menu = useRowMenu({ surface: 'board', kind: 'agent_lane', state: statusWord.toLowerCase(), id: agent.standing_agent_id, label: `Agent actions for ${agentName}` },
+    bindRowMenu(laneMenu({ agentId: agent.standing_agent_id, childId, parentOnly, parentConversationId, opening: opening !== null, taskId: task?.task_id, attempt,
+      canStop, stopBusy, canDismiss: !dismissal.pending && dismissDisabledReason === undefined }), {
+      open_conversation: () => { void openConversation(childId); }, open_parent: () => { void openConversation(parentConversationId); },
+      show_task: () => { if (task) onInspect(task.task_id); }, steer, dismiss: () => dismissal.dismiss(agent.standing_agent_id), stop: stopTask,
+      copy_task_id: () => copyFromRowMenu(task?.task_id ?? '', 'task ID', 'board'), copy_attempt_id: () => copyFromRowMenu(attempt?.attempt_id ?? '', 'attempt ID', 'board'),
+      copy_operation_id: () => copyFromRowMenu(attempt?.operation_id ?? '', 'operation ID', 'board') }));
+  return <article ref={laneRef} className={`boardLane${selected ? ' boardLane--selected' : ''}${idle ? ' boardLane--idle' : ''}`} aria-label={`${agentName}, ${statusWord}`} {...menu.rowProps}>
     <div className="boardLane__row">
       <StatusIndicator state={status} showWord={false} className="boardLane__glyph" />
       <div className="boardLane__agent"><button type="button" className="boardLane__agentToggle" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}><strong>{agentName}</strong></button>{agent.definition_refusal &&
         <small className="boardLane__definitionRefusal" title={`${agent.definition_refusal.code}: ${agent.definition_refusal.cause}`}>Definition unavailable</small>}</div>
       <div className="boardLane__state"><span style={{ color: status.textColorToken }}>{statusWord}</span></div>
-      <div className="boardLane__task"><button type="button" className="boardLane__taskLink" onClick={() => task && onInspect(task.task_id)} disabled={!task}>{title}</button></div>
+      <div className="boardLane__task"><button type="button" className="boardLane__taskLink" onClick={() => task && onInspect(task.task_id)} aria-disabled={!task} {...menu.triggerProps}>{title}</button></div>
       <div className="boardLane__progress" aria-label={progress.known ? `Progress ${progress.text} tasks completed` : 'Task progress not reported'}>
         <span className="boardLane__progressTrack" role="progressbar" aria-hidden="true" aria-valuemin={0} aria-valuemax={tasks.length || undefined} aria-valuenow={progress.known ? tasks.filter((item) => item.state === 'completed').length : undefined}>
           <span style={{ width: `${progress.pct}%`, background: status.colorToken }} />
@@ -156,8 +169,8 @@ export function BoardAgentLane({ agent, tasks, parentConversationId, conversatio
         <StatusIndicator state={indicator(taskShownState(item))} />
         <span className="boardSurface__muted" title={item.reason || undefined}>{item.reason ? reasonText(item.reason) : item.state}</span>
       </li>)}</ul> : <p className="boardSurface__muted">No task assigned in this run.</p>}
-      {controlsAttempt?.operation_id && <WorkerControlsDisclosure key={controlsAttempt.operation_id} client={client} operationId={controlsAttempt.operation_id}
-        terminal={controlsAttempt.state === 'completed' || controlsAttempt.state === 'failed' || controlsAttempt.state === 'cancelled'} />}
+      {controlsAttempt?.operation_id && <div data-worker-controls=""><WorkerControlsDisclosure key={controlsAttempt.operation_id} client={client} operationId={controlsAttempt.operation_id}
+        terminal={controlsAttempt.state === 'completed' || controlsAttempt.state === 'failed' || controlsAttempt.state === 'cancelled'} /></div>}
       <div className="boardLane__more">
         {parentConversationId && <button type="button" onClick={() => { void openConversation(parentConversationId); }} disabled={opening !== null}
           aria-label={`Open parent conversation for ${agentName}`}>{opening === parentConversationId ? 'Opening…' : 'Open parent'}</button>}
@@ -165,5 +178,6 @@ export function BoardAgentLane({ agent, tasks, parentConversationId, conversatio
           title={dismissDisabledReason} aria-label={dismissDisabledReason ?? `Dismiss ${agentName} from this Board view`}>{dismissBusy ? 'Checking…' : 'Dismiss'}</button>
       </div>
     </div>}
+    {menu.element}
   </article>;
 }

@@ -6,6 +6,10 @@ import { BoardSetupReview } from './BoardSetupReview';
 import type { OllamaSetupJob } from '../bridge/onboardingLocalClient';
 import { elapsedText, KIND_LABEL, type BoardRow } from './boardWork';
 import type { BoardPendingAction } from './useBoardWork';
+import { RowMenuName, useRowMenu } from '../primitives/menu';
+import { bindRowMenu } from '../primitives/menu/rowMenuTypes';
+import { boardRowMenu } from './boardRowMenu';
+import { copyFromRowMenu } from './rowMenuActions';
 
 export interface BoardWorkRowProps {
   readonly row: BoardRow;
@@ -53,13 +57,21 @@ export function BoardWorkRow({ row, now, recent = false, pending, stopError, fil
   const pendingText = pending ? `${pending === 'stop' ? 'Stopping' : pending === 'pause' ? 'Pausing' : 'Resuming'} ${row.name}` : '';
   const pct = row.progress && row.progress.total > 0 ? Math.round((row.progress.done / row.progress.total) * 100) : 0;
   const elapsed = !row.live && !row.endedAt ? 'unknown' : elapsedText(row.startedAt, row.endedAt, now);
-  return <li className={`boardWork__row${recent ? ' boardWork__row--recent' : ''}${selected ? ' boardWork__row--selected' : ''}`} aria-label={label}>
+  // The row's menu offers its buttons' actions under the buttons' own conditions, plus its ids.
+  const menu = useRowMenu({ surface: 'board', kind: row.kind, state: row.state.kind, id: row.runId ?? row.jobId ?? row.key, label: `${KIND_LABEL[row.kind]} actions for ${row.name}` },
+    bindRowMenu(boardRowMenu(row, { recent, pending, fileBusy, setupStale, goalActions: Boolean(onGoalAction), fileActions: Boolean(onArchive && onDelete), confirming, opening }), {
+      show_run: () => { if (row.runId) onSelectRun(row.runId); }, open_conversation: () => { void open(); },
+      pause_goal: () => onGoalAction?.(row, 'pause'), resume_goal: () => onGoalAction?.(row, 'resume'), stop: () => onStop(row),
+      archive: () => onArchive?.(row), delete: () => setConfirming(true),
+      copy_run_id: () => copyFromRowMenu(row.runId ?? '', 'run ID', 'board'), copy_job_id: () => copyFromRowMenu(row.jobId ?? '', 'job ID', 'board'),
+      copy_command: () => copyFromRowMenu(row.task, 'command', 'board') }));
+  return <li className={`boardWork__row${recent ? ' boardWork__row--recent' : ''}${selected ? ' boardWork__row--selected' : ''}`} aria-label={label} {...menu.rowProps}>
     <div className="boardWork__line">
       <StatusIndicator state={row.state} showWord={false} className="boardWork__glyph" />
       <div className="boardWork__name">
         {row.runId && row.kind === 'dag-run'
-          ? <button type="button" className="boardWork__nameLink" onClick={() => onSelectRun(row.runId!)} aria-label={`Show run details for ${row.name}`} aria-pressed={selected} title={KIND_LABEL[row.kind]}>{row.name}</button>
-          : <strong title={KIND_LABEL[row.kind]}>{row.name}</strong>}
+          ? <button type="button" className="boardWork__nameLink" onClick={() => onSelectRun(row.runId!)} aria-label={`Show run details for ${row.name}`} aria-pressed={selected} title={KIND_LABEL[row.kind]} {...menu.triggerProps}>{row.name}</button>
+          : <RowMenuName menu={menu} label={`Actions for ${row.name}`}><strong title={KIND_LABEL[row.kind]}>{row.name}</strong></RowMenuName>}
       </div>
       <span className="boardWork__state" style={{ color: row.state.textColorToken }} title={row.note ? `${row.state.word}: ${row.note}` : undefined}>{row.state.word}{row.note && <small>{row.note}</small>}</span>
       <span className="boardWork__task" title={row.task}>{row.task}</span>
@@ -92,5 +104,6 @@ export function BoardWorkRow({ row, now, recent = false, pending, stopError, fil
     {row.setupJob && onAcknowledgeSetup && <BoardSetupReview job={row.setupJob} busy={fileBusy} stale={setupStale} onAcknowledge={onAcknowledgeSetup} />}
     {[openError, stopError, fileError].filter(Boolean).map((message, index) => <p className="boardSurface__error" role="alert" key={index}>{message}</p>)}
     {!recent && stopReason && <p className="boardWork__reason">Stop unavailable: {stopReason}</p>}
+    {menu.element}
   </li>;
 }

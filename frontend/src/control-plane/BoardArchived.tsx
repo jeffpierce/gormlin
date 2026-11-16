@@ -5,6 +5,10 @@ import type { ArchivedJob } from '../bridge/generated/jobFiles.gen';
 import type { useArchivedJobs } from './useArchivedJobs';
 import type { OllamaSetupJob } from '../bridge/onboardingLocalClient';
 import { BoardSetupReview } from './BoardSetupReview';
+import { RowMenuName, useRowMenu } from '../primitives/menu';
+import { bindRowMenu } from '../primitives/menu/rowMenuTypes';
+import { archivedRowMenu } from './boardRowMenu';
+import { copyFromRowMenu } from './rowMenuActions';
 
 type Archived = ReturnType<typeof useArchivedJobs>;
 const KIND_WORD: Readonly<Record<string, string>> = { command: 'Command job', dag: 'Job run', goal: 'Goal', child: 'Child agent', embedding_setup: 'Ollama setup' };
@@ -31,9 +35,14 @@ function ArchivedRow({ job, archived, onOpenConversation, setupJob, setupIsCurre
     catch (error) { setOpenError(error instanceof Error ? error.message : 'Could not open the parent conversation.'); }
     finally { setOpening(false); }
   };
-  return <li className="boardWork__archivedRow" aria-label={`${name}, ${KIND_WORD[job.kind] ?? job.kind}, ${job.state}`}>
+  const canAct = () => job.kind !== 'embedding_setup' || (setupJob !== undefined && setupIsCurrent(setupJob));
+  const menu = useRowMenu({ surface: 'board', kind: `archived_${job.kind}`, state: job.state, id: job.id, label: `${KIND_WORD[job.kind] ?? 'Job'} actions for ${name}` },
+    bindRowMenu(archivedRowMenu({ kind: job.kind, id: job.id, ownerConversationId: job.owner_conversation_id, busy, setupStale, confirming, opening }), {
+      open_parent: () => { void openParent(); }, unarchive: () => { if (canAct()) void archived.unarchive(job.id); }, delete: () => setConfirming(true),
+      copy_id: () => copyFromRowMenu(job.id, job.kind === 'dag' ? 'run ID' : 'job ID', 'board') }));
+  return <li className="boardWork__archivedRow" aria-label={`${name}, ${KIND_WORD[job.kind] ?? job.kind}, ${job.state}`} {...menu.rowProps}>
     <div className="boardWork__line">
-      <div className="boardWork__name"><strong>{name}</strong><small>{KIND_WORD[job.kind] ?? job.kind}</small></div>
+      <div className="boardWork__name"><RowMenuName menu={menu} label={`Actions for ${name}`}><strong>{name}</strong></RowMenuName><small>{KIND_WORD[job.kind] ?? job.kind}</small></div>
       <span className="boardWork__state">{job.state}{job.cause && <small>{job.cause}</small>}</span>
       <span className="boardWork__task">Last updated <time dateTime={job.updated_at}>{new Date(job.updated_at).toLocaleString()}</time></span>
       <div className="boardWork__actions">
@@ -49,6 +58,7 @@ function ArchivedRow({ job, archived, onOpenConversation, setupJob, setupIsCurre
     {job.kind === 'embedding_setup' && (setupJob && onAcknowledgeSetup ? <BoardSetupReview job={setupJob} busy={setupBusy} stale={setupStale} error={setupError} onAcknowledge={onAcknowledgeSetup} /> : <p role="status">Setup details are unavailable. Refresh the Board or review setup history before deleting.</p>)}
     {openError && <p role="alert"><CodedMessage text={openError} /></p>}
     {archived.rowErrors[job.id] && <p className="boardSurface__error" role="alert">{archived.rowErrors[job.id]}</p>}
+    {menu.element}
   </li>;
 }
 

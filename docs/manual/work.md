@@ -29,6 +29,10 @@ The stage tabs along the top are, in order, **Board**, **Browser**, **Jobs** and
 
 When something needs your answer, an alerts badge on the Board tab shows it even from Chat, and a banner reads "N rulings waiting" with a **Rule on it** button. The button takes you to the first waiting hold.
 
+### Row menus
+
+Right-click a row on the Board or in Jobs (an agent, a run, a task or graph node, a hold or ceiling ruling, a recent or archived job, and a command job in Admin) for a menu of what you can do with that row right now: open it or its conversation, the Stop, Archive, Delete or ruling its own buttons offer, and copy its ID. An action that does not apply in the row's current state is left out rather than greyed, and a destructive one (Stop, Cancel, Delete…) is last and in red; Delete still asks you to confirm. From the keyboard, put focus anywhere in the row and press **Shift+F10** or the context-menu key; the arrow keys move, **Enter** chooses, and **Escape** closes the menu and puts you back where you were. Where a row's name does nothing else, the name itself opens the menu. Right-clicking a link, a saved result, selected text or a text box in a row still opens the usual Copy menu.
+
 ## The Board
 
 The Board reads top to bottom.

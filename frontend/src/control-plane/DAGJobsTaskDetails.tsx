@@ -1,7 +1,7 @@
 import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { DAGAgentSummary, DAGAttemptSnapshot, DAGRunSnapshot, DAGTaskCommand, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
+import type { DAGAgentSummary, DAGAttemptSnapshot, DAGRunSnapshot, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { ReviewEvidence } from '../dag/ReviewEvidence';
 import { ReviewHoldPanel } from '../dag/ReviewHoldPanel';
@@ -12,11 +12,9 @@ import { agentName, dateText, indicator, taskShownState } from './DAGJobsShared'
 import type { DAGTaskActions } from './useDAGTaskActions';
 import { controlPlaneError } from './useControlPlane';
 import { reasonText } from './reasonText';
+import { taskControlCommand, taskControls } from './taskControls';
 
 const terminalStates = new Set(['completed', 'failed', 'cancelled']);
-const isLocalAbandonment = (attempt: DAGAttemptSnapshot | undefined) => attempt?.state === 'interrupted'
-  ? attempt.results.find((result) => (result.source.kind === 'native_local_abandon' || result.source.kind === 'ordinary_local_abandon') && result.outcome === 'interrupted' && result.source.operation_id === attempt.operation_id)
-  : undefined;
 const taskTitle = (task: DAGTaskSnapshot): string => task.spec.title || task.spec.key;
 /** "attempt 2" for an attempt id of the task, or "earlier attempt" when it is no longer listed. */
 const attemptName = (task: DAGTaskSnapshot | undefined, attemptId: string): string => {
@@ -29,8 +27,7 @@ export function DAGJobsTaskDetails({ client, run, task, agents, stopRequested, h
   readonly hasHold: boolean; readonly taskActions: DAGTaskActions; readonly stale: boolean;
   readonly onOpenConversation: (conversationId: string) => Promise<void>; readonly onOpenBoard: () => void; readonly onSelectTask: (taskId: string) => void;
 }) {
-  const current = task.attempts.find((attempt) => attempt.attempt_id === task.current_attempt_id);
-  const abandonment = isLocalAbandonment(current);
+  const { current, abandonment, canCancel, canRetry, localRetry } = taskControls({ task, stale, stopRequested, hasHold });
   const [acknowledged, setAcknowledged] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
   const [openError, setOpenError] = useState<{ readonly conversationId: string; readonly message: string } | null>(null);
@@ -40,17 +37,9 @@ export function DAGJobsTaskDetails({ client, run, task, agents, stopRequested, h
   useEffect(() => { setAcknowledged(false); }, [localSourceAttempt, localSourceOperation, localSourceReceipt]);
   const actionMatches = taskActions.scope === null || (taskActions.scope.run_id === run.run_id && taskActions.scope.task_id === task.task_id);
   const busy = taskActions.pending || taskActions.unanswered;
-  // A held attempt is cancelled through its hold ruling (Rule on it), not this
-  // button too: two affordances for the same cancel_requested effect is
-  // confusing, not extra safety.
-  const canCancel = !stale && current !== undefined && ['pending', 'ready', 'running', 'held'].includes(current.state) && !current.cancel_requested && !stopRequested && !hasHold;
-  const canRetry = !stale && abandonment === undefined && current !== undefined && ['failed', 'cancelled'].includes(current.state) && !stopRequested;
-  const localRetry = current && abandonment ? { source_attempt_id: current.attempt_id, source_operation_id: abandonment.source.operation_id, receipt_id: abandonment.source.receipt_id, native: abandonment.source.kind === 'native_local_abandon' } : undefined;
   const runControl = (action: 'cancel' | 'retry', acknowledged = false) => {
     if (!current) return;
-    const command: DAGTaskCommand = { command_id: crypto.randomUUID(), action, run_id: run.run_id, task_id: task.task_id, expected_attempt_id: current.attempt_id,
-      ...(acknowledged && localRetry ? { acknowledge_unknown_outcome: true, expected_source_operation_id: localRetry.source_operation_id, ...(localRetry.native ? { native_abandon_receipt_id: localRetry.receipt_id } : { orphan_release_receipt_id: localRetry.receipt_id }) } : {}) };
-    void taskActions.issue(command);
+    void taskActions.issue(taskControlCommand(run.run_id, task.task_id, current.attempt_id, action, acknowledged, localRetry));
   };
   const openChild = async (conversationId: string) => {
     setOpening(conversationId); setOpenError(null);
@@ -60,7 +49,7 @@ export function DAGJobsTaskDetails({ client, run, task, agents, stopRequested, h
   };
   const taskById = new Map(run.tasks.map((item) => [item.task_id, item]));
   const taskByKey = new Map(run.tasks.map((item) => [item.spec.key, item]));
-  return <section className="dagJobs__details" aria-label={`Task details for ${taskTitle(task)}`}>
+  return <section className="dagJobs__details" data-task-details={task.task_id} aria-label={`Task details for ${taskTitle(task)}`}>
     <div className="dagJobs__detailsHeader"><div><StatusIndicator state={indicator(taskShownState(task))} /><h3>{taskTitle(task)}</h3></div></div>
     <ReviewHoldPanel client={client} runId={run.run_id} task={task} className="dagJobs__ids" />
     {task.reason && task.reason !== task.state && !task.review_hold && <p title={task.reason}>Reason: {reasonText(task.reason)}</p>}
@@ -79,7 +68,7 @@ export function DAGJobsTaskDetails({ client, run, task, agents, stopRequested, h
     {!actionMatches && busy && <p className="dagJobs__status" role="status">A control request for {taskActions.scope?.run_id === run.run_id && taskActions.scope ? taskById.get(taskActions.scope.task_id)?.spec.title || 'another task' : 'a task in another run'} is still unresolved. Its original command is retained.</p>}
     {!actionMatches && taskActions.unanswered && <button type="button" disabled={stale} onClick={() => { void taskActions.recover(); }}>Check that original task control command</button>}
     {actionMatches && taskActions.unanswered && <button type="button" disabled={stale} onClick={() => { void taskActions.recover(); }}>Check original task control command</button>}
-    {current?.operation_id && <WorkerControlsDisclosure client={client} operationId={current.operation_id} terminal={terminalStates.has(current.state) || abandonment !== undefined} />}
+    {current?.operation_id && <div data-worker-controls=""><WorkerControlsDisclosure client={client} operationId={current.operation_id} terminal={terminalStates.has(current.state) || abandonment !== undefined} /></div>}
     {current?.child.conversation_id && <DAGJobsCostCoverage client={client} attempt={current} />}
     <details open><summary>Attempts and results ({task.attempts.length})</summary>
       {task.attempts.map((attempt) => <Attempt key={attempt.attempt_id} client={client} agentName={agentName(agents, task.spec.standing_agent_id)} task={task} attempt={attempt} current={attempt.attempt_id === current?.attempt_id} taskById={taskById} opening={opening} openError={openError} onOpen={openChild} />)}

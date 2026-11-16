@@ -4,6 +4,10 @@ import type { HostClient } from '../bridge/client';
 import type { DAGRunSummary, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import { stuckRunText } from './stuckRunText';
 import { ReviewHoldPanel } from '../dag/ReviewHoldPanel';
+import { RowMenuName, useRowMenu } from '../primitives/menu';
+import { bindRowMenu } from '../primitives/menu/rowMenuTypes';
+import { runRowMenu } from './runRowMenu';
+import { copyFromRowMenu } from './rowMenuActions';
 import '../dag/dag.css';
 
 export interface StuckRunCardsProps {
@@ -32,15 +36,22 @@ function useRunTasks(client: HostClient, run: DAGRunSummary): { readonly tasks: 
 function StuckRunCard({ client, run, onOpenRun, onStopRun, stopping, error }: { readonly client: HostClient; readonly run: DAGRunSummary; readonly onOpenRun: (runId: string) => void; readonly onStopRun: (run: DAGRunSummary) => void; readonly stopping: boolean; readonly error?: string }): ReactElement {
   const { tasks, failed } = useRunTasks(client, run);
   const why = tasks ? stuckRunText(tasks) : failed ? 'The run\'s tasks could not be read. Open the run to see why it waits.' : 'Reading the run\'s tasks…';
-  return <article className="dagHolds__card" aria-label={`Stuck run: ${run.title || run.run_id}`}>
-    <div className="dagRuns__taskHeading"><strong>{run.title || run.run_id}</strong><span>Waiting on you</span></div>
-    {tasks?.filter((task) => task.review_hold).map((task) => <ReviewHoldPanel key={task.task_id} client={client} runId={run.run_id} task={task} className="dagRuns__ids" />)}
+  const name = run.title || run.run_id;
+  // The card's menu: its Open run and Stop run buttons under their own conditions, and the run's id.
+  const menu = useRowMenu({ surface: 'board', kind: 'stuck_run', state: run.state, id: run.run_id, label: `Run actions for ${name}` },
+    bindRowMenu(runRowMenu({ runId: run.run_id, open: false, canStop: !stopping && !run.stop_requested }), {
+      open_run: () => onOpenRun(run.run_id), open_parent: () => undefined, stop_run: () => onStopRun(run),
+      copy_run_id: () => copyFromRowMenu(run.run_id, 'run ID', 'board') }));
+  return <article className="dagHolds__card" aria-label={`Stuck run: ${name}`} {...menu.rowProps}>
+    <div className="dagRuns__taskHeading"><RowMenuName menu={menu} label={`Actions for ${name}`}><strong>{name}</strong></RowMenuName><span>Waiting on you</span></div>
+    {tasks?.filter((task) => task.review_hold).map((task) => <ReviewHoldPanel key={task.task_id} client={client} runId={run.run_id} task={task} className="dagRuns__ids" surface="board" />)}
     {!tasks?.some((task) => task.review_hold) && <p>{why}</p>}
     {error && <p className="dagRuns__error" role="alert"><CodedMessage text={error} /></p>}
     <div className="dagRuns__actions">
       <button type="button" onClick={() => onOpenRun(run.run_id)}>Open run</button>
       <button type="button" onClick={() => onStopRun(run)} disabled={stopping || run.stop_requested}>{stopping ? 'Requesting Stop…' : run.stop_requested ? 'Stop requested' : 'Stop run'}</button>
     </div>
+    {menu.element}
   </article>;
 }
 
