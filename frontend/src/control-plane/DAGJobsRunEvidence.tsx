@@ -38,6 +38,9 @@ export function DAGJobsRunWork({ client, run, review, onReviewProposal }: { read
   </>;
 }
 
+/** A proposed change the host says does not need the person (its run's owner has Full access) is plainly where it is. */
+const proposalStateText = (proposal: ReviewProposal): string => proposal.state === 'proposed' && !proposal.needs_person ? 'On its branch · not landed' : reasonText(proposal.state);
+
 function ProposalOwner({ proposal }: { readonly proposal: ReviewProposal }) {
   if (isRunSetReview(proposal)) return <>Whole run</>;
   return <>{[proposal.task_title, proposal.agent_display_name].filter(Boolean).join(' · ') || 'Task change'}</>;
@@ -50,7 +53,7 @@ function ReviewProposals({ proposals, loading, error, errorScope, hasMore, older
   return <section className="dagJobs__reviews" aria-label="Review proposals"><span className="gormlin-visually-hidden" role="status" aria-live="polite" aria-atomic="true">{announcement}</span><div className="dagJobs__artifactsHeader"><h3>REVIEW PROPOSALS</h3><span>{loading ? 'reading…' : proposals ? `${proposals.length} shown${hasMore ? ' · more saved' : ''}` : 'not read yet'}</span></div>
     {error && <p className="dagJobs__error" role="alert"><CodedMessage text={error} /></p>}
     {!loading && !error && (!proposals || proposals.length === 0) && <p aria-hidden="true" className="dagJobs__empty">No review proposal is associated with this run.</p>}
-    {proposals?.map((proposal) => <article className="dagJobs__proposal" key={proposal.proposal_id}><header><div><strong>{proposal.intent || 'Proposed change'}</strong><span>{reasonText(proposal.state)} · <ProposalOwner proposal={proposal} /></span></div>{onReviewProposal && <button type="button" onClick={() => onReviewProposal(proposal.proposal_id)}>Review this change</button>}</header>
+    {proposals?.map((proposal) => <article className="dagJobs__proposal" key={proposal.proposal_id}><header><div><strong>{proposal.intent || 'Proposed change'}</strong><span>{proposalStateText(proposal)} · <ProposalOwner proposal={proposal} /></span></div>{onReviewProposal && <button type="button" onClick={() => onReviewProposal(proposal.proposal_id)}>Review this change</button>}</header>
       <p className="dagJobs__ids">{isRunSetReview(proposal) ? proposal.repository_captures.map((capture) => capture.repository).join(' · ') : proposal.repository || 'Repository not reported'}</p>
       <ul>{reviewManifest(proposal).map((file) => <li key={`${proposal.proposal_id}:${reviewFileKey(file)}`}><span className="dagJobs__mono">{file.path}</span><span>{file.disposition}{file.binary ? ' · binary' : ` · +${file.added} / −${file.removed}`}</span></li>)}</ul></article>)}
     {hasMore && errorScope !== 'list' ? <div className="dagJobs__page"><button type="button" disabled={loading || olderLoading} onClick={loadOlder}>{olderLoading ? 'Loading older…' : errorScope === 'older' ? 'Retry older proposals' : 'Load older proposals'}</button></div>

@@ -25,6 +25,8 @@ type Store struct {
 	runCatalog    RunReviewCatalog
 	worktrees     seam.WorktreeResolver
 	rejectedHook  RejectedProposalHook
+	ownerTier     RunOwnerTier
+	approvalNotes approvalNotes
 	log           *slog.Logger
 }
 

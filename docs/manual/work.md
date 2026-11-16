@@ -226,6 +226,8 @@ When a run's agents edit files, the changes come back as a proposal you approve 
 
 The pane shows a change that needs you: one waiting for your decision, or one whose landing or revert needs a recovery. When the Board opens, after a restart, and when you choose another run, it opens the run's newest such change; a change still landing is shown so you see it land. With none, it reads "No change to review."
 
+When the conversation that started the run has **Full access**, a task's change is not offered for your approval: the pane does not open on it, nothing counts or announces it, and it stays on the task's own branch, not landed. Under **REVIEW PROPOSALS** in the run's detail it reads "On its branch · not landed", and **Review this change** opens it with the same buttons if you want to land it yourself. Below Full access, each task's change waits for your decision as described here.
+
 The buttons on a proposal are the ones its state can use:
 
 - **Approve change** lands the change. While landing it shows "Approving…"; if only some repositories landed it becomes **Retry remaining repositories**.

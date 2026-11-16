@@ -116,6 +116,7 @@ export interface ReviewProposal {
   readonly base_commit?: string;
   readonly digest: string;
   readonly files?: readonly ReviewFile[];
+  readonly needs_person: boolean;
 }
 
 export type ReviewProposalState = 'proposed' | 'changes_requested' | 'rejected' | 'approved' | 'landing' | 'landed' | 'partially_landed' | 'failed' | 'interrupted' | 'revert_queued' | 'reverting' | 'reverted' | 'partially_reverted' | 'revert_interrupted';

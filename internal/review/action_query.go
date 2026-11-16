@@ -7,7 +7,17 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// Query answers a review read. Every proposal it returns carries the host's
+// needs_person, decided after the proposal's state is final for this read.
 func (h *Host) Query(ctx context.Context, endpoint seam.SurfaceEndpoint, query seam.ReviewQuery) (seam.ReviewReply, error) {
+	reply, err := h.read(ctx, endpoint, query)
+	if err == nil {
+		h.markReply(ctx, &reply)
+	}
+	return reply, err
+}
+
+func (h *Host) read(ctx context.Context, endpoint seam.SurfaceEndpoint, query seam.ReviewQuery) (seam.ReviewReply, error) {
 	if query.Action == "revert_recovery" {
 		return h.inspectRevert(ctx, endpoint, query)
 	}

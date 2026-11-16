@@ -50,6 +50,7 @@ func (w *windowStartup) composeReview(ctx context.Context, d windowDeps, workers
 			retained.hookInstalled = true
 		}
 		storeAuthority.SetTaskTitleReader(workers)
+		storeAuthority.SetRunOwnerTier(runOwnerTier(workers, d.configAuthority))
 		store := storeAuthority.UseAgentNames(d.configAuthority)
 		retained.artifacts = runartifacts.NewStore(d.homes, *w.objects, workers, func() runartifacts.EditorConfig {
 			snapshot := d.configAuthority.Current()

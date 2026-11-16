@@ -123,7 +123,7 @@ export const changesetFiles = [
 export const changesetProposal: ReviewProposal = {
   proposal_id: 'fixture-proposal', run_id: 'fixture-run', task_id: 'fixture-task', attempt_id: 'fixture-attempt',
   standing_agent_id: 'fixture-agent', agent_display_name: 'go-luna', task_title: 'Keep rotated index generations',
-  intent: 'Preserve the rotated session index', state: 'proposed', revision: 1, created_at: '2026-11-15T14:14:00Z',
+  intent: 'Preserve the rotated session index', state: 'proposed', needs_person: true, revision: 1, created_at: '2026-11-15T14:14:00Z',
   repository: 'gormlin', base_commit: '4f1c2e9a7b3d5f60812c4e6a9b0d1f2e3a4b5c6d', digest: 'fixture-digest',
   files: changesetFiles.map((entry) => entry.file),
 };

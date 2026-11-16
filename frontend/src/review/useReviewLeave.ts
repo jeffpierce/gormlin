@@ -44,17 +44,19 @@ export function useReviewLeave({ client, runId, selected, origin, identity, prop
   const shown = useRef({ identity: '', sawUnfinished: false });
   const latest = useRef({ proposals, moveTo, runId }); latest.current = { proposals, moveTo, runId };
   const state = proposal !== null && proposal.proposal_id === selected ? proposal.state : undefined;
+  const needsPerson = proposal !== null && proposal.proposal_id === selected ? proposal.needs_person : undefined;
   const title = proposal?.intent ?? '';
 
   useEffect(() => {
     if (shown.current.identity !== identity) shown.current = { identity, sawUnfinished: false };
     if (selected === '' || state === undefined) return;
-    const decision = nextReviewSelection({ items: latest.current.proposals, selected, origin, observed: state, sawUnfinished: shown.current.sawUnfinished });
+    const decision = nextReviewSelection({ items: latest.current.proposals, selected, origin, observed: state, observedNeedsPerson: needsPerson, sawUnfinished: shown.current.sawUnfinished });
     if (decision.kind === 'stay') { shown.current.sawUnfinished = decision.sawUnfinished; return; }
     if (decision.kind !== 'leave') return;
     reporter.current?.report({ level: 'info', event: 'review.pane_left_finished', surface: 'board',
       fields: { run_id: latest.current.runId, proposal_id: selected, final_state: state, moved_to: decision.next || 'none', cause: decision.cause } });
-    if (decision.cause !== 'finished_on_load') {
+    // A change already finished when opened, or one that no longer needs the person, leaves without a notice.
+    if (decision.cause !== 'finished_on_load' && decision.cause !== 'not_needed') {
       const text = reviewLeftText(state);
       clearTimeout(timer.current);
       setNotice({ text, title, proposalId: selected });
@@ -62,7 +64,7 @@ export function useReviewLeave({ client, runId, selected, origin, identity, prop
       announce('polite', title ? `${text}: ${title}` : `${text}.`);
     }
     latest.current.moveTo(decision.next);
-  }, [announce, identity, origin, selected, state, title]);
+  }, [announce, identity, needsPerson, origin, selected, state, title]);
 
   return { notice, clearNotice };
 }

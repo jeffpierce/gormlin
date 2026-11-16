@@ -14,6 +14,8 @@ export interface FakeReviewHost {
 }
 
 const hex = (seed: number) => (seed * 2654435761 >>> 0).toString(16).padStart(8, '0');
+/** The host's needs_person for an owner below Full access: a decision or a recovery is the person's. */
+const needsPerson = (state: ReviewProposalState) => ['proposed', 'failed', 'interrupted', 'partially_landed', 'partially_reverted', 'revert_interrupted'].includes(state);
 function fileOf(path: string, lines: readonly string[]): { readonly file: ReviewFile; readonly diff: ReviewFileDiff } {
   const file: ReviewFile = { path, disposition: 'added', before_sha256: '', after_sha256: hex(path.length * 31), before_mode: '', after_mode: '100644', binary: false, added: lines.length, removed: 0 };
   const diff: ReviewFileDiff = { path, binary: false, added: lines.length, removed: 0,
@@ -23,7 +25,7 @@ function fileOf(path: string, lines: readonly string[]): { readonly file: Review
 function rowOf(seed: number, intent: string, task: string, files: readonly (readonly [string, readonly string[]])[]): Row {
   const built = files.map(([path, lines]) => fileOf(path, lines));
   const proposal: ReviewProposal = { proposal_id: `proposal-${hex(seed)}`, run_id: FIXTURE_RUN, task_id: `task-${hex(seed + 1)}`, attempt_id: `attempt-${hex(seed + 2)}`,
-    standing_agent_id: 'agent:worker:fixture', agent_display_name: 'Fixture worker', task_title: task, intent, state: 'proposed', revision: 1,
+    standing_agent_id: 'agent:worker:fixture', agent_display_name: 'Fixture worker', task_title: task, intent, state: 'proposed', needs_person: true, revision: 1,
     created_at: new Date(Date.UTC(2026, 10, 15, 12, seed)).toISOString(), repository: 'C:/work/fixture-repo', base_commit: hex(seed + 3), digest: `digest-${hex(seed + 4)}`,
     files: built.map((item) => item.file) };
   return { proposal, diffs: new Map(built.map((item) => [item.file.path, item.diff])), actions: [] };
@@ -50,7 +52,7 @@ export function createFakeReviewHost(log: (line: string) => void, failNextLandin
   const find = (id: string) => rows.find((row) => row.proposal.proposal_id === id);
   const step = (row: Row, state: ReviewProposalState, gen: number, note = '') => {
     if (gen !== generation) return;
-    row.proposal = { ...row.proposal, state };
+    row.proposal = { ...row.proposal, state, needs_person: needsPerson(state) };
     log(`host  "${row.proposal.intent}" is now ${state}${note}`);
   };
   const receipt = (command: ReviewCommand, row: Row, state: ReviewActionReceipt['state'], extra: Partial<ReviewActionReceipt> = {}): ReviewActionReceipt => {

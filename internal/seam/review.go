@@ -94,6 +94,14 @@ type ReviewProposal struct {
 	BaseCommit       string              `json:"base_commit,omitempty"`
 	Digest           string              `json:"digest"`
 	Files            []ReviewFile        `json:"files,omitempty"`
+
+	// NeedsPerson is the host's one answer to whether this change waits on the
+	// person: his decision on a proposed change, or a recovery of a landing or
+	// revert he started. A task's proposed change whose run owner has Full
+	// access does not wait on him: it stays on the task's branch, listed and
+	// reviewable on purpose, and nothing lands by itself. Every surface that
+	// opens, counts or announces what needs the person reads this field.
+	NeedsPerson bool `json:"needs_person"`
 }
 type ReviewDiffLine struct {
 	Kind    ReviewDiffLineKind `json:"kind"`
