@@ -15,6 +15,9 @@ func (r *Runtime) admitContinuation(ctx context.Context, store terminalStore, pr
 	wake := seam.WakeCreateCommand{InboxOrigin: "goal", InboxSourceRef: string(goalID), CommandID: decision.ContinuationCommand,
 		ProducerRevision: 1, Source: target, Destination: target, Binding: binding, RouteModel: seam.CloneRouteModelCoordinate(route),
 		ExpectedConfigRevision: configRevision, Input: goalContinuationInput()}
+	if decision.Reason == seam.GoalBoundaryReasonCheckIn {
+		wake.Input = goalCheckInInput(len(decision.OutstandingDAGRuns))
+	}
 	if parent != nil {
 		origin := *parent
 		wake.ParentWorkOriginID = &origin

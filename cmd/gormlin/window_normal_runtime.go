@@ -88,6 +88,11 @@ func (c *normalComposition) runtime(ctx context.Context) error {
 	c.normal.billing = newWindowBillingHost(w.ctx, d.homes, d.configAuthority, w.log)
 	selectGoalRoute := goalContinuationSelection(d.configAuthority, goalInventory, w.store, w.surface.Endpoint)
 	c.normal.recoverGoals, c.normal.retryChildWakes, c.normal.childWakeRetry = composeGoalChildJobs(w.ctx, w.jobs, w.store, c.normal.goals, selectGoalRoute, w.surface.Endpoint.PrincipalID, d.standing.StandingAgentID, w.log)
+	goalRuntime, lifetime, conversations := c.normal.goals, w.ctx, w.store
+	c.normal.checkInGoals = func(ctx context.Context) error {
+		_, err := goalRuntime.CheckInOnParkedGoals(ctx, lifetime, conversations, seam.GoalCheckInInterval, selectGoalRoute)
+		return err
+	}
 	if w.jobs != nil {
 		c.normal.goals.SetChildJobCanceller(goalChildJobCanceller(w.jobs, w.surface.Endpoint))
 	}

@@ -14,6 +14,14 @@ import (
 
 func (r *Runtime) ObserveCommandBoundary(ctx, lifetime context.Context, store commandBoundaryStore, receipt seam.GoalReceipt,
 	caller seam.GoalCommandContext, binding seam.WorkBindingIntent, route *seam.RouteModelCoordinate, configRevision uint64) error {
+	return r.observeCommandBoundary(ctx, lifetime, store, receipt, caller, binding, route, configRevision, false)
+}
+
+// observeCommandBoundary decides a boundary that a command, a child's end or
+// the check-in timer opened. A check-in continues the goal although its child
+// work is still outstanding; every other rule is the same.
+func (r *Runtime) observeCommandBoundary(ctx, lifetime context.Context, store commandBoundaryStore, receipt seam.GoalReceipt,
+	caller seam.GoalCommandContext, binding seam.WorkBindingIntent, route *seam.RouteModelCoordinate, configRevision uint64, checkIn bool) error {
 	if r == nil || r.store == nil || store == nil || receipt.GoalID == "" || receipt.CommandID == "" || caller.SourceConversationID == "" {
 		return fmt.Errorf("goal command boundary lacks command and source conversation")
 	}
@@ -31,7 +39,7 @@ func (r *Runtime) ObserveCommandBoundary(ctx, lifetime context.Context, store co
 	}
 	at := time.Now().UTC()
 	observation := seam.GoalContinuationObservation{GoalID: receipt.GoalID, GoalRevision: view.Revision, BoundaryCommandID: receipt.CommandID,
-		ObservedAt: at, OutstandingChildWork: append([]seam.OpaqueID(nil), view.ChildWorkOrigins...),
+		ObservedAt: at, CheckIn: checkIn, OutstandingChildWork: append([]seam.OpaqueID(nil), view.ChildWorkOrigins...),
 		Budgets: r.budgetObservations(ctx, view, at)}
 	observation.OutstandingDAGRuns, err = r.outstandingDAGRuns(ctx, view, caller.PrincipalID)
 	if err != nil {

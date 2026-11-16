@@ -32,6 +32,7 @@ type windowNormal struct {
 	recoverGoals     func(context.Context) error
 	retryChildWakes  func(context.Context) error
 	childWakeRetry   <-chan struct{}
+	checkInGoals     func(context.Context) error
 	authority        *message.Authority
 	policyParks      *policyParkHost
 	teams            *teams.Host

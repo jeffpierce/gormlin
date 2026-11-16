@@ -49,6 +49,13 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 			break
 		}
 	}
+	// A check-in acts only on a goal that is still parked: a turn or a
+	// child's end that got there first has already decided.
+	if obs.CheckIn {
+		if _, parked := parkedSince(g); !parked {
+			return seam.GoalContinuationDecision{}, ErrContinuationInactive
+		}
+	}
 	// Lifecycle and specification come from the latest state. A caller's
 	// revision remains an observation, never a stale-write barrier.
 	rev := g.revision()
@@ -120,13 +127,16 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 			decision.Outcome, decision.Reason = seam.GoalBoundaryCoverageUnavailable, verdict.blocker.Kind
 			blocker = verdict.blocker
 			state = seam.GoalBlocked
-		case len(obs.OutstandingChildWork) > 0 || len(obs.OutstandingDAGRuns) > 0:
+		case !obs.CheckIn && (len(obs.OutstandingChildWork) > 0 || len(obs.OutstandingDAGRuns) > 0):
 			decision.Outcome = seam.GoalBoundaryAwaitChildren
 		case len(obs.PendingInboxItemIDs) > 0:
 			decision.Outcome = seam.GoalBoundaryJoinInbox
 			decision.ExistingInboxItems = append([]seam.OpaqueID(nil), obs.PendingInboxItemIDs...)
 		default:
 			decision.ContinuationCommand = seam.NewOpaqueID()
+			if obs.CheckIn {
+				decision.Reason = seam.GoalBoundaryReasonCheckIn
+			}
 		}
 	}
 	for _, b := range obs.Budgets {
@@ -144,7 +154,7 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 		"boundary_command_id", obs.BoundaryCommandID, "outcome", decision.Outcome, "reason", decision.Reason,
 		"from_state", before, "state", state, "pending_inbox_count", len(obs.PendingInboxItemIDs),
 		"outstanding_child_count", len(obs.OutstandingChildWork), "ended_child_dropped_count", endedChildren,
-		"outstanding_dag_run_count", len(obs.OutstandingDAGRuns)}
+		"outstanding_dag_run_count", len(obs.OutstandingDAGRuns), "check_in", obs.CheckIn}
 	if state == seam.GoalBlocked && blocker != nil {
 		attrs = append(attrs, "blocker_kind", blocker.Kind, "blocker_cause", blocker.Cause)
 	}

@@ -1,0 +1,89 @@
+package goalruntime
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/goals"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// CheckInOnParkedGoals starts a check-in turn for every active goal whose
+// agent has been idle for the interval on work that has not reported. A goal
+// that waits on its jobs, runs or helper agents continues when one of them
+// ends; this is what continues it when none of them does, so an active goal
+// is worked on until it is complete, paused, stopped, blocked or out of budget.
+// It returns how many check-ins it started.
+func (r *Runtime) CheckInOnParkedGoals(ctx, lifetime context.Context, store commandBoundaryStore, interval time.Duration, selectCurrent GoalContinuationSelection) (int, error) {
+	if r == nil || r.store == nil || store == nil || selectCurrent == nil || interval <= 0 {
+		return 0, fmt.Errorf("goal check-in lacks the goal store, the conversation store, the current selection or an interval")
+	}
+	now := time.Now().UTC()
+	due, err := r.store.DueCheckIns(ctx, now, interval)
+	if err != nil {
+		return 0, err
+	}
+	started := 0
+	var failures error
+	for _, candidate := range due {
+		idle := now.Sub(candidate.IdleSince).Round(time.Second)
+		if err := r.checkIn(ctx, lifetime, store, candidate, selectCurrent); err != nil {
+			failures = errors.Join(failures, fmt.Errorf("goal %s check-in: %w", candidate.GoalID, err))
+			continue
+		}
+		started++
+		slog.Default().Info("goal check-in started", "module", "goals", "receipt", true, "goal_id", candidate.GoalID,
+			"idle_since", candidate.IdleSince, "idle_seconds", int64(idle.Seconds()), "interval_seconds", int64(interval.Seconds()),
+			"outstanding_work_count", candidate.Outstanding, "effect", "the goal's agent takes a turn to check the work it is waiting on")
+	}
+	return started, failures
+}
+
+// checkIn reads the current selection first: a goal whose route cannot be
+// selected right now stays parked and is tried again at the next tick. Once the
+// boundary has decided to continue, a failed admission blocks the goal with
+// the cause, as a child's end does, so it never reads as active with nothing
+// coming.
+func (r *Runtime) checkIn(ctx, lifetime context.Context, store commandBoundaryStore, candidate goals.CheckInCandidate, selectCurrent GoalContinuationSelection) error {
+	page, err := r.ReadGoal(ctx, seam.GoalReadQuery{GoalID: candidate.GoalID, PrincipalID: candidate.PrincipalID, Limit: 1})
+	if err != nil {
+		return err
+	}
+	if len(page.Goals) != 1 {
+		return fmt.Errorf("goal check-in target is unavailable")
+	}
+	target := page.Goals[0].Target
+	route, revision, err := selectCurrent(ctx, target)
+	if err != nil {
+		return fmt.Errorf("current model selection: %w", err)
+	}
+	command := seam.NewOpaqueID()
+	receipt := seam.GoalReceipt{GoalID: candidate.GoalID, CommandID: command}
+	caller := seam.GoalCommandContext{PrincipalID: candidate.PrincipalID, SourceConversationID: target.Current.ConversationID}
+	err = r.observeCommandBoundary(ctx, lifetime, store, receipt, caller, seam.WorkBindingIntent{}, &route, revision, true)
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	return errors.Join(err, r.store.RecordChildJobContinuationFailure(recordCtx, candidate.GoalID, command, err.Error()))
+}
+
+// goalCheckInInput is what the agent is told at a check-in. The goal context
+// of the operation carries the goal itself; this says why the turn started and
+// what it is for.
+func goalCheckInInput(outstandingRuns int) seam.Content {
+	waiting := "work you started for it"
+	if outstandingRuns == 1 {
+		waiting = "work you started for it, including 1 Jobs run"
+	} else if outstandingRuns > 1 {
+		waiting = fmt.Sprintf("work you started for it, including %d Jobs runs", outstandingRuns)
+	}
+	return seam.TextContent(fmt.Sprintf("Goal check-in. The active goal has been waiting on %s for at least %d minutes, and none of it has reported in that time. "+
+		"Check the actual state of each piece now: running, finished, failed, held, or never started. Act on what you find (restart or replace what is stuck, use what has finished) and continue the goal. "+
+		"If everything is running as it should, say so in one line and end the turn; the host checks in again while the goal stays active.",
+		waiting, int(seam.GoalCheckInInterval/time.Minute)))
+}

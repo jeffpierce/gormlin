@@ -63,11 +63,11 @@ A conversation turn is one provider request and whatever tools it runs. When a t
 2. If a blocker was reported, or the conversation's follow-up chain cannot be observed, the goal becomes **blocked**.
 3. If a budget you set can never be measured (a spend budget on actual billed cost, or in a currency prices are not in), or the goal's usage records could not be read at two boundaries in a row, the goal becomes **blocked** (`budget_not_measurable` or `budget_usage_unreadable`). A count that is only partial never blocks: requests still running are counted at a later boundary.
 4. If a budget is used up, the goal becomes **out of budget**. This is judged on what has been measured so far, so a partial count that already reaches the limit is used up.
-5. If the goal has running jobs, runs or helper agents, the host **waits for them**. When they end, the goal continues.
+5. If the goal has running jobs, runs or helper agents, the host **waits for them**. When one ends, the goal continues. While it waits, the host **checks in**: if the agent has been idle for 10 minutes and none of that work has reported, the host starts a turn that tells the agent to look at the actual state of each piece (running, finished, failed, held, never started) and act on it. This repeats every 10 minutes for as long as the goal is active, so a task that never starts or a worker that hangs cannot leave the goal sitting.
 6. If you have sent new messages waiting, the next turn **takes them in** instead.
 7. Otherwise the host automatically starts the next turn (a continuation) and tells the agent where the goal stands.
 
-Every decision is saved with the goal and appears under **Receipts and cancellation observations** as "Continuation <outcome>".
+Every decision is saved with the goal and appears under **Receipts and cancellation observations** as "Continuation <outcome>". Each check-in also writes a "goal check-in started" line to the log, with how long the agent had been idle.
 
 When you create, resume or revise a goal, the agent is told you did it, so its next turn starts from your change.
 
@@ -129,7 +129,7 @@ Usage that cannot be attributed to the goal is listed as "Unallocated usage is o
 
 The card, and the Board row's "Steps and Jobs" section, lists the goal's **Jobs**, newest first: its Jobs runs (click to open one in the Board) and its command jobs ("Command: ..."), each with its state. The host lists at most 20; if there are more it says "Showing the newest 20 jobs; older ones are in Jobs."
 
-A goal waits for these jobs at the end of a turn and continues when they finish.
+A goal waits for these jobs at the end of a turn, continues when one finishes, and checks in on them every 10 minutes until then (see [The goal loop](#the-goal-loop)).
 
 ### Add to goal
 

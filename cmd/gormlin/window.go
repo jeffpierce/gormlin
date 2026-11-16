@@ -218,6 +218,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	}
 	w.startAutomaticStartup()
 	w.startRecoveryObservers()
+	w.startGoalCheckIns()
 	w.repost()
 	return w.runWindowLifetime(quitContext, host, exitAfterSeconds, recovery.Lost())
 }

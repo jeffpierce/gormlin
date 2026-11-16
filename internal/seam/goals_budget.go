@@ -119,6 +119,9 @@ type GoalContinuationObservation struct {
 	TurnFailure          *GoalTurnFailure        `json:"turn_failure,omitempty"`
 	Budgets              []GoalBudgetObservation `json:"budget_observations"`
 	ObservedAt           time.Time               `json:"observed_at"`
+	// CheckIn marks the timer boundary of a goal parked on child work: it
+	// continues the goal although that work is still outstanding.
+	CheckIn bool `json:"check_in,omitempty"`
 }
 
 // GoalTurnFailure is the redacted terminal cause of a primary goal turn.
