@@ -32,9 +32,10 @@ func WithModelRates(quoter ModelRateQuoter) SourceModelsOption {
 const catalogRateSample = int64(1000)
 
 // withCatalogRates returns models with ListedPrice filled from the published
-// rates where the listing stated none. A route whose type declares the local
-// billing class runs on the operator's own computer and charges nothing, so
-// its models are priced at zero. A model with no published rate is left
+// rates where the listing stated none. A route whose requests are local runs
+// on the operator's own computer and charges nothing, so its models are priced
+// at zero: a route type that declares the local billing class, or an
+// OpenAI-compatible host on this computer that states no price. A model with no published rate is left
 // without a price and the cause is logged; the picker then says unpriced.
 func (c *SourceModelsCommand) withCatalogRates(ctx context.Context, route SourceModelsAccountRoute, models []seam.ProviderModel) []seam.ProviderModel {
 	out := make([]seam.ProviderModel, len(models))
@@ -44,6 +45,19 @@ func (c *SourceModelsCommand) withCatalogRates(ctx context.Context, route Source
 			out[i].ListedPrice = &seam.ModelListedPrice{InputPerMillion: "0", OutputPerMillion: "0"}
 		}
 		return out
+	}
+	// An OpenAI-compatible host on this computer that states no price runs
+	// its models here too (providerconfig.CompatRequestClass): zero, as above.
+	if route.Compat != nil {
+		decision := providerconfig.CompatRequestClass(route.LaneClass, *route.Compat, providerconfig.CompatAccountListing(*route.Compat, models, true))
+		c.log.Debug("source models openai-compatible request class", append([]any{"module", "providerhost", "account_id", route.AccountID,
+			"route_instance_id", route.RouteInstanceID}, decision.LogAttrs()...)...)
+		if decision.Class == providerconfig.BillingLocal {
+			for i := range out {
+				out[i].ListedPrice = &seam.ModelListedPrice{InputPerMillion: "0", OutputPerMillion: "0"}
+			}
+			return out
+		}
 	}
 	vendor, ok := seam.PricingSourceVendorID(route.VendorID)
 	if c.rates == nil || !ok || vendor == seam.PricingSourceOpenAICompat {

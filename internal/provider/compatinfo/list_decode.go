@@ -99,7 +99,7 @@ func buildModel(row listedModel, settings providerconfig.CompatSettings, host st
 	if caps.ToolCalling != nil || caps.Reasoning != nil || caps.OutputTokenLimit != nil || len(caps.InputModalities) > 0 {
 		m.Capabilities = caps
 	}
-	if settings.PriceSource == compatdialect.PriceListing && row.Pricing != nil {
+	if providerconfig.CompatListingStatesPrices(settings) && row.Pricing != nil {
 		m.ListedPrice = listedPrice(row.Pricing.Prompt, row.Pricing.Completion)
 	}
 	return m

@@ -63,6 +63,7 @@ func (s *Store) captureMoneyPolicy(ctx context.Context, q seam.MoneyPolicyQuery,
 		return out, nil
 	}
 	effectiveEnd := moneyEffectiveEnd(q, asOf)
+	local := 0
 	out.candidates = views(s.attempts.matching(func(st *attemptState) bool {
 		return moneyCandidate(st.view.Attribution, q, effectiveEnd)
 	}))
@@ -91,6 +92,12 @@ func (s *Store) captureMoneyPolicy(ctx context.Context, q seam.MoneyPolicyQuery,
 			continue
 		}
 		if !seam.PricedPerToken(view.Attribution.Metadata.VendorID, view.Attribution.Metadata.IntendedClass) {
+			// A request run on this computer costs nothing: a known zero on its
+			// lane (seam.SameLaneClass), not a gap in the measure.
+			if view.Attribution.Metadata.IntendedClass == seam.BillingClassLocal {
+				local++
+				continue
+			}
 			addMoneyPolicyGap(gaps, "attempt_not_metered_api", seam.OpaqueID(id))
 			continue
 		}
@@ -117,7 +124,7 @@ func (s *Store) captureMoneyPolicy(ctx context.Context, q seam.MoneyPolicyQuery,
 		"billing_lane_id", q.Scope.BillingLaneID, "intended_class", q.Scope.IntendedClass,
 		"currency", q.Currency, "window_start", q.WindowStart, "window_end", q.WindowEnd, "period", q.Period,
 		"as_of", out.summary.AsOf, "scanned_attempts", out.summary.ScannedAttempts, "candidate_views", len(out.views),
-		"no_effect_attempts", out.summary.NoEffectAttempts, "has_more", out.summary.HasMore,
+		"no_effect_attempts", out.summary.NoEffectAttempts, "local_attempts", local, "has_more", out.summary.HasMore,
 		"gap_reasons", moneyPolicyGapReasons(out.summary.Gaps), "capture_duration_ms", time.Since(started).Milliseconds())
 	return out, nil
 }

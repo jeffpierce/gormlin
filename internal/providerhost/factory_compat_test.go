@@ -94,6 +94,59 @@ func TestCompatRouteFactoryListsPricesAndServesBindings(t *testing.T) {
 	}
 }
 
+// The class requests to a localhost host carry is logged at INFO when the
+// route is prepared, when its listing settles it and when the listing changes
+// it, naming where the host is but never its URL.
+func TestCompatRouteRequestClassIsLoggedAsTheListingChanges(t *testing.T) {
+	var logs bytes.Buffer
+	priced := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		price := ""
+		if priced {
+			price = `,"pricing":{"prompt":"0.000001","completion":"0.000002"}`
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"qwen3-8b","name":"Qwen"` + price + `}]}`))
+	}))
+	defer srv.Close()
+	settings := providerconfig.CompatSettings{SchemaVersion: providerconfig.SchemaVersion, BaseURL: srv.URL + "/v1", DisplayName: "Local proxy",
+		HostKind: compatdialect.KindOpenRouter, PriceSource: compatdialect.PriceListing, Dialect: compatdialect.Dialect{}.Normalize()}
+	raw, _ := json.Marshal(settings)
+	f := &routeFactory{log: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})), compatRates: &CompatRateHub{},
+		definitions: func() []seam.ToolDefinition { return nil }}
+	prepared, err := f.buildCompatHTTP(context.Background(), provideractivation.RoutePreparation{
+		Route:      providerconfig.Route{ID: "route-1", AccountID: "acct-1", TypeID: providerconfig.RouteTypeOpenAICompatHTTP, Settings: raw},
+		Generation: 1})
+	if err != nil {
+		t.Fatalf("buildCompatHTTP: %v", err)
+	}
+	defer prepared.Close(context.Background())
+	for _, p := range []bool{false, true, false} {
+		priced = p
+		if _, err := prepared.DiscoverModels(context.Background(), bearerForTest{}); err != nil {
+			t.Fatalf("DiscoverModels: %v", err)
+		}
+	}
+	var lines []string
+	for _, line := range strings.Split(logs.String(), "\n") {
+		if strings.Contains(line, "request class") && strings.Contains(line, "level=INFO") {
+			lines = append(lines, line)
+		}
+	}
+	t.Log(strings.Join(lines, "\n"))
+	want := []string{"listing=not_read intended_class=metered-api", "listing=no_prices intended_class=local", "listing=prices intended_class=metered-api", "listing=no_prices intended_class=local"}
+	if len(lines) != len(want) {
+		t.Fatalf("want %d INFO class lines, got %d:\n%s", len(want), len(lines), strings.Join(lines, "\n"))
+	}
+	for i, line := range lines {
+		if !strings.Contains(line, want[i]) || !strings.Contains(line, "host_class=loopback") || !strings.Contains(line, "route_instance_id=route-1") {
+			t.Fatalf("line %d: want %q on a loopback route: %s", i, want[i], line)
+		}
+	}
+	if strings.Contains(strings.Join(lines, "\n"), strings.TrimPrefix(srv.URL, "http://")) {
+		t.Fatal("a class line carries the base URL's host")
+	}
+}
+
 func TestCompatRouteFactoryRefusesBadSettings(t *testing.T) {
 	f := &routeFactory{log: slog.Default()}
 	_, err := f.buildCompatHTTP(context.Background(), provideractivation.RoutePreparation{

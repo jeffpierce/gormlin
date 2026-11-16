@@ -59,7 +59,7 @@ func (a *Authority) ValidateWorkRouteModelDispatch(ctx context.Context, revision
 		selected.ConfigurationRevision != snapshot.Revision || selected.RouteGeneration != current.RouteGeneration ||
 		selected.CredentialReference != current.CredentialReference ||
 		accepted.SelectedBinding != selected.BindingProjection() || accepted.ProviderSnapshot == nil ||
-		accepted.ProviderSnapshot.Metadata != metadata ||
+		!sameRequestMetadata(snapshot.Config, string(current.RouteInstanceID), metadata, accepted.ProviderSnapshot.Metadata) ||
 		accepted.ProviderSnapshot.CredentialReferenceID != selected.CredentialReference ||
 		accepted.ProviderSnapshot.CredentialGeneration != selected.CredentialGeneration {
 		return workRouteModelMismatch("work_route_model_dispatch")

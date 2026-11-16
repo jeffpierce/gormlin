@@ -42,6 +42,11 @@ type SourceModelsAccountRoute struct {
 	// Executable is the route's own configured program for a process route,
 	// empty otherwise. It is never taken from the request.
 	Executable string
+	// Compat is the route's saved settings and LaneClass its billing lane's
+	// class, for an OpenAI-compatible route only: what the request-class rule
+	// (providerconfig.CompatRequestClass) decides from.
+	Compat    *providerconfig.CompatSettings
+	LaneClass string
 	// CauseDetail is the listing's fixed host cause token when it failed
 	// (for example provider_http_429 or refresh_timeout); never provider text.
 	CauseDetail string
@@ -155,9 +160,19 @@ func accountRouteFrom(desired providerconfig.Desired, account providerconfig.Acc
 	if resolved.RouteGeneration < 1 {
 		return resolved, accountRouteFailure(seam.SourceModelsCauseUnsupported, "account_route_generation_absent")
 	}
-	_, _, policyErr := providerconfig.EffectiveRoutePolicy(route, desired.Bindings)
+	laneID, _, policyErr := providerconfig.EffectiveRoutePolicy(route, desired.Bindings)
 	if policyErr != nil {
 		return resolved, accountRouteFailure(seam.SourceModelsCauseUnsupported, "account_route_policy_unresolved")
+	}
+	if route.TypeID == providerconfig.RouteTypeOpenAICompatHTTP {
+		if compat, err := providerconfig.DecodeCompatSettings(route.Settings); err == nil {
+			resolved.Compat = &compat
+		}
+		for _, lane := range desired.BillingLanes {
+			if lane.ID == laneID {
+				resolved.LaneClass = lane.IntendedClass
+			}
+		}
 	}
 	for _, reference := range desired.Credentials {
 		if reference.ID == route.CredentialID && reference.AccountID == account.ID && reference.Enabled {

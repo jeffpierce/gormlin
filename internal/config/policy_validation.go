@@ -188,7 +188,8 @@ func routePolicyMetadata(c Config, scope seam.RequestLimitScope) (seam.UsageBind
 		if err != nil {
 			return seam.UsageBindingMetadata{}, err
 		}
-		if metadata.BillingLaneID != scope.BillingLaneID || metadata.IntendedClass != scope.IntendedClass {
+		// A scope saved from the route's request class keeps naming its lane.
+		if metadata.BillingLaneID != scope.BillingLaneID || !requestClassAgrees(c, route.ID, metadata.IntendedClass, scope.IntendedClass) {
 			return seam.UsageBindingMetadata{}, invalidPolicy("The route/model policy payer differs from the configured route payer.")
 		}
 		return metadata, nil

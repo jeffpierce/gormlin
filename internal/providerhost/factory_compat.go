@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/provider/compatinfo"
 	"github.com/jeffpierce/gormlin/internal/provider/openaicompat"
@@ -19,6 +20,7 @@ type compatDiscoverer struct {
 	settings  providerconfig.CompatSettings
 	client    *http.Client
 	rates     *CompatRateHub
+	classes   *compatClassLog
 	log       *slog.Logger
 }
 
@@ -35,7 +37,41 @@ func (d compatDiscoverer) DiscoverModels(ctx context.Context, credential seam.Cr
 	d.log.Info("openai-compat models listed", "module", "providerhost", "account_id", d.accountID, "display_name", d.settings.DisplayName,
 		"host_kind", d.settings.HostKind, "model_count", len(list.Models), "price_source", d.settings.PriceSource,
 		"rate_source", source, "priced_models", priced, "unpriced_models", len(list.Models)-priced)
+	d.classes.observe(d.settings, list.Models, true, "listing_read")
 	return list, nil
+}
+
+// compatClassLog logs at INFO the class requests to one route generation
+// carry (providerconfig.CompatRequestClass) when it is first decided, when a
+// listing first settles it, and whenever it changes; requests resolve it the
+// same way from the same listing and log it at DEBUG.
+type compatClassLog struct {
+	mu                            sync.Mutex
+	log                           *slog.Logger
+	accountID, routeID, laneClass string
+	last                          *providerconfig.CompatClassDecision
+}
+
+func (l *compatClassLog) observe(settings providerconfig.CompatSettings, models []seam.ProviderModel, read bool, trigger string) {
+	if l == nil || l.log == nil {
+		return
+	}
+	d := providerconfig.CompatRequestClass(l.laneClass, settings, providerconfig.CompatAccountListing(settings, models, read))
+	l.mu.Lock()
+	previous := l.last
+	decided := previous == nil || (previous.Listing == providerconfig.CompatListingNotRead && d.Listing != previous.Listing)
+	changed := previous != nil && previous.Class != d.Class
+	l.last = &d
+	l.mu.Unlock()
+	attrs := append([]any{"module", "providerhost", "account_id", l.accountID, "route_instance_id", l.routeID, "trigger", trigger}, d.LogAttrs()...)
+	switch {
+	case changed:
+		l.log.Info("openai-compat route request class changed", append(attrs, "previous_class", previous.Class, "previous_listing", previous.Listing)...)
+	case decided:
+		l.log.Info("openai-compat route request class decided", attrs...)
+	default:
+		l.log.Debug("openai-compat route request class unchanged", attrs...)
+	}
 }
 
 // buildCompatHTTP prepares one RT-OPENAI-COMPAT-HTTP route generation. Like
@@ -55,13 +91,20 @@ func (f *routeFactory) buildCompatHTTP(ctx context.Context, prep provideractivat
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	closeOwned := onceRouteClose(transport.CloseIdleConnections)
 	owned := provideractivation.PreparedRoute{Adapters: make(map[seam.OpaqueID]seam.ProviderAdapter), Close: closeOwned}
-	owned.DiscoverModels = compatDiscoverer{accountID: prep.Route.AccountID, settings: settings, client: client, rates: f.compatRates, log: f.log}.DiscoverModels
+	// The route type's billing class is its lane's (providerconfig validation).
+	laneClass := providerconfig.BillingMeteredAPI
+	if descriptor, known := providerconfig.DefaultRegistry().Lookup(prep.Route.TypeID); known {
+		laneClass = descriptor.IntendedBillingClass
+	}
+	classes := &compatClassLog{log: f.log, accountID: prep.Route.AccountID, routeID: prep.Route.ID, laneClass: laneClass}
+	owned.DiscoverModels = compatDiscoverer{accountID: prep.Route.AccountID, settings: settings, client: client, rates: f.compatRates, classes: classes, log: f.log}.DiscoverModels
 	owned.AdapterForModel = func(coordinate seam.BindingCoordinate) (seam.ProviderAdapter, error) {
 		return openaicompat.NewAdapter(coordinate, settings, client, f.definitions, f.log)
 	}
 	f.log.Info("openai-compat route prepared", "module", "providerhost", "account_id", prep.Route.AccountID,
 		"route_instance_id", prep.Route.ID, "generation", prep.Generation, "display_name", settings.DisplayName,
 		"host_kind", settings.HostKind, "price_source", settings.PriceSource)
+	classes.observe(settings, nil, false, "route_prepared")
 	for _, binding := range prep.Bindings {
 		if binding.RouteInstanceID != seam.OpaqueID(prep.Route.ID) || binding.RouteTypeID != seam.OpaqueID(prep.Route.TypeID) ||
 			binding.AccountID != seam.OpaqueID(prep.Route.AccountID) || binding.RouteGeneration != prep.Generation || binding.ExecutionMode != seam.ExecutionModeOrdinary {

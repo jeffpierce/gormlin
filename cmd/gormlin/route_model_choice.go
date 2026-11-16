@@ -54,11 +54,9 @@ func routeModelChoiceReader(authority *config.Authority, inventory *modeldiscove
 			}
 			return refuse(routeModelError(seam.CodeRouteUnavailable, "selected_route_unavailable", err))
 		}
-		metadata, err := config.RouteModelMetadata(snapshot.Config, current)
-		if err != nil {
-			return refuse(routeModelError(seam.CodeRouteUnavailable, "selected_route_unavailable", err))
-		}
 		choice := seam.RouteModelCoordinate{RouteModelIntent: current, ObservationProvenance: seam.RouteModelObservationUnavailable}
+		var listed []seam.ProviderModel
+		listingRead := false
 		if inventory != nil {
 			observed, err := inventory.ReadRoute(ctx, snapshot.Revision, modeldiscovery.RouteCoordinate{
 				AccountID: current.AccountID, RouteInstanceID: current.RouteInstanceID,
@@ -67,7 +65,21 @@ func routeModelChoiceReader(authority *config.Authority, inventory *modeldiscove
 			})
 			if err == nil {
 				attachRouteModelObservation(&choice, observed)
+				if observed.LastSuccess != nil {
+					listed, listingRead = observed.LastSuccess.Models, true
+				}
 			}
+		}
+		// The class the request carries follows the route's last listing
+		// (config.RouteModelRequestMetadata).
+		metadata, decision, err := config.RouteModelRequestMetadata(snapshot.Config, current, listed, listingRead)
+		if err != nil {
+			return refuse(routeModelError(seam.CodeRouteUnavailable, "selected_route_unavailable", err))
+		}
+		if decision != nil {
+			log.Debug("routing: openai-compatible request class resolved", append([]any{"decision_point", "route_model_choice",
+				"account_id", current.AccountID, "route_instance_id", current.RouteInstanceID,
+				"billing_lane_id", current.BillingLaneID, "vendor_model_id", current.VendorModelID}, decision.LogAttrs()...)...)
 		}
 		return choice, metadata, nil
 	}

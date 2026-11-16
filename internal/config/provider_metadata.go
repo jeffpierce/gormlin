@@ -104,7 +104,10 @@ func ValidateUsageBinding(c Config, attribution seam.UsageAttribution) error {
 		if err != nil {
 			return err
 		}
-		if metadata.BillingLaneID != attribution.Metadata.BillingLaneID || metadata.IntendedClass != attribution.Metadata.IntendedClass || metadata.VendorID != attribution.Metadata.VendorID {
+		// The request's class can differ from its lane's by the request-class
+		// rule (RouteModelRequestMetadata), never otherwise.
+		if metadata.BillingLaneID != attribution.Metadata.BillingLaneID || metadata.VendorID != attribution.Metadata.VendorID ||
+			!requestClassAgrees(c, string(route.RouteInstanceID), metadata.IntendedClass, attribution.Metadata.IntendedClass) {
 			return fmt.Errorf("route model payer attribution differs from configuration")
 		}
 		return nil

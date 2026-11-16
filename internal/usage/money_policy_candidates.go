@@ -25,8 +25,10 @@ func moneyCandidate(a seam.UsageAttribution, q seam.MoneyPolicyQuery, effectiveE
 	}
 	known := func(have, want string) bool { return have == "" || have == want }
 	b := a.SelectedBinding
+	// The class is compared as a lane's (seam.SameLaneClass).
 	if !known(string(b.AccountID), s.AccountID) || !known(string(b.RouteInstanceID), s.RouteInstanceID) ||
-		!known(a.Metadata.BillingLaneID, s.BillingLaneID) || !known(a.Metadata.IntendedClass, s.IntendedClass) {
+		!known(a.Metadata.BillingLaneID, s.BillingLaneID) ||
+		(a.Metadata.IntendedClass != "" && !seam.SameLaneClass(s.IntendedClass, a.Metadata.IntendedClass)) {
 		return false
 	}
 	if s.ModelBindingID != "" {

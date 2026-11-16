@@ -16,9 +16,9 @@ const (
 	timePolicyNotConfigured = "not_configured"
 )
 
-// A reached limit holds the request unless the lane only warns
-// (seam.TimeLimitWarnsOnly) or the operation is already running
-// (continuing, reachedCeilingAdmits).
+// A reached limit holds the request unless the request's lane only warns
+// (seam.TimeLimitWarnsOnly of the request's class) or the operation is
+// already running (continuing, reachedCeilingAdmits).
 func (s *Store) timePolicyDecisionWithAuthorization(ctx context.Context, a seam.UsageAttribution, auth *seam.PolicyAdmissionAuthorization, continuing bool) (*seam.TimePolicyDecision, bool, error) {
 	if !s.requirePolicy {
 		return nil, false, nil
@@ -166,14 +166,17 @@ func (s *Store) timePolicyDecisionWithAuthorization(ctx context.Context, a seam.
 			s.logTimePolicyDecision(a, d, nil)
 			return d, false, nil
 		}
-		if seam.TimeLimitWarnsOnly(selected.Scope) {
+		// The request's own class decides: the rule's saved class can be the
+		// other one of its lane (seam.SameLaneClass).
+		if seam.TimeLimitWarnsOnly(policyScope(a)) {
 			d.Outcome, d.Reason = timePolicyAllowed, "elapsed_limit_reached_warn_only"
 			s.logTimePolicyDecision(a, d, nil)
 			s.log.Warn("usage: elapsed-time ceiling reached; this lane only warns, so work goes on", "module", "usage",
 				"operation_id", a.OperationID, "attempt_id", a.AttemptID, "policy_id", d.PolicyID,
 				"limit_milliseconds", selected.LimitMilliseconds, "elapsed_milliseconds", summary.ElapsedMilliseconds,
 				"account_id", selected.Scope.AccountID, "route_instance_id", selected.Scope.RouteInstanceID,
-				"vendor_model_id", selected.Scope.VendorModelID, "intended_class", selected.Scope.IntendedClass)
+				"vendor_model_id", selected.Scope.VendorModelID, "intended_class", a.Metadata.IntendedClass,
+				"rule_intended_class", selected.Scope.IntendedClass)
 			return d, false, nil
 		}
 		if reachedCeilingAdmits(measureElapsed, continuing) && authorizationReason == "" {
@@ -234,7 +237,7 @@ func (s *Store) logTimePolicyDecision(a seam.UsageAttribution, d *seam.TimePolic
 		"account_id", scope.AccountID, "route_instance_id", scope.RouteInstanceID,
 		"vendor_model_id", scope.VendorModelID, "execution_mode", scope.ExecutionMode,
 		"model_binding_id", scope.ModelBindingID, "billing_lane_id", scope.BillingLaneID,
-		"intended_class", scope.IntendedClass)
+		"intended_class", a.Metadata.IntendedClass, "rule_intended_class", scope.IntendedClass)
 }
 
 func limitMilliseconds(rule *seam.TimeLimitRule) any {

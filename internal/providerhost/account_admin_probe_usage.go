@@ -1,9 +1,11 @@
 package providerhost
 
 import (
+	"context"
 	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/modeldiscovery"
 	"github.com/jeffpierce/gormlin/internal/provider/compatinfo"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -12,7 +14,7 @@ import (
 // Administrative attempts keep their real command identity, with no invented
 // conversation, agent or binding. The ordinary shared store still runs dispatch
 // and policy guards and every selected count/time/money ceiling at admission.
-func (a *AccountAdmin) probeUsage(snapshot config.Snapshot, route providerconfig.Route, request seam.ProviderAccountUpdate,
+func (a *AccountAdmin) probeUsage(ctx context.Context, snapshot config.Snapshot, route providerconfig.Route, request seam.ProviderAccountUpdate,
 	cred seam.HTTPCredentialHandle) (*compatinfo.ProbeUsage, error) {
 	if a.resources.Usage == nil {
 		return nil, accountError(seam.CodeRouteUnavailable, "account_probe_usage_unavailable")
@@ -27,9 +29,16 @@ func (a *AccountAdmin) probeUsage(snapshot config.Snapshot, route providerconfig
 		CredentialReference: cred.ReferenceID(), CredentialGeneration: cred.Generation(), BillingLaneID: seam.OpaqueID(payer),
 		VendorModelID: request.Model, ExecutionMode: seam.ExecutionModeOrdinary,
 	}, ObservationProvenance: seam.RouteModelObservationUnavailable}
-	metadata, err := config.RouteModelMetadata(snapshot.Config, coordinate.RouteModelIntent)
+	// A probe is a request to the route: it carries the class every request
+	// to it does (config.RouteModelRequestMetadata).
+	listed, listingRead := a.routeListing(ctx, snapshot.Revision, coordinate.RouteModelIntent)
+	metadata, decision, err := config.RouteModelRequestMetadata(snapshot.Config, coordinate.RouteModelIntent, listed, listingRead)
 	if err != nil {
 		return nil, accountError(seam.CodeConfigInvalid, "account_probe_usage_target_unqualified")
+	}
+	if decision != nil && a.log != nil {
+		a.log.Debug("openai-compat probe request class resolved", append([]any{"module", "providerhost", "command_id", request.CommandID,
+			"account_id", route.AccountID, "route_instance_id", route.ID, "billing_lane_id", payer}, decision.LogAttrs()...)...)
 	}
 	source := ""
 	for _, ref := range snapshot.Config.Providers.Desired.Credentials {
@@ -50,4 +59,19 @@ func (a *AccountAdmin) probeUsage(snapshot config.Snapshot, route providerconfig
 		return nil, accountError(seam.CodeConfigInvalid, "account_probe_usage_target_unqualified")
 	}
 	return &compatinfo.ProbeUsage{Writer: a.resources.Usage, Attribution: attr}, nil
+}
+
+// routeListing is the last model listing read for the route in this process,
+// and whether one was.
+func (a *AccountAdmin) routeListing(ctx context.Context, revision uint64, route seam.RouteModelIntent) ([]seam.ProviderModel, bool) {
+	if a.resources == nil || a.resources.ModelDiscovery == nil {
+		return nil, false
+	}
+	observed, err := a.resources.ModelDiscovery.ReadRoute(ctx, revision, modeldiscovery.RouteCoordinate{AccountID: route.AccountID,
+		RouteInstanceID: route.RouteInstanceID, RouteTypeID: route.RouteTypeID, RouteGeneration: route.RouteGeneration,
+		CredentialReference: route.CredentialReference})
+	if err != nil || observed.LastSuccess == nil {
+		return nil, false
+	}
+	return observed.LastSuccess.Models, true
 }

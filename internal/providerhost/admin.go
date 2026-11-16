@@ -101,6 +101,7 @@ func (r *AdminReader) ReadProviderTopology(ctx context.Context) (seam.ProviderTo
 		}
 	}
 	r.projectRouteReadiness(ctx, readOperationID, snapshot.Revision, state.Desired, out.Routes)
+	r.projectCompatLaneClasses(ctx, snapshot.Revision, state.Desired, &out)
 	logCompatAccounts(r.log, out.Routes)
 	if err := ctx.Err(); err != nil {
 		return seam.ProviderTopology{}, adminReadFailure(err, "topology_context_cancelled")

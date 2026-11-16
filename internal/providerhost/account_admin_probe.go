@@ -66,7 +66,7 @@ func (a *AccountAdmin) planProbe(ctx context.Context, snapshot config.Snapshot, 
 	if !ok {
 		return plan, accountError(seam.CodeCredentialUnavailable, "account_probe_credential_unavailable")
 	}
-	accounting, err := a.probeUsage(snapshot, route, request, cred)
+	accounting, err := a.probeUsage(ctx, snapshot, route, request, cred)
 	if err != nil {
 		return plan, err
 	}
