@@ -1,5 +1,6 @@
 import type { AlertEvent, AlertEventKind } from '../bridge/generated/alerts.gen';
 import { stateFor, type PresentationState, type StateKind } from '../state-vocab';
+import { reasonText } from './reasonText';
 
 export type AlertAnnouncementLevel = 'polite' | 'assertive';
 export interface AlertPresentation { readonly title: string; readonly body: string; readonly details: string; readonly state: PresentationState; readonly level: AlertAnnouncementLevel }
@@ -13,7 +14,8 @@ const labels: Record<AlertEventKind, string> = {
 const states: Record<AlertEventKind, StateKind> = {
   'dag:task_holding': 'holding', 'tokens:ceiling_reached': 'failed', 'dag:task_failed': 'failed', 'dag:completed': 'completed', 'tokens:budget': 'temporarily-degraded', 'agent:notify': 'healthy', 'goal:blocked': 'holding',
 };
-export const alertDetails = (event: AlertEvent): string => [event.source, event.task_id ? `task ${event.task_id}` : undefined, event.run_id ? `run ${event.run_id}` : undefined, event.attempt_id ? `attempt ${event.attempt_id}` : undefined, event.reason].filter(Boolean).join(' · ');
+/** The worded cause of an event, if it has one. Source names and ids are not shown to the operator. */
+export const alertDetails = (event: AlertEvent): string => event.reason ? reasonText(event.reason) : '';
 
 export function alertPresentation(event: AlertEvent): AlertPresentation {
   if (event.policy_park_id) {

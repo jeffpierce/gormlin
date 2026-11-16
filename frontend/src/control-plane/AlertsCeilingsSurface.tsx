@@ -14,6 +14,7 @@ import { requestLimitScopeKey } from '../bridge/configClient';
 import { TimeCeilingRow } from './TimeCeilingRow';
 import { ceilingLaneText, MoneyCeilingRow, MoneyReasonRow } from './MoneyCeilingRow';
 import { dateText } from './DAGJobsShared';
+import { LANE_FILL, windowPeriodLabel, withPeriod } from './ceilingPeriod';
 
 /** When the ceilings were read, and why some are missing when the host reports a partial view. */
 const observedText = (view: AlertsView): string => view.completeness === 'complete'
@@ -22,7 +23,7 @@ const observedText = (view: AlertsView): string => view.completeness === 'comple
 
 const EVENTS: readonly { kind: AlertEventKind; label: string }[] = [
   { kind: 'dag:task_holding', label: 'A task parked on a hold' },
-  { kind: 'tokens:ceiling_reached', label: 'A request ceiling was reached' },
+  { kind: 'tokens:ceiling_reached', label: 'A cost ceiling was reached' },
   { kind: 'dag:task_failed', label: 'A task failed' },
   { kind: 'dag:completed', label: 'A job finished' },
   { kind: 'tokens:budget', label: 'A conversation reached 80% or 100% of its token budget' },
@@ -50,17 +51,6 @@ function usagePercent(ceiling: AlertCeiling): number | undefined {
 
 // Request-count units follow the rule's own UTC window rather than implying a
 // recurring vendor reset or a fixed period.
-function windowPeriodLabel(startIso: string, endIso: string): string | undefined {
-  const start = Date.parse(startIso); const end = Date.parse(endIso);
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return undefined;
-  const hours = (end - start) / 3_600_000;
-  if (Math.abs(hours - 1) < 0.05) return 'hour';
-  if (Math.abs(hours - 24) < 1) return 'day';
-  if (Math.abs(hours - 168) < 2) return 'week';
-  if (Math.abs(hours - 720) < 24 || Math.abs(hours - 744) < 24) return 'month';
-  return hours >= 1 ? `${Math.round(hours)}h` : undefined;
-}
-
 function ceilingUnit(ceiling: AlertCeiling): string {
   const rule = ceiling.rule;
   if (!rule) return 'no rule';
@@ -80,9 +70,9 @@ function ceilingMarkerKind(ceiling: AlertCeiling): StateKind {
 
 function CeilingRow({ ceiling }: { readonly ceiling: AlertCeiling }) {
   const percent = usagePercent(ceiling); const rule = ceiling.rule; const binding = ceiling.target;
-  const used = ceiling.summary?.completeness === 'complete' ? `${ceiling.summary.occupied} occupied` : 'not measured';
-  const ceilingValue = rule ? rule.enabled ? String(rule.request_limit) : 'disabled' : 'no rule';
-  const reason = ceiling.reason || ceiling.summary?.reason || 'Host action is not observed.';
+  const used = ceiling.summary?.completeness === 'complete' ? String(ceiling.summary.occupied) : 'not measured';
+  const ceilingValue = rule ? rule.enabled ? withPeriod(String(rule.request_limit), rule.window_start, rule.window_end) : 'disabled' : 'no rule';
+  const reason = ceiling.reason || ceiling.summary?.reason || 'Stop dispatching new tasks. A throttled lane fails mid-run otherwise.';
   const moneyCeilings = ceiling.money_ceilings?.length ? ceiling.money_ceilings : ceiling.money_rule ? [{ rule: ceiling.money_rule, summary: ceiling.money_summary, reason: ceiling.money_reason }] : [];
   // With no money entry the host's money reason (an unusable saved rule) has no row of its own to carry it.
   const moneyReason = moneyCeilings.length === 0 ? ceiling.money_reason : undefined;
@@ -91,7 +81,7 @@ function CeilingRow({ ceiling }: { readonly ceiling: AlertCeiling }) {
     <span className="alertsCeilings__lane" role="rowheader"><StatusIndicator className="alertsCeilings__laneMark" state={stateFor(ceilingMarkerKind(ceiling))} showWord={false} /><span><strong>{binding.label || binding.model}</strong><small>{ceilingLaneText(binding, 'Requests')}</small></span></span>
     <span className="alertsCeilings__unit" role="cell">{ceilingUnit(ceiling)}</span>
     <span className="alertsCeilings__limitCell" role="cell"><span className="alertsCeilings__limit">{ceilingValue}</span></span>
-    <span className="alertsCeilings__used" role="cell">{percent === undefined ? <span className="alertsCeilings__unknownValue">{used}</span> : <><span className="alertsCeilings__track" role="progressbar" aria-label={`Request ceiling for ${binding.label || binding.model}`} aria-valuetext={`${used} of ${rule!.request_limit} requests`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${percent}%` }} /></span><span>{used}</span></>}</span>
+    <span className="alertsCeilings__used" role="cell">{percent === undefined ? <span className="alertsCeilings__unknownValue">{used}</span> : <><span className={`alertsCeilings__track ${LANE_FILL[binding.scope.intended_class] ?? ''}`} role="progressbar" aria-label={`Request ceiling for ${binding.label || binding.model}`} aria-valuetext={`${used} of ${rule!.request_limit} requests`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${percent}%` }} /></span><span>{used}</span></>}</span>
     <span className="alertsCeilings__onHit" role="cell">{reason}</span>
   </div>}{(ceiling.time_rule || ceiling.time_reason) && <TimeCeilingRow ceiling={ceiling} />}{moneyCeilings.map((money, index) => <MoneyCeilingRow key={`${money.rule.policy_id}-${money.rule.currency}-${index}`} target={ceiling.target} ceiling={money} />)}{moneyReason && <MoneyReasonRow target={ceiling.target} reason={moneyReason} />}</>;
 }
@@ -150,7 +140,7 @@ export function AlertsCeilingsSurface({ client, active, notifications, activatio
     {error && <p className="alertsCeilings__error" role="alert"><CodedMessage text={error} /></p>}
     <AlertBadgePreview badge={badge} capability={channels.get('badge')} stale={notifications?.stale ?? !view} />
     {onOpenEvent && <AlertActivity view={view} loading={!view && !error} stale={notifications?.stale} activation={activation} onOpenEvent={onOpenEvent} />}
-    <section className="alertsCeilings__block" aria-labelledby="alerts-matrix-heading"><div className="alertsCeilings__sectionTitle"><h2 id="alerts-matrix-heading">Which events reach which channel</h2></div><div className="alertsCeilings__matrix" role="table" tabIndex={0} aria-label="Alert event channel preferences"><div className="alertsCeilings__matrixRow alertsCeilings__matrixHead" role="row"><span role="columnheader">Event</span>{CHANNELS.map((channel) => <span key={channel.key} role="columnheader">{channel.label}</span>)}</div>{EVENTS.map((event) => <div className="alertsCeilings__matrixRow" role="row" key={event.kind}><span className="alertsCeilings__event" role="rowheader"><strong>{event.label}</strong></span>{CHANNELS.map((channel) => { const key = prefKey(event.kind, channel.key); return <span role="cell" className="alertsCeilings__channel" key={channel.key}><ChannelToggle label={`${event.label}: ${channel.label}`} enabled={view ? preferences.get(key) : undefined} supported={view ? channels.get(channel.key)?.supported : undefined} busy={!active || saving || reading || Boolean(notifications?.stale)} onClick={() => void toggle(event.kind, channel.key)} /></span>; })}</div>)}</div><div className="alertsCeilings__legend"><span><StatusIndicator state={stateFor('healthy')} showWord={false} inheritColor /><span>On</span></span><span><StatusIndicator state={stateFor('no-data')} showWord={false} inheritColor /><span>Off or not reported</span></span><span><StatusIndicator state={stateFor('unavailable')} showWord={false} inheritColor /><span>Unsupported by host</span></span></div><AlertChannelNotes channels={view?.channels} /></section>
+    <section className="alertsCeilings__block" aria-labelledby="alerts-matrix-heading"><div className="alertsCeilings__sectionTitle"><h2 id="alerts-matrix-heading">Which events reach which channel</h2></div><div className="alertsCeilings__matrix" role="table" tabIndex={0} aria-label="Alert event channel preferences"><div className="alertsCeilings__matrixRow alertsCeilings__matrixHead" role="row"><span role="columnheader">Event</span>{CHANNELS.map((channel) => <span key={channel.key} role="columnheader">{channel.label}</span>)}</div>{EVENTS.map((event) => <div className="alertsCeilings__matrixRow" role="row" key={event.kind}><span className="alertsCeilings__event" role="rowheader"><strong>{event.label}</strong></span>{CHANNELS.map((channel) => { const key = prefKey(event.kind, channel.key); return <span role="cell" className="alertsCeilings__channel" key={channel.key}><ChannelToggle label={`${event.label}: ${channel.label}`} enabled={view ? preferences.get(key) : undefined} supported={view ? channels.get(channel.key)?.supported : undefined} busy={!active || saving || reading || Boolean(notifications?.stale)} onClick={() => void toggle(event.kind, channel.key)} /></span>; })}</div>)}</div><div className="alertsCeilings__legend"><span><StatusIndicator state={stateFor('healthy')} showWord={false} inheritColor /><span>On</span></span><span><StatusIndicator state={stateFor('no-data')} showWord={false} inheritColor /><span>Off or not reported</span></span><span><StatusIndicator state={stateFor('unavailable')} showWord={false} inheritColor /><span>Not available on this computer</span></span></div><AlertChannelNotes channels={view?.channels} /></section>
     <section className="alertsCeilings__block" aria-labelledby="alerts-ceilings-heading-table"><div className="alertsCeilings__sectionTitle"><h2 id="alerts-ceilings-heading-table" tabIndex={-1}>Ceilings, per lane</h2></div><div className="alertsCeilings__ceilingTable" role="table" tabIndex={0} aria-label="Observed ceilings by lane"><div className="alertsCeilings__ceilingRow alertsCeilings__ceilingHead" role="row"><span role="columnheader">Lane</span><span role="columnheader">Measured in</span><span role="columnheader">Ceiling</span><span role="columnheader">Used this period</span><span role="columnheader">When it’s reached</span></div>{view?.ceilings.length ? view.ceilings.map((ceiling) => <CeilingRow key={requestLimitScopeKey(ceiling.target.scope)} ceiling={ceiling} />) : <div role="row"><span role="cell" aria-colspan={5} className="alertsCeilings__empty">{!view ? reading ? 'Reading host ceilings…' : 'Host ceilings are unavailable.' : view.completeness === 'partial' ? view.reason || 'Current model inventory is unavailable.' : view.reason || 'No model routes with an observed model are active.'}</span></div>}</div><div className="alertsCeilings__observation"><button type="button" className="alertsCeilings__refresh" onClick={() => void refresh()} disabled={!active || saving || reading}>Refresh</button>{onOpenUsage && <button type="button" className="alertsCeilings__refresh" onClick={onOpenUsage}>Review usage</button>}<p className="alertsCeilings__asOf">{view ? observedText(view) : 'Host ceiling state is unavailable.'}</p></div></section>
   </section>;
 }

@@ -51,18 +51,18 @@ function discordReceiptLabel(state: NonNullable<AlertEvent['discord_delivery']>[
 
 export function AlertActivity({ view, loading = false, stale = false, error = null, activation = null, onOpenEvent }: AlertActivityProps) {
   if (loading && !view) {
-    return <section className="alertsCeilings__block alertActivity" aria-labelledby="alert-activity-heading"><div className="alertsCeilings__sectionTitle"><h2 id="alert-activity-heading" tabIndex={-1}>Operator notifications</h2></div><p className="alertActivity__state"><StatusIndicator state={stateFor('loading')} /> Reading retained notifications…</p></section>;
+    return <section className="alertsCeilings__block alertActivity" aria-labelledby="alert-activity-heading"><div className="alertsCeilings__sectionTitle"><h2 id="alert-activity-heading" tabIndex={-1}>Notifications</h2></div><p className="alertActivity__state"><StatusIndicator state={stateFor('loading')} /> Loading notifications…</p></section>;
   }
   if (!view) {
-    return <section className="alertsCeilings__block alertActivity" aria-labelledby="alert-activity-heading"><div className="alertsCeilings__sectionTitle"><h2 id="alert-activity-heading" tabIndex={-1}>Operator notifications</h2></div><p className="alertActivity__state"><StatusIndicator state={stateFor(error ? 'failed' : 'no-data')} /> {error ?? 'No alert snapshot has been observed.'}</p></section>;
+    return <section className="alertsCeilings__block alertActivity" aria-labelledby="alert-activity-heading"><div className="alertsCeilings__sectionTitle"><h2 id="alert-activity-heading" tabIndex={-1}>Notifications</h2></div><p className="alertActivity__state"><StatusIndicator state={stateFor(error ? 'failed' : 'no-data')} /> {error ?? 'Notifications are unavailable.'}</p></section>;
   }
   const events = inAppEvents(view);
   return (
     <section className="alertsCeilings__block alertActivity" aria-labelledby="alert-activity-heading">
-      <header className="alertActivity__header"><div><div className="alertsCeilings__sectionTitle"><h2 id="alert-activity-heading" tabIndex={-1}>Operator notifications</h2></div><p>Retained notifications observed from the host.</p></div>{stale && <StatusIndicator state={stateFor('stale')} />}</header>
+      <header className="alertActivity__header"><div><div className="alertsCeilings__sectionTitle"><h2 id="alert-activity-heading" tabIndex={-1}>Notifications</h2></div></div>{stale && <StatusIndicator state={stateFor('stale')} />}</header>
       {error && <p className="alertActivity__state"><StatusIndicator state={stateFor('stale')} /> {error}</p>}
       {activation && <ActivationRow activation={activation} />}
-      {events.length === 0 ? <p className="alertActivity__empty">No retained in-app notifications are observed.</p> : <div className="alertActivity__cards">{events.map((event) => {
+      {events.length === 0 ? <p className="alertActivity__empty">No notifications.</p> : <div className="alertActivity__cards">{events.map((event) => {
         const presentation = alertPresentation(event);
         const destination = alertDestination(event);
         const inApp = view.preferences.some((item) => item.event_kind === event.event_kind && item.channel === 'in_app' && item.enabled);
