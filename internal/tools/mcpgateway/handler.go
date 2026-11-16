@@ -29,6 +29,8 @@ type request struct {
 	Offset      *int                        `json:"offset,omitempty"`
 	Refresh     bool                        `json:"refresh,omitempty"`
 	Tool        string                      `json:"tool,omitempty"`
+	Prompt      string                      `json:"prompt,omitempty"`
+	URI         string                      `json:"uri,omitempty"`
 	Arguments   json.RawMessage             `json:"arguments,omitempty"`
 	Artifact    *seam.ToolResultArtifactRef `json:"artifact,omitempty"`
 	OffsetBytes *int64                      `json:"offset_bytes,omitempty"`
@@ -93,9 +95,13 @@ func Handler(deps Deps) tools.RichHandler {
 			if callErr != nil {
 				return tools.ToolResult{}, callErr
 			}
-			value, err = mcpcatalog.Page(req.Server, descriptors, offset)
-			if err != nil {
-				return tools.ToolResult{}, err
+			page, pageErr := mcpcatalog.Page(req.Server, descriptors, offset)
+			if pageErr != nil {
+				return tools.ToolResult{}, pageErr
+			}
+			value = page
+			if offset == 0 {
+				value = withInstructions(ctx, deps.Gateway, page)
 			}
 		case "call":
 			if req.Server == "" || req.Tool == "" {
@@ -132,6 +138,9 @@ func Handler(deps Deps) tools.RichHandler {
 			}
 			value = reply
 		default:
+			if contentActions[req.Action] {
+				return handleContent(ctx, deps, req)
+			}
 			return tools.ToolResult{}, fmt.Errorf("unsupported MCP action %q", req.Action)
 		}
 		return tools.JSONResult(value)

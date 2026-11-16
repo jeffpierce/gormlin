@@ -73,13 +73,30 @@ type Verdict struct {
 }
 
 // SubjectChain returns the subjects a call matches, most specific first. An MCP
-// remote call is also "mcp.remote.<server>", then "mcp.call" and "mcp".
+// remote call is also "mcp.remote.<server>", then "mcp.call" and "mcp". A read
+// of a server's own text (its tool list, instructions, prompts and resources)
+// is also "mcp.remote.<server>", so a server the agent may not call may not be
+// read either.
 func SubjectChain(family, action, mcpServer, mcpTool string) []string {
 	chain := make([]string, 0, 6)
-	if family == "mcp" && action == "call" && mcpServer != "" && mcpTool != "" {
+	switch {
+	case family == "mcp" && action == "call" && mcpServer != "" && mcpTool != "":
 		chain = append(chain, "mcp.remote."+mcpServer+"."+mcpTool, "mcp.remote."+mcpServer)
+	case family == "mcp" && mcpServer != "" && ReadsMCPServerContent(action):
+		chain = append(chain, "mcp.remote."+mcpServer)
 	}
 	return append(chain, family+"."+action, family, "*")
+}
+
+// ReadsMCPServerContent reports an mcp action that reads a server's own
+// instructions, prompts or resources. A tool list counts: its first page
+// carries the server's instructions.
+func ReadsMCPServerContent(action string) bool {
+	switch action {
+	case "list_tools", "read_instructions", "list_prompts", "get_prompt", "list_resources", "list_resource_templates", "read_resource":
+		return true
+	}
+	return false
 }
 
 // Grant is one live conversation grant.

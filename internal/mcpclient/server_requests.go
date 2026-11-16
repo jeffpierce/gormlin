@@ -61,7 +61,9 @@ func (r *serverRequests) capabilities() *mcp.ClientCapabilities {
 	}
 }
 
-func (r *serverRequests) clientOptions(onToolsChanged func()) *mcp.ClientOptions {
+// onListChanged is told "tools", "prompts" or "resources" when the server says
+// that list changed.
+func (r *serverRequests) clientOptions(onListChanged func(list string)) *mcp.ClientOptions {
 	return &mcp.ClientOptions{
 		Logger:       discardLogger(),
 		Capabilities: r.capabilities(),
@@ -76,7 +78,9 @@ func (r *serverRequests) clientOptions(onToolsChanged func()) *mcp.ClientOptions
 		// above advertises sampling without its tools sub-capability.
 		CreateMessageWithToolsHandler: r.handleSampling,
 		ElicitationCompleteHandler:    r.elicitationComplete,
-		ToolListChangedHandler:        func(context.Context, *mcp.ToolListChangedRequest) { onToolsChanged() },
+		ToolListChangedHandler:        func(context.Context, *mcp.ToolListChangedRequest) { onListChanged("tools") },
+		PromptListChangedHandler:      func(context.Context, *mcp.PromptListChangedRequest) { onListChanged("prompts") },
+		ResourceListChangedHandler:    func(context.Context, *mcp.ResourceListChangedRequest) { onListChanged("resources") },
 	}
 }
 

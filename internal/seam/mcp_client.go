@@ -78,6 +78,15 @@ type MCPServerState struct {
 	ResolvedCommand string `json:"resolved_command,omitempty"`
 	ProcessID       int    `json:"process_id,omitempty"`
 	ProtocolVersion string `json:"protocol_version,omitempty"`
+	// What the connected server offers besides tools (MCPServerContent): the
+	// size of its own instructions, and whether it declares prompts and
+	// resources with how many of each its last listing held.
+	InstructionsBytes     int  `json:"instructions_bytes,omitempty"`
+	OffersPrompts         bool `json:"offers_prompts,omitempty"`
+	PromptCount           int  `json:"prompt_count,omitempty"`
+	OffersResources       bool `json:"offers_resources,omitempty"`
+	ResourceCount         int  `json:"resource_count,omitempty"`
+	ResourceTemplateCount int  `json:"resource_template_count,omitempty"`
 }
 
 type MCPRemoteTool struct {
@@ -148,4 +157,5 @@ type MCPGateway interface {
 	Reconnect(context.Context, string) (MCPServerState, error)
 	Catalog(context.Context, string, bool) ([]MCPRemoteTool, error)
 	Call(context.Context, string, string, json.RawMessage) (MCPCallResult, error)
+	MCPServerContent
 }

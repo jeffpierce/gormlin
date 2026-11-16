@@ -47,6 +47,12 @@ export interface MCPServerState {
   readonly resolved_command?: string;
   readonly process_id?: number;
   readonly protocol_version?: string;
+  readonly instructions_bytes?: number;
+  readonly offers_prompts?: boolean;
+  readonly prompt_count?: number;
+  readonly offers_resources?: boolean;
+  readonly resource_count?: number;
+  readonly resource_template_count?: number;
 }
 
 export interface MCPStatusReply {

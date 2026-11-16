@@ -23,9 +23,9 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 	obs.log = log.With("module", "mcp.client", "server", cfg.Name, "generation", generation, "config_revision", revision)
 	var runtime atomic.Pointer[runtimeSession]
 	requests := newServerRequests(cfg.Name, generation, revision, log, obs, deps)
-	client := mcp.NewClient(&mcp.Implementation{Name: "gormlin-mcp-client", Version: "1"}, requests.clientOptions(func() {
+	client := mcp.NewClient(&mcp.Implementation{Name: "gormlin-mcp-client", Version: "1"}, requests.clientOptions(func(list string) {
 		if session := runtime.Load(); session != nil {
-			session.notifyCatalogChanged()
+			session.listChanged(list)
 		}
 	}))
 	requests.attach(client)
@@ -76,7 +76,7 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 	if command != nil && command.Process != nil {
 		processID = command.Process.Pid
 	}
-	s := &runtimeSession{client: cs, requests: requests, observer: obs, ctx: baseCtx, cancel: cancel, generation: generation, configRevision: revision, resolvedCommand: resolved, processID: processID, stderr: stderr, protocolVersion: version, closeTransport: closeTransport, changed: changed, serverName: cfg.Name, hidden: hiddenSet(cfg.HiddenTools), done: make(chan struct{})}
+	s := &runtimeSession{client: cs, requests: requests, observer: obs, ctx: baseCtx, cancel: cancel, generation: generation, configRevision: revision, resolvedCommand: resolved, processID: processID, stderr: stderr, protocolVersion: version, closeTransport: closeTransport, changed: changed, serverName: cfg.Name, hidden: hiddenSet(cfg.HiddenTools), offers: newServerOffers(state), done: make(chan struct{})}
 	runtime.Store(s)
 	catalogCtx, stopCatalog := context.WithTimeout(baseCtx, 30*time.Second)
 	defer stopCatalog()
@@ -87,6 +87,16 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 		}
 		log.Warn("mcp client connected with stale catalog", "module", "mcp.client", "server", cfg.Name, "generation", generation, "config_revision", revision, "cause", safeCause(err), "effect", "MCP tool list may be stale")
 	}
+	// Prompts and resources are listed once at connect (their counts show on
+	// the server's row); a failure leaves that list stale with its cause.
+	for i, err := range []error{s.refreshPrompts(catalogCtx), s.refreshResources(catalogCtx)} {
+		if err != nil {
+			log.Warn("mcp client connected with stale list", "module", "mcp.client", "server", cfg.Name, "generation", generation,
+				"config_revision", revision, "list", []string{"prompts", "resources"}[i], "cause", safeCause(err),
+				"effect", "the list is read again when an agent asks for it")
+		}
+	}
+	s.logOffers()
 	if err := ctx.Err(); err != nil {
 		s.retire(true)
 		return nil, err

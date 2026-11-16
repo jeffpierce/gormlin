@@ -11,10 +11,29 @@ func (s *runtimeSession) notifyCatalogChanged() {
 	s.queueCatalogChange()
 }
 
+// listChanged routes a server's list-changed notice: tools to the catalog,
+// prompts and resources to the session's offers. All are refreshed by the
+// manager's one refresh loop.
+func (s *runtimeSession) listChanged(list string) {
+	if list == "tools" {
+		s.notifyCatalogChanged()
+		return
+	}
+	s.offers.changed(list)
+	s.queueCatalogChange()
+}
+
+// catalogDirty reports a tool-list notice no refresh has begun from yet.
+func (s *runtimeSession) catalogDirty() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.catalogEpoch != s.catalogAttempt
+}
+
 func (s *runtimeSession) queueCatalogChange() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.changed == nil || s.retired || s.changedPending || s.catalogEpoch == s.catalogAttempt {
+	if s.changed == nil || s.retired || s.changedPending || (s.catalogEpoch == s.catalogAttempt && (s.offers == nil || !s.offers.dirty())) {
 		return
 	}
 	select {

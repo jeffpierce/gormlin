@@ -52,6 +52,8 @@ func (r *Registry) admitPermission(ctx context.Context, call ToolCall, execution
 			return refusal(call.ID, "remote MCP tools cannot be classified: no review lookup is installed")
 		}
 		req.Risk = risk(server, tool)
+	} else if family == "mcp" && toolperm.ReadsMCPServerContent(action) {
+		req.Subjects = toolperm.SubjectChain(family, action, resource.Secondary, "")
 	} else {
 		req.Subjects = toolperm.SubjectChain(family, action, "", "")
 	}

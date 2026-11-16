@@ -104,6 +104,20 @@ func (m *Manager) refreshChanged(current *runtimeSession) {
 	defer current.release()
 	ctx, cancel := context.WithTimeout(m.ctx, 30*time.Second)
 	defer cancel()
+	// A session queued only for a prompt or resource notice leaves its tool
+	// catalog alone.
+	if current.catalogDirty() {
+		m.refreshToolCatalog(ctx, current)
+	}
+	if current.offers != nil {
+		current.refreshOffersIfChanged(ctx)
+	}
+	current.clearChanged()
+	current.queueCatalogChange()
+}
+
+func (m *Manager) refreshToolCatalog(ctx context.Context, current *runtimeSession) {
+	name := current.serverName
 	if err := current.refreshCatalog(ctx); err != nil {
 		cause := safeCause(err)
 		if isAuthenticationError(err) {
@@ -121,8 +135,6 @@ func (m *Manager) refreshChanged(current *runtimeSession) {
 	m.log.Info("mcp client catalog refresh observed", "module", "mcp.client", "server", name,
 		"generation", current.generation, "config_revision", current.configRevision, "catalog_count", count,
 		"catalog_stale", stale, "invalidation_epoch", epoch, "attempted_epoch", attempted, "refresh_again", epoch != attempted)
-	current.clearChanged()
-	current.queueCatalogChange()
 }
 
 func (m *Manager) markAuthenticationRequired(name string, session *runtimeSession) {
@@ -146,6 +158,9 @@ func (m *Manager) stateLocked(name string, e *serverEntry) seam.MCPServerState {
 			state.StderrTail = e.current.stderr.String()
 		}
 		e.current.mu.RUnlock()
+		if e.current.offers != nil {
+			e.current.offers.project(&state)
+		}
 	}
 	return projectAuthentication(state, e)
 }
