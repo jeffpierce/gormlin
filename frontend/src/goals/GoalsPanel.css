@@ -34,7 +34,8 @@
   bottom: calc(var(--composer-height, 12rem) + var(--space-md));
   display: grid;
   width: min(34rem, calc(100vw - 2 * var(--space-md)));
-  max-height: min(72vh, 42rem);
+  /* Never taller than the room above its anchor, so its header stays inside a short window. */
+  max-height: min(72vh, 42rem, calc(100vh - var(--composer-height, 12rem) - 2 * var(--space-md)));
   align-content: start;
   gap: var(--space-sm);
   overflow: auto;
@@ -61,6 +62,14 @@
 .goals__toolbar {
   justify-content: space-between;
 }
+
+/* A moved panel still ends inside the window, wherever its top edge was put. */
+.goals__scrimless[data-moved] { max-height: min(72vh, 42rem, calc(100vh - var(--movable-panel-top, 0px) - var(--space-sm))); }
+
+/* The header is the panel's drag handle; the controls in it keep their own cursor. */
+.goals__header--movable { cursor: move; touch-action: none; }
+.goals__header--movable h2 { flex: 1 1 auto; }
+.goals__header--movable button { cursor: pointer; }
 
 .goals__header h2,
 .goals__item h3,

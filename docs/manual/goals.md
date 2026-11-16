@@ -29,7 +29,7 @@ A conversation can have only one goal that is not completed or stopped when an a
 
 The **Goals** button is in the toolbar of the Board tab (it shows "Goals · 2" when the current conversation has goals). It is greyed out until Gormlin is ready, and it works on the conversation you are in; with none open it says "Open a conversation to manage its goals."
 
-1. Click **Goals**. A panel titled "Persistent goals" opens. It lists the conversation's goals under "N saved goals", or "No goals are saved for this conversation."
+1. Click **Goals**. A panel titled "Persistent goals" opens. It lists the conversation's goals under "N saved goals", or "No goals are saved for this conversation." The panel can be moved out of the way: drag its header, press **Move** to send it to the other side of the window, or focus **Move** and use the arrow keys (Home puts it back). It stays where you left it.
 2. Click **New goal**.
 3. Fill in **Objective** (required), **Completion criteria** and **Constraints**. "Use one item per line."
 4. Optionally add budgets (see [Cost and limits](#cost-and-limits)) with **Add a budget**.

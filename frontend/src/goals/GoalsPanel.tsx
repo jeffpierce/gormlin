@@ -10,6 +10,7 @@ import { GoalCard } from './GoalCard';
 import { GoalEfficiencyPanel } from './GoalEfficiencyPanel';
 import { GoalsEditor, type GoalDraft } from './GoalsEditor';
 import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
+import { useMovablePanel } from '../primitives/drag/useMovablePanel';
 import './GoalsPanel.css';
 
 type Props = { readonly client: HostClient; readonly coordinate: ConversationCoordinate | null; readonly enabled: boolean };
@@ -32,6 +33,8 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
   const [view, setView] = useState<PanelView>({ kind: 'list' });
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  // The panel can be dragged by its header, moved with arrow keys, or sent to the other side; its place is remembered.
+  const movable = useMovablePanel(panel, 'gormlin.goals.panel.position', open);
   const openRef = useRef(open);
   const currentScope = useRef({ key: '', epoch: 0 });
   const requestsInFlight = useRef(new Set<string>());
@@ -158,8 +161,11 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
       disabled={!enabled} onClick={() => setOpen((value) => !value)}>
       Goals{visibleGoals.length ? ` · ${visibleGoals.length}` : ''}
     </button>
-    {open && createPortal(<div className="goals__scrimless" ref={panel} id="goals-panel" role="dialog" aria-label="Persistent goals">
-      <header className="goals__header"><h2>Goals</h2><button className="goals__button" type="button" onClick={() => {
+    {open && createPortal(<div className="goals__scrimless" ref={panel} id="goals-panel" role="dialog" aria-label="Persistent goals" style={movable.style} data-moved={movable.moved || undefined}>
+      <header className="goals__header goals__header--movable" {...movable.dragProps}><h2>Goals</h2>
+        <button className="goals__button goals__move" type="button" aria-label="Move the Goals panel" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Home"
+          title="Drag the header to move this panel. Press to send it to the other side; arrow keys move it; Home puts it back." onClick={movable.toOtherSide} {...movable.keyProps}>Move</button>
+        <button className="goals__button" type="button" onClick={() => {
         setOpen(false); setView({ kind: 'list' }); trigger.current?.focus();
       }}>Close</button></header>
       {!scope ? <p role="status">Open a conversation to manage its goals.</p>
