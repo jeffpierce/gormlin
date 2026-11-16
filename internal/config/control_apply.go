@@ -195,6 +195,7 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 		return Config{}, err
 	}
 	c = applyLoggingGeneral(c, cmd.Patch.General)
+	c = applyPersonNameGeneral(c, cmd.Patch.General)
 	c = applyDAGReplayGeneral(c, cmd.Patch.General)
 	if err := validateDAGReplayLimits(c); err != nil {
 		return Config{}, invalidPolicy(err.Error())

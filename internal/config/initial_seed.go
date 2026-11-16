@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -52,6 +53,14 @@ func PathDefaults() Config {
 		BrowserSearchURLPrefix: defaultBrowserSearchURLPrefix, BrowserSidebarWidth: defaultBrowserSidebarWidth,
 		MaxTokens: defaultMaxTokens, ThinkingLevel: defaultThinkingLevel, Temperature: defaultTemperature,
 		DefaultPermissionTier: seam.PermissionTierFull, ContextCompaction: &contextCompaction}
+}
+
+func userHomeDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		panic(fmt.Errorf("config: resolve user home directory: %w", err))
+	}
+	return home
 }
 
 func freshEmptyProviderSeed(seed Config) Config {

@@ -164,6 +164,7 @@ export interface GeneralPatch {
   readonly dag_replay_per_run_bytes?: number;
   readonly session_mode?: string;
   readonly onboarding?: OnboardingPreference;
+  readonly person_name?: string;
   readonly page_accessibility_policy?: PageAccessibilityPolicy;
   readonly max_tokens?: number;
   readonly session_budget_tokens?: number;
@@ -200,6 +201,7 @@ export interface GeneralSettings {
   readonly dag_replay_per_run_bytes: number;
   readonly session_mode: string;
   readonly onboarding: OnboardingPreference;
+  readonly person_name: string;
   readonly page_accessibility_policy: PageAccessibilityPolicy;
   readonly max_tokens: number;
   readonly session_budget_tokens: number;

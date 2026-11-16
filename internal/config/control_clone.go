@@ -184,6 +184,10 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 			value := *v.Onboarding
 			v.Onboarding = &value
 		}
+		if v.PersonName != nil {
+			value := *v.PersonName
+			v.PersonName = &value
+		}
 		if v.PageAccessibilityPolicy != nil {
 			value := *v.PageAccessibilityPolicy
 			v.PageAccessibilityPolicy = &value

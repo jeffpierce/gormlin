@@ -50,6 +50,7 @@ type fileConfig struct {
 	DAGReplayPerRunBytes             *int64                 `json:"dag_replay_per_run_bytes"`
 	SessionMode                      *string                `json:"session_mode"`
 	Onboarding                       *string                `json:"onboarding"`
+	PersonName                       *string                `json:"person_name"`
 	PageAccessibilityPolicy          *string                `json:"page_accessibility_policy"`
 	MaxTokens                        *int64                 `json:"max_tokens"`
 	ThinkingLevel                    *string                `json:"thinking_level"`
@@ -132,6 +133,7 @@ func SeedWithOptions(flags Flags, options InitialSeedOptions, log *slog.Logger) 
 		"DAGReplayTotalBytes":         "default", "DAGReplayMaxRecords": "default", "DAGReplayPerRunBytes": "default",
 		"SessionMode":                      "default",
 		"Onboarding":                       "default",
+		"PersonName":                       "default",
 		"PageAccessibilityPolicy":          "default",
 		"MaxTokens":                        "default",
 		"ThinkingLevel":                    "default",

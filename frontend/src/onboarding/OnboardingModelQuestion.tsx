@@ -1,6 +1,7 @@
 /**
  * Step 2, "Which model do you want to start with?": the primary agent's starting model, its
- * display name and the default thinking level.
+ * display name, what it should call the person, and the default thinking level. The two names sit
+ * side by side because they are the two halves of who is talking to whom; the person's is optional.
  *
  * The provider listed these models; nobody types a model id. The first model a new
  * conversation fits is selected so the person can simply continue; a model the host
@@ -14,6 +15,7 @@ import type { RefObject } from 'react';
 import { OnboardingStateRow } from './OnboardingStateRow';
 import { preferredChoice, type RouteModels } from './useRouteModels';
 import type { PrimaryAgentFields } from './usePrimaryAgentFields';
+import type { PersonNameField } from './usePersonName';
 import type { ProviderRoute } from '../providers/providerRoutes';
 import { stateFor } from '../state-vocab';
 import { modelInventoryReuseText } from '../bridge/modelInventoryText';
@@ -26,20 +28,23 @@ export interface OnboardingModelQuestionProps {
   readonly busy: boolean;
   readonly onModel: (id: string) => void;
   readonly primary: PrimaryAgentFields;
+  readonly person: PersonNameField;
   readonly heading: RefObject<HTMLHeadingElement>;
 }
 
 const LEDE = 'Your primary agent starts on this model. Change it any time.';
+const PERSON_HELP = 'Optional; your agents will call you by this name.';
 /** The design's levels. A saved value outside them stays selectable so it is never silently replaced. */
 const LEVELS = ['minimal', 'low', 'medium', 'high', 'max'];
 const levelLabel = (level: string): string => level === 'provider_default' ? 'Model default' : level;
 
-export function OnboardingModelQuestion({ route, models, modelId, busy, onModel, primary, heading }: OnboardingModelQuestionProps) {
+export function OnboardingModelQuestion({ route, models, modelId, busy, onModel, primary, person, heading }: OnboardingModelQuestionProps) {
   const empty = models.observed && models.choices.length === 0;
   const noneFits = models.choices.length > 0 && preferredChoice(models.choices) === '';
   const reuseNote = models.inventory ? modelInventoryReuseText(models.inventory) : undefined;
   const levels = primary.level && !LEVELS.includes(primary.level) ? [primary.level, ...LEVELS] : LEVELS;
-  const locked = busy || primary.saving;
+  const locked = busy || primary.saving || person.saving;
+  const agentName = primary.name.trim() || 'your agent';
   return <section className="setup__question">
     <h2 ref={heading} tabIndex={-1}>Which model do you want to start with?</h2>
     <p className="onboarding__lede">{LEDE}</p>
@@ -56,11 +61,21 @@ export function OnboardingModelQuestion({ route, models, modelId, busy, onModel,
     {primary.error && <OnboardingStateRow state={stateFor(primary.loaded ? 'failed' : 'unavailable')} line={primary.error} live="alert"
       retry={{ run: primary.loaded ? () => void primary.save() : primary.read }} />}
     {primary.saving && <OnboardingStateRow state={stateFor('loading')} line="Saving the primary agent" />}
+    {person.error && <OnboardingStateRow state={stateFor(person.loaded ? 'failed' : 'unavailable')} line={person.error} live="alert"
+      retry={{ run: person.loaded ? () => void person.save() : person.read }} />}
     <div className="onboarding__agentGrid">
       {primary.loaded && <div className="setup__field onboarding__agentField onboarding__agentField--name">
         <label htmlFor="setup-agent-name">Display name</label>
         <input id="setup-agent-name" value={primary.name} disabled={locked} maxLength={128} autoComplete="off"
           onChange={(event) => primary.setName(event.target.value)} />
+      </div>}
+      {person.loaded && <div className="setup__field onboarding__agentField onboarding__agentField--person">
+        <label htmlFor="setup-person-name">{`What should ${agentName} call you?`}</label>
+        <input id="setup-person-name" value={person.value} disabled={locked} autoComplete="nickname" spellCheck={false}
+          aria-invalid={person.problem ? true : undefined} aria-describedby="setup-person-name-help setup-person-name-problem"
+          onChange={(event) => person.setValue(event.target.value)} />
+        <small id="setup-person-name-help">{PERSON_HELP}</small>
+        <small id="setup-person-name-problem" className="onboarding__fieldProblem" aria-live="polite">{person.problem}</small>
       </div>}
       {!models.listing && models.choices.length > 0 && <div className="setup__field onboarding__agentField onboarding__agentField--model">
         <label htmlFor="setup-model">Model</label>

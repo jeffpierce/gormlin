@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 
 	"github.com/jeffpierce/gormlin/contracts/catalog"
@@ -88,6 +87,8 @@ type Config struct {
 	SessionMode string `json:"SessionMode,omitempty"`
 	// Onboarding is a profile preference; it never admits or blocks normal work.
 	Onboarding string `json:"onboarding,omitempty"`
+	// PersonName is what the person asked their agents to call them (person_name.go).
+	PersonName string `json:"PersonName,omitempty"`
 	// PageAccessibilityPolicy stores the paired browser accessibility default
 	// chosen during setup. The browser owns applying it and per-site overrides.
 	PageAccessibilityPolicy string `json:"page_accessibility_policy,omitempty"`
@@ -292,12 +293,4 @@ func (c *Config) ResolveModels(log *slog.Logger) error {
 			"model", resolved.ModelID, "source", string(resolved.Source))
 	}
 	return nil
-}
-
-func userHomeDir() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		panic(fmt.Errorf("config: resolve user home directory: %w", err))
-	}
-	return home
 }

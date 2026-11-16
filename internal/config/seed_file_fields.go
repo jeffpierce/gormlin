@@ -33,6 +33,7 @@ var fileConfigFields = []fileConfigField{
 	fileField("dagReplayPerRunBytes", func(f *fileConfig) any { return &f.DAGReplayPerRunBytes }, "dag_replay_per_run_bytes", "DAGReplayPerRunBytes"),
 	fileField("sessionMode", func(f *fileConfig) any { return &f.SessionMode }, "session_mode", "SessionMode"),
 	fileField("onboarding", func(f *fileConfig) any { return &f.Onboarding }, "Onboarding"),
+	fileField("personName", func(f *fileConfig) any { return &f.PersonName }, "person_name", "PersonName"),
 	fileField("pageAccessibilityPolicy", func(f *fileConfig) any { return &f.PageAccessibilityPolicy }, "page_accessibility_policy", "PageAccessibilityPolicy"),
 	fileField("maxTokens", func(f *fileConfig) any { return &f.MaxTokens }, "max_tokens", "MaxTokens"),
 	fileField("thinkingLevel", func(f *fileConfig) any { return &f.ThinkingLevel }, "thinking_level", "ThinkingLevel"),

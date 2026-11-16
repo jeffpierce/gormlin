@@ -66,19 +66,22 @@ type GeneralSettings struct {
 	DAGReplayPerRunBytes             int64                     `json:"dag_replay_per_run_bytes"`
 	SessionMode                      string                    `json:"session_mode"`
 	Onboarding                       OnboardingPreference      `json:"onboarding"`
-	PageAccessibilityPolicy          PageAccessibilityPolicy   `json:"page_accessibility_policy"`
-	MaxTokens                        int64                     `json:"max_tokens"`
-	SessionBudgetTokens              int64                     `json:"session_budget_tokens"`
-	ThinkingLevel                    string                    `json:"thinking_level"`
-	Temperature                      float64                   `json:"temperature"`
-	EditorExecutable                 string                    `json:"editor_executable"`
-	EditorArguments                  []string                  `json:"editor_arguments"`
-	MemoryDatabaseDirectory          string                    `json:"memory_database_directory"`
-	MemoryDefaultDatabase            string                    `json:"memory_default_database"`
-	MemoryEmbeddingOllamaURL         string                    `json:"memory_embedding_ollama_url"`
-	MemoryEmbeddingModel             string                    `json:"memory_embedding_model"`
-	MemoryEmbeddingKeepAlive         string                    `json:"memory_embedding_keep_alive"`
-	MemoryEmbeddingTimeout           int                       `json:"memory_embedding_timeout"`
+	// PersonName is what the person asked their agents to call them; empty is not set.
+	// It is personal data: diagnostics carry only whether it is set and its length.
+	PersonName               string                  `json:"person_name"`
+	PageAccessibilityPolicy  PageAccessibilityPolicy `json:"page_accessibility_policy"`
+	MaxTokens                int64                   `json:"max_tokens"`
+	SessionBudgetTokens      int64                   `json:"session_budget_tokens"`
+	ThinkingLevel            string                  `json:"thinking_level"`
+	Temperature              float64                 `json:"temperature"`
+	EditorExecutable         string                  `json:"editor_executable"`
+	EditorArguments          []string                `json:"editor_arguments"`
+	MemoryDatabaseDirectory  string                  `json:"memory_database_directory"`
+	MemoryDefaultDatabase    string                  `json:"memory_default_database"`
+	MemoryEmbeddingOllamaURL string                  `json:"memory_embedding_ollama_url"`
+	MemoryEmbeddingModel     string                  `json:"memory_embedding_model"`
+	MemoryEmbeddingKeepAlive string                  `json:"memory_embedding_keep_alive"`
+	MemoryEmbeddingTimeout   int                     `json:"memory_embedding_timeout"`
 	// WebSearchBraveKeyConfigured reports that a Brave key is stored; the key itself is never in the view.
 	WebSearchBraveKeyConfigured bool                      `json:"web_search_brave_key_configured"`
 	ContextCompaction           ContextCompactionSettings `json:"context_compaction"`
@@ -94,35 +97,37 @@ type GeneralSettings struct {
 }
 
 type GeneralPatch struct {
-	DefaultPermissionTier            *PermissionTier          `json:"default_permission_tier,omitempty"`
-	ShowThinkingByDefault            *bool                    `json:"show_thinking_by_default,omitempty"`
-	BrowserSidebarCollapsedByDefault *bool                    `json:"browser_sidebar_collapsed_by_default,omitempty"`
-	BrowserSearchURLPrefix           *string                  `json:"browser_search_url_prefix,omitempty"`
-	BrowserSidebarWidth              *int                     `json:"browser_sidebar_width,omitempty"`
-	WorkspaceRoot                    *string                  `json:"workspace_root,omitempty"`
-	BrowserHomepage                  *string                  `json:"browser_homepage,omitempty"`
-	LoggingLevel                     *string                  `json:"logging_level,omitempty"`
-	LoggingFormat                    *string                  `json:"logging_format,omitempty"`
-	LoggingFilePath                  *string                  `json:"logging_file_path,omitempty"`
-	LoggingRetentionBudgetBytes      *int64                   `json:"logging_retention_budget_bytes,omitempty"`
-	DAGReplayTotalBytes              *int64                   `json:"dag_replay_total_bytes,omitempty"`
-	DAGReplayMaxRecords              *int                     `json:"dag_replay_max_records,omitempty"`
-	DAGReplayPerRunBytes             *int64                   `json:"dag_replay_per_run_bytes,omitempty"`
-	SessionMode                      *string                  `json:"session_mode,omitempty"`
-	Onboarding                       *OnboardingPreference    `json:"onboarding,omitempty"`
-	PageAccessibilityPolicy          *PageAccessibilityPolicy `json:"page_accessibility_policy,omitempty"`
-	MaxTokens                        *int64                   `json:"max_tokens,omitempty"`
-	SessionBudgetTokens              *int64                   `json:"session_budget_tokens,omitempty"`
-	ThinkingLevel                    *string                  `json:"thinking_level,omitempty"`
-	Temperature                      *float64                 `json:"temperature,omitempty"`
-	EditorExecutable                 *string                  `json:"editor_executable,omitempty"`
-	EditorArguments                  *[]string                `json:"editor_arguments,omitempty"`
-	MemoryDatabaseDirectory          *string                  `json:"memory_database_directory,omitempty"`
-	MemoryDefaultDatabase            *string                  `json:"memory_default_database,omitempty"`
-	MemoryEmbeddingOllamaURL         *string                  `json:"memory_embedding_ollama_url,omitempty"`
-	MemoryEmbeddingModel             *string                  `json:"memory_embedding_model,omitempty"`
-	MemoryEmbeddingKeepAlive         *string                  `json:"memory_embedding_keep_alive,omitempty"`
-	MemoryEmbeddingTimeout           *int                     `json:"memory_embedding_timeout,omitempty"`
+	DefaultPermissionTier            *PermissionTier       `json:"default_permission_tier,omitempty"`
+	ShowThinkingByDefault            *bool                 `json:"show_thinking_by_default,omitempty"`
+	BrowserSidebarCollapsedByDefault *bool                 `json:"browser_sidebar_collapsed_by_default,omitempty"`
+	BrowserSearchURLPrefix           *string               `json:"browser_search_url_prefix,omitempty"`
+	BrowserSidebarWidth              *int                  `json:"browser_sidebar_width,omitempty"`
+	WorkspaceRoot                    *string               `json:"workspace_root,omitempty"`
+	BrowserHomepage                  *string               `json:"browser_homepage,omitempty"`
+	LoggingLevel                     *string               `json:"logging_level,omitempty"`
+	LoggingFormat                    *string               `json:"logging_format,omitempty"`
+	LoggingFilePath                  *string               `json:"logging_file_path,omitempty"`
+	LoggingRetentionBudgetBytes      *int64                `json:"logging_retention_budget_bytes,omitempty"`
+	DAGReplayTotalBytes              *int64                `json:"dag_replay_total_bytes,omitempty"`
+	DAGReplayMaxRecords              *int                  `json:"dag_replay_max_records,omitempty"`
+	DAGReplayPerRunBytes             *int64                `json:"dag_replay_per_run_bytes,omitempty"`
+	SessionMode                      *string               `json:"session_mode,omitempty"`
+	Onboarding                       *OnboardingPreference `json:"onboarding,omitempty"`
+	// PersonName sets what the agents call the person; an empty string clears it.
+	PersonName               *string                  `json:"person_name,omitempty"`
+	PageAccessibilityPolicy  *PageAccessibilityPolicy `json:"page_accessibility_policy,omitempty"`
+	MaxTokens                *int64                   `json:"max_tokens,omitempty"`
+	SessionBudgetTokens      *int64                   `json:"session_budget_tokens,omitempty"`
+	ThinkingLevel            *string                  `json:"thinking_level,omitempty"`
+	Temperature              *float64                 `json:"temperature,omitempty"`
+	EditorExecutable         *string                  `json:"editor_executable,omitempty"`
+	EditorArguments          *[]string                `json:"editor_arguments,omitempty"`
+	MemoryDatabaseDirectory  *string                  `json:"memory_database_directory,omitempty"`
+	MemoryDefaultDatabase    *string                  `json:"memory_default_database,omitempty"`
+	MemoryEmbeddingOllamaURL *string                  `json:"memory_embedding_ollama_url,omitempty"`
+	MemoryEmbeddingModel     *string                  `json:"memory_embedding_model,omitempty"`
+	MemoryEmbeddingKeepAlive *string                  `json:"memory_embedding_keep_alive,omitempty"`
+	MemoryEmbeddingTimeout   *int                     `json:"memory_embedding_timeout,omitempty"`
 	// WebSearchBraveKey is write-only; an empty string clears the stored key.
 	WebSearchBraveKey *string                    `json:"web_search_brave_key,omitempty"`
 	ContextCompaction *ContextCompactionSettings `json:"context_compaction,omitempty"`
@@ -261,40 +266,4 @@ type ConfigApplyReceipt struct {
 type ConfigControl interface {
 	ReadConfig(context.Context) (ConfigView, error)
 	ApplyConfig(context.Context, ConfigApplyCommand) (ConfigApplyReceipt, error)
-}
-
-// A query with a Period names a saved recurring rule's whole window; the
-// reader measures the period containing its read time (InPeriod).
-type RequestPolicyQuery struct {
-	Scope       RequestLimitScope `json:"scope"`
-	WindowStart time.Time         `json:"window_start"`
-	WindowEnd   time.Time         `json:"window_end"`
-	Period      string            `json:"period,omitempty"`
-}
-
-type RequestPolicySummary struct {
-	RequestPolicyQuery
-	AsOf           time.Time `json:"as_of"`
-	Occupied       int64     `json:"occupied"`
-	PossibleEffect int64     `json:"possible_effect"`
-	Reserved       int64     `json:"reserved"`
-	Held           int64     `json:"held"`
-	Released       int64     `json:"released"`
-	Completeness   string    `json:"completeness"`
-	Reason         string    `json:"reason"`
-}
-
-type RequestPolicyReader interface {
-	PolicySummary(context.Context, RequestPolicyQuery) (RequestPolicySummary, error)
-}
-
-type RequestPolicyDecision struct {
-	DecisionID     OpaqueID          `json:"decision_id"`
-	AttemptID      OpaqueID          `json:"attempt_id"`
-	ConfigRevision ConfigRevision    `json:"config_revision"`
-	PolicyID       string            `json:"policy_id"`
-	Outcome        string            `json:"outcome"`
-	OccupiedBefore int64             `json:"occupied_before"`
-	Rule           *RequestLimitRule `json:"rule,omitempty"`
-	CreatedAt      time.Time         `json:"created_at"`
 }

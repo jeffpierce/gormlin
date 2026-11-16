@@ -16,6 +16,7 @@ import { OnboardingReview } from './OnboardingReview';
 import { designStepOf, footNote, RAIL_COPY, type DesignStep } from './onboardingSteps';
 import { useOnboardingInputObservation } from './useOnboardingInputObservation';
 import { usePrimaryAgentFields } from './usePrimaryAgentFields';
+import { usePersonName } from './usePersonName';
 import { saveSettled, useStartingModelPresence } from './useStartingModelPresence';
 import { stateFor } from '../state-vocab';
 import raccoon from '../assets/raccoon.svg';
@@ -33,6 +34,7 @@ export function OnboardingWizard({ client, topology, ready, accessibility, model
   const flow = useOnboardingFlow(client, topology, ready, modelDefault);
   const ollama = useOllamaSetup(client);
   const primary = usePrimaryAgentFields(client, flow.step === 'model');
+  const person = usePersonName(client, flow.step === 'model');
   // The accessibility answer saves and opens Review in one click: Review lists the starting model only once the saves landed.
   const starting = useStartingModelPresence(client, flow.step === 'done' && saveSettled(accessibility) && saveSettled(modelDefault),
     modelDefault.current?.route_model);
@@ -56,14 +58,16 @@ export function OnboardingWizard({ client, topology, ready, accessibility, model
   const designStep = designStepOf(flow.step);
   const pendingReview = (ollamaSetupAction(ollama.reply?.setup_state) ? 1 : 0) + (starting.presence === 'absent' ? 1 : 0);
   const goto = (step: DesignStep) => { if (step === 'Provider') flow.back(); else flow.toModel(); };
-  // The name and level are written first; the starting model is saved only once they are confirmed.
-  const continueModel = async () => { if (await primary.save()) flow.continueModel(); };
+  // The names and level are written first; the starting model is saved only once they are confirmed. An invalid
+  // person name holds Continue (below), so no write starts that the name would then leave half done.
+  const continueModel = async () => { if (await primary.save() && await person.save()) flow.continueModel(); };
   const continueAction = flow.step === 'provider' ? () => void flow.continueProvider()
     : flow.step === 'model' ? () => void continueModel() : flow.step === 'ollama' ? flow.finishOllama
       : () => { void onOpenGormlin?.(); };
   const label = flow.step === 'done' ? 'Open Gormlin' : flow.step === 'ollama' ? ollamaSetupContinueLabel(ollamaSetupAction(ollama.reply?.setup_state)) : 'Continue';
   const disabled = flow.step === 'provider' ? flow.busy || !flow.canContinueProvider
-    : flow.step === 'model' ? !flow.modelId || !flow.models.observed || primary.saving : onOpenGormlin === undefined && flow.step !== 'ollama';
+    : flow.step === 'model' ? !flow.modelId || !flow.models.observed || primary.saving || person.saving || person.problem !== ''
+      : onOpenGormlin === undefined && flow.step !== 'ollama';
   return <div className="onboarding setup" aria-label="Gormlin first-run setup">
     <aside className="onboarding__rail">
       <img className="onboarding__mark" src={raccoon} alt="" />
@@ -82,7 +86,7 @@ export function OnboardingWizard({ client, topology, ready, accessibility, model
         {flow.step === 'provider' && <OnboardingProviderQuestion account={flow.account} compat={flow.compat} busy={flow.busy} heading={heading} selectedAccount={flow.chosenAccount}
           otherAccounts={flow.existingAccounts} onSetUpAnother={flow.declineExisting} onVerify={() => void flow.continueProvider()} canVerify={flow.canContinueProvider} />}
         {flow.step === 'model' && <>
-          <OnboardingModelQuestion route={flow.compat.kind ? { label: flow.compat.controller.values.displayName || 'Host' } : flow.account.route} models={flow.models} modelId={flow.modelId} busy={false} onModel={flow.setModelId} primary={primary} heading={heading} />
+          <OnboardingModelQuestion route={flow.compat.kind ? { label: flow.compat.controller.values.displayName || 'Host' } : flow.account.route} models={flow.models} modelId={flow.modelId} busy={false} onModel={flow.setModelId} primary={primary} person={person} heading={heading} />
           {flow.route && flow.route.execution_modes.length > 1 && <label>Execution mode<select value={flow.mode}
             onChange={(event) => flow.setMode(event.target.value as typeof flow.mode)}>{flow.route.execution_modes.map((mode) => <option key={mode} value={mode}>{mode === 'ordinary' ? 'Chat' : 'Native agent'}</option>)}</select></label>}
         </>}

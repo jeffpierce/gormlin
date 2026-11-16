@@ -100,6 +100,10 @@ func applyFileConfig(cfg *Config, from map[string]string, file fileConfig) error
 		cfg.Onboarding = *file.Onboarding
 		from["Onboarding"] = "file"
 	}
+	if file.PersonName != nil {
+		cfg.PersonName = NormalizePersonName(*file.PersonName)
+		from["PersonName"] = "file"
+	}
 	if file.PageAccessibilityPolicy != nil {
 		cfg.PageAccessibilityPolicy = *file.PageAccessibilityPolicy
 		from["PageAccessibilityPolicy"] = "file"

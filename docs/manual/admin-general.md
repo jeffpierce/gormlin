@@ -8,6 +8,12 @@ The page is a form made of titled groups. Edit any field and a small mark shows 
 
 If a value is invalid, saving is refused with a message that names the field and the allowed range, for example `Sidebar width must be a whole number from 180 to 360 pixels.` Your draft stays on screen.
 
+### You
+
+| Label | What it does |
+| --- | --- |
+| What to call you | The name your agents use for you, the same one setup asks for. It takes effect with your next message, with no restart. Optional: leave it blank and no name is sent. Up to 64 characters of letters in any script, spaces, apostrophes and hyphens. |
+
 ### Model defaults
 
 The fallback model settings, used when a chat or an agent does not say otherwise.

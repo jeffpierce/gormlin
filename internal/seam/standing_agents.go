@@ -19,6 +19,9 @@ type StandingAgentDefinition struct {
 	DisplayName  string `json:"display_name"`
 	Enabled      bool   `json:"enabled"`
 	Instructions string `json:"-"`
+	// PersonName is what the person asked to be called, filled from configuration
+	// when the definition is resolved for a turn; empty when they gave no name.
+	PersonName string `json:"-"`
 	// Entry numbers in the Palace agents database (a tooltip shows them).
 	AgentDefEntry     int64 `json:"agent_def_entry"`
 	SoulEntry         int64 `json:"soul_entry,omitempty"`
@@ -65,11 +68,22 @@ type StandingAgentRefusal struct {
 	AgentDefEntry int64 `json:"agent_def_entry,omitempty"`
 }
 
+// EffectiveInstructions is the standing-agent text every provider request
+// carries: the soul, role and agent_instructions entries, then a Person
+// section naming who the agent works with when the person gave a name. With no
+// name the entries' text is sent unchanged.
 func (d *StandingAgentDefinition) EffectiveInstructions() string {
 	if d == nil {
 		return ""
 	}
-	return d.Instructions
+	if d.PersonName == "" {
+		return d.Instructions
+	}
+	person := "Person:\nThe person you work with asks to be called " + d.PersonName + "."
+	if d.Instructions == "" {
+		return person
+	}
+	return d.Instructions + "\n\n" + person
 }
 
 // StandingAgentResolver reads a standing agent from Palace. A nil definition

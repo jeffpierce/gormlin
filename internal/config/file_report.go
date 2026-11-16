@@ -35,7 +35,7 @@ type FileReport struct {
 // described by shape only, never by the decoder's text.
 var sensitiveFileKeys = map[string]bool{
 	"providers": true, "mcpServers": true, "billingSources": true, "providerOrigin": true,
-	"browserHomepage": true, "editorArguments": true, "memoryEmbeddingOllamaURL": true,
+	"browserHomepage": true, "editorArguments": true, "memoryEmbeddingOllamaURL": true, "personName": true,
 }
 
 // ReadBootstrapFileReport reads gormlin.json once and returns the input

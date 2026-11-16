@@ -49,6 +49,7 @@ func renderedSources(cfg Config, from map[string]string) []Source {
 		{field: "ShowThinkingByDefault", value: fmt.Sprintf("%t", !cfg.HideThinkingByDefault)},
 		{field: "BrowserSidebarCollapsedByDefault", value: fmt.Sprintf("%t", cfg.BrowserTrailCollapsedByDefault)},
 		{field: "Onboarding", value: cfg.Onboarding},
+		{field: "PersonName", value: renderPersonName(cfg.PersonName)},
 		{field: "PageAccessibilityPolicy", value: cfg.PageAccessibilityPolicy},
 		{field: "MaxTokens", value: fmt.Sprintf("%d", cfg.MaxTokens)},
 		{field: "ThinkingLevel", value: cfg.ThinkingLevel},

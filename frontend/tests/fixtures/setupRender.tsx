@@ -11,6 +11,7 @@ import { OnboardingModelQuestion } from '../../src/onboarding/OnboardingModelQue
 import { OnboardingStateRow } from '../../src/onboarding/OnboardingStateRow';
 import { modelChoices, preferredChoice, type RouteModels } from '../../src/onboarding/useRouteModels';
 import type { PrimaryAgentFields } from '../../src/onboarding/usePrimaryAgentFields';
+import type { PersonNameField } from '../../src/onboarding/usePersonName';
 import { routeScreen } from '../../src/onboarding/providerRouteScreen';
 import { PROVIDER_ROUTES, providerRoute, type ProviderRouteId } from '../../src/providers/providerRoutes';
 import type { DiscoveredCredentialSource } from '../../src/bridge/generated/providers.gen';
@@ -28,6 +29,9 @@ export const renderConsentPanel = (props: ClaudeCodeConsentPanelProps): string =
 /** The primary agent's name and level before the host's values were read: the two fields are not shown. */
 const UNREAD_PRIMARY: PrimaryAgentFields = { loaded: false, name: '', level: '', saving: false, error: '',
   setName: () => undefined, setLevel: () => undefined, read: () => undefined, save: async () => true };
+/** What to call the person, before the host's value was read: the field is not shown. */
+const UNREAD_PERSON: PersonNameField = { loaded: false, value: '', problem: '', saving: false, error: '',
+  setValue: () => undefined, read: () => undefined, save: async () => true };
 
 /** Question 2 with a listing (and its start-window answer, when given) that came from a mocked host. */
 export function renderModelQuestion(routeId: ProviderRouteId, models: readonly ProviderModel[], modelId: string,
@@ -37,7 +41,7 @@ export function renderModelQuestion(routeId: ProviderRouteId, models: readonly P
     preferred: preferredChoice(choices) };
   const noop = () => undefined;
   return renderToStaticMarkup(<OnboardingModelQuestion route={providerRoute(routeId)} models={listing}
-    modelId={modelId} busy={false} onModel={noop} primary={UNREAD_PRIMARY} heading={{ current: null }} />);
+    modelId={modelId} busy={false} onModel={noop} primary={UNREAD_PRIMARY} person={UNREAD_PERSON} heading={{ current: null }} />);
 }
 
 /** A failed listing: one state row carrying the host's own cause word. */
@@ -45,7 +49,7 @@ export function renderModelFailure(routeId: ProviderRouteId, failure: string): s
   const listing: RouteModels = { choices: [], listing: false, observed: false, failure };
   const noop = () => undefined;
   return renderToStaticMarkup(<OnboardingModelQuestion route={providerRoute(routeId)} models={listing}
-    modelId="" busy={false} onModel={noop} primary={UNREAD_PRIMARY} heading={{ current: null }} />);
+    modelId="" busy={false} onModel={noop} primary={UNREAD_PRIMARY} person={UNREAD_PERSON} heading={{ current: null }} />);
 }
 
 /** Question 1's row for one route, rendered from real discovery rows. */

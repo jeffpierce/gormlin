@@ -64,9 +64,13 @@
 .onboarding button:disabled { cursor: not-allowed; opacity: .55; }
 .onboarding .onboarding__step:disabled { cursor: default; opacity: 1; }
 .onboarding__agentGrid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 22px; max-width: 980px; margin-top: 28px; }
-/* The design's grid: the name on the first row (span 2), the model and the thinking level side by side below it (span 3 each). */
+/* The design's grid: the name on the first row (span 2), the model and the thinking level side by side below it (span 3 each).
+ * What the agent should call the person fills the rest of the first row, beside the agent's own name. */
 .onboarding__agentGrid .onboarding__agentField { grid-column: span 3; max-width: none; min-width: 0; margin: 0; gap: 7px; }
 .onboarding__agentGrid .onboarding__agentField--name { grid-column: 1 / span 2; }
+.onboarding__agentGrid .onboarding__agentField--person { grid-column: 3 / span 4; }
+.onboarding__agentGrid .onboarding__agentField > input[aria-invalid="true"] { border-color: var(--color-border-danger); }
+.onboarding__agentGrid .onboarding__fieldProblem { color: var(--color-error-text); }
 .onboarding__agentGrid .onboarding__agentField--model { grid-column: 1 / span 3; }
 .onboarding__agentGrid .onboarding__agentField > label { color: var(--onboarding-label); font-size: var(--font-size-13); font-weight: 600; }
 .onboarding__agentGrid .onboarding__agentField > input { width: 100%; min-height: 44px; }

@@ -1,0 +1,10 @@
+/* Fixture page frame only: each state is stacked and the app's own scrolling containers are opened up. */
+html, body, #root { margin: 0; }
+body { background: var(--color-shell-chat); color: var(--color-text-primary); font-family: var(--font-sans); }
+.yourName { display: flex; flex-direction: column; }
+.yourName__state { border-bottom: 8px solid var(--color-shell-divider); }
+.yourName__state--admin { padding: 8px 24px 24px; background: var(--color-panel-content); }
+.yourName__caption { margin: 0; padding: 8px 16px; color: var(--color-text-emphasis); background: var(--color-review-header); font: 600 var(--font-size-12-5) var(--font-sans); }
+.yourName__state--admin .yourName__caption { margin: 0 -24px; }
+.yourName__state .onboarding, .yourName__state .onboarding__main { overflow: visible; }
+.yourName__state .onboarding__content { overflow: visible; }
