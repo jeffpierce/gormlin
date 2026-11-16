@@ -81,7 +81,12 @@ export function Select({
       <label className="select__label" htmlFor={controlId}>
         <span id={labelId}>
           {label}
-          {dirty ? <span className="select__dirty-dot" aria-hidden="true" /> : null}
+          {dirty ? (
+            <>
+              <span className="select__dirty-dot" aria-hidden="true" />
+              <span className="select__dirty-word" aria-hidden="true">Unsaved</span>
+            </>
+          ) : null}
         </span>
       </label>
       <span className="select__control-wrap">

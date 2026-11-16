@@ -48,8 +48,8 @@ export interface TextTokens {
   readonly muted: CssVariable<'color-text-muted'>;
   readonly onPrimary: CssVariable<'color-primary-text'>;
   readonly state: StateTextTokens;
-  /** The design gives only an upper bound; keep the unresolved slot typed. */
-  readonly disabled: PendingToken;
+  /** Disabled text only; the value sits at or below the design bound. */
+  readonly disabled: CssVariable<'color-text-disabled'>;
 }
 
 export type IndicatorTokens = {
@@ -157,13 +157,6 @@ export const surface = {
   primary: cssVar('color-primary'),
 } as const satisfies SurfaceTokens;
 
-const pendingDisabledText = {
-  status: 'PENDING',
-  // The design gives only this upper bound; no exact value was observed.
-  question:
-    'What exact dark-theme disabled-text value within the design bound of <= 0.68 clears the intended contrast target?',
-} as const satisfies PendingToken;
-
 export const text = {
   primary: cssVar('color-text-primary'),
   emphasis: cssVar('color-text-emphasis'),
@@ -179,7 +172,7 @@ export const text = {
     cancelled: cssVar('color-state-cancelled-text'),
     pending: cssVar('color-state-pending-text'),
   },
-  disabled: pendingDisabledText,
+  disabled: cssVar('color-text-disabled'),
 } as const satisfies TextTokens;
 
 export const indicator = {
@@ -284,12 +277,6 @@ export const themeSlots = {
 } as const satisfies Readonly<Record<ThemeName, ThemeSlot>>;
 
 export const pendingTokenDecisions = [
-  {
-    family: 'text',
-    token: 'disabled',
-    status: 'PENDING',
-    question: pendingDisabledText.question,
-  },
   {
     family: 'theme',
     token: 'light palette',

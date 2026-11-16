@@ -17,6 +17,8 @@
      * appears by default. Operator text-size preferences may go smaller.
      * The project lead explicitly requires smaller sizes, including Compact.
      */
+    --font-size-9-5: calc(0.59375rem * var(--ui-text-scale, 1)); /* 9.5px: avatar initials only */
+    --font-size-10: calc(0.625rem * var(--ui-text-scale, 1)); /* 10px: count badges and avatar initials only */
     --font-size-10-5: calc(0.65625rem * var(--ui-text-scale, 1)); /* 10.5px — below floor; column-header/mono metadata use only */
     --font-size-11: calc(0.6875rem * var(--ui-text-scale, 1)); /* 11px — below floor; column-header/mono metadata use only */
     --font-size-11-5: calc(0.71875rem * var(--ui-text-scale, 1)); /* 11.5px — the type floor; column headers, mono metadata */

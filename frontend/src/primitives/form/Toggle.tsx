@@ -93,7 +93,12 @@ export function Toggle({
       <div className="toggle__copy">
         <span id={labelId} className="toggle__label">
           {label}
-          {dirty ? <span className="toggle__dirty-dot" aria-hidden="true" /> : null}
+          {dirty ? (
+            <>
+              <span className="toggle__dirty-dot" aria-hidden="true" />
+              <span className="toggle__dirty-word" aria-hidden="true">Unsaved</span>
+            </>
+          ) : null}
         </span>
         {description !== undefined ? (
           <span id={descriptionId} className="toggle__description">

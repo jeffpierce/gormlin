@@ -10,7 +10,7 @@
     --color-surface-scrim: oklch(0.06 0.01 260 / 0.66); /* use: modal scrim; contrast: overlay */
     --color-surface-selected: oklch(0.20 0.04 272); /* use: selected row/tab; contrast: selected background */
 
-    /* Filled controls: this is the only button pair; hue variants are not new pairs. */
+    /* Filled controls: bg oklch(0.34 0.14 hue) with text oklch(0.98 0.01 hue). The primary pair is hue 275; the error pair below is the same recipe at hue 25. */
     --color-action-primary-background: oklch(0.34 0.14 275); /* use: filled primary buttons; contrast: AAA 7:1 class */
     --color-action-primary-text: oklch(0.98 0.01 275); /* use: words on filled primary buttons; contrast: AAA 7:1 class */
 
@@ -63,6 +63,33 @@
     --color-badge-count-text: oklch(0.90 0.12 195); /* use: count badge word; contrast: AAA pair 9.54:1 */
     --color-action-ruling-background: oklch(0.82 0.14 80); /* use: ruling action fill; contrast: AAA pair */
     --color-action-ruling-text: oklch(0.15 0.02 80); /* use: words on ruling action; contrast: AAA pair */
+
+    /* Filled error button: the filled-control recipe at hue 25 (crash card reload). */
+    --color-action-error-background: oklch(0.34 0.14 25); /* use: filled error-action buttons; contrast: AAA 7:1 class */
+    --color-action-error-text: oklch(0.98 0.01 25); /* use: words on filled error-action buttons; contrast: AAA 7:1 class */
+
+    /* Plain badge: neutral pair for badges that carry a count with no state hue. */
+    --color-badge-plain-background: oklch(0.24 0.01 260); /* use: plain badge fill; contrast: AAA pair 11.4:1 */
+    --color-badge-plain-text: oklch(0.88 0.01 260); /* use: plain badge word; contrast: AAA pair 11.4:1 */
+
+    /* Board lane surfaces. */
+    --color-surface-lane-body: oklch(0.155 0.008 260); /* use: lane table body; contrast: surface */
+    --color-surface-lane-selected: oklch(0.185 0.02 268); /* use: selected lane background; contrast: selected background */
+
+    /* Disabled text: never for content the user must read; contrast: disabled, exempt. */
+    --color-text-disabled: oklch(0.62 0.01 260); /* use: disabled text only; contrast: disabled */
+
+    /* Names CSS already uses for the error, warning and focus roles. Aliases, not new values. */
+    --color-danger: var(--color-error); /* use: danger borders and indicators; contrast: indicator class */
+    --color-border-danger: var(--color-error); /* use: danger borders; contrast: indicator class */
+    --color-danger-text: var(--color-error-text); /* use: danger words; contrast: text AAA 7:1 class */
+    --color-text-danger: var(--color-error-text); /* use: danger words; contrast: text AAA 7:1 class */
+    --color-text-failed: var(--color-error-text); /* use: failed words; contrast: text AAA 7:1 class */
+    --color-state-error-indicator: var(--color-error); /* use: failed indicator; contrast: indicator class */
+    --indicator-failed: var(--color-error); /* use: failed indicator; contrast: indicator class */
+    --color-text-warning: var(--color-warning-text); /* use: warning words; contrast: text AAA 7:1 class */
+    --color-focus-ring: var(--color-border-focus); /* use: focus outline; contrast: focus indicator */
+    --border-subtle: var(--color-border-subtle); /* use: quiet dividers; contrast: structural */
 
     /* Effects: use for shadows only; contrast: non-text effect class. */
     --color-shadow-menu: oklch(0 0 0 / 0.6); /* use: menu shadow; contrast: effect */

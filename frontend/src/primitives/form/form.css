@@ -1,7 +1,7 @@
 .toggle,
 .select {
   --form-control-surface: var(--color-surface-sunken);
-  --form-control-surface-selected: var(--color-primary);
+  --form-control-surface-selected: var(--color-border-selected);
   --form-control-border: var(--color-border-default);
   --form-control-focus: var(--color-border-focus);
   --form-control-text: var(--color-text-primary);
@@ -102,6 +102,14 @@
   background: var(--form-control-dirty);
 }
 
+.toggle__dirty-word,
+.select__dirty-word {
+  margin-inline-start: var(--space-sm);
+  color: var(--color-info-text);
+  font-size: var(--font-size-12);
+  font-weight: var(--font-weight-semibold);
+}
+
 .select {
   display: flex;
   min-width: 0;
@@ -196,7 +204,6 @@
 
   .toggle__dirty-dot,
   .select__dirty-dot {
-    forced-color-adjust: none;
     background: Highlight;
   }
 
