@@ -54,7 +54,7 @@ func (a *Authority) applyLiveControl(ctx context.Context, v *liveInvocation, han
 		} else if cancel != nil {
 			cancel()
 		}
-		a.stopOwnedTurnChildren(ctx, v.op)
+		a.leaveTurnChildrenRunning(v.op, "live_control")
 		return nil
 	}
 	var native seam.ProviderLiveResult

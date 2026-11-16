@@ -33,6 +33,7 @@ func TestGuardedCancelReleasesBeforeCallbacks(t *testing.T) {
 		}
 		callbacks++
 	}
+	// A guarded stop of the turn leaves the subagent it started running.
 	if err := a.RegisterTurnChildStopper(op.operationID, "child", func(context.Context, CancellationCause) (ChildStopDisposition, error) {
 		if !scope.TryLock() {
 			t.Fatal("scope held during child callback")
@@ -40,7 +41,7 @@ func TestGuardedCancelReleasesBeforeCallbacks(t *testing.T) {
 		scope.Unlock()
 		children++
 		return ChildStopStopped, nil
-	}); err != nil {
+	}, func(context.Context) (bool, error) { return false, nil }); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
@@ -49,8 +50,8 @@ func TestGuardedCancelReleasesBeforeCallbacks(t *testing.T) {
 			t.Fatalf("cancel = %s, %v", outcome, err)
 		}
 	}
-	if callbacks != 2 || children != 1 || op.cancellationCause != CancellationCauseParentTurnStop {
-		t.Fatalf("callbacks=%d children=%d cause=%s", callbacks, children, op.cancellationCause)
+	if callbacks != 2 || children != 0 || op.childStopSummary.LeftRunning != 1 || op.cancellationCause != CancellationCauseParentTurnStop {
+		t.Fatalf("callbacks=%d children=%d left=%d cause=%s", callbacks, children, op.childStopSummary.LeftRunning, op.cancellationCause)
 	}
 }
 

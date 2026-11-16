@@ -49,3 +49,28 @@ func TestTurnChildStopRejectsUnqualifiedAndTerminalWithoutEvidence(t *testing.T)
 		t.Fatalf("observed finish not recognized: %q, %v", got, err)
 	}
 }
+
+// A stopped turn's closing line counts a subagent as finished only from saved
+// evidence the stop path also treats as finished.
+func TestChildWorkFinishedReadsSavedState(t *testing.T) {
+	target := seam.ConversationCoordinate{ConversationID: "child-conversation"}
+	terminal := &seam.WorkInvocation{Command: seam.WorkDispatchCommand{Target: target},
+		Accepted: seam.Accepted{Envelope: seam.Envelope{OperationID: "op"}}, Result: &seam.Result{Envelope: seam.Envelope{OperationID: "op"}, Outcome: seam.OutcomeCompleted}}
+	running := &seam.WorkInvocation{Command: seam.WorkDispatchCommand{Target: target}, Accepted: seam.Accepted{Envelope: seam.Envelope{OperationID: "op"}}}
+	for name, tc := range map[string]struct {
+		snapshot seam.WorkExecutionSnapshot
+		finished bool
+	}{
+		"queued":                 {seam.WorkExecutionSnapshot{}, false},
+		"running":                {seam.WorkExecutionSnapshot{Invocation: running, CurrentTarget: target}, false},
+		"terminal":               {seam.WorkExecutionSnapshot{Invocation: terminal, CurrentTarget: target}, true},
+		"rollover pending":       {seam.WorkExecutionSnapshot{Invocation: terminal, CurrentTarget: target, RolloverPending: true}, false},
+		"continues in successor": {seam.WorkExecutionSnapshot{Invocation: terminal, RolloverCommandID: "r", CurrentTarget: seam.ConversationCoordinate{ConversationID: "successor"}}, false},
+		"stopped before start":   {seam.WorkExecutionSnapshot{Stop: &seam.ChildStopReceipt{}}, true},
+		"admission refused":      {seam.WorkExecutionSnapshot{Decision: &seam.WorkAdmissionDecision{}}, true},
+	} {
+		if got := childWorkFinished(tc.snapshot); got != tc.finished {
+			t.Errorf("%s: finished=%v, want %v", name, got, tc.finished)
+		}
+	}
+}

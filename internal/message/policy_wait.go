@@ -70,7 +70,7 @@ func (a *Authority) waitForPolicyPark(ctx context.Context, job *dispatchJob, par
 				} else if cancel != nil {
 					cancel()
 				}
-				a.stopOwnedTurnChildren(ctx, job.op)
+				a.leaveTurnChildrenRunning(job.op, "policy_park")
 				return nil, context.Canceled
 			case "resumed", "cancelled", "superseded", "settled":
 				// Another owner already changed this lifetime. Do not run the

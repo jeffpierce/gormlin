@@ -13,11 +13,59 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
+// registerTurnChildStopper ties the admitted subagent to the turn that spawned
+// it. The turn's stop leaves the subagent running; the stopper runs only when
+// the subagent was admitted after that stop began, and the observer reads its
+// saved state for the stopped turn's closing line.
 func registerTurnChildStopper(cfg Config, execution tools.ExecutionContext, admission seam.ChildAdmission) error {
-	return cfg.Messages.RegisterTurnChildStopper(execution.OperationID, admission.WorkOriginID,
+	parent, origin := execution.OperationID, admission.WorkOriginID
+	return cfg.Messages.RegisterTurnChildStopper(parent, origin,
 		func(ctx context.Context, cause message.CancellationCause) (message.ChildStopDisposition, error) {
-			return stopTurnChild(ctx, cfg, execution.OperationID, admission.WorkOriginID, cause)
+			return stopTurnChild(ctx, cfg, parent, origin, cause)
+		},
+		func(ctx context.Context) (bool, error) {
+			return observeTurnChildFinished(ctx, cfg, parent, origin)
 		})
+}
+
+// observeTurnChildFinished reads one subagent's saved execution without
+// changing it. A subagent whose admission is still settling is running.
+func observeTurnChildFinished(ctx context.Context, cfg Config, parentOperationID, originID seam.OpaqueID) (bool, error) {
+	if ctx == nil || cfg.Store == nil || cfg.Lifetime == nil {
+		return false, errors.New("child state authority unavailable")
+	}
+	producer, identity, err := cfg.Store.OpenChildMessageProducer(ctx, cfg.Lifetime, parentOperationID, originID)
+	if err != nil {
+		return false, err
+	}
+	if identity.ResourceID != parentOperationID {
+		return false, errors.New("child state producer does not match its parent turn")
+	}
+	snapshot, err := cfg.Store.ReadWorkExecution(ctx, producer, originID)
+	if err != nil {
+		var pending *seam.WorkAdmissionUnsettledError
+		if errors.As(err, &pending) {
+			return false, nil
+		}
+		return false, err
+	}
+	return childWorkFinished(snapshot), nil
+}
+
+// childWorkFinished classifies a saved execution the way the stop path does:
+// a terminal latest invocation, a stop before admission, or a refused
+// admission has finished; queued, running and continuing work has not.
+func childWorkFinished(snapshot seam.WorkExecutionSnapshot) bool {
+	if snapshot.RolloverPending {
+		return false
+	}
+	if inv := snapshot.Invocation; inv != nil {
+		if snapshot.RolloverCommandID != "" && snapshot.CurrentTarget.ConversationID != inv.Command.Target.ConversationID {
+			return false
+		}
+		return observedTerminalChildInvocation(inv)
+	}
+	return snapshot.Stop != nil || snapshot.Decision != nil
 }
 
 func stopTurnChild(ctx context.Context, cfg Config, parentOperationID, originID seam.OpaqueID, cause message.CancellationCause) (message.ChildStopDisposition, error) {

@@ -38,9 +38,7 @@ type opState struct {
 	cancelCauseFunc          context.CancelCauseFunc
 	cancellationCause        CancellationCause
 	ownedChildren            map[seam.OpaqueID]*ownedTurnChild
-	childStopStarted         bool
-	childStopDone            chan struct{}
-	childStopCause           CancellationCause
+	childrenLeftRunning      bool // this turn's stop already decided about its subagents
 	childStopSummary         ChildStopSummary
 	acceptedAt               time.Time
 	attemptID                seam.OpaqueID

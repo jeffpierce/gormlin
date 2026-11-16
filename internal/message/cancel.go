@@ -28,7 +28,8 @@ func (a *Authority) Cancel(ctx context.Context, targetOperationID seam.OpaqueID)
 }
 
 // CancelWithCause preserves an attributable, fixed-schema cause in the target
-// operation context. It is used when a parent Stop cascades to an exact child.
+// operation context. It is used when a subagent admitted after its turn's
+// stop is stopped, and when a stop reaches a work admission still settling.
 func (a *Authority) CancelWithCause(ctx context.Context, targetOperationID seam.OpaqueID, cause CancellationCause) (seam.CancelOutcome, error) {
 	return a.cancelWithGuard(ctx, targetOperationID, cause, nil)
 }
@@ -40,8 +41,8 @@ func (a *Authority) CancelWithCause(ctx context.Context, targetOperationID seam.
 type CancelGuard func(context.Context, seam.OpaqueID) (release func(), err error)
 
 // CancelWithGuard commits the exact in-flight cancellation while the guard
-// is held. Scope and message locks are released before any cancellation or
-// child-stop callback. A refused guard leaves the target unchanged.
+// is held. Scope and message locks are released before any cancellation
+// callback. A refused guard leaves the target unchanged.
 func (a *Authority) CancelWithGuard(ctx context.Context, targetOperationID seam.OpaqueID, cause CancellationCause, guard CancelGuard) (seam.CancelOutcome, error) {
 	if guard == nil {
 		return "", errors.New("message: cancellation guard is required")
@@ -131,8 +132,9 @@ func (a *Authority) cancelWithGuard(ctx context.Context, targetOperationID seam.
 	} else if cancelFunc != nil {
 		cancelFunc()
 	}
+	// A turn's stop ends only that turn; the subagents it started keep running.
 	if dispatchStarted {
-		a.stopOwnedTurnChildren(ctx, target)
+		a.leaveTurnChildrenRunning(target, "cancel")
 	}
 
 	var children ChildStopSummary
@@ -141,10 +143,12 @@ func (a *Authority) cancelWithGuard(ctx context.Context, targetOperationID seam.
 		children = target.childStopSummary
 		a.mu.Unlock()
 	}
+	// children_stopped and the three counts after it are only subagents
+	// admitted after the stop began; every earlier one is left running.
 	log.Info("message: cancel", "receipt", true, "decision_point", "cancellation", "decision", "cancel_requested",
 		"target_operation_id", targetOperationID, "outcome", outcome, "cause", cause,
-		"children_owned", children.Owned, "children_stopped", children.Stopped,
-		"children_cancel_requested", children.CancelRequested,
+		"children_owned", children.Owned, "children_left_running", children.LeftRunning,
+		"children_stopped", children.Stopped, "children_cancel_requested", children.CancelRequested,
 		"children_already_terminal", children.AlreadyTerminal,
 		"children_stop_unconfirmed", children.Unconfirmed)
 	return outcome, nil
