@@ -1,14 +1,28 @@
 package conversation
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
+	"sync/atomic"
 )
+
+// workReplayOpens counts transcript files opened to read retained history,
+// so the cost of a read can be observed as a number of files, not guessed.
+var workReplayOpens atomic.Int64
 
 // Select one retained home while holding the same owner lock as placement
 // changes. Reads stream outside that lock, then revalidate the open file.
-func openWorkReplaySnapshot(files *TranscriptFiles, conversation string) (*os.File, string, string, os.FileInfo, uint64, error) {
+// Under a pinned history the pinned length bounds the read instead.
+func openWorkReplaySnapshot(ctx context.Context, files *TranscriptFiles, conversation string) (*os.File, string, string, os.FileInfo, uint64, error) {
+	if holder := workReplayPinFor(ctx, files); holder != nil {
+		pin, err := holder.get()
+		if err != nil {
+			return nil, "", "", nil, 0, err
+		}
+		return pin.open(files, conversation)
+	}
 	files.mu.Lock()
 	needsRecovery := files.uncertain[conversation]
 	files.mu.Unlock()
@@ -27,6 +41,7 @@ func openWorkReplaySnapshot(files *TranscriptFiles, conversation string) (*os.Fi
 		return nil, "", "", nil, 0, err
 	}
 	epoch := files.uncertainEpoch[conversation]
+	workReplayOpens.Add(1)
 	file, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		files.mu.Unlock()
@@ -44,7 +59,7 @@ func openWorkReplaySnapshot(files *TranscriptFiles, conversation string) (*os.Fi
 		return nil, "", "", nil, 0, fmt.Errorf("work replay: sync retained transcript: %w", err)
 	}
 	files.mu.Lock()
-	err = verifyWorkReplaySnapshotLocked(files, conversation, path, file, info, epoch)
+	err = verifyWorkReplaySnapshotLocked(files, conversation, path, file, info, epoch, false)
 	if err == nil && needsRecovery {
 		delete(files.uncertain, conversation)
 		delete(files.open, conversation)
@@ -84,13 +99,18 @@ func workReplayPlacement(files *TranscriptFiles, conversation string) (string, s
 	return archived, id, nil
 }
 
-func verifyWorkReplaySnapshot(files *TranscriptFiles, conversation, priorPath string, file *os.File, prior os.FileInfo, epoch uint64) error {
+func verifyWorkReplaySnapshot(ctx context.Context, files *TranscriptFiles, conversation, priorPath string, file *os.File, prior os.FileInfo, epoch uint64) error {
+	pinned := workReplayPinFor(ctx, files) != nil
 	files.mu.Lock()
 	defer files.mu.Unlock()
-	return verifyWorkReplaySnapshotLocked(files, conversation, priorPath, file, prior, epoch)
+	return verifyWorkReplaySnapshotLocked(files, conversation, priorPath, file, prior, epoch, pinned)
 }
 
-func verifyWorkReplaySnapshotLocked(files *TranscriptFiles, conversation, priorPath string, file *os.File, prior os.FileInfo, epoch uint64) error {
+// verifyWorkReplaySnapshotLocked requires the same file, placement and write
+// certainty the read began with. An unpinned read also requires the same
+// length; a pinned read requires at least the pinned length, because it never
+// reads past it and transcripts only grow by appended lines.
+func verifyWorkReplaySnapshotLocked(files *TranscriptFiles, conversation, priorPath string, file *os.File, prior os.FileInfo, epoch uint64, pinned bool) error {
 	if files.uncertainEpoch[conversation] != epoch {
 		return fmt.Errorf("work replay: transcript write is uncertain")
 	}
@@ -106,7 +126,11 @@ func verifyWorkReplaySnapshotLocked(files *TranscriptFiles, conversation, priorP
 	if err != nil {
 		return err
 	}
-	if !os.SameFile(prior, current) || !os.SameFile(prior, openInfo) || current.Size() != prior.Size() || openInfo.Size() != prior.Size() {
+	if !os.SameFile(prior, current) || !os.SameFile(prior, openInfo) {
+		return fmt.Errorf("work replay: retained transcript changed during inspection")
+	}
+	shorter := current.Size() < prior.Size() || openInfo.Size() < prior.Size()
+	if shorter || (!pinned && (current.Size() != prior.Size() || openInfo.Size() != prior.Size())) {
 		return fmt.Errorf("work replay: retained transcript changed during inspection")
 	}
 	return nil

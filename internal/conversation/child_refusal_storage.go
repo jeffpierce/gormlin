@@ -68,6 +68,23 @@ func (s *Store) retainedRefusals(ctx context.Context) ([]seam.ChildResultCapture
 	return all, nil
 }
 
+// originRefusals reads the capture failures saved on one child's own job,
+// the only place a refusal for that child is kept.
+func (s *Store) originRefusals(origin seam.OpaqueID) ([]seam.ChildResultCaptureRefusal, error) {
+	job, _, err := s.homes.Jobs.ReadRetained(string(origin))
+	if err != nil {
+		return nil, fmt.Errorf("read child capture failures: %w", err)
+	}
+	var rec childOriginRecord
+	if job.Kind != childJobKind || json.Unmarshal(job.Body, &rec) != nil || rec.Admission.WorkOriginID != origin {
+		return nil, fmt.Errorf("child assignment %s has unreadable or inconsistent identity", origin)
+	}
+	if err = validateRetainedChildRefusals(rec); err != nil {
+		return nil, fmt.Errorf("child assignment %s: %w", origin, err)
+	}
+	return rec.CaptureRefusals, nil
+}
+
 func validRetainedChildRefusal(rec childOriginRecord, r seam.ChildResultCaptureRefusal) bool {
 	return r.SchemaVersion == seam.ChildResultCaptureRefusalSchema && r.RefusalID != "" && r.CommandID != "" && r.Sequence > 0 &&
 		r.ChildWorkOriginID == rec.Admission.WorkOriginID && r.ParentConversationID == rec.Admission.Destination.ConversationID &&

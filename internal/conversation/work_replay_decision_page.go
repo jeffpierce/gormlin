@@ -27,7 +27,10 @@ func (s *Store) scanRetainedWorkDecisions(ctx context.Context, origin seam.Opaqu
 	if err != nil {
 		return out, 0, err
 	}
-	version, idle := transcriptEpochSnapshot(files)
+	version, idle, err := replayEpochSnapshot(ctx, files)
+	if err != nil {
+		return out, 0, err
+	}
 	if !idle {
 		return out, 0, fmt.Errorf("work replay: transcript mutation is in progress")
 	}
@@ -77,7 +80,7 @@ func (s *Store) scanRetainedWorkDecisions(ctx context.Context, origin seam.Opaqu
 			return workReplayDecisionPage{}, 0, fmt.Errorf("work replay: decision page evidence changed")
 		}
 	}
-	unlock, stable := lockTranscriptEpoch(files, version)
+	unlock, stable := lockReplayEpoch(ctx, files, version)
 	if !stable {
 		return workReplayDecisionPage{}, 0, fmt.Errorf("work replay: decision page inventory changed")
 	}

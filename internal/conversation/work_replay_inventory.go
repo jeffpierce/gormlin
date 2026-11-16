@@ -2,13 +2,11 @@ package conversation
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -24,7 +22,10 @@ func (s *Store) scanRetainedWorkCommand(ctx context.Context, command seam.Opaque
 	if err != nil {
 		return out, 0, err
 	}
-	version, idle := transcriptEpochSnapshot(files)
+	version, idle, err := replayEpochSnapshot(ctx, files)
+	if err != nil {
+		return out, 0, err
+	}
 	if !idle {
 		return out, 0, fmt.Errorf("work replay: transcript mutation is in progress")
 	}
@@ -36,7 +37,7 @@ func (s *Store) scanRetainedWorkCommand(ctx context.Context, command seam.Opaque
 			return workReplayCommandRead{}, 0, err
 		}
 	}
-	unlock, stable := lockTranscriptEpoch(files, version)
+	unlock, stable := lockReplayEpoch(ctx, files, version)
 	if !stable {
 		return workReplayCommandRead{}, 0, fmt.Errorf("work replay: retained transcript inventory changed")
 	}
@@ -60,9 +61,17 @@ func (s *Store) scanWorkCommandHome(ctx context.Context, root string, optional b
 	})
 }
 
+// walkRetainedWorkHome visits every retained transcript in root. Under a
+// pinned history it visits exactly the pinned ones: a transcript created after
+// the pinned instant was empty then, and a pinned one missing from root fails.
 func walkRetainedWorkHome(ctx context.Context, root string, optional bool, visit func(seam.OpaqueID) error) (err error) {
+	pin, err := workReplayPinForDir(ctx, root)
+	if err != nil {
+		return err
+	}
+	pinnedSeen := 0
 	dir, err := os.Open(root)
-	if errors.Is(err, os.ErrNotExist) && optional {
+	if errors.Is(err, os.ErrNotExist) && optional && (pin == nil || pin.inDir[root] == 0) {
 		return nil
 	}
 	if err != nil {
@@ -75,27 +84,27 @@ func walkRetainedWorkHome(ctx context.Context, root string, optional bool, visit
 		}
 		entries, readErr := dir.ReadDir(128)
 		for _, entry := range entries {
-			name := entry.Name()
-			if !strings.HasPrefix(name, "gen-") {
+			id, keep, nameErr := retainedTranscriptName(entry, root)
+			if nameErr != nil {
+				return nameErr
+			}
+			if !keep {
 				continue
 			}
-			if !strings.HasSuffix(name, ".jsonl") {
-				return fmt.Errorf("work replay: unrecognized transcript filename in %s", filepath.Base(root))
+			if pin != nil {
+				if !pin.byPath[filepath.Join(root, entry.Name())] {
+					continue
+				}
+				pinnedSeen++
 			}
-			info, infoErr := entry.Info()
-			if infoErr != nil || !info.Mode().IsRegular() {
-				return fmt.Errorf("work replay: invalid transcript file in %s: %v", filepath.Base(root), infoErr)
-			}
-			encoded := strings.TrimSuffix(strings.TrimPrefix(name, "gen-"), ".jsonl")
-			raw, decodeErr := hex.DecodeString(encoded)
-			if decodeErr != nil || len(raw) == 0 || hex.EncodeToString(raw) != encoded || !boundedIdentity(string(raw), 512) {
-				return fmt.Errorf("work replay: unreadable transcript identity in %s", filepath.Base(root))
-			}
-			if visitErr := visit(seam.OpaqueID(raw)); visitErr != nil {
+			if visitErr := visit(id); visitErr != nil {
 				return visitErr
 			}
 		}
 		if readErr == io.EOF {
+			if pin != nil && pinnedSeen != pin.inDir[root] {
+				return fmt.Errorf("work replay: transcript placement changed during inspection")
+			}
 			return nil
 		}
 		if readErr != nil {

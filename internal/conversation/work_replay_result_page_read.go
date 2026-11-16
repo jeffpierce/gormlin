@@ -13,7 +13,7 @@ func (s *Store) scanResultPageConversation(ctx context.Context, conversation, or
 	if err != nil {
 		return err
 	}
-	file, path, id, info, epoch, err := openWorkReplaySnapshot(files, string(conversation))
+	file, path, id, info, epoch, err := openWorkReplaySnapshot(ctx, files, string(conversation))
 	if err != nil {
 		return err
 	}
@@ -56,7 +56,7 @@ func (s *Store) scanResultPageConversation(ctx context.Context, conversation, or
 		return visit(retainedWorkResultSource{Source: source, CommandID: line.WorkReplay.Command.CommandID})
 	})
 	if err == nil {
-		err = verifyWorkReplaySnapshot(files, string(conversation), path, file, info, epoch)
+		err = verifyWorkReplaySnapshot(ctx, files, string(conversation), path, file, info, epoch)
 	}
 	return err
 }

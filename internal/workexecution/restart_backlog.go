@@ -8,19 +8,23 @@ import (
 	"github.com/jeffpierce/gormlin/internal/conversation"
 )
 
-const maxRestartDeliveries = 25
-
 type restartEntry struct {
 	candidate conversation.ChildRestartCandidate
 	retry     retryState
+	attempts  int
+	held      int
+	warned    map[string]struct{}
+	// seen is the retained-history version an attempt that was held started
+	// from. Until it moves, the same history would give the same answer.
+	seen string
 }
 
-// All fields are owned by reconcileMu. Entries are process-local references to
-// existing jobs, not enrollments: this queue cannot resume a child's execution.
+// All fields are owned by the restart settler goroutine. Entries are
+// process-local references to existing jobs, not enrollments: this queue
+// cannot resume a child's execution.
 type restartBacklog struct {
 	loaded    bool
 	entries   []restartEntry
-	cursor    int
 	initRetry retryState
 }
 
@@ -35,79 +39,92 @@ func nextRestartRetry(old retryState) retryState {
 	return retryState{delay: delay, until: time.Now().Add(delay)}
 }
 
-func (e *Executor) deliverRestartedChildren(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, 700*time.Millisecond)
-	defer cancel()
+// settleRestartedChildren settles the children that were running when the
+// previous process stopped, on its own goroutine for the life of the backlog.
+// Classifying one reads the whole retained transcript history, which takes
+// seconds on a large profile, so it never runs on the reconcile loop. A
+// restart candidate is a child of the previous process, never an origin this
+// process enrolled, so the loop never reconciles the same origin; where the
+// two paths meet, the capture and publication owners deliver a result at most
+// once.
+func (e *Executor) settleRestartedChildren() {
+	defer close(e.restartDone)
+	for {
+		wait, finished := e.restartPass(e.ctx)
+		if finished || e.ctx.Err() != nil {
+			return
+		}
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+// restartPass makes one attempt at every due entry. It returns how long to wait
+// before the next pass and whether the backlog is finished.
+func (e *Executor) restartPass(ctx context.Context) (time.Duration, bool) {
 	b := &e.restart
-	if err := ctx.Err(); err != nil || time.Now().Before(b.initRetry.until) {
-		return
+	if wait := time.Until(b.initRetry.until); wait > 0 {
+		return wait, false
 	}
 	if !b.loaded {
 		candidates, err := e.store.RestartChildCandidates()
 		if err != nil {
 			b.initRetry = nextRestartRetry(b.initRetry)
 			e.notes.Fail(e.log, slog.LevelError, "restart_scan", boundedError(err), "restarted child scan held", "cause", boundedError(err), "effect", "boot-only scan retried with bounded backoff")
-			return
+			return b.initRetry.delay, false
 		}
 		for _, c := range candidates {
 			b.entries = append(b.entries, restartEntry{candidate: c})
 		}
-		b.loaded = true
+		b.loaded, b.initRetry = true, retryState{}
 		e.notes.Recover(e.log, "restart_scan", "restarted child scan recovered")
-		e.log.Info("restart result backlog captured", "receipt", true, "candidates", len(b.entries), "max_candidates_per_tick", maxRestartDeliveries)
+		e.log.Info("restart result backlog captured", "receipt", true, "candidates", len(b.entries))
 	}
-	if len(b.entries) == 0 {
-		return
-	}
-	snapshot, err := e.readConfig(ctx)
-	if err != nil {
-		b.initRetry = nextRestartRetry(b.initRetry)
-		e.notes.Fail(e.log, slog.LevelWarn, "restart_config", boundedError(err), "restart result configuration held", "cause", boundedError(err), "effect", "backlog retained; retried with bounded backoff")
-		return
-	}
-	b.initRetry = retryState{}
-	e.notes.Recover(e.log, "restart_config", "restart result configuration recovered")
-	budget := min(maxRestartDeliveries, len(b.entries))
-	for checked := 0; checked < budget && len(b.entries) > 0; checked++ {
-		if ctx.Err() != nil {
-			return
-		}
-		if b.cursor >= len(b.entries) {
-			b.cursor = 0
-		}
-		entry := &b.entries[b.cursor]
-		if time.Now().Before(entry.retry.until) {
-			b.cursor++
-			continue
-		}
-		c, err := e.store.ClassifyRestartCandidate(ctx, entry.candidate)
-		err = at("classify_restart_child", err)
-		done := err == nil && (c.Case == conversation.RestartDelivered || c.Case == conversation.RestartNoDelivery)
-		if err == nil && !done && c.Delivery == nil {
-			e.log.Warn("restart result lacks parent selection", "receipt", true, "work_origin_id", safeID(entry.candidate.Origin), "effect", "no payer selected; child remains interrupted for operator review")
-			if c.Case == conversation.RestartDecision || c.Case == conversation.RestartResult {
-				err = e.captureRestartOutcomeForReview(ctx, c)
+	settled, kept := 0, b.entries[:0]
+	for i := range b.entries {
+		entry := b.entries[i]
+		if ctx.Err() == nil && b.initRetry.until.IsZero() && e.restartDue(&entry) {
+			// The live configuration is read for each attempt, so a long pass
+			// never delivers against a revision read minutes earlier.
+			snapshot, err := e.readConfig(ctx)
+			if err != nil {
+				b.initRetry = nextRestartRetry(b.initRetry)
+				e.notes.Fail(e.log, slog.LevelWarn, "restart_config", boundedError(err), "restart result configuration held", "cause", boundedError(err), "effect", "backlog retained; retried with bounded backoff")
 			} else {
-				done = true
+				e.notes.Recover(e.log, "restart_config", "restart result configuration recovered")
+				if e.attemptRestart(ctx, &entry, snapshot.Revision, len(b.entries)-settled-1) {
+					settled++
+					continue
+				}
 			}
 		}
-		if err == nil && !done && c.Delivery != nil {
-			err = e.deliverRestarted(ctx, c, snapshot.Revision)
-			done = err == nil && !c.ContinueOrigin
-		}
-		key := "restart:" + string(entry.candidate.Origin) + ":" + string(entry.candidate.ResultID)
-		if err != nil {
-			entry.retry = nextRestartRetry(entry.retry)
-			e.notes.Fail(e.log, slog.LevelWarn, key, boundedError(err), "restarted child delivery held", "work_origin_id", safeID(entry.candidate.Origin), "result_id", safeID(c.ResultID), "cause", boundedError(err), "effect", "fresh evidence retried with backoff; uncertain activation is never replayed")
-			b.cursor++
-			continue
-		}
-		if done {
-			e.notes.Recover(e.log, key, "restarted child delivery reconciled")
-			e.log.Info("restart result reconciled", "receipt", true, "work_origin_id", safeID(entry.candidate.Origin), "result_id", safeID(c.ResultID), "disposition", c.Case, "remaining", len(b.entries)-1)
-			b.entries = append(b.entries[:b.cursor], b.entries[b.cursor+1:]...)
-		} else {
-			b.cursor++
-		}
+		kept = append(kept, entry)
 	}
+	b.entries = kept
+	if len(b.entries) == 0 {
+		return 0, true
+	}
+	if !b.initRetry.until.IsZero() {
+		wait := time.Until(b.initRetry.until)
+		b.initRetry.until = time.Time{}
+		return max(wait, e.interval), false
+	}
+	b.initRetry = retryState{}
+	wait := maxBackoff
+	for _, entry := range b.entries {
+		wait = min(wait, time.Until(entry.retry.until))
+	}
+	return max(wait, e.interval), false
+}
+
+// restartDue reports whether an entry may be attempted now: its backoff has
+// passed and, if it was held, the retained history has changed since.
+func (e *Executor) restartDue(entry *restartEntry) bool {
+	if time.Now().Before(entry.retry.until) {
+		return false
+	}
+	return entry.seen == "" || e.store.RetainedHistoryVersion() != entry.seen
 }

@@ -124,7 +124,7 @@ func qualifyWorkResumeIntent(cmd seam.SendCommand, accepted seam.Accepted, accep
 }
 
 func ensureActiveWorkResumeTranscript(ctx context.Context, files *TranscriptFiles, cmd seam.SendCommand, accepted seam.Accepted, acceptedJSON []byte, frozen seam.WorkDispatchCommand) (err error) {
-	file, path, transcriptID, info, epoch, err := openWorkReplaySnapshot(files, string(cmd.ConversationID))
+	file, path, transcriptID, info, epoch, err := openWorkReplaySnapshot(ctx, files, string(cmd.ConversationID))
 	if err != nil {
 		return err
 	}
@@ -176,7 +176,7 @@ func ensureActiveWorkResumeTranscript(ctx context.Context, files *TranscriptFile
 	if err != nil {
 		return err
 	}
-	return verifyWorkReplaySnapshot(files, string(cmd.ConversationID), path, file, info, epoch)
+	return verifyWorkReplaySnapshot(ctx, files, string(cmd.ConversationID), path, file, info, epoch)
 }
 
 func sameJSONValue(a, b any) bool {

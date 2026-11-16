@@ -10,6 +10,10 @@ import (
 // readColdChildProviderResult discovers the original command without trusting
 // a caller-provided replacement, then requires the same retained-history epoch
 // at each qualification step. A missing or changed history remains unknown.
+// A caller that pinned the history (PinRetainedHistory) reads one instant of
+// it: what this reads (the result source, its admission and its terminal
+// result) is never rewritten once retained, so lines appended meanwhile cannot
+// change its answer and do not fail it.
 func (s *Store) readColdChildProviderResult(ctx context.Context, producer *WorkProducer, origin seam.OpaqueID, source seam.ChildResultSource) (seam.Result, seam.OpaqueID, error) {
 	var zero seam.Result
 	after := ""

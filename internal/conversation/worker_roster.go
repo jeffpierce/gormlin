@@ -37,7 +37,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 			return page, admissionProtocol("worker_roster_cursor", "The worker roster cursor is invalid.")
 		}
 	}
-	origins, stamp, pendingOrigins, err := s.workerRosterOrigins(ctx)
+	origins, err := s.workerRosterOrigins(ctx)
 	if err != nil {
 		return page, err
 	}
@@ -207,15 +207,9 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 		s.annotateLegacyChildDelivery(ctx, &row)
 		appendRow(row)
 	}
-	// The visitor's rows are provisional until all subsequent roster work is
-	// complete and its owning Store's retained snapshot is still current.
+	// Each row is what its worker showed while this page was read. A worker
+	// that changes during the read is shown as changed by the next read.
 	if err := ctx.Err(); err != nil {
-		return seam.WorkerRosterPage{}, err
-	}
-	if s.homes.Jobs.RetainedStamp() != stamp {
-		return seam.WorkerRosterPage{}, fmt.Errorf("worker assignments changed while the roster was read; refresh the worker list")
-	}
-	if err := validateWorkerRosterPending(root, pendingOrigins, page.Rows); err != nil {
 		return seam.WorkerRosterPage{}, err
 	}
 	return page, nil

@@ -68,9 +68,9 @@ func (s *Store) childRestartCandidates(bootOnly bool) ([]ChildRestartCandidate, 
 	return out, nil
 }
 
-// ClassifyRestartCandidate rereads current evidence on every retry. A missing
+// classifyRestartCandidate rereads current evidence on every retry. A missing
 // parent/job is an observable wait, not successful delivery or permission to run.
-func (s *Store) ClassifyRestartCandidate(ctx context.Context, candidate ChildRestartCandidate) (ChildRestartCase, error) {
+func (s *Store) classifyRestartCandidate(ctx context.Context, candidate ChildRestartCandidate) (ChildRestartCase, error) {
 	if err := ctx.Err(); err != nil {
 		return ChildRestartCase{}, err
 	}

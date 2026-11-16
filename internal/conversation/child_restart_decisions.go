@@ -24,7 +24,7 @@ func (s *Store) nextRestartDecision(ctx context.Context, rec childOriginRecord, 
 			return nil, false, false, false, scanErr
 		}
 		if page.AdmissionUnknown {
-			return nil, false, false, false, fmt.Errorf("the child's legacy admission history needs reconciliation")
+			return nil, false, false, false, RestartReviewError{fmt.Errorf("the child's legacy admission history needs reconciliation")}
 		}
 		finished, unfinished = finished || page.HasFinishedAdmission, unfinished || page.HasUnfinishedAdmission
 		for _, item := range page.Sources {

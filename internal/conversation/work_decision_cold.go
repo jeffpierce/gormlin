@@ -69,7 +69,7 @@ func (s *Store) readRetainedWorkDecision(ctx context.Context, producer *WorkProd
 	if err != nil {
 		return zero, err
 	}
-	unlock, stable := lockTranscriptEpoch(files, version)
+	unlock, stable := lockReplayEpoch(ctx, files, version)
 	if !stable {
 		return zero, journalError(seam.CodeRouteUnavailable, "work_decision_history_changed", "The retained decision changed during verification.")
 	}

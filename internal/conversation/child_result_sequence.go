@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
@@ -22,6 +23,33 @@ func (s *Store) prepareChildResultSequence(ctx context.Context, st *childState) 
 	if ready {
 		return nil
 	}
+	// The high-water mark must come from one unchanged inventory, so a scan
+	// that saw jobs change is repeated inside this call, a bounded number of
+	// times, rather than failing the capture that asked for it.
+	var err error
+	for attempt := 0; attempt < childResultSequenceScans; attempt++ {
+		var high int64
+		if high, err = s.scanChildResultSequence(ctx); err == nil {
+			st.mu.Lock()
+			if high > st.resultSeq {
+				st.resultSeq = high
+			}
+			st.resultSeqReady = true
+			st.mu.Unlock()
+			return nil
+		}
+		if !errors.Is(err, errChildResultsChanged) {
+			return err
+		}
+	}
+	return err
+}
+
+const childResultSequenceScans = 5
+
+var errChildResultsChanged = errors.New("retained child results changed while initializing ordering; retry")
+
+func (s *Store) scanChildResultSequence(ctx context.Context) (int64, error) {
 	sequences := make(map[int64]seam.OpaqueID)
 	ids := make(map[seam.OpaqueID]bool)
 	var high int64
@@ -55,17 +83,11 @@ func (s *Store) prepareChildResultSequence(ctx context.Context, st *childState) 
 		}
 		return nil
 	})
+	if errors.Is(err, jobfiles.ErrRetainedChanged) || (err == nil && s.homes.Jobs.RetainedStamp() != stamp) {
+		return 0, errChildResultsChanged
+	}
 	if err != nil {
-		return fmt.Errorf("read retained child result ordering: %w", err)
+		return 0, fmt.Errorf("read retained child result ordering: %w", err)
 	}
-	if s.homes.Jobs.RetainedStamp() != stamp {
-		return fmt.Errorf("retained child results changed while initializing ordering; retry")
-	}
-	st.mu.Lock()
-	if high > st.resultSeq {
-		st.resultSeq = high
-	}
-	st.resultSeqReady = true
-	st.mu.Unlock()
-	return nil
+	return high, nil
 }

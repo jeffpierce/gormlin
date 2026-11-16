@@ -8,13 +8,13 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func (e *Executor) reconcile(ctx context.Context) (err error) {
-	e.deliverRestartedChildren(ctx)
 	// Every producer shares the conversation inbox. Wake origins retain source
 	// provenance; this executor never turns them into separate provider calls.
 	defer func() {
@@ -53,19 +53,21 @@ func (e *Executor) reconcile(ctx context.Context) (err error) {
 		if e.delayed(enrollment.Command.WorkOriginID) {
 			continue
 		}
+		start := time.Now()
 		n, err := e.reconcileOne(ctx, enrollment, snapshot.Revision, sends < maxSendsPerTick)
 		if err != nil {
 			if e.parkMissingParent(ctx, enrollment, err) {
 				continue
 			}
 			e.hold(enrollment.Command.WorkOriginID, err)
-			e.log.Warn("enrollment held", "work_origin_id", safeID(enrollment.Command.WorkOriginID), "cause", boundedError(err), "effect", "enrolled work not advanced; retried with backoff")
+			e.enrollmentHeld(enrollment.Command.WorkOriginID, err, time.Since(start))
 			continue
 		}
 		if n {
 			sends++
 		}
 		e.clearHold(enrollment.Command.WorkOriginID)
+		e.enrollmentAdvanced(enrollment.Command.WorkOriginID, time.Since(start))
 		e.mu.Lock()
 		delete(e.parked, string(enrollment.Command.WorkOriginID))
 		e.mu.Unlock()

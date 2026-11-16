@@ -71,14 +71,17 @@ type Executor struct {
 	done   chan struct{}
 	close  sync.Once
 
+	restartDone chan struct{}
+
 	mu           sync.Mutex
 	cursor       int64
 	backoff      map[string]retryState
 	parked       map[string]struct{}
 	sourceCursor map[string]string
 	published    map[string]struct{}
+	enrollHolds  map[string]*enrollHold
 	reconcileMu  sync.Mutex
-	restart      restartBacklog
+	restart      restartBacklog // owned by the restart settler goroutine
 }
 
 type retryState struct {
@@ -113,9 +116,11 @@ func New(ctx context.Context, cfg Config) (*Executor, error) {
 	e := &Executor{jobResults: cfg.JobResults, jobPublisher: cfg.JobPublisher, store: cfg.Store, messages: cfg.Messages, endpoint: cfg.Endpoint,
 		readConfig: cfg.ReadConfig, openProducer: cfg.OpenProducer, goalChildren: cfg.GoalChildren, log: cfg.Logger.With("module", string(seam.ModuleConversation), "component", "workexecution"),
 		interval: cfg.Interval, ctx: serviceCtx, cancel: cancel, done: make(chan struct{}),
-		backoff: make(map[string]retryState), sourceCursor: make(map[string]string),
-		published: make(map[string]struct{}), parked: make(map[string]struct{})}
+		restartDone: make(chan struct{}),
+		backoff:     make(map[string]retryState), sourceCursor: make(map[string]string),
+		published: make(map[string]struct{}), parked: make(map[string]struct{}), enrollHolds: make(map[string]*enrollHold)}
 	e.log.Info("work executor started", "receipt", true, "endpoint_id", cfg.Endpoint.EndpointID, "page_size", pageSize, "max_sends_per_tick", maxSendsPerTick, "interval", cfg.Interval)
+	go e.settleRestartedChildren()
 	go e.loop()
 	return e, nil
 }
@@ -129,6 +134,7 @@ func (e *Executor) Close() {
 	e.close.Do(func() {
 		e.cancel()
 		<-e.done
+		<-e.restartDone
 		e.reconcileMu.Lock()
 		e.reconcileMu.Unlock()
 		e.log.Info("work executor stopped", "receipt", true, "endpoint_id", e.endpoint.EndpointID)
@@ -137,9 +143,6 @@ func (e *Executor) Close() {
 
 func (e *Executor) loop() {
 	defer close(e.done)
-	e.reconcileMu.Lock()
-	e.deliverRestartedChildren(e.ctx)
-	e.reconcileMu.Unlock()
 	for {
 		select {
 		case <-e.ctx.Done():

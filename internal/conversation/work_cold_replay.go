@@ -98,7 +98,7 @@ func (w *WorkDispatch) retainedWorkReplay(ctx context.Context, origin dispatchOr
 	if !occurrence.Found && !w.isFreshHostPlanLocked(requested) {
 		return nil, journalError(seam.CodeRouteUnavailable, "work_replay_absence_unknown", "The original work history is unavailable; a new operation cannot be inferred.")
 	}
-	unlock, stable := lockTranscriptEpoch(files, version)
+	unlock, stable := lockReplayEpoch(ctx, files, version)
 	if !stable {
 		return nil, journalError(seam.CodeRouteUnavailable, "work_replay_changed_during_read", "Work history changed during verification; retry.")
 	}

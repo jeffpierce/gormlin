@@ -2,6 +2,7 @@ package workexecution
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -57,4 +58,56 @@ func boundedError(err error) string {
 		parts[i] = trim(strings.Join(strings.Fields(safe), " "), 160)
 	}
 	return trim(strings.Join(parts, "; "), 768)
+}
+
+// causeClass names a hold's cause by its stage and innermost error, without
+// the identities it was reached through, so the same failure met in another
+// conversation is the same cause.
+func causeClass(err error) string {
+	root := err
+	for next := errors.Unwrap(root); next != nil; next = errors.Unwrap(root) {
+		root = next
+	}
+	return errorStage(err) + ": " + trim(fmt.Sprintf("%T %s", root, root.Error()), 160)
+}
+
+// causeDetail is a hold's whole error text, which names the step that failed
+// (boundedError keeps only typed leaves), plus the underlying cause a typed
+// error keeps out of its message, with the filesystem paths it carries
+// replaced and secrets redacted.
+func causeDetail(err error) string {
+	text := err.Error()
+	var typed seam.TypedError
+	if errors.As(err, &typed) && typed.UnderlyingCause.Message != "" && !strings.Contains(text, typed.UnderlyingCause.Message) {
+		text += " (cause: " + typed.UnderlyingCause.Message + ")"
+	}
+	hide := func(path string) {
+		if path != "" {
+			text = strings.ReplaceAll(text, path, "<path>")
+		}
+	}
+	var visit func(error, int)
+	visit = func(current error, depth int) {
+		if current == nil || depth > 12 {
+			return
+		}
+		switch e := current.(type) {
+		case *os.PathError:
+			hide(e.Path)
+			visit(e.Err, depth+1)
+		case *os.LinkError:
+			hide(e.Old)
+			hide(e.New)
+			visit(e.Err, depth+1)
+		case interface{ Unwrap() []error }:
+			for _, child := range e.Unwrap() {
+				visit(child, depth+1)
+			}
+		case interface{ Unwrap() error }:
+			visit(e.Unwrap(), depth+1)
+		}
+	}
+	visit(err, 0)
+	safe, _ := diag.RedactOperatorSummary(text)
+	return trim(strings.Join(strings.Fields(safe), " "), 512)
 }

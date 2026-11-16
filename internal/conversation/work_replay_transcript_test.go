@@ -132,7 +132,7 @@ func TestWorkReplaySnapshotRejectsConcurrentUncertainWrite(t *testing.T) {
 	if _, err := files.AppendWorkAdmission(ctx, "conv", "operation", 1, raw, origin, cmd); err != nil {
 		t.Fatal(err)
 	}
-	file, path, _, info, epoch, err := openWorkReplaySnapshot(files, "conv")
+	file, path, _, info, epoch, err := openWorkReplaySnapshot(ctx, files, "conv")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestWorkReplaySnapshotRejectsConcurrentUncertainWrite(t *testing.T) {
 	files.mu.Lock()
 	files.markTranscriptUncertain("conv")
 	files.mu.Unlock()
-	if err := verifyWorkReplaySnapshot(files, "conv", path, file, info, epoch); err == nil {
+	if err := verifyWorkReplaySnapshot(ctx, files, "conv", path, file, info, epoch); err == nil {
 		t.Fatal("a concurrent uncertain write was treated as settled")
 	}
 }

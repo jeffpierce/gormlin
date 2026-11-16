@@ -10,7 +10,13 @@ import (
 )
 
 // ReadChildOutcomeSources discovers actual retained sources; capture still
-// validates the entire source through the authoritative C6 reader.
+// validates the entire source through the authoritative C6 reader. It reads
+// only this process's state and the child's own job: every origin read here
+// was admitted and enrolled by this process, so each of its outcome sources
+// (a decision, an invocation result, a stop) is recorded in that state when
+// it is made. Sources that exist only in retained history belong to children
+// of an earlier process, which the restart classification reads. Nothing here
+// waits for, or fails because of, writes to other conversations or jobs.
 func (s *Store) ReadChildOutcomeSources(ctx context.Context, producer *WorkProducer, origin seam.OpaqueID, afterKey string, limit int) (out seam.ChildOutcomeSourcePage, err error) {
 	if err = producer.validFor(s); err != nil {
 		return out, err
@@ -33,14 +39,6 @@ func (s *Store) ReadChildOutcomeSources(ctx context.Context, producer *WorkProdu
 	if err != nil {
 		return out, err
 	}
-	retained, version, err := s.scanRetainedWorkDecisions(ctx, origin, producer.identity, afterKey, limit)
-	if err != nil {
-		return out, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "child_decision_history", "The child's retained outcome sources cannot be verified.")
-	}
-	if retained.AdmissionUnknown {
-		return out, journalError(seam.CodeRouteUnavailable, "child_decision_history_unknown", "The child's retained outcome sources need reconciliation.")
-	}
-	candidates = append(candidates, retained.Sources...)
 	if stop, stopErr := s.childStop(origin); stopErr != nil {
 		return out, stopErr
 	} else if stop != nil {
@@ -75,8 +73,7 @@ func (s *Store) ReadChildOutcomeSources(ctx context.Context, producer *WorkProdu
 		out.HasMore = true
 		candidates = candidates[:limit]
 	}
-	out.HasMore = out.HasMore || retained.HasMore
-	refusals, err := s.retainedRefusals(ctx)
+	refusals, err := s.originRefusals(origin)
 	if err != nil {
 		return seam.ChildOutcomeSourcePage{}, err
 	}
@@ -98,15 +95,6 @@ func (s *Store) ReadChildOutcomeSources(ctx context.Context, producer *WorkProdu
 	if len(raw) > 16<<20 {
 		return seam.ChildOutcomeSourcePage{}, admissionProtocol("source_page_bounds", "The child source page exceeds its read bound.")
 	}
-	files, err := s.archiveFiles()
-	if err != nil {
-		return seam.ChildOutcomeSourcePage{}, err
-	}
-	unlock, stable := lockTranscriptEpoch(files, version)
-	if !stable {
-		return seam.ChildOutcomeSourcePage{}, journalError(seam.CodeRouteUnavailable, "child_decision_history_changed", "The child's outcome sources changed; retry.")
-	}
-	unlock()
 	return out, nil
 }
 

@@ -28,7 +28,10 @@ func (s *Store) scanRetainedWorkResults(ctx context.Context, origin seam.OpaqueI
 	if err != nil {
 		return out, 0, err
 	}
-	version, idle := transcriptEpochSnapshot(files)
+	version, idle, err := replayEpochSnapshot(ctx, files)
+	if err != nil {
+		return out, 0, err
+	}
 	if !idle {
 		return out, 0, fmt.Errorf("work result: transcript mutation in progress")
 	}
@@ -74,7 +77,7 @@ func (s *Store) scanRetainedWorkResults(ctx context.Context, origin seam.OpaqueI
 		work.mu.Unlock()
 		return retainedWorkResultPage{}, 0, fmt.Errorf("work result: child owner changed during discovery")
 	}
-	unlock, stable := lockTranscriptEpoch(files, version)
+	unlock, stable := lockReplayEpoch(ctx, files, version)
 	if !stable {
 		work.mu.Unlock()
 		return retainedWorkResultPage{}, 0, fmt.Errorf("work result: history changed during discovery")

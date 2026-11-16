@@ -37,6 +37,7 @@ type ChildRestartCase struct {
 	Source         *seam.ChildResultSource
 	ContinueOrigin bool
 	Err            error
+	Inspection     RestartInspection
 	candidate      ChildRestartCandidate
 }
 

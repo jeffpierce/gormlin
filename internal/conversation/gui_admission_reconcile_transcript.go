@@ -11,7 +11,7 @@ import (
 // Inspect the complete active JSONL before appending; malformed or ambiguous
 // history is never repaired or treated as proof of an absent admission.
 func ensureActiveGUIResumeTranscript(ctx context.Context, files *TranscriptFiles, cmd seam.SendCommand, accepted seam.Accepted, acceptedJSON []byte) (err error) {
-	file, path, transcriptID, info, epoch, err := openWorkReplaySnapshot(files, string(cmd.ConversationID))
+	file, path, transcriptID, info, epoch, err := openWorkReplaySnapshot(ctx, files, string(cmd.ConversationID))
 	if err != nil {
 		return err
 	}
@@ -48,5 +48,5 @@ func ensureActiveGUIResumeTranscript(ctx context.Context, files *TranscriptFiles
 	if err != nil {
 		return err
 	}
-	return verifyWorkReplaySnapshot(files, string(cmd.ConversationID), path, file, info, epoch)
+	return verifyWorkReplaySnapshot(ctx, files, string(cmd.ConversationID), path, file, info, epoch)
 }

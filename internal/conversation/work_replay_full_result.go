@@ -54,7 +54,7 @@ func (s *Store) readRetainedWorkFullResult(ctx context.Context, producer *WorkPr
 	if err != nil {
 		return zero, 0, err
 	}
-	file, path, id, info, epoch, err := openWorkReplaySnapshot(files, string(occurrence.ConversationID))
+	file, path, id, info, epoch, err := openWorkReplaySnapshot(ctx, files, string(occurrence.ConversationID))
 	if err != nil {
 		return zero, 0, err
 	}
@@ -93,7 +93,7 @@ func (s *Store) readRetainedWorkFullResult(ctx context.Context, producer *WorkPr
 		err = errors.New("work result: full terminal identity differs from retained admission")
 	}
 	if err == nil {
-		err = verifyWorkReplaySnapshot(files, string(occurrence.ConversationID), path, file, info, epoch)
+		err = verifyWorkReplaySnapshot(ctx, files, string(occurrence.ConversationID), path, file, info, epoch)
 	}
 	if err != nil {
 		return zero, 0, err
@@ -110,7 +110,7 @@ func (s *Store) readRetainedWorkFullResult(ctx context.Context, producer *WorkPr
 		work.mu.Unlock()
 		return zero, 0, fmt.Errorf("work result: original child owner changed during inspection")
 	}
-	unlock, stable := lockTranscriptEpoch(files, version)
+	unlock, stable := lockReplayEpoch(ctx, files, version)
 	if !stable {
 		work.mu.Unlock()
 		return zero, 0, fmt.Errorf("work result: retained history changed during inspection")
