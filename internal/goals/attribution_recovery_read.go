@@ -31,9 +31,10 @@ func (s *Store) GoalChildAttributionRecoveryPage(ctx context.Context, cursor str
 	}
 	var children []linked
 	for _, g := range goals {
+		settled := settledAttributions(g)
 		for _, c := range g.body.Children {
 			// A command job runs no model and has no usage to attribute.
-			if c.Kind != childKindJob && string(c.WorkOriginID) > cursor {
+			if c.Kind != childKindJob && string(c.WorkOriginID) > cursor && !settled[c.WorkOriginID] {
 				children = append(children, linked{g, c})
 			}
 		}

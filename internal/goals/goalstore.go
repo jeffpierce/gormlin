@@ -94,15 +94,15 @@ func (s *Store) save(g *goal) error {
 	if err != nil {
 		return err
 	}
-	if unchangedOnDisk(g.job, job) {
+	if unchangedOnDisk(g.read, job) {
 		s.noteUnchangedSave(job.ID)
 		return nil
 	}
 	if err = jobs.Write(job); err != nil {
 		return err
 	}
-	g.job.Kind, g.job.Title, g.job.State, g.job.Cause, g.job.Owner, g.job.Body = job.Kind, job.Title, job.State, job.Cause, job.Owner, job.Body
 	g.job.UpdatedAt = time.Now().UTC()
+	g.read = job
 	return nil
 }
 

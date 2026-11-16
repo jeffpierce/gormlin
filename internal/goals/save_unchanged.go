@@ -11,14 +11,15 @@ import (
 )
 
 // unchangedOnDisk reports whether saving would write exactly what was read:
-// the same envelope and the same body. Such a save is skipped. A caller that
+// the same envelope (all of it but the time of writing) and the same body.
+// Such a save is skipped. A caller that
 // records something already recorded (a child's outcome reported again on
 // every pass, a cancellation observed twice) then does not rewrite the file,
 // move its time, or tell every reader that the goal changed. A goal that was
 // never read from disk has no body to compare and is always written.
 func unchangedOnDisk(read, next jobfiles.Job) bool {
-	if len(read.Body) == 0 || read.Kind != next.Kind || read.Title != next.Title || read.State != next.State ||
-		read.Cause != next.Cause || read.Owner != next.Owner {
+	if len(read.Body) == 0 || read.ID != next.ID || read.Kind != next.Kind || read.Title != next.Title || read.State != next.State ||
+		read.Cause != next.Cause || read.Owner != next.Owner || !read.CreatedAt.Equal(next.CreatedAt) {
 		return false
 	}
 	var onDisk bytes.Buffer

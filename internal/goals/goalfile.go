@@ -110,6 +110,9 @@ type childJobWakeRecord struct {
 type goal struct {
 	job  jobfiles.Job
 	body goalBody
+	// read is the file as it was read from disk, or as it was last written;
+	// a save that would write the same again is skipped.
+	read jobfiles.Job
 }
 
 func (g *goal) id() seam.OpaqueID { return seam.OpaqueID(g.job.ID) }
@@ -133,7 +136,7 @@ func (g *goal) specAt(revision uint64) (specRecord, bool) {
 }
 
 func decodeGoal(job jobfiles.Job) (*goal, error) {
-	g := &goal{job: job}
+	g := &goal{job: job, read: job}
 	if err := json.Unmarshal(job.Body, &g.body); err != nil {
 		return nil, fmt.Errorf("goals: goal file %s has an unreadable body: %w", job.ID, err)
 	}
