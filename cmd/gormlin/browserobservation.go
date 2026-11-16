@@ -30,6 +30,10 @@ func (b *browserWiring) observeNativeNavigation(ev cef.Event) {
 		return
 	}
 	historyReason, historyEntryID, historyRequestID := "", "", uint64(0)
+	var visitor *seam.BrowserActor // read before b.mu, and only for a main-frame address that can record a visit
+	if n.Phase == cef.NativeAddressChange && n.Flags&cef.NativeFlagMainFrame != 0 && n.URL != "" {
+		visitor = b.historyVisitor()
+	}
 	b.mu.Lock()
 	// Resource callbacks can outlive browser destruction. They carry the
 	// immutable native browser ID; never route them by the current UI slot.
@@ -79,7 +83,7 @@ func (b *browserWiring) observeNativeNavigation(ev cef.Event) {
 	}
 	if n.Flags&cef.NativeFlagMainFrame != 0 {
 		if n.Phase == cef.NativeAddressChange && tab.pendingHistoryNavigation && n.URL != "" {
-			historyReason, historyEntryID, historyRequestID = b.recordHistoryAddressLocked(tab, n.URL)
+			historyReason, historyEntryID, historyRequestID = b.recordHistoryAddressLocked(tab, n.URL, visitor)
 		}
 		switch n.Phase {
 		case cef.NativeBeforeBrowse:

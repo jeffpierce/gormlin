@@ -9,12 +9,15 @@ export interface BrowserNavButtonsProps {
   readonly onNavigate: (action: BrowserControlAction, url?: string, options?: BrowserControlOptions) => void;
 }
 
-/** Back, forward, reload or stop, and home. Back on an answer returns to the page it was asked about. */
+/**
+ * Back, forward, reload or stop, and home. Back on an answer returns to the page it was asked about without moving
+ * that page's history, so it stays available while an agent holds the page or a navigation is in flight.
+ */
 export function BrowserNavButtons({ state, answerSelected, disabled, busy, busyActions, nativeLoading, lifecycle, onNavigate }: BrowserNavButtonsProps) {
   const button = 'browser-chrome__icon-button target-size';
   return (
     <div className="browser-chrome__nav-buttons">
-      <button type="button" className={button} aria-label="Back" disabled={disabled || (!state.can_go_back && !answerSelected) || busy} onClick={() => onNavigate('back')}>
+      <button type="button" className={button} aria-label={answerSelected ? 'Back to page' : 'Back'} disabled={!answerSelected && (disabled || !state.can_go_back || busy)} onClick={() => onNavigate('back')}>
         <span className="browser-chrome__nav-visual"><ArrowIcon direction="back" /></span>
       </button>
       <button type="button" className={button} aria-label="Forward" disabled={disabled || !state.can_go_forward || busy} onClick={() => onNavigate('forward')}>

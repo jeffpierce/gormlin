@@ -61,4 +61,26 @@ func TestBookmarksAndHistoryLiveInPalace(t *testing.T) {
 	if len(b.Bookmarks) != 1 {
 		t.Fatal(b.Bookmarks)
 	}
+	// A visit saved before visits were attributed loads as a person's visit; an
+	// agent's visit keeps its agent and operation through a save and a cold load.
+	old := `{"id":"h0","url":"https://old.example/","title":"Old","observed_at":"2026-11-01T10:00:00Z"}`
+	writer := seam.WithWriter(ctx, seam.WriterStamp{Kind: seam.WriterKindHostAPI, OperationID: "browser_library"})
+	if _, err := p.Set(writer, "history", seam.PalaceMemory{MemoryType: "history", Subject: "Old", Content: old,
+		Keywords: []string{"history"}, Tags: []string{"history"}}); err != nil {
+		t.Fatal(err)
+	}
+	agent := seam.BrowserHistoryEntry{ID: "h2", URL: "https://b.example/y", Title: "B", ObservedAt: time.Now().UTC(),
+		StandingAgentID: "agent:prime:main", OperationID: "op-1"}
+	if err := s2.SaveHistory(ctx, []seam.BrowserHistoryEntry{agent}); err != nil {
+		t.Fatal(err)
+	}
+	hist, _, err = library.NewStore(h, p).LoadHistory(ctx)
+	byID := map[string]seam.BrowserHistoryEntry{}
+	for _, entry := range hist {
+		byID[entry.ID] = entry
+	}
+	if err != nil || len(hist) != 3 || byID["h0"].Title != "Old" || byID["h0"].StandingAgentID != "" || byID["h1"].OperationID != "" ||
+		byID["h2"].StandingAgentID != agent.StandingAgentID || byID["h2"].OperationID != agent.OperationID {
+		t.Fatal(hist, err)
+	}
 }

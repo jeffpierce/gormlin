@@ -66,6 +66,7 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		b.mu.Unlock()
 		b.postState()
 	case cef.EventAddress:
+		visitor := b.historyVisitor()
 		b.mu.Lock()
 		b.forgetFaviconOnOriginChangeLocked(tab, ev.Address)
 		tab.URL = ev.Address
@@ -77,7 +78,7 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 			b.stateError = ""
 		}
 		historyReason, historyEntryID, historyRequestID := "", "", uint64(0)
-		historyReason, historyEntryID, historyRequestID = b.recordHistoryAddressLocked(tab, ev.Address)
+		historyReason, historyEntryID, historyRequestID = b.recordHistoryAddressLocked(tab, ev.Address, visitor)
 		b.startTabZoomReadLocked(tab, "navigation_commit")
 		b.startTabBookmarkReadLocked(tab, "navigation_commit")
 		b.mu.Unlock()
@@ -235,7 +236,8 @@ func (b *browserWiring) RepostState() { b.postState() }
 // retains every fresh native visit, including traversal and reload. URL
 // equality is only a fallback for an address callback with no new native
 // navigation identity, which fences duplicate engine notifications.
-func (b *browserWiring) recordHistoryAddressLocked(tab *browserTabState, address string) (string, string, uint64) {
+// visitor is the agent holding the input when the address was observed (historyVisitor), nil for a person.
+func (b *browserWiring) recordHistoryAddressLocked(tab *browserTabState, address string, visitor *seam.BrowserActor) (string, string, uint64) {
 	if tab == nil {
 		return "", "", 0
 	}
@@ -255,6 +257,7 @@ func (b *browserWiring) recordHistoryAddressLocked(tab *browserTabState, address
 		return "address_duplicate", tab.historyEntryID, requestID
 	}
 	entry := seam.BrowserHistoryEntry{ID: string(seam.NewOpaqueID()), URL: address, Title: tab.Title, ObservedAt: time.Now().UTC()}
+	b.attributeVisitLocked(&entry, tab, visitor)
 	b.history = append(b.history, entry)
 	tab.historyEntryID = entry.ID
 	tab.lastHistoryAddress = address

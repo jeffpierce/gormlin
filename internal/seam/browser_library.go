@@ -37,6 +37,12 @@ type BrowserHistoryEntry struct {
 	URL        string    `json:"url"`
 	Title      string    `json:"title"`
 	ObservedAt time.Time `json:"observed_at"`
+	// StandingAgentID and OperationID name the agent, and its operation, that
+	// held the browser's input when the visit was observed: the agent was
+	// browsing on its own. Both are empty for a visit made while a person held
+	// the input, and for entries saved before visits were attributed.
+	StandingAgentID OpaqueID `json:"standing_agent_id,omitempty"`
+	OperationID     OpaqueID `json:"operation_id,omitempty"`
 }
 
 // BrowserBookmark is explicit operator state. A bookmark is created only by

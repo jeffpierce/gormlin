@@ -2,10 +2,14 @@ import { navigateURL, type BrowserIntent, type BrowserOneFieldSuggestion } from 
 import type { BrowserViewState } from './browserControl';
 import type { BrowserAskTarget } from './useBrowserAnswer';
 import { chordText } from './browserChord';
+import { askablePage } from './browserAskText';
+import { questionFor } from './browserChromePrompt';
 
 export interface SuggestionInput {
   readonly typed: string; readonly mode: BrowserIntent; readonly state: BrowserViewState;
   readonly askEnabled: boolean; readonly askTargets: readonly BrowserAskTarget[];
+  /** The open conversation with the agent that wrote the diff under review, when there is one. */
+  readonly reviewAuthor?: BrowserAskTarget;
   readonly matchingTargets: readonly BrowserAskTarget[]; readonly defaultAskTarget: BrowserAskTarget | undefined;
   readonly observedURL: string | undefined; readonly addressLike: boolean; readonly searchURLPrefix: string | null;
   readonly explicitCommand: string; readonly explicitSearch: string; readonly nativeLoading: boolean;
@@ -21,11 +25,20 @@ export function buildSuggestions(input: SuggestionInput): readonly BrowserOneFie
     const forcedCommand = typed.startsWith('>') || (mode === 'command' && !forcedAsk && !forcedSearch);
     if (!forcedSearch && !forcedCommand && input.askEnabled) {
       const targets = forcedAsk ? matchingTargets : [...(defaultAskTarget ? [defaultAskTarget] : []), ...askTargets.filter((target) => target.conversationId !== defaultAskTarget?.conversationId)];
-      if (observedURL && (!forcedAsk || targets.length === 1)) rows.push(...targets.slice(0, 3).map((target) => ({ id: `ask:${target.conversationId}`, label: `Ask ${target.label} about this page`, detail: observedURL,
+      const page = askablePage(observedURL);
+      const shown = targets.length > 0 && (!forcedAsk || targets.length === 1) ? targets.slice(0, 3) : [];
+      // With a page open, asking about it comes first and the first agent can also take the question without the page;
+      // with no page, each agent takes the question alone.
+      if (page !== '') rows.push(...shown.map((target) => ({ id: `ask:${target.conversationId}`, label: `Ask ${target.label} about this page`, detail: page,
         group: 'ASK' as const, kind: 'ask' as const, value: target.conversationId })));
-      else if ((forcedAsk || mode === 'ask')) rows.push({ id: 'ask:unavailable',
-        ...(!observedURL ? { label: 'Nothing to ask about yet', detail: 'Open a page first.' }
-          : targets.length > 1 ? { label: 'More than one agent matches', detail: 'Type more of the name after @.' }
+      rows.push(...(page !== '' ? shown.slice(0, 1) : shown).filter((target) => questionFor(typed, target) !== '').map((target) => ({ id: `ask-only:${target.conversationId}`, label: `Ask ${target.label}`,
+        detail: questionFor(typed, target), group: 'ASK' as const, kind: 'ask' as const, value: target.conversationId, pageless: true })));
+      const author = input.reviewAuthor;
+      if (author && !forcedAsk && !rows.some((row) => row.value === author.conversationId) && questionFor(typed, author) !== '') rows.push({ id: `ask-author:${author.conversationId}`,
+        label: `Ask ${author.label}`, detail: 'wrote the diff you are reviewing', group: 'ASK', kind: 'ask', value: author.conversationId, pageless: true });
+      if (rows.length === 0 && (forcedAsk || mode === 'ask')) rows.push({ id: 'ask:unavailable',
+        ...(targets.length > 1 ? { label: 'More than one agent matches', detail: 'Type more of the name after @.' }
+          : shown.length > 0 ? { label: 'Type a question', detail: 'There is no page here to ask about.' }
             : { label: 'No agent matches that name', detail: 'Type @ and an agent or conversation name.' }),
         group: 'ASK', kind: 'unavailable', disabled: true });
     }

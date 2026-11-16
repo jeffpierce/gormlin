@@ -16,6 +16,8 @@
 .browser-trail__item--active { border-inline-start-color: var(--color-border-selected); background: var(--color-surface-selected); }
 .browser-trail__icon { display: flex; flex: 0 0 1.25rem; justify-content: center; padding-top: .125rem; color: var(--color-text-primary); }
 .browser-trail__item--ask .browser-trail__icon { color: oklch(.86 .10 275); }
+.browser-trail__item--agent .browser-trail__icon { color: var(--color-info-text); }
+.browser-trail__row--nested .browser-trail__item { padding-inline-start: 1.75rem; }
 .browser-trail__icon svg { width: .8125rem; height: .8125rem; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.35; }
 .browser-trail__copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: .125rem; }
 .browser-trail__copy strong, .browser-trail__copy small { overflow: hidden; text-overflow: ellipsis; }

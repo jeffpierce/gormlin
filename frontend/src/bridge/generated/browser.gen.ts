@@ -151,6 +151,8 @@ export interface BrowserHistoryEntry {
   readonly url: string;
   readonly title: string;
   readonly observed_at: string;
+  readonly standing_agent_id?: string;
+  readonly operation_id?: string;
 }
 
 export interface BrowserHistoryStatus {

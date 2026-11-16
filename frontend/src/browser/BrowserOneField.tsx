@@ -17,6 +17,8 @@ export interface BrowserOneFieldSuggestion {
   readonly value?: string;
   readonly tabId?: string;
   readonly disabled?: boolean;
+  /** An ask row that sends the typed question to the agent without the page. */
+  readonly pageless?: boolean;
 }
 
 export function intentLabel(intent: BrowserIntent): string {

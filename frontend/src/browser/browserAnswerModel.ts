@@ -1,5 +1,6 @@
 import type { ComposerOperation } from '../shell/composerTypes';
 import type { ShellMessage } from '../shell/transcriptModel';
+import { askQuestionOf } from './browserAskText';
 
 export interface BrowserAskTarget {
   readonly conversationId: string;
@@ -44,7 +45,7 @@ export interface BrowserAnswerRequest {
 
 // Live frames and cold transcript rows both carry this exact operation
 // identity. Never use the latest assistant message from an unrelated turn.
-export function answerContent(conversation: BrowserAnswerConversation | undefined, operationId: string, observedURL: string) {
+export function answerContent(conversation: BrowserAnswerConversation | undefined, operationId: string) {
   const exact = operationId === '' ? [] : (conversation?.messages ?? []).filter((row) =>
     row.chronology?.source === 'baseline' && row.chronology.operationId === operationId);
   const retained = operationId === '' ? [] : (conversation?.messages ?? []).filter((row) =>
@@ -53,13 +54,12 @@ export function answerContent(conversation: BrowserAnswerConversation | undefine
   const textFor = (role: 'user' | 'assistant') => rows.filter((row) => row.role === role)
     .flatMap((row) => row.segments).filter((segment) => segment.kind === 'text').map((segment) => segment.text).join('\n\n');
   const input = textFor('user');
-  const suffix = `\n\nObserved page URL: ${observedURL}`;
   const details = rows.filter((row) => row.role === 'assistant').flatMap((row) => row.segments).flatMap((segment) => {
     if (segment.kind !== 'tool-call') return [];
     if (segment.toolCall.kind === 'typed-error') return [segment.toolCall.message];
     if (segment.toolCall.kind === 'outcome') return [segment.toolCall.detail];
     return [];
   });
-  return { text: textFor('assistant'), prompt: input.endsWith(suffix) ? input.slice(0, -suffix.length) : input,
+  return { text: textFor('assistant'), prompt: askQuestionOf(input),
     detail: details.join('\n'), createdAt: rows.find((row) => row.chronology?.createdAt)?.chronology?.createdAt ?? '' };
 }

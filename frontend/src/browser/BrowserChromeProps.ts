@@ -16,6 +16,10 @@ export interface BrowserChromeProps {
   readonly onAsk?: (prompt: string, observedURL: string, conversationId?: string) => string | null;
   readonly askTargets?: readonly BrowserAskTarget[]; readonly askTargetId?: string | null;
   readonly answer?: BrowserAnswerState | null;
+  /** A standing agent's display name, when one was read (useBrowserAgentNames). */
+  readonly agentLabel?: (standingAgentId: string | undefined) => string | undefined;
+  /** The standing agent that wrote the diff under review, when one is under review. */
+  readonly reviewAuthorAgentId?: string;
   readonly trailCollapsed: boolean; readonly trailWidth: number; readonly trailMaxWidth: number;
   readonly onToggleTrail: () => void; readonly onTrailWidthChange: (width: number) => void; readonly onTrailWidthCommit: (width: number) => void;
 }

@@ -20,9 +20,22 @@ var (
 	fontErr  error
 )
 
+// Home's card body (its address-bar keys) sits between these markers; a status
+// page keeps Home's frame and puts its message paragraph there instead.
+const (
+	homeBodyStart = "<!-- home-body -->"
+	homeBodyEnd   = "<!-- /home-body -->"
+)
+
 func statusDocument(title, message string) []byte {
-	return []byte(strings.NewReplacer("Gormlin Home", title,
-		"Search or enter a URL in the field above.<br>Use @ to choose an agent, / to search, or &gt; for browser commands.", message).Replace(string(homeHTML)))
+	page := string(homeHTML)
+	start, end := strings.Index(page, homeBodyStart), strings.Index(page, homeBodyEnd)
+	if start < 0 || end < start {
+		// The embedded page is fixed at build time, so this is a packaging fault; the message still shows.
+		return []byte("<!doctype html><meta charset=\"utf-8\"><title>" + title + "</title><h1>" + title + "</h1><p>" + message + "</p>")
+	}
+	page = page[:start] + "<p>" + message + "</p>" + page[end+len(homeBodyEnd):]
+	return []byte(strings.ReplaceAll(page, "Gormlin Home", title))
 }
 
 func assetFont(pattern, key string) {

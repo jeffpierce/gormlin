@@ -5,16 +5,15 @@
 .browser-chrome__tab-count { color: var(--color-shell-grip); font-size: 0.6875rem; }
 .browser-chrome__history-toggle { flex: 0 0 auto; min-width: 44px; min-height: 44px; padding: 0 8px; border: 0; border-radius: 7px 7px 0 0; background: oklch(.158 .008 260); color: var(--color-text-emphasis); font: inherit; font-size: .6875rem; cursor: pointer; }
 .browser-chrome__history-toggle:hover { background: var(--color-surface-selected); }
-.browser-chrome__new-tab, .browser-chrome__icon-button, .browser-chrome__send, .browser-chrome__mode, .browser-chrome__menu summary { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 30px; min-height: 30px; border: 0; border-radius: 4px; background: transparent; color: var(--color-shell-icon); font: inherit; cursor: pointer; }
+.browser-chrome__new-tab, .browser-chrome__icon-button, .browser-chrome__send, .browser-chrome__mode, .browser-chrome__menu summary { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: var(--density-secondary-visual); min-height: var(--density-secondary-visual); border: 0; border-radius: 4px; background: transparent; color: var(--color-shell-icon); font: inherit; cursor: pointer; }
 .browser-chrome__new-tab { margin-inline-start: auto; font-size: 1.125rem; }
 .browser-chrome__new-tab:disabled { color: var(--color-shell-grip); cursor: not-allowed; opacity: .7; }
 .browser-chrome .target-size:focus-visible { outline: none; box-shadow: none; }
 .browser-chrome__new-tab:hover:not(:disabled), .browser-chrome__icon-button:hover:not(:disabled), .browser-chrome__send:hover:not(:disabled), .browser-chrome__menu summary:hover { background: var(--color-shell-control); }
 .browser-chrome__toolbar { display: flex; align-items: center; gap: 8px; min-height: 62px; padding: 11px 16px; background: oklch(0.122 0.008 260); }
-.browser-chrome__nav-buttons { display: flex; flex: 0 0 182px; width: 182px; align-items: center; gap: 2px; }
-.browser-chrome__nav-buttons .browser-chrome__icon-button { flex: 0 0 44px; width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; border-radius: 6px; background: transparent; color: var(--color-text-emphasis); }
-.browser-chrome__nav-visual { display: inline-flex; width: 44px; height: 44px; align-items: center; justify-content: center; border-radius: 6px; }
-[data-density='compact'] .browser-chrome__nav-visual { width: 30px; height: 30px; }
+.browser-chrome__nav-buttons { display: flex; flex: 0 0 calc(4 * var(--density-secondary-visual) + 6px); width: calc(4 * var(--density-secondary-visual) + 6px); align-items: center; gap: 2px; }
+.browser-chrome__nav-buttons .browser-chrome__icon-button { padding: 0; border-radius: 6px; background: transparent; color: var(--color-text-emphasis); }
+.browser-chrome__nav-visual { display: inline-flex; width: var(--density-secondary-visual); height: var(--density-secondary-visual); align-items: center; justify-content: center; border-radius: 6px; }
 .browser-chrome__nav-buttons .browser-chrome__icon-button:hover:not(:disabled) { background: transparent; }
 .browser-chrome__nav-buttons .browser-chrome__icon-button:hover:not(:disabled) .browser-chrome__nav-visual { background: var(--color-shell-control); }
 .browser-chrome__nav-buttons .browser-chrome__icon-button:focus-visible { z-index: 4; outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
@@ -111,10 +110,8 @@
 .browser-chrome__zoom-badge { position: absolute; top: 50%; right: 52px; transform: translateY(-50%); padding: 2px 8px; border-radius: 10px; background: var(--color-shell-menu); color: var(--color-shell-control-text); font-size: .75rem; border: 0; cursor: pointer; }
 @media (forced-colors: active) { .browser-chrome__zoom-badge { border: 1px solid CanvasText; } }
 
-/* Chrome controls are 44px in AAA and 30px visuals with a 44px hit layer in Compact (target-size). */
-[data-density='aaa'] :is(.browser-chrome__icon-button, .browser-chrome__send, .browser-chrome__new-tab, .browser-chrome__menu summary) { flex: 0 0 44px; width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
-[data-density='compact'] .browser-chrome__nav-buttons { flex: 0 0 126px; width: 126px; }
-[data-density='compact'] .browser-chrome__nav-buttons .browser-chrome__icon-button { flex: 0 0 30px; width: 30px; height: 30px; min-width: 30px; min-height: 30px; }
+/* Chrome controls take the density's secondary visual: 44px in AAA, 32px with a 44px hit layer (target-size) in Compact. */
+:is(.browser-chrome__icon-button, .browser-chrome__send, .browser-chrome__new-tab, .browser-chrome__menu summary) { flex: 0 0 var(--density-secondary-visual); width: var(--density-secondary-visual); height: var(--density-secondary-visual); min-width: var(--density-secondary-visual); min-height: var(--density-secondary-visual); }
 [data-density='compact'] .browser-one-field__suggestion { height: 34px; min-height: 34px; }
 .browser-one-field__suggestion::after { position: absolute; top: 50%; right: 0; left: 0; height: 44px; transform: translateY(-50%); content: ''; }
 .browser-chrome__nav-visual--stop { color: var(--color-error-text); }

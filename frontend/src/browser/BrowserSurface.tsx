@@ -12,6 +12,7 @@ import { sourceProgressText } from './browserSourceProgress';
 import { useBrowserTrailLayout } from './useBrowserTrailLayout';
 import { useDisplayDefaults } from '../shell/displayDefaults';
 import type { BrowserAnswerState, BrowserAskTarget } from './useBrowserAnswer';
+import { useBrowserAgentNames } from './useBrowserAgentNames';
 import './BrowserSurface.css';
 
 const PRIME_AGENT_ID = 'agent:prime:main';
@@ -24,6 +25,8 @@ interface BrowserSurfaceProps {
   readonly askTargets?: readonly BrowserAskTarget[];
   readonly askTargetId?: string | null;
   readonly answer?: BrowserAnswerState | null;
+  /** The standing agent that wrote the diff under review, so the address bar can offer to ask it. */
+  readonly reviewAuthorAgentId?: string;
 }
 
 function ownerIndicator(state: BrowserControlApi['state']['input_owner']['state']) {
@@ -40,7 +43,7 @@ function inputOwnerStatus(state: BrowserControlApi['state']['input_owner']['stat
   return 'Browser input is unavailable.';
 }
 
-export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, askTargets, askTargetId }: BrowserSurfaceProps): ReactElement {
+export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, askTargets, askTargetId, reviewAuthorAgentId }: BrowserSurfaceProps): ReactElement {
   const { state, error, control } = browser;
   const [draft, setDraft] = useState('');
   const editingRef = useRef(false);
@@ -58,6 +61,7 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
   const transition = owner.state === 'transition';
   const closing = state.close !== null && state.close !== undefined;
   const navigationDisabled = closing || !state.attached || state.target_id === null || state.generation === null || owner.state !== 'human';
+  const agentLabel = useBrowserAgentNames([owner.owner?.standing_agent_id ?? '', ...state.history.map((entry) => entry.standing_agent_id ?? '')]);
 
   useEffect(() => {
     if (!editingRef.current && state.url !== undefined) setDraft(state.url);
@@ -84,9 +88,11 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
     : owner.state === 'agent' ? 'Agent controls input'
       : owner.state === 'transition' ? 'Input ownership changing'
         : 'Browser input unavailable';
-  // The owner arrives as a standing-agent id, which is not a name: the prime is named, any other agent is "An agent".
+  // The owner arrives as a standing-agent id, which is not a name: the agent is named from the configuration's
+  // standing agents; until a name is read the prime is "prime" and any other agent is "An agent".
   const ownerAgentId = owner.owner?.standing_agent_id;
-  const browsingLabel = ownerAgentId === PRIME_AGENT_ID ? 'prime is browsing' : 'An agent is browsing';
+  const ownerName = agentLabel(ownerAgentId) ?? (ownerAgentId === PRIME_AGENT_ID ? 'prime' : undefined);
+  const browsingLabel = ownerName !== undefined ? `${ownerName} is browsing` : 'An agent is browsing';
   // The host attributes each observed read to its operation and target. Progress
   // belongs to the displayed target and to the operation the banner names (its
   // owner) only: a page read acquires no lease, so it never opens the banner or
@@ -141,6 +147,8 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
         askTargets={askTargets}
         askTargetId={askTargetId}
         answer={answer}
+        agentLabel={agentLabel}
+        reviewAuthorAgentId={reviewAuthorAgentId}
         trailCollapsed={trail.collapsed}
         trailWidth={trail.width}
         trailMaxWidth={trail.maxWidth}

@@ -23,11 +23,15 @@ const (
 	historyCacheCap = saveBatchBound + pageSize
 )
 
+// historyRecord is one saved visit. The agent fields are optional and left out
+// when empty, so a person's visit is saved exactly as before they existed.
 type historyRecord struct {
-	ID         string    `json:"id"`
-	URL        string    `json:"url"`
-	Title      string    `json:"title"`
-	ObservedAt time.Time `json:"observed_at"`
+	ID              string        `json:"id"`
+	URL             string        `json:"url"`
+	Title           string        `json:"title"`
+	ObservedAt      time.Time     `json:"observed_at"`
+	StandingAgentID seam.OpaqueID `json:"standing_agent_id,omitempty"`
+	OperationID     seam.OpaqueID `json:"operation_id,omitempty"`
 }
 
 type historyRef struct {
@@ -60,7 +64,8 @@ func decodeHistory(m seam.PalaceMemory) (seam.BrowserHistoryEntry, error) {
 	if r.ID == "" || r.URL == "" || r.ObservedAt.IsZero() {
 		return seam.BrowserHistoryEntry{}, historyError("read.row", fmt.Errorf("memory %d has no observed identity", m.ID))
 	}
-	return seam.BrowserHistoryEntry{ID: r.ID, URL: r.URL, Title: r.Title, ObservedAt: r.ObservedAt}, nil
+	return seam.BrowserHistoryEntry{ID: r.ID, URL: r.URL, Title: r.Title, ObservedAt: r.ObservedAt,
+		StandingAgentID: r.StandingAgentID, OperationID: r.OperationID}, nil
 }
 
 // LoadHistory returns the newest page of history, oldest first, and whether the
@@ -126,7 +131,8 @@ func findHistory(ctx context.Context, p Palace, id string) (historyRef, bool, er
 }
 
 func historyMemory(memoryID int64, e seam.BrowserHistoryEntry) (seam.PalaceMemory, error) {
-	content, err := json.Marshal(historyRecord{ID: e.ID, URL: e.URL, Title: e.Title, ObservedAt: e.ObservedAt.UTC()})
+	content, err := json.Marshal(historyRecord{ID: e.ID, URL: e.URL, Title: e.Title, ObservedAt: e.ObservedAt.UTC(),
+		StandingAgentID: e.StandingAgentID, OperationID: e.OperationID})
 	if err != nil {
 		return seam.PalaceMemory{}, err
 	}

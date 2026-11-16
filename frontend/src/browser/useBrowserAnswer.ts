@@ -5,6 +5,8 @@ import { useBrowserAnswerPrime, type BrowserAnswerPrimeViewState } from './useBr
 import type { BrowserAnswerPrimePreparation, BrowserAnswerPrimeState } from '../bridge/generated/browserAnswerPrime.gen';
 import type { Accepted } from '../bridge/client';
 import { answerContent, type BrowserAnswerConversation, type BrowserAnswerRequest, type BrowserAnswerTab } from './browserAnswerModel';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { useBrowserAgentNames } from './useBrowserAgentNames';
 export type { BrowserAskTarget, BrowserAnswerTab } from './browserAnswerModel';
 export type { BrowserAnswerPalaceViewState } from './useBrowserAnswerPalace';
 export type { BrowserAnswerPrimeViewState } from './useBrowserAnswerPrime';
@@ -51,15 +53,24 @@ export function useBrowserAnswerBridge({ activeId, conversations, loadConversati
   const loadingAnswers = useRef(new Map<string, Promise<void>>());
   const browserStateRef = useRef(browser.state);
   browserStateRef.current = browser.state;
+  const agentLabel = useBrowserAgentNames(conversations.map((item) => item.standingAgentId));
+  const nameOf = (conversation: BrowserAnswerConversation | undefined): string => conversation === undefined ? ''
+    : agentLabel(conversation.standingAgentId) || conversation.agentName || conversation.title || conversation.standingAgentId;
+  // observedURL is the page the question is about; '' asks without a page. The answer is recorded against the tab it
+  // was asked from either way, so Back returns there.
   const onAsk = useCallback((prompt: string, observedURL: string, explicitConversationId?: string): string | null => {
     const conversationId = explicitConversationId ?? activeId;
     const { active_tab_id: tabId, target_id: targetId, generation } = browser.state;
-    if (conversationId === null || !conversations.some((item) => item.conversationId === conversationId && item.hydrated)
-      || tabId === '' || observedURL === '' || prompt.trim() === '' || targetId === null || generation === null) return null;
+    const askedFrom = observedURL || (browser.state.url ?? '');
+    const refusal = conversationId === null || !conversations.some((item) => item.conversationId === conversationId && item.hydrated) ? 'conversation_not_loaded'
+      : tabId === '' || askedFrom === '' ? 'no_tab' : prompt.trim() === '' ? 'empty_question' : targetId === null || generation === null ? 'browser_not_attached' : '';
+    reportActiveUIEvent({ level: refusal === '' ? 'debug' : 'info', event: 'browser.ask.decided', surface: 'browser', cause: refusal || undefined,
+      conversation_id: conversationId ?? undefined, fields: { sent: refusal === '', about_page: observedURL !== '', tab_id: tabId } });
+    if (refusal !== '' || conversationId === null || targetId === null || generation === null) return null;
     const requestId = send(prompt, observedURL, conversationId);
     if (requestId === null) return null;
     const answerId = crypto.randomUUID();
-    setRequests((previous) => [...previous, { answerId, requestId, conversationId, tabId, observedURL, prompt: prompt.trim(),
+    setRequests((previous) => [...previous, { answerId, requestId, conversationId, tabId, observedURL: askedFrom, prompt: prompt.trim(),
       createdAt: new Date().toISOString(), targetId, generation }]);
     activeAnswerRef.current = answerId; setActiveAnswerId(answerId);
     return requestId;
@@ -69,25 +80,25 @@ export function useBrowserAnswerBridge({ activeId, conversations, loadConversati
       const conversation = conversations.find((candidate) => candidate.conversationId === item.conversation_id);
       const operation = conversation?.operations.find((candidate) => candidate.operationId === item.operation_id);
       const local = requests.find((candidate) => candidate.answerId === item.id);
-      const content = answerContent(conversation, item.operation_id, item.observed_url);
+      const content = answerContent(conversation, item.operation_id);
       return { answerId: item.id, tabId: item.tab_id, requestId: item.request_id, conversationId: item.conversation_id,
         operationId: item.operation_id, observedURL: item.observed_url, state: operation?.state ?? (conversation?.hydrated ? item.state : 'unavailable'),
         ...content, detail: loadErrors.get(item.id) || recordErrors.get(item.id) || closeErrors.get(item.id) || content.detail,
         prompt: content.prompt || local?.prompt || '', createdAt: item.created_at,
-        authorLabel: conversation?.title || conversation?.standingAgentId || '' };
+        authorLabel: nameOf(conversation) };
     });
     for (const request of requests) {
       if (closed.has(request.answerId) || persisted.some((item) => item.answerId === request.answerId)) continue;
       const conversation = conversations.find((candidate) => candidate.conversationId === request.conversationId);
       const operation = conversation?.operations.find((candidate) => candidate.requestId === request.requestId);
-      const content = answerContent(conversation, operation?.operationId ?? '', request.observedURL);
+      const content = answerContent(conversation, operation?.operationId ?? '');
       persisted.push({ answerId: request.answerId, tabId: request.tabId, requestId: request.requestId, conversationId: request.conversationId,
         operationId: operation?.operationId ?? '', observedURL: request.observedURL, state: operation?.state ?? 'queued',
         ...content, detail: loadErrors.get(request.answerId) || recordErrors.get(request.answerId) || closeErrors.get(request.answerId) || content.detail,
-        prompt: request.prompt, createdAt: content.createdAt || request.createdAt, authorLabel: conversation?.title || '' });
+        prompt: request.prompt, createdAt: content.createdAt || request.createdAt, authorLabel: nameOf(conversation) });
     }
     return persisted;
-  }, [browser.state.answers, closeErrors, closed, conversations, loadErrors, recordErrors, requests]);
+  }, [agentLabel, browser.state.answers, closeErrors, closed, conversations, loadErrors, recordErrors, requests]);
   const recordReference = useCallback((tab: BrowserAnswerTab): Promise<boolean> => {
     const existing = recording.current.get(tab.answerId);
     if (existing) return existing;
@@ -221,9 +232,13 @@ export function useBrowserAnswerBridge({ activeId, conversations, loadConversati
       retryLabel: retryable ? 'Retry saving answer' : '', onBackToPage, palace, onSaveToPalace: saveSelected, onRetryPalace: saveSelected,
       prime, onSendToPrime: sendToPrime, onRetryPrime: retryPrime, onOpenPrime: openPrime };
   }, [activeAnswerId, onBackToPage, onCloseAnswer, onRetry, onSelectAnswer, openPrime, palaceFor, primeFor, recordErrors, requests, retryPrime, saveSelected, sendToPrime, tabs]);
-  const askTargets = conversations.filter((item) => item.hydrated).map((item) => ({
-    conversationId: item.conversationId, agentId: item.standingAgentId, label: item.agentName || item.title || item.standingAgentId,
-  }));
+  // A target is named by its agent; two open conversations with one agent also carry their titles, so each stays addressable.
+  const hydrated = conversations.filter((item) => item.hydrated);
+  const askTargets = hydrated.map((item) => {
+    const name = nameOf(item);
+    const shared = item.title !== '' && item.title !== name && hydrated.some((other) => other !== item && other.standingAgentId === item.standingAgentId);
+    return { conversationId: item.conversationId, agentId: item.standingAgentId, label: shared ? `${name} (${item.title})` : name };
+  });
   return { onAsk, answer, askTargets, askTargetId: activeId };
 }
 
