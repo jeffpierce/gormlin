@@ -27,7 +27,7 @@ func tokenBudgetObservation(budget seam.GoalBudget, ids, unallocated []seam.Opaq
 		byID[view.Attribution.AttemptID] = view
 	}
 	var counted, cacheRead int64
-	incomplete := false
+	estimated, incomplete := 0, 0
 	for _, id := range ids {
 		view, ok := byID[id]
 		if !ok {
@@ -43,7 +43,13 @@ func tokenBudgetObservation(budget seam.GoalBudget, ids, unallocated []seam.Opaq
 			fault(view, share)
 		}
 		counted, cacheRead = addTokens(counted, share.counted), addTokens(cacheRead, share.cacheRead)
-		incomplete = incomplete || !share.full
+		switch {
+		case share.full:
+		case view.HostEstimate != nil:
+			estimated++
+		default:
+			incomplete++
+		}
 	}
 	value, left := strconv.FormatInt(counted, 10), strconv.FormatInt(cacheRead, 10)
 	o.State, o.ObservedValue, o.CacheReadExcluded, o.Coverage = "within_limit", &value, &left, "complete"
@@ -51,12 +57,23 @@ func tokenBudgetObservation(budget seam.GoalBudget, ids, unallocated []seam.Opaq
 	case o.RequestsWithoutCounters > 0:
 		o.Coverage = "partial"
 		o.Reason = fmt.Sprintf("%d of %d linked requests have no usage counters yet; they are counted at a later turn boundary", o.RequestsWithoutCounters, len(ids))
-	case incomplete:
-		o.Coverage, o.Reason = "partial", "some linked requests reported incomplete usage counters"
+	case estimated > 0:
+		// The provider reported no usage for these (a rejected or cut-off
+		// request), so they count at the host's estimate of what was sent.
+		o.Coverage, o.Reason = "partial", fmt.Sprintf("%s counted from an estimate, because the provider reported no usage", requestCount(estimated))
+	case incomplete > 0:
+		o.Coverage, o.Reason = "partial", requestCount(incomplete)+" with only part of the usage reported"
 	case len(unallocated) > 0:
 		o.Coverage, o.Reason = "partial", fmt.Sprintf("%d requests of this conversation are not attributed to the goal", len(unallocated))
 	}
 	return o
+}
+
+func requestCount(n int) string {
+	if n == 1 {
+		return "1 request"
+	}
+	return strconv.Itoa(n) + " requests"
 }
 
 // requestTokens is one linked request's share of a token budget.
