@@ -65,6 +65,15 @@ func (a *Authority) captureGoalExecution(ctx context.Context, job *dispatchJob, 
 		}
 	}
 	reply, err := a.goalExecutions.CaptureGoalExecution(ctx, request)
+	if goalID, state, held := seam.GoalNotActiveOf(err); held {
+		// The goal is paused, blocked or out of budget: holding its new work is
+		// the product's rule, not a fault.
+		job.op.goalCaptureErr = err
+		log.Info("message: operation held until its goal is resumed", "receipt", true, "decision_point", "goal_snapshot_capture",
+			"goal_id", goalID, "goal_state", state, "work_role", request.WorkRole, "parent_operation_id", request.InheritedParentOperationID,
+			"work_origin_id", request.InheritedWorkOriginID, "effect", "no provider request is sent; the work waits for the goal to be resumed")
+		return
+	}
 	if err != nil {
 		job.op.goalCaptureErr = err
 		log.Warn("message: goal operation snapshot unavailable", "effect", "the goal snapshot is not captured for this operation", "decision_point", "goal_snapshot_capture", "work_role", request.WorkRole,

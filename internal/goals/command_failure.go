@@ -16,6 +16,7 @@ func (s *Store) RecordCommandContinuationFailure(ctx context.Context, receipt se
 		return fmt.Errorf("goals: saved command receipt and continuation failure required")
 	}
 	blocked := false
+	var revision uint64
 	err := s.mutate(receipt.GoalID, func(g *goal) error {
 		var original *seam.GoalReceipt
 		recorded := false
@@ -41,15 +42,16 @@ func (s *Store) RecordCommandContinuationFailure(ctx context.Context, receipt se
 		obs := seam.GoalContinuationObservation{GoalID: receipt.GoalID, GoalRevision: g.revision(), BoundaryCommandID: receipt.CommandID, ObservedAt: at}
 		recordBoundaryState(g, obs, seam.GoalContinuationDecision{GoalID: receipt.GoalID, GoalRevision: g.revision(), RecordedAt: at},
 			seam.GoalBlocked, &seam.GoalBlocker{Kind: "continuation_failed", Cause: cause})
-		blocked = true
+		blocked, revision = true, g.revision()
 		return nil
 	})
 	if err != nil && err != errNothingToSave {
 		return err
 	}
 	if blocked {
-		s.log.Warn("goal command continuation failed", "module", "goals", "goal_id", receipt.GoalID,
-			"command_id", receipt.CommandID, "receipt_id", receipt.ReceiptID, "state", seam.GoalBlocked, "cause_type", "continuation_failed", "effect", "goal blocked until the operator resumes it")
+		logGoalLine(s.log, "goal command continuation failed", seam.GoalActive, seam.GoalBlocked, "goal_id", receipt.GoalID, "goal_revision", revision,
+			"command_id", receipt.CommandID, "receipt_id", receipt.ReceiptID, "from_state", seam.GoalActive, "state", seam.GoalBlocked,
+			"blocker_kind", "continuation_failed", "blocker_cause", cause, "effect", "goal blocked until the operator resumes it")
 	}
 	return nil
 }

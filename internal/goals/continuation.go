@@ -87,6 +87,7 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 	}
 	before := g.body.State
 	state, blocker := before, g.body.Blocker
+	var verdict budgetVerdict
 	if blocker == nil {
 		blocker = obs.Blocker
 	}
@@ -110,15 +111,15 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 		decision.Outcome, decision.Reason = seam.GoalBoundaryCoverageUnavailable, blocker.Kind
 		state = seam.GoalBlocked
 	default:
-		unmeasured, exhausted := evaluateBudgets(spec.Budgets, obs.Budgets)
+		verdict = judgeBudgets(spec.Budgets, obs.Budgets, latestBudgetObservations(g.body.Budgets))
 		switch {
-		case unmeasured != "":
-			decision.Outcome, decision.Reason = seam.GoalBoundaryCoverageUnavailable, "budget_measurement_unavailable"
-			blocker = &seam.GoalBlocker{Kind: "budget_measurement_unavailable", Cause: "The selected budget cannot be measured with the available evidence.", MissingCoverage: []string{unmeasured}}
-			state = seam.GoalBlocked
-		case exhausted:
+		case verdict.exhausted:
 			decision.Outcome, decision.Reason = seam.GoalBoundaryNotActive, "budget_exhausted"
 			state = seam.GoalBudgetExhausted
+		case verdict.blocker != nil:
+			decision.Outcome, decision.Reason = seam.GoalBoundaryCoverageUnavailable, verdict.blocker.Kind
+			blocker = verdict.blocker
+			state = seam.GoalBlocked
 		case len(obs.OutstandingChildWork) > 0 || len(obs.OutstandingDAGRuns) > 0:
 			decision.Outcome = seam.GoalBoundaryAwaitChildren
 		case len(obs.PendingInboxItemIDs) > 0:
@@ -138,12 +139,17 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 	if err = s.save(g); err != nil {
 		return decision, err
 	}
-	s.logEvent("goal continuation boundary observed", "goal_id", obs.GoalID, "goal_revision", rev,
+	attrs := []any{"goal_id", obs.GoalID, "goal_revision", g.revision(), "observed_goal_revision", rev,
 		"decision_id", decision.DecisionID, "boundary_operation_id", obs.BoundaryOperationID,
-		"boundary_command_id", obs.BoundaryCommandID, "outcome", decision.Outcome,
-		"reason", decision.Reason, "state", state, "pending_inbox_count", len(obs.PendingInboxItemIDs),
+		"boundary_command_id", obs.BoundaryCommandID, "outcome", decision.Outcome, "reason", decision.Reason,
+		"from_state", before, "state", state, "pending_inbox_count", len(obs.PendingInboxItemIDs),
 		"outstanding_child_count", len(obs.OutstandingChildWork), "ended_child_dropped_count", endedChildren,
-		"outstanding_dag_run_count", len(obs.OutstandingDAGRuns))
+		"outstanding_dag_run_count", len(obs.OutstandingDAGRuns)}
+	if state == seam.GoalBlocked && blocker != nil {
+		attrs = append(attrs, "blocker_kind", blocker.Kind, "blocker_cause", blocker.Cause)
+	}
+	attrs = append(attrs, budgetLogAttrs(spec.Budgets, obs.Budgets, verdict.budget)...)
+	logGoalLine(s.log, "goal continuation boundary observed", before, state, attrs...)
 	return decision, nil
 }
 

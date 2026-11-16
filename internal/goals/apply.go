@@ -43,6 +43,7 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 	defer s.mu.Unlock()
 	var g *goal
 	var err error
+	var before seam.GoalState
 	if command.Action == seam.GoalCreate {
 		if caller.PlanOrigin != nil {
 			if prior, found, e := s.existingPlanGoal(command, caller); e != nil || found {
@@ -64,6 +65,7 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 				return prior, e
 			}
 		}
+		before = g.body.State
 		if err = s.applyToExisting(g, command, caller); err != nil {
 			return seam.GoalReceipt{}, err
 		}
@@ -108,7 +110,11 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 	if err != nil {
 		return seam.GoalReceipt{}, err
 	}
-	s.logApply(receipt, "applied", nil)
+	if before != receipt.State {
+		s.logCommandStateChange(receipt, before, g.body.Blocker)
+	} else {
+		s.logApply(receipt, "applied", nil)
+	}
 	if command.Action == seam.GoalCreate {
 		s.adoptCreatingOperation(g, caller, revision, now)
 	}

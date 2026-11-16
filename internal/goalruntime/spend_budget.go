@@ -1,10 +1,8 @@
 package goalruntime
 
 import (
-	"context"
 	"math/big"
 	"sort"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -219,65 +217,4 @@ func exactDecimal(value *big.Rat) string {
 		return "-" + digits
 	}
 	return digits
-}
-
-func (r *Runtime) spendBudgetObservation(ctx context.Context, selected seam.GoalBudget, view seam.GoalView, at time.Time) seam.GoalBudgetObservation {
-	out := seam.GoalBudgetObservation{BudgetID: selected.BudgetID, Basis: selected.Basis, Unit: selected.Unit, State: "unavailable", Coverage: "unavailable", ObservedAt: at}
-	if selected.Basis == seam.GoalBudgetActualBilledCost {
-		out.Reason = "matching actual provider billing evidence is not composed"
-		return out
-	}
-	if selected.Basis != seam.GoalBudgetEstimatedAPICost {
-		out.Reason = "selected spend basis is unsupported"
-		return out
-	}
-	if r.valuator == nil {
-		out.Reason = "immutable pricing valuation is not composed"
-		return out
-	}
-	if r.usage == nil {
-		out.Reason = "canonical usage authority is not composed"
-		return out
-	}
-	ids := membershipIDs(view.UsageMemberships)
-	if len(ids) == 0 {
-		out.Reason = "goal has no attributed usage attempts"
-		return out
-	}
-	attempts, err := r.usage.AttemptsByID(ctx, ids)
-	if err != nil {
-		out.Reason = "canonical usage authority read failed"
-		return out
-	}
-	capturedValuator, ok := r.valuator.(seam.UsageCapturedValuator)
-	if !ok {
-		out.Reason = "captured immutable pricing valuation is not composed"
-		return out
-	}
-	valuation, err := capturedValuator.ValueCapturedAttempts(ctx, attempts)
-	if err != nil {
-		out.Reason = "pricing valuation read failed"
-		return out
-	}
-	accounting := makeAccounting(view, attempts, valuation, at)
-	for _, spend := range accounting.Spend {
-		if spend.Kind != "estimated_api_cost" {
-			continue
-		}
-		out.Coverage, out.Reason, out.ObservedValue = spend.Coverage, spend.Reason, spend.Amount
-		out.VendorIDs = append([]string{}, spend.VendorIDs...)
-		if out.ObservedValue == nil {
-			out.ObservedValue = spend.ValuedSubtotal
-		}
-		if spend.Currency != "" && spend.Currency != selected.Unit {
-			out.State, out.Coverage, out.Reason = "unavailable", "unavailable", "estimate currency does not match selected budget unit"
-			return out
-		}
-		if spend.Coverage == "complete" && spend.Amount != nil {
-			out.State = "within_limit"
-		}
-		return out
-	}
-	out.Reason = "estimated API cost evidence is unavailable"
-	return out
 }

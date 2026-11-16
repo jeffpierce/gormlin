@@ -57,6 +57,9 @@ type GoalBudget struct {
 	Basis    GoalBudgetBasis `json:"basis,omitempty"`
 }
 
+// GoalBudgetObservation is one budget measured at a turn boundary. A measured
+// value is judged against the limit whatever its coverage: requests still
+// running have no counters yet and are counted at a later boundary.
 type GoalBudgetObservation struct {
 	BudgetID      OpaqueID        `json:"budget_id"`
 	Basis         GoalBudgetBasis `json:"basis,omitempty"`
@@ -67,7 +70,30 @@ type GoalBudgetObservation struct {
 	ObservedAt    time.Time       `json:"observed_at"`
 	Reason        string          `json:"reason,omitempty"`
 	VendorIDs     []string        `json:"vendor_ids,omitempty"`
+	// Counts says in plain words what the measured value counts.
+	Counts string `json:"counts,omitempty"`
+	// LinkedRequests is how many provider requests the goal holds;
+	// RequestsWithoutCounters is how many of them had no usage counters yet.
+	LinkedRequests          int `json:"linked_requests,omitempty"`
+	RequestsWithoutCounters int `json:"requests_without_counters,omitempty"`
+	// CacheReadExcluded is the cache-read total a token budget leaves out.
+	CacheReadExcluded *string `json:"cache_read_excluded,omitempty"`
+	// Unmeasured says why no value was measured: GoalBudgetUsageUnreadable or
+	// GoalBudgetNotMeasurable. It is empty when a value was measured.
+	Unmeasured string `json:"unmeasured,omitempty"`
 }
+
+const (
+	// GoalBudgetUsageUnreadable: the usage records could not be read at all.
+	GoalBudgetUsageUnreadable = "usage_unreadable"
+	// GoalBudgetNotMeasurable: the budget's basis or currency cannot be
+	// measured by this host, so its limit could never stop the goal.
+	GoalBudgetNotMeasurable = "not_measurable"
+)
+
+// GoalTokenBudgetCounts is what a token budget counts, in the words the
+// operator and the agent see. Conversation re-read from cache is not counted.
+const GoalTokenBudgetCounts = "tokens not read from cache (new input, cache writes and output)"
 
 type GoalBlocker struct {
 	Kind            string   `json:"kind"`

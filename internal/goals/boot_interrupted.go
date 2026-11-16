@@ -65,8 +65,8 @@ func MarkInterruptedAtBoot(jobs *jobfiles.Store, log *slog.Logger) (int, error) 
 		}
 		if before == seam.GoalActive {
 			interrupted++
-			log.Info("goal interrupted at boot", "module", "goals", "goal_id", job.ID, "goal_revision", g.revision(),
-				"from_state", before, "state", g.body.State, "blocker", InterruptedBlockerKind, "envelope_state", derived.State)
+			logGoalLine(log, "goal interrupted at boot", before, g.body.State, "goal_id", job.ID, "goal_revision", g.revision(),
+				"from_state", before, "state", g.body.State, "blocker_kind", InterruptedBlockerKind, "blocker_cause", interruptedCause, "envelope_state", derived.State)
 			continue
 		}
 		log.Info("goal job envelope re-derived from goal state", "module", "goals", "goal_id", job.ID,

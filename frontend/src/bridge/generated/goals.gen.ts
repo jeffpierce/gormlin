@@ -95,6 +95,11 @@ export interface GoalBudgetObservation {
   readonly observed_at: string;
   readonly reason?: string;
   readonly vendor_ids?: readonly string[];
+  readonly counts?: string;
+  readonly linked_requests?: number;
+  readonly requests_without_counters?: number;
+  readonly cache_read_excluded?: string;
+  readonly unmeasured?: string;
 }
 
 export interface GoalCancellationObservation {

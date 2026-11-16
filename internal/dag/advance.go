@@ -25,11 +25,14 @@ func (s *Store) Advance(ctx context.Context, runID seam.OpaqueID, limit int) (in
 	if err = s.advanceReviews(ctx, producer, runID); err != nil {
 		return 0, err
 	}
+	count, err := s.releaseGoalHeldTasks(ctx, producer, runID, limit)
+	if err != nil {
+		return count, err
+	}
 	ids, err := s.readyTaskIDs(runID, maxTasks)
 	if err != nil {
-		return 0, err
+		return count, err
 	}
-	count := 0
 	var firstErr error
 	for _, id := range ids {
 		if count >= limit {

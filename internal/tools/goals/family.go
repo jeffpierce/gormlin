@@ -56,7 +56,7 @@ const schemaTemplate = `{
     "permissions": {"type": "array", "items": {"type": "string"}, "description": "create/revise only: permitted actions."},
     "budgets": {
       "type": "array",
-      "description": "create/revise only: explicit goal budgets.",
+      "description": "create/revise only: explicit goal budgets. observed_tokens counts tokens not read from cache (new input, cache writes and output); conversation re-read from cache is not counted. A budget is checked at each turn boundary on what has been measured so far; requests still running are counted at a later boundary.",
       "items": {
         "type": "object",
         "additionalProperties": false,

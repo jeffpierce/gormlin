@@ -122,6 +122,7 @@ func (s *Store) RecordChildJobContinuationFailure(ctx context.Context, goalID, j
 	if goalID == "" || job == "" || cause == "" {
 		return fmt.Errorf("goals: exact goal, command job and continuation failure required")
 	}
+	var revision uint64
 	err := s.mutate(goalID, func(g *goal) error {
 		if g.body.State != seam.GoalActive {
 			return errNothingToSave
@@ -130,14 +131,16 @@ func (s *Store) RecordChildJobContinuationFailure(ctx context.Context, goalID, j
 		obs := seam.GoalContinuationObservation{GoalID: goalID, GoalRevision: g.revision(), BoundaryCommandID: job, ObservedAt: at}
 		recordBoundaryState(g, obs, seam.GoalContinuationDecision{GoalID: goalID, GoalRevision: g.revision(), RecordedAt: at},
 			seam.GoalBlocked, &seam.GoalBlocker{Kind: "continuation_failed", Cause: cause})
+		revision = g.revision()
 		return nil
 	})
 	if err == errNothingToSave {
 		return nil
 	}
 	if err == nil {
-		s.log.Warn("goal child job continuation failed", "module", "goals", "goal_id", goalID, "job_id", job,
-			"state", seam.GoalBlocked, "cause", cause, "effect", "goal blocked until the operator resumes it")
+		logGoalLine(s.log, "goal child job continuation failed", seam.GoalActive, seam.GoalBlocked, "goal_id", goalID, "goal_revision", revision,
+			"job_id", job, "from_state", seam.GoalActive, "state", seam.GoalBlocked, "blocker_kind", "continuation_failed", "blocker_cause", cause,
+			"effect", "goal blocked until the operator resumes it")
 	}
 	return err
 }

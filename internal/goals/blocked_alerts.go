@@ -93,9 +93,23 @@ func blockedGoalCause(g *goal) string {
 		limit, okLimit := new(big.Rat).SetString(budget.Limit)
 		value, okValue := new(big.Rat).SetString(*o.ObservedValue)
 		if o.State == "exhausted" || okLimit && okValue && value.Cmp(limit) >= 0 {
+			name, unit := budgetWords(budget)
 			return fmt.Sprintf("The goal's %s budget is used up (%s of %s %s); it waits for you to resume or stop it.",
-				budget.Kind, *o.ObservedValue, budget.Limit, budget.Unit)
+				name, *o.ObservedValue, budget.Limit, unit)
 		}
 	}
 	return "A budget of this goal is used up; it waits for you to resume or stop it."
+}
+
+// budgetWords names a budget's kind and unit as the operator reads them.
+func budgetWords(budget seam.GoalBudget) (string, string) {
+	switch budget.Kind {
+	case seam.GoalBudgetElapsed:
+		return "time", budget.Unit
+	case seam.GoalBudgetTokens:
+		return "token", "tokens not read from cache"
+	case seam.GoalBudgetSpend:
+		return "spend", budget.Unit
+	}
+	return string(budget.Kind), budget.Unit
 }

@@ -49,12 +49,13 @@ type Store struct {
 	resolveWorkspace  WorkspaceResolver
 	pools             PoolSource
 	checkMember       func(context.Context, config.Snapshot, seam.RouteModelCoordinate) (seam.RouteModelCoordinate, error) // test seam
-	mu                sync.Mutex                                                                                           // guards reg and goalExecutions
+	mu                sync.Mutex                                                                                           // guards reg, goalExecutions and goalStates
 	reg               registry
 	deletionGuardUses deletionGuardUseBook
 	admissionUses     deletionGuardUseBook
 	worktreeOfferUses deletionGuardUseBook
 	goalExecutions    GoalExecutionReader
+	goalStates        GoalStateReader
 	activation        sync.Mutex // Stop and executable publication only; never workspace/provisioning
 	admit             sync.Mutex // one child admission at a time
 	offering          sync.Mutex // one worktree offer pass at a time, so a task is offered once

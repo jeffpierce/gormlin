@@ -15,6 +15,7 @@ func (s *Store) RecordOperationContinuationFailure(ctx context.Context, goalID, 
 		return fmt.Errorf("goals: exact goal operation and continuation failure required")
 	}
 	blocked := false
+	var revision uint64
 	err := s.mutate(goalID, func(g *goal) error {
 		if snap, ok := s.ops.snapshots[operation]; !ok || snap.GoalID != goalID || snap.WorkRole != "primary" {
 			return fmt.Errorf("goals: continuation failure operation has no exact primary goal snapshot")
@@ -31,15 +32,16 @@ func (s *Store) RecordOperationContinuationFailure(ctx context.Context, goalID, 
 		obs := seam.GoalContinuationObservation{GoalID: goalID, GoalRevision: g.revision(), BoundaryOperationID: operation, ObservedAt: at}
 		recordBoundaryState(g, obs, seam.GoalContinuationDecision{GoalID: goalID, GoalRevision: g.revision(), RecordedAt: at},
 			seam.GoalBlocked, &seam.GoalBlocker{Kind: "continuation_failed", Cause: cause})
-		blocked = true
+		blocked, revision = true, g.revision()
 		return nil
 	})
 	if err != nil && err != errNothingToSave {
 		return err
 	}
 	if blocked {
-		s.log.Warn("goal operation continuation failed", "module", "goals", "goal_id", goalID, "operation_id", operation,
-			"state", seam.GoalBlocked, "cause_type", "continuation_failed", "effect", "goal blocked until the operator resumes it")
+		logGoalLine(s.log, "goal operation continuation failed", seam.GoalActive, seam.GoalBlocked, "goal_id", goalID, "goal_revision", revision,
+			"boundary_operation_id", operation, "from_state", seam.GoalActive, "state", seam.GoalBlocked,
+			"blocker_kind", "continuation_failed", "blocker_cause", cause, "effect", "goal blocked until the operator resumes it")
 	}
 	return nil
 }

@@ -62,11 +62,11 @@ export function GoalsEditor({ mode, goal, busy, error, onSave, onCancel }: Props
           const kind = event.target.value as GoalBudget['kind'];
           updateBudget(index, { kind, unit: defaultUnit(kind), ...(kind === 'spend' ? { basis: 'estimated_api_cost' } : { basis: undefined }) });
         }}>
-          <option value="elapsed_time">Elapsed time</option><option value="observed_tokens">Observed tokens</option><option value="spend">Spend</option>
+          <option value="elapsed_time">Elapsed time</option><option value="observed_tokens">Tokens not read from cache</option><option value="spend">Spend</option>
         </select></label>
         <label>Limit<input inputMode="decimal" value={budget.limit} onChange={(event) => updateBudget(index, { limit: event.target.value })} required /></label>
         {budget.kind === 'spend' ? <label>Currency unit<input value={budget.unit} maxLength={3} onChange={(event) => updateBudget(index, { unit: event.target.value.toUpperCase() })} aria-label="Spend currency unit, such as USD or EUR" required /></label>
-          : <span className="goals__hint">Unit: {budget.unit}</span>}
+          : <span className="goals__hint">{budget.kind === 'observed_tokens' ? 'Counts new input, cache writes and output; conversation re-read from cache is not counted.' : `Unit: ${budget.unit}`}</span>}
         {budget.kind === 'spend' && <label>Cost basis<select value={budget.basis ?? 'estimated_api_cost'} onChange={(event) => updateBudget(index, { basis: event.target.value as GoalBudget['basis'] })}><option value="estimated_api_cost">Estimated API cost</option>{(budget.basis as string) === 'actual_billed_cost' && <option value="actual_billed_cost">Actual billed cost (not measurable; the goal blocks until you change it)</option>}</select></label>}
         <button type="button" className="goals__button goals__remove-budget" onClick={() => removeBudget(index)}>Remove this budget</button>
       </div>)}

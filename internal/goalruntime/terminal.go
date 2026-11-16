@@ -93,7 +93,7 @@ func (r *Runtime) ObserveTerminal(ctx, lifetime context.Context, store terminalS
 	}
 	if len(matchedInterrupts) > 0 {
 		sample, omitted, digest := interruptItemEvidence(matchedInterrupts)
-		slog.Default().Info("goal terminal inbox interrupt evaluated", "goal_id", snapshot.GoalID,
+		slog.Default().Info("goal terminal inbox interrupt evaluated", "module", "goals", "goal_id", snapshot.GoalID,
 			"goal_revision_observed", view.Revision, "target_operation_id", snapshot.OperationID,
 			"cause_code", code, "matched_item_count", len(matchedInterrupts),
 			"matched_item_sample", sample, "matched_item_sample_omitted", omitted,

@@ -1,7 +1,7 @@
 import type { GoalAction, GoalView } from '../bridge/generated/goals.gen';
 import { GoalAccountingPanel } from './GoalAccountingPanel';
 import { GoalRuns } from './GoalRuns';
-import { hasOllamaVendor, OLLAMA_RATE_PROVENANCE } from '../usage/usageOllamaProvenance';
+import { budgetSummary } from './goalBudgetText';
 
 interface Props {
   readonly goal: GoalView;
@@ -10,38 +10,6 @@ interface Props {
   readonly onReopen: (goal: GoalView) => void;
   readonly onEfficiency: (goal: GoalView) => void;
   readonly onAction: (goal: GoalView, action: Extract<GoalAction, 'pause' | 'resume' | 'stop'>) => void;
-}
-
-function budgetSummary(goal: GoalView): string {
-  const budgets = goal.spec.budgets ?? [];
-  if (budgets.length === 0) return 'No budget selected';
-  return budgets.map((budget) => {
-    const observation = goal.budget_observations.find((item) => item.budget_id === budget.budget_id);
-    if (!observation) return `${budget.limit} ${budget.unit} selected · measurement not observed`;
-    const amount = observation.observed_value === null || observation.observed_value === undefined ? 'Not observed' : observation.observed_value;
-    const headroom = observation.state === 'within_limit' && observation.coverage === 'complete' && amount !== 'Not observed' && observation.unit === budget.unit
-      ? subtractDecimal(budget.limit, amount) : null;
-    const provenance = budget.basis === 'estimated_api_cost' && observation.observed_value != null && hasOllamaVendor(observation.vendor_ids ?? []) ? ` · ${OLLAMA_RATE_PROVENANCE}` : '';
-    return `${amount} ${observation.unit} of ${budget.limit} · ${observation.coverage}${headroom === null ? '' : ` · ${headroom} ${budget.unit} headroom`}${observation.reason ? ` (${observation.reason})` : ''}${provenance}`;
-  }).join('; ');
-}
-
-function subtractDecimal(limit: string, observed: string): string | null {
-  const parse = (value: string) => {
-    const match = /^(\d+)(?:\.(\d+))?$/.exec(value);
-    return match ? { whole: match[1], fraction: match[2] ?? '' } : null;
-  };
-  const left = parse(limit);
-  const right = parse(observed);
-  if (!left || !right) return null;
-  const precision = Math.max(left.fraction.length, right.fraction.length);
-  const scale = 10n ** BigInt(precision);
-  const units = (value: { whole: string; fraction: string }) => BigInt(value.whole) * scale + BigInt(value.fraction.padEnd(precision, '0') || '0');
-  const remaining = units(left) - units(right);
-  if (remaining < 0n) return null;
-  const whole = remaining / scale;
-  const fraction = (remaining % scale).toString().padStart(precision, '0').replace(/0+$/, '');
-  return fraction ? `${whole}.${fraction}` : whole.toString();
 }
 
 export function GoalCard({ goal, busy, onEdit, onReopen, onEfficiency, onAction }: Props) {

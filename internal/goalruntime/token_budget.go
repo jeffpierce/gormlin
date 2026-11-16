@@ -1,6 +1,7 @@
 package goalruntime
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"time"
@@ -8,95 +9,132 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func tokenBudgetObservation(budget seam.GoalBudget, ids, unallocated []seam.OpaqueID, views []seam.UsageAttemptView, readErr error, at time.Time) seam.GoalBudgetObservation {
-	observation := seam.GoalBudgetObservation{BudgetID: budget.BudgetID, State: "unavailable", Unit: budget.Unit, Coverage: "unavailable", ObservedAt: at}
+// tokenBudgetObservation measures a token budget from what the goal's linked
+// requests have counted so far. A request that is still running has no
+// counters yet: it is counted at a later boundary, so the count is partial and
+// says so, and the goal is judged on the total measured. Only a failed read of
+// the usage records leaves the budget unmeasured.
+func tokenBudgetObservation(budget seam.GoalBudget, ids, unallocated []seam.OpaqueID, views []seam.UsageAttemptView, readErr error, at time.Time,
+	fault func(seam.UsageAttemptView, requestTokens)) seam.GoalBudgetObservation {
+	o := seam.GoalBudgetObservation{BudgetID: budget.BudgetID, Unit: budget.Unit, ObservedAt: at, Counts: seam.GoalTokenBudgetCounts, LinkedRequests: len(ids)}
 	if readErr != nil {
-		observation.Reason = "usage authority read failed"
-		return observation
-	}
-	if len(ids) == 0 {
-		observation.Reason = "goal has no attributed usage attempts"
-		return observation
+		o.State, o.Coverage, o.Unmeasured = "unavailable", "unavailable", seam.GoalBudgetUsageUnreadable
+		o.Reason = "the usage records could not be read: " + readErr.Error()
+		return o
 	}
 	byID := make(map[seam.OpaqueID]seam.UsageAttemptView, len(views))
 	for _, view := range views {
 		byID[view.Attribution.AttemptID] = view
 	}
-	var total int64
-	hasTokens, complete := false, len(unallocated) == 0
+	var counted, cacheRead int64
+	incomplete := false
 	for _, id := range ids {
 		view, ok := byID[id]
 		if !ok {
-			complete = false
+			o.RequestsWithoutCounters++
 			continue
 		}
-		count, known, full := attemptTokens(view)
-		if !known {
-			complete = false
+		share := attemptTokens(view)
+		if !share.known {
+			o.RequestsWithoutCounters++
 			continue
 		}
-		if count > math.MaxInt64-total {
-			observation.Reason = "attributed token total exceeds supported integer range"
-			observation.Coverage = "unavailable"
-			return observation
+		if share.fault && fault != nil {
+			fault(view, share)
 		}
-		total += count
-		hasTokens = true
-		if !full {
-			complete = false
-		}
+		counted, cacheRead = addTokens(counted, share.counted), addTokens(cacheRead, share.cacheRead)
+		incomplete = incomplete || !share.full
 	}
-	if len(byID) != len(ids) {
-		complete = false
-	}
-	if len(unallocated) > 0 {
-		complete = false
-	}
-	if hasTokens {
-		value := strconv.FormatInt(total, 10)
-		observation.ObservedValue = &value
-	}
-	if complete {
-		observation.State, observation.Coverage = "within_limit", "complete"
-		return observation
-	}
-	if hasTokens || len(views) > 0 || len(unallocated) > 0 {
-		observation.Coverage = "partial"
-	}
+	value, left := strconv.FormatInt(counted, 10), strconv.FormatInt(cacheRead, 10)
+	o.State, o.ObservedValue, o.CacheReadExcluded, o.Coverage = "within_limit", &value, &left, "complete"
 	switch {
+	case o.RequestsWithoutCounters > 0:
+		o.Coverage = "partial"
+		o.Reason = fmt.Sprintf("%d of %d linked requests have no usage counters yet; they are counted at a later turn boundary", o.RequestsWithoutCounters, len(ids))
+	case incomplete:
+		o.Coverage, o.Reason = "partial", "some linked requests reported incomplete usage counters"
 	case len(unallocated) > 0:
-		observation.Reason = "some usage attempts remain explicitly unallocated"
-	case len(byID) < len(ids):
-		observation.Reason = "some attributed usage attempts are unavailable"
-	case !hasTokens:
-		observation.Reason = "no usable token counters were observed"
-	default:
-		observation.Reason = "attributed usage coverage is partial"
+		o.Coverage, o.Reason = "partial", fmt.Sprintf("%d requests of this conversation are not attributed to the goal", len(unallocated))
 	}
-	return observation
+	return o
 }
 
-func attemptTokens(view seam.UsageAttemptView) (int64, bool, bool) {
+// requestTokens is one linked request's share of a token budget.
+type requestTokens struct {
+	counted   int64 // tokens not read from cache
+	cacheRead int64 // tokens left out of the count as read from cache
+	known     bool  // the request has usage counters
+	full      bool  // the counters are the provider's complete count
+	fault     bool  // the cache-read count is larger than the input it is part of
+}
+
+// attemptTokens is the one rule for what a token budget counts of a request:
+// its tokens that were not read from cache, which are new input, cache writes
+// and output. Every provider's usage is stored with input that already holds
+// its cache reads and cache writes (Anthropic's input is derived as new input +
+// cache read + cache write; OpenAI, Codex and Gemini report cached tokens as
+// part of their input; Ollama reports no cache figure), which is also how
+// pricing reads it, so the cache-read count is taken out of the request's
+// total once. With no cache-read figure nothing is taken out and the request is
+// still fully counted. A cache-read count larger than the input that holds it
+// is a counter fault: the request counts its output and cache writes.
+func attemptTokens(view seam.UsageAttemptView) requestTokens {
 	if view.NoEffectQualified {
-		return 0, true, true
+		return requestTokens{known: true, full: true}
 	}
-	if view.Counters.TotalTokens != nil {
-		if *view.Counters.TotalTokens < 0 {
-			return 0, false, false
-		}
-		return *view.Counters.TotalTokens, true, view.Coverage == "complete"
-	}
+	c := view.Counters
+	input, output := nonNegative(c.InputTokens), nonNegative(c.OutputTokens)
+	var out requestTokens
 	var total int64
-	known := false
-	for _, value := range []*int64{view.Counters.InputTokens, view.Counters.OutputTokens} {
-		if value == nil {
-			continue
-		}
-		if *value < 0 || *value > math.MaxInt64-total {
-			return 0, false, false
-		}
-		total += *value
-		known = true
+	switch {
+	case nonNegative(c.TotalTokens) != nil:
+		total, out.known, out.full = *c.TotalTokens, true, view.Coverage == "complete"
+	case input != nil || output != nil:
+		total, out.known = addTokens(valueOf(input), valueOf(output)), true
+	default:
+		return out
 	}
-	return total, known, false
+	read := valueOf(nonNegative(c.CacheReadTokens))
+	if read == 0 || input == nil && nonNegative(c.TotalTokens) == nil {
+		// Without input in the count there is no cache read in it either.
+		out.counted = total
+		return out
+	}
+	holds := total
+	if input != nil {
+		holds = *input
+	}
+	if read > holds || read > total {
+		justified := valueOf(output)
+		if write := valueOf(nonNegative(c.CacheWriteTokens)); write <= holds {
+			justified = addTokens(justified, write)
+		}
+		justified = min(justified, total)
+		out.counted, out.cacheRead, out.fault = justified, total-justified, true
+		return out
+	}
+	out.counted, out.cacheRead = total-read, read
+	return out
+}
+
+func nonNegative(value *int64) *int64 {
+	if value == nil || *value < 0 {
+		return nil
+	}
+	return value
+}
+
+func valueOf(value *int64) int64 {
+	if value == nil {
+		return 0
+	}
+	return *value
+}
+
+// addTokens sums two counts, holding at the largest count instead of wrapping.
+func addTokens(a, b int64) int64 {
+	if b > math.MaxInt64-a {
+		return math.MaxInt64
+	}
+	return a + b
 }

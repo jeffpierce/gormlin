@@ -61,8 +61,8 @@ A conversation turn is one provider request and whatever tools it runs. When a t
 
 1. If the goal is not active (paused, stopped, completed), nothing continues.
 2. If a blocker was reported, or the conversation's follow-up chain cannot be observed, the goal becomes **blocked**.
-3. If a budget you set cannot be measured, the goal becomes **blocked** ("budget_measurement_unavailable").
-4. If a budget is used up, the goal becomes **out of budget**.
+3. If a budget you set can never be measured (a spend budget on actual billed cost, or in a currency prices are not in), or the goal's usage records could not be read at two boundaries in a row, the goal becomes **blocked** (`budget_not_measurable` or `budget_usage_unreadable`). A count that is only partial never blocks: requests still running are counted at a later boundary.
+4. If a budget is used up, the goal becomes **out of budget**. This is judged on what has been measured so far, so a partial count that already reaches the limit is used up.
 5. If the goal has running jobs, runs or helper agents, the host **waits for them**. When they end, the goal continues.
 6. If you have sent new messages waiting, the next turn **takes them in** instead.
 7. Otherwise the host automatically starts the next turn (a continuation) and tells the agent where the goal stands.
@@ -76,7 +76,8 @@ When you create, resume or revise a goal, the agent is told you did it, so its n
 A blocked goal waits for you. It stays blocked until you **Resume** or **Stop goal**. Common blockers:
 
 - **repeated_primary_failure**: two consecutive goal turns failed with the same error code and cause. The card shows the cause. Rate limits and server errors continue through the provider route's pacing.
-- **budget_measurement_unavailable**: the card names the missing coverage.
+- **budget_not_measurable**: the budget can never be measured; the card says what to change (for example, edit a spend budget to **Estimated API cost**).
+- **budget_usage_unreadable**: the goal's usage records could not be read at two turn boundaries in a row; the card gives the read error.
 - **target_chain_unavailable**: Gormlin cannot follow the conversation across compactions.
 - A blocker the agent itself reported, with its own kind and cause.
 
@@ -84,7 +85,7 @@ Blocked and out-of-budget goals raise an alert and count toward the Board's wait
 
 ## Stopping
 
-- **Pause** stops the loop but lets running work finish. Use it to take a breath. **Resume** continues.
+- **Pause** stops the loop but lets running work finish. Use it to take a breath. **Resume** continues. A Jobs task that was about to start while the goal was paused, blocked or out of budget sends nothing and shows "Waiting for the goal to be resumed"; it starts by itself when you resume the goal, also after a restart.
 - **Stop goal** ends the goal. Its hover text says "Stops the goal and cancels its running work". The host cancels the agent's in-flight turn, the goal's command jobs, its runs and its helper agents. Cancellation is requested and then observed, so the card's receipts say how each one ended. Stopped is not final: **Resume** works on a stopped goal.
 - Completing a goal also cancels any work it still has running.
 - Pause, resume and stop are also on the Board row, so you do not need to open the panel.
@@ -96,14 +97,14 @@ Add as many budgets as you like. Each is a **Measure**, a **Limit** and a unit:
 | Measure | Unit |
 |---|---|
 | Elapsed time | seconds |
-| Observed tokens | tokens |
+| Tokens not read from cache | tokens: new input, cache writes and output. Conversation re-read from cache is not counted. |
 | Spend | a three-letter currency such as USD, plus **Cost basis**: **Estimated API cost** (see the note below) |
 
 **Remove this budget** drops one. With none, the card reads "No budget selected".
 
-The host checks budgets at each turn boundary, not continuously, so a goal can pass its limit by whatever one turn costs before it is noticed. A budget line on the card looks like "12.5 USD of 20 · complete · 7.5 USD headroom", where the word after the amount says how complete the measurement is, and a parenthetical gives the reason when it is not. A spend budget on local models notes that the figure is priced at a stated rate, because local models have no bill. If a budget cannot be measured the goal blocks instead of running unmetered.
+The host checks budgets at each turn boundary, not continuously, so a goal can pass its limit by whatever one turn costs before it is noticed. A budget line on the card looks like "12.5 USD of 20 · 7.5 USD left". A spend budget on local models notes that the figure is priced at a stated rate, because local models have no bill. A token budget line reads like "1,210,207 of 10,000,000 tokens used · 8,789,793 left · 15,409,725 read from cache, not counted". The goal is judged on what has been measured so far: a request that is still running has no count yet, so the line adds how many requests are not counted yet, and they are counted at a later boundary. A budget that can never be measured blocks the goal instead of letting it run unmetered.
 
-**Estimated API cost** is the only cost basis a new spend budget can use. Gormlin has no provider billing data to measure **Actual billed cost** against, so the host refuses that basis on a new budget. A goal saved earlier with it keeps it: the editor shows it as "Actual billed cost (not measurable; the goal blocks until you change it)", and at the next turn boundary the goal blocks with `budget_measurement_unavailable` while its budget line says "matching actual provider billing evidence is not composed". **Edit** the budget to **Estimated API cost**, then **Resume**.
+**Estimated API cost** is the only cost basis a new spend budget can use. Gormlin has no provider billing data to measure **Actual billed cost** against, so the host refuses that basis on a new budget. A goal saved earlier with it keeps it: the editor shows it as "Actual billed cost (not measurable; the goal blocks until you change it)", and at the next turn boundary the goal blocks with `budget_not_measurable`, its cause saying that actual billed cost cannot be measured. **Edit** the budget to **Estimated API cost**, then **Resume**.
 
 If the budget is why a goal stopped, **Edit** the limit before you **Resume**, or it will be out of budget again at the next boundary.
 

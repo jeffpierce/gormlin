@@ -76,8 +76,8 @@ func (s *Store) linkChildRecord(goalID seam.OpaqueID, link childRecord) (bool, e
 	}
 	if g.body.State != seam.GoalActive {
 		s.logEvent("goal refused new child work", "receipt", true, "goal_id", goalID, "goal_state", g.body.State, "origin", link.WorkOriginID,
-			"parent_operation_id", link.ParentOperationID, "cause", "goal_not_active", "effect", "child not admitted; resume the goal to start new work")
-		return false, refuse(seam.CodeJobConflict, "goals: goal is %s; new child work is not admitted until it is resumed", g.body.State)
+			"parent_operation_id", link.ParentOperationID, "cause", seam.CauseGoalNotActive, "effect", "child not admitted; Jobs work starts again when the goal is resumed")
+		return false, seam.GoalNotActiveRefusal(goalID, g.body.State)
 	}
 	link.State, link.LinkedAt = "outstanding", time.Now().UTC()
 	g.body.Children = append(g.body.Children, link)

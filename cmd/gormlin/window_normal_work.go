@@ -53,6 +53,7 @@ func (c *normalComposition) dagBindings(ctx context.Context) error {
 	w.store.SetDAGRunCallerReader(c.dagStore.RunCallerOperation)
 	c.normal.goalUsage.Start() // recovery needs the run reader just wired
 	c.dagStore.SetGoalExecutionReader(c.goalAuthority)
+	c.dagStore.SetGoalStateReader(c.goalAuthority)
 	c.normal.authority.SetDAGGoalSourceReader(c.dagStore)
 	w.store.SetDAGWorkerTargetQualifier(c.dagStore.QualifyWorkerTarget)
 	w.bindNormalParentRuns(c.dagStore)

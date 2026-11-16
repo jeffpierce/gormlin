@@ -46,6 +46,9 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 		// Say what failed: this is goal attribution, not request settings.
 		typed.Message = "The goal this task belongs to could not be determined, so no provider request was sent: " + job.op.goalCaptureErr.Error()
 		typed.UnderlyingCause.Type = "goal_attribution_unavailable"
+		if goalID, state, held := seam.GoalNotActiveOf(job.op.goalCaptureErr); held {
+			typed = seam.GoalNotActiveHold(goalID, state)
+		}
 		stamp(&timing)
 		a.recordNonCompleted(job, nil, nil, seam.DispatchOutcome{}, typed, timing, nil, "", log)
 		return

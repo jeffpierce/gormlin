@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/goals"
@@ -40,6 +41,7 @@ type Runtime struct {
 	kickoff                  func(context.Context, seam.GoalReceipt, seam.GoalCommandContext) error
 	runs                     seam.GoalRunLister
 	tag                      jobTagDeps
+	counterFaults            sync.Map // request ids whose cache-read count fault was reported
 }
 
 // SetRunLister connects the Jobs run list shown on goal views.

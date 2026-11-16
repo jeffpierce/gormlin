@@ -8,56 +8,57 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// normalizeBudgetObservations pairs each selected budget with its observation
+// and sets its state from the measured value alone: at or over the limit it is
+// exhausted, under it within limit, whatever the coverage. An observation of a
+// budget that changed while it was measured, or none at all, measures nothing
+// at this boundary; the next boundary measures the budget as it is then.
 func normalizeBudgetObservations(selected []seam.GoalBudget, supplied []seam.GoalBudgetObservation, at time.Time) ([]seam.GoalBudgetObservation, error) {
 	byID := make(map[seam.OpaqueID]seam.GoalBudgetObservation, len(supplied))
 	for _, observation := range supplied {
 		if observation.BudgetID == "" || byID[observation.BudgetID].BudgetID != "" {
 			return nil, fmt.Errorf("goals: duplicate or empty budget observation id")
 		}
+		if observation.State != "unavailable" && observation.State != "within_limit" && observation.State != "exhausted" {
+			return nil, fmt.Errorf("goals: invalid budget observation state")
+		}
 		byID[observation.BudgetID] = observation
 	}
 	result := make([]seam.GoalBudgetObservation, 0, len(selected))
 	for _, budget := range selected {
 		observation, ok := byID[budget.BudgetID]
-		if !ok {
-			observation = seam.GoalBudgetObservation{BudgetID: budget.BudgetID, Basis: budget.Basis, State: "unavailable", Unit: budget.Unit, Coverage: "unavailable", ObservedAt: at, Reason: "selected budget evidence was not supplied"}
+		if !ok || observation.Unit != budget.Unit || budget.Kind == seam.GoalBudgetSpend && observation.Basis != budget.Basis {
+			observation = seam.GoalBudgetObservation{BudgetID: budget.BudgetID, Basis: budget.Basis, Unit: budget.Unit, Coverage: "unavailable", ObservedAt: at,
+				Reason: "the budget changed while it was measured; it is measured again at the next turn boundary"}
 		}
-		if observation.State != "unavailable" && observation.State != "within_limit" && observation.State != "exhausted" {
-			return nil, fmt.Errorf("goals: invalid budget observation state")
-		}
-		if observation.Unit != budget.Unit {
-			observation.State = "unavailable"
-			observation.Coverage = "unavailable"
-			observation.Reason = "observed unit does not match selected budget"
-		}
-		if budget.Kind == seam.GoalBudgetSpend && observation.Basis != budget.Basis {
-			observation.State = "unavailable"
-			observation.Coverage = "unavailable"
-			observation.Reason = "observed cost basis does not match selected budget"
-		}
-		if observation.State != "unavailable" {
-			value, ok := new(big.Rat).SetString(valueOrEmpty(observation.ObservedValue))
-			if !ok || value.Sign() < 0 || observation.Coverage != "complete" || (budget.Kind != seam.GoalBudgetSpend && value.Denom().Cmp(big.NewInt(1)) != 0) {
-				observation.State = "unavailable"
-				observation.Coverage = "partial"
-				observation.Reason = "measurement does not cover the selected budget basis"
-			} else if limit, ok := new(big.Rat).SetString(budget.Limit); !ok {
-				observation.State = "unavailable"
-			} else if value.Cmp(limit) >= 0 {
-				observation.State = "exhausted"
-			} else {
-				observation.State = "within_limit"
-			}
-		}
+		observation.State = measuredState(budget, &observation)
 		if observation.ObservedAt.IsZero() {
 			observation.ObservedAt = at
 		}
 		result = append(result, observation)
-		delete(byID, budget.BudgetID)
 	}
 	// An operator may remove a budget while its measurement is in flight.
 	// Those observations do not select it again or invalidate the boundary.
 	return result, nil
+}
+
+// measuredState compares the measured value with the budget's limit. A value
+// that is not a count of the budget's unit is dropped, so it measures nothing.
+func measuredState(budget seam.GoalBudget, observation *seam.GoalBudgetObservation) string {
+	if observation.ObservedValue == nil {
+		return "unavailable"
+	}
+	value, ok := new(big.Rat).SetString(*observation.ObservedValue)
+	limit, limitOK := new(big.Rat).SetString(budget.Limit)
+	if !ok || !limitOK || value.Sign() < 0 || budget.Kind != seam.GoalBudgetSpend && !value.IsInt() {
+		observation.ObservedValue = nil
+		observation.Reason = "the measured value is not a count of " + budget.Unit + "; it is measured again at the next turn boundary"
+		return "unavailable"
+	}
+	if value.Cmp(limit) >= 0 {
+		return "exhausted"
+	}
+	return "within_limit"
 }
 
 func valueOrEmpty(value *string) string {
@@ -67,43 +68,6 @@ func valueOrEmpty(value *string) string {
 	return *value
 }
 
-func evaluateBudgets(selected []seam.GoalBudget, observed []seam.GoalBudgetObservation) (string, bool) {
-	byID := map[seam.OpaqueID]seam.GoalBudgetObservation{}
-	for _, b := range observed {
-		byID[b.BudgetID] = b
-	}
-	unmeasured := ""
-	for _, budget := range selected {
-		observation, ok := byID[budget.BudgetID]
-		if !ok || observation.State == "unavailable" || observation.ObservedValue == nil || observation.Coverage != "complete" {
-			if unmeasured == "" {
-				unmeasured = string(budget.BudgetID)
-			}
-			continue
-		}
-		if observation.State == "exhausted" {
-			return "", true
-		}
-		if observation.State != "within_limit" || observation.Unit != budget.Unit {
-			if unmeasured == "" {
-				unmeasured = string(budget.BudgetID)
-			}
-			continue
-		}
-		limit, ok1 := new(big.Rat).SetString(budget.Limit)
-		value, ok2 := new(big.Rat).SetString(*observation.ObservedValue)
-		if !ok1 || !ok2 {
-			if unmeasured == "" {
-				unmeasured = string(budget.BudgetID)
-			}
-			continue
-		}
-		if value.Cmp(limit) >= 0 {
-			return "", true
-		}
-	}
-	return unmeasured, false
-}
 func cloneBudgetObservations(in []seam.GoalBudgetObservation) []seam.GoalBudgetObservation {
 	// Keep a known-empty collection distinct from unavailable evidence. The
 	// continuation wire requires [] when no budgets were selected.
@@ -113,6 +77,10 @@ func cloneBudgetObservations(in []seam.GoalBudgetObservation) []seam.GoalBudgetO
 		if out[i].ObservedValue != nil {
 			v := *out[i].ObservedValue
 			out[i].ObservedValue = &v
+		}
+		if out[i].CacheReadExcluded != nil {
+			v := *out[i].CacheReadExcluded
+			out[i].CacheReadExcluded = &v
 		}
 	}
 	return out
