@@ -26,7 +26,7 @@ func invalidParams(message string) *jsonrpc.Error {
 func (s *Server) faceRefusal(family, text string) callOutcome {
 	result := tools.TextResult(text)
 	result.IsError = true
-	return callOutcome{family: family, result: result, faceText: true}
+	return callOutcome{family: family, result: result}
 }
 
 // resolvePermissionTier reads the live operator mode for this one call. Only a

@@ -1,12 +1,12 @@
 // ported from the earlier implementation's MCP server HTTP test.
 // ported 2026-09-21
 // seam adaptation: the fakes are registry-shaped (face_fakes_test.go) and the
-// wire types are this package's own, since Gormlin has no internal/mcp; Start now
-// returns a Listening carrying the address it bound, so its call sites read
-// `.Stop` rather than a bare stop func.
+// wire decoding types are this package's test-only ones (face_wire_test.go);
+// Start now returns a Listening carrying the address it bound, so its call
+// sites read `.Stop` rather than a bare stop func.
 // The assertion that
 // matters to the ported test — no `resultType` key, on any of the three
-// response shapes — is kept exactly.
+// response shapes a legacy client sees — is kept exactly.
 package toolface
 
 import (
@@ -151,45 +151,11 @@ func TestHTTP_TransportRules(t *testing.T) {
 	resp.Body.Close()
 }
 
-// TestUnknownMethod_StaysHTTP200_Ticket80Deferral pins a DELIBERATE
-// non-conformance and records why, so the next person to "fix" it reads this
-// first. MCP 2026-07-28 says a server that does not implement the requested
-// method MUST answer 404 alongside the -32601; this face answers 200, because
-// 404 already means "terminated session, start a new one" under the 2025-06-18
-// revision it actually negotiates, and its GET answers 405, so a client sent
-// down the 404 branch dead-ends. Doing the 404 only for peers that negotiated
-// 2026-07-28 requires reading and validating MCP-Protocol-Version headers,
-// which is the hardening this face defers. Delete this test in the same change
-// that does both, not before.
-func TestUnknownMethod_StaysHTTP200_Ticket80Deferral(t *testing.T) {
-	ts := serve(testServer())
-	defer ts.Close()
-
-	for _, method := range []string{"resources/list", "server/discover"} {
-		resp := post(t, ts, `{"jsonrpc":"2.0","id":7,"method":"`+method+`"}`, nil)
-		body, err := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if err != nil {
-			t.Fatalf("%s: read body: %v", method, err)
-		}
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("%s: status %d, want 200. If this is now 404 and that is INTENDED, read this test's comment.", method, resp.StatusCode)
-		}
-		var envelope struct {
-			Error *ErrorObject `json:"error"`
-		}
-		if err := json.Unmarshal(body, &envelope); err != nil {
-			t.Fatalf("%s: decode: %v", method, err)
-		}
-		if envelope.Error == nil || envelope.Error.Code != codeMethodNotFound {
-			t.Fatalf("%s: error = %+v, want code %d", method, envelope.Error, codeMethodNotFound)
-		}
-	}
-}
-
-// TestHTTP_ResultKeys guards the live-wire claim the earlier implementation made:
-// the server must emit no `resultType` key on any of its three response
-// shapes.
+// TestHTTP_ResultKeys guards the live-wire claim the earlier implementation made
+// for a legacy client (no current-revision _meta): the server emits no
+// `resultType` key on any of its three response shapes. The SDK's tools/list
+// result also carries its cache fields (ttlMs, cacheScope) for every client;
+// a current-revision client gets resultType (face_current_wire_test.go).
 func TestHTTP_ResultKeys(t *testing.T) {
 	failing := fakeFamily{
 		name: "config_reload",
@@ -205,7 +171,7 @@ func TestHTTP_ResultKeys(t *testing.T) {
 		body     string
 		wantKeys []string
 	}{
-		{"tools/list", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, []string{"tools"}},
+		{"tools/list", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, []string{"cacheScope", "tools", "ttlMs"}},
 		{"tools/call ok", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"notify","arguments":{"msg":"hi"}}}`, []string{"content"}},
 		{"tools/call error", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"config_reload","arguments":{}}}`, []string{"content", "isError"}},
 	}

@@ -13,8 +13,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-const codeInternalError = -32603
-
 // RoleToolsFunc resolves the admitted tool set of a role against the tools a
 // face actually serves. A nil set admits everything (Prime, or a role with no
 // list). An error means the role cannot be resolved right now, and the face

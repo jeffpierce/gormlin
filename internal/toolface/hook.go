@@ -269,14 +269,9 @@ func (h *HookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// hookWriteJSON is a package-local JSON writer with no HTML escaping,
-// matching the transport contract's "Outbound JSON does not HTML-escape."
-// Named distinctly from a bare `writeJSON` because the HTTP/MCP server
-// owner's listener.go (a separate leaf, not yet landed in this worktree)
-// is expected to declare the package's canonical writeJSON for tools/list
-// and tools/call; once it lands, this function should be deleted and its
-// one call site above switched to the shared one, per "keep one
-// authoritative definition" — recorded as a request.
+// hookWriteJSON is the hook path's JSON writer, with no HTML escaping: the
+// contract keeps the hook's injected context free of six-byte escapes. The MCP
+// path's encoding belongs to the SDK and is not this writer's.
 func hookWriteJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

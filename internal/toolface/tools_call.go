@@ -50,11 +50,6 @@ type callOutcome struct {
 	family   string
 	result   tools.ToolResult
 	protoErr *jsonrpc.Error
-	// faceText marks a result the face wrote itself (a refusal or a dispatch
-	// failure). The hand-written transport sends it as one text block,
-	// verbatim, outside the result clamp, because it is the face's own
-	// sentence rather than tool output.
-	faceText bool
 }
 
 // runCall runs one tools/call through every step this face applies, with no

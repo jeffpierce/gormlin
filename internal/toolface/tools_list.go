@@ -48,10 +48,8 @@ func (s *Server) ServedTools() []tools.ToolDefinition {
 // harmful (a real tool's served manual lost a whole documented action), so no
 // truncation exists here.
 //
-// Pagination (cursor/nextCursor) is deliberately not implemented: the served
-// set is a handful of Palace families, nowhere near needing pages, and a
-// client-supplied cursor is ignored, which per spec returns the full
-// single-page list again.
+// Pagination (cursor/nextCursor) is the MCP SDK's, in pages of 1000; the served
+// set is a handful of Palace families, so a list is always one page.
 //
 // A failure is a *jsonrpc.Error with the internal-error code.
 func (s *Server) advertised(ctx context.Context) ([]tools.ToolDefinition, error) {
@@ -67,7 +65,7 @@ func (s *Server) advertised(ctx context.Context) ([]tools.ToolDefinition, error)
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError,
 			Message: "tool face could not narrow its tools to its role: " + err.Error()}
 	}
-	s.log().Debug("tools/list served", "tools", len(narrowed), "families", s.opts.Families)
+	s.log().Debug("tool face advertised set read", "tools", len(narrowed), "families", s.opts.Families)
 	return narrowed, nil
 }
 

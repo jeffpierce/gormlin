@@ -108,38 +108,6 @@ var notifyFamily = fakeFamily{
 
 func testServer() *Server { return newTestServer(notifyFamily) }
 
-// handle runs one raw message through HandleMessage.
-func handle(t *testing.T, s *Server, raw string) *rpcResponse {
-	t.Helper()
-	return s.HandleMessage(context.Background(), []byte(raw))
-}
-
-// decodeResult unmarshals a response's Result into dst via a JSON round trip
-// (Result is `any` holding concrete structs).
-func decodeResult(t *testing.T, resp *rpcResponse, dst any) {
-	t.Helper()
-	if resp == nil {
-		t.Fatal("expected a response, got nil")
-	}
-	if resp.Error != nil {
-		t.Fatalf("expected result, got error %d: %s", resp.Error.Code, resp.Error.Message)
-	}
-	data, err := json.Marshal(resp.Result)
-	if err != nil {
-		t.Fatalf("marshal result: %v", err)
-	}
-	if err := json.Unmarshal(data, dst); err != nil {
-		t.Fatalf("unmarshal result: %v", err)
-	}
-}
-
-func callResult(t *testing.T, resp *rpcResponse) ToolsCallResult {
-	t.Helper()
-	var result ToolsCallResult
-	decodeResult(t, resp, &result)
-	return result
-}
-
 func post(t *testing.T, ts *httptest.Server, body string, headers map[string]string) *http.Response {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, ts.URL, strings.NewReader(body))

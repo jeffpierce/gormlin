@@ -17,6 +17,8 @@ import (
 	"net/http"
 	"sync/atomic"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -42,12 +44,14 @@ const MaxToolsBodyBytes = int64(seam.PalaceMemoryMaxJSONBytes)
 // serves an empty tool set and denies every call, which is the correct
 // posture for a face whose configuration named no family.
 type Options struct {
-	// Name and Version populate the initialize response's serverInfo.
+	// Name and Version are the server identity the MCP server reports:
+	// serverInfo in initialize, and the serverInfo _meta of every
+	// current-revision result.
 	Name    string
 	Version string
 
 	// Instructions is optional server-level guidance returned from
-	// initialize; clients may surface it to their model.
+	// initialize and server/discover; clients may surface it to their model.
 	Instructions string
 
 	// Label is this face's own identity (seam.FaceConfig.Identity()). It is
@@ -138,11 +142,23 @@ func (denyEverything) Decide(context.Context, tools.Origin, string, string, tool
 	}
 }
 
-// Server serves one face's configured tool families over the stateless,
-// tools-only subset of MCP streamable HTTP. It owns no durable bytes, writes
-// none, holds no session, no result cache and no cursor.
+// Server serves one face's configured tool families over MCP streamable HTTP,
+// stateless and tools-only, through the official SDK's server. It owns no
+// durable bytes, writes none, holds no session past the request that opened
+// it, no result cache and no cursor.
 type Server struct {
 	opts Options
+
+	// mcp is the face's SDK server and sdk the stateless streamable-HTTP
+	// handler in front of it (face_mcp_server.go). toolSet is what mcp serves
+	// right now (face_mcp_tools.go); bridge joins a call to its POST
+	// (face_cancel_bridge.go); seen remembers which once-per-key receipts
+	// were written.
+	mcp     *mcp.Server
+	sdk     http.Handler
+	toolSet toolSet
+	bridge  cancelBridge
+	seen    sightings
 
 	// schemaMarshalDrops counts definitions skipped from tools/list because
 	// their InputSchema is not valid JSON (tools_list.go). A tool vanishing
@@ -185,6 +201,8 @@ func New(opts Options) *Server {
 	}
 	s := &Server{opts: opts}
 	s.access.Store(&accessSnapshot{access: opts.Access.Clone(), revision: opts.ConfigRevision})
+	s.mcp = s.newMCPServer()
+	s.sdk = s.newSDKHandler()
 	if opts.FaceID == "" {
 		s.log().Warn("tool face built with no face id: writes carry no face principal", "effect", "writes_carry_no_face_principal", "receipt", true)
 	}

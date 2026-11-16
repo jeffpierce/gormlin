@@ -64,10 +64,13 @@ func (s *Server) Start(addr string) (Listening, error) {
 // Stop shuts the server down gracefully, which closes ln.
 func (s *Server) StartOn(ln net.Listener) Listening {
 	lifetime, cancelLifetime := context.WithCancel(context.Background())
+	// Every request context carries the lifetime it was served under, so a
+	// cancelled call can say the face was stopping (face_cancel_bridge.go).
+	base := context.WithValue(lifetime, lifetimeKey{}, lifetime)
 	var active atomic.Int64
 	handler := s.HTTPHandler()
 	srv := &http.Server{
-		BaseContext: func(net.Listener) context.Context { return lifetime },
+		BaseContext: func(net.Listener) context.Context { return base },
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			active.Add(1)
 			defer active.Add(-1)
@@ -92,6 +95,10 @@ func (s *Server) StartOn(ln net.Listener) Listening {
 		once.Do(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), bindShutdownTimeout)
 			defer cancel()
+			// An open subscriptions/listen stream never ends by itself, so the
+			// SDK sessions are closed first; otherwise every stop with a
+			// listening client would wait out the whole bound.
+			sessions := s.closeSessions()
 			shutdownErr := srv.Shutdown(ctx)
 			// Shutdown bounds the grace period, not handler execution. Explicitly
 			// cancel every request lifetime and close remaining connections afterward.
@@ -105,7 +112,7 @@ func (s *Server) StartOn(ln net.Listener) Listening {
 					"shutdown_error", shutdownErr, "close_error", closeErr)
 			}
 			log.Info("tool face listener stopped", "receipt", true, "active_handlers", remaining,
-				"requests_cancelled", true)
+				"requests_cancelled", true, "mcp_sessions_closed", sessions)
 		})
 	}}
 }
