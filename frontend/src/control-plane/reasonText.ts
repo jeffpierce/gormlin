@@ -2,6 +2,8 @@
 const REASONS: Readonly<Record<string, string>> = {
   operation_cancelled: 'Cancelled before it finished',
   run_stopped_before_admission: 'The run was stopped before this task started',
+  run_stopped_while_held: 'The run was stopped while this task was held; nothing was running',
+  cancelled_while_held: 'Cancelled while it was held; nothing was running',
   cancel_requested_group_stopped: 'Stopped together with its group',
   job_cancelled_group_stopped: 'Stopped together with its group',
   cancelled_before_creation: 'Cancelled before it was created',

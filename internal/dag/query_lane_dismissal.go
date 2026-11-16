@@ -49,7 +49,9 @@ func (s *Store) laneDismissal(ctx context.Context, principal seam.OpaqueID, run 
 			continue
 		}
 		part.attemptState = string(current.State)
-		if current.State != "completed" && current.State != "failed" && current.State != "cancelled" {
+		// A task cancelled while held keeps its attempt's held result; nothing runs for it.
+		heldThenCancelled := current.State == "held" && task.State == "cancelled"
+		if current.State != "completed" && current.State != "failed" && current.State != "cancelled" && !heldThenCancelled {
 			allowed = false
 		}
 		parts = append(parts, part)

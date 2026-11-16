@@ -20,11 +20,13 @@ func (s *Store) holdSnapshot(r *runDoc, h *holdDoc) seam.DAGHoldSnapshot {
 	task := r.task(h.TaskID)
 	var attemptState string
 	var current seam.OpaqueID
+	cancelling := r.StopRequested
 	if task != nil {
 		snap.Order = task.Spec.Instructions
 		current = task.Current
 		if a := r.currentAttempt(task); a != nil {
 			attemptState = a.State
+			cancelling = cancelling || a.CancelRequested
 		}
 	}
 	if h.Ruling != nil {
@@ -36,7 +38,9 @@ func (s *Store) holdSnapshot(r *runDoc, h *holdDoc) seam.DAGHoldSnapshot {
 		}
 		snap.Ruling = rl
 	}
-	live := snap.AttemptID == current && !terminalAttempt(attemptState)
+	// An attempt already cancelling (its own cancel or the run's Stop) takes no
+	// ruling: RuleHold refuses every action on it, so none is offered.
+	live := snap.AttemptID == current && !terminalAttempt(attemptState) && !cancelling
 	snap.CanCancel = (h.State == holdOpen || h.State == holdRuled) && live
 	return snap
 }
@@ -96,6 +100,11 @@ func (s *Store) holdPage(all []*runDoc, principal string, runID seam.OpaqueID, a
 	var rows []seam.DAGHoldSnapshot
 	for _, r := range all {
 		if runID != "" && r.RunID != runID {
+			continue
+		}
+		// A stopped run asks nothing of the operator: its open holds end with
+		// the run's cancel, so they are not listed as waiting on a ruling.
+		if !settled && r.StopRequested {
 			continue
 		}
 		for _, h := range r.Holds {

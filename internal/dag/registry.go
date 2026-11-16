@@ -58,8 +58,11 @@ func (s *Store) loadLocked(notices *[]func()) error {
 			})
 			continue
 		}
-		s.reg.runs[r.RunID] = &r
-		s.matchEnvelope(&r, j, notices)
+		run, saved := s.settleStoppedAtLoad(&r, notices)
+		s.reg.runs[r.RunID] = run
+		if !saved {
+			s.matchEnvelope(run, j, notices)
+		}
 	}
 	s.reg.loaded = true
 	count := len(s.reg.runs)

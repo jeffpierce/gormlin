@@ -26,7 +26,7 @@ func (s *Store) commitReconciled(ctx context.Context, runID seam.OpaqueID, seen 
 		if refreshReadyTasks(r) {
 			changed = true
 		}
-		if settleStoppedTasks(r) {
+		if len(settleStoppedTasks(r)) > 0 {
 			changed = true
 		}
 		if refreshRunState(r) {

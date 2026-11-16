@@ -27,6 +27,17 @@ export interface LocalRetry {
   readonly native: boolean;
 }
 
+const finishedTaskStates = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
+
+/**
+ * True when a cancel can still reach the task: its current attempt is unfinished and not already cancelling, and the
+ * task itself has not ended. A task cancelled while its attempt was held keeps that attempt's held state, and the
+ * host refuses a second cancel of it.
+ */
+export function attemptCancelable(task: DAGTaskSnapshot, attempt: DAGAttemptSnapshot | undefined): boolean {
+  return attempt !== undefined && ['pending', 'ready', 'running', 'held'].includes(attempt.state) && !attempt.cancel_requested && !finishedTaskStates.has(task.state);
+}
+
 /**
  * When a task can be cancelled or retried from Jobs. A held attempt is cancelled through its hold ruling (Rule on
  * it), not here too: two affordances for the same cancel_requested effect is confusing, not extra safety.
@@ -34,7 +45,7 @@ export interface LocalRetry {
 export function taskControls({ task, stale, stopRequested, hasHold }: TaskControlFacts) {
   const current = task.attempts.find((attempt) => attempt.attempt_id === task.current_attempt_id);
   const abandonment = isLocalAbandonment(current);
-  const canCancel = !stale && current !== undefined && ['pending', 'ready', 'running', 'held'].includes(current.state) && !current.cancel_requested && !stopRequested && !hasHold;
+  const canCancel = !stale && attemptCancelable(task, current) && !stopRequested && !hasHold;
   const canRetry = !stale && abandonment === undefined && current !== undefined && ['failed', 'cancelled'].includes(current.state) && !stopRequested;
   const localRetry: LocalRetry | undefined = current && abandonment ? { source_attempt_id: current.attempt_id, source_operation_id: abandonment.source.operation_id, receipt_id: abandonment.source.receipt_id, native: abandonment.source.kind === 'native_local_abandon' } : undefined;
   return { current, abandonment, canCancel, canRetry, localRetry };

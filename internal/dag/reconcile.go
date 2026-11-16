@@ -90,7 +90,7 @@ func (s *Store) applyObservedWithLogger(log *slog.Logger, r *runDoc, o observed)
 		a.OperationID = o.operation
 		changed = true
 	}
-	current := t.Current == a.ID && !(r.StopRequested && t.State == "cancelled")
+	current := t.Current == a.ID && !(r.StopRequested && t.State == "cancelled") && !settledWhileHeld(t)
 	if o.latest.ResultID != "" {
 		state := string(o.latest.Outcome)
 		if state != a.State {
@@ -258,7 +258,9 @@ func refreshRunState(r *runDoc) bool {
 		} else {
 			state = "cancelled"
 		}
-	} else if blocked > 0 && readyRunning == 0 && pendingAttempt == 0 {
+	} else if blocked > 0 && readyRunning == 0 && pendingAttempt == 0 && !r.StopRequested {
+		// A stopped run is never held: nothing in it waits on the operator.
+		// It is stopping until its last live attempt reports, then it ends.
 		state = "held"
 	} else if failed > 0 && readyRunning == 0 && pendingAttempt == 0 && blocked == 0 {
 		state = "failed"

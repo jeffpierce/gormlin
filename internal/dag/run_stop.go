@@ -23,8 +23,9 @@ func validateTaskControlShape(cmd seam.DAGTaskCommand) error {
 	return nil
 }
 
-// stopRun fences the run: nothing new is admitted, tasks without an attempt
-// are cancelled, and every live attempt gets a cancel request.
+// stopRun fences the run: nothing new is admitted, every task with no live
+// attempt is cancelled at once, and every live attempt gets a cancel request.
+// A run with no live attempt left ends here.
 func (s *Store) stopRun(ctx context.Context, cmd seam.DAGTaskCommand) (seam.DAGMutation, error) {
 	if err := lockAdmission(ctx, &s.activation); err != nil {
 		return seam.DAGMutation{}, controlNotStarted{err}
@@ -33,6 +34,8 @@ func (s *Store) stopRun(ctx context.Context, cmd seam.DAGTaskCommand) (seam.DAGM
 	defer s.releaseActivation(&notices)
 	receiptID := seam.NewOpaqueID()
 	out := seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: receiptID, RunID: cmd.RunID, Disposition: "stop_requested"}
+	var cancelled int
+	var runState string
 	err := s.mutateWithNotices(cmd.RunID, func(r *runDoc) error {
 		if r.StopRequested {
 			return held("run_stop_requested", "A Stop fence is already recorded for this run.")
@@ -50,14 +53,10 @@ func (s *Store) stopRun(ctx context.Context, cmd seam.DAGTaskCommand) (seam.DAGM
 			return held("run_terminal", "The selected DAG run already has only terminal task outcomes.")
 		}
 		r.StopRequested = true
-		for _, t := range r.Tasks {
-			if t.Current == "" && t.State != "completed" && t.State != "failed" && t.State != "cancelled" {
-				t.State, t.Reason = "cancelled", "run_stopped_before_admission"
-			}
-		}
 		queueRunStopCancels(r)
-		settleStoppedTasks(r)
+		cancelled = len(settleStoppedTasks(r))
 		refreshRunState(r)
+		runState = r.State
 		l := r.appendLog("run_stop_requested", "", "", "run_stop_fence", "")
 		l.CommandID, l.ReceiptID = string(cmd.CommandID), string(receiptID)
 		r.touch()
@@ -73,43 +72,22 @@ func (s *Store) stopRun(ctx context.Context, cmd seam.DAGTaskCommand) (seam.DAGM
 		out.Revision = s.catalogRevision()
 	}
 	notices = append(notices, func() {
-		s.log.Info("DAG run Stop admitted", "module", "dag", "run_id", out.RunID, "command_id", out.CommandID, "disposition", out.Disposition)
+		s.log.Info("DAG run Stop admitted", "module", "dag", "run_id", out.RunID, "command_id", out.CommandID, "disposition", out.Disposition,
+			"tasks_cancelled", cancelled, "run_state", runState)
 	})
 	return out, nil
 }
 
-// queueRunStopCancels requests cancellation of every non-terminal current attempt.
+// queueRunStopCancels requests cancellation of every current attempt that
+// still has work running. A held attempt with nothing running gets none.
 func queueRunStopCancels(r *runDoc) {
 	for _, t := range r.Tasks {
 		a := r.currentAttempt(t)
-		if a == nil || a.State == "completed" || a.State == "failed" || a.State == "cancelled" || a.State == string(seam.OutcomeInterrupted) {
+		if a == nil || a.State == "completed" || a.State == "failed" || a.State == "cancelled" || a.State == string(seam.OutcomeInterrupted) || heldWithoutWork(r, a) {
 			continue
 		}
 		queueAttemptCancel(r, t, a)
 	}
-}
-
-// settleStoppedTasks cancels unresolved task/review decisions after Stop
-// when their attempt is already terminal. The historical attempt outcome is
-// retained unchanged; only the task and its pending escalation are settled.
-func settleStoppedTasks(r *runDoc) bool {
-	if !r.StopRequested {
-		return false
-	}
-	changed := false
-	for _, t := range r.Tasks {
-		a := r.currentAttempt(t)
-		if t.State == "completed" || t.State == "failed" || t.State == "cancelled" {
-			continue
-		}
-		if t.State != string(seam.OutcomeInterrupted) && (a == nil || !terminalAttempt(a.State)) {
-			continue
-		}
-		t.State, t.Reason, t.Pending = "cancelled", "run_stopped_after_interruption", nil
-		r.appendLog("task_cancelled", string(t.ID), string(t.Current), "run_stopped_after_interruption", "")
-		changed = true
-	}
-	return changed
 }
 
 // Reservations without an origin have no executable effect to cancel yet.

@@ -12,7 +12,7 @@ import '../dag/dag.css';
 
 export interface StuckRunCardsProps {
   readonly client: HostClient;
-  /** Held runs with no open worker question: the runs the host badge counts that no hold card covers. */
+  /** Held runs with no open worker question: the runs the host badge counts that no hold card covers. A run whose Stop is recorded is never held. */
   readonly runs: readonly DAGRunSummary[];
   readonly onOpenRun: (runId: string) => void;
   readonly onStopRun: (run: DAGRunSummary) => void;
@@ -49,7 +49,8 @@ function StuckRunCard({ client, run, onOpenRun, onStopRun, stopping, error }: { 
     {error && <p className="dagRuns__error" role="alert"><CodedMessage text={error} /></p>}
     <div className="dagRuns__actions">
       <button type="button" onClick={() => onOpenRun(run.run_id)}>Open run</button>
-      <button type="button" onClick={() => onStopRun(run)} disabled={stopping || run.stop_requested}>{stopping ? 'Requesting Stop…' : run.stop_requested ? 'Stop requested' : 'Stop run'}</button>
+      {/* The host never reports a stopped run as held, so a card has a Stop to offer; a stale stopped summary shows none. */}
+      {!run.stop_requested && <button type="button" onClick={() => onStopRun(run)} disabled={stopping}>{stopping ? 'Requesting Stop…' : 'Stop run'}</button>}
     </div>
     {menu.element}
   </article>;

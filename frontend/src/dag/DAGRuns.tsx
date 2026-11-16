@@ -13,6 +13,7 @@ import './dag.css';
 import WorkerControlsDisclosure from '../worker-control/WorkerControlsDisclosure';
 import { ReviewEvidence } from './ReviewEvidence';
 import { reasonText } from '../control-plane/reasonText';
+import { attemptCancelable } from '../control-plane/taskControls';
 import { adminErrorText } from '../admin/adminErrorText';
 import { useDisclosureOpen } from './useDisclosureOpen';
 import { classifyDAGMutationFailure } from './dagMutationFailure';
@@ -228,7 +229,7 @@ function TaskRow({ client, task, taskById, busy, retained, contextKey, onControl
   const unknownRetry = localResult === undefined || attempt === undefined ? undefined : localResult.source.kind === 'native_local_abandon'
     ? { source_attempt_id: attempt.attempt_id, source_operation_id: localResult.source.operation_id, abandon_receipt_id: localResult.source.receipt_id, acknowledge_unknown_outcome: true as const }
     : { source_attempt_id: attempt.attempt_id, source_operation_id: localResult.source.operation_id, orphan_release_receipt_id: localResult.source.receipt_id, acknowledge_unknown_outcome: true as const };
-  const canCancel = attempt !== undefined && ['pending', 'ready', 'running', 'held'].includes(attempt.state) && !attempt.cancel_requested;
+  const canCancel = attemptCancelable(task, attempt);
   const canRetry = localResult === undefined && attempt !== undefined && ['failed', 'cancelled'].includes(attempt.state);
   const locked = busy !== null || retained !== null;
   return <article className="dagRuns__task">

@@ -100,12 +100,19 @@ func (s *Store) requestCancel(ctx context.Context, cmd seam.DAGTaskCommand) (sea
 	defer s.releaseActivation(&notices)
 	out := seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), RunID: cmd.RunID, TaskID: cmd.TaskID, AttemptID: cmd.ExpectedAttemptID, Disposition: "cancel_requested"}
 	err := s.mutateWithNotices(cmd.RunID, func(r *runDoc) error {
-		_, a, err := controlTarget(r, cmd)
+		t, a, err := controlTarget(r, cmd)
 		if err != nil {
 			return err
 		}
 		if a.State == "completed" || a.State == "failed" || a.State == "cancelled" {
 			return held("cancel_terminal", "The selected DAG attempt already has a terminal outcome")
+		}
+		if settled, err := cancelHeldTask(r, t, a); settled {
+			if err == nil {
+				out.Disposition = "cancelled"
+				attachControlReplayMarker(ctx, r, out)
+			}
+			return err
 		}
 		if a.CancelRequested {
 			return held("cancel_requested", "Cancellation was already requested. Refresh the saved outcome.")
@@ -125,8 +132,10 @@ func (s *Store) requestCancel(ctx context.Context, cmd seam.DAGTaskCommand) (sea
 		out.Revision = s.catalogRevision()
 	}
 	if err == nil {
+		disposition := out.Disposition
 		notices = append(notices, func() {
-			s.log.Info("DAG cancel requested", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "attempt_id", cmd.ExpectedAttemptID, "command_id", cmd.CommandID)
+			s.log.Info("DAG cancel requested", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "attempt_id", cmd.ExpectedAttemptID, "command_id", cmd.CommandID,
+				"disposition", disposition)
 		})
 	}
 	return out, err
