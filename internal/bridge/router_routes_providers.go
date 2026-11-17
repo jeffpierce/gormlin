@@ -6,6 +6,8 @@ import (
 
 func (r *Router) routeForProviders(schema string) routeHandler {
 	switch schema {
+	case SourceModelsReadSchema:
+		return r.routeSourceModelsRead
 	case SchemaProviderTopologyRead:
 		return r.routeProviderTopology
 	case SchemaProviderModelsRead, SchemaProviderModelsRefresh:

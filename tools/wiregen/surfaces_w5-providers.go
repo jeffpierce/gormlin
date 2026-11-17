@@ -4,14 +4,14 @@ func init() {
 	surfaces = append(surfaces,
 		Surface{
 			Name: "providers",
-			Pkg:  seamPkg,
+			Pkg:  "github.com/jeffpierce/gormlin/internal/bridge",
 			Roots: []string{
 				"ProviderTopology", "ProviderProbeOutcomeRequest", "ProviderProbeOutcomeReply",
 				"ProviderAccountUpdate", "ProviderAccountUpdateReply", "ProviderAccountSignIn", "ProviderAccountSignInReply",
 				"ProviderRouteEnrollment", "ProviderRouteEnrollmentReply", "ProviderEnrollment", "ProviderEnrollmentReply",
 				"ConnectionCancelRequest", "ConnectionCancelReply",
 				"ProviderModelsRequest", "ProviderModelsReply",
-				"SourceModelsRequest", "SourceModelsReply",
+				"SourceModelsRequest", "SourceModelsReply", "SourceModelsReadRequest", "SourceModelsReadReply",
 				"CredentialDiscoveryRequest", "CredentialDiscoverySnapshot",
 				"CodexInstallRequest", "CodexInstallObservation",
 				"ClaudeCodeInstallCommand", "ClaudeCodeInstallReply", "ClaudeCodeSignInCommand", "ClaudeCodeSignInReply",
@@ -19,7 +19,7 @@ func init() {
 			},
 			Schemas: []string{
 				"ProviderProbeOutcomeSchema", "ProviderTopologySchema", "ProviderAccountUpdateSchema", "ProviderAccountSignInSchema", "ProviderRouteEnrollmentSchema",
-				"ProviderModelsReadSchema", "ProviderModelsRefreshSchema", "SourceModelsSchema", "CredentialDiscoverySchema",
+				"ProviderModelsReadSchema", "ProviderModelsRefreshSchema", "SourceModelsSchema", "SourceModelsReadSchema", "CredentialDiscoverySchema",
 				"CodexInstallSchema", "ClaudeCodeInstallSchema", "ClaudeCodeSignInSchema", "ClaudeCodeInstallCommandLine", "OnboardingAPIKeySchema", "CompatPresetsSchema",
 			},
 			Open: []string{"OpaqueID", "CredentialReferenceID"},
