@@ -17,6 +17,13 @@ import (
 
 const hostMCPServerName = "gormlin_host"
 
+// hostToolTimeoutSec stands for "no limit" on a host tool call. Codex applies
+// its own default limit to every MCP tool call unless the server sets
+// tool_timeout_sec, and that setting requires a number. A host tool call (a
+// hold, a wait for a ruling, a long command) runs until it finishes or the
+// person or parent agent stops it, so the number is one year.
+const hostToolTimeoutSec = 365 * 24 * 60 * 60
+
 // hostMCPServer owns a native thread's HTTP/MCP connection. Its executor binding
 // exists only during the currently accepted operation on that exact thread.
 type hostMCPServer struct {
@@ -71,7 +78,8 @@ func startHostMCPServer(control *seam.HostToolControl, host *hostDispatch, log *
 			log.Error("codex: thread MCP endpoint stopped", "cause_type", "serve_failed", "effect", "host tools unavailable to this Codex thread")
 		}
 	}()
-	log.Info("codex: thread MCP endpoint started", "server", hostMCPServerName, "address", "loopback", "tools", len(endpoint.definitions))
+	log.Info("codex: thread MCP endpoint started", "server", hostMCPServerName, "address", "loopback", "tools", len(endpoint.definitions),
+		"tool_timeout_sec", hostToolTimeoutSec, "tool_timeout", "none (one year stands for no limit)")
 	return endpoint, nil
 }
 
@@ -81,10 +89,12 @@ func (s *hostMCPServer) threadConfig() map[string]any {
 	}
 	// This endpoint owns the accepted host-tool catalog for this turn. Codex
 	// must not bind the first model request while optional startup grace could
-	// omit that catalog.
+	// omit that catalog. tool_timeout_sec keeps Codex from cutting off a host
+	// tool call on its own clock.
 	return map[string]any{"mcp_servers": map[string]any{hostMCPServerName: map[string]any{
 		"url": s.url, "enabled": true, "required": true,
 		"startup_readiness": "connection", "startup_timeout_sec": 8,
+		"tool_timeout_sec": hostToolTimeoutSec,
 	}}}
 }
 

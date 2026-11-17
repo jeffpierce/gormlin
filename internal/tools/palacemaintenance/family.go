@@ -16,7 +16,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -33,17 +32,6 @@ const resultBound = 256 << 10
 
 // maxArguments bounds the request itself, before any decode.
 const maxArguments = 64 << 10
-
-// auditBudget and repairBudget are the two deadlines. An audit rebuilds the
-// authority projection over a whole View and reads the coverage projection
-// beside it; a repair additionally clones the snapshot and flushes it, so it gets
-// the same budget the other byte-owning Palace commands take. They exist so a
-// wedged projection cannot hold a tool call open forever, not to express a
-// performance expectation.
-const (
-	auditBudget  = 2 * time.Minute
-	repairBudget = 5 * time.Minute
-)
 
 // schema is advisory shape for the caller; every bound it restates has its one
 // authority in the maintenance service.
@@ -115,8 +103,7 @@ func Handler(service seam.PalaceMaintenanceService) tools.RichHandler {
 			if p.Database == "" {
 				return tools.ToolResult{}, invalid("database is required when neither a captured personal database nor a configured global default is available")
 			}
-			workCtx, cancel := context.WithTimeout(ctx, auditBudget)
-			defer cancel()
+			workCtx := ctx // no time limit: the call runs until it finishes or is stopped
 			req, describeErr := describeAudit(p)
 			if err := authorize(workCtx, req, describeErr); err != nil {
 				return tools.ToolResult{}, err
@@ -139,8 +126,7 @@ func Handler(service seam.PalaceMaintenanceService) tools.RichHandler {
 				return tools.ToolResult{}, invalid("database is required when neither a captured personal database nor a configured global default is available")
 			}
 			// A repair gets its own deadline: it clones and flushes the snapshot.
-			workCtx, cancel := context.WithTimeout(ctx, repairBudget)
-			defer cancel()
+			workCtx := ctx // no time limit: the call runs until it finishes or is stopped
 			req, describeErr := describeRepair(p)
 			if err := authorize(workCtx, req, describeErr); err != nil {
 				return tools.ToolResult{}, err

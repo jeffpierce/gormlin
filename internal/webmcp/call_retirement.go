@@ -66,9 +66,9 @@ func (s *Service) retireCall(c *call) {
 	if !c.resultObserved && c.delivery != seam.WebMCPDeliveryNotStarted {
 		s.cancelPage(c)
 		s.retiredResult(c) // a result may arrive during the bounded Cancel wait
-		// A late page result is still tied to this reservation until its original
-		// bounded execution lifetime ends. Lifecycle loss ends page observation,
-		// but never discards a pending native receipt.
+		// A late page result is still tied to this reservation for lateResultWait
+		// after the call ended. Lifecycle loss ends page observation, but never
+		// discards a pending native receipt.
 		remaining := time.Until(c.deadline)
 		if remaining > 0 && !c.contextGone {
 			timer := time.NewTimer(remaining)

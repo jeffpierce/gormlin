@@ -17,8 +17,8 @@ type consentResult struct {
 }
 
 // pendingConsent is one open prompt. Its mutex orders an operator answer
-// against the deadline and the end of the operation: whichever settles first
-// wins and the other sees settled.
+// against the end of the operation: whichever settles first wins and the other
+// sees settled.
 type pendingConsent struct {
 	view   seam.WebMCPPendingConsent
 	call   *call
@@ -71,21 +71,17 @@ func (s *Service) decideConsent(ctx context.Context, c *call) (consentResult, *s
 	return s.promptConsent(ctx, c, changed, !consequential)
 }
 
-// promptConsent opens the prompt and waits for the operator, the deadline or
-// the end of the operation.
+// promptConsent opens the prompt and waits for the operator or the end of the
+// operation. The prompt has no time limit.
 func (s *Service) promptConsent(ctx context.Context, c *call, changed []string, alwaysOffered bool) (consentResult, *seam.WebMCPError) {
 	pc, werr := s.openConsent(c, changed, alwaysOffered)
 	if werr != nil {
 		return consentResult{}, werr
 	}
 	started := time.Now()
-	timer := time.NewTimer(consentWait)
-	defer timer.Stop()
 	var end *seam.WebMCPError
 	select {
 	case <-pc.done:
-	case <-timer.C:
-		end = fail(seam.CodeWebMCPConsentTimeout, seam.WebMCPCauseConsentDeadline, "")
 	case <-ctx.Done():
 		end = fail(seam.CodeWebMCPConsentInterrupted, seam.WebMCPCauseOperationCancelled, "")
 	case end = <-c.term:

@@ -23,7 +23,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -141,11 +140,9 @@ func Handler(queryService seam.PalaceCrosslinkQueryService, mutationService seam
 			if mutationService == nil {
 				return tools.ToolResult{}, unavailable("Palace crosslink editing is unavailable")
 			}
-			// A mutation gets its own deadline: a link flushes the catalog file,
-			// and a caller's cancelled context must not leave the commit ambiguous
-			// without a receipt to retry against.
-			workCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-			defer cancel()
+			// No time limit: the mutation runs until it commits or is stopped,
+			// and its receipt is what a retry is matched against.
+			workCtx := ctx
 			mutation := p.mutation()
 			receipt, callErr := mutationService.MutateCrosslink(workCtx, mutation)
 			if callErr != nil {

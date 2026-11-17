@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -23,10 +22,6 @@ const FamilyName = "palace_backup"
 
 // maxArguments bounds the request before any decode.
 const maxArguments = 4 << 10
-
-// backupBudget keeps a wedged copy from holding a tool call open forever; it is
-// not a performance expectation.
-const backupBudget = 30 * time.Minute
 
 const schema = `{"type":"object","additionalProperties":false,"required":["action"],"properties":` +
 	`{"action":{"type":"string","enum":["backup"]}}}`
@@ -74,8 +69,7 @@ func Handler(service seam.PalaceBackupService) tools.RichHandler {
 		if service == nil {
 			return tools.ToolResult{}, &Error{Code: seam.CodeRouteUnavailable, Message: "Palace backup is unavailable on this host"}
 		}
-		ctx, cancel := context.WithTimeout(ctx, backupBudget)
-		defer cancel()
+		// No time limit: the copy runs until it finishes or is stopped.
 		if err := authorize(ctx, service); err != nil {
 			return tools.ToolResult{}, err
 		}

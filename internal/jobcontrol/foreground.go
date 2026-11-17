@@ -22,8 +22,10 @@ func (a *Authority) QualifyJobActor(ctx context.Context, actor seam.JobControlAc
 
 func (a *Authority) StartForeground(ctx, parentLifetime context.Context, intent seam.JobStartIntent, spec seam.JobProcessSpec, foreground seam.JobForegroundIntent) (seam.JobForegroundAdmission, error) {
 	repo, ok := a.Store.(seam.ForegroundJobRepository)
-	if !ok || parentLifetime == nil || foreground.ExecutionDeadline.IsZero() {
-		return seam.JobForegroundAdmission{}, problem(seam.CodeJobInvalid, "foreground job authority, parent lifetime and deadline are required")
+	// A zero ExecutionDeadline means no time limit: only an explicit
+	// timeout_seconds or the parent's own deadline sets one.
+	if !ok || parentLifetime == nil {
+		return seam.JobForegroundAdmission{}, problem(seam.CodeJobInvalid, "foreground job authority and parent lifetime are required")
 	}
 	producer, parent, err := a.QualifyJobProducer(ctx, intent.Producer)
 	if err != nil {
@@ -64,7 +66,7 @@ func (a *Authority) StartForeground(ctx, parentLifetime context.Context, intent 
 	a.Logger.Info("foreground job admitted", "receipt", true, "job_id", e.job.JobID,
 		"job_attempt_id", e.job.JobAttemptID, "operation_id", producer.OperationID,
 		"usage_attempt_id", producer.UsageAttemptID, "waiter_id", admission.Waiter.WaiterID,
-		"execution_deadline", admission.Waiter.ExecutionDeadline)
+		"execution_deadline", admission.Waiter.ExecutionDeadline, "time_limit", !admission.Waiter.ExecutionDeadline.IsZero())
 	return admission, nil
 }
 
@@ -170,8 +172,13 @@ func (a *Authority) Detach(ctx context.Context, command seam.JobDetachCommand) (
 // refused there, so the moment between the two cannot cancel a moved job.
 func (a *Authority) watchForeground(parent context.Context, e *execution, waiter seam.JobWaiter) {
 	defer a.controls.Done()
-	timer := time.NewTimer(time.Until(waiter.ExecutionDeadline))
-	defer timer.Stop()
+	// No deadline, no timer: the job runs until it ends, moves or is stopped.
+	var deadline <-chan time.Time
+	if !waiter.ExecutionDeadline.IsZero() {
+		timer := time.NewTimer(time.Until(waiter.ExecutionDeadline))
+		defer timer.Stop()
+		deadline = timer.C
+	}
 	parentDone := parent.Done()
 	for {
 		select {
@@ -184,7 +191,7 @@ func (a *Authority) watchForeground(parent context.Context, e *execution, waiter
 		case <-parentDone:
 			parentDone = nil
 			a.fenceForeground(e, waiter.JobWaiterIdentity, seam.JobFenceParentCancelled)
-		case <-timer.C:
+		case <-deadline:
 			a.fenceForeground(e, waiter.JobWaiterIdentity, seam.JobFenceExecutionDeadline)
 			return
 		}

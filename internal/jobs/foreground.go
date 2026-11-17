@@ -42,8 +42,12 @@ func validateForeground(intent seam.JobStartIntent, foreground seam.JobForegroun
 		!validForegroundSelection(p) || p.ConfigRevision.IsZero() {
 		return jobErr(seam.CodeJobInvalid, "foreground parent provenance is incomplete")
 	}
-	if foreground.ExecutionDeadline.IsZero() || foreground.ExecutionTimeout < 0 {
-		return jobErr(seam.CodeJobInvalid, "foreground execution deadline is required")
+	if foreground.ExecutionTimeout < 0 {
+		return jobErr(seam.CodeJobInvalid, "foreground execution timeout must be zero or positive")
+	}
+	// A zero deadline is no time limit, so nothing may claim to set one.
+	if foreground.ExecutionDeadline.IsZero() && (foreground.ExecutionTimeout > 0 || !foreground.ParentDeadline.IsZero()) {
+		return jobErr(seam.CodeJobInvalid, "foreground timeout or parent deadline has no execution deadline")
 	}
 	if foreground.ExecutionTimeout > 0 && foreground.ExecutionDeadline.After(time.Now().UTC().Add(foreground.ExecutionTimeout)) {
 		return jobErr(seam.CodeJobInvalid, "foreground deadline exceeds accepted execution timeout")

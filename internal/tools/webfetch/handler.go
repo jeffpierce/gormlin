@@ -49,8 +49,8 @@ func handler(opener Opener, g *gate, check Egress) tools.RichHandler {
 		if err != nil {
 			return refuse(ctx, fetchID, "", &failure{"ERR-WEB-FETCH-URL", err.Error()}, began)
 		}
-		ctx, cancel := context.WithTimeout(ctx, totalTimeout)
-		defer cancel()
+		// No time limit: the call waits for its slot and the page until it is
+		// read or the person or parent agent stops it.
 		agent := callerAgent(ctx)
 		if f := checkEgress(ctx, check, agent, t.URL); f != nil {
 			return refuse(ctx, fetchID, t.Host, f, began)

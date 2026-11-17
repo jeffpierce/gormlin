@@ -35,7 +35,8 @@ func (s *Service) openConsent(c *call, changed []string, alwaysOffered bool) (*p
 			DescriptionClipped: descClipped, Kind: p.tool.tool.Kind, Annotations: p.tool.tool.Annotations,
 			Autosubmit: p.tool.tool.Autosubmit, Digest: p.tool.digest},
 		InputPreview: preview, InputPreviewClipped: previewClipped, InputBytes: len(p.input),
-		ChangedFields: changed, AlwaysOffered: alwaysOffered, CreatedAt: now, ExpiresAt: now.Add(consentWait),
+		// No ExpiresAt: the prompt waits until it is answered or the call is stopped.
+		ChangedFields: changed, AlwaysOffered: alwaysOffered, CreatedAt: now,
 	}
 	s.mu.Lock()
 	if s.closing || c.postCtx.Err() != nil || s.calls[c.id] != c {

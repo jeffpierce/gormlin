@@ -24,7 +24,6 @@ func (s *Service) handleInteraction(ctx context.Context, c *call, w *waitState, 
 			return nil
 		}
 		s.closeOpenInteraction(c, w)
-		w.resumeExec()
 		s.log.Info("webmcp.interaction.ended", "receipt", true, "call_id", c.id, "ok", msg.OK != nil && *msg.OK)
 		return nil
 	}
@@ -36,10 +35,12 @@ func (s *Service) handleInteraction(ctx context.Context, c *call, w *waitState, 
 		return s.refuseInteraction(ctx, c, msg.InteractionID, seam.WebMCPInteractionCallFull)
 	}
 	now := time.Now().UTC()
+	// No ExpiresAt: the interaction waits for the person until the page
+	// settles it, the person declines, or the call is stopped.
 	oi := &openInteraction{pageID: msg.InteractionID, call: c, view: seam.WebMCPOpenInteraction{
 		InteractionID: seam.NewOpaqueID(), OperationID: c.caller.OperationID, ConversationID: c.caller.ConversationID,
 		ToolCallID: c.caller.ToolCallID, TabID: c.prepared.tabID, Origin: c.prepared.origin,
-		Tool: cleanName(c.prepared.tool.tool.Name, maxAuditTool), OpenedAt: now, ExpiresAt: now.Add(interactionWait)}}
+		Tool: cleanName(c.prepared.tool.tool.Name, maxAuditTool), OpenedAt: now}}
 	s.mu.Lock()
 	if s.closing || c.postCtx.Err() != nil {
 		s.mu.Unlock()
@@ -52,13 +53,11 @@ func (s *Service) handleInteraction(ctx context.Context, c *call, w *waitState, 
 	w.open, w.openedAt = oi, now
 	w.asked++
 	w.stats.Count++
-	w.pauseExec()
-	w.inter = time.NewTimer(interactionWait)
 	if werr := s.postInteraction(ctx, c, msg.InteractionID, seam.WebMCPInteractionOpen, ""); werr != nil {
 		return werr
 	}
 	s.log.Info("webmcp.interaction.opened", "receipt", true, "operation_id", c.caller.OperationID, "call_id", c.id,
-		"interaction_id", oi.view.InteractionID, "expires_in_s", int(interactionWait.Seconds()))
+		"interaction_id", oi.view.InteractionID, "expires", "never; waits for the person, the page or a stop")
 	return nil
 }
 
@@ -68,7 +67,7 @@ func (s *Service) refuseInteraction(ctx context.Context, c *call, pageID, cause 
 }
 
 // declineInteraction closes the open interaction with declined: the operator
-// pressed Decline, or its 300 s passed.
+// pressed Decline.
 func (s *Service) declineInteraction(ctx context.Context, c *call, w *waitState, cause string) *seam.WebMCPError {
 	oi := w.open
 	if oi == nil {
@@ -76,7 +75,6 @@ func (s *Service) declineInteraction(ctx context.Context, c *call, w *waitState,
 	}
 	w.stats.Declined++
 	s.closeOpenInteraction(c, w)
-	w.resumeExec()
 	s.log.Info("webmcp.interaction.declined", "receipt", true, "operation_id", c.caller.OperationID, "call_id", c.id,
 		"interaction_id", oi.view.InteractionID, "cause", cause)
 	return s.postInteraction(ctx, c, oi.pageID, seam.WebMCPInteractionDeclined, cause)
@@ -94,10 +92,6 @@ func (s *Service) closeOpenInteraction(c *call, w *waitState) {
 	s.mu.Unlock()
 	s.changed()
 	w.open = nil
-	if w.inter != nil {
-		w.inter.Stop()
-		w.inter = nil
-	}
 }
 
 func (s *Service) postInteraction(ctx context.Context, c *call, pageID, decision, cause string) *seam.WebMCPError {

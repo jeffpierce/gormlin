@@ -108,7 +108,7 @@ func (o *outcome) apply(ev Event) *failure {
 
 func timeoutFailure(ctx context.Context, stage string) *failure {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return &failure{"ERR-WEB-FETCH-TIMEOUT", fmt.Sprintf("timed out after %d s while %s", int(totalTimeout/time.Second), stage)}
+		return &failure{"ERR-WEB-FETCH-TIMEOUT", "the caller's deadline ended the call while " + stage}
 	}
 	return &failure{"ERR-WEB-FETCH-CANCELLED", "the call was cancelled while " + stage}
 }

@@ -139,7 +139,7 @@ func TestRemoteImportUsesNewThreadAndCanonicalHistory(t *testing.T) {
 func hostMCPThreadConfigMatches(server map[string]any, endpoint string) bool {
 	return strings.HasPrefix(endpoint, "http://127.0.0.1:") && server["url"] == endpoint && server["enabled"] == true &&
 		server["required"] == true && server["startup_readiness"] == "connection" &&
-		server["startup_timeout_sec"] == 8
+		server["startup_timeout_sec"] == 8 && server["tool_timeout_sec"] == hostToolTimeoutSec
 }
 
 func contentPtr(c seam.Content) *seam.Content { return &c }

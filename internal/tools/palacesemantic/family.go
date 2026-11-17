@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -62,8 +61,7 @@ func Handler(service seam.PalaceSemanticService) tools.RichHandler {
 		if err := ctx.Err(); err != nil {
 			return tools.ToolResult{}, &Error{Code: seam.CodeCancelled, Message: "Palace semantic operation was cancelled", Cause: err}
 		}
-		workCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-		defer cancel()
+		workCtx := ctx // no time limit: the call runs until it finishes or is stopped
 		if p.Action == "embed" {
 			receipt, callErr := service.EmbedMemory(workCtx, p.embed())
 			if callErr != nil {

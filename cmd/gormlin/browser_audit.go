@@ -58,7 +58,9 @@ func (d cefDOM) ReadAxeAudit(ctx context.Context, expected *seam.BrowserReadCont
 	if err != nil {
 		return dom.AxeAuditRead{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	// The audit runs until it finishes or its caller stops it: an agent's
+	// tool call is not ended on a clock.
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	select {
 	case axeAuditGate <- struct{}{}:

@@ -55,7 +55,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/palacescope"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -78,12 +77,6 @@ const resultBound = seam.PalaceBootstrapMaxReplyBytes
 // maxArguments bounds the request itself, before any decode. The whole request is
 // a profile name, six database names and four integers.
 const maxArguments = 8 << 10
-
-// callBudget is one bootstrap call's deadline. The call acquires up to six Views
-// one at a time, reads a bounded arm from each and releases them, so it is short
-// work; the budget exists so a wedged snapshot load cannot hold a tool call open
-// forever, not to express a performance expectation.
-const callBudget = 1 * time.Minute
 
 // schema is advisory shape for the caller. Every number and name in it restates a
 // rule whose ONE authority is the bootstrap service (see rule 1 in the package
@@ -157,8 +150,7 @@ func Handler(service seam.PalaceBootstrapService) tools.RichHandler {
 			return tools.ToolResult{}, &Error{Code: seam.CodeCancelled,
 				Message: "Palace bootstrap operation was cancelled", Cause: ctxErr}
 		}
-		workCtx, cancel := context.WithTimeout(ctx, callBudget)
-		defer cancel()
+		workCtx := ctx // no time limit: the call runs until it finishes or is stopped
 		execution := tools.ExecutionContextFrom(ctx)
 		route, routeErr := palacescope.ResolveWorkspaceBootstrapUnresolved(execution.WorkspaceRoot,
 			request.request(), execution.ExplicitPersonalPalaceDatabase)

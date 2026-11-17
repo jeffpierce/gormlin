@@ -142,8 +142,8 @@ type WebMCPConsentTool struct {
 	Digest             string                `json:"digest"`
 }
 
-// WebMCPPendingConsent is one open consent prompt. It closes when answered, at
-// ExpiresAt (CreatedAt + 120 s), or when the agent operation ends.
+// WebMCPPendingConsent is one open consent prompt. It closes when answered or
+// when the agent operation ends; it has no time limit, so ExpiresAt is zero.
 //   - URL: redacted, ≤1024 bytes. PageTitle: the tab's title, ≤256 units.
 //   - InputPreview: the agent's input pretty-printed, cut at 2048 bytes
 //     (InputPreviewClipped says so); InputBytes is the whole input's size.
@@ -173,7 +173,8 @@ type WebMCPPendingConsent struct {
 // WebMCPOpenInteraction is a page waiting for the operator in the Browser
 // (options.requestUserInteraction). InteractionID is minted by the host for
 // the operator surface; it is not the page's interaction_id. It closes when
-// the page's callback settles, on Decline, or at ExpiresAt (OpenedAt + 300 s).
+// the page's callback settles, on Decline, or when the call is stopped; it has
+// no time limit, so ExpiresAt is zero.
 type WebMCPOpenInteraction struct {
 	InteractionID  OpaqueID  `json:"interaction_id"`
 	OperationID    OpaqueID  `json:"operation_id"`

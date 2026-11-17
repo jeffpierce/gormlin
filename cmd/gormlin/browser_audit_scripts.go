@@ -11,7 +11,7 @@ var closeEngine=function(){if(closed)return;
 try{engine.frameMessenger({open:function(){return function(){}},post:function(){}});closed=true}
 finally{if(window.axe===engine){if(previousAxeDescriptor)Object.defineProperty(window,"axe",previousAxeDescriptor);else delete window.axe}}};
 slot.dispose=function(){if(slot.disposed)return;slot.disposed=true;clearTimeout(slot.timer);closeEngine();if(window[key]===slot)delete window[key];slot.result=null};
-slot.timer=setTimeout(slot.dispose,25000);
+
 var clipped=false;
 var trim=function(v,n){var s=String(v==null?"":v);if(s.length>n)clipped=true;return s.slice(0,n)};
 var nodes=function(items){return (items||[]).slice(0,2).map(function(n){if((n.target||[]).length>2)clipped=true;return {html:trim(n.html,200),target:(n.target||[]).slice(0,2).map(function(t){return trim(t,200)}),failure_summary:trim(n.failureSummary,300)}})};

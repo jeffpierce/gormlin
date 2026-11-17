@@ -49,7 +49,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -65,13 +64,6 @@ const resultBound = 256 << 10
 
 // maxArguments bounds the request itself, before any decode.
 const maxArguments = 64 << 10
-
-// callBudget is one recall call's deadline. A recall rebuilds field statistics
-// and the anchor index over its pool and scans the caller's whole vector cohort
-// (stages 3 and 4), and a `many` call does that per database in the acquired
-// set, so the budget is generous; it exists so a wedged projection cannot hold a
-// tool call open forever, not to express a performance expectation.
-const callBudget = 2 * time.Minute
 
 // schema is advisory shape for the caller. Every number in it restates a bound
 // whose ONE authority is stage 0 (see rule 1 in the package header), so the
@@ -144,8 +136,7 @@ func Handler(service seam.PalaceRecallService) tools.RichHandler {
 			return tools.ToolResult{}, &Error{Code: seam.CodeCancelled,
 				Message: "Palace recall operation was cancelled", Cause: ctxErr}
 		}
-		workCtx, cancel := context.WithTimeout(ctx, callBudget)
-		defer cancel()
+		workCtx := ctx // no time limit: the call runs until it finishes or is stopped
 		switch action {
 		case actionSingle:
 			p, decodeErr := decodeSingle(call.Arguments)

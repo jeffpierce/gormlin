@@ -57,7 +57,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -75,13 +74,6 @@ const resultBound = 256 << 10
 // maxArguments bounds the request itself, before any decode. The largest shape
 // is a scope of 16 database names plus five scalars.
 const maxArguments = 64 << 10
-
-// callBudget is one citations call's deadline. A read may rebuild the whole
-// projection over the caller's ViewSet — up to 16 databases, whole-view and
-// deterministic — so the budget is generous; it exists so a wedged projection
-// cannot hold a tool call open forever, not to express a performance
-// expectation.
-const callBudget = 2 * time.Minute
 
 // schema is advisory shape for the caller. Every number in it restates a bound
 // whose ONE authority is the citation projection (see rule 1 in the package
@@ -157,8 +149,7 @@ func Handler(service seam.PalaceCitationsService) tools.RichHandler {
 		if err != nil {
 			return tools.ToolResult{}, err
 		}
-		workCtx, cancel := context.WithTimeout(ctx, callBudget)
-		defer cancel()
+		workCtx := ctx // no time limit: the call runs until it finishes or is stopped
 		if err := authorize(workCtx, query); err != nil {
 			return tools.ToolResult{}, err
 		}

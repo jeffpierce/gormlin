@@ -11,19 +11,15 @@ import (
 
 const (
 	maxSearchAttempts = 3
-	// The tool loop's default call timeout is 30s; leave room to report an
-	// exhausted Brave attempt through the typed web_search result.
-	maxSearchDuration = 28 * time.Second
 	baseRetryDelay    = 400 * time.Millisecond
 	maxRetryDelay     = 4 * time.Second
 )
 
 // searchWithRetry only retries Brave's read-only GET. Every attempt, including
-// retries, reserves a new slot in the same process-wide rate gate.
+// retries, reserves a new slot in the same process-wide rate gate. The call has
+// no time limit of its own; only the caller's stop or deadline ends it early.
 func searchWithRetry(ctx context.Context, cfg handlerConfig, callID, key, query string, count int) (braveResponse, int, time.Duration, int, error) {
 	var empty braveResponse
-	ctx, cancel := context.WithTimeout(ctx, maxSearchDuration)
-	defer cancel()
 	var queuedTotal time.Duration
 	for attempt := 1; attempt <= maxSearchAttempts; attempt++ {
 		queued, err := cfg.gate.wait(ctx)
@@ -80,7 +76,14 @@ func nextRetryDelay(attempt int, err error) (time.Duration, bool) {
 	return delay, true
 }
 
+// fitsRetryBudget reports whether another attempt is taken. A retry waits no
+// longer than the shared gate lets any call queue (maxQueueWait): a longer
+// Brave Retry-After is reported as the provider's rate limit at once, as the
+// gate itself would refuse that slot. A deadline the caller set is honored.
 func fitsRetryBudget(ctx context.Context, delay time.Duration) bool {
+	if delay+searchInterval > maxQueueWait {
+		return false
+	}
 	deadline, ok := ctx.Deadline()
 	return !ok || time.Until(deadline) > delay+searchInterval
 }

@@ -11,9 +11,8 @@ import (
 func (s *Service) dispatch(ctx context.Context, c *call, consent consentResult, started time.Time) (CallResult, error) {
 	p := c.prepared
 	s.setPhase(c, phaseExecuting)
-	w := &waitState{remaining: executeWait}
+	w := &waitState{}
 	postStart := time.Now()
-	c.deadline = postStart.Add(executeWait)
 	// Publish uncertainty before entering the port: Stop must not snapshot a
 	// false no-effect claim while native dispatch is running.
 	c.delivery = seam.WebMCPDeliveryUncertain
@@ -26,18 +25,14 @@ func (s *Service) dispatch(ctx context.Context, c *call, consent consentResult, 
 		"post_ms", time.Since(postStart).Milliseconds(), "delivery", delivery, "effect_uncertain", delivery != seam.WebMCPDeliveryNotStarted)
 	var res awaitResult
 	if werr == nil || delivery == seam.WebMCPDeliveryUncertain {
-		w.remaining = time.Until(c.deadline)
-		if w.remaining < time.Millisecond {
-			w.remaining = time.Millisecond
-		}
-		w.startExec()
 		res, werr = s.await(ctx, c, w)
-		c.deadline = w.retirementDeadline()
-		w.stopTimers()
 		s.closeOpenInteraction(c, w)
 	} else if ctx.Err() != nil {
 		werr = fail(seam.CodeWebMCPCancelled, seam.WebMCPCauseOperationCancelled, "")
 	}
+	// The call has ended; a late page result is observed for lateResultWait
+	// before its slot is released.
+	c.deadline = time.Now().Add(lateResultWait)
 	ia := w.stats
 	out := CallResult{Delivery: c.delivery}
 	var pageErrName string

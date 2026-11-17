@@ -31,7 +31,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -104,8 +103,7 @@ func Handler(queryService seam.PalaceGraphService, mutationService seam.PalaceGr
 		if err := ctx.Err(); err != nil {
 			return tools.ToolResult{}, &Error{Code: seam.CodeCancelled, Message: "Palace graph operation was cancelled", Cause: err}
 		}
-		workCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
+		workCtx := ctx // no time limit: the call runs until it finishes or is stopped
 		switch action.Action {
 		case "query":
 			p, err := decode(call.Arguments)

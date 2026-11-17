@@ -7,65 +7,21 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// waitState is the call goroutine's own bookkeeping while it waits.
+// waitState is the call goroutine's own bookkeeping while it waits. The wait
+// has no time limit: it ends on the page's result, a page or lifecycle failure,
+// or the stop of the agent's operation.
 type waitState struct {
-	remaining time.Duration // execute time left; the timer is paused while an interaction is open
-	runStart  time.Time
-	exec      *time.Timer
-	nav       *time.Timer
-	navStart  time.Time
-	inter     *time.Timer
-	open      *openInteraction
-	openedAt  time.Time
-	asked     int // interactions opened so far on this call
-	stats     interactionStats
-	nextURL   string // the document that answers a navigating call
+	open     *openInteraction
+	openedAt time.Time
+	asked    int // interactions opened so far on this call
+	stats    interactionStats
+	nextURL  string // the document that answers a navigating call
 }
 
 // awaitResult is the page's final word on a call.
 type awaitResult struct {
 	result   seam.WebMCPPageResult
 	document *DocumentResponse
-}
-
-func timerChan(t *time.Timer) <-chan time.Time {
-	if t == nil {
-		return nil
-	}
-	return t.C
-}
-
-func (w *waitState) startExec() {
-	w.runStart = time.Now()
-	w.exec = time.NewTimer(w.remaining)
-}
-
-// pauseExec stops the execute timer, keeping what is left of it.
-func (w *waitState) pauseExec() {
-	if w.exec == nil {
-		return
-	}
-	w.exec.Stop()
-	w.exec = nil
-	w.remaining -= time.Since(w.runStart)
-}
-
-func (w *waitState) resumeExec() {
-	if w.nav != nil || w.exec != nil {
-		return
-	}
-	if w.remaining < time.Millisecond {
-		w.remaining = time.Millisecond
-	}
-	w.startExec()
-}
-
-func (w *waitState) stopTimers() {
-	for _, t := range []*time.Timer{w.exec, w.nav, w.inter} {
-		if t != nil {
-			t.Stop()
-		}
-	}
 }
 
 // await waits for the call's result, handling every page message that comes
@@ -100,17 +56,6 @@ func (s *Service) await(ctx context.Context, c *call, w *waitState) (awaitResult
 			}
 			c.cancelCause = seam.WebMCPCancelOperation
 			return awaitResult{}, fail(seam.CodeWebMCPCancelled, seam.WebMCPCauseOperationCancelled, "")
-		case <-timerChan(w.exec):
-			c.cancelCause = seam.WebMCPCancelDeadline
-			return awaitResult{}, fail(seam.CodeWebMCPTimeout, seam.WebMCPCauseExecuteDeadline, "")
-		case <-timerChan(w.nav):
-			c.cancelCause = seam.WebMCPCancelNavigation
-			return awaitResult{}, fail(seam.CodeWebMCPTimeout, seam.WebMCPCauseNavigationDeadline, "")
-		case <-timerChan(w.inter):
-			w.inter = nil
-			if werr := s.declineInteraction(ctx, c, w, seam.WebMCPInteractionTimeout); werr != nil {
-				return awaitResult{}, werr
-			}
 		}
 	}
 }
@@ -135,10 +80,7 @@ func (s *Service) onEvent(ctx context.Context, c *call, w *waitState, ev callEve
 	case evResult:
 		return s.finishResult(c, w, ev.result), true, nil
 	case evNavigating:
-		w.pauseExec()
-		w.navStart = time.Now()
-		w.nav = time.NewTimer(navigationWait)
-		s.log.Info("webmcp.call.navigating", "call_id", c.id, "handle", c.handle)
+		s.log.Info("webmcp.call.navigating", "call_id", c.id, "handle", c.handle, "wait", "until the next document answers or the call is stopped")
 	case evNextDocument:
 		return s.onNextDocument(ctx, c, w, ev)
 	case evInteraction:
@@ -149,19 +91,6 @@ func (s *Service) onEvent(ctx context.Context, c *call, w *waitState, ev callEve
 		}
 	}
 	return awaitResult{}, false, nil
-}
-
-// Keep late observation inside the current phase's existing bound. An open
-// interaction can use its remaining interaction time and paused execute budget,
-// but cancellation never grants another interaction or restarts execution.
-func (w *waitState) retirementDeadline() time.Time {
-	if w.nav != nil {
-		return w.navStart.Add(navigationWait)
-	}
-	if w.open != nil {
-		return w.openedAt.Add(interactionWait + w.remaining)
-	}
-	return w.runStart.Add(w.remaining)
 }
 
 // finishResult turns the page's result into the call's end. A document result

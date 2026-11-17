@@ -3,20 +3,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal } from '../primitives/modal/Modal';
 import { AnnotationChips } from '../browser/WebMCPChips';
 import { useWebMCP } from '../browser/useWebMCPState';
-import { useNow } from '../control-plane/useNow';
 import { webmcpFailure } from '../bridge/webmcpClient';
 import type { WebMCPConsentAnswer, WebMCPConsentDecision as WebMCPDecision, WebMCPPendingConsent } from '../bridge/generated/webmcp.gen';
 import './WebMCPConsentDialog.css';
 
-const clock = (ms: number): string => {
-  const total = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-};
-
 /**
  * A page's tool wants to run for the agent. Host-authored facts come first; everything the
  * site wrote sits in its own labelled block. Escape and the backdrop never choose an option:
- * only the three buttons answer, and an unanswered prompt expires on the host.
+ * only the three buttons answer. The prompt has no time limit; it stays until it is answered
+ * or the agent's call is stopped.
  */
 export function WebMCPConsentDialog() {
   const view = useWebMCP();
@@ -27,8 +22,6 @@ export function WebMCPConsentDialog() {
   const [retained, setRetained] = useState<WebMCPConsentAnswer | null>(null);
   const intro = useRef<HTMLParagraphElement>(null);
   const consentId = active?.consent_id;
-  // The expiry countdown shows seconds; it ticks on the page's shared clock only while a prompt is open.
-  const now = useNow(consentId !== undefined);
 
   useEffect(() => { setRetained(null); setError(null); setBusy(false); }, [consentId]);
 
@@ -55,7 +48,6 @@ export function WebMCPConsentDialog() {
 
   if (!active) return null;
   const { tool } = active;
-  const remaining = new Date(active.expires_at).getTime() - now;
   const origin = active.origin || '(no origin)';
   return <Modal open onClose={() => undefined} hideCloseButton title="Allow this site tool to run?" initialFocusRef={intro} className="webmcpConsent">
     <p ref={intro} tabIndex={-1} className="webmcpConsent__intro">
@@ -83,7 +75,7 @@ export function WebMCPConsentDialog() {
       <p><strong>Description</strong> {tool.description}{tool.description_clipped ? ' (shortened)' : ''}</p>
       {active.page_title && <p><strong>Page</strong> {active.page_title}</p>}
     </section>
-    <p className="webmcpConsent__timer">Expires in {clock(remaining)}. If you do not answer, the call fails and nothing is remembered.</p>
+    <p className="webmcpConsent__timer">The agent waits for your answer. If its call is stopped first, nothing is remembered.</p>
     {error && <p className="webmcpConsent__error" role="alert"><CodedMessage text={error} /></p>}
     <div className="webmcpConsent__actions">
       {retained ? <button type="button" className="webmcpConsent__primary" disabled={busy} onClick={() => void send(retained)}>Retry same answer</button> : <>

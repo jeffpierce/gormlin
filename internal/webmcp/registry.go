@@ -15,10 +15,12 @@ const (
 	maxQueuePerTab   = 32
 	maxSettledAnswer = 64
 
-	consentWait      = 120 * time.Second
-	executeWait      = 60 * time.Second
-	interactionWait  = 300 * time.Second
-	navigationWait   = 30 * time.Second
+	// A call has no time limit: consent, execution, a page's interaction with
+	// the person and a declarative navigation all wait until they settle or the
+	// call is stopped. lateResultWait bounds only cleanup after the call has
+	// already ended: how long its slot stays reserved to observe a late page
+	// result before it is released.
+	lateResultWait   = 60 * time.Second
 	maxCallEvents    = 16
 	maxInputBytes    = seam.WebMCPMaxExecuteInputBytes
 	maxGrantOrigins  = 256
