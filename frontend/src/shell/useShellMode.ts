@@ -1,9 +1,8 @@
 // Measured responsive shell mode — "collapse, not shrink".
 //
-// The compact sample requires a single surface at 1366px. The design's 1600px
-// large-content boundary is the floor; measured content may collapse earlier.
-// Counting only the tab bar used to leave a cramped split at 1366px.
-// The split must also hold both panes' real minimums —
+// The design's compact shell is its 1366px sample: at that width and below the
+// shell is a single surface. Above it the shell is split, as long as the split
+// holds both panes' real minimums —
 // the 380px chat floor, the 8px divider, and the stage's
 // measured minimum, which in this build is the stage tab bar's natural
 // (max-content) width floored at the SplitView primitive's 320px reading
@@ -20,11 +19,15 @@
 // resizing across the boundary cannot flap.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import {
   SPLIT_VIEW_CHAT_MIN_WIDTH,
   SPLIT_VIEW_DIVIDER_WIDTH,
   SPLIT_VIEW_STAGE_MIN_WIDTH,
 } from '../primitives/splitview';
+
+/** The width of the design's compact sample; the shell is one surface at this width and below. */
+const COMPACT_SAMPLE_WIDTH = 1366;
 
 // 'compact' describes collapsed peer surfaces. The density default follows it
 // (Compact in the compact shell, AAA in the split shell) unless the user saved a choice.
@@ -81,7 +84,7 @@ export function useShellMode(options: UseShellModeOptions = {}): UseShellModeRes
   useEffect(() => () => observerRef.current?.disconnect(), []);
 
   const stageMinWidth = Math.max(SPLIT_VIEW_STAGE_MIN_WIDTH, tabBarWidth ?? 0);
-  const viabilityWidth = Math.max(1600,
+  const viabilityWidth = Math.max(COMPACT_SAMPLE_WIDTH + 1,
     SPLIT_VIEW_CHAT_MIN_WIDTH + SPLIT_VIEW_DIVIDER_WIDTH + stageMinWidth);
   // Before the first measurement the shell renders split; SplitView's own
   // pre-measurement stacked default prevents a zero-width pane flash.
@@ -95,13 +98,9 @@ export function useShellMode(options: UseShellModeOptions = {}): UseShellModeRes
   useEffect(() => {
     const previous = previousMode.current;
     previousMode.current = mode;
-    if (previous !== mode) console.info('shell.responsive.mode', {
-      mode,
-      body_width: bodyWidth,
-      viability_width: viabilityWidth,
-      stage_min_width: stageMinWidth,
-      tab_bar_width: tabBarWidth,
-    });
+    if (previous !== mode) reportActiveUIEvent({ level: 'info', event: 'shell.responsive.mode', surface: 'shell',
+      fields: { mode, body_width: bodyWidth ?? -1, viability_width: viabilityWidth,
+        stage_min_width: stageMinWidth, tab_bar_width: tabBarWidth ?? -1 } });
     if (previous === null || previous === mode) return;
     announceRef.current?.(
       mode === 'compact'
