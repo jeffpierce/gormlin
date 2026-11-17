@@ -122,6 +122,7 @@ func finishWorkAdmission(ctx context.Context, origin seam.OpaqueID, entry workIn
 			work.invocations[origin] = append(work.invocations[origin], entry)
 			work.mu.Unlock()
 			pending.published = true
+			signalWork(WorkChangeInvocation)
 		}
 		if !pending.retainUntilHandoff {
 			b.pending = nil
@@ -250,6 +251,7 @@ func commitUnadmittedStop(ctx context.Context, st *childState, producer *WorkPro
 	}
 	if created {
 		st.stops[origin] = receipt
+		signalWork(WorkChangeStop)
 	}
 	return out, created, nil
 }

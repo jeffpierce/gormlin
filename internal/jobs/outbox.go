@@ -3,7 +3,6 @@ package jobs
 import (
 	"context"
 	"reflect"
-	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -102,27 +101,7 @@ func (s *Store) PendingJobResults(ctx context.Context, limit int) ([]seam.JobRes
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	pending := make([]seam.JobResultOutboxRecord, 0)
-	for _, r := range s.outbox {
-		_, current, err := s.retainedOutboxRow(*r)
-		if err != nil {
-			return nil, err
-		}
-		*r = current
-		if current.State == seam.JobResultPending || current.State == seam.JobResultHeld {
-			pending = append(pending, current)
-		}
-	}
-	sort.Slice(pending, func(i, j int) bool {
-		if !pending[i].UpdatedAt.Equal(pending[j].UpdatedAt) {
-			return pending[i].UpdatedAt.Before(pending[j].UpdatedAt)
-		}
-		return pending[i].ResultID < pending[j].ResultID
-	})
-	if len(pending) > limit {
-		pending = pending[:limit]
-	}
-	return pending, nil
+	return s.queuedRowsLocked(limit)
 }
 
 func (s *Store) RecordJobResultDelivery(ctx context.Context, resultID seam.OpaqueID, expectedRevision int64, delivery seam.JobResultDelivery) (seam.JobResultOutboxRecord, error) {
@@ -198,6 +177,9 @@ func (s *Store) RecordJobResultDelivery(ctx context.Context, resultID seam.Opaqu
 		// A held parent retries later; enrollment is reconciled after restart.
 		delete(s.outbox, resultID)
 		delete(s.outboxByJob, r.Result.Source)
+		if s.queued.overflow.Load() {
+			s.afterMutation(s.resultQueued) // a slot is free for a result that found the queue full
+		}
 	}
 	return next, nil
 }

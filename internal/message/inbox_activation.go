@@ -28,6 +28,11 @@ func (a *Authority) ResumePendingInbox(ctx context.Context, endpoint seam.Surfac
 			return err
 		}
 		err := a.resumeInbox(ctx, owner)
+		if OwnerRaceOnly(err) {
+			// Another owner (the person's own send, or a pass already checking it) holds this inbox and starts it.
+			a.log.Debug("message: inbox activation left to its current owner", "module", "message", "conversation_id", owner.ConversationID, "cause", err.Error())
+			continue
+		}
 		noteInboxDeferral(a.log, owner.ConversationID, "message: inbox activation deferred", "queued inbox items wait until activation is retried", err)
 		if err != nil {
 			failures = append(failures, err)

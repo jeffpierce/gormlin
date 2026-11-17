@@ -18,9 +18,13 @@ func (s *Store) SetStateChangeSink(sink seam.StateChangeSink) {
 }
 
 // notifyState reports that (topic, scope) moved. It never blocks and never fails the caller's commit.
+// An inbox change is also a work change: queued items wait for a pass that starts them.
 func notifyState(topic seam.StateTopic, scope string, revision int64) {
 	if box := stateSink.Load(); box != nil && box.sink != nil {
 		box.sink.Changed(topic, scope, revision)
+	}
+	if topic == seam.StateTopicConversationInbox {
+		signalWork(WorkChangeInbox)
 	}
 }
 

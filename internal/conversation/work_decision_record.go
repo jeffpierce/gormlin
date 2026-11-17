@@ -138,6 +138,7 @@ func (w *WorkDispatch) RecordWorkDecision(ctx context.Context, cmd seam.SendComm
 	work.decided[d.Command.CommandID] = d.WorkOriginID
 	delete(work.pendingDecisions, d.Command.CommandID)
 	work.mu.Unlock()
+	signalWork(WorkChangeDecision)
 	completed = true
 	claim.markCommitted()
 	code := "held"

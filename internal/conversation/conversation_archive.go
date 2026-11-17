@@ -166,6 +166,7 @@ func (s *Store) UnarchiveConversation(ctx context.Context, cmd seam.Conversation
 	hub.bumpCatalog()
 	rep := seam.ConversationArchiveReply{ConversationID: cmd.ConversationID, Action: "unarchive", Title: facts.Title, Kind: conversationKind(ctx, facts)}
 	s.logArchive("unarchived", cmd, rep)
+	signalWork(WorkChangeUnarchive)
 	return rep, nil
 }
 

@@ -134,6 +134,7 @@ func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, ori
 		work.mu.Lock()
 		work.stops[origin] = workStopEntry{receipt: receipt}
 		work.mu.Unlock()
+		signalWork(WorkChangeStop)
 		return receipt, latest.Invocation, nil
 	}()
 	if err != nil || receipt.StopID == "" {

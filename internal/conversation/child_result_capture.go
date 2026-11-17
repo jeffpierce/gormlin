@@ -209,6 +209,7 @@ func (s *Store) captureChildResult(ctx context.Context, root string, producer *W
 	st.mu.Lock()
 	st.results[obs.ResultID] = obs
 	st.mu.Unlock()
+	signalWork(WorkChangeCapture)
 	lease.finishDetached()
 	childCloseoutMu.Unlock()
 	locked = false

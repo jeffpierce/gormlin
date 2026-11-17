@@ -74,8 +74,9 @@ func readInvocation(ctx context.Context, originID seam.OpaqueID, latest bool, op
 // recordWorkInvocation appends an admitted invocation to its origin's chain.
 func recordWorkInvocation(stored workInvocationStored) {
 	work.mu.Lock()
-	defer work.mu.Unlock()
 	work.invocations[stored.Invocation.WorkOriginID] = append(work.invocations[stored.Invocation.WorkOriginID], stored)
+	work.mu.Unlock()
+	signalWork(WorkChangeInvocation)
 }
 
 func (s *Store) ReadWorkInvocation(ctx context.Context, producer *WorkProducer, originID seam.OpaqueID) (out seam.WorkInvocation, err error) {

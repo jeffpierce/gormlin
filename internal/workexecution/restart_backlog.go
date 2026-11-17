@@ -47,23 +47,39 @@ func nextRestartRetry(old retryState) retryState {
 // process enrolled, so the loop never reconciles the same origin; where the
 // two paths meet, the capture and publication owners deliver a result at most
 // once.
+//
+// Between passes it waits for the earliest entry backoff still running, or for
+// the retained history to move (an entry held on its history is tried again
+// only once that history differs), and for nothing else: a backlog whose held
+// entries wait on an unchanged history arms no timer.
 func (e *Executor) settleRestartedChildren() {
 	defer close(e.restartDone)
+	timer := time.NewTimer(time.Hour)
+	timer.Stop()
+	defer timer.Stop()
 	for {
 		wait, finished := e.restartPass(e.ctx)
 		if finished || e.ctx.Err() != nil {
 			return
 		}
+		var due <-chan time.Time
+		if wait > 0 {
+			timer.Reset(wait)
+			due = timer.C
+		}
 		select {
 		case <-e.ctx.Done():
 			return
-		case <-time.After(wait):
+		case <-due:
+		case <-e.historyWake:
 		}
+		timer.Stop()
 	}
 }
 
 // restartPass makes one attempt at every due entry. It returns how long to wait
-// before the next pass and whether the backlog is finished.
+// for the next entry backoff (zero: no backoff is running, so only a history
+// change wakes the settler) and whether the backlog is finished.
 func (e *Executor) restartPass(ctx context.Context) (time.Duration, bool) {
 	b := &e.restart
 	if wait := time.Until(b.initRetry.until); wait > 0 {
@@ -118,9 +134,16 @@ func (e *Executor) restartPass(ctx context.Context) (time.Duration, bool) {
 		return max(wait, e.interval), false
 	}
 	b.initRetry = retryState{}
-	wait := maxBackoff
+	// An entry whose backoff has passed was attempted above, or is held on an
+	// unchanged history, which wakes the settler when it moves.
+	var wait time.Duration
 	for _, entry := range b.entries {
-		wait = min(wait, time.Until(entry.retry.until))
+		if until := time.Until(entry.retry.until); until > 0 && (wait == 0 || until < wait) {
+			wait = until
+		}
+	}
+	if wait == 0 {
+		return 0, false
 	}
 	return max(wait, e.interval), false
 }

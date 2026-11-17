@@ -58,6 +58,7 @@ func (s *Store) insertResult(result seam.JobTerminalResult, at time.Time) {
 		}
 	}
 	if active >= maxRebuildQueued {
+		s.queued.overflow.Store(true)
 		s.afterMutation(func() {
 			s.log.Info("job result retained for recovery scan", "job_id", result.Source.JobID,
 				"result_id", id, "queue_depth", active, "effect", "queued when a delivery slot becomes available")
@@ -70,4 +71,5 @@ func (s *Store) insertResult(result seam.JobTerminalResult, at time.Time) {
 		s.log.Info("job result queued for the parent", "job_id", result.Source.JobID, "job_attempt_id", result.Source.JobAttemptID,
 			"result_id", id, "waiter_id", result.WaiterID, "outcome", result.Outcome, "decision", "pending_in_process")
 	})
+	s.afterMutation(s.resultQueued)
 }

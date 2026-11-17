@@ -61,6 +61,7 @@ type rootAuthority struct {
 
 	subscriberMu sync.Mutex
 	subscribers  map[weak.Pointer[stateSinkRef]]struct{}
+	observers    kindObservers // in-process owners told of every change (change_observers.go)
 }
 
 var rootAuthorities = struct {

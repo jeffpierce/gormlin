@@ -45,6 +45,7 @@ func beginTranscriptMutation(files *TranscriptFiles) func() {
 			epoch.version++
 			epoch.active--
 			epoch.mu.Unlock()
+			signalWork(WorkChangeTranscript)
 		})
 	}
 }

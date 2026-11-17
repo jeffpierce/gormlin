@@ -8,29 +8,51 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A bounded source outbox scan publishes into the common conversation inbox.
-// The retained enrolled wire state means publication, never provider completion.
-func (e *Executor) reconcileJobResults(ctx context.Context, revision uint64) error {
+const jobResultsPerPass = 4
+
+// queuedResults reads the job results already queued in process; a finished job queues its own result when
+// its file is written, so delivering it reads no other job file. An outbox without that read falls back to
+// the scanning one.
+func (e *Executor) queuedResults(ctx context.Context) ([]seam.JobResultOutboxRecord, error) {
+	if queued, ok := e.jobResults.(interface {
+		QueuedJobResults(context.Context, int) ([]seam.JobResultOutboxRecord, error)
+	}); ok {
+		return queued.QueuedJobResults(ctx, jobResultsPerPass)
+	}
+	return e.jobResults.PendingJobResults(ctx, jobResultsPerPass)
+}
+
+// deliverJobResults publishes queued job results into their parents' conversation inboxes. The retained
+// enrolled wire state means publication, never provider completion. A full page owes another pass at once; a
+// held delivery arms the recovery retry, which re-queues it.
+func (e *Executor) deliverJobResults(ctx context.Context, revision uint64) (held bool) {
 	if e.jobResults == nil {
-		return nil
+		return false
 	}
-	rows, err := e.jobResults.PendingJobResults(ctx, 4)
+	rows, err := e.queuedResults(ctx)
 	if err != nil {
-		return at("list_job_results", err)
+		err = at("list_job_results", err)
+		e.notes.Fail(e.log, slog.LevelWarn, "job_results", boundedError(err), "job result reconciliation held", "effect", "job results not delivered this pass; retried at backoff", "cause", boundedError(err))
+		e.retry.arm(owed{recovery: true})
+		return true
 	}
+	e.notes.Recover(e.log, "job_results", "job result reconciliation recovered")
 	for _, row := range rows {
 		if err := ctx.Err(); err != nil {
-			return err
+			return held
 		}
 		pub, deliveryErr := e.jobPublisher.PublishJobResult(ctx, row.ResultID, revision)
 		delivery := seam.JobResultDelivery{State: seam.JobResultEnrolled, Publication: &pub}
 		if deliveryErr != nil {
 			delivery.State, delivery.ReasonCode, delivery.Publication = seam.JobResultHeld, jobDeliveryReason("publication", deliveryErr), row.Publication
+			// A parent that no longer exists is waited for (it may come back from the archive), not retried.
+			held = held || !conversationMissing(deliveryErr)
 		}
 		_, recordErr := e.jobResults.RecordJobResultDelivery(ctx, row.ResultID, row.Revision, delivery)
 		if recordErr != nil {
+			held = true
 			e.notes.Fail(e.log, slog.LevelError, "retain:"+string(row.ResultID), boundedError(recordErr), "job result delivery retention incomplete",
-				"receipt", true, "result_id", row.ResultID, "job_id", row.Result.Source.JobID, "effect", "delivery state not saved; retried each pass", "cause", boundedError(recordErr))
+				"receipt", true, "result_id", row.ResultID, "job_id", row.Result.Source.JobID, "effect", "delivery state not saved; retried at backoff", "cause", boundedError(recordErr))
 			continue
 		}
 		e.notes.Recover(e.log, "retain:"+string(row.ResultID), "job result delivery retention recovered", "result_id", row.ResultID)
@@ -50,7 +72,49 @@ func (e *Executor) reconcileJobResults(ctx context.Context, revision uint64) err
 			e.log.Info("job result delivery observed", fields...)
 		}
 	}
-	return nil
+	if len(rows) == jobResultsPerPass {
+		e.owe(owed{jobs: true}, "more_job_results", false)
+	}
+	if held {
+		e.retry.arm(owed{recovery: true})
+	}
+	return held
+}
+
+// recoverJobResults re-examines every retained job result once: the catch-up for results owed across a
+// restart, and the retry of results that were held or whose parent could not be read. It then delivers what
+// it queued. The retry stays armed, at a growing backoff, only while a result is still held or unreadable.
+func (e *Executor) recoverJobResults(ctx context.Context, revision uint64) {
+	if e.jobResults == nil {
+		return
+	}
+	recoverer, ok := e.jobResults.(interface {
+		RecoverJobResults(context.Context) (int, int, error)
+	})
+	if !ok {
+		if !e.deliverJobResults(ctx, revision) {
+			e.retry.disarm(owed{recovery: true})
+		}
+		return
+	}
+	queued, unreadable, err := recoverer.RecoverJobResults(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			err = at("recover_job_results", err)
+			e.notes.Fail(e.log, slog.LevelWarn, "job_recovery", boundedError(err), "job result recovery held", "effect", "owed job results wait; retried at backoff", "cause", boundedError(err))
+			e.retry.arm(owed{recovery: true})
+		}
+		return
+	}
+	e.notes.Recover(e.log, "job_recovery", "job result recovery recovered")
+	held := e.deliverJobResults(ctx, revision)
+	e.log.Debug("job result recovery pass", "queued", queued, "unreadable_parents", unreadable, "held", held)
+	if unreadable > 0 || held {
+		delay := e.retry.arm(owed{recovery: true})
+		e.log.Debug("job result recovery retry armed", "retry_in", delay, "unreadable_parents", unreadable, "held", held)
+		return
+	}
+	e.retry.disarm(owed{recovery: true})
 }
 
 func jobDeliveryReason(stage string, err error) string {

@@ -58,6 +58,10 @@ func storeJournalFrameContext(ctx context.Context, frame seam.ConversationFrame)
 	recordActionFrame(frame)
 	notifyStateContext(ctx, seam.StateTopicConversationFrames, conv, frame.ConversationSequence)
 	notifyActivityContext(ctx, conv)
+	if frame.SchemaVersion != seam.SchemaStreamEvent {
+		// A lifecycle frame (accepted, result) can be a child's new outcome source.
+		signalWork(WorkChangeTurn)
+	}
 	return frame, nil
 }
 

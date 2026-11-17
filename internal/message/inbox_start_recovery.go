@@ -46,7 +46,7 @@ func (a *Authority) retainInboxStart(ctx context.Context, job *dispatchJob, acce
 	a.mu.Lock()
 	if job.op.pendingGUI != nil {
 		a.mu.Unlock()
-		return nil, errors.New("the original inbox admission owner changed")
+		return nil, ownerChanged("the original inbox admission owner changed")
 	}
 	job.op.pendingGUI = pending
 	a.mu.Unlock()
@@ -97,7 +97,7 @@ func (a *Authority) reconcilePendingInboxStart(ctx context.Context, coord seam.A
 	}
 	if pending.retrying {
 		a.mu.Unlock()
-		return true, &seam.InboxStartAdmissionUnsettledError{OperationID: pending.job.op.operationID, Cause: errors.New("the exact inbox admission is already being checked")}
+		return true, &seam.InboxStartAdmissionUnsettledError{OperationID: pending.job.op.operationID, Cause: ownerChanged("the exact inbox admission is already being checked")}
 	}
 	if pending.job.cmd.Origin == nil || pending.job.cmd.Origin.Endpoint.PrincipalID != coord.Endpoint.PrincipalID {
 		a.mu.Unlock()

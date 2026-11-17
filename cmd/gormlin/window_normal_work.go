@@ -99,7 +99,10 @@ func (c *normalComposition) heartbeatTools(ctx context.Context) error {
 func (c *normalComposition) dagRuntime(ctx context.Context) error {
 	w := c.w
 	var err error
-	c.normal.dag, err = dagcontrol.New(w.ctx, dagcontrol.Config{Store: c.dagStore, Conversations: w.store, Messages: c.normal.authority, Logger: w.log, RefreshRunEvidence: c.normal.runArtifacts.RefreshRunEvidence})
+	// Event-driven: a pass runs when a run file is written, the work state moves or the configuration changes,
+	// plus one catch-up pass once the host is published.
+	c.normal.dag, err = dagcontrol.New(w.ctx, dagcontrol.Config{Store: c.dagStore, Conversations: w.store, Messages: c.normal.authority, Logger: w.log, RefreshRunEvidence: c.normal.runArtifacts.RefreshRunEvidence,
+		RunChanges: c.d.homes.Jobs.ObserveChanges, SubscribeConfig: c.d.configAuthority.Subscribe, Ready: w.publishedCh})
 	if err != nil {
 		return err
 	}
@@ -129,7 +132,10 @@ func (c *normalComposition) workRuntime(ctx context.Context) error {
 	d := c.d
 	var err error
 	w.bindNormalPendingJobs(c.jobResults)
-	c.normal.work, err = workexecution.New(w.ctx, workexecution.Config{JobResults: c.jobResults, JobPublisher: c.jobPublisher, Store: w.store, Messages: c.normal.authority, Endpoint: w.surface.Endpoint, ReadConfig: d.configAuthority.Read, Logger: w.log, OpenProducer: c.producerFactory, GoalChildren: c.normal.goals})
+	// Event-driven: a pass runs when enrolled work, an inbox or a job result moves, or the configuration
+	// changes, plus one catch-up pass once the host is published.
+	c.normal.work, err = workexecution.New(w.ctx, workexecution.Config{JobResults: c.jobResults, JobPublisher: c.jobPublisher, Store: w.store, Messages: c.normal.authority, Endpoint: w.surface.Endpoint, ReadConfig: d.configAuthority.Read, Logger: w.log, OpenProducer: c.producerFactory, GoalChildren: c.normal.goals,
+		SubscribeConfig: d.configAuthority.Subscribe, JobFileChanges: d.homes.Jobs.ObserveChanges, Ready: w.publishedCh})
 	if err != nil {
 		return err
 	}

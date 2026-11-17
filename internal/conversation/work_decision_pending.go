@@ -67,6 +67,7 @@ func (w *WorkDispatch) reconcilePendingDecision(ctx context.Context) (*seam.Acce
 	work.decided[d.Command.CommandID] = d.WorkOriginID
 	delete(work.pendingDecisions, d.Command.CommandID)
 	work.mu.Unlock()
+	signalWork(WorkChangeDecision)
 	claim.markCommitted()
 	completed = true
 	return &d.Observation, nil

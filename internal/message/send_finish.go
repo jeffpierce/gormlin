@@ -31,7 +31,7 @@ func (a *Authority) finishAcceptedSend(ctx context.Context, job *dispatchJob, ac
 	if pending != nil {
 		if op.pendingWork != pending {
 			a.mu.Unlock()
-			return seam.Accepted{}, &seam.WorkAdmissionUnsettledError{OperationID: op.operationID, Cause: fmt.Errorf("retained work owner changed")}
+			return seam.Accepted{}, &seam.WorkAdmissionUnsettledError{OperationID: op.operationID, Cause: ownerChanged("retained work owner changed")}
 		}
 		op.pendingWork = nil
 		a.releaseWorkAdmissionSlotLocked(op)
@@ -39,7 +39,7 @@ func (a *Authority) finishAcceptedSend(ctx context.Context, job *dispatchJob, ac
 	if gui != nil {
 		if op.pendingGUI != gui {
 			a.mu.Unlock()
-			return seam.Accepted{}, &seam.InboxStartAdmissionUnsettledError{OperationID: op.operationID, Cause: fmt.Errorf("retained inbox owner changed")}
+			return seam.Accepted{}, &seam.InboxStartAdmissionUnsettledError{OperationID: op.operationID, Cause: ownerChanged("retained inbox owner changed")}
 		}
 		op.pendingGUI = nil
 	}

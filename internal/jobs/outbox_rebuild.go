@@ -34,6 +34,13 @@ func (s *Store) RebuildOutbox(ctx context.Context, committed ResultCommitted) (i
 }
 
 func (s *Store) refillOutbox(ctx context.Context) (int, error) {
+	n, _, _, err := s.refillOutboxBounded(ctx, maxRebuildExamined)
+	return n, err
+}
+
+// refillOutboxBounded examines at most bound retained jobs (every one when bound is 0) from the rotating
+// cursor. full reports that it stopped because the bounded queue was full.
+func (s *Store) refillOutboxBounded(ctx context.Context, bound int) (n, unreadable int, full bool, err error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -45,7 +52,7 @@ func (s *Store) refillOutbox(ctx context.Context) (int, error) {
 	committed := s.committed
 	s.observerMu.RUnlock()
 	if committed == nil {
-		return 0, nil
+		return 0, 0, false, nil
 	}
 	all, err := s.retainedDeliveryBodies()
 	s.mu.Lock()
@@ -57,15 +64,18 @@ func (s *Store) refillOutbox(ctx context.Context) (int, error) {
 	}
 	s.mu.Unlock()
 	if err != nil {
-		return 0, err
+		return 0, 0, false, err
 	}
 	if len(all) == 0 || active >= maxRebuildQueued {
-		return 0, nil
+		return 0, 0, active >= maxRebuildQueued, nil
 	}
-	n, unreadable, examined := 0, 0, 0
-	for examined < len(all) && examined < maxRebuildExamined && active < maxRebuildQueued {
+	if bound <= 0 || bound > len(all) {
+		bound = len(all)
+	}
+	examined := 0
+	for examined < len(all) && examined < bound && active < maxRebuildQueued {
 		if err := ctx.Err(); err != nil {
-			return n, err
+			return n, unreadable, false, err
 		}
 		s.rebuildMu.Lock()
 		if s.rebuildAt >= len(all) {
@@ -95,7 +105,9 @@ func (s *Store) refillOutbox(ctx context.Context) (int, error) {
 			parent := w.Parent.Conversation.ConversationID
 			done, err := committed(ctx, parent, JobResultSourceRef(r.JobTarget.JobID))
 			if err != nil {
-				unreadable++
+				if !parentGone(err) {
+					unreadable++ // a parent that no longer exists is not retried; one that comes back is rescanned
+				}
 				if retainErr := s.retainUnreadableParent(ctx, b, &notices); retainErr != nil {
 					cause := retainErr.Error()
 					notices = append(notices, func() {
@@ -184,15 +196,15 @@ func (s *Store) refillOutbox(ctx context.Context) (int, error) {
 			}
 		}()
 		if err := ctx.Err(); err != nil {
-			return n, err
+			return n, unreadable, false, err
 		}
 	}
 	s.rebuildMu.Lock()
 	cursor := s.rebuildAt
 	s.rebuildMu.Unlock()
-	s.log.Debug("job result recovery pass", "module", "jobs", "examined", examined, "queued", n, "unreadable", unreadable,
+	s.log.Debug("job result recovery pass", "module", "jobs", "examined", examined, "retained", len(all), "queued", n, "unreadable", unreadable,
 		"queue_depth", active, "cursor", cursor, "effect", "remaining sources are revisited on later scans")
-	return n, nil
+	return n, unreadable, active >= maxRebuildQueued, nil
 }
 
 // Delivery remains independent of quota recovery: an unrelated orphan log or

@@ -16,7 +16,8 @@ func (s *Service) recoverPendingCancel() {
 	if err := s.scheduleCancelRecovery(); err != nil && s.ctx.Err() == nil {
 		s.cancelRecoverFailing.Fail(s.cfg.Logger, slog.LevelWarn, "cancel_worker", "capacity",
 			"DAG cancellation workers are busy", "cause", "worker_capacity",
-			"effect", "pending actions, if any, await a later tick")
+			"effect", "pending actions, if any, are retried at backoff")
+		s.book.armCancelRetry()
 	}
 }
 
@@ -57,6 +58,10 @@ func (s *Service) runPendingCancel() {
 		}
 	}
 	if err != nil {
+		if s.ctx.Err() == nil {
+			// The action stays pending; nothing else changes when it can progress, so it is retried at backoff.
+			s.book.armCancelRetry()
+		}
 		if !report {
 			return
 		}
@@ -74,6 +79,12 @@ func (s *Service) runPendingCancel() {
 		return
 	}
 	s.cancelRecoverFailing.Recover(s.cfg.Logger, "cancel_recovery", "DAG cancellation claim scan is available")
+	if work.RunID != "" {
+		// One action was driven to its end; another may be pending behind it.
+		s.signal("cancel_progress", false)
+		return
+	}
+	s.book.disarmCancel()
 }
 
 type cancelActionUnconfirmed struct{ phase dag.CancelActionPhase }

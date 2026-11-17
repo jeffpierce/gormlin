@@ -16,78 +16,121 @@ type runEvidenceRefresh struct {
 	scan     runEvidenceScan
 	refresh  func(context.Context, seam.OpaqueID) error
 	log      *slog.Logger
+	wake     <-chan struct{}
+	ready    <-chan struct{}
 	failures map[seam.OpaqueID]string
 	// refreshed holds, per finished run, the revision its evidence was last
 	// refreshed at; such a run is not refreshed again until it changes.
-	refreshed map[seam.OpaqueID]int64
+	refreshed   map[seam.OpaqueID]int64
+	scanFailure string // the current discovery failure, logged once
+	retry       retry  // armed while a scan or a refresh failed: a failed read has no event of its own
 }
 
-// A separate cursor visits every retained run once, including cold-start
-// history; a finished run whose evidence was refreshed is not visited again
-// until its record changes, so an idle application refreshes nothing.
-// No file export blocks the execution/cancellation loop or enters its backoff.
-// The source owner qualifies terminal/drained resources before exporting them.
-func startRunEvidenceRefresh(ctx context.Context, scan runEvidenceScan, refresh func(context.Context, seam.OpaqueID) error, log *slog.Logger) <-chan struct{} {
+// A sweep visits every retained run once, including cold-start history; a
+// finished run whose evidence was refreshed is not visited again until its
+// record changes. A sweep runs once when the host is ready and then only when
+// a run file is written or a worker's turn or result moves, so an idle
+// application refreshes nothing. No file export blocks the
+// execution/cancellation loop or enters its backoff. The source owner
+// qualifies terminal/drained resources before exporting them.
+func startRunEvidenceRefresh(ctx context.Context, scan runEvidenceScan, refresh func(context.Context, seam.OpaqueID) error, log *slog.Logger, wake, ready <-chan struct{}) <-chan struct{} {
 	if refresh == nil {
 		return nil
 	}
 	done := make(chan struct{})
-	runtime := runEvidenceRefresh{ctx: ctx, scan: scan, refresh: refresh, log: log, failures: make(map[seam.OpaqueID]string), refreshed: make(map[seam.OpaqueID]int64)}
+	runtime := &runEvidenceRefresh{ctx: ctx, scan: scan, refresh: refresh, log: log, wake: wake, ready: ready,
+		failures: make(map[seam.OpaqueID]string), refreshed: make(map[seam.OpaqueID]int64)}
 	go func() { defer close(done); runtime.loop() }()
 	return done
 }
 
 func (r *runEvidenceRefresh) loop() {
-	timer := time.NewTicker(time.Second)
-	defer timer.Stop()
-	var cursor int64
-	var scanFailure string
-	r.log.Info("Jobs run evidence refresh started", "source", "run_artifacts", "runs_per_scan", 25)
+	if r.ready != nil {
+		select {
+		case <-r.ctx.Done():
+			return
+		case <-r.ready:
+		}
+	}
+	r.log.Info("Jobs run evidence refresh started", "receipt", true, "source", "run_artifacts", "mode", "event-driven", "runs_per_scan", runEvidencePerScan,
+		"wakes_on", "run file written, worker turn lifecycle frame, child result captured, conversation unarchived, failed refresh retry due",
+		"catch_up", "one sweep when the host is published")
 	defer r.log.Info("Jobs run evidence refresh stopped", "source", "run_artifacts")
+	timer := time.NewTimer(time.Hour)
+	timer.Stop()
+	defer timer.Stop()
+	reason := "catch_up"
 	for {
 		if r.ctx.Err() != nil {
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
-		runs, more, err := r.scan(ctx, cursor, 25)
-		cancel()
-		if err != nil {
-			if reason := cause(err); r.ctx.Err() == nil && reason != scanFailure {
-				r.log.Warn("Jobs run evidence discovery incomplete", "source", "run_artifacts", "cause", reason, "effect", "run evidence stale")
-				scanFailure = reason
-			}
+		r.log.Debug("Jobs run evidence sweep", "source", "run_artifacts", "woken_by", reason)
+		if r.sweep() {
+			r.retry = retry{}
 		} else {
-			if scanFailure != "" {
-				r.log.Info("Jobs run evidence discovery recovered", "source", "run_artifacts")
-				scanFailure = ""
-			}
-			for _, run := range runs {
-				if r.ctx.Err() != nil {
-					return
-				}
-				if revision, done := r.refreshed[run.RunID]; done && revision == run.Revision && finishedRun(run.State) {
-					continue
-				}
-				ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
-				ok := r.observe(ctx, run.RunID)
-				cancel()
-				if ok && finishedRun(run.State) {
-					r.refreshed[run.RunID] = run.Revision
-				} else {
-					delete(r.refreshed, run.RunID)
-				}
-			}
-			if more && len(runs) > 0 {
-				cursor = runs[len(runs)-1].Sequence
-			} else {
-				cursor = 0
-			}
+			r.retry.arm()
+		}
+		var due <-chan time.Time
+		if !r.retry.until.IsZero() {
+			timer.Reset(max(time.Until(r.retry.until), 0))
+			due = timer.C
 		}
 		select {
 		case <-r.ctx.Done():
 			return
-		case <-timer.C:
+		case <-r.wake:
+			reason = "change"
+		case <-due:
+			r.retry.until, reason = time.Time{}, "retry_due"
 		}
+		timer.Stop()
+	}
+}
+
+// sweep refreshes every run whose evidence may have moved, page by page, and reports whether every scan and
+// refresh succeeded.
+func (r *runEvidenceRefresh) sweep() bool {
+	var cursor int64
+	ok := true
+	for {
+		ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
+		runs, more, err := r.scan(ctx, cursor, runEvidencePerScan)
+		cancel()
+		if err != nil {
+			if reason := cause(err); r.ctx.Err() == nil && reason != r.scanFailure {
+				r.log.Warn("Jobs run evidence discovery incomplete", "source", "run_artifacts", "cause", reason, "effect", "run evidence stale; retried at backoff")
+				r.scanFailure = reason
+			}
+			return false
+		}
+		if r.scanFailure != "" {
+			r.log.Info("Jobs run evidence discovery recovered", "source", "run_artifacts")
+			r.scanFailure = ""
+		}
+		for _, run := range runs {
+			if r.ctx.Err() != nil {
+				return true
+			}
+			if revision, done := r.refreshed[run.RunID]; done && revision == run.Revision && finishedRun(run.State) {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
+			refreshed := r.observe(ctx, run.RunID)
+			cancel()
+			if r.ctx.Err() != nil {
+				return true
+			}
+			if refreshed && finishedRun(run.State) {
+				r.refreshed[run.RunID] = run.Revision
+			} else {
+				delete(r.refreshed, run.RunID)
+			}
+			ok = ok && refreshed
+		}
+		if !more || len(runs) == 0 {
+			return ok
+		}
+		cursor = runs[len(runs)-1].Sequence
 	}
 }
 
@@ -107,7 +150,7 @@ func (r *runEvidenceRefresh) observe(ctx context.Context, run seam.OpaqueID) boo
 	}
 	reason := cause(err)
 	if reason != prior {
-		r.log.Warn("Jobs run evidence refresh incomplete", "run_id", run, "source", "run_artifacts", "cause", reason, "effect", "run evidence stale")
+		r.log.Warn("Jobs run evidence refresh incomplete", "run_id", run, "source", "run_artifacts", "cause", reason, "effect", "run evidence stale; retried at backoff")
 	}
 	if len(r.failures) >= 4096 {
 		clear(r.failures)

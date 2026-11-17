@@ -144,6 +144,7 @@ func (s *Store) publishPreparedWorkExecution(ctx context.Context, prepared prepa
 	work.enrollOrder = append(work.enrollOrder, command.WorkOriginID)
 	work.mu.Unlock()
 	b.mu.Unlock()
+	signalWork(WorkChangeEnrollment)
 	// Enrollment is now visible. Later cancellation cannot turn this into a
 	// definitely-not-enrolled error; the executor owns truthful cancellation.
 	finishAfterStateNotifications(ctx, func() {

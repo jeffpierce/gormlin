@@ -122,6 +122,7 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 		record.view.Cause = ""
 		view = record.view
 		hub.mu.Unlock()
+		signalWork(WorkChangeRollover)
 		return view, nil
 	}
 	if view.Phase != "handoff_ready" {
@@ -171,6 +172,7 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 	record.view.Cause = ""
 	view = record.view
 	hub.mu.Unlock()
+	signalWork(WorkChangeRollover)
 	s.log.Info("conversation.context_rollover.committed", "module", "conversation", "command_id", commandID,
 		"predecessor_conversation_id", current.ConversationID, "successor_conversation_id", successor.ConversationID, "source_operation_id", start.SourceOperationID)
 	return view, nil

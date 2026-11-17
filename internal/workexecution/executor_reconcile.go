@@ -1,51 +1,94 @@
-// executor_reconcile.go owns one reconcile pass of the enrolled-work executor: reading the enrollments,
-// parking one whose parent is gone, and reconciling each (moved out of executor.go, which keeps the
-// Executor type, its construction and its loop).
+// executor_reconcile.go owns one reconcile pass of the enrolled-work executor: the steps a change made owed,
+// reading the enrollments, parking one whose parent is gone, and reconciling each (the Executor type, its
+// construction and its loop are in executor.go and executor_wake.go).
 
 package workexecution
 
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/message"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (e *Executor) reconcile(ctx context.Context) (err error) {
-	// Every producer shares the conversation inbox. Wake origins retain source
-	// provenance; this executor never turns them into separate provider calls.
-	defer func() {
-		if resumeErr := e.messages.ResumePendingInbox(ctx, e.endpoint); resumeErr != nil {
-			err = errors.Join(err, at("resume_pending_inbox", resumeErr))
+// reconcile runs the owed steps in order: queued job results, the enrolled work, the inbox, then the
+// job-result recovery scan, the one step that can take long, so it never delays a queued inbox item.
+func (e *Executor) reconcile(ctx context.Context, steps owed) error {
+	if steps.release {
+		e.releaseHolds()
+	}
+	var failures []error
+	var revision uint64
+	configured := true
+	if steps.work || steps.jobs || steps.recovery {
+		snapshot, err := e.readConfig(ctx)
+		if err != nil {
+			e.retry.arm(owed{work: steps.work, recovery: steps.jobs || steps.recovery})
+			failures, configured = append(failures, at("read_live_config", err)), false
 		}
-	}()
+		revision = snapshot.Revision
+	}
+	if configured && steps.jobs {
+		e.deliverJobResults(ctx, revision)
+	}
+	if configured && steps.work {
+		if err := e.sweepWork(ctx, revision); err != nil {
+			if ctx.Err() == nil {
+				e.retry.arm(owed{work: true})
+			}
+			failures = append(failures, err)
+		} else {
+			e.retry.disarm(owed{work: true})
+		}
+	}
+	if steps.inbox {
+		// Every producer shares the conversation inbox. Wake origins retain source
+		// provenance; this executor never turns them into separate provider calls.
+		failures = append(failures, e.resumeInbox(ctx))
+	}
+	if configured && steps.recovery && ctx.Err() == nil {
+		e.recoverJobResults(ctx, revision)
+	}
+	return errors.Join(failures...)
+}
+
+// resumeInbox starts queued inbox items in conversations that are idle. A lost ownership race was already
+// left to its owner by the message authority; any other failure is retried at its backoff.
+func (e *Executor) resumeInbox(ctx context.Context) error {
+	err := e.messages.ResumePendingInbox(ctx, e.endpoint)
+	switch {
+	case err == nil:
+		e.retry.disarm(owed{inbox: true})
+		return nil
+	case ctx.Err() != nil:
+		return err
+	case message.OwnerRaceOnly(err):
+		e.retry.disarm(owed{inbox: true})
+		return err
+	default:
+		e.retry.arm(owed{inbox: true})
+		return at("resume_pending_inbox", err)
+	}
+}
+
+// sweepWork reconciles one page of the enrolled work. A sweep spans pages: a page that leaves more, or that
+// reached the send bound, owes itself another pass at once; a sweep that ends after a change arrived during
+// it starts a new one, since its earlier pages were read before the change.
+func (e *Executor) sweepWork(ctx context.Context, revision uint64) error {
 	e.mu.Lock()
 	after := e.cursor
+	if after == 0 {
+		e.sweepGen = e.wake.generation()
+	}
 	e.mu.Unlock()
 	page, err := e.store.ListWorkExecutions(ctx, after, pageSize)
 	if err != nil {
 		return at("list_enrolled_work", err)
 	}
-	if !page.HasMore {
-		e.mu.Lock()
-		e.cursor = 0
-		e.mu.Unlock()
-	} else {
-		e.mu.Lock()
-		e.cursor = page.ThroughSequence
-		e.mu.Unlock()
-	}
-	snapshot, err := e.readConfig(ctx)
-	if err != nil {
-		return at("read_live_config", err)
-	}
-	if err := e.reconcileJobResults(ctx, snapshot.Revision); err != nil {
-		e.notes.Fail(e.log, slog.LevelWarn, "job_results", boundedError(err), "job result reconciliation held", "effect", "job results not delivered this pass", "cause", boundedError(err))
-	}
-	sends := 0
+	sends, deferred := 0, false
 	for _, enrollment := range page.Entries {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -53,9 +96,15 @@ func (e *Executor) reconcile(ctx context.Context) (err error) {
 		if e.delayed(enrollment.Command.WorkOriginID) {
 			continue
 		}
+		allow := sends < maxSendsPerTick
+		deferred = deferred || !allow
 		start := time.Now()
-		n, err := e.reconcileOne(ctx, enrollment, snapshot.Revision, sends < maxSendsPerTick)
+		n, err := e.reconcileOne(ctx, enrollment, revision, allow)
 		if err != nil {
+			if message.OwnerRaceOnly(err) {
+				e.log.Debug("enrolled work left to its current owner", "work_origin_id", safeID(enrollment.Command.WorkOriginID), "cause", boundedError(err))
+				continue
+			}
 			if e.parkMissingParent(ctx, enrollment, err) {
 				continue
 			}
@@ -72,12 +121,32 @@ func (e *Executor) reconcile(ctx context.Context) (err error) {
 		delete(e.parked, string(enrollment.Command.WorkOriginID))
 		e.mu.Unlock()
 	}
+	e.mu.Lock()
+	ended := false
+	switch {
+	case deferred && sends >= maxSendsPerTick:
+		e.cursor = after // the same page again: its later entries were not allowed to send
+	case page.HasMore:
+		e.cursor = page.ThroughSequence
+	default:
+		e.cursor, ended = 0, true
+	}
+	sweepGen := e.sweepGen
+	e.mu.Unlock()
+	switch {
+	case !ended && deferred && sends >= maxSendsPerTick:
+		e.owe(owed{work: true}, "send_bound", false)
+	case !ended:
+		e.owe(owed{work: true}, "next_page", false)
+	case e.wake.generation() != sweepGen:
+		e.owe(owed{work: true}, "changed_during_sweep", false)
+	}
 	return nil
 }
 
 // parkMissingParent settles enrolled work whose parent conversation cannot be read in the active
 // folder (archived, or deleted) instead of holding it with a WARN every retry. The work waits quietly
-// (one receipt per origin, a one-minute recheck) and resumes by itself if the conversation comes back.
+// (one receipt per origin, no timer) and resumes when a conversation comes back from the archive.
 func (e *Executor) parkMissingParent(ctx context.Context, enrollment seam.WorkExecutionEnrollment, err error) bool {
 	if stage := errorStage(err); !conversationMissing(err) || (stage != "read_parent_coordinate" && stage != "open_producer") {
 		return false
@@ -85,30 +154,26 @@ func (e *Executor) parkMissingParent(ctx context.Context, enrollment seam.WorkEx
 	origin := enrollment.Command.WorkOriginID
 	e.hold(origin, err)
 	waiting := e.store.ChildOriginWaiting(origin)
-	if waiting == 0 {
-		// Everything this child had to deliver reached its parent before the conversation left the active
-		// folder: nothing is owed, so nothing is logged.
+	e.mu.Lock()
+	logged := e.parked[string(origin)]
+	if _, known := e.parked[string(origin)]; !known && len(e.parked) >= maxCacheEntries {
+		e.parked = make(map[string]bool)
+	}
+	// Everything this child had to deliver may have reached its parent before the conversation left the
+	// active folder: then nothing is owed, so nothing is logged.
+	e.parked[string(origin)] = logged || waiting > 0
+	e.mu.Unlock()
+	if waiting == 0 || logged {
 		return true
 	}
-	e.mu.Lock()
-	_, seen := e.parked[string(origin)]
-	if !seen {
-		if e.parked == nil || len(e.parked) >= maxCacheEntries {
-			e.parked = make(map[string]struct{})
-		}
-		e.parked[string(origin)] = struct{}{}
+	state := "gone"
+	if _, historicalErr := e.store.ReadHistoricalConversationCoordinate(ctx, enrollment.Producer.ConversationID); historicalErr == nil {
+		state = "archived"
 	}
-	e.mu.Unlock()
-	if !seen {
-		state := "gone"
-		if _, historicalErr := e.store.ReadHistoricalConversationCoordinate(ctx, enrollment.Producer.ConversationID); historicalErr == nil {
-			state = "archived"
-		}
-		e.log.Info("enrolled work parked: its parent conversation is not active", "receipt", true, "work_origin_id", safeID(origin),
-			"parent_conversation_id", safeID(enrollment.Producer.ConversationID), "parent_state", state, "waiting", waiting,
-			"cause", boundedError(err),
-			"effect", "nothing is delivered to it; rechecked with bounded backoff up to one minute and resumes if the conversation is active again")
-	}
+	e.log.Info("enrolled work parked: its parent conversation is not active", "receipt", true, "work_origin_id", safeID(origin),
+		"parent_conversation_id", safeID(enrollment.Producer.ConversationID), "parent_state", state, "waiting", waiting,
+		"cause", boundedError(err),
+		"effect", "nothing is delivered to it; it is tried again when a conversation comes back from the archive")
 	return true
 }
 

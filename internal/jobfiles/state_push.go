@@ -48,6 +48,7 @@ func (s *Store) SidecarChanged(kind string) {
 // is not known at that point (a move, a delete), so every view that reads any kind is told. The jobs home is
 // the one place every job write passes through, which is why the topics derived from it are published here.
 func (s *Store) changed(kind string) {
+	s.rootAuthority.observers.notify(kind)
 	for _, slot := range s.rootAuthority.sinkSnapshot() {
 		finish, err := slot.owner.beginUse()
 		if err != nil {

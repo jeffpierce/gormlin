@@ -55,6 +55,7 @@ type Store struct {
 	observerMu    sync.RWMutex
 	committed     ResultCommitted
 	deliveryEpoch seam.OpaqueID
+	queued        resultObservers // told when a result enters the outbox (outbox_signal.go)
 
 	skipped sync.Map // job id to the last decode error logged for it
 }

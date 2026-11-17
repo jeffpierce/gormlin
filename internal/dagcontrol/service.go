@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/diag"
@@ -23,6 +24,12 @@ type Config struct {
 	Messages           *message.Authority
 	Logger             *slog.Logger
 	RefreshRunEvidence func(context.Context, seam.OpaqueID) error
+	// RunChanges tells the service that a job file was written (a run, its holds, its results), by any writer.
+	RunChanges func(func(kind string)) (stop func())
+	// SubscribeConfig tells the service of a configuration change: a held run may now be admissible.
+	SubscribeConfig func(func(config.Snapshot)) (unsubscribe func())
+	// Ready, when set, holds the first (catch-up) pass until the host is published.
+	Ready <-chan struct{}
 }
 type Service struct {
 	cfg                  Config
@@ -31,14 +38,21 @@ type Service struct {
 	producerOwner        *dag.CancelActionProducerOwner
 	done                 chan struct{}
 	wake                 chan struct{}
+	book                 passBook // why the loop was woken and what is armed (service_wake.go)
+	passes               atomic.Int64
+	unsubscribe          []func()
 	once                 sync.Once
 	cursor               int64
+	sweepGen             uint64 // the change count when the current sweep of runs started
 	cancelCursorMu       sync.Mutex
 	cancelCursor         string
 	cancelWorkers        atomic.Int32
 	holds                map[seam.OpaqueID]holdState
+	firedThrough         time.Time               // holds due at or before this time have already woken a pass
 	settled              map[seam.OpaqueID]int64 // finished runs passed at this revision
 	evidenceDone         <-chan struct{}
+	evidenceWake         chan struct{}
+	waiters              rulingWaiters   // workers waiting for a ruling, woken on a run write (worker_hold.go)
 	scanFailing          diag.Transition // the current discovery failure episode
 	cancelRecoverFailing diag.Transition
 }
@@ -46,6 +60,7 @@ type holdState struct {
 	reason string
 	until  time.Time
 	delay  time.Duration
+	parked bool // its conversation no longer exists: it waits for one to come back, not for a timer
 }
 
 func New(ctx context.Context, cfg Config) (*Service, error) {
@@ -58,7 +73,11 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	cfg.Logger = cfg.Logger.With("module", "conversation", "component", "dag")
 	lifetime, cancel := context.WithCancel(ctx)
 	s := &Service{cfg: cfg, ctx: lifetime, cancel: cancel, producerOwner: dag.NewCancelActionProducerOwner(), done: make(chan struct{}), wake: make(chan struct{}, 1), holds: make(map[seam.OpaqueID]holdState)}
-	s.evidenceDone = startRunEvidenceRefresh(lifetime, cfg.Store.ScanRuns, cfg.RefreshRunEvidence, cfg.Logger)
+	if cfg.RefreshRunEvidence != nil {
+		s.evidenceWake = make(chan struct{}, 1)
+	}
+	s.subscribe()
+	s.evidenceDone = startRunEvidenceRefresh(lifetime, cfg.Store.ScanRuns, cfg.RefreshRunEvidence, cfg.Logger, s.evidenceWake, cfg.Ready)
 	go s.loop()
 	return s, nil
 }
@@ -72,6 +91,9 @@ const runPassBudget = 90 * time.Second
 func (s *Service) Close() {
 	if s != nil {
 		s.once.Do(func() {
+			for _, stop := range s.unsubscribe {
+				stop()
+			}
 			s.cancel()
 			s.producerOwner.Close()
 			<-s.done
@@ -81,12 +103,9 @@ func (s *Service) Close() {
 		})
 	}
 }
-func (s *Service) notify() {
-	select {
-	case s.wake <- struct{}{}:
-	default:
-	}
-}
+
+// notify reports an operator or worker control (a run created or controlled, a hold begun, ruled or ended).
+func (s *Service) notify() { s.signal("control", true) }
 func (s *Service) QueryDAG(ctx context.Context, q seam.DAGQuery) (seam.DAGSnapshot, error) {
 	return s.cfg.Store.QueryDAG(ctx, q)
 }
@@ -109,82 +128,6 @@ func (s *Service) ControlDAG(ctx context.Context, c seam.DAGTaskCommand) (seam.D
 		s.notify()
 	}
 	return out, err
-}
-func (s *Service) loop() {
-	defer close(s.done)
-	timer := time.NewTicker(time.Second)
-	defer timer.Stop()
-	s.cfg.Logger.Info("DAG executor started", "receipt", true, "runs_per_scan", 25, "admissions_per_scan", 2)
-	for {
-		select {
-		case <-s.ctx.Done():
-			s.cfg.Logger.Info("DAG executor stopped", "receipt", true)
-			return
-		case <-timer.C:
-		case <-s.wake:
-		}
-		s.tick()
-	}
-}
-func (s *Service) tick() {
-	s.recoverPendingCancel()
-	runs, more, err := s.cfg.Store.ScanRuns(s.ctx, s.cursor, 25)
-	if err != nil {
-		c := cause(err)
-		s.scanFailing.Fail(s.cfg.Logger, slog.LevelWarn, "scan", c, "DAG discovery unavailable", "cause", c, "effect", "no runs are advanced until the scan recovers")
-		return
-	}
-	s.scanFailing.Recover(s.cfg.Logger, "scan", "DAG discovery recovered")
-	if more && len(runs) > 0 {
-		s.cursor = runs[len(runs)-1].Sequence
-	} else {
-		s.cursor = 0
-	}
-	remaining := 2
-	for _, run := range runs {
-		if s.ctx.Err() != nil {
-			return
-		}
-		if s.settledRun(run) {
-			continue
-		}
-		// Stop reaches already retained workers before any fallible admission
-		// repair. Repair cannot suppress cancellation or consume its deadline.
-		cancelCtx, stopCancel := context.WithTimeout(s.ctx, 10*time.Second)
-		cancelErr := s.cancelPending(cancelCtx, run.RunID)
-		stopCancel()
-		started := time.Now()
-		ctx, cancel := context.WithTimeout(s.ctx, runPassBudget)
-		recoveryErr := s.cfg.Store.RecoverAdmissions(ctx, run.RunID)
-		stage := ""
-		if cancelErr != nil {
-			stage = "cancel_reconcile:" + cause(cancelErr)
-		}
-		if recoveryErr != nil {
-			if stage != "" {
-				stage += ";"
-			}
-			stage += "admission_recovery:" + cause(recoveryErr)
-		}
-		err = errors.Join(cancelErr, recoveryErr)
-		if err == nil {
-			stage = "source_reconcile"
-			err = s.cfg.Store.Reconcile(ctx, run.RunID)
-		}
-		state := s.holds[run.RunID]
-		if err == nil && remaining > 0 && !time.Now().Before(state.until) {
-			var n int
-			stage = "dependency_admission"
-			n, err = s.cfg.Store.Advance(ctx, run.RunID, remaining)
-			remaining -= n
-		}
-		cancel()
-		if err != nil {
-			s.hold(run.RunID, string(run.State), stage, err, time.Since(started))
-		} else if s.noteSettled(run); !time.Now().Before(state.until) {
-			delete(s.holds, run.RunID)
-		}
-	}
 }
 func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapsed time.Duration) {
 	if errors.Is(err, context.Canceled) {
@@ -215,7 +158,7 @@ func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapse
 	if len(s.holds) >= 4096 {
 		clear(s.holds)
 	}
-	s.holds[run] = holdState{reason: reason, until: time.Now().Add(delay), delay: delay}
+	s.holds[run] = holdState{reason: reason, until: time.Now().Add(delay), delay: delay, parked: errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing}
 }
 
 // causeDetail is the redacted underlying cause a typed error carries. It

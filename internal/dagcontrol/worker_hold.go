@@ -14,6 +14,7 @@ func (s *Service) RuleHold(ctx context.Context, command seam.DAGHoldRulingComman
 	out, err := s.cfg.Store.RuleHold(ctx, command)
 	if err == nil && out.Applied {
 		s.notify()
+		s.waiters.wake()
 	}
 	return out, err
 }
@@ -30,6 +31,9 @@ func (s *Service) WaitForRuling(ctx context.Context, actor seam.DAGWorkerIdentit
 		cancel()
 	})
 	defer stop()
+	// Watch before the hold is read, so a ruling written between the read and the wait still wakes it.
+	changed, stopWatch := s.waiters.watch()
+	defer stopWatch()
 	hold, err := s.beginWorkerHold(ctx, actor, request)
 	if err != nil {
 		return seam.DAGHoldWaitReply{}, err
@@ -51,6 +55,7 @@ func (s *Service) WaitForRuling(ctx context.Context, actor seam.DAGWorkerIdentit
 			s.notify()
 			return seam.DAGHoldWaitReply{}, ctx.Err()
 		case <-timer.C:
+		case <-changed:
 		}
 		hold, err = s.cfg.Store.ReadWorkerHold(ctx, actor, holdID)
 		if err == nil && (hold.State == "ruled" || hold.State == "released") {
@@ -68,13 +73,17 @@ func (s *Service) WaitForRuling(ctx context.Context, actor seam.DAGWorkerIdentit
 		if err != nil && ctx.Err() == nil {
 			currentCause := cause(err)
 			if currentCause != lastCause || time.Since(lastWarning) >= time.Minute {
-				log.Warn("DAG ruling read unavailable; worker remains held", "cause", currentCause, "effect", "worker waits for a ruling")
+				log.Warn("DAG ruling read unavailable; worker remains held", "cause", currentCause, "effect", "worker waits for a ruling; the read is retried in a second")
 				lastCause, lastWarning = currentCause, time.Now()
 			}
-			timer.Reset(time.Second)
+			timer.Reset(time.Second) // a failed read has no event; it is retried once at its time
 		} else {
 			lastCause = ""
-			timer.Reset(250 * time.Millisecond)
+			if s.cfg.RunChanges == nil {
+				// Without a run-change source (a service built without its host) the hold is re-read on a
+				// short timer; the host always configures the source, so a waiting worker is woken by the write.
+				timer.Reset(250 * time.Millisecond)
+			}
 		}
 	}
 }
