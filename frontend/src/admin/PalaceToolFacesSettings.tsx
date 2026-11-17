@@ -1,5 +1,8 @@
 import { CodedMessage } from '../shell/CodedMessage';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { createPushedReadController, ReadInvalidated, throwReadFailures, type PushedReadController } from '../bridge/stateTopic';
+import type { RecoveryContext } from '../bridge/reconnectController';
+import { usePaneRecoveryReader } from '../shell/paneRecovery';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { PalaceAccessLevel, PalaceFaceState, PalaceToolFaceConfig } from '../bridge/configClient';
 import { adminErrorText } from './adminErrorText';
@@ -94,62 +97,111 @@ function FaceEditor({ face, index, runtime, savedFace, live, disabled, onChange,
   </article>;
 }
 
-export function PalaceToolFacesSettings({ client, ready }: { readonly client: HostClient; readonly ready?: HostReady | null }) {
+export function PalaceToolFacesSettings({ client, ready, visible = true }: {
+  readonly client: HostClient; readonly ready?: HostReady | null; readonly visible?: boolean;
+}) {
   const [revision, setRevision] = useState(0); const [saved, setSaved] = useState<FaceDraft[]>([]);
   const [draft, setDraft] = useState<FaceDraft[]>([]); const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [runtime, setRuntime] = useState<{ capturedAt: string; composed: boolean; faces: readonly PalaceFaceState[] } | null>(null);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
-  const mounted = useRef(false); const configRead = useRef(0); const runtimeRead = useRef(0);
+  const owner = useRef<PushedReadController | null>(null);
+  const shown = useRef(visible); shown.current = visible;
+  const version = useRef(0);
+  const generation = useRef(0);
+  const reset = useRef<number | null>(null);
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
   const hasDraft = useRef(dirty); hasDraft.current = dirty;
-  const read = async (preserveDraft = false) => {
-    const sequence = ++configRead.current;
-    const view = await client.readConfig();
-    if (!mounted.current || sequence !== configRead.current) return;
-    if (preserveDraft && hasDraft.current) {
-      setStatus(`Unsaved edits kept. The draft still uses revision ${revision}; current saved revision is ${view.revision}. Discard edits to reload saved settings.`);
-      return;
-    }
-    const rows = faceToDraft(view.palace_tool_faces);
-    setRevision(view.revision); setSaved(rows); setDraft(cloneDrafts(rows));
-  };
-  const refreshRuntime = async (refreshSaved = false) => {
-    const sequence = ++runtimeRead.current;
-    setRefreshing(true); setRuntimeError(null);
-    try {
-      if (refreshSaved) await read(true);
-      const reply = await client.hostDiagnostics({ sections: ['tool_faces'], limit: 0 });
-      if (!mounted.current || sequence !== runtimeRead.current) return;
-      const failure = reply.section_errors?.tool_faces;
-      if (failure) { setRuntime(null); setRuntimeError(`${failure.code}: ${failure.message}`); return; }
-      const section = reply.tool_faces;
-      if (!section) throw new Error('Host diagnostics omitted the tool_faces section.');
-      setRuntime({ capturedAt: reply.captured_at, composed: section.composed, faces: section.faces });
-    } catch (cause) { if (mounted.current && sequence === runtimeRead.current) { setRuntime(null); setRuntimeError(adminErrorText(cause, 'Live face status could not be read.')); } }
-    finally { if (mounted.current && sequence === runtimeRead.current) setRefreshing(false); }
-  };
-  useEffect(() => {
-    mounted.current = true;
-    void read().catch((cause) => { if (mounted.current) setError(adminErrorText(cause, 'Palace face configuration could not be read.')); });
-    void refreshRuntime();
-    return () => { mounted.current = false; configRead.current++; runtimeRead.current++; };
+  const changeDraft: typeof setDraft = (next) => { version.current++; hasDraft.current = true; setDraft(next); };
+  useLayoutEffect(() => {
+    const controller = createPushedReadController(client, 'config', async guard => {
+      const requestedReset = reset.current;
+      const editVersion = version.current;
+      setRefreshing(previous => guard.isCurrent() ? true : previous);
+      // Both authorities are awaited, even when either one refuses.
+      const results = await Promise.allSettled([
+        client.readConfig(),
+        client.hostDiagnostics({ sections: ['tool_faces'], limit: 0 }).then(reply => {
+          const failure = reply.section_errors?.tool_faces;
+          if (failure) throw failure;
+          if (!reply.tool_faces) throw new Error('Host diagnostics omitted the tool_faces section.');
+          return { capturedAt: reply.captured_at, composed: reply.tool_faces.composed, faces: reply.tool_faces.faces };
+        }),
+      ]);
+      try {
+        guard.check();
+        const [config, diagnostics] = results;
+        if (config.status === 'fulfilled') {
+          const mayReset = !hasDraft.current || requestedReset === version.current;
+          if (mayReset && editVersion === version.current) {
+            const rows = faceToDraft(config.value.palace_tool_faces);
+            const current = () => guard.isCurrent() && editVersion === version.current;
+            setRevision(previous => current() ? config.value.revision : previous);
+            setSaved(previous => current() ? rows : previous);
+            setDraft(previous => current() ? cloneDrafts(rows) : previous);
+          }
+          setError(previous => guard.isCurrent() ? null : previous);
+        } else setError(previous => guard.isCurrent() ? adminErrorText(config.reason, 'Palace face configuration could not be read.') : previous);
+        if (diagnostics.status === 'fulfilled') {
+          setRuntime(previous => guard.isCurrent() ? diagnostics.value : previous);
+          setRuntimeError(previous => guard.isCurrent() ? null : previous);
+        } else {
+          setRuntime(previous => guard.isCurrent() ? null : previous);
+          setRuntimeError(previous => guard.isCurrent() ? adminErrorText(diagnostics.reason, 'Live face status could not be read.') : previous);
+        }
+        const failures = results.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
+        console[failures.length ? 'warn' : 'info']('host.pane.reader_completed', {
+          pane: 'admin', reader: 'admin.palace-tool-faces', epoch: guard.epoch,
+          cause: failures.length ? 'required-read-refused' : 'read-complete',
+          config: config.status, diagnostics: diagnostics.status,
+        });
+        throwReadFailures(failures);
+      } catch (cause) {
+        if (!guard.isCurrent()) console.info('host.pane.reader_invalidated', {
+          pane: 'admin', reader: 'admin.palace-tool-faces', epoch: guard.epoch, cause: 'superseded',
+        });
+        throw cause;
+      } finally {
+        if (reset.current === requestedReset) reset.current = null;
+        setRefreshing(previous => guard.isCurrent() ? false : previous);
+      }
+    }, { isCurrent: () => shown.current, initialRead: false });
+    owner.current = controller;
+    return () => { generation.current++; controller.dispose(); if (owner.current === controller) owner.current = null; };
   }, [client]);
+  useLayoutEffect(() => {
+    if (!visible) { generation.current++; reset.current = null; owner.current?.invalidate(); }
+    else void owner.current?.refresh().catch(() => undefined);
+  }, [client, visible]);
+  const refresh = useCallback(async (_epoch: number, context: RecoveryContext) => {
+    if (!owner.current) throw new ReadInvalidated();
+    await owner.current.refresh(context);
+  }, []);
+  const invalidate = useCallback(() => { generation.current++; reset.current = null; owner.current?.invalidate(); }, []);
+  usePaneRecoveryReader({ id: 'admin.palace-tool-faces', refresh, invalidate, visible });
+  const refreshRuntime = () => owner.current?.refresh().catch(() => undefined);
   const save = async () => {
+    const controller = owner.current;
+    if (!controller || busy) return;
+    const editVersion = version.current;
+    const admitted = generation.current;
+    const current = () => owner.current === controller && shown.current && admitted === generation.current;
     setBusy(true); setError(null); setStatus(null);
     try {
       const serializedFaces = facesForSave(draft);
       const receipt = await client.applyConfig({ expected_revision: revision, patch: { palace_tool_faces: serializedFaces } });
-      if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) { setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
-      const savedRevision = receipt.resulting_revision;
-      setStatus(receipt.consumer_errors.length
-        ? `Saved. Consumer reported: ${receipt.consumer_errors.join(' · ')}`
-        : 'Face configuration saved.');
-      try { await read(); } catch (cause) { setError(`Saved at revision ${savedRevision}, but readback failed: ${adminErrorText(cause, 'configuration readback failed.')}`); }
-      await refreshRuntime();
-    } catch (cause) { setError(adminErrorText(cause, 'Palace face configuration could not be saved.')); }
-    finally { setBusy(false); }
+      if (!current()) return;
+      if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) {
+        setError(previous => current() ? `${receipt.error_code ?? receipt.outcome}: ${receipt.message}` : previous); return;
+      }
+      setStatus(previous => current() ? (receipt.consumer_errors.length
+        ? `Saved. Consumer reported: ${receipt.consumer_errors.join(' / ')}` : 'Face configuration saved.') : previous);
+      reset.current = editVersion;
+      await controller.refresh();
+    } catch (cause) {
+      setError(previous => current() ? adminErrorText(cause, 'Palace face configuration save or readback failed.') : previous);
+    } finally { setBusy(previous => current() ? false : previous); }
   };
   const liveRuntime = runtime !== null;
   const runtimeFaces = runtime?.faces ?? ready?.tool_faces ?? (ready?.tool_face ? [ready.tool_face] : []);
@@ -159,15 +211,15 @@ export function PalaceToolFacesSettings({ client, ready }: { readonly client: Ho
     <header><h2 id="palace-faces-heading">Memory tool servers</h2><p title="Each server has its own address and database access. An omitted access default means read.">Each server has its own address and database access.</p></header>
     {duplicateID && <p className="palaceFaces__error" role="alert">Server IDs must be unique.</p>}
     <p className="palaceFaces__notice" title="A server with any database set to none cannot enable the hook or palace_backup. Exact database names are preserved.">Listen addresses must be host:port and cannot collide.</p>
-    <div className="palaceFaces__runtimeHeader"><span>{runtime ? (runtime.composed ? `Captured ${adminTime(runtime.capturedAt)}. ` : `No servers started when Gormlin launched. Captured ${adminTime(runtime.capturedAt)}. `) : 'Running servers unknown. '}{dirty ? 'Unsaved edits are not running yet.' : 'No unsaved edits.'}</span><button type="button" onClick={() => void refreshRuntime(true)} disabled={refreshing || busy}>{refreshing ? 'Refreshing…' : 'Refresh saved and runtime state'}</button></div>
+    <div className="palaceFaces__runtimeHeader"><span>{runtime ? (runtime.composed ? `Captured ${adminTime(runtime.capturedAt)}. ` : `No servers started when Gormlin launched. Captured ${adminTime(runtime.capturedAt)}. `) : 'Running servers unknown. '}{dirty ? 'Unsaved edits are not running yet.' : 'No unsaved edits.'}</span><button type="button" onClick={() => void refreshRuntime()} disabled={refreshing || busy}>{refreshing ? 'Refreshing…' : 'Refresh saved and runtime state'}</button></div>
     {runtimeError && <p className="palaceFaces__error" role="alert"><CodedMessage text={runtimeError} /> {ready?.tool_faces || ready?.tool_face ? 'Showing startup host-ready data as a labeled fallback.' : 'No startup runtime observation is available.'}</p>}
     <div className="palaceFaces__list">{draft.map((face, index) => {
       const savedFace = saved.find((item) => item.draftKey === face.draftKey);
       const runtimeID = savedFace?.id || face.id;
-      return <FaceEditor key={face.draftKey} face={face} index={index} live={liveRuntime} disabled={busy} savedFace={savedFace} runtime={runtimeFaces.find((item) => item.id === runtimeID)} onChange={(next) => setDraft((items) => items.map((item) => item.draftKey === face.draftKey ? next : item))} onRemove={() => setDraft((items) => items.filter((item) => item.draftKey !== face.draftKey))} />;
+      return <FaceEditor key={face.draftKey} face={face} index={index} live={liveRuntime} disabled={busy} savedFace={savedFace} runtime={runtimeFaces.find((item) => item.id === runtimeID)} onChange={(next) => changeDraft((items) => items.map((item) => item.draftKey === face.draftKey ? next : item))} onRemove={() => changeDraft((items) => items.filter((item) => item.draftKey !== face.draftKey))} />;
     })}</div>
     {removedRuntime.length > 0 && <div className="palaceFaces__list" aria-label="Runtime observations without a draft face"><h3>Runtime observations without a draft face</h3>{removedRuntime.map((face) => <div className="palaceFaces__runtime" key={face.id}><strong>{face.id} · {liveRuntime ? 'live observation' : 'startup host-ready snapshot'} · revision {face.config_revision}</strong><span>{face.serving ? 'Serving' : face.cause ? 'Failed' : 'Not serving'} · bound address: <code>{face.address || 'none reported'}</code></span>{saved.some((item) => item.id === face.id) ? <span>This face remains in saved configuration but is removed from the current draft.</span> : <span>No matching saved face.</span>}{face.cause && <span className="palaceFaces__error">{face.cause}</span>}</div>)}</div>}
-    <div className="palaceFaces__actions"><span>{dirty ? 'Unsaved changes' : 'All changes saved'}</span><button type="button" disabled={busy} onClick={() => setDraft((items) => [...items, blankFace()])}>Add face</button><button type="button" disabled={busy || !dirty} onClick={() => { setDraft(cloneDrafts(saved)); setError(null); setStatus(null); }}>Discard</button><button className="palaceFaces__primary" type="button" disabled={busy || !dirty} onClick={() => void save()}>{busy ? 'Saving…' : 'Save faces'}</button></div>
+    <div className="palaceFaces__actions"><span>{dirty ? 'Unsaved changes' : 'All changes saved'}</span><button type="button" disabled={busy} onClick={() => changeDraft((items) => [...items, blankFace()])}>Add face</button><button type="button" disabled={busy || !dirty} onClick={() => { changeDraft(cloneDrafts(saved)); setError(null); setStatus(null); reset.current = version.current; void refreshRuntime(); }}>Discard</button><button className="palaceFaces__primary" type="button" disabled={busy || !dirty} onClick={() => void save()}>{busy ? 'Saving…' : 'Save faces'}</button></div>
     {error && <p className="palaceFaces__error" role="alert"><CodedMessage text={error} /></p>}{status && <p role="status">{status}</p>}
   </section>;
 }
