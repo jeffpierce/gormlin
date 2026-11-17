@@ -1,34 +1,112 @@
 import { CodedMessage } from '../shell/CodedMessage';
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useLayoutEffect, useId, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import { adminErrorText } from './adminErrorText';
+import { createPushedReadController, ReadInvalidated, type PushedReadController } from '../bridge/stateTopic';
+import type { RecoveryContext } from '../bridge/reconnectController';
+import { usePaneRecoveryReader } from '../shell/paneRecovery';
 
-/** The Brave Search key web_search uses. Write-only: it is saved to the credential store and only its presence is ever shown. */
-export function WebSearchKeyCard({ client }: { readonly client: HostClient }) {
+/** Write-only credential: recovery observes presence, never the secret. */
+export function WebSearchKeyCard({ client, visible = true }: {
+  readonly client: HostClient; readonly visible?: boolean;
+}) {
   const id = useId();
   const [configured, setConfigured] = useState<boolean | null>(null);
-  const [revision, setRevision] = useState(0);
+  const [revision, setRevision] = useState<number | null>(null);
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const controller = useRef<PushedReadController | null>(null);
+  const current = useRef({ client, visible });
+  current.current = { client, visible };
+  const base = useRef<number | null>(null);
+  const draft = useRef('');
+  const pending = useRef(false);
+  const commandGeneration = useRef(0);
 
-  const read = useCallback(async () => {
-    try {
-      const view = await client.readConfig();
-      setConfigured(view.general.web_search_brave_key_configured); setRevision(view.revision); setError(null);
-    } catch (cause) { setError(`The web search key state could not be read: ${adminErrorText(cause, 'Configuration readback failed.')}`); }
+  useLayoutEffect(() => {
+    const owner = createPushedReadController(client, 'config', async guard => {
+      try {
+        const view = await client.readConfig();
+        guard.check();
+        // Keep the edit base frozen while a secret or command is retained.
+        if (draft.current === '' && !pending.current) base.current = view.revision;
+        setConfigured(previous => guard.isCurrent()
+          ? view.general.web_search_brave_key_configured : previous);
+        setRevision(previous => guard.isCurrent() ? view.revision : previous);
+        setError(previous => guard.isCurrent() ? null : previous);
+        console.info('admin.web-search-key.read', {
+          reader: 'admin.web-search-key', epoch: guard.epoch, cause: 'config-read-complete',
+        });
+      } catch (cause) {
+        if (guard.isCurrent()) {
+          console.warn('admin.web-search-key.read_failed', {
+            reader: 'admin.web-search-key', epoch: guard.epoch,
+            cause: cause instanceof ReadInvalidated ? 'superseded' : 'config-read-failed',
+          });
+          setError(previous => guard.isCurrent()
+            ? 'The web search key state could not be read. Refresh to retry.' : previous);
+        }
+        throw cause;
+      }
+    }, { isCurrent: () => current.current.client === client && current.current.visible });
+    controller.current = owner;
+    const changed = () => { void owner.refresh().catch(() => undefined); };
+    window.addEventListener('gormlin.config.changed', changed);
+    return () => {
+      commandGeneration.current++;
+      owner.dispose();
+      window.removeEventListener('gormlin.config.changed', changed);
+      if (controller.current === owner) controller.current = null;
+    };
   }, [client]);
-  useEffect(() => { void read(); }, [read]);
+
+  const refresh = useCallback((_epoch: number, context: RecoveryContext) => {
+    return controller.current?.refresh(context) ?? Promise.reject(new ReadInvalidated());
+  }, []);
+  const invalidate = useCallback(() => {
+    commandGeneration.current++;
+    controller.current?.invalidate();
+  }, []);
+  usePaneRecoveryReader({ id: 'admin.web-search-key', refresh, invalidate, visible });
+  useLayoutEffect(() => {
+    if (!visible) invalidate();
+    else {
+      setBusy(previous => current.current.client === client && current.current.visible ? pending.current : previous);
+      void controller.current?.refresh().catch(() => undefined);
+    }
+  }, [client, visible, invalidate]);
 
   const apply = async (value: string, done: string) => {
+    if (pending.current || base.current === null || !visible) return;
+    const owner = controller.current, generation = commandGeneration.current;
+    const isCurrent = () => controller.current === owner && current.current.client === client
+      && current.current.visible && commandGeneration.current === generation;
+    pending.current = true;
     setBusy(true); setError(null); setStatus(null);
     try {
-      const receipt = await client.applyConfig({ expected_revision: revision, patch: { general: { web_search_brave_key: value } } });
-      if (receipt.outcome !== 'applied') { setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
-      setKey(''); await read(); setStatus(done);
-    } catch (cause) { setError(adminErrorText(cause, 'The web search key could not be saved.')); }
-    finally { setBusy(false); }
+      const receipt = await client.applyConfig({
+        expected_revision: base.current, patch: { general: { web_search_brave_key: value } },
+      });
+      if (!isCurrent()) return;
+      if (receipt.outcome !== 'applied') {
+        setError(previous => isCurrent()
+          ? 'The key change was not applied. Keep your draft and review the configuration before retrying.' : previous);
+        return;
+      }
+      // A confirmed explicit save can advance its own base. Never erase the typed secret.
+      if (receipt.resulting_revision !== null) base.current = receipt.resulting_revision;
+      setStatus(previous => isCurrent() ? done : previous);
+      await owner?.refresh();
+    } catch {
+      if (isCurrent()) setError(previous => isCurrent()
+        ? 'The key change or readback could not be confirmed. Keep your draft; do not assume it failed.' : previous);
+    } finally {
+      // Pending admission belongs to this command even if presentation was hidden.
+      pending.current = false;
+      setBusy(previous => controller.current === owner && current.current.client === client
+        && current.current.visible ? pending.current : previous);
+    }
   };
 
   return <section className="adminRuntime__card" aria-labelledby={`${id}-title`}>
@@ -37,9 +115,17 @@ export function WebSearchKeyCard({ client }: { readonly client: HostClient }) {
     <p role="status">{configured === null ? 'Reading…' : configured ? 'A Brave key is saved.' : 'No Brave key is saved.'}</p>
     <form className="adminRuntime__inlineForm" onSubmit={(event) => { event.preventDefault(); if (key !== '') void apply(key, 'Brave key saved. The next web search uses it.'); }}>
       <label htmlFor={`${id}-key`}>{configured ? 'Replace Brave API key' : 'Brave API key'}</label>
-      <input id={`${id}-key`} type="password" autoComplete="off" spellCheck={false} value={key} onChange={(event) => setKey(event.target.value)} disabled={busy || configured === null} />
+      <input id={`${id}-key`} type="password" autoComplete="off" spellCheck={false} value={key}
+        onChange={(event) => {
+          if (draft.current === '') base.current = revision;
+          draft.current = event.target.value; setKey(event.target.value); setStatus(null);
+        }} disabled={busy || configured === null} />
       <button type="submit" disabled={busy || key === '' || configured === null} title={key === '' ? 'Type a key first.' : undefined}>{busy ? 'Saving…' : 'Save key'}</button>
+      <button type="button" disabled={busy || key === ''} onClick={() => {
+        draft.current = ''; setKey(''); base.current = revision; setStatus(null); setError(null);
+      }}>Discard typed key</button>
       {configured && <button type="button" disabled={busy} onClick={() => { if (window.confirm('Remove the saved Brave key? web_search stops working unless BRAVE_API_KEY is set.')) void apply('', 'Brave key removed.'); }}>Remove key</button>}
+      <button type="button" disabled={busy || !visible} onClick={() => { void controller.current?.refresh().catch(() => undefined); }}>Refresh</button>
     </form>
     {status && !error && <p role="status">{status}</p>}
     {error && <p role="alert" className="adminRuntime__notice"><CodedMessage text={error} /></p>}
