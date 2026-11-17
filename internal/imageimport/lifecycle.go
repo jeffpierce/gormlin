@@ -1,9 +1,16 @@
 package imageimport
 
-import "time"
+import (
+	"time"
 
+	"github.com/jeffpierce/gormlin/internal/statewatch"
+)
+
+// markNotLive records that an upload finished; its expiry moment moved from
+// its deadline to its record's expiry, so the expiry timer is armed again.
 func (s *Service) markNotLive(ss *session) {
 	s.mu.Lock()
+	changed := ss.counted
 	if ss.counted {
 		ss.counted = false
 		if s.live > 0 {
@@ -11,6 +18,9 @@ func (s *Service) markNotLive(ss *session) {
 		}
 	}
 	s.mu.Unlock()
+	if changed {
+		s.wake.Raise()
+	}
 }
 
 func (s *Service) trimTerminals() {
@@ -20,6 +30,7 @@ func (s *Service) trimTerminals() {
 		when time.Time
 	}
 	items := make([]candidate, 0)
+	removed := false
 	for id, ss := range s.sessions {
 		ss.mu.Lock()
 		terminal := ss.state == stateReady || ss.state == stateFailed || ss.state == stateAborted
@@ -44,22 +55,55 @@ func (s *Service) trimTerminals() {
 			}
 		}
 		items = append(items[:oldest], items[oldest+1:]...)
+		removed = true
 	}
 	s.mu.Unlock()
+	if removed {
+		s.wake.Raise()
+	}
 }
 
+// maintenance expires upload sessions: a live upload past its deadline is
+// aborted, and a finished upload's record is dropped once it expires. It
+// makes one pass at start, then one when an upload is begun, finishes or is
+// removed, and one at the earliest moment a session expires. With no session
+// it holds no timer.
 func (s *Service) maintenance() {
-	ticker := time.NewTicker(15 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ticker.C:
-			s.expire()
-		case <-s.ctx.Done():
-			s.expire()
-			return
+	s.log.Info("image import expiry started", "module", "imageimport", "receipt", true,
+		"wakes_on", "an upload begun, finished or removed; the earliest moment an upload session expires")
+	statewatch.Loop{Wake: s.wake.C(), Pass: s.expiryPass}.Run(s.ctx)
+	s.expire()
+}
+
+func (s *Service) expiryPass(time.Time) time.Time {
+	s.expire()
+	next, sessions := s.nextExpiry()
+	s.log.Debug("image import expiry pass", "module", "imageimport", "sessions", sessions, "next_expiry_at", next)
+	return next
+}
+
+// nextExpiry is the earliest moment a session needs the expiry pass: a live
+// upload's deadline, or a finished upload's record expiry. Zero with none.
+func (s *Service) nextExpiry() (time.Time, int) {
+	s.mu.Lock()
+	all := make([]*session, 0, len(s.sessions))
+	for _, ss := range s.sessions {
+		all = append(all, ss)
+	}
+	s.mu.Unlock()
+	var next time.Time
+	for _, ss := range all {
+		ss.mu.Lock()
+		at := ss.expiresAt
+		if ss.state == stateReceiving || ss.state == stateProcessing {
+			at = ss.deadline
+		}
+		ss.mu.Unlock()
+		if next.IsZero() || at.Before(next) {
+			next = at
 		}
 	}
+	return next, len(all)
 }
 
 func (s *Service) expire() {

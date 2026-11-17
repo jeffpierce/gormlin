@@ -111,8 +111,9 @@ func TestFileSinkCloseDrains(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := bytes.Count(data, []byte{'\n'}); got != records {
-		t.Fatalf("Close did not drain records: got %d lines, want %d", got, records)
+	// The writer's start receipt is the first line.
+	if got := bytes.Count(data, []byte{'\n'}); got != records+1 {
+		t.Fatalf("Close did not drain records: got %d lines, want the start receipt and %d", got, records)
 	}
 }
 
@@ -167,8 +168,9 @@ func TestFileSinkOverflowDropsWithoutBlocking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := bytes.Count(data, []byte{'\n'}); got != DefaultFileSinkQueueCapacity+1 {
-		t.Fatalf("Close output %d lines, want %d accepted records plus warning", got, DefaultFileSinkQueueCapacity+1)
+	// The writer's start receipt, the accepted records, and the warning.
+	if got := bytes.Count(data, []byte{'\n'}); got != DefaultFileSinkQueueCapacity+2 {
+		t.Fatalf("Close output %d lines, want the start receipt, %d accepted records and the warning", got, DefaultFileSinkQueueCapacity)
 	}
 	if got := strings.Count(string(data), `"msg":"`+fileSinkOverflow+`"`); got != 1 {
 		t.Fatalf("overflow warning count=%d, want 1", got)

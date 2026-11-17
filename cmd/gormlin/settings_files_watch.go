@@ -9,15 +9,15 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/filewatch"
 	"github.com/jeffpierce/gormlin/internal/settingsfile"
 	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
-// settingsFilesCheckInterval is the one remaining fixed-interval check in the
-// host. gormlin.json and settings.json can be edited outside Gormlin, and
-// without a new dependency there is no operating-system change notification
-// here, so each check is one os.Stat of each file; nothing is read unless a
-// size or modification time changed.
+// settingsFilesCheckInterval is how often the two settings files are compared
+// in a run where the operating system's change notification on their folder
+// could not be set up or stopped working. With the notification, nothing is
+// compared until it reports a change.
 const settingsFilesCheckInterval = time.Second
 
 type fileStamp struct {
@@ -39,16 +39,21 @@ func statFile(path string) fileStamp {
 }
 
 // settingsFileFollowers run when either settings file changed on disk. They
-// are called on the check goroutine and must be short.
+// are called on the watch goroutine and must be short.
 var settingsFileFollowers struct {
-	mu      sync.Mutex
-	next    int
-	list    map[int]func()
+	mu   sync.Mutex
+	next int
+	list map[int]func()
+	// checked is when the last comparison finished.
 	checked atomic.Int64
+	// live is set while the change notification watches the files; busy is
+	// when the comparison now running began, zero when none is.
+	live atomic.Bool
+	busy atomic.Int64
 }
 
-// followSettingsFiles runs changed after each check that saw either settings
-// file change, until stop is called.
+// followSettingsFiles runs changed after each comparison that saw either
+// settings file change, until stop is called.
 func followSettingsFiles(changed func()) (stop func()) {
 	f := &settingsFileFollowers
 	f.mu.Lock()
@@ -66,10 +71,20 @@ func followSettingsFiles(changed func()) (stop func()) {
 	}
 }
 
-// settingsFilesCheckedAt is when the last check finished: everything a
-// follower holds reflects the files as they were then.
+// settingsFilesCheckedAt is the moment up to which every change to the files
+// has reached the followers. While the change notification watches them and
+// no change is being handled, that is now: a change would have been reported.
+// While one is handled, it is when that handling began. Comparing once a
+// second, it is when the last comparison finished.
 func settingsFilesCheckedAt() time.Time {
-	if at := settingsFileFollowers.checked.Load(); at != 0 {
+	f := &settingsFileFollowers
+	if f.live.Load() {
+		if since := f.busy.Load(); since != 0 {
+			return time.Unix(0, since)
+		}
+		return time.Now()
+	}
+	if at := f.checked.Load(); at != 0 {
 		return time.Unix(0, at)
 	}
 	return time.Time{}
@@ -91,40 +106,49 @@ func noteSettingsFilesChecked(changed bool) {
 	f.checked.Store(time.Now().UnixNano())
 }
 
-// startSettingsFilesWatch checks gormlin.json (overridePath) and settings.json
-// beside it once a second until ctx ends; done closes then. overrideChanged is
-// raised when gormlin.json's size or modification time changed; the followers
-// run when either file's did.
+// startSettingsFilesWatch reports hand edits of gormlin.json (overridePath)
+// and settings.json beside it until ctx ends; done closes then, after the
+// notification's handles are closed. On each notification the files' size
+// and modification time are compared; overrideChanged is raised when
+// gormlin.json's changed, and the followers run when either file's did.
 func startSettingsFilesWatch(ctx context.Context, overridePath string, log *slog.Logger) (overrideChanged *statewatch.Signal, done <-chan struct{}) {
 	overrideChanged = statewatch.NewSignal()
 	finished := make(chan struct{})
-	settingsPath := filepath.Join(filepath.Dir(overridePath), settingsfile.Path)
-	override, settings := statFile(overridePath), statFile(settingsPath)
+	files := &settingsFilesCompare{overridePath: overridePath, log: log, overrideChanged: overrideChanged,
+		settingsPath: filepath.Join(filepath.Dir(overridePath), settingsfile.Path)}
+	files.override, files.settings = statFile(files.overridePath), statFile(files.settingsPath)
 	noteSettingsFilesChecked(false)
-	log.Info("settings files watch started", "module", "config", "receipt", true, "interval", settingsFilesCheckInterval.String(),
-		"wakes_on", "a fixed one-second os.Stat of gormlin.json and settings.json (no file-change notification is available); a file is read only when its size or modification time changed")
+	watcher, err := filewatch.Watch(files.overridePath, files.settingsPath)
+	if err != nil {
+		log.Warn("settings files change notification unavailable", "module", "config", "cause", err.Error(),
+			"effect", "hand edits of gormlin.json and settings.json are found by comparing them once a second for this run")
+		log.Info("settings files watch started", "module", "config", "receipt", true, "mode", "compare_each_second",
+			"wakes_on", "a one-second os.Stat of gormlin.json and settings.json, because the folder's change notification could not be set up; a file is read only when its size or modification time changed")
+	} else {
+		settingsFileFollowers.live.Store(true)
+		log.Info("settings files watch started", "module", "config", "receipt", true, "mode", "change_notification",
+			"wakes_on", "the operating system's change notification on the folder holding gormlin.json and settings.json; a file is read only when its size or modification time changed")
+	}
 	go func() {
 		defer close(finished)
-		ticker := time.NewTicker(settingsFilesCheckInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
+		if watcher != nil {
+			stopped := files.followNotifications(ctx, watcher)
+			settingsFileFollowers.live.Store(false)
+			_ = watcher.Close()
+			if !stopped {
 				return
-			case <-ticker.C:
 			}
-			nextOverride, nextSettings := statFile(overridePath), statFile(settingsPath)
-			overrideMoved, settingsMoved := !nextOverride.same(override), !nextSettings.same(settings)
-			override, settings = nextOverride, nextSettings
-			if overrideMoved {
-				log.Debug("settings file changed on disk", "module", "config", "file", "gormlin.json", "size", override.size, "exists", override.exists)
-				overrideChanged.Raise()
-			}
-			if settingsMoved {
-				log.Debug("settings file changed on disk", "module", "config", "file", settingsfile.Path, "size", settings.size, "exists", settings.exists)
-			}
-			noteSettingsFilesChecked(overrideMoved || settingsMoved)
+			log.Warn("settings files change notification stopped", "module", "config", "cause", watchStopCause(watcher.Err()),
+				"effect", "hand edits of gormlin.json and settings.json are found by comparing them once a second for the rest of this run")
 		}
+		files.compareEachSecond(ctx)
 	}()
 	return overrideChanged, finished
+}
+
+func watchStopCause(err error) string {
+	if err == nil {
+		return "unknown"
+	}
+	return err.Error()
 }

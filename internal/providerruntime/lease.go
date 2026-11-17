@@ -160,6 +160,7 @@ func (r *Registry) Close() {
 	r.active = nil
 	r.activeResources = nil
 	r.activeUnavailable = nil
+	r.raiseRouteChangeLocked()
 	r.mu.Unlock()
 	r.releaseGate()
 	r.enqueueRetire(retire)

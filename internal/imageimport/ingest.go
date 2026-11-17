@@ -54,6 +54,7 @@ func (s *Service) begin(owner string, req Request) (Reply, error) {
 	s.requests[key] = uploadID
 	s.live++
 	s.mu.Unlock()
+	s.wake.Raise()
 	s.log.Info("image import begun", "module", "imageimport", "upload_id", uploadID, "size", req.Size)
 	return s.reply(ss), nil
 }

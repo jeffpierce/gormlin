@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
 type Authority struct {
@@ -36,6 +38,8 @@ type Authority struct {
 	latchStop               chan struct{}
 	latchDone               chan struct{}
 	watchDone               chan struct{}
+	watchWake               *statewatch.Signal // raised by notify, and by leave when watchDeferred
+	watchDeferred           atomic.Bool        // the watch found the serial slot busy
 	lifeCancel              context.CancelFunc
 	closeOnce               sync.Once
 	closeErr                error
@@ -59,7 +63,8 @@ func New(ctx context.Context, store *Store, target string, generation uint64, op
 	lifeCtx, lifeCancel := context.WithCancel(ctx)
 	a := &Authority{serial: make(chan struct{}, 1), store: store, target: target, generation: generation, operator: operator, native: native, changed: changed, log: log, eligibleAfter: after, epoch: epoch, epochCancel: cancel, latchKnown: true, latchStatusRevision: 1,
 		latchWake: make(chan struct{}, 1), latchStop: make(chan struct{}), latchDone: make(chan struct{}), watchDone: make(chan struct{}), lifeCancel: lifeCancel,
-		state: seam.BrowserOwnership{Revision: 1, State: "human", AutoAcquire: auto, Cause: "host_started"}}
+		watchWake: statewatch.NewSignal(),
+		state:     seam.BrowserOwnership{Revision: 1, State: "human", AutoAcquire: auto, Cause: "host_started"}}
 	s := a.Snapshot()
 	startupCause := s.Cause
 	if err = a.persist(s, &s, startupCause); err != nil {
@@ -122,8 +127,18 @@ func (a *Authority) enter() bool {
 		return false
 	}
 }
-func (a *Authority) leave() { <-a.serial }
+
+// leave frees the serial slot and wakes the watch if it found the slot busy.
+func (a *Authority) leave() {
+	<-a.serial
+	if a.watchDeferred.Swap(false) {
+		a.watchWake.Raise()
+	}
+}
+
+// notify reports an ownership change to the host and to the watch.
 func (a *Authority) notify() {
+	a.watchWake.Raise()
 	if a.changed != nil {
 		a.changed()
 	}

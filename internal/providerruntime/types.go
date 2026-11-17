@@ -211,6 +211,7 @@ type Registry struct {
 	retireWake        chan struct{}
 	retireDone        chan struct{}
 	recoverRoute      func(context.Context, RouteUnavailable) error
+	routeWake         chan struct{} // see RouteChanges
 }
 
 type resourceState struct {

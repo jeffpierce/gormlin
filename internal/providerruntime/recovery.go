@@ -14,6 +14,21 @@ func (r *Registry) SetRouteRecovery(recover func(context.Context, RouteUnavailab
 	r.mu.Unlock()
 }
 
+// RouteChanges is raised each time the published set of unavailable routes is
+// replaced: an activation published (a route became unavailable, recovered,
+// or changed generation) or the runtime closed. Any number of replacements
+// before it is read are one raise. Route recovery waits on it.
+func (r *Registry) RouteChanges() <-chan struct{} { return r.routeWake }
+
+// raiseRouteChangeLocked is called with r.mu held after activeUnavailable is
+// replaced. It never blocks.
+func (r *Registry) raiseRouteChangeLocked() {
+	select {
+	case r.routeWake <- struct{}{}:
+	default:
+	}
+}
+
 func (r *Registry) recoverUnavailable(ctx context.Context, route, account, routeType seam.OpaqueID) error {
 	r.mu.Lock()
 	row, unavailable := r.activeUnavailable[route]

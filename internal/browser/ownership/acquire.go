@@ -41,7 +41,7 @@ func (a *Authority) Acquire(ctx context.Context, actor seam.BrowserActor, lifeti
 		if s.ExpiresAt == nil || !time.Now().Before(*s.ExpiresAt) {
 			return nil, a.refusal(actor, s, after, "lease_expired", "this browser input lease expired; the same accepted operation may retry after ownership returns to human")
 		}
-		expires := time.Now().UTC().Add(60 * time.Second)
+		expires := time.Now().UTC().Add(leaseDuration)
 		s.ExpiresAt = &expires
 		if err := a.persist(before, &s, "renewed"); err != nil {
 			return nil, err
@@ -108,7 +108,7 @@ func (a *Authority) finishAgent(s seam.BrowserOwnership, cause string) error {
 	if ended {
 		return a.fail(s, fmt.Errorf("browser ownership: operation ended during acquisition"))
 	}
-	expires := time.Now().UTC().Add(60 * time.Second)
+	expires := time.Now().UTC().Add(leaseDuration)
 	s.State, s.ExpiresAt, s.EffectUnobserved = "agent", &expires, false
 	if err := a.persist(before, &s, cause); err != nil {
 		return a.fail(s, err)

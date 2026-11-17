@@ -10,6 +10,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
 type recoveryAttempt struct {
@@ -33,6 +34,11 @@ type routeRecovery struct {
 	nextID    uint64
 	workers   sync.WaitGroup
 	done      chan struct{}
+	// wake is raised when the runtime republishes its unavailable routes and
+	// when a recovery attempt ends (route_recovery_loop.go).
+	wake *statewatch.Signal
+	// attempt is one recovery of a route; tests replace it.
+	attempt func(ctx context.Context, routeID string, quiet bool) error
 }
 
 type recoveryDependency struct {
@@ -43,13 +49,26 @@ type recoveryDependency struct {
 }
 
 func newRouteRecovery(ctx context.Context, resources *Resources, authority *config.Authority, log *slog.Logger) *routeRecovery {
+	r := newRouteRecoveryState(ctx, resources, authority, log)
+	go r.loop()
+	return r
+}
+
+func newRouteRecoveryState(ctx context.Context, resources *Resources, authority *config.Authority, log *slog.Logger) *routeRecovery {
 	ctx, cancel := context.WithCancel(ctx)
 	r := &routeRecovery{ctx: ctx, cancel: cancel, resources: resources, authority: authority, log: log,
 		running: map[string]*recoveryAttempt{}, next: map[string]time.Time{}, backoff: map[string]time.Duration{},
 		blocked: map[string]recoveryDependency{}, invalid: map[string]int{}, streaks: map[string]recoveryStreak{},
-		done: make(chan struct{})}
-	go r.loop()
+		done: make(chan struct{}), wake: statewatch.NewSignal()}
 	return r
+}
+
+// reactivate prepares one route again through the host's normal activation.
+func (r *routeRecovery) reactivate(ctx context.Context, routeID string, quiet bool) error {
+	if r.attempt != nil {
+		return r.attempt(ctx, routeID, quiet)
+	}
+	return r.resources.reactivateRoutes(ctx, r.authority, []string{routeID}, quiet)
 }
 
 func (r *routeRecovery) recover(ctx context.Context, row providerruntime.RouteUnavailable) error {
@@ -146,7 +165,7 @@ func (r *routeRecovery) start(row providerruntime.RouteUnavailable) *recoveryAtt
 		r.log.Log(r.ctx, level, "provider route recovery started", "module", "providerhost", "route_instance_id", id,
 			"route_type_id", row.RouteTypeID, "generation", row.Generation, "command_id", row.CommandID,
 			"recovery_attempt_id", attemptID, "account_id", row.AccountID, "cause", row.Cause, "repeat", quiet)
-		a.err = r.resources.reactivateRoutes(r.ctx, r.authority, []string{id}, quiet)
+		a.err = r.reactivate(r.ctx, id, quiet)
 		cause := startupCause(a.err)
 		dependencyPath := ""
 		if cause == "binary_unavailable" && row.RouteTypeID == "RT-OPENAI-SUBSCRIPTION-APPSERVER" {
@@ -167,6 +186,7 @@ func (r *routeRecovery) start(row providerruntime.RouteUnavailable) *recoveryAtt
 		}
 		close(a.done)
 		r.mu.Unlock()
+		r.wake.Raise()
 		if a.err != nil {
 			r.logRecoveryFailure(id, row, attemptID, cause, time.Since(started), note)
 		} else {
@@ -176,56 +196,6 @@ func (r *routeRecovery) start(row providerruntime.RouteUnavailable) *recoveryAtt
 		}
 	}()
 	return a
-}
-
-func (r *routeRecovery) loop() {
-	defer close(r.done)
-	tick := time.NewTicker(250 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		select {
-		case <-r.ctx.Done():
-			return
-		case now := <-tick.C:
-			for _, row := range r.resources.Runtime.Diagnostics().Unavailable {
-				r.mu.Lock()
-				id := string(row.RouteInstanceID)
-				if row.Cause == "route_settings_invalid" {
-					r.invalid[id] = row.Generation
-					r.mu.Unlock()
-					continue
-				}
-				invalidGeneration, invalid := r.invalid[id]
-				if invalid && invalidGeneration != row.Generation {
-					delete(r.invalid, id)
-					delete(r.next, id)
-					delete(r.backoff, id)
-					invalid = false
-				}
-				if invalid {
-					r.mu.Unlock()
-					continue
-				}
-				r.releaseChangedStreak(id, row)
-				due := !now.Before(r.next[string(row.RouteInstanceID)])
-				blocked := r.blocked[string(row.RouteInstanceID)]
-				r.mu.Unlock()
-				if !due {
-					continue
-				}
-				if blocked.path != "" && blocked.generation == row.Generation {
-					ready := r.recoveryDependencyReady(row, blocked.path)
-					if !ready {
-						r.mu.Lock()
-						r.next[string(row.RouteInstanceID)] = now.Add(10 * time.Second)
-						r.mu.Unlock()
-						continue
-					}
-				}
-				r.start(row)
-			}
-		}
-	}
 }
 
 func (r *routeRecovery) savedExecutable(routeID, accountID, routeType string) string {

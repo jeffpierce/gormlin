@@ -156,6 +156,7 @@ func (r *Registry) publishLocked(candidate *Candidate) []*resourceState {
 	}
 	r.activeResources = next
 	r.activeUnavailable = copyUnavailable(candidate.unavailable)
+	r.raiseRouteChangeLocked()
 	r.activeRevision = candidate.revision
 	r.pending = nil
 	return r.idleListLocked(old)

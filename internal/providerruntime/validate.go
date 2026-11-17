@@ -35,6 +35,7 @@ func New(options Options) *Registry {
 		routeFences:     make(map[seam.OpaqueID]int),
 		candidates:      make(map[*Candidate]struct{}),
 		retireWake:      make(chan struct{}, 1), retireDone: make(chan struct{}),
+		routeWake: make(chan struct{}, 1),
 	}
 	go r.retireLoop()
 	return r

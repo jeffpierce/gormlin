@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
 // DefaultFileSinkQueueCapacity is the bounded queue size (4096 records); a
@@ -28,7 +30,8 @@ const (
 )
 
 // DefaultLogRetentionAge is the retained-segment age limit. The single writer
-// checks it at startup, rotation, policy updates and each minute (IO permitting).
+// checks it at startup, rotation, policy updates, and at the moment the oldest
+// kept segment passes it (file_sink_maintenance.go).
 const DefaultLogRetentionAge = 14 * 24 * time.Hour
 
 // NewStderrSink returns a synchronous, human-readable slog handler. The standard
@@ -74,6 +77,7 @@ type FileSink struct {
 	reopenAfter     time.Time
 	reopened        bool
 	pendingRotation *rotationReceipt
+	nextAgeOut      time.Time // set by pruneSegments; consumer goroutine only
 }
 
 // fileSinkEvent is a record, or (ack non-nil) a flush marker the consumer
@@ -186,12 +190,18 @@ func (s *FileSink) currentHandler() slog.Handler {
 	return s.handler
 }
 
+// consume is the sink's single writer. It wakes for a record, a flush, a
+// policy update, or maintenance: an alarm armed for the moment the oldest
+// kept segment ages out, or a failed step's retry. Idle and healthy, it
+// waits on records alone.
 func (s *FileSink) consume() {
 	defer s.worker.Done()
 	defer close(s.done)
-	maintenance := time.NewTicker(time.Minute)
+	var maintenance statewatch.Alarm
 	defer maintenance.Stop()
+	s.writeMaintenanceReceipt()
 	for {
+		s.armMaintenance(&maintenance)
 		select {
 		case event, ok := <-s.queue:
 			if !ok {
@@ -211,7 +221,8 @@ func (s *FileSink) consume() {
 			}
 			s.writeEvent(event)
 		case <-s.wake:
-		case <-maintenance.C:
+		case <-maintenance.C():
+			maintenance.Fired()
 			s.maintain()
 		case update := <-s.policyUpdates:
 			err := s.applyRetention(update.budgetBytes, update.maxAge)

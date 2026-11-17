@@ -12,6 +12,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
 const (
@@ -21,10 +22,13 @@ const (
 	stateFailed     = "failed"
 	stateAborted    = "aborted"
 
-	sessionTTL          = 2 * time.Minute
 	maxLiveSessions     = 4
 	maxTerminalSessions = 32
 )
+
+// sessionTTL is how long an upload may take, and how long a finished upload's
+// record is kept for the page to read.
+var sessionTTL = 2 * time.Minute
 
 // Service owns the short-lived transport sessions and publishes only verified
 // original bytes to the immutable object store.
@@ -42,6 +46,9 @@ type Service struct {
 	requests map[string]string
 	wg       sync.WaitGroup
 	sink     atomic.Pointer[sinkBox]
+	// wake is raised when a session is added, finishes or is removed, so the
+	// expiry timer is armed for the earliest session again (lifecycle.go).
+	wake *statewatch.Signal
 }
 
 type sinkBox struct{ sink seam.StateChangeSink }
@@ -95,7 +102,7 @@ func New(ctx context.Context, store *objects.Store, log *slog.Logger) *Service {
 	s := &Service{
 		ctx: child, cancel: cancel, store: store, log: log,
 		worker: make(chan struct{}, 1), sessions: make(map[string]*session),
-		requests: make(map[string]string),
+		requests: make(map[string]string), wake: statewatch.NewSignal(),
 	}
 	go s.maintenance()
 	return s

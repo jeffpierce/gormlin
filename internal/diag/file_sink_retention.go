@@ -145,6 +145,10 @@ func (s *FileSink) pruneSegments(now time.Time) error {
 	if err != nil {
 		return err
 	}
+	removed := map[string]bool{}
+	// The next age-out is read from what this pass left, so maintenance is
+	// armed for it (file_sink_maintenance.go).
+	defer func() { s.nextAgeOut = earliestAgeOut(info.Segments, removed, info.MaxAge) }()
 	var ageCount, ageBytes int64
 	for _, segment := range info.Segments {
 		if now.Sub(segment.End) <= info.MaxAge {
@@ -156,6 +160,7 @@ func (s *FileSink) pruneSegments(now time.Time) error {
 			}
 			return fmt.Errorf("remove aged segment %s: %w", filepath.Base(segment.Path), err)
 		}
+		removed[segment.Path] = true
 		ageCount++
 		ageBytes += segment.BytesOnDisk
 		info.CompressedBytes -= segment.CompressedBytes
@@ -182,6 +187,7 @@ func (s *FileSink) pruneSegments(now time.Time) error {
 			}
 			return fmt.Errorf("remove over-budget segment %s: %w", filepath.Base(segment.Path), err)
 		}
+		removed[segment.Path] = true
 		count++
 		bytes += segment.BytesOnDisk
 		info.CompressedBytes -= segment.CompressedBytes
