@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal } from '../primitives/modal/Modal';
 import { AnnotationChips } from '../browser/WebMCPChips';
 import { useWebMCP } from '../browser/useWebMCPState';
+import { useNow } from '../control-plane/useNow';
 import { webmcpFailure } from '../bridge/webmcpClient';
 import type { WebMCPConsentAnswer, WebMCPConsentDecision as WebMCPDecision, WebMCPPendingConsent } from '../bridge/generated/webmcp.gen';
 import './WebMCPConsentDialog.css';
@@ -24,17 +25,12 @@ export function WebMCPConsentDialog() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retained, setRetained] = useState<WebMCPConsentAnswer | null>(null);
-  const [now, setNow] = useState(() => Date.now());
   const intro = useRef<HTMLParagraphElement>(null);
   const consentId = active?.consent_id;
+  // The expiry countdown shows seconds; it ticks on the page's shared clock only while a prompt is open.
+  const now = useNow(consentId !== undefined);
 
   useEffect(() => { setRetained(null); setError(null); setBusy(false); }, [consentId]);
-  useEffect(() => {
-    if (consentId === undefined) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [consentId]);
 
   const send = useCallback(async (answer: WebMCPConsentAnswer) => {
     if (!view || busy) return;

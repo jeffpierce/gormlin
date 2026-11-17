@@ -72,9 +72,9 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   const holdKey = (hold: DAGHoldSnapshot) => `${hold.run_id}:${hold.task_id}:${hold.attempt_id}:${hold.hold_id}:${hold.generation}`;
   const globalHoldKeys = new Set(globalHolds.map(holdKey));
   const displayHolds = [...globalHolds, ...(snapshot?.holds ?? []).filter((hold) => !globalHoldKeys.has(holdKey(hold)))];
-  // How long the oldest open hold has waited, read from its creation time and ticking while any hold is open.
+  // How long the oldest open hold has waited, read from its creation time and ticking while any hold is open and the surface is on screen.
   const oldestOpenAt = displayHolds.filter(isActiveHold).reduce<number | undefined>((oldest, hold) => { const at = Date.parse(hold.created_at); return Number.isFinite(at) ? Math.min(oldest ?? at, at) : oldest; }, undefined);
-  const heldNow = useNow(oldestOpenAt !== undefined);
+  const heldNow = useNow(active && oldestOpenAt !== undefined);
   const heldText = oldestOpenAt === undefined ? undefined : (() => { const seconds = Math.max(0, Math.floor((heldNow - oldestOpenAt) / 1000)); return `held ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`; })();
   const exactTargetHold = focusHold === null || focusHold === undefined ? undefined : displayHolds.find((hold) => hold.run_id === focusHold.runId && hold.task_id === focusHold.taskId && hold.attempt_id === focusHold.attemptId && hold.hold_id === focusHold.holdId);
   const targetMatches = exactTargetHold !== undefined && exactTargetHold.generation === focusHold?.generation && exactTargetHold.state === 'open';

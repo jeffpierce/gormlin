@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useNow } from '../control-plane/useNow';
 import { providerRouteWait } from '../bridge/providerRouteWait';
 import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
 import { providerWaitText } from './providerWaitText';
@@ -14,7 +14,6 @@ export function ProviderWaitNotice({ operations, routeName }: {
   readonly operations: readonly ActiveWorkItem[] | undefined;
   readonly routeName: (accountId: string, routeId: string) => string | undefined;
 }) {
-  const [now, setNow] = useState(() => Date.now());
   const waits = (operations ?? []).flatMap((operation) => {
     const wait = operation.state === 'running' ? providerRouteWait(operation.provider_wait) : undefined;
     if (!wait) return [];
@@ -22,12 +21,8 @@ export function ProviderWaitNotice({ operations, routeName }: {
     return [{ operationId: operation.operation_id, wait }];
   });
   const active = waits.length > 0;
-  useEffect(() => {
-    if (!active) return undefined;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [active]);
+  // The countdown shows seconds, so it ticks each second on the page's shared clock, only while a wait is shown.
+  const now = useNow(active);
   if (!active) return null;
   return <>{waits.map(({ operationId, wait }) => {
     const text = providerWaitText(wait, routeName(wait.account_id, wait.route_instance_id), now);

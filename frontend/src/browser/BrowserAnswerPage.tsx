@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type MouseEvent, type ReactElement } from 'react';
+import { useMemo, type MouseEvent, type ReactElement } from 'react';
+import { useNow } from '../control-plane/useNow';
 import type { BrowserAnswerState } from './useBrowserAnswer';
 import type { BrowserSourceProgress } from './browserClient';
 import { sourceProgressText } from './browserSourceProgress';
@@ -66,8 +67,8 @@ export function BrowserAnswerPage({ answer, progress, onFollowUp, followUpDisabl
   const source = answer.observedURL.trim();
   const sources = useMemo(() => browserAnswerSources(answer.text), [answer.text]);
   const running = ['running', 'streaming', 'in_progress', 'requested', 'queued', 'accepted', 'pending'].includes(answer.state.trim().toLowerCase());
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => { if (!running) return undefined; const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, [running]);
+  // The visible seconds count ("12s") ticks on the page's shared clock while the answer runs.
+  const now = useNow(running);
   const startedAt = Date.parse(answer.createdAt);
   const elapsed = running && !Number.isNaN(startedAt) ? `${Math.max(0, Math.round((now - startedAt) / 1000))}s` : '';
   const back = (): void => answer.onBackToPage();

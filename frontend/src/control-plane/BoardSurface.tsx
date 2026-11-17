@@ -95,7 +95,7 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
       policyParkCount={policyParks.page?.total} policyParkComplete={Boolean(policyParks.page && policyParks.after === undefined && !policyParks.page.has_more && policyParks.page.items.length === 0)}
       policyParkLoading={policyParks.loading} policyParkError={policyParks.error}
       policyParkAttention={policyParks.busy || Boolean(policyParks.mutationError || policyParks.retained)} policyParkFocusId={policyParkFocusId} />
-    <BoardWorkLists work={work} selectedRunId={plane.selectedRunId} detailOpen={detailOpen} onOpenConversation={onOpenConversation} onSelectRun={selectRun} />
+    <BoardWorkLists active={active} work={work} selectedRunId={plane.selectedRunId} detailOpen={detailOpen} onOpenConversation={onOpenConversation} onSelectRun={selectRun} />
     {detailOpen && <section className="boardSurface__detail" aria-label="Selected run detail">
     <div className="boardSurface__lanesHeading"><h3>Run detail</h3><button type="button" onClick={() => setDetailOpen(false)}>Close run detail</button></div>
     {snapshot && snapshot.runs.length === 0 && !run && <p className="boardSurface__empty">No runs on this page.</p>}
@@ -126,7 +126,7 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
         parentConversationId={run.parent.standing_agent_id === agent.standing_agent_id ? run.parent.conversation_id : undefined}
         conversationWork={run.parent.standing_agent_id === agent.standing_agent_id ? operations.find((item) => item.conversation_id === run.parent.conversation_id)?.state : undefined}
         client={client} selectedTaskId={plane.selectedTaskId} runId={run.run_id} runStopRequested={run.stop_requested === true} taskActions={taskActions}
-        onInspect={(taskId) => { plane.selectTask(taskId); onOpenJobs(); }} onOpenConversation={onOpenConversation} dismissal={dismissal} />)}</div>}
+        onInspect={(taskId) => { plane.selectTask(taskId); onOpenJobs(); }} onOpenConversation={onOpenConversation} dismissal={dismissal} active={active} />)}</div>}
       {unboundTasks.length > 0 && <details className="boardSurface__unbound"><summary>{unboundTasks.length} task{unboundTasks.length === 1 ? '' : 's'} with no agent shown</summary><ul>{unboundTasks.map((task) => <li key={task.task_id}><button type="button" onClick={() => { plane.selectTask(task.task_id); onOpenJobs(); }}>{taskTitle(task)}</button><span>{task.spec.standing_agent_id} · {indicator(taskShownState(task)).word}</span></li>)}</ul></details>}
       {run.tasks.length === 0 && <p className="boardSurface__empty">No tasks are retained in this saved run.</p>}
     </section>}

@@ -12,6 +12,8 @@ export interface BoardWorkListsProps {
   readonly detailOpen: boolean;
   readonly onOpenConversation: (id: string) => Promise<void>;
   readonly onSelectRun: (runId: string) => void;
+  /** False while the Board is retained but hidden: the elapsed times stop ticking until it is shown again. */
+  readonly active?: boolean;
 }
 
 const HEADER = ['', 'AGENT', 'STATE', 'CURRENT TASK', 'PROGRESS', 'ELAPSED', ''];
@@ -25,8 +27,8 @@ function Table({ rows, recent, props, now }: { rows: readonly BoardRow[]; recent
 }
 
 export function BoardWorkLists(props: BoardWorkListsProps) {
-  const { work } = props;
-  const now = useNow(work.active.length > 0);
+  const { work, active = true } = props;
+  const now = useNow(active && work.active.length > 0);
   const errors = Object.values(work.errors);
   return <>
     {errors.length > 0 && <div className="boardWork__errors" role="status">{errors.map((message) => <p key={message}>{message}</p>)}</div>}

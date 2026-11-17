@@ -15,7 +15,7 @@ import { DAGJobsTally } from './DAGJobsTally';
 import { DAGJobsTaskTable } from './DAGJobsTaskTable';
 import { ageText, dateText, indicator, isActiveHold, runStateLabel, shortId, stateTone, type RunFilter } from './DAGJobsShared';
 import type { DAGTaskActions } from './useDAGTaskActions';
-import { useNow } from './useNow';
+import { MINUTE_MS, useNow } from './useNow';
 import { Modal } from '../primitives/modal';
 import { taskMenuItems, type TaskMenuContext, type TaskRowOpen } from './taskMenuItems';
 import './DAGJobs.css';
@@ -59,9 +59,9 @@ function EmptyPane({ snapshot, onAskPrime }: { readonly snapshot: DAGSnapshot | 
   </section>;
 }
 
-/** "started 5m ago", re-read every second while the run is live so the age does not freeze between host events. */
+/** "started 5m ago": the age is shown in whole minutes, so it ticks once a minute while the run is live. */
 function RunStarted({ createdAt, live }: { readonly createdAt: string; readonly live: boolean }) {
-  const now = useNow(live);
+  const now = useNow(live, MINUTE_MS);
   const age = ageText(createdAt, now);
   const text = age === 'now' ? 'started just now' : age === 'time not observed' ? 'started time not observed' : `started ${age} ago`;
   return <span className="dagJobs__started" title={`Started ${dateText(createdAt)}`}>{text}</span>;

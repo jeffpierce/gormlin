@@ -38,16 +38,6 @@ export function autoBases(options: readonly ComposerModelOption[], selected: Rou
   return [...bases.values()];
 }
 
-/** How soon to read an Auto again while something outside the menu can change it: a download in progress (1 s), and,
- * only while that Auto is the selected choice, the decision model not ready (10 s) or ready (30 s, so the memory it holds
- * stays current in the row). A chat on a model never polls; opening the menu reads every Auto again (refresh). */
-function rereadMs(view: RouteAutoView | undefined, selected: boolean): number | undefined {
-  if (!view) return undefined;
-  if (view.decider.pull?.state === 'running') return 1000;
-  if (!selected) return undefined;
-  return view.decider.ready ? 30000 : 10000;
-}
-
 const sizeText = (bytes: number) => (bytes >= 1_000_000_000 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.floor(bytes / 1_000_000)} MB`);
 /** Where the decision model's memory goes, from the host: it is asked to stay loaded (keep_alive -1), so Auto never pays the cold start. */
 const residencyText = (decider: RouteDeciderStatus) => (decider.resident_bytes
@@ -87,16 +77,16 @@ function autoOption(base: AutoBase, read: AutoRead | undefined, view: ProviderTo
 /** The chat menu's Auto rows, one per account route Auto can run on now (autoBases, autoOption). The host builds each
  * (routing.Pools.Auto) from that route's models with the tier map. Each is read again when the menu's model list
  * changes (inventoryKey), when a listing reply arrives for its route, when the configuration changes, when Admin
- * changes Auto's setup (ROUTE_POOLS_CHANGED), when the host pushes a new decision model status (routing.auto), when
- * the menu is opened (refresh), and on a timer while something outside the menu can change it. needsSetup is true when an account has models for Auto and only the decision model is missing. */
+ * changes Auto's setup (ROUTE_POOLS_CHANGED), when the host pushes a new decision model status (routing.auto), and when
+ * the menu is opened (refresh). Nothing reads on a timer: the rows are seen only in the open menu, opening it reads every
+ * Auto, and that read starts the host's probe of Ollama, whose new status comes back as a routing.auto push.
+ * needsSetup is true when an account has models for Auto and only the decision model is missing. */
 export function useAutoRouteOptions(client: HostClient, view: ProviderTopology | null, bases: readonly AutoBase[], selected: RouteModelChoice | null,
   inventoryKey: string): { readonly options: readonly ComposerModelOption[]; readonly needsSetup: boolean; readonly refresh: () => void } {
   const keys = JSON.stringify(bases.map((base) => base.key));
   const basesRef = useRef(bases);
   basesRef.current = bases;
   const selectedKey = selected?.pool_id === AUTO_POOL_ID ? baseKey(autoRouteChoice(selected)) : '';
-  const selectedRef = useRef(selectedKey);
-  selectedRef.current = selectedKey;
   const [reads, setReads] = useState<ReadonlyMap<string, AutoRead>>(new Map());
   const [nonce, setNonce] = useState(0);
   const refresh = useCallback(() => setNonce((n) => n + 1), []);
@@ -109,14 +99,9 @@ export function useAutoRouteOptions(client: HostClient, view: ProviderTopology |
   useEffect(() => subscribeStateTopic(client, 'routing.auto', refresh), [client, refresh]);
   useEffect(() => {
     let live = true;
-    const timers = new Map<string, ReturnType<typeof setTimeout>>();
     const load = (base: AutoBase) => {
-      clearTimeout(timers.get(base.key));
       void client.routePoolAuto(base.choice).then((auto) => {
-        if (!live) return;
-        setReads((old) => new Map(old).set(base.key, { view: auto }));
-        const wait = rereadMs(auto, selectedRef.current === base.key);
-        if (wait !== undefined) timers.set(base.key, setTimeout(() => load(base), wait));
+        if (live) setReads((old) => new Map(old).set(base.key, { view: auto }));
       }).catch((error: unknown) => {
         if (live) setReads((old) => new Map(old).set(base.key, { cause: error instanceof Error ? error.message : 'host unavailable' }));
       });
@@ -125,7 +110,7 @@ export function useAutoRouteOptions(client: HostClient, view: ProviderTopology |
     const stop = subscribeRouteModelInventory((reply) => {
       for (const base of basesRef.current) if (base.routeId === reply.route_instance_id) load(base);
     });
-    return () => { live = false; for (const timer of timers.values()) clearTimeout(timer); stop(); };
+    return () => { live = false; stop(); };
   }, [client, keys, revision, inventoryKey, nonce, selectedKey]);
   return useMemo(() => {
     const rows = bases.flatMap((base) => autoOption(base, reads.get(base.key), view, base.key === selectedKey) ?? []);

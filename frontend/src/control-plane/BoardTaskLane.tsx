@@ -49,6 +49,8 @@ interface BoardAgentLaneProps {
   readonly onInspect: (taskId: string) => void;
   readonly onOpenConversation: (id: string) => Promise<void>;
   readonly dismissal: BoardLaneDismissalController;
+  /** False while the Board is retained but hidden: the lane's elapsed time stops ticking until it is shown again. */
+  readonly active?: boolean;
 }
 
 const taskPriority = (task: DAGTaskSnapshot): number => ({ running: 0, held: 1, ready: 2, pending: 3, interrupted: 4, failed: 5, completed: 6, cancelled: 7 }[task.state] ?? 8);
@@ -84,13 +86,14 @@ const retainedNavigationTask = (tasks: readonly DAGTaskSnapshot[]): DAGTaskSnaps
   tasks.find((task) => observedChildAttempt(task) !== undefined);
 const taskTitle = (task: DAGTaskSnapshot): string => task.spec.title || task.spec.key;
 
-export function BoardAgentLane({ agent, tasks, parentConversationId, conversationWork, client, selectedTaskId, runId, runStopRequested, taskActions, onInspect, onOpenConversation, dismissal }: BoardAgentLaneProps) {
+export function BoardAgentLane({ agent, tasks, parentConversationId, conversationWork, client, selectedTaskId, runId, runStopRequested, taskActions, onInspect, onOpenConversation, dismissal, active = true }: BoardAgentLaneProps) {
   const selected = tasks.some((task) => task.task_id === selectedTaskId);
   const { glyph: status, word: statusWord } = laneStatus(tasks, conversationWork);
   const task = currentTask(tasks);
   const attempt = currentAttempt(task);
   const progress = laneProgress(tasks);
-  const now = useNow(attempt !== undefined && cancelableAttemptStates.has(attempt.state));
+  // Every lane subscribes to the page's one shared second clock, not a timer of its own.
+  const now = useNow(active && attempt !== undefined && cancelableAttemptStates.has(attempt.state));
   const elapsed = laneElapsed(attempt, now);
   // Keep a live task authoritative. A terminal fallback is only valid when
   // the lane has no nonterminal task; never jump from a pending task to an

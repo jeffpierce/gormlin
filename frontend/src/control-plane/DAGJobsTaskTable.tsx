@@ -34,7 +34,8 @@ export interface DAGJobsTaskTableProps {
 export function DAGJobsTaskTable({ client, active, run, agents, holds, selectedTaskId, onSelectTask, onOpenBoard, onOpenConversation, search, details, menuFor }: DAGJobsTaskTableProps) {
   const [opening, setOpening] = useState<string | null>(null);
   const [openError, setOpenError] = useState<{ readonly conversationId: string; readonly message: string } | null>(null);
-  const now = useNow(run.tasks.some((task) => task.current_attempt_id !== undefined && elapsedRunning(task.state)));
+  // Elapsed shows seconds; it ticks only while the table is on screen (active) and a task's time still runs.
+  const now = useNow(active && run.tasks.some((task) => task.current_attempt_id !== undefined && elapsedRunning(task.state)));
   const openTab = async (conversationId: string) => {
     setOpening(conversationId); setOpenError(null);
     try { await onOpenConversation(conversationId); }

@@ -31,9 +31,14 @@ export function openFromRowMenu(open: (id: string) => Promise<void>, conversatio
   });
 }
 
+/** How long focus may wait on the controls' heading for the correction box to become usable. */
+const STEER_WAIT_MS = 4000;
+
 /**
  * Opens the worker controls inside scope and puts focus in their correction box once the live owner says the worker
- * can be steered; until then focus waits on the controls' heading. Nothing is sent.
+ * can be steered; until then focus waits on the controls' heading. The box is watched for (it appears, or loses
+ * disabled, when the owner's state arrives), not looked for on a timer; the watch ends after 4 s, when focus leaves
+ * the heading or when the controls close. Nothing is sent.
  */
 export function revealSteerInput(scope: ParentNode | null): boolean {
   const details = scope?.querySelector<HTMLDetailsElement>('[data-worker-controls] details') ?? null;
@@ -41,13 +46,17 @@ export function revealSteerInput(scope: ParentNode | null): boolean {
   if (!details.open) details.open = true;
   const summary = details.querySelector<HTMLElement>('summary');
   summary?.focus();
-  const deadline = Date.now() + 4000;
+  let finished = false;
+  const finish = () => { finished = true; observer.disconnect(); clearTimeout(deadline); };
   const step = () => {
-    if (!details.isConnected || !details.open || document.activeElement !== summary) return;
+    if (finished) return;
+    if (!details.isConnected || !details.open || document.activeElement !== summary) { finish(); return; }
     const box = details.querySelector<HTMLTextAreaElement>('textarea');
-    if (box !== null && !box.disabled) { box.focus(); return; }
-    if (Date.now() < deadline) setTimeout(step, 100);
+    if (box !== null && !box.disabled) { finish(); box.focus(); }
   };
+  const observer = new MutationObserver(step);
+  observer.observe(details, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'open'] });
+  const deadline = setTimeout(finish, STEER_WAIT_MS);
   setTimeout(step, 0);
   return true;
 }
