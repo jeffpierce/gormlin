@@ -128,12 +128,12 @@ export function MemoryRecall({ client, memory, busy }: Props) {
       <StatusIndicator state={stateFor(gateState(page.gate_reason_code))} />
       <span> Query “{applied}” observed at {displayMemoryDate(page.observed_at)}: {page.count} {page.count === 1 ? 'result' : 'results'} by {page.search_method || 'unreported'} search — {gateExplanation(page.gate_reason_code)}.</span>
     </p>}
-    {page && <p className="memoryBank__semanticCoverage">Generation {generationStamp(page) || 'unreported'} · authority intent {page.authority_intent || 'unreported'} · {page.scope_warning}</p>}
+    {page?.scope_warning && <p className="memoryBank__semanticCoverage">{page.scope_warning}</p>}
     {page?.authority_intent_warning && <p className="memoryBank__notice" role="status">{page.authority_intent_warning}</p>}
     {page?.degradation && <p className="memoryBank__notice memoryBank__notice--status" role="status">
       <StatusIndicator state={stateFor('temporarily-degraded')} />
       <span> This recall ran in {page.degradation.mode} on {page.degradation.arms.join(' and ') || 'no'} {page.degradation.arms.length === 1 ? 'arm' : 'arms'}. An empty page here means an incomplete index, not that nothing relevant exists.</span>
-      <span> Embedding model {page.profile.model || 'unknown'}; configuration revision {page.profile.config_revision || 'unknown'}.</span>
+      {page.profile.model && <span> Embedding model {page.profile.model}.</span>}
     </p>}
     {page && page.results.length > 0 && <ul className="memoryBank__semanticHits">{page.results.map((item) => <li key={`${item.database}:${item.memory.id}`}>
       <button type="button" onClick={() => { if (!memory.dirty) void memory.selectMemory(item.memory.id); }} disabled={busy || memory.dirty || item.database !== memory.database}>

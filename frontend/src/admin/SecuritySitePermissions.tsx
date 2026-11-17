@@ -21,7 +21,7 @@ export function SecuritySitePermissions({ client, rules, revision, reload }: Pro
     setBusy(true); setStatus(null);
     try {
       const receipt = await client.applyConfig({ expected_revision: revision, patch: { page_permission: { origin: rule.origin, permission: rule.permission } } });
-      if (receipt.outcome !== 'applied') { setStatus(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
+      if (receipt.outcome !== 'applied') { setStatus((receipt.message || receipt.outcome)); return; }
       setStatus(`Forgot ${permissionLabel(rule.permission)} for ${rule.origin} (revision ${receipt.resulting_revision ?? 'unchanged'}).`); await reload();
     } catch (cause) { setStatus(adminErrorText(cause, 'The site permission could not be forgotten.')); }
     finally { setBusy(false); }

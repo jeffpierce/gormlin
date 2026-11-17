@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { subscribePushedRead } from '../bridge/stateTopic';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import type { HostClient } from '../bridge/client';
 import type { UseShellStateResult } from './useShellState';
 import type { UsageSummaryClient } from '../usage/usageClient';
@@ -19,6 +20,7 @@ import { useContextCompactionSettings } from './useContextCompactionSettings';
 import { contextStripTooltipText, laneStripTooltipText, todayStripTooltipText, usageDetailTooltipText } from './usageStripTooltipText';
 import { currentBillingLaneLabel, selectedRouteLane, type SelectedBindingLaneHint } from './usageLanePresentation';
 import { selectedLane, todayCost as todayCostText, todayCounts, todayFallback } from './usageStripValues';
+import { contextFigureKey, contextFigureToShow, type ContextFigureMemory } from './usageStripContext';
 
 export type { SelectedBindingLaneHint } from './usageLanePresentation';
 import { selectedOllamaPlanCreditDetail } from './usagePlanCredit';
@@ -116,8 +118,10 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   const [ambientTodayLoading, setAmbientTodayLoading] = useState(false);
   const [usageRefreshKey, setUsageRefreshKey] = useState(0);
   const [dismissedWindowNotices, setDismissedWindowNotices] = useState<ReadonlySet<string>>(() => new Set());
+  const contextFigures = useRef<ContextFigureMemory>(new Map());
   const generation = useRef(0);
   const inFlight = useRef(false);
+  const ambientFailed = useRef(false);
   const rerun = useRef(false);
   const ambientReplyRef = useRef<UsageSummaryView | null>(null);
   ambientReplyRef.current = ambientTodayReply;
@@ -138,11 +142,15 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
       const next = await current.client.usageSummary(current.query);
       if (generation.current !== requestGeneration) return;
       if (next.error) throw new Error(next.error.message);
-      setAmbientTodayReply(next); setAmbientTodayStale(false);
+      setAmbientTodayReply(next); setAmbientTodayStale(false); ambientFailed.current = false;
     } catch (cause: unknown) {
       if (generation.current !== requestGeneration) return;
       setAmbientTodayStale(ambientReplyRef.current !== null);
       setAmbientTodayError(causeMessage(cause));
+      // The strip keeps its last figures and draws nothing for the failure; the next usage push reads again.
+      if (!ambientFailed.current) reportActiveUIEvent({ level: 'warn', event: 'usage.today.read.failed', surface: 'chat',
+        cause: causeMessage(cause), fields: { effect: 'last figures kept', recovery: 'next usage or global_work push' } });
+      ambientFailed.current = true;
     } finally {
       inFlight.current = false;
       if (generation.current === requestGeneration) setAmbientTodayLoading(false);
@@ -242,18 +250,22 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   });
   const planCreditDetail = selectedOllamaPlanCreditDetail({ selectedRouteModel, topology,
     reply: ambientTodayReply, stale: ambientTodayStale });
-  const stripProps: UsageStripAmbientProps = {
-    // The face shows only the used count; the limit stays in the tooltip.
-    contextTokens: contextInput !== null && contextInput !== undefined ? compact(contextInput) : startupZero ? 0 : undefined,
-    contextFallback,
-    contextPercent: contextInput !== null && contextInput !== undefined && contextLimit !== null && contextLimit !== undefined && contextLimit > 0
+  // The face shows only the used count; the limit stays in the tooltip. While a turn runs or a
+  // read fails there is no current reading: the last figure for this chat and model stays shown.
+  const contextFigure = contextFigureToShow(contextFigures.current, contextFigureKey(conversationId, selectedRouteModel), {
+    tokens: contextInput !== null && contextInput !== undefined ? compact(contextInput) : startupZero ? 0 : undefined,
+    percent: contextInput !== null && contextInput !== undefined && contextLimit !== null && contextLimit !== undefined && contextLimit > 0
       ? Number((contextInput / contextLimit * 100).toFixed(1)) : undefined,
-    contextEstimated: contextIdentityMatches && contextPercentEstimated(measured),
-    contextPending: contextIdentityMatches && measured?.newer_attempt_id !== undefined,
-    contextStale: ambientTodayStale && contextIdentityMatches,
-    contextNoRequest: noRequest && !startupZero,
-    contextWindowSource: contextIdentityMatches ? measured?.window_source : undefined,
-    contextTooltip,
+    estimated: contextIdentityMatches && contextPercentEstimated(measured),
+    windowSource: contextIdentityMatches ? measured?.window_source : undefined,
+    tooltip: contextTooltip,
+  });
+  const stripProps: UsageStripAmbientProps = {
+    contextTokens: contextFigure?.tokens,
+    contextPercent: contextFigure?.percent,
+    contextEstimated: contextFigure?.estimated,
+    contextWindowSource: contextFigure?.windowSource,
+    contextTooltip: contextFigure?.tooltip,
     windowNotice, onWindowNoticeDismiss: dismissWindowNotice,
     todayInput: counts.input,
     todayOutput: counts.output,

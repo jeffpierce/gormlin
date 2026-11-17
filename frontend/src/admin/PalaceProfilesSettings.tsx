@@ -90,7 +90,7 @@ export function PalaceProfilesSettings({ client }: { readonly client: HostClient
       const snapshot = { revision: view.revision, rows: draftsFrom(view.palace_profile_status.desired), profileStatus: view.palace_profile_status };
       setLatestSaved(snapshot);
       if (preserveDraft && hasDraft.current) {
-        setStatus(`Unsaved edits kept at base revision ${revision}. Current saved configuration is revision ${view.revision}; discard edits to load it.`);
+        setStatus('Your unsaved edits are kept. The saved settings changed since you started; discard your edits to load them.');
         return;
       }
       loadSaved(snapshot);
@@ -98,7 +98,7 @@ export function PalaceProfilesSettings({ client }: { readonly client: HostClient
     } catch (cause) {
       if (mounted.current && sequence === readSequence.current) {
         const detail = adminErrorText(cause, 'configuration readback failed.');
-        setError(savedRevision === undefined ? detail : `Saved at revision ${savedRevision}, but readback failed: ${detail}`);
+        if (savedRevision === undefined) setError(detail);
       }
     } finally {
       if (mounted.current && sequence === readSequence.current) setRefreshing(false);
@@ -119,7 +119,7 @@ export function PalaceProfilesSettings({ client }: { readonly client: HostClient
       // not the editor's older base or a reconstructed/normalized replacement.
       const desired = retrySaved && snapshot ? snapshot.profileStatus.desired : profiles;
       const receipt = await client.applyConfig({ expected_revision: snapshot?.revision ?? 0, patch: { palace_profiles: desired } });
-      if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) { setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
+      if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) { setError((receipt.message || receipt.outcome)); return; }
       if (!mounted.current) return;
       // The earlier read is now known to predate this save. Until readback
       // succeeds it must not supply Discard or a purported saved-value retry.

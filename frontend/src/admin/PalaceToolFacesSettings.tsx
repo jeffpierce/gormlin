@@ -42,7 +42,7 @@ function accessText(access?: { readonly default?: PalaceAccessLevel; readonly da
   return `default ${access?.default || 'read'}${entries ? ` · ${entries}` : ''}`;
 }
 function RuntimeObservation({ face, savedFace, live }: { readonly face: PalaceFaceState | undefined; readonly savedFace?: FaceDraft; readonly live: boolean }) {
-  if (!face) return <p className="palaceFaces__muted">No runtime observation for this face in the current host-ready snapshot.</p>;
+  if (!face) return null;
   const savedFamilies = savedFace?.familiesText === '' ? [] : savedFace?.familiesText.split(/\r?\n/);
   if (savedFamilies?.[savedFamilies.length - 1] === '' && savedFace?.familiesText.endsWith('\n')) savedFamilies.pop();
   const savedAccess = savedFace ? { default: savedFace.accessDefault, databases: Object.fromEntries(savedFace.accessRows.map((row) => [row.name, row.level])) } : undefined;
@@ -50,9 +50,9 @@ function RuntimeObservation({ face, savedFace, live }: { readonly face: PalaceFa
     && JSON.stringify(face.families) === JSON.stringify(savedFamilies ?? []) && face.hook_enabled === savedFace.hook_enabled && (face.role ?? '') === (savedFace.role ?? '') && accessText(face.access) === accessText(savedAccess);
   const state = !face.configured ? 'not configured' : face.serving ? 'serving' : face.cause ? 'failed' : 'stopped';
   return <div className="palaceFaces__runtime" aria-label="Runtime observation">
-    <strong>{live ? `ACTIVE · ${state}` : `Startup host-ready snapshot · ${state}`} · face revision {face.config_revision}</strong>
-    <span>Observed address: <code>{face.address || 'none reported'}</code> · configured listen: <code>{face.listen}</code></span>
-    <span>{!savedFace ? 'No saved face is available for comparison.' : matched ? 'Reported listener, families, hook and access match saved settings.' : 'Reported face settings differ from saved settings.'}</span>
+    <strong>{state}</strong>
+    {face.address && <span>Address: <code>{face.address}</code></span>}
+    {savedFace && !matched && <span>Running with settings different from the saved ones.</span>}
     <details><summary>Observed active face settings</summary><span>Role: {face.role || 'none'}{face.allow_remote ? ' · non-loopback allowed' : ''} · Families: {face.families.join(', ') || 'none'} · hook {face.hook_enabled ? 'enabled' : 'disabled'}</span><span>Database access: {accessText(face.access)}</span></details>
     {face.cause && <span className="palaceFaces__error">{face.cause}</span>}
     {face.unavailable?.length ? <span>Unavailable families: {face.unavailable.join(', ')}</span> : null}
@@ -141,7 +141,7 @@ export function PalaceToolFacesSettings({ client, ready }: { readonly client: Ho
     try {
       const serializedFaces = facesForSave(draft);
       const receipt = await client.applyConfig({ expected_revision: revision, patch: { palace_tool_faces: serializedFaces } });
-      if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) { setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
+      if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) { setError((receipt.message || receipt.outcome)); return; }
       const savedRevision = receipt.resulting_revision;
       setStatus(receipt.consumer_errors.length
         ? `Saved. Consumer reported: ${receipt.consumer_errors.join(' · ')}`

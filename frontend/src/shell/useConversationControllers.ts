@@ -241,5 +241,5 @@ export function useConversationControllers(options: UseConversationControllersOp
     modelChoiceInheritedEffort: active?.modelChoiceInheritedEffort ?? '',
     modelChoiceInheritedSource: active?.modelChoiceInheritedSource ?? 'admin',
     modelChoiceRevision: active?.modelChoiceRevision ?? 0, modelChoiceWindow: active?.modelChoiceWindow ?? '', selectRouteModel, setConversationEffort, setConversationWindow,
-    operations: activeOperations, counts, workStatusError: globalCounts.error, retryWorkStatus: globalCounts.retry, refreshTranscript };
+    operations: activeOperations, counts, refreshTranscript };
 }

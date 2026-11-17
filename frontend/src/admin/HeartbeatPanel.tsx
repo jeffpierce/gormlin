@@ -1,5 +1,6 @@
 import { CodedMessage } from '../shell/CodedMessage';
 import { subscribePushedRead } from '../bridge/stateTopic';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { HeartbeatScheduleCreate, HeartbeatScheduleUpdate, HeartbeatSchedule, HeartbeatOccurrence, HeartbeatReleaseCommand } from '../bridge/generated/heartbeat.gen';
@@ -63,6 +64,8 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
+  // A failed read is not drawn: the last schedules stay and the next heartbeat push reads again. Each new cause is logged once.
+  useEffect(() => { if (readError) reportActiveUIEvent({ level: 'warn', event: 'heartbeat.read.failed', surface: 'admin', cause: readError }); }, [readError]);
   const [status, setStatus] = useState<string | null>(null);
   const [editing, setEditing] = useState<HeartbeatSchedule | null>(null);
   const [pendingRelease, setPendingRelease] = useState<{ readonly client: HostClient; readonly agentID: string; readonly attempt: Extract<Pending, { action: 'release' }> } | null>(null);
@@ -154,7 +157,7 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
       mutationInFlight.current = false;
       setReadError(null);
       setSchedules((old) => [...(old ?? []).filter((s) => s.schedule_id !== saved.schedule_id), saved]);
-      setStatus(`${saved.enabled ? 'Enabled' : 'Paused'} heartbeat saved at revision ${saved.revision}. ${!saved.enabled ? 'Already queued or accepted work is unchanged.' : 'The host will admit work when it is due and qualified.'}`);
+      setStatus(`${saved.enabled ? 'Enabled' : 'Paused'} heartbeat saved.${!saved.enabled ? ' Work already started is unchanged.' : ''}`);
       if (attempt.action === 'create') { setPrompt(''); setEnabled(false); }
       setEditing(null);
     } catch (e) {
@@ -252,10 +255,9 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
     <HeartbeatPauseAll client={client} version={schedules} onChanged={() => void observe()} />
     {error && <p role="alert" className="heartbeat__error"><CodedMessage text={error} /></p>}
     {pendingRelease?.client === client && pendingRelease.agentID === agentID && <p role="status">A release remains unconfirmed. <button type="button" disabled={busy} onClick={() => void submit(pendingRelease.attempt)}>Retry the same release</button></p>}
-    {readError && <p role="alert" className="heartbeat__error"><CodedMessage text={readError} /></p>}
     {status && <p role="status">{status}</p>}
     <div className="heartbeat__actions"><button type="button" disabled={busy} onClick={() => { setError(null); void observe(); }}>Refresh heartbeats</button></div>
-    {schedules === null ? <p>{readError ? 'Refresh to try reading saved heartbeats again.' : 'Reading saved heartbeats…'}</p> : schedules.length === 0 ? <p>No heartbeats configured for this agent.</p> : schedules.map((s) => { const holdReason = activeHoldReason(s, history[s.schedule_id]?.occurrences); return <article key={s.schedule_id} className="heartbeat__schedule">
+    {schedules === null ? null : schedules.length === 0 ? <p>No heartbeats configured for this agent.</p> : schedules.map((s) => { const holdReason = activeHoldReason(s, history[s.schedule_id]?.occurrences); return <article key={s.schedule_id} className="heartbeat__schedule">
       <div className="heartbeat__heading"><StatusIndicator state={holdReason ? stateFor('holding') : s.enabled ? stateFor('healthy') : stateFor('unavailable')} showWord={false} /><strong>{!s.enabled ? (s.paused_by === 'pause_all' ? 'Paused by Pause all' : 'Paused') : 'Enabled'}</strong><span>{timingLabel(s)}</span></div>
       <p>{!s.enabled ? 'Saved due time' : 'Next due'}: {when(s.next_due_at)}</p>
       <p className="heartbeat__prompt">{s.prompt.blocks.map((b) => b.text ?? '').join('\n')}</p>

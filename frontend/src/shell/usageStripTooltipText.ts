@@ -14,12 +14,6 @@ function percentage(value: number | null | undefined): string | undefined {
   return `${Number((value * 100).toFixed(2)).toLocaleString()}%`;
 }
 
-function localTime(value: string | null | undefined): string | undefined {
-  if (!value) return undefined;
-  const date = new Date(value);
-  return Number.isNaN(date.valueOf()) ? value : date.toLocaleString();
-}
-
 export interface ContextStripTooltipOptions {
   readonly measurement?: ContextWindowMeasurement;
   readonly settings?: ContextCompactionSettings;
@@ -76,8 +70,6 @@ export function contextStripTooltipText(options: ContextStripTooltipOptions): st
 
   if (window && reserve && usable) {
     parts.push(`The context window used for this budget is ${window} tokens. The reserve is ${reserve} tokens: ${window} − ${reserve} = ${usable} usable tokens.`);
-  } else {
-    parts.push('The context window or reserve is unavailable, so the usable context limit cannot be fully explained.');
   }
 
   if (measurement) {
@@ -93,16 +85,9 @@ export function contextStripTooltipText(options: ContextStripTooltipOptions): st
     parts.push('The input count is what the host measured for the latest completed provider request. It can include the system prompt, tool definitions, and conversation so far; the host receives one combined count and cannot split those parts out.');
   }
 
-  if (options.stale) {
-    const time = localTime(options.asOf);
-    parts.push(`This is the last good reading${time ? ` from ${time}` : ''}; the latest usage refresh failed, so newer activity may be missing.`);
-  }
-  if (options.pending) parts.push('A newer request is still running, so this reading may change when that request finishes.');
-
+  // A failed refresh or a running request leaves the last reading shown; neither is narrated here.
   if (settingsAvailable && settings) {
     parts.push(`With the current settings, Gormlin recommends compaction at or above ${percentage(settings.warn_at)} of usable context. Automatic summarizing starts only after usage goes above ${percentage(settings.hard_at)} of usable context.`);
-  } else {
-    parts.push('The configured warning and automatic-summarizing thresholds are unavailable because the current settings could not be read.');
   }
   return parts.join(' ');
 }
@@ -142,9 +127,9 @@ export function todayStripTooltipText(options: TodayStripTooltipOptions): string
   const outputMissing = options.outputMissingAttempts ?? 0;
   const parts = [
     `Today follows this Gormlin host's local calendar day. These totals cover all conversations and provider accounts on this host, not only the selected chat.`,
-    input ? `Input: ${input} reported${inputMissing > 0 ? ` (partial; ${inputMissing} requests had no input count)` : ''}.` : `Input total unavailable${inputMissing > 0 ? `; ${inputMissing} requests had no input count` : ''}.`,
-    output ? `Output: ${output} reported${outputMissing > 0 ? ` (partial; ${outputMissing} requests had no output count)` : ''}.` : `Output total unavailable${outputMissing > 0 ? `; ${outputMissing} requests had no output count` : ''}.`,
-  ];
+    input ? `Input: ${input}${inputMissing > 0 ? ` (at least; ${inputMissing} requests had no input count)` : ''}.` : '',
+    output ? `Output: ${output}${outputMissing > 0 ? ` (at least; ${outputMissing} requests had no output count)` : ''}.` : '',
+  ].filter(Boolean);
 
   const priced = options.pricedAttempts ?? 0;
   const unpriced = options.unpricedAttempts ?? 0;
@@ -161,21 +146,14 @@ export function todayStripTooltipText(options: TodayStripTooltipOptions): string
     parts.push(`Spend: subscription. ${detail ? `${detail[0].toUpperCase()}${detail.slice(1)}.` : 'Today’s usage was on subscription lanes.'} A subscription is paid by its plan, not per request.${noApi ? ` ${noApi}` : ''}`);
   } else if (face === '$0.00') {
     parts.push(`Spend: $0.00. No metered request ran today.${noApi ? ` ${noApi}` : ''}`);
-  } else {
-    parts.push(`Spend: ${face || 'unavailable'}${detail ? ` (${detail})` : ''}.`);
-  }
-
-  if (options.stale) {
-    const time = localTime(options.asOf);
-    parts.push(`These are the last good totals${time ? ` from ${time}` : ''}; the latest refresh failed, so newer activity may be missing.`);
+  } else if (face) {
+    parts.push(`Spend: ${face}${detail ? ` (${detail})` : ''}.`);
   }
   return parts.join(' ');
 }
 
 export function laneStripTooltipText(lane?: string, account?: string, billingLane?: string): string {
-  if (!lane || !account || !billingLane) {
-    return 'The payer details for this chat are unavailable because the current account and billing lane could not both be confirmed.';
-  }
+  if (!lane || !account || !billingLane) return lane ? `${lane} is the configured payer lane for this chat.` : '';
   return `${lane} is the configured payer lane for this chat, using the ${billingLane} billing lane on the ${account} account. This describes the selected setup; it does not confirm what has been billed.`;
 }
 

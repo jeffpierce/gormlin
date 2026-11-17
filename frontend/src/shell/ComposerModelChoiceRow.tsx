@@ -21,7 +21,7 @@ export function ComposerModelChoiceRow({ option, selected, duplicateDisplayLabel
   const model = !option.routeModel?.pool_id;
   // A row states what is known: a model with no published release date says nothing about it.
   const chronology = model && released ? `Released · ${released.slice(0, 10)}` : '';
-  const caption = [facts, chronology, option.routeModel?.explicit_unverified ? 'Unverified model ID' : '',
+  const caption = [facts, chronology,
     // Only the unusual mode is named. "Ordinary" is the host's word for every other row and tells the operator nothing.
     option.mode === 'native_agent' ? 'Native agent' : '',
     option.modelId && model ? imageInputLabel[imageInputSupport(option.capabilities)] : '',

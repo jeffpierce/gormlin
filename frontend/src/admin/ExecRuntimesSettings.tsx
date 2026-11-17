@@ -57,13 +57,13 @@ export function ExecRuntimesSettings({ client }: { readonly client: HostClient }
     try {
       const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { exec_runtimes: overrides } });
       if (receipt.outcome !== 'applied') {
-        setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`);
+        setError((receipt.message || receipt.outcome));
         return;
       }
       const observed = await client.readConfig();
       setConfig(observed);
       setDrafts(draftsFrom(observed));
-      setStatus(`Saved and read back configuration revision ${observed.revision}.`);
+      setStatus('Saved.');
     } catch (cause) {
       setError(adminErrorText(cause, 'Runtime overrides could not be saved and read back.'));
     } finally { setBusy(false); }
@@ -84,9 +84,9 @@ export function ExecRuntimesSettings({ client }: { readonly client: HostClient }
           <input id={`exec-runtime-${id}`} value={drafts[id] ?? ''} onChange={(event) => setDrafts({ ...drafts, [id]: event.target.value })} disabled={busy} placeholder="Host discovery" />
         </label>
         <dl><dt>Saved desired value</dt><dd><code>{config?.exec_runtimes[id] || 'Host discovery'}</code></dd>
-          <dt>Observed state</dt><dd>{observed?.state ?? 'Observation unavailable'}</dd>
-          <dt>Observed executable</dt><dd><code>{observed?.executable || 'No executable path observed'}</code></dd>
-          <dt>Discovery source</dt><dd>{observed?.source ?? 'Source unavailable'}</dd>
+          {observed?.state && <><dt>State</dt><dd>{observed.state}</dd></>}
+          {observed?.executable && <><dt>Executable</dt><dd><code>{observed.executable}</code></dd></>}
+          {observed?.source && <><dt>Found by</dt><dd>{observed.source}</dd></>}
           {observed?.cause && <><dt>Unresolved cause</dt><dd className="adminRuntime__cause">{observed.cause}</dd></>}
         </dl>
       </fieldset>;
@@ -95,7 +95,6 @@ export function ExecRuntimesSettings({ client }: { readonly client: HostClient }
       <button type="button" onClick={() => void readback(true)} disabled={busy}>{busy ? 'Working…' : 'Refresh runtime state'}</button>
       <button type="button" onClick={() => void save()} disabled={busy || runtimeIds(config).length === 0}>Save runtime settings</button>
     </div>
-    {config?.exec_runtime_state && <p className="adminRuntime__help">Observed at {config.exec_runtime_state.observed_at} · configuration revision {config.exec_runtime_state.config_revision}</p>}
     {error && <p role="alert" className="adminRuntime__cause"><CodedMessage text={error} /></p>}
     {status && <p role="status" className="adminRuntime__status">{status}</p>}
   </div>;

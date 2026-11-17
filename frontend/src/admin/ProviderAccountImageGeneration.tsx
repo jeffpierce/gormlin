@@ -22,7 +22,7 @@ export function ProviderAccountImageGeneration({ client, accountId, accountLabel
     try {
       const receipt = await client.applyConfig({ command_id: crypto.randomUUID(), expected_revision: revision,
         patch: { account_image_generation: { account_id: accountId, image_generation: next } } });
-      if (receipt.outcome !== 'applied') { setMessage(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
+      if (receipt.outcome !== 'applied') { setMessage((receipt.message || receipt.outcome)); return; }
       const saved = next ? 'Image generation on for new messages.' : 'Image generation off.';
       setMessage(await onSaved() ? saved : `${saved} The account list could not refresh yet.`);
     } catch (error) { setMessage(adminErrorText(error, 'The image generation choice could not be saved.')); }

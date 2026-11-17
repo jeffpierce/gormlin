@@ -37,7 +37,7 @@ export function SecurityPanel({ client, config, reload }: Props) {
     setBusy(true); setStatus(null);
     try {
       const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { security: draft } });
-      if (receipt.outcome !== 'applied') { setStatus(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
+      if (receipt.outcome !== 'applied') { setStatus((receipt.message || receipt.outcome)); return; }
       // The draft is now what is saved, so the reload replaces it with the host's readback.
       base.current = JSON.stringify(draft);
       setStatus(receipt.resulting_revision === null ? receipt.message : `Security settings applied as revision ${receipt.resulting_revision} (command ${receipt.command_id}).`); await reload();

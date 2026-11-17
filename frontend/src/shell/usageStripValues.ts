@@ -14,10 +14,9 @@ export function todayCounts(reply: UsageSummaryView | null): { readonly input?: 
   return { input: counters.input_tokens ?? 0, output: counters.output_tokens ?? 0 };
 }
 
-/** The word the Today block shows before any totals exist. */
-export function todayFallback(ready: boolean, reply: UsageSummaryView | null, error: string | null | undefined): string | undefined {
-  if (reply) return undefined;
-  return !ready ? 'not ready' : error ? 'unavailable' : 'reading';
+/** Before any totals exist the Today block is not drawn, so there is no fallback word. */
+export function todayFallback(_ready: boolean, _reply: UsageSummaryView | null, _error: string | null | undefined): string | undefined {
+  return undefined;
 }
 
 /** A readable amount: cents from $0.01 up, two significant figures below ("$0.0021"). */
@@ -41,7 +40,8 @@ function laneClassesUsed(reply: UsageSummaryView, topology: ProviderTopologyObse
  * subscription-only usage is "subscription"; "unpriced" only when a metered request really has no price. */
 export function todayCost(ready: boolean, reply: UsageSummaryView | null, error: string | null | undefined,
   topology: ProviderTopologyObservation | undefined): string {
-  if (!reply) return !ready ? 'not ready; the host is not connected yet' : error ? `unavailable; ${error}` : 'reading; today’s usage is still being read';
+  // Before the first reply there is no spend to show: no words (the strip leaves the Today block out).
+  if (!reply) return '';
   const valuation = reply.window_valuation;
   const metered = valuation?.estimated_api_cost;
   const equivalent = valuation?.api_equivalent;

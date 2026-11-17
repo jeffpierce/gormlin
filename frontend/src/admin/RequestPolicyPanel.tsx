@@ -183,7 +183,7 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
     setBusy(true); setError(null);
     try {
       const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { request_limit: { policy_id: draft.policyId, scope: rule?.scope ?? binding.scope, enabled: draft.enabled, request_limit: limit, window_start: start, window_end: end, ...periodField(draft.period) } } });
-      if (receipt.outcome !== 'applied') { setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); setStatus('Your draft is still here.'); return; }
+      if (receipt.outcome !== 'applied') { setError((receipt.message || receipt.outcome)); setStatus('Your draft is still here.'); return; }
       const consumerMessage = receipt.consumer_errors.length > 0 ? receipt.consumer_errors.join('; ') : '';
       await loadConfig(false);
       setStatus('Saved.');

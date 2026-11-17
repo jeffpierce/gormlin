@@ -23,7 +23,7 @@ export function ProviderAccountShortname({ client, accountId, accountLabel, valu
       const receipt = await client.applyConfig({ command_id: crypto.randomUUID(), expected_revision: revision,
         patch: { account_shortname: { account_id: accountId, shortname: draft } } });
       if (receipt.outcome !== 'applied') {
-        setMessage(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return;
+        setMessage((receipt.message || receipt.outcome)); return;
       }
       setEditing(false);
       setMessage(await onSaved() ? 'Shortname saved.' : 'Shortname saved; account list could not refresh yet.');

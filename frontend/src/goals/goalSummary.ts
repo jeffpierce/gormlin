@@ -15,12 +15,17 @@ export function currentStep(goal: GoalView): GoalStep | undefined {
   return steps.find((step) => step.status === 'in_progress') ?? steps.find((step) => step.status === 'pending');
 }
 
-/** The goal's state in the operator's words; blocked carries its reason. */
+/** The goal's state in one word, as the operator says it. */
+export function goalStateWord(goal: GoalView): string {
+  return goal.state === 'budget_exhausted' ? 'out of budget' : goal.state;
+}
+
+/** The goal's state in the operator's words; blocked carries its cause sentence (the blocker's kind is a host code). */
 export function goalStateText(goal: GoalView): string {
   switch (goal.state) {
     case 'active': return 'active';
     case 'paused': return 'paused';
-    case 'blocked': return goal.blocker ? `blocked: ${goal.blocker.kind}${goal.blocker.cause ? ` (${goal.blocker.cause})` : ''}` : 'blocked';
+    case 'blocked': return goal.blocker?.cause ? `blocked: ${goal.blocker.cause}` : 'blocked';
     case 'budget_exhausted': return 'out of budget';
     case 'completed': return 'completed';
     case 'stopped': return 'stopped';

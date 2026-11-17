@@ -25,7 +25,7 @@ export function WebSearchKeyCard({ client }: { readonly client: HostClient }) {
     setBusy(true); setError(null); setStatus(null);
     try {
       const receipt = await client.applyConfig({ expected_revision: revision, patch: { general: { web_search_brave_key: value } } });
-      if (receipt.outcome !== 'applied') { setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
+      if (receipt.outcome !== 'applied') { setError((receipt.message || receipt.outcome)); return; }
       setKey(''); await read(); setStatus(done);
     } catch (cause) { setError(adminErrorText(cause, 'The web search key could not be saved.')); }
     finally { setBusy(false); }

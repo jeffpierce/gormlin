@@ -24,8 +24,7 @@ export function GoalPanel({ active, onOpenRun }: { readonly active: ActiveGoal; 
     </button>
     {open && <div className="goalPanel__body" role="region" aria-label="Goal details" tabIndex={0}>
       {now && goal.state === 'active' ? <p className="goalPanel__now">Now: {now.text}</p> : null}
-      {goal.blocker ? <p className="goalPanel__cause">{goal.blocker.kind}: {goal.blocker.cause}</p> : null}
-      {steps.length > 0 ? <GoalSteps steps={steps} label="Goal steps" /> : <p className="goalPanel__empty">This goal has no steps.</p>}
+      {steps.length > 0 ? <GoalSteps steps={steps} label="Goal steps" /> : null}
       <GoalRuns runs={goal.runs ?? []} runsMore={goal.runs_more === true} onOpenRun={onOpenRun} />
       {active.error ? <p className="planCard__error" role="alert"><CodedMessage text={active.error} /></p> : null}
       <div className="goalPanel__actions">

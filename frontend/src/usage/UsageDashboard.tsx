@@ -96,8 +96,7 @@ export function UsageDashboard({ reply, selectedDateLabel, billingReportClient }
       <article className="usageDashboard__card usageDashboard__card--cost"><h3>Cost {selectedDateLabel.toLowerCase()}</h3><strong className={costText.length > 16 ? 'usageDashboard__costStatus' : undefined} aria-label={`Estimated API cost ${costText}${ollamaSpend ? `; ${OLLAMA_RATE_PROVENANCE}` : ''}`}>{costText}</strong><span>Estimate, not a provider charge.</span>{ollamaSpend && <span>{OLLAMA_RATE_PROVENANCE}</span>}</article>
       <article className="usageDashboard__card"><h3>Active sessions</h3><strong aria-label={`Active sessions: ${numberText(reply.live.active_sessions)}`}>{compactText(reply.live.active_sessions)}</strong></article>
     </div>
-    {contextMeasured ? <p className="usageDashboard__explanation">{contextText}</p>
-      : <details className="usageDashboard__explanation"><summary>Context size is not known yet. Why?</summary><p>{contextText}</p></details>}
+    {contextMeasured ? <p className="usageDashboard__explanation">{contextText}</p> : null}
     <UsageLanes lanes={reply.lanes} totalTokens={totals.counters.total_tokens} cost={cost} details={(group) => group.buckets.map((bucket, i) => <BucketDetails key={i} bucket={bucket} />)} />
     <AccountAllowances accounts={reply.allowances} />
     <UsageTable kind="provider" groups={reply.providers} cost={cost} planCredits={reply.plan_credits} planCreditReason={reply.plan_credit_reason} />
@@ -109,7 +108,6 @@ export function UsageDashboard({ reply, selectedDateLabel, billingReportClient }
     <details className="usageDashboard__scope"><summary>Observation and accounting details</summary><div><span>{selectedDateLabel}</span><span>Resolved {reply.calendar_date || 'explicit UTC range'} · {reply.calendar_timezone || 'UTC'}</span><span>Host timezone {text(reply.timezone)}</span><span>As of {dateText(reply.as_of)}</span><span>Projection revision {reply.revision}</span><details><summary>Exact UTC bounds</summary><code>{utcText(reply.window_start)} → {utcText(reply.window_end)}</code></details></div><CounterList totals={totals} /><p>{totalsLabel(totals)} · {numberText(reply.live.active_operations)} active operations on this host</p><p className="usageDashboard__explanation">{tokenCoverageText(totals)} Cache tokens are included in input, and reasoning tokens in output, so neither is added twice.</p><GroupEvidence label="Providers" groups={reply.providers} /><GroupEvidence label="Agents" groups={reply.agents} /><GroupEvidence label="Sessions" groups={reply.sessions} /><BillingEvidence billing={reply.billing} client={billingReportClient} /></details>
     <details className="usageDashboard__section"><summary>Selected binding</summary><dl className="usageDashboard__where"><div><dt>Configured lane</dt><dd>{text(liveMetadata?.billing_lane_id)} · intended {text(liveMetadata?.intended_class)}</dd></div><div><dt>Observed billing</dt><dd>unavailable unless the host supplies billing evidence</dd></div><div><dt>Selected binding</dt><dd>{reply.live.selected_binding ? <code>{reply.live.selected_binding.model_binding_id}</code> : 'none'}</dd></div></dl></details>
     <details className="usageDashboard__evidence"><summary>Evidence and attempts</summary><Attempts attempts={reply.attempts} /></details>
-    {reply.next_cursor !== '' ? <p className="usageDashboard__muted">More evidence is available on the next page.</p> : null}
   </div>;
 }
 

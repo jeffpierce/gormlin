@@ -40,7 +40,7 @@ export function ProviderAccountPlanCredit({ client, account, revision, onSaved }
       const receipt = await client.applyConfig({ command_id: crypto.randomUUID(), expected_revision: revision,
         patch: { account_plan_credit: { account_id: account.account_id, plan, ...(plan ? (day === undefined ? {} : { billing_day: day }) : {}),
           ...(plan === 'custom' ? { custom_amount: customAmount } : {}) } } });
-      if (receipt.outcome !== 'applied') { setMessage(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
+      if (receipt.outcome !== 'applied') { setMessage((receipt.message || receipt.outcome)); return; }
       await onSaved();
       setMessage(plan === '' ? 'Plan credit setting removed.' : 'Plan credit setting saved.');
     } catch (error) { setMessage(adminErrorText(error, 'Plan credit setting could not be saved.')); }

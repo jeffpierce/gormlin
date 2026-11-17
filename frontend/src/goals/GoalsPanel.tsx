@@ -1,4 +1,5 @@
 import { CodedMessage } from '../shell/CodedMessage';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { subscribePushedRead } from '../bridge/stateTopic';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -26,8 +27,6 @@ function goalBelongsToConversation(goal: GoalView, conversationID: string): bool
 export function GoalsPanel({ client, coordinate, enabled }: Props) {
   const [open, setOpen] = useState(false);
   const [goals, setGoals] = useState<readonly GoalView[]>([]);
-  const [loadedScopeKey, setLoadedScopeKey] = useState('');
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [view, setView] = useState<PanelView>({ kind: 'list' });
@@ -35,27 +34,24 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
   const panel = useRef<HTMLDivElement>(null);
   // The panel can be dragged by its header, moved with arrow keys, or sent to the other side; its place is remembered.
   const movable = useMovablePanel(panel, 'gormlin.goals.panel.position', open);
-  const openRef = useRef(open);
   const currentScope = useRef({ key: '', epoch: 0 });
   const requestsInFlight = useRef(new Set<string>());
+  const readFailed = useRef(false);
   const scope: Scope | null = coordinate ? {
     conversation_id: coordinate.conversation_id,
     standing_agent_id: coordinate.standing_agent_id,
   } : null;
   const scopeKey = scope ? `${scope.conversation_id}\u0000${scope.standing_agent_id}` : '';
   if (currentScope.current.key !== scopeKey) currentScope.current = { key: scopeKey, epoch: currentScope.current.epoch + 1 };
-  openRef.current = open;
   const visibleGoals = goals.filter((goal) => goalBelongsToConversation(goal, scope?.conversation_id ?? ''));
 
   const refresh = async (key: string, target: Scope, quiet = false) => {
     const epoch = currentScope.current.epoch;
     if (requestsInFlight.current.has(key)) return;
     requestsInFlight.current.add(key);
-    if (!quiet) { setLoading(true); setError(''); }
     try {
       const result = await client.readGoals(target, { allPages: !quiet });
       if (currentScope.current.key === key && currentScope.current.epoch === epoch) {
-        setLoadedScopeKey(key);
         setGoals((previous) => {
           if (!quiet) return result.goals;
           const updates = new Map(result.goals.map((goal) => [goal.goal_id, goal]));
@@ -65,12 +61,15 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
         });
       }
     } catch (reason) {
-      // A failed quiet (background) poll keeps the last observed goals; the bridge already logged the cause.
-      if (!quiet && currentScope.current.key === key && currentScope.current.epoch === epoch && openRef.current) setError(reason instanceof Error ? reason.message : 'Goals could not be loaded.');
+      // A failed read keeps the last goals on screen and is reported once per failure run; the next push reads again.
+      if (!readFailed.current) reportActiveUIEvent({ level: 'warn', event: 'goals.read.failed', surface: 'board',
+        cause: reason instanceof Error ? reason.message : String(reason), fields: { effect: 'last goals kept', recovery: 'next jobs or global_work push' } });
+      readFailed.current = true;
+      return;
     } finally {
       requestsInFlight.current.delete(key);
-      if (currentScope.current.key === key && currentScope.current.epoch === epoch) setLoading(false);
     }
+    readFailed.current = false;
   };
 
   useEffect(() => {
@@ -78,7 +77,6 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
     setError('');
     setSaving(false);
     setView({ kind: 'list' });
-    setLoading(false);
   }, [scopeKey]);
 
   // The trigger's count is read whenever the Board shows and the host is ready, open or not; opening reads every page again.
@@ -121,7 +119,7 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
       setView({ kind: 'list' });
       await refresh(key, targetScope);
       if (receipt.follow_up_failure && currentScope.current.key === key && currentScope.current.epoch === epoch) {
-        setError(`Goal change saved; follow-up failed (${receipt.follow_up_failure.code}): ${receipt.follow_up_failure.cause}`);
+        setError(`Goal change saved; follow-up failed: ${receipt.follow_up_failure.cause}`);
       }
     } catch (reason) {
       if (currentScope.current.key === key && currentScope.current.epoch === epoch) setError(reason instanceof Error ? reason.message : 'The goal change could not be saved.');
@@ -176,11 +174,10 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
           : view.kind !== 'list' ? <GoalsEditor mode={view.kind} goal={view.kind === 'edit' ? view.goal : view.prefill ?? null} busy={saving} error={error}
           onSave={save} onCancel={() => { setView({ kind: 'list' }); setError(''); }} />
           : <>
-            <div className="goals__toolbar"><span>{loading ? 'Refreshing saved goals…' : error && loadedScopeKey !== scopeKey ? 'Saved goal count unavailable' : `${visibleGoals.length} saved ${visibleGoals.length === 1 ? 'goal' : 'goals'}`}</span>
+            <div className="goals__toolbar"><span>{visibleGoals.length > 0 ? `${visibleGoals.length} saved ${visibleGoals.length === 1 ? 'goal' : 'goals'}` : null}</span>
               <button className="goals__button goals__button--primary" type="button" onClick={() => { setError(''); setView({ kind: 'create' }); }}>New goal</button>
             </div>
             {error && <p className="goals__error" role="alert"><CodedMessage text={error} /></p>}
-            {!loading && !error && visibleGoals.length === 0 && <p>No goals are saved for this conversation.</p>}
             {visibleGoals.map((goal) => <GoalCard key={goal.goal_id} goal={goal} busy={saving}
               onEdit={(selected) => { setError(''); setView({ kind: 'edit', goal: selected }); }}
               onReopen={(selected) => { setError(''); setView({ kind: 'create', prefill: selected }); }}

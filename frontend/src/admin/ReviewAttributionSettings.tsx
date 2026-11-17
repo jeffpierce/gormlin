@@ -35,7 +35,7 @@ export function ReviewAttributionSettings({ client }: { readonly client: HostCli
     try {
       const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { review_co_author_lines: lines } });
       if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) {
-        setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`);
+        setError((receipt.message || receipt.outcome));
         return;
       }
       const revision = receipt.resulting_revision;

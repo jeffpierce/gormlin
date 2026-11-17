@@ -102,11 +102,9 @@ export function DiscordAdminPanel({ client }: { readonly client: HostClient }) {
     <div className="adminRuntime__cardHeader"><h2 id="discord-admin-heading">Discord operator DM</h2>
       <button type="button" onClick={() => void refresh()} disabled={busy}>Refresh</button></div>
     {error && <p role="alert" className="adminRuntime__notice"><CodedMessage text={error} /></p>}
-    {!settings && !error && <p role="status" className="adminRuntime__notice">Reading Discord integration state…</p>}
     {settings && <>
       <dl><dt>Connection</dt><dd>{CONNECTION_WORDS[settings.connection_state] ?? settings.connection_state}</dd><dt>Bot token saved</dt><dd>{settings.configured ? 'Yes' : 'No'}</dd>
-        <dt>Bot user ID</dt><dd>{settings.bot_id || 'Not reported yet'}</dd>
-        <dt>Last connection report</dt><dd>{observedSessionText(settings.observed_at)}</dd></dl>
+        {settings.bot_id ? <><dt>Bot user ID</dt><dd>{settings.bot_id}</dd></> : null}</dl>
       {settings.cause && <p className="adminRuntime__notice">{settings.cause}</p>}
       <form onSubmit={(event) => void apply(event)}>
         <label className="adminRuntime__field">Bound Discord user ID
@@ -126,7 +124,6 @@ export function DiscordAdminPanel({ client }: { readonly client: HostClient }) {
         <button type="button" onClick={() => void refreshHistory()} disabled={historyBusy}>{historyBusy ? 'Refreshing…' : 'Refresh history'}</button></div>
       <p className="adminRuntime__help" title="Each delivery keeps the bot, user and direct message it was addressed to. Send again creates a new delivery to the destination saved now; it never edits the old one. An interrupted delivery may already have arrived in Discord.">Send again queues a new copy. Any earlier copy or partial delivery may still be in Discord.</p>
       {historyError && <p role="alert" className="adminRuntime__notice"><CodedMessage text={historyError} /></p>}
-      {!history && !historyError && <p role="status" className="adminRuntime__notice">Reading delivery history…</p>}
       {history && history.items.length === 0 && <p className="adminRuntime__help">No Discord deliveries yet.</p>}
       {history && history.items.length > 0 && <ul className="adminRuntime__list">{history.items.map(({ delivery, attempts }) => {
         const files = delivery.chunks.flatMap((chunk) => chunk.attachments ?? []);

@@ -66,7 +66,7 @@ export function TimePolicyPanel({ client, config, target, rules, reload, onError
     setBusy(true); onError(null);
     try {
       const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { time_limit: { policy_id: draft.policyId, scope: selectedRule?.scope ?? target.scope, enabled: draft.enabled, limit_milliseconds: limit, window_start: start, window_end: end, ...periodField(draft.period) } } });
-      if (receipt.outcome !== 'applied') { onError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); onStatus('Your draft is still here.'); return; }
+      if (receipt.outcome !== 'applied') { onError((receipt.message || receipt.outcome)); onStatus('Your draft is still here.'); return; }
       const consumerMessage = receipt.consumer_errors.join('; ');
       await reload(); setSelected(draft.policyId); onStatus('Saved.');
       if (consumerMessage) onError(`Saved setting is authoritative, but a consumer reported: ${consumerMessage}`);

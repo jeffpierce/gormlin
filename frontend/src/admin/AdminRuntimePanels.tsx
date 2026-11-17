@@ -80,7 +80,7 @@ export function ToolsAdminPanel({ client, ready }: RuntimePanelProps) {
     setBusy(true); setStatus(null);
     try {
       const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { general: { editor_executable: executable, editor_arguments: argumentsText.split(/\r?\n/).filter((value) => value !== '') } } });
-      if (receipt.outcome !== 'applied') { setStatus(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
+      if (receipt.outcome !== 'applied') { setStatus((receipt.message || receipt.outcome)); return; }
       setStatus('Editor settings saved.'); announce('polite', 'Editor settings saved.'); await load();
     } catch (cause) { setStatus(adminErrorText(cause, 'Editor settings could not be saved.')); }
     finally { setBusy(false); }

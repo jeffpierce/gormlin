@@ -77,11 +77,11 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
   const unavailable = !state.attached || state.target_id === null || state.generation === null;
   const navigationBusy = busyActions.has('navigate') || busyActions.has('home') || busyActions.has('back') || busyActions.has('forward') || busyActions.has('reload') || busyActions.has('stop');
   const ownerBusy = (action: BrowserControlAction) => busyActions.has(action);
-  const requestNotice = state.navigation === null || state.navigation.outcome === 'issued' ? ''
-    : state.navigation.outcome === 'effect_interrupted'
-      ? `${state.navigation.action === 'stop' ? 'Stop' : 'Navigation'} effect was interrupted before its result was observed.`
-      : `${state.navigation.action === 'stop' ? 'Stop' : 'Navigation'} request rejected.`;
-  const statusText = (error === 'latch_persistence_failed' ? '' : error) || (answerSelected ? '' : state.error || requestNotice || (unavailable ? (state.reason ?? 'Browser host unavailable') : ''));
+  // A rejected navigation is the person's action not happening; an interrupted effect and a detached
+  // browser are the host's own state and are not drawn.
+  const requestNotice = state.navigation === null || state.navigation.outcome === 'issued' || state.navigation.outcome === 'effect_interrupted' ? ''
+    : `${state.navigation.action === 'stop' ? 'Stop' : 'Navigation'} request rejected.`;
+  const statusText = (error === 'latch_persistence_failed' ? '' : error) || (answerSelected ? '' : state.error || requestNotice);
   // Loading is announced, never laid out: a row that comes and goes with the page's loading state resizes the page each time.
   const loadingAnnouncement = !answerSelected && state.loading ? 'Loading…' : '';
   const ownerLabel = owner.state === 'human' ? 'Human controls input'
@@ -101,22 +101,9 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
   const progress = observedProgress !== null && observedProgress.target_id === state.target_id
     && observedProgress.generation === state.generation
     && observedProgress.operation_id === owner.owner?.operation_id ? observedProgress : null;
-  const ownerVisible = owner.state !== 'human' || !owner.auto_acquire || owner.effect_unobserved || owner.resumable || owner.previous_owner !== null || latchDurability !== 'saved';
-  const latchRecoveryNotice = latchDurability !== 'unknown' && owner.cause === 'latch_persistence_failed';
-  const inputStatus = inputOwnerStatus(owner.state);
-  const latchDurabilityText = latchRecoveryNotice
-    ? 'The Allow agent preference could not be saved. Automatic acquisition is off for new operations while Gormlin retries.'
-    : latchDurability === 'pending'
-      ? owner.auto_acquire
-        ? 'Saving the agent-access preference. New acquisitions are paused until the save succeeds.'
-        : `Saving the off preference. ${inputStatus} A restart before the save may restore the previous preference.`
-      : latchDurability === 'failed'
-        ? owner.auto_acquire
-          ? 'The agent-access preference could not be saved. New acquisitions remain paused while Gormlin retries.'
-          : `The off preference could not be saved. ${inputStatus} Gormlin will retry. A restart before saving may restore the previous preference.`
-        : latchDurability === 'unknown'
-          ? 'The saved agent-access preference has not been confirmed.'
-          : '';
+  // The banner is for who drives input and what the person can do about it; saving the Allow-agent
+  // preference and actions still settling are the host's bookkeeping and never open it.
+  const ownerVisible = owner.state !== 'human' || !owner.auto_acquire || owner.resumable || owner.previous_owner !== null;
   // Wire-driven, not gated to owner.state === 'human': a displaced operation can
   // stay resumable while a different acquisition currently owns input, and
   // "Watch it work" must co-present with "Take the wheel" in that case (both
@@ -171,12 +158,6 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
           {progress !== null && <span className="browser-surface__owner-progress">
             <span className="browser-surface__owner-progress-text">{sourceProgressText(progress)}</span>
           </span>}
-          {owner.effect_unobserved && <span className="browser-surface__owner-uncertain" role="status">Earlier browser actions may still finish.</span>}
-          {latchDurabilityText !== '' && <span
-            className={`browser-surface__owner-durability browser-surface__owner-durability--${latchDurability}`}
-            role={latchDurability === 'failed' || latchRecoveryNotice ? 'alert' : 'status'}
-            aria-live={latchDurability === 'failed' || latchRecoveryNotice ? 'assertive' : 'polite'}
-          >{latchDurabilityText}</span>}
         </span>
         <span className="browser-surface__owner-actions">
           {takeoverAvailable && <button type="button" className="browser-surface__owner-button browser-surface__owner-button--primary" disabled={ownerBusy('take_wheel')} onClick={() => invoke('take_wheel')}>Take the wheel</button>}

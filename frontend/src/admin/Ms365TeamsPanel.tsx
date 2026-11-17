@@ -38,7 +38,7 @@ export function Ms365TeamsPanel({ client }: { readonly client: HostClient }) {
     const view = await client.readConfig();
     const servers: MCPServerPatch[] = upsertTeamsServer(view.mcp_servers, server);
     const receipt = await client.applyConfig({ expected_revision: view.revision, patch: { mcp_servers: servers } });
-    if (receipt.outcome !== 'applied') throw new Error(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`);
+    if (receipt.outcome !== 'applied') throw new Error((receipt.message || receipt.outcome));
   };
   const state = status?.state ?? 'not_installed';
   const connected = Boolean(status?.installed) && state !== 'not_configured';

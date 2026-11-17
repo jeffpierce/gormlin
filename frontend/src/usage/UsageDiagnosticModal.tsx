@@ -110,7 +110,6 @@ export function UsageDiagnosticModal({ client, open, onClose, returnFocusRef, qu
   const shared = refreshAmbient !== undefined && ambientScope(pageQuery);
   const shown = shared ? ambientReply : reply;
   const busy = shared ? ambientLoading : loading;
-  const shownError = shared ? ambientError : error;
   const selectedLabel = pageQuery.calendar_date && pageQuery.calendar_date !== 'today' ? pageQuery.calendar_date : 'today';
   const nextPage = shown?.next_cursor === '' ? undefined : shown?.next_cursor;
   const loadNext = () => {
@@ -132,17 +131,16 @@ export function UsageDiagnosticModal({ client, open, onClose, returnFocusRef, qu
     if (shared) void refreshAmbient?.();
     else void load({ ...pageQuery, cursor: undefined, expected_revision: undefined });
   };
-  const scopeNotice = (!shared && queryStale) || (shared && ambientStale)
-    ? `This scope is stale; showing its last observed values from ${shown?.as_of ?? 'a time the host did not report'}.` : null;
+  // A failed re-read keeps the last values on screen with no notice; only a scope the person chose that
+  // could not be read at all says so.
+  const scopeError = !shared && reply === null ? error : null;
   const comparisonAccounts = accountOptions(ambientReply, shown);
   return <Modal open={open} onClose={onClose} title="Token usage" returnFocusRef={returnFocusRef} initialFocusRef={refreshRef} className="usage-modal" data-density={density}
-    headerActions={<><span className="usageDiagnostic__updated">{shown ? `Updated ${new Date(shown.as_of).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : 'No observation yet'}</span>
-      <button ref={refreshRef} type="button" className="usageDiagnostic__button usageDiagnostic__refresh" aria-busy={busy} aria-disabled={busy || undefined} onClick={busy ? undefined : refresh}><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M13.65 2.35A8 8 0 1 0 15 8h-2a6 6 0 1 1-1.05-3.38L10 6h5V1l-1.35 1.35z" /></svg>{busy ? 'Refreshing…' : 'Refresh'}</button></>}>
+    headerActions={<><button ref={refreshRef} type="button" className="usageDiagnostic__button usageDiagnostic__refresh" aria-busy={busy} aria-disabled={busy || undefined} onClick={busy ? undefined : refresh}><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M13.65 2.35A8 8 0 1 0 15 8h-2a6 6 0 1 1-1.05-3.38L10 6h5V1l-1.35 1.35z" /></svg>{busy ? 'Refreshing…' : 'Refresh'}</button></>}>
     <div className="usageDiagnostic">
       <div className="usageDiagnostic__results">
-        {scopeNotice !== null ? <p className="usageDiagnostic__stale" role="status">{scopeNotice}</p> : null}
-        {shown === null && shownError === null ? <UsageLoading /> : null}
-        {shownError !== null ? <p className="usageDiagnostic__error" role="alert">Usage query failed: {shownError}</p> : null}
+        {shown === null && scopeError === null ? <UsageLoading /> : null}
+        {scopeError !== null ? <p className="usageDiagnostic__error" role="alert">Usage for this scope could not be read: {scopeError}</p> : null}
         <div aria-busy={busy}>
           {shown !== null && !shown.error ? <UsageDashboard reply={shown} selectedDateLabel={selectedLabel} billingReportClient={client} /> : null}
         </div>
@@ -153,7 +151,6 @@ export function UsageDiagnosticModal({ client, open, onClose, returnFocusRef, qu
       <details className="usageDiagnostic__query">
         <summary>Scope: {selectedLabel} | {pageQuery.calendar_timezone ?? 'local'}{pageQuery.filter.account_id ? ` | account ${pageQuery.filter.account_id}` : ' | all accounts'}</summary>
         <QueryControls query={pageQuery} reply={reply} ambientReply={ambientReply} onChange={onScopeChange} />
-        <p className="usageDiagnostic__notice">The composer shows Today in host local time. These controls change only the detail scope. Each evidence page refreshes totals; Refresh returns to the newest evidence.</p>
       </details>
       {shown !== null && !shown.error && nextPage !== undefined ? <button type="button" className="usageDiagnostic__button" onClick={busy ? undefined : loadNext} aria-disabled={busy || undefined}>Load next evidence page</button> : null}
     </div>

@@ -8,7 +8,6 @@
 .gormlinLiveCluster__chip--holding { background: var(--color-cluster-holding-background); color: var(--color-cluster-holding-text); font-weight: 700; }
 .gormlinLiveCluster__chip--failed { background: var(--color-cluster-failed-background); color: var(--color-cluster-failed-text); font-weight: 700; }
 .gormlinLiveCluster__chip--neutral { background: var(--color-shell-control); color: var(--color-neutral-text); }
-.gormlinLiveCluster__chip--unobserved { background: var(--color-shell-control); color: var(--color-neutral-text); font-weight: 700; }
 [data-shell-mode='compact'] .gormlinLiveCluster__word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 [data-shell-mode='compact'] .gormlinLiveCluster__chip { gap: 6px; padding-inline: 8px; }
 @media (forced-colors: active) {

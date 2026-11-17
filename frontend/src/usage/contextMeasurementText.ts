@@ -141,9 +141,7 @@ function windowOriginText(measurement: ContextWindowMeasurement): string {
 /** A quiet one-time notice next to the meter, keyed by its cause, or undefined. */
 export function contextWindowNotice(measurement: ContextWindowMeasurement): { readonly key: string; readonly text: string } | undefined {
   const model = measurement.model_id || 'This model';
-  if (measurement.window_source === 'planned_request') {
-    return { key: `planned:${measurement.window_tokens}:${measurement.window_evidence?.observation_reason ?? 'unconfirmed'}`, text: `${model}: ${plannedWindowText(measurement)}` };
-  }
+  // A planned request window is the host's own bookkeeping: no notice.
   if (measurement.window_source_reason === 'ollama_kv_cache_memory_cap' && measurement.window_tokens !== null &&
     measurement.window_model_limit_tokens !== undefined) {
     return { key: `ollama-kv-cache:${measurement.window_tokens}:${measurement.window_model_limit_tokens}`,
@@ -152,10 +150,6 @@ export function contextWindowNotice(measurement: ContextWindowMeasurement): { re
   if (measurement.window_source_reason === 'ollama_default_window' && measurement.window_tokens !== null) {
     return { key: `ollama-default-window:${measurement.window_tokens}`,
       text: `${model}: the last observed runner window was Ollama’s own default of ${measurement.window_tokens.toLocaleString()} tokens: Gormlin could not size its window safely. Set a Context window in Admin to choose one.` };
-  }
-  if (measurement.window_source_reason === 'ollama_kv_cache_cap_unreported' && measurement.window_tokens !== null) {
-    return { key: 'ollama-kv-cache-unreported',
-      text: `${model}: the last observed runner window was its trained ${measurement.window_tokens.toLocaleString()}-token context. Gormlin could not estimate the KV-cache memory cap because model facts were unavailable.` };
   }
   if (measurement.window_source === 'gormlin_default') {
     const reason = measurement.window_source_reason ?? 'model_input_limit_unavailable';

@@ -97,15 +97,14 @@ export function UsageValuationPanel({
   readonly hasMorePages: boolean;
 }): ReactElement {
   const windowHasOllamaSpend = hasOllamaEstimate(windowValuation);
-  const windowPanel = <section className="usageValuation" aria-label="Published price estimates for full selected window">
+  // With no estimate the panel is not drawn; why the host had none goes to its log, not here.
+  const windowPanel = !windowValuation ? null : <section className="usageValuation" aria-label="Published price estimates for full selected window">
     <h3>Published-price estimates for the full selected window</h3>
     <p title="These are estimates from published prices, not reported provider charges. They may omit account-specific discounts or regional pricing. Subscription API-equivalent values are shown separately from metered API cost.">Estimates from published prices, not provider charges.</p>
-    {!windowValuation
-      ? <p>{windowValuationReason ? `Unavailable: ${windowValuationReason}` : 'No full-window estimate was returned.'}</p>
-      : <>
+    {<>
         {windowValuation.estimated_api_cost && <p><strong>Estimated API cost:</strong> {windowAmountLabel(windowValuation.estimated_api_cost)}; {unpricedSummary(windowValuation.estimated_api_cost)}.{windowHasOllamaSpend ? ` ${OLLAMA_RATE_PROVENANCE}.` : ''}</p>}
         {windowValuation.api_equivalent && <p><strong>Subscription API-equivalent value:</strong> {windowAmountLabel(windowValuation.api_equivalent)}; {unpricedSummary(windowValuation.api_equivalent)}. This is not subscription spend.</p>}
-        {windowValuation.models.length === 0 ? <p>No eligible metered API or subscription attempts were observed in this window.</p> : <ul className="usageValuation__totals">{windowValuation.models.map((model) => <li key={`${model.vendor_id}:${model.account_id}:${model.route_instance_id}:${model.vendor_model_id}:${model.kind}:${model.service_tier}:${model.currency}`}>
+        {windowValuation.models.length === 0 ? null : <ul className="usageValuation__totals">{windowValuation.models.map((model) => <li key={`${model.vendor_id}:${model.account_id}:${model.route_instance_id}:${model.vendor_model_id}:${model.kind}:${model.service_tier}:${model.currency}`}>
           <strong>{model.kind === 'estimated_api_cost' ? 'Estimated API cost' : 'API-equivalent value'}</strong> · {model.model_display_name || model.vendor_model_id} ({model.vendor_id}, {model.service_tier || 'tier unavailable'})
           {': '}{windowAmountLabel(model)} · {unpricedSummary(model)} of {model.attempt_count}
           {model.vendor_id.toLowerCase() === 'ollama' && model.intended_class === 'local' ? ' · local inference' : ''}
@@ -113,15 +112,7 @@ export function UsageValuationPanel({
         </li>)}</ul>}
       </>}
   </section>;
-  if (!valuation) {
-    return (
-      <>{windowPanel}<section className="usageValuation" aria-label="Values for attempts shown on this page">
-        <h3>Values for attempts shown on this page</h3>
-        <p>{valuationReason ? `Unavailable: ${valuationReason}` : 'No valuation was returned for this page.'}</p>
-        {hasMorePages && <p>These rows are one page of usage evidence. Load the next evidence page to inspect its attempts.</p>}
-      </section></>
-    );
-  }
+  if (!valuation) return <>{windowPanel}</>;
 
   const { groups, unpriced } = pageGroups(valuation);
   const pageHasOllamaSpend = valuation.attempts.some((attempt) => attempt.estimate?.vendor_id.toLowerCase() === 'ollama'
@@ -130,13 +121,13 @@ export function UsageValuationPanel({
     <>{windowPanel}<section className="usageValuation" aria-label="Values for attempts shown on this page">
       <h3>Values for attempts shown on this page</h3>
       <p>
-        This panel values only the {shownAttemptCount} attempts shown here as of {new Date(valuation.observed_at).toLocaleString()}.
+        This panel values only the {shownAttemptCount} attempts shown here.
         {hasMorePages ? ' More attempts are available on the next evidence page.' : ''}
         {' '}It does not total the full selected account or date range.
       </p>
       {valuationReason && <p className="usageValuation__reason">Valuation note: {valuationReason}</p>}
       {groups.length === 0
-        ? <p>No complete amount with a known currency is available for these shown attempts.</p>
+        ? null
         : <ul className="usageValuation__totals">
           {groups.map((group) => (
             <li key={`${group.kind}:${group.currency}`}>
@@ -146,7 +137,7 @@ export function UsageValuationPanel({
           ))}
         </ul>}
       {pageHasOllamaSpend && <p>{OLLAMA_RATE_PROVENANCE}.</p>}
-      <p>{unpriced} shown attempt(s) have no complete amount and known currency; they are excluded from the values above.</p>
+      {unpriced > 0 && <p>{unpriced} shown attempt(s) have no price; they are excluded from the values above.</p>}
       <div className="usageValuation__attempts">
         {valuation.attempts.map((item) => {
           const estimate = item.estimate;

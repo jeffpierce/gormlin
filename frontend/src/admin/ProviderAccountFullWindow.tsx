@@ -21,7 +21,7 @@ export function ProviderAccountFullWindow({ client, accountId, accountLabel, val
     try {
       const receipt = await client.applyConfig({ command_id: crypto.randomUUID(), expected_revision: revision,
         patch: { account_full_input_window: { account_id: accountId, full_input_window: next } } });
-      if (receipt.outcome !== 'applied') { setMessage(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
+      if (receipt.outcome !== 'applied') { setMessage((receipt.message || receipt.outcome)); return; }
       const saved = next ? 'Full input window on.' : 'Compacting under the long-context price tier.';
       setMessage(await onSaved() ? saved : `${saved} The account list could not refresh yet.`);
     } catch (error) { setMessage(adminErrorText(error, 'The input window choice could not be saved.')); }

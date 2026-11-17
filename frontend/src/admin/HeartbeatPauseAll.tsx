@@ -15,7 +15,8 @@ export function HeartbeatPauseAll({ client, version, onChanged }: { readonly cli
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const read = useCallback(async () => {
-    try { const next = await client.heartbeatList(); if (live.current) setAll(next); } catch (cause) { if (live.current) setNote(`Schedule counts are unavailable: ${message(cause)}`); }
+    // A failed count read keeps the last counts; the heartbeat panel's own read logs the failure.
+    try { const next = await client.heartbeatList(); if (live.current) setAll(next); } catch { /* not drawn */ }
   }, [client]);
   useEffect(() => { void read(); }, [read, version]);
   const pausable = all?.filter((s) => s.enabled).length ?? 0;
@@ -29,7 +30,7 @@ export function HeartbeatPauseAll({ client, version, onChanged }: { readonly cli
     } catch (cause) { if (live.current) setNote(`${kind === 'pause' ? 'Pause all' : 'Resume all'} failed: ${message(cause)}`); }
     finally { if (live.current) setBusy(false); }
   };
-  const why = (n: number, none: string) => all === null ? 'Reading schedules…' : n === 0 ? none : undefined;
+  const why = (n: number, none: string) => all !== null && n === 0 ? none : undefined;
   return <div className="heartbeat__actions" aria-label="All schedules">
     <button type="button" disabled={busy || pausable === 0} title={why(pausable, 'No enabled schedules to pause.')} onClick={() => void run('pause')}>Pause all ({pausable})</button>
     <button type="button" disabled={busy || resumable === 0} title={why(resumable, 'No schedules were paused by Pause all.')} onClick={() => void run('resume')}>Resume all ({resumable})</button>

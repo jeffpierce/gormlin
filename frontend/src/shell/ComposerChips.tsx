@@ -33,15 +33,10 @@ function hasChipValue(label: string): boolean {
 /** Rows rendered per page of the picker; larger catalogs grow by this on Show more. */
 const MODEL_PAGE = 80;
 const effortLabel = (option: EffortChoice): string => option.label ?? effortLevelLabel(option.value);
-/** Short chip words for a saved model the current route listing does not confirm. */
+/** Short chip words for a saved model its provider no longer lists (a choice for the person).
+ * Whether the list has been read yet is the host's bookkeeping and has no words. */
 function inventoryMark(status: ComposerModelOption['inventoryStatus'] | 'unchecked'): string | undefined {
-  switch (status) {
-    case 'reading': return 'checking model list';
-    case 'absent': return 'not in current model list';
-    case 'unavailable': return 'model list unavailable';
-    case 'unchecked': return 'model list not read';
-    default: return undefined;
-  }
+  return status === 'absent' ? 'not in current model list' : undefined;
 }
 
 /** Read-only status chip (currently only the Model fallback when no bindings are published). */
@@ -52,7 +47,9 @@ export function ComposerChipView({
   showActivity = false,
 }: ComposerChip & { readonly name: string; readonly showActivity?: boolean }) {
   const hasValue = hasChipValue(label);
-  const displayLabel = hasValue ? label.trim() : 'unavailable';
+  // No value draws no chip.
+  if (!hasValue) return null;
+  const displayLabel = label.trim();
   const className = [
     'gormlinComposer__chip',
     `gormlinComposer__chip--${name.toLowerCase()}`,
@@ -140,7 +137,7 @@ export function BindingChipSelect({ bindings, options = [], selectedRouteModel, 
   const inventory = selectedRouteModel && !selectedRouteModel.explicit_unverified
     ? selectedOption?.unavailableReason?.startsWith('Model unavailable:') ? selectedOption.unavailableReason
       : inventoryMark(selectedOption?.inventoryStatus ?? (selectedOption ? undefined : loading ? 'reading' : 'unchecked')) : undefined;
-  const inventoryNote = inventory ? selectedOption?.modelNote ?? (loading ? 'Reading the selected route’s current models.' : 'The current route models have not been read yet.') : undefined;
+  const inventoryNote = inventory ? selectedOption?.modelNote ?? '' : undefined;
   const [open, setOpen] = useState(false);
   const [visibleCount, setVisibleCount] = useState(MODEL_PAGE);
   const [query, setQuery] = useState('');
@@ -200,7 +197,7 @@ export function BindingChipSelect({ bindings, options = [], selectedRouteModel, 
     }}>
       <span className="gormlinComposer__chipDot" aria-hidden="true" />
       <button ref={triggerRef} type="button" className="gormlinComposer__bindingChipSelect gormlin-focus-ring"
-        aria-label={`${selectedRouteModel ? 'Selected model for next message' : 'Message model'}: ${account ? `${account} · ` : ''}${modelLabel}${modelLabel !== model ? `, model ID ${model}` : ''}${selectedOption?.routeLabel ? `, route ${selectedOption.routeLabel}` : ''}${selectedRouteModel?.explicit_unverified ? ', unverified model ID' : ''}${inventory ? `, ${inventory}. ${inventoryNote}` : ''}`}
+        aria-label={`${selectedRouteModel ? 'Selected model for next message' : 'Message model'}: ${account ? `${account} · ` : ''}${modelLabel}${modelLabel !== model ? `, model ID ${model}` : ''}${selectedOption?.routeLabel ? `, route ${selectedOption.routeLabel}` : ''}${inventory ? `, ${inventory}. ${inventoryNote}` : ''}`}
         title={`${account ? `${account} · ` : ''}${modelLabel}${modelLabel !== model ? ` (${model})` : ''}${inventory ? `\n${inventory}: ${inventoryNote}` : ''}`}
         aria-expanded={open} disabled={disabled} onFocus={() => {
           if (restoringFocus.current) restoringFocus.current = false; else onFocus?.();
@@ -209,7 +206,7 @@ export function BindingChipSelect({ bindings, options = [], selectedRouteModel, 
           if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') { event.preventDefault(); begin('selected'); }
           else if (event.key === 'ArrowUp') { event.preventDefault(); begin('last'); }
         }}>
-        <span className="gormlinComposer__bindingChipText">{account && <><span className="gormlinComposer__modelPrefix">{account} ·&nbsp;</span><wbr /></>}<span className="gormlinComposer__modelChoiceName">{modelLabel}</span>{selectedRouteModel?.explicit_unverified ? ' · unverified' : ''}{inventory && <span className="gormlinComposer__inventoryMark" data-inventory-status={selectedOption?.inventoryStatus ?? 'unchecked'}> · {inventory}</span>}{preferredSelection && <small className="gormlinComposer__bindingChipContext">Preferred · {account} / {selectedOption?.routeLabel ?? selectedRouteModel?.route_instance_id} · {selectedRouteModel?.execution_mode}</small>}</span>
+        <span className="gormlinComposer__bindingChipText">{account && <><span className="gormlinComposer__modelPrefix">{account} ·&nbsp;</span><wbr /></>}<span className="gormlinComposer__modelChoiceName">{modelLabel}</span>{inventory && <span className="gormlinComposer__inventoryMark" data-inventory-status={selectedOption?.inventoryStatus ?? 'unchecked'}> · {inventory}</span>}{preferredSelection && <small className="gormlinComposer__bindingChipContext">Preferred{selectedOption?.routeLabel ? ` · ${selectedOption.routeLabel}` : ''}</small>}</span>
         <ChipChevron />
       </button>
       {open && <div className="gormlinComposer__modelMenu" style={menuAboveField(triggerRef.current)}>

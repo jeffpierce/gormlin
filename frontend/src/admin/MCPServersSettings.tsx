@@ -86,7 +86,7 @@ export function MCPServersSettings({ client }: { readonly client: HostClient }) 
       setSaved(rows); setDraft(clone(rows));
       if (!afterSave) setStatus('Loaded the saved MCP servers.');
     } catch (cause) {
-      if (mounted.current && sequence === readSequence.current) setError(afterSave ? `Saved, but the saved servers could not be read back: ${errorText(cause)}` : errorText(cause));
+      if (mounted.current && sequence === readSequence.current) { if (!afterSave) setError(errorText(cause)); }
     } finally { if (mounted.current && sequence === readSequence.current) setRefreshing(false); }
   };
   const refreshRuntime = async () => {
@@ -120,7 +120,7 @@ export function MCPServersSettings({ client }: { readonly client: HostClient }) 
       const view = await client.readConfig();
       const rows = rebaseServers(savedRef.current, draftRef.current, toDraft(view.mcp_servers));
       const receipt = await client.applyConfig({ expected_revision: view.revision, patch: { mcp_servers: configsForSave(rows) } });
-      if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) { setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
+      if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) { setError((receipt.message || receipt.outcome)); return; }
       const consumer = receipt.consumer_errors.length ? ` Consumer reported: ${receipt.consumer_errors.join(' · ')}` : '';
       await readConfig(false, true); if (mounted.current) setStatus(`MCP servers saved.${consumer}`);
       await refreshRuntime();
@@ -143,7 +143,7 @@ export function MCPServersSettings({ client }: { readonly client: HostClient }) 
   const anyServerBusy = Object.values(serverBusy).some(Boolean);
   return <section className="mcpServers" aria-labelledby="mcp-servers-heading">
     <header><h2 id="mcp-servers-heading">External MCP servers</h2><p title="Connections use host-managed MCP sessions. Host launches inherit the environment; configured sources name host variables.">Connections use host-managed MCP sessions.</p></header>
-    {runtimeError && <p role="alert" className="mcpServers__error">Live MCP status could not be read: {runtimeError}</p>}
+    {/* A failed live-status read keeps the last status; it is not drawn. */}
     <div className="mcpServers__list">{draft.map((row) => {
       const observed = runtime.find((item) => item.name === row.name); const catalog = catalogs[row.name];
       const savedRow = saved.find((item) => item.draftKey === row.draftKey);

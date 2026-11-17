@@ -62,7 +62,7 @@ export function MoneyPolicyPanel({ client, config, target, rules, reload, onErro
         policy_id: draft.policyId, scope: selectedRule?.scope ?? target.scope, enabled: draft.enabled,
         limit_amount: amount, currency, window_start: start, window_end: end, ...periodField(draft.period),
       } } });
-      if (receipt.outcome !== 'applied') { onError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); onStatus('Your draft is still here.'); return; }
+      if (receipt.outcome !== 'applied') { onError((receipt.message || receipt.outcome)); onStatus('Your draft is still here.'); return; }
       const consumerMessage = receipt.consumer_errors.join('; ');
       await reload(); setSelected(draft.policyId); onStatus('Saved.');
       if (consumerMessage) onError(`Saved setting is authoritative, but a consumer reported: ${consumerMessage}`);

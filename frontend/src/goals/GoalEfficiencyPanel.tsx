@@ -13,11 +13,10 @@ const refs = (value: string) => value.split(',').map((part) => part.trim()).filt
 const last = <T,>(items: readonly T[]): T | undefined => items[items.length - 1];
 function showMetric(title: string, metric: GoalEfficiencyAssessment['token']) {
   return <section className="goals__efficiency-metric" aria-label={`${title} comparison`}>
-    <h3>{title} · {metric.state}</h3>
-    {metric.baseline !== undefined && <p>Baseline: {metric.baseline ?? 'Not reported'}{metric.currency ? ` ${metric.currency}` : ''}</p>}
-    {metric.observed !== undefined && <p>Observed: {metric.observed ?? 'Not reported'}{metric.currency ? ` ${metric.currency}` : ''}</p>}
-    {metric.ratio !== undefined && <p>Observed / baseline: {metric.ratio ?? 'Not reported'}{metric.state === 'eligible' ? ' (exact ratio)' : ''}</p>}
-    <p>Coverage: {metric.coverage}{metric.reason ? ` · ${metric.reason}` : ''}</p>
+    <h3>{title}</h3>
+    {metric.baseline != null && <p>Baseline: {metric.baseline}{metric.currency ? ` ${metric.currency}` : ''}</p>}
+    {metric.observed != null && <p>Observed: {metric.observed}{metric.currency ? ` ${metric.currency}` : ''}</p>}
+    {metric.ratio != null && <p>Observed / baseline: {metric.ratio}</p>}
   </section>;
 }
 
@@ -191,7 +190,6 @@ export function GoalEfficiencyPanel({ client, goal, scope, onClose }: Props) {
 
   return <section className="goals__efficiency" aria-label="Goal efficiency comparison">
     <header><div><p className="goals__eyebrow">Goal comparison</p><h2>{goal.spec.objective}</h2></div><button ref={backButton} type="button" className="goals__button" onClick={onClose}>Back to goals</button></header>
-    <p>Efficiency metrics stay separate. A saved assessment can still be incomplete or unavailable; the UI does not combine them into a score.</p>
     {error && <p className="goals__error" role="alert"><CodedMessage text={error} /></p>}{notice && <p role="status">{notice}</p>}
     <fieldset disabled={busy || refreshing} className="goals__efficiency-form">
       <legend>Versioned comparison rules</legend>
@@ -222,7 +220,6 @@ export function GoalEfficiencyPanel({ client, goal, scope, onClose }: Props) {
     </fieldset>
     <fieldset disabled={busy || refreshing || !completed} className="goals__efficiency-form">
       <legend>Human acceptance</legend>
-      {completed ? <p>Completion receipt {completed.receipt_id} · goal revision {completed.revision}</p> : <p>No completed goal receipt is available to accept.</p>}
       <label>Acceptance scope key<input value={acceptScope} onChange={(event) => setAcceptScope(event.target.value)} /></label>
       <label>Acceptance complexity label<input value={acceptComplexity} onChange={(event) => setAcceptComplexity(event.target.value)} /></label>
       <label>Acceptance summary<textarea value={summary} onChange={(event) => setSummary(event.target.value)} /></label>
@@ -231,28 +228,21 @@ export function GoalEfficiencyPanel({ client, goal, scope, onClose }: Props) {
         <select value={supersedesAcceptanceID} onChange={(event) => setSupersedesAcceptanceID(event.target.value)}>
           <option value="">No linked prior acceptance</option>
           {priorAcceptances.filter((item) => item.action === 'accept' && item.goal_id !== goal.goal_id).map((item) =>
-            <option key={item.acceptance_id} value={item.acceptance_id}>{item.summary ?? item.acceptance_id} · {item.goal_id} · r{item.goal_revision}</option>)}
+            <option key={item.acceptance_id} value={item.acceptance_id}>{item.summary ?? new Date(item.created_at).toLocaleString()}</option>)}
         </select>
       </label>
-      {selectedPrior && <p>Accepting this completion will link and include the full prior workload: goal {selectedPrior.goal_id}, revision {selectedPrior.goal_revision}, spec {selectedPrior.spec_digest}, receipt {selectedPrior.completion_receipt_id ?? 'none'}.</p>}
+      {selectedPrior && <p>Accepting this completion will include the full prior work{selectedPrior.summary ? `: ${selectedPrior.summary}` : ''}.</p>}
       <button type="button" className="goals__button" disabled={!completed || !acceptScope.trim() || !acceptComplexity.trim() || !summary.trim() || !refs(acceptEvidence).length} onClick={accept}>Accept this completion</button>
     </fieldset>
     <fieldset disabled={busy || refreshing} className="goals__efficiency-form">
       <legend>Assess accepted completion</legend>
-      <label>Acceptance<select value={acceptanceID} onChange={(event) => setAcceptanceID(event.target.value)}><option value="">Choose an accepted completion</option>{acceptances.filter((item) => item.action === 'accept').map((item) => <option key={item.acceptance_id} value={item.acceptance_id}>{item.summary ?? item.acceptance_id} · r{item.goal_revision}</option>)}</select></label>
+      <label>Acceptance<select value={acceptanceID} onChange={(event) => setAcceptanceID(event.target.value)}><option value="">Choose an accepted completion</option>{acceptances.filter((item) => item.action === 'accept').map((item) => <option key={item.acceptance_id} value={item.acceptance_id}>{item.summary ?? new Date(item.created_at).toLocaleString()}</option>)}</select></label>
       <button type="button" className="goals__button" disabled={!acceptanceID || !rubricID} onClick={assess}>Append assessment</button>
     </fieldset>
     <h3>Assessment history</h3>
     {assessments.map((item) => <article key={item.assessment_id} className="goals__efficiency-result">
       <h4>{new Date(item.created_at).toLocaleString()} · {item.eligibility}</h4>
       <p>{item.eligibility_reason}</p>{showMetric('Tokens', item.token)}{showMetric('Money', item.money)}
-      <details><summary>Evidence provenance</summary><p>Spec SHA-256: {item.spec_digest}</p><p>Evidence fingerprint: {item.evidence_fingerprint}</p>
-        <p>Linked accepted completions:</p><ul>{item.linked_completions.map((linked) => <li key={`${linked.goal_id}:${linked.goal_revision}:${linked.completion_receipt_id}`}>
-          Goal {linked.goal_id} · revision {linked.goal_revision} · spec {linked.spec_digest} · receipt {linked.completion_receipt_id} · accounting snapshots {linked.accounting_snapshot_ids.join(', ') || 'Not reported'}
-        </li>)}</ul>
-        <p>Token accounting snapshots: {item.token.accounting_snapshot_ids.join(', ') || 'None'}</p>
-        <p>Money accounting snapshots: {item.money.accounting_snapshot_ids.join(', ') || 'None'}</p>
-      </details>
     </article>)}
     <h3>Rubric versions</h3>
     {rubrics.map((item) => <details key={`${item.rubric_id}:${item.version}`}>
@@ -265,10 +255,10 @@ export function GoalEfficiencyPanel({ client, goal, scope, onClose }: Props) {
     {acceptances.map((item) => {
       const inactive = acceptances.some((event) => event.related_acceptance_id === item.acceptance_id || event.supersedes_acceptance_id === item.acceptance_id);
       return <article key={item.acceptance_id}>
-        <p>{item.action} · {item.summary} · revision {item.goal_revision}{inactive ? ' · no longer current' : ''}</p>
-        <details><summary>Acceptance evidence</summary><p>Spec SHA-256: {item.spec_digest}</p><p>Completion receipt: {item.completion_receipt_id ?? 'Not applicable'}</p>
-          <p>Scope: {item.comparable_scope_key ?? 'Not applicable'} · complexity: {item.complexity_label ?? 'Not applicable'}</p>
-          <p>Evidence references: {item.evidence_refs.join(', ') || 'None'}</p><p>Operator: {item.actor} · {new Date(item.created_at).toLocaleString()}</p>
+        <p>{item.action} · {item.summary}{inactive ? ' · replaced' : ''}</p>
+        <details><summary>Acceptance details</summary>
+          {item.comparable_scope_key && <p>Scope: {item.comparable_scope_key}{item.complexity_label ? ` · complexity: ${item.complexity_label}` : ''}</p>}
+          {item.evidence_refs.length > 0 && <p>Evidence references: {item.evidence_refs.join(', ')}</p>}<p>{item.actor} · {new Date(item.created_at).toLocaleString()}</p>
         </details>
         {item.action === 'accept' && !inactive && <div className="goals__actions">
           <button type="button" className="goals__button" disabled={busy || refreshing} onClick={() => { setEventKind('rework'); setEventTarget(item); }}>Record later rework</button>

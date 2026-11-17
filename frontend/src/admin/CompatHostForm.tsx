@@ -21,7 +21,7 @@ export function CompatHostForm({ compat, onDone, embedded = false }: { readonly 
     {compat.presets === null && (compat.presetFailure
       ? <p className="providerAccounts__cause" role="alert"><StatusIndicator state={stateFor('failed')} />
         Host presets could not be read ({compat.presetFailure}). <button type="button" onClick={compat.retryPresets}>Try again</button></p>
-      : <p className="providerAccounts__meta" role="status"><StatusIndicator state={stateFor('loading')} />Reading host presets</p>)}
+      : null)}
     <div className="providerAccounts__fields">
       {!embedded && <div className="providerAccounts__field">
         <label htmlFor={`${id}-preset`}>Host</label>

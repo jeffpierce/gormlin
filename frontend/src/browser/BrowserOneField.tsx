@@ -1,8 +1,5 @@
 import type { ReactElement } from 'react';
 import type { BrowserHistoryStatus } from './browserClient';
-import { stateFor } from '../state-vocab';
-import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
-import { historyFailureText } from './browserHistoryState';
 
 export type BrowserIntent = 'page' | 'ask' | 'command';
 export type BrowserSuggestionGroup = 'ASK' | 'NAVIGATE' | 'SEARCH' | 'COMMAND';
@@ -76,9 +73,6 @@ function SuggestionIcon({ kind }: { readonly kind: BrowserSuggestionKind }): Rea
   if (kind === 'navigate') return <span className="browser-one-field__icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 8h9M8 4l4 4-4 4" /></svg></span>;
   return <span className="browser-one-field__icon browser-one-field__icon--unavailable" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 2 14 13H2L8 2ZM8 6v3M8 11v.4" /></svg></span>;
 }
-function HistoryWarningIcon(): ReactElement {
-  return <span className="browser-one-field__history-warning" aria-hidden="true"><svg viewBox="0 0 14 14"><path d="M7 2L13 12H1L7 2z" /><path d="M7 6v3M7 10.5v.5" /></svg></span>;
-}
 
 export function BrowserOneFieldSuggestions({
   id, suggestions, activeIndex, historyStatus, historyError = '', historyBusy = false, onRetryHistory, onActivate,
@@ -93,11 +87,6 @@ export function BrowserOneFieldSuggestions({
   readonly onActivate: (suggestion: BrowserOneFieldSuggestion) => void;
 }): ReactElement {
   let previousGroup: BrowserSuggestionGroup | null = null;
-  const readFailed = historyStatus?.read_error === 'history_read_failed';
-  const writeFailed = historyStatus?.write_error === 'history_write_failed';
-  const waiting = historyBusy || historyStatus?.loading === true;
-  const retryable = waiting || readFailed || writeFailed || historyError !== '';
-  const statusMessage = waiting ? 'Loading history…' : historyFailureText(historyStatus ?? null, historyError);
   return <>
     <div id={id} className="browser-one-field__suggestions" role="listbox" aria-label="Browser suggestions">
     {suggestions.map((suggestion, index) => {
@@ -116,10 +105,6 @@ export function BrowserOneFieldSuggestions({
       </div>;
     })}
     </div>
-    {retryable && <div className="browser-one-field__history-footer" role="status" aria-live="polite">
-      {waiting ? <StatusIndicator state={stateFor('pending')} showWord={false} /> : <HistoryWarningIcon />}
-      <span>{statusMessage}</span>
-      {onRetryHistory && <button type="button" className="browser-one-field__retry target-size" disabled={waiting} onClick={onRetryHistory}>Retry</button>}
-    </div>}
+    {/* History loading and history read failures are the browser's own work: it retries them itself (useBrowserSelfRetry). */}
   </>;
 }
