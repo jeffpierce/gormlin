@@ -157,7 +157,7 @@ func validateHoldCommand(c seam.DAGHoldRulingCommand) error {
 	}
 	switch c.Action {
 	case "reply":
-		if !validHoldText(c.Reply, 8192, true) || c.ProposalID != "" {
+		if !validHoldText(c.Reply, seam.LiveControlMaxTextBytes, true) || c.ProposalID != "" {
 			return invalid("hold_reply_shape", "The reply ruling is invalid.")
 		}
 	case "approve_proposal":
