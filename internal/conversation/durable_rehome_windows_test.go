@@ -50,7 +50,6 @@ func TestDurableRehomePredecessorWriteFailureOnWindows(t *testing.T) {
 		t.Fatalf("predecessor settlement failure: rollover=%+v err=%v", committed, moveErr)
 	}
 	to := *committed.Successor
-	var moved int
 	actual, found := s.ReadInboxItem(item.ItemID)
 	if !found || actual.ConversationID != from.ConversationID || actual.State != "pending" {
 		t.Fatalf("live item after failure: %+v", actual)
@@ -83,20 +82,16 @@ func TestDurableRehomePredecessorWriteFailureOnWindows(t *testing.T) {
 	if err = reopened.RestoreDurableInbox(ctx); err != nil {
 		t.Fatal(err)
 	}
-	restored, found := reopened.ReadInboxItem(item.ItemID)
-	if !found || restored.ConversationID != to.ConversationID || restored.State != seam.InboxStateFailed {
-		t.Fatalf("reopened review item: %+v found=%v", restored, found)
+	// A new process does not send or show a message left waiting by the
+	// previous one: both copies are settled in their own transcripts.
+	if restored, found := reopened.ReadInboxItem(item.ItemID); found {
+		t.Fatalf("leftover message was put back in the inbox: %+v", restored)
+	}
+	for _, conversation := range []seam.OpaqueID{from.ConversationID, to.ConversationID} {
+		left, readErr := reopened.transcriptFiles.unclaimedInConversation(ctx, string(conversation))
+		if readErr != nil || len(left) != 0 {
+			t.Fatalf("leftover facts in %s after start: %+v %v", conversation, left, readErr)
+		}
 	}
 	processFlight = previousFlight
-	if moved, err = s.MovePendingInbox(from.ConversationID, to.ConversationID); err != nil || moved != 1 {
-		t.Fatalf("retry: moved=%d err=%v", moved, err)
-	}
-	old, err := reopened.transcriptFiles.unclaimedInConversation(ctx, string(from.ConversationID))
-	if err != nil || len(old) != 0 {
-		t.Fatalf("old facts after retry: %+v %v", old, err)
-	}
-	successor, err = reopened.transcriptFiles.unclaimedInConversation(ctx, string(to.ConversationID))
-	if err != nil || len(successor) != 1 || successor[0].ItemID != item.ItemID {
-		t.Fatalf("successor facts after retry: %+v %v", successor, err)
-	}
 }

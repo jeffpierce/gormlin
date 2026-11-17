@@ -52,7 +52,9 @@ func TestChildRecoveryHonorsInboxReservation(t *testing.T) {
 	}
 }
 
-func TestDurableInboxRestoreRetriesReservedIdentity(t *testing.T) {
+// A message this process is submitting is live work: the start-up settling of
+// leftover messages leaves it alone, in memory and in its transcript.
+func TestDurableInboxRestoreLeavesLiveSubmissionAlone(t *testing.T) {
 	ctx := context.Background()
 	s, target, _ := rehomeFixture(t)
 	id := seam.NewOpaqueID()
@@ -68,19 +70,10 @@ func TestDurableInboxRestoreRetriesReservedIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, ok := s.ReadInboxItem(id); ok {
-		t.Fatal("restore replaced reservation")
+		t.Fatal("start-up settling replaced the live submission")
 	}
-	f.mu.Lock()
-	if f.restored {
-		f.mu.Unlock()
-		t.Fatal("blocked restore marked complete")
-	}
-	delete(f.inboxSubmissions, id)
-	f.mu.Unlock()
-	if err := s.RestoreDurableInbox(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if restored, ok := s.ReadInboxItem(id); !ok || restored.State != seam.InboxStateFailed {
-		t.Fatalf("review restore: %+v %v", restored, ok)
+	left, err := s.transcriptFiles.unclaimedInConversation(ctx, string(target.ConversationID))
+	if err != nil || len(left) != 1 || left[0].ItemID != id {
+		t.Fatalf("live submission's queue line was settled: %+v %v", left, err)
 	}
 }

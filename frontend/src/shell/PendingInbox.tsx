@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import type { PendingInboxChip } from './useConversationInbox';
 import { reviewFeedbackText } from './reviewFeedbackInput';
 import { queuedGlyphState, queuedInChat, queuedPreview, queuedStateWord } from './pendingInboxLine';
@@ -103,7 +104,23 @@ function PendingInboxLine({ chip, control }: { chip: PendingInboxChip; control: 
  * a worker, another agent, a job, a goal or a wake is not drawn here while it
  * waits; what the composer and host send is unchanged. */
 export function PendingInbox({ control }: { control?: InboxComposerControl }) {
-  const chips = control?.chips.filter((chip) => queuedInChat(chip.item.origin)) ?? [];
+  const mine = control?.chips.filter((chip) => queuedInChat(chip.item.origin)) ?? [];
+  // A message that was not delivered does not stay as a row: its text goes
+  // back into the composer, unsent, once, and the row is gone.
+  const returned = useRef(new Set<string>());
+  const undelivered = mine.filter((chip) => chip.item.state === 'failed' && !returned.current.has(chip.item.item_id));
+  useEffect(() => {
+    if (!control) return;
+    for (const chip of undelivered) {
+      returned.current.add(chip.item.item_id);
+      reportActiveUIEvent({ level: 'info', event: 'chat.inbox.undelivered_returned_to_composer', surface: 'chat',
+        fields: { item_id: chip.item.item_id, cause: chip.item.cause ?? '' } });
+      void control.restore(chip).catch((failure: unknown) => reportActiveUIEvent({ level: 'warn',
+        event: 'chat.inbox.undelivered_return_failed', surface: 'chat', cause: failure instanceof Error ? failure.message : String(failure),
+        fields: { item_id: chip.item.item_id } }));
+    }
+  });
+  const chips = mine.filter((chip) => waiting(chip) || Boolean(chip.error));
   if (!control || chips.length === 0) return null;
   return <div className="pendingInbox" role="group" aria-label="Queued messages">
     {chips.map((chip) => <PendingInboxLine key={chip.item.item_id} chip={chip} control={control} />)}

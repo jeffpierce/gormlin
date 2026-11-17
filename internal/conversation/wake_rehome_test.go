@@ -232,9 +232,9 @@ func TestDurableInboxRehomeFailureAndRetry(t *testing.T) {
 	}
 }
 
-// Conflicting homes without a committed rollover must not be resolved by
-// whichever directory entry happens to be scanned first.
-func TestDurableInboxRestoreRejectsUnprovenRehome(t *testing.T) {
+// A message left waiting in two transcripts is settled in both at the next
+// start; nothing is put back in the inbox and no start is refused.
+func TestDurableInboxRestoreSettlesLeftoversInEveryHome(t *testing.T) {
 	ctx := context.Background()
 	s, from, unrelated := rehomeFixture(t)
 	item, err := s.SubmitInbox(ctx, seam.InboxSubmit{AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: from.ConversationID},
@@ -257,34 +257,18 @@ func TestDurableInboxRestoreRejectsUnprovenRehome(t *testing.T) {
 	if err = reopened.EnableTranscriptFiles(s.transcriptFiles.root); err != nil {
 		t.Fatal(err)
 	}
-	if err = reopened.RestoreDurableInbox(ctx); err == nil || !strings.Contains(err.Error(), "without an exact committed successor chain") {
-		t.Fatalf("unproven placement: %v", err)
+	if err = reopened.RestoreDurableInbox(ctx); err != nil {
+		t.Fatalf("start-up settling: %v", err)
 	}
-	if _, found := reopened.ReadInboxItem(item.ItemID); found {
-		t.Fatal("unproven placement was published")
-	}
-	if _, found := reopened.ReadInboxItem(independent.ItemID); !found {
-		t.Fatal("independent input was hidden by ambiguous placement")
+	for _, id := range []seam.OpaqueID{item.ItemID, independent.ItemID} {
+		if _, found := reopened.ReadInboxItem(id); found {
+			t.Fatalf("leftover message %s was put back in the inbox", id)
+		}
 	}
 	for _, conversation := range []seam.OpaqueID{from.ConversationID, unrelated.ConversationID} {
-		retained, readErr := reopened.transcriptFiles.unclaimedInConversation(ctx, string(conversation))
-		found := false
-		for _, entry := range retained {
-			if entry.ItemID == item.ItemID {
-				found = true
-			}
+		left, readErr := reopened.transcriptFiles.unclaimedInConversation(ctx, string(conversation))
+		if readErr != nil || len(left) != 0 {
+			t.Fatalf("leftover facts in %s after start: %+v %v", conversation, left, readErr)
 		}
-		if readErr != nil || !found {
-			t.Fatalf("retained %s: %+v %v", conversation, retained, readErr)
-		}
-	}
-	if err = appendInboxSettled(unrelated.ConversationID, item.ItemID, "placement_resolved"); err != nil {
-		t.Fatal(err)
-	}
-	if err = reopened.RestoreDurableInbox(ctx); err != nil {
-		t.Fatalf("retry after resolution: %v", err)
-	}
-	if restored, found := reopened.ReadInboxItem(item.ItemID); !found || restored.ConversationID != from.ConversationID {
-		t.Fatalf("resolved item: %+v found=%v", restored, found)
 	}
 }

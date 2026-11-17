@@ -14,13 +14,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const (
-	// maxInboxRestoreFiles bounds the transcript files one boot scan reads.
-	maxInboxRestoreFiles = 20000
-	// maxInboxRestoreItems bounds the items one boot puts back in the inbox.
-	maxInboxRestoreItems = 10000
-)
-
 // UnclaimedInboxItems reads every transcript that holds inbox_queue lines and
 // returns, in original order, unclaimed content as delivery-unknown, never
 // runnable pending work. Each item belongs to the conversation holding its file.
@@ -36,10 +29,6 @@ func (f *TranscriptFiles) UnclaimedInboxItems(ctx context.Context) (out []seam.I
 		}
 		if err = ctx.Err(); err != nil {
 			return nil, scanned, failed, err
-		}
-		if scanned >= maxInboxRestoreFiles {
-			slog.Warn("inbox restore stopped at its transcript file bound", "effect", "inbox items in older transcripts are not restored", "module", "conversation", "bound_files", maxInboxRestoreFiles)
-			break
 		}
 		raw, decodeErr := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(name, "gen-"), ".jsonl"))
 		if decodeErr != nil {
@@ -149,8 +138,11 @@ func (f *TranscriptFiles) unclaimedInConversation(ctx context.Context, conversat
 	return out, nil
 }
 
-// RestoreDurableInbox recovers unclaimed content for review, not execution.
-// Queue facts preserve operator text but never authorize a new process to send.
+// RestoreDurableInbox settles, once, every message that was still waiting when
+// the previous host closed. A message that was not handed to the model before
+// the program closed is not sent by the next start and is not put back on the
+// screen: its transcript gets one settled line, so no later start finds it
+// again. Its text stays in the transcript's queue line.
 func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	f := s.flight()
 	f.mu.Lock()
@@ -168,42 +160,39 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	items, reconcileErr := s.reconcileRestoredInbox(ctx, items)
-	if reconcileErr != nil {
-		s.log.Error("conversation.inbox.restore_rehome_ambiguous", "module", "conversation", "cause", reconcileErr.Error(),
-			"effect", "ambiguous items remain on disk; other items are restored and placement can be retried")
-	}
 	files.notePass("inbox", started, scanned)
-	if len(items) > maxInboxRestoreItems {
-		s.log.Warn("conversation.inbox.restore_bound", "effect", "inbox items past the bound are not restored", "module", "conversation", "bound_items", maxInboxRestoreItems, "found_items", len(items))
-		items = items[:maxInboxRestoreItems]
-	}
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	if f.restored {
+		f.mu.Unlock()
 		return nil
 	}
-	restored := 0
-	blocked := 0
+	waiting := make([]seam.InboxItem, 0, len(items))
 	for _, item := range items {
-		if _, exists := f.inbox[item.ItemID]; exists {
+		// An item this process already holds is live work, not a leftover.
+		if f.inbox[item.ItemID] != nil || f.inboxSubmissions[item.ItemID] != nil || f.rehomeAttempts[item.ItemID] != nil ||
+			f.live[item.ItemID] != nil || f.wakes[item.ItemID] != nil {
 			continue
 		}
-		if f.inboxSubmissions[item.ItemID] != nil || f.rehomeAttempts[item.ItemID] != nil || f.live[item.ItemID] != nil || f.wakes[item.ItemID] != nil {
-			blocked++
-			s.log.Warn("conversation.inbox.restore_identity_held", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID,
-				"effect", "saved item remains on disk and restore will retry after the active identity is resolved")
-			continue
-		}
-		item.Revision, item.ArrivalSequence = 1, f.nextInboxSequence()
-		s.log.Warn("conversation.inbox.interrupted_delivery_unknown", "module", "conversation", "receipt", true,
-			"conversation_id", item.ConversationID, "item_id", item.ItemID, "operation_id", item.OperationID,
-			"effect", "delivery may have occurred; item restored for operator review without automatic replay")
-		f.inbox[item.ItemID] = &inboxRecord{item: item, durable: true}
-		restored++
+		waiting = append(waiting, item)
 	}
-	f.restored = reconcileErr == nil && blocked == 0
-	s.log.Info("conversation.inbox.restored", "module", "conversation", "receipt", true, "item_count", restored,
-		"files_scanned", scanned, "failed_files", failed)
-	return reconcileErr
+	f.restored = true
+	f.mu.Unlock()
+	settled, unsettled := 0, 0
+	for _, item := range waiting {
+		if err := appendInboxSettledContext(ctx, files, item.ConversationID, item.ItemID, "host_closed_before_delivery"); err != nil {
+			unsettled++
+			s.log.Warn("conversation.inbox.leftover_not_settled", "module", "conversation", "conversation_id", item.ConversationID,
+				"item_id", item.ItemID, "origin", item.Origin, "cause", err.Error(),
+				"effect", "the message is not sent and not shown; the next start settles it")
+			continue
+		}
+		settled++
+		s.log.Info("conversation.inbox.leftover_settled", "module", "conversation", "receipt", true,
+			"conversation_id", item.ConversationID, "item_id", item.ItemID, "origin", item.Origin, "created_at", item.CreatedAt,
+			"cause", "host_closed_before_delivery", "effect", "the message is not sent and not shown; its text stays in the transcript")
+	}
+	s.log.Info("conversation.inbox.restored", "module", "conversation", "receipt", true, "leftover_items", len(waiting),
+		"settled", settled, "not_settled", unsettled, "files_scanned", scanned, "failed_files", failed,
+		"elapsed_ms", time.Since(started).Milliseconds())
+	return nil
 }
