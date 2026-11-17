@@ -81,7 +81,9 @@ export function Layout() {
   const usageRouteChoice = modelPicker.usageRouteChoice ?? effectiveRouteChoice;
   const repository = useConversationWorkspaceDialog(host);
   const [workflowError, setWorkflowError] = useState<string | null>(null); const [pasteError, setPasteError] = useState<string | null>(null);
-  useEffect(() => { setWorkflowError(null); setPasteError(null); }, [host.activeId]);
+  // A link or file that could not be opened is its own notice: refreshing saved state does nothing for it.
+  const [linkError, setLinkError] = useState<string | null>(null);
+  useEffect(() => { setWorkflowError(null); setPasteError(null); setLinkError(null); }, [host.activeId]);
   const runConversationAction = (action: Promise<unknown>) => {
     setWorkflowError(null);
     void action.catch((error) => {
@@ -131,9 +133,9 @@ export function Layout() {
     loadConversation: host.loadBrowserConversation, send: host.sendBrowserAsk, browser,
     sendPreparedAnswer: host.sendPreparedBrowserAnswer, openConversation, onPrimeObserved: host.reconcileBrowserAnswerPrime });
   const openTranscriptLink = useTranscriptLinks({ browser, openBrowser: () => openStage('browser'),
-    selectPage: () => browserAnswer.answer?.onSelectAnswer(''), reportError: setWorkflowError, announce });
+    selectPage: () => browserAnswer.answer?.onSelectAnswer(''), reportError: setLinkError, announce });
   // Local file links in chat, Board panes and documents: shown in the app where it can, else the editor.
-  const localFiles = useLocalFiles({ client: host.client, openLink: openTranscriptLink, showDocument: () => openStage('document'), reportError: setWorkflowError, announce });
+  const localFiles = useLocalFiles({ client: host.client, openLink: openTranscriptLink, showDocument: () => openStage('document'), reportError: setLinkError, announce });
   useShellContextMenu(host.client, { openLink: openTranscriptLink, send: (text, interrupt, conversationId) => host.send(text, interrupt, undefined, conversationId) });
   const controlPanels = useWorkspacePanels({ host, usage, announce, displayControls: <ShellLayoutControls density={density} panePosition={shell.panePosition} onDensity={shell.setDensityOverride} onPanePosition={shell.setPanePosition} />, enabled: Boolean(host.ready) && !(compact && compactChat)
     && ['board', 'jobs', 'teams'].includes(shell.stageTab), activeSurface: compact && compactChat ? 'chat' : shell.stageTab,
@@ -188,7 +190,7 @@ export function Layout() {
   const effortMutation = useEffortChipMutation(host.setConversationEffort, host.activeId ?? '', announce);
   const transcriptContentRevision = transcriptRevision(host.messages);
   const chatSurface = <ChatSurface {...{
-    compact, host, runConversationAction, repository, workflowError, pasteError, setPasteError, announce,
+    compact, host, runConversationAction, repository, workflowError, linkError, pasteError, setPasteError, announce,
     modelPicker, usage, effortMutation, controlPanels, childNavigation,
     transcriptContentRevision, renderToolCall, openTranscriptLink, effectiveRouteChoice,
     modelChip, effortLevel, effortOverride, effortSource, effortOptions, accessTier, defaultPermissionTier: host.defaultPermissionTier, openStage, openConversation,

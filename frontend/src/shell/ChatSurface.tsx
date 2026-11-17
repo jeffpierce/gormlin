@@ -62,6 +62,7 @@ export interface ChatSurfaceProps {
   runConversationAction: (action: Promise<unknown>) => void;
   repository: ReturnType<typeof useConversationWorkspaceDialog>;
   workflowError: string | null;
+  linkError: string | null;
   pasteError: string | null;
   setPasteError: Dispatch<SetStateAction<string | null>>;
   announce: (priority: 'assertive' | 'polite', message: string) => void;
@@ -87,7 +88,7 @@ export interface ChatSurfaceProps {
 }
 
 export function ChatSurface({
-  compact, host, runConversationAction, repository, workflowError, pasteError, setPasteError, announce,
+  compact, host, runConversationAction, repository, workflowError, linkError, pasteError, setPasteError, announce,
   modelPicker, usage, effortMutation, controlPanels, childNavigation,
   transcriptContentRevision, renderToolCall, openTranscriptLink, effectiveRouteChoice,
   modelChip, effortLevel, effortOverride, effortSource, effortOptions, accessTier, defaultPermissionTier, openStage, openConversation,
@@ -190,6 +191,7 @@ export function ChatSurface({
           <Transcript emptyMessage={branchEmptyMessage(conversationId, host.catalog, chatTabs)} pendingInbox={inbox} turnRoutes={turnRoutes} waitingReply={waitingReply} onOpenPolicyPark={controlPanels.onOpenPolicyPark} thinkingDefaultOpen={displayDefaults.showThinkingByDefault ?? true} messages={host.messages} assistantLabel={host.active?.coordinate.standing_agent_id} renderToolCall={renderToolCall} parentConversationId={conversationId} onOpenChildResult={childNavigation.handleOpenChildResult} onOpenLink={openTranscriptLink}
             onBranch={conversationId ? (request) => runConversationAction(host.branch(conversationId, request)) : undefined} localNotices={<>
             {host.active?.branchNotice && <TranscriptLocalNotice message={host.active.branchNotice} kind="success" action="Dismiss" onAction={host.dismissBranchNotice} />}
+            {linkError && <TranscriptLocalNotice message={linkError} />}
             {(workflowError || host.active?.stale) && <TranscriptLocalNotice message={workflowError || host.active!.stale!} action="Refresh saved state" onAction={() => runConversationAction(host.refreshTranscript())} />}{pasteError && <TranscriptLocalNotice message={pasteError} />}
             <ModelChoiceRefreshNotice key={JSON.stringify([conversationId, host.active?.attachment?.attachment_id, host.active?.attachment?.attachment_revision])}
               unverified={host.active?.modelChoiceProjectionInvalid === true} refresh={() => host.refreshTranscript(conversationId ?? undefined)} />
