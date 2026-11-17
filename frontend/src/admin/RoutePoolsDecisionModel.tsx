@@ -1,8 +1,10 @@
 import { CodedMessage } from '../shell/CodedMessage';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import { ROUTE_POOLS_CHANGED, type RouteDeciderStatus } from '../bridge/routePoolsClient';
-import { subscribeStateTopic } from '../bridge/stateTopic';
+import { createPushedReadController, ReadInvalidated, type PushedReadController } from '../bridge/stateTopic';
+import type { RecoveryContext } from '../bridge/reconnectController';
+import { usePaneRecoveryReader } from '../shell/paneRecovery';
 import { adminErrorText } from './adminErrorText';
 
 const AUTO_SETUP_HEADING_ID = 'route-pools-auto-heading';
@@ -54,33 +56,85 @@ function statusLine(status: RouteDeciderStatus): { readonly line: string; readon
  * The chat model menu lists Auto only where it can run, so its setup lives here. The status is read on open, on Check
  * again and on each routing.auto push: the host pushes a status change, a download's start and end, and the running
  * download's progress (a few times a second, scoped by the download's id). */
-export function RoutePoolsDecisionModel({ client }: { readonly client: HostClient }) {
+export function RoutePoolsDecisionModel({ client, visible = true }: {
+  readonly client: HostClient; readonly visible?: boolean;
+}) {
   const [status, setStatus] = useState<RouteDeciderStatus | null>(null);
-  const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [commandError, setCommandError] = useState<string | null>(null);
   const mounted = useRef(false);
+  const current = useRef({ client, visible });
+  current.current = { client, visible };
+  const owner = useRef<PushedReadController | null>(null);
+  const generation = useRef(0);
+  const command = useRef(0);
   const seen = useRef<string | null>(null);
-  const accept = (next: RouteDeciderStatus) => {
-    if (!mounted.current) return;
-    setStatus(next);
-    // The chat's model menu reads Auto again when its setup changes state: a download starts or ends, the model becomes ready.
+  const accept = useCallback((next: RouteDeciderStatus, isCurrent: () => boolean) => {
+    if (!isCurrent()) return;
+    setStatus(previous => isCurrent() ? next : previous);
     const state = `${next.ready}:${next.pull?.state ?? ''}`;
     if (seen.current !== null && seen.current !== state) window.dispatchEvent(new Event(ROUTE_POOLS_CHANGED));
     seen.current = state;
-  };
-  const run = async (work: () => Promise<RouteDeciderStatus>) => {
-    setBusy(true); setError(null);
-    try { accept(await work()); } catch (cause) { if (mounted.current) setError(adminErrorText(cause, 'Auto’s setup could not be read.')); } finally { if (mounted.current) setBusy(false); }
-  };
-  useEffect(() => {
+  }, []);
+  useLayoutEffect(() => {
     mounted.current = true;
-    void run(() => client.routeDeciderStatus());
     return () => { mounted.current = false; };
-  }, [client]);
-  // The host answers from the status it holds, probes Ollama behind the read and pushes routing.auto when it moves:
-  // Check again, a started Ollama and a download's progress show here without a wait on the page.
-  useEffect(() => subscribeStateTopic(client, 'routing.auto', () => {
-    void client.routeDeciderStatus().then(accept).catch(() => undefined);
-  }), [client]);
+  }, []);
+  useLayoutEffect(() => {
+    let live = true;
+    const isCurrent = () => live && current.current.client === client && current.current.visible;
+    const controller = createPushedReadController(client, 'routing.auto', async guard => {
+      try {
+        const next = await client.routeDeciderStatus();
+        guard.check();
+        accept(next, guard.isCurrent);
+        setReadError(previous => guard.isCurrent() ? null : previous);
+      } catch (cause) {
+        if (guard.isCurrent()) {
+          setReadError(previous => guard.isCurrent()
+            ? adminErrorText(cause, 'Auto’s setup could not be read.') : previous);
+          console.warn('host.pane.reader_failed', { reader: 'admin.route-pools.decision-model',
+            epoch: guard.epoch, cause: 'status-read-failed' });
+        }
+        throw cause;
+      }
+    }, { isCurrent, initialRead: false });
+    owner.current = controller;
+    if (visible) void controller.refresh().catch(() => undefined);
+    return () => {
+      live = false; generation.current++; controller.dispose();
+      if (owner.current === controller) owner.current = null;
+    };
+  }, [client, visible, accept]);
+  const invalidate = useCallback(() => {
+    generation.current++;
+    owner.current?.invalidate();
+  }, []);
+  const refresh = useCallback(async (epoch: number, context: RecoveryContext) => {
+    if (epoch !== context.epoch || !owner.current) throw new ReadInvalidated();
+    await owner.current.refresh(context);
+  }, []);
+  usePaneRecoveryReader({ id: 'admin.route-pools.decision-model', refresh, invalidate, visible });
+  const checkAgain = () => { void owner.current?.refresh().catch(() => undefined); };
+  // Command lifetime is independent of read invalidation and visibility. Never replay it.
+  const download = async () => {
+    const ticket = ++command.current, admitted = generation.current;
+    const isCommand = () => mounted.current && ticket === command.current;
+    const isCurrent = () => isCommand() && current.current.client === client
+      && current.current.visible && generation.current === admitted;
+    setBusy(true); setCommandError(null);
+    try {
+      const next = await client.routePoolPullDecisionModel();
+      accept(next, isCurrent);
+    } catch (cause) {
+      if (isCommand()) setCommandError(previous => isCommand()
+        ? adminErrorText(cause, 'Auto’s download could not be started.') : previous);
+    } finally {
+      if (isCommand()) setBusy(previous => isCommand() ? false : previous);
+    }
+  };
+  const error = commandError || readError;
   const pulling = status?.pull?.state === 'running';
   const shown = status ? statusLine(status) : { line: 'Checking…', detail: '' };
   const idle = busy || pulling;
@@ -91,9 +145,9 @@ export function RoutePoolsDecisionModel({ client }: { readonly client: HostClien
       <span role="status" title={shown.detail || undefined}>{shown.line}</span>
       {/* aria-disabled, not disabled: a disabled button drops keyboard focus while the download it started is running. */}
       {status?.can_download && <button type="button" className="routePools__primary" aria-disabled={idle}
-        onClick={() => { if (!idle) void run(() => client.routePoolPullDecisionModel()); }}>Download ({sizeText(status.download_bytes)})</button>}
+        onClick={() => { if (!idle) void download(); }}>Download ({sizeText(status.download_bytes)})</button>}
       {status && !status.ready && !pulling && <button type="button" aria-disabled={busy}
-        onClick={() => { if (!busy) void run(() => client.routeDeciderStatus()); }}>Check again</button>}
+        onClick={() => { if (!busy) checkAgain(); }}>Check again</button>}
     </div>
     {error && <p className="routePools__error" role="alert"><CodedMessage text={error} /></p>}
   </article>;
