@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"os"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -54,12 +55,15 @@ func (b *lockedBuffer) firstSince(mark int, key string) string {
 //
 //	go test -count=1 -run TestReadCostAtProfileSize -v ./internal/conversation
 func TestReadCostAtProfileSize(t *testing.T) {
-	if testing.Short() {
-		t.Skip("writes a 260 MB data root")
+	// Opt-in, and the data is written once: ordinary test runs must not write
+	// 260 MB of files, and a run that asks for this measurement reuses the
+	// data root an earlier run left in the named folder.
+	root := os.Getenv("GORMLIN_PROFILE_SIZE_ROOT")
+	if root == "" {
+		t.Skip("set GORMLIN_PROFILE_SIZE_ROOT to a folder; a 260 MB data root is written there once and reused")
 	}
-	root := t.TempDir()
 	started := time.Now()
-	transcriptBytes := writeProfileRoot(t, root)
+	transcriptBytes := profileRootOnce(t, root)
 	t.Logf("fixture: %d job files, %d transcripts (%.1f MB) written in %s", profileChildJobs+profileOtherJobs, profileTranscripts,
 		float64(transcriptBytes)/(1<<20), time.Since(started).Round(time.Millisecond))
 	h, err := homes.Open(root, nil)

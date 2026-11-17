@@ -34,6 +34,36 @@ func profileChildJobID(i int) string { return fmt.Sprintf("child-%04d", i) }
 // profileTurns spreads about 5,000 turns unevenly over the transcripts.
 func profileTurns(i int) int { return 1 + (i*7919)%131 }
 
+// profileRootOnce writes the profile-sized data root under root the first time
+// and reuses it afterwards; a marker file records that it is complete. It
+// returns the transcript bytes in the root.
+func profileRootOnce(t *testing.T, root string) int64 {
+	t.Helper()
+	marker := filepath.Join(root, "profile-size-fixture.v1")
+	if _, err := os.Stat(marker); err == nil {
+		entries, err := os.ReadDir(filepath.Join(root, "transcripts"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var total int64
+		for _, entry := range entries {
+			if info, err := entry.Info(); err == nil {
+				total += info.Size()
+			}
+		}
+		t.Logf("fixture reused from %s", root)
+		return total
+	}
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	total := writeProfileRoot(t, root)
+	if err := os.WriteFile(marker, []byte("complete"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return total
+}
+
 // writeProfileRoot writes the jobs and transcripts under root and returns the
 // transcript bytes written.
 func writeProfileRoot(t *testing.T, root string) int64 {
