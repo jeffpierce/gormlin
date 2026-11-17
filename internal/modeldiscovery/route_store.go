@@ -62,6 +62,7 @@ func (a *Authority) finishRoute(_ context.Context, sequence int64, o *RouteObser
 	}
 	if o.Outcome == Success {
 		sc.success, sc.successSeq = clone(o), sequence
+		a.inventory.WakeAll()
 	}
 	return nil
 }

@@ -38,9 +38,12 @@ func trayWndProc(hwnd windows.HWND, msg uint32, wParam, lParam uintptr) uintptr 
 			procDestroyWindow.Call(uintptr(hwnd))
 			return 0
 		case t.taskbarCreated != 0 && msg == t.taskbarCreated:
-			// Explorer restarted and dropped its icons.
+			// Explorer restarted and dropped its icons and taskbar overlays.
 			if err := notifyIcon(nimAdd, t.data()); err != nil {
 				slog.Warn("shell.tray.readd_failed", "effect", "tray_icon_missing", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
+			}
+			if fn := t.recreated.Load(); fn != nil {
+				go (*fn)()
 			}
 			return 0
 		case msg == wmDestroy:

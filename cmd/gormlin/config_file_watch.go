@@ -10,6 +10,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
 // fileWatchPending is one exact in-flight file command with the explanation
@@ -152,11 +153,14 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 			publish(status)
 			return true
 		}
-		apply := func() {
+		// apply reads gormlin.json and applies a new occurrence of it. It
+		// reports retry when it is waiting (an apply in flight, an unreadable
+		// file or settings) and must be run again without a new change.
+		apply := func() (retry bool) {
 			// Resolve one exact in-flight command before checking the durable
 			// handled digest or admitting a newer file occurrence.
 			if !applyPending() {
-				return
+				return true
 			}
 			input, report, err := config.ReadBootstrapFileReport(filepath.Dir(path))
 			if err != nil {
@@ -166,18 +170,18 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 					publish(configFileStatus{Outcome: configFileUnreadable,
 						Message: "gormlin.json could not be read (" + safeConfigMessage(err.Error()) + "). Nothing changed."})
 				}
-				return
+				return true
 			}
 			if lastFailureDigest == "read" {
 				lastFailureDigest = ""
 				lastPublishedDigest = ""
 			}
 			if publishFileReadIssues(input.Digest, report, &lastIssueDigest, &lastPublishedDigest, log, publish) {
-				return
+				return false
 			}
 			current, err := authority.Read(watchCtx)
 			if watchCtx.Err() != nil {
-				return
+				return false
 			}
 			if err != nil {
 				key := "settings-read:" + input.Digest
@@ -187,7 +191,7 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 					lastFailureDigest = key
 					publish(waitingForReadableSettings(input.Digest))
 				}
-				return
+				return true
 			}
 			if lastFailureDigest == "settings-read:"+input.Digest {
 				lastFailureDigest, lastPublishedDigest = "", ""
@@ -196,17 +200,17 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 				lastSeenDigest = input.Digest
 				lastFailureDigest, gaveUpDigest = "", ""
 				retainedStatus.republish(input.Digest, &lastPublishedDigest, publish, currentFileStatus(input.Digest, report))
-				return
+				return false
 			}
 			if lastSeenDigest == input.Digest {
 				if gaveUpDigest != input.Digest {
 					retainedStatus.republish(input.Digest, &lastPublishedDigest, publish, unconfirmedFileResult(input.Digest))
-					return
+					return false
 				}
 				written := configFileModTime(path)
 				if written.IsZero() || !written.After(gaveUpModTime) {
 					retainedStatus.republish(input.Digest, &lastPublishedDigest, publish, exhaustedFileRetryStatus(input.Digest))
-					return
+					return false
 				}
 				log.Info("configuration file written again after giving up; applying it again", "module", "config",
 					"file_digest", input.Digest, "cause", "file_written_again")
@@ -225,10 +229,10 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 					publish(configFileStatus{FileDigest: input.Digest, Outcome: configFileWaiting,
 						Message: "Settings changed while Gormlin was preparing the gormlin.json result. It will read the current settings and retry."})
 				}
-				return
+				return true
 			}
 			if watchCtx.Err() != nil {
-				return
+				return false
 			}
 			if lastFailureDigest == "preview:"+input.Digest {
 				lastFailureDigest, lastPublishedDigest = "", ""
@@ -242,25 +246,31 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 					"module", "config", "cause", "legacy_file_provenance_unknown", "file_digest", input.Digest,
 					"skipped_keys", strings.Join(fileIssueKeys(status.Skipped), ","), "revision", revisionText(&rawDesired.Revision))
 				publish(status)
-				return
+				return false
 			}
 			lastSeenDigest = input.Digest
 			command := seam.ConfigApplyCommand{CommandID: seam.OpaqueID("file-" + strings.TrimPrefix(input.Digest, "sha256:") + "-" + string(seam.NewOpaqueID())),
 				ExpectedRevision: current.Revision, Source: "file", FileInput: &input}
 			pending = &fileWatchPending{command: command, preview: preview, readIssues: report.Keys}
-			_ = applyPending()
+			return !applyPending()
 		}
-		apply()
-		ticker := time.NewTicker(time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-watchCtx.Done():
-				return
-			case <-ticker.C:
-				apply()
+		// The file is read once now, then when the settings files watch sees
+		// gormlin.json change, when the settings change (the applied status is
+		// published again), and each second while an apply is waiting.
+		fileChanged, filesDone := startSettingsFilesWatch(watchCtx, path, log)
+		defer func() { <-filesDone }()
+		wake := statewatch.NewSignal()
+		statewatch.Relay(watchCtx.Done(), fileChanged.C(), wake)
+		unsubscribe := authority.Subscribe(func(config.Snapshot) { wake.Raise() })
+		defer unsubscribe()
+		log.Info("configuration file watch started", "module", "config", "receipt", true,
+			"wakes_on", "gormlin.json changed on disk, a settings change, a waiting apply's one-second retry")
+		statewatch.Loop{Wake: wake.C(), Pass: func(now time.Time) time.Time {
+			if apply() {
+				return now.Add(time.Second)
 			}
-		}
+			return time.Time{}
+		}}.Run(watchCtx)
 	}()
 	return func() { cancel(); <-done }
 }

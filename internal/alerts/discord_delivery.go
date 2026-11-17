@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
 type DiscordNoticeSender interface {
@@ -64,21 +65,42 @@ func (d *DiscordDelivery) Close() {
 	}
 }
 
+// discordReadiness is an optional sender verb: a signal raised when the
+// sender's destination or its Gateway session changed (settings saved, the
+// session authenticated or was lost).
+type discordReadiness interface {
+	SubscribeAlertReadiness() *statewatch.Signal
+}
+
+// loop delivers once at start, then when the alert view or the Discord
+// session changes, and at the moment a rate-limited notice may be retried.
 func (d *DiscordDelivery) loop(ctx context.Context) {
 	defer close(d.done)
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
-	d.deliver(ctx)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-d.stop:
-			return
-		case <-ticker.C:
-			d.deliver(ctx)
-		}
+	wake := statewatch.NewSignal()
+	changes := d.store.Subscribe()
+	defer changes.Close()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	statewatch.Relay(ctx.Done(), changes.C(), wake)
+	if readiness, ok := d.sender.(discordReadiness); ok {
+		session := readiness.SubscribeAlertReadiness()
+		defer session.Close()
+		statewatch.Relay(ctx.Done(), session.C(), wake)
 	}
+	go func() {
+		select {
+		case <-d.stop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	d.log.Info("alerts Discord delivery started", "module", "alerts", "receipt", true,
+		"wakes_on", "alert view change, Discord session change, a rate-limited notice's retry time")
+	statewatch.Loop{Wake: wake.C(), Gap: deliveryGap, Pass: func(time.Time) time.Time {
+		d.deliver(ctx)
+		next, _ := d.store.NextDiscordAttempt()
+		return next
+	}}.Run(ctx)
 }
 
 func (d *DiscordDelivery) deliver(ctx context.Context) {

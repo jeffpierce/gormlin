@@ -40,7 +40,8 @@ func (s *runtimeSession) queueCatalogChange() {
 	case s.changed <- s:
 		s.changedPending = true
 	default:
-		// The manager periodically retries dirty sessions; queue saturation cannot
+		// The queue is full, so the manager is busy with it: once it drains the
+		// queue it sweeps every dirty session (refreshLoop). Saturation cannot
 		// discard an invalidation or spawn an unbounded number of waiting goroutines.
 	}
 }

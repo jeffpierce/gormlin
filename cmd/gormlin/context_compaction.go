@@ -7,6 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/message"
 	palacestore "github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	toolscontext "github.com/jeffpierce/gormlin/internal/tools/contextcompact"
 	"log/slog"
@@ -17,6 +18,9 @@ type contextControlHost struct {
 	service   *contextcontrol.Authority
 	store     *conversation.Store
 	bootstrap seam.PalaceBootstrapService
+	// unfinished is raised when an operation's own closeout did not finish,
+	// so recovery retries it.
+	unfinished *statewatch.Signal
 }
 
 func composeContextControl(cfg *message.Config, store *conversation.Store, palace *palacestore.Store, bootstrap palaceBootstrapWiring, log *slog.Logger) contextControlHost {
@@ -24,9 +28,17 @@ func composeContextControl(cfg *message.Config, store *conversation.Store, palac
 	if resolver, ok := bootstrap.bootstrapService().(contextcontrol.Bootstrap); ok {
 		service.Bootstrap = resolver
 	}
-	cfg.RequestContextRollover, cfg.FinishContextRollover = service.Request, service.FinishPending
+	unfinished := statewatch.NewSignal()
+	cfg.RequestContextRollover = service.Request
+	cfg.FinishContextRollover = func(ctx context.Context, operation seam.OpaqueID) ([]seam.ContextRollover, error) {
+		results, err := service.FinishPending(ctx, operation)
+		if err != nil {
+			unfinished.Raise()
+		}
+		return results, err
+	}
 	cfg.NativeContextCheckpoints = store
-	return contextControlHost{service: service, store: store, bootstrap: bootstrap.bootstrapService()}
+	return contextControlHost{service: service, store: store, bootstrap: bootstrap.bootstrapService(), unfinished: unfinished}
 }
 
 func (h contextControlHost) register(registry *tools.Registry, authority *message.Authority) {
@@ -35,24 +47,29 @@ func (h contextControlHost) register(registry *tools.Registry, authority *messag
 			RequestControlled: authority.RequestControlledCompaction, RequestSummarize: authority.RequestSummarizeCompaction})})
 }
 
-func (h contextControlHost) recover(ctx context.Context, authority *message.Authority, endpoint seam.SurfaceEndpoint) {
+// recover finishes the closeouts a previous process left pending, once at
+// start. Each operation's own end finishes its closeout (FinishContextRollover
+// runs after terminal retention), so nothing runs here again unless a
+// closeout was left unfinished: then it is retried on a backoff.
+func (h contextControlHost) recover(ctx context.Context, authority *message.Authority, endpoint seam.SurfaceEndpoint, log *slog.Logger) {
 	go func() {
-		ticker := time.NewTicker(10 * time.Second)
-		defer ticker.Stop()
-		for {
+		log.Info("context: closeout recovery started", "module", "message", "receipt", true,
+			"wakes_on", "startup; an operation's closeout left unfinished; its retry")
+		retry := statewatch.Backoff{First: 10 * time.Second, Max: 5 * time.Minute}
+		statewatch.Loop{Wake: h.unfinished.C(), Pass: func(now time.Time) time.Time {
 			attempt, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
 			// FinishPending logs its own failures. ResumePendingInbox also runs
 			// on every work executor pass, which logs its failures.
-			finished, _ := h.service.FinishPending(attempt, "")
+			finished, err := h.service.FinishPending(attempt, "")
 			if len(finished) > 0 {
 				_ = authority.ResumePendingInbox(attempt, endpoint)
 			}
-			cancel()
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
+			if err == nil || ctx.Err() != nil {
+				retry.Reset()
+				return time.Time{}
 			}
-		}
+			return now.Add(retry.Next())
+		}}.Run(ctx)
 	}()
 }

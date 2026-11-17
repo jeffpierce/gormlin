@@ -11,6 +11,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
 // Configuration opens without writers. Provider bootstrap must finish before
@@ -95,31 +96,50 @@ func openLiveConfig(ctx context.Context, db *homes.Homes, seed config.Config, fl
 	return authority, start, stop, nil
 }
 
+// startConfigRefresh reads the configuration through its consumers once at
+// start, then only when the settings change or a step is waiting to be
+// retried: a consumer that failed its delivery, or a saved Palace profile
+// change not yet applied to the native catalog (retried from its own retry
+// time). Read re-delivers a failed revision and retries a pending profile
+// effect; with nothing failed or pending, nothing runs.
 func startConfigRefresh(ctx context.Context, authority *config.Authority, log *slog.Logger) func() {
 	refreshCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		ticker := time.NewTicker(time.Second)
-		defer ticker.Stop()
+		changes := statewatch.NewSignal()
+		unsubscribe := authority.Subscribe(func(config.Snapshot) { changes.Raise() })
+		defer unsubscribe()
+		log.Info("configuration refresh started", "module", "config", "receipt", true,
+			"wakes_on", "a settings change; a failed consumer's or pending Palace profile effect's retry")
 		wasFailed := false
-		for {
-			select {
-			case <-refreshCtx.Done():
-				return
-			case <-ticker.C:
-				readCtx, stop := context.WithTimeout(refreshCtx, time.Second)
-				_, err := authority.Read(readCtx)
-				stop()
-				if err != nil && !wasFailed && refreshCtx.Err() == nil {
-					log.Warn("configuration refresh failed", "module", "config", "cause", err.Error())
-				} else if err == nil && wasFailed {
-					log.Info("configuration refresh recovered", "module", "config", "revision", authority.Current().Revision)
-				}
-				wasFailed = err != nil
+		retry := statewatch.Backoff{First: time.Second, Max: 30 * time.Second}
+		statewatch.Loop{Wake: changes.C(), Pass: func(now time.Time) time.Time {
+			readCtx, stop := context.WithTimeout(refreshCtx, time.Second)
+			_, err := authority.Read(readCtx)
+			stop()
+			if err != nil && !wasFailed && refreshCtx.Err() == nil {
+				log.Warn("configuration refresh failed", "module", "config", "cause", err.Error(), "effect", "retried on a backoff")
+			} else if err == nil && wasFailed {
+				log.Info("configuration refresh recovered", "module", "config", "revision", authority.Current().Revision)
 			}
-		}
+			wasFailed = err != nil
+			retryAt, pending := authority.PalaceProfilesRetryAt()
+			switch {
+			case refreshCtx.Err() != nil:
+				return time.Time{}
+			case err == nil && !pending:
+				retry.Reset()
+				return time.Time{}
+			case err == nil && retryAt.After(now):
+				return retryAt
+			}
+			at := now.Add(retry.Next())
+			if pending && retryAt.After(now) && retryAt.Before(at) {
+				at = retryAt
+			}
+			return at
+		}}.Run(refreshCtx)
 	}()
-
 	return func() { cancel(); <-done }
 }

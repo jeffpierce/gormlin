@@ -73,6 +73,7 @@ func (h *policyHold) touch(state string) {
 	if !policyParkIsActive(state) {
 		h.persistSettled()
 	}
+	policyParkChanged()
 }
 
 func (g *policyRuling) touch(state, cause string) {
@@ -83,6 +84,7 @@ func (g *policyRuling) touch(state, cause string) {
 	if g.store != nil {
 		g.persistLogged()
 	}
+	policyParkChanged()
 }
 
 // slogPolicy logs a policy decision point from code that has no Store logger.

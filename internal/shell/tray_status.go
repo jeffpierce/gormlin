@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
 // TrayStatusSource reports the same counts the top bar shows: work running
@@ -17,11 +18,11 @@ import (
 type TrayStatusSource func(ctx context.Context) (working, waiting int, err error)
 
 const (
-	// trayPollInterval is the coalescing bound: the tray reads its source and
-	// updates the icon at most once per interval.
-	trayPollInterval = time.Second
-	trayReadTimeout  = 800 * time.Millisecond
-	trayTipLimit     = 127
+	// trayGap is the coalescing bound: while work keeps changing, the tray
+	// reads its source and updates the icon at most once per gap.
+	trayGap         = time.Second
+	trayReadTimeout = 800 * time.Millisecond
+	trayTipLimit    = 127
 )
 
 func trayStatusText(working, waiting int) string {
@@ -38,26 +39,27 @@ func trayStatusText(working, waiting int) string {
 	return "Gormlin: " + strings.Join(parts, ", ")
 }
 
-// pollTrayStatus reads the source every trayPollInterval until stop closes and
+// followTrayStatus reads the source once it is set and again each time wake is
+// raised (the work counts changed: TrayStatusChanged), until stop closes, and
 // hands changed text to publish. A failed read is shown as such and logged
-// once per change, not once per second.
-func pollTrayStatus(stop <-chan struct{}, source func() TrayStatusSource, publish func(string)) {
-	ticker := time.NewTicker(trayPollInterval)
-	defer ticker.Stop()
-	last := ""
-	for {
-		select {
-		case <-stop:
-			return
-		case <-ticker.C:
-		}
-		src := source()
-		if src == nil {
-			continue
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), trayReadTimeout)
-		working, waiting, err := src(ctx)
+// once per change.
+func followTrayStatus(stop <-chan struct{}, wake <-chan struct{}, source func() TrayStatusSource, publish func(string)) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		<-stop
 		cancel()
+	}()
+	slog.Info("shell.tray.status_follow", seam.LogKeyModule, string(seam.ModuleShell), "receipt", true, "wakes_on", "work count change")
+	last := ""
+	statewatch.Loop{Wake: wake, Gap: trayGap, Pass: func(time.Time) time.Time {
+		src := source()
+		if src == nil || ctx.Err() != nil {
+			return time.Time{}
+		}
+		readCtx, cancelRead := context.WithTimeout(ctx, trayReadTimeout)
+		working, waiting, err := src(readCtx)
+		cancelRead()
 		text := ""
 		if err != nil {
 			text = "Gormlin: status unavailable"
@@ -67,12 +69,12 @@ func pollTrayStatus(stop <-chan struct{}, source func() TrayStatusSource, publis
 		} else {
 			text = trayStatusText(working, waiting)
 		}
-		if text == last {
-			continue
+		if text != last {
+			slog.Info("shell.tray.status", seam.LogKeyModule, string(seam.ModuleShell),
+				"working", working, "waiting", waiting, "text", text, "previous", last)
+			last = text
+			publish(text)
 		}
-		slog.Info("shell.tray.status", seam.LogKeyModule, string(seam.ModuleShell),
-			"working", working, "waiting", waiting, "text", text, "previous", last)
-		last = text
-		publish(text)
-	}
+		return time.Time{}
+	}}.Run(ctx)
 }

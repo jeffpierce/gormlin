@@ -12,6 +12,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/message"
 	"github.com/jeffpierce/gormlin/internal/policypark"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
 // policyParkRecoveryTimeout bounds one recovery pass over the active parks.
@@ -56,7 +57,7 @@ func (n *windowNormal) composePolicyParks(w *windowStartup, d windowDeps, alertS
 	// Both meters read the same usage authority used by admission/effect.
 	n.deps.TimePolicy = timePolicy
 	n.deps.MoneyPolicy = moneyPolicy
-	go host.run()
+	go host.run(n.stateHub.Subscribe(seam.StateTopicGlobalWork))
 	return nil
 }
 
@@ -87,47 +88,61 @@ func (h *policyParkHost) Close() {
 	}
 }
 
-func (h *policyParkHost) run() {
+// run recovers the active parks once at start and again only when a park is
+// created, ruled on or settled, or when work ends (an operation that held a
+// park may have left without settling it). A failed pass is retried on a
+// backoff while it keeps failing.
+func (h *policyParkHost) run(work *statewatch.Signal) {
 	defer close(h.done)
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for {
-		started := time.Now()
+	wake := h.store.SubscribePolicyParks()
+	defer wake.Close()
+	defer work.Close()
+	statewatch.Relay(h.ctx.Done(), work.C(), wake)
+	h.log.Info("policypark.recovery_started", "module", "conversation", "receipt", true,
+		"wakes_on", "policy park created, ruled or settled; work ended; a failed pass's retry")
+	retry := statewatch.Backoff{First: time.Second, Max: time.Minute}
+	statewatch.Loop{Wake: wake.C(), Gap: time.Second, Pass: func(started time.Time) time.Time {
 		ctx, cancel := context.WithTimeout(h.ctx, policyParkRecoveryTimeout)
-		err := h.restore(ctx)
+		defer cancel()
+		failed, err := h.restore(ctx)
 		switch {
 		case err == nil:
 			delete(h.lastCauses, "park_recovery")
 		case h.ctx.Err() != nil:
 			// Shutdown ended the cycle; that is not a recovery failure.
+			return time.Time{}
 		case errors.Is(ctx.Err(), context.DeadlineExceeded):
 			h.observeCause("park_recovery", "recovery_timeout", "elapsed_ms", time.Since(started).Milliseconds())
 		default:
 			h.observeError("park_recovery", err)
 		}
-		cancel()
-		select {
-		case <-h.ctx.Done():
-			return
-		case <-ticker.C:
+		if err == nil && !failed {
+			retry.Reset()
+			return time.Time{}
 		}
-	}
+		return time.Now().Add(retry.Next())
+	}}.Run(h.ctx)
 }
 
-func (h *policyParkHost) restore(ctx context.Context) error {
+// restore re-admits every active park whose operation is not running here and
+// syncs the alerts to the active set. failed reports that a park could not be
+// restored this pass.
+func (h *policyParkHost) restore(ctx context.Context) (bool, error) {
 	var after seam.OpaqueID
 	seen := make(map[seam.OpaqueID]bool)
 	var active []seam.PolicyParkView
+	failed := false
 	for {
 		page, err := h.store.ReadPolicyParks(ctx, seam.PolicyParkQuery{After: after, Limit: 100})
 		if err != nil {
-			return err
+			return failed, err
 		}
 		active = append(active, page.Items...)
 		for _, park := range page.Items {
 			seen[park.ParkID] = true
 			if err = h.messages.RestorePolicyPark(ctx, park.OperationID, park.ParkID, policyJournalSink{}); err != nil {
 				h.observeError(park.ParkID, err)
+				failed = true
 			} else {
 				delete(h.lastCauses, park.ParkID)
 			}
@@ -136,7 +151,7 @@ func (h *policyParkHost) restore(ctx context.Context) error {
 			break
 		}
 		if len(page.Items) == 0 || string(page.Items[len(page.Items)-1].ParkID) <= string(after) {
-			return errors.New("policy park recovery cursor did not advance")
+			return failed, errors.New("policy park recovery cursor did not advance")
 		}
 		after = page.Items[len(page.Items)-1].ParkID
 	}
@@ -147,7 +162,7 @@ func (h *policyParkHost) restore(ctx context.Context) error {
 			delete(h.lastCauses, id)
 		}
 	}
-	return nil
+	return failed, nil
 }
 
 func (h *policyParkHost) observeError(id seam.OpaqueID, err error) {

@@ -46,7 +46,8 @@ func (s *Service) reconcile(schedule seam.HeartbeatSchedule) bool {
 	}
 	cmd := seam.HeartbeatOccurrenceResolution{CommandID: resolutionCommandID(o, result.ReceiptID), OccurrenceID: o.OccurrenceID, ExpectedResolutionRevision: o.ResolutionRevision, Resolution: resolution, ReferenceID: result.ReceiptID, HoldReason: terminalCause(result)}
 	if _, err = s.Store.ResolveOccurrence(ctx, o.PrincipalID, cmd); err != nil {
-		s.notes.Fail(s.Logger, slog.LevelWarn, "resolve:"+string(o.OccurrenceID), err.Error(), "heartbeat.resolve_failed", "module", "heartbeat", "occurrence_id", o.OccurrenceID, "effect", "occurrence stays unresolved; retried each tick", "cause", err.Error())
+		s.retryLater()
+		s.notes.Fail(s.Logger, slog.LevelWarn, "resolve:"+string(o.OccurrenceID), err.Error(), "heartbeat.resolve_failed", "module", "heartbeat", "occurrence_id", o.OccurrenceID, "effect", "occurrence stays unresolved; retried on a backoff", "cause", err.Error())
 		return false
 	}
 	s.notes.Recover(s.Logger, "resolve:"+string(o.OccurrenceID), "heartbeat.resolve_recovered", "module", "heartbeat", "occurrence_id", o.OccurrenceID)
@@ -84,7 +85,8 @@ func resolutionCommandID(o seam.HeartbeatOccurrence, receipt seam.OpaqueID) seam
 func (s *Service) reconcileFromTranscript(ctx context.Context, schedule seam.HeartbeatSchedule, o seam.HeartbeatOccurrence) bool {
 	wake, err := s.Conversations.ReadHistoricalTranscriptWake(ctx, o.Destination, heartbeatInboxSourceRef(o))
 	if err != nil {
-		s.notes.Fail(s.Logger, slog.LevelWarn, "transcript:"+string(o.OccurrenceID), err.Error(), "heartbeat.transcript_read_failed", "module", "heartbeat", "occurrence_id", o.OccurrenceID, "effect", "occurrence stays unresolved; retried each tick", "cause", err.Error())
+		s.retryLater()
+		s.notes.Fail(s.Logger, slog.LevelWarn, "transcript:"+string(o.OccurrenceID), err.Error(), "heartbeat.transcript_read_failed", "module", "heartbeat", "occurrence_id", o.OccurrenceID, "effect", "occurrence stays unresolved; retried on a backoff", "cause", err.Error())
 		return false
 	}
 	s.notes.Recover(s.Logger, "transcript:"+string(o.OccurrenceID), "heartbeat.transcript_read_recovered", "module", "heartbeat", "occurrence_id", o.OccurrenceID)
@@ -99,12 +101,14 @@ func (s *Service) reconcileFromTranscript(ctx context.Context, schedule seam.Hea
 		return true
 	}
 	if err := s.Store.RememberRestartedWake(o.PrincipalID, o.OccurrenceID, wake.WorkOriginID); err != nil {
+		s.retryLater()
 		s.notes.Fail(s.Logger, slog.LevelWarn, "transcript_identity:"+string(o.OccurrenceID), err.Error(), "heartbeat.transcript_identity_failed", "cause", err.Error())
 		return false
 	}
 	cmd := seam.HeartbeatOccurrenceResolution{CommandID: resolutionCommandID(o, wake.Result.ReceiptID), OccurrenceID: o.OccurrenceID, ExpectedResolutionRevision: o.ResolutionRevision, Resolution: resolution, ReferenceID: wake.Result.ReceiptID, HoldReason: terminalCause(wake.Result)}
 	if _, err = s.Store.ResolveOccurrence(ctx, o.PrincipalID, cmd); err != nil {
-		s.notes.Fail(s.Logger, slog.LevelWarn, "resolve:"+string(o.OccurrenceID), err.Error(), "heartbeat.resolve_failed", "module", "heartbeat", "occurrence_id", o.OccurrenceID, "effect", "occurrence stays unresolved; retried each tick", "cause", err.Error())
+		s.retryLater()
+		s.notes.Fail(s.Logger, slog.LevelWarn, "resolve:"+string(o.OccurrenceID), err.Error(), "heartbeat.resolve_failed", "module", "heartbeat", "occurrence_id", o.OccurrenceID, "effect", "occurrence stays unresolved; retried on a backoff", "cause", err.Error())
 		return false
 	}
 	s.notes.Recover(s.Logger, "resolve:"+string(o.OccurrenceID), "heartbeat.resolve_recovered", "module", "heartbeat", "occurrence_id", o.OccurrenceID)

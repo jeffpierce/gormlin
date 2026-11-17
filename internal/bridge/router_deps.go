@@ -81,7 +81,10 @@ type Deps struct {
 	Lanes                      *Lanes
 	// StateSources own pushed topics (state_push.go); Publish hands each the router's sink.
 	StateSources []StateSource
-	Log          *slog.Logger
+	// StateObserver also receives every topic the sources report, for the
+	// host's own services (internal/statewatch). Nil is valid.
+	StateObserver seam.StateChangeSink
+	Log           *slog.Logger
 	// StageRect consumes gormlin.stage.rect.v1 (route_stagerect.go).
 	StageRect StageRectHandler
 	// WindowControl consumes gormlin.window.control.v1

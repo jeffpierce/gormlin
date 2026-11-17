@@ -10,6 +10,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 	"github.com/zalando/go-keyring"
 )
 
@@ -20,7 +21,12 @@ type Admin struct {
 	keyring keyring.Keyring
 	log     *slog.Logger
 	st      adminState
+	// saved raises Subscribe's signals when the settings are saved.
+	saved statewatch.Hub
 }
+
+// Subscribe returns a signal raised whenever the Discord settings are saved.
+func (a *Admin) Subscribe() *statewatch.Signal { return a.saved.Subscribe() }
 
 func NewAdmin(l *homes.Homes, logger *slog.Logger) *Admin {
 	if logger == nil {
@@ -103,6 +109,7 @@ func (a *Admin) ApplyDiscordAdmin(ctx context.Context, endpoint seam.SurfaceEndp
 	if command.ReplaceCredential && oldRef != "" {
 		_ = a.keyring.Delete(credentialService, string(oldRef))
 	}
+	a.saved.WakeAll()
 	a.log.Info("discord admin settings saved", "module", "discord", "principal_id", endpoint.PrincipalID,
 		"integration_id", next.IntegrationID, "revision", next.Revision, "enabled", next.Enabled,
 		"credential_generation", next.CredentialGeneration, "binding_revision", next.BindingRevision, "command_id", command.CommandID)

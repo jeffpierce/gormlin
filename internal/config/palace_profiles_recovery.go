@@ -118,6 +118,22 @@ func (a *Authority) reconcilePalaceProfilesLocked(ctx context.Context, b *palace
 		"elapsed_ms", time.Since(started).Milliseconds())
 }
 
+// PalaceProfilesRetryAt reports whether a saved Palace profile change has not
+// reached the native catalog yet, and from when Read may try it again. The
+// host's refresh reads again then; nothing else waits on a clock for it.
+func (a *Authority) PalaceProfilesRetryAt() (time.Time, bool) {
+	if a == nil {
+		return time.Time{}, false
+	}
+	a.palaceProfilesBindingMu.Lock()
+	defer a.palaceProfilesBindingMu.Unlock()
+	b := a.palaceProfilesBinding
+	if b == nil || !b.pending {
+		return time.Time{}, false
+	}
+	return b.nextRetry, true
+}
+
 func (b *palaceProfileBinding) cause(desired []seam.PalaceProfile) string {
 	if validatePalaceProfiles(desired) != nil {
 		return "saved_profiles_invalid"

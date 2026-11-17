@@ -51,6 +51,7 @@ func (s *Store) createPolicyParkLocked(view seam.UsageAttemptView, preparation s
 	policyHolds.holds[parkID] = &policyHold{id: parkID, principal: owner.PrincipalID, conversation: a.ConversationID, operation: a.OperationID,
 		state: "parked", reason: view.Reason, revision: 1, created: a.AdmittedAt.UTC(), updated: a.AdmittedAt.UTC(),
 		checkpoint: preparation.Checkpoint, owner: owner, usage: view, store: s}
+	policyParkChanged()
 	s.log.Info("conversation.policy_park.created", "module", "conversation", "park_id", parkID, "operation_id", a.OperationID,
 		"conversation_id", a.ConversationID, "reason", view.Reason, "phase", preparation.Checkpoint.Phase,
 		"before_provider_request", preparation.Checkpoint.BeforeProviderRequest, "durable", true)
@@ -68,6 +69,7 @@ func (s *Store) AttachPolicyParkSource(parkID seam.OpaqueID, command seam.SendCo
 		return catalogError(seam.CodeConversationMissing, "policy_park_missing", "The pending policy park is no longer available.")
 	}
 	h.command, h.accepted = &command, &accepted
+	policyParkChanged()
 	return nil
 }
 

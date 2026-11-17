@@ -9,6 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/providerhost"
 	"github.com/jeffpierce/gormlin/internal/requesttargets"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 	"github.com/jeffpierce/gormlin/internal/usagevaluation"
 )
 
@@ -25,6 +26,9 @@ func (c *normalComposition) metadata(ctx context.Context) error {
 func (c *normalComposition) foundation(ctx context.Context) error {
 	w := c.w
 	d := c.d
+	if c.normal.stateHub == nil {
+		c.normal.stateHub = statewatch.NewHub()
+	}
 	w.store.SetUsageAttemptSource(c.d.usage)
 	var topology seam.ProviderAdminReader
 	var inventory requesttargets.InventoryReader

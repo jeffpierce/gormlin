@@ -138,6 +138,22 @@ func (s *Store) DiscordNotificationCanAttempt(ctx context.Context, eventID strin
 	return pin.NextAttempt.IsZero() || !time.Now().UTC().Before(pin.NextAttempt)
 }
 
+// NextDiscordAttempt is the earliest future moment a rate-limited pending
+// notice may be sent again; false when none waits on a time. A notice whose
+// moment has passed waits on its session instead.
+func (s *Store) NextDiscordAttempt() (time.Time, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	var next time.Time
+	for _, pin := range s.discord {
+		if pin.State == "pending" && !pin.ReplayUncertain && pin.NextAttempt.After(now) && (next.IsZero() || pin.NextAttempt.Before(next)) {
+			next = pin.NextAttempt
+		}
+	}
+	return next, !next.IsZero()
+}
+
 func (s *Store) NoteDiscordNotification(ctx context.Context, eventID, cause string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

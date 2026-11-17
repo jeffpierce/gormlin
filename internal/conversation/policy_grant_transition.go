@@ -23,6 +23,7 @@ func retainGrantTransition(h *policyHold, g *policyRuling, receipt seam.PolicyPa
 		}
 		h.reason, h.updated = g.receipt.Cause, receipt.UpdatedAt
 		h.revision++
+		policyParkChanged()
 		if g.store != nil {
 			g.store.log.Error("conversation.policy_grant.transition_unconfirmed", "module", "conversation", "receipt", true,
 				"park_id", h.id, "command_id", receipt.CommandID, "attempt_id", receipt.AuthorizedAttemptID,

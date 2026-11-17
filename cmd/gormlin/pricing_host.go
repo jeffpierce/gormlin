@@ -9,23 +9,32 @@ import (
 	"github.com/jeffpierce/gormlin/internal/pricing"
 	"github.com/jeffpierce/gormlin/internal/providerhost"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
-// pricingCheckInterval is how often the sources are looked at. A source with
-// a successful snapshot is fetched again only when that snapshot is older than
-// pricingMaxAge; a source that failed is fetched again at the next look, so a
-// price list that did not load at startup is not missing for an hour.
+// A source with a successful snapshot is fetched again when that snapshot is
+// pricingMaxAge old; a source whose fetch failed is fetched again
+// pricingCheckInterval after that attempt, so a price list that did not load
+// at startup is not missing for a day. One timer is armed for the earliest of
+// those moments (nextRefresh); nothing wakes in between.
 const pricingCheckInterval = 5 * time.Minute
 const pricingMaxAge = 24 * time.Hour
 
-// pricingIdentityCheckInterval is how often a saved snapshot is checked
-// against the model inventory. Both start at boot and model discovery keeps
+// pricingInventoryGap is the least time between two looks that model
+// inventory changes started. Both start at boot and model discovery keeps
 // nothing across a restart (internal/modeldiscovery memory.go), so a pricing
 // page fetched before the account's model list was read maps no Anthropic
-// row to a model and every Anthropic price is missing until it is re-mapped.
-// The check is in memory; it refetches only when a row is recoverable, and
-// once per source and inventory fingerprint (refreshForIdentityGap).
-var pricingIdentityCheckInterval = 30 * time.Second
+// row to a model and every Anthropic price is missing until it is re-mapped;
+// each change to the inventory is the moment to look. The look is in memory;
+// it refetches only when a row is recoverable, and once per source and
+// inventory fingerprint (refreshForIdentityGap).
+var pricingInventoryGap = 5 * time.Second
+
+// pricingInventoryChanges is the model inventory's change notification
+// (modeldiscovery.Authority.SubscribeInventory).
+type pricingInventoryChanges interface {
+	SubscribeInventory() *statewatch.Signal
+}
 
 type pricingHost struct {
 	*pricing.Store
@@ -44,14 +53,18 @@ type pricingHost struct {
 }
 
 func newPricingHost(lifetime context.Context, inventory seam.PricingModelInventory, log *slog.Logger) *pricingHost {
-	return newPricingHostWithStore(lifetime, pricing.NewStore(log, nil, inventory), log)
+	return newPricingHostWithStore(lifetime, pricing.NewStore(log, nil, inventory), inventory, log)
 }
 
-func newPricingHostWithStore(lifetime context.Context, store *pricing.Store, log *slog.Logger) *pricingHost {
+func newPricingHostWithStore(lifetime context.Context, store *pricing.Store, inventory seam.PricingModelInventory, log *slog.Logger) *pricingHost {
 	ctx, cancel := context.WithCancel(lifetime)
 	host := &pricingHost{Store: store, cancel: cancel, done: make(chan struct{}), log: log,
 		identityAttempts: make(map[string]string), settleAttempts: make(map[string]time.Time)}
-	go host.run(ctx)
+	var changes *statewatch.Signal
+	if source, ok := inventory.(pricingInventoryChanges); ok {
+		changes = source.SubscribeInventory()
+	}
+	go host.run(ctx, changes)
 	return host
 }
 
@@ -70,23 +83,43 @@ func (h *pricingHost) Close() {
 	<-h.done
 }
 
-func (h *pricingHost) run(ctx context.Context) {
+// run looks at the sources once at start, then at the earliest moment one is
+// due a refresh, and when the model inventory changes (a snapshot may now map
+// to models it could not name).
+func (h *pricingHost) run(ctx context.Context, inventory *statewatch.Signal) {
 	defer close(h.done)
-	ticker := time.NewTicker(pricingCheckInterval)
-	defer ticker.Stop()
-	identity := time.NewTicker(pricingIdentityCheckInterval)
-	defer identity.Stop()
-	h.refreshDue(ctx)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			h.refreshDue(ctx)
-		case <-identity.C:
-			h.identityGaps(ctx)
+	defer inventory.Close()
+	h.log.Info("pricing refresh started", "module", "pricing", "receipt", true,
+		"wakes_on", "each source's next refresh time (its snapshot 24h old, or 5m after a failed fetch); a model inventory change")
+	statewatch.Loop{Wake: inventory.C(), Gap: pricingInventoryGap, Pass: func(time.Time) time.Time {
+		h.refreshDue(ctx)
+		return h.nextRefresh(ctx)
+	}}.Run(ctx)
+}
+
+// nextRefresh is the earliest moment a source is due: its snapshot reaching
+// pricingMaxAge, or pricingCheckInterval after a fetch that did not succeed.
+func (h *pricingHost) nextRefresh(ctx context.Context) time.Time {
+	now := time.Now().UTC()
+	status, err := h.Store.Status(ctx)
+	if err != nil {
+		return now.Add(pricingCheckInterval)
+	}
+	var next time.Time
+	for _, source := range status.Sources {
+		at := now.Add(pricingCheckInterval)
+		switch {
+		case source.State == "available" && source.ParserVersion == pricing.ParserVersion && source.LastSuccessAt != nil:
+			at = source.LastSuccessAt.Add(pricingMaxAge)
+		case source.LastObservedAt != nil:
+			at = source.LastObservedAt.Add(pricingCheckInterval)
+		}
+		if next.IsZero() || at.Before(next) {
+			next = at
 		}
 	}
+	h.log.Debug("pricing refresh armed", "module", "pricing", "next_refresh_at", next, "sources", len(status.Sources))
+	return next
 }
 
 func (h *pricingHost) refreshDue(ctx context.Context) {
@@ -117,23 +150,6 @@ func (h *pricingHost) refreshDue(ctx context.Context) {
 		cancel()
 		if err != nil && ctx.Err() == nil {
 			h.log.Warn("pricing refresh did not settle", "effect", "prices_not_refreshed_this_cycle", "module", "pricing", "vendor_id", source.VendorID, "cause", err)
-		}
-	}
-}
-
-// identityGaps re-maps each saved snapshot whose rows the current model
-// inventory can now name (refreshForIdentityGap).
-func (h *pricingHost) identityGaps(ctx context.Context) {
-	status, err := h.Store.Status(ctx)
-	if err != nil {
-		return
-	}
-	for _, source := range status.Sources {
-		if ctx.Err() != nil {
-			return
-		}
-		if source.State == "available" && source.SnapshotID != "" {
-			h.refreshForIdentityGap(ctx, source)
 		}
 	}
 }

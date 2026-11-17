@@ -86,8 +86,8 @@ func NewTaskbarBadgeSender(hwnd uintptr, readiness <-chan struct{}, readinessErr
 	case <-s.ready:
 	case <-timer.C:
 		// The host may receive TaskbarButtonCreated after this bounded
-		// constructor wait. Keep the STA waiter alive; the delivery poller
-		// can retry once Available reports the late initialization.
+		// constructor wait. Keep the STA waiter alive; the delivery writes
+		// the badge when Ready closes.
 	}
 	return s
 }

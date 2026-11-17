@@ -9,6 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
 const (
@@ -44,6 +45,8 @@ type Authority struct {
 	mu      sync.Mutex
 	flights map[seam.OpaqueID]flight
 	mem     memory
+	// inventory raises SubscribeInventory's signals (inventory_changes.go).
+	inventory statewatch.Hub
 }
 
 type flight struct {

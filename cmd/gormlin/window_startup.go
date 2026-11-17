@@ -118,6 +118,9 @@ func (w *windowStartup) finalize(ctx context.Context) (err error) {
 		return err
 	}
 	normal.router = router
+	// Every source now reports into the hub; a change made before this point
+	// is read once by each service that follows it.
+	normal.stateHub.WakeAll()
 	w.mu.Lock()
 	w.published = true
 	w.mu.Unlock()

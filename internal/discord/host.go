@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
 type Host struct {
@@ -33,6 +34,10 @@ type Host struct {
 	retryAt          time.Time
 	retryRevision    uint64
 	retryGeneration  int64
+	// wake is raised when the host has something to look at (host_loop.go);
+	// readiness raises the alert delivery when the session or settings move.
+	wake      *statewatch.Signal
+	readiness statewatch.Hub
 }
 
 func NewHost(ctx context.Context, admin *Admin, sink seam.DiscordDeliverySink, endpoint seam.SurfaceEndpoint,
@@ -49,7 +54,7 @@ func NewHost(ctx context.Context, admin *Admin, sink seam.DiscordDeliverySink, e
 	}
 	lifetime, cancel := context.WithCancel(ctx)
 	host := &Host{admin: admin, sink: sink, endpoint: endpoint, ingress: ingress, importAttachment: importAttachment, log: logger,
-		ctx: lifetime, cancel: cancel, done: make(chan struct{})}
+		ctx: lifetime, cancel: cancel, done: make(chan struct{}), wake: statewatch.NewSignal()}
 	if len(readers) > 0 {
 		host.readArtifact = readers[0]
 	}
@@ -63,22 +68,9 @@ func (h *Host) Close() error {
 	return h.stopGateway()
 }
 
-func (h *Host) run() {
-	defer close(h.done)
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
-	for {
-		h.reconcile()
-		h.deliverOne()
-		select {
-		case <-h.ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
-}
-
-func (h *Host) reconcile() {
+// reconcile brings the Gateway to the saved settings. It reports whether the
+// settings could not be read, which is retried on a backoff.
+func (h *Host) reconcile() (unreadable bool) {
 	settings, token, err := h.admin.ReadRuntimeConfig(h.ctx, h.endpoint)
 	if err != nil {
 		if cause := err.Error(); cause != h.lastConfigCause {
@@ -86,7 +78,7 @@ func (h *Host) reconcile() {
 			h.log.Warn("discord runtime config unreadable", "module", "discord", "effect", "Discord stays disconnected", "config_revision", settings.Revision, "cause", cause)
 			h.observeFailure(settings, err)
 		}
-		return
+		return true
 	}
 	h.lastConfigCause = ""
 	if !settings.Enabled {
@@ -142,10 +134,11 @@ func (h *Host) reconcile() {
 		}
 		h.observeFailure(settings, err)
 	}
+	return false
 }
 
 // markFailed stops reconnect attempts for this exact configuration. A bad
-// token or intent would otherwise re-identify every two seconds and exhaust
+// token or intent would otherwise re-identify on every look and exhaust
 // Discord's daily identify limit; saving the settings again retries.
 func (h *Host) markFailed(settings seam.DiscordAdminSettings) {
 	h.mu.Lock()
@@ -182,6 +175,7 @@ func (h *Host) observeReady(settings seam.DiscordAdminSettings, destination seam
 	}
 	h.log.Info("discord gateway authenticated", "module", "discord", "integration_id", destination.IntegrationID,
 		"binding_revision", destination.BindingRev, "config_revision", destination.ConfigRev)
+	h.sessionChanged()
 }
 
 func (h *Host) observeFailure(settings seam.DiscordAdminSettings, cause error) {

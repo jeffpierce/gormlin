@@ -7,7 +7,12 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
+
+// deliveryGap is the least time between two delivery passes that changes
+// started: a burst of alert-view changes is read once at its end.
+const deliveryGap = 250 * time.Millisecond
 
 type ToastSender interface {
 	Available() bool
@@ -77,21 +82,27 @@ func (d *ToastDelivery) Close() {
 		closer.Close()
 	}
 }
+
+// loop delivers once at start and then each time the alert view may have
+// changed (Store.Subscribe); nothing runs while the view stands still.
 func (d *ToastDelivery) loop(ctx context.Context) {
 	defer close(d.done)
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
-	d.deliver(ctx)
-	for {
+	changes := d.store.Subscribe()
+	defer changes.Close()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
 		select {
-		case <-ctx.Done():
-			return
 		case <-d.stop:
-			return
-		case <-ticker.C:
-			d.deliver(ctx)
+			cancel()
+		case <-ctx.Done():
 		}
-	}
+	}()
+	d.log.Info("alerts toast delivery started", "module", "alerts", "receipt", true, "wakes_on", "alert view change")
+	statewatch.Loop{Wake: changes.C(), Gap: deliveryGap, Pass: func(time.Time) time.Time {
+		d.deliver(ctx)
+		return time.Time{}
+	}}.Run(ctx)
 }
 
 // sinkState reports whether the native sink can deliver now and why not,

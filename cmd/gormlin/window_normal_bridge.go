@@ -30,6 +30,7 @@ func (c *normalComposition) bridgeDeps(ctx context.Context) error {
 		Store: w.store, Conversations: w.store, ConversationPreferences: c.preferences, Journal: w.store, Endpoint: &w.surface.Endpoint,
 		GlobalWork:              c.globalWork,
 		StateSources:            []bridge.StateSource{w.store},
+		StateObserver:           c.normal.stateHub,
 		WorkerRoster:            w.store,
 		WorkerRosterStop:        w.store,
 		ContextCheckpointStatus: w.store, NativeContextStatus: w.store, ContextRollovers: w.store,

@@ -11,6 +11,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
 // agentPresenceRuntime registers the agents served by this host's common work
@@ -53,24 +54,52 @@ func (r *agentPresenceRuntime) Close() {
 	<-r.done
 }
 
+// loop assigns presence once at start and again when the settings change (the
+// agents and their routes), when a registration's lease is due for renewal,
+// or when a failed change is retried.
 func (r *agentPresenceRuntime) loop(ctx context.Context) {
 	defer close(r.done)
-	ticker := time.NewTicker(10 * time.Second)
-	defer ticker.Stop()
-	r.reconcile(ctx)
-	for {
-		select {
-		case <-ctx.Done():
-			closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			for id, a := range r.assignments {
-				r.withdraw(closeCtx, id, a)
-			}
-			return
-		case <-ticker.C:
-			r.reconcile(ctx)
+	changes := statewatch.NewSignal()
+	unsubscribe := r.configuration.Subscribe(func(config.Snapshot) { changes.Raise() })
+	defer unsubscribe()
+	r.log.Info("agent.presence.started", "module", "agents", "receipt", true,
+		"wakes_on", "settings change, a registration's lease renewal time, a failed change's retry")
+	retry := statewatch.Backoff{First: time.Second, Max: 30 * time.Second}
+	statewatch.Loop{Wake: changes.C(), Gap: time.Second, Pass: func(now time.Time) time.Time {
+		failed := r.reconcile(ctx)
+		next := r.nextRenewal()
+		if !failed {
+			retry.Reset()
+			return next
+		}
+		if at := now.Add(retry.Next()); next.IsZero() || at.Before(next) {
+			next = at
+		}
+		return next
+	}}.Run(ctx)
+	closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for id, a := range r.assignments {
+		r.withdraw(closeCtx, id, a)
+	}
+}
+
+// presenceRenewMargin is how long before a lease ends it is renewed: a 30s
+// lease is renewed 10s after it was granted.
+const presenceRenewMargin = 20 * time.Second
+
+// nextRenewal is the earliest moment a held lease must be renewed.
+func (r *agentPresenceRuntime) nextRenewal() time.Time {
+	var next time.Time
+	for _, a := range r.assignments {
+		if a.registration == nil || a.registration.State == seam.PresenceWithdrawn {
+			continue
+		}
+		if at := a.registration.ExpiresAt.Add(-presenceRenewMargin); next.IsZero() || at.Before(next) {
+			next = at
 		}
 	}
+	return next
 }
 
 func (r *agentPresenceRuntime) desired(ctx context.Context) (map[seam.OpaqueID]seam.StandingRoute, error) {
@@ -149,20 +178,24 @@ func samePresenceRoute(a, b seam.StandingRoute) bool {
 	return a.RouteID == b.RouteID && a.Revision == b.Revision && a.Target.StandingAgentID == b.Target.StandingAgentID && a.Target.ConversationID == b.Target.ConversationID
 }
 
-func (r *agentPresenceRuntime) reconcile(lifetime context.Context) {
+// reconcile brings the registrations to the desired set and renews the held
+// leases. It reports whether any read or change failed and must be retried.
+func (r *agentPresenceRuntime) reconcile(lifetime context.Context) (failed bool) {
 	defer r.publish()
 	ctx, cancel := context.WithTimeout(lifetime, 5*time.Second)
 	defer cancel()
 	desired, err := r.desired(ctx)
 	if err != nil {
 		r.failure("assignment_read", "", err)
-		return
+		return true
 	}
 	for id, a := range r.assignments {
 		route, found := desired[id]
 		if !found || !samePresenceRoute(a.route, route) {
 			if r.withdraw(ctx, id, a) {
 				delete(r.assignments, id)
+			} else {
+				failed = true
 			}
 		}
 	}
@@ -181,12 +214,15 @@ func (r *agentPresenceRuntime) reconcile(lifetime context.Context) {
 			a.registration, a.command, a.action = nil, "", ""
 			a.route = route
 		}
+		action := "renew"
 		if a.registration == nil {
-			r.mutate(ctx, id, a, "register")
-		} else {
-			r.mutate(ctx, id, a, "renew")
+			action = "register"
+		}
+		if !r.mutate(ctx, id, a, action) {
+			failed = true
 		}
 	}
+	return failed
 }
 
 func (r *agentPresenceRuntime) publish() {

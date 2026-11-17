@@ -28,9 +28,10 @@ func (h *Host) connectionLost(settings seam.DiscordAdminSettings, lost *Gateway,
 	h.observeFailure(settings, cause)
 	if IsFatalGatewayClose(cause) {
 		h.markFailed(settings)
-		return
+	} else {
+		h.scheduleReconnect(settings, cause)
 	}
-	h.scheduleReconnect(settings, cause)
+	h.sessionChanged()
 }
 
 func (h *Host) scheduleReconnect(settings seam.DiscordAdminSettings, cause error) {

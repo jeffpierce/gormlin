@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
 // The notification-area icon lives on its own locked OS thread with a hidden
@@ -38,13 +39,17 @@ type tray struct {
 	readyWindow    chan struct{}
 	done           chan struct{}
 	taskbarCreated uint32
+	// wake is raised when the work counts may have changed (TrayStatusChanged).
+	wake *statewatch.Signal
+	// recreated runs when Explorer restarts and rebuilds the taskbar.
+	recreated atomic.Pointer[func()]
 }
 
 var activeTray atomic.Pointer[tray]
 
 // startTray adds the notification icon. Called once, when the main window exists.
 func (s *Shell) startTray() error {
-	t := &tray{shell: s, stop: make(chan struct{}), done: make(chan struct{}), readyWindow: make(chan struct{})}
+	t := &tray{shell: s, stop: make(chan struct{}), done: make(chan struct{}), readyWindow: make(chan struct{}), wake: statewatch.NewSignal()}
 	if !activeTray.CompareAndSwap(nil, t) {
 		return fmt.Errorf("shell: tray icon already started")
 	}
@@ -60,7 +65,7 @@ func (s *Shell) startTray() error {
 		t.requestStop()
 		return fmt.Errorf("shell: tray icon thread did not start within %s", trayStartTimeout)
 	}
-	go pollTrayStatus(t.stop, func() TrayStatusSource {
+	go followTrayStatus(t.stop, t.wake.C(), func() TrayStatusSource {
 		if p := t.source.Load(); p != nil {
 			return *p
 		}
@@ -75,6 +80,22 @@ func (s *Shell) SetTrayStatusSource(src TrayStatusSource) {
 		return
 	}
 	s.tray.source.Store(&src)
+	s.tray.wake.Raise()
+}
+
+// TrayStatusChanged says the work counts the tray shows may have changed.
+func (s *Shell) TrayStatusChanged() {
+	if s != nil && s.tray != nil {
+		s.tray.wake.Raise()
+	}
+}
+
+// OnTaskbarRecreated names what runs when Explorer restarts and rebuilds the
+// taskbar, which drops every overlay a window had set.
+func (s *Shell) OnTaskbarRecreated(fn func()) {
+	if s != nil && s.tray != nil && fn != nil {
+		s.tray.recreated.Store(&fn)
+	}
 }
 
 // stopTray removes the icon and waits (bounded) for the tray thread.

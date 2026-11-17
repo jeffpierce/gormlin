@@ -24,6 +24,9 @@ type Config struct {
 	Endpoint      seam.SurfaceEndpoint
 	Lifetime      context.Context
 	Logger        *slog.Logger
+	// WorkChanges is raised when conversation work moves (an inbox item or a
+	// turn's result). The scheduler reads an enrolled wake's result then.
+	WorkChanges <-chan struct{}
 }
 
 type Prepared = seam.HeartbeatPrepared

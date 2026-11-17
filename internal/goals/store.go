@@ -10,6 +10,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
 // ErrContinuationInactive means an explicit lifecycle change superseded an
@@ -34,6 +35,8 @@ type Store struct {
 		count  int
 		logged time.Time
 	}
+	// watch raises the subscribers of goal writes (changes.go).
+	watch statewatch.Hub
 }
 
 // SetAcceptedWorkStarter is composed before goal commands are admitted.

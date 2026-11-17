@@ -1,7 +1,6 @@
 package sso
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -25,6 +24,9 @@ type Store struct {
 	log      *slog.Logger
 	mu       sync.Mutex
 	snapshot atomic.Pointer[policySnapshot]
+	// checkedAt reports when the settings files were last confirmed
+	// unchanged on disk (FollowFiles).
+	checkedAt atomic.Pointer[func() time.Time]
 }
 
 func NewStore(sec Section, log *slog.Logger) *Store {
@@ -93,31 +95,33 @@ func (s *Store) Refresh() {
 	s.snapshot.Store(&v)
 }
 
-// Watch follows hand edits to both settings files for this authority lifetime.
-// Publication has no configuration revision of its own; the settings overlay
-// remains authoritative, including invalid edits and recovery.
-func (s *Store) Watch(ctx context.Context) {
-	func() {
-		ticker := time.NewTicker(time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				s.Refresh()
-			}
-		}
-	}()
+// FollowFiles makes the snapshot follow hand edits to both settings files:
+// the host's settings files watch calls Refresh when either changed on disk,
+// and checkedAt reports when that watch last looked, which is when an
+// unchanged snapshot was last confirmed current. Publication has no
+// configuration revision of its own; the settings overlay remains
+// authoritative, including invalid edits and recovery.
+func (s *Store) FollowFiles(checkedAt func() time.Time) {
+	if checkedAt != nil {
+		s.checkedAt.Store(&checkedAt)
+	}
 }
 
-// A stalled refresh cannot retain permissive policy indefinitely.
+// A stalled refresh cannot retain permissive policy indefinitely: the snapshot
+// is current only when it was read, or the files confirmed unchanged, within
+// the last three seconds.
 func (s *Store) currentSnapshot() policySnapshot {
 	v := s.snapshot.Load()
 	if v == nil {
 		return policySnapshot{err: fmt.Errorf("secure policy snapshot unavailable")}
 	}
-	if time.Since(v.observed) > 3*time.Second {
+	observed := v.observed
+	if checked := s.checkedAt.Load(); checked != nil {
+		if at := (*checked)(); at.After(observed) {
+			observed = at
+		}
+	}
+	if time.Since(observed) > 3*time.Second {
 		return policySnapshot{raw: v.raw, err: fmt.Errorf("secure policy refresh overdue")}
 	}
 	return *v

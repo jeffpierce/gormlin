@@ -2,22 +2,31 @@ package alerts
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
-// TaskbarBadgeDelivery samples current host state rather than counting retained
-// notifications. Periodic reapplication also restores overlays after Explorer
-// recreates the taskbar. Only one sample and native update can be in flight.
+// badgeGap is the least time between two badge reads that changes started:
+// usage moves with every recorded request, so a burst is read once.
+var badgeGap = 2 * time.Second
+
+// TaskbarBadgeDelivery writes the current waiting state to the native badge.
+// It reads the badge once at start and again only when the alert view or a
+// ceiling's inputs change (CeilingsChanged), a ceiling period starts or ends,
+// the native sink becomes ready, the taskbar is recreated (Reapply), or a
+// failed write is retried. Only one read and native update is in flight.
 type TaskbarBadgeDelivery struct {
 	authority seam.AlertsAuthority
 	sender    TaskbarBadgeSender
 	log       *slog.Logger
+	wake      *statewatch.Signal
+	force     atomic.Bool
 	mu        sync.Mutex
 	cancel    context.CancelFunc
 	done      chan struct{}
@@ -26,11 +35,39 @@ type TaskbarBadgeDelivery struct {
 	closeOnce sync.Once
 }
 
+// badgeReader is the authority's badge-only read (Authority.ReadBadge).
+type badgeReader interface {
+	ReadBadge(context.Context) (seam.AlertBadgeObservation, time.Time, error)
+}
+
+type badgeSubscriber interface{ Subscribe() *statewatch.Signal }
+
+// badgeSinkReady is an optional sender verb: closed once the native sink has
+// finished starting, whether or not it became available.
+type badgeSinkReady interface{ Ready() <-chan struct{} }
+
 func NewTaskbarBadgeDelivery(authority seam.AlertsAuthority, sender TaskbarBadgeSender, log *slog.Logger) *TaskbarBadgeDelivery {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &TaskbarBadgeDelivery{authority: authority, sender: sender, log: log, done: make(chan struct{})}
+	return &TaskbarBadgeDelivery{authority: authority, sender: sender, log: log, wake: statewatch.NewSignal(), done: make(chan struct{})}
+}
+
+// CeilingsChanged reports that usage or the ceiling rules moved, which can
+// change whether a ceiling stopped dispatch.
+func (d *TaskbarBadgeDelivery) CeilingsChanged() {
+	if d != nil {
+		d.wake.Raise()
+	}
+}
+
+// Reapply writes the badge again even when it has not changed: the taskbar
+// was recreated (Explorer restarted) and dropped its overlay.
+func (d *TaskbarBadgeDelivery) Reapply() {
+	if d != nil {
+		d.force.Store(true)
+		d.wake.Raise()
+	}
 }
 
 func (d *TaskbarBadgeDelivery) Start(ctx context.Context) error {
@@ -48,8 +85,7 @@ func (d *TaskbarBadgeDelivery) Start(ctx context.Context) error {
 	if d.authority == nil || d.sender == nil {
 		return fmt.Errorf("alerts: native taskbar badge sink unavailable")
 	}
-	// A host without any badge sink says so once at start instead of a
-	// polling loop that fails every tick.
+	// A host without any badge sink says so once at start.
 	if !sinkSupported(d.sender) {
 		return fmt.Errorf("alerts: native badge sink unavailable: %s", sinkReason(d.sender))
 	}
@@ -82,53 +118,22 @@ func (d *TaskbarBadgeDelivery) Close() {
 
 func (d *TaskbarBadgeDelivery) loop(ctx context.Context) {
 	defer close(d.done)
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
-	var previous, previousFailure string
-	for {
-		if ctx.Err() != nil {
-			return
-		}
-		readCtx, cancelRead := context.WithTimeout(ctx, 5*time.Second)
-		view, err := d.authority.Read(readCtx)
-		cancelRead()
-		badge := view.Badge
-		if err != nil {
-			badge = seam.AlertBadgeObservation{Observed: false, Reason: "Current alert state is unavailable."}
-		}
-		if ctx.Err() != nil {
-			return
-		}
-		writeCtx, cancelWrite := context.WithTimeout(ctx, 3*time.Second)
-		writeErr := d.sender.Set(writeCtx, badge)
-		cancelWrite()
-		// The failure text is the cause alone; which step failed is its own field.
-		failure, stage := "", ""
-		switch {
-		case err != nil:
-			failure, stage = err.Error(), "read"
-		case writeErr != nil:
-			failure, stage = writeErr.Error(), "write"
-		}
-		signature := fmt.Sprintf("%t/%d/%t", badge.Observed, badge.WaitingCount, badge.CeilingStopped)
-		absent := err == nil && errors.Is(writeErr, errBadgeServiceAbsent)
-		if absent && failure != previousFailure {
-			d.log.Info("taskbar badge not shown", "module", "alerts", "receipt", true, "sink", badgeSinkName,
-				"decision", "skipped", "cause", failure, "effect", "this desktop shows no badge; the Alerts page says so")
-		} else if failure != "" && failure != previousFailure {
-			d.log.Warn("taskbar badge update failed", "module", "alerts", "sink", badgeSinkName, "stage", stage, "effect", "the taskbar badge is stale until the next successful update", "error", failure)
-		} else if failure == "" && (signature != previous || previousFailure != "") {
-			// sink_available=false: written, but the OS settings hide it (the
-			// sink's Reason, on the Alerts surface, says which).
-			d.log.Info("taskbar badge applied", "module", "alerts", "receipt", true, "sink", badgeSinkName,
-				"observed", badge.Observed, "waiting_count", badge.WaitingCount, "ceiling_stopped", badge.CeilingStopped,
-				"sink_available", d.sender.Available())
-		}
-		previous, previousFailure = signature, failure
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
+	if sub, ok := d.authority.(badgeSubscriber); ok {
+		changes := sub.Subscribe()
+		defer changes.Close()
+		statewatch.Relay(ctx.Done(), changes.C(), d.wake)
 	}
+	if ready, ok := d.sender.(badgeSinkReady); ok {
+		go func() {
+			select {
+			case <-ready.Ready():
+				d.Reapply()
+			case <-ctx.Done():
+			}
+		}()
+	}
+	d.log.Info("taskbar badge delivery started", "module", "alerts", "receipt", true, "sink", badgeSinkName,
+		"wakes_on", "alert view change, usage or ceiling rule change, a ceiling period boundary, native sink ready, taskbar recreated, a failed write's retry")
+	w := &badgeWriter{d: d, retry: statewatch.Backoff{First: 2 * time.Second, Max: time.Minute}}
+	statewatch.Loop{Wake: d.wake.C(), Gap: badgeGap, Pass: func(now time.Time) time.Time { return w.pass(ctx, now) }}.Run(ctx)
 }

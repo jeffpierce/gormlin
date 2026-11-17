@@ -103,6 +103,7 @@ func (s *Store) save(g *goal) error {
 	}
 	g.job.UpdatedAt = time.Now().UTC()
 	g.read = job
+	s.written()
 	return nil
 }
 

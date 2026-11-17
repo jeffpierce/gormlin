@@ -19,6 +19,7 @@ func (s *Store) SetStateChangeSink(sink seam.StateChangeSink) {
 // changed reports that the saved schedules or their last occurrences moved. Every schedule write, claim and
 // occurrence resolution is saved through persistLocked, so it is the one place that reports them.
 func (s *Store) changed() {
+	s.watch.WakeAll()
 	if box := s.sink.ref.Load(); box != nil && box.sink != nil {
 		box.sink.Changed(seam.StateTopicHeartbeat, seam.StateScopeGlobal, 0)
 	}

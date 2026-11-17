@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/billing"
 	"github.com/jeffpierce/gormlin/internal/bridge"
@@ -16,23 +17,28 @@ import (
 	"github.com/jeffpierce/gormlin/internal/review"
 	"github.com/jeffpierce/gormlin/internal/runartifacts"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 	"github.com/jeffpierce/gormlin/internal/teams"
 	"github.com/jeffpierce/gormlin/internal/toolface"
 	"github.com/jeffpierce/gormlin/internal/workexecution"
 )
 
 type windowNormal struct {
-	facePermissions  *toolface.FacePermissions
-	dag              *dagcontrol.Service
-	work             *workexecution.Executor
-	goals            *goalruntime.Runtime
-	pricing          *pricingHost
-	billing          *billing.Host
-	goalUsage        *goalUsageObserver
-	recoverGoals     func(context.Context) error
-	retryChildWakes  func(context.Context) error
-	childWakeRetry   <-chan struct{}
-	checkInGoals     func(context.Context) error
+	facePermissions *toolface.FacePermissions
+	dag             *dagcontrol.Service
+	work            *workexecution.Executor
+	goals           *goalruntime.Runtime
+	pricing         *pricingHost
+	billing         *billing.Host
+	goalUsage       *goalUsageObserver
+	recoverGoals    func(context.Context) error
+	retryChildWakes func(context.Context) error
+	childWakeRetry  <-chan struct{}
+	checkInGoals    func(context.Context) error
+	// goalCheckInDue is the earliest moment a parked goal is due a check-in;
+	// goalChanges is raised by every goal file write.
+	goalCheckInDue   func(context.Context) (time.Time, bool, error)
+	goalChanges      *statewatch.Signal
 	authority        *message.Authority
 	policyParks      *policyParkHost
 	teams            *teams.Host
@@ -57,4 +63,7 @@ type windowNormal struct {
 	deps             bridge.Deps
 	router           *bridge.Router
 	ready            hostReady
+	// stateHub hands the pushed state topics to this host's own services
+	// (internal/statewatch); the bridge tees every source's report into it.
+	stateHub *statewatch.Hub
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/imageimport"
 	"github.com/jeffpierce/gormlin/internal/mcpresult"
@@ -19,7 +20,7 @@ func (c *normalComposition) runtime(ctx context.Context) error {
 	d := c.d
 	c.normal.palaceIndex, c.palaceSide = w.configureNormalPalace(d, c.normal, c.normal.palace)
 	c.globalWork = newGlobalWorkReader(w.store, c.normal.palaceIndex, w.log)
-	attachTrayStatus(w.sh, c.globalWork)
+	attachTrayStatus(w.ctx, w.sh, c.globalWork, c.normal.stateHub)
 	c.normal.localModels = w.composeNormalLocalModels(d)
 	c.catalog = configuredMessageCatalog(d.cfg)
 	if w.providers == nil {
@@ -75,7 +76,7 @@ func (c *normalComposition) runtime(ctx context.Context) error {
 	c.normal.goals.SetCommandKickoff(goalCommandKickoff(w.ctx, w.store, c.normal.goals, d.configAuthority, goalInventory, w.surface.Endpoint))
 	registerGoalTools(w.registry, c.normal.goals, w.store, c.toastDelivery.store, w.surface.Endpoint, w.log)
 	contextHost.register(w.registry, c.normal.authority)
-	contextHost.recover(w.ctx, c.normal.authority, w.surface.Endpoint)
+	contextHost.recover(w.ctx, c.normal.authority, w.surface.Endpoint, w.log)
 	configureUsageActivity(w.store, c.d.usage, c.normal.authority)
 	w.registry.MustMountFamily(tools.JobsFamily, tools.Member{Prefix: "worker_", Def: toolsworkercontrol.Definition(), Handler: toolsworkercontrol.Handler(c.normal.authority)})
 	c.normal.imports = imageimport.New(w.ctx, w.objects, w.log)
@@ -93,6 +94,13 @@ func (c *normalComposition) runtime(ctx context.Context) error {
 		_, err := goalRuntime.CheckInOnParkedGoals(ctx, lifetime, conversations, seam.GoalCheckInInterval, selectGoalRoute)
 		return err
 	}
+	goalStore := c.goalAuthority
+	c.normal.goalCheckInDue = func(ctx context.Context) (time.Time, bool, error) {
+		return goalStore.NextCheckIn(ctx, seam.GoalCheckInInterval)
+	}
+	if c.normal.goalChanges == nil {
+		c.normal.goalChanges = goalStore.Subscribe()
+	}
 	if w.jobs != nil {
 		c.normal.goals.SetChildJobCanceller(goalChildJobCanceller(w.jobs, w.surface.Endpoint))
 	}
@@ -103,6 +111,7 @@ func (c *normalComposition) runtime(ctx context.Context) error {
 	c.normal.palaceMaint = c.palaceSide.maintenance
 	c.normal.toolFace = c.normal.startFace(d, c.normal.palace, c.normal.palaceIndex, c.palaceSide, w.log) // same startToolFace as headless.go
 	c.normal.workspaceChooser, c.normal.onboardingAPIKey = w.composeWorkspaceChooser(d), w.composeOnboardingAPIKey(d)
+	c.toastDelivery.watchSources(w.ctx, c.normal.stateHub, w.sh)
 	noteNativeAlertStart(w.log, c.toastDelivery.Start(w.ctx))
 	c.identity = w.configureNormalBrowser(d, c.normal.browser, c.normal.authority, c.normal.palace)
 	return nil

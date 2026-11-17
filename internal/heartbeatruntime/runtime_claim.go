@@ -9,10 +9,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// tickSchedule claims one due schedule and queues its wake. Every step is a
+// claimSchedule claims one due schedule and queues its wake. Every step is a
 // separate in-process call; a failure after the claim holds the occurrence with
 // its cause, so nothing is half-done and invisible.
-func (s *Service) tickSchedule(schedule seam.HeartbeatSchedule, now time.Time) {
+func (s *Service) claimSchedule(schedule seam.HeartbeatSchedule, now time.Time) {
 	unlock, err := s.own(s.Lifetime)
 	if err != nil {
 		return
@@ -28,7 +28,8 @@ func (s *Service) tickSchedule(schedule seam.HeartbeatSchedule, now time.Time) {
 	snapshot, err := s.Configuration.Read(ctx)
 	if err != nil {
 		cancel()
-		s.notes.Fail(s.Logger, slog.LevelWarn, "master:"+string(schedule.ScheduleID), err.Error(), "heartbeat.master_read_failed", "module", "heartbeat", "schedule_id", schedule.ScheduleID, "effect", "due occurrence not claimed; retried each tick", "cause", err.Error())
+		s.retryLater()
+		s.notes.Fail(s.Logger, slog.LevelWarn, "master:"+string(schedule.ScheduleID), err.Error(), "heartbeat.master_read_failed", "module", "heartbeat", "schedule_id", schedule.ScheduleID, "effect", "due occurrence not claimed; retried on a backoff", "cause", err.Error())
 		return
 	}
 	s.notes.Recover(s.Logger, "master:"+string(schedule.ScheduleID), "heartbeat.master_read_recovered", "module", "heartbeat", "schedule_id", schedule.ScheduleID)
@@ -70,10 +71,11 @@ func (s *Service) tickSchedule(schedule seam.HeartbeatSchedule, now time.Time) {
 }
 
 func (s *Service) logHold(schedule seam.HeartbeatSchedule, cause string, err error) {
+	s.retryLater()
 	if s.Logger == nil {
 		return
 	}
-	s.notes.Fail(s.Logger, slog.LevelWarn, "hold:"+string(schedule.ScheduleID), cause, "heartbeat.runtime_hold", "module", "heartbeat", "schedule_id", schedule.ScheduleID, "error", err.Error(), "effect", "due occurrence not claimed; retried each tick", "cause", cause)
+	s.notes.Fail(s.Logger, slog.LevelWarn, "hold:"+string(schedule.ScheduleID), cause, "heartbeat.runtime_hold", "module", "heartbeat", "schedule_id", schedule.ScheduleID, "error", err.Error(), "effect", "due occurrence not claimed; retried on a backoff", "cause", cause)
 }
 
 func (s *Service) holdClaim(ctx context.Context, occurrence seam.HeartbeatOccurrence, cause string, causeErr error) {
@@ -81,6 +83,7 @@ func (s *Service) holdClaim(ctx context.Context, occurrence seam.HeartbeatOccurr
 	if _, err := s.Store.ResolveOccurrence(ctx, occurrence.PrincipalID, cmd); err == nil {
 		s.Logger.Warn("heartbeat.occurrence_held", "module", "heartbeat", "occurrence_id", occurrence.OccurrenceID, "cause", cause, "error", causeErr.Error(), "effect", "occurrence held until the operator releases it")
 	} else {
-		s.Logger.Warn("heartbeat.occurrence_hold_failed", "module", "heartbeat", "occurrence_id", occurrence.OccurrenceID, "cause", cause, "error", causeErr.Error(), "hold_error", err.Error(), "effect", "occurrence not marked held; reconsidered next tick")
+		s.retryLater()
+		s.Logger.Warn("heartbeat.occurrence_hold_failed", "module", "heartbeat", "occurrence_id", occurrence.OccurrenceID, "cause", cause, "error", causeErr.Error(), "hold_error", err.Error(), "effect", "occurrence not marked held; reconsidered on a backoff")
 	}
 }

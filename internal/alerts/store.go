@@ -9,6 +9,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
 // Store holds alert preferences (settings.json, section "alerts"), the alert
@@ -34,6 +35,8 @@ type Store struct {
 	// deliveries and discord at the first prime.
 	loadOnce sync.Once
 	sink     stateSinkRef
+	// watch raises the in-process subscribers of the alert view (changes.go).
+	watch statewatch.Hub
 }
 
 func NewStore(l *homes.Homes, log *slog.Logger) *Store {

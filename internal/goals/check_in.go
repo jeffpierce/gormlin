@@ -40,6 +40,29 @@ func (s *Store) DueCheckIns(ctx context.Context, now time.Time, interval time.Du
 	return out, nil
 }
 
+// NextCheckIn is the earliest moment an active goal parked on child work
+// becomes due for a check-in under the same rule as DueCheckIns: its agent
+// idle for interval. False when no goal is parked. A goal's decisions,
+// memberships and state change only through its file's save, which raises
+// Subscribe, so the moment is read again then.
+func (s *Store) NextCheckIn(ctx context.Context, interval time.Duration) (time.Time, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	goals, err := s.all()
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	var next time.Time
+	for _, g := range goals {
+		if idle, parked := parkedSince(g); parked {
+			if at := idle.Add(interval); next.IsZero() || at.Before(next) {
+				next = at
+			}
+		}
+	}
+	return next, !next.IsZero(), nil
+}
+
 // parkedSince reports whether the goal is active with its latest boundary
 // waiting on child work, and since when its own agent has been idle: the later
 // of that boundary and the agent's last request under the goal.

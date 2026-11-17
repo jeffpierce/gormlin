@@ -13,13 +13,16 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/pricing"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
 // lateInventory is a model list that is empty until the account's discovery
 // succeeds, as at boot (internal/modeldiscovery keeps nothing across a restart).
+// Like the real inventory it reports each successful listing.
 type lateInventory struct {
 	mu         sync.Mutex
 	identities []seam.PricingModelIdentity
+	changes    statewatch.Hub
 }
 
 func (l *lateInventory) ExactPricingIdentities(context.Context, string) ([]seam.PricingModelIdentity, error) {
@@ -27,6 +30,8 @@ func (l *lateInventory) ExactPricingIdentities(context.Context, string) ([]seam.
 	defer l.mu.Unlock()
 	return append([]seam.PricingModelIdentity(nil), l.identities...), nil
 }
+
+func (l *lateInventory) SubscribeInventory() *statewatch.Signal { return l.changes.Subscribe() }
 
 // anthropicPage serves a synthetic published Anthropic pricing table for the
 // Anthropic source and refuses every other source.
@@ -60,14 +65,15 @@ func (b *syncBuffer) String() string { b.mu.Lock(); defer b.mu.Unlock(); return 
 // The boot race on the project lead's profile (2026-11-05): the pricing page was fetched
 // before the account's model list was read, so no Anthropic row named a model
 // and every price was missing until the hourly check. The host now re-maps as
-// soon as the model list can name the rows, with a receipt.
+// soon as the model list can name the rows, with a receipt; the model list
+// arriving is what wakes it.
 func TestPricesRemapWhenTheModelListArrivesAfterThePage(t *testing.T) {
-	old := pricingIdentityCheckInterval
-	pricingIdentityCheckInterval = 20 * time.Millisecond
-	t.Cleanup(func() { pricingIdentityCheckInterval = old })
+	old := pricingInventoryGap
+	pricingInventoryGap = 20 * time.Millisecond
+	t.Cleanup(func() { pricingInventoryGap = old })
 	inventory, page, logs := &lateInventory{}, &anthropicPage{}, &syncBuffer{}
 	log := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	host := newPricingHostWithStore(context.Background(), pricing.NewStore(log, &http.Client{Transport: page}, inventory), log)
+	host := newPricingHostWithStore(context.Background(), pricing.NewStore(log, &http.Client{Transport: page}, inventory), inventory, log)
 	t.Cleanup(host.Close)
 	haiku := seam.PricingEstimateRequest{AttemptID: "quote", AccountID: "acct", RouteInstanceID: "route", VendorID: "anthropic",
 		VendorModelID: "claude-haiku-5-5", Kind: seam.PricingAPIEquivalent, ServiceTier: "standard",
@@ -85,6 +91,7 @@ func TestPricesRemapWhenTheModelListArrivesAfterThePage(t *testing.T) {
 	inventory.identities = []seam.PricingModelIdentity{{VendorID: "anthropic", VendorModelID: "claude-haiku-5-5",
 		DisplayName: "Claude Haiku 5.5", ObservationID: "obs-1"}}
 	inventory.mu.Unlock()
+	inventory.changes.WakeAll()
 	waitFor(t, func() bool { quote, _ := host.Quote(context.Background(), haiku); return quote.Amount != nil }, func() string {
 		q, _ := host.Quote(context.Background(), haiku)
 		return strings.Join(q.MissingCategories, ",") + "\n" + logs.String()

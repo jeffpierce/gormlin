@@ -71,18 +71,22 @@ type serverEntry struct {
 
 var _ seam.MCPGateway = (*Manager)(nil)
 
+// refreshLoop refreshes a session's lists when the server says they changed
+// (queueCatalogChange). Once the queue is drained it sweeps the sessions once:
+// a notice that arrived while the queue was full left its session dirty but
+// unqueued, and is picked up there. Nothing runs while no server reports.
 func (m *Manager) refreshLoop() {
 	defer close(m.loopDone)
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
+	m.log.Info("mcp client refresh loop started", "module", "mcp.client", "receipt", true, "wakes_on", "a server's list-changed notice")
 	for {
 		select {
 		case <-m.ctx.Done():
 			return
 		case session := <-m.changed:
 			m.refreshChanged(session)
-		case <-ticker.C:
-			m.queueCatalogChanges()
+			if len(m.changed) == 0 {
+				m.queueCatalogChanges()
+			}
 		}
 	}
 }

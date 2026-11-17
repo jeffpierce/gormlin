@@ -10,6 +10,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
 const (
@@ -31,6 +32,8 @@ type Store struct {
 	homes *homes.Homes
 	sink  stateSinkRef
 	log   *slog.Logger
+	// watch raises the scheduler when a schedule changes (next_wake.go).
+	watch statewatch.Hub
 
 	mu          sync.Mutex
 	loaded      bool

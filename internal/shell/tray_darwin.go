@@ -19,6 +19,7 @@ import (
 	"unsafe"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
 // The menu-bar item is an NSStatusItem owned by tray_darwin.m and created on
@@ -31,6 +32,8 @@ type macTray struct {
 	shell  *Shell
 	source atomic.Pointer[TrayStatusSource]
 	stop   chan struct{}
+	// wake is raised when the work counts may have changed (TrayStatusChanged).
+	wake *statewatch.Signal
 }
 
 var activeMacTray atomic.Pointer[macTray]
@@ -39,14 +42,14 @@ var activeMacTray atomic.Pointer[macTray]
 // item is created asynchronously on the main thread; goShellMacTrayAdded
 // reports whether it exists.
 func (s *Shell) startTray() error {
-	t := &macTray{shell: s, stop: make(chan struct{})}
+	t := &macTray{shell: s, stop: make(chan struct{}), wake: statewatch.NewSignal()}
 	if !activeMacTray.CompareAndSwap(nil, t) {
 		return fmt.Errorf("shell: menu-bar item already started")
 	}
 	text := C.CString("Gormlin")
 	defer C.free(unsafe.Pointer(text))
 	C.gormlin_shell_mac_tray_add(text)
-	go pollTrayStatus(t.stop, func() TrayStatusSource {
+	go followTrayStatus(t.stop, t.wake.C(), func() TrayStatusSource {
 		if p := t.source.Load(); p != nil {
 			return *p
 		}
@@ -62,7 +65,18 @@ func (s *Shell) SetTrayStatusSource(src TrayStatusSource) {
 		return
 	}
 	t.source.Store(&src)
+	t.wake.Raise()
 }
+
+// TrayStatusChanged says the work counts the menu-bar item shows may have changed.
+func (s *Shell) TrayStatusChanged() {
+	if t := activeMacTray.Load(); s != nil && t != nil {
+		t.wake.Raise()
+	}
+}
+
+// OnTaskbarRecreated has nothing to follow on macOS: the Dock keeps its badge.
+func (s *Shell) OnTaskbarRecreated(func()) {}
 
 // stopTray removes the menu-bar item.
 func (s *Shell) stopTray() {
