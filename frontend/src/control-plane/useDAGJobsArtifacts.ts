@@ -48,7 +48,6 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
   const [stored, setStored] = useState<Observation>(() => empty(''));
   const reader = useRef<PushedReadController | null>(null);
   const nextReason = useRef<ArtifactReadReason>('opened');
-  const requiredAuthorities = useRef(new Set<{ context: RecoveryContext }>());
   const lastTreeRead = useRef(0);
   const commandFlights = useRef(new Map<string, object>());
   const observation = stored.scope === scope ? stored : empty(scope);
@@ -93,17 +92,11 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
   }, [patch]);
 
   useLayoutEffect(() => {
-    const controller = createPushedReadController(client, ARTIFACT_TOPICS, (guard) => {
-      // Capture drain authority for this pass, including its deferred React setters.
-      // Later ordinary passes must not inherit a finished pane-membership attempt.
-      const authorities = [...requiredAuthorities.current];
-      const isCurrent = () => guard.isCurrent()
-        && authorities.every(({ context }) => !context.signal.aborted && context.isCurrent());
-      return readCatalog({ ...guard, isCurrent,
-        check() { if (!isCurrent()) throw new ReadInvalidated(); } });
-    }, { minGapMs: PUSHED_READ_GAP_MS, initialRead: false, isCurrent: () => mounted.current && live.current.active
-      && live.current.client === client && live.current.qualified
-      && [...requiredAuthorities.current].every(({ context }) => !context.signal.aborted && context.isCurrent()) });
+    // Visibility is checked against the captured reason in readCatalog. Queued
+    // demand must not change the lifetime authority of an already admitted pass.
+    const controller = createPushedReadController(client, ARTIFACT_TOPICS, readCatalog,
+      { minGapMs: PUSHED_READ_GAP_MS, initialRead: false, isCurrent: () => mounted.current && live.current.active
+        && live.current.client === client && live.current.qualified });
     reader.current = controller;
     return () => { if (reader.current === controller) reader.current = null; controller.dispose(); };
   }, [client, readCatalog]);
@@ -121,23 +114,7 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
     if (!controller || !live.current.qualified || !live.current.active) return Promise.reject(new ReadInvalidated());
     if (context && (context.signal.aborted || !context.isCurrent())) return Promise.reject(new ReadInvalidated());
     nextReason.current = 'refresh';
-    if (!context) return controller.refresh();
-    // The controller retains connection context for future ordinary reads. Keep
-    // the exact caller predicate separately for this entire required dirty drain;
-    // each admitted pass captures it above so deferred effects remain fenced.
-    // Match the shared controller's connection replacement boundary. Old passes
-    // retain their captured authority, but cannot veto a new connection's drain.
-    for (const authority of requiredAuthorities.current) {
-      const old = authority.context;
-      if (old.epoch !== context.epoch || old.hostIncarnation !== context.hostIncarnation || old.signal !== context.signal)
-        requiredAuthorities.current.delete(authority);
-    }
-    const authority = { context };
-    requiredAuthorities.current.add(authority);
-    const connectionContext: RecoveryContext = { ...context, isCurrent: () => !context.signal.aborted };
-    return controller.refresh(connectionContext).then(() => {
-      if (context.signal.aborted || !context.isCurrent()) throw new ReadInvalidated();
-    }).finally(() => { requiredAuthorities.current.delete(authority); });
+    return controller.refresh(context);
   }, []);
   const refresh = useCallback(() => { void refreshRequired().catch(() => undefined); }, [refreshRequired]);
   const refreshVisible = useCallback((_epoch: number, context: RecoveryContext) => refreshRequired(context), [refreshRequired]);
