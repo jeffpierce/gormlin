@@ -97,3 +97,6 @@ export type RequestObservation = Readonly<{
   conversation_id?: string; operation_id?: string; frame_cursor?: number;
   host_incarnation?: string; failure_code?: string;
 }>;
+
+/** Evidence supplied by exact reconciliation or the pending request owner. */
+export type BookmarkOutcome = Readonly<{ delivery: 'unsent' | 'replied' } | { delivery: 'accepted'; operation_id: string }>;

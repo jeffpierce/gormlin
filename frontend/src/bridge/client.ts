@@ -1,3 +1,4 @@
+import { bindRequestBookmarks } from './requestBookmarks';
 import { createPendingRequests } from './pendingRequests';
 import type { RequestObservation } from './clientTypes';
 export type { RequestObservation } from './clientTypes';
@@ -27,6 +28,7 @@ export type HostClient = ReturnType<typeof composeClientRequests> & {
   ready(): Promise<HostReady>;
   subscribeRequestObservations(fn: (observation: RequestObservation) => void): () => void;
   unresolvedRequests(): readonly RequestObservation[];
+  requestBookmarks: import('./requestBookmarks').BookmarkStore;
   lastReady(): HostReady | null;
   subscribeHostReady(listener: (ready: HostReadyIdentity) => void): () => void;
   hostState(): 'host' | 'no-host';
@@ -51,6 +53,7 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
   let readyPromise: Promise<HostReady> | null = null;
   let resolveReady: ((value: HostReady) => void) | null = null;
   const pending = createPendingRequests(transport); const directReads = new Set<string>();
+  const requestBookmarks = bindRequestBookmarks(transport, pending);
   let rejectReady: ((reason: BridgeFailure) => void) | null = null;
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
   let epoch = transport.connection?.().epoch ?? 0;
@@ -78,6 +81,8 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
   const requestNow = (kind: string, schema_version: string, payload: JsonObject, schemas: readonly string[], deadlineMs: number, correlation_id: string): Promise<unknown> => {
     requestedSchemas.add(schema_version);
     const indefinite = kind === 'command' && (schema_version === OnboardingAPIKeySchema && payload.action === 'connect' || schema_version === ProviderRouteEnrollmentSchema) && deadlineMs === 0;
+    try { requestBookmarks.reserve({ kind, schema_version, correlation_id, payload }, stringValue((readyState as unknown as JsonObject | null)?.host_incarnation)); }
+    catch (cause) { return Promise.reject({ ...failure('bookmark-refused', schema_version, correlation_id, 'The request was not submitted because recovery identity could not be reserved.', cause), delivery: 'unsent' }); }
     return pending.request({ kind, schema_version, correlation_id, payload }, schemas, indefinite ? undefined : deadlineMs,
       stringValue((readyState as unknown as JsonObject | null)?.host_incarnation));
   };
@@ -162,7 +167,7 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
       resolve?.(readyState ?? ready);
       return;
     }
-    if (inbound.schema_version === Schema.MessageAccepted) pending.accepted(inbound.correlation_id as string, inbound.payload);
+    if (inbound.schema_version === Schema.MessageAccepted) { requestBookmarks.accepted(inbound.correlation_id as string, inbound.payload); pending.accepted(inbound.correlation_id as string, inbound.payload); }
     if (inbound.kind === 'event') {
       ingestEvent(inbound);
       const payload = isObject(inbound.payload) ? (inbound.payload as JsonObject) : {};
@@ -277,7 +282,7 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
       observeCoordinates({ ...coordinates, conversation_head_id: reply.head_id, conversation_generation: reply.generation });
     }
   });
-  return { subscribeRequestObservations: pending.subscribeRequestObservations, unresolvedRequests: pending.unresolvedRequests, ...composeClientRequests(request, subscribeEvents, recovery), ready, lastReady, subscribeHostReady: readySubscriptions.subscribe, hostState, send, cancel, loadTranscript, sendRaw, request, subscribeErrors, subscribeEvents };
+  return { subscribeRequestObservations: pending.subscribeRequestObservations, unresolvedRequests: requestBookmarks.snapshot, requestBookmarks, ...composeClientRequests(request, subscribeEvents, recovery), ready, lastReady, subscribeHostReady: readySubscriptions.subscribe, hostState, send, cancel, loadTranscript, sendRaw, request, subscribeErrors, subscribeEvents };
 }
 
 // One client per page. Every host message reaches every client on the shared transport, and a client
