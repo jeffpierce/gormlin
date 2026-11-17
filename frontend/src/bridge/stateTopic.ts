@@ -90,26 +90,57 @@ export function createPushedReadController(client: TopicClient,
   options: PushedReadControllerOptions = {}): PushedReadController {
   let alive = true, running = false, dirty = false, lastStart = 0, generation = 0;
   let wake: ReturnType<typeof setTimeout> | undefined;
+  let authorityWatch: ReturnType<typeof setTimeout> | undefined;
   let abort = new AbortController(), context: RecoveryContext | undefined;
   let removeAbort = () => {};
   const waiters = new Set<{ resolve(): void; reject(error: unknown): void; errors: unknown[] }>();
+  const ownerCurrent = () => options.isCurrent?.() ?? true;
+  const recoveryCurrent = () => !context || (!context.signal.aborted && context.isCurrent());
+  const releaseContext = () => {
+    removeAbort(); removeAbort = () => {};
+    if (authorityWatch !== undefined) clearTimeout(authorityWatch);
+    authorityWatch = undefined;
+    // Only future admissions lose this context. Admitted guards capture their own
+    // recovery, signal and generation forever, including deferred React effects.
+    context = undefined;
+  };
+  const settleWaiters = (invalidated = false) => {
+    for (const waiter of waiters) {
+      try {
+        throwReadFailures(waiter.errors);
+        if (invalidated) throw new ReadInvalidated();
+        waiter.resolve();
+      } catch (error) { waiter.reject(error); }
+    }
+    waiters.clear();
+  };
   const invalidate = () => {
     generation++; abort.abort(); abort = new AbortController();
     dirty = false;
     if (wake !== undefined) clearTimeout(wake);
     wake = undefined;
-    for (const waiter of waiters) waiter.reject(new ReadInvalidated());
-    waiters.clear();
+    releaseContext();
+    settleWaiters(true);
   };
   const settle = () => {
-    for (const waiter of waiters) {
-      try { throwReadFailures(waiter.errors); waiter.resolve(); }
-      catch (error) { waiter.reject(error); }
-    }
-    waiters.clear();
+    // Required authority lasts through the final settlement, not just admission.
+    if (!ownerCurrent() || !recoveryCurrent()) { invalidate(); return; }
+    settleWaiters();
+    releaseContext();
+  };
+  const watchAuthority = () => {
+    // Pane membership can invalidate a predicate without firing its signal.
+    // Translate that loss to the admitted guard's abort so commit-barrier readers
+    // can exit. Never release the serial physical slot before read() actually exits.
+    authorityWatch = setTimeout(() => {
+      authorityWatch = undefined;
+      if (!ownerCurrent() || !recoveryCurrent()) { invalidate(); return; }
+      if (context) watchAuthority();
+    }, 25);
   };
   const pump = () => {
     if (!alive || running || !dirty) return;
+    if (!ownerCurrent() || !recoveryCurrent()) { invalidate(); return; }
     const delay = lastStart + Math.max(0, options.minGapMs ?? 0) - Date.now();
     if (delay > 0) {
       if (wake === undefined) wake = setTimeout(() => { wake = undefined; pump(); }, delay);
@@ -118,37 +149,41 @@ export function createPushedReadController(client: TopicClient,
     dirty = false; running = true; lastStart = Date.now();
     const admitted = generation, signal = abort.signal, recovery = context;
     const isCurrent = () => alive && admitted === generation && !signal.aborted
-      && (options.isCurrent?.() ?? true)
+      && ownerCurrent()
       && (!recovery || (!recovery.signal.aborted && recovery.isCurrent()));
     const guard: ReadGuard = { epoch: recovery?.epoch, signal, recovery, isCurrent,
       check() { if (!isCurrent()) throw new ReadInvalidated(); } };
     void (async () => {
       try { guard.check(); await read(guard); guard.check(); }
       catch (error) {
-        // Include prior admitted work for callers joining it, but not a superseded generation.
-        if (admitted === generation || !(error instanceof ReadInvalidated))
+        // An old aborted completion belongs only to its old generation, even
+        // when the reader rejects with an original error rather than cancellation.
+        if (admitted === generation)
           for (const waiter of waiters) waiter.errors.push(error);
       } finally {
         running = false;
-        if (dirty) pump(); else settle();
+        if (dirty) pump();
+        else if (admitted === generation) settle();
       }
     })();
   };
   const refresh = (next?: RecoveryContext): Promise<void> => {
     if (!alive) return Promise.reject(new ReadInvalidated());
     if (next && (next.signal.aborted || !next.isCurrent())) return Promise.reject(new ReadInvalidated());
-    if (next && (context?.epoch !== next.epoch || context?.hostIncarnation !== next.hostIncarnation
-      || context.signal !== next.signal)) {
-      // Fence old effects, while still joining the physical in-flight work.
-      invalidate(); removeAbort(); context = next;
-      const cancel = () => invalidate();
+    if (context && (!ownerCurrent() || !recoveryCurrent())) invalidate();
+    if (next && context !== next) {
+      // Exact caller authority defines a drain, not merely connection identity.
+      // A new pane attempt/predicate supersedes even within the same epoch.
+      invalidate(); context = next;
+      const admitted = generation;
+      const cancel = () => { if (admitted === generation) invalidate(); };
       next.signal.addEventListener('abort', cancel, { once: true });
       removeAbort = () => next.signal.removeEventListener('abort', cancel);
+      watchAuthority();
     }
-    // Same connection identity joins existing waiters; use the latest owner predicate
-    // for the fresh pass without changing guards captured by admitted work.
-    if (next) context = next;
     const result = new Promise<void>((resolve, reject) => waiters.add({ resolve, reject, errors: [] }));
+    // Ordinary demands joining recovery stay under its exact authority until
+    // the trailing dirty drain settles. Later ordinary drains use owner authority.
     dirty = true; pump(); return result;
   };
   // Ordinary boundary preserves existing fire-and-forget behavior; required callers get rejection.
