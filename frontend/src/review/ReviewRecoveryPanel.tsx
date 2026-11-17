@@ -5,18 +5,13 @@ import type { ReviewProposal, ReviewRecovery } from '../bridge/generated/review.
 import type { ReviewCommandJournal } from './useReviewCommandJournal';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
+import { subscribePushedRead } from '../bridge/stateTopic';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 
 type RecoveryAction = 'reconcile' | 'repair_index' | 'reconcile_revert' | 'repair_revert';
-const RECOVERY_ACTIONS: readonly RecoveryAction[] = ['reconcile', 'repair_index', 'reconcile_revert', 'repair_revert'];
-const ACTION_LABEL: Record<RecoveryAction, string> = {
-  reconcile: 'landing reconcile',
-  repair_index: 'index synchronization',
-  reconcile_revert: 'revert reconcile',
-  repair_revert: 'inverse completion',
-};
 
 const resultLabel = (state: string) => ({
-  pending: 'pending', running: 'running', ref_pending: 'waiting for ref', completed: 'landed',
+  pending: 'pending', running: 'running', ref_pending: 'waiting', completed: 'landed',
   failed: 'failed', interrupted: 'interrupted', not_applied: 'not applied', landed: 'landed',
   merge_available: 'approved merge ready to resume', index_repair_available: 'index repair available', unresolved: 'unresolved', reverted: 'reverted',
   revert_repair_available: 'revert repair available',
@@ -42,39 +37,40 @@ export function ReviewRecoveryPanel({ client, proposal, runId, journal, onRefres
   const same = (a: typeof identity.current, b: typeof identity.current) => a.proposal_id === b.proposal_id && a.revision === b.revision && a.digest === b.digest;
   const mounted = useRef(true);
   useEffect(() => () => { mounted.current = false; }, []);
-  const pendingFor = (action: RecoveryAction) => journal.pending(proposal.proposal_id, action);
   useEffect(() => { setObservation(null); setError(''); }, [proposal.proposal_id, proposal.revision]);
 
+  /** Reads what the repository holds now; a failure is logged once per cause, not drawn, and the next push reads again. */
   const inspect = async () => {
     if (flight.current) return;
     flight.current = true;
     const captured = identity.current;
     const current = () => mounted.current && same(identity.current, captured);
-    setBusy(true); setError('');
     try {
       const reply = await client.reviewQuery({ action: reverting ? 'revert_recovery' : 'recovery', proposal_id: captured.proposal_id });
       if (!current()) return;
-      if (reply.proposal?.revision !== captured.revision || reply.proposal.digest !== captured.digest) throw new Error('The proposal changed. Refresh before recovering it.');
+      // A newer revision remounts this panel (its key), which reads again.
+      if (reply.proposal?.revision !== captured.revision || reply.proposal.digest !== captured.digest) return;
       setObservation(reply.recovery ?? null);
       if (reply.recovery) onObservation?.(reply.recovery);
-    } catch (cause) { if (current()) setError(cause instanceof Error ? cause.message : 'The landing state could not be inspected.'); }
-    finally { flight.current = false; if (current()) setBusy(false); }
+    } catch (cause) {
+      const text = cause instanceof Error ? cause.message : 'The landing state could not be read.';
+      if (current() && reportedInspect.current !== text) {
+        reportedInspect.current = text;
+        reportActiveUIEvent({ level: 'warn', event: 'review.recovery_read_failed', surface: 'board', cause: text, fields: { run_id: runId, proposal_id: captured.proposal_id, revision: captured.revision } });
+      }
+    }
+    finally { flight.current = false; }
   };
-  /** Retry the exact saved command for this one action; it never substitutes another action's command. */
-  const retry = async (action: RecoveryAction) => {
-    const pending = pendingFor(action);
-    if (!pending || flight.current) return;
-    flight.current = true; setBusy(true); setError('');
-    try { const receipt = await journal.retry(pending); if (receipt.state === 'interrupted') setError(receipt.error || 'The outcome was interrupted.'); onRefresh(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'No recovery response was received. Retry keeps the same command identity.'); }
-    finally { flight.current = false; setBusy(false); }
-  };
-  /** A current human action always has its own command; exact old retries stay explicit. */
+  const reportedInspect = useRef('');
+  const inspectRef = useRef(inspect); inspectRef.current = inspect;
+  // The panel reads the landing state when it opens and on each review push of this run; no Inspect button.
+  useEffect(() => subscribePushedRead(client, [{ topic: 'review', scope: runId }], () => inspectRef.current()), [client, runId, proposal.proposal_id, proposal.revision]);
+  /** A current human action always has its own command. */
   const act = async (action: RecoveryAction) => {
     if (flight.current) return;
     flight.current = true; setBusy(true); setError('');
     try { const receipt = await journal.submit({ action, proposal }, runId); if (receipt.state === 'interrupted') setError(receipt.error || 'The outcome was interrupted.'); onRefresh(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'No recovery response was received. Retry keeps the same command identity.'); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'No reply was received.'); }
     finally { flight.current = false; setBusy(false); }
   };
   const controlsDisabled = busy;
@@ -89,7 +85,6 @@ export function ReviewRecoveryPanel({ client, proposal, runId, journal, onRefres
       : observation
         ? <><span role="status">{resultLabel(observation.state)}</span><span aria-hidden="true"><StatusIndicator state={stateFor(resultState(observation.state))} showWord={false} /></span></>
         : <><StatusIndicator state={stateFor('holding')} /><strong>{reverting ? 'Resolve the revert outcome' : 'Resolve the landing outcome'}</strong></>}
-      <button disabled={controlsDisabled} onClick={() => void inspect()}>Inspect current state</button>
     </div>
     {observation && <>
       {observation.state === 'merge_available' && <button disabled={controlsDisabled} onClick={() => void act('reconcile')}>Resume approved merge onto base branch</button>}
@@ -97,7 +92,6 @@ export function ReviewRecoveryPanel({ client, proposal, runId, journal, onRefres
       {observation.state === 'revert_repair_available' && <button disabled={controlsDisabled} onClick={() => void act('repair_revert')}>Complete retained inverse in index and files</button>}
       {['landed', 'not_applied', 'reverted', 'partially_landed', 'partially_reverted'].includes(observation.state) && <button disabled={controlsDisabled} onClick={() => void act(reconcileAction)}>{observation.state.startsWith('partially_') ? 'Record repository outcomes' : reverting ? (observation.state === 'reverted' ? 'Record verified revert' : 'Return to landed change') : (observation.state === 'landed' ? 'Record verified landing' : 'Return to proposal')}</button>}
     </>}
-    {RECOVERY_ACTIONS.filter((action) => pendingFor(action) !== undefined).map((action) => <button key={action} disabled={controlsDisabled} onClick={() => void retry(action)}>Retry saved {ACTION_LABEL[action]} (revision {pendingFor(action)?.revision})</button>)}
     {error && <p role="alert"><CodedMessage text={error} /></p>}
   </div>;
 }

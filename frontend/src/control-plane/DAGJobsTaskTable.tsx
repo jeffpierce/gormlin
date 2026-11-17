@@ -43,6 +43,8 @@ export function DAGJobsTaskTable({ client, active, run, agents, holds, selectedT
     finally { setOpening(null); }
   };
   const tasks = run.tasks.filter((task) => taskSearchMatches(task.spec.title, task.spec.key, task.task_id, search));
+  // A run with no tasks yet draws no empty table.
+  if (run.tasks.length === 0) return null;
   return <div className="dagJobs__tableWrap"><table><caption>Tasks in {run.title || run.run_id}</caption><thead><tr><th scope="col">Task</th><th scope="col">Agent</th><th scope="col">State</th><th scope="col">Result</th><th scope="col">Elapsed</th></tr></thead><tbody>{tasks.length === 0 ? <tr><td colSpan={5}>No task matches this search.</td></tr> : tasks.map((task) =>
     <DAGJobsTaskRow key={task.task_id} client={client} active={active} run={run} task={task} agents={agents} holds={holds} selected={task.task_id === selectedTaskId} now={now}
       onSelectTask={onSelectTask} onOpenBoard={onOpenBoard} opening={opening} openTab={(id) => { void openTab(id); }} openError={openError}

@@ -11,6 +11,7 @@ import { useReviewOfferDiagnostics } from './useReviewOfferDiagnostics';
 import { blankOlder, mergeById, mergeLatestById, noteOlderHistory, type OlderPage, type OlderWalk } from './reviewHistoryPages';
 import { defaultReviewSelection, type ReviewSelectionOrigin } from './reviewSelection';
 import { useReviewLeave } from './useReviewLeave';
+import { noteReviewRepair, resendUnresolved } from './reviewPushRepair';
 
 const proposalKey = (item: ReviewProposal) => `${item.proposal_id}:${item.revision}:${item.digest}:${item.state}`;
 const diffKey = (item: ReviewProposal) => `${item.proposal_id}:${item.digest}`;
@@ -62,6 +63,9 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
   const listSettled = list.view === view && list.offeredKey === offeredKey && (!list.hasMore || (older.view === view && older.complete));
   useReviewOfferDiagnostics(client, qualified ? runId : '', offered, listSettled ? offeredUnlisted : undefined);
   const now = useRef({ view, selected, detail }); now.current = { view, selected, detail };
+  // What a pushed read repairs by itself: a failed older-history walk, and saved requests whose reply never came.
+  const pushRepair = useRef({ olderFailed: false, journal }); pushRepair.current = { olderFailed: olderProposalsError !== '', journal };
+  const resending = useRef(new Set<string>());
   const completedDiff = useRef('');
   const metadataFlight = useRef<Promise<unknown> | null>(null);
 
@@ -99,9 +103,18 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
     // action), and config when the run owner's access level (needs_person) or an agent's name may have moved. The rows
     // are the host's retained snapshots, never the live working tree, so nothing outside those writes changes them.
     let alive = true; // Per-effect: an old completion cannot write into a newer scope.
+    let first = true;
     const current = () => alive && isCurrent(view, selected);
     const readList = async () => {
       if (!alive) return;
+      // A push, not the subscription's own first read, repairs what an earlier read left failed; no timer does.
+      const pushed = !first; first = false;
+      if (pushed) {
+        const shown = now.current.detail;
+        if (shown.readError && !shown.loading) { refresh(); return; }
+        if (pushRepair.current.olderFailed) setOlderRetryId((id) => id + 1);
+        resendUnresolved(pushRepair.current.journal, runId, resending.current);
+      }
       try {
         const reply = await client.reviewQuery({ action: 'list', run_id: runId });
         if (!current()) return;
@@ -121,7 +134,9 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
         const observed = now.current.detail.proposal;
         const listed = items.find((item) => item.proposal_id === selected);
         if (!listed && !reply.has_more) {
-          patch(view, selected, (previous) => ({ ...previous, stale: true, readError: 'The selected proposal is no longer listed for this run. Refresh to reconcile.' }));
+          // The shown change left the run's list: the pane moves to the run's default change on its own.
+          noteReviewRepair(runId, 'selection_unlisted', selected);
+          setSelection({ run: runId, id: '', origin: 'default', sequence: ++selectionSequence.current });
         } else if (observed && (listed ? listed.digest === observed.digest : reply.has_more)) {
           // The shown change's state, actions and landing outcome are read here too, so a landing or revert in
           // progress settles on the push of its next step.
@@ -135,7 +150,10 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
               ...(settled ? { stale: false, readError: '' } : {}) };
           });
         } else if (observed && listed && listed.digest !== observed.digest) {
-          patch(view, selected, (previous) => ({ ...previous, stale: true, readError: 'The selected proposal changed. Refresh to load its new immutable diff.' }));
+          // A new revision of the shown change: its diff is loaded on its own.
+          noteReviewRepair(runId, 'digest_changed', selected);
+          patch(view, selected, (previous) => ({ ...previous, stale: true }));
+          refresh();
         }
       } catch (cause: unknown) {
         if (cause !== SUPERSEDED && current()) patch(view, selected, (previous) => ({ ...previous, stale: previous.proposal !== null || previous.stale, readError: messageOf(cause, 'Could not read proposed changes.') }));
@@ -248,12 +266,12 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
   const canApprove = qualified && proposal !== null && !stale && canApproveReview(proposal) && !approving;
   const canOpenEditor = qualified && proposal !== null && !openingEditor;
 
-  /** New approval of the currently observed revision only. A saved approval is retried from the retained list. */
+  /** New approval of the currently observed revision only. A saved approval whose reply never came is sent again on the next push. */
   const approve = async () => {
     if (!canApprove || proposal === null || !flights.begin(approveKey)) return;
     patch(view, selected, (previous) => ({ ...previous, error: '' }));
     try { await journal.submit({ action: 'approve', proposal }, runId); if (isCurrent(view, selected)) refresh(); }
-    catch (cause) { patch(view, selected, (previous) => ({ ...previous, error: messageOf(cause, 'No approval response was received. Retry the exact request in Details.') })); }
+    catch (cause) { patch(view, selected, (previous) => ({ ...previous, error: messageOf(cause, 'No reply to the approval was received.') })); }
     finally { flights.end(approveKey); }
   };
   /** New editor launch for an exact path. It never stands in for a saved launch of another path. */
@@ -261,11 +279,13 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
     if (!canOpenEditor || proposal === null || !flights.begin(editorKey)) return;
     patch(view, selected, (previous) => ({ ...previous, error: '' }));
     try { const receipt = await journal.submit({ action: 'open_editor', proposal, path, ...(locationId === undefined ? {} : { location_id: locationId }) }, runId); patch(view, selected, (previous) => ({ ...previous, actions: [receipt, ...previous.actions].slice(0, 20) })); }
-    catch (cause) { patch(view, selected, (previous) => ({ ...previous, error: messageOf(cause, 'No editor launch response was received. Retry the exact request in Details.') })); }
+    catch (cause) { patch(view, selected, (previous) => ({ ...previous, error: messageOf(cause, 'No reply to the editor launch was received.') })); }
     finally { flights.end(editorKey); }
   };
 
   return { client, qualified, proposal, proposals, offeredUnlisted, olderProposalsLoading, olderProposalsError, retryOlderProposals, selected, select, selectIn, diffs: detail.diffs, error: detail.error || detail.readError, readError: detail.readError,
+    /** The person's own approve or editor launch that did not go through; read failures are repaired on the next push instead. */
+    actionError: detail.error,
     requestedFile: detail.requestedFile, leftNotice: left.notice,
     stale, loading: detail.loading, refresh, actions: detail.actions, approving, approve, canApprove, openingEditor, openEditor, canOpenEditor, journal };
 }

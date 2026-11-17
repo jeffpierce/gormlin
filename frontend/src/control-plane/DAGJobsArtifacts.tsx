@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { CodedMessage } from '../shell/CodedMessage';
 import { useAnnouncer } from '../shell/useAnnouncer';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import type { RunArtifactAgentAttribution } from '../bridge/generated/review.gen';
 import { getFocusRingProps } from '../primitives/focus';
 import '../primitives/target-size/target-size.css';
@@ -46,8 +47,6 @@ export interface DAGJobsArtifactsModel {
 export interface DAGJobsArtifactsProps {
   readonly model: DAGJobsArtifactsModel;
   readonly canReviewAll?: boolean;
-  /** Why the run review set is withheld; shown as the disabled control's title. */
-  readonly reviewAllUnavailable?: string;
   readonly reviewAllPending?: boolean;
   readonly reviewAllError?: string;
   readonly onReviewAll?: () => void;
@@ -64,25 +63,21 @@ const groups: Record<DAGJobsArtifactGroupKind, { readonly label: string; readonl
   evidence: { label: 'LOGS & TRANSCRIPTS', note: 'evidence only \u2014 nothing to decide' },
 };
 
-const unread = 'could not be read completely';
-
-/** The committed group's wording follows what the run actually landed: no rows means no commit yet, but only
- * when every source that fills the group was read. The uncommitted group asks for a decision only when it has
- * rows or the host counted something uncommitted; an empty group the host could not count says so. */
-function groupHeading(group: DAGJobsArtifactGroup, model: DAGJobsArtifactsModel): { readonly label: string; readonly note: string } {
-  const empty = group.rows.length === 0;
-  if (group.kind === 'uncommitted' && empty && model.uncommittedCount === 0) return { label: groups.uncommitted.label, note: 'nothing from this run — nothing to decide' };
-  if (group.kind === 'uncommitted' && empty && model.uncommittedCount === undefined) return { label: groups.uncommitted.label, note: unread };
-  if (empty && model.incompleteGroups.includes(group.kind)) return { label: groups[group.kind].label, note: unread };
-  if (group.kind !== 'committed') return groups[group.kind];
-  if (empty) return { label: 'NOT COMMITTED YET', note: 'nothing from this run has been committed' };
-  if (group.rows.some((row) => row.state?.kind !== 'committed')) return { label: 'COMMITTED THIS RUN', note: 'commit not confirmed for every file' };
-  return groups.committed;
+/** A group is drawn only with files in it (or, for uncommitted work, when the host counted some). Parts of the
+ * catalog the host could not read are not drawn: they go to the log once, and the list is read again on its own. */
+function groupHeading(group: DAGJobsArtifactGroup): { readonly label: string; readonly note: string } {
+  if (group.kind === 'committed' && group.rows.some((row) => row.state?.kind !== 'committed')) return { label: groups.committed.label, note: '' };
+  return groups[group.kind];
 }
 
-export function DAGJobsArtifacts({ model, canReviewAll, reviewAllUnavailable, reviewAllPending, reviewAllError, onReviewAll, onDiff, onOpen, onRevert, reverting }: DAGJobsArtifactsProps) {
-  const reviewDisabled = canReviewAll !== true || !onReviewAll || reviewAllPending === true;
+export function DAGJobsArtifacts({ model, canReviewAll, reviewAllPending, reviewAllError, onReviewAll, onDiff, onOpen, onRevert, reverting }: DAGJobsArtifactsProps) {
+  // Review as one change is offered only when it can be used; a disabled button with a reason is not drawn.
+  const reviewShown = (canReviewAll === true && onReviewAll !== undefined) || reviewAllPending === true;
   const { announce } = useAnnouncer();
+  const issueKey = model.issues.join('\n');
+  useEffect(() => {
+    if (issueKey) reportActiveUIEvent({ level: 'warn', event: 'jobs.artifacts.partial_read', surface: 'jobs', cause: issueKey, fields: { run_id: model.runId, groups: model.incompleteGroups.join(',') } });
+  }, [issueKey, model.runId]);
   // Rows that appeared since the last read of this run are announced once, politely. The first read of a run is silent.
   const seen = useRef<{ readonly runId: string; readonly ids: ReadonlySet<string> } | null>(null);
   useEffect(() => {
@@ -93,22 +88,22 @@ export function DAGJobsArtifacts({ model, canReviewAll, reviewAllUnavailable, re
     const landed = ids.filter((id) => !previous.ids.has(id)).length;
     if (landed > 0) announce('polite', landed === 1 ? 'An artifact landed.' : `${landed} artifacts landed.`);
   }, [model, announce]);
+  const shownGroups = model.groups.filter((group) => group.rows.length > 0 || (group.kind === 'uncommitted' && (model.uncommittedCount ?? 0) > 0));
+  // A run with no artifacts draws no artifacts panel.
+  if (shownGroups.length === 0 && !reviewShown && !reviewAllError) return null;
   return <section className="dagArtifacts" aria-label="Run artifacts">
     <header className="dagArtifacts__header">
       <h3>ARTIFACTS</h3>
-      {model.fileCount !== undefined ? <span className="dagArtifacts__count">{model.fileCount} {model.fileCount === 1 ? 'file' : 'files'}</span>
-        : <span className="dagArtifacts__count" data-incomplete="true">list incomplete</span>}
+      {model.fileCount !== undefined && model.fileCount > 0 && <span className="dagArtifacts__count">{model.fileCount} {model.fileCount === 1 ? 'file' : 'files'}</span>}
       {model.uncommittedCount !== undefined && model.uncommittedCount > 0 && <span className="dagArtifacts__uncommitted"><i aria-hidden="true" /><span>{model.uncommittedCount} uncommitted in your tree</span></span>}
       <div className="dagArtifacts__spacer" />
-      {reviewAllPending && <span className="dagArtifacts__reviewStatus" role="status">Capturing the run review set…</span>}
       {!reviewAllPending && reviewAllError && <span className="dagArtifacts__reviewStatus" data-failed="true" role="alert"><CodedMessage text={reviewAllError} /></span>}
-      <button {...getFocusRingProps('dagArtifacts__review target-size')} type="button" disabled={reviewDisabled} title={reviewDisabled && !reviewAllPending ? reviewAllUnavailable || undefined : undefined} onClick={onReviewAll}>Review as one change</button>
+      {reviewShown && <button {...getFocusRingProps('dagArtifacts__review target-size')} type="button" disabled={reviewAllPending === true} onClick={onReviewAll}>{reviewAllPending ? 'Preparing the review…' : 'Review as one change'}</button>}
     </header>
-    {model.issues.length > 0 && <ul className="dagArtifacts__issues" aria-label="Parts of this list that could not be read">{model.issues.map((line) => <li key={line}>{line}</li>)}</ul>}
-    <div className="dagArtifacts__list">{model.groups.filter((group) => group.rows.length > 0 || model.incompleteGroups.includes(group.kind) || (group.kind === 'uncommitted' && (model.uncommittedCount ?? 0) > 0)).map((group, index) => {
-      const heading = groupHeading(group, model);
+    <div className="dagArtifacts__list">{shownGroups.map((group, index) => {
+      const heading = groupHeading(group);
       return <section className="dagArtifacts__group" data-group={group.kind} aria-label={heading.label} key={`${group.kind}:${index}`}>
-        <header className="dagArtifacts__groupHeader"><i aria-hidden="true" /><span className="dagArtifacts__groupLabel">{heading.label}</span><span className="dagArtifacts__groupNote">{heading.note}</span></header>
+        <header className="dagArtifacts__groupHeader"><i aria-hidden="true" /><span className="dagArtifacts__groupLabel">{heading.label}</span>{heading.note && <span className="dagArtifacts__groupNote">{heading.note}</span>}</header>
         <div role="list">{group.rows.map((row) => <ArtifactRow key={row.id} row={row} onDiff={onDiff} onOpen={onOpen} onRevert={onRevert} reverting={reverting?.(row.id) === true} />)}</div>
       </section>;
     })}</div>
@@ -131,39 +126,12 @@ function ArtifactRow({ row, onDiff, onOpen, onRevert, reverting }: Pick<DAGJobsA
   </div>;
 }
 
+/** The agents named for a file; the host's source records behind each name stay in the log, not on screen. */
 function ArtifactAttribution({ attributions = [], legacyName }: { readonly attributions?: readonly RunArtifactAgentAttribution[]; readonly legacyName?: string }) {
-  const nameCounts = new Map<string, number>();
-  for (const item of attributions) {
-    if (item.display_name) nameCounts.set(item.display_name, (nameCounts.get(item.display_name) ?? 0) + 1);
-  }
-  const identityLabel = (item: RunArtifactAgentAttribution): string => {
-    if (!item.display_name) return item.standing_agent_id;
-    return nameCounts.get(item.display_name) === 1 ? item.display_name : `${item.display_name} (ID: ${item.standing_agent_id})`;
-  };
-  const names = attributions.map((item) => item.display_name || item.standing_agent_id);
+  const names = attributions.map((item) => item.display_name).filter((name): name is string => Boolean(name));
   if (names.length === 0 && legacyName) names.push(legacyName);
   const label = names.length === 0 ? '—' : names.join(', ');
-  return <div className="dagArtifacts__agent">
-    <span>{label}</span>
-    {attributions.length > 0 && <details className="dagArtifacts__agentSources">
-      <summary>Source records</summary>
-      <p>These records show an association, not proof of who wrote the bytes.</p>
-      <ul>{attributions.map((item) => <li key={item.standing_agent_id}><strong>{identityLabel(item)}</strong>
-        <ul>{item.sources.map((source) => <li key={JSON.stringify(source)}>{sourceReferenceText(source)}</li>)}</ul>
-      </li>)}</ul>
-    </details>}
-  </div>;
-}
-
-function sourceReferenceText(source: RunArtifactAgentAttribution['sources'][number]): string {
-  return [
-    `${source.source_kind}: ${source.source_id}`,
-    source.publication_id && `publication ${source.publication_id}`,
-    source.task_id && `task ${source.task_id}`,
-    source.attempt_id && `attempt ${source.attempt_id}`,
-    source.revision !== undefined && `revision ${source.revision}`,
-    source.observed_at && `observed ${source.observed_at}`,
-  ].filter(Boolean).join(' · ');
+  return <div className="dagArtifacts__agent"><span>{label}</span></div>;
 }
 
 function ArtifactState({ state }: { readonly state: DAGJobsArtifactState }) {

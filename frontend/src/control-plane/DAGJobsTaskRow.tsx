@@ -5,7 +5,7 @@ import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { useRowMenu } from '../primitives/menu';
 import type { RowMenuItem } from '../primitives/menu/rowMenuTypes';
 import { CodedMessage } from '../shell/CodedMessage';
-import { agentName, elapsedText, indicator, isActiveHold, shortId, stateTone, taskShownState, taskStateLabel } from './DAGJobsShared';
+import { agentName, elapsedText, indicator, isActiveHold, stateTone, taskShownState, taskStateLabel } from './DAGJobsShared';
 import { DAGJobsResultCell } from './DAGJobsResultCell';
 import { childResultTextKey } from './childResultTextReader';
 import { reasonText } from './reasonText';
@@ -53,7 +53,7 @@ export function DAGJobsTaskRow({ client, active, run, task, agents, holds, selec
   return <Fragment>
     <tr className={selected ? 'dagJobs__row--selected' : ''} {...menu.rowProps}>
       <th scope="row"><button type="button" onClick={() => onSelectTask(task.task_id)} aria-pressed={selected} {...(menuFor ? menu.triggerProps : {})}><span className="dagJobs__taskGlyph"><StatusIndicator state={indicator(shown)} showWord={false} /></span><span className="dagJobs__taskName">{title}</span></button>{menu.element}</th>
-      <td>{task.spec.standing_agent_id ? agentName(agents, task.spec.standing_agent_id) : 'not set'}</td>
+      <td>{task.spec.standing_agent_id ? agentName(agents, task.spec.standing_agent_id) : '—'}</td>
       <td data-tone={stateTone(shown)}><span className="dagJobs__stateWord">{taskStateLabel(shown)}</span></td>
       {target ? <DAGJobsResultCell key={childResultTextKey(target)} client={client} target={target} active={active} />
         : shown === 'gated' && gate ? <td><span className="dagJobs__muted">gated on {gate.spec.title || gate.spec.key}</span></td>
@@ -63,7 +63,7 @@ export function DAGJobsTaskRow({ client, active, run, task, agents, holds, selec
     </tr>
     {selected && <tr className="dagJobs__expandedRow"><td colSpan={5}><div className="dagJobs__expanded">
       {task.reason && task.reason !== task.state && !task.review_hold && <strong title={task.reason}>{reasonText(task.reason)}</strong>}
-      {hold ? <><span>Hold generation {hold.generation} · worker session {shortId(hold.child.conversation_id)}</span><p>{hold.question}</p>{hold.evidence && <pre>{hold.evidence}</pre>}</> : task.review_hold ? <p>{task.review_hold.summary}</p> : task.state === 'held' ? <p>No active hold evidence is present in this host observation. Settled hold details are available from Worker holds with “Show settled history.”</p> : null}
+      {hold ? <><p>{hold.question}</p>{hold.evidence && <pre>{hold.evidence}</pre>}</> : task.review_hold ? <p>{task.review_hold.summary}</p> : null}
       {hasActions && <div className="dagJobs__actions">
         {hasHoldAction && <button type="button" className="dagJobs__ruleOnIt" onClick={() => { onSelectTask(task.task_id); onOpenBoard(); }}>Rule on it</button>}
         {conversationId && <button type="button" disabled={opening !== null} onClick={() => { openTab(conversationId); }}>{opening === conversationId ? 'Opening tab…' : 'Open tab'}</button>}

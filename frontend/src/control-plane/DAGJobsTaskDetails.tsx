@@ -1,5 +1,5 @@
 import { CodedMessage } from '../shell/CodedMessage';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { DAGAgentSummary, DAGAttemptSnapshot, DAGRunSnapshot, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
@@ -28,13 +28,8 @@ export function DAGJobsTaskDetails({ client, run, task, agents, stopRequested, h
   readonly onOpenConversation: (conversationId: string) => Promise<void>; readonly onOpenBoard: () => void; readonly onSelectTask: (taskId: string) => void;
 }) {
   const { current, abandonment, canCancel, canRetry, localRetry } = taskControls({ task, stale, stopRequested, hasHold });
-  const [acknowledged, setAcknowledged] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
   const [openError, setOpenError] = useState<{ readonly conversationId: string; readonly message: string } | null>(null);
-  const localSourceAttempt = abandonment ? current?.attempt_id ?? '' : '';
-  const localSourceOperation = abandonment?.source.operation_id ?? '';
-  const localSourceReceipt = abandonment?.source.receipt_id ?? '';
-  useEffect(() => { setAcknowledged(false); }, [localSourceAttempt, localSourceOperation, localSourceReceipt]);
   const actionMatches = taskActions.scope === null || (taskActions.scope.run_id === run.run_id && taskActions.scope.task_id === task.task_id);
   const busy = taskActions.pending || taskActions.unanswered;
   const runControl = (action: 'cancel' | 'retry', acknowledged = false) => {
@@ -53,21 +48,16 @@ export function DAGJobsTaskDetails({ client, run, task, agents, stopRequested, h
     <div className="dagJobs__detailsHeader"><div><StatusIndicator state={indicator(taskShownState(task))} /><h3>{taskTitle(task)}</h3></div></div>
     <ReviewHoldPanel client={client} runId={run.run_id} task={task} className="dagJobs__ids" />
     {task.reason && task.reason !== task.state && !task.review_hold && <p title={task.reason}>Reason: {reasonText(task.reason)}</p>}
-    <dl className="dagJobs__facts"><dt>Depends on</dt><dd>{task.spec.depends_on.length ? task.spec.depends_on.map((key) => taskByKey.get(key)?.spec.title || key).join(', ') : 'Nothing'}</dd>{task.spec.reviews && <><dt>Reviews</dt><dd>{taskByKey.get(task.spec.reviews)?.spec.title || task.spec.reviews}</dd></>}</dl>
+    {(task.spec.depends_on.length > 0 || task.spec.reviews) && <dl className="dagJobs__facts">{task.spec.depends_on.length > 0 && <><dt>Depends on</dt><dd>{task.spec.depends_on.map((key) => taskByKey.get(key)?.spec.title || key).join(', ')}</dd></>}{task.spec.reviews && <><dt>Reviews</dt><dd>{taskByKey.get(task.spec.reviews)?.spec.title || task.spec.reviews}</dd></>}</dl>}
     <p className="dagJobs__instructions">{task.spec.instructions}</p>
     <div className="dagJobs__actions">
       {canCancel && <button type="button" disabled={busy} onClick={() => { void runControl('cancel'); }}>Cancel task</button>}
       {canRetry && <button type="button" disabled={busy} onClick={() => { void runControl('retry'); }}>{retryLabel(current)}</button>}
-      {localRetry && <label><input type="checkbox" checked={acknowledged} disabled={busy} onChange={(event) => setAcknowledged(event.target.checked)} /> I acknowledge the remote outcome remains unobserved.</label>}
-      {localRetry && <details><summary>Unobserved outcome retry evidence</summary><p>This task’s {attemptName(task, localRetry.source_attempt_id)} was released here{localRetry.native ? ' from its native agent' : ''} before its remote outcome was observed. Retry creates a new task attempt.</p></details>}
-      {localRetry && <button type="button" disabled={busy || stale || !acknowledged} onClick={() => { runControl('retry', true); }}>Retry as new task</button>}
+      {/* Clicking Retry is the decision: the command carries the release receipt the host asks for, with no extra checkbox. */}
+      {localRetry && <button type="button" disabled={busy || stale} onClick={() => { runControl('retry', true); }}>Retry as new task</button>}
       {hasHold && <button type="button" onClick={() => { onSelectTask(task.task_id); onOpenBoard(); }}>Rule on it</button>}
     </div>
-    {actionMatches && taskActions.error && <p className="dagJobs__error" role="alert"><CodedMessage text={taskActions.error} /> {taskActions.unanswered ? 'The original command is retained; check it before retrying.' : ''}</p>}
-    {actionMatches && taskActions.pending && <p className="dagJobs__status" role="status">Waiting for the host to confirm.</p>}
-    {!actionMatches && busy && <p className="dagJobs__status" role="status">A control request for {taskActions.scope?.run_id === run.run_id && taskActions.scope ? taskById.get(taskActions.scope.task_id)?.spec.title || 'another task' : 'a task in another run'} is still unresolved. Its original command is retained.</p>}
-    {!actionMatches && taskActions.unanswered && <button type="button" disabled={stale} onClick={() => { void taskActions.recover(); }}>Check that original task control command</button>}
-    {actionMatches && taskActions.unanswered && <button type="button" disabled={stale} onClick={() => { void taskActions.recover(); }}>Check original task control command</button>}
+    {actionMatches && taskActions.error && <p className="dagJobs__error" role="alert"><CodedMessage text={taskActions.error} /></p>}
     {current?.operation_id && <div data-worker-controls=""><WorkerControlsDisclosure client={client} operationId={current.operation_id} terminal={terminalStates.has(current.state) || abandonment !== undefined} /></div>}
     {current?.child.conversation_id && <DAGJobsCostCoverage client={client} attempt={current} />}
     <details open><summary>Attempts and results ({task.attempts.length})</summary>
@@ -77,17 +67,15 @@ export function DAGJobsTaskDetails({ client, run, task, agents, stopRequested, h
 }
 
 function Attempt({ client, agentName: name, task, attempt, current, taskById, opening, openError, onOpen }: { readonly client: HostClient; readonly agentName: string; readonly task: DAGTaskSnapshot; readonly attempt: DAGAttemptSnapshot; readonly current: boolean; readonly taskById: ReadonlyMap<string, DAGTaskSnapshot>; readonly opening: string | null; readonly openError: { readonly conversationId: string; readonly message: string } | null; readonly onOpen: (id: string) => Promise<void> }) {
-  const retry = attempt.ordinary_orphan_retry ?? attempt.native_abandon_retry;
   return <article className="dagJobs__attempt"><h4>{current ? 'Current attempt' : 'Earlier attempt'}</h4>
     <p className="dagJobs__ids"><StatusIndicator state={indicator(attempt.state)} /> · started {dateText(attempt.created_at)}</p>
     <button type="button" disabled={!attempt.child.conversation_id || opening !== null} onClick={() => { void onOpen(attempt.child.conversation_id); }}>{opening === attempt.child.conversation_id ? 'Opening child conversation…' : 'Open child conversation'}</button>
     {openError && openError.conversationId === attempt.child.conversation_id && <p className="dagJobs__error" role="alert"><CodedMessage text={openError.message} /></p>}
     {attempt.cancel_requested && <p>Cancellation requested.</p>}
-    {retry && <details><summary>Retry source · unobserved outcome acknowledged</summary><p>This attempt retried this task’s {attemptName(task, retry.source_attempt_id)} and started fresh; the original remote outcome remains unobserved.</p></details>}
     {attempt.worktree && <p className="dagJobs__ids">Worktree {reasonText(attempt.worktree.state).toLowerCase()} · branch {attempt.worktree.branch}{attempt.worktree.error ? ` · ${attempt.worktree.error}` : ''}</p>}
     <ReviewEvidence attempt={attempt} className="dagJobs__ids" />
     {attempt.reports && attempt.reports.length > 0 && <section aria-label="Worker reports"><h5>Worker reports</h5><ul className="dagJobs__reports">{attempt.reports.map((report) => <li key={report.sequence}><strong>{report.kind === 'completed' ? 'Completed' : 'Suggested next'}</strong> · {dateText(report.created_at)}<br />{report.text}</li>)}</ul></section>}
     {attempt.dependencies.length > 0 && <p className="dagJobs__ids">Uses results from: {attempt.dependencies.map((dependency) => { const source = taskById.get(dependency.task_id); return `${source ? taskTitle(source) : 'a task no longer listed'} (${attemptName(source, dependency.attempt_id)})`; }).join('; ')}</p>}
-    <ul className="dagJobs__results">{attempt.results.length === 0 ? <li>No result observed.</li> : attempt.results.map((result) => <li key={result.result_id}><ChildResultProse client={client} result={result} child={attempt.child} agentName={name} title={taskTitle(task)} onOpenConversation={onOpen} /></li>)}</ul>
+    {attempt.results.length > 0 && <ul className="dagJobs__results">{attempt.results.map((result) => <li key={result.result_id}><ChildResultProse client={client} result={result} child={attempt.child} agentName={name} title={taskTitle(task)} onOpenConversation={onOpen} /></li>)}</ul>}
   </article>;
 }

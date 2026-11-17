@@ -39,7 +39,7 @@ export function ReviewDiffFile({ file, diff, index, total, elementRef, compact =
     <header className="reviewFile__header"><svg width="13" height="13" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M4.2 2.6h6l3.6 3.6v9.2H4.2zM10 2.6v3.8h3.8" /></svg>
       <span className="reviewFile__directory">{file.path.slice(0, slash + 1)}</span><strong>{file.path.slice(slash + 1)}</strong><span className="reviewFile__position">{index + 1} of {total}</span></header>
     <p id={summaryId} className="reviewFile__summary">{summary}</p>
-    {!diff ? <p className="reviewFile__note">Loading retained diff…</p> : diff.binary ? <p className="reviewFile__note">Binary file · {file.disposition}. Exact bytes are retained in this change.</p>
+    {!diff ? null : diff.binary ? <p className="reviewFile__note">Binary file · {file.disposition}</p>
       : diff.lines.length === 0 ? <p className="reviewFile__note">{file.disposition === 'unchanged' ? 'No changes.' : file.disposition === 'added' ? 'Empty file added.' : file.disposition === 'deleted' ? 'Empty file deleted.' : `File mode changed: ${file.before_mode} → ${file.after_mode}.`}</p>
       : <>
         <ReviewDiffRows path={file.path} lines={lines} />

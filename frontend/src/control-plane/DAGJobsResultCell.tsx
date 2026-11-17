@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import type { ChildResultTextTarget } from './childResultTextReader';
 import { firstResultLinePreview } from './childResultTextReader';
 import { useChildResultText } from './useChildResultText';
@@ -16,10 +17,13 @@ export function DAGJobsResultCell({ client, target, active }: { readonly client:
   }, [active]);
   const read = useChildResultText(client, target, active && visible);
   const line = read.phase === 'ready' ? firstResultLinePreview(read.previewTexts ?? []) : undefined;
-  const absent = read.phase === 'error' ? 'Saved result could not be read; inspect the saved response for its cause.'
-    : read.phase === 'ready' ? 'No plain-text result preview' : 'Saved result has not been read yet.';
+  // A result whose text could not be read shows the cell's dash, like one with no text; the cause goes to the log once.
+  const readError = read.phase === 'error' ? read.error ?? 'unreadable' : '';
+  useEffect(() => {
+    if (readError) reportActiveUIEvent({ level: 'warn', event: 'jobs.result_preview.read_failed', surface: 'jobs', cause: readError, fields: { result_id: target.result.result_id } });
+  }, [readError, target.result.result_id]);
   return <td ref={cell} data-context-menu-message-id={target.result.result_id}
     data-context-menu-markdown={line?.markdown ?? ''} data-context-menu-failed="false">
-    <div data-context-menu-message-content="">{line?.text ?? <span aria-label={absent} title={absent} className="dagJobs__muted">{read.phase === 'error' ? 'unreadable' : read.phase === 'ready' ? 'no preview' : 'reading…'}</span>}</div>
+    <div data-context-menu-message-content="">{line?.text ?? (read.phase === 'ready' || read.phase === 'error' ? <span className="dagJobs__muted">—</span> : null)}</div>
   </td>;
 }

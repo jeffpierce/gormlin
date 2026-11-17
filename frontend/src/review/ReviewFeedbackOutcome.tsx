@@ -14,11 +14,11 @@ export function ReviewFeedbackOutcome({ feedback, replacement, onSelect }: {
     : observed === 'cancelled' ? 'cancelled' : observed === 'held' ? 'holding'
       : observed === 'started' || observed === 'accepted' ? 'running'
         : feedback ? (feedback.provider_operation_id ? 'running' : 'pending') : 'no-data';
-  const label = replacement ? 'A revised change is available.' : feedback?.execution_stage === 'admission' ? `Feedback was not admitted to the provider: ${observed || 'no execution state reported'}.` : complete ? 'Feedback turn completed; no revised proposal has been observed yet.'
-    : observed === 'failed' ? 'Feedback turn failed.' : observed === 'cancelled' ? 'Feedback turn was cancelled.'
-        : interrupted ? 'Feedback was interrupted and will not be replayed automatically. Inspect the proposing conversation before requesting changes again.'
-          : observed === 'held' ? 'Feedback turn is held.' : feedback?.provider_operation_id ? `Feedback turn: ${observed || 'outcome not yet observed'}`
-        : feedback ? 'Feedback queued for the proposing conversation.' : 'Changes requested; delivery details are not in this observation.';
+  const label = replacement ? 'A revised change is available.' : feedback?.execution_stage === 'admission' ? 'Your feedback did not reach the agent.' : complete ? 'The agent finished; no revised change yet.'
+    : observed === 'failed' ? 'The agent could not act on your feedback.' : observed === 'cancelled' ? 'The feedback turn was cancelled.'
+        : interrupted ? 'The agent was interrupted before finishing. Open its conversation before requesting changes again.'
+          : observed === 'held' ? 'The feedback turn is held.' : observed === 'started' || observed === 'accepted' ? 'The agent is working on your feedback.'
+        : feedback ? 'Feedback sent to the agent.' : 'Changes requested.';
   return <div className="reviewPane__outcome" role="status">
     <StatusIndicator state={stateFor(state)} /><span>{label}</span>
     {feedback?.execution_detail && <span>{feedback.execution_detail}</span>}

@@ -23,11 +23,13 @@ export function DAGJobsRunList({ plane, filter, onFilter, canStopSelected = fals
   const groups = useMemo(() => runGroups(runs), [runs]);
   const more = snapshot?.has_more === true;
   const filterCount = (kind: RunFilter) => {
-    if (!snapshot) return count(undefined);
+    if (!snapshot) return '';
     const value = snapshot.runs.filter((run) => summaryMatches(run, kind)).length;
     return more ? `${value}+` : count(value);
   };
-  const emptyText = !snapshot ? 'No job snapshot observed.' : snapshot.runs.length === 0 ? 'No runs yet.' : 'No runs match this filter.';
+  // Before the first read nothing is drawn; with no runs at all, one line and no filters.
+  const noRuns = !!snapshot && snapshot.runs.length === 0 && plane.beforeSequence === undefined;
+  const emptyText = !snapshot ? null : snapshot.runs.length === 0 ? 'No runs yet.' : 'No runs match this filter.';
   const pageActions = snapshot && (plane.beforeSequence !== undefined || (more && snapshot.next_before_sequence !== undefined))
     ? <div className="dagJobs__page-actions">
       {plane.beforeSequence !== undefined && <button type="button" onClick={() => plane.changePage()}>Newer runs</button>}
@@ -35,10 +37,10 @@ export function DAGJobsRunList({ plane, filter, onFilter, canStopSelected = fals
     </div>
     : null;
   return <aside className="dagJobs__runList" aria-label="Job run list">
-    <div className="dagJobs__filters" role="toolbar" aria-label="Job filters">
+    {snapshot && !noRuns && <div className="dagJobs__filters" role="toolbar" aria-label="Job filters">
       {(['all', 'active', 'holds', 'failed'] as const).map((kind) => <button type="button" className="target-size" data-filter={kind} key={kind} aria-pressed={filter === kind} onClick={() => onFilter(kind)}><span>{FILTER_LABELS[kind]}</span><span>{filterCount(kind)}</span></button>)}
-    </div>
-    {runs.length === 0 ? <p className="dagJobs__runListEmpty">{emptyText}</p> : groups.map((group) => <section key={group.label}><h3>{group.label}</h3>{group.rows.map((item) => <DAGJobsRunRow key={item.run_id} run={item}
+    </div>}
+    {runs.length === 0 ? emptyText && <p className="dagJobs__runListEmpty">{emptyText}</p> : groups.map((group) => <section key={group.label}><h3>{group.label}</h3>{group.rows.map((item) => <DAGJobsRunRow key={item.run_id} run={item}
       selected={item.run_id === plane.selectedRunId} onSelect={plane.selectRun} canStop={canStopSelected} onStop={plane.stopRun} onOpenConversation={onOpenConversation} />)}</section>)}
     {pageActions}
   </aside>;

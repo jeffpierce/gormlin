@@ -7,16 +7,19 @@ export interface DAGJobsTallyProps { readonly progress?: DAGTaskCounts }
 
 /** The supplied five-state summary, with factual exceptional buckets retained. A zero count is drawn neutral. */
 export function DAGJobsTally({ progress }: DAGJobsTallyProps) {
-  const items: ReadonlyArray<readonly [string, number | undefined, PresentationState, StateTone]> = [
+  // A count the host did not send is left out, not drawn as "not read"; cancelled and interrupted show only when non-zero.
+  const all: ReadonlyArray<readonly [string, number | undefined, PresentationState, StateTone]> = [
     ['running', progress?.active, stateFor('running'), 'running'],
     ['completed', progress?.completed, stateFor('completed'), 'completed'],
     ['holding', progress?.held, stateFor('holding'), 'holding'],
     ['failed', progress?.failed, stateFor('failed'), 'failed'],
     ['pending', progress?.pending, stateFor('pending'), 'neutral'],
-    ...(progress && (progress.cancelled !== 0 || progress.cancelled === undefined) ? [['cancelled', progress.cancelled, stateFor('cancelled'), 'neutral'] as const] : []),
-    ...(progress && (progress.interrupted !== 0 || progress.interrupted === undefined) ? [['interrupted', progress.interrupted, stateFor('interrupted'), 'holding'] as const] : []),
+    ...(progress?.cancelled ? [['cancelled', progress.cancelled, stateFor('cancelled'), 'neutral'] as const] : []),
+    ...(progress?.interrupted ? [['interrupted', progress.interrupted, stateFor('interrupted'), 'holding'] as const] : []),
   ];
-  const completeCounts = `Task counts: running ${count(progress?.active)}, completed ${count(progress?.completed)}, holding ${count(progress?.held)}, failed ${count(progress?.failed)}, pending ${count(progress?.pending)}, cancelled ${count(progress?.cancelled)}, interrupted ${count(progress?.interrupted)}.`;
+  const items = all.filter(([, value]) => value !== undefined);
+  if (items.length === 0) return null;
+  const completeCounts = `Task counts: ${items.map(([label, value]) => `${label} ${count(value)}`).join(', ')}.`;
   return <div className="dagJobs__tally" role="group" aria-label={completeCounts}>
     {items.map(([label, value, state, tone]) => {
       const zero = value === 0;
