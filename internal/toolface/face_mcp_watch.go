@@ -1,15 +1,18 @@
 // Gormlin-native; nothing ported.
 //
 // face_mcp_watch.go tells a listening client about a role edit without waiting
-// for that client to send a request. The Palace announces no change to a
-// standing agent, so while at least one client holds a subscriptions/listen
-// stream that asked for tools/list_changed, the face asks one cheap question per
-// interval: the role revision token (RoleRevisionFunc), compared for equality.
-// Only when the token moves does it read the role and reconcile the tool set,
-// which sends the notification when the set changed. A face given no revision
-// reader reads the role itself each interval and compares the admitted set.
-// While no such stream is open the watch reads nothing at all: it sleeps until
-// one opens. Stop ends it and waits for it, so it never outlives its listener.
+// for that client to send a request. While at least one client holds a
+// subscriptions/listen stream that asked for tools/list_changed, the watch
+// subscribes to the role's change source (RoleChangesFunc: the Palace raises it
+// after every agents-database write), reads the role revision token once, and
+// then reads again only when that source is raised, when a families swap left
+// the set stale (markStale), or when a retry falls due after a failed read or
+// reconcile. Only when the token moves does it read the role and reconcile the
+// tool set, which sends the notification when the set changed. A face given no
+// revision reader compares the role's admitted set instead. No clock drives the
+// watch: its one timer is the retry, armed only while a failure is outstanding.
+// While no such stream is open it holds no subscription and reads nothing. Stop
+// ends it and waits for it, so it never outlives its listener.
 package toolface
 
 import (
@@ -20,30 +23,37 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
-// roleWatchInterval is how long a role edit can wait before a listening client
-// is told: one cheap read per interval, and only while someone listens.
-const roleWatchInterval = 2 * time.Second
+// A failed read or reconcile is retried after roleRetryFirst, doubling up to
+// roleRetryMax while it keeps failing; a role edit or a stale set still reads
+// at once.
+const (
+	roleRetryFirst = 2 * time.Second
+	roleRetryMax   = time.Minute
+)
 
 // roleWatch is the watch's state. streams counts open listen streams that asked
-// for tools/list_changed; wake carries "a stream opened" to an idle watch;
-// stale forces the next tick to reconcile even with an unchanged token (a
-// families swap whose reconcile failed); reads counts the watch's own reads.
-// last and lastErr are touched only by the watch goroutine.
+// for tools/list_changed; wake carries "a stream opened or closed, or the set
+// went stale" to the watch; stale forces the next read to reconcile even with
+// an unchanged token (a families swap whose reconcile failed); reads counts the
+// watch's completed reads. retry, last and lastErr are touched only by the
+// watch goroutine.
 type roleWatch struct {
-	interval time.Duration
-	mu       sync.Mutex
-	streams  int
-	wake     chan struct{}
-	stale    atomic.Bool
-	reads    atomic.Int64
-	last     string
-	lastErr  string
+	retry   statewatch.Backoff
+	mu      sync.Mutex
+	streams int
+	wake    chan struct{}
+	stale   atomic.Bool
+	reads   atomic.Int64
+	last    string
+	lastErr string
 }
 
-func (w *roleWatch) init(interval time.Duration) {
-	w.interval = interval
+func (w *roleWatch) init() {
+	w.retry = statewatch.Backoff{First: roleRetryFirst, Max: roleRetryMax}
 	w.wake = make(chan struct{}, 1)
 }
 
@@ -53,7 +63,14 @@ func (w *roleWatch) open() int {
 	return w.streams
 }
 
-func (w *roleWatch) markStale() { w.stale.Store(true) }
+func (w *roleWatch) poke() {
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (w *roleWatch) markStale() { w.stale.Store(true); w.poke() }
 
 // listening counts req while its stream is open when it is a listen request
 // that asked for tools/list_changed, and returns the release the caller runs
@@ -66,14 +83,12 @@ func (w *roleWatch) listening(req mcp.Request) (release func()) {
 	w.mu.Lock()
 	w.streams++
 	w.mu.Unlock()
-	select {
-	case w.wake <- struct{}{}:
-	default:
-	}
+	w.poke()
 	return func() {
 		w.mu.Lock()
 		w.streams--
 		w.mu.Unlock()
+		w.poke()
 	}
 }
 
@@ -97,62 +112,98 @@ func (s *Server) startRoleWatch() (stop func()) {
 	return func() { cancel(); <-done }
 }
 
-// watchWhileListening ticks until no listen stream is left or the face stops.
+// watchWhileListening waits on the role's change source until no listen stream
+// is left or the face stops.
 func (s *Server) watchWhileListening(ctx context.Context) {
 	if s.watch.open() == 0 {
 		return
 	}
+	changes := s.roleChanges()
+	defer changes.Close()
 	reader := "role_revision"
 	if s.opts.RoleRevision == nil {
 		reader = "role"
 	}
-	s.log().Debug("tool face role watch ticking: a client listens for tool list changes",
-		"streams", s.watch.open(), "interval_ms", s.watch.interval.Milliseconds(), "reader", reader)
-	ticker := time.NewTicker(s.watch.interval)
-	defer ticker.Stop()
+	s.log().Debug("tool face role watch waiting for role changes: a client listens for tool list changes",
+		"streams", s.watch.open(), "reader", reader, "change_source", changes != nil)
+	var retry statewatch.Alarm
+	defer retry.Stop()
+	read := func(why string) {
+		retry.Stop()
+		if s.watchRead(ctx, why) {
+			s.watch.retry.Reset()
+			return
+		}
+		if ctx.Err() == nil {
+			after := s.watch.retry.Next()
+			retry.After(after)
+			s.log().Debug("tool face role watch retry armed", "why", why, "after_ms", after.Milliseconds(), "cause", s.watch.lastErr)
+		}
+	}
+	read("listener_connected")
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-changes.C():
+			read("role_store_written")
+		case <-retry.C():
+			retry.Fired()
+			read("retry")
+		case <-s.watch.wake:
+			if s.watch.open() == 0 {
+				s.log().Debug("tool face role watch idle: no client listens", "watch_reads", s.watch.reads.Load())
+				return
+			}
+			if s.watch.stale.Load() {
+				read("tool_set_stale")
+			}
 		}
-		if s.watch.open() == 0 {
-			s.log().Debug("tool face role watch idle: no client listens", "watch_reads", s.watch.reads.Load())
-			return
-		}
-		s.watchTick(ctx)
 	}
 }
 
-// watchTick makes one cheap read and reconciles only when it moved, when the
-// last attempt failed, or when a families swap left the set stale.
-func (s *Server) watchTick(ctx context.Context) {
+// roleChanges subscribes to this face's role change source; nil when the face
+// was given none or its role cannot change by an edit.
+func (s *Server) roleChanges() *statewatch.Signal {
+	if s.opts.RoleChanges == nil {
+		return nil
+	}
+	return s.opts.RoleChanges(s.opts.Role)
+}
+
+// watchRead makes one cheap read and reconciles only when it moved, when the
+// last attempt failed, or when a families swap left the set stale. It reports
+// false when the read or the reconcile failed, which arms a retry.
+func (s *Server) watchRead(ctx context.Context, why string) bool {
+	defer s.watch.reads.Add(1)
 	token, err := s.roleToken(ctx)
-	s.watch.reads.Add(1)
 	if err == nil {
 		forced := s.watch.stale.Swap(false)
 		if token == s.watch.last && !forced && s.watch.lastErr == "" {
-			return
+			s.log().Debug("tool face role watch read: unchanged", "why", why, "reader_token_moved", false)
+			return true
 		}
-		// A failure is retried on the next tick: lastErr is set below.
+		// A failure is retried: lastErr is set below, which forces the reconcile.
 		err = s.reconcileTools(ctx, triggerWatch)
 	}
 	if ctx.Err() != nil {
-		return // the face is stopping; a cancelled read is not a role failure
+		return false // the face is stopping; a cancelled read is not a role failure
 	}
 	if err != nil {
 		if cause := err.Error(); cause != s.watch.lastErr {
 			s.watch.lastErr = cause
 			s.logRoleUnavailable(triggerWatch, err)
 		}
-		return
+		return false
 	}
 	if s.watch.lastErr != "" {
 		s.log().Info("tool face role readable again", "receipt", true, "role", s.opts.Role, "trigger", triggerWatch,
 			"previous_cause", s.watch.lastErr)
 		s.watch.lastErr = ""
 	}
+	s.log().Debug("tool face role watch read: reconciled", "why", why, "reader_token_moved", token != s.watch.last)
 	s.watch.last = token
+	return true
 }
 
 // roleToken is the watch's cheap read: the revision token when the face was

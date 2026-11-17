@@ -52,6 +52,7 @@ func (s *Store) ensureJournalLineageLocked(database string, engine *snapshotData
 // hit the ambiguity is reported with its cause; nothing is latched.
 func (s *Store) markJournalUncertain(database string) {
 	delete(s.engines, database)
+	s.databaseWritten(database)
 	if s.log != nil {
 		s.log.Warn("palace journal outcome uncertain; engine dropped and reloaded from disk on next access",
 			"module", "palace.journal", "database", database)
@@ -172,6 +173,7 @@ func (s *Store) appendMemoryJournalLocked(database string, engine, candidate *sn
 	candidate.AppliedWALSequence = frame.Sequence
 	s.engines[database] = candidate
 	s.journalDiagnostic("append", database, frame, len(newRaw)-len(raw), "committed", "")
+	s.databaseWritten(database)
 	return nil
 }
 
@@ -282,5 +284,6 @@ func (s *Store) checkpointJournalLocked(database string, engine *snapshotData) (
 		return &checkpointOutcomeError{cause: err, outcome: "snapshot committed but journal reset uncertain"}
 	}
 	s.journalCheckpointDiagnostic(database, journalFrame{Sequence: engine.AppliedWALSequence})
+	s.databaseWritten(database)
 	return nil
 }

@@ -25,7 +25,7 @@ func roleFailures(logs *syncBuffer, trigger string) int {
 
 // A role that cannot be read leaves exactly one record per list and per call,
 // with its cause, and the watch records it once per distinct cause however many
-// times it ticks, then says when the role is readable again.
+// times it retries, then says when the role is readable again.
 func TestRoleFailure_OneRecordPerRequestAndPerCause(t *testing.T) {
 	ctx := context.Background()
 	logs, role := &syncBuffer{}, &watchedRole{}
@@ -59,14 +59,14 @@ func TestRoleFailure_OneRecordPerRequestAndPerCause(t *testing.T) {
 
 	connect(t, listening.Address, "", &mcp.ClientOptions{
 		ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) {}}, newRecorder())
-	eventually(t, func() bool { return s.watch.reads.Load() >= 10 }, "the watch did not keep ticking on a failing role")
+	eventually(t, func() bool { return s.watch.reads.Load() >= 10 }, "the watch did not retry a failing role")
 	if got := roleFailures(logs, triggerWatch); got != 1 {
-		t.Fatalf("ten watch ticks on one failing cause left %d records, want 1", got)
+		t.Fatalf("ten watch retries on one failing cause left %d records, want 1", got)
 	}
 	down.Store(false)
 	recovered := logs.waitRecord(t, "tool face role readable again", map[string]any{"trigger": triggerWatch, "receipt": true,
 		"previous_cause": "tool face could not resolve the tools its role grants: agents database unavailable"})
-	t.Logf("call record %v; watch ticks %d with one record; recovery %v", record, s.watch.reads.Load(), recovered)
+	t.Logf("call record %v; watch retries %d with one record; recovery %v", record, s.watch.reads.Load(), recovered)
 }
 
 // A request with no Mcp-Protocol-Version header states no version. The face

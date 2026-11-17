@@ -115,10 +115,14 @@ type Options struct {
 	// never builds a face without both.
 	Role      string
 	RoleTools RoleToolsFunc
-	// RoleRevision, when non-nil, is the cheap read the role watch makes on
-	// each tick while a client listens for list changes; the role itself is
-	// read only when the token moves (face_mcp_watch.go).
+	// RoleRevision, when non-nil, is the cheap read the role watch makes when
+	// RoleChanges is raised while a client listens for list changes; the role
+	// itself is read only when the token moves (face_mcp_watch.go).
 	RoleRevision RoleRevisionFunc
+	// RoleChanges, when non-nil, is what wakes that watch: raised after each
+	// write to the store the role is read from. Nil leaves a role edit to reach
+	// a listening client on its next list or call.
+	RoleChanges RoleChangesFunc
 	// Permissions, when non-nil, puts the toolperm authority on every call:
 	// Deny refuses, Ask raises the card in Role's main conversation.
 	Permissions *FacePermissions
@@ -213,7 +217,7 @@ func New(opts Options) *Server {
 	}
 	s := &Server{opts: opts}
 	s.served.Store(&servedFamilies{registry: opts.Registry, policy: opts.Policy, families: append([]string(nil), opts.Families...)})
-	s.watch.init(roleWatchInterval)
+	s.watch.init()
 	s.access.Store(&accessSnapshot{access: opts.Access.Clone(), revision: opts.ConfigRevision})
 	s.mcp = s.newMCPServer()
 	s.sdk = s.newSDKHandler()

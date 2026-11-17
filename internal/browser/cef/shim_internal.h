@@ -116,6 +116,7 @@ extern int goCefShellLookup(const unsigned short* raw_url, int raw_len,
                             int* status);
 extern void goCefShellInbound(int handle, const unsigned short* body, int len);
 extern void goCefShellActivated(int handle);
+extern void goCefWindowActivationChanged(int active);
 extern void goCefShellRejected(int handle, int reason);
 extern void goCefShellRetired(int handle, int reason);
 int shim_shell_bind(int handle);

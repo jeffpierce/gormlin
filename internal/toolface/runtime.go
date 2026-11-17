@@ -146,6 +146,7 @@ func (r *Runtime) bindLocked() error {
 		Role:               face.Role,
 		RoleTools:          r.cfg.RoleTools,
 		RoleRevision:       r.cfg.RoleRevision,
+		RoleChanges:        r.cfg.RoleChanges,
 		Permissions:        r.cfg.Permissions,
 		AllowRemote:        face.AllowRemote,
 		Families:           mounted,

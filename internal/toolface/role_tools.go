@@ -10,6 +10,7 @@ package toolface
 import (
 	"context"
 
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
@@ -24,8 +25,15 @@ type RoleToolsFunc func(ctx context.Context, role string, registry *tools.Regist
 // is read from changes. It may change for an edit to some other role; the face
 // then reads its own role and finds nothing moved. A role whose tools cannot
 // change by an edit may answer a constant. A face given none reads its role on
-// every watch tick instead (face_mcp_watch.go).
+// each watch wake instead (face_mcp_watch.go).
 type RoleRevisionFunc func(ctx context.Context, role string) (string, error)
+
+// RoleChangesFunc subscribes a face's role watch to the store role is read
+// from: the signal is raised after each write to that store, so the watch reads
+// only when something may have changed. A role whose tools cannot change by an
+// edit may answer nil, and the watch then waits on nothing. The watch closes
+// the signal when its last listener leaves.
+type RoleChangesFunc func(role string) *statewatch.Signal
 
 // admitted resolves this face's role against registry for one request. It
 // logs nothing: each consumer records a failure exactly once, with its cause

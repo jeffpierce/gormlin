@@ -7,6 +7,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 	"github.com/jeffpierce/gormlin/internal/toolface"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -42,10 +43,11 @@ func faceRoleTools(store *palace.Store) toolface.RoleToolsFunc {
 }
 
 // faceRoleRevision is the cheap read a face's role watch makes while a client
-// listens for tool list changes: the agents database's revision token, which
-// moves on any write to that database. The face reads its role only when it
-// moves. Prime's set is every tool whatever its role entry says, so a face
-// serving Prime has nothing to watch and reads nothing. With no Palace store
+// listens for tool list changes, each time faceRoleChanges is raised: the
+// agents database's revision token, which moves on any write to that database.
+// The face reads its role only when it moves. Prime's set is every tool
+// whatever its role entry says, so a face serving Prime has nothing to watch
+// and reads nothing beyond the first constant answer. With no Palace store
 // there is no token, and the face falls back to reading the role, which
 // refuses with the same cause.
 func faceRoleRevision(store *palace.Store) toolface.RoleRevisionFunc {
@@ -57,5 +59,21 @@ func faceRoleRevision(store *palace.Store) toolface.RoleRevisionFunc {
 			return "prime admits every tool", nil
 		}
 		return store.AgentsRevision(ctx)
+	}
+}
+
+// faceRoleChanges wakes a face's role watch after each write to the Palace
+// agents database, the only store a role is read from. Prime's set never
+// changes by an edit, so a face serving Prime waits on nothing. With no Palace
+// store there is nothing to wait on.
+func faceRoleChanges(store *palace.Store) toolface.RoleChangesFunc {
+	if store == nil {
+		return nil
+	}
+	return func(role string) *statewatch.Signal {
+		if seam.OpaqueID(role) == seam.StandingAgentID {
+			return nil
+		}
+		return store.SubscribeAgents()
 	}
 }

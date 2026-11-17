@@ -5,7 +5,8 @@ package shell
 import (
 	"context"
 	"fmt"
-	"time"
+
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 )
 
 // FocusInitialCEFShell waits for the native top-level window to become
@@ -28,55 +29,51 @@ func (s *Shell) FocusInitialCEFShell(ctx context.Context) error {
 		s.logReceipt("shell.cef.initial_focus.skipped", "reason", "browser_surface_visible")
 		return nil
 	}
-	foreground, _, _ := procGetForegroundWindow.Call()
-	if foreground == uintptr(s.hwnd) {
+	// Subscribe before reading the foreground, so an activation between the
+	// read and the wait is still received.
+	activated, stopObserving, err := a.host.ObserveWindowActivation()
+	if err != nil {
+		return fmt.Errorf("shell: initial focus cannot observe window activation: %w", err)
+	}
+	if s.isForeground() {
+		stopObserving()
 		return s.FocusCEFShell(ctx)
 	}
 	a.focusMu.Lock()
 	if a.pendingInitialFocus {
 		a.focusMu.Unlock()
+		stopObserving()
 		return nil
 	}
 	a.pendingInitialFocus = true
 	a.focusMu.Unlock()
 	s.logReceipt("shell.cef.initial_focus.deferred", "shell_handle", a.shellHandle,
 		"reason", "top_level_not_foreground")
-	// A CEF Views window has no Gormlin WndProc/WM_ACTIVATE callback. Observe
-	// foreground ownership until the first activation or shell shutdown.
-	go s.awaitInitialCEFForeground(ctx, a)
+	// The CEF Views window delegate reports activation; the wait runs on each
+	// one until the shell is focused or shuts down.
+	go s.awaitInitialCEFForeground(ctx, a, activated, stopObserving)
 	return nil
 }
 
-func (s *Shell) awaitInitialCEFForeground(ctx context.Context, a *cefAttachment) {
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
+func (s *Shell) isForeground() bool {
+	foreground, _, _ := procGetForegroundWindow.Call()
+	return foreground == uintptr(s.hwnd)
+}
+
+func (s *Shell) awaitInitialCEFForeground(ctx context.Context, a *cefAttachment, activated <-chan struct{}, stopObserving func()) {
+	defer stopObserving()
 	defer func() {
 		a.focusMu.Lock()
 		a.pendingInitialFocus = false
 		a.focusMu.Unlock()
 	}()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-s.done:
-			return
-		case <-ticker.C:
-		}
-		foreground, _, _ := procGetForegroundWindow.Call()
-		if foreground != uintptr(s.hwnd) {
-			continue
-		}
-		if a.contentVisible.Load() {
-			s.logReceipt("shell.cef.initial_focus.skipped", "reason", "browser_surface_visible")
-			return
-		}
-		focusCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		err := s.FocusCEFShell(focusCtx)
-		cancel()
-		if err == nil {
-			return
-		}
-		s.logReceipt("shell.cef.initial_focus.retry_pending", "cause_type", fmt.Sprintf("%T", err))
-	}
+	initialFocusWait{
+		activated:      activated,
+		done:           s.done,
+		foreground:     s.isForeground,
+		contentVisible: a.contentVisible.Load,
+		focus:          s.FocusCEFShell,
+		receipt:        s.logReceipt,
+		retry:          statewatch.Backoff{First: initialFocusRetryFirst, Max: initialFocusRetryMax},
+	}.run(ctx)
 }

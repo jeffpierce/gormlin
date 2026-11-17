@@ -127,6 +127,7 @@ int shim_views_window_bounds(int* x, int* y, int* width, int* height) {
 void CEF_CALLBACK shim_views_window_activation_changed(
     cef_window_delegate_t* self, cef_window_t* window, int active) {
   (void)self; (void)window;
+  goCefWindowActivationChanged(active); /* only marks Go waiters pending */
 #if !defined(__APPLE__)
   if (!active) {
     shim_window_return_deactivated();

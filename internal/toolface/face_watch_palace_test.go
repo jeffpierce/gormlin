@@ -13,14 +13,17 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-// The role watch against a real Palace store, read the way the composition
-// reads it: the agents revision token stays put without a write and moves on
-// any agents write. An unrelated agents write costs one role read and tells the
-// client nothing; Prime narrowing the role's tool list reaches the listening
-// client with no request from it.
+// The role watch against a real Palace store, woken and read the way the
+// composition wires it: the Palace raises its agents subscribers after each
+// agents write, and the revision token stays put without a write. A listening
+// client with no change costs no reads; a write to another database wakes
+// nothing; an unrelated agents write costs one role read and tells the client
+// nothing; Prime narrowing the role's tool list reaches the listening client
+// promptly with no request from it.
 func TestWatch_RealPalaceRoleEdit(t *testing.T) {
 	ctx := context.Background()
 	store, err := palace.Open(ctx, t.TempDir(), "global", slog.New(slog.DiscardHandler))
@@ -56,8 +59,8 @@ func TestWatch_RealPalaceRoleEdit(t *testing.T) {
 			}
 			return tools.ResolveServedAdmitted(name, *def.Tools, registry.Definitions())
 		},
-		RoleRevision: func(ctx context.Context, _ string) (string, error) { return store.AgentsRevision(ctx) }})
-	s.watch.interval = testWatchInterval
+		RoleRevision: func(ctx context.Context, _ string) (string, error) { return store.AgentsRevision(ctx) },
+		RoleChanges:  func(string) *statewatch.Signal { return store.SubscribeAgents() }})
 	listening := startFace(t, s)
 	notified := make(chan struct{}, 8)
 	session := connect(t, listening.Address, "", &mcp.ClientOptions{
@@ -65,7 +68,12 @@ func TestWatch_RealPalaceRoleEdit(t *testing.T) {
 	if list, err := session.ListTools(ctx, nil); err != nil || !slices.Equal(toolNames(list), []string{"alpha", "notify"}) {
 		t.Fatalf("first list: %v %v", list, err)
 	}
-	eventually(t, func() bool { return s.watch.reads.Load() >= 3 }, "the watch never read while a client listened")
+	eventually(t, func() bool { return s.watch.reads.Load() == 1 }, "the watch did not read when the client connected")
+	quietFor(t, quietWindow, "a client listened and nothing changed, yet the watch read", &roleReads, &s.watch.reads)
+	if _, err := store.Set(prime, "global", seam.PalaceMemory{MemoryType: "note", Subject: "elsewhere", Content: "not an agent"}); err != nil {
+		t.Fatal(err)
+	}
+	quietFor(t, quietWindow, "a write to another database woke the watch", &roleReads, &s.watch.reads)
 	for len(notified) > 0 {
 		<-notified
 	}
@@ -93,16 +101,16 @@ func TestWatch_RealPalaceRoleEdit(t *testing.T) {
 	// An unrelated agents write: the token moves, the watch reads the role once,
 	// finds nothing moved, and the client hears nothing.
 	reconciled := len(logs.records("tool face tool set reconciled"))
-	rolesBefore := roleReads.Load()
+	rolesBefore, readsBefore := roleReads.Load(), s.watch.reads.Load()
 	if _, err := store.Set(prime, palace.AgentsDatabase, seam.PalaceMemory{MemoryType: "soul", Subject: "another soul", Content: "unrelated"}); err != nil {
 		t.Fatal(err)
 	}
 	if moved, _ := store.AgentsRevision(ctx); moved == first {
 		t.Fatal("an agents write did not move the token")
 	}
-	eventually(t, func() bool { return roleReads.Load() > rolesBefore }, "the moved token did not make the watch read the role")
-	readsNow := s.watch.reads.Load()
-	eventually(t, func() bool { return s.watch.reads.Load() >= readsNow+5 }, "the watch stopped ticking")
+	eventually(t, func() bool { return roleReads.Load() > rolesBefore && s.watch.reads.Load() > readsBefore },
+		"the agents write did not make the watch read the role")
+	quietFor(t, quietWindow, "the watch kept reading after one agents write", &roleReads, &s.watch.reads)
 	if got := roleReads.Load() - rolesBefore; got != 1 {
 		t.Fatalf("one unrelated write cost %d role reads, want 1", got)
 	}
@@ -118,11 +126,14 @@ func TestWatch_RealPalaceRoleEdit(t *testing.T) {
 	}
 	within(t, notified, "the listening client was not told about the role edit")
 	latency := time.Since(editedAt)
+	if latency > promptBound {
+		t.Fatalf("the role edit took %v to reach the client; the bound is %v", latency, promptBound)
+	}
 	receipt := logs.waitRecord(t, "tool face tool set reconciled", map[string]any{"trigger": triggerWatch,
 		"removed": "[alpha]", "role": "agent:worker"})
 	if list, err := session.ListTools(ctx, nil); err != nil || !slices.Equal(toolNames(list), []string{"notify"}) {
 		t.Fatalf("re-list after the role edit: %v %v", list, err)
 	}
-	t.Logf("token read %v each, full role read %v each (%d samples on this test's agents database); role edit reached the client in %v at a %v interval; receipt %v",
-		perRead, perRoleRead, samples, latency, testWatchInterval, receipt)
+	t.Logf("token read %v each, full role read %v each (%d samples on this test's agents database); role edit reached the client in %v (bound %v); watch reads %d; receipt %v",
+		perRead, perRoleRead, samples, latency, promptBound, s.watch.reads.Load(), receipt)
 }

@@ -42,7 +42,7 @@ func familiesOnlyEdit(reference, face seam.FaceConfig) bool {
 // a rebind. Calls already dispatched finish against the families they pinned;
 // later calls see only the new ones. The face matches the edit once the swap is
 // made, so a reconcile that could not read the role (recorded by SetFamilies,
-// retried by the next list, call or watch tick) does not refuse the edit.
+// retried by the next list, call or watch read) does not refuse the edit.
 func (r *Runtime) swapFamiliesLocked(face seam.FaceConfig, revision uint64, source string) error {
 	previous := append([]string(nil), r.state.Families...)
 	registry, mounted := r.mountFamiliesLocked(face)

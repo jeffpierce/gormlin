@@ -10,25 +10,43 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/statewatch"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-// testWatchInterval keeps the watch's ticks short in these tests; production
-// uses roleWatchInterval.
+// testWatchInterval is the retry delay these tests give the watch after a
+// failed read (production doubles from roleRetryFirst), and the step quietFor
+// samples at.
 const testWatchInterval = 20 * time.Millisecond
 
+// quietWindow is how long a test watches for reads that must not happen, and
+// promptBound how soon a role write must reach a listening client.
+const (
+	quietWindow = 300 * time.Millisecond
+	promptBound = time.Second
+)
+
 // watchedRole is a role and a revision token the test edits, counting every
-// read of each, so a test can say exactly what the watch read and when.
+// read of each, so a test can say exactly what the watch read and when. Every
+// write raises changes, the way the Palace raises its agents subscribers.
 type watchedRole struct {
 	narrowed   atomic.Bool
 	token      atomic.Pointer[string]
 	roleReads  atomic.Int64
 	tokenReads atomic.Int64
+	changes    statewatch.Hub
 }
 
+// touch is a write to the role's store that leaves the role's tools as they are.
+func (w *watchedRole) touch(token string) {
+	w.token.Store(&token)
+	w.changes.WakeAll()
+}
+
+// edit narrows the role to notify.
 func (w *watchedRole) edit(token string) {
 	w.narrowed.Store(true)
-	w.token.Store(&token)
+	w.touch(token)
 }
 
 func (w *watchedRole) roleTools(_ context.Context, role string, registry *tools.Registry) (*tools.AdmittedTools, error) {
@@ -53,18 +71,19 @@ func newWatchedFace(logs *syncBuffer, role *watchedRole, revision bool) *Server 
 	opts := Options{Name: "gormlin-palace", Version: "test", Label: face.Identity(), FaceID: face.ID,
 		Registry: faceRegistry(fakeFamily{name: "alpha"}, notifyFamily), Policy: NewPolicy(face, face.Families),
 		ReadPermissionTier: fullPermissionTierReader(), Role: testRole, Families: face.Families,
-		RoleTools: role.roleTools, Log: logs.logger()}
+		RoleTools: role.roleTools, Log: logs.logger(),
+		RoleChanges: func(string) *statewatch.Signal { return role.changes.Subscribe() }}
 	if revision {
 		opts.RoleRevision = role.revision
 	}
 	s := New(opts)
-	s.watch.interval = testWatchInterval
+	s.watch.retry = statewatch.Backoff{First: testWatchInterval, Max: testWatchInterval}
 	return s
 }
 
 // quietFor watches the counters for d and fails at the first read. It observes
 // an absence, so it has to wait; each test pairs it with a positive control
-// showing reads appear within a few intervals once a client listens.
+// showing a read appears at once when a client connects or the role is written.
 func quietFor(t *testing.T, d time.Duration, what string, counters ...*atomic.Int64) {
 	t.Helper()
 	start := make([]int64, len(counters))
@@ -92,7 +111,9 @@ func requestRecords(logs *syncBuffer) int {
 }
 
 // P4: a client holding a listen stream is told about a role edit without
-// sending any request; while no stream is open the watch reads nothing.
+// sending any request. The watch reads once when the client connects, then only
+// when the role's store is written: a listening client with no change costs no
+// reads, and while no stream is open the watch reads nothing, even on a write.
 func TestWatch_RoleEditReachesAnIdleListeningClient(t *testing.T) {
 	for _, revision := range []bool{true, false} {
 		name := map[bool]string{true: "revision_token", false: "role_fallback"}[revision]
@@ -102,7 +123,8 @@ func TestWatch_RoleEditReachesAnIdleListeningClient(t *testing.T) {
 			s := newWatchedFace(logs, role, revision)
 			listening := startFace(t, s)
 
-			quietFor(t, 30*testWatchInterval, "no client was connected, yet the watch read", &role.tokenReads, &role.roleReads, &s.watch.reads)
+			role.touch("agents-rev-0")
+			quietFor(t, quietWindow, "no client was connected, yet the watch read", &role.tokenReads, &role.roleReads, &s.watch.reads)
 
 			notified := make(chan struct{}, 8)
 			session := connect(t, listening.Address, "", &mcp.ClientOptions{
@@ -111,18 +133,23 @@ func TestWatch_RoleEditReachesAnIdleListeningClient(t *testing.T) {
 			if list, err := session.ListTools(ctx, nil); err != nil || !slices.Equal(toolNames(list), []string{"alpha", "notify"}) {
 				t.Fatalf("first list: %v %v", list, err)
 			}
-			// Positive control: with a listener the watch reads within a few intervals.
-			eventually(t, func() bool { return s.watch.reads.Load() >= 3 }, "the watch never read while a client listened")
-			if revision {
-				// With an unchanged token the role itself is not read again.
-				roleBefore, readsBefore := role.roleReads.Load(), s.watch.reads.Load()
-				eventually(t, func() bool { return s.watch.reads.Load() >= readsBefore+5 }, "the watch stopped ticking")
-				if got := role.roleReads.Load(); got != roleBefore {
-					t.Fatalf("an unchanged token still read the role %d times", got-roleBefore)
-				}
-			}
+			// Positive control: the watch reads once when the client connects.
+			eventually(t, func() bool { return s.watch.reads.Load() == 1 }, "the watch did not read when the client connected")
+			quietFor(t, quietWindow, "a client listened and nothing changed, yet the watch read", &role.tokenReads, &role.roleReads, &s.watch.reads)
 			for len(notified) > 0 {
 				<-notified
+			}
+
+			if revision {
+				// A write that leaves the role alone moves the token: one watch read,
+				// one role read, nothing told to the client.
+				readsBefore, roleBefore := s.watch.reads.Load(), role.roleReads.Load()
+				role.touch("agents-rev-1b")
+				eventually(t, func() bool { return s.watch.reads.Load() == readsBefore+1 }, "a store write did not wake the watch")
+				quietFor(t, quietWindow, "the watch read again after one write", &s.watch.reads)
+				if got := role.roleReads.Load() - roleBefore; got != 1 || len(notified) != 0 {
+					t.Fatalf("an unrelated write cost %d role reads and %d notifications, want 1 and 0", got, len(notified))
+				}
 			}
 
 			requestsBefore := requestRecords(logs)
@@ -130,6 +157,9 @@ func TestWatch_RoleEditReachesAnIdleListeningClient(t *testing.T) {
 			role.edit("agents-rev-2")
 			within(t, notified, "the listening client was not told the role's tools changed")
 			latency := time.Since(editedAt)
+			if latency > promptBound {
+				t.Fatalf("the role edit took %v to reach the client; the bound is %v", latency, promptBound)
+			}
 			if got := requestRecords(logs); got != requestsBefore {
 				t.Fatalf("the client sent %d list/call requests before it was told; the watch should need none", got-requestsBefore)
 			}
@@ -138,13 +168,16 @@ func TestWatch_RoleEditReachesAnIdleListeningClient(t *testing.T) {
 			if list, err := session.ListTools(ctx, nil); err != nil || !slices.Equal(toolNames(list), []string{"notify"}) {
 				t.Fatalf("re-list after the edit: %v %v", list, err)
 			}
+			readsAfterEdit := s.watch.reads.Load()
+			quietFor(t, quietWindow, "the watch kept reading after the edit was told", &role.tokenReads, &s.watch.reads)
 
 			_ = session.Close()
 			eventually(t, func() bool { return s.watch.open() == 0 }, "the listen stream did not close with the session")
 			logs.waitRecord(t, "tool face role watch idle: no client listens", nil)
-			quietFor(t, 30*testWatchInterval, "the last client left, yet the watch read", &role.tokenReads, &role.roleReads, &s.watch.reads)
-			t.Logf("edit reached the client in %v (interval %v); watch reads %d, token reads %d, role reads %d; receipt %v",
-				latency, testWatchInterval, s.watch.reads.Load(), role.tokenReads.Load(), role.roleReads.Load(), receipt)
+			role.touch("agents-rev-3")
+			quietFor(t, quietWindow, "the last client left, yet a write made the watch read", &role.tokenReads, &role.roleReads, &s.watch.reads)
+			t.Logf("edit reached the client in %v (bound %v); watch reads %d (after the edit %d), token reads %d, role reads %d; receipt %v",
+				latency, promptBound, s.watch.reads.Load(), readsAfterEdit, role.tokenReads.Load(), role.roleReads.Load(), receipt)
 		})
 	}
 }

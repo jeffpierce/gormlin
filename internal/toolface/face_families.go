@@ -38,7 +38,7 @@ func (s *Server) familiesNow() *servedFamilies { return s.served.Load() }
 // listener, then reconciles the advertised tool set, which sends
 // tools/list_changed to every client holding a listen stream. The swap itself
 // cannot fail. A reconcile that cannot read the role leaves the advertised set
-// as it was until the next list, call or watch tick reconciles it, and that
+// as it was until the next list, call or watch read reconciles it, and that
 // error is returned so the caller can report it.
 func (s *Server) SetFamilies(registry *tools.Registry, policy tools.Policy, families []string) error {
 	if policy == nil {

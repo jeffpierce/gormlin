@@ -33,8 +33,11 @@ type RuntimeConfig struct {
 	RoleTools RoleToolsFunc
 	// RoleRevision is the cheap "may the role have changed?" read the face's
 	// role watch makes while a client listens for list changes. Nil makes the
-	// watch read the role itself each interval.
+	// watch read the role itself each time it wakes.
 	RoleRevision RoleRevisionFunc
+	// RoleChanges wakes that watch after each write to the role's store. Nil
+	// leaves a role edit to reach a listening client on its next list or call.
+	RoleChanges RoleChangesFunc
 	// Permissions is the late-bound toolperm authority; nil leaves face calls
 	// to the tier and the face policy alone (the headless path).
 	Permissions *FacePermissions
