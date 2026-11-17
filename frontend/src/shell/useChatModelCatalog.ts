@@ -3,6 +3,7 @@ import type { HostClient, HostReady } from '../bridge/client';
 import { chatBindingsFromTopology } from '../bridge/providerCatalog';
 import type { ProviderTopology } from '../bridge/generated/providers.gen';
 import type { RecoverableProviderTopologyObservation } from '../admin/providerTopologyObservation';
+import { adminErrorText } from '../admin/adminErrorText';
 import type { RecoveryContext } from '../bridge/reconnectController';
 import { createPushedReadController, ReadInvalidated, type PushedReadController, type ReadGuard } from '../bridge/stateTopic';
 import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';
@@ -37,9 +38,10 @@ export function useChatModelCatalog(client: HostClient, ready: HostReady | null,
     const active = () => inputs.current.client === client && lifetime.current >= ticket;
     const queue = createPushedReadController(client, [], async guard => {
       const admission = lifetime.current, admittedSource = identity(inputs.current.ready);
-      const authority = context.current;
+      const authority = guard.recovery;
       const current = () => active() && lifetime.current === admission && guard.isCurrent()
-        && (authority ? context.current === authority && !authority.signal.aborted && authority.isCurrent()
+        && (authority ? !authority.signal.aborted && authority.isCurrent()
+          && (inputs.current.ready === null || admittedSource === null || identity(inputs.current.ready) === admittedSource)
           : admittedSource !== null && identity(inputs.current.ready) === admittedSource);
       const check = () => { if (!current()) throw new ReadInvalidated(); };
       check();
@@ -74,7 +76,7 @@ export function useChatModelCatalog(client: HostClient, ready: HostReady | null,
         }
       } catch (cause) {
         if (current()) {
-          setTopologyError(previous => current() ? 'Provider topology could not be read.' : previous);
+          setTopologyError(previous => current() ? adminErrorText(cause, 'Provider topology could not be read.') : previous);
           setStale(previous => current() ? true : previous);
           void client.uiEvent({ level: 'warn', event: 'provider.topology.read_failed', surface: 'shell',
             fields: { reader: 'provider-topology', epoch: authority?.epoch ?? 'native', cause: 'required-read-failed' } }).catch(() => undefined);
@@ -86,7 +88,7 @@ export function useChatModelCatalog(client: HostClient, ready: HostReady | null,
     const stopReady = client.subscribeHostReady(() => invalidate());
     return () => {
       stopReady(); queue.dispose();
-      if (owner.current === queue) owner.current = null;
+      if (owner.current === queue) { owner.current = null; context.current = undefined; }
       ++lifetime.current;
     };
   }, [client, invalidate, setReady]);
@@ -98,7 +100,7 @@ export function useChatModelCatalog(client: HostClient, ready: HostReady | null,
       invalidate();
       if (source !== null) void owner.current?.refresh().catch(() => undefined);
     }
-  }, [source, invalidate]);
+  }, [client, source, invalidate]);
 
   const drain = useCallback(async (recovery?: RecoveryContext) => {
     const queue = owner.current;
@@ -106,28 +108,34 @@ export function useChatModelCatalog(client: HostClient, ready: HostReady | null,
     if (recovery) {
       if (recovery.signal.aborted || !recovery.isCurrent()) throw new ReadInvalidated();
       if (context.current !== recovery) { invalidate(); context.current = recovery; }
-    } else if (context.current && (context.current.signal.aborted || !context.current.isCurrent())) {
-      invalidate();
-      throw new ReadInvalidated();
     }
     const admission = lifetime.current;
-    await queue.refresh(recovery ?? context.current);
-    const result = latest.current;
-    if (admission !== lifetime.current || !result) throw new ReadInvalidated();
-    result.guard.check();
-    return result.topology;
+    // R0 owns drain authority; this reference only lets source effects recognize
+    // an active recovery. Releasing it never changes an admitted guard.
+    const joined = context.current;
+    try {
+      await queue.refresh(recovery);
+      const result = latest.current;
+      if (admission !== lifetime.current || !result) throw new ReadInvalidated();
+      result.guard.check();
+      return result.topology;
+    } finally {
+      if (context.current === joined) context.current = undefined;
+    }
   }, [client, invalidate]);
 
   const refreshChatModels = useCallback(async () => {
     const admission = lifetime.current;
     projectBindings.current = true;
+    const authority = context.current, admittedSource = identity(inputs.current.ready);
     const current = () => lifetime.current === admission && inputs.current.client === client
-      && (!context.current || (!context.current.signal.aborted && context.current.isCurrent()));
+      && (authority ? !authority.signal.aborted && authority.isCurrent()
+        : admittedSource !== null && identity(inputs.current.ready) === admittedSource);
     setBusy(previous => current() ? true : previous);
     setError(previous => current() ? null : previous);
     try { return await drain(); }
     catch (cause) {
-      setError(previous => current() ? 'Chat models could not be verified. The earlier catalog is retained.' : previous);
+      setError(previous => current() ? adminErrorText(cause, 'Chat models could not be verified. The earlier catalog is retained.') : previous);
       throw cause;
     } finally { setBusy(previous => current() ? false : previous); }
   }, [client, drain]);
