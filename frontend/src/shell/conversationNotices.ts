@@ -1,6 +1,6 @@
 import type { ConversationController } from './conversationControllerState';
 import { mergeChronologyGroups } from './conversationFrameChronology';
-import { outcomeRow, palaceContextNoticeRow, typedErrorRow, type ShellMessage } from './transcriptModel';
+import { outcomeRow, typedErrorRow, type ShellMessage } from './transcriptModel';
 import type { ConversationNotice } from '../bridge/generated/conversationNotice.gen';
 import { asRefusalCause, type RefusalCause } from '../bridge/refusalCause';
 
@@ -23,7 +23,6 @@ const CONTEXT_COMPACTED = new Set(['context_compacted_to_fit', 'context_compacte
   // A route pool's fallback use (internal/message/route_pool_report.go). Its choice line is not shown (mergeNoticeHistory).
   'route_pool_fallback']);
 function hostContextNoticeRow(notice: ConversationNotice): ShellMessage | null {
-  if (notice.code === 'palace_whiff_incomplete') return palaceContextNoticeRow(notice.message);
   if (notice.code === 'context_window_reached') return outcomeRow('failed', notice.message);
   return CONTEXT_COMPACTED.has(notice.code) ? outcomeRow('completed', notice.message) : null;
 }
@@ -51,7 +50,8 @@ export function mergeNoticeHistory(item: ConversationController, durable: readon
   }
   // Auto's model choice is not a row in the chat (project lead, 2026-11-10: it showed as "completed", out of order, and read as
   // the model having stopped when it had only been picked). The host still logs the choice; a fallback keeps its row.
-  return [...conditions.values()].filter((notice) => notice.code !== 'route_pool_choice').map((notice) => {
+  // Memory recall that could not be completed is the host's own matter and is not a row either; it is in the host log.
+  return [...conditions.values()].filter((notice) => notice.code !== 'route_pool_choice' && notice.code !== 'palace_whiff_incomplete').map((notice) => {
     const row = noticeRow(notice); const classified = localClasses.get(noticeKey(notice));
     return classified ? { ...row, segments: row.segments.map((segment) => segment.kind === 'tool-call' && segment.toolCall.kind === 'typed-error'
       ? { ...segment, toolCall: { ...segment.toolCall, causeType: classified } } : segment) } : row;
