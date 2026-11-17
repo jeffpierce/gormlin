@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 
@@ -17,6 +18,10 @@ import (
 // ownerlessReported holds the transcript ids already reported as having no
 // owner fact, bounded by the number of transcript files.
 var ownerlessReported sync.Map
+
+// unreadableReported holds the transcript ids already reported as unreadable,
+// bounded by the number of transcript files.
+var unreadableReported sync.Map
 
 func conversationRootMissing(id seam.OpaqueID) error {
 	return catalogError(seam.CodeConversationMissing, "conversation_root_missing", "The exact conversation "+string(id)+" has no saved owner.")
@@ -59,8 +64,18 @@ func listConversationFactsTraced(ctx context.Context, trace *catalogTrace) ([]co
 			}
 			continue
 		}
+		if err != nil && ctx.Err() == nil {
+			// One conversation whose transcript cannot be read is reported with
+			// its cause (once per file per process) and left out; it never
+			// hides the rest of the list.
+			if _, seen := unreadableReported.LoadOrStore(id, true); !seen {
+				slog.Default().Warn("conversation catalog: transcript could not be read; it is not listed", "effect", "the conversation is not listed", "module", string(seam.ModuleConversation),
+					"conversation_id", id, "error_type", fmt.Sprintf("%T", err), "cause", err.Error())
+			}
+			continue
+		}
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("list conversation %s: %w", id, err)
 		}
 		out = append(out, facts)
 	}

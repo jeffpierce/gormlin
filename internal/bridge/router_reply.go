@@ -40,7 +40,7 @@ func (r *Router) replyErrorCause(env Envelope, code seam.Code, msg string, cause
 	wire := cause.Wire()
 	attrs := []any{"module", string(seam.ModuleBridge), "schema", SchemaBridgeError,
 		"code", string(code), "cause_type", string(wire), "correlation_id", env.CorrelationID,
-		"kind_seen", string(env.Kind), "schema_version_seen", env.SchemaVersion}
+		"kind_seen", string(env.Kind), "schema_version_seen", env.SchemaVersion, "message", msg}
 	if stateRefusals[wire] {
 		log.Info("bridge: reply refusal", append(attrs, "receipt", true)...)
 	} else {

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sort"
 	"time"
@@ -133,9 +134,11 @@ func (s *Store) logCatalogRead(query seam.ConversationCatalogQuery, out seam.Con
 	if elapsed >= slowListRead {
 		level = slog.LevelInfo
 	}
-	outcome := "served"
+	outcome, cause, causeType := "served", "", ""
 	if err != nil {
-		outcome = "failed"
+		// A list that was not served is a fault whatever the debug selection:
+		// its line names the step's own error.
+		outcome, cause, causeType, level = "failed", err.Error(), fmt.Sprintf("%T", err), slog.LevelWarn
 	}
 	limit := query.Limit
 	if limit == 0 {
@@ -145,5 +148,6 @@ func (s *Store) logCatalogRead(query seam.ConversationCatalogQuery, out seam.Con
 		"limit", limit, "cursor_present", query.Cursor != "", "rows", len(out.Conversations), "has_next", out.NextCursor != nil,
 		"transcripts_known", trace.listed, "transcripts_parsed", trace.loaded, "conversations_derived", trace.computed, "conversations_kept", trace.kept,
 		"catalog_revision", out.Revision, "standing_route_id", out.StandingRoute.RouteID, "route_revision", out.StandingRoute.Revision,
-		"main_conversation_id", out.StandingRoute.Target.ConversationID, "elapsed_ms", elapsed.Milliseconds())
+		"main_conversation_id", out.StandingRoute.Target.ConversationID, "elapsed_ms", elapsed.Milliseconds(),
+		"error_type", causeType, "cause", cause)
 }
