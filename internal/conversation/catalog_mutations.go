@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"unicode/utf8"
 
@@ -79,21 +80,32 @@ func (s *Store) PromoteConversation(ctx context.Context, cmd seam.PromoteConvers
 	})
 }
 
+// DetachConversation closes the window's attachment. An attachment this
+// process no longer holds (closed by archive or delete, or never opened in
+// this process) is already detached, so the answer is success with nothing
+// closed; a conversation that has left the catalog still has its attachment
+// closed.
 func (s *Store) DetachConversation(ctx context.Context, cmd seam.DetachConversationCommand) (seam.ConversationMutation, error) {
 	return s.catalogAction(ctx, "detach", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
-		a, err := attachmentByID(ctx, cmd.AttachmentID)
-		if err != nil {
+		a, held := liveAttachmentByID(cmd.AttachmentID)
+		if !held {
+			s.log.Info("conversation: detach applied", "module", "conversation", "command_id", cmd.CommandID,
+				"attachment_id", cmd.AttachmentID, "decision", "already_detached", "cause", "attachment_not_held_in_process")
+			return nil
+		}
+		coordinate, err := readCoordinate(ctx, a.ConversationID)
+		var typed seam.TypedError
+		switch {
+		case err == nil:
+			r.Conversation = coordinate
+		case errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing:
+			s.log.Info("conversation: detach applied", "module", "conversation", "command_id", cmd.CommandID,
+				"attachment_id", a.AttachmentID, "conversation_id", a.ConversationID, "decision", "close_attachment",
+				"cause", "conversation_not_in_catalog")
+		default:
 			return err
 		}
-		a, err = validateAttachment(ctx, cmd.AttachmentID)
-		if err != nil {
-			return err
-		}
-		r.Conversation, err = readCoordinate(ctx, a.ConversationID)
-		if err != nil {
-			return err
-		}
-		closed, err := closeAttachment(ctx, a.AttachmentID, a.Revision)
+		closed, err := closeAttachment(ctx, a.AttachmentID)
 		if err != nil {
 			return err
 		}

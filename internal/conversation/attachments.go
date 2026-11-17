@@ -2,18 +2,19 @@ package conversation
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // openAttachment returns the conversation's open attachment to the conversation or
-// creates one. Attachments live only in this process.
+// creates one. Attachments live only in this process. An endpoint that is
+// closing still gets its attachment (the close in progress closes it with the
+// rest); an endpoint already closed gets it already closed, because no window
+// is behind it to close it later.
 func openAttachment(_ context.Context, endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID) (seam.ConversationAttachment, error) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
-	if registered := live.endpoints[endpoint.EndpointID]; registered != nil && (registered.closed || registered.closing) {
-		return seam.ConversationAttachment{}, catalogError(seam.CodeAttachmentStale, "endpoint_closing", "This host endpoint is closing; open the conversation on an active host.")
-	}
 	for _, a := range live.attachments {
 		if a.ConversationID == conversationID && a.EndpointID == endpoint.EndpointID && !a.Closed {
 			return *a, nil
@@ -21,6 +22,12 @@ func openAttachment(_ context.Context, endpoint seam.SurfaceEndpoint, conversati
 	}
 	a := &seam.ConversationAttachment{AttachmentID: seam.NewOpaqueID(), Revision: 1, EndpointID: endpoint.EndpointID,
 		ConversationID: conversationID}
+	if registered := live.endpoints[endpoint.EndpointID]; registered != nil && (registered.closed || registered.closing) {
+		a.Closed = registered.closed
+		slog.Debug("attachment opened on a closing endpoint", "module", "conversation", "endpoint_id", endpoint.EndpointID,
+			"conversation_id", conversationID, "attachment_id", a.AttachmentID, "endpoint_closed", registered.closed,
+			"decision", "open_attachment", "cause", "endpoint_closing")
+	}
 	live.attachments[a.AttachmentID] = a
 	return *a, nil
 }

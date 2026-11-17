@@ -150,9 +150,7 @@ export interface ConversationHydrationReply {
 
 export interface ConversationTabPreferenceCommand {
   readonly command_id: string;
-  readonly attachment_id: string;
   readonly conversation_id: string;
-  readonly expected_presentation_revision: number;
   readonly pinned?: boolean;
   readonly muted?: boolean;
 }
@@ -176,10 +174,7 @@ export interface DispatchStateView {
 
 export interface DuplicateConversationCommand {
   readonly command_id: string;
-  readonly attachment_id: string;
   readonly conversation_id: string;
-  readonly expected_head_id: string;
-  readonly expected_conversation_generation: number;
   readonly title?: string;
 }
 
@@ -223,24 +218,17 @@ export interface NewAgentConversationCommand {
 
 export interface NewConversationCommand {
   readonly command_id: string;
-  readonly standing_route_id: string;
-  readonly expected_route_revision: number;
   readonly title?: string;
 }
 
 export interface PromoteConversationCommand {
   readonly command_id: string;
-  readonly standing_route_id: string;
-  readonly expected_route_revision: number;
   readonly conversation_id: string;
-  readonly expected_head_id: string;
-  readonly expected_conversation_generation: number;
 }
 
 export interface RenameConversationCommand {
   readonly command_id: string;
   readonly conversation_id: string;
-  readonly expected_metadata_revision: number;
   readonly title: string;
 }
 

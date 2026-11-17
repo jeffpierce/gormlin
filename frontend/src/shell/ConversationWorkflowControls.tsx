@@ -16,7 +16,7 @@ import { conversationRowDetail, conversationRowMeta } from './conversationRowMet
 export interface ConversationWorkflowControlsProps {
   readonly catalog: readonly ConversationCatalogEntry[]; readonly activeId: string | null;
   readonly onResume: (conversationId: string) => void; readonly onNew: () => void; readonly onPromote: () => void;
-  readonly onRename: (conversationId: string, expectedMetadataRevision: number, title: string) => Promise<void>;
+  readonly onRename: (conversationId: string, title: string) => Promise<void>;
   readonly dispatches?: readonly RetainedDispatch[];
   readonly onRepository?: (conversationId: string) => void;
   /** Archive, delete and the archived list. */
@@ -27,7 +27,7 @@ export interface ConversationWorkflowControlsHandle { readonly openSearch: () =>
 export const ConversationWorkflowControls = forwardRef<ConversationWorkflowControlsHandle, ConversationWorkflowControlsProps>(function ConversationWorkflowControls({ catalog, activeId, onResume, onNew, onPromote, onRename, onRepository, archive, dispatches = [] }, ref) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
-  const [edit, setEdit] = useState<{ id: string; revision: number; draft: string } | null>(null);
+  const [edit, setEdit] = useState<{ id: string; draft: string } | null>(null);
   const [moreFor, setMoreFor] = useState<string | null>(null);
   const [renameBusy, setRenameBusy] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
@@ -40,7 +40,7 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
   const selectConversation = (id: string) => { if (id !== '') { onResume(id); close(); } };
   const startRename = (entry: ConversationCatalogEntry) => {
     setMoreFor(null);
-    setEdit({ id: entry.conversation_id, revision: entry.metadata_revision, draft: entry.title });
+    setEdit({ id: entry.conversation_id, draft: entry.title });
     setRenameError(null);
     requestAnimationFrame(() => { renameInputRef.current?.focus(); renameInputRef.current?.select(); });
   };
@@ -51,7 +51,7 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
     if (!title || title.length > 200) { setRenameError('Enter a title from 1 to 200 characters.'); return; }
     setRenameBusy(true); setRenameError(null);
     try {
-      await onRename(edit.id, edit.revision, title);
+      await onRename(edit.id, title);
       setEdit(null); requestAnimationFrame(() => searchRef.current?.focus());
     } catch (error) {
       const typed = typedErrorOf(error);

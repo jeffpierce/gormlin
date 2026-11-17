@@ -19,15 +19,12 @@ type AgentRouteMutation struct {
 	CreatedAt       time.Time     `json:"created_at"`
 }
 
-// SelectAgentRouteCommand changes one non-prime agent route by exact target
-// head CAS. ExpectedRouteRevision is zero only when the route is absent.
+// SelectAgentRouteCommand makes the conversation the agent's Main as the route
+// and conversation are when the host applies it.
 type SelectAgentRouteCommand struct {
 	CatalogActionOwner
-	StandingAgentID                OpaqueID `json:"standing_agent_id"`
-	ExpectedRouteRevision          int64    `json:"expected_route_revision"`
-	ConversationID                 OpaqueID `json:"conversation_id"`
-	ExpectedHeadID                 OpaqueID `json:"expected_head_id"`
-	ExpectedConversationGeneration int      `json:"expected_conversation_generation"`
+	StandingAgentID OpaqueID `json:"standing_agent_id"`
+	ConversationID  OpaqueID `json:"conversation_id"`
 }
 
 type AgentRouteDiagnostic struct {

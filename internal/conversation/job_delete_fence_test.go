@@ -33,7 +33,6 @@ func retainedJobResultFixture(t *testing.T) (*homes.Homes, *Store, seam.JobResul
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.SetPendingJobResultReader(func(context.Context, seam.OpaqueID) ([]string, error) { return nil, nil })
 	result := seam.JobTerminalResult{SchemaVersion: seam.JobTerminalResultSchema, Source: seam.JobTarget{JobID: "job", JobAttemptID: "attempt"}, SourceReceiptID: "receipt", WaiterID: "waiter", Parent: seam.JobParent{Conversation: coord}, Outcome: seam.JobSucceeded}
 	digest := sha256.Sum256([]byte("job\x00attempt\x00receipt\x00waiter\x00"))
 	record := seam.JobResultOutboxRecord{ResultID: seam.OpaqueID(fmt.Sprintf("job-result-%x", digest)), Result: result}

@@ -12,20 +12,15 @@ import (
 // share. Frames are the one in-process store in frame_store.go; attachments
 // are conv-native's live state; durable facts are transcript lines.
 
-// attachmentByID reads one attachment from the in-process attachments.
-func attachmentByID(_ context.Context, id seam.OpaqueID) (seam.ConversationAttachment, error) {
-	a, ok := liveAttachmentByID(id)
-	if !ok {
-		return a, catalogError(seam.CodeAttachmentStale, "attachment_missing", "The conversation attachment is not open in this process.")
-	}
-	return a, nil
-}
-
-// closeAttachment closes the attachment and returns it.
-func closeAttachment(ctx context.Context, id seam.OpaqueID, revision int64) (seam.ConversationAttachment, error) {
+// closeAttachment closes the attachment as it is now and returns it. One that
+// is already closed, or that this process no longer holds, is already closed:
+// it is returned as it is, with no error.
+func closeAttachment(ctx context.Context, id seam.OpaqueID) (seam.ConversationAttachment, error) {
 	current, ok := liveAttachmentByID(id)
 	if !ok {
-		return seam.ConversationAttachment{}, catalogError(seam.CodeAttachmentStale, "attachment_missing", "The conversation attachment is not open in this process.")
+		slog.Debug("attachment close applied", "module", "conversation", "attachment_id", id, "decision", "already_closed",
+			"cause", "attachment_not_held_in_process")
+		return seam.ConversationAttachment{AttachmentID: id, Closed: true}, nil
 	}
 	release, err := acquireChoiceTransaction(ctx, current.ConversationID)
 	if err != nil {
@@ -36,15 +31,20 @@ func closeAttachment(ctx context.Context, id seam.OpaqueID, revision int64) (sea
 	a, ok := live.attachments[id]
 	if !ok {
 		live.mu.Unlock()
-		return seam.ConversationAttachment{}, catalogError(seam.CodeAttachmentStale, "attachment_missing", "The conversation attachment is not open in this process.")
+		slog.Debug("attachment close applied", "module", "conversation", "attachment_id", id, "decision", "already_closed",
+			"cause", "attachment_dropped_while_waiting")
+		return seam.ConversationAttachment{AttachmentID: id, ConversationID: current.ConversationID, Closed: true}, nil
 	}
 	if err := ctx.Err(); err != nil {
 		live.mu.Unlock()
 		return seam.ConversationAttachment{}, err
 	}
-	if a.Closed || a.Revision != revision || a.ConversationID != current.ConversationID {
+	if a.Closed {
+		closed := *a
 		live.mu.Unlock()
-		return seam.ConversationAttachment{}, catalogError(seam.CodeAttachmentStale, "attachment_revision_mismatch", "The conversation attachment changed before it could be closed.")
+		slog.Debug("attachment close applied", "module", "conversation", "attachment_id", id, "decision", "already_closed",
+			"cause", "attachment_closed_earlier", "conversation_id", closed.ConversationID)
+		return closed, nil
 	}
 	a.Closed, a.Revision = true, a.Revision+1
 	closed := *a
@@ -54,9 +54,13 @@ func closeAttachment(ctx context.Context, id seam.OpaqueID, revision int64) (sea
 }
 
 // recordAttachmentAcknowledgement keeps the attachment's delivered watermark.
+// An attachment this process no longer holds has no watermark to keep, so the
+// acknowledgement is answered as recorded.
 func recordAttachmentAcknowledgement(_ context.Context, coord seam.AttachmentCoordinate, through int64) error {
 	if !liveAcknowledgeAttachment(coord.AttachmentID, coord.AttachmentRevision, through) {
-		return catalogError(seam.CodeAttachmentStale, "attachment_missing", "The conversation attachment is not open in this process.")
+		slog.Debug("attachment acknowledgement applied", "module", "conversation", "attachment_id", coord.AttachmentID,
+			"conversation_id", coord.ConversationID, "through", through, "decision", "nothing_to_keep",
+			"cause", "attachment_not_held_in_process")
 	}
 	return nil
 }

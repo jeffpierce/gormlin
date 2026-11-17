@@ -1,6 +1,6 @@
 import { useCallback, useRef, type MutableRefObject } from 'react';
 import type { HostClient } from '../bridge/client';
-import { markModelChoiceEditing, observedModelChoice, sameAttachment, sameModelChoiceObservation, type ConversationController } from './conversationControllerState';
+import { markModelChoiceEditing, observedModelChoice, sameModelChoiceObservation, type ConversationController } from './conversationControllerState';
 import { typedErrorOf } from './transcriptModel';
 import type { RouteModelChoice } from './routeModelChoice';
 import { AUTO_POOL_ID } from '../bridge/routeModelChoiceClient';
@@ -10,7 +10,11 @@ type Mutate = (id: string, update: (item: ConversationController) => Conversatio
 type AnnounceRef = MutableRefObject<((level: 'polite' | 'assertive', text: string) => void) | undefined>;
 const safeCause = (value: string | undefined): string | undefined => value && /^[a-z0-9_-]{1,80}$/i.test(value) ? value : undefined;
 
-/** Route and effort preferences share the conversation model-choice host readback. */
+/**
+ * Route and effort preferences share the conversation model-choice host readback. A choice belongs to the
+ * conversation: the host applies it whether or not this tab is attached, so the page sends only the
+ * conversation id. Replies are ordered by the controller's choice epoch and the host's choice revision.
+ */
 export function useConversationModelChoiceMutations(client: HostClient, current: ConversationRef, activeID: MutableRefObject<string | null>, mutate: Mutate, announceRef: AnnounceRef,
   startConversation: () => Promise<string | undefined>) {
   const tails = useRef(new Map<string, Promise<void>>());
@@ -24,24 +28,23 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
   }, []);
 
   // A transport or projection error can arrive after the durable write. Read
-  // back the exact attachment before describing the saved choice as known.
-  const recoverChoice = useCallback(async (id: string, attachment: NonNullable<ConversationController['attachment']>, epoch: number, label: string, code?: string): Promise<never> => {
+  // back the conversation's choice before describing the saved choice as known.
+  const recoverChoice = useCallback(async (id: string, epoch: number, label: string, code?: string): Promise<never> => {
     const detail = code ? ` (${code})` : '';
     const before = current.current[id];
-    if (!before || !sameAttachment(before.attachment, attachment) || before.modelChoiceEpoch !== epoch) {
+    if (!before || before.modelChoiceEpoch !== epoch) {
       throw new Error(`${label} could not be confirmed because the conversation changed. Review the current choice.`);
     }
     let held: Awaited<ReturnType<HostClient['conversationModelChoiceRead']>>;
     try {
-      held = await client.conversationModelChoiceRead({ attachment_id: attachment.attachment_id,
-        attachment_revision: attachment.attachment_revision, conversation_id: id });
+      held = await client.conversationModelChoiceRead({ conversation_id: id });
     } catch {
-      mutate(id, (latest) => sameAttachment(latest.attachment, attachment) && sameModelChoiceObservation(latest, before)
+      mutate(id, (latest) => sameModelChoiceObservation(latest, before)
         ? { ...latest, modelChoiceProjectionInvalid: true, modelChoiceEpoch: latest.modelChoiceEpoch + 1 } : latest);
       throw new Error(`${label} could not be confirmed${detail}. Review the model before sending.`);
     }
     const latest = current.current[id];
-    if (!latest || !sameAttachment(latest.attachment, attachment) || !sameModelChoiceObservation(latest, before)) {
+    if (!latest || !sameModelChoiceObservation(latest, before)) {
       throw new Error(`${label} could not be confirmed because the conversation changed. Review the current choice.`);
     }
     if (held.revision < latest.modelChoiceRevision) {
@@ -60,9 +63,8 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
     if (id === null) {
       id = (await startConversation().catch(() => undefined)) ?? activeID.current;
       // The new conversation's controller arrives with the next render: wait for it, at most 3 s.
-      for (let tries = 0; id !== null && current.current[id]?.attachment == null && tries < 30; tries++) await new Promise((resolve) => window.setTimeout(resolve, 100));
+      for (let tries = 0; id !== null && current.current[id] == null && tries < 30; tries++) await new Promise((resolve) => window.setTimeout(resolve, 100));
     }
-    const item = id === null ? undefined : current.current[id];
     const refused = (text: string, cause: string, conversationId: string | null, causeType?: string) => {
       if (activeID.current === conversationId) announceRef.current?.('assertive', text);
       void client.uiEvent({ level: 'warn', event: 'conversation.model_choice.set_failed',
@@ -71,19 +73,16 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
       return activeID.current === conversationId ? text : null;
     };
     if (id === null) return refused('A new conversation could not be started, so the model was not changed.', 'no_active_conversation', id);
-    if (item?.attachment == null) return refused('This conversation is not attached to Chat yet, so the model was not changed. Open it in Chat and choose again.', 'conversation_detached', id);
-    const attachment = item.attachment;
-    mutate(id, markModelChoiceEditing);
-    const requested = current.current[id];
-    return enqueue(id, async () => {
-      if (!sameAttachment(current.current[id]?.attachment ?? null, attachment)) return null;
-      const applies = () => sameAttachment(current.current[id]?.attachment ?? null, attachment)
-        && current.current[id].modelChoiceEpoch === requested.modelChoiceEpoch;
+    const target = id;
+    mutate(target, markModelChoiceEditing);
+    const epoch = current.current[target]?.modelChoiceEpoch;
+    return enqueue(target, async () => {
+      const applies = () => current.current[target]?.modelChoiceEpoch === epoch;
       try {
-        const saved = await client.conversationModelChoiceSet({ attachment_id: attachment.attachment_id, attachment_revision: attachment.attachment_revision, conversation_id: id }, choice);
-        if (!applies() || saved.revision < current.current[id].modelChoiceRevision) return null;
-        mutate(id, (latest) => ({ ...observedModelChoice(latest, saved), modelChoiceEpoch: latest.modelChoiceEpoch + 1 }));
-        if (activeID.current === id) announceRef.current?.('polite', choice.pool_id === AUTO_POOL_ID ? 'Model: Auto' : choice.pool_id ? 'Model: route pool' : `Model: ${choice.vendor_model_id}`);
+        const saved = await client.conversationModelChoiceSet({ conversation_id: target }, choice);
+        if (!applies() || saved.revision < current.current[target].modelChoiceRevision) return null;
+        mutate(target, (latest) => ({ ...observedModelChoice(latest, saved), modelChoiceEpoch: latest.modelChoiceEpoch + 1 }));
+        if (activeID.current === target) announceRef.current?.('polite', choice.pool_id === AUTO_POOL_ID ? 'Model: Auto' : choice.pool_id ? 'Model: route pool' : `Model: ${choice.vendor_model_id}`);
         return null;
       } catch (error: unknown) {
         if (!applies()) return null;
@@ -91,10 +90,10 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
         const code = safeCause(typed?.code);
         const causeType = safeCause(typed?.causeType);
         try {
-          if (activeID.current === id) announceRef.current?.('polite', 'Model change outcome is unconfirmed. Reading the saved choice from the host.');
-          return await recoverChoice(id, attachment, requested.modelChoiceEpoch, 'The model change', code);
+          if (activeID.current === target) announceRef.current?.('polite', 'Model change outcome is unconfirmed. Reading the saved choice from the host.');
+          return await recoverChoice(target, epoch ?? -1, 'The model change', code);
         } catch (reason) {
-          return refused(reason instanceof Error ? reason.message : 'The model change could not be confirmed. Review the model before sending.', code ?? 'model_choice_unconfirmed', id, causeType);
+          return refused(reason instanceof Error ? reason.message : 'The model change could not be confirmed. Review the model before sending.', code ?? 'model_choice_unconfirmed', target, causeType);
         }
       }
     });
@@ -102,50 +101,46 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
 
   const setConversationEffort = useCallback(async (effort: string) => {
     const id = activeID.current;
-    const item = id === null ? undefined : current.current[id];
-    if (id === null || item?.attachment == null) throw new Error('Conversation is detached; open it in Chat before changing effort.');
-    const attachment = item.attachment;
+    if (id === null) throw new Error('Open or start a conversation before changing effort.');
     mutate(id, markModelChoiceEditing);
-    const epoch = current.current[id].modelChoiceEpoch;
+    const epoch = current.current[id]?.modelChoiceEpoch;
     let saved: Awaited<ReturnType<HostClient['conversationModelEffortSet']>>;
     try {
-      saved = await enqueue(id, () => client.conversationModelEffortSet({ attachment_id: attachment.attachment_id, attachment_revision: attachment.attachment_revision,
-        conversation_id: id }, effort));
+      saved = await enqueue(id, () => client.conversationModelEffortSet({ conversation_id: id }, effort));
     } catch (error) {
       const typed = typedErrorOf(error); const code = safeCause(typed?.code); const causeType = safeCause(typed?.causeType);
       void client.uiEvent({ level: 'warn', event: 'conversation.model_choice.set_failed', surface: 'chat', conversation_id: id,
         cause: code ?? 'model_choice_unconfirmed', fields: { action: 'effort', ...(causeType ? { cause_type: causeType } : {}) } }).catch(() => undefined);
-      return recoverChoice(id, attachment, epoch, 'The effort change', code);
+      return recoverChoice(id, epoch ?? -1, 'The effort change', code);
     }
-    if (!sameAttachment(current.current[id]?.attachment ?? null, attachment)) throw new Error('The conversation changed before this was saved. Choose again.');
-    if (current.current[id].modelChoiceEpoch !== epoch || saved.revision < current.current[id].modelChoiceRevision) {
+    const latest = current.current[id];
+    if (latest === undefined) return;
+    if (latest.modelChoiceEpoch !== epoch || saved.revision < latest.modelChoiceRevision) {
       throw new Error('The effort change was superseded by a newer choice. Review the current saved state.');
     }
-    mutate(id, (latest) => observedModelChoice(latest, saved));
+    mutate(id, (item) => observedModelChoice(item, saved));
   }, [activeID, client, current, enqueue, mutate, recoverChoice]);
 
   const setConversationWindow = useCallback(async (windowChoice: '' | 'price_line' | 'full') => {
     const id = activeID.current;
-    const item = id === null ? undefined : current.current[id];
-    if (id === null || item?.attachment == null) throw new Error('Conversation is detached; open it in Chat before changing its context window.');
-    const attachment = item.attachment;
+    if (id === null) throw new Error('Open or start a conversation before changing its context window.');
     mutate(id, markModelChoiceEditing);
-    const epoch = current.current[id].modelChoiceEpoch;
+    const epoch = current.current[id]?.modelChoiceEpoch;
     let saved: Awaited<ReturnType<HostClient['conversationModelWindowSet']>>;
     try {
-      saved = await enqueue(id, () => client.conversationModelWindowSet({ attachment_id: attachment.attachment_id, attachment_revision: attachment.attachment_revision,
-        conversation_id: id }, windowChoice));
+      saved = await enqueue(id, () => client.conversationModelWindowSet({ conversation_id: id }, windowChoice));
     } catch (error) {
       const typed = typedErrorOf(error); const code = safeCause(typed?.code); const causeType = safeCause(typed?.causeType);
       void client.uiEvent({ level: 'warn', event: 'conversation.model_choice.set_failed', surface: 'chat', conversation_id: id,
         cause: code ?? 'model_choice_unconfirmed', fields: { action: 'window', ...(causeType ? { cause_type: causeType } : {}) } }).catch(() => undefined);
-      return recoverChoice(id, attachment, epoch, 'The context window change', code);
+      return recoverChoice(id, epoch ?? -1, 'The context window change', code);
     }
-    if (!sameAttachment(current.current[id]?.attachment ?? null, attachment)) throw new Error('The conversation changed before this was saved. Choose again.');
-    if (current.current[id].modelChoiceEpoch !== epoch || saved.revision < current.current[id].modelChoiceRevision) {
+    const latest = current.current[id];
+    if (latest === undefined) return;
+    if (latest.modelChoiceEpoch !== epoch || saved.revision < latest.modelChoiceRevision) {
       throw new Error('The context window change was superseded by a newer choice. Review the current saved state.');
     }
-    mutate(id, (latest) => observedModelChoice(latest, saved));
+    mutate(id, (item) => observedModelChoice(item, saved));
   }, [activeID, client, current, enqueue, mutate, recoverChoice]);
 
   return { selectRouteModel, setConversationEffort, setConversationWindow };

@@ -25,15 +25,36 @@ func (s *Store) rerouteDiscordDelivery(ctx context.Context, endpoint seam.Surfac
 		return out, err
 	}
 
-	if completed, reserved, err := lookupDiscordRerouteReservation(commandID, deliveryID); err != nil {
-		return out, err
-	} else if completed != "" {
-		return discordDeliveryByID(completed)
-	} else if reserved != nil {
-		if err := reconcileDiscordRerouteFact(ctx, reserved); err != nil {
+	for finished := map[seam.OpaqueID]bool{}; ; {
+		completed, reserved, earlier, err := lookupDiscordRerouteReservation(commandID, deliveryID)
+		if err != nil {
+			return out, err
+		} else if completed != "" {
+			return discordDeliveryByID(completed)
+		} else if reserved != nil {
+			if err := reconcileDiscordRerouteFact(ctx, reserved); err != nil {
+				return out, err
+			}
+			return applyDiscordRerouteReservation(commandID, reserved)
+		}
+		if earlier == nil || finished[earlier.commandID] {
+			break
+		}
+		// An earlier reroute of this output is still saving its fact: it is
+		// finished first, and this one applies to the delivery that now carries
+		// the output.
+		finished[earlier.commandID] = true
+		if err := reconcileDiscordRerouteFact(ctx, earlier.reservation); err != nil {
 			return out, err
 		}
-		return applyDiscordRerouteReservation(commandID, reserved)
+		if _, err := applyDiscordRerouteReservation(earlier.commandID, earlier.reservation); err != nil {
+			return out, err
+		}
+		previous := deliveryID
+		deliveryID = currentDiscordDelivery(deliveryID)
+		s.log.Info("conversation.discord.reroute_queued", "module", "conversation", "command_id", commandID,
+			"earlier_command_id", earlier.commandID, "delivery_id", previous, "current_delivery_id", deliveryID,
+			"decision", "finish_earlier_then_apply", "cause", "earlier_reroute_fact_pending")
 	}
 
 	st := discordState

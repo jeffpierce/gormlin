@@ -1,101 +1,11 @@
 package conversation
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-// archiveChildWork reads the retained snapshot without adding archived children
-// to the active roster. Consumption is proven by the parent transcript, not by
-// publication alone. lineage runs from the target back to its oldest predecessor.
-func (s *Store) archiveChildWork(ctx context.Context, jobs []jobfiles.Job, lineage []seam.OpaqueID) ([]string, error) {
-	owners := make(map[seam.OpaqueID]int, len(lineage))
-	for index, id := range lineage {
-		owners[id] = index
-	}
-	var items []string
-	for _, job := range jobs {
-		if job.Kind != childJobKind {
-			continue
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		var rec childOriginRecord
-		if err := json.Unmarshal(job.Body, &rec); err != nil {
-			return nil, fmt.Errorf("read retained child job %s: %w", job.ID, err)
-		}
-		if err := validateArchiveChildRecord(job, rec); err != nil {
-			return nil, fmt.Errorf("validate retained child job %s: %w", job.ID, err)
-		}
-		ownerIndex, inScope := owners[rec.Admission.Destination.ConversationID]
-		if !inScope || rec.RestartSettled != nil { // a child settled at a start owes its parent nothing
-			continue
-		}
-		title := job.Title
-		if title == "" {
-			title = job.ID
-		}
-		if job.State == jobfiles.StateRunning || job.State == jobfiles.StateHeld {
-			items = append(items, fmt.Sprintf("the child agent job %q (%s)", title, job.State))
-		}
-		if job.State == jobfiles.StateInterrupted && len(rec.Results) == 0 && rec.Delivery != nil {
-			items = append(items, fmt.Sprintf("the child agent job %q, whose interrupted result remains to be captured", title))
-		}
-		quiet := make(map[seam.OpaqueID]childQuietResult, len(rec.Quiet))
-		for _, q := range rec.Quiet {
-			quiet[q.ResultID] = q
-		}
-		progress := make(map[seam.OpaqueID]childPublicationProgress, len(rec.PublicationProgress))
-		for _, p := range rec.PublicationProgress {
-			progress[p.Publication.ResultID] = p
-		}
-		for _, obs := range rec.Results {
-			q, hasQuiet := quiet[obs.ResultID]
-			p, hasProgress := progress[obs.ResultID]
-			if (hasQuiet && q.HookPending) || (hasProgress && (p.HookPending || p.Phase == "review")) {
-				items = append(items, fmt.Sprintf("the child agent job %q, whose result %s needs delivery reconciliation", title, obs.ResultID))
-				continue
-			}
-			if obs.Source.Kind == childSourceNativeAbandon || obs.Source.Kind == childSourceOrdinaryAbandon || hasQuiet {
-				continue
-			}
-			publicationItems := map[seam.OpaqueID]bool{}
-			for _, pub := range rec.Publications {
-				if pub.ResultID == obs.ResultID && pub.Wake.WorkOriginID != "" {
-					publicationItems[pub.Wake.WorkOriginID] = true
-				}
-			}
-			if hasProgress && p.Publication.Wake.WorkOriginID != "" {
-				publicationItems[p.Publication.Wake.WorkOriginID] = true
-			}
-			disposition, err := s.archiveLineageChildEvidence(ctx, lineage[:ownerIndex+1], obs.ResultID, publicationItems)
-			if err != nil {
-				return nil, fmt.Errorf("check child job %s result %s delivery: %w", job.ID, obs.ResultID, err)
-			}
-			if disposition == archiveChildReplacement {
-				childLog(s).Info("conversation.archive.child_result_replaced", "module", "conversation", "job_id", job.ID, "result_id", obs.ResultID, "effect", "a committed operator replacement was consumed; original child content was not delivered")
-				continue
-			}
-			if disposition == archiveChildOriginal {
-				continue
-			}
-			held, err := s.HoldsInboxSource(ctx, obs.Parent.ConversationID, restartSourceRefPrefix+string(obs.ResultID))
-			if err != nil {
-				return nil, fmt.Errorf("check child job %s result %s delivery: %w", job.ID, obs.ResultID, err)
-			}
-			if held {
-				return nil, fmt.Errorf("child job %s result %s has source evidence outside the validated lineage; its original or replacement content is unconfirmed", job.ID, obs.ResultID)
-			}
-			items = append(items, fmt.Sprintf("the child agent job %q, whose result %s has not been confirmed delivered", title, obs.ResultID))
-		}
-	}
-	return items, nil
-}
 
 func archiveChildCoordinateValid(c seam.ConversationCoordinate) bool {
 	return boundedIdentity(string(c.ConversationID), 512) && boundedIdentity(string(c.StandingAgentID), 512) &&

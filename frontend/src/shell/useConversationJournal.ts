@@ -95,8 +95,7 @@ export function useConversationJournal(client: HostClient,
     const before = current.current[id]; const a = before?.attachment;
     if (!alive.current || !before?.hydrated || a == null) return;
     try {
-      const choice = await client.conversationModelChoiceRead({ conversation_id: id,
-        attachment_id: a.attachment_id, attachment_revision: a.attachment_revision });
+      const choice = await client.conversationModelChoiceRead({ conversation_id: id });
       if (choice.revision < before.modelChoiceRevision) throw new Error('The host returned an older saved model choice.');
       let recovered = false;
       mutate(id, (item) => {

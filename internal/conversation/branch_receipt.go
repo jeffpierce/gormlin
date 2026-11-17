@@ -112,13 +112,13 @@ func copiedHistoryBytes(pairs []branchPair) int64 {
 
 // logBranchCreated is the branch receipt. What the branch could not carry
 // over is a WARN with its reason: the new tab says the same thing.
-func (s *Store) logBranchCreated(cmd seam.BranchConversationCommand, result seam.ConversationMutation, route branchRoute, took time.Duration) {
+func (s *Store) logBranchCreated(cmd seam.BranchConversationCommand, sourceHead seam.OpaqueID, result seam.ConversationMutation, route branchRoute, took time.Duration) {
 	receipt := seam.ConversationBranchReceipt{}
 	if result.Branch != nil {
 		receipt = *result.Branch
 	}
 	attrs := []any{"module", "conversation", "receipt", true, "command_id", cmd.CommandID, "operation_id", result.OperationID,
-		"source_conversation_id", cmd.ConversationID, "source_head_id", cmd.ExpectedHeadID, "through_generation", cmd.ThroughGeneration,
+		"source_conversation_id", cmd.ConversationID, "source_head_id", sourceHead, "through_generation", cmd.ThroughGeneration,
 		"conversation_id", result.Conversation.ConversationID, "head_id", result.Conversation.HeadID,
 		"copied_pairs", receipt.CopiedExchanges, "copied_bytes", receipt.CopiedBytes, "model_choice_source", receipt.ModelChoiceSource,
 		"source_checkpoint_generation", receipt.SourceCheckpointGeneration, "omitted_parts", receipt.OmittedParts,

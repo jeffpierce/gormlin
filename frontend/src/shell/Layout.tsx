@@ -248,7 +248,7 @@ export function Layout() {
           catalog={host.catalog}
           activeId={host.activeId}
           onResume={(id) => runConversationAction(host.resume(id))}
-          onRename={(id, revision, title) => host.rename(id, revision, title).then(() => announce('polite', 'Conversation renamed.'))}
+          onRename={(id, title) => host.rename(id, title).then(() => announce('polite', 'Conversation renamed.'))}
           onNew={() => runConversationAction(host.create())}
           onPromote={() => runConversationAction(host.promote())}
           onRepository={repository.open}

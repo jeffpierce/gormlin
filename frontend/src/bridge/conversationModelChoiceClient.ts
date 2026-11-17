@@ -6,9 +6,8 @@ export type { ConversationModelChoice, ConversationModelDefault } from './genera
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
 
+/** A conversation's model, effort and window choice belong to the conversation; no tab attachment is named. */
 export interface ConversationModelChoiceScope {
-  readonly attachment_id: string;
-  readonly attachment_revision: number;
   readonly conversation_id: string;
 }
 

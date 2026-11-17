@@ -1,5 +1,4 @@
 import { withOperationCleanup } from './operationCleanup';
-import { OnboardingAPIKeySchema, ProviderRouteEnrollmentSchema } from './generated/providers.gen';
 import { createTransport, type FlatEnvelope, type Transport } from './transport';
 import { readReady } from './clientReady';
 import { createReadySubscriptions, freezeReadyIdentity } from './clientReadySubscription';
@@ -71,7 +70,9 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
   const requestNow = (kind: string, schema_version: string, payload: JsonObject, schemas: readonly string[], deadlineMs: number, correlation_id: string): Promise<unknown> => {
     if (hostState() === 'no-host') return Promise.reject(noHost(schema_version, correlation_id));
     requestedSchemas.add(schema_version);
-    return new Promise((resolve, reject) => { const timer = kind === 'command' && (schema_version === OnboardingAPIKeySchema && payload.action === 'connect' || schema_version === ProviderRouteEnrollmentSchema) && deadlineMs === 0 ? undefined : setTimeout(() => { pending.delete(correlation_id); reject(failure('reply-timeout', schema_version, correlation_id, 'No correlated host reply arrived before the deadline.')); }, deadlineMs);
+    // A command sent with deadline 0 waits for the host's reply with no clock (sign-in, enrollment,
+    // and an archive or delete that applies after the conversation's running reply).
+    return new Promise((resolve, reject) => { const timer = kind === 'command' && deadlineMs === 0 ? undefined : setTimeout(() => { pending.delete(correlation_id); reject(failure('reply-timeout', schema_version, correlation_id, 'No correlated host reply arrived before the deadline.')); }, deadlineMs);
       pending.set(correlation_id, { schemas, resolve, reject, timer }); const sent = transport.send({ kind, schema_version, correlation_id, payload });
       if (!sent.ok) { pending.delete(correlation_id); clearTimeout(timer); reject(noHost(schema_version, correlation_id)); }
     });

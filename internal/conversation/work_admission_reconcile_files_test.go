@@ -274,21 +274,37 @@ func TestWorkAdmissionReconcileBlocksArchiveButNotStopOrOtherChoice(t *testing.T
 		}
 		t.Fatalf("archive lifecycle was not fenced: %v", leaseErr)
 	}
+	// An archive asked for while the original operation is active waits for it
+	// (holding no lock the reconciliation needs) instead of being refused.
+	archiveCtx, cancelArchive := context.WithCancel(context.Background())
+	defer cancelArchive()
 	archiveDone := make(chan error, 1)
 	go func() {
-		_, archiveErr := s.ArchiveConversation(context.Background(), seam.ConversationArchiveCommand{ConversationID: cmd.ConversationID, By: "fixture"})
+		_, archiveErr := s.ArchiveConversation(archiveCtx, seam.ConversationArchiveCommand{ConversationID: cmd.ConversationID, By: "fixture"})
 		archiveDone <- archiveErr
 	}()
 	select {
 	case archiveErr := <-archiveDone:
-		if archiveErr == nil {
-			t.Fatal("archive accepted the pending original operation")
-		}
-	case <-time.After(time.Second):
-		t.Fatal("archive waited on the unrelated admission I/O before refusing the active operation")
+		t.Fatalf("archive applied while the original operation was active: %v", archiveErr)
+	case <-time.After(100 * time.Millisecond):
 	}
 	close(barrier.release)
 	if err = <-done; err != nil {
 		t.Fatalf("reconciliation after release: %v", err)
+	}
+	cancelArchive()
+	select {
+	case archiveErr := <-archiveDone:
+		// Either it applied, only once the operation was no longer active, or its wait was cancelled.
+		if active, _ := activeDispatchFor(context.Background(), cmd.ConversationID); (archiveErr == nil && active) || (archiveErr != nil && !errors.Is(archiveErr, context.Canceled)) {
+			t.Fatalf("archive=%v with the operation active=%v", archiveErr, active)
+		} else if archiveErr == nil {
+			return
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancelled archive wait stuck")
+	}
+	if _, err = readCoordinate(context.Background(), cmd.ConversationID); err != nil {
+		t.Fatalf("archive moved the conversation while its operation was active: %v", err)
 	}
 }

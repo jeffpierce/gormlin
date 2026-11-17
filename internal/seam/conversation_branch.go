@@ -18,12 +18,9 @@ const SchemaConversationBranch = "gormlin.conversation.branch.v1"
 // rewinding to a chosen point (the original stays intact beside the branch).
 type BranchConversationCommand struct {
 	CatalogActionOwner
-	AttachmentID                   OpaqueID `json:"attachment_id"`
-	ConversationID                 OpaqueID `json:"conversation_id"`
-	ExpectedHeadID                 OpaqueID `json:"expected_head_id"`
-	ExpectedConversationGeneration int      `json:"expected_conversation_generation"`
-	ThroughGeneration              int      `json:"through_generation"`
-	Title                          string   `json:"title,omitempty"`
+	ConversationID    OpaqueID `json:"conversation_id"`
+	ThroughGeneration int      `json:"through_generation"`
+	Title             string   `json:"title,omitempty"`
 	// OmittedParts counts the non-text parts (images, files) of the message an
 	// Edit and resend starts from; the composer carries only its text. It is
 	// recorded in the branch receipt so the new tab can say what was left out.
@@ -57,8 +54,8 @@ type ConversationBranchReceipt struct {
 	OmittedParts               int `json:"omitted_parts,omitempty"`
 }
 
-// ConversationBranchStore admits Branch with the same host-stamped command
-// identity, exact attachment and exact source head as Duplicate.
+// ConversationBranchStore admits Branch with the host-stamped command identity;
+// like Duplicate, it copies the source as it is when the host applies it.
 type ConversationBranchStore interface {
 	BranchConversation(context.Context, BranchConversationCommand) (ConversationMutation, error)
 }

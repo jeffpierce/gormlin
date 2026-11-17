@@ -9,42 +9,38 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// SelectAgentRoute changes only the addressed non-prime route.
+// SelectAgentRoute makes the conversation the addressed agent's Main as the
+// route and conversation are when the host applies it. The prime agent's
+// route is set the same way Promote sets it. A settings save between the
+// definition read and the write does not refuse the selection.
 func (s *Store) SelectAgentRoute(ctx context.Context, cmd seam.SelectAgentRouteCommand) (result seam.AgentRouteMutation, err error) {
 	defer func() {
 		if err != nil {
-			s.log.Warn("agent route selection refused", "module", "conversation", "command_id", cmd.CommandID, "standing_agent_id", cmd.StandingAgentID, "cause", err.Error())
+			s.log.Warn("agent route selection refused", "module", "conversation", "command_id", cmd.CommandID, "standing_agent_id", cmd.StandingAgentID, "conversation_id", cmd.ConversationID, "cause", err.Error())
 			return
 		}
 		s.log.Info("agent route selection observed", "module", "conversation", "command_id", result.CommandID, "standing_agent_id", cmd.StandingAgentID, "standing_route_id", result.AgentRoute.RouteID, "route_revision", result.AgentRoute.Revision, "conversation_id", result.AgentRoute.Target.ConversationID)
 	}()
-	if cmd.StandingAgentID == "" || cmd.StandingAgentID == seam.OpaqueID(StandingAgentID) {
-		return result, catalogError(seam.CodeAgentUnavailable, "prime_route_legacy", "The prime route uses the existing New/Promote actions.")
-	}
-	if cmd.ExpectedConversationGeneration < 0 ||
-		!boundedIdentity(string(cmd.StandingAgentID), 512) || !boundedIdentity(string(cmd.ConversationID), 512) ||
-		!boundedIdentity(string(cmd.ExpectedHeadID), 512) {
+	if !boundedIdentity(string(cmd.StandingAgentID), 512) || !boundedIdentity(string(cmd.ConversationID), 512) {
 		return result, catalogError(seam.CodeProtocolUnqualified, "agent_route_command_invalid", "The agent route selection is incomplete or invalid.")
 	}
-	preparedRevision, preparedAgent, prepareErr := s.prepareCurrentAgentDefinition(ctx, cmd.StandingAgentID)
-	if prepareErr != nil {
-		return result, prepareErr
+	prime := cmd.StandingAgentID == seam.OpaqueID(StandingAgentID)
+	var preparedAgent *config.PreparedStandingAgent
+	if !prime {
+		if _, preparedAgent, err = s.prepareCurrentAgentDefinition(ctx, cmd.StandingAgentID); err != nil {
+			return result, err
+		}
 	}
 	hub.action.Lock()
 	defer hub.action.Unlock()
-	snapshot, err := activeConfig(ctx)
-	if err != nil {
-		return result, err
-	}
-	if s.standingAuthority != nil && snapshot.Revision != preparedRevision {
-		return result, catalogError(seam.CodeConfigStale, "agent_config_changed", "Agent configuration changed before route selection. Refresh and try again.")
-	}
-	definition, err := s.configResolveEnabledAgent(ctx, snapshot.Revision, cmd.StandingAgentID, preparedAgent)
-	if err != nil {
-		return result, err
-	}
-	if definition == nil || !definition.Enabled {
-		return result, catalogError(seam.CodeAgentDisabled, "agent_disabled", "This standing-agent is disabled or unconfigured.")
+	if !prime {
+		snapshot, err := activeConfig(ctx)
+		if err != nil {
+			return result, err
+		}
+		if _, err = s.configResolveEnabledAgent(ctx, snapshot.Revision, cmd.StandingAgentID, preparedAgent); err != nil {
+			return result, err
+		}
 	}
 	if _, routeErr := agentRoute(ctx, cmd.StandingAgentID); routeErr != nil && !errors.Is(routeErr, errNotFound) {
 		return result, routeErr
@@ -53,8 +49,10 @@ func (s *Store) SelectAgentRoute(ctx context.Context, cmd seam.SelectAgentRouteC
 	if err != nil {
 		return result, err
 	}
-	if target.StandingAgentID != cmd.StandingAgentID || target.HeadID != cmd.ExpectedHeadID || target.Generation != cmd.ExpectedConversationGeneration {
-		return result, catalogError(seam.CodeGenerationStale, "agent_route_target_stale", "The selected conversation head changed; refresh before selecting it.")
+	// Another agent's conversation cannot be this agent's Main: its turns would
+	// run under the other agent's identity and history.
+	if target.StandingAgentID != cmd.StandingAgentID {
+		return result, catalogError(seam.CodeConversationMissing, "target_agent_mismatch", "The target conversation belongs to a different standing agent.")
 	}
 	hr, _, err := hub.setRoute(string(cmd.StandingAgentID), target.ConversationID)
 	if err != nil {

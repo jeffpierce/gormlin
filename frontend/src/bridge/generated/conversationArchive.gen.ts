@@ -34,4 +34,5 @@ export interface ConversationArchiveReply {
   readonly action: ArchiveAction;
   readonly title: string;
   readonly kind: string;
+  readonly applies_after_reply?: boolean;
 }

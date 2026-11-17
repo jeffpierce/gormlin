@@ -108,8 +108,8 @@ type ConversationCatalogStore interface {
 }
 
 // ConversationPresentationStore owns endpoint-scoped tab state and duplicate
-// admission. These methods retain host-stamped command identity and exact
-// attachment/head coordinates from the catalog mutations.
+// admission. Both apply to the conversation as it is when the host applies
+// them; the window sends no attachment or head snapshot.
 type ConversationPresentationStore interface {
 	SetConversationTabPreference(context.Context, ConversationTabPreferenceCommand) (ConversationMutation, error)
 	DuplicateConversation(context.Context, DuplicateConversationCommand) (ConversationMutation, error)
@@ -117,18 +117,13 @@ type ConversationPresentationStore interface {
 
 type ConversationTabPreferenceCommand struct {
 	CatalogActionOwner
-	AttachmentID                 OpaqueID `json:"attachment_id"`
-	ConversationID               OpaqueID `json:"conversation_id"`
-	ExpectedPresentationRevision int64    `json:"expected_presentation_revision"`
-	Pinned                       *bool    `json:"pinned,omitempty"`
-	Muted                        *bool    `json:"muted,omitempty"`
+	ConversationID OpaqueID `json:"conversation_id"`
+	Pinned         *bool    `json:"pinned,omitempty"`
+	Muted          *bool    `json:"muted,omitempty"`
 }
 
 type DuplicateConversationCommand struct {
 	CatalogActionOwner
-	AttachmentID                   OpaqueID `json:"attachment_id"`
-	ConversationID                 OpaqueID `json:"conversation_id"`
-	ExpectedHeadID                 OpaqueID `json:"expected_head_id"`
-	ExpectedConversationGeneration int      `json:"expected_conversation_generation"`
-	Title                          string   `json:"title,omitempty"`
+	ConversationID OpaqueID `json:"conversation_id"`
+	Title          string   `json:"title,omitempty"`
 }

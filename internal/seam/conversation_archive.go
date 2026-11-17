@@ -21,9 +21,11 @@ const (
 
 // ConversationArchiveCommand names one conversation to archive, unarchive or
 // delete. By is who asked: "operator" from the window, the agent id from a tool.
+// ActingOperationID is the running reply whose tool asked, set by the host.
 type ConversationArchiveCommand struct {
-	ConversationID OpaqueID `json:"conversation_id"`
-	By             string   `json:"by"`
+	ConversationID    OpaqueID `json:"conversation_id"`
+	By                string   `json:"by"`
+	ActingOperationID OpaqueID `json:"-"`
 }
 
 // ArchivedConversation is one conversation whose transcript sits in
@@ -38,11 +40,14 @@ type ArchivedConversation struct {
 }
 
 // ConversationArchiveReply is what an archive, unarchive or delete did.
+// AppliesAfterReply is set when the reply that asked is itself writing into the
+// conversation: the action is applied as soon as that reply finishes.
 type ConversationArchiveReply struct {
-	ConversationID OpaqueID      `json:"conversation_id"`
-	Action         ArchiveAction `json:"action"`
-	Title          string        `json:"title"`
-	Kind           string        `json:"kind"`
+	ConversationID    OpaqueID      `json:"conversation_id"`
+	Action            ArchiveAction `json:"action"`
+	Title             string        `json:"title"`
+	Kind              string        `json:"kind"`
+	AppliesAfterReply bool          `json:"applies_after_reply,omitempty"`
 }
 
 // ArchivedConversationList is the archive folder read on demand.

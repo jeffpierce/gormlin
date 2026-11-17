@@ -45,10 +45,7 @@ export interface ConversationSelectionReply {
 export interface SelectAgentRouteCommand {
   readonly command_id: string;
   readonly standing_agent_id: string;
-  readonly expected_route_revision: number;
   readonly conversation_id: string;
-  readonly expected_head_id: string;
-  readonly expected_conversation_generation: number;
 }
 
 export interface WindowConversationState {

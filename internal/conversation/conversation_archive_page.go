@@ -14,7 +14,9 @@ import (
 const archivePageSize = 100
 
 // ListArchivedConversationPage sorts all retained entries before applying a
-// keyset cursor; a catalog change invalidates the cursor so a refresh is safe.
+// keyset cursor. A cursor from an earlier list is answered from the archive as
+// it is now, starting after the cursor's position (its updated time and
+// conversation id); the catalog revision it carries is not compared.
 func (s *Store) ListArchivedConversationPage(ctx context.Context, raw string) (out seam.ArchivedConversationList, err error) {
 	out.Conversations = []seam.ArchivedConversation{}
 	hub.action.Lock()
@@ -25,7 +27,9 @@ func (s *Store) ListArchivedConversationPage(ctx context.Context, raw string) (o
 	}
 	revision := hub.catalogRevision()
 	if raw != "" && cursor.Revision != revision {
-		return out, catalogError(seam.CodeCatalogStale, "cursor_stale", "The archive changed. Refresh the archived list.")
+		s.log.Debug("conversation: archive page continues on the current archive", "module", "conversation",
+			"cursor_revision", cursor.Revision, "catalog_revision", revision, "decision", "page_after_cursor_position",
+			"cause", "archive_changed_since_cursor")
 	}
 	files, err := s.archiveFiles()
 	if err != nil {

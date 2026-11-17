@@ -95,16 +95,10 @@ func (s *Store) SetConversationModelChoice(ctx context.Context, cmd seam.SetConv
 	if field := missingRouteModelField(cmd.RouteModel); field != "" {
 		return result, catalogError(seam.CodeConfigInvalid, "model_choice_missing_"+field, fmt.Sprintf("The selected model is missing %s.", field))
 	}
-	qualify := func() error {
-		return validateChoiceAttachment(ctx, cmd.AttachmentID, cmd.AttachmentRevision, cmd.Endpoint, cmd.ConversationID)
-	}
-	if err = qualify(); err != nil {
-		return result, err
-	}
 	if _, err = readCoordinate(ctx, cmd.ConversationID); err != nil {
 		return result, err
 	}
-	_, choice, _, err := mutateConversationChoiceQualified(ctx, cmd.ConversationID, qualify, func(prior liveModelChoice, _ bool) (liveModelChoice, bool) {
+	_, choice, _, err := mutateConversationChoice(ctx, cmd.ConversationID, func(prior liveModelChoice, _ bool) (liveModelChoice, bool) {
 		prior.route = routeModelIntentPointer(cmd.RouteModel)
 		return prior, true
 	})
@@ -197,7 +191,7 @@ func rememberDispatchedChoiceWithLock(ctx context.Context, id seam.OpaqueID, cho
 	var changed bool
 	var err error
 	if locked {
-		_, next, changed, err = mutateConversationChoiceAlreadyLocked(ctx, id, nil, mutate)
+		_, next, changed, err = mutateConversationChoiceAlreadyLocked(ctx, id, mutate)
 	} else {
 		_, next, changed, err = mutateConversationChoice(ctx, id, mutate)
 	}

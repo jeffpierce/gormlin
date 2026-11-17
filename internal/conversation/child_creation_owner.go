@@ -62,7 +62,10 @@ func (owner *childCreationOwner) markPossible(admission seam.ChildAdmission) err
 	return nil
 }
 
+// finish and complete end the creation; either wakes archive and delete
+// waiters held behind it.
 func (owner *childCreationOwner) finish() {
+	defer announceQuietChange()
 	childCreations.Lock()
 	defer childCreations.Unlock()
 	if childCreations.byKey[owner.key] == owner && !owner.possible {
@@ -71,6 +74,7 @@ func (owner *childCreationOwner) finish() {
 }
 
 func (owner *childCreationOwner) complete() {
+	defer announceQuietChange()
 	childCreations.Lock()
 	defer childCreations.Unlock()
 	if childCreations.byKey[owner.key] == owner {

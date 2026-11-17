@@ -18,13 +18,11 @@ export function applyPresentationUpdates(
   return next;
 }
 
+/** A tab's pin or mute belongs to its conversation; the newer saved revision wins whatever attachment the tab holds. */
 export function applyAcknowledgedTarget(
   item: ConversationController,
   mutation: ConversationMutationReply,
-  attachmentId: string,
-  attachmentRevision: number,
 ): ConversationController {
-  if (item.attachment?.attachment_id !== attachmentId) return item;
   const revision = mutation.presentation_revision;
   if (typeof revision !== 'number' || revision <= item.presentationRevision || typeof mutation.muted !== 'boolean') return item;
   return { ...item, muted: mutation.muted, presentationRevision: revision };

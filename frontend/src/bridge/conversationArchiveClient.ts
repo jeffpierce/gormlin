@@ -5,8 +5,10 @@ type Request = (kind: string, schema: string, payload: Record<string, unknown>, 
 
 // Replies come from Gormlin's own host and are typed by the generated wire layer.
 export function conversationArchiveRequests(request: Request) {
+  // Archive and delete apply after a reply running in the conversation finishes, so the page waits for the
+  // host's answer with no clock of its own (deadline 0).
   const act = async (schema: string, conversationId: string) =>
-    await request('command', schema, { conversation_id: conversationId }, [schema], 15_000) as ConversationArchiveReply;
+    await request('command', schema, { conversation_id: conversationId }, [schema], 0) as ConversationArchiveReply;
   return {
     conversationArchive: (conversationId: string) => act(SchemaConversationArchive, conversationId),
     conversationUnarchive: (conversationId: string) => act(SchemaConversationUnarchive, conversationId),

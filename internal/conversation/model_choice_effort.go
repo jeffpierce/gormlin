@@ -19,19 +19,12 @@ func (s *Store) SetConversationModelEffort(ctx context.Context, cmd seam.SetConv
 	if cmd.Effort != "" && !seam.ValidReasoningEffort(cmd.Effort) {
 		return result, catalogError(seam.CodeConfigInvalid, "model_choice_effort_invalid", "Choose a valid native effort token or inherit the agent and Admin defaults.")
 	}
-	if cmd.CommandID == "" {
-		return result, catalogError(seam.CodeConversationActionConflict, "command_missing", "A model choice requires a command identity.")
-	}
-	qualify := func() error {
-		return validateChoiceAttachment(ctx, cmd.AttachmentID, cmd.AttachmentRevision, cmd.Endpoint, cmd.ConversationID)
-	}
-	if err = qualify(); err != nil {
-		return result, err
-	}
+	// The command id only correlates the log line; an effort change applies
+	// without one.
 	if _, err = readCoordinate(ctx, cmd.ConversationID); err != nil {
 		return result, err
 	}
-	_, next, _, err := mutateConversationChoiceQualified(ctx, cmd.ConversationID, qualify, func(prior liveModelChoice, _ bool) (liveModelChoice, bool) {
+	_, next, _, err := mutateConversationChoice(ctx, cmd.ConversationID, func(prior liveModelChoice, _ bool) (liveModelChoice, bool) {
 		prior.effort = cmd.Effort
 		return prior, true
 	})

@@ -68,7 +68,7 @@ func (s *Store) ReadAgentRoutes(ctx context.Context, ids []seam.OpaqueID) (int64
 			return 0, nil, nil, catalogError(seam.CodeProtocolUnqualified, "agent_route_identity_invalid", "The standing-agent route identity is invalid.")
 		}
 		if _, exists := seen[id]; exists {
-			return 0, nil, nil, catalogError(seam.CodeProtocolUnqualified, "agent_route_duplicate", "The standing-agent route list contains a duplicate identity.")
+			continue // a repeated identity is answered once
 		}
 		seen[id] = struct{}{}
 		var route seam.StandingRoute

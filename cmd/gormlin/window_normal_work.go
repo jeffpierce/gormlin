@@ -57,7 +57,6 @@ func (c *normalComposition) dagBindings(ctx context.Context) error {
 	c.dagStore.SetGoalStateReader(c.goalAuthority)
 	c.normal.authority.SetDAGGoalSourceReader(c.dagStore)
 	w.store.SetDAGWorkerTargetQualifier(c.dagStore.QualifyWorkerTarget)
-	w.bindNormalParentRuns(c.dagStore)
 	return nil
 }
 
@@ -137,7 +136,6 @@ func (c *normalComposition) workRuntime(ctx context.Context) error {
 	w := c.w
 	d := c.d
 	var err error
-	w.bindNormalPendingJobs(c.jobResults)
 	// Event-driven: a pass runs when enrolled work, an inbox or a job result moves, or the configuration
 	// changes, plus one catch-up pass once the host is published.
 	c.normal.work, err = workexecution.New(w.ctx, workexecution.Config{JobResults: c.jobResults, JobPublisher: c.jobPublisher, Store: w.store, Messages: c.normal.authority, Endpoint: w.surface.Endpoint, ReadConfig: d.configAuthority.Read, Logger: w.log, OpenProducer: c.producerFactory, GoalChildren: c.normal.goals,

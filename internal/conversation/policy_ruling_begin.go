@@ -33,17 +33,27 @@ func (s *Store) BeginPolicyParkRuling(_ context.Context, command seam.PolicyPark
 		}
 	}
 	prior := policyHolds.activeRuling(command.ParkID)
+	if same := samePolicyRuling(command, prior, hold); same != nil {
+		// The ruling the operator asked for is already recorded (a repeat, or a
+		// cancel while a cancel is pending): answer with it.
+		s.log.Info("conversation.policy_park.ruling_applied", "module", "conversation", "command_id", command.CommandID,
+			"park_id", command.ParkID, "operation_id", hold.operation, "action", command.Action, "park_state", hold.state,
+			"recorded_command_id", same.command.CommandID, "decision", "already_recorded", "cause", "same_ruling_pending")
+		return same.receipt, nil
+	}
+	// A different ruling still pending owns the held turn's resume: replacing it
+	// would let its settings edit or claim resume the turn under a ruling that no
+	// longer exists, so the resume would be refused as missing its grant.
 	if prior != nil && (prior.receipt.State == "cancel_requested" || command.Action != seam.PolicyParkCancel) {
 		return zero, catalogError(seam.CodeConversationBusy, "policy_ruling_already_active", "Another policy park ruling is still pending.")
 	}
+	// The turn already continues under an earlier ruling; a send-once or raise
+	// has no held request left to apply to.
 	if hold.state == "resuming" && command.Action != seam.PolicyParkCancel {
 		return zero, catalogError(seam.CodeConversationBusy, "policy_park_resuming", "The pending conversation is already resuming.")
 	}
 	if command.Action != seam.PolicyParkCancel && hold.state != "parked" {
 		return zero, journalError(seam.CodeConversationActionConflict, "policy_park_not_parked", "This policy park can no longer accept that ruling.")
-	}
-	if command.Action == seam.PolicyParkCancel && hold.state == "cancel_requested" {
-		return zero, catalogError(seam.CodeConversationBusy, "policy_park_cancel_pending", "Cancellation is already pending for this policy park.")
 	}
 	now := time.Now().UTC()
 	ruling := &policyRuling{command: command, owner: hold.owner, store: s, receipt: seam.PolicyParkRulingReceipt{
@@ -78,4 +88,26 @@ func (s *Store) BeginPolicyParkRuling(_ context.Context, command seam.PolicyPark
 		"park_id", command.ParkID, "operation_id", hold.operation, "action", command.Action, "state", ruling.receipt.State,
 		"park_state", hold.state, "superseded_prior", prior != nil, "config_command_id", ruling.receipt.ConfigCommandID)
 	return ruling.receipt, nil
+}
+
+// samePolicyRuling returns the recorded ruling that already does what command
+// asks: the unresolved ruling of the same action (a raise must ask for the same
+// limits), or the cancel already requested for the hold. Caller holds
+// policyHolds.mu.
+func samePolicyRuling(command seam.PolicyParkRulingCommand, prior *policyRuling, hold *policyHold) *policyRuling {
+	if prior != nil && prior.command.Action == command.Action &&
+		(command.Action != seam.PolicyParkRaise || sameJSON(prior.command.Raise, command.Raise)) {
+		return prior
+	}
+	if command.Action != seam.PolicyParkCancel || hold.state != "cancel_requested" {
+		return nil
+	}
+	var latest *policyRuling
+	for _, g := range policyHolds.rulings {
+		if g.receipt.ParkID == hold.id && g.command.Action == seam.PolicyParkCancel &&
+			(latest == nil || g.receipt.CreatedAt.After(latest.receipt.CreatedAt)) {
+			latest = g
+		}
+	}
+	return latest
 }

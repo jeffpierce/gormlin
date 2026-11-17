@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/onboardinglocal"
 	palacestore "github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -77,27 +75,4 @@ func (w *windowStartup) finishNormalReady(d windowDeps, normal *windowNormal, us
 	normal.ready.ImageImportAvailable, normal.ready.ToolFace, normal.ready.ToolFaces = true, toolFaceReadyState(normal.toolFace), toolFaceReadyStates(normal.toolFace)
 	normal.ready.Endpoint, normal.ready.StandingRoute, normal.ready.Attachment = &w.surface.Endpoint, &w.surface.Route, &w.surface.Attachment
 	return nil
-}
-
-func (w *windowStartup) bindNormalParentRuns(dagStore *dag.Store) {
-	w.store.SetLiveParentRunReader(func(ctx context.Context, id seam.OpaqueID) ([]conversation.LiveParentRun, error) {
-		runs, err := dagStore.LiveRunsParentedBy(ctx, id)
-		out := make([]conversation.LiveParentRun, 0, len(runs))
-		for _, run := range runs {
-			out = append(out, conversation.LiveParentRun{Title: run.Title, State: run.State})
-		}
-		return out, err
-	})
-}
-
-func (w *windowStartup) bindNormalPendingJobs(jobResults seam.JobResultOutbox) {
-	w.store.SetPendingJobResultReader(func(ctx context.Context, id seam.OpaqueID) ([]string, error) {
-		reader, ok := jobResults.(interface {
-			PendingResultsForConversation(context.Context, seam.OpaqueID) ([]string, error)
-		})
-		if !ok {
-			return nil, fmt.Errorf("durable job result reader is unavailable")
-		}
-		return reader.PendingResultsForConversation(ctx, id)
-	})
 }

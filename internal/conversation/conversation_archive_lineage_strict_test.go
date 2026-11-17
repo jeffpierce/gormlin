@@ -18,7 +18,6 @@ func TestArchiveLineageFollowsRecordedLinks(t *testing.T) {
 			t.Run(action+"/"+damage, func(t *testing.T) {
 				ctx := context.Background()
 				s, predecessor, successor := rehomeFixture(t)
-				s.SetPendingJobResultReader(func(context.Context, seam.OpaqueID) ([]string, error) { return nil, nil })
 				other, err := createRootWithTitleSource(ctx, "agent", "Unaffected", "manual")
 				if err != nil {
 					t.Fatal(err)

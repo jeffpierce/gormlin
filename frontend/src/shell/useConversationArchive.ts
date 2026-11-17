@@ -13,10 +13,11 @@ export interface ConversationArchiveActions {
 /**
  * Archive and delete are host actions on the transcript file. The host closes
  * the conversation's attachment and saved tab itself, so the window only drops
- * its local tab afterwards; asking the host to detach again would be refused as
- * missing and leave the tab polling a conversation that no longer exists. A host
- * refusal (reply running, an agent's current conversation) is thrown with its
- * cause and nothing is dropped.
+ * its local tab afterwards; there is nothing left to detach. With a
+ * reply running in the conversation the host applies the action when that reply
+ * finishes, so the promise settles then; an agent's current conversation is
+ * archived too, and the host starts a new one for that agent. A failure is
+ * thrown with its cause and nothing is dropped.
  */
 export function useConversationArchive(client: HostClient, refresh: () => Promise<unknown>,
   forgetTab: (id: string) => void, isOpen: (id: string) => boolean,

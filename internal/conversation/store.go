@@ -31,8 +31,6 @@ type Store struct {
 	workRouteModelValidator         func(context.Context, uint64, seam.RouteModelCoordinate) error
 	workRouteModelDispatchValidator func(context.Context, uint64, seam.RouteModelCoordinate, seam.Accepted) error
 	qualifyWorkerTarget             func(context.Context, seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error)
-	liveParentRuns                  func(context.Context, seam.OpaqueID) ([]LiveParentRun, error)
-	pendingJobResults               func(context.Context, seam.OpaqueID) ([]string, error)
 	// dagRunCaller names the operation that submitted a Jobs run; set by composition.
 	dagRunCaller               func(context.Context, seam.OpaqueID) (seam.OpaqueID, error)
 	hostProcessObserver        seam.HostProcessObserver
@@ -71,21 +69,6 @@ func (s *Store) SetConfigRevisionCheck(check func(context.Context, uint64) error
 // DAG state or reconstructs their qualification query.
 func (s *Store) SetDAGWorkerTargetQualifier(check func(context.Context, seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error)) {
 	s.qualifyWorkerTarget = check
-}
-
-// LiveParentRun names a Jobs run that is not finished and whose parent is a conversation.
-type LiveParentRun struct{ Title, State string }
-
-// SetLiveParentRunReader installs the DAG-owned read of unfinished runs a conversation started. Archive and
-// delete refuse such a conversation; conversation never reads DAG state itself.
-func (s *Store) SetLiveParentRunReader(read func(context.Context, seam.OpaqueID) ([]LiveParentRun, error)) {
-	s.liveParentRuns = read
-}
-
-// SetPendingJobResultReader installs the Jobs-owned read of finished jobs whose result has not been
-// delivered into a conversation yet (returns their job ids). Archive and delete refuse such a conversation.
-func (s *Store) SetPendingJobResultReader(read func(context.Context, seam.OpaqueID) ([]string, error)) {
-	s.pendingJobResults = read
 }
 
 // SetInboxSourcePolicy installs the startup-owned lifecycle projection before

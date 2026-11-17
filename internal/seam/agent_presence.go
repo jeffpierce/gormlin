@@ -20,34 +20,32 @@ const (
 	CodePresenceRegistration Code = "ERR-PRESENCE-REGISTRATION"
 )
 
-// AgentPresenceRegisterCommand binds a host incarnation to the current
-// canonical route snapshot. GUI selection is deliberately absent. Head and
-// generation are admission provenance, not a lease on the transcript head.
+// AgentPresenceRegisterCommand binds a host incarnation to the agent's
+// canonical route as it is when the host applies it. GUI selection is
+// deliberately absent; the registration records the route, head and
+// generation it found, as provenance, not as a lease on the transcript head.
 type AgentPresenceRegisterCommand struct {
 	CommandID       OpaqueID        `json:"command_id"`
 	Endpoint        SurfaceEndpoint `json:"endpoint"`
 	StandingAgentID OpaqueID        `json:"standing_agent_id"`
-	RouteID         OpaqueID        `json:"route_id"`
-	RouteRevision   int64           `json:"route_revision"`
-	ConversationID  OpaqueID        `json:"conversation_id"`
-	HeadID          OpaqueID        `json:"head_id"`
-	Generation      int             `json:"generation"`
 	LeaseSeconds    int64           `json:"lease_seconds"`
 }
 
+// AgentPresenceRenewCommand extends the registration from now, whatever state
+// its lease is in.
 type AgentPresenceRenewCommand struct {
-	CommandID             OpaqueID        `json:"command_id"`
-	Endpoint              SurfaceEndpoint `json:"endpoint"`
-	RegistrationID        OpaqueID        `json:"registration_id"`
-	ExpectedLeaseRevision int64           `json:"expected_lease_revision"`
-	LeaseSeconds          int64           `json:"lease_seconds"`
+	CommandID      OpaqueID        `json:"command_id"`
+	Endpoint       SurfaceEndpoint `json:"endpoint"`
+	RegistrationID OpaqueID        `json:"registration_id"`
+	LeaseSeconds   int64           `json:"lease_seconds"`
 }
 
+// AgentPresenceWithdrawCommand ends the registration; one already withdrawn
+// answers with its current state.
 type AgentPresenceWithdrawCommand struct {
-	CommandID             OpaqueID        `json:"command_id"`
-	Endpoint              SurfaceEndpoint `json:"endpoint"`
-	RegistrationID        OpaqueID        `json:"registration_id"`
-	ExpectedLeaseRevision int64           `json:"expected_lease_revision"`
+	CommandID      OpaqueID        `json:"command_id"`
+	Endpoint       SurfaceEndpoint `json:"endpoint"`
+	RegistrationID OpaqueID        `json:"registration_id"`
 }
 
 type AgentPresenceView struct {

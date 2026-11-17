@@ -14,7 +14,6 @@ import (
 const SchemaConversationModelChoice = seam.SchemaConversationModelChoice
 
 var errWindowChoiceUnavailable = errors.New("conversation window choice store is unavailable")
-var errChoiceAttachmentUnavailable = errors.New("conversation model choice attachment validation is unavailable")
 
 func init() {
 	for _, kind := range []Kind{KindQuery, KindCommand, KindReply} {
@@ -67,7 +66,6 @@ func (r *Router) routeConversationModelChoice(env Envelope, deps Deps, log *slog
 			reply.ModelDefault = &value
 		case seam.ModelChoiceSet:
 			choice, setErr := store.SetConversationModelChoice(ctx, seam.SetConversationModelChoiceCommand{CatalogActionOwner: owner,
-				AttachmentID: request.AttachmentID, AttachmentRevision: request.AttachmentRevision,
 				ConversationID: request.ConversationID, RouteModel: route})
 			err = setErr
 			if err == nil {
@@ -76,7 +74,6 @@ func (r *Router) routeConversationModelChoice(env Envelope, deps Deps, log *slog
 			reply.ModelChoice = &choice
 		case seam.ModelChoiceSetEffort:
 			_, setErr := store.SetConversationModelEffort(ctx, seam.SetConversationModelEffortCommand{CatalogActionOwner: owner,
-				AttachmentID: request.AttachmentID, AttachmentRevision: request.AttachmentRevision,
 				ConversationID: request.ConversationID, Effort: request.Effort})
 			err = setErr
 			if err == nil {
@@ -91,7 +88,6 @@ func (r *Router) routeConversationModelChoice(env Envelope, deps Deps, log *slog
 				break
 			}
 			_, setErr := windows.SetConversationWindowChoice(ctx, seam.SetConversationWindowChoiceCommand{CatalogActionOwner: owner,
-				AttachmentID: request.AttachmentID, AttachmentRevision: request.AttachmentRevision,
 				ConversationID: request.ConversationID, WindowChoice: request.WindowChoice})
 			err = setErr
 			if err == nil {
@@ -100,23 +96,10 @@ func (r *Router) routeConversationModelChoice(env Envelope, deps Deps, log *slog
 				reply.ModelChoice = &value
 			}
 		case seam.ModelChoiceRead:
-			validator, ok := deps.Conversations.(seam.ConversationModelChoiceAttachmentValidator)
-			if !ok {
-				err = errChoiceAttachmentUnavailable
-				break
-			}
-			err = validator.ValidateModelChoiceAttachment(ctx, seam.AttachmentCoordinate{Endpoint: *deps.Endpoint,
-				AttachmentID: request.AttachmentID, AttachmentRevision: request.AttachmentRevision, ConversationID: request.ConversationID})
+			var value seam.ConversationModelChoice
+			value, err = readEffectiveConversationChoice(ctx, deps, store, request.ConversationID, log)
 			if err == nil {
-				var value seam.ConversationModelChoice
-				value, err = readEffectiveConversationChoice(ctx, deps, store, request.ConversationID, log)
-				if err == nil {
-					err = validator.ValidateModelChoiceAttachment(ctx, seam.AttachmentCoordinate{Endpoint: *deps.Endpoint,
-						AttachmentID: request.AttachmentID, AttachmentRevision: request.AttachmentRevision, ConversationID: request.ConversationID})
-				}
-				if err == nil {
-					reply.ModelChoice = &value
-				}
+				reply.ModelChoice = &value
 			}
 		}
 		if err != nil {

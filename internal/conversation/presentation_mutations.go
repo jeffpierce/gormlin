@@ -8,8 +8,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const maxPresentationUpdates = 100
-
 // SetConversationTabPreference changes one tab's pin or mute in the primary window's
 // saved state. Pins are exclusive per endpoint: pinning replaces the
 // previous pinned tab, and the replacement is reported to the caller.
@@ -22,11 +20,13 @@ func (s *Store) SetConversationTabPreference(ctx context.Context, cmd seam.Conve
 		return seam.ConversationMutation{}, catalogError(seam.CodeProtocolUnqualified, "presentation_field", "A tab preference changes exactly one field.")
 	}
 	return s.catalogAction(ctx, action, cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
-		a, err := validateAttachment(ctx, cmd.AttachmentID)
+		c, err := readCoordinate(ctx, cmd.ConversationID)
 		if err != nil {
 			return err
 		}
-		c, err := readCoordinate(ctx, cmd.ConversationID)
+		// The pin or mute belongs to the conversation; the reply carries this
+		// window's attachment to it, opened if the window had none.
+		a, err := openAttachment(ctx, cmd.Endpoint, cmd.ConversationID)
 		if err != nil {
 			return err
 		}
@@ -36,11 +36,9 @@ func (s *Store) SetConversationTabPreference(ctx context.Context, cmd seam.Conve
 		}
 		var replacements []seam.ConversationPresentationUpdate
 		if cmd.Pinned != nil && *cmd.Pinned {
+			// Every other pinned tab is unpinned, however many there are.
 			if replacements, err = hub.otherPins(cmd.ConversationID); err != nil {
 				return err
-			}
-			if len(replacements) > maxPresentationUpdates {
-				return catalogError(seam.CodeProtocolUnqualified, "presentation_updates_capacity", "Too many conversations are pinned. Unpin another conversation before pinning this one.")
 			}
 		}
 		if cmd.Pinned != nil {
@@ -59,18 +57,14 @@ func (s *Store) SetConversationTabPreference(ctx context.Context, cmd seam.Conve
 	})
 }
 
+// DuplicateConversation starts an empty branch of the source as it is when the
+// host applies it: its current head is the branch point.
 func (s *Store) DuplicateConversation(ctx context.Context, cmd seam.DuplicateConversationCommand) (seam.ConversationMutation, error) {
 	var copied *copiedModelChoice
 	result, err := s.catalogAction(ctx, "duplicate", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
-		if _, err := validateAttachment(ctx, cmd.AttachmentID); err != nil {
-			return err
-		}
 		source, err := readCoordinate(ctx, cmd.ConversationID)
 		if err != nil {
 			return err
-		}
-		if source.HeadID != cmd.ExpectedHeadID || source.Generation != cmd.ExpectedConversationGeneration {
-			return catalogError(seam.CodeCatalogStale, "source_head_changed", "The source conversation changed; refresh it before duplicating.")
 		}
 		if cmd.Title != "" && (!utf8.ValidString(cmd.Title) || utf8.RuneCountInString(cmd.Title) > 200) {
 			return catalogError(seam.CodeProtocolUnqualified, "title_invalid", "Conversation title must be valid text of at most 200 characters.")

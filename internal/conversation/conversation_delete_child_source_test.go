@@ -17,7 +17,6 @@ import (
 func TestDeleteConversationPreservesChildSourceDecision(t *testing.T) {
 	ctx := context.Background()
 	s, _, dispatch, send, accepted := workStopFixture(t)
-	s.SetPendingJobResultReader(func(context.Context, seam.OpaqueID) ([]string, error) { return nil, nil })
 	accepted.State = seam.AcceptanceRejected
 	accepted.Error = &seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "synthetic refusal"}
 	decision, _, err := dispatch.RecordWorkDecision(ctx, send, accepted, seam.OutcomeFailed)
@@ -54,8 +53,9 @@ func TestDeleteConversationPreservesChildSourceDecision(t *testing.T) {
 	}
 }
 
-// A decision arriving after the initial delete preflight must still be seen
-// before the source is removed under the target lifecycle lease.
+// A delete requested while a reply runs in the conversation waits for it, then
+// applies to the conversation as it is: a child decision saved during the wait
+// is seen before the source is removed under the target lifecycle lease.
 func TestDeleteConversationRechecksNewChildDecision(t *testing.T) {
 	ctx := context.Background()
 	s, _, dispatch, send, accepted := workStopFixture(t)
@@ -67,28 +67,37 @@ func TestDeleteConversationRechecksNewChildDecision(t *testing.T) {
 	if err = s.homes.Jobs.Write(job); err != nil {
 		t.Fatal(err)
 	}
-	entered, release := make(chan struct{}), make(chan struct{})
+	target := dispatch.command.Target.ConversationID
+	running := string(seam.NewOpaqueID())
+	if err = admitDispatchIntent(dispatchIntent{OperationID: running, ConversationID: string(target), State: "accepted", Active: true, AcceptedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
 	var once sync.Once
-	s.SetPendingJobResultReader(func(context.Context, seam.OpaqueID) ([]string, error) {
-		once.Do(func() { close(entered); <-release })
-		return nil, nil
+	finishReply := func() {
+		once.Do(func() { updateDispatchIntent(running, func(d *dispatchIntent) { d.Active = false }) })
+	}
+	t.Cleanup(func() {
+		finishReply()
+		journal.mu.Lock()
+		delete(journal.intents, running)
+		journal.mu.Unlock()
 	})
 	done := make(chan error, 1)
 	go func() {
-		_, deleteErr := s.DeleteConversation(ctx, seam.ConversationArchiveCommand{ConversationID: dispatch.command.Target.ConversationID, By: "operator"})
+		_, deleteErr := s.DeleteConversation(ctx, seam.ConversationArchiveCommand{ConversationID: target, By: "operator"})
 		done <- deleteErr
 	}()
 	select {
-	case <-entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("delete preflight did not reach its barrier")
+	case err = <-done:
+		t.Fatalf("delete applied while a reply was running: %v", err)
+	case <-time.After(30 * time.Millisecond):
 	}
 	accepted.State = seam.AcceptanceRejected
 	accepted.Error = &seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "synthetic refusal"}
 	_, _, err = dispatch.RecordWorkDecision(ctx, send, accepted, seam.OutcomeFailed)
-	close(release)
+	finishReply()
 	if err != nil {
-		t.Fatalf("save decision while delete preflight was paused: %v", err)
+		t.Fatalf("save decision while delete waited: %v", err)
 	}
 	select {
 	case err = <-done:
@@ -103,7 +112,6 @@ func TestDeleteConversationRechecksNewChildDecision(t *testing.T) {
 
 func TestDeleteConversationAllowsChildWithoutWorkEvidence(t *testing.T) {
 	s, _, dispatch, _, _ := workStopFixture(t)
-	s.SetPendingJobResultReader(func(context.Context, seam.OpaqueID) ([]string, error) { return nil, nil })
 	job, err := s.homes.Jobs.Read(string(dispatch.command.WorkOriginID))
 	if err != nil {
 		t.Fatal(err)

@@ -27,25 +27,22 @@ func validatePresenceLease(seconds int64) error {
 	return nil
 }
 
-func presenceRouteSnapshot(ctx context.Context, cmd seam.AgentPresenceRegisterCommand) error {
-	current, err := agentRoute(ctx, cmd.StandingAgentID)
+// currentPresenceRoute reads the agent's route as it is now; an agent with no
+// route has no conversation to be present on.
+func currentPresenceRoute(ctx context.Context, agentID seam.OpaqueID) (seam.StandingRoute, error) {
+	current, err := agentRoute(ctx, agentID)
 	if errors.Is(err, errNotFound) {
-		return catalogError(seam.CodeAgentUnavailable, "presence_route_missing", "The standing-agent has no canonical route.")
+		return current, catalogError(seam.CodeAgentUnavailable, "presence_route_missing", "The standing-agent has no canonical route.")
 	}
-	if err != nil {
-		return err
-	}
-	if current.Target.ConversationID != cmd.ConversationID || current.Target.HeadID != cmd.HeadID || current.Target.Generation != cmd.Generation {
-		return catalogError(seam.CodeGenerationStale, "presence_target_stale", "The canonical conversation head changed before presence registration.")
-	}
-	return nil
+	return current, err
 }
 
-// RegisterAgentPresence records a host's lease on one standing agent's route.
-// Leases live in this process only: a restart ends every registration.
+// RegisterAgentPresence records a host's lease on one standing agent's route
+// as the route is when the host applies it. Leases live in this process only:
+// a restart ends every registration.
 func (s *Store) RegisterAgentPresence(ctx context.Context, cmd seam.AgentPresenceRegisterCommand) (out seam.AgentPresenceMutation, err error) {
-	if cmd.StandingAgentID == "" || cmd.RouteID == "" || cmd.ConversationID == "" || cmd.HeadID == "" || cmd.RouteRevision < 1 || cmd.Generation < 0 {
-		return out, catalogError(seam.CodeProtocolUnqualified, "presence_request_incomplete", "The presence route snapshot is incomplete.")
+	if cmd.StandingAgentID == "" {
+		return out, catalogError(seam.CodeProtocolUnqualified, "presence_request_incomplete", "The presence registration names no standing agent.")
 	}
 	if err = validatePresenceLease(cmd.LeaseSeconds); err != nil {
 		return out, err
@@ -53,7 +50,7 @@ func (s *Store) RegisterAgentPresence(ctx context.Context, cmd seam.AgentPresenc
 	if cmd.LeaseSeconds == 0 {
 		cmd.LeaseSeconds = presenceDefaultLease
 	}
-	preparedRevision, preparedAgent, prepareErr := s.prepareCurrentAgentDefinition(ctx, cmd.StandingAgentID)
+	_, preparedAgent, prepareErr := s.prepareCurrentAgentDefinition(ctx, cmd.StandingAgentID)
 	if prepareErr != nil {
 		return out, prepareErr
 	}
@@ -64,23 +61,23 @@ func (s *Store) RegisterAgentPresence(ctx context.Context, cmd seam.AgentPresenc
 	if err != nil {
 		return out, err
 	}
-	if s.standingAuthority != nil && snapshot.Revision != preparedRevision {
-		return out, catalogError(seam.CodeConfigStale, "agent_config_changed", "Agent configuration changed before presence registration. Refresh and try again.")
-	}
 	if _, err = s.configResolveEnabledAgent(ctx, snapshot.Revision, cmd.StandingAgentID, preparedAgent); err != nil {
 		return out, err
 	}
-	if err = presenceRouteSnapshot(ctx, cmd); err != nil {
+	route, err := currentPresenceRoute(ctx, cmd.StandingAgentID)
+	if err != nil {
 		return out, err
 	}
 	view := seam.AgentPresenceView{RegistrationID: seam.NewOpaqueID(), StandingAgentID: cmd.StandingAgentID,
-		RouteID: cmd.RouteID, RouteRevision: cmd.RouteRevision, ConversationID: cmd.ConversationID, HeadID: cmd.HeadID, Generation: cmd.Generation,
+		RouteID: route.RouteID, RouteRevision: route.Revision, ConversationID: route.Target.ConversationID,
+		HeadID: route.Target.HeadID, Generation: route.Target.Generation,
 		Endpoint: cmd.Endpoint, LeaseRevision: 1, State: seam.PresenceRegistered,
 		ExpiresAt: now.Add(time.Duration(cmd.LeaseSeconds) * time.Second), RenewedAt: now, ObservedAt: now}
 	hub.putPresence(view)
 	out = seam.AgentPresenceMutation{CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), Action: presenceRegisterAction, Registration: view, CreatedAt: now}
 	s.log.Info("conversation: agent presence registered", "module", "conversation", "agent_id", cmd.StandingAgentID,
-		"registration_id", view.RegistrationID, "endpoint_id", cmd.Endpoint.EndpointID, "route_revision", cmd.RouteRevision,
+		"registration_id", view.RegistrationID, "endpoint_id", cmd.Endpoint.EndpointID, "route_id", route.RouteID,
+		"route_revision", route.Revision, "conversation_id", route.Target.ConversationID, "config_revision", snapshot.Revision,
 		"lease_seconds", cmd.LeaseSeconds)
 	return out, nil
 }

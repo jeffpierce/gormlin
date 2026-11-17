@@ -50,10 +50,8 @@ type ConversationModelChoice struct {
 // an empty WindowChoice returns it to not chosen.
 type SetConversationWindowChoiceCommand struct {
 	CatalogActionOwner
-	AttachmentID       OpaqueID `json:"attachment_id"`
-	AttachmentRevision int64    `json:"attachment_revision"`
-	ConversationID     OpaqueID `json:"conversation_id"`
-	WindowChoice       string   `json:"window_choice"`
+	ConversationID OpaqueID `json:"conversation_id"`
+	WindowChoice   string   `json:"window_choice"`
 }
 
 // ConversationWindowChoiceStore keeps the conversation's window choice on the
@@ -64,20 +62,19 @@ type ConversationWindowChoiceStore interface {
 	SetConversationWindowChoice(context.Context, SetConversationWindowChoiceCommand) (ConversationModelChoice, error)
 }
 
+// The model, effort and window choices apply to the conversation as it is
+// when the host applies them; whether a window tab is attached to it does not
+// matter.
 type SetConversationModelChoiceCommand struct {
 	CatalogActionOwner
-	AttachmentID       OpaqueID         `json:"attachment_id"`
-	AttachmentRevision int64            `json:"attachment_revision"`
-	ConversationID     OpaqueID         `json:"conversation_id"`
-	RouteModel         RouteModelIntent `json:"route_model"`
+	ConversationID OpaqueID         `json:"conversation_id"`
+	RouteModel     RouteModelIntent `json:"route_model"`
 }
 
 type SetConversationModelEffortCommand struct {
 	CatalogActionOwner
-	AttachmentID       OpaqueID `json:"attachment_id"`
-	AttachmentRevision int64    `json:"attachment_revision"`
-	ConversationID     OpaqueID `json:"conversation_id"`
-	Effort             string   `json:"effort"`
+	ConversationID OpaqueID `json:"conversation_id"`
+	Effort         string   `json:"effort"`
 }
 
 type ConversationModelChoiceStore interface {
@@ -85,13 +82,6 @@ type ConversationModelChoiceStore interface {
 	SetConversationModelChoice(context.Context, SetConversationModelChoiceCommand) (ConversationModelChoice, error)
 	ReadConversationEffortOverride(context.Context, SurfaceEndpoint, OpaqueID) (string, error)
 	SetConversationModelEffort(context.Context, SetConversationModelEffortCommand) (ConversationModelChoice, error)
-}
-
-// ConversationModelChoiceAttachmentValidator qualifies the exact live page
-// coordinate before reading its choice. Mutation methods also fence the
-// coordinate through their durable write.
-type ConversationModelChoiceAttachmentValidator interface {
-	ValidateModelChoiceAttachment(context.Context, AttachmentCoordinate) error
 }
 
 type ConversationAgentPreferenceReader interface {

@@ -19,29 +19,23 @@ func (r *agentPresenceRuntime) mutate(ctx context.Context, id seam.OpaqueID, a *
 	var err error
 	switch a.action {
 	case "register":
-		target := a.route.Target
 		result, err = r.store.RegisterAgentPresence(ctx, seam.AgentPresenceRegisterCommand{
-			CommandID: a.command, Endpoint: r.endpoint, StandingAgentID: id,
-			RouteID: a.route.RouteID, RouteRevision: a.route.Revision,
-			ConversationID: target.ConversationID, HeadID: target.HeadID, Generation: target.Generation, LeaseSeconds: 30})
+			CommandID: a.command, Endpoint: r.endpoint, StandingAgentID: id, LeaseSeconds: 30})
 	case "renew":
 		result, err = r.store.RenewAgentPresence(ctx, seam.AgentPresenceRenewCommand{
-			CommandID: a.command, Endpoint: r.endpoint, RegistrationID: a.registration.RegistrationID,
-			ExpectedLeaseRevision: a.registration.LeaseRevision, LeaseSeconds: 30})
+			CommandID: a.command, Endpoint: r.endpoint, RegistrationID: a.registration.RegistrationID, LeaseSeconds: 30})
 	case "withdraw":
 		result, err = r.store.WithdrawAgentPresence(ctx, seam.AgentPresenceWithdrawCommand{
-			CommandID: a.command, Endpoint: r.endpoint, RegistrationID: a.registration.RegistrationID,
-			ExpectedLeaseRevision: a.registration.LeaseRevision})
+			CommandID: a.command, Endpoint: r.endpoint, RegistrationID: a.registration.RegistrationID})
 	}
 	if err != nil {
 		r.failure(a.action, id, err)
 		var typed seam.TypedError
 		if errors.As(err, &typed) {
 			// These validation outcomes occur after exact replay lookup and before
-			// any mutation. Only this proven refusal permits a fresh request.
-			if a.action == "register" && (typed.Code == seam.CodeStandingRouteStale || typed.Code == seam.CodeGenerationStale || typed.Code == seam.CodeAgentUnavailable) {
-				delete(r.assignments, id)
-			} else if typed.Code == seam.CodePresenceLeaseStale {
+			// any mutation, so a fresh request is safe: the agent has no route
+			// to be present on, or the registration no longer exists.
+			if (a.action == "register" && typed.Code == seam.CodeAgentUnavailable) || typed.Code == seam.CodePresenceRegistration {
 				delete(r.assignments, id)
 			}
 		}

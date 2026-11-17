@@ -17,8 +17,6 @@ export interface ConversationModelChoiceReply {
 export interface ConversationModelChoiceRequest {
   readonly action: ModelChoiceAction;
   readonly command_id?: string;
-  readonly attachment_id?: string;
-  readonly attachment_revision?: number;
   readonly conversation_id?: string;
   readonly route_model?: RouteModelIntent;
   readonly effort?: string;

@@ -24,16 +24,17 @@ export type ConversationMutationReply = Omit<ConversationMutation, 'attachment'>
 type Stamped<T extends { readonly command_id: string }, Host extends keyof T = never> =
   Omit<T, 'command_id' | Host> & { readonly command_id?: string };
 
+// Every conversation action names only its target: the host applies it to the
+// conversation as it is, so no route, head, attachment or revision snapshot is sent.
 export type ConversationCatalogRequest = { readonly limit?: number; readonly cursor?: string };
-export type NewConversationRequest = Stamped<NewConversationCommand, 'expected_route_revision'>;
+export type NewConversationRequest = Stamped<NewConversationCommand>;
 export type NewAgentConversationRequest = Stamped<NewAgentConversationCommand, 'expected_config_revision' | 'expected_definition_revision'>;
 export type RenameConversationRequest = Stamped<RenameConversationCommand>;
 export type ResumeConversationRequest = Stamped<ResumeConversationCommand>;
 export type PromoteConversationRequest = Stamped<PromoteConversationCommand>;
 export type DetachConversationRequest = Stamped<DetachConversationCommand>;
 export type DuplicateConversationRequest = Stamped<DuplicateConversationCommand>;
-export type ConversationTabPreferenceRequest = Omit<Stamped<ConversationTabPreferenceCommand>, 'expected_presentation_revision'>
-  & { readonly expected_presentation_revision?: number };
+export type ConversationTabPreferenceRequest = Stamped<ConversationTabPreferenceCommand>;
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, schemas: readonly string[], deadlineMs?: number) => Promise<unknown>;
 
@@ -59,23 +60,20 @@ export function conversationRequests(request: Request) {
     conversationCatalog: (payload: ConversationCatalogRequest) => query<ConversationCatalog>(SchemaConversationCatalog,
       { limit: clampLimit(payload.limit), ...(payload.cursor === undefined ? {} : { cursor: payload.cursor }) }),
     conversationNew: (payload: NewConversationRequest) => mutation(SchemaConversationNew,
-      { command_id: commandId(payload.command_id), standing_route_id: payload.standing_route_id, ...(payload.title === undefined ? {} : { title: payload.title }) }),
+      { command_id: commandId(payload.command_id), ...(payload.title === undefined ? {} : { title: payload.title }) }),
     conversationRename: (payload: RenameConversationRequest) => mutation(SchemaConversationRename,
-      { command_id: commandId(payload.command_id), conversation_id: payload.conversation_id, expected_metadata_revision: payload.expected_metadata_revision, title: payload.title }),
+      { command_id: commandId(payload.command_id), conversation_id: payload.conversation_id, title: payload.title }),
     conversationResume: (payload: ResumeConversationRequest) => mutation(SchemaConversationResume,
       { command_id: commandId(payload.command_id), conversation_id: payload.conversation_id }),
     conversationPromote: (payload: PromoteConversationRequest) => mutation(SchemaConversationPromote,
-      { command_id: commandId(payload.command_id), standing_route_id: payload.standing_route_id, expected_route_revision: payload.expected_route_revision,
-        conversation_id: payload.conversation_id, expected_head_id: payload.expected_head_id, expected_conversation_generation: payload.expected_conversation_generation }),
+      { command_id: commandId(payload.command_id), conversation_id: payload.conversation_id }),
     conversationDetach: (payload: DetachConversationRequest) => mutation(SchemaConversationDetach,
       { command_id: commandId(payload.command_id), attachment_id: payload.attachment_id }),
     conversationDuplicate: (payload: DuplicateConversationRequest) => mutation(SchemaConversationDuplicate,
-      { command_id: commandId(payload.command_id), attachment_id: payload.attachment_id, conversation_id: payload.conversation_id,
-        expected_head_id: payload.expected_head_id, expected_conversation_generation: payload.expected_conversation_generation,
+      { command_id: commandId(payload.command_id), conversation_id: payload.conversation_id,
         ...(payload.title === undefined ? {} : { title: payload.title }) }),
     conversationTabPreference: (payload: ConversationTabPreferenceRequest) => mutation(SchemaConversationTabPreference,
-      { command_id: commandId(payload.command_id), attachment_id: payload.attachment_id, conversation_id: payload.conversation_id,
-        expected_presentation_revision: payload.expected_presentation_revision ?? 0,
+      { command_id: commandId(payload.command_id), conversation_id: payload.conversation_id,
         ...(payload.pinned === undefined ? {} : { pinned: payload.pinned }), ...(payload.muted === undefined ? {} : { muted: payload.muted }) }),
     conversationHydrate: (payload: ConversationHydrateRequest) => query<ConversationHydrationReply>(SchemaConversationHydrate, payload),
     conversationFrames: async (payload: Omit<ConversationFramesRequest, 'limit'> & { readonly limit?: number }): Promise<ConversationFramePage> => {

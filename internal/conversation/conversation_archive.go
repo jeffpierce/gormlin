@@ -2,8 +2,8 @@ package conversation
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -23,61 +23,52 @@ func conversationKind(ctx context.Context, f conversationFacts) string {
 	return "conversation"
 }
 
-// refuseBusyOrStanding names the failures the operator would see: a turn is
-// running in the conversation, or an agent's current conversation is it.
-func (s *Store) refuseBusyOrStanding(ctx context.Context, id seam.OpaqueID, action string) error {
-	lineage, err := s.archiveWorkLineage(ctx, id)
+// archiveTarget reads the conversation's facts from the active folder, or from
+// the archive when it is not active. A conversation in neither is missing.
+func (s *Store) archiveTarget(ctx context.Context, files *TranscriptFiles, id seam.OpaqueID) (conversationFacts, bool, error) {
+	facts, err := conversationFactsFrom(ctx, files, id)
+	if err == nil {
+		return facts, false, nil
+	}
+	view, viewErr := files.archiveView()
+	if viewErr != nil {
+		return facts, false, viewErr
+	}
+	if archived, archivedErr := conversationFactsFrom(ctx, view, id); archivedErr == nil {
+		return archived, true, nil
+	}
+	return facts, false, err
+}
+
+// requireArchiveTarget answers a conversation in neither folder as missing
+// before any wait begins.
+func (s *Store) requireArchiveTarget(ctx context.Context, id seam.OpaqueID) (conversationFacts, error) {
+	files, err := s.archiveFiles()
 	if err != nil {
-		return fmt.Errorf("cannot %s conversation while its work lineage cannot be checked: %w", action, err)
+		return conversationFacts{}, err
 	}
-	for _, owner := range lineage {
-		active, err := activeDispatchFor(ctx, owner)
-		if err != nil {
-			return fmt.Errorf("check active reply for %s: %w", owner, err)
-		}
-		if active {
-			return catalogError(seam.CodeConversationBusy, "turn_running", fmt.Sprintf("A reply is running in this conversation's work lineage, so it cannot be %s. Stop it first.", action))
-		}
-		if s.liveParentRuns != nil {
-			runs, runErr := s.liveParentRuns(ctx, owner)
-			if runErr != nil {
-				return fmt.Errorf("check unfinished Jobs runs for %s: %w", owner, runErr)
-			}
-			if len(runs) > 0 {
-				more := ""
-				if len(runs) > 1 {
-					more = fmt.Sprintf(" (and %d more unfinished runs)", len(runs)-1)
-				}
-				title := runs[0].Title
-				if title == "" {
-					title = "untitled"
-				}
-				return catalogError(seam.CodeConversationBusy, "parents_live_run", fmt.Sprintf("This conversation's work lineage started the Jobs run %q (%s)%s, which has not finished, so it cannot be %s. Stop the run or let it finish first.", title, runs[0].State, more, action))
-			}
-		}
-	}
-	items, err := s.unfinishedWorkOf(ctx, lineage)
+	facts, _, err := s.archiveTarget(ctx, files, id)
+	return facts, err
+}
+
+// beginArchiveAction starts an archive or delete: a missing conversation is
+// answered as missing, an agent's request about the conversation its own reply
+// is writing into applies after that reply, and anything else waits for what is
+// writing into the conversation and then applies.
+func (s *Store) beginArchiveAction(ctx context.Context, cmd seam.ConversationArchiveCommand, action seam.ArchiveAction,
+	apply func(context.Context, seam.ConversationArchiveCommand) (seam.ConversationArchiveReply, error)) (seam.ConversationArchiveReply, error) {
+	facts, err := s.requireArchiveTarget(ctx, cmd.ConversationID)
 	if err != nil {
-		return fmt.Errorf("cannot %s conversation while unfinished work cannot be checked: %w", action, err)
+		return s.refuseArchive(string(action), cmd, err)
 	}
-	if len(items) > 0 {
-		return catalogError(seam.CodeConversationBusy, "has_unfinished_work", unfinishedWorkRefusal(items, action))
-	}
-	agents, err := hub.agentsRoutedTo(id)
+	own, err := s.actingTurnWrites(ctx, cmd)
 	if err != nil {
-		return err
+		return s.refuseArchive(string(action), cmd, err)
 	}
-	if len(agents) > 0 {
-		for i, agent := range agents {
-			if agents[i], err = s.agentDisplayName(ctx, seam.OpaqueID(agent)); err != nil {
-				return err
-			}
-		}
-		names := strings.Join(agents, ", ")
-		return catalogError(seam.CodeConversationCurrent, "standing_agent_current",
-			fmt.Sprintf("This is the current conversation of %s, so it cannot be %s. Start a new conversation for %s first.", names, action, names))
+	if own {
+		return s.applyAfterOwnTurn(ctx, cmd, action, facts, apply), nil
 	}
-	return nil
+	return apply(ctx, cmd)
 }
 
 func (s *Store) logArchive(past string, cmd seam.ConversationArchiveCommand, rep seam.ConversationArchiveReply, extra ...any) {
@@ -93,47 +84,78 @@ func (s *Store) refuseArchive(action string, cmd seam.ConversationArchiveCommand
 }
 
 // ArchiveConversation moves the transcript into transcripts/archive/ and drops
-// the conversation from every in-process index at once.
+// the conversation from every in-process index at once. While a reply, a
+// message delivery, a rollover or the conversation's own creation is writing
+// into it, the archive waits for that and then applies. Messages queued in it
+// travel with its transcript. Work the conversation started that is still out
+// (jobs, Jobs runs, child results) keeps its results for it: they are held
+// while it is archived and delivered when it comes back. An agent whose Main
+// it is gets a new Main.
 func (s *Store) ArchiveConversation(ctx context.Context, cmd seam.ConversationArchiveCommand) (seam.ConversationArchiveReply, error) {
+	return s.beginArchiveAction(ctx, cmd, seam.ArchiveActionArchive, s.archiveWhenQuiet)
+}
+
+func (s *Store) archiveWhenQuiet(ctx context.Context, cmd seam.ConversationArchiveCommand) (seam.ConversationArchiveReply, error) {
+	for {
+		lineage, err := s.waitForQuietLineage(ctx, cmd.ConversationID, "archive")
+		if err != nil {
+			return s.refuseArchive("archive", cmd, err)
+		}
+		rep, err := s.archiveQuiet(ctx, cmd, lineage)
+		if !errors.Is(err, errLineageStillWriting) {
+			return rep, err
+		}
+	}
+}
+
+func (s *Store) archiveQuiet(ctx context.Context, cmd seam.ConversationArchiveCommand, lineage []seam.OpaqueID) (seam.ConversationArchiveReply, error) {
 	hub.action.Lock()
 	defer hub.action.Unlock()
 	files, err := s.archiveFiles()
 	if err != nil {
 		return s.refuseArchive("archive", cmd, err)
 	}
-	facts, err := conversationFactsFrom(ctx, files, cmd.ConversationID)
+	facts, archived, err := s.archiveTarget(ctx, files, cmd.ConversationID)
 	if err != nil {
 		return s.refuseArchive("archive", cmd, err)
 	}
-	if err = s.refuseBusyOrStanding(ctx, cmd.ConversationID, "archived"); err != nil {
-		return s.refuseArchive("archive", cmd, err)
-	}
 	rep := seam.ConversationArchiveReply{ConversationID: cmd.ConversationID, Action: "archive", Title: facts.Title, Kind: conversationKind(ctx, facts)}
+	if archived {
+		s.logArchive("archive applied", cmd, rep, "decision", "already_archived", "cause", "transcript_in_archive")
+		return rep, nil
+	}
 	release, err := acquireChoiceTransaction(ctx, cmd.ConversationID)
 	if err != nil {
 		return s.refuseArchive("archive", cmd, err)
 	}
 	defer release()
-	releaseInbox, err := s.lockArchiveInbox(ctx, cmd.ConversationID, "archive")
+	releaseLease, err := s.lockArchiveLineage(ctx, cmd.ConversationID, lineage, "archive")
+	if errors.Is(err, errLineageStillWriting) {
+		return rep, err
+	}
 	if err != nil {
 		return s.refuseArchive("archive", cmd, err)
 	}
-	defer releaseInbox()
-	if childCreationPending(s.homes, cmd.ConversationID) {
-		return s.refuseArchive("archive", cmd, catalogError(seam.CodeConversationBusy, "child_creation_pending", "This child conversation is still being created or reconciled. Retry after its assignment is saved."))
-	}
+	defer releaseLease()
 	if err = files.moveToArchive(string(cmd.ConversationID)); err != nil {
 		return s.refuseArchive("archive", cmd, err)
 	}
 	dropped, err := dropConversationState(cmd.ConversationID, false)
-	s.logArchive("archived", cmd, rep, "tabs_removed", dropped.tabs, "attachments_closed", dropped.attachments, "frames_dropped", dropped.frames, "memory_dropped", dropped.memory)
+	moved, routeErr := s.moveRoutesOff(ctx, cmd.ConversationID, "archived")
+	s.logArchive("archived", cmd, rep, "tabs_removed", dropped.tabs, "attachments_closed", dropped.attachments, "frames_dropped", dropped.frames,
+		"memory_dropped", dropped.memory, "main_moved_for", moved)
 	if err != nil {
 		return s.refuseArchive("archive", cmd, fmt.Errorf("archived, but the saved tabs could not be updated: %w", err))
+	}
+	if routeErr != nil {
+		return s.refuseArchive("archive", cmd, fmt.Errorf("archived, but a new Main could not be started for its agent: %w", routeErr))
 	}
 	return rep, nil
 }
 
-// UnarchiveConversation moves the transcript back; the catalog lists it again.
+// UnarchiveConversation moves the transcript back; the catalog lists it again,
+// work held for it resumes, and the messages it had queued come back for review.
+// One that is already active is answered as unarchived.
 func (s *Store) UnarchiveConversation(ctx context.Context, cmd seam.ConversationArchiveCommand) (seam.ConversationArchiveReply, error) {
 	hub.action.Lock()
 	defer hub.action.Unlock()
@@ -141,13 +163,14 @@ func (s *Store) UnarchiveConversation(ctx context.Context, cmd seam.Conversation
 	if err != nil {
 		return s.refuseArchive("unarchive", cmd, err)
 	}
-	view, err := files.archiveView()
+	facts, archived, err := s.archiveTarget(ctx, files, cmd.ConversationID)
 	if err != nil {
 		return s.refuseArchive("unarchive", cmd, err)
 	}
-	facts, err := conversationFactsFrom(ctx, view, cmd.ConversationID)
-	if err != nil {
-		return s.refuseArchive("unarchive", cmd, err)
+	rep := seam.ConversationArchiveReply{ConversationID: cmd.ConversationID, Action: "unarchive", Title: facts.Title, Kind: conversationKind(ctx, facts)}
+	if !archived {
+		s.logArchive("unarchive applied", cmd, rep, "decision", "already_active", "cause", "transcript_in_active_folder")
+		return rep, nil
 	}
 	// Match archive/delete placement ordering: the action lock is acquired
 	// first, then the exact conversation's lifecycle lease. Release the lease
@@ -164,33 +187,41 @@ func (s *Store) UnarchiveConversation(ctx context.Context, cmd seam.Conversation
 		return s.refuseArchive("unarchive", cmd, err)
 	}
 	hub.bumpCatalog()
-	rep := seam.ConversationArchiveReply{ConversationID: cmd.ConversationID, Action: "unarchive", Title: facts.Title, Kind: conversationKind(ctx, facts)}
-	s.logArchive("unarchived", cmd, rep)
+	restored := s.restoreConversationInbox(ctx, files, cmd.ConversationID)
+	s.logArchive("unarchived", cmd, rep, "inbox_items_restored", restored)
 	signalWork(WorkChangeUnarchive)
 	return rep, nil
 }
 
 // DeleteConversation removes the transcript file whether active or archived.
+// It waits for anything writing into the conversation the way archive does,
+// then applies; an agent whose Main it is gets a new Main.
 func (s *Store) DeleteConversation(ctx context.Context, cmd seam.ConversationArchiveCommand) (seam.ConversationArchiveReply, error) {
+	return s.beginArchiveAction(ctx, cmd, seam.ArchiveActionDelete, s.deleteWhenQuiet)
+}
+
+func (s *Store) deleteWhenQuiet(ctx context.Context, cmd seam.ConversationArchiveCommand) (seam.ConversationArchiveReply, error) {
+	for {
+		lineage, err := s.waitForQuietLineage(ctx, cmd.ConversationID, "delete")
+		if err != nil {
+			return s.refuseArchive("delete", cmd, err)
+		}
+		rep, err := s.deleteQuiet(ctx, cmd, lineage)
+		if !errors.Is(err, errLineageStillWriting) {
+			return rep, err
+		}
+	}
+}
+
+func (s *Store) deleteQuiet(ctx context.Context, cmd seam.ConversationArchiveCommand, lineage []seam.OpaqueID) (seam.ConversationArchiveReply, error) {
 	hub.action.Lock()
 	defer hub.action.Unlock()
 	files, err := s.archiveFiles()
 	if err != nil {
 		return s.refuseArchive("delete", cmd, err)
 	}
-	archived := false
-	facts, err := conversationFactsFrom(ctx, files, cmd.ConversationID)
+	facts, archived, err := s.archiveTarget(ctx, files, cmd.ConversationID)
 	if err != nil {
-		view, viewErr := files.archiveView()
-		if viewErr != nil {
-			return s.refuseArchive("delete", cmd, viewErr)
-		}
-		archived = true
-		if facts, viewErr = conversationFactsFrom(ctx, view, cmd.ConversationID); viewErr != nil {
-			return s.refuseArchive("delete", cmd, viewErr)
-		}
-	}
-	if err = s.refuseBusyOrStanding(ctx, cmd.ConversationID, "deleted"); err != nil {
 		return s.refuseArchive("delete", cmd, err)
 	}
 	rep := seam.ConversationArchiveReply{ConversationID: cmd.ConversationID, Action: "delete", Title: facts.Title, Kind: conversationKind(ctx, facts)}
@@ -199,14 +230,14 @@ func (s *Store) DeleteConversation(ctx context.Context, cmd seam.ConversationArc
 		return s.refuseArchive("delete", cmd, err)
 	}
 	defer release()
-	releaseInbox, err := s.lockArchiveInbox(ctx, cmd.ConversationID, "delete")
+	releaseLease, err := s.lockArchiveLineage(ctx, cmd.ConversationID, lineage, "delete")
+	if errors.Is(err, errLineageStillWriting) {
+		return rep, err
+	}
 	if err != nil {
 		return s.refuseArchive("delete", cmd, err)
 	}
-	defer releaseInbox()
-	if childCreationPending(s.homes, cmd.ConversationID) {
-		return s.refuseArchive("delete", cmd, catalogError(seam.CodeConversationBusy, "child_creation_pending", "This child conversation is still being created or reconciled. Retry after its assignment is saved."))
-	}
+	defer releaseLease()
 	if err = s.refuseRetainedChildSourceDeletion(ctx, cmd.ConversationID); err != nil {
 		return s.refuseArchive("delete", cmd, err)
 	}
@@ -214,9 +245,14 @@ func (s *Store) DeleteConversation(ctx context.Context, cmd seam.ConversationArc
 		return s.refuseArchive("delete", cmd, err)
 	}
 	dropped, err := dropConversationState(cmd.ConversationID, true)
-	s.logArchive("deleted", cmd, rep, "was_archived", archived, "tabs_removed", dropped.tabs, "frames_dropped", dropped.frames, "memory_dropped", dropped.memory)
+	moved, routeErr := s.moveRoutesOff(ctx, cmd.ConversationID, "deleted")
+	s.logArchive("deleted", cmd, rep, "was_archived", archived, "tabs_removed", dropped.tabs, "frames_dropped", dropped.frames,
+		"memory_dropped", dropped.memory, "main_moved_for", moved)
 	if err != nil {
 		return s.refuseArchive("delete", cmd, fmt.Errorf("deleted, but the saved tabs could not be updated: %w", err))
+	}
+	if routeErr != nil {
+		return s.refuseArchive("delete", cmd, fmt.Errorf("deleted, but a new Main could not be started for its agent: %w", routeErr))
 	}
 	return rep, nil
 }

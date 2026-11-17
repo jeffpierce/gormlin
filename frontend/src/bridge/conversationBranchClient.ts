@@ -14,8 +14,8 @@ export type BranchConversationRequest = Omit<BranchConversationCommand, 'command
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, schemas: readonly string[], deadlineMs?: number) => Promise<unknown>;
 
-/** The host copies a long history in one bounded transaction (up to 30 s). */
-const BRANCH_DEADLINE_MS = 35_000;
+/** The host copies the whole history through the branch point, however long; the page waits for its answer with no clock (0). */
+const BRANCH_DEADLINE_MS = 0;
 
 // Replies come from Gormlin's own host and are typed by the generated wire layer.
 export function conversationBranchRequests(request: Request) {
@@ -23,9 +23,7 @@ export function conversationBranchRequests(request: Request) {
     conversationBranch: async (payload: BranchConversationRequest): Promise<ConversationBranchReply> => {
       if (!Number.isSafeInteger(payload.through_generation) || payload.through_generation < 0) throw new Error('Branch point must be a saved message.');
       const mutation = await request('command', SchemaConversationBranch, {
-        command_id: payload.command_id ?? crypto.randomUUID(), attachment_id: payload.attachment_id,
-        conversation_id: payload.conversation_id,
-        expected_head_id: payload.expected_head_id, expected_conversation_generation: payload.expected_conversation_generation,
+        command_id: payload.command_id ?? crypto.randomUUID(), conversation_id: payload.conversation_id,
         through_generation: payload.through_generation, ...(payload.title === undefined ? {} : { title: payload.title }),
         ...(payload.omitted_parts ? { omitted_parts: payload.omitted_parts } : {}),
       }, [SchemaConversationBranch], BRANCH_DEADLINE_MS) as ConversationMutation;

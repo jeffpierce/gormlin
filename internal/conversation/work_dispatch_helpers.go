@@ -201,7 +201,7 @@ func (s *Store) seedAcceptedWorkRouteModelChoiceWithLock(ctx context.Context, cm
 	var changed bool
 	var err error
 	if choiceLocked {
-		_, next, changed, err = mutateConversationChoiceAlreadyLocked(ctx, cmd.ConversationID, nil, mutate)
+		_, next, changed, err = mutateConversationChoiceAlreadyLocked(ctx, cmd.ConversationID, mutate)
 	} else {
 		_, next, changed, err = mutateConversationChoice(ctx, cmd.ConversationID, mutate)
 	}

@@ -7,9 +7,6 @@ const (
 	CodeCatalogStale               Code = "ERR-CATALOG-STALE"
 	CodeConversationActionConflict Code = "ERR-CONVERSATION-ACTION-CONFLICT"
 	CodeConversationBusy           Code = "ERR-CONVERSATION-BUSY"
-	// CodeConversationCurrent: the conversation is an agent's current (Main) one, so it cannot be archived or deleted.
-	// Nothing is busy; the operator has to make another conversation current first.
-	CodeConversationCurrent Code = "ERR-CONVERSATION-CURRENT"
 )
 
 // CatalogActionOwner is stamped by the host channel. The page supplies only
@@ -19,11 +16,11 @@ type CatalogActionOwner struct {
 	Endpoint  SurfaceEndpoint `json:"-"`
 }
 
+// NewConversationCommand starts a conversation on the prime standing route as
+// it is when the host applies it; the window sends no route snapshot.
 type NewConversationCommand struct {
 	CatalogActionOwner
-	StandingRouteID       OpaqueID `json:"standing_route_id"`
-	ExpectedRouteRevision int64    `json:"expected_route_revision"`
-	Title                 string   `json:"title,omitempty"`
+	Title string `json:"title,omitempty"`
 }
 
 type ResumeConversationCommand struct {
@@ -32,21 +29,19 @@ type ResumeConversationCommand struct {
 }
 
 // RenameConversationCommand changes the durable catalog title without moving
-// Main, an attachment, or the conversation head.
+// Main, an attachment, or the conversation head. It applies to the title as it
+// is now.
 type RenameConversationCommand struct {
 	CatalogActionOwner
-	ConversationID           OpaqueID `json:"conversation_id"`
-	ExpectedMetadataRevision int64    `json:"expected_metadata_revision"`
-	Title                    string   `json:"title"`
+	ConversationID OpaqueID `json:"conversation_id"`
+	Title          string   `json:"title"`
 }
 
+// PromoteConversationCommand makes the conversation the prime agent's Main as
+// the route and conversation are when the host applies it.
 type PromoteConversationCommand struct {
 	CatalogActionOwner
-	StandingRouteID                OpaqueID `json:"standing_route_id"`
-	ExpectedRouteRevision          int64    `json:"expected_route_revision"`
-	ConversationID                 OpaqueID `json:"conversation_id"`
-	ExpectedHeadID                 OpaqueID `json:"expected_head_id"`
-	ExpectedConversationGeneration int      `json:"expected_conversation_generation"`
+	ConversationID OpaqueID `json:"conversation_id"`
 }
 
 type DetachConversationCommand struct {

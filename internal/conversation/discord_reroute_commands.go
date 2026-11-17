@@ -6,25 +6,50 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func lookupDiscordRerouteReservation(commandID, oldID seam.OpaqueID) (seam.OpaqueID, *discordRerouteReservation, error) {
+// lookupDiscordRerouteReservation finds what this command already did. When
+// another command's reroute of the same delivery is still saving its fact,
+// that command and its reservation are returned as earlier, so the caller
+// finishes it first and applies this reroute after it, in order.
+func lookupDiscordRerouteReservation(commandID, oldID seam.OpaqueID) (seam.OpaqueID, *discordRerouteReservation, *earlierDiscordReroute, error) {
 	discordRerouteBook.mu.Lock()
 	defer discordRerouteBook.mu.Unlock()
 	if deliveryID := discordRerouteBook.commands[commandID]; deliveryID != "" {
 		if discordRerouteBook.byOld[deliveryID] != oldID {
-			return "", nil, catalogError(seam.CodeConversationActionConflict, "discord_reroute_command_reused", "This Discord reroute command already belongs to another delivery.")
+			return "", nil, nil, catalogError(seam.CodeConversationActionConflict, "discord_reroute_command_reused", "This Discord reroute command already belongs to another delivery.")
 		}
-		return deliveryID, nil, nil
+		return deliveryID, nil, nil, nil
 	}
 	if reservation := discordRerouteBook.reservations[commandID]; reservation != nil {
 		if reservation.line.OldDeliveryID != oldID {
-			return "", nil, catalogError(seam.CodeConversationActionConflict, "discord_reroute_command_reused", "This Discord reroute command already belongs to another delivery.")
+			return "", nil, nil, catalogError(seam.CodeConversationActionConflict, "discord_reroute_command_reused", "This Discord reroute command already belongs to another delivery.")
 		}
-		return "", reservation, nil
+		return "", reservation, nil, nil
 	}
 	if pending := discordRerouteBook.pendingByOld[oldID]; pending != "" {
-		return "", nil, catalogError(seam.CodeConversationActionConflict, "discord_reroute_pending", "This Discord delivery already has a reroute fact awaiting reconciliation.")
+		if reservation := discordRerouteBook.reservations[pending]; reservation != nil {
+			return "", nil, &earlierDiscordReroute{commandID: pending, reservation: reservation}, nil
+		}
 	}
-	return "", nil, nil
+	return "", nil, nil, nil
+}
+
+// earlierDiscordReroute is another command's reroute of the same delivery
+// whose fact is still being saved.
+type earlierDiscordReroute struct {
+	commandID   seam.OpaqueID
+	reservation *discordRerouteReservation
+}
+
+// currentDiscordDelivery follows completed reroutes from a delivery to the one
+// that now carries its output.
+func currentDiscordDelivery(id seam.OpaqueID) seam.OpaqueID {
+	discordRerouteBook.mu.Lock()
+	defer discordRerouteBook.mu.Unlock()
+	seen := map[seam.OpaqueID]bool{}
+	for next := discordRerouteBook.to[id]; next != "" && !seen[next]; next = discordRerouteBook.to[id] {
+		seen[id], id = true, next
+	}
+	return id
 }
 
 func reserveDiscordReroute(commandID, oldID seam.OpaqueID, reservation *discordRerouteReservation) error {

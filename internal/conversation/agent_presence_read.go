@@ -11,19 +11,17 @@ import (
 
 func asTyped(err error, target *seam.TypedError) bool { return errors.As(err, target) }
 
-// ReadAgentPresencePage returns registration facts. The
-// optional agent list is bounded so a host cannot turn this reader into an
-// unbounded directory scan. Rows remain scoped to their exact host endpoint;
-// multiple hosts are intentionally preserved.
+// ReadAgentPresencePage returns registration facts, filtered to the optional
+// agent list (any length). A page holds at most 100 registrations; a larger
+// requested page is answered 100 at a time with a next cursor. Rows remain
+// scoped to their exact host endpoint; multiple hosts are intentionally
+// preserved.
 func (s *Store) ReadAgentPresencePage(ctx context.Context, agents []seam.OpaqueID, cursor string, limit int) (out seam.AgentPresencePage, err error) {
-	if len(agents) > 128 {
-		return out, catalogError(seam.CodeProtocolUnqualified, "presence_agent_limit", "At most 128 standing-agent identities may be read at once.")
-	}
-	if limit == 0 {
+	if limit == 0 || limit > 100 {
 		limit = 100
 	}
-	if limit < 1 || limit > 100 {
-		return out, catalogError(seam.CodeProtocolUnqualified, "presence_page_limit", "Presence pages must contain between 1 and 100 registrations.")
+	if limit < 0 {
+		return out, catalogError(seam.CodeProtocolUnqualified, "presence_page_limit", "A presence page size cannot be negative.")
 	}
 	if cursor != "" && !boundedIdentity(cursor, 512) {
 		return out, catalogError(seam.CodeProtocolUnqualified, "presence_cursor_invalid", "The presence cursor is invalid.")

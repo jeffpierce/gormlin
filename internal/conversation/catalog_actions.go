@@ -17,7 +17,7 @@ func (s *Store) catalogAction(ctx context.Context, action string, owner seam.Cat
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
 	defer func() {
-		if err == nil || errors.Is(err, errAgentConfigChangedDuringCreate) {
+		if err == nil {
 			return
 		}
 		code := seam.CodeProtocolUnqualified

@@ -27,14 +27,13 @@ func (s *Store) RenameConversation(ctx context.Context, cmd seam.RenameConversat
 		}
 		result.Conversation = coordinate
 		if facts.Title == title && facts.TitleSource == "manual" {
+			s.log.Info("conversation: rename applied", "module", "conversation", "command_id", cmd.CommandID,
+				"conversation_id", cmd.ConversationID, "decision", "already_named", "cause", "same_manual_title")
 			return nil
 		}
-		updated, err := setManualTitle(ctx, cmd.ConversationID, facts.MetadataRevision, title)
-		if err != nil {
+		// The title as it is now is replaced, whatever revision the window last saw.
+		if err := setManualTitle(ctx, cmd.ConversationID, title); err != nil {
 			return err
-		}
-		if !updated {
-			return catalogError(seam.CodeCatalogStale, "metadata_revision_mismatch", "The conversation title changed; refresh the list before renaming it.")
 		}
 		return bumpCatalogRevision(ctx)
 	})

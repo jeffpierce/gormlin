@@ -16,12 +16,19 @@ func (s *Store) prepareAgentDefinition(ctx context.Context, revision uint64, id 
 	return s.standingAuthority.PrepareStandingAgent(ctx, revision, id)
 }
 
+// verifyAgentDefinition hands back the definition the caller prepared. A
+// caller that brought none has it read now, at the revision it names.
 func (s *Store) verifyAgentDefinition(ctx context.Context, revision uint64, id seam.OpaqueID, prepared *config.PreparedStandingAgent) (*seam.StandingAgentDefinition, error) {
 	if s.standingAuthority == nil {
 		return config.ResolveStandingAgentWithoutAuthority(ctx, revision, id)
 	}
 	if prepared == nil {
-		return nil, catalogError(seam.CodeAgentUnavailable, "agent_definition_not_prepared", "The standing-agent definition was not prepared before admission.")
+		s.log.Info("conversation: agent definition read at use", "module", "conversation", "standing_agent_id", id,
+			"config_revision", revision, "decision", "prepare_now", "cause", "definition_not_prepared_by_caller")
+		var err error
+		if prepared, err = s.standingAuthority.PrepareStandingAgent(ctx, revision, id); err != nil {
+			return nil, err
+		}
 	}
 	return s.standingAuthority.VerifyPreparedStandingAgent(ctx, prepared)
 }

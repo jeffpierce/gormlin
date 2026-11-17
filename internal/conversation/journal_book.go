@@ -86,13 +86,20 @@ func activeIntentsFor(conversationID string) []dispatchIntent {
 }
 
 // updateDispatchIntent applies fn to the live intent; false if there is none.
+// A dispatch that stops being active wakes archive and delete waiters.
 func updateDispatchIntent(operationID string, fn func(*dispatchIntent)) bool {
 	journal.mu.Lock()
-	defer journal.mu.Unlock()
 	in := journal.intents[operationID]
 	if in == nil {
+		journal.mu.Unlock()
 		return false
 	}
+	wasActive := in.Active
 	fn(in)
+	ended := wasActive && !in.Active
+	journal.mu.Unlock()
+	if ended {
+		announceQuietChange()
+	}
 	return true
 }

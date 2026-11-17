@@ -52,7 +52,7 @@ func openConversationSurface(ctx context.Context, store seam.ConversationCatalog
 	if mode == "manual" {
 		opened, err = store.NewConversation(ctx, seam.NewConversationCommand{
 			CatalogActionOwner: seam.CatalogActionOwner{CommandID: seam.NewOpaqueID(), Endpoint: endpoint},
-			StandingRouteID:    route.RouteID, ExpectedRouteRevision: route.Revision, Title: "New conversation",
+			Title:              "New conversation",
 		})
 	} else {
 		opened, err = store.ResumeConversation(ctx, seam.ResumeConversationCommand{CatalogActionOwner: seam.CatalogActionOwner{CommandID: seam.NewOpaqueID(), Endpoint: endpoint}, ConversationID: route.Target.ConversationID})

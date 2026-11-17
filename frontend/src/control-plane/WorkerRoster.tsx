@@ -18,14 +18,14 @@ const stateWords = (state: string): string => { const shown = opState(state); re
 const errorDetail = (error: NonNullable<WorkerRosterRow['error']>): string =>
   `${error.code} · ${error.phase}${error.underlying_cause.message ? ` · ${error.underlying_cause.source}: ${error.underlying_cause.message}` : ''}`;
 
-export function WorkerRoster({ client, enabled, onOpenConversation, parentConversationId, onRename, routeName }: { client: HostClient; enabled: boolean; onOpenConversation: (id: string) => Promise<void>; parentConversationId?: string; onRename?: (id: string, revision: number, title: string) => Promise<void>; routeName?: RosterRouteName }) {
+export function WorkerRoster({ client, enabled, onOpenConversation, parentConversationId, onRename, routeName }: { client: HostClient; enabled: boolean; onOpenConversation: (id: string) => Promise<void>; parentConversationId?: string; onRename?: (id: string, title: string) => Promise<void>; routeName?: RosterRouteName }) {
   const model = useWorkerRoster(client, enabled, parentConversationId);
   const detailsRef = useRef<HTMLDetailsElement | null>(null);
   const summaryRef = useRef<HTMLElement | null>(null);
   const contentRef = useRef<HTMLElement | null>(null);
   const lastGeometryRef = useRef('');
   const [open, setOpen] = useState(false);
-  const [edit, setEdit] = useState<{ readonly originId: string; readonly conversationId: string; readonly revision: number; readonly title: string } | null>(null);
+  const [edit, setEdit] = useState<{ readonly originId: string; readonly conversationId: string; readonly title: string } | null>(null);
   const [renameError, setRenameError] = useState('');
 
   useLayoutEffect(() => { setEdit(null); setRenameError(''); }, [parentConversationId]);
@@ -118,7 +118,7 @@ export function WorkerRoster({ client, enabled, onOpenConversation, parentConver
     if (!edit || !onRename) return;
     const title = edit.title.trim();
     if (!title || title.length > 200) { setRenameError('Enter a title from 1 to 200 characters.'); return; }
-    try { await onRename(edit.conversationId, edit.revision, title); setEdit(null); setRenameError(''); }
+    try { await onRename(edit.conversationId, title); setEdit(null); setRenameError(''); }
     catch (cause) { setRenameError(cause instanceof Error ? cause.message : 'The child title could not be saved. Refresh the child list and try again.'); }
   };
   /** Tab past the panel's last control, or Shift+Tab before its first, returns to the summary that opened it. */
@@ -148,7 +148,7 @@ export function WorkerRoster({ client, enabled, onOpenConversation, parentConver
         </form> : <strong>{row.title || row.standing_agent_id}</strong>}<span>{stateWords(row.state)} · {row.actual_model || row.requested_model || 'model not recorded'}{row.invocation_sequence ? ` · run ${row.invocation_sequence}` : ''}</span>{workerRosterNote(row) && <small>{workerRosterNote(row)}</small>}{workerRosterWaitText(row.provider_wait, routeName) && <small data-wait-reason={row.provider_wait?.reason} role="status">{workerRosterWaitText(row.provider_wait, routeName)}</small>}{row.error && <small title={errorDetail(row.error)}><CodedMessage text={row.error.message} /></small>}</div>
         <div className="workerRoster__actions"><button type="button" onClick={() => void onOpenConversation(row.current_target?.conversation_id ?? row.conversation_id)}>{row.current_target && row.current_target.conversation_id !== row.conversation_id ? 'Open continued chat' : 'Open'}</button>
           {row.parent_conversation_id && <button type="button" onClick={() => void onOpenConversation(row.parent_conversation_id)}>Parent</button>}
-          {onRename && <button type="button" onClick={() => { setRenameError(''); setEdit({ originId: row.work_origin_id, conversationId: row.conversation_id, revision: row.metadata_revision, title: row.title }); }}>Rename</button>}
+          {onRename && <button type="button" onClick={() => { setRenameError(''); setEdit({ originId: row.work_origin_id, conversationId: row.conversation_id, title: row.title }); }}>Rename</button>}
           {canStopChild(row) && <button type="button" disabled={Boolean(model.busy)} onClick={() => void model.stop(row)}>{model.busy === row.work_origin_id ? 'Requesting…' : 'Request stop'}</button>}
         </div>
       </li>)}</ul>

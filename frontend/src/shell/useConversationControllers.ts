@@ -74,7 +74,8 @@ export function useConversationControllers(options: UseConversationControllersOp
   }, []);
   const { operations, inbox, permissionTier, defaultPermissionTier } = useConversationMessaging(client, journal, activeID, ready, options.announce, undefined, onAcceptedInput, transitioning);
   const beginLeave = useCallback((id: string) => {
-    if (transitioning.current.has(id)) throw new Error('A conversation action is already in progress.');
+    // A second archive or delete of the same conversation goes to the host too; it applies after the first.
+    if (transitioning.current.has(id)) return () => undefined;
     const controller = current.current[id];
     if (controller?.draft || controller?.images.length || inbox.hasLocal(id))
       throw new Error('This conversation has an unsent or unconfirmed message or attachment. Open it and resolve that work before archiving or deleting.');
@@ -88,13 +89,13 @@ export function useConversationControllers(options: UseConversationControllersOp
     tabs: [], active_tab_id: '', history: [], history_status: null, history_error: '', bookmarks: [], answers: [],
   }, options.announce);
   const openMutation = tabs.openMutation;
+  // New, Promote, Duplicate, Branch and pin/mute name only their target; the host applies each to the
+  // conversation as it is now, so none waits on this window's route, head or attachment snapshot.
   const create = useCallback(async (title?: string): Promise<string | undefined> => {
-    if (route === null) return undefined;
-    const mutation = await client.conversationNew({ standing_route_id: route.standing_route_id,
-      ...(title === undefined ? {} : { title }) });
+    const mutation = await client.conversationNew({ ...(title === undefined ? {} : { title }) });
     setRoute(mutation.standing_route); await openMutation(mutation, title ?? 'New conversation'); await refresh();
     return mutation.conversation.conversation_id;
-  }, [client, openMutation, refresh, route]);
+  }, [client, openMutation, refresh]);
   // The model picker's callback is memoized; it reaches the current create through this ref, not a stale one.
   const createRef = useRef(create); createRef.current = create;
   const createForAgent = useCallback(async (definition: StandingAgentDefinition, commandId?: string) => {
@@ -125,30 +126,23 @@ export function useConversationControllers(options: UseConversationControllersOp
       await refresh();
       return;
     }
-    if (route === null) return;
-    const mutation = await client.conversationPromote({ standing_route_id: route.standing_route_id,
-      expected_route_revision: route.route_revision, conversation_id: coordinate.conversation_id,
-      expected_head_id: coordinate.head_id, expected_conversation_generation: coordinate.generation });
+    const mutation = await client.conversationPromote({ conversation_id: coordinate.conversation_id });
     setRoute(mutation.standing_route); await refresh();
-  }, [catalog, client, current, refresh, route]);
+  }, [catalog, client, current, refresh]);
   const duplicate = useCallback(async (id: string) => {
     const source = current.current[id];
-    if (source?.attachment == null) return;
-    const mutation = await client.conversationDuplicate({ attachment_id: source.attachment.attachment_id,
-      conversation_id: source.coordinate.conversation_id,
-      expected_head_id: source.coordinate.head_id, expected_conversation_generation: source.coordinate.generation,
+    if (source === undefined) return;
+    const mutation = await client.conversationDuplicate({ conversation_id: source.coordinate.conversation_id,
       title: branchTitle(source.title) });
     await openMutation(mutation, mutation.conversation.conversation_id === id ? source.title : branchTitle(source.title));
     await refresh();
   }, [client, current, openMutation, refresh]);
   const branch = useCallback(async (id: string, request: TranscriptBranchRequest) => {
     const source = current.current[id];
-    if (source?.attachment == null) return;
+    if (source === undefined) return;
     const { throughGeneration, draft, omitted } = request;
     const title = `Branch of ${source.title.replace(/ · Main$/, '')}`;
-    const mutation = await client.conversationBranch({ attachment_id: source.attachment.attachment_id,
-      conversation_id: source.coordinate.conversation_id,
-      expected_head_id: source.coordinate.head_id, expected_conversation_generation: source.coordinate.generation,
+    const mutation = await client.conversationBranch({ conversation_id: source.coordinate.conversation_id,
       through_generation: throughGeneration, title, omitted_parts: omitted ? omitted.images + omitted.other : 0 });
     await openMutation(mutation, title);
     // The receipt's notice stays in the new tab until dismissed. Edit and
@@ -164,13 +158,16 @@ export function useConversationControllers(options: UseConversationControllersOp
     const prior = preferenceTail.current;
     const run = prior.catch(() => undefined).then(async () => {
       const source = current.current[id];
-      if (source?.attachment == null) throw new Error('Conversation is detached; open it in Chat before changing its stream state.');
-      const attachment = source.attachment;
+      if (source === undefined) return;
       const value = desired ?? !source[field];
-      const mutation = await client.conversationTabPreference({ attachment_id: attachment.attachment_id, conversation_id: source.coordinate.conversation_id, expected_presentation_revision: source.presentationRevision, [field]: value });
-      if (!Number.isSafeInteger(mutation.presentation_revision) || (mutation.presentation_revision ?? 0) <= 0 || typeof mutation.muted !== 'boolean' || mutation.muted !== value) throw new Error('The mute change was not confirmed.');
-      if (mutation.conversation.conversation_id !== id || !sameAttachment(mutation.attachment ?? null, attachment) || !sameAttachment(current.current[id]?.attachment ?? null, attachment)) throw new Error('The conversation changed before the mute change was saved.');
-      write((items) => ({ ...applyPresentationUpdates(items, mutation.presentation_updates), [id]: applyAcknowledgedTarget(items[id], mutation, attachment.attachment_id, attachment.attachment_revision) }));
+      const mutation = await client.conversationTabPreference({ conversation_id: source.coordinate.conversation_id, [field]: value });
+      if (!Number.isSafeInteger(mutation.presentation_revision) || (mutation.presentation_revision ?? 0) <= 0 || typeof mutation.muted !== 'boolean' || mutation.muted !== value
+        || mutation.conversation.conversation_id !== id) throw new Error('The mute change was not confirmed.');
+      write((items) => {
+        const next = applyPresentationUpdates(items, mutation.presentation_updates);
+        const target = next[id];
+        return target === undefined ? next : { ...next, [id]: applyAcknowledgedTarget(target, mutation) };
+      });
     });
     preferenceTail.current = run.catch(() => undefined);
     await run;

@@ -80,7 +80,10 @@ func Handler(cfg Config) tools.RichHandler {
 			if p.ConversationID == "" {
 				return errorResult(p.Action + " needs a conversation_id."), nil
 			}
-			cmd := seam.ConversationArchiveCommand{ConversationID: p.ConversationID, By: string(tools.ExecutionContextFrom(ctx).StandingAgentID)}
+			exec := tools.ExecutionContextFrom(ctx)
+			// The asking reply is named so an archive or delete of the conversation it is writing into applies
+			// after it finishes instead of waiting on itself.
+			cmd := seam.ConversationArchiveCommand{ConversationID: p.ConversationID, By: string(exec.StandingAgentID), ActingOperationID: exec.OperationID}
 			var (
 				reply seam.ConversationArchiveReply
 				err   error

@@ -106,14 +106,15 @@ func setPendingInputTitle(ctx context.Context, conversationID seam.OpaqueID, inp
 	return true, files.AppendFact(ctx, string(conversationID), factMeta, meta)
 }
 
-func setManualTitle(ctx context.Context, conversationID seam.OpaqueID, expectedRevision int64, title string) (bool, error) {
+// setManualTitle replaces the title as it is now with the operator's.
+func setManualTitle(ctx context.Context, conversationID seam.OpaqueID, title string) error {
 	conversationMetadataMu.Lock()
 	defer conversationMetadataMu.Unlock()
 	meta, err := readConversationMeta(ctx, conversationID)
 	if err != nil {
-		return false, err
+		return err
 	}
 	meta.Title, meta.TitleSource, meta.Revision = title, "manual", meta.Revision+1
 	files, _ := settledFiles()
-	return true, files.AppendFact(ctx, string(conversationID), factMeta, meta)
+	return files.AppendFact(ctx, string(conversationID), factMeta, meta)
 }

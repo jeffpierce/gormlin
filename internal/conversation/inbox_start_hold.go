@@ -60,9 +60,8 @@ func (s *Store) ReserveInboxStart(ctx context.Context, cmd seam.SendCommand) (co
 	if cmd.Origin.ConversationID != cmd.ConversationID {
 		return ctx, nil, admissionProtocol("inbox_start_identity", "The pending message belongs to a different conversation.")
 	}
-	if err := validateChoiceAttachment(ctx, cmd.Origin.AttachmentID, cmd.Origin.AttachmentRevision, cmd.Origin.Endpoint, cmd.ConversationID); err != nil {
-		return ctx, nil, err
-	}
+	// The batch is delivered to the conversation as it is; whether the window's
+	// attachment revision still matches does not hold it back.
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()

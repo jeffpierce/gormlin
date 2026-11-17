@@ -33,19 +33,12 @@ func (s *Store) SetConversationWindowChoice(ctx context.Context, cmd seam.SetCon
 	if !seam.ValidWindowChoice(cmd.WindowChoice) {
 		return result, catalogError(seam.CodeConfigInvalid, "window_choice_invalid", "Choose compacting at the price line, using the full window, or clear the choice.")
 	}
-	if cmd.CommandID == "" {
-		return result, catalogError(seam.CodeConversationActionConflict, "command_missing", "A window choice requires a command identity.")
-	}
-	qualify := func() error {
-		return validateChoiceAttachment(ctx, cmd.AttachmentID, cmd.AttachmentRevision, cmd.Endpoint, cmd.ConversationID)
-	}
-	if err = qualify(); err != nil {
-		return result, err
-	}
+	// The command id only correlates the receipt line; a window choice applies
+	// without one.
 	if _, err = readCoordinate(ctx, cmd.ConversationID); err != nil {
 		return result, err
 	}
-	prior, next, _, err := mutateConversationChoiceQualified(ctx, cmd.ConversationID, qualify, func(prior liveModelChoice, _ bool) (liveModelChoice, bool) {
+	prior, next, _, err := mutateConversationChoice(ctx, cmd.ConversationID, func(prior liveModelChoice, _ bool) (liveModelChoice, bool) {
 		prior.window = cmd.WindowChoice
 		return prior, true
 	})

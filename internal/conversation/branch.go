@@ -10,10 +10,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// maxBranchGenerations bounds one copy; longer histories are refused with a
-// named cause.
-const maxBranchGenerations = 5000
-
+// A branch copies the whole history through the chosen exchange, however long.
 type branchPair struct {
 	generation      int64
 	user, assistant Message
@@ -26,20 +23,19 @@ type branchPair struct {
 // source, so its next turn replays the copied history to the provider.
 // Provenance is the parent conversation and the source head at the branch
 // point (conversation_metadata.parent_conversation_id / branch_head_id).
+// The source is copied as it is when the host applies the branch: a turn the
+// source committed since the window drew it does not stop the branch, and the
+// branch point is checked against the saved history (branchPairs).
 func (s *Store) BranchConversation(ctx context.Context, cmd seam.BranchConversationCommand) (seam.ConversationMutation, error) {
-	if cmd.ThroughGeneration < 0 || cmd.ThroughGeneration > cmd.ExpectedConversationGeneration {
+	if cmd.ThroughGeneration < 0 {
 		return seam.ConversationMutation{}, catalogError(seam.CodeProtocolUnqualified, "branch_point_invalid",
 			"The branch point must be a committed message of this conversation.")
-	}
-	if cmd.ThroughGeneration > maxBranchGenerations {
-		return seam.ConversationMutation{}, catalogError(seam.CodeProtocolUnqualified, "branch_too_long",
-			fmt.Sprintf("Branching copies at most %d exchanges; choose an earlier message or use Summarize context first.", maxBranchGenerations))
 	}
 	if cmd.Title != "" && (!utf8.ValidString(cmd.Title) || utf8.RuneCountInString(cmd.Title) > 200) {
 		return seam.ConversationMutation{}, catalogError(seam.CodeProtocolUnqualified, "title_invalid", "Conversation title must be valid text of at most 200 characters.")
 	}
 	// Committed generations never change, so the history is read before the
-	// writer opens; the writer then re-checks the exact head the operator saw.
+	// writer opens.
 	source, err := loadTranscriptWithFiles(ctx, string(cmd.ConversationID), s.transcriptFiles)
 	if err != nil {
 		return seam.ConversationMutation{}, err
@@ -50,18 +46,14 @@ func (s *Store) BranchConversation(ctx context.Context, cmd seam.BranchConversat
 	}
 	started := time.Now()
 	var route branchRoute
+	var sourceHead seam.OpaqueID
 	receipt := &seam.ConversationBranchReceipt{CopiedExchanges: len(pairs), CopiedBytes: copiedHistoryBytes(pairs), OmittedParts: cmd.OmittedParts}
 	result, err := s.catalogAction(ctx, "branch", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
-		if _, err := validateAttachment(ctx, cmd.AttachmentID); err != nil {
-			return err
-		}
 		origin, err := readCoordinate(ctx, cmd.ConversationID)
 		if err != nil {
 			return err
 		}
-		if origin.HeadID != cmd.ExpectedHeadID || origin.Generation != cmd.ExpectedConversationGeneration {
-			return catalogError(seam.CodeCatalogStale, "source_head_changed", "The source conversation changed; refresh it before branching.")
-		}
+		sourceHead = origin.HeadID
 		if receipt.SourceCheckpointGeneration, err = sourceCheckpointGeneration(ctx, cmd.ConversationID, cmd.ThroughGeneration); err != nil {
 			return err
 		}
@@ -116,7 +108,7 @@ func (s *Store) BranchConversation(ctx context.Context, cmd seam.BranchConversat
 	if err != nil {
 		return result, err
 	}
-	s.logBranchCreated(cmd, result, route, time.Since(started))
+	s.logBranchCreated(cmd, sourceHead, result, route, time.Since(started))
 	return result, nil
 }
 

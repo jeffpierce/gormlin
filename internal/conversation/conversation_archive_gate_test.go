@@ -15,61 +15,47 @@ import (
 func localGateArchiveFixture(t *testing.T) (*Store, seam.ConversationCoordinate) {
 	t.Helper()
 	s, from, _ := rehomeFixture(t)
-	s.SetPendingJobResultReader(func(context.Context, seam.OpaqueID) ([]string, error) { return nil, nil })
 	return s, from
 }
 func localGateCommand(id seam.OpaqueID) seam.InboxSubmit {
 	return seam.InboxSubmit{AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: id}, ItemID: seam.NewOpaqueID(), Content: seam.TextContent("retained input"), Mode: "accumulate"}
 }
-func TestLocalArchiveEnqueueOrdering(t *testing.T) {
+
+// A message waiting in the queue does not stop an archive or delete: archive
+// carries its queue line with the transcript and unarchive brings it back for
+// review; delete removes it with the conversation.
+func TestLocalArchiveAppliesWithQueuedMessage(t *testing.T) {
 	for _, action := range []string{"archive", "delete"} {
 		t.Run(action, func(t *testing.T) {
 			s, from := localGateArchiveFixture(t)
 			ctx := context.Background()
-			entered, release := make(chan struct{}), make(chan struct{})
-			var once sync.Once
-			s.SetPendingJobResultReader(func(context.Context, seam.OpaqueID) ([]string, error) {
-				once.Do(func() { close(entered); <-release })
-				return nil, nil
-			})
-			done := make(chan error, 1)
-			go func() {
-				cmd := seam.ConversationArchiveCommand{ConversationID: from.ConversationID}
-				var err error
-				if action == "archive" {
-					_, err = s.ArchiveConversation(ctx, cmd)
-				} else {
-					_, err = s.DeleteConversation(ctx, cmd)
-				}
-				done <- err
-			}()
-			select {
-			case <-entered:
-			case <-time.After(5 * time.Second):
-				t.Fatal("archive preflight did not start")
-			}
-			cmd := localGateCommand(from.ConversationID)
-			item, err := s.SubmitInbox(ctx, cmd)
+			item, err := s.SubmitInbox(ctx, localGateCommand(from.ConversationID))
 			if err != nil {
-				close(release)
 				t.Fatal(err)
 			}
-			close(release)
-			select {
-			case err = <-done:
-				if err == nil {
-					t.Fatal("destructive action accepted newly queued input")
+			cmd := seam.ConversationArchiveCommand{ConversationID: from.ConversationID}
+			if action == "delete" {
+				localFinish(t, func() error { _, err := s.DeleteConversation(ctx, cmd); return err })
+				if _, found := s.ReadInboxItem(item.ItemID); found {
+					t.Fatal("deleted conversation kept its queued message")
 				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("archive did not return")
+				return
 			}
-			found, ok := s.ReadInboxItem(item.ItemID)
-			if !ok || found.State != "pending" {
-				t.Fatalf("queued item %+v", found)
+			localFinish(t, func() error { _, err := s.ArchiveConversation(ctx, cmd); return err })
+			if _, found := s.ReadInboxItem(item.ItemID); found {
+				t.Fatal("archived conversation kept its queued message in memory")
 			}
-			retained, err := s.transcriptFiles.unclaimedInConversation(ctx, string(from.ConversationID))
+			view, err := s.transcriptFiles.archiveView()
+			if err != nil {
+				t.Fatal(err)
+			}
+			retained, err := view.unclaimedInConversation(ctx, string(from.ConversationID))
 			if err != nil || len(retained) != 1 || retained[0].ItemID != item.ItemID {
-				t.Fatalf("retained=%+v err=%v", retained, err)
+				t.Fatalf("archived queue line retained=%+v err=%v", retained, err)
+			}
+			localFinish(t, func() error { _, err := s.UnarchiveConversation(ctx, cmd); return err })
+			if _, found := s.ReadInboxItem(item.ItemID); !found {
+				t.Fatal("unarchive did not bring the queued message back")
 			}
 		})
 	}
@@ -191,23 +177,12 @@ func TestLocalArchiveWaitCancellationPreservesTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer held.Release()
-	entered := make(chan struct{})
-	var once sync.Once
-	s.SetPendingJobResultReader(func(context.Context, seam.OpaqueID) ([]string, error) {
-		once.Do(func() { close(entered) })
-		return nil, nil
-	})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
 		_, err := s.ArchiveConversation(ctx, seam.ConversationArchiveCommand{ConversationID: from.ConversationID})
 		done <- err
 	}()
-	select {
-	case <-entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("archive preflight did not run")
-	}
 	select {
 	case err := <-done:
 		t.Fatalf("archive escaped held lease: %v", err)
@@ -279,23 +254,12 @@ func TestLocalArchiveWaitDoesNotBlockOtherWakeStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer held.Release()
-	entered := make(chan struct{})
-	var once sync.Once
-	s.SetPendingJobResultReader(func(context.Context, seam.OpaqueID) ([]string, error) {
-		once.Do(func() { close(entered) })
-		return nil, nil
-	})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
 		_, err := s.ArchiveConversation(ctx, seam.ConversationArchiveCommand{ConversationID: from.ConversationID})
 		done <- err
 	}()
-	select {
-	case <-entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("archive preflight did not run")
-	}
 	select {
 	case err := <-done:
 		t.Fatalf("archive escaped held lease: %v", err)

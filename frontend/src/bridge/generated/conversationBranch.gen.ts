@@ -9,10 +9,7 @@ export const SchemaConversationBranch = "gormlin.conversation.branch.v1";
 
 export interface BranchConversationCommand {
   readonly command_id: string;
-  readonly attachment_id: string;
   readonly conversation_id: string;
-  readonly expected_head_id: string;
-  readonly expected_conversation_generation: number;
   readonly through_generation: number;
   readonly title?: string;
   readonly omitted_parts?: number;

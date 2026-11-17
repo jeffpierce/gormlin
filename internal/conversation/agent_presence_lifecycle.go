@@ -24,9 +24,13 @@ func (s *Store) RenewAgentPresence(ctx context.Context, cmd seam.AgentPresenceRe
 		return out, err
 	}
 	now := time.Now().UTC()
-	if view.State != seam.PresenceRegistered || !view.ExpiresAt.After(now) {
-		return out, catalogError(seam.CodePresenceLeaseStale, "presence_lease_stale", "The presence lease is retired, expired, or has changed.")
+	if view.State != seam.PresenceRegistered {
+		// The lease ran out or was withdrawn; renewing registers it again from now.
+		s.log.Info("conversation: agent presence renewed from a lapsed lease", "module", "conversation", "command_id", cmd.CommandID,
+			"registration_id", view.RegistrationID, "endpoint_id", cmd.Endpoint.EndpointID, "prior_state", view.State,
+			"decision", "register_again", "cause", "lease_not_registered")
 	}
+	view.State, view.WithdrawnAt = seam.PresenceRegistered, nil
 	view.LeaseRevision++
 	view.ExpiresAt = now.Add(time.Duration(cmd.LeaseSeconds) * time.Second)
 	view.RenewedAt, view.ObservedAt = now, now
@@ -48,10 +52,15 @@ func (s *Store) WithdrawAgentPresence(ctx context.Context, cmd seam.AgentPresenc
 	if err != nil {
 		return out, err
 	}
-	if view.State != seam.PresenceRegistered {
-		return out, catalogError(seam.CodePresenceLeaseStale, "presence_withdraw_stale", "The presence registration is retired or has changed.")
-	}
 	now := time.Now().UTC()
+	if view.State == seam.PresenceWithdrawn {
+		s.log.Info("conversation: agent presence withdraw applied", "module", "conversation", "command_id", cmd.CommandID,
+			"registration_id", view.RegistrationID, "endpoint_id", cmd.Endpoint.EndpointID, "decision", "already_withdrawn",
+			"cause", "registration_withdrawn_earlier")
+		return seam.AgentPresenceMutation{CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), Action: presenceWithdrawAction,
+			Registration: view, CreatedAt: now}, nil
+	}
+	// A lapsed lease is withdrawn as well, so it never reads as present again.
 	view.State = seam.PresenceWithdrawn
 	view.WithdrawnAt = &now
 	view.ObservedAt = now

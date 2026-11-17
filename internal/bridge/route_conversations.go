@@ -56,10 +56,14 @@ func (r *Router) routeConversation(env Envelope, deps Deps, log *slog.Logger) {
 		lane = seam.LaneCommand
 	}
 	submit := deps.Lanes.SubmitRequest
-	if env.SchemaVersion == SchemaConversationCatalog {
+	switch env.SchemaVersion {
+	case SchemaConversationCatalog, SchemaConversationArchive, SchemaConversationDelete, SchemaConversationBranch:
 		// The conversation list is a state read, but the first one in a
-		// process parses every transcript. It runs beside the diagnostic
-		// drainer, so page reads and UI receipts never queue behind it.
+		// process parses every transcript; an archive or delete applies after
+		// a reply running in the conversation finishes; a branch copies the
+		// whole history it is given. Each runs beside its lane's drainer, so
+		// page reads, UI receipts and other commands (a send, a stop's
+		// follow-up) never queue behind it.
 		submit = deps.Lanes.SubmitRecoveryRequest
 	}
 	ok, rejection := submit(lane, env, func(ctx context.Context) {
