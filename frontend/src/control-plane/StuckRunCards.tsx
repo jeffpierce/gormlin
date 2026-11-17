@@ -10,6 +10,7 @@ import { RowMenuName, useRowMenu } from '../primitives/menu';
 import { bindRowMenu } from '../primitives/menu/rowMenuTypes';
 import { runRowMenu } from './runRowMenu';
 import { copyFromRowMenu } from './rowMenuActions';
+import { readFailureCause, reportBoardReadFailure, reportBoardReadRecovered } from './boardReadFailure';
 import '../dag/dag.css';
 
 export interface StuckRunCardsProps {
@@ -23,16 +24,17 @@ export interface StuckRunCardsProps {
 }
 
 /** One read of the run's tasks per run revision, so the card follows the run without a poll of its own. */
-function useRunTasks(client: HostClient, run: DAGRunSummary): { readonly tasks: readonly DAGTaskSnapshot[] | undefined; readonly failed: boolean } {
-  const [read, setRead] = useState<{ readonly tasks?: readonly DAGTaskSnapshot[]; readonly failed: boolean }>({ failed: false });
+function useRunTasks(client: HostClient, run: DAGRunSummary): { readonly tasks: readonly DAGTaskSnapshot[] | undefined } {
+  const [tasks, setTasks] = useState<readonly DAGTaskSnapshot[]>();
   useEffect(() => {
     let current = true;
+    // A failed read keeps what the card showed and is logged once per cause; the next run revision reads again.
     client.queryDAG({ run_id: run.run_id, limit: 1, hold_limit: 1 })
-      .then((snapshot) => { if (current) setRead({ tasks: snapshot.run?.tasks, failed: false }); })
-      .catch(() => { if (current) setRead((previous) => ({ ...previous, failed: true })); });
+      .then((snapshot) => { if (current) { setTasks(snapshot.run?.tasks); reportBoardReadRecovered('stuck_run_tasks'); } })
+      .catch((cause) => { if (current) reportBoardReadFailure('stuck_run_tasks', readFailureCause(cause)); });
     return () => { current = false; };
   }, [client, run.run_id, run.revision]);
-  return { tasks: read.tasks, failed: read.failed };
+  return { tasks };
 }
 
 /** The card's Retry: one click starts every interrupted task of the run again, in turn; the first refusal stops it and is shown in the host's words. The card leaves once the run is no longer held. */
@@ -50,12 +52,13 @@ function useRetryInterrupted(client: HostClient, runId: string) {
 }
 
 function StuckRunCard({ client, run, onOpenRun, onStopRun, stopping, error }: { readonly client: HostClient; readonly run: DAGRunSummary; readonly onOpenRun: (runId: string) => void; readonly onStopRun: (run: DAGRunSummary) => void; readonly stopping: boolean; readonly error?: string }): ReactElement {
-  const { tasks, failed } = useRunTasks(client, run);
+  const { tasks } = useRunTasks(client, run);
   const retrying = useRetryInterrupted(client, run.run_id);
   const cut = tasks?.filter((task) => task.state === 'interrupted' && attemptRetryable(task, task.attempts.find((attempt) => attempt.attempt_id === task.current_attempt_id))) ?? [];
   const retry = interruptedRetryText(cut);
   const onlyCut = retry !== undefined && !tasks?.some((task) => task.state === 'failed' || task.state === 'cancelled');
-  const why = tasks ? (onlyCut && retry ? retry.text : stuckRunText(tasks)) : failed ? 'The run\'s tasks could not be read. Open the run to see why it waits.' : 'Reading the run\'s tasks…';
+  // Until the run's tasks are read the card says only that the run waits on the person; how the read went is not shown.
+  const why = tasks ? (onlyCut && retry ? retry.text : stuckRunText(tasks)) : undefined;
   const name = run.title || run.run_id;
   // The card's menu: its Open run and Stop run buttons under their own conditions, and the run's id.
   const menu = useRowMenu({ surface: 'board', kind: 'stuck_run', state: run.state, id: run.run_id, label: `Run actions for ${name}` },
@@ -65,7 +68,7 @@ function StuckRunCard({ client, run, onOpenRun, onStopRun, stopping, error }: { 
   return <article className="dagHolds__card" aria-label={`Stuck run: ${name}`} {...menu.rowProps}>
     <div className="dagRuns__taskHeading"><RowMenuName menu={menu} label={`Actions for ${name}`}><strong>{name}</strong></RowMenuName><span>Waiting on you</span></div>
     {tasks?.filter((task) => task.review_hold).map((task) => <ReviewHoldPanel key={task.task_id} client={client} runId={run.run_id} task={task} className="dagRuns__ids" surface="board" />)}
-    {!tasks?.some((task) => task.review_hold) && <p>{why}</p>}
+    {!tasks?.some((task) => task.review_hold) && why && <p>{why}</p>}
     {error && <p className="dagRuns__error" role="alert"><CodedMessage text={error} /></p>}
     {retrying.error && <p className="dagRuns__error" role="alert"><CodedMessage text={retrying.error} /></p>}
     <div className="dagRuns__actions">

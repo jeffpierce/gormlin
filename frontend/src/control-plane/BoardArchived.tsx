@@ -55,7 +55,7 @@ function ArchivedRow({ job, archived, onOpenConversation, setupJob, setupIsCurre
     </div>
     {confirming && <p id={confirmDescription}>{job.kind === 'dag' ? <>Delete {name} and its log? A record of its actions will be kept to recognize retries. It may include the original task instructions.</> : <>Delete {name} and its log for good?</>}</p>}
     {job.delivery_review && <div><p role="status">{job.delivery_review}</p>{job.owner_conversation_id && <button type="button" disabled={opening} onClick={() => void openParent()} aria-label={`Open parent conversation for ${name}`}>{opening ? 'Opening…' : 'Open parent conversation'}</button>}</div>}
-    {job.kind === 'embedding_setup' && (setupJob && onAcknowledgeSetup ? <BoardSetupReview job={setupJob} busy={setupBusy} stale={setupStale} error={setupError} onAcknowledge={onAcknowledgeSetup} /> : <p role="status">Setup details are unavailable. Refresh the Board or review setup history before deleting.</p>)}
+    {job.kind === 'embedding_setup' && setupJob && onAcknowledgeSetup && <BoardSetupReview job={setupJob} busy={setupBusy} stale={setupStale} error={setupError} onAcknowledge={onAcknowledgeSetup} />}
     {openError && <p role="alert"><CodedMessage text={openError} /></p>}
     {archived.rowErrors[job.id] && <p className="boardSurface__error" role="alert">{archived.rowErrors[job.id]}</p>}
     {menu.element}
@@ -95,17 +95,12 @@ export function BoardArchived({ archived, onOpenConversation, setupJobs = [], se
       </form>
       {archived.reviewError && <p role="alert"><CodedMessage text={archived.reviewError} /></p>}
       {archived.review && <ExactChildReview key={archived.review.id} job={archived.review} onOpenConversation={onOpenConversation} />}
-      {archived.loading && !archived.page && <p className="boardSurface__empty">Reading the archive…</p>}
-      {archived.loading && archived.page && <p role="status">Refreshing archived jobs…</p>}
-      {archived.error && <p className="boardSurface__error" role="alert"><CodedMessage text={archived.error} /> <button type="button" disabled={archived.loading} onClick={() => void archived.load()}>Refresh archive</button></p>}
+      {/* A failed archive read is logged and read again on the next jobs push (useArchivedJobs); it is not drawn. */}
       {Object.entries(archived.rowErrors).filter(([id]) => !jobs.some((job) => job.id === id) && !(archived.page?.orphan_sidecars ?? []).some((row) => row.id === id)).map(([id, message]) =>
         <p className="boardSurface__error" role="alert" key={id}>{id}: {message} <button type="button" disabled={archived.busy.has(id)} onClick={() => archived.retry(id)}>Retry</button></p>)}
-      {archived.page && !archived.page.total_exact && <p role="status">Some archived records could not be attributed or ordered. The total is unavailable; only verified, orderable jobs are shown.</p>}
-      {archived.page && jobs.length === 0 && archived.page.total_exact && <p className="boardSurface__empty">Nothing is archived.</p>}
-      {archived.page && jobs.length === 0 && !archived.page.total_exact && <p className="boardSurface__empty">No verified archived jobs were found.</p>}
+      {archived.page && jobs.length === 0 && (archived.page.orphan_sidecars ?? []).length === 0 && <p className="boardSurface__empty">Nothing is archived.</p>}
       {jobs.length > 0 && <ul>{jobs.map((job) => <ArchivedRow key={job.id} job={job} archived={archived} onOpenConversation={onOpenConversation} setupJob={setupJobs.find((item) => item.job_id === job.id && item.archived)} setupIsCurrent={setupIsCurrent} setupBusy={setupBusy?.has(`setup:${job.id}`) ?? false} setupError={setupErrors?.[`setup:${job.id}`]} onAcknowledgeSetup={onAcknowledgeSetup} />)}</ul>}
       <BoardOrphanSidecars archived={archived} />
-      {archived.page?.total_exact && archived.page.total > jobs.length && <p className="boardWork__reason">Showing {jobs.length} of {archived.page.total} verified archived jobs.</p>}
       {archived.page?.has_more && <button type="button" disabled={archived.loading || archived.loadingMore} onClick={() => void archived.loadMore()}>{archived.loadingMore ? 'Loading…' : 'Load more archived jobs'}</button>}
     </>}
   </section>;

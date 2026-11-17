@@ -140,7 +140,7 @@ export function jobRow(job: JobRecord): BoardRow {
   const conversationId = typeof producerConversation === 'string' && producerConversation !== '' ? producerConversation : undefined;
   return { key: `job:${job.job_id}/${job.job_attempt_id}`, live, kind: 'command', jobId: job.job_id, name: (job.command?.command || job.command?.executable || 'command').split(/[\\/]/).pop() || 'command',
     ...(job.cancel_requested && live ? word(stateFor('cancelled'), 'stopping') : shown), task: commandText(job), startedAt: job.created_at, endedAt: live ? undefined : job.updated_at,
-    conversationId, noTabReason: 'The host did not report which conversation started this job.',
+    conversationId, noTabReason: 'No conversation to open for this job.',
     agentStep: Boolean(job.producer?.tool_call_id),
     stop: live && !job.cancel_requested ? { kind: 'command', job } : { kind: 'none', reason: live ? 'Stop already requested.' : 'This job has finished.' } };
 }
@@ -156,9 +156,9 @@ export function heartbeatRow(schedule: HeartbeatSchedule, occurrence: HeartbeatO
   if (!execution) return undefined;
   const live = ACTIVE_OP.includes(execution.state);
   const interval = schedule.interval_seconds;
-  const intervalText = interval === undefined ? 'interval not observed' : formatHeartbeatInterval(interval);
+  const cadence = schedule.cron ? `cron ${schedule.cron}` : interval === undefined ? '' : `every ${formatHeartbeatInterval(interval)}`;
   return { key: `hb:${occurrence.occurrence_id}`, live, kind: 'heartbeat', name: `Heartbeat ${schedule.standing_agent_id.split(':')[1] || schedule.standing_agent_id}`,
-    ...opState(execution.state), task: execution.reason || (schedule.cron ? `cron ${schedule.cron}` : `every ${intervalText}`), startedAt: occurrence.due_at,
+    ...opState(execution.state), task: execution.reason || cadence, startedAt: occurrence.due_at,
     endedAt: live ? undefined : execution.observed_at, conversationId: schedule.destination.conversation_id, noTabReason: '',
     stop: live && execution.operation_id && execution.state !== 'cancelling' ? { kind: 'conversation', operationId: execution.operation_id } : { kind: 'none', reason: 'This heartbeat run is not stoppable now.' } };
 }

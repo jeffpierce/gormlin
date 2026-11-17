@@ -46,10 +46,11 @@ export function PolicyParkCards({ controller, focusParkId, active = true, onOpen
     if (parks.some((park) => park.park_id === focusParkId) || !controller.page.has_more) { focusSearch.current = focusParkId; return; }
     if (!controller.busy) controller.more();
   }, [active, controller.busy, controller.more, controller.page, focusParkId, parks]);
-  if (parks.length === 0 && !controller.error && !controller.mutationError && !controller.retained) return null;
+  // Drawn only for a ceiling waiting on the person or a ruling of theirs whose answer did not arrive; a failed read is logged, not drawn.
+  if (parks.length === 0 && !controller.retained) return null;
   return <div className="policyParkInbox">
-    {(controller.error || controller.mutationError) && <p className="policyParkInbox__error" role="alert">{controller.error || controller.mutationError}</p>}
-    {controller.retained && <div className="policyParkInbox__retained"><span>Ruling not confirmed.</span><button type="button" onClick={controller.retry} disabled={controller.busy}>Retry exact ruling</button></div>}
+    {controller.mutationError && <p className="policyParkInbox__error" role="alert">{controller.mutationError}</p>}
+    {controller.retained && <div className="policyParkInbox__retained"><span>Your ruling was sent but its answer did not arrive.</span><button type="button" onClick={controller.retry} disabled={controller.busy}>Send the same ruling again</button></div>}
     {parks.map((park) => <PolicyParkCard key={park.park_id} park={park} controller={controller} focused={active && park.park_id === focusParkId && focusConsumed.current !== focusParkId} onFocused={() => { focusConsumed.current = focusParkId ?? ''; }} onOpenConversation={onOpenConversation} />)}
     {controller.after !== undefined && <button type="button" className="policyParkInbox__more" onClick={controller.first} disabled={controller.busy || Boolean(controller.retained)}>First rulings</button>}
     {controller.page?.has_more && <button type="button" className="policyParkInbox__more" onClick={controller.more} disabled={controller.busy || Boolean(controller.retained)}>More rulings</button>}
@@ -112,9 +113,9 @@ function PolicyParkCard({ park, controller, focused, onFocused, onOpenConversati
       <button type="button" onClick={() => rule('send_once')} disabled={locked || !canRule(park.state)}>Send once</button>
       <button type="button" onClick={() => rule('cancel')} disabled={locked || !canCancel(park.state)}>Cancel</button>
     </div>
-    <details className="policyParkCard__details"><summary>Ruling details</summary><p>{park.reason}</p><p>Operation {park.operation_id} · attempt {park.attempt_id} · revision {park.revision}</p><p>Park {park.park_id} · standing agent {park.standing_agent_id} · conversation {park.conversation_id}</p>
-      {candidates.map((item) => <p key={item.key}>{item.label}: {item.rule.window_start} to {item.rule.window_end}</p>)}
-      {retained && <p>Command {controller.retained?.command.command_id}</p>}</details>
+    {/* Ids stay on the card's menu (Copy ruling ID); the details hold only the reason and the ceilings' windows. */}
+    <details className="policyParkCard__details"><summary>Ruling details</summary><p>{park.reason}</p>
+      {candidates.map((item) => <p key={item.key}>{item.label}: {item.rule.window_start} to {item.rule.window_end}</p>)}</details>
     {menu.element}
   </article>;
 }

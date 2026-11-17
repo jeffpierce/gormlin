@@ -9,10 +9,11 @@ function runTitle(plane: ControlPlane, runId: string): string {
   return title ? `“${title}”` : 'this run';
 }
 
+/** What the person's own Stop came to. A failed run read is not drawn: the last good runs stay, the read repeats on
+ * the next push, and the failure goes to the diagnostics log (useControlPlane). */
 export function ControlPlaneStatus({ plane }: { plane: ControlPlane }) {
-  if (!plane.error && !plane.stopError && !plane.unansweredStop) return null;
+  if (!plane.stopError && !plane.unansweredStop) return null;
   return <div className="controlPlaneStatus">
-    {plane.error && <><p role="alert">Run view is stale: {plane.error} Fresh controls are unavailable until a successful refresh.</p><button type="button" disabled={plane.loading} onClick={() => { void plane.refresh(); }}>{plane.loading ? 'Refreshing…' : 'Refresh runs'}</button></>}
     {plane.stopError && <p role="alert">Stop: {plane.stopError}</p>}
     {plane.unansweredStop && <div role="status">
       <p>The Stop reply for {runTitle(plane, plane.unansweredStop.run_id)} was not received. Check the original command before trying another Stop.</p>
@@ -21,16 +22,12 @@ export function ControlPlaneStatus({ plane }: { plane: ControlPlane }) {
   </div>;
 }
 
-/** Read details remain available without adding an always-visible status bar. */
-export function ControlPlaneObservation({ plane }: { plane: ControlPlane }) {
-  return <details className="controlPlaneObservation"><summary>Run details</summary><ControlPlaneObservationBody plane={plane} /></details>;
+/** Nothing about the run read itself is shown: when it was observed and a manual refresh are the host's bookkeeping,
+ * and the read follows its push. Kept so the surfaces that place it need no change. */
+export function ControlPlaneObservation(_props: { plane: ControlPlane }) {
+  return null;
 }
 
-export function ControlPlaneObservationBody({ plane }: { plane: ControlPlane }) {
-  const snapshot = plane.snapshot;
-  return <div className="controlPlaneObservation__body">
-      <p>{snapshot ? `Observed ${new Date(snapshot.generated_at).toLocaleTimeString()}` : 'No run observation yet.'}</p>
-      <button type="button" disabled={plane.loading} onClick={() => { void plane.refresh(); }}>{plane.loading ? 'Refreshing…' : 'Refresh runs'}</button>
-      {plane.stopReceipt && <p>Stop requested for {runTitle(plane, plane.stopReceipt.run_id)}: no new task starts, and running tasks are asked to stop. Each task keeps its observed outcome.</p>}
-  </div>;
+export function ControlPlaneObservationBody(_props: { plane: ControlPlane }) {
+  return null;
 }

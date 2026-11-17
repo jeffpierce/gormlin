@@ -9,7 +9,7 @@ import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { Badge } from '../primitives/badge';
 import { stateFor } from '../state-vocab';
 import { HoldCard, isActiveHold } from './HoldCard';
-import { isCompleteGlobalRulingEmpty, type GlobalRulingObservation } from './rulingInboxObservation';
+import type { GlobalRulingObservation } from './rulingInboxObservation';
 import './dag.css';
 import { adminErrorText } from '../admin/adminErrorText';
 import { useDisclosureOpen } from './useDisclosureOpen';
@@ -84,10 +84,6 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
       ? snapshot?.holds.filter((hold) => hold.task_id === focusTaskId && hold.attempt_id === focusAttemptId && (!runId || hold.run_id === runId))
       : [];
   const focusedHold = focusHold ? matchingHolds?.[0] : matchingHolds?.find(isActiveHold) ?? matchingHolds?.[0];
-  const targetUnavailable = Boolean(focusHold && snapshot && (!targetMatches || exactTargetHold === undefined));
-  // "No hold on this page" is news only for a task waiting on a worker's question. A task left selected in Jobs
-  // (finished, cancelled, pending) has no hold to look for, and the Board shows no selection for it.
-  const focusTaskWaits = snapshot?.run?.tasks.some((task) => task.task_id === focusTaskId && task.state === 'held' && task.reason === 'operator_wait') === true;
   const focusTarget = useRef<HTMLElement | null>(null);
   const focusReplyTarget = useRef<HTMLTextAreaElement | null>(null);
   const requestedFocus = useRef('');
@@ -107,7 +103,7 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
     }
   }, [active, expanded, focusAttemptId, focusHold, focusTaskId, focusedHold?.can_reply, focusedHold?.hold_id, runId, setExpanded]);
   const [after, setAfter] = useState<number | undefined>(); const [showSettled, setShowSettled] = useState(false); const [drafts, setDrafts] = useState<Record<string, string>>({}); const [retained, setRetained] = useState<Retained | null>(null);
-  const [queryBusy, setQueryBusy] = useState(false); const [busy, setBusy] = useState(false); const [queryError, setQueryError] = useState<string | null>(null); const [mutationError, setMutationError] = useState<string | null>(null); const [status, setStatus] = useState<string | null>(null);
+  const [queryBusy, setQueryBusy] = useState(false); const [busy, setBusy] = useState(false); const [queryError, setQueryError] = useState<string | null>(null); const [mutationError, setMutationError] = useState<string | null>(null);
   const mounted = useRef(true); const queryToken = useRef(0); const mutationToken = useRef(0); const queryInFlight = useRef(false); const mutationInFlight = useRef(false); const inspectRef = useRef<() => void>(() => undefined); const queryKeyRef = useRef('');
   const queryKey = `${runId ?? ''}:${after ?? 0}:${showSettled ? 'settled' : 'active'}`; queryKeyRef.current = queryKey;
   const inspect = useCallback(async () => {
@@ -139,11 +135,9 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
       const reply: DAGHoldMutation = await client.ruleDAGHold(command);
       if (!mounted.current || mutationToken.current !== token) return;
       if (reply.command_id !== command.command_id || reply.trace_id !== command.trace_id || reply.hold_id !== command.hold_id || reply.run_id !== command.run_id || reply.task_id !== command.task_id || reply.attempt_id !== command.expected_attempt_id) throw new Error('The hold ruling reply did not match its exact command scope.');
-      if (!reply.applied) { setRetained(null); setMutationError(reply.error ? `${reply.error.code}: ${reply.error.message}` : `Hold ruling refused: ${reply.disposition}.`); setStatus('Ruling refused; refreshing durable hold state.'); }
-      else {
-        setRetained(null); setMutationError(null);
-        setStatus(command.action === 'cancel' ? 'Cancel recorded.' : 'Ruling recorded.');
-      }
+      // An applied ruling shows itself: the hold's card leaves on the refreshed read. Only a refusal is news.
+      if (!reply.applied) { setRetained(null); setMutationError(reply.error ? `${reply.error.code}: ${reply.error.message}` : `Hold ruling refused: ${reply.disposition}.`); }
+      else { setRetained(null); setMutationError(null); }
       refresh = true;
     } catch (cause) {
       refresh = true;
@@ -174,24 +168,15 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
     : readError || policyParkError ? stateFor('failed') : snapshot ? stateFor('empty') : reading ? stateFor('loading') : stateFor('no-data');
   const settled = external ? holdView?.includeSettled ?? false : showSettled;
   const cursor = external ? holdView?.after : after;
-  const emptyRulingObservation = useRef({ key: '', confirmed: false });
-  const emptyRulingKey = `${runId ?? ''}:${cursor ?? ''}:${settled ? 'settled' : 'active'}`;
-  if (emptyRulingObservation.current.key !== emptyRulingKey) emptyRulingObservation.current = { key: emptyRulingKey, confirmed: false };
-  const contraryRulingData = globalHolds.length > 0 || (snapshot !== null && snapshot !== undefined && (snapshot.holds.length > 0 || snapshot.holds_has_more)) || (policyParkCount !== undefined && policyParkCount > 0) || stuckRunCount > 0;
-  if (contraryRulingData) emptyRulingObservation.current.confirmed = false;
-  const globalEmpty = globalRulings ? isCompleteGlobalRulingEmpty(globalRulings) : snapshot !== null && snapshot !== undefined && snapshot.holds.length === 0 && !snapshot.holds_has_more;
-  const emptyRulingEligible = rulingBoard && external && snapshot !== null && snapshot !== undefined
-    && !projectionLoading && !projectionError && policyParkComplete && !policyParkLoading && !policyParkError && !policyParkAttention
-    && globalEmpty
-    && !readError && !mutationError && status === null && !busy && retained === null
-    && !focusHold && !policyParkFocusId && !settled && cursor === undefined
-    && activeHoldCount === 0 && snapshot.holds.length === 0 && !snapshot.holds_has_more
-    && policyParkCount === 0 && stuckRunCount === 0;
-  if (emptyRulingEligible) emptyRulingObservation.current.confirmed = true;
-  const hideEmptyRulingInbox = rulingBoard && emptyRulingObservation.current.confirmed
-    && (!globalRulings || isCompleteGlobalRulingEmpty(globalRulings))
-    && !projectionError && !policyParkError && !readError && !mutationError && status === null && !busy && retained === null
-    && !focusHold && !policyParkFocusId && !settled && cursor === undefined && !policyParkAttention;
+  // The Board's ruling panel is drawn only for what waits on the person (an open hold, a parked ceiling, a held run),
+  // a ruling of theirs still in flight or unanswered, or the settled history they asked for. With nothing waiting the
+  // "Needs your ruling" tile already says 0, and settled history stays in Admin's holds section.
+  const waitingOnPerson = displayHolds.some(isActiveHold) || (policyParkCount ?? 0) > 0 || stuckRunCount > 0;
+  const ownRuling = busy || retained !== null || policyParkAttention;
+  const hideEmptyRulingInbox = rulingBoard && !waitingOnPerson && !ownRuling && !settled && cursor === undefined;
+  // A ruling whose answer was lost is settled once a read shows its question no longer open: nothing is left to send again.
+  const retainedOpen = retained !== null && displayHolds.some((hold) => hold.run_id === retained.hold.run_id && hold.hold_id === retained.hold.hold_id && hold.generation === retained.hold.generation && hold.state === 'open');
+  useEffect(() => { if (retained !== null && snapshot && !busy && !retainedOpen) setRetained(null); }, [busy, retained, retainedOpen, snapshot]);
   const changeView = (includeSettled: boolean, nextAfter?: number) => {
     if (external) { holdView?.onChange({ includeSettled, after: nextAfter }); return; }
     setShowSettled(includeSettled); setAfter(nextAfter); setSnapshot(null);
@@ -199,7 +184,7 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   if (hideEmptyRulingInbox) return null;
   return <details className={`dagHolds${rulingBoard ? ' dagHolds--rulingInbox' : ''}`} open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}>
     <summary className={`dagRuns__summary${rulingBoard ? ' dagHolds__rulingSummary' : ''}`}>
-      {rulingBoard ? <><StatusIndicator state={stateFor('holding')} showWord={false} /><span>NEEDS YOUR RULING</span>{rulingHoldCount !== undefined && policyParkCount !== undefined && <span className="dagHolds__rulingCount">{combinedCount}{globalRulings?.pageBound || more ? '+' : ` of ${combinedCount}`}</span>}</> : <>
+      {rulingBoard ? <><StatusIndicator state={stateFor('holding')} showWord={false} /><span>NEEDS YOUR RULING</span>{combinedCount > 0 && <span className="dagHolds__rulingCount">{combinedCount}{globalRulings?.pageBound || more ? '+' : ''}</span>}</> : <>
         <span>NEEDS YOUR RULING</span>
         {activeHoldCount !== undefined ? <Badge count={combinedCount} aria-label={`${combinedCount} pending ruling${combinedCount === 1 ? '' : 's'}${more ? ', more worker holds on later pages' : ''}`} /> : null}
         <StatusIndicator state={holdChip} />
@@ -208,15 +193,12 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
     </summary>
     <div className={`dagRuns__body${rulingBoard ? ' dagHolds__rulingBody' : ''}`}>
       {rulingInbox}
-      {globalRulings?.pageBound && <p className="dagRuns__warning">Showing holds observed on this page; more holds exist beyond it.</p>}
-      {readError && !external && <p className="dagRuns__error" role="alert"><CodedMessage text={readError} /></p>}{mutationError && <p className="dagRuns__error" role="alert"><CodedMessage text={mutationError} /></p>}{status && <p className="dagRuns__status" role="status">{status}</p>}
-      <div className="dagRuns__toolbar">{!external && <button type="button" onClick={() => inspectRef.current()} disabled={reading || busy}>Refresh holds</button>}{(!external || holdView) && <button type="button" onClick={() => changeView(!settled)} disabled={busy || retained !== null}>{settled ? 'Hide settled history' : 'Show settled history'}</button>}{more && (!external || holdView) && <button type="button" onClick={() => changeView(settled, snapshot?.next_hold_sequence)} disabled={busy || retained !== null}>More holds</button>}{cursor !== undefined && <button type="button" onClick={() => changeView(settled)} disabled={busy || retained !== null}>First holds</button>}</div>
-      {external && more && !holdView && <p className="dagRuns__warning">More holds exist beyond this page. Full hold history remains available in Admin.</p>}
-      {retained && <p className="dagRuns__warning">Ruling sent without a reply, retained for hold {retained.hold.hold_id}. Retry exact command and coordinates; it will not be retargeted.</p>}
-      {targetUnavailable && <p className="dagRuns__warning">The selected hold is no longer available in this observation. Refresh to check its durable state; no other hold was selected.</p>}
-      {!focusHold && focusTaskId && snapshot && !focusedHold && focusTaskWaits && <p className="dagRuns__warning">The selected task has no hold on this page. Check the hold history or another page.</p>}
-      {!snapshot ? (policyParkCount ? null : <p className="dagRuns__empty">{reading ? 'Reading durable holds…' : 'No hold snapshot read yet.'}</p>) : displayHolds.length === 0 ? (policyParkCount ? null : <p className="dagRuns__empty">No worker holds on this {settled ? 'history page' : 'active page'}.</p>) : <div>{displayHolds.map((hold) => <HoldCard key={`${hold.run_id}:${hold.task_id}:${hold.attempt_id}:${hold.hold_id}:${hold.generation}`} hold={hold} targetRef={hold.hold_id === focusedHold?.hold_id && hold.run_id === focusedHold?.run_id && hold.task_id === focusedHold?.task_id && hold.attempt_id === focusedHold?.attempt_id && hold.generation === focusedHold?.generation ? focusTarget : undefined} replyRef={hold.hold_id === focusedHold?.hold_id && hold.run_id === focusedHold?.run_id && hold.task_id === focusedHold?.task_id && hold.attempt_id === focusedHold?.attempt_id && hold.generation === focusedHold?.generation && focusedHold?.can_reply && !locked ? focusReplyTarget : undefined} selected={hold.hold_id === focusedHold?.hold_id && hold.run_id === focusedHold?.run_id && hold.task_id === focusedHold?.task_id && hold.attempt_id === focusedHold?.attempt_id && hold.generation === focusedHold?.generation} reply={drafts[hold.hold_id] ?? ''} locked={locked || Boolean(globalHoldKeys.has(holdKey(hold)) && globalRulings && (!globalRulings.observed || globalRulings.loading || globalRulings.stale))} onReply={(value) => setDrafts((previous) => ({ ...previous, [hold.hold_id]: value }))} onAction={act} surface={inbox ? 'board' : 'admin'} onShowRun={onShowRun} onOpenConversation={onOpenConversation} />)}</div>}
-      {retained && <button type="button" onClick={retry} disabled={busy}>Retry exact ruling</button>}
+      {mutationError && <p className="dagRuns__error" role="alert"><CodedMessage text={mutationError} /></p>}
+      <div className="dagRuns__toolbar">{(!external || holdView) && <button type="button" onClick={() => changeView(!settled)} disabled={busy || retained !== null}>{settled ? 'Hide settled history' : 'Show settled history'}</button>}{more && (!external || holdView) && <button type="button" onClick={() => changeView(settled, snapshot?.next_hold_sequence)} disabled={busy || retained !== null}>More holds</button>}{cursor !== undefined && <button type="button" onClick={() => changeView(settled)} disabled={busy || retained !== null}>First holds</button>}</div>
+      {retained && <p className="dagRuns__warning">Your ruling was sent but its answer did not arrive. Send the same ruling again; it goes to the same question.</p>}
+      {!snapshot || displayHolds.length > 0 || policyParkCount || stuckRunCount ? null : <p className="dagRuns__empty">{settled ? 'No settled rulings.' : 'Nothing is waiting for your ruling.'}</p>}
+      {snapshot && displayHolds.length > 0 && <div>{displayHolds.map((hold) => <HoldCard key={`${hold.run_id}:${hold.task_id}:${hold.attempt_id}:${hold.hold_id}:${hold.generation}`} hold={hold} targetRef={hold.hold_id === focusedHold?.hold_id && hold.run_id === focusedHold?.run_id && hold.task_id === focusedHold?.task_id && hold.attempt_id === focusedHold?.attempt_id && hold.generation === focusedHold?.generation ? focusTarget : undefined} replyRef={hold.hold_id === focusedHold?.hold_id && hold.run_id === focusedHold?.run_id && hold.task_id === focusedHold?.task_id && hold.attempt_id === focusedHold?.attempt_id && hold.generation === focusedHold?.generation && focusedHold?.can_reply && !locked ? focusReplyTarget : undefined} selected={hold.hold_id === focusedHold?.hold_id && hold.run_id === focusedHold?.run_id && hold.task_id === focusedHold?.task_id && hold.attempt_id === focusedHold?.attempt_id && hold.generation === focusedHold?.generation} reply={drafts[hold.hold_id] ?? ''} locked={locked || Boolean(globalHoldKeys.has(holdKey(hold)) && globalRulings && (!globalRulings.observed || globalRulings.loading || globalRulings.stale))} onReply={(value) => setDrafts((previous) => ({ ...previous, [hold.hold_id]: value }))} onAction={act} surface={inbox ? 'board' : 'admin'} onShowRun={onShowRun} onOpenConversation={onOpenConversation} />)}</div>}
+      {retained && <button type="button" onClick={retry} disabled={busy}>Send the same ruling again</button>}
     </div>
   </details>;
 }

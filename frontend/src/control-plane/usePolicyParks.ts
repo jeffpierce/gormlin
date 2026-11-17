@@ -2,6 +2,7 @@ import { subscribePushedRead } from '../bridge/stateTopic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { PolicyParkPage, PolicyParkRuleRequest, PolicyParkRulingReceipt, PolicyParkView } from '../bridge/generated/policyPark.gen';
+import { reportBoardReadFailure, reportBoardReadRecovered } from './boardReadFailure';
 
 export interface PolicyParkController {
   readonly page: PolicyParkPage | null;
@@ -30,7 +31,7 @@ const unanswered = (cause: unknown): boolean => {
 };
 export function usePolicyParks(client: HostClient, active: boolean): PolicyParkController {
   const [page, setPage] = useState<PolicyParkPage | null>(null), [after, setAfter] = useState<string>();
-  const [loading, setLoading] = useState(false), [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   const [mutationError, setMutationError] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const [retained, setRetained] = useState<PolicyParkController['retained']>(null);
   const mounted = useRef(true), reading = useRef(false), mutating = useRef(false), refreshQueued = useRef(false);
@@ -39,10 +40,16 @@ export function usePolicyParks(client: HostClient, active: boolean): PolicyParkC
   const refresh = useCallback(async () => {
     if (!active || reading.current || mutating.current) return;
     reading.current = true; const token = ++epoch.current; setLoading(true);
-    try { const next = await client.readPolicyParks(after); if (mounted.current && token === epoch.current) { setPage(next); setError(null); } }
-    catch (cause) {
-      // A failed read keeps the last observed page; with no page observed yet the failure is shown.
-      if (mounted.current && token === epoch.current && pageRef.current === null) setError(`Parked requests could not be read. ${message(cause)}`);
+    try {
+      const next = await client.readPolicyParks(after);
+      if (mounted.current && token === epoch.current) {
+        setPage(next); reportBoardReadRecovered('policy_parks');
+        // A ruling whose answer was lost is settled once its park is no longer waiting: nothing is left to send again.
+        setRetained((held) => held && !next.items.some((park) => park.park_id === held.park.park_id && park.state === 'parked') ? null : held);
+      }
+    } catch (cause) {
+      // A failed read keeps the last observed page and is not drawn; it is logged once per cause and repeats on the next push.
+      if (mounted.current && token === epoch.current) reportBoardReadFailure('policy_parks', message(cause));
     }
     finally {
       reading.current = false;
@@ -55,7 +62,7 @@ export function usePolicyParks(client: HostClient, active: boolean): PolicyParkC
   inspectRef.current = () => { void refresh(); };
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; epoch.current += 1; }; }, []);
   useEffect(() => {
-    setPage(null); setError(null);
+    setPage(null);
     if (!active) return;
     // A parked request is a held usage attempt and raises an alert; either moving can change the page.
     const stop = subscribePushedRead(client, ['usage', 'alerts'], async () => { inspectRef.current(); }, { minGapMs: 500 });
@@ -89,6 +96,6 @@ export function usePolicyParks(client: HostClient, active: boolean): PolicyParkC
     if (busy || retained || after === undefined) return;
     setAfter(undefined); setPage(null);
   }, [after, busy, retained]);
-  return { page, after, loading, error, mutationError, busy, retained, refresh: () => { void refresh(); }, more, first,
+  return { page, after, loading, error: null, mutationError, busy, retained, refresh: () => { void refresh(); }, more, first,
     rule: (park, command) => { void rule(park, command); }, retry };
 }

@@ -9,19 +9,19 @@ const built = await build({ configFile: false, logLevel: 'silent', resolve: { co
 const chunk = (Array.isArray(built) ? built : [built]).flatMap((output) => output.output).find((item) => item.type === 'chunk' && item.isEntry);
 const { renderArchivedPageReview } = await import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
 
-test('partial archive keeps verified jobs and explains that the total is unavailable', () => {
+test('partial archive keeps verified jobs and shows no count or bookkeeping notice', () => {
   const html = renderArchivedPageReview();
-  assert.match(html, /role="status">Some archived records could not be attributed or ordered\. The total is unavailable; only verified, orderable jobs are shown\.<\/p>/);
+  assert.doesNotMatch(html, /could not be attributed|verified archived jobs/);
   assert.doesNotMatch(html, /boardWork__count/);
   assert.match(html, /Verified child/);
   assert.match(html, /aria-label="Job files without envelopes"/);
   assert.match(html, /orphan-files/);
 });
 
-test('archive pagination and failure provide accessible controls while preserving results', () => {
+test('archive pagination keeps its control and a failed read is not drawn while results are preserved', () => {
   const html = renderArchivedPageReview();
   assert.match(html, /<button type="button">Load more archived jobs<\/button>/);
-  assert.match(html, /role="alert"><span>More archived jobs could not be read: temporary failure<\/span> <button type="button">Refresh archive<\/button>/);
+  assert.doesNotMatch(html, /could not be read|Refresh archive/);
   assert.match(html, /Verified child/);
   assert.match(renderArchivedPageReview(true), /<button type="button" disabled="">Loading…<\/button>/);
 });

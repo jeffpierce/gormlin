@@ -1,11 +1,13 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ArchivedJob, ArchivedJobPage } from '../bridge/generated/jobFiles.gen';
+import { subscribeStateTopic } from '../bridge/stateTopic';
+import { reportBoardReadFailure, reportBoardReadRecovered } from './boardReadFailure';
 
 const messageOf = (cause: unknown, fallback: string): string =>
   typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string' && cause.message ? cause.message : fallback;
 
-/** The Archived view. It reads the archive when opened and after its own actions, never on a timer. */
+/** The Archived view. It reads the archive when opened, after its own actions, and on a jobs push after a failed read; never on a timer. */
 export function useArchivedJobs(client: HostClient, onRestored: () => void) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<ArchivedJobPage | undefined>();
@@ -33,12 +35,19 @@ export function useArchivedJobs(client: HostClient, onRestored: () => void) {
     } finally { if (sequence === reviewSequence.current) setReviewLoading(false); }
   }, [client]);
 
+  // A failed archive read is not drawn: the page keeps what it showed, the failure is logged once per cause,
+  // and the open archive reads again on the next jobs push (below).
+  const failed = useCallback((cause: unknown) => { const text = messageOf(cause, 'the host gave no reason'); setError(text); reportBoardReadFailure('archive', text); }, []);
   const load = useCallback(async () => {
     const sequence = ++listSequence.current; setLoading(true); setLoadingMore(false);
-    try { const next = await client.jobsArchivedPage(); if (sequence === listSequence.current) { setPage(next); setError(''); } }
-    catch (cause) { if (sequence === listSequence.current) setError(`The archive could not be read: ${messageOf(cause, 'the host gave no reason')}`); }
+    try { const next = await client.jobsArchivedPage(); if (sequence === listSequence.current) { setPage(next); setError(''); reportBoardReadRecovered('archive'); } }
+    catch (cause) { if (sequence === listSequence.current) failed(cause); }
     finally { if (sequence === listSequence.current) setLoading(false); }
-  }, [client]);
+  }, [client, failed]);
+  useEffect(() => {
+    if (!open || !error) return undefined;
+    return subscribeStateTopic(client, 'jobs', () => { void load(); });
+  }, [open, error, client, load]);
 
   const loadMore = useCallback(async () => {
     if (!page?.has_more || !page.next_cursor || loading || loadingMore) return;
@@ -47,12 +56,12 @@ export function useArchivedJobs(client: HostClient, onRestored: () => void) {
       const next = await client.jobsArchivedPage(page.next_cursor);
       if (sequence === listSequence.current) {
         const ids = new Set(page.jobs.map((job) => job.id));
-        if (next.total !== page.total || next.total_exact !== page.total_exact || next.jobs.some((job) => { if (ids.has(job.id)) return true; ids.add(job.id); return false; })) throw new Error('The archive changed or repeated a job. Refresh the archive.');
+        if (next.total !== page.total || next.total_exact !== page.total_exact || next.jobs.some((job) => { if (ids.has(job.id)) return true; ids.add(job.id); return false; })) throw new Error('The archive changed or repeated a job.');
         setPage({ ...next, jobs: [...page.jobs, ...next.jobs] }); setError('');
       }
-    } catch (cause) { if (sequence === listSequence.current) setError(`More archived jobs could not be read: ${messageOf(cause, 'the host gave no reason')}`); }
+    } catch (cause) { if (sequence === listSequence.current) failed(cause); }
     finally { if (sequence === listSequence.current) setLoadingMore(false); }
-  }, [client, page, loading, loadingMore]);
+  }, [client, page, loading, loadingMore, failed]);
 
   const toggle = useCallback(() => {
     if (open) { reviewSequence.current += 1; listSequence.current += 1; setLoading(false); setLoadingMore(false); setReview(undefined); setReviewError(''); setReviewLoading(false); setOpen(false); return; }

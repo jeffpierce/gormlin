@@ -16,12 +16,8 @@ export function ArtifactCommandFailures({ artifacts, kinds }: { readonly artifac
   </p>)}</>;
 }
 
-/** The artifact read's error, a Refresh, and the failed artifact commands, inside Board's Run history disclosure. */
+/** The failed artifact commands, inside Board's Run history disclosure. The artifact read itself follows its push
+ * (useDAGJobsArtifacts) and is not drawn: no read error, no reading line, no Refresh. */
 export function DAGJobsArtifactsEvidence({ artifacts }: { readonly artifacts: DAGJobsArtifactsController }) {
-  return <>
-    {artifacts.error && <p className="dagJobs__error" role="alert">{artifacts.snapshot ? 'Artifact refresh failed; the previous observation may be stale. ' : 'Artifact read failed. '}<CodedMessage text={artifacts.error} /></p>}
-    {artifacts.loading && !artifacts.snapshot && <p>Reading this run’s artifacts…</p>}
-    <button type="button" disabled={artifacts.loading} onClick={artifacts.refresh}>Refresh artifacts</button>
-    <ArtifactCommandFailures artifacts={artifacts} />
-  </>;
+  return <ArtifactCommandFailures artifacts={artifacts} />;
 }

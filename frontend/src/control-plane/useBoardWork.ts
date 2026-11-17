@@ -14,6 +14,7 @@ import { setupAcknowledgmentBlocked } from './boardSetupStatus';
 import { useArchivedJobs } from './useArchivedJobs';
 import { readBoardGoals } from './boardGoals';
 import { readBoardJobs, readBoardRoster } from './boardWorkReads';
+import { readFailureCause, reportBoardReadFailure, reportBoardReadRecovered } from './boardReadFailure';
 import { childStopNotice, conversationRows, dagRunRow, heartbeatRow, jobRow, rosterRow, setupJobRow, splitRows, type BoardRow } from './boardWork';
 
 async function readSetupJobs(client: HostClient): Promise<{ jobs: OllamaSetupJob[]; partial: boolean }> {
@@ -68,7 +69,6 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
   const [jobs, setJobs] = useState<readonly JobRecord[]>([]);
   const [setupSnapshot, setSetupSnapshot] = useState<{ client: HostClient; jobs: readonly OllamaSetupJob[]; staleIds: readonly string[] }>();
   const setupSnapshotRef = useRef(setupSnapshot);
-  const [setupChecking, setSetupChecking] = useState(false);
   const setupJobs = setupSnapshot?.client === client ? setupSnapshot.jobs : [];
   const setupStaleIds = setupSnapshot?.client === client ? setupSnapshot.staleIds : [];
   const setupIsCurrent = useCallback((job: OllamaSetupJob) => {
@@ -78,7 +78,6 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
   const [beats, setBeats] = useState<readonly { readonly schedule: HeartbeatSchedule; readonly occurrence: HeartbeatOccurrence }[]>([]);
   const [goalRows, setGoalRows] = useState<readonly BoardRow[]>([]);
   const [readClient, setReadClient] = useState<HostClient>();
-  const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
   const [busy, setBusy] = useState<ReadonlyMap<string, BoardPendingAction>>(new Map());
   const [stopErrors, setStopErrors] = useState<Readonly<Record<string, string>>>({});
   const [fileBusy, setFileBusy] = useState<ReadonlySet<string>>(new Set());
@@ -88,36 +87,31 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
   const readSequence = useRef(0);
   const setupStopCommands = useRef(new Map<string, string>());
   catalogRef.current = catalog;
-  const note = useCallback((source: string, message: string) => setErrors((current) => {
-    if ((current[source] ?? '') === message) return current;
-    const next = { ...current }; if (message) next[source] = message; else delete next[source]; return next;
-  }), []);
 
   const read = useCallback(async () => {
     const sequence = ++readSequence.current;
-    setSetupChecking(true);
-    const guard = <T,>(source: string, label: string, promise: Promise<T>, apply: (value: T) => void) =>
-      promise.then((value) => { if (sequence === readSequence.current) { apply(value); note(source, ''); } }, (cause) => {
-        if (sequence === readSequence.current) note(source, `${label}: ${messageOf(cause, 'unreadable')}. Previously shown results may be incomplete or out of date.`);
+    // A failed source keeps its last good rows on the Board; the failure is logged once per cause and the read repeats on the next push.
+    const guard = <T,>(source: string, promise: Promise<T>, apply: (value: T) => void) =>
+      promise.then((value) => { if (sequence === readSequence.current) { apply(value); reportBoardReadRecovered(source); } }, (cause) => {
+        if (sequence === readSequence.current) reportBoardReadFailure(source, readFailureCause(cause));
       });
-    const jobs1 = guard('jobs', 'Command jobs', readBoardJobs(client), setJobs);
+    const jobs1 = guard('jobs', readBoardJobs(client), setJobs);
     const setup1 = readSetupJobs(client).then((value) => {
       if (sequence !== readSequence.current) return;
       const previous = setupSnapshotRef.current?.client === client ? setupSnapshotRef.current.jobs : [];
       const result = value.partial ? mergePartialSetupJobs(previous, value.jobs) : { jobs: value.jobs, staleIds: [] };
       const next = { client, ...result }; setupSnapshotRef.current = next; setSetupSnapshot(next);
-      note('setup', value.partial ? 'Setup history could not be fully confirmed. Review the current recovery items, then check again. Earlier observations are not actionable.' : '');
+      if (value.partial) reportBoardReadFailure('setup', 'setup_history_unconfirmed'); else reportBoardReadRecovered('setup');
     }, (cause) => {
       if (sequence !== readSequence.current) return;
       const current = setupSnapshotRef.current;
       if (current?.client === client) { const next = { ...current, staleIds: current.jobs.map((job) => job.job_id) }; setupSnapshotRef.current = next; setSetupSnapshot(next); }
-      note('setup', `Ollama setup jobs: ${messageOf(cause, 'unreadable')}. Previously shown results may be incomplete or out of date.`);
-    })
-      .finally(() => { if (sequence === readSequence.current) setSetupChecking(false); });
+      reportBoardReadFailure('setup', readFailureCause(cause));
+    });
     // Goals refresh in this same loop as every other kind (the Board has no goal event to follow).
-    const goals1 = guard('goals', 'Goals', readBoardGoals(client, catalogRef.current), (result) => { setGoalRows(result.rows); if (result.note) note('goals-scope', result.note); else note('goals-scope', ''); });
-    const roster1 = guard('roster', 'Child agents', readBoardRoster(client), setRoster);
-    const beat1 = guard('heartbeat', 'Heartbeats', (async () => {
+    const goals1 = guard('goals', readBoardGoals(client, catalogRef.current), setGoalRows);
+    const roster1 = guard('roster', readBoardRoster(client), setRoster);
+    const beat1 = guard('heartbeat', (async () => {
       const schedules = (await client.heartbeatList()).filter((item) => item.last_occurrence_id);
       const found: { schedule: HeartbeatSchedule; occurrence: HeartbeatOccurrence }[] = [];
       // Limit concurrent host requests, not the number of schedules observed.
@@ -125,7 +119,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
         const batch = await Promise.all(schedules.slice(at, at + 8).map(async (schedule) => {
           const page = await client.heartbeatOccurrences(schedule.schedule_id);
           const occurrence = page.occurrences.find((item) => item.occurrence_id === schedule.last_occurrence_id);
-          if (!occurrence) throw new Error(`The latest occurrence for schedule ${schedule.schedule_id} was not found; refresh to reconcile.`);
+          if (!occurrence) throw new Error(`The latest occurrence for schedule ${schedule.schedule_id} was not found.`);
           return { schedule, occurrence };
         }));
         found.push(...batch);
@@ -134,7 +128,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     })(), setBeats);
     await Promise.all([jobs1, setup1, roster1, beat1, goals1]);
     if (sequence === readSequence.current) setReadClient(client);
-  }, [client, note]);
+  }, [client]);
 
   useEffect(() => {
     if (!active) return undefined;
@@ -239,7 +233,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     }
   }, [client, read, refreshRuns, archived, setupIsCurrent]);
 
-  return { ...splitRows(rows), loading: readClient !== client, errors, busy, stopErrors, stop, goalAction, fileBusy, fileErrors, archived, setupJobs, setupStaleIds, setupIsCurrent, acknowledgeSetup, setupChecking, checkSetupAgain: read,
+  return { ...splitRows(rows), loading: readClient !== client, busy, stopErrors, stop, goalAction, fileBusy, fileErrors, archived, setupJobs, setupStaleIds, setupIsCurrent, acknowledgeSetup,
     retryFile: (key: string) => { const failed = failedFiles.current.get(key); if (failed) void fileAction(failed.row, failed.verb); },
     archive: (row: BoardRow) => fileAction(row, 'Archive'), remove: (row: BoardRow) => fileAction(row, 'Delete') };
 }

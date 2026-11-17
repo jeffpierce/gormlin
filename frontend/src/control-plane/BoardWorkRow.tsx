@@ -56,7 +56,7 @@ export function BoardWorkRow({ row, now, recent = false, pending, stopError, fil
   const stopReason = row.stop.kind === 'none' ? row.stop.reason : '';
   const pendingText = pending ? `${pending === 'stop' ? 'Stopping' : pending === 'pause' ? 'Pausing' : 'Resuming'} ${row.name}` : '';
   const pct = row.progress && row.progress.total > 0 ? Math.round((row.progress.done / row.progress.total) * 100) : 0;
-  const elapsed = !row.live && !row.endedAt ? 'unknown' : elapsedText(row.startedAt, row.endedAt, now);
+  const elapsed = !row.live && !row.endedAt ? '—' : elapsedText(row.startedAt, row.endedAt, now);
   // The row's menu offers its buttons' actions under the buttons' own conditions, plus its ids.
   const menu = useRowMenu({ surface: 'board', kind: row.kind, state: row.state.kind, id: row.runId ?? row.jobId ?? row.key, label: `${KIND_LABEL[row.kind]} actions for ${row.name}` },
     bindRowMenu(boardRowMenu(row, { recent, pending, fileBusy, setupStale, goalActions: Boolean(onGoalAction), fileActions: Boolean(onArchive && onDelete), confirming, opening }), {
@@ -103,7 +103,6 @@ export function BoardWorkRow({ row, now, recent = false, pending, stopError, fil
     </details>}
     {row.setupJob && onAcknowledgeSetup && <BoardSetupReview job={row.setupJob} busy={fileBusy} stale={setupStale} onAcknowledge={onAcknowledgeSetup} />}
     {[openError, stopError, fileError].filter(Boolean).map((message, index) => <p className="boardSurface__error" role="alert" key={index}>{message}</p>)}
-    {!recent && stopReason && <p className="boardWork__reason">Stop unavailable: {stopReason}</p>}
     {menu.element}
   </li>;
 }

@@ -36,7 +36,6 @@ test('unconfirmed phase, acknowledgement and independent cleanup remain truthful
 test('archive, stale, live and pending-save guards explain disabled review', () => {
   for (const [job, flags, reason] of [
     [{ archived: true }, {}, /Unarchive this job/],
-    [{}, { stale: true }, /has not been refreshed/],
     [{ job_state: 'running', effect_state: 'intent' }, {}, /setup owner is still active/],
     [{ persistence_in_flight: true }, {}, /Saving the setup status is in progress/],
   ]) {
@@ -46,6 +45,10 @@ test('archive, stale, live and pending-save guards explain disabled review', () 
     assert.match(html, reason);
     assert.equal(calls, 0);
   }
+  // A row whose last read failed is disabled until the next push reads it again, with no staleness notice.
+  const stale = boardSetup({}, { stale: true }).html;
+  assert.match(stale, /<button[^>]+disabled=""/);
+  assert.doesNotMatch(stale, /has not been refreshed|Check again/);
   const busy = boardSetup({}, { busy: true }).html;
   assert.match(busy, /<button[^>]+disabled=""/);
   assert.match(busy, /role="status">Saving setup acknowledgment/);

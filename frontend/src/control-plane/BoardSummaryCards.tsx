@@ -1,11 +1,10 @@
 import type { ReactElement } from 'react';
 import { failedRecentlyCount, type BoardRow } from './boardWork';
-import { stateFor } from '../state-vocab';
 import './BoardSummaryCards.css';
 
 export interface BoardSummaryCardsProps {
   readonly recent: readonly BoardRow[];
-  /** Holds plus parked ceilings waiting on the operator; undefined while either read is unobserved. */
+  /** Holds plus parked ceilings waiting on the operator; undefined until the first count arrives. */
   readonly rulings: number | undefined;
 }
 
@@ -20,11 +19,9 @@ function Card({ label, value, note, attention }: { readonly label: string; reado
 /** What waits on the operator and what failed recently. Each figure is shown once: working count and spend belong to the top bar and the usage strip. */
 export function BoardSummaryCards({ recent, rulings }: BoardSummaryCardsProps): ReactElement {
   const failed = failedRecentlyCount(recent);
-  const agentStepFailed = recent.filter((row) => row.state === stateFor('failed') && row.agentStep === true).length;
+  // Before the first count arrives the tile shows a dash; how the counts were read is not the person's business.
   return <ul className="boardCards" aria-label="Overall status">
-    <Card label="Needs your ruling" value={rulings === undefined ? 'reading' : String(rulings)}
-      note={rulings === undefined ? 'not observed yet: holds and parked ceilings have not been read' : undefined} attention={(rulings ?? 0) > 0} />
-    <Card label="Failed recently" value={String(failed)} attention={failed > 0}
-      note={agentStepFailed > 0 ? `${agentStepFailed} failed agent tool step${agentStepFailed === 1 ? '' : 's'} not counted; see Recent jobs` : undefined} />
+    <Card label="Needs your ruling" value={rulings === undefined ? '—' : String(rulings)} attention={(rulings ?? 0) > 0} />
+    <Card label="Failed recently" value={String(failed)} attention={failed > 0} />
   </ul>;
 }

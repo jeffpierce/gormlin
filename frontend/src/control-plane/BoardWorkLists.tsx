@@ -29,20 +29,18 @@ function Table({ rows, recent, props, now }: { rows: readonly BoardRow[]; recent
 export function BoardWorkLists(props: BoardWorkListsProps) {
   const { work, active = true } = props;
   const now = useNow(active && work.active.length > 0);
-  const errors = Object.values(work.errors);
+  // A list with nothing in it is not drawn; a source that failed to read is logged, and its last good rows stay.
   return <>
-    {errors.length > 0 && <div className="boardWork__errors" role="status">{errors.map((message) => <p key={message}>{message}</p>)}</div>}
-    {work.errors.setup && <button type="button" disabled={work.setupChecking} onClick={() => void work.checkSetupAgain()} aria-label="Check setup history again">{work.setupChecking ? 'Checking setup history…' : 'Check again'}</button>}
-    <section className="boardWork" aria-labelledby="board-active-heading">
-      <h3 id="board-active-heading">Active agents {!work.errors.setup && <span className="boardWork__count">{work.active.length}</span>}</h3>
-      {work.active.length === 0 ? <p className="boardSurface__empty">{work.loading ? 'Reading active work.' : work.errors.setup ? 'Setup history is unavailable; other active work is shown when available.' : errors.length ? 'No active work was found in the available reads.' : 'Nothing is working right now.'}</p> : <Table rows={work.active} recent={false} props={props} now={now} />}
-    </section>
+    {work.active.length > 0 && <section className="boardWork" aria-labelledby="board-active-heading">
+      <h3 id="board-active-heading">Active agents <span className="boardWork__count">{work.active.length}</span></h3>
+      <Table rows={work.active} recent={false} props={props} now={now} />
+    </section>}
     {Object.entries(work.stopErrors).filter(([key]) => ![...work.active, ...work.recent].some((row) => row.key === key)).map(([key, message]) =>
       <p className="boardSurface__error" role="alert" key={key}>{message}</p>)}
-    <section className="boardWork" aria-labelledby="board-recent-heading">
-      <h3 id="board-recent-heading">Recent jobs {!work.errors.setup && <span className="boardWork__count">{work.recent.length}</span>}</h3>
-      {work.recent.length === 0 ? <p className="boardSurface__empty">{work.loading ? 'Reading recent work.' : work.errors.setup ? 'Setup history is unavailable; other recent jobs are shown when available.' : errors.length ? 'No finished jobs or runs were found in the available reads.' : 'No finished jobs or runs yet.'}</p> : <Table rows={work.recent} recent props={props} now={now} />}
-    </section>
+    {work.recent.length > 0 && <section className="boardWork" aria-labelledby="board-recent-heading">
+      <h3 id="board-recent-heading">Recent jobs <span className="boardWork__count">{work.recent.length}</span></h3>
+      <Table rows={work.recent} recent props={props} now={now} />
+    </section>}
     {Object.entries(work.fileErrors).filter(([key]) => !key.startsWith('setup:') && ![...work.active, ...work.recent].some((row) => row.key === key)).map(([key, message]) =>
       <p className="boardSurface__error" role="alert" key={key}>{message} <button type="button" disabled={work.fileBusy.has(key)} onClick={() => work.retryFile(key)}>Retry</button></p>)}
     <BoardArchived archived={work.archived} onOpenConversation={props.onOpenConversation} setupJobs={work.setupJobs} setupIsCurrent={work.setupIsCurrent} setupBusy={work.fileBusy} setupErrors={work.fileErrors} onAcknowledgeSetup={(job) => void work.acknowledgeSetup(job)} />

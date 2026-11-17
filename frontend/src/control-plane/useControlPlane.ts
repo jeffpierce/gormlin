@@ -3,6 +3,7 @@ import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
 import type { DAGMutation, DAGRunStopCommand, DAGSnapshot } from '../bridge/generated/dag.gen';
 import { defaultRun } from '../dag/newestRun';
+import { reportBoardReadFailure, reportBoardReadRecovered } from './boardReadFailure';
 
 export interface HoldTarget {
   readonly runId: string;
@@ -119,7 +120,7 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
       const autoRunId = choice && choice.run.run_id !== selected.runId ? choice.run.run_id : '';
       // With no run selected yet the page alone is a true observation. An earlier default keeps its own detail
       // and holds until the new default's detail is read, so a failed read leaves the last observed run in view.
-      if (!autoRunId || !selected.runId) { setSnapshot(next); setError(null); }
+      if (!autoRunId || !selected.runId) { setSnapshot(next); setError(null); reportBoardReadRecovered('runs'); }
       if (choice && autoRunId) {
         // The page query carried no run or the earlier default; the new default's detail and holds need their own read.
         const withRun = await client.queryDAG({ run_id: autoRunId,
@@ -130,13 +131,17 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
         console.info('control_plane.run.default_selected', { run_id: autoRunId, reason: choice.reason, state: choice.run.state, created_at: choice.run.created_at, previous_run_id: selected.runId || undefined, page_runs: withRun.runs.length, generated_at: withRun.generated_at });
         selection.current = { ...selected, runId: autoRunId };
         setSelectedRunId(autoRunId);
-        setSnapshot(withRun); setError(null);
+        setSnapshot(withRun); setError(null); reportBoardReadRecovered('runs');
       }
     } catch (failure) {
       // A failed or expired background read keeps the last observed snapshot and shows nothing (the bridge already
       // logged the cause); only a reply for the wrong run is a fault the operator must see. Stop commands carry the
       // run revision, so the host refuses a stale one with its own typed failure.
-      if (failure instanceof RunMismatch && mounted.current && token === generation.current) setError(controlPlaneError(failure));
+      // That fault holds the run's Stop until the next read; it is logged once per cause, not drawn.
+      if (failure instanceof RunMismatch && mounted.current && token === generation.current) {
+        setError(controlPlaneError(failure));
+        reportBoardReadFailure('runs', 'run_mismatch');
+      }
     } finally {
       if (inFlight.current === flight) {
         inFlight.current = null;

@@ -16,8 +16,8 @@ export interface BoardGoal {
   readonly runsMore: boolean;
 }
 
-/** How many standing agents the Board reads goals for in one pass. */
-export const BOARD_GOAL_AGENTS = 12;
+/** How many goal reads the Board has in flight at once: it bounds concurrent host requests, never how many agents are read. */
+const GOAL_READS_AT_ONCE = 12;
 const trim = (text: string, max: number) => { const flat = text.replace(/\s+/g, ' ').trim(); return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat; };
 
 /** One Board row for a goal that is not completed or stopped. */
@@ -37,21 +37,22 @@ export function goalRow(goal: GoalView, scope: BoardGoal['scope']): BoardRow {
 }
 
 /** Reads live goals for the standing agents in the catalog (a read lists the agent's goals across its conversations). */
-export async function readBoardGoals(client: HostClient, catalog: readonly ConversationCatalogEntry[]): Promise<{ rows: BoardRow[]; note: string }> {
+export async function readBoardGoals(client: HostClient, catalog: readonly ConversationCatalogEntry[]): Promise<BoardRow[]> {
   const agents = new Map<string, string>();
   for (const entry of catalog) if (!agents.has(entry.standing_agent_id)) agents.set(entry.standing_agent_id, entry.conversation_id);
-  const picked = [...agents].slice(0, BOARD_GOAL_AGENTS);
+  const all = [...agents];
   const seen = new Set<string>();
   const rows: BoardRow[] = [];
-  await Promise.all(picked.map(async ([standingAgentId, conversationId]) => {
-    const scope = { conversation_id: conversationId, standing_agent_id: standingAgentId };
-    const reply = await client.readGoals(scope, { allPages: true, excludeCompleted: true, projection: 'current' });
-    for (const goal of reply.goals) {
-      if (!goalIsLive(goal) || seen.has(goal.goal_id)) continue;
-      seen.add(goal.goal_id);
-      rows.push(goalRow(goal, { conversation_id: goal.target.current.conversation_id || conversationId, standing_agent_id: standingAgentId }));
-    }
-  }));
-  const note = agents.size > picked.length ? `Goals were read for ${picked.length} of ${agents.size} standing agents.` : '';
-  return { rows, note };
+  for (let at = 0; at < all.length; at += GOAL_READS_AT_ONCE) {
+    await Promise.all(all.slice(at, at + GOAL_READS_AT_ONCE).map(async ([standingAgentId, conversationId]) => {
+      const scope = { conversation_id: conversationId, standing_agent_id: standingAgentId };
+      const reply = await client.readGoals(scope, { allPages: true, excludeCompleted: true, projection: 'current' });
+      for (const goal of reply.goals) {
+        if (!goalIsLive(goal) || seen.has(goal.goal_id)) continue;
+        seen.add(goal.goal_id);
+        rows.push(goalRow(goal, { conversation_id: goal.target.current.conversation_id || conversationId, standing_agent_id: standingAgentId }));
+      }
+    }));
+  }
+  return rows;
 }
