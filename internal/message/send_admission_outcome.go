@@ -14,6 +14,9 @@ func (a *Authority) finishSendAdmission(ctx context.Context, job *dispatchJob, a
 	if admissionErr != nil {
 		var inboxUnsettled *seam.InboxStartAdmissionUnsettledError
 		hold, _ := ctx.Value(inboxStartReservationKey{}).(seam.InboxStartHold)
+		if a.inboxStartRefusedBeforeAdmission(ctx, hold, op.operationID, admissionErr) {
+			hold = nil
+		}
 		if hold != nil && (!errors.As(admissionErr, &inboxUnsettled) || inboxUnsettled.OperationID == op.operationID) {
 			pending, retainErr := a.retainInboxStart(ctx, job, accepted, pooled)
 			if pending != nil {

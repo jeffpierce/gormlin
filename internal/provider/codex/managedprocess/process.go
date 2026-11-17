@@ -35,6 +35,8 @@ type Process struct {
 	eventBytes  int
 	failed      chan struct{}
 	done        chan struct{}
+	stopping    chan struct{}
+	consumed    atomic.Bool
 	failOnce    sync.Once
 	closeOnce   sync.Once
 	closed      atomic.Bool
@@ -65,7 +67,7 @@ func (p *Process) Affinity() seam.NativeHomeAffinity {
 	}
 	return p.affinity
 }
-func (p *Process) Notifications() <-chan Event { return p.events }
+func (p *Process) Notifications() <-chan Event { p.consumed.Store(true); return p.events }
 func (p *Process) Done() <-chan struct{}       { return p.done }
 
 // Failure preserves semantic output loss independently of successful cleanup.
@@ -135,6 +137,9 @@ func (p *Process) Close() error {
 	}
 	p.closeOnce.Do(func() {
 		p.closed.Store(true)
+		if p.stopping != nil {
+			close(p.stopping)
+		}
 		if p.gate != nil {
 			p.closeErr = p.gate.Close()
 		}
@@ -180,7 +185,10 @@ func (p *Process) releaseQueuedEvents() {
 	}
 }
 
-const maxQueuedEventBytes = 16 << 20
+// maxQueuedEventBytes bounds the host memory held by events that were read
+// but not yet routed. It is reached only when routing has stopped; an event
+// returns its bytes as soon as it is routed.
+const maxQueuedEventBytes = 256 << 20
 
 func (p *Process) enqueue(method string, params json.RawMessage, request bool) bool {
 	return p.enqueueRequest(method, params, request, false, "", nil)
@@ -221,11 +229,16 @@ func (p *Process) enqueueEvent(event Event, size int, method string) bool {
 		p.eventMu.Unlock()
 		return true
 	default:
-		p.eventMu.Unlock()
+	}
+	p.eventMu.Unlock()
+	if !p.consumed.Load() {
+		// Nothing reads events until the process is open; a full queue then
+		// means the open itself cannot complete.
 		event.Release()
 		p.overflow("event_queue_full", method, size)
 		return false
 	}
+	return p.waitForConsumer(event, method)
 }
 
 func (p *Process) enqueueToolCall(params json.RawMessage, reply func(any, error)) bool {

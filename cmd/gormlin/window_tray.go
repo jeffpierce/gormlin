@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/shell"
@@ -14,10 +13,9 @@ import (
 // shows: work running and rulings waiting for the operator.
 func attachTrayStatus(sh *shell.Shell, work seam.GlobalWorkReader) {
 	sh.SetTrayStatusSource(func(ctx context.Context) (int, int, error) {
+		// A reader that could not be consulted leaves its work out of the
+		// count; the observed work is still shown, as it is in the top bar.
 		counts, err := work.GlobalWorkCounts(ctx)
-		if err == nil && (len(counts.Issues) != 0 || counts.Unobserved != 0) {
-			err = errors.New("some work activity is unobserved")
-		}
 		return counts.Running, counts.Holds, err
 	})
 }

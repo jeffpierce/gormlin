@@ -15,10 +15,6 @@ export function useGlobalWorkObservation(client: HostClient, ready: HostReady | 
   const [error, setError] = useState<string | null>(null);
   const readRef = useRef<() => Promise<void>>(async () => undefined);
   const retry = useCallback(() => readRef.current(), []);
-  // The host retains qualified operations while reporting unavailable readers.
-  const partial = (value: HostReady['global_work_counts'] | undefined) =>
-    ((value as (HostReady['global_work_counts'] & { issues?: readonly unknown[] }) | undefined)?.issues?.length ?? 0) > 0
-    || (value?.unobserved ?? 0) > 0;
   const apply = useCallback((value: HostReady['global_work_counts'] | undefined) => {
     const observations = (value?.operations ?? []) as readonly ActiveWorkItem[];
     write((items) => {
@@ -32,8 +28,9 @@ export function useGlobalWorkObservation(client: HostClient, ready: HostReady | 
   }, [write]);
   useEffect(() => {
     if (ready === null) { setCounts(undefined); apply(undefined); setError(null); return undefined; }
-    setCounts(ready.global_work_counts); apply(ready.global_work_counts);
-    setError(partial(ready.global_work_counts) ? 'Some live work could not be observed. Retry to refresh.' : null);
+    // A reader the host could not consult leaves its work out of the count;
+    // the work that was observed is still counted and shown.
+    setCounts(ready.global_work_counts); apply(ready.global_work_counts); setError(null);
     let disposed = false, failed = false, again = false;
     let pending: Promise<void> | null = null;
     // Pushes and explicit retry share one reader. Demand arriving during a read
@@ -49,8 +46,7 @@ export function useGlobalWorkObservation(client: HostClient, ready: HostReady | 
             if (disposed) return;
             if (value.scope !== 'host-active-work' || value.completeness !== 'active-only'
               || !Number.isFinite(Date.parse(value.as_of))) throw new Error('Unqualified global-work snapshot');
-            setCounts(value); apply(value);
-            setError(partial(value) ? 'Some live work could not be observed. Retry to refresh.' : null);
+            setCounts(value); apply(value); setError(null);
             if (failed) reportActiveUIEvent({ level: 'info', event: 'global_work.read.recovered', surface: 'shell' });
             failed = false;
           } catch (cause) {
@@ -73,5 +69,5 @@ export function useGlobalWorkObservation(client: HostClient, ready: HostReady | 
   useEffect(() => {
     if (ready !== null) apply(counts);
   }, [apply, controllers, counts, ready]);
-  return { counts: partial(counts) ? undefined : counts, error, retry };
+  return { counts, error, retry };
 }

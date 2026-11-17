@@ -64,7 +64,7 @@ func (l *Launcher) open(ctx context.Context, home *managedhome.Home, admission A
 	if err != nil {
 		return nil, err
 	}
-	p := &Process{lease: lease, releaseSlot: releaseSlot, affinity: affinity, log: l.log, events: make(chan Event, 128), failed: make(chan struct{}), done: make(chan struct{}), shared: shared}
+	p := &Process{lease: lease, releaseSlot: releaseSlot, affinity: affinity, log: l.log, events: make(chan Event, 128), failed: make(chan struct{}), done: make(chan struct{}), stopping: make(chan struct{}), shared: shared}
 	defer func() {
 		if !keepSlot {
 			p.closed.Store(true)
