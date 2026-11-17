@@ -82,6 +82,12 @@ static void put_prefix(line_t* l, const char* severity) {
   put(l, g_type);
 }
 
+static int all_digits(const WCHAR* s) {
+  if (s == NULL || *s == 0) return 0;
+  for (; *s != 0; s++) if (*s < L'0' || *s > L'9') return 0;
+  return 1;
+}
+
 static void emit(line_t* l) {
   DWORD wrote = 0;
   HANDLE out = g_log_file != INVALID_HANDLE_VALUE ? g_log_file : g_stderr;
@@ -207,7 +213,10 @@ void shim_child_crash_recorder_install(void) {
   g_type[i] = 0;
   g_main_thread = GetCurrentThreadId();
   g_stderr = GetStdHandle(STD_ERROR_HANDLE);
-  if (log_path != NULL && log_path[0] != 0) {
+  /* The engine gives a child its log as an inherited handle number, not a
+   * path. A number is never opened as a file: that would create a file of
+   * that name in whatever folder the application was started from. */
+  if (log_path != NULL && log_path[0] != 0 && !all_digits(log_path)) {
     g_log_file = CreateFileW(log_path, FILE_APPEND_DATA,
                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                              NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -218,7 +227,8 @@ void shim_child_crash_recorder_install(void) {
   put_prefix(&l, installed ? "INFO" : "WARNING");
   put(&l, installed ? " recorder=installed" : " recorder=not_installed");
   put(&l, " log_file=");
-  put(&l, g_log_file != INVALID_HANDLE_VALUE ? "open" : log_path == NULL ? "not_given" : "open_failed");
+  put(&l, g_log_file != INVALID_HANDLE_VALUE ? "open" : log_path == NULL ? "not_given"
+          : all_digits(log_path) ? "handle_number_not_opened" : "open_failed");
   if (open_error != 0) {
     put(&l, " open_error=");
     put_dec(&l, open_error, 0);

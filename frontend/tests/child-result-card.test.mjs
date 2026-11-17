@@ -42,13 +42,14 @@ function assertCard(html, { open = true, name = 'Scout', title = 'Ping check' } 
   assert.doesNotMatch(markup, /transcript_blocks|schema_version/);
 }
 
-test('a declared child result is a card when stored, delivered at a tool round, live and pending', () => {
+test('a declared child result is a card when stored, delivered at a tool round and live; waiting, it is not drawn in the chat', () => {
   const seven = item();
   assertCard(renderRows(entryRows([entry(seven)])));
   assertCard(renderRows(withChronology(responseRows(workingResponseContent(working(seven, { inbox_child_result: declared('result-7') }))))));
   const live = []; appendInboxFrame(live, seven);
   assertCard(renderRows(withChronology(live)));
-  assertCard(renderPending({ ...seven, state: 'pending' }), { open: false });
+  // A worker's result waiting for the agent is the agent's input, not part of the person's chat.
+  assert.equal(renderPending({ ...seven, state: 'pending' }), '');
 });
 
 test('before its label is read, the card names the agent from the content', () => {

@@ -15,21 +15,25 @@ const chips = [{ item_id: '59cdd1fe-7fef-49c6-b600-dc68b99f357a', origin: 'opera
   .map(({ text, ...item }) => ({ held: false, item: { ...item, conversation_id: 'cacf621f438b4ac30af130eb8e5a8fa7',
     content: { blocks: [{ type: 'text', text }] }, state: 'preparing', revision: 2, created_at: '2026-10-18T11:12:00Z' } }));
 
+// A waiting item's only state word is Queued: passive (no menu) or the summary of its menu.
+const passiveQueued = (html) => (html.match(/>Queued<\/span>(?!<\/summary>)/g) ?? []).length;
+
 test('one accepted human+child batch has one identical passive label and retains differing or actionable item states', () => {
   const before = structuredClone(chips);
   const html = renderPendingBatch(chips);
-  assert.equal((html.match(/>Sending<\/span>/g) ?? []).length, 1);
+  assert.equal(passiveQueued(html), 1);
+  assert.doesNotMatch(html, /Sending|Delivery uncertain/);
   for (const chip of chips) assert.equal((html.match(new RegExp(`data-inbox-item="${chip.item.item_id}"`, 'g')) ?? []).length, 1);
   assert.equal((html.match(/>RESUME87_HUMAN</g) ?? []).length, 1);
   assert.equal((html.match(/>RESUME87_CHILD /g) ?? []).length, 1);
   assert.deepEqual(chips, before, 'presentation does not remove or mutate the actual inbox items');
   const mixed = renderPendingBatch([chips[0], { ...chips[1], item: { ...chips[1].item, state: 'pending' } }]);
-  assert.equal((mixed.match(/>Sending<\/span>/g) ?? []).length, 1);
+  assert.equal(passiveQueued(mixed), 1);
   assert.match(mixed, />Queued<\/span><\/summary>/); assert.match(mixed, />Edit<\/button>/); assert.match(mixed, />Remove<\/button>/);
   const errors = renderPendingBatch(chips.map((chip) => ({ ...chip, error: `Unconfirmed ${chip.item.item_id}`, item: { ...chip.item, state: 'pending' } })));
-  assert.equal((errors.match(/>Unconfirmed [0-9a-f-]{32,36}<\/span><\/summary>/g) ?? []).length, 2);
+  assert.equal((errors.match(/>Queued<\/span><\/summary>/g) ?? []).length, 2);
   assert.equal((errors.match(/>Check saved submission<\/button>/g) ?? []).length, 2);
-  for (const chip of chips) assert.match(errors, new RegExp(`Unconfirmed ${chip.item.item_id}`));
+  for (const chip of chips) assert.match(errors, new RegExp(`role="alert">Unconfirmed ${chip.item.item_id}<`));
   const pending = renderPendingBatch(chips.map((chip) => ({ ...chip, item: { ...chip.item, state: 'pending' } })));
   assert.equal((pending.match(/>Queued<\/span><\/summary>/g) ?? []).length, 2);
   assert.equal((pending.match(/>Edit<\/button>/g) ?? []).length, 2);
