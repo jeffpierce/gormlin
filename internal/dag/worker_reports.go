@@ -7,10 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const (
-	maxReportText = 4096
-	maxReports    = 32
-)
+const maxReportText = 4096
 
 var _ seam.DAGWorkerReports = (*Store)(nil)
 
@@ -36,9 +33,6 @@ func (s *Store) LogWorkerReport(ctx context.Context, actor seam.LiveControlActor
 		_, a := r.attempt(target.AttemptID)
 		if a == nil {
 			return invalid("report_attempt", "The reporting worker's attempt no longer exists.")
-		}
-		if len(a.Reports) >= maxReports {
-			return invalid("report_bound", "This attempt already logged the maximum 32 reports.")
 		}
 		out = reportDoc{Sequence: len(a.Reports) + 1, Kind: kind, Text: text, CreatedAt: now()}
 		a.Reports = append(a.Reports, out)

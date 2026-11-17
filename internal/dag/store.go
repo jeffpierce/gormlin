@@ -19,7 +19,6 @@ import (
 const (
 	producerKind     = seam.DAGRunWorkProducerKind
 	producerRevision = int64(1)
-	maxTasks         = 32
 	maxAttempts      = 8
 	maxLogs          = 1000
 	maxRecentLogs    = 100

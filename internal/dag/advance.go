@@ -29,7 +29,7 @@ func (s *Store) Advance(ctx context.Context, runID seam.OpaqueID, limit int) (in
 	if err != nil {
 		return count, err
 	}
-	ids, err := s.readyTaskIDs(runID, maxTasks)
+	ids, err := s.readyTaskIDs(runID)
 	if err != nil {
 		return count, err
 	}
@@ -59,7 +59,7 @@ func (s *Store) Advance(ctx context.Context, runID seam.OpaqueID, limit int) (in
 
 // readyTaskIDs lists ready tasks, then held tasks that never had an attempt
 // and were not held within the last second.
-func (s *Store) readyTaskIDs(runID seam.OpaqueID, limit int) ([]seam.OpaqueID, error) {
+func (s *Store) readyTaskIDs(runID seam.OpaqueID) ([]seam.OpaqueID, error) {
 	var ids []seam.OpaqueID
 	err := s.read(runID, func(r *runDoc) error {
 		if r.StopRequested {
@@ -79,9 +79,6 @@ func (s *Store) readyTaskIDs(runID seam.OpaqueID, limit int) ([]seam.OpaqueID, e
 			}
 		}
 		ids = append(ids, heldIDs...)
-		if len(ids) > limit {
-			ids = ids[:limit]
-		}
 		return nil
 	})
 	return ids, err

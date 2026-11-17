@@ -28,11 +28,11 @@ func validateCreate(cmd seam.DAGCreateCommand) error {
 	if !utf8.ValidString(cmd.Definition.Title) || utf8.RuneCountInString(cmd.Definition.Title) > 200 {
 		return invalid("title_bound", "DAG title exceeds its bound")
 	}
-	if len(cmd.Definition.Tasks) < 1 || len(cmd.Definition.Tasks) > maxTasks {
-		return invalid("task_bound", "DAG task count is outside bounds")
+	// A run has as many tasks as its work needs; only an empty run is refused.
+	if len(cmd.Definition.Tasks) < 1 {
+		return invalid("task_bound", "A run needs at least one task")
 	}
 	seen := map[string]bool{}
-	edges := 0
 	for _, t := range cmd.Definition.Tasks {
 		if t.RouteModel != nil && !validDAGRouteChoice(t.RouteModel) {
 			return invalid("task_route_model", "DAG task route-model choice is incomplete")
@@ -50,10 +50,6 @@ func validateCreate(cmd seam.DAGCreateCommand) error {
 		if t.Effort != "" && !seam.ValidReasoningEffort(t.Effort) {
 			return invalid("task_effort", "DAG task effort is not a valid native effort token")
 		}
-		edges += len(t.DependsOn)
-		if len(t.DependsOn) > maxTasks {
-			return invalid("edge_bound", "DAG dependency list is oversized")
-		}
 		local := map[string]bool{}
 		for _, d := range t.DependsOn {
 			if !boundedDAGText(d, 64) || d == t.Key || local[d] {
@@ -61,9 +57,6 @@ func validateCreate(cmd seam.DAGCreateCommand) error {
 			}
 			local[d] = true
 		}
-	}
-	if edges > 256 {
-		return invalid("edge_bound", "DAG edge count exceeds its bound")
 	}
 	for _, t := range cmd.Definition.Tasks {
 		for _, d := range t.DependsOn {

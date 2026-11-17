@@ -22,7 +22,7 @@ func Definition() tools.ToolDefinition {
  "decision":{"type":"string","enum":["accept","reject"]},
  "retry_choice":{"type":"string","maxLength":64},
  "text":{"type":"string","maxLength":4096,"description":"log_completed/log_suggested: the report; log_verdict: the reasons; accept_anyway/retry_at/cancel_task: the reason for the ruling"},
- "title":{"type":"string","maxLength":200},"tasks":{"type":"array","minItems":1,"maxItems":32,"items":{
+ "title":{"type":"string","maxLength":200},"tasks":{"type":"array","minItems":1,"items":{
  "type":"object","properties":{"key":{"type":"string","maxLength":64},"title":{"type":"string","maxLength":200},
  "standing_agent_id":{"type":"string"},"model_binding_id":{"type":"string"},"route_model":%s,
  "instructions":{"type":"string"},"effort":{"type":"string","maxLength":128},"depends_on":{"type":"array","items":{"type":"string"}},"reviews":{"type":"string","maxLength":64}},

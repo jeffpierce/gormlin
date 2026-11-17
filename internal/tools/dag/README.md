@@ -45,8 +45,7 @@ Jobs system and do not replace dependency orchestration.
 ## Worker reports and worktrees
 
 A worker records what it finished with `log_completed` and what it suggests next
-with `log_suggested` (each takes `text`, up to 4096 bytes, at most 32 per
-attempt). They are stored on the worker attempt in the job file and appear in
+with `log_suggested` (each takes `text`, up to 4096 bytes). They are stored on the worker attempt in the job file and appear in
 `status` under the attempt's `reports`, and in the Board run view.
 
 When the run workspace is a git repository, each worker attempt edits in its own
