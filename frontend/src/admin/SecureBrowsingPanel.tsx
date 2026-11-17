@@ -1,16 +1,22 @@
 import { CodedMessage } from '../shell/CodedMessage';
-import { subscribePushedRead } from '../bridge/stateTopic';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPushedReadController, ReadInvalidated, type PushedReadController } from '../bridge/stateTopic';
+import type { RecoveryContext } from '../bridge/reconnectController';
+import { usePaneRecoveryReader } from '../shell/paneRecovery';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { SecureBrowsingView, SessionView } from '../bridge/secureBrowsingClient';
 import { adminErrorText } from './adminErrorText';
 import { SecureBrowsingReach, reachDrafts, reachRules, type ReachDraft } from './SecureBrowsingReach';
 import './secureBrowsing.css';
 
-interface Draft { readonly issuer: string; readonly clientId: string; readonly reach: ReachDraft[] }
+interface Draft {
+  readonly issuer: string; readonly clientId: string; readonly reach: ReachDraft[];
+  // This protocol has no revision token; retain the original settings observation.
+  readonly base: SecureBrowsingView['settings'];
+}
 
 const draftOf = (view: SecureBrowsingView): Draft =>
-  ({ issuer: view.settings.sso.issuer, clientId: view.settings.sso.client_id, reach: reachDrafts(view.settings.reach) });
+  ({ issuer: view.settings.sso.issuer, clientId: view.settings.sso.client_id, reach: reachDrafts(view.settings.reach), base: view.settings });
 
 const stateText: Record<SessionView['state'], string> = {
   not_configured: 'SSO is not configured. Secure tabs open any site until an issuer and client ID are saved.',
@@ -34,23 +40,52 @@ function Copyable({ label, value, title, help }: { readonly label: string; reado
 }
 
 /** Admin's Secure browsing page: the SSO identity provider, its registration, the sign-in and the reach policy. */
-export function SecureBrowsingPanel({ client, onOpenBrowser }: { readonly client: HostClient; readonly onOpenBrowser?: () => void }) {
+export function SecureBrowsingPanel({ client, onOpenBrowser, visible = true }: {
+  readonly client: HostClient; readonly onOpenBrowser?: () => void; readonly visible?: boolean;
+}) {
   const [view, setView] = useState<SecureBrowsingView | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const mounted = useRef(true);
-  const read = useCallback(async () => {
-    try { const next = await client.secureBrowsingRead(); if (mounted.current) { setView(next); setDraft((current) => current ?? draftOf(next)); } }
-    catch (cause) { if (mounted.current) setError(adminErrorText(cause, 'Secure browsing state could not be read.')); }
-  }, [client]);
-  // The page is read once, and again whenever the host reports a sign-in started, completed, failed, ended or restored.
-  useEffect(() => {
+  const controller = useRef<PushedReadController | null>(null);
+  const shown = useRef(visible);
+  shown.current = visible;
+  useLayoutEffect(() => {
     mounted.current = true;
-    const stop = subscribePushedRead(client, 'secure_browsing', read);
-    return () => { mounted.current = false; stop(); };
-  }, [client, read]);
+    const owner = createPushedReadController(client, 'secure_browsing', async guard => {
+      try {
+        const next = await client.secureBrowsingRead();
+        guard.check();
+        setView(current => guard.isCurrent() ? next : current);
+        setDraft(current => guard.isCurrent() ? current ?? draftOf(next) : current);
+      } catch (cause) {
+        if (guard.isCurrent()) {
+          console.warn('admin.secure-browsing.read_failed', { reader: 'admin.secure-browsing',
+            epoch: guard.epoch, cause: cause instanceof ReadInvalidated ? 'superseded' : 'state-read-failed' });
+          setError(current => guard.isCurrent()
+            ? adminErrorText(cause, 'Secure browsing state could not be read.') : current);
+        }
+        throw cause;
+      }
+    }, { isCurrent: () => shown.current, initialRead: false });
+    controller.current = owner;
+    return () => {
+      mounted.current = false; owner.dispose();
+      if (controller.current === owner) controller.current = null;
+    };
+  }, [client]);
+  const refresh = useCallback((_epoch: number, context: RecoveryContext) => {
+    return controller.current?.refresh(context) ?? Promise.reject(new ReadInvalidated());
+  }, []);
+  const invalidate = useCallback(() => controller.current?.invalidate(), []);
+  usePaneRecoveryReader({ id: 'admin.secure-browsing', refresh, invalidate, visible });
+  // Initial/manual visibility demand and pushes share the required recovery drain.
+  useLayoutEffect(() => {
+    if (!visible) controller.current?.invalidate();
+    else void controller.current?.refresh().catch(() => undefined);
+  }, [client, visible]);
   const run = async (work: () => Promise<SecureBrowsingView>, done: string, resetDraft = false) => {
     setBusy(true); setError(null); setStatus(null);
     try {
@@ -64,8 +99,8 @@ export function SecureBrowsingPanel({ client, onOpenBrowser }: { readonly client
   const save = () => draft && run(() => client.secureBrowsingSave({ sso: { issuer: draft.issuer, client_id: draft.clientId }, reach: reachRules(draft.reach) }), 'Secure browsing settings saved. The next secure-tab navigation uses them.', true);
   const signIn = () => run(async () => { const next = await client.secureBrowsingSignIn(); onOpenBrowser?.(); return next; }, 'Sign-in opened in a secure tab. Finish it there.');
   const session = view?.session;
-  const saved = view?.settings.sso;
-  const dirty = Boolean(draft && saved && (draft.issuer !== saved.issuer || draft.clientId !== saved.client_id || JSON.stringify(reachRules(draft.reach)) !== JSON.stringify(view?.settings.reach)));
+  const saved = draft?.base.sso;
+  const dirty = Boolean(draft && saved && (draft.issuer !== saved.issuer || draft.clientId !== saved.client_id || JSON.stringify(reachRules(draft.reach)) !== JSON.stringify(draft.base.reach)));
   return <section className="adminView__section secureBrowsing" aria-labelledby="admin-secure-browsing-heading">
     <header className="adminView__pageHeader"><h1 id="admin-secure-browsing-heading">Secure browsing</h1><p title="Secure tabs keep nothing on disk except sealed cookies, and history when single sign-on is configured. A single sign-on (SSO) sign-in decides which sites they may open.">Secure tabs store sealed cookies, and history with SSO.</p></header>
     {error && <p role="alert" className="secureBrowsing__error"><CodedMessage text={error} /></p>}
