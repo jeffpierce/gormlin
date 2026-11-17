@@ -23,7 +23,8 @@ func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, co
 	}
 	reply := seam.ReviewActionReceipt{CommandID: command.CommandID, ProposalID: command.ProposalID, Action: command.Action}
 	var proposal Proposal
-	// Opening a file is a read, not a persisted review operation.
+	// Opening a file is a read, not a persisted review operation; unlock still
+	// pushes a run the sync below loaded or let go.
 	h.book.mu.Lock()
 	err := h.book.sync()
 	if err == nil {
@@ -33,7 +34,7 @@ func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, co
 			proposal = row.Proposal
 		}
 	}
-	h.book.mu.Unlock()
+	h.book.unlock()
 	if err != nil {
 		return reply, err
 	}

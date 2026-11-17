@@ -49,15 +49,22 @@ export function createFakeReviewHost(log: (line: string) => void, failNextLandin
   let rows = initialRows();
   let added = 2;
   let generation = 0;
+  // The host's review push (gormlin.state.changed.v1, topic review, scope the run) after each write of the run's rows.
+  const listeners = new Set<(event: { schema_version: string; correlation_id: string; payload: Record<string, unknown> }) => void>();
+  let pushes = 0;
+  const pushReview = () => { pushes += 1; const event = { schema_version: 'gormlin.state.changed.v1', correlation_id: `fixture-push-${pushes}`, payload: { topic: 'review', scope: FIXTURE_RUN, revision: 0, sequence: pushes } }; setTimeout(() => listeners.forEach((fn) => fn(event)), 0); };
+  const subscribeEvents = (fn: (event: { schema_version: string; correlation_id: string; payload: Record<string, unknown> }) => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
   const find = (id: string) => rows.find((row) => row.proposal.proposal_id === id);
   const step = (row: Row, state: ReviewProposalState, gen: number, note = '') => {
     if (gen !== generation) return;
     row.proposal = { ...row.proposal, state, needs_person: needsPerson(state) };
     log(`host  "${row.proposal.intent}" is now ${state}${note}`);
+    pushReview();
   };
   const receipt = (command: ReviewCommand, row: Row, state: ReviewActionReceipt['state'], extra: Partial<ReviewActionReceipt> = {}): ReviewActionReceipt => {
     const out: ReviewActionReceipt = { task_id: row.proposal.task_id ?? 'task', command_id: command.command_id, proposal_id: command.proposal_id, action: command.action, state, ...extra };
     row.actions = [out, ...row.actions.filter((item) => item.command_id !== command.command_id)].slice(0, 20);
+    pushReview();
     return out;
   };
   const refuse = (message: string): never => { log(`host  refused: ${message}`); throw Object.assign(new Error(message), { code: 'ERR-REVIEW-STATE' }); };
@@ -118,11 +125,11 @@ export function createFakeReviewHost(log: (line: string) => void, failNextLandin
 
   const uiEvent = async (event: UIEventInput) => { log(`app   ${event.level} ${event.event} ${JSON.stringify(event.fields ?? {})}`); return {}; };
   const exportDAGLog = async () => { throw new Error('This fixture has no transition log.'); };
-  const client = { reviewQuery, reviewCommand, uiEvent, exportDAGLog } as unknown as HostClient;
+  const client = { reviewQuery, reviewCommand, uiEvent, exportDAGLog, subscribeEvents } as unknown as HostClient;
   return {
     client,
-    reset: () => { generation += 1; rows = initialRows(); added = 2; log('host  run reset: two proposed changes'); },
-    addProposal: () => { added += 1; const row = rowOf(added + 10, `Extra change ${added - 1}`, 'A later task', [[`extra/change-${added}.txt`, [`change ${added}`]]]); rows.push(row); log(`host  new proposed change "${row.proposal.intent}"`); },
+    reset: () => { generation += 1; rows = initialRows(); added = 2; log('host  run reset: two proposed changes'); pushReview(); },
+    addProposal: () => { added += 1; const row = rowOf(added + 10, `Extra change ${added - 1}`, 'A later task', [[`extra/change-${added}.txt`, [`change ${added}`]]]); rows.push(row); log(`host  new proposed change "${row.proposal.intent}"`); pushReview(); },
     states: () => rows.slice().reverse().map((row) => `${row.proposal.intent}: ${row.proposal.state}`).join(' · '),
   };
 }

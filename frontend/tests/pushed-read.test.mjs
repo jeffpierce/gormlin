@@ -45,3 +45,14 @@ test('a scope filter ignores other scopes, and minGapMs coalesces a burst into o
   await new Promise((resolve) => setTimeout(resolve, 300)); assert.equal(reads, 2, 'the burst became one read when the gap ended');
   stop();
 });
+
+test('a scoped topic counts only its own scope while a plain topic beside it counts every scope', async () => {
+  const { client, push } = fixture(); let reads = 0;
+  const stop = subscribePushedRead(client, [{ topic: 'review', scope: 'run-a' }, 'config'], async () => { reads += 1; });
+  await settle(); assert.equal(reads, 1);
+  push('review', 'run-b'); await settle(); assert.equal(reads, 1, 'another run is ignored');
+  push('review', 'run-a'); await settle(); assert.equal(reads, 2, 'this run reads');
+  push('config'); await settle(); assert.equal(reads, 3, 'the plain topic reads on its global scope');
+  push('config', 'any'); await settle(); assert.equal(reads, 4, 'and on any scope');
+  stop(); push('review', 'run-a'); await settle(); assert.equal(reads, 4, 'a stopped subscription does not read');
+});

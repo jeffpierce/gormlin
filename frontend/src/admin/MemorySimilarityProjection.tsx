@@ -1,13 +1,16 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import type { HostClient } from '../bridge/client';
 import type { PalaceSimilarityClient } from '../bridge/palaceSimilarityClient';
 import type { PalaceSimilarityNeighborsReply, PalaceSimilarityTaskReply } from '../bridge/generated/palace.gen';
+import { subscribePushedRead } from '../bridge/stateTopic';
 import type { MemoryBankController } from './useMemoryBankController';
 import './memoryRelationships.css';
 import './memorySimilarityProjection.css';
 
 type Operation = { id: string; key: string; state: string };
 type Snapshot = { key: string; reply: PalaceSimilarityNeighborsReply };
-type Props = { readonly client: PalaceSimilarityClient; readonly memory: MemoryBankController; readonly busy: boolean };
+export type SimilarityClient = PalaceSimilarityClient & Pick<HostClient, 'subscribeEvents' | 'uiEvent'>;
+type Props = { readonly client: SimilarityClient; readonly memory: MemoryBankController; readonly busy: boolean };
 const errorText = (error: unknown): string => error instanceof Error ? error.message :
   typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string' ? error.message : 'The similarity operation could not be observed.';
 
@@ -68,15 +71,18 @@ export function MemorySimilarityProjection({ client, memory, busy }: Props) {
     } catch (cause) {
       if (mounted.current && active.current?.id === id) {
         const next = { ...active.current, state: 'unknown' }; active.current = next; setOperation(next);
-        setError(`Status is unknown. ${errorText(cause)} Retrying status; you can also try Stop.`);
+        setError(`Status is unknown. ${errorText(cause)} Check status again or try Stop.`);
       }
     }
   };
+  const readLatest = useRef(read); readLatest.current = read;
+  // The host pushes palace.similarity for this operation when Stop takes effect and when it completes, fails or is
+  // cancelled. One read when the watch starts catches a calculation that settled before it.
+  const watched = operation !== null && operation.state !== 'starting' ? operation.id : '';
   useEffect(() => {
-    if (!operation || operation.state === 'starting') return;
-    const timer = window.setTimeout(() => { void read(operation.id); }, operation.state === 'unknown' ? 5000 : 1500);
-    return () => window.clearTimeout(timer);
-  }, [operation, client]);
+    if (watched === '') return undefined;
+    return subscribePushedRead(client, 'palace.similarity', () => readLatest.current(watched), { scope: watched });
+  }, [client, watched]);
 
   const start = async () => {
     if (!memory.database || memory.selectedID === null || memory.dirty || active.current) return;
@@ -94,7 +100,7 @@ export function MemorySimilarityProjection({ client, memory, busy }: Props) {
       if (active.current?.id === id && stopWanted.current) await stop(id);
       if (mounted.current && active.current?.id === id) {
         const next = { ...initial, state: 'unknown' }; active.current = next; setOperation(next);
-        setError(`Start could not be confirmed. ${errorText(cause)} Retrying status before trying again.`);
+        setError(`Start could not be confirmed. ${errorText(cause)} Check status before trying again.`);
       }
     }
   };

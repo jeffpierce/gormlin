@@ -51,8 +51,9 @@ function statusLine(status: RouteDeciderStatus): { readonly line: string; readon
 }
 
 /** Admin > Route pools > Auto: whether Auto's local decision model is ready, and the one place to download it.
- * The chat model menu lists Auto only where it can run, so its setup lives here. While a download runs the status is
- * read every second (the host owns the download's state); otherwise it is read on open and on Check again. */
+ * The chat model menu lists Auto only where it can run, so its setup lives here. The status is read on open, on Check
+ * again and on each routing.auto push: the host pushes a status change, a download's start and end, and the running
+ * download's progress (a few times a second, scoped by the download's id). */
 export function RoutePoolsDecisionModel({ client }: { readonly client: HostClient }) {
   const [status, setStatus] = useState<RouteDeciderStatus | null>(null);
   const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
@@ -76,16 +77,11 @@ export function RoutePoolsDecisionModel({ client }: { readonly client: HostClien
     return () => { mounted.current = false; };
   }, [client]);
   // The host answers from the status it holds, probes Ollama behind the read and pushes routing.auto when it moves:
-  // Check again and a started Ollama show here without a wait on the page.
+  // Check again, a started Ollama and a download's progress show here without a wait on the page.
   useEffect(() => subscribeStateTopic(client, 'routing.auto', () => {
     void client.routeDeciderStatus().then(accept).catch(() => undefined);
   }), [client]);
   const pulling = status?.pull?.state === 'running';
-  useEffect(() => {
-    if (!pulling) return undefined;
-    const timer = setInterval(() => { void client.routeDeciderStatus().then(accept).catch(() => undefined); }, 1000);
-    return () => clearInterval(timer);
-  }, [client, pulling]);
   const shown = status ? statusLine(status) : { line: 'Checking…', detail: '' };
   const idle = busy || pulling;
   return <article className="routePools__pool" aria-labelledby={AUTO_SETUP_HEADING_ID}>

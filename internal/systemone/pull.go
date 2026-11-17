@@ -56,6 +56,7 @@ func (c *Client) StartPull(ctx context.Context) routing.DeciderStatus {
 	c.log.Info("routing: decision model download started", "receipt", true, "pull_id", id, "decision_model", spec.Model,
 		"model_digest", c.digestOf(spec), "download_bytes", spec.Bytes, "ollama_url", c.endpointLabel(), "actor", "operator",
 		"processor", sel.kind, "why", sel.why)
+	c.pullMoved()
 	go c.runPull(id, spec)
 	return c.Status(ctx)
 }
@@ -84,8 +85,9 @@ func (c *Client) runPull(id string, spec routing.DecisionSpec) {
 	c.pull.State, c.pull.Cause = state, cause
 	snapshot := *c.pull
 	c.mu.Unlock()
-	// The model is now present (or the download failed): the Auto rows and
-	// Admin's setup row read the new status.
+	// The download ended either way: the page reads it now, and again when the
+	// probe below finds the model present (or still absent) and its status moves.
+	c.pullMoved()
 	c.refreshHeld("download_ended")
 	if cause != "" {
 		c.log.Warn("routing: decision model download failed", "receipt", true, "pull_id", id, "decision_model", spec.Model,
@@ -137,6 +139,7 @@ func (c *Client) streamPull(ctx context.Context, cancel context.CancelFunc, id s
 			c.pull.TotalBytes, c.pull.CompletedBytes = line.Total, line.Completed
 		}
 		c.mu.Unlock()
+		c.pullProgressed(id)
 		if line.Status != last {
 			last = line.Status
 			c.log.Debug("routing: decision model download progress", "pull_id", id, "status", line.Status,

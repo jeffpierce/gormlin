@@ -48,7 +48,6 @@ export function useComposerSendHold(client: HostClient, ready: HostReady | null,
     if (identity === null) return;
     const targetConversation = conversationId;
     let disposed = false, reading = false, refreshPending = false, failures = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const publishTier = (tier: ResolvedPermissionTier | null, configRevision: number | null, cause: string) => {
       if (disposed) return;
       const previous = lastPublished.current.conversationId === targetConversation

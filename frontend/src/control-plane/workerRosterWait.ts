@@ -8,7 +8,7 @@ export type RosterRouteName = (accountId: string, routeId: string) => string | u
 
 /** A child's provider wait as its parent's roster shows it: the route, the
  * provider evidence that set the wait and the host's current resume time.
- * The roster re-reads every 2.5 s, so an ended or extended wait is replaced. */
+ * The roster reads again when the host pushes a jobs or global-work change, so an ended or extended wait is replaced. */
 export function workerRosterWaitText(wait: ProviderRouteWait | undefined, routeName?: RosterRouteName): string | undefined {
   if (!wait) return undefined;
   const until = Date.parse(wait.until);

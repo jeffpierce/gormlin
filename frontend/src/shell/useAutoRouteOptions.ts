@@ -95,8 +95,9 @@ export function useAutoRouteOptions(client: HostClient, view: ProviderTopology |
     window.addEventListener(ROUTE_POOLS_CHANGED, refresh);
     return () => window.removeEventListener(ROUTE_POOLS_CHANGED, refresh);
   }, [refresh]);
-  // The host answers Auto from the decision model status it holds and pushes routing.auto when that status moves.
-  useEffect(() => subscribeStateTopic(client, 'routing.auto', refresh), [client, refresh]);
+  // The host answers Auto from the decision model status it holds and pushes routing.auto when that status moves. A
+  // push scoped by a download's id is that download's progress, which these rows do not show.
+  useEffect(() => subscribeStateTopic(client, 'routing.auto', (scope) => { if (scope === '') refresh(); }), [client, refresh]);
   useEffect(() => {
     let live = true;
     const load = (base: AutoBase) => {

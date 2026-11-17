@@ -93,6 +93,13 @@ func (c *normalComposition) stateSources(ctx context.Context) error {
 	if w.computer != nil {
 		c.normal.deps.StateSources = append(c.normal.deps.StateSources, w.computer)
 	}
+	// A run's review rows (topic review) and a settled Microsoft 365 sign-in (topic ms365).
+	if c.review.store != nil {
+		c.normal.deps.StateSources = append(c.normal.deps.StateSources, c.review.store)
+	}
+	if source, ok := c.normal.deps.MS365.(bridge.StateSource); ok {
+		c.normal.deps.StateSources = append(c.normal.deps.StateSources, source)
+	}
 	return nil
 }
 

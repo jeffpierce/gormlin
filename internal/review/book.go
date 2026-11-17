@@ -75,6 +75,7 @@ type book struct {
 	// as a DAG job's sidecar change once the lock is released.
 	changes uint64
 	written int
+	pushes  reviewPushes // the runs to push once the lock is released (state_push.go)
 }
 
 func newBook(jobs *jobfiles.Store, log *slog.Logger) *book {
@@ -166,7 +167,7 @@ func (b *book) loadRun(run string) error {
 	}
 
 	b.runs[run] = struct{}{}
-	b.changes++
+	b.changed(run)
 	return nil
 }
 
@@ -177,7 +178,7 @@ func (b *book) evict(run string) {
 	b.captures = slices.DeleteFunc(b.captures, func(c *captureRow) bool { return c.RunID == run })
 	delete(b.runs, run)
 	delete(b.dirty, run)
-	b.changes++
+	b.changed(run)
 	b.log.Debug("review run left the active folder", "module", "review", "run_id", run)
 }
 
@@ -185,7 +186,7 @@ func (b *book) flush() error {
 	var first error
 	for run := range b.dirty {
 		// The run's rows in memory changed whether or not the write below lands.
-		b.changes++
+		b.changed(run)
 		file := runFile{Proposals: []*proposalRow{}, Actions: []*actionRow{}}
 		for _, p := range b.proposals {
 			if string(p.Proposal.RunID) == run {

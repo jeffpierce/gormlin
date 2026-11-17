@@ -70,6 +70,8 @@ type Client struct {
 	probing chan struct{}
 	sink    seam.StateChangeSink
 	pushes  int64
+	// progressPush is armed while a download progress push waits (pull_push.go).
+	progressPush *time.Timer
 }
 
 func New(cfg Config) *Client {

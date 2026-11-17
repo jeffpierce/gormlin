@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { MCPServerPatch } from '../bridge/configClient';
 import type { MS365Status } from '../bridge/ms365Client';
+import { subscribeStateTopic } from '../bridge/stateTopic';
 import { adminErrorText } from './adminErrorText';
 import { upsertTeamsServer } from './ms365ServerPatch';
 import './MCPServersSettings.css';
@@ -24,10 +25,10 @@ export function Ms365TeamsPanel({ client }: { readonly client: HostClient }) {
   const fail = (cause: unknown) => { if (mounted.current) setError(adminErrorText(cause, 'Microsoft 365 MCP operation failed.')); };
   const refresh = async () => { try { const next = await client.ms365Status(); if (mounted.current) setStatus(next); } catch (cause) { fail(cause); } };
   useEffect(() => { mounted.current = true; void refresh(); return () => { mounted.current = false; }; }, [client]);
+  // The host pushes ms365 when the browser sign-in settles (signed in, failed or cancelled); the panel reads it then.
+  useEffect(() => subscribeStateTopic(client, 'ms365', () => { void refresh(); }), [client]);
   useEffect(() => {
-    if (status?.state !== 'signing_in') { setNote((current) => (current?.startsWith('Your system browser') ? null : current)); return undefined; }
-    const timer = window.setInterval(() => void refresh(), 3000);
-    return () => window.clearInterval(timer);
+    if (status?.state !== 'signing_in') setNote((current) => (current?.startsWith('Your system browser') ? null : current));
   }, [status?.state]);
   const run = async (label: string, work: () => Promise<void>) => {
     setBusy(true); setError(null); setNote(label);

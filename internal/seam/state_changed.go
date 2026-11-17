@@ -45,6 +45,13 @@ const (
 	// StateTopicRoutingAuto says the decision model's status on the local Ollama moved (ready, a download ended, what
 	// Ollama holds). The Chat menu's Auto rows and Admin's Auto setup row read it again.
 	StateTopicRoutingAuto StateTopic = "routing.auto"
+	// StateTopicReview says a run's review rows moved (a change published, its state, a landing or revert started or
+	// settled, an action recorded). Its scope is the run id.
+	StateTopicReview StateTopic = "review"
+	// StateTopicMS365 says the Microsoft 365 sign-in settled (signed in, failed or cancelled).
+	StateTopicMS365 StateTopic = "ms365"
+	// StateTopicPalaceSimilarity says a Memory Bank similarity calculation moved. Its scope is the operation id.
+	StateTopicPalaceSimilarity StateTopic = "palace.similarity"
 )
 
 // StateScopeGlobal is the scope of a topic that has one state for the whole host.

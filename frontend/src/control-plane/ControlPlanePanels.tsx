@@ -19,7 +19,7 @@ import { TeamsSurface } from './TeamsSurface';
 import { useDAGTaskActions } from './useDAGTaskActions';
 import { RulingBanner } from './RulingBanner';
 import { useRulingBanner } from './useRulingBanner';
-import { useTeamsController } from './useTeamsController';
+import { useTeamsWhenReleased } from './useTeamsWhenReleased';
 import { useTeamsChannelsController } from './useTeamsChannelsController';
 import { TeamsChannelsPage } from '../admin/TeamsChannelsPage';
 import type { HoldTarget } from './useControlPlane';
@@ -68,7 +68,7 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
   }, [onNavigateToHold, onSelectSurface, plane.selectRun, plane.selectTask]);
   const rulingBanner = useRulingBanner(client, ready, onNavigateToHold);
   const teamsActive = TEAMS_UI_RELEASED && activeSurface === 'teams';
-  const teamsController = useTeamsController(client, enabled && TEAMS_UI_RELEASED, teamsActive);
+  const teamsController = useTeamsWhenReleased(client, enabled && TEAMS_UI_RELEASED, teamsActive);
   const teamsChannels = useTeamsChannelsController(client);
   useEffect(() => { if (TEAMS_UI_RELEASED && teamsActive && enabled && ready) void teamsChannels.refreshAll(); }, [teamsActive, enabled, ready, teamsChannels.refreshAll]);
   const onOpenTeamChannel = useCallback((channelId: string) => { teamsController.onTeamsSelectChannel('team', '', channelId); onSelectSurface('teams'); }, [onSelectSurface, teamsController.onTeamsSelectChannel]);

@@ -5,16 +5,15 @@ import type { ReviewActionReceipt, ReviewFileDiff, ReviewProposal } from '../bri
 import type { ReviewOpenTarget } from '../bridge/reviewProposal';
 import { useReviewCommandJournal } from './useReviewCommandJournal';
 import { canApproveReview, resolveReviewRequestedFile, reviewFileKey, reviewManifest, type ReviewManifestFile } from './reviewManifest';
-import { IdleBackoff } from '../bridge/idleBackoff';
+import { subscribePushedRead } from '../bridge/stateTopic';
 import { useReviewControlFlight } from './useReviewControlFlight';
 import { useReviewOfferDiagnostics } from './useReviewOfferDiagnostics';
 import { blankOlder, mergeById, mergeLatestById, noteOlderHistory, type OlderPage, type OlderWalk } from './reviewHistoryPages';
-import { defaultReviewSelection, REVIEW_SETTLING as SETTLING, type ReviewSelectionOrigin } from './reviewSelection';
+import { defaultReviewSelection, type ReviewSelectionOrigin } from './reviewSelection';
 import { useReviewLeave } from './useReviewLeave';
 
 const proposalKey = (item: ReviewProposal) => `${item.proposal_id}:${item.revision}:${item.digest}:${item.state}`;
 const diffKey = (item: ReviewProposal) => `${item.proposal_id}:${item.digest}`;
-const listSignature = (items: readonly ReviewProposal[], hasMore: boolean, nextCursor?: string) => `${items.map(proposalKey).join(',')}|${hasMore}|${nextCursor ?? ''}`;
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 const SUPERSEDED = Symbol('review read superseded');
 const validCursor = (cursor: unknown): cursor is string => typeof cursor === 'string' && /^[1-9]\d*$/.test(cursor);
@@ -95,15 +94,14 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
 
   useEffect(() => {
     if (!qualified || !runId) return;
-    // DECLARED EXCEPTION: review still polls because external Git edits and landing do not publish a change event.
-    // A push-based read needs a worktree watcher or a landing-owner change hook.
-    let alive = true; let busy = false; // Per-effect flight: an old completion cannot release a newer scope's flight.
-    let timer: ReturnType<typeof setTimeout> | undefined; const idle = new IdleBackoff(2000, 10_000);
+    // The list and the shown change are read once here and again on each push: the host pushes review (scope: this
+    // run) after every write of the run's review rows (a change published, its state, a landing or revert step, an
+    // action), and config when the run owner's access level (needs_person) or an agent's name may have moved. The rows
+    // are the host's retained snapshots, never the live working tree, so nothing outside those writes changes them.
+    let alive = true; // Per-effect: an old completion cannot write into a newer scope.
     const current = () => alive && isCurrent(view, selected);
-    const schedule = () => { if (alive) timer = setTimeout(() => void poll(), idle.delayMs()); };
-    const poll = async () => {
-      if (!alive || busy) return;
-      busy = true;
+    const readList = async () => {
+      if (!alive) return;
       try {
         const reply = await client.reviewQuery({ action: 'list', run_id: runId });
         if (!current()) return;
@@ -111,7 +109,6 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
         if (historyAnchor.current?.view !== view) historyAnchor.current = null;
         if (reply.has_more && validCursor(reply.next_cursor) && historyAnchor.current === null)
           historyAnchor.current = { view, cursor: reply.next_cursor };
-        idle.observe(listSignature(items, reply.has_more, reply.next_cursor));
         setList((previous) => {
           const anchorCursor = historyAnchor.current?.view === view ? historyAnchor.current.cursor : undefined; const proposals = mergeById(items, previous.view === view ? previous.proposals : []);
           return previous.view === view && previous.offeredKey === offeredKey && previous.proposals.length === proposals.length
@@ -125,7 +122,9 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
         const listed = items.find((item) => item.proposal_id === selected);
         if (!listed && !reply.has_more) {
           patch(view, selected, (previous) => ({ ...previous, stale: true, readError: 'The selected proposal is no longer listed for this run. Refresh to reconcile.' }));
-        } else if (observed && (listed ? listed.digest === observed.digest : reply.has_more) && !SETTLING.includes(observed.state)) {
+        } else if (observed && (listed ? listed.digest === observed.digest : reply.has_more)) {
+          // The shown change's state, actions and landing outcome are read here too, so a landing or revert in
+          // progress settles on the push of its next step.
           const fresh = await readProposal(selected, current);
           if (!current()) return;
           if (!fresh.proposal || fresh.proposal.proposal_id !== selected || fresh.proposal.run_id !== runId) throw new Error('The retained change identity no longer matches this run.');
@@ -140,10 +139,11 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
         }
       } catch (cause: unknown) {
         if (cause !== SUPERSEDED && current()) patch(view, selected, (previous) => ({ ...previous, stale: previous.proposal !== null || previous.stale, readError: messageOf(cause, 'Could not read proposed changes.') }));
-      } finally { busy = false; schedule(); }
+      }
     };
-    void poll();
-    return () => { alive = false; if (timer !== undefined) clearTimeout(timer); };
+    // One read now, then one per push; a push during a read becomes one more read after it (stateTopic.ts).
+    const stop = subscribePushedRead(client, [{ topic: 'review', scope: runId }, 'config'], readList);
+    return () => { alive = false; stop(); };
   }, [client, isCurrent, patch, qualified, readProposal, runId, selected, view, refreshId, offeredKey]);
 
   /** Walk from the first observed page boundary; first-page refreshes never shift this older-history read. */
@@ -241,27 +241,6 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
       .finally(() => { if (current()) patch(view, selected, (previous) => ({ ...previous, loading: false })); });
     return () => { alive = false; };
   }, [client, isCurrent, patch, qualified, readProposal, runId, selected, view, refreshId, target?.digest, target?.revision, target?.path, target?.location_id]);
-
-  const settlingId = detail.proposal !== null && SETTLING.includes(detail.proposal.state) ? detail.proposal.proposal_id : '';
-  useEffect(() => {
-    if (!qualified || settlingId === '') return;
-    let alive = true; let timer: ReturnType<typeof setTimeout>;
-    const current = () => alive && isCurrent(view, selected);
-    const observe = async () => {
-      try {
-        const reply = await readProposal(settlingId, current);
-        if (!current()) return;
-        if (!reply.proposal) throw new Error('Landing observation returned no change.');
-        const next = reply.proposal; const nextActions = reply.actions ?? [];
-        patch(view, selected, (previous) => ({ ...previous, proposal: same(previous.proposal, next) ? previous.proposal : next, actions: same(previous.actions, nextActions) ? previous.actions : nextActions,
-          ...(completedDiff.current === diffKey(next) ? { stale: false, readError: '' } : {}) }));
-        if (SETTLING.includes(next.state)) timer = setTimeout(() => void observe(), 1500);
-      } catch (cause) { if (cause !== SUPERSEDED && current()) patch(view, selected, (previous) => ({ ...previous, stale: true, readError: messageOf(cause, 'Landing outcome could not be read. Refresh to reconcile.') })); }
-    };
-    // DECLARED EXCEPTION: landing state is polled until the owner publishes state-change and Git outcome hooks.
-    timer = setTimeout(() => void observe(), 1000);
-    return () => { alive = false; clearTimeout(timer); };
-  }, [isCurrent, patch, qualified, readProposal, selected, settlingId, view]);
 
   const { proposal, stale } = detail;
   const approveKey = `approve:${view}:${selected}`, editorKey = `editor:${view}:${selected}`;

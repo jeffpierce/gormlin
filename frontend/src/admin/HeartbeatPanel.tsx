@@ -55,7 +55,7 @@ const activeHoldReason = (s: HeartbeatSchedule, occurrences: readonly HeartbeatO
 export function HeartbeatPanel({ client, agentID }: { readonly client: HostClient; readonly agentID: string; readonly topology: import('./providerTopologyObservation').ProviderTopologyObservation }) {
   const [schedules, setSchedules] = useState<readonly HeartbeatSchedule[] | null>(null);
   const [history, setHistory] = useState<Record<string, { occurrences: readonly HeartbeatOccurrence[]; hasMore: boolean }>>({});
-  const [interval, setInterval] = useState('30');
+  const [interval, setIntervalMinutes] = useState('30');
   const [timingKind, setTimingKind] = useState<TimingKind>('interval');
   const [cronExpr, setCronExpr] = useState('');
   const [prompt, setPrompt] = useState('');
@@ -214,7 +214,7 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
     void submit({ action: 'update', command: { ...heartbeatSettingsFromSchedule(s), command_id: crypto.randomUUID(), schedule_id: s.schedule_id,
       expected_revision: s.revision, enabled: false } });
   };
-  const edit = (s: HeartbeatSchedule) => { readGeneration.current += 1; setEditing(s); setPrompt(s.prompt.blocks.map((b) => b.text ?? '').join('\n')); setTimingKind(timingKindOf(s)); setCronExpr(s.cron ?? ''); setInterval(String((s.interval_seconds ?? 1800) / 60)); setEnabled(s.enabled); setStatus('Editing this heartbeat. Its saved route fields remain historical provenance; each occurrence enters the fixed conversation inbox and uses the current conversation selection on its next turn.'); };
+  const edit = (s: HeartbeatSchedule) => { readGeneration.current += 1; setEditing(s); setPrompt(s.prompt.blocks.map((b) => b.text ?? '').join('\n')); setTimingKind(timingKindOf(s)); setCronExpr(s.cron ?? ''); setIntervalMinutes(String((s.interval_seconds ?? 1800) / 60)); setEnabled(s.enabled); setStatus('Editing this heartbeat. Its saved route fields remain historical provenance; each occurrence enters the fixed conversation inbox and uses the current conversation selection on its next turn.'); };
   const release = (s: HeartbeatSchedule, o: HeartbeatOccurrence) => {
     if (pendingRelease) {
       if (pendingRelease.client === client && pendingRelease.agentID === agentID && pendingRelease.attempt.command.occurrence_id === o.occurrence_id) void submit(pendingRelease.attempt);
@@ -270,7 +270,7 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
       <h4>{editing ? 'Edit heartbeat' : 'New heartbeat'}</h4>
       {editing && <button type="button" disabled={busy} onClick={() => { setEditing(null); setPrompt(''); setEnabled(false); }}>Cancel edit</button>}
       <p className="heartbeat__help" title="The scheduled prompt is queued into this agent’s fixed conversation. The next shared inbox turn uses that conversation’s current selection.">Each run is queued into this agent’s own conversation.</p>
-      <HeartbeatTimingFields kind={timingKind} interval={interval} cron={cronExpr} disabled={busy} onKind={setTimingKind} onInterval={setInterval} onCron={setCronExpr} />
+      <HeartbeatTimingFields kind={timingKind} interval={interval} cron={cronExpr} disabled={busy} onKind={setTimingKind} onInterval={setIntervalMinutes} onCron={setCronExpr} />
       <label>Instructions<textarea rows={3} maxLength={60000} value={prompt} disabled={busy} onChange={(e) => setPrompt(e.target.value)} placeholder="What should this agent check or work on?" /></label>
       <label className="heartbeat__check"><input type="checkbox" checked={enabled} disabled={busy} onChange={(e) => setEnabled(e.target.checked)} />Enable recurring work when saved</label>
       <button type="submit" disabled={busy || !prompt.trim()}>{editing ? 'Save heartbeat changes' : 'Save heartbeat'}</button>

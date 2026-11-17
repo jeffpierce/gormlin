@@ -152,7 +152,12 @@ func (c *Client) SetStateChangeSink(sink seam.StateChangeSink) {
 	owner.mu.Unlock()
 }
 
-func (c *Client) publishStatusChange() {
+func (c *Client) publishStatusChange() { c.publish(seam.StateScopeGlobal) }
+
+// publish pushes routing.auto through the owner's sink. The scope is empty for
+// a status change and a download's id for that download's progress
+// (pull_push.go).
+func (c *Client) publish(scope string) {
 	owner := c
 	if c.owner != nil {
 		owner = c.owner
@@ -162,6 +167,6 @@ func (c *Client) publishStatusChange() {
 	sink, sequence := owner.sink, owner.pushes
 	owner.mu.Unlock()
 	if sink != nil {
-		sink.Changed(seam.StateTopicRoutingAuto, seam.StateScopeGlobal, sequence)
+		sink.Changed(seam.StateTopicRoutingAuto, scope, sequence)
 	}
 }

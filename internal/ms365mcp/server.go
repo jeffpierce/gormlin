@@ -133,28 +133,37 @@ func (m *Manager) finishSignIn(ctx context.Context, cancel context.CancelFunc, i
 	m.publishSignIn(ctx, id, op, res)
 }
 
+// publishSignIn records the current attempt's outcome and then tells the page;
+// a cancelled or replaced attempt's late completion changes nothing.
 func (m *Manager) publishSignIn(ctx context.Context, id uint64, op string, res childResult) {
+	if m.settleSignIn(ctx, id, op, res) {
+		m.signInSettled()
+	}
+}
+
+func (m *Manager) settleSignIn(ctx context.Context, id uint64, op string, res childResult) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if id != m.signInID || m.cancelIn == nil {
 		m.log.Info("ms365 sign-in completion discarded", "module", "mcp.ms365", "operation_id", op, "cause", "cancelled_or_replaced", "duration_ms", res.duration.Milliseconds())
-		return
+		return false
 	}
 	m.cancelIn = nil
 	if ctx.Err() != nil {
 		m.state, m.account, m.cause = "signed_out", "", "sign_in_cancelled"
 		m.log.Info("ms365 sign-in cancelled", "module", "mcp.ms365", "operation_id", op, "cause", ctx.Err().Error())
-		return
+		return true
 	}
 	report, ok := parseReport(res.stdout)
 	if res.err == nil && res.exit == 0 && ok && report.Success {
 		m.state, m.account, m.cause = "signed_in", report.UserData.UserPrincipalName, ""
 		m.log.Info("ms365 sign-in completed", "module", "mcp.ms365", "receipt", true, "operation_id", op, "duration_ms", res.duration.Milliseconds(), "account_present", m.account != "")
-		return
+		return true
 	}
 	m.state, m.cause = "signed_out", signInCause(res)
 	if ok && !report.Success && !aadsts.MatchString(res.stderr) {
 		m.cause = "sign_in_failed: " + redactLine(report.Message)
 	}
 	m.log.Warn("ms365 sign-in failed", "module", "mcp.ms365", "operation_id", op, "cause", m.cause, "exit", res.exit, "duration_ms", res.duration.Milliseconds())
+	return true
 }

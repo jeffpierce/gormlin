@@ -21,11 +21,23 @@ type similarityTask struct {
 type similarityTasks struct {
 	mu    sync.Mutex
 	items map[string]*similarityTask
+	// sink tells the page that a calculation moved (palace.similarity, scoped by
+	// the operation id): Stop took effect, or it completed, failed or was cancelled.
+	sink seam.StateChangeSink
 }
 
 func (r *Router) taskOwner() *similarityTasks {
-	r.similarityOnce.Do(func() { r.similarityTasks = &similarityTasks{items: make(map[string]*similarityTask)} })
+	r.similarityOnce.Do(func() {
+		r.similarityTasks = &similarityTasks{items: make(map[string]*similarityTask), sink: r.StateChanges()}
+	})
 	return r.similarityTasks
+}
+
+// changed pushes palace.similarity for one operation; call it after t.mu is released.
+func (t *similarityTasks) changed(id string) {
+	if t.sink != nil {
+		t.sink.Changed(seam.StateTopicPalaceSimilarity, id, 0)
+	}
 }
 
 func (t *similarityTasks) reserve(parent context.Context, id string) (*similarityTask, context.Context, bool) {
@@ -71,6 +83,7 @@ func (t *similarityTasks) finish(id string, item *similarityTask, n *seam.Palace
 	}
 	item.cancel()
 	t.mu.Unlock()
+	t.changed(id)
 	time.AfterFunc(similarityTerminalLifetime, func() { t.retire(id, item) })
 }
 
@@ -87,21 +100,31 @@ func similarityFailureMessage(err error) string {
 }
 
 func (t *similarityTasks) observe(id, action string) (seam.PalaceSimilarityTaskReply, bool) {
+	result, found, stopping := t.look(id, action)
+	if stopping {
+		t.changed(id)
+	}
+	return result, found
+}
+
+// look answers observe under the lock; stopping reports that Stop moved a working calculation.
+func (t *similarityTasks) look(id, action string) (_ seam.PalaceSimilarityTaskReply, _ bool, stopping bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	item := t.items[id]
 	if item == nil {
-		return seam.PalaceSimilarityTaskReply{}, false
+		return seam.PalaceSimilarityTaskReply{}, false, false
 	}
 	switch action {
 	case "stop":
 		if item.result.State == "working" {
 			item.result.State = "stopping"
 			item.cancel()
+			stopping = true
 		}
 	case "release":
 		if item.result.State == "working" || item.result.State == "stopping" {
-			return seam.PalaceSimilarityTaskReply{OperationID: id, State: "active"}, true
+			return seam.PalaceSimilarityTaskReply{OperationID: id, State: "active"}, true, false
 		}
 		result := item.result
 		delete(t.items, id)
@@ -109,7 +132,7 @@ func (t *similarityTasks) observe(id, action string) (seam.PalaceSimilarityTaskR
 		if item.stopEpoch != nil {
 			item.stopEpoch()
 		}
-		return result, true
+		return result, true, false
 	}
-	return item.result, true
+	return item.result, true, stopping
 }

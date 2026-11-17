@@ -34,8 +34,12 @@ export function subscribeStateTopic(client: TopicClient, topic: StateTopic,
   });
 }
 
+/** A topic whose pushes count for one scope only, beside topics that take PushedReadOptions.scope. */
+export interface ScopedStateTopic { readonly topic: StateTopic; readonly scope: string }
+
 export interface PushedReadOptions {
-  /** Only pushes for this scope count (a conversation id, say); other scopes of the topic are ignored. */
+  /** Only pushes for this scope count (a conversation id, say); other scopes of the topic are ignored. A topic given
+   * as a ScopedStateTopic uses its own scope instead. */
   readonly scope?: string;
   /** Pushes that arrive within this many ms of the previous read start coalesce into one read when the gap ends. */
   readonly minGapMs?: number;
@@ -47,8 +51,8 @@ export interface PushedReadOptions {
  * when the read settles or the gap ends. The gap bounds how often a busy topic (frame pushes while a turn streams) can
  * re-read a heavy view; it only ever delays a read that a push asked for, so it is not a poll.
  */
-export function subscribePushedRead(client: TopicClient, topics: StateTopic | readonly StateTopic[], read: () => Promise<unknown>,
-  options: PushedReadOptions = {}): () => void {
+export function subscribePushedRead(client: TopicClient, topics: StateTopic | readonly (StateTopic | ScopedStateTopic)[],
+  read: () => Promise<unknown>, options: PushedReadOptions = {}): () => void {
   let alive = true, running = false, again = false, lastStart = 0, wake: ReturnType<typeof setTimeout> | undefined;
   const gap = options.minGapMs ?? 0;
   const run = async (): Promise<void> => {
@@ -63,7 +67,10 @@ export function subscribePushedRead(client: TopicClient, topics: StateTopic | re
     finally { running = false; if (again && alive) { again = false; void run(); } }
   };
   void run();
-  const stops = (Array.isArray(topics) ? topics : [topics as StateTopic]).map((topic) =>
-    subscribeStateTopic(client, topic, (scope) => { if (options.scope === undefined || scope === options.scope) void run(); }));
+  const entries: readonly (StateTopic | ScopedStateTopic)[] = typeof topics === 'string' ? [topics] : topics;
+  const stops = entries.map((entry) => {
+    const topic = typeof entry === 'string' ? entry : entry.topic, wanted = typeof entry === 'string' ? options.scope : entry.scope;
+    return subscribeStateTopic(client, topic, (scope) => { if (wanted === undefined || scope === wanted) void run(); });
+  });
   return () => { alive = false; if (wake !== undefined) clearTimeout(wake); for (const stop of stops) stop(); };
 }

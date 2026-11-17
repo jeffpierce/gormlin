@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -37,6 +38,8 @@ type Manager struct {
 	signInID  uint64             // exact attempt allowed to publish completion
 	envSource func() string
 	op        string
+	// sink tells the page that a sign-in settled (state_push.go).
+	sink atomic.Pointer[sinkBox]
 }
 
 var _ seam.MS365Gateway = (*Manager)(nil)
