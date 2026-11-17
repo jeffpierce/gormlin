@@ -99,10 +99,6 @@ func (s *Store) BeginContextRollover(ctx context.Context, in seam.ContextRollove
 	childCloseoutMu.Lock()
 	defer childCloseoutMu.Unlock()
 	hub.mu.Lock()
-	if err := rolloverReadIssueLocked(predecessor.ConversationID); err != nil {
-		hub.mu.Unlock()
-		return seam.ContextRollover{}, err
-	}
 	for _, id := range hub.rolloverOrder {
 		if hub.rollovers[id].view.Predecessor.ConversationID == predecessor.ConversationID {
 			hub.mu.Unlock()

@@ -2,8 +2,6 @@ package conversation
 
 import (
 	"context"
-	"os"
-	"strings"
 	"sync"
 )
 
@@ -99,26 +97,4 @@ func lockReplayEpoch(ctx context.Context, files *TranscriptFiles, version uint64
 		return epoch.mu.Unlock, true
 	}
 	return lockTranscriptEpoch(files, version)
-}
-
-// retainedTranscriptSize adds up the listed sizes of both homes without
-// opening a file or taking the writer lock. It sizes a deadline; it is not
-// evidence, and an unreadable home counts as empty.
-func retainedTranscriptSize(files *TranscriptFiles) (bytes int64, count int) {
-	for _, dir := range []string{files.root, files.archiveRoot()} {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			continue
-		}
-		for _, entry := range entries {
-			if !strings.HasPrefix(entry.Name(), "gen-") {
-				continue
-			}
-			if info, err := entry.Info(); err == nil && info.Mode().IsRegular() {
-				bytes += info.Size()
-				count++
-			}
-		}
-	}
-	return bytes, count
 }

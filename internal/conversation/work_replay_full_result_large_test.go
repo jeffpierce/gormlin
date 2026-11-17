@@ -33,26 +33,16 @@ func TestRetainedWorkFullResultPayloadBoundary(t *testing.T) {
 			}
 			manifest := writeColdWorkFixture(t, ctx, s)
 			entry := manifest.Entries[0]
-			// Restart candidates are minted only for assignments loaded at boot.
+			// The read is made by a later process, which loads the child at start.
 			dropProcessChildState(t, s)
 			s = NewStore(h, nil)
 			if err = s.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
 				t.Fatal(err)
 			}
-			candidates, err := s.RestartChildCandidates()
-			if err != nil {
+			if err = s.LoadChildOrigins(); err != nil {
 				t.Fatal(err)
 			}
-			var producer *WorkProducer
-			for _, candidate := range candidates {
-				if candidate.Origin == entry.Admission.WorkOriginID {
-					producer, err = s.OpenRestartedMessageProducer(ctx, candidate)
-					break
-				}
-			}
-			if err != nil || producer == nil {
-				t.Fatalf("producer unavailable: %v", err)
-			}
+			producer := childOwnProducer(t, ctx, s, entry.Admission)
 			bodySize := seam.MaxJournalPayload - 4096
 			if oversized {
 				bodySize = seam.MaxJournalPayload + 4096

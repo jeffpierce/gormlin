@@ -46,7 +46,7 @@ func TestRetainedWorkFullResultExactAndArchived(t *testing.T) {
 	}
 	manifest := writeColdWorkFixture(t, ctx, s)
 	entry := manifest.Entries[0]
-	// Restart candidates are minted only for assignments loaded at boot.
+	// The read is made by a later process, which loads the child at start.
 	dropProcessChildState(t, s)
 	s = NewStore(h, nil)
 	if err = s.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
@@ -55,20 +55,7 @@ func TestRetainedWorkFullResultExactAndArchived(t *testing.T) {
 	if err = s.LoadChildOrigins(); err != nil {
 		t.Fatal(err)
 	}
-	candidates, err := s.RestartChildCandidates()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var producer *WorkProducer
-	for _, candidate := range candidates {
-		if candidate.Origin == entry.Admission.WorkOriginID {
-			producer, err = s.OpenRestartedMessageProducer(ctx, candidate)
-			break
-		}
-	}
-	if err != nil || producer == nil {
-		t.Fatalf("producer: %v", err)
-	}
+	producer := childOwnProducer(t, ctx, s, entry.Admission)
 	response := seam.TextContent("exact retained response")
 	result := seam.Result{Envelope: seam.Envelope{SchemaVersion: seam.SchemaResult, OperationID: entry.Accepted.OperationID, Causal: seam.Causal{CommandID: entry.Command.CommandID}},
 		ConversationID: entry.Accepted.ConversationID, StandingAgentID: entry.Accepted.StandingAgentID, MessageID: entry.Accepted.MessageID,

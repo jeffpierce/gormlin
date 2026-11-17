@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -66,7 +65,8 @@ func TestArchivedChildExactReviewBeyondCappedList(t *testing.T) {
 		t.Fatalf("missing archived baseline: %v", err)
 	}
 	got, err := service.ReadArchivedChildReview(ctx, "owner", job.ID)
-	if err != nil || got.Job.ID != job.ID || !strings.Contains(got.Job.DeliveryReview, "unconfirmed") || got.Job.OwnerConversationID != string(parent.ConversationID) {
+	// The publication receipt is read as the delivery it records: no review.
+	if err != nil || got.Job.ID != job.ID || got.Job.DeliveryReview != "" || got.Job.OwnerConversationID != string(parent.ConversationID) {
 		t.Fatalf("exact archived review: %+v %v", got, err)
 	}
 	_, foreignErr := service.ReadArchivedChildReview(ctx, "other", job.ID)

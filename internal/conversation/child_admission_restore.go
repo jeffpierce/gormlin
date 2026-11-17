@@ -101,9 +101,7 @@ func (s *Store) restoreChildAssignment(ctx context.Context, expected childOrigin
 		}
 		if _, ok := st.recoveredOrigins[a.WorkOriginID]; !ok {
 			if err = validateRecoveredChildCollisions(st, retained); err == nil {
-				_, _, err = st.adoptChildRecords(&retained)
-			}
-			if err == nil {
+				st.adoptChildRecords(&retained, false)
 				st.adoptQuietRecords(&retained)
 				if st.recoveredOrigins == nil {
 					st.recoveredOrigins = make(map[seam.OpaqueID]childOriginRecord)
@@ -121,14 +119,10 @@ func (s *Store) restoreChildAssignment(ctx context.Context, expected childOrigin
 		}
 		return nil
 	}
-	if _, _, err = st.adoptChildRecords(&retained); err == nil {
-		st.adoptQuietRecords(&retained)
-		st.origins[a.WorkOriginID] = retained
-	}
+	st.adoptChildRecords(&retained, false)
+	st.adoptQuietRecords(&retained)
+	st.origins[a.WorkOriginID] = retained
 	st.mu.Unlock()
-	if err != nil {
-		return err
-	}
 	registerChildWorkOrigin(retained)
 	recordChildWorkOrigin(a)
 	return nil
@@ -151,13 +145,8 @@ func validateRecoveredChildCollisions(st *childState, rec childOriginRecord) err
 		}
 	}
 	for _, progress := range rec.PublicationProgress {
-		if existing, ok := st.progress[progress.Publication.ResultID]; ok {
-			// restarted is an in-memory marker, not part of the saved fact.
-			existing.restarted = false
-			progress.restarted = false
-			if !reflect.DeepEqual(existing, progress) {
-				return admissionConflict("retained_child_progress_conflict", "The retained child publication progress conflicts with another loaded record.")
-			}
+		if existing, ok := st.progress[progress.Publication.ResultID]; ok && !reflect.DeepEqual(existing, progress) {
+			return admissionConflict("retained_child_progress_conflict", "The retained child publication progress conflicts with another loaded record.")
 		}
 	}
 	return nil

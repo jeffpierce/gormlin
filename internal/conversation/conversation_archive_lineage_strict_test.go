@@ -1,16 +1,18 @@
 package conversation
 
 import (
-	"bytes"
 	"context"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestArchiveLineageRejectsTornAndConflictingEvidence(t *testing.T) {
+// Archive and delete of the picked conversation proceed whatever the rollover
+// records around it say: a torn final line is ignored like every reader
+// ignores it, two records for one successor resolve to the later one, and
+// the action covers the picked conversation only.
+func TestArchiveLineageFollowsRecordedLinks(t *testing.T) {
 	for _, action := range []string{"archive", "delete"} {
 		for _, damage := range []string{"target_torn", "predecessor_torn", "conflicting_links"} {
 			t.Run(action+"/"+damage, func(t *testing.T) {
@@ -26,35 +28,25 @@ func TestArchiveLineageRejectsTornAndConflictingEvidence(t *testing.T) {
 					retainedRolloverLink(t, s.transcriptFiles, "first-link", predecessor, successor)
 					target = successor.ConversationID
 				}
+				var kept seam.OpaqueID = predecessor.ConversationID
 				if damage == "conflicting_links" {
 					another, createErr := createRootWithTitleSource(ctx, "agent", "Other parent", "manual")
 					if createErr != nil {
 						t.Fatal(createErr)
 					}
 					retainedRolloverLink(t, s.transcriptFiles, "second-link", another, successor)
+					kept = another.ConversationID
 				} else {
-					path, _, pathErr := s.transcriptFiles.path(string(predecessor.ConversationID))
-					if pathErr != nil {
-						t.Fatal(pathErr)
-					}
-					f, openErr := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
-					if openErr != nil {
-						t.Fatal(openErr)
-					}
-					if _, err = f.WriteString(`{"kind":"fact","fact":"rollover"`); err != nil {
-						t.Fatal(err)
-					}
-					if err = f.Close(); err != nil {
-						t.Fatal(err)
-					}
+					tearTranscriptTail(t, s.transcriptFiles, string(predecessor.ConversationID))
 				}
-				targetPath, _, err := s.transcriptFiles.path(string(target))
-				if err != nil {
+				if err = s.rebuildCommittedRollovers(ctx, s.transcriptFiles); err != nil {
 					t.Fatal(err)
 				}
-				before, err := os.ReadFile(targetPath)
-				if err != nil {
-					t.Fatal(err)
+				if damage == "conflicting_links" {
+					lineage, lineageErr := s.archiveWorkLineage(ctx, target)
+					if lineageErr != nil || len(lineage) != 2 || lineage[0] != target || lineage[1] != kept {
+						t.Fatalf("lineage over two records for one successor: %v %v", lineage, lineageErr)
+					}
 				}
 				cmd := seam.ConversationArchiveCommand{ConversationID: target}
 				if action == "archive" {
@@ -62,12 +54,17 @@ func TestArchiveLineageRejectsTornAndConflictingEvidence(t *testing.T) {
 				} else {
 					_, err = s.DeleteConversation(ctx, cmd)
 				}
-				if err == nil || !strings.Contains(err.Error(), "rollover") {
-					t.Fatalf("%s %s accepted or gave unrelated error: %v", action, damage, err)
+				if err != nil {
+					t.Fatalf("%s %s refused: %v", action, damage, err)
 				}
-				after, err := os.ReadFile(targetPath)
-				if err != nil || !bytes.Equal(before, after) {
-					t.Fatalf("refused action changed target: %v", err)
+				if target != kept {
+					path, _, pathErr := s.transcriptFiles.path(string(kept))
+					if pathErr != nil {
+						t.Fatal(pathErr)
+					}
+					if _, statErr := os.Stat(path); statErr != nil {
+						t.Fatalf("%s of %s reached its predecessor %s: %v", action, target, kept, statErr)
+					}
 				}
 				if _, err = s.ArchiveConversation(ctx, seam.ConversationArchiveCommand{ConversationID: other.ConversationID}); err != nil {
 					t.Fatalf("unrelated conversation could not be archived: %v", err)

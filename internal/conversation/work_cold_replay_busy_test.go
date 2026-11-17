@@ -2,13 +2,13 @@ package conversation
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
-
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// A cold replay whose command targets the origin's own conversation reads no
+// rollover link, so another holder of the rollover books neither delays nor
+// refuses it.
 func TestColdReplayBusyHubDoesNotHoldWorkWriter(t *testing.T) {
 	_, _, dispatch, _, _ := workStopFixture(t)
 	hub.mu.Lock()
@@ -17,16 +17,15 @@ func TestColdReplayBusyHubDoesNotHoldWorkWriter(t *testing.T) {
 	select {
 	case err := <-done:
 		hub.mu.Unlock()
-		var typed seam.TypedError
-		if !errors.As(err, &typed) || typed.UnderlyingCause.Type != "work_replay_hub_busy" {
-			t.Fatalf("busy hub did not yield a retryable result: %v", err)
+		if err != nil {
+			t.Fatalf("a busy rollover book refused the replay: %v", err)
 		}
 	case <-time.After(2 * time.Second):
 		hub.mu.Unlock()
 		<-done
-		t.Fatal("cold replay waited on the busy hub while holding work state")
+		t.Fatal("cold replay waited on the busy rollover book")
 	}
 	if _, _, err := dispatch.Prepare(context.Background()); err != nil {
-		t.Fatalf("verification did not recover: %v", err)
+		t.Fatalf("a second replay failed: %v", err)
 	}
 }

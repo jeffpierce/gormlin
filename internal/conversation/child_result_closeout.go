@@ -23,30 +23,22 @@ var childCloseoutMu sync.Mutex
 // closeout by its own source, so the field never needs clearing.
 
 // closeoutRolloverFor names the rollover started from the result's source
-// operation, when the result is a completed closeout.
-type childRolloverEvidenceError struct{ cause error }
-
-func (e childRolloverEvidenceError) Error() string {
-	return "read child rollover evidence: " + e.cause.Error()
-}
-func (e childRolloverEvidenceError) Unwrap() error { return e.cause }
-
-func closeoutRolloverFor(ctx context.Context, obs seam.ChildResultObservation) (seam.OpaqueID, error) {
+// operation, when the result is a completed closeout. It reads the links the
+// hub holds and never fails; the error is kept for its callers.
+func closeoutRolloverFor(_ context.Context, obs seam.ChildResultObservation) (seam.OpaqueID, error) {
 	if obs.Outcome != seam.OutcomeCompleted {
 		return "", nil
 	}
-	command, found, err := joinRolloverCommandBySource(ctx, obs.Source.OperationID)
-	if err != nil {
-		return "", childRolloverEvidenceError{cause: err}
-	}
+	view, found := rolloverFromSource(obs.Source.OperationID)
 	if !found {
 		return "", nil
 	}
-	return command, nil
+	return view.CommandID, nil
 }
 
-// Replays must not turn incomplete rollover evidence into a successful result.
-// The caller holds childCloseoutMu, as for a newly captured observation.
+// qualifyCapturedCloseout stamps a replayed result with the rollover its
+// source operation started, when it has none yet. The caller holds
+// childCloseoutMu, as for a newly captured observation.
 func (s *Store) qualifyCapturedCloseout(ctx context.Context, st *childState, obs seam.ChildResultObservation) (seam.ChildResultObservation, error) {
 	command, err := closeoutRolloverFor(ctx, obs)
 	if err != nil || command == "" || command == obs.CloseoutRolloverCommandID {

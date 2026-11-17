@@ -2,67 +2,36 @@ package conversation
 
 import (
 	"context"
-	"fmt"
-	"reflect"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// retainedDecisionScope follows only qualified committed successors. A gap is
-// never replaced by a guess about a deleted or uncommitted conversation.
+// retainedDecisionScope is the child's target conversation and every
+// conversation the recorded committed rollover links continue it into. A link
+// back to a conversation already walked ends the walk. The chain is the links
+// followed, oldest first; the error is a failed successor read.
 func (s *Store) retainedDecisionScope(ctx context.Context, target seam.ConversationCoordinate) (map[seam.OpaqueID]bool, []seam.ContextRollover, error) {
 	scope := map[seam.OpaqueID]bool{}
 	var chain []seam.ContextRollover
-	for current := target.ConversationID; ; {
-		if current == "" || scope[current] || len(scope) >= 64 {
-			return nil, nil, fmt.Errorf("work replay: child successor chain is invalid or too long")
-		}
+	for current := target.ConversationID; current != ""; {
 		scope[current] = true
 		rollover, err := s.ReadContextSuccessor(ctx, current)
 		if err != nil {
 			return nil, nil, err
 		}
-		if rollover.CommandID == "" {
+		if rollover.Phase != "committed" || rollover.Successor == nil {
 			return scope, chain, nil
 		}
-		if rollover.Predecessor.ConversationID != current || rollover.Successor == nil {
-			return nil, nil, fmt.Errorf("work replay: child successor is unavailable")
-		}
-		if err = validateCommittedRollover(ctx, rollover, target.StandingAgentID); err != nil {
-			return nil, nil, err
+		next := rollover.Successor.ConversationID
+		if scope[next] {
+			noteRolloverOnce(slog.LevelWarn, "decision_scope_cycle\x00"+string(target.ConversationID)+"\x00"+string(next), "conversation.context_rollover.chain_returns",
+				"conversation_id", target.ConversationID, "ended_at", current, "returns_to", next, "command_id", rollover.CommandID,
+				"effect", "the child's work is read from the conversations walked so far")
+			return scope, chain, nil
 		}
 		chain = append(chain, rollover)
-		current = rollover.Successor.ConversationID
+		current = next
 	}
-}
-
-// Caller holds hub.mu and the transcript epoch lock; neither I/O nor hooks run.
-func verifyRetainedDecisionScopeLocked(scope map[seam.OpaqueID]bool, chain []seam.ContextRollover) error {
-	expected := make(map[seam.OpaqueID]seam.ContextRollover, len(chain))
-	for _, record := range chain {
-		expected[record.Predecessor.ConversationID] = record
-	}
-	for id := range scope {
-		if err := rolloverReadIssueLocked(id); err != nil {
-			return err
-		}
-		var current *rolloverRecord
-		for _, key := range hub.rolloverOrder {
-			record := hub.rollovers[key]
-			if record != nil && record.view.Predecessor.ConversationID == id {
-				if current != nil {
-					return fmt.Errorf("work replay: child successor became ambiguous")
-				}
-				current = record
-			}
-		}
-		want, existed := expected[id]
-		if !existed && current == nil {
-			continue
-		}
-		if !existed || current == nil || current.preparing || current.settling || !reflect.DeepEqual(current.view, want) {
-			return fmt.Errorf("work replay: child successor changed during inspection")
-		}
-	}
-	return nil
+	return scope, chain, nil
 }

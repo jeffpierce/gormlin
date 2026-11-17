@@ -2,35 +2,31 @@ package conversation
 
 import (
 	"context"
-	"errors"
 	"testing"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestRolloverBootstrapScopesEvidenceIssues(t *testing.T) {
-	s, _, _ := rehomeFixture(t)
-	affected, other := seam.NewOpaqueID(), seam.NewOpaqueID()
-	hub.mu.Lock()
-	oldIssues, oldUnknown := hub.rolloverErrors, hub.rolloverScanErr
-	hub.rolloverErrors = map[seam.OpaqueID]error{affected: errors.New("known damage")}
-	hub.rolloverScanErr = nil
-	hub.mu.Unlock()
-	defer func() {
-		hub.mu.Lock()
-		hub.rolloverErrors, hub.rolloverScanErr = oldIssues, oldUnknown
-		hub.mu.Unlock()
-	}()
-	if _, err := s.ReadContextBootstrap(context.Background(), affected); err == nil {
-		t.Fatal("affected bootstrap treated as absent")
+// An unreadable rollover record leaves that conversation without a bootstrap
+// and is not an error; a recorded successor's bootstrap is served.
+func TestRolloverBootstrapReadsRecordedLinks(t *testing.T) {
+	ctx := context.Background()
+	s, parent, unrelated := rehomeFixture(t)
+	succ := seam.ConversationCoordinate{ConversationID: "bootstrap-successor", StandingAgentID: parent.StandingAgentID, HeadID: "bootstrap-head", Generation: 1}
+	fact := rolloverFact{View: seam.ContextRollover{CommandID: "bootstrap-link", Phase: "committed", Predecessor: parent, Successor: &succ,
+		Bootstrap: "served handoff", UpdatedAt: time.Now().UTC()}, Title: "continued", TitleSource: "manual"}
+	if err := s.transcriptFiles.AppendFact(ctx, string(succ.ConversationID), factRollover, fact); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := s.ReadContextBootstrap(context.Background(), other); err != nil {
-		t.Fatalf("unrelated bootstrap blocked: %v", err)
+	unreadableRolloverRecord(t, s.transcriptFiles, string(unrelated.ConversationID))
+	if err := s.rebuildCommittedRollovers(ctx, s.transcriptFiles); err != nil {
+		t.Fatal(err)
 	}
-	hub.mu.Lock()
-	hub.rolloverScanErr = errors.New("unknown owner")
-	hub.mu.Unlock()
-	if _, err := s.ReadContextBootstrap(context.Background(), other); err == nil {
-		t.Fatal("unknown owner treated as absent")
+	if boot, err := s.ReadContextBootstrap(ctx, unrelated.ConversationID); err != nil || boot != "" {
+		t.Fatalf("unread record: bootstrap=%q err=%v", boot, err)
+	}
+	if boot, err := s.ReadContextBootstrap(ctx, succ.ConversationID); err != nil || boot != "served handoff" {
+		t.Fatalf("recorded successor: bootstrap=%q err=%v", boot, err)
 	}
 }

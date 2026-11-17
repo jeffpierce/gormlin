@@ -11,27 +11,11 @@ import (
 )
 
 func isPermanentChildCaptureRefusal(err error) bool {
-	var incompleteRollover rolloverEvidenceError
-	if errors.As(err, &incompleteRollover) {
-		return false
-	}
-	var rolloverEvidence childRolloverEvidenceError
-	if errors.As(err, &rolloverEvidence) {
-		return false
-	}
 	var typed seam.TypedError
 	return errors.As(err, &typed) && typed.Code == seam.CodeProtocolUnqualified && typed.Retryability == seam.RetryNever
 }
 
 func childCaptureRefusalCause(err error) (seam.Code, string, string) {
-	var incompleteRollover rolloverEvidenceError
-	if errors.As(err, &incompleteRollover) {
-		message, _ := diag.RedactOperatorSummary(strings.TrimSpace(strings.SplitN(err.Error(), "\n", 2)[0]))
-		if message == "" || len(message) > 512 {
-			message = "Rollover evidence is incomplete; retry after it is repaired."
-		}
-		return seam.CodeRouteUnavailable, "rollover_evidence_unavailable", message
-	}
 	var typed seam.TypedError
 	if errors.As(err, &typed) {
 		kind := typed.UnderlyingCause.Type

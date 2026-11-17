@@ -5,30 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"sort"
-
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-type childTranscriptInventory struct{ active, archived []string }
-
-func readChildTranscriptInventory(ctx context.Context, files *TranscriptFiles) (childTranscriptInventory, error) {
-	var out childTranscriptInventory
-	archive, err := files.archiveView()
-	if err != nil {
-		return out, err
-	}
-	if out.active, err = files.ConversationIDs(ctx); err != nil {
-		return out, err
-	}
-	if out.archived, err = archive.ConversationIDs(ctx); err != nil {
-		return out, err
-	}
-	sort.Strings(out.active)
-	sort.Strings(out.archived)
-	return out, nil
-}
-
+// guard holds the child's owner operation and the lifecycle leases of the
+// conversations from the caller back to the owner, after rereading the
+// child's saved assignment. The rollover links were followed when the scope
+// was staged; they are not read again here.
 func (scope *childSuccessorScope) guard(ctx context.Context) (func() (func(), error), func(), error) {
 	finish, err := scope.store.homes.Jobs.BeginOwnerOperation(ctx, string(scope.origin))
 	if err != nil {
@@ -59,59 +41,12 @@ func (scope *childSuccessorScope) guard(ctx context.Context) (func() (func(), er
 	if err != nil {
 		return nil, nil, err
 	}
-	leaseHandedOff := false
-	defer func() {
-		if !leaseHandedOff {
-			lease.Release()
-		}
-	}()
-	if err = scope.recheck(ctx); err != nil {
-		return nil, nil, err
-	}
 	check := func() (func(), error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		unlock, ok := lockTranscriptEpoch(scope.files, scope.version)
-		if !ok {
-			return nil, childScopeUnavailable(fmt.Errorf("transcript evidence changed during control"))
-		}
-		checked := false
-		hubLocked := false
-		defer func() {
-			if !checked {
-				if hubLocked {
-					hub.mu.Unlock()
-				}
-				unlock()
-			}
-		}()
-		var issue error
-		hub.mu.Lock()
-		hubLocked = true
-		for _, id := range scope.ids {
-			if issue = rolloverReadIssueLocked(seam.OpaqueID(id)); issue != nil {
-				break
-			}
-		}
-		if issue == nil {
-			for _, entry := range scope.chain {
-				if issue = checkRolloverLiveLocked(entry); issue != nil {
-					break
-				}
-				if record := hub.rollovers[entry.fact.View.CommandID]; record != nil && (record.settling || record.preparing) {
-					issue = fmt.Errorf("the rollover is still settling")
-					break
-				}
-			}
-		}
-		if issue != nil {
-			return nil, childScopeUnavailable(issue)
-		}
-		checked = true
-		return func() { hub.mu.Unlock(); unlock() }, nil
+		return func() {}, nil
 	}
 	handedOff = true
-	leaseHandedOff = true
 	return check, func() { lease.Release(); finish() }, nil
 }

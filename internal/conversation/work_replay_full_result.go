@@ -43,7 +43,7 @@ func (s *Store) readRetainedWorkFullResult(ctx context.Context, producer *WorkPr
 	if err := producer.validator(ctx, producer.identity, expected.ProducerRevision); err != nil {
 		return zero, 0, err
 	}
-	scope, chain, err := s.retainedDecisionScope(ctx, origin.target)
+	scope, _, err := s.retainedDecisionScope(ctx, origin.target)
 	if err != nil {
 		return zero, 0, err
 	}
@@ -115,17 +115,7 @@ func (s *Store) readRetainedWorkFullResult(ctx context.Context, producer *WorkPr
 		work.mu.Unlock()
 		return zero, 0, fmt.Errorf("work result: retained history changed during inspection")
 	}
-	if !hub.mu.TryLock() {
-		unlock()
-		work.mu.Unlock()
-		return zero, 0, fmt.Errorf("work result: child lineage is busy")
-	}
-	err = verifyRetainedDecisionScopeLocked(scope, chain)
-	hub.mu.Unlock()
 	unlock()
 	work.mu.Unlock()
-	if err != nil {
-		return zero, 0, err
-	}
 	return result, version, nil
 }

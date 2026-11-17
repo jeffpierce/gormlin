@@ -98,10 +98,7 @@ func (s *Store) JobRestored(job jobfiles.Job) error {
 	st.publishMu.Lock()
 	defer st.publishMu.Unlock()
 	st.mu.Lock()
-	if _, _, err := st.adoptChildRecords(&rec); err != nil {
-		st.mu.Unlock()
-		return err
-	}
+	st.adoptChildRecords(&rec, false)
 	st.adoptQuietRecords(&rec)
 	delete(st.recoveredOrigins, rec.Admission.WorkOriginID)
 	registerChildWorkOrigin(rec)

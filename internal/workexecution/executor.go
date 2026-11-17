@@ -20,7 +20,6 @@ import (
 const (
 	pageSize        = 25
 	maxSendsPerTick = 2
-	defaultInterval = time.Second
 	maxBackoff      = time.Minute
 	maxCacheEntries = 4096
 )
@@ -45,13 +44,9 @@ type Config struct {
 	}
 	// SubscribeConfig tells the executor of a configuration change: held work may now be admissible.
 	SubscribeConfig func(func(config.Snapshot)) (unsubscribe func())
-	// JobFileChanges tells the restart settler that a job file was written (its retained history moved).
-	JobFileChanges func(func(kind string)) (stop func())
 	// Ready, when set, holds the first (catch-up) pass until the host is published.
 	Ready  <-chan struct{}
 	Logger *slog.Logger
-	// Interval is the shortest wait of the boot-only restart settler between attempts.
-	Interval time.Duration
 }
 
 // Executor reconciles durable work enrollments. It does not own MessageAuthority
@@ -71,9 +66,8 @@ type Executor struct {
 		RecordGoalChildOriginOutcomeUnnotified(context.Context, seam.OpaqueID, seam.OpaqueID, string, time.Time) error
 		NotifyGoalAccountingChange(context.Context, seam.OpaqueID)
 	}
-	log      *slog.Logger
-	interval time.Duration
-	notes    diag.Transition
+	log   *slog.Logger
+	notes diag.Transition
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -81,8 +75,7 @@ type Executor struct {
 	close  sync.Once
 	ready  <-chan struct{}
 
-	restartDone chan struct{}
-	historyWake chan struct{} // the retained history moved; read by the restart settler (restart_backlog.go)
+	restartDone chan struct{} // closed when the start settlement of earlier children ends (restart_settle.go)
 
 	wake        wakeBook     // what a pass is owed, and the channel that wakes the loop (executor_wake.go)
 	retry       retryBook    // job-result and inbox retries armed for a known time (executor_retry.go)
@@ -99,7 +92,6 @@ type Executor struct {
 	published    map[string]struct{}
 	enrollHolds  map[string]*enrollHold
 	reconcileMu  sync.Mutex
-	restart      restartBacklog // owned by the restart settler goroutine
 }
 
 type retryState struct {
@@ -127,24 +119,20 @@ func New(ctx context.Context, cfg Config) (*Executor, error) {
 	if cfg.ReadConfig == nil {
 		return nil, fmt.Errorf("workexecution: live config reader is required")
 	}
-	if cfg.Interval <= 0 {
-		cfg.Interval = defaultInterval
-	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
 	serviceCtx, cancel := context.WithCancel(ctx)
 	e := &Executor{jobResults: cfg.JobResults, jobPublisher: cfg.JobPublisher, store: cfg.Store, messages: cfg.Messages, endpoint: cfg.Endpoint,
 		readConfig: cfg.ReadConfig, openProducer: cfg.OpenProducer, goalChildren: cfg.GoalChildren, log: cfg.Logger.With("module", string(seam.ModuleConversation), "component", "workexecution"),
-		interval: cfg.Interval, ctx: serviceCtx, cancel: cancel, done: make(chan struct{}), ready: cfg.Ready,
-		restartDone: make(chan struct{}), historyWake: make(chan struct{}, 1),
+		ctx: serviceCtx, cancel: cancel, done: make(chan struct{}), ready: cfg.Ready, restartDone: make(chan struct{}),
 		backoff: make(map[string]retryState), sourceCursor: make(map[string]string),
 		published: make(map[string]struct{}), parked: make(map[string]bool), enrollHolds: make(map[string]*enrollHold)}
 	e.wake.init()
 	sources := e.subscribe(cfg)
 	e.log.Info("work executor started", "receipt", true, "endpoint_id", cfg.Endpoint.EndpointID, "page_size", pageSize, "max_sends_per_tick", maxSendsPerTick,
 		"mode", "event-driven", "wakes_on", strings.Join(sources, ", "), "catch_up", "one pass when the host is published")
-	go e.settleRestartedChildren()
+	go e.settleChildrenAtStart()
 	go e.loop()
 	return e, nil
 }

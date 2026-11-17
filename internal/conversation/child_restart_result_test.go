@@ -11,7 +11,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestColdChildProviderResultDiscoveryAndCapture(t *testing.T) {
+// A later process captures a child's retained provider result from its
+// transcript, exactly once, and only for the exact source and producer.
+func TestColdChildProviderResultCapture(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	h, err := homes.Open(root, nil)
@@ -36,8 +38,8 @@ func TestColdChildProviderResultDiscoveryAndCapture(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Discard process invocation projection and reconstruct the actual restart
-	// authority from the retained child assignment and transcript.
+	// Discard the process's invocation projection and child state, as a
+	// restart does; the later process reads the retained assignment and transcript.
 	work.mu.Lock()
 	delete(work.invocations, entry.Admission.WorkOriginID)
 	work.mu.Unlock()
@@ -56,29 +58,9 @@ func TestColdChildProviderResultDiscoveryAndCapture(t *testing.T) {
 	if err = reopened.LoadChildOrigins(); err != nil {
 		t.Fatal(err)
 	}
-	candidates, err := reopened.RestartChildCandidates()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var candidate ChildRestartCandidate
-	for _, item := range candidates {
-		if item.Origin == entry.Admission.WorkOriginID {
-			candidate = item
-			break
-		}
-	}
-	if candidate.Origin == "" {
-		t.Fatal("restart candidate unavailable")
-	}
-	selected, err := reopened.ClassifyRestartCandidate(ctx, candidate)
-	if err != nil || selected.Case != RestartResult || selected.Source == nil {
-		t.Fatalf("result discovery: %+v %v", selected, err)
-	}
-	producer, err := reopened.OpenRestartedMessageProducer(ctx, candidate)
-	if err != nil {
-		t.Fatal(err)
-	}
-	command := seam.ChildResultCaptureCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: entry.Admission.ProducerRevision, ChildWorkOriginID: candidate.Origin, Source: *selected.Source}
+	producer := childOwnProducer(t, ctx, reopened, entry.Admission)
+	source := seam.ChildResultSource{Kind: childSourceProvider, OperationID: entry.Accepted.OperationID, ReceiptID: entry.Accepted.ReceiptID}
+	command := seam.ChildResultCaptureCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: entry.Admission.ProducerRevision, ChildWorkOriginID: entry.Admission.WorkOriginID, Source: source}
 	obs, err := reopened.CaptureChildResult(ctx, producer, command)
 	if err != nil || obs.OriginalOperationID != result.OperationID || obs.InvocationID == "" || obs.Outcome != result.Outcome || obs.Response == nil {
 		t.Fatalf("cold result capture: %+v %v", obs, err)
@@ -86,10 +68,6 @@ func TestColdChildProviderResultDiscoveryAndCapture(t *testing.T) {
 	again, err := reopened.CaptureChildResult(ctx, producer, command)
 	if err != nil || again.ResultID != obs.ResultID || again.ReceiptID != obs.ReceiptID {
 		t.Fatalf("cold capture replay: %+v %v", again, err)
-	}
-	selected, err = reopened.ClassifyRestartCandidate(ctx, candidate)
-	if err != nil || selected.Case != RestartNoDelivery {
-		t.Fatalf("captured result without a selection did not settle for review: %+v %v", selected, err)
 	}
 	changed := command
 	changed.Source.OperationID = seam.NewOpaqueID()

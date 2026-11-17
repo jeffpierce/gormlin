@@ -61,8 +61,8 @@ func (s *Store) ReadChildResult(ctx context.Context, producer *WorkProducer, res
 	return out, err
 }
 
-// ReadPendingChildResults lists captured results without a settled disposition,
-// including legacy publications whose parent delivery remains unconfirmed.
+// ReadPendingChildResults lists captured results whose delivery this process
+// still owes (childPublicationSettled).
 func (s *Store) ReadPendingChildResults(ctx context.Context, producer *WorkProducer, afterSequence int64, limit int) (seam.PendingChildResultPage, error) {
 	var out seam.PendingChildResultPage
 	if producer == nil {
@@ -93,7 +93,6 @@ func (s *Store) ReadPendingChildResults(ctx context.Context, producer *WorkProdu
 	}
 	st.mu.Lock()
 	var pending []seam.ChildResultObservation
-	legacy := make(map[seam.OpaqueID]seam.ChildResultPublication)
 	for id, r := range st.results {
 		if _, archivedRecovery := st.recoveredOrigins[r.ChildWorkOriginID]; archivedRecovery {
 			continue
@@ -102,28 +101,12 @@ func (s *Store) ReadPendingChildResults(ctx context.Context, producer *WorkProdu
 		quiet, recordedQuiet := st.quiet[id]
 		if !published && (!recordedQuiet || quiet.HookPending) && r.Producer == producer.identity && r.ResultSequence > afterSequence {
 			pending = append(pending, r)
-			if pub, ok := st.published[id]; ok {
-				if _, progressing := st.progress[id]; !progressing {
-					legacy[id] = pub
-				}
-			}
 		}
 	}
 	st.mu.Unlock()
-	filtered := pending[:0]
-	for _, obs := range pending {
-		if err := ctx.Err(); err != nil {
-			return out, err
-		}
-		if pub, ok := legacy[obs.ResultID]; ok {
-			confirmed, proofErr := s.legacyChildPublicationDelivered(ctx, obs, pub)
-			if proofErr == nil && confirmed {
-				continue
-			}
-		}
-		filtered = append(filtered, obs)
+	if err := ctx.Err(); err != nil {
+		return out, err
 	}
-	pending = filtered
 	sort.Slice(pending, func(a, b int) bool { return pending[a].ResultSequence < pending[b].ResultSequence })
 	out.HasMore = len(pending) > limit
 	if out.HasMore {

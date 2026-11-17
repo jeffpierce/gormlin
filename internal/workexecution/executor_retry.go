@@ -38,10 +38,22 @@ func (r *retryBook) arm(steps owed) time.Duration {
 			longest = max(longest, s.delay) // already armed for this failure
 			continue
 		}
-		*s = nextRestartRetry(*s)
+		*s = nextRetry(*s)
 		longest = max(longest, s.delay)
 	}
 	return longest
+}
+
+// nextRetry doubles a retry's delay from two seconds up to maxBackoff and arms it from now.
+func nextRetry(old retryState) retryState {
+	delay := old.delay * 2
+	if delay <= 0 {
+		delay = 2 * time.Second
+	}
+	if delay > maxBackoff {
+		delay = maxBackoff
+	}
+	return retryState{delay: delay, until: time.Now().Add(delay)}
 }
 
 // disarm forgets the retries of steps that succeeded, so the next failure starts from the shortest delay.

@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"errors"
 	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -85,17 +84,12 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 	if progressing && progress.HookPending && hook == nil {
 		return out, admissionProtocol("child_publication_accounting_pending", "The retained publication still requires its owner accounting hook before settlement.")
 	}
+	// A receipt an earlier version wrote without progress is read as the
+	// publication it records.
 	if published && !progressing {
-		confirmed, proofErr := s.legacyChildPublicationDelivered(ctx, obs, prior)
-		if proofErr != nil {
-			return out, proofErr
-		}
-		if !confirmed {
-			return out, childPublicationReviewError{}
-		}
 		return prior, nil
 	}
-	if published && !(progressing && progress.restarted) {
+	if published {
 		if progressing {
 			if err = s.finishChildPublicationProgress(ctx, st, progress); err != nil {
 				return out, err
@@ -167,17 +161,7 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 		InboxOrigin: "agent", InboxSourceRef: "child result " + string(obs.ResultID), InboxChildResult: childResultDeclaration(obs.ResultID)}
 	out, err = s.publishChildWake(ctx, producer, st, cmd, obs, wakeCmd, decision, folded, hook != nil)
 	if err != nil {
-		// Terminal accounting follows the frozen fan-in decision even when a
-		// previous process's wake needs review. Failed accounting remains retryable.
-		review := isChildPublicationReview(err)
-		var hookErr error
-		if review && hook != nil && !(progressing && (progress.Phase == "settled" || progress.Phase == "review")) {
-			hookErr = runChildPublicationHook(ctx, st, hook, seam.ChildResultDisposition{Reason: "delivery_unknown", Outstanding: decision.Outstanding.total(), Children: decision.Outstanding.Children + decision.Outstanding.QuietChildren, Jobs: decision.Outstanding.Jobs})
-		}
-		if review && hookErr == nil {
-			hookErr = s.setChildPublicationPhase(ctx, st, cmd.ResultID, "review")
-		}
-		return out, errors.Join(err, hookErr)
+		return out, err
 	}
 	wake := out.Wake
 	if len(folded) > 0 {

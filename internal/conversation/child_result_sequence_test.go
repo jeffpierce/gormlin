@@ -72,7 +72,10 @@ func TestChildResultSequenceIncludesArchivedAfterColdRebuild(t *testing.T) {
 	}
 }
 
-func TestChildResultSequenceRefusesDuplicateAndDamagedEvidence(t *testing.T) {
+// Saved results an earlier version wrote with a duplicated or a missing
+// sequence are read as they are: ordering starts above every sequence saved,
+// result pages read, and a new result is numbered above them all.
+func TestChildResultSequenceReadsEarlierRecordsAsTheyAre(t *testing.T) {
 	for _, scenario := range []string{"duplicate", "invalid"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx := context.Background()
@@ -85,7 +88,7 @@ func TestChildResultSequenceRefusesDuplicateAndDamagedEvidence(t *testing.T) {
 			child := seam.ConversationCoordinate{ConversationID: "child", StandingAgentID: "child-agent"}
 			identity := seam.WorkProducerIdentity{Kind: MessageWorkProducerKind, ResourceID: "resource", PrincipalID: "principal", ConversationID: parent.ConversationID, StandingAgentID: parent.StandingAgentID}
 			for i, id := range []seam.OpaqueID{"one", "two"} {
-				obs := seam.ChildResultObservation{SchemaVersion: seam.ChildResultSchema, ResultID: seam.OpaqueID("result-" + string(id)), ReceiptID: "receipt", ResultSequence: 1, ChildWorkOriginID: id, Producer: identity, Child: child, Parent: parent, Outcome: seam.OutcomeCompleted, Source: seam.ChildResultSource{Kind: childSourceConversation, OperationID: "operation", ReceiptID: seam.OpaqueID("source-" + string(id))}}
+				obs := seam.ChildResultObservation{SchemaVersion: seam.ChildResultSchema, ResultID: seam.OpaqueID("result-" + string(id)), ReceiptID: "receipt", ResultSequence: 4, ChildWorkOriginID: id, Producer: identity, Child: child, Parent: parent, Outcome: seam.OutcomeCompleted, Source: seam.ChildResultSource{Kind: childSourceConversation, OperationID: "operation", ReceiptID: seam.OpaqueID("source-" + string(id))}}
 				if scenario == "invalid" && i == 1 {
 					obs.ResultSequence = 0
 				}
@@ -97,21 +100,21 @@ func TestChildResultSequenceRefusesDuplicateAndDamagedEvidence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = s.prepareChildResultSequence(ctx, st); err == nil {
-				t.Fatalf("%s evidence accepted", scenario)
+			if err = s.prepareChildResultSequence(ctx, st); err != nil {
+				t.Fatalf("%s records refused ordering: %v", scenario, err)
+			}
+			st.mu.Lock()
+			ready, next := st.resultSeqReady, st.resultSeq
+			st.mu.Unlock()
+			if !ready || next < 4 {
+				t.Fatalf("ordering ready=%v from %d, want above every saved sequence", ready, next)
 			}
 			producer, err := s.NewWorkProducer(ctx, identity, func(context.Context, seam.WorkProducerIdentity, int64) error { return nil })
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = s.ReadPendingChildResults(ctx, producer, 0, 1); err == nil {
-				t.Fatalf("%s ordering was published as a complete result page", scenario)
-			}
-			st.mu.Lock()
-			ready := st.resultSeqReady
-			st.mu.Unlock()
-			if ready {
-				t.Fatal("failed scan enabled allocation")
+			if _, err = s.ReadPendingChildResults(ctx, producer, 0, 1); err != nil {
+				t.Fatalf("%s records refused the result page: %v", scenario, err)
 			}
 		})
 	}

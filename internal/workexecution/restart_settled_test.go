@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,14 +16,33 @@ import (
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
+	"github.com/jeffpierce/gormlin/internal/message"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A start over a profile whose Jobs run finished settles the run's workers
-// from their own job files: one start-up line says so, no worker is
-// classified or delivered, and only the worker still running at the stop is
-// attempted.
-func TestRestartPassSettlesFinishedWorkersFromTheirRecords(t *testing.T) {
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) lines() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return strings.Split(strings.TrimSpace(b.buf.String()), "\n")
+}
+
+// An executor started over a profile whose Jobs run finished, but for one
+// worker still running at the stop, settles that worker once on its start: one
+// receipt with the counts and one line for that worker; the finished workers'
+// job files are not rewritten; nothing is delivered to the run's parent; the
+// worker's job carries its settlement and its interrupted outcome.
+func TestExecutorStartSettlesEarlierWorkersOnce(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	h, err := homes.Open(root, nil)
@@ -42,41 +62,70 @@ func TestRestartPassSettlesFinishedWorkersFromTheirRecords(t *testing.T) {
 	}
 
 	out := &lockedBuffer{}
-	s := conversation.NewStore(h, slog.New(slog.NewTextHandler(out, nil)))
+	log := slog.New(slog.NewTextHandler(out, nil))
+	s := conversation.NewStore(h, log)
 	if err = s.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.LoadChildOrigins(); err != nil {
 		t.Fatal(err)
 	}
-	e := &Executor{store: s, log: slog.New(slog.NewTextHandler(out, nil)), interval: time.Millisecond, ctx: ctx,
-		readConfig: func(context.Context) (config.Snapshot, error) { return config.Snapshot{Revision: 1}, nil }}
-	e.restartPass(ctx)
+	authority := message.New(message.Config{Store: s, Journal: s})
+	defer authority.Close()
+	e, err := New(ctx, Config{Store: s, Messages: authority, Logger: log,
+		ReadConfig: func(context.Context) (config.Snapshot, error) { return config.Snapshot{Revision: 1}, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-e.restartDone:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the start settlement did not end")
+	}
+	e.Close()
 
-	var captured string
+	var receipts, settled []string
 	for _, line := range out.lines() {
-		if strings.Contains(line, "restart result backlog captured") {
-			captured = line
-		}
-		for _, origin := range finished {
-			if strings.Contains(line, string(origin)) && (strings.Contains(line, "restart result reconciled") || strings.Contains(line, "restarted child")) {
-				t.Fatalf("a finished worker was read again at start: %s", line)
-			}
-		}
-	}
-	t.Log(captured)
-	for _, field := range []string{"examined=3", "settled=2", `settled_by="publication_settled=2"`, "leftover=1", `leftover_by="unfinished=1"`, "candidates=1"} {
-		if !strings.Contains(captured, field) {
-			t.Fatalf("start-up line lacks %s: %q", field, captured)
+		switch {
+		case strings.Contains(line, "conversation.child.start_settlement"):
+			receipts = append(receipts, line)
+		case strings.Contains(line, "conversation.child.settled_at_start"):
+			settled = append(settled, line)
+		case strings.Contains(line, "level=WARN") || strings.Contains(line, "level=ERROR"):
+			t.Errorf("the start logged a warning: %s", line)
 		}
 	}
-	if len(e.restart.entries) > 1 || (len(e.restart.entries) == 1 && e.restart.entries[0].candidate.Origin != "worker-3") {
-		t.Fatalf("backlog holds more than the worker running at the stop: %+v", e.restart.entries)
+	t.Log(receipts)
+	if len(receipts) != 1 {
+		t.Fatalf("want one start receipt, got %q", receipts)
+	}
+	for _, field := range []string{"examined=3", "settled_now=1", `settled_now_by="unfinished=1"`, "already_settled=2", `already_by="publication_settled=2"`, "interrupted_recorded=1"} {
+		if !strings.Contains(receipts[0], field) {
+			t.Fatalf("start receipt lacks %s: %q", field, receipts[0])
+		}
+	}
+	if len(settled) != 1 || !strings.Contains(settled[0], "child_origin_id=worker-3") || !strings.Contains(settled[0], "cause=unfinished") {
+		t.Fatalf("want one settlement line, for worker-3: %q", settled)
 	}
 	for _, origin := range finished {
 		if !bytes.Equal(readJob(t, root, origin), before[origin]) {
 			t.Fatalf("the start rewrote finished worker %s", origin)
 		}
+	}
+	job, err := h.Jobs.Read("worker-3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec struct {
+		RestartSettled *struct{ Cause string } `json:"restart_settled"`
+		Results        []seam.ChildResultObservation
+	}
+	if err = json.Unmarshal(job.Body, &rec); err != nil || rec.RestartSettled == nil || rec.RestartSettled.Cause != "unfinished" ||
+		len(rec.Results) != 1 || rec.Results[0].Outcome != seam.OutcomeInterrupted || job.State != jobfiles.StateInterrupted {
+		t.Fatalf("worker-3 after the start: %s %+v %v", job.State, rec, err)
+	}
+	if s.ChildOriginWaiting("worker-3") != 0 {
+		t.Fatal("the settled worker still owes its parent something")
 	}
 }
 

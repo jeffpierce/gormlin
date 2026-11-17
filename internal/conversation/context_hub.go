@@ -47,12 +47,10 @@ type contextHub struct {
 	windowEndpoints map[endpointKey]struct{}
 	workspaceRev    map[seam.OpaqueID]int64
 
-	presence        map[seam.OpaqueID]seam.AgentPresenceView
-	rollovers       map[seam.OpaqueID]*rolloverRecord
-	rolloverOrder   []seam.OpaqueID
-	bootstraps      map[seam.OpaqueID]rolloverBootstrap
-	rolloverErrors  map[seam.OpaqueID]error
-	rolloverScanErr error
+	presence      map[seam.OpaqueID]seam.AgentPresenceView
+	rollovers     map[seam.OpaqueID]*rolloverRecord
+	rolloverOrder []seam.OpaqueID
+	bootstraps    map[seam.OpaqueID]rolloverBootstrap
 }
 
 type endpointKey struct {
@@ -79,8 +77,6 @@ func (h *contextHub) bind(l *homes.Homes, log *slog.Logger) {
 	h.rollovers = map[seam.OpaqueID]*rolloverRecord{}
 	h.rolloverOrder = nil
 	h.bootstraps = map[seam.OpaqueID]rolloverBootstrap{}
-	h.rolloverErrors = map[seam.OpaqueID]error{}
-	h.rolloverScanErr = nil
 	if h.log == nil {
 		h.log = slog.Default()
 	}

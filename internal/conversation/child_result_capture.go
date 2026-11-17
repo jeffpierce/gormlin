@@ -81,16 +81,6 @@ func (s *Store) CaptureChildResult(ctx context.Context, producer *WorkProducer, 
 		}
 		return out, err
 	}
-	var incompleteRollover rolloverEvidenceError
-	if errors.As(err, &incompleteRollover) {
-		if s.log != nil {
-			_, causeType, cause := childCaptureRefusalCause(err)
-			s.log.Warn("conversation.child.result_capture_retry", "module", "conversation", "command_id", safeLogID(command.CommandID),
-				"child_origin_id", safeLogID(command.ChildWorkOriginID), "operation_id", safeLogID(command.Source.OperationID),
-				"cause_type", causeType, "cause", cause, "effect", "result capture remains retryable")
-		}
-		return out, err
-	}
 	if isPermanentChildCaptureRefusal(err) {
 		refusal, settledNow, settleErr := s.settleChildResultCaptureRefusal(ctx, producer, command, err)
 		if settleErr == nil {

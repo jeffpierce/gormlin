@@ -35,6 +35,9 @@ type childOriginRecord struct {
 	PublicationProgress []childPublicationProgress `json:"publication_progress,omitempty"`
 	// CaptureRefusals are the child's durable source-qualification failures.
 	CaptureRefusals []seam.ChildResultCaptureRefusal `json:"capture_refusals,omitempty"`
+	// RestartSettled is written once, by the first start after the process
+	// that ran the child ended (child_start_settle.go).
+	RestartSettled *childRestartSettlement `json:"restart_settled,omitempty"`
 }
 
 // childState is a Store's in-process child bookkeeping. The assignment, its
@@ -54,6 +57,7 @@ type childState struct {
 	// They are not active roster entries or candidates for new delivery.
 	recoveredOrigins map[seam.OpaqueID]childOriginRecord
 	results          map[seam.OpaqueID]seam.ChildResultObservation
+	earlier          map[seam.OpaqueID]struct{} // results of an earlier process: never delivered by this one
 	resultSeq        int64
 	resultSeqInitMu  sync.Mutex
 	resultSeqReady   bool
@@ -114,7 +118,7 @@ func (s *Store) children() (*childState, error) {
 				return nil, journalError(seam.CodeRouteUnavailable, "child_state_authority_changed", "The child assignment authority changed; reconcile the previous owner before retrying.")
 			}
 			if st == nil {
-				st = &childState{root: root, authorityID: authorityID, origins: map[seam.OpaqueID]childOriginRecord{}, recoveredOrigins: map[seam.OpaqueID]childOriginRecord{}, results: map[seam.OpaqueID]seam.ChildResultObservation{},
+				st = &childState{root: root, authorityID: authorityID, origins: map[seam.OpaqueID]childOriginRecord{}, recoveredOrigins: map[seam.OpaqueID]childOriginRecord{}, results: map[seam.OpaqueID]seam.ChildResultObservation{}, earlier: map[seam.OpaqueID]struct{}{},
 					published: map[seam.OpaqueID]seam.ChildResultPublication{}, progress: map[seam.OpaqueID]childPublicationProgress{}, quiet: map[seam.OpaqueID]childQuietResult{},
 					bootOrigins: map[seam.OpaqueID]struct{}{}, stops: map[seam.OpaqueID]seam.ChildStopReceipt{}}
 				childStates.byRoot[root] = st
@@ -148,19 +152,20 @@ func (s *Store) children() (*childState, error) {
 	if err = checkPendingChildCapturesForHome(root); err != nil {
 		return nil, err
 	}
-	nResults, nPublications, nQuiet := 0, 0, 0
+	nResults, nPublications, nQuiet, nUnread := 0, 0, 0, 0
 	for _, job := range jobs {
 		var rec childOriginRecord
 		if err := json.Unmarshal(job.Body, &rec); err != nil || rec.Admission.WorkOriginID == "" {
 			childLog(s).Error("conversation.child.job_unreadable", "module", "conversation", "job_id", job.ID, "state", job.State)
 			continue
 		}
-		results, publications, adoptErr := st.adoptChildRecords(&rec)
-		if adoptErr != nil {
-			return nil, fmt.Errorf("conversation: child assignment %s publication progress: %w", job.ID, adoptErr)
+		// Every result read here was captured by an earlier process.
+		results, publications, unread := st.adoptChildRecords(&rec, true)
+		if unread > 0 {
+			childLog(s).Debug("conversation.child.progress_unread", "module", "conversation", "job_id", job.ID, "records", unread,
+				"effect", "the child loads with its results; these publication records do not match them and are not used")
 		}
-		nResults += results
-		nPublications += publications
+		nResults, nPublications, nUnread = nResults+results, nPublications+publications, nUnread+unread
 		nQuiet += st.adoptQuietRecords(&rec)
 		registerChildWorkOrigin(rec)
 		st.origins[rec.Admission.WorkOriginID] = rec
@@ -169,7 +174,7 @@ func (s *Store) children() (*childState, error) {
 	}
 	st.loaded = true
 	childLog(s).Info("conversation.child.assignments_loaded", "module", "conversation", "children", len(st.origins),
-		"results_rebuilt", nResults, "publications_rebuilt", nPublications, "quiet_rebuilt", nQuiet)
+		"results_rebuilt", nResults, "publications_rebuilt", nPublications, "quiet_rebuilt", nQuiet, "progress_unread", nUnread)
 	return st, nil
 }
 

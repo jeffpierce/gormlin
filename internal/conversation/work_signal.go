@@ -30,9 +30,6 @@ const (
 	WorkChangeRollover WorkChange = "rollover"
 	// WorkChangeUnarchive: a conversation came back from the archive, so work parked on it may resume.
 	WorkChangeUnarchive WorkChange = "unarchive"
-	// WorkChangeTranscript: a transcript file was written, so the retained history moved. Only a reader of
-	// that history (the restart settler) acts on it; it is reported once per transcript mutation.
-	WorkChangeTranscript WorkChange = "transcript"
 )
 
 // workObservers is copy-on-write so a report never takes a lock a writer may already hold.

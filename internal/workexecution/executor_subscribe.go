@@ -10,11 +10,9 @@ import (
 func (e *Executor) subscribe(cfg Config) []string {
 	sources := []string{"child enrolled", "admission decision", "invocation", "operator or child stop", "turn lifecycle frame", "context rollover settled", "inbox changed", "conversation unarchived"}
 	e.unsubscribe = append(e.unsubscribe, cfg.Store.ObserveWorkChanges(func(change conversation.WorkChange) {
-		e.historyMoved()
 		switch change {
-		case conversation.WorkChangeCapture, conversation.WorkChangeTranscript:
-			// This executor is the capturer, and a transcript line alone starts no work (its turn's lifecycle
-			// frame does); both only move the retained history the restart settler waits on.
+		case conversation.WorkChangeCapture:
+			// This executor is the capturer: a capture it did not make (a child settled at start) owes it nothing.
 		case conversation.WorkChangeInbox:
 			e.owe(owed{inbox: true}, string(change), false)
 		case conversation.WorkChangeUnarchive:
@@ -39,19 +37,7 @@ func (e *Executor) subscribe(cfg Config) []string {
 			e.owe(owed{work: true, release: true}, "configuration", true)
 		}))
 	}
-	if cfg.JobFileChanges != nil {
-		e.unsubscribe = append(e.unsubscribe, cfg.JobFileChanges(func(string) { e.historyMoved() }))
-	}
 	return append(sources, "armed retry due")
-}
-
-// historyMoved tells the restart settler that the retained history (transcripts, job files) moved, with a
-// non-blocking send: a held restarted child is tried again only once its history differs.
-func (e *Executor) historyMoved() {
-	select {
-	case e.historyWake <- struct{}{}:
-	default:
-	}
 }
 
 // releaseHolds lets every held enrolled origin be tried on this pass instead of at its backoff time: the

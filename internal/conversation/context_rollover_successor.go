@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 )
 
@@ -10,15 +11,14 @@ import (
 // rollover fact is the first line of its transcript: root, head and meta
 // facts, then the predecessor's model choice and workspace. Each step runs
 // only when the successor does not state it yet, so the commit and the boot
-// settlement of a commit that stopped half-way share this one path. It returns
-// the steps it wrote.
+// settlement of a commit that stopped half-way share this one path. A step the
+// successor already states is left as it is, whatever it says; the handoff
+// append itself refuses an entry that differs from the one it would write. It
+// returns the steps it wrote.
 func (s *Store) completeRolloverSuccessor(ctx context.Context, files *TranscriptFiles, fact rolloverFact) ([]string, error) {
 	succ := fact.View.Successor
 	if succ == nil {
 		return nil, fmt.Errorf("rollover %s has no successor", fact.View.CommandID)
-	}
-	if err := validateRolloverSuccessorSetup(ctx, files, fact); err != nil {
-		return nil, err
 	}
 	id, at := string(succ.ConversationID), fact.View.UpdatedAt
 	var done []string
@@ -47,6 +47,8 @@ func (s *Store) completeRolloverSuccessor(ctx context.Context, files *Transcript
 			return done, err
 		}
 		done = append(done, "head")
+	} else {
+		noteRolloverSetupPresent(fact, head)
 	}
 	var meta ConversationMeta
 	if found, err := files.ReadFact(ctx, id, factMeta, &meta); err != nil {
@@ -81,6 +83,21 @@ func (s *Store) completeRolloverSuccessor(ctx context.Context, files *Transcript
 		}
 	}
 	return done, nil
+}
+
+// noteRolloverSetupPresent reports, once per successor in this process, that
+// the successor already has its head, so no handoff or head is written. The
+// head it has is not compared with the handoff the rollover would write.
+func noteRolloverSetupPresent(fact rolloverFact, head Head) {
+	succ := fact.View.Successor
+	handoff := ""
+	if fact.View.Bootstrap != "" {
+		handoff = rolloverHandoffEntryIDs(string(succ.ConversationID)).assistant
+	}
+	noteRolloverOnce(slog.LevelInfo, "setup_present\x00"+string(succ.ConversationID), "conversation.context_rollover.successor_setup_present",
+		"command_id", fact.View.CommandID, "predecessor_conversation_id", fact.View.Predecessor.ConversationID,
+		"successor_conversation_id", succ.ConversationID, "head_id", head.HeadID, "head_generation", head.Generation,
+		"head_message_id", head.MessageID, "handoff_message_id", handoff, "decision", "the successor's head is kept; no handoff or head is written")
 }
 
 // settleRolloverSuccessor is the boot half: a committed rollover whose

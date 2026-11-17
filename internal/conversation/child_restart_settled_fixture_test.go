@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"path/filepath"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ type restartProfile struct {
 	h      *homes.Homes
 	s      *Store
 	parent seam.ConversationCoordinate
+	log    *slog.Logger // the log of each process restart opens; nil is the default log
 }
 
 type restartChild struct {
@@ -59,7 +61,7 @@ func (p *restartProfile) restart(t *testing.T, boot bool) {
 			t.Fatal(err)
 		}
 	}
-	p.s = NewStore(p.h, nil)
+	p.s = NewStore(p.h, p.log)
 	if err := p.s.EnableTranscriptFiles(filepath.Join(p.root, "transcripts")); err != nil {
 		t.Fatal(err)
 	}
@@ -127,6 +129,17 @@ func (p *restartProfile) admitChild(t *testing.T, ctx context.Context, producer 
 // parent, the way the work executor delivers a finished child's result.
 func (p *restartProfile) deliver(t *testing.T, ctx context.Context, c *restartChild) {
 	t.Helper()
+	producer := p.capture(t, ctx, c)
+	if _, err := p.s.PublishChildResult(ctx, producer, seam.ChildResultPublishCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: 1,
+		ResultID: c.resultID, Parent: p.parent, ExpectedConfigRevision: 1, Binding: restartFixtureBinding}); err != nil {
+		t.Fatalf("publish %s: %v", c.admission.WorkOriginID, err)
+	}
+}
+
+// capture captures the child's retained result without publishing it, as a
+// process that ended between the two leaves it.
+func (p *restartProfile) capture(t *testing.T, ctx context.Context, c *restartChild) *WorkProducer {
+	t.Helper()
 	producer := p.producer(t, ctx, c.admission.Producer)
 	source := seam.ChildResultSource{Kind: childSourceProvider, OperationID: c.accepted.OperationID, ReceiptID: c.accepted.ReceiptID}
 	obs, err := p.s.CaptureChildResult(ctx, producer, seam.ChildResultCaptureCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: 1,
@@ -134,9 +147,6 @@ func (p *restartProfile) deliver(t *testing.T, ctx context.Context, c *restartCh
 	if err != nil {
 		t.Fatalf("capture %s: %v", c.admission.WorkOriginID, err)
 	}
-	if _, err = p.s.PublishChildResult(ctx, producer, seam.ChildResultPublishCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: 1,
-		ResultID: obs.ResultID, Parent: p.parent, ExpectedConfigRevision: 1, Binding: restartFixtureBinding}); err != nil {
-		t.Fatalf("publish %s: %v", c.admission.WorkOriginID, err)
-	}
 	c.resultID = obs.ResultID
+	return producer
 }

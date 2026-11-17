@@ -7,7 +7,6 @@ import (
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // prepareChildResultSequence initializes allocation from both retained homes.
@@ -49,37 +48,26 @@ const childResultSequenceScans = 5
 
 var errChildResultsChanged = errors.New("retained child results changed while initializing ordering; retry")
 
+// scanChildResultSequence finds the highest result sequence retained in either
+// home; a new result is numbered above it. Records are read as they are: a job
+// file that cannot be read, or a child record or result an earlier version
+// wrote in another shape (a duplicated or missing sequence), only cannot raise
+// the mark. None of them is a reason to refuse a capture of any child.
 func (s *Store) scanChildResultSequence(ctx context.Context) (int64, error) {
-	sequences := make(map[int64]seam.OpaqueID)
-	ids := make(map[seam.OpaqueID]bool)
 	var high int64
 	stamp, err := s.homes.Jobs.ScanRetained(ctx, func(entry jobfiles.RetainedEntry) error {
-		if entry.Problem != "" {
-			return fmt.Errorf("retained jobs inventory is incomplete (%s)", entry.Problem)
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		if entry.Job.Kind != childJobKind {
+		if entry.Problem != "" || entry.Job.Kind != childJobKind {
 			return nil
 		}
 		var rec childOriginRecord
-		if json.Unmarshal(entry.Job.Body, &rec) != nil || string(rec.Admission.WorkOriginID) != entry.ID || rec.Admission.WorkOriginID == "" {
-			return fmt.Errorf("retained child assignment %s has inconsistent identity", entry.ID)
+		if json.Unmarshal(entry.Job.Body, &rec) != nil {
+			return nil
 		}
 		for _, obs := range rec.Results {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			// Ordering must remain available for legacy observations whose source
-			// or publication evidence needs separate operator review.
-			if obs.SchemaVersion != seam.ChildResultSchema || obs.ResultID == "" || obs.ReceiptID == "" || obs.ResultSequence < 1 || obs.ChildWorkOriginID != rec.Admission.WorkOriginID {
-				return fmt.Errorf("retained child result identity or ordering is invalid")
-			}
-			if ids[obs.ResultID] || sequences[obs.ResultSequence] != "" {
-				return fmt.Errorf("retained child result identity or sequence is duplicated")
-			}
-			ids[obs.ResultID], sequences[obs.ResultSequence] = true, obs.ResultID
-			if obs.ResultSequence > high {
-				high = obs.ResultSequence
-			}
+			high = max(high, obs.ResultSequence)
 		}
 		return nil
 	})

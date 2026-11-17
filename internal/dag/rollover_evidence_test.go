@@ -13,7 +13,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestRetainedRolloverUncertaintyDoesNotCompleteDAG(t *testing.T) {
+// A transcript whose only line is torn holds no rollover link; it neither
+// refuses the host's start nor holds a run's ordinary child result back.
+func TestTornTranscriptDoesNotHoldDAGResult(t *testing.T) {
 	for _, damaged := range []bool{false, true} {
 		name := "intact"
 		if damaged {
@@ -44,11 +46,8 @@ func TestRetainedRolloverUncertaintyDoesNotCompleteDAG(t *testing.T) {
 			obs := seam.ChildResultObservation{ResultID: "result", Outcome: seam.OutcomeCompleted,
 				Source: seam.ChildResultSource{Kind: "provider_result", OperationID: "old-operation", ReceiptID: "receipt"}}
 			ok, err := s.effectiveSource(context.Background(), id, "unobserved-origin", obs)
-			if damaged && (err == nil || ok) {
-				t.Fatalf("unknown rollover accepted: effective=%v err=%v", ok, err)
-			}
-			if !damaged && (err != nil || !ok) {
-				t.Fatalf("intact ordinary result: effective=%v err=%v", ok, err)
+			if err != nil || !ok {
+				t.Fatalf("%s: ordinary completed result: effective=%v err=%v", name, ok, err)
 			}
 			obs.Outcome = seam.OutcomeFailed
 			if ok, err = s.effectiveSource(context.Background(), id, "unobserved-origin", obs); err != nil || !ok {

@@ -3,8 +3,6 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -51,6 +49,12 @@ func TestChildSuccessorRetainedScopeAndRevision(t *testing.T) {
 	if err = s.settleRolloverSuccessor(ctx, s.transcriptFiles, fact); err != nil {
 		t.Fatal(err)
 	}
+	// The host learns a rollover from its commit or, as here, from the
+	// transcripts at start; an unreadable record elsewhere changes nothing.
+	unreadableRolloverRecord(t, s.transcriptFiles, string(unrelated.ConversationID))
+	if err = s.rebuildCommittedRollovers(ctx, s.transcriptFiles); err != nil {
+		t.Fatal(err)
+	}
 	makeAccepted := func(c seam.ConversationCoordinate) seam.OpaqueID {
 		t.Helper()
 		op := seam.NewOpaqueID()
@@ -78,10 +82,6 @@ func TestChildSuccessorRetainedScopeAndRevision(t *testing.T) {
 	if err != nil || producer == nil || owner != identity || guard == nil {
 		t.Fatalf("successor scope: producer=%v owner=%+v guard=%v err=%v", producer, owner, guard != nil, err)
 	}
-	hub.mu.Lock()
-	hub.rolloverErrors[unrelated.ConversationID] = errors.New("unrelated scoped evidence")
-	hub.mu.Unlock()
-	defer func() { hub.mu.Lock(); delete(hub.rolloverErrors, unrelated.ConversationID); hub.mu.Unlock() }()
 	check, release, err := guard(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -121,6 +121,7 @@ func TestChildSuccessorRetainedScopeAndRevision(t *testing.T) {
 	if err = s.homes.Jobs.Write(job); err != nil {
 		t.Fatal(err)
 	}
+	// Writes to other conversations between staging and control do not stop it.
 	if err = s.transcriptFiles.AppendFact(ctx, string(unrelated.ConversationID), factMeta, ConversationMeta{Title: "changed"}); err != nil {
 		t.Fatal(err)
 	}
@@ -133,11 +134,8 @@ func TestChildSuccessorRetainedScopeAndRevision(t *testing.T) {
 		unlock()
 	}
 	release()
-	if err == nil {
-		t.Fatal("stale scope survived an intervening transcript mutation")
-	}
-	if _, err = s.StopUnadmittedChildWithGuard(ctx, producer, seam.ChildStopCommand{CommandID: seam.NewOpaqueID(), ChildWorkOriginID: originID, ProducerRevision: 1}, guard); err == nil {
-		t.Fatal("stale scope replayed a child Stop")
+	if err != nil {
+		t.Fatalf("an unrelated transcript write stopped the guarded check: %v", err)
 	}
 	wrong := identity
 	wrong.PrincipalID = seam.NewOpaqueID()
@@ -146,22 +144,11 @@ func TestChildSuccessorRetainedScopeAndRevision(t *testing.T) {
 	if _, err = s.stageChildSuccessorScope(ctx, callerIdentity, wrong); err == nil {
 		t.Fatal("rollover with a different retained principal was accepted")
 	}
-	path, _, err := s.transcriptFiles.path(string(successor.ConversationID))
-	if err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = f.WriteString(`{"kind":"fact"`)
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, _, err = s.OpenScopedChildMessageProducer(ctx, ctx, caller, originID); err == nil {
-		t.Fatal("damaged retained chain was accepted")
+	// A torn final line in the successor's transcript does not remove its link.
+	tearTranscriptTail(t, s.transcriptFiles, string(successor.ConversationID))
+	callerIdentity = identity
+	callerIdentity.ConversationID = successor.ConversationID
+	if _, err = s.stageChildSuccessorScope(ctx, callerIdentity, identity); err != nil {
+		t.Fatalf("a torn tail in the successor refused the scope: %v", err)
 	}
 }

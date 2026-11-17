@@ -10,7 +10,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestRolloverSetupConflictDoesNotMutate(t *testing.T) {
+// A successor whose own facts say something other than the rollover would
+// have written keeps its link. A step it already states is not rewritten, and
+// a handoff entry that differs is left as it is.
+func TestRolloverSetupDisagreementKeepsLink(t *testing.T) {
 	for _, damage := range []string{"wrong_owner", "wrong_head", "wrong_handoff"} {
 		t.Run(damage, func(t *testing.T) {
 			ctx := context.Background()
@@ -18,6 +21,7 @@ func TestRolloverSetupConflictDoesNotMutate(t *testing.T) {
 			if err := hub.setWorkspace(parent.ConversationID, workspaceEntry{Path: "fixture-workspace", Revision: 1}); err != nil {
 				t.Fatal(err)
 			}
+			ownHead := successor.HeadID
 			if damage == "wrong_head" {
 				successor.HeadID = "different-head"
 			}
@@ -62,27 +66,20 @@ func TestRolloverSetupConflictDoesNotMutate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			settings, err := s.homes.Files.Path("settings.json")
-			if err != nil {
-				t.Fatal(err)
-			}
-			settingsBefore, err := os.ReadFile(settings)
-			if err != nil {
-				t.Fatal(err)
-			}
 			if err = s.rebuildCommittedRollovers(ctx, files); err != nil {
 				t.Fatal(err)
 			}
-			if _, err = s.ReadContextSuccessor(ctx, parent.ConversationID); err == nil {
-				t.Fatal("conflicting successor accepted")
+			assertRolloverSuccessor(t, s, parent.ConversationID, successor.ConversationID)
+			if damage == "wrong_handoff" {
+				after, err := os.ReadFile(path)
+				if err != nil || !bytes.Equal(before, after) {
+					t.Fatalf("a differing handoff entry was overwritten: %v", err)
+				}
+				return
 			}
-			after, err := os.ReadFile(path)
-			if err != nil || !bytes.Equal(before, after) {
-				t.Fatalf("conflicting transcript changed: %v", err)
-			}
-			settingsAfter, err := os.ReadFile(settings)
-			if err != nil || !bytes.Equal(settingsBefore, settingsAfter) {
-				t.Fatalf("conflicting workspace changed: %v", err)
+			var head Head
+			if found, err := files.ReadFact(ctx, string(successor.ConversationID), factHead, &head); err != nil || !found || head.HeadID != string(ownHead) {
+				t.Fatalf("the successor's own head changed: %+v found=%v err=%v", head, found, err)
 			}
 		})
 	}
@@ -143,7 +140,9 @@ func testRolloverSetupPartialRetriesExactly(t *testing.T, initial string) {
 	}
 }
 
-func TestRolloverDamagePropagatesToKnownPredecessors(t *testing.T) {
+// A successor whose root names another standing agent does not hide the chain
+// from its predecessors, and an unrelated conversation is untouched.
+func TestRolloverRootDisagreementKeepsChain(t *testing.T) {
 	ctx := context.Background()
 	s, a, b := rehomeFixture(t)
 	c, err := createRootWithTitleSource(ctx, "agent", "C", "manual")
@@ -162,15 +161,12 @@ func TestRolloverDamagePropagatesToKnownPredecessors(t *testing.T) {
 	if err = s.rebuildCommittedRollovers(ctx, s.transcriptFiles); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.ReadContextSuccessor(ctx, a.ConversationID); err == nil {
-		t.Fatal("A hid the damaged B→C successor")
-	}
+	assertRolloverSuccessor(t, s, a.ConversationID, b.ConversationID)
+	assertRolloverSuccessor(t, s, b.ConversationID, c.ConversationID)
 	if _, err = s.SubmitInbox(ctx, localGateCommand(a.ConversationID)); err == nil {
 		t.Fatal("input was admitted to the old A conversation")
 	}
-	if _, err = s.ReadContextSuccessor(ctx, unrelated.ConversationID); err != nil {
-		t.Fatalf("unrelated read refused: %v", err)
-	}
+	assertRolloverSuccessor(t, s, unrelated.ConversationID, "")
 	if _, err = s.SubmitInbox(ctx, localGateCommand(unrelated.ConversationID)); err != nil {
 		t.Fatalf("unrelated input refused: %v", err)
 	}

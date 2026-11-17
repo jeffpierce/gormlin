@@ -92,10 +92,6 @@ func TestWorkDecisionRetainsExactReceiptAcrossFailureAndColdReplay(t *testing.T)
 	if err = s.homes.Jobs.Write(job); err != nil {
 		t.Fatal(err)
 	}
-	restart, err := s.ClassifyRestartCandidate(context.Background(), ChildRestartCandidate{Origin: dispatch.command.WorkOriginID})
-	if err != nil || restart.Case != RestartDecision || restart.Source == nil || *restart.Source != source {
-		t.Fatalf("restart did not select the original refusal: %+v %v", restart, err)
-	}
 	captured, err := s.CaptureChildResult(context.Background(), producer, seam.ChildResultCaptureCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: 1, ChildWorkOriginID: dispatch.command.WorkOriginID, Source: source})
 	if err != nil || captured.DecisionID != decisionID || captured.Outcome != seam.OutcomeFailed {
 		t.Fatalf("restart refusal was not saved as its own observation: %+v %v", captured, err)
@@ -103,9 +99,5 @@ func TestWorkDecisionRetainsExactReceiptAcrossFailureAndColdReplay(t *testing.T)
 	job, err = s.homes.Jobs.Read(string(dispatch.command.WorkOriginID))
 	if err != nil || job.State != jobfiles.StateInterrupted || job.Cause != "interrupted assignment remains authoritative" {
 		t.Fatalf("historical refusal changed the child job: %+v %v", job, err)
-	}
-	restart, err = s.ClassifyRestartCandidate(context.Background(), ChildRestartCandidate{Origin: dispatch.command.WorkOriginID})
-	if err != nil || restart.Case != RestartNoDelivery {
-		t.Fatalf("retained historical refusal was misclassified: %+v %v", restart, err)
 	}
 }

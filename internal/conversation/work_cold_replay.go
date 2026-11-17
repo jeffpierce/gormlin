@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"reflect"
+	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -37,7 +37,8 @@ func (w *WorkDispatch) prepareRetainedWork(ctx context.Context, origin dispatchO
 // so a line appended after that instant (another conversation streaming its
 // reply) cannot change the answer and does not fail the read. A move,
 // replacement, shortening or uncertain write of a pinned transcript still
-// fails it, as does a change to the lineage checked below.
+// fails it. The command's conversation must be the origin's or a recorded
+// continuation of it; the rollover links are read as the hub holds them.
 func (w *WorkDispatch) retainedWorkReplay(ctx context.Context, origin dispatchOrigin) (*seam.Accepted, error) {
 	if _, err := requireWorkReplayClaim(ctx, w.command, w.producer.identity); err != nil {
 		return nil, err
@@ -88,9 +89,8 @@ func (w *WorkDispatch) retainedWorkReplay(ctx context.Context, origin dispatchOr
 			return nil, admissionConflict("work_replay_target", "This work command belongs to another retained conversation.")
 		}
 	}
-	chain, ids, err := w.replayLineage(ctx, origin.target.ConversationID, w.command.Target.ConversationID, origin.target.StandingAgentID)
-	if err != nil {
-		return nil, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "work_replay_lineage", "The original work lineage cannot be verified.")
+	if err = w.replayLineage(ctx, origin.target.ConversationID, w.command.Target.ConversationID, origin.target.StandingAgentID); err != nil {
+		return nil, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "work_replay_lineage", "This work command's conversation is not the work origin's conversation or a recorded continuation of it.")
 	}
 	files, err := w.store.archiveFiles()
 	if err != nil {
@@ -112,52 +112,39 @@ func (w *WorkDispatch) retainedWorkReplay(ctx context.Context, origin dispatchOr
 	if !stable {
 		return nil, journalError(seam.CodeRouteUnavailable, "work_replay_changed_during_read", "Work history changed during verification; retry.")
 	}
-	defer unlock()
-	if !hub.mu.TryLock() {
-		return nil, journalError(seam.CodeRouteUnavailable, "work_replay_hub_busy", "Work lineage is busy; retry verification.")
-	}
-	defer hub.mu.Unlock()
-	for _, id := range ids {
-		if err = rolloverReadIssueLocked(id); err != nil {
-			return nil, err
-		}
-	}
-	for _, retained := range chain {
-		record := hub.rollovers[retained.CommandID]
-		if record == nil || record.preparing || record.settling || !reflect.DeepEqual(record.view, retained) {
-			return nil, journalError(seam.CodeRouteUnavailable, "work_replay_lineage_changed", "The retained work lineage changed; retry.")
-		}
-	}
+	unlock()
 	return accepted, nil
 }
 
-func (w *WorkDispatch) replayLineage(ctx context.Context, first, target, agent seam.OpaqueID) ([]seam.ContextRollover, []seam.OpaqueID, error) {
+// replayLineage says whether target is first or a conversation that the
+// recorded rollover links continue first into. A link back to a conversation
+// already walked ends the walk.
+func (w *WorkDispatch) replayLineage(ctx context.Context, first, target, agent seam.OpaqueID) error {
 	if first == "" || target == "" || agent == "" || w.command.Target.StandingAgentID != agent {
-		return nil, nil, errors.New("work lineage identity is incomplete")
+		return errors.New("work lineage identity is incomplete")
 	}
 	seen := map[seam.OpaqueID]bool{}
-	var chain []seam.ContextRollover
-	var ids []seam.OpaqueID
 	for current := first; ; {
-		if seen[current] || len(ids) >= 64 {
-			return nil, nil, errors.New("work lineage is cyclic or exceeds its bound")
+		if current == target {
+			return nil
 		}
 		seen[current] = true
-		ids = append(ids, current)
-		if current == target {
-			return chain, ids, nil
-		}
 		record, err := w.store.ReadContextSuccessor(ctx, current)
 		if err != nil {
-			return nil, nil, err
+			return err
 		}
-		if record.Predecessor.ConversationID != current || record.Successor == nil {
-			return nil, nil, errors.New("committed work successor is unavailable")
+		if record.Phase != "committed" || record.Successor == nil {
+			w.store.log.Info("conversation.work.replay_lineage_ended", "module", "conversation", "command_id", w.command.CommandID,
+				"origin_conversation_id", first, "target_conversation_id", target, "ended_at", current, "cause", "no committed rollover leaves this conversation")
+			return fmt.Errorf("conversation %s is not %s or a recorded continuation of it", target, first)
 		}
-		if err = validateCommittedRollover(ctx, record, agent); err != nil {
-			return nil, nil, err
+		next := record.Successor.ConversationID
+		if seen[next] {
+			w.store.log.Warn("conversation.work.replay_lineage_ended", "module", "conversation", "command_id", w.command.CommandID,
+				"origin_conversation_id", first, "target_conversation_id", target, "ended_at", current, "returns_to", next,
+				"rollover_command_id", record.CommandID, "cause", "the recorded links return to a conversation already walked")
+			return fmt.Errorf("conversation %s is not %s or a recorded continuation of it", target, first)
 		}
-		chain = append(chain, record)
-		current = record.Successor.ConversationID
+		current = next
 	}
 }

@@ -158,7 +158,6 @@ func (s *Store) readWorkerRosterPage(ctx context.Context, principal, parentConve
 					return seam.WorkerRosterPage{}, err
 				}
 				projectRosterOperatorStop(&row, inv.Invocation.Result, operatorStop, row.RolloverCommandID, true)
-				s.annotateLegacyChildDelivery(ctx, &row)
 				appendRow(row)
 				continue
 			}
@@ -204,7 +203,6 @@ func (s *Store) readWorkerRosterPage(ctx context.Context, principal, parentConve
 				} else if err := s.projectRosterJob(&row, scanned, trace); err != nil {
 					return seam.WorkerRosterPage{}, err
 				}
-				s.annotateLegacyChildDelivery(ctx, &row)
 				appendRow(row)
 				continue
 			}
@@ -222,7 +220,6 @@ func (s *Store) readWorkerRosterPage(ctx context.Context, principal, parentConve
 		} else {
 			return seam.WorkerRosterPage{}, invErr
 		}
-		s.annotateLegacyChildDelivery(ctx, &row)
 		appendRow(row)
 	}
 	// Each row is what its worker showed while this page was read. A worker

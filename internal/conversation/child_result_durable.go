@@ -108,32 +108,34 @@ func (s *Store) recordChildPublicationDurable(ctx context.Context, origin seam.O
 }
 
 // adoptChildRecords moves the results and publications stored in a job body
-// into the in-process books; the origin book keeps only the assignment.
-// It returns how many results and publications it adopted.
-func (st *childState) adoptChildRecords(rec *childOriginRecord) (results, publications int, err error) {
+// into the in-process books; the origin book keeps only the assignment. The
+// record is read as it is: a publication progress record that does not match
+// its captured result is not used (counted as unread), and the child and its
+// results load either way. Results of a job loaded at start (earlier), or of a
+// child settled at an earlier start, belong to an earlier process: they stay
+// available on the child and this process never delivers them to a parent.
+func (st *childState) adoptChildRecords(rec *childOriginRecord, earlier bool) (results, publications, unread int) {
+	if st.earlier == nil {
+		st.earlier = make(map[seam.OpaqueID]struct{})
+	}
 	incoming := make(map[seam.OpaqueID]seam.ChildResultObservation, len(rec.Results))
 	for _, obs := range rec.Results {
 		incoming[obs.ResultID] = obs
-	}
-	for _, progress := range rec.PublicationProgress {
-		obs, exists := incoming[progress.Publication.ResultID]
-		if !exists || obs.ChildWorkOriginID != rec.Admission.WorkOriginID {
-			return 0, 0, fmt.Errorf("child publication progress has no exact captured result %s", progress.Publication.ResultID)
-		}
-		if err := validateChildPublicationProgress(progress, obs, rec.Admission.Producer); err != nil {
-			return 0, 0, err
-		}
-	}
-	// No partial projection is exposed if validation above fails.
-	for _, obs := range rec.Results {
 		st.results[obs.ResultID] = obs
 		if obs.ResultSequence > st.resultSeq {
 			st.resultSeq = obs.ResultSequence
 		}
+		if earlier || rec.RestartSettled != nil {
+			st.earlier[obs.ResultID] = struct{}{}
+		}
 		results++
 	}
 	for _, progress := range rec.PublicationProgress {
-		progress.restarted = true
+		obs, exists := incoming[progress.Publication.ResultID]
+		if !exists || obs.ChildWorkOriginID != rec.Admission.WorkOriginID || validateChildPublicationProgress(progress, obs, rec.Admission.Producer) != nil {
+			unread++
+			continue
+		}
 		st.progress[progress.Publication.ResultID] = progress
 	}
 	rec.PublicationProgress = nil
@@ -142,5 +144,5 @@ func (st *childState) adoptChildRecords(rec *childOriginRecord) (results, public
 		publications++
 	}
 	rec.Results, rec.Publications = nil, nil
-	return results, publications, nil
+	return results, publications, unread
 }

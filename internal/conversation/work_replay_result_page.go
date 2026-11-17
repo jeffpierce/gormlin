@@ -42,7 +42,7 @@ func (s *Store) scanRetainedWorkResults(ctx context.Context, origin seam.OpaqueI
 	if owned.kind != "child" {
 		return out, 0, fmt.Errorf("work result: child origin unavailable")
 	}
-	scope, chain, err := s.retainedDecisionScope(ctx, owned.target)
+	scope, _, err := s.retainedDecisionScope(ctx, owned.target)
 	if err != nil {
 		return out, 0, err
 	}
@@ -82,18 +82,8 @@ func (s *Store) scanRetainedWorkResults(ctx context.Context, origin seam.OpaqueI
 		work.mu.Unlock()
 		return retainedWorkResultPage{}, 0, fmt.Errorf("work result: history changed during discovery")
 	}
-	if !hub.mu.TryLock() {
-		unlock()
-		work.mu.Unlock()
-		return retainedWorkResultPage{}, 0, fmt.Errorf("work result: child lineage is busy")
-	}
-	err = verifyRetainedDecisionScopeLocked(scope, chain)
-	hub.mu.Unlock()
 	unlock()
 	work.mu.Unlock()
-	if err != nil {
-		return retainedWorkResultPage{}, 0, err
-	}
 	out.HasMore = len(candidates) > limit
 	if out.HasMore {
 		candidates = candidates[:limit]

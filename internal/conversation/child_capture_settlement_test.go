@@ -41,10 +41,6 @@ func TestCapturedResultReplayPreservesLaterJobState(t *testing.T) {
 	if !errors.As(err, &unresolved) || retained.ResultID != obs.ResultID {
 		t.Fatalf("conflicting legacy state did not retain a retryable result: %+v %v", retained, err)
 	}
-	classified, classifyErr := s.ClassifyRestartCandidate(ctx, ChildRestartCandidate{Origin: origin, ResultID: obs.ResultID})
-	if !errors.As(classifyErr, &unresolved) || classified.Case == RestartRepublish || classified.Case == RestartDelivered {
-		t.Fatalf("explicit unsettled result was classified for delivery: %+v %v", classified, classifyErr)
-	}
 	job, _, err := h.Jobs.ReadRetained(string(origin))
 	if err != nil || job.State != jobfiles.StateRunning {
 		t.Fatalf("unproven legacy state was overwritten: %s %v", job.State, err)
@@ -153,9 +149,6 @@ func TestCapturedResultReplayPreservesLaterJobState(t *testing.T) {
 		t.Fatal(err)
 	}
 	lease.release()
-	if _, classifyErr = s.ClassifyRestartCandidate(ctx, ChildRestartCandidate{Origin: origin}); classifyErr == nil {
-		t.Fatal("pending result was classified as absent during restart")
-	}
 	if err = s.validateRetainedParentChild(origin, parent); err == nil {
 		t.Fatal("pending assignment was accepted for child creation")
 	}

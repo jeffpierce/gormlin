@@ -1,6 +1,17 @@
 package workexecution
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// conversationMissing reports whether err carries the parent conversation's
+// deletion, which leaves the child's result no conversation to land in.
+func conversationMissing(err error) bool {
+	var typed seam.TypedError
+	return errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing
+}
 
 // stageError adds a constant operation stage while preserving errors.As and
 // errors.Is traversal to the underlying authority error.

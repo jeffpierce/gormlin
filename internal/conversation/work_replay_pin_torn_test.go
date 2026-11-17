@@ -13,8 +13,10 @@ import (
 // pin reads the repaired file.
 func TestPinnedReadFailsClosedOnTranscriptTornAtThePin(t *testing.T) {
 	ctx := context.Background()
-	s, candidate, manifest := restartHistoryFixture(t, ctx, 64<<10)
-	path, _, err := s.transcriptFiles.path(string(manifest.Parent.ConversationID))
+	s, producer, manifest := retainedResultFixture(t, ctx, 64<<10)
+	entry := manifest.Entries[0]
+	child := entry.Accepted.ConversationID
+	path, _, err := s.transcriptFiles.path(string(child))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,13 +39,15 @@ func TestPinnedReadFailsClosedOnTranscriptTornAtThePin(t *testing.T) {
 	if _, err = holder.get(); err != nil {
 		t.Fatal(err)
 	}
-	if err = appendParentTurn(ctx, s, manifest.Parent.ConversationID, 1<<29); err != nil {
+	if err = appendParentTurn(ctx, s, child, 1<<29); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.ClassifyRestartCandidate(pinned, candidate); err == nil || !strings.Contains(err.Error(), "incomplete line") {
+	origin := entry.Admission.WorkOriginID
+	if _, _, err = s.scanRetainedWorkResults(pinned, origin, producer.identity, "", 100); err == nil || !strings.Contains(err.Error(), "incomplete line") {
 		t.Fatalf("read under a pin of a torn transcript: %v", err)
 	}
-	if c, err := s.ClassifyRestartCandidate(ctx, candidate); err != nil || c.Case != RestartResult {
-		t.Fatalf("read of the repaired transcript: case=%q err=%v", c.Case, err)
+	page, _, err := s.scanRetainedWorkResults(ctx, origin, producer.identity, "", 100)
+	if err != nil || len(page.Sources) != 1 {
+		t.Fatalf("read of the repaired transcript: %+v %v", page, err)
 	}
 }

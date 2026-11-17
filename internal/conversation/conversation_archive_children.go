@@ -33,7 +33,7 @@ func (s *Store) archiveChildWork(ctx context.Context, jobs []jobfiles.Job, linea
 			return nil, fmt.Errorf("validate retained child job %s: %w", job.ID, err)
 		}
 		ownerIndex, inScope := owners[rec.Admission.Destination.ConversationID]
-		if !inScope {
+		if !inScope || rec.RestartSettled != nil { // a child settled at a start owes its parent nothing
 			continue
 		}
 		title := job.Title

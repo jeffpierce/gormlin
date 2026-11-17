@@ -32,7 +32,6 @@ type workReplayPin struct {
 	byID   map[string]pinnedTranscript
 	byPath map[string]bool
 	inDir  map[string]int
-	bytes  int64
 }
 
 type pinnedTranscript struct {
@@ -81,7 +80,6 @@ func pinWorkReplayHome(files *TranscriptFiles) (*workReplayPin, error) {
 			pin.byID[string(id)] = pinnedTranscript{path: path, info: info, epoch: files.uncertainEpoch[string(id)], uncertain: files.uncertain[string(id)], torn: torn}
 			pin.byPath[path] = true
 			pin.inDir[home.dir]++
-			pin.bytes += info.Size()
 		}
 	}
 	return pin, nil

@@ -11,9 +11,8 @@ func (s *Service) subscribe() {
 	if s.cfg.Conversations != nil {
 		s.unsubscribe = append(s.unsubscribe, s.cfg.Conversations.ObserveWorkChanges(func(change conversation.WorkChange) {
 			switch change {
-			case conversation.WorkChangeInbox, conversation.WorkChangeTranscript:
-				// A run's state never reads a conversation inbox; a transcript line alone moves no run (its turn's
-				// lifecycle frame does).
+			case conversation.WorkChangeInbox:
+				// A run's state never reads a conversation inbox.
 			case conversation.WorkChangeUnarchive:
 				s.releaseAndSignal(string(change))
 				s.signalEvidence()

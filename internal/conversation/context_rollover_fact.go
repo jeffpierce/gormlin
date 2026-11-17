@@ -2,7 +2,7 @@ package conversation
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -27,7 +27,10 @@ type rolloverFact struct {
 }
 
 // rebuildCommittedRollovers refills the context hub's rollover books from the
-// rollover facts of the transcripts in files, logging one receipt line.
+// rollover facts of the transcripts in files, logging one receipt line. Every
+// recorded link is published; a successor whose own setup steps did not all
+// land is finished first, and a failure to finish one is logged with the link
+// kept.
 func (s *Store) rebuildCommittedRollovers(ctx context.Context, files *TranscriptFiles) error {
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
@@ -36,66 +39,40 @@ func (s *Store) rebuildCommittedRollovers(ctx context.Context, files *Transcript
 	started := time.Now()
 	retained, scanned, err := readRetainedRollovers(ctx, files)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		retained.unknown = errors.Join(retained.unknown, err)
+		return err
 	}
 	defer func() { files.notePass("rollovers", started, scanned) }()
+	unsettled := 0
 	for _, entry := range retained.facts {
-		if retained.unknown != nil {
-			break
-		}
-		v := entry.fact.View
-		if retained.issues[v.Predecessor.ConversationID] != nil || retained.issues[v.Successor.ConversationID] != nil {
+		if entry.archived || entry.fact.Title == "" {
 			continue
 		}
-		if err := retained.checkLiveEntry(entry); err != nil {
-			retained.issue(err, v.Predecessor.ConversationID, v.Successor.ConversationID)
-			continue
-		}
-		if err := retained.validateCoordinate(ctx, v.CommandID, v.Predecessor); err != nil {
+		if err := s.settleRetainedRollover(ctx, files, entry.fact); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			retained.issue(err, v.Predecessor.ConversationID, v.Successor.ConversationID)
-			continue
-		}
-		if err := validateRolloverSuccessorSetup(ctx, retained.views[v.Successor.ConversationID], entry.fact); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			retained.issue(err, v.Predecessor.ConversationID, v.Successor.ConversationID)
-			continue
-		}
-		if !entry.archived && entry.fact.Title != "" {
-			// Rebuilding may finish missing successor facts just like a live
-			// commit. Keep those writes ordered with both conversations' other
-			// lifecycle owners, in the same action-then-lease order as commit.
-			lease, err := s.homes.ConversationLifecycle().Acquire(ctx, string(v.Predecessor.ConversationID), string(v.Successor.ConversationID))
-			if err == nil {
-				err = func() error {
-					defer lease.Release()
-					return s.settleRolloverSuccessor(ctx, files, entry.fact)
-				}()
-			}
-			if err != nil {
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				retained.issue(err, v.Predecessor.ConversationID, v.Successor.ConversationID)
-				continue
-			}
-		}
-		if err := retained.validateCoordinate(ctx, v.CommandID, *v.Successor); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			retained.issue(err, v.Predecessor.ConversationID, v.Successor.ConversationID)
+			unsettled++
+			v := entry.fact.View
+			s.log.Warn("conversation.context_rollover.successor_not_settled", "module", "conversation", "command_id", v.CommandID,
+				"predecessor_conversation_id", v.Predecessor.ConversationID, "successor_conversation_id", v.Successor.ConversationID,
+				"cause", err.Error(), "effect", "the link is kept; the successor's missing setup steps are not written this start")
 		}
 	}
-	retained.propagatePredecessorIssues()
 	rebuilt := retained.publish()
-	s.log.Info("conversation.context_rollover.rebuilt", "module", "conversation", "committed_rollovers", rebuilt, "affected_conversations", len(retained.issues), "unknown_evidence", retained.unknown != nil)
+	s.log.Info("conversation.context_rollover.rebuilt", "module", "conversation", "committed_rollovers", rebuilt,
+		"records_found", len(retained.facts), "records_unread", retained.unread, "successors_not_settled", unsettled, "transcripts_scanned", scanned)
 	return nil
+}
+
+// settleRetainedRollover finishes a successor whose setup steps did not all
+// land, in the same action-then-lease order as a live commit, so its writes
+// stay ordered with both conversations' other lifecycle owners.
+func (s *Store) settleRetainedRollover(ctx context.Context, files *TranscriptFiles, fact rolloverFact) error {
+	v := fact.View
+	lease, err := s.homes.ConversationLifecycle().Acquire(ctx, string(v.Predecessor.ConversationID), string(v.Successor.ConversationID))
+	if err != nil {
+		return fmt.Errorf("hold rollover conversations: %w", err)
+	}
+	defer lease.Release()
+	return s.settleRolloverSuccessor(ctx, files, fact)
 }

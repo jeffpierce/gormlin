@@ -79,10 +79,6 @@ func coldWorkPhase(t *testing.T, phase string) {
 	if err = s.LoadChildOrigins(); err != nil {
 		t.Fatal(err)
 	}
-	candidates, err := s.RestartChildCandidates()
-	if err != nil {
-		t.Fatal(err)
-	}
 	authority := message.New(message.Config{Store: s, Journal: s})
 	defer authority.Close()
 	for i, entry := range manifest.Entries {
@@ -94,21 +90,7 @@ func coldWorkPhase(t *testing.T, phase string) {
 		if json.Unmarshal(job.Body, &retained) != nil || !reflect.DeepEqual(retained.Admission, entry.Admission) {
 			t.Fatal("original child assignment identity changed")
 		}
-		var candidate ChildRestartCandidate
-		found := false
-		for _, item := range candidates {
-			if item.Origin == entry.Admission.WorkOriginID && item.ResultID == "" {
-				candidate, found = item, true
-				break
-			}
-		}
-		if !found {
-			t.Fatal("original child restart candidate unavailable")
-		}
-		producer, producerErr := s.OpenRestartedMessageProducer(ctx, candidate)
-		if producerErr != nil {
-			t.Fatal(producerErr)
-		}
+		producer := childOwnProducer(t, ctx, s, entry.Admission)
 		dispatch, dispatchErr := s.NewWorkDispatch(producer, seam.SurfaceEndpoint{}, entry.Command)
 		if dispatchErr != nil {
 			t.Fatal(dispatchErr)

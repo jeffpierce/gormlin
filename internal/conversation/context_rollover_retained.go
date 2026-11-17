@@ -3,294 +3,248 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"sort"
+	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// retainedRollover is one committed rollover fact read at boot; archived says
+// the transcript that holds it lives in the archive home.
 type retainedRollover struct {
 	fact     rolloverFact
 	archived bool
 }
 
+// retainedRolloverIndex is every rollover link the transcripts record. A
+// record that cannot be read as a link is counted in unread and left out;
+// nothing else depends on it.
 type retainedRolloverIndex struct {
-	facts   []retainedRollover
-	views   map[seam.OpaqueID]*TranscriptFiles
-	issues  map[seam.OpaqueID]error
-	unknown error
+	facts  []retainedRollover
+	unread int
 }
 
-func (r *retainedRolloverIndex) issue(err error, ids ...seam.OpaqueID) {
-	for _, id := range ids {
-		if id != "" {
-			r.issues[id] = errors.Join(r.issues[id], err)
-		}
+// rolloverNotices holds the rollover notices already logged in this process,
+// so a record read at every start is reported once, not once per lookup.
+var rolloverNotices sync.Map
+
+func noteRolloverOnce(level slog.Level, key, msg string, args ...any) {
+	if _, seen := rolloverNotices.LoadOrStore(key, true); seen {
+		return
 	}
+	slog.Default().Log(context.Background(), level, msg, append([]any{"module", string(seam.ModuleConversation)}, args...)...)
 }
 
-// readRetainedRollovers reads both homes, without ever settling an archive.
-// Duplicate exact fact writes are harmless; incompatible claims are not.
+// readRetainedRollovers reads the rollover facts of every transcript in both
+// homes. A rollover fact is the link from a predecessor to the successor it
+// names. The links are read the way every other reader reads a transcript (a
+// torn final line is ignored); only a record that cannot be read as a link is
+// left out, reported once with its conversation and the exact cause. The
+// error is the caller's cancellation and nothing else.
 func readRetainedRollovers(ctx context.Context, active *TranscriptFiles) (retainedRolloverIndex, int, error) {
-	out := retainedRolloverIndex{views: make(map[seam.OpaqueID]*TranscriptFiles), issues: make(map[seam.OpaqueID]error)}
-	archive, err := active.archiveView()
-	if err != nil {
-		return out, 0, err
-	}
-	var scanned int
-	for _, home := range []struct {
+	var out retainedRolloverIndex
+	homes := []struct {
 		files    *TranscriptFiles
 		archived bool
-	}{{active, false}, {archive, true}} {
+	}{{active, false}}
+	if archive, err := active.archiveView(); err != nil {
+		noteRolloverOnce(slog.LevelWarn, "home\x00archive\x00"+err.Error(), "conversation.context_rollover.home_unread",
+			"home", "archive", "cause", err.Error(), "effect", "rollover links held in the archive home are not followed this start")
+	} else {
+		homes = append(homes, struct {
+			files    *TranscriptFiles
+			archived bool
+		}{archive, true})
+	}
+	seen := map[string]bool{}
+	scanned := 0
+	for _, home := range homes {
 		ids, err := home.files.ConversationIDs(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				return out, scanned, ctx.Err()
 			}
-			out.unknown = errors.Join(out.unknown, err)
+			noteRolloverOnce(slog.LevelWarn, "home\x00"+home.files.root+"\x00"+err.Error(), "conversation.context_rollover.home_unread",
+				"archived", home.archived, "cause", err.Error(), "effect", "rollover links held in this home are not followed this start")
 			continue
 		}
 		scanned += len(ids)
 		for _, name := range ids {
-			id := seam.OpaqueID(name)
-			if _, duplicate := out.views[id]; duplicate {
-				err := fmt.Errorf("rollover: transcript %s exists in both homes", id)
-				out.issue(err, id)
-				out.unknown = errors.Join(out.unknown, err)
+			if seen[name] {
+				noteRolloverOnce(slog.LevelInfo, "both_homes\x00"+name, "conversation.context_rollover.copy_in_both_homes",
+					"conversation_id", name, "decision", "the active copy's rollover link is used")
 				continue
 			}
-			out.views[id] = home.files
-			raws, err := strictRetainedRolloverFacts(ctx, home.files, name)
+			seen[name] = true
+			fact, found, err := readRetainedRolloverFact(ctx, home.files, name)
 			if err != nil {
 				if ctx.Err() != nil {
 					return out, scanned, ctx.Err()
 				}
-				err = fmt.Errorf("read rollover facts for %s: %w", id, err)
-				out.issue(err, id)
-				out.unknown = errors.Join(out.unknown, err)
+				out.unread++
+				noteRolloverOnce(slog.LevelWarn, "unread\x00"+name+"\x00"+err.Error(), "conversation.context_rollover.record_unread",
+					"conversation_id", name, "archived", home.archived, "cause", err.Error(),
+					"effect", "this conversation's rollover link is not followed; every other link is")
 				continue
 			}
-			var saved *rolloverFact
-			for _, raw := range raws {
-				var fact rolloverFact
-				if err = json.Unmarshal(raw, &fact); err != nil {
-					err = fmt.Errorf("decode rollover fact for %s: %w", id, err)
-					out.issue(err, id)
-					out.unknown = errors.Join(out.unknown, err)
-					continue
-				}
-				if err = validateRetainedRollover(id, fact); err != nil {
-					out.issue(err, id, fact.View.Predecessor.ConversationID)
-					if fact.View.Predecessor.ConversationID == "" {
-						out.unknown = errors.Join(out.unknown, err)
-					}
-					continue
-				}
-				if saved != nil && !reflect.DeepEqual(*saved, fact) {
-					err = fmt.Errorf("rollover: conflicting facts for successor %s", id)
-					out.issue(err, id, saved.View.Predecessor.ConversationID, fact.View.Predecessor.ConversationID)
-					continue
-				}
-				copy := fact
-				saved = &copy
-			}
-			if saved != nil {
-				out.facts = append(out.facts, retainedRollover{*saved, home.archived})
+			if found {
+				out.facts = append(out.facts, retainedRollover{fact, home.archived})
 			}
 		}
 	}
-	sort.Slice(out.facts, func(i, j int) bool {
+	sort.SliceStable(out.facts, func(i, j int) bool {
 		a, b := out.facts[i].fact.View, out.facts[j].fact.View
 		if !a.CreatedAt.Equal(b.CreatedAt) {
 			return a.CreatedAt.Before(b.CreatedAt)
 		}
 		return a.CommandID < b.CommandID
 	})
-	out.validateGraph()
+	out.keepNewest()
 	return out, scanned, nil
 }
 
-// Normal transcript replay tolerates a torn final line. That is unsafe for a
-// successor index: the torn line may be the only link to another conversation.
-func strictRetainedRolloverFacts(ctx context.Context, files *TranscriptFiles, name string) ([]json.RawMessage, error) {
+// readRetainedRolloverFact returns the last rollover fact of one transcript
+// that reads as a link. Earlier differing facts are superseded by it.
+func readRetainedRolloverFact(ctx context.Context, files *TranscriptFiles, name string) (rolloverFact, bool, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return rolloverFact{}, false, err
 	}
 	files.mu.Lock()
-	defer files.mu.Unlock()
-	if files.uncertain[name] {
-		return nil, fmt.Errorf("transcript %s has an uncertain write", name)
-	}
 	path, transcriptID, err := files.path(name)
-	if err != nil {
-		return nil, err
+	var state *transcriptFileState
+	if err == nil {
+		state, err = readTranscriptFile(path, name, transcriptID, false)
 	}
-	state, err := readTranscriptFile(path, name, transcriptID, true)
+	files.mu.Unlock()
 	if err != nil {
-		return nil, err
+		return rolloverFact{}, false, err
 	}
-	var facts []json.RawMessage
+	var saved *rolloverFact
+	var unread error
 	for _, line := range state.ordered {
-		if line.Kind == factKinds && line.Fact == factRollover {
-			facts = append(facts, append(json.RawMessage(nil), line.Value...))
+		if line.Kind != factKinds || line.Fact != factRollover {
+			continue
 		}
+		var fact rolloverFact
+		if err := json.Unmarshal(line.Value, &fact); err != nil {
+			unread = fmt.Errorf("decode rollover fact: %w", err)
+			continue
+		}
+		if err := rolloverLinkReadable(seam.OpaqueID(name), fact.View); err != nil {
+			unread = err
+			continue
+		}
+		if saved != nil && !reflect.DeepEqual(*saved, fact) {
+			noteRolloverOnce(slog.LevelInfo, "superseded_line\x00"+name+"\x00"+string(saved.View.CommandID), "conversation.context_rollover.record_superseded",
+				"conversation_id", name, "command_id", saved.View.CommandID, "newer_command_id", fact.View.CommandID,
+				"decision", "the later rollover fact in this transcript is used")
+		}
+		saved = &fact
 	}
-	return facts, nil
+	if saved == nil && unread != nil {
+		return rolloverFact{}, false, unread
+	}
+	if saved == nil {
+		return rolloverFact{}, false, nil
+	}
+	if unread != nil {
+		noteRolloverOnce(slog.LevelWarn, "unread_line\x00"+name+"\x00"+unread.Error(), "conversation.context_rollover.record_unread",
+			"conversation_id", name, "cause", unread.Error(), "effect", "that line is not followed; the transcript's readable rollover fact is")
+	}
+	return *saved, true, nil
 }
 
-func validateRetainedRollover(id seam.OpaqueID, fact rolloverFact) error {
-	v := fact.View
-	if v.Phase != "committed" || !boundedIdentity(string(v.CommandID), 512) || v.Successor == nil ||
-		!archiveChildCoordinateValid(v.Predecessor) || !archiveChildCoordinateValid(*v.Successor) ||
-		v.Successor.ConversationID != id || v.Predecessor.ConversationID == id ||
-		v.Predecessor.StandingAgentID != v.Successor.StandingAgentID ||
-		(fact.Start.CommandID != "" && fact.Start.CommandID != v.CommandID) {
-		return fmt.Errorf("rollover: invalid committed identity in successor %s", id)
+// rolloverLinkReadable says whether a saved rollover names a link at all: a
+// committed command from a different conversation into holder, the successor
+// whose transcript holds the fact.
+func rolloverLinkReadable(holder seam.OpaqueID, v seam.ContextRollover) error {
+	switch {
+	case v.CommandID == "":
+		return fmt.Errorf("rollover fact names no command")
+	case v.Phase != "committed":
+		return fmt.Errorf("rollover fact %s is in phase %q, not committed", v.CommandID, v.Phase)
+	case v.Successor == nil || v.Successor.ConversationID == "":
+		return fmt.Errorf("rollover fact %s names no successor", v.CommandID)
+	case v.Successor.ConversationID != holder:
+		return fmt.Errorf("rollover fact %s names successor %s, not the transcript that holds it", v.CommandID, v.Successor.ConversationID)
+	case v.Predecessor.ConversationID == "":
+		return fmt.Errorf("rollover fact %s names no predecessor", v.CommandID)
+	case v.Predecessor.ConversationID == v.Successor.ConversationID:
+		return fmt.Errorf("rollover fact %s names %s as its own predecessor", v.CommandID, v.Predecessor.ConversationID)
 	}
 	return nil
 }
 
-func (r *retainedRolloverIndex) validateGraph() {
-	commands := map[seam.OpaqueID]seam.ContextRollover{}
-	next := map[seam.OpaqueID]seam.OpaqueID{}
-	for _, entry := range r.facts {
-		v := entry.fact.View
-		if old, exists := commands[v.CommandID]; exists {
-			r.issue(fmt.Errorf("rollover: duplicate command %s", v.CommandID), old.Predecessor.ConversationID, old.Successor.ConversationID, v.Predecessor.ConversationID, v.Successor.ConversationID)
+// keepNewest keeps, for each command, predecessor and successor, the newest
+// record that names it; an older record naming the same one is superseded.
+// facts is ordered oldest first.
+func (r *retainedRolloverIndex) keepNewest() {
+	commands, predecessors, successors := map[seam.OpaqueID]seam.OpaqueID{}, map[seam.OpaqueID]seam.OpaqueID{}, map[seam.OpaqueID]seam.OpaqueID{}
+	kept := make([]retainedRollover, 0, len(r.facts))
+	for i := len(r.facts) - 1; i >= 0; i-- {
+		v := r.facts[i].fact.View
+		newer, shared := commands[v.CommandID], "command"
+		if newer == "" {
+			newer, shared = predecessors[v.Predecessor.ConversationID], "predecessor"
 		}
-		commands[v.CommandID] = v
-		if prior := next[v.Predecessor.ConversationID]; prior != "" {
-			r.issue(fmt.Errorf("rollover: predecessor %s has conflicting successors", v.Predecessor.ConversationID), v.Predecessor.ConversationID, prior, v.Successor.ConversationID)
+		if newer == "" {
+			newer, shared = successors[v.Successor.ConversationID], "successor"
 		}
-		next[v.Predecessor.ConversationID] = v.Successor.ConversationID
+		if newer != "" {
+			noteRolloverOnce(slog.LevelInfo, "superseded\x00"+string(v.CommandID)+"\x00"+string(newer), "conversation.context_rollover.record_superseded",
+				"command_id", v.CommandID, "newer_command_id", newer, "shared", shared,
+				"predecessor_conversation_id", v.Predecessor.ConversationID, "successor_conversation_id", v.Successor.ConversationID,
+				"decision", "the newer rollover record is used")
+			continue
+		}
+		commands[v.CommandID], predecessors[v.Predecessor.ConversationID], successors[v.Successor.ConversationID] = v.CommandID, v.CommandID, v.CommandID
+		kept = append(kept, r.facts[i])
 	}
-	state := map[seam.OpaqueID]uint8{}
-	for start := range next {
-		var path []seam.OpaqueID
-		for id := start; id != "" && state[id] != 2; id = next[id] {
-			if state[id] == 1 {
-				err := fmt.Errorf("rollover: successor cycle at %s", id)
-				r.issue(err, path...)
-				break
-			}
-			state[id] = 1
-			path = append(path, id)
-		}
-		for _, id := range path {
-			state[id] = 2
-		}
+	for i, j := 0, len(kept)-1; i < j; i, j = i+1, j-1 {
+		kept[i], kept[j] = kept[j], kept[i]
 	}
+	r.facts = kept
 }
 
-func (r retainedRolloverIndex) validatePredecessors(ctx context.Context) error {
-	for _, entry := range r.facts {
-		if err := r.validateCoordinate(ctx, entry.fact.View.CommandID, entry.fact.View.Predecessor); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (r retainedRolloverIndex) validateCoordinates(ctx context.Context) error {
-	for _, entry := range r.facts {
-		v := entry.fact.View
-		for _, coordinate := range []seam.ConversationCoordinate{v.Predecessor, *v.Successor} {
-			if err := r.validateCoordinate(ctx, v.CommandID, coordinate); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func (r retainedRolloverIndex) validateCoordinate(ctx context.Context, command seam.OpaqueID, coordinate seam.ConversationCoordinate) error {
-	files := r.views[coordinate.ConversationID]
-	if files == nil {
-		return fmt.Errorf("rollover %s: conversation %s is unavailable", command, coordinate.ConversationID)
-	}
-	var root ConversationRoot
-	found, err := files.ReadFact(ctx, string(coordinate.ConversationID), factRoot, &root)
-	if err != nil {
-		return fmt.Errorf("rollover %s: read owner %s: %w", command, coordinate.ConversationID, err)
-	}
-	if !found || root.StandingAgentID != string(coordinate.StandingAgentID) {
-		return fmt.Errorf("rollover %s: owner %s is missing or inconsistent", command, coordinate.ConversationID)
-	}
-	if err = archiveLineageCoordinate(files, coordinate); err != nil {
-		return fmt.Errorf("rollover %s: check head %s: %w", command, coordinate.ConversationID, err)
-	}
-	return nil
-}
-
-func (r retainedRolloverIndex) checkLiveEntry(entry retainedRollover) error {
-	hub.mu.Lock()
-	defer hub.mu.Unlock()
-	return checkRolloverLiveLocked(entry)
-}
-
-// publish checks every existing live intent before changing any hub map.
+// publish adds every retained link to the hub. A record this process already
+// holds for the same command, predecessor or successor is the current one and
+// is kept.
 func (r *retainedRolloverIndex) publish() int {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 	rebuilt := 0
-	if r.unknown != nil {
-		hub.rolloverErrors, hub.rolloverScanErr = r.issues, r.unknown
-		return rebuilt
-	}
-	// Recheck all live records before publishing any link: a later conflict
-	// must also make already visited predecessors unavailable.
 	for _, entry := range r.facts {
 		v := entry.fact.View
-		if r.issues[v.Predecessor.ConversationID] != nil || r.issues[v.Successor.ConversationID] != nil {
+		if held := heldRolloverLocked(v); held != "" {
+			noteRolloverOnce(slog.LevelInfo, "held\x00"+string(v.CommandID)+"\x00"+string(held), "conversation.context_rollover.record_held",
+				"command_id", v.CommandID, "held_command_id", held, "predecessor_conversation_id", v.Predecessor.ConversationID,
+				"successor_conversation_id", v.Successor.ConversationID, "decision", "this process's record is kept")
 			continue
 		}
-		if err := checkRolloverLiveLocked(entry); err != nil {
-			r.issue(err, v.Predecessor.ConversationID, v.Successor.ConversationID)
-		}
-	}
-	r.propagatePredecessorIssues()
-	for _, entry := range r.facts {
-		fact := entry.fact
-		id := fact.View.CommandID
-		parent, child := fact.View.Predecessor.ConversationID, fact.View.Successor.ConversationID
-		if r.issues[parent] != nil || r.issues[child] != nil {
-			continue
-		}
-		if current := hub.rollovers[id]; current != nil {
-			continue
-		}
-		start := fact.Start
-		start.Writer = fact.View.Writer
-		if hub.rollovers[id] == nil {
-			hub.rolloverOrder = append(hub.rolloverOrder, id)
-		}
-		hub.rollovers[id] = &rolloverRecord{view: fact.View, start: start}
-		hub.bootstraps[fact.View.Successor.ConversationID] = rolloverBootstrap{command: id, content: fact.View.Bootstrap}
+		start := entry.fact.Start
+		start.Writer = v.Writer
+		hub.rolloverOrder = append(hub.rolloverOrder, v.CommandID)
+		hub.rollovers[v.CommandID] = &rolloverRecord{view: v, start: start}
+		hub.bootstraps[v.Successor.ConversationID] = rolloverBootstrap{command: v.CommandID, content: v.Bootstrap}
 		rebuilt++
 	}
-	hub.rolloverErrors = r.issues
-	hub.rolloverScanErr = r.unknown
 	return rebuilt
 }
 
-func checkRolloverLiveLocked(entry retainedRollover) error {
-	v := entry.fact.View
+// heldRolloverLocked names the record the hub already holds for this
+// command, predecessor or successor. The caller holds hub.mu.
+func heldRolloverLocked(v seam.ContextRollover) seam.OpaqueID {
 	for id, current := range hub.rollovers {
 		if current == nil {
-			return fmt.Errorf("rollover: empty live record %s", id)
+			continue
 		}
-		if id == v.CommandID {
-			if current.view.Phase == "committed" && !reflect.DeepEqual(current.view, v) {
-				return fmt.Errorf("rollover: live command %s differs from retained fact", id)
-			}
-			if current.view.Phase != "committed" && (current.pendingFact == nil || !reflect.DeepEqual(*current.pendingFact, entry.fact)) {
-				return fmt.Errorf("rollover: pending command %s differs from retained fact", id)
-			}
-		} else if current.view.Predecessor.ConversationID == v.Predecessor.ConversationID || (current.view.Successor != nil && current.view.Successor.ConversationID == v.Successor.ConversationID) {
-			return fmt.Errorf("rollover: live command %s conflicts with retained command %s", id, v.CommandID)
+		if id == v.CommandID || current.view.Predecessor.ConversationID == v.Predecessor.ConversationID ||
+			(current.view.Successor != nil && current.view.Successor.ConversationID == v.Successor.ConversationID) {
+			return id
 		}
 	}
-	return nil
+	return ""
 }

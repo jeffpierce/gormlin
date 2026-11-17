@@ -7,14 +7,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// childResultRolloverDepthBound is the most committed rollover links one
-// destination walk follows.
-const childResultRolloverDepthBound = 64
-
 // childResultDestination follows committed context-rollover links from the
 // parent's conversation to its newest successor by conversation identity. It
-// stops at the first conversation with no committed successor, on a cycle, or
-// at the depth bound; the last two are logged. No route/Main lookup.
+// stops at the first conversation with no committed successor, or where the
+// links return to a conversation already walked (logged). No route/Main lookup.
 func childResultDestination(ctx context.Context, parent seam.ConversationCoordinate) (seam.ConversationCoordinate, bool, map[seam.OpaqueID]struct{}, error) {
 	return childResultDestinationWith(ctx, parent, readCoordinate)
 }
@@ -42,11 +38,6 @@ func childResultDestinationWith(ctx context.Context, parent seam.ConversationCoo
 		if seen[successorID] {
 			slog.Default().Warn("child result rollover chain cycles; stopping at the last distinct conversation", "effect", "the child result is delivered to the last distinct conversation",
 				"module", "conversation", "conversation_id", string(current.ConversationID), "successor_conversation_id", string(successorID), "depth", depth)
-			break
-		}
-		if depth >= childResultRolloverDepthBound {
-			slog.Default().Warn("child result rollover chain reached its depth bound; stopping", "effect", "the child result is delivered at the depth bound",
-				"module", "conversation", "conversation_id", string(current.ConversationID), "depth", depth)
 			break
 		}
 		chain[successorID] = struct{}{}

@@ -41,13 +41,12 @@ func readContextRollover(_ context.Context, id seam.OpaqueID) (seam.ContextRollo
 	return record.view, nil
 }
 
+// ReadContextPredecessor returns the rollover that continued into successorID,
+// or the zero view when no recorded link names it.
 func (s *Store) ReadContextPredecessor(_ context.Context, successorID seam.OpaqueID) (seam.ContextRollover, error) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 	boot, ok := hub.bootstraps[successorID]
-	if err := rolloverReadIssueLocked(successorID); err != nil {
-		return seam.ContextRollover{}, err
-	}
 	if !ok {
 		return seam.ContextRollover{}, nil
 	}
@@ -58,26 +57,23 @@ func (s *Store) ReadContextPredecessor(_ context.Context, successorID seam.Opaqu
 	return record.view, nil
 }
 
-func (s *Store) ReadContextSuccessor(ctx context.Context, predecessorID seam.OpaqueID) (seam.ContextRollover, error) {
+// ReadContextSuccessor returns the newest rollover leaving predecessorID, in
+// any phase, or the zero view when none is recorded.
+func (s *Store) ReadContextSuccessor(_ context.Context, predecessorID seam.OpaqueID) (seam.ContextRollover, error) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
-	if err := rolloverReadIssueLocked(predecessorID); err != nil {
-		return seam.ContextRollover{}, err
+	record, _ := newestRolloverLocked(func(v seam.ContextRollover) bool { return v.Predecessor.ConversationID == predecessorID })
+	if record == nil {
+		return seam.ContextRollover{}, nil
 	}
-	for _, id := range hub.rolloverOrder {
-		if record := hub.rollovers[id]; record.view.Predecessor.ConversationID == predecessorID {
-			return record.view, nil
-		}
-	}
-	return seam.ContextRollover{}, nil
+	return record.view, nil
 }
 
+// ReadContextBootstrap returns the handoff a successor was seeded with; empty
+// when no recorded link names it.
 func (s *Store) ReadContextBootstrap(_ context.Context, successorID seam.OpaqueID) (string, error) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
-	if err := rolloverReadIssueLocked(successorID); err != nil {
-		return "", err
-	}
 	return hub.bootstraps[successorID].content, nil
 }
 

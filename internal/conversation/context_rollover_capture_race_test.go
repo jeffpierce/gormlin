@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -106,29 +105,6 @@ func TestRolloverPreparationCoordinatesCapture(t *testing.T) {
 			})
 			if err != nil {
 				t.Fatal(err)
-			}
-			if captureFirst {
-				hub.mu.Lock()
-				prior := hub.rolloverScanErr
-				hub.rolloverScanErr = admissionProtocol("damaged_rollover", "Synthetic damaged rollover evidence. Authorization: Bearer sentinel-token")
-				hub.mu.Unlock()
-				_, captureErr := s.CaptureChildResult(ctx, producer, seam.ChildResultCaptureCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: 1, ChildWorkOriginID: origin, Source: seam.ChildResultSource{Kind: childSourceConversation, OperationID: operation, ReceiptID: result.ReceiptID}})
-				hub.mu.Lock()
-				hub.rolloverScanErr = prior
-				hub.mu.Unlock()
-				var evidenceErr rolloverEvidenceError
-				if !errors.As(captureErr, &evidenceErr) || isPermanentChildCaptureRefusal(captureErr) {
-					t.Fatalf("damaged rollover was not a retryable evidence error: %v", captureErr)
-				}
-				_, causeType, cause := childCaptureRefusalCause(captureErr)
-				if causeType != "rollover_evidence_unavailable" || !strings.Contains(cause, "Synthetic damaged rollover") || strings.Contains(cause, "sentinel-token") {
-					t.Fatalf("rollover diagnostic did not retain a redacted cause: %s %q", causeType, cause)
-				}
-				job, _, readErr := h.Jobs.ReadRetained(string(origin))
-				var saved childOriginRecord
-				if readErr != nil || json.Unmarshal(job.Body, &saved) != nil || len(saved.Results) != 0 || len(saved.CaptureRefusals) != 0 {
-					t.Fatalf("uncertain rollover saved a result or refusal: %+v, %v", saved, readErr)
-				}
 			}
 			resultCh := make(chan captureFixtureResult, 1)
 			if settlementFailure {
@@ -243,21 +219,15 @@ func TestRolloverPreparationCoordinatesCapture(t *testing.T) {
 				if reconcileErr != nil || reconciled.ResultID != got.observation.ResultID {
 					t.Fatalf("retained result was not reconciled after missing projection: %+v %v", reconciled, reconcileErr)
 				}
-				hub.mu.Lock()
-				prior := hub.rolloverScanErr
-				hub.rolloverScanErr = admissionProtocol("damaged_rollover", "Synthetic damaged rollover replay evidence.")
-				hub.mu.Unlock()
-				_, replayErr := s.CaptureChildResult(ctx, producer, seam.ChildResultCaptureCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: 1, ChildWorkOriginID: origin, Source: seam.ChildResultSource{Kind: childSourceConversation, OperationID: operation, ReceiptID: result.ReceiptID}})
-				hub.mu.Lock()
-				hub.rolloverScanErr = prior
-				hub.mu.Unlock()
-				var evidenceErr rolloverEvidenceError
-				if !errors.As(replayErr, &evidenceErr) || isPermanentChildCaptureRefusal(replayErr) {
-					t.Fatalf("replay ignored uncertain rollover evidence: %v", replayErr)
+				// A replay answers from the rollover links the host holds; there
+				// is no rollover state that makes it fail or settle a refusal.
+				replayed, replayErr := s.CaptureChildResult(ctx, producer, seam.ChildResultCaptureCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: 1, ChildWorkOriginID: origin, Source: seam.ChildResultSource{Kind: childSourceConversation, OperationID: operation, ReceiptID: result.ReceiptID}})
+				if replayErr != nil || replayed.ResultID != got.observation.ResultID || replayed.CloseoutRolloverCommandID != command {
+					t.Fatalf("replay after the closeout rollover: %+v %v", replayed, replayErr)
 				}
 				job, _, err = h.Jobs.ReadRetained(string(origin))
 				if err != nil || json.Unmarshal(job.Body, &rec) != nil || len(rec.CaptureRefusals) != 0 {
-					t.Fatalf("uncertain replay saved a refusal: %+v, %v", rec.CaptureRefusals, err)
+					t.Fatalf("replay saved a refusal: %+v, %v", rec.CaptureRefusals, err)
 				}
 			}
 		})

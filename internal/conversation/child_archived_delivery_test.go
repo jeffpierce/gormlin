@@ -52,13 +52,14 @@ func TestArchivedChildDeliveryReviewUsesRetainedAssignment(t *testing.T) {
 	if err != nil || len(page.Jobs) != 1 {
 		t.Fatalf("archive read: %+v %v", page, err)
 	}
+	// The publication receipt is read as the delivery it records: no review.
 	row := page.Jobs[0]
-	if row.Cause != job.Cause || row.OwnerConversationID != string(parent.ConversationID) || !strings.Contains(row.DeliveryReview, "unconfirmed") {
-		t.Fatalf("archived warning/cause: %+v", row)
+	if row.Cause != job.Cause || row.OwnerConversationID != string(parent.ConversationID) || row.DeliveryReview != "" {
+		t.Fatalf("archived row: %+v", row)
 	}
 	encoded, _ := json.Marshal(page)
-	if !strings.Contains(string(encoded), `"delivery_review"`) {
-		t.Fatalf("tool/bridge archive JSON omitted review: %s", encoded)
+	if strings.Contains(string(encoded), `"delivery_review"`) {
+		t.Fatalf("tool/bridge archive JSON carries a review of a delivered result: %s", encoded)
 	}
 	stored, archived, err := homes.Jobs.ReadRetained(job.ID)
 	if err != nil || !archived || string(stored.Body) != string(before.Body) {

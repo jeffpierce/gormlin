@@ -17,7 +17,6 @@ type childPublicationProgress struct {
 	Decision    childWakeDecision           `json:"decision"`
 	Folded      []seam.OpaqueID             `json:"folded,omitempty"`
 	HookPending bool                        `json:"hook_pending,omitempty"`
-	restarted   bool
 }
 
 func (s *Store) saveChildPublicationProgress(ctx context.Context, st *childState, origin seam.OpaqueID, p childPublicationProgress) error {
@@ -80,9 +79,6 @@ func (s *Store) publishChildWake(ctx context.Context, producer *WorkProducer, st
 			return p.Publication, err
 		}
 	}
-	if exists && p.restarted && p.Phase != "prepared" {
-		return p.Publication, s.recoverChildPublication(ctx, producer, st, obs, p)
-	}
 	if !exists {
 		destination, moved, _, err := childResultDestination(ctx, wakeCmd.Source)
 		if err != nil {
@@ -109,7 +105,7 @@ func (s *Store) publishChildWake(ctx context.Context, producer *WorkProducer, st
 	if err := validateChildPublicationProgress(p, obs, producer.identity); err != nil {
 		return p.Publication, err
 	}
-	if p.Phase == "activating" && !p.restarted {
+	if p.Phase == "activating" {
 		f := s.flight()
 		f.mu.Lock()
 		_, active := f.wakes[p.Publication.Wake.WorkOriginID]
@@ -133,7 +129,7 @@ func (s *Store) publishChildWake(ctx context.Context, producer *WorkProducer, st
 		return p.Publication, err
 	}
 	p.Publication.ResultFrame = frame.FrameCoordinate
-	p.Phase, p.restarted = "prepared", false
+	p.Phase = "prepared"
 	if err := s.saveChildPublicationProgress(ctx, st, obs.ChildWorkOriginID, p); err != nil {
 		return p.Publication, err
 	}
@@ -172,12 +168,21 @@ func (s *Store) setChildPublicationPhase(ctx context.Context, st *childState, re
 	return s.saveChildPublicationProgress(ctx, st, *p.Publication.Wake.ParentWorkOriginID, p)
 }
 
+// childPublicationSettled reports a result whose delivery to its parent this
+// process does not owe: its publication settled; a publication receipt an
+// earlier version wrote without progress, read as the delivery it records; or
+// a result of an earlier process, which stays available on its child and is
+// never sent at or after a start (child_start_settle.go). The caller holds st.mu.
 func childPublicationSettled(st *childState, result seam.OpaqueID) bool {
-	if p, found := st.progress[result]; found {
-		return p.Phase == "settled" || p.Phase == "review"
+	p, progressing := st.progress[result]
+	if progressing && (p.Phase == "settled" || p.Phase == "review") {
+		return true
 	}
-	// A legacy receipt without progress does not prove parent delivery.
-	return false
+	if _, earlier := st.earlier[result]; earlier {
+		return true
+	}
+	_, published := st.published[result]
+	return published && !progressing
 }
 
 func (d childWakeDecision) disposition() seam.ChildResultDisposition {

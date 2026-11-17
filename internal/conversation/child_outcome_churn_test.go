@@ -61,7 +61,7 @@ func TestChildOutcomeDeliveredWhileOthersWrite(t *testing.T) {
 	origin := entry.Admission.WorkOriginID
 	// The decision is recorded the way a dispatch of this process records it:
 	// in its transcript and in the process's work state.
-	d := appendRestartDecision(t, ctx, s, manifest)
+	d := appendRefusedRedispatch(t, ctx, s, manifest)
 	work.mu.Lock()
 	work.decisions[workDecisionKey{origin, d.Command.CommandID}] = d
 	work.decided[d.Command.CommandID] = origin
@@ -80,17 +80,11 @@ func TestChildOutcomeDeliveredWhileOthersWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	start := time.Now()
-	_, _, scanErr := s.scanRetainedWorkDecisions(ctx, origin, producer.identity, "", 100)
-	t.Logf("the whole-history decision scan the read used to make: %v on a quiet home (err=%v)", time.Since(start), scanErr)
 	stop, started := busyConversation(t, ctx, s)
 	<-started
 	before, _ := transcriptEpochSnapshot(files)
-	if _, _, scanErr = s.scanRetainedWorkDecisions(ctx, origin, producer.identity, "", 100); scanErr != nil {
-		t.Logf("the same scan while another conversation is written: %v", scanErr)
-	}
 	opens := workReplayOpens.Load()
-	start = time.Now()
+	start := time.Now()
 	page, err := s.ReadChildOutcomeSources(ctx, producer, origin, "", 25)
 	readTook, opened := time.Since(start), workReplayOpens.Load()-opens
 	if err != nil || len(page.Sources) != 1 || page.Sources[0].Source.Kind != childSourceAdmission || page.Sources[0].Source.ReceiptID != d.ReceiptID {

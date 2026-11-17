@@ -39,12 +39,17 @@ func (s *Store) AuthorizeArchivedChildReview(_ context.Context, job jobfiles.Job
 }
 
 // ArchivedJobDeliveryReview reads the retained assignment directly: archived
-// child state is not part of the live roster or restart candidate book.
+// child state is not part of the live roster. A child settled at a start owes
+// its parent nothing (its results stay available on it), and a publication
+// receipt is read as the delivery it records.
 func (s *Store) ArchivedJobDeliveryReview(ctx context.Context, job jobfiles.Job) (string, error) {
 	var rec childOriginRecord
 	if job.Kind != childJobKind || json.Unmarshal(job.Body, &rec) != nil || rec.Admission.WorkOriginID == "" || string(rec.Admission.WorkOriginID) != job.ID ||
 		rec.Admission.Source.ConversationID == "" || string(rec.Admission.Source.ConversationID) != job.Owner.ConversationID || rec.Admission.Source.ConversationID != rec.Admission.Producer.ConversationID || rec.Admission.Source.StandingAgentID != rec.Admission.Producer.StandingAgentID {
 		return "", fmt.Errorf("retained child assignment identity is unavailable")
+	}
+	if rec.RestartSettled != nil {
+		return "", nil
 	}
 	results := make(map[seam.OpaqueID]seam.ChildResultObservation, len(rec.Results))
 	for _, obs := range rec.Results {
@@ -84,24 +89,15 @@ func (s *Store) ArchivedJobDeliveryReview(ctx context.Context, job jobfiles.Job)
 		publications[id] = p.Publication
 	}
 	pending := false
-	for id, pub := range publications {
+	for id := range publications {
 		if err := ctx.Err(); err != nil {
 			return "Child result delivery could not be verified. Inspect the parent conversation before sending it again.", nil
 		}
-		obs, exists := results[id]
-		if !exists {
+		if _, exists := results[id]; !exists {
 			return "", fmt.Errorf("retained child publication has no exact result")
 		}
 		if p, exists := progress[id]; exists && p.Phase == "prepared" {
 			pending = true
-			continue
-		}
-		confirmed, err := s.legacyChildPublicationDelivered(ctx, obs, pub)
-		if err != nil {
-			return "Child result delivery could not be verified. Inspect the parent conversation before sending it again.", nil
-		}
-		if !confirmed {
-			return "Child result delivery is unconfirmed. Inspect the parent conversation before sending it again.", nil
 		}
 	}
 	quiet := make(map[seam.OpaqueID]bool, len(rec.Quiet))
