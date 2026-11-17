@@ -1,9 +1,12 @@
 import { CodedMessage } from '../shell/CodedMessage';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { PalaceProfile, PalaceProfileStatus } from '../bridge/configClient';
 import { adminErrorText } from './adminErrorText';
 import { useAnnouncer } from '../shell/useAnnouncer';
+import { createPushedReadController, ReadInvalidated, type PushedReadController } from '../bridge/stateTopic';
+import { usePaneRecoveryReader } from '../shell/paneRecovery';
+import type { RefreshVisibleView } from '../shell/useHostConnection';
 import './PalaceProfilesSettings.css';
 
 const roleNames = ['personal', 'shared', 'about', 'project', 'sessions', 'handoff'] as const;
@@ -67,51 +70,104 @@ function ProfileEditor({ profile, onChange, onRemove, disabled }: { readonly pro
   </article>;
 }
 
-export function PalaceProfilesSettings({ client }: { readonly client: HostClient }) {
-  const [latestSaved, setLatestSaved] = useState<SavedProfilesSnapshot | null>(null);
-  const [draftBase, setDraftBase] = useState<SavedProfilesSnapshot | null>(null); const [draft, setDraft] = useState<ProfileDraft[]>([]);
+interface Editor {
+  resetVersion: number; latestSaved: SavedProfilesSnapshot | null; draftBase: SavedProfilesSnapshot | null; draft: ProfileDraft[];
+}
+const isDirty = (value: Editor) => value.latestSaved !== value.draftBase
+  || JSON.stringify(value.draftBase?.rows ?? []) !== JSON.stringify(value.draft);
+
+export function PalaceProfilesSettings({ client, visible = true }: { readonly client: HostClient; readonly visible?: boolean }) {
+  const [editor, setEditor] = useState<Editor>({ resetVersion: 0, latestSaved: null, draftBase: null, draft: [] });
+  const { latestSaved, draftBase, draft } = editor;
   const [busy, setBusy] = useState(false); const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null); const [status, setStatus] = useState<string | null>(null);
-  const { announce: announceLive } = useAnnouncer();
-  const mounted = useRef(false); const readSequence = useRef(0);
-  // A preserved draft stays an intentional edit until saved or discarded, even
-  // if it is manually reverted to its older base after a newer saved read.
-  const dirty = latestSaved !== draftBase || JSON.stringify(draftBase?.rows ?? []) !== JSON.stringify(draft);
-  const revision = draftBase?.revision ?? 0;
+  const { announce } = useAnnouncer();
+  const [loadedAnnouncement, setLoadedAnnouncement] = useState<{ snapshot: SavedProfilesSnapshot; current(): boolean } | null>(null);
+  const observed = useRef<{ snapshot: SavedProfilesSnapshot; current(): boolean } | null>(null);
+  const controller = useRef<PushedReadController | null>(null);
+  const displayed = useRef(visible);
+  const resetRequest = useRef(0); const cancelledReset = useRef(0);
+  const generation = useRef(0);
+  const dirty = isDirty(editor);
   const profileStatus = latestSaved?.profileStatus;
-  const hasDraft = useRef(dirty); hasDraft.current = dirty;
-  const loadSaved = (snapshot: SavedProfilesSnapshot) => { setDraftBase(snapshot); setDraft(cloneDrafts(snapshot.rows)); };
-  const read = async (preserveDraft: boolean, announce = true, savedRevision?: number) => {
-    const sequence = ++readSequence.current;
-    setRefreshing(true); setError(null);
-    try {
-      const view = await client.readConfig();
-      if (!mounted.current || sequence !== readSequence.current) return;
-      const snapshot = { revision: view.revision, rows: draftsFrom(view.palace_profile_status.desired), profileStatus: view.palace_profile_status };
-      setLatestSaved(snapshot);
-      if (preserveDraft && hasDraft.current) {
-        setStatus(`Unsaved edits kept at base revision ${revision}. Current saved configuration is revision ${view.revision}; discard edits to load it.`);
-        return;
-      }
-      loadSaved(snapshot);
-      if (announce) announceLive('polite', 'Loaded saved Palace profiles.');
-    } catch (cause) {
-      if (mounted.current && sequence === readSequence.current) {
-        const detail = adminErrorText(cause, 'configuration readback failed.');
-        setError(savedRevision === undefined ? detail : `Saved at revision ${savedRevision}, but readback failed: ${detail}`);
-      }
-    } finally {
-      if (mounted.current && sequence === readSequence.current) setRefreshing(false);
-    }
+  const setDraft = (update: (rows: ProfileDraft[]) => ProfileDraft[]) =>
+    setEditor(previous => ({ ...previous, draft: update(previous.draft) }));
+  const loadSaved = (snapshot: SavedProfilesSnapshot) => {
+    setEditor(previous => ({ ...previous, draftBase: snapshot, draft: cloneDrafts(snapshot.rows) }));
+    const owner = controller.current, admitted = generation.current;
+    setLoadedAnnouncement({ snapshot, current: () => displayed.current
+      && controller.current === owner && generation.current === admitted });
   };
-  useEffect(() => {
-    mounted.current = true;
-    void read(false);
-    return () => { mounted.current = false; readSequence.current++; };
+  useLayoutEffect(() => {
+    if (!loadedAnnouncement) return;
+    if (visible && loadedAnnouncement.current() && draftBase === loadedAnnouncement.snapshot) {
+      announce('polite', 'Loaded saved Palace profiles.');
+    }
+    setLoadedAnnouncement(null);
+  }, [loadedAnnouncement, draftBase, announce, visible]);
+  const reload = async () => {
+    const owner = controller.current;
+    const admitted = generation.current;
+    if (!owner) return;
+    try {
+      await owner.refresh();
+      const result = observed.current;
+      if (controller.current === owner && admitted === generation.current && result?.current()) {
+        setLoadedAnnouncement(result);
+      }
+    } catch { /* The shared reader retains the original failure and renders it. */ }
+  };
+  useLayoutEffect(() => {
+    displayed.current = visible;
+    if (!visible) { generation.current++; controller.current?.invalidate(); }
+  }, [visible]);
+  useLayoutEffect(() => {
+    const owner = createPushedReadController(client, 'config', async guard => {
+      const reset = resetRequest.current;
+      setRefreshing(previous => guard.isCurrent() ? true : previous);
+      try {
+        const view = await client.readConfig();
+        guard.check();
+        const snapshot = { revision: view.revision, rows: draftsFrom(view.palace_profile_status.desired), profileStatus: view.palace_profile_status };
+        observed.current = { snapshot, current: guard.isCurrent };
+        const resetAllowed = reset > cancelledReset.current;
+        setEditor(previous => {
+          if (!guard.isCurrent()) return previous;
+          const resetDraft = reset > previous.resetVersion && resetAllowed;
+          return !resetDraft && isDirty(previous)
+            ? { ...previous, latestSaved: snapshot }
+            : { resetVersion: reset, latestSaved: snapshot, draftBase: snapshot, draft: cloneDrafts(snapshot.rows) };
+        });
+        setError(previous => guard.isCurrent() ? null : previous);
+      } catch (cause) {
+        if (guard.isCurrent()) {
+          setError(previous => guard.isCurrent() ? adminErrorText(cause, 'configuration readback failed.') : previous);
+          void client.uiEvent({ level: 'error', event: 'pane.read.failed', surface: 'admin', fields: {
+            reader: 'admin.palace-profiles', selection: 'palace-profiles', epoch: guard.epoch ?? -1,
+            required: guard.recovery !== undefined, cause: cause instanceof ReadInvalidated ? 'invalidated' : 'read-refused',
+          } }).catch(() => undefined);
+        }
+        throw cause;
+      } finally {
+        setRefreshing(previous => guard.isCurrent() ? false : previous);
+      }
+    }, { isCurrent: () => displayed.current, initialRead: false });
+    controller.current = owner;
+    return () => { generation.current++; owner.dispose(); if (controller.current === owner) controller.current = null; };
   }, [client]);
+  useLayoutEffect(() => {
+    if (visible) void controller.current?.refresh().catch(() => undefined);
+  }, [client, visible]);
+  const refresh = useCallback<RefreshVisibleView>((_epoch, context) =>
+    controller.current?.refresh(context) ?? Promise.reject(new ReadInvalidated()), []);
+  const invalidate = useCallback(() => { generation.current++; controller.current?.invalidate(); }, []);
+  usePaneRecoveryReader({ id: 'admin.palace-profiles', refresh, invalidate, visible });
   const save = async (retrySaved = false) => {
     const snapshot = retrySaved ? latestSaved : draftBase;
     if (retrySaved && !snapshot) return;
+    const owner = controller.current;
+    const admitted = generation.current;
+    const current = () => owner !== null && controller.current === owner && displayed.current && admitted === generation.current;
     setBusy(true); setError(null); setStatus(null);
     try {
       const profiles = profilesForSave(retrySaved && snapshot ? snapshot.rows : draft);
@@ -119,17 +175,25 @@ export function PalaceProfilesSettings({ client }: { readonly client: HostClient
       // not the editor's older base or a reconstructed/normalized replacement.
       const desired = retrySaved && snapshot ? snapshot.profileStatus.desired : profiles;
       const receipt = await client.applyConfig({ expected_revision: snapshot?.revision ?? 0, patch: { palace_profiles: desired } });
-      if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) { setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
-      if (!mounted.current) return;
+      if (!current()) return;
+      if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) { setError(previous => current() ? `${receipt.error_code ?? receipt.outcome}: ${receipt.message}` : previous); return; }
       // The earlier read is now known to predate this save. Until readback
       // succeeds it must not supply Discard or a purported saved-value retry.
-      setLatestSaved(null);
+      owner?.invalidate();
+      setEditor(previous => current() ? { ...previous, latestSaved: null } : previous);
+      resetRequest.current++;
+      const savedRevision = receipt.resulting_revision;
       const messages = ['Palace profiles saved.'];
       if (receipt.consumer_errors.length) messages.push(`Consumer reported: ${receipt.consumer_errors.join(' · ')}`);
-      await read(false, false, receipt.resulting_revision);
-      if (mounted.current) setStatus(messages.join(' '));
-    } catch (cause) { setError(adminErrorText(cause, 'Palace profiles could not be saved.')); }
-    finally { if (mounted.current) setBusy(false); }
+      try { await owner!.refresh(); }
+      catch (cause) {
+        if (current()) setError(previous => current() ? `Saved at revision ${savedRevision}, but readback failed: ${adminErrorText(cause, 'configuration readback failed.')}` : previous);
+        return;
+      } finally { cancelledReset.current = resetRequest.current; }
+      if (current()) setStatus(previous => current() ? messages.join(' ') : previous);
+    } catch (cause) {
+      if (current()) setError(previous => current() ? adminErrorText(cause, 'Palace profiles could not be saved.') : previous);
+    } finally { setBusy(previous => controller.current === owner ? false : previous); }
   };
   const locked = busy || refreshing;
   const retry = profileStatus && (profileStatus.apply_pending || !profileStatus.desired_matches_effective);
@@ -138,7 +202,7 @@ export function PalaceProfilesSettings({ client }: { readonly client: HostClient
   return <section className="palaceProfiles" aria-labelledby="palace-profiles-heading">
     <header><h2 id="palace-profiles-heading">Palace bootstrap profiles</h2><p title="Configure literal database names for the six bootstrap roles.">Map each bootstrap role to an exact database name.</p></header>
     <div className="palaceProfiles__list">{draft.map((profile) => <ProfileEditor key={profile.draftKey} profile={profile} disabled={locked} onChange={(next) => setDraft((items) => items.map((item) => item.draftKey === profile.draftKey ? next : item))} onRemove={() => setDraft((items) => items.filter((item) => item.draftKey !== profile.draftKey))} />)}</div>
-    <div className="palaceProfiles__actions"><span>{editorStatus}</span><button type="button" disabled={locked} onClick={() => void read(true)}>{refreshing ? 'Reloading…' : 'Reload saved settings'}</button><button type="button" disabled={locked} onClick={() => setDraft((items) => [...items, blankProfile()])}>Add profile</button><button type="button" disabled={locked || !dirty || !latestSaved} onClick={() => { if (latestSaved) { loadSaved(latestSaved); setError(null); setStatus(`Loaded saved Palace profiles at revision ${latestSaved.revision}.`); } }}>Discard</button><button className="palaceProfiles__primary" type="button" disabled={locked || !dirty} onClick={() => void save()}>{busy ? 'Saving…' : 'Save profiles'}</button></div>
+    <div className="palaceProfiles__actions"><span>{editorStatus}</span><button type="button" disabled={locked} onClick={() => void reload()}>{refreshing ? 'Reloading…' : 'Reload saved settings'}</button><button type="button" disabled={locked} onClick={() => setDraft((items) => [...items, blankProfile()])}>Add profile</button><button type="button" disabled={locked || !dirty || !latestSaved} onClick={() => { if (latestSaved) { loadSaved(latestSaved); setError(null); setStatus(`Loaded saved Palace profiles at revision ${latestSaved.revision}.`); } }}>Discard</button><button className="palaceProfiles__primary" type="button" disabled={locked || !dirty} onClick={() => void save()}>{busy ? 'Saving…' : 'Save profiles'}</button></div>
     {profileStatus && nativeStatusText(profileStatus) !== '' && <p role="status">{nativeStatusText(profileStatus)}</p>}
     {retry && !dirty && <button type="button" disabled={locked} onClick={() => void save(true)}>Retry saved profiles</button>}
     {error && <p className="palaceProfiles__error" role="alert"><CodedMessage text={error} /></p>}{status && <p role="status">{status}</p>}
