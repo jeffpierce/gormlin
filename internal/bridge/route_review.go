@@ -42,7 +42,7 @@ func (r *Router) routeReview(env Envelope, deps Deps, log *slog.Logger) {
 		action, proposalID = string(command.Action), command.ProposalID
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		started := time.Now()
 		var reply any

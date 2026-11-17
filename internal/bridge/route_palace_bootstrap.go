@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -48,7 +47,7 @@ func (r *Router) routePalaceBootstrap(env Envelope, deps Deps, log *slog.Logger)
 		return
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		query, err := decodePalaceBootstrapWire(env.Payload)
 		if err != nil {

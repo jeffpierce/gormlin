@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -64,7 +63,7 @@ func (r *Router) routeConversation(env Envelope, deps Deps, log *slog.Logger) {
 		submit = deps.Lanes.SubmitRecoveryRequest
 	}
 	ok, rejection := submit(lane, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		body, err := conversationRequest(ctx, env, deps, log)
 		if err != nil {

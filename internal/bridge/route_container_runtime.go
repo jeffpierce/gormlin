@@ -3,7 +3,6 @@ package bridge
 import (
 	"context"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -47,7 +46,7 @@ func (r *Router) routeContainerRuntime(env Envelope, deps Deps, log *slog.Logger
 		state := deps.Containers.Detected()
 		if refresh {
 			// Detection shells out to the runtime CLI; each probe is bounded.
-			probeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			probeCtx, cancel := context.WithCancel(ctx)
 			defer cancel()
 			state = deps.Containers.Refresh(probeCtx)
 			log.Info("container runtime refresh requested from Admin", "module", "bridge", "receipt", true,

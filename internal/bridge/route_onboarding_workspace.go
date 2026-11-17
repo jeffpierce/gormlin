@@ -3,7 +3,6 @@ package bridge
 import (
 	"context"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -36,7 +35,7 @@ func (r *Router) routeOnboardingWorkspace(env Envelope, deps Deps, log *slog.Log
 		lane = seam.LaneCancel
 	}
 	ok, rejection := deps.Lanes.SubmitRecoveryRequest(lane, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		var result seam.WorkspaceSnapshot
 		var err error

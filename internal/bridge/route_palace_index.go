@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -58,7 +57,7 @@ func (r *Router) routePalaceIndex(env Envelope, deps Deps, log *slog.Logger) {
 		submit = deps.Lanes.SubmitRecoveryRequest
 	}
 	ok, rejection := submit(lane, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		var body any
 		var err error

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -42,7 +41,7 @@ func (r *Router) routeAgentContinuity(env Envelope, deps Deps, log *slog.Logger)
 		lane = seam.LaneCommand
 	}
 	ok, rejected := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		body, err := continuityRequest(ctx, env, deps)
 		if err != nil {

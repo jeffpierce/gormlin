@@ -95,7 +95,7 @@ func (r *Router) routeNativeFilePick(env Envelope, deps Deps, log *slog.Logger) 
 // failure, and a refusal carries one closed cause instead of platform text.
 func (r *Router) runNativeFilePick(ctx context.Context, env Envelope, handler NativeFilePickHandler,
 	command NativeFilePickCommand, log *slog.Logger) {
-	pickCtx, cancel := context.WithTimeout(ctx, nativeFilePickDeadline)
+	pickCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	started := time.Now()
 	selection, cancelled, err := handler(pickCtx, string(command.Purpose))

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -44,7 +43,7 @@ func (r *Router) routeContextStatus(env Envelope, deps Deps, log *slog.Logger) {
 	request := wire.AttachmentCoordinate
 	request.Endpoint = *deps.Endpoint
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		if _, err := deps.Conversations.ValidateAttachment(ctx, request); err != nil {
 			r.replyTypedError(env, err, seam.CodeAttachmentStale, "The selected conversation attachment is no longer current.", log)

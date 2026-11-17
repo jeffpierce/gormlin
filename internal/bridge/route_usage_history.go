@@ -29,7 +29,7 @@ func (r *Router) routeUsageHistory(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
-		queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		queryCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		started := time.Now()
 		reply, err := deps.UsageHistory.UsageHistory(queryCtx, request)

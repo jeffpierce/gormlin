@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/askuser"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -53,7 +52,7 @@ func (r *Router) routeAskUser(env Envelope, deps Deps, log *slog.Logger) {
 		lane = seam.LaneCancel
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		var reply any
 		if env.SchemaVersion == SchemaAskUserPending {

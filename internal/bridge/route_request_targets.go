@@ -3,7 +3,6 @@ package bridge
 import (
 	"context"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -19,7 +18,7 @@ func (r *Router) routeRequestTargets(env Envelope, deps Deps, log *slog.Logger) 
 		return
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		view, err := deps.RequestTargets.ReadRequestTargets(ctx)
 		if err != nil {

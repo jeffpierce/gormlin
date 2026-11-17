@@ -32,7 +32,7 @@ func addStartWindows(ctx context.Context, deps Deps, request seam.SourceModelsRe
 	if decision != "" {
 		return decision
 	}
-	bounded, cancel := context.WithTimeout(ctx, startWindowsDeadline)
+	bounded, cancel := context.WithCancel(ctx)
 	defer cancel()
 	reply.StartWindows = reader.StartWindows(bounded, routes)
 	return "answered"

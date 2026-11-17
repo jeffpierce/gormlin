@@ -3,7 +3,6 @@ package bridge
 import (
 	"context"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -44,7 +43,7 @@ func (r *Router) routeMS365(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	ok, rejection := deps.Lanes.SubmitRecoveryRequest(lane, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 6*time.Minute)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		var (
 			status seam.MS365Status

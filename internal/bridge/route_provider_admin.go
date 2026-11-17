@@ -24,7 +24,7 @@ func (r *Router) routeProviderTopology(env Envelope, deps Deps, log *slog.Logger
 	}
 	log.Info("provider topology read admitted", "lane", seam.LaneDiagnostic)
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		started := time.Now()
 		view, err := deps.ProviderAdmin.ReadProviderTopology(ctx)

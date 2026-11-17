@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/onboardinglocal"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -84,7 +83,7 @@ func (r *Router) routeOnboardingLocal(env Envelope, deps Deps, log *slog.Logger)
 		return
 	}
 	ok, rejection := deps.Lanes.SubmitRecoveryRequest(lane, env, func(ctx context.Context) {
-		readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		readCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		var snapshot seam.LocalModelSnapshot
 		var reply any

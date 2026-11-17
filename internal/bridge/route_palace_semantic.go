@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -50,7 +49,7 @@ func (r *Router) routePalaceSemantic(env Envelope, deps Deps, log *slog.Logger) 
 	}
 	// Provider calls may take minutes; keep the global lane drainers available.
 	ok, rejection := deps.Lanes.SubmitRecoveryRequest(lane, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		var body any
 		var err error

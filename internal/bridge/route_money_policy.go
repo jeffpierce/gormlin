@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -22,7 +21,7 @@ func (r *Router) routeMoneyPolicySummary(env Envelope, deps Deps, log *slog.Logg
 		return
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		var query seam.MoneyPolicyQuery
 		if err := json.Unmarshal(env.Payload, &query); err != nil {

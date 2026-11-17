@@ -32,7 +32,7 @@ func conversationBranchRequest(ctx context.Context, env Envelope, deps Deps) (an
 		return nil, seam.TypedError{Code: seam.CodeProtocolUnqualified, Message: "Malformed conversation branch request."}
 	}
 	command.Endpoint = *deps.Endpoint
-	branchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), branchTimeout)
+	branchCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
 	return store.BranchConversation(branchCtx, command)
 }

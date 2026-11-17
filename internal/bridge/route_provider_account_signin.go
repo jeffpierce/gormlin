@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -37,7 +36,7 @@ func (r *Router) routeProviderAccountSignIn(env Envelope, deps Deps, log *slog.L
 	}
 	endpoint := *deps.Endpoint
 	job := func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		reply, err := deps.AccountSignIn.LaunchAccountSignIn(ctx, request, endpoint)
 		if err != nil {

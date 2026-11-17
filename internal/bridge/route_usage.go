@@ -22,7 +22,7 @@ func (r *Router) routeUsageSummary(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
-		queryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		queryCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		started := time.Now()
 		captured, coherent, err := captureUsageSummary(queryCtx, deps.Usage, request)

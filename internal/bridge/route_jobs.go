@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -40,7 +39,7 @@ func (r *Router) routeJobs(env Envelope, deps Deps, log *slog.Logger) {
 	}
 	log.Info("bridge: job route", "lane", lane)
 	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		body, err := jobsRequest(ctx, env, deps)
 		if err != nil {

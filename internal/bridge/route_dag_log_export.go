@@ -35,7 +35,7 @@ func (r *Router) routeDAGLogExport(env Envelope, deps Deps, log *slog.Logger) {
 	}
 	command.Endpoint = *deps.Endpoint
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneCommand, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		started := time.Now()
 		receipt, err := deps.DAGLogs.ExportDAGLog(ctx, command)

@@ -61,7 +61,7 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 		log.Info("UI event accepted", "module", string(seam.ModuleUIEvents), "lane", seam.LaneDiagnostic)
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		if focusObservation != nil {
 			if focusDebugSelected {

@@ -33,7 +33,7 @@ func (r *Router) routeRunReviewCapture(env Envelope, deps Deps, log *slog.Logger
 	}
 	endpoint := *deps.Endpoint
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneCommand, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		started := time.Now()
 		reply, err := capture.CaptureRunReview(ctx, endpoint, command)

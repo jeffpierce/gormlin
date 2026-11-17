@@ -38,7 +38,7 @@ func (r *Router) routeTurnRoutes(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	accepted, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
-		queryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		queryCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		started := time.Now()
 		turns, err := reader.ReadTurnRoutes(queryCtx, request.ConversationID, request.OperationIDs)

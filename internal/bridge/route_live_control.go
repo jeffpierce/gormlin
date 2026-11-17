@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -52,15 +51,15 @@ func (r *Router) routeLiveControl(env Envelope, deps Deps, log *slog.Logger) {
 	// actor, principal, or endpoint can replace this authority witness.
 	endpoint := *deps.Endpoint
 	actor := seam.LiveControlActor{PrincipalID: endpoint.PrincipalID, Endpoint: &endpoint}
-	lane, budget := seam.LaneDiagnostic, 5*time.Second
+	lane := seam.LaneDiagnostic
 	if env.SchemaVersion == SchemaLiveControlCommand {
-		lane, budget = seam.LaneCommand, 50*time.Second
+		lane = seam.LaneCommand
 		if request.Action == seam.LiveControlStop {
 			lane = seam.LaneCancel
 		}
 	}
 	ok, rejection := deps.Lanes.SubmitRecoveryRequest(lane, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, budget)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		reply, callErr := executeLiveControl(ctx, deps.LiveControls, actor, env.SchemaVersion, request)
 		if callErr != nil {

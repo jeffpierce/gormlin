@@ -41,7 +41,7 @@ func (r *Router) routeClaudeCodeSignIn(env Envelope, deps Deps, log *slog.Logger
 	}
 	log.Info("bridge: claude code signin received", "command_id", command.CommandID)
 	accepted, rejection := deps.Lanes.SubmitRecoveryRequest(seam.LaneCommand, env, func(ctx context.Context) {
-		launchCtx, cancel := context.WithTimeout(ctx, claudeCodeSignInDeadline)
+		launchCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		plan, err := deps.ClaudeCodeSignIn(launchCtx, command.CommandID)
 		reply := ClaudeCodeSignInReply{SchemaVersion: SchemaClaudeCodeSignIn,

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -21,7 +20,7 @@ func (r *Router) routeHostDiagnostics(env Envelope, deps Deps, log *slog.Logger)
 	}
 	log.Info("bridge: route", "lane", seam.LaneDiagnostic, "schema", SchemaHostDiagnostics)
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
-		queryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		queryCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		reply, err := deps.HostDiagnostics.ReadHostDiagnostics(queryCtx, request)
 		if err != nil {

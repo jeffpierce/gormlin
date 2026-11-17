@@ -108,7 +108,7 @@ func (r *Router) runBrowserExtensions(ctx context.Context, env Envelope, deps De
 			return
 		}
 	case BrowserExtensionsPickFolder:
-		pickCtx, cancel := context.WithTimeout(ctx, browserExtensionsPickDeadline)
+		pickCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		done.Folder, done.Cancelled, err = deps.BrowserExtensionFolderPick(pickCtx)
 	case BrowserExtensionsInstall:

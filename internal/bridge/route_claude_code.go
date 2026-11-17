@@ -104,7 +104,7 @@ func (r *Router) routeClaudeCodeInstall(env Envelope, deps Deps, log *slog.Logge
 // page that renders only events and a page that awaits the reply both see the end.
 func (r *Router) runClaudeCodeInstall(ctx context.Context, env Envelope, handler ClaudeCodeInstallHandler,
 	commandID string, log *slog.Logger) {
-	runCtx, cancel := context.WithTimeout(ctx, claudeCodeInstallDeadline)
+	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	r.postInstallState(env, commandID, string(claudecode.StateStarting), log)
 	outcome, err := handler(runCtx, commandID, func(state string) {

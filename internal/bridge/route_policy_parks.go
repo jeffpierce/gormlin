@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -49,7 +48,7 @@ func (r *Router) routePolicyParksRead(env Envelope, deps Deps, log *slog.Logger)
 		return
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		page, err := deps.PolicyParks.ReadPolicyParks(ctx, seam.PolicyParkQuery{
 			After: request.After, Limit: request.Limit,
@@ -102,7 +101,7 @@ func (r *Router) routePolicyParkRule(env Envelope, deps Deps, log *slog.Logger) 
 		lane = seam.LaneCancel
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		receipt, err := deps.PolicyParkRulings.RulePolicyPark(ctx, command)
 		if err != nil {

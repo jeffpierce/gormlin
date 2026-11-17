@@ -84,7 +84,7 @@ func (r *Router) routeSubscriptionComparison(env Envelope, deps Deps, log *slog.
 
 func (r *Router) submitSubscription(env Envelope, deps Deps, log *slog.Logger, command bool, run func(context.Context) (any, error)) {
 	work := func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		result, err := run(ctx)
 		if err != nil {

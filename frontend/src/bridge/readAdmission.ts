@@ -31,11 +31,12 @@ type Entry = {
   startedAt?: number;
   timer: ReturnType<typeof setTimeout>;
 };
-// A read refused for capacity is parked, not failed: it is re-admitted in arrival order as the waiting queue drains,
-// and only a read still parked at its bound (PARK_LIMIT_MS or its own deadline) is refused. The queue bounds are a
-// design limit and stay as they are; parking is how a burst larger than them is absorbed without an error state.
-export const PARK_LIMIT_MS = 15_000;
-const MAX_PARKED = 512;
+// A read that cannot start yet waits its turn in arrival order and is started as the queue drains. It is not
+// refused for having waited, and there is no limit on how many may wait: a request to the host is answered when
+// the host answers. NO_LIMIT_MS is the longest delay a timer accepts; it stands for "no deadline".
+export const NO_LIMIT_MS = 2_147_000_000;
+export const PARK_LIMIT_MS = NO_LIMIT_MS;
+const MAX_PARKED = Number.MAX_SAFE_INTEGER;
 const BUSY = (waitedMs: number): string =>
   `The interface was busy: this read waited ${Math.round(waitedMs / 1000)} s for the bridge to have room and was never started.`;
 type Failure = (code: string, schema: string, correlationId: string | null, message: string) => unknown;

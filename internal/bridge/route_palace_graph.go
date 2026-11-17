@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"strings"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -70,7 +69,7 @@ func (r *Router) routePalaceGraph(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		var query seam.PalaceGraphQuery
 		if err := decodePalaceGraph(env.Payload, &query); err != nil {

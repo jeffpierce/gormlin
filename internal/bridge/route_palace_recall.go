@@ -23,7 +23,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -88,7 +87,7 @@ func (r *Router) routePalaceRecall(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		request, err := decodePalaceRecall(env.Payload)
 		var body any

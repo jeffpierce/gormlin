@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -53,7 +52,7 @@ func (r *Router) routePermissions(env Envelope, deps Deps, log *slog.Logger) {
 		lane = seam.LaneCancel
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
-		_, cancel := context.WithTimeout(ctx, 5*time.Second)
+		_, cancel := context.WithCancel(ctx)
 		defer cancel()
 		if env.SchemaVersion == SchemaPermissionRevoke {
 			if err := deps.Permissions.Revoke(revoke.GrantID); err != nil {

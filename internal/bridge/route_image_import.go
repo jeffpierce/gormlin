@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/imageimport"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -64,7 +63,7 @@ func (r *Router) routeImageImport(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		// An expired surface may still abort its own transient bytes. It may
 		// not obtain or publish content through a detached attachment.

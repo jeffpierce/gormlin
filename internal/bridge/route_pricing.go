@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -114,7 +113,7 @@ func (r *Router) routePricing(env Envelope, deps Deps, log *slog.Logger) {
 
 func (r *Router) runPricingRead(env Envelope, deps Deps, log *slog.Logger, read func(context.Context) (any, error)) {
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		result, err := read(ctx)
 		if err != nil {
@@ -134,7 +133,7 @@ func (r *Router) runPricingRead(env Envelope, deps Deps, log *slog.Logger, read 
 
 func (r *Router) runPricingCommand(env Envelope, deps Deps, log *slog.Logger, run func(context.Context) (any, error)) {
 	ok, rejection := deps.Lanes.SubmitRecoveryRequest(seam.LaneCommand, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		result, err := run(ctx)
 		if err != nil {

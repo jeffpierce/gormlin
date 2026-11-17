@@ -45,7 +45,7 @@ func (r *Router) routeMCP(env Envelope, deps Deps, log *slog.Logger) {
 	// Connections have their own independent lifetimes. This diagnostic lane
 	// waits only for this explicit observation/control action, never for chat.
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		body, err := mcpBridgeRequest(ctx, env, deps.MCPGateway)
 		if err != nil {

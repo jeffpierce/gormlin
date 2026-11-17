@@ -46,7 +46,7 @@ func (r *Router) routeWorkerRoster(env Envelope, deps Deps, log *slog.Logger) {
 			return
 		}
 		ok, rejection := deps.Lanes.SubmitRecoveryRequest(seam.LaneCancel, env, func(ctx context.Context) {
-			ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
+			ctx, cancel := context.WithCancel(ctx)
 			defer cancel()
 			result, err := deps.WorkerRosterStop.StopChildForOperator(ctx, principal, req.WorkOriginID)
 			if err != nil {
@@ -111,7 +111,7 @@ func (r *Router) routeWorkerRoster(env Envelope, deps Deps, log *slog.Logger) {
 	// retained job file. It runs beside the diagnostic drainer, so page reads
 	// and UI receipts never queue behind it.
 	ok, rejection := deps.Lanes.SubmitRecoveryRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		started := time.Now()
 		page, err := deps.WorkerRoster.ReadWorkerRoster(ctx, principal, req.ParentConversationID, req.Cursor, req.Limit)

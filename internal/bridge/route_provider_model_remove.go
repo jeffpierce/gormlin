@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -34,7 +33,7 @@ func (r *Router) routeProviderModelRemove(env Envelope, deps Deps, log *slog.Log
 	}
 	endpoint := *deps.Endpoint
 	job := func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		reply, callErr := deps.ModelAdmin.RemoveModelBinding(ctx, request, endpoint)
 		if callErr != nil {

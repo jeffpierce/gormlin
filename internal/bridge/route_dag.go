@@ -8,7 +8,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"io"
 	"log/slog"
-	"time"
 )
 
 func init() {
@@ -45,7 +44,7 @@ func (r *Router) routeDAG(env Envelope, deps Deps, log *slog.Logger) {
 		}
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		body, err := dagRequest(ctx, env, deps)
 		if err != nil {

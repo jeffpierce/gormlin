@@ -93,7 +93,7 @@ func (r *Router) routeWebMCP(env Envelope, deps Deps, log *slog.Logger) {
 		lane = seam.LaneDiagnostic
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		started := time.Now()
 		reply, err := call(ctx, deps.WebMCP)

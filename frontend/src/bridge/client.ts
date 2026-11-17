@@ -4,7 +4,7 @@ import { createTransport, type FlatEnvelope, type Transport } from './transport'
 import { readReady } from './clientReady';
 import { createReadySubscriptions, freezeReadyIdentity } from './clientReadySubscription';
 import type { HostReadyIdentity } from './clientReadySubscription';
-import { createReadAdmission, isPollingRead } from './readAdmission';
+import { createReadAdmission, isPollingRead, NO_LIMIT_MS } from './readAdmission';
 import { createReadAdmissionDiagnostics } from './readAdmissionDiagnostics';
 import { createUnparsedReporter } from './unparsedReport';
 import { uiEventRequests } from './uiEventClient';
@@ -37,7 +37,8 @@ export type HostClient = ReturnType<typeof composeClientRequests> & {
   subscribeEvents(fn: (event: SchemaEvent) => void): () => void;
 };
 export function createHostClient(options: HostClientOptions = {}): HostClient {
-  const timeoutMs = options.timeoutMs ?? 10_000;
+  // A request waits for the host's reply; it has no deadline unless a caller sets one.
+  const timeoutMs = options.timeoutMs ?? NO_LIMIT_MS;
   const transport = options.transport ?? createTransport();
   const tracker = options.tracker ?? createOperationTracker();
   const readySubscriptions = createReadySubscriptions();

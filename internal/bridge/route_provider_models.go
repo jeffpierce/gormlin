@@ -103,7 +103,7 @@ func providerModelsExecute(ctx context.Context, schema string, request providerM
 	if schema == SchemaProviderModelsRefresh {
 		// Coordinator owns its 30-second provider deadline and bounded local
 		// persistence after cancellation. Readback receives a separate five seconds.
-		refreshCtx, cancel := context.WithTimeout(ctx, modeldiscovery.RefreshTimeout+modeldiscovery.PersistenceTimeout)
+		refreshCtx, cancel := context.WithCancel(ctx)
 		observation, err := discovery.Refresh(refreshCtx, request.ExpectedRevision, request.Binding)
 		cancel()
 		if observation.ID == "" {
@@ -114,7 +114,7 @@ func providerModelsExecute(ctx context.Context, schema string, request providerM
 		}
 		reply.Refresh, refreshErr = &observation, err
 	}
-	readCtx, cancelRead := context.WithTimeout(ctx, 5*time.Second)
+	readCtx, cancelRead := context.WithCancel(ctx)
 	defer cancelRead()
 	snapshot, err := discovery.Read(readCtx, request.Binding)
 	if err != nil {
