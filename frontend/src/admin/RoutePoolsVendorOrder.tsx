@@ -18,7 +18,7 @@ export function RoutePoolsVendorOrder({ client, visible = true }: {
   const [order, setOrder] = useState<RouteVendorOrder | null>(null);
   const [draft, setDraft] = useState<readonly string[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; cause: unknown } | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const controller = useRef<PushedReadController | null>(null);
@@ -29,6 +29,7 @@ export function RoutePoolsVendorOrder({ client, visible = true }: {
   const base = useRef<RouteVendorOrder | null>(null);
   const edits = useRef(0);
   const pending = useRef<object | null>(null);
+  const latestCommand = useRef<object | null>(null);
   const generation = useRef(0);
 
   useLayoutEffect(() => {
@@ -78,14 +79,19 @@ export function RoutePoolsVendorOrder({ client, visible = true }: {
     const owner = controller.current;
     if (!owner) return;
     const command = {}, admitted = generation.current, submittedEdit = edits.current;
-    const isCurrent = () => controller.current === owner && current.current.client === client
+    const isCurrent = () => latestCommand.current === command
+      && controller.current === owner && current.current.client === client
       && current.current.visible && generation.current === admitted;
+    const commandCurrent = () => latestCommand.current === command
+      && controller.current === owner && current.current.client === client;
     pending.current = command;
+    latestCommand.current = command;
     setBusy(true); setError(null); setStatus(null);
     // Fence reads begun before this command; command authority is independent.
     owner.invalidate();
     try {
       const next = await client.routeVendorOrderSave(value);
+      setStatus(previous => commandCurrent() ? message : previous);
       if (!isCurrent()) return;
       owner.invalidate(); // Fence reads admitted while the save was in flight.
       observed.current = next;
@@ -94,15 +100,25 @@ export function RoutePoolsVendorOrder({ client, visible = true }: {
         edit.current = null; base.current = next;
         setDraft(previous => isCurrent() && edits.current === submittedEdit ? null : previous);
       }
-      setStatus(previous => isCurrent() ? message : previous);
       window.dispatchEvent(new Event(ROUTE_POOLS_CHANGED));
       // The controller releases recovery context after its drain; no context is stored here.
-      await owner.refresh();
+      try {
+        await owner.refresh();
+      } catch (cause) {
+        if (commandCurrent()) {
+          setError(previous => commandCurrent() ? {
+            text: `The vendor preference was applied, but its readback failed. ${adminErrorText(cause, 'The current order could not be read.')}`,
+            cause,
+          } : previous);
+          console.warn('admin.route-pools.vendor-order.readback_failed', { cause: 'confirmed-save-readback-failed' });
+        }
+      }
     } catch (cause) {
-      if (isCurrent()) {
-        setError(previous => isCurrent()
-          ? adminErrorText(cause, 'The vendor preference request could not be confirmed.') : previous);
-        console.warn('admin.route-pools.vendor-order.command_failed', { cause: 'save-or-readback-failed' });
+      if (commandCurrent()) {
+        setError(previous => commandCurrent() ? {
+          text: adminErrorText(cause, 'The vendor preference request could not be confirmed.'), cause,
+        } : previous);
+        console.warn('admin.route-pools.vendor-order.command_failed', { cause: 'save-failed' });
       }
     } finally {
       if (pending.current === command) {
@@ -142,6 +158,6 @@ export function RoutePoolsVendorOrder({ client, visible = true }: {
     </div>
     {conflict && <p className="routePools__error" role="alert">The vendor preference changed while you were editing. Your draft is preserved; saving replaces the current order.</p>}
     {readError && <p className="routePools__error" role="alert"><CodedMessage text={readError} /></p>}
-    {error && <p className="routePools__error" role="alert"><CodedMessage text={error} /></p>}
+    {error && <p className="routePools__error" role="alert"><CodedMessage text={error.text} /></p>}
   </article>;
 }
