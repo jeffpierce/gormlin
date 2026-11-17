@@ -28,7 +28,6 @@ type importBudget struct {
 
 const (
 	defaultCodexWindowTokens = 258400 // 272k at Codex's 95% effective window
-	importWindowShare        = 2      // history may use up to 1/2 of the window
 	imageTokenEstimate       = 1100   // a <=2048px image at high detail
 	bytesPerToken            = 4
 )
@@ -41,7 +40,7 @@ func newImportBudget(windowTokens int64, source string) importBudget {
 		}
 	}
 	return importBudget{windowTokens: windowTokens, windowSource: source,
-		historyTokens: int(windowTokens / importWindowShare), maxHistoryImages: 6,
+		historyTokens: int(seam.NativeHistoryImportTokens(windowTokens)), maxHistoryImages: 6,
 		maxImageBytes: 3 << 20, maxToolTextBytes: 16 << 10}
 }
 
