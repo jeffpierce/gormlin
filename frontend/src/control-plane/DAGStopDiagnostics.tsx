@@ -1,5 +1,8 @@
 import { CodedMessage } from '../shell/CodedMessage';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { createPushedReadController, ReadInvalidated, type PushedReadController } from '../bridge/stateTopic';
+import type { RecoveryContext } from '../bridge/reconnectController';
+import { usePaneRecoveryReader } from '../shell/paneRecovery';
 import type { HostClient } from '../bridge/client';
 import type { DAGMutation, DAGRunSnapshot, DAGRunStopCommand, DAGRunSummary } from '../bridge/generated/dag.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
@@ -47,10 +50,10 @@ function captureReason(run: DAGRunSnapshot | null, selectedRunID: string, loadin
   return null;
 }
 
-export interface DAGStopDiagnosticsProps { readonly client: HostClient }
+export interface DAGStopDiagnosticsProps { readonly client: HostClient; readonly visible?: boolean }
 
 /** Advanced same-host Stop inspection. The command is frozen from a real query and never rebased. */
-export function DAGStopDiagnostics({ client }: DAGStopDiagnosticsProps) {
+export function DAGStopDiagnostics({ client, visible = true }: DAGStopDiagnosticsProps) {
   const [open, setOpen] = useState(false);
   const [runs, setRuns] = useState<readonly DAGRunSummary[]>([]);
   const [selectedRunID, setSelectedRunID] = useState('');
@@ -66,36 +69,68 @@ export function DAGStopDiagnostics({ client }: DAGStopDiagnosticsProps) {
   const [receipt, setReceipt] = useState<DAGMutation | null>(null);
   const [replayCommand, setReplayCommand] = useState<DAGRunStopCommand | null>(null);
   const generation = useRef(0);
+  const pendingGeneration = useRef(-1);
+  const selected = useRef(selectedRunID);
+  const owner = useRef({ client, active: visible && open });
+  const controller = useRef<PushedReadController | null>(null);
+  // Layout fences precede registration and initial reads; no remount or draft reset.
+  useLayoutEffect(() => {
+    owner.current = { client, active: visible && open };
+    generation.current++;
+    const current = createPushedReadController(client, 'dag', async guard => {
+      const admitted = generation.current;
+      const valid = () => guard.isCurrent() && admitted === generation.current;
+      const apply = <T,>(setter: Dispatch<SetStateAction<T>>, value: NoInfer<T>) => {
+        if (valid()) setter(previous => valid() ? value : previous);
+      };
+      let cause = 'read-failed';
+      apply(setLoading, true); apply(setLoadError, null);
+      try {
+        guard.check();
+        let target = selected.current;
+        const list = await client.queryDAG({ limit: 32 });
+        guard.check();
+        apply(setRuns, list.runs);
+        // A retained target may lie outside the bounded list: query it exactly.
+        if (!target) target = list.runs[0]?.run_id ?? '';
+        if (!target) { cause = 'target-missing'; throw new Error('Choose a run before inspecting Stop. No run target was returned.'); }
+        const detail = await client.queryDAG({ run_id: target });
+        guard.check();
+        if (!detail.run || detail.run.run_id !== target || !Number.isSafeInteger(detail.run.revision) || detail.run.revision < 1) {
+          cause = 'target-unqualified';
+          throw new Error('The selected run is missing or unqualified. Choose a run or retry the exact target.');
+        }
+        // Automatic initial selection is part of this awaited read, not another effect.
+        if (!selected.current) selected.current = target;
+        apply(setSelectedRunID, target);
+        apply(setCurrentRun, detail.run); apply(setObservedAt, detail.generated_at);
+        console.info('host.pane.read', { reader: 'admin.stop-diagnostics', epoch: guard.epoch, cause: 'observed' });
+      } catch (error) {
+        apply(setCurrentRun, null); apply(setObservedAt, null);
+        apply(setLoadError, cause === 'read-failed' ? 'Run read failed. Retry the observation.' :
+          cause === 'target-missing' ? 'No run target is available. Choose a run or refresh.' : 'Selected run is missing or unqualified. Choose a run or retry.');
+        console.warn('host.pane.read', { reader: 'admin.stop-diagnostics', epoch: guard.epoch,
+          cause: error instanceof ReadInvalidated ? 'superseded' : cause });
+        throw error;
+      } finally { apply(setLoading, false); }
+    }, { initialRead: false, isCurrent: () => owner.current.client === client && owner.current.active });
+    controller.current = current;
+    if (visible && open) void current.refresh().catch(() => undefined);
+    return () => { generation.current++; current.dispose(); if (controller.current === current) controller.current = null; };
+  }, [client, visible, open]);
 
-  const refresh = useCallback(async (includeRuns: boolean, requestedRunID?: string) => {
-    const token = ++generation.current;
-    setLoading(true); setLoadError(null);
-    try {
-      let runID = requestedRunID ?? selectedRunID;
-      if (includeRuns) {
-        const snapshot = await client.queryDAG({ limit: 32 });
-        if (token !== generation.current) return;
-        setRuns(snapshot.runs);
-        if (!runID || !snapshot.runs.some((run) => run.run_id === runID)) runID = snapshot.runs[0]?.run_id ?? '';
-        setSelectedRunID(runID);
-      }
-      if (!runID) { setCurrentRun(null); setObservedAt(new Date().toISOString()); return; }
-      const detail = await client.queryDAG({ run_id: runID });
-      if (token !== generation.current) return;
-      setCurrentRun(detail.run ?? null); setObservedAt(detail.generated_at);
-    } catch (error: unknown) {
-      if (token === generation.current) {
-        setCurrentRun(null); setObservedAt(null); setLoadError(failureInfo(error).message);
-      }
-    } finally {
-      if (token === generation.current) setLoading(false);
-    }
-  }, [client, selectedRunID]);
-
-  const toggle = useCallback(() => {
-    if (open) setOpen(false);
-    else { setOpen(true); void refresh(true); }
-  }, [open, refresh]);
+  const refresh = useCallback(async (_includeRuns?: boolean) => {
+    if (!controller.current) throw new ReadInvalidated();
+    await controller.current.refresh();
+  }, []);
+  const recover = useCallback(async (epoch: number, context: RecoveryContext) => {
+    if (epoch !== context.epoch || !controller.current) throw new ReadInvalidated();
+    await controller.current.refresh(context);
+  }, []);
+  const invalidate = useCallback(() => { generation.current++; controller.current?.invalidate(); }, []);
+  usePaneRecoveryReader({ id: 'admin.stop-diagnostics', refresh: recover, invalidate, visible: visible && open });
+  const ordinaryRefresh = useCallback((includeRuns = true) => { void refresh(includeRuns).catch(() => undefined); }, [refresh]);
+  const toggle = useCallback(() => { invalidate(); setOpen(value => !value); }, [invalidate]);
 
   const currentCaptureReason = captureReason(currentRun, selectedRunID, loading, loadError);
   const requestLocked = requestState === 'pending' || requestState === 'unanswered';
@@ -111,19 +146,25 @@ export function DAGStopDiagnostics({ client }: DAGStopDiagnosticsProps) {
   }, [captureDisabled, currentRun, loadError, loading, selectedRunID]);
 
   const submit = useCallback(async (command: DAGRunStopCommand) => {
-    if (requestState === 'pending') return;
-    setRequestState('pending'); setRequestError(null);
+    if (requestState === 'pending' && generation.current === pendingGeneration.current) return;
+    const token = generation.current, submittingClient = client;
+    pendingGeneration.current = token;
+    const valid = () => token === generation.current && owner.current.client === submittingClient && owner.current.active;
+    const apply = <T,>(setter: Dispatch<SetStateAction<T>>, value: NoInfer<T>) => {
+      if (valid()) setter(previous => valid() ? value : previous);
+    };
+    setReplayCommand(command); setRequestState('pending'); setRequestError(null);
     try {
       const next = await client.stopDAGRun(command);
-      setReceipt(next); setReplayCommand(command); setRequestState('accepted');
+      apply(setReceipt, next); apply(setReplayCommand, command); apply(setRequestState, 'accepted');
     } catch (error: unknown) {
-      const info = failureInfo(error); setRequestError(info);
-      setRequestState(info.unanswered ? 'unanswered' : 'refused');
-      setReplayCommand(info.unanswered ? command : null);
+      const info = failureInfo(error); apply(setRequestError, info);
+      apply(setRequestState, info.unanswered ? 'unanswered' : 'refused');
+      apply(setReplayCommand, info.unanswered ? command : null);
     } finally {
-      void refresh(false);
+      if (valid()) ordinaryRefresh(false);
     }
-  }, [client, refresh, requestState]);
+  }, [client, ordinaryRefresh, requestState]);
 
   const requestStop = useCallback(() => { if (captured && requestState === 'captured') void submit(captured); }, [captured, requestState, submit]);
   const replayStop = useCallback(() => { if (replayCommand) void submit(replayCommand); }, [replayCommand, submit]);
@@ -132,15 +173,15 @@ export function DAGStopDiagnostics({ client }: DAGStopDiagnosticsProps) {
     <button type="button" aria-expanded={open} aria-controls="dag-stop-diagnostics-body" onClick={toggle}>
       {open ? 'Hide advanced Stop inspection' : 'Show advanced Stop inspection'}
     </button>
-    {open && <div id="dag-stop-diagnostics-body" className="dagStopDiagnostics__body">
+    {visible && open && <div id="dag-stop-diagnostics-body" className="dagStopDiagnostics__body">
       <p>Capture freezes the observed run revision. Requests and replay use that exact command; this panel never rebases a refusal.</p>
       <div className="dagStopDiagnostics__toolbar">
-        <button type="button" onClick={() => { void refresh(true); }} disabled={loading || requestLocked}>{loading ? 'Refreshing…' : 'Refresh run list'}</button>
-        <label>Selected run <select value={selectedRunID} onChange={(event) => { const id = event.target.value; setCurrentRun(null); setObservedAt(null); setLoadError(null); setSelectedRunID(id); if (id) void refresh(false, id); }} disabled={loading || requestLocked}>
+        <button type="button" onClick={() => { ordinaryRefresh(true); }} disabled={loading || requestLocked}>{loading ? 'Refreshing…' : 'Refresh run list'}</button>
+        <label>Selected run <select value={selectedRunID} onChange={(event) => { const id = event.target.value; invalidate(); selected.current = id; setCurrentRun(null); setObservedAt(null); setLoadError(null); setSelectedRunID(id); ordinaryRefresh(); }} disabled={loading || requestLocked}>
           <option value="">Choose a run</option>
           {runs.map((run) => <option key={run.run_id} value={run.run_id}>{runLabel(run)}</option>)}
         </select></label>
-        <button type="button" onClick={() => { void refresh(false); }} disabled={loading || !selectedRunID}>{loading ? 'Refreshing…' : 'Refresh selected run'}</button>
+        <button type="button" onClick={() => { ordinaryRefresh(false); }} disabled={loading || !selectedRunID}>{loading ? 'Refreshing…' : 'Refresh selected run'}</button>
       </div>
       {loadError && <p role="alert">Run observation failed: {loadError}</p>}
       {currentRun && <div className="dagStopDiagnostics__observation">
@@ -157,7 +198,7 @@ export function DAGStopDiagnostics({ client }: DAGStopDiagnosticsProps) {
       </div>
       {captured && <div className="dagStopDiagnostics__request">
         <button type="button" onClick={requestStop} disabled={requestState !== 'captured'}>Request Stop at captured revision</button>
-        {replayCommand && <button type="button" onClick={replayStop} disabled={requestState === 'pending'}>Check original Stop command</button>}
+        {replayCommand && <button type="button" onClick={replayStop} disabled={requestState === 'pending' && generation.current === pendingGeneration.current}>Check original Stop command</button>}
         <p>Request state: <strong>{requestState}</strong>{requestState === 'unanswered' ? ' · effect and reply were not observed; replay the exact command.' : ''}</p>
         {requestError && <p role="alert">Stop {requestState === 'unanswered' ? 'received no reply' : 'was refused'}: {requestError.code && <code>{requestError.code}</code>} {requestError.message}</p>}
         {receipt && <dl><dt>Disposition</dt><dd>{receipt.disposition}</dd><dt>Receipt</dt><dd><code>{receipt.receipt_id}</code></dd><dt>Catalog revision</dt><dd>{receipt.revision}</dd></dl>}
