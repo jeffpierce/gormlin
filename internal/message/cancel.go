@@ -82,6 +82,7 @@ func (a *Authority) cancelWithGuard(ctx context.Context, targetOperationID seam.
 	var cancelFunc context.CancelFunc
 	var cancelCauseFunc context.CancelCauseFunc
 	dispatchStarted := false
+	var abandoned *pendingGUIAttempt
 	var outcome seam.CancelOutcome
 	func() {
 		a.mu.Lock()
@@ -100,6 +101,7 @@ func (a *Authority) cancelWithGuard(ctx context.Context, targetOperationID seam.
 				target.cancellationCause = cause
 			}
 			outcome = seam.CancelledBeforeStart
+			abandoned = a.detachPendingInboxStartLocked(target)
 		case inFlight && target.dispatchStarted:
 			target.cancelRequested = true
 			cancelFunc, cancelCauseFunc = target.cancelFunc, target.cancelCauseFunc
@@ -131,6 +133,9 @@ func (a *Authority) cancelWithGuard(ctx context.Context, targetOperationID seam.
 		cancelCauseFunc(cause)
 	} else if cancelFunc != nil {
 		cancelFunc()
+	}
+	if abandoned != nil {
+		a.abandonInboxStart(target, abandoned)
 	}
 	// A turn's stop ends only that turn; the subagents it started keep running.
 	if dispatchStarted {

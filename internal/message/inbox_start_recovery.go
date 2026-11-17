@@ -108,7 +108,20 @@ func (a *Authority) reconcilePendingInboxStart(ctx context.Context, coord seam.A
 	transferred := pending.transferred
 	a.mu.Unlock()
 	defer a.admissionWG.Done()
-	defer func() { a.mu.Lock(); pending.retrying = false; a.mu.Unlock() }()
+	defer func() {
+		// A Stop that arrived during this attempt ends the operation once the
+		// attempt has finished without confirming its admission.
+		a.mu.Lock()
+		pending.retrying = false
+		var stopped *pendingGUIAttempt
+		if op := pending.job.op; op.cancelRequested && op.pendingGUI == pending {
+			stopped = a.detachPendingInboxStartLocked(op)
+		}
+		a.mu.Unlock()
+		if stopped != nil {
+			a.abandonInboxStart(pending.job.op, stopped)
+		}
+	}()
 	if !transferred {
 		reconciler, ok := a.store.(inboxStartReconciler)
 		if !ok || pending.reservation == nil {
