@@ -13,7 +13,7 @@ const ALL: Parts = { frames: true, choice: true, notices: true };
 
 /**
  * Keep a bounded wire-contract explanation when available. Other read failures retain the last observed
- * conversation and surface an explicit incomplete-state notice with the existing Refresh saved state action.
+ * conversation and record the cause in `stale` for the diagnostic log; the next frames push reads every part again.
  */
 function journalContractFault(error: unknown): string | null {
   if (typedErrorOf(error) || !(error instanceof Error)) return null;
@@ -206,7 +206,11 @@ export function useConversationJournal(client: HostClient,
   useEffect(() => {
     alive.current = true;
     const unsubscribe = [
-      subscribeStateTopic(client, 'conversation.frames', (scope) => { void request(scope, { frames: true }); }),
+      // A conversation whose last read failed, or whose saved model choice could not be read, is read in full on its next push.
+      subscribeStateTopic(client, 'conversation.frames', (scope) => {
+        const item = current.current[scope];
+        void request(scope, item?.stale || item?.modelChoiceProjectionInvalid ? ALL : { frames: true });
+      }),
       subscribeStateTopic(client, 'conversation.notices', (scope) => { void request(scope, { notices: true }); }),
       // A scope of "*" is the settings default, which every conversation's choice may reflect.
       subscribeStateTopic(client, 'conversation.model_choice', (scope) => {

@@ -230,7 +230,8 @@ export function useConversationWindowTabs(options: {
     try {
       const mutation = await client.conversationResume({ conversation_id: id });
       const title = current.current[id]?.title || `Conversation ${id.slice(0, 8)}`;
-      await openMutation(mutation, title);
+      // Retried by itself in the background: the reopened tab joins the strip without taking the person's view.
+      await openMutation(mutation, title, false);
       setRestoreFailures((rows) => { const next = { ...rows }; delete next[id]; return next; });
     } catch (error) {
       setRestoreFailures((rows) => ({ ...rows, [id]: typedErrorOf(error)?.message ?? 'Conversation could not be reopened.' }));

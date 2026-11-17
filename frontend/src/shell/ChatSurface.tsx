@@ -15,11 +15,11 @@ import type { ComposerChipState } from './composerChipState';
 import type { StageTab } from './Stage';
 import { SurfaceErrorBoundary } from './SurfaceErrorBoundary';
 import { ChatTabStrip } from './ChatTabStrip';
-import { UnavailableConversationTabs } from './UnavailableConversationTabs';
+import { useSavedTabRetry } from './useSavedTabRetry';
+import { useChatStateDiagnostics } from './useChatStateDiagnostics';
 import { Transcript } from './Transcript';
 import { TranscriptViewport } from './TranscriptViewport';
 import { TranscriptLocalNotice } from './TranscriptLocalNotice';
-import { ModelChoiceRefreshNotice } from './ModelChoiceRefreshNotice';
 import { ProviderWaitNotice } from './ProviderWaitNotice';
 import { branchEmptyMessage } from './branchEmptyMessage';
 import { PendingInbox } from './PendingInbox';
@@ -138,7 +138,28 @@ export function ChatSurface({
   });
   const refreshModelPrices = useModelPriceRefresh(modelPicker.options, modelPicker.load);
   // Opening the model menu reads Auto again: an Auto that could not run has no row, so nothing else would notice it can now.
-  const openModelPicker = (): void => { refreshModelPrices(); modelPicker.refreshAuto(); };
+  // A model list or saved choice that could not be read is read again here too; the chat never asks the person to.
+  const openModelPicker = (): void => {
+    refreshModelPrices(); modelPicker.refreshAuto();
+    if (modelPicker.error || modelPicker.inventoryRefreshNotice) void modelPicker.load();
+    if (host.chatModelsError) void host.refreshChatModels().catch(() => undefined);
+    if (host.active?.modelChoiceProjectionInvalid) void host.refreshTranscript(conversationId).catch(() => undefined);
+  };
+  // Host bookkeeping is not drawn in the chat: each cause goes to the diagnostic log once, and the reads run again by themselves.
+  useChatStateDiagnostics(conversationId, {
+    'chat.state.conversation_stale': host.active?.stale,
+    'chat.state.model_choice_unverified': host.active?.modelChoiceProjectionInvalid === true && 'saved model choice could not be read',
+    'chat.state.model_list_failed': modelPicker.error,
+    'chat.state.model_inventory_reused': modelPicker.inventoryNotice,
+    'chat.state.model_inventory_unread': modelPicker.inventoryRefreshNotice,
+    'chat.state.chat_models_failed': host.chatModelsError,
+    'chat.state.usage_unavailable': usage.stripProps.error && `${usage.stripProps.stale ? 'stale' : 'unavailable'}: ${usage.stripProps.error}`,
+    'chat.state.usage_detail_not_ready': usage.notReadyNotice && 'usage detail was asked for before the host connected',
+    'chat.state.saved_tabs_unread': host.windowStateError,
+    'chat.state.saved_tabs_unopened': host.unavailableTabs.map((tab) => `${tab.id}: ${tab.reason}`).join('; '),
+  });
+  useSavedTabRetry(host.catalog, host.activeId, host.windowStateError, host.unavailableTabs.map((tab) => tab.id),
+    host.retryWindowState, host.retrySavedTab);
   const setUpAuto = (): void => {
     controlPanels.onOpenAdmin('integrations');
     // Registered after Admin's own focus move for the same frame, so focus ends on Auto's setup.
@@ -181,30 +202,19 @@ export function ChatSurface({
           onMute={(id) => runConversationAction(host.mute(id))}
           onRepository={repository.open}
         /> : null}
-      <UnavailableConversationTabs tabs={host.unavailableTabs} stateError={host.windowStateError}
-        onRetryState={host.retryWindowState} onRetryTab={host.retrySavedTab} onCloseTab={host.closeTab}
-        run={runConversationAction} />
       <DetachedDraftRecovery host={host} />
       <div className="layout__transcript">
-        <TranscriptViewport key={conversationId ?? 'no-active-conversation'} revision={`${inbox.chips.map((chip) => `${chip.item.item_id}:${chip.item.state}:${chip.submitting}:${chip.error}`).join(',')}:${transcriptContentRevision}:${compact ? controlPanels.inlineReview?.revision ?? '' : ''}:${workflowError ?? ''}:${pasteError ?? ''}:${modelPicker.error}:${effortMutation.error ?? ''}:${usage.stripProps.error ?? ''}:${usage.notReadyNotice}:${usage.stripProps.cacheSpike ?? ''}:${host.chatModelsError ?? ''}:${host.operations.map((operation) => `${operation.requestId}:${operation.state}`).join(',')}:${host.active?.liveOperations.map((operation) => operation.provider_wait?.until ?? '').join(',') ?? ''}:${host.images.map((item) => `${item.id}:${item.state}:${item.error ?? ''}`).join(',')}`}>
+        <TranscriptViewport key={conversationId ?? 'no-active-conversation'} revision={`${inbox.chips.map((chip) => `${chip.item.item_id}:${chip.item.state}:${chip.submitting}:${chip.error}`).join(',')}:${transcriptContentRevision}:${compact ? controlPanels.inlineReview?.revision ?? '' : ''}:${workflowError ?? ''}:${pasteError ?? ''}:${linkError ?? ''}:${modelPicker.choiceError}:${effortMutation.error ?? ''}:${usage.stripProps.cacheSpike ?? ''}:${host.operations.map((operation) => `${operation.requestId}:${operation.state}`).join(',')}:${host.active?.liveOperations.map((operation) => operation.provider_wait?.until ?? '').join(',') ?? ''}:${host.images.map((item) => `${item.id}:${item.state}:${item.error ?? ''}`).join(',')}`}>
           <ChildResultLabelSource.Provider value={host.client.readChildResultLabel}>
           <Transcript emptyMessage={branchEmptyMessage(conversationId, host.catalog, chatTabs)} pendingInbox={inbox} turnRoutes={turnRoutes} waitingReply={waitingReply} onOpenPolicyPark={controlPanels.onOpenPolicyPark} thinkingDefaultOpen={displayDefaults.showThinkingByDefault ?? true} messages={host.messages} assistantLabel={host.active?.coordinate.standing_agent_id} renderToolCall={renderToolCall} parentConversationId={conversationId} onOpenChildResult={childNavigation.handleOpenChildResult} onOpenLink={openTranscriptLink}
             onBranch={conversationId ? (request) => runConversationAction(host.branch(conversationId, request)) : undefined} localNotices={<>
             {host.active?.branchNotice && <TranscriptLocalNotice message={host.active.branchNotice} kind="success" action="Dismiss" onAction={host.dismissBranchNotice} />}
             {linkError && <TranscriptLocalNotice message={linkError} />}
-            {(workflowError || host.active?.stale) && <TranscriptLocalNotice message={workflowError || host.active!.stale!} action="Refresh saved state" onAction={() => runConversationAction(host.refreshTranscript())} />}{pasteError && <TranscriptLocalNotice message={pasteError} />}
-            <ModelChoiceRefreshNotice key={JSON.stringify([conversationId, host.active?.attachment?.attachment_id, host.active?.attachment?.attachment_revision])}
-              unverified={host.active?.modelChoiceProjectionInvalid === true} refresh={() => host.refreshTranscript(conversationId ?? undefined)} />
+            {workflowError && <TranscriptLocalNotice message={workflowError} />}{pasteError && <TranscriptLocalNotice message={pasteError} />}
             {modelPicker.choiceError && <TranscriptLocalNotice message={modelPicker.choiceError} />}
-            {modelPicker.error && <TranscriptLocalNotice message={modelPicker.error} action="Refresh models" onAction={() => { void modelPicker.load(); }} busy={modelPicker.busy} />}
-            {modelPicker.inventoryNotice && <TranscriptLocalNotice message={modelPicker.inventoryNotice} />}
-            {modelPicker.inventoryRefreshNotice && <TranscriptLocalNotice message={modelPicker.inventoryRefreshNotice} action="Refresh models" onAction={() => { void modelPicker.load(); }} busy={modelPicker.busy} />}
             {accountNotice && <TranscriptLocalNotice message={accountNotice} action="Open Admin" onAction={() => openStage('admin')} />}
             {effortMutation.error && <TranscriptLocalNotice message={effortMutation.error} />}
-            {usage.stripProps.error && <TranscriptLocalNotice message={`${usage.stripProps.stale ? 'Usage data stale' : 'Usage unavailable'}: ${usage.stripProps.error}`} action="Usage detail" onAction={usage.open} />}
-            {usage.notReadyNotice && <TranscriptLocalNotice message="Usage detail unavailable until the host connects." />}
             {usage.stripProps.cacheSpike && <TranscriptLocalNotice message={usage.stripProps.cacheSpike} action="Show usage receipts" onAction={usage.open} />}
-            {host.chatModelsError && <TranscriptLocalNotice message={host.chatModelsError} action="Refresh models" onAction={() => { void Promise.allSettled([host.refreshChatModels(), modelPicker.load()]); }} busy={host.chatModelsBusy || modelPicker.busy} />}
             <ProviderWaitNotice operations={host.active?.liveOperations} routeName={routeName} />
             <PendingInbox control={{ ...inbox, chips: inbox.chips.filter((chip) => !represented.has(chip.item.item_id)) }} />
             <TranscriptImageErrors images={host.images} onRetry={host.retryImage} />

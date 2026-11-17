@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import type { ChildResultCaptureRefusal } from '../bridge/generated/childResult.gen';
 import { stateFor } from '../state-vocab';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
@@ -11,7 +12,14 @@ export function ChildResultCaptureRefusalRows({ client, parentConversationId }: 
   readonly parentConversationId?: string;
 }) {
   const [refusals, setRefusals] = useState<readonly ChildResultCaptureRefusal[]>([]);
-  const [error, setError] = useState('');
+  // A failed read of this history is the host's own state: it is logged once per cause, never drawn, and read again on the next push.
+  const reported = useRef('');
+  const setError = useCallback((cause: string) => {
+    if (cause === reported.current) return;
+    reported.current = cause;
+    if (cause) reportActiveUIEvent({ level: 'warn', event: 'chat.state.child_failures_unread', surface: 'chat', cause,
+      ...(parentConversationId ? { conversation_id: parentConversationId } : {}) });
+  }, [parentConversationId]);
   const session = useMemo(() => ({ active: false, generation: 0, dirty: false, inFlight: null as Promise<void> | null }), [client, parentConversationId]);
   const latest = useRef(session); latest.current = session;
   const refresh = useCallback((): Promise<void> => {
@@ -29,7 +37,7 @@ export function ChildResultCaptureRefusalRows({ client, parentConversationId }: 
           for (;;) {
             const page = await client.readChildResultCaptureRefusals(parentConversationId, after, 100, epoch);
             if (!live()) return;
-            if (!page.cursor_epoch || (epoch && epoch !== page.cursor_epoch)) throw new Error('The child failure history changed. Refresh to read it again.');
+            if (!page.cursor_epoch || (epoch && epoch !== page.cursor_epoch)) throw new Error('The child failure history changed while it was read.');
             epoch = page.cursor_epoch;
             found.push(...page.refusals);
             if (!page.has_more) break;
@@ -45,15 +53,14 @@ export function ChildResultCaptureRefusalRows({ client, parentConversationId }: 
     });
     session.inFlight = task;
     return task;
-  }, [client, parentConversationId, session]);
+  }, [client, parentConversationId, session, setError]);
   useEffect(() => {
     session.active = true; session.generation += 1;
     setRefusals([]); setError('');
     const stop = subscribePushedRead(client, 'child_capture_refusals', refresh, { scope: parentConversationId });
     return () => { session.active = false; session.generation += 1; session.dirty = false; session.inFlight = null; stop(); };
-  }, [client, parentConversationId, refresh, session]);
+  }, [client, parentConversationId, refresh, session, setError]);
   return <>
-    {error && <p role="status">Child failure history may be incomplete: {error} <button type="button" onClick={() => { void refresh(); }}>Refresh child failures</button></p>}
     {refusals.map((refusal) => <CaptureRefusalRow key={refusal.refusal_id} refusal={refusal} />)}
   </>;
 }

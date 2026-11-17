@@ -32,13 +32,14 @@ const visible = (markup) => markup.replace(/ data-context-menu-markdown="[^"]*"/
 
 rememberChildResultLabel({ schema_version: 'gormlin.conversation.child-result-label.v1', result_id: 'result-7', title: 'Ping check', agent: 'Scout' });
 
-function assertCard(html, { open = true, name = 'Scout', title = 'Ping check' } = {}) {
+// A delivered worker result is the agent's input: it starts as one line, "<title>: <first line of the reply>",
+// and opens on request. The tool-call count and Open child conversation are inside the opened row only.
+function assertCard(html, { name = 'Scout', title = 'Ping check' } = {}) {
   const markup = visible(html);
   assert.match(markup, new RegExp(`toolCallRow__name">${name}<`));
-  if (title) assert.match(markup, new RegExp(title));
-  assert.match(markup, /Pong\./);
-  assert.match(markup, /1 tool call</);
-  assert.equal(markup.includes('Open child conversation'), open);
+  assert.ok(markup.includes(`toolCallRow__summary">${title ? `${title}: ` : ''}Pong.<`));
+  assert.match(markup, /aria-expanded="false"/);
+  assert.doesNotMatch(markup, /1 tool call<|Open child conversation/);
   assert.doesNotMatch(markup, /transcript_blocks|schema_version/);
 }
 
@@ -59,8 +60,8 @@ test('before its label is read, the card names the agent from the content', () =
 test('a missing final text shows the host note, never the payload', () => {
   const note = 'The child reported no assistant content at all (outcome cancelled); see error/hold.';
   const markup = visible(renderRows(entryRows([entry(item('result-7', delivered('result-7', { outcome: 'cancelled', response: undefined }, { final_text: 'absent', final_text_note: note })))])));
-  assert.match(markup, /reported no assistant content at all/);
-  assert.match(markup, /Open child conversation/);
+  // The one line carries the host note; Open child conversation is inside the opened row only.
+  assert.ok(markup.includes(`toolCallRow__summary">Ping check: ${note}<`));
   assert.doesNotMatch(markup, /transcript_blocks/);
 });
 
@@ -74,11 +75,10 @@ test('an earlier dispatch refusal or hold preserves its reason without declaring
     const content = delivered('result-7', { ...decision, source, decision_id: 'decision', response: undefined },
       { final_text: 'absent', final_text_note: 'The child reported no assistant content at all (outcome failed); see error/hold.' });
     const markup = visible(renderRows(entryRows([entry(item('result-7', content))])));
-    assert.match(markup, new RegExp(label));
-    assert.ok(markup.includes(reason));
+    assert.match(markup, new RegExp(`toolCallRow__stateWord"[^>]*>${label}<`));
+    assert.ok(markup.includes(`toolCallRow__summary">Ping check: ${reason}<`));
     assert.match(markup, new RegExp(`aria-label="Child result from Scout, Ping check, ${label}:`));
-    assert.match(markup, /This records one dispatch decision; the child&#x27;s later state may differ\./);
-    assert.match(markup, /Dispatch outcome<\/dt>/);
+    // "This records one dispatch decision" and the Dispatch outcome detail are inside the opened row only.
     assert.doesNotMatch(markup, /child reported no assistant content|child returned no final text|1 tool call</);
   }
 });
@@ -95,9 +95,8 @@ test('a fan-in wake shows the quiet turns the host folded into it', () => {
   const note = 'The child went idle with all of its subagents and jobs finished, and its last turn had no final text.';
   const fold = { count: 2, last_result_id: 'quiet-2', note: '2 earlier turn(s) of this child ended with no text.' };
   const markup = visible(renderRows(entryRows([entry(item('result-7', delivered('result-7', { response: undefined, quiet_turns: fold }, { final_text: 'absent', final_text_note: note })))])));
-  assert.match(markup, /went idle with all of its subagents/);
-  assert.match(markup, /2 earlier turns ended with no text/);
-  assert.match(markup, /Quiet turns folded<\/dt><dd>2</);
+  assert.ok(markup.includes(`toolCallRow__summary">Ping check: ${note}<`));
+  // The quiet-turn count ("2 earlier turns", "Quiet turns folded") is inside the opened row only.
   assert.doesNotMatch(visible(renderRows(entryRows([entry(item())]))), /earlier turn|Quiet turns folded/);
 });
 

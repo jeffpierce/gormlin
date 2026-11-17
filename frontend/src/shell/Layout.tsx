@@ -89,7 +89,7 @@ export function Layout() {
     void action.catch((error) => {
       const typed = typedErrorOf(error);
       // The sentence is shown; the error code stays out of the visible notice.
-      const text = typed ? typed.message : 'Conversation action could not be completed. Refresh the saved state.';
+      const text = typed ? typed.message : 'Conversation action could not be completed.';
       setWorkflowError(text); announce('assertive', text);
     });
   };

@@ -168,8 +168,8 @@ export function useConversationControllers(options: UseConversationControllersOp
       const attachment = source.attachment;
       const value = desired ?? !source[field];
       const mutation = await client.conversationTabPreference({ attachment_id: attachment.attachment_id, conversation_id: source.coordinate.conversation_id, expected_presentation_revision: source.presentationRevision, [field]: value });
-      if (!Number.isSafeInteger(mutation.presentation_revision) || (mutation.presentation_revision ?? 0) <= 0 || typeof mutation.muted !== 'boolean' || mutation.muted !== value) throw new Error('Conversation stream state acknowledgement was incomplete. Refresh the saved state.');
-      if (mutation.conversation.conversation_id !== id || !sameAttachment(mutation.attachment ?? null, attachment) || !sameAttachment(current.current[id]?.attachment ?? null, attachment)) throw new Error('Conversation attachment changed. Refresh the saved state.');
+      if (!Number.isSafeInteger(mutation.presentation_revision) || (mutation.presentation_revision ?? 0) <= 0 || typeof mutation.muted !== 'boolean' || mutation.muted !== value) throw new Error('The mute change was not confirmed.');
+      if (mutation.conversation.conversation_id !== id || !sameAttachment(mutation.attachment ?? null, attachment) || !sameAttachment(current.current[id]?.attachment ?? null, attachment)) throw new Error('The conversation changed before the mute change was saved.');
       write((items) => ({ ...applyPresentationUpdates(items, mutation.presentation_updates), [id]: applyAcknowledgedTarget(items[id], mutation, attachment.attachment_id, attachment.attachment_revision) }));
     });
     preferenceTail.current = run.catch(() => undefined);

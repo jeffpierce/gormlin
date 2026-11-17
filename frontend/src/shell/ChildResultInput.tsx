@@ -58,15 +58,16 @@ export function ChildResultCard({ declaration, itemID, content, onOpenLink, ...o
 
 /* Drawn by THE transcript row (TranscriptRow.tsx), like tool calls and
  * thinking: one row, chevron in the same place, details in the same panel.
- * The card starts expanded so the child's reply, or the host's account of
- * why there is none, is never hidden by default. */
+ * A worker's result delivered to the agent is the agent's input, not the
+ * person's conversation: it starts as ONE line (task title: first line of the
+ * reply, or the host's note when there is none) and opens on request. */
 function WorkerResultRow({ facts, onOpenLink, ...open }: OpenProps & { readonly facts: ChildResultFacts; readonly onOpenLink?: (url: string) => void }) {
   const { label } = useChildResultLabel(facts.resultID);
   const status = statusFor(facts.outcome);
   const word: string = facts.admissionDecision?.label ?? status.word;
   const hasReply = facts.finalText.trim() !== '';
   const note = facts.admissionDecision?.reason ?? (facts.note || (hasReply ? '' : 'The child returned no final text.'));
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const agent = label?.agent || facts.agentID || 'child';
   const title = label?.title ?? '';
   const summary = expanded ? title : [title, oneLine(hasReply ? facts.finalText : note)].filter((part) => part !== '').join(': ');

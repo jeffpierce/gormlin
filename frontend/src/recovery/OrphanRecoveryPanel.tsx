@@ -1,5 +1,6 @@
 import { CodedMessage } from '../shell/CodedMessage';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ConversationCoordinate } from '../bridge/generated/conversation.gen';
 import type { OrphanDispatchCoordinate, OrphanInspection, OrphanReleaseAction } from '../bridge/orphanRecoveryClient';
@@ -37,11 +38,14 @@ export function OrphanRecoveryPanel({ client, ready, coordinate, dispatches, onR
   const [rows, setRows] = useState<Record<string, RowState>>({});
   const checkVersions = useRef<Record<string, number>>({});
   const releaseInFlight = useRef<Record<string, boolean>>({});
-  if (retained.length === 0) return null;
+  const checked = useRef(new Set<string>());
+  // The owner check is a read the application makes by itself, once per retained request it sees; a failed check is
+  // logged, not drawn. Only a request whose owner is gone and may be released is shown: that decision is the person's.
   const inspect = async (dispatch: RetainedDispatch) => {
     if (rows[dispatch.operation_id]?.pending_command !== undefined) return;
     const coordinatePayload = coordinateOf(ready, coordinate, dispatch);
-    if (coordinatePayload === null) { setRows((current) => ({ ...current, [dispatch.operation_id]: { error: 'The active attachment is not available for this conversation.' } })); return; }
+    if (coordinatePayload === null) return;
+    checked.current.add(`${dispatch.operation_id}:${dispatch.expected_generation}`);
     const version = (checkVersions.current[dispatch.operation_id] ?? 0) + 1; checkVersions.current[dispatch.operation_id] = version;
     setRows((current) => ({ ...current, [dispatch.operation_id]: { ...current[dispatch.operation_id], checking: true, error: undefined, inspection: undefined } }));
     try {
@@ -50,9 +54,24 @@ export function OrphanRecoveryPanel({ client, ready, coordinate, dispatches, onR
       setRows((current) => ({ ...current, [dispatch.operation_id]: { ...current[dispatch.operation_id], checking: false, inspection, acknowledged: false } }));
     } catch (error) {
       if (checkVersions.current[dispatch.operation_id] !== version) return;
-      setRows((current) => ({ ...current, [dispatch.operation_id]: { ...current[dispatch.operation_id], checking: false, error: messageOf(error) } }));
+      setRows((current) => ({ ...current, [dispatch.operation_id]: { ...current[dispatch.operation_id], checking: false } }));
+      reportActiveUIEvent({ level: 'warn', event: 'chat.state.orphan_check_failed', surface: 'chat', operation_id: dispatch.operation_id,
+        ...(coordinate ? { conversation_id: coordinate.conversation_id } : {}), cause: messageOf(error) });
     }
   };
+  const retainedKey = retained.map((dispatch) => `${dispatch.operation_id}:${dispatch.expected_generation}`).join(',');
+  useEffect(() => {
+    for (const dispatch of retained) if (!checked.current.has(`${dispatch.operation_id}:${dispatch.expected_generation}`)) void inspect(dispatch);
+  // Runs when the retained set or the attachment the check needs changes; inspect reads the rest as it stands.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [retainedKey, ready?.attachment?.attachment_id, ready?.attachment?.attachment_revision, coordinate?.conversation_id]);
+  const shown = retained.filter((dispatch) => {
+    const row = rows[dispatch.operation_id] ?? {};
+    const action = row.pending_action ?? row.inspection?.release_action ?? 'release_ordinary';
+    return row.pending_command !== undefined || row.released !== undefined || row.error !== undefined
+      || (row.inspection?.owner.state === 'dead' && row.inspection.release_allowed && (action === 'abandon_native' || action === 'release_ordinary'));
+  });
+  if (shown.length === 0) return null;
   const release = async (dispatch: RetainedDispatch, inspection: OrphanInspection, acknowledged: boolean) => {
     if (releaseInFlight.current[dispatch.operation_id]) return;
     releaseInFlight.current[dispatch.operation_id] = true;
@@ -81,8 +100,8 @@ export function OrphanRecoveryPanel({ client, ready, coordinate, dispatches, onR
   };
   return <section className="orphanRecovery" aria-label="Retained request recovery">
     <h3>Retained requests</h3>
-    <p className="orphanRecovery__intro">Check the original owner before releasing a retained request. Release only resolves local ownership; the remote result and external effects may remain unknown.</p>
-    {retained.map((dispatch) => {
+    <p className="orphanRecovery__intro">The process that sent this request is gone. Releasing it frees the conversation here; the remote result and external effects may remain unknown.</p>
+    {shown.map((dispatch) => {
       const row = rows[dispatch.operation_id] ?? {}; const inspection = row.inspection;
       const releaseAction = row.pending_action ?? inspection?.release_action ?? 'release_ordinary';
       const replaying = row.pending_command !== undefined;
@@ -90,9 +109,7 @@ export function OrphanRecoveryPanel({ client, ready, coordinate, dispatches, onR
         && (releaseAction === 'abandon_native' || releaseAction === 'release_ordinary'));
       return <article className="orphanRecovery__item" key={dispatch.operation_id}>
         <h4>Interrupted request</h4>
-        <p>Saved state: {dispatch.state}</p>
         <details><summary>Request details</summary><p><code>operation {dispatch.operation_id}</code><br />endpoint {dispatch.owning_endpoint_id}<br />expected head {dispatch.expected_head_id} generation {dispatch.expected_generation}</p></details>
-        <button type="button" onClick={() => void inspect(dispatch)} disabled={row.releasing || row.checking || replaying}>{row.checking ? 'Checking owner…' : replaying ? 'Owner check held while replay is unresolved' : 'Check owner'}</button>
         {row.error && <p className="orphanRecovery__error" role="alert"><CodedMessage text={row.error} /></p>}
         {inspection && <div className="orphanRecovery__observation" role="status">
           <p className="orphanRecovery__owner"><StatusIndicator state={inspection.owner.state === 'alive' ? stateFor('running') : inspection.owner.state === 'dead' ? stateFor('failed') : inspection.owner.state === 'failed' ? stateFor('failed') : inspection.owner.state === 'interrupted' ? stateFor('interrupted') : stateFor('unavailable')} /> <strong>Owner {inspection.owner.state}</strong> · observed {inspection.owner.observed_at}</p>

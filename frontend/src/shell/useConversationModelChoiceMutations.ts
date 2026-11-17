@@ -38,7 +38,7 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
     } catch {
       mutate(id, (latest) => sameAttachment(latest.attachment, attachment) && sameModelChoiceObservation(latest, before)
         ? { ...latest, modelChoiceProjectionInvalid: true, modelChoiceEpoch: latest.modelChoiceEpoch + 1 } : latest);
-      throw new Error(`${label} could not be confirmed${detail} and the saved choice could not be read. Refresh saved state and review it.`);
+      throw new Error(`${label} could not be confirmed${detail}. Review the model before sending.`);
     }
     const latest = current.current[id];
     if (!latest || !sameAttachment(latest.attachment, attachment) || !sameModelChoiceObservation(latest, before)) {
@@ -46,7 +46,7 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
     }
     if (held.revision < latest.modelChoiceRevision) {
       mutate(id, (item) => ({ ...item, modelChoiceProjectionInvalid: true, modelChoiceEpoch: item.modelChoiceEpoch + 1 }));
-      throw new Error(`${label} could not be confirmed because the host returned an older choice. Refresh saved state.`);
+      throw new Error(`${label} could not be confirmed. Review the model before sending.`);
     }
     mutate(id, (item) => ({ ...observedModelChoice(item, held), modelChoiceEpoch: item.modelChoiceEpoch + 1 }));
     throw new Error(`${label} was not confirmed${detail}. The saved choice is shown; review it before continuing.`);
@@ -94,7 +94,7 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
           if (activeID.current === id) announceRef.current?.('polite', 'Model change outcome is unconfirmed. Reading the saved choice from the host.');
           return await recoverChoice(id, attachment, requested.modelChoiceEpoch, 'The model change', code);
         } catch (reason) {
-          return refused(reason instanceof Error ? reason.message : 'The model change could not be confirmed. Refresh saved state.', code ?? 'model_choice_unconfirmed', id, causeType);
+          return refused(reason instanceof Error ? reason.message : 'The model change could not be confirmed. Review the model before sending.', code ?? 'model_choice_unconfirmed', id, causeType);
         }
       }
     });
@@ -117,7 +117,7 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
         cause: code ?? 'model_choice_unconfirmed', fields: { action: 'effort', ...(causeType ? { cause_type: causeType } : {}) } }).catch(() => undefined);
       return recoverChoice(id, attachment, epoch, 'The effort change', code);
     }
-    if (!sameAttachment(current.current[id]?.attachment ?? null, attachment)) throw new Error('Conversation attachment changed. Refresh the saved state.');
+    if (!sameAttachment(current.current[id]?.attachment ?? null, attachment)) throw new Error('The conversation changed before this was saved. Choose again.');
     if (current.current[id].modelChoiceEpoch !== epoch || saved.revision < current.current[id].modelChoiceRevision) {
       throw new Error('The effort change was superseded by a newer choice. Review the current saved state.');
     }
@@ -141,7 +141,7 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
         cause: code ?? 'model_choice_unconfirmed', fields: { action: 'window', ...(causeType ? { cause_type: causeType } : {}) } }).catch(() => undefined);
       return recoverChoice(id, attachment, epoch, 'The context window change', code);
     }
-    if (!sameAttachment(current.current[id]?.attachment ?? null, attachment)) throw new Error('Conversation attachment changed. Refresh the saved state.');
+    if (!sameAttachment(current.current[id]?.attachment ?? null, attachment)) throw new Error('The conversation changed before this was saved. Choose again.');
     if (current.current[id].modelChoiceEpoch !== epoch || saved.revision < current.current[id].modelChoiceRevision) {
       throw new Error('The context window change was superseded by a newer choice. Review the current saved state.');
     }

@@ -24,7 +24,7 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
     const [inventories, setInventories] = useState<ReadonlyMap<string, Inventory>>(new Map());
     const [listedScope, setListedScope] = useState('');
     const [loading, setLoading] = useState(false), [error, setError] = useState('');
-    // A refused pick is kept apart from a failed listing: only a listing failure is helped by Refresh models.
+    // A refused pick is kept apart from a failed listing: the pick is the person's and is shown; a listing is read again by itself.
     const [choiceError, setChoiceError] = useState('');
     const inventoryRef = useRef<ReadonlyMap<string, Inventory>>(new Map());
     const observer = useRef<ComposerModelObserver>();
@@ -264,7 +264,7 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
     const failedRoutes = view?.routes.filter((route) => inventories.get(route.route_instance_id)?.retry).map((route) => route.label) ?? [];
     const inventoryRefreshNotice = !view || loading ? '' : listedScope !== currentScope
         ? 'Provider routes changed since this model list was read.'
-        : failedRoutes.length ? `${failedRoutes.join(', ')} model list could not be read. Refresh models to try again.` : '';
+        : failedRoutes.length ? `${failedRoutes.join(', ')} model list could not be read.` : '';
     // Every pick either reaches the host or leaves its cause in the chat notice; none is dropped silently.
     const commit = useCallback((choice: RouteModelChoice) => {
         setChoiceError('');
@@ -287,7 +287,7 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
         }
         const choice = unverifiedRouteChoiceFor(id, route, view, mode, reply);
         if (!choice || !manualRoutes.some((item) => item.routeId === routeId)) {
-            setError(route ? routeCause(route) ?? 'Current route details are being observed.' : 'The selected route is no longer configured.');
+            setChoiceError(route ? routeCause(route) ?? 'Current route details are being observed.' : 'The selected route is no longer configured.');
             return false;
         }
         commit(choice);
