@@ -109,7 +109,7 @@ func (e turnEmitter) completeReasoning(raw json.RawMessage) error {
 	case completed != streamed && completed != "":
 		decision = "stream_kept"
 	}
-	e.log.Debug("codex: native reasoning item", e.coordinates("item_id", item.ID, "summary_parts", len(item.Summary),
+	e.log.Info("codex: native reasoning item", e.coordinates("receipt", true, "item_id", item.ID, "summary_parts", len(item.Summary),
 		"content_parts", len(item.Content), "streamed_chars", len(streamed), "completed_chars", len(completed), "decision", decision)...)
 	return nil
 }

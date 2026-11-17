@@ -17,6 +17,10 @@ import (
 
 const hostMCPServerName = "gormlin_host"
 
+// codexReasoningSummary is the reasoning-summary setting sent with every
+// thread: Codex chooses the fullest summary the model offers.
+const codexReasoningSummary = "auto"
+
 // hostToolTimeoutSec stands for "no limit" on a host tool call. Codex applies
 // its own default limit to every MCP tool call unless the server sets
 // tool_timeout_sec, and that setting requires a number. A host tool call (a
@@ -91,11 +95,16 @@ func (s *hostMCPServer) threadConfig() map[string]any {
 	// must not bind the first model request while optional startup grace could
 	// omit that catalog. tool_timeout_sec keeps Codex from cutting off a host
 	// tool call on its own clock.
-	return map[string]any{"mcp_servers": map[string]any{hostMCPServerName: map[string]any{
-		"url": s.url, "enabled": true, "required": true,
-		"startup_readiness": "connection", "startup_timeout_sec": 8,
-		"tool_timeout_sec": hostToolTimeoutSec,
-	}}}
+	//
+	// model_reasoning_summary asks Codex to send the model's reasoning
+	// summaries, as the OpenAI API route asks for them on every request;
+	// without it the person never sees the model's thinking on this route.
+	return map[string]any{"model_reasoning_summary": codexReasoningSummary,
+		"mcp_servers": map[string]any{hostMCPServerName: map[string]any{
+			"url": s.url, "enabled": true, "required": true,
+			"startup_readiness": "connection", "startup_timeout_sec": 8,
+			"tool_timeout_sec": hostToolTimeoutSec,
+		}}}
 }
 
 func (s *hostMCPServer) Close() error {
