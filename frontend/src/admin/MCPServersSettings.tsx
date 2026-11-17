@@ -71,6 +71,8 @@ export function MCPServersSettings({ client, visible = true }: { readonly client
   const [runtime, setRuntime] = useState<readonly MCPServerState[]>([]); const [catalogs, setCatalogs] = useState<Record<string, MCPCatalogPage>>({});
   const [busy, setBusy] = useState(false); const [refreshing, setRefreshing] = useState(false); const [runtimeRefreshing, setRuntimeRefreshing] = useState(false);
   const [serverBusy, setServerBusy] = useState<Record<string, boolean>>({}); const [serverErrors, setServerErrors] = useState<Record<string, { readonly kind: 'control' | 'catalog'; readonly message: string }>>({});
+  const [readError, setReadError] = useState<string | null>(null);
+  const [catalogErrors, setCatalogErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null); const [runtimeError, setRuntimeError] = useState<string | null>(null); const [status, setStatus] = useState<string | null>(null);
   const mounted = useRef(false); const serverSequence = useRef<Record<string, number>>({});
   const dirty = JSON.stringify(saved) !== JSON.stringify(draft);
@@ -80,9 +82,14 @@ export function MCPServersSettings({ client, visible = true }: { readonly client
   const owner = useRef<PushedReadController | null>(null);
   const shown = useRef(visible); shown.current = visible;
   const selectedPages = useRef<Record<string, number>>({});
-  const resetDraft = useRef(false);
-  const readConfig = async (preserveDraft: boolean, _afterSave = false) => {
-    if (!preserveDraft) resetDraft.current = true;
+  const editGeneration = useRef(0); const commandGeneration = useRef(0);
+  const editDraft = (change: (rows: Draft[]) => Draft[]) => {
+    editGeneration.current++; const next = change(draftRef.current);
+    draftRef.current = next; hasDraft.current = true; setDraft(next);
+  };
+  const resetDraft = useRef<{ edit: number; command: number; owner: PushedReadController } | null>(null);
+  const readConfig = async (preserveDraft: boolean) => {
+    if (!preserveDraft && owner.current) resetDraft.current = { edit: editGeneration.current, command: commandGeneration.current, owner: owner.current };
     if (!owner.current) throw new ReadInvalidated();
     await owner.current.refresh();
   };
@@ -94,13 +101,16 @@ export function MCPServersSettings({ client, visible = true }: { readonly client
       setRuntimeRefreshing(previous => guard.isCurrent() ? true : previous);
       const requestedReset = resetDraft.current;
       const failures: unknown[] = [];
-      const observe = async (part: string, read: () => Promise<void>) => {
+      const observe = async (part: string, read: () => Promise<void>, required = () => true) => {
         try { guard.check(); await read(); }
         catch (cause) {
+          if (guard.isCurrent() && !required()) return;
           failures.push(cause);
           console.warn('host.pane.reader_failed', { pane: 'admin', reader: 'admin.mcp-servers',
             epoch: guard.epoch, part, cause: guard.isCurrent() ? 'read-refused' : 'superseded' });
-          setError(previous => guard.isCurrent() ? 'MCP settings could not be refreshed.' : previous);
+          if (part === 'config') setReadError(previous => guard.isCurrent() ? errorText(cause) : previous);
+          else if (part === 'runtime') setRuntimeError(previous => guard.isCurrent() ? errorText(cause) : previous);
+          else setCatalogErrors(previous => guard.isCurrent() && required() ? { ...previous, [part.slice(8)]: errorText(cause) } : previous);
         }
       };
       try {
@@ -108,7 +118,8 @@ export function MCPServersSettings({ client, visible = true }: { readonly client
           const view = await client.readConfig(); guard.check();
           const rows = toDraft(view.mcp_servers).map(row => ({ ...row,
             draftKey: base.current.find(old => old.name === row.name)?.draftKey ?? row.draftKey }));
-          const reset = requestedReset;
+          const edit = editGeneration.current;
+          const reset = requestedReset?.owner === controller && requestedReset.edit === edit && requestedReset.command === commandGeneration.current;
           const priorBase = base.current;
           const preserve = !reset && hasDraft.current;
           const next = !reset && hasDraft.current ? rebaseServers(base.current, draftRef.current, rows) : clone(rows);
@@ -123,12 +134,11 @@ export function MCPServersSettings({ client, visible = true }: { readonly client
             });
             base.current.push(...rows.filter(row => !priorBase.some(old => old.draftKey === row.draftKey)));
           }
-          if (resetDraft.current === requestedReset) resetDraft.current = false;
+          if (resetDraft.current === requestedReset) resetDraft.current = null;
           draftRef.current = next;
           setSaved(previous => guard.isCurrent() ? rows : previous);
-          setDraft(previous => guard.isCurrent()
-            ? (preserve ? clone(rebaseServers(priorBase, previous, rows)) : next) : previous);
-          setError(previous => guard.isCurrent() && failures.length === 0 ? null : previous);
+          setDraft(previous => guard.isCurrent() && editGeneration.current === edit ? next : previous);
+          setReadError(previous => guard.isCurrent() ? null : previous);
         });
         await observe('runtime', async () => {
           const reply = await client.mcpStatus(); guard.check();
@@ -138,11 +148,14 @@ export function MCPServersSettings({ client, visible = true }: { readonly client
         // Offset is an index into the current catalog, not a process cursor.
         // The UI replaces each page, so exactly one displayed page per server is required.
         for (const [name, offset] of Object.entries(selectedPages.current)) {
-          await observe('catalog', async () => {
+          if (!draftRef.current.some(row => row.name === name)) continue;
+          const required = () => draftRef.current.some(row => row.name === name) && selectedPages.current[name] === offset;
+          await observe(`catalog:${name}`, async () => {
             const page = await client.mcpCatalog({ server: name, offset }); guard.check();
-            setCatalogs(previous => guard.isCurrent() && selectedPages.current[name] === offset
+            setCatalogErrors(previous => guard.isCurrent() && required() ? { ...previous, [name]: '' } : previous);
+            setCatalogs(previous => guard.isCurrent() && draftRef.current.some(row => row.name === name) && selectedPages.current[name] === offset
               ? { ...previous, [name]: page } : previous);
-          });
+          }, required);
         }
         throwReadFailures(failures); guard.check();
         console.info('host.pane.reader_recovered', { pane: 'admin', reader: 'admin.mcp-servers',
@@ -153,7 +166,8 @@ export function MCPServersSettings({ client, visible = true }: { readonly client
         setRuntimeRefreshing(previous => owner.current === controller ? false : previous);
       }
     }, { initialRead: false, isCurrent: () => shown.current });
-    owner.current = controller;
+    owner.current = controller; resetDraft.current = null;
+    setBusy(false); setServerBusy({});
     const onConfigChanged = () => { void controller.refresh().catch(() => undefined); };
     window.addEventListener('gormlin.config.changed', onConfigChanged);
     return () => {
@@ -165,7 +179,7 @@ export function MCPServersSettings({ client, visible = true }: { readonly client
   useLayoutEffect(() => {
     if (!visible) owner.current?.invalidate();
     else void owner.current?.refresh().catch(() => undefined);
-  }, [visible]);
+  }, [visible, client]);
   const recover = useCallback(async (_epoch: number, context: RecoveryContext) => {
     if (!owner.current) throw new ReadInvalidated();
     await owner.current.refresh(context);
@@ -178,61 +192,72 @@ export function MCPServersSettings({ client, visible = true }: { readonly client
     setServerErrors((current) => { const next = { ...current }; delete next[name]; return next; });
     return sequence;
   };
-  const finishServerOperation = (name: string, sequence: number) => {
-    if (!mounted.current || serverSequence.current[name] !== sequence) return;
-    setServerBusy((current) => serverSequence.current[name] === sequence ? { ...current, [name]: false } : current);
+  const finishServerOperation = (name: string, sequence: number, originalOwner: PushedReadController | null) => {
+    if (!mounted.current || owner.current !== originalOwner || serverSequence.current[name] !== sequence) return;
+    setServerBusy((current) => owner.current === originalOwner && serverSequence.current[name] === sequence ? { ...current, [name]: false } : current);
   };
   // The save replaces the whole list and the host applies it to the live
   // revision, so the edits are put on top of the list saved right now.
   const save = async () => {
+    const originalOwner = owner.current, command = ++commandGeneration.current, edit = editGeneration.current;
+    const submitted = clone(draftRef.current), submittedBase = clone(base.current);
+    const current = () => mounted.current && owner.current === originalOwner && commandGeneration.current === command;
     setBusy(true); setError(null); setStatus(null);
     try {
       const view = await client.readConfig();
-      const rows = rebaseServers(base.current, draftRef.current, toDraft(view.mcp_servers));
+      if (!current()) return;
+      const rows = rebaseServers(submittedBase, submitted, toDraft(view.mcp_servers));
       const receipt = await client.applyConfig({ expected_revision: view.revision, patch: { mcp_servers: configsForSave(rows) } });
-      if (!mounted.current) return;
-      if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) { setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
+      if (!current()) return;
+      if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) { setError(previous => current() ? `${receipt.error_code ?? receipt.outcome}: ${receipt.message}` : previous); return; }
       const consumer = receipt.consumer_errors.length ? ` Consumer reported: ${receipt.consumer_errors.join(' · ')}` : '';
-      await readConfig(false, true); if (mounted.current) setStatus(`MCP servers saved.${consumer}`);
-      await refreshRuntime();
-    } catch (cause) { if (mounted.current) setError(errorText(cause)); }
-    finally { if (mounted.current) setBusy(false); }
+      setStatus(previous => current() ? `MCP servers saved.${consumer}` : previous);
+      if (editGeneration.current === edit && originalOwner) resetDraft.current = { edit, command, owner: originalOwner };
+      try { await originalOwner?.refresh(); } catch { /* Applied receipt remains distinct from read errors. */ }
+    } catch (cause) { setError(previous => current() ? errorText(cause) : previous); }
+    finally { setBusy(previous => current() ? false : previous); }
   };
   const control = async (action: 'enable' | 'disable' | 'reconnect', name: string) => {
+    const originalOwner = owner.current; const current = () => mounted.current && owner.current === originalOwner;
     const sequence = beginServerOperation(name); setStatus(null);
-    try { const state = await client.mcpControl({ action, server_name: name }); if (mounted.current && shown.current) setStatus(previous => shown.current && serverSequence.current[name] === sequence ? `${name}: ${statusLabel(state)}` : previous); }
-    catch (cause) { if (mounted.current && serverSequence.current[name] === sequence) setServerErrors((current) => shown.current && serverSequence.current[name] === sequence ? { ...current, [name]: { kind: 'control', message: errorText(cause) } } : current); }
+    try { const state = await client.mcpControl({ action, server_name: name }); if (current() && shown.current) setStatus(previous => current() && shown.current && serverSequence.current[name] === sequence ? `${name}: ${statusLabel(state)}` : previous); }
+    catch (cause) { if (current() && serverSequence.current[name] === sequence) setServerErrors((currentState) => current() && shown.current && serverSequence.current[name] === sequence ? { ...currentState, [name]: { kind: 'control', message: errorText(cause) } } : currentState); }
     finally {
-      try { if (mounted.current) await refreshRuntime(); } catch { /* Read owner displays failure. */ }
-      finally { finishServerOperation(name, sequence); }
+      try { if (current()) await originalOwner?.refresh(); } catch { /* Read owner displays failure. */ }
+      finally { if (current()) finishServerOperation(name, sequence, originalOwner); }
     }
   };
   const loadCatalog = async (name: string, offset = 0, refresh = false) => {
+    const originalOwner = owner.current; const current = () => mounted.current && owner.current === originalOwner;
+    const selection = selectedPages.current[name]; const rowKey = draftRef.current.find(row => row.name === name)?.draftKey;
     const sequence = beginServerOperation(name);
     try {
       // Only this explicit action may discover tools. It is never queued or replayed.
       if (refresh) await client.mcpCatalog({ server: name, offset, refresh: true });
+      if (!current() || !shown.current || serverSequence.current[name] !== sequence || selectedPages.current[name] !== selection
+        || !draftRef.current.some(row => row.draftKey === rowKey && row.name === name)) return;
       selectedPages.current[name] = offset;
       await refreshRuntime();
     } catch (cause) {
-      if (mounted.current && serverSequence.current[name] === sequence)
-        setServerErrors(current => serverSequence.current[name] === sequence
-          ? { ...current, [name]: { kind: 'catalog', message: errorText(cause) } } : current);
-    } finally { finishServerOperation(name, sequence); }
+      if (current() && serverSequence.current[name] === sequence)
+        setServerErrors(previous => current() && serverSequence.current[name] === sequence
+          ? { ...previous, [name]: { kind: 'catalog', message: errorText(cause) } } : previous);
+    } finally { if (current()) finishServerOperation(name, sequence, originalOwner); }
   };
   const locked = busy || refreshing;
   const anyServerBusy = Object.values(serverBusy).some(Boolean);
   return <section className="mcpServers" aria-labelledby="mcp-servers-heading">
     <header><h2 id="mcp-servers-heading">External MCP servers</h2><p title="Connections use host-managed MCP sessions. Host launches inherit the environment; configured sources name host variables.">Connections use host-managed MCP sessions.</p></header>
+    {readError && <p role="alert" className="mcpServers__error">Settings read failed: <CodedMessage text={readError} /></p>}
     {runtimeError && <p role="alert" className="mcpServers__error">Live MCP status could not be read: {runtimeError}</p>}
     <div className="mcpServers__list">{draft.map((row) => {
       const observed = runtime.find((item) => item.name === row.name); const catalog = catalogs[row.name];
       const savedRow = saved.find((item) => item.draftKey === row.draftKey);
       const runtimeBusy = serverBusy[row.name] ?? false;
       const rowLocked = locked || runtimeBusy;
-      const change = (patch: Partial<Draft>) => setDraft((items) => items.map((item) => item.draftKey === row.draftKey ? { ...item, ...patch } : item));
+      const change = (patch: Partial<Draft>) => editDraft((items) => items.map((item) => item.draftKey === row.draftKey ? { ...item, ...patch } : item));
       return <article className="mcpServers__row" key={row.draftKey}>
-        <header><h3>{row.name || 'New MCP server'}</h3><button disabled={rowLocked} type="button" onClick={() => setDraft((items) => items.filter((item) => item.draftKey !== row.draftKey))}>Remove</button></header>
+        <header><h3>{row.name || 'New MCP server'}</h3><button disabled={rowLocked} type="button" onClick={() => editDraft((items) => items.filter((item) => item.draftKey !== row.draftKey))}>Remove</button></header>
         <div className="mcpServers__fields">
           <label>Stable name<input disabled={rowLocked} value={row.name} onChange={(event) => change({ name: event.target.value })} /></label>
           <label>Transport<select disabled={rowLocked} value={row.transport} onChange={(event) => change({ transport: event.target.value as Draft['transport'] })}><option value="stdio">stdio</option><option value="streamable-http">streamable HTTP</option><option value="sse">legacy SSE</option></select></label>
@@ -252,12 +277,12 @@ export function MCPServersSettings({ client, visible = true }: { readonly client
             <label>Bearer token host variable<input disabled={rowLocked} value={row.bearer_token_environment ?? ''} onChange={(event) => change({ bearer_token_environment: event.target.value })} /></label>
           </>}
         </div>
-        <div className="mcpServers__runtime"><strong>{statusLabel(observed)}</strong>{offersLine(observed) && <span>{offersLine(observed)}</span>}{!savedRow && <span>Not saved yet.</span>}{observed?.catalog_stale && <span>The tool list may be out of date.</span>}{observed?.cause && <span className="mcpServers__error">{observed.cause}</span>}{observed?.stderr_tail && <pre className="mcpServers__help">Server stderr (redacted, last 4 KB): {observed.stderr_tail}</pre>}{serverErrors[row.name] && <span role="alert" className="mcpServers__error">This server operation failed: {serverErrors[row.name].message}</span>}</div>
+        <div className="mcpServers__runtime"><strong>{statusLabel(observed)}</strong>{offersLine(observed) && <span>{offersLine(observed)}</span>}{!savedRow && <span>Not saved yet.</span>}{observed?.catalog_stale && <span>The tool list may be out of date.</span>}{observed?.cause && <span className="mcpServers__error">{observed.cause}</span>}{observed?.stderr_tail && <pre className="mcpServers__help">Server stderr (redacted, last 4 KB): {observed.stderr_tail}</pre>}{catalogErrors[row.name] && <span role="alert" className="mcpServers__error">Catalog read failed: {catalogErrors[row.name]}</span>}{serverErrors[row.name] && <span role="alert" className="mcpServers__error">This server operation failed: {serverErrors[row.name].message}</span>}</div>
         <div className="mcpServers__actions"><button disabled={locked || runtimeBusy || !row.name} type="button" onClick={() => void control('enable', row.name)}>Enable</button><button disabled={locked || runtimeBusy || !row.name} type="button" onClick={() => void control('disable', row.name)}>Disable</button><button disabled={locked || runtimeBusy || !row.name} type="button" onClick={() => void control('reconnect', row.name)}>Reconnect</button><button disabled={locked || runtimeBusy || !row.name} type="button" onClick={() => void loadCatalog(row.name, 0, true)}>Refresh catalog</button></div>
         {catalog && <div className="mcpServers__catalog"><p>{catalog.returned_count === catalog.tool_count ? `${catalog.tool_count} ${catalog.tool_count === 1 ? 'tool' : 'tools'}` : `Tools ${catalog.returned_count === 0 ? 0 : catalog.offset + 1}–${catalog.offset + catalog.returned_count} of ${catalog.tool_count}`}</p>{(observed?.catalog_stale || serverErrors[row.name]?.kind === 'catalog') && <p className="mcpServers__help">Showing the cached last-known catalog; latest catalog status: {serverErrors[row.name]?.kind === 'catalog' ? serverErrors[row.name].message : observed?.cause ?? 'stale'}.</p>}<ul>{catalog.tools.map((tool, index) => <li key={`${String(tool.name ?? index)}-${index}`}><strong>{typeof tool.name === 'string' ? tool.name : 'Unnamed tool'}</strong>{typeof tool.description === 'string' && <> <span>{tool.description}</span></>}</li>)}</ul>{catalog.next_offset !== null && <button disabled={rowLocked} type="button" onClick={() => void loadCatalog(row.name, catalog.next_offset ?? 0)}>More tools</button>}</div>}
       </article>;
     })}</div>
-    <div className="mcpServers__actions"><span>{dirty ? 'Unsaved changes' : 'All changes saved'}</span><button disabled={locked || anyServerBusy} type="button" onClick={() => void readConfig(true).catch(() => undefined)}>Reload saved settings</button><button disabled={locked || anyServerBusy} type="button" onClick={() => setDraft((items) => [...items, blank()])}>Add server</button><button disabled={locked || anyServerBusy || !dirty} type="button" onClick={() => { base.current = saved; setDraft(clone(saved)); }}>Discard</button><button className="mcpServers__primary" disabled={locked || anyServerBusy || !dirty} type="button" onClick={() => void save()}>Save servers</button><button disabled={locked || runtimeRefreshing} type="button" onClick={() => void refreshRuntime().catch(() => undefined)}>{runtimeRefreshing ? 'Refreshing status…' : 'Refresh status'}</button></div>
+    <div className="mcpServers__actions"><span>{dirty ? 'Unsaved changes' : 'All changes saved'}</span><button disabled={locked || anyServerBusy} type="button" onClick={() => void readConfig(true).catch(() => undefined)}>Reload saved settings</button><button disabled={locked || anyServerBusy} type="button" onClick={() => editDraft((items) => [...items, blank()])}>Add server</button><button disabled={locked || anyServerBusy || !dirty} type="button" onClick={() => { base.current = saved; editDraft(() => clone(saved)); }}>Discard</button><button className="mcpServers__primary" disabled={locked || anyServerBusy || !dirty} type="button" onClick={() => void save()}>Save servers</button><button disabled={locked || runtimeRefreshing} type="button" onClick={() => void refreshRuntime().catch(() => undefined)}>{runtimeRefreshing ? 'Refreshing status…' : 'Refresh status'}</button></div>
     {error && <p role="alert" className="mcpServers__error"><CodedMessage text={error} /></p>}{status && <p role="status">{status}</p>}
   </section>;
 }
