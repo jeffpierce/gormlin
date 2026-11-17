@@ -152,13 +152,16 @@ export function PaneRecoveryProvider({ scope, required, children }: {
   return <PaneContext.Provider value={scope}>{children}</PaneContext.Provider>;
 }
 
-/** Stable callbacks (useCallback) avoid needless re-registration. Never gate on ready. */
+/** Stable callbacks (useCallback) avoid needless re-registration. Never gate on ready.
+ * No scope is the explicit unmanaged/desktop path: retain the hook call/order,
+ * but do not register a reader outside managed pane recovery.
+ */
 export function usePaneRecoveryReader(reader: PaneReader, explicitScope?: PaneRecoveryScope): void {
   const inherited = useContext(PaneContext);
   const scope = explicitScope ?? inherited;
   const { id, refresh, invalidate, visible } = reader;
   useLayoutEffect(() => {
-    if (!scope) throw new Error('Pane recovery registration has no scope.');
+    if (!scope) return;
     return scope.register({ id, refresh, invalidate, visible });
   }, [scope, id, refresh, invalidate, visible]);
 }
