@@ -1,9 +1,11 @@
 import { CodedMessage } from '../shell/CodedMessage';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { MCPServerPatch } from '../bridge/configClient';
 import type { MS365Status } from '../bridge/ms365Client';
-import { subscribeStateTopic } from '../bridge/stateTopic';
+import { createPushedReadController, ReadInvalidated, type PushedReadController } from '../bridge/stateTopic';
+import type { RecoveryContext } from '../bridge/reconnectController';
+import { usePaneRecoveryReader } from '../shell/paneRecovery';
 import { adminErrorText } from './adminErrorText';
 import { upsertTeamsServer } from './ms365ServerPatch';
 import './MCPServersSettings.css';
@@ -18,21 +20,77 @@ const stateText: Record<string, string> = {
  * checklist. Sign in installs the pinned server on first use, saves its MCP entry and opens the
  * system browser for SSO with the server's own built-in application.
  */
-export function Ms365TeamsPanel({ client }: { readonly client: HostClient }) {
+export function Ms365TeamsPanel({ client, visible = true }: {
+  readonly client: HostClient; readonly visible?: boolean;
+}) {
   const [status, setStatus] = useState<MS365Status | null>(null);
-  const [busy, setBusy] = useState(false); const [note, setNote] = useState<string | null>(null); const [error, setError] = useState<string | null>(null);
-  const mounted = useRef(false);
-  const fail = (cause: unknown) => { if (mounted.current) setError(adminErrorText(cause, 'Microsoft 365 MCP operation failed.')); };
-  const refresh = async () => { try { const next = await client.ms365Status(); if (mounted.current) setStatus(next); } catch (cause) { fail(cause); } };
-  useEffect(() => { mounted.current = true; void refresh(); return () => { mounted.current = false; }; }, [client]);
-  // The host pushes ms365 when the browser sign-in settles (signed in, failed or cancelled); the panel reads it then.
-  useEffect(() => subscribeStateTopic(client, 'ms365', () => { void refresh(); }), [client]);
-  useEffect(() => {
-    if (status?.state !== 'signing_in') setNote((current) => (current?.startsWith('Your system browser') ? null : current));
-  }, [status?.state]);
-  const run = async (label: string, work: () => Promise<void>) => {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const owner = useRef(0);
+  const shown = useRef(visible);
+  const reader = useRef<PushedReadController | null>(null);
+  // Command evidence is independent of status observations and reader invalidation.
+  const commandFailure = useRef<unknown>(null);
+  const commandBusy = useRef(false);
+  useLayoutEffect(() => {
+    const generation = ++owner.current;
+    const current = () => owner.current === generation;
+    const controller = createPushedReadController(client, 'ms365', async guard => {
+      const started = Date.now();
+      try {
+        const next = await client.ms365Status();
+        guard.check();
+        setStatus(old => guard.isCurrent() ? next : old);
+        setReadError(old => guard.isCurrent() ? null : old);
+        setNote(old => guard.isCurrent() && next.state !== 'signing_in'
+          && old?.startsWith('Your system browser') ? null : old);
+      } catch (cause) {
+        if (guard.isCurrent()) {
+          setReadError(old => guard.isCurrent() ? 'Could not refresh Microsoft 365 status.' : old);
+          console.warn('admin.ms365.read_failed', { reader: 'admin.ms365', epoch: guard.epoch,
+            operation: 'ms365Status', elapsedMs: Date.now() - started, cause: 'status-read-failed' });
+        }
+        throw cause;
+      }
+    }, { initialRead: false, isCurrent: () => current() && shown.current });
+    reader.current = controller;
+
+    return () => { owner.current++; controller.dispose(); reader.current = null; };
+  }, [client]);
+  useLayoutEffect(() => {
+    shown.current = visible;
+    if (!visible) reader.current?.invalidate();
+    else void reader.current?.refresh().catch(() => undefined);
+  }, [client, visible]);
+  const refresh = useCallback(async (epoch: number, context: RecoveryContext) => {
+    if (epoch !== context.epoch || !reader.current) throw new ReadInvalidated();
+    await reader.current.refresh(context);
+  }, []);
+  const invalidate = useCallback(() => { reader.current?.invalidate(); }, []);
+  usePaneRecoveryReader({ id: 'admin.ms365', refresh, invalidate, visible });
+  const run = async (label: string, work: (current: () => boolean) => Promise<void>) => {
+    if (commandBusy.current) return;
+    commandBusy.current = true;
+    const generation = owner.current;
+    const current = () => owner.current === generation;
+    commandFailure.current = null;
     setBusy(true); setError(null); setNote(label);
-    try { await work(); } catch (cause) { fail(cause); setNote(null); } finally { if (mounted.current) setBusy(false); }
+    try { await work(current); }
+    catch (cause) {
+      if (current()) {
+        commandFailure.current = cause;
+        setError(old => current() ? adminErrorText(cause, 'Microsoft 365 operation failed.') : old);
+        setNote(old => current() ? null : old);
+        console.warn('admin.ms365.command_failed', { reader: 'admin.ms365',
+          cause: 'command-failed', outcome: 'not-inferred-from-status' });
+      }
+    } finally {
+      // Hide/recovery invalidation must not strand the command's busy state.
+      commandBusy.current = false;
+      if (current()) setBusy(old => current() ? false : old);
+    }
   };
   const saveServer = async (server: MS365Status['server']) => {
     const view = await client.readConfig();
@@ -42,19 +100,22 @@ export function Ms365TeamsPanel({ client }: { readonly client: HostClient }) {
   };
   const state = status?.state ?? 'not_installed';
   const connected = Boolean(status?.installed) && state !== 'not_configured';
-  const signIn = () => run(connected ? 'Starting the browser sign-in...' : 'Installing the Microsoft 365 server, then starting the browser sign-in...', async () => {
+  const signIn = () => run(connected ? 'Starting the browser sign-in...' : 'Installing the Microsoft 365 server, then starting the browser sign-in...', async current => {
     // Every sign-in configures first: it installs on first use and takes the tenant the host resolves.
     const configured = await client.ms365Action({ action: 'configure', client_id: '', tenant_id: '' });
-    setStatus(configured);
+    if (current()) setStatus(old => current() ? configured : old);
     await saveServer(configured.server);
-    setStatus(await client.ms365Action({ action: 'sign_in' }));
-    setNote('Your system browser opens for the Microsoft sign-in; finish it there.');
+    const next = await client.ms365Action({ action: 'sign_in' });
+    if (current()) {
+      setStatus(old => current() ? next : old);
+      setNote(old => current() ? 'Your system browser opens for the Microsoft sign-in; finish it there.' : old);
+    }
   });
-  const act = (action: 'sign_out' | 'verify', label: string) => run(label, async () => {
+  const act = (action: 'sign_out' | 'verify', label: string) => run(label, async current => {
     const next = await client.ms365Action({ action });
-    setStatus(next);
+    if (current()) setStatus(old => current() ? next : old);
     if (action === 'verify' && next.state === 'signed_in') { await client.mcpControl({ action: 'reconnect', server_name: 'ms365' }); }
-    setNote(null);
+    if (current()) setNote(old => current() ? null : old);
   });
   return <section className="mcpServers" aria-labelledby="ms365-heading">
     <header><h2 id="ms365-heading">Microsoft 365</h2>
@@ -66,6 +127,7 @@ export function Ms365TeamsPanel({ client }: { readonly client: HostClient }) {
       <button disabled={busy || !connected} type="button" onClick={() => void act('sign_out', 'Signing out...')}>{state === 'signing_in' ? 'Cancel sign-in' : 'Sign out'}</button>
       <button disabled={busy || !connected || state === 'signing_in'} type="button" onClick={() => void act('verify', 'Checking the sign-in...')}>Check sign-in</button>
     </div>
+    {readError && <p role="alert" className="mcpServers__error">{readError}</p>}
     {error && <p role="alert" className="mcpServers__error"><CodedMessage text={error} /></p>}{note && <p role="status">{note}</p>}
   </section>;
 }
