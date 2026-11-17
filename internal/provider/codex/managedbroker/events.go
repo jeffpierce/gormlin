@@ -106,14 +106,13 @@ func (b *broker) routeWithRetentionLocked(event managedprocess.Event, replay boo
 			}
 			b.flushEarlyLocked()
 		} else if b.threads[ids.ThreadID] == nil {
-			b.failLocked(failure("thread_started_owner_missing"))
+			// A thread Codex opened by itself (its own helper or compaction).
+			b.passUnownedEventLocked(event, ids)
 			return
 		}
 	}
 	if ids.ThreadID == "" {
-		b.recordUnownedEventLocked(event, ids)
-		b.rejectLocked(event, "event_owner_missing")
-		b.failLocked(failure("semantic_event_owner_missing"))
+		b.passUnownedEventLocked(event, ids)
 		return
 	}
 	owner := b.threads[ids.ThreadID]
@@ -137,9 +136,7 @@ func (b *broker) routeWithRetentionLocked(event managedprocess.Event, replay boo
 		if b.copyObserversLocked(event, ids) {
 			return
 		}
-		b.recordUnownedEventLocked(event, ids)
-		b.rejectLocked(event, "event_owner_missing")
-		b.failLocked(failure("semantic_event_owner_missing"))
+		b.passUnownedEventLocked(event, ids)
 		return
 	}
 	if owner.spec.Kind == "context-compaction" && owner.compactionIssued && ids.TurnID != "" && ids.TurnID != owner.turn &&
