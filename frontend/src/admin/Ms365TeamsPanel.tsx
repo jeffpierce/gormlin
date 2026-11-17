@@ -48,7 +48,7 @@ export function Ms365TeamsPanel({ client, visible = true }: {
           && old?.startsWith('Your system browser') ? null : old);
       } catch (cause) {
         if (guard.isCurrent()) {
-          setReadError(old => guard.isCurrent() ? 'Could not refresh Microsoft 365 status.' : old);
+          setReadError(old => guard.isCurrent() ? adminErrorText(cause, 'Could not refresh Microsoft 365 status.') : old);
           console.warn('admin.ms365.read_failed', { reader: 'admin.ms365', epoch: guard.epoch,
             operation: 'ms365Status', elapsedMs: Date.now() - started, cause: 'status-read-failed' });
         }
