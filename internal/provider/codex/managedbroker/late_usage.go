@@ -233,6 +233,7 @@ func (p *Participant) drainQueuedUsageLocked() {
 			}
 			event.Release()
 		default:
+			p.releaseBacklogLocked()
 			return
 		}
 	}

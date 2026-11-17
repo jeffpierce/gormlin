@@ -124,10 +124,8 @@ func (b *broker) routeWithRetentionLocked(event managedprocess.Event, replay boo
 			return
 		}
 		if b.pendingThread != nil && !replay {
-			if len(b.early) >= 128 {
-				b.failLocked(failure("provisional_buffer_exceeded"))
-				return
-			}
+			// Events that arrive before the thread is bound wait here; each
+			// keeps its lease on the process's byte budget.
 			copyEvent, ok := event.Clone()
 			if !ok {
 				b.failLocked(failure("event_lease_released"))

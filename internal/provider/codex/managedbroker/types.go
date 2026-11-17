@@ -98,6 +98,8 @@ type Participant struct {
 	spec                                                                  Spec
 	id                                                                    seam.OpaqueID
 	events                                                                chan managedprocess.Event
+	backlog                                                               []managedprocess.Event
+	draining                                                              bool
 	done, terminal                                                        chan struct{}
 	closeDone                                                             chan struct{}
 	callSlot                                                              chan struct{}

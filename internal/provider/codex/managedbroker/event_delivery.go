@@ -59,12 +59,5 @@ func (b *broker) deliverLocked(p *Participant, event managedprocess.Event) {
 		}
 		event.Reply = wrapped
 	}
-	select {
-	case p.events <- event:
-	default:
-		b.rejectLocked(event, "participant_queue_overflow")
-		event.Release()
-		p.failLocked(failure("participant_queue_overflow"))
-		b.fences[p.thread] = true
-	}
+	p.queueLocked(event)
 }
