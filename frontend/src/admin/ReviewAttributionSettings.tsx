@@ -1,54 +1,105 @@
 import { CodedMessage } from '../shell/CodedMessage';
-import { useEffect, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ConfigView } from '../bridge/configClient';
+import { createPushedReadController, ReadInvalidated, type PushedReadController } from '../bridge/stateTopic';
+import { usePaneRecoveryReader } from '../shell/paneRecovery';
+import type { RefreshVisibleView } from '../shell/useHostConnection';
 import { adminErrorText } from './adminErrorText';
 
-export function ReviewAttributionSettings({ client }: { readonly client: HostClient }) {
-  const [config, setConfig] = useState<ConfigView | null>(null);
-  const [linesText, setLinesText] = useState('');
+type Editor = { saved: ConfigView | null; base: ConfigView | null; text: string; resetVersion: number };
+const parseLines = (text: string) => text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+const isDirty = (editor: Editor) => editor.base !== null
+  && JSON.stringify(parseLines(editor.text)) !== JSON.stringify(editor.base.review_co_author_lines);
+
+export function ReviewAttributionSettings({ client, visible = true }: {
+  readonly client: HostClient; readonly visible?: boolean;
+}) {
+  const [editor, setEditor] = useState<Editor>({ saved: null, base: null, text: '', resetVersion: 0 });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const controller = useRef<PushedReadController | null>(null);
+  const displayed = useRef(visible);
+  // Only a successful explicit Save requests reset-on-readback. Recovery never does.
+  const resetRequest = useRef(0);
+  const pendingReset = useRef(0);
 
-  const read = async () => {
-    const next = await client.readConfig();
-    setConfig(next);
-    setLinesText(next.review_co_author_lines.join('\n'));
-  };
-
-  useEffect(() => {
-    let live = true;
-    client.readConfig().then((next) => {
-      if (live) { setConfig(next); setLinesText(next.review_co_author_lines.join('\n')); setError(null); }
-    }).catch((cause) => {
-      if (live) setError(adminErrorText(cause, 'Review attribution settings could not be read.'));
-    });
-    return () => { live = false; };
+  useLayoutEffect(() => {
+    displayed.current = visible;
+    if (!visible) controller.current?.invalidate();
+  }, [visible]);
+  useLayoutEffect(() => {
+    const owner = createPushedReadController(client, 'config', async guard => {
+      const reset = pendingReset.current;
+      pendingReset.current = 0;
+      try {
+        const next = await client.readConfig();
+        guard.check();
+        setEditor(previous => {
+          if (!guard.isCurrent()) return previous;
+          const resetDraft = reset > previous.resetVersion;
+          return !resetDraft && isDirty(previous)
+            ? { ...previous, saved: next }
+            : { saved: next, base: next, text: next.review_co_author_lines.join('\n'), resetVersion: resetDraft ? reset : previous.resetVersion };
+        });
+        setError(previous => guard.isCurrent() ? null : previous);
+      } catch (cause) {
+        if (guard.isCurrent()) {
+          setError(previous => guard.isCurrent()
+            ? adminErrorText(cause, 'Review attribution settings could not be read.') : previous);
+          // Fixed cause labels only: original errors remain opaque and propagate below.
+          void client.uiEvent({ level: 'error', event: 'pane.read.failed', surface: 'admin', fields: {
+            reader: 'admin.review-attribution', epoch: guard.epoch ?? -1,
+            selection: 'review-attribution', cause: cause instanceof ReadInvalidated ? 'invalidated' : 'read-refused',
+            required: guard.recovery !== undefined,
+          } }).catch(() => undefined);
+        }
+        throw cause;
+      }
+    }, { isCurrent: () => displayed.current, initialRead: false });
+    controller.current = owner;
+    return () => { owner.dispose(); if (controller.current === owner) controller.current = null; };
   }, [client]);
+  useLayoutEffect(() => {
+    if (visible) void controller.current?.refresh().catch(() => undefined);
+  }, [client, visible]);
+  const refresh = useCallback<RefreshVisibleView>((_epoch, context) => {
+    return controller.current?.refresh(context) ?? Promise.reject(new ReadInvalidated());
+  }, []);
+  const invalidate = useCallback(() => controller.current?.invalidate(), []);
+  usePaneRecoveryReader({ id: 'admin.review-attribution', refresh, invalidate, visible });
 
-  const lines = linesText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  const dirty = config !== null && JSON.stringify(lines) !== JSON.stringify(config.review_co_author_lines);
+  const dirty = isDirty(editor);
   const save = async () => {
-    if (!config || busy) return;
+    if (!editor.base || busy) return;
     setBusy(true); setError(null); setStatus(null);
     try {
-      const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { review_co_author_lines: lines } });
+      const receipt = await client.applyConfig({ expected_revision: editor.base.revision,
+        patch: { review_co_author_lines: parseLines(editor.text) } });
       if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) {
         setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`);
         return;
       }
       const revision = receipt.resulting_revision;
       setStatus(`Review attribution saved at configuration revision ${revision}.`);
-      try { await read(); }
-      catch (cause) { setError(`Saved at revision ${revision}, but readback failed: ${adminErrorText(cause, 'the settings could not be read.')}`); }
+      pendingReset.current = ++resetRequest.current;
+      try {
+        const owner = controller.current;
+        if (!owner) throw new ReadInvalidated();
+        await owner.refresh();
+      } catch (cause) {
+        pendingReset.current = 0;
+        setError(`Saved at revision ${revision}, but readback failed: ${adminErrorText(cause, 'the settings could not be read.')}`);
+      }
     } catch (cause) {
       setError(adminErrorText(cause, 'Review attribution settings could not be saved.'));
     } finally { setBusy(false); }
   };
 
   const discard = () => {
-    if (config) setLinesText(config.review_co_author_lines.join('\n'));
+    setEditor(previous => previous.saved ? { saved: previous.saved, base: previous.saved,
+      text: previous.saved.review_co_author_lines.join('\n'), resetVersion: previous.resetVersion } : previous);
     setError(null); setStatus(null);
   };
 
@@ -56,11 +107,14 @@ export function ReviewAttributionSettings({ client }: { readonly client: HostCli
     <h2 id="review-attribution-heading">Review commit attribution</h2>
     <p className="adminRuntime__help" title="Add complete Git trailer lines, one per line. Leave the list empty to add no co-author trailer to review commits.">One full Git trailer per line. Empty adds none.</p>
     <label className="adminRuntime__field" htmlFor="review-co-author-lines">Co-author trailer lines
-      <textarea id="review-co-author-lines" value={linesText} onChange={(event) => { setLinesText(event.target.value); setStatus(null); }} disabled={busy} rows={4} spellCheck={false} placeholder="Co-Authored-By: Name &lt;email@example.com&gt;" />
+      <textarea id="review-co-author-lines" value={editor.text} onChange={(event) => {
+        const text = event.target.value;
+        setEditor(previous => ({ ...previous, text })); setStatus(null);
+      }} disabled={busy} rows={4} spellCheck={false} placeholder="Co-Authored-By: Name &lt;email@example.com&gt;" />
     </label>
     <p className="adminRuntime__help" title="Use the full form Co-Authored-By: Name &lt;email@example.com&gt;. The operator owns the identity shown in each landed commit.">Use the full form <code>Co-Authored-By: Name &lt;email@example.com&gt;</code>.</p>
     <button type="button" onClick={discard} disabled={busy || !dirty}>Discard</button>
-    <button type="button" onClick={() => void save()} disabled={busy || !config || !dirty}>{busy ? 'Saving…' : 'Save attribution'}</button>
+    <button type="button" onClick={() => void save()} disabled={busy || !editor.base || !dirty}>{busy ? 'Saving…' : 'Save attribution'}</button>
     {error && <p role="alert" className="adminRuntime__cause"><CodedMessage text={error} /></p>}
     {status && <p role="status" className="adminRuntime__status">{status}</p>}
   </div>;

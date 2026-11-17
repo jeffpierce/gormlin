@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
+import type { RecoveryContext } from '../bridge/reconnectController';
+import { createPushedReadController, ReadInvalidated, type PushedReadController, type ReadGuard } from '../bridge/stateTopic';
+import { usePaneRecoveryReader } from '../shell/paneRecovery';
 import type { ReviewOpenTarget } from '../bridge/reviewProposal';
 import type { RunArtifactsOpenCommand, RunArtifactsOpenReceipt } from '../bridge/generated/review.gen';
 import type { ReviewActionReceipt, ReviewCommand, RunReviewCaptureCommand, RunReviewCaptureReply } from '../bridge/generated/review.gen';
 import { ARTIFACT_READ_SUPERSEDED, readRunArtifactsSnapshot, type RunArtifactsSnapshot } from './readRunArtifactsSnapshot';
 import { ARTIFACT_TOPICS, focusReadDue, observesWorkingTree, PUSHED_READ_GAP_MS, type ArtifactReadReason } from './runArtifactsReadPolicy';
-import { subscribePushedRead } from '../bridge/stateTopic';
 import { projectRunArtifacts, runReviewSet } from './runArtifactPresentation';
 import { controlPlaneError } from './useControlPlane';
 import { adminErrorText } from '../admin/adminErrorText';
@@ -36,82 +38,116 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
   const showing = active && options.showing !== false;
   const qualified = enabled && Boolean(runId);
   const scope = JSON.stringify([qualified, runId]);
-  const live = useRef({ scope, active, showing, onReviewProposal, epoch: 0 });
-  live.current = { scope, active, showing, onReviewProposal, epoch: live.current.epoch + (live.current.scope !== scope || live.current.active !== active ? 1 : 0) };
+  const live = useRef({ scope, runId, active, showing, qualified, onReviewProposal, client, epoch: 0, readGeneration: 0 });
+  const previous = live.current;
+  live.current = { scope, runId, active, showing, qualified, onReviewProposal, client,
+    epoch: previous.epoch + (previous.scope !== scope || previous.active !== active || previous.client !== client ? 1 : 0),
+    readGeneration: previous.readGeneration + (previous.scope !== scope || previous.showing !== showing ? 1 : 0) };
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [stored, setStored] = useState<Observation>(() => empty(''));
-  const [refreshId, setRefreshId] = useState(0);
+  const reader = useRef<PushedReadController | null>(null);
   const nextReason = useRef<ArtifactReadReason>('opened');
-  const handledRefresh = useRef(0);
   const lastTreeRead = useRef(0);
-  const queryFlight = useRef<Promise<void> | null>(null);
   const commandFlights = useRef(new Map<string, object>());
   const observation = stored.scope === scope ? stored : empty(scope);
-  const patch = useCallback((captured: string, change: (previous: Observation) => Observation) => {
-    if (!mounted.current || live.current.scope !== captured) return;
-    setStored((previous) => change(previous.scope === captured ? previous : empty(captured)));
+  const patch = useCallback((captured: string, current: () => boolean, change: (previous: Observation) => Observation) => {
+    if (!mounted.current || live.current.scope !== captured || !current()) return;
+    setStored((previous) => !mounted.current || live.current.scope !== captured || !current() ? previous
+      : change(previous.scope === captured ? previous : empty(captured)));
   }, []);
-  const reread = useCallback((reason: ArtifactReadReason) => { nextReason.current = reason; setRefreshId((value) => value + 1); }, []);
-  const refresh = useCallback(() => reread('refresh'), [reread]);
 
   /** One serialized read of the whole catalog; reads that observe the working tree say so to the host. */
-  const readCatalog = useCallback(async (reason: ArtifactReadReason, current: () => boolean) => {
-    while (queryFlight.current) await queryFlight.current;
-    if (!current()) return;
+  const readCatalog = useCallback(async (guard: ReadGuard) => {
+    const { scope: capturedScope, epoch: capturedEpoch, client: currentClient, runId: currentRunId, readGeneration } = live.current;
+    const reason = nextReason.current;
+    nextReason.current = 'pushed';
+    const lifetimeCurrent = () => mounted.current && live.current.active && live.current.client === currentClient
+      && live.current.scope === capturedScope && live.current.epoch === capturedEpoch;
+    const automatic = reason === 'opened' || reason === 'pushed' || reason === 'focus';
+    const current = () => guard.isCurrent() && lifetimeCurrent() && live.current.readGeneration === readGeneration
+      && (!automatic || live.current.showing);
+    guard.check();
+    if (!live.current.qualified || !lifetimeCurrent() || (automatic && !live.current.showing)) throw new ReadInvalidated();
     const tree = observesWorkingTree(reason);
     if (tree) lastTreeRead.current = Date.now();
-    void client.uiEvent({ level: 'debug', event: 'jobs.artifacts.read', surface: 'jobs', fields: { run_id: runId, reason, working_tree: tree } }).catch(() => undefined);
-    patch(scope, (previous) => ({ ...previous, loading: true }));
-    const request = readRunArtifactsSnapshot(client, runId, current, tree);
-    const flight = request.then(() => undefined, () => undefined);
-    queryFlight.current = flight;
+    void currentClient.uiEvent({ level: 'debug', event: 'jobs.artifacts.read', surface: 'jobs', fields: { reader: 'dag.artifacts', run_id: currentRunId, reason, working_tree: tree, epoch: guard.epoch ?? 0 } }).catch(() => undefined);
+    patch(capturedScope, current, (previous) => ({ ...previous, loading: true }));
+    const request = readRunArtifactsSnapshot(currentClient, currentRunId, current, tree);
     try {
       const snapshot = await request;
-      if (current()) patch(scope, (previous) => ({ ...previous, snapshot, error: '' }));
+      guard.check();
+      if (current()) patch(capturedScope, current, (previous) => ({ ...previous, snapshot, error: '' }));
     } catch (cause) {
-      // Retain a prior snapshot but make every read failure visible, including
-      // typed bridge failures which are plain objects rather than Errors.
-      if (cause !== ARTIFACT_READ_SUPERSEDED && current()) patch(scope, (previous) => ({ ...previous, error: adminErrorText(cause, 'The artifact observation is unavailable. Refresh to try again.') }));
+      if (cause === ARTIFACT_READ_SUPERSEDED) throw new ReadInvalidated();
+      if (current()) patch(capturedScope, current, (previous) => ({ ...previous, error: adminErrorText(cause, 'The artifact observation is unavailable. Refresh to try again.') }));
+      void currentClient.uiEvent({ level: 'warn', event: 'jobs.artifacts.read_failed', surface: 'jobs', fields: {
+        reader: 'dag.artifacts', run_id: currentRunId, reason, epoch: guard.epoch ?? 0,
+        cause: cause instanceof ReadInvalidated ? 'superseded' : 'required-read-failed',
+      } }).catch(() => undefined);
+      throw cause;
     } finally {
-      if (queryFlight.current === flight) queryFlight.current = null;
-      if (current()) patch(scope, (previous) => ({ ...previous, loading: false }));
+      if (current()) patch(capturedScope, current, (previous) => ({ ...previous, loading: false }));
     }
-  }, [client, patch, runId, scope]);
+  }, [patch]);
+
+  useLayoutEffect(() => {
+    // Visibility is checked against the captured reason in readCatalog. Queued
+    // demand must not change the lifetime authority of an already admitted pass.
+    const controller = createPushedReadController(client, ARTIFACT_TOPICS, readCatalog,
+      { minGapMs: PUSHED_READ_GAP_MS, initialRead: false, isCurrent: () => mounted.current && live.current.active
+        && live.current.client === client && live.current.qualified });
+    reader.current = controller;
+    return () => { if (reader.current === controller) reader.current = null; controller.dispose(); };
+  }, [client, readCatalog]);
+
+  useLayoutEffect(() => {
+    const controller = reader.current;
+    if (!controller) return;
+    controller.invalidate();
+    nextReason.current = 'pushed';
+    if (qualified && active && showing) { nextReason.current = 'opened'; void controller.refresh().catch(() => undefined); }
+  }, [active, client, qualified, scope, showing]);
+
+  const refreshRequired = useCallback((context?: RecoveryContext) => {
+    const controller = reader.current;
+    if (!controller || !live.current.qualified || !live.current.active) return Promise.reject(new ReadInvalidated());
+    if (context && (context.signal.aborted || !context.isCurrent())) return Promise.reject(new ReadInvalidated());
+    nextReason.current = 'refresh';
+    return controller.refresh(context);
+  }, []);
+  const refresh = useCallback(() => { void refreshRequired().catch(() => undefined); }, [refreshRequired]);
+  const refreshVisible = useCallback((_epoch: number, context: RecoveryContext) => refreshRequired(context), [refreshRequired]);
+  const invalidate = useCallback(() => {
+    nextReason.current = 'pushed';
+    reader.current?.invalidate();
+  }, []);
+  usePaneRecoveryReader({ id: 'dag.artifacts', refresh: refreshVisible, invalidate, visible: qualified && showing });
 
   useEffect(() => {
     if (!qualified || !showing) return;
-    // The host pushes a change marker when anything the catalog shows moves (ARTIFACT_TOPICS); the working
-    // tree publishes none, so opening, Refresh, a command and a window focus ask the host to observe it.
-    let alive = true; let first = true;
-    handledRefresh.current = refreshId;
-    const opening = nextReason.current; nextReason.current = 'opened';
-    const current = () => alive && live.current.scope === scope && live.current.showing;
-    const stop = subscribePushedRead(client, ARTIFACT_TOPICS, async () => {
-      const reason: ArtifactReadReason = first ? opening : 'pushed'; first = false;
-      await readCatalog(reason, current);
-    }, { minGapMs: PUSHED_READ_GAP_MS });
+    const current = () => mounted.current && live.current.scope === scope && live.current.showing && live.current.client === client;
     const onFocus = () => {
-      if (document.visibilityState !== 'hidden' && focusReadDue(live.current.showing, lastTreeRead.current, Date.now())) void readCatalog('focus', current);
+      if (document.visibilityState !== 'hidden' && current() && focusReadDue(live.current.showing, lastTreeRead.current, Date.now())) {
+        nextReason.current = 'focus';
+        void reader.current?.refresh().catch(() => undefined);
+      }
     };
     window.addEventListener('focus', onFocus); document.addEventListener('visibilitychange', onFocus);
-    return () => { alive = false; stop(); window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); };
-  }, [client, qualified, readCatalog, refreshId, scope, showing]);
+    return () => { window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); };
+  }, [client, qualified, refresh, scope, showing]);
 
-  useEffect(() => {
-    // A surface that does not show the catalog reads it only when asked (Board's Refresh, a retried command).
-    if (!qualified || !active || showing || refreshId === handledRefresh.current) return;
-    handledRefresh.current = refreshId;
-    const reason = nextReason.current; nextReason.current = 'opened';
-    let alive = true;
-    void readCatalog(reason, () => alive && live.current.scope === scope && live.current.active);
-    return () => { alive = false; };
-  }, [active, qualified, readCatalog, refreshId, scope, showing]);
+  const reread = useCallback((reason: ArtifactReadReason) => {
+    const controller = reader.current;
+    if (!controller) return;
+    nextReason.current = reason;
+    void controller.refresh().catch(() => undefined);
+  }, []);
 
   const snapshot = observation.snapshot;
   const presentation = useMemo(() => snapshot ? projectRunArtifacts(snapshot) : undefined, [snapshot]);
   // Only pending and failed commands are kept, one settled record per target; a success keeps nothing for its target.
-  const saveCommand = (record: ArtifactCommandRecord) => patch(scope, (previous) => {
+  const saveCommand = (record: ArtifactCommandRecord) => patch(scope, () => mounted.current && live.current.scope === scope, (previous) => {
     const others = previous.commands.filter((item) => item.command.command_id !== record.command.command_id
       && !(!item.pending && commandTarget(item) === commandTarget(record)));
     return { ...previous, commands: record.receipt !== undefined && !record.error ? others : [...others, record] };

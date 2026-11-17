@@ -1,5 +1,8 @@
 import { CodedMessage } from '../shell/CodedMessage';
-import { useEffect, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { createPushedReadController, ReadInvalidated, type PushedReadController } from '../bridge/stateTopic';
+import type { RecoveryContext } from '../bridge/reconnectController';
+import { usePaneRecoveryReader } from '../shell/paneRecovery';
 import type { HostClient } from '../bridge/client';
 import type { ConfigView, ExecRuntimeObservation } from '../bridge/configClient';
 import { adminErrorText } from './adminErrorText';
@@ -19,54 +22,105 @@ const draftsFrom = (config: ConfigView): Drafts => Object.fromEntries(
   runtimeIds(config).map((id) => [id, config.exec_runtimes[id] ?? '']),
 );
 
-export function ExecRuntimesSettings({ client }: { readonly client: HostClient }) {
+export function ExecRuntimesSettings({ client, visible = true }: {
+  readonly client: HostClient; readonly visible?: boolean;
+}) {
   const [config, setConfig] = useState<ConfigView | null>(null);
   const [drafts, setDrafts] = useState<Drafts>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
-  const readback = async (resetDrafts: boolean) => {
+  const owner = useRef<PushedReadController | null>(null);
+  const base = useRef<ConfigView | null>(null);
+  const editVersion = useRef(0);
+  const reset = useRef<{ version: number } | null>(null);
+  const shown = useRef(visible);
+  shown.current = visible;
+
+  useLayoutEffect(() => {
+    const controller = createPushedReadController(client, 'config', async guard => {
+      const requestedReset = reset.current;
+      try {
+        const next = await client.readConfig();
+        guard.check();
+        setConfig(previous => guard.isCurrent() ? next : previous);
+        // Preserve the original edit base on observation-only refreshes.
+        if (!base.current || (requestedReset && requestedReset.version === editVersion.current)) {
+          base.current = next;
+          const version = editVersion.current;
+          setDrafts(previous => guard.isCurrent() && version === editVersion.current ? draftsFrom(next) : previous);
+        }
+        if (reset.current === requestedReset) reset.current = null;
+        if (requestedReset) setError(previous => guard.isCurrent() ? null : previous);
+        if (guard.recovery) console.info('host.pane.reader_recovered', { pane: 'admin',
+          reader: 'admin.exec-runtimes', epoch: guard.epoch });
+      } catch (cause) {
+        console.warn('host.pane.reader_failed', { pane: 'admin', reader: 'admin.exec-runtimes',
+          epoch: guard.epoch, cause: guard.isCurrent() ? 'config-read-refused' : 'superseded' });
+        if (guard.isCurrent()) setError(previous => guard.isCurrent()
+          ? adminErrorText(cause, 'Runtime configuration readback failed.') : previous);
+        throw cause;
+      } finally { if (reset.current === requestedReset) reset.current = null; }
+    }, { isCurrent: () => shown.current, initialRead: false });
+    owner.current = controller;
+    if (shown.current) void controller.refresh().catch(() => undefined);
+    return () => { controller.dispose(); if (owner.current === controller) owner.current = null; };
+  }, [client]);
+  useLayoutEffect(() => {
+    if (!visible) { reset.current = null; owner.current?.invalidate(); }
+    else void owner.current?.refresh().catch(() => undefined);
+  }, [visible]);
+
+  const refresh = useCallback(async (_epoch: number, context: RecoveryContext) => {
+    if (!owner.current) throw new ReadInvalidated();
+    await owner.current.refresh(context);
+  }, []);
+  const invalidate = useCallback(() => { reset.current = null; owner.current?.invalidate(); }, []);
+  usePaneRecoveryReader({ id: 'admin.exec-runtimes', refresh, invalidate, visible });
+
+  const readback = async () => {
+    const controller = owner.current;
+    if (!controller) return;
+    reset.current = { version: editVersion.current };
     setBusy(true);
-    try {
-      const next = await client.readConfig();
-      setConfig(next);
-      if (resetDrafts) setDrafts(draftsFrom(next));
-      setError(null);
-      return next;
-    } catch (cause) {
-      setError(adminErrorText(cause, 'Runtime configuration readback failed.'));
-      return null;
-    } finally { setBusy(false); }
+    try { await controller.refresh(); }
+    catch { /* The read owner presents the original read failure. */ }
+    finally { if (owner.current === controller) setBusy(previous => owner.current === controller ? false : previous); }
   };
 
-  useEffect(() => { void readback(true); }, [client]);
-
   const save = async () => {
-    if (!config || busy) return;
+    const capturedBase = base.current;
+    const controller = owner.current;
+    if (!config || !capturedBase || !controller || busy) return;
+    const version = editVersion.current;
+    const current = () => owner.current === controller && shown.current;
     setBusy(true); setError(null); setStatus(null);
     // A saved value for a runtime this system does not have is kept as it is.
-    const shown = new Set<string>(runtimeIds(config));
+    const runtimeSet = new Set<string>(runtimeIds(capturedBase));
     const overrides: Record<string, string> = Object.fromEntries(
-      Object.entries(config.exec_runtimes).filter(([id]) => !shown.has(id)),
+      Object.entries(capturedBase.exec_runtimes).filter(([id]) => !runtimeSet.has(id)),
     );
-    for (const id of shown) {
+    for (const id of runtimeSet) {
       const value = drafts[id]?.trim() ?? '';
       if (value) overrides[id] = value;
     }
     try {
-      const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { exec_runtimes: overrides } });
+      const receipt = await client.applyConfig({ expected_revision: capturedBase.revision, patch: { exec_runtimes: overrides } });
+      if (!current()) return;
       if (receipt.outcome !== 'applied') {
-        setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`);
+        setError(previous => current() ? `${receipt.error_code ?? receipt.outcome}: ${receipt.message}` : previous);
         return;
       }
-      const observed = await client.readConfig();
-      setConfig(observed);
-      setDrafts(draftsFrom(observed));
-      setStatus(`Saved and read back configuration revision ${observed.revision}.`);
+      reset.current = { version };
+      await controller.refresh();
+      if (owner.current === controller && shown.current) {
+        setStatus(previous => current() ? 'Saved and read back runtime configuration.' : previous);
+      }
     } catch (cause) {
-      setError(adminErrorText(cause, 'Runtime overrides could not be saved and read back.'));
-    } finally { setBusy(false); }
+      if (owner.current === controller && shown.current)
+        setError(previous => current() ? adminErrorText(cause, 'Runtime overrides could not be saved and read back.') : previous);
+    } finally { if (owner.current === controller) setBusy(previous => owner.current === controller ? false : previous); }
   };
 
   const observations = new Map<string, ExecRuntimeObservation>(
@@ -81,7 +135,7 @@ export function ExecRuntimesSettings({ client }: { readonly client: HostClient }
       return <fieldset className="execRuntimes__runtime" key={id}>
         <legend>{label(id)}</legend>
         <label className="adminRuntime__field" htmlFor={`exec-runtime-${id}`}>Executable override
-          <input id={`exec-runtime-${id}`} value={drafts[id] ?? ''} onChange={(event) => setDrafts({ ...drafts, [id]: event.target.value })} disabled={busy} placeholder="Host discovery" />
+          <input id={`exec-runtime-${id}`} value={drafts[id] ?? ''} onChange={(event) => { editVersion.current++; setDrafts({ ...drafts, [id]: event.target.value }); }} disabled={busy} placeholder="Host discovery" />
         </label>
         <dl><dt>Saved desired value</dt><dd><code>{config?.exec_runtimes[id] || 'Host discovery'}</code></dd>
           <dt>Observed state</dt><dd>{observed?.state ?? 'Observation unavailable'}</dd>
@@ -92,10 +146,11 @@ export function ExecRuntimesSettings({ client }: { readonly client: HostClient }
       </fieldset>;
     })}
     <div className="execRuntimes__actions">
-      <button type="button" onClick={() => void readback(true)} disabled={busy}>{busy ? 'Working…' : 'Refresh runtime state'}</button>
+      <button type="button" onClick={() => void readback()} disabled={busy}>{busy ? 'Working\u2026' : 'Refresh runtime state'}</button>
       <button type="button" onClick={() => void save()} disabled={busy || runtimeIds(config).length === 0}>Save runtime settings</button>
     </div>
-    {config?.exec_runtime_state && <p className="adminRuntime__help">Observed at {config.exec_runtime_state.observed_at} · configuration revision {config.exec_runtime_state.config_revision}</p>}
+    {config?.exec_runtime_state && <p className="adminRuntime__help">Observed at {config.exec_runtime_state.observed_at} &middot; configuration revision {config.exec_runtime_state.config_revision}</p>}
+    {base.current && config && base.current.revision !== config.revision && <p className="adminRuntime__notice">Editor base revision {base.current.revision}; saved configuration is revision {config.revision}. Refresh runtime state to reset the editor.</p>}
     {error && <p role="alert" className="adminRuntime__cause"><CodedMessage text={error} /></p>}
     {status && <p role="status" className="adminRuntime__status">{status}</p>}
   </div>;

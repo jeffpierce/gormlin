@@ -16,30 +16,47 @@ interface Props {
   readonly reload: () => Promise<void>;
 }
 
+interface SecurityDraft {
+  readonly position: SecurityPosition;
+  readonly base: string;
+  readonly revision: number;
+}
+
+function draftOf(config: ConfigView): SecurityDraft {
+  const position = securityPosition(config.security);
+  return { position, base: JSON.stringify(position), revision: config.revision };
+}
+
 /** Admin's one place to see and set every security position: rules, live conversation grants, and per-agent sandbox and egress. Saving applies live as one config revision with a receipt. */
 export function SecurityPanel({ client, config, reload }: Props) {
-  const [draft, setDraft] = useState<SecurityPosition | null>(null);
+  const [edit, setEdit] = useState<SecurityDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
-  // The saved position the draft was last matched against. The page shares one config read with
-  // other cards, so a reload they cause replaces the draft only when it holds no unsaved edit.
-  const base = useRef<string | null>(null);
+  const latestConfig = useRef(config);
+  latestConfig.current = config;
+  // Parent owns the config read. Refresh clean observations only: edited values and their
+  // original revision travel together until explicit discard or a confirmed apply receipt.
   useEffect(() => {
     if (!config) return;
-    const saved = securityPosition(config.security);
-    const previous = base.current;
-    base.current = JSON.stringify(saved);
-    setDraft((current) => current === null || JSON.stringify(current) === previous ? saved : current);
+    setEdit((current) => {
+      if (latestConfig.current !== config) return current;
+      return current === null || JSON.stringify(current.position) === current.base ? draftOf(config) : current;
+    });
   }, [config]);
-  if (!config || !draft) return <div className="adminRuntime__card"><h2>Security</h2><p className="adminRuntime__help">Reading security settings…</p></div>;
-  const dirty = JSON.stringify(draft) !== JSON.stringify(securityPosition(config.security));
+  if (!config || !edit) return <div className="adminRuntime__card"><h2>Security</h2><p className="adminRuntime__help">Reading security settings…</p></div>;
+  const draft = edit.position;
+  const dirty = JSON.stringify(draft) !== edit.base;
+  const changedBase = dirty && config.revision !== edit.revision;
+  const setDraft = (position: SecurityPosition) => setEdit({ ...edit, position });
   const save = async () => {
     setBusy(true); setStatus(null);
     try {
-      const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { security: draft } });
+      const receipt = await client.applyConfig({ expected_revision: edit.revision, patch: { security: draft } });
       if (receipt.outcome !== 'applied') { setStatus(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
       // The draft is now what is saved, so the reload replaces it with the host's readback.
-      base.current = JSON.stringify(draft);
+      setEdit((current) => current !== edit ? current : {
+        ...edit, base: JSON.stringify(draft), revision: receipt.resulting_revision ?? edit.revision,
+      });
       setStatus(receipt.resulting_revision === null ? receipt.message : `Security settings applied as revision ${receipt.resulting_revision} (command ${receipt.command_id}).`); await reload();
     } catch (cause) { setStatus(adminErrorText(cause, 'Security settings could not be saved.')); }
     finally { setBusy(false); }
@@ -55,7 +72,8 @@ export function SecurityPanel({ client, config, reload }: Props) {
     <SecurityAgents sandboxes={draft.sandboxes} egress={draft.egress} disabled={busy} onSandboxes={(sandboxes) => setDraft({ ...draft, sandboxes })} onEgress={(egress) => setDraft({ ...draft, egress })} />
     <div className="adminRuntime__card securityPanel__card">
       <button type="button" onClick={() => void save()} disabled={busy || !dirty}>Save security settings</button>
-      {dirty && <button type="button" onClick={() => { setDraft(securityPosition(config.security)); setStatus(null); }} disabled={busy}>Discard changes</button>}
+      {dirty && <button type="button" onClick={() => { setEdit(draftOf(config)); setStatus(null); }} disabled={busy}>Discard changes</button>}
+      {changedBase && <p className="adminRuntime__notice">Saved configuration changed while you were editing. Your edits retain their original revision; saving may report a conflict. Discard changes to use the latest saved settings.</p>}
       {status && <p role="status" className="adminRuntime__status">{status}</p>}
     </div>
   </div>;
