@@ -66,6 +66,7 @@ export type BridgeFailure = {
   readonly code: string; readonly correlation_id: string | null;
   readonly schema_version: string; readonly message: string;
   readonly cause_type?: RefusalCause; readonly cause?: unknown;
+  readonly delivery?: 'unsent' | 'uncertain';
 };
 export type HostClientOptions = { readonly timeoutMs?: number; readonly transport?: Transport; readonly tracker?: OperationTracker };
 
@@ -87,3 +88,12 @@ export function mintId(): string {
 }
 
 export type { FlatEnvelope, Transport, OperationTracker };
+
+/** Identity-only snapshots. Submitted means local submission, not acceptance. */
+export type RequestObservation = Readonly<{
+  correlation_id: string; schema_version: string; epoch: number; kind: string;
+  delivery: 'unsent' | 'submitted' | 'uncertain' | 'accepted' | 'replied';
+  command_id?: string; message_id?: string; message_generation?: number;
+  conversation_id?: string; operation_id?: string; frame_cursor?: number;
+  host_incarnation?: string; failure_code?: string;
+}>;
