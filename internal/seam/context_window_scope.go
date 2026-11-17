@@ -45,3 +45,11 @@ type ContextRequestEstimate struct {
 type UsageContextEstimator interface {
 	EstimateNextRequest(context.Context, ContextWindowTarget) (ContextRequestEstimate, error)
 }
+
+// NativeHistoryImportTokens is the most saved history a native route sends
+// when it cannot resume its own thread and imports the transcript into a new
+// one: half the model window. The route's import and the meter's estimate of
+// the next request both use this one rule.
+func NativeHistoryImportTokens(windowTokens int64) int64 {
+	return windowTokens / 2
+}

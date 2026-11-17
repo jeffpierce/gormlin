@@ -154,9 +154,21 @@ func nextRequestEstimate(ctx context.Context, deps Deps, target contextwindow.Ta
 	if window != nil {
 		resolved = *window
 	}
+	// A native route that cannot resume its thread does not send the whole
+	// saved transcript: it imports history up to its import budget. The
+	// estimate counts what that request would carry, not the transcript.
+	input := estimate.InputTokens
+	if history, budget := input-estimate.ToolTokens, seam.NativeHistoryImportTokens(resolved.Tokens); estimate.ExecutionMode == seam.ExecutionModeNativeAgent && budget > 0 && history > budget {
+		input = estimate.ToolTokens + budget
+		if deps.Log != nil {
+			deps.Log.Debug("usage context estimate bounded to the native history import", "module", string(seam.ModuleUsage),
+				"conversation_id", target.ConversationID, "saved_history_tokens", history, "import_budget_tokens", budget,
+				"window_tokens", resolved.Tokens, "tool_tokens", estimate.ToolTokens, "estimate_tokens", input)
+		}
+	}
 	out := prior
 	out.Status, out.MeasurementSource = seam.ContextStatusEstimated, seam.ContextMeasurementNextRequestEstimate
-	out.ConversationID, out.InputTokens, out.ModelID = target.ConversationID, &estimate.InputTokens, model
+	out.ConversationID, out.InputTokens, out.ModelID = target.ConversationID, &input, model
 	out.AttemptID, out.ObservedAt = "", nil
 	// Window-only failures still retain exact request evidence independently
 	// of whether that request returned a usable input count.
