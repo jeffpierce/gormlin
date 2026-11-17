@@ -45,32 +45,131 @@ export interface PushedReadOptions {
   readonly minGapMs?: number;
 }
 
+
+export interface ReadGuard {
+  readonly epoch: number | undefined;
+  readonly signal: AbortSignal;
+  readonly recovery: import('./reconnectController').RecoveryContext | undefined;
+  /** Check INSIDE post-await effects AND React updater closures. */
+  isCurrent(): boolean;
+  check(): void;
+}
+type RecoveryContext = import('./reconnectController').RecoveryContext;
+export class ReadInvalidated extends Error {
+  constructor() { super('Read owner disposed or superseded.'); this.name = 'ReadInvalidated'; }
+}
+/** ES2020-compatible aggregate; original causes remain opaque, never log them. */
+export class RequiredReadFailures extends Error {
+  constructor(readonly errors: readonly unknown[]) { super('Required reads failed.'); this.name = 'RequiredReadFailures'; }
+}
+/** Original causes remain opaque: never log errors/messages/bodies. */
+export function throwReadFailures(errors: readonly unknown[]): void {
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new RequiredReadFailures(errors);
+}
+export interface PushedReadController {
+  refresh(context?: RecoveryContext): Promise<void>;
+  /** Fence already admitted effects on selection/hide; keeps drafts and subscriptions. */
+  invalidate(): void;
+  dispose(): void;
+}
+export interface PushedReadControllerOptions extends PushedReadOptions {
+  /** Owner visibility/generation authority, evaluated even inside deferred updates. */
+  isCurrent?: () => boolean;
+  initialRead?: boolean;
+}
 /**
- * Keeps a page view current from one or more pushed topics: one read when subscribed, then one read per push. A push
- * that lands while a read is in flight, or inside minGapMs of the last read, is not lost: exactly one more read runs
- * when the read settles or the gap ends. The gap bounds how often a busy topic (frame pushes while a turn streams) can
- * re-read a heavy view; it only ever delays a read that a push asked for, so it is not a poll.
+ * One serial queue for initial, push, manual and recovery reads. A refresh always
+ * demands a fresh pass after any admitted pass, then waits for the whole dirty
+ * drain (including minGap). Readers MUST reject failures/no-ready/disabled reads;
+ * this layer cannot detect a swallowed error or undo an unguarded state update.
+ * resetProcessCursors is passed through; only the owner knows which cursors reset.
  */
-export function subscribePushedRead(client: TopicClient, topics: StateTopic | readonly (StateTopic | ScopedStateTopic)[],
-  read: () => Promise<unknown>, options: PushedReadOptions = {}): () => void {
-  let alive = true, running = false, again = false, lastStart = 0, wake: ReturnType<typeof setTimeout> | undefined;
-  const gap = options.minGapMs ?? 0;
-  const run = async (): Promise<void> => {
-    if (running) { again = true; return; }
-    const wait = lastStart + gap - Date.now();
-    if (gap > 0 && lastStart > 0 && wait > 0) {
-      if (wake === undefined) wake = setTimeout(() => { wake = undefined; if (alive) void run(); }, wait);
+export function createPushedReadController(client: TopicClient,
+  topics: StateTopic | readonly (StateTopic | ScopedStateTopic)[], read: (guard: ReadGuard) => Promise<unknown>,
+  options: PushedReadControllerOptions = {}): PushedReadController {
+  let alive = true, running = false, dirty = false, lastStart = 0, generation = 0;
+  let wake: ReturnType<typeof setTimeout> | undefined;
+  let abort = new AbortController(), context: RecoveryContext | undefined;
+  let removeAbort = () => {};
+  const waiters = new Set<{ resolve(): void; reject(error: unknown): void; errors: unknown[] }>();
+  const invalidate = () => {
+    generation++; abort.abort(); abort = new AbortController();
+    dirty = false;
+    if (wake !== undefined) clearTimeout(wake);
+    wake = undefined;
+    for (const waiter of waiters) waiter.reject(new ReadInvalidated());
+    waiters.clear();
+  };
+  const settle = () => {
+    for (const waiter of waiters) {
+      try { throwReadFailures(waiter.errors); waiter.resolve(); }
+      catch (error) { waiter.reject(error); }
+    }
+    waiters.clear();
+  };
+  const pump = () => {
+    if (!alive || running || !dirty) return;
+    const delay = lastStart + Math.max(0, options.minGapMs ?? 0) - Date.now();
+    if (delay > 0) {
+      if (wake === undefined) wake = setTimeout(() => { wake = undefined; pump(); }, delay);
       return;
     }
-    running = true; lastStart = Date.now();
-    try { await read(); } catch { /* the reader reports its own failure; the next push reads again */ }
-    finally { running = false; if (again && alive) { again = false; void run(); } }
+    dirty = false; running = true; lastStart = Date.now();
+    const admitted = generation, signal = abort.signal, recovery = context;
+    const isCurrent = () => alive && admitted === generation && !signal.aborted
+      && (options.isCurrent?.() ?? true)
+      && (!recovery || (!recovery.signal.aborted && recovery.isCurrent()));
+    const guard: ReadGuard = { epoch: recovery?.epoch, signal, recovery, isCurrent,
+      check() { if (!isCurrent()) throw new ReadInvalidated(); } };
+    void (async () => {
+      try { guard.check(); await read(guard); guard.check(); }
+      catch (error) {
+        // Include prior admitted work for callers joining it, but not a superseded generation.
+        if (admitted === generation || !(error instanceof ReadInvalidated))
+          for (const waiter of waiters) waiter.errors.push(error);
+      } finally {
+        running = false;
+        if (dirty) pump(); else settle();
+      }
+    })();
   };
-  void run();
+  const refresh = (next?: RecoveryContext): Promise<void> => {
+    if (!alive) return Promise.reject(new ReadInvalidated());
+    if (next && (next.signal.aborted || !next.isCurrent())) return Promise.reject(new ReadInvalidated());
+    if (next && (context?.epoch !== next.epoch || context?.hostIncarnation !== next.hostIncarnation
+      || context.signal !== next.signal)) {
+      // Fence old effects, while still joining the physical in-flight work.
+      invalidate(); removeAbort(); context = next;
+      const cancel = () => invalidate();
+      next.signal.addEventListener('abort', cancel, { once: true });
+      removeAbort = () => next.signal.removeEventListener('abort', cancel);
+    }
+    // Same connection identity joins existing waiters; use the latest owner predicate
+    // for the fresh pass without changing guards captured by admitted work.
+    if (next) context = next;
+    const result = new Promise<void>((resolve, reject) => waiters.add({ resolve, reject, errors: [] }));
+    dirty = true; pump(); return result;
+  };
+  // Ordinary boundary preserves existing fire-and-forget behavior; required callers get rejection.
+  const ordinary = () => { void refresh().catch(() => undefined); };
   const entries: readonly (StateTopic | ScopedStateTopic)[] = typeof topics === 'string' ? [topics] : topics;
-  const stops = entries.map((entry) => {
-    const topic = typeof entry === 'string' ? entry : entry.topic, wanted = typeof entry === 'string' ? options.scope : entry.scope;
-    return subscribeStateTopic(client, topic, (scope) => { if (wanted === undefined || scope === wanted) void run(); });
+  const stops = entries.map(entry => {
+    const topic = typeof entry === 'string' ? entry : entry.topic;
+    const wanted = typeof entry === 'string' ? options.scope : entry.scope;
+    return subscribeStateTopic(client, topic, scope => {
+      if (wanted === undefined || wanted === scope) ordinary();
+    });
   });
-  return () => { alive = false; if (wake !== undefined) clearTimeout(wake); for (const stop of stops) stop(); };
+  if (options.initialRead !== false) ordinary();
+  return { refresh, invalidate, dispose() {
+    if (!alive) return;
+    alive = false; invalidate(); removeAbort(); for (const stop of stops) stop();
+  } };
+}
+
+/** Compatibility boundary for owners that have not opted into required recovery. */
+export function subscribePushedRead(client: TopicClient, topics: StateTopic | readonly (StateTopic | ScopedStateTopic)[],
+  read: () => Promise<unknown>, options: PushedReadOptions = {}): () => void {
+  return createPushedReadController(client, topics, read, options).dispose;
 }
