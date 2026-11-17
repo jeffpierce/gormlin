@@ -79,6 +79,10 @@ func stateFromLine(line usagelog.Line) attemptState {
 		observed := o.ObservedAt
 		v.LastObservedAt = &observed
 		v.EvidenceCount = 1
+		// A line holds its request's one saved observation. It keeps an
+		// identity after a restart (the request's own), so the context meter
+		// and the native compaction decision still measure from it.
+		v.FirstEvidenceID, v.LatestEvidenceID, v.LastObservationID = r.Attempt, r.Attempt, r.Attempt
 	}
 	if c := r.Cost; c != nil {
 		v.RecordedCost = &seam.UsageRecordedCost{Amount: c.Amount, Currency: c.Currency, Coverage: c.Coverage, At: line.At,
