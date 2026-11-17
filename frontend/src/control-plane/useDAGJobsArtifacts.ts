@@ -38,9 +38,11 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
   const showing = active && options.showing !== false;
   const qualified = enabled && Boolean(runId);
   const scope = JSON.stringify([qualified, runId]);
-  const live = useRef({ scope, runId, active, showing, onReviewProposal, client, epoch: 0 });
-  live.current = { scope, runId, active, showing, onReviewProposal, client,
-    epoch: live.current.epoch + (live.current.scope !== scope || live.current.active !== active || live.current.client !== client ? 1 : 0) };
+  const live = useRef({ scope, runId, active, showing, qualified, onReviewProposal, client, epoch: 0, readGeneration: 0 });
+  const previous = live.current;
+  live.current = { scope, runId, active, showing, qualified, onReviewProposal, client,
+    epoch: previous.epoch + (previous.scope !== scope || previous.active !== active || previous.client !== client ? 1 : 0),
+    readGeneration: previous.readGeneration + (previous.scope !== scope || previous.showing !== showing ? 1 : 0) };
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [stored, setStored] = useState<Observation>(() => empty(''));
@@ -57,11 +59,16 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
 
   /** One serialized read of the whole catalog; reads that observe the working tree say so to the host. */
   const readCatalog = useCallback(async (guard: ReadGuard) => {
-    const { scope: capturedScope, epoch: capturedEpoch, client: currentClient, runId: currentRunId } = live.current;
+    const { scope: capturedScope, epoch: capturedEpoch, client: currentClient, runId: currentRunId, readGeneration } = live.current;
     const reason = nextReason.current;
     nextReason.current = 'pushed';
-    const current = () => guard.isCurrent() && live.current.active && live.current.scope === capturedScope && live.current.epoch === capturedEpoch;
+    const lifetimeCurrent = () => mounted.current && live.current.active && live.current.client === currentClient
+      && live.current.scope === capturedScope && live.current.epoch === capturedEpoch;
+    const automatic = reason === 'opened' || reason === 'pushed' || reason === 'focus';
+    const current = () => guard.isCurrent() && lifetimeCurrent() && live.current.readGeneration === readGeneration
+      && (!automatic || live.current.showing);
     guard.check();
+    if (!live.current.qualified || !lifetimeCurrent() || (automatic && !live.current.showing)) throw new ReadInvalidated();
     const tree = observesWorkingTree(reason);
     if (tree) lastTreeRead.current = Date.now();
     void currentClient.uiEvent({ level: 'debug', event: 'jobs.artifacts.read', surface: 'jobs', fields: { reader: 'dag.artifacts', run_id: currentRunId, reason, working_tree: tree, epoch: guard.epoch ?? 0 } }).catch(() => undefined);
@@ -87,7 +94,9 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
   useLayoutEffect(() => {
     const controller = createPushedReadController(client, ARTIFACT_TOPICS, (guard) => {
       return readCatalog(guard);
-    }, { minGapMs: PUSHED_READ_GAP_MS, initialRead: false, isCurrent: () => mounted.current && live.current.active && live.current.client === client });
+    }, { minGapMs: PUSHED_READ_GAP_MS, initialRead: false, isCurrent: () => mounted.current && live.current.active
+      && live.current.client === client && live.current.qualified
+      && (live.current.showing || !['opened', 'pushed', 'focus'].includes(nextReason.current)) });
     reader.current = controller;
     return () => { if (reader.current === controller) reader.current = null; controller.dispose(); };
   }, [client, readCatalog]);
@@ -96,26 +105,34 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
     const controller = reader.current;
     if (!controller) return;
     controller.invalidate();
-    if (qualified && active) { nextReason.current = 'opened'; void controller.refresh().catch(() => undefined); }
-  }, [active, client, qualified, scope]);
+    if (qualified && active && showing) { nextReason.current = 'opened'; void controller.refresh().catch(() => undefined); }
+  }, [active, client, qualified, scope, showing]);
 
   const refreshRequired = useCallback((context?: RecoveryContext) => {
     const controller = reader.current;
-    if (!controller) return Promise.reject(new ReadInvalidated());
+    if (!controller || !live.current.qualified || !live.current.active) return Promise.reject(new ReadInvalidated());
     nextReason.current = 'refresh';
-    return controller.refresh(context);
+    if (!context) return controller.refresh();
+    // The pane registry's predicate is scoped to one drain/selection. The read
+    // controller retains its context for later dirty passes, so retain only the
+    // connection lifetime fence here; owner selection is fenced by generation.
+    if (context.signal.aborted || !context.isCurrent()) return Promise.reject(new ReadInvalidated());
+    const connectionContext: RecoveryContext = { ...context, isCurrent: () => !context.signal.aborted };
+    return controller.refresh(connectionContext);
   }, []);
   const refresh = useCallback(() => { void refreshRequired().catch(() => undefined); }, [refreshRequired]);
   const refreshVisible = useCallback((_epoch: number, context: RecoveryContext) => refreshRequired(context), [refreshRequired]);
   const invalidate = useCallback(() => reader.current?.invalidate(), []);
-  usePaneRecoveryReader({ id: 'dag.artifacts', refresh: refreshVisible, invalidate, visible: qualified && active });
+  usePaneRecoveryReader({ id: 'dag.artifacts', refresh: refreshVisible, invalidate, visible: qualified && showing });
 
   useEffect(() => {
     if (!qualified || !showing) return;
     const current = () => mounted.current && live.current.scope === scope && live.current.showing && live.current.client === client;
     const onFocus = () => {
-      if (document.visibilityState !== 'hidden' && current() && focusReadDue(live.current.showing, lastTreeRead.current, Date.now()))
-        refresh();
+      if (document.visibilityState !== 'hidden' && current() && focusReadDue(live.current.showing, lastTreeRead.current, Date.now())) {
+        nextReason.current = 'focus';
+        void reader.current?.refresh().catch(() => undefined);
+      }
     };
     window.addEventListener('focus', onFocus); document.addEventListener('visibilitychange', onFocus);
     return () => { window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); };
