@@ -2,6 +2,9 @@ package conversation
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
+	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -53,46 +56,54 @@ func validateCommittedRollover(ctx context.Context, record seam.ContextRollover,
 	return nil
 }
 
-// spawnedChildConversationIDs follows only immutable child origins and their
-// committed context-rollover successors. Parent metadata alone is not proof:
-// user-created forks also carry parent coordinates.
+// spawnedChildConversationIDs names the conversations that are spawned
+// children: every recorded child origin and the context-rollover successors
+// that follow from it. Parent metadata alone is not proof: user-created forks
+// also carry parent coordinates. It only labels rows of the conversation
+// list, so a rollover record that cannot be read ends that one chain where it
+// is and is reported once; it never refuses the list.
 func spawnedChildConversationIDs(ctx context.Context) (map[seam.OpaqueID]struct{}, error) {
-	type seed struct{ conversation, agent string }
-	seeds := make([]seed, 0)
+	out := map[seam.OpaqueID]struct{}{}
+	seeds := make([]seam.OpaqueID, 0)
 	for _, rec := range allLoadedChildOrigins() {
-		if err := checkPendingChildCaptureOrigin(rec.loadedRoot, rec.Admission.WorkOriginID); err != nil {
-			return nil, err
-		}
-		seeds = append(seeds, seed{string(rec.Admission.Child.ConversationID), string(rec.Admission.Child.StandingAgentID)})
+		id := rec.Admission.Child.ConversationID
+		out[id] = struct{}{}
+		seeds = append(seeds, id)
 	}
-	out := make(map[seam.OpaqueID]struct{}, len(seeds))
 	if len(seeds) == 0 {
 		return out, nil
 	}
 	rollovers, err := readCommittedRollovers(ctx)
 	if err != nil {
-		return nil, err
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		if _, seen := spawnedRolloverReported.LoadOrStore(err.Error(), true); !seen {
+			slog.Default().Warn("conversation catalog: rollover records could not be read", "module", string(seam.ModuleConversation),
+				"effect", "children are labelled from their own records; a child's later context is listed as a chat",
+				"children", len(seeds), "error_type", fmt.Sprintf("%T", err), "cause", err.Error())
+		}
+		return out, nil
 	}
-	for _, item := range seeds {
-		current, agent := seam.OpaqueID(item.conversation), seam.OpaqueID(item.agent)
-		out[current] = struct{}{}
-		for depth := 0; depth < 64; depth++ {
+	for _, current := range seeds {
+		for {
 			record, exists := rollovers.predecessors[current]
-			if !exists {
+			if !exists || record.Successor == nil {
 				break
 			}
-			if err = validateCommittedRollover(ctx, record, agent); err != nil {
-				return nil, err
-			}
 			current = record.Successor.ConversationID
-			out[current] = struct{}{}
-			if depth == 63 {
-				return nil, admissionProtocol("conversation_child_rollover_depth", "The committed child rollover chain exceeds its traversal bound.")
+			if _, seen := out[current]; seen {
+				break
 			}
+			out[current] = struct{}{}
 		}
 	}
 	return out, nil
 }
+
+// spawnedRolloverReported holds the rollover read failures already reported,
+// one per distinct cause.
+var spawnedRolloverReported sync.Map
 
 // recordedConversationPredecessors walks committed rollover records back
 // from the exact active conversation. The rollover records and matching bootstrap
