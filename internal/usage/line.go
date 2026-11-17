@@ -120,7 +120,8 @@ func (s *Store) costOf(ctx context.Context, v seam.UsageAttemptView) *usagelog.C
 		return nil
 	}
 	return &usagelog.Cost{Amount: *amount, Currency: *e.Currency, Coverage: e.Coverage,
-		ContextBand: e.ContextBand, ContextThresholdTokens: e.ContextThresholdTokens}
+		ContextBand: e.ContextBand, ContextThresholdTokens: e.ContextThresholdTokens,
+		ContextBandBasis: e.ContextBandBasis, ContextBandRequestInputTokens: e.ContextBandRequestInputTokens}
 }
 
 func errText(err error) string {

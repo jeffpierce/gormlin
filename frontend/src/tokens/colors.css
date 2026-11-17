@@ -52,6 +52,13 @@
     --color-state-pending-indicator: var(--color-neutral-indicator); /* use: pending indicator; contrast: indicator class */
     --color-state-pending-text: var(--color-neutral-text); /* use: pending word; contrast: text AAA 7:1 class */
 
+    /* Jobs graph connectors: the design's own edge strokes, quieter than the node borders they join. */
+    --color-graph-edge-completed: oklch(0.55 0.14 155); /* use: satisfied upstream connector; contrast: graphic */
+    --color-graph-edge-running: oklch(0.52 0.11 195); /* use: connector from a running task; contrast: graphic */
+    --color-graph-edge-holding: oklch(0.58 0.13 80); /* use: connector from a holding task; contrast: graphic */
+    --color-graph-edge-waiting: oklch(0.38 0.01 260); /* use: dashed connector from a task not yet done; contrast: graphic */
+    --color-graph-edge-cancelled: oklch(0.78 0.01 260); /* use: connector from a cancelled task; contrast: graphic */
+
     /* Structure: use for borders/effects; contrast: non-text structural class. */
     --color-border-subtle: oklch(0.26 0.01 260); /* use: quiet dividers; contrast: structural */
     --color-border-default: oklch(0.30 0.01 260); /* use: standard borders; contrast: structural */

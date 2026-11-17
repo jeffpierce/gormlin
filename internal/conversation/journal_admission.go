@@ -112,37 +112,16 @@ func (s *Store) BeginDispatch(ctx context.Context, cmd seam.SendCommand, accepte
 		return err
 	}
 	// persistDispatchAdmission admits the dispatch intent (joinAdmitDispatch)
-	// before it keeps the accepted frame, so the frame has an owner.
+	// before it keeps the accepted frame, so the frame has an owner. A failure
+	// here is this turn's failure; nothing is held for a later check.
 	admissionEntered := false
-	defer func() {
-		if value := recover(); value != nil {
-			if admissionEntered {
-				_ = markInboxStartEntered(ctx, cmd.ConversationID, accepted.OperationID)
-			}
-			panic(value)
-		}
-	}()
 	if err := s.persistDispatchAdmission(ctx, cmd, accepted, true, &admissionEntered, nil, nil); err != nil {
-		if admissionEntered {
-			if markErr := markInboxStartEntered(ctx, cmd.ConversationID, accepted.OperationID); markErr != nil {
-				err = errors.Join(err, markErr)
-			}
-		}
 		if claimErr := s.settleInboxClaimAdmission(ctx, cmd.InboxItems, accepted.OperationID, admissionEntered); claimErr != nil {
 			err = errors.Join(claimErr, err)
 		}
-		if admissionEntered && inboxStartFromContext(ctx) != nil {
-			return &seam.InboxStartAdmissionUnsettledError{OperationID: accepted.OperationID, Cause: err}
-		}
 		return err
 	}
-	if err := markInboxStartEntered(ctx, cmd.ConversationID, accepted.OperationID); err != nil {
-		return &seam.InboxStartAdmissionUnsettledError{OperationID: accepted.OperationID, Cause: err}
-	}
 	if err := s.settleInboxClaimAdmission(ctx, cmd.InboxItems, accepted.OperationID, true); err != nil {
-		if inboxStartFromContext(ctx) != nil {
-			return &seam.InboxStartAdmissionUnsettledError{OperationID: accepted.OperationID, Cause: err}
-		}
 		return err
 	}
 	s.log.Info("conversation.dispatch.admitted", "module", "conversation", "operation_id", accepted.OperationID, "conversation_id", cmd.ConversationID, "head_id", cmd.ConversationHeadID, "generation", cmd.ExpectedConversationGeneration, "attachment_id", cmd.Origin.AttachmentID, "endpoint_id", cmd.Origin.Endpoint.EndpointID)

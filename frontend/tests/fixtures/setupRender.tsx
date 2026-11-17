@@ -13,11 +13,11 @@ import { modelChoices, preferredChoice, type RouteModels } from '../../src/onboa
 import type { PrimaryAgentFields } from '../../src/onboarding/usePrimaryAgentFields';
 import type { PersonNameField } from '../../src/onboarding/usePersonName';
 import { routeScreen } from '../../src/onboarding/providerRouteScreen';
-import { PROVIDER_ROUTES, providerRoute, type ProviderRouteId } from '../../src/providers/providerRoutes';
+import { PROVIDER_ROUTES, PROVIDER_ROUTE_CHOICES, providerRoute, type ProviderRouteId } from '../../src/providers/providerRoutes';
 import type { DiscoveredCredentialSource } from '../../src/bridge/generated/providers.gen';
 import type { ProviderModel, SourceModelStartWindow } from '../../src/bridge/generated/providers.gen';
 
-export { modelChoices, preferredChoice, routeScreen, providerRoute, PROVIDER_ROUTES };
+export { modelChoices, preferredChoice, routeScreen, providerRoute, PROVIDER_ROUTES, PROVIDER_ROUTE_CHOICES };
 export { ClaudeCodeInstallCommandLine, ClaudeCodeInstallCommandLine as INSTALL_COMMAND_LINE } from '../../src/bridge/generated/providers.gen';
 export { credentialDiscoveryRequests } from '../../src/bridge/credentialDiscoveryClient';
 export { sourceModelsRequests } from '../../src/bridge/sourceModelsClient';

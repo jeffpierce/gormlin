@@ -14,7 +14,13 @@ type calculated struct {
 	currency   *string
 	complete   bool
 	hasValued  bool
-	band       requestBand
+	// band is the receipt's band: that of the request it was decided from;
+	// basis and bandInput say what decided it and that request's input size.
+	band      requestBand
+	basis     string
+	bandInput *int64
+	// partBand is the band of the request share being priced now (add).
+	partBand   requestBand
 	ratePeriod string
 }
 
@@ -43,9 +49,9 @@ func calculate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapsh
 	}
 	if request.ModelObservationID != "" { /* exact tuple is checked against rows below */
 	}
-	input := request.Counters.InputTokens
-	output := request.Counters.OutputTokens
-	result.band = bandFor(request, snapshot)
+	plan := planBands(request, snapshot)
+	result.band, result.basis, result.bandInput = plan.band, plan.basis, plan.decidedFrom
+	result.missing = append(result.missing, plan.missing...)
 	if request.VendorID == "ollama" {
 		var reason string
 		result.ratePeriod, reason = ollamaRatePeriod(request, snapshot)
@@ -53,6 +59,28 @@ func calculate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapsh
 			result.missing = append(result.missing, reason)
 		}
 	}
+	for _, part := range plan.parts {
+		result.partBand = part.band
+		result.addCounters(part.request, snapshot, part.images)
+	}
+	if request.UsageCoverage != "complete" {
+		result.missing = append(result.missing, "usage_coverage_"+coverageToken(request.UsageCoverage))
+	}
+	result.missing = uniqueSorted(result.missing)
+	if !result.hasValued {
+		result.subtotal = nil
+		result.currency = nil
+	}
+	result.complete = len(result.missing) == 0
+	return result
+}
+
+// addCounters prices one request share's counters in c.partBand. images is
+// true for the one share the turn's generated images are priced with.
+func (c *calculated) addCounters(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot, images bool) {
+	result := c
+	input := request.Counters.InputTokens
+	output := request.Counters.OutputTokens
 	for _, count := range []*int64{input, output, request.Counters.CacheReadTokens, request.Counters.CacheWriteTokens, request.CacheWrite5mTokens, request.CacheWrite1hTokens} {
 		if count != nil && *count < 0 {
 			result.missing = append(result.missing, "negative_usage_count")
@@ -140,23 +168,17 @@ func calculate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapsh
 			result.add(request, snapshot, "cache_write", request.Counters.CacheWriteTokens)
 		}
 	}
+	if !images {
+		result.add(request, snapshot, "output", output)
+		return
+	}
 	result.add(request, snapshot, "output", result.textOutput(request, output))
 	result.addGeneratedImages(request, snapshot)
-	if request.UsageCoverage != "complete" {
-		result.missing = append(result.missing, "usage_coverage_"+coverageToken(request.UsageCoverage))
-	}
-	result.missing = uniqueSorted(result.missing)
-	if !result.hasValued {
-		result.subtotal = nil
-		result.currency = nil
-	}
-	result.complete = len(result.missing) == 0
-	return result
 }
 
 func (c *calculated) add(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot, category string, count *int64) {
 	component := seam.PricingComponent{Category: category, ObservedTokens: count, Coverage: "unpriced"}
-	componentBand(&component, c.band)
+	componentBand(&component, c.partBand)
 	if request.VendorID == "ollama" {
 		component.RatePeriod = c.ratePeriod
 		component.RateBasis = ollamaCategoryBasis(category)
@@ -178,7 +200,7 @@ func (c *calculated) add(request seam.PricingEstimateRequest, snapshot *seam.Pri
 		c.components = append(c.components, component)
 		return
 	}
-	rate, reason := selectRate(request, snapshot, category, c.band)
+	rate, reason := selectRate(request, snapshot, category, c.partBand)
 	if rate == nil {
 		component.Reason = reason
 		c.missing = append(c.missing, category+"_"+reason)

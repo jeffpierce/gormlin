@@ -51,6 +51,7 @@ type Lease struct {
 	mu            sync.Mutex
 	closed        bool
 	abandoned     bool
+	registered    bool // counted in liveLeases until it closes
 }
 
 type leaseMarker struct {
@@ -126,6 +127,9 @@ func (m *Manager) prepare(ctx context.Context, affinity seam.NativeHomeAffinity,
 	// Only the direct requested path can be created. A missing physical alias
 	// is missing history, never permission to recreate that legacy home.
 	initialize := create && homePath == filepath.Join(m.root, affinity.HomeID) && manifestAffinity == affinity
+	if leaseLiveInProcess(home) {
+		return m.prepareUnderLiveLease(home)
+	}
 	lock, err := m.lockInitializedHome(ctx, home, initialize, nil)
 	if err != nil {
 		return nil, err

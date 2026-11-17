@@ -22,7 +22,6 @@ type inboxRecord struct {
 	durable bool
 	rehome  *inboxRehomeAttempt
 	claim   *inboxClaimAttempt
-	start   *inboxStartHold
 }
 
 type inboxSubmissionAttempt struct {
@@ -43,7 +42,6 @@ type flightMemory struct {
 	rolloverFences   map[seam.OpaqueID]seam.OpaqueID
 	rehomeAttempts   map[seam.OpaqueID]*inboxRehomeAttempt
 	rehomeBusy       map[seam.OpaqueID]bool
-	inboxStartHolds  map[seam.OpaqueID]*inboxStartHold
 	inboxSeq         int64
 	// restored is set once the durable inbox has been put back after boot.
 	restored              bool
@@ -113,15 +111,7 @@ func itemsOf(rows []*inboxRecord) []seam.InboxItem {
 
 func visibleInboxItem(r *inboxRecord) seam.InboxItem {
 	item := r.item
-	if r.start != nil {
-		item.Cause = "inbox_start_checking"
-		if r.start.uncertain {
-			item.Cause = "inbox_start_unknown"
-			if r.start.recoveryUnavailable {
-				item.Cause = "inbox_start_recovery_unavailable"
-			}
-		}
-	} else if r.rehome != nil {
+	if r.rehome != nil {
 		item.Cause = "rollover_settlement_pending"
 		if r.rehome.ioPanic {
 			item.Cause = "rollover_io_unknown"
@@ -188,11 +178,6 @@ func (s *Store) movePendingInbox(ctx context.Context, from, to seam.OpaqueID) (i
 		rows := f.pendingOrdered(from, false)
 		if len(rows) == 0 {
 			break
-		}
-		for _, r := range rows {
-			if r.start != nil {
-				return moved, inboxStartPending()
-			}
 		}
 		// Freeze the whole observed batch before releasing flight.mu for I/O.
 		for _, r := range rows {

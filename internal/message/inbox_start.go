@@ -3,13 +3,14 @@ package message
 import (
 	"context"
 	"errors"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"time"
 )
 
 func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 	store := a.store.(seam.InboxStore)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	// The start lasts as long as its steps do; only the authority stopping ends it.
+	ctx, cancel := a.untilStopped()
 	defer cancel()
 	resolved, pending, resolveErr := a.resolveContextInbox(ctx, coord)
 	if resolveErr != nil || pending {
@@ -65,26 +66,10 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 		}
 		selectionSource, derivedSource, preserved := selectInboxModelChoice(&cmd, choice)
 		a.logInboxModelSelection(cmd, coord, selectionSource, derivedSource, preserved)
-		holdStore, ok := a.store.(seam.InboxStartHoldStore)
-		if !ok {
-			a.log.Warn("message: inbox admission hold unavailable", "module", "message", "conversation_id", coord.ConversationID,
-				"effect", "the queued batch remains available without starting a send")
-			return
-		}
-		holdCtx, hold, holdErr := holdStore.ReserveInboxStart(ctx, cmd)
-		if holdErr != nil {
-			if inboxBatchChanged(holdErr) {
-				continue
-			}
-			a.log.Warn("message: inbox admission hold deferred", "module", "message", "conversation_id", coord.ConversationID,
-				"cause_type", typedCauseType(holdErr), "effect", "the queued batch remains available without starting a send")
-			return
-		}
-		if hold == nil {
-			return
-		}
+		// The batch is handed to this turn once: the turn's admission claims
+		// it, and a turn that does not start returns it to the composer.
 		sink := &inboxOperationSink{authority: a, store: store, ids: ids}
-		accepted, sendErr := a.Send(withInboxStartReservation(holdCtx, hold), cmd, sink)
+		accepted, sendErr := a.Send(ctx, cmd, sink)
 		if accepted.State == seam.AcceptanceAccepted && accepted.OperationID != "" {
 			if sendErr != nil {
 				a.log.Warn("message: accepted inbox delivery notification failed", "module", "message", "conversation_id", coord.ConversationID,
@@ -96,13 +81,6 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 			return
 		}
 		if sendErr != nil {
-			var unsettled *seam.InboxStartAdmissionUnsettledError
-			if errors.As(sendErr, &unsettled) {
-				a.log.Warn("message: inbox admission unresolved", "module", "message", "conversation_id", coord.ConversationID,
-					"command_id", cmd.CommandID, "operation_id", unsettled.OperationID, "cause_type", typedCauseType(unsettled.Cause),
-					"effect", "the original queued batch remains held without a second send")
-				return
-			}
 			if inboxBatchChanged(sendErr) {
 				a.log.Debug("message: inbox batch refreshed", "module", "message", "conversation_id", coord.ConversationID, "item_count", len(ids), "cause", typedCauseType(sendErr))
 				continue

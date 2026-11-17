@@ -5,6 +5,7 @@ import { AUTO_POOL_ID, autoRouteChoice } from '../bridge/routeModelChoiceClient'
 import { subscribeRouteModelInventory } from '../bridge/routeModelInventoryEvents';
 import { subscribeStateTopic } from '../bridge/stateTopic';
 import { modelDisplayName } from './modelDisplayName';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { ROUTE_POOLS_CHANGED, type RouteAutoView, type RouteDeciderStatus } from '../bridge/routePoolsClient';
 import type { ComposerModelOption } from './composerModelOptionTypes';
 import { autoPickerKey } from './modelPickerOrder';
@@ -69,9 +70,10 @@ function autoOption(base: AutoBase, read: AutoRead | undefined, view: ProviderTo
       detail: `A level (0 to 3) is decided for each message, then the cheapest model at or above it runs, cache counted. Levels: ${levelText(auto)}. ${decision}${residency}` };
   }
   if (!selected) return null;
-  if (!read) return row;
+  // A failed read of Auto is the host's own (logged where it failed): the chosen row stays as it is, unstamped.
+  if (!read || read.cause) return row;
   return { ...row, unavailableReason: 'Can’t run right now',
-    detail: read.cause ? `Auto could not be read: ${read.cause}` : auto?.unavailable || 'Auto has no model to choose from on this account.' };
+    detail: auto?.unavailable || 'Auto has no model to choose from on this account.' };
 }
 
 /** The chat menu's Auto rows, one per account route Auto can run on now (autoBases, autoOption). The host builds each
@@ -104,7 +106,9 @@ export function useAutoRouteOptions(client: HostClient, view: ProviderTopology |
       void client.routePoolAuto(base.choice).then((auto) => {
         if (live) setReads((old) => new Map(old).set(base.key, { view: auto }));
       }).catch((error: unknown) => {
-        if (live) setReads((old) => new Map(old).set(base.key, { cause: error instanceof Error ? error.message : 'host unavailable' }));
+        const cause = error instanceof Error && error.message ? error.message : 'unreadable';
+        reportActiveUIEvent({ level: 'warn', event: 'composer.auto.read_failed', surface: 'chat', cause, fields: { route: base.key } });
+        if (live) setReads((old) => new Map(old).set(base.key, { cause }));
       });
     };
     for (const base of basesRef.current) load(base);

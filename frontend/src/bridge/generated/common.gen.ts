@@ -1033,6 +1033,7 @@ export interface PricingEstimate {
   readonly context_band?: string;
   readonly context_threshold_tokens?: number;
   readonly context_band_basis?: string;
+  readonly context_band_request_input_tokens?: number;
   readonly context_above_threshold?: boolean;
   readonly rate_source?: string;
 }

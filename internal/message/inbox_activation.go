@@ -3,8 +3,8 @@ package message
 import (
 	"context"
 	"errors"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"time"
 )
 
 func (a *Authority) ResumePendingInbox(ctx context.Context, endpoint seam.SurfaceEndpoint) error {
@@ -28,11 +28,6 @@ func (a *Authority) ResumePendingInbox(ctx context.Context, endpoint seam.Surfac
 			return err
 		}
 		err := a.resumeInbox(ctx, owner)
-		if OwnerRaceOnly(err) {
-			// Another owner (the person's own send, or a pass already checking it) holds this inbox and starts it.
-			a.log.Debug("message: inbox activation left to its current owner", "module", "message", "conversation_id", owner.ConversationID, "cause", err.Error())
-			continue
-		}
 		noteInboxDeferral(a.log, owner.ConversationID, "message: inbox activation deferred", "queued inbox items wait until activation is retried", err)
 		if err != nil {
 			failures = append(failures, err)
@@ -41,17 +36,21 @@ func (a *Authority) ResumePendingInbox(ctx context.Context, endpoint seam.Surfac
 	return errors.Join(failures...)
 }
 
-func (a *Authority) ResumeInbox(coord seam.AttachmentCoordinate) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	noteInboxDeferral(a.log, coord.ConversationID, "message: inbox recovery observation failed", "queued inbox items wait until recovery is retried", a.resumeInbox(ctx, coord))
+// untilStopped is a context that ends when the authority stops, and only then.
+func (a *Authority) untilStopped() (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		select {
+		case <-a.stopCh:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, cancel
 }
 
 func (a *Authority) resumeInbox(ctx context.Context, coord seam.AttachmentCoordinate) (returnedErr error) {
 	a.rememberInboxOwner(coord)
-	if handled, err := a.reconcilePendingInboxStart(ctx, coord); handled || err != nil {
-		return err
-	}
 	a.mu.Lock()
 	if a.closing {
 		a.mu.Unlock()

@@ -10,14 +10,16 @@ import (
 )
 
 // finishAcceptedSend takes ownership of a confirmed admission's original job
-// and provider lease, including after an in-process reconciliation.
-func (a *Authority) finishAcceptedSend(ctx context.Context, job *dispatchJob, accepted seam.Accepted, pooled *poolPick, log *slog.Logger, pending *pendingWorkAttempt, gui *pendingGUIAttempt) (seam.Accepted, error) {
+// and provider lease, including after an in-process work reconciliation.
+func (a *Authority) finishAcceptedSend(ctx context.Context, job *dispatchJob, accepted seam.Accepted, pooled *poolPick, log *slog.Logger, pending *pendingWorkAttempt) (seam.Accepted, error) {
 	op, cmd, binding := job.op, job.cmd, job.binding
 	a.captureGoalExecution(ctx, job, log)
+	markAcceptStage(ctx, "goal_capture")
 	job.policyAccepted = &accepted
 	cmd = job.cmd
 	logAcceptedModelSettings(log, op)
 	a.announcePool(ctx, job, pooled, log)
+	markAcceptStage(ctx, "route_notice")
 	if a.journal != nil {
 		a.mu.Lock()
 		op.journalAdmitted = true
@@ -35,13 +37,6 @@ func (a *Authority) finishAcceptedSend(ctx context.Context, job *dispatchJob, ac
 		}
 		op.pendingWork = nil
 		a.releaseWorkAdmissionSlotLocked(op)
-	}
-	if gui != nil {
-		if op.pendingGUI != gui {
-			a.mu.Unlock()
-			return seam.Accepted{}, &seam.InboxStartAdmissionUnsettledError{OperationID: op.operationID, Cause: ownerChanged("retained inbox owner changed")}
-		}
-		op.pendingGUI = nil
 	}
 	if a.journal != nil {
 		job.sink = newJournalSink(job.sink, a.journal, cmd, op)
@@ -68,6 +63,7 @@ func (a *Authority) finishAcceptedSend(ctx context.Context, job *dispatchJob, ac
 		"config_revision", op.configRevision, "workspace_root", op.workspaceRoot,
 		"workspace_source", op.workspaceSource, "workspace_revision", op.workspaceRevision)
 	logSendAcceptance(log, cmd, accepted, "admitted_to_dispatch_queue")
+	markAcceptStage(ctx, "queued")
 	if err := job.sink.Accepted(accepted); err != nil {
 		return accepted, fmt.Errorf("message: emit accepted: %w", err)
 	}

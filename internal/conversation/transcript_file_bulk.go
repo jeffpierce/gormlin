@@ -20,6 +20,7 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	defer f.saveSummary(conversationID) // runs after the transcript lock is released
 	finishMutation := beginTranscriptMutation(f)
 	defer finishMutation()
 	f.mu.Lock()
@@ -94,5 +95,6 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 		state.ordered = append(state.ordered, line)
 		refs[pendingIndex[n]] = transcriptRef(line)
 	}
+	f.noteAppendedLocked(conversationID, path, state)
 	return refs, nil
 }

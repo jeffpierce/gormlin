@@ -33,6 +33,13 @@ func (a *Authority) ReadAgentWork(ctx context.Context, standingAgentID seam.Opaq
 	return a.readActiveWork(ctx, standingAgentID, "", true)
 }
 
+// ReadAllAgentWork is the host-wide projection the work count reads: every
+// journal-admitted operation of every standing agent, in one walk of the
+// in-flight registry under a.mu. Nothing is left out of it.
+func (a *Authority) ReadAllAgentWork(ctx context.Context) (seam.AgentActivitySnapshot, error) {
+	return a.readActiveWork(ctx, "", "", true)
+}
+
 func (a *Authority) readActiveWork(ctx context.Context, standingAgentID, conversationID seam.OpaqueID, allConversations bool) (seam.AgentActivitySnapshot, error) {
 	if a == nil {
 		return seam.AgentActivitySnapshot{}, errAgentActivityAuthorityNil
@@ -44,7 +51,7 @@ func (a *Authority) readActiveWork(ctx context.Context, standingAgentID, convers
 	a.mu.Lock()
 	items := make([]seam.ActiveWorkItem, 0)
 	for _, op := range a.inFlight {
-		if !op.journalAdmitted || op.terminal || op.standingAgentID != standingAgentID || (!allConversations && op.conversationID != conversationID) {
+		if !op.journalAdmitted || op.terminal || (standingAgentID != "" && op.standingAgentID != standingAgentID) || (!allConversations && op.conversationID != conversationID) {
 			continue
 		}
 		state := seam.ActiveWorkQueued
@@ -78,13 +85,17 @@ func (a *Authority) readActiveWork(ctx context.Context, standingAgentID, convers
 		}
 		return items[i].AcceptedAt.Before(items[j].AcceptedAt)
 	})
-	truncated := len(items) > seam.MaxActiveWorkItems
+	// The host-wide read (no agent named) keeps every operation.
+	truncated := standingAgentID != "" && len(items) > seam.MaxActiveWorkItems
 	if truncated {
 		items = items[:seam.MaxActiveWorkItems]
 	}
 	return seam.AgentActivitySnapshot{
 		StandingAgentID: standingAgentID, ConversationID: conversationID,
 		Scope: func() string {
+			if standingAgentID == "" {
+				return "all_agents"
+			}
 			if allConversations {
 				return "all_conversations"
 			}

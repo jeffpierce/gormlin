@@ -212,7 +212,8 @@ func (s *Service) cancelPending(ctx context.Context, run seam.OpaqueID) error {
 		needsWork = needsWork || needsActionWork
 	}
 	if needsWork {
-		if err := s.scheduleCancelRecovery(); err != nil {
+		// Every worker busy is not a failure: the next worker to finish starts it.
+		if err := s.scheduleCancelRecovery(); err != nil && !errors.Is(err, errCancelWorkerCapacity) {
 			firstErr = errors.Join(firstErr, err)
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/provider/codex/appserver"
 	"github.com/jeffpierce/gormlin/internal/provider/codex/managedprocess"
@@ -158,6 +159,14 @@ func (t *managedTransport) rpcFailure(method string, err error) error {
 				"home_id", t.process.Affinity().HomeID, "reason", rejection.UnderlyingCause.Reason,
 				"provider_status", rejection.UnderlyingCause.ProviderStatus, "no_effect", rejection.Phase == seam.PhaseValidation)
 			return rejection
+		}
+	}
+	if method == appserver.MethodThreadResume {
+		if status, markers, ok := appserver.ResumeRejection(err); ok {
+			t.log.Warn("managed Codex refused thread/resume", "module", "provider.codex.managed", "receipt", true, "pid", t.process.PID(),
+				"home_id", t.process.Affinity().HomeID, "provider_status", status, "codex_error", strings.Join(markers, " "),
+				"effect", "the earlier Codex thread is not continued; the turn imports the saved history once")
+			return resumeRefusedFailure(status, markers)
 		}
 	}
 	bounded := BoundedRPCError(err)

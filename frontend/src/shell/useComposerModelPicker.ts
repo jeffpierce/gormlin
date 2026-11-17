@@ -4,6 +4,7 @@ import type { ProviderTopologyObservation } from '../admin/providerTopologyObser
 import { AUTO_POOL_ID, poolRouteChoice } from '../bridge/routeModelChoiceClient';
 import { ROUTE_POOLS_CHANGED, type RoutePool } from '../bridge/routePoolsClient';
 import { modelDisplayName } from './modelDisplayName';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import type { RouteModelChoice } from './routeModelChoice';
 import type { ComposerModelOption } from './composerModelOptionTypes';
 import { autoBases, useAutoRouteOptions, type AutoBase } from './useAutoRouteOptions';
@@ -19,11 +20,12 @@ export function poolModelOption(pool: RoutePool): ComposerModelOption {
     modelNote: `Picks a level per message: ${members}`, poolEffort: pool.members.map((member) => member.effort ?? '') };
 }
 
-/** The saved pool choice when the pool list does not hold it: still reading, unreadable, or deleted. */
+/** The saved pool choice when the pool list does not hold it: still reading, unreadable, or deleted. A list that could not
+ * be read is the host's own failure (logged where the read failed); the saved choice stays as it is, unstamped. */
 function savedPoolOption(poolId: string, read: PoolRead | null): ComposerModelOption {
   const row = { ...poolModelOption({ pool_id: poolId, name: 'Route pool', members: [] }), key: `saved:${poolOptionKey(poolId)}` };
   if (!read) return { ...row, modelNote: 'Reading route pools…', inventoryStatus: 'reading' };
-  if (read.cause) return { ...row, unavailableReason: `Route pools could not be read: ${read.cause}`, inventoryStatus: 'unavailable' };
+  if (read.cause) return row;
   return { ...row, label: 'Deleted pool', unavailableReason: 'This pool no longer exists. Choose a model or another pool.' };
 }
 
@@ -38,7 +40,11 @@ export function useComposerModelPicker(client: HostClient, topology: ProviderTop
   useEffect(() => {
     let live = true;
     const load = () => { void client.routePoolsList().then((pools) => { if (live) setRead({ pools, cause: '' }); })
-      .catch((error: unknown) => { if (live) setRead({ pools: [], cause: error instanceof Error ? error.message : 'host unavailable' }); }); };
+      .catch((error: unknown) => {
+        const cause = error instanceof Error && error.message ? error.message : 'unreadable';
+        reportActiveUIEvent({ level: 'warn', event: 'composer.route_pools.read_failed', surface: 'chat', cause });
+        if (live) setRead({ pools: [], cause });
+      }); };
     load();
     window.addEventListener(ROUTE_POOLS_CHANGED, load);
     return () => { live = false; window.removeEventListener(ROUTE_POOLS_CHANGED, load); };

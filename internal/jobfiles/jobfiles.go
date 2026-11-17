@@ -141,16 +141,8 @@ func (s *Store) List(kind string) ([]Job, error) {
 			return nil, ErrWriteUnconfirmed
 		}
 	}
-	if s.active == nil {
-		jobs, found, err := s.readFolderLocked(Folder, "")
-		failures = found
-		if err != nil {
-			return nil, err
-		}
-		s.active = make(map[string]Job, len(jobs))
-		for _, job := range jobs {
-			s.active[job.ID] = job
-		}
+	if failures, err = s.ensureActiveLocked(); err != nil {
+		return nil, err
 	}
 	jobs := make([]Job, 0, len(s.active))
 	for _, job := range s.active {
@@ -160,6 +152,23 @@ func (s *Store) List(kind string) ([]Job, error) {
 	}
 	sortJobs(jobs)
 	return jobs, nil
+}
+
+// ensureActiveLocked builds the in-process index of the active folder on its
+// first use, and again after a write whose outcome is unknown dropped it.
+func (s *Store) ensureActiveLocked() ([]jobReadFailure, error) {
+	if s.active != nil {
+		return nil, nil
+	}
+	jobs, failures, err := s.readFolderLocked(Folder, "")
+	if err != nil {
+		return failures, err
+	}
+	s.active = make(map[string]Job, len(jobs))
+	for _, job := range jobs {
+		s.active[job.ID] = job
+	}
+	return failures, nil
 }
 
 func cloneJob(job Job) Job {

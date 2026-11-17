@@ -64,8 +64,8 @@ func (s *Store) noteGlobalWorkDependencies(issues []seam.GlobalWorkIssue, checke
 	s.globalWorkFailures = current
 }
 
-func (s *Store) logGlobalWorkObservation(candidates, running, holds, unobserved, jobsUnobserved int) {
-	key := fmt.Sprintf("%d:%d:%d:%d:%d", candidates, running, holds, unobserved, jobsUnobserved)
+func (s *Store) logGlobalWorkObservation(operations, running, holds, unobserved, jobsUnobserved int) {
+	key := fmt.Sprintf("%d:%d:%d:%d:%d", operations, running, holds, unobserved, jobsUnobserved)
 	s.globalWorkMu.Lock()
 	if key == s.globalWorkDiagnostic {
 		s.globalWorkMu.Unlock()
@@ -73,5 +73,5 @@ func (s *Store) logGlobalWorkObservation(candidates, running, holds, unobserved,
 	}
 	s.globalWorkDiagnostic = key
 	s.globalWorkMu.Unlock()
-	s.log.Debug("global work activity observed", "module", "conversation", "diagnostic", "retained_dispatch_qualification", "candidates", candidates, "running", running, "holds", holds, "unobserved", unobserved, "job_unobserved", jobsUnobserved)
+	s.log.Debug("global work activity observed", "module", "conversation", "source", "in_process_owners", "operations", operations, "running", running, "holds", holds, "unobserved", unobserved, "job_unobserved", jobsUnobserved)
 }

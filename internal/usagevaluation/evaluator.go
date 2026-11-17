@@ -3,6 +3,7 @@ package usagevaluation
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -106,7 +107,12 @@ func (e *Evaluator) valueOne(ctx context.Context, view seam.UsageAttemptView, pr
 	}
 	request.MeasurementFingerprint = fingerprint
 	item.MeasurementFingerprint, item.Kind = fingerprint, request.Kind
-	if rc := view.RecordedCost; rc != nil {
+	if rc := view.RecordedCost; rc != nil && pricedAsOneRequest(rc, view) {
+		slog.Debug("usage valuation: recorded cost valued again", "module", "usage", "attempt_id", request.AttemptID,
+			"decision", "revalue_recorded_line", "cause", "turn_sum_decided_band", "recorded_band", rc.ContextBand,
+			"recorded_amount", rc.Amount, "recorded_currency", rc.Currency, "turn_input_tokens", tokenText(view.Counters.InputTokens),
+			"last_request_input_tokens", tokenText(lastInput(view.LastObservation)), "context_threshold_tokens", tokenText(rc.ContextThresholdTokens))
+	} else if rc != nil {
 		b := view.Attribution.SelectedBinding
 		amount, currency := rc.Amount, rc.Currency
 		item.State = seam.UsageValuationEstimated
@@ -119,7 +125,8 @@ func (e *Evaluator) valueOne(ctx context.Context, view seam.UsageAttemptView, pr
 			CalculationVersion: "recorded", CalculatedAt: rc.At, RateSource: "recorded_usage_line",
 			ContextBand: rc.ContextBand, ContextThresholdTokens: rc.ContextThresholdTokens}
 		if rc.ContextBand != "" {
-			item.Estimate.ContextBandBasis, item.Estimate.ContextAboveThreshold = recordedBand(rc, view.Counters.InputTokens)
+			est := item.Estimate
+			est.ContextBandBasis, est.ContextBandRequestInputTokens, est.ContextAboveThreshold = recordedBand(rc, view)
 		}
 		return item, nil
 	}

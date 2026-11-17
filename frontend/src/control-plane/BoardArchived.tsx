@@ -4,7 +4,6 @@ import { BoardOrphanSidecars } from './BoardOrphanSidecars';
 import type { ArchivedJob } from '../bridge/generated/jobFiles.gen';
 import type { useArchivedJobs } from './useArchivedJobs';
 import type { OllamaSetupJob } from '../bridge/onboardingLocalClient';
-import { BoardSetupReview } from './BoardSetupReview';
 import { RowMenuName, useRowMenu } from '../primitives/menu';
 import { bindRowMenu } from '../primitives/menu/rowMenuTypes';
 import { archivedRowMenu } from './boardRowMenu';
@@ -13,7 +12,7 @@ import { copyFromRowMenu } from './rowMenuActions';
 type Archived = ReturnType<typeof useArchivedJobs>;
 const KIND_WORD: Readonly<Record<string, string>> = { command: 'Command job', dag: 'Job run', goal: 'Goal', child: 'Child agent', embedding_setup: 'Ollama setup' };
 
-function ArchivedRow({ job, archived, onOpenConversation, setupJob, setupIsCurrent, setupBusy, setupError, onAcknowledgeSetup }: { job: ArchivedJob; archived: Archived; onOpenConversation: (id: string) => Promise<void>; setupJob?: OllamaSetupJob; setupIsCurrent: (job: OllamaSetupJob) => boolean; setupBusy: boolean; setupError?: string; onAcknowledgeSetup?: (job: OllamaSetupJob) => void }) {
+function ArchivedRow({ job, archived, onOpenConversation, setupJob, setupIsCurrent }: { job: ArchivedJob; archived: Archived; onOpenConversation: (id: string) => Promise<void>; setupJob?: OllamaSetupJob; setupIsCurrent: (job: OllamaSetupJob) => boolean }) {
   const [confirming, setConfirming] = useState(false);
   const confirmDescription = useId();
   const deleteButton = useRef<HTMLButtonElement>(null);
@@ -55,7 +54,7 @@ function ArchivedRow({ job, archived, onOpenConversation, setupJob, setupIsCurre
     </div>
     {confirming && <p id={confirmDescription}>{job.kind === 'dag' ? <>Delete {name} and its log? A record of its actions will be kept to recognize retries. It may include the original task instructions.</> : <>Delete {name} and its log for good?</>}</p>}
     {job.delivery_review && <div><p role="status">{job.delivery_review}</p>{job.owner_conversation_id && <button type="button" disabled={opening} onClick={() => void openParent()} aria-label={`Open parent conversation for ${name}`}>{opening ? 'Opening…' : 'Open parent conversation'}</button>}</div>}
-    {job.kind === 'embedding_setup' && setupJob && onAcknowledgeSetup && <BoardSetupReview job={setupJob} busy={setupBusy} stale={setupStale} error={setupError} onAcknowledge={onAcknowledgeSetup} />}
+    {/* An archived setup has nothing to mark as reviewed until it is unarchived; Unarchive is on the row. */}
     {openError && <p role="alert"><CodedMessage text={openError} /></p>}
     {archived.rowErrors[job.id] && <p className="boardSurface__error" role="alert">{archived.rowErrors[job.id]}</p>}
     {menu.element}
@@ -74,14 +73,14 @@ function ExactChildReview({ job, onOpenConversation }: { job: ArchivedJob; onOpe
   return <div aria-label="Archived child review result">
     <p><strong>{job.title || job.id}</strong> · Child agent · {job.state} · ID: {job.id}</p>
     {job.cause && <p>{job.cause}</p>}
-    <p role="status">{job.delivery_review || 'No delivery warning was found in the retained child evidence.'}</p>
+    {job.delivery_review && <p role="status">{job.delivery_review}</p>}
     {job.delivery_review && job.owner_conversation_id && <button type="button" disabled={opening} onClick={() => void open()}>{opening ? 'Opening…' : 'Open parent conversation'}</button>}
     {error && <p role="alert"><CodedMessage text={error} /></p>}
   </div>;
 }
 
 /** Archived jobs, read when opened. Unarchive returns a job to Recent jobs. */
-export function BoardArchived({ archived, onOpenConversation, setupJobs = [], setupIsCurrent, setupBusy, setupErrors, onAcknowledgeSetup }: { archived: Archived; onOpenConversation: (id: string) => Promise<void>; setupJobs?: readonly OllamaSetupJob[]; setupIsCurrent: (job: OllamaSetupJob) => boolean; setupBusy?: ReadonlySet<string>; setupErrors?: Readonly<Record<string, string>>; onAcknowledgeSetup?: (job: OllamaSetupJob) => void }) {
+export function BoardArchived({ archived, onOpenConversation, setupJobs = [], setupIsCurrent }: { archived: Archived; onOpenConversation: (id: string) => Promise<void>; setupJobs?: readonly OllamaSetupJob[]; setupIsCurrent: (job: OllamaSetupJob) => boolean }) {
   const jobs = archived.page?.jobs ?? [];
   const [reviewID, setReviewID] = useState('');
   return <section className="boardWork" aria-labelledby="board-archived-heading">
@@ -99,7 +98,7 @@ export function BoardArchived({ archived, onOpenConversation, setupJobs = [], se
       {Object.entries(archived.rowErrors).filter(([id]) => !jobs.some((job) => job.id === id) && !(archived.page?.orphan_sidecars ?? []).some((row) => row.id === id)).map(([id, message]) =>
         <p className="boardSurface__error" role="alert" key={id}>{id}: {message} <button type="button" disabled={archived.busy.has(id)} onClick={() => archived.retry(id)}>Retry</button></p>)}
       {archived.page && jobs.length === 0 && (archived.page.orphan_sidecars ?? []).length === 0 && <p className="boardSurface__empty">Nothing is archived.</p>}
-      {jobs.length > 0 && <ul>{jobs.map((job) => <ArchivedRow key={job.id} job={job} archived={archived} onOpenConversation={onOpenConversation} setupJob={setupJobs.find((item) => item.job_id === job.id && item.archived)} setupIsCurrent={setupIsCurrent} setupBusy={setupBusy?.has(`setup:${job.id}`) ?? false} setupError={setupErrors?.[`setup:${job.id}`]} onAcknowledgeSetup={onAcknowledgeSetup} />)}</ul>}
+      {jobs.length > 0 && <ul>{jobs.map((job) => <ArchivedRow key={job.id} job={job} archived={archived} onOpenConversation={onOpenConversation} setupJob={setupJobs.find((item) => item.job_id === job.id && item.archived)} setupIsCurrent={setupIsCurrent} />)}</ul>}
       <BoardOrphanSidecars archived={archived} />
       {archived.page?.has_more && <button type="button" disabled={archived.loading || archived.loadingMore} onClick={() => void archived.loadMore()}>{archived.loadingMore ? 'Loading…' : 'Load more archived jobs'}</button>}
     </>}

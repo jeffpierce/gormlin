@@ -87,12 +87,13 @@ func threadWarning(msg InboundMessage, session *seam.ProviderSession) bool {
 // Codex can compact its own context mid-turn. The card makes the meter's
 // drop explainable at the moment it happens.
 func (e turnEmitter) startCompaction(itemID string) error {
-	e.log.Info("codex: native context compaction started", e.coordinates("item_id", itemID)...)
+	e.compactionStarted(itemID)
 	return e.a.openStatusCard(e.sink, e.seq, e.messageID, &e.signals.compaction, statusCardID("codex-compaction"),
 		"Codex compacting context", map[string]any{"item_id": itemID})
 }
 
 func (e turnEmitter) finishCompaction(itemID string) error {
+	e.compactionFinished(itemID)
 	if !e.signals.compaction.open {
 		if err := e.a.openStatusCard(e.sink, e.seq, e.messageID, &e.signals.compaction, statusCardID("codex-compaction"),
 			"Codex compacting context", map[string]any{"item_id": itemID}); err != nil {

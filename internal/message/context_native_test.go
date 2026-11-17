@@ -73,8 +73,9 @@ func TestNativeCompactionRemoteImportDoesNotInventCheckpoint(t *testing.T) {
 			job.cmd.ConversationID = "retained-conversation"
 			req := seam.DispatchRequest{Command: job.cmd, Continuation: &seam.ContinuationControl{Decision: prior}}
 			req.History.Conversation.HeadID, req.History.Conversation.Generation = prior.SourceHead, prior.SourceGeneration
+			var budgeted *seam.DispatchContextBudget
 			out, err := a.prepareNativeContext(context.Background(), job, nativeCompactionDecisionAdapter{
-				result: seam.NativeContextCompactionResult{Decision: decision}}, req)
+				result: seam.NativeContextCompactionResult{Decision: decision}}, req, &budgeted)
 			if checkpoints.saves != 0 {
 				t.Fatal("an import was falsely retained as completed remote compaction")
 			}
@@ -123,8 +124,9 @@ func TestNativeCompactionReceivesAcceptedToolAndAgentSnapshot(t *testing.T) {
 	}
 	req.Command.Input = seam.TextContent(string(childInput))
 	req.History.Entries = []seam.TranscriptEntry{{Input: seam.TextContent(string(childInput))}}
+	var budgeted *seam.DispatchContextBudget
 	_, err = a.prepareNativeContext(context.Background(), job, nativeCompactionDecisionAdapter{capture: &captured,
-		result: seam.NativeContextCompactionResult{Decision: imported}}, req)
+		result: seam.NativeContextCompactionResult{Decision: imported}}, req, &budgeted)
 	if err != nil {
 		t.Fatal(err)
 	}

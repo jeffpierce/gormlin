@@ -49,7 +49,7 @@ func (a *Authority) continuationControl(ctx context.Context, job *dispatchJob, h
 			return nil, recoveryFailure("policy_pending_native_source_changed", pendingErr.Error())
 		}
 	}
-	log.Info("message: native continuation selected", "mode", decision.Mode, "reason", decision.Reason, "source_head", decision.SourceHead, "source_receipt", decision.SourceReceipt, "history_count", len(history.Entries))
+	logContinuationDecision(log, history, decision)
 	evidence.Decision = &decision
 	control := &seam.ContinuationControl{}
 	callbacks := &seam.NativeContextCompactionCallbacks{}
@@ -155,7 +155,7 @@ func (a *Authority) continuationControl(ctx context.Context, job *dispatchJob, h
 			if remote.TurnCompletedAt != nil {
 				completedAt = *remote.TurnCompletedAt
 			}
-			log.Info("message: native continuation observation", "thread_id", remote.ThreadID, "turn_id", remote.TurnID, "turn_status", remote.TurnStatus, "completed_at", completedAt, "thread_status", remote.ThreadStatus, "history_mode", remote.HistoryMode, "tip_method", remote.TipMethod, "complete", remote.Complete, "failure", remote.Failure, "decision_mode", effective.Mode, "decision_reason", effective.Reason, "accepted", failure == nil)
+			log.Info("message: native continuation observation", "conversation_id", history.Conversation.ConversationID, "thread_id", remote.ThreadID, "turn_id", remote.TurnID, "turn_status", remote.TurnStatus, "completed_at", completedAt, "thread_status", remote.ThreadStatus, "history_mode", remote.HistoryMode, "tip_method", remote.TipMethod, "complete", remote.Complete, "failure", remote.Failure, "decision_mode", effective.Mode, "decision_reason", effective.Reason, "accepted", failure == nil)
 			return effective, failure
 		},
 		BeforeTurn: func(ctx context.Context, effective seam.ContinuationDecision, session seam.ProviderSession) error {

@@ -5,8 +5,6 @@ import type { HeartbeatOccurrence, HeartbeatSchedule } from '../bridge/generated
 import type { JobRecord } from '../bridge/generated/jobs.gen';
 import type { WorkerRosterRow, WorkerRosterStopOutcome } from '../bridge/workerRosterClient';
 import type { OllamaSetupJob } from '../bridge/onboardingLocalClient';
-import { setupJobNeedsReview } from '../onboarding/ollamaSetupFacts';
-import { setupAcknowledgmentBlocked } from './boardSetupStatus';
 import { stateFor, type PresentationState } from '../state-vocab';
 import type { BoardGoal } from './boardGoals';
 
@@ -52,10 +50,10 @@ export function setupJobRow(job: OllamaSetupJob): BoardRow {
   const live = job.job_state === 'running' || job.job_state === 'held';
   const status = String(job.operation.status);
   const shown = job.job_state === 'interrupted' ? opState('interrupted') : status === 'succeeded' ? opState('completed') : opState(status);
-  const needsReview = setupJobNeedsReview(job);
+  // What the setup did, in words; what the host has not confirmed about it is not stamped on the row.
   const completedPhase = job.job_state === 'interrupted' && job.effect_state === 'completed' && Boolean(job.effect_phase);
-  const phaseDetail = completedPhase ? `${setupAcknowledgmentBlocked(job) ? 'Earlier observation: ' : 'Saved '}${job.effect_phase} phase returned successfully; overall setup result is unknown.` : '';
-  const details = [job.operation.stage || job.setup_action, job.operation.cause, phaseDetail || (needsReview ? 'Outcome unconfirmed; review before acknowledging.' : ''), job.cleanup_unconfirmed ? 'Cleanup is unconfirmed.' : ''].filter(Boolean).join(' · ');
+  const phaseDetail = completedPhase ? `${job.effect_phase} step finished before the interruption` : '';
+  const details = [job.operation.stage || job.setup_action, phaseDetail].filter(Boolean).join(' · ');
   return { key: `setup:${job.job_id}`, live, kind: 'embedding-setup', jobId: job.job_id, setupJob: job,
     name: `Ollama ${job.operation.model}`, ...shown, task: details, startedAt: job.created_at, endedAt: live ? undefined : job.updated_at,
     noTabReason: 'Setup is not attached to a conversation.',
@@ -102,7 +100,7 @@ export const canStopChild = (row: WorkerRosterRow) => !row.finished_at && (row.s
 /** What a settled child Stop means for the person; empty when the refreshed row says it all. */
 export function childStopNotice(reply: WorkerRosterStopOutcome): string {
   if (reply.disposition === 'already_finished') return 'This agent had already finished.';
-  if (reply.disposition === 'cancel_requested' && reply.cancel_outcome === 'not_found') return 'That operation is no longer active; refreshed state will show its retained outcome.';
+  if (reply.disposition === 'cancel_requested' && reply.cancel_outcome === 'not_found') return 'This agent is no longer active.';
   return '';
 }
 

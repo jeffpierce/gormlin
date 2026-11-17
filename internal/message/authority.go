@@ -220,7 +220,6 @@ func (a *Authority) Close() {
 	a.admissionWG.Wait()
 	a.requestShutdownCancellation()
 	a.releasePendingWorkOnShutdown()
-	a.releasePendingGUIOnShutdown()
 	a.stopOnce.Do(func() { close(a.stopCh) })
 	a.workerWG.Wait()
 	a.activeWG.Wait()

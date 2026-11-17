@@ -29,7 +29,7 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 	req.ContextPreparationNoEffect = nil
 	store, supported := a.store.(seam.ContextCheckpointStore)
 	if req.Purpose == "" && req.Binding.ExecutionMode == seam.ExecutionModeNativeAgent {
-		return a.prepareNativeContext(ctx, job, adapter, req)
+		return a.prepareNativeContext(ctx, job, adapter, req, budgeted)
 	}
 	if !supported || req.Purpose != "" {
 		prepared, err := contextplan.Project(req, nil)

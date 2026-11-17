@@ -1,33 +1,26 @@
-import { useId } from 'react';
 import type { OllamaSetupJob } from '../bridge/onboardingLocalClient';
 import { setupJobNeedsReview } from '../onboarding/ollamaSetupFacts';
 import { setupAcknowledgmentBlocked } from './boardSetupStatus';
 
+const ACTION_WORD: Readonly<Record<string, string>> = { install: 'Install', pull: 'Pull', start: 'Start' };
+
+/** What an interrupted Ollama setup left for the person: one line saying what was interrupted, and Mark as reviewed
+ * when it can be marked now. An archived, running or still-saving setup offers nothing to mark, so nothing is drawn;
+ * what the host has not confirmed (the outcome, the cleanup) is its own bookkeeping and stays in its diagnostics. */
 export function BoardSetupReview({ job, busy, stale = false, error, onAcknowledge }: {
   job: OllamaSetupJob; busy: boolean; stale?: boolean; error?: string; onAcknowledge: (job: OllamaSetupJob) => void;
 }) {
-  const noticeId = useId();
-  const needsReview = setupJobNeedsReview(job);
-  const completedPhase = job.job_state === 'interrupted' && job.effect_state === 'completed' && Boolean(job.effect_phase);
-  const persistenceBlocked = setupAcknowledgmentBlocked(job);
   const active = job.job_state === 'running' || job.job_state === 'held';
-  // A setup row whose last read failed stays disabled until the next push reads it again; that is not drawn as a notice.
-  const blockedReason = [
-    job.persistence_in_flight ? 'Saving the setup status is in progress.' : '',
-    job.archived ? 'Unarchive this job before acknowledging it.' : '',
-    persistenceBlocked && !job.persistence_in_flight && !job.archived ? 'Retry saving the setup status in Context setup history before acknowledging it.' : '',
-    active ? 'The setup owner is still active.' : '',
-  ].filter(Boolean).join(' ');
-  if (!needsReview && !completedPhase && !job.cleanup_unconfirmed && !error) return null;
+  const canMark = setupJobNeedsReview(job) && !active && !job.archived && !stale && !setupAcknowledgmentBlocked(job);
+  if (!canMark && !error) return null;
+  const target = `${job.operation.model} on ${job.operation.endpoint}`;
+  const finishedStep = job.job_state === 'interrupted' && job.effect_state === 'completed' && job.effect_phase;
   return <div>
-    {completedPhase && <p>{stale || persistenceBlocked ? 'The earlier observation shows the ' : 'The saved '}{job.effect_phase} phase returned successfully. The overall setup result for {job.operation.model} on {job.operation.endpoint} is unknown.</p>}
-    {needsReview && <>{!completedPhase && <p>The result of the earlier {job.setup_action} action for {job.operation.model} on {job.operation.endpoint} is unknown. Check what happened before acknowledging it.</p>}
-      {blockedReason && <p id={noticeId} role="status">{blockedReason}</p>}
-      <button type="button" disabled={busy || stale || Boolean(blockedReason)} onClick={() => onAcknowledge(job)}
-        aria-describedby={blockedReason ? noticeId : undefined}
-        aria-label={completedPhase ? `Acknowledge review of interrupted setup for ${job.operation.model} on ${job.operation.endpoint}` : `Acknowledge unknown setup result for ${job.operation.model} on ${job.operation.endpoint}`}>{busy ? 'Saving acknowledgment.' : completedPhase ? 'I reviewed this interrupted setup' : 'I checked this result; acknowledge uncertainty'}</button></>}
-    {job.cleanup_unconfirmed && <p>Process or staging cleanup is unconfirmed. Acknowledging the outcome does not confirm cleanup.</p>}
-    {busy && <span role="status">Saving setup acknowledgment.</span>}
+    {canMark && <p>{finishedStep
+      ? `${ACTION_WORD[job.effect_phase] ?? 'The'} step for ${target} finished; the setup was interrupted after it.`
+      : `${ACTION_WORD[job.setup_action] ?? 'Setup'} of ${target} was interrupted.`}</p>}
+    {canMark && <button type="button" disabled={busy} onClick={() => onAcknowledge(job)}
+      aria-label={`Mark the interrupted setup of ${target} as reviewed`}>{busy ? 'Saving…' : 'Mark as reviewed'}</button>}
     {error && <p role="alert">{error}</p>}
   </div>;
 }

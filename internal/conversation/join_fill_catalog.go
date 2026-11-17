@@ -35,24 +35,34 @@ func listConversationFacts(ctx context.Context) ([]conversationFacts, error) {
 
 // listConversationFactsTraced is listConversationFacts counting, in trace,
 // what it did with each transcript. The directory is listed every time, so a
-// transcript another process added or removed is in or out of the next list;
-// a conversation whose parsed lines did not change is answered from the facts
-// kept on them (transcript_catalog_facts.go).
+// transcript another process added or removed is in or out of the next list.
+// A conversation this process holds parsed is answered from the facts kept
+// on its lines; every other one from its saved summary, made from its
+// transcript when missing or out of date (transcript_summary_book.go).
 func listConversationFactsTraced(ctx context.Context, trace *catalogTrace) ([]conversationFacts, error) {
 	files, err := settledFiles()
 	if err != nil {
 		return nil, err
 	}
-	ids, err := files.ConversationIDs(ctx)
+	rebuiltBefore := files.book().rebuiltTotal()
+	entries, err := files.summaries(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if trace != nil {
-		trace.listed = len(ids)
+		trace.listed = len(entries)
+		trace.loaded += files.book().rebuiltTotal() - rebuiltBefore
 	}
-	out := make([]conversationFacts, 0, len(ids))
-	for _, id := range ids {
-		facts, err := files.conversationFacts(ctx, seam.OpaqueID(id), trace)
+	out := make([]conversationFacts, 0, len(entries))
+	for _, entry := range entries {
+		id := entry.id
+		facts, open, err := files.openFacts(seam.OpaqueID(id), trace)
+		if !open {
+			facts, err = entry.sum.listFacts()
+			if trace != nil {
+				trace.summaries++
+			}
+		}
 		var typed seam.TypedError
 		if errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing {
 			// One transcript that does not state a conversation is reported
@@ -80,7 +90,7 @@ func listConversationFactsTraced(ctx context.Context, trace *catalogTrace) ([]co
 		out = append(out, facts)
 	}
 	slog.Default().Debug("conversation catalog: transcripts listed", "module", string(seam.ModuleConversation),
-		"transcripts", len(ids), "conversations", len(out))
+		"transcripts", len(entries), "conversations", len(out))
 	return out, nil
 }
 

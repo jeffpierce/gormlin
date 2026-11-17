@@ -28,6 +28,21 @@ type threadReadResult struct {
 }
 
 func (a *Adapter) prepareSession(ctx context.Context, req seam.DispatchRequest, hostMCP *hostMCPOperation) (*seam.ProviderSession, *seam.TypedError, error) {
+	session, _, failure, err := a.prepareSessionNoted(ctx, req, hostMCP)
+	return session, failure, err
+}
+
+// prepareSessionNoted opens the turn's thread: it resumes the decided thread
+// whatever its latest turn's state, and imports into a new thread only when
+// the decision says so or Codex refused the resume. refusal is Codex's own
+// answer to that refused resume, for the import record.
+func (a *Adapter) prepareSessionNoted(ctx context.Context, req seam.DispatchRequest, hostMCP *hostMCPOperation) (*seam.ProviderSession, string, *seam.TypedError, error) {
+	refusal := ""
+	session, failure, err := a.openContinuedThread(ctx, req, hostMCP, &refusal)
+	return session, refusal, failure, err
+}
+
+func (a *Adapter) openContinuedThread(ctx context.Context, req seam.DispatchRequest, hostMCP *hostMCPOperation, refusal *string) (*seam.ProviderSession, *seam.TypedError, error) {
 	control := req.Continuation
 	decision := control.Decision
 	method := methodThreadStart
@@ -118,6 +133,12 @@ func (a *Adapter) prepareSession(ctx context.Context, req seam.DispatchRequest, 
 	raw, err := hostMCP.openThread(ctx, a.transport, method, params)
 	if err != nil {
 		if method == methodThreadResume {
+			answer, answered := codexResumeRefusal(err)
+			if !answered {
+				// Not Codex refusing (a lost reply, a closed process, a host
+				// failure): the turn fails and the next one resumes again.
+				return session, nil, fmt.Errorf("codex: %s failed: %w", method, err)
+			}
 			effective, failure := control.Authorize(ctx, seam.RemoteContinuation{Failure: "thread_resume_failed"})
 			if failure != nil {
 				return session, failure, nil
@@ -125,12 +146,16 @@ func (a *Adapter) prepareSession(ctx context.Context, req seam.DispatchRequest, 
 			if effective.Mode == seam.ContinuationResume {
 				return session, continuationObservationFailure("thread_resume_failed"), nil
 			}
+			refused := session.ProviderSessionID
 			control.Decision, decision, session = effective, effective, nil
 			params, standingState, err = paramsFor(decision.Mode)
 			if err != nil {
 				return nil, standingInstructionValidationFailure(), nil
 			}
-			a.log.Info("codex: resume failed; starting a new thread for canonical import", "reason", decision.Reason)
+			*refusal = answer
+			a.log.Warn("codex: Codex refused to resume the thread; starting a new thread for one import", "conversation_id", req.Command.ConversationID,
+				"thread_id", refused, "codex_error", answer, "reason", decision.Reason,
+				"effect", "the earlier Codex thread and its compaction are not continued; saved history is imported once")
 			raw, err = hostMCP.openThread(ctx, a.transport, methodThreadStart, params)
 			if err != nil {
 				return nil, nil, fmt.Errorf("codex: thread/start after continuation import failed: %w", err)
@@ -164,29 +189,13 @@ func (a *Adapter) prepareSession(ctx context.Context, req seam.DispatchRequest, 
 		if json.Unmarshal(raw, &result) != nil || result.Thread.ID == "" {
 			return nil, nil, fmt.Errorf("codex: thread/start after continuation import returned no thread ID")
 		}
-		a.log.Info("codex: resume identity differed; started a new thread for canonical import", "reason", decision.Reason, "thread_id", result.Thread.ID)
+		*refusal = "resume answered for another thread"
+		a.log.Warn("codex: resume answered for another thread; started a new thread for one import", "conversation_id", req.Command.ConversationID,
+			"reason", decision.Reason, "thread_id", result.Thread.ID)
 	}
-	if session != nil {
-		effective, failure := control.Authorize(ctx, a.inspectTip(ctx, raw, true))
-		if failure != nil {
-			return session, failure, nil
-		}
-		if effective.Mode != seam.ContinuationResume {
-			control.Decision, decision, session = effective, effective, nil
-			params, standingState, err = paramsFor(decision.Mode)
-			if err != nil {
-				return nil, standingInstructionValidationFailure(), nil
-			}
-			raw, err = hostMCP.openThread(ctx, a.transport, methodThreadStart, params)
-			if err != nil {
-				return nil, nil, fmt.Errorf("codex: thread/start after continuation import failed: %w", err)
-			}
-			if json.Unmarshal(raw, &result) != nil || result.Thread.ID == "" {
-				return nil, nil, fmt.Errorf("codex: thread/start after continuation import returned no thread ID")
-			}
-			a.log.Info("codex: resumed thread tip changed; started a new thread for canonical import", "reason", decision.Reason, "thread_id", result.Thread.ID)
-		}
-	}
+	// A resumed thread is continued whatever its latest turn's state: Codex
+	// keeps a stopped, failed or interrupted turn in the thread and the next
+	// turn continues after it, so the tip is not read again here.
 	if session != nil {
 		// The installed app-server only accepts settings updates after an
 		// existing thread has been loaded by thread/resume. The resume

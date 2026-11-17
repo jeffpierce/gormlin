@@ -3,15 +3,40 @@ package seam
 import "context"
 
 // ContinuationSnapshot is read atomically with the accepted durable head.
-// Receipt is the completed or qualified Codex overflow receipt that produced
-// that head, never the latest
-// provider receipt by wall-clock time. Pending names unresolved paid attempts.
+// Receipt is the native session line the next native turn continues from:
+// the head's own line when it names a started provider turn, whatever that
+// turn's outcome, otherwise the newest earlier line that does (ThreadSource
+// then says which). It is never the latest provider receipt by wall-clock
+// time. Pending names unresolved paid attempts.
 type ContinuationSnapshot struct {
 	NativeContextCheckpoint *NativeContextCheckpoint
 	Receipt                 *Receipt
+	ThreadSource            *ContinuationThreadSource
 	Pending                 []OpaqueID
 	Recovery                *RecoveryGrant
 	NativeAbandon           *NativeAbandonContext
+}
+
+// ContinuationThreadSource says that Receipt came from an earlier head's line,
+// because the snapshot head's own lines name no started provider turn. Later
+// lists every head committed after that line's head, oldest first.
+type ContinuationThreadSource struct {
+	HeadID     OpaqueID
+	Generation int
+	Later      []ContinuationLaterTurn
+}
+
+// ContinuationLaterTurn is one head committed after the line's head: the
+// route that committed it (nil when no turn result names one) and whether it
+// left a native session line that names no started provider turn.
+type ContinuationLaterTurn struct {
+	HeadID      OpaqueID
+	Generation  int
+	OperationID OpaqueID
+	Outcome     Outcome
+	Binding     *BindingCoordinate
+	RouteModel  *RouteModelCoordinate
+	NativeLine  bool
 }
 
 type CredentialSource interface{ SourceIdentity() string }

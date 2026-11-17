@@ -107,6 +107,8 @@ func (s *CapturedAuthSession) Do(ctx context.Context, method string, params, out
 			}
 			if method == MethodTurnStart {
 				rejection.CauseChain = turnStartRejectionDetail(err)
+			} else if method == MethodThreadResume {
+				rejection.CauseChain = threadResumeRejectionDetail(err)
 			}
 			return rejection
 		}

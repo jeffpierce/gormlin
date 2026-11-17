@@ -59,6 +59,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 			settings, settingsErr = a.readGeneralSettings(ctx)
 		}
 	}
+	markAcceptStage(ctx, "admission_config")
 
 	env := seam.Envelope{
 		SchemaVersion:  seam.SchemaAccepted,
@@ -116,6 +117,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 			binding, provider, typedErr = a.selectProvider(ctx, revision, cmd)
 		}
 	}
+	markAcceptStage(ctx, "route_and_agent")
 	if typedErr == nil && routeModel == nil {
 		typedErr = expectedBindingFailure(cmd.ExpectedBinding, binding, provider)
 	}
@@ -198,6 +200,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	if roleErr != nil && typedErr == nil {
 		typedErr = roleErr
 	}
+	markAcceptStage(ctx, "request_settings")
 	if typedErr != nil {
 		log.Info("message: rejected at validation", "receipt", true, "reason", typedErr.Code, "decision_point", "route_selection",
 			"cause_type", typedErr.UnderlyingCause.Type, "cause", typedErr.UnderlyingCause.Message,
@@ -260,12 +263,6 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	// panic value itself is never logged or replaced with a synthetic refusal.
 	defer func() {
 		if value := recover(); value != nil {
-			if pending, ok := value.(retainedGUIPanic); ok {
-				if retained, _ := a.retainInboxStart(ctx, job, pending.accepted, pooled); retained != nil {
-					providerTransferred = true
-				}
-				panic(pending.value)
-			}
 			if pending, ok := value.(retainedWorkPanic); ok {
 				a.mu.Lock()
 				op.pendingWork = &pendingWorkAttempt{job: job, accepted: pending.accepted, pooled: pooled, owner: pending.owner}

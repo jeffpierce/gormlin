@@ -37,9 +37,11 @@ func isInboxSchema(schema string) bool {
 	return false
 }
 
+// inboxAuthority is the message owner's side of the inbox. Reading, editing or
+// removing a queued message starts nothing: a queued message is handed to a
+// turn by the send that queued it or by the pump when the running turn ends.
 type inboxAuthority interface {
 	SubmitInbox(context.Context, seam.InboxSubmit) (seam.InboxItem, error)
-	ResumeInbox(seam.AttachmentCoordinate)
 	StopConversation(context.Context, seam.AttachmentCoordinate, seam.InboxStopIntent) (seam.CancelOutcome, error)
 }
 
@@ -74,9 +76,6 @@ func conversationInboxRequest(ctx context.Context, env Envelope, deps Deps) (any
 		}
 		request.Endpoint = *deps.Endpoint
 		items, err := store.ListInbox(ctx, request.AttachmentCoordinate)
-		if err == nil {
-			authority.ResumeInbox(request.AttachmentCoordinate)
-		}
 		return seam.InboxListReply{Items: items}, err
 	case SchemaInboxEdit:
 		var request seam.InboxMutation
@@ -85,9 +84,6 @@ func conversationInboxRequest(ctx context.Context, env Envelope, deps Deps) (any
 		}
 		request.Endpoint = *deps.Endpoint
 		item, err := store.EditInbox(ctx, request, false)
-		if err == nil {
-			authority.ResumeInbox(request.AttachmentCoordinate)
-		}
 		return seam.InboxItemReply{Item: item}, err
 	case SchemaInboxRemove:
 		var request seam.InboxRemoveRequest
@@ -97,9 +93,6 @@ func conversationInboxRequest(ctx context.Context, env Envelope, deps Deps) (any
 		request.Endpoint = *deps.Endpoint
 		item, err := store.EditInbox(ctx, seam.InboxMutation{AttachmentCoordinate: request.AttachmentCoordinate, ItemID: request.ItemID,
 			ExpectedRevision: request.ExpectedRevision}, true)
-		if err == nil {
-			authority.ResumeInbox(request.AttachmentCoordinate)
-		}
 		return seam.InboxItemReply{Item: item}, err
 	case SchemaConversationStop:
 		var request seam.ConversationStopRequest
@@ -108,7 +101,6 @@ func conversationInboxRequest(ctx context.Context, env Envelope, deps Deps) (any
 		}
 		request.Endpoint = *deps.Endpoint
 		outcome, err := authority.StopConversation(ctx, request.AttachmentCoordinate, request.Intent)
-		authority.ResumeInbox(request.AttachmentCoordinate)
 		return seam.ConversationStopReply{Outcome: outcome}, err
 	}
 	return nil, errors.New("unsupported inbox request")

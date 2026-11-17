@@ -120,11 +120,12 @@ export function BoardAgentLane({ agent, tasks, parentConversationId, conversatio
   const title = task ? taskTitle(task) : 'no current task';
   const agentName = agent.display_name || agent.standing_agent_id;
   const laneDismissal = agent.dismissal;
-  const dismissDisabledReason = laneDismissal === undefined ? 'Dismiss unavailable: work state was not observed.'
-    : laneDismissal.reason === 'work_unsettled' ? 'Dismiss unavailable while work is unsettled.' : undefined;
+  // Why Dismiss is withheld, for the menu and the button; never drawn as text.
+  const dismissDisabledReason = laneDismissal === undefined ? 'no_dismissal_state'
+    : laneDismissal.reason === 'work_unsettled' ? 'work_unsettled' : undefined;
   const dismissBusy = dismissal.dismissing(agent.standing_agent_id);
   const stopScopeMatches = taskActions.scope?.run_id === runId && taskActions.scope?.task_id === task?.task_id;
-  const stopBusy = taskActions.pending || taskActions.unanswered;
+  const stopBusy = taskActions.pending;
   const canStop = Boolean(task && attempt) && attempt !== undefined && cancelableAttemptStates.has(attempt.state) && !attempt.cancel_requested && !runStopRequested;
   const stopRequested = attempt?.cancel_requested === true;
   const stopLabel = stopScopeMatches && taskActions.pending ? 'Stopping…' : stopRequested ? 'Stop requested' : 'Stop';
@@ -158,14 +159,14 @@ export function BoardAgentLane({ agent, tasks, parentConversationId, conversatio
       </div>
       <div className="boardLane__elapsed"><span aria-label={elapsed.known ? `Elapsed ${elapsed.text}` : 'Elapsed time not reported'}>{elapsed.text}</span></div>
       <div className="boardLane__actions">
-        {!parentOnly && <button type="button" onClick={() => { void openConversation(childId); }} disabled={!childId || opening !== null}
-          aria-label={!childId ? `Open tab unavailable for ${agentName}: no observed child conversation` : `Open child conversation for ${navigationTitle}`}>{opening === childId ? 'Opening…' : 'Open tab'}</button>}
+        {!parentOnly && childId && <button type="button" onClick={() => { void openConversation(childId); }} disabled={opening !== null}
+          aria-label={`Open child conversation for ${navigationTitle}`}>{opening === childId ? 'Opening…' : 'Open tab'}</button>}
         {(canStop || stopRequested) && <button type="button" className="boardLane__stop" onClick={stopTask} disabled={!canStop || stopBusy}
           aria-label={`${stopLabel} for ${agentName}'s current task`}>{stopLabel}</button>}
       </div>
     </div>
     {error && <p className="boardSurface__error" role="alert"><CodedMessage text={error} /></p>}
-    {stopScopeMatches && taskActions.error && <p className="boardSurface__error" role="alert">Stop: {taskActions.error} {taskActions.unanswered ? 'Check the original command from Jobs before retrying.' : ''}</p>}
+    {stopScopeMatches && taskActions.error && <p className="boardSurface__error" role="alert">Stop: {taskActions.error}</p>}
     {expanded && <div className="boardLane__details">
       {tasks.length > 0 ? <ul>{tasks.map((item) => <li key={item.task_id}>
         <button type="button" onClick={() => onInspect(item.task_id)} aria-current={item.task_id === selectedTaskId ? 'true' : undefined}>{taskTitle(item)}</button>
@@ -177,8 +178,9 @@ export function BoardAgentLane({ agent, tasks, parentConversationId, conversatio
       <div className="boardLane__more">
         {parentConversationId && <button type="button" onClick={() => { void openConversation(parentConversationId); }} disabled={opening !== null}
           aria-label={`Open parent conversation for ${agentName}`}>{opening === parentConversationId ? 'Opening…' : 'Open parent'}</button>}
-        <button type="button" onClick={() => dismissal.dismiss(agent.standing_agent_id)} disabled={dismissal.pending || dismissDisabledReason !== undefined}
-          title={dismissDisabledReason} aria-label={dismissDisabledReason ?? `Dismiss ${agentName} from this Board view`}>{dismissBusy ? 'Checking…' : 'Dismiss'}</button>
+        {/* Dismiss is offered only when it can be used; a reason for a missing control is not drawn. */}
+        {dismissDisabledReason === undefined && <button type="button" onClick={() => dismissal.dismiss(agent.standing_agent_id)} disabled={dismissal.pending}
+          aria-label={`Dismiss ${agentName} from this Board view`}>{dismissBusy ? 'Checking…' : 'Dismiss'}</button>}
       </div>
     </div>}
     {menu.element}

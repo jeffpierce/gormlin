@@ -2,52 +2,45 @@ package conversation
 
 import (
 	"context"
-	"errors"
-	"reflect"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type globalWorkActivityProbe struct {
-	calls []seam.OpaqueID
-	work  map[seam.OpaqueID][]seam.ActiveWorkItem
+	calls int
+	work  []seam.ActiveWorkItem
 }
 
 func (p *globalWorkActivityProbe) ReadActiveWork(context.Context, seam.OpaqueID, seam.OpaqueID) (seam.AgentActivitySnapshot, error) {
 	return seam.AgentActivitySnapshot{}, nil
 }
 
-func (p *globalWorkActivityProbe) ReadAgentWork(_ context.Context, agent seam.OpaqueID) (seam.AgentActivitySnapshot, error) {
-	p.calls = append(p.calls, agent)
-	if agent == "missing" {
-		return seam.AgentActivitySnapshot{}, errors.New("activity unavailable")
-	}
-	return seam.AgentActivitySnapshot{StandingAgentID: agent, Available: true, Operations: p.work[agent]}, nil
+func (p *globalWorkActivityProbe) ReadAgentWork(context.Context, seam.OpaqueID) (seam.AgentActivitySnapshot, error) {
+	return seam.AgentActivitySnapshot{}, nil
 }
 
-func TestGlobalWorkCandidatesDriveOneActivityReadPerAgent(t *testing.T) {
-	endpoint := seam.SurfaceEndpoint{EndpointID: "host", PrincipalID: "principal"}
-	candidates := []globalWorkCandidate{
-		{operation: "b-one", conversation: "b-conversation", agent: "b", endpoint: endpoint},
-		{operation: "b-two", conversation: "b-conversation", agent: "b", endpoint: endpoint},
-		{operation: "a-one", conversation: "a-conversation", agent: "a", endpoint: endpoint},
-		{operation: "unknown", conversation: "missing-conversation", agent: "missing", endpoint: endpoint},
-	}
-	probe := &globalWorkActivityProbe{work: map[seam.OpaqueID][]seam.ActiveWorkItem{
-		"a": {{OperationID: "a-one", StandingAgentID: "a", ConversationID: "a-conversation", State: seam.ActiveWorkRunning}},
-		"b": {
-			{OperationID: "b-one", StandingAgentID: "b", ConversationID: "b-conversation", State: seam.ActiveWorkRunning},
-			{OperationID: "b-two", StandingAgentID: "b", ConversationID: "b-conversation", State: seam.ActiveWorkOperatorWait},
-		},
+func (p *globalWorkActivityProbe) ReadAllAgentWork(context.Context) (seam.AgentActivitySnapshot, error) {
+	p.calls++
+	return seam.AgentActivitySnapshot{Available: true, Operations: p.work}, nil
+}
+
+// The work count is one read of the message owner's registry for every agent:
+// running, queued and cancelling turns are running work, operator waits are
+// holds, and every counted operation is listed.
+func TestGlobalWorkCountsOneHostWideActivityRead(t *testing.T) {
+	probe := &globalWorkActivityProbe{work: []seam.ActiveWorkItem{
+		{OperationID: "a-one", StandingAgentID: "a", ConversationID: "a-conversation", State: seam.ActiveWorkRunning},
+		{OperationID: "b-one", StandingAgentID: "b", ConversationID: "b-conversation", State: seam.ActiveWorkQueued},
+		{OperationID: "b-two", StandingAgentID: "b", ConversationID: "b-conversation", State: seam.ActiveWorkOperatorWait},
 	}}
-	store := &Store{activityReader: probe, currentEndpoint: &endpoint}
-	activity := store.readGlobalWorkActivity(context.Background(), globalWorkAgentIDs(candidates))
-	running, holds, unobserved, observed := store.observeDispatch(candidates, activity)
-	if !reflect.DeepEqual(probe.calls, []seam.OpaqueID{"a", "b", "missing"}) {
-		t.Fatalf("activity calls = %v, want one ordered read per candidate agent", probe.calls)
+	store := &Store{activityReader: probe}
+	activity := store.readGlobalWorkActivity(context.Background())
+	running, holds, unobserved, observed := observeActivity(activity)
+	if probe.calls != 1 {
+		t.Fatalf("activity reads = %d, want one host-wide read", probe.calls)
 	}
-	if running != 2 || holds != 1 || unobserved != 1 || len(observed) != 3 {
-		t.Fatalf("running=%d holds=%d unobserved=%d observed=%d, want 2/1/1/3", running, holds, unobserved, len(observed))
+	if running != 2 || holds != 1 || unobserved != 0 || len(observed) != 3 || len(activity.issues) != 0 {
+		t.Fatalf("running=%d holds=%d unobserved=%d observed=%d issues=%v, want 2/1/0/3/none", running, holds, unobserved, len(observed), activity.issues)
 	}
 }

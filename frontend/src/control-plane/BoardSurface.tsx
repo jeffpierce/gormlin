@@ -75,7 +75,7 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
   const unboundTasks = run?.tasks.filter((task) => !agents.some((agent) => agent.standing_agent_id === task.spec.standing_agent_id)) ?? [];
   const runEnded = Boolean(run && ['completed', 'failed', 'cancelled', 'interrupted'].includes(run.state));
   const stopDisabled = !run || Boolean(plane.error) || ['completed', 'failed', 'cancelled'].includes(run.state)
-    || run.stop_requested !== false || plane.stopPending || Boolean(plane.unansweredStop);
+    || run.stop_requested !== false || plane.stopPending;
   const completion = progress && progress.total > 0 ? Math.round((progress.completed / progress.total) * 100) : undefined;
   const tally: readonly (readonly [string, number, StateKind])[] = progress ? ([
     ['Active', progress.active, 'running'], ['Held', progress.held, 'holding'],
@@ -96,7 +96,7 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
       rulingInbox={<><StuckRunCards client={client} runs={stuckRuns} onOpenRun={selectRun} onStopRun={(item) => void work.stop(dagRunRow(item))} stopping={(runId) => work.busy.has(`run:${runId}`)} stopError={(runId) => work.stopErrors[`run:${runId}`]} /><PolicyParkCards controller={policyParks} focusParkId={policyParkFocusId} active={active} onOpenConversation={onOpenConversation} /></>}
       policyParkCount={policyParks.page?.total} policyParkComplete={Boolean(policyParks.page && policyParks.after === undefined && !policyParks.page.has_more && policyParks.page.items.length === 0)}
       policyParkLoading={policyParks.loading} policyParkError={policyParks.error}
-      policyParkAttention={policyParks.busy || Boolean(policyParks.retained)} policyParkFocusId={policyParkFocusId} />
+      policyParkAttention={policyParks.busy || Boolean(policyParks.mutationError)} policyParkFocusId={policyParkFocusId} />
     <BoardWorkLists active={active} work={work} selectedRunId={plane.selectedRunId} detailOpen={detailOpen} onOpenConversation={onOpenConversation} onSelectRun={selectRun} />
     {detailOpen && <section className="boardSurface__detail" aria-label="Selected run detail">
     <div className="boardSurface__lanesHeading"><h3>Run detail</h3><button type="button" onClick={() => setDetailOpen(false)}>Close run detail</button></div>

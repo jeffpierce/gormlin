@@ -69,11 +69,15 @@ func TestOverflowCommitRetainsExactNativeSessionAfterReopen(t *testing.T) {
 	if _, found, err := completedHeadReceiptAt(ctx, id, "not-committed", reopened); err != nil || found {
 		t.Fatalf("prepared fact granted continuation: found=%v err=%v", found, err)
 	}
-	// Other failed errors still leave no resumable session fact.
-	rec.Error = nil
-	req.Receipt, _ = json.Marshal(rec)
-	if fact, err := completedNativeSession(req, committed.NewHead); err != nil || fact != nil {
-		t.Fatalf("generic failure retained: %+v %v", fact, err)
+	// Any other failed or stopped native turn also leaves its thread at its
+	// head: Codex keeps that turn in the thread and the next turn continues it.
+	for _, outcome := range []seam.Outcome{seam.OutcomeFailed, seam.OutcomeCancelled, seam.OutcomeInterrupted} {
+		rec.Error, rec.Outcome, req.Outcome = nil, outcome, string(outcome)
+		req.Receipt, _ = json.Marshal(rec)
+		if fact, err := completedNativeSession(req, committed.NewHead); err != nil || fact == nil ||
+			fact.Session.ProviderSessionID != "failed-thread" || fact.Outcome != outcome {
+			t.Fatalf("%s turn left no thread at its head: %+v %v", outcome, fact, err)
+		}
 	}
 	t.Logf("reopened committed head=%s generation=%d operation=%s receipt=%s retained failed-thread/failed-turn; prior and uncommitted heads refused", committed.NewHead.HeadID, committed.NewHead.Generation, op, got.ReceiptID)
 }

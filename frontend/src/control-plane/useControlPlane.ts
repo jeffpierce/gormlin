@@ -3,7 +3,8 @@ import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
 import type { DAGMutation, DAGRunStopCommand, DAGSnapshot } from '../bridge/generated/dag.gen';
 import { defaultRun } from '../dag/newestRun';
-import { reportBoardReadFailure, reportBoardReadRecovered } from './boardReadFailure';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { readFailureCause, reportBoardReadFailure, reportBoardReadRecovered } from './boardReadFailure';
 
 export interface HoldTarget {
   readonly runId: string;
@@ -19,7 +20,7 @@ class RunMismatch extends Error {}
 export function controlPlaneError(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
   if (typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string') return error.message;
-  return 'The host observation is unavailable. Refresh to check the saved run.';
+  return 'That did not go through.';
 }
 
 /** One shell-owned selection and cold snapshot shared by Board, Jobs and Teams.
@@ -36,7 +37,6 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
   const [stopPending, setStopPending] = useState(false);
   const [stopReceipt, setStopReceipt] = useState<DAGMutation | null>(null);
   const [stopError, setStopError] = useState<string | null>(null);
-  const [unansweredStop, setUnansweredStop] = useState<DAGRunStopCommand | null>(null);
   const mounted = useRef(false);
   const inFlight = useRef<object | null>(null);
   const stopInFlight = useRef<{ command: DAGRunStopCommand } | null>(null);
@@ -51,11 +51,12 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
   useLayoutEffect(() => {
     generation.current += 1;
     inFlight.current = null;
+    // A Stop whose reply this view no longer waits for is not a lock: the work stopping shows what it did, and Stop
+    // stays available. Only the diagnostics log records that its reply was not seen here.
     const interruptedStop = stopInFlight.current;
     stopInFlight.current = null;
-    if (interruptedStop) {
-      setUnansweredStop(interruptedStop.command);
-    }
+    if (interruptedStop) reportActiveUIEvent({ level: 'info', event: 'control_plane.stop.reply_not_seen', surface: 'board',
+      fields: { run_id: interruptedStop.command.run_id, command_id: interruptedStop.command.command_id } });
     selection.current = { runId: '', before: undefined };
     holdSelection.current = { includeSettled: false };
     pinned.current = false;
@@ -77,7 +78,6 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
     selection.current = { ...selection.current, runId: id };
     pinned.current = id !== '';
     setSelectedRunId(id); setSelectedTaskId(''); setSelectedHold(null); setSnapshot(null); setError(null);
-    // An unanswered command stays recoverable even if the operator browses away.
     setStopReceipt(null); setStopError(null);
   }, []);
   const changePage = useCallback((before?: number) => {
@@ -165,13 +165,13 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
     try {
       const receipt = await client.stopDAGRun(command);
       if (!mounted.current) return;
-      setStopReceipt(receipt); setUnansweredStop(null);
+      setStopReceipt(receipt);
     } catch (failure) {
       if (!mounted.current) return;
+      // The person's Stop did not go through: said once, and Stop stays available to press again.
       setStopError(controlPlaneError(failure));
-      const code = typeof failure === 'object' && failure !== null && 'code' in failure ? failure.code : undefined;
-      if (!['ERR-DAG-CONFLICT', 'ERR-DAG-INVALID', 'ERR-DAG-HELD', 'ERR-GENERATION-STALE', 'ERR-ATTACHMENT-STALE', 'ERR-CONVERSATION-MISSING'].includes(String(code))) setUnansweredStop(command);
-      else setUnansweredStop(null);
+      reportActiveUIEvent({ level: 'warn', event: 'control_plane.stop.failed', surface: 'board', cause: readFailureCause(failure),
+        fields: { run_id: command.run_id, command_id: command.command_id } });
     } finally {
       if (stopInFlight.current === flight) {
         stopInFlight.current = null;
@@ -181,15 +181,14 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
   }, [client, refresh]);
   const stopRun = useCallback(() => {
     const run = snapshot?.run;
-    if (!enabled || !run || run.run_id !== selection.current.runId || error || unansweredStop || run.stop_requested || ['completed', 'failed', 'cancelled'].includes(run.state)) return;
+    if (!enabled || !run || run.run_id !== selection.current.runId || error || run.stop_requested || ['completed', 'failed', 'cancelled'].includes(run.state)) return;
     void issueStop({ command_id: crypto.randomUUID(), action: 'stop_run', run_id: run.run_id, expected_run_revision: run.revision });
-  }, [enabled, snapshot, error, unansweredStop, issueStop]);
+  }, [enabled, snapshot, error, issueStop]);
 
   return { snapshot, selectedRunId, selectedTaskId, selectedHold, selectRun, selectTask,
     selectHold,
     beforeSequence, changePage, loading, error, refresh, stopRun, stopPending, stopReceipt,
-    stopError, unansweredStop, recoverStop: () => { if (unansweredStop) void issueStop(unansweredStop); },
-    holdView: { ...holdQuery, onChange: changeHoldView } };
+    stopError, holdView: { ...holdQuery, onChange: changeHoldView } };
 }
 
 export type ControlPlane = ReturnType<typeof useControlPlane>;

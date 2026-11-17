@@ -9,18 +9,18 @@ import (
 )
 
 // readContinuation assembles what the next native turn needs: the native
-// session the head was committed with (its native_session line; none when the
-// head has no such line, and the policy then imports the committed transcript
-// into a fresh native session), the process's pending provider attempts, any
-// recovery grant and any native abandonment of this head.
+// session it continues (the head's own native_session line, or the newest
+// earlier line with where it was found; none when no line was ever written),
+// the process's pending provider attempts, any recovery grant and any native
+// abandonment of this head.
 func readContinuation(ctx context.Context, files *TranscriptFiles, conversationID, headID string, generation int64) (*seam.ContinuationSnapshot, error) {
 	out := &seam.ContinuationSnapshot{}
-	native, found, err := completedHeadReceiptAt(ctx, conversationID, headID, files)
+	native, source, found, err := continuationNativeSession(ctx, files, conversationID, headID, generation)
 	if err != nil {
 		return nil, err
 	}
 	if found {
-		out.Receipt = native.continuationReceipt(conversationID)
+		out.Receipt, out.ThreadSource = native.continuationReceipt(conversationID), source
 	}
 	out.Pending = pendingProviderAttempts(seam.OpaqueID(conversationID))
 	out.Recovery, err = readRecoveryGrant(ctx, conversationID)

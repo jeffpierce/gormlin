@@ -6,8 +6,10 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
+	"github.com/jeffpierce/gormlin/internal/depwait"
 	"github.com/jeffpierce/gormlin/internal/diag"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -36,11 +38,20 @@ func (r *composedGlobalWorkReader) GlobalWorkCounts(ctx context.Context) (seam.G
 	if r.index == nil {
 		return seam.GlobalWorkCounts{}, fmt.Errorf("native Palace index activity reader is unavailable")
 	}
+	started := time.Now()
 	counts, err := r.conversation.GlobalWorkCounts(ctx)
 	if err != nil {
 		return counts, err
 	}
+	indexStarted := time.Now()
 	activity, err := r.index.ReadIndexActivity(ctx)
+	indexElapsed := time.Since(indexStarted)
+	depwait.Record(ctx, "global work: Palace index activity", indexElapsed)
+	if total := time.Since(started); total >= time.Second && r.log != nil {
+		r.log.Warn("global work read slow", "module", string(seam.ModulePalace), "total_ms", total.Milliseconds(),
+			"conversation_work_ms", indexStarted.Sub(started).Milliseconds(), "palace_index_ms", indexElapsed.Milliseconds(),
+			"effect", "the top bar, the tray and every window read queued behind this one waited this long")
+	}
 	switch {
 	case err != nil:
 		cause := safeIndexActivityCause(err.Error())

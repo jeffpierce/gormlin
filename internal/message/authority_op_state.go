@@ -77,7 +77,6 @@ type opState struct {
 	inboxStartItems     []seam.OpaqueID
 	workAdmissionSlot   bool
 	pendingWork         *pendingWorkAttempt
-	pendingGUI          *pendingGUIAttempt
 }
 
 type operatorWaitRequest struct {

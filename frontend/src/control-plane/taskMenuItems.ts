@@ -35,7 +35,7 @@ const detailsOf = (taskId: string): Element | null => document.querySelector(`[d
 export function taskMenuItems(context: TaskMenuContext, task: DAGTaskSnapshot, row?: TaskRowOpen): RowMenuItem[] {
   const hasHold = taskHasActiveHold(context.run, task, context.holds);
   const { current, canCancel, canRetry, localRetry } = taskControls({ task, stale: context.stale, stopRequested: context.run.stop_requested === true, hasHold });
-  const busy = context.taskActions.pending || context.taskActions.unanswered;
+  const busy = context.taskActions.pending;
   const control = (action: 'cancel' | 'retry') => {
     if (!current) return;
     context.revealTask(task.task_id);

@@ -7,11 +7,40 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// inboxSteerFixture queues two operator messages in one conversation.
+func inboxSteerFixture(t *testing.T) (*Store, seam.ConversationCoordinate, seam.SendCommand) {
+	t.Helper()
+	s, target, _ := rehomeFixture(t)
+	ctx := context.Background()
+	endpoint := seam.SurfaceEndpoint{EndpointID: seam.NewOpaqueID(), PrincipalID: "principal"}
+	live.mu.Lock()
+	live.endpoints[endpoint.EndpointID] = &liveEndpoint{endpoint: endpoint}
+	live.mu.Unlock()
+	t.Cleanup(func() { live.mu.Lock(); delete(live.endpoints, endpoint.EndpointID); live.mu.Unlock() })
+	attachment, err := openAttachment(ctx, endpoint, target.ConversationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	coord := seam.AttachmentCoordinate{Endpoint: endpoint, AttachmentID: attachment.AttachmentID, AttachmentRevision: attachment.Revision, ConversationID: target.ConversationID}
+	for _, text := range []string{"first", "second"} {
+		if _, err := s.SubmitInbox(ctx, seam.InboxSubmit{AttachmentCoordinate: coord, ItemID: seam.NewOpaqueID(), Content: seam.TextContent(text), Mode: "accumulate"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, err := s.PrepareInboxStart(ctx, target.ConversationID)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("batch: %+v %v", items, err)
+	}
+	cmd := *items[0].Send
+	cmd.InboxItems = []seam.OpaqueID{items[0].ItemID, items[1].ItemID}
+	return s, target, cmd
+}
+
 // A waiting message handed to the running turn is settled as delivered when
 // the provider took it, and returns to waiting when it did not.
 func TestInboxSteerDeliversOrReturnsToWaiting(t *testing.T) {
 	ctx := context.Background()
-	s, target, cmd := inboxStartHoldFixture(t)
+	s, target, cmd := inboxSteerFixture(t)
 	first, second := cmd.InboxItems[0], cmd.InboxItems[1]
 	operation := seam.NewOpaqueID()
 	if ok, err := s.PrepareInboxSteer(ctx, target.ConversationID, operation, first); err != nil || !ok {

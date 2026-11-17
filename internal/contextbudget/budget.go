@@ -122,8 +122,23 @@ func (b Budget) Percent(usedTokens int64) (float64, bool) {
 
 // AutoSummarize is true only after input exceeds usable space.
 func (p Policy) AutoSummarize(b Budget, usedTokens int64) bool {
-	percent, ok := b.Percent(usedTokens)
-	return ok && p.Valid() && percent > p.HardAt*100
+	from, ok := p.AutoSummarizeFrom(b)
+	return ok && usedTokens >= from
+}
+
+// AutoSummarizeFrom is the smallest token count AutoSummarize fires on: the
+// first count above HardAt of the usable budget. It is the one compaction
+// threshold; a provider that compacts by itself (Codex's
+// model_auto_compact_token_limit) is configured with this number.
+func (p Policy) AutoSummarizeFrom(b Budget) (int64, bool) {
+	if !b.Viable || !p.Valid() || math.IsNaN(p.HardAt) || math.IsInf(p.HardAt, 0) {
+		return 0, false
+	}
+	limit := math.Floor(p.HardAt * float64(b.UsableTokens))
+	if limit >= math.MaxInt64-1 {
+		return 0, false
+	}
+	return int64(limit) + 1, true
 }
 
 // Valid reports whether thresholds form a usable policy.

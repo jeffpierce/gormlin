@@ -20,12 +20,12 @@ func (s *Store) PrepareInboxSteer(ctx context.Context, conversation, operation, 
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.rolloverFences[conversation] != "" || f.inboxStartHolds[conversation] != nil {
+	if f.rolloverFences[conversation] != "" {
 		return false, nil
 	}
 	r := f.inbox[item]
 	if r == nil || r.item.ConversationID != conversation || r.item.State != seam.InboxStatePending ||
-		r.claim != nil || r.start != nil || r.rehome != nil {
+		r.claim != nil || r.rehome != nil {
 		return false, nil
 	}
 	f.prepareInboxItemsLocked(ctx, []seam.InboxItem{r.item}, operation, "tool_round", 1)

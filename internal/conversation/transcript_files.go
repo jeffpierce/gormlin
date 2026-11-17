@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -78,13 +79,15 @@ type transcriptFileLine struct {
 // transcriptFileState is one transcript as parsed. Lines are only appended
 // to it; a transcript read again from disk gets a new state. What is derived
 // from its lines is kept on it at the line count it was derived at: the
-// committed projection (transcript_committed_fold.go) and the conversation
-// list facts (transcript_catalog_facts.go).
+// committed projection (transcript_committed_fold.go), the conversation
+// list facts (transcript_catalog_facts.go) and the summary fold
+// (transcript_summary_fold.go).
 type transcriptFileState struct {
 	byID      map[string]transcriptFileLine
 	ordered   []transcriptFileLine
 	committed *committedFold
 	catalog   *catalogFactsMemo
+	summary   *summaryFold
 }
 
 // TranscriptFiles implements the earlier implementation's append-only JSONL generation model
@@ -104,6 +107,8 @@ type TranscriptFiles struct {
 	quiet bool
 	// boot collects the restart passes' timings for the one boot receipt.
 	boot bootPassTimes
+	// loads counts transcripts this view parsed into open.
+	loads atomic.Int64
 }
 
 // NewTranscriptFiles binds the transcript authority to an explicit absolute
@@ -168,6 +173,7 @@ func (f *TranscriptFiles) state(conversationID string) (*transcriptFileState, st
 		return state, path, transcriptID, nil
 	}
 	state, err := loadTranscriptFile(path, conversationID, transcriptID)
+	f.loads.Add(1)
 	if err != nil {
 		return nil, "", "", err
 	}

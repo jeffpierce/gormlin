@@ -1,47 +1,42 @@
 package conversation
 
 import (
-	"encoding/hex"
+	"context"
 	"fmt"
 	"log/slog"
-	"os"
-	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const maxDiscordRebuildFiles = 20000
-
-// RebuildDiscordRoutes reads the Discord fact lines of every transcript and
-// restores them: each remote message id against its conversation (so a reply
-// to an older bot message routes correctly after a restart without loading
-// every conversation), each bound thread, each admitted event and each
-// delivered reply in the delivery history. It returns the files scanned, fact
-// lines read and routes made.
+// RebuildDiscordRoutes reads the Discord fact lines of every transcript whose
+// summary counts any and restores them: each remote message id against its
+// conversation (so a reply to an older bot message routes correctly after a
+// restart without loading every conversation), each bound thread, each
+// admitted event and each delivered reply in the delivery history. It
+// returns the transcripts known, fact lines read and routes made.
 func (f *TranscriptFiles) RebuildDiscordRoutes() (files, lines, routes int, err error) {
 	started := time.Now()
-	entries, err := os.ReadDir(f.root)
+	entries, err := f.summaries(context.Background())
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("conversation: list transcripts for Discord route rebuild: %w", err)
 	}
-	failed := 0
+	failed, opened := 0, 0
 	var total discordRebuilt
 	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasPrefix(name, "gen-") || !strings.HasSuffix(name, ".jsonl") {
-			continue
-		}
-		if files >= maxDiscordRebuildFiles {
-			slog.Warn("discord route rebuild stopped at its transcript file bound", "effect", "Discord routes in older transcripts are missing until reopened", "module", "discord", "bound_files", maxDiscordRebuildFiles)
-			break
-		}
-		raw, decodeErr := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(name, "gen-"), ".jsonl"))
-		if decodeErr != nil {
-			continue
-		}
 		files++
-		l, r, scanErr := f.scanDiscordFacts(seam.OpaqueID(raw))
+		raw := entry.id
+		var l int
+		var r discordRebuilt
+		var scanErr error
+		switch {
+		case entry.sum.Unreadable != "":
+			scanErr = fmt.Errorf("conversation: read transcript for Discord route rebuild: %s", entry.sum.Unreadable)
+		case entry.sum.DiscordFacts > 0:
+			opened++
+			f.noteOpened(raw, "discord")
+			l, r, scanErr = f.scanDiscordFacts(seam.OpaqueID(raw))
+		}
 		lines, routes = lines+l, routes+r.routes
 		total.add(r)
 		if scanErr != nil {
@@ -52,7 +47,7 @@ func (f *TranscriptFiles) RebuildDiscordRoutes() (files, lines, routes int, err 
 				"conversation_id", seam.OpaqueID(raw), "cause", scanErr.Error())
 		}
 	}
-	slog.Info("discord books rebuilt from transcripts", "module", "discord", "receipt", true, "files_scanned", files,
+	slog.Info("discord books rebuilt from transcripts", "module", "discord", "receipt", true, "transcripts_known", files, "transcripts_opened", opened,
 		"fact_lines", lines, "routes", routes, "history_rows", total.history, "threads", total.threads,
 		"events", total.events, "failed_files", failed, "took_ms", time.Since(started).Milliseconds())
 	return files, lines, routes, nil

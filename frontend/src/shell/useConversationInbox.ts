@@ -248,17 +248,8 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
   };
   const hasLocal = (id: string) => [...held.current.values()].some((local) => local.chip.item.conversation_id === id);
   const detached = (active: string | null) => [...held.current.values()].filter((local) => active === null || local.chip.item.conversation_id !== active || !current.current[active]?.attachment).map((local) => ({ chip: local.chip, images: local.images, saved: local.phase === 'relocated' }));
-  const checkAdmission = async (chip: PendingInboxChip) => {
-    const id = chip.item.conversation_id; const controller = current.current[id]; const scope = controller && scopeOf(controller);
-    if (!scope) throw new Error('Open this conversation to check its saved admission.');
-    // InboxList requests the host's exact retained-owner check. A second read
-    // observes any state published by that check; it does not submit a message.
-    await client.conversationInboxList(scope);
-    await refresh(id);
-  };
-  return { send, busy: composerBusy, stop, interrupt, escape, edit, remove, restore, pauseEdit, cancelEdit, chips, hasLocal, detached, retry: (chip: PendingInboxChip) => ['inbox_start_unknown', 'inbox_start_recovery_unavailable'].includes(chip.item.cause ?? '')
-    ? checkAdmission(chip)
-    : submit(chip.item.conversation_id, chip.item.item_id, held.current.get(chip.item.item_id)?.mode ?? 'accumulate') };
+  return { send, busy: composerBusy, stop, interrupt, escape, edit, remove, restore, pauseEdit, cancelEdit, chips, hasLocal, detached,
+    retry: (chip: PendingInboxChip) => submit(chip.item.conversation_id, chip.item.item_id, held.current.get(chip.item.item_id)?.mode ?? 'accumulate') };
 }
 
 function restoredInboxImages(item: InboxItem, controller: ConversationJournal['current']['current'][string]): ComposerImage[] {

@@ -95,6 +95,7 @@ func (l *Lease) Release() error {
 		return resourceFailure("home_lock_close_failed")
 	}
 	l.closed = true
+	noteLeaseClosedLocked(l)
 	l.home.manager.logState("released", l.home, string(l.purpose), l.pid)
 	return nil
 }
@@ -116,6 +117,7 @@ func (l *Lease) Abandon() error {
 	}
 	l.closed = true
 	l.abandoned = true
+	noteLeaseClosedLocked(l)
 	l.home.manager.logState("abandoned", l.home, string(l.purpose), l.pid)
 	return nil
 }

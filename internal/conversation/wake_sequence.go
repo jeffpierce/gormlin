@@ -2,6 +2,8 @@ package conversation
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"sync"
@@ -85,20 +87,27 @@ func (s *Store) nextWakeVisibilitySequenceLocked(ctx context.Context, files *Tra
 		if err != nil {
 			return 0, err
 		}
+		// Each transcript's summary holds its last wake sequence fact, so the
+		// first allocation opens no transcript.
 		for _, source := range []*TranscriptFiles{files, archive} {
-			ids, err := source.ConversationIDs(ctx)
+			entries, err := source.summaries(ctx)
 			if err != nil {
 				return 0, err
 			}
-			for _, id := range ids {
+			for _, entry := range entries {
+				if entry.sum.Unreadable != "" {
+					return 0, errors.New(entry.sum.Unreadable)
+				}
+				if len(entry.sum.Wake) == 0 {
+					continue
+				}
 				var last struct {
 					Sequence int64 `json:"sequence"`
 				}
-				found, err := source.ReadFact(ctx, id, wakeSequenceFact, &last)
-				if err != nil {
-					return 0, err
+				if err := json.Unmarshal(entry.sum.Wake, &last); err != nil {
+					return 0, fmt.Errorf("decode conversation fact %q for %s: %w", wakeSequenceFact, entry.id, err)
 				}
-				if found && last.Sequence > f.wakeSeq {
+				if last.Sequence > f.wakeSeq {
 					f.wakeSeq = last.Sequence
 				}
 			}

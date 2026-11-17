@@ -25,7 +25,7 @@ const built = await build({ configFile: false, logLevel: 'silent', esbuild: { js
 const outputs = Array.isArray(built) ? built : [built];
 const chunk = outputs.flatMap((output) => output.output).find((item) => item.type === 'chunk' && item.isEntry);
 const {
-  INSTALL_COMMAND_LINE, PROVIDER_ROUTES, buttonsIn, controllerFor, credentialDiscoveryRequests,
+  INSTALL_COMMAND_LINE, PROVIDER_ROUTES, PROVIDER_ROUTE_CHOICES, buttonsIn, controllerFor, credentialDiscoveryRequests,
   providerChoiceForRoute, providerRoute, renderAddAccountForm, routeKeyProvider, routeScreen,
 } = await import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
 
@@ -61,13 +61,17 @@ const SUBSCRIPTION_CHAIN = {
 test('the form asks the route question once, from the shared route list, in the ruled order', async () => {
   const markup = await form({ routeId: 'claude-subscription', sources: [signIn('found')] });
   assert.ok(markup.includes('>Provider</label>'), markup);
-  for (const route of PROVIDER_ROUTES) {
+  for (const route of PROVIDER_ROUTE_CHOICES) {
     assert.ok(markup.includes(`value="${route.id}"`), `${route.id} is not offered`);
     assert.ok(markup.includes(`>${route.label}</option>`), `${route.label} is not offered`);
   }
   // The order on screen is the list's order, not a re-sort.
   const offered = [...markup.matchAll(/<option value="([^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(offered, PROVIDER_ROUTES.map((route) => route.id));
+  assert.deepEqual(offered, PROVIDER_ROUTE_CHOICES.map((route) => route.id));
+  // The Ollama on this computer is one choice, "Ollama"; its signed-in cloud relay is enrolled with it, never offered apart.
+  assert.deepEqual(PROVIDER_ROUTES.filter((route) => !offered.includes(route.id)).map((route) => route.id), ['ollama-signed-in']);
+  assert.equal(markup.includes('Ollama Cloud (signed in)'), false, markup);
+  assert.ok(markup.includes('<option value="ollama-local">Ollama</option>'), markup);
   // One chooser: the segmented radio control this replaced is gone.
   assert.equal(markup.includes('type="radio"'), false, markup);
   assert.equal(markup.includes('Found on this machine'), false, markup);

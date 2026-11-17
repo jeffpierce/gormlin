@@ -217,7 +217,8 @@ func (l *Lanes) runJob(which seam.AdmissionLane, j laneJob) {
 	// A drainer job holds every request queued behind it: its hold receipt
 	// names what it waited on (lanes_hold.go).
 	ctx, waits := depwait.With(jobCtx)
-	defer func() { l.reportHold(which, j, startedAt, waits) }()
+	watch := watchHold()
+	defer func() { watch.stop(); l.reportHold(which, j, startedAt, waits, watch) }()
 	j.fn(ctx)
 }
 

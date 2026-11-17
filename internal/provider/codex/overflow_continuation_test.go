@@ -115,7 +115,12 @@ func TestOverflowNextSendResumesExactFailedThread(t *testing.T) {
 	}
 }
 
-func TestOverflowContinuationRejectsChangedIdentityAndGenericFailure(t *testing.T) {
+// A changed account, home, sign-in source or model leaves the thread, as does
+// Codex answering for another thread. The earlier turn's outcome, an
+// unsettled attempt, a refreshed sign-in of the same account or the thread's
+// latest turn never does: Codex continues its own thread after any of them.
+func TestOverflowContinuationKeepsThreadUnlessSelectionChanges(t *testing.T) {
+	imports := map[string]bool{"account": true, "home": true, "credential": true, "credential_source": true, "model": true, "remote_thread": true}
 	for _, change := range []string{"account", "home", "credential", "credential_generation", "credential_source", "model", "generic_failure", "pending", "remote_turn", "remote_thread", "remote_status", "remote_timestamp", "remote_not_loaded"} {
 		t.Run(change, func(t *testing.T) {
 			ev := overflowContinuationEvidence(t)
@@ -160,8 +165,9 @@ func TestOverflowContinuationRejectsChangedIdentityAndGenericFailure(t *testing.
 				}
 			}
 			got, failure := continuationpolicy.Decide(context.Background(), ev)
-			if failure == nil && got.Mode == seam.ContinuationResume {
-				t.Fatalf("changed %s resumed: %+v", change, got)
+			resumed := failure == nil && got.Mode == seam.ContinuationResume && got.Session != nil && got.Session.ProviderSessionID == "old-thread"
+			if imports[change] == resumed {
+				t.Fatalf("changed %s: resumed=%v want %v decision=%+v failure=%v", change, resumed, !imports[change], got, failure)
 			}
 		})
 	}

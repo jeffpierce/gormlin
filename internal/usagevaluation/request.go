@@ -117,6 +117,7 @@ func (e *Evaluator) requestFor(view seam.UsageAttemptView) (seam.PricingEstimate
 		}
 	}
 	request.GeneratedImages = generatedImages(view.LastObservation)
+	request.SummedTurn = summedTurn(view.LastObservation)
 	return request, "estimable", ""
 }
 

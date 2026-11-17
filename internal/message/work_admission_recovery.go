@@ -149,7 +149,7 @@ func (a *Authority) finishRetainedWork(ctx context.Context, pending *pendingWork
 	}
 	// Close waits for admissionWG, so accepted work cannot be stranded between
 	// this handoff and its dispatch queue even if shutdown begins concurrently.
-	accepted, err := a.finishAcceptedSend(ctx, pending.job, pending.accepted, pending.pooled, a.logWith(op.operationID, op.traceID), pending, nil)
+	accepted, err := a.finishAcceptedSend(ctx, pending.job, pending.accepted, pending.pooled, a.logWith(op.operationID, op.traceID), pending)
 	return seam.WorkSendResult{Accepted: accepted}, err
 }
 

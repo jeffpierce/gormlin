@@ -56,6 +56,7 @@ func (a *ManagedAdapter) CompactContext(ctx context.Context, req seam.DispatchRe
 	if err != nil {
 		return result, err
 	}
+	threadCompactionFor(req.ContextBudget).logSent(a.log, appserver.MethodThreadResume+" (host compaction)", source.ProviderSessionID)
 	result.Decision = effective
 	if !ready {
 		return result, nil
@@ -69,13 +70,16 @@ func (a *ManagedAdapter) CompactContext(ctx context.Context, req seam.DispatchRe
 	}); err != nil {
 		return result, err
 	}
-	observation, err := awaitNativeCompaction(ctx, source, process.Notifications(), process.Done(), process.Failure)
+	report := &hostCompactionReport{}
+	observation, err := awaitNativeCompaction(ctx, source, process.Notifications(), process.Done(), process.Failure, report)
 	if err != nil {
+		report.logFailed(a.log, req, source, err)
 		if retainErr := callbacks.Interrupted(ctx, nativeCompactionCause("terminal_unobserved", err)); retainErr != nil {
 			err = errors.Join(err, fmt.Errorf("retain interrupted native compaction outcome: %w", retainErr))
 		}
 		return result, err
 	}
+	report.logCompleted(a.log, req, source, observation)
 	if err = callbacks.Confirmed(ctx, effective, observation); err != nil {
 		return result, fmt.Errorf("codex: compaction was correlated but host retention failed: %w", err)
 	}
@@ -151,8 +155,15 @@ func (r managedCompactionReader) Do(ctx context.Context, method string, params a
 func (managedCompactionReader) Notifications() <-chan InboundMessage { return nil }
 func (managedCompactionReader) Close() error                         { return nil }
 
-func awaitNativeCompaction(ctx context.Context, source seam.ProviderSession, events <-chan managedprocess.Event, done <-chan struct{}, failure func() error) (seam.NativeContextCompactionObservation, error) {
+// awaitNativeCompaction waits for Codex to finish the compaction turn. A turn
+// that ends without a compaction item ends the wait with Codex's own error;
+// report (may be nil) keeps what Codex said for the log.
+func awaitNativeCompaction(ctx context.Context, source seam.ProviderSession, events <-chan managedprocess.Event, done <-chan struct{},
+	failure func() error, report *hostCompactionReport) (seam.NativeContextCompactionObservation, error) {
 	var observed seam.NativeContextCompactionObservation
+	if report == nil {
+		report = &hostCompactionReport{}
+	}
 	thread := source.ProviderSessionID
 	terminal := map[string]string{}
 	turnErrors := map[string]bool{}
@@ -175,6 +186,7 @@ func awaitNativeCompaction(ctx context.Context, source seam.ProviderSession, eve
 		if p.TurnID == "" {
 			return false, nil
 		}
+		report.observe(event.Method, p.TurnID, event.Params)
 		switch event.Method {
 		case appserver.NotifTurnCompleted:
 			terminal[p.TurnID] = p.Turn.Status
@@ -187,15 +199,20 @@ func awaitNativeCompaction(ctx context.Context, source seam.ProviderSession, eve
 			}
 		}
 		if observed.ItemID == "" {
+			// Codex reports a failed compaction as an error and ends the turn
+			// without the item (codex-rs compact_remote_v2.rs).
+			if status, ok := terminal[report.turn]; ok && report.turn != "" {
+				return false, report.failure(status)
+			}
 			return false, nil
 		}
 		turnID := observed.Session.ProviderTurnID
 		if turnErrors[turnID] {
-			return false, errors.New("codex: app-server reported a compaction turn error")
+			return false, report.failure("error")
 		}
 		if status, ok := terminal[turnID]; ok {
 			if status != "completed" {
-				return false, fmt.Errorf("codex: context compaction turn ended with status %q", status)
+				return false, report.failure(status)
 			}
 			return true, nil
 		}

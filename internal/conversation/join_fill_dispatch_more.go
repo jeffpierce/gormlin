@@ -54,31 +54,3 @@ func usageAttemptViews(ctx context.Context, operationID, attemptID seam.OpaqueID
 	}
 	return out, nil
 }
-
-// joinPendingOperationCandidates lists settled operations whose outcome is
-// still unsettled work (held/uncertain), for the global work count.
-func joinPendingOperationCandidates(_ context.Context) ([]globalWorkCandidate, error) {
-	var out []globalWorkCandidate
-	for _, in := range intentsWhere(func(in *dispatchIntent) bool { return !in.Active && unsettledOperationState(in.State) }) {
-		out = append(out, globalWorkCandidate{operation: seam.OpaqueID(in.OperationID), conversation: seam.OpaqueID(in.ConversationID),
-			agent: in.Accepted.StandingAgentID, state: in.State})
-	}
-	return out, nil
-}
-
-// joinActiveDispatchCandidates lists active dispatches with the executor
-// endpoint each is attributed to: a policy hold's claim when one exists,
-// otherwise the accepted origin endpoint.
-func joinActiveDispatchCandidates(_ context.Context) ([]globalWorkCandidate, error) {
-	var out []globalWorkCandidate
-	for _, in := range intentsWhere(func(in *dispatchIntent) bool { return in.Active }) {
-		operation := seam.OpaqueID(in.OperationID)
-		endpoint := in.Origin.Endpoint
-		if claimed, ok := policyClaimedEndpoint(operation); ok {
-			endpoint = claimed
-		}
-		out = append(out, globalWorkCandidate{operation: operation, conversation: seam.OpaqueID(in.ConversationID),
-			agent: in.Accepted.StandingAgentID, state: in.State, endpoint: endpoint})
-	}
-	return out, nil
-}

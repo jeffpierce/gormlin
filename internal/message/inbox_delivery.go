@@ -2,7 +2,6 @@ package message
 
 import (
 	"context"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -49,8 +48,9 @@ func (a *Authority) finishInboxDispatch(ctx context.Context, job *dispatchJob, d
 			state, cause = seam.InboxStateFailed, "provider_handoff_unconfirmed"
 		}
 	}
-	capture, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
+	// The delivery outcome is written even after the turn's context ended, and
+	// no deadline cuts the write short.
+	capture := context.WithoutCancel(ctx)
 	if err := store.FinishInbox(capture, job.op.inboxStartItems, job.op.operationID, state, cause); err != nil {
 		return err
 	}

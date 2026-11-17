@@ -8,7 +8,9 @@ import (
 // Band names a request can be priced in. A banded model bills the WHOLE
 // request at one band, chosen by that request's own input tokens (cached
 // input included): OpenAI's pricing page defines "Short context: ≤272K input
-// tokens. Long context: >272K input tokens."
+// tokens. Long context: >272K input tokens", and its model pages say prompts
+// over 272K input tokens are priced higher "for the full request". A turn
+// summed over several requests is banded per request (calculate_turn.go).
 const (
 	bandShort           = "short_context"
 	bandLong            = "long_context"
@@ -32,11 +34,21 @@ type requestBand struct {
 	documentedOnly bool
 	// above is true when the request's input is over threshold (the higher band).
 	above bool
+	// input is the one request's input size the band rows are matched
+	// against; nil when it was not observed.
+	input *int64
 }
 
-// bandFor decides the request's band from the snapshot rows for the exact
-// model and tier, independent of whether each category has a price.
-func bandFor(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot) requestBand {
+// bandFor decides the band of a request with the given input size from the
+// snapshot rows for the exact model and tier, independent of whether each
+// category has a price.
+func bandFor(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot, input *int64) requestBand {
+	band := bandOfRows(request, snapshot, input)
+	band.input = input
+	return band
+}
+
+func bandOfRows(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot, input *int64) requestBand {
 	unbanded, unbounded, matched := false, false, false
 	var exceeded *seam.PricingRate
 	for i := range snapshot.Rates {
@@ -53,10 +65,10 @@ func bandFor(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot
 			unbounded = true
 			continue
 		}
-		if request.Counters.InputTokens == nil {
+		if input == nil {
 			return requestBand{name: bandInputUnobserved}
 		}
-		total := *request.Counters.InputTokens
+		total := *input
 		if rate.ContextMaxExclusive != nil && total >= *rate.ContextMaxExclusive {
 			exceeded = rate
 			continue
@@ -72,7 +84,7 @@ func bandFor(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot
 	case unbounded:
 		return requestBand{name: bandNoThreshold}
 	case unbanded:
-		return documentedBand(request)
+		return documentedBand(request, input)
 	case !matched:
 		return requestBand{}
 	}
@@ -83,7 +95,7 @@ func bandFor(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot
 // parsed: OpenAI documents a whole-request long-context tier for the model,
 // but the snapshot holds only one rate. Below the tier that rate is the short
 // rate; above it the snapshot has no price and the receipt says so.
-func documentedBand(request seam.PricingEstimateRequest) requestBand {
+func documentedBand(request seam.PricingEstimateRequest, input *int64) requestBand {
 	if request.VendorID != "openai" {
 		return requestBand{name: bandUnbanded}
 	}
@@ -91,12 +103,12 @@ func documentedBand(request seam.PricingEstimateRequest) requestBand {
 	if !ok || limit.PriceTierInputTokens <= 0 {
 		return requestBand{name: bandUnbanded}
 	}
-	if request.Counters.InputTokens == nil {
+	if input == nil {
 		return requestBand{name: bandInputUnobserved, documentedOnly: true}
 	}
 	tier := limit.PriceTierInputTokens
 	band := requestBand{name: bandShort, threshold: &tier, documentedOnly: true}
-	if *request.Counters.InputTokens > tier {
+	if *input > tier {
 		band.name, band.above = bandLong, true
 	}
 	return band

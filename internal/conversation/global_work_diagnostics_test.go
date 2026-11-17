@@ -22,6 +22,9 @@ func (r *diagnosticActivityReader) ReadAgentWork(context.Context, seam.OpaqueID)
 func (r *diagnosticActivityReader) ReadActiveWork(context.Context, seam.OpaqueID, seam.OpaqueID) (seam.AgentActivitySnapshot, error) {
 	return seam.AgentActivitySnapshot{}, nil
 }
+func (r *diagnosticActivityReader) ReadAllAgentWork(ctx context.Context) (seam.AgentActivitySnapshot, error) {
+	return r.ReadAgentWork(ctx, "")
+}
 
 type diagnosticJobReader struct{ err error }
 
@@ -38,7 +41,7 @@ func TestGlobalWorkDependencyFailureAndRecovery(t *testing.T) {
 	jobs := &diagnosticJobReader{err: errors.New("process registry unavailable")}
 	s := &Store{log: slog.New(slog.NewTextHandler(&logs, nil)), activityReader: agent, commandJobActivity: jobs}
 	observe := func() []seam.GlobalWorkIssue {
-		a := s.readGlobalWorkActivity(context.Background(), []seam.OpaqueID{"agent-1"})
+		a := s.readGlobalWorkActivity(context.Background())
 		_, j := s.readCommandJobActivity(context.Background())
 		a.checked["command_job_activity"] = true
 		if j != nil {

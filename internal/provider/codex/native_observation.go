@@ -52,7 +52,8 @@ func appendNativeContextCompactionEvidence(log *slog.Logger, session *seam.Provi
 		return
 	}
 	threadID, turnID, observedAt := nativeThreadID(msg), nativeTurnID(msg), time.Now().UTC()
-	log.Info("codex: native context compaction completed", "thread_id", threadID, "turn_id", turnID,
+	// The Info receipt with the numbers is compactionFinished's.
+	log.Debug("codex: native context compaction evidence recorded", "thread_id", threadID, "turn_id", turnID,
 		"item_id", itemID, "active_thread_id", session.ProviderSessionID, "active_turn_id", session.ProviderTurnID,
 		"observed_at", observedAt)
 	*evidence = append(*evidence, nativeEvidence(fmt.Sprintf("context_compaction_completed thread_id=%s turn_id=%s item_id=%s observed_at=%s",

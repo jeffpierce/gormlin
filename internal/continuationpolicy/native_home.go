@@ -29,21 +29,22 @@ func sameRouteModelSelection(a, b *seam.RouteModelCoordinate) bool {
 	return seam.SameNativeRouteModelSelection(a, b)
 }
 
-func decideManagedCompleted(ev seam.ContinuationEvidence, d seam.ContinuationDecision, rec *seam.Receipt) (seam.ContinuationDecision, *seam.TypedError) {
+// decideManagedSession continues the recorded thread when it belongs to the
+// selected account, home, route and model. The turn that recorded it may have
+// completed, failed, been stopped or been interrupted: its outcome is never a
+// reason to leave the thread. A sign-in refresh (a new credential generation
+// of the same account) keeps the thread; another account does not.
+func decideManagedSession(ev seam.ContinuationEvidence, d seam.ContinuationDecision, rec *seam.Receipt) (seam.ContinuationDecision, *seam.TypedError) {
 	if !sameNativeSelection(*rec.ActualBinding, ev.Binding) || !sameRouteModelSelection(rec.ActualRouteModel, ev.RouteModel) {
 		d.Mode, d.Reason = seam.ContinuationImport, "selected_binding_changed"
 		return d, nil
 	}
-	if (rec.Outcome != seam.OutcomeCompleted && !seam.NativeOverflowContinuation(rec)) || rec.NativeHome.Validate() != nil || rec.NativeHome != ev.NativeHome || rec.Continuation == nil || rec.Continuation.NativeHome != rec.NativeHome {
+	if rec.NativeHome.Validate() != nil || rec.NativeHome != ev.NativeHome || rec.Continuation == nil || rec.Continuation.NativeHome != rec.NativeHome {
 		d.Mode, d.Reason = seam.ContinuationImport, "native_home_changed_import"
 		return d, nil
 	}
-	if rec.CredentialReferenceID == nil || *rec.CredentialReferenceID == "" || *rec.CredentialReferenceID != ev.Credential.ReferenceID() || rec.Continuation.CredentialSource == "" {
-		d.Mode, d.Reason = seam.ContinuationImport, "credential_changed_import"
-		return d, nil
-	}
-	if seam.NativeOverflowContinuation(rec) && (rec.CredentialGeneration == nil ||
-		*rec.CredentialGeneration != ev.Credential.Generation() || rec.Continuation.CredentialSource != d.CredentialSource) {
+	if rec.CredentialReferenceID == nil || *rec.CredentialReferenceID == "" || *rec.CredentialReferenceID != ev.Credential.ReferenceID() ||
+		rec.Continuation.CredentialSource == "" || rec.Continuation.CredentialSource != d.CredentialSource {
 		d.Mode, d.Reason = seam.ContinuationImport, "credential_changed_import"
 		return d, nil
 	}
@@ -56,7 +57,7 @@ func decideManagedCompleted(ev seam.ContinuationEvidence, d seam.ContinuationDec
 		generation := *session.ProviderGeneration
 		session.ProviderGeneration = &generation
 	}
-	d.Mode, d.Reason, d.Session = seam.ContinuationResume, "same_pinned_home_completed_session", &session
+	d.Mode, d.Reason, d.Session = seam.ContinuationResume, "same_pinned_home_session", &session
 	if seam.NativeOverflowContinuation(rec) {
 		d.Reason = "same_pinned_home_overflow_session"
 	}

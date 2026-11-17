@@ -18,6 +18,7 @@ func (a *Authority) admitCurrentHead(ctx context.Context, job *dispatchJob, acce
 			return accepted, nil, err
 		}
 		current, failure := a.currentConversation(ctx, job.cmd)
+		markAcceptStage(ctx, "current_head")
 		if failure != nil {
 			return accepted, nil, *failure
 		}
@@ -40,6 +41,7 @@ func (a *Authority) admitCurrentHead(ctx context.Context, job *dispatchJob, acce
 		}
 		accepted.NativeCatalogRefresh, job.nativeRefresh = refresh, refresh
 		existing, err := admit(ctx, job.cmd, accepted)
+		markAcceptStage(ctx, "durable_admission")
 		if err == nil {
 			return accepted, existing, nil
 		}

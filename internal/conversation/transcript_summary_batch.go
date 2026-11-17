@@ -1,0 +1,164 @@
+package conversation
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// listedTranscript is one transcript file of the folder and what the folder
+// listing says of its size and time.
+type listedTranscript struct {
+	id   string
+	info os.FileInfo
+}
+
+// summaryEntry is one transcript's conversation id and summary.
+type summaryEntry struct {
+	id  string
+	sum *transcriptSummary
+}
+
+// listTranscripts lists the conversations that have a transcript file in this
+// folder. A file whose name is not a transcript name is not a conversation.
+func (f *TranscriptFiles) listTranscripts(ctx context.Context) ([]listedTranscript, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(f.root)
+	if err != nil {
+		return nil, fmt.Errorf("list conversation transcripts in %s: %w", f.root, err)
+	}
+	out := make([]listedTranscript, 0, len(entries))
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasPrefix(name, "gen-") || !strings.HasSuffix(name, ".jsonl") {
+			continue
+		}
+		raw, decodeErr := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(name, "gen-"), ".jsonl"))
+		if decodeErr != nil || len(raw) == 0 {
+			slog.Default().Warn("conversation transcript name is not a conversation identity", "effect", "the file is ignored and its conversation is not listed", "module", string(seam.ModuleConversation),
+				"file", name, "error", decodeErr)
+			continue
+		}
+		info, _ := entry.Info() // a missing listing is read again by summaryOf
+		out = append(out, listedTranscript{id: string(raw), info: info})
+	}
+	return out, nil
+}
+
+// summaries returns the summary of every transcript in the folder, in the
+// folder's order. Summaries this process holds are used as they are; the
+// rest are read from their saved files or made from their transcripts, many
+// at once. A transcript removed meanwhile is left out.
+func (f *TranscriptFiles) summaries(ctx context.Context) ([]summaryEntry, error) {
+	started := time.Now()
+	listed, err := f.listTranscripts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	b := f.book()
+	out := make([]summaryEntry, len(listed))
+	var misses []int
+	b.mu.Lock()
+	for i, t := range listed {
+		if held := b.entries[t.id]; held.describes(t.info) {
+			out[i] = summaryEntry{t.id, held}
+		} else {
+			misses = append(misses, i)
+		}
+	}
+	b.mu.Unlock()
+	if len(misses) > 0 {
+		if err = f.fillSummaries(ctx, listed, misses, out); err != nil {
+			return nil, err
+		}
+	}
+	b.mu.Lock()
+	b.stats.known = len(listed)
+	b.stats.took += time.Since(started)
+	b.mu.Unlock()
+	kept := out[:0]
+	for _, e := range out {
+		if e.sum != nil {
+			kept = append(kept, e)
+		}
+	}
+	return kept, nil
+}
+
+// fillSummaries gets the missing summaries with one worker per processor,
+// logging progress when summaries are being made from transcripts.
+func (f *TranscriptFiles) fillSummaries(ctx context.Context, listed []listedTranscript, misses []int, out []summaryEntry) error {
+	b := f.book()
+	started, rebuiltBefore := time.Now(), b.rebuiltTotal()
+	workers := runtime.GOMAXPROCS(0)
+	if workers > len(misses) {
+		workers = len(misses)
+	}
+	next := make(chan int)
+	var wg sync.WaitGroup
+	var done atomic.Int64
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				t := listed[i]
+				sum, err := f.summaryOf(ctx, t.id, t.info)
+				switch {
+				case err == nil:
+					out[i] = summaryEntry{t.id, sum}
+				case errors.Is(err, os.ErrNotExist), ctx.Err() != nil:
+				default:
+					out[i] = summaryEntry{t.id, &transcriptSummary{Version: transcriptSummaryVersion, Unreadable: err.Error()}}
+				}
+				f.noteSummaryProgress(int(done.Add(1)), len(misses), rebuiltBefore, started)
+			}
+		}()
+	}
+	for _, i := range misses {
+		if ctx.Err() != nil {
+			break
+		}
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if rebuilt := b.rebuiltTotal() - rebuiltBefore; rebuilt > 0 {
+		var r summaryReport
+		r.add(b)
+		slog.Default().Info("conversation transcript summaries rebuilt", "module", string(seam.ModuleConversation), "receipt", true,
+			"transcripts", len(listed), "rebuilt", rebuilt, "rebuilt_by", countText(r.rebuiltBy), "workers", workers,
+			"elapsed_ms", time.Since(started).Milliseconds())
+	}
+	return nil
+}
+
+// noteSummaryProgress logs each tenth of a batch in which summaries are
+// being made from transcripts (a first start, or many changed files).
+func (f *TranscriptFiles) noteSummaryProgress(done, of, rebuiltBefore int, started time.Time) {
+	step := of / 10
+	if step == 0 || done%step != 0 || done == of {
+		return
+	}
+	rebuilt := f.book().rebuiltTotal() - rebuiltBefore
+	if rebuilt == 0 {
+		return
+	}
+	slog.Default().Info("conversation transcript summaries: building", "module", string(seam.ModuleConversation),
+		"done", done, "of", of, "rebuilt", rebuilt, "elapsed_ms", time.Since(started).Milliseconds())
+}

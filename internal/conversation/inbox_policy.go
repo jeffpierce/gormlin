@@ -14,12 +14,6 @@ func (s *Store) pendingInbox(ctx context.Context, conversationID seam.OpaqueID, 
 	defer flushNotifications()
 	f := s.flight()
 	f.mu.Lock()
-	hold := f.inboxStartHolds[conversationID]
-	owner := ownInboxStartLocked(ctx, f, conversationID)
-	if hold != nil && owner == nil {
-		f.mu.Unlock()
-		return nil, false, inboxStartPending()
-	}
 	if err := s.recoverInboxClaimsLocked(ctx, f, conversationID); err != nil {
 		f.mu.Unlock()
 		return nil, false, err
@@ -28,7 +22,7 @@ func (s *Store) pendingInbox(ctx context.Context, conversationID seam.OpaqueID, 
 		f.mu.Unlock()
 		return nil, false, err
 	}
-	items := inboxStartRows(f, f.pendingOrdered(conversationID, boundary), owner)
+	items := itemsOf(f.pendingOrdered(conversationID, boundary))
 	f.mu.Unlock()
 	if s.inboxSourcePolicy == nil {
 		return items, false, nil
@@ -66,7 +60,7 @@ func (s *Store) cancelPendingInbox(ctx context.Context, item seam.InboxItem, cau
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	r, ok := f.inbox[item.ItemID]
-	if !ok || r.rehome != nil || r.claim != nil || r.start != nil || r.item.State != "pending" || r.item.Origin != "goal" || r.item.EditedBy != "" || !sameJSON(r.item, item) {
+	if !ok || r.rehome != nil || r.claim != nil || r.item.State != "pending" || r.item.Origin != "goal" || r.item.EditedBy != "" || !sameJSON(r.item, item) {
 		return false
 	}
 	if err := s.supersedeGoalWake(ctx, r.item); err != nil {

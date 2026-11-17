@@ -11,9 +11,6 @@ func (s *Store) BindInboxAttempt(_ context.Context, ids []seam.OpaqueID, operati
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, id := range ids {
-		if r := f.inbox[id]; r != nil && r.start != nil {
-			return inboxStartPending()
-		}
 		if r := f.inbox[id]; r != nil && r.claim != nil {
 			return inboxClaimStatus(r.claim)
 		}
@@ -38,10 +35,6 @@ func (s *Store) RecoverInbox(ctx context.Context, conversationID seam.OpaqueID, 
 	}
 	f := s.flight()
 	f.mu.Lock()
-	if f.inboxStartHolds[conversationID] != nil {
-		f.mu.Unlock()
-		return inboxStartPending()
-	}
 	if err := s.recoverInboxClaimsLocked(ctx, f, conversationID); err != nil {
 		f.mu.Unlock()
 		return err

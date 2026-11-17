@@ -74,9 +74,6 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if old, ok := f.inbox[cmd.ItemID]; ok {
-		if old.start != nil {
-			return seam.InboxItem{}, inboxStartPending()
-		}
 		if old.claim != nil {
 			return seam.InboxItem{}, inboxClaimStatus(old.claim)
 		}
@@ -185,9 +182,6 @@ func (s *Store) EditInbox(ctx context.Context, cmd seam.InboxMutation, remove bo
 		return seam.InboxItem{}, admissionProtocol("inbox_missing", "This message is no longer queued.")
 	}
 	item := r.item
-	if r.start != nil {
-		return item, inboxStartPending()
-	}
 	if r.claim != nil {
 		return item, inboxClaimStatus(r.claim)
 	}

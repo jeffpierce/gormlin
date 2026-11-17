@@ -17,6 +17,7 @@ func (a *Adapter) awaitTurn(ctx context.Context, log *slog.Logger, sink seam.Str
 	native, errorNote := newNativeToolTracker(), turnErrorNote{}
 	reports := newAssistantReportTracker()
 	signals := newTurnSignals()
+	signals.context.threshold = threadCompactionFor(req.ContextBudget)
 	turn := turnEmitter{a: a, log: log, session: session, sink: sink, seq: &seq, messageID: messageID, evidence: &evidence, signals: signals,
 		ctx: ctx, media: req.ModelMedia, binding: req.Binding, codexVersion: codexVersionOf(a.transport),
 		conversationID: string(req.Command.ConversationID)}
@@ -171,6 +172,7 @@ func (a *Adapter) awaitTurn(ctx context.Context, log *slog.Logger, sink seam.Str
 					return a.protocolFailure(session, sink, &seq, messageID, "token_usage_marshal_failed", err)
 				}
 				signals.usage = &seam.Usage{Source: "codex.app-server.turn/tokenUsage", Confidence: "partial_last_snapshot", Facts: raw}
+				turn.observeRequestContext(p.Info)
 				if req.UsageObserver != nil {
 					sourceMethod := msg.Method
 					if p.ObservedMethod != "" {

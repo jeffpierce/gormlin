@@ -94,14 +94,36 @@ func readStateFact(conversationID string, state *transcriptFileState, name strin
 		}
 		return true, json.Unmarshal(raw, out)
 	}
-	for i := len(state.ordered) - 1; i >= 0; i-- {
-		line := state.ordered[i]
-		if line.Kind == factKinds && line.Fact == name {
-			if err := json.Unmarshal(line.Value, out); err != nil {
-				return false, fmt.Errorf("decode conversation fact %q for %s: %w", name, conversationID, err)
-			}
-			return true, nil
+	last := -1
+	for i := len(state.ordered) - 1; i >= 0 && last < 0; i-- {
+		if line := state.ordered[i]; line.Kind == factKinds && line.Fact == name {
+			last = i
 		}
+	}
+	return readStateFactAt(conversationID, state, name, last, out)
+}
+
+// readFoldedFact is readStateFact finding the fact's last line from the
+// state's summary fold instead of scanning back through every line.
+func readFoldedFact(conversationID string, state *transcriptFileState, name string, out any) (bool, error) {
+	if name == factHead {
+		return readStateFact(conversationID, state, name, out)
+	}
+	last, ok := state.summaryOf().lastFact[name]
+	if !ok {
+		last = -1
+	}
+	return readStateFactAt(conversationID, state, name, last, out)
+}
+
+// readStateFactAt decodes the fact line at index last, or reads the fact
+// from the file's result lines when it has no line of that name (last < 0).
+func readStateFactAt(conversationID string, state *transcriptFileState, name string, last int, out any) (bool, error) {
+	if last >= 0 {
+		if err := json.Unmarshal(state.ordered[last].Value, out); err != nil {
+			return false, fmt.Errorf("decode conversation fact %q for %s: %w", name, conversationID, err)
+		}
+		return true, nil
 	}
 	if raw, ok := factFromLines(conversationID, state.ordered, name); ok {
 		if err := json.Unmarshal(raw, out); err != nil {

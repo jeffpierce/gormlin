@@ -137,6 +137,19 @@ type PricingEstimateRequest struct {
 	// GeneratedImages is model-produced image usage priced apart from the
 	// chat tokens (internal/pricing/generated_images.go). Absent when none.
 	GeneratedImages *PricingGeneratedImages `json:"generated_images,omitempty"`
+	// SummedTurn is set when Counters add up several provider requests (a
+	// native thread's turn). Long-context bands are decided per request, so
+	// pricing reads request sizes from it and never treats Counters as one
+	// request. Nil when Counters are one request's own.
+	SummedTurn *PricingSummedTurn `json:"summed_turn,omitempty"`
+}
+
+// PricingSummedTurn is the single-request evidence behind a turn's summed
+// counters.
+type PricingSummedTurn struct {
+	// LastRequest is the turn's last single request as the provider reported
+	// it (a Codex thread's "last" usage); nil when it reported none.
+	LastRequest *UsageCounters `json:"last_request,omitempty"`
 }
 
 // PricingGeneratedImages is read from the attempt's usage facts.
@@ -209,14 +222,21 @@ type PricingEstimate struct {
 	CalculationVersion      string             `json:"calculation_version"`
 	CalculatedAt            time.Time          `json:"calculated_at"`
 	Components              []PricingComponent `json:"components"`
-	// ContextBand/ContextThresholdTokens repeat the request-level band every
-	// component shares. ContextBandBasis says what selected it: each request's
-	// own input tokens ("request_input_tokens"). RateSource is the one source
-	// of every applied price, or "mixed" (see components) when they differ.
-	ContextBand            string `json:"context_band,omitempty"`
-	ContextThresholdTokens *int64 `json:"context_threshold_tokens,omitempty"`
-	ContextBandBasis       string `json:"context_band_basis,omitempty"`
-	// ContextAboveThreshold is true when the request's input tokens exceed
+	// ContextBand/ContextThresholdTokens are the band of the request the
+	// estimate was decided from. ContextBandBasis says what selected it: the
+	// request's own input tokens ("request_input_tokens"); for a turn summed
+	// over several requests, the turn's last request ("last_request_input_tokens")
+	// or the whole turn's input as a bound on every request in it
+	// ("turn_input_bound"); "request_size_unreported" when a summed turn
+	// carried no single-request size. ContextBandRequestInputTokens is the
+	// input size it was decided from. Components carry their own band when a
+	// turn's requests were priced in different bands. RateSource is the one
+	// source of every applied price, or "mixed" (see components) when they differ.
+	ContextBand                   string `json:"context_band,omitempty"`
+	ContextThresholdTokens        *int64 `json:"context_threshold_tokens,omitempty"`
+	ContextBandBasis              string `json:"context_band_basis,omitempty"`
+	ContextBandRequestInputTokens *int64 `json:"context_band_request_input_tokens,omitempty"`
+	// ContextAboveThreshold is true when that request's input tokens exceed
 	// ContextThresholdTokens, that is, it was priced in the higher band.
 	ContextAboveThreshold bool   `json:"context_above_threshold,omitempty"`
 	RateSource            string `json:"rate_source,omitempty"`

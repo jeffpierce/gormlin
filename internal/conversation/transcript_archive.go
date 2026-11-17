@@ -65,6 +65,7 @@ func (f *TranscriptFiles) moveToArchive(conversationID string) error {
 	if err := os.Rename(from, to); err != nil {
 		return fmt.Errorf("archive transcript of conversation %s: %w", conversationID, err)
 	}
+	f.moveSummary(conversationID, f.root, f.archiveRoot())
 	delete(f.open, conversationID)
 	return nil
 }
@@ -91,6 +92,7 @@ func (f *TranscriptFiles) moveFromArchive(conversationID string) error {
 	if err := os.Rename(from, to); err != nil {
 		return fmt.Errorf("unarchive transcript of conversation %s: %w", conversationID, err)
 	}
+	f.moveSummary(conversationID, f.archiveRoot(), f.root)
 	delete(f.open, conversationID)
 	return nil
 }
@@ -118,6 +120,11 @@ func (f *TranscriptFiles) removeTranscript(conversationID string) (archived bool
 	}{{active, false}, {archive, true}} {
 		rmErr := os.Remove(candidate.path)
 		if rmErr == nil {
+			home := f.root
+			if candidate.archived {
+				home = f.archiveRoot()
+			}
+			dropTranscriptSummary(home, conversationID)
 			delete(f.open, conversationID)
 			delete(f.uncertain, conversationID)
 			return candidate.archived, nil

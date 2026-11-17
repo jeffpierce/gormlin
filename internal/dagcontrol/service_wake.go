@@ -16,7 +16,7 @@ type passBook struct {
 	gen     uint64 // counts reported changes, so a sweep spanning pages knows one arrived during it
 	release bool   // held runs are released on the next pass
 	scan    retry  // the run scan failed
-	cancel  retry  // a cancellation action is still unconfirmed, or the workers were busy
+	cancel  retry  // a cancellation action is still unconfirmed; busy workers are not retried on a clock (cancel_workers.go)
 	// rearm tells the loop to re-arm its timer without a pass: a cancellation worker armed a retry.
 	rearm chan struct{}
 }

@@ -43,6 +43,6 @@ export function BoardWorkLists(props: BoardWorkListsProps) {
     </section>}
     {Object.entries(work.fileErrors).filter(([key]) => !key.startsWith('setup:') && ![...work.active, ...work.recent].some((row) => row.key === key)).map(([key, message]) =>
       <p className="boardSurface__error" role="alert" key={key}>{message} <button type="button" disabled={work.fileBusy.has(key)} onClick={() => work.retryFile(key)}>Retry</button></p>)}
-    <BoardArchived archived={work.archived} onOpenConversation={props.onOpenConversation} setupJobs={work.setupJobs} setupIsCurrent={work.setupIsCurrent} setupBusy={work.fileBusy} setupErrors={work.fileErrors} onAcknowledgeSetup={(job) => void work.acknowledgeSetup(job)} />
+    <BoardArchived archived={work.archived} onOpenConversation={props.onOpenConversation} setupJobs={work.setupJobs} setupIsCurrent={work.setupIsCurrent} />
   </>;
 }

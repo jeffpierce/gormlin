@@ -17,8 +17,15 @@ var errCancelWorkerCapacity = errors.New("dagcontrol: cancellation worker capaci
 var cancellationWorkers = struct {
 	once sync.Once
 	wake chan *Service
+	// waiting are the services whose recovery found every worker busy. A
+	// worker that finishes runs their recovery: nothing waits on a clock.
+	mu      sync.Mutex
+	waiting map[*Service]struct{}
 }{wake: make(chan *Service, cancelWorkerCount)}
 
+// scheduleCancelRecovery hands this service's pending cancellations to a
+// worker. When every worker is busy it returns errCancelWorkerCapacity and the
+// request is kept: the next worker to finish starts it.
 func (s *Service) scheduleCancelRecovery() error {
 	if err := s.ctx.Err(); err != nil {
 		return err
@@ -26,6 +33,7 @@ func (s *Service) scheduleCancelRecovery() error {
 	for {
 		n := s.cancelWorkers.Load()
 		if n >= cancelWorkersPerService {
+			awaitCancelWorker(s)
 			return errCancelWorkerCapacity
 		}
 		if s.cancelWorkers.CompareAndSwap(n, n+1) {
@@ -42,7 +50,31 @@ func (s *Service) scheduleCancelRecovery() error {
 		return nil
 	default:
 		s.cancelWorkers.Add(-1)
+		awaitCancelWorker(s)
 		return errCancelWorkerCapacity
+	}
+}
+
+func awaitCancelWorker(s *Service) {
+	cancellationWorkers.mu.Lock()
+	if cancellationWorkers.waiting == nil {
+		cancellationWorkers.waiting = make(map[*Service]struct{})
+	}
+	cancellationWorkers.waiting[s] = struct{}{}
+	cancellationWorkers.mu.Unlock()
+}
+
+// cancelWorkerFreed runs, on the worker that just finished, the recoveries
+// that were asked for while every worker was busy.
+func cancelWorkerFreed() {
+	cancellationWorkers.mu.Lock()
+	waiting := cancellationWorkers.waiting
+	cancellationWorkers.waiting = nil
+	cancellationWorkers.mu.Unlock()
+	for s := range waiting {
+		if s.ctx.Err() == nil {
+			_ = s.scheduleCancelRecovery() // still busy: kept for the next worker to finish
+		}
 	}
 }
 
@@ -64,5 +96,6 @@ func cancelWorker() {
 				s.runPendingCancel()
 			}
 		}()
+		cancelWorkerFreed()
 	}
 }

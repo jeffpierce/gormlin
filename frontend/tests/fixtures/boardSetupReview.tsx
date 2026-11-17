@@ -26,5 +26,5 @@ export function archivedSetup() {
   const archived = { open: true, page: { jobs: [{ id: job.job_id, kind: 'embedding_setup', title: 'Setup', state: 'interrupted', cause: '',
     created_at: job.created_at, updated_at: job.updated_at, owner_conversation_id: '', delivery_review: '' }], total: 1, total_exact: true },
     loading: false, busy: new Set<string>(), rowErrors: {}, toggle() {}, reviewChild: async () => {}, unarchive: async () => {}, remove: async () => {} } as unknown as ReturnType<typeof useArchivedJobs>;
-  return renderToStaticMarkup(<BoardArchived archived={archived} onOpenConversation={async () => {}} setupJobs={[job]} setupIsCurrent={() => true} onAcknowledgeSetup={() => {}} />);
+  return renderToStaticMarkup(<BoardArchived archived={archived} onOpenConversation={async () => {}} setupJobs={[job]} setupIsCurrent={() => true} />);
 }

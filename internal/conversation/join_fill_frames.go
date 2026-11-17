@@ -65,13 +65,13 @@ func recordAttachmentAcknowledgement(_ context.Context, coord seam.AttachmentCoo
 	return nil
 }
 
-// completedHeadReceiptAt reads the native session the completed native turn
-// that committed headID left: the last native_session fact line of the
+// completedHeadReceiptAt reads the native session the native turn that
+// committed headID left: the last native_session fact line of the
 // conversation, when it names that head (native_session_fact.go). found is
-// false when the head's lines carry none: the head was committed by a stopped
-// turn or another route, or before native session lines were written. A
-// session of an earlier head is never returned for a later one, because
-// resuming it would drop the turns committed since.
+// false when the head's lines carry none: the head was committed by another
+// route, or before native session lines were written for its outcome. It
+// answers for exactly this head; the continuation snapshot's look-back to an
+// earlier line is continuationNativeSession.
 func completedHeadReceiptAt(ctx context.Context, conversationID, headID string, fileSets ...*TranscriptFiles) (nativeSessionFact, bool, error) {
 	files, err := settledFiles(fileSets...)
 	if err != nil {

@@ -37,9 +37,16 @@ test('exact child lookup and parent action remain available on a partial page', 
   assert.match(html, /Open parent conversation/);
 });
 
-test('archived setup exposes the specific unconfirmed result and separate cleanup warning', () => {
+// The project lead's rulings: no unconfirmed/uncertain/unknown stamps, and an option that cannot be used is not shown.
+// An archived setup cannot be marked as reviewed until it is unarchived, so its row offers what it can do now.
+test('archived setup is one row with Unarchive and Delete, and no unconfirmed or unknown stamp', () => {
   const html = renderArchivedPageReview(false, true);
-  assert.match(html, /result of the earlier pull action for example on localhost is unknown/);
-  assert.match(html, /aria-label="Acknowledge unknown setup result for example on localhost"/);
-  assert.match(html, /Acknowledging the outcome does not confirm cleanup/);
+  const row = html.match(/<li class="boardWork__archivedRow" aria-label="Ollama setup, Ollama setup, interrupted"[\s\S]*?<\/li>/)?.[0] ?? '';
+  assert.ok(row, html);
+  assert.match(row, /<strong>Ollama setup<\/strong>/);
+  assert.match(row, /Last updated <time/);
+  assert.match(row, /<button type="button" aria-label="Unarchive Ollama setup">Unarchive<\/button>/);
+  assert.match(row, /<button type="button" aria-label="Delete Ollama setup">Delete<\/button>/);
+  assert.doesNotMatch(row, /unknown|unconfirmed|uncertain|[Aa]cknowledg|reviewed/);
+  assert.doesNotMatch(row, /disabled=""/);
 });

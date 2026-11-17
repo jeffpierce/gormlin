@@ -63,6 +63,8 @@ type broker struct {
 	err, closeErr    error
 	opening, closing bool
 	waiters          int
+	servedDispatch   bool // the process ran a turn; it stays for the home's next one (idle.go)
+	idleKept         bool
 	participants     map[*Participant]bool
 	threads          map[string]*Participant
 	fences           map[string]bool
@@ -106,7 +108,7 @@ type Participant struct {
 	closeDone                                                             chan struct{}
 	callSlot                                                              chan struct{}
 	closing, released, terminalSeen, turnIssued, threadIssued, doneClosed bool
-	compactionIssued                                                      bool
+	compactionIssued, resumed                                             bool // resumed: thread/resume succeeded for thread
 	thread, turn                                                          string
 	controls, ambiguous                                                   bool
 	interruptIssued                                                       bool

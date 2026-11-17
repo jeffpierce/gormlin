@@ -11,12 +11,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Bounds on one boot rebuild. Reaching either is logged and fails the rebuild
-// (so no operation with an unread hold is settled underneath it).
-const (
-	maxHoldRebuildFiles       = 20000
-	maxHoldFactsPerConversion = 20000
-)
+// maxHoldFactsPerConversion bounds the hold facts one conversation's rebuild
+// folds. Reaching it is logged and fails the rebuild (so no operation with an
+// unread hold is settled underneath it).
+const maxHoldFactsPerConversion = 20000
 
 type interruptedStop struct{ Type, Message string }
 
@@ -29,26 +27,28 @@ func (s *Store) holdKeepsOperation(operationID string) bool {
 
 // rebuildPolicyHolds settles historical open holds as interrupted. Four-homes
 // makes running holds process-local: transcript facts are evidence, not grants
-// to restart a previous process's provider work.
+// to restart a previous process's provider work. Only a transcript whose
+// summary names an open hold, or hold facts that do not fold, is opened.
 func (s *Store) rebuildPolicyHolds(ctx context.Context, files *TranscriptFiles) error {
 	if s.currentEndpoint == nil {
 		return errors.New("conversation: policy hold rebuild needs the current endpoint")
 	}
-	ids, err := files.ConversationIDs(ctx)
+	entries, err := files.summaries(ctx)
 	if err != nil {
 		return err
 	}
-	if len(ids) > maxHoldRebuildFiles {
-		s.log.Error("conversation.policy_hold.rebuild_bound_reached", "module", "conversation", "bound_files", maxHoldRebuildFiles, "files", len(ids))
-		return fmt.Errorf("conversation: %d transcripts exceed the policy hold rebuild bound of %d", len(ids), maxHoldRebuildFiles)
-	}
 	var failed error
-	for _, id := range ids {
+	for _, entry := range entries {
 		if err = ctx.Err(); err != nil {
 			return err
 		}
-		has, scanErr := files.hasFact(id, factPolicyHold)
-		if scanErr == nil && has {
+		id, sum := entry.id, entry.sum
+		var scanErr error
+		switch {
+		case sum.Unreadable != "":
+			scanErr = errors.New(sum.Unreadable)
+		case len(sum.OpenHolds) > 0 || sum.HoldsUnread != "":
+			files.noteOpened(id, "policy_hold")
 			scanErr = s.rebuildConversationHolds(ctx, files, id)
 		}
 		if scanErr != nil {

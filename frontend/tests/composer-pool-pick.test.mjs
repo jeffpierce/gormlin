@@ -69,6 +69,7 @@ test('choosing a pool row in the open chat menu selects the pool reference and s
   assert.deepEqual(chosen.map((choice) => choice.pool_id), [pool.pool_id], 'the conversation choice is set to the pool');
   assert.equal(chosen[0].account_id, '');
   assert.equal(hook.current.error, '');
+  assert.equal(hook.current.choiceError, '');
   assert.deepEqual(used, [], 'a pool pick is not written to recents');
   assert.equal(find(rows, (node) => node.props['aria-label'] === `Pin ${pool.name}`), undefined, 'a pool row offers no pin');
 });
@@ -91,13 +92,17 @@ test('a refused pick says why: a row no longer listed, and a host refusal of the
   const gone = await picker();
   gone.hook.current.choose(poolOptionKey('pool-deleted-meanwhile'));
   await gone.hook.settle();
-  assert.notEqual(gone.hook.current.error, '', 'an unlisted row shows a cause');
+  // A pick that was not applied is the person's own action, shown as choiceError; error is only a failed model listing.
+  assert.notEqual(gone.hook.current.choiceError, '', 'an unlisted row shows a cause');
+  assert.equal(gone.hook.current.error, '', 'a refused pick is not drawn as a listing failure');
+  assert.deepEqual(gone.chosen, [], 'an unlisted row sends nothing');
   assert.ok(gone.events.some((event) => event.level === 'warn' && event.event === 'composer.model_choice.refused'), 'the refusal reaches the host log');
   const refused = await picker({ refusal: 'ERR-CONFIG-INVALID: pool "zz-pool-b" is not configured' });
   refused.hook.current.choose(poolOptionKey(pool.pool_id));
   await refused.hook.settle();
   assert.equal(refused.chosen.length, 1);
-  assert.equal(refused.hook.current.error, 'ERR-CONFIG-INVALID: pool "zz-pool-b" is not configured');
+  assert.equal(refused.hook.current.choiceError, 'ERR-CONFIG-INVALID: pool "zz-pool-b" is not configured');
+  assert.equal(refused.hook.current.error, '');
 });
 
 function poolChoice() {

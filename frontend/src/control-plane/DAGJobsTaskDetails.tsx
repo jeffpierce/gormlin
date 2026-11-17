@@ -31,7 +31,7 @@ export function DAGJobsTaskDetails({ client, run, task, agents, stopRequested, h
   const [opening, setOpening] = useState<string | null>(null);
   const [openError, setOpenError] = useState<{ readonly conversationId: string; readonly message: string } | null>(null);
   const actionMatches = taskActions.scope === null || (taskActions.scope.run_id === run.run_id && taskActions.scope.task_id === task.task_id);
-  const busy = taskActions.pending || taskActions.unanswered;
+  const busy = taskActions.pending;
   const runControl = (action: 'cancel' | 'retry', acknowledged = false) => {
     if (!current) return;
     void taskActions.issue(taskControlCommand(run.run_id, task.task_id, current.attempt_id, action, acknowledged, localRetry));

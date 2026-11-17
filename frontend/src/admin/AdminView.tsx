@@ -12,8 +12,6 @@ import type { StandingAgentDefinition } from '../bridge/configClient';
 import './requestPolicy.css';
 import { DAGRuns } from '../dag/DAGRuns';
 import { DAGHolds } from '../dag/DAGHolds';
-import { DAGStopDiagnostics } from '../control-plane/DAGStopDiagnostics';
-import '../control-plane/DAGStopDiagnostics.css';
 import './adminSections.css';
 import './adminControls.css';
 import { sectionMatches } from './adminSearchIndex';
@@ -137,7 +135,7 @@ export function AdminView({ displayControls, client, memoryBank, memorySemantic,
         {activeSection === 'usage' && <section className="adminView__section" aria-labelledby="admin-usage-heading"><header className="adminView__pageHeader"><h1 id="admin-usage-heading">Usage &amp; limits</h1><p title="Review configured request ceilings and observed account attribution.">Review request limits and observed account usage.</p></header>{onOpenUsage && <div className="adminView__sectionAction"><button type="button" onClick={onOpenUsage}>Open usage details</button></div>}<RequestPolicyPanel client={client} /><PricingPanel client={client} /></section>}
         {activeSection === 'alerts' && <AlertsCeilingsSurface client={client} notifications={alerts} activation={alertActivation} onOpenEvent={onOpenAlertEvent} active={activeSection === 'alerts'} onOpenUsage={onOpenUsage} />}
         {activeSection === 'diagnostics' && <DiagnosticsSection client={client} active reply={diagnosticsState.reply} error={diagnosticsState.error} unseen={diagnosticsCount} />}
-        {activeSection === 'runs' && <section className="adminView__section" aria-labelledby="admin-runs-heading"><header className="adminView__pageHeader"><h1 id="admin-runs-heading" tabIndex={-1}>Runs &amp; worker controls</h1></header><DAGHolds client={client} open={holdsOpen} onOpenChange={onHoldsOpenChange} /><DAGRuns client={client} ready={ready} bindings={bindings} onResumeConversation={onResumeConversation} selectedRunId={selectedRunId} onSelectRun={onSelectRun} runListObservation={runListObservation} open={jobRunsOpen} onOpenChange={onJobRunsOpenChange} /><DAGStopDiagnostics client={client} />{commandJobs}</section>}
+        {activeSection === 'runs' && <section className="adminView__section" aria-labelledby="admin-runs-heading"><header className="adminView__pageHeader"><h1 id="admin-runs-heading" tabIndex={-1}>Runs &amp; worker controls</h1></header><DAGHolds client={client} open={holdsOpen} onOpenChange={onHoldsOpenChange} /><DAGRuns client={client} ready={ready} bindings={bindings} onResumeConversation={onResumeConversation} selectedRunId={selectedRunId} onSelectRun={onSelectRun} runListObservation={runListObservation} open={jobRunsOpen} onOpenChange={onJobRunsOpenChange} />{commandJobs}</section>}
         {activeSection === 'memory' && <MemoryBankAdminPanel client={client} controller={memoryBank} semantic={memorySemantic} index={memoryIndex} graph={memoryGraph} />}
         {activeSection === 'sessions' && <SessionsAdminPanel client={client} ready={ready} topology={topology} conversationId={conversationId} onResumeConversation={onResumeConversation} />}
         {activeSection === 'tools' && <ToolsAdminPanel client={client} ready={ready} topology={topology} />}

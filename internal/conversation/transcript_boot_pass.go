@@ -43,7 +43,10 @@ type bootPassTimes struct {
 }
 
 // notePass records how long one restart pass took over files transcripts and,
-// once every boot pass has reported, logs the one boot receipt.
+// once every boot pass has reported, logs the one boot receipt: the
+// transcripts known (active and archived), the summaries reused and rebuilt
+// (by reason), the transcripts parsed (by why), and each part's milliseconds,
+// so a slow start names its cause.
 func (f *TranscriptFiles) notePass(name string, started time.Time, files int) {
 	b := &f.boot
 	b.mu.Lock()
@@ -67,8 +70,11 @@ func (f *TranscriptFiles) notePass(name string, started time.Time, files int) {
 		total += d
 	}
 	b.logged = true
+	r := f.startParses()
 	slog.Default().Info("conversation boot passes over transcripts", "module", string(seam.ModuleConversation), "receipt", true,
-		"files", b.files, "rollovers_ms", b.took["rollovers"].Milliseconds(),
-		"interrupted_turns_ms", b.took["interrupted_turns"].Milliseconds(),
+		"files", b.files, "transcripts_known", r.known, "summaries_reused", r.reused, "summaries_rebuilt", r.rebuilt,
+		"rebuilt_by", countText(r.rebuiltBy), "transcripts_parsed", r.parsed, "parsed_for", countText(r.parsedBy),
+		"summaries_ms", r.took.Milliseconds(),
+		"rollovers_ms", b.took["rollovers"].Milliseconds(), "interrupted_turns_ms", b.took["interrupted_turns"].Milliseconds(),
 		"inbox_ms", b.took["inbox"].Milliseconds(), "total_ms", total.Milliseconds())
 }

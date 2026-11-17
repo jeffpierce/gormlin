@@ -27,9 +27,9 @@ import { ClaudeCodeInstallCommandLine } from '../../src/bridge/generated/provide
 import type { APIKeyProvider } from '../../src/bridge/generated/providers.gen';
 import type { DiscoveredCredentialSource } from '../../src/bridge/generated/providers.gen';
 import type { ProviderModel } from '../../src/bridge/generated/providers.gen';
-import { PROVIDER_ROUTES, providerRoute, type ProviderRouteId } from '../../src/providers/providerRoutes';
+import { PROVIDER_ROUTES, PROVIDER_ROUTE_CHOICES, providerRoute, type ProviderRouteId } from '../../src/providers/providerRoutes';
 
-export { ClaudeCodeInstallCommandLine, ClaudeCodeInstallCommandLine as INSTALL_COMMAND_LINE, PROVIDER_ROUTES, providerChoiceForRoute, providerRoute, routeKeyProvider, routeScreen };
+export { ClaudeCodeInstallCommandLine, ClaudeCodeInstallCommandLine as INSTALL_COMMAND_LINE, PROVIDER_ROUTES, PROVIDER_ROUTE_CHOICES, providerChoiceForRoute, providerRoute, routeKeyProvider, routeScreen };
 export { credentialDiscoveryRequests } from '../../src/bridge/credentialDiscoveryClient';
 
 const noop = () => undefined;

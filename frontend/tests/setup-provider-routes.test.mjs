@@ -17,7 +17,7 @@ const built = await build({ configFile: false, logLevel: 'silent', build: { writ
   esbuild: { jsx: 'automatic' } });
 const outputs = Array.isArray(built) ? built : [built];
 const chunk = outputs.flatMap((output) => output.output).find((item) => item.type === 'chunk' && item.isEntry);
-const { PROVIDER_ROUTES, credentialDiscoveryRequests, providerRoute, renderRouteRow, routeScreen } =
+const { PROVIDER_ROUTES, PROVIDER_ROUTE_CHOICES, credentialDiscoveryRequests, providerRoute, renderRouteRow, routeScreen } =
   await import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
 
 const observed_at = '2026-09-22T20:00:00.000Z';
@@ -38,10 +38,16 @@ const ollama = (state, cause) => ({ source_id: 'endpoint:ollama:local', provider
 const screenFor = async (id, sources) => routeScreen(providerRoute(id), await read(sources));
 
 test('the dropdown is the ruled route list, in the ruled order', () => {
+  // The Ollama on this computer is one choice, "Ollama" (the project lead's 2026-11-10 ruling): its signed-in cloud relay
+  // is enrolled with it on the same account, so the dropdown does not offer it as a second account.
+  assert.deepEqual(PROVIDER_ROUTE_CHOICES.map((route) => route.id),
+    ['claude-subscription', 'claude-api', 'openai-codex', 'openai-api', 'gemini-api', 'ollama-cloud', 'ollama-local']);
+  assert.deepEqual(PROVIDER_ROUTE_CHOICES.map((route) => route.label),
+    ['Claude subscription', 'Claude API', 'OpenAI Codex', 'OpenAI API', 'Gemini API', 'Ollama Cloud', 'Ollama']);
+  // The signed-in route stays in the full list, in its place, so accounts made with it before still read.
   assert.deepEqual(PROVIDER_ROUTES.map((route) => route.id),
     ['claude-subscription', 'claude-api', 'openai-codex', 'openai-api', 'gemini-api', 'ollama-cloud', 'ollama-signed-in', 'ollama-local']);
-  assert.deepEqual(PROVIDER_ROUTES.map((route) => route.label),
-    ['Claude subscription', 'Claude API', 'OpenAI Codex', 'OpenAI API', 'Gemini API', 'Ollama Cloud', 'Ollama Cloud (signed in)', 'Ollama (local)']);
+  assert.equal(providerRoute('ollama-signed-in').label, 'Ollama Cloud (signed in)');
   // Key guidance is mandatory wherever a paste field can appear, and meaningless where none can.
   for (const route of PROVIDER_ROUTES) {
     assert.equal(route.enrollment === 'pasted-key', route.keyGuidance !== undefined, route.id);

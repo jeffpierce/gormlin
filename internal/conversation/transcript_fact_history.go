@@ -2,13 +2,10 @@ package conversation
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -52,26 +49,13 @@ func (f *TranscriptFiles) FactHistory(ctx context.Context, conversationID, name 
 // ConversationIDs lists the conversations that have a transcript file in this
 // folder. A file whose name is not a transcript name is not a conversation.
 func (f *TranscriptFiles) ConversationIDs(ctx context.Context) ([]string, error) {
-	if err := ctx.Err(); err != nil {
+	listed, err := f.listTranscripts(ctx)
+	if err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(f.root)
-	if err != nil {
-		return nil, fmt.Errorf("list conversation transcripts in %s: %w", f.root, err)
-	}
-	ids := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasPrefix(name, "gen-") || !strings.HasSuffix(name, ".jsonl") {
-			continue
-		}
-		raw, decodeErr := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(name, "gen-"), ".jsonl"))
-		if decodeErr != nil || len(raw) == 0 {
-			slog.Default().Warn("conversation transcript name is not a conversation identity", "effect", "the file is ignored and its conversation is not listed", "module", string(seam.ModuleConversation),
-				"file", name, "error", decodeErr)
-			continue
-		}
-		ids = append(ids, string(raw))
+	ids := make([]string, len(listed))
+	for i, t := range listed {
+		ids[i] = t.id
 	}
 	return ids, nil
 }

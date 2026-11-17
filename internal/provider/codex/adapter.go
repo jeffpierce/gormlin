@@ -188,13 +188,14 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	if revision := req.Command.ConfigRevision.String(); revision != "" {
 		mcpLog = log.With("config_revision", revision)
 	}
-	hostMCP := &hostMCPOperation{control: req.HostTools, host: host, log: mcpLog, resources: a.hostResources}
+	hostMCP := &hostMCPOperation{control: req.HostTools, host: host, log: mcpLog, resources: a.hostResources,
+		compaction: threadCompactionFor(req.ContextBudget)}
 	defer func() {
 		host.cancel()
 		hostMCP.release()
 		host.close()
 	}()
-	session, failure, err := a.prepareSession(ctx, req, hostMCP)
+	session, refusal, failure, err := a.prepareSessionNoted(ctx, req, hostMCP)
 	if err != nil || failure != nil {
 		return seam.DispatchOutcome{ProviderSession: session, Failure: failure}, err
 	}
@@ -211,7 +212,8 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 			"continuation_reason", decision.Reason, "request_bytes", report.RequestBytes, "cause", err.Error(), "effect", "turn failed before dispatch")
 		return a.protocolFailure(nil, sink, nil, req.Command.MessageID, "context_unrepresentable", err)
 	}
-	announcement := importAnnouncement{mode: decision.Mode, reason: decision.Reason, report: report}
+	announcement := importAnnouncement{mode: decision.Mode, reason: decision.Reason, report: report,
+		conversationID: string(req.Command.ConversationID), threadID: session.ProviderSessionID, codexError: refusal}
 	logContextImport(log, announcement)
 	ctx = withImportAnnouncement(ctx, announcement)
 	if err = req.Continuation.BeforeTurn(ctx, req.Continuation.Decision, *session); err != nil {

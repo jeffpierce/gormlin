@@ -8,7 +8,6 @@ import type { HeartbeatOccurrence, HeartbeatSchedule } from '../bridge/generated
 import type { JobRecord } from '../bridge/generated/jobs.gen';
 import type { WorkerRosterRow } from '../bridge/workerRosterClient';
 import type { OllamaSetupJob } from '../bridge/onboardingLocalClient';
-import { actionObservationNotice } from '../jobs/jobActionText';
 import { mergePartialSetupJobs } from '../onboarding/ollamaSetupPartial';
 import { setupAcknowledgmentBlocked } from './boardSetupStatus';
 import { useArchivedJobs } from './useArchivedJobs';
@@ -50,7 +49,7 @@ const messageOf = (cause: unknown, fallback: string): string => {
   if (typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string' && cause.message) return cause.message;
   return fallback;
 };
-const notActive = 'That operation is no longer active; refreshed state will show its retained outcome.';
+const notActive = 'That work is no longer active.';
 export type BoardPendingAction = 'stop' | 'pause' | 'resume';
 
 export interface BoardWorkInput {
@@ -169,14 +168,13 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
         const outcome = await client.applyGoal(request.goal.scope, goalCommand('stop', request.goal));
         if (outcome.follow_up_failure) notice = `Stop saved; follow-up failed: ${outcome.follow_up_failure.cause}`;
       } else {
-        const result = await client.jobsCancel({ job_id: request.job.job_id, job_attempt_id: request.job.job_attempt_id, command_id: crypto.randomUUID(), expected_revision: request.job.control_revision });
-        const actionNotice = actionObservationNotice(result.action);
-        if (actionNotice) notice = `Stop request saved. ${actionNotice}`;
+        // The Stop was saved; what it did is seen by the job stopping. The host's notes on its replay bookkeeping are not news.
+        await client.jobsCancel({ job_id: request.job.job_id, job_attempt_id: request.job.job_attempt_id, command_id: crypto.randomUUID(), expected_revision: request.job.control_revision });
       }
       if (notice) setStopErrors((current) => ({ ...current, [row.key]: notice }));
       await read(); refreshRuns();
     } catch (cause) {
-      setStopErrors((current) => ({ ...current, [row.key]: `Stop failed: ${messageOf(cause, 'the host did not settle the request')}` }));
+      setStopErrors((current) => ({ ...current, [row.key]: `Stop failed: ${messageOf(cause, 'it did not go through')}` }));
     } finally {
       setBusy((current) => { const next = new Map(current); next.delete(row.key); return next; });
     }
@@ -191,7 +189,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
       await client.acknowledgeOllamaSetupJob(job.job_id, job.version);
       await read(); archived.changed();
     } catch (cause) {
-      setFileErrors((current) => ({ ...current, [key]: `Acknowledgment failed: ${messageOf(cause, 'the host did not confirm it')}` }));
+      setFileErrors((current) => ({ ...current, [key]: `Could not mark it as reviewed: ${messageOf(cause, 'it did not go through')}` }));
     } finally {
       setFileBusy((current) => { const next = new Set(current); next.delete(key); return next; });
     }
@@ -209,7 +207,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
         [row.key]: `${action === 'pause' ? 'Paused' : 'Resumed'} ${row.name}; follow-up failed: ${followUpFailure.cause}` }));
       await read();
     } catch (cause) {
-      setStopErrors((current) => ({ ...current, [row.key]: `${action === 'pause' ? 'Pause' : 'Resume'} failed: ${messageOf(cause, 'the host did not settle the request')}` }));
+      setStopErrors((current) => ({ ...current, [row.key]: `${action === 'pause' ? 'Pause' : 'Resume'} failed: ${messageOf(cause, 'it did not go through')}` }));
     } finally {
       setBusy((current) => { const next = new Map(current); next.delete(row.key); return next; });
     }

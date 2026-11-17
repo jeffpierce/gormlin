@@ -5,27 +5,34 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/dag"
 )
 
 // recoverPendingCancel schedules a bounded worker independently of the catalog
-// scan: an uncertain run write can make that scan unavailable.
+// scan: an uncertain run write can make that scan unavailable. When every
+// worker is busy the request is kept and the next worker to finish runs it
+// (cancel_workers.go); no timer re-runs the pass for it.
 func (s *Service) recoverPendingCancel() {
-	if err := s.scheduleCancelRecovery(); err != nil && s.ctx.Err() == nil {
-		s.cancelRecoverFailing.Fail(s.cfg.Logger, slog.LevelWarn, "cancel_worker", "capacity",
-			"DAG cancellation workers are busy", "cause", "worker_capacity",
+	err := s.scheduleCancelRecovery()
+	switch {
+	case err == nil || s.ctx.Err() != nil:
+	case errors.Is(err, errCancelWorkerCapacity):
+		s.cfg.Logger.Debug("DAG cancellation recovery waits for a worker", "cause", "worker_capacity",
+			"effect", "it starts when a cancellation worker finishes its current action")
+	default:
+		s.cancelRecoverFailing.Fail(s.cfg.Logger, slog.LevelWarn, "cancel_worker", cause(err),
+			"DAG cancellation recovery could not start", "cause", cause(err),
 			"effect", "pending actions, if any, are retried at backoff")
 		s.book.armCancelRetry()
 	}
 }
 
 // runPendingCancel claims one exact action. The cursor advances past held
-// rows, so a lost callback cannot hide a later unrelated cancellation.
+// rows, so a lost callback cannot hide a later unrelated cancellation. It runs
+// under the service's lifetime; no deadline cuts an action short.
 func (s *Service) runPendingCancel() {
-	ctx, cancel := context.WithTimeout(s.ctx, time.Second)
-	defer cancel()
+	ctx := s.ctx
 	s.cancelCursorMu.Lock()
 	actions, next, err := s.cfg.Store.ClaimPendingCancelActions(ctx, s.cancelCursor, 1)
 	if err == nil {

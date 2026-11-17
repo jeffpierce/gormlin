@@ -147,6 +147,7 @@ func (s *Store) logCatalogRead(query seam.ConversationCatalogQuery, out seam.Con
 	s.log.Log(context.Background(), level, "conversation: catalog read", "module", string(seam.ModuleConversation), "outcome", outcome,
 		"limit", limit, "cursor_present", query.Cursor != "", "rows", len(out.Conversations), "has_next", out.NextCursor != nil,
 		"transcripts_known", trace.listed, "transcripts_parsed", trace.loaded, "conversations_derived", trace.computed, "conversations_kept", trace.kept,
+		"conversations_from_summaries", trace.summaries,
 		"catalog_revision", out.Revision, "standing_route_id", out.StandingRoute.RouteID, "route_revision", out.StandingRoute.Revision,
 		"main_conversation_id", out.StandingRoute.Target.ConversationID, "elapsed_ms", elapsed.Milliseconds(),
 		"error_type", causeType, "cause", cause)

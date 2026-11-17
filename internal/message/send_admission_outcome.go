@@ -12,19 +12,6 @@ import (
 func (a *Authority) finishSendAdmission(ctx context.Context, job *dispatchJob, accepted seam.Accepted, existing *seam.Accepted, admissionErr error, decide workDecisionFunc, pooled *poolPick, log *slog.Logger, providerTransferred, keepWorkSlot *bool) (seam.Accepted, error) {
 	op, cmd := job.op, job.cmd
 	if admissionErr != nil {
-		var inboxUnsettled *seam.InboxStartAdmissionUnsettledError
-		hold, _ := ctx.Value(inboxStartReservationKey{}).(seam.InboxStartHold)
-		if a.inboxStartRefusedBeforeAdmission(ctx, hold, op.operationID, admissionErr) {
-			hold = nil
-		}
-		if hold != nil && (!errors.As(admissionErr, &inboxUnsettled) || inboxUnsettled.OperationID == op.operationID) {
-			pending, retainErr := a.retainInboxStart(ctx, job, accepted, pooled)
-			if pending != nil {
-				*providerTransferred = true
-				_ = pending.hold.MarkUncertain(op.operationID)
-			}
-			return seam.Accepted{}, &seam.InboxStartAdmissionUnsettledError{OperationID: op.operationID, Cause: errors.Join(admissionErr, retainErr)}
-		}
 		var unsettled *seam.WorkAdmissionUnsettledError
 		var retained *retainedWorkError
 		if errors.As(admissionErr, &unsettled) && errors.As(admissionErr, &retained) && unsettled.OperationID == op.operationID {
@@ -50,23 +37,6 @@ func (a *Authority) finishSendAdmission(ctx context.Context, job *dispatchJob, a
 		logSendAcceptance(log, cmd, *existing, "same_command_replay")
 		return *existing, nil
 	}
-	if hold, _ := ctx.Value(inboxStartReservationKey{}).(seam.InboxStartHold); hold != nil {
-		pending, retainErr := a.retainInboxStart(ctx, job, accepted, pooled)
-		if pending != nil {
-			*providerTransferred = true
-		}
-		if retainErr == nil {
-			retainErr = hold.TransferAccepted(op.operationID)
-		}
-		if retainErr != nil {
-			_ = hold.MarkUncertain(op.operationID)
-			return seam.Accepted{}, &seam.InboxStartAdmissionUnsettledError{OperationID: op.operationID, Cause: retainErr}
-		}
-		a.mu.Lock()
-		pending.transferred = true
-		a.mu.Unlock()
-		return a.finishAcceptedSend(ctx, job, accepted, pooled, log, nil, pending)
-	}
 	if call, _ := ctx.Value(retainedWorkCallKey{}).(*retainedWorkCall); call != nil && call.owner != nil {
 		pending := &pendingWorkAttempt{job: job, accepted: accepted, pooled: pooled, owner: call.owner, retrying: true, reconciled: true}
 		a.mu.Lock()
@@ -78,5 +48,5 @@ func (a *Authority) finishSendAdmission(ctx context.Context, job *dispatchJob, a
 		return result.Accepted, err
 	}
 	*providerTransferred = true
-	return a.finishAcceptedSend(ctx, job, accepted, pooled, log, nil, nil)
+	return a.finishAcceptedSend(ctx, job, accepted, pooled, log, nil)
 }

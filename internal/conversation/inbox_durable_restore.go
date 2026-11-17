@@ -2,48 +2,43 @@ package conversation
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// UnclaimedInboxItems reads every transcript that holds inbox_queue lines and
-// returns, in original order, unclaimed content as delivery-unknown, never
-// runnable pending work. Each item belongs to the conversation holding its file.
+// UnclaimedInboxItems reads every transcript whose summary names a queued
+// message with no settlement and returns, in original order, unclaimed
+// content as delivery-unknown, never runnable pending work. Each item belongs
+// to the conversation holding its file. scanned counts the transcripts known.
 func (f *TranscriptFiles) UnclaimedInboxItems(ctx context.Context) (out []seam.InboxItem, scanned, failed int, err error) {
-	entries, err := os.ReadDir(f.root)
+	entries, err := f.summaries(ctx)
 	if err != nil {
 		return nil, 0, 0, fmt.Errorf("conversation: list transcripts for inbox restore: %w", err)
 	}
 	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasPrefix(name, "gen-") || !strings.HasSuffix(name, ".jsonl") {
-			continue
-		}
 		if err = ctx.Err(); err != nil {
 			return nil, scanned, failed, err
 		}
-		raw, decodeErr := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(name, "gen-"), ".jsonl"))
-		if decodeErr != nil {
-			continue
-		}
 		scanned++
-		has, scanErr := f.hasFact(string(raw), factInboxQueue)
-		if scanErr == nil && has {
+		var scanErr error
+		switch {
+		case entry.sum.Unreadable != "":
+			scanErr = errors.New(entry.sum.Unreadable)
+		case len(entry.sum.WaitingInbox) > 0 || entry.sum.InboxUnread != "":
+			f.noteOpened(entry.id, "waiting_message")
 			var items []seam.InboxItem
-			items, scanErr = f.unclaimedInConversation(ctx, string(raw))
+			items, scanErr = f.unclaimedInConversation(ctx, entry.id)
 			out = append(out, items...)
 		}
 		if scanErr != nil {
 			failed++
-			slog.Error("inbox restore failed for a transcript", "module", "conversation", "conversation_id", string(raw), "cause", scanErr.Error())
+			slog.Error("inbox restore failed for a transcript", "module", "conversation", "conversation_id", entry.id, "cause", scanErr.Error())
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {

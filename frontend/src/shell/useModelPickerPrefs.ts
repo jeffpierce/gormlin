@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import { pinKey } from './modelPickerOrder';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { EMPTY_PICKER_PREFS, fromWire, recordUse, toWire, togglePin, type PickerPrefs } from './modelPickerPrefs';
 
 export interface ModelPickerPrefsController {
   readonly pins: ReadonlySet<string>;
   readonly recents: ReadonlyMap<string, number>;
-  /** The last host refusal or read failure, in words; empty when the last write was saved. */
+  /** The last refusal of the person's own pin or recent change, in words; empty when the last write was saved. */
   readonly error: string;
   readonly pin: (accountId: string, modelId: string) => void;
   readonly use: (accountId: string, modelId: string) => void;
@@ -33,7 +34,9 @@ export function useModelPickerPrefs(client: HostClient, ready: boolean): ModelPi
 
   useEffect(() => {
     if (!ready) return;
-    read().then(() => setError(''), (cause: unknown) => setError(`Pins and recent models could not be read: ${cause instanceof Error ? cause.message : 'host unavailable'}`));
+    // A failed read of the pins is the host's own: the menu lists models without them, and the cause goes to diagnostics.
+    read().then(() => setError(''), (cause: unknown) => reportActiveUIEvent({ level: 'warn', event: 'composer.model_prefs.read_failed', surface: 'chat',
+      cause: cause instanceof Error && cause.message ? cause.message : 'unreadable' }));
   }, [ready, read]);
 
   const update = useCallback((change: (current: PickerPrefs) => PickerPrefs) => {

@@ -12,15 +12,16 @@ const (
 	rateSourceMarkdown = "published_page_markdown"
 )
 
-// selectRate returns the one published rate for the category in the
-// request's band, or the named reason no price applies.
+// selectRate returns the one published rate for the category in the band of
+// the request the tokens belong to (matched on band.input, that request's own
+// size), or the named reason no price applies.
 func selectRate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot, category string, band requestBand) (*seam.PricingRate, string) {
 	if band.name == bandInputUnobserved {
 		return nil, "context_band_unresolved_input_tokens_unobserved"
 	}
 	var total int64
-	if request.Counters.InputTokens != nil {
-		total = *request.Counters.InputTokens
+	if band.input != nil {
+		total = *band.input
 	}
 	period := ""
 	if request.VendorID == "ollama" {
@@ -117,8 +118,9 @@ func componentBand(component *seam.PricingComponent, band requestBand) {
 	}
 }
 
-// applyBandReceipt copies the request-level band and the applied sources
-// onto the estimate so one glance at the receipt says how it was priced.
+// applyBandReceipt copies the band, what decided it and the request size it
+// was decided from, and the applied sources onto the estimate so one glance
+// at the receipt says how it was priced.
 func applyBandReceipt(result *seam.PricingEstimate, calc calculated) {
 	result.ContextBand = calc.band.name
 	result.ContextAboveThreshold = calc.band.above
@@ -126,8 +128,10 @@ func applyBandReceipt(result *seam.PricingEstimate, calc calculated) {
 		v := *calc.band.threshold
 		result.ContextThresholdTokens = &v
 	}
-	if calc.band.name == bandShort || calc.band.name == bandLong {
-		result.ContextBandBasis = bandBasis
+	result.ContextBandBasis = calc.basis
+	if calc.basis != "" && calc.bandInput != nil {
+		v := *calc.bandInput
+		result.ContextBandRequestInputTokens = &v
 	}
 	sources := map[string]bool{}
 	for _, component := range calc.components {

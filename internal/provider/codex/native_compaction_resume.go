@@ -84,6 +84,11 @@ func compactionResumeParams(req seam.DispatchRequest, decision seam.Continuation
 	if req.WorkspaceRoot != "" {
 		params["cwd"] = req.WorkspaceRoot
 	}
+	// This resume may be what loads the thread into the app-server, and a
+	// loaded thread keeps the config it was loaded with: carry the threshold.
+	if config := threadCompactionFor(req.ContextBudget).apply(nil); config != nil {
+		params["config"] = config
+	}
 	return params, instructions, state, nil
 }
 

@@ -42,11 +42,19 @@ func (s *Store) rebuildCommittedRollovers(ctx context.Context, files *Transcript
 		return err
 	}
 	defer func() { files.notePass("rollovers", started, scanned) }()
-	unsettled := 0
+	unsettled, opened := 0, 0
 	for _, entry := range retained.facts {
 		if entry.archived || entry.fact.Title == "" {
 			continue
 		}
+		// A successor whose summary states every setup step is complete:
+		// settling it would write nothing, so its transcript is not opened.
+		if head, stated := retained.successorStated(ctx, entry.fact); stated {
+			noteRolloverSetupPresent(entry.fact, *head)
+			continue
+		}
+		opened++
+		files.noteOpened(string(entry.fact.View.Successor.ConversationID), "rollover_successor")
 		if err := s.settleRetainedRollover(ctx, files, entry.fact); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -60,7 +68,8 @@ func (s *Store) rebuildCommittedRollovers(ctx context.Context, files *Transcript
 	}
 	rebuilt := retained.publish()
 	s.log.Info("conversation.context_rollover.rebuilt", "module", "conversation", "committed_rollovers", rebuilt,
-		"records_found", len(retained.facts), "records_unread", retained.unread, "successors_not_settled", unsettled, "transcripts_scanned", scanned)
+		"records_found", len(retained.facts), "records_unread", retained.unread, "successors_not_settled", unsettled,
+		"transcripts_known", scanned, "successors_opened", opened)
 	return nil
 }
 

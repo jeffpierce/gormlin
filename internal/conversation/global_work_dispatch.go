@@ -3,157 +3,75 @@ package conversation
 import (
 	"context"
 	"fmt"
-	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const maxGlobalWorkCandidates = 100
-
-type globalWorkCandidate struct {
-	operation, conversation, agent seam.OpaqueID
-	state                          string
-	endpoint                       seam.SurfaceEndpoint // Current executor, never accepted provenance.
+// allAgentWorkReader is the message owner's host-wide read of every operation
+// it is running or holding, for every agent, in one walk of its registry.
+type allAgentWorkReader interface {
+	ReadAllAgentWork(context.Context) (seam.AgentActivitySnapshot, error)
 }
 
 type globalWorkActivity struct {
-	snapshots map[seam.OpaqueID]seam.AgentActivitySnapshot
-	failed    map[seam.OpaqueID]bool
+	snapshot  seam.AgentActivitySnapshot
+	available bool
 	issues    []seam.GlobalWorkIssue
 	checked   map[string]bool
 }
 
-// globalWorkAgentIDs projects the exact bounded candidate snapshot into one
-// activity read per agent. Sorting preserves the former agent-read order.
-func globalWorkAgentIDs(candidates []globalWorkCandidate) []seam.OpaqueID {
-	agents := make([]seam.OpaqueID, 0, len(candidates))
-	seen := make(map[seam.OpaqueID]struct{}, len(candidates))
-	for _, candidate := range candidates {
-		if candidate.agent == "" {
-			continue
-		}
-		if _, exists := seen[candidate.agent]; exists {
-			continue
-		}
-		seen[candidate.agent] = struct{}{}
-		agents = append(agents, candidate.agent)
-	}
-	sort.Slice(agents, func(i, j int) bool { return agents[i] < agents[j] })
-	return agents
-}
-
-func (s *Store) readGlobalWorkActivity(ctx context.Context, agents []seam.OpaqueID) globalWorkActivity {
-	activity := globalWorkActivity{snapshots: make(map[seam.OpaqueID]seam.AgentActivitySnapshot), failed: make(map[seam.OpaqueID]bool), checked: make(map[string]bool)}
-	if s.activityReader == nil {
-		activity.checked["agent_activity"] = true
+func (s *Store) readGlobalWorkActivity(ctx context.Context) globalWorkActivity {
+	activity := globalWorkActivity{checked: map[string]bool{"agent_activity": true}}
+	reader, ok := s.activityReader.(allAgentWorkReader)
+	if s.activityReader == nil || !ok {
 		activity.issues = append(activity.issues, seam.GlobalWorkIssue{Reader: "agent_activity", Cause: "activity reader is not installed"})
-		for _, agent := range agents {
-			activity.failed[agent] = true
-		}
 		return activity
 	}
-	activity.checked["agent_activity"] = true
-	for _, agent := range agents {
-		activity.checked["agent_activity:"+string(agent)] = true
-		snapshot, err := s.activityReader.ReadAgentWork(ctx, agent)
-		if err != nil {
-			activity.failed[agent] = true
-			activity.issues = append(activity.issues, seam.GlobalWorkIssue{Reader: "agent_activity", AgentID: agent, Cause: safeDependencyCause(err)})
-			continue
-		}
-		if !snapshot.Available || snapshot.Closing || snapshot.Truncated {
-			activity.issues = append(activity.issues, seam.GlobalWorkIssue{Reader: "agent_activity", AgentID: agent, Cause: fmt.Sprintf("snapshot unavailable (available=%t closing=%t truncated=%t)", snapshot.Available, snapshot.Closing, snapshot.Truncated)})
-		}
-		activity.snapshots[agent] = snapshot
+	snapshot, err := reader.ReadAllAgentWork(ctx)
+	if err != nil {
+		activity.issues = append(activity.issues, seam.GlobalWorkIssue{Reader: "agent_activity", Cause: safeDependencyCause(err)})
+		return activity
 	}
+	if !snapshot.Available || snapshot.Closing {
+		activity.issues = append(activity.issues, seam.GlobalWorkIssue{Reader: "agent_activity", Cause: fmt.Sprintf("snapshot unavailable (available=%t closing=%t)", snapshot.Available, snapshot.Closing)})
+		return activity
+	}
+	activity.snapshot, activity.available = snapshot, true
 	return activity
 }
 
-// readGlobalWorkCandidates joins the in-process active dispatches (with the
-// executor endpoint each is attributed to) and the operations still pending
-// without a dispatch, bounded by maxGlobalWorkCandidates.
-func (s *Store) readGlobalWorkCandidates(ctx context.Context) ([]globalWorkCandidate, error) {
-	active, err := joinActiveDispatchCandidates(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if len(active) > maxGlobalWorkCandidates {
-		return nil, fmt.Errorf("global work candidate read exceeded bound %d", maxGlobalWorkCandidates)
-	}
-	pending, err := joinPendingOperationCandidates(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := append(make([]globalWorkCandidate, 0, len(active)+len(pending)), active...)
-	seen := make(map[seam.OpaqueID]struct{}, len(active))
-	for _, candidate := range active {
-		seen[candidate.operation] = struct{}{}
-	}
-	for _, candidate := range pending {
-		if _, ok := seen[candidate.operation]; ok {
-			continue
-		}
-		if len(out) >= maxGlobalWorkCandidates {
-			return nil, fmt.Errorf("global work candidate read exceeded bound %d", maxGlobalWorkCandidates)
-		}
-		out = append(out, candidate)
-	}
-	return out, nil
-}
-
-func (s *Store) observeDispatch(candidates []globalWorkCandidate, activity globalWorkActivity) (running, holds, unobserved int, operations []seam.ActiveWorkItem) {
-	operations = make([]seam.ActiveWorkItem, 0, len(candidates))
-	if len(candidates) == 0 {
+// observeActivity counts the operations the message owner reported: queued,
+// running and cancelling turns are running work, operator waits are holds.
+func observeActivity(activity globalWorkActivity) (running, holds, unobserved int, operations []seam.ActiveWorkItem) {
+	operations = make([]seam.ActiveWorkItem, 0, len(activity.snapshot.Operations))
+	if !activity.available {
 		return 0, 0, 0, operations
 	}
-	for _, candidate := range candidates {
-		if activity.failed[candidate.agent] {
-			unobserved++
-			continue
-		}
-		snapshot, ok := activity.snapshots[candidate.agent]
-		if !ok || !snapshot.Available || snapshot.Closing || snapshot.Truncated {
-			unobserved++
-			continue
-		}
-		found := false
-		for _, item := range snapshot.Operations {
-			if item.OperationID != candidate.operation || item.StandingAgentID != candidate.agent || item.ConversationID != candidate.conversation {
-				continue
-			}
-			found = true
-			switch item.State {
-			case seam.ActiveWorkOperatorWait:
-				holds++
-				operations = append(operations, item)
-			case seam.ActiveWorkQueued, seam.ActiveWorkRunning, seam.ActiveWorkCancelling:
-				running++
-				operations = append(operations, item)
-			default:
-				unobserved++
-			}
-			break
-		}
-		if !found {
-			// A retained dispatch without a current activity item is unresolved.
+	for _, item := range activity.snapshot.Operations {
+		switch item.State {
+		case seam.ActiveWorkOperatorWait:
+			holds++
+			operations = append(operations, item)
+		case seam.ActiveWorkQueued, seam.ActiveWorkRunning, seam.ActiveWorkCancelling:
+			running++
+			operations = append(operations, item)
+		default:
 			unobserved++
 		}
 	}
 	return running, holds, unobserved, operations
 }
 
-// readIndependentDAGHolds counts held DAG runs from their job files.
-func (s *Store) readIndependentDAGHolds(_ context.Context) (int, error) {
-	jobs, err := s.homes.Jobs.List("dag")
-	if err != nil {
-		return 0, fmt.Errorf("global work dag-job read: %w", err)
+// readDAGHolds counts held Jobs runs in the jobs home's in-process index. No
+// job is copied and no file is read.
+func (s *Store) readDAGHolds() (int, *seam.GlobalWorkIssue) {
+	if s.homes == nil || s.homes.Jobs == nil {
+		return 0, &seam.GlobalWorkIssue{Reader: "dag_holds", Cause: "jobs home is not installed"}
 	}
-	holds := 0
-	for _, job := range jobs {
-		if job.State == jobfiles.StateHeld {
-			holds++
-		}
+	holds, err := s.homes.Jobs.CountActive("dag", jobfiles.StateHeld)
+	if err != nil {
+		return 0, &seam.GlobalWorkIssue{Reader: "dag_holds", Cause: safeDependencyCause(err)}
 	}
 	return holds, nil
 }

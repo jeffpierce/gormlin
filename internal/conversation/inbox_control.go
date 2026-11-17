@@ -67,9 +67,6 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 		if item == nil {
 			return out, admissionProtocol("inbox_control_missing", "The steering input is no longer queued.")
 		}
-		if item.start != nil {
-			return out, inboxStartPending()
-		}
 		original := old.OriginalActor
 		if old.Action != req.Action || old.Target.OperationID != req.Target.OperationID || old.Text != req.Text ||
 			original.PrincipalID != req.Actor.PrincipalID || original.OperationID != req.Actor.OperationID ||

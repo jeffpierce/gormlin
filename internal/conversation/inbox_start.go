@@ -35,15 +35,12 @@ func (s *Store) claimInboxStart(ctx context.Context, cmd seam.SendCommand, opera
 	if f.rolloverFences[cmd.ConversationID] != "" {
 		return inboxClaimRecoveryPending()
 	}
-	hold := f.inboxStartHolds[cmd.ConversationID]
-	owner := ownInboxStartLocked(ctx, f, cmd.ConversationID)
-	if hold != nil && (owner != hold || hold.command != cmd.CommandID || hold.operation != operationID || cmd.Origin == nil || cmd.Origin.Endpoint.PrincipalID != hold.principal) {
-		return inboxStartPending()
-	}
 	if err = f.checkInboxRehome(cmd.ConversationID); err != nil {
 		return err
 	}
-	if err = validatePendingInboxSnapshot(inboxStartRows(f, f.pendingOrdered(cmd.ConversationID, false), owner), cmd.InboxItems, cmd.InboxBatch); err != nil {
+	// The batch is claimed here, by the admission of the turn it starts; an
+	// item that changed since it was gathered sends the pump to gather again.
+	if err = validatePendingInboxSnapshot(itemsOf(f.pendingOrdered(cmd.ConversationID, false)), cmd.InboxItems, cmd.InboxBatch); err != nil {
 		return err
 	}
 	items := make([]seam.InboxItem, 0, len(cmd.InboxItems))

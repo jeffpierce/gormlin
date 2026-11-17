@@ -88,7 +88,7 @@ func (p *Participant) Do(ctx context.Context, method string, params, out any) er
 		err = p.completeStartLocked(method, result, err, retained.closed)
 	} else if method == appserver.MethodThreadCompactStart && err != nil && definitiveRefusal(err) {
 		p.compactionIssued = false
-	} else if mutation && err != nil && !definitiveRefusal(err) {
+	} else if mutation && err != nil && !definitiveRefusal(err) && !answeredResumeRefusal(method, err) {
 		p.ambiguous = true
 		b.fences[p.thread] = true
 		p.failLocked(failure("mutation_reply_unconfirmed"))
@@ -100,6 +100,8 @@ func (p *Participant) Do(ctx context.Context, method string, params, out any) er
 			p.failLocked(err)
 			p.ambiguous = true
 			b.fences[p.thread] = true
+		} else {
+			p.resumed = true
 		}
 	}
 	cancelled := ctx.Err() != nil || p.closing
@@ -138,6 +140,7 @@ func (p *Participant) admitRequestLocked(method, thread, turn, expected string) 
 		return nil
 	}
 	if method == appserver.MethodThreadStart {
+		p.leaveUnresumedThreadLocked()
 		if p.spec.Kind != "dispatch" || p.thread != "" || p.threadIssued || b.pendingThread != nil {
 			return failure("thread_start_refused")
 		}
@@ -211,4 +214,19 @@ func (p *Participant) admitRequestLocked(method, thread, turn, expected string) 
 	default:
 		return failure("request_method_refused")
 	}
+}
+
+// leaveUnresumedThreadLocked lets a dispatch participant whose thread was bound
+// only by reads, or by a resume Codex refused, start the new thread its turn
+// imports into. A thread it resumed, started or ran a turn on stays its own.
+func (p *Participant) leaveUnresumedThreadLocked() {
+	b := p.broker
+	if p.spec.Kind != "dispatch" || p.thread == "" || p.resumed || p.turnIssued || p.threadIssued || b.fences[p.thread] {
+		return
+	}
+	b.record(p, "unresumed_thread_left", "none")
+	if b.threads[p.thread] == p {
+		delete(b.threads, p.thread)
+	}
+	p.thread = ""
 }

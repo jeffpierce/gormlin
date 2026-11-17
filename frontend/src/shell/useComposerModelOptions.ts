@@ -273,8 +273,8 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
     const choose = useCallback((key: string) => {
         const option = options.find((item) => item.key === key);
         const refuse = (text: string, cause: string) => { setChoiceError(text); void client.uiEvent(pickerRefusalEvent(activeConversationId, key, cause, options.length)).catch(() => undefined); };
-        if (!option) refuse('That choice is no longer in the model list (the list changed while the menu was open). Choose again.', 'option_not_listed');
-        else if (!activateComposerModelOption(option, commit)) refuse(`${option.label}: ${option.unavailableReason ?? 'Model provenance is unavailable.'}`, 'option_unavailable');
+        if (!option) refuse('That choice is no longer listed. Choose again.', 'option_not_listed');
+        else if (!activateComposerModelOption(option, commit)) refuse(`${option.label}: ${option.unavailableReason ?? 'this choice cannot be used.'}`, 'option_unavailable');
     }, [activeConversationId, client, commit, options]);
     const chooseManual = useCallback((routeId: string, modelId: string, mode: 'ordinary' | 'native_agent'): boolean => {
         const route = view?.routes.find((item) => item.route_instance_id === routeId);

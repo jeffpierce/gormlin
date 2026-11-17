@@ -66,13 +66,13 @@
 .dagJobs__graphViewport{display: flex; justify-content: safe center; align-items: flex-start; min-width: 0; height: 396px; min-height: 396px; overflow: auto; border-bottom: 1px solid var(--color-panel-border); background-color: var(--color-panel-content); background-image: radial-gradient(var(--color-panel-border) 1px, transparent 1px); background-size: 22px 22px;}
 .dagJobs__graphViewport:focus-visible, .dagJobs button:focus-visible, .dagJobs select:focus-visible, .dagJobs__node:focus-visible{outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: 2px;}
 .dagJobs__edges path{stroke-width: 1.6; fill: none;}
-.dagJobs__edge--completed{stroke: var(--color-state-completed-indicator);}
-.dagJobs__edge--running{stroke: var(--color-state-running-indicator);}
-.dagJobs__edge--holding, .dagJobs__edge--interrupted{stroke: var(--color-state-holding-indicator);}
+.dagJobs__edge--completed{stroke: var(--color-graph-edge-completed);}
+.dagJobs__edge--running{stroke: var(--color-graph-edge-running);}
+.dagJobs__edge--holding, .dagJobs__edge--interrupted{stroke: var(--color-graph-edge-holding);}
 .dagJobs__edge--failed{stroke: var(--color-state-failed-indicator);}
 .dagJobs__edge--gated{stroke: var(--color-state-gated-indicator);}
-.dagJobs__edge--cancelled{stroke: var(--color-state-cancelled-indicator);}
-.dagJobs__edge--pending, .dagJobs__edge--ready, .dagJobs__edge--uncertain{stroke: var(--color-state-pending-indicator);}
+.dagJobs__edge--cancelled{stroke: var(--color-graph-edge-cancelled);}
+.dagJobs__edge--pending, .dagJobs__edge--ready, .dagJobs__edge--uncertain{stroke: var(--color-graph-edge-waiting);}
 .dagJobs__node{display: flex; align-items: center; gap: 8px; width: 204px; height: 52px; min-height: 44px; overflow: hidden; padding: 0 11px; text-align: left; border: 1.5px solid var(--color-panel-border); border-radius: 8px; color: var(--color-panel-title); background: var(--color-surface-raised);}
 .dagJobs__nodeGlyph{display: flex; flex: 0 0 auto;}
 .dagJobs__nodeText{display: grid; gap: 3px; min-width: 0;}

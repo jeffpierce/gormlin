@@ -5,8 +5,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// The classifier owns reuse versus deliberate route-transition import. The
-// adapter supplies remote observations; it cannot fall back to a fresh thread.
+// The classifier owns reuse versus import. The next native turn continues the
+// conversation's most recent thread for the same account, home and route
+// whatever the previous turn's outcome; it imports only when no thread was
+// ever recorded for this selection, the selection changed since that thread,
+// Codex refused the resume, or the person chose a fresh context.
 func Decide(_ context.Context, ev seam.ContinuationEvidence) (seam.ContinuationDecision, *seam.TypedError) {
 	managed := !ev.NativeHome.IsZero()
 	if failure := validateSelectedHome(ev); failure != nil {
@@ -16,27 +19,11 @@ func Decide(_ context.Context, ev seam.ContinuationEvidence) (seam.ContinuationD
 		return importDecision(ev, "native_compaction_unresolved_import", sourceIdentity(ev)), nil
 	}
 	if ev.Remote != nil {
-		d, r := ev.Decision, ev.Remote
-		if d == nil || r.Failure != "" {
-			return importDecision(ev, "remote_observation_unavailable", sourceIdentity(ev)), nil
-		}
-		if d.NativeHome != ev.NativeHome {
-			return importDecision(ev, "native_home_changed_import", sourceIdentity(ev)), nil
-		}
-		if d.Mode != seam.ContinuationResume || d.Session == nil {
-			return importDecision(ev, "resume_unavailable_import", sourceIdentity(ev)), nil
-		}
-		if !r.Complete || r.ThreadID != d.Session.ProviderSessionID || r.TurnID != d.Session.ProviderTurnID || !continuableRemoteTip(ev) || r.TurnCompletedAt == nil || *r.TurnCompletedAt <= 0 || (r.ThreadStatus != "idle" && r.ThreadStatus != "notLoaded") {
-			return importDecision(ev, "remote_tip_mismatch_import", sourceIdentity(ev)), nil
-		}
-		return *d, nil
+		return decideRemote(ev), nil
 	}
 	snapshot := ev.History.Continuation
 	if snapshot == nil {
 		return importDecision(ev, "continuation_snapshot_unavailable_import", sourceIdentity(ev)), nil
-	}
-	if len(snapshot.Pending) != 0 {
-		return importDecision(ev, "prior_attempt_unsettled_import", sourceIdentity(ev)), nil
 	}
 	source, ok := ev.Credential.(seam.CredentialSource)
 	if !ok || source.SourceIdentity() == "" {
@@ -82,16 +69,16 @@ func Decide(_ context.Context, ev seam.ContinuationEvidence) (seam.ContinuationD
 	}
 	rec := snapshot.Receipt
 	if rec == nil || rec.ActualBinding == nil {
-		// The head's lines carry no native session: a stopped turn, another
-		// route, or a transcript saved before native session lines existed.
-		return importDecision(ev, "head_native_session_missing_import", d.CredentialSource), nil
+		// No line of this conversation, on its head or before it, names a
+		// started native turn: no thread was ever recorded to continue.
+		return importDecision(ev, "no_native_thread_recorded_import", d.CredentialSource), nil
+	}
+	if reason := laterTurnsLeaveThread(ev, snapshot.ThreadSource); reason != "" {
+		return importDecision(ev, reason, d.CredentialSource), nil
 	}
 	d.SourceReceipt = rec.ReceiptID
-	if rec.Outcome != seam.OutcomeCompleted && !seam.NativeOverflowContinuation(rec) {
-		return importDecision(ev, "head_native_outcome_unqualified_import", d.CredentialSource), nil
-	}
 	if managed {
-		return decideManagedCompleted(ev, d, rec)
+		return decideManagedSession(ev, d, rec)
 	}
 	if *rec.ActualBinding != ev.Binding {
 		d.Mode, d.Reason = seam.ContinuationImport, "selected_binding_changed"
@@ -109,26 +96,44 @@ func Decide(_ context.Context, ev seam.ContinuationEvidence) (seam.ContinuationD
 		d.Mode, d.Reason = seam.ContinuationImport, "provider_session_unavailable_import"
 		return d, nil
 	}
-	d.Mode, d.Reason, d.Session = seam.ContinuationResume, "exact_head_completed_session", rec.ProviderSession
+	d.Mode, d.Reason, d.Session = seam.ContinuationResume, "exact_selection_session", rec.ProviderSession
 	if seam.NativeOverflowContinuation(rec) {
 		d.Reason = "exact_head_overflow_session"
 	}
 	return d, nil
 }
 
-// A failed remote tip is eligible only with the exact committed overflow
-// receipt. A generic failed/interrupted turn or an older receipt never suffices.
-func continuableRemoteTip(ev seam.ContinuationEvidence) bool {
-	var rec *seam.Receipt
-	if ev.History.Continuation != nil {
-		rec = ev.History.Continuation.Receipt
+// decideRemote qualifies a resume against what Codex reported for the thread.
+// The thread's latest turn may be completed, interrupted, failed or still
+// settling: Codex continues its own thread from any of them, so the tip never
+// turns a resume into an import. Only Codex refusing the resume, or answering
+// for another thread, does.
+func decideRemote(ev seam.ContinuationEvidence) seam.ContinuationDecision {
+	d, r := ev.Decision, ev.Remote
+	if d == nil {
+		return importDecision(ev, "remote_observation_unavailable", sourceIdentity(ev))
 	}
-	if seam.NativeOverflowContinuation(rec) && ev.Decision.NativeContextCheckpointID == "" {
-		return ev.Remote.TurnStatus == "failed" && ev.Remote.ThreadStatus == "idle" && rec.ReceiptID == ev.Decision.SourceReceipt &&
-			ev.Remote.ThreadID == rec.ProviderSession.ProviderSessionID && ev.Remote.TurnID == rec.ProviderSession.ProviderTurnID
+	if d.NativeHome != ev.NativeHome {
+		return importDecision(ev, "native_home_changed_import", sourceIdentity(ev))
 	}
-	return ev.Remote.TurnStatus == "completed"
+	if d.Mode != seam.ContinuationResume || d.Session == nil {
+		return importDecision(ev, "resume_unavailable_import", sourceIdentity(ev))
+	}
+	switch r.Failure {
+	case RemoteResumeRefused, RemoteResumeIdentityChanged:
+		return importDecision(ev, "codex_refused_resume_import", sourceIdentity(ev))
+	}
+	if r.Failure == "" && r.ThreadID != "" && r.ThreadID != d.Session.ProviderSessionID {
+		return importDecision(ev, "codex_answered_other_thread_import", sourceIdentity(ev))
+	}
+	return *d
 }
+
+// Remote failures the adapter reports when Codex itself refused the resume.
+const (
+	RemoteResumeRefused         = "thread_resume_failed"
+	RemoteResumeIdentityChanged = "resume_thread_identity_changed"
+)
 
 func sourceIdentity(ev seam.ContinuationEvidence) string {
 	if source, ok := ev.Credential.(seam.CredentialSource); ok {

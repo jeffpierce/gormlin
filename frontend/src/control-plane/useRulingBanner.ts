@@ -62,9 +62,9 @@ export function useRulingBanner(client: HostClient, ready: boolean, onNavigate: 
   }, [poll, ready]);
   const onRule = useCallback(() => {
     const hold = holds[0];
-    if (!ready || stale || observedClient.current !== client || hold === undefined) return;
+    if (!ready || observedClient.current !== client || hold === undefined) return;
     onNavigate(targetOf(hold));
-  }, [client, holds, onNavigate, ready, stale]);
+  }, [client, holds, onNavigate, ready]);
   const sameClient = observedClient.current === client;
   return { holds, observedHolds: sameClient ? observedHolds : [], asOf: sameClient ? asOf : null,
     count: holds.length, observed: observed && sameClient, pageBound, loading, stale: stale || !ready || !sameClient, onRule };

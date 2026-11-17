@@ -12,7 +12,7 @@ func (s *Store) armInboxRolloverClaimFence(conversation, command seam.OpaqueID) 
 		return inboxClaimRecoveryPending()
 	}
 	for _, r := range f.inbox {
-		if r.item.ConversationID == conversation && (r.claim != nil || r.start != nil || r.item.State == "preparing") {
+		if r.item.ConversationID == conversation && (r.claim != nil || r.item.State == "preparing") {
 			return inboxClaimRecoveryPending()
 		}
 	}

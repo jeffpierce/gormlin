@@ -105,7 +105,13 @@ type Cost struct {
 	Currency string `json:"currency"`
 	Coverage string `json:"coverage"`
 	// ContextBand and ContextThresholdTokens say which input-size price band
-	// the request paid. Omitted for models with no band.
-	ContextBand            string `json:"context_band,omitempty"`
-	ContextThresholdTokens *int64 `json:"context_threshold_tokens,omitempty"`
+	// the request paid. Omitted for models with no band. ContextBandBasis
+	// says what decided it ("request_input_tokens", or for a native turn
+	// summed over several requests "last_request_input_tokens", ...) and
+	// ContextBandRequestInputTokens the single request's input it was decided
+	// from (seam.PricingEstimate).
+	ContextBand                   string `json:"context_band,omitempty"`
+	ContextThresholdTokens        *int64 `json:"context_threshold_tokens,omitempty"`
+	ContextBandBasis              string `json:"context_band_basis,omitempty"`
+	ContextBandRequestInputTokens *int64 `json:"context_band_request_input_tokens,omitempty"`
 }

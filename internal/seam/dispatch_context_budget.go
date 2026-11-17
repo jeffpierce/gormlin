@@ -24,6 +24,11 @@ type DispatchContextBudget struct {
 	// said the host tools do not fit WindowTokens, so preparation did not
 	// count them. The adapter still decides against the window it observes.
 	HostToolsPredictedWithheld bool
+	// AutoCompactTokens is the context size at which the host's policy
+	// requires compaction (contextbudget.Policy.AutoSummarizeFrom over this
+	// budget); 0 when the budget is not viable. A native agent that compacts
+	// by itself between its own requests is configured with this number.
+	AutoCompactTokens int64
 }
 
 // HostToolWindowPolicy is implemented by an adapter that leaves the host tool

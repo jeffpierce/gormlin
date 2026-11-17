@@ -74,11 +74,11 @@ export function useFakePlane(log: Log): ControlPlane {
     selectTask: (id: string) => { log('handler', `plane.selectTask(${id})`); setTaskId(id); },
     selectHold: () => undefined, beforeSequence: undefined, changePage: () => log('handler', 'plane.changePage()'), loading: false, error: null,
     refresh: async () => undefined, stopRun: () => log('handler', `plane.stopRun() for ${selectedRunId} (the Stop DAG button)`), stopPending: false, stopReceipt: null,
-    stopError: null, unansweredStop: null, recoverStop: () => undefined, holdView: { includeSettled: false, onChange: () => undefined } } as unknown as ControlPlane;
+    stopError: null, holdView: { includeSettled: false, onChange: () => undefined } } as unknown as ControlPlane;
 }
 
 export function fakeTaskActions(log: Log): DAGTaskActions {
-  return { pending: false, unanswered: false, receipt: null, error: null, scope: null, recover: async () => undefined,
+  return { pending: false, receipt: null, error: null, scope: null,
     issue: async (command) => { log('handler', `taskActions.issue(${command.action}, ${command.task_id}, attempt ${command.expected_attempt_id})`); } };
 }
 

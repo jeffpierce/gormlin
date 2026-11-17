@@ -35,6 +35,7 @@ func (f *TranscriptFiles) appendLineDurable(conversationID string, line transcri
 			attempted.Err = errors.Join(attempted.Err, retryErr)
 		}
 	}
+	f.saveSummary(conversationID)
 	return ref, err
 }
 
@@ -114,6 +115,7 @@ func (f *TranscriptFiles) appendLineLocked(conversationID string, line transcrip
 	}
 	state.byID[line.EntryID] = retained
 	state.ordered = append(state.ordered, retained)
+	f.noteAppendedLocked(conversationID, path, state)
 	return transcriptRef(line), nil
 }
 

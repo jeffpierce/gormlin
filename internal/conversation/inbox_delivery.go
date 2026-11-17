@@ -150,10 +150,6 @@ func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operati
 			f.mu.Unlock()
 			return false, seam.InboxItem{}, status
 		}
-		if r.start != nil {
-			f.mu.Unlock()
-			return false, seam.InboxItem{}, inboxStartPending()
-		}
 		if r.claim != nil {
 			status := inboxClaimStatus(r.claim)
 			f.mu.Unlock()
@@ -185,10 +181,6 @@ func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operati
 			status := inboxRehomeStatus(current.rehome)
 			f.mu.Unlock()
 			return false, seam.InboxItem{}, status
-		}
-		if current.start != nil {
-			f.mu.Unlock()
-			return false, seam.InboxItem{}, inboxStartPending()
 		}
 		if current.claim != nil {
 			status := inboxClaimStatus(current.claim)

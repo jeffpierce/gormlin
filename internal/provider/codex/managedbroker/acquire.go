@@ -73,6 +73,7 @@ func (c *Coordinator) Acquire(ctx context.Context, s Spec) (*Participant, error)
 			c.brokers[key] = b
 			startup, cancel := context.WithTimeout(context.Background(), reconcileTimeout)
 			b.startupCancel = cancel
+			c.closeIdlePeersLocked(b)
 			go b.open(startup)
 		}
 		if b.waiters+len(b.participants) >= maxParticipants {
@@ -190,10 +191,17 @@ func (b *broker) attachLocked(s Spec) (*Participant, error) {
 		}
 	}
 	b.participants[p] = true
-	b.record(p, "admitted", "none")
+	reused := b.idleKept
+	b.idleKept = false
+	if s.Kind == "dispatch" {
+		b.servedDispatch = true
+	}
+	b.record(p, "admitted", "none", "process_reused", reused)
 	return p, nil
 }
 
+// closeIfUnusedLocked ends the process once nothing uses it, unless it stays
+// for the home's next turn (idle.go).
 func (b *broker) closeIfUnusedLocked() {
 	if b.waiters != 0 || b.closing {
 		return
@@ -205,6 +213,13 @@ func (b *broker) closeIfUnusedLocked() {
 	}
 	if b.opening {
 		b.startupCancel()
+		return
+	}
+	if b.keepIdleLocked() {
+		if !b.idleKept {
+			b.idleKept = true
+			b.record(nil, "idle_kept", "none", "effect", "the Codex process stays for this home's next turn")
+		}
 		return
 	}
 	b.beginCloseLocked()

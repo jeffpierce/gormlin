@@ -20,7 +20,7 @@ const (
 // request (schema, correlation id), how long it waited and ran, how many
 // requests were queued behind it when it finished, and the slow calls it made
 // (depwait), so a stalled page read is explained by the log alone.
-func (l *Lanes) reportHold(which seam.AdmissionLane, j laneJob, startedAt time.Time, waits *depwait.Recorder) {
+func (l *Lanes) reportHold(which seam.AdmissionLane, j laneJob, startedAt time.Time, waits *depwait.Recorder, watch *holdWatch) {
 	held := time.Since(startedAt)
 	if held < laneHoldReceipt {
 		return
@@ -30,9 +30,15 @@ func (l *Lanes) reportHold(which seam.AdmissionLane, j laneJob, startedAt time.T
 	if ln != nil {
 		behind = l.depth(ln)
 	}
+	// What the handler reported, else where it stood once the hold reached
+	// laneHoldReceipt (the lock or channel it was blocked on, by function).
+	blockedAt := watch.at()
 	waitedOn := waits.Summary()
 	if waitedOn == "" {
-		waitedOn = "no reported dependency"
+		waitedOn = blockedAt
+	}
+	if waitedOn == "" {
+		waitedOn = "its own work; the handler reported no stage or call"
 	}
 	schema := j.schema
 	if schema == "" {
@@ -43,6 +49,9 @@ func (l *Lanes) reportHold(which seam.AdmissionLane, j laneJob, startedAt time.T
 		"handler_ms", held.Milliseconds(), "wait_ms", startedAt.Sub(j.enqueuedAt).Milliseconds(),
 		"queued_behind", behind, "waited_on", waitedOn,
 		"effect", "every request queued on this lane, page reads and UI receipts included, waited for this job"}
+	if blockedAt != "" && blockedAt != waitedOn {
+		attrs = append(attrs, "blocked_at", blockedAt)
+	}
 	if held >= laneHoldWarn {
 		l.log.Warn("bridge: lane held", attrs...)
 		return

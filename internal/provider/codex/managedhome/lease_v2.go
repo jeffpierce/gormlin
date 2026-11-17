@@ -107,7 +107,9 @@ func (h *Home) AcquireAtomicJob(ctx context.Context, purpose Purpose) (*Lease, e
 	}
 	keep = true
 	h.manager.logV2("acquired", h, marker, "none", "none")
-	return &Lease{home: h, lock: lock, nonce: nonce, purpose: purpose, layout: 2, jobName: jobName, host: owner, sessionID: sessionID, creationToken: ""}, nil
+	lease := &Lease{home: h, lock: lock, nonce: nonce, purpose: purpose, layout: 2, jobName: jobName, host: owner, sessionID: sessionID, creationToken: ""}
+	noteLeaseOpened(lease)
+	return lease, nil
 }
 
 func (l *Lease) JobName() string {
@@ -187,6 +189,7 @@ func (l *Lease) releaseV2() error {
 		return resourceFailure("home_lock_close_failed")
 	}
 	l.closed = true
+	noteLeaseClosedLocked(l)
 	l.home.manager.logV2("released", l.home, marker, string(state), "none")
 	return nil
 }

@@ -55,12 +55,8 @@ export interface OnboardingReviewProps {
 /** The Review card: one row per observed fact, with the note saying what that observation does and does not show. */
 export function OnboardingReview({ ollama, account, starting }: OnboardingReviewProps) {
   const rows = reviewRows(ollama, account, starting);
-  if (rows.length === 0) return <div className="onboarding__checks">
-    <div className="onboarding__checkRow">
-      <StatusIndicator state={stateFor('pending')} showWord={false} inheritColor />
-      <div className="onboarding__checkCopy"><strong>Nothing has been observed yet</strong><p>The local model check did not return a result.</p></div>
-    </div>
-  </div>;
+  // With no observed fact there is nothing to review: no card is drawn rather than one that says so.
+  if (rows.length === 0) return null;
   return <div className="onboarding__checks">
     {rows.map((row) => <div key={row.what} className={`onboarding__checkRow onboarding__checkRow--${row.ok ? 'ok' : 'warn'}`}>
       <StatusIndicator state={stateFor(row.ok ? 'completed' : 'pending')} showWord={false} inheritColor />

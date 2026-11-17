@@ -19,8 +19,11 @@ func (s *Store) logEstimate(e seam.PricingEstimate, request seam.PricingEstimate
 	attrs := []any{"module", "pricing", "operation_id", string(operationID), "estimate_id", string(e.EstimateID), "attempt_id", string(e.AttemptID),
 		"vendor_id", e.VendorID, "vendor_model_id", e.VendorModelID, "service_tier", e.ServiceTier,
 		"snapshot_id", string(e.SnapshotID), "recalculation_of", string(e.OriginalEstimateID),
-		"input_tokens", tokenAttr(request.Counters.InputTokens), "context_band", e.ContextBand,
+		"input_tokens", tokenAttr(request.Counters.InputTokens), "counters_scope", countersScope(request),
+		"last_request_input_tokens", lastRequestInput(request), "context_band", e.ContextBand,
 		"context_threshold_tokens", thresholdAttr(e.ContextThresholdTokens), "context_band_basis", e.ContextBandBasis,
+		"context_band_request_input_tokens", thresholdAttr(e.ContextBandRequestInputTokens),
+		"context_band_input_shares", bandInputShares(e.Components),
 		"rate_source", e.RateSource, "rate_sources", componentSources(e.Components),
 		"coverage", e.Coverage, "missing_categories", strings.Join(e.MissingCategories, ",")}
 	decision, cause := "priced", "published_rate_snapshot"
@@ -41,6 +44,10 @@ func (s *Store) logEstimate(e seam.PricingEstimate, request seam.PricingEstimate
 	}
 	if e.Coverage != "complete" && bandGap(e.MissingCategories) {
 		s.log.Info("pricing estimate left a context-banded request unpriced", append(attrs, "receipt", true, "effect", "the request is shown unpriced")...)
+	}
+	if turnBandUnknown(e.MissingCategories) {
+		s.log.Info("pricing estimate could not tell which of a turn's requests were over the price threshold",
+			append(attrs, "receipt", true, "effect", "the turn is shown partially priced; tokens of requests of unknown size are priced at the standard rate")...)
 	}
 	s.log.Debug("pricing estimate calculated", attrs...)
 }

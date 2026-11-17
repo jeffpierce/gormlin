@@ -15,8 +15,8 @@ func decideCatalogRefresh(ev seam.ContinuationEvidence, d seam.ContinuationDecis
 	if rec == nil || rec.ActualBinding == nil || rec.ReceiptID != r.SourceReceiptID || rec.ProviderSession == nil || rec.ProviderSession.ProviderSessionID != r.SourceSessionID || len(ev.History.Entries) == 0 {
 		return fail()
 	}
-	// Reuse all completed-session affinity checks before selecting explicit import.
-	qualified, failure := decideManagedCompleted(ev, d, rec)
+	// Reuse all session affinity checks before selecting explicit import.
+	qualified, failure := decideManagedSession(ev, d, rec)
 	if failure != nil {
 		return seam.ContinuationDecision{}, failure
 	}

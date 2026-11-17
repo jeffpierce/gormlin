@@ -2,62 +2,58 @@ package conversation
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// maxAdmissionSweepFiles bounds the transcript files one boot sweep reads.
-const maxAdmissionSweepFiles = 20000
-
 // SettleUnfinishedAdmissions closes every operation that has an admission line
 // but no result line: the process stopped during
 // that turn. Each gets a result line with outcome interrupted so the next boot
 // sees it settled. inProcess names operations this process still owns; they
-// are skipped. It returns the operations settled and the transcripts that
-// could not be settled.
+// are skipped. Only a transcript whose summary names such an operation is
+// opened. It returns the operations settled and the transcripts that could
+// not be settled.
 func (f *TranscriptFiles) SettleUnfinishedAdmissions(ctx context.Context, inProcess func(operationID string) bool) (settled, failed int, err error) {
-	entries, err := os.ReadDir(f.root)
+	entries, err := f.summaries(ctx)
 	if err != nil {
 		return 0, 0, fmt.Errorf("conversation: list transcripts for admission sweep: %w", err)
 	}
-	scanned := 0
 	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasPrefix(name, "gen-") || !strings.HasSuffix(name, ".jsonl") {
-			continue
-		}
 		if err := ctx.Err(); err != nil {
 			return settled, failed, err
 		}
-		if scanned >= maxAdmissionSweepFiles {
-			slog.Warn("admission sweep stopped at its transcript file bound", "effect", "unsettled admissions in older transcripts are not swept", "module", "conversation", "bound_files", maxAdmissionSweepFiles)
-			break
-		}
-		raw, decodeErr := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(name, "gen-"), ".jsonl"))
-		if decodeErr != nil {
-			continue
-		}
-		scanned++
-		hasAdmission, scanErr := f.hasLine(string(raw), func(l transcriptFileLine) bool { return l.Kind == "admission" })
-		if scanErr == nil && hasAdmission {
+		var scanErr error
+		if entry.sum.Unreadable != "" {
+			scanErr = errors.New(entry.sum.Unreadable)
+		} else if unfinishedOutsideProcess(entry.sum.OpenAdmissions, inProcess) {
+			f.noteOpened(entry.id, "interrupted_turn")
 			var n int
-			n, scanErr = f.settleConversationAdmissions(ctx, string(raw), inProcess)
+			n, scanErr = f.settleConversationAdmissions(ctx, entry.id, inProcess)
 			settled += n
 		}
 		if scanErr != nil {
 			failed++
 			slog.Error("admission sweep failed for a transcript", "module", "conversation",
-				"conversation_id", string(raw), "cause", scanErr.Error())
+				"conversation_id", entry.id, "cause", scanErr.Error())
 		}
 	}
 	return settled, failed, nil
+}
+
+// unfinishedOutsideProcess reports an admitted operation with no result that
+// this process does not own.
+func unfinishedOutsideProcess(open []string, inProcess func(string) bool) bool {
+	for _, op := range open {
+		if inProcess == nil || !inProcess(op) {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *TranscriptFiles) settleConversationAdmissions(ctx context.Context, conversationID string, inProcess func(string) bool) (int, error) {

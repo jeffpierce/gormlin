@@ -2,6 +2,8 @@ package conversation
 
 import (
 	"context"
+	"errors"
+	"os"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -18,10 +20,11 @@ type catalogFactsMemo struct {
 
 // catalogTrace counts what one list read did with each transcript.
 type catalogTrace struct {
-	listed   int // transcript files listed
-	loaded   int // transcripts parsed from disk by this read
-	computed int // conversations whose facts were derived again
-	kept     int // conversations answered from facts kept at the same line count
+	listed    int // transcript files listed
+	loaded    int // transcripts parsed from disk by this read
+	computed  int // conversations whose facts were derived again
+	kept      int // conversations answered from facts kept at the same line count
+	summaries int // conversations answered from their saved summary
 }
 
 func (t *catalogTrace) note(loaded, kept bool) {
@@ -38,28 +41,67 @@ func (t *catalogTrace) note(loaded, kept bool) {
 	}
 }
 
-// conversationFacts reads one conversation's facts under one transcript lock,
-// from the facts kept on its parsed state when its lines have not changed.
+// catalogOf is the state's list facts, derived again only when lines were
+// appended since. The caller holds the transcript lock or owns the state.
+func (s *transcriptFileState) catalogOf(id seam.OpaqueID) (conversationFacts, error) {
+	if memo := s.catalog; memo != nil && memo.lines == len(s.ordered) {
+		return copyConversationFacts(memo.facts), memo.err
+	}
+	facts, err := factsOfState(id, s)
+	s.catalog = &catalogFactsMemo{lines: len(s.ordered), facts: facts, err: err}
+	return copyConversationFacts(facts), err
+}
+
+// conversationFacts reads one conversation's facts: from its parsed
+// transcript when this process holds it, otherwise from its saved summary,
+// which is made from the transcript when missing or out of date.
 func (f *TranscriptFiles) conversationFacts(ctx context.Context, id seam.OpaqueID, trace *catalogTrace) (conversationFacts, error) {
 	if err := ctx.Err(); err != nil {
 		return conversationFacts{}, err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	_, open := f.open[string(id)]
-	loaded := !open || f.uncertain[string(id)]
-	state, _, _, err := f.state(string(id))
+	if facts, open, err := f.openFacts(id, trace); open {
+		return facts, err
+	}
+	path, _, err := f.path(string(id))
 	if err != nil {
 		return conversationFacts{}, err
 	}
-	if memo := state.catalog; memo != nil && memo.lines == len(state.ordered) {
-		trace.note(loaded, true)
-		return copyConversationFacts(memo.facts), memo.err
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return conversationFacts{}, conversationRootMissing(id) // no file states no owner
 	}
-	facts, err := factsOfState(id, state)
-	state.catalog = &catalogFactsMemo{lines: len(state.ordered), facts: facts, err: err}
-	trace.note(loaded, false)
-	return copyConversationFacts(facts), err
+	if err != nil {
+		return conversationFacts{}, err
+	}
+	sum, err := f.summaryOf(ctx, string(id), info)
+	if err != nil {
+		return conversationFacts{}, err
+	}
+	if trace != nil {
+		trace.summaries++
+	}
+	return sum.listFacts()
+}
+
+// openFacts answers from the parsed transcript when this process holds it
+// (open is false otherwise), under one transcript lock.
+func (f *TranscriptFiles) openFacts(id seam.OpaqueID, trace *catalogTrace) (facts conversationFacts, open bool, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	state := f.open[string(id)]
+	if state == nil {
+		return conversationFacts{}, false, nil
+	}
+	loaded := f.uncertain[string(id)]
+	if loaded {
+		if state, _, _, err = f.state(string(id)); err != nil {
+			return conversationFacts{}, true, err
+		}
+	}
+	kept := state.catalog != nil && state.catalog.lines == len(state.ordered)
+	facts, err = state.catalogOf(id)
+	trace.note(loaded, kept)
+	return facts, true, err
 }
 
 func copyConversationFacts(facts conversationFacts) conversationFacts {
@@ -78,7 +120,7 @@ func copyConversationFacts(facts conversationFacts) conversationFacts {
 // owner, its current head, its title and lineage, and its last turn.
 func factsOfState(id seam.OpaqueID, state *transcriptFileState) (conversationFacts, error) {
 	var root ConversationRoot
-	found, err := readStateFact(string(id), state, factRoot, &root)
+	found, err := readFoldedFact(string(id), state, factRoot, &root)
 	if err != nil {
 		return conversationFacts{}, err
 	}
@@ -86,7 +128,7 @@ func factsOfState(id seam.OpaqueID, state *transcriptFileState) (conversationFac
 		return conversationFacts{}, conversationRootMissing(id)
 	}
 	var head Head
-	found, err = readStateFact(string(id), state, factHead, &head)
+	found, err = readFoldedFact(string(id), state, factHead, &head)
 	if err != nil {
 		return conversationFacts{}, err
 	}
@@ -94,7 +136,7 @@ func factsOfState(id seam.OpaqueID, state *transcriptFileState) (conversationFac
 		return conversationFacts{}, catalogError(seam.CodeConversationMissing, "conversation_head_missing", "The exact conversation has no saved head.")
 	}
 	var meta ConversationMeta
-	if found, err = readStateFact(string(id), state, factMeta, &meta); err != nil {
+	if found, err = readFoldedFact(string(id), state, factMeta, &meta); err != nil {
 		return conversationFacts{}, err
 	}
 	if !found || meta.RootID == "" {

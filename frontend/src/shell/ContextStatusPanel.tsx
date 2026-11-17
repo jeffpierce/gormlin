@@ -3,6 +3,7 @@ import type { HostClient } from '../bridge/client';
 import type { ContextStatusReply } from '../bridge/generated/contextStatus.gen';
 import type { ConversationController } from './conversationControllerState';
 import { contextStatusCause, useContextStatusRead } from './useContextStatusRead';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import './ContextStatusPanel.css';
 
 interface Props {
@@ -66,6 +67,9 @@ export function useContextStatusPanel({ client, conversation, onSendIntent, onOp
   const loaded = read.loaded && !read.error;
 
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useEffect(() => {
+    if (read.error) reportActiveUIEvent({ level: 'warn', event: 'usage.context_status.read_failed', surface: 'shell', cause: read.error, fields: { last_status_shown: read.loaded } });
+  }, [read.error]);
 
   const openSuccessor = (origin: string, commandID: string, successorID: string, offerRetry = false) => {
     const key = JSON.stringify([origin, commandID, successorID]);
@@ -163,15 +167,9 @@ export function useContextStatusPanel({ client, conversation, onSendIntent, onOp
       <h3 id="usage-context-heading">Context</h3>
       <div className="contextStatus__body">
         {!conversation?.attachment ? <p role="status" className="contextStatus__notice">Open this conversation in Chat to read its context status.</p>
-          : <p role="status" className="contextStatus__notice">{read.error
-            ? `Could not read saved context status: ${read.error}${read.loaded ? ' The last known status below may be out of date.' : ''}`
-            : read.loaded ? statusText(displayStatus) : 'Loading saved context status…'}</p>}
-        {read.error && read.loaded && <p className="contextStatus__meta">Last known status: {statusText(displayStatus)}</p>}
-        {conversation?.attachment && read.retryOffered && <div className="contextStatus__links">
-          <button type="button" className="target-size" aria-disabled={read.reading} onClick={read.retry}>
-            {read.error ? (read.reading ? 'Retrying context status…' : 'Retry context status') : 'Refresh context status'}
-          </button>
-        </div>}
+          : read.loaded ? <p role="status" className="contextStatus__notice">{statusText(displayStatus)}</p>
+            : !read.error && <p role="status" className="contextStatus__notice">Loading saved context status…</p>}
+        {/* A failed read keeps the last status and goes to the diagnostics log; it is not drawn, and there is no Retry for it. */}
         {checkpoint && <p className="contextStatus__meta">Saved {new Date(checkpoint.created_at).toLocaleString()} · checkpoint {checkpoint.id}</p>}
         {nativeCheckpoint && <p className="contextStatus__meta">Provider confirmation {new Date(nativeCheckpoint.observed_at).toLocaleString()} · checkpoint {nativeCheckpoint.id}</p>}
         {predecessorRollover?.phase === 'committed' && <div className="contextStatus__links">

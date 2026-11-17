@@ -23,6 +23,9 @@ type turnSignals struct {
 	compaction statusCard
 	reasoning  reasoningTracker
 	output     map[string]*outputTail
+	// context follows each request against the thread's automatic
+	// compaction threshold (native_compaction_watch.go).
+	context compactionWatch
 }
 
 func newTurnSignals() *turnSignals {
@@ -226,6 +229,7 @@ func (e turnEmitter) settle(status string) error {
 		}
 	}
 	if e.signals.compaction.open {
+		e.compactionUnfinished(status)
 		if err := e.a.closeStatusCard(e.sink, e.seq, e.messageID, &e.signals.compaction, "Turn ended before Codex reported its compaction result."); err != nil {
 			return err
 		}

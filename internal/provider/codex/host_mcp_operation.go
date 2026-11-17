@@ -23,6 +23,9 @@ type hostMCPOperation struct {
 	resources hostMCPResources
 	server    *hostMCPServer
 	retained  bool
+	// compaction is sent with every thread this operation opens, with or
+	// without a host tool endpoint.
+	compaction threadCompaction
 }
 
 // openThread selects the endpoint only after continuation qualification. A
@@ -57,16 +60,22 @@ func (o *hostMCPOperation) openThread(ctx context.Context, transport Transport, 
 		}
 		o.server = server
 	}
-	if config := o.server.threadConfig(); config != nil {
+	if config := o.compaction.apply(o.server.threadConfig()); config != nil {
 		params["config"] = config
 	}
 	raw, err := transport.Do(ctx, method, params)
-	if err != nil || o.server == nil {
+	if err != nil {
 		return raw, err
 	}
 	var result threadReadResult
 	if json.Unmarshal(raw, &result) != nil || result.Thread.ID == "" {
 		return raw, nil // prepareSession owns protocol qualification failures.
+	}
+	if o.log != nil {
+		o.compaction.logSent(o.log, method, result.Thread.ID)
+	}
+	if o.server == nil {
+		return raw, nil
 	}
 	if err := o.server.qualifyThread(result.Thread.ID); err != nil {
 		return nil, err

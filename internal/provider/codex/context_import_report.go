@@ -15,9 +15,13 @@ type importAnnouncementKey struct{}
 // importAnnouncement carries what the dispatch actually sent to the turn
 // loop, so the user sees the import on the same turn it happens.
 type importAnnouncement struct {
-	mode   string
-	reason string
-	report contextImportReport
+	mode           string
+	reason         string
+	report         contextImportReport
+	conversationID string
+	threadID       string
+	// codexError is Codex's own answer when it refused the resume.
+	codexError string
 }
 
 func withImportAnnouncement(ctx context.Context, value importAnnouncement) context.Context {
@@ -33,12 +37,16 @@ func importAnnouncementFrom(ctx context.Context) (importAnnouncement, bool) {
 // resumed. Unknown codes still name themselves.
 func importReasonText(reason string) string {
 	switch reason {
-	case "head_native_session_missing_import":
-		return "the last saved turn left no Codex thread to resume (it was stopped, answered by another route, or saved before Gormlin recorded Codex threads)"
-	case "remote_tip_mismatch_import":
-		return "the previous Codex turn did not finish normally (it was stopped or failed)"
-	case "prior_attempt_unsettled_import":
-		return "an earlier attempt was interrupted before it finished"
+	case "no_native_thread_recorded_import":
+		return "no Codex thread was ever saved for this conversation"
+	case "selection_changed_since_thread_import":
+		return "another account, route or model answered since the last Codex thread"
+	case "later_turn_thread_unrecorded_import":
+		return "turns saved before Gormlin kept every Codex thread are not in the last saved thread"
+	case "codex_refused_resume_import":
+		return "Codex refused to resume the earlier thread"
+	case "codex_answered_other_thread_import":
+		return "Codex answered for a different thread"
 	case "selected_binding_changed":
 		return "the model or account changed since the last Codex turn"
 	case "native_compaction_unresolved_import":
@@ -61,13 +69,17 @@ func importReasonText(reason string) string {
 // is a degradation (Codex's own thread and compaction are lost), so it warns.
 func logContextImport(log *slog.Logger, announcement importAnnouncement) {
 	r := announcement.report
-	attrs := []any{"continuation_mode", announcement.mode, "continuation_reason", announcement.reason,
+	attrs := []any{"conversation_id", announcement.conversationID, "thread_id", announcement.threadID,
+		"continuation_mode", announcement.mode, "continuation_reason", announcement.reason,
 		"history_entries", r.Entries, "kept_entries", r.KeptEntries, "omitted_entries", r.OmittedEntries,
 		"first_entry_pinned", r.FirstEntryPinned,
 		"images_kept", r.ImagesKept, "images_omitted", r.ImagesOmitted, "tool_outputs_trimmed", r.ToolOutputsTrimmed,
 		"estimated_history_tokens", r.EstimatedTokens, "history_budget_tokens", r.BudgetTokens,
 		"window_tokens", r.WindowTokens, "window_source", r.WindowSource,
 		"images_reencoded", r.ImagesReencoded, "request_bytes", r.RequestBytes}
+	if announcement.codexError != "" {
+		attrs = append(attrs, "codex_error", announcement.codexError)
+	}
 	switch {
 	case announcement.mode == seam.ContinuationImport:
 		log.Warn("codex: native thread not resumed; importing saved history", append(attrs, "effect", "the Codex thread and its compaction are lost; saved history is replayed")...)

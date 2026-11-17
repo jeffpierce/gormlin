@@ -14,6 +14,7 @@ func (c *Coordinator) Retire(ctx context.Context, routeID seam.OpaqueID, generat
 	r := route{routeID, generation}
 	c.mu.Lock()
 	c.retired[r] = true
+	c.closeRetiredIdleLocked(r)
 	c.signalLocked()
 	for {
 		pending := false

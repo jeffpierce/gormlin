@@ -4,8 +4,7 @@ import test from 'node:test';
 import { queuedFirstLine, queuedGlyphState, queuedInChat, queuedPreview, queuedStateWord, QUEUED_LINE_LIMIT } from './pendingInboxLine.ts';
 
 // Every cause the host can attach to an item that is still waiting to be delivered.
-const WAITING_CAUSES = [undefined, 'inbox_start_checking', 'inbox_start_unknown', 'inbox_start_recovery_unavailable',
-  'rollover_settlement_pending', 'rollover_io_unknown', 'inbox_claim_recovery_pending', 'inbox_claim_io_unknown',
+const WAITING_CAUSES = [undefined, 'rollover_settlement_pending', 'rollover_io_unknown', 'inbox_claim_recovery_pending', 'inbox_claim_io_unknown',
   'host_interrupted_delivery_unknown', 'provider_handoff_unconfirmed'];
 
 test('a waiting item says Queued whatever the host is checking about it', () => {

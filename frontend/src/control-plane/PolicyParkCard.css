@@ -1,7 +1,6 @@
 .policyParkInbox { display: grid; gap: 0; }
 .policyParkInbox__error { margin: 0 0 8px; color: var(--color-error-text); font-size: 12px; overflow-wrap: anywhere; }
-.policyParkInbox__retained { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; color: oklch(0.88 0.09 80); font-size: 12px; }
-.policyParkInbox__retained button, .policyParkInbox__more { min-height: 36px; padding-inline: 10px; }
+.policyParkInbox__more { min-height: 36px; padding-inline: 10px; }
 .policyParkInbox__more { justify-self: start; margin-top: 8px; }
 .policyParkCard { display: grid; gap: 0; overflow: hidden; padding: 0; border: 0; border-radius: 0; background: transparent; }
 .policyParkCard + .policyParkCard { border-top: 1px solid oklch(0.32 0.07 80); }

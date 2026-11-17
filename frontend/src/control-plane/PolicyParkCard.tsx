@@ -46,14 +46,13 @@ export function PolicyParkCards({ controller, focusParkId, active = true, onOpen
     if (parks.some((park) => park.park_id === focusParkId) || !controller.page.has_more) { focusSearch.current = focusParkId; return; }
     if (!controller.busy) controller.more();
   }, [active, controller.busy, controller.more, controller.page, focusParkId, parks]);
-  // Drawn only for a ceiling waiting on the person or a ruling of theirs whose answer did not arrive; a failed read is logged, not drawn.
-  if (parks.length === 0 && !controller.retained) return null;
+  // Drawn only for a ceiling waiting on the person, or the person's own ruling that did not go through; a failed read is logged, not drawn.
+  if (parks.length === 0 && !controller.mutationError) return null;
   return <div className="policyParkInbox">
     {controller.mutationError && <p className="policyParkInbox__error" role="alert">{controller.mutationError}</p>}
-    {controller.retained && <div className="policyParkInbox__retained"><span>Your ruling was sent but its answer did not arrive.</span><button type="button" onClick={controller.retry} disabled={controller.busy}>Send the same ruling again</button></div>}
     {parks.map((park) => <PolicyParkCard key={park.park_id} park={park} controller={controller} focused={active && park.park_id === focusParkId && focusConsumed.current !== focusParkId} onFocused={() => { focusConsumed.current = focusParkId ?? ''; }} onOpenConversation={onOpenConversation} />)}
-    {controller.after !== undefined && <button type="button" className="policyParkInbox__more" onClick={controller.first} disabled={controller.busy || Boolean(controller.retained)}>First rulings</button>}
-    {controller.page?.has_more && <button type="button" className="policyParkInbox__more" onClick={controller.more} disabled={controller.busy || Boolean(controller.retained)}>More rulings</button>}
+    {controller.after !== undefined && <button type="button" className="policyParkInbox__more" onClick={controller.first} disabled={controller.busy}>First rulings</button>}
+    {controller.page?.has_more && <button type="button" className="policyParkInbox__more" onClick={controller.more} disabled={controller.busy}>More rulings</button>}
   </div>;
 }
 
@@ -61,8 +60,7 @@ function PolicyParkCard({ park, controller, focused, onFocused, onOpenConversati
   const element = useRef<HTMLElement>(null), candidates = useMemo(() => candidatesFor(park), [park]), raiseInput = useRef<HTMLInputElement>(null);
   const [selectedKey, setSelectedKey] = useState(candidates[0]?.key ?? ''), [draft, setDraft] = useState('');
   const selected = candidates.find((item) => item.key === selectedKey) ?? candidates[0];
-  const retained = controller.retained?.park.park_id === park.park_id;
-  const locked = controller.busy || Boolean(controller.retained);
+  const locked = controller.busy;
   const currentValue = selected?.kind === 'money' ? selected.current : selected?.kind === 'time' ? selected.current / 1000 : selected?.kind === 'count' ? selected.current : undefined;
   const numericCurrentValue = selected?.kind === 'time' ? selected.current / 1000 : selected?.kind === 'count' ? selected.current : undefined;
   useEffect(() => { if (focused && element.current) { element.current.focus(); element.current.scrollIntoView({ block: 'center', behavior: 'smooth' }); onFocused(); } }, [focused, onFocused]);
@@ -83,17 +81,18 @@ function PolicyParkCard({ park, controller, focused, onFocused, onOpenConversati
     rule('raise', update, selected.revision);
   };
   const measured = selected?.kind === 'money'
-    ? park.money_policy?.summary ? `${park.money_policy.summary.complete ? '' : 'at least '}${park.money_policy.summary.amount ?? park.money_policy.summary.valued_subtotal} ${selected.rule.currency} estimated API cost` : 'Estimated API cost unavailable'
+    ? park.money_policy?.summary ? `${park.money_policy.summary.complete ? '' : 'at least '}${park.money_policy.summary.amount ?? park.money_policy.summary.valued_subtotal} ${selected.rule.currency} estimated API cost` : ''
     : selected?.kind === 'count'
-    ? typeof park.request_policy?.occupied_before === 'number' ? `${park.request_policy.occupied_before.toLocaleString()} requests observed` : 'Request measure unavailable'
+    ? typeof park.request_policy?.occupied_before === 'number' ? `${park.request_policy.occupied_before.toLocaleString()} requests used` : ''
     : selected && typeof park.time_policy?.summary?.elapsed_milliseconds === 'number' && Number.isFinite(park.time_policy.summary.elapsed_milliseconds)
-      ? `${(park.time_policy.summary.elapsed_milliseconds / 1000).toLocaleString()} seconds observed` : 'Elapsed measure unavailable';
-  const ceiling = selected?.kind === 'money' ? `${selected.current} ${selected.rule.currency}` : selected?.kind === 'count' ? `${selected.current.toLocaleString()} requests` : selected ? `${(selected.current / 1000).toLocaleString()} seconds` : 'limit unavailable';
+      ? `${(park.time_policy.summary.elapsed_milliseconds / 1000).toLocaleString()} seconds used` : '';
+  // A measure the host did not report is left out of the line, not stamped as unavailable.
+  const ceiling = selected?.kind === 'money' ? `${selected.current} ${selected.rule.currency}` : selected?.kind === 'count' ? `${selected.current.toLocaleString()} requests` : selected ? `${(selected.current / 1000).toLocaleString()} seconds` : '';
   const raiseLabel = selected?.kind === 'money' ? `estimated API cost in ${selected.rule.currency}` : selected?.kind === 'count' ? 'request limit' : 'time limit in seconds';
   const unpriced = unpricedModel(park);
   const model = unpriced ?? (selected?.rule.scope.vendor_model_id || selected?.label || 'Policy limit');
   const question = unpriced !== undefined ? `${unpriced} has no published price, so its money ceiling cannot measure it.`
-    : selected ? `${measured} · ceiling ${ceiling} · ${windowLabel(selected.rule.window_start, selected.rule.window_end)}` : 'A policy ceiling is waiting for your decision.';
+    : selected ? [measured, `ceiling ${ceiling}`, windowLabel(selected.rule.window_start, selected.rule.window_end)].filter(Boolean).join(' · ') : 'A policy ceiling is waiting for your decision.';
   // The card's menu: Send once and Cancel under the buttons' rules, the raise field to type a new ceiling in, and the request's conversation.
   const menu = useRowMenu({ surface: 'board', kind: 'ceiling_ruling', state: park.state, id: park.park_id, label: `Ceiling ruling actions for ${model}` },
     bindRowMenu(parkMenu({ parkId: park.park_id, state: park.state, locked, raisable: candidates.length > 0, conversationId: onOpenConversation ? park.conversation_id : undefined }), {

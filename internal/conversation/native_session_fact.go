@@ -9,17 +9,18 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A completed native turn or qualified Codex context-overflow turn leaves its provider session at the head it
-// committed. That session is a "native_session" fact line in the
-// conversation's transcript, prepared before the turn's result line. The
-// exact head must be committed before a reader can use that prepared session.
-// Native resume (the continuation snapshot), native tool catalog refresh and
-// the native context checkpoints keyed by its receipt id read it back from
-// the head's lines. The last native_session line wins, and it belongs only to
-// the head it names: a head committed by any other stopped (partial) turn, by another
-// route, or in a transcript written before these lines existed has none, so
-// the next native turn starts a fresh native session that imports the
-// committed history.
+// A native turn leaves its provider session at the head it committed,
+// whatever its outcome: completed, failed, stopped or interrupted. Codex keeps
+// a stopped or failed turn in its thread and the next turn continues that
+// thread, so the head carries the thread either way. That session is a
+// "native_session" fact line in the conversation's transcript, prepared
+// before the turn's result line. The exact head must be committed before a
+// reader can use that prepared session. Native resume (the continuation
+// snapshot), native tool catalog refresh and the native context checkpoints
+// keyed by its receipt id read it back. A head committed by another route, or
+// by a turn saved before these lines were written for every outcome, has
+// none; the continuation snapshot then looks back to the newest earlier line
+// (native_session_lookback.go).
 const factNativeSession = "native_session"
 
 // nativeSessionFact is what the completed native turn's receipt carried for
@@ -42,33 +43,40 @@ type nativeSessionFact struct {
 	Session               seam.ProviderSession        `json:"provider_session"`
 }
 
-// completedNativeSession is the native session a completed or qualified overflow commit leaves at
-// head, or nil when the turn is not an eligible native-agent turn that
-// reported a provider session. commitPairCore calls it before the result line
-// is written, so a receipt that does not decode refuses the commit (the head
-// does not advance) at its cause.
+// completedNativeSession is the native session a native-agent commit leaves
+// at head, whatever the turn's outcome, or nil when the turn is not a
+// native-agent turn that reported a provider session. commitPairCore calls it
+// before the result line is written, so a receipt that does not decode
+// refuses the commit (the head does not advance) at its cause.
 func completedNativeSession(req CommitRequest, head Head) (*nativeSessionFact, error) {
-	if (req.Outcome != string(seam.OutcomeCompleted) && req.Outcome != string(seam.OutcomeFailed)) || len(req.Receipt) == 0 {
+	switch seam.Outcome(req.Outcome) {
+	case seam.OutcomeCompleted, seam.OutcomeFailed, seam.OutcomeCancelled, seam.OutcomeInterrupted:
+	default:
+		return nil, nil
+	}
+	if len(req.Receipt) == 0 {
 		return nil, nil
 	}
 	var rec seam.Receipt
 	if err := json.Unmarshal(req.Receipt, &rec); err != nil {
-		return nil, fmt.Errorf("conversation: decode completed receipt %s of operation %s: %w", req.ReceiptID, req.OperationID, err)
-	}
-	if req.Outcome != string(seam.OutcomeCompleted) && !seam.NativeOverflowContinuation(&rec) {
-		return nil, nil
-	}
-	if req.Outcome == string(seam.OutcomeFailed) && (string(rec.Outcome) != req.Outcome || string(rec.OperationID) != req.OperationID || string(rec.ReceiptID) != req.ReceiptID) {
-		return nil, fmt.Errorf("conversation: native session receipt does not match its committed operation")
+		return nil, fmt.Errorf("conversation: decode %s receipt %s of operation %s: %w", req.Outcome, req.ReceiptID, req.OperationID, err)
 	}
 	if rec.ActualBinding == nil || rec.ActualBinding.ExecutionMode != seam.ExecutionModeNativeAgent {
+		return nil, nil
+	}
+	if req.Outcome != string(seam.OutcomeCompleted) && (string(rec.Outcome) != req.Outcome || string(rec.OperationID) != req.OperationID || string(rec.ReceiptID) != req.ReceiptID) {
+		slog.Default().Warn("conversation.native_session.not_recorded", "module", string(seam.ModuleConversation),
+			"conversation_id", req.ConversationID, "operation_id", req.OperationID, "head_id", head.HeadID,
+			"generation", head.Generation, "outcome", req.Outcome, "receipt_outcome", rec.Outcome,
+			"receipt_operation_id", rec.OperationID, "receipt_id", rec.ReceiptID, "cause_type", "receipt_names_another_operation",
+			"effect", "the head keeps no Codex thread of its own; the next turn continues the newest earlier thread line")
 		return nil, nil
 	}
 	if rec.ProviderSession == nil || rec.ProviderSession.ProviderSessionID == "" {
 		slog.Default().Debug("conversation.native_session.none", "module", string(seam.ModuleConversation),
 			"conversation_id", req.ConversationID, "operation_id", req.OperationID, "head_id", head.HeadID,
-			"generation", head.Generation, "reason", "provider_session_missing",
-			"decision", "next native turn starts a fresh native session")
+			"generation", head.Generation, "outcome", req.Outcome, "reason", "provider_session_missing",
+			"decision", "the next native turn continues the newest earlier thread line")
 		return nil, nil
 	}
 	return &nativeSessionFact{HeadID: head.HeadID, Generation: head.Generation, OperationID: req.OperationID,
@@ -88,7 +96,7 @@ func appendNativeSession(ctx context.Context, files *TranscriptFiles, conversati
 	}
 	slog.Default().Debug("conversation.native_session.recorded", "module", string(seam.ModuleConversation),
 		"conversation_id", conversationID, "operation_id", fact.OperationID, "head_id", fact.HeadID,
-		"generation", fact.Generation, "receipt_id", fact.ReceiptID,
+		"generation", fact.Generation, "receipt_id", fact.ReceiptID, "outcome", fact.Outcome,
 		"provider_session_id", fact.Session.ProviderSessionID, "provider_turn_id", fact.Session.ProviderTurnID)
 	return nil
 }

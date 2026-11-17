@@ -25,3 +25,14 @@ func definitiveRefusal(err error) bool {
 // DefinitiveRefusal exposes the broker's exact no-effect classification to
 // host outcome owners without duplicating its protocol rules.
 func DefinitiveRefusal(err error) bool { return definitiveRefusal(err) }
+
+// answeredResumeRefusal is Codex answering thread/resume with an error, whatever
+// its code: the thread was not resumed and no turn ran, so there is no effect
+// to reconcile and the thread is not fenced. A lost reply still is.
+func answeredResumeRefusal(method string, err error) bool {
+	if method != appserver.MethodThreadResume {
+		return false
+	}
+	var rpc *appserver.CapturedAuthError
+	return errors.As(err, &rpc) && rpc.Code != 0 && rpc.Cause != "request_canceled"
+}

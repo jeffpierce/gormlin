@@ -20,9 +20,8 @@ type TrayStatusSource func(ctx context.Context) (working, waiting int, err error
 const (
 	// trayGap is the coalescing bound: while work keeps changing, the tray
 	// reads its source and updates the icon at most once per gap.
-	trayGap         = time.Second
-	trayReadTimeout = 800 * time.Millisecond
-	trayTipLimit    = 127
+	trayGap      = time.Second
+	trayTipLimit = 127
 )
 
 func trayStatusText(working, waiting int) string {
@@ -57,9 +56,8 @@ func followTrayStatus(stop <-chan struct{}, wake <-chan struct{}, source func() 
 		if src == nil || ctx.Err() != nil {
 			return time.Time{}
 		}
-		readCtx, cancelRead := context.WithTimeout(ctx, trayReadTimeout)
-		working, waiting, err := src(readCtx)
-		cancelRead()
+		// The source answers from memory; no deadline bounds it.
+		working, waiting, err := src(ctx)
 		text := ""
 		if err != nil {
 			text = "Gormlin: status unavailable"

@@ -62,8 +62,7 @@ func (s *Store) beginInboxClaimLocked(ctx context.Context, f *flightMemory, item
 	a := &inboxClaimAttempt{id: seam.NewOpaqueID(), conversation: conversation, operation: operation, boundary: boundary, sequence: sequence}
 	for _, item := range items {
 		r := f.inbox[item.ItemID]
-		if r == nil || r.item.ConversationID != conversation || r.claim != nil || r.rehome != nil ||
-			(r.start != nil && (ownInboxStartLocked(ctx, f, conversation) != r.start || r.start.operation != operation)) {
+		if r == nil || r.item.ConversationID != conversation || r.claim != nil || r.rehome != nil {
 			return nil, inboxClaimRecoveryPending()
 		}
 		a.items = append(a.items, item.ItemID)

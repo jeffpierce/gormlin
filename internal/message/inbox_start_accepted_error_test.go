@@ -16,14 +16,6 @@ type inboxAcceptedErrorStore struct {
 	finishes atomic.Int32
 }
 
-type inboxAcceptedTestHold struct{}
-
-func (*inboxAcceptedTestHold) BindOperation(seam.OpaqueID) error      { return nil }
-func (*inboxAcceptedTestHold) MarkPossibleEffect(seam.OpaqueID) error { return nil }
-func (*inboxAcceptedTestHold) ReleaseBeforeEffect() error             { return nil }
-func (*inboxAcceptedTestHold) MarkUncertain(seam.OpaqueID) error      { return nil }
-func (*inboxAcceptedTestHold) TransferAccepted(seam.OpaqueID) error   { return nil }
-
 type inboxAcceptedTestReservation struct{}
 
 func (*inboxAcceptedTestReservation) BindOperation(seam.OpaqueID) error      { return nil }
@@ -31,9 +23,6 @@ func (*inboxAcceptedTestReservation) MarkPossibleEffect(seam.OpaqueID) error { r
 func (*inboxAcceptedTestReservation) EffectState(seam.OpaqueID) string       { return "possible_effect" }
 func (*inboxAcceptedTestReservation) Finish(bool)                            {}
 
-func (*inboxAcceptedErrorStore) ReserveInboxStart(ctx context.Context, _ seam.SendCommand) (context.Context, seam.InboxStartHold, error) {
-	return ctx, &inboxAcceptedTestHold{}, nil
-}
 func (*inboxAcceptedErrorStore) ReserveMessageCommand(ctx context.Context, _ seam.SendCommand) (context.Context, seam.MessageCommandReservation, error) {
 	return ctx, &inboxAcceptedTestReservation{}, nil
 }

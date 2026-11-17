@@ -10,12 +10,18 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (a *Authority) prepareNativeContext(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter, req seam.DispatchRequest) (seam.DispatchRequest, error) {
+// prepareNativeContext decides the host's pre-turn compaction and hands the
+// adapter the budget, including the threshold the native agent compacts at
+// by itself during a long turn (budgeted is never left nil for a known window).
+func (a *Authority) prepareNativeContext(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
+	req seam.DispatchRequest, budgeted **seam.DispatchContextBudget) (seam.DispatchRequest, error) {
 	a.mu.Lock()
 	manual := job.op.forceContextSummary
 	a.mu.Unlock()
 	pressure := a.nativeContextPressure(ctx, job, req, manual)
 	a.logNativeContextPressure(job, pressure)
+	req.ContextBudget = pressure.dispatchBudget(contextToolEstimate(job))
+	*budgeted = req.ContextBudget
 	if pressure.trigger == "" {
 		prepared, err := contextplan.Project(req, nil)
 		if err == nil {

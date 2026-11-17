@@ -20,7 +20,7 @@ export interface TaskRowFacts {
   /** From taskControls: the same rule as the details' Cancel task and Start fresh retry buttons. */
   readonly canCancel: boolean;
   readonly canRetry: boolean;
-  /** A task control command is pending or unanswered; the details' buttons are disabled meanwhile. */
+  /** A task control command is in flight; the details' buttons are disabled until it answers. */
   readonly busy: boolean;
   /** The current attempt waits on an open worker hold (the row's Rule on it). */
   readonly hasHold: boolean;

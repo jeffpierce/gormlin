@@ -15,12 +15,24 @@ type nativeContextPressure struct {
 	budget      contextbudget.Budget
 	policy      contextbudget.Policy
 	checkpoint  seam.OpaqueID
+	// The raw window the budget came from (context_native_threshold.go) and
+	// the threshold the native agent compacts at by itself mid-turn: the same
+	// number AutoSummarize uses for the decision below.
+	windowSource      string
+	windowReason      string
+	autoCompactTokens int64
 }
 
 func (a *Authority) nativeContextPressure(ctx context.Context, job *dispatchJob,
 	req seam.DispatchRequest, manual bool) nativeContextPressure {
 	out := nativeContextPressure{reason: "native_session_unavailable",
 		policy: contextbudget.FromSettings(&job.op.generalSettings.ContextCompaction)}
+	m := a.contextMeasurement(ctx, job.cmd.ConversationID, req.Binding, req.RouteModel)
+	m = contextbudget.ApplyContextBudget(m, requestContextBudget(job, req))
+	out.measurement = m
+	// Every native dispatch carries the threshold, including a fresh thread
+	// and a manual request: Codex applies it when it loads the thread.
+	a.resolveNativeBudget(ctx, req, &out)
 	if manual {
 		out.trigger, out.reason = "manual", "explicit_summary_request"
 		return out
@@ -30,9 +42,6 @@ func (a *Authority) nativeContextPressure(ctx context.Context, job *dispatchJob,
 		return out
 	}
 	decision := req.Continuation.Decision
-	m := a.contextMeasurement(ctx, job.cmd.ConversationID, req.Binding, req.RouteModel)
-	m = contextbudget.ApplyContextBudget(m, requestContextBudget(job, req))
-	out.measurement = m
 	if m.Status != "observed" {
 		out.reason = m.Reason
 		return out
@@ -63,7 +72,7 @@ func (a *Authority) nativeContextPressure(ctx context.Context, job *dispatchJob,
 		out.reason = "native_usage_source_turn_mismatch"
 		return out
 	}
-	out.budget = out.policy.ForWindow(contextbudget.LimitWindow(*m.WindowTokens, m.ConfiguredWindowTokens), req.MaxTokens)
+	// out.budget was derived from this same measured window (resolveNativeBudget).
 	if !out.policy.Valid() || !out.budget.Viable {
 		out.reason = "native_context_budget_unavailable"
 		return out
@@ -103,7 +112,15 @@ func (a *Authority) logNativeContextPressure(job *dispatchJob, pressure nativeCo
 		logAt = a.log.Warn
 		effect = "automatic native compaction is off for this turn"
 	}
+	midTurn := "the native agent compacts by itself before any request that would pass auto_compact_tokens"
+	if pressure.autoCompactTokens <= 0 {
+		logAt = a.log.Warn
+		midTurn = "no threshold: the native agent compacts only at its own default, which can be above the usable budget"
+	}
 	logAt("message.native_context_preparation_decision", "module", "message", "receipt", true, "effect", effect,
+		"auto_compact_tokens", pressure.autoCompactTokens, "auto_compact_source", "first count above usable_tokens x hard_at",
+		"mid_turn_compaction", midTurn, "budget_window_source", pressure.windowSource,
+		"budget_window_reason", pressure.windowReason,
 		"operation_id", job.op.operationID, "trace_id", job.op.traceID,
 		"config_revision", job.op.configRevision,
 		"conversation_id", job.cmd.ConversationID, "trigger", pressure.trigger, "reason", pressure.reason,
