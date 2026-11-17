@@ -121,6 +121,14 @@ func (a *Authority) ReadLiveControl(ctx context.Context, actor seam.LiveControlA
 	}
 	loaded, err := a.live.store.Load(ctx, actor, command)
 	if err != nil {
+		// A steer delivered at once is settled when it returns; it is read
+		// back from this process's record of it.
+		a.mu.Lock()
+		now, delivered := a.steersNow[command]
+		a.mu.Unlock()
+		if delivered {
+			return now, nil
+		}
 		return loaded, err
 	}
 	return a.reconcileDetachedRead(ctx, actor, loaded)

@@ -60,6 +60,10 @@ func (a *Authority) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam
 		_, err = a.Cancel(ctx, item.InterruptOperationID)
 		a.log.Info("message: inbox interrupt addressed", "module", "message", "conversation_id", cmd.ConversationID, "item_id", item.ItemID, "operation_id", item.InterruptOperationID)
 	}
+	if err == nil && a.steerSubmittedInbox(ctx, item) {
+		item.State = seam.InboxStateDelivered
+		return item, nil
+	}
 	a.scheduleInbox(cmd.ConversationID)
 	return item, err
 }

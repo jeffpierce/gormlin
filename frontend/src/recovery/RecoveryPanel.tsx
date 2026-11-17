@@ -175,8 +175,10 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
   }, [captureContext, isCurrentContext, setError]);
 
   if (ready === null) return null;
-  if (reply === null && error === null) return null;
-  if (reply !== null && reply.attempts.length === 0 && error === null) return null;
+  // The panel exists to act on an unresolved attempt. A recovery read that
+  // could not be made leaves nothing to act on, so it shows nothing; it is
+  // read again when the conversation's work next changes.
+  if (reply === null || reply.attempts.length === 0) return null;
 
   const attemptCount = reply?.attempts.length ?? 0;
   const firstAttempt = reply?.attempts[0];

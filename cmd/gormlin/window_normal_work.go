@@ -110,6 +110,8 @@ func (c *normalComposition) dagRuntime(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// A steer addressed to a worker waiting on a hold answers that hold.
+	c.normal.authority.SetHoldAnswerer(c.normal.dag.AnswerHeldOperation)
 	return nil
 }
 

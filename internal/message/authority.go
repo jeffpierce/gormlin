@@ -96,6 +96,8 @@ type Authority struct {
 	palaceTurnContext        seam.PalaceTurnContextService
 	goalExecutions           seam.GoalExecutionSnapshotAuthority
 	dagGoalSources           seam.DAGGoalSourceReader
+	holdAnswers              func(context.Context, seam.OpaqueID, string) (bool, error)
+	steersNow                map[seam.OpaqueID]seam.LiveControlCommand
 	goalContinuations        seam.GoalContinuationAuthority
 	goalUsage                seam.GoalUsageMembershipWriter
 	goals                    seam.GoalAuthority
