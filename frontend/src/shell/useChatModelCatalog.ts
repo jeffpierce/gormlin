@@ -2,113 +2,146 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateA
 import type { HostClient, HostReady } from '../bridge/client';
 import { chatBindingsFromTopology } from '../bridge/providerCatalog';
 import type { ProviderTopology } from '../bridge/generated/providers.gen';
-import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
+import type { RecoverableProviderTopologyObservation } from '../admin/providerTopologyObservation';
+import type { RecoveryContext } from '../bridge/reconnectController';
+import { createPushedReadController, ReadInvalidated, type PushedReadController, type ReadGuard } from '../bridge/stateTopic';
 import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';
 
-type InFlight = { readonly source: string; readonly generation: number; readonly promise: Promise<ProviderTopology> };
-const topologyErrorText = (cause: unknown): string => cause instanceof Error ? cause.message : 'Provider topology could not be read.';
-const chatErrorText = (cause: unknown): string => cause instanceof Error ? cause.message : 'Chat models could not be verified. The earlier catalog is retained.';
-// The host being ready is the only activation; there is one host per shell.
-const identityOf = (ready: HostReady | null) => ready === null ? null : 'host';
+const identity = (ready: Pick<HostReady, 'endpoint'> | null) => ready === null ? null
+  : JSON.stringify(ready.endpoint ?? 'native-host');
 
 export function useChatModelCatalog(client: HostClient, ready: HostReady | null, setReady: Dispatch<SetStateAction<HostReady | null>>) {
-  const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [revision, setRevision] = useState<number | null>(null);
-  const [topologyView, setTopologyView] = useState<ProviderTopology | null>(null), [topologyBusy, setTopologyBusy] = useState(false);
-  const [topologyError, setTopologyError] = useState<string | null>(null), [topologyStale, setTopologyStale] = useState(false), [observedAt, setObservedAt] = useState<string | null>(null);
-  const readyRef = useRef(ready), sourceRef = useRef<string | null>(null), generation = useRef(0);
-  const mounted = useRef(false), clientRef = useRef(client);
-  const observedClient = useRef<HostClient | null>(null);
-  const inFlight = useRef<InFlight | null>(null), topologyViewRef = useRef<ProviderTopology | null>(null);
-  readyRef.current = ready; topologyViewRef.current = topologyView; clientRef.current = client;
-  const source = identityOf(ready);
+  const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
+  const [revision, setRevision] = useState<number | null>(null);
+  const [view, setView] = useState<ProviderTopology | null>(null);
+  const [topologyBusy, setTopologyBusy] = useState(false), [topologyError, setTopologyError] = useState<string | null>(null);
+  const [stale, setStale] = useState(false), [observedAt, setObservedAt] = useState<string | null>(null);
+  const inputs = useRef({ client, ready }); inputs.current = { client, ready };
+  const owner = useRef<PushedReadController | null>(null);
+  const lifetime = useRef(0), context = useRef<RecoveryContext>();
+  const latest = useRef<{ topology: ProviderTopology; guard: ReadGuard }>();
+  const projectBindings = useRef(false);
+  const source = identity(ready);
 
-  const readTopology = useCallback((coalesce: boolean): Promise<ProviderTopology> => {
-    const currentSource = sourceRef.current, currentGeneration = generation.current;
-    if (!mounted.current || currentSource === null || identityOf(readyRef.current) !== currentSource || clientRef.current !== client)
-      return Promise.reject(new Error('Wait for the host before reading provider topology.'));
-    const existing = inFlight.current;
-    if (existing && existing.source === currentSource && existing.generation === currentGeneration) {
-      if (coalesce) return existing.promise;
-      return existing.promise.catch(() => undefined).then(() => {
-        if (sourceRef.current !== currentSource || generation.current !== currentGeneration) throw new Error('The host identity changed before provider topology could be refreshed.');
-        return readTopology(false);
-      });
-    }
-    const isCurrent = () => mounted.current && sourceRef.current === currentSource && generation.current === currentGeneration
-      && identityOf(readyRef.current) === currentSource && clientRef.current === client;
-    setTopologyBusy(true); setTopologyError(null);
-    const promise = (async () => {
-      try {
-        const next = await client.readProviderTopology();
-        if (!isCurrent()) throw new Error('A newer provider topology read superseded this one.');
-        const expected = readyRef.current?.config_revision;
-        if (expected !== undefined && next.config_revision < Number(expected)) throw new Error('The provider topology response is older than the current host configuration. Refresh again.');
-        topologyViewRef.current = next;
-        setTopologyView(next); setTopologyStale(false); setObservedAt(new Date().toISOString()); setTopologyError(null);
-        return next;
-      } catch (cause) {
-        if (isCurrent()) { setTopologyError(topologyErrorText(cause)); setTopologyStale(topologyViewRef.current !== null); }
-        throw cause;
-      } finally {
-        if (isCurrent()) { setTopologyBusy(false); if (inFlight.current?.generation === currentGeneration && inFlight.current.source === currentSource) inFlight.current = null; }
-      }
-    })();
-    inFlight.current = { source: currentSource, generation: currentGeneration, promise };
-    return promise;
-  }, [client]);
+  const invalidate = useCallback(() => {
+    ++lifetime.current;
+    context.current = undefined;
+    owner.current?.invalidate();
+    latest.current = undefined;
+    setStale(true);
+    setTopologyBusy(false); setBusy(false); setTopologyError(null); setError(null);
+  }, []);
 
   useEffect(() => {
-    mounted.current = true;
-    observedClient.current = client;
-    generation.current += 1; sourceRef.current = source; topologyViewRef.current = null;
-    setTopologyView(null); setTopologyError(null); setTopologyStale(false); setObservedAt(null); setTopologyBusy(false);
-    setBusy(false); setError(null); setRevision(null);
-    if (source !== null) void readTopology(true).catch(() => undefined);
-    return () => { mounted.current = false; generation.current += 1; };
-  }, [client, readTopology, source]);
+    const ticket = ++lifetime.current;
+    const active = () => inputs.current.client === client && lifetime.current >= ticket;
+    const queue = createPushedReadController(client, [], async guard => {
+      const admission = lifetime.current, admittedSource = identity(inputs.current.ready);
+      const authority = context.current;
+      const current = () => active() && lifetime.current === admission && guard.isCurrent()
+        && (authority ? context.current === authority && !authority.signal.aborted && authority.isCurrent()
+          : admittedSource !== null && identity(inputs.current.ready) === admittedSource);
+      const check = () => { if (!current()) throw new ReadInvalidated(); };
+      check();
+      setTopologyBusy(previous => current() ? true : previous);
+      setTopologyError(previous => current() ? null : previous);
+      try {
+        const next = await client.readProviderTopology();
+        check();
+        const expected = inputs.current.ready?.config_revision;
+        if (expected !== undefined && next.config_revision < Number(expected))
+          throw new Error('Provider topology is older than the current host configuration.');
+        latest.current = { topology: next, guard: { ...guard, isCurrent: current, check } };
+        setView(previous => current() ? next : previous);
+        setStale(previous => current() ? false : previous);
+        const time = new Date().toISOString();
+        setObservedAt(previous => current() ? time : previous);
+        if (projectBindings.current) {
+          const bindings = next.runtime_state === 'active' && next.runtime_revision === next.config_revision
+            ? chatBindingsFromTopology(next) : [];
+          setReady(previous => {
+            if (!current() || previous === null || identity(previous) !== admittedSource) return previous;
+            const remaining = new Map(bindings.map(binding => [binding.model_binding_id, binding]));
+            const ordered = previous.bindings.flatMap(binding => {
+              const replacement = remaining.get(binding.model_binding_id);
+              if (!replacement) return [];
+              remaining.delete(binding.model_binding_id);
+              return [replacement];
+            });
+            return { ...previous, bindings: [...ordered, ...remaining.values()], config_revision: next.config_revision };
+          });
+          setRevision(previous => current() ? next.config_revision : previous);
+        }
+      } catch (cause) {
+        if (current()) {
+          setTopologyError(previous => current() ? 'Provider topology could not be read.' : previous);
+          setStale(previous => current() ? true : previous);
+          void client.uiEvent({ level: 'warn', event: 'provider.topology.read_failed', surface: 'shell',
+            fields: { reader: 'provider-topology', epoch: authority?.epoch ?? 'native', cause: 'required-read-failed' } }).catch(() => undefined);
+        }
+        throw cause;
+      } finally { setTopologyBusy(previous => current() ? false : previous); }
+    }, { initialRead: false, isCurrent: active });
+    owner.current = queue;
+    const stopReady = client.subscribeHostReady(() => invalidate());
+    return () => {
+      stopReady(); queue.dispose();
+      if (owner.current === queue) owner.current = null;
+      ++lifetime.current;
+    };
+  }, [client, invalidate, setReady]);
 
-  const refreshTopology = useCallback(() => readTopology(true), [readTopology]);
+  // Presentation readiness can disappear during recovery; the exact context is
+  // independently authoritative and must not be replaced by lastReady().
+  useEffect(() => {
+    if (!context.current) {
+      invalidate();
+      if (source !== null) void owner.current?.refresh().catch(() => undefined);
+    }
+  }, [source, invalidate]);
+
+  const drain = useCallback(async (recovery?: RecoveryContext) => {
+    const queue = owner.current;
+    if (!queue || inputs.current.client !== client) throw new ReadInvalidated();
+    if (recovery) {
+      if (recovery.signal.aborted || !recovery.isCurrent()) throw new ReadInvalidated();
+      if (context.current !== recovery) { invalidate(); context.current = recovery; }
+    } else if (context.current && (context.current.signal.aborted || !context.current.isCurrent())) {
+      invalidate();
+      throw new ReadInvalidated();
+    }
+    const admission = lifetime.current;
+    await queue.refresh(recovery ?? context.current);
+    const result = latest.current;
+    if (admission !== lifetime.current || !result) throw new ReadInvalidated();
+    result.guard.check();
+    return result.topology;
+  }, [client, invalidate]);
+
   const refreshChatModels = useCallback(async () => {
-    const currentTicket = generation.current;
-    const currentSource = sourceRef.current;
-    setBusy(true); setError(null);
-    try {
-      if (!readyRef.current || sourceRef.current === null) throw new Error('Wait for the host before refreshing chat models.');
-      const topology = await readTopology(false);
-      if (generation.current !== currentTicket) throw new Error('A newer chat model read superseded this one.');
-      // The host topology is also the source for the route inventory picker.
-      // A held runtime has no activated legacy bindings; it is still a valid
-      // topology read and must not make model discovery fail a second time.
-      const bindings = topology.runtime_state === 'active' && topology.runtime_revision === topology.config_revision
-        ? chatBindingsFromTopology(topology) : [];
-      if (topology.config_revision < Number(readyRef.current.config_revision)) throw new Error('The model catalog response is older than the current host configuration. Refresh again.');
-      setReady((previous) => {
-        if (previous === null || identityOf(previous) !== currentSource || clientRef.current !== client || generation.current !== currentTicket) return previous;
-        const remaining = new Map(bindings.map((binding) => [binding.model_binding_id, binding]));
-        const ordered = previous.bindings.flatMap((binding) => {
-          const current = remaining.get(binding.model_binding_id);
-          if (!current) return [];
-          remaining.delete(binding.model_binding_id);
-          return [current];
-        });
-        return { ...previous, bindings: [...ordered, ...remaining.values()], config_revision: topology.config_revision };
-      });
-      setRevision(topology.config_revision);
-      return topology;
-    } catch (cause) {
-      if (generation.current === currentTicket) setError(chatErrorText(cause));
+    const admission = lifetime.current;
+    projectBindings.current = true;
+    const current = () => lifetime.current === admission && inputs.current.client === client
+      && (!context.current || (!context.current.signal.aborted && context.current.isCurrent()));
+    setBusy(previous => current() ? true : previous);
+    setError(previous => current() ? null : previous);
+    try { return await drain(); }
+    catch (cause) {
+      setError(previous => current() ? 'Chat models could not be verified. The earlier catalog is retained.' : previous);
       throw cause;
-    } finally { if (generation.current === currentTicket) setBusy(false); }
-  }, [client, readTopology, setReady]);
+    } finally { setBusy(previous => current() ? false : previous); }
+  }, [client, drain]);
+  useEffect(() => subscribeProviderModelInvalidation(() => {
+    void refreshChatModels().catch(() => undefined);
+  }), [refreshChatModels]);
 
-  useEffect(() => subscribeProviderModelInvalidation(() => { void refreshChatModels().catch(() => undefined); }), [refreshChatModels]);
-
-  // Effects clear state after commit; never render the previous identity in that interval.
-  const observationCurrent = mounted.current && sourceRef.current === source && observedClient.current === client;
-  const providerTopology: ProviderTopologyObservation = {
-    view: observationCurrent ? topologyView : null, busy: observationCurrent ? topologyBusy : source !== null,
-    error: observationCurrent ? topologyError : null, stale: observationCurrent && topologyStale,
-    observedAt: observationCurrent ? observedAt : null, refresh: refreshTopology,
+  const recover = useCallback((recovery: RecoveryContext) => drain(recovery), [drain]);
+  const refresh = useCallback(() => drain(), [drain]);
+  const current = source !== null || (!!context.current && context.current.isCurrent() && !context.current.signal.aborted);
+  const observationCurrent = current && !!latest.current?.guard.isCurrent();
+  const providerTopology: RecoverableProviderTopologyObservation = {
+    view: observationCurrent ? view : null, busy: current && topologyBusy, error: current ? topologyError : null,
+    stale: stale || !current, observedAt: observationCurrent ? observedAt : null, refresh, recover, invalidate,
   };
   return { refreshChatModels, chatModelsBusy: busy, chatModelsError: error, chatModelsRevision: revision, providerTopology };
 }
