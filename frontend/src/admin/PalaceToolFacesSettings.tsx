@@ -107,6 +107,8 @@ export function PalaceToolFacesSettings({ client, ready, visible = true }: {
   const [runtime, setRuntime] = useState<{ capturedAt: string; composed: boolean; faces: readonly PalaceFaceState[] } | null>(null);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const owner = useRef<PushedReadController | null>(null);
+  // Command admission outlives presentation invalidation and hidden retained panes.
+  const pendingSave = useRef<symbol | null>(null);
   const shown = useRef(visible); shown.current = visible;
   const version = useRef(0);
   const generation = useRef(0);
@@ -183,7 +185,10 @@ export function PalaceToolFacesSettings({ client, ready, visible = true }: {
   const refreshRuntime = () => owner.current?.refresh().catch(() => undefined);
   const save = async () => {
     const controller = owner.current;
-    if (!controller || busy) return;
+    if (!controller || pendingSave.current !== null) return;
+    const command = Symbol('palace-face-save');
+    pendingSave.current = command;
+    let applied = false;
     const editVersion = version.current;
     const admitted = generation.current;
     const current = () => owner.current === controller && shown.current && admitted === generation.current;
@@ -195,13 +200,19 @@ export function PalaceToolFacesSettings({ client, ready, visible = true }: {
       if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) {
         setError(previous => current() ? `${receipt.error_code ?? receipt.outcome}: ${receipt.message}` : previous); return;
       }
+      applied = true;
       setStatus(previous => current() ? (receipt.consumer_errors.length
         ? `Saved. Consumer reported: ${receipt.consumer_errors.join(' / ')}` : 'Face configuration saved.') : previous);
       reset.current = editVersion;
       await controller.refresh();
     } catch (cause) {
-      setError(previous => current() ? adminErrorText(cause, 'Palace face configuration save or readback failed.') : previous);
-    } finally { setBusy(previous => current() ? false : previous); }
+      const detail = adminErrorText(cause, 'Palace face configuration save or readback failed.');
+      setError(previous => current() ? (applied ? `Saved, but readback failed: ${detail}` : detail) : previous);
+    } finally {
+      // Settle accepted work even when its observations are no longer current.
+      if (pendingSave.current === command) pendingSave.current = null;
+      setBusy(previous => pendingSave.current === null ? false : previous);
+    }
   };
   const liveRuntime = runtime !== null;
   const runtimeFaces = runtime?.faces ?? ready?.tool_faces ?? (ready?.tool_face ? [ready.tool_face] : []);
