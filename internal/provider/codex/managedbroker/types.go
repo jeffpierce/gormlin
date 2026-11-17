@@ -53,32 +53,34 @@ type Coordinator struct {
 
 // All mutable broker/participant fields are protected by Coordinator.mu.
 type broker struct {
-	owner                *Coordinator
-	launcher             *managedprocess.Launcher
-	key                  processKey
-	spec                 Spec
-	ready, done          chan struct{}
-	startupCancel        context.CancelFunc
-	process              *managedprocess.Process
-	err, closeErr        error
-	opening, closing     bool
-	waiters              int
-	participants         map[*Participant]bool
-	threads              map[string]*Participant
-	fences               map[string]bool
-	tombstones           map[turnKey]bool
-	retentionReaders     int
-	retentionClosing     bool
-	retention            *retentionIndex
-	retentionErr         error
-	retentionVersion     uint64
-	retentionPending     map[retentionKey]*retentionPublication
-	eventRouter          *brokerEventRouter
-	replayGates          map[string]int
-	usageWriters         map[seam.OpaqueID]usageRetentionWriter
-	pendingThread        *Participant
-	pendingTurns         map[string]*Participant
-	early                []managedprocess.Event
+	owner            *Coordinator
+	launcher         *managedprocess.Launcher
+	key              processKey
+	spec             Spec
+	ready, done      chan struct{}
+	startupCancel    context.CancelFunc
+	process          *managedprocess.Process
+	err, closeErr    error
+	opening, closing bool
+	waiters          int
+	participants     map[*Participant]bool
+	threads          map[string]*Participant
+	fences           map[string]bool
+	tombstones       map[turnKey]bool
+	retentionReaders int
+	retentionClosing bool
+	retention        *retentionIndex
+	retentionErr     error
+	retentionVersion uint64
+	retentionPending map[retentionKey]*retentionPublication
+	eventRouter      *brokerEventRouter
+	replayGates      map[string]int
+	usageWriters     map[seam.OpaqueID]usageRetentionWriter
+	pendingThread    *Participant
+	pendingTurns     map[string]*Participant
+	early            []managedprocess.Event
+	// unowned counts events per thread that no turn of this host started.
+	unowned              map[string]int
 	callbacks            int
 	rejections           chan rejection
 	lateOwners           map[turnKey]*lateOwner
