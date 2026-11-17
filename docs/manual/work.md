@@ -129,7 +129,7 @@ Opening a task in the table expands it with **Rule on it** (when it has an open 
 Selecting a task shows its key, **Depends on**, **Reviews** (for a reviewer task), the instructions, and then:
 
 - **Cancel current attempt** (while the attempt is pending, ready, running or held, with no hold waiting for you) sends a cancel request. Wording is deliberate: the request is not the same as the attempt being cancelled; the attempt's own outcome decides.
-- **Start fresh retry** appears for a failed or cancelled attempt and creates a new attempt of the same task.
+- **Start fresh retry** appears for a failed or cancelled attempt and creates a new attempt of the same task. For an interrupted attempt the button reads **Retry interrupted attempt**; clicking it accepts that the cut-off attempt's outcome is unknown.
 - **Rule on it** appears when the task has an open hold and takes you to the Board.
 - Retry after an abandoned attempt: when the host gave up on an attempt and the remote result was never observed, **Retry as new task** is offered after you tick "I acknowledge the remote outcome remains unobserved." That confirms you know the first attempt may have partly run.
 
@@ -174,13 +174,15 @@ A run can be `held` with no worker question to answer, for example when a task f
 - "No task is running and the run has not finished."
 - "review-step is waiting to start (review_rejected_exhausted: ...)."
 
+When the run waits because its tasks stopped before they finished, the card says so ("<task> stopped before it finished.", "Gormlin was closed while <task> was running." when that was the cause, or "<n> tasks stopped before they finished.") and offers **Retry <task>** or **Retry <n> interrupted tasks**, which starts each of them again; if the host refuses, its reason is shown on the card.
+
 The card has **Open run** (to the Run detail) and **Stop run** ("Requesting Stop…", then "Stop requested"). If the run's tasks cannot be read, the card says "The run's tasks could not be read. Open the run to see why it waits."
 
 ## Stopping and cancelling
 
 There are four distinct requests, and the app words them differently on purpose.
 
-- **Stop job / Stop run** (a whole run). The host fences the run: nothing new starts, tasks that never had an attempt become cancelled, and every live attempt gets a cancel request. The run then says "Stop requested; existing attempts retain their observed outcomes." A run already finished cannot be stopped, and the second Stop on a run is refused as already requested.
+- **Stop job / Stop run** (a whole run). The host fences the run: nothing new starts, tasks that never had an attempt become cancelled, and every live attempt gets a cancel request. The run then says "Stop requested; existing attempts retain their observed outcomes." A run already finished cannot be stopped, and the second Stop on a run is refused as already requested. A stopped run starts nothing by itself, but its tasks keep their retry buttons: retrying one (from Jobs, or by the agent that started the run) reopens the run, and the tasks the Stop cancelled before they started wait for their dependencies again.
 - **Cancel current attempt** (one task). Same idea for one attempt.
 - **Cancel task** (a held task's hold card). Cancels through the hold ruling instead of the plain cancel button.
 - **Cancel command** (a command job, in Admin, Command jobs). Shows "Requesting cancellation…" and then a receipt line:
@@ -199,12 +201,12 @@ If older control history is unreadable, a Stop or Detach receipt can say that pr
 
 There is no single Restart button. What exists:
 
-- **Start fresh retry** on a failed or cancelled task attempt. The earlier attempts stay in the task's history.
+- **Start fresh retry** on a failed or cancelled task attempt, and **Retry interrupted attempt** on an interrupted one. The earlier attempts stay in the task's history.
 - **Retry as new task** for an abandoned attempt (see Task details), after you acknowledge the unobserved outcome.
 - **Resume** on a paused, blocked or out-of-budget goal.
 - **Unarchive** to bring an archived job back to Recent jobs.
 
-If Gormlin itself was closed while work ran, that work comes back `interrupted` and is not resumed automatically.
+If Gormlin itself was closed while work ran, that work comes back `interrupted` and is not resumed automatically. To start it again, click **Retry** on the run's stuck-run card under **NEEDS YOUR RULING** on the Board (it retries every interrupted task of the run) or **Retry interrupted attempt** on one task in Jobs. The agent that started the run can do the same with its dag tool's `retry`.
 
 ## Command jobs
 

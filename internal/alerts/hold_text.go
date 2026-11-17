@@ -21,6 +21,8 @@ func holdNotice(cause string) (title, body string) {
 	switch cause {
 	case "blocked_by_failed_tasks":
 		return "Gormlin needs a ruling", "A run is stuck on failed tasks. Open the Board to retry or stop it."
+	case "interrupted_tasks":
+		return "Gormlin needs a ruling", "A run's work stopped before it finished. Open the Board to retry or stop it."
 	case "admission_held":
 		return "Gormlin needs a ruling", "A run is waiting to start a task. Open the Board to see why."
 	case "worker_question":

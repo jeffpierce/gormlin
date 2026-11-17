@@ -8,12 +8,14 @@ const (
 	causeWorkerQuestion      = "worker_question"
 	causeBlockedByFailedTask = "blocked_by_failed_tasks"
 	causeAdmissionHeld       = "admission_held"
+	causeInterruptedTasks    = "interrupted_tasks"
 )
 
 // runCause says why a run is in its envelope state. Only a held run has one
 // here: a worker is waiting on the operator, or tasks failed or were cancelled
-// and the tasks that depend on them cannot run, or admission refused a ready
-// task and the advance loop is retrying it.
+// and the tasks that depend on them cannot run, or tasks stopped before they
+// finished and wait to be retried, or admission refused a ready task and the
+// advance loop is retrying it.
 func runCause(r *runDoc, envState string) string {
 	if envState != jobfiles.StateHeld {
 		return ""
@@ -23,10 +25,15 @@ func runCause(r *runDoc, envState string) string {
 			return causeWorkerQuestion
 		}
 	}
+	interrupted := false
 	for _, t := range r.Tasks {
-		if t.State == "failed" || t.State == "cancelled" || t.State == "interrupted" {
+		if t.State == "failed" || t.State == "cancelled" {
 			return causeBlockedByFailedTask
 		}
+		interrupted = interrupted || t.State == "interrupted"
+	}
+	if interrupted {
+		return causeInterruptedTasks
 	}
 	return causeAdmissionHeld
 }

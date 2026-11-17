@@ -90,8 +90,11 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 	action.beginReservation()
 	err = s.admissionMutate(ctx, runID, func(r *runDoc) error {
 		t := r.task(taskID)
-		if r.StopRequested || t == nil || t.Current != expected || (!retry && t.State != "ready" && t.State != "held") {
+		if t == nil || t.Current != expected || (!retry && t.State != "ready" && t.State != "held") {
 			return held("active_attempt", "The DAG task changed before admission.")
+		}
+		if err := reopenAtAdmission(ctx, r, taskID); err != nil {
+			return err
 		}
 		added := retainedAdmissionAttempt(attemptID, retainedPlan, retainedWorktree)
 		if len(proof) > 0 {

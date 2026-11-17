@@ -92,6 +92,16 @@ test('a failed task offers Start fresh retry and no Cancel or Steer; a completed
   assert.deepEqual(keys(m.taskRowMenu(taskFacts(task('completed')))), ['show_details', 'open_conversation', 'copy_task_id', 'copy_attempt_id', 'copy_operation_id']);
 });
 
+test('an interrupted task offers Retry interrupted attempt directly, also on a stopped run', () => {
+  const items = m.taskRowMenu(taskFacts(task('interrupted')));
+  assert.equal(items.find((item) => item.key === 'retry')?.label, 'Retry interrupted attempt');
+  const stopped = m.taskControls({ task: { ...task('interrupted'), state: 'cancelled', reason: 'run_stopped_after_interruption' }, stale: false, stopRequested: true, hasHold: false });
+  assert.equal(stopped.canRetry, true, 'a task a Stop cancelled is retried, which reopens the run');
+  assert.equal(stopped.canCancel, false);
+  const released = task('interrupted', { results: [{ result_id: 'r', receipt_id: 'r', outcome: 'interrupted', source: { kind: 'ordinary_local_abandon', operation_id: 'op-interrupted', receipt_id: 'rel' } }] });
+  assert.ok(!keys(m.taskRowMenu(taskFacts(released))).includes('retry'), 'a locally released attempt is retried through its receipt');
+});
+
 test('a task with an offered change offers Review change only where the surface can open it', () => {
   const offered = task('completed', { worktree: { branch: 'b', path: 'p', state: 'offered', proposal_id: 'prop-1' } });
   const items = m.taskRowMenu(taskFacts(offered, { logPath: 'C:/logs/run.jsonl' }));

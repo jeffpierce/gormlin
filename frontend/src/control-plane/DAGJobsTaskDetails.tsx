@@ -12,7 +12,7 @@ import { agentName, dateText, indicator, taskShownState } from './DAGJobsShared'
 import type { DAGTaskActions } from './useDAGTaskActions';
 import { controlPlaneError } from './useControlPlane';
 import { reasonText } from './reasonText';
-import { taskControlCommand, taskControls } from './taskControls';
+import { retryLabel, taskControlCommand, taskControls } from './taskControls';
 
 const terminalStates = new Set(['completed', 'failed', 'cancelled']);
 const taskTitle = (task: DAGTaskSnapshot): string => task.spec.title || task.spec.key;
@@ -57,10 +57,10 @@ export function DAGJobsTaskDetails({ client, run, task, agents, stopRequested, h
     <p className="dagJobs__instructions">{task.spec.instructions}</p>
     <div className="dagJobs__actions">
       {canCancel && <button type="button" disabled={busy} onClick={() => { void runControl('cancel'); }}>Cancel task</button>}
-      {canRetry && <button type="button" disabled={busy} onClick={() => { void runControl('retry'); }}>Start fresh retry</button>}
+      {canRetry && <button type="button" disabled={busy} onClick={() => { void runControl('retry'); }}>{retryLabel(current)}</button>}
       {localRetry && <label><input type="checkbox" checked={acknowledged} disabled={busy} onChange={(event) => setAcknowledged(event.target.checked)} /> I acknowledge the remote outcome remains unobserved.</label>}
       {localRetry && <details><summary>Unobserved outcome retry evidence</summary><p>This task’s {attemptName(task, localRetry.source_attempt_id)} was released here{localRetry.native ? ' from its native agent' : ''} before its remote outcome was observed. Retry creates a new task attempt.</p></details>}
-      {localRetry && <button type="button" disabled={busy || stale || !acknowledged || stopRequested} onClick={() => { runControl('retry', true); }}>Retry as new task</button>}
+      {localRetry && <button type="button" disabled={busy || stale || !acknowledged} onClick={() => { runControl('retry', true); }}>Retry as new task</button>}
       {hasHold && <button type="button" onClick={() => { onSelectTask(task.task_id); onOpenBoard(); }}>Rule on it</button>}
     </div>
     {actionMatches && taskActions.error && <p className="dagJobs__error" role="alert"><CodedMessage text={taskActions.error} /> {taskActions.unanswered ? 'The original command is retained; check it before retrying.' : ''}</p>}

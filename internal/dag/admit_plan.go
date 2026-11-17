@@ -38,8 +38,8 @@ func (s *Store) copyRun(id seam.OpaqueID) (*runDoc, error) {
 // readiness checks.
 func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.WorkProducer, run *runDoc, taskID seam.OpaqueID, retry bool) (taskAdmissionPlan, error) {
 	var plan taskAdmissionPlan
-	if run.StopRequested {
-		return plan, held("run_stop_requested", "The DAG run has a durable Stop fence; no new attempt may be admitted.")
+	if run.StopRequested && runReopenFrom(ctx) == nil {
+		return plan, held("run_stop_requested", "This run was stopped, so it starts nothing by itself. Retry one of its tasks to reopen it.")
 	}
 	current, err := s.conversations.ReadConversationCoordinate(ctx, run.Parent.ConversationID)
 	if err != nil {

@@ -26,6 +26,14 @@ func settledWhileHeld(t *taskDoc) bool {
 	return t.State == "cancelled" && (t.Reason == reasonStoppedWhileHeld || t.Reason == reasonCancelledWhileHeld)
 }
 
+// settledByStop reports whether the task is cancelled on a stopped run, or was
+// cancelled by a Stop after its attempt ended. It stays cancelled when a retry
+// of another task reopens the run, until it is retried itself, so a later read
+// of its attempt's result does not put it back.
+func settledByStop(r *runDoc, t *taskDoc) bool {
+	return t.State == "cancelled" && (r.StopRequested || t.Reason == reasonStoppedAfterInterruption || t.Reason == reasonStoppedBeforeAdmission)
+}
+
 // stoppedTaskReason says why a task of a stopped run is cancelled now, or ""
 // while its live attempt still owes an outcome. A task that never started, or
 // whose attempt ended or is held with nothing running, has nothing to wait on.

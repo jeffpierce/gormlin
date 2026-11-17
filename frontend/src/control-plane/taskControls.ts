@@ -38,6 +38,23 @@ export function attemptCancelable(task: DAGTaskSnapshot, attempt: DAGAttemptSnap
   return attempt !== undefined && ['pending', 'ready', 'running', 'held'].includes(attempt.state) && !attempt.cancel_requested && !finishedTaskStates.has(task.state);
 }
 
+/** Task reasons of a Stop, or of a cancel of a held task, that settled the task with nothing running. */
+const settledWithNothingRunning = new Set(['run_stopped_after_interruption', 'run_stopped_while_held', 'cancelled_while_held']);
+
+/**
+ * True when the task's current attempt can start again as a new attempt: it failed, was cancelled, or was
+ * interrupted (its turn ended without a result; the retry accepts that its outcome is unknown), or a Stop settled
+ * the task with nothing running. Retrying a task of a stopped run reopens the run. An attempt released here before
+ * its outcome was observed is retried through its receipt instead.
+ */
+export function attemptRetryable(task: DAGTaskSnapshot, attempt: DAGAttemptSnapshot | undefined): boolean {
+  if (attempt === undefined || isLocalAbandonment(attempt) !== undefined) return false;
+  return ['failed', 'cancelled', 'interrupted'].includes(attempt.state) || (task.state === 'cancelled' && settledWithNothingRunning.has(task.reason ?? ''));
+}
+
+/** The retry button's words: an interrupted attempt says so. */
+export const retryLabel = (attempt: DAGAttemptSnapshot | undefined): string => attempt?.state === 'interrupted' ? 'Retry interrupted attempt' : 'Start fresh retry';
+
 /**
  * When a task can be cancelled or retried from Jobs. A held attempt is cancelled through its hold ruling (Rule on
  * it), not here too: two affordances for the same cancel_requested effect is confusing, not extra safety.
@@ -46,7 +63,7 @@ export function taskControls({ task, stale, stopRequested, hasHold }: TaskContro
   const current = task.attempts.find((attempt) => attempt.attempt_id === task.current_attempt_id);
   const abandonment = isLocalAbandonment(current);
   const canCancel = !stale && attemptCancelable(task, current) && !stopRequested && !hasHold;
-  const canRetry = !stale && abandonment === undefined && current !== undefined && ['failed', 'cancelled'].includes(current.state) && !stopRequested;
+  const canRetry = !stale && attemptRetryable(task, current);
   const localRetry: LocalRetry | undefined = current && abandonment ? { source_attempt_id: current.attempt_id, source_operation_id: abandonment.source.operation_id, receipt_id: abandonment.source.receipt_id, native: abandonment.source.kind === 'native_local_abandon' } : undefined;
   return { current, abandonment, canCancel, canRetry, localRetry };
 }

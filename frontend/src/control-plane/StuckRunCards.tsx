@@ -2,7 +2,9 @@ import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useState, type ReactElement } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { DAGRunSummary, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
-import { stuckRunText } from './stuckRunText';
+import { interruptedRetryText, stuckRunText } from './stuckRunText';
+import { attemptRetryable, taskControlCommand } from './taskControls';
+import { controlPlaneError } from './useControlPlane';
 import { ReviewHoldPanel } from '../dag/ReviewHoldPanel';
 import { RowMenuName, useRowMenu } from '../primitives/menu';
 import { bindRowMenu } from '../primitives/menu/rowMenuTypes';
@@ -33,9 +35,27 @@ function useRunTasks(client: HostClient, run: DAGRunSummary): { readonly tasks: 
   return { tasks: read.tasks, failed: read.failed };
 }
 
+/** The card's Retry: one click starts every interrupted task of the run again, in turn; the first refusal stops it and is shown in the host's words. The card leaves once the run is no longer held. */
+function useRetryInterrupted(client: HostClient, runId: string) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const retry = async (cut: readonly DAGTaskSnapshot[]) => {
+    setBusy(true); setError(undefined);
+    try {
+      for (const task of cut) if (task.current_attempt_id) await client.controlDAG(taskControlCommand(runId, task.task_id, task.current_attempt_id, 'retry'));
+    } catch (cause) { setError(controlPlaneError(cause)); }
+    finally { setBusy(false); }
+  };
+  return { busy, error, retry };
+}
+
 function StuckRunCard({ client, run, onOpenRun, onStopRun, stopping, error }: { readonly client: HostClient; readonly run: DAGRunSummary; readonly onOpenRun: (runId: string) => void; readonly onStopRun: (run: DAGRunSummary) => void; readonly stopping: boolean; readonly error?: string }): ReactElement {
   const { tasks, failed } = useRunTasks(client, run);
-  const why = tasks ? stuckRunText(tasks) : failed ? 'The run\'s tasks could not be read. Open the run to see why it waits.' : 'Reading the run\'s tasks…';
+  const retrying = useRetryInterrupted(client, run.run_id);
+  const cut = tasks?.filter((task) => task.state === 'interrupted' && attemptRetryable(task, task.attempts.find((attempt) => attempt.attempt_id === task.current_attempt_id))) ?? [];
+  const retry = interruptedRetryText(cut);
+  const onlyCut = retry !== undefined && !tasks?.some((task) => task.state === 'failed' || task.state === 'cancelled');
+  const why = tasks ? (onlyCut && retry ? retry.text : stuckRunText(tasks)) : failed ? 'The run\'s tasks could not be read. Open the run to see why it waits.' : 'Reading the run\'s tasks…';
   const name = run.title || run.run_id;
   // The card's menu: its Open run and Stop run buttons under their own conditions, and the run's id.
   const menu = useRowMenu({ surface: 'board', kind: 'stuck_run', state: run.state, id: run.run_id, label: `Run actions for ${name}` },
@@ -47,8 +67,10 @@ function StuckRunCard({ client, run, onOpenRun, onStopRun, stopping, error }: { 
     {tasks?.filter((task) => task.review_hold).map((task) => <ReviewHoldPanel key={task.task_id} client={client} runId={run.run_id} task={task} className="dagRuns__ids" surface="board" />)}
     {!tasks?.some((task) => task.review_hold) && <p>{why}</p>}
     {error && <p className="dagRuns__error" role="alert"><CodedMessage text={error} /></p>}
+    {retrying.error && <p className="dagRuns__error" role="alert"><CodedMessage text={retrying.error} /></p>}
     <div className="dagRuns__actions">
       <button type="button" onClick={() => onOpenRun(run.run_id)}>Open run</button>
+      {retry && <button type="button" onClick={() => { void retrying.retry(cut); }} disabled={retrying.busy}>{retrying.busy ? 'Retrying…' : retry.label}</button>}
       {/* The host never reports a stopped run as held, so a card has a Stop to offer; a stale stopped summary shows none. */}
       {!run.stop_requested && <button type="button" onClick={() => onStopRun(run)} disabled={stopping}>{stopping ? 'Requesting Stop…' : 'Stop run'}</button>}
     </div>

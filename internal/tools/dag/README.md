@@ -33,8 +33,11 @@ the parent or result destination.
 Submission returns a run receipt. Use `status` with its `run_id` to observe task
 attempts, dependencies and actual results. `cancel` and `retry` require the
 current `task_id` and `expected_attempt_id` returned by status. A retry creates
-a separate attempt after a source-backed failed/cancelled outcome. `stop_run`
-takes the selected `run_id`.
+a separate attempt after a failed or cancelled outcome. The agent that
+submitted the run, from its own conversation, may also retry an interrupted
+task (the retry accepts that the cut-off attempt's outcome is unknown) and the
+tasks of its run after a Stop, which reopens the run. `stop_run` takes the
+selected `run_id`; a stopped run starts nothing by itself.
 Inspect status after requesting Stop; a request receipt alone is not an
 observed cancellation outcome.
 

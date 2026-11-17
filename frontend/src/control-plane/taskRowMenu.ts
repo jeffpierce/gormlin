@@ -1,5 +1,6 @@
 import type { DAGAttemptSnapshot, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import type { RowMenuChoice } from '../primitives/menu/rowMenuTypes';
+import { retryLabel } from './taskControls';
 
 export type TaskRowMenuKey = 'show_details' | 'open_conversation' | 'review_change' | 'rule' | 'steer' | 'retry'
   | 'copy_task_id' | 'copy_attempt_id' | 'copy_operation_id' | 'copy_log_path' | 'cancel';
@@ -41,7 +42,7 @@ export function taskRowMenu(facts: TaskRowFacts): RowMenuChoice<TaskRowMenuKey>[
   if (change && facts.canReview) add('review_change', 'Review change', 'open', change);
   if (facts.hasHold) add('rule', 'Rule on hold', 'act', task.task_id);
   if (steerableAttempt(current)) add('steer', 'Steer worker…', 'act', current.operation_id);
-  if (facts.canRetry && !facts.busy) add('retry', 'Start fresh retry', 'act', task.task_id);
+  if (facts.canRetry && !facts.busy) add('retry', retryLabel(current), 'act', task.task_id);
   add('copy_task_id', 'Copy task ID', 'copy', task.task_id);
   if (current) add('copy_attempt_id', 'Copy attempt ID', 'copy', current.attempt_id);
   if (current?.operation_id) add('copy_operation_id', 'Copy operation ID', 'copy', current.operation_id);

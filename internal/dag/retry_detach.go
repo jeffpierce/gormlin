@@ -9,6 +9,8 @@ import (
 type retryReceipts struct {
 	retainedNative, returnedNative     *seam.DAGNativeAbandonRetryReceipt
 	retainedOrdinary, returnedOrdinary *seam.DAGOrdinaryOrphanRetryReceipt
+	direct                             string // a direct retry's kind; its acknowledgement is recorded on the new attempt
+	by                                 ruler
 }
 
 func detachRetryCommand(cmd seam.DAGTaskCommand) (seam.DAGTaskCommand, retryReceipts, error) {
@@ -41,6 +43,11 @@ func (s *Store) recordRetryReceipt(ctx context.Context, cmd seam.DAGTaskCommand,
 		}
 		a.NativeRetry, a.OrdinaryRetry = receipts.retainedNative, receipts.retainedOrdinary
 		r.appendLog("attempt_retried", string(cmd.TaskID), string(a.ID), string(oldID), "")
+		if receipts.direct != "" {
+			note := directRetryNote(receipts.direct, oldID)
+			a.Operator = ruling(cmd, receipts.by, note)
+			r.appendLog("retry_acknowledged", string(cmd.TaskID), string(a.ID), "by "+rulerLabel(receipts.by.Actor)+": "+note, "")
+		}
 		r.touch()
 		if len(result) != 0 {
 			attachControlReplayMarker(ctx, r, result[0])

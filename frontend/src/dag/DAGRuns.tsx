@@ -13,7 +13,7 @@ import './dag.css';
 import WorkerControlsDisclosure from '../worker-control/WorkerControlsDisclosure';
 import { ReviewEvidence } from './ReviewEvidence';
 import { reasonText } from '../control-plane/reasonText';
-import { attemptCancelable } from '../control-plane/taskControls';
+import { attemptCancelable, attemptRetryable } from '../control-plane/taskControls';
 import { adminErrorText } from '../admin/adminErrorText';
 import { useDisclosureOpen } from './useDisclosureOpen';
 import { classifyDAGMutationFailure } from './dagMutationFailure';
@@ -230,12 +230,12 @@ function TaskRow({ client, task, taskById, busy, retained, contextKey, onControl
     ? { source_attempt_id: attempt.attempt_id, source_operation_id: localResult.source.operation_id, abandon_receipt_id: localResult.source.receipt_id, acknowledge_unknown_outcome: true as const }
     : { source_attempt_id: attempt.attempt_id, source_operation_id: localResult.source.operation_id, orphan_release_receipt_id: localResult.source.receipt_id, acknowledge_unknown_outcome: true as const };
   const canCancel = attemptCancelable(task, attempt);
-  const canRetry = localResult === undefined && attempt !== undefined && ['failed', 'cancelled'].includes(attempt.state);
+  const canRetry = attemptRetryable(task, attempt);
   const locked = busy !== null || retained !== null;
   return <article className="dagRuns__task">
     <div className="dagRuns__taskHeading"><StatusIndicator state={indicatorFor(task.state)} /><strong>{task.spec.title || task.spec.key}</strong><span>{task.state}</span></div>
     {(task.reason || attempt?.cancel_requested) && <p title={task.reason || undefined}>{task.reason ? reasonText(task.reason) : 'Cancellation requested; waiting for the outcome.'}</p>}
-    <div className="dagRuns__actions">{canCancel && <button type="button" onClick={() => onControl(task, 'cancel')} disabled={locked}>Cancel task</button>}{canRetry && <button type="button" onClick={() => onControl(task, 'retry')} disabled={locked}>Retry {attempt.state} attempt</button>}</div>
+    <div className="dagRuns__actions">{canCancel && <button type="button" onClick={() => onControl(task, 'cancel')} disabled={locked}>Cancel task</button>}{canRetry && attempt && <button type="button" onClick={() => onControl(task, 'retry')} disabled={locked}>{['failed', 'cancelled', 'interrupted'].includes(attempt.state) ? `Retry ${attempt.state} attempt` : 'Retry task'}</button>}</div>
     {unknownRetry && <UnknownOutcomeRetryCard retry={unknownRetry} acknowledged={acknowledgedUnknown} locked={locked} onAcknowledge={setAcknowledgedUnknown} onRetry={() => onControl(task, 'retry', unknownRetry)} />}
     {attempt?.operation_id && <WorkerControlsDisclosure client={client} operationId={attempt.operation_id} terminal={['completed', 'failed', 'cancelled'].includes(attempt.state) || localResult !== undefined} />}
     <details><summary>Attempts, dependencies, and source IDs ({task.attempts.length})</summary>

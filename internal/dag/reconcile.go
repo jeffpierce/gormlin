@@ -90,7 +90,7 @@ func (s *Store) applyObservedWithLogger(log *slog.Logger, r *runDoc, o observed)
 		a.OperationID = o.operation
 		changed = true
 	}
-	current := t.Current == a.ID && !(r.StopRequested && t.State == "cancelled") && !settledWhileHeld(t)
+	current := t.Current == a.ID && !settledByStop(r, t) && !settledWhileHeld(t)
 	if o.latest.ResultID != "" {
 		state := string(o.latest.Outcome)
 		if state != a.State {

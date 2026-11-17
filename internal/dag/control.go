@@ -172,13 +172,16 @@ func (s *Store) retryAttempt(ctx context.Context, cmd seam.DAGTaskCommand) (seam
 	if old.AdmissionPending != nil {
 		return out, held("admission_incomplete", "The prior child admission must settle before retry.")
 	}
-	if err = s.qualifyRetry(ctx, producer, run, cmd, old.WorkOriginID); err != nil {
-		return out, err
-	}
-	attempt, err := s.admitTaskLocked(ctx, producer, cmd.RunID, cmd.TaskID, true, cmd)
+	grant, err := s.qualifyRetry(ctx, producer, run, cmd, old.WorkOriginID)
 	if err != nil {
 		return out, err
 	}
+	receipts.direct, receipts.by = grant.direct, grant.by
+	attempt, err := s.admitTaskLocked(withRunReopen(ctx, grant.reopen), producer, cmd.RunID, cmd.TaskID, true, cmd)
+	if err != nil {
+		return out, err
+	}
+	s.logRunReopened(ctx, grant.reopen, cmd.RunID, cmd.TaskID)
 	out = seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), RunID: cmd.RunID, TaskID: cmd.TaskID, AttemptID: attempt.AttemptID, Disposition: "retried"}
 	out.NativeAbandonRetry = receipts.returnedNative
 	out.OrdinaryOrphanRetry = receipts.returnedOrdinary
@@ -189,97 +192,8 @@ func (s *Store) retryAttempt(ctx context.Context, cmd seam.DAGTaskCommand) (seam
 		out.Revision = s.catalogRevision()
 	}
 	if err == nil {
-		s.admissionLogger(ctx).Info("DAG attempt retried", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "source_attempt_id", old.ID, "attempt_id", attempt.AttemptID, "command_id", cmd.CommandID)
+		s.admissionLogger(ctx).Info("DAG attempt retried", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "source_attempt_id", old.ID, "attempt_id", attempt.AttemptID, "command_id", cmd.CommandID,
+			"retried_by", grant.by.Actor, "direct", grant.direct, "run_reopened", grant.reopen != nil && grant.reopen.reopened, "receipt", grant.direct != "")
 	}
 	return out, err
-}
-
-func (s *Store) qualifyRetry(ctx context.Context, p *conversation.WorkProducer, run *runDoc, cmd seam.DAGTaskCommand, origin seam.OpaqueID) error {
-	if run.StopRequested {
-		return held("run_stop_requested", "The DAG run has a durable Stop fence; no new attempt may be admitted.")
-	}
-	_, prior := run.attempt(cmd.ExpectedAttemptID)
-	if prior != nil && prior.AdmissionAborted && prior.WorkOriginID == "" && prior.State == "cancelled" {
-		if descendantAttempts(run, cmd.TaskID) {
-			return held("retry_descendant", "A descendant attempt already accepted this predecessor")
-		}
-		return nil // Retained reservation proves no executable child was published.
-	}
-	observation, err := s.effectiveAttempt(ctx, p, run, cmd.TaskID, cmd.ExpectedAttemptID)
-	if err != nil {
-		return err
-	}
-	if observation.Outcome != seam.OutcomeFailed && observation.Outcome != seam.OutcomeCancelled &&
-		observation.Source.Kind != "native_local_abandon" && observation.Source.Kind != "ordinary_local_abandon" {
-		return held("retry_source", "Retry requires a current source-backed failed or cancelled outcome")
-	}
-	if retainedTerminalRetrySource(observation.Source.Kind) && (observation.Outcome == seam.OutcomeFailed || observation.Outcome == seam.OutcomeCancelled) {
-		leftBehind, presenceErr := s.invocationsLeftBehind(origin)
-		if presenceErr != nil {
-			return presenceErr
-		}
-		if leftBehind {
-			if descendantAttempts(run, cmd.TaskID) {
-				return held("retry_descendant", "A descendant attempt already accepted this predecessor")
-			}
-			return nil // Exact retained result was requalified above; old dispatch is process-only.
-		}
-	}
-	invocation, err := retrySelectedInvocation(ctx, s.conversations, origin, observation)
-	if err != nil {
-		return err
-	}
-	if observation.Outcome != seam.OutcomeFailed && observation.Outcome != seam.OutcomeCancelled {
-		if observation.Source.Kind == "native_local_abandon" {
-			if err = s.qualifyNativeRetry(ctx, run, cmd, string(origin), observation, invocation); err != nil {
-				return err
-			}
-		} else if err = s.qualifyOrdinaryRetry(ctx, run, cmd, string(origin), observation, invocation); err != nil {
-			return err
-		}
-	} else {
-		if err = s.retryInvocationSettled(ctx, observation, invocation); err != nil {
-			return err
-		}
-	}
-	// Transient admission refusals remain owned by the enrolled executor.
-	if observation.Source.Kind == "admission_decision" && observation.Error != nil {
-		switch observation.Error.Code {
-		case seam.CodeGenerationStale, seam.CodeConfigStale, seam.CodeConversationBusy:
-			return held("retry_rebasable", "This admission is still being reconciled. Wait for its outcome or cancel the attempt first.")
-		}
-	}
-	if descendantAttempts(run, cmd.TaskID) {
-		return held("retry_descendant", "A descendant attempt already accepted this predecessor")
-	}
-	return nil
-}
-
-// descendantAttempts reports whether any task downstream of root has an attempt.
-func descendantAttempts(run *runDoc, root seam.OpaqueID) bool {
-	seen := map[seam.OpaqueID]bool{}
-	queue := []seam.OpaqueID{root}
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		for _, e := range run.Edges {
-			if e.Parent != cur || seen[e.Child] {
-				continue
-			}
-			seen[e.Child] = true
-			if t := run.task(e.Child); t != nil && len(t.Attempts) > 0 {
-				return true
-			}
-			queue = append(queue, e.Child)
-		}
-	}
-	return false
-}
-
-func retainedTerminalRetrySource(kind string) bool {
-	switch kind {
-	case "provider_result", "recovered_completion", "recovery_retirement", "operator_work_stop":
-		return true
-	}
-	return false
 }

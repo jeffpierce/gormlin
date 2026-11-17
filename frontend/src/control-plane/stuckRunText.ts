@@ -1,14 +1,17 @@
 import type { DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import { reasonText } from './reasonText';
 
-const BLOCKERS: Readonly<Record<string, string>> = { failed: 'failed', cancelled: 'was cancelled', interrupted: 'was interrupted' };
+/** What a blocking task did, for one task and for several. */
+const BLOCKERS: Readonly<Record<string, readonly [string, string]>> = {
+  failed: ['failed', 'failed'], cancelled: ['was cancelled', 'were cancelled'], interrupted: ['stopped before it finished', 'stopped before they finished'],
+};
 
 const names = (items: readonly string[]): string => items.length < 3 ? items.join(' and ') : `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
 
 /** A task is named by its title; the key is the fallback for an untitled task. */
 const taskName = (task: DAGTaskSnapshot): string => task.spec.title || task.spec.key;
 
-/** Says why a held run with no worker question waits: which tasks failed, were cancelled or interrupted, and which unfinished tasks depend on them (directly or through other waiting tasks). */
+/** Says why a held run with no worker question waits: which tasks failed, were cancelled or stopped before they finished, and which unfinished tasks depend on them (directly or through other waiting tasks). */
 export function stuckRunText(tasks: readonly DAGTaskSnapshot[]): string {
   const blockers = tasks.filter((task) => task.state in BLOCKERS);
   if (blockers.length === 0) {
@@ -27,7 +30,22 @@ export function stuckRunText(tasks: readonly DAGTaskSnapshot[]): string {
   }
   const groups = (['failed', 'cancelled', 'interrupted'] as const)
     .map((state) => ({ state, labels: blockers.filter((task) => task.state === state).map(taskName) })).filter((group) => group.labels.length > 0);
-  const cause = groups.map((group) => `${names(group.labels)} ${group.labels.length === 1 ? BLOCKERS[group.state] : BLOCKERS[group.state].replace('was', 'were')}`).join(' and ');
+  const cause = groups.map((group) => `${names(group.labels)} ${BLOCKERS[group.state]![group.labels.length === 1 ? 0 : 1]}`).join(' and ');
   if (waiting.length === 0) return `${cause}.`;
   return `${cause}; ${names(waiting)} ${waiting.length === 1 ? 'waits' : 'wait'} on ${blockers.length === 1 ? 'it' : 'them'}.`;
+}
+
+/** The host's cause token for an attempt that was running when Gormlin closed. */
+const closedWhileRunning = (task: DAGTaskSnapshot): boolean => (task.reason ?? '').endsWith('gormlin_restarted_child_unfinished');
+
+/**
+ * The stuck-run card's words for a run held on tasks that stopped before they finished: the sentence, and the
+ * label of the one Retry that starts every one of them again. `cut` is the interrupted tasks the card can retry.
+ * The sentence names Gormlin closing only when the host recorded that cause.
+ */
+export function interruptedRetryText(cut: readonly DAGTaskSnapshot[]): { readonly text: string; readonly label: string } | undefined {
+  if (cut.length === 0) return undefined;
+  if (cut.length > 1) return { text: `${cut.length} tasks stopped before they finished.`, label: `Retry ${cut.length} interrupted tasks` };
+  const name = taskName(cut[0]!);
+  return { text: closedWhileRunning(cut[0]!) ? `Gormlin was closed while ${name} was running.` : `${name} stopped before it finished.`, label: `Retry ${name}` };
 }
