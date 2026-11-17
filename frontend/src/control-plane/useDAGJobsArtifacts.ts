@@ -48,6 +48,7 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
   const [stored, setStored] = useState<Observation>(() => empty(''));
   const reader = useRef<PushedReadController | null>(null);
   const nextReason = useRef<ArtifactReadReason>('opened');
+  const requiredAuthorities = useRef(new Set<{ context: RecoveryContext }>());
   const lastTreeRead = useRef(0);
   const commandFlights = useRef(new Map<string, object>());
   const observation = stored.scope === scope ? stored : empty(scope);
@@ -93,10 +94,16 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
 
   useLayoutEffect(() => {
     const controller = createPushedReadController(client, ARTIFACT_TOPICS, (guard) => {
-      return readCatalog(guard);
+      // Capture drain authority for this pass, including its deferred React setters.
+      // Later ordinary passes must not inherit a finished pane-membership attempt.
+      const authorities = [...requiredAuthorities.current];
+      const isCurrent = () => guard.isCurrent()
+        && authorities.every(({ context }) => !context.signal.aborted && context.isCurrent());
+      return readCatalog({ ...guard, isCurrent,
+        check() { if (!isCurrent()) throw new ReadInvalidated(); } });
     }, { minGapMs: PUSHED_READ_GAP_MS, initialRead: false, isCurrent: () => mounted.current && live.current.active
       && live.current.client === client && live.current.qualified
-      && (live.current.showing || !['opened', 'pushed', 'focus'].includes(nextReason.current)) });
+      && [...requiredAuthorities.current].every(({ context }) => !context.signal.aborted && context.isCurrent()) });
     reader.current = controller;
     return () => { if (reader.current === controller) reader.current = null; controller.dispose(); };
   }, [client, readCatalog]);
@@ -105,24 +112,39 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
     const controller = reader.current;
     if (!controller) return;
     controller.invalidate();
+    nextReason.current = 'pushed';
     if (qualified && active && showing) { nextReason.current = 'opened'; void controller.refresh().catch(() => undefined); }
   }, [active, client, qualified, scope, showing]);
 
   const refreshRequired = useCallback((context?: RecoveryContext) => {
     const controller = reader.current;
     if (!controller || !live.current.qualified || !live.current.active) return Promise.reject(new ReadInvalidated());
+    if (context && (context.signal.aborted || !context.isCurrent())) return Promise.reject(new ReadInvalidated());
     nextReason.current = 'refresh';
     if (!context) return controller.refresh();
-    // The pane registry's predicate is scoped to one drain/selection. The read
-    // controller retains its context for later dirty passes, so retain only the
-    // connection lifetime fence here; owner selection is fenced by generation.
-    if (context.signal.aborted || !context.isCurrent()) return Promise.reject(new ReadInvalidated());
+    // The controller retains connection context for future ordinary reads. Keep
+    // the exact caller predicate separately for this entire required dirty drain;
+    // each admitted pass captures it above so deferred effects remain fenced.
+    // Match the shared controller's connection replacement boundary. Old passes
+    // retain their captured authority, but cannot veto a new connection's drain.
+    for (const authority of requiredAuthorities.current) {
+      const old = authority.context;
+      if (old.epoch !== context.epoch || old.hostIncarnation !== context.hostIncarnation || old.signal !== context.signal)
+        requiredAuthorities.current.delete(authority);
+    }
+    const authority = { context };
+    requiredAuthorities.current.add(authority);
     const connectionContext: RecoveryContext = { ...context, isCurrent: () => !context.signal.aborted };
-    return controller.refresh(connectionContext);
+    return controller.refresh(connectionContext).then(() => {
+      if (context.signal.aborted || !context.isCurrent()) throw new ReadInvalidated();
+    }).finally(() => { requiredAuthorities.current.delete(authority); });
   }, []);
   const refresh = useCallback(() => { void refreshRequired().catch(() => undefined); }, [refreshRequired]);
   const refreshVisible = useCallback((_epoch: number, context: RecoveryContext) => refreshRequired(context), [refreshRequired]);
-  const invalidate = useCallback(() => reader.current?.invalidate(), []);
+  const invalidate = useCallback(() => {
+    nextReason.current = 'pushed';
+    reader.current?.invalidate();
+  }, []);
   usePaneRecoveryReader({ id: 'dag.artifacts', refresh: refreshVisible, invalidate, visible: qualified && showing });
 
   useEffect(() => {
