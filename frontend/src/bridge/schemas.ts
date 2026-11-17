@@ -25,7 +25,7 @@ import { SchemaWebMCPState, SchemaWebMCPConsentAnswer, SchemaWebMCPInteractionAn
 import { SchemaPlanDecide, SchemaPlanState } from './generated/plan.gen';
 import {
   ClaudeCodeInstallSchema, ClaudeCodeSignInSchema, CodexInstallSchema, CredentialDiscoverySchema, OnboardingAPIKeySchema,
-  ProviderModelsReadSchema, ProviderModelsRefreshSchema, ProviderTopologySchema, SourceModelsSchema, type ProviderTopology,
+  ProviderModelsReadSchema, ProviderModelsRefreshSchema, ProviderTopologySchema, SourceModelsSchema, SourceModelsReadSchema, type ProviderTopology,
 } from './generated/providers.gen';
 import { OnboardingLocalModelsSchema } from './generated/onboardingLocal.gen';
 import { OnboardingWorkspaceSchema } from './generated/onboardingWorkspace.gen';
@@ -127,7 +127,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.TeamsRead, Schema.TeamsSend, Schema.TeamsMarkRead, Schema.TeamsRecover,
   Schema.TeamsChannelsList, Schema.TeamsChannelsManage,
   Schema.AlertsRead, Schema.AlertsApply,
-  CredentialDiscoverySchema, SourceModelsSchema, Schema.NativeFilePick,
+  CredentialDiscoverySchema, SourceModelsSchema, SourceModelsReadSchema, Schema.NativeFilePick,
   CodexInstallSchema, ClaudeCodeInstallSchema, ClaudeCodeSignInSchema,
   Schema.PalaceDatabases, Schema.PalaceDatabaseCreate, Schema.PalaceRecent, Schema.PalaceSet,
   SchemaPalaceMemoryQuery, SchemaPalaceMemoryGet, SchemaPalaceMemoryMutate, Schema.PalaceGraphQuery, Schema.PalaceGraphMutate, SchemaPalaceSemanticEmbed, SchemaPalaceSemanticSearch, SchemaPalaceIndexStart, SchemaPalaceIndexStatus, SchemaPalaceIndexControl, SchemaPalaceIndexRecovery, SchemaPalaceIndexReplayRecorded,
