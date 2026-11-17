@@ -10,6 +10,8 @@ func (r *Router) routeForInteraction(schema string) routeHandler {
 		return r.routeContainerRuntime
 	case SchemaDefaultBrowser, SchemaDefaultBrowserAction:
 		return r.routeDefaultBrowser
+	case seam.SchemaFileOpen:
+		return r.routeFileOpen
 	case SchemaPermissionGrants, SchemaPermissionRevoke:
 		return r.routePermissions
 	case seam.SchemaWebMCPState, seam.SchemaWebMCPConsentAnswer, seam.SchemaWebMCPInteractionAnswer, seam.SchemaWebMCPGrantForget:

@@ -44,7 +44,8 @@ export function slugify(text: string): string {
   return plainInline(text).toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().replace(/\s/g, '-');
 }
 
-function parsePage(id: string, markdown: string): HelpPage {
+/** One page of Markdown with its headings and their anchors; a local document is read the same way. */
+export function parsePage(id: string, markdown: string): HelpPage {
   const headings: HelpHeading[] = [];
   const sections: { heading: HelpHeading | null; lines: string[] }[] = [{ heading: null, lines: [] }];
   const used = new Map<string, number>();

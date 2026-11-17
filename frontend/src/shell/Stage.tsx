@@ -53,6 +53,8 @@ export interface StageProps {
   teams?: ReactNode;
   /** The in-app manual; mounted only while Help is the open surface. */
   help?: ReactNode;
+  /** A local Markdown document opened from a link, with its name; mounted only while it is the open surface. */
+  openDocument?: { readonly name: string; readonly view: ReactNode } | null;
   boardProbeGeneration?: number;
   /**
    * Admin slot: the caller mounts the DiagnosticView (or any future
@@ -71,7 +73,7 @@ function panelClassName(active: SurfaceTab): string {
     case 'chat': return 'stage__panel stage__panel--chat';
     case 'admin': return 'stage__panel stage__panel--admin';
     case 'jobs': return 'stage__panel stage__panel--jobs';
-    case 'help': return 'stage__panel stage__panel--help';
+    case 'help': case 'document': return 'stage__panel stage__panel--help';
     case 'browser': return 'stage__panel stage__panel--browser';
     default: return 'stage__panel stage__panel--control-plane';
   }
@@ -100,6 +102,7 @@ export function Stage({
   board,
   teams,
   help,
+  openDocument,
   boardProbeGeneration,
   children,
 }: StageProps): ReactElement {
@@ -133,8 +136,8 @@ export function Stage({
         <div
           id={stagePanelDomId(active)}
           role="tabpanel"
-          aria-labelledby={active === 'help' ? undefined : stageTabDomId(active)}
-          aria-label={active === 'help' ? 'Help' : undefined}
+          aria-labelledby={active === 'help' || active === 'document' ? undefined : stageTabDomId(active)}
+          aria-label={active === 'help' ? 'Help' : active === 'document' ? openDocument?.name ?? 'Document' : undefined}
           // SkipLinks' "Skip to stage" targets
           // [data-stage-content], which its doc assigns to the stage's own
           // content region; no landed leaf rendered it, so the link no-oped.
@@ -153,6 +156,8 @@ export function Stage({
             </SurfaceErrorBoundary>
           ) : active === 'help' ? (
             <SurfaceErrorBoundary key="help" surface="help">{help ?? <p className="stage__empty-copy">Help unavailable.</p>}</SurfaceErrorBoundary>
+          ) : active === 'document' ? (
+            <SurfaceErrorBoundary key="document" surface="document">{openDocument?.view ?? <p className="stage__empty-copy">No document is open. Click a link to a Markdown file in chat to open one.</p>}</SurfaceErrorBoundary>
           ) : active === 'jobs' ? (
             <SurfaceErrorBoundary key="jobs" surface="jobs">{jobs ?? <p className="stage__empty-copy">Jobs surface unavailable.</p>}</SurfaceErrorBoundary>
           ) : (

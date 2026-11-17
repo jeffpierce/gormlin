@@ -67,7 +67,7 @@ func Normalize(arg string) string {
 	if err != nil {
 		return arg
 	}
-	return fileURL(abs)
+	return FileURL(abs)
 }
 
 // Classify accepts http and https URLs and local .htm/.html files, and refuses
@@ -127,7 +127,9 @@ func htmlFileExists(arg string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-func fileURL(abs string) string {
+// FileURL is the file: URL of an absolute path, the address a Browser tab
+// opens for a local file.
+func FileURL(abs string) string {
 	path := filepath.ToSlash(abs)
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path // C:/dir/page.html -> /C:/dir/page.html

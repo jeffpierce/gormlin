@@ -5,7 +5,7 @@ import './surface-error.css';
 import { ANNOUNCER_ASSERTIVE_ID } from './Announcer';
 import { reportSurfaceFailure, surfaceFailureDiagnostic } from './surfaceFailureDiagnostic';
 
-export type SurfaceName = 'board' | 'jobs' | 'teams' | 'browser' | 'admin' | 'chat' | 'help';
+export type SurfaceName = 'board' | 'jobs' | 'teams' | 'browser' | 'admin' | 'chat' | 'help' | 'document';
 type FailureClass = 'render failure' | 'explicit diagnostic';
 type CopyState = 'idle' | 'copied' | 'failed' | 'unavailable';
 

@@ -28,6 +28,12 @@ func init() {
 			Schemas: []string{"SchemaNativeFilePick"},
 		},
 		Surface{
+			Name:    "fileOpen",
+			Pkg:     seamPkg,
+			Roots:   []string{"FileOpenCommand", "FileOpenReply"},
+			Schemas: []string{"SchemaFileOpen"},
+		},
+		Surface{
 			Name:    "webmcp",
 			Pkg:     seamPkg,
 			Roots:   []string{"WebMCPState", "WebMCPConsentAnswer", "WebMCPConsentReply", "WebMCPInteractionAnswer", "WebMCPInteractionReply", "WebMCPGrantForget", "WebMCPGrantForgetReply"},

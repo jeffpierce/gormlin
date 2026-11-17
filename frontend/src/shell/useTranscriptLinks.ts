@@ -1,7 +1,10 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import type { useBrowserControl } from '../browser/browserControl';
 
-/** Transcript links use the same observed target and ownership as Browser controls. */
+/**
+ * Transcript links use the same observed target and ownership as Browser controls.
+ * A file: URL reaches here only from the host, which checked the file and built it.
+ */
 export function useTranscriptLinks({ browser, openBrowser, selectPage, reportError, announce }: {
   browser: ReturnType<typeof useBrowserControl>;
   openBrowser: () => void;
@@ -14,7 +17,7 @@ export function useTranscriptLinks({ browser, openBrowser, selectPage, reportErr
   return useCallback((url: string) => {
     const { browser, openBrowser, selectPage, reportError, announce } = latest.current;
     const fail = (message: string): void => { reportError(message); announce('assertive', message); };
-    if (!/^https?:\/\//i.test(url)) { fail('This link needs an absolute HTTP or HTTPS address.'); return; }
+    if (!/^(https?:\/\/|file:\/\/\/)/i.test(url)) { fail('This link needs an absolute HTTP or HTTPS address.'); return; }
     if (!browser.state.attached || !browser.state.target_id || browser.state.generation === null) {
       fail('Browser is not attached yet. Try the link again when Browser is available.'); return;
     }

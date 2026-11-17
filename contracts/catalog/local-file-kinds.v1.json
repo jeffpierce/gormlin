@@ -1,0 +1,16 @@
+{
+  "schema": "local-file-kinds.v1",
+  "about": "How Gormlin opens a local file someone clicks in chat or in a document it shows. documents are rendered in the app's document view; images and pages are shown in a Browser tab, and images are also drawn inside a rendered document; any other file opens in the editor set in Admin, or the system's default app. Extensions are lower case. The host (internal/fileopen) and the shell (frontend/src/shell/localFileKinds.ts) both read this file; do not copy the lists elsewhere.",
+  "documents": [".md", ".markdown"],
+  "images": {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".svg": "image/svg+xml",
+    ".bmp": "image/bmp",
+    ".avif": "image/avif"
+  },
+  "pages": [".html", ".htm", ".pdf"]
+}

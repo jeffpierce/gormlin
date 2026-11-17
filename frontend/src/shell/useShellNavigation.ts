@@ -15,7 +15,7 @@ interface ShellNavigationOptions {
 }
 
 const STAGE_LABEL: Record<StageTab, string> = {
-  board: 'Board', jobs: 'Jobs', browser: 'Browser', teams: 'Teams', admin: 'Admin', help: 'Help',
+  board: 'Board', jobs: 'Jobs', browser: 'Browser', teams: 'Teams', admin: 'Admin', help: 'Help', document: 'Document',
 };
 
 export function useShellNavigation({ setStageTab, announce, compact, focus, resume }: ShellNavigationOptions) {

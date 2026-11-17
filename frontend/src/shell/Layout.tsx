@@ -5,6 +5,7 @@ import { WebMCPInteractionNotice } from './WebMCPInteractionNotice';
 import { useExternalOpenReveal } from './useExternalOpenReveal';
 import { WebMCPContext, useWebMCPState } from '../browser/useWebMCPState';
 import { useTranscriptLinks } from './useTranscriptLinks';
+import { useLocalFiles } from './useLocalFiles'; import { LocalFileContext } from './LocalFileAnchor'; import { DocumentView } from '../help/DocumentView';
 import { transcriptRevision } from './layoutTranscriptPresentation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './Layout.css';
@@ -131,6 +132,8 @@ export function Layout() {
     sendPreparedAnswer: host.sendPreparedBrowserAnswer, openConversation, onPrimeObserved: host.reconcileBrowserAnswerPrime });
   const openTranscriptLink = useTranscriptLinks({ browser, openBrowser: () => openStage('browser'),
     selectPage: () => browserAnswer.answer?.onSelectAnswer(''), reportError: setWorkflowError, announce });
+  // Local file links in chat, Board panes and documents: shown in the app where it can, else the editor.
+  const localFiles = useLocalFiles({ client: host.client, openLink: openTranscriptLink, showDocument: () => openStage('document'), reportError: setWorkflowError, announce });
   useShellContextMenu(host.client, { openLink: openTranscriptLink, send: (text, interrupt, conversationId) => host.send(text, interrupt, undefined, conversationId) });
   const controlPanels = useWorkspacePanels({ host, usage, announce, displayControls: <ShellLayoutControls density={density} panePosition={shell.panePosition} onDensity={shell.setDensityOverride} onPanePosition={shell.setPanePosition} />, enabled: Boolean(host.ready) && !(compact && compactChat)
     && ['board', 'jobs', 'teams'].includes(shell.stageTab), activeSurface: compact && compactChat ? 'chat' : shell.stageTab,
@@ -206,12 +209,13 @@ export function Layout() {
       browserAskTargetId={browserAnswer.askTargetId}
       jobs={controlPanels.jobs} board={controlPanels.board} teams={controlPanels.teams}
       help={<HelpView onOpenLink={openTranscriptLink} />}
+      openDocument={localFiles.document === null ? null : { name: localFiles.documentName, view: <DocumentView client={host.client} target={localFiles.document} canGoBack={localFiles.canGoBack} onBack={localFiles.back} onOpenLink={openTranscriptLink} /> }}
       boardProbeGeneration={boardProbeGeneration}
     >
       {controlPanels.admin}
     </Stage>
   ); return (
-    <WebMCPContext.Provider value={webmcp}><BackgroundCallsContext.Provider value={background}><BoardPanesProvider value={boardPanes.context} store={boardPanes.store}>
+    <WebMCPContext.Provider value={webmcp}><BackgroundCallsContext.Provider value={background}><LocalFileContext.Provider value={localFiles.actions}><BoardPanesProvider value={boardPanes.context} store={boardPanes.store}>
     <div
       className="layout"
       data-shell-mode={responsive.mode}
@@ -268,7 +272,7 @@ export function Layout() {
         )}
       </div>
     </div>
-    </BoardPanesProvider></BackgroundCallsContext.Provider></WebMCPContext.Provider>
+    </BoardPanesProvider></LocalFileContext.Provider></BackgroundCallsContext.Provider></WebMCPContext.Provider>
   );
 }
 export default Layout;

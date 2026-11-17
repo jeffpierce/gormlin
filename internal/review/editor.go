@@ -3,11 +3,10 @@ package review
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/procspawn"
+	"github.com/jeffpierce/gormlin/internal/fileopen"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -53,25 +52,12 @@ func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, co
 			"executable", filepath.Base(config.Executable), "decision", message, "cause", cause)
 		return reply, errors.New(message)
 	}
-	if !filepath.IsAbs(config.Executable) {
-		return refuse("No editor was found. Set one in Admin to open files.", nil)
-	}
-	info, err := os.Stat(config.Executable)
-	if err != nil {
-		return refuse("The editor program could not be found. Check the editor set in Admin.", err)
-	}
-	if !info.Mode().IsRegular() {
-		return refuse("The editor set in Admin is not a program file.", nil)
-	}
 	// Opening the editor is the requested effect. There is no shell command
 	// parsing and no provider-controlled executable.
-	process := procspawn.Command(config.Executable, append(append([]string(nil), config.Arguments...), path)...)
-	process.Dir = filepath.Dir(path)
-	err = process.Start()
-	pid := 0
-	if err == nil {
-		pid = process.Process.Pid
-		err = process.Process.Release()
+	pid, err := fileopen.Launch(config.Executable, config.Arguments, path)
+	var refusal *fileopen.Refusal
+	if errors.As(err, &refusal) {
+		return refuse(refusal.Message, refusal.Cause)
 	}
 	reply.State = "launched"
 	if err != nil {

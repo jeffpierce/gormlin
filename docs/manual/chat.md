@@ -163,6 +163,12 @@ Two actions create a new conversation beside the one you are in. Neither changes
 - **Edit and resend** appears on a message you sent. It opens a new conversation that stops just before that message with its text in the composer. Nothing is sent until you press Send. Only the text comes back: images and other parts of the original are listed in the new tab as not carried over, and you attach them again if needed.
 - **Branch (empty, no history)** on a tab's right-click menu is different. It opens an empty conversation with that tab's agent, model and workspace and copies no messages. Use "Fresh conversation with handoff" if you want to carry context forward.
 
+## Links in replies
+
+A web link in a reply opens in a new Browser tab. A link to a file on your computer opens what Gormlin can show itself inside Gormlin: a Markdown document (`.md`) opens as a rendered page in the stage, with its images drawn in place, links to other documents opening in the same view, and **Open in editor** at the top; an image, an HTML page or a PDF opens in a new Browser tab. Any other file opens in the editor set in Admin, or in your system's default app for that file. Hovering a link says which: "Open plan.md" or "Open main.go in your editor".
+
+A file link needs the file's full path, such as `C:\docs\plan.md` or `/home/you/plan.md`; a relative path such as `docs/plan.md` cannot be opened from chat. A document or image larger than 8 MB is not shown in the app; open it in your editor instead.
+
 ## Child agents and result cards
 
 An agent can start child agents to do part of the work. Children run in their own conversations, which stay out of your saved-conversation list. When a child finishes, its result arrives in the parent as a card in the transcript.

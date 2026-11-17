@@ -65,11 +65,14 @@ function selectionInside(message: HTMLElement | null): string {
   return selection.toString();
 }
 
+// Only a web link gets "Open in Gormlin's Browser tab"; a local file link
+// opens through its own click, which the host checks first.
 function safeLinkHref(anchor: Element | null): string | null {
   if (!(anchor instanceof HTMLAnchorElement)) return null;
   const raw = anchor.href;
   try {
-    return new URL(raw, document.baseURI).href;
+    const url = new URL(raw, document.baseURI);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
   } catch {
     return null;
   }

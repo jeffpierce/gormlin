@@ -13,7 +13,7 @@ import './Stage.css';
  * tab in the current shell contract; the older conditional/closable Admin
  * treatment is superseded by the project lead's current UI instruction.
  */
-export type StageTab = 'board' | 'jobs' | 'browser' | 'teams' | 'admin' | 'help';
+export type StageTab = 'board' | 'jobs' | 'browser' | 'teams' | 'admin' | 'help' | 'document';
 
 /**
  * Compact layout: below the measured collapse point the split is
@@ -60,6 +60,7 @@ const TAB_LABEL: Record<SurfaceTab, string> = {
   teams: 'Teams',
   admin: 'Admin',
   help: 'Help',
+  document: 'Document',
 };
 
 /** Fixed ids: exactly one Stage mounts per shell, so no collision risk. */
@@ -119,6 +120,11 @@ const ICONS: Record<SurfaceTab, ReactElement> = {
       <path d="M7.7 7.9c0-1.4 1-2.3 2.4-2.3s2.3.9 2.3 2.1c0 1.7-2.3 1.8-2.3 3.4M10.1 14.1v.2" />
     </svg>
   ),
+  document: (
+    <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
+      <path d="M5 2.5h6.5L15 6v11.5H5zM11.5 2.5V6H15M7.5 10h5M7.5 13h5" />
+    </svg>
+  ),
 };
 
 /**
@@ -144,8 +150,8 @@ export function StageTabBar({
 }: StageTabBarProps): ReactElement {
   const surfaceOrder: readonly StageTab[] = ['board', 'jobs', 'browser', ...(TEAMS_UI_RELEASED ? ['teams' as const] : []), 'admin'];
   const order: readonly SurfaceTab[] = [...(chatTab === undefined ? [] : ['chat' as const]), ...(variant === 'surface' ? surfaceOrder : TAB_ORDER)];
-  // Help is opened from the top bar, F1 or the Help menu rather than from the strip, so while it shows no strip tab is selected.
-  const activeTab: SurfaceTab = chatTab?.selected === true ? 'chat' : stageTab === 'help' || order.includes(stageTab) ? stageTab : 'board';
+  // Help is opened from the top bar, F1 or the Help menu, and a document from a link to it, rather than from the strip, so while either shows no strip tab is selected.
+  const activeTab: SurfaceTab = chatTab?.selected === true ? 'chat' : stageTab === 'help' || stageTab === 'document' || order.includes(stageTab) ? stageTab : 'board';
   const activeIndex = Math.max(0, order.indexOf(activeTab));
   const barRef = useRef<HTMLDivElement | null>(null);
   const tabsRef = useRef<HTMLDivElement | null>(null);
