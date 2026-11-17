@@ -194,8 +194,10 @@ func (h *Host) run(ready chan<- error) {
 		ready <- nil
 	}
 
-	statsTicker := time.NewTicker(5 * time.Second)
-	defer statsTicker.Stop()
+	// The loop wakes for the engine at least every fallback cadence, so the
+	// pump statistics are taken when a wake finds them due, not on a timer of
+	// their own.
+	statsAt := time.Now().Add(pumpStatsEvery)
 	native := newNativePump(h.log, h.threadID)
 	defer native.stopAndJoin()
 
@@ -212,15 +214,16 @@ func (h *Host) run(ready chan<- error) {
 		case <-h.pump.wake:
 			timer.Stop()
 			fired = true
-		case <-statsTicker.C:
-			timer.Stop()
-			h.logCadence()
-			native.logCadence()
 		case <-timer.C:
 			fired = true
 		case <-h.stopCh:
 			timer.Stop()
 			return
+		}
+		if now := time.Now(); !now.Before(statsAt) {
+			statsAt = now.Add(pumpStatsEvery)
+			h.logCadence()
+			native.logCadence()
 		}
 		if fired {
 			// Drain the native Windows queue before CEF work, as the official
@@ -231,16 +234,18 @@ func (h *Host) run(ready chan<- error) {
 	}
 }
 
-// logCadence emits the 5s pump-cadence-stats line
-// "every 5s while a browser exists". It logs unconditionally at a
-// low level even with no browser live, since a silent gap in the 5s series
-// is itself diagnostic (a wedged host thread stops producing this line).
+// pumpStatsEvery is how often the pump loop records its call statistics.
+const pumpStatsEvery = 5 * time.Second
+
+// logCadence records how often the engine was pumped since the last record.
+// It is a diagnostic detail: a host thread that stops servicing the engine is
+// reported by the native pump's stall watch, not by a gap in these lines.
 func (h *Host) logCadence() {
 	n := h.pump.takePumpCount()
 	h.mu.Lock()
 	live := len(h.handles)
 	h.mu.Unlock()
-	h.log.Info("cef.pump.cadence", "module", moduleBrowser,
+	h.log.Debug("cef.pump.cadence", "module", moduleBrowser,
 		"calls_per_5s", n, "live_browsers", live)
 }
 

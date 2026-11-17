@@ -184,7 +184,7 @@ func (p *nativePump) operationFields(op *nativeOperation) []any {
 }
 
 func (p *nativePump) logCadence() {
-	p.log.Info("cef.native.cadence", "module", moduleBrowser, "thread_id", p.threadID,
+	p.log.Debug("cef.native.cadence", "module", moduleBrowser, "thread_id", p.threadID,
 		"dequeued_per_5s", p.dequeued, "batches_per_5s", p.batches,
 		"limited_batches", p.limited, "service_ms", p.elapsed.Milliseconds(),
 		"longest_batch_ms", p.longest.Milliseconds())
