@@ -3,6 +3,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { PalaceProfile, PalaceProfileStatus } from '../bridge/configClient';
 import { adminErrorText } from './adminErrorText';
+import { useAnnouncer } from '../shell/useAnnouncer';
 import { createPushedReadController, ReadInvalidated, type PushedReadController } from '../bridge/stateTopic';
 import { usePaneRecoveryReader } from '../shell/paneRecovery';
 import type { RefreshVisibleView } from '../shell/useHostConnection';
@@ -80,6 +81,9 @@ export function PalaceProfilesSettings({ client, visible = true }: { readonly cl
   const { latestSaved, draftBase, draft } = editor;
   const [busy, setBusy] = useState(false); const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null); const [status, setStatus] = useState<string | null>(null);
+  const { announce } = useAnnouncer();
+  const [loadedAnnouncement, setLoadedAnnouncement] = useState<{ snapshot: SavedProfilesSnapshot; current(): boolean } | null>(null);
+  const observed = useRef<{ snapshot: SavedProfilesSnapshot; current(): boolean } | null>(null);
   const controller = useRef<PushedReadController | null>(null);
   const displayed = useRef(visible);
   const resetRequest = useRef(0); const cancelledReset = useRef(0);
@@ -88,8 +92,31 @@ export function PalaceProfilesSettings({ client, visible = true }: { readonly cl
   const profileStatus = latestSaved?.profileStatus;
   const setDraft = (update: (rows: ProfileDraft[]) => ProfileDraft[]) =>
     setEditor(previous => ({ ...previous, draft: update(previous.draft) }));
-  const loadSaved = (snapshot: SavedProfilesSnapshot) =>
+  const loadSaved = (snapshot: SavedProfilesSnapshot) => {
     setEditor(previous => ({ ...previous, draftBase: snapshot, draft: cloneDrafts(snapshot.rows) }));
+    const owner = controller.current, admitted = generation.current;
+    setLoadedAnnouncement({ snapshot, current: () => displayed.current
+      && controller.current === owner && generation.current === admitted });
+  };
+  useLayoutEffect(() => {
+    if (!loadedAnnouncement) return;
+    if (visible && loadedAnnouncement.current() && draftBase === loadedAnnouncement.snapshot) {
+      announce('polite', 'Loaded saved Palace profiles.');
+    }
+    setLoadedAnnouncement(null);
+  }, [loadedAnnouncement, draftBase, announce, visible]);
+  const reload = async () => {
+    const owner = controller.current;
+    const admitted = generation.current;
+    if (!owner) return;
+    try {
+      await owner.refresh();
+      const result = observed.current;
+      if (controller.current === owner && admitted === generation.current && result?.current()) {
+        setLoadedAnnouncement(result);
+      }
+    } catch { /* The shared reader retains the original failure and renders it. */ }
+  };
   useLayoutEffect(() => {
     displayed.current = visible;
     if (!visible) { generation.current++; controller.current?.invalidate(); }
@@ -102,6 +129,7 @@ export function PalaceProfilesSettings({ client, visible = true }: { readonly cl
         const view = await client.readConfig();
         guard.check();
         const snapshot = { revision: view.revision, rows: draftsFrom(view.palace_profile_status.desired), profileStatus: view.palace_profile_status };
+        observed.current = { snapshot, current: guard.isCurrent };
         const resetAllowed = reset > cancelledReset.current;
         setEditor(previous => {
           if (!guard.isCurrent()) return previous;
@@ -174,7 +202,7 @@ export function PalaceProfilesSettings({ client, visible = true }: { readonly cl
   return <section className="palaceProfiles" aria-labelledby="palace-profiles-heading">
     <header><h2 id="palace-profiles-heading">Palace bootstrap profiles</h2><p title="Configure literal database names for the six bootstrap roles.">Map each bootstrap role to an exact database name.</p></header>
     <div className="palaceProfiles__list">{draft.map((profile) => <ProfileEditor key={profile.draftKey} profile={profile} disabled={locked} onChange={(next) => setDraft((items) => items.map((item) => item.draftKey === profile.draftKey ? next : item))} onRemove={() => setDraft((items) => items.filter((item) => item.draftKey !== profile.draftKey))} />)}</div>
-    <div className="palaceProfiles__actions"><span>{editorStatus}</span><button type="button" disabled={locked} onClick={() => void controller.current?.refresh().catch(() => undefined)}>{refreshing ? 'Reloading…' : 'Reload saved settings'}</button><button type="button" disabled={locked} onClick={() => setDraft((items) => [...items, blankProfile()])}>Add profile</button><button type="button" disabled={locked || !dirty || !latestSaved} onClick={() => { if (latestSaved) { loadSaved(latestSaved); setError(null); setStatus(`Loaded saved Palace profiles at revision ${latestSaved.revision}.`); } }}>Discard</button><button className="palaceProfiles__primary" type="button" disabled={locked || !dirty} onClick={() => void save()}>{busy ? 'Saving…' : 'Save profiles'}</button></div>
+    <div className="palaceProfiles__actions"><span>{editorStatus}</span><button type="button" disabled={locked} onClick={() => void reload()}>{refreshing ? 'Reloading…' : 'Reload saved settings'}</button><button type="button" disabled={locked} onClick={() => setDraft((items) => [...items, blankProfile()])}>Add profile</button><button type="button" disabled={locked || !dirty || !latestSaved} onClick={() => { if (latestSaved) { loadSaved(latestSaved); setError(null); setStatus(`Loaded saved Palace profiles at revision ${latestSaved.revision}.`); } }}>Discard</button><button className="palaceProfiles__primary" type="button" disabled={locked || !dirty} onClick={() => void save()}>{busy ? 'Saving…' : 'Save profiles'}</button></div>
     {profileStatus && nativeStatusText(profileStatus) !== '' && <p role="status">{nativeStatusText(profileStatus)}</p>}
     {retry && !dirty && <button type="button" disabled={locked} onClick={() => void save(true)}>Retry saved profiles</button>}
     {error && <p className="palaceProfiles__error" role="alert"><CodedMessage text={error} /></p>}{status && <p role="status">{status}</p>}
