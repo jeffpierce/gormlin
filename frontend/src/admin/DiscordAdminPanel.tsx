@@ -193,7 +193,7 @@ export function DiscordAdminPanel({ client, visible = true }: { readonly client:
       <button type="button" onClick={() => ordinary(refresh())} disabled={busy}>Refresh</button></div>
     {commandError && <p role="alert" className="adminRuntime__notice"><CodedMessage text={commandError} /></p>}
     {error && <p role="alert" className="adminRuntime__notice"><CodedMessage text={error} /></p>}
-    {!settings && !error && <p role="status" className="adminRuntime__notice">Reading Discord integration stateâ€¦</p>}
+    {!settings && !error && <p role="status" className="adminRuntime__notice">Reading Discord integration state…</p>}
     {settings && <>
       <dl><dt>Connection</dt><dd>{CONNECTION_WORDS[settings.connection_state] ?? settings.connection_state}</dd><dt>Bot token saved</dt><dd>{settings.configured ? 'Yes' : 'No'}</dd>
         <dt>Bot user ID</dt><dd>{settings.bot_id || 'Not reported yet'}</dd>
@@ -207,22 +207,22 @@ export function DiscordAdminPanel({ client, visible = true }: { readonly client:
         <label className="adminRuntime__field">Bot token {settings.configured ? '(leave blank to keep current)' : ''}
           <input type="password" value={token} onChange={(event) => { change(); setToken(event.target.value); }} autoComplete="new-password" disabled={busy} /></label>
         <label className="adminRuntime__field discordAdmin__enabled"><span><input type="checkbox" checked={enabled} onChange={(event) => { change(); setEnabled(event.target.checked); }} disabled={busy} /> Enable connection</span></label>
-        <p className="adminRuntime__help" title="The token is sent directly to the hostâ€™s protected credential store and is never read back. A saved configuration and an observed connected session are shown separately.">The token is saved to the host's store and never read back.</p>
-        <button type="submit" disabled={busy}>{busy ? 'Applyingâ€¦' : 'Save Discord settings'}</button>
+        <p className="adminRuntime__help" title="The token is sent directly to the host’s protected credential store and is never read back. A saved configuration and an observed connected session are shown separately.">The token is saved to the host's store and never read back.</p>
+        <button type="submit" disabled={busy}>{busy ? 'Applying…' : 'Save Discord settings'}</button>
         {status && <p className="adminRuntime__status" role="status">{status}</p>}
       </form>
     </>}
     <section aria-labelledby="discord-delivery-heading" className="adminRuntime__section">
       <div className="adminRuntime__cardHeader"><h3 id="discord-delivery-heading">Delivery history</h3>
-        <button type="button" onClick={() => ordinary(refreshHistory())} disabled={historyBusy}>{historyBusy ? 'Refreshingâ€¦' : 'Refresh history'}</button></div>
+        <button type="button" onClick={() => ordinary(refreshHistory())} disabled={historyBusy}>{historyBusy ? 'Refreshing…' : 'Refresh history'}</button></div>
       <p className="adminRuntime__help" title="Each delivery keeps the bot, user and direct message it was addressed to. Send again creates a new delivery to the destination saved now; it never edits the old one. An interrupted delivery may already have arrived in Discord.">Send again queues a new copy. Any earlier copy or partial delivery may still be in Discord.</p>
       {historyError && <p role="alert" className="adminRuntime__notice"><CodedMessage text={historyError} /></p>}
-      {!history && !historyError && <p role="status" className="adminRuntime__notice">Reading delivery historyâ€¦</p>}
+      {!history && !historyError && <p role="status" className="adminRuntime__notice">Reading delivery history…</p>}
       {history && history.items.length === 0 && <p className="adminRuntime__help">No Discord deliveries yet.</p>}
       {history && history.items.length > 0 && <ul className="adminRuntime__list">{history.items.map(({ delivery, attempts }) => {
         const files = delivery.chunks.flatMap((chunk) => chunk.attachments ?? []);
         return <li key={delivery.delivery_id}>
-          <span>{adminTime(delivery.updated_at || delivery.created_at)} Â· {DELIVERY_WORDS[delivery.status] ?? delivery.status} Â· to user {delivery.destination.operator_id}{attempts.length > 1 ? ` Â· ${attempts.length} attempts` : ''}{files.length > 0 ? ` Â· ${files.map((file) => file.filename || 'attachment').join(', ')}` : ''}</span>
+          <span>{adminTime(delivery.updated_at || delivery.created_at)} · {DELIVERY_WORDS[delivery.status] ?? delivery.status} · to user {delivery.destination.operator_id}{attempts.length > 1 ? ` · ${attempts.length} attempts` : ''}{files.length > 0 ? ` · ${files.map((file) => file.filename || 'attachment').join(', ')}` : ''}</span>
           {delivery.cause && <span className="adminRuntime__cause">{delivery.cause}</span>}
           {(delivery.status === 'pending' || delivery.status === 'interrupted' || delivery.status === 'failed') && <button type="button" disabled={busy || !settings?.configured || settings.connection_state !== 'connected'} onClick={() => setRerouteChoice(delivery.delivery_id)}>
             Send again
@@ -234,7 +234,7 @@ export function DiscordAdminPanel({ client, visible = true }: { readonly client:
           </div>}
         </li>;
       })}</ul>}
-      {history?.next_before_delivery_id && <button type="button" onClick={() => ordinary(refreshHistory(true))} disabled={historyBusy}>{historyBusy ? 'Loadingâ€¦' : 'Older deliveries'}</button>}
+      {history?.next_before_delivery_id && <button type="button" onClick={() => ordinary(refreshHistory(true))} disabled={historyBusy}>{historyBusy ? 'Loading…' : 'Older deliveries'}</button>}
       {status && <p className="adminRuntime__status" role="status">{status}</p>}
     </section>
   </div>;
