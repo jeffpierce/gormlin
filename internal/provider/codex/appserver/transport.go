@@ -173,6 +173,12 @@ func (c *Conn) readLoop(r io.Reader) {
 	}
 	if err := sc.Err(); err != nil {
 		c.setReadErr(err)
+		cause := "read_failed"
+		if errors.Is(err, bufio.ErrTooLong) {
+			cause = "frame_too_large"
+		}
+		slog.Warn("codex app-server: reader stopped", "module", "provider.codex", "cause_type", cause, "error", err.Error(),
+			"frame_limit_bytes", maxLineBytes, "effect", "the connection is closed; every request waiting on it fails")
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -162,6 +163,22 @@ func settleState(state string) bool {
 func failure(cause string) error {
 	return seam.TypedError{Code: seam.CodeProtocolUnqualified, Phase: seam.PhaseProvider,
 		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry,
-		Presentation: seam.PresentationOperatorAttention, Message: "Managed native operation ownership could not be qualified.",
+		Presentation: seam.PresentationOperatorAttention, Message: failureMessage(cause),
 		UnderlyingCause: seam.UnderlyingCause{Source: "provider.codex.broker", Type: cause}}
+}
+
+// failureMessage says what happened in words the person reading the chat can
+// use. The cause's own name stays on the error for the log.
+func failureMessage(cause string) string {
+	switch cause {
+	case "mutation_reply_unconfirmed", "thread_start_reply_lost":
+		return "Codex closed its connection before it answered, so it is not known whether this request took effect. Try again."
+	case "thread_owned_or_fenced", "thread_reconciliation_required", "thread_mutation_owned":
+		return "This conversation is waiting on an earlier Codex request whose result is not known yet. Try again in a moment."
+	case "participant_limit":
+		return "Codex is already running as many of this conversation's requests as it allows at once. Try again when one finishes."
+	case "turn_start_refused", "thread_start_refused":
+		return "Codex refused to start this turn. The log line \"managed Codex broker state\" has its reason."
+	}
+	return "Codex could not carry out this request (" + strings.ReplaceAll(cause, "_", " ") + "). The log line \"managed Codex broker state\" has the detail."
 }

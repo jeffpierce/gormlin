@@ -22,6 +22,10 @@ func qualifyColdCompactionSession(ctx context.Context, req seam.DispatchRequest,
 		return decision, false, err
 	}
 	params["threadId"] = source.ProviderSessionID
+	// Only the thread's identity is read from the reply. Without this the
+	// resume returns the thread's whole history in one frame, which Codex
+	// deprecates and which a long conversation makes larger than a frame may be.
+	params["excludeTurns"] = true
 	var raw json.RawMessage
 	err = process.Do(ctx, appserver.MethodThreadResume, params, &raw)
 	if err != nil {
