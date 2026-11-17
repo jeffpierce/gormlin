@@ -1,4 +1,3 @@
-/** Review reads are identity-tagged, stale results are fenced, and host command identity owns replay. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ReviewActionReceipt, ReviewFileDiff, ReviewProposal } from '../bridge/generated/review.gen';
@@ -11,7 +10,9 @@ import { useReviewOfferDiagnostics } from './useReviewOfferDiagnostics';
 import { blankOlder, mergeById, mergeLatestById, noteOlderHistory, type OlderPage, type OlderWalk } from './reviewHistoryPages';
 import { defaultReviewSelection, REVIEW_SETTLING as SETTLING, type ReviewSelectionOrigin } from './reviewSelection';
 import { useReviewLeave } from './useReviewLeave';
-
+import type { RecoveryContext } from '../bridge/reconnectController';
+import { usePaneRecoveryReader } from '../shell/paneRecovery';
+import { ReadInvalidated } from '../bridge/stateTopic';
 const proposalKey = (item: ReviewProposal) => `${item.proposal_id}:${item.revision}:${item.digest}:${item.state}`;
 const diffKey = (item: ReviewProposal) => `${item.proposal_id}:${item.digest}`;
 const listSignature = (items: readonly ReviewProposal[], hasMore: boolean, nextCursor?: string) => `${items.map(proposalKey).join(',')}|${hasMore}|${nextCursor ?? ''}`;
@@ -19,7 +20,6 @@ const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.st
 const SUPERSEDED = Symbol('review read superseded');
 const validCursor = (cursor: unknown): cursor is string => typeof cursor === 'string' && /^[1-9]\d*$/.test(cursor);
 const messageOf = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : (typeof cause === 'object' && cause !== null && 'message' in cause ? String((cause as { message: unknown }).message) : fallback);
-
 interface Detail {
   readonly view: string; readonly selected: string; readonly proposal: ReviewProposal | null; readonly actions: readonly ReviewActionReceipt[];
   readonly diffs: ReadonlyMap<string, ReviewFileDiff>; readonly readError: string; readonly stale: boolean; readonly loading: boolean; readonly error: string;
@@ -29,61 +29,42 @@ const NO_DIFFS: ReadonlyMap<string, ReviewFileDiff> = new Map();
 const NO_OFFERS: readonly string[] = [];
 const blank = (view: string, selected: string, waiting: boolean): Detail => ({ view, selected, proposal: null, actions: [], diffs: NO_DIFFS, readError: '', stale: waiting, loading: waiting, error: '' });
 interface ReviewSelection { readonly run: string; readonly id: string; readonly target?: ReviewOpenTarget; readonly sequence?: number; readonly origin?: ReviewSelectionOrigin }
-
-export function useReview(client: HostClient, enabled: boolean, runId: string, offered: readonly string[] = NO_OFFERS) {
+export function useReview(client: HostClient, enabled: boolean, runId: string, offered: readonly string[] = NO_OFFERS, recoveryVisible = true) {
   const journal = useReviewCommandJournal(client);
   const qualified = enabled;
   const [selection, setSelection] = useState<ReviewSelection>({ run: '', id: '' });
   const [pendingSelection, setPendingSelection] = useState<ReviewSelection | null>(null);
   const requested = pendingSelection?.run === runId ? pendingSelection : selection.run === runId ? selection : undefined;
-  const selected = requested?.id ?? '';
-  const target = requested?.target;
+  const selected = requested?.id ?? ''; const target = requested?.target;
   const view = `${qualified ? 'enabled' : 'disabled'}|${runId}|${JSON.stringify([target?.digest, target?.revision, target?.path, target?.location_id, requested?.sequence])}`;
-  // A newly named task-end changeset reads the run's proposal list at once.
   const offeredKey = offered.join(',');
   const selectionSequence = useRef(0);
   const [list, setList] = useState<{ readonly view: string; readonly offeredKey: string; readonly proposals: readonly ReviewProposal[]; readonly currentProposals: readonly ReviewProposal[]; readonly hasMore: boolean; readonly anchorCursor?: string }>({ view: '', offeredKey: '', proposals: [], currentProposals: [], hasMore: false });
   const [older, setOlder] = useState<OlderPage>(() => blankOlder(''));
-  const [olderRetryId, setOlderRetryId] = useState(0);
-  const historyAnchor = useRef<{ readonly view: string; readonly cursor: string } | null>(null);
-  const olderWalk = useRef<OlderWalk | null>(null);
-  const [stored, setStored] = useState<Detail>(() => blank('', '', false));
-  const [refreshId, setRefreshId] = useState(0);
-  const flights = useReviewControlFlight();
-
-  // Render-time fence: state read under any other identity is not displayed and not actionable.
-  const detail = stored.view === view && stored.selected === selected ? stored : blank(view, selected, qualified && selected !== '');
-  // Keep the current page's host truth above older observations and retain rows displaced by newer publications.
-  const history = list.view === view ? mergeLatestById(list.proposals, older.view === view ? older.proposals : []) : [];
-  const proposals = list.view === view ? mergeById(list.currentProposals, history) : [];
-  const olderProposalsLoading = older.view === view && older.loading;
+  const [olderRetryId, setOlderRetryId] = useState(0); const historyAnchor = useRef<{ readonly view: string; readonly cursor: string } | null>(null);
+  const olderWalk = useRef<OlderWalk | null>(null); const [stored, setStored] = useState<Detail>(() => blank('', '', false));
+  const [refreshId, setRefreshId] = useState(0); const flights = useReviewControlFlight();
+  const detail = stored.view === view && stored.selected === selected ? stored : blank(view, selected, qualified && selected !== ''); const history = list.view === view ? mergeLatestById(list.proposals, older.view === view ? older.proposals : []) : [];
+  const proposals = list.view === view ? mergeById(list.currentProposals, history) : []; const olderProposalsLoading = older.view === view && older.loading;
   const olderProposalsError = older.view === view ? older.error : '';
-  // A named changeset absent from the complete list is logged, never treated as "no change."
-  const offeredUnlisted = offered.filter((id) => !proposals.some((item) => item.proposal_id === id));
-  const listSettled = list.view === view && list.offeredKey === offeredKey && (!list.hasMore || (older.view === view && older.complete));
+  const offeredUnlisted = offered.filter((id) => !proposals.some((item) => item.proposal_id === id)); const listSettled = list.view === view && list.offeredKey === offeredKey && (!list.hasMore || (older.view === view && older.complete));
   useReviewOfferDiagnostics(client, qualified ? runId : '', offered, listSettled ? offeredUnlisted : undefined);
   const now = useRef({ view, selected, detail }); now.current = { view, selected, detail };
-  const completedDiff = useRef('');
-  const metadataFlight = useRef<Promise<unknown> | null>(null);
-
+  const completedDiff = useRef(''); const metadataFlight = useRef<Promise<unknown> | null>(null), ownerEpoch = useRef(0), ownerAlive = useRef(true);
+  useEffect(() => { ownerAlive.current = true; return () => { ownerAlive.current = false; ownerEpoch.current++; }; }, []);
   const isCurrent = useCallback((forView: string, forSelected: string) => now.current.view === forView && now.current.selected === forSelected, []);
-  /** Publish into the tagged detail only while that exact identity is still the rendered one. */
   const patch = useCallback((forView: string, forSelected: string, change: (previous: Detail) => Detail) => {
     if (!isCurrent(forView, forSelected)) return;
     setStored((previous) => change(previous.view === forView && previous.selected === forSelected ? previous : blank(forView, forSelected, false)));
   }, [isCurrent]);
   const refresh = useCallback(() => setRefreshId((id) => id + 1), []);
   const retryOlderProposals = useCallback(() => { setOlderRetryId((id) => id + 1); refresh(); }, [refresh]);
-  // A finished change leaves the pane; the pane's own choice of what to show next is a default selection.
   const moveTo = useCallback((id: string) => { setPendingSelection(null); setSelection({ run: runId, id, origin: 'default', sequence: ++selectionSequence.current }); }, [runId]);
   const left = useReviewLeave({ client, runId, selected, origin: requested?.origin ?? 'default', identity: `${runId}|${selected}|${requested?.sequence ?? ''}`, proposal: detail.proposal, proposals, moveTo });
   const { clearNotice } = left;
   const select = useCallback((id: string, target?: ReviewOpenTarget) => { clearNotice(); setPendingSelection(null); setSelection({ run: runId, id, target, origin: 'deliberate', sequence: ++selectionSequence.current }); }, [clearNotice, runId]);
-  /** Select a proposal in a run that may not be the observed run yet; applied once that run is observed. */
   const selectIn = useCallback((run: string, id: string, target?: ReviewOpenTarget) => { clearNotice(); setPendingSelection({ run, id, target, origin: 'deliberate', sequence: ++selectionSequence.current }); }, [clearNotice]);
   useEffect(() => { if (pendingSelection !== null && pendingSelection.run === runId) { setSelection(pendingSelection); setPendingSelection(null); } }, [pendingSelection, runId]);
-
-  /** Detail reads are serialized. A queued read rechecks its identity after waiting, before it may start. */
   const readProposal = useCallback(async (proposalId: string, stillCurrent: () => boolean) => {
     while (metadataFlight.current !== null) await metadataFlight.current;
     if (!stillCurrent()) throw SUPERSEDED;
@@ -92,11 +73,47 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
     metadataFlight.current = flight;
     try { return await request; } finally { if (metadataFlight.current === flight) metadataFlight.current = null; }
   }, [client]);
-
+  const recover = useCallback(async (_epoch: number, context: RecoveryContext) => {
+    const generation = ++ownerEpoch.current;
+    const forView = view, forSelected = selected;
+    const current = () => ownerAlive.current && ownerEpoch.current === generation && context.isCurrent()
+      && context.epoch === _epoch && now.current.view === forView && now.current.selected === forSelected;
+    const check = () => { if (!current()) throw new ReadInvalidated(); };
+    if (!qualified || !runId) throw new ReadInvalidated();
+    check();
+    const page = await client.reviewQuery({ action: 'list', run_id: runId }); check();
+    const items = page.proposals ?? [];
+    if (selected) {
+      const reply = await readProposal(selected, current); check();
+      if (!reply.proposal || reply.proposal.proposal_id !== selected || reply.proposal.run_id !== runId)
+        throw new Error('The selected proposal no longer matches this run.');
+      const proposal = reply.proposal;
+      if ((target?.digest !== undefined && proposal.digest !== target.digest) || (target?.revision !== undefined && proposal.revision < target.revision))
+        throw new Error('The selected proposal no longer matches the requested artifact change.');
+      const diffs = new Map<string, ReviewFileDiff>();
+      for (const file of reviewManifest(proposal)) {
+        check();
+        const fileReply = await client.reviewQuery({ action: 'file', proposal_id: selected, path: file.path, ...(file.location_id === undefined ? {} : { location_id: file.location_id }) });
+        check();
+        if (!fileReply.diff) throw new Error('The retained diff was not returned.');
+        diffs.set(reviewFileKey(file), fileReply.diff);
+      }
+      setStored(previous => current() ? ({ ...previous, view: forView, selected: forSelected, proposal, actions: reply.actions ?? [], diffs, stale: false, readError: '', loading: false }) : previous);
+      check();
+      completedDiff.current = diffKey(proposal);
+    }
+    check();
+    if (historyAnchor.current?.view !== view) historyAnchor.current = null;
+    if (page.has_more && validCursor(page.next_cursor) && historyAnchor.current === null) historyAnchor.current = { view, cursor: page.next_cursor };
+    setList(previous => current() ? { view, offeredKey, proposals: mergeById(items, previous.view === view ? previous.proposals : []), currentProposals: items,
+      hasMore: page.has_more, anchorCursor: historyAnchor.current?.view === view ? historyAnchor.current.cursor : undefined } : previous);
+    if (!selected) { const first = defaultReviewSelection(items); if (first) setSelection(previous => current() && (previous.run !== runId || !previous.id) ? { run: runId, id: first, origin: 'default' } : previous); }
+    check();
+  }, [client, offeredKey, qualified, readProposal, runId, selected, target?.digest, target?.revision, view]);
+  const invalidateRecovery = useCallback(() => { ownerEpoch.current++; }, []);
+  usePaneRecoveryReader({ id: 'review', refresh: recover, invalidate: invalidateRecovery, visible: recoveryVisible });
   useEffect(() => {
     if (!qualified || !runId) return;
-    // DECLARED EXCEPTION: review still polls because external Git edits and landing do not publish a change event.
-    // A push-based read needs a worktree watcher or a landing-owner change hook.
     let alive = true; let busy = false; // Per-effect flight: an old completion cannot release a newer scope's flight.
     let timer: ReturnType<typeof setTimeout> | undefined; const idle = new IdleBackoff(2000, 10_000);
     const current = () => alive && isCurrent(view, selected);
@@ -119,7 +136,6 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
             && previous.hasMore === reply.has_more && previous.anchorCursor === anchorCursor && same(previous.currentProposals, items)
             ? previous : { view, offeredKey, proposals, currentProposals: items, hasMore: reply.has_more, anchorCursor };
         });
-        // Nothing shown: open the first change that needs the person (first load, a run switch, a restart).
         if (selected === '') { const first = defaultReviewSelection(items); if (first !== '') setSelection((previous) => previous.run === runId && previous.id !== '' ? previous : { run: runId, id: first, origin: 'default' }); return; }
         const observed = now.current.detail.proposal;
         const listed = items.find((item) => item.proposal_id === selected);
@@ -145,8 +161,6 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
     void poll();
     return () => { alive = false; if (timer !== undefined) clearTimeout(timer); };
   }, [client, isCurrent, patch, qualified, readProposal, runId, selected, view, refreshId, offeredKey]);
-
-  /** Walk from the first observed page boundary; first-page refreshes never shift this older-history read. */
   useEffect(() => {
     if (!qualified || !runId || list.view !== view) return;
     if (!list.hasMore) {
@@ -208,7 +222,6 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
       setOlder((previous) => previous.view === view && previous.loading ? { ...previous, loading: false } : previous);
     };
   }, [client, list.anchorCursor, list.hasMore, list.view, olderRetryId, qualified, runId, view]);
-
   useEffect(() => {
     completedDiff.current = '';
     if (!qualified || !selected) return;
@@ -241,7 +254,6 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
       .finally(() => { if (current()) patch(view, selected, (previous) => ({ ...previous, loading: false })); });
     return () => { alive = false; };
   }, [client, isCurrent, patch, qualified, readProposal, runId, selected, view, refreshId, target?.digest, target?.revision, target?.path, target?.location_id]);
-
   const settlingId = detail.proposal !== null && SETTLING.includes(detail.proposal.state) ? detail.proposal.proposal_id : '';
   useEffect(() => {
     if (!qualified || settlingId === '') return;
@@ -258,18 +270,14 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
         if (SETTLING.includes(next.state)) timer = setTimeout(() => void observe(), 1500);
       } catch (cause) { if (cause !== SUPERSEDED && current()) patch(view, selected, (previous) => ({ ...previous, stale: true, readError: messageOf(cause, 'Landing outcome could not be read. Refresh to reconcile.') })); }
     };
-    // DECLARED EXCEPTION: landing state is polled until the owner publishes state-change and Git outcome hooks.
     timer = setTimeout(() => void observe(), 1000);
     return () => { alive = false; clearTimeout(timer); };
   }, [isCurrent, patch, qualified, readProposal, selected, settlingId, view]);
-
   const { proposal, stale } = detail;
   const approveKey = `approve:${view}:${selected}`, editorKey = `editor:${view}:${selected}`;
   const approving = flights.busy(approveKey), openingEditor = flights.busy(editorKey);
   const canApprove = qualified && proposal !== null && !stale && canApproveReview(proposal) && !approving;
   const canOpenEditor = qualified && proposal !== null && !openingEditor;
-
-  /** New approval of the currently observed revision only. A saved approval is retried from the retained list. */
   const approve = async () => {
     if (!canApprove || proposal === null || !flights.begin(approveKey)) return;
     patch(view, selected, (previous) => ({ ...previous, error: '' }));
@@ -277,7 +285,6 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
     catch (cause) { patch(view, selected, (previous) => ({ ...previous, error: messageOf(cause, 'No approval response was received. Retry the exact request in Details.') })); }
     finally { flights.end(approveKey); }
   };
-  /** New editor launch for an exact path. It never stands in for a saved launch of another path. */
   const openEditor = async (path: string, locationId?: string) => {
     if (!canOpenEditor || proposal === null || !flights.begin(editorKey)) return;
     patch(view, selected, (previous) => ({ ...previous, error: '' }));
@@ -285,7 +292,6 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
     catch (cause) { patch(view, selected, (previous) => ({ ...previous, error: messageOf(cause, 'No editor launch response was received. Retry the exact request in Details.') })); }
     finally { flights.end(editorKey); }
   };
-
   return { client, qualified, proposal, proposals, offeredUnlisted, olderProposalsLoading, olderProposalsError, retryOlderProposals, selected, select, selectIn, diffs: detail.diffs, error: detail.error || detail.readError, readError: detail.readError,
     requestedFile: detail.requestedFile, leftNotice: left.notice,
     stale, loading: detail.loading, refresh, actions: detail.actions, approving, approve, canApprove, openingEditor, openEditor, canOpenEditor, journal };
