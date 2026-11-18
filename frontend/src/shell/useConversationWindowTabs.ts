@@ -14,10 +14,7 @@ type Current = MutableRefObject<Items>;
 type Writer = (update: (items: Items) => Items) => void;
 type MembershipIntent = { readonly kind: 'open' | 'close'; readonly id: string };
 export function useConversationWindowTabs(options: {
-  /** Stable page-lifetime mode. B09b installs this epoch's readyRef before recoverTabs.
-   * Suppress competing journal reads; hydrateGuarded must fence reducer/ack effects.
-   * Capture captureTabGuard BEFORE interactive requests, pass it to openMutation.
-   * Initial browser membership is empty; never seed it from desktop window state. */
+  /** Browser recovery retains its own tabs after the initial continuation. */
   readonly managedRecovery?: boolean;
   readonly hydrateGuarded?: GuardedTabHydrate;
   readonly client: HostClient;
@@ -47,6 +44,7 @@ export function useConversationWindowTabs(options: {
   const restoring = useRef(false);
   const alive = useRef(true);
   const bootstrappedEndpoint = useRef('');
+  const browserInitialized = useRef(false);
   const recovery = useMemo(() => createConversationTabRecovery({ client, readyRef, alive, order,
     desiredActive, selectionEpoch, current, stateAvailable }), [client, readyRef, current]);
   const setOrder = useCallback((ids: readonly string[]) => {
@@ -118,11 +116,18 @@ export function useConversationWindowTabs(options: {
   }, [hydrate, readyRef, select, setOrder, save, write, recovery, options.managedRecovery, options.hydrateGuarded]);
   const recoverTabs = useCallback(async (context: RecoveryContext) => {
     if (!options.managedRecovery || !options.hydrateGuarded) throw new Error('Managed recovery requires guarded hydration.');
+    if (!browserInitialized.current) {
+      const initial = readyRef.current?.standing.conversation_id;
+      if (initial && order.current.length === 0) {
+        setOrder([initial]); desiredActive.current = initial;
+      }
+      browserInitialized.current = true;
+    }
     setSettled(false);
     await recovery.recover(context, openMutation, (active) => {
       activeID.current = active; setActiveID(active); setSettled(true); setStateError(''); setRestoreFailures({});
     });
-  }, [options.managedRecovery, options.hydrateGuarded, recovery, openMutation]);
+  }, [options.managedRecovery, options.hydrateGuarded, recovery, openMutation, readyRef, setOrder]);
   const installState = useCallback(async (saved: WindowConversationState, rows: readonly ConversationCatalogEntry[],
     epoch: number, intentCursor: number, guard: TabEffectGuard) => {
     guard.check();

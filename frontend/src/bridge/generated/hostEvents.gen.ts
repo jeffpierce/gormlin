@@ -45,6 +45,7 @@ export interface FileIssue {
 }
 
 export interface HostReady {
+  readonly host_incarnation?: string;
   readonly image_import_available: boolean;
   readonly endpoint?: SurfaceEndpoint;
   readonly standing_route?: StandingRoute;

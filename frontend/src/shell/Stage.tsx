@@ -1,3 +1,4 @@
+import { isBrowserView } from '../bridge/browserRuntime';
 import { useEffect, useRef, type ReactElement, type ReactNode } from 'react';
 import type { AlertBadgeObservation } from '../bridge/generated/alerts.gen';
 import { StageTabBar, stagePanelDomId, stageTabDomId } from './StageTabBar';
@@ -31,7 +32,7 @@ export interface StageProps {
   /** Present only in the compact shell; also switches the bar to its compact variant. */
   chatTab?: StageChatTab;
   /**
-   * Shell-owned banner slot between the tab bar and the surface — the
+   * Shell-owned banner slot between the tab bar and the surface â€” the
    * compact holds banner mounts here so it survives a tab change where a
    * panel would not.
    */
@@ -64,8 +65,8 @@ export interface StageProps {
 }
 
 /**
- * Copy policy: state only what is observably true —
- * that this build does not carry the surface — and make no claim about
+ * Copy policy: state only what is observably true â€”
+ * that this build does not carry the surface â€” and make no claim about
  * timing ("coming soon") or capability.
  */
 function panelClassName(active: SurfaceTab): string {
@@ -80,7 +81,7 @@ function panelClassName(active: SurfaceTab): string {
 }
 
 /**
- * Stage — the right-hand pane of the wide shell and the whole content region
+ * Stage â€” the right-hand pane of the wide shell and the whole content region
  * of the compact shell. The shell supplies the
  * shared Board, Jobs and Teams projection and retained command jobs.
  */
@@ -111,6 +112,7 @@ export function Stage({
   const shownCloseAttempt = useRef<string | null>(null);
   const closeAttempt = browser.state.close?.attempt ?? null;
   useEffect(() => {
+    if (isBrowserView()) return;
     if (closeAttempt === null) { shownCloseAttempt.current = null; return; }
     if (shownCloseAttempt.current === closeAttempt) return;
     shownCloseAttempt.current = closeAttempt;
@@ -150,7 +152,7 @@ export function Stage({
             chatTab?.surface ?? null
           ) : active === 'admin' ? (
             <SurfaceErrorBoundary key="admin" surface="admin">{children ?? null}</SurfaceErrorBoundary>
-          ) : active === 'browser' ? (
+          ) : active === 'browser' && !isBrowserView() ? (
             <SurfaceErrorBoundary key="browser" surface="browser">
               <BrowserSurface hostRef={hostRef} attachedNote={attachedNote} browser={browser} onAsk={browserAsk} answer={browserAnswer} askTargets={browserAskTargets} askTargetId={browserAskTargetId} />
             </SurfaceErrorBoundary>

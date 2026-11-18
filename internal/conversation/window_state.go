@@ -10,7 +10,7 @@ import (
 
 const primaryWindowSlot = "primary"
 
-// windowEntry is the primary window's saved conversation tabs (settings.json).
+// windowEntry holds bound window tabs. Only the primary slot is persisted.
 type windowEntry struct {
 	WindowID    string     `json:"window_id"`
 	Revision    int64      `json:"revision"`
@@ -48,12 +48,22 @@ func (h *contextHub) writeWindowLocked(entry windowEntry) error {
 	return nil
 }
 
-func (s *Store) BindPrimaryConversationWindow(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.WindowConversationState, error) {
-	selection, err := readSelection(ctx, endpoint.PrincipalID)
+func (s *Store) BindPrimaryConversationWindow(ctx context.Context, endpoint seam.SurfaceEndpoint) (state seam.WindowConversationState, err error) {
+	defer func() { s.logWindowResult("primary_bind", endpoint, state, err) }()
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	live.mu.Lock()
+	defer live.mu.Unlock()
+	selection, err := selectionForEndpointLocked(ctx, endpoint)
 	if err != nil {
 		return seam.WindowConversationState{}, err
 	}
-	hub.mu.Lock()
+	if live.endpoints[endpoint.EndpointID].viewerWindow != nil {
+		return state, windowBindingError("A viewer endpoint cannot bind the primary desktop window.")
+	}
+	if live.primaryWindowEndpoint != "" && live.primaryWindowEndpoint != endpoint.EndpointID {
+		return state, windowBindingError("The primary desktop window is already bound to another endpoint.")
+	}
 	entry, found, err := hub.windowLocked()
 	if err == nil && !found {
 		entry = windowEntry{WindowID: string(seam.NewOpaqueID()), Tabs: []string{}}
@@ -63,29 +73,38 @@ func (s *Store) BindPrimaryConversationWindow(ctx context.Context, endpoint seam
 		}
 		err = hub.writeWindowLocked(entry)
 	}
-	hub.mu.Unlock()
 	if err != nil {
 		return seam.WindowConversationState{}, err
 	}
-	return s.ReadWindowConversationState(ctx, endpoint)
+	live.primaryWindowEndpoint = endpoint.EndpointID
+	return projectWindowState(entry), nil
 }
 
 func (s *Store) ReadWindowConversationState(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.WindowConversationState, error) {
-	return readWindowState(ctx, endpoint)
+	state, err := readWindowState(ctx, endpoint)
+	s.logWindowResult("read", endpoint, state, err)
+	return state, err
 }
 
 func readWindowState(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.WindowConversationState, error) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
-	entry, found, err := hub.windowLocked()
+	live.mu.Lock()
+	defer live.mu.Unlock()
+	entry, err := windowForEndpointLocked(ctx, endpoint)
 	if err != nil {
 		return seam.WindowConversationState{}, err
 	}
-	if !found {
-		return seam.WindowConversationState{}, fmt.Errorf("conversation: the primary window has no saved state: %w", errNotFound)
-	}
+	return projectWindowState(entry), nil
+}
+
+func projectWindowState(entry windowEntry) seam.WindowConversationState {
 	state := seam.WindowConversationState{WindowID: seam.OpaqueID(entry.WindowID), Revision: entry.Revision,
-		Initialized: entry.Initialized, UpdatedAt: entry.UpdatedAt, Tabs: make([]seam.WindowConversationTab, 0, len(entry.Tabs))}
+		Initialized: entry.Initialized, Tabs: make([]seam.WindowConversationTab, 0, len(entry.Tabs))}
+	if entry.UpdatedAt != nil {
+		updated := *entry.UpdatedAt
+		state.UpdatedAt = &updated
+	}
 	if entry.Active != nil {
 		id := seam.OpaqueID(*entry.Active)
 		state.ActiveConversationID = &id
@@ -93,7 +112,7 @@ func readWindowState(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.W
 	for _, id := range entry.Tabs {
 		state.Tabs = append(state.Tabs, seam.WindowConversationTab{ConversationID: seam.OpaqueID(id)})
 	}
-	return state, nil
+	return state
 }
 
 var _ seam.ConversationWindowStateStore = (*Store)(nil)

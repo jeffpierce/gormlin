@@ -71,6 +71,13 @@ export class OnboardingStateOwner {
   start(listener: (state: OnboardingState) => void): void { this.alive = true; this.epoch += 1; this.working = false; this.rerun = false; this.listener = listener; this.publish(); void this.run(); }
   stop(): void { this.alive = false; this.epoch += 1; this.listener = undefined; }
   setReady(ready: boolean): void { this.ready = ready; if (ready) void this.run(); }
+  /** Observe host changes without retrying or replacing an outstanding choice. */
+  configChanged(): void {
+    if (this.pending) return;
+    this.refresh = true;
+    if (this.working) this.rerun = true;
+    else void this.run();
+  }
   /** The operator's Retry: read again, and resend a pending choice with its same command id (or rebase it after a stale refusal). */
   retry(): void { this.override = true; if (this.pending) this.pending.rebased = false; this.refresh = true; void this.run(); }
   open(): void { this.opened = true; this.refresh = true; this.publish(); void this.run(); }
@@ -95,10 +102,10 @@ export class OnboardingStateOwner {
   }
   private valid(epoch: number): boolean { return this.alive && epoch === this.epoch; }
   private async observe(epoch: number): Promise<boolean> {
+    this.refresh = false;
     const view: ConfigView = await this.dependencies.client.readConfig();
     if (!this.valid(epoch)) return false;
     this.current = { revision: view.revision, preference: view.general.onboarding, accounts: view.accounts.length };
-    this.refresh = false;
     if (!terminal(this.current.preference) && this.current.accounts > 0 && !this.accountReported) {
       // Why first run did not show: once per session, with the evidence that stood in for the missing marker.
       this.accountReported = true;

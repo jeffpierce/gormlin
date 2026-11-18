@@ -12,6 +12,12 @@ import (
 // shell in between.
 func (n *windowNormal) closeOwners() error {
 	var result error
+	if n.remote != nil {
+		result = errors.Join(result, n.remote.Close())
+	}
+	if n.remoteStateClose != nil {
+		n.remoteStateClose()
+	}
 	// Keep Palace, diagnostics and the root alive until all page-tool worker
 	// bodies and cancellation notifications actually stop using them.
 	if n.browser != nil {

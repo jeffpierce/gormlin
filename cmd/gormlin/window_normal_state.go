@@ -24,17 +24,19 @@ import (
 )
 
 type windowNormal struct {
-	facePermissions *toolface.FacePermissions
-	dag             *dagcontrol.Service
-	work            *workexecution.Executor
-	goals           *goalruntime.Runtime
-	pricing         *pricingHost
-	billing         *billing.Host
-	goalUsage       *goalUsageObserver
-	recoverGoals    func(context.Context) error
-	retryChildWakes func(context.Context) error
-	childWakeRetry  <-chan struct{}
-	checkInGoals    func(context.Context) error
+	remote           *remoteView
+	remoteStateClose func()
+	facePermissions  *toolface.FacePermissions
+	dag              *dagcontrol.Service
+	work             *workexecution.Executor
+	goals            *goalruntime.Runtime
+	pricing          *pricingHost
+	billing          *billing.Host
+	goalUsage        *goalUsageObserver
+	recoverGoals     func(context.Context) error
+	retryChildWakes  func(context.Context) error
+	childWakeRetry   <-chan struct{}
+	checkInGoals     func(context.Context) error
 	// goalCheckInDue is the earliest moment a parked goal is due a check-in;
 	// goalChanges is raised by every goal file write.
 	goalCheckInDue   func(context.Context) (time.Time, bool, error)

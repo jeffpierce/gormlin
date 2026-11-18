@@ -53,6 +53,9 @@ func beginEndpointClose(ctx context.Context, endpoint seam.SurfaceEndpoint) ([]s
 func finishEndpointClose(endpoint seam.SurfaceEndpoint, done chan struct{}, closed bool) {
 	live.mu.Lock()
 	if saved := live.endpoints[endpoint.EndpointID]; saved != nil && saved.closeDone == done {
+		if closed {
+			clearEndpointWindowLocked(endpoint.EndpointID, saved)
+		}
 		saved.closing, saved.closed = false, closed
 		saved.closeDone = nil
 		close(done)

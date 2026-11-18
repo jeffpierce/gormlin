@@ -1,3 +1,5 @@
+import { PaneRecoveryProvider } from './paneRecovery';
+import { useBrowserPaneRecovery } from './useRemotePaneRecovery';
 import { useEffect, useState, type ReactNode } from 'react';
 import { AdminView, type AdminSection } from '../admin/AdminView';
 import { AlertNotificationBanner } from '../control-plane/AlertNotificationBanner';
@@ -36,6 +38,7 @@ interface WorkspacePanelsOptions {
 /** Shared observations and exact navigation outlive individual stage panels. */
 export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSelectSurface,
   onOpenConversation, onOpenChat, onProbeBoard, announce, displayControls }: WorkspacePanelsOptions) {
+  const recovery = useBrowserPaneRecovery();
   const [adminSection, setAdminSection] = useState<AdminSection>('general');
   // Admin unmounts when another stage or section opens; its Runs disclosures keep their open state here so a return shows them as left.
   const [adminHoldsOpen, setAdminHoldsOpen] = useState(false);
@@ -101,5 +104,5 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
   // The alert notice moved off the chat stage to the top of the Board; a hold alert would only repeat the holds inbox beneath it.
   const alertBanner = <AlertNotificationBanner notice={panels.rulingBannerState.count > 0 && alerts.notice?.event.event_kind === 'dag:task_holding' ? null : alerts.notice} onOpen={onOpenAlertEvent} onDismiss={alerts.dismiss} />;
   return { ...panels, board: <>{alertBanner}{panels.board}</>, inlineReview: panels.inlineReview?.conversationId === host.activeId ? panels.inlineReview : null,
-	admin, alerts, onOpenAlertEvent, onOpenPolicyPark, onOpenAdmin, onboarding, onboardingActive: setup.phase === 'setup' };
+	admin: recovery ? <PaneRecoveryProvider scope={recovery.adminScope} required={recovery.adminRequired}>{admin}</PaneRecoveryProvider> : admin, alerts, onOpenAlertEvent, onOpenPolicyPark, onOpenAdmin, onboarding, onboardingActive: setup.phase === 'setup' };
 }

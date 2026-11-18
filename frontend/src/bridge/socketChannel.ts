@@ -4,6 +4,7 @@ export type ChannelStatus = Readonly<{
   epoch: number;
   phase: 'connecting' | 'open' | 'closed';
   cause?: string;
+  retryable?: boolean;
 }>;
 
 export interface SocketHostChannel extends HostChannel {
@@ -76,7 +77,7 @@ export function createSocketChannel(
   };
   const onError = (): void => {
     if (!disposed && current.phase !== 'closed') {
-      finish({ epoch, phase: 'closed', cause: 'socket transport error' });
+      finish({ epoch, phase: 'closed', cause: 'socket transport error', retryable: true });
       try { socket.close(); } catch { /* already unusable */ }
     }
   };
@@ -85,7 +86,7 @@ export function createSocketChannel(
     const cause = event.code === 1000
       ? 'socket closed by peer'
       : `socket closed by peer (code ${event.code})`;
-    finish({ epoch, phase: 'closed', cause });
+    finish({ epoch, phase: 'closed', cause, retryable: event.code === 1006 || event.code === 1012 || event.code === 1013 });
   };
 
   socket.addEventListener('open', onOpen);

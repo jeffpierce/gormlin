@@ -7,7 +7,7 @@ import { createRoot } from 'react-dom/client';
 // them. This import is the canonical one; leaf stylesheets that also @import
 // the token index are deduplicated by the bundler.
 import './tokens/index.css';
-import App from './App';
+import { initializeBrowserRuntime } from './bridge/browserRuntime';
 import { installFileDropGuard } from './shell/fileDropGuard';
 
 installFileDropGuard();
@@ -18,8 +18,8 @@ if (rootElement === null) {
   throw new Error('The application root element is missing.');
 }
 
-createRoot(rootElement).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+// Install the browser channel before evaluating the shell's module graph.
+initializeBrowserRuntime();
+void import('./App').then(({ default: App }) => {
+  createRoot(rootElement).render(<StrictMode><App /></StrictMode>);
+});

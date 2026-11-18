@@ -13,25 +13,27 @@ import (
 // A restart opens fresh endpoints and attachments; an attempt that was running
 // is shown interrupted from the job and transcript homes.
 type liveState struct {
-	mu          sync.Mutex
-	principal   seam.OpaqueID
-	endpoints   map[seam.OpaqueID]*liveEndpoint
-	attachments map[seam.OpaqueID]*seam.ConversationAttachment
-	selections  map[seam.OpaqueID]seam.ConversationSelection
-	choices     map[seam.OpaqueID]liveModelChoice
-	attempts    map[seam.OpaqueID]*liveAttempt
-	attemptSeq  []seam.OpaqueID
-	refreshes   []*liveRefresh
-	checkpoints []seam.NativeContextCheckpoint
-	compactions map[seam.OpaqueID]*liveCompaction
-	abandoned   map[seam.OpaqueID]seam.NativeOrphanReleaseReply
+	mu                    sync.Mutex
+	principal             seam.OpaqueID
+	endpoints             map[seam.OpaqueID]*liveEndpoint
+	attachments           map[seam.OpaqueID]*seam.ConversationAttachment
+	selections            map[seam.OpaqueID]seam.ConversationSelection
+	primaryWindowEndpoint seam.OpaqueID
+	choices               map[seam.OpaqueID]liveModelChoice
+	attempts              map[seam.OpaqueID]*liveAttempt
+	attemptSeq            []seam.OpaqueID
+	refreshes             []*liveRefresh
+	checkpoints           []seam.NativeContextCheckpoint
+	compactions           map[seam.OpaqueID]*liveCompaction
+	abandoned             map[seam.OpaqueID]seam.NativeOrphanReleaseReply
 }
 
 type liveEndpoint struct {
-	endpoint  seam.SurfaceEndpoint
-	closed    bool
-	closing   bool
-	closeDone chan struct{}
+	endpoint     seam.SurfaceEndpoint
+	viewerWindow *windowEntry
+	closed       bool
+	closing      bool
+	closeDone    chan struct{}
 }
 
 // liveModelChoice caches the conversation's model-choice fact line.
@@ -69,6 +71,7 @@ func resetLiveState() {
 	defer live.mu.Unlock()
 	fresh := newLiveState()
 	live.principal, live.endpoints, live.attachments, live.selections = "", fresh.endpoints, fresh.attachments, fresh.selections
+	live.primaryWindowEndpoint = ""
 	live.choices, live.attempts, live.attemptSeq, live.refreshes = fresh.choices, fresh.attempts, nil, nil
 	live.checkpoints, live.compactions, live.abandoned = nil, fresh.compactions, fresh.abandoned
 	abandonedRequests = map[seam.OpaqueID]nativeAbandonRequest{}

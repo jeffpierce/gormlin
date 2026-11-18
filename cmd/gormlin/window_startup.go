@@ -113,6 +113,12 @@ func (w *windowStartup) finalize(ctx context.Context) (err error) {
 	if err := w.compositionAdmission(ctx); err != nil {
 		return err
 	}
+	if w.d.flags.remoteListen != "" && normal.remoteStateClose == nil {
+		normal.remoteStateClose, err = initRemoteState(&normal.deps)
+		if err != nil {
+			return err
+		}
+	}
 	router, err := w.gate.Publish(normal.deps)
 	if err != nil {
 		return err
@@ -130,6 +136,10 @@ func (w *windowStartup) finalize(ctx context.Context) (err error) {
 	w.log.Info("window receipt", "module", "cli", "receipt", true, "stage", "host-ready",
 		"config_revision", d.rev.Revision, "bindings", len(normal.ready.Bindings),
 		"conversation_id", string(d.standing.ConversationID), "ready_reposted", false)
+	if w.d.flags.remoteListen != "" && normal.remote == nil {
+		normal.ready.HostIncarnation = string(seam.NewOpaqueID())
+		normal.remote = startRemoteView(w, normal, w.d.flags.remoteListen)
+	}
 	w.postNormal(normal)
 	return nil
 }

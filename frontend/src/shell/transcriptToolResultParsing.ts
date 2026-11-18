@@ -17,8 +17,16 @@ export function contentText(value: unknown): string {
 
 const ARTIFACT_SCHEME = 'gormlin-artifacts://';
 export function artifactImageSrc(uri: string): string {
-  if (/^gormlin-objects:\/\/sha256\/[a-f0-9]{2}\/[a-f0-9]{2}\/[a-f0-9]{64}$/.test(uri)) return `https://gormlin-objects/${uri.slice('gormlin-objects://'.length)}`;
-  return uri.startsWith(ARTIFACT_SCHEME) ? `https://gormlin-artifacts/${uri.slice(ARTIFACT_SCHEME.length)}` : uri;
+  const remote = typeof location !== 'undefined' && (location.protocol === 'http:' || location.protocol === 'https:');
+  if (/^gormlin-objects:\/\/sha256\/[a-f0-9]{2}\/[a-f0-9]{2}\/[a-f0-9]{64}$/.test(uri)) {
+    const path = uri.slice('gormlin-objects://'.length);
+    return remote ? new URL(`/lan/objects/${path}`, location.origin).href : `https://gormlin-objects/${path}`;
+  }
+  if (uri.startsWith(ARTIFACT_SCHEME)) {
+    const path = uri.slice(ARTIFACT_SCHEME.length);
+    return remote ? new URL(`/lan/artifacts/${path}`, location.origin).href : `https://gormlin-artifacts/${path}`;
+  }
+  return uri;
 }
 
 export function resultBlocks(value: unknown): readonly ToolResultBlock[] {

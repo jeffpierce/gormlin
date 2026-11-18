@@ -37,19 +37,20 @@ type startupRequest struct {
 }
 
 type StartupSession struct {
-	ch               seam.PageChannel
-	deps             StartupDeps
-	log              *slog.Logger
-	router           *Router
-	mu               sync.RWMutex
-	closed           bool
-	closing          bool
-	normal           Deps
-	normalSet        bool
-	draining         bool
-	queued           []startupRequest
-	closeSafeBrowser BrowserControlHandler
-	workers          sync.WaitGroup
+	ch                seam.PageChannel
+	deps              StartupDeps
+	log               *slog.Logger
+	router            *Router
+	stateSubscription *StateSubscription
+	mu                sync.RWMutex
+	closed            bool
+	closing           bool
+	normal            Deps
+	normalSet         bool
+	draining          bool
+	queued            []startupRequest
+	closeSafeBrowser  BrowserControlHandler
+	workers           sync.WaitGroup
 }
 
 func AttachStartup(ch seam.PageChannel, deps StartupDeps) *StartupSession {
@@ -86,15 +87,25 @@ func (s *StartupSession) Publish(normal Deps) (*Router, error) {
 		s.mu.Unlock()
 		return s.router, nil
 	}
+	if normal.StateFanout != nil {
+		sub, err := normal.StateFanout.Subscribe(s.router, StateSubscriptionOptions{})
+		if err != nil {
+			s.mu.Unlock()
+			return nil, fmt.Errorf("bridge: native state subscription: %w", err)
+		}
+		s.stateSubscription = sub
+	}
 	s.normal, s.normalSet, s.draining = normal, true, true
 	s.workers.Add(1)
 	count := len(s.queued)
 	s.mu.Unlock()
 	s.router.lanes = normal.Lanes
 	s.router.subscribeBrowserExtensions(normal)
-	sink := publishedStateSink(s.router.StateChanges(), normal.StateObserver)
-	for _, source := range normal.StateSources {
-		source.SetStateChangeSink(sink)
+	if normal.StateFanout == nil {
+		sink := publishedStateSink(s.router.StateChanges(), normal.StateObserver)
+		for _, source := range normal.StateSources {
+			source.SetStateChangeSink(sink)
+		}
 	}
 	s.log.Info("startup requests released", "module", string(seam.ModuleBridge), "receipt", true, "queue_depth", count)
 	go func() { defer s.workers.Done(); s.drain() }()
@@ -124,12 +135,19 @@ func (s *StartupSession) drain() {
 func (s *StartupSession) Close() {
 	s.mu.Lock()
 	if s.closed {
+		sub := s.stateSubscription
 		s.mu.Unlock()
 		s.workers.Wait()
 		s.router.closeStateChanges()
+		if sub != nil {
+			sub.Close()
+		}
 		return
 	}
 	s.closed = true
+	if s.stateSubscription != nil {
+		s.stateSubscription.Stop()
+	}
 	s.router.stopStateChanges()
 	queued := s.queued
 	s.queued = nil
@@ -141,6 +159,9 @@ func (s *StartupSession) Close() {
 	// Retain the page transport until every admitted invalidation post and
 	// its receipt has returned. Reversible close/Stay never stops this sink.
 	s.router.closeStateChanges()
+	if s.stateSubscription != nil {
+		s.stateSubscription.Close()
+	}
 }
 
 func (s *StartupSession) Depth() int { s.mu.RLock(); defer s.mu.RUnlock(); return len(s.queued) }

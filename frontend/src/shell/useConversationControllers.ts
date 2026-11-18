@@ -1,3 +1,4 @@
+import { sameAttachment } from './conversationControllerState';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { pageHostClient, type Accepted, type HostReady } from '../bridge/client';
 import type { ConversationCatalogEntry, StandingRoute } from '../bridge/generated/conversation.gen';
@@ -76,7 +77,7 @@ export function useConversationControllers(options: UseConversationControllersOp
   const { captureTabGuard } = tabs;
   const connection = useHostConnection({ client, views: options.recoveryViews,
     installReady: value => { readyRef.current = value; setReady(value); },
-    finishRecovery: journal.finishRecovery,
+    finishRecovery: () => { recoveryContext.current = undefined; journal.finishRecovery(); },
     prepareRecovery: context => { recoveryContext.current = context; journal.prepareRecovery(context); }, recoverTabs: tabs.recoverTabs, refreshCatalog: refresh,
     drainJournal: () => journal.drainRecovery(tabs.captureTabGuard()) });
   const { activeId, activeID, select } = tabs;
@@ -162,7 +163,7 @@ export function useConversationControllers(options: UseConversationControllersOp
     const source = current.current[id];
     if (source === undefined) return;
     const { throughGeneration, draft, omitted } = request;
-    const title = `Branch of ${source.title.replace(/ · Main$/, '')}`;
+    const title = `Branch of ${source.title.replace(/ Ã‚Â· Main$/, '')}`;
     const guard = captureTabGuard(); guard.check();
     const mutation = await client.conversationBranch({ conversation_id: source.coordinate.conversation_id,
       through_generation: throughGeneration, title, omitted_parts: omitted ? omitted.images + omitted.other : 0 });

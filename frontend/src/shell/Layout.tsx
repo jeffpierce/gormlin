@@ -1,25 +1,24 @@
 import { useLayoutToolCalls } from './useLayoutToolCalls';
-import { AskUserDialog } from './AskUserDialog';
-import { WebMCPConsentDialog } from './WebMCPConsentDialog';
+import { browserRuntime, isBrowserView, registerBrowserRecovery } from '../bridge/browserRuntime';
+import { createReconcileRequests } from '../bridge/reconcileRequests';
+import { RemotePaneRecoveryProvider, useBrowserPaneRecovery } from './useRemotePaneRecovery';
+import { AskUserDialog } from './AskUserDialog'; import { WebMCPConsentDialog } from './WebMCPConsentDialog';
 import { WebMCPInteractionNotice } from './WebMCPInteractionNotice';
 import { useExternalOpenReveal } from './useExternalOpenReveal';
 import { WebMCPContext, useWebMCPState } from '../browser/useWebMCPState';
 import { useTranscriptLinks } from './useTranscriptLinks';
 import { useLocalFiles } from './useLocalFiles'; import { LocalFileContext } from './LocalFileAnchor'; import { DocumentView } from '../help/DocumentView';
 import { transcriptRevision } from './layoutTranscriptPresentation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './Layout.css';
 import './focus-zones.css';
-import { Titlebar } from './Titlebar';
-import { TopBar } from './TopBar';
-import { LiveCluster } from './LiveCluster';
+import { Titlebar } from './Titlebar'; import { TopBar } from './TopBar'; import { LiveCluster } from './LiveCluster'; import { RemoteConnectionStatus } from './RemoteConnectionStatus';
 import { useRecentProblems } from '../diagnostics/useRecentProblems';
 import { RendererRecoveryNotice } from './RendererRecoveryNotice';
 import { ChatSurface } from './ChatSurface';
 import { Stage } from './Stage';
 import { SkipLinks, focusSkipTarget } from './SkipLinks';
-import { Announcer } from './Announcer';
-import { SplitView } from '../primitives/splitview';
+import { Announcer } from './Announcer'; import { SplitView } from '../primitives/splitview';
 import { useAnnouncer } from './useAnnouncer';
 import { useFocusZones } from './useFocusZones';
 import { useShellKeyboard } from './useShellKeyboard';
@@ -47,14 +46,12 @@ import { ShellClipboardEffect } from './ShellClipboardEffect';
 import { useComposerModelPicker } from './useComposerModelPicker';
 import { AUTO_LABEL } from './useAutoRouteOptions';
 import { AUTO_POOL_ID } from '../bridge/routeModelChoiceClient';
-import { useShellZoom } from './useShellZoom';
-import { useShellPointerClaim } from './useShellPointerClaim';
+import { useShellZoom } from './useShellZoom'; import { useShellPointerClaim } from './useShellPointerClaim';
 import { useTextSizing } from './textPreferences';
 import './textSizing.css';
 import { useContextStatusPanel } from './ContextStatusPanel';
 import { NativeCatalogRefresh } from './NativeCatalogRefresh';
-import { GoalsPanel } from '../goals/GoalsPanel';
-import { QuickActions } from './QuickActions';
+import { GoalsPanel } from '../goals/GoalsPanel'; import { QuickActions } from './QuickActions';
 import { HelpView } from '../help/HelpView';
 import { useQuickActions } from './useQuickActions';
 import { useShellContextMenu } from './useShellContextMenu';
@@ -65,12 +62,28 @@ import { sendAgain, type SendAgainActionRequest } from './messageActions';
 import { useBoardPanes } from './useBoardPanes';
 import { BoardPanesProvider } from './BoardPaneDragLayer';
 import { useBackgroundCalls } from './useBackgroundCalls'; import { BackgroundCallsContext } from './backgroundCallsContext';
-export function Layout() {
+function LayoutContent() {
+  const remoteRecovery = useBrowserPaneRecovery();
   const shell = useShellState();
   useTextSizing();
   const { announce } = useAnnouncer();
   const browser = useBrowserControl();
-  const host = useConversationControllers({ announce, browser: browser.state });
+  const host = useConversationControllers({ announce, browser: browser.state,
+    managedRecovery: isBrowserView(), recoveryViews: remoteRecovery?.views });
+  const reconciliation = useMemo(() => createReconcileRequests({ client: host.client, journal: host.journal,
+    captureTabGuard: host.captureTabGuard, desiredTabs: host.desiredTabs,
+    report: notice => console.info('bridge.request.reconciled', { epoch: notice.epoch,
+      correlation_id: notice.request.correlation_id, cause: notice.cause, operation_id: notice.operationId }),
+  }), [host.client, host.journal, host.captureTabGuard, host.desiredTabs]);
+  const recoveryCallbacks = useRef({ refreshViews: host.refreshViews, reconcileRequests: reconciliation });
+  recoveryCallbacks.current = { refreshViews: host.refreshViews, reconcileRequests: reconciliation };
+  useEffect(() => {
+    if (!isBrowserView()) return;
+    return registerBrowserRecovery({
+      refreshViews: (epoch, context) => recoveryCallbacks.current.refreshViews(epoch, context),
+      reconcileRequests: (epoch, context) => recoveryCallbacks.current.reconcileRequests(epoch, context),
+    });
+  }, []);
   useShellZoom(host.client, host.ready, announce);
   useShellPointerClaim(host.client, host.ready);
   const webmcp = useWebMCPState(host.client, Boolean(host.ready));
@@ -109,7 +122,7 @@ export function Layout() {
     (value) => windowChoiceAnnouncement(value, windowChoiceOptions(windowMeasurementHere) ?? []), announce);
   const driving = useBrowserDriving(browser.state.input_owner, browser, () => announce('assertive', 'Agent stopped'));
   const responsive = useShellMode({ announce: (message) => announce('polite', message) });
-  const compact = responsive.mode === 'compact';
+  const compact = isBrowserView() || responsive.mode === 'compact';
   // The compact shell defaults to Compact density; an explicit saved choice wins.
   const density = shell.densityOverride ?? (compact ? 'compact' : 'aaa');
   const focusRef = useRef<ReturnType<typeof useFocusZones> | null>(null);
@@ -120,6 +133,8 @@ export function Layout() {
   const navigation = useShellNavigation({ setStageTab: shell.setStageTab, announce, compact,
     focus: focusProxy, resume: host.resume });
   const { compactChat, setCompactChat, chatCollapsed, openStage, openChat, openConversation, collapseChat } = navigation;
+  useLayoutEffect(() => { remoteRecovery?.setActiveSurface(compactChat ? 'chat' : shell.stageTab); },
+    [remoteRecovery, compactChat, shell.stageTab]);
   const background = useBackgroundCalls({ client: host.client, conversations: host.conversations, activeId: host.activeId, announce, openJobs: () => openStage('jobs') });
   useExternalOpenReveal(browser, openStage);
   const [boardProbeGeneration, setBoardProbeGeneration] = useState(0);
@@ -177,7 +192,7 @@ export function Layout() {
     && option.routeModel.route_instance_id === effectiveRouteChoice.route_instance_id
     && option.routeModel.vendor_model_id === effectiveRouteChoice.vendor_model_id
     && option.routeModel.execution_mode === effectiveRouteChoice.execution_mode);
-  const modelChip = effectiveRouteChoice?.pool_id === AUTO_POOL_ID ? AUTO_LABEL : effectiveRouteChoice?.pool_id ? `Pool · ${selectedModel?.label ?? effectiveRouteChoice.pool_id}`
+  const modelChip = effectiveRouteChoice?.pool_id === AUTO_POOL_ID ? AUTO_LABEL : effectiveRouteChoice?.pool_id ? `Pool ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${selectedModel?.label ?? effectiveRouteChoice.pool_id}`
     : effectiveRouteChoice?.vendor_model_id ?? 'Choose model';
   const { effortLevel, effortOverride, effortSource, effortOptions, thinking, effort, accessTier } = composerChipState(
     host.active?.modelChoiceEffort ?? null, host.active?.modelChoiceEffortOverride ?? '',
@@ -196,7 +211,7 @@ export function Layout() {
     modelChip, effortLevel, effortOverride, effortSource, effortOptions, accessTier, defaultPermissionTier: host.defaultPermissionTier, openStage, openConversation,
     imageInput,
   }} />;
-  if (controlPanels.onboardingActive) return <div className="layout layout--onboarding" data-shell-mode="onboarding" data-density="aaa"><Announcer key="announcer" /><Titlebar key="titlebar" firstRun /><ShellClipboardEffect client={host.client} />{controlPanels.onboarding}</div>;
+  if (controlPanels.onboardingActive) return <div className="layout layout--onboarding" data-shell-mode="onboarding" data-density="aaa"><Announcer key="announcer" />{!isBrowserView() && <Titlebar key="titlebar" firstRun />}<ShellClipboardEffect client={host.client} />{controlPanels.onboarding}</div>;
   const stage = (
     <Stage
       stageTab={shell.stageTab} onSelect={openStage} density={density}
@@ -220,7 +235,7 @@ export function Layout() {
     <WebMCPContext.Provider value={webmcp}><BackgroundCallsContext.Provider value={background}><LocalFileContext.Provider value={localFiles.actions}><BoardPanesProvider value={boardPanes.context} store={boardPanes.store}>
     <div
       className="layout"
-      data-shell-mode={responsive.mode}
+      data-shell-mode={compact ? 'compact' : responsive.mode}
       data-density={density}
       // Receipt for DOM inspection: the derived collapse threshold in px.
       data-shell-viability-width={responsive.viabilityWidth}
@@ -229,14 +244,14 @@ export function Layout() {
         onSkipChat={() => { openChat(); requestAnimationFrame(() => focus.focusZone('chat')); }}
         onSkipStage={() => { openStage(shell.stageTab); requestAnimationFrame(() => focusSkipTarget('[data-stage-content]')); }}
       />
-      <Announcer key="announcer" />
+      <Announcer key="announcer" />{isBrowserView() && <RemoteConnectionStatus />}
       <AskUserDialog client={host.client} enabled={Boolean(host.ready)} onOpenLink={openTranscriptLink} />
       <WebMCPConsentDialog />
       <QuickActions open={quickActionsOpen} onClose={() => setQuickActionsOpen(false)} actions={quickActions} />
       {usage.modalProps ? <UsageDiagnosticModal {...usage.modalProps} conversationTitles={conversationTitles} density={density} contextTools={<><ContextWindowChoice measurement={windowMeasurementHere} choice={host.modelChoiceWindow}
         busy={windowMutation.busy} disabled={!host.ready || host.active?.attachment == null} error={windowMutation.error} onChange={windowMutation.apply} />{contextPanel}</>} /> : null}
       {repository.dialog}
-      <Titlebar key="titlebar" />
+      {!isBrowserView() && <Titlebar key="titlebar" />}
       <RendererRecoveryNotice client={host.client} />
       <WebMCPInteractionNotice onShowBrowser={() => openStage('browser')} />
       <TopBar
@@ -275,5 +290,10 @@ export function Layout() {
     </div>
     </BoardPanesProvider></LocalFileContext.Provider></BackgroundCallsContext.Provider></WebMCPContext.Provider>
   );
+}
+export function Layout() {
+  const runtime = browserRuntime();
+  return runtime ? <RemotePaneRecoveryProvider readyForEpoch={runtime.readyForEpoch}><LayoutContent /></RemotePaneRecoveryProvider>
+    : <LayoutContent />;
 }
 export default Layout;

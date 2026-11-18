@@ -2,7 +2,7 @@ import { SchemaStateChanged, type StateTopic } from './generated/stateChanged.ge
 import type { HostClient } from './client';
 
 export type StateTopicReason = 'push' | 'gap';
-type TopicClient = Pick<HostClient, 'subscribeEvents' | 'uiEvent'>;
+type TopicClient = Pick<HostClient, 'subscribeEvents' | 'uiEvent'> & Partial<Pick<HostClient, 'subscribeHostReady'>>;
 
 /**
  * Subscribes to one host-pushed state topic (gormlin.state.changed.v1). The host pushes only a revision
@@ -196,10 +196,13 @@ export function createPushedReadController(client: TopicClient,
       if (wanted === undefined || wanted === scope) ordinary();
     });
   });
+  // A new viewer endpoint invalidates every mounted topic reader, even when no
+  // state mutation happened during the disconnect. Reuse the owner's read route.
+  const stopReady = client.subscribeHostReady?.(() => { invalidate(); ordinary(); });
   if (options.initialRead !== false) ordinary();
   return { refresh, invalidate, dispose() {
     if (!alive) return;
-    alive = false; invalidate(); removeAbort(); for (const stop of stops) stop();
+    alive = false; invalidate(); removeAbort(); stopReady?.(); for (const stop of stops) stop();
   } };
 }
 

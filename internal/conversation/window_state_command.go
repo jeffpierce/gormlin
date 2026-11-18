@@ -8,8 +8,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// SetWindowConversationState replaces the primary window's saved tabs and
-// active conversation.
+// SetWindowConversationState replaces the bound window's tabs and active conversation.
 func (s *Store) SetWindowConversationState(ctx context.Context, endpoint seam.SurfaceEndpoint,
 	command seam.WindowConversationStateCommand) (seam.WindowConversationStateReceipt, error) {
 	if err := validateWindowStateCommand(command); err != nil {
@@ -17,10 +16,8 @@ func (s *Store) SetWindowConversationState(ctx context.Context, endpoint seam.Su
 	}
 	now := time.Now().UTC()
 	hub.mu.Lock()
-	entry, found, err := hub.windowLocked()
-	if err == nil && !found {
-		err = errors.New("conversation: the primary window has no saved state")
-	}
+	live.mu.Lock()
+	entry, err := windowForEndpointLocked(ctx, endpoint)
 	if err == nil {
 		entry.Revision++
 		entry.Initialized = true
@@ -34,13 +31,11 @@ func (s *Store) SetWindowConversationState(ctx context.Context, endpoint seam.Su
 			id := string(*command.ActiveConversationID)
 			entry.Active = &id
 		}
-		err = hub.writeWindowLocked(entry)
+		err = writeEndpointWindowLocked(endpoint, entry)
 	}
+	state := projectWindowState(entry)
+	live.mu.Unlock()
 	hub.mu.Unlock()
-	if err != nil {
-		return seam.WindowConversationStateReceipt{}, err
-	}
-	state, err := readWindowState(ctx, endpoint)
 	if err != nil {
 		return seam.WindowConversationStateReceipt{}, err
 	}

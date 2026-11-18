@@ -1,4 +1,5 @@
-import { useCallback, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useBrowserPaneRecovery } from '../shell/useRemotePaneRecovery';
+import { useLayoutEffect, useCallback, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ComposerOperation } from '../shell/composerTypes';
 import type { RouteModelChoice } from '../shell/routeModelChoice';
@@ -93,6 +94,8 @@ export function AdminView({ displayControls, client, memoryBank, memorySemantic,
   const [query, setQuery] = useState('');
   const requestedSection = section ?? localSection;
   const activeSection = requestedSection === 'teamsChannels' && !TEAMS_UI_RELEASED ? 'general' : requestedSection;
+  const recovery = useBrowserPaneRecovery();
+  useLayoutEffect(() => { recovery?.setAdminSection(activeSection); }, [recovery, activeSection]);
   const setActiveSection = onSectionChange ?? setLocalSection;
   const providerCount = topology.view?.accounts.length;
   const diagnosticsState = useRecentProblems(client, activeSection === 'diagnostics');
@@ -128,7 +131,7 @@ export function AdminView({ displayControls, client, memoryBank, memorySemantic,
     <main className="adminView__main">
       <div className="adminView__body" ref={bodyRef} id="admin-section-panel" role="tabpanel" aria-labelledby={`admin-section-${activeSection}`}>
         <p className="adminView__srOnly" role="status">{searchAnnouncement}</p>
-        {keepGeneral && <div hidden={activeSection !== 'general'}><GeneralPanel onUnsavedChange={onGeneralUnsaved} client={client} displayControls={displayControls} headerAction={onOpenSetup && <div className="adminView__sectionAction"><button type="button" onClick={onOpenSetup}>Open setup wizard</button></div>} /></div>}
+        {keepGeneral && <div hidden={activeSection !== 'general'}><GeneralPanel visible={activeSection === 'general'} onUnsavedChange={onGeneralUnsaved} client={client} displayControls={displayControls} headerAction={onOpenSetup && <div className="adminView__sectionAction"><button type="button" onClick={onOpenSetup}>Open setup wizard</button></div>} /></div>}
         {activeSection === 'providers' && <section className="adminView__section" aria-labelledby="admin-providers-heading"><header className="adminView__pageHeader"><h1 id="admin-providers-heading">Providers</h1></header><ProviderAccountsPanel client={client} observation={topology} /></section>}
         {keepAgents && <section className="adminView__section" hidden={activeSection !== 'agents'} aria-labelledby="admin-agents-heading"><header className="adminView__pageHeader"><h1 id="admin-agents-heading">Agents</h1><p>Manage standing agent identities and instructions.</p></header><StandingAgentsPanel onUnsavedChange={onAgentsUnsaved} client={client} topology={topology} onNewAgentConversation={onNewAgentConversation} /></section>}
         {activeSection === 'teamsChannels' && teamsChannels}

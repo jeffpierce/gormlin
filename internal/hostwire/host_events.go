@@ -59,6 +59,7 @@ type HostReadyTool struct {
 // HostReady is the gormlin.host.ready.v1 payload posted to the page once the
 // shell, the message authority, and the standing conversation are all live.
 type HostReady struct {
+	HostIncarnation      string                       `json:"host_incarnation,omitempty"`
 	ImageImportAvailable bool                         `json:"image_import_available"`
 	Endpoint             *seam.SurfaceEndpoint        `json:"endpoint,omitempty"`
 	StandingRoute        *seam.StandingRoute          `json:"standing_route,omitempty"`

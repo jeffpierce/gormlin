@@ -1,3 +1,4 @@
+import { subscribeStateTopic } from '../bridge/stateTopic';
 import { useModelDefaultPreference } from './useModelDefaultPreference';
 import { usePageAccessibilityPreference } from './usePageAccessibilityPreference';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -18,6 +19,7 @@ export function useOnboardingState(client: HostClient, ready: boolean) {
     return () => { owner.stop(); reporter.current?.dispose(); reporter.current = undefined; };
   }, [client, owner]);
   useEffect(() => { owner.setReady(ready); }, [owner, ready]);
+  useEffect(() => subscribeStateTopic(client, 'config', () => owner.configChanged()), [client, owner]);
   const state = observed.owner === owner ? observed.state : owner.snapshot();
   return { ...state, accessibility, modelDefault, open: () => { accessibility.read(); modelDefault.read(); owner.open(); }, finish: (choice: OnboardingChoice) => owner.finish(choice), retry: () => owner.retry() };
 }

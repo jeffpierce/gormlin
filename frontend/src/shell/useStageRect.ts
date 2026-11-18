@@ -1,7 +1,8 @@
+import { isBrowserView } from '../bridge/browserRuntime';
 // Browser panel host-rect + attached-state hook. Owns a callback ref for the
 // panel's host div: posts gormlin.stage.rect.v1 on mount, host-box resize,
 // and a tab switch away from Browser (a synchronous final visible:false post
-// as the div unmounts — React removes it rather than resizing it to zero, so
+// as the div unmounts â€” React removes it rather than resizing it to zero, so
 // there is no resize event to carry that transition), each post debounced to
 // one animation frame except that final unmount post, which must be
 // synchronous because there is no later frame in which the node still
@@ -11,7 +12,7 @@
 //
 // Posts through bridge/client.ts's `sendRaw` (client.ts:62 declares it on
 // HostClient; client.ts:258 defines it as a fire-and-forget send with no
-// correlated reply — exactly an outbound event/no-reply shape, unlike
+// correlated reply â€” exactly an outbound event/no-reply shape, unlike
 // `send`/`cancel`/`diagnostic`/`loadTranscript` which all await a correlated
 // reply). HostClient exposes no generic inbound subscription for an
 // arbitrary schema (only `subscribeErrors`, gated to gormlin.bridge.error.v1
@@ -34,7 +35,7 @@ import { browserModalVisible, browserOverlayElements, browserOverlayRects } from
 export interface UseStageRectResult {
   /** Callback ref for the browser host div; attach/detach drives the posts. */
   readonly hostRef: (node: HTMLDivElement | null) => void;
-  /** Text for the visually-hidden polite live region; '' until an event arrives — nothing claimed before it is observed. */
+  /** Text for the visually-hidden polite live region; '' until an event arrives â€” nothing claimed before it is observed. */
   readonly attachedNote: string;
 }
 
@@ -66,6 +67,7 @@ export function useStageRect(): UseStageRectResult {
   }), [transport]);
 
   const postRect = useCallback((visible: boolean, reason: string) => {
+    if (isBrowserView()) return;
     const node = nodeRef.current;
     const rect = node ? node.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
     const modalCovered = browserModalVisible();
@@ -122,7 +124,7 @@ export function useStageRect(): UseStageRectResult {
       }
     } else {
       // Tab change away from Browser: the node is already gone, so there is
-      // no later frame to debounce into — post the final state immediately.
+      // no later frame to debounce into â€” post the final state immediately.
       postRect(false, 'unmount');
     }
   }, [clearFrame, scheduleRect, postRect]);

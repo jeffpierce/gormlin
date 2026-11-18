@@ -10,7 +10,11 @@ import (
 type configStateSource struct{ authority *config.Authority }
 
 func (c configStateSource) SetStateChangeSink(sink seam.StateChangeSink) {
-	c.authority.Subscribe(func(snapshot config.Snapshot) {
+	_ = c.subscribe(sink)
+}
+
+func (c configStateSource) subscribe(sink seam.StateChangeSink) func() {
+	return c.authority.Subscribe(func(snapshot config.Snapshot) {
 		sink.Changed(seam.StateTopicConfig, seam.StateScopeGlobal, int64(snapshot.Revision))
 		sink.Changed(seam.StateTopicDAG, seam.StateScopeGlobal, int64(snapshot.Revision))
 		// The effective model choice is resolved through the agent definition (its model default or binding) and the

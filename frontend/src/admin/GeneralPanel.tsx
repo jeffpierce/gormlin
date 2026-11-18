@@ -1,6 +1,9 @@
 import { useOllamaSetup } from '../onboarding/useOllamaSetup';
 import { OllamaSetupPanel } from '../onboarding/OllamaSetupPanel';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPushedReadController, ReadInvalidated, throwReadFailures, type PushedReadController } from '../bridge/stateTopic';
+import type { RecoveryContext } from '../bridge/reconnectController';
+import { usePaneRecoveryReader } from '../shell/paneRecovery';
 import type { HostClient } from '../bridge/client';
 import type { ConfigView } from '../bridge/configClient';
 import type { HostDiagnosticsReply } from '../bridge/generated/hostDiagnostics.gen';
@@ -79,6 +82,7 @@ function ObservedField({ field, section, value, help }: { readonly field: Field;
 
 export interface GeneralPanelProps {
   readonly client: HostClient;
+  readonly visible?: boolean;
   readonly displayControls?: ReactNode;
   /** A page-level action shown in the header (the setup wizard), above the scrolling sections and clear of the sticky Save bar. */
   readonly headerAction?: ReactNode;
@@ -86,7 +90,7 @@ export interface GeneralPanelProps {
   readonly onUnsavedChange?: (unsaved: boolean) => void;
 }
 
-export function GeneralPanel({ client, displayControls, headerAction, onUnsavedChange }: GeneralPanelProps) {
+export function GeneralPanel({ client, displayControls, headerAction, onUnsavedChange, visible = true }: GeneralPanelProps) {
   const ollama = useOllamaSetup(client);
   const [config, setConfig] = useState<ConfigView | null>(null);
   const [draft, setDraft] = useState<Draft>({ homepage: '', searchPrefix: '', sidebarWidth: '', loggingLevel: '', loggingFormat: '', loggingFilePath: '', loggingRetentionMiB: '', sessionMode: '', maxTokens: '', sessionBudget: '', thinkingLevel: '', temperature: '', memoryDirectory: '', memoryDatabase: '', embeddingURL: '', embeddingModel: '', embeddingKeepAlive: '', embeddingTimeout: '' });
@@ -132,27 +136,66 @@ export function GeneralPanel({ client, displayControls, headerAction, onUnsavedC
   const hasUnsaved = dirty || compactionChanged || replayChanged || personChanged;
   useEffect(() => { onUnsavedChange?.(hasUnsaved); return () => onUnsavedChange?.(false); }, [hasUnsaved, onUnsavedChange]);
 
-  const load = async () => {
-    setBusy(true); setError(null); setStatus(null);
-    try {
-      const currentReady = client.lastReady();
-      const [configReply, readyReply, diagnosticsReply] = await Promise.allSettled([client.readConfig(), currentReady ? Promise.resolve(currentReady) : client.ready(), client.hostDiagnostics({ sections: ['session'] })]);
-      if (configReply.status === 'rejected') throw configReply.reason;
-      const next = configReply.value; setConfig(next); const nextDraft = savedDraft(next); setDraft(nextDraft); setSaved(nextDraft);
-      const nextReplay = replayCapacity(next); setReplayDraft(nextReplay); setReplaySaved(nextReplay);
-      const nextPerson = next.general.person_name ?? ''; setPersonDraft(nextPerson); setPersonSaved(nextPerson);
-      const nextCompaction = compactionDraft(next.general.context_compaction); setCompaction(nextCompaction); setSavedCompaction(nextCompaction);
-      setLoggingObservation(diagnosticsReply.status === 'fulfilled' ? diagnosticsReply.value.recent.logging : null);
-      setLoggingObservationError(diagnosticsReply.status === 'rejected' ? errorText(diagnosticsReply.reason) : null);
-      const nextToggles: Toggles = { showThinking: next.general.show_thinking_by_default, sidebarCollapsed: next.general.browser_sidebar_collapsed_by_default }; setToggles(nextToggles); setSavedToggles(nextToggles);
-      if (readyReply.status === 'fulfilled') { setPrimaryAgentID(readyReply.value.standing_agent_id); setPrimaryAgentReadError(null); }
-      else { setPrimaryAgentID(null); setPrimaryAgentReadError(errorText(readyReply.reason)); }
-    }
-    catch (cause) { setError(errorText(cause)); }
-    finally { setBusy(false); }
-  };
-  useEffect(() => { void load(); }, [client]);
+  const owner = useRef<PushedReadController | null>(null);
+  const shown = useRef(visible); shown.current = visible;
+  const dirtyRef = useRef(hasUnsaved); dirtyRef.current = hasUnsaved;
+  const reset = useRef(false);
+  useLayoutEffect(() => {
+    const controller = createPushedReadController(client, 'config', async guard => {
+      const resetting = reset.current;
+      try {
+        const replies = await Promise.allSettled([client.readConfig(), client.ready(), client.hostDiagnostics({ sections: ['session'] })] as const);
+        guard.check();
+        const [configReply, readyReply, diagnosticsReply] = replies;
+        const failures = replies.filter(result => result.status === 'rejected').map(result => (result as PromiseRejectedResult).reason);
+        if (configReply.status === 'fulfilled') {
+          const next = configReply.value;
+          // Keep the edit base and all drafts together while there are unsaved edits.
+          if (!dirtyRef.current || resetting) {
+            setConfig(previous => guard.isCurrent() && (!dirtyRef.current || resetting) ? next : previous);
+            const nextDraft = savedDraft(next), nextReplay = replayCapacity(next), nextPerson = next.general.person_name ?? '';
+            const nextCompaction = compactionDraft(next.general.context_compaction);
+            const nextToggles: Toggles = { showThinking: next.general.show_thinking_by_default, sidebarCollapsed: next.general.browser_sidebar_collapsed_by_default };
+            const current = () => guard.isCurrent() && (!dirtyRef.current || resetting);
+            setDraft(previous => current() ? nextDraft : previous); setSaved(previous => current() ? nextDraft : previous);
+            setReplayDraft(previous => current() ? nextReplay : previous); setReplaySaved(previous => current() ? nextReplay : previous);
+            setPersonDraft(previous => current() ? nextPerson : previous); setPersonSaved(previous => current() ? nextPerson : previous);
+            setCompaction(previous => current() ? nextCompaction : previous); setSavedCompaction(previous => current() ? nextCompaction : previous);
+            setToggles(previous => current() ? nextToggles : previous); setSavedToggles(previous => current() ? nextToggles : previous);
+          }
+          setError(previous => guard.isCurrent() ? null : previous);
+        } else setError(previous => guard.isCurrent() ? errorText(configReply.reason) : previous);
+        if (readyReply.status === 'fulfilled') {
+          setPrimaryAgentID(previous => guard.isCurrent() ? readyReply.value.standing_agent_id : previous);
+          setPrimaryAgentReadError(previous => guard.isCurrent() ? null : previous);
+        } else setPrimaryAgentReadError(previous => guard.isCurrent() ? errorText(readyReply.reason) : previous);
+        if (diagnosticsReply.status === 'fulfilled') {
+          setLoggingObservation(previous => guard.isCurrent() ? diagnosticsReply.value.recent.logging : previous);
+          setLoggingObservationError(previous => guard.isCurrent() ? null : previous);
+        } else setLoggingObservationError(previous => guard.isCurrent() ? errorText(diagnosticsReply.reason) : previous);
+        throwReadFailures(failures);
+      } finally { if (resetting) reset.current = false; }
+    }, { isCurrent: () => shown.current, initialRead: false });
+    owner.current = controller;
+    if (shown.current) void controller.refresh().catch(() => undefined);
+    return () => { controller.dispose(); if (owner.current === controller) owner.current = null; };
+  }, [client]);
+  useLayoutEffect(() => {
+    if (visible) void owner.current?.refresh().catch(() => undefined);
+    else { reset.current = false; owner.current?.invalidate(); }
+  }, [visible]);
+  const refresh = useCallback(async (_epoch: number, context: RecoveryContext) => {
+    if (!owner.current) throw new ReadInvalidated();
+    await owner.current.refresh(context);
+  }, []);
+  const invalidate = useCallback(() => { reset.current = false; owner.current?.invalidate(); }, []);
+  usePaneRecoveryReader({ id: 'admin.general', refresh, invalidate, visible });
 
+  const load = async () => {
+    if (!owner.current) throw new ReadInvalidated();
+    reset.current = true;
+    await owner.current.refresh();
+  };
   const save = async (retryLogging = false) => {
     if (!config || (!dirty && !replayChanged && !personChanged && !retryLogging)) return;
     const replayError = replayChanged ? dagReplayCapacityError(replayDraft) : null;
@@ -202,7 +245,8 @@ export function GeneralPanel({ client, displayControls, headerAction, onUnsavedC
       };
       const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { general: patch } });
       if (receipt.outcome !== 'applied') { setError((receipt.message || receipt.outcome)); return; }
-      await load(); setStatus('General settings saved.');
+      setStatus('General settings saved.');
+      try { await load(); } catch (cause) { setError(`Settings were saved, but readback failed: ${errorText(cause)}`); return; }
       void refreshDisplayDefaults(client, 'admin_general_apply');
       if (receipt.consumer_errors.length > 0) setError(receipt.consumer_errors.join('; '));
     } catch (cause) { setError(errorText(cause)); }

@@ -71,10 +71,9 @@ export function createPaneRecoveryScope(options: PaneScopeOptions): PaneRecovery
         await options.settleMounted(); check();
         observed = revision;
         const required = [...selected];
-        // No implicit empty-success default: parent must declare its actual required owners.
-        if (!required.length) throw new Error('Required pane readers were not declared.');
         const missing = required.filter(id => !members.has(id));
         const readers = [...members.values()].filter(({ reader }) => reader.visible || selected.has(reader.id));
+        if (!readers.length) console.info('host.pane.no_registered_readers', { pane: options.pane, epoch });
         const results = await Promise.allSettled(readers.map(async entry => {
           const { reader } = entry;
           const admitted = revision;

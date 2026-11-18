@@ -81,17 +81,10 @@ func (s *Store) interruptedOwner(ctx context.Context, intent interruptedIntent) 
 	if err := json.Unmarshal([]byte(intent.originJSON), &origin); err != nil {
 		return false, "", "", "", interruptedRetryError{Cause: "origin_invalid", Err: err}
 	}
-	if executor, claimed := policyClaimedEndpoint(seam.OpaqueID(intent.operationID)); claimed {
-		origin.Endpoint = executor
-	}
-	if s.currentEndpoint == nil {
-		return false, "", "", "", interruptedRetryError{Cause: "current_endpoint_missing"}
-	}
-	if origin.Endpoint != *s.currentEndpoint {
-		// An endpoint of another process cannot own an in-process intent.
-		return true, "conversation.restart", "host_stopped_during_turn",
-			"Gormlin stopped while this reply was in progress.", nil
-	}
+	// Dispatch intents are process-local. A different endpoint can be another
+	// viewer in this same host, including one that has since disconnected; it
+	// is not evidence that the operation owner or host stopped. The activity
+	// reader is the authority for the exact in-process operation.
 	if s.dispatchActivityReader == nil {
 		return false, "", "", "", interruptedRetryError{Cause: "dispatch_activity_unavailable"}
 	}

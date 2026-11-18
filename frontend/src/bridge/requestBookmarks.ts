@@ -5,7 +5,6 @@ import type { FlatEnvelope, Transport } from './transport';
 import type { createPendingRequests } from './pendingRequests';
 
 const KEY = 'gormlin.request-bookmarks.v1';
-const LIMIT = 1024;
 const textFields = ['command_id', 'message_id', 'conversation_id', 'operation_id', 'host_incarnation', 'failure_code'] as const;
 const numberFields = ['message_generation', 'frame_cursor'] as const;
 const deliveries = ['unsent', 'submitted', 'uncertain', 'accepted', 'replied'];
@@ -42,8 +41,10 @@ export function createBookmarkStore(storage: (() => Pick<Storage, 'getItem' | 's
   const listeners = new Set<(observation: RequestObservation) => void>();
   let fault: BridgeFailure | null = null;
   let disposed = false;
+  // An unreadable baseline is never replaced by a partial in-memory view.
+  let unreadableBaseline = false;
   const fail = (code: string, cause: unknown): BridgeFailure => {
-    fault = failure(code, 'gormlin.bridge.v1', null, 'Request recovery storage is unavailable; new mutations are blocked.', cause);
+    fault = failure(code, 'gormlin.bridge.v1', null, 'Request recovery storage is unavailable; observations remain in memory for this page.', cause);
     // Only the error name is logged; JSON/storage error messages may contain stored text.
     console.error('bridge.bookmarks.failure', { code, cause: cause instanceof Error ? cause.name : typeof cause });
     return fault;
@@ -52,25 +53,28 @@ export function createBookmarkStore(storage: (() => Pick<Storage, 'getItem' | 's
     const raw = storage?.().getItem(KEY);
     if (raw !== null && raw !== undefined) {
       const data: unknown = JSON.parse(raw);
-      if (!isObject(data) || data.version !== 1 || !Array.isArray(data.records) || data.records.length > LIMIT)
-        throw new Error('Invalid bookmark storage version or bound');
+      if (!isObject(data) || data.version !== 1 || !Array.isArray(data.records))
+        throw new Error('Invalid bookmark storage version or records');
+      const loaded = new Map<string, RequestObservation>();
       for (const value of data.records) {
         const item = identity(value);
-        if (item.kind !== 'command' || records.has(item.correlation_id)
+        if (item.kind !== 'command' || loaded.has(item.correlation_id)
           || item.delivery === 'accepted' || item.delivery === 'replied') throw new Error('Invalid unresolved bookmark');
         // Even an unsent reservation may have crossed send before the page died.
-        records.set(item.correlation_id, Object.freeze({ ...item, delivery: 'uncertain' }));
+        loaded.set(item.correlation_id, Object.freeze({ ...item, delivery: 'uncertain' }));
       }
+      for (const [id, item] of loaded) records.set(id, item);
     }
-  } catch (cause) { fail('bookmark-storage-read', cause); }
+  } catch (cause) { unreadableBaseline = true; fail('bookmark-storage-read', cause); }
   function check(): void {
     if (disposed) throw failure('bookmark-disposed', 'gormlin.bridge.v1', null, 'The request bookmark store is disposed.');
-    if (fault) throw fault;
   }
   function persist(): void {
-    if (fault) throw fault; // Never overwrite unreadable evidence.
-    try { storage?.().setItem(KEY, JSON.stringify({ version: 1, records: [...records.values()] })); }
-    catch (cause) { throw fail('bookmark-storage-write', cause); }
+    if (unreadableBaseline || storage === null) return;
+    try {
+      storage().setItem(KEY, JSON.stringify({ version: 1, records: [...records.values()] }));
+      fault = null;
+    } catch (cause) { fail('bookmark-storage-write', cause); }
   }
   function publish(item: RequestObservation): void {
     for (const listener of [...listeners]) try { listener(item); }
@@ -86,8 +90,6 @@ export function createBookmarkStore(storage: (() => Pick<Storage, 'getItem' | 's
           ? { delivery: 'accepted', operation_id: item.operation_id! } : { delivery: 'replied' });
         return;
       }
-      if (!records.has(item.correlation_id) && records.size >= LIMIT)
-        throw failure('bookmark-capacity', item.schema_version, item.correlation_id, 'Resolve outstanding requests before submitting another mutation.');
       // Reserve before storage or callbacks: reentrant sends see the occupied slot.
       records.set(item.correlation_id, item);
       persist();
@@ -101,7 +103,7 @@ export function createBookmarkStore(storage: (() => Pick<Storage, 'getItem' | 's
         || (outcome.delivery === 'accepted' && !token(outcome.operation_id))) throw new Error('Invalid bookmark outcome');
       const item = identity({ ...prior, ...outcome });
       records.delete(id);
-      try { persist(); } catch (cause) { records.set(id, prior); throw cause; }
+      persist();
       publish(item);
     },
     snapshot: () => Object.freeze([...records.values()]),

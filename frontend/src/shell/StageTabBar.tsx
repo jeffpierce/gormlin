@@ -1,3 +1,4 @@
+import { isBrowserView } from '../bridge/browserRuntime';
 import type { ReactElement, ReactNode } from 'react';
 import { useEffect, useRef } from 'react';
 import type { AlertBadgeObservation } from '../bridge/generated/alerts.gen';
@@ -23,17 +24,17 @@ export type SurfaceTab = StageTab | 'chat';
 
 export interface StageTabBarProps {
   readonly density?: 'aaa' | 'compact';
-  /** Controlled selection — the shell owns which surface is mounted. */
+  /** Controlled selection â€” the shell owns which surface is mounted. */
   stageTab: StageTab;
   onSelect: (tab: StageTab) => void;
   /**
    * Compact shell only: prepend Chat as a peer tab. When present and
-   * selected, no stage tab is selected — Chat owns the surface.
+   * selected, no stage tab is selected â€” Chat owns the surface.
    */
   chatTab?: { readonly selected: boolean; readonly onSelect: () => void };
   /**
-   * 'stage' — the wide shell's 42px pill bar.
-   * 'surface' — the compact layout's 38px underline bar.
+   * 'stage' â€” the wide shell's 42px pill bar.
+   * 'surface' â€” the compact layout's 38px underline bar.
    */
   variant?: 'stage' | 'surface';
   /**
@@ -136,7 +137,7 @@ const ICONS: Record<SurfaceTab, ReactElement> = {
  * height (30px pill in the stage variant, 38px underline cell in the surface
  * variant) and extended to a 44px hit area and focus ring by the shared
  * `target-size` primitive per the target-size audit
- * — the ring wraps the 44px hit area, not the visual.
+ * â€” the ring wraps the 44px hit area, not the visual.
  */
 export function StageTabBar({
   stageTab,
@@ -149,7 +150,7 @@ export function StageTabBar({
   boardBadge,
 }: StageTabBarProps): ReactElement {
   const surfaceOrder: readonly StageTab[] = ['board', 'jobs', 'browser', ...(TEAMS_UI_RELEASED ? ['teams' as const] : []), 'admin'];
-  const order: readonly SurfaceTab[] = [...(chatTab === undefined ? [] : ['chat' as const]), ...(variant === 'surface' ? surfaceOrder : TAB_ORDER)];
+  const order: readonly SurfaceTab[] = [...(chatTab === undefined ? [] : ['chat' as const]), ...(variant === 'surface' ? surfaceOrder : TAB_ORDER).filter(tab => !isBrowserView() || tab !== 'browser')];
   // Help is opened from the top bar, F1 or the Help menu, and a document from a link to it, rather than from the strip, so while either shows no strip tab is selected.
   const activeTab: SurfaceTab = chatTab?.selected === true ? 'chat' : stageTab === 'help' || stageTab === 'document' || order.includes(stageTab) ? stageTab : 'board';
   const activeIndex = Math.max(0, order.indexOf(activeTab));

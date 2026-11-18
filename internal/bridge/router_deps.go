@@ -81,6 +81,8 @@ type Deps struct {
 	Lanes                      *Lanes
 	// StateSources own pushed topics (state_push.go); Publish hands each the router's sink.
 	StateSources []StateSource
+	// StateFanout, when supplied, is already bound once by the host composition.
+	StateFanout *StateFanout
 	// StateObserver also receives every topic the sources report, for the
 	// host's own services (internal/statewatch). Nil is valid.
 	StateObserver seam.StateChangeSink

@@ -290,6 +290,10 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
 // One client per page. Every host message reaches every client on the shared transport, and a client
 // that did not send a request sees its reply as an orphan; a second client turned each reply into noise.
 let pageClient: HostClient | null = null;
+export function installPageHostClient(client: HostClient): void {
+  if (pageClient && pageClient !== client) throw new Error('Page client already installed.');
+  pageClient = client;
+}
 export function pageHostClient(): HostClient {
   pageClient ??= createHostClient();
   return pageClient;

@@ -1,3 +1,4 @@
+import { sha256 } from '../bridge/browserCrypto';
 import { useCallback, useEffect, useState } from 'react';
 import { artifactImageSrc } from './transcriptModel';
 
@@ -27,8 +28,8 @@ function imageError(cause: unknown): string {
   return 'Image could not be verified.';
 }
 
-function digestHex(bytes: ArrayBuffer): string {
-  return Array.from(new Uint8Array(bytes), (value) => value.toString(16).padStart(2, '0')).join('');
+function digestHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
 }
 
 async function readBounded(response: Response, expectedSize: number): Promise<Uint8Array> {
@@ -79,10 +80,7 @@ async function fetchVerifiedImage(input: VerifiedImageInput, signal: AbortSignal
   const response = await fetch(artifactImageSrc(input.uri), { signal, cache: 'no-store' });
   if (!response.ok) throw new Error(`Saved image could not be loaded (${response.status}).`);
   const bytes = await readBounded(response, expectedSize);
-  if (typeof crypto === 'undefined' || crypto.subtle === undefined) {
-    throw new Error('Image verification was unavailable.');
-  }
-  const digest = digestHex(await crypto.subtle.digest('SHA-256', bytes));
+  const digest = digestHex(await sha256(bytes));
   if (digest !== match[3]) throw new Error('Saved image digest did not match.');
   if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
     throw new Error('Image preview was unavailable.');

@@ -40,7 +40,7 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
   onOpenConversation: (id: string) => Promise<void>, onSelectSurface: (tab: 'board' | 'jobs' | 'teams') => void, activeSurface: string,
   selectedRouteModel?: RouteModelChoice | null, onOpenChat?: () => void, policyParkFocusId?: string,
   boardWork?: { readonly operations?: readonly ActiveWorkItem[]; readonly catalog?: readonly ConversationCatalogEntry[]; readonly spendToday?: string | number; readonly waitingCount?: number; readonly runningCount?: number }) {
-  const plane = useControlPlane(client, enabled && ready);
+  const plane = useControlPlane(client, enabled && ready, activeSurface === 'board' || activeSurface === 'jobs');
   const runList = useDAGJobsRunListObservation(plane);
   const dismissal = useBoardLaneDismissal(client, plane);
   // The shell owns the command reader and the Jobs/Board inspection controllers
@@ -77,7 +77,7 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
   const teamsWorkerRoster = TEAMS_UI_RELEASED ? <WorkerRoster client={client} enabled={enabled && teamsActive} onOpenConversation={onOpenConversation} /> : null;
   const selectedRun = plane.snapshot?.run?.run_id === plane.selectedRunId ? plane.snapshot.run : undefined;
   const offeredChangesets = useMemo(() => offeredChangesetIds(selectedRun), [selectedRun]);
-  const review = useReview(client, enabled && ready, plane.selectedRunId, offeredChangesets);
+  const review = useReview(client, enabled && ready, plane.selectedRunId, offeredChangesets, activeSurface === 'board');
   const [initialLayout] = useState(readShellLayout);
   const [reviewLayout, setReviewLayout] = useState<ReviewLayout>(initialLayout.reviewLayout);
   useEffect(() => { saveShellLayout({ ...readShellLayout(), reviewLayout }); }, [reviewLayout]);

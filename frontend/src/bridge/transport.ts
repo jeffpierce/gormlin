@@ -157,10 +157,18 @@ function decodeInbound(data: unknown): FlatEnvelope | undefined {
   };
 }
 
-export function createTransport(options: TransportOptions = { mode: 'native' }): Transport {
-  const browser = options.mode === 'browser';
-  const probe: HostProbe = browser
-    ? { state: 'host', channel: options.channel }
+let pageTransport: Transport | undefined;
+export function installPageTransport(transport: Transport): void {
+  if (pageTransport && pageTransport !== transport) throw new Error('Page transport already installed.');
+  pageTransport = transport;
+}
+export function createTransport(options?: TransportOptions): Transport {
+  if (options === undefined && pageTransport) return pageTransport;
+  options ??= { mode: 'native' };
+  const browserChannel = options.mode === 'browser' ? options.channel : null;
+  const browser = browserChannel !== null;
+  const probe: HostProbe = browserChannel !== null
+    ? { state: 'host', channel: browserChannel }
     : probeHost();
   if (!browser && probe.state === 'host') {
     const existing = transports.get(probe.channel);
@@ -170,8 +178,8 @@ export function createTransport(options: TransportOptions = { mode: 'native' }):
   const connectionSubscribers = new Set<(status: ChannelStatus) => void>();
   let lastHostReady: FlatEnvelope | null = null;
   let channel = probe.state === 'host' ? probe.channel : null;
-  let epoch = browser ? options.channel.status().epoch : 0;
-  let connection = browser ? options.channel.status() : null;
+  let epoch = browserChannel?.status().epoch ?? 0;
+  let connection = browserChannel?.status() ?? null;
   let stopStatus: (() => void) | null = null;
 
   const publishConnection = (status: ChannelStatus): void => {
@@ -197,8 +205,8 @@ export function createTransport(options: TransportOptions = { mode: 'native' }):
   };
 
   if (channel !== null) attach(channel, epoch);
-  if (browser) {
-    stopStatus = options.channel.subscribeStatus(publishConnection);
+  if (browserChannel !== null) {
+    stopStatus = browserChannel.subscribeStatus(publishConnection);
   }
 
   const transport: Transport = {
@@ -226,7 +234,7 @@ export function createTransport(options: TransportOptions = { mode: 'native' }):
       } catch (error) {
         const delivery = error instanceof HostChannelPostError ? error.delivery : 'uncertain';
         const cause = error instanceof Error ? error.message : 'host channel rejected the message';
-        if (browser && channel === options.channel) publishConnection(options.channel.status());
+        if (browserChannel !== null && channel === browserChannel) publishConnection(browserChannel.status());
         return { ok: false, code: 'channel-error', delivery, cause };
       }
     },
@@ -245,8 +253,8 @@ export function createTransport(options: TransportOptions = { mode: 'native' }):
       if (channel === null) return { state: 'no-host', reason: probe.state === 'no-host' ? probe.reason : 'native host channel is unavailable' };
       return { state: 'host', post: (message) => channel?.postMessage(message) };
     },
-    ...(browser ? {
-      connection: (): ChannelStatus => connection ?? options.channel.status(),
+    ...(browserChannel !== null ? {
+      connection: (): ChannelStatus => connection ?? browserChannel.status(),
       subscribeConnection(fn: (status: ChannelStatus) => void): () => void {
         connectionSubscribers.add(fn);
         if (connection !== null) fn(connection);

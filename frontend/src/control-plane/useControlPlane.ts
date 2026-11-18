@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { subscribePushedRead } from '../bridge/stateTopic';
+import { createPushedReadController, ReadInvalidated, type PushedReadController, type ReadGuard } from '../bridge/stateTopic';
+import { usePaneRecoveryReader } from '../shell/paneRecovery';
+import type { RecoveryContext } from '../bridge/reconnectController';
 import type { HostClient } from '../bridge/client';
 import type { DAGMutation, DAGRunStopCommand, DAGSnapshot } from '../bridge/generated/dag.gen';
 import { defaultRun } from '../dag/newestRun';
@@ -25,7 +27,7 @@ export function controlPlaneError(error: unknown): string {
 
 /** One shell-owned selection and cold snapshot shared by Board, Jobs and Teams.
  * Live worker controls remain separately qualified exact-operation overlays. */
-export function useControlPlane(client: HostClient, enabled: boolean) {
+export function useControlPlane(client: HostClient, enabled: boolean, visible = true) {
   const [snapshot, setSnapshot] = useState<DAGSnapshot | null>(null);
   const [selectedRunId, setSelectedRunId] = useState('');
   const [selectedTaskId, setSelectedTaskId] = useState('');
@@ -38,7 +40,9 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
   const [stopReceipt, setStopReceipt] = useState<DAGMutation | null>(null);
   const [stopError, setStopError] = useState<string | null>(null);
   const mounted = useRef(false);
-  const inFlight = useRef<object | null>(null);
+  const owner = useRef<PushedReadController | null>(null);
+  const currentInput = useRef({ enabled, visible });
+  currentInput.current = { enabled, visible };
   const stopInFlight = useRef<{ command: DAGRunStopCommand } | null>(null);
   const generation = useRef(0);
   const selection = useRef({ runId: '', before: undefined as number | undefined });
@@ -50,7 +54,6 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
   const pinned = useRef(false);
   useLayoutEffect(() => {
     generation.current += 1;
-    inFlight.current = null;
     // A Stop whose reply this view no longer waits for is not a lock: the work stopping shows what it did, and Stop
     // stays available. Only the diagnostics log records that its reply was not seen here.
     const interruptedStop = stopInFlight.current;
@@ -102,61 +105,73 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
     setStopReceipt(null); setStopError(null);
   }, []);
 
-  const refresh = useCallback(async () => {
-    if (!enabled || !mounted.current || inFlight.current) return;
-    const flight = {};
-    inFlight.current = flight;
+  const read = useCallback(async (guard: ReadGuard) => {
     const token = generation.current;
     const selected = selection.current;
-    setLoading(true);
+    const holds = holdSelection.current;
+    const current = () => guard.isCurrent() && mounted.current && currentInput.current.visible && token === generation.current;
+    const check = () => { if (!current()) throw new ReadInvalidated(); };
+    if ((!currentInput.current.enabled && !guard.recovery) || !current()) throw new ReadInvalidated();
+    setLoading(previous => current() ? true : previous);
     try {
       const next = await client.queryDAG({ ...(selected.runId ? { run_id: selected.runId } : {}),
         ...(selected.before === undefined ? {} : { before_sequence: selected.before }),
-        ...(holdSelection.current.after === undefined ? {} : { holds_after_sequence: holdSelection.current.after }),
-        include_settled_holds: holdSelection.current.includeSettled, limit: 32, hold_limit: 100 });
-      if (!mounted.current || token !== generation.current) return;
+        ...(holds.after === undefined ? {} : { holds_after_sequence: holds.after }),
+        include_settled_holds: holds.includeSettled, limit: 32, hold_limit: 100 });
+      check();
       if (selected.runId && next.run?.run_id !== selected.runId) throw new RunMismatch('The host returned a different run; refresh the selected run.');
       const choice = pinned.current ? undefined : defaultRun(next.runs, selected.runId);
       const autoRunId = choice && choice.run.run_id !== selected.runId ? choice.run.run_id : '';
-      // With no run selected yet the page alone is a true observation. An earlier default keeps its own detail
-      // and holds until the new default's detail is read, so a failed read leaves the last observed run in view.
-      if (!autoRunId || !selected.runId) { setSnapshot(next); setError(null); reportBoardReadRecovered('runs'); }
+      if (!autoRunId || !selected.runId) {
+        setSnapshot(previous => current() ? next : previous);
+        setError(previous => current() ? null : previous);
+        reportBoardReadRecovered('runs');
+      }
       if (choice && autoRunId) {
-        // The page query carried no run or the earlier default; the new default's detail and holds need their own read.
         const withRun = await client.queryDAG({ run_id: autoRunId,
           ...(selected.before === undefined ? {} : { before_sequence: selected.before }),
-          ...(holdSelection.current.after === undefined ? {} : { holds_after_sequence: holdSelection.current.after }),
-          include_settled_holds: holdSelection.current.includeSettled, limit: 32, hold_limit: 100 });
-        if (!mounted.current || token !== generation.current) return;
+          ...(holds.after === undefined ? {} : { holds_after_sequence: holds.after }),
+          include_settled_holds: holds.includeSettled, limit: 32, hold_limit: 100 });
+        check();
         console.info('control_plane.run.default_selected', { run_id: autoRunId, reason: choice.reason, state: choice.run.state, created_at: choice.run.created_at, previous_run_id: selected.runId || undefined, page_runs: withRun.runs.length, generated_at: withRun.generated_at });
         selection.current = { ...selected, runId: autoRunId };
-        setSelectedRunId(autoRunId);
-        setSnapshot(withRun); setError(null); reportBoardReadRecovered('runs');
+        setSelectedRunId(previous => current() ? autoRunId : previous);
+        setSnapshot(previous => current() ? withRun : previous);
+        setError(previous => current() ? null : previous);
+        reportBoardReadRecovered('runs');
       }
     } catch (failure) {
-      // A failed or expired background read keeps the last observed snapshot and shows nothing (the bridge already
-      // logged the cause); only a reply for the wrong run is a fault the operator must see. Stop commands carry the
-      // run revision, so the host refuses a stale one with its own typed failure.
-      // That fault holds the run's Stop until the next read; it is logged once per cause, not drawn.
-      if (failure instanceof RunMismatch && mounted.current && token === generation.current) {
-        setError(controlPlaneError(failure));
-        reportBoardReadFailure('runs', 'run_mismatch');
+      if (current()) {
+        setError(previous => current() ? controlPlaneError(failure) : previous);
+        reportBoardReadFailure('runs', failure instanceof RunMismatch ? 'run_mismatch' : readFailureCause(failure));
       }
+      throw failure;
     } finally {
-      if (inFlight.current === flight) {
-        inFlight.current = null;
-        if (mounted.current) setLoading(false);
-      }
+      setLoading(previous => current() ? false : previous);
     }
-  }, [client, enabled]);
-
-  useEffect(() => {
+  }, [client]);
+  useLayoutEffect(() => {
     mounted.current = true;
-    generation.current += 1;
-    const stop = subscribePushedRead(client, 'dag', refresh);
-    return () => { mounted.current = false; generation.current += 1; stop(); };
-  }, [refresh]);
-  useEffect(() => { void refresh(); }, [selectedRunId, beforeSequence, holdQuery, refresh]);
+    const controller = createPushedReadController(client, 'dag', read,
+      { initialRead: false, isCurrent: () => mounted.current && currentInput.current.visible });
+    owner.current = controller;
+    return () => { mounted.current = false; generation.current++; controller.dispose(); if (owner.current === controller) owner.current = null; };
+  }, [client, read]);
+  const invalidate = useCallback(() => { generation.current++; owner.current?.invalidate(); setLoading(false); }, []);
+  const recover = useCallback(async (epoch: number, context: RecoveryContext) => {
+    if (epoch !== context.epoch || !context.isCurrent() || context.signal.aborted || !currentInput.current.visible)
+      throw new ReadInvalidated();
+    const controller = owner.current;
+    if (!controller) throw new ReadInvalidated();
+    await controller.refresh(context);
+    if (owner.current !== controller || !context.isCurrent() || context.signal.aborted) throw new ReadInvalidated();
+  }, []);
+  usePaneRecoveryReader({ id: 'control-plane', refresh: recover, invalidate, visible });
+  const refresh = useCallback(async () => {
+    if (!currentInput.current.enabled || !currentInput.current.visible || !owner.current) return;
+    try { await owner.current.refresh(); } catch { /* Ordinary reads retain the last observed snapshot. */ }
+  }, []);
+  useEffect(() => { void refresh(); }, [selectedRunId, beforeSequence, holdQuery, enabled, visible, refresh]);
 
   const issueStop = useCallback(async (command: DAGRunStopCommand) => {
     if (stopInFlight.current) return;

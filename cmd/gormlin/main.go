@@ -25,6 +25,7 @@ const (
 )
 
 type cliFlags struct {
+	remoteListen               string
 	codexExecutable            string
 	dataRoot                   string
 	bootDataRoot               string // resolved identity for boot failure readback
@@ -110,6 +111,7 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 	registerToolFaceFlags(fs, &flags)
 	registerProfileFlags(fs, &flags)
 	registerDefaultBrowserFlag(fs, &flags)
+	fs.StringVar(&flags.remoteListen, "remote-listen", "", "serve the application to a browser at this HTTP address")
 	fs.StringVar(&flags.debug, "debug", "", "comma-separated list of registered debug modules, or all")
 	fs.BoolVar(&flags.debugList, "debug-list", false, "print the registered debug module names and exit")
 	fs.BoolVar(&flags.showVersion, "version", false, "print the version and exit")
