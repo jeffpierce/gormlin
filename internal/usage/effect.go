@@ -72,7 +72,8 @@ func (s *Store) MarkEffect(ctx context.Context, id seam.OpaqueID, e seam.UsageEf
 
 // nativeBaseline is the thread's lifetime counters before this request: zero
 // for a new or imported thread, and for a resumed one the end counters of the
-// latest completed request of the same thread, account, route and credential.
+// latest completed request of the same thread, account, route and credential,
+// whatever model it ran (a model change continues the same thread).
 func (s *Store) nativeBaseline(v seam.UsageAttemptView) *seam.UsageCounters {
 	a := v.Attribution
 	mode, sourceReceipt := a.NativeContextMode, a.SourceReceiptID
@@ -94,8 +95,7 @@ func (s *Store) nativeBaseline(v seam.UsageAttemptView) *seam.UsageCounters {
 			pv.Outcome == "completed" && pv.FinishedAt != nil && pv.ProviderSession != nil &&
 			pv.ProviderSession.ProviderSessionID == v.ProviderSession.ProviderSessionID &&
 			pv.Attribution.CredentialSource == a.CredentialSource &&
-			seam.SameNativeSelection(pv.Attribution.SelectedBinding, a.SelectedBinding) &&
-			seam.SameNativeRouteModelSelection(pv.Attribution.SelectedRouteModel, a.SelectedRouteModel)
+			seam.SameNativeThreadOwner(pv.Attribution.SelectedBinding, a.SelectedBinding)
 	})
 	if len(prior) == 0 {
 		return nil

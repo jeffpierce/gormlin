@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"time"
 )
 
 // Legacy history carries all turns. Paginated history qualifies its latest
@@ -33,9 +32,11 @@ func (a *Adapter) prepareSession(ctx context.Context, req seam.DispatchRequest, 
 }
 
 // prepareSessionNoted opens the turn's thread: it resumes the decided thread
-// whatever its latest turn's state, and imports into a new thread only when
-// the decision says so or Codex refused the resume. refusal is Codex's own
-// answer to that refused resume, for the import record.
+// whatever its latest turn's state, and starts a new thread only when the
+// decision says so or Codex refused the resume. A new thread for a
+// conversation with history starts from Gormlin's summary; without it the
+// dispatch answers seam.NativeSummarySeedFailure before any turn starts.
+// refusal is Codex's own answer to a refused resume, for the record.
 func (a *Adapter) prepareSessionNoted(ctx context.Context, req seam.DispatchRequest, hostMCP *hostMCPOperation) (*seam.ProviderSession, string, *seam.TypedError, error) {
 	refusal := ""
 	session, failure, err := a.openContinuedThread(ctx, req, hostMCP, &refusal)
@@ -80,6 +81,9 @@ func (a *Adapter) openContinuedThread(ctx context.Context, req seam.DispatchRequ
 		return nil, standingInstructionValidationFailure(), nil
 	}
 	developerInstructions := params["developerInstructions"].(string)
+	if decision.Mode == seam.ContinuationImport && seam.NeedsNativeSummarySeed(req) {
+		return nil, seam.NativeSummarySeedFailure(decision.Reason), nil
+	}
 	var session *seam.ProviderSession
 	if decision.Mode == seam.ContinuationResume {
 		if decision.Session == nil {
@@ -114,13 +118,18 @@ func (a *Adapter) openContinuedThread(ctx context.Context, req seam.DispatchRequ
 				params["excludeTurns"] = true
 			}
 		} else {
+			if seam.NeedsNativeSummarySeed(req) {
+				a.log.Info("codex: earlier thread not continued; new thread waits for Gormlin's summary", "reason", decision.Reason,
+					"thread_id", session.ProviderSessionID, "effect", "no turn started; the request is prepared again with the summary")
+				return nil, seam.NativeSummarySeedFailure(decision.Reason), nil
+			}
 			session = nil
 			params, standingState, err = paramsFor(decision.Mode)
 			if err != nil {
 				return nil, standingInstructionValidationFailure(), nil
 			}
 			developerInstructions = params["developerInstructions"].(string)
-			a.log.Info("codex: remote continuation selected canonical history import", "reason", decision.Reason,
+			a.log.Info("codex: earlier thread not continued; starting a new thread", "reason", decision.Reason,
 				"source_head", decision.SourceHead, "source_generation", decision.SourceGeneration)
 		}
 	}
@@ -148,14 +157,20 @@ func (a *Adapter) openContinuedThread(ctx context.Context, req seam.DispatchRequ
 			}
 			refused := session.ProviderSessionID
 			control.Decision, decision, session = effective, effective, nil
+			*refusal = answer
+			if seam.NeedsNativeSummarySeed(req) {
+				a.log.Warn("codex: Codex refused to resume the thread; new thread waits for Gormlin's summary", "conversation_id", req.Command.ConversationID,
+					"thread_id", refused, "codex_error", answer, "reason", decision.Reason,
+					"effect", "no turn started; the request is prepared again with the summary")
+				return nil, seam.NativeSummarySeedFailure(decision.Reason), nil
+			}
 			params, standingState, err = paramsFor(decision.Mode)
 			if err != nil {
 				return nil, standingInstructionValidationFailure(), nil
 			}
-			*refusal = answer
-			a.log.Warn("codex: Codex refused to resume the thread; starting a new thread for one import", "conversation_id", req.Command.ConversationID,
+			a.log.Warn("codex: Codex refused to resume the thread; starting a new thread", "conversation_id", req.Command.ConversationID,
 				"thread_id", refused, "codex_error", answer, "reason", decision.Reason,
-				"effect", "the earlier Codex thread and its compaction are not continued; saved history is imported once")
+				"effect", "the earlier Codex thread and its compaction are not continued")
 			raw, err = hostMCP.openThread(ctx, a.transport, methodThreadStart, params)
 			if err != nil {
 				return nil, nil, fmt.Errorf("codex: thread/start after continuation import failed: %w", err)
@@ -178,6 +193,11 @@ func (a *Adapter) openContinuedThread(ctx context.Context, req seam.DispatchRequ
 			return session, continuationObservationFailure("resume_thread_identity_changed"), nil
 		}
 		control.Decision, decision, session = effective, effective, nil
+		if seam.NeedsNativeSummarySeed(req) {
+			a.log.Warn("codex: resume answered for another thread; new thread waits for Gormlin's summary", "conversation_id", req.Command.ConversationID,
+				"reason", decision.Reason, "answered_thread_id", result.Thread.ID, "effect", "no turn started; the request is prepared again with the summary")
+			return nil, seam.NativeSummarySeedFailure(decision.Reason), nil
+		}
 		params, standingState, err = paramsFor(decision.Mode)
 		if err != nil {
 			return nil, standingInstructionValidationFailure(), nil
@@ -190,52 +210,16 @@ func (a *Adapter) openContinuedThread(ctx context.Context, req seam.DispatchRequ
 			return nil, nil, fmt.Errorf("codex: thread/start after continuation import returned no thread ID")
 		}
 		*refusal = "resume answered for another thread"
-		a.log.Warn("codex: resume answered for another thread; started a new thread for one import", "conversation_id", req.Command.ConversationID,
+		a.log.Warn("codex: resume answered for another thread; started a new thread", "conversation_id", req.Command.ConversationID,
 			"reason", decision.Reason, "thread_id", result.Thread.ID)
 	}
 	// A resumed thread is continued whatever its latest turn's state: Codex
 	// keeps a stopped, failed or interrupted turn in the thread and the next
 	// turn continues after it, so the tip is not read again here.
 	if session != nil {
-		// The installed app-server only accepts settings updates after an
-		// existing thread has been loaded by thread/resume. The resume
-		// developerInstructions field remains for servers that honor it
-		// directly; settings/update then applies or explicitly clears the
-		// persisted collaboration-mode overlay.
-		settingsStarted := time.Now()
-		_, err = a.transport.Do(ctx, methodThreadSettingsUpdate, map[string]any{
-			"threadId": session.ProviderSessionID,
-			"collaborationMode": map[string]any{
-				"mode": "default",
-				"settings": map[string]any{
-					"model":                  req.Binding.VendorModelID,
-					"developer_instructions": developerInstructions,
-				},
-			},
-		})
-		logAttrs := []any{"method", methodThreadSettingsUpdate, "provider_thread_id", session.ProviderSessionID,
-			"config_revision", req.Command.ConfigRevision, "explicit_clear", definitionInstructions == "",
-			"elapsed_ms", time.Since(settingsStarted).Milliseconds()}
-		if req.AgentDefinition != nil {
-			logAttrs = append(logAttrs, "standing_agent_id", req.AgentDefinition.StandingAgentID,
-				"definition_revision", req.AgentDefinition.Revision, "agent_def_entry", req.AgentDefinition.AgentDefEntry)
+		if failure, err := a.applyThreadSettings(ctx, req, session.ProviderSessionID, developerInstructions, definitionInstructions); failure != nil || err != nil {
+			return session, failure, err
 		}
-		if err != nil {
-			logAttrs = append(logAttrs, "status", "failed", "cause_type", "settings_update_failed", "effect", "standing-agent instructions not applied to this thread")
-			a.log.With(seam.LogKeyModule, string(seam.ModuleProviderCodex),
-				seam.LogKeyOperationID, string(req.Command.OperationID), seam.LogKeyTraceID, string(req.Command.TraceID)).Warn(
-				"codex: standing-agent instructions update failed", logAttrs...)
-			if typed, ok := localMethodRefusal(err); ok {
-				// This gate refusal happened before transport dispatch; do not
-				// reclassify it as remote resume uncertainty.
-				return session, &typed, nil
-			}
-			return session, nil, fmt.Errorf("codex: %s failed: %w", methodThreadSettingsUpdate, err)
-		}
-		logAttrs = append(logAttrs, "status", "applied")
-		a.log.With(seam.LogKeyModule, string(seam.ModuleProviderCodex),
-			seam.LogKeyOperationID, string(req.Command.OperationID), seam.LogKeyTraceID, string(req.Command.TraceID)).Info(
-			"codex: standing-agent instructions updated", logAttrs...)
 	}
 	stateCopy := standingState
 	return &seam.ProviderSession{ProviderSessionID: result.Thread.ID, StandingInstructions: &stateCopy}, nil, nil

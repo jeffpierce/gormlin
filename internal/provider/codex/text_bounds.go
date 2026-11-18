@@ -1,9 +1,6 @@
 package codex
 
-import (
-	"strconv"
-	"unicode/utf8"
-)
+import "unicode/utf8"
 
 // truncateUTF8 returns at most n bytes of s, cut on a rune boundary.
 func truncateUTF8(s string, n int) string {
@@ -17,22 +14,6 @@ func truncateUTF8(s string, n int) string {
 		n--
 	}
 	return s[:n]
-}
-
-// headTail keeps the first and last part of long text with an explicit
-// marker naming how much was left out, so a reader knows it is incomplete.
-func headTail(s string, limit int) (string, bool) {
-	if len(s) <= limit || limit < 64 {
-		return s, false
-	}
-	half := limit / 2
-	head := truncateUTF8(s, half)
-	tailStart := len(s) - half
-	for tailStart < len(s) && !utf8.RuneStart(s[tailStart]) {
-		tailStart++
-	}
-	omitted := tailStart - len(head)
-	return head + "\n[… " + strconv.Itoa(omitted) + " bytes omitted …]\n" + s[tailStart:], true
 }
 
 // oneOf reports whether value is one of allowed.

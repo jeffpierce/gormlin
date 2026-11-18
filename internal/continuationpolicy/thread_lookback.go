@@ -6,8 +6,9 @@ import "github.com/jeffpierce/gormlin/internal/seam"
 // still holds the conversation, and names the import reason when it does not.
 //
 // Every head committed since that line must be a turn on the selected
-// account, route and model; a turn answered on another selection, or a head
-// no turn committed, is not in that thread.
+// account and route (any model: Codex takes the model per turn); a turn
+// answered on another account or route, or a head no turn committed, is not
+// in that thread.
 //
 // A native turn that started in Codex now saves its own line whatever its
 // outcome, so a later same-selection head without a line was saved before
@@ -22,7 +23,7 @@ func laterTurnsLeaveThread(ev seam.ContinuationEvidence, source *seam.Continuati
 	}
 	unrecorded := 0
 	for _, later := range source.Later {
-		if later.Binding == nil || !sameNativeSelection(*later.Binding, ev.Binding) || !sameRouteModelSelection(later.RouteModel, ev.RouteModel) {
+		if later.Binding == nil || !seam.SameNativeThreadOwner(*later.Binding, ev.Binding) {
 			return "selection_changed_since_thread_import"
 		}
 		if later.NativeLine {

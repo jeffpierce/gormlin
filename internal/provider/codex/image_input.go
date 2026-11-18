@@ -89,11 +89,6 @@ func projectContextImages(packet *contextPacket) ([]appserver.UserInput, error) 
 		}
 		return nil
 	}
-	for i := range packet.HistoricalMessages {
-		if err := walk(packet.HistoricalMessages[i].Content, 0); err != nil {
-			return nil, err
-		}
-	}
 	if err := walk(packet.CurrentUserInput.Content, 0); err != nil {
 		return nil, err
 	}

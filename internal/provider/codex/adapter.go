@@ -87,9 +87,6 @@ type Adapter struct {
 	log                 *slog.Logger
 	nativeTurnQualified func(context.Context, seam.ProviderSession) error
 	hostResources       hostMCPResources
-	// windowTokens bounds history imports; zero uses the Codex default.
-	windowTokens int64
-	windowSource string
 }
 
 // New constructs the Codex app-server adapter for bindingID over transport.
@@ -112,6 +109,9 @@ func (*Adapter) SupportsImageInput() bool { return true }
 func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink seam.StreamSink) (seam.DispatchOutcome, error) {
 	if a == nil || a.transport == nil {
 		return seam.DispatchOutcome{}, fmt.Errorf("codex: transport is nil")
+	}
+	if req.Purpose == seam.PurposeContextCompaction {
+		return a.dispatchContextSummary(ctx, req, sink, a.transport, false)
 	}
 	return a.dispatch(ctx, req, sink, a.transport, false)
 }
@@ -201,8 +201,7 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	}
 	host.session = session
 	decision := req.Continuation.Decision
-	input, report, err := buildBoundedContextInputs(ctx, req.History, req.CurrentPromptInput(), decision.Mode == seam.ContinuationImport,
-		newImportBudget(a.windowTokens, a.windowSource), codexFrameBytes)
+	input, report, err := buildBoundedContextInputs(ctx, req.History, req.CurrentPromptInput(), codexFrameBytes)
 	if err != nil && ctx.Err() != nil {
 		log.Info("codex: request preparation stopped", "cause", ctx.Err().Error())
 		return seam.DispatchOutcome{ProviderSession: session}, ctx.Err()
@@ -213,7 +212,8 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		return a.protocolFailure(nil, sink, nil, req.Command.MessageID, "context_unrepresentable", err)
 	}
 	announcement := importAnnouncement{mode: decision.Mode, reason: decision.Reason, report: report,
-		conversationID: string(req.Command.ConversationID), threadID: session.ProviderSessionID, codexError: refusal}
+		conversationID: string(req.Command.ConversationID), threadID: session.ProviderSessionID, codexError: refusal,
+		summaryBytes: len(req.ContextSummary)}
 	logContextImport(log, announcement)
 	ctx = withImportAnnouncement(ctx, announcement)
 	if err = req.Continuation.BeforeTurn(ctx, req.Continuation.Decision, *session); err != nil {

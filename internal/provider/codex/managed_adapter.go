@@ -90,15 +90,18 @@ func (a *ManagedAdapter) Dispatch(ctx context.Context, req seam.DispatchRequest,
 	if a == nil || ctx == nil || ctx.Err() != nil {
 		return managedPreflightOutcome(managedFailure("managed_dispatch_context_invalid"))
 	}
-	if req.Binding != a.binding || req.Continuation == nil ||
+	summary := req.Purpose == seam.PurposeContextCompaction
+	if req.Binding != a.binding || (req.Continuation == nil && !summary) ||
 		(a.routeModel && (req.RouteModel == nil || !req.RouteModel.RouteModelIntent.Complete() ||
 			!req.RouteModel.ProvenanceValid() || req.RouteModel.BindingProjection() != a.binding)) ||
 		(!a.routeModel && req.RouteModel != nil) {
 		return managedPreflightOutcome(managedFailure("managed_request_binding_mismatch"))
 	}
-	decisionHome := req.Continuation.Decision.NativeHome
-	if decisionHome.Validate() != nil || decisionHome != a.affinity {
-		return managedPreflightOutcome(managedFailure("managed_continuation_home_mismatch"))
+	if !summary {
+		decisionHome := req.Continuation.Decision.NativeHome
+		if decisionHome.Validate() != nil || decisionHome != a.affinity {
+			return managedPreflightOutcome(managedFailure("managed_continuation_home_mismatch"))
+		}
 	}
 	if !managedCredentialMatchesRequest(req.Credential, a.admission.Binding, a.affinity) {
 		return managedPreflightOutcome(managedFailure("managed_request_credential_mismatch"))
@@ -126,7 +129,9 @@ func (a *ManagedAdapter) Dispatch(ctx context.Context, req seam.DispatchRequest,
 	transport := newManagedTransport(process, a.log.With("operation_id", string(req.Command.OperationID),
 		"trace_id", string(req.Command.TraceID), "config_revision", req.Command.ConfigRevision.String()), lateUsage)
 	adapter := &Adapter{bindingID: a.binding.ModelBindingID, transport: transport, log: a.log, hostResources: process}
-	adapter.windowTokens, adapter.windowSource = managedModelWindow(a.home.Path(), a.binding.VendorModelID)
+	if summary {
+		return adapter.dispatchContextSummary(ctx, req, sink, transport, true)
+	}
 	if req.LiveControl != nil {
 		if _, ok := req.UsageObserver.(seam.NativeUsageTurnObserver); !ok {
 			return managedPreflightOutcome(errors.Join(managedFailure("live_usage_identity_observer_missing"), transport.Close()))

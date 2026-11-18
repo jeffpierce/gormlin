@@ -76,15 +76,14 @@ type RemoteContinuation struct {
 }
 
 type ContinuationEvidence struct {
-	NativeCatalogRefresh       *NativeCatalogRefreshRef
-	NativeHome                 NativeHomeAffinity `json:"native_home,omitzero"`
-	History                    Transcript
-	Binding                    BindingCoordinate
-	RouteModel                 *RouteModelCoordinate
-	Credential                 CredentialHandle
-	Decision                   *ContinuationDecision
-	Remote                     *RemoteContinuation
-	NativeCompactionUnresolved bool `json:"-"`
+	NativeCatalogRefresh *NativeCatalogRefreshRef
+	NativeHome           NativeHomeAffinity `json:"native_home,omitzero"`
+	History              Transcript
+	Binding              BindingCoordinate
+	RouteModel           *RouteModelCoordinate
+	Credential           CredentialHandle
+	Decision             *ContinuationDecision
+	Remote               *RemoteContinuation
 }
 
 // The outcome classifier owns both initial planning and remote qualification.

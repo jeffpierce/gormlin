@@ -8,17 +8,16 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// buildContextInputs is the test view of the dispatch projection with no
-// import budget and the transport frame limit. Production calls
-// buildBoundedContextInputs directly.
-func buildContextInputs(history seam.Transcript, current seam.Content, importHistory bool) ([]appserver.UserInput, error) {
-	inputs, _, err := buildBoundedContextInputs(context.Background(), history, current, importHistory, newImportBudget(0, ""), appserver.MaxRequestParamsBytes)
+// buildContextInputs is the test view of the dispatch projection at the
+// transport frame limit. Production calls buildBoundedContextInputs directly.
+func buildContextInputs(history seam.Transcript, current seam.Content) ([]appserver.UserInput, error) {
+	inputs, _, err := buildBoundedContextInputs(context.Background(), history, current, appserver.MaxRequestParamsBytes)
 	return inputs, err
 }
 
 // buildContextInput is the text-only view the context tests assert against.
-func buildContextInput(history seam.Transcript, current seam.Content, importHistory bool) (string, error) {
-	inputs, err := buildContextInputs(history, current, importHistory)
+func buildContextInput(history seam.Transcript, current seam.Content) (string, error) {
+	inputs, err := buildContextInputs(history, current)
 	if err != nil {
 		return "", err
 	}

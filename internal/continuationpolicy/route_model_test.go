@@ -7,25 +7,19 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestNativeSelectionKeepsRouteModelSeparateFromLegacyBinding(t *testing.T) {
-	choice := &seam.RouteModelCoordinate{RouteModelIntent: seam.RouteModelIntent{
-		AccountID: "account", RouteInstanceID: "route", RouteTypeID: "native",
-		RouteGeneration: 1, CredentialReference: "credential", CredentialGeneration: 2,
-		ConfigurationRevision: 3, BillingLaneID: "payer", VendorModelID: "model",
-		ExecutionMode: seam.ExecutionModeNativeAgent, ObservationID: "observed",
-	}, ObservationAt: time.Now().UTC()}
-	if sameRouteModelSelection(nil, choice) {
-		t.Fatal("legacy binding and unbound route-model selection merged")
+// A Codex thread belongs to the account and route; the model is chosen per
+// turn, so a model change keeps the thread and another account does not.
+func TestNativeThreadOwnerIgnoresModelAndKeepsAccount(t *testing.T) {
+	first := seam.BindingCoordinate{ModelBindingID: "binding-a", AccountID: "account", RouteInstanceID: "route",
+		RouteTypeID: "native", RouteGeneration: 1, VendorModelID: "model", ExecutionMode: seam.ExecutionModeNativeAgent}
+	other := first
+	other.ModelBindingID, other.VendorModelID, other.RouteGeneration = "binding-b", "other-model", 2
+	if !seam.SameNativeThreadOwner(first, other) {
+		t.Fatal("a model change on the same account and route left the thread")
 	}
-	newObservation := *choice
-	newObservation.ObservationID = "new-observation"
-	newObservation.RouteGeneration = 2
-	if !sameRouteModelSelection(choice, &newObservation) {
-		t.Fatal("same native model changed only by observation should retain selection")
-	}
-	newObservation.VendorModelID = "other-model"
-	if sameRouteModelSelection(choice, &newObservation) {
-		t.Fatal("different native model retained a provider session")
+	other.AccountID = "other-account"
+	if seam.SameNativeThreadOwner(first, other) {
+		t.Fatal("another account kept the thread")
 	}
 }
 

@@ -5,18 +5,18 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// The classifier owns reuse versus import. The next native turn continues the
-// conversation's most recent thread for the same account, home and route
-// whatever the previous turn's outcome; it imports only when no thread was
-// ever recorded for this selection, the selection changed since that thread,
-// Codex refused the resume, or the person chose a fresh context.
+// The classifier owns reuse versus a new thread. The next native turn
+// continues the conversation's most recent thread for the same account, home
+// and route whatever the previous turn's outcome or model, and whatever state
+// a compaction Codex was asked for was left in: Codex owns its thread and its
+// compaction. A new thread (Mode Import) is started only when no thread was
+// ever recorded for this account, another account or route answered since,
+// Codex refused the resume, or the person chose a fresh context; it starts
+// from Gormlin's summary of the conversation, never the saved transcript.
 func Decide(_ context.Context, ev seam.ContinuationEvidence) (seam.ContinuationDecision, *seam.TypedError) {
 	managed := !ev.NativeHome.IsZero()
 	if failure := validateSelectedHome(ev); failure != nil {
 		return seam.ContinuationDecision{}, failure
-	}
-	if ev.NativeCompactionUnresolved {
-		return importDecision(ev, "native_compaction_unresolved_import", sourceIdentity(ev)), nil
 	}
 	if ev.Remote != nil {
 		return decideRemote(ev), nil
@@ -30,7 +30,7 @@ func Decide(_ context.Context, ev seam.ContinuationEvidence) (seam.ContinuationD
 		return seam.ContinuationDecision{}, accountIdentityFailure("selected Codex profile has no stable account identity")
 	}
 	d := seam.ContinuationDecision{NativeHome: ev.NativeHome, Mode: seam.ContinuationEmpty, Reason: "empty_committed_history", SourceHead: ev.History.Conversation.HeadID, SourceGeneration: ev.History.Conversation.Generation, CredentialSource: source.SourceIdentity()}
-	if abandoned := snapshot.NativeAbandon; abandoned != nil && sameNativeSelection(abandoned.Authority.Binding, ev.Binding) && sameRouteModelSelection(abandoned.Authority.RouteModel, ev.RouteModel) {
+	if abandoned := snapshot.NativeAbandon; abandoned != nil && seam.SameNativeThreadOwner(abandoned.Authority.Binding, ev.Binding) {
 		if failure := validateNativeAbandon(ev, abandoned, d.CredentialSource); failure != nil {
 			return seam.ContinuationDecision{}, failure
 		}
@@ -44,25 +44,15 @@ func Decide(_ context.Context, ev seam.ContinuationEvidence) (seam.ContinuationD
 	if ev.NativeCatalogRefresh != nil {
 		return decideCatalogRefresh(ev, d, snapshot)
 	}
-	if grant := snapshot.Recovery; grant != nil && ((managed && sameNativeSelection(grant.Binding, ev.Binding)) || (!managed && grant.Binding == ev.Binding)) {
-		if managed {
-			if grant.NativeHome.Validate() != nil || grant.NativeHome != ev.NativeHome || grant.CredentialSource == "" || grant.HeadID != ev.History.Conversation.HeadID || grant.Generation != ev.History.Conversation.Generation {
-				// A stale optional grant never blocks a fresh import from the
-				// committed host transcript.
-			} else {
-				d.Mode, d.Reason, d.RecoveryEventID = seam.ContinuationImport, "operator_continued_saved_conversation", grant.EventID
-				if len(ev.History.Entries) == 0 {
-					d.Mode = seam.ContinuationEmpty
-				}
-				return d, nil
-			}
-		} else if grant.NativeHome.IsZero() && grant.CredentialSource == d.CredentialSource {
-			d.Mode, d.Reason, d.RecoveryEventID = seam.ContinuationImport, "operator_continued_saved_conversation", grant.EventID
-			if len(ev.History.Entries) == 0 {
-				d.Mode = seam.ContinuationEmpty
-			}
-			return d, nil
+	// A managed Codex conversation continued from its saved state keeps its
+	// Codex thread like any other turn: the grant does not start a new one.
+	if grant := snapshot.Recovery; grant != nil && !managed && grant.Binding == ev.Binding &&
+		grant.NativeHome.IsZero() && grant.CredentialSource == d.CredentialSource {
+		d.Mode, d.Reason, d.RecoveryEventID = seam.ContinuationImport, "operator_continued_saved_conversation", grant.EventID
+		if len(ev.History.Entries) == 0 {
+			d.Mode = seam.ContinuationEmpty
 		}
+		return d, nil
 	}
 	if len(ev.History.Entries) == 0 {
 		return d, nil
@@ -80,8 +70,8 @@ func Decide(_ context.Context, ev seam.ContinuationEvidence) (seam.ContinuationD
 	if managed {
 		return decideManagedSession(ev, d, rec)
 	}
-	if *rec.ActualBinding != ev.Binding {
-		d.Mode, d.Reason = seam.ContinuationImport, "selected_binding_changed"
+	if !seam.SameNativeThreadOwner(*rec.ActualBinding, ev.Binding) {
+		d.Mode, d.Reason = seam.ContinuationImport, "selected_account_or_route_changed"
 		return d, nil
 	}
 	if !rec.NativeHome.IsZero() || (rec.Continuation != nil && !rec.Continuation.NativeHome.IsZero()) {

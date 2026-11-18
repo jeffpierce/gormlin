@@ -33,7 +33,7 @@ func (a *Authority) prepareNativeContext(ctx context.Context, job *dispatchJob, 
 		a.mu.Lock()
 		job.op.forceContextSummary = false
 		a.mu.Unlock()
-		req.Keyframe += " | Native context compaction requested; there is no reusable provider session yet. This request initializes its native context from retained history."
+		req.Keyframe += " | Native context compaction requested; there is no reusable provider session yet. This request starts a new native thread from Gormlin's summary of the conversation."
 		prepared, err := contextplan.Project(req, nil)
 		if err == nil {
 			a.logPreparedContext(job, req, prepared, nil, "dispatch")
@@ -72,9 +72,12 @@ func (a *Authority) prepareNativeContext(ctx context.Context, job *dispatchJob, 
 		a.mu.Lock()
 		job.op.forceContextSummary = false
 		a.mu.Unlock()
-		req.Keyframe += " | The previous native thread could not be reused. No remote compaction was performed; this request initializes a fresh native context from retained host history."
-		a.log.Info("message: native compaction selected canonical history import", "module", "message", "operation_id", job.op.operationID,
-			"conversation_id", job.cmd.ConversationID, "mode", decision.Mode, "reason", decision.Reason)
+		req.Keyframe += " | The previous native thread could not be reused. No remote compaction was performed; this request starts a new native thread from Gormlin's summary of the conversation."
+		a.log.Info("message: native compaction found no reusable thread; new thread starts from Gormlin's summary", "module", "message",
+			"operation_id", job.op.operationID, "conversation_id", job.cmd.ConversationID, "mode", decision.Mode, "reason", decision.Reason)
+		if nativeThreadNeedsSummary(req) {
+			return a.prepareNativeSummarySeed(ctx, job, adapter, req, budgeted)
+		}
 		prepared, err := contextplan.Project(req, nil)
 		if err == nil {
 			a.logPreparedContext(job, req, prepared, nil, "dispatch")

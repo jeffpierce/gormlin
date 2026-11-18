@@ -11,34 +11,32 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// The app-server has no native transcript import; historical content remains
-// data under historical_messages while typed image inputs stay native.
+// contextPacket wraps the current input only when it needs structure: images
+// travel as typed app-server inputs addressed by slot, and harness recovery
+// text rides beside the person's words. Saved history is never sent to Codex:
+// a resumed thread holds Codex's own (compacted) history, and a new thread
+// starts from Gormlin's summary, which arrives in the current input
+// (seam.DispatchRequest.CurrentPromptInput). Plain text goes as plain text.
 type contextPacket struct {
-	Type               string           `json:"type"`
-	HistoryNote        string           `json:"history_note,omitempty"`
-	HistoricalMessages []contextMessage `json:"historical_messages"`
-	HarnessRecovery    string           `json:"harness_recovery,omitempty"`
-	CurrentUserInput   contextMessage   `json:"current_user_input"`
-	ImageInputNote     string           `json:"image_input_note,omitempty"`
+	Type             string         `json:"type"`
+	HarnessRecovery  string         `json:"harness_recovery,omitempty"`
+	CurrentUserInput contextMessage `json:"current_user_input"`
+	ImageInputNote   string         `json:"image_input_note,omitempty"`
 }
 
 type contextMessage struct {
-	Role       string        `json:"role"`
-	MessageID  seam.OpaqueID `json:"message_id,omitempty"`
-	Generation int           `json:"message_generation,omitempty"`
-	Content    *seam.Content `json:"content"`
-	entry      int
+	Role    string        `json:"role"`
+	Content *seam.Content `json:"content"`
 }
 
-// buildBoundedContextInputs projects one immutable transcript snapshot plus
-// current input and is the dispatch path: verified images travel as app-server
-// image inputs after a slot map, an import is bounded to the model window, and
+// buildBoundedContextInputs projects the current input for turn/start:
+// verified images travel as app-server image inputs after a slot map, and
 // images are shrunk until the request fits the transport frame. A request that
 // still cannot fit is a named local refusal.
-func buildBoundedContextInputs(ctx context.Context, history seam.Transcript, current seam.Content, importHistory bool, budget importBudget,
+func buildBoundedContextInputs(ctx context.Context, history seam.Transcript, current seam.Content,
 	frameBytes int) ([]appserver.UserInput, contextImportReport, error) {
 	var report contextImportReport
-	packet, plain, err := buildContextPacket(history, current, importHistory)
+	packet, plain, err := buildContextPacket(history, current)
 	if err != nil {
 		return nil, report, nativeContextImportError{cause: err}
 	}
@@ -49,9 +47,6 @@ func buildBoundedContextInputs(ctx context.Context, history seam.Transcript, cur
 			return nil, report, err
 		}
 		return appserver.TextInput(plain), report, nil
-	}
-	if importHistory {
-		report = boundHistory(packet, budget)
 	}
 	images, err := projectContextImages(packet)
 	if err != nil {
@@ -70,7 +65,7 @@ func buildBoundedContextInputs(ctx context.Context, history seam.Transcript, cur
 	return append(inputs, images...), report, nil
 }
 
-func buildContextPacket(history seam.Transcript, current seam.Content, importHistory bool) (*contextPacket, string, error) {
+func buildContextPacket(history seam.Transcript, current seam.Content) (*contextPacket, string, error) {
 	current = projectUnsupportedContextBlocks(current, nil)
 	if err := validateContextContent(current, "current_user_input"); err != nil {
 		return nil, "", err
@@ -79,66 +74,13 @@ func buildContextPacket(history seam.Transcript, current seam.Content, importHis
 	if history.Recovery != nil {
 		recovery = history.Recovery.Text
 	}
-	if !importHistory {
-		if allText(current) && recovery == "" {
-			return nil, joinText(current), nil
-		}
-		return &contextPacket{
-			Type:             "gormlin.codex.context.v1",
-			HarnessRecovery:  recovery,
-			CurrentUserInput: contextMessage{Role: "user", Content: contentPointer(current)},
-		}, "", nil
-	}
-
-	messages := make([]contextMessage, 0, len(history.Entries)*2)
-	for i, entry := range history.Entries {
-		if entry.WorkingTurns != nil {
-			for j, workingTurn := range entry.WorkingTurns.Turns {
-				role := string(workingTurn.Role)
-				if role != string(seam.WorkingTurnUser) && role != string(seam.WorkingTurnAssistant) {
-					return nil, "", fmt.Errorf("codex context: historical_messages[%d].working_turns[%d] has unsupported role %q", i, j, role)
-				}
-				path := fmt.Sprintf("historical_messages[%d].working_turns[%d]", i, j)
-				content := projectUnsupportedContextBlocks(stripHostNotices(workingTurn.Content), nil)
-				if err := validateContextContent(content, path); err != nil {
-					return nil, "", err
-				}
-				messages = append(messages, contextMessage{
-					Role: role, MessageID: entry.MessageID, Generation: entry.MessageGeneration, entry: i,
-					Content: &content,
-				})
-			}
-			continue
-		}
-		input := projectUnsupportedContextBlocks(entry.Input, nil)
-		if err := validateContextContent(input, fmt.Sprintf("historical_messages[%d].input", i)); err != nil {
-			return nil, "", err
-		}
-		messages = append(messages, contextMessage{
-			Role: "user", MessageID: entry.MessageID, Generation: entry.MessageGeneration, entry: i,
-			Content: contentPointer(input),
-		})
-		if entry.Response == nil {
-			messages = append(messages, contextMessage{
-				Role: "assistant", MessageID: entry.MessageID, Generation: entry.MessageGeneration, entry: i,
-				Content: nil,
-			})
-			continue
-		}
-		response := projectUnsupportedContextBlocks(stripHostNotices(*entry.Response), nil)
-		if err := validateContextContent(response, fmt.Sprintf("historical_messages[%d].response", i)); err != nil {
-			return nil, "", err
-		}
-		messages = append(messages, contextMessage{
-			Role: "assistant", MessageID: entry.MessageID, Generation: entry.MessageGeneration, entry: i,
-			Content: contentPointer(response),
-		})
+	if allText(current) && recovery == "" {
+		return nil, joinText(current), nil
 	}
 	return &contextPacket{
-		Type:               "gormlin.codex.context.v1",
-		HistoricalMessages: messages,
-		HarnessRecovery:    recovery,
-		CurrentUserInput:   contextMessage{Role: "user", Content: contentPointer(current)},
+		Type:             "gormlin.codex.context.v1",
+		HarnessRecovery:  recovery,
+		CurrentUserInput: contextMessage{Role: "user", Content: contentPointer(current)},
 	}, "", nil
 }
 

@@ -85,6 +85,9 @@ type dispatchJob struct {
 	// provider refused its images (image_provider_rejection.go): every later
 	// request replaces non-newest images with placeholders.
 	providerRejectedImages bool
+	// nativeThreadSeed is set while Gormlin summarizes the whole conversation
+	// so a new native thread starts from that summary (context_native_seed.go).
+	nativeThreadSeed bool
 }
 
 func (job *dispatchJob) latestHumanInputID() seam.OpaqueID {

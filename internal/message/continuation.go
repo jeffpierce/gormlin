@@ -15,7 +15,6 @@ func (a *Authority) continuationControl(ctx context.Context, job *dispatchJob, h
 	}
 	classifier, ok := a.classifier.(seam.ContinuationClassifier)
 	target := nativeCompactionTarget(job)
-	unresolvedCompaction := false
 	if a.nativeContextCheckpoints != nil && history.Continuation != nil && history.Continuation.Receipt != nil {
 		checkpoint, err := a.nativeContextCheckpoints.LoadNativeContextCheckpoint(ctx, target, history.Continuation.Receipt.ReceiptID)
 		if err != nil {
@@ -23,11 +22,6 @@ func (a *Authority) continuationControl(ctx context.Context, job *dispatchJob, h
 		}
 		snapshot := *history.Continuation
 		snapshot.NativeContextCheckpoint = checkpoint
-		unresolved, err := a.nativeContextCheckpoints.LoadUnresolvedNativeContextCompaction(ctx, target, history.Continuation.Receipt.ReceiptID)
-		if err != nil {
-			return nil, recoveryFailure("native_compaction_intent_unavailable", "The retained native compaction intent could not be read: "+err.Error())
-		}
-		unresolvedCompaction = unresolved != nil
 		history.Continuation = &snapshot
 	}
 	store, storeOK := a.store.(seam.ContinuationStore)
@@ -37,7 +31,7 @@ func (a *Authority) continuationControl(ctx context.Context, job *dispatchJob, h
 	currentBinding := policyCurrentBinding(job)
 	currentRouteModel := policyCurrentRouteModel(job)
 	evidence := seam.ContinuationEvidence{NativeCatalogRefresh: job.nativeRefresh, History: history, Binding: currentBinding, RouteModel: currentRouteModel,
-		Credential: handle, NativeHome: job.provider.nativeHome, NativeCompactionUnresolved: unresolvedCompaction}
+		Credential: handle, NativeHome: job.provider.nativeHome}
 	decision, failure := classifier.DecideContinuation(ctx, evidence)
 	if failure != nil {
 		return nil, failure

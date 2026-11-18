@@ -23,13 +23,15 @@ func testImageBlock(data []byte) seam.ContentBlock {
 func TestBuildContextInputPlainTextWithoutHistory(t *testing.T) {
 	got, err := buildContextInput(seam.Transcript{}, seam.Content{Blocks: []seam.ContentBlock{
 		{Type: seam.ContentBlockText, Text: "one"}, {Type: seam.ContentBlockText, Text: "two"},
-	}}, false)
+	}})
 	if err != nil || got != "one\n\ntwo" {
 		t.Fatalf("plain projection = %q, %v", got, err)
 	}
 }
 
-func TestBuildContextInputPreservesOrderedHistoryAndNestedToolData(t *testing.T) {
+// Codex keeps user messages through its own compaction, so saved history sent
+// as input stays in the thread's context for good. It is never sent.
+func TestBuildContextInputNeverSendsSavedHistory(t *testing.T) {
 	history := seam.Transcript{Entries: []seam.TranscriptEntry{{
 		MessageID: "m1", MessageGeneration: 3, Outcome: seam.OutcomeCompleted,
 		Input: seam.TextContent("old question"), Response: &seam.Content{Blocks: []seam.ContentBlock{{
@@ -37,61 +39,35 @@ func TestBuildContextInputPreservesOrderedHistoryAndNestedToolData(t *testing.T)
 			ToolResult: &seam.ToolResult{ToolCallID: "call-1", Content: seam.TextContent("tool answer")},
 		}}},
 	}}}
-	got, err := buildContextInput(history, seam.TextContent("new question"), true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var packet struct {
-		HistoricalMessages []contextMessage `json:"historical_messages"`
-		CurrentUserInput   contextMessage   `json:"current_user_input"`
-	}
-	if err := json.Unmarshal([]byte(got), &packet); err != nil {
-		t.Fatal(err)
-	}
-	if len(packet.HistoricalMessages) != 2 || packet.HistoricalMessages[0].Role != "user" || packet.HistoricalMessages[1].Role != "assistant" {
-		t.Fatalf("history roles/order = %#v", packet.HistoricalMessages)
-	}
-	if packet.CurrentUserInput.Role != "user" || !strings.Contains(got, "tool answer") || !strings.Contains(got, "call-1") {
-		t.Fatalf("packet lost current or tool provenance: %s", got)
+	got, err := buildContextInput(history, seam.TextContent("new question"))
+	if err != nil || got != "new question" {
+		t.Fatalf("projection = %q, %v; want only the current input", got, err)
 	}
 }
 
-func TestBuildContextInputsPreservesNestedImagesAsTypedInputs(t *testing.T) {
+func TestBuildContextInputsSendsCurrentImagesAsTypedInputs(t *testing.T) {
 	image := testImageBlock([]byte("verified screenshot bytes"))
-	history := seam.Transcript{Entries: []seam.TranscriptEntry{{
-		Input: seam.TextContent("old"), Response: &seam.Content{Blocks: []seam.ContentBlock{{
-			Type:       seam.ContentBlockToolResult,
-			ToolResult: &seam.ToolResult{Content: seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: "captured"}, image}}},
-		}}},
-	}}}
-	inputs, err := buildContextInputs(history, seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: "look"}, image}}, true)
-	if err != nil || len(inputs) != 3 || inputs[0].Type != "text" || inputs[1].Type != "image" || inputs[2].Type != "image" {
+	inputs, err := buildContextInputs(seam.Transcript{}, seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: "look"}, image}})
+	if err != nil || len(inputs) != 2 || inputs[0].Type != "text" || inputs[1].Type != "image" {
 		t.Fatalf("typed inputs = %#v, %v", inputs, err)
 	}
 	if !strings.Contains(inputs[0].Text, "image_input_slot") || strings.Contains(inputs[0].Text, image.URI) || strings.Contains(inputs[0].Text, base64.StdEncoding.EncodeToString([]byte("verified screenshot bytes"))) {
 		t.Fatalf("context packet leaked reference or bytes: %s", inputs[0].Text)
 	}
-	if inputs[1].URL != inputs[2].URL || !strings.HasPrefix(inputs[1].URL, "data:image/png;base64,") {
-		t.Fatalf("native image payloads = %#v", inputs[1:])
+	if !strings.HasPrefix(inputs[1].URL, "data:image/png;base64,") {
+		t.Fatalf("native image payload = %#v", inputs[1])
 	}
 }
 
-func TestBuildContextInputImportsUnsupportedMediaByAttachmentReference(t *testing.T) {
+func TestBuildContextInputSendsUnsupportedMediaByAttachmentReference(t *testing.T) {
 	audio := seam.ContentBlock{Type: seam.ContentBlockAudio, URI: "gormlin-objects://sha256/ab/cd/abcd", MediaType: "audio/wav", Size: 44}
-	history := seam.Transcript{Entries: []seam.TranscriptEntry{{
-		MessageID: "prior", Input: seam.TextContent("question"),
-		Response: &seam.Content{Blocks: []seam.ContentBlock{{
-			Type:       seam.ContentBlockToolResult,
-			ToolResult: &seam.ToolResult{ToolCallID: "call-audio", Content: seam.Content{Blocks: []seam.ContentBlock{audio}}},
-		}}},
-	}}}
-	got, err := buildContextInput(history, seam.TextContent("follow up"), true)
+	got, err := buildContextInput(seam.Transcript{}, seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: "follow up"}, audio}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"audio attachment was not attached as media", "audio/wav", "44 bytes", audio.URI, "call-audio", "follow up"} {
+	for _, want := range []string{"audio attachment was not attached as media", "audio/wav", "44 bytes", audio.URI, "follow up"} {
 		if !strings.Contains(got, want) {
-			t.Fatalf("native import fallback omitted %q: %s", want, got)
+			t.Fatalf("attachment fallback omitted %q: %s", want, got)
 		}
 	}
 	if strings.Contains(got, "base64,") {

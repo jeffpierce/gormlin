@@ -12,8 +12,8 @@ import (
 // Codex's model/list carries no context window, but the app-server caches
 // the ChatGPT model catalog in $CODEX_HOME/models_cache.json, including each
 // model's context_window and the effective share Codex actually uses. That is
-// the same number Codex later reports as modelContextWindow, so the meter and
-// import budget agree with Codex before the first turn completes.
+// the same number Codex later reports as modelContextWindow, so the meter
+// agrees with Codex before the first turn completes.
 const (
 	modelsCacheFile     = "models_cache.json"
 	maxModelsCacheBytes = 8 << 20
@@ -22,19 +22,6 @@ const (
 type modelWindow struct {
 	tokens int64
 	source string
-}
-
-// managedModelWindow is the import budget's window for one dispatch. An
-// unknown window falls back to the Codex default and says so in the source.
-func managedModelWindow(home string, model string) (int64, string) {
-	windows, cause := readModelWindows(home)
-	if window, ok := windows[model]; ok {
-		return window.tokens, window.source
-	}
-	if cause == "" {
-		cause = "model_not_in_cache"
-	}
-	return 0, "default:" + cause
 }
 
 // readModelWindows returns effective windows by model slug from one managed

@@ -16,27 +16,16 @@ func validateSelectedHome(ev seam.ContinuationEvidence) *seam.TypedError {
 	return nil
 }
 
-// Route replacement can advance its generation without changing the selected
-// model or account. Native storage follows the pinned account, not that counter.
-func sameNativeSelection(a, b seam.BindingCoordinate) bool {
-	return seam.SameNativeSelection(a, b)
-}
-
-func sameRouteModelSelection(a, b *seam.RouteModelCoordinate) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return seam.SameNativeRouteModelSelection(a, b)
-}
-
 // decideManagedSession continues the recorded thread when it belongs to the
-// selected account, home, route and model. The turn that recorded it may have
-// completed, failed, been stopped or been interrupted: its outcome is never a
-// reason to leave the thread. A sign-in refresh (a new credential generation
-// of the same account) keeps the thread; another account does not.
+// selected account, home and route. The model is chosen per turn, so a model
+// change continues the thread (seam.SameNativeThreadOwner). The turn that
+// recorded it may have completed, failed, been stopped or been interrupted:
+// its outcome is never a reason to leave the thread. A sign-in refresh (a new
+// credential generation of the same account) keeps the thread; another
+// account does not.
 func decideManagedSession(ev seam.ContinuationEvidence, d seam.ContinuationDecision, rec *seam.Receipt) (seam.ContinuationDecision, *seam.TypedError) {
-	if !sameNativeSelection(*rec.ActualBinding, ev.Binding) || !sameRouteModelSelection(rec.ActualRouteModel, ev.RouteModel) {
-		d.Mode, d.Reason = seam.ContinuationImport, "selected_binding_changed"
+	if !seam.SameNativeThreadOwner(*rec.ActualBinding, ev.Binding) {
+		d.Mode, d.Reason = seam.ContinuationImport, "selected_account_or_route_changed"
 		return d, nil
 	}
 	if rec.NativeHome.Validate() != nil || rec.NativeHome != ev.NativeHome || rec.Continuation == nil || rec.Continuation.NativeHome != rec.NativeHome {

@@ -129,9 +129,9 @@ func TestRemoteImportUsesNewThreadAndCanonicalHistory(t *testing.T) {
 				}
 			}
 			history := seam.Transcript{Entries: []seam.TranscriptEntry{{MessageID: "prior", Input: seam.TextContent("canonical prior user"), Response: contentPtr(seam.TextContent("canonical prior answer"))}}}
-			input, err := buildContextInput(history, seam.TextContent("current request"), control.Decision.Mode == seam.ContinuationImport)
-			if err != nil || !containsAll(input, "canonical prior user", "canonical prior answer", "current request") {
-				t.Fatalf("import input=%q err=%v", input, err)
+			input, err := buildContextInput(history, seam.TextContent("current request"))
+			if err != nil || input != "current request" {
+				t.Fatalf("input=%q err=%v; saved history must never be sent to Codex", input, err)
 			}
 		})
 	}

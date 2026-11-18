@@ -143,10 +143,12 @@ func estimatedChunks(remainingBytes, consumedBytes int) int {
 	return max(1, (remainingBytes+consumedBytes-1)/consumedBytes)
 }
 
-func compactionKindLabel(manual, overflow bool) string {
+func compactionKindLabel(manual, nativeThreadSeed, overflow bool) string {
 	switch {
 	case manual:
 		return "manual"
+	case nativeThreadSeed:
+		return "native_thread_start"
 	case overflow:
 		return "overflow_recovery"
 	default:
@@ -160,6 +162,8 @@ func compactionTitle(kind string) string {
 		return "Compacting context"
 	case "overflow_recovery":
 		return "Compacting context (the provider rejected the request as too long)"
+	case "native_thread_start":
+		return "Summarizing the conversation for a new Codex thread"
 	default:
 		return "Compacting context (the conversation outgrew its window)"
 	}

@@ -12,24 +12,15 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// prepareProviderContext operates only on detached request views. Accepted
-// commands, transcript rows, working journals and queued inputs retain identity.
-// The prepared request carries the window it was budgeted against.
-func (a *Authority) prepareProviderContext(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
-	req seam.DispatchRequest) (seam.DispatchRequest, error) {
-	job.hostToolPolicy, _ = adapter.(seam.HostToolWindowPolicy)
-	var budgeted *seam.DispatchContextBudget
-	prepared, err := a.prepareBudgetedContext(ctx, job, adapter, req, &budgeted)
-	prepared.ContextBudget = budgeted
-	return prepared, err
-}
-
-func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
+// prepareHostContext is Gormlin's own context preparation: it applies the
+// saved summary checkpoint and writes a new one when the conversation needs
+// it, when the person asked (/compact), or when a new native thread must start
+// from a summary (job.nativeThreadSeed).
+func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
 	req seam.DispatchRequest, budgeted **seam.DispatchContextBudget) (result seam.DispatchRequest, resultErr error) {
-	req.ContextPreparationNoEffect = nil
 	store, supported := a.store.(seam.ContextCheckpointStore)
-	if req.Purpose == "" && req.Binding.ExecutionMode == seam.ExecutionModeNativeAgent {
-		return a.prepareNativeContext(ctx, job, adapter, req, budgeted)
+	if job.nativeThreadSeed && !supported {
+		return req, errors.New("the conversation store cannot save the summary a new native thread starts from")
 	}
 	if !supported || req.Purpose != "" {
 		prepared, err := contextplan.Project(req, nil)
@@ -107,6 +98,7 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 	a.mu.Lock()
 	manual := job.op.forceContextSummary
 	a.mu.Unlock()
+	forced := manual || job.nativeThreadSeed // summarize everything now
 	a.log.Debug("message: context preparation budget observed", "module", "message",
 		"operation_id", job.op.operationID, "conversation_id", job.cmd.ConversationID,
 		"estimated_body_tokens", bodyTokens, "estimated_tool_tokens", toolTokens,
@@ -114,7 +106,7 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 		"estimated_input_tokens", before, "preparation_budget", window,
 		"window_observed", observed != nil || measurement.Status == "observed", "usable_tokens", budget.UsableTokens,
 		"reply_reserve_tokens", budget.ReplyReserveTokens, "manual", manual)
-	if !budget.Viable && !manual && job.contextOverflow == nil {
+	if !budget.Viable && !forced && job.contextOverflow == nil {
 		// The reserve is capped at half the window, so this needs an invalid
 		// policy: automatic compaction is off for this request, and says so.
 		a.logContextBudgetNotViable(job, measurement, window, budget)
@@ -127,7 +119,7 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 		req.Keyframe = projected.Keyframe
 	}
 	automaticRequired := false
-	if !manual {
+	if !forced {
 		automaticRequired = a.observedContextSummaryRequired(job, checkpoint, policy, budget, measurement)
 		automaticRequired = automaticRequired || job.contextOverflow != nil // the provider already rejected it
 		if !automaticRequired {
@@ -136,7 +128,7 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 		}
 	}
 	keepTail := contextKeepTail(window, budget, toolTokens)
-	if manual {
+	if forced {
 		keepTail = 0
 	}
 	selection, err := prepareContextSourcePlan(req, checkpoint, keepTail, automaticRequired)
@@ -167,7 +159,7 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 		"window_observed", observed != nil, "window_source", measurement.WindowSource,
 		"measurement_source", measurement.MeasurementSource, "covered_generation", plan.CoveredGeneration,
 		"covered_working_sequence", plan.CoveredWorkingSequence)
-	kind := compactionKindLabel(manual, job.contextOverflow != nil)
+	kind := compactionKindLabel(manual, job.nativeThreadSeed, job.contextOverflow != nil)
 	compactStarted, summaryBytes := time.Now(), 0
 	card := newCompactionCard(job.policyStream, job.cmd.MessageID, compactionTitle(kind),
 		fmt.Sprintf("preparing, %s of history to summarize", approxBytes(len(plan.Source))))
@@ -236,6 +228,8 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 		EstimatedTokensBefore: before}
 	if manual {
 		created.Trigger = "manual"
+	} else if job.nativeThreadSeed {
+		created.Trigger = "native_thread_start"
 	}
 	created.Trigger = job.contextOverflowTrigger(created.Trigger)
 	if checkpoint != nil {
@@ -255,7 +249,7 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 	candidate := prepared
 	candidate.ContextCheckpointFact = created.HostFact()
 	created.EstimatedTokensAfter = contextplan.Estimate(candidate) + toolTokens
-	if !manual && created.EstimatedTokensAfter >= before {
+	if !forced && created.EstimatedTokensAfter >= before {
 		return req, errContextNotReduced
 	}
 	if created.EstimatedTokensAfter > fitLimit {
