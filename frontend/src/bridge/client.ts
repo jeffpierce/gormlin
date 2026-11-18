@@ -1,3 +1,7 @@
+import { bindRequestBookmarks } from './requestBookmarks';
+import { createPendingRequests } from './pendingRequests';
+import type { RequestObservation } from './clientTypes';
+export type { RequestObservation } from './clientTypes';
 import { withOperationCleanup } from './operationCleanup';
 import { createTransport, type FlatEnvelope, type Transport } from './transport';
 import { readReady } from './clientReady';
@@ -21,6 +25,9 @@ import { failure, isObject, mintId, noHost, numberValue, stringValue, type Accep
 export type { FlatEnvelope, Transport, OperationHandle, OperationTracker, SchemaEvent, Accepted, BridgeErrorReply, BridgeFailure, CancelReply, HostClientOptions, HostReady, SendInput, TranscriptReply };
 export type HostClient = ReturnType<typeof composeClientRequests> & {
   ready(): Promise<HostReady>;
+  subscribeRequestObservations(fn: (observation: RequestObservation) => void): () => void;
+  unresolvedRequests(): readonly RequestObservation[];
+  requestBookmarks: import('./requestBookmarks').BookmarkStore;
   lastReady(): HostReady | null;
   subscribeHostReady(listener: (ready: HostReadyIdentity) => void): () => void;
   hostState(): 'host' | 'no-host';
@@ -45,7 +52,11 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
   let coordinates: Pick<HostReady, 'standing_agent_id' | 'conversation_id' | 'conversation_head_id' | 'conversation_generation'> | null = null;
   let readyPromise: Promise<HostReady> | null = null;
   let resolveReady: ((value: HostReady) => void) | null = null;
-  const pending = new Map<string, { schemas: readonly string[]; resolve: (value: unknown) => void; reject: (reason: BridgeFailure) => void; timer: ReturnType<typeof setTimeout> | undefined }>(); const directReads = new Set<string>();
+  const pending = createPendingRequests(transport); const directReads = new Set<string>();
+  const requestBookmarks = bindRequestBookmarks(transport, pending);
+  let rejectReady: ((reason: BridgeFailure) => void) | null = null;
+  let readyTimer: ReturnType<typeof setTimeout> | undefined;
+  let epoch = transport.connection?.().epoch ?? 0;
   const errorListeners = new Set<(reply: BridgeErrorReply) => void>();
   /** Host progress fan-out for request families; message events use their typed tracker. */
   const eventListeners = new Set<(event: SchemaEvent) => void>();
@@ -68,17 +79,17 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
   const directAdmission = createReadAdmission({ maxInflight: 2, maxWaiting: 32, failure,
     onEvent: (event) => observeAdmission('foreground', event) });
   const requestNow = (kind: string, schema_version: string, payload: JsonObject, schemas: readonly string[], deadlineMs: number, correlation_id: string): Promise<unknown> => {
-    if (hostState() === 'no-host') return Promise.reject(noHost(schema_version, correlation_id));
     requestedSchemas.add(schema_version);
-    // A command sent with deadline 0 waits for the host's reply with no clock (sign-in, enrollment,
-    // and an archive or delete that applies after the conversation's running reply).
-    return new Promise((resolve, reject) => { const timer = kind === 'command' && deadlineMs === 0 ? undefined : setTimeout(() => { pending.delete(correlation_id); reject(failure('reply-timeout', schema_version, correlation_id, 'No correlated host reply arrived before the deadline.')); }, deadlineMs);
-      pending.set(correlation_id, { schemas, resolve, reject, timer }); const sent = transport.send({ kind, schema_version, correlation_id, payload });
-      if (!sent.ok) { pending.delete(correlation_id); clearTimeout(timer); reject(noHost(schema_version, correlation_id)); }
-    });
+    // A zero-deadline command waits for its actual reply, whatever its schema.
+    // Recovery bookkeeping is observational: a storage fault must not block the action.
+    try { requestBookmarks.reserve({ kind, schema_version, correlation_id, payload }, stringValue((readyState as unknown as JsonObject | null)?.host_incarnation)); }
+    catch (cause) { console.warn('bridge.bookmarks.reserve_failed', { schema_version, correlation_id, cause: cause instanceof Error ? cause.name : 'storage failure' }); }
+    return pending.request({ kind, schema_version, correlation_id, payload }, schemas,
+      kind === 'command' && deadlineMs === 0 ? undefined : deadlineMs,
+      stringValue((readyState as unknown as JsonObject | null)?.host_incarnation));
   };
   const request: ClientRequest = (kind, schema_version, payload, schemas, deadlineMs = timeoutMs, observeCorrelation): Promise<unknown> => { let correlation_id: string;
-    try { correlation_id = mintId(); observeCorrelation?.(correlation_id); } catch (cause: unknown) { return Promise.reject(cause); } const polling = isPollingRead(kind, schema_version, payload); if (!polling && hostState() === 'no-host') return Promise.reject(noHost(schema_version, correlation_id));
+    try { correlation_id = mintId(); observeCorrelation?.(correlation_id); } catch (cause: unknown) { return Promise.reject(cause); } const polling = isPollingRead(kind, schema_version, payload);
     if (polling) return readAdmission.submit({ schema: schema_version, correlation_id, deadline: Date.now() + deadlineMs,
       canDispatch: () => hostState() === 'no-host' ? 'unavailable' : directReads.size > 0 ? 'waiting' : 'ready', dispatch: (remaining) => requestNow(kind, schema_version, payload, schemas, remaining, correlation_id) });
     if (kind !== 'query') return requestNow(kind, schema_version, payload, schemas, deadlineMs, correlation_id);
@@ -139,66 +150,76 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
       const current = flat.kind === 'reply' && typeof flat.correlation_id === 'string'
         ? pending.get(flat.correlation_id) : undefined;
       if (current) {
-        pending.delete(flat.correlation_id); clearTimeout(current.timer);
-        current.reject(failure(inbound.reason === 'unknown-schema-version' ? 'unexpected-reply' : 'malformed-reply',
+        pending.settle(flat.correlation_id, { error: failure(inbound.reason === 'unknown-schema-version' ? 'unexpected-reply' : 'malformed-reply',
           flat.schema_version, flat.correlation_id,
           inbound.reason === 'unknown-schema-version' ? 'The correlated host reply schema was not expected.'
-            : `The correlated host reply was malformed (${inbound.reason}).`));
+            : `The correlated host reply was malformed (${inbound.reason}).`) });
       }
       return;
     }
     if (inbound.schema_version === Schema.HostReady) {
       const parsedReady = readReady(inbound.payload);
-      if (!parsedReady) { console.warn('bridge.client.malformed_ready', inbound.payload); return; }
+      if (!parsedReady) { console.warn('bridge.client.malformed_ready'); return; }
       const ready = freezeReadyIdentity(parsedReady);
       readyState = ready; observeCoordinates(ready);
       const resolve = resolveReady;
+      clearTimeout(readyTimer); readyTimer = undefined; rejectReady = null;
       resolveReady = null; readyPromise = null;
       readySubscriptions.publish(ready);
       resolve?.(readyState ?? ready);
       return;
     }
+    if (inbound.schema_version === Schema.MessageAccepted) { requestBookmarks.accepted(inbound.correlation_id as string, inbound.payload); pending.accepted(inbound.correlation_id as string, inbound.payload); }
     if (inbound.kind === 'event') {
       ingestEvent(inbound);
       const payload = isObject(inbound.payload) ? (inbound.payload as JsonObject) : {};
-      eventListeners.forEach((listener) => listener({ schema_version: inbound.schema_version,
-        correlation_id: inbound.correlation_id as string, payload }));
+      eventListeners.forEach((listener) => { try { listener({ schema_version: inbound.schema_version,
+        correlation_id: inbound.correlation_id as string, payload }); } catch { console.warn('bridge.client.event_listener_failed'); } });
     }
     const correlation_id = inbound.correlation_id as string;
     if (inbound.schema_version === Schema.BridgeError) {
       const payload = isObject(inbound.payload) ? (inbound.payload as JsonObject) : {};
-      errorListeners.forEach((listener) => listener({ schema_version: inbound.schema_version, correlation_id, payload }));
+      errorListeners.forEach((listener) => { try { listener({ schema_version: inbound.schema_version, correlation_id, payload }); } catch { console.warn('bridge.client.error_listener_failed'); } });
     }
     const current = pending.get(correlation_id);
     if (!current) return;
     if (inbound.kind !== 'reply' && inbound.schema_version !== Schema.MessageAccepted) return;
-    pending.delete(correlation_id); clearTimeout(current.timer);
     if (inbound.schema_version === Schema.BridgeError) {
       const payload = isObject(inbound.payload) ? (inbound.payload as JsonObject) : {};
       const code = stringValue(payload.code);
       // The host's closed cause_type travels with the rejection so a surface can
       // render one glyph+word for the refusal without parsing the message.
       const cause_type = asRefusalCause(payload.cause_type);
-      current.reject(code
+      pending.settle(correlation_id, { error: code
         ? { ...failure(code, inbound.schema_version, correlation_id, stringValue(payload.message) ?? code),
           ...(cause_type === undefined ? {} : { cause_type }) }
-        : failure('malformed-reply', inbound.schema_version, correlation_id, 'The bridge error reply has no typed code.'));
+        : failure('malformed-reply', inbound.schema_version, correlation_id, 'The bridge error reply has no typed code.') });
     } else if (current.schemas.includes(inbound.schema_version)) {
-      current.resolve(inbound.payload);
+      pending.settle(correlation_id, { value: inbound.payload });
     } else {
-      current.reject(failure('unexpected-reply', inbound.schema_version, correlation_id, 'The correlated reply schema was not expected.'));
+      pending.settle(correlation_id, { error: failure('unexpected-reply', inbound.schema_version, correlation_id, 'The correlated reply schema was not expected.') });
     }
   };
+  transport.subscribeConnection?.((status) => {
+    if (status.epoch === epoch && status.phase !== 'closed') return;
+    epoch = status.epoch; readyState = null; coordinates = null;
+    const cause = status.cause ?? 'The host connection was replaced.';
+    pending.disconnect(cause);
+    clearTimeout(readyTimer); readyTimer = undefined;
+    rejectReady?.(failure('disconnected', Schema.HostReady, null, cause));
+    resolveReady = null; rejectReady = null; readyPromise = null;
+    directAdmission.wake(); readAdmission.wake();
+  });
   transport.subscribe((env) => handleInbound(env));
   const ready = (): Promise<HostReady> => {
     if (readyState) return Promise.resolve(readyState);
     if (hostState() === 'no-host') return Promise.reject(noHost(Schema.HostReady));
     if (readyPromise) return readyPromise;
     readyPromise = new Promise<HostReady>((resolve, reject) => {
-      resolveReady = resolve;
-      setTimeout(() => {
+      resolveReady = resolve; rejectReady = reject;
+      readyTimer = setTimeout(() => {
         if (!resolveReady) return;
-        resolveReady = null; readyPromise = null;
+        resolveReady = null; rejectReady = null; readyPromise = null; readyTimer = undefined;
         reject(failure('reply-timeout', Schema.HostReady, null, 'The host ready event did not arrive before the deadline.'));
       }, timeoutMs);
     });
@@ -263,7 +284,7 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
       observeCoordinates({ ...coordinates, conversation_head_id: reply.head_id, conversation_generation: reply.generation });
     }
   });
-  return { ...composeClientRequests(request, subscribeEvents, recovery), ready, lastReady, subscribeHostReady: readySubscriptions.subscribe, hostState, send, cancel, loadTranscript, sendRaw, request, subscribeErrors, subscribeEvents };
+  return { subscribeRequestObservations: pending.subscribeRequestObservations, unresolvedRequests: requestBookmarks.snapshot, requestBookmarks, ...composeClientRequests(request, subscribeEvents, recovery), ready, lastReady, subscribeHostReady: readySubscriptions.subscribe, hostState, send, cancel, loadTranscript, sendRaw, request, subscribeErrors, subscribeEvents };
 }
 
 // One client per page. Every host message reaches every client on the shared transport, and a client

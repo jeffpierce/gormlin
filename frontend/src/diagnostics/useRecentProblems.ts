@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { subscribePushedRead } from '../bridge/stateTopic';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { createPushedReadController, ReadInvalidated, type PushedReadController } from '../bridge/stateTopic';
+import type { RecoveryContext } from '../bridge/reconnectController';
+import { usePaneRecoveryReader, type PaneRecoveryScope } from '../shell/paneRecovery';
 import type { HostClient } from '../bridge/client';
 import type { HostDiagnosticsReply } from '../bridge/generated/hostDiagnostics.gen';
 
@@ -13,51 +15,111 @@ function storedSeen(session: string): number {
   } catch { return 0; /* storage can be disabled */ }
 }
 
+export interface RecentProblemsRecoveryOptions {
+  readonly visible?: boolean;
+  readonly scope?: PaneRecoveryScope;
+}
+
 /**
- * Host errors recorded this session that the operator has not seen in
- * Admin > Diagnostics. Warnings are log lines for diagnosis: they are listed
- * there and never counted in front of the person using the app. Several views share one cursor: the Diagnostics view
- * marks everything through newest_seq as seen, and every other observer
- * (the Admin rail badge, the top bar's host-problem chip) re-reads it.
+ * Shared session-keyed acknowledgment cursor for Diagnostics, the Admin rail
+ * and the host-problem chip. Warnings are listed, never counted as problems.
+ * The ring sequence belongs to reply.session_id (diaghost.Service), not the
+ * transport epoch. A reconnect must not erase the operator's seen history.
  */
-export function useRecentProblems(client: HostClient, active: boolean) {
+export function useRecentProblems(client: HostClient, active: boolean,
+  { visible = true, scope }: RecentProblemsRecoveryOptions = {}) {
   const [reply, setReply] = useState<HostDiagnosticsReply | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [unseen, setUnseen] = useState(0);
+  const [stale, setStale] = useState(true);
   const seen = useRef<{ session: string; seq: number } | null>(null);
-  useEffect(() => {
-    let live = true;
-    let inFlight = false; let again = false;
-    const poll = async () => {
-      if (inFlight) { again = true; return; }
-      inFlight = true;
+  const owner = useRef<PushedReadController | null>(null);
+  const shown = useRef(visible);
+  shown.current = visible;
+
+  useLayoutEffect(() => {
+    const controller = createPushedReadController(client, 'diagnostics', async guard => {
       try {
-        const cursor = seen.current ? Math.max(seen.current.seq, storedSeen(seen.current.session)) : 0;
-        let result = await client.hostDiagnostics({ after_seq: 0, limit: active ? 200 : 0, count_errors_after_seq: cursor });
-        if (!live) return;
-        if (!seen.current || seen.current.session !== result.session_id) {
-          seen.current = { session: result.session_id, seq: storedSeen(result.session_id) };
-          if (!active && seen.current.seq > 0) result = await client.hostDiagnostics({ after_seq: 0, limit: 0, count_errors_after_seq: seen.current.seq });
-        } else seen.current = { ...seen.current, seq: cursor };
-        if (!live) return;
+        const previous = seen.current;
+        const cursor = previous ? Math.max(previous.seq, storedSeen(previous.session)) : 0;
+        let result = await client.hostDiagnostics({
+          after_seq: 0, limit: active ? 200 : 0, count_errors_after_seq: cursor,
+        });
+        guard.check();
+        const changedSession = !previous || previous.session !== result.session_id;
+        let nextSeen = { session: result.session_id,
+          seq: changedSession ? storedSeen(result.session_id) : cursor };
+        // Never count this session's errors against a previous session's sequence.
+        // Recount even when the new session's stored cursor is zero.
+        if (!active && changedSession && nextSeen.seq !== cursor) {
+          result = await client.hostDiagnostics({
+            after_seq: 0, limit: 0, count_errors_after_seq: nextSeen.seq,
+          });
+          guard.check();
+          if (result.session_id !== nextSeen.session) throw new ReadInvalidated();
+        }
+        guard.check();
         if (active) {
           const through = result.recent.newest_seq;
-          const advanced = through > seen.current.seq;
-          seen.current = { session: result.session_id, seq: through };
+          const advanced = through > nextSeen.seq;
+          nextSeen = { session: result.session_id, seq: through };
+          seen.current = nextSeen;
           try { localStorage.setItem(seenKey(result.session_id), String(through)); } catch { /* storage can be disabled */ }
           if (advanced) window.dispatchEvent(new Event(SEEN_EVENT));
-          setUnseen(0);
-        } else setUnseen(result.recent.errors_after);
-        setReply(result); setError(null);
-      } catch (cause) { if (live) setError(cause instanceof Error ? cause.message : 'Host diagnostics could not be read.'); }
-      finally { inFlight = false; }
-      if (live && again) { again = false; void poll(); }
+          setUnseen(previous => guard.isCurrent() ? 0 : previous);
+        } else {
+          seen.current = nextSeen;
+          const count = result.recent.errors_after;
+          setUnseen(previous => guard.isCurrent() ? count : previous);
+        }
+        const observed = result;
+        setReply(previous => guard.isCurrent() ? observed : previous);
+        setError(previous => guard.isCurrent() ? null : previous);
+        setStale(previous => guard.isCurrent() ? false : previous);
+        if (guard.recovery) console.info('host.pane.reader_recovered', {
+          pane: 'admin', reader: 'admin.recent-problems', epoch: guard.epoch, selection: active ? 'diagnostics' : 'badge',
+        });
+      } catch (cause) {
+        console.warn('host.pane.reader_failed', {
+          pane: 'admin', reader: 'admin.recent-problems', epoch: guard.epoch,
+          selection: active ? 'diagnostics' : 'badge',
+          cause: guard.isCurrent() ? 'diagnostics-read-failed' : 'superseded',
+        });
+        if (guard.isCurrent()) {
+          setError(previous => guard.isCurrent()
+            ? (cause instanceof Error ? cause.message : 'Host diagnostics could not be read.') : previous);
+          setStale(previous => guard.isCurrent() ? true : previous);
+        }
+        throw cause;
+      }
+    }, { isCurrent: () => shown.current, initialRead: false });
+    owner.current = controller;
+    const onSeen = () => {
+      if (!active) void controller.refresh().catch(() => undefined);
     };
-    const onSeen = () => { if (!active) void poll(); };
     window.addEventListener(SEEN_EVENT, onSeen);
-    // A new row in the host's ring is the push; the first read is made on subscribing.
-    const stop = subscribePushedRead(client, 'diagnostics', poll);
-    return () => { live = false; window.removeEventListener(SEEN_EVENT, onSeen); stop(); };
+    return () => {
+      window.removeEventListener(SEEN_EVENT, onSeen);
+      controller.dispose();
+      if (owner.current === controller) owner.current = null;
+    };
   }, [client, active]);
-  return { reply, error, unseen };
+
+  useLayoutEffect(() => {
+    setStale(true);
+    if (!visible) owner.current?.invalidate();
+    else void owner.current?.refresh().catch(() => undefined);
+  }, [client, active, visible]);
+
+  const refresh = useCallback(async (_epoch: number, context: RecoveryContext) => {
+    const controller = owner.current;
+    if (!controller) throw new ReadInvalidated();
+    await controller.refresh(context);
+  }, []);
+  const invalidate = useCallback(() => {
+    owner.current?.invalidate();
+    setStale(true);
+  }, []);
+  usePaneRecoveryReader({ id: 'admin.recent-problems', refresh, invalidate, visible }, scope);
+  return { reply, error, unseen, stale, refresh };
 }

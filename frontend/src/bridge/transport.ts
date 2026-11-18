@@ -1,19 +1,10 @@
-interface HostMessageEvent {
-  readonly data: unknown;
-}
-
-interface NativeHostChannel {
-  postMessage(message: string): void;
-  addEventListener(
-    type: 'message',
-    listener: (event: HostMessageEvent) => void,
-  ): void;
-}
+import { HostChannelPostError, type HostChannel } from './hostChannel';
+import type { ChannelStatus, SocketHostChannel } from './socketChannel';
 
 interface WindowWithHost extends Window {
-  readonly gormlinHost?: NativeHostChannel | null;
+  readonly gormlinHost?: HostChannel | null;
   readonly chrome?: {
-    readonly webview?: NativeHostChannel | null;
+    readonly webview?: HostChannel | null;
   };
 }
 
@@ -31,20 +22,27 @@ export type HostState =
 
 export type SendResult =
   | { ok: true }
-  | { ok: false; code: 'no-host' };
+  | { ok: false; code: 'no-host' | 'channel-error'; delivery: 'unsent' | 'uncertain'; cause: string };
+
+export type TransportOptions =
+  | { mode: 'native' }
+  | { mode: 'browser'; channel: SocketHostChannel };
 
 export interface Transport {
   send(env: FlatEnvelope): SendResult;
   subscribe(fn: (env: FlatEnvelope) => void): () => void;
   state(): HostState;
+  connection?(): ChannelStatus;
+  subscribeConnection?(fn: (status: ChannelStatus) => void): () => void;
+  replaceChannel?(channel: SocketHostChannel): void;
 }
 
 // One listener and decoder serve every page client that uses the same native
 // channel. Each client still owns its own correlated requests and subscribers.
-const transports = new WeakMap<NativeHostChannel, Transport>();
+const transports = new WeakMap<HostChannel, Transport>();
 
 type HostProbe =
-  | { state: 'host'; channel: NativeHostChannel }
+  | { state: 'host'; channel: HostChannel }
   | { state: 'no-host'; reason: string };
 
 
@@ -159,50 +157,56 @@ function decodeInbound(data: unknown): FlatEnvelope | undefined {
   };
 }
 
-export function createTransport(): Transport {
-  const probe = probeHost();
-  if (probe.state === 'host') {
+export function createTransport(options: TransportOptions = { mode: 'native' }): Transport {
+  const browser = options.mode === 'browser';
+  const probe: HostProbe = browser
+    ? { state: 'host', channel: options.channel }
+    : probeHost();
+  if (!browser && probe.state === 'host') {
     const existing = transports.get(probe.channel);
     if (existing !== undefined) return existing;
   }
-  const hostState = stateFromProbe(probe);
   const subscribers = new Set<(env: FlatEnvelope) => void>();
+  const connectionSubscribers = new Set<(status: ChannelStatus) => void>();
   let lastHostReady: FlatEnvelope | null = null;
+  let channel = probe.state === 'host' ? probe.channel : null;
+  let epoch = browser ? options.channel.status().epoch : 0;
+  let connection = browser ? options.channel.status() : null;
+  let stopStatus: (() => void) | null = null;
 
-  if (probe.state === 'host') {
-    probe.channel.addEventListener('message', (event: HostMessageEvent): void => {
+  const publishConnection = (status: ChannelStatus): void => {
+    if (!browser || status.epoch !== epoch) return;
+    connection = status;
+    if (status.phase === 'closed') lastHostReady = null;
+    connectionSubscribers.forEach((fn) => fn(status));
+  };
+  const attach = (next: HostChannel, nextEpoch: number): void => {
+    channel = next;
+    epoch = nextEpoch;
+    next.addEventListener('message', (event): void => {
+      if (channel !== next || epoch !== nextEpoch) return;
       let data: unknown;
-      try {
-        data = event.data;
-      } catch {
-        warnMalformed(0, 'unreadable message');
-        return;
-      }
-
+      try { data = event.data; } catch { warnMalformed(0, 'unreadable message'); return; }
       const bytes = inboundByteLength(data);
       let env: FlatEnvelope | undefined;
-      try {
-        env = decodeInbound(data);
-      } catch {
-        warnMalformed(bytes, 'unreadable envelope');
-        return;
-      }
-      if (env === undefined) {
-        warnMalformed(bytes, 'invalid envelope');
-        return;
-      }
-      if (env.kind === 'event' && env.schema_version === 'gormlin.host.ready.v1') {
-        lastHostReady = env;
-      }
+      try { env = decodeInbound(data); } catch { warnMalformed(bytes, 'unreadable envelope'); return; }
+      if (env === undefined) { warnMalformed(bytes, 'invalid envelope'); return; }
+      if (env.kind === 'event' && env.schema_version === 'gormlin.host.ready.v1') lastHostReady = env;
       subscribers.forEach((subscriber) => subscriber(env));
     });
+  };
+
+  if (channel !== null) attach(channel, epoch);
+  if (browser) {
+    stopStatus = options.channel.subscribeStatus(publishConnection);
   }
 
   const transport: Transport = {
     send(env: FlatEnvelope): SendResult {
-      if (hostState.state === 'no-host') {
+      if (channel === null) {
         noHostSend(env);
-        return { ok: false, code: 'no-host' };
+        const cause = probe.state === 'no-host' ? probe.reason : 'native host channel is unavailable';
+        return { ok: false, code: 'no-host', delivery: 'unsent', cause };
       }
 
       const message = JSON.stringify({
@@ -216,8 +220,15 @@ export function createTransport(): Transport {
       if (typeof message !== 'string') {
         throw new Error('bridge transport could not serialize envelope');
       }
-      hostState.post(message);
-      return { ok: true };
+      try {
+        channel.postMessage(message);
+        return { ok: true };
+      } catch (error) {
+        const delivery = error instanceof HostChannelPostError ? error.delivery : 'uncertain';
+        const cause = error instanceof Error ? error.message : 'host channel rejected the message';
+        if (browser && channel === options.channel) publishConnection(options.channel.status());
+        return { ok: false, code: 'channel-error', delivery, cause };
+      }
     },
 
     subscribe(fn: (env: FlatEnvelope) => void): () => void {
@@ -231,9 +242,29 @@ export function createTransport(): Transport {
     },
 
     state(): HostState {
-      return hostState;
+      if (channel === null) return { state: 'no-host', reason: probe.state === 'no-host' ? probe.reason : 'native host channel is unavailable' };
+      return { state: 'host', post: (message) => channel?.postMessage(message) };
     },
+    ...(browser ? {
+      connection: (): ChannelStatus => connection ?? options.channel.status(),
+      subscribeConnection(fn: (status: ChannelStatus) => void): () => void {
+        connectionSubscribers.add(fn);
+        if (connection !== null) fn(connection);
+        return (): void => { connectionSubscribers.delete(fn); };
+      },
+      replaceChannel(next: SocketHostChannel): void {
+        if (next.status().epoch <= epoch) throw new RangeError('replacement channel epoch must increase');
+        const previous = channel;
+        stopStatus?.();
+        stopStatus = null;
+        lastHostReady = null;
+        connection = next.status();
+        attach(next, connection.epoch);
+        stopStatus = next.subscribeStatus(publishConnection);
+        if (previous !== null && 'close' in previous && typeof previous.close === 'function') previous.close();
+      },
+    } : {}),
   };
-  if (probe.state === 'host') transports.set(probe.channel, transport);
+  if (!browser && probe.state === 'host') transports.set(probe.channel, transport);
   return transport;
 }
