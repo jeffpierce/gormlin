@@ -4,7 +4,7 @@ import type { RouteModelChoice } from './routeModelChoice';
 import { activateComposerModelOption, canSelectComposerModel } from './composerModelOption';
 import { releaseDateOf } from './modelLineGroups';
 import { composerModelNote, composerModelReason } from './composerModelReason';
-import { imageInputLabel, imageInputSupport } from '../bridge/modelCapabilities';
+import { imageInputCaption } from '../bridge/modelCapabilities';
 
 export function ComposerModelChoiceRow({ option, selected, duplicateDisplayLabel = false, facts, optionRef, onNavigate, onSelect }: {
   readonly option: ComposerModelOption; readonly selected: boolean;
@@ -24,7 +24,7 @@ export function ComposerModelChoiceRow({ option, selected, duplicateDisplayLabel
   const caption = [facts, chronology,
     // Only the unusual mode is named. "Ordinary" is the host's word for every other row and tells the operator nothing.
     option.mode === 'native_agent' ? 'Native agent' : '',
-    option.modelId && model ? imageInputLabel[imageInputSupport(option.capabilities)] : '',
+    option.modelId && model ? imageInputCaption(option.capabilities, option.routeModel?.route_type_id) : '',
     duplicateDisplayLabel && option.modelId ? `Model ID: ${option.modelId}` : option.modelId !== option.label ? option.modelId : '',
     composerModelReason(option.unavailableReason) ?? composerModelNote(option.modelNote)].filter(Boolean).join(' · ');
   return <button type="button" className="gormlinComposer__modelChoice" tabIndex={0}

@@ -27,7 +27,7 @@ import { useShellState } from './useShellState';
 import { useShellMode } from './useShellMode';
 import { useConversationControllers } from './useConversationControllers';
 import { composerChipState } from './composerChipState';
-import { imageInputSupport } from '../bridge/modelCapabilities';
+import { imageInputSupport, routeServesOtherMakersModels } from '../bridge/modelCapabilities';
 import { useComposerEffortEvent } from './useComposerEffortEvent';
 import { useEffortChipMutation } from './useEffortChipMutation';
 import { useBrowserDriving } from './useBrowserDriving';
@@ -201,7 +201,8 @@ function LayoutContent() {
     { value: host.active?.modelChoiceInheritedEffort ?? '', source: host.active?.modelChoiceInheritedSource ?? 'admin' }, host.permissionTier, selectedModel?.poolEffort);
   useComposerEffortEvent(host.client, modelPicker.debug, modelChip, thinking, effort);
   const imageInput = effectiveRouteChoice
-    ? { support: imageInputSupport(selectedModel?.capabilities), model: effectiveRouteChoice.vendor_model_id } : undefined;
+    ? { support: imageInputSupport(selectedModel?.capabilities), model: effectiveRouteChoice.vendor_model_id,
+      hostsOtherMakers: routeServesOtherMakersModels(effectiveRouteChoice.route_type_id) } : undefined;
   const effortMutation = useEffortChipMutation(host.setConversationEffort, host.activeId ?? '', announce);
   const transcriptContentRevision = transcriptRevision(host.messages);
   const chatSurface = <ChatSurface {...{

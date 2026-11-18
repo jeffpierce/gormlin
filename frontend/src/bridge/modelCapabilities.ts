@@ -46,6 +46,21 @@ export function imageInputSupport(capabilities: ModelCapabilities | undefined): 
 export const imageInputLabel: Readonly<Record<ImageInputSupport, string>> = {
   accepted: 'Accepts images', not_accepted: 'Text only, no images', not_reported: 'Image input not reported',
 };
+/**
+ * Whether a route serves many makers' models: Ollama and OpenAI-format hosts (OpenRouter, Fireworks and
+ * the like), where a listing that leaves image input out is a real unknown. Anthropic, OpenAI and Google
+ * serve their own models and publish what each accepts, so a listing that leaves it out is no doubt about
+ * it and nothing is said; a model that refuses an image says so through the provider when you send. A row
+ * whose route is not known is treated as a host.
+ */
+export function routeServesOtherMakersModels(routeTypeId: string | undefined): boolean {
+  return !routeTypeId || routeTypeId.startsWith('RT-OLLAMA-') || routeTypeId.startsWith('RT-OPENAI-COMPAT-');
+}
+/** The picker row's image words; empty when a model maker's own route simply did not list them. */
+export function imageInputCaption(capabilities: ModelCapabilities | undefined, routeTypeId: string | undefined): string {
+  const support = imageInputSupport(capabilities);
+  return support === 'not_reported' && !routeServesOtherMakersModels(routeTypeId) ? '' : imageInputLabel[support];
+}
 
 type Row = Record<string, unknown>;
 const isRow = (value: unknown): value is Row => value !== null && typeof value === 'object' && !Array.isArray(value);

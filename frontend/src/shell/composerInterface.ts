@@ -86,15 +86,18 @@ export interface ComposerFocusObservation {
   readonly settled: true;
 }
 
-export interface ComposerImageInput { readonly support: ImageInputSupport; readonly model: string }
+/** hostsOtherMakers: the route serves many makers' models (routeServesOtherMakersModels). */
+export interface ComposerImageInput { readonly support: ImageInputSupport; readonly model: string; readonly hostsOtherMakers: boolean }
 
 /**
- * Plain words for the attach control and the attached-image note; none when the model accepts images.
- * Unknown promises only what holds on every route: a route that sends no images yet (Gemini before
- * inlineData) refuses by name at send, and a provider that rejects images is named too.
+ * Plain words for the attach control and the attached-image note; none when the model accepts images,
+ * and none when a model maker's own route (Anthropic, OpenAI, Google) simply did not list image input:
+ * the maker publishes what its models accept. Unknown on a multi-maker host promises only what holds on
+ * every route: a route that sends no images yet refuses by name at send, and a provider that rejects
+ * images is named too.
  */
 export function imageInputNotes(input: ComposerImageInput | undefined): { attach: string; attached: string } | null {
-  if (!input || input.support === 'accepted') return null;
+  if (!input || input.support === 'accepted' || (input.support === 'not_reported' && !input.hostsOtherMakers)) return null;
   const model = input.model || 'The selected model';
   const mid = input.model || 'the selected model'; // mid-sentence the fallback is lowercase
   return input.support === 'not_accepted'
