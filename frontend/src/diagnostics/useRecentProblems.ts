@@ -4,9 +4,16 @@ import type { RecoveryContext } from '../bridge/reconnectController';
 import { usePaneRecoveryReader, type PaneRecoveryScope } from '../shell/paneRecovery';
 import type { HostClient } from '../bridge/client';
 import type { HostDiagnosticsReply } from '../bridge/generated/hostDiagnostics.gen';
+import { isBrowserView } from '../bridge/browserRuntime';
 
 const SEEN_EVENT = 'gormlin:diagnostics-seen';
 const seenKey = (session: string) => `gormlin.diag.seen.${session}`;
+
+function failureCode(cause: unknown): string {
+  if (typeof cause === 'object' && cause !== null && 'code' in cause
+    && typeof cause.code === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(cause.code)) return cause.code;
+  return cause instanceof ReadInvalidated ? 'read-invalidated' : 'unclassified';
+}
 
 function storedSeen(session: string): number {
   try {
@@ -84,6 +91,7 @@ export function useRecentProblems(client: HostClient, active: boolean,
           pane: 'admin', reader: 'admin.recent-problems', epoch: guard.epoch,
           selection: active ? 'diagnostics' : 'badge',
           cause: guard.isCurrent() ? 'diagnostics-read-failed' : 'superseded',
+          failure_code: failureCode(cause),
         });
         if (guard.isCurrent()) {
           setError(previous => guard.isCurrent()
@@ -108,7 +116,7 @@ export function useRecentProblems(client: HostClient, active: boolean,
   useLayoutEffect(() => {
     setStale(true);
     if (!visible) owner.current?.invalidate();
-    else void owner.current?.refresh().catch(() => undefined);
+    else if (!isBrowserView() || client.lastReady()) void owner.current?.refresh().catch(() => undefined);
   }, [client, active, visible]);
 
   const refresh = useCallback(async (_epoch: number, context: RecoveryContext) => {
