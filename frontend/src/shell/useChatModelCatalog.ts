@@ -85,7 +85,11 @@ export function useChatModelCatalog(client: HostClient, ready: HostReady | null,
       } finally { setTopologyBusy(previous => current() ? false : previous); }
     }, { initialRead: false, isCurrent: active });
     owner.current = queue;
-    const stopReady = client.subscribeHostReady(() => invalidate());
+    // The controller re-reads on its own host-ready signal, but this listener
+    // runs after it and its invalidate() discards that read; read again here
+    // (the controller's own invalidate-then-read pattern), or the topology view
+    // stays empty and the composer never lists a model.
+    const stopReady = client.subscribeHostReady(() => { invalidate(); void queue.refresh().catch(() => undefined); });
     return () => {
       stopReady(); queue.dispose();
       if (owner.current === queue) { owner.current = null; context.current = undefined; }
