@@ -199,18 +199,16 @@ export function useReviewReadOwner(input: Input) {
   });
   useLayoutEffect(() => { invalidate(); }, [input.run, input.view, input.demand, input.visible, invalidate]);
   usePaneRecoveryReader({ id: 'review', refresh: recover, invalidate, visible: input.visible });
+  // Read when the pane opens or what it shows changes; afterwards the host's review and config pushes
+  // re-read it. A change made outside Gormlin (git in a terminal) is read when the person comes back to
+  // this window. Nothing re-reads on a clock: each read toggles the pane's loading state, and a timed
+  // re-read made "No change to review" flash every two seconds.
   useEffect(() => {
     if (!input.enabled || !input.visible || !input.run) return;
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    // Git/landing has no push for every external transition. The polling exception
-    // uses exactly the same queue and observes one state; it never waits for landing.
-    const poll = async () => {
-      try { await refresh(); } catch { /* The owner marks retained observations stale. */ }
-      finally { if (alive) timer = setTimeout(() => void poll(), 2000); }
-    };
-    void poll();
-    return () => { alive = false; if (timer !== undefined) clearTimeout(timer); };
+    const read = () => { void refresh().catch(() => undefined); }; // the owner marks retained observations stale
+    read();
+    window.addEventListener('focus', read);
+    return () => window.removeEventListener('focus', read);
   }, [input.enabled, input.visible, input.run, input.view, input.demand, input.offeredKey, refresh]);
 
   const patch = useCallback((view: string, selected: string, change: (previous: Detail) => Detail) => {
