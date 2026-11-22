@@ -21,6 +21,9 @@ func (r *Runtime) admitContinuation(ctx context.Context, store terminalStore, pr
 	if decision.Reason == seam.GoalBoundaryReasonHostRestart {
 		wake.Input = goalHostRestartInput()
 	}
+	if decision.Reason == seam.GoalBoundaryReasonCrashRestart {
+		wake.Input = seam.TextContent(seam.GoalCrashRestartInput)
+	}
 	if parent != nil {
 		origin := *parent
 		wake.ParentWorkOriginID = &origin

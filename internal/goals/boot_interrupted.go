@@ -2,6 +2,7 @@ package goals
 
 import (
 	"log/slog"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -11,14 +12,19 @@ import (
 // Gormlin stopped: no worker survived the restart, so it waits for Resume.
 const InterruptedBlockerKind = "interrupted"
 
+// interruptedCause is the cause builds before the crash resume wrote on every
+// active goal at boot; the host-shutdown repair below still undoes it.
 const interruptedCause = "Gormlin stopped while this goal was active."
 
 // MarkInterruptedAtBoot runs once at startup, before any goal store exists.
 // The goal body is the one authority for a goal's state; the job envelope is
 // only its listing view, derived on every save. The shared jobs sweep leaves
 // goal envelopes alone, and this pass does the goal's own part:
-//   - an active goal has no worker any more, so its body becomes blocked with
-//     the interrupted cause (shown until the operator resumes it);
+//   - an active goal whose turn the previous process's orderly shutdown cut
+//     stays active and is continued once (host_restart.go);
+//   - any other active goal was cut by a crash: the first time it stays
+//     active and is continued once, a crash after that blocks it with the
+//     interrupted kind until the operator resumes it (crash_resume.go);
 //   - any other goal keeps its state, and an envelope that disagrees with the
 //     body (an older build's sweep relabeled paused goals) is re-derived.
 //
@@ -32,7 +38,7 @@ func MarkInterruptedAtBoot(jobs *jobfiles.Store, log *slog.Logger) (int, error) 
 	if err != nil {
 		return 0, err
 	}
-	interrupted := 0
+	interrupted, now := 0, time.Now().UTC()
 	for _, job := range list {
 		g, err := decodeGoal(job)
 		if err != nil {
@@ -49,7 +55,7 @@ func MarkInterruptedAtBoot(jobs *jobfiles.Store, log *slog.Logger) (int, error) 
 			// once (host_restart.go). Blocking it here would hand an orderly
 			// restart back to a human (gormlin_bugs:137).
 			log.Info("goal kept active at boot after host shutdown", "module", "goals", "receipt", true, "goal_id", job.ID,
-				"goal_revision", g.revision(), "decision", seam.GoalBoundaryInterruptedByHostShutdown, "effect", "the goal continues once after boot without a human Resume")
+				"goal_revision", g.revision(), "decision", seam.GoalBoundaryInterruptedByHostShutdown, "outcome", "kept_orderly", "effect", "the goal continues once after boot without a human Resume")
 		case before == seam.GoalBlocked && hostCut && g.body.Blocker != nil && g.body.Blocker.Kind == InterruptedBlockerKind:
 			// Repair: an earlier boot of a build without the case above blocked
 			// a goal whose turn was cut by host shutdown. Restore it to active.
@@ -58,8 +64,7 @@ func MarkInterruptedAtBoot(jobs *jobfiles.Store, log *slog.Logger) (int, error) 
 			log.Info("goal restored to active at boot after host shutdown", "module", "goals", "receipt", true, "goal_id", job.ID,
 				"goal_revision", g.revision(), "from_state", before, "repaired_blocker_kind", InterruptedBlockerKind, "effect", "the goal continues once after boot without a human Resume")
 		case before == seam.GoalActive:
-			blockInterrupted(g)
-			changed = true
+			changed = settleCrashCutAtBoot(g, now, log)
 		}
 		derived, err := g.encode()
 		if err != nil {
@@ -71,10 +76,10 @@ func MarkInterruptedAtBoot(jobs *jobfiles.Store, log *slog.Logger) (int, error) 
 		if err := jobs.Write(derived); err != nil {
 			return interrupted, err
 		}
-		if before == seam.GoalActive && changed {
+		if before == seam.GoalActive && g.body.State == seam.GoalBlocked {
 			interrupted++
 			logGoalLine(log, "goal interrupted at boot", before, g.body.State, "goal_id", job.ID, "goal_revision", g.revision(),
-				"from_state", before, "state", g.body.State, "blocker_kind", InterruptedBlockerKind, "blocker_cause", interruptedCause, "envelope_state", derived.State)
+				"from_state", before, "state", g.body.State, "blocker_kind", g.body.Blocker.Kind, "blocker_cause", g.body.Blocker.Cause, "envelope_state", derived.State)
 			continue
 		}
 		if changed {

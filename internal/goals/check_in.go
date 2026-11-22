@@ -20,6 +20,10 @@ type CheckInCandidate struct {
 	HostRestart            bool
 	InterruptedOperationID seam.OpaqueID
 	BootEpoch              seam.OpaqueID
+	// Crash marks a HostRestart candidate whose previous process crashed
+	// instead of shutting down: its one resume after a crash (crash_resume.go).
+	Crash            bool
+	CrashResumeCount int
 }
 
 // DueCheckIns lists the active goals whose latest boundary parked them on
@@ -35,9 +39,13 @@ func (s *Store) DueCheckIns(ctx context.Context, now time.Time, interval time.Du
 	}
 	var out []CheckInCandidate
 	for _, g := range goals {
-		if d, ok := hostInterrupted(g, s.started); ok {
-			out = append(out, CheckInCandidate{GoalID: g.id(), PrincipalID: g.body.PrincipalID, IdleSince: d.RecordedAt,
-				HostRestart: true, InterruptedOperationID: d.BoundaryOperationID, BootEpoch: s.epoch})
+		if claim, ok := hostInterrupted(g, s.started); ok {
+			candidate := CheckInCandidate{GoalID: g.id(), PrincipalID: g.body.PrincipalID, IdleSince: claim.At,
+				HostRestart: true, InterruptedOperationID: claim.OperationID, BootEpoch: s.epoch, Crash: claim.Crash}
+			if g.body.CrashResume != nil {
+				candidate.CrashResumeCount = g.body.CrashResume.Count
+			}
+			out = append(out, candidate)
 			continue
 		}
 		idle, parked := parkedSince(g)
@@ -65,10 +73,10 @@ func (s *Store) NextCheckIn(ctx context.Context, interval time.Duration) (time.T
 	}
 	var next time.Time
 	for _, g := range goals {
-		if d, ok := hostInterrupted(g, s.started); ok {
+		if claim, ok := hostInterrupted(g, s.started); ok {
 			// Due at once: the moment is the interruption itself, already past.
-			if next.IsZero() || d.RecordedAt.Before(next) {
-				next = d.RecordedAt
+			if next.IsZero() || claim.At.Before(next) {
+				next = claim.At
 			}
 			continue
 		}

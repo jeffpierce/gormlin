@@ -22,7 +22,8 @@ func settleInterruptedWork(l *homes.Homes, owner bool, log *slog.Logger) (string
 	}
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "jobs-interrupted", "count", interrupted)
 	// A goal's state lives in its goal body; the goals package settles an
-	// active goal from the earlier run as blocked (interrupted) there.
+	// active goal from the earlier run there: kept active after an orderly
+	// shutdown or a first crash, blocked (interrupted) after a second crash.
 	interruptedGoals, err := goalstore.MarkInterruptedAtBoot(l.Jobs, log)
 	if err != nil {
 		return "goals-interrupted", err

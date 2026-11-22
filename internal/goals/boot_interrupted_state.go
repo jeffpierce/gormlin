@@ -14,10 +14,10 @@ func lastDecisionInterruptedByHostShutdown(g *goal) bool {
 }
 
 // blockInterrupted blocks an active goal that no worker survived, with the
-// interrupted cause, as a system revision.
-func blockInterrupted(g *goal) {
+// interrupted kind and the given cause, as a system revision.
+func blockInterrupted(g *goal, cause string) {
 	g.body.State = seam.GoalBlocked
-	g.body.Blocker = &seam.GoalBlocker{Kind: InterruptedBlockerKind, Cause: interruptedCause}
+	g.body.Blocker = &seam.GoalBlocker{Kind: InterruptedBlockerKind, Cause: cause}
 	appendSystemRevision(g, seam.GoalBlocked)
 }
 
