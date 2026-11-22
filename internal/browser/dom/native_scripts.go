@@ -2,8 +2,13 @@ package dom
 
 import "strconv"
 
-func nativePageExpression(format string) string {
-	return nativePagePrefix + nativeFieldFunctions + "\n" + nativePageBody(format) + "\n})()"
+func nativePageExpression(format string, offset int) string {
+	paged := "false"
+	if format == "text" {
+		paged = "true"
+	}
+	vars := "var PAGED=" + paged + ",PAGE_OFFSET=" + strconv.Itoa(offset) + ";\n"
+	return nativePagePrefix + nativeReadablePageFunction + nativeFieldFunctions + "\n" + vars + nativePageBody(format) + "\n})()"
 }
 
 func nativePageBody(format string) string {
@@ -14,12 +19,13 @@ func nativePageBody(format string) string {
 	return `
 try {
   var elements=` + elements + `;
-  var text=readReadableText();
+  var page={offset:0,next:null,total:null},text;
+  if(PAGED){page=readReadablePage(PAGE_OFFSET);text=page.text;}else{text=readReadableText();}
   var result={
     url:clip(String(location.href||""),4096),
     title:clip(String(document.title||""),512),
     document_ready_state:(function(){try{var value=String(document.readyState||"");return value==="loading"||value==="interactive"||value==="complete"?value:(value===""?"unavailable":value.slice(0,64));}catch(_){return "unavailable";}})(),
-    text:text,elements:elements,viewport:readViewport(),
+    text:text,text_offset:page.offset,next_offset:page.next,total_chars:page.total,elements:elements,viewport:readViewport(),
     truncated:state.truncated,truncation_reasons:state.reasons,
     form_values:{read:fieldState.read,withheld:fieldState.withheld,withheld_reasons:fieldState.reasons},
     limits:{max_nodes:5000,max_elements:256,max_text_chars:20000,visited_nodes:state.visited,returned_elements:state.returned,root_candidate_scan_limited:state.rootScanLimited}
@@ -31,7 +37,7 @@ try {
 }
 
 const nativePagePrefix = `(function(){
-var state={visited:0,returned:0,truncated:false,reasons:[],rootScanLimited:false};
+var state={visited:0,returned:0,truncated:false,reasons:[],rootScanLimited:false,cap:5000,walkEnded:false};
 function noteTruncation(reason){state.truncated=true;if(state.reasons.indexOf(reason)<0)state.reasons.push(reason);}
 function clip(value,limit){value=String(value||"");if(value.length>limit){noteTruncation("field_char_limit");return value.substring(0,limit);}return value;}
 function readableTextNode(node){
@@ -49,7 +55,7 @@ function textWalk(root,limit,nodeLimit,markTruncated){
   if(!root)return "";
   var out="",walker=document.createTreeWalker(root,5,null),node,count=0,rawScanned=0;
   var rawScanLimit=Math.min(320000,Math.max(8192,limit*16));
-  while(count<nodeLimit&&state.visited<5000&&(node=nextWalked(walker))){
+  while(count<nodeLimit&&state.visited<state.cap&&(node=nextWalked(walker))){
     count++;state.visited++;
     if(!readableTextNode(node))continue;
     var raw=node.nodeType===1?fieldShownText(node,markTruncated):String(node.nodeValue||""),rawRemaining=rawScanLimit-rawScanned;
@@ -64,9 +70,10 @@ function textWalk(root,limit,nodeLimit,markTruncated){
     out+=segment;
     if(scanLimited)break;
   }
-  if(markTruncated&&(count>=nodeLimit||state.visited>=5000)&&nextWalked(walker)){
+  if(markTruncated)state.walkEnded=!node;
+  if(markTruncated&&(count>=nodeLimit||state.visited>=state.cap)&&nextWalked(walker)){
     if(count>=nodeLimit)noteTruncation("text_node_limit");
-    if(state.visited>=5000)noteTruncation("node_visit_limit");
+    if(state.visited>=state.cap)noteTruncation("node_visit_limit");
   }
   return out;
 }

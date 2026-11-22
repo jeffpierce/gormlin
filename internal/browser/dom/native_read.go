@@ -29,6 +29,9 @@ type PageRead struct {
 	Title              string                  `json:"title"`
 	DocumentReadyState string                  `json:"document_ready_state"`
 	Text               string                  `json:"text"`
+	TextOffset         int                     `json:"text_offset"`
+	NextOffset         *int                    `json:"next_offset,omitempty"`
+	TotalChars         *int                    `json:"total_chars,omitempty"`
 	Viewport           *ViewportGeometry       `json:"viewport,omitempty"`
 	Elements           []SnapshotElement       `json:"elements,omitempty"`
 	Truncated          bool                    `json:"truncated"`
@@ -59,12 +62,14 @@ func (e *NativeReadError) Unwrap() error         { return e.cause }
 func (e *NativeReadError) ReadErrorCode() string { return e.Code }
 
 const (
-	nativeMaxNodes     = 5000
-	nativeMaxElements  = 256
-	nativeMaxTextChars = 20000
-	nativeMaxURL       = 4096
-	nativeMaxTitle     = 512
-	nativeMaxSelector  = 1024
+	nativeMaxNodes = 5000
+	// nativeMaxPagedNodes is the walk ceiling for format=text, which pages.
+	nativeMaxPagedNodes = 50000
+	nativeMaxElements   = 256
+	nativeMaxTextChars  = 20000
+	nativeMaxURL        = 4096
+	nativeMaxTitle      = 512
+	nativeMaxSelector   = 1024
 )
 
 func NativeReadPage(ctx context.Context, eval NativeEvaluator, format string, expected *seam.BrowserReadContext) (PageRead, error) {
@@ -77,7 +82,11 @@ func NativeReadPage(ctx context.Context, eval NativeEvaluator, format string, ex
 	if format != "text" && format != "elements" {
 		return PageRead{}, &NativeReadError{Code: "invalid_request", cause: errors.New("unsupported page format")}
 	}
-	raw, nativeContext, err := eval(ctx, expected, nativePageExpression(format))
+	offset := textOffsetFrom(ctx)
+	if err := validTextOffset(format, offset); err != nil {
+		return PageRead{}, err
+	}
+	raw, nativeContext, err := eval(ctx, expected, nativePageExpression(format, offset))
 	if err != nil {
 		return PageRead{}, wrapNativeError(err)
 	}
@@ -265,8 +274,8 @@ func normalizeLimits(limits ReadLimits) ReadLimits {
 	limits.MaxNodes = defaults.MaxNodes
 	limits.MaxElements = defaults.MaxElements
 	limits.MaxTextChars = defaults.MaxTextChars
-	if limits.VisitedNodes < 0 || limits.VisitedNodes > nativeMaxNodes {
-		limits.VisitedNodes = nativeMaxNodes
+	if limits.VisitedNodes < 0 || limits.VisitedNodes > nativeMaxPagedNodes {
+		limits.VisitedNodes = nativeMaxPagedNodes
 	}
 	if limits.ReturnedElements < 0 || limits.ReturnedElements > nativeMaxElements {
 		limits.ReturnedElements = nativeMaxElements
