@@ -103,6 +103,11 @@ func refuse(ctx context.Context, fetchID, host string, f *failure, began time.Ti
 }
 
 func succeed(ctx context.Context, fetchID, host string, out outcome, began time.Time) (tools.ToolResult, error) {
+	if f := pdfFailure(out.page); f != nil {
+		slog.InfoContext(ctx, "web_fetch pdf not extracted", "module", module, "fetch_id", fetchID, "host", host,
+			"http_status", out.httpStatus, "content_type", mediaType(out.page.ContentType), "body_bytes", out.page.BodyBytes, "text_chars", len([]rune(out.page.Text)))
+		return refuse(ctx, fetchID, host, f, began)
+	}
 	body := "URL: " + out.page.URL + "\nTitle: " + out.page.Title + "\n\n" + out.page.Text
 	frame, err := untrustedcontent.Text(actionName, body)
 	if err != nil {
@@ -114,11 +119,17 @@ func succeed(ctx context.Context, fetchID, host string, out outcome, began time.
 	slog.InfoContext(ctx, "web_fetch finished", "module", module, "fetch_id", fetchID, "host", host,
 		"outcome", "ok", "http_status", out.httpStatus, "loads", out.loads, "popups_refused", out.popupsRefused,
 		"text_chars", textChars, "truncated", out.page.Truncated,
+		"document_ready_state", readyState(out.page.DocumentReadyState), "content_type", mediaType(out.page.ContentType),
 		"load_ms", out.loadMS, "settle_ms", out.settleMS, "read_ms", out.readMS, "duration_ms", time.Since(began).Milliseconds())
 	meta := fmt.Sprintf(actionName+" ok: fetch_id=%s http_status=%d text_chars=%d text_cap_chars=%d truncated=%t popups_refused=%d",
 		fetchID, out.httpStatus, textChars, TextCapChars, out.page.Truncated, out.popupsRefused)
 	if out.page.Truncated {
 		meta += " truncation_reasons=" + strings.Join(out.page.TruncationReasons, ",")
+	}
+	if textChars == 0 {
+		note := emptyNote(out.page)
+		slog.WarnContext(ctx, "web_fetch empty page", "module", module, "fetch_id", fetchID, "host", host, "effect", "page_returned_without_text", "detail", note)
+		meta += "\nnote: " + note
 	}
 	return tools.TextResult(meta + "\n" + frame.Text), nil
 }

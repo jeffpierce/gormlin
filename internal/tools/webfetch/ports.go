@@ -30,6 +30,11 @@ type Page struct {
 	Text              string
 	Truncated         bool
 	TruncationReasons []string
+
+	// Reported by the browser when it can; empty/zero means not reported.
+	ContentType        string // document.contentType, e.g. application/pdf
+	DocumentReadyState string
+	BodyBytes          int64 // decoded size of the main document; 0 = unknown
 }
 
 // Session is one open fetch browser. Close is always called exactly once.

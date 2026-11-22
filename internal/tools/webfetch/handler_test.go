@@ -88,3 +88,25 @@ func TestGateRefusesPastQueueDepthAndSpacesStarts(t *testing.T) {
 	}
 	stop()
 }
+
+func TestFetchPDFIsTypedNotSilentlyEmpty(t *testing.T) {
+	s := &fakeSession{events: make(chan Event, 2), page: Page{URL: "https://example.com/a.pdf", ContentType: "application/pdf", BodyBytes: 4096}}
+	s.events <- Event{Kind: EventLoadEnd, Aux: 200}
+	res, _ := handler(fakeOpener{s}, newGate(), nil)(context.Background(), call("https://example.com/a.pdf"))
+	for _, want := range []string{codePDFNotRead, "is a PDF", "4096 bytes", "text was not extracted"} {
+		if !res.IsError || !strings.Contains(res.Content, want) {
+			t.Errorf("pdf result missing %q: %+v", want, res)
+		}
+	}
+}
+
+func TestFetchEmptyNonPDFPageSaysSo(t *testing.T) {
+	s := &fakeSession{events: make(chan Event, 2), page: Page{URL: "https://example.com/", ContentType: "text/html; charset=utf-8", DocumentReadyState: "complete"}}
+	s.events <- Event{Kind: EventLoadEnd, Aux: 200}
+	res, _ := handler(fakeOpener{s}, newGate(), nil)(context.Background(), call("https://example.com/"))
+	for _, want := range []string{"text_chars=0", "document_ready_state=complete", "title_present=false", "content_type=text/html"} {
+		if res.IsError || !strings.Contains(res.Content, want) {
+			t.Errorf("empty-page result missing %q: %+v", want, res)
+		}
+	}
+}
