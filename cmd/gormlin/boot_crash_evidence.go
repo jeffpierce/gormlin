@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
+	goalstore "github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/singleinstance"
 )
 
@@ -26,17 +27,19 @@ var openDispatchKeys = []string{"dispatch_id", "action", "native_unit", "handle"
 // does a missing shutdown receipt become a WARN; any other session may still
 // be running (headless launches share the log and take no lock). On macOS and
 // Windows it also reports OS crash reports newer than that session's boot.
-func reportPreviousSession(log *slog.Logger, path string, cutoff previousCutoff, sessionID string, owner, crashReported bool) {
+// It returns how that ended window session ended, for the boot goal sweep;
+// Known is false unless this boot owns the window and found that session.
+func reportPreviousSession(log *slog.Logger, path string, cutoff previousCutoff, sessionID string, owner, crashReported bool) goalstore.PreviousExit {
 	sessions, err := diag.ScanPreviousSessions(path, diag.PreviousLogReadLimit, cutoff.at, sessionID)
 	if err != nil {
 		log.Error("previous session evidence unreadable", "effect", "previous_session_crash_cannot_be_reported", "module", "cli", "receipt", true,
 			"path", path, "cause", err.Error())
-		return
+		return goalstore.PreviousExit{}
 	}
 	if sessions.Newest == nil {
 		log.Info("previous session evidence", "module", "cli", "receipt", true, "found", false, "path", path,
 			"scan_cutoff", evidenceStamp(cutoff.at), "scan_cutoff_source", cutoff.source)
-		return
+		return goalstore.PreviousExit{}
 	}
 	prev := *sessions.Newest
 	windowID := ""
@@ -62,6 +65,11 @@ func reportPreviousSession(log *slog.Logger, path string, cutoff previousCutoff,
 		since = subject.LastRecordAt
 	}
 	reportPreviousCrashReports(log, since, subject.MainPID)
+	if !ended {
+		return goalstore.PreviousExit{}
+	}
+	return goalstore.PreviousExit{Known: true, Clean: subject.CleanExit && !crashReported,
+		RestartRequested: subject.RestartRequested, SessionID: subject.SessionID}
 }
 
 // reportUncleanExit: unless a crash trace explains it, records that stop without a shutdown, boot-failed or

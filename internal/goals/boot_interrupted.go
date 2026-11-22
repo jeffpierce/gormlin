@@ -22,6 +22,9 @@ const interruptedCause = "Gormlin stopped while this goal was active."
 // goal envelopes alone, and this pass does the goal's own part:
 //   - an active goal whose turn the previous process's orderly shutdown cut
 //     stays active and is continued once (host_restart.go);
+//   - an active goal parked on child work (no turn running) after a previous
+//     session known to have ended cleanly stays active untouched, for the
+//     check-in loop (crash_resume.go, kept_parked_clean_exit);
 //   - any other active goal was cut by a crash: the first time it stays
 //     active and is continued once, a crash after that blocks it with the
 //     interrupted kind until the operator resumes it (crash_resume.go);
@@ -30,7 +33,7 @@ const interruptedCause = "Gormlin stopped while this goal was active."
 //
 // A goal file whose body cannot be read is logged with its cause and left as
 // it is; the goal store reports the same cause when anything reads it.
-func MarkInterruptedAtBoot(jobs *jobfiles.Store, log *slog.Logger) (int, error) {
+func MarkInterruptedAtBoot(jobs *jobfiles.Store, previous PreviousExit, log *slog.Logger) (int, error) {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -64,7 +67,7 @@ func MarkInterruptedAtBoot(jobs *jobfiles.Store, log *slog.Logger) (int, error) 
 			log.Info("goal restored to active at boot after host shutdown", "module", "goals", "receipt", true, "goal_id", job.ID,
 				"goal_revision", g.revision(), "from_state", before, "repaired_blocker_kind", InterruptedBlockerKind, "effect", "the goal continues once after boot without a human Resume")
 		case before == seam.GoalActive:
-			changed = settleCrashCutAtBoot(g, now, log)
+			changed = settleCrashCutAtBoot(g, now, previous, log)
 		}
 		derived, err := g.encode()
 		if err != nil {

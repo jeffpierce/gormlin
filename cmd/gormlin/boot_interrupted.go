@@ -10,7 +10,9 @@ import (
 // settleInterruptedWork settles prior work only for the window recovery owner.
 // Write-capable headless launches now claim the profile too, but deliberately
 // retain their sweep-free behavior. Read-only dumps never reach this stage.
-func settleInterruptedWork(l *homes.Homes, owner bool, log *slog.Logger) (string, error) {
+// previous is how the previous window session ended (reportPreviousSession),
+// so it runs after that scan.
+func settleInterruptedWork(l *homes.Homes, owner bool, previous goalstore.PreviousExit, log *slog.Logger) (string, error) {
 	if !owner {
 		log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "jobs-interrupted",
 			"skipped", true, "reason", "not_window_recovery_owner")
@@ -23,8 +25,9 @@ func settleInterruptedWork(l *homes.Homes, owner bool, log *slog.Logger) (string
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "jobs-interrupted", "count", interrupted)
 	// A goal's state lives in its goal body; the goals package settles an
 	// active goal from the earlier run there: kept active after an orderly
-	// shutdown or a first crash, blocked (interrupted) after a second crash.
-	interruptedGoals, err := goalstore.MarkInterruptedAtBoot(l.Jobs, log)
+	// shutdown, parked through a clean exit, or a first crash; blocked
+	// (interrupted) after a second crash.
+	interruptedGoals, err := goalstore.MarkInterruptedAtBoot(l.Jobs, previous, log)
 	if err != nil {
 		return "goals-interrupted", err
 	}

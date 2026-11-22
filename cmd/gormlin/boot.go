@@ -170,11 +170,6 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	openedHomes = l
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "homes-open", "data_root", cfg.DataRoot)
 
-	// Stage: interrupted work. The window owner settles jobs and goals left
-	// running by a process that is gone (boot_interrupted.go).
-	if stage, err := settleInterruptedWork(l, instance.Primary() && !flags.noWindow, log); err != nil {
-		return failBoot(ctx, log, stage, err, l, fileSink, stderrSink, flags)
-	}
 	authority, startConfig, stopConfig, err := openLiveConfig(ctx, l, cfg, flags, profile.options, log, handler, loggingConsumer{slot: fileSink, diagnostics: diagnostics})
 	if err != nil {
 		return failBoot(ctx, log, "config-authority", err, l, fileSink, stderrSink, flags)
@@ -183,8 +178,13 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	if err := ring.SeedPreviousFormatBefore(observedPath, diag.PreviousLogReadLimit, observedFormat, previousSessionCutoff(bootStarted, instance).at); err != nil {
 		log.Warn("previous diagnostics could not be read from active log sink", "effect", "earlier_sessions_not_shown_in_diagnostics", "module", "cli", "cause", "previous_log_unreadable")
 	}
-	reportPreviousSession(log, observedPath, previousSessionCutoff(bootStarted, instance), sessionID, instance.Primary() && !flags.noWindow, crashReported)
+	previousExit := reportPreviousSession(log, observedPath, previousSessionCutoff(bootStarted, instance), sessionID, instance.Primary() && !flags.noWindow, crashReported)
 	defer stopConfig()
+	// Stage: interrupted work. The window owner settles jobs and goals left
+	// running by a process that is gone, knowing how it ended (boot_interrupted.go).
+	if stage, err := settleInterruptedWork(l, instance.Primary() && !flags.noWindow, previousExit, log); err != nil {
+		return failBoot(ctx, log, stage, err, l, fileSink, stderrSink, flags)
+	}
 	usageStore := buildUsageStore(l, authority, log)
 	transcripts, err := openBootTranscriptStore(l, authority.Current().Config, profile, log)
 	if err != nil {

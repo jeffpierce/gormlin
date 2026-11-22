@@ -18,7 +18,7 @@ import (
 func TestGoalCutByCrashIsContinuedOnceByTheNextBoot(t *testing.T) {
 	_, c, h, goal, _, coord := childWakeRetryFixture(t)
 	ctx := context.Background()
-	if n, err := goals.MarkInterruptedAtBoot(h.Jobs, nil); err != nil || n != 0 {
+	if n, err := goals.MarkInterruptedAtBoot(h.Jobs, goals.PreviousExit{}, nil); err != nil || n != 0 {
 		t.Fatalf("boot pass blocked the crash-cut goal: n=%d err=%v", n, err)
 	}
 	time.Sleep(5 * time.Millisecond)
