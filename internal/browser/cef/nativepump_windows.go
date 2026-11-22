@@ -107,10 +107,14 @@ func (p *nativePump) drain() {
 				"action", "continue_until_owner_shutdown")
 			continue
 		}
+		trace := traceWindowsInput(&msg) // input-route receipt: OS dequeue
 		p.begin("translate_dispatch", msg.hwnd, msg.message)
 		nativeTranslate.Call(uintptr(unsafe.Pointer(&msg)))
 		nativeDispatch.Call(uintptr(unsafe.Pointer(&msg)))
 		p.end()
+		if trace != 0 {
+			inputTrace.handed(time.Now(), trace) // Chromium's window procedure returned
+		}
 	}
 	duration := time.Since(start)
 	p.dequeued += uint64(count)

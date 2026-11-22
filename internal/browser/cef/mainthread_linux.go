@@ -142,6 +142,7 @@ func RunMainThread(run func() error) error {
 			startShutdown(loop.host)
 		}
 		if loop.host != nil && loop.engineState == cefEngineActive {
+			linuxInputTraceTurn(loop.host) // input-route receipts (input_trace_linux.go)
 			glibDispatchCount += uint64(C.shim_glib_dispatch(16))
 			now := time.Now()
 			if !now.Before(glibSummaryAt) {
