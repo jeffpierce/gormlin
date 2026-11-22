@@ -127,7 +127,7 @@ func (s *Store) controlDAGReplay(ctx context.Context, cmd seam.DAGTaskCommand) (
 			}
 			var release jobfiles.DAGReplayCompletion
 			if releaseErr := jobs.ReleaseDAGReplayUnstarted(ctx, begin.Job, &release); releaseErr != nil || !release.Committed {
-				return seam.DAGMutation{}, replayStorageError(releaseErr)
+				return seam.DAGMutation{}, s.replayStorageError(releaseErr, replayIdentOfJob(begin.Job, "release_unstarted"))
 			}
 			return seam.DAGMutation{}, err
 		}
