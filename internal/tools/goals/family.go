@@ -121,7 +121,7 @@ type params struct {
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{Name: FamilyName, InputSchema: goalReadSchema(), Description: "Manage this conversation's goal: a persistent objective with steps, budgets and a status. " +
 		"On your own judgment you may create one (one at a time, from an interactive turn of this conversation, not from a wake, a spawned child or a Jobs task; in Plan mode a goal starts from an approved plan instead), report progress, block it and complete it. " +
-		"A goal grants nothing new: permissions may name only tools your role grants and this access mode allows, and its turns run with the same role and mode. " +
+		"A goal grants nothing new: permissions may name only tools your role grants and this access mode allows, and its turns run with your role. An agent-set goal runs at the access mode it was created in, or narrower. " +
 		"pause, resume, stop, and revising anything other than steps need a clear request from the operator in the current input. The operator can pause or stop any goal, and a stopped goal stays stopped. " +
 		"Create omits goal_id and goal_revision. Every other mutation takes the exact goal_id and observed goal_revision from the goal context or a returned goal view; read only if you don't have them. The revision is recorded, not compared: commands apply to the latest state in order. " +
 		"progress takes a summary, optional step_updates and evidence_refs; block takes blocker_kind, blocker_cause and blocker_needs (what you need from the operator); complete takes a result summary and at least one evidence_refs entry. tag (goal_id, job_id) adds an already-running command job or Jobs run to the goal. " +
