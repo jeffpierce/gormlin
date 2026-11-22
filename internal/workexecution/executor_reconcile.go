@@ -93,7 +93,7 @@ func (e *Executor) sweepWork(ctx context.Context, revision uint64) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if e.delayed(enrollment.Command.WorkOriginID) {
+		if e.skipSettled(enrollment.Command.WorkOriginID) || e.delayed(enrollment.Command.WorkOriginID) {
 			continue
 		}
 		allow := sends < maxSendsPerTick
@@ -110,6 +110,7 @@ func (e *Executor) sweepWork(ctx context.Context, revision uint64) error {
 			}
 			e.hold(enrollment.Command.WorkOriginID, err)
 			e.enrollmentHeld(enrollment.Command.WorkOriginID, err, time.Since(start))
+			e.abandonIfExhausted(enrollment.Command.WorkOriginID, err)
 			continue
 		}
 		if n {
@@ -209,6 +210,9 @@ func (e *Executor) reconcileOne(ctx context.Context, enrollment seam.WorkExecuti
 		return false, err
 	}
 	if snapshot.RolloverPending {
+		return false, nil
+	}
+	if e.settleTerminal(enrollment.Command.WorkOriginID, snapshot) {
 		return false, nil
 	}
 	if snapshot.Stop != nil || snapshot.OperatorStop != nil || (snapshot.Invocation != nil && !successorReady) || !allowSend {

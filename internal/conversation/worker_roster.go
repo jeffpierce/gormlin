@@ -114,6 +114,7 @@ func (s *Store) readWorkerRosterPage(ctx context.Context, principal, parentConve
 	}
 	appendRow := func(row seam.WorkerRosterRow) {
 		pendingWorkerRosterRow(root, &row)
+		applyRosterAbandoned(&row)
 		page.Rows = append(page.Rows, row)
 	}
 	for _, x := range list {
