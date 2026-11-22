@@ -226,6 +226,7 @@ export interface BrowserObservation {
   readonly http_status?: number;
   readonly url?: string;
   readonly title?: string;
+  readonly title_observed: boolean;
   readonly loading: boolean;
   readonly observed_at: string;
 }

@@ -14,11 +14,14 @@ type BrowserObservation struct {
 	NativeEvent      string `json:"native_event,omitempty"`
 	RequestStatus    int    `json:"request_status"`
 	// Zero means this native phase supplied no HTTP response status.
-	HTTPStatus int       `json:"http_status,omitempty"`
-	URL        string    `json:"url,omitempty"`
-	Title      string    `json:"title,omitempty"`
-	Loading    bool      `json:"loading"`
-	ObservedAt time.Time `json:"observed_at"`
+	HTTPStatus int    `json:"http_status,omitempty"`
+	URL        string `json:"url,omitempty"`
+	Title      string `json:"title,omitempty"`
+	// TitleObserved is false from a new document until that document reports
+	// its own title; Title is then empty rather than the previous page's.
+	TitleObserved bool      `json:"title_observed"`
+	Loading       bool      `json:"loading"`
+	ObservedAt    time.Time `json:"observed_at"`
 }
 
 // BrowserNavigationReceipt settles only native command dispatch. CEF 126 does

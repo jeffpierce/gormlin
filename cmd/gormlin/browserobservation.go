@@ -131,8 +131,11 @@ func (b *browserWiring) observeNativeNavigation(ev cef.Event) {
 	b.observation.HTTPStatus = int(n.HTTPStatus)
 	if n.Phase == cef.NativeDocumentCreated {
 		b.observation.DocumentRevision++
+		// The previous document's title is not this document's; observations
+		// report it unknown until the title callback arrives.
+		tab.titlePending = true
 	}
-	revision, documentRevision := b.observation.Revision, b.observation.DocumentRevision
+	revision, documentRevision, titlePending := b.observation.Revision, b.observation.DocumentRevision, tab.titlePending
 	targetID, generation, secure := b.targetID, b.generation, tab.Secure
 	b.mu.Unlock()
 	if historyReason != "" {
@@ -143,7 +146,7 @@ func (b *browserWiring) observeNativeNavigation(ev cef.Event) {
 	}
 	b.log.Info("browser native observation", "module", "browser", "receipt", true,
 		"target_id", targetID, "generation", generation, "revision", revision,
-		"document_revision", documentRevision, "phase", n.Phase,
+		"document_revision", documentRevision, "title_pending", titlePending, "phase", n.Phase,
 		"handle", ev.Handle, "pre_attachment", preAttachment,
 		"native_browser_id", n.BrowserID, "native_frame_id", n.FrameID,
 		"native_request_id", strconv.FormatUint(n.RequestID, 10),

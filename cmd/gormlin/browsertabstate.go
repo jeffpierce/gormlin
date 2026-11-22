@@ -48,6 +48,7 @@ type browserTabState struct {
 	pinVersion       uint64
 	reopenOrder      uint64
 	reuseIntent      *tabHomeReuse
+	titlePending     bool          // a new document committed and has not yet reported its own title
 	navigationIntent seam.OpaqueID // latest explicit host intent, not a native document token
 	adoption         *browserPopupAdoption
 	creation         *browserTabCreation

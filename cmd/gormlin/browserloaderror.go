@@ -90,6 +90,7 @@ type titleKept struct {
 // for. The returned entry id is empty when the history title was applied.
 func (b *browserWiring) observeTitleLocked(tab *browserTabState, ev cef.Event) titleKept {
 	tab.Title = ev.Title
+	tab.titlePending = false
 	if ev.Handle != b.activeHandle {
 		return titleKept{}
 	}
