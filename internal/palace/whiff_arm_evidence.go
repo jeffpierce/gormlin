@@ -12,6 +12,15 @@
 // candidate's score as 0 and silently suppressed it, is replaced by the arm's
 // own gate-normalised score. The arm and its matched list are carried on the
 // candidate so the face's provenance tag can name the arm.
+//
+// SUPERSEDED IN PART (2026-11-22, gormlin_bugs:54, Jeff's ruling "stronger
+// lexer + logging"): the 2026-09-22 decision below that a lexical-only
+// candidate is admitted with no further test no longer holds for AUTOMATIC
+// whiffs. A lexical-only whiff candidate now needs 2+ distinct matched query
+// terms or a match in 2+ fields; one term in one field needs the dense arm too
+// (whiff_lexical_admission.go, applied in gather). This file still reports the
+// arm and score unchanged, explicit palace recall's gate is unchanged, and the
+// dense and anchor parts of the decision stand.
 package palace
 
 import "github.com/jeffpierce/gormlin/internal/seam"
@@ -31,7 +40,8 @@ import "github.com/jeffpierce/gormlin/internal/seam"
 // here and every later stage suppressed it, whatever its lexical evidence.
 //
 // The decision (2026-09-22): a candidate that cleared the gate by the BM25F
-// floor IS admitted; there is no cosine test for it. Ordering uses the arm's
+// floor IS admitted; there is no cosine test for it. (Lexical-only part
+// superseded for automatic whiffs on 2026-11-22; see the file header.) Ordering uses the arm's
 // own gate-normalised score (dense: cosine; lexical: bm25f / floor), no
 // invented number. So:
 //
@@ -132,7 +142,9 @@ func whiffDenseArmScore(evidence seam.PalaceRecallEvidence) (float64, bool) {
 // MatchedFields, filled verbatim from the one list recall publishes. A real
 // per-term list stays a LATER RECALL AMENDMENT, listed as one: it needs a new
 // field on seam.PalaceRecallEvidence and a lexical arm that reports per-term
-// hits, neither of which this file may mint.
+// hits, neither of which this file may mint. (2026-11-22: recall now carries
+// the distinct matched terms in-process as BM25FMatchedTerms, json:"-", read
+// only by the whiff admission rule; the wire and MatchedFields are unchanged.)
 func whiffLexicalArmScore(evidence seam.PalaceRecallEvidence) (float64, bool, []string) {
 	if !relevanceAtLeast(evidence.BM25FScore, RelevanceBM25FFloor) {
 		return 0, false, nil
