@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // activationBuffer bounds queued activations. A human clicking toasts cannot
@@ -25,6 +26,9 @@ type Holder struct {
 	// staleSocketRemoved records that a primary claim on macOS/Linux found
 	// and removed its previous owner's activation socket.
 	staleSocketRemoved bool
+
+	// acquiredAt is when a primary claim succeeded (stampAcquired).
+	acquiredAt time.Time
 
 	activations chan string
 

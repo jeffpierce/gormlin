@@ -34,7 +34,10 @@ type PreviousSession struct {
 	// Empty means the records simply stop: a crash, kill, or power loss.
 	EndedBy   string
 	CleanExit bool // EndedBy != ""
-	Records   int
+	// RestartRequested: an app.restart.requested receipt not later declined,
+	// so an orderly end was a restart rather than an ordinary quit.
+	RestartRequested bool
+	Records          int
 	// OpenDispatches counts InputDispatchingMessage records with no matching
 	// InputDispatchedMessage; LastOpenDispatch is the newest of them.
 	OpenDispatches   int
@@ -190,6 +193,7 @@ func (s *sessionScan) compact() {
 
 func (s *sessionScan) finish() PreviousSession {
 	sum := s.summary
+	sum.RestartRequested = s.restartRequested
 	if sum.EndedBy == "" && s.restartRequested {
 		// The records stop after an orderly restart quit was asked for and not
 		// declined: the quit is the evidence, not a crash.

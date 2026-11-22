@@ -1,16 +1,38 @@
 package singleinstance
 
-import "log/slog"
+import (
+	"log/slog"
+	"time"
+)
 
 // Acquire claims the data for a windowed host and accepts its activations.
 func Acquire(root string, log *slog.Logger) (*Holder, error) {
-	return acquire(root, log, true)
+	return stampAcquired(acquire(root, log, true))
 }
 
 // AcquireWriter uses the same exclusive claim without promising a window.
 // Its listener refuses activations rather than acknowledging undeliverable work.
 func AcquireWriter(root string, log *slog.Logger) (*Holder, error) {
-	return acquire(root, log, false)
+	return stampAcquired(acquire(root, log, false))
+}
+
+// stampAcquired records when a primary claim succeeded. Every earlier owner
+// of this root had released it by then (it holds ownership through its last
+// log flush), so its records are all older than this instant.
+func stampAcquired(h *Holder, err error) (*Holder, error) {
+	if h != nil && h.role == RolePrimary {
+		h.acquiredAt = time.Now().UTC()
+	}
+	return h, err
+}
+
+// AcquiredAt is when this primary claim succeeded; zero for a secondary,
+// an unsupported holder, or nil.
+func (h *Holder) AcquiredAt() time.Time {
+	if h == nil {
+		return time.Time{}
+	}
+	return h.acquiredAt
 }
 
 func activationQueue(window bool) chan string {
