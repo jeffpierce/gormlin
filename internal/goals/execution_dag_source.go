@@ -164,7 +164,7 @@ func (s *Store) captureRestartedDAGSource(request seam.GoalExecutionCapture, sou
 		ParentOperationID: source.CallerOperationID, WorkOriginID: source.WorkOriginID, Spec: record.Spec, CapturedAt: time.Now().UTC()}
 	s.ops.snapshots[snapshot.OperationID] = snapshot
 	s.ops.dagSources[request.OperationID] = *source
-	snapshot.ActivationReceipt = activationReceipt(g, snapshot.GoalRevision)
+	resolveSnapshotAuthority(g, &snapshot)
 	s.logEvent("jobs worker goal attribution from the run file", "receipt", true, "operation_id", request.OperationID, "run_id", source.RunID,
 		"caller_operation_id", source.CallerOperationID, "goal_id", source.RunGoalID, "goal_revision", source.RunGoalRevision,
 		"cause", "caller_operation_ended_with_earlier_process", "outcome", "goal_relinked_from_run")

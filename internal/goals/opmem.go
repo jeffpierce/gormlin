@@ -61,8 +61,24 @@ func (s *Store) snapshotFor(operation seam.OpaqueID) (seam.GoalExecutionSnapshot
 	if err != nil {
 		return seam.GoalExecutionSnapshot{}, false, err
 	}
-	snapshot.ActivationReceipt = activationReceipt(g, snapshot.GoalRevision)
+	resolveSnapshotAuthority(g, &snapshot)
 	return snapshot, true, nil
+}
+
+// resolveSnapshotAuthority reads, from the goal file, the activation receipt
+// for the snapshot's revision and, for a goal an agent set itself, the create
+// receipt's authority. A later operator resume does not remove that authority:
+// the goal still runs at the tier it was created in, or narrower.
+func resolveSnapshotAuthority(g *goal, snapshot *seam.GoalExecutionSnapshot) {
+	snapshot.ActivationReceipt = activationReceipt(g, snapshot.GoalRevision)
+	snapshot.AgentAuthority = nil
+	for _, r := range g.body.Receipts {
+		if r.Action == seam.GoalCreate && r.AgentAuthority != nil {
+			authority := *r.AgentAuthority
+			snapshot.AgentAuthority = &authority
+			return
+		}
+	}
 }
 
 // activationReceipt finds the newest create or resume receipt at or before the

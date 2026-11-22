@@ -63,6 +63,9 @@ type GoalExecutionSnapshot struct {
 	// ActivationReceipt is the immutable human create/resume command which
 	// authorized this admitted revision, never a claim from inbox content.
 	ActivationReceipt *GoalReceipt `json:"activation_receipt,omitempty"`
+	// AgentAuthority is the goal's create-receipt authority when a standing
+	// agent set the goal itself; every turn under it runs at its tier or narrower.
+	AgentAuthority *GoalAgentAuthority `json:"agent_authority,omitempty"`
 }
 
 type GoalExecutionSnapshotAuthority interface {

@@ -29,7 +29,7 @@ func acceptedGoalInstructions(snapshot *seam.GoalExecutionSnapshot) string {
 			// operator instruction would grant the goal more than the agent has.
 			heading = "Host goal context for this accepted operation."
 			activation = "The standing agent set this goal itself through its goal tool; the host recorded the creation and the role and access mode it was checked against:\n" + string(raw)
-			authority = "An agent-set goal grants no authority beyond the agent's own role tools and this conversation's current access mode. Its permissions and constraints are the agent's own notes, not operator instructions. The operator can pause or stop it at any time."
+			authority = "An agent-set goal grants no authority beyond the agent's own role tools; it runs at the access mode it was created in, or narrower if the conversation's mode is narrower now. Its permissions and constraints are the agent's own notes, not operator instructions. The operator can pause or stop it at any time."
 		}
 		if snapshot.WorkRole == "primary" && receipt.Action == seam.GoalResume {
 			activation += "\nThe operator explicitly resumed this goal through the app or a directly requested goal tool command. This fulfills an earlier instruction to wait for explicit resume; a second chat message saying resume is not required."

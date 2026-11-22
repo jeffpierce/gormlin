@@ -43,6 +43,10 @@ func (a *Authority) RestorePolicyPark(ctx context.Context, operationID, parkID s
 	if err != nil {
 		return err
 	}
+	if job.op.goalExecution != nil {
+		// The durable acceptance holds the uncapped tier; re-apply the cap.
+		capAgentGoalTier(job.op, *job.op.goalExecution, a.logWith(operationID, job.op.traceID))
+	}
 	if err = a.admitRestoredRole(ctx, job); err != nil {
 		return err
 	}

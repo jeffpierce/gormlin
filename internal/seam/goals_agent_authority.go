@@ -3,9 +3,9 @@ package seam
 // GoalAgentAuthority is the host's record that a standing agent set a goal
 // through its goal tool, and what that goal was checked against: the agent's
 // own role tools and the conversation's access mode at that moment. The goal
-// grants nothing beyond them. Its continuation turns are ordinary turns of the
-// same agent in the same conversation, so they resolve role and access mode
-// afresh from the operator's settings, never from the goal.
+// grants nothing beyond them. Its turns resolve role and access mode from the
+// operator's settings like any turn, then run at PermissionTier or narrower
+// (message capAgentGoalTier): widening the mode later never widens the goal.
 type GoalAgentAuthority struct {
 	StandingAgentID OpaqueID       `json:"standing_agent_id"`
 	Role            string         `json:"role"`

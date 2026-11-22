@@ -85,7 +85,7 @@ func (a *Authority) captureGoalExecution(ctx context.Context, job *dispatchJob, 
 		snapshot := reply.Snapshot
 		job.op.goalExecution = &snapshot
 		a.deriveGoalTitle(ctx, cmd, snapshot, log)
-		logAgentGoalTier(job.op, snapshot, log)
+		capAgentGoalTier(job.op, snapshot, log)
 	}
 	if err = a.retainGoalControlAdmissions(ctx, job, reply); err != nil {
 		job.op.goalCaptureErr = err

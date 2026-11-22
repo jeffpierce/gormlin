@@ -86,7 +86,7 @@ func (s *Store) CaptureGoalExecution(ctx context.Context, request seam.GoalExecu
 	snapshot := seam.GoalExecutionSnapshot{OperationID: request.OperationID, GoalID: g.id(), GoalRevision: g.revision(), PrincipalID: request.PrincipalID,
 		StandingAgentID: request.StandingAgentID, ConversationID: request.ConversationID, WorkRole: request.WorkRole, Spec: spec, CapturedAt: time.Now().UTC()}
 	s.ops.snapshots[snapshot.OperationID] = snapshot
-	snapshot.ActivationReceipt = activationReceipt(g, snapshot.GoalRevision)
+	resolveSnapshotAuthority(g, &snapshot)
 	s.logEvent("goal execution snapshot captured", "operation_id", snapshot.OperationID, "goal_id", snapshot.GoalID, "goal_revision", snapshot.GoalRevision, "work_role", snapshot.WorkRole)
 	return seam.GoalExecutionCaptureReply{Selected: true, Snapshot: snapshot}, nil
 }
