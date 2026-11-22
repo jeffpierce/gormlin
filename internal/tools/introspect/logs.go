@@ -50,8 +50,8 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (result t
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
-	if mode == "where" && (req.Filter != "" || req.Since != "" || req.Until != "" || req.Limit != "") {
-		return tools.ToolResult{}, fmt.Errorf("logs where does not accept filter, since, until, or limit")
+	if mode == "where" && (req.Filter != "" || req.Since != "" || req.Until != "") {
+		return tools.ToolResult{}, fmt.Errorf("logs where does not accept filter, since, or until; limit opts in to listing that many newest segments")
 	}
 	if mode == "search" {
 		if strings.TrimSpace(req.Filter) == "" {
@@ -80,7 +80,11 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (result t
 	var payload map[string]any
 	switch mode {
 	case "where":
-		payload, matched, err = renderLogWhere(ctx, info, files)
+		segmentLimit := 0
+		if req.Limit != "" {
+			segmentLimit = limit
+		}
+		payload, matched, err = renderLogWhere(ctx, info, files, segmentLimit)
 	case "search":
 		var filter *regexp.Regexp
 		filter, err = regexp.Compile("(?i)" + req.Filter)
@@ -190,20 +194,27 @@ func addScanNote(payload map[string]any, stats scanStats) {
 	}
 }
 
-func renderLogWhere(ctx context.Context, info diag.RetentionInfo, files []logFile) (map[string]any, int, error) {
+// renderLogWhere answers "where are the logs": directory, current file,
+// retention and a segment COUNT. Per-segment rows (newest first) are listed
+// only when segmentLimit > 0, i.e. the caller passed an explicit limit.
+func renderLogWhere(ctx context.Context, info diag.RetentionInfo, files []logFile, segmentLimit int) (map[string]any, int, error) {
 	activeBytes, activeExists := int64(0), false
 	if size, ok, err := regularFileSize(info.ActivePath); err != nil {
 		return nil, 0, err
 	} else if ok {
 		activeBytes, activeExists = size, true
 	}
-	segments := make([]any, 0, len(files)-1)
-	missingSegments := 0
+	segments := make([]any, 0, min(segmentLimit, len(files)-1))
+	missingSegments, segmentCount := 0, 0
 	for _, file := range files[1:] {
 		if _, ok, err := regularFileSize(file.path); err != nil {
 			return nil, 0, err
 		} else if !ok {
 			missingSegments++
+			continue
+		}
+		segmentCount++
+		if len(segments) >= segmentLimit {
 			continue
 		}
 		entry := map[string]any{"path": file.path, "compressed": file.compressed, "bytes": file.bytes}
@@ -240,11 +251,20 @@ func renderLogWhere(ctx context.Context, info diag.RetentionInfo, files []logFil
 		retention["oldest"] = info.Oldest.UTC().Format(time.RFC3339Nano)
 	}
 	current := map[string]any{"path": info.ActivePath, "exists": activeExists, "bytes": activeBytes}
-	payload := map[string]any{"mode": "where", "directory": info.Directory, "current_file": current, "segments": segments, "retention": retention, "truncated": false}
-	if missingSegments > 0 {
-		payload["note"] = fmt.Sprintf("%d segment(s) rotated or were pruned while location was being read.", missingSegments)
+	payload := map[string]any{"mode": "where", "directory": info.Directory, "current_file": current, "segment_count": segmentCount, "retention": retention, "truncated": false}
+	if segmentLimit > 0 {
+		payload["segments"] = segments
+		payload["segments_returned"] = len(segments)
+		if segmentCount > len(segments) {
+			appendNote(payload, fmt.Sprintf("Listed the newest %d of %d segments; raise limit up to %d to list more.", len(segments), segmentCount, maxLogLimit))
+		}
+	} else if segmentCount > 0 {
+		payload["note"] = fmt.Sprintf("%d retained segment(s) not listed; pass limit=N to list the newest N.", segmentCount)
 	}
-	return payload, len(segments), nil
+	if missingSegments > 0 {
+		appendNote(payload, fmt.Sprintf("%d segment(s) rotated or were pruned while location was being read.", missingSegments))
+	}
+	return payload, segmentCount, nil
 }
 
 func formatLogBytes(value int64) string {

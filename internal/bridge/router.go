@@ -166,17 +166,17 @@ func (r *Router) routeCancel(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyError(env, seam.CodeProtocolUnqualified, "malformed cancel payload: "+err.Error(), log)
 		return
 	}
-	log.Info("bridge: route", "lane", seam.LaneCancel)
+	log.Info("bridge: route", "lane", seam.LaneCancel, "target_operation_id", payload.TargetOperationID)
 	ok, rej := deps.Lanes.SubmitRequest(seam.LaneCancel, env, func(ctx context.Context) {
 		outcome, err := deps.Authority.Cancel(ctx, payload.TargetOperationID)
 		if err != nil {
-			log.Error("bridge: cancel authority error", "error_type", "transport", "error", err.Error())
+			log.Error("bridge: cancel authority error", "error_type", "transport", "error", err.Error(), "target_operation_id", payload.TargetOperationID)
 			r.replyError(env, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
 		kind, out := OutboundWire(KindReply, SchemaMessageCancel, env.CorrelationID,
 			seam.MessageCancelReply{TargetOperationID: payload.TargetOperationID, Outcome: outcome})
-		log.Info("bridge: reply", "schema", SchemaMessageCancel)
+		log.Info("bridge: reply", "schema", SchemaMessageCancel, "target_operation_id", payload.TargetOperationID, "outcome", string(outcome))
 		r.post(kind, out, env.CorrelationID)
 	})
 	if !ok {
