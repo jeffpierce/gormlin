@@ -106,6 +106,18 @@ type worktreeDoc struct {
 	State      string        `json:"state"` // active, offered, empty, offer_failed
 	ProposalID seam.OpaqueID `json:"proposal_id,omitempty"`
 	Error      string        `json:"error,omitempty"`
+	// StartCommit is the commit the branch was created at: the run base, or the
+	// predecessors' code (gitworktree.ResolveStart). Empty in older runs, where
+	// it was always the run base.
+	StartCommit string `json:"start_commit,omitempty"`
+}
+
+// start is the commit the attempt's branch was created at.
+func (w *worktreeDoc) start(run *runDoc) string {
+	if w.StartCommit != "" || run.WorktreeBase == nil {
+		return w.StartCommit
+	}
+	return run.WorktreeBase.Commit
 }
 
 // reportDoc is one log_completed / log_suggested entry from the attempt's worker.

@@ -66,7 +66,7 @@ func (s *Store) offerFinishedWorktrees(ctx context.Context, runID seam.OpaqueID)
 				return err
 			}
 			s.admissionLogger(ctx).Info("DAG worktree task-end outcome", "module", "dag", "run_id", runID, "task_id", t.ID, "attempt_id", a.ID,
-				"branch", a.Worktree.Branch, "base_commit", base, "branch_tip", tip, "state", state, "proposal_id", proposal, "cause", errText)
+				"branch", a.Worktree.Branch, "base_commit", base, "start_commit", a.Worktree.start(run), "branch_tip", tip, "state", state, "proposal_id", proposal, "cause", errText)
 		}
 	}
 	return nil
@@ -75,6 +75,12 @@ func (s *Store) offerFinishedWorktrees(ctx context.Context, runID seam.OpaqueID)
 func (s *Store) offerOne(ctx context.Context, run *runDoc, t *taskDoc, a *attemptDoc) (state string, proposal seam.OpaqueID, cause error) {
 	if s.offerer == nil || run.WorktreeBase == nil || a.Admission == nil {
 		return "offer_failed", "", invalid("worktree_offer_authority", "Review offer authority is unavailable for this worktree.")
+	}
+	if s.inheritedOnly(ctx, run, t, a) {
+		if err := gitworktree.Discard(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, a.Worktree.Path, a.Worktree.Branch, a.Worktree.StartCommit); err != nil {
+			return "offer_failed", "", err
+		}
+		return "empty", "", nil
 	}
 	title := t.Spec.Title
 	if title == "" {

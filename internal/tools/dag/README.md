@@ -9,7 +9,8 @@ Use `standing_agent` action `list` to find the actual standing-agent IDs.
 Provide a title and tasks with a unique key, an agent, instructions and a
 `depends_on` list. Empty lists are roots. Independent roots can run in parallel;
 a dependent starts after every named predecessor succeeds and receives their
-actual results. This supports sequencing, fan-out and fan-in in one submission.
+actual results and, in a git workspace, their committed code (see below). This
+supports sequencing, fan-out and fan-in in one submission.
 
 ```json
 {
@@ -52,10 +53,25 @@ with `log_suggested` (each takes `text`, up to 4096 bytes). They are stored on t
 `status` under the attempt's `reports`, and in the Board run view.
 
 When the run workspace is a git repository, each worker attempt edits in its own
-git worktree and branch off the run base commit, in the folder beside the
+git worktree and branch, in the folder beside the
 Gormlin data root named `<data root>-worktrees/<run>/<task>` (outside the data
-root, which the agent sandbox protects). `status` shows it as the attempt's `worktree`. At task
-end the branch is offered as the task's one review changeset; approving it
+root, which the agent sandbox protects). `status` shows it as the attempt's `worktree`.
+A root task's branch starts at the run base commit. A dependent's branch starts
+from its predecessors' code: with one predecessor, at the tip of that
+predecessor's branch; with several, at the run base merged with each
+predecessor's branch tip in `depends_on` order. Only committed work flows;
+a predecessor's uncommitted files do not. A predecessor with no commits adds
+nothing. A reviewer task (which depends on the task it reviews) therefore sees
+that task's code. If two predecessors' branches conflict, no worktree is made: the
+dependent is held with reason `dependency_merge_conflict` naming the files and
+both commits, and admission is tried again on later passes, so committing a
+resolution on a predecessor branch releases it (or stop the run). The repository's
+`CLAUDE.md` and `AGENTS.md`, when the checkout has them and git ignores them,
+are copied into each new worktree. At task
+end the branch is offered as the task's one review changeset, against the run
+base, so a dependent's changeset includes the predecessor code its branch
+carries; a dependent that added nothing of its own offers none. Landing a
+predecessor and its dependent in either order applies each change once. Approving it
 commits the approved files to the task branch and merges that branch onto the
 base branch. A conflict is reported as `ERR-REVIEW-CONFLICT` naming the files,
 nothing is merged, and the worktree stays. The worktree is removed after a

@@ -94,16 +94,21 @@ func recentlyHeld(r *runDoc, task seam.OpaqueID, cutoff time.Time) bool {
 }
 
 // holdReadyTask marks a task that could not be admitted as held, with the
-// refusal's cause as the reason.
+// refusal's cause as the reason. A predecessor merge conflict keeps its whole
+// bounded hold text (files and commits), since that is what the ruling needs.
 func (s *Store) holdReadyTask(runID, taskID seam.OpaqueID, cause error) error {
 	reason := "admission_refused"
 	var typedErr seam.TypedError
 	if errors.As(cause, &typedErr) && typedErr.UnderlyingCause.Type != "" {
 		reason = typedErr.UnderlyingCause.Type
 	}
+	limit := 128
+	if reason == causeDependencyMergeConflict {
+		reason, limit = typedErr.Message, maxConflictHoldText+3
+	}
 	reason = strings.TrimSpace(reason)
-	if len(reason) > 128 {
-		reason = reason[:128]
+	if len(reason) > limit {
+		reason = reason[:limit]
 	}
 	return s.mutate(runID, func(r *runDoc) error {
 		t := r.task(taskID)

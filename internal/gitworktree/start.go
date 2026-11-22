@@ -1,0 +1,169 @@
+package gitworktree
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"strings"
+)
+
+// Predecessor is one task whose code a dependent worktree must contain: the
+// branch its successful attempt left, and that attempt's worktree path ("" when
+// unknown), read only to warn about work it left uncommitted.
+type Predecessor struct {
+	Task   string
+	Branch string
+	Path   string
+}
+
+// PredecessorStart is what one predecessor contributed to a start commit.
+// Outcome is one of: no_branch (its empty worktree was discarded), no_commits
+// (its tip is the run base), contained (already reachable from the start),
+// fast_forward (the start moved to its tip) or merged (a merge commit joins it).
+type PredecessorStart struct {
+	Task        string
+	Branch      string
+	Tip         string
+	Outcome     string
+	Uncommitted int // changes left uncommitted in its worktree, which the dependent does not see; -1 unreadable
+}
+
+// StartConflictError is a predecessor branch that does not merge with the
+// start built so far. Nothing was written: no worktree, branch or ref.
+type StartConflictError struct {
+	Task   string
+	Branch string
+	Tip    string
+	Into   string
+	Files  []string
+}
+
+func (e *StartConflictError) Error() string {
+	return fmt.Sprintf("predecessor %s (branch %s at %s) conflicts with the dependent's start %s in: %s",
+		e.Task, e.Branch, e.Tip, e.Into, strings.Join(e.Files, ", "))
+}
+
+// ResolveStart is the commit a dependent's worktree starts at: the run base,
+// moved to or merged with each predecessor's branch tip in the given order.
+// One contributing predecessor is a plain start at its tip; a second one is
+// joined with a merge commit computed by git merge-tree, so no checkout is
+// touched and a conflict leaves nothing behind. The merge commit is only an
+// object until a worktree branch is created at it.
+func ResolveStart(ctx context.Context, log *slog.Logger, base Base, preds []Predecessor) (string, []PredecessorStart, error) {
+	current := base.Commit
+	out := make([]PredecessorStart, 0, len(preds))
+	for _, p := range preds {
+		ps := PredecessorStart{Task: p.Task, Branch: p.Branch, Uncommitted: uncommitted(ctx, log, p.Path)}
+		tip, found, err := branchTip(ctx, log, base.Repo, p.Branch)
+		if err != nil {
+			return "", out, fail("start_predecessor_unreadable", "Cannot read predecessor %s branch %q: %v", p.Task, p.Branch, err)
+		}
+		ps.Tip = tip
+		switch {
+		case !found:
+			ps.Outcome = "no_branch"
+		case tip == base.Commit:
+			ps.Outcome = "no_commits"
+		default:
+			if ps.Outcome, err = joinTip(ctx, log, base.Repo, &current, p, tip); err != nil {
+				return "", out, err
+			}
+		}
+		if ps.Uncommitted != 0 && log != nil {
+			log.Warn("predecessor worktree has uncommitted work the dependent will not contain", "module", "gitworktree", "task", p.Task,
+				"branch", p.Branch, "path", p.Path, "uncommitted", ps.Uncommitted, "effect", "only committed predecessor work reaches the dependent; -1 means unreadable")
+		}
+		out = append(out, ps)
+	}
+	return current, out, nil
+}
+
+// joinTip folds one predecessor tip into *current and names how.
+func joinTip(ctx context.Context, log *slog.Logger, repo string, current *string, p Predecessor, tip string) (string, error) {
+	if ok, err := isAncestor(ctx, log, repo, tip, *current); err != nil {
+		return "", err
+	} else if ok {
+		return "contained", nil
+	}
+	if ok, err := isAncestor(ctx, log, repo, *current, tip); err != nil {
+		return "", err
+	} else if ok {
+		*current = tip
+		return "fast_forward", nil
+	}
+	raw, err := runRaw(ctx, log, repo, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", *current, tip)
+	fields := strings.Split(raw, "\x00")
+	switch code := exitCode(err); {
+	case err == nil:
+	case code == 1:
+		var files []string
+		seen := map[string]bool{}
+		for _, f := range fields[1:] {
+			if f != "" && !seen[f] {
+				seen[f] = true
+				files = append(files, f)
+			}
+		}
+		conflict := &StartConflictError{Task: p.Task, Branch: p.Branch, Tip: tip, Into: *current, Files: files}
+		if log != nil {
+			log.Warn("dependent start merge conflicts", "module", "gitworktree", "repo", repo, "task", p.Task, "branch", p.Branch,
+				"predecessor_tip", tip, "into_commit", *current, "files", files, "effect", "no worktree created; nothing written")
+		}
+		return "", conflict
+	default:
+		return "", fail("start_merge", "Cannot merge predecessor %s (%s at %s) into %s: %v", p.Task, p.Branch, tip, *current, err)
+	}
+	tree := strings.TrimSpace(fields[0])
+	message := fmt.Sprintf("Gormlin: start from predecessor %s\n\nGormlin-Predecessor-Branch: %s", p.Task, p.Branch)
+	commit, err := run(ctx, log, repo, "-c", "user.name=Gormlin", "-c", "user.email=gormlin@localhost", "commit-tree", tree, "-p", *current, "-p", tip, "-m", message)
+	if err != nil {
+		return "", fail("start_merge_commit", "Cannot write the merge of predecessor %s into %s: %v", p.Task, *current, err)
+	}
+	*current = commit
+	return "merged", nil
+}
+
+func isAncestor(ctx context.Context, log *slog.Logger, repo, a, b string) (bool, error) {
+	_, err := run(ctx, log, repo, "merge-base", "--is-ancestor", a, b)
+	switch exitCode(err) {
+	case 0:
+		return err == nil, nil
+	case 1:
+		return false, nil
+	}
+	return false, fail("start_ancestry", "Cannot tell whether %s is an ancestor of %s: %v", a, b, err)
+}
+
+// exitCode is git's exit status: 0 for no error, -1 when it did not exit.
+func exitCode(err error) int {
+	if err == nil {
+		return 0
+	}
+	var command *commandError
+	var exit *exec.ExitError
+	if errors.As(err, &command) && errors.As(command.cause, &exit) {
+		return exit.ExitCode()
+	}
+	return -1
+}
+
+// uncommitted counts the changes a predecessor left uncommitted (ignored
+// files excluded); 0 when its worktree is gone, -1 when it cannot be read.
+func uncommitted(ctx context.Context, log *slog.Logger, path string) int {
+	if path == "" {
+		return 0
+	}
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return 0
+	} else if err != nil {
+		return -1
+	}
+	out, err := runRaw(ctx, log, path, "status", "--porcelain", "--no-renames", "-z")
+	if err != nil {
+		return -1
+	}
+	return strings.Count(out, "\x00")
+}

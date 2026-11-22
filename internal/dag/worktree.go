@@ -13,8 +13,9 @@ import (
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]`)
 
-// provisionWorktree gives one new attempt its own worktree and branch off the
-// run's base commit, before the worker's child exists. It returns nil when the
+// provisionWorktree gives one new attempt its own worktree and branch, before
+// the worker's child exists. A root starts at the run's base commit; a
+// dependent starts at its predecessors' code (worktreeStart). It returns nil when the
 // run has no git workspace to isolate (decided once per run and receipted).
 // The worktree lives in the data root's sibling worktree folder
 // (gitworktree.RootFor), named for run and task: outside the data root the
@@ -69,19 +70,26 @@ func (s *Store) provisionWorktree(ctx context.Context, run *runDoc, task *taskDo
 	name := fmt.Sprintf("%s-%.8s-a%d", unsafeName.ReplaceAllString(task.Key, "_"), task.ID, ordinal)
 	path := filepath.Join(root, string(run.RunID), name)
 	branch := fmt.Sprintf("gormlin/%s/%s", run.RunID, name)
+	start, parents, err := s.worktreeStart(ctx, run, task)
+	if err != nil {
+		return nil, err
+	}
+	base := *run.WorktreeBase
+	base.Commit = start
 	if len(actions) > 0 && actions[0] != nil {
-		base := run.WorktreeBase
 		if err := actions[0].beginWorktree(base.Repo, base.Ref, base.Commit, path, branch); err != nil {
 			return nil, err
 		}
 	}
-	wt, err := gitworktree.Create(ctx, s.admissionLogger(ctx), *run.WorktreeBase, path, branch)
+	wt, err := gitworktree.Create(ctx, s.admissionLogger(ctx), base, path, branch)
 	if err != nil {
 		return nil, err
 	}
-	s.admissionLogger(ctx).Info("DAG worktree created", "module", "dag", "receipt", true, "run_id", run.RunID, "task_id", task.ID, "attempt_ordinal", ordinal,
-		"branch", wt.Branch, "path", wt.Path, "path_length", gitworktree.PathLength(wt.Path), "worktrees_root", root, "base_commit", run.WorktreeBase.Commit)
-	return &worktreeDoc{Path: wt.Path, Branch: wt.Branch, State: "active"}, nil
+	parentCommits, outcomes := startSummary(parents)
+	s.admissionLogger(ctx).Info("DAG worktree created", "module", "dag", "receipt", true, "run_id", run.RunID, "task_id", task.ID, "task", task.Key, "attempt_ordinal", ordinal,
+		"branch", wt.Branch, "path", wt.Path, "path_length", gitworktree.PathLength(wt.Path), "worktrees_root", root, "base_commit", run.WorktreeBase.Commit,
+		"start_commit", start, "parent_commits", parentCommits, "merge_outcome", outcomes)
+	return &worktreeDoc{Path: wt.Path, Branch: wt.Branch, State: "active", StartCommit: start}, nil
 }
 
 // discardWorktree removes a worktree whose admission failed before any worker
@@ -90,7 +98,7 @@ func (s *Store) discardWorktree(ctx context.Context, run *runDoc, wt *worktreeDo
 	if wt == nil {
 		return
 	}
-	err := gitworktree.Discard(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, wt.Path, wt.Branch, run.WorktreeBase.Commit)
+	err := gitworktree.Discard(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, wt.Path, wt.Branch, wt.start(run))
 	if err != nil {
 		s.admissionLogger(ctx).Warn("DAG worktree discard failed after failed admission", "module", "dag", "run_id", run.RunID, "branch", wt.Branch, "path", wt.Path,
 			"admission_cause", cause.Error(), "discard_error", err, "effect", "worktree cleanup incomplete or unconfirmed; inspect the original path and branch")
