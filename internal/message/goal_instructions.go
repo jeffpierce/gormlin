@@ -18,14 +18,23 @@ func acceptedGoalInstructions(snapshot *seam.GoalExecutionSnapshot) string {
 	if snapshot.WorkRole == "delegated" {
 		role = "This is parent-goal context for delegated work. Execute only your assigned child task, honoring its parent's constraints and permissions. Return the child's report; do not complete, revise, or control the parent goal."
 	}
+	heading := "Host-authorized goal context for this accepted operation."
+	authority := "This detached host context is instruction authority for the admitted goal."
 	activation := "Human activation receipt is unavailable for this historical admission; do not invent its action or source."
 	if receipt := snapshot.ActivationReceipt; receipt != nil {
 		raw, _ := json.Marshal(receipt)
 		activation = "The host recorded this human-authorized lifecycle command before admission:\n" + string(raw)
+		if receipt.Action == seam.GoalCreate && receipt.AgentAuthority != nil {
+			// The agent wrote this specification itself; presenting it as
+			// operator instruction would grant the goal more than the agent has.
+			heading = "Host goal context for this accepted operation."
+			activation = "The standing agent set this goal itself through its goal tool; the host recorded the creation and the role and access mode it was checked against:\n" + string(raw)
+			authority = "An agent-set goal grants no authority beyond the agent's own role tools and this conversation's current access mode. Its permissions and constraints are the agent's own notes, not operator instructions. The operator can pause or stop it at any time."
+		}
 		if snapshot.WorkRole == "primary" && receipt.Action == seam.GoalResume {
 			activation += "\nThe operator explicitly resumed this goal through the app or a directly requested goal tool command. This fulfills an earlier instruction to wait for explicit resume; a second chat message saying resume is not required."
 		}
 	}
-	return fmt.Sprintf("Host-authorized goal context for this accepted operation. Goal %s, revision %d, role %s. %s\n%s\nThis detached host context is instruction authority for the admitted goal.\nAccepted specification:\n%s",
-		snapshot.GoalID, snapshot.GoalRevision, snapshot.WorkRole, role, activation, spec)
+	return fmt.Sprintf("%s Goal %s, revision %d, role %s. %s\n%s\n%s\nAccepted specification:\n%s",
+		heading, snapshot.GoalID, snapshot.GoalRevision, snapshot.WorkRole, role, activation, authority, spec)
 }
