@@ -125,7 +125,11 @@ func (m *Manager) subscriptionStateLocked(w seam.MCPResourceWant) seam.MCPResour
 	switch {
 	case e == nil:
 		st.Cause, st.ObservedAt = seam.MCPSubscriptionCauseNotConfigured, time.Now().UTC()
-	case !e.config.Enabled || e.runtimeDisabled:
+	// A server enabled for this run only (saved disabled, runtime enabled) is
+	// live: SetResourceWants subscribes on runtimeEnabled, so the state must
+	// read the same field. Seen live 2026-11-22: the panel said "turned off"
+	// while the subscription was acknowledged and notices were arriving.
+	case e.runtimeDisabled || (!e.config.Enabled && !e.runtimeEnabled):
 		st.Cause, st.Generation, st.ObservedAt = seam.MCPSubscriptionCauseDisabled, e.gen, e.observed.UTC()
 	case !e.runtimeEnabled || e.current == nil || e.current.subs == nil:
 		st.Cause, st.Generation, st.ObservedAt = seam.MCPSubscriptionCauseDisconnected, e.gen, e.observed.UTC()
