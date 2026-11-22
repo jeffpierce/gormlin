@@ -1,10 +1,9 @@
 package runartifacts
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"io"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -23,15 +22,11 @@ func Handler(publisher Publisher) tools.RichHandler {
 		if len(call.Arguments) > 64<<10 {
 			return tools.ToolResult{}, refused("Run artifact request exceeds its bound.")
 		}
-		var request struct {
-			Action string `json:"action"`
-			seam.RunArtifactPublishCommand
-		}
-		decoder := json.NewDecoder(bytes.NewReader(call.Arguments))
-		decoder.DisallowUnknownFields()
-		if decoder.Decode(&request) != nil || decoder.Decode(&struct{}{}) != io.EOF || request.Action != "publish" ||
-			request.RunID == "" || request.Intent == "" || len(request.Files)+len(request.Commits)+len(request.Resources) == 0 {
-			return tools.ToolResult{}, refused("Malformed run artifact publication request.")
+		request, rejection := decodePublishRequest(call.Arguments)
+		if rejection != "" {
+			slog.Warn("run_artifacts request rejected", "module", "jobs", "component", "run_artifacts_tool",
+				"tool_call_id", call.ID, "decision", "invalid_publication_request", "reason", rejection)
+			return tools.ToolResult{}, refused(rejection)
 		}
 		execution := tools.ExecutionContextFrom(ctx)
 		if execution.OperationID == "" || execution.ToolCallID == "" || execution.ToolCallID != call.ID ||

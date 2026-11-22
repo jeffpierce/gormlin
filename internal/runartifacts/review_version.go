@@ -54,8 +54,8 @@ func (s *Store) reviewVersionObject(ctx context.Context, snapshotID seam.OpaqueI
 		return objects.Ref{}, artifactError("review_version_stale", "The retained proposal version no longer matches this exact artifact action.")
 	}
 	var proposal retainedReview
-	if err = jsonUnmarshalBounded(raw, &proposal); err != nil {
-		return objects.Ref{}, artifactError("review_version_corrupt", "The retained proposal version is invalid.")
+	if err = decodeRetainedProposal(raw, action.ProposalID, &proposal); err != nil {
+		return objects.Ref{}, err
 	}
 	var repository string
 	var files []retainedFile
