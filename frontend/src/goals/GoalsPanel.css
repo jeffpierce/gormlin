@@ -87,6 +87,12 @@
 
 .goals__item p { margin: 0; overflow-wrap: anywhere; }
 .goals__state, .goals__hint { color: var(--color-text-secondary); }
+.goals__hint { margin: 0; }
+/* A finished goal reads as history: muted heading, a stated state word, same buttons. */
+.goals__item--finished h3 { color: var(--color-text-secondary); font-weight: var(--font-weight-regular); }
+.goals__item--finished .goals__state { font-style: italic; }
+.goals__earlier { display: grid; gap: var(--space-xs); padding-top: var(--space-sm); border-top: 1px solid var(--color-border-subtle); }
+.goals__earlier-toggle { justify-self: start; }
 .goals__cause, .goals__error { color: var(--color-error-text); }
 .goals__completion { font-weight: var(--font-weight-semibold); }
 .goals__accounting { padding-top: var(--space-xs); border-top: 1px solid var(--color-border-subtle); }

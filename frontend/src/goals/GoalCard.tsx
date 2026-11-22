@@ -2,7 +2,7 @@ import type { GoalAction, GoalView } from '../bridge/generated/goals.gen';
 import { GoalAccountingPanel } from './GoalAccountingPanel';
 import { GoalRuns } from './GoalRuns';
 import { budgetSummary } from './goalBudgetText';
-import { goalStateWord } from './goalSummary';
+import { goalIsLive, goalStateWord } from './goalSummary';
 import { resumeHint, resumeLabel } from './goalResumeText';
 
 interface Props {
@@ -17,9 +17,11 @@ interface Props {
 export function GoalCard({ goal, busy, onEdit, onReopen, onEfficiency, onAction }: Props) {
   const latestProgress = goal.progress.length ? goal.progress[goal.progress.length - 1] : undefined;
   const completion = [...goal.receipts].reverse().find((receipt) => receipt.completion)?.completion;
-  return <article className="goals__item">
+  const finished = !goalIsLive(goal);
+  const stateWord = goalStateWord(goal);
+  return <article className={finished ? 'goals__item goals__item--finished' : 'goals__item'}>
     <h3>{goal.spec.objective}</h3>
-    <p className="goals__state">{goalStateWord(goal)}</p>
+    <p className="goals__state">{finished ? `${stateWord.charAt(0).toUpperCase()}${stateWord.slice(1)} (finished)` : stateWord}</p>
     {latestProgress && <p>Progress: {latestProgress.summary}</p>}
     {completion && <p className="goals__completion">Completion: {completion.summary}</p>}
     <p>Budget: {budgetSummary(goal)}</p>

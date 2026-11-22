@@ -10,6 +10,7 @@ import type { GoalCommandDraft } from '../bridge/goalsClient';
 import type { ConversationCoordinate } from '../bridge/generated/conversation.gen';
 import { GoalCard } from './GoalCard';
 import { GoalEfficiencyPanel } from './GoalEfficiencyPanel';
+import { goalIsLive } from './goalSummary';
 import { GoalsEditor, type GoalDraft } from './GoalsEditor';
 import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 import { useMovablePanel } from '../primitives/drag/useMovablePanel';
@@ -31,6 +32,7 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [view, setView] = useState<PanelView>({ kind: 'list' });
+  const [earlierOpen, setEarlierOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   // The panel can be dragged by its header, moved with arrow keys, or sent to the other side; its place is remembered.
@@ -45,6 +47,9 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
   const scopeKey = scope ? `${scope.conversation_id}\u0000${scope.standing_agent_id}` : '';
   if (currentScope.current.key !== scopeKey) currentScope.current = { key: scopeKey, epoch: currentScope.current.epoch + 1 };
   const visibleGoals = goals.filter((goal) => goalBelongsToConversation(goal, scope?.conversation_id ?? ''));
+  // Live goals are the current ones, by the same rule the in-chat card uses; completed and stopped goals are earlier ones.
+  const liveGoals = visibleGoals.filter(goalIsLive);
+  const earlierGoals = visibleGoals.filter((goal) => !goalIsLive(goal));
 
   const refresh = async (key: string, target: Scope, quiet = false) => {
     const epoch = currentScope.current.epoch;
@@ -83,6 +88,7 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
     setError('');
     setSaving(false);
     setView({ kind: 'list' });
+    setEarlierOpen(false);
   }, [scopeKey]);
 
   // The trigger's count is read whenever the Board shows and the host is ready, open or not; opening reads every page again.
@@ -160,10 +166,15 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
       goal_id: goal.goal_id, goal_revision: goal.revision });
   };
 
+  const renderCard = (goal: GoalView) => <GoalCard key={goal.goal_id} goal={goal} busy={saving}
+    onEdit={(selected) => { setError(''); setView({ kind: 'edit', goal: selected }); }}
+    onReopen={(selected) => { setError(''); setView({ kind: 'create', prefill: selected }); }}
+    onEfficiency={(selected) => { setError(''); setView({ kind: 'efficiency', goal: selected }); }} onAction={act} />;
+
   return <>
     <button ref={trigger} type="button" className="goals__trigger target-size" aria-expanded={open} aria-controls="goals-panel"
       disabled={!enabled} onClick={() => setOpen((value) => !value)}>
-      Goals{visibleGoals.length ? ` · ${visibleGoals.length}` : ''}
+      Goals{liveGoals.length ? ` · ${liveGoals.length}` : ''}
     </button>
     {open && createPortal(<div className="goals__scrimless" ref={panel} id="goals-panel" role="dialog" aria-label="Persistent goals" style={movable.style} data-moved={movable.moved || undefined}>
       <header className="goals__header goals__header--movable" {...movable.dragProps}><h2>Goals</h2>
@@ -180,14 +191,17 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
           : view.kind !== 'list' ? <GoalsEditor mode={view.kind} goal={view.kind === 'edit' ? view.goal : view.prefill ?? null} busy={saving} error={error}
           onSave={save} onCancel={() => { setView({ kind: 'list' }); setError(''); }} />
           : <>
-            <div className="goals__toolbar"><span>{visibleGoals.length > 0 ? `${visibleGoals.length} saved ${visibleGoals.length === 1 ? 'goal' : 'goals'}` : null}</span>
+            <div className="goals__toolbar"><span>{liveGoals.length > 0 ? `${liveGoals.length} current ${liveGoals.length === 1 ? 'goal' : 'goals'}` : null}</span>
               <button className="goals__button goals__button--primary" type="button" onClick={() => { setError(''); setView({ kind: 'create' }); }}>New goal</button>
             </div>
             {error && <p className="goals__error" role="alert"><CodedMessage text={error} /></p>}
-            {visibleGoals.map((goal) => <GoalCard key={goal.goal_id} goal={goal} busy={saving}
-              onEdit={(selected) => { setError(''); setView({ kind: 'edit', goal: selected }); }}
-              onReopen={(selected) => { setError(''); setView({ kind: 'create', prefill: selected }); }}
-              onEfficiency={(selected) => { setError(''); setView({ kind: 'efficiency', goal: selected }); }} onAction={act} />)}
+            {liveGoals.length === 0 && earlierGoals.length > 0 && <p className="goals__hint">No current goals.</p>}
+            {liveGoals.map(renderCard)}
+            {earlierGoals.length > 0 && <section className="goals__earlier">
+              <button type="button" className="goals__button goals__earlier-toggle" aria-expanded={earlierOpen} aria-controls="goals-earlier-list"
+                onClick={() => setEarlierOpen((value) => !value)}><span aria-hidden="true">{earlierOpen ? '▾' : '▸'} </span>Earlier goals ({earlierGoals.length})</button>
+              <div id="goals-earlier-list" hidden={!earlierOpen}>{earlierOpen && earlierGoals.map(renderCard)}</div>
+            </section>}
           </>}
     </div>, document.body)}
   </>;
