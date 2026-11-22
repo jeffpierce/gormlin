@@ -4,7 +4,6 @@ import type { GoalView } from '../bridge/generated/goals.gen';
 export function resumeHint(goal: GoalView): string {
   switch (goal.state) {
     case 'paused': return 'Resumes the goal and starts its next turn in this conversation';
-    case 'stopped': return 'Resumes this stopped goal and starts a new turn in this conversation; work that was cancelled is not restarted';
     case 'blocked': return `Clears the block and starts a new turn in this conversation${goal.blocker?.cause ? ` (blocked: ${goal.blocker.cause})` : ''}`;
     case 'budget_exhausted': return 'Checks the budget again: the goal restarts only if the budget has room, so raise it with Edit first';
     default: return 'Resume';

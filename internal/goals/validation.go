@@ -174,8 +174,12 @@ func applyState(c seam.GoalCommand, state seam.GoalState, blocker string) (seam.
 		}
 		return seam.GoalStopped, "", nil
 	case seam.GoalResume:
-		if state != seam.GoalActive && state != seam.GoalPaused && state != seam.GoalStopped && state != seam.GoalBlocked && state != seam.GoalBudgetExhausted {
-			return state, blocker, refuse(seam.CodeJobConflict, "goals: goal is not resumable from current state")
+		if state == seam.GoalStopped {
+			// A stopped goal is final (project lead ruling 2026-11-22): start a new goal to continue the work.
+			return state, blocker, refuse(seam.CodeJobConflict, "goals: a stopped goal is final and cannot be resumed; reopen it as a new goal")
+		}
+		if state != seam.GoalActive && state != seam.GoalPaused && state != seam.GoalBlocked && state != seam.GoalBudgetExhausted {
+			return state, blocker, refuse(seam.CodeJobConflict, "goals: goal is not resumable from state %q", state)
 		}
 		return seam.GoalActive, "", nil
 	default:
