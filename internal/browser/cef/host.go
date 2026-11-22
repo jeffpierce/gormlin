@@ -200,6 +200,9 @@ func (h *Host) run(ready chan<- error) {
 	statsAt := time.Now().Add(pumpStatsEvery)
 	native := newNativePump(h.log, h.threadID)
 	defer native.stopAndJoin()
+	// Start the input-route tracer with the loop that feeds it, so its
+	// started receipt proves the drain/fire hooks below are live.
+	inputTrace.ensureStarted("host_start")
 
 	for {
 		native.drain()

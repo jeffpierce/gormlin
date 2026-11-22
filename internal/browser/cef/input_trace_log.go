@@ -29,11 +29,20 @@ type inputNote struct {
 	count              int // noteRecovered: warned records completed by this run
 }
 
-func (t *inputTracer) ensureStarted() { t.start.Do(func() { go t.run() }) }
+// ensureStarted starts the log goroutine once; trigger names the first
+// caller (host_start, cef_schedule or native_input) in the started receipt.
+func (t *inputTracer) ensureStarted(trigger string) { t.start.Do(func() { go t.run(trigger) }) }
 
 // run lives for the process: it holds no CEF state and ticks four times a
 // second, so it can see an owner thread that has stopped turning.
-func (t *inputTracer) run() {
+func (t *inputTracer) run(trigger string) {
+	// A receipt, so it survives an unselected browser module: when this line
+	// is missing, the tracer never started and no interval line can follow.
+	log := hostLog(getActiveHost())
+	log.Info("cef.input.trace started", "module", moduleBrowser, "receipt", true,
+		"platform", runtime.GOOS, "trigger", trigger, "host_active", getActiveHost() != nil,
+		"interval_ms", inputIntervalEvery.Milliseconds(), "stuck_after_ms", inputStuckAfter.Milliseconds(),
+		"debug_receipts", inputTraceDebugEnabled(log))
 	ticker := time.NewTicker(inputWatchTick)
 	defer ticker.Stop()
 	intervalStart := time.Now()
@@ -198,9 +207,14 @@ func (t *inputTracer) logInterval(log *slog.Logger, elapsed time.Duration) {
 		inputs += n
 	}
 	if calls == 0 && inputs == 0 && st.stuck == 0 {
+		log.Debug("cef.pump.interval_quiet", "module", moduleBrowser, "platform", runtime.GOOS,
+			"interval_ms", elapsed.Milliseconds(), "cef_work_runs", st.workRuns, "pending_inputs", pending)
 		return
 	}
-	log.Info("cef.pump.interval", "module", moduleBrowser, "platform", runtime.GOOS,
+	// receipt=true: the diag handler drops an INFO record of an unselected
+	// module unless it is a receipt, and this summary must appear without
+	// --debug=browser (gormlin_bugs:151).
+	log.Info("cef.pump.interval", "module", moduleBrowser, "receipt", true, "platform", runtime.GOOS,
 		"interval_ms", elapsed.Milliseconds(),
 		"schedule_calls", calls, "schedule_now", now, "schedule_idle", idle,
 		"cef_work_runs", st.workRuns, "cef_work_ms", inputMS(st.workTotal),
