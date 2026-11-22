@@ -20,6 +20,15 @@ const (
 // boot starts for a goal whose last turn the previous process's shutdown cut off.
 const GoalHostRestartInput = "Gormlin restarted while this goal was running; continue the goal from its current state."
 
+// GoalBoundaryReasonCrashRestart is the reason on the one continuation a boot
+// starts for a goal that was active when the previous process crashed (it
+// recorded no orderly shutdown); GoalCrashRestartInput is what the agent is
+// told on that turn.
+const GoalBoundaryReasonCrashRestart = "crash_restart"
+
+const GoalCrashRestartInput = "Gormlin's previous run ended unexpectedly (a crash) while this goal was active, so its last turn may not have finished. " +
+	"Before continuing, check the goal's actual state: what its last steps changed, and whether its jobs, runs and helper agents are still there. Then continue the goal."
+
 type hostShutdownCancellationKey struct{}
 
 // WithHostShutdownCancellation marks ctx as belonging to the terminal

@@ -26,6 +26,8 @@ type goalBody struct {
 	Spec              seam.GoalSpec               `json:"spec"`
 	State             seam.GoalState              `json:"state"`
 	Blocker           *seam.GoalBlocker           `json:"blocker,omitempty"`
+	// CrashResume counts the automatic resumes after a crash (crash_resume.go).
+	CrashResume *crashResumeRecord `json:"crash_resume,omitempty"`
 
 	Specs         []specRecord                       `json:"specs"`
 	Receipts      []seam.GoalReceipt                 `json:"receipts"`

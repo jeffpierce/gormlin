@@ -58,11 +58,15 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 	}
 	// A post-restart continuation acts only on a goal whose latest decision is
 	// the interruption a previous process's shutdown recorded: once any
-	// decision follows it, the one continuation has been made.
+	// decision follows it, the one continuation has been made. A crash's
+	// resume (crash_resume.go) is claimed the same way.
+	crashRestart := false
 	if obs.HostRestart {
-		if _, interrupted := hostInterrupted(g, s.started); !interrupted {
+		claim, interrupted := hostInterrupted(g, s.started)
+		if !interrupted {
 			return seam.GoalContinuationDecision{}, ErrContinuationInactive
 		}
+		crashRestart = claim.Crash
 	}
 	// Lifecycle and specification come from the latest state. A caller's
 	// revision remains an observation, never a stale-write barrier.
@@ -151,6 +155,9 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 			}
 			if obs.HostRestart {
 				decision.Reason = seam.GoalBoundaryReasonHostRestart
+				if crashRestart {
+					decision.Reason = seam.GoalBoundaryReasonCrashRestart
+				}
 			}
 		}
 	}

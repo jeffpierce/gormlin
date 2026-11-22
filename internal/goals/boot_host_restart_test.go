@@ -41,7 +41,7 @@ func TestBootKeepsHostShutdownGoalActiveAndRestoresBlockedOne(t *testing.T) {
 		g.body.Decisions = append(g.body.Decisions, seam.GoalContinuationDecision{
 			DecisionID: seam.NewOpaqueID(), Outcome: seam.GoalBoundaryInterruptedByHostShutdown, RecordedAt: time.Now().UTC().Add(-time.Minute)})
 		if blocked {
-			blockInterrupted(g)
+			blockInterrupted(g, interruptedCause)
 		}
 		job, err := g.encode()
 		if err != nil {
@@ -58,8 +58,8 @@ func TestBootKeepsHostShutdownGoalActiveAndRestoresBlockedOne(t *testing.T) {
 	if h, err = homes.Open(root, nil); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := MarkInterruptedAtBoot(h.Jobs, nil); err != nil || n != 1 {
-		t.Fatalf("goals interrupted = %d, %v; want only the goal without a host-shutdown decision", n, err)
+	if n, err := MarkInterruptedAtBoot(h.Jobs, nil); err != nil || n != 0 {
+		t.Fatalf("goals interrupted = %d, %v; want none (the plain goal's first crash resumes it)", n, err)
 	}
 	store = NewStore(h, nil, nil)
 	check := func(id seam.OpaqueID, state seam.GoalState) {
@@ -74,14 +74,15 @@ func TestBootKeepsHostShutdownGoalActiveAndRestoresBlockedOne(t *testing.T) {
 	}
 	check(keep.GoalID, seam.GoalActive)
 	check(repair.GoalID, seam.GoalActive)
-	check(plain.GoalID, seam.GoalBlocked)
-	for _, id := range []seam.OpaqueID{keep.GoalID, repair.GoalID} {
+	check(plain.GoalID, seam.GoalActive)
+	for _, id := range []seam.OpaqueID{keep.GoalID, repair.GoalID, plain.GoalID} {
 		g, err := store.loadShared(id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, owed := hostInterrupted(g, time.Now().UTC()); !owed {
-			t.Fatalf("goal %s is active but no restart continuation is owed", id)
+		claim, owed := hostInterrupted(g, time.Now().UTC())
+		if !owed || claim.Crash != (id == plain.GoalID) {
+			t.Fatalf("goal %s is active but owed=%v crash=%v", id, owed, claim.Crash)
 		}
 	}
 }
