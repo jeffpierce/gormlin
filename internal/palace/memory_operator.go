@@ -40,8 +40,7 @@ func (s *Store) QueryMemories(ctx context.Context, in seam.PalaceMemoryQuery) (s
 	defer s.mu.Unlock()
 	engine, err := s.readExistingEngineLocked(in.Database)
 	if err != nil {
-		s.memoryDiagnostic("error", "", in.Database, "query", 0, "", "", "unavailable", err.Error())
-		return seam.PalaceMemoryPage{}, memoryError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The named Palace database is unavailable.", "snapshot_unavailable")
+		return seam.PalaceMemoryPage{}, s.memoryDatabaseError("", in.Database, "query", 0, err)
 	}
 	needle := strings.ToLower(in.Text)
 	rows := make([]*Memory, 0, len(engine.Memories))
@@ -104,12 +103,12 @@ func (s *Store) ReadMemory(ctx context.Context, database string, id int64) (seam
 	defer s.mu.Unlock()
 	engine, err := s.readExistingEngineLocked(database)
 	if err != nil {
-		s.memoryDiagnostic("error", "", database, "get", id, "", "", "unavailable", err.Error())
-		return seam.PalaceMemory{}, memoryError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The named Palace database is unavailable.", "snapshot_unavailable")
+		return seam.PalaceMemory{}, s.memoryDatabaseError("", database, "get", id, err)
 	}
 	memory, ok := engine.Memories[id]
 	if !ok || memory == nil {
-		return seam.PalaceMemory{}, memoryError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryReconcileFirst, "The selected memory is unavailable or stale.", "memory_missing")
+		s.memoryDiagnostic("error", "", database, "get", id, "", "", "rejected", causeMemoryNotFound)
+		return seam.PalaceMemory{}, memoryNotFound(database, id)
 	}
 	return s.memoryToWire(detached(*memory)), nil
 }

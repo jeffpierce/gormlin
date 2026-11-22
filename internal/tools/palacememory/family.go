@@ -78,13 +78,13 @@ func Handler(service seam.PalaceMemoryService) tools.RichHandler {
 		case "query":
 			page, callErr := service.QueryMemories(ctx, p.Query())
 			if callErr != nil {
-				return tools.ToolResult{}, serviceError(callErr)
+				return tools.ToolResult{}, serviceErrorFor(ctx, service, callErr)
 			}
 			return boundedJSON(queryResult{Database: page.Database, Memories: page.Memories, Total: page.Total, Offset: page.Offset, Limit: page.Limit})
 		case "get":
 			memory, callErr := service.ReadMemory(ctx, p.Database, *p.MemoryID)
 			if callErr != nil {
-				return tools.ToolResult{}, serviceError(callErr)
+				return tools.ToolResult{}, serviceErrorFor(ctx, service, callErr)
 			}
 			if p.ExpectedUpdated != "" && memory.UpdatedAt != p.ExpectedUpdated {
 				return tools.ToolResult{}, &Error{Code: seam.CodeGenerationStale, Message: "Palace memory changed; reload before reading another range."}
@@ -98,7 +98,7 @@ func Handler(service seam.PalaceMemoryService) tools.RichHandler {
 		case "save", "delete":
 			receipt, callErr := service.MutateMemory(ctx, p.Mutation())
 			if callErr != nil {
-				return tools.ToolResult{}, serviceError(callErr)
+				return tools.ToolResult{}, serviceErrorFor(ctx, service, callErr)
 			}
 			return boundedJSON(mutationResult{Database: receipt.Database, MemoryID: receipt.Memory.ID})
 		default:

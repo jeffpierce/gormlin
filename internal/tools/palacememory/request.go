@@ -141,6 +141,10 @@ func explainDecodeError(err error) error {
 			if field == "expected_updated_at" {
 				return invalid("expected_updated_at belongs at the request level, beside memory, not inside memory")
 			}
+			if field == "id" {
+				// memory.id is accepted inside memory; at the top level the field is memory_id.
+				return invalid("unknown field \"id\"; did you mean memory_id?")
+			}
 			if len(field) > 96 {
 				field = field[:96] + "…"
 			}
