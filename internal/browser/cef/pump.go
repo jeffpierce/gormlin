@@ -131,7 +131,9 @@ func (p *pump) fire() {
 		p.starve.ok(p.log)
 	}
 	p.active = true
+	run := inputTrace.workBegin(time.Now())
 	C.shim_do_work()
+	inputTrace.workEnd(time.Now(), run)
 	p.active = false
 	p.completedWork++
 	p.pumpCount.Add(1)
@@ -167,6 +169,7 @@ func goCefSchedulePump(delayMS C.longlong) {
 	if h == nil {
 		return
 	}
+	inputTrace.scheduled(int64(delayMS))
 	h.pump.schedule(int64(delayMS))
 }
 

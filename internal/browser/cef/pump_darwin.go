@@ -128,8 +128,11 @@ func (p *pump) fire() bool {
 		p.starve.ok(p.log)
 	}
 	watch.resetInterval()
+	run := inputTrace.workBegin(time.Now())
 	C.shim_do_work()
-	p.lastWork.Store(time.Now().UnixNano())
+	done := time.Now()
+	inputTrace.workEnd(done, run)
+	p.lastWork.Store(done.UnixNano())
 	p.pumpCount.Add(1)
 	return true
 }
@@ -164,6 +167,7 @@ func goCefSchedulePump(delayMS C.longlong) {
 	if h == nil {
 		return
 	}
+	inputTrace.scheduled(int64(delayMS))
 	h.pump.schedule(int64(delayMS))
 }
 

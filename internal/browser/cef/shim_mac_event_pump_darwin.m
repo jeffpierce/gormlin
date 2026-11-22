@@ -18,6 +18,9 @@
  * a sendEvent: issued here is still running, never re-entrantly, and never
  * from a run loop that CEF work itself opened. */
 extern void goCefMacTrackingPump(void);
+/* Input-route receipts (shim_input_trace_darwin.m, input_trace.go). */
+unsigned long long shim_input_trace_dequeue(NSEvent* event);
+extern void goCefInputHanded(unsigned long long id);
 
 static CFRunLoopTimerRef g_tracking_timer;
 static int g_send_depth;        /* sendEvent: calls from shim_mac_pump_events in flight */
@@ -70,9 +73,11 @@ void shim_mac_pump_events(void) {
           continue;
         }
       }
+      unsigned long long trace = shim_input_trace_dequeue(event);
       ++g_send_depth;
       [NSApp sendEvent:event];
       --g_send_depth;
+      if (trace != 0) goCefInputHanded(trace);
     }
     [NSApp updateWindows];
   }
