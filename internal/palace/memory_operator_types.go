@@ -120,6 +120,9 @@ func validateMemoryRequest(in seam.PalaceMemoryMutation) error {
 		if in.Memory.ID < 0 {
 			return errors.New("save memory identity is negative")
 		}
+		if in.Memory.ID == 0 && (in.KeepKeywords || in.KeepTags || in.KeepFoundational) {
+			return errors.New("keep_keywords, keep_tags and keep_foundational apply only to an update")
+		}
 		if in.KeepContent {
 			if in.Memory.ID == 0 || in.Memory.Content != "" {
 				return errors.New("keep_content applies only to an update that sends no content")

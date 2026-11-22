@@ -43,11 +43,15 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	candidate := cloneSnapshot(engine)
 	var result Memory
 	contentMode := "n/a"
+	var fieldModes []any // keywords/tags/foundational kept|replaced, logged with the receipt
 	if in.Action == "save" {
 		contentMode = "replaced"
 		if in.Memory.ID == 0 {
 			contentMode = "new"
-		} else if in.KeepContent {
+		} else {
+			fieldModes = keepStoredFields(&in, candidate.Memories[in.Memory.ID])
+		}
+		if in.Memory.ID != 0 && in.KeepContent {
 			// Omitted content keeps the stored body byte-for-byte; a missing entry falls through to saveMemoryCandidate's not-found.
 			contentMode = "kept"
 			if current := candidate.Memories[in.Memory.ID]; current != nil {
@@ -72,7 +76,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 			if stale.UnderlyingCause.Type == causeMemoryNotFound {
 				cause = causeMemoryNotFound
 			}
-			s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), in.Memory.ID, in.ExpectedUpdatedAt, "", "rejected", cause, "content", contentMode)
+			s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), in.Memory.ID, in.ExpectedUpdatedAt, "", "rejected", cause, append([]any{"content", contentMode}, fieldModes...)...)
 		}
 		return seam.PalaceMemoryReceipt{}, err
 	}
@@ -94,7 +98,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 		s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), result.ID, in.ExpectedUpdatedAt, "", "failed", err.Error())
 		return seam.PalaceMemoryReceipt{}, memoryError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst, "The memory change could not be persisted.", "journal_append_failed")
 	}
-	s.memoryDiagnostic("info", in.CommandID, in.Database, string(in.Action), result.ID, in.ExpectedUpdatedAt, result.UpdatedAt.UTC().Format(time.RFC3339Nano), "applied", "journal_persisted", "content", contentMode, "content_bytes", len(result.Content))
+	s.memoryDiagnostic("info", in.CommandID, in.Database, string(in.Action), result.ID, in.ExpectedUpdatedAt, result.UpdatedAt.UTC().Format(time.RFC3339Nano), "applied", "journal_persisted", append([]any{"content", contentMode, "content_bytes", len(result.Content)}, fieldModes...)...)
 	s.writerDecision("memory_"+string(in.Action), in.Database, in.CommandID, writer)
 	out := s.memoryReceiptWire(receipt)
 	embeddingState, embeddingCause := autoEmbedReceiptState(candidate, receipt)
