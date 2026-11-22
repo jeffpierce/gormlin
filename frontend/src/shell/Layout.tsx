@@ -221,7 +221,7 @@ function LayoutContent() {
       onTabBarNaturalWidth={responsive.reportTabBarWidth}
       boardBadge={controlPanels.alerts.stale ? undefined : controlPanels.alerts.view?.badge}
       browser={browser}
-	      toolbar={shell.stageTab === 'board' && !(compact && compactChat) ? <><GoalsPanel client={host.client} coordinate={host.active?.coordinate ?? null} enabled={Boolean(host.ready)} />{controlPanels.boardLayoutControl}</> : undefined}
+	      toolbar={shell.stageTab === 'board' && !(compact && compactChat) ? <>{controlPanels.boardLayoutControl}</> : undefined}
       browserAsk={browserAnswer.onAsk} browserAnswer={browserAnswer.answer}
       browserAskTargets={browserAnswer.askTargets}
       browserAskTargetId={browserAnswer.askTargetId}
@@ -272,7 +272,7 @@ function LayoutContent() {
           dispatches={host.active?.dispatches}
         />}
         onSearch={() => conversationPickerRef.current?.openSearch()}
-        onHelp={() => openStage('help')}
+        onHelp={() => openStage('help')} goals={<GoalsPanel client={host.client} coordinate={host.active?.coordinate ?? null} enabled={Boolean(host.ready)} />}
       />
       <div className="layout__body" ref={responsive.bodyRef}>
         {compact ? stage : (

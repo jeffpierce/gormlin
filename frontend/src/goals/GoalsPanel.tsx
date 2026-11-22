@@ -73,7 +73,7 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
       }
     } catch (reason) {
       // A failed read keeps the last goals on screen and is reported once per failure run; the next push reads again.
-      if (!readFailed.current) reportActiveUIEvent({ level: 'warn', event: 'goals.read.failed', surface: 'board',
+      if (!readFailed.current) reportActiveUIEvent({ level: 'warn', event: 'goals.read.failed', surface: 'topbar',
         cause: bridgeFailureText(reason), fields: { effect: 'last goals kept', recovery: 'next jobs or global_work push' } });
       readFailed.current = true;
       return;
@@ -91,7 +91,7 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
     setEarlierOpen(false);
   }, [scopeKey]);
 
-  // The trigger's count is read whenever the Board shows and the host is ready, open or not; opening reads every page again.
+  // The trigger's count is read whenever the host is ready (the trigger lives in the top bar on every page), open or not; opening reads every page again.
   useEffect(() => {
     if (!scope || !enabled) return;
     void refresh(scopeKey, scope);
