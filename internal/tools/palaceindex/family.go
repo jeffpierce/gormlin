@@ -40,8 +40,11 @@ func (e *Error) Unwrap() error { return e.Cause }
 
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
-		Name:        FamilyName,
-		Description: "Explicit native Palace vector index maintenance plus one read action. All actions require action. An omitted scalar database uses the captured personal Palace database, then the configured global default; an explicit database wins. status accepts ONLY optional run_id and issue_offset; omit archive, mode, command_id and expected_attempt. start requires a new command_id, with optional archive and mode. stop/resume require command_id, exact run_id and expected_attempt from status; omit archive, mode and issue_offset. coverage reads how much of one database is embedded and under which cohort, with optional freshness (current or stamped, default stamped) and sample_limit (0..100, default 0); it starts no run, embeds nothing and accepts no run field. coverage never reports zero to mean unreadable: an unreadable database is refused. Retry an uncertain command with its unchanged command_id and payload. Runs retain captured memory revisions, profile, progress and issues. completed_errors is not a complete index. Results are bounded summaries, never memory bodies or vectors.",
+		Name: FamilyName,
+		Description: "Build and check the vector index of one database. Omit database to use your personal database, then the global default. " +
+			"start begins a run: a new command_id, optional archive and mode (missing, repair or all). status takes only optional run_id and issue_offset. stop and resume take command_id plus the run_id and expected_attempt shown by status. " +
+			"coverage reports how much of the database is embedded and under which model cohort, with optional freshness (stamped, the default, or current) and sample_limit (0-100, default 0); it starts nothing. " +
+			"To retry an uncertain command, resend it unchanged with the same command_id. A run that ends completed_errors left some memories unembedded; its issues say which.",
 		InputSchema: []byte(schema),
 	}
 }

@@ -33,7 +33,9 @@ func (e *Error) Error() string {
 func (e *Error) Unwrap() error { return e.Cause }
 
 func Definition() tools.ToolDefinition {
-	return tools.ToolDefinition{Name: FamilyName, Description: "Embed one saved Palace memory or search compatible semantic vectors in one database; an omitted database uses the captured personal Palace database, then the configured global default. Embedding never changes memory text and search returns bounded summaries, scores, cohort coverage, model profile, and observation time; no content or vectors are exported.", InputSchema: []byte(schema)}
+	return tools.ToolDefinition{Name: FamilyName, Description: "Embed one memory, or search one database by meaning. Omit database to use your personal database, then the global default. " +
+		"embed takes command_id, memory_id and expected_updated_at (the memory's current updated_at); it never changes the memory's text. " +
+		"search takes text (up to 4096 bytes), optional archive (default active) and limit (1-100, default 20) and returns memory summaries with similarity scores.", InputSchema: []byte(schema)}
 }
 
 func Register(registry *tools.Registry, service seam.PalaceSemanticService) {

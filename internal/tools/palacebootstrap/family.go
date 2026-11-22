@@ -117,14 +117,12 @@ func (e *Error) Unwrap() error { return e.Cause }
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name: FamilyName,
-		Description: "Orient a session over Palace databases. The host applies its captured workspace .palace.toon profile and role scopes; an explicit caller profile can select the baseline and an explicit scope overrides only its named roles. " +
-			"The six roles are personal, shared, about, project, sessions and handoff, and every one is a WHOLE catalogued database name — nothing concatenates a stem, no name is derived from another. Without workspace routing, a no-argument standing-agent call reads its explicitly configured personal role and, where this Gormlin's setup routed it, the about role (notes about the person you work with); all other unconfigured roles are returned as missing. " +
-			"An unknown profile name is refused with the configured profiles listed, never a fallback to another routing, and an unknown role key is refused rather than ignored so one typo cannot read the wrong database forever while every response looks healthy. " +
-			"The latest handoff comes back as CONTENT, because it is written to be read whole, with the memory operator's own content range (offset_bytes, max_bytes up to 65536, total_bytes, returned_bytes, next_offset, complete, eof, sha256); a partial body is marked partial and further pages are chased through palace_memory get, not through a second bootstrap. Every other entry is a stub of id, subject and one timestamp. " +
-			"session_limit, project_limit, recent_limit and context_limit are each 0..25 (defaults 3, 6, 6, 3); an explicit 0 is a valid request for no entries from that arm, and asking for more than 25 refuses rather than truncating silently. " +
-			"THERE IS NO SEARCH HERE. Bootstrap has no recall arm and no query: recall is a separate palace_recall call with its own text, its own generations and its own gate reason. There is no mailbox arm in v1. " +
-			"Every resolved role is echoed back as the denominator of what was read, each arm carries the generation (database, digest, sequence) it was read at, and roles are read at SEPARATE INSTANTS — a bootstrap answer is not a cross-database snapshot. A named role whose database is absent or unreadable is reported as an omitted arm with a per-role notice and complete=false, NEVER as an empty arm: this tool never concludes 'first session', 'no project memory' or 'nothing waiting' from a source it failed to read. " +
-			"It writes nothing: no memory, no edge, no receipt, no access counter, no LastAccessed bump. Output is bounded data carrying its exact database and generation provenance.",
+		Description: "Start a session by reading the Palace databases this workspace routes you to. Read-only. " +
+			"The roles are personal, shared, about, project, sessions and handoff; each maps to a whole database name. The workspace .palace.toon profile picks them; pass profile to choose another configured profile, or scope to override single roles. " +
+			"Without workspace routing you get your personal role and, if configured, about (notes about the person you work with); other roles come back missing. Unknown profile names and role keys are refused. " +
+			"The latest handoff comes back as content (up to 65536 bytes); if it is partial, read the rest with memory get from next_offset. Every other entry is a stub: id, subject and a timestamp. " +
+			"session_limit, project_limit, recent_limit and context_limit are each 0-25 (defaults 3, 6, 6, 3; 0 means none). There is no search here; use recall. " +
+			"A role whose database could not be read is marked omitted with complete=false: that is a failed read, not an empty database.",
 		InputSchema: []byte(schema),
 	}
 }
