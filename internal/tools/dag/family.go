@@ -24,6 +24,11 @@ type Config struct {
 	QualifyRouteModel func(context.Context, seam.ConfigRevision, seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError)
 }
 
+// holdRuler answers a worker's task_hold for the agent that submitted its run.
+type holdRuler interface {
+	RuleHoldAsAgent(ctx context.Context, actor seam.LiveControlActor, runID, taskID, attemptID seam.OpaqueID, text string) (seam.DAGHoldMutation, error)
+}
+
 func Handler(cfg Config) tools.RichHandler {
 	return func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		if cfg.Lifetime == nil || cfg.Lifetime.Err() != nil || cfg.Store == nil || cfg.Control == nil || cfg.ReadConfig == nil {
@@ -58,6 +63,12 @@ func Handler(cfg Config) tools.RichHandler {
 				return tools.ToolResult{}, errors.New("Jobs system review-verdict authority unavailable")
 			}
 			reply, err = verdicts.LogReviewVerdict(ctx, actor, p.Decision, p.Text)
+		case "rule_hold":
+			ruler, ok := cfg.Reports.(holdRuler)
+			if !ok {
+				return tools.ToolResult{}, errors.New("Jobs system worker-hold ruling authority unavailable")
+			}
+			reply, err = ruler.RuleHoldAsAgent(ctx, actor, p.RunID, p.TaskID, p.ExpectedAttemptID, p.Text)
 		default:
 			reply, err = cfg.Control.ControlDAG(ctx, seam.DAGTaskCommand{Endpoint: cfg.Endpoint, CommandID: commandID(actor),
 				Action: seam.DAGTaskAction(p.Action), RunID: p.RunID, TaskID: p.TaskID, ExpectedAttemptID: p.ExpectedAttemptID, ExpectedRunRevision: p.ExpectedRunRevision, RetryChoice: p.RetryChoice, Reason: p.Text, FromAgent: true, Actor: &actor})
