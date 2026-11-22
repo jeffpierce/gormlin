@@ -127,21 +127,24 @@ func (r *Runtime) reconcileChildAttribution(ctx context.Context, candidate seam.
 	}
 	var failures []error
 	productive := corrected
+	// One write for all of this child's attempts: a save per attempt rewrote
+	// the goal file once per usage attempt (927 times at the 2026-11-22 restart).
+	repairs := make([]seam.GoalUsageAttributionRepair, 0, len(attempts))
 	for _, attempt := range attempts {
 		if attempt.Attribution.OperationID != source.OperationID || attempt.Attribution.AttemptID == "" {
 			failures = append(failures, fmt.Errorf("usage attempt does not match the exact child operation"))
 			continue
 		}
-		repair := seam.GoalUsageAttributionRepair{Candidate: candidate, Source: source, AttemptID: attempt.Attribution.AttemptID,
-			Disposition: "attributed", ObservedAt: time.Now().UTC()}
-		changed, recordErr := r.store.RecordGoalUsageAttributionRepair(ctx, repair)
-		if recordErr == nil {
-			r.tally.attributed(changed)
-		}
+		repairs = append(repairs, seam.GoalUsageAttributionRepair{Candidate: candidate, Source: source, AttemptID: attempt.Attribution.AttemptID,
+			Disposition: "attributed", ObservedAt: time.Now().UTC()})
+	}
+	changes, recordErr := r.store.RecordGoalUsageAttributionRepairs(ctx, repairs)
+	for _, changed := range changes {
+		r.tally.attributed(changed)
 		productive = productive || changed
-		if recordErr != nil {
-			failures = append(failures, recordErr)
-		}
+	}
+	if recordErr != nil {
+		failures = append(failures, recordErr)
 	}
 	if productive {
 		r.notifyAccountingChange(ctx, candidate.GoalID)

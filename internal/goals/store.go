@@ -35,6 +35,8 @@ type Store struct {
 		count  int
 		logged time.Time
 	}
+	// rewrites counts goal file writes per goal for the repeated-write warning (save_rate.go).
+	rewrites map[string]*rewriteWindow
 	// watch raises the subscribers of goal writes (changes.go).
 	watch statewatch.Hub
 }
