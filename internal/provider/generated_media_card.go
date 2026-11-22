@@ -58,7 +58,7 @@ func ImageCardText(block seam.ContentBlock) string {
 		details = append(details, g.Quality+" quality")
 	}
 	if g.Generator != "" {
-		details = append(details, g.Generator)
+		details = append(details, seam.GeneratorDisplay(g.Generator))
 	}
 	if len(details) == 0 {
 		return "Image generated and saved."

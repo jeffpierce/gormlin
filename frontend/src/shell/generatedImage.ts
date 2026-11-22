@@ -75,9 +75,14 @@ export function generatedImageAlt(info: GeneratedImageInfo): string {
   return prompt.length > 300 ? `${prompt.slice(0, 299)}…` : prompt;
 }
 
+/** Mirrors seam.GeneratorCodexNativeUnreported: Codex's built-in image tool does not report its image model. */
+const CODEX_NATIVE_GENERATOR = 'codex_native_image_tool:model_not_reported';
+const generatorLabel = (generator: string | undefined): string | undefined =>
+  generator === CODEX_NATIVE_GENERATOR ? "Codex's built-in image tool (image model not reported)" : generator;
+
 /** "Made by gpt-image-2 on acct-openai · 1024×1024 · medium" */
 export function generatedImageCaption(info: GeneratedImageInfo): string {
-  const parts = [`Made by ${info.generator || info.model || 'the model'} on ${info.accountId || 'account not recorded'}`];
+  const parts = [`Made by ${generatorLabel(info.generator) || info.model || 'the model'} on ${info.accountId || 'account not recorded'}`];
   if (info.width && info.height) parts.push(`${info.width}×${info.height}`);
   if (info.quality && info.quality !== 'auto') parts.push(info.quality);
   return parts.join(' · ');

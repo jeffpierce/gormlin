@@ -90,7 +90,7 @@ func GeneratedMediaNote(block seam.ContentBlock) string {
 		parts = append(parts, fmt.Sprintf("%dx%d", g.Width, g.Height))
 	}
 	if g.Generator != "" {
-		parts = append(parts, g.Generator)
+		parts = append(parts, seam.GeneratorDisplay(g.Generator))
 	} else if g.Model != "" {
 		parts = append(parts, g.Model)
 	}
