@@ -10,7 +10,7 @@ import (
 // dependency-context block was echoed back by models in a Linux witness.
 func TestNoDependenciesMeansNoContextBlock(t *testing.T) {
 	s := &Store{}
-	in, err := s.dependencyContent(context.Background(), nil, &runDoc{}, "reply with exactly: alpha", nil)
+	in, err := s.dependencyContent(context.Background(), nil, &runDoc{}, "t1", "reply with exactly: alpha", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
