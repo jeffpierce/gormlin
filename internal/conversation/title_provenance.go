@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -101,9 +102,17 @@ func setPendingInputTitle(ctx context.Context, conversationID seam.OpaqueID, inp
 	if err != nil || meta.TitleSource != "pending" {
 		return false, err
 	}
+	before := meta.TitleSource
 	meta.Title, meta.TitleSource, meta.Revision = title, "derived", meta.Revision+1
 	files, _ := settledFiles()
-	return true, files.AppendFact(ctx, string(conversationID), factMeta, meta)
+	err = files.AppendFact(ctx, string(conversationID), factMeta, meta)
+	if err == nil {
+		// title is already capped at titleLimit (80 runes) by firstInputTitle.
+		slog.Default().Info("conversation title derived", "module", string(seam.ModuleConversation),
+			"conversation_id", conversationID, "title_source_before", before, "title_source_after", meta.TitleSource,
+			"title", title, "title_len", utf8.RuneCountInString(title), "revision", meta.Revision)
+	}
+	return true, err
 }
 
 // setManualTitle replaces the title as it is now with the operator's.
