@@ -425,6 +425,10 @@ export interface PalaceMemoryMutation {
   readonly action: PalaceMemoryAction;
   readonly expected_updated_at: string;
   readonly memory: PalaceMemory;
+  readonly keep_content?: boolean;
+  readonly keep_keywords?: boolean;
+  readonly keep_tags?: boolean;
+  readonly keep_foundational?: boolean;
 }
 
 export interface PalaceMemoryPage {
