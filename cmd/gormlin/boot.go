@@ -180,10 +180,10 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 		return failBoot(ctx, log, "config-authority", err, l, fileSink, stderrSink, flags)
 	}
 	_, _, observedFormat, observedPath, _ := fileSink.State()
-	if err := ring.SeedPreviousFormatBefore(observedPath, diag.PreviousLogReadLimit, observedFormat, bootStarted); err != nil {
+	if err := ring.SeedPreviousFormatBefore(observedPath, diag.PreviousLogReadLimit, observedFormat, previousSessionCutoff(bootStarted, instance).at); err != nil {
 		log.Warn("previous diagnostics could not be read from active log sink", "effect", "earlier_sessions_not_shown_in_diagnostics", "module", "cli", "cause", "previous_log_unreadable")
 	}
-	reportPreviousSession(log, observedPath, bootStarted, sessionID, instance.Primary() && !flags.noWindow, crashReported)
+	reportPreviousSession(log, observedPath, previousSessionCutoff(bootStarted, instance), sessionID, instance.Primary() && !flags.noWindow, crashReported)
 	defer stopConfig()
 	usageStore := buildUsageStore(l, authority, log)
 	transcripts, err := openBootTranscriptStore(l, authority.Current().Config, profile, log)

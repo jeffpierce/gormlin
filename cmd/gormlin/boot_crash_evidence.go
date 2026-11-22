@@ -26,15 +26,16 @@ var openDispatchKeys = []string{"dispatch_id", "action", "native_unit", "handle"
 // does a missing shutdown receipt become a WARN; any other session may still
 // be running (headless launches share the log and take no lock). On macOS and
 // Windows it also reports OS crash reports newer than that session's boot.
-func reportPreviousSession(log *slog.Logger, path string, bootStarted time.Time, sessionID string, owner, crashReported bool) {
-	sessions, err := diag.ScanPreviousSessions(path, diag.PreviousLogReadLimit, bootStarted, sessionID)
+func reportPreviousSession(log *slog.Logger, path string, cutoff previousCutoff, sessionID string, owner, crashReported bool) {
+	sessions, err := diag.ScanPreviousSessions(path, diag.PreviousLogReadLimit, cutoff.at, sessionID)
 	if err != nil {
 		log.Error("previous session evidence unreadable", "effect", "previous_session_crash_cannot_be_reported", "module", "cli", "receipt", true,
 			"path", path, "cause", err.Error())
 		return
 	}
 	if sessions.Newest == nil {
-		log.Info("previous session evidence", "module", "cli", "receipt", true, "found", false, "path", path)
+		log.Info("previous session evidence", "module", "cli", "receipt", true, "found", false, "path", path,
+			"scan_cutoff", evidenceStamp(cutoff.at), "scan_cutoff_source", cutoff.source)
 		return
 	}
 	prev := *sessions.Newest
@@ -44,7 +45,8 @@ func reportPreviousSession(log *slog.Logger, path string, bootStarted time.Time,
 	}
 	log.Info("previous session evidence", "module", "cli", "receipt", true, "found", true,
 		"previous_session_id", prev.SessionID, "previous_clean_exit", prev.CleanExit,
-		"previous_ended_by", endedBy(prev.EndedBy), "previous_window_session", prev.Window,
+		"previous_ended_by", endedBy(prev.EndedBy), "previous_restart_requested", prev.RestartRequested,
+		"scan_cutoff", evidenceStamp(cutoff.at), "scan_cutoff_source", cutoff.source, "previous_window_session", prev.Window,
 		"previous_main_pid", prev.MainPID, "previous_window_session_id", windowID, "window_owner", owner,
 		"previous_boot_observed", prev.BootObserved, "previous_first_record_at", evidenceStamp(prev.FirstRecordAt),
 		"previous_last_record_at", evidenceStamp(prev.LastRecordAt), "previous_last_message", prev.LastMessage,
