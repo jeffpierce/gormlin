@@ -18,7 +18,9 @@ type Worktree struct {
 // branch and path must not exist: a name collision means two attempts were
 // given one name, which is reported, never reused. A failed add fails here
 // with git's error and the path length (Windows long-path failures name
-// themselves), after removing only a branch this call itself created.
+// themselves), after removing only a branch this call itself created. Once
+// added, the source checkout's ignored CLAUDE.md and AGENTS.md are copied in
+// (copyInstructions); a failed copy is logged and never fails the add.
 func Create(ctx context.Context, log *slog.Logger, base Base, path, branch string) (Worktree, error) {
 	if !filepath.IsAbs(path) {
 		return Worktree{}, fail("worktree_path", "Worktree path %q is not absolute.", path)
@@ -41,6 +43,7 @@ func Create(ctx context.Context, log *slog.Logger, base Base, path, branch strin
 		cleanupFailedAdd(ctx, log, base, path, branch, existed)
 		return Worktree{}, fail("worktree_add", "Cannot create worktree %q (path length %d) on branch %q: %v", path, PathLength(path), branch, err)
 	}
+	copyInstructions(ctx, log, base.Repo, path)
 	return Worktree{Path: path, Branch: branch}, nil
 }
 

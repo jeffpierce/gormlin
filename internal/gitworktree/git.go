@@ -1,6 +1,7 @@
 // Package gitworktree runs the git operations behind DAG worker isolation:
-// one worktree and branch per worker attempt off the run's base commit, and
-// the merge of a landed task branch onto the base branch.
+// one worktree and branch per worker attempt, started at the run's base commit
+// or, for a dependent task, at its predecessors' code (ResolveStart), and the
+// merge of a landed task branch onto the base branch.
 package gitworktree
 
 import (
