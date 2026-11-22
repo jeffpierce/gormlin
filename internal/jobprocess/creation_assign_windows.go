@@ -24,10 +24,14 @@ type containment struct {
 	path               string
 	refusal            windows.Errno // the creation-time job list refusal that chose the path
 	refusedJobCloseErr error         // closing the job the refused attempt used
+	alias              bool          // an App Execution Alias, never given the job list
 }
 
 // reason states the path's rule; the log message states whether it succeeded.
 func (c containment) reason() string {
+	if c.alias {
+		return "packaged app alias: created suspended and assigned before its first instruction, so the app's session-wide desktop-app environment is not nested in this job"
+	}
 	if c.path == containmentSuspendedAssign {
 		return "creation-time job list refused; the child is created suspended and assigned to a new job before its first instruction"
 	}

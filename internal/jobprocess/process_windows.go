@@ -35,11 +35,13 @@ type process struct {
 	result              seam.JobProcessExit
 	resultErr           error
 	rootExit            atomic.Pointer[rootExitFact] // set once when the observer first sees the root exit
+	seq                 uint64                       // creation order among live jobs; 0 when unregistered
 }
 
 func newProcess(job, root, thread windows.Handle, assigned bool, id seam.HostProcessIdentity, pipes *processPipes, sink seam.JobOutputSink, log *slog.Logger) *process {
 	p := &process{job: job, root: root, thread: thread, assigned: assigned, id: id, pipes: pipes, log: log,
 		done: make(chan struct{}), force: make(chan struct{}), readersDone: make(chan struct{}), pipeDone: make(chan pipeResult, 2)}
+	registerJob(p)
 	var readers sync.WaitGroup
 	readers.Add(2)
 	go func() {
@@ -82,7 +84,13 @@ func (p *process) terminateRequest(ctx context.Context) (error, func()) {
 	}
 	p.terminateAttempted = true
 	p.terminateErr = failure("terminate_unconfirmed", seam.ErrJobProcessTerminateUnconfirmed)
-	err := windows.TerminateJobObject(p.job, 1)
+	var err error
+	var spared func()
+	if p.assigned {
+		err, spared = p.terminateGroupLocked()
+	} else {
+		err = windows.TerminateJobObject(p.job, 1)
+	}
 	if !p.assigned && p.root != 0 {
 		err = errors.Join(err, windows.TerminateProcess(p.root, 1))
 	}
@@ -90,11 +98,17 @@ func (p *process) terminateRequest(ctx context.Context) (error, func()) {
 		wrapped := failure("terminate_request", err)
 		p.terminateErr, p.terminateKnown = wrapped, true
 		return wrapped, func() {
+			if spared != nil {
+				spared()
+			}
 			p.log.Error("job group termination rejected", append([]any{"module", "jobs", "pid", p.id.PID}, errorFields(wrapped)...)...)
 		}
 	}
 	p.terminateErr, p.terminateKnown = nil, true
 	return nil, func() {
+		if spared != nil {
+			spared()
+		}
 		p.log.Info("job group termination requested", "module", "jobs", "pid", p.id.PID,
 			"creation_token", p.id.CreationToken, "terminal_observed", false)
 	}

@@ -26,14 +26,38 @@ const (
 // an App Execution Alias such as a Microsoft Store pwsh. On that one refusal
 // the child is created suspended without the list and assigned to a new job
 // before its first instruction (see createInNewJob). Every other refusal
-// returns unchanged. The caller owns *job and pipes throughout, including a
+// returns unchanged. An alias is never given the job list: created through it,
+// the first instance starts the app's session-wide desktop-app environment
+// inside this job, and every later instance from any job joins this one too.
+// The caller owns *job and pipes throughout, including a
 // replaced job; success transfers both PROCESS_INFORMATION handles.
 func createContainedProcess(ctx context.Context, prepared preparedSpec, token windows.Token, job *windows.Handle, pipes *processPipes) (windows.ProcessInformation, containment, error) {
+	if appExecutionAlias(prepared.app) {
+		// Never through the job list: the first packaged instance would start
+		// the app's session-wide environment inside this job (gormlin_bugs:135).
+		pi, err := assignSuspended(ctx, prepared, token, *job, pipes)
+		return pi, containment{path: containmentSuspendedAssign, alias: true}, err
+	}
 	pi, err := createSuspendedProcess(ctx, prepared, token, *job, pipes, true)
 	if err == nil || !jobListRefused(err) {
 		return pi, containment{path: containmentJobList}, err
 	}
 	return createInNewJob(ctx, prepared, token, job, pipes)
+}
+
+// ioReparseTagAppExecLink marks an App Execution Alias (Windows SDK winnt.h).
+const ioReparseTagAppExecLink = 0x8000001B
+
+// appExecutionAlias reports whether app is an App Execution Alias, the stub
+// through which a packaged app such as the Microsoft Store pwsh is launched.
+func appExecutionAlias(app *uint16) bool {
+	var data windows.Win32finddata
+	h, err := windows.FindFirstFile(app, &data)
+	if err != nil {
+		return false
+	}
+	windows.FindClose(h)
+	return data.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 && data.Reserved0 == ioReparseTagAppExecLink
 }
 
 // jobListRefused reports the creation-time refusal that the suspended
