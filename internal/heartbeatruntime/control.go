@@ -43,7 +43,7 @@ func (s *Service) Update(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd
 				return seam.HeartbeatSchedule{}, e
 			}
 		}
-		return s.Store.Update(ctx, endpoint.PrincipalID, current)
+		return s.returned(s.Store.Update(ctx, endpoint.PrincipalID, current))
 	}
 }
 
@@ -75,11 +75,18 @@ func sameBinding(a, b seam.WorkBindingIntent) bool {
 }
 
 func (s *Service) List(ctx context.Context, endpoint seam.SurfaceEndpoint, cursor string, limit int) (seam.HeartbeatSchedulePage, error) {
-	return s.Store.List(ctx, endpoint.PrincipalID, cursor, limit)
+	page, err := s.Store.List(ctx, endpoint.PrincipalID, cursor, limit)
+	if err != nil {
+		return page, err
+	}
+	for i := range page.Schedules {
+		page.Schedules[i] = s.withListening(page.Schedules[i])
+	}
+	return page, nil
 }
 
 func (s *Service) Read(ctx context.Context, endpoint seam.SurfaceEndpoint, scheduleID seam.OpaqueID) (seam.HeartbeatSchedule, error) {
-	return s.Store.Read(ctx, endpoint.PrincipalID, scheduleID)
+	return s.returned(s.Store.Read(ctx, endpoint.PrincipalID, scheduleID))
 }
 
 func (s *Service) Occurrences(ctx context.Context, endpoint seam.SurfaceEndpoint, scheduleID seam.OpaqueID, cursor string, limit int) (seam.HeartbeatOccurrencePage, error) {

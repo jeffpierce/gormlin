@@ -33,6 +33,11 @@ type request struct {
 	Cron            *string `json:"cron"`
 	Prompt          *string `json:"prompt"`
 	Enabled         *bool   `json:"enabled"`
+	// The third timing option (trigger.go).
+	TriggerServer        *string `json:"trigger_server"`
+	TriggerURI           *string `json:"trigger_uri"`
+	TriggerMinGapSeconds *int64  `json:"trigger_min_gap_seconds"`
+	TriggerWhileBusy     *string `json:"trigger_while_busy"`
 }
 
 const maxListed = 100
@@ -90,11 +95,14 @@ type view struct {
 	ConversationID  seam.OpaqueID `json:"conversation_id"`
 	IntervalSeconds int64         `json:"interval_seconds,omitempty"`
 	Cron            string        `json:"cron,omitempty"`
+	Trigger         *triggerView  `json:"trigger,omitempty"`
 	Enabled         bool          `json:"enabled"`
 	PausedBy        string        `json:"paused_by,omitempty"`
-	NextDueAt       time.Time     `json:"next_due_at"`
-	LastHoldReason  string        `json:"last_hold_reason,omitempty"`
-	Prompt          string        `json:"prompt"`
+	// NextDueAt is absent for a trigger schedule no notice has made due.
+	NextDueAt      time.Time `json:"next_due_at,omitzero"`
+	LastFiredAt    time.Time `json:"last_fired_at,omitzero"`
+	LastHoldReason string    `json:"last_hold_reason,omitempty"`
+	Prompt         string    `json:"prompt"`
 }
 
 func viewOf(s seam.HeartbeatSchedule) view {
@@ -102,8 +110,8 @@ func viewOf(s seam.HeartbeatSchedule) view {
 	for _, b := range s.Prompt.Blocks {
 		text += b.Text
 	}
-	return view{ScheduleID: s.ScheduleID, ConversationID: s.Destination.ConversationID, IntervalSeconds: s.IntervalSeconds, Cron: s.Cron, Enabled: s.Enabled, PausedBy: string(s.PausedBy),
-		NextDueAt: s.NextDueAt.Local(), LastHoldReason: s.LastHoldReason, Prompt: text}
+	return view{ScheduleID: s.ScheduleID, ConversationID: s.Destination.ConversationID, IntervalSeconds: s.IntervalSeconds, Cron: s.Cron, Trigger: triggerViewOf(s), Enabled: s.Enabled, PausedBy: string(s.PausedBy),
+		NextDueAt: s.NextDueAt.Local(), LastFiredAt: s.LastFiredAt.Local(), LastHoldReason: s.LastHoldReason, Prompt: text}
 }
 
 func list(ctx context.Context, cfg Config, cursor string) (any, error) {
@@ -128,6 +136,11 @@ func create(ctx context.Context, cfg Config, agent seam.OpaqueID, p request) (an
 	}
 	cmd := seam.HeartbeatScheduleCreate{CommandID: seam.NewOpaqueID(), StandingAgentID: agent, Destination: prepared.Destination,
 		ExpectedConfigRevision: prepared.ConfigRevision, Prompt: seam.TextContent(*p.Prompt), FirstDueAt: time.Now()}
+	if p.triggerGiven() {
+		if cmd.Trigger, err = triggerFrom(p, nil); err != nil {
+			return nil, err
+		}
+	}
 	if p.IntervalSeconds != nil {
 		cmd.IntervalSeconds = *p.IntervalSeconds
 		cmd.FirstDueAt = time.Now().Add(time.Duration(*p.IntervalSeconds) * time.Second)
@@ -167,7 +180,16 @@ func update(ctx context.Context, cfg Config, p request) (any, error) {
 	}
 	cmd := seam.HeartbeatScheduleUpdate{CommandID: seam.NewOpaqueID(), ScheduleID: s.ScheduleID, ExpectedRevision: s.Revision,
 		StandingAgentID: s.StandingAgentID, Destination: s.Destination, Binding: s.Binding, RouteModel: s.RouteModel,
-		ExpectedConfigRevision: s.ExpectedConfigRevision, IntervalSeconds: s.IntervalSeconds, Cron: s.Cron, Prompt: s.Prompt, Enabled: s.Enabled}
+		ExpectedConfigRevision: s.ExpectedConfigRevision, IntervalSeconds: s.IntervalSeconds, Cron: s.Cron, Trigger: s.Trigger, Prompt: s.Prompt, Enabled: s.Enabled}
+	if p.triggerGiven() {
+		if cmd.Trigger, err = triggerFrom(p, s.Trigger); err != nil {
+			return nil, err
+		}
+		cmd.IntervalSeconds, cmd.Cron = 0, ""
+	} else if p.IntervalSeconds != nil || p.Cron != nil {
+		// Setting a clock timing replaces a saved trigger, as one clock timing replaces the other.
+		cmd.Trigger = nil
+	}
 	if p.IntervalSeconds != nil {
 		cmd.IntervalSeconds = *p.IntervalSeconds
 		if p.Cron == nil {
