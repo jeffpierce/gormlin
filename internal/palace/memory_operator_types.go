@@ -70,12 +70,13 @@ func memoryError(code seam.Code, phase seam.Phase, retry seam.Retryability, mess
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/palace", Type: cause, Message: cause}}
 }
 
-func (s *Store) memoryDiagnostic(level, commandID, database, action string, id int64, observed, result, outcome, cause string) {
+func (s *Store) memoryDiagnostic(level, commandID, database, action string, id int64, observed, result, outcome, cause string, extra ...any) {
 	if s == nil || s.log == nil {
 		return
 	}
 	args := []any{"module", "palace", "receipt", true, "command_id", commandID, "database", database, "action", action, "memory_id", id,
 		"observed_version", observed, "result_version", result, "outcome", outcome, "cause", cause}
+	args = append(args, extra...)
 	if level == "error" {
 		logOutcome(s.log, outcome, "palace memory mutation", args...)
 	} else {
@@ -118,6 +119,15 @@ func validateMemoryRequest(in seam.PalaceMemoryMutation) error {
 	if in.Action == "save" {
 		if in.Memory.ID < 0 {
 			return errors.New("save memory identity is negative")
+		}
+		if in.KeepContent {
+			if in.Memory.ID == 0 || in.Memory.Content != "" {
+				return errors.New("keep_content applies only to an update that sends no content")
+			}
+			// The kept body was validated when it was stored; check the rest on a placeholder.
+			probe := in.Memory
+			probe.Content = "-"
+			return validateMemoryText(probe)
 		}
 		return validateMemoryText(in.Memory)
 	}

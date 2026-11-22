@@ -38,7 +38,7 @@ type memoryInput struct {
 	UpdatedAt    string          `json:"updated_at"`
 	MemoryType   string          `json:"memory_type"`
 	Subject      string          `json:"subject"`
-	Content      string          `json:"content"`
+	Content      *string         `json:"content"` // nil = omitted: an update keeps the stored content
 	Keywords     []string        `json:"keywords,omitempty"`
 	Tags         []string        `json:"tags,omitempty"`
 	Foundational bool            `json:"foundational"`
@@ -46,9 +46,18 @@ type memoryInput struct {
 	WrittenBy    *seam.WrittenBy `json:"written_by,omitempty"`
 }
 
+// contentValue is the text to write; an omitted content is "" and the caller
+// must pair it with KeepContent so it is never stored as empty.
+func (m memoryInput) contentValue() string {
+	if m.Content == nil {
+		return ""
+	}
+	return *m.Content
+}
+
 func (m memoryInput) canonical(id int64) seam.PalaceMemory {
 	return seam.PalaceMemory{ID: id, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt, MemoryType: m.MemoryType,
-		Subject: m.Subject, Content: m.Content, Keywords: m.Keywords, Tags: m.Tags, Foundational: m.Foundational,
+		Subject: m.Subject, Content: m.contentValue(), Keywords: m.Keywords, Tags: m.Tags, Foundational: m.Foundational,
 		Archived: m.Archived, WrittenBy: m.WrittenBy}
 }
 
@@ -213,7 +222,7 @@ func validateMutation(p *request) error {
 	if p.Action == "delete" {
 		return nil
 	}
-	if err := boundedText("memory.content", p.Memory.Content, seam.PalaceMemoryMaxContentBytes, true); err != nil {
+	if err := validateContent(p); err != nil {
 		return err
 	}
 	if err := boundedText("memory.subject", p.Memory.Subject, 1024, false); err != nil {
@@ -262,7 +271,8 @@ func (p request) Mutation() seam.PalaceMemoryMutation {
 		id = *p.MemoryID
 	}
 	return seam.PalaceMemoryMutation{CommandID: p.CommandID, Database: p.Database, Action: seam.PalaceMemoryAction(p.Action),
-		ExpectedUpdatedAt: p.ExpectedUpdated, Memory: p.Memory.canonical(id)}
+		ExpectedUpdatedAt: p.ExpectedUpdated, Memory: p.Memory.canonical(id),
+		KeepContent: id > 0 && p.Memory.Content == nil}
 }
 
 func (p request) Range() (int, int) {
