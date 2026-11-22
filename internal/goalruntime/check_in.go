@@ -35,6 +35,13 @@ func (r *Runtime) CheckInOnParkedGoals(ctx, lifetime context.Context, store comm
 			continue
 		}
 		started++
+		if candidate.HostRestart {
+			slog.Default().Info("goal resumed after host restart", "module", "goals", "receipt", true, "goal_id", candidate.GoalID,
+				"previous_operation_id", candidate.InterruptedOperationID, "boot_epoch", candidate.BootEpoch,
+				"interrupted_at", candidate.IdleSince, "decision", "one_continuation_admitted",
+				"effect", "the previous process's shutdown cut off this goal's turn; the goal's agent takes one turn to continue it")
+			continue
+		}
 		slog.Default().Info("goal check-in started", "module", "goals", "receipt", true, "goal_id", candidate.GoalID,
 			"idle_since", candidate.IdleSince, "idle_seconds", int64(idle.Seconds()), "interval_seconds", int64(interval.Seconds()),
 			"outstanding_work_count", candidate.Outstanding, "effect", "the goal's agent takes a turn to check the work it is waiting on")
@@ -63,13 +70,19 @@ func (r *Runtime) checkIn(ctx, lifetime context.Context, store commandBoundarySt
 	command := seam.NewOpaqueID()
 	receipt := seam.GoalReceipt{GoalID: candidate.GoalID, CommandID: command}
 	caller := seam.GoalCommandContext{PrincipalID: candidate.PrincipalID, SourceConversationID: target.Current.ConversationID}
-	err = r.observeCommandBoundary(ctx, lifetime, store, receipt, caller, seam.WorkBindingIntent{}, &route, revision, true)
+	err = r.observeCommandBoundary(ctx, lifetime, store, receipt, caller, seam.WorkBindingIntent{}, &route, revision, !candidate.HostRestart, candidate.HostRestart)
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
 	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	return errors.Join(err, r.store.RecordChildJobContinuationFailure(recordCtx, candidate.GoalID, command, err.Error()))
+}
+
+// goalHostRestartInput is what the agent is told on the one turn a boot starts
+// for a goal whose last turn the previous process's shutdown cut off.
+func goalHostRestartInput() seam.Content {
+	return seam.TextContent(seam.GoalHostRestartInput)
 }
 
 // goalCheckInInput is what the agent is told at a check-in. The goal context

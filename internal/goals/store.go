@@ -29,7 +29,9 @@ type Store struct {
 
 	mu      sync.Mutex
 	started time.Time
-	ops     opMemory
+	// epoch names this process's boot: a goal interrupted by the previous process's shutdown is continued under it.
+	epoch seam.OpaqueID
+	ops   opMemory
 	// unchanged counts saves skipped because nothing changed, for one log line a minute.
 	unchanged struct {
 		count  int
@@ -50,7 +52,7 @@ func NewStore(l *homes.Homes, resolver seam.GoalTargetResolver, log *slog.Logger
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Store{homes: l, resolver: resolver, log: log, started: time.Now().UTC(), ops: newOpMemory()}
+	return &Store{homes: l, resolver: resolver, log: log, started: time.Now().UTC(), epoch: seam.NewOpaqueID(), ops: newOpMemory()}
 }
 
 func (s *Store) ReadGoal(ctx context.Context, q seam.GoalReadQuery) (seam.GoalReadReply, error) {

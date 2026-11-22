@@ -14,6 +14,12 @@ type CheckInCandidate struct {
 	PrincipalID seam.OpaqueID
 	IdleSince   time.Time
 	Outstanding int
+	// HostRestart marks a goal whose last turn the previous process's shutdown
+	// cut off: it is due at once, not after the interval, and its turn is told
+	// so. InterruptedOperationID is that turn; BootEpoch this process's boot.
+	HostRestart            bool
+	InterruptedOperationID seam.OpaqueID
+	BootEpoch              seam.OpaqueID
 }
 
 // DueCheckIns lists the active goals whose latest boundary parked them on
@@ -29,6 +35,11 @@ func (s *Store) DueCheckIns(ctx context.Context, now time.Time, interval time.Du
 	}
 	var out []CheckInCandidate
 	for _, g := range goals {
+		if d, ok := hostInterrupted(g, s.started); ok {
+			out = append(out, CheckInCandidate{GoalID: g.id(), PrincipalID: g.body.PrincipalID, IdleSince: d.RecordedAt,
+				HostRestart: true, InterruptedOperationID: d.BoundaryOperationID, BootEpoch: s.epoch})
+			continue
+		}
 		idle, parked := parkedSince(g)
 		if !parked || now.Sub(idle) < interval {
 			continue
@@ -54,6 +65,13 @@ func (s *Store) NextCheckIn(ctx context.Context, interval time.Duration) (time.T
 	}
 	var next time.Time
 	for _, g := range goals {
+		if d, ok := hostInterrupted(g, s.started); ok {
+			// Due at once: the moment is the interruption itself, already past.
+			if next.IsZero() || d.RecordedAt.Before(next) {
+				next = d.RecordedAt
+			}
+			continue
+		}
 		if idle, parked := parkedSince(g); parked {
 			if at := idle.Add(interval); next.IsZero() || at.Before(next) {
 				next = at

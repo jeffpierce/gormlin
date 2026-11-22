@@ -242,6 +242,8 @@ func (a *Authority) finalize(job *dispatchJob, outcome seam.Outcome, failure *se
 		a.poolOwnerRevision++
 	}
 	a.counts[outcome]++
+	// Set only by the host's own shutdown cancellation; an operator Cancel clears it.
+	hostShutdown := op.shutdownCancellation
 	summary := &seam.OperationSummary{
 		OperationID: op.operationID, TraceID: op.traceID, CommandID: op.commandID,
 		Binding: &op.binding, Outcome: outcome, TerminalAt: &now, ErrorCode: errCode,
@@ -256,7 +258,11 @@ func (a *Authority) finalize(job *dispatchJob, outcome seam.Outcome, failure *se
 			continuationRoute = providerKey(job.routeModel.BindingProjection())
 		}
 		paced := job.lastFailurePaced && job.lastPacedRoute == continuationRoute
-		if err := a.onGoalTerminal(context.Background(), *goal, job.cmd, job.binding, seam.WorkBindingIntent{}, seam.CloneRouteModelCoordinate(job.routeModel), outcome, failure, paced, job.receiptID); err != nil {
+		goalCtx := context.Background()
+		if hostShutdown && outcome == seam.OutcomeCancelled {
+			goalCtx = seam.WithHostShutdownCancellation(goalCtx)
+		}
+		if err := a.onGoalTerminal(goalCtx, *goal, job.cmd, job.binding, seam.WorkBindingIntent{}, seam.CloneRouteModelCoordinate(job.routeModel), outcome, failure, paced, job.receiptID); err != nil {
 			a.logWith(op.operationID, op.traceID).Warn("message: goal terminal observation failed", "effect", "goal continuation is not advanced for this operation", "decision_point", "goal_continuation", "outcome", outcome, "cause_type", typedCauseType(err))
 		}
 	}

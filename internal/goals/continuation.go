@@ -56,6 +56,14 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 			return seam.GoalContinuationDecision{}, ErrContinuationInactive
 		}
 	}
+	// A post-restart continuation acts only on a goal whose latest decision is
+	// the interruption a previous process's shutdown recorded: once any
+	// decision follows it, the one continuation has been made.
+	if obs.HostRestart {
+		if _, interrupted := hostInterrupted(g, s.started); !interrupted {
+			return seam.GoalContinuationDecision{}, ErrContinuationInactive
+		}
+	}
 	// Lifecycle and specification come from the latest state. A caller's
 	// revision remains an observation, never a stale-write barrier.
 	rev := g.revision()
@@ -117,6 +125,10 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 	case blocker != nil:
 		decision.Outcome, decision.Reason = seam.GoalBoundaryCoverageUnavailable, blocker.Kind
 		state = seam.GoalBlocked
+	case obs.HostShutdown:
+		// The host's own shutdown ended the turn: nobody cancelled the goal,
+		// so it stays active and the next boot continues it once.
+		decision.Outcome, decision.Reason = seam.GoalBoundaryInterruptedByHostShutdown, seam.GoalBoundaryReasonHostShutdown
 	default:
 		verdict = judgeBudgets(spec.Budgets, obs.Budgets, latestBudgetObservations(g.body.Budgets))
 		switch {
@@ -127,7 +139,7 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 			decision.Outcome, decision.Reason = seam.GoalBoundaryCoverageUnavailable, verdict.blocker.Kind
 			blocker = verdict.blocker
 			state = seam.GoalBlocked
-		case !obs.CheckIn && (len(obs.OutstandingChildWork) > 0 || len(obs.OutstandingDAGRuns) > 0):
+		case !obs.CheckIn && !obs.HostRestart && (len(obs.OutstandingChildWork) > 0 || len(obs.OutstandingDAGRuns) > 0):
 			decision.Outcome = seam.GoalBoundaryAwaitChildren
 		case len(obs.PendingInboxItemIDs) > 0:
 			decision.Outcome = seam.GoalBoundaryJoinInbox
@@ -136,6 +148,9 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 			decision.ContinuationCommand = seam.NewOpaqueID()
 			if obs.CheckIn {
 				decision.Reason = seam.GoalBoundaryReasonCheckIn
+			}
+			if obs.HostRestart {
+				decision.Reason = seam.GoalBoundaryReasonHostRestart
 			}
 		}
 	}
@@ -154,7 +169,8 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 		"boundary_command_id", obs.BoundaryCommandID, "outcome", decision.Outcome, "reason", decision.Reason,
 		"from_state", before, "state", state, "pending_inbox_count", len(obs.PendingInboxItemIDs),
 		"outstanding_child_count", len(obs.OutstandingChildWork), "ended_child_dropped_count", endedChildren,
-		"outstanding_dag_run_count", len(obs.OutstandingDAGRuns), "check_in", obs.CheckIn}
+		"outstanding_dag_run_count", len(obs.OutstandingDAGRuns), "check_in", obs.CheckIn,
+		"host_shutdown", obs.HostShutdown, "host_restart", obs.HostRestart}
 	if state == seam.GoalBlocked && blocker != nil {
 		attrs = append(attrs, "blocker_kind", blocker.Kind, "blocker_cause", blocker.Cause)
 	}
