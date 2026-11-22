@@ -103,13 +103,11 @@ func (e *Error) Unwrap() error { return e.Cause }
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name: FamilyName,
-		Description: "Read the Palace similarity projection: cosine neighborhoods derived from stored embedding vectors. Both actions use the explicitly supplied database, or when omitted the captured personal database, then the captured configured default database. The selected database must exist; nothing enumerates the catalog. " +
-			"neighbors takes memory_id (positive) and returns that memory's neighbors with target_id, score, rank, reciprocal and margin, plus the Generation, the cohort the scan ran under, the policy (threshold, top_k, margin, require_reciprocal) and the configuration revision that policy was read at. limit is 1..100 and 0 means the default of 20; include_archived, min_score and reciprocal_only filter at read time. " +
-			"stats returns that database's built counts: sources, records, reciprocal, entries, approx_bytes and rebuild_millis. " +
-			"freshness is stamped (default: answer from the built Generation and name it) or current (rebuild to the current Generation first, or refuse). " +
-			"A neighborhood is MACHINE-DERIVED EVIDENCE with zero authority: nobody asserted it, nothing is written, it is not a graph edge, and a duplicate ruling is the maintenance family's to record through its own command. Scores are SIMILARITY, never calibrated confidence or relevance. " +
-			"An empty record list is a successful no-answer for a source that has a vector and no admitted neighbor; an absent, unreadable or catalog-mismatched database refuses with projection_unavailable and is NEVER reported as an empty neighborhood. " +
-			"cohort_memories, cohort_archived, other_cohorts and unrecorded_provenance are the index-coverage projection's counts, so an empty compatible cohort reads as an incomplete index rather than as proof that nothing is similar. Results are bounded summaries, never memory bodies, keywords or vector components.",
+		Description: "Find memories whose embeddings are close to one memory's, in one existing database. Omit database to use your personal database, then the configured default. " +
+			"neighbors takes memory_id and returns neighbors with target_id, score, rank, reciprocal and margin, plus the policy used; limit 1-100 (0 = default 20), and include_archived, min_score and reciprocal_only filter the list. " +
+			"stats returns the database's built counts. freshness: stamped (default) answers from the last built index; current rebuilds it first. " +
+			"Scores are cosine similarity, handy for spotting related or duplicate memories; nothing is written and no edge is created. " +
+			"An empty list means the memory has a vector but no close neighbors. The cohort counts come from index coverage: when cohort_memories is 0 or low, the index is incomplete, so build it before concluding nothing is similar.",
 		InputSchema: []byte(schema),
 	}
 }

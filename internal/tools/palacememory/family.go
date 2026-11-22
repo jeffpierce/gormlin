@@ -38,8 +38,11 @@ type Config struct{ Service seam.PalaceMemoryService }
 
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
-		Name:        FamilyName,
-		Description: "Find and manage Palace memories. Actions: databases lists the databases and which one this call uses by default (it takes no database argument); query searches a database with the top-level text field (archive selects active, archived, or all); get reads one memory by memory_id; save writes one; delete removes one by memory_id. An explicit database wins; omitting it uses the captured personal database, then the configured global default. Saving a new memory to a database name that does not exist creates that database (1-64 letters, digits, _ or -, starting with a letter or digit). Save with no memory_id creates a memory and returns its memory_id; save with a memory_id changes that memory, and subject, memory_type, content, keywords, tags and foundational you leave out stay as they are (archived is always applied, so send the value you want). To clear keywords or tags send an empty list; to unset foundational send false. Content is required only when creating; an explicitly empty content is refused. Content may be up to 8 MiB. Get returns up to max_bytes (default 65536) of content from offset_bytes, with the total size and the next offset.",
+		Name: FamilyName,
+		Description: "Find and manage Palace memories. databases lists the databases and your default (takes no database). query searches with text (archive: active, archived or all). get reads one memory by memory_id. save writes one. delete removes one by memory_id. " +
+			"Omit database to use your personal database, then the global default. Saving to a database name that does not exist creates it (1-64 letters, digits, _ or -, starting with a letter or digit). " +
+			"save without memory_id creates a memory and returns its id; content is required. save with memory_id updates it: subject, memory_type, content, keywords, tags and foundational you leave out stay as they are. archived is always applied (leaving it out saves false). Send an empty list to clear keywords or tags, foundational false to unset it. Content may not be empty and may be up to 8 MiB. " +
+			"get returns up to max_bytes (default 65536) of content from offset_bytes, with the total size and the next offset.",
 		InputSchema: []byte(schema),
 	}
 }

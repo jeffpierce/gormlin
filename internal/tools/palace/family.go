@@ -133,7 +133,7 @@ func definition(families map[string]selectedFamily) (tools.ToolDefinition, error
 		return tools.ToolDefinition{}, err
 	}
 	return tools.ToolDefinition{Name: FamilyName,
-		Description: "Palace operations. Choose area, then put that area's existing action and parameters in request. One action per call. Explicit database scope and original command IDs/expected revisions remain required where the selected action says so. " + strings.Join(guidance, " "),
+		Description: "Palace, the long-term memory store. Pick an area, then put that area's action and parameters in request; one action per call. " + strings.Join(guidance, " "),
 		InputSchema: schema}, nil
 }
 
@@ -143,7 +143,9 @@ func areaRequestSchema(area string, definition tools.ToolDefinition) (json.RawMe
 		return nil, fmt.Errorf("Palace %s schema must be an object", area)
 	}
 	title, _ := json.Marshal("Palace " + area + " request")
-	description, _ := json.Marshal("Action and parameters for the Palace " + area + " area. " + definition.Description)
+	// The area's full guidance is already in the tool description; repeating it
+	// here would send every area's text twice on each request.
+	description, _ := json.Marshal("Action and parameters for the Palace " + area + " area.")
 	schema["title"] = title
 	schema["description"] = description
 	encoded, err := json.Marshal(schema)

@@ -74,7 +74,11 @@ func (e *Error) Error() string {
 func (e *Error) Unwrap() error { return e.Cause }
 
 func Definition() tools.ToolDefinition {
-	return tools.ToolDefinition{Name: FamilyName, Description: "Query native Palace relationships for one saved memory (an omitted database uses the captured personal Palace database, then the configured global default), read its bounded neighborhood, walk that neighborhood under an explicit policy, or link/unlink semantic relationships (command_id is optional; one is minted when it is missing). One explicit action per call. query returns bounded summaries without endpoint bodies. context takes seed_ids plus optional depth (1 or 2, default 1) and mode (summary or full, default summary) and reports the node cap it ran under, the exact Truncated answer, and omitted_nodes labeled a lower bound outside depth 1. expand takes seed_ids, optional intent (current or historical, default current) and the REQUIRED fanout_cap and visited_node_cap, and reports every relation/direction admission decision with its reason, every cap hit with candidates and taken, and one complete path receipt per admitted neighbor. Neither read action bumps access tracking or edits anything. mutations return a receipt and only edit semantic rows. Stored classes remain provenance, not verified claims.", InputSchema: []byte(schema)}
+	return tools.ToolDefinition{Name: FamilyName, Description: "Relationships between memories in one database. Omit database to use your personal database, then the global default. " +
+		"query lists one memory's edges: memory_id, optional direction (outgoing, incoming or both; default both), offset and limit (default 25, max 100). " +
+		"context reads the neighborhood of seed_ids: optional depth (1 or 2, default 1) and mode (summary or full, default summary); it says whether its node cap truncated the answer. " +
+		"expand walks from seed_ids and needs fanout_cap and visited_node_cap, with optional intent (current or historical, default current); it explains each relation it followed or skipped and each cap it hit. " +
+		"link takes source_id, target_id, relation_type and strength (0 or more), plus optional bidirectional; unlink takes the same without strength. command_id is optional on link/unlink; one is generated if you leave it out. Reads change nothing.", InputSchema: []byte(schema)}
 }
 
 // Register wires the family. queryService and mutationService are what the family

@@ -69,14 +69,11 @@ func (e *Error) Unwrap() error { return e.Cause }
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name: FamilyName,
-		Description: "Read and edit Palace crosslinks: relationships between memories in two DIFFERENT databases. " +
-			"query lists the crosslinks incident to one memory in one database; a standing-agent call may omit database to use its captured personal Palace database, and query resolves no foreign endpoint. " +
-			"follow additionally resolves endpoints, but only inside the databases you name explicitly in databases (at most 16); " +
-			"an endpoint in a database you did not name is reported out_of_scope, and one whose database was read but whose memory is gone is reported missing. " +
-			"link and unlink name one exact tuple (source_db, source_id, target_db, target_id, relation_type, class), " +
-			"accept the semantic class only, and refuse a same-database edge — same-database relationships belong to palace_graph. " +
-			"command_id is optional; one is minted when it is missing. To retry an uncertain result safely, choose and retain your own command_id before the first call, then repeat the exact request with that ID. If a response is lost after an ID was minted by the host, that ID cannot be recovered from the lost response. " +
-			"A stored class is provenance, not a verified claim. Results are bounded summaries with exact database and crosslink-revision provenance, never memory bodies.",
+		Description: "Relationships between memories in two different databases; links inside one database belong to the graph area. " +
+			"query lists the crosslinks on one memory (database and memory_id; a standing agent may omit database to use its personal database) without reading the other ends. " +
+			"follow also reads the other ends, but only in the databases you list in databases (up to 16): ends elsewhere come back out_of_scope, and ends whose memory is gone come back missing. " +
+			"link and unlink name one exact tuple: source_db, source_id, target_db, target_id, relation_type (a registered relation) and class, which must be 1 (semantic). link also needs strength and may set bidirectional; unlink takes neither. " +
+			"command_id is optional, but to retry safely pick your own before the first call and resend the exact request with it.",
 		InputSchema: []byte(schema),
 	}
 }

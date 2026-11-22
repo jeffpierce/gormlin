@@ -104,13 +104,12 @@ func (e *Error) Unwrap() error { return e.Cause }
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name: FamilyName,
-		Description: "Search Palace memories with the recall pipeline: three independent arms (lexical BM25F, exact anchor, dense vector) fused by rank, then a relevance gate. " +
-			"single searches one database; an omitted database uses the captured personal Palace database, then the configured global default. many searches ONLY the databases you name explicitly in databases (at most 16) and fuses them globally; nothing enumerates the catalog. query is required. " +
-			"limit is 1..100 and 0 means the default of 20; archive is active, archived or all and defaults to active. authority_intent defaults to current; historical includes superseded memories and lineage while keeping the archive filter. graph_expand and graph_context are off by default and graph_top_n applies to graph_context alone. " +
-			"An empty results list with a gate_reason_code is a successful no-answer, NOT an error: rejected_all_arms_weak means nothing cleared a relevance floor and rejected_ambiguous means the lexical and dense arms disagreed completely. " +
-			"A degradation block means an arm could not run (no query embedding, or an empty compatible cohort) and the page was built from the arms that did; it is not proof that no relevant memory exists. " +
-			"candidate_evidence names, per candidate, which arm cleared the gate and which fields the lexical arm matched. " +
-			"Scores and ranks are within-call rank-fusion artifacts, never calibrated relevance and never comparable across calls. Results are bounded summaries with every Generation read, never memory bodies or vectors.",
+		Description: "Search Palace memories. Recall runs three searches (keyword BM25F, exact anchor, vector meaning), merges them by rank, and drops weak matches. " +
+			"single searches one database (omit database to use your personal database, then the global default); many searches only the databases you list in databases (up to 16) and merges them. query is required. " +
+			"limit 1-100 (0 = default 20); archive active (default), archived or all. authority_intent current (default) or historical, which adds superseded memories and their lineage. graph_expand and graph_context are off by default; graph_top_n applies to graph_context only. " +
+			"An empty result with a gate_reason_code means nothing matched well enough; it is an answer, not an error. rejected_all_arms_weak: every match was weak. rejected_ambiguous: keyword and vector searches disagreed completely. " +
+			"A degradation block means one search could not run (for example no vectors yet), so the results came from the others. " +
+			"candidate_evidence says which search admitted each result and which fields matched. Scores rank results within this call only. Results are summaries; use memory get for the full text.",
 		InputSchema: []byte(schema),
 	}
 }
