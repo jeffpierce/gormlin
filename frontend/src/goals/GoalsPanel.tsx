@@ -110,14 +110,12 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
         trigger.current?.focus();
       }
     };
-    const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !panel.current?.contains(event.target) && !trigger.current?.contains(event.target)) setOpen(false);
-    };
+    // No click-away close (Jeff, 2026-11-22 15:15 PT): he pastes a goal in pieces from
+    // another window, and closing on click-away unmounted the editor and lost the draft.
+    // The panel closes only on Esc, its close button or the Goals trigger.
     document.addEventListener('keydown', keydown);
-    document.addEventListener('pointerdown', outside, true);
     return () => {
       document.removeEventListener('keydown', keydown);
-      document.removeEventListener('pointerdown', outside, true);
     };
   }, [open]);
 
