@@ -83,6 +83,7 @@ type attemptDoc struct {
 	CancelResponse   string                   `json:"cancel_response,omitempty"`
 	Reason           string                   `json:"reason,omitempty"`
 	CreatedAt        string                   `json:"created_at"`
+	AdmittedAt       string                   `json:"admitted_at,omitempty"` // when attempt_admitted was logged; the dispatch-stall clock starts here
 	Deps             []seam.DAGDependencyRef  `json:"deps,omitempty"`
 	Results          []resultDoc              `json:"results,omitempty"`
 

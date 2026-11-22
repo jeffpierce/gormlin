@@ -52,6 +52,8 @@ func (s *Store) retryRuler(ctx context.Context, run *runDoc, cmd seam.DAGTaskCom
 // own record, or "" when the usual source-backed rule applies.
 func directRetryKind(t *taskDoc, observation seam.ChildResultObservation) string {
 	switch {
+	case t != nil && t.State == "held" && t.Reason == reasonDispatchStalled && observation.ResultID == "":
+		return directDispatchStalled
 	case observation.Outcome == seam.OutcomeInterrupted && observation.Source.Kind != "native_local_abandon" && observation.Source.Kind != "ordinary_local_abandon":
 		return directInterrupted
 	case t != nil && t.State == "cancelled" && (t.Reason == reasonStoppedAfterInterruption || t.Reason == reasonStoppedWhileHeld || t.Reason == reasonCancelledWhileHeld):
@@ -65,6 +67,9 @@ func directRetryKind(t *taskDoc, observation seam.ChildResultObservation) string
 func (s *Store) qualifyDirectRetry(ctx context.Context, run *runDoc, cmd seam.DAGTaskCommand, origin seam.OpaqueID, g retryGrant) error {
 	if !g.allowed {
 		return held("retry_not_parent", "Only the agent that started this run, from its own conversation, or the person in Board or Jobs can start this task again.")
+	}
+	if g.direct == directDispatchStalled {
+		return s.qualifyStalledRetry(ctx, run, cmd, origin, g)
 	}
 	live, err := s.originLive(ctx, origin)
 	if err != nil {
@@ -89,18 +94,9 @@ func (s *Store) originLive(ctx context.Context, origin seam.OpaqueID) (bool, err
 	if origin == "" {
 		return false, nil
 	}
-	present, err := s.conversations.WorkInvocationPresence(origin)
-	if err != nil {
-		return false, err
-	}
-	if present {
-		latest, err := s.conversations.ReadLatestQualifiedWorkInvocation(ctx, origin)
-		if err != nil {
-			return false, err
-		}
-		if latest.Invocation.Active {
-			return true, nil
-		}
+	active, err := s.invocationActive(ctx, origin)
+	if err != nil || active {
+		return active, err
 	}
 	jobs, err := s.jobs()
 	if err != nil {
@@ -116,11 +112,30 @@ func (s *Store) originLive(ctx context.Context, origin seam.OpaqueID) (bool, err
 	return job.State == jobfiles.StateRunning, nil
 }
 
+// invocationActive reports whether a turn of the origin is active in this process.
+func (s *Store) invocationActive(ctx context.Context, origin seam.OpaqueID) (bool, error) {
+	if origin == "" {
+		return false, nil
+	}
+	present, err := s.conversations.WorkInvocationPresence(origin)
+	if err != nil || !present {
+		return false, err
+	}
+	latest, err := s.conversations.ReadLatestQualifiedWorkInvocation(ctx, origin)
+	if err != nil {
+		return false, err
+	}
+	return latest.Invocation.Active, nil
+}
+
 // directRetryNote is the run log's and the new attempt's record of what the
 // retry accepted.
 func directRetryNote(kind string, source seam.OpaqueID) string {
 	if kind == directInterrupted {
 		return "started again after interrupted attempt " + string(source) + "; its outcome is unknown and the retry accepts that"
+	}
+	if kind == directDispatchStalled {
+		return "started again after attempt " + string(source) + " was admitted but its child never ran (dispatch_stalled); the abandoned child is cancelled"
 	}
 	return "started again after the Stop settled attempt " + string(source)
 }

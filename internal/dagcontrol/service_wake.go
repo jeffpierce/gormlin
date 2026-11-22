@@ -151,7 +151,7 @@ func (s *Service) loop() {
 		}
 	}
 	s.cfg.Logger.Info("DAG executor started", "receipt", true, "mode", "event-driven", "runs_per_scan", runsPerScan, "admissions_per_scan", admissionsPerScan,
-		"wakes_on", "run created or controlled, hold begun or ruled or ended, run file written, child enrolled, admission decision, invocation, stop, child result captured, turn lifecycle frame, context rollover settled, conversation unarchived, configuration changed, armed retry due",
+		"wakes_on", "run created or controlled, hold begun or ruled or ended, run file written, child enrolled, admission decision, invocation, stop, child result captured, turn lifecycle frame, context rollover settled, conversation unarchived, configuration changed, armed retry due, dispatch stall timer due",
 		"catch_up", "one pass when the host is published")
 	s.signal("catch_up", true)
 	rearm := s.book.rearmChan()
