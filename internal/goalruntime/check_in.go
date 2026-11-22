@@ -36,10 +36,14 @@ func (r *Runtime) CheckInOnParkedGoals(ctx, lifetime context.Context, store comm
 		}
 		started++
 		if candidate.HostRestart {
+			cause, effect := "host_shutdown", "the previous process's shutdown cut off this goal's turn; the goal's agent takes one turn to continue it"
+			if candidate.Crash {
+				cause, effect = "crash", "the previous process crashed while this goal was active; the goal's agent takes one turn to check its state and continue it"
+			}
 			slog.Default().Info("goal resumed after host restart", "module", "goals", "receipt", true, "goal_id", candidate.GoalID,
 				"previous_operation_id", candidate.InterruptedOperationID, "boot_epoch", candidate.BootEpoch,
-				"interrupted_at", candidate.IdleSince, "decision", "one_continuation_admitted",
-				"effect", "the previous process's shutdown cut off this goal's turn; the goal's agent takes one turn to continue it")
+				"interrupted_at", candidate.IdleSince, "decision", "one_continuation_admitted", "cause", cause,
+				"crash_resume_count", candidate.CrashResumeCount, "effect", effect)
 			continue
 		}
 		slog.Default().Info("goal check-in started", "module", "goals", "receipt", true, "goal_id", candidate.GoalID,

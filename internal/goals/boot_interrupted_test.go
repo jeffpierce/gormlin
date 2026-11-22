@@ -3,6 +3,7 @@ package goals
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
@@ -12,8 +13,10 @@ import (
 // Witnessed 2026-11-03: a goal paused at a clean quit came back with its job
 // envelope relabeled interrupted while the goal said paused. Across the boot
 // route (jobs sweep, then the goals pass) the goal body stays the one state:
-// a paused goal stays paused and held; an active goal becomes blocked with
-// the interrupted cause until Resume.
+// a paused goal stays paused and held. Jeff ruled 2026-11-22 that a goal cut
+// by a crash resumes once, then blocks: the first crash keeps it active and
+// owed one continuation (still owed at a later boot until taken), and a crash
+// after that resume was used blocks it with the interrupted kind until Resume.
 func TestBootKeepsPausedGoalAndInterruptsActiveGoal(t *testing.T) {
 	ctx, root := context.Background(), t.TempDir()
 	h, err := homes.Open(root, nil)
@@ -44,8 +47,31 @@ func TestBootKeepsPausedGoalAndInterruptsActiveGoal(t *testing.T) {
 	if _, err := h.Jobs.MarkInterrupted(); err != nil {
 		t.Fatal(err)
 	}
+	for boot := 1; boot <= 2; boot++ {
+		if n, err := MarkInterruptedAtBoot(h.Jobs, nil); err != nil || n != 0 {
+			t.Fatalf("boot %d: goals interrupted = %d, %v; want the first crash resumed", boot, n, err)
+		}
+	}
+	store = NewStore(h, nil, nil)
+	resumed, err := store.loadShared(active.GoalID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claim, owed := hostInterrupted(resumed, time.Now().UTC()); resumed.body.State != seam.GoalActive || !owed || !claim.Crash || resumed.body.CrashResume.Count != 1 {
+		t.Fatalf("first crash: state %s owed %v crash %v record %+v", resumed.body.State, owed, claim.Crash, resumed.body.CrashResume)
+	}
+	// The owed continuation is taken (any decision after it), then Gormlin crashes again.
+	resumed.body.Decisions = append(resumed.body.Decisions, seam.GoalContinuationDecision{DecisionID: seam.NewOpaqueID(),
+		Outcome: seam.GoalBoundaryContinueReady, Reason: seam.GoalBoundaryReasonCrashRestart, RecordedAt: time.Now().UTC().Add(time.Millisecond)})
+	if err := store.save(resumed); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	if h, err = homes.Open(root, nil); err != nil {
+		t.Fatal(err)
+	}
 	if n, err := MarkInterruptedAtBoot(h.Jobs, nil); err != nil || n != 1 {
-		t.Fatalf("goals interrupted = %d, %v", n, err)
+		t.Fatalf("second crash: goals interrupted = %d, %v", n, err)
 	}
 	store = NewStore(h, nil, nil)
 	check := func(id seam.OpaqueID, state seam.GoalState, blocker string) {
@@ -67,6 +93,9 @@ func TestBootKeepsPausedGoalAndInterruptsActiveGoal(t *testing.T) {
 	interrupted, err := store.loadShared(active.GoalID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if interrupted.body.Blocker.Cause != crashRepeatCause || interrupted.body.CrashResume.Count != 1 {
+		t.Fatalf("second crash blocker %+v record %+v", interrupted.body.Blocker, interrupted.body.CrashResume)
 	}
 	if interrupted.revision() != active.Revision+1 || interrupted.body.Specs[active.Revision-1].State != seam.GoalActive || interrupted.body.Specs[active.Revision].State != seam.GoalBlocked {
 		t.Fatalf("interruption did not preserve active revision and append blocked revision: %+v", interrupted.body.Specs)
