@@ -178,7 +178,9 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
       {liveGoals.length ? <span className="goals__triggerCount" aria-hidden="true">{liveGoals.length}</span> : null}
     </button>
     {open && createPortal(<div className="goals__scrimless" ref={panel} id="goals-panel" role="dialog" aria-label="Persistent goals" style={movable.style} data-moved={movable.moved || undefined}>
-      <header className="goals__header goals__header--movable" {...movable.dragProps}><h2>Goals</h2>
+      <header className="goals__header goals__header--movable" {...movable.dragProps} tabIndex={0}
+        aria-label="Goals panel header. To move the panel, use the arrow keys (Shift for bigger steps); Home puts it back"
+        onKeyDown={(event) => { if (event.target === event.currentTarget) movable.keyProps.onKeyDown(event); }}><h2>Goals</h2>
         <button className="goals__close" type="button" aria-label="Close goals" title="Close goals (Esc)" onClick={() => {
           setOpen(false); setView({ kind: 'list' }); trigger.current?.focus();
         }}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" /></svg></button></header>
