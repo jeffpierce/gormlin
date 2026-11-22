@@ -2,7 +2,6 @@ package dag
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -209,42 +208,4 @@ func sortDeps(d []seam.DAGDependencyRef) {
 			d[j], d[j-1] = d[j-1], d[j]
 		}
 	}
-}
-
-func (s *Store) dependencyContent(ctx context.Context, producer *conversation.WorkProducer, run *runDoc, instructions string, deps []seam.DAGDependencyRef) (seam.Content, error) {
-	type item struct {
-		Ref      seam.DAGDependencyRef  `json:"ref"`
-		TaskKey  string                 `json:"task_key"`
-		Source   seam.ChildResultSource `json:"source"`
-		Outcome  seam.Outcome           `json:"outcome"`
-		Response *seam.Content          `json:"response,omitempty"`
-	}
-	items := make([]item, 0, len(deps))
-	for _, dep := range deps {
-		t := run.task(dep.TaskID)
-		if t == nil {
-			return seam.Content{}, invalid("dependency_task", "A dependency task does not exist.")
-		}
-		obs, err := s.conversations.ReadChildResult(ctx, producer, dep.ResultID)
-		if err != nil {
-			return seam.Content{}, err
-		}
-		items = append(items, item{Ref: dep, TaskKey: t.Key, Source: obs.Source, Outcome: obs.Outcome, Response: obs.Response})
-	}
-	if len(deps) == 0 {
-		// No dependencies: an empty context block carries nothing and models echo it.
-		return seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: instructions}}}, nil
-	}
-	body := struct {
-		Schema string `json:"schema"`
-		Data   []item `json:"data"`
-	}{"gormlin.dag.dependency-context.v1", items}
-	b, err := json.Marshal(body)
-	if err != nil {
-		return seam.Content{}, err
-	}
-	if len(b)+len(instructions) > seam.MaxWorkCommandBytes {
-		return seam.Content{}, held("dependency_bound", "Dependency context exceeds the child input bound")
-	}
-	return seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: instructions}, {Type: seam.ContentBlockText, Text: string(b)}}}, nil
 }

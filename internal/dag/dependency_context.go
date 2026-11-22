@@ -1,0 +1,182 @@
+package dag
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/jeffpierce/gormlin/internal/childreport"
+	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+const (
+	// dependencyContextSchema is v2: items carry the predecessor's final report
+	// instead of its whole transcript (v1 embedded `response`). Dependents read
+	// the block as text only.
+	dependencyContextSchema = "gormlin.dag.dependency-context.v2"
+	// A dependency's final text is bounded like the parent-inbox delivery of
+	// spawn_agent results (childreport.MaxReportBytes, 32 KiB) so both paths
+	// show a child's report the same way.
+	dependencyFinalTextMax = childreport.MaxReportBytes
+	// The whole block is bounded so fan-in over many predecessors stays a small
+	// fraction of the smallest context window; the per-item final-text cap
+	// shrinks (floor dependencyFinalTextFloor) to fit it.
+	dependencyContextBudget  = 256 << 10
+	dependencyFinalTextFloor = 2 << 10
+	// log_completed / log_suggested reports are each <= 4096 bytes; at most this
+	// many bytes of them (newest first) ride with each dependency.
+	dependencyReportsMax = 8 << 10
+)
+
+type dependencyReport struct {
+	Sequence int    `json:"sequence"`
+	Kind     string `json:"kind"`
+	Text     string `json:"text"`
+}
+
+type dependencyTranscript struct {
+	Blocks      int    `json:"blocks"`
+	ToolCalls   int    `json:"tool_calls"`
+	ToolResults int    `json:"tool_results"`
+	Bytes       int    `json:"bytes"`
+	Note        string `json:"note"`
+}
+
+type dependencyItem struct {
+	Ref                  seam.DAGDependencyRef  `json:"ref"`
+	TaskKey              string                 `json:"task_key"`
+	Source               seam.ChildResultSource `json:"source"`
+	Outcome              seam.Outcome           `json:"outcome"`
+	ChildConversationID  seam.OpaqueID          `json:"child_conversation_id"`
+	FinalReport          string                 `json:"final_report,omitempty"`
+	FinalReportBytes     int                    `json:"final_report_bytes"`
+	FinalReportTruncated bool                   `json:"final_report_truncated,omitempty"`
+	FinalReportImages    int                    `json:"final_report_images,omitempty"`
+	WorkerReports        []dependencyReport     `json:"worker_reports,omitempty"`
+	WorkerReportsOmitted int                    `json:"worker_reports_omitted,omitempty"`
+	Transcript           dependencyTranscript   `json:"transcript_elided"`
+	fullFinal            string
+}
+
+const dependencyTranscriptNote = "The predecessor's full transcript is not included; it is retained unchanged under ref.result_id and child_conversation_id."
+
+// shapeDependency reduces one predecessor's observation to its final report,
+// its log_completed/log_suggested reports, its outcome and transcript counts.
+func shapeDependency(run *runDoc, dep seam.DAGDependencyRef, key string, obs seam.ChildResultObservation) dependencyItem {
+	it := dependencyItem{Ref: dep, TaskKey: key, Source: obs.Source, Outcome: obs.Outcome, ChildConversationID: obs.Child.ConversationID,
+		Transcript: dependencyTranscript{Note: dependencyTranscriptNote}}
+	if obs.Response != nil {
+		if raw, err := json.Marshal(obs.Response); err == nil {
+			it.Transcript.Bytes = len(raw)
+		}
+		it.Transcript.Blocks = len(obs.Response.Blocks)
+		for _, b := range obs.Response.Blocks {
+			switch b.Type {
+			case seam.ContentBlockToolUse:
+				it.Transcript.ToolCalls++
+			case seam.ContentBlockToolResult:
+				it.Transcript.ToolResults++
+			}
+		}
+	}
+	// Same selection as the parent-inbox delivery: a qualified report reference
+	// is authoritative; only observations captured before references existed
+	// fall back to the text after the last tool block.
+	var report *seam.Content
+	if obs.FinalAssistantReport != nil {
+		report = obs.FinalAssistantContent
+	} else {
+		report, _ = childreport.FinalAssistantContent(obs.Response, nil, obs.Source.OperationID)
+	}
+	if report != nil {
+		var joined strings.Builder
+		for _, b := range report.Blocks {
+			if b.Type == seam.ContentBlockText {
+				joined.WriteString(b.Text)
+			}
+		}
+		it.fullFinal = joined.String()
+		it.FinalReportImages = len(childreport.ImageReferences(*report))
+	}
+	it.FinalReportBytes = len(it.fullFinal)
+	if _, a := run.attempt(dep.AttemptID); a != nil {
+		kept, size := 0, 0
+		for i := len(a.Reports) - 1; i >= 0 && size+len(a.Reports[i].Text) <= dependencyReportsMax; i-- {
+			size += len(a.Reports[i].Text)
+			kept++
+		}
+		for _, r := range a.Reports[len(a.Reports)-kept:] {
+			it.WorkerReports = append(it.WorkerReports, dependencyReport{Sequence: r.Sequence, Kind: r.Kind, Text: r.Text})
+		}
+		it.WorkerReportsOmitted = len(a.Reports) - kept
+	}
+	return it
+}
+
+func (s *Store) dependencyContent(ctx context.Context, producer *conversation.WorkProducer, run *runDoc, taskID seam.OpaqueID, instructions string, deps []seam.DAGDependencyRef) (seam.Content, error) {
+	if len(deps) == 0 {
+		// No dependencies: an empty context block carries nothing and models echo it.
+		return seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: instructions}}}, nil
+	}
+	items := make([]dependencyItem, 0, len(deps))
+	for _, dep := range deps {
+		t := run.task(dep.TaskID)
+		if t == nil {
+			return seam.Content{}, invalid("dependency_task", "A dependency task does not exist.")
+		}
+		obs, err := s.conversations.ReadChildResult(ctx, producer, dep.ResultID)
+		if err != nil {
+			return seam.Content{}, err
+		}
+		items = append(items, shapeDependency(run, dep, t.Key, obs))
+	}
+	// One cap for every item's final text: the 32 KiB ceiling, lowered so the
+	// block fits dependencyContextBudget after each item's fixed metadata.
+	fixed := 0
+	for _, it := range items {
+		raw, err := json.Marshal(it)
+		if err != nil {
+			return seam.Content{}, err
+		}
+		fixed += len(raw)
+	}
+	textCap := min(dependencyFinalTextMax, max(dependencyFinalTextFloor, (dependencyContextBudget-fixed)/len(items)))
+	capped, before, per := 0, 0, make([]string, 0, len(items))
+	for i := range items {
+		it := &items[i]
+		before += it.Transcript.Bytes
+		it.FinalReport, it.FinalReportTruncated = childreport.BoundUTF8(it.fullFinal, textCap)
+		if it.FinalReportTruncated {
+			capped++
+		}
+		it.fullFinal = ""
+	}
+	body := struct {
+		Schema string           `json:"schema"`
+		Data   []dependencyItem `json:"data"`
+	}{dependencyContextSchema, items}
+	b, err := json.Marshal(body)
+	if err != nil {
+		return seam.Content{}, err
+	}
+	for _, it := range items {
+		raw, _ := json.Marshal(it)
+		mark := ""
+		if it.FinalReportTruncated {
+			mark = "(capped)"
+		}
+		per = append(per, fmt.Sprintf("%s=%d>%d%s", it.TaskKey, it.Transcript.Bytes, len(raw), mark))
+	}
+	s.admissionLogger(ctx).Info("DAG dependency context shaped", "module", "dag", "run_id", run.RunID, "task_id", taskID,
+		"dependencies", len(items), "transcript_bytes_before", before, "context_bytes_after", len(b), "final_text_cap", textCap,
+		"items_capped", capped, "any_capped", capped > 0, "per_dependency", strings.Join(per, " "),
+		"effect", "each dependency carries its final report only; full transcript stays under its result_id")
+	if len(b)+len(instructions) > seam.MaxWorkCommandBytes {
+		s.admissionLogger(ctx).Warn("DAG dependency context exceeds the child input bound", "module", "dag", "run_id", run.RunID, "task_id", taskID,
+			"context_bytes_after", len(b), "instructions_bytes", len(instructions), "limit", seam.MaxWorkCommandBytes, "effect", "task held: dependency_bound")
+		return seam.Content{}, held("dependency_bound", "Dependency context exceeds the child input bound")
+	}
+	return seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: instructions}, {Type: seam.ContentBlockText, Text: string(b)}}}, nil
+}

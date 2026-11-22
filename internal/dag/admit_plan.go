@@ -122,7 +122,7 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 		}
 		plan.ParentBinding = &pb
 	}
-	input, err := s.dependencyContent(ctx, producer, run, task.Spec.Instructions, plan.Dependencies)
+	input, err := s.dependencyContent(ctx, producer, run, taskID, task.Spec.Instructions, plan.Dependencies)
 	if err != nil {
 		return plan, err
 	}
