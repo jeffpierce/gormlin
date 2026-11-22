@@ -1,3 +1,5 @@
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { bridgeFailureText } from './bridgeFailureText';
 import { SchemaGoalsApply, SchemaGoalsRead } from './generated/goals.gen';
 import type { GoalCommand, GoalCommandOutcome, GoalReadReply, GoalSpec, GoalView } from './generated/goals.gen';
 
@@ -38,7 +40,17 @@ export function goalsRequests(request: Request): GoalsClient {
       return { ...settled, goals };
     },
     async applyGoal(scope, command) {
-      return (await request('command', SchemaGoalsApply, { ...scope, command }, [SchemaGoalsApply], 30_000)) as GoalCommandOutcome;
+      try {
+        return (await request('command', SchemaGoalsApply, { ...scope, command }, [SchemaGoalsApply], 30_000)) as GoalCommandOutcome;
+      } catch (failure) {
+        // A command that never reached the host leaves no host line, so the page names the refusal itself: which stage, what the host or transport said.
+        const row = (typeof failure === 'object' && failure !== null ? failure : {}) as { readonly code?: unknown; readonly delivery?: unknown };
+        const stage = row.delivery === 'unsent' ? 'page_to_host' : row.delivery === 'uncertain' ? 'host_reply' : 'host_refused';
+        reportActiveUIEvent({ level: 'warn', event: 'goals.command.failed', surface: 'board', conversation_id: scope.conversation_id, cause: bridgeFailureText(failure),
+          fields: { action: command.action, goal_id: command.goal_id ?? '', goal_revision: command.goal_revision ?? 0, command_id: command.command_id, stage,
+            code: typeof row.code === 'string' ? row.code : 'unclassified', delivery: typeof row.delivery === 'string' ? row.delivery : 'replied' } });
+        throw failure;
+      }
     },
   };
 }

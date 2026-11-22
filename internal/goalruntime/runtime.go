@@ -203,7 +203,11 @@ func (r *Runtime) ApplyGoal(ctx context.Context, command seam.GoalCommand, calle
 		}
 	}
 	if r.kickoff != nil && !caller.DeferKickoff && (receipt.Action == seam.GoalCreate || receipt.Action == seam.GoalResume) && receipt.State == seam.GoalActive && !r.creatingOperationObserves(ctx, receipt, caller) {
-		if kickoffErr := r.kickoff(ctx, receipt, caller); kickoffErr != nil {
+		var waiting ResumeNotStarted
+		if kickoffErr := r.kickoff(ctx, receipt, caller); errors.As(kickoffErr, &waiting) {
+			// Not a failed kickoff: the goal waits (or the owner already moved it). The operator is told why.
+			err = errors.Join(err, kickoffErr)
+		} else if kickoffErr != nil {
 			recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			recordErr := r.store.RecordCommandContinuationFailure(recordCtx, receipt, kickoffErr.Error())
 			cancel()

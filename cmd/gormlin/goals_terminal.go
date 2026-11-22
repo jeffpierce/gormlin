@@ -34,18 +34,15 @@ func goalCommandKickoff(lifetime context.Context, store *conversation.Store, run
 	authority *config.Authority, inventory *modeldiscovery.Authority, endpoint seam.SurfaceEndpoint) func(context.Context, seam.GoalReceipt, seam.GoalCommandContext) error {
 	selectRoute := goalContinuationSelection(authority, inventory, store, endpoint)
 	return func(ctx context.Context, receipt seam.GoalReceipt, caller seam.GoalCommandContext) error {
+		if receipt.Action == seam.GoalResume {
+			return runtime.ResumeKickoff(ctx, lifetime, store, receipt, caller, selectRoute)
+		}
 		page, err := runtime.ReadGoal(ctx, seam.GoalReadQuery{GoalID: receipt.GoalID, PrincipalID: caller.PrincipalID, Limit: 1})
 		if err != nil {
 			return err
 		}
 		if len(page.Goals) != 1 || page.Goals[0].State != seam.GoalActive {
 			return nil
-		}
-		if receipt.Action == seam.GoalResume {
-			handled, err := runtime.ReconcileResumeContinuation(ctx, store, receipt, caller.PrincipalID, page.Goals[0].Target)
-			if err != nil || handled {
-				return err
-			}
 		}
 		qualified, revision, err := selectRoute(ctx, page.Goals[0].Target)
 		if err != nil {

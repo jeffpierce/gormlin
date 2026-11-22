@@ -48,7 +48,12 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
 
   const refresh = async (key: string, target: Scope, quiet = false) => {
     const epoch = currentScope.current.epoch;
-    if (requestsInFlight.current.has(key)) return;
+    if (requestsInFlight.current.has(key)) {
+      if (quiet) return;
+      // A full read follows a command that just changed a goal; a read already in flight began before it, so wait for that one and read again.
+      for (let waited = 0; requestsInFlight.current.has(key) && waited < 5000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
+      if (requestsInFlight.current.has(key)) return;
+    }
     requestsInFlight.current.add(key);
     try {
       const result = await client.readGoals(target, { allPages: !quiet });
@@ -120,10 +125,10 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
       setView({ kind: 'list' });
       await refresh(key, targetScope);
       if (receipt.follow_up_failure && currentScope.current.key === key && currentScope.current.epoch === epoch) {
-        setError(`Goal change saved; follow-up failed: ${receipt.follow_up_failure.cause}`);
+        setError(`Goal change saved. ${receipt.follow_up_failure.cause}`);
       }
     } catch (reason) {
-      if (currentScope.current.key === key && currentScope.current.epoch === epoch) setError(reason instanceof Error ? reason.message : 'The goal change could not be saved.');
+      if (currentScope.current.key === key && currentScope.current.epoch === epoch) setError(bridgeFailureText(reason) || 'The goal change could not be saved.');
     } finally {
       if (currentScope.current.key === key && currentScope.current.epoch === epoch) setSaving(false);
     }
