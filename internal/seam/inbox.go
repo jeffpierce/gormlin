@@ -6,8 +6,13 @@ import (
 	"time"
 )
 
+// InboxContent is the model input of one delivered batch. A batch carrying
+// two or more child results opens with their digest (inbox_digest.go).
 func InboxContent(items []InboxItem) Content {
 	var content Content
+	if digest, ok := ChildResultDigest(items); ok {
+		content.Blocks = append(content.Blocks, digest)
+	}
 	for _, item := range items {
 		if item.Origin != "operator" || item.SourceRef != "" {
 			label := fmt.Sprintf("Message from %s (inbox item %s)", item.SourceRef, item.ItemID)

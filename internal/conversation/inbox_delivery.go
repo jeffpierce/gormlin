@@ -29,6 +29,8 @@ func (f *flightMemory) prepareInboxItemsLocked(ctx context.Context, items []seam
 func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTarget, revision uint64) (batch seam.InboxBatch, err error) {
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
+	// A top-level prime takes only the operator's input and child results at a
+	// tool boundary; goal, job and other wakes wait for their own turn.
 	onlyOperator := target.Conversation.StandingAgentID == seam.StandingAgentID
 	if onlyOperator {
 		child, e := childConversation(ctx, target.Conversation.ConversationID)
@@ -67,6 +69,10 @@ func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTar
 	}
 	defer f.mu.Unlock()
 	turn := seam.WorkingTurn{Sequence: revision + 1, Role: seam.WorkingTurnUser, SourceUsageAttemptID: target.UsageAttemptID}
+	if digest, ok := seam.ChildResultDigest(items); ok {
+		// The same digest seam.InboxContent opens a next-turn batch with.
+		turn.Content.Blocks = append(turn.Content.Blocks, digest)
+	}
 	for _, item := range items {
 		expanded := seam.InboxContent([]seam.InboxItem{item})
 		start := len(turn.Content.Blocks) + len(expanded.Blocks) - len(item.Content.Blocks)

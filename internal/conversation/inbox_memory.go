@@ -75,14 +75,16 @@ func (f *flightMemory) nextInboxSequence() int64 {
 }
 
 // pendingOrdered lists pending items of one conversation, operator first and
-// then in arrival order. f.mu must be held.
-func (f *flightMemory) pendingOrdered(conversation seam.OpaqueID, operatorOnly bool) []*inboxRecord {
+// then in arrival order. boundaryOnly keeps what a top-level prime takes at a
+// tool boundary of its running turn: the operator's input and unedited child
+// results (gormlin_bugs:114). f.mu must be held.
+func (f *flightMemory) pendingOrdered(conversation seam.OpaqueID, boundaryOnly bool) []*inboxRecord {
 	var out []*inboxRecord
 	for _, r := range f.inbox {
 		if r.item.ConversationID != conversation || r.item.State != "pending" {
 			continue
 		}
-		if operatorOnly && r.item.Origin != "operator" {
+		if boundaryOnly && r.item.Origin != "operator" && !boundaryChildResult(r.item) {
 			continue
 		}
 		out = append(out, r)
@@ -95,6 +97,11 @@ func (f *flightMemory) pendingOrdered(conversation seam.OpaqueID, operatorOnly b
 		return out[i].item.ArrivalSequence < out[j].item.ArrivalSequence
 	})
 	return out
+}
+
+// boundaryChildResult is a published child result the operator has not edited.
+func boundaryChildResult(item seam.InboxItem) bool {
+	return item.ChildResult != nil && item.EditedBy == ""
 }
 
 func sortByArrival(rows []*inboxRecord) {

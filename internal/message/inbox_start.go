@@ -20,6 +20,12 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 		return
 	}
 	coord = resolved
+	// Input that waited on a running turn is delivered now; an idle wake made
+	// only of child results first settles (inbox_child_results.go).
+	boundary, settled := "idle_wake", false
+	if a.takeInboxTurnWaited(coord.ConversationID) {
+		boundary, settled = "turn_end", true
+	}
 	for ctx.Err() == nil {
 		items, err := store.PrepareInboxStart(ctx, coord.ConversationID)
 		if err != nil || len(items) == 0 {
@@ -27,6 +33,11 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 				a.log.Error("message: inbox read failed", "module", "message", "conversation_id", coord.ConversationID, "cause", typedCauseType(err))
 			}
 			return
+		}
+		if !settled && allChildResults(items) {
+			settled = true
+			a.settleChildResults(ctx, store, coord.ConversationID, len(items))
+			continue
 		}
 		ids := inboxIDs(items)
 		if items[0].Send == nil {
@@ -78,6 +89,7 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 			} else {
 				a.log.Info("message: inbox next turn started", "module", "message", "conversation_id", coord.ConversationID, "operation_id", accepted.OperationID, "item_count", len(ids), "model_delivery", false)
 			}
+			a.logChildResultDelivery(coord.ConversationID, accepted.OperationID, boundary, items)
 			return
 		}
 		if sendErr != nil {

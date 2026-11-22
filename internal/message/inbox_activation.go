@@ -62,6 +62,7 @@ func (a *Authority) resumeInbox(ctx context.Context, coord seam.AttachmentCoordi
 	}
 	for _, op := range a.inFlight {
 		if op.conversationID == coord.ConversationID {
+			a.noteRunningTurnInboxLocked(op)
 			a.mu.Unlock()
 			return nil
 		}
