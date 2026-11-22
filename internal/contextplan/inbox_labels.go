@@ -1,32 +1,21 @@
 package contextplan
 
 import (
-	"fmt"
-
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // labelInboxItems prefixes each inbox item that came from another party or
 // carries a source reference with a provenance line. The item's own content is
 // passed through unchanged; Gormlin treats its own platform content as the
-// operator's, so nothing is quoted or framed.
+// operator's, so nothing is quoted or framed. The labels are the same ones
+// seam.InboxContent wrote into the delivered input, including the digest that
+// opens a batch of two or more child results.
 func labelInboxItems(req seam.DispatchRequest) seam.DispatchRequest {
 	projectItems := func(content seam.Content, items []seam.InboxItem) seam.Content {
 		if len(items) == 0 {
 			return content
 		}
-		var out seam.Content
-		for _, item := range items {
-			if item.Origin != "operator" || item.SourceRef != "" {
-				label := fmt.Sprintf("Message from %s (inbox item %s)", item.SourceRef, item.ItemID)
-				if item.EditedBy != "" {
-					label += "; edited by the operator"
-				}
-				out.Blocks = append(out.Blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: label + ":\n"})
-			}
-			out.Blocks = append(out.Blocks, item.Content.Blocks...)
-		}
-		return out
+		return seam.InboxContent(items)
 	}
 
 	if len(req.Command.InboxBatch) > 0 {

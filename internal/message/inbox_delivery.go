@@ -23,6 +23,7 @@ func (a *Authority) prepareInboxBoundary(ctx context.Context, job *dispatchJob, 
 	working.Turns = append(working.Turns, *batch.Turn)
 	working.Revision = batch.Revision
 	job.inboxBoundaryItems = inboxIDs(batch.Items)
+	a.logChildResultDelivery(job.op.conversationID, job.op.operationID, "tool_boundary", batch.Items)
 	a.noteSummaryWork(job.op, "delivered_input", "")
 	a.observeCompactionInboxIntent(job, batch.Items)
 	for _, item := range batch.Items {
