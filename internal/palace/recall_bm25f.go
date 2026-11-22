@@ -50,6 +50,23 @@ type BM25FEvidence struct {
 	Fields        map[string]BM25FFieldEvidence
 }
 
+// DistinctTerms returns the distinct query terms matched in any field, first
+// seen in MatchedFields order then query order. Nil when nothing matched.
+func (e BM25FEvidence) DistinctTerms() []string {
+	var terms []string
+	seen := make(map[string]struct{})
+	for _, field := range e.MatchedFields {
+		for _, term := range e.Fields[field].Terms {
+			if _, ok := seen[term]; ok {
+				continue
+			}
+			seen[term] = struct{}{}
+			terms = append(terms, term)
+		}
+	}
+	return terms
+}
+
 // BM25FCandidate is one result from the BM25F lexical arm. Score is the raw
 // BM25F score; it is intentionally not normalized against another candidate.
 // Rank is one-based and follows the returned ordering, making the list ready

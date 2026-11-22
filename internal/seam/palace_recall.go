@@ -126,6 +126,12 @@ type PalaceRecallEvidence struct {
 	DenseRawCosine     float64  `json:"dense_raw_cosine,omitempty"`
 	DenseCohort        string   `json:"dense_cohort,omitempty"`
 	AnchorKind         string   `json:"anchor_kind,omitempty"`
+
+	// BM25FMatchedTerms is the distinct query terms the lexical arm matched,
+	// across all fields, in query order. In-process only (json:"-"): the
+	// automatic whiff's lexical admission rule reads it (gormlin_bugs:54); the
+	// recall wire is unchanged.
+	BM25FMatchedTerms []string `json:"-"`
 }
 
 // PalaceRecallDegradation mirrors internal/palace/recall_degraded.go's

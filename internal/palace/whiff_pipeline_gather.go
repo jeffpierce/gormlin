@@ -106,6 +106,11 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) ([]WhiffCand
 		// the gate-normalised score the later stages weigh, and the lexical arm's
 		// match list (whiff_arm_evidence.go).
 		arm, score, terms := whiffArmEvidence(item)
+		// A lexical-only candidate must match 2+ distinct terms or 2+ fields
+		// (whiff_lexical_admission.go, gormlin_bugs:54); every decision logs.
+		if !p.admitWhiffCandidate(run, item, arm, page.Degradation != nil, segment.Index) {
+			continue
+		}
 		candidates = append(candidates, WhiffCandidate{
 			Database:      item.Database,
 			MemoryID:      item.Memory.ID,

@@ -40,6 +40,7 @@ func recallEvidence(trace *FusionTrace) *seam.PalaceRecallEvidence {
 	if trace.BM25F != nil {
 		evidence.BM25FScore = trace.BM25FScore
 		evidence.BM25FMatchedFields = append([]string(nil), trace.BM25FMatchedFields...)
+		evidence.BM25FMatchedTerms = trace.BM25F.Evidence.DistinctTerms()
 	}
 	if trace.Dense != nil {
 		evidence.DenseRawCosine = trace.DenseRawCosine
