@@ -101,6 +101,9 @@ func tierDecision(tier seam.PermissionTier, origin Origin, family, action string
 			allow, reason = projectWriteAllowed(origin.WorkspaceRoots, resource)
 		case family == "computer_use":
 			reason = "project tier does not allow computer_use"
+		case family == "mcp" && (action == "add" || action == "update" || action == "remove"):
+			// A saved stdio server runs any command on the host, past project exec's workspace limit.
+			reason = "project tier does not allow adding, changing or removing MCP servers"
 		case family == "exec":
 			allow, reason = projectExecAllowed(origin.WorkspaceRoots, resource)
 		case family == "spawn_agent" && action == "spawn":

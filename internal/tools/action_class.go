@@ -65,6 +65,8 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"mcp", "status"}: ActionRead, {"mcp", "list_tools"}: ActionRead, {"mcp", "read_result"}: ActionRead,
 	{"mcp", "enable"}: ActionExternal, {"mcp", "disable"}: ActionExternal,
 	{"mcp", "reconnect"}: ActionExternal, {"mcp", "call"}: ActionExternal,
+	// Saved-server edits change configuration, like agents save/retire.
+	{"mcp", "add"}: ActionExternal, {"mcp", "update"}: ActionExternal, {"mcp", "remove"}: ActionExternal,
 	// Reading a server's own text is a read by the protocol; the operator's
 	// rules for that server still govern it (toolperm.SubjectChain).
 	{"mcp", "read_instructions"}: ActionRead, {"mcp", "list_prompts"}: ActionRead, {"mcp", "get_prompt"}: ActionRead,
