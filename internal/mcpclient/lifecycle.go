@@ -187,6 +187,7 @@ func (m *Manager) runPreparation(p *preparation) (seam.MCPServerState, error) {
 	state := m.stateLocked(p.config.Name, p.entry)
 	m.mu.Unlock()
 	session.queueCatalogChange()
+	m.reconcileSession(p.config.Name, session)
 	if old != nil {
 		old.retire(false)
 	}

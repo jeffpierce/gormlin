@@ -27,6 +27,7 @@ type runtimeSession struct {
 	configRevision  uint64
 	catalog         []seam.MCPRemoteTool
 	offers          *serverOffers
+	subs            *sessionSubscriptions
 	catalogStale    bool
 	catalogCause    string
 	hidden          map[string]bool

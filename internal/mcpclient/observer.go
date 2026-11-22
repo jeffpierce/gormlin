@@ -28,6 +28,8 @@ type rawObserver struct {
 	relations    map[string]string
 	relationKeys []string
 	deliveries   map[string]chan struct{}
+	// listen follows resource subscriptions/listen requests (listen_watch.go).
+	listen listenWatch
 }
 
 func newRawObserver() *rawObserver {
@@ -47,6 +49,7 @@ func (o *rawObserver) take(token string) (json.RawMessage, bool) {
 }
 
 func (o *rawObserver) outbound(frame []byte) {
+	o.listen.noteOutbound(frame)
 	var message struct {
 		ID     json.RawMessage `json:"id"`
 		Method string          `json:"method"`
@@ -73,6 +76,7 @@ func (o *rawObserver) inbound(frame []byte) { o.inboundOn(frame, "") }
 // inboundOn observes one incoming frame; owner is the progress token of the
 // call whose HTTP response carried it, empty when none did.
 func (o *rawObserver) inboundOn(frame []byte, owner string) {
+	o.listen.noteInbound(frame)
 	var message struct {
 		ID     json.RawMessage `json:"id"`
 		Method string          `json:"method"`

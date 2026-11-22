@@ -23,12 +23,25 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 	obs.log = log.With("module", "mcp.client", "server", cfg.Name, "generation", generation, "config_revision", revision)
 	var runtime atomic.Pointer[runtimeSession]
 	requests := newServerRequests(cfg.Name, generation, revision, log, obs, deps)
-	client := mcp.NewClient(&mcp.Implementation{Name: "gormlin-mcp-client", Version: "1"}, requests.clientOptions(func(list string) {
+	options := requests.clientOptions(func(list string) {
 		if session := runtime.Load(); session != nil {
 			session.listChanged(list)
 		}
-	}))
+	})
+	// Resource notices and acknowledgements go to the session's subscriptions
+	// (subscription_events.go); before the session exists there are none.
+	options.ResourceUpdatedHandler = func(_ context.Context, req *mcp.ResourceUpdatedNotificationRequest) {
+		if session := runtime.Load(); session != nil {
+			session.subs.updated(req)
+		}
+	}
+	client := mcp.NewClient(&mcp.Implementation{Name: "gormlin-mcp-client", Version: "1"}, options)
 	requests.attach(client)
+	client.AddReceivingMiddleware(acknowledgements(func(uris []string) {
+		if session := runtime.Load(); session != nil {
+			session.subs.acknowledged(uris)
+		}
+	}))
 	transport, resolved, command, closeTransport, err := makeTransport(ctx, cfg, obs, operationID, generation, revision, log, confiner)
 	if err != nil {
 		stopOnPrepareCancel()
@@ -77,7 +90,10 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 		processID = command.Process.Pid
 	}
 	s := &runtimeSession{client: cs, requests: requests, observer: obs, ctx: baseCtx, cancel: cancel, generation: generation, configRevision: revision, resolvedCommand: resolved, processID: processID, stderr: stderr, protocolVersion: version, closeTransport: closeTransport, changed: changed, serverName: cfg.Name, hidden: hiddenSet(cfg.HiddenTools), offers: newServerOffers(state), done: make(chan struct{})}
+	s.subs = newSessionSubscriptions(baseCtx, cs, cfg.Name, generation, revision, version, log, deps.resources)
+	obs.listen.setHook(s.subs.listenEnded)
 	runtime.Store(s)
+	go func() { _ = cs.Wait(); s.subs.sessionEnded() }()
 	catalogCtx, stopCatalog := context.WithTimeout(baseCtx, 30*time.Second)
 	defer stopCatalog()
 	if err := s.refreshCatalog(catalogCtx); err != nil {
