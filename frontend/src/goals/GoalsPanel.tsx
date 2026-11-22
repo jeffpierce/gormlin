@@ -73,7 +73,7 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
       }
     } catch (reason) {
       // A failed read keeps the last goals on screen and is reported once per failure run; the next push reads again.
-      if (!readFailed.current) reportActiveUIEvent({ level: 'warn', event: 'goals.read.failed', surface: 'topbar',
+      if (!readFailed.current) reportActiveUIEvent({ level: 'warn', event: 'goals.read.failed', surface: 'shell',
         cause: bridgeFailureText(reason), fields: { effect: 'last goals kept', recovery: 'next jobs or global_work push' } });
       readFailed.current = true;
       return;
