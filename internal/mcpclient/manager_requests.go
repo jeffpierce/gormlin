@@ -20,6 +20,8 @@ type requestDeps struct {
 	questions   func() Questions
 	consent     func() SamplingConsent
 	defaultRoot string
+	// resources receives the session's resource notices.
+	resources *subscriptionHub
 }
 
 type askSettings struct {
@@ -83,7 +85,7 @@ func (m *Manager) SetWorkspaceRoots(boot, configured string) {
 func (m *Manager) requestDeps() requestDeps {
 	m.asksMu.Lock()
 	defer m.asksMu.Unlock()
-	return requestDeps{defaultRoot: m.asks.defaultRoot(), questions: func() Questions {
+	return requestDeps{defaultRoot: m.asks.defaultRoot(), resources: m.resources, questions: func() Questions {
 		m.asksMu.Lock()
 		defer m.asksMu.Unlock()
 		return m.asks.questions

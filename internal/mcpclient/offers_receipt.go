@@ -25,11 +25,12 @@ func (s *runtimeSession) logOffers() {
 		args = append(args, "prompt_count", len(o.promptList), "prompts_list_changed", o.prompts.ListChanged, "prompts_stale_cause", o.promptCause)
 	}
 	if o.resources != nil {
-		// Updates to one resource are not subscribed to: a read always asks the
-		// server (or the protocol's own read cache) again.
+		// resources_subscribed counts the subscriptions the server acknowledged
+		// on this generation (heartbeat triggers ask for them after this line,
+		// so at connect it is 0). A read always asks the server again.
 		args = append(args, "resource_count", len(o.resourceList), "resource_template_count", len(o.templateList),
 			"resources_list_changed", o.resources.ListChanged, "resources_subscribe_offered", o.resources.Subscribe,
-			"resources_subscribed", false, "resources_stale_cause", o.resourceCause)
+			"resources_subscribed", s.subs.listening(), "resources_stale_cause", o.resourceCause)
 	}
 	s.requests.log.Info("mcp client server offers", args...)
 }

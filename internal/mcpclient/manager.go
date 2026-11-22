@@ -22,6 +22,7 @@ func NewManager(ctx context.Context, log *slog.Logger, confiner *sandbox.Confine
 	}
 	m := &Manager{ctx: managerCtx, cancel: cancel, log: log, servers: map[string]*serverEntry{}, changed: make(chan *runtimeSession, 64), confiner: confiner}
 	m.sessions = map[*runtimeSession]struct{}{}
+	m.resources = newSubscriptionHub(managerCtx, log)
 	m.loopDone = make(chan struct{})
 	go m.refreshLoop()
 	go func() { <-managerCtx.Done(); _ = m.Close() }()
@@ -49,6 +50,9 @@ type Manager struct {
 	// the question owner and the default workspace folder (manager_requests.go).
 	asksMu sync.Mutex
 	asks   askSettings
+	// resources is the wanted resource subscriptions and the one port out
+	// for their notices (resource_subscriptions.go).
+	resources *subscriptionHub
 }
 
 type serverEntry struct {
@@ -165,6 +169,7 @@ func (m *Manager) stateLocked(name string, e *serverEntry) seam.MCPServerState {
 		if e.current.offers != nil {
 			e.current.offers.project(&state)
 		}
+		state.ResourcesSubscribed = e.current.subs.listening()
 	}
 	return projectAuthentication(state, e)
 }

@@ -46,8 +46,12 @@ func (t *observedRoundTripper) RoundTrip(request *http.Request) (*http.Response,
 		}
 		copyRequest.Body = &replayedBody{Reader: io.MultiReader(bytes.NewReader(prefix), request.Body), original: request.Body}
 	}
+	listen, isListen := listenAskOf(sent)
 	response, err := t.base.RoundTrip(copyRequest)
 	if err != nil {
+		if isListen {
+			t.observer.listen.httpAnswered(listen, 0, err, nil)
+		}
 		return nil, err
 	}
 	if sent != nil {
@@ -60,6 +64,9 @@ func (t *observedRoundTripper) RoundTrip(request *http.Request) (*http.Response,
 		} else {
 			response.Body = &observedBody{ReadCloser: response.Body, observer: t.observer}
 		}
+	}
+	if isListen {
+		response.Body = t.observer.listen.httpAnswered(listen, response.StatusCode, nil, response.Body)
 	}
 	return response, nil
 }
