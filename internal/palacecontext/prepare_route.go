@@ -19,12 +19,26 @@ type bootstrapPreparer interface {
 // cannot establish coherent profile routing across two separate reads.
 func (s *Service) prepareRoute(ctx context.Context, req seam.PalaceTurnContextRequest) (palacescope.WorkspaceBootstrapRoute, func(context.Context) (seam.PalaceBootstrapResponse, error), error) {
 	route, err := palacescope.ResolveWorkspaceBootstrapUnresolved(req.WorkspaceRoot, seam.PalaceBootstrapRequest{}, req.Database)
-	if err != nil || !palacescope.BootstrapRequestHasRoute(route.Request) {
+	if err != nil {
 		return route, nil, err
 	}
 	excluded := ""
 	if req.PersonalDatabaseFailure != "" {
 		excluded = req.Database
+	}
+	// Precedence, as for the bootstrap tool: a workspace .palace.toon route,
+	// else the standing agent's profile, else the single-database fallback.
+	if route.Status == "workspace_route" {
+		s.logRouteSource(req, sourceWorkspace, route.Request.Profile, "", nil)
+	} else if profile := agentProfileName(req.StandingAgentID); profile != "" {
+		if r, prepared, ok := s.routeWithAgentProfile(ctx, req, excluded, profile); ok {
+			return r, prepared, nil
+		}
+	} else {
+		s.logRouteSource(req, sourceFallback, "", "", nil)
+	}
+	if !palacescope.BootstrapRequestHasRoute(route.Request) {
+		return route, nil, nil
 	}
 	if preparer, ok := s.bootstrap.(bootstrapPreparer); ok {
 		scope, prepared, err := preparer.PrepareBootstrap(ctx, route.Request, req.Database, excluded)
