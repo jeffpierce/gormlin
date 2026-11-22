@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/config"
@@ -46,7 +47,7 @@ func Handler(cfg Config) tools.RichHandler {
 		case "spec_submit":
 			reply, err = submit(ctx, cfg, call, p, actor, accepted)
 		case "status":
-			reply, err = cfg.Control.QueryDAG(ctx, seam.DAGQuery{Endpoint: cfg.Endpoint, RunID: p.RunID, BeforeSequence: p.BeforeSequence, Limit: p.Limit})
+			reply, err = status(ctx, cfg, p)
 		case "log_completed", "log_suggested":
 			if cfg.Reports == nil {
 				return tools.ToolResult{}, errors.New("Jobs system worker-report authority unavailable")
@@ -68,6 +69,9 @@ func Handler(cfg Config) tools.RichHandler {
 		raw, err := json.Marshal(reply)
 		if err != nil || len(raw) > 16<<20 {
 			return tools.ToolResult{}, errors.New("Jobs system reply cannot be represented within its 16 MiB bound")
+		}
+		if p.Action == "status" {
+			slog.InfoContext(ctx, "DAG status reply", "module", "dag", "view", statusView(p), "run_id", p.RunID, "response_bytes", len(raw))
 		}
 		return tools.TextResult(string(raw)), nil
 	}

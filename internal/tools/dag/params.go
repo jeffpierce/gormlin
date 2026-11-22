@@ -34,6 +34,7 @@ type params struct {
 	Text                string        `json:"text"`
 	Decision            string        `json:"decision"`
 	RetryChoice         string        `json:"retry_choice"`
+	Detail              bool          `json:"detail"`
 }
 
 func decode(raw []byte) (params, error) {
@@ -57,7 +58,7 @@ func decode(raw []byte) (params, error) {
 			return p, errors.New("Jobs system spec_submit requires title and tasks")
 		}
 	case "status":
-		allowed["run_id"], allowed["limit"], allowed["before_sequence"] = true, true, true
+		allowed["run_id"], allowed["limit"], allowed["before_sequence"], allowed["detail"] = true, true, true, true
 	case "cancel", "retry", "accept_anyway", "retry_at", "cancel_task":
 		allowed["run_id"], allowed["task_id"], allowed["expected_attempt_id"] = true, true, true
 		if p.Action == "accept_anyway" || p.Action == "retry_at" || p.Action == "cancel_task" {
