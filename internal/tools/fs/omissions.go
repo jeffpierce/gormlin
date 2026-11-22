@@ -31,6 +31,15 @@ type Omissions struct {
 	// Truncated means the action stopped at Limit rather than finishing.
 	Truncated bool
 	Limit     int
+	// IgnoredMatches are (bounded) names of gitignored files that matched the
+	// caller's pattern and were therefore withheld; IgnoredMatchCount is the
+	// full count. They make a zero result distinguishable from an absence.
+	IgnoredMatches    []string
+	IgnoredMatchCount int
+	// Stopped is the typed reason a walk ended before finishing (deadline,
+	// cancelled, files_budget, bytes_budget); empty when it ran to the end.
+	// A stopped action returns what it found with complete:false.
+	Stopped string
 	// Samples is bounded evidence for actionable omission paths.
 	Samples []string
 }
@@ -67,7 +76,7 @@ func (o *Omissions) Skipped(kind, path string) {
 // Ignored deliberately does not clear it: honoring .gitignore is requested
 // behavior, not a failure to look.
 func (o *Omissions) Complete() bool {
-	return !o.Truncated && o.TooLarge == 0 && o.Binary == 0 &&
+	return !o.Truncated && o.Stopped == "" && o.TooLarge == 0 && o.Binary == 0 &&
 		o.Unreadable == 0 && o.Denied == 0
 }
 
@@ -101,8 +110,22 @@ func (o *Omissions) Report(into map[string]interface{}) {
 		sort.Strings(sample)
 		into["omitted_samples"] = sample
 	}
+	if len(o.IgnoredMatches) > 0 {
+		into["ignored_matches"] = append([]string(nil), o.IgnoredMatches...)
+	}
+	if o.Stopped != "" {
+		into["stopped"] = o.Stopped
+	}
 	if o.Truncated {
 		into["truncated"] = true
 		into["limit"] = o.Limit
+	}
+}
+
+// IgnoredMatch records one gitignored file that matched the caller's pattern.
+func (o *Omissions) IgnoredMatch(name string) {
+	o.IgnoredMatchCount++
+	if len(o.IgnoredMatches) < sampleCap {
+		o.IgnoredMatches = append(o.IgnoredMatches, name)
 	}
 }

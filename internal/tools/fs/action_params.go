@@ -13,8 +13,8 @@ var actionFields = map[string][]string{
 	"read":   {"path", "offset", "limit", "pages"},
 	"write":  {"path", "content", "append", "hash", "overwrite"},
 	"edit":   {"path", "hash", "edits"},
-	"list":   {"pattern", "directory", "limit"},
-	"search": {"pattern", "directory", "glob", "limit"},
+	"list":   {"pattern", "directory", "limit", "include_ignored"},
+	"search": {"pattern", "directory", "glob", "limit", "include_ignored"},
 	"delete": {"path", "recursive"},
 	"move":   {"source", "destination", "copy", "overwrite"},
 }
@@ -48,6 +48,9 @@ func validateActionParams(action string, params map[string]any) error {
 		}
 	}
 	if action == "list" || action == "search" {
+		if _, err := optionalBool(params, "include_ignored", false); err != nil {
+			return err
+		}
 		if _, err := requireString(params, "pattern"); err != nil {
 			return err
 		}
