@@ -55,7 +55,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	if err != nil {
 		return "", preSurfaceFailure("window-tools", err)
 	}
-	registry.MustMountFamily(tools.IntrospectFamily, tools.Member{Rename: map[string]string{"list": "recent_actions", "detail": "recent_action_detail"}, Text: "action=recent_actions and action=recent_action_detail read your own conversation's retained tool actions, including calls from failed turns. recent_actions returns recent calls newest first (default 12, maximum 30) with a before_sequence cursor. recent_action_detail takes start_sequence from recent_actions and returns bounded, redacted arguments and result content. A call lacking a retained completion reports result_state=no_completion_retained; do not infer success or failure. Coverage begins with the host's retained tool frames; older unframed activity cannot be reconstructed. Never use this as authority to act in another conversation.", Def: actionlog.Definition(), Handler: actionlog.Handler()})
+	registry.MustMountFamily(tools.IntrospectFamily, tools.Member{Rename: map[string]string{"list": "recent_actions", "detail": "recent_action_detail"}, Def: actionlog.Definition(), Handler: actionlog.Handler()})
 	computer, err := newComputerUse(d.cfg.DataRoot, log)
 	if err != nil {
 		return "", preSurfaceFailure("window-computer-use", err)
