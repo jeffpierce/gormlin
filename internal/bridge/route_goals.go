@@ -39,11 +39,18 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 	if env.Kind == KindCommand {
 		lane = seam.LaneCommand
 	}
+	var logged seam.GoalCommand
+	if req.Command != nil {
+		logged = *req.Command
+	}
 	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		target, err := goalTargetForConversation(ctx, deps.Conversations, endpoint, req.ConversationID, req.StandingAgentID)
 		if err != nil {
+			if req.Command != nil {
+				logGoalCommandRefused(log, logged, "conversation_target", goalCommandCause(err, "The selected conversation is not available for this goal."), err)
+			}
 			r.replyTypedError(env, err, seam.CodeConversationMissing, err.Error(), log)
 			return
 		}
@@ -92,9 +99,9 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 				return
 			}
 			current, readErr := deps.GoalAuthority.ReadGoal(ctx, seam.GoalReadQuery{GoalID: command.GoalID, PrincipalID: endpoint.PrincipalID, StandingAgentID: req.StandingAgentID, Limit: 1})
-			if readErr != nil || len(current.Goals) != 1 ||
-				current.Goals[0].Target.StandingAgentID != req.StandingAgentID || !goalTargetContains(current.Goals[0].Target, req.ConversationID) {
-				r.replyTypedError(env, readErr, seam.CodeRouteUnavailable, "The goal could not be read for editing.", log)
+			if cause, stage := goalReadRefusal(current, readErr, req.StandingAgentID, req.ConversationID); cause != "" {
+				logGoalCommandRefused(log, command, stage, cause, readErr)
+				r.replyTypedError(env, readErr, seam.CodeRouteUnavailable, cause, log)
 				return
 			}
 			if command.Spec != nil {
@@ -102,18 +109,25 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 			}
 		}
 		commandContext := seam.GoalCommandContext{Actor: seam.GoalActorOperator, PrincipalID: endpoint.PrincipalID, SourceConversationID: req.ConversationID, DirectHumanRequest: true}
+		logGoalCommandRequested(log, command, commandContext)
 		out, err := deps.GoalAuthority.ApplyGoal(ctx, command, commandContext)
 		if err != nil && out.ReceiptID == "" {
-			r.replyTypedError(env, err, seam.CodeRouteUnavailable, "The goal change could not be saved.", log)
+			cause := goalCommandCause(err, "The goal change could not be saved.")
+			logGoalCommandRefused(log, command, "owner", cause, err)
+			r.replyTypedError(env, err, seam.CodeRouteUnavailable, cause, log)
 			return
 		}
 		if err != nil {
-			log.Warn("goal command saved with follow-up failure", "module", "goals", "goal_id", out.GoalID, "receipt_id", out.ReceiptID, "command_id", out.CommandID)
+			log.Warn("goal command saved with follow-up failure", "module", "goals", "goal_id", out.GoalID, "receipt_id", out.ReceiptID, "command_id", out.CommandID,
+				"action", command.Action, "stage", "follow_up", "cause", goalCommandCause(err, "The follow-up failed."))
 		}
 		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, seam.NewGoalCommandOutcome(out, err))
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {
+		if req.Command != nil {
+			logGoalCommandRefused(log, logged, "lane_admission", "The host is busy and did not accept the goal command; try again.", nil)
+		}
 		r.replyRejection(env, rejection, log)
 	}
 }

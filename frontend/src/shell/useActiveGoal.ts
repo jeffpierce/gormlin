@@ -1,4 +1,5 @@
 import { subscribePushedRead } from '../bridge/stateTopic';
+import { bridgeFailureText } from '../bridge/bridgeFailureText';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ConversationCoordinate } from '../bridge/generated/conversation.gen';
@@ -56,8 +57,8 @@ export function useActiveGoal(client: HostClient, ready: boolean, coordinate: Co
     setBusy(true); setError(null);
     void client.applyGoal({ conversation_id: conversationId, standing_agent_id: standingAgentId },
       { schema_version: 'gormlin.goals.apply.v1', command_id: globalThis.crypto.randomUUID(), action, goal_id: goal.goal_id, goal_revision: goal.revision })
-      .then((outcome) => { if (outcome.follow_up_failure) setError(`Saved; follow-up failed: ${outcome.follow_up_failure.cause}`); return refresh(); })
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : 'The goal change could not be saved.'))
+      .then((outcome) => { if (outcome.follow_up_failure) setError(`Goal change saved. ${outcome.follow_up_failure.cause}`); return refresh(); })
+      .catch((cause: unknown) => setError(bridgeFailureText(cause) || 'The goal change could not be saved.'))
       .finally(() => setBusy(false));
   }, [client, goal, conversationId, standingAgentId, refresh]);
   return useMemo(() => ({ goal, busy, error, refresh: () => { void refresh(); }, control }), [goal, busy, error, refresh, control]);
