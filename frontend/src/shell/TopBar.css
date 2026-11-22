@@ -22,8 +22,8 @@
 .layout[data-shell-mode='compact'] .conversationWorkflowControls__summary { height: 30px; gap: 9px; padding-inline: 11px; border-radius: 7px; }
 .layout[data-shell-mode='compact'] .conversationWorkflowControls__summaryTitle { color: var(--color-text-primary); font-weight: 500; }
 .layout[data-shell-mode='compact'] .conversationWorkflowControls__count { font-size: var(--font-size-11); }
-.gormlinTopBar__help { box-sizing: border-box; display: flex; align-items: center; gap: 8px; flex: 0 0 auto; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--color-shell-control); color: var(--color-shell-control-text); font: 12.5px var(--font-sans); cursor: pointer; }
-.gormlinTopBar__help:hover { background: var(--color-surface-overlay); }
+.gormlinTopBar__help, .gormlinTopBar__goals .goals__trigger { box-sizing: border-box; min-height: 0; display: flex; align-items: center; gap: 8px; flex: 0 0 auto; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--color-shell-control); color: var(--color-shell-control-text); font: 12.5px var(--font-sans); cursor: pointer; }
+.gormlinTopBar__help:hover, .gormlinTopBar__goals .goals__trigger:hover:not(:disabled), .gormlinTopBar__goals .goals__trigger[aria-expanded='true'] { background: var(--color-surface-overlay); }
 
 /* Narrow windows: search and Help keep their accessible names and tooltips and
  * give up their words, so no label truncates ("Search conversatio...") and the
@@ -39,10 +39,12 @@
 /* Goals sits immediately left of search and Help; it takes the bar's right-aligning auto margin so search no longer needs it. */
 .gormlinTopBar__goals { flex: 0 1 auto; min-width: 0; margin-inline-start: auto; }
 .gormlinTopBar__goals ~ .gormlinTopBar__search { margin-inline-start: 0; }
-.gormlinTopBar__goals .goals__trigger { box-sizing: border-box; display: block; max-width: 100%; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--color-shell-control); color: var(--color-shell-control-text); font: 12.5px var(--font-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.gormlinTopBar__goals .goals__trigger:hover:not(:disabled) { background: var(--color-surface-overlay); }
-.gormlinTopBar__goals .goals__trigger[aria-expanded='true'] { background: var(--color-surface-overlay); }
+/* The Goals trigger shares Help's declaration block above (height, padding, font, radius, colours; min-height: 0 cancels GoalsPanel.css's 44px
+ * stand-alone minimum, which is what made it taller than its neighbours). Same narrow-window rule as search: words go, name and live count stay. */
+.gormlinTopBar__goals .goals__trigger { white-space: nowrap; }
+.gormlinTopBar__goals .goals__triggerCount { flex-shrink: 0; padding: 1px 5px; border-radius: var(--radius-chip); background: var(--color-shell-border); color: var(--color-text-secondary); font: var(--font-size-11-5) var(--font-mono); }
+.layout[data-shell-mode='compact'] .gormlinTopBar__goals .goals__triggerLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 860px) { .gormlinTopBar__goals .goals__triggerLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } .gormlinTopBar__goals .goals__trigger { min-width: 32px; justify-content: center; padding-inline: 8px; } }
 [data-density='aaa'] .gormlinTopBar__goals .goals__trigger { height: var(--target-min); min-width: var(--target-min); }
-.layout[data-shell-mode='compact'] .gormlinTopBar__goals .goals__trigger { height: 30px; padding-inline: 10px; border-radius: 7px; }
-@media (max-width: 720px) { .gormlinTopBar__goals .goals__trigger { padding-inline: 9px; } }
+.layout[data-shell-mode='compact'] .gormlinTopBar__goals .goals__trigger { min-width: 30px; height: 30px; justify-content: center; padding-inline: 8px; border-radius: 7px; }
 @media (forced-colors: active) { .gormlinTopBar__goals .goals__trigger { background: Canvas; border: 1px solid CanvasText; color: CanvasText; } }

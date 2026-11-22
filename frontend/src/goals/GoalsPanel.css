@@ -70,6 +70,11 @@
 .goals__header--movable { cursor: move; touch-action: none; }
 .goals__header--movable h2 { flex: 1 1 auto; }
 .goals__header--movable button { cursor: pointer; }
+.goals__header--movable { flex-wrap: nowrap; }
+
+/* The standard dialog close: a borderless X in the top-right corner, with the shared target size. */
+.goals__close { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: var(--target-min); height: var(--target-min); margin: calc(-1 * var(--space-xs)) calc(-1 * var(--space-xs)) calc(-1 * var(--space-xs)) 0; padding: 0; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--color-text-secondary); cursor: pointer; }
+.goals__close:hover { background: var(--color-surface-overlay); color: var(--color-text-primary); }
 
 .goals__header h2,
 .goals__item h3,
@@ -209,6 +214,7 @@
     color: CanvasText;
   }
   .goals__button--primary { border-color: Highlight; }
+  .goals__close { border: 0; background: Canvas; color: CanvasText; }
   .goals__trigger:focus-visible,
   .goals__scrimless :focus-visible { outline-color: Highlight; }
 }
