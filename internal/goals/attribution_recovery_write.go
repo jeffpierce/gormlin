@@ -10,22 +10,31 @@ import (
 )
 
 func (s *Store) RecordGoalUsageAttributionRepair(ctx context.Context, repair seam.GoalUsageAttributionRepair) (bool, error) {
+	changes, err := s.RecordGoalUsageAttributionRepairs(ctx, []seam.GoalUsageAttributionRepair{repair})
+	return changes[0], err
+}
+
+// validateAttributionRepair checks the identity a repair must carry and stamps
+// the time it was observed when the caller did not.
+func validateAttributionRepair(repair *seam.GoalUsageAttributionRepair) error {
 	c := repair.Candidate
 	if c.GoalID == "" || c.WorkOriginID == "" || repair.Disposition == "" || repair.Disposition == "attributed" && c.ParentOperationID == "" {
-		return false, fmt.Errorf("goals: exact child attribution repair identity required")
+		return fmt.Errorf("goals: exact child attribution repair identity required")
 	}
 	if repair.ObservedAt.IsZero() {
 		repair.ObservedAt = time.Now().UTC()
 	}
 	if repair.Disposition == "attributed" && (repair.AttemptID == "" || !c.ParentSnapshotValid || repair.Source.OriginKind != "child" || repair.Source.OperationID == "") {
-		return false, fmt.Errorf("goals: attribution repair lacks complete canonical evidence")
+		return fmt.Errorf("goals: attribution repair lacks complete canonical evidence")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	g, err := s.load(c.GoalID)
-	if err != nil {
-		return false, err
-	}
+	return nil
+}
+
+// applyAttributionRepair changes g in memory only; the caller saves. It
+// returns the repair as recorded (a conflict rewrites its disposition) and
+// whether it was new to the goal's repair list.
+func (s *Store) applyAttributionRepair(g *goal, repair seam.GoalUsageAttributionRepair) (recorded seam.GoalUsageAttributionRepair, productive, fresh bool, err error) {
+	c := repair.Candidate
 	var link *childRecord
 	for i := range g.body.Children {
 		if g.body.Children[i].WorkOriginID == c.WorkOriginID {
@@ -33,19 +42,19 @@ func (s *Store) RecordGoalUsageAttributionRepair(ctx context.Context, repair sea
 		}
 	}
 	if link == nil || link.GoalRevision != c.GoalRevision || link.ParentOperationID != c.ParentOperationID {
-		return false, fmt.Errorf("goals: child attribution candidate changed from its recorded link")
+		return repair, false, false, fmt.Errorf("goals: child attribution candidate changed from its recorded link")
 	}
 	if g.body.StandingAgentID != c.StandingAgentID {
-		return false, fmt.Errorf("goals: child attribution candidate scope changed")
+		return repair, false, false, fmt.Errorf("goals: child attribution candidate scope changed")
 	}
-	productive := false
+	productive = false
 	if repair.Disposition == "source_verified" {
 		if !c.ParentSnapshotValid || g.body.PrincipalID != c.PrincipalID || repair.Source.PrincipalID != c.PrincipalID ||
 			repair.Source.WorkOriginID != c.WorkOriginID || repair.Source.ParentOperationID != c.ParentOperationID || repair.Source.OperationID == "" ||
 			repair.Source.OriginKind != "child" || repair.Source.ConversationID == "" || repair.Source.Target.ConversationID != repair.Source.ConversationID ||
 			repair.Source.Target.StandingAgentID == "" || repair.Source.ProducerStandingAgentID == "" ||
 			(c.ParentWorkOriginID != "" && repair.Source.ParentWorkOriginID != c.ParentWorkOriginID) {
-			return false, fmt.Errorf("goals: verified source does not match exact child attribution")
+			return repair, false, false, fmt.Errorf("goals: verified source does not match exact child attribution")
 		}
 		productive = qualifyPriorAttribution(g, repair)
 	}
@@ -55,7 +64,7 @@ func (s *Store) RecordGoalUsageAttributionRepair(ctx context.Context, repair sea
 	if repair.Disposition == "attributed" {
 		conflict, changed, repairErr := s.repairGoalUsageMembership(g, repair)
 		if repairErr != nil {
-			return false, repairErr
+			return repair, false, false, repairErr
 		}
 		productive = changed
 		if conflict {
@@ -72,19 +81,11 @@ func (s *Store) RecordGoalUsageAttributionRepair(ctx context.Context, repair sea
 			g.body.Unallocated = append(g.body.Unallocated, unallocatedRecord{AttemptID: repair.AttemptID, Reason: repair.Cause, ObservedAt: repair.ObservedAt.UTC()})
 		}
 	}
-	fresh := !hasRepairObservation(g, repair)
+	fresh = !hasRepairObservation(g, repair)
 	if fresh {
 		g.body.Repairs = append(g.body.Repairs, repair)
 	}
-	if err = s.save(g); err != nil {
-		return false, err
-	}
-	if fresh {
-		s.logEvent("goal child usage attribution recovery observed", "goal_id", c.GoalID, "goal_revision", c.GoalRevision,
-			"work_origin_id", c.WorkOriginID, "parent_operation_id", c.ParentOperationID, "operation_id", repair.Source.OperationID,
-			"attempt_id", repair.AttemptID, "disposition", repair.Disposition, "cause_type", repair.Cause)
-	}
-	return productive, nil
+	return repair, productive, fresh, nil
 }
 
 func hasRepairObservation(g *goal, repair seam.GoalUsageAttributionRepair) bool {

@@ -55,6 +55,8 @@ type GoalUsageAttributionRepair struct {
 type GoalChildAttributionRecovery interface {
 	GoalChildAttributionRecoveryPage(context.Context, string, int) (GoalChildAttributionPage, error)
 	RecordGoalUsageAttributionRepair(context.Context, GoalUsageAttributionRepair) (bool, error)
+	// RecordGoalUsageAttributionRepairs records several repairs of one goal with a single write of its file; the result says per repair whether it changed accounting.
+	RecordGoalUsageAttributionRepairs(context.Context, []GoalUsageAttributionRepair) ([]bool, error)
 }
 
 type UsageAttemptsByOperationReader interface {
