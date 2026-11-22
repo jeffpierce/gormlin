@@ -53,7 +53,11 @@ func (e turnEmitter) projectImageGeneration(raw json.RawMessage, itemID string) 
 		return seam.ContentBlock{}, err
 	}
 	media := seam.GeneratedMedia{Tool: seam.GeneratedToolCodexImageGeneration, RouteTypeID: e.binding.RouteTypeID,
-		AccountID: e.binding.AccountID, Model: e.binding.VendorModelID}
+		AccountID: e.binding.AccountID, Model: e.binding.VendorModelID,
+		// Codex picks the image model upstream and the item does not report it:
+		// say so instead of leaving Generator empty, which reads as "the chat
+		// model drew it".
+		Generator: seam.GeneratorCodexNativeUnreported}
 	if item.RevisedPrompt != nil {
 		media.RevisedPrompt = *item.RevisedPrompt
 	}
@@ -94,7 +98,7 @@ func (e turnEmitter) projectImageGeneration(raw json.RawMessage, itemID string) 
 		outcome = "failed:" + block.Generated.Failure.Code
 	}
 	attrs := e.coordinates("item_id", itemID, "decision_point", "generated_image", "codex_version", e.codexVersion,
-		"status", item.Status, "image_variant", variant, "file_id", boundedFileID(item.FileID),
+		"status", item.Status, "generator", media.Generator, "image_model_reported", false, "chat_model", media.Model, "image_variant", variant, "file_id", boundedFileID(item.FileID),
 		"saved_path", item.SavedPath, "outcome", outcome, "object_uri", block.URI, "bytes", block.Size)
 	if readCause != "" {
 		e.log.Warn("codex: image generation file unreadable", append(attrs, "read_cause", readCause, "effect", "image shown as a failed block")...)
