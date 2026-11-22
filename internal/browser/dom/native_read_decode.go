@@ -12,6 +12,9 @@ func decodeNativePage(raw string) (PageRead, error) {
 		Title              string            `json:"title"`
 		DocumentReadyState string            `json:"document_ready_state"`
 		Text               string            `json:"text"`
+		TextOffset         int               `json:"text_offset"`
+		NextOffset         *int              `json:"next_offset"`
+		TotalChars         *int              `json:"total_chars"`
 		Viewport           *ViewportGeometry `json:"viewport"`
 		Elements           []SnapshotElement `json:"elements"`
 		Truncated          bool              `json:"truncated"`
@@ -42,6 +45,6 @@ func decodeNativePage(raw string) (PageRead, error) {
 		ready = "unavailable"
 	}
 	return PageRead{URL: envelope.URL, Title: envelope.Title, DocumentReadyState: ready,
-		Text: envelope.Text, Viewport: envelope.Viewport, Elements: envelope.Elements, Truncated: envelope.Truncated,
+		Text: envelope.Text, TextOffset: envelope.TextOffset, NextOffset: envelope.NextOffset, TotalChars: envelope.TotalChars, Viewport: envelope.Viewport, Elements: envelope.Elements, Truncated: envelope.Truncated,
 		TruncationReasons: envelope.TruncationReasons, Limits: envelope.Limits, FormValues: envelope.FormValues}, nil
 }

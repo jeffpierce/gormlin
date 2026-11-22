@@ -51,6 +51,12 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 	if format != "text" && format != "elements" {
 		return tools.ToolResult{}, newError(CodeUnknown, "read_page", "unsupported page format", nil)
 	}
+	offset, err := readOffsetParam(params, format)
+	if err != nil {
+		slog.WarnContext(ctx, "browser page read refused", "module", FamilyModule, "effect", "the tool call returned an error to the agent", "action", "read_page",
+			"operation_id", string(execution.OperationID), "tool_call_id", execution.ToolCallID, "format", format, "cause", err)
+		return tools.ToolResult{}, newError(CodeUnknown, "read_page", err.Error(), err)
+	}
 	expected, err := expectedReadContext(params)
 	if err != nil {
 		return tools.ToolResult{}, newError(CodeUnknown, "read_page", err.Error(), err)
@@ -59,7 +65,7 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 	if !ok {
 		return tools.ToolResult{}, newError(CodeUnknown, "read_page", "qualified page reader is unavailable", nil)
 	}
-	page, err := qualified.ReadPage(ctx, format, expected)
+	page, err := qualified.ReadPage(dom.WithTextOffset(ctx, offset), format, expected)
 	if err != nil {
 		code := readErrorCode(err)
 		slog.WarnContext(ctx, "browser page read failed", "module", FamilyModule, "effect", "the tool call returned an error to the agent", "action", "read_page",
@@ -94,6 +100,18 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 		"read_consistency": "single_context_evaluation", "elapsed_ms": time.Since(start).Milliseconds(),
 		"form_values": page.FormValues,
 	}
+	if format == "text" {
+		// offset/next_offset/total_chars are UTF-16 character positions in the
+		// readable text; next_offset is absent on the last page, total_chars
+		// whenever the walk hit a limit before the end of the text.
+		resultPayload["offset"] = page.TextOffset
+		if page.NextOffset != nil {
+			resultPayload["next_offset"] = *page.NextOffset
+		}
+		if page.TotalChars != nil {
+			resultPayload["total_chars"] = *page.TotalChars
+		}
+	}
 	if page.Viewport != nil {
 		resultPayload["viewport"] = page.Viewport
 	}
@@ -108,7 +126,8 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 		"operation_id", string(execution.OperationID), "tool_call_id", execution.ToolCallID,
 		"config_revision", execution.ConfigRevision.String(),
 		"format", format, "browser_id", page.Context.BrowserID, "frame_id", page.Context.FrameID,
-		"content_scope", contentScope, "readable_text_chars", len(page.Text), "viewport", page.Viewport,
+		"content_scope", contentScope, "readable_text_chars", len(page.Text), "offset", page.TextOffset, "more_remains", page.NextOffset != nil,
+		"next_offset", intPtrLog(page.NextOffset), "total_chars", intPtrLog(page.TotalChars), "viewport", page.Viewport,
 		"renderer_id", page.Context.RendererID, "context_id", page.Context.ContextID,
 		"document_ready_state", page.DocumentReadyState,
 		"truncated", page.Truncated, "truncation_reasons", page.TruncationReasons,
