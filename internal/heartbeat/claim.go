@@ -70,7 +70,9 @@ func (s *Store) ClaimDue(_ context.Context, principal seam.OpaqueID, cmd seam.He
 	if err != nil {
 		return out, err
 	}
-	if !schedule.Enabled || schedule.NextDueAt.After(cmd.Now.UTC()) {
+	// The zero time is "not due" (a trigger schedule nothing has fired), never
+	// "due long ago".
+	if !schedule.Enabled || schedule.NextDueAt.IsZero() || schedule.NextDueAt.After(cmd.Now.UTC()) {
 		return out, nil
 	}
 	if s.occurrenceOpen(string(principal), string(schedule.ScheduleID)) {
@@ -90,7 +92,7 @@ func (s *Store) ClaimDue(_ context.Context, principal seam.OpaqueID, cmd seam.He
 		o.State = seam.HeartbeatOccurrenceHeld
 		o.HoldReason = hold
 	}
-	timing, err := NewTiming(schedule.IntervalSeconds, schedule.Cron)
+	timing, err := NewTiming(schedule.IntervalSeconds, schedule.Cron, schedule.Trigger)
 	if err != nil {
 		return out, err
 	}
@@ -99,7 +101,7 @@ func (s *Store) ClaimDue(_ context.Context, principal seam.OpaqueID, cmd seam.He
 		return out, fmt.Errorf("heartbeat: schedule %q next run: %w", schedule.ScheduleID, err)
 	}
 	previous := *schedule
-	schedule.NextDueAt = nextDue.UTC()
+	schedule.NextDueAt, schedule.LastClaimedAt = nextDue.UTC(), now
 	schedule.LastDueSequence, schedule.LastOccurrenceID, schedule.LastHoldReason, schedule.UpdatedAt = o.DueSequence, o.OccurrenceID, o.HoldReason, now
 	schedule.LastWakeOriginID, schedule.LastEnrollmentSequence, schedule.LastResolution = "", 0, ""
 	stored := o
@@ -109,6 +111,6 @@ func (s *Store) ClaimDue(_ context.Context, principal seam.OpaqueID, cmd seam.He
 		delete(s.occurrences, string(o.OccurrenceID))
 		return out, err
 	}
-	s.log.Info("heartbeat.occurrence_claimed", "schedule_id", schedule.ScheduleID, "occurrence_id", o.OccurrenceID, "due_sequence", o.DueSequence, "state", string(o.State), "hold_reason", o.HoldReason, "next_due_at", schedule.NextDueAt, "cron", schedule.Cron, "interval_seconds", schedule.IntervalSeconds, "zone", time.Local.String())
+	s.log.Info("heartbeat.occurrence_claimed", append([]any{"schedule_id", schedule.ScheduleID, "occurrence_id", o.OccurrenceID, "due_sequence", o.DueSequence, "due_at", o.DueAt, "state", string(o.State), "hold_reason", o.HoldReason, "next_due_at", schedule.NextDueAt, "last_claimed_at", schedule.LastClaimedAt}, timingFields(schedule)...)...)
 	return seam.HeartbeatClaimResult{Claimed: true, Occurrence: &o}, nil
 }

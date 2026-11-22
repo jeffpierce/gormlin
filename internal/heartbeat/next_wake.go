@@ -21,6 +21,8 @@ func (s *Store) Subscribe() *statewatch.Signal {
 // settled (an open occurrence blocks its schedule until it is). awaiting is
 // whether a schedule's last occurrence is enrolled and waits on its wake's
 // result, which the scheduler reads when the conversation's work changes.
+// A zero due means nothing is due on the clock; a trigger notice raises the
+// store signal when it makes a schedule due (Fire persists).
 func (s *Store) NextWake(_ context.Context, principal seam.OpaqueID) (due time.Time, awaiting bool, err error) {
 	if err = s.valid(); err != nil {
 		return due, false, err
@@ -40,7 +42,9 @@ func (s *Store) NextWake(_ context.Context, principal seam.OpaqueID) (due time.T
 			}
 			continue
 		}
-		if item.Enabled && (due.IsZero() || item.NextDueAt.Before(due)) {
+		// A zero NextDueAt is a trigger schedule nothing has fired: not due,
+		// so it never sets (or shortens) the wait.
+		if item.Enabled && !item.NextDueAt.IsZero() && (due.IsZero() || item.NextDueAt.Before(due)) {
 			due = item.NextDueAt
 		}
 	}

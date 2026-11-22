@@ -13,13 +13,17 @@ func (s *Store) Create(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 	if err = s.valid(); err != nil || !validID(principal) {
 		return out, errors.New("heartbeat: create identity is invalid")
 	}
-	timing, err := NewTiming(cmd.IntervalSeconds, cmd.Cron)
+	timing, err := NewTiming(cmd.IntervalSeconds, cmd.Cron, cmd.Trigger)
 	if err != nil {
 		return out, err
 	}
 	now := time.Now().UTC()
 	due := cmd.FirstDueAt.UTC()
-	if timing.IsCron() {
+	if timing.IsTrigger() {
+		// A trigger schedule is not due until a notice fires it; the
+		// caller's first_due_at does not apply.
+		due = time.Time{}
+	} else if timing.IsCron() {
 		// A cron schedule is first due at its next fire time; the caller's
 		// first_due_at does not apply.
 		if due, err = timing.First(now); err != nil {
@@ -44,14 +48,17 @@ func (s *Store) Create(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 	if count >= maxSchedules {
 		return out, errors.New("heartbeat: schedule limit reached")
 	}
-	item := &seam.HeartbeatSchedule{SchemaVersion: seam.HeartbeatScheduleSchema, ScheduleID: seam.NewOpaqueID(), PrincipalID: principal, Revision: 1, StandingAgentID: cmd.StandingAgentID, Destination: cmd.Destination, Binding: cmd.Binding, RouteModel: cmd.RouteModel, ExpectedConfigRevision: cmd.ExpectedConfigRevision, IntervalSeconds: cmd.IntervalSeconds, Cron: cmd.Cron, Prompt: cmd.Prompt, Enabled: cmd.Enabled, NextDueAt: due, CreatedAt: now, UpdatedAt: now}
+	item := &seam.HeartbeatSchedule{SchemaVersion: seam.HeartbeatScheduleSchema, ScheduleID: seam.NewOpaqueID(), PrincipalID: principal, Revision: 1, StandingAgentID: cmd.StandingAgentID, Destination: cmd.Destination, Binding: cmd.Binding, RouteModel: cmd.RouteModel, ExpectedConfigRevision: cmd.ExpectedConfigRevision, IntervalSeconds: cmd.IntervalSeconds, Cron: cmd.Cron, Trigger: timing.Trigger(), Prompt: cmd.Prompt, Enabled: cmd.Enabled, NextDueAt: due, CreatedAt: now, UpdatedAt: now}
 	s.schedules[string(item.ScheduleID)] = item
 	if err = s.persistLocked(); err != nil {
 		delete(s.schedules, string(item.ScheduleID))
 		return out, err
 	}
-	s.log.Info("heartbeat.schedule_created", "schedule_id", item.ScheduleID, "agent_id", item.StandingAgentID, "interval_seconds", item.IntervalSeconds, "cron", item.Cron, "next_due_at", item.NextDueAt, "zone", time.Local.String(), "enabled", item.Enabled, "cron", item.Cron, "interval_seconds", item.IntervalSeconds, "next_due_at", item.NextDueAt, "zone", time.Local.String(), "command_id", cmd.CommandID)
-	return *item, nil
+	s.log.Info("heartbeat.schedule_created", append(append([]any{"schedule_id", item.ScheduleID, "agent_id", item.StandingAgentID}, timingFields(item)...),
+		"next_due_at", item.NextDueAt, "enabled", item.Enabled, "command_id", cmd.CommandID)...)
+	out = *item
+	out.Trigger = cloneTrigger(item.Trigger)
+	return out, nil
 }
 
 // Delete removes a schedule. Its in-memory occurrences stay: a wake already
@@ -88,13 +95,21 @@ func (s *Store) Update(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 	if cmd.NextDueAt != nil && cmd.NextDueAt.IsZero() {
 		return out, errors.New("heartbeat: next due time is invalid")
 	}
-	timing, err := NewTiming(cmd.IntervalSeconds, cmd.Cron)
+	timing, err := NewTiming(cmd.IntervalSeconds, cmd.Cron, cmd.Trigger)
 	if err != nil {
 		return out, err
+	}
+	if timing.IsTrigger() && cmd.NextDueAt != nil {
+		return out, errors.New("heartbeat: next_due_at cannot be set on a trigger schedule; only a notice makes it due")
 	}
 	due := time.Now().UTC()
 	if cmd.NextDueAt != nil {
 		due = cmd.NextDueAt.UTC()
+	}
+	if timing.IsTrigger() {
+		// Saving a trigger schedule leaves it not due, including one a notice
+		// had made due and the scheduler had not claimed yet.
+		due = time.Time{}
 	}
 	if err = validateScheduleInput(cmd.StandingAgentID, cmd.Destination, cmd.Binding, cmd.RouteModel, cmd.ExpectedConfigRevision, timing, cmd.Prompt, due); err != nil {
 		return out, err
@@ -108,7 +123,7 @@ func (s *Store) Update(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 	if err != nil {
 		return out, err
 	}
-	if cmd.NextDueAt == nil {
+	if cmd.NextDueAt == nil && !timing.IsTrigger() {
 		due = item.NextDueAt
 		if item.IntervalSeconds != cmd.IntervalSeconds || item.Cron != cmd.Cron {
 			// The timing changed: the old due time no longer means anything.
@@ -126,11 +141,15 @@ func (s *Store) Update(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 	item.Revision++
 	item.StandingAgentID, item.Destination, item.Binding, item.RouteModel = cmd.StandingAgentID, cmd.Destination, cmd.Binding, cmd.RouteModel
 	item.ExpectedConfigRevision, item.IntervalSeconds, item.Cron, item.Prompt, item.Enabled = cmd.ExpectedConfigRevision, cmd.IntervalSeconds, cmd.Cron, cmd.Prompt, cmd.Enabled
+	item.Trigger = timing.Trigger()
 	item.NextDueAt, item.UpdatedAt = due, time.Now().UTC()
 	if err = s.persistLocked(); err != nil {
 		*item = previous
 		return out, err
 	}
-	s.log.Info("heartbeat.schedule_updated", "schedule_id", item.ScheduleID, "revision", item.Revision, "enabled", item.Enabled, "cron", item.Cron, "interval_seconds", item.IntervalSeconds, "next_due_at", item.NextDueAt, "zone", time.Local.String(), "command_id", cmd.CommandID)
-	return *item, nil
+	s.log.Info("heartbeat.schedule_updated", append(append([]any{"schedule_id", item.ScheduleID, "revision", item.Revision, "enabled", item.Enabled}, timingFields(item)...),
+		"next_due_at", item.NextDueAt, "command_id", cmd.CommandID)...)
+	out = *item
+	out.Trigger = cloneTrigger(item.Trigger)
+	return out, nil
 }

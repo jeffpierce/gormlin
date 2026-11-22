@@ -77,9 +77,13 @@ func (s *Store) loadLocked() error {
 	loaded := map[string]*seam.HeartbeatSchedule{}
 	for _, saved := range doc.Schedules {
 		saved := saved
-		saved.SchemaVersion, saved.Revision = seam.HeartbeatScheduleSchema, 1
-		timing, err := NewTiming(saved.IntervalSeconds, saved.Cron)
+		saved.SchemaVersion, saved.Revision, saved.Listening = seam.HeartbeatScheduleSchema, 1, nil
+		timing, err := NewTiming(saved.IntervalSeconds, saved.Cron, saved.Trigger)
 		if err == nil {
+			// A saved trigger is read back in its normalized form; its
+			// NextDueAt is kept as saved (zero: not due; set: fired, not
+			// claimed yet, so it is claimed once).
+			saved.Trigger = timing.Trigger()
 			err = validateScheduleInput(saved.StandingAgentID, saved.Destination, saved.Binding, saved.RouteModel, saved.ExpectedConfigRevision, timing, saved.Prompt, saved.NextDueAt)
 		}
 		if err != nil {
@@ -112,7 +116,7 @@ func (s *Store) persistLocked() error {
 	doc := settingsDoc{Schedules: make([]seam.HeartbeatSchedule, 0, len(s.schedules)), Claims: make(map[string]claimSnapshot)}
 	for _, item := range s.schedules {
 		saved := *item
-		saved.Revision = 0
+		saved.Revision, saved.Listening = 0, nil // Listening is a read-time projection, never saved
 		doc.Schedules = append(doc.Schedules, saved)
 		if o := s.occurrences[string(item.LastOccurrenceID)]; o != nil {
 			if exact, restarted := s.rebuilt[string(o.OccurrenceID)]; !restarted || exact {
@@ -132,9 +136,11 @@ func (s *Store) persistLocked() error {
 }
 
 // scheduleView returns the schedule with the held reason cleared once its last
-// occurrence completed or was released.
+// occurrence completed or was released. Its trigger is a copy, and Listening
+// is nil: the control route fills it from the MCP client.
 func (s *Store) scheduleView(item *seam.HeartbeatSchedule) seam.HeartbeatSchedule {
 	out := *item
+	out.Trigger, out.Listening = cloneTrigger(item.Trigger), nil
 	if o, ok := s.occurrences[string(out.LastOccurrenceID)]; ok &&
 		(o.Resolution == seam.HeartbeatResolutionCompleted || o.Resolution == seam.HeartbeatResolutionOperatorReleased) {
 		out.LastHoldReason = ""

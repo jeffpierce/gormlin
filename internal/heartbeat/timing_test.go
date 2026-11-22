@@ -8,7 +8,7 @@ import (
 
 func mustTiming(t *testing.T, interval int64, cron string) Timing {
 	t.Helper()
-	tm, err := NewTiming(interval, cron)
+	tm, err := NewTiming(interval, cron, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,13 +65,13 @@ func TestCronRejects(t *testing.T) {
 			t.Errorf("%q: want shape rejection, got %v", expr, err)
 		}
 	}
-	if _, err := NewTiming(60, "* * * * *"); err == nil {
+	if _, err := NewTiming(60, "* * * * *", nil); err == nil {
 		t.Error("both interval and cron accepted")
 	}
-	if _, err := NewTiming(0, ""); err == nil {
+	if _, err := NewTiming(0, "", nil); err == nil {
 		t.Error("neither interval nor cron accepted")
 	}
-	if _, err := NewTiming(0, "0 0 31 2 *"); err == nil || !strings.Contains(err.Error(), "never fires") {
+	if _, err := NewTiming(0, "0 0 31 2 *", nil); err == nil || !strings.Contains(err.Error(), "never fires") {
 		t.Errorf("impossible date accepted: %v", err)
 	}
 }
