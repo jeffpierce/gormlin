@@ -30,6 +30,13 @@ func TestWhiffLexicalAdmissionRules(t *testing.T) {
 			BM25FMatchedFields: []string{"subject"}, BM25FMatchedTerms: []string{"gpt"}}, false, false, whiffRuleSingleTermNeedsDense},
 		{"one term, dense down", WhiffArmLexical, seam.PalaceRecallEvidence{BM25FScore: 3,
 			BM25FMatchedFields: []string{"subject"}, BM25FMatchedTerms: []string{"gpt"}}, true, false, whiffRuleSingleTermDenseDown},
+		// Live 0.1.205 noise: stopwords alone must not satisfy "2+ distinct words".
+		{"stopwords only", WhiffArmLexical, seam.PalaceRecallEvidence{BM25FScore: 3,
+			BM25FMatchedFields: []string{"subject", "content"}, BM25FMatchedTerms: []string{"it", "you", "the"}}, false, false, whiffRuleStopwordsOnly},
+		{"stopwords plus one real word", WhiffArmLexical, seam.PalaceRecallEvidence{BM25FScore: 3,
+			BM25FMatchedFields: []string{"content"}, BM25FMatchedTerms: []string{"it", "the", "gpt", "after"}}, false, false, whiffRuleSingleTermNeedsDense},
+		{"stopwords plus two real words", WhiffArmLexical, seam.PalaceRecallEvidence{BM25FScore: 3,
+			BM25FMatchedFields: []string{"content"}, BM25FMatchedTerms: []string{"it", "gpt", "the", "luna"}}, false, true, whiffRuleMultiTerm},
 		{"terms unobserved", WhiffArmLexical, seam.PalaceRecallEvidence{BM25FScore: 3,
 			BM25FMatchedFields: []string{"subject"}}, false, false, whiffRuleTermsUnobserved},
 	} {
@@ -39,6 +46,13 @@ func TestWhiffLexicalAdmissionRules(t *testing.T) {
 				t.Fatalf("got (%v, %q), want (%v, %q)", admit, rule, row.admit, row.rule)
 			}
 		})
+	}
+}
+
+func TestWhiffMeaningfulTermsDropsStopwords(t *testing.T) {
+	kept, dropped := whiffMeaningfulTerms([]string{"it", "you", "i", "the", "after", "on", "tell", "not", "gpt", "luna"})
+	if dropped != 8 || len(kept) != 2 || kept[0] != "gpt" || kept[1] != "luna" {
+		t.Fatalf("kept=%v dropped=%d, want [gpt luna] dropped 8", kept, dropped)
 	}
 }
 
