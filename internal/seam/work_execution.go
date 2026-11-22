@@ -39,6 +39,7 @@ type WorkExecutionSnapshot struct {
 	RolloverCommandID OpaqueID                 `json:"rollover_command_id,omitempty"`
 	Plan              *WorkDispatchCommand     `json:"plan,omitempty"`
 	Decision          *WorkAdmissionDecision   `json:"decision,omitempty"`
+	Abandoned         *WorkExecutionAbandoned  `json:"abandoned,omitempty"`
 }
 
 type WorkExecutionPlanRequest struct {
@@ -58,4 +59,15 @@ type ChildOutcomeSourcePage struct {
 	Sources    []ChildOutcomeSource `json:"sources"`
 	ThroughKey string               `json:"through_key"`
 	HasMore    bool                 `json:"has_more"`
+}
+
+// WorkExecutionAbandoned is the terminal state of enrolled work whose reconcile kept failing: the executor
+// stopped retrying it. It is a failure to keep the work moving, never a success, and the child's own outcome
+// (if any) is reported separately.
+type WorkExecutionAbandoned struct {
+	WorkOriginID OpaqueID  `json:"work_origin_id"`
+	LastCause    string    `json:"last_cause"`
+	Attempts     int       `json:"attempts"`
+	FirstFailed  time.Time `json:"first_failed"`
+	AbandonedAt  time.Time `json:"abandoned_at"`
 }

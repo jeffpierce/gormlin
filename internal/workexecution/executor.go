@@ -91,6 +91,7 @@ type Executor struct {
 	sourceCursor map[string]string
 	published    map[string]struct{}
 	enrollHolds  map[string]*enrollHold
+	settled      map[string]int // origins whose outcome is terminal and delivered, by invocation count at settle
 	reconcileMu  sync.Mutex
 }
 
@@ -127,7 +128,7 @@ func New(ctx context.Context, cfg Config) (*Executor, error) {
 		readConfig: cfg.ReadConfig, openProducer: cfg.OpenProducer, goalChildren: cfg.GoalChildren, log: cfg.Logger.With("module", string(seam.ModuleConversation), "component", "workexecution"),
 		ctx: serviceCtx, cancel: cancel, done: make(chan struct{}), ready: cfg.Ready, restartDone: make(chan struct{}),
 		backoff: make(map[string]retryState), sourceCursor: make(map[string]string),
-		published: make(map[string]struct{}), parked: make(map[string]bool), enrollHolds: make(map[string]*enrollHold)}
+		published: make(map[string]struct{}), parked: make(map[string]bool), enrollHolds: make(map[string]*enrollHold), settled: make(map[string]int)}
 	e.wake.init()
 	sources := e.subscribe(cfg)
 	e.log.Info("work executor started", "receipt", true, "endpoint_id", cfg.Endpoint.EndpointID, "page_size", pageSize, "max_sends_per_tick", maxSendsPerTick,

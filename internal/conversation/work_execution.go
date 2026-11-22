@@ -46,6 +46,9 @@ func (s *Store) ReadWorkExecution(ctx context.Context, p *WorkProducer, origin s
 	if err != nil {
 		return out, err
 	}
+	if rec, ok := WorkExecutionAbandonedOf(origin); ok {
+		out.Abandoned = &rec
+	}
 	if err = pendingWorkAdmissionError(origin); err != nil {
 		return out, err
 	}

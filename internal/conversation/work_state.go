@@ -18,6 +18,7 @@ type workRegistry struct {
 	freshCandidates  map[seam.OpaqueID]*freshWorkCandidate
 	enrollments      map[seam.OpaqueID]workEnrollEntry
 	enrollOrder      []seam.OpaqueID
+	abandoned        map[seam.OpaqueID]seam.WorkExecutionAbandoned // enrollments the executor stopped retrying
 	plans            map[seam.OpaqueID][]seam.WorkDispatchCommand
 	planCommands     map[seam.OpaqueID]seam.OpaqueID // plan command id -> origin
 	decisions        map[workDecisionKey]seam.WorkAdmissionDecision
@@ -68,6 +69,7 @@ func newWorkRegistry() *workRegistry {
 		freshOrigins:     map[seam.OpaqueID]seam.OpaqueID{},
 		freshCandidates:  map[seam.OpaqueID]*freshWorkCandidate{},
 		enrollments:      map[seam.OpaqueID]workEnrollEntry{},
+		abandoned:        map[seam.OpaqueID]seam.WorkExecutionAbandoned{},
 		plans:            map[seam.OpaqueID][]seam.WorkDispatchCommand{},
 		planCommands:     map[seam.OpaqueID]seam.OpaqueID{},
 		decisions:        map[workDecisionKey]seam.WorkAdmissionDecision{},

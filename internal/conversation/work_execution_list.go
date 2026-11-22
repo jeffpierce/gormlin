@@ -18,6 +18,9 @@ func (s *Store) ListWorkExecutions(ctx context.Context, after int64, limit int) 
 	var entries []seam.WorkExecutionEnrollment
 	for _, id := range work.enrollOrder {
 		entry := work.enrollments[id]
+		if _, gone := work.abandoned[id]; gone {
+			continue // abandoned: terminal for enrollment, no longer swept
+		}
 		if entry.enrollment.Sequence > after {
 			entries = append(entries, entry.enrollment)
 		}
