@@ -1,0 +1,111 @@
+package mcpgateway_test
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
+	"github.com/jeffpierce/gormlin/internal/tools/mcpgateway"
+)
+
+// statusFromConfig reports each saved server at the live revision, the way
+// the manager does once it has taken a revision.
+type statusFromConfig struct {
+	seam.MCPGateway
+	authority *config.Authority
+}
+
+func (g statusFromConfig) Status(context.Context) ([]seam.MCPServerState, error) {
+	current := g.authority.Current()
+	out := []seam.MCPServerState{}
+	for _, s := range current.Config.MCPServers {
+		state := "stopped"
+		if s.Enabled {
+			state = "connected"
+		}
+		out = append(out, seam.MCPServerState{Name: s.Name, SavedEnabled: s.Enabled, State: state, ConfigRevision: current.Revision})
+	}
+	return out, nil
+}
+
+// add, update and remove go through the Admin config patch: each lands a new
+// revision, other rows keep their redacted URL and literal environment, and a
+// non-Prime caller is refused with a typed cause.
+func TestServerConfigAddUpdateRemove(t *testing.T) {
+	if schema := mcpgateway.Definition().InputSchema; !json.Valid(schema) || !strings.Contains(string(schema), `"remove"]`) {
+		t.Fatalf("mcp schema is not valid JSON with the config actions: %s", schema)
+	}
+	ctx, root, log := context.Background(), t.TempDir(), slog.New(slog.DiscardHandler)
+	h, err := homes.Open(root, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := config.Defaults().WithDataRoot(root)
+	seed.BootstrapConfigPath = filepath.Join(root, "gormlin.json")
+	seed.MCPServers = []seam.MCPServerConfig{
+		{Name: "remote", Transport: "streamable-http", URL: "https://example.test/mcp?token=abc", Enabled: true},
+		{Name: "local", Transport: "stdio", Command: "node", Environment: map[string]string{"KEY": "literal"}},
+	}
+	authority, err := config.OpenAuthorityWithOptions(ctx, h, seed, config.InitialSeedOptions{}, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer authority.Close()
+	handler := mcpgateway.Handler(mcpgateway.Deps{Gateway: statusFromConfig{authority: authority}, Config: authority, Log: log})
+	prime := tools.WithExecutionContext(ctx, tools.ExecutionContext{StandingAgentID: seam.StandingAgentID})
+	run := func(ctx context.Context, args string) (map[string]any, tools.ToolResult, error) {
+		result, err := handler(ctx, tools.ToolCall{ID: "c", Name: "mcp", Arguments: json.RawMessage(args)})
+		var reply map[string]any
+		if err == nil {
+			_ = json.Unmarshal([]byte(result.Content), &reply)
+		}
+		return reply, result, err
+	}
+
+	start := authority.Current().Revision
+	reply, _, err := run(prime, `{"action":"add","server_name":"echo-test","server_config":{"transport":"stdio","command":"cmd","arguments":["/c","echo","hi there"],"enabled":false}}`)
+	if err != nil || reply["outcome"] != "applied" || uint64(reply["config_revision"].(float64)) != start+1 || reply["status_settled"] != true {
+		t.Fatalf("add: %v %v", reply, err)
+	}
+	if reply["status"].(map[string]any)["state"] != "stopped" {
+		t.Fatalf("add status: %v", reply["status"])
+	}
+	reply, _, err = run(prime, `{"action":"update","server_name":"echo-test","server_config":{"enabled":true}}`)
+	if err != nil || reply["status"].(map[string]any)["state"] != "connected" {
+		t.Fatalf("update: %v %v", reply, err)
+	}
+	saved := authority.Current().Config.MCPServers
+	if len(saved) != 3 || saved[0].URL != "https://example.test/mcp?token=abc" || saved[1].Environment["KEY"] != "literal" ||
+		strings.Join(saved[2].Arguments, "|") != "/c|echo|hi there" || !saved[2].Enabled {
+		t.Fatalf("saved list after update: %+v", saved)
+	}
+	if _, result, _ := run(prime, `{"action":"update","server_name":"echo-test","server_config":{"command":" padded"}}`); !result.IsError {
+		t.Fatalf("invalid update was not rejected: %s", result.Content)
+	}
+	reply, _, err = run(prime, `{"action":"remove","server_name":"echo-test"}`)
+	if err != nil || reply["outcome"] != "applied" || reply["status"] != nil || reply["status_settled"] != true || len(authority.Current().Config.MCPServers) != 2 {
+		t.Fatalf("remove: %v %v", reply, err)
+	}
+	worker := tools.WithExecutionContext(ctx, tools.ExecutionContext{StandingAgentID: "agent:gormwright:main"})
+	_, _, err = run(worker, `{"action":"remove","server_name":"local"}`)
+	var typed seam.TypedError
+	if err == nil || !strings.Contains(err.Error(), string(seam.CodeAgentProtected)) || len(authority.Current().Config.MCPServers) != 2 {
+		t.Fatalf("worker was not refused: %v", err)
+	}
+	if ok := asTyped(err, &typed); !ok || typed.UnderlyingCause.Type != "only_prime_may_configure_mcp_servers" {
+		t.Fatalf("worker refusal cause: %+v", typed)
+	}
+}
+
+func asTyped(err error, out *seam.TypedError) bool {
+	typed, ok := err.(seam.TypedError)
+	*out = typed
+	return ok
+}

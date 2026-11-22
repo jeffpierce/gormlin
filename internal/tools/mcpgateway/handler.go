@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/mcpcatalog"
@@ -20,6 +21,10 @@ type Deps struct {
 	Gateway    seam.MCPGateway
 	MapResult  MapResult
 	ReadResult func(context.Context, seam.ToolResultReadRequest) (seam.ToolResultReadReply, error)
+	// Config is the settings authority Admin saves through; add, update and
+	// remove send their whole-list mcp_servers patch to it.
+	Config seam.ConfigControl
+	Log    *slog.Logger
 }
 
 type request struct {
@@ -35,6 +40,8 @@ type request struct {
 	Artifact    *seam.ToolResultArtifactRef `json:"artifact,omitempty"`
 	OffsetBytes *int64                      `json:"offset_bytes,omitempty"`
 	MaxBytes    *int                        `json:"max_bytes,omitempty"`
+	// ServerConfig is the Admin form row for add and update.
+	ServerConfig json.RawMessage `json:"server_config,omitempty"`
 }
 
 func Register(registry *tools.Registry, deps Deps) {
@@ -138,6 +145,9 @@ func Handler(deps Deps) tools.RichHandler {
 			}
 			value = reply
 		default:
+			if configActions[req.Action] {
+				return handleServerConfig(ctx, deps, req)
+			}
 			if contentActions[req.Action] {
 				return handleContent(ctx, deps, req)
 			}

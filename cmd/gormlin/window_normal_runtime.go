@@ -107,7 +107,8 @@ func (c *normalComposition) runtime(ctx context.Context) error {
 	c.normal.mcpClients = newExternalMCPClients(w.ctx, d.configAuthority, w.log)
 	c.normal.mcpClients.answerServerRequests(c.questions, d.workspaceRoot)
 	mapper := mcpresult.Mapper{Objects: *w.objects}
-	toolsmcpgateway.Register(w.registry, toolsmcpgateway.Deps{Gateway: c.normal.mcpClients.manager, MapResult: mapper.Map, ReadResult: mapper.Read})
+	toolsmcpgateway.Register(w.registry, toolsmcpgateway.Deps{Gateway: c.normal.mcpClients.manager, MapResult: mapper.Map, ReadResult: mapper.Read,
+		Config: d.configAuthority, Log: w.log})
 	c.normal.palaceMaint = c.palaceSide.maintenance
 	c.normal.toolFace = c.normal.startFace(d, c.normal.palace, c.normal.palaceIndex, c.palaceSide, w.log) // same startToolFace as headless.go
 	c.normal.workspaceChooser, c.normal.onboardingAPIKey = w.composeWorkspaceChooser(d), w.composeOnboardingAPIKey(d)
