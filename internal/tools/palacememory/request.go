@@ -38,10 +38,10 @@ type memoryInput struct {
 	UpdatedAt    string          `json:"updated_at"`
 	MemoryType   string          `json:"memory_type"`
 	Subject      string          `json:"subject"`
-	Content      *string         `json:"content"` // nil = omitted: an update keeps the stored content
-	Keywords     []string        `json:"keywords,omitempty"`
-	Tags         []string        `json:"tags,omitempty"`
-	Foundational bool            `json:"foundational"`
+	Content      *string         `json:"content"`            // nil = omitted: an update keeps the stored content
+	Keywords     []string        `json:"keywords,omitempty"` // nil = omitted: an update keeps the stored list; [] clears it
+	Tags         []string        `json:"tags,omitempty"`     // nil = omitted: an update keeps the stored list; [] clears it
+	Foundational *bool           `json:"foundational"`       // nil = omitted: an update keeps the stored flag; false sets it
 	Archived     bool            `json:"archived"`
 	WrittenBy    *seam.WrittenBy `json:"written_by,omitempty"`
 }
@@ -57,7 +57,7 @@ func (m memoryInput) contentValue() string {
 
 func (m memoryInput) canonical(id int64) seam.PalaceMemory {
 	return seam.PalaceMemory{ID: id, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt, MemoryType: m.MemoryType,
-		Subject: m.Subject, Content: m.contentValue(), Keywords: m.Keywords, Tags: m.Tags, Foundational: m.Foundational,
+		Subject: m.Subject, Content: m.contentValue(), Keywords: m.Keywords, Tags: m.Tags, Foundational: m.Foundational != nil && *m.Foundational,
 		Archived: m.Archived, WrittenBy: m.WrittenBy}
 }
 
@@ -272,7 +272,8 @@ func (p request) Mutation() seam.PalaceMemoryMutation {
 	}
 	return seam.PalaceMemoryMutation{CommandID: p.CommandID, Database: p.Database, Action: seam.PalaceMemoryAction(p.Action),
 		ExpectedUpdatedAt: p.ExpectedUpdated, Memory: p.Memory.canonical(id),
-		KeepContent: id > 0 && p.Memory.Content == nil}
+		KeepContent: id > 0 && p.Memory.Content == nil, KeepKeywords: id > 0 && p.Memory.Keywords == nil,
+		KeepTags: id > 0 && p.Memory.Tags == nil, KeepFoundational: id > 0 && p.Memory.Foundational == nil}
 }
 
 func (p request) Range() (int, int) {

@@ -51,6 +51,12 @@ type PalaceMemoryMutation struct {
 	// KeepContent (save with Memory.ID > 0 only): Memory.Content was omitted by
 	// the caller, so the stored content is kept exactly. Never written as empty.
 	KeepContent bool `json:"keep_content,omitempty"`
+	// KeepKeywords, KeepTags and KeepFoundational (save with Memory.ID > 0 only):
+	// the caller omitted that field, so the stored value is kept. False (the
+	// zero value, every other caller) replaces it with Memory.*, as before.
+	KeepKeywords     bool `json:"keep_keywords,omitempty"`
+	KeepTags         bool `json:"keep_tags,omitempty"`
+	KeepFoundational bool `json:"keep_foundational,omitempty"`
 }
 
 type PalaceMemoryReceipt struct {
