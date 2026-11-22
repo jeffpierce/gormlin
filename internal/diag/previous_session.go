@@ -28,7 +28,9 @@ type PreviousSession struct {
 	LastRecordAt  time.Time
 	LastMessage   string
 	// EndedBy names the orderly end written before its file sink closed:
-	// "shutdown" (shutdown-diag receipt), "boot_failed", or "boot_cancelled".
+	// "shutdown" (shutdown-diag receipt), "boot_failed", "boot_cancelled", or
+	// "restart_requested" (an app.restart.requested quit receipt that was not
+	// declined: an orderly quit the operator or an agent asked for).
 	// Empty means the records simply stop: a crash, kill, or power loss.
 	EndedBy   string
 	CleanExit bool // EndedBy != ""
@@ -67,8 +69,11 @@ type OpenDispatch struct {
 
 type sessionScan struct {
 	summary PreviousSession
-	open    map[string]*OpenDispatch
-	order   []string
+	// restartRequested: the session logged app.restart.requested and has not
+	// logged app.restart.declined since.
+	restartRequested bool
+	open             map[string]*OpenDispatch
+	order            []string
 }
 
 // ScanPreviousSessions returns the newest earlier window session, so a
@@ -147,6 +152,10 @@ func (s *sessionScan) observe(rec sessionRecord) {
 		sum.Window = true
 	case rec.msg == "shutdown receipt" && rec.stage == "shutdown-diag":
 		sum.EndedBy, sum.CleanExit = "shutdown", true
+	case rec.msg == "app.restart.requested":
+		s.restartRequested = true
+	case rec.msg == "app.restart.declined":
+		s.restartRequested = false
 	case rec.msg == "boot failed":
 		sum.EndedBy, sum.CleanExit = "boot_failed", true
 	case rec.msg == "boot cancelled":
@@ -181,6 +190,11 @@ func (s *sessionScan) compact() {
 
 func (s *sessionScan) finish() PreviousSession {
 	sum := s.summary
+	if sum.EndedBy == "" && s.restartRequested {
+		// The records stop after an orderly restart quit was asked for and not
+		// declined: the quit is the evidence, not a crash.
+		sum.EndedBy, sum.CleanExit = "restart_requested", true
+	}
 	sum.OpenDispatches = len(s.open)
 	for i := len(s.order) - 1; i >= 0; i-- {
 		if open := s.open[s.order[i]]; open != nil {

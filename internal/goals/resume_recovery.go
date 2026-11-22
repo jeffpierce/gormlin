@@ -45,7 +45,7 @@ func resumeCandidate(g *goal, principal seam.OpaqueID, receipt seam.GoalReceipt)
 	if d.Admission != nil || d.Outcome == seam.GoalBoundaryJoinInbox {
 		return &d, nil
 	}
-	if d.Outcome == seam.GoalBoundaryAwaitChildren || d.Outcome == seam.GoalBoundaryNotActive || d.Outcome == seam.GoalBoundaryCoverageUnavailable {
+	if d.Outcome == seam.GoalBoundaryAwaitChildren || d.Outcome == seam.GoalBoundaryNotActive || d.Outcome == seam.GoalBoundaryCoverageUnavailable || d.Outcome == seam.GoalBoundaryInterruptedByHostShutdown {
 		return nil, nil
 	}
 	if d.Outcome != seam.GoalBoundaryContinueReady || d.ContinuationCommand == "" {

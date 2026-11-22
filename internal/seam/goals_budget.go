@@ -122,6 +122,12 @@ type GoalContinuationObservation struct {
 	// CheckIn marks the timer boundary of a goal parked on child work: it
 	// continues the goal although that work is still outstanding.
 	CheckIn bool `json:"check_in,omitempty"`
+	// HostShutdown marks the boundary of a primary turn the host's own
+	// shutdown cut off: no blocker, the goal stays active and records the
+	// interruption. HostRestart marks the continuation a later boot starts
+	// for that interruption; it continues although child work is outstanding.
+	HostShutdown bool `json:"host_shutdown,omitempty"`
+	HostRestart  bool `json:"host_restart,omitempty"`
 }
 
 // GoalTurnFailure is the redacted terminal cause of a primary goal turn.
