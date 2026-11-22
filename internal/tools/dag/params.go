@@ -73,6 +73,11 @@ func decode(raw []byte) (params, error) {
 		if p.RunID == "" || p.TaskID == "" || p.ExpectedAttemptID == "" {
 			return p, errors.New("Jobs system task control requires run_id, task_id and expected_attempt_id from status")
 		}
+	case "rule_hold":
+		allowed["run_id"], allowed["task_id"], allowed["expected_attempt_id"], allowed["text"] = true, true, true, true
+		if p.RunID == "" || p.TaskID == "" || p.ExpectedAttemptID == "" || p.Text == "" {
+			return p, errors.New("Jobs system rule_hold requires run_id, task_id and expected_attempt_id from status holds, and text (the ruling the worker receives)")
+		}
 	case "stop_run":
 		allowed["run_id"], allowed["expected_run_revision"] = true, true
 		if p.RunID == "" {
@@ -89,7 +94,7 @@ func decode(raw []byte) (params, error) {
 			return p, errors.New("Jobs system log_verdict requires decision accept or reject, and text (the reasons) for a reject")
 		}
 	default:
-		return p, errors.New("Jobs system action must be spec_submit, status, cancel, retry, stop_run, accept_anyway, retry_at, cancel_task, log_completed, log_suggested or log_verdict")
+		return p, errors.New("Jobs system action must be spec_submit, status, cancel, retry, stop_run, accept_anyway, retry_at, cancel_task, rule_hold, log_completed, log_suggested or log_verdict")
 	}
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil || fields == nil {

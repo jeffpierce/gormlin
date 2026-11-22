@@ -119,3 +119,5 @@ writes `operator_ruling` on the attempt (action; actor `operator` or
 `ruling_reason`; time), an `operator_*` run-log event and a `receipt=true`
 debug line with `ruled_by` and the reason's length; a retry also writes an
 `escalation` receipt with the actor.
+
+- `rule_hold` (run_id, task_id, expected_attempt_id, text): answers a worker's open `task_hold`; `text` is what `task_hold` returns to the worker. Only the agent that submitted the run, from its own conversation (or its rollover successor), may; any other caller gets `worker_hold_not_parent` naming the hold and the hold stays open. The operator still rules in Board or Jobs. The ruling logs `DAG worker hold ruled by agent` (receipt) and the run log reads `ruling_recorded; ruled by the agent that started this run`.

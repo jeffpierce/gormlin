@@ -70,6 +70,12 @@ func (s *Store) ReceiveHoldRuling(ctx context.Context, id seam.DAGWorkerIdentity
 // RuleHold records the project lead's ruling on an open hold, or cancels its attempt.
 // A refusal is a returned mutation with Applied=false and the cause.
 func (s *Store) RuleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand) (seam.DAGHoldMutation, error) {
+	return s.ruleHold(ctx, cmd, rulerOperator)
+}
+
+// ruleHold is RuleHold for a named ruler: the operator, or the run's parent agent (RuleHoldAsAgent).
+// The ruler is recorded in the run log beside the ruling.
+func (s *Store) ruleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand, by string) (seam.DAGHoldMutation, error) {
 	if err := validateHoldCommand(cmd); err != nil {
 		return seam.DAGHoldMutation{}, err
 	}
@@ -132,7 +138,7 @@ func (s *Store) RuleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand) (se
 		m.Applied, m.Disposition, m.HoldGeneration = true, "ruling_recorded", h.Generation
 		r.touch()
 		m.Revision = r.Revision
-		r.appendLog("worker_hold_ruled", string(snap.TaskID), string(snap.AttemptID), "ruling_recorded", "")
+		r.appendLog("worker_hold_ruled", string(snap.TaskID), string(snap.AttemptID), "ruling_recorded; ruled by "+rulerLabel(by), "")
 		return nil
 	})
 	if err != nil {
@@ -141,7 +147,7 @@ func (s *Store) RuleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand) (se
 	if m.Error != nil {
 		s.log.Info("worker hold command refused", "module", "dag", "run_id", m.RunID, "hold_id", m.HoldID, "cause", diagnosticCause(m.Error))
 	}
-	s.log.Info("worker hold command", "module", "dag", "run_id", cmd.RunID, "hold_id", cmd.HoldID, "action", cmd.Action, "applied", m.Applied, "disposition", m.Disposition)
+	s.log.Info("worker hold command", "module", "dag", "run_id", cmd.RunID, "hold_id", cmd.HoldID, "action", cmd.Action, "applied", m.Applied, "disposition", m.Disposition, "ruled_by", by)
 	return m, nil
 }
 
