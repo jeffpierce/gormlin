@@ -128,6 +128,11 @@ export function dagRunRow(run: DAGRunSummary): BoardRow {
     stop: live && run.stop_requested !== true ? { kind: 'dag-run', run } : { kind: 'none', reason: live ? 'Stop already requested.' : 'This run has finished.' } };
 }
 
+/** An exec call an agent made during its turn (it carries that call's id). It belongs to the agent that ran it,
+ * which gets its outcome back; it is not itself an agent, so the Board's agent lists leave it out. The Jobs
+ * panel still lists every job. Jobs started by the operator or the host carry no tool call id. */
+export const isAgentStepJob = (job: JobRecord): boolean => Boolean(job.producer?.tool_call_id);
+
 const commandText = (job: JobRecord) => [job.command?.command || job.command?.executable || 'command', ...(job.command?.args ?? [])].join(' ');
 
 export function jobRow(job: JobRecord): BoardRow {
@@ -139,7 +144,7 @@ export function jobRow(job: JobRecord): BoardRow {
   return { key: `job:${job.job_id}/${job.job_attempt_id}`, live, kind: 'command', jobId: job.job_id, name: (job.command?.command || job.command?.executable || 'command').split(/[\\/]/).pop() || 'command',
     ...(job.cancel_requested && live ? word(stateFor('cancelled'), 'stopping') : shown), task: commandText(job), startedAt: job.created_at, endedAt: live ? undefined : job.updated_at,
     conversationId, noTabReason: 'No conversation to open for this job.',
-    agentStep: Boolean(job.producer?.tool_call_id),
+    agentStep: isAgentStepJob(job),
     stop: live && !job.cancel_requested ? { kind: 'command', job } : { kind: 'none', reason: live ? 'Stop already requested.' : 'This job has finished.' } };
 }
 

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { DAGRunSummary, DAGSnapshot, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import { subscribePushedRead } from '../bridge/stateTopic';
+import { bridgeFailureText } from '../bridge/bridgeFailureText';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { useAnnouncer } from './useAnnouncer';
 import { taskCompletedAt, taskCompletionText, taskCountText } from './taskCompletionText';
@@ -53,7 +54,7 @@ export function useTaskCompletionAnnouncements(client: HostClient, enabled: bool
         tasks = detail.run?.tasks ?? [];
       } catch (cause) {
         report('announced', { run_id: run.run_id, count: rise, matched_by: 'count_only',
-          cause: cause instanceof Error ? cause.message : String(cause) });
+          cause: bridgeFailureText(cause) });
         return taskCountText(rise, run.title);
       }
       const { completed, fresh, matchedBy } = freshTasks(tasks, before, rise);
@@ -67,7 +68,7 @@ export function useTaskCompletionAnnouncements(client: HostClient, enabled: bool
     const read = async (): Promise<void> => {
       let page: DAGSnapshot;
       try { page = await client.queryDAG(PAGE); } catch (cause) {
-        report('skipped', { cause: 'run_page_unread', error: cause instanceof Error ? cause.message : String(cause) });
+        report('skipped', { cause: 'run_page_unread', error: bridgeFailureText(cause) });
         return;
       }
       if (!alive) return;

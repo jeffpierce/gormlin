@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { subscribePushedRead } from '../bridge/stateTopic';
+import { bridgeFailureText } from '../bridge/bridgeFailureText';
 import type { HostClient, HostReady } from '../bridge/client';
 import { withLiveOperations, type ConversationController } from './conversationControllerState';
 import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
@@ -51,7 +52,7 @@ export function useGlobalWorkObservation(client: HostClient, ready: HostReady | 
             if (disposed) return;
             // The last snapshot stays on screen; nothing is drawn for the failure.
             if (!failed) reportActiveUIEvent({ level: 'warn', event: 'global_work.read.failed', surface: 'shell',
-              cause: cause instanceof Error ? cause.message : String(cause),
+              cause: bridgeFailureText(cause),
               fields: { effect: 'last snapshot kept', recovery: 'next global_work push' } });
             failed = true;
           }
