@@ -13,8 +13,9 @@ import { setupAcknowledgmentBlocked } from './boardSetupStatus';
 import { useArchivedJobs } from './useArchivedJobs';
 import { readBoardGoals } from './boardGoals';
 import { readBoardJobs, readBoardRoster } from './boardWorkReads';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { readFailureCause, reportBoardReadFailure, reportBoardReadRecovered } from './boardReadFailure';
-import { childStopNotice, conversationRows, dagRunRow, heartbeatRow, jobRow, rosterRow, setupJobRow, splitRows, type BoardRow } from './boardWork';
+import { childStopNotice, conversationRows, dagRunRow, heartbeatRow, isAgentStepJob, jobRow, rosterRow, setupJobRow, splitRows, type BoardRow } from './boardWork';
 
 async function readSetupJobs(client: HostClient): Promise<{ jobs: OllamaSetupJob[]; partial: boolean }> {
   const rows: OllamaSetupJob[] = [];
@@ -135,13 +136,20 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     return subscribePushedRead(client, ['jobs', 'global_work', 'heartbeat'], read, { minGapMs: 1000 });
   }, [active, client, read]);
 
+  const boardJobs = useMemo(() => jobs.filter((job) => !isAgentStepJob(job)), [jobs]);
+  const agentStepJobs = jobs.length - boardJobs.length;
+  useEffect(() => {
+    if (agentStepJobs > 0) reportActiveUIEvent({ level: 'info', event: 'board.agent_step_jobs.omitted', surface: 'board',
+      fields: { omitted: agentStepJobs, listed: boardJobs.length, cause: 'producer.tool_call_id set: an agent exec tool step, not an agent', effect: 'left out of Active agents and Recent jobs; still listed in Jobs' } });
+  }, [agentStepJobs, boardJobs.length]);
+
   const rows = useMemo<BoardRow[]>(() => {
     const beatRows = beats.map((item) => heartbeatRow(item.schedule, item.occurrence)).filter((row): row is BoardRow => row !== undefined);
     const claimed = new Set<string>();
     for (const row of roster) if (row.operation_id) claimed.add(row.operation_id);
     for (const item of beats) if (item.occurrence.execution?.operation_id) claimed.add(item.occurrence.execution.operation_id);
-    return [...conversationRows(operations, catalog, claimed), ...roster.map(rosterRow), ...runs.map(dagRunRow), ...jobs.map(jobRow), ...setupJobs.filter((job) => !job.archived).map(setupJobRow), ...goalRows, ...beatRows];
-  }, [operations, catalog, roster, runs, jobs, setupJobs, goalRows, beats]);
+    return [...conversationRows(operations, catalog, claimed), ...roster.map(rosterRow), ...runs.map(dagRunRow), ...boardJobs.map(jobRow), ...setupJobs.filter((job) => !job.archived).map(setupJobRow), ...goalRows, ...beatRows];
+  }, [operations, catalog, roster, runs, boardJobs, setupJobs, goalRows, beats]);
 
   const archived = useArchivedJobs(client, useCallback(() => { void read(); refreshRuns(); }, [read, refreshRuns]));
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { bridgeFailureText } from '../bridge/bridgeFailureText';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import type { PendingInboxChip } from './useConversationInbox';
 import { reviewFeedbackText } from './reviewFeedbackInput';
@@ -111,7 +112,7 @@ export function PendingInbox({ control }: { control?: InboxComposerControl }) {
       reportActiveUIEvent({ level: 'info', event: 'chat.inbox.undelivered_returned_to_composer', surface: 'chat',
         fields: { item_id: chip.item.item_id, cause: chip.item.cause ?? '' } });
       void control.restore(chip).catch((failure: unknown) => reportActiveUIEvent({ level: 'warn',
-        event: 'chat.inbox.undelivered_return_failed', surface: 'chat', cause: failure instanceof Error ? failure.message : String(failure),
+        event: 'chat.inbox.undelivered_return_failed', surface: 'chat', cause: bridgeFailureText(failure),
         fields: { item_id: chip.item.item_id } }));
     }
   });

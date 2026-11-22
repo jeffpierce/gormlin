@@ -1,6 +1,7 @@
 import { CodedMessage } from '../shell/CodedMessage';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { subscribePushedRead } from '../bridge/stateTopic';
+import { bridgeFailureText } from '../bridge/bridgeFailureText';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { HostClient } from '../bridge/client';
@@ -63,7 +64,7 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
     } catch (reason) {
       // A failed read keeps the last goals on screen and is reported once per failure run; the next push reads again.
       if (!readFailed.current) reportActiveUIEvent({ level: 'warn', event: 'goals.read.failed', surface: 'board',
-        cause: reason instanceof Error ? reason.message : String(reason), fields: { effect: 'last goals kept', recovery: 'next jobs or global_work push' } });
+        cause: bridgeFailureText(reason), fields: { effect: 'last goals kept', recovery: 'next jobs or global_work push' } });
       readFailed.current = true;
       return;
     } finally {

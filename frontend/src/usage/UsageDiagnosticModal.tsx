@@ -10,6 +10,7 @@ import type { UsageHistoryClient } from './usageHistoryClient';
 import { UsageHistoryPanel } from './UsageHistoryPanel';
 import { UsageLoading } from './UsageLoading';
 import './usage.css';
+import { bridgeFailureText } from '../bridge/bridgeFailureText';
 
 export interface UsageDiagnosticModalProps {
   readonly client: UsageSummaryClient & SubscriptionComparisonClient & BillingReportPageClient & UsageHistoryClient;
@@ -30,7 +31,7 @@ export interface UsageDiagnosticModalProps {
   readonly density?: 'aaa' | 'compact';
 }
 
-const messageOf = (cause: unknown): string => typeof cause === 'object' && cause !== null && 'message' in cause ? String(cause.message) : String(cause);
+const messageOf = (cause: unknown): string => typeof cause === 'object' && cause !== null && 'message' in cause ? String(cause.message) : bridgeFailureText(cause);
 const ambientScope = (query: UsageSummaryQuery): boolean =>
   query.calendar_date === 'today' && query.calendar_timezone === 'local'
     && Object.values(query.filter).every((value) => !value) && !query.cursor;

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { subscribePushedRead } from '../bridge/stateTopic';
+import { bridgeFailureText } from '../bridge/bridgeFailureText';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import type { HostClient } from '../bridge/client';
 import type { UseShellStateResult } from './useShellState';
@@ -94,7 +95,7 @@ const attemptsOfKind = (valuation: UsageSummaryView['window_valuation'], kind: s
 
 function causeMessage(cause: unknown): string {
   if (typeof cause === 'object' && cause !== null && 'message' in cause) return String((cause as { message: unknown }).message);
-  return String(cause);
+  return bridgeFailureText(cause);
 }
 
 /** Owns the live Today query and the modal's independently selected scope. */
