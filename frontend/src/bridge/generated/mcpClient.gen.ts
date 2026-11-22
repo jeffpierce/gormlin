@@ -53,6 +53,7 @@ export interface MCPServerState {
   readonly offers_resources?: boolean;
   readonly resource_count?: number;
   readonly resource_template_count?: number;
+  readonly resources_subscribed?: number;
 }
 
 export interface MCPStatusReply {
