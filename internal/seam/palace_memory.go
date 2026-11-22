@@ -48,6 +48,9 @@ type PalaceMemoryMutation struct {
 	Action            PalaceMemoryAction `json:"action"`
 	ExpectedUpdatedAt string             `json:"expected_updated_at"`
 	Memory            PalaceMemory       `json:"memory"`
+	// KeepContent (save with Memory.ID > 0 only): Memory.Content was omitted by
+	// the caller, so the stored content is kept exactly. Never written as empty.
+	KeepContent bool `json:"keep_content,omitempty"`
 }
 
 type PalaceMemoryReceipt struct {

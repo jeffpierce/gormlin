@@ -36,3 +36,19 @@ func boundedList(field string, values []string) error {
 func invalid(message string) error {
 	return &Error{Code: seam.CodeProtocolUnqualified, Message: message}
 }
+
+// validateContent: create needs content. An update may omit it (the stored
+// content is kept); an explicitly empty or blank content is refused on both,
+// since replacing a body with nothing is never what an omitted field means.
+func validateContent(p *request) error {
+	if p.Memory.Content == nil {
+		if *p.MemoryID > 0 {
+			return nil
+		}
+		return invalid("memory.content is required when creating a memory (omit memory_id); on an update it may be left out to keep the stored content")
+	}
+	if *p.Memory.Content == "" {
+		return invalid("memory.content is empty; leave it out to keep the stored content, or send the new text")
+	}
+	return boundedText("memory.content", *p.Memory.Content, seam.PalaceMemoryMaxContentBytes, true)
+}
