@@ -26,6 +26,10 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
+	includeIgnored, err := optionalBool(params, "include_ignored", false)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
 
 	globExpr := filepath.Clean(pattern)
 	if !filepath.IsAbs(pattern) {
@@ -92,14 +96,10 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 				return nil
 			}
 			if entry.IsDir() {
-				if ignorer.Ignored(filePath, true) {
+				if !includeIgnored && ignorer.Ignored(filePath, true) {
 					omissions.Skipped("ignored", filePath)
 					return filepath.SkipDir
 				}
-				return nil
-			}
-			if ignorer.Ignored(filePath, false) {
-				omissions.Skipped("ignored", filePath)
 				return nil
 			}
 			subject := filepath.ToSlash(filePath)
@@ -110,6 +110,18 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 					return nil
 				}
 				subject = filepath.ToSlash(subject)
+			}
+			if !includeIgnored && ignorer.Ignored(filePath, false) {
+				omissions.Skipped("ignored", filePath)
+				// Say what the ignore rules hid: a withheld file that matches the
+				// caller's pattern is reported by name, not just counted.
+				for _, candidate := range patterns {
+					if ok, _ := matchGlob(candidate, subject); ok {
+						omissions.IgnoredMatch(subject)
+						break
+					}
+				}
+				return nil
 			}
 			for _, candidate := range patterns {
 				ok, matchErr := matchGlob(candidate, subject)
@@ -151,7 +163,12 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 	}
 	result := map[string]interface{}{"pattern": globExpr, "count": len(results), "files": results}
 	omissions.Report(result)
-	slog.InfoContext(ctx, "fs.list complete", "module", fsModule, "count", len(results), "examined", omissions.Examined, "complete", omissions.Complete())
+	if notice := ignoredNotice(&omissions, false, len(results)); notice != "" {
+		result["notice"] = notice
+		slog.InfoContext(ctx, "fs.list withheld gitignored entries", "module", fsModule, "pattern", pattern, "directory", dir,
+			"ignored", omissions.Ignored, "ignored_matches", omissions.IgnoredMatchCount, "count", len(results))
+	}
+	slog.InfoContext(ctx, "fs.list complete", "module", fsModule, "count", len(results), "examined", omissions.Examined, "complete", omissions.Complete(), "ignored", omissions.Ignored, "include_ignored", includeIgnored)
 	return marshalResult(result)
 }
 

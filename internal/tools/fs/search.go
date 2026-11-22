@@ -3,12 +3,15 @@ package fs
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -16,10 +19,25 @@ import (
 const maxSearchFileBytes = 5 * 1024 * 1024
 
 // binarySniffBytes is the portable NUL-byte head sniff used to avoid treating
-// archives and executables as giant text lines.
+// archives and executables as giant text lines. It is read BEFORE the rest of
+// the file so a SQLite/cache blob costs 8 KiB, not its whole size.
 const binarySniffBytes = 8 * 1024
 const maxMatchTextBytes = 400
 const truncMarker = "[...]"
+
+// Search budgets. A read-only search must never hang a turn (gormlin_bugs:65:
+// a walk of the data root ran 15+ minutes until the operator cancelled it).
+// 60 s matches the order of exec's foreground default and is far above a
+// normal repo search (seconds); 50k opened files covers a large monorepo but
+// not a cache tree; 256 MiB read bounds work on a slow disk independently of
+// file count. Hitting any of them returns the partial matches with
+// complete:false and the reason in "stopped". They are vars so tests can lower
+// them.
+var (
+	searchDeadline       = 60 * time.Second
+	searchMaxFiles       = 50_000
+	searchMaxBytes int64 = 256 * 1024 * 1024
+)
 
 // Search is grep-like: pattern is a regular expression and every hit carries
 // its file, one-based line number, and bounded line text. Omission receipts
@@ -39,6 +57,10 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
+	includeIgnored, err := optionalBool(params, "include_ignored", false)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
 	if glob != "" {
 		if _, err := matchGlob(glob, ""); err != nil {
 			return tools.ToolResult{}, err
@@ -52,8 +74,14 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 	}
 	var matches []match
 	var omissions Omissions
+	var bytesRead int64
+	started := time.Now()
+	parent := ctx
+	ctx, cancel := context.WithTimeout(parent, searchDeadline)
+	defer cancel()
 	ignorer := newIgnoreState(dir)
-	slog.DebugContext(ctx, "fs.search starting", "module", fsModule, "pattern", pattern, "directory", dir, "glob", glob)
+	slog.DebugContext(ctx, "fs.search starting", "module", fsModule, "pattern", pattern, "directory", dir, "glob", glob,
+		"include_ignored", includeIgnored, "deadline", searchDeadline, "max_files", searchMaxFiles, "max_bytes", searchMaxBytes)
 	walkErr := filepath.WalkDir(dir, func(filePath string, entry os.DirEntry, walkErr error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -63,13 +91,13 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 			return nil
 		}
 		if entry.IsDir() {
-			if ignorer.Ignored(filePath, true) {
+			if !includeIgnored && ignorer.Ignored(filePath, true) {
 				omissions.Skipped("ignored", filePath)
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if ignorer.Ignored(filePath, false) {
+		if !includeIgnored && ignorer.Ignored(filePath, false) {
 			omissions.Skipped("ignored", filePath)
 			return nil
 		}
@@ -91,6 +119,14 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 			omissions.Truncated, omissions.Limit = true, limit
 			return filepath.SkipAll
 		}
+		if omissions.Examined >= searchMaxFiles {
+			omissions.Stopped = "files_budget"
+			return filepath.SkipAll
+		}
+		if bytesRead >= searchMaxBytes {
+			omissions.Stopped = "bytes_budget"
+			return filepath.SkipAll
+		}
 		info, statErr := os.Stat(filePath)
 		if statErr != nil {
 			omissions.Skipped("unreadable", filePath)
@@ -102,17 +138,21 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 			omissions.Skipped("too_large", filePath)
 			return nil
 		}
-		data, readErr := os.ReadFile(filePath)
+		data, binary, n, readErr := readSearchFile(filePath)
+		bytesRead += n
 		if readErr != nil {
 			omissions.Skipped("unreadable", filePath)
 			return nil
 		}
 		omissions.Examined++
-		if looksBinary(data) {
+		if binary {
 			omissions.Skipped("binary", filePath)
 			return nil
 		}
 		for lineNumber, line := range strings.Split(string(data), "\n") {
+			if lineNumber&0xfff == 0xfff && ctx.Err() != nil {
+				return ctx.Err()
+			}
 			indices := re.FindStringIndex(line)
 			if indices == nil {
 				continue
@@ -126,15 +166,56 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 		return nil
 	})
 	if walkErr != nil {
-		if ctx.Err() != nil {
-			return tools.ToolResult{}, ctx.Err()
+		if ctx.Err() == nil {
+			return tools.ToolResult{}, fmt.Errorf("fs.search: walk %q: %w", dir, walkErr)
 		}
-		return tools.ToolResult{}, fmt.Errorf("fs.search: walk %q: %w", dir, walkErr)
+		// Deadline or cancel: keep what was found. Dropping it is what made the
+		// 15-minute hang yield nothing at all.
+		omissions.Stopped = "deadline"
+		if parent.Err() != nil && !errors.Is(parent.Err(), context.DeadlineExceeded) {
+			omissions.Stopped = "cancelled"
+		}
 	}
 	result := map[string]interface{}{"pattern": pattern, "count": len(matches), "matches": matches}
 	omissions.Report(result)
-	slog.InfoContext(ctx, "fs.search complete", "module", fsModule, "count", len(matches), "examined", omissions.Examined, "complete", omissions.Complete())
+	if notice := ignoredNotice(&omissions, true, len(matches)); notice != "" {
+		result["notice"] = notice
+	}
+	if omissions.Stopped != "" {
+		result["bytes_read"] = bytesRead
+		slog.WarnContext(parent, "fs.search stopped early; returning partial results", "module", fsModule, "reason", omissions.Stopped,
+			"directory", dir, "count", len(matches), "examined", omissions.Examined, "bytes_read", bytesRead,
+			"elapsed_ms", time.Since(started).Milliseconds(), "deadline", searchDeadline, "max_files", searchMaxFiles, "max_bytes", searchMaxBytes)
+	}
+	slog.InfoContext(parent, "fs.search complete", "module", fsModule, "count", len(matches), "examined", omissions.Examined, "complete", omissions.Complete(),
+		"stopped", omissions.Stopped, "ignored", omissions.Ignored, "include_ignored", includeIgnored, "elapsed_ms", time.Since(started).Milliseconds())
 	return marshalResult(result)
+}
+
+// readSearchFile reads the binary-sniff head first and only reads the rest of
+// the file when the head holds no NUL byte. n is the bytes actually read.
+func readSearchFile(filePath string) (data []byte, binary bool, n int64, err error) {
+	file, err := os.Open(filePath)
+	if err != nil {
+		return nil, false, 0, err
+	}
+	defer file.Close()
+	head := make([]byte, binarySniffBytes)
+	read, err := io.ReadFull(file, head)
+	n = int64(read)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, false, n, err
+	}
+	head = head[:read]
+	if looksBinary(head) {
+		return nil, true, n, nil
+	}
+	rest, err := io.ReadAll(file)
+	n += int64(len(rest))
+	if err != nil {
+		return nil, false, n, err
+	}
+	return append(head, rest...), false, n, nil
 }
 
 func looksBinary(data []byte) bool {
@@ -175,94 +256,4 @@ func truncateAroundMatch(line string, indices []int) string {
 		text += truncMarker
 	}
 	return strings.TrimSpace(text)
-}
-
-type ignoreRule struct {
-	pattern                   string
-	negate, dirOnly, anchored bool
-}
-
-type ignoreState struct {
-	root  string
-	rules map[string][]ignoreRule
-}
-
-func newIgnoreState(root string) *ignoreState {
-	root, _ = filepath.Abs(root)
-	if info, err := os.Stat(root); err == nil && !info.IsDir() {
-		root = filepath.Dir(root)
-	}
-	return &ignoreState{root: filepath.Clean(root), rules: make(map[string][]ignoreRule)}
-}
-
-func (s *ignoreState) load(dir string) {
-	if _, ok := s.rules[dir]; ok {
-		return
-	}
-	data, err := os.ReadFile(filepath.Join(dir, ".gitignore"))
-	if err != nil {
-		s.rules[dir] = nil
-		return
-	}
-	var rules []ignoreRule
-	for _, raw := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
-		line := strings.TrimSpace(raw)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		rule := ignoreRule{}
-		if strings.HasPrefix(line, "!") {
-			rule.negate, line = true, line[1:]
-		}
-		if strings.HasSuffix(line, "/") {
-			rule.dirOnly, line = true, strings.TrimSuffix(line, "/")
-		}
-		if strings.HasPrefix(line, "/") {
-			rule.anchored, line = true, strings.TrimPrefix(line, "/")
-		} else {
-			rule.anchored = strings.Contains(line, "/")
-		}
-		if line != "" {
-			rule.pattern = line
-			rules = append(rules, rule)
-		}
-	}
-	s.rules[dir] = rules
-}
-
-func (s *ignoreState) Ignored(filePath string, isDir bool) bool {
-	filePath, err := filepath.Abs(filePath)
-	if err != nil {
-		return false
-	}
-	rel, err := filepath.Rel(s.root, filePath)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return false
-	}
-	parts := strings.Split(filepath.ToSlash(rel), "/")
-	ignored := false
-	for i := 0; i < len(parts); i++ {
-		dir := s.root
-		if i > 0 {
-			dir = filepath.Join(append([]string{s.root}, parts[:i]...)...)
-		}
-		s.load(dir)
-		for _, rule := range s.rules[dir] {
-			if rule.dirOnly && !isDir {
-				continue
-			}
-			subject := strings.Join(parts[i:], "/")
-			if !rule.anchored && !strings.Contains(rule.pattern, "/") {
-				subject = filepath.Base(subject)
-			}
-			matched, _ := matchGlob(rule.pattern, subject)
-			if rule.anchored {
-				matched = matchGlobSegments(strings.Split(rule.pattern, "/"), strings.Split(subject, "/"))
-			}
-			if matched {
-				ignored = !rule.negate
-			}
-		}
-	}
-	return ignored
 }

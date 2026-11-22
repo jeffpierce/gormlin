@@ -73,7 +73,7 @@ const fsDescription = "Filesystem actions; relative paths use the workspace root
 	"edit: path, required current SHA-256 hash from read/write, edits[] of search and optional replace (omission deletes). Edits run in order; each search must match exactly once. A missing or repeated search reports its edit number and writes nothing; the file is written once after all matches succeed. UTF-16 BOM and byte order are preserved by edit. Content replacement follows symlinks and replaces only the named hard-link entry. Hash guards serialize fs mutations in this process and recheck before publication, but are not a compare-and-swap against external programs. " +
 	"list: required glob pattern, optional directory (default workspace root), limit (default 100); traverses subdirectories, basename patterns match at any depth, and {a,b} expands comma-separated alternatives. Supports * and ? within one path segment and ** across subdirectories; sorts newest first and has no cursor. Use a narrower pattern or higher limit for more results. " +
 	"search: required case-sensitive regular-expression pattern, optional directory, file-filter glob, limit (default 50 matches). " +
-	"delete: path; directories require recursive:true. move: source, destination; copy and overwrite default false. List/search results include examined, complete, and omitted counts; ignored counts gitignored entries (a skipped directory counts once, not its unseen descendants). No directory names are implicitly excluded."
+	"delete: path; directories require recursive:true. move: source, destination; copy and overwrite default false. List/search results include examined, complete, and omitted counts; ignored counts gitignored entries (a skipped directory counts once, not its unseen descendants). No directory names are implicitly excluded. Gitignored files are skipped by default; a list/search that skipped any says so (ignored_matches, notice), and include_ignored:true includes them. A search that hits its time (60 s) or size budget returns its partial matches with complete:false and a stopped reason."
 
 const fsSchema = `{
   "type":"object","additionalProperties":false,"required":["action"],
@@ -94,6 +94,7 @@ const fsSchema = `{
     "destination":{"type":"string","description":"Move only: required destination path."},
     "copy":{"type":"boolean","description":"Move only: copy instead of move; default false."},
     "overwrite":{"type":"boolean","description":"Write: default true; false refuses existing file. Move: default false; true replaces existing destination."},
+    "include_ignored":{"type":"boolean","description":"List/search only: also traverse gitignored files and directories; default false."},
     "recursive":{"type":"boolean","description":"Delete only: required true to remove a directory; default false."}
   }
 }`
