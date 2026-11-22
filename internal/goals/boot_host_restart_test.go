@@ -58,7 +58,7 @@ func TestBootKeepsHostShutdownGoalActiveAndRestoresBlockedOne(t *testing.T) {
 	if h, err = homes.Open(root, nil); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := MarkInterruptedAtBoot(h.Jobs, nil); err != nil || n != 0 {
+	if n, err := MarkInterruptedAtBoot(h.Jobs, PreviousExit{}, nil); err != nil || n != 0 {
 		t.Fatalf("goals interrupted = %d, %v; want none (the plain goal's first crash resumes it)", n, err)
 	}
 	store = NewStore(h, nil, nil)

@@ -41,13 +41,16 @@ func crashResumeOwed(g *goal, bootedAt time.Time) (restartClaim, bool) {
 }
 
 // settleCrashCutAtBoot decides, at boot, an active goal whose last decision is
-// not the previous process's orderly-shutdown interruption: that process died
-// without recording one, so it crashed. The first crash keeps the goal active
+// not the previous process's orderly-shutdown interruption. A goal parked on
+// child work (no turn running, so no turn to cut) after a previous session
+// known to have ended cleanly is kept active as it is: the check-in loop picks
+// it up and its crash resume is not spent. Otherwise that process died without
+// recording an interruption, so it crashed. The first crash keeps the goal active
 // and owes it one continuation (the check-in starts it, telling the agent the
 // run ended unexpectedly); a crash after that resume was used blocks it. A
 // resume granted by an earlier boot and not yet taken stays owed. It reports
 // whether the goal record changed.
-func settleCrashCutAtBoot(g *goal, now time.Time, log *slog.Logger) bool {
+func settleCrashCutAtBoot(g *goal, now time.Time, previous PreviousExit, log *slog.Logger) bool {
 	prior, priorOp := "none", seam.OpaqueID("")
 	if n := len(g.body.Decisions); n > 0 {
 		prior, priorOp = g.body.Decisions[n-1].Outcome, g.body.Decisions[n-1].BoundaryOperationID
@@ -59,11 +62,17 @@ func settleCrashCutAtBoot(g *goal, now time.Time, log *slog.Logger) bool {
 	receipt := func(outcome, effect string, after int) {
 		log.Info("goal crash boot decision", "module", "goals", "receipt", true, "goal_id", g.id(), "goal_revision", g.revision(),
 			"prior_decision", prior, "prior_operation_id", priorOp, "crash_resume_count_before", before,
-			"crash_resume_count_after", after, "outcome", outcome, "state", g.body.State, "effect", effect)
+			"crash_resume_count_after", after, "outcome", outcome, "state", g.body.State,
+			"previous_clean_exit", previous.cleanLabel(), "previous_restart_requested", previous.RestartRequested,
+			"previous_session_id", previous.SessionID, "effect", effect)
 	}
+	_, parked := parkedSince(g)
 	switch {
 	case before > 0 && crashResumePending(g):
 		receipt("kept_crash_resume_pending", "the crash resume an earlier boot granted was not taken yet; the goal stays active and is continued once", before)
+		return false
+	case previous.Known && previous.Clean && parked:
+		receipt("kept_parked_clean_exit", "the previous run ended cleanly while this goal was parked on child work with no turn running; the goal stays active, the check-in continues it, and its crash resume is not spent", before)
 		return false
 	case before == 0:
 		g.body.CrashResume = &crashResumeRecord{Count: 1, OwedAt: now, PriorDecision: prior, PriorOperationID: priorOp}
