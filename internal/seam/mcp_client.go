@@ -87,6 +87,9 @@ type MCPServerState struct {
 	OffersResources       bool `json:"offers_resources,omitempty"`
 	ResourceCount         int  `json:"resource_count,omitempty"`
 	ResourceTemplateCount int  `json:"resource_template_count,omitempty"`
+	// ResourcesSubscribed is how many resource subscriptions the server
+	// acknowledged on this generation (heartbeat triggers ask for them).
+	ResourcesSubscribed int `json:"resources_subscribed,omitempty"`
 }
 
 type MCPRemoteTool struct {

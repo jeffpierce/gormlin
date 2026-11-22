@@ -37,10 +37,22 @@ type HeartbeatSchedule struct {
 	Binding                WorkBindingIntent      `json:"binding,omitzero"`
 	RouteModel             *RouteModelCoordinate  `json:"route_model,omitempty"`
 	ExpectedConfigRevision uint64                 `json:"expected_config_revision"`
-	IntervalSeconds        int64                  `json:"interval_seconds,omitempty"` // exactly one of IntervalSeconds or Cron
+	IntervalSeconds        int64                  `json:"interval_seconds,omitempty"` // exactly one of IntervalSeconds, Cron or Trigger
 	Cron                   string                 `json:"cron,omitempty"`
-	Prompt                 Content                `json:"prompt"`
-	Enabled                bool                   `json:"enabled"`
+	// Trigger is the third kind of timing (heartbeat_trigger.go). A trigger
+	// schedule's NextDueAt is the zero time ("not due") until a notice fires
+	// it, and goes back to zero when it is claimed.
+	Trigger *HeartbeatTrigger `json:"trigger,omitempty"`
+	// LastFiredAt is when a notice last made this trigger schedule due.
+	LastFiredAt time.Time `json:"last_fired_at,omitzero"`
+	// LastClaimedAt is when this schedule was last claimed; a trigger's
+	// MinGapSeconds is measured from it.
+	LastClaimedAt time.Time `json:"last_claimed_at,omitzero"`
+	// Listening is a READ-TIME projection the control route fills from the
+	// MCP client for a trigger schedule. The store never persists it.
+	Listening *MCPResourceSubscriptionState `json:"listening,omitempty"`
+	Prompt    Content                       `json:"prompt"`
+	Enabled   bool                          `json:"enabled"`
 	// PausedBy says why a disabled schedule is disabled: HeartbeatPausedByOperator
 	// (an individual pause) or HeartbeatPausedByPauseAll. Resume all re-enables
 	// exactly the pause_all ones. Empty when enabled (and on older saved pauses,
@@ -79,11 +91,12 @@ type HeartbeatScheduleCreate struct {
 	Binding                WorkBindingIntent      `json:"binding,omitzero"`
 	RouteModel             *RouteModelCoordinate  `json:"route_model,omitempty"`
 	ExpectedConfigRevision uint64                 `json:"expected_config_revision"`
-	IntervalSeconds        int64                  `json:"interval_seconds,omitempty"` // exactly one of IntervalSeconds or Cron
+	IntervalSeconds        int64                  `json:"interval_seconds,omitempty"` // exactly one of IntervalSeconds, Cron or Trigger
 	Cron                   string                 `json:"cron,omitempty"`
+	Trigger                *HeartbeatTrigger      `json:"trigger,omitempty"`
 	Prompt                 Content                `json:"prompt"`
 	Enabled                bool                   `json:"enabled"`
-	FirstDueAt             time.Time              `json:"first_due_at"`
+	FirstDueAt             time.Time              `json:"first_due_at"` // ignored for cron and trigger schedules
 }
 
 // HeartbeatScheduleDelete removes one schedule. ExpectedRevision is the
@@ -103,11 +116,12 @@ type HeartbeatScheduleUpdate struct {
 	Binding                WorkBindingIntent      `json:"binding,omitzero"`
 	RouteModel             *RouteModelCoordinate  `json:"route_model,omitempty"`
 	ExpectedConfigRevision uint64                 `json:"expected_config_revision"`
-	IntervalSeconds        int64                  `json:"interval_seconds,omitempty"` // exactly one of IntervalSeconds or Cron
+	IntervalSeconds        int64                  `json:"interval_seconds,omitempty"` // exactly one of IntervalSeconds, Cron or Trigger
 	Cron                   string                 `json:"cron,omitempty"`
+	Trigger                *HeartbeatTrigger      `json:"trigger,omitempty"`
 	Prompt                 Content                `json:"prompt"`
 	Enabled                bool                   `json:"enabled"`
-	NextDueAt              *time.Time             `json:"next_due_at,omitempty"`
+	NextDueAt              *time.Time             `json:"next_due_at,omitempty"` // refused for trigger schedules
 }
 
 type HeartbeatScheduleClaim struct {
