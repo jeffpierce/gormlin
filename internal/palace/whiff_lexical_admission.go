@@ -4,8 +4,11 @@
 // unchanged. An AUTOMATIC whiff is stricter: a candidate admitted by the lexical
 // arm alone (whiffArmEvidence reported WhiffArmLexical, so its dense cosine,
 // if any, is below RelevanceDenseFloor) is kept only when it matched at least 2
-// distinct query terms or matched in at least 2 fields. A single term in a
-// single field (one shared proper noun, e.g. "GPT") needs the dense arm to have
+// distinct query terms. Jeff amended the rule at 14:26 PT the same day, "Two+
+// distinct words, full stop": matching in 2+ fields no longer counts, because
+// gormlin:33 (one of the two original noise cases) carries "GPT" in BOTH its
+// subject and content. A single term, in any number of fields (one shared
+// proper noun, e.g. "GPT"), needs the dense arm to have
 // returned it above its own floor, which by construction makes it a dense-arm
 // candidate, so here it is rejected; with the dense arm degraded the rejection
 // names that. Dense and exact-anchor candidates keep their admission.
@@ -56,9 +59,6 @@ func whiffLexicalAdmission(arm WhiffArm, evidence *seam.PalaceRecallEvidence, de
 		// later stages already suppress it (whiff_arm_evidence.go).
 		return true, whiffRuleArmUnobserved
 	}
-	if len(evidence.BM25FMatchedFields) >= 2 {
-		return true, whiffRuleMultiField
-	}
 	if len(evidence.BM25FMatchedTerms) >= 2 {
 		return true, whiffRuleMultiTerm
 	}
@@ -67,7 +67,7 @@ func whiffLexicalAdmission(arm WhiffArm, evidence *seam.PalaceRecallEvidence, de
 	}
 	if len(evidence.BM25FMatchedTerms) == 0 {
 		// The lexical arm cleared but published no term list: the count is
-		// unknown, so the single-field candidate fails closed.
+		// unknown, so the candidate fails closed.
 		return false, whiffRuleTermsUnobserved
 	}
 	return false, whiffRuleSingleTermNeedsDense

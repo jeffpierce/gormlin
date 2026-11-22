@@ -20,8 +20,10 @@ func TestWhiffLexicalAdmissionRules(t *testing.T) {
 	}{
 		{"anchor", WhiffArmAnchor, seam.PalaceRecallEvidence{AnchorKind: "path"}, false, true, whiffRuleExactAnchor},
 		{"dense", WhiffArmDense, seam.PalaceRecallEvidence{DenseRawCosine: 0.7}, false, true, whiffRuleDenseFloor},
-		{"subject+content", WhiffArmLexical, seam.PalaceRecallEvidence{BM25FScore: 3,
-			BM25FMatchedFields: []string{"subject", "content"}, BM25FMatchedTerms: []string{"gpt"}}, false, true, whiffRuleMultiField},
+		// gormlin:33's shape: one shared noun in subject AND content. Jeff,
+		// 2026-11-22 14:26 PT: "Two+ distinct words, full stop" -> rejected.
+		{"one term in two fields", WhiffArmLexical, seam.PalaceRecallEvidence{BM25FScore: 3,
+			BM25FMatchedFields: []string{"subject", "content"}, BM25FMatchedTerms: []string{"gpt"}}, false, false, whiffRuleSingleTermNeedsDense},
 		{"two terms one field", WhiffArmLexical, seam.PalaceRecallEvidence{BM25FScore: 3,
 			BM25FMatchedFields: []string{"content"}, BM25FMatchedTerms: []string{"gpt", "luna"}}, false, true, whiffRuleMultiTerm},
 		{"one proper noun", WhiffArmLexical, seam.PalaceRecallEvidence{BM25FScore: 3, DenseRawCosine: 0.3,
