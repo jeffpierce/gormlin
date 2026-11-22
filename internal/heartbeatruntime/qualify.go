@@ -27,6 +27,10 @@ type Config struct {
 	// WorkChanges is raised when conversation work moves (an inbox item or a
 	// turn's result). The scheduler reads an enrolled wake's result then.
 	WorkChanges <-chan struct{}
+	// Subscriptions is the MCP client's account of one wanted resource
+	// subscription, read when a trigger schedule is returned to a caller. Nil,
+	// or false, leaves the schedule's Listening absent.
+	Subscriptions func(server, uri string) (seam.MCPResourceSubscriptionState, bool)
 }
 
 type Prepared = seam.HeartbeatPrepared

@@ -126,6 +126,10 @@ export interface HeartbeatSchedule {
   readonly expected_config_revision: number;
   readonly interval_seconds?: number;
   readonly cron?: string;
+  readonly trigger?: HeartbeatTrigger;
+  readonly last_fired_at?: string;
+  readonly last_claimed_at?: string;
+  readonly listening?: MCPResourceSubscriptionState;
   readonly prompt: Content;
   readonly enabled: boolean;
   readonly paused_by?: HeartbeatPausedBy;
@@ -149,6 +153,7 @@ export interface HeartbeatScheduleCreate {
   readonly expected_config_revision: number;
   readonly interval_seconds?: number;
   readonly cron?: string;
+  readonly trigger?: HeartbeatTrigger;
   readonly prompt: Content;
   readonly enabled: boolean;
   readonly first_due_at: string;
@@ -177,7 +182,29 @@ export interface HeartbeatScheduleUpdate {
   readonly expected_config_revision: number;
   readonly interval_seconds?: number;
   readonly cron?: string;
+  readonly trigger?: HeartbeatTrigger;
   readonly prompt: Content;
   readonly enabled: boolean;
   readonly next_due_at?: string;
+}
+
+export interface HeartbeatTrigger {
+  readonly kind: HeartbeatTriggerKind;
+  readonly server: string;
+  readonly uri: string;
+  readonly min_gap_seconds: number;
+  readonly while_busy?: HeartbeatWhileBusy;
+}
+
+export type HeartbeatTriggerKind = 'mcp_resource';
+
+export type HeartbeatWhileBusy = 'drop' | 'hold';
+
+export interface MCPResourceSubscriptionState {
+  readonly server: string;
+  readonly uri: string;
+  readonly state: string;
+  readonly cause?: string;
+  readonly generation?: number;
+  readonly observed_at: string;
 }
