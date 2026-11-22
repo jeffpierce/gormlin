@@ -133,7 +133,9 @@ func (s *Store) controlEventsWhere(match func(seam.GoalContinuationDecision) boo
 func controlCommandKind(r seam.GoalReceipt) (seam.GoalControlEventKind, bool) {
 	switch r.Action {
 	case seam.GoalCreate:
-		if r.Actor == seam.GoalActorOperator || (r.Actor == seam.GoalActorPrimaryAgent && r.SourceHumanMessage != "") {
+		// An agent-set create (AgentAuthority) is a control command too: its
+		// kickoff continuation belongs to this goal.
+		if r.Actor == seam.GoalActorOperator || (r.Actor == seam.GoalActorPrimaryAgent && (r.SourceHumanMessage != "" || r.AgentAuthority != nil)) {
 			return seam.GoalControlCreated, true
 		}
 	case seam.GoalResume:

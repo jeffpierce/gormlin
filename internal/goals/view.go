@@ -18,8 +18,26 @@ func (g *goal) coreView() seam.GoalView {
 		Original: original, Current: original, SuccessorLinks: []seam.GoalTargetSuccessor{}, ChainState: "original"}
 	view := seam.GoalView{GoalID: g.id(), Revision: g.revision(), State: g.body.State, Spec: spec, Target: target,
 		Progress: []seam.GoalProgress{}, BudgetObservations: []seam.GoalBudgetObservation{},
-		Blocker: g.body.Blocker, CreatedAt: g.job.CreatedAt, UpdatedAt: g.job.UpdatedAt}
+		Blocker: g.body.Blocker, CreatedAt: g.job.CreatedAt, UpdatedAt: g.job.UpdatedAt, CreatedBy: g.createdBy()}
 	return view
+}
+
+// createdBy reads who set the goal from its create receipt.
+func (g *goal) createdBy() *seam.GoalCreator {
+	for _, r := range g.body.Receipts {
+		if r.Action != seam.GoalCreate {
+			continue
+		}
+		c := &seam.GoalCreator{Actor: r.Actor}
+		if r.Actor == seam.GoalActorPrimaryAgent {
+			c.StandingAgentID = g.body.StandingAgentID
+		}
+		if r.AgentAuthority != nil {
+			c.StandingAgentID, c.SetByAgentTool = r.AgentAuthority.StandingAgentID, true
+		}
+		return c
+	}
+	return nil
 }
 
 // currentView adds only the latest progress and the latest observation of each

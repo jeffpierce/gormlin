@@ -48,9 +48,13 @@ func (s *Store) logCommandStateChange(receipt seam.GoalReceipt, from seam.GoalSt
 		return
 	}
 	attrs := []any{"goal_id", receipt.GoalID, "goal_revision", receipt.Revision, "command_id", receipt.CommandID,
-		"action", receipt.Action, "actor", receipt.Actor, "source_operation_id", receipt.SourceOperation, "from_state", from, "state", receipt.State}
+		"action", receipt.Action, "actor", receipt.Actor, "source_operation_id", receipt.SourceOperation, "from_state", from, "state", receipt.State,
+		"source_conversation_id", receipt.SourceConversation, "source_human_message_id", receipt.SourceHumanMessage}
+	if a := receipt.AgentAuthority; a != nil {
+		attrs = append(attrs, "set_by_agent", a.StandingAgentID, "agent_role", a.Role, "agent_permission_tier", a.PermissionTier)
+	}
 	if receipt.State == seam.GoalBlocked && blocker != nil {
-		attrs = append(attrs, "blocker_kind", blocker.Kind, "blocker_cause", blocker.Cause)
+		attrs = append(attrs, "blocker_kind", blocker.Kind, "blocker_cause", blocker.Cause, "blocker_needs", blocker.Needs)
 	}
 	logGoalLine(s.log, "goal state changed by a command", from, receipt.State, attrs...)
 }

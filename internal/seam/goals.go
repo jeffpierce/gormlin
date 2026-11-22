@@ -113,6 +113,10 @@ type GoalCommandContext struct {
 	// DeferKickoff is host-set: the caller already delivers the next message to
 	// the agent, so create/resume must not queue its own continuation prompt.
 	DeferKickoff bool
+	// AgentAuthority is host-set by the agent goal tool after it checked a
+	// create against the agent's own role and access mode. A primary-agent
+	// create with it needs no human request in the turn.
+	AgentAuthority *GoalAgentAuthority
 }
 
 type GoalOperationReference struct {
@@ -159,14 +163,18 @@ type GoalReceipt struct {
 	Completion           *GoalCompletion            `json:"completion,omitempty"`
 	Reason               string                     `json:"reason,omitempty"`
 	Blocker              *GoalBlocker               `json:"blocker,omitempty"`
+	// AgentAuthority is on a create a standing agent made through its goal tool.
+	AgentAuthority *GoalAgentAuthority `json:"agent_authority,omitempty"`
 }
 
 type GoalView struct {
-	GoalID             OpaqueID                   `json:"goal_id"`
-	Revision           uint64                     `json:"revision"`
-	State              GoalState                  `json:"state"`
-	Spec               GoalSpec                   `json:"spec"`
-	Target             GoalTarget                 `json:"target"`
+	GoalID   OpaqueID   `json:"goal_id"`
+	Revision uint64     `json:"revision"`
+	State    GoalState  `json:"state"`
+	Spec     GoalSpec   `json:"spec"`
+	Target   GoalTarget `json:"target"`
+	// CreatedBy names who set the goal; absent when no create receipt is kept.
+	CreatedBy          *GoalCreator               `json:"created_by,omitempty"`
 	Progress           []GoalProgress             `json:"progress"`
 	Blocker            *GoalBlocker               `json:"blocker,omitempty"`
 	BudgetObservations []GoalBudgetObservation    `json:"budget_observations"`

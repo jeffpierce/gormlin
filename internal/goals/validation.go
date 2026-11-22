@@ -22,7 +22,7 @@ func validateCommand(c seam.GoalCommand, caller seam.GoalCommandContext) error {
 		return refuse(seam.CodeJobInvalid, "goals: create does not carry an existing goal revision")
 	}
 	if c.Action == seam.GoalCreate || c.Action == seam.GoalPause || c.Action == seam.GoalResume || c.Action == seam.GoalStop {
-		if caller.Actor != seam.GoalActorOperator && !caller.DirectHumanRequest {
+		if caller.Actor != seam.GoalActorOperator && !caller.DirectHumanRequest && !agentSetCreate(c, caller) {
 			return refuse(seam.CodeJobInvalid, "goals: this command requires direct human intent")
 		}
 	}
@@ -30,6 +30,16 @@ func validateCommand(c seam.GoalCommand, caller seam.GoalCommandContext) error {
 		return refuse(seam.CodeJobInvalid, "goals: direct human command needs host message provenance")
 	}
 	return nil
+}
+
+// agentSetCreate is a create the agent goal tool checked against the agent's
+// own role and access mode (tools/goals agentGoalAuthority). A standing agent
+// may set its own goal that way without a human request in the turn; pause,
+// resume and stop still need one.
+func agentSetCreate(c seam.GoalCommand, caller seam.GoalCommandContext) bool {
+	a := caller.AgentAuthority
+	return c.Action == seam.GoalCreate && caller.Actor == seam.GoalActorPrimaryAgent && a != nil &&
+		a.StandingAgentID != "" && a.PermissionTier.Valid() && a.PermissionTier != seam.PermissionTierPlan
 }
 
 func validatePayload(c seam.GoalCommand) error {

@@ -99,6 +99,9 @@ type GoalBlocker struct {
 	Kind            string   `json:"kind"`
 	Cause           string   `json:"cause"`
 	MissingCoverage []string `json:"missing_coverage,omitempty"`
+	// Needs says what the agent needs from the operator to get unblocked; the
+	// agent goal tool requires it on block.
+	Needs string `json:"needs,omitempty"`
 }
 
 type GoalAttribution struct {

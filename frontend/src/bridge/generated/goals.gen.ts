@@ -2,8 +2,8 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: GoalsRequest, GoalReadReply, GoalCommandOutcome).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { Code, ConversationCoordinate, ExecutionMode, GoalActor, GoalStep, GoalStepStatus, PricingComponent, PricingEstimate, UsageAttemptValuation, UsageCounters } from './common.gen';
-export type { Code, ConversationCoordinate, ExecutionMode, GoalActor, GoalStep, GoalStepStatus, PricingComponent, PricingEstimate, UsageAttemptValuation, UsageCounters };
+import type { Code, ConversationCoordinate, ExecutionMode, GoalActor, GoalStep, GoalStepStatus, PermissionTier, PricingComponent, PricingEstimate, UsageAttemptValuation, UsageCounters } from './common.gen';
+export type { Code, ConversationCoordinate, ExecutionMode, GoalActor, GoalStep, GoalStepStatus, PermissionTier, PricingComponent, PricingEstimate, UsageAttemptValuation, UsageCounters };
 
 export const SchemaGoalsRead = "gormlin.goals.read.v1";
 export const SchemaGoalsApply = "gormlin.goals.apply.v1";
@@ -38,6 +38,12 @@ export interface GoalAccountingView {
 
 export type GoalAction = 'create' | 'revise' | 'progress' | 'block' | 'complete' | 'pause' | 'stop' | 'resume' | 'boundary_observation';
 
+export interface GoalAgentAuthority {
+  readonly standing_agent_id: string;
+  readonly role: string;
+  readonly permission_tier: PermissionTier;
+}
+
 export interface GoalAttemptAccounting {
   readonly membership: GoalUsageMembership;
   readonly operation_id: string;
@@ -71,6 +77,7 @@ export interface GoalBlocker {
   readonly kind: string;
   readonly cause: string;
   readonly missing_coverage?: readonly string[];
+  readonly needs?: string;
 }
 
 export interface GoalBudget {
@@ -150,6 +157,7 @@ export interface GoalCommandOutcome {
   readonly completion?: GoalCompletion;
   readonly reason?: string;
   readonly blocker?: GoalBlocker;
+  readonly agent_authority?: GoalAgentAuthority;
   readonly follow_up_failure?: GoalFollowUpFailure;
 }
 
@@ -210,6 +218,12 @@ export interface GoalContinuationRecoveryRoute {
   readonly vendor_model_id: string;
   readonly execution_mode: ExecutionMode;
   readonly configuration_revision: number;
+}
+
+export interface GoalCreator {
+  readonly actor: GoalActor;
+  readonly standing_agent_id?: string;
+  readonly set_by_agent_tool: boolean;
 }
 
 export interface GoalDAGRunObservation {
@@ -347,6 +361,7 @@ export interface GoalReceipt {
   readonly completion?: GoalCompletion;
   readonly reason?: string;
   readonly blocker?: GoalBlocker;
+  readonly agent_authority?: GoalAgentAuthority;
 }
 
 export interface GoalRoleAccounting {
@@ -429,6 +444,7 @@ export interface GoalView {
   readonly state: GoalState;
   readonly spec: GoalSpec;
   readonly target: GoalTarget;
+  readonly created_by?: GoalCreator;
   readonly progress: readonly GoalProgress[];
   readonly blocker?: GoalBlocker;
   readonly budget_observations: readonly GoalBudgetObservation[];

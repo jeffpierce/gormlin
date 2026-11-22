@@ -67,14 +67,16 @@ func (s *Store) snapshotFor(operation seam.OpaqueID) (seam.GoalExecutionSnapshot
 
 // activationReceipt finds the newest create or resume receipt at or before the
 // revision that an operator (or a primary agent relaying a human message)
-// issued. Later pauses and resumes never rewrite an admitted operation.
+// issued, or the create a standing agent made through its checked goal tool
+// (AgentAuthority set; the goal context then says the agent set it). Later
+// pauses and resumes never rewrite an admitted operation.
 func activationReceipt(g *goal, revision uint64) *seam.GoalReceipt {
 	for i := len(g.body.Receipts) - 1; i >= 0; i-- {
 		r := g.body.Receipts[i]
 		if r.Revision > revision || r.State != seam.GoalActive || (r.Action != seam.GoalCreate && r.Action != seam.GoalResume) {
 			continue
 		}
-		if r.Actor == seam.GoalActorOperator || (r.Actor == seam.GoalActorPrimaryAgent && r.SourceHumanMessage != "") {
+		if r.Actor == seam.GoalActorOperator || (r.Actor == seam.GoalActorPrimaryAgent && (r.SourceHumanMessage != "" || r.AgentAuthority != nil)) {
 			copy := r
 			return &copy
 		}

@@ -14,19 +14,31 @@ interface Props {
   readonly onAction: (goal: GoalView, action: Extract<GoalAction, 'pause' | 'resume' | 'stop'>) => void;
 }
 
+/** Who set the goal, in plain words; null when no create receipt was kept. */
+function setByText(goal: GoalView): string | null {
+  const by = goal.created_by;
+  if (!by) return null;
+  if (by.actor === 'operator') return 'Set by you';
+  const agent = by.standing_agent_id ? ` (${by.standing_agent_id})` : '';
+  return by.set_by_agent_tool ? `Set by the agent${agent}` : `Set by the agent${agent} at your request`;
+}
+
 export function GoalCard({ goal, busy, onEdit, onReopen, onEfficiency, onAction }: Props) {
   const latestProgress = goal.progress.length ? goal.progress[goal.progress.length - 1] : undefined;
   const completion = [...goal.receipts].reverse().find((receipt) => receipt.completion)?.completion;
   const finished = !goalIsLive(goal);
   const stateWord = goalStateWord(goal);
+  const setBy = setByText(goal);
   return <article className={finished ? 'goals__item goals__item--finished' : 'goals__item'}>
     <h3>{goal.spec.objective}</h3>
     <p className="goals__state">{finished ? `${stateWord.charAt(0).toUpperCase()}${stateWord.slice(1)} (finished)` : stateWord}</p>
+    {setBy && <p className="goals__setby">{setBy}</p>}
     {latestProgress && <p>Progress: {latestProgress.summary}</p>}
     {completion && <p className="goals__completion">Completion: {completion.summary}</p>}
     <p>Budget: {budgetSummary(goal)}</p>
     <GoalRuns runs={goal.runs ?? []} runsMore={goal.runs_more === true} />
     {goal.state === 'blocked' && goal.blocker?.cause && <p className="goals__cause">{goal.blocker.cause}</p>}
+    {goal.state === 'blocked' && goal.blocker?.needs && <p className="goals__cause">Needs from you: {goal.blocker.needs}</p>}
     <GoalAccountingPanel live={goal.accounting} snapshots={goal.completion_accounting} />
     <div className="goals__actions">
       {goal.state === 'completed'

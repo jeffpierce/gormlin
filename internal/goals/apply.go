@@ -87,6 +87,9 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 		SourceConversation: caller.SourceConversationID, SourceHumanMessage: caller.SourceHumanMessageID,
 		ObservedGoalRevision: command.GoalRevision, CreatedAt: now, OperationRefs: refs, Cancellation: "not_requested",
 		Completion: command.Completion, Blocker: command.Blocker, Reason: command.Reason}
+	if command.Action == seam.GoalCreate && caller.Actor == seam.GoalActorPrimaryAgent {
+		receipt.AgentAuthority = caller.AgentAuthority
+	}
 	if command.Action == seam.GoalStop {
 		receipt.Cancellation = "cancellation_dispatch_pending"
 		receipt.ChildOriginRefs = append([]seam.GoalChildOriginReference(nil), caller.ChildOriginRefs...)
@@ -131,6 +134,9 @@ func (s *Store) newGoal(ctx context.Context, command seam.GoalCommand, caller se
 	spec := *command.Spec
 	if err := validateSpec(spec, caller.PrincipalID, nil); err != nil {
 		return nil, err
+	}
+	if a := caller.AgentAuthority; a != nil && a.StandingAgentID != spec.Target.StandingAgentID {
+		return nil, refuse(seam.CodeJobInvalid, "goals: an agent may set a goal only for itself in its own conversation")
 	}
 	if caller.Actor == seam.GoalActorPrimaryAgent {
 		if err := s.refuseSecondGoal(ctx, spec, caller.PrincipalID); err != nil {
