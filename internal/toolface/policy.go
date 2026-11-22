@@ -12,9 +12,10 @@
 //
 // Gormlin's answer: the
 // admitting Policy is tools.AllowToolFace, implemented by the tools owner, ONE
-// INSTANCE PER FACE, carrying that face's own Label and its own explicit family
-// allowlist, and deny for anything unnamed. It is never a widening of
-// AllowAllLocal, and nothing in this package constructs a Policy of its own or
+// INSTANCE PER FACE, carrying that face's own Label and its own family set.
+// Since commit 4fc333b it carries them without consulting them: it allows every
+// origin and family and denies nothing (see NewPolicy for what does limit a
+// face). It is never a widening of AllowAllLocal, and nothing in this package constructs a Policy of its own or
 // edits internal/tools. This file is the single place that turns a
 // face's configuration into that instance.
 //

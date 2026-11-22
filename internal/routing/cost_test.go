@@ -31,6 +31,24 @@ func TestChooseByCostTakesTheCheapestPricedCandidate(t *testing.T) {
 	if d = ChooseByCost(pool, level, none); d.Chosen != level.Chosen || d.ChosenBy != ChosenByLevelMember || d.Cost.Why != "no_candidate_priced" {
 		t.Fatalf("nothing priced: %+v (why %q)", d, d.Cost.Why)
 	}
+	// Nothing priced but a warm candidate exists: it beats the cold level member.
+	warm := CostReport{Candidates: []CandidateCost{
+		{Member: 1, Model: "sonnet", Level: 1, Unpriced: "pricing_rate_missing:input"},
+		{Member: 2, Model: "opus", Level: 2, Warm: true, TTL: "5m", Unpriced: "pricing_rate_missing:input"},
+		{Member: 3, Model: "fable", Level: 3, Warm: true, TTL: "5m", Unpriced: "pricing_rate_missing:input"}}}
+	if d = ChooseByCost(pool, level, warm); d.Chosen != 2 || d.ChosenBy != ChosenByCacheWarm || d.Cost.Why != WhyCacheWarmUnpriced || d.Order[0] != 2 || d.Level != 1 || d.Effort != "high" {
+		t.Fatalf("warm unpriced: %+v (why %q)", d, d.Cost.Why)
+	}
+	// A warm candidate dropped for its window is not eligible.
+	warm.Candidates[1].Dropped = WhyAllWouldForceCompaction
+	if d = ChooseByCost(pool, level, warm); d.Chosen != 3 {
+		t.Fatalf("dropped warm candidate skipped: chose %d", d.Chosen)
+	}
+	// The level's own member already warm: nothing changes.
+	warm.Candidates[0].Warm = true
+	if d = ChooseByCost(pool, level, warm); d.Chosen != level.Chosen || d.ChosenBy != ChosenByLevelMember || d.Cost.Why != "no_candidate_priced" {
+		t.Fatalf("warm level member: %+v (why %q)", d, d.Cost.Why)
+	}
 	if got := CostCandidates(pool, 2, 0, nil); len(got) != 2 || got[0] != 2 || got[1] != 3 {
 		t.Fatalf("candidates at or above level 2 = %v", got)
 	}

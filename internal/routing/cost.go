@@ -16,7 +16,15 @@ const (
 	// ChosenByLevelMember: no candidate could be priced (CostReport.Why), so
 	// the decided level's own member, as a pool without costs picks it.
 	ChosenByLevelMember = "level_member"
+	// ChosenByCacheWarm: no candidate could be priced, but one is warm, so Auto
+	// takes the lowest-level warm candidate rather than a cold level member
+	// (CostReport.Why is WhyCacheWarmUnpriced). Cache state needs no price.
+	ChosenByCacheWarm = "cache_warm"
 )
+
+// WhyCacheWarmUnpriced is CostReport.Why when nothing was priced and the
+// choice went to a warm candidate instead of the level's cold member.
+const WhyCacheWarmUnpriced = "cache_warm_unpriced"
 
 // CandidateCost is one candidate's expected cost for this request.
 type CandidateCost struct {
@@ -112,7 +120,9 @@ func CostCandidates(pool Pool, minLevel, images int, noImage func(i int) bool) [
 
 // ChooseByCost replaces level's member with the cheapest priced candidate:
 // the lowest CostUSD, then the lower member level, then pool order. With no
-// priced candidate the level's own decision stands and ChosenBy says so. The
+// priced candidate the level's own decision stands and ChosenBy says so, except
+// that a warm candidate (never one dropped for the window) beats a cold level
+// member when the only cause is that nothing could be priced. The
 // judged effort applies to whichever model runs (the request's need, not the model's).
 func ChooseByCost(pool Pool, level Decision, report CostReport) Decision {
 	out := level
@@ -135,6 +145,12 @@ func ChooseByCost(pool Pool, level Decision, report CostReport) Decision {
 				out.Cost.Why = WhyAllPricedWouldForceCompaction
 			default:
 				out.Cost.Why = "no_candidate_priced"
+				if warm, ok := warmUnpriced(report, level.Chosen); ok && warm != level.Chosen {
+					out.Cost.Why = WhyCacheWarmUnpriced
+					out.Chosen, out.ChosenBy, out.Selection = warm, ChosenByCacheWarm, ChosenByCacheWarm
+					out.Order = orderFirst(pool, warm)
+					out.Effort, out.EffortSource = EffortFor(pool.Members[warm], level.JudgedEffort)
+				}
 			}
 		}
 		return out
@@ -152,14 +168,36 @@ func ChooseByCost(pool Pool, level Decision, report CostReport) Decision {
 	})
 	chosen := priced[0].Member
 	out.Chosen, out.ChosenBy, out.Selection = chosen, ChosenByCacheCost, SelectCacheCost
-	out.Order = []int{chosen}
-	for i := range pool.Members {
-		if i != chosen {
-			out.Order = append(out.Order, i)
-		}
-	}
+	out.Order = orderFirst(pool, chosen)
 	out.Effort, out.EffortSource = EffortFor(pool.Members[chosen], level.JudgedEffort)
 	return out
+}
+
+// warmUnpriced is the warm candidate that is still in the comparison (not
+// dropped for its window): the lowest level, the level's own member first
+// among equals, then pool order.
+func warmUnpriced(report CostReport, levelMember int) (int, bool) {
+	best, found := CandidateCost{}, false
+	for _, c := range report.Candidates {
+		if !c.Warm || c.Dropped != "" {
+			continue
+		}
+		if !found || c.Level < best.Level || (c.Level == best.Level && c.Member == levelMember) {
+			best, found = c, true
+		}
+	}
+	return best.Member, found
+}
+
+// orderFirst is the fallback sequence: chosen, then the rest in pool order.
+func orderFirst(pool Pool, chosen int) []int {
+	order := []int{chosen}
+	for i := range pool.Members {
+		if i != chosen {
+			order = append(order, i)
+		}
+	}
+	return order
 }
 
 // CandidatesText is the receipt form: model:level:warm|cold:cost_usd, with
