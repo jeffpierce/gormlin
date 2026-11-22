@@ -46,7 +46,8 @@ func (p *process) observe() {
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
 	lastActive := uint32(^uint32(0))
-	for {
+	var watch foreignWatch
+	for tick := 0; ; tick++ {
 		exited, code, counts, err := p.snapshot()
 		if exited && !result.RootExited {
 			result.RootExited, result.RootExitCode = true, &code
@@ -65,6 +66,13 @@ func (p *process) observe() {
 			lastActive = counts.ActiveProcesses
 		}
 		if counts.ActiveProcesses == 0 && result.RootExited {
+			result.GroupEmpty = true
+			break
+		}
+		// After the root exits, other jobs' processes counted in this job (a
+		// shared packaged-app environment) are told apart from its own: every
+		// 250 ms for the first 10 s of the observation, then every 2 s.
+		if result.RootExited && tick%censusTicks(tick) == 0 && p.ownGroupEnded(&watch, counts.ActiveProcesses) {
 			result.GroupEmpty = true
 			break
 		}

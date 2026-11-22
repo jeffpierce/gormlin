@@ -100,6 +100,7 @@ func (p *process) Close() (result error) {
 		p.mu.Unlock()
 	}
 	if p.root == 0 && p.job == 0 && p.thread == 0 && p.pipes.input == 0 && p.pipes.outWrite == 0 && p.pipes.errWrite == 0 {
+		unregisterJob(p)
 		readerErr := p.pipes.closeReaders()
 		if readerErr != nil {
 			return errors.Join(p.closeRequestErr, readerErr, failure("cleanup_unresolved", errors.New("reader close failed; callbacks remain unconfirmed")))
@@ -171,7 +172,11 @@ func (p *process) Close() (result error) {
 	} else {
 		closeErr = errors.Join(closeErr, observationErr, failure("cleanup_unresolved", errors.New("owned root/group end unconfirmed; handles and caller resources must be retained")))
 	}
+	jobClosed := p.job == 0
 	p.mu.Unlock()
+	if jobClosed {
+		unregisterJob(p)
+	}
 	if closeErr != nil {
 		notices = append(notices, func() {
 			p.log.Error("job cleanup unresolved; owned handles retained", "module", "jobs", "pid", p.id.PID,

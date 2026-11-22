@@ -53,6 +53,10 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 			retErr = errors.Join(retErr, io.closeReaders(), windows.CloseHandle(job))
 		}
 	}()
+	// A packaged child may sit in an older job's shared environment until
+	// newProcess registers its own job; that job's termination waits for us.
+	launchesInFlight.Add(1)
+	defer launchesInFlight.Add(-1)
 	// The deferred cleanup reads job when it runs: a job the fallback replaced
 	// was already closed, and the replacement is the one owned from here on.
 	pi, contained, err := createContainedProcess(ctx, prepared, token, &job, io)
