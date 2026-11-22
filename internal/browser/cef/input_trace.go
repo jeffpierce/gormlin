@@ -96,7 +96,7 @@ var inputTrace = &inputTracer{notes: make(chan inputNote, inputNotesCap)}
 
 // scheduled counts one on_schedule_message_pump_work callback. Any thread.
 func (t *inputTracer) scheduled(delayMS int64) {
-	t.ensureStarted()
+	t.ensureStarted("cef_schedule")
 	t.schedCalls.Add(1)
 	switch {
 	case delayMS <= 0:
@@ -109,7 +109,7 @@ func (t *inputTracer) scheduled(delayMS int64) {
 // dequeued opens a record for one native input event and returns its
 // correlation id, or 0 when the pending table is full. Owner thread.
 func (t *inputTracer) dequeued(now time.Time, kind inputKind, osQueue time.Duration, target inputTarget) uint64 {
-	t.ensureStarted()
+	t.ensureStarted("native_input")
 	if kind == 0 || kind >= inputKinds {
 		kind = 0
 	}
