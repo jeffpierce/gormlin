@@ -38,17 +38,17 @@ const schemaTemplate = `{
     "action": {
       "type": "string",
       "enum": ["read", "create", "revise", "progress", "block", "complete", "pause", "stop", "resume", "tag"],
-      "description": "read lists or reads goals; create starts a new goal and omits goal_id and goal_revision; tag adds one running job to an existing active goal and takes only goal_id and job_id; every other action mutates one exact existing goal and supplies both goal_id and goal_revision."
+      "description": "read lists or reads goals; create starts one (no goal_id or goal_revision); tag adds a running job to an active goal (goal_id and job_id only); every other action changes one goal and takes goal_id and goal_revision."
     },
     "goal_id": {
       "type": "string",
-      "description": "Required for every mutation except create. Use the exact ID from accepted goal context or a returned goal view; use read only when that identity is not already available."
+      "description": "Required for every mutation except create: the exact ID from the goal context or a returned goal view."
     },
     "job_id": {"type": "string", "description": "tag only: the job_id of a running command job or the run_id of a running Jobs run. The goal then waits for that job and continues on its result, as for work it started itself; stopping the goal cancels it."},
     "goal_revision": {
       "type": "integer",
       "minimum": 1,
-      "description": "Required for every mutation except create. Use the observed revision from accepted host goal context or a returned goal view. It records provenance; the owner serializes against current state and does not refuse solely because the observation is older."
+      "description": "Required for every mutation except create. Use the observed revision from the goal context or a returned goal view; an older revision is recorded, not refused."
     },
     "objective": {"type": "string", "description": "create/revise only: the goal objective."},
     "completion_criteria": {"type": "array", "items": {"type": "string"}, "description": "create/revise only: completion criteria."},
@@ -56,7 +56,7 @@ const schemaTemplate = `{
     "permissions": {"type": "array", "items": {"type": "string"}, "description": "create/revise only: permitted tools. On create each entry names a tool subject your role grants and this conversation's access mode allows: a family (\"exec\") or family.action (\"fs.write\", \"palace_memory.save\"). Anything else is refused; put other limits under constraints."},
     "budgets": {
       "type": "array",
-      "description": "create/revise only: explicit goal budgets. observed_tokens counts tokens not read from cache (new input, cache writes and output); conversation re-read from cache is not counted. A budget is checked at each turn boundary on what has been measured so far; requests still running are counted at a later boundary.",
+      "description": "create/revise only: goal budgets. observed_tokens counts tokens not read from cache (new input, cache writes and output). Budgets are checked at each turn boundary against what has been measured so far.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -81,16 +81,16 @@ const schemaTemplate = `{
       "description": "progress only: set the status of existing steps by 1-based position, e.g. [{\"step\":2,\"status\":\"done\"}]. Use with a summary of the observed work. All steps done does not complete the goal; use complete with a result summary.",
       "items": {"type": "object", "additionalProperties": false, "required": ["step", "status"], "properties": {"step": {"type": "integer", "minimum": 1}, "status": {"type": "string", "enum": ["pending", "in_progress", "done"]}}}
     },
-    "summary": {"type": "string", "description": "progress/complete only: report observed work or the completion claim."},
+    "summary": {"type": "string", "description": "progress/complete only: what was done, or the result."},
     "evidence_refs": {"type": "array", "items": {"type": "string"}, "description": "progress/complete only: references supporting the report (commit, receipt, job id, file). complete needs at least one."},
-    "blocker_kind": {"type": "string", "description": "block only: kind of observed blocker."},
-    "blocker_cause": {"type": "string", "description": "block only: concrete observed cause."},
+    "blocker_kind": {"type": "string", "description": "block only: the kind of blocker."},
+    "blocker_cause": {"type": "string", "description": "block only: the concrete cause."},
     "blocker_needs": {"type": "string", "description": "block only, required: what you need from the operator to continue."},
     "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "read only: maximum number of returned goals."},
-    "cursor": {"type": "string", "description": "read only: opaque goal-list cursor returned by the prior page; never pages a goal's history."},
-    "view": {"type": "string", "enum": ["current", "detail"], "description": "read only: current (default) returns saved scope/state, latest progress and budget observations without history/accounting. detail returns bounded, resumable saved history for an exact goal_id, or a marked selection catalog when no goal_id is supplied. History pages do not recompute live accounting."},
+    "cursor": {"type": "string", "description": "read only: next_cursor from the previous goal-list page (history has its own cursor)."},
+    "view": {"type": "string", "enum": ["current", "detail"], "description": "read only: current (default) returns each goal's state, latest progress and budgets. detail with goal_id returns its saved history in pages; without goal_id, a list of goals to pick from."},
     "history": __GOAL_HISTORY_READ_SCHEMA__,
-    "scope": {"type": "string", "enum": ["conversation", "agent"], "description": "read only: lists default to this accepted conversation; agent explicitly lists the accepted standing agent's goals across conversations. Exact goal_id reads retain principal/agent scope."}
+    "scope": {"type": "string", "enum": ["conversation", "agent"], "description": "read only: conversation (default) or agent, which lists this standing agent's goals across conversations."}
   }
 }`
 
@@ -119,7 +119,13 @@ type params struct {
 }
 
 func Definition() tools.ToolDefinition {
-	return tools.ToolDefinition{Name: FamilyName, InputSchema: goalReadSchema(), Description: "Manage persistent goals for this conversation. On your own judgment, with no human request needed, you may create a goal for this conversation (one at a time), report progress, block it (blocker_kind, a concrete blocker_cause, and blocker_needs: what you need from the operator), and complete it (a result summary and at least one evidence_refs entry). A goal you set grants nothing you do not already have: its permissions must name tools your role grants that this conversation's access mode allows, and its turns run under the same role and access mode. Only an interactive turn of this conversation can create one (not a wake, a spawned child or a Jobs task), and in Plan mode a goal starts from an approved plan instead. These still need a clear human request in the current delivered input: pause, resume, stop, and revising anything beyond the steps; tool arguments cannot assert that authorization. The operator can pause or stop any goal, and a stopped goal stays stopped. Goal targets are fixed to this exact conversation and standing agent. Reads are scoped to the accepted principal and standing agent. For a non-create mutation, include the exact goal_id and observed goal_revision from accepted goal context or an already returned goal view; read only if those are unavailable. The revision is provenance, not a stale-write gate: the owner serializes each command against latest state and preserves later accepted edits. Create omits goal_id and goal_revision. To make a job that is already running (a command job or a Jobs run started before the goal existed) part of a goal, call tag with only goal_id and job_id. Read defaults to a current conversation view. For saved history use view detail and an exact goal_id, then continue history.next_cursor within history.cursor until complete; the outer next_cursor pages only goal selections. JSON fragments retain offsets, whole-record SHA256 and total bytes. If record_changed is true, discard earlier fragments of that old digest and restart the record at the supplied zero offset. No history page authorizes goal work or mutation."}
+	return tools.ToolDefinition{Name: FamilyName, InputSchema: goalReadSchema(), Description: "Manage this conversation's goal: a persistent objective with steps, budgets and a status. " +
+		"On your own judgment you may create one (one at a time, from an interactive turn of this conversation, not from a wake, a spawned child or a Jobs task; in Plan mode a goal starts from an approved plan instead), report progress, block it and complete it. " +
+		"A goal grants nothing new: permissions may name only tools your role grants and this access mode allows, and its turns run with the same role and mode. " +
+		"pause, resume, stop, and revising anything other than steps need a clear request from the operator in the current input. The operator can pause or stop any goal, and a stopped goal stays stopped. " +
+		"Create omits goal_id and goal_revision. Every other mutation takes the exact goal_id and observed goal_revision from the goal context or a returned goal view; read only if you don't have them. The revision is recorded, not compared: commands apply to the latest state in order. " +
+		"progress takes a summary, optional step_updates and evidence_refs; block takes blocker_kind, blocker_cause and blocker_needs (what you need from the operator); complete takes a result summary and at least one evidence_refs entry. tag (goal_id, job_id) adds an already-running command job or Jobs run to the goal. " +
+		"read returns this conversation's goals. For saved history use view=detail with goal_id and follow history.next_cursor (passed as history.cursor) until complete; the outer next_cursor pages the goal list. A large record arrives as JSON fragments with offsets and a SHA-256; if record_changed is true, drop the earlier fragments and restart at offset 0."}
 }
 
 func Register(registry *tools.Registry) {

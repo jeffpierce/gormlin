@@ -49,9 +49,9 @@ func TestDefinitionExplainsMutationIdentityAndObservedRevision(t *testing.T) {
 	definition := Definition()
 	for _, phrase := range []string{
 		"exact goal_id and observed goal_revision",
-		"accepted goal context or an already returned goal view",
-		"read only if those are unavailable",
-		"provenance, not a stale-write gate",
+		"goal context or a returned goal view",
+		"read only if you don't have them",
+		"recorded, not compared",
 		"Create omits goal_id and goal_revision",
 	} {
 		if !strings.Contains(definition.Description, phrase) {

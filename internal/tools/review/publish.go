@@ -19,7 +19,7 @@ type Publisher interface {
 }
 
 func Definition() tools.ToolDefinition {
-	return tools.ToolDefinition{Name: "review", Description: "Publish a whole changeset for human review from this accepted task. Supply an intent and explicit repository-relative files. When continuing review feedback from a shared inbox turn, include that item's feedback_item_id. The host captures current content against HEAD and retains an immutable proposal. Publication does not approve or commit anything.",
+	return tools.ToolDefinition{Name: "review", Description: "Publish a changeset from this task for human review: an intent and explicit repository-relative paths. The host snapshots their current content against HEAD. When answering review feedback, include that item's feedback_item_id. Publishing neither approves nor commits anything.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"action":{"type":"string","enum":["publish"]},"intent":{"type":"string","minLength":1,"maxLength":4096},"paths":{"type":"array","minItems":1,"maxItems":64,"items":{"type":"string"},"uniqueItems":true},"feedback_item_id":{"type":"string","maxLength":512}},"required":["action","intent","paths"],"additionalProperties":false}`)}
 }
 

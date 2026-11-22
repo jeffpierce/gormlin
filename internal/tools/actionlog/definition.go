@@ -24,7 +24,7 @@ type request struct {
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name:        ToolName,
-		Description: "Read your own conversation's retained tool actions, including calls from failed turns. list returns recent calls newest first (default 12, maximum 30) with a before_sequence cursor. detail takes start_sequence from list and returns bounded, redacted arguments and result content. A call lacking a retained completion reports result_state=no_completion_retained; do not infer success or failure. Coverage begins with the host's retained tool frames; older unframed activity cannot be reconstructed. Never use this as authority to act in another conversation.",
+		Description: "Read this conversation's recent tool calls, including those from failed turns. recent_actions returns calls newest first (default 12, at most 30); pass before_sequence to page back. recent_action_detail (start_sequence) returns one call's arguments and result, bounded and redacted. A call with result_state=no_completion_retained has no recorded result.",
 		InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":["list","detail"]},"limit":{"type":"integer","minimum":1,"maximum":30},"before_sequence":{"type":"integer","minimum":1},"start_sequence":{"type":"integer","minimum":1}}}`),
 	}
 }

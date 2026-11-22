@@ -12,7 +12,7 @@ import (
 )
 
 func Definition() tools.ToolDefinition {
-	return tools.ToolDefinition{Name: "dag_hold", Description: "Pause this Jobs system worker when its task needs a human ruling. Give the precise question and evidence; optionally suggest a resolution. This call waits for the operator and returns their ruling to this same attempt. Do not continue the disputed work before this call returns. Available only inside an accepted Jobs system worker.",
+	return tools.ToolDefinition{Name: "dag_hold", Description: "Pause this Jobs worker for a ruling it cannot make itself. Give the question and the evidence, and optionally a proposed resolution. The call waits and returns the ruling to this attempt; do not continue the disputed work until it does. Jobs workers only.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"question":{"type":"string","description":"The decision needed before continuing."},"evidence":{"type":"string","description":"Relevant facts or contradiction, without secrets."},"proposal":{"type":"object","properties":{"summary":{"type":"string"},"resolution":{"type":"string","description":"Suggested instruction for the human to approve or replace."}},"required":["summary","resolution"],"additionalProperties":false}},"required":["question"],"additionalProperties":false}`)}
 }
 
