@@ -86,8 +86,13 @@ func (c *normalComposition) heartbeats(ctx context.Context) error {
 	}
 	// A heartbeat's wake settles when its conversation's inbox item or turn moves.
 	work := c.normal.stateHub.Subscribe(seam.StateTopicConversationInbox, seam.StateTopicGlobalWork)
+	// A trigger schedule is made due by an MCP resource notice (heartbeat_triggers.go).
+	subscriptions, wants := heartbeatTriggerReaders(c.normal.mcpClients)
 	c.normal.heartbeats, err = heartbeatruntime.New(ctx, heartbeatruntime.Config{Homes: d.homes, Store: c.heartbeatStore, Conversations: w.store, Configuration: d.configAuthority, Endpoint: w.surface.Endpoint, Lifetime: w.ctx, Logger: w.log, Activity: c.normal.authority,
-		WorkChanges: work.C()})
+		WorkChanges: work.C(), Subscriptions: subscriptions, ResourceWants: wants})
+	if err == nil {
+		attachHeartbeatTriggers(c.normal.mcpClients, c.normal.heartbeats)
+	}
 	return err
 }
 

@@ -31,6 +31,9 @@ type Config struct {
 	// subscription, read when a trigger schedule is returned to a caller. Nil,
 	// or false, leaves the schedule's Listening absent.
 	Subscriptions func(server, uri string) (seam.MCPResourceSubscriptionState, bool)
+	// ResourceWants hands the MCP client the (server, uri) set the enabled
+	// trigger schedules want (triggers.go). Nil turns the trigger join off.
+	ResourceWants func([]seam.MCPResourceWant)
 }
 
 type Prepared = seam.HeartbeatPrepared

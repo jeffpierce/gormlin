@@ -51,6 +51,7 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	s := &Service{Config: cfg, cancel: cancel, done: make(chan struct{}), ownership: make(chan struct{}, 1)}
 	s.claimPass = s.claimDue
 	go s.loop()
+	go s.triggerLoop()
 	return s, nil
 }
 
