@@ -9,6 +9,7 @@ const (
 	causeBlockedByFailedTask = "blocked_by_failed_tasks"
 	causeAdmissionHeld       = "admission_held"
 	causeInterruptedTasks    = "interrupted_tasks"
+	causeDispatchStalled     = "dispatch_stalled" // an admitted attempt's child never started (dispatch_stall.go)
 )
 
 // runCause says why a run is in its envelope state. Only a held run has one
@@ -23,6 +24,11 @@ func runCause(r *runDoc, envState string) string {
 	for _, t := range r.Tasks {
 		if t.State == "held" && t.Reason == "operator_wait" {
 			return causeWorkerQuestion
+		}
+	}
+	for _, t := range r.Tasks {
+		if t.State == "held" && t.Reason == reasonDispatchStalled {
+			return causeDispatchStalled
 		}
 	}
 	interrupted := false

@@ -59,6 +59,7 @@ type Store struct {
 	admit             sync.Mutex // one child admission at a time
 	offering          sync.Mutex // one worktree offer pass at a time, so a task is offered once
 	offerer           seam.WorktreeOfferer
+	stall             stallTimers                                                         // armed checks for admitted attempts that never started (dispatch_stall_timer.go)
 	hasRollover       func(seam.OpaqueID) bool                                            // test seam; nil asks the conversation store
 	closeoutOf        func(seam.OpaqueID) (seam.OpaqueID, bool)                           // test seam; nil asks the conversation store
 	acceptedCaller    func(context.Context, seam.LiveControlActor) (seam.Accepted, error) // test seam; nil asks the conversation store

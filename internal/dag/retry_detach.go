@@ -47,6 +47,9 @@ func (s *Store) recordRetryReceipt(ctx context.Context, cmd seam.DAGTaskCommand,
 			note := directRetryNote(receipts.direct, oldID)
 			a.Operator = ruling(cmd, receipts.by, note)
 			r.appendLog("retry_acknowledged", string(cmd.TaskID), string(a.ID), "by "+rulerLabel(receipts.by.Actor)+": "+note, "")
+			if receipts.direct == directDispatchStalled {
+				stopStalledPredecessor(r, cmd.TaskID, oldID)
+			}
 		}
 		r.touch()
 		if len(result) != 0 {

@@ -59,6 +59,7 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) error {
 	if err = s.commitReconciled(ctx, runID, seen); err != nil {
 		return err
 	}
+	s.armUnstartedAttempts(run, seen)
 	return s.offerFinishedWorktrees(ctx, runID)
 }
 
@@ -91,6 +92,14 @@ func (s *Store) applyObservedWithLogger(log *slog.Logger, r *runDoc, o observed)
 		changed = true
 	}
 	current := t.Current == a.ID && !settledByStop(r, t) && !settledWhileHeld(t)
+	if current {
+		if handled, stallChanged := s.observeDispatchStall(log, r, t, a, o); handled || stallChanged {
+			if handled {
+				return changed || stallChanged
+			}
+			changed = true
+		}
+	}
 	if o.latest.ResultID != "" {
 		state := string(o.latest.Outcome)
 		if state != a.State {

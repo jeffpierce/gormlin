@@ -77,6 +77,9 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 		s.evidenceWake = make(chan struct{}, 1)
 	}
 	s.subscribe()
+	// An admitted attempt that never starts has no event of its own: the store arms a timer per attempt
+	// and asks for one pass when it is due (dag/dispatch_stall.go).
+	cfg.Store.SetDispatchStallWake(func() { s.signal("dispatch_stall_due", true) })
 	s.evidenceDone = startRunEvidenceRefresh(lifetime, cfg.Store.ScanRuns, cfg.RefreshRunEvidence, cfg.Logger, s.evidenceWake, cfg.Ready)
 	go s.loop()
 	return s, nil
@@ -94,6 +97,7 @@ func (s *Service) Close() {
 			for _, stop := range s.unsubscribe {
 				stop()
 			}
+			s.cfg.Store.SetDispatchStallWake(nil)
 			s.cancel()
 			s.producerOwner.Close()
 			<-s.done

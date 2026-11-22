@@ -153,6 +153,7 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		s.admissionLogger(ctx).Error("DAG child admission incomplete", "module", "dag", "run_id", runID, "task_id", taskID, "attempt_id", attemptID, "work_origin_id", child.WorkOriginID, "cause", diagnosticCause(err), "effect", "retained assignment awaits exact cancellation; no fresh admission")
 		return seam.DAGAttemptSnapshot{}, err
 	}
+	stamp := now()
 	if err = s.admissionMutate(ctx, runID, func(r *runDoc) error {
 		_, a := r.attempt(attemptID)
 		if a == nil {
@@ -160,6 +161,7 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		}
 		a.AdmissionPending = nil
 		a.Reason = ""
+		a.AdmittedAt = stamp
 		if t := r.task(taskID); t != nil && t.Reason == "admission_incomplete" {
 			t.Reason = ""
 		}
@@ -170,6 +172,7 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		return seam.DAGAttemptSnapshot{}, err
 	}
 	action.handoffComplete()
+	s.armDispatchStall(runID, attemptID, parseTime(stamp))
 	s.admissionLogger(ctx).Info("DAG attempt admitted", "module", "dag", "run_id", runID, "task_id", taskID, "attempt_id", attemptID, "ordinal", plan.Ordinal, "retry", retry, "config_revision", plan.Command.ExpectedConfigRevision)
 	return seam.DAGAttemptSnapshot{AttemptID: attemptID, Ordinal: plan.Ordinal, State: "pending", WorkOriginID: child.WorkOriginID,
 		Child: child.Child, ChildReceiptID: child.ReceiptID, ConfigRevision: plan.Command.ExpectedConfigRevision, OperationID: "",
