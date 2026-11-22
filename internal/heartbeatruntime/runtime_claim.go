@@ -21,7 +21,8 @@ func (s *Service) claimSchedule(schedule seam.HeartbeatSchedule, now time.Time) 
 	if schedule.LastOccurrenceID != "" && s.reconcile(schedule) {
 		return
 	}
-	if !schedule.Enabled || schedule.NextDueAt.After(now) {
+	// A zero NextDueAt is a trigger schedule nothing has fired: not due.
+	if !schedule.Enabled || schedule.NextDueAt.IsZero() || schedule.NextDueAt.After(now) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(s.Lifetime, 900*time.Millisecond)

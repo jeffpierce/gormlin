@@ -37,8 +37,11 @@ func validSelection(binding seam.WorkBindingIntent, choice *seam.RouteModelCoord
 	return binding == (seam.WorkBindingIntent{}) && validRouteModel(choice)
 }
 
+// validateScheduleInput checks a schedule's coordinates. A clock schedule
+// always has a due time; a trigger schedule's due is the zero time until a
+// notice fires it.
 func validateScheduleInput(agent seam.OpaqueID, destination seam.ConversationCoordinate, binding seam.WorkBindingIntent, route *seam.RouteModelCoordinate, revision uint64, timing Timing, prompt seam.Content, due time.Time) error {
-	if !validID(agent) || !validCoordinate(destination, agent) || !validSelection(binding, route) || revision == 0 || (timing == Timing{}) || due.IsZero() {
+	if !validID(agent) || !validCoordinate(destination, agent) || !validSelection(binding, route) || revision == 0 || (timing == Timing{}) || (due.IsZero() && !timing.IsTrigger()) {
 		return errors.New("heartbeat: schedule coordinates are invalid")
 	}
 	raw, err := json.Marshal(prompt)
