@@ -9,6 +9,7 @@ import type { ConversationJournal } from './useConversationJournal';
 import type { ComposerImage } from './composerTypes';
 import { typedErrorOf } from './transcriptModel';
 import type { SendAgainIntent } from './messageActions';
+import { BUSY_SEND_HOLD_MS, sendHoldFor } from './sendHoldTiming';
 
 export interface PendingInboxChip {
   readonly item: InboxItem; readonly held: boolean; readonly submitting?: boolean; readonly error?: string;
@@ -45,7 +46,7 @@ function failSendAgain(intents: Map<string, SendAgainIntent>, itemID: string): v
 }
 
 export function useConversationInbox(client: HostClient, journal: ConversationJournal,
-  activeID: MutableRefObject<string | null>, announce?: Announce, holdMS = 1500, transitioning?: MutableRefObject<Set<string>>) {
+  activeID: MutableRefObject<string | null>, announce?: Announce, holdMS = BUSY_SEND_HOLD_MS, transitioning?: MutableRefObject<Set<string>>) {
   const { current, mutate, poll } = journal;
   const held = useRef(new Map<string, Held>());
   const sendAgainIntents = useRef(new Map<string, SendAgainIntent>());
@@ -174,13 +175,18 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     const content: InboxItem['content'] = { blocks };
     const item: InboxItem = { item_id: itemID, conversation_id: id, content, origin: 'operator', state: 'pending', revision: 0, arrival_sequence: 0, created_at: new Date().toISOString() };
     if (sendAgain !== undefined) sendAgainIntents.current.set(itemID, sendAgain);
-    const local: Held = { chip: { item, held: busy && !interrupt }, images, phase: 'held', mode: interrupt ? 'interrupt' : 'accumulate' };
+    const hold = sendHoldFor(busy, interrupt, holdMS);
+    const local: Held = { chip: { item, held: hold.ms > 0 }, images, phase: 'held', mode: interrupt ? 'interrupt' : 'accumulate' };
     held.current.set(itemID, local);
     if (sendAgain === undefined) mutate(id, (latest) => ({ ...latest, draft: '', images: latest.images.filter((image) => !images.some((sent) => sent.id === image.id)) }));
-    if (busy && !interrupt && holdMS > 0) local.timer = setTimeout(() => { void submit(id, itemID, 'accumulate'); }, holdMS);
+    // The decision and its cause: held (idle or busy) so Esc can cancel it, or sent now (interrupt, or the hold is configured off).
+    void client.uiEvent({ level: 'info', event: 'conversation.send.hold', surface: 'chat', operation_id: itemID, conversation_id: id,
+      cause: hold.ms > 0 ? `${hold.kind}_hold` : hold.kind === 'interrupt' ? 'interrupt_send' : 'hold_disabled',
+      fields: { decision: hold.ms > 0 ? 'hold' : 'send_now', hold_kind: hold.kind, hold_ms: hold.ms } }).catch(() => undefined);
+    if (hold.ms > 0) local.timer = setTimeout(() => { void submit(id, itemID, 'accumulate'); }, hold.ms);
     else void submit(id, itemID, interrupt ? 'interrupt' : 'accumulate');
     changed(); return itemID;
-  }, [activeID, announce, current, holdMS, mutate, submit, transitioning]);
+  }, [activeID, announce, client, current, holdMS, mutate, submit, transitioning]);
 
   const stop = useCallback(async (intent: 'stop' | 'interrupt' = 'stop', target?: string) => {
     const id = target ?? activeID.current; const controller = id && current.current[id]; const scope = controller && scopeOf(controller);
@@ -201,13 +207,15 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
       failSendAgain(sendAgainIntents.current, local.chip.item.item_id);
       const text = local.chip.item.content.blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n');
       mutate(id, (latest) => ({ ...latest, draft: [text, latest.draft].filter(Boolean).join('\n'), images: [...local.images, ...latest.images] }));
+      void client.uiEvent({ level: 'info', event: 'conversation.send.hold_cancelled', surface: 'chat', operation_id: local.chip.item.item_id,
+        conversation_id: id, cause: 'escape', fields: { decision: 'restore', images_restored: local.images.length } }).catch(() => undefined);
       announce?.('polite', 'Send cancelled. Message and attachments restored.'); return true;
     }
     const controller = current.current[id];
     if (controller?.draft.trim() || controller?.images.length) return true;
     void stop('stop', id).catch((error) => announce?.('assertive', typedErrorOf(error)?.message ?? 'Stop was not confirmed.'));
     return true;
-  }, [activeID, announce, current, mutate, stop]);
+  }, [activeID, announce, client, current, mutate, stop]);
 
   const edit = useCallback(async (chip: PendingInboxChip, text: string) => {
     const item = chip.item; const local = held.current.get(item.item_id);

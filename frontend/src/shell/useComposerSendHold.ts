@@ -4,6 +4,7 @@ import type { HostClient, HostReady } from '../bridge/client';
 import { composerPermissionTier } from '../bridge/permissionTierProjection';
 import type { PermissionTier, ResolvedPermissionTier } from '../bridge/permissionTierProjection';
 import { observeDisplayDefaults } from './displayDefaults';
+import { BUSY_SEND_HOLD_MS } from './sendHoldTiming';
 
 interface ComposerRuntimeSettings {
   readonly sendHoldMS: number;
@@ -25,7 +26,7 @@ export function useComposerSendHold(client: HostClient, ready: HostReady | null,
   readonly permissionTier: ResolvedPermissionTier | null;
   readonly defaultPermissionTier: PermissionTier | null;
 } {
-  const [settings, setSettings] = useState<ComposerRuntimeSettings>({ sendHoldMS: 1500, permissionTier: null, defaultPermissionTier: null, conversationId: null });
+  const [settings, setSettings] = useState<ComposerRuntimeSettings>({ sendHoldMS: BUSY_SEND_HOLD_MS, permissionTier: null, defaultPermissionTier: null, conversationId: null });
   const lastPublished = useRef<PublishedTier>({ conversationId: null, tier: null, revision: null });
   const identity = ready === null ? null : 'host';
   const revision = ready?.config_revision;
@@ -71,7 +72,7 @@ export function useComposerSendHold(client: HostClient, ready: HostReady | null,
       try {
         const config = await client.readConfig(targetConversation ?? undefined);
         if (disposed) return;
-        setSettings((current) => ({ ...current, sendHoldMS: config.composer?.send_hold_ms ?? 1500,
+        setSettings((current) => ({ ...current, sendHoldMS: config.composer?.send_hold_ms ?? BUSY_SEND_HOLD_MS,
           defaultPermissionTier: config.general.default_permission_tier }));
         observeDisplayDefaults(config);
         const permissionTier = composerPermissionTier(config);
