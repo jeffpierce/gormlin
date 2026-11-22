@@ -34,8 +34,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	}()
 	engine, err := s.readExistingEngineLocked(in.Database)
 	if err != nil {
-		s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), in.Memory.ID, "", "", "unavailable", err.Error())
-		return seam.PalaceMemoryReceipt{}, memoryError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The named Palace database is unavailable.", "snapshot_unavailable")
+		return seam.PalaceMemoryReceipt{}, s.memoryDatabaseError(in.CommandID, in.Database, string(in.Action), in.Memory.ID, err)
 	}
 	if err := memoryContext(ctx); err != nil {
 		return seam.PalaceMemoryReceipt{}, err
@@ -55,9 +54,14 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 		err = s.guardAgentDefUnique(writer, in.Database, engine.Memories, engine.Memories[result.ID], result)
 	}
 	if err != nil {
+		err = stampMemoryNotFound(err, in.Database, in.Memory.ID)
 		var stale seam.TypedError
 		if errors.As(err, &stale) {
-			s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), in.Memory.ID, in.ExpectedUpdatedAt, "", "rejected", string(stale.Code))
+			cause := string(stale.Code)
+			if stale.UnderlyingCause.Type == causeMemoryNotFound {
+				cause = causeMemoryNotFound
+			}
+			s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), in.Memory.ID, in.ExpectedUpdatedAt, "", "rejected", cause)
 		}
 		return seam.PalaceMemoryReceipt{}, err
 	}
@@ -105,7 +109,7 @@ func saveMemoryCandidate(engine *snapshotData, in seam.PalaceMemory, expected st
 	}
 	current := engine.Memories[in.ID]
 	if current == nil {
-		return Memory{}, memoryError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryReconcileFirst, "The selected memory is unavailable or stale.", "memory_missing")
+		return Memory{}, memoryNotFound("", in.ID)
 	}
 	if expected != "" && current.UpdatedAt.UTC().Format(time.RFC3339Nano) != expected {
 		return Memory{}, memoryError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryReconcileFirst, "The selected memory changed. Reload it before saving.", "updated_at_mismatch")
@@ -154,7 +158,7 @@ func allocateMemoryID(engine *snapshotData) (int64, error) {
 func deleteMemoryCandidate(engine *snapshotData, id int64, expected string) (Memory, error) {
 	current := engine.Memories[id]
 	if current == nil {
-		return Memory{}, memoryError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryReconcileFirst, "The selected memory is unavailable or stale.", "memory_missing")
+		return Memory{}, memoryNotFound("", id)
 	}
 	if expected != "" && current.UpdatedAt.UTC().Format(time.RFC3339Nano) != expected {
 		return Memory{}, memoryError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryReconcileFirst, "The selected memory changed. Reload it before deleting.", "updated_at_mismatch")

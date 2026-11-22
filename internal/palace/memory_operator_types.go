@@ -130,10 +130,10 @@ func validateMemoryRequest(in seam.PalaceMemoryMutation) error {
 // readExistingEngineLocked never creates a missing catalogued snapshot.
 func (s *Store) readExistingEngineLocked(database string) (*snapshotData, error) {
 	if s == nil || s.catalog == nil {
-		return nil, errors.New("Palace catalog is unavailable")
+		return nil, errCatalogUnavailable
 	}
 	if _, ok := s.catalog[database]; !ok {
-		return nil, errors.New("named Palace database is unavailable")
+		return nil, errDatabaseNotCatalogued
 	}
 	path := filepath.Join(s.dir, database+".gob")
 	info, err := os.Stat(path)
