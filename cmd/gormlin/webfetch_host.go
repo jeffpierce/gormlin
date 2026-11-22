@@ -83,8 +83,10 @@ func (s *cefFetchSession) Read(ctx context.Context) (webfetch.Page, error) {
 	if err != nil {
 		return webfetch.Page{}, err
 	}
-	return webfetch.Page{URL: page.URL, Title: page.Title, Text: page.Text,
-		Truncated: page.Truncated, TruncationReasons: page.TruncationReasons}, nil
+	out := webfetch.Page{URL: page.URL, Title: page.Title, Text: page.Text,
+		Truncated: page.Truncated, TruncationReasons: page.TruncationReasons, DocumentReadyState: page.DocumentReadyState}
+	s.readDocumentMeta(ctx, &out)
+	return out, nil
 }
 
 func (s *cefFetchSession) Close(ctx context.Context) error {
