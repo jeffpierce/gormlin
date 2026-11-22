@@ -10,7 +10,9 @@ import (
 // offerFinishedWorktrees offers each completed attempt's worktree through the
 // review flow, one changeset per task. A worktree is offered once: its state
 // moves out of "active" whatever the outcome, and a failed offer is recorded
-// on the attempt for the operator rather than retried on every reconcile. A
+// on the attempt for the operator rather than retried on every reconcile; a
+// transient failure is first retried a bounded number of times in place
+// (offerWithRetry). A
 // refused discard (the branch or worktree holds work) is such a failure.
 func (s *Store) offerFinishedWorktrees(ctx context.Context, runID seam.OpaqueID) error {
 	if err := tryWorktreeOffer(ctx, &s.offering); err != nil {
@@ -41,10 +43,15 @@ func (s *Store) offerFinishedWorktrees(ctx context.Context, runID seam.OpaqueID)
 			}
 			// Read before the offer: an empty worktree's branch is gone after it.
 			base, tip := s.worktreeTip(ctx, run, a)
-			state, proposal, cause := s.offerOne(ctx, run, t, a)
+			state, proposal, cause := s.offerWithRetry(ctx, run, t, a)
 			errText := ""
 			if cause != nil {
+				cause = s.nameMovedBranch(ctx, run, a, cause)
 				errText = cause.Error()
+				// The status entry (worktree.state=offer_failed, worktree.error) and the run log carry it;
+				// no child-result path exists for a task whose result was already captured.
+				s.admissionLogger(ctx).Warn("DAG worktree offer failed; no review changeset for this task", "module", "dag", "run_id", runID, "task_id", t.ID, "attempt_id", a.ID,
+					"branch", a.Worktree.Branch, "state", state, "cause", errText)
 			}
 			if err = s.admissionMutate(ctx, runID, func(r *runDoc) error {
 				_, ra := r.attempt(a.ID)
