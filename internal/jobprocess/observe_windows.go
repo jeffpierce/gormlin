@@ -50,8 +50,10 @@ func (p *process) observe() {
 		exited, code, counts, err := p.snapshot()
 		if exited && !result.RootExited {
 			result.RootExited, result.RootExitCode = true, &code
+			p.recordRootExit(code)
 			p.log.Info("job root exit observed", "module", "jobs", "pid", p.id.PID, "root_exit_code", code,
-				"active_processes", counts.ActiveProcesses, "group_terminal", err == nil && counts.ActiveProcesses == 0)
+				"active_processes", counts.ActiveProcesses, "group_terminal", err == nil && counts.ActiveProcesses == 0,
+				"descendants_running", err == nil && counts.ActiveProcesses > 0)
 		}
 		if err != nil {
 			observedErr = err

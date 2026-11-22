@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"golang.org/x/sys/windows"
@@ -33,6 +34,7 @@ type process struct {
 	pipeDone            chan pipeResult
 	result              seam.JobProcessExit
 	resultErr           error
+	rootExit            atomic.Pointer[rootExitFact] // set once when the observer first sees the root exit
 }
 
 func newProcess(job, root, thread windows.Handle, assigned bool, id seam.HostProcessIdentity, pipes *processPipes, sink seam.JobOutputSink, log *slog.Logger) *process {

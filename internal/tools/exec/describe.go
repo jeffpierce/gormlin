@@ -10,7 +10,7 @@ func execDescription() string {
 	base := "Run a command in the workspace. With args omitted or empty, command is script text executed by the host's default runtime. "
 	switch runtime.GOOS {
 	case "windows":
-		base += "Windows defaults to pwsh. Write the script directly, for example: Write-Output 'ready'; for ($i = 0; $i -lt 3; $i++) { Write-Output $i }. Do not add another powershell/pwsh -Command wrapper merely to select PowerShell: the outer runtime can expand variables and quotes before the nested shell receives them. "
+		base += "Windows defaults to pwsh. Write the script directly, for example: Write-Output 'ready'; for ($i = 0; $i -lt 3; $i++) { Write-Output $i }. Do not add another powershell/pwsh -Command wrapper merely to select PowerShell: the outer runtime can expand variables and quotes before the nested shell receives them. Processes the command leaves running stay attached to this job and are stopped if the job is cancelled (a foreground call whose root has exited returns with condition root_exited_descendants_running and names them); to start a long-lived app independently use Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine='\"C:\\path\\app.exe\" args'}, not Start-Process. "
 	case "darwin":
 		base += "macOS defaults to POSIX sh; put the script directly in command. "
 	case "linux":

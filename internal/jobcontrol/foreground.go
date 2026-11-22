@@ -82,7 +82,9 @@ func (a *Authority) WaitForeground(ctx context.Context, actor seam.JobControlAct
 	if _, err = a.Store.Get(ctx, target.JobTarget); err != nil {
 		return seam.JobForegroundResult{}, err
 	}
-	ownerDone := false
+	ownerDone, moveTried := false, false
+	poll := time.NewTicker(rootExitPoll)
+	defer poll.Stop()
 	for {
 		waiter, err := repo.ReadWaiter(ctx, target)
 		if err != nil {
@@ -96,12 +98,23 @@ func (a *Authority) WaitForeground(ctx context.Context, actor seam.JobControlAct
 		if e == nil || ownerDone {
 			return seam.JobForegroundResult{}, problem(seam.CodeJobDenied, "foreground owner unavailable; inspect retained recovery state")
 		}
-		select {
-		case <-ctx.Done():
-			return seam.JobForegroundResult{}, ctx.Err()
-		case <-e.done:
-			ownerDone = true
-		case <-e.transferred:
+	wait:
+		for {
+			select {
+			case <-ctx.Done():
+				return seam.JobForegroundResult{}, ctx.Err()
+			case <-e.done:
+				ownerDone = true
+				break wait
+			case <-e.transferred:
+				break wait
+			case <-poll.C:
+				// Root gone, descendants alive past the grace: move, don't block.
+				if !moveTried && a.moveRootExited(ctx, actor, waiter, e) {
+					moveTried = true
+					break wait
+				}
+			}
 		}
 	}
 }

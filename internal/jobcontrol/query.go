@@ -70,6 +70,11 @@ func (a *Authority) Status(ctx context.Context, actor seam.JobControlActor, targ
 			status.CanCancel = false // Only cleanup/terminal persistence remains.
 		default:
 		}
+		if job.State != seam.JobTerminal {
+			if notice, ok := e.rootExitNotice(); ok {
+				status.RootExited = &notice
+			}
+		}
 	}
 	if job.State != seam.JobTerminal && a.Observe != nil && a.lookup(target) == nil {
 		observation := a.Observe(ctx, job.Owner)
