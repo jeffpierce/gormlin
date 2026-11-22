@@ -2,7 +2,6 @@ package goals
 
 import (
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -41,32 +40,44 @@ func MarkInterruptedAtBoot(jobs *jobfiles.Store, log *slog.Logger) (int, error) 
 			continue
 		}
 		before := g.body.State
-		if before == seam.GoalActive {
-			g.body.State = seam.GoalBlocked
-			g.body.Blocker = &seam.GoalBlocker{Kind: InterruptedBlockerKind, Cause: interruptedCause}
-			at := time.Now().UTC()
-			observed := g.revision()
-			revision := g.commitRevision(at)
-			g.body.Receipts = append(g.body.Receipts, seam.GoalReceipt{
-				ReceiptID: seam.NewOpaqueID(), CommandID: seam.NewOpaqueID(), GoalID: g.id(),
-				Revision: revision, State: seam.GoalBlocked, Action: seam.GoalBoundaryAction,
-				Actor: seam.GoalActorSystem, ObservedGoalRevision: observed, CreatedAt: at, Cancellation: "not_requested",
-			})
+		hostCut := lastDecisionInterruptedByHostShutdown(g)
+		changed := false
+		switch {
+		case before == seam.GoalActive && hostCut:
+			// The previous process recorded that its own shutdown cut this
+			// goal's turn: the goal stays active and the check-in continues it
+			// once (host_restart.go). Blocking it here would hand an orderly
+			// restart back to a human (gormlin_bugs:137).
+			log.Info("goal kept active at boot after host shutdown", "module", "goals", "receipt", true, "goal_id", job.ID,
+				"goal_revision", g.revision(), "decision", seam.GoalBoundaryInterruptedByHostShutdown, "effect", "the goal continues once after boot without a human Resume")
+		case before == seam.GoalBlocked && hostCut && g.body.Blocker != nil && g.body.Blocker.Kind == InterruptedBlockerKind:
+			// Repair: an earlier boot of a build without the case above blocked
+			// a goal whose turn was cut by host shutdown. Restore it to active.
+			restoreActive(g)
+			changed = true
+			log.Info("goal restored to active at boot after host shutdown", "module", "goals", "receipt", true, "goal_id", job.ID,
+				"goal_revision", g.revision(), "from_state", before, "repaired_blocker_kind", InterruptedBlockerKind, "effect", "the goal continues once after boot without a human Resume")
+		case before == seam.GoalActive:
+			blockInterrupted(g)
+			changed = true
 		}
 		derived, err := g.encode()
 		if err != nil {
 			return interrupted, err
 		}
-		if before != seam.GoalActive && derived.State == job.State && derived.Cause == job.Cause {
+		if !changed && derived.State == job.State && derived.Cause == job.Cause {
 			continue
 		}
 		if err := jobs.Write(derived); err != nil {
 			return interrupted, err
 		}
-		if before == seam.GoalActive {
+		if before == seam.GoalActive && changed {
 			interrupted++
 			logGoalLine(log, "goal interrupted at boot", before, g.body.State, "goal_id", job.ID, "goal_revision", g.revision(),
 				"from_state", before, "state", g.body.State, "blocker_kind", InterruptedBlockerKind, "blocker_cause", interruptedCause, "envelope_state", derived.State)
+			continue
+		}
+		if changed {
 			continue
 		}
 		log.Info("goal job envelope re-derived from goal state", "module", "goals", "goal_id", job.ID,
