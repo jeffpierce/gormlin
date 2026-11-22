@@ -217,7 +217,12 @@ func argvSh(command string) []string   { return []string{"-c", command} }
 // argvWSL runs bash inside the default WSL distro; command must already use
 // WSL-side paths (/mnt/c/Users/... not C:\Users\...) -- wsl.exe does not
 // translate paths embedded in text handed to the inner bash -lc.
-func argvWSL(command string) []string { return []string{"--", "bash", "-lc", command} }
+//
+// "--exec", not "--": with "--" wsl.exe hands the command line to the distro's
+// default shell, which expands $VAR and $(...) before bash -lc ever runs (bug
+// gormlin_bugs:79: `X=1; echo "X=$X"` printed `X=`). "--exec" runs bash
+// directly, so the script reaches it verbatim.
+func argvWSL(command string) []string { return []string{"--exec", "bash", "-lc", command} }
 
 func fileExists(p string) bool {
 	info, err := os.Stat(p)
