@@ -53,6 +53,11 @@ export interface JobCancelCommand {
   readonly expected_revision: number;
 }
 
+export interface JobDescendant {
+  readonly pid: number;
+  readonly image?: string;
+}
+
 export interface JobGoalChoice {
   readonly goal_id: string;
   readonly standing_agent_id: string;
@@ -132,6 +137,13 @@ export interface JobResultPublication {
   readonly created_at: string;
 }
 
+export interface JobRootExitNotice {
+  readonly root_exit_code: number;
+  readonly root_exited_at: string;
+  readonly descendants: readonly JobDescendant[];
+  readonly descendant_count: number;
+}
+
 export interface JobStatus {
   readonly job: JobRecord;
   readonly waiter?: JobWaiter;
@@ -147,6 +159,7 @@ export interface JobStatus {
   readonly resource_resolution_unavailable?: string;
   readonly output_error?: string;
   readonly owner_observation?: HostProcessObservation;
+  readonly root_exited_descendants_running?: JobRootExitNotice;
 }
 
 export interface JobTarget {

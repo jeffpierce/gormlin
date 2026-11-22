@@ -2,9 +2,31 @@ package exec
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
+
+// rootExitNotice says in words what condition root_exited_descendants_running
+// means: the command itself is done, with this exit status, and these processes
+// it started are still running inside the same job.
+func rootExitNotice(job seam.JobRecord, waiter seam.JobWaiter, n seam.JobRootExitNotice) string {
+	names := make([]string, 0, len(n.Descendants))
+	for _, d := range n.Descendants {
+		if d.Image == "" {
+			names = append(names, fmt.Sprintf("pid %d", d.PID))
+		} else {
+			names = append(names, fmt.Sprintf("%s (pid %d)", d.Image, d.PID))
+		}
+	}
+	text := fmt.Sprintf("The command's own process exited with status %d at %s, but %d process(es) it started are still running in its job: %s. "+
+		"They stay attached to job %s and are stopped if that job is cancelled. ", n.RootExitCode, n.RootExitedAt.Format("15:04:05Z07:00"),
+		n.DescendantCount, strings.Join(names, ", "), job.JobID)
+	if waiter.State == seam.JobWaiterTransferred {
+		text += "This call stopped waiting for them after a short grace."
+	}
+	return text
+}
 
 // backgroundNotice tells the model, in words, what a transferred waiter means:
 // the command is still running as a retained job, this turn no longer waits for

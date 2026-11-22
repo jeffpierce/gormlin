@@ -17,6 +17,9 @@ type JobStatus struct {
 	ResourceResolutionUnavailable string                  `json:"resource_resolution_unavailable,omitempty"`
 	OutputError                   string                  `json:"output_error,omitempty"`
 	OwnerObservation              *HostProcessObservation `json:"owner_observation,omitempty"`
+	// RootExited is set only while the job runs: its root process exited and
+	// the descendants it names are still alive inside the job.
+	RootExited *JobRootExitNotice `json:"root_exited_descendants_running,omitempty"`
 }
 
 // CommandJobs is the one tool/operator authority. Its inputs are host-stamped;

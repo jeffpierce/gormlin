@@ -15,12 +15,17 @@ import (
 // waiter, output parts and coverage remain available from retained Jobs; this
 // result never repeats their binding metadata or base64 output bytes.
 type ForegroundResult struct {
-	JobID                 seam.OpaqueID               `json:"job_id"`
-	JobAttemptID          seam.OpaqueID               `json:"job_attempt_id"`
-	Status                string                      `json:"status"`
-	JobState              seam.JobState               `json:"job_state"`
-	WaiterState           seam.JobWaiterState         `json:"waiter_state"`
-	Notice                string                      `json:"notice,omitempty"`
+	JobID        seam.OpaqueID       `json:"job_id"`
+	JobAttemptID seam.OpaqueID       `json:"job_attempt_id"`
+	Status       string              `json:"status"`
+	JobState     seam.JobState       `json:"job_state"`
+	WaiterState  seam.JobWaiterState `json:"waiter_state"`
+	Notice       string              `json:"notice,omitempty"`
+	// Condition is root_exited_descendants_running when the command's root
+	// process exited (exit_code) while processes it started are still alive in
+	// the job; Descendants names them. The job is not terminal.
+	Condition             string                      `json:"condition,omitempty"`
+	Descendants           []seam.JobDescendant        `json:"descendants,omitempty"`
 	Outcome               *seam.JobOutcome            `json:"outcome"`
 	ReasonCode            *string                     `json:"reason_code"`
 	Error                 string                      `json:"error,omitempty"`
@@ -141,6 +146,12 @@ func compactForeground(job seam.JobRecord, observation seam.JobForegroundResult)
 		JobState: status.Job.State, WaiterState: observation.Waiter.State,
 		Runtime: runtimeID, CWD: job.Command.ResolvedWorkdir, OutputState: "unavailable"}
 	result.Notice = backgroundNotice(job, observation.Waiter, status.Job.State)
+	if notice := status.RootExited; notice != nil && status.Job.State != seam.JobTerminal {
+		result.Condition, result.Descendants = seam.JobRootExitedDescendantsRunning, notice.Descendants
+		code := notice.RootExitCode
+		result.ExitCode = &code
+		result.Notice = rootExitNotice(job, observation.Waiter, *notice) + " " + result.Notice
+	}
 	if status.Job.State == seam.JobTerminal {
 		result.Status = "terminal"
 		if status.Job.Outcome != "" {
