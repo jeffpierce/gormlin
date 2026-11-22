@@ -13,7 +13,7 @@
 // candidate, so here it is rejected; with the dense arm degraded the rejection
 // names that. Dense and exact-anchor candidates keep their admission.
 //
-// Every decision logs one INFO line, bounded per run (whiffAdmissionLogCap) and
+// Only meaningful words count toward the 2: stopwords and 1-2 char tokens are\n// dropped first (whiff_stopwords.go; gormlin_bugs:54 live, "it,you,the" passed).\n// An all-stopword match is rejected as stopword_terms_only.\n//\n// Every decision logs one INFO line, bounded per run (whiffAdmissionLogCap) and
 // carrying at most whiffAdmissionLogTerms query terms of whiffAdmissionTermRunes
 // runes each: terms are the operator's own short query tokens, never a body.
 package palace
@@ -35,6 +35,7 @@ const (
 	whiffRuleSingleTermNeedsDense = "single_term_needs_dense"
 	whiffRuleSingleTermDenseDown  = "single_term_dense_unavailable"
 	whiffRuleTermsUnobserved      = "single_field_terms_unobserved"
+	whiffRuleStopwordsOnly        = "stopword_terms_only"
 	whiffRuleArmUnobserved        = "arm_unobserved"
 )
 
@@ -59,16 +60,24 @@ func whiffLexicalAdmission(arm WhiffArm, evidence *seam.PalaceRecallEvidence, de
 		// later stages already suppress it (whiff_arm_evidence.go).
 		return true, whiffRuleArmUnobserved
 	}
-	if len(evidence.BM25FMatchedTerms) >= 2 {
+	// Only meaningful words count: stopwords and 1-2 char tokens are dropped
+	// (whiff_stopwords.go), so "it/you/the" never makes a multi_term match.
+	terms, _ := whiffMeaningfulTerms(evidence.BM25FMatchedTerms)
+	if len(terms) >= 2 {
 		return true, whiffRuleMultiTerm
-	}
-	if denseDown {
-		return false, whiffRuleSingleTermDenseDown
 	}
 	if len(evidence.BM25FMatchedTerms) == 0 {
 		// The lexical arm cleared but published no term list: the count is
 		// unknown, so the candidate fails closed.
 		return false, whiffRuleTermsUnobserved
+	}
+	if len(terms) == 0 {
+		// Every matched term was a stopword; dense cannot rescue a lexical-only
+		// candidate whose lexical evidence is all filler.
+		return false, whiffRuleStopwordsOnly
+	}
+	if denseDown {
+		return false, whiffRuleSingleTermDenseDown
 	}
 	return false, whiffRuleSingleTermNeedsDense
 }
@@ -82,15 +91,16 @@ func (p *WhiffPipeline) admitWhiffCandidate(run *whiffRun, item seam.PalaceRecal
 		evidence = &seam.PalaceRecallEvidence{}
 	}
 	admitted, rule := whiffLexicalAdmission(arm, evidence, denseDown)
+	terms, dropped := whiffMeaningfulTerms(evidence.BM25FMatchedTerms)
 	run.admissionLogs++
 	switch {
 	case run.admissionLogs <= whiffAdmissionLogCap:
 		p.log.Info("whiff_admission", "module", string(seam.ModulePalaceToolFace),
 			"memory", fmt.Sprintf("%s:%d", item.Database, item.Memory.ID),
 			"arm", string(arm), "arms", whiffEvidenceArms(evidence), "admitted", admitted, "rule", rule,
-			"matched_term_count", len(evidence.BM25FMatchedTerms),
+			"matched_term_count", len(terms), "dropped_stopwords", dropped,
 			"matched_fields", evidence.BM25FMatchedFields,
-			"matched_terms", whiffBoundedTerms(evidence.BM25FMatchedTerms),
+			"matched_terms", whiffBoundedTerms(terms),
 			"dense_degraded", denseDown, "segment", segment)
 	case run.admissionLogs == whiffAdmissionLogCap+1:
 		p.log.Info("whiff_admission_log_capped", "module", string(seam.ModulePalaceToolFace),
