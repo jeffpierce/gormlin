@@ -137,7 +137,7 @@ func (b *browserWiring) issueNavigation(ctx context.Context, action, url string)
 		"expected_document_revision", r.ExpectedDocumentRevision, "action", action,
 		"requested_url", secureLogURL(b.tabSecure(b.adapter.currentHandle(ctx)), url), "outcome", r.Outcome,
 		"error_code", r.ErrorCode, "error", r.Error, "effect_started", r.EffectStarted,
-		"completion", r.Completion, "association", r.Association, "observation_wait", r.ObservationWait,
+		"completion", r.Completion, "association", r.Association, "observation_wait", r.ObservationWait, "title_observed", r.ObservedState.TitleObserved,
 		"elapsed_ms", r.SettledAt.Sub(r.IssuedAt).Milliseconds())
 	b.postState()
 	return r
@@ -163,8 +163,22 @@ func navigationCause(ctx context.Context) string {
 func (b *browserWiring) observationLocked() seam.BrowserObservation {
 	value := b.observation
 	value.URL, value.Title, value.Loading = b.url, b.title, b.loading
+	// A new document that has not yet reported its own title must not be paired
+	// with the previous page's title: report the title unknown instead.
+	value.TitleObserved = !b.titlePendingLocked()
+	if !value.TitleObserved {
+		value.Title = ""
+	}
 	return value
 }
+
+func (b *browserWiring) titlePendingLocked() bool {
+	tab := b.activeTabLocked()
+	return tab != nil && tab.titlePending
+}
+
+// titleGrace bounds how long a settled new document waits for its own title.
+const titleGrace = 750 * time.Millisecond
 
 // A bounded observation wait preserves usable sequential tool actions without
 // inventing command correlation. A newer document can belong to another actor;
@@ -172,20 +186,34 @@ func (b *browserWiring) observationLocked() seam.BrowserObservation {
 func (b *browserWiring) waitForBrowserObservation(ctx context.Context, priorDocument uint64) string {
 	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	var grace <-chan time.Time
 	for {
 		b.mu.Lock()
 		observed := b.observation.DocumentRevision > priorDocument && !b.loading
+		titlePending := observed && b.titlePendingLocked()
 		changed := b.observationChanged
 		attached := b.attached
 		b.mu.Unlock()
-		if observed {
+		if observed && !titlePending {
 			return "new_document_observed"
+		}
+		if titlePending && grace == nil {
+			timer := time.NewTimer(titleGrace)
+			defer timer.Stop()
+			grace = timer.C
+			b.log.Debug("browser navigation wait: new document observed before its title", "module", "browser",
+				"reason", "title_pending", "grace_ms", titleGrace.Milliseconds())
 		}
 		if !attached {
 			return "host_unavailable"
 		}
 		select {
 		case <-changed:
+		case <-grace:
+			b.log.Info("browser navigation wait: settled without the new document's title", "module", "browser",
+				"effect", "receipt_reports_title_observed_false", "reason", "title_not_reported_within_grace",
+				"grace_ms", titleGrace.Milliseconds())
+			return "new_document_observed"
 		case <-waitCtx.Done():
 			if ctx.Err() != nil {
 				return "cancelled"
