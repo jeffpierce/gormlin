@@ -27,6 +27,8 @@ type BrowserExtension struct {
 	IconDataURL string `json:"icon_data_url"`
 	// HasOptions is true when the manifest declares an options page.
 	HasOptions bool `json:"has_options"`
+	// HasPopup is true when the enabled extension declares a default action page.
+	HasPopup bool `json:"has_popup"`
 	// Managed is true when Gormlin installed it from a folder and owns the copy
 	// under the data root's extensions folder.
 	Managed bool `json:"managed"`
@@ -46,6 +48,7 @@ type BrowserExtensionAuthority interface {
 	RemoveExtension(ctx context.Context, id string) error
 	// OpenExtensionOptions opens the extension's options page in a browser tab.
 	OpenExtensionOptions(ctx context.Context, id string) error
+	OpenExtensionPopup(ctx context.Context, id string) error
 	// SubscribeExtensions calls notify with the full list after every change
 	// Chrome reports, from any source, until cancel is called.
 	SubscribeExtensions(notify func([]BrowserExtension)) (cancel func())

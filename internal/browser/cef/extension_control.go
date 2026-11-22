@@ -128,6 +128,7 @@ func (h *Host) ExtensionChooseFolder(ctx context.Context, folder string) (func()
 	if rc != 0 {
 		return nil, errors.New(causes[rc])
 	}
+	h.log.Debug("cef.extensions.folder_armed", "module", moduleBrowser, "managed_path", folder)
 	return func() {
 		_ = h.Do(func() error { C.shim_ext_dialog_disarm(); return nil })
 	}, nil

@@ -116,15 +116,14 @@ func (h *Host) extReinit(handle Handle) {
 }
 
 //export goCefExtDialog
-func goCefExtDialog(handle C.int, mode C.int, supplied C.int, expired C.int) {
+func goCefExtDialog(handle C.int, mode C.int, supplied C.int, expired C.int, armed C.int) {
 	h := getActiveHost()
 	if h == nil {
 		return
 	}
 	if supplied == 0 {
 		h.log.Warn("cef.extensions.folder_dialog_unanswered", "effect", "folder_dialog_not_answered", "module", moduleBrowser,
-			"handle", int(handle), "mode", int(mode), "arm_expired", expired != 0,
-			"cause", "the extension page opened a dialog that is not an armed open-folder chooser")
+			"handle", int(handle), "mode", int(mode), "armed", armed != 0, "arm_expired", expired != 0)
 		return
 	}
 	h.log.Info("cef.extensions.folder_dialog", "module", moduleBrowser, "receipt", true,

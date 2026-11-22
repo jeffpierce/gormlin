@@ -28,6 +28,9 @@ func claimWindowInstance(ctx context.Context, flags cliFlags, root string, log *
 		}
 		return holder, false, nil
 	}
+	if flags.restartRunning {
+		return claimRestartInstance(ctx, root, log)
+	}
 	payload := flags.activationURI
 	if payload == "" {
 		payload = singleinstance.FocusPayload

@@ -14,7 +14,7 @@ extern void goCefExtResult(int handle, const unsigned short* call_id,
 extern void goCefExtLoaded(int handle);
 extern void goCefExtLoadError(int handle, int code, const unsigned short* text,
                               int text_len);
-extern void goCefExtDialog(int handle, int mode, int supplied, int expired);
+extern void goCefExtDialog(int handle, int mode, int supplied, int expired, int armed);
 
 fp_string_list_alloc_t p_cef_string_list_alloc = NULL;
 fp_string_list_append_t p_cef_string_list_append = NULL;
@@ -165,8 +165,8 @@ int shim_ext_dialog_arm(const unsigned short* folder, int folder_len) {
 
 void shim_ext_dialog_disarm(void) { g_folder_len = 0; }
 
-/* Returns 1 (custom answer) only for the bound browser, an open-folder
- * dialog and a folder armed within the last 30 seconds; every other dialog gets Chrome's default chooser. */
+/* loadUnpacked's directory chooser can arrive as FILE_DIALOG_OPEN on Windows.
+ * Supply its managed directory only during the bound control browser's arm. */
 static int CEF_CALLBACK on_file_dialog(cef_dialog_handler_t* self,
     cef_browser_t* browser, cef_file_dialog_mode_t mode,
     const cef_string_t* title, const cef_string_t* default_file_path,
@@ -175,24 +175,29 @@ static int CEF_CALLBACK on_file_dialog(cef_dialog_handler_t* self,
   int handle = browser != NULL && browser->get_identifier != NULL
                    ? shim_table_find_by_browser_id(browser->get_identifier(browser)) : 0;
   int answered = 0;
-  int expired = g_folder_len > 0 && shim_now_ms() - g_folder_armed_ms > EXT_ARM_TTL_MS;
+  int armed = g_folder_len > 0;
+  int expired = armed && shim_now_ms() - g_folder_armed_ms > EXT_ARM_TTL_MS;
+  int open_chooser = mode == FILE_DIALOG_OPEN_FOLDER;
+#ifdef _WIN32
+  open_chooser = open_chooser || mode == FILE_DIALOG_OPEN;
+#endif
   (void)self; (void)title; (void)default_file_path; (void)accept_filters;
   (void)accept_extensions; (void)accept_descriptions;
   if (expired) g_folder_len = 0;
   if (handle != 0 && handle == g_ext_handle && g_folder_len > 0 &&
-      mode == FILE_DIALOG_OPEN_FOLDER && callback != NULL && callback->cont != NULL) {
+      open_chooser && callback != NULL && callback->cont != NULL) {
     cef_string_t path;
     cef_string_list_t list = p_cef_string_list_alloc();
     if (list != NULL) {
       shim_set_str(&path, g_folder, g_folder_len);
       p_cef_string_list_append(list, &path);
+      g_folder_len = 0;
       callback->cont(callback, list);
       p_cef_string_list_free(list);
-      g_folder_len = 0;
       answered = 1;
     }
   }
-  if (handle != 0 && handle == g_ext_handle) goCefExtDialog(handle, (int)mode, answered, expired);
+  if (handle != 0 && handle == g_ext_handle) goCefExtDialog(handle, (int)mode, answered, expired, armed);
   if (callback != NULL) callback->base.release(&callback->base);
   if (browser != NULL) browser->base.release(&browser->base);
   return answered;

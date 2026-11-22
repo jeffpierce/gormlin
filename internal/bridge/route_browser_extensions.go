@@ -1,7 +1,7 @@
 package bridge
 
 // route_browser_extensions.go -- gormlin.browser.extensions.v1, the Browser
-// toolbar's Extensions panel. One command schema carries the five operations
+// toolbar's Extensions panel. One command schema carries the operations
 // plus the folder chooser; the host answers each with one reply and pushes the
 // full list as an event after every change Chrome reports (see
 // browser_extensions_push.go). Chrome's profile is the one record of what is
@@ -56,7 +56,7 @@ func (r *Router) routeBrowserExtensions(env Envelope, deps Deps, log *slog.Logge
 		if cmd.ID == "" || cmd.Enabled == nil {
 			need = "id and enabled"
 		}
-	case BrowserExtensionsRemove, BrowserExtensionsOpenOptions:
+	case BrowserExtensionsRemove, BrowserExtensionsOpenOptions, BrowserExtensionsOpenPopup:
 		if cmd.ID == "" {
 			need = "id"
 		}
@@ -125,6 +125,8 @@ func (r *Router) runBrowserExtensions(ctx context.Context, env Envelope, deps De
 		err = authority.RemoveExtension(ctx, cmd.ID)
 	case BrowserExtensionsOpenOptions:
 		err = authority.OpenExtensionOptions(ctx, cmd.ID)
+	case BrowserExtensionsOpenPopup:
+		err = authority.OpenExtensionPopup(ctx, cmd.ID)
 	}
 	if err != nil {
 		logRefusalContext(log, "bridge: browser extensions refused", err, seam.CodeRouteUnavailable,

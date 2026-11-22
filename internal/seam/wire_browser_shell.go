@@ -122,6 +122,7 @@ const (
 	BrowserExtensionsSetEnabled  BrowserExtensionsAction = "set_enabled"
 	BrowserExtensionsRemove      BrowserExtensionsAction = "remove"
 	BrowserExtensionsOpenOptions BrowserExtensionsAction = "open_options"
+	BrowserExtensionsOpenPopup   BrowserExtensionsAction = "open_popup"
 )
 
 // BrowserExtensionsCommand is one Extensions panel request.

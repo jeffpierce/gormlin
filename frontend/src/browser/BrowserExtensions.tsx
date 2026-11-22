@@ -37,6 +37,7 @@ function ExtensionRow({ item, busy, anyBusy, confirming, onConfirm, api }: {
       onCheckedChange={(enabled) => api.setEnabled(item.id, enabled)} />
     {item.load_error !== '' && <p className="browser-extensions__error" role="alert">{item.load_error}</p>}
     <span className="browser-extensions__actions">
+      {item.has_popup && item.state === 'enabled' && <button type="button" className="target-size" disabled={anyBusy} aria-label={`Open ${item.name}`} onClick={() => api.openPopup(item.id)}>Open</button>}
       {item.has_options && <button type="button" className="target-size" disabled={anyBusy} aria-label={`Options for ${item.name}`} onClick={() => api.openOptions(item.id)}>Options</button>}
       {!confirming && <button type="button" className="target-size" disabled={anyBusy} aria-label={`Remove ${item.name}`} onClick={() => onConfirm(item.id)}>Remove</button>}
       {confirming && <span className="browser-extensions__confirm" role="group" aria-label={`Confirm removing ${item.name}`}>
@@ -51,11 +52,12 @@ function ExtensionRow({ item, busy, anyBusy, confirming, onConfirm, api }: {
 export interface BrowserExtensionsProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly onOpenTab: (url: string) => void;
   readonly disabled?: boolean;
 }
 
 /** Toolbar button and the panel listing the browser profile's extensions. The browser's panel state owns open. */
-export function BrowserExtensions({ open, onOpenChange, disabled = false }: BrowserExtensionsProps): ReactElement {
+export function BrowserExtensions({ open, onOpenChange, onOpenTab, disabled = false }: BrowserExtensionsProps): ReactElement {
   const api = useBrowserExtensions();
   const [confirming, setConfirming] = useState<string | null>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -65,6 +67,7 @@ export function BrowserExtensions({ open, onOpenChange, disabled = false }: Brow
   // The list is read when the panel opens, never on toolbar mount; a failed list is retried on the next open.
   useEffect(() => { if (open && extensions === null) refresh(); }, [open, extensions, refresh]);
   const close = (): void => { onOpenChange(false); setConfirming(null); };
+  const openTab = (url: string): void => { close(); onOpenTab(url); };
   return <span className="browser-extensions">
     <button type="button" data-browser-panel="extensions-toggle" className="browser-chrome__icon-button target-size" aria-label="Extensions" aria-expanded={open} title="Extensions" disabled={disabled} onClick={() => (open ? close() : onOpenChange(true))}>
       <PuzzleIcon />
@@ -72,8 +75,12 @@ export function BrowserExtensions({ open, onOpenChange, disabled = false }: Brow
     {open && <section ref={panelRef} className="browser-extensions__panel" aria-label="Extensions" data-browser-panel="extensions" data-browser-overlay="extensions" data-browser-overlay-rect="extensions"
       onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } }}>
       <header><strong>EXTENSIONS</strong>
-        <button type="button" className="target-size" disabled={anyBusy} onClick={api.addFromFolder}>{api.busy === 'install' ? 'Adding…' : 'Add from folder...'}</button>
         <button type="button" className="target-size" aria-label="Close extensions" onClick={close}>Close</button></header>
+      <div className="browser-extensions__actions" role="group" aria-label="Extension controls">
+        <button type="button" className="target-size" onClick={() => openTab('https://chromewebstore.google.com/')}>Chrome Web Store</button>
+        <button type="button" className="target-size" onClick={() => openTab('chrome://extensions/')}>Manage extensions</button>
+        <button type="button" className="target-size" disabled={anyBusy} onClick={api.addFromFolder}>{api.busy === 'install' ? 'Adding…' : 'Add from folder...'}</button>
+      </div>
       {api.error !== '' && <p className="browser-extensions__error" role="alert"><CodedMessage text={api.error} /> <button type="button" className="target-size" onClick={api.dismissError}>Dismiss</button></p>}
       {extensions === null ? (api.error === '' ? <p className="browser-extensions__empty" role="status">Reading the browser profile…</p> : null)
         : extensions.length === 0 ? <p className="browser-extensions__empty">No extensions are installed.</p>

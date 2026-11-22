@@ -32,4 +32,5 @@ const (
 	BrowserExtensionsSetEnabled  = seam.BrowserExtensionsSetEnabled
 	BrowserExtensionsRemove      = seam.BrowserExtensionsRemove
 	BrowserExtensionsOpenOptions = seam.BrowserExtensionsOpenOptions
+	BrowserExtensionsOpenPopup   = seam.BrowserExtensionsOpenPopup
 )

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -103,12 +104,16 @@ func (p *SocketPageChannel) finishPump(stage string, err error) {
 
 // Peer close text and message bodies are untrusted and must never enter logs.
 func (p *SocketPageChannel) report(stage string, err error) {
+	level := slog.LevelWarn
+	if IsViewerDisconnect(err) {
+		level = slog.LevelDebug
+	}
 	var peer *websocket.CloseError
 	if errors.As(err, &peer) {
-		p.log.Warn("lanui page transport", "stage", stage, "close_code", peer.Code)
+		p.log.Log(context.Background(), level, "lanui page transport", "module", "bridge", "stage", stage, "close_code", peer.Code)
 		return
 	}
-	p.log.Warn("lanui page transport", "stage", stage, "cause", err.Error())
+	p.log.Log(context.Background(), level, "lanui page transport", "module", "bridge", "stage", stage, "cause", err.Error())
 }
 func (p *SocketPageChannel) readPump() error {
 	p.conn.SetPongHandler(func(string) error {

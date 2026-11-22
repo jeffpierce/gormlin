@@ -220,7 +220,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	w.startRecoveryObservers()
 	w.startGoalCheckIns()
 	w.repost()
-	return w.runWindowLifetime(quitContext, host, exitAfterSeconds, recovery.Lost())
+	return w.runWindowLifetime(quitContext, host, exitAfterSeconds, recovery.Lost(), d.activation.restart)
 }
 
 // ## Amendment record (2026-09-24)

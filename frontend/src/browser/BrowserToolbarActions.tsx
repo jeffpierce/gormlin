@@ -29,7 +29,7 @@ export function BrowserToolbarActions({ state, navigationDisabled, nativeLoading
     </button>
     <WebMCPSiteTools open={panels.open === 'site_tools'} onOpenChange={panel('site_tools')} />
     <BrowserDownloads downloads={state.downloads ?? []} open={panels.open === 'downloads'} disabled={navigationDisabled} onOpenChange={panel('downloads')} onAction={onAction} />
-    <BrowserExtensions open={panels.open === 'extensions'} onOpenChange={panel('extensions')} />
+    <BrowserExtensions open={panels.open === 'extensions'} onOpenChange={panel('extensions')} onOpenTab={(url) => onNavigate('new_tab', url)} />
     <BrowserCommandMenu state={state} nativeLoading={nativeLoading} onBookmarks={() => panels.show('bookmarks')} onSitePermissions={() => panels.show('site_rules')} onNavigate={onNavigate} onAction={onAction} />
   </>;
 }

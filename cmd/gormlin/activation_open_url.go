@@ -104,6 +104,17 @@ func (r *activationRelay) openTargetNow(source, raw string) {
 // deliverForwarded is the pipe listener's entry: a second launch handed this
 // primary a payload. A forwarded link also records that it crossed over.
 func (r *activationRelay) deliverForwarded(payload string) {
+	if payload == restartInstancePayload {
+		select {
+		case r.restart <- struct{}{}:
+			r.log.Info("app.restart.requested", "module", "singleinstance", "receipt", true,
+				"decision", "orderly_quit_requested")
+		default:
+			r.log.Info("app.restart.requested", "module", "singleinstance", "receipt", true,
+				"decision", "quit_already_queued")
+		}
+		return
+	}
 	if raw, isTarget := singleinstance.OpenURLTarget(payload); isTarget {
 		r.log.Info("forwarded_to_running_instance", "module", string(seam.ModuleBrowser), "receipt", true,
 			"source", defaultbrowser.SourceForwarded, "payload_bytes", len(payload))

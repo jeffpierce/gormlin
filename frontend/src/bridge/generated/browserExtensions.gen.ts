@@ -12,13 +12,14 @@ export interface BrowserExtension {
   readonly state: BrowserExtensionState;
   readonly icon_data_url: string;
   readonly has_options: boolean;
+  readonly has_popup: boolean;
   readonly managed: boolean;
   readonly load_error?: string;
 }
 
 export type BrowserExtensionState = 'enabled' | 'disabled' | 'terminated' | 'blocklisted';
 
-export type BrowserExtensionsAction = 'list' | 'pick_folder' | 'install' | 'set_enabled' | 'remove' | 'open_options';
+export type BrowserExtensionsAction = 'list' | 'pick_folder' | 'install' | 'set_enabled' | 'remove' | 'open_options' | 'open_popup';
 
 export interface BrowserExtensionsCommand {
   readonly action: BrowserExtensionsAction;

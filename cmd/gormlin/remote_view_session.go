@@ -83,5 +83,10 @@ func (v *remoteView) serveViewer(ctx context.Context, ch *lanui.SocketPageChanne
 		return fmt.Errorf("start viewer session: %w", err)
 	}
 	v.w.log.Info("remote viewer connected", "module", "bridge", "receipt", true, "endpoint", endpoint.EndpointID, "conversation_id", target)
-	return ch.Serve(ctx)
+	result = ch.Serve(ctx)
+	if lanui.IsViewerDisconnect(result) {
+		v.w.log.Info("remote viewer disconnected", "module", "bridge", "endpoint", endpoint.EndpointID, "conversation_id", target)
+		return nil
+	}
+	return result
 }

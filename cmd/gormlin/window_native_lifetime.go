@@ -126,7 +126,7 @@ func (w *windowStartup) shutdown() error {
 		time.Sleep(50 * time.Millisecond)
 	}
 }
-func (w *windowStartup) runWindowLifetime(requests context.Context, host *cef.Host, exitAfter int, lost <-chan struct{}) (string, error) {
+func (w *windowStartup) runWindowLifetime(requests context.Context, host *cef.Host, exitAfter int, lost, restart <-chan struct{}) (string, error) {
 	// Boot owns the diagnostic deadline. Consume its request once; Stay must
 	// not be followed by a second timer representing the same quit intent.
 	interrupted := requests.Done()
@@ -140,6 +140,8 @@ func (w *windowStartup) runWindowLifetime(requests context.Context, host *cef.Ho
 		case <-host.QuitRequests():
 		case <-signals:
 			reason = "interrupt"
+		case <-restart:
+			reason = "restart-requested"
 		case <-platform:
 		case <-interrupted:
 			reason = "interrupt"
@@ -159,6 +161,9 @@ func (w *windowStartup) runWindowLifetime(requests context.Context, host *cef.Ho
 				return reason, w.shutdownOwners()
 			}
 			if errors.Is(err, cef.ErrCloseDeclined) {
+				if reason == "restart-requested" {
+					w.log.Info("app.restart.declined", "module", "singleinstance", "receipt", true, "cause", "page_close_declined")
+				}
 				break
 			}
 			// Observation budgets are not quit decisions. Keep the shell, callbacks,

@@ -40,6 +40,7 @@ type cliFlags struct {
 	showVersion                bool
 	dumpTranscript             bool
 	noWindow                   bool
+	restartRunning             bool
 	noActivationRegistration   bool
 	autorunStage               string
 	exitAfterSeconds           int
@@ -117,6 +118,7 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 	fs.BoolVar(&flags.showVersion, "version", false, "print the version and exit")
 	fs.BoolVar(&flags.dumpTranscript, "dump-transcript", false, "print the standing main transcript as unredacted JSON (may contain secrets) and exit")
 	fs.BoolVar(&flags.noWindow, "no-window", false, "boot headless: run the boot stages without opening the shell window")
+	fs.BoolVar(&flags.restartRunning, "restart-running", false, "ask the running app for this profile to quit, then start this build after it releases the profile")
 	fs.BoolVar(&flags.noActivationRegistration, "no-activation-registration", false,
 		"Windows diagnostics only: skip OS gormlin: protocol registration; keep the local activation listener and routing")
 	fs.StringVar(&flags.autorunStage, "autorun-stage", "",
@@ -154,6 +156,14 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 	if flags.debugList {
 		fmt.Fprintln(stdout, diag.RenderDebugList(registryNames()))
 		return exitOK
+	}
+	if flags.restartRunning && (flags.noWindow || flags.dumpTranscript || flags.adoptProfileFrom != "" || notificationLaunch || linkLaunch || linkTooLong) {
+		fmt.Fprintln(stderr, "gormlin: --restart-running requires an ordinary windowed launch for an existing profile")
+		return exitUsage
+	}
+	if flags.restartRunning && gate.EngineMissing {
+		fmt.Fprintln(stderr, "gormlin: --restart-running requires a usable browser engine in the replacement build")
+		return exitFailure
 	}
 	if flags.noActivationRegistration && runtime.GOOS != "windows" {
 		fmt.Fprintln(stderr, "gormlin: --no-activation-registration is available only on Windows")

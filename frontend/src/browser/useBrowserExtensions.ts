@@ -20,6 +20,7 @@ export interface BrowserExtensionsApi {
   readonly setEnabled: (id: string, enabled: boolean) => void;
   readonly remove: (id: string) => void;
   readonly openOptions: (id: string) => void;
+  readonly openPopup: (id: string) => void;
   readonly dismissError: () => void;
 }
 
@@ -81,6 +82,7 @@ export function useBrowserExtensions(): BrowserExtensionsApi {
   const setEnabled = useCallback((id: string, enabled: boolean): void => { void run(id, async () => { await send({ action: 'set_enabled', id, enabled }); }); }, [run, send]);
   const remove = useCallback((id: string): void => { void run(id, async () => { await send({ action: 'remove', id }); }); }, [run, send]);
   const openOptions = useCallback((id: string): void => { void run(id, async () => { await send({ action: 'open_options', id }); }); }, [run, send]);
+  const openPopup = useCallback((id: string): void => { void run(id, async () => { await send({ action: 'open_popup', id }); }); }, [run, send]);
   const dismissError = useCallback((): void => setError(''), []);
-  return { extensions, error, busy, refresh, addFromFolder, setEnabled, remove, openOptions, dismissError };
+  return { extensions, error, busy, refresh, addFromFolder, setEnabled, remove, openOptions, openPopup, dismissError };
 }

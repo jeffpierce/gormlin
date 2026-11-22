@@ -14,6 +14,9 @@
 #include "shim_child_process_windows.h"
 #include <stdio.h>
 
+void shim_page_stack_visibility(int handle, HWND hwnd, int show);
+void shim_page_stack_reconcile(void);
+
 fp_execute_process_t p_cef_execute_process = NULL;
 fp_api_hash_t p_cef_api_hash = NULL;
 fp_initialize_t p_cef_initialize = NULL;
@@ -217,7 +220,11 @@ int shim_start(const unsigned short* content_dir, int content_len,
   return 0;
 }
 
-void shim_do_work(void) { p_cef_do_message_loop_work(); shim_lifecycle_poll_windows(); }
+void shim_do_work(void) {
+  p_cef_do_message_loop_work();
+  shim_lifecycle_poll_windows();
+  shim_page_stack_reconcile();
+}
 
 int shim_set_bounds(int handle, int x, int y, int w, int h,
                     unsigned int* win32_error) {
@@ -254,7 +261,11 @@ void shim_show(int handle, int show) {
   cef_browser_host_t* host = br->get_host(br);
   if (host == NULL) return;
   cef_window_handle_t hwnd = host->get_window_handle(host);
-  if (hwnd != NULL) ShowWindow((HWND)hwnd, show ? SW_SHOW : SW_HIDE);
+  if (hwnd != NULL) {
+    ShowWindow((HWND)hwnd, show ? SW_SHOW : SW_HIDE);
+    shim_page_stack_visibility(handle, (HWND)hwnd, show);
+    shim_page_stack_reconcile();
+  }
   shim_owner_refresh(handle);
   host->base.release(&host->base);
 }

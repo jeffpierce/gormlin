@@ -84,3 +84,22 @@ func (a *Authority) OpenExtensionOptions(ctx context.Context, id string) error {
 	}
 	return a.openTab(ctx, "chrome-extension://"+id+"/"+strings.TrimPrefix(e.optionsPage, "/"))
 }
+
+// OpenExtensionPopup opens the manifest's default popup document in a tab.
+// This fallback does not dispatch a Chrome toolbar click or grant activeTab.
+func (a *Authority) OpenExtensionPopup(ctx context.Context, id string) error {
+	if err := checkID(id); err != nil {
+		return err
+	}
+	e, err := a.find(ctx, id)
+	if err != nil {
+		return err
+	}
+	if e.ext.State != seam.BrowserExtensionEnabled {
+		return refused("Enable the extension before opening it.")
+	}
+	if e.popupPage == "" {
+		return refused("This extension has no default popup page available.")
+	}
+	return a.openTab(ctx, "chrome-extension://"+id+"/"+strings.TrimLeft(e.popupPage, "/"))
+}

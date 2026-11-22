@@ -47,8 +47,9 @@ func activationArgument(args []string) (string, bool) {
 
 // activationRelay joins the activation source to the alerts authority.
 type activationRelay struct {
-	ctx context.Context
-	log *slog.Logger
+	ctx     context.Context
+	log     *slog.Logger
+	restart chan struct{}
 
 	mu        sync.Mutex
 	authority *alerts.Authority
@@ -66,7 +67,7 @@ func newActivationRelay(ctx context.Context, log *slog.Logger) *activationRelay 
 	if log == nil {
 		log = slog.Default()
 	}
-	relay := &activationRelay{ctx: ctx, log: log}
+	relay := &activationRelay{ctx: ctx, log: log, restart: make(chan struct{}, 1)}
 	// macOS hands a notification click to this process directly; it joins the
 	// same relay (held until the authority binds) as a Windows protocol launch.
 	alerts.SetNativeActivationReceiver(relay.Deliver)
