@@ -147,7 +147,22 @@ func pairForAssistant(bodies transcriptBodyIndex, assistant transcriptFileLine) 
 	return pair, found, nil
 }
 
+// committedSnapshot is the committed head and messages, each message a copy
+// the caller owns and may change.
 func (f *TranscriptFiles) committedSnapshot(ctx context.Context, conversationID string) (Head, []Message, error) {
+	return f.committedMessages(ctx, conversationID, true)
+}
+
+// committedView is committedSnapshot for a reader that only reads: its
+// messages share their content, inbox items and other parts with the parsed
+// transcript, which only ever appends lines, so nothing is copied. The caller
+// must not change any part of them. The hydrate reply uses it: it encodes the
+// messages and drops them.
+func (f *TranscriptFiles) committedView(ctx context.Context, conversationID string) (Head, []Message, error) {
+	return f.committedMessages(ctx, conversationID, false)
+}
+
+func (f *TranscriptFiles) committedMessages(ctx context.Context, conversationID string, detach bool) (Head, []Message, error) {
 	if err := ctx.Err(); err != nil {
 		return Head{}, nil, err
 	}
@@ -156,15 +171,23 @@ func (f *TranscriptFiles) committedSnapshot(ctx context.Context, conversationID 
 	if err != nil {
 		return Head{}, nil, err
 	}
-	p, err := projectCommitted(conversationID, state.ordered)
-	if err != nil {
-		return Head{}, nil, err
+	fold := state.committedOf(conversationID)
+	if fold.err != nil {
+		return Head{}, nil, fold.err
 	}
+	p := fold.p
 	if len(p.heads) == 0 {
 		return Head{}, nil, &NotFoundError{ConversationID: conversationID}
 	}
-	var messages []Message
+	var messages []Message // nil, not empty, for a conversation with no messages
+	if len(p.lines) > 0 {
+		messages = make([]Message, 0, len(p.lines))
+	}
 	for _, line := range p.lines {
+		if !detach {
+			messages = append(messages, sharedMessage(line.Message))
+			continue
+		}
 		m, err := detachedMessage(line.Message)
 		if err != nil {
 			return Head{}, nil, err
@@ -183,9 +206,14 @@ func detachedMessage(m *TranscriptFileMessage) (Message, error) {
 	if err := json.Unmarshal(raw, &copy); err != nil {
 		return Message{}, err
 	}
-	return Message{MessageID: copy.MessageID, ConversationID: copy.ConversationID, Generation: copy.Generation,
-		Role: copy.Role, OperationID: copy.OperationID, Outcome: copy.Outcome, CreatedAt: copy.CreatedAt,
-		Content: copy.Content, InboxItems: copy.InboxItems, AcceptedAt: copy.AcceptedAt,
-		WorkingTurns: copy.WorkingTurns, Provenance: copy.Provenance, AgentDefinition: copy.AgentDefinition,
-		FinalAssistantReport: copy.FinalAssistantReport, SentKeyframe: copy.SentKeyframe, HostPromptAppends: copy.HostPromptAppends}, nil
+	return sharedMessage(&copy), nil
+}
+
+// sharedMessage is the message of a transcript line with its parts shared.
+func sharedMessage(m *TranscriptFileMessage) Message {
+	return Message{MessageID: m.MessageID, ConversationID: m.ConversationID, Generation: m.Generation,
+		Role: m.Role, OperationID: m.OperationID, Outcome: m.Outcome, CreatedAt: m.CreatedAt,
+		Content: m.Content, InboxItems: m.InboxItems, AcceptedAt: m.AcceptedAt,
+		WorkingTurns: m.WorkingTurns, Provenance: m.Provenance, AgentDefinition: m.AgentDefinition,
+		FinalAssistantReport: m.FinalAssistantReport, SentKeyframe: m.SentKeyframe, HostPromptAppends: m.HostPromptAppends}
 }

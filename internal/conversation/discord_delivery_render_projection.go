@@ -94,7 +94,7 @@ func renderCommittedDiscordProjection(ctx context.Context, delivery seam.Discord
 	if err != nil {
 		return discordProjection{}, nil, err
 	}
-	ref, err := readTranscriptRef(ctx, string(delivery.ConversationID), "result", string(delivery.OperationID))
+	ref, err := files.readTranscriptRef(ctx, string(delivery.ConversationID), "result", string(delivery.OperationID))
 	if err != nil {
 		return discordProjection{}, nil, err
 	}

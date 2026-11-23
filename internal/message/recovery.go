@@ -15,11 +15,11 @@ func (a *Authority) InspectRecovery(ctx context.Context, request seam.RecoveryIn
 	if err != nil {
 		return reply, err
 	}
-	transcript, err := a.store.LoadTranscript(ctx, request.ConversationID)
+	durable, err := seam.ReadConversationIdentity(ctx, a.store, request.ConversationID)
 	if err != nil {
 		return reply, err
 	}
-	c := transcript.Conversation
+	c := durable
 	reply.HeadID, reply.Generation = c.HeadID, c.Generation
 	if !recoveryHeadMatches(c, request.ExpectedHeadID, request.ExpectedGeneration) {
 		reply.Error = recoveryFailure("recovery_head_stale", "Saved conversation changed; refresh before inspecting recovery.")
@@ -94,11 +94,11 @@ func (a *Authority) ContinueRecovery(ctx context.Context, request seam.RecoveryC
 		return reply, nil
 	}
 	defer a.releaseRecovery(request.ConversationID)
-	transcript, err := a.store.LoadTranscript(ctx, request.ConversationID)
+	durable, err := seam.ReadConversationIdentity(ctx, a.store, request.ConversationID)
 	if err != nil {
 		return reply, err
 	}
-	c := transcript.Conversation
+	c := durable
 	reply.HeadID, reply.Generation = c.HeadID, c.Generation
 	if !recoveryHeadMatches(c, request.ExpectedHeadID, request.ExpectedGeneration) {
 		reply.Error = recoveryFailure("recovery_head_stale", "Saved conversation changed; refresh the recovery state.")

@@ -58,11 +58,11 @@ func (a *Authority) adoptionContext(ctx context.Context, request seam.RecoveryPr
 	if request.AttemptOperationID == "" {
 		return fail("adoption_attempt_required")
 	}
-	transcript, err := a.store.LoadTranscript(ctx, request.ConversationID)
+	durable, err := seam.ReadConversationIdentity(ctx, a.store, request.ConversationID)
 	if err != nil {
 		return fail("adoption_conversation_unavailable")
 	}
-	c = transcript.Conversation
+	c = durable
 	if !recoveryHeadMatches(c, request.ExpectedHeadID, request.ExpectedGeneration) {
 		return fail("adoption_head_stale")
 	}

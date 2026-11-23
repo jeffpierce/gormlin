@@ -91,12 +91,12 @@ func (a *Authority) finishStop(ctx context.Context, store seam.RecoveryStopStore
 	}
 	// Another host may have committed the original turn while this connection
 	// waited. Return current local coordinates and remove resolved actions.
-	transcript, err := a.store.LoadTranscript(persistCtx, intent.Request.ConversationID)
+	durable, err := seam.ReadConversationIdentity(persistCtx, a.store, intent.Request.ConversationID)
 	if err != nil {
 		return reply, err
 	}
-	evidence.Conversation = transcript.Conversation
-	reply.HeadID, reply.Generation = transcript.Conversation.HeadID, transcript.Conversation.Generation
+	evidence.Conversation = durable
+	reply.HeadID, reply.Generation = durable.HeadID, durable.Generation
 	attempts, err := recoveryStore.LoadRecoveryAttempts(persistCtx, intent.Request.ConversationID, intent.Request.AttemptOperationID)
 	if err != nil {
 		return reply, err

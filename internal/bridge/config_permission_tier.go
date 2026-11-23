@@ -13,14 +13,14 @@ func composerPermissionTier(ctx context.Context, deps Deps, view seam.ConfigView
 		if deps.Store == nil {
 			return seam.ResolvedPermissionTier{}, fmt.Errorf("conversation identity reader unavailable")
 		}
-		transcript, err := deps.Store.LoadTranscript(ctx, conversation)
+		durable, err := seam.ReadConversationIdentity(ctx, deps.Store, conversation)
 		if err != nil {
 			return seam.ResolvedPermissionTier{}, err
 		}
-		if transcript.Conversation.ConversationID != conversation || transcript.Conversation.StandingAgentID == "" {
+		if durable.ConversationID != conversation || durable.StandingAgentID == "" {
 			return seam.ResolvedPermissionTier{}, fmt.Errorf("conversation standing agent identity unavailable")
 		}
-		agent = transcript.Conversation.StandingAgentID
+		agent = durable.StandingAgentID
 	}
 	return seam.ResolveConfiguredPermissionTier(view.General, conversation, agent, seam.ConfigRevisionInt(int64(view.Revision)))
 }

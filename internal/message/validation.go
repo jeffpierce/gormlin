@@ -31,7 +31,7 @@ func (a *Authority) validateConversation(ctx context.Context, cmd seam.SendComma
 // Caller head/generation are observations. Only the conversation identity and
 // standing owner determine which durable conversation a new send may use.
 func (a *Authority) currentConversation(ctx context.Context, cmd seam.SendCommand) (seam.Conversation, *seam.TypedError) {
-	transcript, err := a.store.LoadTranscript(ctx, cmd.ConversationID)
+	durable, err := seam.ReadConversationIdentity(ctx, a.store, cmd.ConversationID)
 	if err != nil {
 		return seam.Conversation{}, &seam.TypedError{
 			Code: seam.CodeGenerationStale, Phase: seam.PhaseValidation,
@@ -42,7 +42,7 @@ func (a *Authority) currentConversation(ctx context.Context, cmd seam.SendComman
 				Message: err.Error()},
 		}
 	}
-	if transcript.Conversation.ConversationID != cmd.ConversationID || transcript.Conversation.StandingAgentID != cmd.StandingAgentID {
+	if durable.ConversationID != cmd.ConversationID || durable.StandingAgentID != cmd.StandingAgentID {
 		return seam.Conversation{}, &seam.TypedError{
 			Code: seam.CodeGenerationStale, Phase: seam.PhaseValidation,
 			Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
@@ -50,11 +50,11 @@ func (a *Authority) currentConversation(ctx context.Context, cmd seam.SendComman
 			Message: "conversation does not belong to the selected standing agent",
 			UnderlyingCause: seam.UnderlyingCause{Source: "seam.MessageStore", Type: "conversation_owner_mismatch",
 				Message: fmt.Sprintf("caller standing=%s conversation=%s; durable standing=%s conversation=%s",
-					cmd.StandingAgentID, cmd.ConversationID, transcript.Conversation.StandingAgentID, transcript.Conversation.ConversationID)},
+					cmd.StandingAgentID, cmd.ConversationID, durable.StandingAgentID, durable.ConversationID)},
 		}
 	}
 
-	return transcript.Conversation, nil
+	return durable, nil
 }
 
 func (a *Authority) validate(ctx context.Context, cmd seam.SendCommand) (seam.BindingCoordinate, *seam.TypedError) {

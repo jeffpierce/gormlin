@@ -80,8 +80,9 @@ func (f *TranscriptFiles) appendLineLocked(conversationID string, line transcrip
 				}
 			}
 		}
-		candidate := append(append([]transcriptFileLine(nil), state.ordered...), line)
-		if _, err := projectCommitted(conversationID, candidate); err != nil {
+		// The state's fold already holds every retained line; only this new
+		// one is tried against it (committedFold.admits).
+		if err := state.committedOf(conversationID).admits(line); err != nil {
 			return TranscriptFileRef{}, err
 		}
 	}
