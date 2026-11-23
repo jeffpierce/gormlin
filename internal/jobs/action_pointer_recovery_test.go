@@ -14,7 +14,7 @@ import (
 func TestCorruptActionPointerRetainsEvidenceAndControl(t *testing.T) {
 	ctx := context.Background()
 	h, store, job := actionFixture(t)
-	firstCommand := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "before-pointer-damage", ExpectedRevision: 1}
+	firstCommand := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "before-pointer-damage"}
 	first, err := store.AdmitCancel(ctx, firstCommand)
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +32,7 @@ func TestCorruptActionPointerRetainsEvidenceAndControl(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	secondCommand := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "after-pointer-damage", ExpectedRevision: 1}
+	secondCommand := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "after-pointer-damage"}
 	second, err := store.AdmitCancel(ctx, secondCommand)
 	if err != nil {
 		t.Fatalf("new control after corrupt pointer: %v", err)
@@ -61,7 +61,7 @@ func TestCorruptActionPointerRetainsEvidenceAndControl(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(dir, pointer), []byte("{broken generation"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	thirdCommand := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "after-generation-damage", ExpectedRevision: 1}
+	thirdCommand := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "after-generation-damage"}
 	third, err := store.AdmitCancel(ctx, thirdCommand)
 	if err != nil {
 		t.Fatalf("new control after corrupt generation: %v", err)

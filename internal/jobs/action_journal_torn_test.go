@@ -95,11 +95,6 @@ func TestActionJournalInterruptedPreparationAndTornTail(t *testing.T) {
 	if err != nil || !result.Replayed || result.Action.Receipt.ReceiptID != after.Receipt.ReceiptID {
 		t.Fatalf("known action replay changed after damage: %+v: %v", result, err)
 	}
-	changed := known
-	changed.ExpectedRevision++
-	if _, err = s.AdmitCancel(ctx, changed); err == nil {
-		t.Fatal("changed known action was accepted as an exact replay")
-	}
 	newCommand := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "after-corruption"}
 	result, err = s.AdmitCancel(ctx, newCommand)
 	if err != nil || result.Replayed || !slices.Contains(result.Action.Receipt.ReplayIdentityUncertainties, seam.JobReplayPriorTargetUnknown) {

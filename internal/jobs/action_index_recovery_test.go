@@ -15,12 +15,12 @@ import (
 func TestDamagedActionIndexRequiresProvenIdentity(t *testing.T) {
 	ctx := context.Background()
 	h, store, job := actionFixture(t)
-	first := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "first", ExpectedRevision: 1}
+	first := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "first"}
 	admitted, err := store.AdmitCancel(ctx, first)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = store.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "second", ExpectedRevision: 1}); err != nil {
+	if _, err = store.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "second"}); err != nil {
 		t.Fatal(err)
 	}
 	damaged := []byte("{damaged-index")
@@ -45,7 +45,7 @@ func TestDamagedActionIndexRequiresProvenIdentity(t *testing.T) {
 	if err != nil || string(copy) != string(damaged) {
 		t.Fatalf("damaged bytes changed: %q, %v", copy, err)
 	}
-	unknown := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "unknown", ExpectedRevision: 1}
+	unknown := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "unknown"}
 	if err := os.WriteFile(actionIndexPath(dir, unknown.CommandID), damaged, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestDamagedActionIndexRequiresProvenIdentity(t *testing.T) {
 func TestOversizedActionIndexUsesSeparateProgress(t *testing.T) {
 	ctx := context.Background()
 	h, store, job := actionFixture(t)
-	command := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "original", ExpectedRevision: 1}
+	command := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "original"}
 	admitted, err := store.AdmitCancel(ctx, command)
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +102,7 @@ func TestOversizedActionIndexUsesSeparateProgress(t *testing.T) {
 	if _, err := store.SetAction(ctx, job.JobTarget, command.CommandID, job.Owner, seam.JobActionRequested, "requested"); err == nil {
 		t.Fatal("advanced action with unknown prior progress")
 	}
-	if _, err := store.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "new", ExpectedRevision: 1}); err != nil {
+	if _, err := store.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "new"}); err != nil {
 		t.Fatalf("independent control blocked: %v", err)
 	}
 }

@@ -16,7 +16,7 @@ import (
 func TestLockedActionIndexUsesSeparateProgress(t *testing.T) {
 	ctx := context.Background()
 	h, store, job := actionFixture(t)
-	command := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "locked", ExpectedRevision: 1}
+	command := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "locked"}
 	admitted, err := store.AdmitCancel(ctx, command)
 	if err != nil {
 		t.Fatal(err)
@@ -39,7 +39,7 @@ func TestLockedActionIndexUsesSeparateProgress(t *testing.T) {
 	}
 	store = NewStore(h, nil)
 	replayed, replayErr := store.AdmitCancel(ctx, command)
-	_, newErr := store.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "new", ExpectedRevision: 1})
+	_, newErr := store.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "new"})
 	if err = windows.CloseHandle(handle); err != nil {
 		t.Fatal(err)
 	}

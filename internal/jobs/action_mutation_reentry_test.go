@@ -31,7 +31,7 @@ func (sink *replayOnJobNotice) Changed(_ seam.StateTopic, _ string, _ int64) {
 
 func TestActionNotificationCanReplaySameCommand(t *testing.T) {
 	h, store, job := actionFixture(t)
-	command := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "reentry", ExpectedRevision: 1}
+	command := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "reentry"}
 	sink := &replayOnJobNotice{store: store, command: command, result: make(chan error, 1)}
 	h.Jobs.SetStateChangeSink(sink)
 	if _, err := store.AdmitCancel(context.Background(), command); err != nil {

@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -17,40 +18,25 @@ func (s *Store) FenceForeground(ctx context.Context, target seam.JobWaiterIdenti
 	if reason != seam.JobFenceParentCancelled && reason != seam.JobFenceExecutionDeadline {
 		return seam.JobForegroundFence{}, jobErr(seam.CodeJobInvalid, "foreground fence reason is invalid")
 	}
+	// The fence id is derived from the waiter and reason, so the only replay to
+	// find is this job's own journal; no other job's files are read.
 	commandID := stableFenceID(target, reason)
 	if s == nil || s.jobs == nil {
 		return seam.JobForegroundFence{}, jobErr(seam.CodeJobInvalid, "job files are unavailable")
 	}
-	file, _, err := s.jobs.ReadRetained(string(target.JobID))
-	if err != nil {
-		return seam.JobForegroundFence{}, storeErr("read foreground job", err)
-	}
-	identity, err := decodeBody(file, target.JobTarget)
-	if err != nil {
-		return seam.JobForegroundFence{}, err
-	}
-	release, global, err := s.acquireGlobalActionKeyForControl(ctx, target.JobTarget, identity.Record.Producer.PrincipalID, commandID)
-	if err != nil {
-		return seam.JobForegroundFence{}, err
-	}
-	defer func() {
-		if release != nil {
-			release()
-		}
-	}()
+	arrived := time.Now()
 	finish, err := s.beginMutation(ctx, target.JobID)
 	if err != nil {
 		return seam.JobForegroundFence{}, err
 	}
-	defer s.unlockMutation(func() {
-		finish()
-		release()
-		release = nil
-	})
+	waited := time.Since(arrived)
+	defer s.unlockMutation(finish)
+	looked := time.Now()
 	b, action, _, committed, err := s.lockActionLookup(ctx, target.JobTarget, commandID, false)
 	if err != nil {
 		return seam.JobForegroundFence{}, err
 	}
+	lookupMS := time.Since(looked).Milliseconds()
 	job := b.Record
 	if !sameOwner(job.Owner, owner) {
 		return seam.JobForegroundFence{}, jobErr(seam.CodeJobDenied, "foreground fence owner does not match job admission")
@@ -60,13 +46,10 @@ func (s *Store) FenceForeground(ctx context.Context, target seam.JobWaiterIdenti
 		return seam.JobForegroundFence{}, err
 	}
 	if committed {
-		observed := s.observeActionReplay(job.JobTarget, action, global)
+		observed := s.observeActionReplay(job.JobTarget, action)
 		return seam.JobForegroundFence{Job: job, Waiter: waiter, Action: &observed, Applied: true}, nil
 	}
-	if global == globalIdentityConflict {
-		return seam.JobForegroundFence{}, jobErr(seam.CodeJobConflict, "foreground fence identity already belongs to a different job")
-	}
-	uncertainties, err := s.actionIdentityUncertainties(job.JobTarget, global)
+	uncertainties, err := s.actionIdentityUncertainties(job.JobTarget)
 	if err != nil {
 		return seam.JobForegroundFence{}, err
 	}
@@ -93,9 +76,15 @@ func (s *Store) FenceForeground(ctx context.Context, target seam.JobWaiterIdenti
 	waiterTarget := seam.JobWaiterTarget{JobWaiterIdentity: target, Revision: waiter.Revision}
 	action = seam.JobAction{Receipt: seam.JobActionReceipt{JobTarget: job.JobTarget, Waiter: &waiterTarget, CommandID: commandID, ReceiptID: seam.NewOpaqueID(), ActionOperationID: seam.NewOpaqueID(), TraceID: seam.NewOpaqueID(), Actor: actor, ExpectedRevision: waiter.Revision, AdmittedRevision: b.Record.ControlRevision, CreatedAt: created}, State: seam.JobActionAdmitted, UpdatedAt: created}
 	action.Receipt.ReplayIdentityUncertainties = uncertainties
+	wrote := time.Now()
 	if err = s.commitAction(ctx, &b, action); err != nil {
 		return seam.JobForegroundFence{}, err
 	}
+	recordMS := time.Since(wrote).Milliseconds()
+	s.afterMutation(func() {
+		s.log.Info("foreground fence recorded", "receipt", true, "job_id", job.JobID, "waiter_id", waiter.WaiterID,
+			"reason", reason, "command_id", commandID, "wait_ms", waited.Milliseconds(), "lookup_ms", lookupMS, "record_ms", recordMS)
+	})
 	s.logState(b.Record, "foreground-fence-admitted")
 	return seam.JobForegroundFence{Job: b.Record, Waiter: waiter, Action: &action, Applied: true}, nil
 }

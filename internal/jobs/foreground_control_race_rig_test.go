@@ -82,7 +82,7 @@ func (r *controlRig) send(admission seam.JobForegroundAdmission, kind, label str
 		answer.fence, answer.err = r.store.FenceForeground(ctx, waiter, r.owner, seam.JobFenceParentCancelled)
 	case ctlCancel:
 		answer.cancel, answer.err = r.store.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: admission.Job.JobTarget,
-			CommandID: seam.OpaqueID("cancel-" + label), ExpectedRevision: admission.Job.ControlRevision, Actor: r.actor})
+			CommandID: seam.OpaqueID("cancel-" + label), Actor: r.actor})
 	}
 	return answer
 }

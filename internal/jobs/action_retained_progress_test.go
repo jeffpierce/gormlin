@@ -14,12 +14,12 @@ import (
 func TestRetainedActionProgressRecoversMissingIndex(t *testing.T) {
 	ctx := context.Background()
 	h, store, job := actionFixture(t)
-	firstCommand := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "original", ExpectedRevision: 1}
+	firstCommand := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "original"}
 	first, err := store.AdmitCancel(ctx, firstCommand)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = store.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "later", ExpectedRevision: 1}); err != nil {
+	if _, err = store.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "later"}); err != nil {
 		t.Fatal(err)
 	}
 	// Model a segment switch while the prior history is inaccessible. The

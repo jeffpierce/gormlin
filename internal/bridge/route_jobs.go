@@ -38,7 +38,13 @@ func (r *Router) routeJobs(env Envelope, deps Deps, log *slog.Logger) {
 		lane = seam.LaneCancel
 	}
 	log.Info("bridge: job route", "lane", lane)
-	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
+	// A stop never queues behind other work: it gets its own goroutine instead of the
+	// cancel lane's single drainer (which DAG stop, permission revoke and ask-user answers share).
+	submit := deps.Lanes.SubmitRequest
+	if env.SchemaVersion == SchemaJobsCancel {
+		submit = deps.Lanes.SubmitRecoveryRequest
+	}
+	ok, rejection := submit(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		body, err := jobsRequest(ctx, env, deps)

@@ -9,9 +9,19 @@ type JobAdmission struct {
 type JobCancelAdmission struct {
 	Job    JobRecord `json:"job"`
 	Action JobAction `json:"action"`
+	// Disposition says what this stop found: JobCancelStopping (it began the
+	// stop), JobCancelAlreadyStopping (an earlier stop was under way) or
+	// JobCancelAlreadyEnded (the job had finished). Every one is a success.
+	Disposition string `json:"disposition,omitempty"`
 	// Replayed is read by jobcontrol.Authority.Cancel to skip a second cancel execution; never on the wire.
 	Replayed bool `json:"-"`
 }
+
+const (
+	JobCancelStopping        = "stopping"
+	JobCancelAlreadyStopping = "already_stopping"
+	JobCancelAlreadyEnded    = "already_ended"
+)
 
 type JobListQuery struct {
 	PrincipalID    OpaqueID
@@ -68,9 +78,10 @@ type JobRepository interface {
 	// requires root exit zero + group empty + no cancel/shutdown intent. Failed
 	// without exit needs NoProcessCreated. Interrupted preserves uncertainty.
 	Settle(ctx context.Context, target JobTarget, owner HostProcessIdentity, evidence JobSettlement) (JobRecord, error)
-	// AdmitCancel validates actor principal/host and exact target. Exact replay
-	// precedes current revision validation; changed semantics conflict. Admission
-	// records cancellation intent and action identity BEFORE any OS effect.
+	// AdmitCancel validates the actor's principal/host and resolves the job by
+	// JobID (the current attempt). Exact replay of a command id returns the first
+	// receipt; a repeat cancel is a success. It records the stop; the caller has
+	// already ended the process (act first, record after).
 	AdmitCancel(context.Context, JobCancelCommand) (JobCancelAdmission, error)
 	// SetAction advances separate observable control progress; it cannot rewrite
 	// receipt identity or terminal job evidence. Repeating the same state is safe.

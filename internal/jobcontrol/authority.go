@@ -30,7 +30,11 @@ type Options struct {
 
 type Authority struct {
 	Options
-	admitMu   sync.RWMutex // Admissions share; shutdown takes the exclusive barrier.
+	// admitMu: starts hold it shared; shutdown takes it exclusively once to wait for them.
+	// A control (cancel, move, fence) never holds it across I/O: it only takes it for an
+	// instant to count itself into controls. Nothing but shutdown takes it exclusively.
+	admitMu   sync.RWMutex
+	starting  atomic.Int32 // starts between their durable admission and their publication in live
 	recoverMu sync.Mutex   // Serializes recovery; never acquired by launch/control.
 	mu        sync.Mutex   // Protects only in-memory map publication.
 	live      map[seam.JobTarget]*execution
@@ -63,14 +67,21 @@ type execution struct {
 	transferOnce             sync.Once
 	readyOnce                sync.Once
 	shutdown                 atomic.Bool
-	processComplete          atomic.Bool
-	holdRelease              atomic.Bool
-	closeFailed              atomic.Bool
-	cleanupUnobservable      atomic.Bool
-	externalUnconfirmed      atomic.Bool
-	resources                seam.JobProcessSpec
-	releaseOnce              sync.Once
-	pendingSettlement        *seam.JobSettlement
+	// cancelIntent is set before the process is ended by a stop. recordMu is held
+	// shared by a stop from before the kill until its record is written; the owner's
+	// settlement waits on it so the outcome it reads includes that record.
+	cancelIntent        atomic.Bool
+	killSent            atomic.Bool // a terminate request has been issued (or is unconfirmed)
+	moving              atomic.Bool // a move to the background is in flight or done
+	recordMu            sync.RWMutex
+	processComplete     atomic.Bool
+	holdRelease         atomic.Bool
+	closeFailed         atomic.Bool
+	cleanupUnobservable atomic.Bool
+	externalUnconfirmed atomic.Bool
+	resources           seam.JobProcessSpec
+	releaseOnce         sync.Once
+	pendingSettlement   *seam.JobSettlement
 }
 
 func New(options Options) (*Authority, error) {
@@ -107,6 +118,8 @@ func (a *Authority) Start(ctx context.Context, intent seam.JobStartIntent, spec 
 	if a.closing.Load() {
 		return seam.JobAdmission{}, problem(seam.CodeJobDenied, "command-job owner is shutting down or requires recovery")
 	}
+	a.starting.Add(1)
+	defer a.starting.Add(-1)
 	admission, err := a.Store.Admit(ctx, intent)
 	if err != nil {
 		return admission, err

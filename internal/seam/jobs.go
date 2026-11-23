@@ -115,11 +115,13 @@ type JobControlActor struct {
 	ToolCallID  OpaqueID        `json:"tool_call_id,omitempty"`
 }
 
+// JobCancelCommand is a stop. It carries no revision or expected id: JobID
+// alone names the job, and JobAttemptID, when given, is resolved to the job's
+// current attempt by the host. A repeat cancel succeeds (JobCancelAdmission.Disposition).
 type JobCancelCommand struct {
 	JobTarget
-	CommandID        OpaqueID        `json:"command_id"`
-	ExpectedRevision int64           `json:"expected_revision"`
-	Actor            JobControlActor `json:"-"`
+	CommandID OpaqueID        `json:"command_id"`
+	Actor     JobControlActor `json:"-"`
 }
 
 // Admission fields are immutable. The separate action-state projection reports

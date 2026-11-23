@@ -48,6 +48,6 @@ func backgroundNotice(job seam.JobRecord, waiter seam.JobWaiter, state seam.JobS
 		"It has no time limit now: it runs until it ends or is cancelled. "+
 		"When it ends, its result is delivered to this conversation as a job result for job_id %s; "+
 		"read its full output then with the jobs tool, action output. "+
-		"To stop it sooner, use the jobs tool, action cancel, with this job_id and job_attempt_id.",
+		"To stop it sooner, use the jobs tool, action cancel, with this job_id.",
 		job.JobID, job.JobAttemptID, job.JobID)
 }

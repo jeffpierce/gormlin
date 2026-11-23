@@ -37,7 +37,7 @@ func TestCancelReplayRejectsChangedContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := seam.JobCancelCommand{JobTarget: admission.Job.JobTarget, CommandID: "cancel", ExpectedRevision: 1}
+	command := seam.JobCancelCommand{JobTarget: admission.Job.JobTarget, CommandID: "cancel"}
 	first, err := s.AdmitCancel(context.Background(), command)
 	if err != nil {
 		t.Fatal(err)
@@ -45,9 +45,5 @@ func TestCancelReplayRejectsChangedContent(t *testing.T) {
 	replay, err := s.AdmitCancel(context.Background(), command)
 	if err != nil || !replay.Replayed || replay.Action.Receipt.ReceiptID != first.Action.Receipt.ReceiptID {
 		t.Fatalf("replay=%+v err=%v", replay, err)
-	}
-	command.ExpectedRevision++
-	if _, err = s.AdmitCancel(context.Background(), command); err == nil {
-		t.Fatal("changed command was accepted")
 	}
 }
