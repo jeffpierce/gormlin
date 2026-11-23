@@ -197,6 +197,10 @@ func (m *Manager) runPreparation(p *preparation) (seam.MCPServerState, error) {
 	state := m.stateLocked(p.config.Name, p.entry)
 	m.mu.Unlock()
 	m.statusMoved(p.config.Name, "connected")
+	// From here an end the manager did not ask for marks the server failed (session_end.go).
+	if ended, err := session.watchEnd(func(err error) { m.sessionEnded(p.entry, session, err) }); ended {
+		m.sessionEnded(p.entry, session, err)
+	}
 	session.queueCatalogChange()
 	m.reconcileSession(p.config.Name, session)
 	if old != nil {

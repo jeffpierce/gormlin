@@ -96,7 +96,7 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 	s.subs.moved = moved
 	obs.listen.setHook(s.subs.listenEnded)
 	runtime.Store(s)
-	go func() { _ = cs.Wait(); s.subs.sessionEnded() }()
+	go func() { err := cs.Wait(); s.waitEnded(err); s.subs.sessionEnded() }()
 	catalogCtx, stopCatalog := context.WithTimeout(baseCtx, 30*time.Second)
 	defer stopCatalog()
 	if err := s.refreshCatalog(catalogCtx); err != nil {
