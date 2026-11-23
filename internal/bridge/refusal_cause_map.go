@@ -59,7 +59,6 @@ var refusalByCode = map[seam.Code]seam.RefusalCause{
 	seam.CodeJobDenied:              seam.RefusalPolicyHold,
 	seam.CodeAgentDisabled:          seam.RefusalPolicyHold,
 	seam.CodeDAGHeld:                seam.RefusalPolicyHold,
-	seam.CodeGoalTagUnconfirmed:     seam.RefusalPolicyHold,
 	seam.CodeGoalNotActive:          seam.RefusalPolicyHold,
 	seam.CodeOrphanHeld:             seam.RefusalPolicyHold,
 	seam.CodeRateLimited:            seam.RefusalRateLimited,
