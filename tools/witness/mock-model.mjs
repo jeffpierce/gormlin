@@ -1,0 +1,109 @@
+// Scripted OpenAI-compatible model for the Linux witness harness. It listens on
+// loopback only and needs no credentials, so a scratch Gormlin profile can run
+// real conversation turns. The prompt text picks the behaviour:
+//   WITNESS_EXEC <secs>  -> one exec tool call that runs `sleep <secs>`
+//   WITNESS_SLOW <secs>  -> text streamed in small chunks for <secs> seconds
+//   WITNESS_GOAL <secs>  -> in a goal's objective: each continuation turn runs `sleep <secs>`
+//   WITNESS_DAG <secs>   -> loads the dag tool, then submits a one-task run whose task runs
+//                           `sleep <secs>` (the worker's prompt carries WITNESS_EXEC <secs>)
+//   anything else        -> a one-line reply
+// After a tool result comes back the reply is "tool-result-seen". Every request
+// is appended to <log> as one JSON line (the harness reads it to correlate).
+import http from 'node:http';
+import fs from 'node:fs';
+
+export function startMockModel({ port = 0, logPath }) {
+  const log = (o) => fs.appendFileSync(logPath, JSON.stringify({ at: new Date().toISOString(), ...o }) + '\n');
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const url = req.url.split('?')[0];
+      if (req.method === 'GET' && url.endsWith('/models')) {
+        log({ kind: 'models' });
+        res.setHeader('content-type', 'application/json');
+        return res.end(JSON.stringify({ object: 'list', data: [{ id: 'witness-model', object: 'model' }] }));
+      }
+      if (req.method === 'POST' && url.endsWith('/chat/completions')) {
+        let body = {};
+        try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { /* logged below */ }
+        return chat(body, res, log);
+      }
+      log({ kind: 'unhandled', method: req.method, url });
+      res.statusCode = 404;
+      res.end('{}');
+    });
+  });
+  return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve({ server, port: server.address().port })));
+}
+
+let callSeq = 0; // tool call ids stay unique across the whole conversation
+
+function text(m) {
+  if (typeof m?.content === 'string') return m.content;
+  if (Array.isArray(m?.content)) return m.content.map((p) => p.text || '').join('');
+  return '';
+}
+
+function chat(body, res, log) {
+  const msgs = body.messages || [];
+  const last = msgs[msgs.length - 1] || {};
+  const tools = body.tools || [];
+  const execTool = tools.map((t) => t.function).find((f) => f && f.name === 'exec');
+  const lastUser = [...msgs].reverse().find((m) => m.role === 'user');
+  let prompt = text(lastUser);
+  // A goal continuation prompt carries no objective text; the objective ("WITNESS_GOAL <secs>") sits earlier in the context.
+  if (/Continue the active goal/.test(prompt)) {
+    const goal = msgs.map(text).join('\n').match(/WITNESS_GOAL (\d+)/g)?.pop();
+    if (goal) prompt = goal.replace('GOAL', 'EXEC');
+  }
+  const thisTurn = msgs.slice(msgs.lastIndexOf(lastUser)); // only what happened since the latest user message
+  const mode = /WITNESS_EXEC (\d+)/.exec(prompt) || /WITNESS_SLOW (\d+)/.exec(prompt) || /WITNESS_DAG (\d+)/.exec(prompt);
+  if (process.env.WITNESS_DUMP_TOOLS && tools.length) fs.writeFileSync(process.env.WITNESS_DUMP_TOOLS, JSON.stringify(tools, null, 1));
+  if (last.role === 'tool') log({ kind: 'tool-result', for: last.tool_call_id, content: text(last).slice(0, 600) });
+  log({ kind: 'chat', stream: !!body.stream, messages: msgs.length, last_role: last.role, tool_count: tools.length, has_exec: !!execTool, mode: mode?.[0] || '', prompt: prompt.slice(0, 160) });
+  if (body.stream) { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }); }
+  else { res.setHeader('content-type', 'application/json'); }
+  const send = (delta, finish) => {
+    const chunk = { id: 'wit-1', object: 'chat.completion.chunk', created: 1, model: 'witness-model', choices: [{ index: 0, delta, finish_reason: finish || null }] };
+    res.write(`data: ${JSON.stringify(chunk)}\n\n`);
+  };
+  const done = (finish, usage) => {
+    if (usage) res.write(`data: ${JSON.stringify({ id: 'wit-1', object: 'chat.completion.chunk', created: 1, model: 'witness-model', choices: [], usage })}\n\n`);
+    res.write('data: [DONE]\n\n');
+    res.end();
+  };
+  const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
+  if (!body.stream) { // only the connect probe uses this; keep it minimal
+    return res.end(JSON.stringify({ id: 'wit-1', object: 'chat.completion', created: 1, model: 'witness-model', choices: [{ index: 0, message: { role: 'assistant', content: 'mock reply' }, finish_reason: 'stop' }], usage }));
+  }
+  if (mode && mode[0].startsWith('WITNESS_DAG') && !thisTurn.some((m) => m.tool_calls?.some((c) => c.function?.name === 'dag'))) {
+    const call = (name, args) => { send({ role: 'assistant', content: null, tool_calls: [{ index: 0, id: `call_wit_${name}_${++callSeq}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }); send({}, 'tool_calls'); return done('tool_calls', usage); };
+    if (!tools.some((t) => t.function?.name === 'dag')) return call('tool_search', { query: 'select:dag' });
+    return call('dag', { action: 'spec_submit', title: `witness run ${mode[1]}`, tasks: [{ key: 't1', title: 'witness long task', standing_agent_id: process.env.WITNESS_AGENT || 'agent:prime:main', instructions: `witness task WITNESS_EXEC ${mode[1]}`, depends_on: [] }] });
+  }
+  if (last.role === 'tool') { send({ role: 'assistant', content: 'tool-result-seen' }); send({}, 'stop'); return done('stop', usage); }
+  if (mode && mode[0].startsWith('WITNESS_EXEC') && execTool) {
+    const args = JSON.stringify({ command: `sleep ${mode[1]}`, ...(execTool.parameters?.properties?.timeout_seconds ? { timeout_seconds: Number(mode[1]) + 30 } : {}) });
+    send({ role: 'assistant', content: null, tool_calls: [{ index: 0, id: `call_wit_exec_${++callSeq}`, type: 'function', function: { name: 'exec', arguments: args } }] });
+    send({}, 'tool_calls');
+    return done('tool_calls', usage);
+  }
+  if (mode && mode[0].startsWith('WITNESS_SLOW')) {
+    const until = Date.now() + Number(mode[1]) * 1000;
+    send({ role: 'assistant', content: 'slow ' });
+    const tick = setInterval(() => {
+      if (res.destroyed || res.writableEnded) { clearInterval(tick); log({ kind: 'slow-stream-closed' }); return; }
+      if (Date.now() >= until) { clearInterval(tick); send({}, 'stop'); return done('stop', usage); }
+      send({ content: '. ' });
+    }, 500);
+    res.on('close', () => { clearInterval(tick); log({ kind: 'slow-stream-closed' }); });
+    return undefined;
+  }
+  send({ role: 'assistant', content: 'mock reply' }); send({}, 'stop'); return done('stop', usage);
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const { port } = await startMockModel({ port: Number(process.argv[2] || 0), logPath: process.argv[3] || '/tmp/mock-model.jsonl' });
+  console.log(`mock model on http://127.0.0.1:${port}/v1`);
+}

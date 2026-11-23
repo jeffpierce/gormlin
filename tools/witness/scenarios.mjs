@@ -1,0 +1,199 @@
+// UI control scenarios for tools/witness/ui-controls.mjs. Each one drives a real
+// button in the React UI (over the remote view), then reports what the host
+// log says about the same press. `ctx` comes from ui-controls.mjs.
+import { execFileSync } from 'node:child_process';
+import { sleep, controlLines } from './lib.mjs';
+
+const alive = (secs) => { // exact command line match: only the `sleep N` process itself
+  try { return execFileSync('pgrep', ['-fx', `sleep ${secs}`]).toString().trim().split('\n').length; } catch { return 0; }
+};
+const reap = (secs) => { try { execFileSync('pkill', ['-fx', `sleep ${secs}`]); } catch { /* none left */ } };
+
+async function untilTrue(fn, ms, what) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { if (await fn()) return Date.now(); await sleep(100); }
+  throw new Error(`timed out after ${ms}ms: ${what}`);
+}
+
+export async function sendPrompt(ctx, text) {
+  const composer = ctx.page.getByLabel('Message', { exact: true });
+  if (!(await composer.isVisible())) await ctx.page.getByRole('tab', { name: 'Chat' }).first().click(); // an earlier scenario left another stage tab open
+  await composer.fill(text);
+  await ctx.page.getByRole('button', { name: 'Send message' }).click();
+}
+
+const rowBackground = (ctx) => ctx.page.locator('button.runInBackground__row').first();
+
+// Start a turn whose exec runs `sleep <secs>`, and wait until the UI shows it running.
+async function startLongExec(ctx, secs, step) {
+  await sendPrompt(ctx, `witness ${step} WITNESS_EXEC ${secs}`);
+  await rowBackground(ctx).waitFor({ state: 'visible', timeout: 30000 });
+  await untilTrue(() => alive(secs) > 0, 15000, `sleep ${secs} process started`);
+  await ctx.shot(`${step}-running`);
+}
+
+// The first host log record since t0 whose message matches, or null after ms.
+async function recordLine(ctx, t0, re, ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { const hit = ctx.log.since(t0).find((r) => re.test(r.msg || '')); if (hit) return hit; await sleep(200); }
+  return null;
+}
+
+function report(ctx, name, t0, extra) {
+  const lines = controlLines(ctx.log.since(t0));
+  console.log(`\n--- ${name}: host log control lines since the click (${lines.length}) ---`);
+  for (const l of lines) console.log(l);
+  for (const [k, v] of Object.entries(extra)) console.log(`${name}: ${k}=${v}`);
+  ctx.results.push({ name, ...extra, log_lines: lines.length });
+}
+
+export const scenarios = {
+  // Stop the running turn: its exec child must die and the composer come back.
+  async stop(ctx) {
+    await startLongExec(ctx, 91, 'stop');
+    const t0 = Date.now();
+    await ctx.page.getByRole('button', { name: 'Stop current chat' }).click();
+    const gone = await untilTrue(() => alive(91) === 0, 20000, 'sleep 91 killed after Stop');
+    await rowBackground(ctx).waitFor({ state: 'detached', timeout: 20000 });
+    const ui = Date.now();
+    await ctx.shot('stop-after');
+    await sleep(500);
+    report(ctx, 'stop', t0, { click_to_process_gone_ms: gone - t0, click_to_ui_idle_ms: ui - t0, process_alive_after: alive(91) });
+  },
+
+  // Move the running exec to the background: the process keeps running, the turn goes on.
+  async background(ctx) {
+    await startLongExec(ctx, 92, 'bg');
+    const t0 = Date.now();
+    await rowBackground(ctx).click();
+    await ctx.page.getByText('tool-result-seen').last().waitFor({ state: 'visible', timeout: 30000 });
+    const turn = Date.now();
+    await ctx.shot('bg-after');
+    await sleep(500);
+    const stillRunning = alive(92) > 0;
+    report(ctx, 'background', t0, { click_to_turn_continues_ms: turn - t0, process_alive_after: stillRunning });
+    reap(92); // the moved job belongs to this scratch host; end it so the next scenario starts clean
+  },
+
+  // Send now: a typed message interrupts the running turn and is delivered at once.
+  async 'send-now'(ctx) {
+    await startLongExec(ctx, 93, 'sendnow');
+    await ctx.page.getByLabel('Message', { exact: true }).fill('witness followup after interrupt');
+    await ctx.shot('sendnow-typed');
+    const t0 = Date.now();
+    await ctx.page.getByRole('button', { name: 'Send now', exact: true }).first().click();
+    const gone = await untilTrue(() => alive(93) === 0, 20000, 'sleep 93 killed by Send now');
+    await ctx.page.getByText('mock reply').last().waitFor({ state: 'visible', timeout: 30000 });
+    const reply = Date.now();
+    await ctx.shot('sendnow-after');
+    await sleep(500);
+    report(ctx, 'send-now', t0, { click_to_process_gone_ms: gone - t0, click_to_followup_reply_ms: reply - t0 });
+  },
+};
+
+// A one-task DAG run whose worker runs `sleep <secs>`; leaves the Board open on it.
+async function startDagRun(ctx, secs, step) {
+  await sendPrompt(ctx, `witness ${step} WITNESS_DAG ${secs}`);
+  await untilTrue(() => alive(secs) > 0, 60000, `worker sleep ${secs} started`);
+  await ctx.page.getByRole('button', { name: 'Board' }).first().click();
+  await ctx.page.getByRole('button', { name: `Stop witness run ${secs}`, exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+  await ctx.shot(`${step}-board-running`);
+}
+
+// Board run-row Stop: the whole DAG run stops and its worker's exec dies.
+scenarios['dag-stop'] = async (ctx) => {
+  await startDagRun(ctx, 94, 'dagstop');
+  const t0 = Date.now();
+  await ctx.page.getByRole('button', { name: 'Stop witness run 94', exact: true }).click();
+  const gone = await untilTrue(() => alive(94) === 0, 30000, 'worker sleep 94 killed by Stop run');
+  // The record is written after the effect; wait for it (or say it never came).
+  const rec = await recordLine(ctx, t0, /DAG control (served|recorded|stops were sent)/, 8000);
+  await ctx.shot('dagstop-after');
+  report(ctx, 'dag-stop', t0, { click_to_process_gone_ms: gone - t0, click_to_record_ms: rec ? Date.parse(rec.time) - t0 : 'no DAG control served/recorded line within 8s', process_alive_after: alive(94) });
+};
+
+// Board run detail "Stop all": the same DAG stop from the run header.
+scenarios['dag-stop-all'] = async (ctx) => {
+  await startDagRun(ctx, 95, 'dagstopall');
+  await ctx.page.getByRole('button', { name: 'Show run details for witness run 95', exact: true }).click();
+  const stopAll = ctx.page.getByRole('button', { name: /Stop job: all work in selected run witness run 95/ });
+  await stopAll.waitFor({ state: 'visible', timeout: 15000 });
+  await ctx.shot('dagstopall-detail');
+  const t0 = Date.now();
+  await stopAll.click();
+  const gone = await untilTrue(() => alive(95) === 0, 30000, 'worker sleep 95 killed by Stop all');
+  const rec = await recordLine(ctx, t0, /DAG control (served|recorded|stops were sent)/, 8000);
+  await ctx.shot('dagstopall-after');
+  report(ctx, 'dag-stop-all', t0, { click_to_process_gone_ms: gone - t0, click_to_record_ms: rec ? Date.parse(rec.time) - t0 : 'no DAG control served/recorded line within 8s', process_alive_after: alive(95) });
+};
+
+async function openJobsRun(ctx, secs, step) {
+  await startDagRun(ctx, secs, step);
+  await ctx.page.getByRole('tab', { name: 'Jobs' }).first().click();
+  // Earlier scenarios left finished runs in the list; select this scenario's run by its title.
+  await ctx.page.locator('button:visible', { hasText: `witness run ${secs}` }).first().click();
+  await ctx.page.getByRole('button', { name: 'Stop DAG' }).waitFor({ state: 'visible', timeout: 15000 });
+  await ctx.shot(`${step}-jobs`);
+}
+
+const DAG_RECORD = /DAG control (served|recorded|stops were sent)/;
+async function dagEnd(ctx, name, secs, t0, shotName) {
+  const gone = await untilTrue(() => alive(secs) === 0, 30000, `worker sleep ${secs} killed`);
+  const rec = await recordLine(ctx, t0, DAG_RECORD, 8000);
+  await ctx.shot(shotName);
+  report(ctx, name, t0, { click_to_process_gone_ms: gone - t0, click_to_record_ms: rec ? Date.parse(rec.time) - t0 : 'no DAG control served/recorded line within 8s', process_alive_after: alive(secs) });
+}
+
+// Jobs tab "Stop DAG" in the run header.
+scenarios['dag-stop-jobs'] = async (ctx) => {
+  await openJobsRun(ctx, 96, 'dagjobs');
+  const t0 = Date.now();
+  await ctx.page.getByRole('button', { name: 'Stop DAG' }).click();
+  await dagEnd(ctx, 'dag-stop-jobs', 96, t0, 'dagjobs-after');
+};
+
+// Jobs tab: select the task node, press "Cancel task".
+scenarios['dag-cancel-task'] = async (ctx) => {
+  await openJobsRun(ctx, 97, 'dagcancel');
+  await ctx.page.locator('th[scope=row] button', { hasText: 'witness long task' }).first().click(); // the task's row in the Table view (the Graph canvas has no size in a headless page)
+  const cancel = ctx.page.getByRole('button', { name: 'Cancel task' });
+  await cancel.waitFor({ state: 'visible', timeout: 15000 });
+  await ctx.shot('dagcancel-task-selected');
+  const t0 = Date.now();
+  await cancel.click();
+  await dagEnd(ctx, 'dag-cancel-task', 97, t0, 'dagcancel-after');
+};
+
+// A goal card's Resume carries a longer accessible name, so match on the visible word.
+const goalButton = (page, word) => page.locator('button:visible', { hasText: new RegExp(`^${word}$`) }).first();
+
+// Goals: create a goal whose turn runs a long exec, then Pause, Resume and Stop goal from the panel.
+scenarios['goal-pause-resume'] = async (ctx) => {
+  const { page } = ctx;
+  await page.getByRole('button', { name: 'Goals', exact: true }).first().click();
+  await page.getByRole('button', { name: 'New goal' }).click();
+  await page.getByLabel('Objective').fill('witness goal WITNESS_GOAL 99');
+  await page.getByLabel('Completion criteria').fill('the sleep ends');
+  await page.getByRole('button', { name: 'Create goal' }).click();
+  await untilTrue(() => alive(99) > 0, 15000, 'goal worker sleep 99 started');
+  await ctx.shot('goal-running');
+  const press = async (name, label, goneAfter) => {
+    const t0 = Date.now();
+    await goalButton(page, name).click();
+    if (goneAfter) await untilTrue(() => alive(99) === 0, 30000, `sleep 99 gone after ${label}`);
+    await sleep(1500);
+    await ctx.shot(`goal-${label}`);
+    report(ctx, `goal-${label}`, t0, { click_to_process_gone_ms: goneAfter ? Date.now() - t0 : 'n/a (pause/resume leave running work alone)', process_alive_after: alive(99) });
+    return t0;
+  };
+  await press('Pause', 'pause', false);
+  await goalButton(page, 'Resume').waitFor({ state: 'visible', timeout: 15000 });
+  await press('Resume', 'resume', false);
+  await goalButton(page, 'Pause').waitFor({ state: 'visible', timeout: 15000 });
+  const t0 = Date.now();
+  await page.getByRole('button', { name: /^Stop .*goal/ }).first().click();
+  const gone = await untilTrue(() => alive(99) === 0, 30000, 'sleep 99 killed by Stop goal');
+  await sleep(1500);
+  await ctx.shot('goal-stop');
+  report(ctx, 'goal-stop', t0, { click_to_process_gone_ms: gone - t0, process_alive_after: alive(99) });
+};

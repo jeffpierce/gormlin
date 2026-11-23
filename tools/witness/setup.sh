@@ -1,0 +1,14 @@
+#!/bin/sh
+# One-time WSL setup for tools/witness/ui-controls.mjs: a Playwright headless Chromium kept
+# outside the repo, in ~/gormlin-witness-tools (override with WITNESS_TOOLS). Idempotent.
+set -eu
+tools=${WITNESS_TOOLS:-$HOME/gormlin-witness-tools}
+for t in node npm Xvfb pgrep pkill; do
+    command -v "$t" >/dev/null 2>&1 || { printf 'missing %s (Ubuntu: sudo apt install nodejs npm xvfb procps)\n' "$t" >&2; exit 1; }
+done
+mkdir -p "$tools"
+cd "$tools"
+[ -f package.json ] || npm init -y >/dev/null
+npm ls playwright-core >/dev/null 2>&1 || npm i playwright-core
+npx playwright-core install chromium
+printf 'ready: %s\n' "$tools"
