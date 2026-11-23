@@ -1,5 +1,7 @@
 package main
 
+import "time"
+
 // startAfterPublish starts everything that was taken off the path to the first
 // painted chat. The page has just been told the host is ready (postNormal), so
 // these only compete with the chat for disk and CPU after it can paint:
@@ -8,7 +10,13 @@ package main
 //     (restore_tabs, initial_navigation, ready) waits on it (browser_startup_deferred.go);
 //   - the review history loads (cmd/gormlin/review_load.go);
 //   - the job-result recovery pass reads the parent transcripts of finished jobs
-//     (jobcomposition.go).
+//     (jobcomposition.go);
+//   - the native toast, taskbar badge and Discord alert deliveries prime and start
+//     (alerts_start.go).
+//
+// To add more, call w.afterPublishTask(name, fn): it tracks the goroutine with
+// the window's workers and logs how long it took, so the next boot's log says
+// what ran after the chat and for how long.
 //
 // The pumps that wait on publishedCh (dagcontrol, workexecution, the goal check-in
 // loop, recoverGoalContinuations) are not started here: they still start when
@@ -33,4 +41,19 @@ func (w *windowStartup) startAfterPublish(normal *windowNormal, c *normalComposi
 			recoverCommandJobResults(w.ctx, c.jobResults, w.log)
 		}()
 	}
+	w.afterPublishTask("alert_deliveries", func() { c.toastDelivery.startAfterPublish(w.ctx, w.log) })
+}
+
+// afterPublishTask runs fn on its own goroutine, owned by the window's workers,
+// and logs its elapsed time.
+func (w *windowStartup) afterPublishTask(name string, fn func()) {
+	w.workers.Add(1)
+	go func() {
+		defer w.workers.Done()
+		started := time.Now()
+		fn()
+		w.log.Info("window after-publish task done", "module", "cli", "task", name,
+			"elapsed_ms", time.Since(started).Milliseconds(),
+			"elapsed_ms_since_process_start", bootClock.sinceProcessStart().Milliseconds())
+	}()
 }

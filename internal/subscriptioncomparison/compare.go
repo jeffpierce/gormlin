@@ -143,6 +143,7 @@ func isSubscriptionView(views []seam.UsageAttemptView, id seam.OpaqueID) bool {
 func (s *Store) latestCharge(scope seam.SubscriptionPeriodScope) (seam.SubscriptionChargeEvidence, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.loadLocked()
 	superseded := make(map[seam.OpaqueID]bool)
 	for _, e := range s.evidence {
 		if e.SupersedesEvidenceID != "" {

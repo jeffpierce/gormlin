@@ -99,7 +99,9 @@ func (c *normalComposition) runtime(ctx context.Context) error {
 		teamsInventory = w.providers.ModelDiscovery
 	}
 	c.normal.teams = composeTeamsAuthority(d.configAuthority, w.store, d.homes, teamsInventory, &w.surface.Endpoint, w.log)
+	sub.mark("teams_authority")
 	c.normal.billing = newWindowBillingHost(w.ctx, d.homes, d.configAuthority, w.log)
+	sub.mark("billing_host")
 	selectGoalRoute := goalContinuationSelection(d.configAuthority, goalInventory, w.store, w.surface.Endpoint)
 	c.normal.recoverGoals, c.normal.retryChildWakes, c.normal.childWakeRetry = composeGoalChildJobs(w.ctx, w.jobs, w.store, c.normal.goals, selectGoalRoute, w.surface.Endpoint.PrincipalID, d.standing.StandingAgentID, w.log)
 	goalRuntime, lifetime, conversations := c.normal.goals, w.ctx, w.store
@@ -127,9 +129,14 @@ func (c *normalComposition) runtime(ctx context.Context) error {
 	c.normal.palaceMaint = c.palaceSide.maintenance
 	c.normal.toolFace = c.normal.startFace(d, c.normal.palace, c.normal.palaceIndex, c.palaceSide, w.log) // same startToolFace as headless.go
 	sub.mark("tool_face")
-	c.normal.workspaceChooser, c.normal.onboardingAPIKey = w.composeWorkspaceChooser(d), w.composeOnboardingAPIKey(d)
+	c.normal.workspaceChooser = w.composeWorkspaceChooser(d)
+	sub.mark("workspace_chooser")
+	c.normal.onboardingAPIKey = w.composeOnboardingAPIKey(d)
+	sub.mark("onboarding_api_key")
 	c.toastDelivery.watchSources(w.ctx, c.normal.stateHub, w.sh)
-	noteNativeAlertStart(w.log, c.toastDelivery.Start(w.ctx))
+	// The native toast, taskbar badge and Discord deliveries start in startAfterPublish: their first
+	// pass reads every Jobs run and goal (alerts.Store.PrimeChannelDelivery), which took 857 ms of this
+	// step on the lead's data and is not needed to paint or send.
 	sub.mark("workspace_chooser_toast")
 	c.identity = w.configureNormalBrowser(d, c.normal.browser, c.normal.authority, c.normal.palace)
 	sub.mark("browser_configure_sso")
