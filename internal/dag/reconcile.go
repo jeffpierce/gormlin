@@ -60,6 +60,7 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) error {
 		return err
 	}
 	s.armUnstartedAttempts(run, seen)
+	s.armTransientRetries(runID)
 	return s.offerFinishedWorktrees(ctx, runID)
 }
 
@@ -105,7 +106,7 @@ func (s *Store) applyObservedWithLogger(log *slog.Logger, r *runDoc, o observed)
 		if state != a.State {
 			reason := resultReason(o.latest)
 			a.State, a.Reason = state, reason
-			if current {
+			if current && (state != string(seam.OutcomeFailed) || !s.waitOnTransientFailure(log, r, t, a, o.latest, reason)) {
 				t.State, t.Reason = state, reason
 			}
 			r.appendLog("attempt_reconciled", string(t.ID), string(a.ID), reason, o.latest.Outcome)
@@ -120,9 +121,10 @@ func (s *Store) applyObservedWithLogger(log *slog.Logger, r *runDoc, o observed)
 		// retained results record how it ended, so a run from an earlier
 		// process keeps its outcome instead of being re-derived as pending.
 		state := a.Results[n-1].Outcome
-		if state != a.State || (current && state != t.State) {
+		waiting := t.waitingToRetry() // its failed attempt is the cause of the wait, not the task's end
+		if state != a.State || (current && !waiting && state != t.State) {
 			a.State = state
-			if current {
+			if current && !waiting {
 				t.State = state
 			}
 			changed = true

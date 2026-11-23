@@ -104,6 +104,12 @@ func (s *Store) requestCancel(_ context.Context, cmd seam.DAGTaskCommand) (seam.
 			return err
 		}
 		out.AttemptID = a.ID
+		if t.waitingToRetry() {
+			// The attempt already failed and the host is only waiting to start another: the cancel ends the wait.
+			cancelTransientWait(r, t, a)
+			out.Disposition = "cancelled"
+			return nil
+		}
 		if a.State == "completed" || a.State == "failed" || a.State == "cancelled" {
 			out.Disposition = "already_terminal"
 			return errNoChange
