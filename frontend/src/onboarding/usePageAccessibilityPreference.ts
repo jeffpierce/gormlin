@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
+import { createPushedReadController } from '../bridge/stateTopic';
 import type { PageAccessibilityPolicy } from '../bridge/configClient';
 import { createUIEventReporter } from '../diagnostic/uiEvent';
 import { PageAccessibilityOwner } from './pageAccessibilityState';
@@ -13,6 +14,7 @@ export function usePageAccessibilityPreference(client: HostClient, ready: boolea
     return () => { owner.stop(); reporter.current?.dispose(); reporter.current = undefined; };
   }, [client, owner]);
   useEffect(() => { owner.setReady(ready); }, [owner, ready]);
+  useEffect(() => createPushedReadController(client, 'config', async () => owner.follow(), { initialRead: false, minGapMs: 1000 }).dispose, [client, owner]);
   return { ...(observed.owner === owner ? observed.state : owner.snapshot()), choose: (choice: Exclude<PageAccessibilityPolicy, ''>) => owner.choose(choice), read: () => owner.read() };
 }
 export type PageAccessibilityController = ReturnType<typeof usePageAccessibilityPreference>;

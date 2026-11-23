@@ -35,6 +35,11 @@ export class PageAccessibilityOwner {
   setReady(ready: boolean): void { this.ready = ready; if (ready) void this.run(); }
   /** The operator's Retry: read again, and resend a pending choice with its same command id (or rebase it after a stale refusal). */
   read(): void { this.override = true; if (this.pending) this.pending.rebased = false; this.refresh = true; void this.run(); }
+  /** The config changed elsewhere (a push): re-read it, unless a choice of ours is still being saved, which the stale-revision protocol below settles. */
+  follow(): void {
+    if (this.pending) { this.report({ level: 'info', event: 'onboarding.accessibility_push_read_skipped', surface: 'onboarding', operation_id: this.pending.command, fields: { cause: 'choice_pending' } }); return; }
+    this.refresh = true; if (this.working) this.rerun = true; else void this.run();
+  }
   choose(choice: Choice): void {
     if (this.pending) this.queued = choice;
     else this.pending = { choice, command: this.mint(), revision: this.current?.revision, baseline: this.current?.preference };
