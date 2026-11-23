@@ -2,7 +2,6 @@ package jobfiles
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -34,8 +33,8 @@ func TestArchiveScanRejectsConcurrentReplacement(t *testing.T) {
 	}()
 	select {
 	case err = <-done:
-		if !errors.Is(err, ErrArchiveChanged) {
-			t.Fatalf("changed archive accepted: %v", err)
+		if err != nil {
+			t.Fatalf("a write during the archive scan failed it: %v", err)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("visitor ran under placement lock")

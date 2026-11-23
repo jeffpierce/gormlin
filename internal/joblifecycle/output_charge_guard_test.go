@@ -3,7 +3,6 @@ package joblifecycle
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
@@ -11,7 +10,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestLifecycleDeletePreservesChargedOutput(t *testing.T) {
+// A command job's output accounting is not a reason to keep the job: the quota is counted from the retained jobs, so deleting one frees it.
+func TestLifecycleDeleteIsNotHeldByChargedOutput(t *testing.T) {
 	files, err := filestore.New(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -35,10 +35,10 @@ func TestLifecycleDeletePreservesChargedOutput(t *testing.T) {
 	if err = svc.RegisterDeleteGuard("command", func(context.Context, jobfiles.Job) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if err = svc.Delete("job", "operator"); err == nil || !strings.Contains(err.Error(), "quota evidence") {
-		t.Fatalf("charged delete was not held: %v", err)
+	if err = svc.Delete("job", "operator"); err != nil {
+		t.Fatalf("charged delete was held: %v", err)
 	}
-	if _, _, err = jobs.ReadRetained("job"); err != nil {
-		t.Fatalf("retained charge lost: %v", err)
+	if _, _, err = jobs.ReadRetained("job"); !jobfiles.IsMissing(err) {
+		t.Fatalf("deleted job is still retained: %v", err)
 	}
 }

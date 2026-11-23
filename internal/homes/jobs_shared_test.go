@@ -32,7 +32,6 @@ func TestSharedJobsPinnedCreateDetectsCrossWrapperABA(t *testing.T) {
 	if !a.Jobs.SameAuthority(b.Jobs) || a.Jobs.AuthorityID() != b.Jobs.AuthorityID() {
 		t.Fatal("same root did not share authority")
 	}
-	stamp := a.Jobs.RetainedStamp()
 	pin, err := a.Jobs.BeginFinalization("job")
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +39,7 @@ func TestSharedJobsPinnedCreateDetectsCrossWrapperABA(t *testing.T) {
 	defer pin.Close()
 	prepared := jobfiles.PrepareAbsentJob(jobfiles.Job{ID: "job", Kind: "synthetic", State: jobfiles.StateDone, Body: []byte(`{"result":"original"}`)})
 	var notify func()
-	created, attempted, err := a.Jobs.CreateIfAbsentAtStampPinned(ctx, stamp, prepared, pin, &notify)
+	created, attempted, err := a.Jobs.CreateIfAbsentPinned(ctx, prepared, pin, &notify)
 	if notify != nil {
 		notify()
 	}

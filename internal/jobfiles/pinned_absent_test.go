@@ -9,7 +9,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/filestore"
 )
 
-func TestPinnedCreatePreflightAllowsPeerAndRechecksStamp(t *testing.T) {
+// A write of another job during the preflight neither is blocked nor refuses the create.
+func TestPinnedCreatePreflightAllowsPeerAndStillCreates(t *testing.T) {
 	ctx := context.Background()
 	s := newFinalizationStore(t)
 	files, err := filestore.New(s.files.Root(), nil)
@@ -24,18 +25,17 @@ func TestPinnedCreatePreflightAllowsPeerAndRechecksStamp(t *testing.T) {
 	}
 	defer pin.Close()
 	prepared := PrepareAbsentJob(Job{ID: "new", Kind: "dag", State: StateDone})
-	stamp := s.RetainedStamp()
 	entered, proceed := make(chan struct{}), make(chan struct{})
 	done := make(chan error, 1)
 	inspect := func(id string) (bool, error) { close(entered); <-proceed; return s.inspectPinnedAbsent(id) }
 	go func() {
 		var notice func()
-		created, attempted, err := s.createPinnedWithInspector(ctx, stamp, prepared, pin, &notice, inspect)
+		created, attempted, err := s.createPinnedWithInspector(ctx, prepared, pin, &notice, inspect)
 		if notice != nil {
 			notice()
 		}
-		if created || attempted {
-			err = errors.New("stale create entered writer")
+		if err == nil && (!created || !attempted) {
+			err = errors.New("create not committed after another job was written")
 		}
 		done <- err
 	}()
@@ -57,19 +57,14 @@ func TestPinnedCreatePreflightAllowsPeerAndRechecksStamp(t *testing.T) {
 	close(proceed)
 	select {
 	case err = <-done:
-		if !errors.Is(err, ErrRetainedChanged) {
-			t.Fatalf("stamp recheck: %v", err)
+		if err != nil {
+			t.Fatalf("create after a peer write: %v", err)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("preflight did not finish")
 	}
-	var notify func()
-	created, attempted, err := s.CreateIfAbsentAtStampPinned(ctx, s.RetainedStamp(), prepared, pin, &notify)
-	if notify != nil {
-		notify()
-	}
-	if err != nil || !created || !attempted {
-		t.Fatalf("retry: %v %v %v", created, attempted, err)
+	if _, err = s.Read("new"); err != nil {
+		t.Fatalf("created job is not there: %v", err)
 	}
 }
 
@@ -108,7 +103,7 @@ func TestPinnedCreatePreflightCancelAndPanicHaveNoEffect(t *testing.T) {
 						t.Errorf("unexpected panic: %v", v)
 					}
 				}()
-				created, attempted, gotErr = s.createPinnedWithInspector(ctx, stamp, prepared, pin, &notify, inspect)
+				created, attempted, gotErr = s.createPinnedWithInspector(ctx, prepared, pin, &notify, inspect)
 			}()
 			if created || attempted || enteredWriter || notify != nil || s.RetainedStamp() != stamp {
 				t.Fatalf("prewrite effect: %v %v %v", created, attempted, gotErr)
@@ -116,8 +111,11 @@ func TestPinnedCreatePreflightCancelAndPanicHaveNoEffect(t *testing.T) {
 			if mode == "cancel" && !errors.Is(gotErr, context.Canceled) {
 				t.Fatalf("cancel: %v", gotErr)
 			}
-			if claim, _, _, err := s.ClaimUncertainWrite("new"); !errors.Is(err, ErrNoUncertainWrite) || claim != nil {
-				t.Fatalf("marker remained: %v", err)
+			s.mu.Lock()
+			inFlight := len(s.writesInFlight)
+			s.mu.Unlock()
+			if inFlight != 0 {
+				t.Fatalf("a write stayed in flight after the preflight failed: %d", inFlight)
 			}
 		})
 	}
@@ -138,14 +136,13 @@ func TestPinnedCreateWriterLetsOtherJobProgress(t *testing.T) {
 	}
 	defer pin.Close()
 	prepared := PrepareAbsentJob(Job{ID: "new", Kind: "dag", State: StateDone})
-	stamp := s.RetainedStamp()
 	entered, proceed := make(chan struct{}), make(chan struct{})
 	done := make(chan error, 1)
 	write := s.files.WriteJSON
 	s.writeJSON = func(path string, value any) error { close(entered); <-proceed; return write(path, value) }
 	go func() {
 		var notice func()
-		created, attempted, err := s.CreateIfAbsentAtStampPinned(ctx, stamp, prepared, pin, &notice)
+		created, attempted, err := s.CreateIfAbsentPinned(ctx, prepared, pin, &notice)
 		if notice != nil {
 			notice()
 		}

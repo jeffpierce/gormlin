@@ -30,9 +30,9 @@ type writeFailure struct {
 // failEnvelopeWriteLocked ends the in-flight entry of a write that failed (or
 // panicked) and hands the logging and the one-file re-read to a goroutine, as
 // a log handler may list jobs and the caller still holds the store mutex.
-func (s *Store) failEnvelopeWriteLocked(entry *uncertainEnvelope, cause error) {
+func (s *Store) failEnvelopeWriteLocked(entry *envelopeWrite, cause error) {
 	id := entry.job.ID
-	if s.uncertainWrites[id] != entry {
+	if s.writesInFlight[id] != entry {
 		return // already settled
 	}
 	s.completeEnvelopeWriteLocked(id)

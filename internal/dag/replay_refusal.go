@@ -42,8 +42,6 @@ func classifyReplayError(err error) replayCause {
 	switch {
 	case err == nil:
 		return replayCause{"replay_not_committed", "the action record changed hands before this call could claim it", "retry the same command_id", slog.LevelWarn}
-	case errors.Is(err, jobfiles.ErrRetainedChanged):
-		return replayCause{"replay_inventory_busy", "the job files changed on every attempt to read the action history (another run is writing job files)", "retry the same command_id; nothing was recorded or started", slog.LevelWarn}
 	case errors.Is(err, jobfiles.ErrDAGReplayUnconfirmed):
 		return replayCause{"replay_history_unreadable", "a retained job file is unreadable, misnamed or fails validation", "repair or remove the offending job file under the jobs folder (the detail names the check that failed)", slog.LevelError}
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):

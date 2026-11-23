@@ -96,7 +96,8 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 	if reservation == nil {
 		job.UpdatedAt = now
 	}
-	if err := validateEnvelopeWrite(job); err != nil {
+	bytes, err := envelopeSize(job)
+	if err != nil {
 		return false, err
 	}
 	s.mu.Lock()
@@ -164,7 +165,7 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 		defer finish()
 		s.changed(job.Kind)
 		if committed {
-			s.log.Info("job file written", "module", "jobs", "job_id", job.ID, "kind", job.Kind, "state", job.State, "cause", job.Cause)
+			s.log.Info("job file written", "module", "jobs", "job_id", job.ID, "kind", job.Kind, "state", job.State, "cause", job.Cause, "bytes", bytes)
 		}
 	}
 	attempted = true

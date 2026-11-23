@@ -24,9 +24,6 @@ func (s *Store) ListOrphanSidecars(limit int) ([]OrphanSidecars, int, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.uncertainWrites) != 0 {
-		return nil, 0, ErrWriteUnconfirmed
-	}
 	groups := map[string][]string{}
 	for _, folder := range []string{Folder, ArchiveFolder} {
 		for _, ext := range Sidecars {
@@ -108,12 +105,6 @@ func (s *Store) DeleteOrphanSidecarsDeferred(id, by string, notify *func()) erro
 		return err
 	}
 	defer lease.Release()
-	s.ownerMu.Lock()
-	unsettled := s.placementUnsettled[id]
-	s.ownerMu.Unlock()
-	if unsettled {
-		return fmt.Errorf("job %s placement needs owner reconciliation; retry the placement first", id)
-	}
 	s.mu.Lock()
 	completed := false
 	var removedPaths []string
@@ -123,18 +114,12 @@ func (s *Store) DeleteOrphanSidecarsDeferred(id, by string, notify *func()) erro
 	if len(s.kindFences) != 0 {
 		return fmt.Errorf("orphan %s has no retained kind; its owner cannot be verified while a kind fence is active", id)
 	}
-	if err := s.refuseUncertainLocked(id); err != nil {
-		return err
-	}
 	home, err := s.uniqueLocked(id, ".json")
 	if err != nil {
 		return err
 	}
 	if home != "" {
 		return fmt.Errorf("job %s has an envelope; use normal job deletion", id)
-	}
-	if err := s.refuseOrphanOutputDeletionLocked(id); err != nil {
-		return err
 	}
 	*notify = func() {
 		defer finish()

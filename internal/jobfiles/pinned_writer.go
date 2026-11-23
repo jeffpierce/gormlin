@@ -5,7 +5,7 @@ package jobfiles
 // exit, including panic, reacquires root.mu before caller cleanup, and a
 // failed or panicked write ends its entry there (failEnvelopeWriteLocked) so
 // no failed write leaves anything behind.
-func (s *Store) writeInstalledEnvelopeOutsideRootLocked(entry *uncertainEnvelope) (err error) {
+func (s *Store) writeInstalledEnvelopeOutsideRootLocked(entry *envelopeWrite) (err error) {
 	finished := false
 	func() {
 		s.mu.Unlock()

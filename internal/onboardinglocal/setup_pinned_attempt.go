@@ -115,8 +115,8 @@ func (a *setupPinnedAttempt) write(ctx context.Context, expected jobfiles.Job) (
 	return a.store.ReplaceActiveIfUnchangedPinned(ctx, expected, a.prepared, a.pin, &a.notify)
 }
 
-// setupCreateAttempts bounds how often a create starts over when another job's
-// write moved the jobs stamp between taking it and creating the file.
+// setupCreateAttempts bounds how often a create starts over when the jobs store
+// is busy writing another job at the instant the create asks for it.
 const setupCreateAttempts = 50
 
 // create uses the same original pin as the admission read and preserves the
@@ -127,12 +127,11 @@ func (a *setupPinnedAttempt) create(ctx context.Context, log *slog.Logger) (crea
 			created, attempted, err = false, a.notify != nil, errors.New("setup admission outcome is unconfirmed")
 		}
 	}()
-	// The stamp only guards the create against a listing it was not made from;
-	// the setup start makes no such listing, so it takes the current stamp and
-	// starts over when an unrelated write moved it first.
+	// The create needs only that its id does not exist yet; it starts over only
+	// while the store is busy with another write.
 	for try := 1; ; try++ {
-		created, attempted, err = a.store.CreateIfAbsentAtStampPinned(ctx, a.store.RetainedStamp(), a.prepared, a.pin, &a.notify)
-		if attempted || err == nil || try == setupCreateAttempts || (!errors.Is(err, jobfiles.ErrRetainedChanged) && !errors.Is(err, jobfiles.ErrFinalizationBusy)) {
+		created, attempted, err = a.store.CreateIfAbsentPinned(ctx, a.prepared, a.pin, &a.notify)
+		if attempted || err == nil || try == setupCreateAttempts || !errors.Is(err, jobfiles.ErrFinalizationBusy) {
 			return created, attempted, err
 		}
 		if ctx.Err() != nil {

@@ -246,22 +246,3 @@ func TestPanickingWriteLeavesNothingRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-
-func TestClaimFunctionsFindNothingToResolve(t *testing.T) {
-	ctx := context.Background()
-	s := newFinalizationStore(t)
-	if claim, _, _, err := s.ClaimUncertainWrite("one"); !errors.Is(err, ErrNoUncertainWrite) || claim != nil {
-		t.Fatalf("claim: %v", err)
-	}
-	pin, err := s.BeginFinalization("one")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pin.Close()
-	if claim, _, _, err := s.TryClaimUncertainWriteForPin(ctx, "one", pin); !errors.Is(err, ErrNoUncertainWrite) || claim != nil {
-		t.Fatalf("pin claim: %v", err)
-	}
-	if had, err := s.ForgetUncertainWrite(ctx, "one"); err != nil || had {
-		t.Fatalf("forget: %v %v", had, err)
-	}
-}

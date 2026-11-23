@@ -118,9 +118,6 @@ func (s *Store) Read(id string) (Job, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.refuseUncertainLocked(id); err != nil {
-		return Job{}, err
-	}
 	var job Job
 	err = s.files.ReadJSON(rel, &job)
 	return job, err
@@ -166,16 +163,7 @@ func (s *Store) listShared(kind string) ([]Job, error) {
 	}
 	defer finish()
 	s.mu.Lock()
-	if err := s.refuseUncertainListLocked(kind); err != nil {
-		s.mu.Unlock()
-		return nil, err
-	}
 	if err := s.awaitActiveLocked(); err != nil {
-		s.mu.Unlock()
-		return nil, err
-	}
-	// mu was released while the index was read; the answer may have changed.
-	if err := s.refuseUncertainListLocked(kind); err != nil {
 		s.mu.Unlock()
 		return nil, err
 	}
@@ -188,15 +176,6 @@ func (s *Store) listShared(kind string) ([]Job, error) {
 	s.mu.Unlock()
 	sortJobs(jobs)
 	return jobs, nil
-}
-
-func (s *Store) refuseUncertainListLocked(kind string) error {
-	for _, attempt := range s.uncertainWrites {
-		if (kind == "" && attempt.job.Kind != DAGReplayKind) || attempt.job.Kind == kind {
-			return ErrWriteUnconfirmed
-		}
-	}
-	return nil
 }
 
 func cloneJob(job Job) Job {

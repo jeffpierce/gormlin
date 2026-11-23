@@ -81,14 +81,7 @@ func (s *Store) listFromSet(kind string, finished bool) ([]Job, error) {
 	}
 	defer finish()
 	s.mu.Lock()
-	if err := s.refuseUncertainListLocked(kind); err != nil {
-		s.mu.Unlock()
-		return nil, err
-	}
 	after, err := s.ensureActiveSetLocked()
-	if err == nil {
-		err = s.refuseUncertainListLocked(kind) // mu may have been released while a build ran
-	}
 	var jobs []Job
 	if err == nil {
 		jobs = s.setLocked(kind, finished)

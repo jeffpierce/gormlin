@@ -17,8 +17,11 @@ import (
 const DAGReplayKind = "dag_command"
 
 var (
-	ErrDAGReplayConflict    = errors.New("DAG command identity was already used for a different request")
-	ErrDAGReplayUnconfirmed = errors.New("DAG replay history or its original write is unconfirmed")
+	ErrDAGReplayConflict = errors.New("DAG command identity was already used for a different request")
+	// ErrDAGReplayUnconfirmed: the retained command record is unreadable, invalid or not in the phase the call needs.
+	ErrDAGReplayUnconfirmed = errors.New("DAG command record is unreadable, invalid or not in the expected phase")
+	errReplayPlacedFirst    = errors.New("another caller created this command record first")
+	errReplayRetired        = errors.New("this command record was deleted; a stale owner cannot recreate it")
 )
 
 // CanonicalRequest must include every original host-stamped identity and
@@ -219,7 +222,7 @@ func (s *Store) BeginDAGReplay(ctx context.Context, req DAGReplayRequest, slot *
 		job := PrepareAbsentJob(Job{ID: dagReplayID(req.PrincipalID, req.CommandID), Kind: DAGReplayKind, State: StateHeld, Body: body})
 		slot.Job, slot.Record = job, record
 		created, attempted, err := s.createDAGReplay(ctx, job, slot)
-		if err == ErrRetainedChanged && !attempted {
+		if errors.Is(err, errReplayPlacedFirst) && !attempted {
 			*slot = DAGReplayBegin{} // another creator placed it first: read it on the next turn
 			continue
 		}
@@ -232,5 +235,5 @@ func (s *Store) BeginDAGReplay(ctx context.Context, req DAGReplayRequest, slot *
 		slot.Created = true
 		return nil
 	}
-	return ErrRetainedChanged
+	return errors.New("DAG command record kept being created by other callers")
 }

@@ -3,21 +3,25 @@ package jobfiles
 import (
 	"context"
 	"errors"
-	"fmt"
-	"os"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // RetainedStamp identifies an envelope and placement snapshot mediated by the
 // same live in-process root authority, including its other Store wrappers.
+// It is a cache key: it moves on every envelope write, move or delete, and no
+// scan, list or create refuses or restarts because it moved.
 // It does not detect unmediated external writes or unproven path aliases.
 type RetainedStamp struct {
 	Epoch    string
 	Revision uint64
 }
 
-var ErrRetainedChanged = errors.New("retained jobs changed during discovery; refresh the list")
+// ErrRetainedChanged is not returned by anything in this package any more: a scan,
+// list or create is never refused because another job changed. It stays only
+// because internal/joboutput/quota_read.go still tests for it; delete it with that
+// test.
+var ErrRetainedChanged = errors.New("retained jobs changed during discovery")
 
 type RetainedProblem string
 
@@ -40,20 +44,30 @@ type RetainedEntry struct {
 	Problem  RetainedProblem
 	Err      error
 	ReadSeq  uint64
+
+	headerOnly bool // Job has no Body because the entry is not of the kind the scan asked for
 }
 
 // noteRetainedChangeLocked records a write, move or delete of job id: the
-// stamp moves and what scans kept for id is dropped.
+// stamp moves and what scans kept for id is dropped. While a scan is reading
+// files outside the lock the change is also remembered (scanChanged), so a
+// scan that read id before the change does not keep its older bytes.
 func (s *Store) noteRetainedChangeLocked(id string) {
 	s.asetBeforeMutationLocked() // every envelope mutation passes here before it touches disk
 	s.forgetScannedLocked(id)
+	if s.scanReaders > 0 {
+		if s.scanChanged == nil {
+			s.scanChanged = make(map[string]uint64)
+		}
+		s.scanSeq++
+		s.scanChanged[id] = s.scanSeq
+	}
 	if s.retainedRevision == ^uint64(0) {
 		s.retainedEpoch = string(seam.NewOpaqueID())
 		s.retainedRevision = 0
 	}
 	s.retainedRevision++
 }
-
 func (s *Store) RetainedStamp() RetainedStamp {
 	finish, err := s.beginUse()
 	if err != nil {
@@ -68,14 +82,17 @@ func (s *Store) RetainedStamp() RetainedStamp {
 	return RetainedStamp{Epoch: s.retainedEpoch, Revision: s.retainedRevision}
 }
 
-// ScanRetained visits every entry of both homes without holding the placement
-// lock across visit. It validates each physical filename and reports
+// ScanRetained visits every entry of both homes. It takes the store lock only
+// for each file's raw read and for its cache, never across the scan or a visit,
+// validates each physical filename and reports
 // unreadable, conflicting, or malformed entries rather than silently skipping
-// them. Callers must not publish visited data until this function succeeds,
-// and must recheck RetainedStamp after any subsequent work before publication.
-// Listing is proportional to the retained inventory; an envelope is opened
-// only when its file changed since a scan last read it (retained_scan_cache.go).
-// Each visited Job owns its Body.
+// them. It reports what it visited and never fails because some other job was
+// written meanwhile: the stamp it returns is the one at its start, for a
+// caller that wants a cache key. A file that was moved or deleted between the
+// listing and its read is read from its other home or left out (counts.Moved,
+// counts.Gone). Listing is proportional to the retained inventory; an envelope
+// is opened only when its file changed since a scan last read it
+// (retained_scan_cache.go). Each visited Job owns its Body.
 func (s *Store) ScanRetained(ctx context.Context, visit func(RetainedEntry) error) (RetainedStamp, error) {
 	stamp, _, err := s.ScanRetainedKind(ctx, "", visit)
 	return stamp, err
@@ -83,7 +100,8 @@ func (s *Store) ScanRetained(ctx context.Context, visit func(RetainedEntry) erro
 
 // ScanRetainedKind is ScanRetained for a caller that reads the bodies of one
 // kind: every entry is visited, but only entries of kind carry Job.Body (""
-// gives every entry its body). It also reports what the scan opened.
+// gives every entry its body), and the file of an entry of another kind is
+// read only as far as its envelope fields. It also reports what the scan opened.
 func (s *Store) ScanRetainedKind(ctx context.Context, kind string, visit func(RetainedEntry) error) (RetainedStamp, RetainedScanCounts, error) {
 	var counts RetainedScanCounts
 	if ctx == nil || visit == nil {
@@ -94,13 +112,9 @@ func (s *Store) ScanRetainedKind(ctx context.Context, kind string, visit func(Re
 		return RetainedStamp{}, counts, err
 	}
 	defer finish()
-	s.mu.Lock()
-	uncertain := len(s.uncertainWrites) != 0
-	s.mu.Unlock()
-	if uncertain {
-		return RetainedStamp{}, counts, ErrWriteUnconfirmed
-	}
 	start := s.RetainedStamp()
+	s.scanBegin()
+	defer s.scanEnd()
 	listing, err := s.listRetained(ctx)
 	if err != nil {
 		return start, counts, err
@@ -111,46 +125,27 @@ func (s *Store) ScanRetainedKind(ctx context.Context, kind string, visit func(Re
 	if err := ctx.Err(); err != nil {
 		return start, counts, err
 	}
-	s.mu.Lock()
-	changed := s.retainedEpoch != start.Epoch || s.retainedRevision != start.Revision
-	uncertain = len(s.uncertainWrites) != 0
-	s.mu.Unlock()
-	if uncertain {
-		return start, counts, ErrWriteUnconfirmed
-	}
-	if changed {
-		return start, counts, ErrRetainedChanged
+	counts.StampMoved = s.RetainedStamp() != start
+	if counts.Moved != 0 || counts.Gone != 0 {
+		s.log.Info("retained jobs scan: files moved or deleted while it ran", "module", "jobs", "kind", kind, "listed", counts.Listed,
+			"moved", counts.Moved, "gone", counts.Gone, "effect", "moved files were read from their new home, deleted ones left out; the scan is complete as of now")
 	}
 	return start, counts, nil
 }
 
-// readRetainedEntryLocked reads one listed envelope under the placement lock.
-func (s *Store) readRetainedEntryLocked(id, folder string) (RetainedEntry, error) {
-	item := RetainedEntry{ID: id, Archived: folder == ArchiveFolder}
-	active, err := s.exists(Folder + "/" + id + ".json")
-	if err != nil {
-		return item, fmt.Errorf("inspect retained job placement: %w", err)
+// scanBegin and scanEnd bracket one scan so that a write landing between a file's
+// read and the storing of what was read is remembered (noteRetainedChangeLocked).
+func (s *Store) scanBegin() {
+	s.mu.Lock()
+	s.scanReaders++
+	s.mu.Unlock()
+}
+
+func (s *Store) scanEnd() {
+	s.mu.Lock()
+	s.scanReaders--
+	if s.scanReaders == 0 {
+		s.scanChanged = nil
 	}
-	archived, err := s.exists(ArchiveFolder + "/" + id + ".json")
-	if err != nil {
-		return item, fmt.Errorf("inspect retained job placement: %w", err)
-	}
-	if active && archived {
-		item.Problem, item.Err = RetainedAmbiguous, errors.New("retained job exists in both homes")
-		return item, nil
-	}
-	if (folder == Folder && !active) || (folder == ArchiveFolder && !archived) {
-		return item, ErrRetainedChanged
-	}
-	if err = s.files.ReadJSON(folder+"/"+id+".json", &item.Job); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return item, ErrRetainedChanged
-		}
-		item.Job, item.Problem, item.Err = Job{}, RetainedUnreadable, fmt.Errorf("retained job cannot be read: %w", err)
-		return item, nil
-	}
-	if item.Job.ID != id || item.Job.Kind == "" || item.Job.State == "" {
-		item.Job, item.Problem, item.Err = Job{}, RetainedInvalidEnvelope, errors.New("retained job envelope has invalid identity or state")
-	}
-	return item, nil
+	s.mu.Unlock()
 }

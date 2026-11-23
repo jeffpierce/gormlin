@@ -141,12 +141,6 @@ func (s *Store) deleteRetained(id, by string, expected *Job) error {
 			notify()
 		}
 	}()
-	s.ownerMu.Lock()
-	unsettled := s.placementUnsettled[id]
-	s.ownerMu.Unlock()
-	if unsettled {
-		return fmt.Errorf("job %s placement needs owner reconciliation; retry the placement first", id)
-	}
 	err = s.deleteRetainedSlot(id, by, expected, &notify)
 	return err
 }
@@ -200,19 +194,15 @@ func (s *Store) deleteRetainedSlot(id, by string, expected *Job, notify *func())
 	if err := refuseRetainedResources(job); err != nil {
 		return err
 	}
-	if err := s.refuseOutputChargeDeletionLocked(job); err != nil {
-		return err
-	}
-	if err := s.refuseUnsettledDAGReplayLocked(job); err != nil {
-		return err
-	}
 	changed, kind = true, job.Kind
 	title = job.Title
+	reservedBytes, reservedChunks := reservedOutput(job)
 	*notify = func() {
 		defer finish()
 		s.changed(kind)
 		if completed {
-			s.log.Info("job deleted", "module", "jobs", "job_id", id, "kind", kind, "title", title, "by", by)
+			s.log.Info("job deleted", "module", "jobs", "job_id", id, "kind", kind, "title", title, "by", by,
+				"output_reserved_bytes", reservedBytes, "output_reserved_chunks", reservedChunks)
 		}
 	}
 	s.noteFinalizationMutationLocked(id)
@@ -254,12 +244,6 @@ func (s *Store) ListArchived(kind string) ([]Job, error) {
 	}
 	defer finish()
 	s.mu.Lock()
-	for _, attempt := range s.uncertainWrites {
-		if attempt.home == ArchiveFolder && (kind == "" || attempt.job.Kind == kind) {
-			s.mu.Unlock()
-			return nil, ErrWriteUnconfirmed
-		}
-	}
 	jobs, failures, err := s.readFolderLocked(ArchiveFolder, kind)
 	if kind == "" {
 		visible := jobs[:0]

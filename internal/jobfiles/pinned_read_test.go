@@ -153,9 +153,6 @@ func TestPinnedPreimageFailureNeverEntersWriter(t *testing.T) {
 			if s.RetainedStamp() != stamp {
 				t.Fatal("no-effect preimage changed stamp")
 			}
-			if claim, _, _, err := s.ClaimUncertainWrite("target"); !errors.Is(err, ErrNoUncertainWrite) || claim != nil {
-				t.Fatalf("prewrite marker remained: %v", err)
-			}
 			got, _, err := s.ReadRetained("target")
 			if err != nil || got.Title != before.Title {
 				t.Fatalf("retained evidence: %+v %v", got, err)

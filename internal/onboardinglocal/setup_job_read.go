@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -119,10 +118,6 @@ func (m *Manager) ReadSetupJob(ctx context.Context, principal seam.OpaqueID, job
 		return SetupJobView{}, ctxErr
 	}
 	pending, hasPending := m.pendingSetupAdmission(principal, jobID)
-	if errors.Is(err, jobfiles.ErrWriteUnconfirmed) {
-		job, err = m.readOwnedSetupPending(store, principal, jobID)
-		archived = false
-	}
 	if err != nil {
 		if hasCold {
 			// The file cannot be read now; this process knows the last version it confirmed.

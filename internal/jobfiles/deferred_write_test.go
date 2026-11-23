@@ -98,10 +98,9 @@ func TestDeferredWriteAndStampedCreateLogAfterUnlock(t *testing.T) {
 	if err = localJobFinish(t, func() error { return store.Write(Job{ID: "one", Kind: "synthetic", State: StateDone}) }); err != nil {
 		t.Fatal(err)
 	}
-	stamp := store.RetainedStamp()
 	job := PrepareAbsentJob(Job{ID: "two", Kind: "synthetic", State: StateDone})
 	if err = localJobFinish(t, func() error {
-		_, _, err := store.CreateIfAbsentAtStamp(context.Background(), stamp, job)
+		_, _, err := store.CreateIfAbsent(context.Background(), job)
 		return err
 	}); err != nil {
 		t.Fatal(err)

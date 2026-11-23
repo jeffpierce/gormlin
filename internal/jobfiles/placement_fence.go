@@ -15,32 +15,11 @@ type PlacementLease struct {
 	finishUse func()
 }
 
-// SetUnsettled records that file placement needs its owning projection to be
-// reconciled. Owner work is held until a retry has reconciled it.
-func (p *PlacementLease) SetUnsettled(unsettled bool) {
-	p.store.ownerMu.Lock()
-	release := false
-	if unsettled {
-		if p.store.placementUnsettled == nil {
-			p.store.placementUnsettled = make(map[string]bool)
-		}
-		if !p.store.placementUnsettled[p.id] {
-			// The active placement lease keeps this authority registered.
-			if !retainRoot(p.store.rootAuthority) {
-				p.store.ownerMu.Unlock()
-				panic("jobfiles: placement authority was released")
-			}
-			p.store.placementUnsettled[p.id] = true
-		}
-	} else {
-		release = p.store.placementUnsettled[p.id]
-		delete(p.store.placementUnsettled, p.id)
-	}
-	p.store.ownerMu.Unlock()
-	if release {
-		releaseRoot(p.store.rootAuthority)
-	}
-}
+// SetUnsettled does nothing. No owner work or deletion waits on it any more: a
+// placement that stopped part-way is finished by repeating the placement, which
+// is idempotent. It stays only because joblifecycle/placement.go still calls it;
+// that caller goes with its own change and then this method.
+func (p *PlacementLease) SetUnsettled(bool) {}
 
 // BeginPlacement refuses an active owner instead of delaying an operator
 // request. New owners wait cancellably until the caller releases the lease.

@@ -20,10 +20,13 @@ const (
 	DAGLogExportsExt = ".logexports"
 	// CommandActionsExt keeps a command job's durable control history.
 	CommandActionsExt = ".actions"
+	// HistoryExt is a goal's append-only history, jobs/<id>.history (JSON lines).
+	// Like the others it is not ".json", so no listing reads it as an envelope.
+	HistoryExt = ".history"
 )
 
 // Sidecars is every sidecar extension a job can carry.
-var Sidecars = []string{LogExt, ReviewExt, DAGLogExportsExt, CommandActionsExt}
+var Sidecars = []string{LogExt, ReviewExt, DAGLogExportsExt, CommandActionsExt, HistoryExt}
 
 func knownSidecar(ext string) error {
 	for _, known := range Sidecars {
@@ -36,9 +39,6 @@ func knownSidecar(ext string) error {
 
 // ListSidecars returns active-envelope ids with a sidecar in either home,
 // sorted by name. Sidecar placement alone never changes review membership.
-// A job whose last envelope write is still unconfirmed is listed by where the
-// index has it now; reading that one job's sidecar refuses on its own
-// (ReadSidecar), so one uncertain write never hides every other job.
 func (s *Store) ListSidecars(ext string) ([]string, error) {
 	finish, err := s.beginUse()
 	if err != nil {
@@ -75,9 +75,6 @@ func (s *Store) ReadSidecar(id, ext string, v any) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.refuseUncertainLocked(id); err != nil {
-		return err
-	}
 	rel, err := s.sidecarPathLocked(id, ext)
 	if err != nil {
 		return err
@@ -106,9 +103,6 @@ func (s *Store) WriteSidecar(id, ext string, v any) error {
 	if err := s.authorizeIDMutationLocked(id); err != nil {
 		return err
 	}
-	if err := s.refuseUncertainLocked(id); err != nil {
-		return err
-	}
 	rel, err := s.sidecarPathLocked(id, ext)
 	if err != nil {
 		return err
@@ -135,9 +129,6 @@ func (s *Store) WithSidecarPath(id, ext string, use func(string) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.authorizeIDMutationLocked(id); err != nil {
-		return err
-	}
-	if err := s.refuseUncertainLocked(id); err != nil {
 		return err
 	}
 	rel, err := s.sidecarPathLocked(id, ext)

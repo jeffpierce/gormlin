@@ -101,9 +101,6 @@ func TestControlReserveRejectsChangedPreimageWithoutAttempt(t *testing.T) {
 	if err = token.WriteDeferred(&notify); !errors.Is(err, ErrFinalizationChanged) || notify != nil {
 		t.Fatalf("stale preimage was attempted: %v", err)
 	}
-	if _, _, _, err = s.ClaimUncertainWrite("stale"); !errors.Is(err, ErrNoUncertainWrite) {
-		t.Fatalf("stale write left marker: %v", err)
-	}
 }
 
 func TestControlReservePanicReleasesCredit(t *testing.T) {

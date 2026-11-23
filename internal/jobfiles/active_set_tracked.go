@@ -3,7 +3,6 @@ package jobfiles
 import (
 	"bufio"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 )
@@ -56,8 +55,6 @@ func (s *Store) ListUnfinished(kind string) ([]Job, error) {
 		job, err := s.Read(envelope.ID)
 		switch {
 		case IsMissing(err):
-		case errors.Is(err, ErrWriteUnconfirmed):
-			return nil, err
 		case err != nil:
 			s.log.Error("job file unreadable", "module", "jobs", "file", Folder+"/"+envelope.ID+".json", "error", err.Error(),
 				"effect", "job skipped; it will not appear in Jobs")
@@ -84,12 +81,6 @@ func (s *Store) ReadBodyHead(id string, keys ...string) (map[string]json.RawMess
 	}
 	defer finish()
 	rel, err := path(id)
-	if err != nil {
-		return nil, 0, err
-	}
-	s.mu.Lock()
-	err = s.refuseUncertainLocked(id)
-	s.mu.Unlock()
 	if err != nil {
 		return nil, 0, err
 	}

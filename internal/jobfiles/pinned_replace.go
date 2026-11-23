@@ -99,7 +99,7 @@ func (s *Store) replaceRetainedPinnedWithKind(ctx context.Context, expected, nex
 	}
 	committed := false
 	cancellationCause := false
-	var entry *uncertainEnvelope
+	var entry *envelopeWrite
 	defer func() {
 		if entry != nil && !attempted {
 			entry.inFlight = false

@@ -60,12 +60,8 @@ func TestKindWriterRefusesPeerAndUsesExactOwnedPinnedAttempt(t *testing.T) {
 	if matchedPeer || attemptedPeer.ID != "" || !errors.Is(err, ErrKindOwnerRequired) {
 		t.Fatalf("peer exact writer entered: %v", err)
 	}
-	stamp, err := peer.ScanRetained(ctx, func(RetainedEntry) error { return nil })
-	if err != nil {
-		t.Fatal(err)
-	}
 	prepared := PrepareAbsentJob(Job{ID: "new-run", Kind: "dag", State: StateDone})
-	created, attempted, err := peer.CreateIfAbsentAtStamp(ctx, stamp, prepared)
+	created, attempted, err := peer.CreateIfAbsent(ctx, prepared)
 	if created || attempted || !errors.Is(err, ErrKindOwnerRequired) {
 		t.Fatalf("peer create entered: %v", err)
 	}
@@ -74,7 +70,7 @@ func TestKindWriterRefusesPeerAndUsesExactOwnedPinnedAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer createPin.Close()
-	created, attempted, err = peer.CreateIfAbsentAtStampPinned(ctx, stamp, prepared, createPin, &notice)
+	created, attempted, err = peer.CreateIfAbsentPinned(ctx, prepared, createPin, &notice)
 	if created || attempted || notice != nil || !errors.Is(err, ErrKindOwnerRequired) {
 		t.Fatalf("peer pinned create entered: %v", err)
 	}

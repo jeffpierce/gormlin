@@ -143,49 +143,9 @@ func TestKindOperationCloseBusyRetainsOwnership(t *testing.T) {
 	}
 }
 
-func TestKindOperationJoinsOriginalBaselineGuard(t *testing.T) {
+func TestKindControlOperationCapacityIsBounded(t *testing.T) {
 	ctx := context.Background()
-	s, batch, owner, _ := baselineFixture(t)
-	rootLease, err := s.TryRetainRootAuthority(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rootLease.TryClose()
-	if _, _, err = TryJoinKindProjection(ctx, rootLease, "dag", new(int)); err != nil {
-		t.Fatal(err)
-	}
-	op, err := testBeginKindOperation(ctx, rootLease, "dag", "one")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer op.TryClose()
-	a, err := batch.TryPromote(ctx, "one", owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer a.Pin().Close()
-	if g, err := a.TryCommitWithKind(ctx, op, "other"); g != nil || !errors.Is(err, ErrFinalizationChanged) {
-		t.Fatalf("wrong kind: %v", err)
-	}
-	g, err := a.TryCommitWithKind(ctx, op, "dag")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := op.TryClose(); !errors.Is(err, ErrFinalizationBusy) {
-		t.Fatalf("guard did not retain operation: %v", err)
-	}
-	if err := g.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	g.Release()
-	if err := op.TryClose(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestKindControlOriginalCommitSurvivesFullPools(t *testing.T) {
-	ctx := context.Background()
-	s, batch, owner, _ := baselineFixture(t)
+	s := newFinalizationStore(t)
 	lease, err := s.TryRetainRootAuthority(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -222,19 +182,6 @@ func TestKindControlOriginalCommitSurvivesFullPools(t *testing.T) {
 	if op, err := testBeginKindControlOperation(ctx, lease, "dag", "overflow"); op != nil || !errors.Is(err, ErrKindControlCapacity) {
 		t.Fatalf("control capacity: %v", err)
 	}
-	a, err := batch.TryPromote(ctx, "one", owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer a.Pin().Close()
-	g, err := a.TryCommitWithKind(ctx, original, "dag")
-	if err != nil {
-		t.Fatalf("original action could not resume: %v", err)
-	}
-	if err = g.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	g.Release()
 }
 
 func testBeginKindOperation(ctx context.Context, lease *RootAuthorityLease, kind, id string) (*KindOperation, error) {

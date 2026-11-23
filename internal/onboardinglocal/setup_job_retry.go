@@ -3,45 +3,8 @@ package onboardinglocal
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-// readOwnedSetupPending projects a principal-qualified owner observation while
-// Jobs reports an unknown write. It does not attribute that write to this owner
-// or claim the attempted bytes were saved.
-func (m *Manager) readOwnedSetupPending(store *jobfiles.Store, principal seam.OpaqueID, jobID string) (jobfiles.Job, error) {
-	m.mu.Lock()
-	var original, prepared jobfiles.Job
-	var write *setupPinnedAttempt
-	if cold := m.setupColdAttempts[jobID]; cold != nil && cold.principal == principal && cold.attempted {
-		original, write = cold.original, cold.attempt
-	} else if op := m.ops[jobID]; op != nil && op.kind == "embedding_setup" && op.principalID == principal && op.setupJobID == jobID && op.setupLease != nil && op.setupPersistError {
-		if op.setupAdmissionEnvelope != nil && op.setupAdmissionPin != nil {
-			original, write = *op.setupAdmissionEnvelope, op.setupAdmissionPin
-		} else if status := op.setupStatusAttempt; status != nil && status.attempted {
-			original, write = status.expected, status.write
-		}
-	}
-	if write != nil {
-		prepared = write.prepared
-	}
-	original.Body = append([]byte(nil), original.Body...)
-	prepared.Body = append([]byte(nil), prepared.Body...)
-	m.mu.Unlock()
-	if write == nil || write.pin == nil || write.store == nil || !write.store.SameAuthority(store) || original.ID != jobID || prepared.ID != jobID || original.Kind != SetupJobKind || prepared.Kind != SetupJobKind {
-		return jobfiles.Job{}, unavailableSetupStorage()
-	}
-	body, err := decodeSetupJob(original)
-	if err != nil || body.PrincipalID != principal {
-		return jobfiles.Job{}, unavailableSetupJob()
-	}
-	candidate, err := decodeSetupJob(prepared)
-	if err != nil || candidate.PrincipalID != principal || candidate.CommandID != body.CommandID || candidate.Consent != body.Consent {
-		return jobfiles.Job{}, unavailableSetupStorage()
-	}
-	return original, nil
-}
 
 // retrySetupPersistenceOwned retries only a stopped owner's frozen status. It
 // never launches an effect or asserts that cleanup is complete.

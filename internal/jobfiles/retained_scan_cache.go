@@ -20,11 +20,18 @@ type scannedEnvelope struct {
 }
 
 // RetainedScanCounts is what one scan did: the envelope files it listed, the
-// ones it opened and read, and the ones answered from an earlier read.
+// ones it opened and read, the ones answered from an earlier read, the ones
+// read from their other home because they moved after the listing, and the
+// ones that were deleted after it and are left out.
 type RetainedScanCounts struct {
 	Listed int
 	Read   int
 	Kept   int
+	Moved  int
+	Gone   int
+	// StampMoved is true when some job was written, moved or deleted while the
+	// scan ran. It is information for a log line, never a reason to fail or restart.
+	StampMoved bool
 }
 
 func scanKey(folder, id string) string { return folder + "/" + id }
@@ -37,10 +44,13 @@ func (root *rootAuthority) forgetScannedLocked(id string) {
 
 // keptScanLocked is the entry kept for folder/id when the file still has the
 // identity it had when it was read.
-func (root *rootAuthority) keptScanLocked(folder, id string, info fs.FileInfo) (RetainedEntry, bool) {
+func (root *rootAuthority) keptScanLocked(folder, id string, info fs.FileInfo, kind string) (RetainedEntry, bool) {
 	kept, ok := root.scanned[scanKey(folder, id)]
 	if !ok || info == nil || kept.size != info.Size() || !kept.modTime.Equal(info.ModTime()) {
 		return RetainedEntry{}, false
+	}
+	if kept.entry.headerOnly && (kind == "" || kept.entry.Job.Kind == kind) {
+		return RetainedEntry{}, false // kept without a body, and this scan wants one
 	}
 	return kept.entry, true
 }

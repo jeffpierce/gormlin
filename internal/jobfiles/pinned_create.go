@@ -6,14 +6,16 @@ import (
 	"fmt"
 )
 
-// CreateIfAbsentAtStampPinned binds the first create attempt to a pin acquired
-// before I/O. The owner retains prepared and pin through any uncertain result;
-// the notification slot must be flushed outside owner locks, including panic.
-func (s *Store) CreateIfAbsentAtStampPinned(ctx context.Context, expected RetainedStamp, prepared Job, pin *FinalizationPin, notify *func()) (created, attempted bool, err error) {
-	return s.createPinnedWithInspector(ctx, expected, prepared, pin, notify, s.inspectPinnedAbsent)
+// CreateIfAbsentPinned binds the first create attempt to a pin acquired
+// before I/O. It needs only that the id does not exist yet, decided under that
+// id's own in-flight entry: another job being written meanwhile never refuses it.
+// The owner retains prepared and pin through a failed write; the notification
+// slot must be flushed outside owner locks, including panic.
+func (s *Store) CreateIfAbsentPinned(ctx context.Context, prepared Job, pin *FinalizationPin, notify *func()) (created, attempted bool, err error) {
+	return s.createPinnedWithInspector(ctx, prepared, pin, notify, s.inspectPinnedAbsent)
 }
 
-func (s *Store) createPinnedWithInspector(ctx context.Context, expected RetainedStamp, prepared Job, pin *FinalizationPin, notify *func(), inspect func(string) (bool, error)) (created, attempted bool, err error) {
+func (s *Store) createPinnedWithInspector(ctx context.Context, prepared Job, pin *FinalizationPin, notify *func(), inspect func(string) (bool, error)) (created, attempted bool, err error) {
 	if ctx == nil || notify == nil {
 		return false, false, errors.New("pinned creation requires a context and notification slot")
 	}
@@ -52,7 +54,7 @@ func (s *Store) createPinnedWithInspector(ctx context.Context, expected Retained
 	}
 	committed := false
 	cancellationCause := false
-	var entry *uncertainEnvelope
+	var entry *envelopeWrite
 	defer func() {
 		if entry != nil && !attempted {
 			entry.inFlight = false
@@ -69,9 +71,6 @@ func (s *Store) createPinnedWithInspector(ctx context.Context, expected Retained
 	if err = s.authorizeKindMutationLocked(prepared.Kind, prepared.ID, nil); err != nil {
 		return false, false, err
 	}
-	if expected.Epoch == "" || expected.Epoch != s.retainedEpoch || expected.Revision != s.retainedRevision {
-		return false, false, ErrRetainedChanged
-	}
 	if _, deleted := s.retired[prepared.ID]; deleted {
 		return false, false, fmt.Errorf("job %s was deleted; stale owner cannot recreate it", prepared.ID)
 	}
@@ -86,9 +85,6 @@ func (s *Store) createPinnedWithInspector(ctx context.Context, expected Retained
 	}
 	if present {
 		return false, false, nil
-	}
-	if expected.Epoch != s.retainedEpoch || expected.Revision != s.retainedRevision {
-		return false, false, ErrRetainedChanged
 	}
 	select {
 	case <-done:

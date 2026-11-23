@@ -1,12 +1,17 @@
 package jobfiles
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"strings"
+
+	"github.com/jeffpierce/gormlin/internal/filestore"
 )
 
 var retainedHomes = [2]string{Folder, ArchiveFolder}
@@ -80,16 +85,16 @@ func (s *Store) visitRetained(ctx context.Context, listing retainedListing, kind
 			}
 			counts.Listed++
 			listed[scanKey(folder, id)] = struct{}{}
-			item, err := s.resolveRetained(folder, id, entry, listing.placedIn[strings.ToLower(id)] > 1, counts)
-			if err != nil {
-				return err
+			item, ok := s.resolveRetained(folder, id, entry, listing.placedIn[strings.ToLower(id)] > 1, kind, counts)
+			if !ok {
+				continue
 			}
 			if kind == "" || item.Job.Kind == kind {
 				item.Job.Body = append([]byte(nil), item.Job.Body...)
 			} else {
 				item.Job.Body = nil
 			}
-			if err = visit(item); err != nil {
+			if err := visit(item); err != nil {
 				return err
 			}
 		}
@@ -100,28 +105,125 @@ func (s *Store) visitRetained(ctx context.Context, listing retainedListing, kind
 	return nil
 }
 
-// resolveRetained answers one listed entry from the envelope a scan kept when
-// the file still has the identity it was read with, and otherwise reads it
-// under the placement lock, exactly as an uncached scan does. An id listed in
-// both homes is always checked against both.
-func (s *Store) resolveRetained(folder, id string, listed os.DirEntry, bothHomes bool, counts *RetainedScanCounts) (RetainedEntry, error) {
+// resolveRetained answers one listed entry: from the envelope a scan kept when
+// the file still has the identity it was read with, and otherwise by reading
+// the file. The raw bytes are read under the store lock, exactly as every other
+// read of a job file is, because on Windows a writer cannot rename over a file
+// a reader has open, and the lock is what keeps readers and writers of one file
+// apart. Nothing slow runs under it: the JSON is decoded after the lock is
+// released, and a file of another kind than the scan asked for is read only for
+// its envelope fields (the first few KB), however large its body is. ok is false
+// when the file is gone from both homes.
+func (s *Store) resolveRetained(folder, id string, listed os.DirEntry, bothHomes bool, kind string, counts *RetainedScanCounts) (item RetainedEntry, ok bool) {
 	var info fs.FileInfo
 	if !bothHomes {
 		info, _ = listed.Info()
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if info != nil {
-		if kept, ok := s.keptScanLocked(folder, id, info); ok {
+		if kept, found := s.keptScanLocked(folder, id, info, kind); found {
+			s.mu.Unlock()
 			counts.Kept++
-			return kept, nil
+			return kept, true
 		}
 	}
-	item, err := s.readRetainedEntryLocked(id, folder)
-	if err != nil {
-		return item, err
+	since := s.scanSeq
+	raw := s.readRawEnvelopeLocked(folder, id, bothHomes, kind)
+	if raw.gone && !bothHomes {
+		// Moved between homes since the listing: read it where it is now.
+		other := ArchiveFolder
+		if folder == ArchiveFolder {
+			other = Folder
+		}
+		if moved := s.readRawEnvelopeLocked(other, id, false, kind); !moved.gone {
+			raw, folder, info = moved, other, nil // the listing's identity belongs to the other home
+			counts.Moved++
+		}
+	}
+	s.mu.Unlock()
+	if raw.gone {
+		counts.Gone++
+		return RetainedEntry{ID: id, Archived: folder == ArchiveFolder}, false
 	}
 	counts.Read++
-	s.keepScanLocked(folder, id, info, &item)
-	return item, nil
+	item = raw.decode(folder, id)
+	s.mu.Lock()
+	if s.scanChanged[id] <= since { // not rewritten, moved or deleted since the bytes were read
+		s.keepScanLocked(folder, id, info, &item)
+	}
+	s.mu.Unlock()
+	return item, true
+}
+
+// headerRead is how much of a file is read first to learn its envelope fields.
+const headerRead = 16 << 10
+
+// rawEnvelope is what was read of one file under the lock, before it is decoded.
+type rawEnvelope struct {
+	data       []byte // the whole file; empty when header is set
+	header     Job    // the envelope fields, when the file is not of the kind asked for
+	headerOnly bool
+	both, gone bool
+	err        error // the file could not be opened or read
+}
+
+func (s *Store) readRawEnvelopeLocked(folder, id string, bothHomes bool, kind string) (raw rawEnvelope) {
+	if bothHomes {
+		return rawEnvelope{both: true}
+	}
+	abs, err := s.files.Path(folder + "/" + id + ".json")
+	if err != nil {
+		return rawEnvelope{err: err}
+	}
+	file, err := os.Open(abs)
+	if errors.Is(err, os.ErrNotExist) {
+		return rawEnvelope{gone: true}
+	}
+	if err != nil {
+		return rawEnvelope{err: err}
+	}
+	defer file.Close()
+	var prefix []byte
+	if kind != "" {
+		prefix = make([]byte, headerRead)
+		n, readErr := io.ReadFull(file, prefix)
+		prefix = prefix[:n]
+		if readErr == nil { // more follows: the file is larger than the prefix
+			if header, hErr := readEnvelopeHeader(bytes.NewReader(prefix)); hErr == nil &&
+				header.ID == id && header.State != "" && header.Kind != "" && header.Kind != kind {
+				return rawEnvelope{header: header, headerOnly: true}
+			}
+		} else if readErr != io.EOF && readErr != io.ErrUnexpectedEOF {
+			return rawEnvelope{err: readErr}
+		}
+	}
+	rest, err := io.ReadAll(io.LimitReader(file, filestore.MaxFileBytes+1-int64(len(prefix))))
+	if err != nil {
+		return rawEnvelope{err: err}
+	}
+	data := append(prefix, rest...)
+	if len(data) > filestore.MaxFileBytes {
+		return rawEnvelope{err: fmt.Errorf("%s/%s.json is over the %d-byte file bound", folder, id, filestore.MaxFileBytes)}
+	}
+	return rawEnvelope{data: data}
+}
+
+// decode turns what was read into the entry a scan reports, without any lock.
+func (r rawEnvelope) decode(folder, id string) RetainedEntry {
+	item := RetainedEntry{ID: id, Archived: folder == ArchiveFolder}
+	switch {
+	case r.both:
+		item.Problem, item.Err = RetainedAmbiguous, errors.New("retained job exists in both homes")
+	case r.err != nil:
+		item.Problem, item.Err = RetainedUnreadable, fmt.Errorf("retained job cannot be read: %w", r.err)
+	case r.headerOnly:
+		item.Job, item.headerOnly = r.header, true
+	default:
+		if err := json.Unmarshal(r.data, &item.Job); err != nil {
+			item.Job, item.Problem, item.Err = Job{}, RetainedUnreadable, fmt.Errorf("retained job cannot be read: decode %s/%s.json: %w", folder, id, err)
+		} else if item.Job.ID != id || item.Job.Kind == "" || item.Job.State == "" {
+			item.Job, item.Problem, item.Err = Job{}, RetainedInvalidEnvelope, errors.New("retained job envelope has invalid identity or state")
+		}
+	}
+	return item
 }

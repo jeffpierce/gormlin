@@ -11,16 +11,12 @@ import (
 	"github.com/jeffpierce/gormlin/internal/filestore"
 )
 
-func TestCreateIfAbsentAtStampSerializesCompetingAdmissions(t *testing.T) {
+func TestCreateIfAbsentCompetingAdmissionsOfOtherJobsBothSucceed(t *testing.T) {
 	files, err := filestore.New(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	store := New(files, nil)
-	stamp, err := store.ScanRetained(context.Background(), func(RetainedEntry) error { return nil })
-	if err != nil {
-		t.Fatal(err)
-	}
 	type result struct {
 		created, attempted bool
 		err                error
@@ -34,31 +30,28 @@ func TestCreateIfAbsentAtStampSerializesCompetingAdmissions(t *testing.T) {
 			defer workers.Done()
 			job := PrepareAbsentJob(Job{ID: fmt.Sprintf("job-%d", i), Kind: "synthetic", State: StateRunning})
 			<-start
-			created, attempted, err := store.CreateIfAbsentAtStamp(context.Background(), stamp, job)
+			created, attempted, err := store.CreateIfAbsent(context.Background(), job)
 			results <- result{created, attempted, err}
 		}(i)
 	}
 	close(start)
 	workers.Wait()
 	close(results)
-	var successes, stale int
+	var successes int
 	for result := range results {
 		if result.created && result.attempted && result.err == nil {
 			successes++
 			continue
 		}
-		if !result.created && !result.attempted && errors.Is(result.err, ErrRetainedChanged) {
-			stale++
-			continue
-		}
 		t.Fatalf("unexpected result: %+v", result)
 	}
-	if successes != 1 || stale != 1 {
-		t.Fatalf("successes=%d stale=%d", successes, stale)
+	// Another job being written is not a reason to refuse: both creates land.
+	if successes != 2 {
+		t.Fatalf("successes=%d", successes)
 	}
 }
 
-func TestCreateIfAbsentAtStampPreservesIdentityAndCancellation(t *testing.T) {
+func TestCreateIfAbsentPreservesIdentityAndCancellation(t *testing.T) {
 	files, err := filestore.New(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +65,7 @@ func TestCreateIfAbsentAtStampPreservesIdentityAndCancellation(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		close(start)
-		created, attempted, err := store.CreateIfAbsentAtStamp(ctx, stamp, job)
+		created, attempted, err := store.CreateIfAbsent(ctx, job)
 		if created || attempted {
 			done <- fmt.Errorf("cancelled admission attempted write: %v %v", created, attempted)
 			return
@@ -88,7 +81,7 @@ func TestCreateIfAbsentAtStampPreservesIdentityAndCancellation(t *testing.T) {
 	if store.RetainedStamp() != stamp {
 		t.Fatal("cancelled admission changed stamp")
 	}
-	created, attempted, err := store.CreateIfAbsentAtStamp(context.Background(), stamp, job)
+	created, attempted, err := store.CreateIfAbsent(context.Background(), job)
 	if err != nil || !created || !attempted {
 		t.Fatalf("create: %v %v %v", created, attempted, err)
 	}
@@ -97,13 +90,13 @@ func TestCreateIfAbsentAtStampPreservesIdentityAndCancellation(t *testing.T) {
 		t.Fatalf("prepared identity was not retained: %+v %v", retained, err)
 	}
 	current := store.RetainedStamp()
-	created, attempted, err = store.CreateIfAbsentAtStamp(context.Background(), current, job)
+	created, attempted, err = store.CreateIfAbsent(context.Background(), job)
 	if err != nil || created || attempted || store.RetainedStamp() != current {
 		t.Fatalf("existing job overwritten: %v %v %v", created, attempted, err)
 	}
 }
 
-func TestCreateIfAbsentAtStampRefusesOrphansAndReportsAttempt(t *testing.T) {
+func TestCreateIfAbsentRefusesOrphansAndReportsAttempt(t *testing.T) {
 	files, err := filestore.New(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -113,12 +106,12 @@ func TestCreateIfAbsentAtStampRefusesOrphansAndReportsAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	stamp := store.RetainedStamp()
-	created, attempted, err := store.CreateIfAbsentAtStamp(context.Background(), stamp, PrepareAbsentJob(Job{ID: "orphan", Kind: "synthetic", State: StateDone}))
+	created, attempted, err := store.CreateIfAbsent(context.Background(), PrepareAbsentJob(Job{ID: "orphan", Kind: "synthetic", State: StateDone}))
 	if err == nil || created || attempted || store.RetainedStamp() != stamp {
 		t.Fatalf("orphan was not refused: %v %v %v", created, attempted, err)
 	}
 	bad := PrepareAbsentJob(Job{ID: "bad", Kind: "synthetic", State: StateDone, Body: json.RawMessage(`{`)})
-	created, attempted, err = store.CreateIfAbsentAtStamp(context.Background(), stamp, bad)
+	created, attempted, err = store.CreateIfAbsent(context.Background(), bad)
 	if err == nil || created || attempted {
 		t.Fatalf("encoding failure was not classified as prewrite: %v %v %v", created, attempted, err)
 	}
@@ -127,7 +120,7 @@ func TestCreateIfAbsentAtStampRefusesOrphansAndReportsAttempt(t *testing.T) {
 	}
 }
 
-func TestCreateIfAbsentAtStampNotifiesAfterWriterFailure(t *testing.T) {
+func TestCreateIfAbsentNotifiesAfterWriterFailure(t *testing.T) {
 	files, err := filestore.New(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -135,7 +128,6 @@ func TestCreateIfAbsentAtStampNotifiesAfterWriterFailure(t *testing.T) {
 	store := New(files, nil)
 	sink := &reentrantRetainedSink{store: store}
 	store.SetStateChangeSink(sink)
-	stamp := store.RetainedStamp()
 	job := PrepareAbsentJob(Job{ID: "broken", Kind: "synthetic", State: StateDone})
 	write := store.files.WriteJSON
 	store.writeJSON = func(path string, v any) error {
@@ -145,7 +137,7 @@ func TestCreateIfAbsentAtStampNotifiesAfterWriterFailure(t *testing.T) {
 		return errors.New("synthetic post-write failure")
 	}
 	err = localJobFinish(t, func() error {
-		created, attempted, err := store.CreateIfAbsentAtStamp(context.Background(), stamp, job)
+		created, attempted, err := store.CreateIfAbsent(context.Background(), job)
 		if created || !attempted || err == nil {
 			return fmt.Errorf("writer result was not qualified: %v %v %v", created, attempted, err)
 		}

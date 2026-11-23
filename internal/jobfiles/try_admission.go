@@ -127,7 +127,7 @@ func (s *Store) TryBeginOwnerOperation(ctx context.Context, id string) (*OwnerOp
 		return nil, ErrFinalizationBusy
 	}
 	defer state.mu.Unlock()
-	if state.placement != nil || s.placementUnsettled[id] {
+	if state.placement != nil {
 		return nil, ErrFinalizationBusy
 	}
 	if !s.mu.TryLock() {

@@ -87,7 +87,7 @@ func TestDAGReplayUnstartedFailedTransitionIsReadFromDisk(t *testing.T) {
 		return errors.New("synthetic lost acknowledgement")
 	}
 	var slot DAGReplayCompletion
-	if err := s.ReleaseDAGReplayUnstarted(ctx, begin.Job, &slot); !errors.Is(err, ErrDAGReplayUnconfirmed) || slot.Attempted.ID == "" || slot.Committed {
+	if err := s.ReleaseDAGReplayUnstarted(ctx, begin.Job, &slot); err == nil || slot.Attempted.ID == "" || slot.Committed {
 		t.Fatalf("release: %+v %v", slot, err)
 	}
 	job, record, found, err := s.FindDAGReplay(ctx, req)
