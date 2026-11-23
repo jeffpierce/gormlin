@@ -39,9 +39,9 @@ func entryBytes(entry any) int {
 	return len(encoded)
 }
 
-// refreshPrompts reads the whole prompt list again. The list it replaces stays
+// readPrompts reads the whole prompt list again. The list it replaces stays
 // until a read succeeds; a failure is kept as the list's stale cause.
-func (s *runtimeSession) refreshPrompts(ctx context.Context) error {
+func (s *runtimeSession) readPrompts(ctx context.Context) error {
 	o := s.offers
 	if o.prompts == nil {
 		return nil
@@ -74,9 +74,9 @@ func (s *runtimeSession) refreshPrompts(ctx context.Context) error {
 	return nil
 }
 
-// refreshResources reads the resource list and the resource template list
+// readResources reads the resource list and the resource template list
 // again. A server that does not answer templates/list has no templates.
-func (s *runtimeSession) refreshResources(ctx context.Context) error {
+func (s *runtimeSession) readResources(ctx context.Context) error {
 	o := s.offers
 	if o.resources == nil {
 		return nil

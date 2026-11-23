@@ -8,6 +8,7 @@ func (s *runtimeSession) notifyCatalogChanged() {
 	s.catalogStale = true
 	s.catalogCause = "remote_tool_list_changed"
 	s.mu.Unlock()
+	s.moved.note("tool_list_changed") // the list now reads stale
 	s.queueCatalogChange()
 }
 
@@ -20,6 +21,7 @@ func (s *runtimeSession) listChanged(list string) {
 		return
 	}
 	s.offers.changed(list)
+	s.moved.note(list + "_list_changed")
 	s.queueCatalogChange()
 }
 

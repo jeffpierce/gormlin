@@ -50,6 +50,7 @@ func (m *Manager) Enable(ctx context.Context, name string) (seam.MCPServerState,
 	}
 	prep := m.beginPreparationLocked(ctx, e, cfg, rev)
 	m.mu.Unlock()
+	m.statusMoved(name, "enable_connecting")
 	state, err := m.runPreparation(prep)
 	return state, err
 }
@@ -80,6 +81,7 @@ func (m *Manager) Disable(ctx context.Context, name string) (seam.MCPServerState
 	e.observed = time.Now().UTC()
 	state := m.stateLocked(name, e)
 	m.mu.Unlock()
+	m.statusMoved(name, "disabled")
 	for session := range old {
 		session.retire(true)
 	}
@@ -99,6 +101,7 @@ func (m *Manager) Reconnect(ctx context.Context, name string) (seam.MCPServerSta
 	cfg, rev := cloneConfig(e.config), e.revision
 	prep := m.beginPreparationLocked(ctx, e, cfg, rev)
 	m.mu.Unlock()
+	m.statusMoved(name, "reconnect_connecting")
 	return m.runPreparation(prep)
 }
 

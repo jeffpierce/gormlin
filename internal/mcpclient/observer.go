@@ -30,6 +30,8 @@ type rawObserver struct {
 	deliveries   map[string]chan struct{}
 	// listen follows resource subscriptions/listen requests (listen_watch.go).
 	listen listenWatch
+	// moved pushes mcp.status when an HTTP answer flips the server in or out of auth_required (status_push.go).
+	moved moveFn
 }
 
 func newRawObserver() *rawObserver {

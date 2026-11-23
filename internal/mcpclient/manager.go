@@ -53,6 +53,8 @@ type Manager struct {
 	// resources is the wanted resource subscriptions and the one port out
 	// for their notices (resource_subscriptions.go).
 	resources *subscriptionHub
+	// status receives mcp.status pushes (status_push.go).
+	status statusSink
 }
 
 type serverEntry struct {
@@ -147,9 +149,14 @@ func (m *Manager) refreshToolCatalog(ctx context.Context, current *runtimeSessio
 
 func (m *Manager) markAuthenticationRequired(name string, session *runtimeSession) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	moved := false
 	if entry := m.servers[name]; entry != nil && entry.current == session {
 		entry.state, entry.cause, entry.observed = "auth_required", authRequiredMessage, time.Now().UTC()
+		moved = true
+	}
+	m.mu.Unlock()
+	if moved {
+		m.statusMoved(name, "auth_required")
 	}
 }
 

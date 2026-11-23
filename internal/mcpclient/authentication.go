@@ -40,6 +40,9 @@ func (o *rawObserver) observeHTTP(ctx context.Context, status int) {
 		}
 		o.log.Info("mcp client authentication observation changed", "decision_point", "http_response", "decision", decision, "http_status", status)
 	}
+	if authenticationRejected(previous) != authenticationRejected(status) {
+		o.moved.note("authentication_observed") // the projected state flips between connected and auth_required
+	}
 }
 
 func authenticationRejected(status int) bool {

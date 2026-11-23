@@ -22,6 +22,8 @@ type requestDeps struct {
 	defaultRoot string
 	// resources receives the session's resource notices.
 	resources *subscriptionHub
+	// moved reports that a server's status moved (status_push.go).
+	moved func(server, cause string)
 }
 
 type askSettings struct {
@@ -85,7 +87,7 @@ func (m *Manager) SetWorkspaceRoots(boot, configured string) {
 func (m *Manager) requestDeps() requestDeps {
 	m.asksMu.Lock()
 	defer m.asksMu.Unlock()
-	return requestDeps{defaultRoot: m.asks.defaultRoot(), resources: m.resources, questions: func() Questions {
+	return requestDeps{defaultRoot: m.asks.defaultRoot(), resources: m.resources, moved: m.statusMoved, questions: func() Questions {
 		m.asksMu.Lock()
 		defer m.asksMu.Unlock()
 		return m.asks.questions
