@@ -8,6 +8,7 @@ import { hydrateController, mergeControllerFrames, sameAttachment, sameModelChoi
 import { mergeNoticeHistory, noticeFromRow } from './conversationNotices';
 import { scopeOf } from './conversationControllerState';
 import { subscribeStateTopic } from '../bridge/stateTopic';
+import { noteOpenTiming } from './conversationOpenTimings';
 
 /** The reads one conversation refresh runs. A host push names the one that moved; hydration and explicit polls run all. */
 type Parts = { readonly frames?: boolean; readonly choice?: boolean; readonly notices?: boolean };
@@ -35,6 +36,8 @@ export function useConversationJournal(client: HostClient,
   const running = useRef(new Map<string, Promise<void>>());
   const requested = useRef(new Set<string>());
   const hydrating = useRef(new Set<string>());
+  // A transcript loads only for a conversation somebody opened: hydrate() is the open, park() undoes it. An attached controller alone is not read.
+  const opened = useRef(new Set<string>()); const skipped = useRef(new Set<string>());
   const alive = useRef(true);
 
   const retainedNotices = useRef(new Set<string>());
@@ -73,8 +76,9 @@ export function useConversationJournal(client: HostClient,
     const before = current.current[id]; const a = before?.attachment;
     if (guard && (!alive.current || a == null)) throw new Error('Required hydration attachment is unavailable.');
     if (!alive.current || a == null || (!guard && hydrating.current.has(id))) return;
-    hydrating.current.add(id);
+    hydrating.current.add(id); opened.current.add(id);
     const epoch = (epochs.current.get(id) ?? 0) + 1; epochs.current.set(id, epoch);
+    const began = performance.now();
     try {
       const reply = await client.conversationHydrate({ conversation_id: id,
         attachment_id: a.attachment_id, attachment_revision: a.attachment_revision });
@@ -100,7 +104,7 @@ export function useConversationJournal(client: HostClient,
       const fault = journalContractFault(error);
       if (alive.current && epochs.current.get(id) === epoch) mutate(id, (item) => sameAttachment(item.attachment, a)
         ? { ...item, stale: fault ?? 'Saved conversation could not be loaded. Refresh saved state to try again.' } : item);
-    } finally { hydrating.current.delete(id); }
+    } finally { hydrating.current.delete(id); noteOpenTiming(id, 'ms_hydrate', performance.now() - began); }
   }, [acknowledge, client, mutate, onCommittedHeadAdvanced]);
   const refreshChoice = useCallback(async (id: string, guard?: TabEffectGuard) => {
     guard?.check();
@@ -144,6 +148,10 @@ export function useConversationJournal(client: HostClient,
       guard?.check();
       const before = current.current[id]; const a = before?.attachment;
       if (a == null) return;
+      if (!before.hydrated && !opened.current.has(id)) {
+        if (!skipped.current.has(id)) { skipped.current.add(id); console.info('conversation.journal.dormant_not_read', id, 'cause: never opened'); }
+        return;
+      }
       if (!before.hydrated) { await hydrate(id, guard); if (!isLive() || current.current[id]?.hydrated !== true) return; continue; }
       const page = await client.conversationFrames({ conversation_id: id,
         attachment_id: a.attachment_id, attachment_revision: a.attachment_revision,
@@ -251,7 +259,7 @@ export function useConversationJournal(client: HostClient,
   useEffect(() => {
     if (managedRecovery) return;
     for (const [id, item] of Object.entries(controllers)) {
-      const a = item.attachment; if (a == null || item.hydrated) continue;
+      const a = item.attachment; if (a == null || item.hydrated || !opened.current.has(id)) continue;
       const key = id + ':' + a.attachment_id + ':' + a.attachment_revision;
       if (requested.current.has(key)) continue;
       requested.current.add(key);
@@ -269,9 +277,16 @@ export function useConversationJournal(client: HostClient,
   }, [write]);
   const hydrateGuarded = useCallback(async (id: string, guard: TabEffectGuard) => {
     await hydrate(id, guard); guard.check();
+    const began = performance.now();
     do { wanted.current.delete(id); await readParts(id, ALL, guard); guard.check(); }
     while (wanted.current.has(id));
+    noteOpenTiming(id, 'ms_parts', performance.now() - began);
   }, [hydrate, readParts]);
+  /** Takes a tab back to dormant: no attachment, nothing hydrated, nothing in flight for it. Its name stays in the strip. */
+  const park = useCallback((id: string) => {
+    opened.current.delete(id); wanted.current.delete(id); epochs.current.set(id, (epochs.current.get(id) ?? 0) + 1);
+    mutate(id, (item) => item.attachment === null && !item.hydrated ? item : { ...item, attachment: null, hydrated: false });
+  }, [mutate]);
   const drainRecovery = useCallback(async (guard: TabEffectGuard) => {
     while (wanted.current.size) {
       const [id, parts] = wanted.current.entries().next().value!;
@@ -279,7 +294,7 @@ export function useConversationJournal(client: HostClient,
     }
   }, [readParts]);
   const finishRecovery = useCallback(() => { managedBusy.current = false; }, []);
-  return { finishRecovery, prepareRecovery, hydrateGuarded, drainRecovery, controllers, current, write, mutate, ingest, hydrate, poll };
+  return { finishRecovery, prepareRecovery, hydrateGuarded, drainRecovery, park, controllers, current, write, mutate, ingest, hydrate, poll };
 }
 
 export type ConversationJournal = ReturnType<typeof useConversationJournal>;

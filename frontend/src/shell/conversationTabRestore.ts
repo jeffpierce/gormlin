@@ -7,6 +7,7 @@ import { bootCoordinate, newController, type ConversationController } from './co
 import { attachEvent, markReady } from './attachTimeline';
 import { typedErrorOf } from './transcriptModel';
 import type { TabEffectGuard } from './conversationTabRecovery';
+import { beginOpenTimings, takeOpenTimings } from './conversationOpenTimings';
 
 export type MembershipIntent = { readonly kind: 'open' | 'close'; readonly id: string };
 type Ref<T> = MutableRefObject<T>;
@@ -65,6 +66,12 @@ async function installState(d: TabRestoreDeps, saved: WindowConversationState, e
   d.setOrder(ids);
   if (intents > 0) d.save(ids, d.desiredActive.current);
   d.setRestoreFailures({});
+  const activeSaved = d.desiredActive.current;
+  const first = activeSaved !== null && ids.includes(activeSaved) ? activeSaved : null;
+  const opened = first === null ? 0 : 1;
+  // Every saved tab is in the strip by name now (saved state, then catalog titles). Only the active one is opened;
+  // the others stay dormant until clicked, so no transcript the person did not open is read (gormlin:153, gormlin_bugs:167).
+  attachEvent(d.client, ready, 'chat.restore.tabs_listed', { tabs: ids.length, opened, ms: since(started) });
   const missing: string[] = [];
   const resumeTab = async (id: string, onResumed?: () => void): Promise<boolean> => {
     guard.check();
@@ -92,31 +99,18 @@ async function installState(d: TabRestoreDeps, saved: WindowConversationState, e
       return false;
     }
   };
-  const activeSaved = d.desiredActive.current;
-  const first = activeSaved !== null && ids.includes(activeSaved) ? activeSaved : null;
   if (first !== null) {
     const begun = performance.now();
-    const ok = await resumeTab(first, () => attachEvent(d.client, ready, 'chat.restore.active_resumed', { ms: since(started) }, first));
+    let msResume = 0;
+    beginOpenTimings(first);
+    const ok = await resumeTab(first, () => { msResume = since(begun);
+      attachEvent(d.client, ready, 'chat.restore.active_resumed', { ms: since(started) }, first); });
     if (ok && epoch === d.selectionEpoch.current && d.desiredActive.current === first && d.current.current[first]?.attachment) {
       d.activeID.current = first; d.setActiveID(first);
     }
-    attachEvent(d.client, ready, 'chat.restore.active_hydrated',
-      { ok, transcript_messages: d.current.current[first]?.messages.length ?? 0, ms: since(begun) }, first);
-  }
-  const rest = performance.now();
-  const refreshing = refreshInBackground(d);
-  for (const id of ids) if (id !== first) await resumeTab(id);
-  const rows = await refreshing; guard.check();
-  if (rows !== null) {
-    const byID = new Map(rows.map((row) => [row.conversation_id, row]));
-    d.write((items) => {
-      const next = { ...items };
-      for (const id of ids) {
-        const row = byID.get(id);
-        if (next[id] === undefined && row) next[id] = newController(row, null, row.title || fallbackTitle(id));
-      }
-      return next;
-    });
+    // ms is the whole open; the split says whether it went to the resume call, the hydrate read or the frame/choice/notice reads.
+    attachEvent(d.client, ready, 'chat.restore.active_hydrated', { ok, transcript_messages: d.current.current[first]?.messages.length ?? 0,
+      ms: since(begun), ...takeOpenTimings(first, msResume) }, first);
   }
   if (missing.length > 0) {
     const kept = d.order.current.filter((id) => !missing.includes(id));
@@ -133,7 +127,21 @@ async function installState(d: TabRestoreDeps, saved: WindowConversationState, e
   } else if (epoch === d.selectionEpoch.current) {
     d.activeID.current = null; d.setActiveID(null);
   }
-  attachEvent(d.client, ready, 'chat.restore.rest_done', { tabs: ids.length, missing: missing.length, ms: since(rest) });
+  // The catalog only names the dormant tabs and gives them a controller (coordinate, title) for the glyph and the later open.
+  const rest = performance.now();
+  const rows = await refreshInBackground(d); guard.check();
+  if (rows !== null) {
+    const byID = new Map(rows.map((row) => [row.conversation_id, row]));
+    d.write((items) => {
+      const next = { ...items };
+      for (const id of d.order.current) {
+        const row = byID.get(id);
+        if (next[id] === undefined && row) next[id] = newController(row, null, row.title || fallbackTitle(id));
+      }
+      return next;
+    });
+  }
+  attachEvent(d.client, ready, 'chat.restore.rest_done', { tabs: ids.length, opened, missing: missing.length, ms: since(rest) });
 }
 
 /** Reads the window's saved tabs and reopens them, the saved active tab first so it paints before the rest. */
@@ -158,6 +166,7 @@ export async function restoreTabs(d: TabRestoreDeps): Promise<void> {
     const ids = [boot.conversation_id];
     applyIntents(d, ids, 0);
     d.setOrder(ids); d.setSettled(true);
+    attachEvent(d.client, value, 'chat.restore.tabs_listed', { tabs: ids.length, opened: value.attachment ? 1 : 0, ms: since(started), fresh_window: true });
     if (epoch === d.selectionEpoch.current) d.desiredActive.current = boot.conversation_id;
     const active = d.desiredActive.current;
     if (active && d.current.current[active]?.attachment) { d.activeID.current = active; d.setActiveID(active); }
@@ -165,10 +174,12 @@ export async function restoreTabs(d: TabRestoreDeps): Promise<void> {
     if (value.attachment) {
       attachEvent(d.client, value, 'chat.restore.active_resumed', { ms: since(started), fresh_window: true }, boot.conversation_id);
       const begun = performance.now();
+      beginOpenTimings(boot.conversation_id);
       // Main still needs its transcript even when an explicit early close removed it from tab membership.
       await d.hydrate(boot.conversation_id);
       attachEvent(d.client, value, 'chat.restore.active_hydrated', { ok: true, fresh_window: true,
-        transcript_messages: d.current.current[boot.conversation_id]?.messages.length ?? 0, ms: since(begun) }, boot.conversation_id);
+        transcript_messages: d.current.current[boot.conversation_id]?.messages.length ?? 0, ms: since(begun),
+        ...takeOpenTimings(boot.conversation_id, 0) }, boot.conversation_id);
     }
     const rest = performance.now();
     await refreshInBackground(d);

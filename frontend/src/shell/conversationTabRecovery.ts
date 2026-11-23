@@ -5,6 +5,7 @@ import { ReconnectFailure } from '../bridge/reconnectController';
 import type { ConversationMutationReply } from '../bridge/conversationClient';
 import type { ConversationController } from './conversationControllerState';
 import { attachEvent, markReady } from './attachTimeline';
+import { beginOpenTimings, takeOpenTimings } from './conversationOpenTimings';
 
 export type TabEffectGuard = Readonly<{ context?: RecoveryContext; selectionEpoch: number; isCurrent(): boolean; check(): void }>;
 export type DesiredTabSnapshot = Readonly<{ ids: readonly string[]; activeId: string | null; selectionEpoch: number }>;
@@ -58,24 +59,26 @@ export function createConversationTabRecovery(refs: {
       const ready = refs.readyRef.current, started = performance.now();
       markReady(ready);
       attachEvent(refs.client, ready, 'chat.restore.started', { path: 'managed' });
-      let activeSeen = false, activeDone = false, restBegan = 0;
+      let listed = false;
+      const wanted = (ids: readonly string[], activeId: string | null) => activeId !== null && ids.includes(activeId) && !restored.has(activeId);
       try {
         for (;;) {
           guard.check();
           const desired = snapshot();
-          // The saved active tab is resumed and hydrated first so it paints before the rest.
-          const sequence = desired.activeId !== null && desired.ids.includes(desired.activeId)
-            ? [desired.activeId, ...desired.ids.filter(id => id !== desired.activeId)] : desired.ids;
-          for (const id of sequence) {
-            if (restored.has(id) || !refs.order.current.includes(id)) continue;
-            const isActive = id === desired.activeId && !activeDone;
+          // Every reconnect restores the active tab fully (resume + hydrate) and only lists the rest by name: a tab that
+          // was open before is dormant again (the window parks it) and opens when clicked. One hydrate per reconnect.
+          if (!listed) { listed = true;
+            attachEvent(refs.client, ready, 'chat.restore.tabs_listed', { tabs: desired.ids.length, opened: wanted(desired.ids, desired.activeId) ? 1 : 0,
+              ms: Math.round(performance.now() - started), path: 'managed' }); }
+          const id = wanted(desired.ids, desired.activeId) && refs.order.current.includes(desired.activeId!) ? desired.activeId! : null;
+          if (id !== null) {
             const begun = performance.now();
-            if (!isActive && restBegan === 0) restBegan = begun;
+            beginOpenTimings(id);
             const mutation = await refs.client.conversationResume({ conversation_id: id });
             guard.check();
             if (!refs.order.current.includes(id)) continue;
-            if (isActive && !activeSeen) { activeSeen = true;
-              attachEvent(refs.client, ready, 'chat.restore.active_resumed', { ms: Math.round(performance.now() - started) }, id); }
+            const msResume = Math.round(performance.now() - begun);
+            attachEvent(refs.client, ready, 'chat.restore.active_resumed', { ms: Math.round(performance.now() - started) }, id);
             if (!mutation.attachment) throw new ReconnectFailure('unknown', 'Resume returned no attachment.');
             // Membership can change during hydration: its guard also fences that tab.
             const memberGuard: TabEffectGuard = { ...guard,
@@ -90,23 +93,24 @@ export function createConversationTabRecovery(refs: {
             }
             guard.check();
             if (refs.order.current.includes(id)) restored.add(id);
-            if (isActive && restored.has(id)) {
-              activeDone = true;
+            if (restored.has(id)) {
               attachEvent(refs.client, ready, 'chat.restore.active_hydrated', { ok: true,
-                transcript_messages: refs.current.current[id]?.messages.length ?? 0, ms: Math.round(performance.now() - begun) }, id);
+                transcript_messages: refs.current.current[id]?.messages.length ?? 0, ms: Math.round(performance.now() - begun),
+                ...takeOpenTimings(id, msResume) }, id);
               activeRestored?.(id);
             }
           }
           const latest = snapshot();
-          if (latest.ids.some(id => !restored.has(id))) continue;
+          // A tab the person chose while this ran is the active one now: restore it too, then list the rest.
+          if (wanted(latest.ids, latest.activeId)) continue;
           await save(guard, latest);
           const after = snapshot();
           if (after.selectionEpoch !== latest.selectionEpoch || after.ids.join('\0') !== latest.ids.join('\0')) continue;
           guard.check();
           refs.stateAvailable.current = true;
           complete(after.activeId);
-          attachEvent(refs.client, ready, 'chat.restore.rest_done', { tabs: after.ids.length,
-            ms: restBegan === 0 ? 0 : Math.round(performance.now() - restBegan) });
+          attachEvent(refs.client, ready, 'chat.restore.rest_done', { tabs: after.ids.length, opened: restored.size,
+            ms: Math.round(performance.now() - started), path: 'managed' });
           console.info('conversation.tabs.recovered', { epoch: next.epoch, count: after.ids.length });
           return;
         }

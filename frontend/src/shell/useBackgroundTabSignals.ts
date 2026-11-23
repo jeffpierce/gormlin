@@ -9,8 +9,10 @@ type Announce = (level: 'polite' | 'assertive', text: string) => void;
 
 /**
  * Marks inactive chat tabs when one of their turns finishes, fails, or starts
- * waiting on the operator. Every attached tab is already polled, so this only
- * compares each controller's operations with what was seen before. A tab's
+ * waiting on the operator. Every opened tab is already polled, so this only
+ * compares each controller's operations with what was seen before. A dormant
+ * tab (listed, never opened this session) has no operations to compare; its
+ * glyph comes from chatTabState's host-pushed live-operations rule instead. A tab's
  * baseline resets on (re)hydration so restored history never reads as new.
  * Mute suppresses the unread count and the announcement; the glyph stays,
  * because it is the tab's state, not a notification. Whatever made a tab

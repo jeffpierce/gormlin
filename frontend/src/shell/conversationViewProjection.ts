@@ -14,17 +14,20 @@ export function activeReadyFor(ready: HostReady | null, active: ConversationCont
 }
 
 export function tabsFor(controllers: Record<string, ConversationController>, catalog: readonly ConversationCatalogEntry[], order: readonly string[],
-  activeId: string | null = null) {
-  return order.map((id) => controllers[id]).filter((item): item is ConversationController => item !== undefined && item.attachment !== null).map((item) => {
-    const isAgentMain = catalog.find((entry) => entry.conversation_id === item.id)?.is_current_agent_main === true;
-    const baseTitle = item.title.replace(/ · Main$/, '');
+  activeId: string | null = null, opening: ReadonlySet<string> = new Set()) {
+  // Every saved tab is listed by name: one whose conversation was never opened this session is dormant (no
+  // controller yet, or one without an attachment) and takes its name from the catalog, else a short id.
+  return order.map((id) => ({ id, item: controllers[id] as ConversationController | undefined, row: catalog.find((entry) => entry.conversation_id === id) })).map(({ id, item, row }) => {
+    const isAgentMain = row?.is_current_agent_main === true;
+    const baseTitle = (item?.title || row?.title || `Conversation ${id.slice(0, 8)}`).replace(/ · Main$/, '');
     const title = `${baseTitle}${isAgentMain && baseTitle !== 'Main' ? ' · Main' : ''}`;
     // Every tab shows its state glyph; background tabs also carry the state
     // word and unread count in the accessible name, since the active tab is the one being read.
     const signal = chatTabState(item) ?? undefined;
-    const unread = item.muted ? 0 : item.unread;
-    const details = [item.id !== activeId && signal ? chatTabStateWord(signal) : '', unread > 0 ? `${unread} unread` : '', item.muted ? 'muted' : ''].filter(Boolean);
-    return { id: item.id, title, ariaLabel: details.length > 0 ? `${title}, ${details.join(', ')}` : title,
-      unread, muted: item.muted, signal };
+    const muted = item?.muted ?? false, loading = opening.has(id);
+    const unread = muted ? 0 : item?.unread ?? 0;
+    const details = [loading ? 'opening' : '', id !== activeId && signal ? chatTabStateWord(signal) : '', unread > 0 ? `${unread} unread` : '', muted ? 'muted' : ''].filter(Boolean);
+    return { id, title, ariaLabel: details.length > 0 ? `${title}, ${details.join(', ')}` : title,
+      unread, muted, signal, loading };
   });
 }

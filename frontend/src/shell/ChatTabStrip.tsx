@@ -24,6 +24,8 @@ export interface ChatConversationTab extends ConversationTab {
   muted?: boolean;
   /** The tab's state glyph (backgroundTabSignals.ts); absent when the tab is idle. */
   signal?: ChatTabState;
+  /** The tab's conversation is being opened (it was dormant); it activates when the open finishes. */
+  loading?: boolean;
 }
 
 export interface ChatTabStripProps {

@@ -73,7 +73,7 @@ export function useConversationControllers(options: UseConversationControllersOp
   }, [client, write]);
   refreshRef.current = refresh;
   const tabs = useConversationWindowTabs({ client, readyRef, setReady, current, write, mutate, hydrate,
-    refresh, announce: announceTabs, managedRecovery, hydrateGuarded: managedRecovery ? journal.hydrateGuarded : undefined });
+    refresh, announce: announceTabs, managedRecovery, hydrateGuarded: managedRecovery ? journal.hydrateGuarded : undefined, park: journal.park });
   const { captureTabGuard } = tabs;
   const connection = useHostConnection({ client, views: options.recoveryViews,
     installReady: value => { readyRef.current = value; setReady(value); },
@@ -244,7 +244,7 @@ export function useConversationControllers(options: UseConversationControllersOp
       standingAgentId: item.coordinate.standing_agent_id, title: item.title, operations: item.operations,
       messages: item.messages, hydrated: item.hydrated })),
     loadBrowserConversation,
-    tabs: tabsFor(controllers, catalog, tabs.tabOrder, activeId), tabOrder: tabs.tabOrder, tabsSettled: tabs.settled, conversations: controllers,
+    tabs: tabsFor(controllers, catalog, tabs.tabOrder, activeId, tabs.openingIds), tabOrder: tabs.tabOrder, tabsSettled: tabs.settled, conversations: controllers,
     active, activeId, select, setDraft, setDraftFor, appendDraft, send: inbox.send, inbox, sendBrowserAsk: operations.sendBrowserAsk, sendPreparedBrowserAnswer,
     recoverableDrafts: Object.values(controllers).filter((item) => (item.id !== activeId || !item.attachment) && (item.draft || item.images.length > 0)),
     reconcileBrowserAnswerPrime: operations.reconcileBrowserAnswerPrime, cancel: operations.cancel,
