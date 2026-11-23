@@ -77,6 +77,11 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
   const catalogRef = useRef(catalog);
   const readSequence = useRef(0);
   const setupStopCommands = useRef(new Map<string, string>());
+  // True while the host's first setup-history read is still running (it answered empty, not an error): the Board says so and asks again.
+  const [setupReading, setSetupReading] = useState(false);
+  const setupRetry = useRef<ReturnType<typeof setTimeout>>();
+  const readAgain = useRef<() => Promise<void>>();
+  useEffect(() => () => clearTimeout(setupRetry.current), []);
   catalogRef.current = catalog;
 
   const read = useCallback(async () => {
@@ -89,7 +94,13 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     const jobs1 = guard('jobs', readBoardJobs(client), setJobs);
     const setup1 = readSetupJobs(client).then((value) => {
       if (sequence !== readSequence.current) return;
-      if (value) { const next = { client, jobs: value, staleIds: [] as string[] }; setupSnapshotRef.current = next; setSetupSnapshot(next); }
+      if (value) { const next = { client, jobs: value, staleIds: [] as string[] }; setupSnapshotRef.current = next; setSetupSnapshot(next); setSetupReading(false); }
+      else if (setupSnapshotRef.current?.client !== client) {
+        // Nothing read yet: the host's first read is still running. Show that, and ask again shortly instead of waiting for an unrelated push.
+        setSetupReading(true);
+        clearTimeout(setupRetry.current);
+        setupRetry.current = setTimeout(() => { void readAgain.current?.(); }, 1500);
+      }
       reportBoardReadRecovered('setup');
     }, (cause) => {
       if (sequence !== readSequence.current) return;
@@ -118,6 +129,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     await Promise.all([jobs1, setup1, roster1, beat1, goals1]);
     if (sequence === readSequence.current) setReadClient(client);
   }, [client]);
+  readAgain.current = read;
 
   useEffect(() => {
     if (!active) return undefined;
@@ -232,7 +244,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     }
   }, [client, read, refreshRuns, archived, setupIsCurrent]);
 
-  return { ...splitRows(rows), loading: readClient !== client, busy, stopErrors, stop, goalAction, fileBusy, fileErrors, archived, setupJobs, setupStaleIds, setupIsCurrent, acknowledgeSetup,
+  return { ...splitRows(rows), loading: readClient !== client, busy, stopErrors, stop, goalAction, fileBusy, fileErrors, archived, setupJobs, setupReading, setupStaleIds, setupIsCurrent, acknowledgeSetup,
     retryFile: (key: string) => { const failed = failedFiles.current.get(key); if (failed) void fileAction(failed.row, failed.verb); },
     archive: (row: BoardRow) => fileAction(row, 'Archive'), remove: (row: BoardRow) => fileAction(row, 'Delete') };
 }

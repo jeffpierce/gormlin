@@ -26,8 +26,18 @@ type setupReadResult[T any] struct {
 
 // setupLastGood keeps the last good answer of each read, by request.
 type setupLastGood struct {
-	mu    sync.Mutex
-	items map[string]any
+	mu        sync.Mutex
+	items     map[string]any
+	emptyNote bool
+}
+
+// noteEmptyAnswer reports whether this is the first empty first-read answer of the boot.
+func (g *setupLastGood) noteEmptyAnswer() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	first := !g.emptyNote
+	g.emptyNote = true
+	return first
 }
 
 func (g *setupLastGood) put(key string, value any) {
@@ -47,20 +57,32 @@ func lastGoodSetupRead[T any](g *setupLastGood, key string) (T, bool) {
 }
 
 // setupReadAnsweredStale logs and returns the stand-in for a read that could
-// not finish in time. A read nobody can stand in for fails with the cause.
-func setupReadAnsweredStale[T any](m *Manager, key string, waited time.Duration, fallback func() (T, bool)) (T, error) {
+// not finish in time: the last good result, or, on the first read of the boot
+// when none exists, an empty answer built by empty (the caller marks it "ask
+// again"). The finished read stores its result for the next one.
+func setupReadAnsweredStale[T any](m *Manager, key string, waited time.Duration, fallback func() (T, bool), empty func() T) (T, error) {
 	if value, ok := fallback(); ok {
 		m.log.Warn("onboarding setup read answered from the last result; the read is still running", "module", "onboarding.local",
 			"read", key, "waited_ms", waited.Milliseconds(), "cause_type", "setup_read_slow")
 		return value, nil
 	}
-	var zero T
-	m.log.Warn("onboarding setup read did not finish and nothing earlier exists", "module", "onboarding.local",
-		"read", key, "waited_ms", waited.Milliseconds(), "cause_type", "setup_read_slow")
-	return zero, unavailableSetupStorage()
+	if m.setupGood.noteEmptyAnswer() {
+		m.log.Info("onboarding setup first read still running; answered empty", "module", "onboarding.local",
+			"read", key, "waited_ms", waited.Milliseconds(), "cause_type", "setup_read_first")
+	}
+	return empty(), nil
 }
 
-func runSetupRead[T any](m *Manager, ctx context.Context, slot *bool, key string, fallback func() (T, bool), read func(context.Context) (T, error)) (T, error) {
+// Empty first answers carry the host's existing "ask again" signals: a list page
+// that is not exact, a snapshot with setup_release_pending. Neither is an error.
+func emptySetupSnapshot() seam.LocalModelSnapshot {
+	return seam.LocalModelSnapshot{SchemaVersion: seam.OnboardingLocalModelsSchema, Models: []seam.LocalModel{}, SetupReleasePending: true}
+}
+
+func emptySetupPage() seam.LocalModelSetupJobsPage {
+	return seam.LocalModelSetupJobsPage{SchemaVersion: seam.OnboardingLocalModelsSchema, Jobs: []seam.LocalModelSetupJob{}}
+}
+func runSetupRead[T any](m *Manager, ctx context.Context, slot *bool, key string, fallback func() (T, bool), empty func() T, read func(context.Context) (T, error)) (T, error) {
 	var zero T
 	if ctx == nil {
 		return zero, unavailableSetupStorage()
@@ -90,7 +112,7 @@ func runSetupRead[T any](m *Manager, ctx context.Context, slot *bool, key string
 		case <-ctx.Done():
 			return zero, ctx.Err()
 		case <-deadline.C:
-			return setupReadAnsweredStale(m, key, time.Since(started), fallback)
+			return setupReadAnsweredStale(m, key, time.Since(started), fallback, empty)
 		case <-time.After(25 * time.Millisecond):
 		}
 	}
@@ -124,7 +146,7 @@ func runSetupRead[T any](m *Manager, ctx context.Context, slot *bool, key string
 	case <-ctx.Done():
 		return zero, ctx.Err()
 	case <-deadline.C:
-		return setupReadAnsweredStale(m, key, time.Since(started), fallback)
+		return setupReadAnsweredStale(m, key, time.Since(started), fallback, empty)
 	}
 }
 
@@ -134,6 +156,7 @@ func (m *Manager) ReadSetupForPrincipal(ctx context.Context, principal seam.Opaq
 		func() (seam.LocalModelSnapshot, bool) {
 			return lastGoodSetupRead[seam.LocalModelSnapshot](&m.setupGood, key)
 		},
+		emptySetupSnapshot,
 		func(readCtx context.Context) (seam.LocalModelSnapshot, error) {
 			return m.readSetupForPrincipalOwned(readCtx, principal, operationID)
 		})
@@ -143,12 +166,9 @@ func (m *Manager) ListSetupJobsForPrincipal(ctx context.Context, principal seam.
 	key := "list|" + string(principal) + "|" + cursor + "|" + strconv.Itoa(limit)
 	return runSetupRead(m, ctx, &m.setupListWorker, key,
 		func() (seam.LocalModelSetupJobsPage, bool) {
-			if page, ok := lastGoodSetupRead[seam.LocalModelSetupJobsPage](&m.setupGood, key); ok {
-				return page, true
-			}
-			// Nothing was ever read: an empty first page now, the real one next poll.
-			return seam.LocalModelSetupJobsPage{SchemaVersion: seam.OnboardingLocalModelsSchema, Jobs: []seam.LocalModelSetupJob{}}, cursor == ""
+			return lastGoodSetupRead[seam.LocalModelSetupJobsPage](&m.setupGood, key)
 		},
+		emptySetupPage,
 		func(readCtx context.Context) (seam.LocalModelSetupJobsPage, error) {
 			return m.listSetupJobsForPrincipalOwned(readCtx, principal, cursor, limit)
 		})
