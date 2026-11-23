@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"sync"
 	"time"
 
@@ -43,8 +44,11 @@ func (m *Manager) ApplyConfig(ctx context.Context, configs []seam.MCPServerConfi
 	}
 	retire := make(map[*runtimeSession]bool)
 	preparations := make([]*preparation, 0)
+	// moved: the server list or a server's state changed, so mcp.status is pushed once the lock is released.
+	moved, orderBefore := false, append([]string(nil), m.order...)
 	for name, entry := range m.servers {
 		if !seen[name] {
+			moved = true
 			invalidatePreparation(entry)
 			for session := range entry.sessions {
 				retire[session] = true
@@ -75,6 +79,7 @@ func (m *Manager) ApplyConfig(ctx context.Context, configs []seam.MCPServerConfi
 			}
 			entry.current, entry.runtimeEnabled = nil, false
 			entry.state, entry.cause, entry.observed = "stopped", "", time.Now().UTC()
+			moved = true
 			continue
 		}
 		if !changed && wasPreparing && entry.prepareContext != nil && entry.prepareContext.Err() == nil {
@@ -89,9 +94,14 @@ func (m *Manager) ApplyConfig(ctx context.Context, configs []seam.MCPServerConfi
 		// newly enabled or actually changed server still prepares automatically.
 		if !existed || !wasSavedEnabled || changed || !entry.runtimeDisabled {
 			preparations = append(preparations, m.beginPreparationLocked(ctx, entry, config, revision))
+			moved = true
 		}
 	}
+	moved = moved || !slices.Equal(orderBefore, m.order)
 	m.mu.Unlock()
+	if moved {
+		m.statusMoved("", "config_applied")
+	}
 	for session, cancel := range retire {
 		session.retire(cancel)
 	}
@@ -186,6 +196,7 @@ func (m *Manager) runPreparation(p *preparation) (seam.MCPServerState, error) {
 	p.entry.preparing = nil
 	state := m.stateLocked(p.config.Name, p.entry)
 	m.mu.Unlock()
+	m.statusMoved(p.config.Name, "connected")
 	session.queueCatalogChange()
 	m.reconcileSession(p.config.Name, session)
 	if old != nil {
@@ -216,6 +227,7 @@ func (m *Manager) finishPreparationFailure(p *preparation, err error) (seam.MCPS
 	if !currentIntent {
 		return state, preparationObsoleteError(p)
 	}
+	m.statusMoved(p.config.Name, "connection_"+state.State)
 	if cause == "auth_required" {
 		m.log.Info("mcp client authentication required", "module", "mcp.client", "operation_id", p.operationID,
 			"server", p.config.Name, "generation", p.generation, "config_revision", p.revision,

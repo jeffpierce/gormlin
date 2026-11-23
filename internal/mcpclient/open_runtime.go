@@ -20,6 +20,8 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 	stopOnPrepareCancel := context.AfterFunc(ctx, cancel)
 	defer stopOnPrepareCancel()
 	obs := newRawObserver()
+	moved := deps.mover(cfg.Name)
+	obs.moved = moved
 	obs.log = log.With("module", "mcp.client", "server", cfg.Name, "generation", generation, "config_revision", revision)
 	var runtime atomic.Pointer[runtimeSession]
 	requests := newServerRequests(cfg.Name, generation, revision, log, obs, deps)
@@ -89,8 +91,9 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 	if command != nil && command.Process != nil {
 		processID = command.Process.Pid
 	}
-	s := &runtimeSession{client: cs, requests: requests, observer: obs, ctx: baseCtx, cancel: cancel, generation: generation, configRevision: revision, resolvedCommand: resolved, processID: processID, stderr: stderr, protocolVersion: version, closeTransport: closeTransport, changed: changed, serverName: cfg.Name, hidden: hiddenSet(cfg.HiddenTools), offers: newServerOffers(state), done: make(chan struct{})}
+	s := &runtimeSession{client: cs, requests: requests, observer: obs, ctx: baseCtx, cancel: cancel, generation: generation, configRevision: revision, resolvedCommand: resolved, processID: processID, stderr: stderr, protocolVersion: version, closeTransport: closeTransport, changed: changed, serverName: cfg.Name, hidden: hiddenSet(cfg.HiddenTools), offers: newServerOffers(state), done: make(chan struct{}), moved: moved}
 	s.subs = newSessionSubscriptions(baseCtx, cs, cfg.Name, generation, revision, version, log, deps.resources)
+	s.subs.moved = moved
 	obs.listen.setHook(s.subs.listenEnded)
 	runtime.Store(s)
 	go func() { _ = cs.Wait(); s.subs.sessionEnded() }()

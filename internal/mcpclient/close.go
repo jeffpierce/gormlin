@@ -18,6 +18,7 @@ func (m *Manager) closeOwned() {
 		entry.state = "stopped"
 	}
 	m.mu.Unlock()
+	m.statusMoved("", "manager_closed")
 
 	m.prepWG.Wait()
 	<-m.loopDone

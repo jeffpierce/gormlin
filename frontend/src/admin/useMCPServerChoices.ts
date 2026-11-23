@@ -6,13 +6,14 @@ import { subscribePushedRead } from '../bridge/stateTopic';
 export type MCPServerChoices = { readonly servers: readonly MCPServerState[] | null; readonly error: string | null };
 
 /** The configured MCP servers, read through the same status read as Admin -> External MCP servers, only while
- * `active` (the trigger timing is chosen). Re-read on configuration pushes, as that panel does. */
+ * `active` (the trigger timing is chosen). Re-read on configuration pushes (the list)
+ * and mcp.status pushes (a server connecting, ready, failed or changing its subscriptions), as that panel does. */
 export function useMCPServerChoices(client: HostClient, active: boolean): MCPServerChoices {
   const [choices, setChoices] = useState<MCPServerChoices>({ servers: null, error: null });
   useEffect(() => {
     if (!active) return undefined;
     let live = true;
-    const stop = subscribePushedRead(client, 'config', async () => {
+    const stop = subscribePushedRead(client, ['config', 'mcp.status'], async () => {
       try {
         const reply = await client.mcpStatus();
         if (live) setChoices({ servers: reply.servers, error: null });

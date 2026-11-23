@@ -96,7 +96,8 @@ export function MCPServersSettings({ client, visible = true }: { readonly client
   const refreshRuntime = () => readConfig(true);
   useLayoutEffect(() => {
     mounted.current = true;
-    const controller = createPushedReadController(client, 'config', async guard => {
+    // 'config' moves the saved list; 'mcp.status' moves each server's runtime row (connecting -> connected/failed, tools, subscriptions).
+    const controller = createPushedReadController(client, ['config', 'mcp.status'], async guard => {
       setRefreshing(previous => guard.isCurrent() ? true : previous);
       setRuntimeRefreshing(previous => guard.isCurrent() ? true : previous);
       const requestedReset = resetDraft.current;
@@ -165,7 +166,7 @@ export function MCPServersSettings({ client, visible = true }: { readonly client
         setRefreshing(previous => owner.current === controller ? false : previous);
         setRuntimeRefreshing(previous => owner.current === controller ? false : previous);
       }
-    }, { initialRead: false, isCurrent: () => shown.current });
+    }, { initialRead: false, isCurrent: () => shown.current, minGapMs: 300 });
     owner.current = controller; resetDraft.current = null;
     setBusy(false); setServerBusy({});
     const onConfigChanged = () => { void controller.refresh().catch(() => undefined); };

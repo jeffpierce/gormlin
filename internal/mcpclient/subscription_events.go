@@ -56,6 +56,9 @@ func (s *sessionSubscriptions) acknowledged(uris []string) {
 		}
 	}
 	s.mu.Unlock()
+	if len(acks) > 0 {
+		s.moved.note("subscription_acknowledged")
+	}
 	for _, a := range acks {
 		s.log.Info("mcp client resource subscription acknowledged", s.fields(a.uri, "state", seam.MCPSubscriptionListening,
 			"acknowledged_by", subscriptionsAcknowledged, "previous_state", a.was, "waited_ms", a.waited)...)
@@ -85,6 +88,9 @@ func (s *sessionSubscriptions) listenEnded(uris []string, began time.Time, cause
 		}
 	}
 	s.mu.Unlock()
+	if len(changed) > 0 {
+		s.moved.note("subscription_listen_ended")
+	}
 	for _, uri := range changed {
 		s.log.Info("mcp client resource subscription not listening", s.fields(uri, "state", seam.MCPSubscriptionNotListening,
 			"cause", cause, "observed_by", "transport")...)
@@ -111,6 +117,7 @@ func (s *sessionSubscriptions) sessionEnded() {
 		}
 	}
 	s.mu.Unlock()
+	s.moved.note("session_ended") // the listening count is now 0
 	for _, uri := range active {
 		s.log.Info("mcp client resource subscription not listening", s.fields(uri, "state", seam.MCPSubscriptionNotListening,
 			"cause", seam.MCPSubscriptionCauseDisconnected, "observed_by", "session_ended")...)

@@ -122,8 +122,9 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
     queuedHistory.current = null;
     setBusy(false);
     setSchedules(null); setHistory({});
-    // Schedules are saved settings and each occurrence is work the host drives: read when either moves.
-    const stop = subscribePushedRead(client, ['heartbeat', 'global_work'], async () => { if (!disposed) await observe(); }, { minGapMs: 500 });
+    // Schedules are saved settings and each occurrence is work the host drives: read when either moves. A trigger
+    // schedule's Listening is the MCP client's account of its subscription, which moves on mcp.status.
+    const stop = subscribePushedRead(client, ['heartbeat', 'global_work', 'mcp.status'], async () => { if (!disposed) await observe(); }, { minGapMs: 500 });
     return () => { disposed = true; readGeneration.current += 1; stop(); };
   }, [client, observe]);
   const submit = async (attempt: Pending, intentKey?: string) => {

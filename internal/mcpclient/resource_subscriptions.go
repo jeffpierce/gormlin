@@ -81,6 +81,9 @@ func (m *Manager) SetResourceWants(wants []seam.MCPResourceWant) {
 	for name, session := range sessions {
 		session.subs.want(m.resources.urisFor(name))
 	}
+	// A wanted pair with no session, or one dropped from a session, changes what ResourceSubscriptions
+	// (the heartbeat's Listening) answers without any session event.
+	m.statusMoved("", "resource_wants_set")
 }
 
 // reconcileSession hands a session that just opened the uris wanted of its

@@ -48,6 +48,8 @@ type sessionSubscriptions struct {
 	ended    bool
 	endedAt  time.Time
 	opened   time.Time
+	// moved pushes mcp.status when a subscription's state moves (status_push.go); nil in a bare session.
+	moved moveFn
 }
 
 type subscription struct {
@@ -180,6 +182,7 @@ func (s *sessionSubscriptions) ask(uri string, attempt uint64, held bool) {
 			s.setLocked(rec, seam.MCPSubscriptionNotListening, cause)
 		}
 		s.mu.Unlock()
+		s.moved.note("subscription_refused")
 		s.log.Info("mcp client resource subscription not listening", s.fields(uri, "state", seam.MCPSubscriptionNotListening,
 			"cause", cause, "elapsed_ms", elapsed, "current_attempt", current)...)
 		return
@@ -189,6 +192,7 @@ func (s *sessionSubscriptions) ask(uri string, attempt uint64, held bool) {
 			s.setLocked(rec, seam.MCPSubscriptionListening, "")
 		}
 		s.mu.Unlock()
+		s.moved.note("subscription_listening")
 		s.log.Info("mcp client resource subscribed", s.fields(uri, "outcome", "accepted", "elapsed_ms", elapsed)...)
 		s.log.Info("mcp client resource subscription acknowledged", s.fields(uri, "state", seam.MCPSubscriptionListening,
 			"acknowledged_by", "resources/subscribe result", "current_attempt", current)...)
@@ -243,6 +247,7 @@ func (s *sessionSubscriptions) ackTimedOut(uri string, attempt uint64) {
 	}
 	s.setLocked(rec, seam.MCPSubscriptionNotListening, seam.MCPSubscriptionCauseNoAcknowledge)
 	s.mu.Unlock()
+	s.moved.note("subscription_no_acknowledgement")
 	s.log.Info("mcp client resource subscription not listening", s.fields(uri, "state", seam.MCPSubscriptionNotListening,
 		"cause", seam.MCPSubscriptionCauseNoAcknowledge, "ack_window_ms", subscriptionAckWindow.Milliseconds())...)
 }

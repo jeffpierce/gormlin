@@ -49,6 +49,8 @@ type runtimeSession struct {
 	catalogEpoch    uint64
 	catalogAttempt  uint64
 	changedPending  bool
+	// moved pushes mcp.status when this session's tools, lists or subscriptions change (status_push.go).
+	moved moveFn
 }
 
 func (s *runtimeSession) acquire() bool {
@@ -107,7 +109,7 @@ func (s *runtimeSession) close() {
 	})
 }
 
-func (s *runtimeSession) refreshCatalog(ctx context.Context) error {
+func (s *runtimeSession) readCatalog(ctx context.Context) error {
 	s.catalogMu.Lock()
 	defer s.catalogMu.Unlock()
 	s.mu.Lock()
