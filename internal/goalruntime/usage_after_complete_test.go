@@ -44,7 +44,7 @@ func TestUsageAfterCompleteInSameOperationIsMembership(t *testing.T) {
 	if _, err := h.Jobs.MarkInterrupted(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := goals.MarkInterruptedAtBoot(h.Jobs, goals.PreviousExit{}, nil); err != nil {
+	if _, err := goals.MarkInterruptedAtBoot(h, goals.PreviousExit{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	rt = New(goals.NewStore(h, nil, nil), nil)

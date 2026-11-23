@@ -32,7 +32,7 @@ func settleInterruptedWork(l *homes.Homes, owner bool, previous goalstore.Previo
 	// active goal from the earlier run there: kept active after an orderly
 	// shutdown, parked through a clean exit, or a first crash; blocked
 	// (interrupted) after a second crash.
-	interruptedGoals, err := goalstore.MarkInterruptedAtBoot(l.Jobs, previous, log)
+	interruptedGoals, err := goalstore.MarkInterruptedAtBoot(l, previous, log)
 	if err != nil {
 		return "goals-interrupted", err
 	}

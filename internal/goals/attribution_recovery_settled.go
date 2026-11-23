@@ -3,7 +3,7 @@ package goals
 import "github.com/jeffpierce/gormlin/internal/seam"
 
 // settledAttributions lists the children of an ended goal whose usage this
-// recovery has already attributed. Nothing more can be learned about them: the
+// recovery has already attributed (a membership with an origin). Nothing more can be learned about them: the
 // goal runs no further work, and usage that arrives late is settled by the
 // usage observer, attempt by attempt. Leaving them out is what keeps start-up
 // from re-reading every piece of finished work a profile has ever done. A goal
@@ -13,9 +13,10 @@ func settledAttributions(g *goal) map[seam.OpaqueID]bool {
 		return nil
 	}
 	settled := make(map[seam.OpaqueID]bool)
-	for _, repair := range g.body.Repairs {
-		if repair.Disposition == "attributed" {
-			settled[repair.Candidate.WorkOriginID] = true
+	// An attributed attempt is its membership, which names the child origin it was attributed for.
+	for _, m := range g.body.Memberships {
+		if m.OriginID != "" {
+			settled[m.OriginID] = true
 		}
 	}
 	return settled

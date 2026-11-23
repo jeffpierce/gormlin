@@ -49,6 +49,12 @@ type Store struct {
 	watch statewatch.Hub
 	// attr is the usage attribution batch and the attempt/origin -> goal index (attribution_batch.go).
 	attr attribution
+	// hist is every goal's history, read from its sidecar once and kept (history_entry.go).
+	hist *historyStore
+	// moving is the goals whose history is being moved to its sidecar in the background (history_background.go); s.mem guards it.
+	moving map[seam.OpaqueID]bool
+	// cache is the in-memory copy of the goal files (goal_cache.go).
+	cache goalCache
 }
 
 // SetAcceptedWorkStarter is composed before goal commands are admitted.
@@ -62,7 +68,13 @@ func NewStore(l *homes.Homes, resolver seam.GoalTargetResolver, log *slog.Logger
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Store{homes: l, resolver: resolver, log: log, started: time.Now().UTC(), epoch: seam.NewOpaqueID(), ops: newOpMemory()}
+	s := &Store{homes: l, resolver: resolver, log: log, started: time.Now().UTC(), epoch: seam.NewOpaqueID(), ops: newOpMemory()}
+	if l != nil {
+		s.hist = newHistoryStore(l.Files, log)
+		processHistory.Store(s.hist)
+		s.observeGoalChanges()
+	}
+	return s
 }
 
 func (s *Store) ReadGoal(ctx context.Context, q seam.GoalReadQuery) (seam.GoalReadReply, error) {

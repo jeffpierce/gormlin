@@ -48,7 +48,7 @@ func (s *Store) acceptanceReplayLocked(c seam.GoalEfficiencyAcceptanceCommand, a
 	}
 	var found *seam.GoalEfficiencyAcceptanceEvent
 	for _, job := range all {
-		g, err := decodeGoal(job)
+		g, err := s.decode(job, false)
 		if err != nil {
 			return seam.GoalEfficiencyAcceptanceEvent{}, false, fmt.Errorf("goals: cannot inspect retained acceptance identities: %w", err)
 		}

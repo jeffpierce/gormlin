@@ -58,7 +58,7 @@ func TestBootKeepsParkedGoalAfterCleanExit(t *testing.T) {
 		return g.body.CrashResume.Count
 	}
 	clean := PreviousExit{Known: true, Clean: true, RestartRequested: true, SessionID: "s0"}
-	if _, err := MarkInterruptedAtBoot(h.Jobs, clean, nil); err != nil {
+	if _, err := MarkInterruptedAtBoot(h, clean, nil); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(parked); n != 0 {
@@ -74,7 +74,7 @@ func TestBootKeepsParkedGoalAfterCleanExit(t *testing.T) {
 	if _, still := parkedSince(g); !still {
 		t.Fatalf("parked goal is no longer parked for the check-in")
 	}
-	if _, err := MarkInterruptedAtBoot(h.Jobs, PreviousExit{Known: true}, nil); err != nil {
+	if _, err := MarkInterruptedAtBoot(h, PreviousExit{Known: true}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(parked); n != 1 {

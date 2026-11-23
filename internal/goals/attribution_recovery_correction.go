@@ -8,35 +8,26 @@ import (
 
 // qualifyPriorAttribution preserves memberships and prior receipts. A later
 // independently justified link can be deduplicated without a durable source
-// record, so even a disproved repair cannot prove that its membership is
+// record, so even a disproved attribution cannot prove that its membership is
 // unsupported. Mark it unallocated and record exact supersession when proven.
+//
+// An attribution recovery made is read from the membership itself: OriginID and
+// SourceOperationID name the child origin and the child operation whose usage
+// it took the attempt to be (repairGoalUsageMembership). A membership with no
+// source operation was attributed some other way and is not a recovery claim.
 func qualifyPriorAttribution(g *goal, verified seam.GoalUsageAttributionRepair) bool {
 	changed := false
-	for _, old := range append([]seam.GoalUsageAttributionRepair(nil), g.body.Repairs...) {
-		if old.Disposition != "attributed" || old.Candidate.WorkOriginID != verified.Candidate.WorkOriginID || old.AttemptID == "" || old.Source.OperationID == verified.Source.OperationID {
+	for _, m := range append([]membershipRecord(nil), g.body.Memberships...) {
+		if m.OriginID != verified.Candidate.WorkOriginID || m.SourceOperationID == "" || m.SourceOperationID == verified.Source.OperationID {
 			continue
 		}
-		claims := 0
-		for _, item := range g.body.Repairs {
-			if item.Disposition == "attributed" && item.AttemptID == old.AttemptID {
-				claims++
-			}
+		correction := seam.GoalUsageAttributionRepair{Candidate: verified.Candidate, Source: verified.Source, AttemptID: m.AttemptID,
+			Disposition: "superseded", Cause: "previous recovery selected a different child operation", ObservedAt: verified.ObservedAt}
+		if !hasRepairObservation(g, correction) {
+			g.body.Repairs = append(g.body.Repairs, correction)
+			changed = true
 		}
-		exact := claims == 1
-		for _, m := range g.body.Memberships {
-			if m.AttemptID == old.AttemptID && (m.GoalRevision != old.Candidate.GoalRevision || m.WorkRole != "delegated" || !m.LinkedAt.Equal(old.ObservedAt)) {
-				exact = false
-			}
-		}
-		if exact {
-			correction := seam.GoalUsageAttributionRepair{Candidate: verified.Candidate, Source: verified.Source, AttemptID: old.AttemptID,
-				Disposition: "superseded", Cause: "previous recovery selected a different child operation", ObservedAt: verified.ObservedAt}
-			if !hasRepairObservation(g, correction) {
-				g.body.Repairs = append(g.body.Repairs, correction)
-				changed = true
-			}
-		}
-		if markAttributionUnallocated(g, old.AttemptID, "previous recovery selected a different child operation; independent attribution is unproven", verified.ObservedAt) {
+		if markAttributionUnallocated(g, m.AttemptID, "previous recovery selected a different child operation; independent attribution is unproven", verified.ObservedAt) {
 			changed = true
 		}
 	}
@@ -45,9 +36,9 @@ func qualifyPriorAttribution(g *goal, verified seam.GoalUsageAttributionRepair) 
 
 func qualifyUnprovenAttribution(g *goal, observation seam.GoalUsageAttributionRepair) bool {
 	changed := false
-	for _, old := range g.body.Repairs {
-		if old.Disposition == "attributed" && old.Candidate.WorkOriginID == observation.Candidate.WorkOriginID && old.AttemptID != "" {
-			changed = markAttributionUnallocated(g, old.AttemptID, "prior child attribution cannot be requalified", observation.ObservedAt) || changed
+	for _, m := range g.body.Memberships {
+		if m.OriginID == observation.Candidate.WorkOriginID && m.SourceOperationID != "" {
+			changed = markAttributionUnallocated(g, m.AttemptID, "prior child attribution cannot be requalified", observation.ObservedAt) || changed
 		}
 	}
 	return changed

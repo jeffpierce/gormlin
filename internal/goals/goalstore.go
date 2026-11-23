@@ -31,7 +31,7 @@ func (s *Store) load(id seam.OpaqueID) (*goal, error) {
 	if err != nil {
 		return nil, err
 	}
-	g, err := decodeGoal(job)
+	g, err := s.decode(job, true)
 	s.noteSlow("load", id, len(job.Body), time.Since(started))
 	if err == nil {
 		s.overlay(g)
@@ -65,20 +65,25 @@ func (s *Store) all() ([]*goal, error) { return s.allExcept(nil) }
 // allExcept returns every goal whose file the skip rule does not leave out,
 // oldest first. A skipped file is not decoded.
 func (s *Store) allExcept(skip func(jobfiles.Job) bool) ([]*goal, error) {
-	jobs, err := s.jobs()
+	started := time.Now()
+	list, err := s.goalJobs()
 	if err != nil {
 		return nil, err
 	}
-	list, err := jobs.List(KindGoal)
-	if err != nil {
-		return nil, err
-	}
+	listed := time.Now()
 	out := make([]*goal, 0, len(list))
+	defer func() {
+		bytes := 0
+		for _, job := range list {
+			bytes += len(job.Body)
+		}
+		s.noteSlow("list", "", bytes, time.Since(started), "goals", len(out), "list_ms", listed.Sub(started).Milliseconds())
+	}()
 	for _, job := range list {
 		if skip != nil && skip(job) {
 			continue
 		}
-		g, err := decodeGoal(job)
+		g, err := s.decode(job, true)
 		if err != nil {
 			return nil, err
 		}
@@ -94,41 +99,63 @@ func (s *Store) allExcept(skip func(jobfiles.Job) bool) ([]*goal, error) {
 	return out, nil
 }
 
-// save writes the goal file unless it would write exactly what was read. The
-// caller holds the goal's lock (lockGoal), so no other writer of this goal's
-// file runs at once.
+// decode reads a goal file's body and lays the goal's history over it (history_entry.go). keep says whether the
+// process remembers that history; a goal read from the archive is read and let go.
+func (s *Store) decode(job jobfiles.Job, keep bool) (*goal, error) {
+	g, err := decodeGoal(job)
+	if err != nil {
+		return nil, err
+	}
+	if err = s.hist.attach(g, keep); err != nil {
+		return nil, err
+	}
+	if keep && g.hist.isLegacy() {
+		s.moveLegacyInBackground(g.id())
+	}
+	return g, nil
+}
+
+// save writes the goal: the history records that changed are appended to its sidecar and the small goal file
+// is replaced, unless nothing changed (history_save.go). The caller holds the goal's lock (lockGoal), so no
+// other writer of this goal runs at once. Its cost is the size of the change, not of the goal's history.
 func (s *Store) save(g *goal) error {
 	started := time.Now()
 	jobs, err := s.jobs()
 	if err != nil {
 		return err
 	}
-	job, err := g.encode()
+	s.cache.writing.Add(1)
+	out, err := s.hist.save(jobs, g)
+	s.cache.writing.Add(-1)
 	if err != nil {
 		return err
 	}
-	if unchangedOnDisk(g.read, job) {
-		s.noteUnchangedSave(job.ID)
-		s.settleStaged(g.id(), g.body.Memberships)
+	if out.fileWritten {
+		s.cache.put(g.read)
+	}
+	id := g.id()
+	if out.skipped {
+		s.noteUnchangedSave(string(id))
+		s.settleStaged(id, g.body.Memberships)
 		return nil
 	}
-	writing := time.Now()
-	if err = jobs.Write(job); err != nil {
-		return err
+	if out.fileWritten {
+		s.noteRewrite(string(id))
+		s.written()
 	}
-	g.job.UpdatedAt = time.Now().UTC()
-	g.read = job
-	s.noteRewrite(job.ID)
-	s.written()
-	if n := s.settleStaged(g.id(), g.body.Memberships); n > 0 {
-		trigger := g.trigger
-		if trigger == "" {
-			trigger = "goal_write"
-		}
-		s.logEvent("goal usage attribution flushed", "goal_id", job.ID, "attempts", n, "bytes", len(job.Body),
-			"elapsed_ms", time.Since(writing).Milliseconds(), "trigger", trigger)
+	trigger := g.trigger
+	if trigger == "" {
+		trigger = "goal_write"
 	}
-	s.noteSlow("save", seam.OpaqueID(job.ID), len(job.Body), time.Since(started), "write_ms", time.Since(writing).Milliseconds())
+	n := s.settleStaged(id, g.body.Memberships)
+	if n > 0 {
+		s.logEvent("goal usage attribution flushed", "goal_id", string(id), "attempts", n, "bytes", out.fileBytes, "history_bytes_appended", out.appended,
+			"elapsed_ms", time.Since(started).Milliseconds(), "trigger", trigger)
+	}
+	s.logEvent("goal saved", "goal_id", string(id), "file_written", out.fileWritten, "file_bytes", out.fileBytes, "history_records", out.records,
+		"history_bytes_appended", out.appended, "history_bytes", out.historyBytes, "usage_attempts_flushed", n, "trigger", trigger,
+		"elapsed_ms", time.Since(started).Milliseconds())
+	s.noteSlow("save", id, out.fileBytes+int(out.historyBytes), time.Since(started))
 	return nil
 }
 

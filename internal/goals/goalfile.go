@@ -13,9 +13,11 @@ import (
 // KindGoal is the jobs-home kind of a goal file: jobs/<goal id>.json.
 const KindGoal = "goal"
 
-// goalBody is the whole of one goal's durable state: its plan (the
-// specification revisions), progress and history. It is the Body of the goal's
-// job file. Every list only grows, and a record's position in its list is its
+// goalBody is one goal's state as the program works with it: the current state (what the goal file holds) and
+// its history. The goal file is only the current state: the plan, state, blocker, crash-resume count and the
+// length of the history sidecar it commits. The history (every specification revision, receipt, progress entry,
+// continuation decision, child, usage membership and so on) is the embedded goalHistory, kept in the goal's
+// append-only sidecar (history_lists.go). Every list only grows, and a record's position in its list is its
 // stable place in history paging.
 type goalBody struct {
 	PlanOrigin        *seam.GoalPlanOrigin        `json:"plan_origin,omitempty"`
@@ -28,26 +30,13 @@ type goalBody struct {
 	Blocker           *seam.GoalBlocker           `json:"blocker,omitempty"`
 	// CrashResume counts the automatic resumes after a crash (crash_resume.go).
 	CrashResume *crashResumeRecord `json:"crash_resume,omitempty"`
-
-	Specs         []specRecord                       `json:"specs"`
-	Receipts      []seam.GoalReceipt                 `json:"receipts"`
-	Progress      []progressRecord                   `json:"progress"`
-	Decisions     []seam.GoalContinuationDecision    `json:"decisions"`
-	Recovery      []recoveryRecord                   `json:"recovery,omitempty"`
-	Budgets       []seam.GoalBudgetObservation       `json:"budgets,omitempty"`
-	Memberships   []membershipRecord                 `json:"memberships,omitempty"`
-	Unallocated   []unallocatedRecord                `json:"unallocated,omitempty"`
-	Children      []childRecord                      `json:"children,omitempty"`
-	Cancellations []seam.GoalCancellationObservation `json:"cancellations,omitempty"`
-	Accounting    []seam.GoalAccountingSnapshot      `json:"accounting,omitempty"`
-	Repairs       []seam.GoalUsageAttributionRepair  `json:"repairs,omitempty"`
-	// Acceptances are the operator's efficiency acceptance events for this goal.
-	Acceptances []seam.GoalEfficiencyAcceptanceEvent `json:"efficiency_acceptances,omitempty"`
 	// AcceptanceCommands preserves exact command payload identities for replay.
 	AcceptanceCommands map[seam.OpaqueID]string `json:"efficiency_acceptance_commands,omitempty"`
-	// Assessments are the efficiency assessments computed for this goal, kept
-	// as produced so a later history read returns the same id, time and numbers.
-	Assessments []seam.GoalEfficiencyAssessment `json:"efficiency_assessments,omitempty"`
+	// HistoryBytes is the length of the history sidecar this file commits: lines past it belong to a save whose
+	// goal file never landed (history_entry.go).
+	HistoryBytes int64 `json:"history_bytes,omitempty"`
+
+	goalHistory `json:"-"`
 }
 
 type specRecord struct {
@@ -72,6 +61,11 @@ type membershipRecord struct {
 	GoalRevision uint64        `json:"goal_revision"`
 	WorkRole     string        `json:"work_role"`
 	LinkedAt     time.Time     `json:"linked_at"`
+	// OriginID and SourceOperationID are set when attribution recovery attributed the attempt: the child work origin and
+	// the child operation whose usage it was. They are all that recovery's own record of an attributed attempt said that
+	// a later correction needs (attribution_recovery_correction.go), so the attempt has no separate record.
+	OriginID          seam.OpaqueID `json:"origin_id,omitempty"`
+	SourceOperationID seam.OpaqueID `json:"source_operation_id,omitempty"`
 }
 
 type unallocatedRecord struct {
@@ -117,6 +111,8 @@ type goal struct {
 	read jobfiles.Job
 	// trigger names why a save that writes staged usage memberships was made (attribution_batch.go).
 	trigger string
+	// hist is the goal's history as the process remembers it (history_entry.go); nil for a goal not yet saved.
+	hist *cachedHistory
 }
 
 func (g *goal) id() seam.OpaqueID { return seam.OpaqueID(g.job.ID) }

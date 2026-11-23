@@ -48,7 +48,7 @@ func TestBootKeepsPausedGoalAndInterruptsActiveGoal(t *testing.T) {
 		t.Fatal(err)
 	}
 	for boot := 1; boot <= 2; boot++ {
-		if n, err := MarkInterruptedAtBoot(h.Jobs, PreviousExit{}, nil); err != nil || n != 0 {
+		if n, err := MarkInterruptedAtBoot(h, PreviousExit{}, nil); err != nil || n != 0 {
 			t.Fatalf("boot %d: goals interrupted = %d, %v; want the first crash resumed", boot, n, err)
 		}
 	}
@@ -70,7 +70,7 @@ func TestBootKeepsPausedGoalAndInterruptsActiveGoal(t *testing.T) {
 	if h, err = homes.Open(root, nil); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := MarkInterruptedAtBoot(h.Jobs, PreviousExit{}, nil); err != nil || n != 1 {
+	if n, err := MarkInterruptedAtBoot(h, PreviousExit{}, nil); err != nil || n != 1 {
 		t.Fatalf("second crash: goals interrupted = %d, %v", n, err)
 	}
 	store = NewStore(h, nil, nil)
