@@ -2,17 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ConversationCatalogEntry } from '../bridge/generated/conversation.gen';
 import type { ConversationMutationReply } from '../bridge/conversationClient';
-import type { WindowConversationState, WindowConversationStateCommand } from '../bridge/generated/conversationContinuity.gen';
-import { bootCoordinate, newController, sameAttachment, type ConversationController } from './conversationControllerState';
+import type { WindowConversationStateCommand } from '../bridge/generated/conversationContinuity.gen';
+import { newController, sameAttachment, type ConversationController } from './conversationControllerState';
 import { applyPresentationUpdates } from './conversationPresentation';
 import { waitForHostReady } from './waitForHostReady';
 import { typedErrorOf } from './transcriptModel';
+import { restoreTabs, type MembershipIntent } from './conversationTabRestore';
+import { markReady } from './attachTimeline';
 import { createConversationTabRecovery, type TabEffectGuard, type GuardedTabHydrate } from './conversationTabRecovery';
 import type { RecoveryContext } from '../bridge/reconnectController';
 type Items = Record<string, ConversationController>;
 type Current = MutableRefObject<Items>;
 type Writer = (update: (items: Items) => Items) => void;
-type MembershipIntent = { readonly kind: 'open' | 'close'; readonly id: string };
 export function useConversationWindowTabs(options: {
   /** Browser recovery retains its own tabs after the initial continuation. */
   readonly managedRecovery?: boolean;
@@ -126,119 +127,17 @@ export function useConversationWindowTabs(options: {
     setSettled(false);
     await recovery.recover(context, openMutation, (active) => {
       activeID.current = active; setActiveID(active); setSettled(true); setStateError(''); setRestoreFailures({});
+    }, (id) => {
+      // The saved active tab is back and hydrated: show it now, the other tabs follow.
+      if (desiredActive.current === id) { activeID.current = id; setActiveID(id); }
     });
   }, [options.managedRecovery, options.hydrateGuarded, recovery, openMutation, readyRef, setOrder]);
-  const installState = useCallback(async (saved: WindowConversationState, rows: readonly ConversationCatalogEntry[],
-    epoch: number, intentCursor: number, guard: TabEffectGuard) => {
-    guard.check();
-    stateAvailable.current = true; setStateError('');
-    if (epoch === selectionEpoch.current) desiredActive.current = saved.active_conversation_id;
-    const ids = saved.tabs.map((tab) => tab.conversation_id);
-    const pendingIntents = membershipIntents.current.slice(intentCursor);
-    for (const intent of pendingIntents) {
-      if (intent.kind === 'close') {
-        const index = ids.indexOf(intent.id);
-        if (index >= 0) ids.splice(index, 1);
-      } else if (!ids.includes(intent.id)) ids.push(intent.id);
-    }
-    membershipIntents.current.splice(0, membershipIntents.current.length);
-    setOrder(ids);
-    if (pendingIntents.length > 0) save(ids, desiredActive.current);
-    const byID = new Map(rows.map((row) => [row.conversation_id, row]));
-    write((items) => {
-      const next = { ...items };
-      for (const id of ids) {
-        if (next[id] !== undefined) continue;
-        const row = byID.get(id);
-        if (row) next[id] = newController(row, null, row.title || `Conversation ${id.slice(0, 8)}`);
-      }
-      return next;
-    });
-    setRestoreFailures({});
-    const missing: string[] = [];
-    for (const id of ids) {
-      guard.check();
-      if (!order.current.includes(id) || current.current[id]?.attachment != null) continue;
-      try {
-        const mutation = await client.conversationResume({ conversation_id: id });
-        guard.check(); if (!order.current.includes(id)) continue;
-        const title = byID.get(id)?.title || `Conversation ${id.slice(0, 8)}`;
-        await openMutation(mutation, title, false, guard); guard.check();
-        setRestoreFailures((currentFailures) => { const next = { ...currentFailures }; delete next[id]; return next; });
-      } catch (error) {
-        guard.check();
-        // A saved tab whose conversation is gone names nothing: drop it from
-        // the saved window instead of reopening it with an error every boot.
-        if (typedErrorOf(error)?.code === 'ERR-CONVERSATION-MISSING') { missing.push(id); continue; }
-        setRestoreFailures((currentFailures) => ({ ...currentFailures,
-          [id]: typedErrorOf(error)?.message ?? (error instanceof Error ? error.message : 'Conversation could not be reopened.') }));
-      }
-    }
-    if (missing.length > 0) {
-      const kept = order.current.filter((id) => !missing.includes(id));
-      missing.forEach((id) => membershipIntents.current.push({ kind: 'close', id }));
-      write((items) => { const next = { ...items }; missing.forEach((id) => { delete next[id]; }); return next; });
-      setOrder(kept);
-      if (desiredActive.current !== null && missing.includes(desiredActive.current)) desiredActive.current = null;
-      save(kept, desiredActive.current);
-    }
-    setSettled(true);
-    const active = desiredActive.current;
-    if (epoch === selectionEpoch.current && active && current.current[active]?.attachment) {
-      activeID.current = active; setActiveID(active);
-    } else if (epoch === selectionEpoch.current) {
-      activeID.current = null; setActiveID(null);
-    }
-  }, [client, current, openMutation, readyRef, save, setOrder, write]);
   const restore = useCallback(async () => {
     if (options.managedRecovery) throw new Error('Use recoverTabs(context) in managed mode.');
-    const guard = recovery.capture();
-    const value = readyRef.current;
-    if (!value || restoring.current) return;
-    restoring.current = true;
-    const epoch = selectionEpoch.current;
-    const intentCursor = 0;
-    const boot = bootCoordinate(value);
-    write((items) => items[boot.conversation_id] === undefined ? { ...items,
-      [boot.conversation_id]: newController(boot, value.attachment ?? null, 'Main') } : items);
-    activeID.current = null; setActiveID(null);
-    try {
-      const saved = await client.conversationWindowStateRead();
-      guard.check();
-      const rows = await refresh();
-      guard.check();
-      if (saved.initialized) await installState(saved, rows, epoch, intentCursor, guard);
-      else {
-        stateAvailable.current = true;
-        const ids = [boot.conversation_id];
-        for (const intent of membershipIntents.current) {
-          if (intent.kind === 'close') {
-            const index = ids.indexOf(intent.id);
-            if (index >= 0) ids.splice(index, 1);
-          } else if (!ids.includes(intent.id)) ids.push(intent.id);
-        }
-        membershipIntents.current.splice(0, membershipIntents.current.length);
-        setOrder(ids); setSettled(true);
-        if (epoch === selectionEpoch.current) desiredActive.current = boot.conversation_id;
-        const active = desiredActive.current;
-        if (active && current.current[active]?.attachment) {
-          activeID.current = active; setActiveID(active);
-        }
-        if (value.attachment && ids.includes(boot.conversation_id)) {
-          save(ids, active);
-        }
-        if (value.attachment) {
-          // Main still needs its transcript even when an explicit early close removed it from tab membership.
-          await hydrate(boot.conversation_id);
-        }
-      }
-    } catch (error) {
-      if (!guard.isCurrent()) return;
-      stateAvailable.current = false;
-      setStateError(error instanceof Error ? error.message : 'Saved chat tabs could not be read; the saved state was kept.');
-      void refresh().catch(() => undefined);
-    } finally { restoring.current = false; }
-  }, [client, hydrate, installState, readyRef, refresh, save, setOrder, write, recovery, options.managedRecovery]);
+    await restoreTabs({ client, readyRef, current, write, hydrate, refresh, capture: recovery.capture, openMutation, save, setOrder,
+      setSettled, setStateError, setRestoreFailures, setActiveID, activeID, order, selectionEpoch, membershipIntents,
+      desiredActive, stateAvailable, restoring });
+  }, [client, current, hydrate, openMutation, readyRef, recovery, refresh, save, setOrder, write, options.managedRecovery]);
   useEffect(() => {
     let disposed = false;
     alive.current = true;
@@ -249,7 +148,7 @@ export function useConversationWindowTabs(options: {
       const endpointKey = value.endpoint?.endpoint_id ?? '';
       if (bootstrappedEndpoint.current === endpointKey) return;
       bootstrappedEndpoint.current = endpointKey;
-      readyRef.current = value; setReady(value);
+      readyRef.current = value; setReady(value); markReady(value);
       await restore();
     }).catch((error) => {
       if (!disposed && !waiting.signal.aborted) console.warn('conversation.boot.failed', typedErrorOf(error)?.code ?? 'unavailable', 'effect: conversations not restored');
