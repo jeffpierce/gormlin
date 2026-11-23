@@ -90,10 +90,13 @@ type InboxListReply struct {
 	Items []InboxItem `json:"items"`
 }
 
-// ConversationStopRequest stops or interrupts the running turn.
+// ConversationStopRequest stops or interrupts the running turn. A Stop is
+// addressed by conversation alone: it takes no attachment id or revision, so it
+// reaches the host whether or not the page holds an attachment.
 type ConversationStopRequest struct {
-	AttachmentCoordinate
-	Intent InboxStopIntent `json:"intent,omitempty"`
+	Endpoint       SurfaceEndpoint `json:"-"`
+	ConversationID OpaqueID        `json:"conversation_id"`
+	Intent         InboxStopIntent `json:"intent,omitempty"`
 }
 
 // ConversationStopReply reports what the stop reached.

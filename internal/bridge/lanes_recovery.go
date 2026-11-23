@@ -33,7 +33,8 @@ func (l *Lanes) submitRecovery(which seam.AdmissionLane, corr string, job func(c
 		l.mu.Unlock()
 		return false, l.reject(which, corr, seam.RejectShuttingDown, 0)
 	}
-	l.recoveryWg.Add(1) // fenced against Close by mu
+	schema := l.marks[corr].schema // what the serve-time receipt names (lanes_hold.go)
+	l.recoveryWg.Add(1)            // fenced against Close by mu
 	l.activeJobs++
 	l.pendingJobs++
 	if !closeSafe {
@@ -54,7 +55,7 @@ func (l *Lanes) submitRecovery(which seam.AdmissionLane, corr string, job func(c
 			l.log.Info("recovery.settled", "module", "bridge", "lane", which,
 				"correlation_id", corr, "active", active, "elapsed_ms", time.Since(started).Milliseconds())
 		}()
-		l.runJob(which, laneJob{ctx: jobCtx, closeSafe: closeSafe, corr: corr, fn: job, enqueuedAt: started, recovery: true})
+		l.runJob(which, laneJob{ctx: jobCtx, closeSafe: closeSafe, corr: corr, fn: job, enqueuedAt: started, recovery: true, schema: schema})
 	}()
 	return true, nil
 }

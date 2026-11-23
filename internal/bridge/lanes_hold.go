@@ -58,3 +58,29 @@ func (l *Lanes) reportHold(which seam.AdmissionLane, j laneJob, startedAt time.T
 	}
 	l.log.Info("bridge: lane held", attrs...)
 }
+
+// reportRecoveryServe is the receipt of a recovery-submitted job (Stop, Send
+// now, live control, hydrate) that took laneHoldReceipt or longer to serve.
+// It holds no drainer, so nobody queues behind it; the receipt exists so the
+// operator's slow control press is explained by the log: which request, how
+// long it waited for its goroutine and how long it ran.
+func (l *Lanes) reportRecoveryServe(which seam.AdmissionLane, j laneJob, serveStart time.Time) {
+	served := time.Since(serveStart)
+	if served < laneHoldReceipt {
+		return
+	}
+	schema := j.schema
+	if schema == "" {
+		schema = "unrecorded"
+	}
+	attrs := []any{seam.LogKeyModule, string(seam.ModuleBridge), "receipt", true, "lane", string(which),
+		"schema", schema, "correlation_id", j.corr, "queue_ms", serveStart.Sub(j.enqueuedAt).Milliseconds(),
+		"serve_ms", served.Milliseconds(), "effect", "this request ran beside the lane drainer; no other request waited for it"}
+	// Only a control press is a warning: a slow catalog read or archive that
+	// waits for a running reply is long by design.
+	if served >= laneHoldWarn && (schema == SchemaConversationStop || schema == SchemaInboxSubmit) {
+		l.log.Warn("bridge: recovery job slow", attrs...)
+		return
+	}
+	l.log.Info("bridge: recovery job slow", attrs...)
+}

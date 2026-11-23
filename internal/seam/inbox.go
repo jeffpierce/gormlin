@@ -103,6 +103,10 @@ type InboxSubmit struct {
 	Content    Content           `json:"content"`
 	Mode       string            `json:"mode"`
 	RouteModel *RouteModelIntent `json:"route_model,omitempty"`
+	// OnQueued is called once the item is held in memory and before it is saved to
+	// the transcript. Send now uses it to cancel the running turn before any disk
+	// write, so a slow or failing write cannot keep the turn running.
+	OnQueued func() `json:"-"`
 }
 
 type InboxControlSubmission struct {

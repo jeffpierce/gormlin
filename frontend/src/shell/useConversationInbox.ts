@@ -10,6 +10,7 @@ import type { ComposerImage } from './composerTypes';
 import { typedErrorOf } from './transcriptModel';
 import type { SendAgainIntent } from './messageActions';
 import { BUSY_SEND_HOLD_MS, sendHoldFor } from './sendHoldTiming';
+import { reportControlMiss } from './controlMiss';
 
 export interface PendingInboxChip {
   readonly item: InboxItem; readonly held: boolean; readonly submitting?: boolean; readonly error?: string;
@@ -51,6 +52,7 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
   const held = useRef(new Map<string, Held>());
   const sendAgainIntents = useRef(new Map<string, SendAgainIntent>());
   const awaiting = useRef(new Set<string>());
+  const stopRef = useRef<((intent?: 'stop' | 'interrupt', target?: string) => Promise<void>) | undefined>(undefined);
   const [, rerender] = useState(0);
   const changed = () => rerender((revision) => revision + 1);
   const refreshing = useRef(new Set<string>());
@@ -105,6 +107,8 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
       if (local.timer !== undefined) clearTimeout(local.timer);
       local.timer = undefined;
       local.chip = { ...local.chip, error: 'Open the conversation to check this message’s submission.' };
+      // Send now still interrupts the running turn: Stop needs no attachment. The message stays here, held, with that error.
+      if (mode === 'interrupt') void stopRef.current?.('interrupt', id).catch(() => undefined);
       changed(); return;
     }
     if (local.timer !== undefined) clearTimeout(local.timer);
@@ -122,7 +126,8 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
       local.phase = 'unconfirmed'; local.chip = { ...local.chip, submitting: true, error: NOT_CONFIRMED }; changed();
     }, 10_000);
     try {
-      const item = await client.conversationInboxSubmit(scope, itemID, local.chip.item.content, mode, route ?? undefined);
+      const item = await client.conversationInboxSubmit(scope, itemID, local.chip.item.content, mode, route ?? undefined,
+        (miss) => reportControlMiss(client, id, 'conversation.inbox.submit.v1', miss));
       if (held.current.get(itemID) !== local) return;
       if (item.item_id !== itemID || !item.conversation_id) throw new Error('The host returned an incomplete submission identity.');
       clearAcknowledgementTimers(local);
@@ -156,11 +161,17 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
   // `target` names a conversation shown outside Chat (a Board pane); without it the active tab is meant.
   const send = useCallback((text: string, interrupt = false, sendAgain?: SendAgainIntent, target?: string): string | null => {
     const id = sendAgain?.conversationId ?? target ?? activeID.current; const controller = id === null ? undefined : current.current[id];
-    if (id && transitioning?.current.has(id)) { announce?.('assertive', 'Wait for the conversation action to finish before sending.'); return null; }
     const busy = composerBusy(controller);
-    if (!id || !controller?.hydrated || (!controller.selectedRouteModel && !busy) || !scopeOf(controller)) {
-      announce?.('assertive', 'Wait for the saved conversation and choose a model before sending.'); return null;
+    // Send now while a turn runs acts at once: the host resolves the model from the running turn and the saved
+    // state is not needed, so only the image gate below can hold it. A plain send keeps its gates.
+    const sendingNow = interrupt && busy && id !== null && controller !== undefined;
+    if (!sendingNow) {
+      if (id && transitioning?.current.has(id)) { announce?.('assertive', 'Wait for the conversation action to finish before sending.'); return null; }
+      if (!id || !controller?.hydrated || (!controller.selectedRouteModel && !busy) || !scopeOf(controller)) {
+        announce?.('assertive', 'Wait for the saved conversation and choose a model before sending.'); return null;
+      }
     }
+    if (!id || !controller) return null;
     const images = sendAgain === undefined ? controller.images : [];
     if (images.some((image) => image.state !== 'ready' || !image.canonical)) {
       announce?.('assertive', 'Resolve or remove the attached images before sending.'); return null;
@@ -189,14 +200,19 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
   }, [activeID, announce, client, current, holdMS, mutate, submit, transitioning]);
 
   const stop = useCallback(async (intent: 'stop' | 'interrupt' = 'stop', target?: string) => {
-    const id = target ?? activeID.current; const controller = id && current.current[id]; const scope = controller && scopeOf(controller);
-    if (!id || !scope) return;
-    await client.conversationStop(scope, intent); void poll(id); void refresh(id);
-  }, [activeID, client, current, poll, refresh]);
+    // Stop is addressed by conversation alone: no attachment scope, no hydrated controller, nothing to wait for.
+    const id = target ?? activeID.current; if (!id) return;
+    await client.conversationStop(id, intent, (miss) => reportControlMiss(client, id, 'conversation.stop.v1', miss)); void poll(id); void refresh(id);
+  }, [activeID, client, poll, refresh]);
+  stopRef.current = stop;
   const interrupt = useCallback(async (target?: string) => {
     const id = target ?? activeID.current; if (!id) return;
-    for (const [key, local] of held.current) if (local.chip.item.conversation_id === id) await submit(id, key, 'accumulate');
-    await stop('interrupt', id);
+    // The interrupt is on the wire first; held messages are submitted beside it, never before it, and a failed
+    // submit does not hold the interrupt back.
+    const stopped = stop('interrupt', id);
+    const submits = [...held.current].filter(([, local]) => local.chip.item.conversation_id === id).map(([key]) => submit(id, key, 'accumulate'));
+    const [stopResult] = await Promise.allSettled([stopped, ...submits]);
+    if (stopResult.status === 'rejected') throw stopResult.reason;
   }, [activeID, stop, submit]);
   const escape = useCallback((target?: string): boolean => {
     const id = target ?? activeID.current; if (!id) return false;

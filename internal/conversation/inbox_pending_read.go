@@ -61,5 +61,7 @@ func (s *Store) ListPendingInboxForConversation(_ context.Context, conversation,
 	if err := f.checkInboxClaimRecovery(conversation); err != nil {
 		return nil, err
 	}
-	return itemsOf(f.pendingOrdered(conversation, false)), nil
+	// A Send-now message still being written counts: the goal runtime asks this
+	// while settling the turn that message cancelled.
+	return append(itemsOf(f.pendingOrdered(conversation, false)), f.appendingInterruptItems(conversation)...), nil
 }

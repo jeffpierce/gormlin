@@ -107,9 +107,10 @@ func sendNowOutcome(err error) string {
 // every press, including "nothing is running" and refusals.
 func conversationStopRequest(ctx context.Context, env Envelope, deps Deps, log *slog.Logger, lane seam.AdmissionLane, queue time.Duration) (any, error) {
 	var request seam.ConversationStopRequest
+	started := time.Now()
 	decide := func(outcome seam.CancelOutcome, target seam.OpaqueID, intent seam.InboxStopIntent, err error) {
 		attrs := []any{"module", string(seam.ModuleBridge), "receipt", true, "conversation_id", request.ConversationID,
-			"outcome", outcome, "target_operation_id", target, "intent", intent, "lane", string(lane), "queue_ms", queue.Milliseconds()}
+			"outcome", outcome, "target_operation_id", target, "intent", intent, "lane", string(lane), "queue_ms", queue.Milliseconds(), "serve_ms", time.Since(started).Milliseconds()}
 		if err != nil {
 			log.Warn("conversation stop decided", append(attrs, "cause", typedCode(err, seam.CodeRouteUnavailable), "error", err.Error())...)
 			return
@@ -128,14 +129,17 @@ func conversationStopRequest(ctx context.Context, env Envelope, deps Deps, log *
 		return nil, err
 	}
 	request.Endpoint = *deps.Endpoint
+	// Stop is addressed by conversation alone; the attachment the page holds
+	// (if any) plays no part in it.
+	coord := seam.AttachmentCoordinate{Endpoint: request.Endpoint, ConversationID: request.ConversationID}
 	var outcome seam.CancelOutcome
 	var target seam.OpaqueID
 	intent := request.Intent
 	var err error
 	if decider, ok := authority.(stopDecider); ok {
-		outcome, target, intent, err = decider.StopConversationDecided(ctx, request.AttachmentCoordinate, request.Intent)
+		outcome, target, intent, err = decider.StopConversationDecided(ctx, coord, request.Intent)
 	} else {
-		outcome, err = authority.StopConversation(ctx, request.AttachmentCoordinate, request.Intent)
+		outcome, err = authority.StopConversation(ctx, coord, request.Intent)
 	}
 	decide(outcome, target, intent, err)
 	return seam.ConversationStopReply{Outcome: outcome}, err
