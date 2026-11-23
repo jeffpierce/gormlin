@@ -107,6 +107,7 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		t.Attempts = append(t.Attempts, added)
 		recordEscalation(r, t, added, retainedPlan)
 		t.Current, t.State, t.Reason = attemptID, "pending", "admission_incomplete"
+		noteTransientRetryStart(ctx, r, t, attemptID)
 		r.State = "running"
 		r.touch()
 		r.appendLog("attempt_reserved", string(taskID), string(attemptID), "", "")

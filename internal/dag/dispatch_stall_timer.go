@@ -16,7 +16,8 @@ import (
 type stallTimers struct {
 	mu     sync.Mutex
 	armed  map[seam.OpaqueID]*time.Timer
-	warned map[seam.OpaqueID]struct{} // attempts already logged as stalled in this process: one warn each, no re-arming
+	retry  map[seam.OpaqueID]*time.Timer // wakes for waiting tasks, by the failed attempt (transient_retry_run.go); the same wake serves both
+	warned map[seam.OpaqueID]struct{}    // attempts already logged as stalled in this process: one warn each, no re-arming
 	wake   func()
 }
 

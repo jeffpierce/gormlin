@@ -33,6 +33,9 @@ func rulerLabel(actor string) string {
 	if actor == rulerParentAgent {
 		return "the agent that started this run"
 	}
+	if actor == rulerHostRetry {
+		return "the host (automatic retry after a transient provider failure)"
+	}
 	return actor
 }
 

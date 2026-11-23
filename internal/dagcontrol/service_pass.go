@@ -59,10 +59,19 @@ func (s *Service) tick() {
 			if remaining == 0 {
 				paced = true // this run may have dependents ready; they are admitted on the next pass
 			} else {
+				// A task waiting out a transient provider failure whose wait is over is started again here, in the
+				// same admission pacing; a refused start is that task's own next wait, never the run's hold.
 				var n int
-				stage = "dependency_admission"
-				n, err = s.cfg.Store.Advance(ctx, run.RunID, remaining)
+				var left bool
+				stage = "transient_retry"
+				n, left, err = s.cfg.Store.RetryTransientWaits(ctx, run.RunID, remaining)
 				remaining -= n
+				paced = paced || left
+				if err == nil && remaining > 0 {
+					stage = "dependency_admission"
+					n, err = s.cfg.Store.Advance(ctx, run.RunID, remaining)
+					remaining -= n
+				}
 				paced = paced || remaining == 0
 			}
 		}

@@ -77,9 +77,10 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 		s.evidenceWake = make(chan struct{}, 1)
 	}
 	s.subscribe()
-	// An admitted attempt that never starts has no event of its own: the store arms a timer per attempt
-	// and asks for one pass when it is due (dag/dispatch_stall.go).
-	cfg.Store.SetDispatchStallWake(func() { s.signal("dispatch_stall_due", true) })
+	// An admitted attempt that never starts, and a task waiting out a transient provider failure, have no
+	// event of their own: the store arms a timer per attempt and asks for one pass when it is due
+	// (dag/dispatch_stall.go, dag/transient_retry_run.go).
+	cfg.Store.SetDispatchStallWake(func() { s.signal("attempt_timer_due", true) })
 	s.evidenceDone = startRunEvidenceRefresh(lifetime, cfg.Store.ScanRuns, cfg.RefreshRunEvidence, cfg.Logger, s.evidenceWake, cfg.Ready)
 	go s.loop()
 	return s, nil

@@ -30,6 +30,10 @@ const (
 // see mayRule). Any other agent, and a worker's recovery call, may not.
 func (s *Store) retryRuler(ctx context.Context, run *runDoc, cmd seam.DAGTaskCommand) (ruler, bool, error) {
 	by := commandRuler(cmd)
+	if autoRetryFrom(ctx) {
+		// The host's own retry of a waiting task (transient_retry.go): it never reopens a stopped run.
+		return ruler{Actor: rulerHostRetry, Reason: by.Reason}, !run.StopRequested, nil
+	}
 	if cmd.Recovery != nil {
 		return by, false, nil
 	}
