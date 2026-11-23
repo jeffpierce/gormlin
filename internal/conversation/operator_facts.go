@@ -36,32 +36,12 @@ func AppendOperatorFact(ctx context.Context, conversationID, name string, value 
 	return files.AppendFact(ctx, conversationID, name, value)
 }
 
-// ConfirmOperatorFacts reconciles visibility with durability before resuming a
-// previously accepted plan. Callers re-read its snapshot after confirmation.
+// ConfirmOperatorFacts is called before resuming a previously accepted plan. An
+// appended fact is in this process's state the moment its bytes are written (a
+// Sync that failed is retried in the background, transcript_append_write.go), so
+// there is nothing to wait for: it checks the context and returns.
 func ConfirmOperatorFacts(ctx context.Context, conversationID string) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	files, err := settledFiles()
-	if err != nil {
-		return err
-	}
-	defer files.lockConv(conversationID, "confirm_operator_facts")()
-	path, id, err := files.path(conversationID)
-	if err != nil {
-		return err
-	}
-	files.dropOpen(conversationID)
-	state, err := readTranscriptFile(path, conversationID, id, true)
-	if err != nil {
-		return err
-	}
-	if err := syncTranscript(path); err != nil {
-		return err
-	}
-	files.clearUncertain(conversationID)
-	files.putOpen(conversationID, state)
-	return nil
+	return ctx.Err()
 }
 
 // ReadOperatorFacts returns at most limit of the newest lines of one plan/todo

@@ -181,37 +181,3 @@ func (f *TranscriptFiles) openIDs() map[string]*transcriptFileState {
 	}
 	return out
 }
-
-func (f *TranscriptFiles) isUncertain(id string) bool {
-	f.mapMu.Lock()
-	defer f.mapMu.Unlock()
-	return f.uncertain[id]
-}
-
-func (f *TranscriptFiles) clearUncertain(id string) {
-	f.mapMu.Lock()
-	defer f.mapMu.Unlock()
-	delete(f.uncertain, id)
-}
-
-func (f *TranscriptFiles) uncertainEpochOf(id string) uint64 {
-	f.mapMu.Lock()
-	defer f.mapMu.Unlock()
-	return f.uncertainEpoch[id]
-}
-
-// markTranscriptUncertain records a possibly-written failure and forgets the
-// parsed state, so the next reader reconciles durability and parses again.
-func (f *TranscriptFiles) markTranscriptUncertain(id string) {
-	f.mapMu.Lock()
-	defer f.mapMu.Unlock()
-	delete(f.open, id)
-	if f.uncertain == nil {
-		f.uncertain = map[string]bool{}
-	}
-	if f.uncertainEpoch == nil {
-		f.uncertainEpoch = map[string]uint64{}
-	}
-	f.uncertainEpoch[id]++
-	f.uncertain[id] = true
-}

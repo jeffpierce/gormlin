@@ -63,38 +63,22 @@ func workReplayPinForDir(ctx context.Context, dir string) (*workReplayPin, error
 	return holder.get()
 }
 
-// replayEpochSnapshot is transcriptEpochSnapshot for a replay read: under a
-// pin, the pin itself is the fence, so its token stands for the whole read.
+// replayEpochSnapshot makes the pin when the context carries one, so a read that
+// cannot pin fails before it starts. The version and idle results are constants
+// (0, true): a mutation in progress or a moved epoch is no reason to refuse a
+// replay read, which uses what is on disk now. They are kept so callers outside
+// this file compile unchanged.
 func replayEpochSnapshot(ctx context.Context, files *TranscriptFiles) (uint64, bool, error) {
 	if holder := workReplayPinFor(ctx, files); holder != nil {
-		pin, err := holder.get()
-		if err != nil {
+		if _, err := holder.get(); err != nil {
 			return 0, false, err
 		}
-		return pin.token, true, nil
 	}
-	version, idle := transcriptEpochSnapshot(files)
-	return version, idle, nil
+	return 0, true, nil
 }
 
-// lockReplayEpoch is lockTranscriptEpoch for a replay read. Under a pin the
-// epoch lock is still taken, so in-memory checks made while it is held stay
-// atomic with the start of any mutation; appends do not invalidate the read.
-// It never makes the pin: callers may hold other locks, and a version can only
-// match a pin an earlier read of the same context already made.
-func lockReplayEpoch(ctx context.Context, files *TranscriptFiles, version uint64) (func(), bool) {
-	if holder := workReplayPinFor(ctx, files); holder != nil {
-		pin := holder.current()
-		if pin == nil {
-			return nil, false
-		}
-		epoch := transcriptEpochFor(files)
-		epoch.mu.Lock()
-		if version != pin.token {
-			epoch.mu.Unlock()
-			return nil, false
-		}
-		return epoch.mu.Unlock, true
-	}
-	return lockTranscriptEpoch(files, version)
+// lockReplayEpoch used to refuse a replay read whose epoch had moved. It now
+// always succeeds and holds nothing; see replayEpochSnapshot.
+func lockReplayEpoch(context.Context, *TranscriptFiles, uint64) (func(), bool) {
+	return func() {}, true
 }

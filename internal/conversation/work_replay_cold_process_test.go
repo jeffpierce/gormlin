@@ -130,7 +130,9 @@ func coldWorkPhase(t *testing.T, phase string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = s.scanRetainedWorkCommand(ctx, "unseen-command"); err == nil {
+	// The torn transcript holds this command id, so it is read and refused. A
+	// command id no transcript holds finds nothing and reads no transcript.
+	if _, _, err = s.scanRetainedWorkCommand(ctx, manifest.Entries[2].Command.CommandID); err == nil {
 		t.Fatal("torn history was treated as absence")
 	}
 	var healthy ConversationRoot

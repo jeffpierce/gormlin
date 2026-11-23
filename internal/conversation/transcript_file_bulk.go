@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -75,18 +74,7 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 	if err := repairTornTranscriptTail(path); err != nil {
 		return nil, err
 	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("open conversation transcript for copied history: %w", err)
-	}
-	if _, err = file.Write(body); err == nil {
-		err = file.Sync()
-	}
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		f.markTranscriptUncertain(conversationID)
+	if err := f.writeTranscriptBytes(conversationID, path, pending[0].EntryID, body); err != nil {
 		return nil, fmt.Errorf("append copied conversation history: %w", err)
 	}
 	for n, line := range pending {

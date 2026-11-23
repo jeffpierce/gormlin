@@ -77,7 +77,6 @@ func pinWorkReplayHome(files *TranscriptFiles) (*workReplayPin, error) {
 // transcript it names. maxHold is the longest any conversation's lock was held.
 func buildWorkReplayPin(files *TranscriptFiles) (pin *workReplayPin, maxHold time.Duration, err error) {
 	pin = &workReplayPin{files: files, byID: map[string]pinnedTranscript{}, byPath: map[string]bool{}, inDir: map[string]int{}}
-	pin.token, _ = transcriptEpochSnapshot(files)
 	listed, err := listWorkReplayHomes(files)
 	if err != nil {
 		return nil, 0, err
@@ -118,7 +117,7 @@ func (p *workReplayPin) capture(files *TranscriptFiles, id string) (hold time.Du
 	if path != filepath.Join(files.root, filepath.Base(path)) {
 		dir = files.archiveRoot()
 	}
-	p.byID[id] = pinnedTranscript{path: path, info: info, epoch: files.uncertainEpochOf(id), uncertain: files.isUncertain(id), torn: torn}
+	p.byID[id] = pinnedTranscript{path: path, info: info, torn: torn}
 	p.byPath[path] = true
 	p.inDir[dir]++
 	return 0, nil

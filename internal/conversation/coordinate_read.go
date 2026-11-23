@@ -82,7 +82,7 @@ func (f *TranscriptFiles) parsedCoordinate(conversationID string) (Head, string,
 // states both describes the file as it is now. It never builds a summary (that
 // is a parse); ok is false whenever the parse must answer.
 func (f *TranscriptFiles) summaryCoordinate(conversationID string) (head Head, owner string, ok bool) {
-	if f.openState(conversationID) != nil || f.isUncertain(conversationID) {
+	if f.openState(conversationID) != nil {
 		return Head{}, "", false
 	}
 	path, _, err := f.path(conversationID)
