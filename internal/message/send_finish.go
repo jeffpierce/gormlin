@@ -24,6 +24,8 @@ func (a *Authority) finishAcceptedSend(ctx context.Context, job *dispatchJob, ac
 		a.mu.Lock()
 		op.journalAdmitted = true
 		a.mu.Unlock()
+		// From here readActiveWork counts the operation (queued).
+		a.notifyWork(op.conversationID)
 	}
 	if job.nativeRefresh != nil {
 		log.Info("message: native tool refresh bound", "receipt", true, "refresh_command_id", job.nativeRefresh.CommandID, "refresh_receipt_id", job.nativeRefresh.ReceiptID, "source_session_id", job.nativeRefresh.SourceSessionID, "source_head", job.nativeRefresh.HeadID, "tool_catalog_digest", job.nativeRefresh.Snapshot.Tools.Digest, "tool_count", job.nativeRefresh.Snapshot.Tools.Count, "provider_effect", false)

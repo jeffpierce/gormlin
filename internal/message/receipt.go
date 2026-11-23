@@ -250,6 +250,8 @@ func (a *Authority) finalize(job *dispatchJob, outcome seam.Outcome, failure *se
 	}
 	a.lastObserved = summary
 	a.mu.Unlock()
+	// The op has left the registry: tell the work count. The result frame's own pushes came before this delete.
+	a.notifyWork(op.conversationID)
 	retireOrdinaryInvocation(a, op.operationID, outcome)
 	a.finishControlledContext(op)
 	if goal := a.terminalGoalExecution(op); goal != nil && goal.WorkRole == "primary" && a.onGoalTerminal != nil {

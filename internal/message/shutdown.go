@@ -1,5 +1,7 @@
 package message
 
+import "github.com/jeffpierce/gormlin/internal/seam"
+
 // requestShutdownCancellation stops every running context without disguising
 // shutdown as an explicit operator Cancel. Parked jobs can therefore suspend
 // their durable continuation. Queued jobs reach
@@ -7,16 +9,21 @@ package message
 func (a *Authority) requestShutdownCancellation() {
 	a.mu.Lock()
 	cancels := make([]func(), 0, len(a.inFlight))
+	var cancelling []seam.OpaqueID
 	for _, op := range a.inFlight {
 		if !op.cancelRequested {
 			op.cancelRequested = true
 			op.shutdownCancellation = true
+			cancelling = append(cancelling, op.conversationID)
 		}
 		if op.cancelFunc != nil {
 			cancels = append(cancels, op.cancelFunc)
 		}
 	}
 	a.mu.Unlock()
+	for _, conversationID := range cancelling {
+		a.notifyWork(conversationID)
+	}
 	for _, cancel := range cancels {
 		cancel()
 	}
@@ -33,6 +40,7 @@ func (a *Authority) drainQueued() {
 		job.op.cancelRequested = true
 		job.op.executionActive = true
 		a.mu.Unlock()
+		a.notifyWork(job.op.conversationID)
 		a.runDispatch(job)
 		a.finishDispatchExecution(job.op)
 	}

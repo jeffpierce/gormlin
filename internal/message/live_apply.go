@@ -67,6 +67,10 @@ func (a *Authority) stopLive(ctx context.Context, req seam.LiveControlBegin, arr
 		return seam.LiveControlCommand{}, err
 	}
 	claim := a.claimStop(operation)
+	if claim.disposition == seam.LiveDispositionActed {
+		// claimStop marked the operation cancelling under Authority.mu, now released.
+		a.notifyWork(claim.op.conversationID)
+	}
 	if !claim.inFlight {
 		disposition, reason := seam.LiveDispositionAlreadyEnded, "operation_already_ended"
 		if !known {

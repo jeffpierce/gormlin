@@ -63,16 +63,25 @@ func (a *Authority) enterNormalTool(ctx context.Context, op *opState, callID str
 
 func (a *Authority) enterOperatorWait(ctx context.Context, op *opState, callID string) (func(context.Context) error, error) {
 	var queued *operatorWaitRequest
+	// changed: this call moved the operation into or out of operator_wait; unlock pushes it once Authority.mu is released.
+	changed := false
+	unlock := func() {
+		a.mu.Unlock()
+		if changed {
+			changed = false
+			a.notifyWork(op.conversationID)
+		}
+	}
 	for {
 		a.mu.Lock()
 		if ctx.Err() != nil || op.cancelRequested || op.terminal {
 			if op.operatorWaitActive && op.operatorWaitCallID == callID {
-				a.clearOperatorWaitLocked(op, !op.cancelRequested && !op.terminal)
+				changed = a.clearOperatorWaitLocked(op, !op.cancelRequested && !op.terminal) || changed
 			}
 			if queued != nil {
 				a.removeOperatorWaitLocked(op, queued)
 			}
-			a.mu.Unlock()
+			unlock()
 			return nil, fmt.Errorf("operator wait cancelled before admission")
 		}
 		if op.operatorWaitActive && op.operatorWaitCallID != callID {
@@ -86,11 +95,11 @@ func (a *Authority) enterOperatorWait(ctx context.Context, op *opState, callID s
 			case <-ctx.Done():
 				a.mu.Lock()
 				if op.operatorWaitActive && op.operatorWaitCallID == callID {
-					a.clearOperatorWaitLocked(op, !op.cancelRequested && !op.terminal)
+					changed = a.clearOperatorWaitLocked(op, !op.cancelRequested && !op.terminal) || changed
 				} else {
 					a.removeOperatorWaitLocked(op, queued)
 				}
-				a.mu.Unlock()
+				unlock()
 				return nil, fmt.Errorf("operator wait cancelled while queued: %w", ctx.Err())
 			case <-queued.ready:
 				continue
@@ -101,10 +110,11 @@ func (a *Authority) enterOperatorWait(ctx context.Context, op *opState, callID s
 			op.operatorWaitActive = true
 			op.hostGate = make(chan struct{})
 			a.parkedWaits++
+			changed = true
 		}
 		for op.hostCalls > 0 {
 			wake := op.hostCallsChanged
-			a.mu.Unlock()
+			unlock()
 			select {
 			case <-ctx.Done():
 				a.cancelOperatorWait(op)
@@ -117,20 +127,21 @@ func (a *Authority) enterOperatorWait(ctx context.Context, op *opState, callID s
 			}
 		}
 		if ctx.Err() != nil || op.cancelRequested || op.terminal {
-			a.clearOperatorWaitLocked(op, !op.cancelRequested && !op.terminal)
-			a.mu.Unlock()
+			changed = a.clearOperatorWaitLocked(op, !op.cancelRequested && !op.terminal) || changed
+			unlock()
 			return nil, context.Canceled
 		}
 		if !op.executionActive {
-			a.clearOperatorWaitLocked(op, true)
-			a.mu.Unlock()
+			changed = a.clearOperatorWaitLocked(op, true) || changed
+			unlock()
 			return nil, fmt.Errorf("operator wait dispatch execution is not active")
 		}
 		op.executionActive = false
 		op.parked = true
 		op.operatorWaitRunning = true
 		op.operatorWaitStarted = time.Now()
-		a.mu.Unlock()
+		changed = true
+		unlock()
 		a.operatorWaitEvent(op, "operator_wait_parked", callID, "", 0, a.parkedWaitCount())
 		var once sync.Once
 		return func(doneCtx context.Context) error {
@@ -152,6 +163,7 @@ func (a *Authority) completeOperatorWait(ctx context.Context, op *opState) error
 	}
 	a.clearOperatorWaitLocked(op, !op.cancelRequested && !op.terminal)
 	a.mu.Unlock()
+	a.notifyWork(op.conversationID)
 	if cancelled {
 		a.operatorWaitEvent(op, "operator_wait_cancelled", callID, "", waited, a.parkedWaitCount())
 		if err == nil {
@@ -162,9 +174,11 @@ func (a *Authority) completeOperatorWait(ctx context.Context, op *opState) error
 	a.operatorWaitEvent(op, "operator_wait_resumed", callID, "", waited, a.parkedWaitCount())
 	return nil
 }
-func (a *Authority) clearOperatorWaitLocked(op *opState, promote bool) {
+
+// clearOperatorWaitLocked reports whether it ended a wait (the caller pushes the change after unlocking).
+func (a *Authority) clearOperatorWaitLocked(op *opState, promote bool) bool {
 	if !op.operatorWaitActive {
-		return
+		return false
 	}
 	if a.parkedWaits > 0 {
 		a.parkedWaits--
@@ -183,13 +197,14 @@ func (a *Authority) clearOperatorWaitLocked(op *opState, promote bool) {
 		op.operatorWaitStarted = time.Now()
 		a.parkedWaits++
 		close(next.ready)
-		return
+		return true
 	}
 	if op.hostGate != nil {
 		close(op.hostGate)
 	}
 	op.hostGate = make(chan struct{})
 	op.operatorWaitStarted = time.Time{}
+	return true
 }
 
 func (a *Authority) removeOperatorWaitLocked(op *opState, request *operatorWaitRequest) {
@@ -211,6 +226,7 @@ func (a *Authority) cancelOperatorWait(op *opState) {
 		waited := elapsedSince(op.operatorWaitStarted)
 		a.clearOperatorWaitLocked(op, !op.cancelRequested && !op.terminal)
 		a.mu.Unlock()
+		a.notifyWork(op.conversationID)
 		a.operatorWaitEvent(op, "operator_wait_cancelled", callID, "", waited, a.parkedWaitCount())
 		return
 	}
@@ -244,6 +260,8 @@ func (a *Authority) resumeDispatchExecution(ctx context.Context, op *opState) er
 	if cancelled {
 		return context.Canceled
 	}
+	// A policy park resumes here: operator_wait -> running.
+	a.notifyWork(op.conversationID)
 	return nil
 }
 

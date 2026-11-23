@@ -77,6 +77,8 @@ func (a *Authority) RestorePolicyPark(ctx context.Context, operationID, parkID s
 	default:
 	}
 	a.mu.Unlock()
+	// The restored operation is journal-admitted and parked: it counts as waiting on the person from here.
+	a.notifyWork(job.op.conversationID)
 	close(job.ready)
 	a.logWith(operationID, job.op.traceID).Info("message: policy continuation restored",
 		"park_id", parkID, "phase", claim.Checkpoint.Phase,

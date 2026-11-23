@@ -187,8 +187,13 @@ func (a *Authority) waitPolicyDependency(ctx context.Context, job *dispatchJob, 
 		*lastCause = category
 	}
 	a.mu.Lock()
+	// This retries every second while the dependency is pending: push only when the operation was not already parked here.
+	moved := job.op.policyParkID != parkID || !job.op.parked || job.op.executionActive
 	job.op.policyParkID, job.op.parked, job.op.executionActive = parkID, true, false
 	a.mu.Unlock()
+	if moved {
+		a.notifyWork(job.op.conversationID)
+	}
 	timer := time.NewTimer(time.Second)
 	defer timer.Stop()
 	select {
