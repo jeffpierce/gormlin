@@ -56,6 +56,9 @@ type flightMemory struct {
 	attempts              map[seam.OpaqueID]*seam.SavedProviderAttempt
 	events                []*recoveryEvent
 	grants                map[seam.OpaqueID]*recoveryGrant
+	// appending holds Send-now items queued in memory while their queue line is
+	// being written (inbox_interrupt_submit.go). Not claimable.
+	appending map[seam.OpaqueID]seam.InboxItem
 }
 
 // processFlight is the one in-process state. Operation, command and item

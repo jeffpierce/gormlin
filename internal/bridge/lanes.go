@@ -211,6 +211,10 @@ func (l *Lanes) runJob(which seam.AdmissionLane, j laneJob) {
 		l.mu.Unlock()
 	}
 	if j.recovery {
+		// Runs beside the drainers, so it holds nobody. A slow one still gets a
+		// serve-time receipt: a Stop that took 3 s must be visible in the log.
+		serveStart := time.Now()
+		defer func() { l.reportRecoveryServe(which, j, serveStart) }()
 		j.fn(jobCtx)
 		return
 	}

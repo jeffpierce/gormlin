@@ -212,13 +212,12 @@ func goCefShellInbound(handle C.int, body *C.ushort, length C.int) {
 	}
 	select {
 	case binding.queue <- message:
+		shellBindingState.Unlock()
 	default:
-		select {
-		case binding.diag <- 6:
-		default:
-		}
+		shellBindingState.Unlock()
+		// The queue is full. A command is never dropped (shell_overflow.go).
+		binding.inboundOverflow(message)
 	}
-	shellBindingState.Unlock()
 }
 
 //export goCefShellRejected

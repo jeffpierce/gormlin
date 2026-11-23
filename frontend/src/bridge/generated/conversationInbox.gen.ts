@@ -16,8 +16,6 @@ export interface ConversationStopReply {
 }
 
 export interface ConversationStopRequest {
-  readonly attachment_id: string;
-  readonly attachment_revision: number;
   readonly conversation_id: string;
   readonly intent?: InboxStopIntent;
 }

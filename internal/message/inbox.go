@@ -3,11 +3,13 @@ package message
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func (a *Authority) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.InboxItem, error) {
+	arrivedAt := time.Now()
 	store, ok := a.store.(seam.InboxStore)
 	if !ok {
 		return seam.InboxItem{}, errors.New("conversation inbox is unavailable")
@@ -35,8 +37,18 @@ func (a *Authority) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam
 		}
 		a.mu.Unlock()
 	}
+	// Send now: the running turn is cancelled as soon as the message is held in
+	// memory, before anything is written to disk (see interruptCancel).
+	var interrupt *interruptCancel
 	if cmd.Mode == "interrupt" {
 		cmd.InterruptOperationID = a.conversationOperation(cmd.ConversationID)
+		a.log.Info("message: send now arrived", "module", "message", "conversation_id", cmd.ConversationID, "item_id", cmd.ItemID,
+			"target_operation_id", cmd.InterruptOperationID, "resolve_ms", time.Since(arrivedAt).Milliseconds())
+		if cmd.InterruptOperationID != "" {
+			interrupt = a.newInterruptCancel(ctx, "send_now", cmd.ConversationID, cmd.ItemID, cmd.InterruptOperationID, arrivedAt)
+			defer interrupt.release()
+			cmd.OnQueued = func() { interrupt.fire("queued_in_memory") }
+		}
 	}
 	item, err := store.SubmitInbox(ctx, cmd)
 	seen := map[seam.OpaqueID]bool{cmd.ConversationID: true}
@@ -52,15 +64,27 @@ func (a *Authority) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam
 		cmd.AttachmentCoordinate = resolved
 		item, err = store.SubmitInbox(ctx, cmd)
 	}
+	if interrupt != nil {
+		saved := time.Since(arrivedAt).Milliseconds()
+		if err != nil {
+			a.log.Warn("message: send now not saved", "module", "message", "conversation_id", cmd.ConversationID, "item_id", cmd.ItemID,
+				"target_operation_id", cmd.InterruptOperationID, "arrived_to_saved_ms", saved, "cause", err.Error(),
+				"effect", "the turn was cancelled if the message was queued; the page keeps the text as a held message")
+		} else {
+			a.log.Info("message: send now saved", "module", "message", "conversation_id", cmd.ConversationID, "item_id", item.ItemID,
+				"target_operation_id", cmd.InterruptOperationID, "arrived_to_saved_ms", saved)
+		}
+	}
 	if err != nil {
 		return item, err
 	}
 	a.rememberInboxOwner(cmd.AttachmentCoordinate)
-	if item.InterruptOperationID != "" {
-		_, err = a.Cancel(ctx, item.InterruptOperationID)
-		a.log.Info("message: inbox interrupt addressed", "module", "message", "conversation_id", cmd.ConversationID, "item_id", item.ItemID, "operation_id", item.InterruptOperationID)
+	if item.InterruptOperationID != "" && interrupt != nil {
+		// A replayed submission was queued by an earlier call and never reached
+		// OnQueued here; this is a no-op when the cancel was already issued.
+		interrupt.fire("after_saved")
 	}
-	if err == nil && a.steerSubmittedInbox(ctx, item) {
+	if a.steerSubmittedInbox(ctx, item) {
 		item.State = seam.InboxStateDelivered
 		return item, nil
 	}
@@ -77,8 +101,10 @@ func (a *Authority) rememberInboxOwner(coord seam.AttachmentCoordinate) {
 	a.inboxOwners[coord.ConversationID] = coord
 }
 
-// StopConversation keeps plain Stop distinct from Send-now. Only Send-now
-// commits the pending batch's target before cancelling that exact operation.
+// StopConversation keeps plain Stop distinct from Send-now. Both cancel the
+// running operation unconditionally; only intent=interrupt also stamps the
+// pending batch with that operation as its target (so a goal sees a replace,
+// not a stop), and that capture never decides whether the cancel happens.
 func (a *Authority) StopConversation(ctx context.Context, coord seam.AttachmentCoordinate, intent seam.InboxStopIntent) (seam.CancelOutcome, error) {
 	outcome, _, _, err := a.StopConversationDecided(ctx, coord, intent)
 	return outcome, err
@@ -109,33 +135,31 @@ func (a *Authority) stopTarget(ctx context.Context, coord seam.AttachmentCoordin
 	if intent != seam.InboxStopIntentInterrupt {
 		return seam.CancelNotFound, errors.New("unsupported conversation stop intent")
 	}
+	// The cancel never depends on the capture: it is issued as soon as the
+	// capture is done, or after interruptCancelGrace, whichever is first, and
+	// whatever the capture found.
+	cancel := a.newInterruptCancel(ctx, "stop_interrupt", id, "", target, time.Now())
+	defer cancel.release()
 	store, ok := a.store.(seam.InboxInterruptStore)
 	if !ok {
-		captureErr := errors.New("durable inbox interrupt intent is unavailable")
-		a.log.Error("message: inbox interrupt intent capture failed", "module", "message", "conversation_id", id, "operation_id", target, "cause", captureErr.Error())
-		outcome, cancelErr := a.Cancel(ctx, target)
-		return outcome, errors.Join(captureErr, cancelErr)
+		a.log.Error("message: inbox interrupt intent capture failed", "module", "message", "conversation_id", id, "operation_id", target,
+			"cause", "durable inbox interrupt intent is unavailable", "effect", "the turn is cancelled; a goal may read it as a plain stop")
+		return cancel.fire("no_capture_store")
 	}
 	capture, captureErr := store.CapturePendingInboxInterrupt(ctx, coord, target)
-	if captureErr == nil && len(capture.MatchedItemIDs) == 0 {
-		a.log.Info("message: inbox interrupt has no matching pending items", "module", "message",
-			"conversation_id", id, "target_operation_id", target,
-			"pending_item_count", len(capture.PendingItemIDs), "skipped_prior_intent", capture.SkippedPriorIntent)
-		return seam.CancelNotFound, nil
-	}
-	if captureErr == nil {
+	if captureErr != nil {
+		a.log.Error("message: inbox interrupt intent capture failed", "module", "message",
+			"conversation_id", id, "target_operation_id", target, "cause", captureErr.Error(),
+			"effect", "the turn is cancelled anyway; a goal may read it as a plain stop")
+	} else {
 		a.log.Info("message: inbox interrupt intent captured", "module", "message",
 			"conversation_id", id, "target_operation_id", target,
 			"matched_item_count", len(capture.MatchedItemIDs), "pending_item_count", len(capture.PendingItemIDs),
 			"skipped_prior_intent", capture.SkippedPriorIntent)
-	} else {
-		a.log.Error("message: inbox interrupt intent capture failed", "module", "message",
-			"conversation_id", id, "target_operation_id", target, "cause", captureErr.Error())
 	}
-	a.log.Info("message: inbox interrupt requested", "module", "message", "conversation_id", id, "operation_id", target)
-	outcome, cancelErr := a.Cancel(ctx, target)
-	return outcome, errors.Join(captureErr, cancelErr)
+	return cancel.fire("after_capture")
 }
+
 func inboxIDs(items []seam.InboxItem) []seam.OpaqueID {
 	ids := make([]seam.OpaqueID, 0, len(items))
 	for _, item := range items {

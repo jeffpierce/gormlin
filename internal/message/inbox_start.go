@@ -87,7 +87,7 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 					"command_id", cmd.CommandID, "operation_id", accepted.OperationID, "cause_type", typedCauseType(sendErr),
 					"effect", "the accepted operation retains the original batch")
 			} else {
-				a.log.Info("message: inbox next turn started", "module", "message", "conversation_id", coord.ConversationID, "operation_id", accepted.OperationID, "item_count", len(ids), "model_delivery", false)
+				a.log.Info("message: inbox next turn started", "module", "message", "conversation_id", coord.ConversationID, "operation_id", accepted.OperationID, "item_count", len(ids), "item_ids", ids, "model_delivery", false)
 			}
 			a.logChildResultDelivery(coord.ConversationID, accepted.OperationID, boundary, items)
 			return

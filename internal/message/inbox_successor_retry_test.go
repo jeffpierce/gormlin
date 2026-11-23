@@ -2,6 +2,8 @@ package message
 
 import (
 	"context"
+	"io"
+	"log/slog"
 	"reflect"
 	"testing"
 
@@ -39,7 +41,7 @@ func TestLocalInboxSuccessorRetryKeepsIntent(t *testing.T) {
 	for _, explicit := range []bool{false, true} {
 		store := &localSuccessorInboxStore{}
 		op := &opState{conversationID: "old", operationID: "original-operation", binding: seam.BindingCoordinate{ModelBindingID: "binding", AccountID: "account", VendorModelID: "model"}}
-		a := &Authority{store: store, closing: true, inFlight: map[seam.OpaqueID]*opState{op.operationID: op}, finishContextRollover: func(context.Context, seam.OpaqueID) ([]seam.ContextRollover, error) { return nil, nil }}
+		a := &Authority{store: store, log: slog.New(slog.NewTextHandler(io.Discard, nil)), closing: true, inFlight: map[seam.OpaqueID]*opState{op.operationID: op}, finishContextRollover: func(context.Context, seam.OpaqueID) ([]seam.ContextRollover, error) { return nil, nil }}
 		cmd := seam.InboxSubmit{AttachmentCoordinate: seam.AttachmentCoordinate{Endpoint: seam.SurfaceEndpoint{EndpointID: "endpoint", PrincipalID: "principal"}, AttachmentID: "old-attachment", AttachmentRevision: 1, ConversationID: "old"}, ItemID: "same-item", Content: seam.TextContent("same input"), Mode: "interrupt"}
 		if explicit {
 			cmd.RouteModel = &seam.RouteModelIntent{AccountID: "selected-account", BillingLaneID: "payer", VendorModelID: "chosen"}

@@ -114,6 +114,11 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 	if f.inboxSubmissions == nil {
 		f.inboxSubmissions = make(map[seam.OpaqueID]*inboxSubmissionAttempt)
 	}
+	if cmd.Mode == "interrupt" {
+		// Send now: the running turn is cancelled (cmd.OnQueued) before the queue
+		// line is written, and the write does not hold flight.mu.
+		return s.finishInterruptSubmission(ctx, f, pending, cmd.OnQueued)
+	}
 	f.inboxSubmissions[cmd.ItemID] = pending
 	return s.finishInboxSubmission(ctx, f, pending)
 }
