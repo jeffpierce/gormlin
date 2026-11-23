@@ -67,7 +67,10 @@ func TestLifecycleScopeOwnerPanicRetainsOriginalReservation(t *testing.T) {
 		})
 	}
 }
-func TestLifecyclePendingNoticeRejectsChangedExactJob(t *testing.T) {
+
+// The job changed after an attempt that stopped part-way. The next attempt acts on the job as it is now and
+// reuses the scope the first attempt reserved; it is not refused.
+func TestLifecyclePendingNoticeReusedWhenJobChanged(t *testing.T) {
 	svc, jobs, owner := scopeFixture(t)
 	addScopeJob(t, jobs, "a", "scope-a")
 	owner.fail = true
@@ -85,13 +88,13 @@ func TestLifecyclePendingNoticeRejectsChangedExactJob(t *testing.T) {
 	owner.mu.Lock()
 	owner.fail = false
 	owner.mu.Unlock()
-	if err = svc.Archive("a", "fixture"); err == nil {
-		t.Fatal("changed identity reused original scope")
+	if err = svc.Archive("a", "fixture"); err != nil {
+		t.Fatalf("changed job was refused: %v", err)
 	}
 	owner.mu.Lock()
 	defer owner.mu.Unlock()
-	if owner.releases != 0 {
-		t.Fatal("unconfirmed scope was released")
+	if owner.reserves != 1 || owner.releases != 1 || owner.marks != 2 {
+		t.Fatalf("scope accounting: %d %d %d", owner.reserves, owner.releases, owner.marks)
 	}
 	_ = jobfiles.StateDone
 }

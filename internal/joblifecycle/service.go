@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -62,6 +63,7 @@ type Service struct {
 	archiveCursorKey        []byte
 	archiveOwnerRevision    uint64
 	ownedKinds              map[string]*KindRegistration
+	later                   []func() // INFO lines queued under mu, see logLater
 }
 
 func New(jobs *jobfiles.Store, log *slog.Logger) *Service {
@@ -219,6 +221,27 @@ func (s *Service) ListArchived() (ArchivedPage, error) {
 		retained = append(retained, seam.OrphanJobSidecars{ID: orphan.ID, Paths: orphan.Paths})
 	}
 	return ArchivedPage{Jobs: out, Total: len(jobs), OrphanSidecars: retained, OrphanTotal: total}, nil
+}
+
+// logLater queues an INFO line written while the lifecycle lock is held; unlockAndLog writes it after the
+// lock is released, so a log handler can never wait on this service.
+func (s *Service) logLater(msg string, args ...any) {
+	s.later = append(s.later, func() { s.log.Info(msg, args...) })
+}
+
+func (s *Service) unlockAndLog() {
+	later := s.later
+	s.later = nil
+	s.mu.Unlock()
+	for _, write := range later {
+		write()
+	}
+}
+
+// actionName drops the actor from an owner-use key ("action\x00by").
+func actionName(key string) string {
+	name, _, _ := strings.Cut(key, "\x00")
+	return name
 }
 
 func (s *Service) done(action string, job jobfiles.Job, by string) {

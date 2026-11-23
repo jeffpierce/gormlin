@@ -133,20 +133,24 @@ func TestPlacementExcludesOwnerThroughProjectionAndNotifiesAfterRelease(t *testi
 	}
 }
 
-func TestFailedPlacementProjectionHoldsOwnersUntilRetry(t *testing.T) {
+// An owner that could not update its copy does not stop owner work or deletion of the job: the files are
+// where they are, and a repeat of the action finishes the owner's part.
+func TestFailedPlacementProjectionDoesNotHoldOwnersOrDelete(t *testing.T) {
 	svc, jobs, owner := placementFixture(t)
 	owner.fail = true
 	if err := svc.Archive("child", "fixture"); err == nil {
 		t.Fatal("failed owner reconciliation reported success")
 	}
-	if finish, err := jobs.BeginOwnerOperation(context.Background(), "child"); err == nil {
-		finish()
-		t.Fatal("owner passed unresolved projection")
+	finish, err := jobs.BeginOwnerOperation(context.Background(), "child")
+	if err != nil {
+		t.Fatalf("owner work was held: %v", err)
 	}
-	if verify, err := jobs.BeginDeleteVerification("child"); err == nil {
-		verify.Cancel()
-		t.Fatal("delete passed unresolved projection")
+	finish()
+	verify, err := jobs.BeginDeleteVerification("child")
+	if err != nil {
+		t.Fatalf("delete was held: %v", err)
 	}
+	verify.Cancel()
 	owner.fail = false
 	if err := svc.Archive("child", "fixture"); err != nil {
 		t.Fatalf("archive retry: %v", err)
@@ -154,9 +158,9 @@ func TestFailedPlacementProjectionHoldsOwnersUntilRetry(t *testing.T) {
 	if err := <-owner.notify; err != nil {
 		t.Fatal(err)
 	}
-	finish, err := jobs.BeginOwnerOperation(context.Background(), "child")
+	finish, err = jobs.BeginOwnerOperation(context.Background(), "child")
 	if err != nil {
-		t.Fatalf("owner remained held after reconciliation: %v", err)
+		t.Fatalf("owner held after the repeat: %v", err)
 	}
 	finish()
 }

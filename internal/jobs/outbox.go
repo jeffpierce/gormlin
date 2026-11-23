@@ -31,7 +31,7 @@ func (s *Store) retainedOutboxRow(row seam.JobResultOutboxRecord) (body, seam.Jo
 		return body{}, seam.JobResultOutboxRecord{}, err
 	}
 	if b.Delivery == nil || b.Delivery.ResultID != row.ResultID || !reflect.DeepEqual(b.Delivery.Result, row.Result) {
-		return body{}, seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobConflict, "retained job result changed; refresh and reconcile its exact delivery")
+		return body{}, seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobConflict, "this job result was replaced by a newer one; its delivery was not recorded")
 	}
 	current := *b.Delivery
 	// An enrolled receipt from a previous host remains subject to transcript
@@ -128,35 +128,45 @@ func (s *Store) RecordJobResultDelivery(ctx context.Context, resultID seam.Opaqu
 	}
 	s.mu.Lock()
 	defer s.unlockMutation(finish)
+	jobID := snapshot.Result.Source.JobID
+	// The latest state wins: a stale expected revision, a queue row another call already recorded and
+	// freed, or a queue row that moved while this call waited, are not reasons to refuse. The delivery is
+	// recorded against the retained record, which the queue row only mirrors. One INFO line says which
+	// happened. The two guards below stay: a recorded wake is never recorded as unsent, and a recorded
+	// publication receipt is never replaced.
 	r, ok = s.outbox[resultID]
-	if !ok || !reflect.DeepEqual(*r, snapshot) {
-		return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobConflict, "job result changed while delivery was being recorded; refresh and reconcile its exact receipt")
+	queued := snapshot
+	if ok {
+		queued = *r
 	}
-	if r.Revision != expectedRevision {
-		return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobConflict, "job result delivery revision changed; refresh and reconcile its exact receipt")
+	if !ok || !reflect.DeepEqual(queued, snapshot) || queued.Revision != expectedRevision {
+		queuedRevision, inQueue := queued.Revision, ok
+		s.afterMutation(func() {
+			s.log.Info("job result delivery recorded against its latest state", "result_id", resultID, "job_id", jobID,
+				"expected_revision", expectedRevision, "queued_revision", queuedRevision, "still_queued", inQueue, "state", delivery.State, "reason", delivery.ReasonCode)
+		})
 	}
-	// A prior receipt is immutable evidence, including when the current
-	// delivery becomes uncertain. Never replace or erase it during recovery.
-	if r.Publication != nil {
-		if delivery.Publication == nil && delivery.State == seam.JobResultHeld {
-			delivery.Publication = r.Publication
-		} else if !reflect.DeepEqual(r.Publication, delivery.Publication) {
-			return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobConflict, "job result publication identity changed")
-		}
-	}
-	if r.State == seam.JobResultEnrolled && delivery.State != seam.JobResultEnrolled {
-		return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobConflict, "enrolled job result cannot return to held")
-	}
-	b, current, err := s.retainedOutboxRow(*r)
+	b, current, err := s.retainedOutboxRow(queued)
 	if err != nil {
 		return seam.JobResultOutboxRecord{}, err
 	}
-	if !reflect.DeepEqual(current, *r) {
-		return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobConflict, "retained job result changed; refresh and reconcile its exact delivery")
+	if !ok {
+		r = &queued // not in the queue any more: the retained record is the state to extend
 	}
-	next := *r
-	jobID := r.Result.Source.JobID
-	if sameHeldDelivery(*r, delivery) {
+	// A prior receipt is immutable evidence, including when the current
+	// delivery becomes uncertain. Never replace or erase it during recovery.
+	if current.Publication != nil {
+		if delivery.Publication == nil && delivery.State == seam.JobResultHeld {
+			delivery.Publication = current.Publication
+		} else if !reflect.DeepEqual(current.Publication, delivery.Publication) {
+			return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobConflict, "job result publication identity changed")
+		}
+	}
+	if (current.State == seam.JobResultEnrolled || queued.State == seam.JobResultEnrolled) && delivery.State != seam.JobResultEnrolled {
+		return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobConflict, "job result wake already sent; not sent again")
+	}
+	next := current
+	if sameHeldDelivery(current, delivery) {
 		// The record already says exactly this: rewriting it would only move its revision and
 		// time. Free the queue slot and leave the file alone.
 		s.afterMutation(func() {

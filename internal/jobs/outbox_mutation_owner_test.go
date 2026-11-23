@@ -11,9 +11,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A stale in-memory queue in a second Store must not overwrite a delivery
-// that the first Store has already retained on the shared job.
-func TestOutboxDeliveryRejectsStalePeerProjection(t *testing.T) {
+// A second Store whose in-memory queue is behind the retained delivery (stale revision, stale row) does not
+// get refused: it records against the retained record, the revision keeps growing, and the retained
+// evidence of the first delivery is extended, never lost.
+func TestOutboxDeliveryFromStaleProjectionRecordsLatest(t *testing.T) {
 	ctx := context.Background()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	h, err := homes.Open(t.TempDir(), log)
@@ -39,23 +40,15 @@ func TestOutboxDeliveryRejectsStalePeerProjection(t *testing.T) {
 	if _, err := a.RecordJobResultDelivery(ctx, id, 0, seam.JobResultDelivery{State: seam.JobResultHeld, ReasonCode: "first"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := peer.RecordJobResultDelivery(ctx, id, 0, seam.JobResultDelivery{State: seam.JobResultHeld, ReasonCode: "stale"}); err == nil {
-		t.Fatal("stale peer delivery overwrote retained evidence")
+	second, err := peer.RecordJobResultDelivery(ctx, id, 0, seam.JobResultDelivery{State: seam.JobResultHeld, ReasonCode: "second"})
+	if err != nil {
+		t.Fatalf("stale peer delivery was refused: %v", err)
 	}
-	rows, err := peer.PendingJobResults(ctx, 10)
-	if err != nil || len(rows) != 1 || rows[0].ReasonCode != "first" || rows[0].Revision != 1 {
-		t.Fatalf("peer pending list exposed stale result: %+v, %v", rows, err)
+	if second.Revision != 2 || second.ReasonCode != "second" {
+		t.Fatalf("stale peer delivery did not extend the retained record: %+v", second)
 	}
-	if _, err := peer.RecordJobResultDelivery(ctx, id, 0, seam.JobResultDelivery{State: seam.JobResultHeld, ReasonCode: "stale-after-refresh"}); err == nil {
-		t.Fatal("delivery accepted an outdated expected revision")
-	}
-	current, err := peer.ReadJobResult(ctx, id)
-	if err != nil || current.ReasonCode != "first" || current.Revision != 1 {
-		t.Fatalf("peer exposed stale result: %+v, %v", current, err)
-	}
-	// Inspect the durable owner because the peer's cached row is stale.
 	retained, err := peer.loadRetained(target)
-	if err != nil || retained.Delivery == nil || retained.Delivery.ReasonCode != "first" || retained.Delivery.Revision != 1 {
-		t.Fatalf("retained delivery changed: %+v, %v", retained.Delivery, err)
+	if err != nil || retained.Delivery == nil || retained.Delivery.ReasonCode != "second" || retained.Delivery.Revision != 2 {
+		t.Fatalf("retained delivery: %+v, %v", retained.Delivery, err)
 	}
 }
