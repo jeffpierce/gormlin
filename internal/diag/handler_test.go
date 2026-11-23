@@ -33,37 +33,37 @@ func (c *captureHandler) snapshot() []slog.Record {
 
 func TestHandlerFiltersWarningsReceiptsAndAll(t *testing.T) {
 	sink := new(captureHandler)
-	h := New(sink)
+	h := New(sink) // default floor: warn
 	h.SetModules([]string{"enabled"})
 	logger := slog.New(h)
 
 	logger.Info("off", AttrModule, "disabled")
-	logger.Info("on", AttrModule, "enabled")
+	logger.Debug("on", AttrModule, "enabled")
+	logger.Debug("debug other module", AttrModule, "disabled")
 	logger.Warn("warning", AttrModule, "disabled")
 	logger.Info("receipt", AttrModule, "disabled", AttrReceipt, true)
 
 	records := sink.snapshot()
 	if got, want := len(records), 3; got != want {
-		t.Fatalf("filtered records = %d, want %d", got, want)
+		t.Fatalf("filtered records = %v, want [on warning receipt]", messagesOf(records))
 	}
 	if records[0].Message != "on" || records[1].Message != "warning" || records[2].Message != "receipt" {
 		t.Fatalf("records = %q, %q, %q", records[0].Message, records[1].Message, records[2].Message)
 	}
 
 	h.SetModules([]string{"all"})
-	logger.Info("all", AttrModule, "disabled")
+	logger.Debug("all", AttrModule, "disabled")
 	if got, want := len(sink.snapshot()), 4; got != want {
 		t.Fatalf("all selection records = %d, want %d", got, want)
 	}
 }
-
 func TestHandlerWithModulePropagation(t *testing.T) {
 	sink := new(captureHandler)
 	h := New(sink)
 	h.SetModules([]string{"enabled"})
 	logger := slog.New(h).With(AttrModule, "enabled")
 
-	logger.Info("propagated")
+	logger.Debug("propagated")
 	if got := len(sink.snapshot()); got != 1 {
 		t.Fatalf("With module records = %d, want 1", got)
 	}
@@ -105,7 +105,7 @@ func TestHandlerWithGroupPreservesModule(t *testing.T) {
 	h.SetModules([]string{"enabled"})
 	logger := slog.New(h).With(AttrModule, "enabled").WithGroup("context")
 
-	logger.LogAttrs(context.Background(), slog.LevelInfo, "grouped", slog.String("detail", "ok"))
+	logger.LogAttrs(context.Background(), slog.LevelDebug, "grouped", slog.String("detail", "ok"))
 	if got := len(sink.snapshot()); got != 1 {
 		t.Fatalf("grouped propagated records = %d, want 1", got)
 	}
@@ -118,7 +118,7 @@ func TestHandlerFanoutReturnsFirstError(t *testing.T) {
 	h := New(first, second)
 	h.SetModules([]string{"enabled"})
 
-	record := slog.NewRecord(time.Time{}, slog.LevelInfo, "on", 0)
+	record := slog.NewRecord(time.Time{}, slog.LevelDebug, "on", 0)
 	record.AddAttrs(slog.String(AttrModule, "enabled"))
 	if err := h.Handle(context.Background(), record); err != wantErr {
 		t.Fatalf("Handle error = %v, want %v", err, wantErr)

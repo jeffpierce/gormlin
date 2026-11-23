@@ -75,9 +75,9 @@ func (c Config) validateBase() error {
 		return &FieldError{Field: "BrowserHomepage", Reason: "must be gormlin://home or an absolute https URL"}
 	}
 	switch c.LoggingLevel {
-	case "debug", "info", "warn", "error":
+	case "trace", "debug", "info", "warn", "error":
 	default:
-		return &FieldError{Field: "LoggingLevel", Reason: "must be debug, info, warn, or error"}
+		return &FieldError{Field: "LoggingLevel", Reason: "must be trace, debug, info, warn, or error"}
 	}
 	if c.LoggingFormat != "text" && c.LoggingFormat != "json" {
 		return &FieldError{Field: "LoggingFormat", Reason: "must be text or json"}

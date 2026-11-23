@@ -235,7 +235,7 @@ func Defaults() Config {
 const defaultBrowserHomepage = "gormlin://home"
 const defaultBrowserSearchURLPrefix = "https://www.google.com/search?q="
 const defaultBrowserSidebarWidth = 244
-const defaultLoggingLevel = "info"
+const defaultLoggingLevel = "warn"
 const defaultLoggingFormat = "json"
 const defaultLoggingRetentionBudgetBytes int64 = diag.DefaultLogRetentionBudgetBytes
 const defaultSessionMode = "auto"

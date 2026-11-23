@@ -1,26 +1,18 @@
 package diag
 
-// handler_level_floor_test.go — the level-floor defect hit on
-// the tool-face unreadable-transcript leg, and the rule that replaces it.
+// handler_level_floor_test.go - the standard level ladder
+// trace < debug < info < warn < error and how it combines with debugModules.
 //
-// Gormlin-native; nothing ported. Named split of handler_test.go at a behaviour
-// boundary (the 300-line file limit): handler_test.go covers module
-// selection, propagation and receipts, this file covers the interaction between
-// a selection and the global LoggingLevel floor.
-//
-// The observed failure: `--debug=<module>` selected a module, the module emitted
-// its diagnostic at Debug, the global floor was Info (config.defaultLoggingLevel
-// = "info"), and the record was dropped. The witness saw the degrade BEHAVIOUR
-// but no correlated log line (a pre-existing internal/diag gap). Selecting a module and observing silence is the one thing
-// a debug flag must never do, so a named module is now exempt from the floor.
+// Jeff (2026-11-22): INFO must show at INFO level regardless of the module list,
+// and WARN is the default. Receipts stay available at a WARN floor; named debug
+// modules reach DEBUG whatever the floor. These rows pin that shared contract.
 
 import (
+	"context"
 	"log/slog"
 	"testing"
 )
 
-// messagesOf reads the messages that actually reached the sink, which is the only
-// observable that matters here.
 func messagesOf(records []slog.Record) []string {
 	out := make([]string, 0, len(records))
 	for _, record := range records {
@@ -29,113 +21,132 @@ func messagesOf(records []slog.Record) []string {
 	return out
 }
 
-// The exact shape: one selected module at Debug under the default Info
-// floor passes, and one unselected module at Debug under the same floor does not.
-func TestSelectedModulePassesAtDebugUnderTheInfoFloor(t *testing.T) {
-	sink := new(captureHandler)
-	h := New(sink)
-	// The floor a real boot installs from Config.LoggingLevel "info"
-	// (cmd/gormlin/boot.go applyLoggingLevel). New already stores it; setting it
-	// explicitly is what makes this row about the floor rather than the default.
-	h.SetLevel(slog.LevelInfo)
-	h.SetModules([]string{"palace.toolface"})
-	logger := slog.New(h)
+func emitLadder(logger *slog.Logger, module string) {
+	logger.Log(context.Background(), LevelTrace, "trace", AttrModule, module)
+	logger.Debug("debug", AttrModule, module)
+	logger.Info("info", AttrModule, module)
+	logger.Warn("warn", AttrModule, module)
+	logger.Error("error", AttrModule, module)
+}
 
-	logger.Debug("selected at debug", AttrModule, "palace.toolface")
-	logger.Debug("unselected at debug", AttrModule, "browser")
-	logger.Info("unselected at info", AttrModule, "browser")
-
+func wantMessages(t *testing.T, name string, sink *captureHandler, want ...string) {
+	t.Helper()
 	got := messagesOf(sink.snapshot())
-	if len(got) != 1 || got[0] != "selected at debug" {
-		t.Fatalf("records = %v, want exactly [selected at debug]: a module named by --debug must pass at Debug regardless of the Info floor, and an unselected module must pass at neither level",
-			got)
+	if len(got) != len(want) {
+		t.Fatalf("%s: records = %v, want %v", name, got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("%s: records = %v, want %v", name, got, want)
+		}
 	}
 }
 
-// A dotted descendant of a selected module is selected too, and is exempt for the
-// same reason: palace covers palace.toolface, so selecting the family must not
-// produce silence for the leaf that does the work.
-func TestSelectedAncestorExemptsItsDescendantsFromTheFloor(t *testing.T) {
-	sink := new(captureHandler)
-	h := New(sink)
-	h.SetLevel(slog.LevelInfo)
-	h.SetModules([]string{"palace"})
-	logger := slog.New(h)
-
-	logger.Debug("descendant", AttrModule, "palace.toolface")
-	logger.Debug("stranger", AttrModule, "palace2")
-
-	got := messagesOf(sink.snapshot())
-	if len(got) != 1 || got[0] != "descendant" {
-		t.Fatalf("records = %v, want exactly [descendant]", got)
+// Each floor shows itself and everything above it from an unselected module.
+func TestFloorShowsItsLevelAndAbove(t *testing.T) {
+	cases := []struct {
+		floor slog.Level
+		want  []string
+	}{
+		{LevelTrace, []string{"trace", "debug", "info", "warn", "error"}},
+		{slog.LevelDebug, []string{"debug", "info", "warn", "error"}},
+		{slog.LevelInfo, []string{"info", "warn", "error"}},
+		{slog.LevelWarn, []string{"warn", "error"}},
+		{slog.LevelError, []string{"error"}},
+	}
+	for _, tc := range cases {
+		sink := new(captureHandler)
+		h := New(sink)
+		h.SetLevel(tc.floor)
+		emitLadder(slog.New(h), "unselected")
+		wantMessages(t, LevelName(tc.floor), sink, tc.want...)
 	}
 }
 
-// Raising the floor above Info must not withdraw a named module's records either:
-// the operator asked for that module by name, and a level preference is not a
-// retraction of an explicit selection.
-func TestANamedModuleIsExemptFromAFloorAboveInfo(t *testing.T) {
+// The default floor is warn.
+func TestDefaultFloorIsWarn(t *testing.T) {
+	sink := new(captureHandler)
+	emitLadder(slog.New(New(sink)), "unselected")
+	wantMessages(t, "default", sink, "warn", "error")
+}
+
+// A module named in debugModules (or its dotted ancestor) reaches DEBUG under any
+// floor, but not TRACE; a stranger gets neither.
+func TestNamedModuleReachesDebugUnderAnyFloor(t *testing.T) {
+	for _, floor := range []slog.Level{slog.LevelWarn, slog.LevelError} {
+		sink := new(captureHandler)
+		h := New(sink)
+		h.SetLevel(floor)
+		h.SetModules([]string{"palace"})
+		logger := slog.New(h)
+		emitLadder(logger, "palace.toolface")
+		emitLadder(logger, "palace2")
+		if floor == slog.LevelWarn {
+			wantMessages(t, "warn floor", sink, "debug", "info", "warn", "error", "warn", "error")
+		} else {
+			wantMessages(t, "error floor", sink, "debug", "info", "warn", "error", "error")
+		}
+	}
+}
+
+// INFO is not dropped for modules outside the list once the floor is info.
+func TestInfoFloorShowsInfoRegardlessOfModuleList(t *testing.T) {
 	sink := new(captureHandler)
 	h := New(sink)
-	h.SetLevel(slog.LevelError)
+	h.SetLevel(slog.LevelInfo)
 	h.SetModules([]string{"bridge"})
 	logger := slog.New(h)
-
-	logger.Debug("named at debug", AttrModule, "bridge")
-	logger.Info("named at info", AttrModule, "bridge")
-
-	if got := messagesOf(sink.snapshot()); len(got) != 2 {
-		t.Fatalf("records = %v, want both records from the named module", got)
-	}
+	logger.Info("other module info", AttrModule, "browser")
+	logger.Debug("other module debug", AttrModule, "browser")
+	wantMessages(t, "info floor", sink, "other module info")
 }
 
-// The `all` sentinel names no module, so the floor is the one control it has left
-// and keeps applying. This is what stops the fix above from making SetLevel dead
-// state, and it is the pre-existing behaviour handler_test.go's `all` row relies
-// on.
-func TestTheAllSentinelStillReadsTheFloor(t *testing.T) {
+// `all` lowers every module to DEBUG, never to TRACE.
+func TestAllSentinelReachesDebugNotTrace(t *testing.T) {
 	sink := new(captureHandler)
 	h := New(sink)
-	h.SetLevel(slog.LevelInfo)
 	h.SetModules([]string{"all"})
-	logger := slog.New(h)
-
-	logger.Debug("all at debug", AttrModule, "anything")
-	logger.Info("all at info", AttrModule, "anything")
-
-	got := messagesOf(sink.snapshot())
-	if len(got) != 1 || got[0] != "all at info" {
-		t.Fatalf("records = %v, want exactly [all at info]: `all` names no module, so the floor is its only volume control", got)
-	}
-
-	// Lowering the floor is how an operator opts into Debug for a blanket
-	// selection, and it takes effect live on the same handler.
-	h.SetLevel(slog.LevelDebug)
-	logger.Debug("all at debug after lowering", AttrModule, "anything")
-	if got := messagesOf(sink.snapshot()); len(got) != 2 {
-		t.Fatalf("records = %v, want the Debug record after the floor was lowered", got)
-	}
+	emitLadder(slog.New(h), "anything")
+	wantMessages(t, "all", sink, "debug", "info", "warn", "error")
 }
 
-// Receipts, warnings and errors stay exempt from both the floor and the selection,
-// because warnings, errors, and required durable operation receipts
-// remain available without debug. Asserted here because admit now decides all
-// four rules in one place.
-func TestReceiptsAndWarningsIgnoreBothTheFloorAndTheSelection(t *testing.T) {
+// Info-and-above receipts pass at any floor; a debug receipt is just debug.
+func TestReceiptsPassUnderAWarnFloorButDebugReceiptsDoNot(t *testing.T) {
 	sink := new(captureHandler)
 	h := New(sink)
-	h.SetLevel(slog.LevelError)
-	h.SetModules(nil)
+	h.SetLevel(slog.LevelWarn)
 	logger := slog.New(h)
-
 	logger.Info("info receipt", AttrModule, "unselected", AttrReceipt, true)
 	logger.Debug("debug receipt", AttrModule, "unselected", AttrReceipt, true)
 	logger.Warn("warning", AttrModule, "unselected")
-	logger.Error("error", AttrModule, "unselected")
 	logger.Info("ordinary", AttrModule, "unselected")
+	wantMessages(t, "receipts", sink, "info receipt", "warning")
+}
 
-	got := messagesOf(sink.snapshot())
-	if len(got) != 3 || got[0] != "info receipt" || got[1] != "warning" || got[2] != "error" {
-		t.Fatalf("records = %v, want [info receipt warning error]", got)
+// ModuleEnabled mirrors the same rule for pre-record capture gates.
+func TestModuleEnabledFollowsAdmit(t *testing.T) {
+	h := New()
+	if h.ModuleEnabled("browser", slog.LevelDebug) {
+		t.Fatal("debug enabled for unselected module at the warn floor")
+	}
+	h.SetModules([]string{"browser"})
+	if !h.ModuleEnabled("browser.dom", slog.LevelDebug) || h.ModuleEnabled("browser", LevelTrace) {
+		t.Fatal("named module must enable debug but not trace")
+	}
+	h.SetLevel(LevelTrace)
+	if !h.ModuleEnabled("other", LevelTrace) {
+		t.Fatal("trace floor must enable trace everywhere")
+	}
+}
+
+func TestParseLevelAndName(t *testing.T) {
+	for _, name := range []string{"trace", "debug", "info", "warn", "error"} {
+		level, err := ParseLevel(name)
+		if err != nil || LevelName(level) != name {
+			t.Fatalf("ParseLevel(%q) = %v, %v; name %q", name, level, err, LevelName(level))
+		}
+	}
+	if _, err := ParseLevel("warning"); err == nil {
+		t.Fatal("ParseLevel accepted an unknown name")
 	}
 }
