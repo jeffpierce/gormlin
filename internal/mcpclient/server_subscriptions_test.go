@@ -177,8 +177,11 @@ func TestResourceSubscriptionOverModernProtocol(t *testing.T) {
 
 	// A server that does not declare resources.subscribe is never asked.
 	configs := []seam.MCPServerConfig{serverConfig("game", game.listener.URL), serverConfig("plain", plain.listener.URL)}
-	if err := manager.ApplyConfig(context.Background(), configs, 2); err != nil {
-		t.Fatalf("connect the second server: %v", err)
+	// "game" is closed and its failed Reconnect left it with no session, so ApplyConfig tries it again and reports
+	// that failure; "plain" must still connect.
+	_ = manager.ApplyConfig(context.Background(), configs, 2)
+	if row := status(t, manager, "plain"); row.State != "connected" {
+		t.Fatalf("connect the second server: %+v", row)
 	}
 	other := seam.MCPResourceWant{Server: "plain", URI: gameState}
 	manager.SetResourceWants([]seam.MCPResourceWant{want, other})

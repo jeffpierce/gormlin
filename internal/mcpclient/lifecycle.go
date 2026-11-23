@@ -214,6 +214,7 @@ func (m *Manager) finishPreparationFailure(p *preparation, err error) (seam.MCPS
 	cause, stderr := failureDetails(err)
 	m.mu.Lock()
 	current := m.servers[p.config.Name]
+	var replaced *runtimeSession
 	if current == p.entry && current.intent == p.intent {
 		current.preparing = nil
 		current.state, current.cause, current.observed, current.stderrTail = "failed", cause, time.Now().UTC(), stderr
@@ -221,6 +222,9 @@ func (m *Manager) finishPreparationFailure(p *preparation, err error) (seam.MCPS
 			current.state = "auth_required"
 			current.cause = authRequiredMessage
 		}
+		// A failed Reconnect must not leave the row saying failed while tool calls still go to the session it was
+		// replacing (acquire serves entry.current while runtimeEnabled): retire that session so both agree.
+		replaced, current.current, current.runtimeEnabled = current.current, nil, false
 	}
 	state := m.stateLocked(p.config.Name, p.entry)
 	currentIntent := current == p.entry && current.intent == p.intent
@@ -228,6 +232,9 @@ func (m *Manager) finishPreparationFailure(p *preparation, err error) (seam.MCPS
 		state = m.latestStateLocked(p.config.Name)
 	}
 	m.mu.Unlock()
+	if replaced != nil {
+		replaced.retire(true)
+	}
 	if !currentIntent {
 		return state, preparationObsoleteError(p)
 	}
