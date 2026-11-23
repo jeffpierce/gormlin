@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import { isBrowserView } from '../bridge/browserRuntime';
 import { msSinceReady } from './attachTimeline';
+import { useStartupPanelEvent } from './useStartupPanelEvent';
 import { createFirstPaintEmitter, firstPaintEvent, firstPaintVerdict, type FirstPaintInput } from './chatFirstPaint';
 
 type ChatHost = Pick<HostClient, 'uiEvent'>;
@@ -17,6 +18,7 @@ const pageEmitter = createFirstPaintEmitter({
  * drawn (or, when it cannot be read, with outcome failed and the cause). Mounted by the component that draws the chat.
  */
 export function useChatFirstPaint(client: ChatHost, ready: HostReady | null, input: FirstPaintInput): void {
+  useStartupPanelEvent(client, ready);
   const verdict = firstPaintVerdict(input);
   const latest = useRef({ client, ready, verdict });
   latest.current = { client, ready, verdict };

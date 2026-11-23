@@ -4,6 +4,8 @@ import type { AlertBadgeObservation } from '../bridge/generated/alerts.gen';
 import { StageTabBar, stagePanelDomId, stageTabDomId } from './StageTabBar';
 import type { StageTab, SurfaceTab } from './StageTabBar';
 import { useStageRect } from './useStageRect';
+import { closeNeedsBrowserSurface } from './startupPanel';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { BrowserSurface } from '../browser/BrowserSurface';
 import type { BrowserControlApi } from '../browser/browserControl';
 import type { BrowserAnswerState, BrowserAskTarget } from '../browser/useBrowserAnswer';
@@ -111,15 +113,20 @@ export function Stage({
   const { hostRef, attachedNote } = useStageRect();
   const shownCloseAttempt = useRef<string | null>(null);
   const closeAttempt = browser.state.close?.attempt ?? null;
+  const closeNeedsPerson = closeNeedsBrowserSurface(browser.state.close, browser.state.js_dialogs?.length ?? 0);
   useEffect(() => {
     if (isBrowserView()) return;
     if (closeAttempt === null) { shownCloseAttempt.current = null; return; }
+    // A host quit that is only closing or saving is the host working: it must not move the person's
+    // selection or the layout saved with it (the 21:50 quit saved the Browser stage and the next boot opened on it).
+    // Only a blocked close (waits for "Retry closing") or a page dialog the quit is holding open needs the browser surface in front.
+    if (!closeNeedsPerson) return;
     if (shownCloseAttempt.current === closeAttempt) return;
     shownCloseAttempt.current = closeAttempt;
-    // Quit negotiation needs a visible reply/save surface even when the
-    // operator started from Chat or Admin. They may switch away afterwards.
+    reportActiveUIEvent({ level: 'info', event: 'shell.stage.select', surface: 'shell', cause: 'browser_close_blocked',
+      fields: { stage_tab: 'browser', close_attempt: closeAttempt, close_phase: browser.state.close?.phase ?? '' } });
     onSelect('browser');
-  }, [closeAttempt, onSelect]);
+  }, [closeAttempt, closeNeedsPerson, onSelect]);
 
   return (
     <section className="stage" data-focus-zone="stage">

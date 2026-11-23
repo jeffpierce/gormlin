@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { StageTab } from './Stage';
 import type { FocusZone, useFocusZones } from './useFocusZones';
-import { readShellLayout, saveShellLayout } from './shellLayoutPreferences';
+import { readShellLayout, saveShellLayout, startupShellLayout } from './shellLayoutPreferences';
 import { TEAMS_UI_RELEASED } from './releaseFeatures';
 
 type Focus = Pick<ReturnType<typeof useFocusZones>, 'activeZone' | 'focusZone'>;
@@ -19,7 +19,7 @@ const STAGE_LABEL: Record<StageTab, string> = {
 };
 
 export function useShellNavigation({ setStageTab, announce, compact, focus, resume }: ShellNavigationOptions) {
-  const [initialLayout] = useState(readShellLayout);
+  const [initialLayout] = useState(() => startupShellLayout().layout);
   const [compactChat, setCompactChat] = useState(initialLayout.compactChat);
   const [chatCollapsed, setChatCollapsed] = useState(initialLayout.chatCollapsed);
   useEffect(() => {

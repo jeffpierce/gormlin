@@ -1,6 +1,7 @@
 import type { Density, PanePosition, StageLayout, StageTab } from './useShellState';
 import { TEAMS_UI_RELEASED } from './releaseFeatures';
 import { NO_PLACEMENTS, readBoardPanePlacements, type BoardPanePlacements } from './boardPanePlacement';
+import { startupPanel, type SavedPanel, type StartupPanel } from './startupPanel';
 
 const KEY = 'gormlin.shell.layout.v1';
 export interface ShellLayoutPreferences {
@@ -52,6 +53,25 @@ export function readShellLayout(): ShellLayoutPreferences {
     console.warn('shell.layout.restore_failed', { cause_kind: cause instanceof Error ? cause.name : typeof cause, effect: 'default layout used' });
     return DEFAULT_SHELL_LAYOUT;
   }
+}
+
+export interface StartupShellLayout {
+  readonly layout: ShellLayoutPreferences;
+  readonly saved: SavedPanel;
+  readonly chosen: StartupPanel;
+}
+let startup: StartupShellLayout | undefined;
+/**
+ * The layout this page load opens with: the saved layout, but always on the chat panel (see startupPanel.ts).
+ * Decided once per page load, so every hook that seeds its state from it agrees and the choice is logged once.
+ */
+export function startupShellLayout(): StartupShellLayout {
+  if (startup === undefined) {
+    const saved = readShellLayout();
+    const chosen = startupPanel(saved);
+    startup = { saved, chosen, layout: { ...saved, stageTab: chosen.stageTab, compactChat: chosen.compactChat, chatCollapsed: chosen.chatCollapsed } };
+  }
+  return startup;
 }
 
 export function saveShellLayout(value: ShellLayoutPreferences): void {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import type { TabId } from '../primitives/tabs/types';
-import { readShellLayout, saveShellLayout } from './shellLayoutPreferences';
+import { readShellLayout, saveShellLayout, startupShellLayout } from './shellLayoutPreferences';
 
 export type StageTab = 'board' | 'browser' | 'jobs' | 'admin' | 'teams' | 'help' | 'document';
 export type StageLayout = 'single' | 'stacked' | 'side';
@@ -47,7 +47,7 @@ function boundedChatSplit(value: number): number {
 
 /** Owns local shell presentation state; it deliberately makes no host calls. */
 export function useShellState(): UseShellStateResult {
-  const [initialLayout] = useState(readShellLayout);
+  const [initialLayout] = useState(() => startupShellLayout().layout);
   const [stageTab, setStageTab] = useState<StageTab>(initialLayout.stageTab);
   const [stageLayout, setStageLayout] = useState<StageLayout>(initialLayout.stageLayout);
   const [panePosition, setPanePosition] = useState<PanePosition>(initialLayout.panePosition);
