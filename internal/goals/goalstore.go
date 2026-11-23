@@ -24,29 +24,63 @@ func (s *Store) jobs() (*jobfiles.Store, error) {
 // (witnessed 2026-11-02: completion accounting read the goal file while the
 // same operation's next request saved its usage membership).
 func (s *Store) loadShared(id seam.OpaqueID) (*goal, error) {
+	asked := time.Now()
+	job, wait, hold, err := s.readJobShared(id)
+	if err != nil {
+		s.noteSlow("load_shared", id, len(job.Body), wait, hold, "result", "error")
+		return nil, err
+	}
+	// Decoding works on the copy just read and touches no store state, so it
+	// runs after the lock is released: a 10 MB body no longer queues every
+	// other goal writer behind this reader's JSON decode.
+	decoding := time.Now()
+	g, err := decodeGoal(job)
+	s.noteSlow("load_shared", id, len(job.Body), wait, hold, "decode_ms", time.Since(decoding).Milliseconds(), "total_ms", time.Since(asked).Milliseconds())
+	return g, err
+}
+
+// readJobShared reads the goal's file under s.mu (the file read is what the
+// lock protects) and reports how long it waited for the lock and held it.
+func (s *Store) readJobShared(id seam.OpaqueID) (job jobfiles.Job, wait, hold time.Duration, err error) {
+	asked := time.Now()
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.load(id)
+	acquired := time.Now()
+	wait = acquired.Sub(asked)
+	defer func() { s.mu.Unlock(); hold = time.Since(acquired) }()
+	job, err = s.readJob(id)
+	return job, wait, 0, err
 }
 
 // load reads one goal file. A missing goal is reported with its id. The caller
 // holds s.mu (or uses loadShared), so no read overlaps a write of the file.
 func (s *Store) load(id seam.OpaqueID) (*goal, error) {
-	jobs, err := s.jobs()
+	started := time.Now()
+	job, err := s.readJob(id)
 	if err != nil {
 		return nil, err
+	}
+	g, err := decodeGoal(job)
+	s.noteSlow("load", id, len(job.Body), 0, time.Since(started))
+	return g, err
+}
+
+// readJob reads the goal's job file and checks it is a goal. The caller holds s.mu.
+func (s *Store) readJob(id seam.OpaqueID) (jobfiles.Job, error) {
+	jobs, err := s.jobs()
+	if err != nil {
+		return jobfiles.Job{}, err
 	}
 	job, err := jobs.Read(string(id))
 	if err != nil {
 		if jobfiles.IsMissing(err) {
-			return nil, refuse(seam.CodeJobMissing, "goals: goal %s does not exist", id)
+			return jobfiles.Job{}, refuse(seam.CodeJobMissing, "goals: goal %s does not exist", id)
 		}
-		return nil, err
+		return jobfiles.Job{}, err
 	}
 	if job.Kind != KindGoal {
-		return nil, refuse(seam.CodeJobMissing, "goals: job %s is a %s job, not a goal", id, job.Kind)
+		return jobfiles.Job{}, refuse(seam.CodeJobMissing, "goals: job %s is a %s job, not a goal", id, job.Kind)
 	}
-	return decodeGoal(job)
+	return job, nil
 }
 
 // all returns every goal, oldest first.
@@ -86,6 +120,7 @@ func (s *Store) allExcept(skip func(jobfiles.Job) bool) ([]*goal, error) {
 // save writes the goal file unless it would write exactly what was read. The
 // caller holds s.mu.
 func (s *Store) save(g *goal) error {
+	started := time.Now()
 	jobs, err := s.jobs()
 	if err != nil {
 		return err
@@ -98,6 +133,7 @@ func (s *Store) save(g *goal) error {
 		s.noteUnchangedSave(job.ID)
 		return nil
 	}
+	writing := time.Now()
 	if err = jobs.Write(job); err != nil {
 		return err
 	}
@@ -105,18 +141,27 @@ func (s *Store) save(g *goal) error {
 	g.read = job
 	s.noteRewrite(job.ID)
 	s.written()
+	s.noteSlow("save", seam.OpaqueID(job.ID), len(job.Body), 0, time.Since(started), "write_ms", time.Since(writing).Milliseconds())
 	return nil
 }
 
 // mutate is the single write path for an existing goal: load, change, save,
 // all under the store lock so two writers of one goal never interleave.
 func (s *Store) mutate(id seam.OpaqueID, change func(*goal) error) error {
+	asked := time.Now()
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	acquired := time.Now()
+	size := 0
+	defer func() {
+		hold := time.Since(acquired)
+		s.mu.Unlock()
+		s.noteSlow("mutate", id, size, acquired.Sub(asked), hold)
+	}()
 	g, err := s.load(id)
 	if err != nil {
 		return err
 	}
+	size = len(g.read.Body)
 	if err = change(g); err != nil {
 		return err
 	}

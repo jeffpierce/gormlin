@@ -6,6 +6,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -47,42 +48,49 @@ func (s *Store) TagGoalChildJob(ctx context.Context, goalID seam.OpaqueID, job s
 
 // ChildJobRuns lists a goal's command job children for its view, adopted and
 // tagged, each named by its job file's title (the command line it ran). A job
-// whose file is no longer listed keeps an empty title.
+// whose file cannot be read keeps an empty title. Only this goal's own child
+// jobs are read: listing every command job clones and decodes thousands of
+// files to name a handful.
 func (s *Store) ChildJobRuns(ctx context.Context, goalID seam.OpaqueID) ([]seam.GoalRunRef, error) {
+	started := time.Now()
 	g, err := s.loadShared(goalID)
 	if err != nil {
 		return nil, err
 	}
 	out := []seam.GoalRunRef{}
-	var titles map[string]string
+	loaded := time.Since(started)
 	for _, c := range g.body.Children {
 		if c.Kind != childKindJob {
 			continue
 		}
-		if titles == nil {
-			titles = s.commandJobTitles()
-		}
-		out = append(out, seam.GoalRunRef{RunID: c.WorkOriginID, Title: titles[string(c.WorkOriginID)], State: childJobViewState(c.State),
+		out = append(out, seam.GoalRunRef{RunID: c.WorkOriginID, Title: s.commandJobTitle(goalID, c.WorkOriginID), State: childJobViewState(c.State),
 			CreatedAt: c.LinkedAt, Kind: seam.GoalJobKindCommand, Tagged: c.TagOperationID != ""})
+	}
+	if total := time.Since(started); total >= slowGoalOp {
+		s.logEvent("goal child jobs slow", "goal_id", goalID, "children", len(out), "load_ms", loaded.Milliseconds(), "total_ms", total.Milliseconds(),
+			"effect", "the goal read waited for the child job titles")
 	}
 	return out, nil
 }
 
-func (s *Store) commandJobTitles() map[string]string {
-	out := map[string]string{}
+// commandJobTitle reads one child command job's title by id. A file that is
+// missing, not a command job or unreadable gives an empty title, with the
+// cause logged unless the file is simply gone.
+func (s *Store) commandJobTitle(goalID, jobID seam.OpaqueID) string {
 	jobs, err := s.jobs()
 	if err != nil {
-		return out
+		return ""
 	}
-	list, err := jobs.List(seam.GoalJobKindCommand)
-	if err != nil {
-		s.logEvent("goal command job titles not read", "cause", err.Error(), "effect", "the goal's command jobs are listed by id")
-		return out
+	job, err := jobs.Read(string(jobID))
+	switch {
+	case err == nil && job.Kind == seam.GoalJobKindCommand:
+		return job.Title
+	case err == nil:
+		s.logEvent("goal child job is not a command job", "goal_id", goalID, "job_id", jobID, "kind", job.Kind, "effect", "the goal's job is listed by id")
+	case !jobfiles.IsMissing(err):
+		s.logEvent("goal command job title not read", "goal_id", goalID, "job_id", jobID, "cause", err.Error(), "effect", "the goal's command job is listed by id")
 	}
-	for _, job := range list {
-		out[job.ID] = job.Title
-	}
-	return out
+	return ""
 }
 
 // childJobViewState words a child record's state the way a Jobs run's is.
