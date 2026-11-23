@@ -147,7 +147,7 @@ func TestOwnedKindDrainCoversDeferredCallbackAndRejectsNewWork(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-func TestOwnedKindDrainPreservesFailedPlacementForExactRetry(t *testing.T) {
+func TestOwnedKindDrainKeepsFailedPlacementUntilAnyRepeatFinishes(t *testing.T) {
 	svc, jobs, owner, reg := kindFenceFixture(t)
 	owner.fail = true
 	if err := jobs.Write(jobfiles.Job{ID: "one", Kind: "fixture", State: jobfiles.StateDone}); err != nil {
@@ -159,16 +159,11 @@ func TestOwnedKindDrainPreservesFailedPlacementForExactRetry(t *testing.T) {
 	if err := reg.TryClose(); !errors.Is(err, ErrKindRegistrationBusy) {
 		t.Fatalf("forgot pending owner: %v", err)
 	}
-	if err := svc.Unarchive("one", "test"); !errors.Is(err, ErrKindRegistrationBusy) {
-		t.Fatalf("changed action admitted: %v", err)
-	}
-	if err := svc.Archive("one", "other"); !errors.Is(err, ErrKindRegistrationBusy) {
-		t.Fatalf("changed actor admitted: %v", err)
-	}
+	// A different actor repeating the action is not refused; it finishes the work.
 	owner.fail = false
 	close(owner.release)
-	if err := svc.Archive("one", "test"); err != nil {
-		t.Fatal(err)
+	if err := svc.Archive("one", "other"); err != nil {
+		t.Fatalf("repeat by another actor was refused: %v", err)
 	}
 	if err := reg.TryClose(); err != nil {
 		t.Fatal(err)

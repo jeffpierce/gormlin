@@ -220,7 +220,15 @@ func (s *Store) RecordOutput(ctx context.Context, target seam.JobTarget, coverag
 	}
 	if prior := b.Record.Output; prior != nil && (coverage.ReservedBytes < prior.ReservedBytes ||
 		coverage.ReservedChunks < prior.ReservedChunks || coverage.RetainedBytes < prior.RetainedBytes) {
-		return jobErr(seam.CodeJobConflict, "output coverage is older than the retained reservation; reconcile the exact capture")
+		// The reservation only grows (it is what the quota counts) and reports are recorded at an interval,
+		// so an older one arriving late is normal. The newer record already stored stays; nothing is
+		// written and nothing is refused.
+		s.afterMutation(func() {
+			s.log.Debug("job output coverage older than the stored one; ignored", "job_id", target.JobID, "job_attempt_id", target.JobAttemptID,
+				"reported_reserved_bytes", coverage.ReservedBytes, "reported_reserved_chunks", coverage.ReservedChunks, "reported_retained_bytes", coverage.RetainedBytes,
+				"stored_reserved_bytes", prior.ReservedBytes, "stored_reserved_chunks", prior.ReservedChunks, "stored_retained_bytes", prior.RetainedBytes)
+		})
+		return nil
 	}
 	b.Record.Output = &coverage
 	if err := s.saveMutation(b); err != nil {

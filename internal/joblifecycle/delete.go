@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // Delete removes a job and its log, active or archived.
@@ -45,15 +44,13 @@ func (s *Service) DeleteContext(ctx context.Context, id, by string) error {
 			releaseNotice = true
 		}
 		if ownerUse != nil {
-			if prior != nil {
-				ownerUse.pending[id] = "uncertain:" + ownerAction
-			} else if attempted && !settled {
+			if prior != nil || (attempted && !settled) {
 				ownerUse.pending[id] = ownerAction
 			} else if settled {
 				delete(ownerUse.pending, id)
 			}
 		}
-		s.mu.Unlock()
+		s.unlockAndLog()
 		if ownerUse != nil {
 			defer func() {
 				value := recover()
@@ -92,16 +89,21 @@ func (s *Service) DeleteContext(ctx context.Context, id, by string) error {
 		var err error
 		job, _, err = s.find(id)
 		if err != nil {
-			if jobfiles.IsMissing(err) {
-				if s.pendingDeleteNotices[id] != nil {
-					return fail("delete", id, by, fmt.Errorf("job %s deletion outcome is unconfirmed; reconcile its original owner before removing sidecars", id))
-				}
-				if err := s.jobs.DeleteOrphanSidecarsDeferred(id, by, &notifyFiles); err != nil {
-					return fail("delete_orphan_sidecars", id, by, err)
-				}
+			if !jobfiles.IsMissing(err) {
+				return fail("delete", id, by, err)
+			}
+			// The envelope is already gone: an earlier delete got that far. Remove whatever it left beside it.
+			left := s.pendingDeleteNotices[id]
+			s.logLater("job delete repeated: envelope already removed; removing leftover sidecars", "module", "jobs", "job_id", id, "by", by, "owner_drop_owed", left != nil)
+			if err := s.jobs.DeleteOrphanSidecarsDeferred(id, by, &notifyFiles); err != nil {
+				return fail("delete_orphan_sidecars", id, by, err)
+			}
+			if left == nil {
 				return nil
 			}
-			return fail("delete", id, by, err)
+			// The earlier attempt reserved the owner's scope and never finished telling the owner. Finish it from the
+			// job it deleted.
+			job, pending = left.job, true
 		}
 	}
 	ownerUse, err := s.enterOwnedKindLocked(job.Kind, id, ownerAction)
@@ -113,9 +115,6 @@ func (s *Service) DeleteContext(ctx context.Context, id, by string) error {
 		return fail("delete", id, by, err)
 	}
 	if !pending {
-		if len(s.pendingDeletes) >= seam.JobMaxRecords {
-			return fail("delete", id, by, fmt.Errorf("pending owner reconciliation bound reached; retry existing failed deletions first"))
-		}
 		if job.State == jobfiles.StateRunning || job.State == jobfiles.StateHeld {
 			return fail("delete", id, by, fmt.Errorf("job %s is still %s; stop it before it can be deleted", id, job.State))
 		}
@@ -157,7 +156,7 @@ func (s *Service) DeleteContext(ctx context.Context, id, by string) error {
 		if err = ctx.Err(); err != nil {
 			return fail("delete", id, by, err)
 		}
-		notice, noticeExisting, err = reserveLifecycleNotification(sy, job, s.pendingDeleteNotices)
+		notice, noticeExisting, err = s.reserveLifecycleNotification(sy, job, s.pendingDeleteNotices)
 		if err != nil {
 			return fail("delete", id, by, err)
 		}
@@ -182,7 +181,8 @@ func (s *Service) DeleteContext(ctx context.Context, id, by string) error {
 		s.pendingDeletes[id] = job
 	}
 	if pending {
-		notice, noticeExisting, err = reserveLifecycleNotification(sy, job, s.pendingDeleteNotices)
+		s.logLater("job delete repeated: files already removed; finishing the owner drop", "module", "jobs", "job_id", id, "kind", job.Kind, "by", by)
+		notice, noticeExisting, err = s.reserveLifecycleNotification(sy, job, s.pendingDeleteNotices)
 		if err != nil {
 			return fail("delete", id, by, err)
 		}
@@ -201,7 +201,7 @@ func (s *Service) DeleteContext(ctx context.Context, id, by string) error {
 		err = sy.JobDropped(id, true)
 	}
 	if err != nil {
-		return fail("delete", id, by, fmt.Errorf("files deleted but %s owner reconciliation failed; retry: %w", job.Kind, err))
+		return fail("delete", id, by, fmt.Errorf("files deleted but the %s owner could not drop its copy; delete again to finish: %w", job.Kind, err))
 	}
 	delete(s.pendingDeletes, id)
 	settled = true

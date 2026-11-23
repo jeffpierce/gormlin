@@ -70,7 +70,7 @@ func TestSettleResultLogCanReenterJobsOwner(t *testing.T) {
 	}
 }
 
-func TestOutboxRejectsSameRevisionDifferentRetainedState(t *testing.T) {
+func TestOutboxRecordsOverDifferentRetainedStateOfSameResult(t *testing.T) {
 	ctx := context.Background()
 	s, h := observerFixture(t)
 	defer h.Close()
@@ -92,12 +92,14 @@ func TestOutboxRejectsSameRevisionDifferentRetainedState(t *testing.T) {
 	if err := s.save(seed); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.RecordJobResultDelivery(ctx, id, row.Revision, seam.JobResultDelivery{State: seam.JobResultHeld, ReasonCode: "overwrite"}); err == nil {
-		t.Fatal("same-revision conflicting retained delivery was overwritten")
+	// The retained record says the same result is already held for another reason. The latest delivery is
+	// recorded on top of it: no refusal, and the revision moves forward.
+	if _, err := s.RecordJobResultDelivery(ctx, id, row.Revision, seam.JobResultDelivery{State: seam.JobResultHeld, ReasonCode: "latest"}); err != nil {
+		t.Fatalf("delivery over a different retained state was refused: %v", err)
 	}
 	retained, err := s.loadRetained(target)
-	if err != nil || retained.Delivery == nil || retained.Delivery.ReasonCode != "peer_evidence" {
-		t.Fatalf("retained evidence changed: %+v %v", retained.Delivery, err)
+	if err != nil || retained.Delivery == nil || retained.Delivery.ReasonCode != "latest" || retained.Delivery.Revision != 1 {
+		t.Fatalf("retained delivery: %+v %v", retained.Delivery, err)
 	}
 }
 

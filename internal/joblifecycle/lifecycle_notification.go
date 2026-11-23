@@ -5,7 +5,6 @@ import (
 	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // lifecycleNotificationOwner reserves the exact scope from the retained job
@@ -13,7 +12,8 @@ import (
 // release must not block. mark retains dirty delivery after release; release
 // is idempotent. Neither callback is invoked under lifecycle or Jobs locks.
 // A potentially effective error or panic marks the scope and keeps the
-// reservation through reconciliation; a proven no-effect abort releases it.
+// reservation until the next attempt on that job finishes; a proven no-effect
+// abort releases it.
 type lifecycleNotificationOwner interface {
 	ReserveJobLifecycleNotification(job jobfiles.Job) (mark func(), release func(), err error)
 }
@@ -22,19 +22,20 @@ type lifecycleNotification struct {
 	mark, release func()
 }
 
-func reserveLifecycleNotification(sy Syncer, job jobfiles.Job, pending map[string]*lifecycleNotification) (*lifecycleNotification, bool, error) {
+// An earlier attempt on this job that was cut short keeps its reservation. The next attempt reuses it
+// whatever the job looks like now: the scope belongs to the job's command, which does not change, and the
+// attempt that finishes marks and releases it. The job's current state is what the attempt acts on.
+func (s *Service) reserveLifecycleNotification(sy Syncer, job jobfiles.Job, pending map[string]*lifecycleNotification) (*lifecycleNotification, bool, error) {
 	owner, ok := sy.(lifecycleNotificationOwner)
 	if previous := pending[job.ID]; previous != nil {
-		if !ok || !reflect.DeepEqual(previous.job, job) {
-			return nil, false, fmt.Errorf("job %s changed while its lifecycle notification remains unconfirmed; reconcile its original operation first", job.ID)
+		if !reflect.DeepEqual(previous.job, job) {
+			s.logLater("job lifecycle retry: job changed since the unfinished attempt; continuing with its current state", "module", "jobs", "job_id", job.ID, "kind", job.Kind)
+			previous.job = job
 		}
 		return previous, true, nil
 	}
 	if !ok {
 		return nil, false, nil
-	}
-	if len(pending) >= seam.JobMaxRecords {
-		return nil, false, fmt.Errorf("pending lifecycle notification bound reached; reconcile existing actions first")
 	}
 	mark, release, err := owner.ReserveJobLifecycleNotification(job)
 	if err != nil {

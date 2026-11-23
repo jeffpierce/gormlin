@@ -59,15 +59,13 @@ func (s *Service) place(id, by string, archive bool) error {
 			lease.Release()
 		}
 		if ownerUse != nil {
-			if prior != nil {
-				ownerUse.pending[id] = "uncertain:" + ownerAction
-			} else if attempted && !settled {
+			if prior != nil || (attempted && !settled) {
 				ownerUse.pending[id] = ownerAction
 			} else if settled {
 				delete(ownerUse.pending, id)
 			}
 		}
-		s.mu.Unlock()
+		s.unlockAndLog()
 		if ownerUse != nil {
 			defer func() {
 				value := recover()
@@ -92,9 +90,14 @@ func (s *Service) place(id, by string, archive bool) error {
 			}
 		}
 	}()
-	job, _, err := s.find(id)
+	job, inArchive, err := s.find(id)
 	if err != nil {
 		return fail(action, id, by, err)
+	}
+	if inArchive == archive {
+		// An earlier attempt moved the envelope and stopped. Moving is idempotent: what is left moves now and the
+		// owner is told, so a repeat finishes the work instead of refusing.
+		s.logLater("job placement repeated: envelope already in the target folder; finishing what is left", "module", "jobs", "job_id", id, "kind", job.Kind, "action", action, "by", by)
 	}
 	ownerUse, err = s.enterOwnedKindLocked(job.Kind, id, ownerAction)
 	if err != nil {
@@ -122,11 +125,10 @@ func (s *Service) place(id, by string, archive bool) error {
 			return fail(action, id, by, readErr)
 		}
 		job = current
-		notice, noticeExisting, err = reserveLifecycleNotification(sy, job, s.pendingPlacementNotices)
+		notice, noticeExisting, err = s.reserveLifecycleNotification(sy, job, s.pendingPlacementNotices)
 		if err != nil {
 			return fail(action, id, by, err)
 		}
-		lease.SetUnsettled(true)
 		attempted = true
 		var notify func()
 		notify, err = lease.Move(archive)
@@ -157,7 +159,6 @@ func (s *Service) place(id, by string, archive bool) error {
 			notifications = append(notifications, notify)
 		}
 		if reconcileErr == nil {
-			lease.SetUnsettled(false)
 			settled = true
 		}
 		return fail(action, id, by, errors.Join(err, reconcileErr))
@@ -177,7 +178,7 @@ func (s *Service) place(id, by string, archive bool) error {
 			err = sy.JobDropped(id, false)
 		}
 		if err != nil {
-			return fail(action, id, by, fmt.Errorf("job archived but %s owner reconciliation failed; retry: %w", job.Kind, err))
+			return fail(action, id, by, fmt.Errorf("job archived but the %s owner could not drop its copy; archive again to finish: %w", job.Kind, err))
 		}
 	} else {
 		job, _, err = s.find(id)
@@ -195,9 +196,6 @@ func (s *Service) place(id, by string, archive bool) error {
 		if err != nil {
 			return fail(action, id, by, fmt.Errorf("job %s is back in the active folder but its %s owner could not load it: %w", id, job.Kind, err))
 		}
-	}
-	if lease != nil {
-		lease.SetUnsettled(false)
 	}
 	settled = true
 	diagnostic = func() { s.done(action, job, by) }

@@ -169,8 +169,13 @@ func (s *Service) enterOwnedKindLocked(kind, id, action string) (*KindRegistrati
 		return nil, nil
 	}
 	pending := r.pending[id]
-	if r.activeIDs[id] || (pending != "" && pending != action) || ((r.closing || r.closingIntent.Load()) && pending == "") {
+	if r.activeIDs[id] || ((r.closing || r.closingIntent.Load()) && pending == "") {
 		return nil, ErrKindRegistrationBusy
+	}
+	if pending != "" && pending != action {
+		// An earlier action on this job stopped part-way. Whatever the operator asks next acts on the job as it
+		// is now; the files and the owner are brought to that state, and success clears the note.
+		s.logLater("job lifecycle: earlier unfinished action superseded by a new one", "module", "jobs", "job_id", id, "kind", kind, "unfinished", actionName(pending), "now", actionName(action))
 	}
 	r.active++
 	r.activeIDs[id] = true
@@ -183,7 +188,7 @@ func (r *KindRegistration) completeUse(id, action string, failed bool) {
 	s := r.service
 	s.mu.Lock()
 	if failed {
-		r.pending[id] = "uncertain:" + action
+		r.pending[id] = action // unfinished: closing the kind waits, and a repeat of any action finishes it
 	}
 	delete(r.activeIDs, id)
 	r.active--

@@ -85,8 +85,9 @@ func TestCommandMutationAcrossStoresAndReentry(t *testing.T) {
 		t.Fatalf("concurrent updates lost: %+v %v", row, err)
 	}
 	coverage.ReservedBytes = 8
-	if err := b.RecordOutput(ctx, target, coverage); err == nil {
-		t.Fatal("stale coverage lowered a retained reservation")
+	// A report that is behind the stored one is ignored, not refused; the reservation never goes down.
+	if err := b.RecordOutput(ctx, target, coverage); err != nil {
+		t.Fatalf("stale coverage was refused: %v", err)
 	}
 	row, err = a.Get(ctx, target)
 	if err != nil || row.Output == nil || row.Output.ReservedBytes != 16 {
