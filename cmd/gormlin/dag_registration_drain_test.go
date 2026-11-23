@@ -66,7 +66,7 @@ func TestDAGKindRegistrationShutdownHandoff(t *testing.T) {
 	reported, panicResult := make(chan struct{}), make(chan any, 1)
 	go func() {
 		defer func() { panicResult <- recover() }()
-		awaitDAGKindRegistration(reg, func(error) { close(reported); panic("diagnostic panic") })
+		awaitDAGKindRegistration(reg, func(error) { close(reported); panic("diagnostic panic") }, nil)
 	}()
 	select {
 	case <-reported:
@@ -179,7 +179,7 @@ func TestDAGKindDrainWaitsForEnteredDeleteGuard(t *testing.T) {
 	guardPending, guardPanic := make(chan struct{}), make(chan any, 1)
 	go func() {
 		defer func() { guardPanic <- recover() }()
-		awaitDAGDeletionGuards(guardDrain, func() { close(guardPending); panic("guard diagnostic panic") })
+		awaitDAGDeletionGuards("deletion_guard", guardDrain, func() { close(guardPending); panic("guard diagnostic panic") }, nil, nil)
 	}()
 	select {
 	case <-guardPending:
@@ -193,7 +193,7 @@ func TestDAGKindDrainWaitsForEnteredDeleteGuard(t *testing.T) {
 	}
 	pending, finished := make(chan struct{}), make(chan struct{})
 	go func() {
-		awaitDAGKindRegistration(reg, func(error) { close(pending) })
+		awaitDAGKindRegistration(reg, func(error) { close(pending) }, nil)
 		close(finished)
 	}()
 	select {

@@ -196,11 +196,10 @@ func (s *sessionScan) compact() {
 func (s *sessionScan) finish() PreviousSession {
 	sum := s.summary
 	sum.RestartRequested = s.restartRequested
-	if sum.EndedBy == "" && s.restartRequested {
-		// The records stop after an orderly restart quit was asked for and not
-		// declined: the quit is the evidence, not a crash.
-		sum.EndedBy, sum.CleanExit = "restart_requested", true
-	}
+	// A restart quit that was asked for and not declined is only a request:
+	// the records stop without a shutdown receipt, so the session did not finish
+	// ending (the process hung in shutdown or was killed). It is reported as it
+	// is (RestartRequested says what was asked), never as a clean exit.
 	sum.OpenDispatches = len(s.open)
 	for i := len(s.order) - 1; i >= 0; i-- {
 		if open := s.open[s.order[i]]; open != nil {

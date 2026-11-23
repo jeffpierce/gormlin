@@ -42,6 +42,7 @@ func resolveConversationResult(ctx context.Context, producer *WorkProducer, evid
 	// OriginalOperationID preserves lineage to the one immutable work invocation.
 	out.OriginalOperationID = first.OperationID
 	out.Outcome, out.Response, out.Error = result.Outcome, result.Response, result.Error
+	interruptIfHostShutdown(out)
 	if err = setChildFinalReport(out, result); err != nil {
 		return err
 	}
