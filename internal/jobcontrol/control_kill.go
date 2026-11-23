@@ -3,6 +3,7 @@ package jobcontrol
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -11,10 +12,10 @@ type termResult int
 
 const (
 	termPending      termResult = iota // the process is not published yet; the post-record worker ends it
-	termRequested                      // a terminate request was issued (now or by an earlier stop)
+	termRequested                      // a terminate request was issued by this stop
 	termAlreadyEnded                   // the group had already ended; nothing to kill
-	termUnconfirmed                    // the native request may have happened; not repeated
-	termFailed                         // the request failed; a later stop may try again
+	termUnconfirmed                    // the native request may have happened; the next stop sends it again
+	termFailed                         // the request failed; a later stop tries again
 )
 
 func (r termResult) String() string {
@@ -48,39 +49,55 @@ func (a *Authority) killFirst(e *execution, commandID seam.OpaqueID) termResult 
 	if e.process == nil {
 		return termAlreadyEnded
 	}
-	return a.terminate(e, commandID)
+	return a.sendTerminate(e, commandID)
 }
 
-// terminate sends the kill to the owned process group once. A repeat stop does
-// not send it again (a second request cannot add to the first), and an
-// unconfirmed request is never repeated blindly.
+// terminate is the follow-up a stop makes after killFirst (once launch has published the
+// process). It does not repeat a request this stop already confirmed, but it does send
+// again when an earlier request was left unconfirmed.
 func (a *Authority) terminate(e *execution, commandID seam.OpaqueID) termResult {
 	if e.killSent.Load() {
 		e.terminationEvidenceMu.Lock()
 		unconfirmed := len(e.terminationUnconfirmed) != 0
 		e.terminationEvidenceMu.Unlock()
-		if unconfirmed {
-			return termUnconfirmed
+		if !unconfirmed {
+			return termRequested
 		}
-		return termRequested
 	}
+	return a.sendTerminate(e, commandID)
+}
+
+// sendTerminate sends the kill to the owned process group. Every stop sends it: a
+// repeat cannot hurt the group (it is ending already), while skipping it would
+// leave a stop whose first request was unconfirmed (a panic or an unknown
+// native outcome) with no request at all. The caller decides what a repeat is
+// called (already_stopping); this function only reports what the request did.
+func (a *Authority) sendTerminate(e *execution, commandID seam.OpaqueID) termResult {
 	probe, stopProbe := context.WithCancel(context.Background())
 	stopProbe()
 	if observed, _ := e.process.Wait(probe); observed.RootExited && observed.GroupEmpty {
 		return termAlreadyEnded
 	}
-	if !e.killSent.CompareAndSwap(false, true) {
-		return termRequested // another stop is sending it
-	}
+	repeat := e.killSent.Swap(true)
+	started := time.Now()
 	ctx, cancel := durableContext()
 	err := terminateOwned(ctx, e.process)
 	cancel()
+	elapsed := time.Since(started).Milliseconds()
 	if err == nil {
+		e.terminationEvidenceMu.Lock()
+		cleared := len(e.terminationUnconfirmed)
+		e.terminationUnconfirmed = nil // a confirmed request settles the earlier unknown one
+		e.terminationEvidenceMu.Unlock()
+		if repeat {
+			a.note(slog.LevelInfo, "job terminate re-sent", "receipt", true, "job_id", e.job.JobID, "job_attempt_id", e.job.JobAttemptID,
+				"command_id", commandID, "decision", "terminate_requested", "earlier_unconfirmed", cleared, "elapsed_ms", elapsed)
+		}
 		return termRequested
 	}
 	if terminationRequestUnconfirmed(err) {
-		// The native request may already have happened; retain the admitted
-		// action for terminal observation rather than claiming failure.
+		// The native request may already have happened. Say so, keep the
+		// cause, and leave the next stop free to send it again.
 		e.terminationEvidenceMu.Lock()
 		if e.terminationUnconfirmed == nil {
 			e.terminationUnconfirmed = make(map[seam.OpaqueID]error)
@@ -88,9 +105,14 @@ func (a *Authority) terminate(e *execution, commandID seam.OpaqueID) termResult 
 		e.terminationUnconfirmed[commandID] = err
 		e.terminationEvidenceMu.Unlock()
 		a.recordProcessError(e, "terminate_request", err)
+		a.note(slog.LevelWarn, "job terminate unconfirmed", "receipt", true, "job_id", e.job.JobID, "job_attempt_id", e.job.JobAttemptID,
+			"command_id", commandID, "repeat", repeat, "cause", err.Error(), "elapsed_ms", elapsed,
+			"effect", "the group may already be ending; the next stop sends the request again")
 		return termUnconfirmed
 	}
-	e.killSent.Store(false)
+	if !repeat {
+		e.killSent.Store(false) // nothing was issued
+	}
 	a.recordProcessError(e, "terminate_request", err)
 	return termFailed
 }

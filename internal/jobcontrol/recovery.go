@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -67,8 +69,10 @@ func (a *Authority) recover(ctx context.Context, retryUnknown bool) (RecoveryRes
 			retainUnresolved(&result, job, "context_canceled")
 			return result, ctx.Err()
 		}
-		a.Logger.Info("job restart owner observed", "receipt", true, "job_id", job.JobID,
-			"job_attempt_id", job.JobAttemptID, "owner_pid", job.Owner.PID,
+		// One INFO when this job's owner observation first appears or changes; the
+		// background pass that repeats it logs the same observation at DEBUG.
+		a.repeats.Fail(a.Logger, slog.LevelInfo, "owner:"+string(job.JobAttemptID), observation.State+"/"+observation.Reason, "job restart owner observed",
+			"receipt", true, "job_id", job.JobID, "job_attempt_id", job.JobAttemptID, "owner_pid", job.Owner.PID,
 			"owner_creation_token", job.Owner.CreationToken, "owner_state", observation.State,
 			"reason", observation.Reason, "automatic_relaunch", false)
 		if observation.State != "dead" {
@@ -76,10 +80,11 @@ func (a *Authority) recover(ctx context.Context, retryUnknown bool) (RecoveryRes
 			a.logTempHeld(job, "owner_not_confirmed_dead")
 			continue
 		}
-		if seam.JobExternalOutcomeUnresolved(job) {
-			retainUnresolved(&result, job, "external_effect_completion_unconfirmed")
-			a.logTempHeld(job, "external_effect_completion_unconfirmed")
-			continue
+		// A container job whose owner is gone settles like any other; what could not be
+		// confirmed is recorded as its cause (Store.Settle) and named in one WARN.
+		unconfirmed := seam.JobExternalOutcomeUnresolved(job)
+		if unconfirmed {
+			a.warnLeftoverContainer(job)
 		}
 		if job.State == seam.JobStarting && job.Process == nil && job.ReasonCode != "launch_cleanup_pending_no_process" {
 			// Creation may have happened before its exact identity could be saved.
@@ -107,7 +112,7 @@ func (a *Authority) recover(ctx context.Context, retryUnknown bool) (RecoveryRes
 				a.repeats.Fail(a.Logger, slog.LevelWarn, "orphan:"+string(job.JobAttemptID), cause, "orphaned job process unresolved", "receipt", true, "job_id", job.JobID,
 					"job_attempt_id", job.JobAttemptID, "pid", job.Process.PID,
 					"creation_token", job.Process.CreationToken, "pgid", job.Process.PID,
-					"cause", cause, "kill_requested", killed, "effect", "the process may still be running; retried every second")
+					"cause", cause, "kill_requested", killed, "effect", "the process may still be running; checked again in the background with growing waits")
 				continue
 			}
 			a.repeats.Clear("orphan:" + string(job.JobAttemptID))
@@ -142,10 +147,13 @@ func (a *Authority) recover(ctx context.Context, retryUnknown bool) (RecoveryRes
 		}
 		settled, settleErr := a.Store.Settle(ctx, job.JobTarget, job.Owner, seam.JobSettlement{
 			Outcome: seam.JobInterrupted, ReasonCode: "previous_owner_confirmed_dead", Exit: job.Exit,
+			ExternalOutcomeUnconfirmed: unconfirmed,
 		})
 		if settleErr != nil {
 			return result, settleErr
 		}
+		a.repeats.Clear("owner:" + string(job.JobAttemptID))
+		a.repeats.Clear("temp:" + string(job.JobAttemptID))
 		a.finishActions(settled)
 		a.observeTerminal(settled, false)
 		result.Interrupted++
@@ -153,44 +161,90 @@ func (a *Authority) recover(ctx context.Context, retryUnknown bool) (RecoveryRes
 	return result, nil
 }
 
-// ReconcileOrphans keeps unresolved exact identities under observation for the
-// lifetime of ctx. It has no retry cap or operator retry door; cancellation
-// returns the latest unresolved identity set without relaunching any intent.
+// ReconcileOrphans is the background pass over jobs a previous owner left
+// unresolved. Nothing waits for it (the host starts it on its own goroutine) and
+// it never relaunches an intent. A pass that finds the same unresolved set waits
+// twice as long before the next one (1 s up to 30 s); a changed set starts again
+// at 1 s. It logs one INFO per decision (started holding N, the set changed, all
+// resolved), never one per tick. Cancellation returns the latest set.
 func (a *Authority) ReconcileOrphans(ctx context.Context) (RecoveryResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	var latest RecoveryResult
+	delay, held, signature := orphanPassFirst, false, ""
 	for {
+		started := time.Now()
 		result, err := a.recover(ctx, false)
 		if err == nil {
 			latest = result
 		} else if ctx.Err() != nil {
 			return result, ctx.Err()
 		} else {
-			a.repeats.Fail(a.Logger, slog.LevelWarn, "pass", string(errorCode(err)), "job orphan reconciliation pass failed", "receipt", true, "cause", errorCode(err), "effect", "orphans not reconciled this pass; retried every second")
+			a.repeats.Fail(a.Logger, slog.LevelWarn, "pass", string(errorCode(err)), "job orphan reconciliation pass failed", "receipt", true, "cause", errorCode(err), "effect", "orphans not reconciled this pass; checked again in the background with growing waits")
+			if delay *= 2; delay > orphanPassMax {
+				delay = orphanPassMax
+			}
 		}
 		if err == nil {
 			a.repeats.Clear("pass")
-		}
-		if err == nil && len(result.Unresolved) == 0 {
-			return result, nil
-		}
-		timer := time.NewTimer(time.Second)
-		select {
-		case <-ctx.Done():
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
+			next := unresolvedSignature(result)
+			switch {
+			case len(result.Unresolved) == 0 && held:
+				a.Logger.Info("job orphan reconciliation finished", "receipt", true, "decision", "all_resolved", "interrupted", result.Interrupted)
+			case len(result.Unresolved) != 0 && (!held || next != signature):
+				a.Logger.Info("job orphan reconciliation holding", "receipt", true, "decision", map[bool]string{true: "set_changed", false: "started"}[held],
+					"held", result.Held, "interrupted", result.Interrupted, "pass_ms", time.Since(started).Milliseconds(),
+					"effect", "checked again in the background; nothing waits for it")
+				delay = orphanPassFirst
+			default:
+				if delay *= 2; delay > orphanPassMax {
+					delay = orphanPassMax
 				}
 			}
+			held, signature = len(result.Unresolved) != 0, next
+			if !held {
+				return result, nil
+			}
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
 			return latest, ctx.Err()
 		case <-timer.C:
 		}
 	}
 }
 
+// Variables so a test can shorten the waits.
+var (
+	orphanPassFirst = time.Second
+	orphanPassMax   = 30 * time.Second
+)
+
+// unresolvedSignature names the unresolved set (attempt and cause) so a pass can tell
+// whether anything changed since the last one.
+func unresolvedSignature(result RecoveryResult) string {
+	parts := make([]string, 0, len(result.Unresolved))
+	for _, u := range result.Unresolved {
+		parts = append(parts, string(u.Target.JobAttemptID)+"="+u.Cause)
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, ";")
+}
+
+// warnLeftoverContainer is the background check's one line for a container job whose owner
+// ended: the job is settled, and a person can stop the named container if it is still there.
+func (a *Authority) warnLeftoverContainer(job seam.JobRecord) {
+	name := ""
+	if args := job.Command.Argv; len(args) >= 4 && args[0] == "run" && args[1] == "--rm" && args[2] == "--name" {
+		name = args[3]
+	}
+	a.Logger.Warn("job container completion unconfirmed after restart", "receipt", true, "job_id", job.JobID,
+		"job_attempt_id", job.JobAttemptID, "container", name, "decision", "settled_with_cause",
+		"effect", "the job is recorded as ended; a leftover container with this name may still be running")
+}
 func retainUnresolved(result *RecoveryResult, job seam.JobRecord, cause string) {
 	result.Held++
 	var process *seam.HostProcessIdentity

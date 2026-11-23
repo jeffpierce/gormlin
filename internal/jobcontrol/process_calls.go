@@ -29,7 +29,8 @@ func terminationRequestUnconfirmed(err error) bool {
 }
 
 // The native adapter records its request before diagnostics. A panic may be
-// after that effect, so the owner must retain uncertainty rather than repeat it.
+// after that effect, so the owner keeps the cause and reports the request as
+// unconfirmed; the next stop sends it again (terminating twice is harmless).
 func terminateOwned(ctx context.Context, process seam.JobProcess) (err error) {
 	defer func() {
 		if value := recover(); value != nil {

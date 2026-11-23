@@ -18,6 +18,7 @@ func (a *Authority) recoverOwned(ctx context.Context, e *execution, retryUnknown
 			a.persistCleanup(e)
 		}
 	}()
+	a.acceptExternalUnknown(e) // a container whose completion is unconfirmed no longer holds the job open
 	if e.cleanupEvidencePending {
 		a.persistCleanupSnapshot(e, false)
 		if e.cleanupEvidencePending {
@@ -52,6 +53,9 @@ func (a *Authority) recoverOwned(ctx context.Context, e *execution, retryUnknown
 				e.pendingSettlement = &seam.JobSettlement{Outcome: seam.JobInterrupted, ReasonCode: "observed_settlement_pending"}
 			}
 			e.pendingSettlement.Exit = &exit
+			if externalOnly(err) && exit.RootExited && exit.GroupEmpty {
+				e.pendingSettlement.ExternalOutcomeUnconfirmed, err = true, nil // the group ended; only the container's completion is unknown
+			}
 			if err != nil || !exit.RootExited || !exit.GroupEmpty {
 				return errors.Join(err, fmt.Errorf("owned_output_callbacks_unconfirmed"))
 			}
@@ -63,9 +67,6 @@ func (a *Authority) recoverOwned(ctx context.Context, e *execution, retryUnknown
 			return fmt.Errorf("final output coverage remains unpersisted: %w", err)
 		}
 		e.outputPending = false
-	}
-	if e.externalUnconfirmed.Load() && !retryUnknown {
-		return seam.ErrJobProcessExternalOutcomeUnknown
 	}
 	if e.cleanupUnobservable.Load() && !retryUnknown {
 		return errors.Join(e.cleanupCloseErr, fmt.Errorf("owned cleanup outcome remains unobservable; explicit recovery required"))
@@ -84,9 +85,6 @@ func (a *Authority) recoverOwned(ctx context.Context, e *execution, retryUnknown
 		}
 		e.closeFailed.Store(false)
 	}
-	if e.externalUnconfirmed.Load() {
-		return seam.ErrJobProcessExternalOutcomeUnknown
-	}
 	evidence := seam.JobSettlement{Outcome: seam.JobInterrupted, ReasonCode: "owned_cleanup_recovered", NoProcessCreated: e.process == nil}
 	if e.pendingSettlement != nil {
 		evidence = *e.pendingSettlement
@@ -96,6 +94,9 @@ func (a *Authority) recoverOwned(ctx context.Context, e *execution, retryUnknown
 		exit = mergeCleanupEvidence(evidence.Exit, exit)
 		evidence.Exit = &exit
 		e.pendingSettlement = &evidence
+		if externalOnly(err) && exit.RootExited && exit.GroupEmpty {
+			evidence.ExternalOutcomeUnconfirmed, err = true, nil // the group ended; only the container's completion is unknown
+		}
 		if err != nil || !exit.RootExited || !exit.GroupEmpty {
 			e.cleanupUnobservable.Store(seam.JobCleanupUnobservable(err))
 			return errors.Join(err, fmt.Errorf("owned_group_end_unobservable"))
@@ -130,7 +131,9 @@ func (a *Authority) recoverOwned(ctx context.Context, e *execution, retryUnknown
 	if evidence.Exit != nil {
 		evidence.NoProcessCreated = false
 		if evidence.ReasonCode == "observed_settlement_pending" || evidence.ReasonCode == "owned_cleanup_recovered" {
+			external := evidence.ExternalOutcomeUnconfirmed
 			evidence = observedSettlement(job, *evidence.Exit, e.shutdown.Load())
+			evidence.ExternalOutcomeUnconfirmed = external
 		}
 	}
 	if job.ShutdownRequested || e.shutdown.Load() {
@@ -171,7 +174,7 @@ func (a *Authority) retryOwnedCleanup(e *execution) {
 			}
 			continue
 		}
-		retry := !e.cleanupUnobservable.Load() || e.outputPending || e.cleanupEvidencePending
+		retry := !e.cleanupUnobservable.Load() || e.outputPending || e.cleanupEvidencePending || e.externalUnconfirmed.Load()
 		a.recoverMu.Unlock()
 		if !retry {
 			return

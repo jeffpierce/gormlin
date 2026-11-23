@@ -107,8 +107,8 @@ func TestCancelKillsBeforeRecordAndRepeatSucceeds(t *testing.T) {
 		t.Fatalf("repeat stop %+v: %v", again, err)
 	}
 	a.controls.Wait()
-	if p.calls.Load() != 1 {
-		t.Fatalf("terminate requests = %d; a repeat must not send another", p.calls.Load())
+	if p.calls.Load() != 2 {
+		t.Fatalf("terminate requests = %d; each stop sends one (a repeat is harmless), and the worker after the record sends none", p.calls.Load())
 	}
 }
 
