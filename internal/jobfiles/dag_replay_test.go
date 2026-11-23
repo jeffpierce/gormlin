@@ -47,7 +47,7 @@ func TestDAGReplayExactResultAndProtection(t *testing.T) {
 	}
 }
 
-func TestDAGReplayUnconfirmedIntentDoesNotRetry(t *testing.T) {
+func TestDAGReplayFailedIntentWriteStillHoldsARepeat(t *testing.T) {
 	ctx := context.Background()
 	s := newFinalizationStore(t)
 	peer, err := Open(s.files, nil)
@@ -68,20 +68,16 @@ func TestDAGReplayUnconfirmedIntentDoesNotRetry(t *testing.T) {
 	if !errors.Is(err, ErrDAGReplayUnconfirmed) || !slot.Attempted || slot.Created || slot.Job.ID == "" {
 		t.Fatalf("unconfirmed intent: %+v %v", slot, err)
 	}
-	if _, _, _, err = peer.FindDAGReplay(ctx, req); !errors.Is(err, ErrWriteUnconfirmed) {
-		t.Fatalf("read bypassed original uncertain write: %v", err)
+	// The intent landed on disk before the lost acknowledgement: a repeat of the same command
+	// id reads it and is held (never run again). Nothing waits to be resolved.
+	_, record, ok, err := peer.FindDAGReplay(ctx, req)
+	if err != nil || !ok || record.Phase != "intent" {
+		t.Fatalf("landed intent must hold a repeat: %+v %v %v", record, ok, err)
 	}
 	changed := req
 	changed.CanonicalRequest = []byte(`{"target":"other"}`)
-	if err := peer.ReconcileDAGReplayWrite(ctx, changed); !errors.Is(err, ErrDAGReplayUnconfirmed) {
-		t.Fatalf("different request claimed original: %v", err)
-	}
-	if err := peer.ReconcileDAGReplayWrite(ctx, req); err != nil {
-		t.Fatal(err)
-	}
-	_, record, ok, err := peer.FindDAGReplay(ctx, req)
-	if err != nil || !ok || record.Phase != "intent" {
-		t.Fatalf("reconciled intent must stay held: %+v %v %v", record, ok, err)
+	if _, _, _, err = peer.FindDAGReplay(ctx, changed); !errors.Is(err, ErrDAGReplayConflict) {
+		t.Fatalf("a different request under the same command id: %v", err)
 	}
 }
 
@@ -163,22 +159,5 @@ func TestDAGReplayArchiveVisibilityPreservesStrictCorruption(t *testing.T) {
 	}
 	if _, _, _, err = s.FindDAGReplay(ctx, req); !errors.Is(err, ErrDAGReplayUnconfirmed) {
 		t.Fatalf("corrupt replay history treated as absence: %v", err)
-	}
-}
-
-func TestDAGReplayRunDeletionHoldsUnconfirmedMissingIntent(t *testing.T) {
-	ctx := context.Background()
-	s := newFinalizationStore(t)
-	if err := s.Write(Job{ID: "run", Kind: "dag", State: StateDone}); err != nil {
-		t.Fatal(err)
-	}
-	s.writeJSON = func(string, any) error { return errors.New("synthetic unconfirmed intent write") }
-	req := DAGReplayRequest{PrincipalID: "principal", CommandID: "cmd", Operation: "stop_run", RunID: "run", CanonicalRequest: []byte(`{"run":"run"}`)}
-	var slot DAGReplayBegin
-	if err := s.BeginDAGReplay(ctx, req, &slot); !errors.Is(err, ErrDAGReplayUnconfirmed) || !slot.Attempted {
-		t.Fatalf("intent: %+v %v", slot, err)
-	}
-	if err := s.Delete("run", "operator"); !errors.Is(err, ErrDAGReplayUnconfirmed) {
-		t.Fatalf("missing uncertain intent allowed deletion: %v", err)
 	}
 }

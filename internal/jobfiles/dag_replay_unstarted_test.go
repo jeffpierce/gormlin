@@ -71,7 +71,7 @@ func TestDAGReplayUnstartedSingleClaimAndNoABA(t *testing.T) {
 	}
 }
 
-func TestDAGReplayUnstartedUncertainTransitionReconcilesOriginal(t *testing.T) {
+func TestDAGReplayUnstartedFailedTransitionIsReadFromDisk(t *testing.T) {
 	ctx := context.Background()
 	s := newFinalizationStore(t)
 	req := DAGReplayRequest{PrincipalID: "principal", CommandID: "cmd", Operation: "retry", RunID: "run", CanonicalRequest: []byte(`{"task":"task"}`)}
@@ -89,12 +89,6 @@ func TestDAGReplayUnstartedUncertainTransitionReconcilesOriginal(t *testing.T) {
 	var slot DAGReplayCompletion
 	if err := s.ReleaseDAGReplayUnstarted(ctx, begin.Job, &slot); !errors.Is(err, ErrDAGReplayUnconfirmed) || slot.Attempted.ID == "" || slot.Committed {
 		t.Fatalf("release: %+v %v", slot, err)
-	}
-	if _, _, _, err := s.FindDAGReplay(ctx, req); !errors.Is(err, ErrWriteUnconfirmed) {
-		t.Fatalf("uncertain transition became replayable: %v", err)
-	}
-	if err := s.ReconcileDAGReplayWrite(ctx, req); err != nil {
-		t.Fatal(err)
 	}
 	job, record, found, err := s.FindDAGReplay(ctx, req)
 	if err != nil || !found || record.Phase != "not_started" || record.Generation != 2 {

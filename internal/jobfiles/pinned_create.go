@@ -58,9 +58,6 @@ func (s *Store) createPinnedWithInspector(ctx context.Context, expected Retained
 			entry.inFlight = false
 			s.completeEnvelopeWriteLocked(prepared.ID)
 		}
-		if attempted && !committed {
-			s.dropIndexLocked("pinned create outcome unknown")
-		}
 		pin.unlockAttempt(s)
 		if cancellationCause {
 			err = ctx.Err()

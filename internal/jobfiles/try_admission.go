@@ -28,9 +28,6 @@ func (s *Store) TryRetainedStamp(ctx context.Context) (RetainedStamp, error) {
 	if err := ctx.Err(); err != nil {
 		return RetainedStamp{}, err
 	}
-	if len(s.uncertainWrites) != 0 {
-		return RetainedStamp{}, ErrWriteUnconfirmed
-	}
 	if s.retainedEpoch == "" {
 		s.retainedEpoch = s.generation
 	}
@@ -69,9 +66,6 @@ func (s *Store) TryBeginFinalization(ctx context.Context, id string) (*Finalizat
 	}
 	defer root.mu.Unlock()
 	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := s.refuseUncertainLocked(id); err != nil {
 		return nil, err
 	}
 	if root.finalization == nil {
@@ -141,9 +135,6 @@ func (s *Store) TryBeginOwnerOperation(ctx context.Context, id string) (*OwnerOp
 	}
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := s.refuseUncertainLocked(id); err != nil {
 		return nil, err
 	}
 	if _, retired := s.retired[id]; retired {

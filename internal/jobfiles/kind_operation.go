@@ -160,9 +160,6 @@ func (op *KindOperation) tryClose(fromHandoff bool) error {
 	if op.handoff != nil && !fromHandoff {
 		return ErrFinalizationBusy
 	}
-	if op.root.uncertainWrites[op.key.id] != nil {
-		return ErrWriteUnconfirmed
-	}
 	if op.root.activeSidecars[op.key.id] != 0 {
 		return ErrFinalizationBusy
 	}

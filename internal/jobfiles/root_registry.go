@@ -17,7 +17,7 @@ import (
 
 // rootAuthority contains the Jobs mutation authority shared by wrappers for
 // the same resolved root. References include wrappers, in-flight leases, and
-// each unresolved owner hold; a hold must be retained before uncertain I/O.
+// each unresolved owner hold and each envelope write in flight.
 type rootAuthority struct {
 	key        string
 	generation string
@@ -51,7 +51,9 @@ type rootAuthority struct {
 	kindHandoffMu         sync.Mutex
 	kindHandoffDrain      *kindHandoffDrain
 	activeSidecars        map[string]int
-	uncertainWrites       map[string]*uncertainEnvelope
+	uncertainWrites       map[string]*uncertainEnvelope // envelope writes in flight only (uncertain_write.go); empty whenever no write is running
+	rereads               map[string]uint64             // ids whose last write failed and whose file is being re-read (write_failure.go)
+	rereadGen             uint64
 	releaseReservations   int
 	releaseDrainMu        sync.Mutex
 	releaseDrain          *releaseDrainOwner

@@ -3,41 +3,35 @@
 package jobfiles
 
 import (
-	"context"
 	"errors"
 	"testing"
 
 	"golang.org/x/sys/windows"
 )
 
-func TestInjectedSharingErrorAfterWriteRemainsUncertain(t *testing.T) {
+// A sharing violation reported after the replacement (an antivirus or indexer
+// holding the file) fails that one write only; the next write of the job works.
+func TestInjectedSharingErrorAfterWriteDoesNotBlockTheJob(t *testing.T) {
 	s := newFinalizationStore(t)
 	write := s.files.WriteJSON
+	fail := true
 	s.writeJSON = func(name string, value any) error {
 		if err := write(name, value); err != nil {
 			return err
 		}
-		return windows.ERROR_SHARING_VIOLATION
+		if fail {
+			return windows.ERROR_SHARING_VIOLATION
+		}
+		return nil
 	}
 	if err := s.Write(Job{ID: "injected", Kind: "dag", State: StateDone}); !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
 		t.Fatalf("injected error: %v", err)
 	}
-	claim, _, _, err := s.ClaimUncertainWrite("injected")
-	if err != nil {
-		t.Fatalf("injected error lost marker: %v", err)
+	fail = false
+	if err := s.Write(Job{ID: "injected", Kind: "dag", State: StateFailed, Cause: "next"}); err != nil {
+		t.Fatalf("write after the sharing violation: %v", err)
 	}
-	if err = claim.Sync(context.Background(), s); err != nil {
-		t.Fatal(err)
+	if got, err := s.Read("injected"); err != nil || got.Cause != "next" {
+		t.Fatalf("read after the sharing violation: %+v %v", got, err)
 	}
-	guard, err := claim.TryCommit(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	cleanup, err := guard.Resolve()
-	guard.Release()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cleanup()
-	claim.Close()
 }

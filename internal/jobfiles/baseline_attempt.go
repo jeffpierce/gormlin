@@ -78,9 +78,6 @@ func (b *BaselineWatch) TryPromote(ctx context.Context, id string, lease *OwnerO
 	if r.activeSidecars[id] != 0 {
 		return nil, ErrFinalizationBusy
 	}
-	if r.uncertainWrites[id] != nil {
-		return nil, ErrWriteUnconfirmed
-	}
 	if !rootAuthorities.TryLock() {
 		return nil, ErrFinalizationBusy
 	}

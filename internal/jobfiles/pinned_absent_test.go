@@ -54,12 +54,6 @@ func TestPinnedCreatePreflightAllowsPeerAndRechecksStamp(t *testing.T) {
 	if err = peer.Write(Job{ID: "other", Kind: "dag", State: StateDone}); err != nil {
 		t.Fatalf("other write blocked: %v", err)
 	}
-	if err = peer.Write(Job{ID: "new", Kind: "dag", State: StateDone}); !errors.Is(err, ErrWriteUnconfirmed) {
-		t.Fatalf("same ID write: %v", err)
-	}
-	if claim, _, _, err := peer.ClaimUncertainWrite("new"); !errors.Is(err, ErrFinalizationBusy) || claim != nil {
-		t.Fatalf("claim during preflight: %v", err)
-	}
 	close(proceed)
 	select {
 	case err = <-done:
@@ -68,9 +62,6 @@ func TestPinnedCreatePreflightAllowsPeerAndRechecksStamp(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("preflight did not finish")
-	}
-	if claim, _, _, err := peer.ClaimUncertainWrite("new"); !errors.Is(err, ErrNoUncertainWrite) || claim != nil {
-		t.Fatalf("no-effect marker retained: %v", err)
 	}
 	var notify func()
 	created, attempted, err := s.CreateIfAbsentAtStampPinned(ctx, s.RetainedStamp(), prepared, pin, &notify)
@@ -178,11 +169,8 @@ func TestPinnedCreateWriterLetsOtherJobProgress(t *testing.T) {
 	if err = peer.Write(Job{ID: "other", Kind: "dag", State: StateDone}); err != nil {
 		t.Fatalf("unrelated write: %v", err)
 	}
-	if _, err = peer.Read("new"); !errors.Is(err, ErrWriteUnconfirmed) {
-		t.Fatalf("new read: %v", err)
-	}
-	if claim, _, _, err := peer.ClaimUncertainWrite("new"); !errors.Is(err, ErrFinalizationBusy) || claim != nil {
-		t.Fatalf("in-flight claim: %v", err)
+	if _, err = peer.Read("new"); !IsMissing(err) {
+		t.Fatalf("a read during the write must see the file as it is on disk (absent): %v", err)
 	}
 	close(proceed)
 	select {

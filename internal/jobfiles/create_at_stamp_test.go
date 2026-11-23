@@ -127,7 +127,7 @@ func TestCreateIfAbsentAtStampRefusesOrphansAndReportsAttempt(t *testing.T) {
 	}
 }
 
-func TestCreateIfAbsentAtStampNotifiesAfterUncertainWriterFailure(t *testing.T) {
+func TestCreateIfAbsentAtStampNotifiesAfterWriterFailure(t *testing.T) {
 	files, err := filestore.New(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +156,7 @@ func TestCreateIfAbsentAtStampNotifiesAfterUncertainWriterFailure(t *testing.T) 
 	}
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
-	if sink.calls == 0 || !errors.Is(sink.err, ErrWriteUnconfirmed) {
+	if sink.calls == 0 || sink.err != nil {
 		t.Fatalf("reentrant notification: calls=%d err=%v", sink.calls, sink.err)
 	}
 }

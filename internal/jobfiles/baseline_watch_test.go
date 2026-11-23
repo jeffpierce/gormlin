@@ -100,7 +100,7 @@ func TestBaselineWatchSelectedWriteAndABA(t *testing.T) {
 		t.Fatalf("ABA accepted: %v", err)
 	}
 }
-func TestBaselineWatchUncertainOriginalRebases(t *testing.T) {
+func TestBaselineWatchFailedOriginalWriteLeavesNothingHeld(t *testing.T) {
 	ctx := context.Background()
 	s, b, lease, before := baselineFixture(t)
 	a, err := b.TryPromote(ctx, "one", lease)
@@ -126,29 +126,12 @@ func TestBaselineWatchUncertainOriginalRebases(t *testing.T) {
 	if err == nil || matched || !attempted {
 		t.Fatalf("uncertainty: %v %v %v", matched, attempted, err)
 	}
-	claim, _, _, err := s.TryClaimUncertainWriteForPin(ctx, "one", a.Pin())
-	if err != nil {
-		t.Fatal(err)
+	// Nothing is left to resolve: the failed write's pin closes and the baseline can be taken again.
+	s.writeJSON = nil
+	a.Pin().Close()
+	if _, err = b.TryPromote(ctx, "one", lease); err != nil && !errors.Is(err, ErrFinalizationChanged) {
+		t.Fatalf("promote after the failed write: %v", err)
 	}
-	defer claim.Close()
-	if err = claim.Sync(ctx, s); err != nil {
-		t.Fatal(err)
-	}
-	guard, err := a.TryCommitUncertain(ctx, claim)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cleanup, err := guard.Resolve()
-	guard.Release()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cleanup()
-	a2, err := b.TryPromote(ctx, "one", lease)
-	if err != nil {
-		t.Fatalf("resolved rebase: %v", err)
-	}
-	a2.Pin().Close()
 }
 func TestBaselineWatchRejectsStaleScanAndActiveSidecar(t *testing.T) {
 	ctx := context.Background()

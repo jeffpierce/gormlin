@@ -62,11 +62,6 @@ func (s *Store) BeginBaselineWatch(stamp RetainedStamp, ids []string) (*Baseline
 		release()
 		return nil, ErrRetainedChanged
 	}
-	if len(root.uncertainWrites) != 0 {
-		root.mu.Unlock()
-		release()
-		return nil, ErrWriteUnconfirmed
-	}
 	if root.baselineBatchCount >= MaxBaselineWatchBatches || root.baselineWatchCount+len(ids) > MaxBaselineWatchEntries {
 		root.mu.Unlock()
 		release()
@@ -189,17 +184,11 @@ func (b *BaselineWatch) TryPublish(ctx context.Context) (*BaselinePublishGuard, 
 	default:
 	}
 	if lease == nil {
-		if len(r.uncertainWrites) != 0 {
-			return fail(ErrWriteUnconfirmed)
-		}
 		if r.retainedEpoch != b.stamp.Epoch || r.retainedRevision != b.stamp.Revision {
 			return fail(ErrRetainedChanged)
 		}
 	}
 	for id, e := range b.entries {
-		if r.uncertainWrites[id] != nil {
-			return fail(ErrWriteUnconfirmed)
-		}
 		if r.activeSidecars[id] != 0 {
 			return fail(ErrFinalizationBusy)
 		}

@@ -101,26 +101,19 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 	}
 	s.mu.Lock()
 	committed := false
-	defer func() {
-		if attempted && !committed {
-			s.dropIndexLocked("envelope write outcome unknown")
-		}
-		s.mu.Unlock()
-	}()
+	defer s.mu.Unlock()
+	// Only an earlier write of this same job that is still inside its file I/O is waited for.
+	if err := s.awaitSameFileLocked(job.ID); err != nil {
+		return false, err
+	}
 	if err := s.authorizeKindMutationLocked(job.Kind, job.ID, nil); err != nil {
 		return false, err
 	}
-	if reservation == nil {
-		if err := s.checkEnvelopeAdmissionLocked(job.ID); err != nil {
-			return false, err
-		}
-	} else {
-		if err := s.refuseUncertainLocked(job.ID); err != nil {
-			return false, err
-		}
-		if watch := s.finalization[job.ID]; watch != nil && watch.exhausted {
-			return false, ErrFinalizationChanged
-		}
+	if err := s.checkEnvelopeAdmissionLocked(job.ID); err != nil {
+		return false, err
+	}
+	if reservation != nil {
+		// Lost-update guard: the control transition applies only to the job state it was built from.
 		current, home, err := s.readRetainedLocked(job.ID)
 		if err != nil {
 			return false, err
@@ -152,8 +145,10 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 		}
 	}
 	// Rewriting the envelope the index already holds changes nothing: no file write, no
-	// stamp move, no active-set or retained-scan churn, no change notice.
-	if reservation == nil && !onlyAbsent && home == Folder && s.unchangedLocked(job) {
+	// stamp move, no active-set or retained-scan churn, no change notice. Not while a
+	// failed write of this job is being re-read: the file may differ from the index.
+	_, rereading := s.rereads[job.ID]
+	if reservation == nil && !onlyAbsent && home == Folder && !rereading && s.unchangedLocked(job) {
 		unchanged = true
 		return false, nil
 	}

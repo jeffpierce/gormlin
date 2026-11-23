@@ -64,10 +64,6 @@ func (s *Store) CreateIfAbsentAtStamp(ctx context.Context, expected RetainedStam
 	}
 	s.mu.Lock()
 	defer func() {
-		if attempted && !created {
-			// A writer error or panic may still have published the envelope.
-			s.dropIndexLocked("create outcome unknown")
-		}
 		s.mu.Unlock()
 		if attempted {
 			s.changed(prepared.Kind)

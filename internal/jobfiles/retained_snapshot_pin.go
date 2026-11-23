@@ -54,11 +54,6 @@ func (p *RetainedSnapshotPin) TryCommit(ctx context.Context) (func(), error) {
 		p.mu.Unlock()
 		return nil, err
 	}
-	if len(p.root.uncertainWrites) != 0 {
-		p.root.mu.Unlock()
-		p.mu.Unlock()
-		return nil, ErrWriteUnconfirmed
-	}
 	if p.stamp.Epoch != p.root.retainedEpoch || p.stamp.Revision != p.root.retainedRevision {
 		p.root.mu.Unlock()
 		p.mu.Unlock()

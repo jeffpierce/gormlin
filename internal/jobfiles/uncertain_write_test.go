@@ -1,92 +1,234 @@
 package jobfiles
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/filestore"
 )
 
-func TestUncertainWriteRetainsExactAttemptAcrossStores(t *testing.T) {
-	ctx := context.Background()
-	s := newFinalizationStore(t)
-	peer, err := Open(s.files, nil)
+// lockedBuffer collects log output written from the failure goroutine.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// failingStore is a store whose writes of the ids in failIDs fail after the
+// file was replaced (the sharing-violation-on-sync case). failIDs may be
+// changed under the returned mutex.
+func failingStore(t *testing.T) (*Store, *lockedBuffer, map[string]bool, *sync.Mutex) {
+	t.Helper()
+	files, err := filestore.New(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer peer.Close()
-	if err := s.Write(Job{ID: "one", Kind: "dag", State: StateDone}); err != nil {
-		t.Fatal(err)
-	}
-	write := s.files.WriteJSON
-	s.writeJSON = func(path string, v any) error {
-		if err := write(path, v); err != nil {
+	logs := &lockedBuffer{}
+	store := New(files, slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Errorf("close jobs store: %v", err)
+		}
+	})
+	fail := map[string]bool{}
+	var mu sync.Mutex
+	write := store.files.WriteJSON
+	store.writeJSON = func(name string, v any) error {
+		if err := write(name, v); err != nil {
 			return err
 		}
-		return errors.New("synthetic post-write uncertainty")
+		mu.Lock()
+		defer mu.Unlock()
+		for id := range fail {
+			if strings.HasSuffix(name, "/"+id+".json") {
+				return errors.New("synthetic sharing violation after replace")
+			}
+		}
+		return nil
 	}
-	err = s.Write(Job{ID: "one", Kind: "dag", State: StateFailed, Cause: "exact"})
-	if err == nil {
-		t.Fatal("injected uncertain write succeeded")
+	return store, logs, fail, &mu
+}
+
+func waitForLog(t *testing.T, logs *lockedBuffer, want string) string {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if out := logs.String(); strings.Contains(out, want) {
+			return out
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
-	if _, err = peer.Read("one"); !errors.Is(err, ErrWriteUnconfirmed) {
-		t.Fatalf("read was not held: %v", err)
+	t.Fatalf("log never contained %q:\n%s", want, logs.String())
+	return ""
+}
+
+// One failed write of one job must leave everything usable: the call returns
+// the writer's error, one WARN names the cause, and the same job and every
+// other job read, write, list and scan at once.
+func TestFailedWriteLogsOnceAndLeavesNothingRefused(t *testing.T) {
+	ctx := context.Background()
+	s, logs, fail, failMu := failingStore(t)
+	for _, id := range []string{"one", "other"} {
+		if err := s.Write(Job{ID: id, Kind: "dag", State: StateRunning}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err = peer.Write(Job{ID: "one", Kind: "dag", State: StateDone}); !errors.Is(err, ErrWriteUnconfirmed) {
-		t.Fatalf("peer write was not held: %v", err)
-	}
-	if err = peer.Archive("one"); !errors.Is(err, ErrWriteUnconfirmed) {
-		t.Fatalf("placement was not held: %v", err)
-	}
-	if err = peer.WriteSidecar("one", ReviewExt, map[string]string{"x": "y"}); !errors.Is(err, ErrWriteUnconfirmed) {
-		t.Fatalf("sidecar was not held: %v", err)
-	}
-	if _, err = peer.BeginFinalization("one"); !errors.Is(err, ErrWriteUnconfirmed) {
-		t.Fatalf("fresh pin was not held: %v", err)
-	}
-	if _, err = peer.ScanRetained(ctx, func(RetainedEntry) error { return nil }); !errors.Is(err, ErrWriteUnconfirmed) {
-		t.Fatalf("inventory was not held: %v", err)
-	}
-	claim, attempted, archived, err := peer.ClaimUncertainWrite("one")
-	if err != nil || archived || attempted.Cause != "exact" {
-		t.Fatalf("exact claim: %+v %v %v", attempted, archived, err)
-	}
-	if err = s.Close(); err != nil {
-		t.Fatalf("marker did not outlive wrapper: %v", err)
-	}
-	if err = claim.Sync(ctx, peer); err != nil {
+	if _, err := s.List(""); err != nil { // build the index
 		t.Fatal(err)
 	}
-	peer.mu.Lock()
-	if guard, err := claim.TryCommit(ctx); !errors.Is(err, ErrFinalizationBusy) || guard != nil {
-		peer.mu.Unlock()
-		t.Fatalf("busy guard: %v", err)
+	failMu.Lock()
+	fail["one"] = true
+	failMu.Unlock()
+	err := s.Write(Job{ID: "one", Kind: "dag", State: StateFailed, Cause: "exact"})
+	if err == nil || !strings.Contains(err.Error(), "synthetic sharing violation") {
+		t.Fatalf("the writer's own error was not returned: %v", err)
 	}
-	peer.mu.Unlock()
-	guard, err := claim.TryCommit(ctx)
-	if err != nil {
-		t.Fatal(err)
+	out := waitForLog(t, logs, "job file write failed")
+	if n := strings.Count(out, "job file write failed"); n != 1 {
+		t.Fatalf("want one WARN, got %d:\n%s", n, out)
 	}
-	cleanup, err := guard.Resolve()
-	guard.Release()
-	if err != nil {
-		t.Fatal(err)
+	for _, want := range []string{"level=WARN", "job_id=one", "kind=dag", "stage=replace", "cause=", "synthetic sharing violation", "effect="} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("WARN lacks %q:\n%s", want, out)
+		}
 	}
-	cleanup()
-	claim.Close()
-	got, err := peer.Read("one")
-	if err != nil || got.Cause != "exact" {
-		t.Fatalf("resolved job: %+v %v", got, err)
+	failMu.Lock()
+	delete(fail, "one")
+	failMu.Unlock()
+	if _, err := s.Read("one"); err != nil {
+		t.Fatalf("read of the failed job: %v", err)
+	}
+	if err := s.Write(Job{ID: "one", Kind: "dag", State: StateDone, Cause: "next"}); err != nil {
+		t.Fatalf("next write of the failed job: %v", err)
+	}
+	if got, err := s.Read("one"); err != nil || got.Cause != "next" {
+		t.Fatalf("next write not on disk: %+v %v", got, err)
+	}
+	if err := s.Write(Job{ID: "other", Kind: "dag", State: StateDone}); err != nil {
+		t.Fatalf("other job: %v", err)
+	}
+	if _, err := s.List("dag"); err != nil {
+		t.Fatalf("store-wide list: %v", err)
+	}
+	if _, err := s.ListRetainedStrict(""); err != nil {
+		t.Fatalf("store-wide retained list: %v", err)
+	}
+	if _, err := s.ScanRetained(ctx, func(RetainedEntry) error { return nil }); err != nil {
+		t.Fatalf("store-wide scan: %v", err)
+	}
+	if _, err := s.BeginFinalization("one"); err != nil {
+		t.Fatalf("fresh pin on the failed job: %v", err)
+	}
+	if err := s.WriteSidecar("one", ReviewExt, map[string]string{"x": "y"}); err != nil {
+		t.Fatalf("sidecar of the failed job: %v", err)
+	}
+	if err := s.Archive("one"); err != nil {
+		t.Fatalf("archive of the failed job: %v", err)
 	}
 }
 
-func TestUncertainWritePanicPreservesAttempt(t *testing.T) {
+// The list keeps its last content, then the one failed file is re-read: the
+// failed write landed (file replaced, then the error), so the list shows it.
+func TestFailedWriteReReadsOnlyThatFileAndKeepsTheIndex(t *testing.T) {
+	s, logs, fail, failMu := failingStore(t)
+	if err := s.Write(Job{ID: "one", Kind: "dag", State: StateRunning}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.List(""); err != nil {
+		t.Fatal(err)
+	}
+	failMu.Lock()
+	fail["one"] = true
+	failMu.Unlock()
+	if err := s.Write(Job{ID: "one", Kind: "dag", State: StateFailed, Cause: "landed"}); err == nil {
+		t.Fatal("injected failure did not surface")
+	}
+	s.mu.Lock()
+	indexKept := s.active != nil
+	s.mu.Unlock()
+	if !indexKept {
+		t.Fatal("a failed write dropped the whole index")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		s.mu.Lock()
+		got := s.active["one"]
+		pending := len(s.rereads)
+		s.mu.Unlock()
+		if pending == 0 && got.Cause == "landed" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("one-file re-read never refreshed the index: %+v pending=%d", got, pending)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if strings.Contains(logs.String(), "jobs index built") && strings.Count(logs.String(), "jobs index built") > 1 {
+		t.Fatalf("a failed write caused a second full index build:\n%s", logs.String())
+	}
+}
+
+// An identical rewrite of a job is skipped when the index already holds it, but
+// not while a failed write of that job is still being re-read: the file may
+// then differ from the index, so the next write always goes to disk.
+func TestRewriteWhileReReadPendingIsNotSkippedAsUnchanged(t *testing.T) {
+	s := newFinalizationStore(t)
+	writes := 0
+	write := s.files.WriteJSON
+	s.writeJSON = func(name string, v any) error { writes++; return write(name, v) }
+	job := Job{ID: "one", Kind: "dag", State: StateRunning, Cause: "same", CreatedAt: time.Now().UTC()}
+	if err := s.Write(job); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.List(""); err != nil {
+		t.Fatal(err)
+	}
+	base := writes
+	if err := s.Write(job); err != nil || writes != base {
+		t.Fatalf("unchanged rewrite reached the file: writes=%d base=%d err=%v", writes, base, err)
+	}
+	s.mu.Lock()
+	s.rereads = map[string]uint64{"one": 1}
+	s.mu.Unlock()
+	if err := s.Write(job); err != nil || writes != base+1 {
+		t.Fatalf("rewrite during a pending re-read was skipped: writes=%d base=%d err=%v", writes, base, err)
+	}
+	s.mu.Lock()
+	pending := len(s.rereads)
+	s.mu.Unlock()
+	if pending != 0 {
+		t.Fatalf("a committed write did not settle the pending re-read: %d", pending)
+	}
+}
+func TestPanickingWriteLeavesNothingRefused(t *testing.T) {
 	s := newFinalizationStore(t)
 	write := s.files.WriteJSON
+	panics := true
 	s.writeJSON = func(path string, v any) error {
 		if err := write(path, v); err != nil {
 			return err
 		}
-		panic("synthetic after-write panic")
+		if panics {
+			panic("synthetic after-write panic")
+		}
+		return nil
 	}
 	func() {
 		defer func() {
@@ -96,102 +238,30 @@ func TestUncertainWritePanicPreservesAttempt(t *testing.T) {
 		}()
 		_ = s.Write(Job{ID: "panic", Kind: "dag", State: StateDone})
 	}()
-	claim, attempted, archived, err := s.ClaimUncertainWrite("panic")
-	if err != nil || archived || attempted.ID != "panic" {
-		t.Fatalf("panic attempt lost: %+v %v %v", attempted, archived, err)
+	panics = false
+	if err := s.Write(Job{ID: "panic", Kind: "dag", State: StateDone, Cause: "again"}); err != nil {
+		t.Fatalf("write after a panicked write: %v", err)
 	}
-	if err = claim.Sync(context.Background(), s); err != nil {
+	if _, err := s.List(""); err != nil {
 		t.Fatal(err)
 	}
-	guard, err := claim.TryCommit(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	cleanup, err := guard.Resolve()
-	guard.Release()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cleanup()
-	claim.Close()
 }
 
-func TestUncertainPinnedArchiveRetainsOriginalAttempt(t *testing.T) {
+func TestClaimFunctionsFindNothingToResolve(t *testing.T) {
 	ctx := context.Background()
 	s := newFinalizationStore(t)
-	if err := s.Write(Job{ID: "archive", Kind: "dag", State: StateDone}); err != nil {
-		t.Fatal(err)
+	if claim, _, _, err := s.ClaimUncertainWrite("one"); !errors.Is(err, ErrNoUncertainWrite) || claim != nil {
+		t.Fatalf("claim: %v", err)
 	}
-	if err := s.Archive("archive"); err != nil {
-		t.Fatal(err)
-	}
-	before, archived, err := s.ReadRetained("archive")
-	if err != nil || !archived {
-		t.Fatalf("read archive: %v %v", archived, err)
-	}
-	pin, err := s.BeginFinalization(before.ID)
+	pin, err := s.BeginFinalization("one")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pin.Close()
-	peerPin, err := s.BeginFinalization(before.ID)
-	if err != nil {
-		t.Fatal(err)
+	if claim, _, _, err := s.TryClaimUncertainWriteForPin(ctx, "one", pin); !errors.Is(err, ErrNoUncertainWrite) || claim != nil {
+		t.Fatalf("pin claim: %v", err)
 	}
-	defer peerPin.Close()
-	next := before
-	next.Cause = "pinned archive"
-	next = PrepareActiveReplacement(next)
-	write := s.files.WriteJSON
-	s.writeJSON = func(path string, v any) error {
-		if err := write(path, v); err != nil {
-			return err
-		}
-		return errors.New("synthetic post-write uncertainty")
-	}
-	var notify func()
-	matched, attempted, err := s.ReplaceRetainedIfUnchangedPinned(ctx, before, next, true, pin, &notify)
-	if notify != nil {
-		notify()
-	}
-	if err == nil || matched || !attempted {
-		t.Fatalf("attempt classification: %v %v %v", matched, attempted, err)
-	}
-	if guard, err := pin.TryCommit(ctx); !errors.Is(err, ErrWriteUnconfirmed) || guard != nil {
-		t.Fatalf("original pin skipped marker: %v", err)
-	}
-	if claim, _, _, err := s.TryClaimUncertainWriteForPin(ctx, before.ID, peerPin); !errors.Is(err, ErrFinalizationChanged) || claim != nil {
-		t.Fatalf("peer pin claimed attempt: %v", err)
-	}
-	pin.mu.Lock()
-	if claim, _, _, err := s.TryClaimUncertainWriteForPin(ctx, before.ID, pin); !errors.Is(err, ErrFinalizationBusy) || claim != nil {
-		pin.mu.Unlock()
-		t.Fatalf("contended original claim: %v", err)
-	}
-	pin.mu.Unlock()
-	claim, frozen, isArchived, err := s.TryClaimUncertainWriteForPin(ctx, before.ID, pin)
-	if err != nil || !isArchived || frozen.Cause != next.Cause {
-		t.Fatalf("archive claim: %+v %v %v", frozen, isArchived, err)
-	}
-	if err = claim.Sync(ctx, s); err != nil {
-		t.Fatal(err)
-	}
-	guard, err := claim.TryCommit(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cleanup, err := guard.Resolve()
-	guard.Release()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cleanup()
-	claim.Close()
-	if release, err := pin.TryCommit(ctx); !errors.Is(err, ErrFinalizationChanged) || release != nil {
-		t.Fatalf("peer resolution did not invalidate original projection: %v", err)
-	}
-	got, isArchived, err := s.ReadRetained(before.ID)
-	if err != nil || !isArchived || got.Cause != next.Cause {
-		t.Fatalf("retained archive after resolution: %+v %v %v", got, isArchived, err)
+	if had, err := s.ForgetUncertainWrite(ctx, "one"); err != nil || had {
+		t.Fatalf("forget: %v %v", had, err)
 	}
 }

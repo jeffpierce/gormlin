@@ -2,7 +2,6 @@ package jobfiles
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -86,73 +85,6 @@ func TestFinalizationReleaseDoneEarlyLateAndMultipleObservers(t *testing.T) {
 	}
 	if err = owner.TryRelease(); err != nil {
 		t.Fatalf("owner still held: %v", err)
-	}
-}
-func TestFinalizationReleaseDoneRetainsUncertainOriginalPin(t *testing.T) {
-	ctx := context.Background()
-	s := newFinalizationStore(t)
-	slot, err := s.TryReserveFinalizationHandoff()
-	if err != nil {
-		t.Fatal(err)
-	}
-	pin, transferred, err := slot.TryAcquirePin(ctx, "job")
-	if err != nil || transferred {
-		t.Fatalf("pin: %v %v", transferred, err)
-	}
-	stamp := s.RetainedStamp()
-	job := PrepareAbsentJob(Job{ID: "job", Kind: "dag", State: StateDone})
-	write := s.files.WriteJSON
-	s.writeJSON = func(path string, v any) error {
-		if err := write(path, v); err != nil {
-			return err
-		}
-		return errors.New("synthetic after-write failure")
-	}
-	var notify func()
-	created, attempted, err := s.CreateIfAbsentAtStampPinned(ctx, stamp, job, pin, &notify)
-	if notify != nil {
-		notify()
-	}
-	if err == nil || created || !attempted {
-		t.Fatalf("attempt: %v %v %v", created, attempted, err)
-	}
-	if err = slot.Transfer(); err != nil {
-		t.Fatal(err)
-	}
-	if err = slot.FinishHandoff(); err != nil {
-		t.Fatal(err)
-	}
-	requireReleasePending(t, slot.Done())
-	if err = s.Close(); !errors.Is(err, ErrStoreBusy) {
-		t.Fatalf("pending marker lost: %v", err)
-	}
-	// Hold the slot briefly to make the worker's release attempt contend while
-	// the exact marker is reconciled; no production caller holds it over I/O.
-	slot.mu.Lock()
-	func() {
-		defer slot.mu.Unlock()
-		claim, _, _, err := s.TryClaimUncertainWriteForPin(ctx, "job", pin)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err = claim.Sync(ctx, s); err != nil {
-			t.Fatal(err)
-		}
-		guard, err := claim.TryCommit(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		cleanup, err := guard.Resolve()
-		guard.Release()
-		if err != nil {
-			t.Fatal(err)
-		}
-		cleanup()
-		claim.Close()
-	}()
-	waitReleaseDone(t, slot.Done())
-	if err = s.Close(); err != nil {
-		t.Fatalf("completed reservation still busy: %v", err)
 	}
 }
 func TestFinalizationReleaseDoneAfterDirectCompletion(t *testing.T) {

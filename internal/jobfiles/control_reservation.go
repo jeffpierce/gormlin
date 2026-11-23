@@ -11,7 +11,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/filestore"
 )
 
-var ErrControlReserveCapacity = errors.New("job control recovery capacity is full; retry after an earlier control is reconciled")
+var ErrControlReserveCapacity = errors.New("too many job control writes are running at once; retry")
 
 const maxControlReservations = 64
 const maxControlReservationBytes = int64(filestore.MaxFileBytes)
@@ -34,7 +34,7 @@ func (c *controlCredit) release() {
 
 // ControlWriteReservation binds one qualified control transition and an exact
 // retained preimage to this root. It is single-use; Close releases unused
-// credit, while an attempted uncertain write transfers its credit to the marker.
+// credit, and a write that was attempted, failed or not, releases its credit when it ends.
 type ControlWriteReservation struct {
 	mu                     sync.Mutex
 	store                  *Store
@@ -84,9 +84,6 @@ func (s *Store) TryReserveControlWrite(ctx context.Context, expected, next Job) 
 	}
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := s.refuseUncertainLocked(next.ID); err != nil {
 		return nil, err
 	}
 	if _, retired := s.retired[next.ID]; retired {

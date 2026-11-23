@@ -1,22 +1,28 @@
 package jobfiles
 
-// writeInstalledEnvelopeOutsideRootLocked requires the exact marker to be
+// writeInstalledEnvelopeOutsideRootLocked requires the in-flight entry to be
 // installed and marked in-flight under root.mu before physical I/O. Every
-// exit, including panic, reacquires root.mu before caller cleanup.
+// exit, including panic, reacquires root.mu before caller cleanup, and a
+// failed or panicked write ends its entry there (failEnvelopeWriteLocked) so
+// no failed write leaves anything behind.
 func (s *Store) writeInstalledEnvelopeOutsideRootLocked(entry *uncertainEnvelope) (err error) {
-	blockedBeforeRename := false
+	finished := false
 	func() {
 		s.mu.Unlock()
-		defer func() { s.mu.Lock(); entry.inFlight = false }()
-		name := entry.home + "/" + entry.job.ID + ".json"
-		if s.writeJSON != nil {
-			err = s.writeJSON(name, entry.job)
-		} else {
-			blockedBeforeRename, err = s.files.WriteJSONWithReplacementProbe(name, entry.job)
-		}
+		defer func() {
+			s.mu.Lock()
+			entry.inFlight = false
+			if finished && err == nil {
+				return
+			}
+			cause := err
+			if !finished {
+				cause = errWritePanicked
+			}
+			s.failEnvelopeWriteLocked(entry, cause)
+		}()
+		err = s.physicalWrite(entry)
+		finished = true
 	}()
-	if err != nil && blockedBeforeRename {
-		s.completeEnvelopeWriteLocked(entry.job.ID)
-	}
 	return err
 }

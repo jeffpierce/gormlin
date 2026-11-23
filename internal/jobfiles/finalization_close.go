@@ -1,8 +1,8 @@
 package jobfiles
 
 // Close requests release. It may acquire the Jobs placement mutex and must be
-// called after owner projection locks. A marker owning this exact pin retains
-// it until resolution; an active guard completes cleanup on guard release.
+// called after owner projection locks. An active guard completes cleanup on
+// guard release. A failed write no longer holds its pin, so Close never defers.
 func (p *FinalizationPin) Close() {
 	if p == nil {
 		return
@@ -13,17 +13,6 @@ func (p *FinalizationPin) Close() {
 		return
 	}
 	guarded := p.guarded
-	if !guarded {
-		p.root.mu.Lock()
-		pending := p.root.uncertainWrites[p.id]
-		if pending != nil && pending.originalPin == p {
-			p.closeRequested = true
-			p.root.mu.Unlock()
-			p.mu.Unlock()
-			return
-		}
-		p.root.mu.Unlock()
-	}
 	p.closed = true
 	p.mu.Unlock()
 	if !guarded {
@@ -62,9 +51,6 @@ func (p *FinalizationPin) TryClose() error {
 		return ErrFinalizationBusy
 	}
 	defer p.root.mu.Unlock()
-	if pending := p.root.uncertainWrites[p.id]; pending != nil && pending.originalPin == p {
-		return ErrWriteUnconfirmed
-	}
 	if !rootAuthorities.TryLock() {
 		return ErrFinalizationBusy
 	}

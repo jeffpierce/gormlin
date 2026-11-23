@@ -105,9 +105,6 @@ func (s *Store) replaceRetainedPinnedWithKind(ctx context.Context, expected, nex
 			entry.inFlight = false
 			s.completeEnvelopeWriteLocked(expected.ID)
 		}
-		if attempted && !committed {
-			s.dropIndexLocked("pinned replace outcome unknown")
-		}
 		pin.unlockAttempt(s)
 		if cancellationCause {
 			err = ctx.Err()

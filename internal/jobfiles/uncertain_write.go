@@ -7,22 +7,34 @@ import (
 	"fmt"
 	"reflect"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
 )
 
-// ErrWriteUnconfirmed is a hold, not proof that a write failed or succeeded.
-var ErrWriteUnconfirmed = errors.New("job write outcome is unconfirmed; reconcile its exact retained attempt")
+// ErrWriteUnconfirmed is kept as a name for callers that still test for it.
+// Nothing in this package returns it any more: a write that fails reports its
+// own error, logs "job file write failed" and leaves nothing behind.
+var ErrWriteUnconfirmed = errors.New("job file write was not confirmed")
 
-// ErrNoUncertainWrite only reports absence of a marker in this live root
-// generation; it does not prove that an earlier process had no effect.
+// ErrNoUncertainWrite is what the claim functions answer: no write of this job
+// is waiting to be resolved, because a failed write leaves no marker.
 var ErrNoUncertainWrite = errors.New("no retained in-process job write attempt")
 
-// Bound retained in-memory obligations; never evict an unresolved attempt.
-const maxUncertainWrites = 1024
+// sameFileWait bounds how long a writer waits for an earlier write of the same
+// job that is still doing its file I/O outside the store mutex.
+const sameFileWait = 2 * time.Second
+
+// Stages of a failed physical write, logged as "stage".
+const (
+	stageBeforeRename = "before_rename" // the replacement never started: the file is untouched
+	stageReplace      = "replace"       // rename or sync failed: the file holds the old or the new bytes
+)
+
+var errWritePanicked = errors.New("the write panicked")
 
 // Encoding and the file-size bound are provable prewrite failures. Perform
-// them before installing an attempted marker or exposing a notify slot.
+// them before installing the in-flight entry or exposing a notify slot.
 func validateEnvelopeWrite(job Job) error {
 	data, err := json.MarshalIndent(job, "", "  ")
 	if err != nil {
@@ -34,6 +46,10 @@ func validateEnvelopeWrite(job Job) error {
 	return nil
 }
 
+// uncertainEnvelope is one envelope write while it is running. It exists from
+// just before the physical write until the write returns, success or failure
+// (completeEnvelopeWriteLocked, failEnvelopeWriteLocked); it never outlives the
+// call that made it, so a failed write cannot block a later one.
 type uncertainEnvelope struct {
 	job         Job
 	home        string
@@ -41,10 +57,13 @@ type uncertainEnvelope struct {
 	revision    uint64
 	control     *controlCredit
 	originalPin *FinalizationPin
-	inFlight    bool // root mutex: physical writer has not returned yet
+	inFlight    bool   // root mutex released: the physical writer has not returned yet
+	stage       string // set by physicalWrite
 }
 
-// writeEnvelopeLocked installs the exact attempt and root hold before I/O.
+// writeEnvelopeLocked records the write in flight, runs it, and on failure
+// settles it (log, in-memory state) before returning the writer's own error.
+// On success the caller projects the index and calls completeEnvelopeWriteLocked.
 // Caller already holds the root mutex and has invalidated other observations.
 func (s *Store) writeEnvelopeLocked(home string, job Job) (err error) {
 	return s.writeEnvelopeWithControlLocked(home, job, nil, nil)
@@ -55,26 +74,30 @@ func (s *Store) writeEnvelopeWithControlLocked(home string, job Job, reservation
 	if err != nil {
 		return err
 	}
-	return s.writeInstalledEnvelopeLocked(entry)
+	finished := false
+	defer func() {
+		if finished && err == nil {
+			return
+		}
+		cause := err
+		if !finished {
+			cause = errWritePanicked
+		}
+		s.failEnvelopeWriteLocked(entry, cause)
+	}()
+	err = s.physicalWrite(entry)
+	finished = true
+	return err
 }
 
-// installEnvelopeAttemptLocked publishes the exact owner before physical I/O.
+// installEnvelopeAttemptLocked publishes the write in flight before physical I/O.
 func (s *Store) installEnvelopeAttemptLocked(home string, job Job, reservation *ControlWriteReservation, originalPin *FinalizationPin) (*uncertainEnvelope, error) {
 	root := s.rootAuthority
-	if reservation == nil {
-		if err := s.checkEnvelopeAdmissionLocked(job.ID); err != nil {
-			return nil, err
-		}
-	} else {
-		if reservation.credit == nil || reservation.credit.root != root || reservation.attached || !reflect.DeepEqual(reservation.next, job) {
-			return nil, ErrFinalizationChanged
-		}
-		if err := s.refuseUncertainLocked(job.ID); err != nil {
-			return nil, err
-		}
-		if watch := s.finalization[job.ID]; watch != nil && watch.exhausted {
-			return nil, ErrFinalizationChanged
-		}
+	if err := s.checkEnvelopeAdmissionLocked(job.ID); err != nil {
+		return nil, err
+	}
+	if reservation != nil && (reservation.credit == nil || reservation.credit.root != root || reservation.attached || !reflect.DeepEqual(reservation.next, job)) {
+		return nil, ErrFinalizationChanged
 	}
 	if !retainRoot(root) {
 		return nil, ErrStoreClosed
@@ -104,33 +127,30 @@ func (s *Store) installEnvelopeAttemptLocked(home string, job Job, reservation *
 	return entry, nil
 }
 
-func (s *Store) writeInstalledEnvelopeLocked(entry *uncertainEnvelope) (err error) {
+// physicalWrite does the file I/O and records, for a failure, how far it got.
+func (s *Store) physicalWrite(entry *uncertainEnvelope) error {
 	name := entry.home + "/" + entry.job.ID + ".json"
+	entry.stage = stageReplace
 	if s.writeJSON != nil {
 		// Test or other injected writers have no trusted stage provenance.
-		err = s.writeJSON(name, entry.job)
-	} else {
-		var blockedBeforeRename bool
-		blockedBeforeRename, err = s.files.WriteJSONWithReplacementProbe(name, entry.job)
-		if err != nil && blockedBeforeRename {
-			s.completeEnvelopeWriteLocked(entry.job.ID)
-		}
+		return s.writeJSON(name, entry.job)
 	}
-	if err != nil {
-		return err
+	blockedBeforeRename, err := s.files.WriteJSONWithReplacementProbe(name, entry.job)
+	if err != nil && blockedBeforeRename {
+		entry.stage = stageBeforeRename
 	}
-	return nil
+	return err
 }
 
-// completeEnvelopeWriteLocked is called only after the writer and its local
-// cache projection both succeed. A panic before that point retains the exact
-// marker, including a panic immediately after the physical write returns.
+// completeEnvelopeWriteLocked ends the in-flight entry of id: after the write
+// and its index projection succeeded, or (failEnvelopeWriteLocked) after it failed.
 func (s *Store) completeEnvelopeWriteLocked(id string) {
 	entry := s.uncertainWrites[id]
 	if entry == nil {
 		panic("jobfiles: missing retained write attempt")
 	}
 	delete(s.uncertainWrites, id)
+	delete(s.rereads, id) // a committed write is the newest word on this file
 	dropUncertainWatchLocked(s.rootAuthority, id, entry.watch)
 	if entry.control != nil {
 		entry.control.release()
@@ -138,15 +158,34 @@ func (s *Store) completeEnvelopeWriteLocked(id string) {
 	releaseRoot(s.rootAuthority)
 }
 
+// checkEnvelopeAdmissionLocked refuses only what could corrupt: a second write
+// of the same file while an earlier one is still inside its file I/O, and an
+// exhausted revision counter. A failed earlier write is not a reason to refuse.
 func (s *Store) checkEnvelopeAdmissionLocked(id string) error {
-	if err := s.refuseUncertainLocked(id); err != nil {
-		return err
-	}
-	if len(s.uncertainWrites) >= maxUncertainWrites {
-		return fmt.Errorf("%w: retained-write recovery capacity is full", ErrWriteUnconfirmed)
+	if s.uncertainWrites[id] != nil {
+		return fmt.Errorf("job %s: an earlier write of this job is still running: %w", id, ErrFinalizationBusy)
 	}
 	if watch := s.finalization[id]; watch != nil && watch.exhausted {
 		return ErrFinalizationChanged
+	}
+	return nil
+}
+
+// awaitSameFileLocked lets an earlier write of the same job finish its file I/O
+// (pinned writers release the store mutex for it). It waits on this job only;
+// every other job's reads and writes proceed meanwhile. Returns with mu held.
+func (s *Store) awaitSameFileLocked(id string) error {
+	if s.uncertainWrites[id] == nil {
+		return nil
+	}
+	deadline := time.Now().Add(sameFileWait)
+	for s.uncertainWrites[id] != nil {
+		if time.Now().After(deadline) {
+			return fmt.Errorf("job %s: an earlier write of this job is still running after %s: %w", id, sameFileWait, ErrFinalizationBusy)
+		}
+		s.mu.Unlock()
+		time.Sleep(time.Millisecond)
+		s.mu.Lock()
 	}
 	return nil
 }
@@ -160,15 +199,12 @@ func dropUncertainWatchLocked(root *rootAuthority, id string, watch *finalizatio
 	}
 }
 
-func (s *Store) refuseUncertainLocked(id string) error {
-	if s.uncertainWrites[id] != nil {
-		return fmt.Errorf("job %s: %w", id, ErrWriteUnconfirmed)
-	}
-	return nil
-}
+// refuseUncertainLocked never refuses. It remains only so readers that have not
+// been cleaned up yet still compile; a failed write leaves nothing to refuse on.
+func (s *Store) refuseUncertainLocked(string) error { return nil }
 
-// UncertainWrite retains a claim on one root-owned original attempt. Claims do
-// not change it; Close is called after releasing all owner locks.
+// UncertainWrite is the claim type the old marker protocol handed out. No claim
+// is ever granted now, so none of its methods is reachable.
 type UncertainWrite struct {
 	mu       sync.Mutex
 	root     *rootAuthority
@@ -178,38 +214,16 @@ type UncertainWrite struct {
 	closed   bool
 }
 
-// ClaimUncertainWrite returns the frozen attempted envelope and its exact
-// archived/active home. Missing means no in-process marker, not no prior effect.
+// ClaimUncertainWrite answers that nothing is waiting: a failed write leaves no
+// marker. Callers take their existing "no marker" branch.
 func (s *Store) ClaimUncertainWrite(id string) (*UncertainWrite, Job, bool, error) {
 	if _, err := path(id); err != nil {
 		return nil, Job{}, false, err
 	}
-	release, err := s.RetainAuthority()
-	if err != nil {
-		return nil, Job{}, false, err
-	}
-	s.mu.Lock()
-	entry := s.uncertainWrites[id]
-	if entry == nil {
-		s.mu.Unlock()
-		release()
-		return nil, Job{}, false, fmt.Errorf("job %s: %w", id, ErrNoUncertainWrite)
-	}
-	if entry.inFlight {
-		s.mu.Unlock()
-		release()
-		return nil, Job{}, false, ErrFinalizationBusy
-	}
-	result := &UncertainWrite{root: s.rootAuthority, entry: entry, release: release}
-	job, archived := cloneJob(entry.job), entry.home == ArchiveFolder
-	s.mu.Unlock()
-	return result, job, archived, nil
+	return nil, Job{}, false, fmt.Errorf("job %s: %w", id, ErrNoUncertainWrite)
 }
 
-// TryClaimUncertainWriteForPin admits only the marker installed by this
-// exact original pinned write. Generic and peer attempts cannot be adopted.
-// It never waits on lifecycle, pin, root, or authority-registry mutexes and
-// does no filesystem I/O; callers still compare their frozen operation fields.
+// TryClaimUncertainWriteForPin answers like ClaimUncertainWrite.
 func (s *Store) TryClaimUncertainWriteForPin(ctx context.Context, id string, pin *FinalizationPin) (claim *UncertainWrite, job Job, archived bool, err error) {
 	if s == nil || ctx == nil || pin == nil {
 		return nil, Job{}, false, ErrFinalizationClosed
@@ -220,65 +234,5 @@ func (s *Store) TryClaimUncertainWriteForPin(ctx context.Context, id string, pin
 	if err := ctx.Err(); err != nil {
 		return nil, Job{}, false, err
 	}
-	done := ctx.Done()
-	cancellationCause := false
-	// Registered before lock defers, so no context method runs under locks.
-	defer func() {
-		if cancellationCause {
-			err = ctx.Err()
-			if err == nil {
-				err = context.Canceled
-			}
-		}
-	}()
-	if !s.lifeMu.TryLock() {
-		return nil, Job{}, false, ErrFinalizationBusy
-	}
-	defer s.lifeMu.Unlock()
-	if s.closed {
-		return nil, Job{}, false, ErrStoreClosed
-	}
-	if !pin.mu.TryLock() {
-		return nil, Job{}, false, ErrFinalizationBusy
-	}
-	defer pin.mu.Unlock()
-	if pin.closed || pin.guarded || !pin.attempted || pin.id != id || pin.root != s.rootAuthority {
-		return nil, Job{}, false, ErrFinalizationChanged
-	}
-	root := s.rootAuthority
-	if !root.mu.TryLock() {
-		return nil, Job{}, false, ErrFinalizationBusy
-	}
-	defer root.mu.Unlock()
-	select {
-	case <-done:
-		cancellationCause = true
-		return nil, Job{}, false, context.Canceled
-	default:
-	}
-	entry := root.uncertainWrites[id]
-	if entry == nil {
-		return nil, Job{}, false, ErrNoUncertainWrite
-	}
-	if entry.inFlight {
-		return nil, Job{}, false, ErrFinalizationBusy
-	}
-	if entry.originalPin != pin || entry.watch != pin.watch || entry.revision != pin.revision || entry.watch.exhausted || entry.watch.revision != entry.revision {
-		return nil, Job{}, false, ErrFinalizationChanged
-	}
-	if root.activeSidecars[id] != 0 {
-		return nil, Job{}, false, ErrFinalizationBusy
-	}
-	if !rootAuthorities.TryLock() {
-		return nil, Job{}, false, ErrFinalizationBusy
-	}
-	defer rootAuthorities.Unlock()
-	if rootAuthorities.byKey[root.key] != root || root.refs < 1 {
-		return nil, Job{}, false, ErrStoreClosed
-	}
-	root.refs++
-	var once sync.Once
-	release := func() { once.Do(func() { releaseRoot(root) }) }
-	claim = &UncertainWrite{root: root, entry: entry, release: release}
-	return claim, cloneJob(entry.job), entry.home == ArchiveFolder, nil
+	return nil, Job{}, false, ErrNoUncertainWrite
 }
