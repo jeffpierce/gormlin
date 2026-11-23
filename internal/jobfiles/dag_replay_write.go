@@ -21,7 +21,7 @@ func (s *Store) createDAGReplay(ctx context.Context, job Job, slot *DAGReplayBeg
 	s.mu.Lock()
 	defer func() {
 		if attempted && !created {
-			s.active = nil
+			s.dropIndexLocked("replay intent write outcome unknown")
 		}
 		s.mu.Unlock()
 		if attempted {
@@ -58,9 +58,7 @@ func (s *Store) createDAGReplay(ctx context.Context, job Job, slot *DAGReplayBeg
 	if err = s.writeEnvelopeLocked(Folder, job); err != nil {
 		return false, true, fmt.Errorf("%w: intent write for %s", ErrDAGReplayUnconfirmed, job.ID)
 	}
-	if s.active != nil {
-		s.active[job.ID] = cloneJob(job)
-	}
+	s.indexPutLocked(job)
 	s.completeEnvelopeWriteLocked(job.ID)
 	slot.Created, created = true, true
 	return
@@ -132,7 +130,7 @@ func (s *Store) replaceDAGReplay(ctx context.Context, expected, next Job, slot *
 	s.mu.Lock()
 	defer func() {
 		if slot.Attempted.ID != "" && !slot.Committed {
-			s.active = nil
+			s.dropIndexLocked("replay result write outcome unknown")
 		}
 		s.mu.Unlock()
 		if slot.Attempted.ID != "" {
@@ -159,9 +157,7 @@ func (s *Store) replaceDAGReplay(ctx context.Context, expected, next Job, slot *
 	if err = s.writeEnvelopeLocked(home, next); err != nil {
 		return fmt.Errorf("%w: result write for %s", ErrDAGReplayUnconfirmed, expected.ID)
 	}
-	if s.active != nil {
-		s.active[next.ID] = cloneJob(next)
-	}
+	s.indexPutLocked(next)
 	s.completeEnvelopeWriteLocked(next.ID)
 	slot.Committed = true
 	return nil

@@ -106,12 +106,10 @@ func (s *Store) ReplaceActiveIfUnchangedDeferred(ctx context.Context, expected, 
 	s.noteFinalizationMutationLocked(expected.ID)
 	s.noteRetainedChangeLocked(expected.ID)
 	if err := s.writeEnvelopeLocked(Folder, next); err != nil {
-		s.active = nil
+		s.dropIndexLocked("replace outcome unknown")
 		return false, attempted, nil, fmt.Errorf("replace job %s could not be confirmed: %w", expected.ID, err)
 	}
-	if s.active != nil {
-		s.active[expected.ID] = cloneJob(next)
-	}
+	s.indexPutLocked(next)
 	s.completeEnvelopeWriteLocked(expected.ID)
 	committed = true
 	return true, attempted, nil, nil

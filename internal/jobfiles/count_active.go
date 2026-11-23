@@ -10,14 +10,14 @@ func (s *Store) CountActive(kind, state string) (int, error) {
 	}
 	defer finish()
 	s.mu.Lock()
-	var failures []jobReadFailure
-	defer func() { s.mu.Unlock(); s.logReadFailures(failures) }()
-	for _, attempt := range s.uncertainWrites {
-		if attempt.job.Kind == kind {
-			return 0, ErrWriteUnconfirmed
-		}
+	defer s.mu.Unlock()
+	if err := s.refuseUncertainListLocked(kind); err != nil {
+		return 0, err
 	}
-	if failures, err = s.ensureActiveLocked(); err != nil {
+	if err := s.awaitActiveLocked(); err != nil {
+		return 0, err
+	}
+	if err := s.refuseUncertainListLocked(kind); err != nil {
 		return 0, err
 	}
 	n := 0

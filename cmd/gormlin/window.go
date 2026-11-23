@@ -6,17 +6,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/assets"
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/hostprocess"
 	"github.com/jeffpierce/gormlin/internal/providerhost"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/shell"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	"github.com/jeffpierce/gormlin/internal/tools/actionlog"
 	computertools "github.com/jeffpierce/gormlin/internal/tools/computeruse"
@@ -28,19 +25,26 @@ const windowCloseTimeout = 5 * time.Second
 // unfinished stages while the same page handler retains valid early requests.
 func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason string, err error) {
 	quitContext := ctx
-	ctx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
-	defer cancel(nil)
 	log := d.log
 	if log == nil {
 		log = slog.Default()
 	}
 	d.log = log
-	folder, hash, err := assets.Materialize(ctx, d.cfg.DataRoot, log)
-	if err != nil {
-		return "", preSurfaceFailure("window-assets", err)
+	// The assets and the native window were started by boot beside the store
+	// stages (window_prelude.go). Until this function joins the prelude, an early
+	// failure must still release the window it may have created.
+	prelude := d.prelude
+	if prelude == nil {
+		return "", preSurfaceFailure("window-assets", errors.New("window prelude was not started by boot"))
 	}
-	log.Info("window receipt", "module", "cli", "receipt", true, "stage", "assets-materialize",
-		"folder", folder, "hash", hash, "build_version", assets.BuildVersion)
+	ctx, cancel := prelude.ctx, prelude.cancel
+	defer cancel(nil)
+	adopted := false
+	defer func() {
+		if !adopted {
+			err = errors.Join(err, prelude.abandon())
+		}
+	}()
 
 	commandJobs, err := buildCommandJobs(ctx, d.homes, d.cfg.DataRoot, log)
 	if err != nil {
@@ -51,7 +55,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	if err != nil {
 		return "", preSurfaceFailure("window-jobs", err)
 	}
-	registry, artifactsDir, workspaceRoot, err := buildToolRegistry(ctx, d.cfg, string(d.standing.ConversationID), commandJobs, jobFiles, d.configAuthority, log)
+	registry, _, workspaceRoot, err := buildToolRegistry(ctx, d.cfg, string(d.standing.ConversationID), commandJobs, jobFiles, d.configAuthority, log)
 	if err != nil {
 		return "", preSurfaceFailure("window-tools", err)
 	}
@@ -93,7 +97,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	d.standing = seam.Conversation{ConversationID: surface.Conversation.ConversationID,
 		StandingAgentID: surface.Conversation.StandingAgentID, HeadID: surface.Conversation.HeadID,
 		Generation: surface.Conversation.Generation}
-	objects, err := openImageObjects(d.cfg.DataRoot)
+	objects, err := openImageObjects(d.cfg.DataRoot) // the same folder the prelude gave the shell
 	if err != nil {
 		return "", preSurfaceFailure("window-objects", err)
 	}
@@ -105,45 +109,22 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	}
 	defer timedTeardown(log, "startup-session", func() { _ = startup.Close() })
 	lanes := bridge.NewLanes(log)
-	// The shell owns the packaged app document. BrowserHomepage belongs to its
-	// separate CEF Browser child and never replaces this shell origin.
-	initialURL := cef.ShellURL + autorunQuery(d)
-	cefLogPath := filepath.Join(d.cfg.DataRoot, "logs", "cef.log")
-	rotateCEFLog(log, cefLogPath) // CEF truncates log_file on open; keep the previous run's.
-	sh, err := shell.StartCEFWindow(ctx, shell.Options{
-		ArtifactsHost: artifactsVirtualHost, ArtifactsFolder: artifactsDir, ObjectsFolder: objects.Root,
-		BrowserCachePath: filepath.Join(d.cfg.DataRoot, "browser"),
-		BrowserLogPath:   cefLogPath,
-		WindowStatePath:  filepath.Join(d.cfg.DataRoot, "window-layout.json"),
-		Title:            "Gormlin " + assets.BuildVersion,
-	})
+	// Join the prelude: the assets and the native window were started by boot
+	// beside the store stages (window_prelude.go), and are normally ready by now.
+	// Ownership and teardown of the window are the same as when it was created here.
+	prelude.join()
+	adopted = true
+	sh := prelude.sh
 	if sh != nil {
 		defer func() { err = errors.Join(err, retainWindowNativeOwner(sh, log)) }()
 	}
-	if err != nil {
-		recordWindowStartupFailure(log, "window-shell-start", err)
+	if prelude.err != nil {
 		closeCtx, stop := context.WithTimeout(context.Background(), windowCloseTimeout)
 		defer stop()
 		_ = lanes.Close(closeCtx)
-		return "", preSurfaceFailure("window-shell-start", err)
+		return "", preSurfaceFailure(prelude.failStage, prelude.err)
 	}
-	host, shellHandle, err := sh.AttachCEFShell(ctx, log, initialURL)
-	attachStage := "window-shell-attach"
-	if err == nil {
-		attachStage = "window-page-channel"
-		err = sh.AttachCEFPageChannel()
-	}
-	if err != nil {
-		recordWindowStartupFailure(log, attachStage, err)
-		closeCtx, stop := context.WithTimeout(context.Background(), windowCloseTimeout)
-		defer stop()
-		_ = sh.Stop(closeCtx)
-		_ = lanes.Close(closeCtx)
-		return "", preSurfaceFailure("window-shell-attach", err)
-	}
-	log.Info("window receipt", "module", "cli", "receipt", true, "stage", "shell-start",
-		"renderer", "cef", "shell_handle", shellHandle, "content_folder", folder,
-		"initial_url", shell.RedactNavigationURL(initialURL))
+	host, shellHandle := prelude.host, prelude.shellHandle
 	harnessSecure := &harnessSecureProbe{}
 	registerHarnessScreenshot(registry, host, shellHandle, objects, harnessSecure, log)
 	w := &windowStartup{publishedCh: make(chan struct{}), ctx: ctx, cancel: cancel, d: d, startup: startup, computer: computer,
@@ -216,7 +197,8 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 		recordWindowStartupFailure(log, "window-diagnostics", err)
 		return "", errors.Join(err, w.shutdown())
 	}
-	w.startAutomaticStartup()
+	// Providers open only once the login environment capture has had its bounded wait (boot_environment_wait.go).
+	w.startAutomaticStartupAfterEnvironment()
 	w.startRecoveryObservers()
 	w.startGoalCheckIns()
 	w.repost()

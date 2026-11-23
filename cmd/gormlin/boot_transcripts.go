@@ -13,7 +13,8 @@ import (
 // openBootTranscriptStore opens <data root>/transcripts before any window,
 // recovery, or headless transcript consumer can read the opened homes. The
 // folder is always the one inside the data root: a copied or moved profile
-// reads its own transcripts, whatever folder an earlier run recorded.
+// reads its own transcripts, whatever folder an earlier run recorded. It does
+// not read jobs; child assignments load separately (loadBootChildOrigins).
 func openBootTranscriptStore(l *homes.Homes, cfg config.Config, profile bootProfile, log *slog.Logger) (*conversation.Store, error) {
 	profileRoot, err := filepath.Abs(filepath.Clean(cfg.DataRoot))
 	if err != nil {
@@ -26,10 +27,13 @@ func openBootTranscriptStore(l *homes.Homes, cfg config.Config, profile bootProf
 	}
 	log.Info("transcript authority selected", "module", "conversation", "receipt", true,
 		"authority", "plaintext-jsonl", "root", root)
-	// Child assignment jobs of earlier runs are read once here, so lookups that
-	// cannot reach a Store already know every child (conversation/child_state.go).
-	if err := store.LoadChildOrigins(); err != nil {
-		return nil, fmt.Errorf("load child assignments: %w", err)
-	}
 	return store, nil
+}
+
+// loadBootChildOrigins reads the child assignment jobs of earlier runs once, so
+// lookups that cannot reach a Store already know every child
+// (conversation/child_state.go). It needs the settled jobs index, so boot runs it
+// after the interrupted-work settle (boot_parallel.go), not inside the store open.
+func loadBootChildOrigins(store *conversation.Store) error {
+	return store.LoadChildOrigins()
 }

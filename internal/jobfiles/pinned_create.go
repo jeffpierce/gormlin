@@ -59,7 +59,7 @@ func (s *Store) createPinnedWithInspector(ctx context.Context, expected Retained
 			s.completeEnvelopeWriteLocked(prepared.ID)
 		}
 		if attempted && !committed {
-			s.active = nil
+			s.dropIndexLocked("pinned create outcome unknown")
 		}
 		pin.unlockAttempt(s)
 		if cancellationCause {
@@ -118,9 +118,7 @@ func (s *Store) createPinnedWithInspector(ctx context.Context, expected Retained
 	if err = s.writeInstalledEnvelopeOutsideRootLocked(entry); err != nil {
 		return false, true, fmt.Errorf("create job %s could not be confirmed: %w", prepared.ID, err)
 	}
-	if s.active != nil {
-		s.active[prepared.ID] = cloneJob(prepared)
-	}
+	s.indexPutLocked(prepared)
 	s.completeEnvelopeWriteLocked(prepared.ID)
 	committed = true
 	return true, true, nil
