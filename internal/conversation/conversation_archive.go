@@ -115,6 +115,9 @@ func (s *Store) archiveQuiet(ctx context.Context, cmd seam.ConversationArchiveCo
 
 // archiveQuietSized is archiveQuiet that also says how many bytes the transcript was and was stored as.
 func (s *Store) archiveQuietSized(ctx context.Context, cmd seam.ConversationArchiveCommand, lineage []seam.OpaqueID, sizes *archiveSizes) (seam.ConversationArchiveReply, error) {
+	// The catalog push goes out after hub.action is released (deferred calls run last-in first).
+	ctx, flushNotifications := stateNotificationScope(ctx)
+	defer flushNotifications()
 	hub.action.Lock()
 	defer hub.action.Unlock()
 	files, err := s.archiveFiles()
@@ -149,6 +152,7 @@ func (s *Store) archiveQuietSized(ctx context.Context, cmd seam.ConversationArch
 	}
 	*sizes = moved
 	dropped, err := dropConversationState(cmd.ConversationID, false)
+	hub.bumpCatalog(ctx) // the archived conversation leaves the list
 	mainMoved, routeErr := s.moveRoutesOff(ctx, cmd.ConversationID, "archived")
 	s.logArchive("archived", cmd, rep, "original_bytes", sizes.original, "compressed_bytes", sizes.compressed, "tabs_removed", dropped.tabs, "attachments_closed", dropped.attachments, "frames_dropped", dropped.frames,
 		"memory_dropped", dropped.memory, "main_moved_for", mainMoved)
@@ -165,6 +169,9 @@ func (s *Store) archiveQuietSized(ctx context.Context, cmd seam.ConversationArch
 // work held for it resumes, and the messages it had queued come back for review.
 // One that is already active is answered as unarchived.
 func (s *Store) UnarchiveConversation(ctx context.Context, cmd seam.ConversationArchiveCommand) (seam.ConversationArchiveReply, error) {
+	// The catalog push goes out after hub.action is released (deferred calls run last-in first).
+	ctx, flushNotifications := stateNotificationScope(ctx)
+	defer flushNotifications()
 	hub.action.Lock()
 	defer hub.action.Unlock()
 	files, err := s.archiveFiles()
@@ -199,7 +206,7 @@ func (s *Store) UnarchiveConversation(ctx context.Context, cmd seam.Conversation
 	if err != nil {
 		return s.refuseArchive("unarchive", cmd, err)
 	}
-	hub.bumpCatalog()
+	hub.bumpCatalog(ctx)
 	restored := s.restoreConversationInbox(ctx, files, cmd.ConversationID)
 	s.logArchive("unarchived", cmd, rep, "inbox_items_restored", restored)
 	signalWork(WorkChangeUnarchive)
@@ -227,6 +234,9 @@ func (s *Store) deleteWhenQuiet(ctx context.Context, cmd seam.ConversationArchiv
 }
 
 func (s *Store) deleteQuiet(ctx context.Context, cmd seam.ConversationArchiveCommand, lineage []seam.OpaqueID) (seam.ConversationArchiveReply, error) {
+	// The catalog push goes out after hub.action is released (deferred calls run last-in first).
+	ctx, flushNotifications := stateNotificationScope(ctx)
+	defer flushNotifications()
 	hub.action.Lock()
 	defer hub.action.Unlock()
 	files, err := s.archiveFiles()
@@ -258,6 +268,7 @@ func (s *Store) deleteQuiet(ctx context.Context, cmd seam.ConversationArchiveCom
 		return s.refuseArchive("delete", cmd, err)
 	}
 	dropped, err := dropConversationState(cmd.ConversationID, true)
+	hub.bumpCatalog(ctx) // the deleted conversation leaves the list
 	moved, routeErr := s.moveRoutesOff(ctx, cmd.ConversationID, "deleted")
 	s.logArchive("deleted", cmd, rep, "was_archived", archived, "tabs_removed", dropped.tabs, "frames_dropped", dropped.frames,
 		"memory_dropped", dropped.memory, "main_moved_for", moved)

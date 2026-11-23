@@ -28,6 +28,7 @@ func (h *contextHub) agentsRoutedTo(id seam.OpaqueID) ([]string, error) {
 // dropConversationState removes the conversation from the saved window tabs,
 // the open attachments, the tab presentation and the frame book. forever also
 // removes its saved workspace. The catalog itself is the transcript folder.
+// The callers bump the catalog revision (and push it) once this returns.
 func dropConversationState(id seam.OpaqueID, forever bool) (droppedState, error) {
 	var out droppedState
 	live.mu.Lock()
@@ -51,7 +52,6 @@ func dropConversationState(id seam.OpaqueID, forever bool) (droppedState, error)
 
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
-	hub.catalogRev++
 	entry, found, err := hub.windowLocked()
 	if err != nil {
 		return out, err

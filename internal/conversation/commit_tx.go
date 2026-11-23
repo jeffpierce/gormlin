@@ -108,7 +108,7 @@ func commitPairCore(ctx context.Context, req CommitRequest) (result CommitResult
 	// The batch route reader holds commitMu as well as the catalog action
 	// owner. Publish head invalidation before releasing this commit boundary.
 	if !found {
-		hub.bumpCatalog()
+		hub.bumpCatalog(ctx)
 	}
 	// Return the canonical committed metadata, not this invocation's clock.
 	// The exact historical head may no longer be the newest head on a retry.

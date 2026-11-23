@@ -33,7 +33,7 @@ func (s *Store) moveRoutesOff(ctx context.Context, id seam.OpaqueID, action stri
 		if err != nil {
 			return moved, err
 		}
-		if _, _, err = hub.setRoute(agent, root.ConversationID); err != nil {
+		if _, _, err = hub.setRoute(ctx, agent, root.ConversationID); err != nil {
 			return moved, err
 		}
 		s.log.Info("conversation: Main moved to a new conversation", "module", "conversation", "receipt", true,
@@ -42,7 +42,7 @@ func (s *Store) moveRoutesOff(ctx context.Context, id seam.OpaqueID, action stri
 		moved = append(moved, agent)
 	}
 	if len(moved) > 0 {
-		hub.bumpCatalog()
+		hub.bumpCatalog(ctx)
 	}
 	return moved, nil
 }

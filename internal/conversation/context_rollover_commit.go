@@ -131,6 +131,7 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 		record.view.Cause = ""
 		view = record.view
 		hub.mu.Unlock()
+		hub.bumpCatalog(ctx) // the finished successor is listed now
 		signalWork(WorkChangeRollover)
 		notifyRolloverCommitted(ctx, view)
 		return view, nil
@@ -173,7 +174,9 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 	view = committed
 	hub.bootstraps[successor.ConversationID] = rolloverBootstrap{command: commandID, content: view.Bootstrap}
 	hub.catalogRev++
+	rev := hub.catalogRev
 	hub.mu.Unlock()
+	notifyCatalogContext(ctx, rev)
 	if _, err = s.completeRolloverSuccessorRecorded(ctx, files, fact, record); err != nil {
 		s.log.Error("conversation.context_rollover.successor_incomplete", "module", "conversation", "command_id", commandID,
 			"successor_conversation_id", successor.ConversationID, "cause", err.Error())
@@ -184,10 +187,12 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 	}
 	hub.mu.Lock()
 	hub.catalogRev++ // the successor is a listed conversation only now
+	rev = hub.catalogRev
 	record.settling = false
 	record.view.Cause = ""
 	view = record.view
 	hub.mu.Unlock()
+	notifyCatalogContext(ctx, rev) // the sidebar lists the successor
 	signalWork(WorkChangeRollover)
 	notifyRolloverCommitted(ctx, view)
 	s.log.Info("conversation.context_rollover.committed", "module", "conversation", "command_id", commandID,

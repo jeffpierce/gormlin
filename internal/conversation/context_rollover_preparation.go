@@ -58,8 +58,11 @@ func (s *Store) prepareContextRollover(ctx context.Context, id seam.OpaqueID) er
 // finishRolloverPreparation requires both hub.action and childCloseoutMu.
 func (s *Store) finishRolloverPreparation(ctx context.Context, id, source seam.OpaqueID) error {
 	err := s.markCloseoutRollover(ctx, source, id)
+	var causeChanged bool
+	var predecessor string
 	hub.mu.Lock()
 	if record := hub.rollovers[id]; record != nil && record.preparing {
+		before := record.view.Cause
 		if err == nil {
 			record.preparing = false
 			record.view.Cause = ""
@@ -67,8 +70,13 @@ func (s *Store) finishRolloverPreparation(ctx context.Context, id, source seam.O
 			record.view.Cause = "Child result closeout could not be saved; retrying."
 		}
 		record.view.UpdatedAt = time.Now().UTC()
+		causeChanged, predecessor = record.view.Cause != before, string(record.view.Predecessor.ConversationID)
 	}
 	hub.mu.Unlock()
+	if causeChanged {
+		// The old tab shows this cause from its context status read, which runs on the predecessor's activity push.
+		notifyActivityContext(ctx, predecessor)
+	}
 	if err != nil {
 		s.log.Error("conversation.context_rollover.closeout_prepare_failed", "module", "conversation", "command_id", id, "source_operation_id", source, "cause", err.Error(), "effect", "rollover preparation will be retried")
 		return fmt.Errorf("prepare child result closeout: %w", err)

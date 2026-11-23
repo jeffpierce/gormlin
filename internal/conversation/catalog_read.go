@@ -78,8 +78,8 @@ func agentMain(_ context.Context, agentID, conversationID seam.OpaqueID) (bool, 
 }
 
 // bumpCatalogRevision advances the in-process catalog revision.
-func bumpCatalogRevision(_ context.Context) error {
-	hub.bumpCatalog()
+func bumpCatalogRevision(ctx context.Context) error {
+	hub.bumpCatalog(ctx)
 	return nil
 }
 

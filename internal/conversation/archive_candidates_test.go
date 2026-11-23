@@ -45,7 +45,7 @@ func TestArchiveCandidatesExcludeEveryBusyCase(t *testing.T) {
 		"held_dag":            {jobCase("dag", "held"), func(c ArchiveCandidate) bool { return c.RunningChildOrDAG }},
 		"live_worker_command": {jobCase("command", "running"), func(c ArchiveCandidate) bool { return c.LiveWorker }},
 		"agent_main": {func(t *testing.T, s *Store, c seam.ConversationCoordinate) func() {
-			if _, _, err := hub.setRoute(string(c.StandingAgentID), c.ConversationID); err != nil {
+			if _, _, err := hub.setRoute(context.Background(), string(c.StandingAgentID), c.ConversationID); err != nil {
 				t.Fatal(err)
 			}
 			return func() {}

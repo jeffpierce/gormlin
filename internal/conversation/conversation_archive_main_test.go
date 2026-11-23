@@ -51,7 +51,7 @@ func TestArchiveOrDeleteMainMovesTheRoute(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, _, err = hub.setRoute(string(from.StandingAgentID), from.ConversationID); err != nil {
+			if _, _, err = hub.setRoute(ctx, string(from.StandingAgentID), from.ConversationID); err != nil {
 				t.Fatal(err)
 			}
 			for _, target := range []seam.OpaqueID{prime.Target.ConversationID, from.ConversationID} {

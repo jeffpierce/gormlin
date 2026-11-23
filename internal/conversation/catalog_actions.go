@@ -61,7 +61,7 @@ func (s *Store) catalogAction(ctx context.Context, action string, owner seam.Cat
 }
 
 // selectRoute retargets the standing route.
-func selectRoute(_ context.Context, r seam.StandingRoute, target seam.OpaqueID) error {
-	_, _, err := hub.setRoute(r.RouteKey, target)
+func selectRoute(ctx context.Context, r seam.StandingRoute, target seam.OpaqueID) error {
+	_, _, err := hub.setRoute(ctx, r.RouteKey, target)
 	return err
 }

@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -45,7 +46,13 @@ func (h *contextHub) route(key string) (hubRoute, error) {
 
 // setRoute points key's standing route at conversation. A new route starts at
 // revision 1; a retarget bumps it. Unchanged targets change nothing.
-func (h *contextHub) setRoute(key string, conversation seam.OpaqueID) (hubRoute, bool, error) {
+func (h *contextHub) setRoute(ctx context.Context, key string, conversation seam.OpaqueID) (hubRoute, bool, error) {
+	var pushed int64 // the list shows which conversation is Main: tell the sidebar once hub.mu is released
+	defer func() {
+		if pushed != 0 {
+			notifyCatalogContext(ctx, pushed)
+		}
+	}()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if err := h.loadRoutesLocked(); err != nil {
@@ -81,6 +88,7 @@ func (h *contextHub) setRoute(key string, conversation seam.OpaqueID) (hubRoute,
 	}
 	h.routes[key] = r
 	h.catalogRev++
+	pushed = h.catalogRev
 	h.log.Info("conversation: standing route set", "module", "conversation", "route_key", key,
 		"conversation_id", conversation, "previous_conversation_id", previous, "route_revision", r.revision,
 		"catalog_revision", h.catalogRev)
