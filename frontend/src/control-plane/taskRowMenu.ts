@@ -20,8 +20,6 @@ export interface TaskRowFacts {
   /** From taskControls: the same rule as the details' Cancel task and Start fresh retry buttons. */
   readonly canCancel: boolean;
   readonly canRetry: boolean;
-  /** A task control command is in flight; the details' buttons are disabled until it answers. */
-  readonly busy: boolean;
   /** The current attempt waits on an open worker hold (the row's Rule on it). */
   readonly hasHold: boolean;
   readonly opening: boolean;
@@ -42,12 +40,12 @@ export function taskRowMenu(facts: TaskRowFacts): RowMenuChoice<TaskRowMenuKey>[
   if (change && facts.canReview) add('review_change', 'Review change', 'open', change);
   if (facts.hasHold) add('rule', 'Rule on hold', 'act', task.task_id);
   if (steerableAttempt(current)) add('steer', 'Steer worker…', 'act', current.operation_id);
-  if (facts.canRetry && !facts.busy) add('retry', retryLabel(current), 'act', task.task_id);
+  if (facts.canRetry) add('retry', retryLabel(current), 'act', task.task_id);
   add('copy_task_id', 'Copy task ID', 'copy', task.task_id);
   if (current) add('copy_attempt_id', 'Copy attempt ID', 'copy', current.attempt_id);
   if (current?.operation_id) add('copy_operation_id', 'Copy operation ID', 'copy', current.operation_id);
   if (facts.logPath) add('copy_log_path', 'Copy log path', 'copy', task.task_id);
-  if (facts.canCancel && !facts.busy) add('cancel', 'Cancel task', 'danger', task.task_id);
+  if (facts.canCancel) add('cancel', 'Cancel task', 'danger', task.task_id);
   return items;
 }
 
@@ -63,9 +61,8 @@ export interface LaneFacts {
   readonly opening: boolean;
   readonly taskId?: string;
   readonly attempt?: DAGAttemptSnapshot;
-  /** The lane's Stop rule, and whether a task command is already in flight. */
+  /** The lane's Stop rule. */
   readonly canStop: boolean;
-  readonly stopBusy: boolean;
   readonly canDismiss: boolean;
 }
 
@@ -81,6 +78,6 @@ export function laneMenu(facts: LaneFacts): RowMenuChoice<LaneMenuKey>[] {
   if (facts.taskId) add('copy_task_id', 'Copy task ID', 'copy', facts.taskId);
   if (facts.attempt) add('copy_attempt_id', 'Copy attempt ID', 'copy', facts.attempt.attempt_id);
   if (facts.attempt?.operation_id) add('copy_operation_id', 'Copy operation ID', 'copy', facts.attempt.operation_id);
-  if (facts.canStop && !facts.stopBusy && facts.taskId) add('stop', 'Stop task', 'danger', facts.taskId);
+  if (facts.canStop && facts.taskId) add('stop', 'Stop task', 'danger', facts.taskId);
   return items;
 }

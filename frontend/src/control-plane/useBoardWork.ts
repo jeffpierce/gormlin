@@ -14,6 +14,7 @@ import { useArchivedJobs } from './useArchivedJobs';
 import { readBoardGoals } from './boardGoals';
 import { readBoardJobs, readBoardRoster } from './boardWorkReads';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { controlDispositionText } from './controlDisposition';
 import { readFailureCause, reportBoardReadFailure, reportBoardReadRecovered } from './boardReadFailure';
 import { childStopNotice, conversationRows, dagRunRow, heartbeatRow, isAgentStepJob, jobRow, rosterRow, setupJobRow, splitRows, type BoardRow } from './boardWork';
 
@@ -44,8 +45,9 @@ async function readSetupJobs(client: HostClient): Promise<{ jobs: OllamaSetupJob
   return { jobs: rows, partial: false };
 }
 
-const goalCommand = (action: 'pause' | 'resume' | 'stop', goal: { readonly goalId: string; readonly revision: number }) =>
-  ({ schema_version: 'gormlin.goals.apply.v1', command_id: crypto.randomUUID(), action, goal_id: goal.goalId, goal_revision: goal.revision }) as const;
+// Pause, resume and stop name the goal only: the host acts on its current state, with no revision to match.
+const goalCommand = (action: 'pause' | 'resume' | 'stop', goal: { readonly goalId: string }) =>
+  ({ schema_version: 'gormlin.goals.apply.v1', command_id: crypto.randomUUID(), action, goal_id: goal.goalId }) as const;
 const messageOf = (cause: unknown, fallback: string): string => {
   if (typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string' && cause.message) return cause.message;
   return fallback;
@@ -154,7 +156,6 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
   const archived = useArchivedJobs(client, useCallback(() => { void read(); refreshRuns(); }, [read, refreshRuns]));
 
   const stop = useCallback(async (row: BoardRow) => {
-    if (row.setupJob && !setupIsCurrent(row.setupJob)) return;
     const request = row.stop;
     if (request.kind === 'none') return;
     setBusy((current) => new Map(current).set(row.key, 'stop'));
@@ -166,7 +167,11 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
         if ((await client.cancel(request.operationId)).outcome === 'not_found') notice = notActive;
       } else if (request.kind === 'child') {
         notice = childStopNotice(await client.stopChild(request.row.work_origin_id, request.row.operation_id));
-      } else if (request.kind === 'dag-run') await client.stopDAGRun({ command_id: crypto.randomUUID(), action: 'stop_run', run_id: request.run.run_id, expected_run_revision: request.run.revision });
+      } else if (request.kind === 'dag-run') {
+        // A repeat is a success said in plain words: already stopping, already stopped.
+        const reply = await client.stopDAGRun({ command_id: crypto.randomUUID(), action: 'stop_run', run_id: request.run.run_id });
+        if (reply.disposition?.startsWith('already_')) notice = controlDispositionText(reply.disposition);
+      }
       else if (request.kind === 'embedding-setup') {
         let command = setupStopCommands.current.get(row.key);
         if (!command) { command = crypto.randomUUID(); setupStopCommands.current.set(row.key, command); }
@@ -177,7 +182,8 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
         if (outcome.follow_up_failure) notice = `Stop saved; follow-up failed: ${outcome.follow_up_failure.cause}`;
       } else {
         // The Stop was saved; what it did is seen by the job stopping. The host's notes on its replay bookkeeping are not news.
-        await client.jobsCancel({ job_id: request.job.job_id, job_attempt_id: request.job.job_attempt_id, command_id: crypto.randomUUID(), expected_revision: request.job.control_revision });
+        const reply = await client.jobsCancel({ job_id: request.job.job_id, job_attempt_id: request.job.job_attempt_id, command_id: crypto.randomUUID() });
+        if (reply.disposition?.startsWith('already_')) notice = controlDispositionText(reply.disposition);
       }
       if (notice) setStopErrors((current) => ({ ...current, [row.key]: notice }));
       await read(); refreshRuns();
@@ -186,7 +192,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     } finally {
       setBusy((current) => { const next = new Map(current); next.delete(row.key); return next; });
     }
-  }, [client, read, refreshRuns, setupIsCurrent]);
+  }, [client, read, refreshRuns]);
 
   const acknowledgeSetup = useCallback(async (job: OllamaSetupJob) => {
     if (!setupIsCurrent(job) || setupAcknowledgmentBlocked(job)) return;

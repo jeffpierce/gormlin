@@ -10,6 +10,7 @@ import { controlPlaneError } from './useControlPlane';
 import type { BoardLaneDismissalController } from './useBoardLaneDismissal';
 import type { DAGTaskActions } from './useDAGTaskActions';
 import { reasonText } from './reasonText';
+import { controlDispositionText } from './controlDisposition';
 import { indicator, taskShownState } from './DAGJobsShared';
 import { useNow } from './useNow';
 import { useRowMenu } from '../primitives/menu';
@@ -125,13 +126,13 @@ export function BoardAgentLane({ agent, tasks, parentConversationId, conversatio
     : laneDismissal.reason === 'work_unsettled' ? 'work_unsettled' : undefined;
   const dismissBusy = dismissal.dismissing(agent.standing_agent_id);
   const stopScopeMatches = taskActions.scope?.run_id === runId && taskActions.scope?.task_id === task?.task_id;
-  const stopBusy = taskActions.pending;
-  const canStop = Boolean(task && attempt) && attempt !== undefined && cancelableAttemptStates.has(attempt.state) && !attempt.cancel_requested && !runStopRequested;
-  const stopRequested = attempt?.cancel_requested === true;
-  const stopLabel = stopScopeMatches && taskActions.pending ? 'Stopping…' : stopRequested ? 'Stop requested' : 'Stop';
+  // Stop stays offered while the attempt is unfinished, whatever was already requested or read: a repeat is a success.
+  const canStop = Boolean(task && attempt) && attempt !== undefined && cancelableAttemptStates.has(attempt.state);
+  const stopRequested = attempt?.cancel_requested === true || runStopRequested;
+  const stopLabel = stopScopeMatches && taskActions.pending ? 'Stopping…' : stopRequested ? 'Stopping' : 'Stop';
   const stopTask = () => {
-    if (!task || !attempt || !canStop) return;
-    const command: DAGTaskCommand = { command_id: crypto.randomUUID(), action: 'cancel', run_id: runId, task_id: task.task_id, expected_attempt_id: attempt.attempt_id };
+    if (!task || !canStop) return;
+    const command: DAGTaskCommand = { command_id: crypto.randomUUID(), action: 'cancel', run_id: runId, task_id: task.task_id };
     void taskActions.issue(command);
   };
   const idle = statusWord === 'Idle';
@@ -139,7 +140,7 @@ export function BoardAgentLane({ agent, tasks, parentConversationId, conversatio
   const steer = () => { setExpanded(true); requestAnimationFrame(() => { revealSteerInput(laneRef.current); }); };
   const menu = useRowMenu({ surface: 'board', kind: 'agent_lane', state: statusWord.toLowerCase(), id: agent.standing_agent_id, label: `Agent actions for ${agentName}` },
     bindRowMenu(laneMenu({ agentId: agent.standing_agent_id, childId, parentOnly, parentConversationId, opening: opening !== null, taskId: task?.task_id, attempt,
-      canStop, stopBusy, canDismiss: !dismissal.pending && dismissDisabledReason === undefined }), {
+      canStop, canDismiss: !dismissal.pending && dismissDisabledReason === undefined }), {
       open_conversation: () => { void openConversation(childId); }, open_parent: () => { void openConversation(parentConversationId); },
       show_task: () => { if (task) onInspect(task.task_id); }, steer, dismiss: () => dismissal.dismiss(agent.standing_agent_id), stop: stopTask,
       copy_task_id: () => copyFromRowMenu(task?.task_id ?? '', 'task ID', 'board'), copy_attempt_id: () => copyFromRowMenu(attempt?.attempt_id ?? '', 'attempt ID', 'board'),
@@ -161,11 +162,12 @@ export function BoardAgentLane({ agent, tasks, parentConversationId, conversatio
       <div className="boardLane__actions">
         {!parentOnly && childId && <button type="button" onClick={() => { void openConversation(childId); }} disabled={opening !== null}
           aria-label={`Open child conversation for ${navigationTitle}`}>{opening === childId ? 'Opening…' : 'Open tab'}</button>}
-        {(canStop || stopRequested) && <button type="button" className="boardLane__stop" onClick={stopTask} disabled={!canStop || stopBusy}
+        {canStop && <button type="button" className="boardLane__stop" onClick={stopTask}
           aria-label={`${stopLabel} for ${agentName}'s current task`}>{stopLabel}</button>}
       </div>
     </div>
     {error && <p className="boardSurface__error" role="alert"><CodedMessage text={error} /></p>}
+    {stopScopeMatches && taskActions.receipt && !taskActions.error && <p className="boardSurface__muted" role="status">{controlDispositionText(taskActions.receipt.disposition)}</p>}
     {stopScopeMatches && taskActions.error && <p className="boardSurface__error" role="alert">Stop: {taskActions.error}</p>}
     {expanded && <div className="boardLane__details">
       {tasks.length > 0 ? <ul>{tasks.map((item) => <li key={item.task_id}>

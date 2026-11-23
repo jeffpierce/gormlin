@@ -11,8 +11,6 @@ export interface TaskMenuContext {
   readonly holds: readonly DAGHoldSnapshot[];
   readonly selectedTaskId: string;
   readonly taskActions: DAGTaskActions;
-  /** The run observation is stale (its last read failed). */
-  readonly stale: boolean;
   readonly onSelectTask: (taskId: string) => void;
   readonly onOpenBoard: () => void;
   readonly onOpenConversation: (id: string) => Promise<void>;
@@ -34,15 +32,14 @@ const detailsOf = (taskId: string): Element | null => document.querySelector(`[d
  */
 export function taskMenuItems(context: TaskMenuContext, task: DAGTaskSnapshot, row?: TaskRowOpen): RowMenuItem[] {
   const hasHold = taskHasActiveHold(context.run, task, context.holds);
-  const { current, canCancel, canRetry, localRetry } = taskControls({ task, stale: context.stale, stopRequested: context.run.stop_requested === true, hasHold });
-  const busy = context.taskActions.pending;
+  const { current, canCancel, canRetry, localRetry } = taskControls({ task });
   const control = (action: 'cancel' | 'retry') => {
     if (!current) return;
     context.revealTask(task.task_id);
-    void context.taskActions.issue(taskControlCommand(context.run.run_id, task.task_id, current.attempt_id, action, false, localRetry));
+    void context.taskActions.issue(taskControlCommand(context.run.run_id, task.task_id, action, false, localRetry));
   };
   const conversationId = current?.child.conversation_id ?? '';
-  return bindRowMenu(taskRowMenu({ task, selected: task.task_id === context.selectedTaskId, canCancel, canRetry, busy, hasHold,
+  return bindRowMenu(taskRowMenu({ task, selected: task.task_id === context.selectedTaskId, canCancel, canRetry, hasHold,
     opening: row?.opening ?? false, canReview: context.reviewProposal !== undefined, logPath: context.run.log_export?.path }), {
     show_details: () => context.revealTask(task.task_id),
     open_conversation: () => { if (row) row.open(conversationId); else openFromRowMenu(context.onOpenConversation, conversationId, 'jobs'); },

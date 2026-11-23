@@ -12,6 +12,7 @@ import { agentName, dateText, indicator, taskShownState } from './DAGJobsShared'
 import type { DAGTaskActions } from './useDAGTaskActions';
 import { controlPlaneError } from './useControlPlane';
 import { reasonText } from './reasonText';
+import { controlDispositionText } from './controlDisposition';
 import { retryLabel, taskControlCommand, taskControls } from './taskControls';
 
 const terminalStates = new Set(['completed', 'failed', 'cancelled']);
@@ -22,19 +23,18 @@ const attemptName = (task: DAGTaskSnapshot | undefined, attemptId: string): stri
   return ordinal === undefined ? 'earlier attempt' : `attempt ${ordinal}`;
 };
 
-export function DAGJobsTaskDetails({ client, run, task, agents, stopRequested, hasHold, taskActions, stale, onOpenConversation, onOpenBoard, onSelectTask }: {
-  readonly client: HostClient; readonly run: DAGRunSnapshot; readonly task: DAGTaskSnapshot; readonly agents: readonly DAGAgentSummary[]; readonly stopRequested: boolean;
-  readonly hasHold: boolean; readonly taskActions: DAGTaskActions; readonly stale: boolean;
+export function DAGJobsTaskDetails({ client, run, task, agents, hasHold, taskActions, onOpenConversation, onOpenBoard, onSelectTask }: {
+  readonly client: HostClient; readonly run: DAGRunSnapshot; readonly task: DAGTaskSnapshot; readonly agents: readonly DAGAgentSummary[];
+  readonly hasHold: boolean; readonly taskActions: DAGTaskActions;
   readonly onOpenConversation: (conversationId: string) => Promise<void>; readonly onOpenBoard: () => void; readonly onSelectTask: (taskId: string) => void;
 }) {
-  const { current, abandonment, canCancel, canRetry, localRetry } = taskControls({ task, stale, stopRequested, hasHold });
+  const { current, abandonment, canCancel, canRetry, localRetry } = taskControls({ task });
   const [opening, setOpening] = useState<string | null>(null);
   const [openError, setOpenError] = useState<{ readonly conversationId: string; readonly message: string } | null>(null);
   const actionMatches = taskActions.scope === null || (taskActions.scope.run_id === run.run_id && taskActions.scope.task_id === task.task_id);
-  const busy = taskActions.pending;
   const runControl = (action: 'cancel' | 'retry', acknowledged = false) => {
     if (!current) return;
-    void taskActions.issue(taskControlCommand(run.run_id, task.task_id, current.attempt_id, action, acknowledged, localRetry));
+    void taskActions.issue(taskControlCommand(run.run_id, task.task_id, action, acknowledged, localRetry));
   };
   const openChild = async (conversationId: string) => {
     setOpening(conversationId); setOpenError(null);
@@ -51,12 +51,13 @@ export function DAGJobsTaskDetails({ client, run, task, agents, stopRequested, h
     {(task.spec.depends_on.length > 0 || task.spec.reviews) && <dl className="dagJobs__facts">{task.spec.depends_on.length > 0 && <><dt>Depends on</dt><dd>{task.spec.depends_on.map((key) => taskByKey.get(key)?.spec.title || key).join(', ')}</dd></>}{task.spec.reviews && <><dt>Reviews</dt><dd>{taskByKey.get(task.spec.reviews)?.spec.title || task.spec.reviews}</dd></>}</dl>}
     <p className="dagJobs__instructions">{task.spec.instructions}</p>
     <div className="dagJobs__actions">
-      {canCancel && <button type="button" disabled={busy} onClick={() => { void runControl('cancel'); }}>Cancel task</button>}
-      {canRetry && <button type="button" disabled={busy} onClick={() => { void runControl('retry'); }}>{retryLabel(current)}</button>}
+      {canCancel && <button type="button" onClick={() => { void runControl('cancel'); }}>{current?.cancel_requested ? 'Cancel again' : 'Cancel task'}</button>}
+      {canRetry && <button type="button" onClick={() => { void runControl('retry'); }}>{retryLabel(current)}</button>}
       {/* Clicking Retry is the decision: the command carries the release receipt the host asks for, with no extra checkbox. */}
-      {localRetry && <button type="button" disabled={busy || stale} onClick={() => { runControl('retry', true); }}>Retry as new task</button>}
+      {localRetry && <button type="button" onClick={() => { runControl('retry', true); }}>Retry as new task</button>}
       {hasHold && <button type="button" onClick={() => { onSelectTask(task.task_id); onOpenBoard(); }}>Rule on it</button>}
     </div>
+    {actionMatches && taskActions.receipt && !taskActions.error && <p className="dagJobs__status" role="status">{controlDispositionText(taskActions.receipt.disposition)}</p>}
     {actionMatches && taskActions.error && <p className="dagJobs__error" role="alert"><CodedMessage text={taskActions.error} /></p>}
     {current?.operation_id && <div data-worker-controls=""><WorkerControlsDisclosure client={client} operationId={current.operation_id} terminal={terminalStates.has(current.state) || abandonment !== undefined} /></div>}
     {current?.child.conversation_id && <DAGJobsCostCoverage client={client} attempt={current} />}

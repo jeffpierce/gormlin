@@ -1,11 +1,11 @@
-import type { DAGCreateCommand, DAGTaskCommand } from '../bridge/generated/dag.gen';
+import type { DAGCreateCommand } from '../bridge/generated/dag.gen';
 
-export type RetainedDAGMutation =
-  | { contextKey: string; kind: 'create'; payload: DAGCreateCommand; held?: boolean; reason?: string }
-  | { contextKey: string; kind: 'control'; payload: DAGTaskCommand };
+// Only a create is kept: the host dedupes it by command id, so sending the same payload again cannot make a second
+// run. Stop, cancel and retry are never kept; they act at once and a repeat press is a success.
+export type RetainedDAGMutation = { contextKey: string; kind: 'create'; payload: DAGCreateCommand };
 
 // Admin conditionally unmounts the panel; this page-session state keeps an
-// unresolved operation visible when the operator returns to it.
+// unconfirmed create visible when the operator returns to it.
 let retained: RetainedDAGMutation | null = null;
 const listeners = new Set<() => void>();
 export const readRetainedDAGMutation = () => retained;

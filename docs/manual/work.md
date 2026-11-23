@@ -78,7 +78,7 @@ The state word is one of `running`, `pending`, `holding`, `completed`, `failed`,
 Buttons on a row:
 
 - **Open tab** opens the conversation behind the row. It is greyed out, with the reason on hover, when the host did not report one.
-- **Stop** asks the host to stop that exact piece of work (a conversation turn, a helper, a whole run, a command, a goal). It reads "Stopping…" while the request is in flight. If a row cannot be stopped, the reason shows under the row: "Stop already requested.", "This worker is not running." and so on.
+- **Stop** asks the host to stop that exact piece of work (a conversation turn, a helper, a whole run, a command, a goal). It reads "Stopping…" while the request is in flight. Stop is never greyed out because a read failed, a refresh is pending or a Stop was already sent: it is offered whenever the work is still going, it acts at once, and pressing it again is fine. A repeat says so in plain words ("Already stopping", "Already stopped"). If a row cannot be stopped because the work is over, the reason shows under the row: "This worker is not running.", "This run has finished." and so on.
 - **Pause** and **Resume** appear on goal rows only. See [Goals](goals.md).
 
 Clicking a run's name opens its detail underneath the lists (see [Run detail](#run-detail-on-the-board)).
@@ -109,6 +109,8 @@ Choose a run (click its name, or use the **Selected run** menu) and **Run detail
 
 A run is a list of tasks. Each task has a key, a title, instructions, an agent, a model, and the keys of the tasks it depends on. A task starts only when everything it depends on has finished. A task can also be marked as reviewing another task, which is covered in [Reviewer verdicts](#reviewer-verdicts-and-escalation).
 
+If Gormlin cannot confirm that a run you created by hand was saved, Admin says "Run creation was not confirmed. Send it again" and offers **Send again**. It is the same request with the same command id, and the host recognizes that id, so sending it again cannot create the run twice. Nothing is held for you to reconcile.
+
 ### Run and task states
 
 A run shows one of: Pending, Planning, Awaiting approval, Running, Complete, Failed, Canceled, plus `held` and `interrupted`. A task shows `pending`, `ready`, `running`, `held`, `completed`, `failed`, `cancelled` or `interrupted`. When a task's reason adds something, it shows under the task as "Reason: ...".
@@ -128,7 +130,7 @@ Opening a task in the table expands it with **Rule on it** (when it has an open 
 
 Selecting a task shows its key, **Depends on**, **Reviews** (for a reviewer task), the instructions, and then:
 
-- **Cancel current attempt** (while the attempt is pending, ready, running or held, with no hold waiting for you) sends a cancel request. Wording is deliberate: the request is not the same as the attempt being cancelled; the attempt's own outcome decides.
+- **Cancel current attempt** (while the attempt is pending, ready, running or held) sends a cancel request at once. It stays available after a cancel or a run Stop was already requested (a repeat answers "Already stopping"). Wording is deliberate: the request is not the same as the attempt being cancelled; the attempt's own outcome decides.
 - **Start fresh retry** appears for a failed or cancelled attempt and creates a new attempt of the same task. For an interrupted attempt the button reads **Retry interrupted attempt**; clicking it accepts that the cut-off attempt's outcome is unknown.
 - **Rule on it** appears when the task has an open hold and takes you to the Board.
 - Retry after an abandoned attempt: when the host gave up on an attempt and the remote result was never observed, **Retry as new task** is offered after you tick "I acknowledge the remote outcome remains unobserved." That confirms you know the first attempt may have partly run.
@@ -163,7 +165,7 @@ An attempt created by a rejection shows a **Review evidence** block: "Routing le
 
 A review hold is not a worker question, so it has no reply box. The task's reason reads `review_rejected_pinned_model`, `review_rejected_level_unknown`, `review_rejected_exhausted`, `review_no_higher_member` or `review_no_verdict` (with the reviewer's reasons after the colon). In the task details in Jobs, or on a stuck-run card when the run is held, you can **Accept anyway**, choose an available retry and **Retry**, or **Cancel task**. Retry choices reflect the current pool; when none can be read, retry is unavailable until the pool is available. You can also stop the run.
 
-The agent that started the run can make the same three rulings on its own run's review holds, from its own conversation, and it must give a reason; any other agent, including the run's workers, is refused. The attempt's **Review evidence** block then says who ruled and why, for example "Accepted by the agent that started this run: fixed the contract break and re-ran the check" or "Accepted by the operator".
+The agent that started the run, and every agent above it in the spawn chain up to Prime, can make the same three rulings on the run's review holds, from their own conversations; a reason is optional. A worker in the run is refused, including on its own hold. Rulings act on the task's current hold with no ids to match, and a repeat (already ruled, already over) is a success. The attempt's **Review evidence** block then says who ruled and why, for example "Accepted by an agent that started or supervises this run: fixed the contract break and re-ran the check" or "Accepted by the operator".
 
 ## Stuck runs
 
@@ -176,15 +178,15 @@ A run can be `held` with no worker question to answer, for example when a task f
 
 When the run waits because its tasks stopped before they finished, the card says so ("<task> stopped before it finished.", "Gormlin was closed while <task> was running." when that was the cause, or "<n> tasks stopped before they finished.") and offers **Retry <task>** or **Retry <n> interrupted tasks**, which starts each of them again; if the host refuses, its reason is shown on the card.
 
-The card has **Open run** (to the Run detail) and **Stop run** ("Requesting Stop…", then "Stop requested"). If the run's tasks cannot be read, the card says "The run's tasks could not be read. Open the run to see why it waits."
+The card has **Open run** (to the Run detail) and **Stop run** ("Stopping…", then "Stopping"). If the run's tasks cannot be read, the card says "The run's tasks could not be read. Open the run to see why it waits."
 
 ## Stopping and cancelling
 
 There are four distinct requests, and the app words them differently on purpose.
 
-- **Stop job / Stop run** (a whole run). The host fences the run: nothing new starts, tasks that never had an attempt become cancelled, and every live attempt gets a cancel request. The run then says "Stop requested; existing attempts retain their observed outcomes." A run already finished cannot be stopped, and the second Stop on a run is refused as already requested. A stopped run starts nothing by itself, but its tasks keep their retry buttons: retrying one (from Jobs, or by the agent that started the run) reopens the run, and the tasks the Stop cancelled before they started wait for their dependencies again.
+- **Stop job / Stop run** (a whole run). The host fences the run: nothing new starts, tasks that never had an attempt become cancelled, and every live attempt gets a cancel request. The run then says "Stop requested; existing attempts retain their observed outcomes." A run already finished cannot be stopped. Stop needs no revision and is never held back by a failed read or a Stop already sent: the second Stop on a run is not an error, it answers "Already stopping" (or "Already stopped" once nothing is left running). A stopped run starts nothing by itself, but its tasks keep their retry buttons: retrying one (from Jobs, or by the agent that started the run) reopens the run, and the tasks the Stop cancelled before they started wait for their dependencies again.
 - **Cancel current attempt** (one task). Same idea for one attempt.
-- **Cancel task** (a held task's hold card). Cancels through the hold ruling instead of the plain cancel button.
+- **Cancel task** (a held task's hold card). Cancels through the hold ruling; the plain cancel button also works on a held task. Both act at once on the task's current attempt, and cancelling again answers "Already stopping".
 - **Cancel command** (a command job, in Admin, Command jobs). It is available on any command that has not finished, whether or not its status has been refreshed, and it stops the command at once; pressing it again is safe. It shows "Stopping the command." and then "Stop sent.", "The command was already being stopped." or "The command had already finished.". The job's latest action line then follows the stop:
   - "Cancellation admitted; process stop is still being observed."
   - "Termination requested; process stop is still being observed."

@@ -43,10 +43,10 @@ export function createFakeClient(log: Log): { readonly client: HostClient; reado
       coverage: { retained_bytes: 40, dropped_bytes: 0, drain_complete: true, unobserved_tail: false, loss_reasons: [] }, redacted_bytes: 0 }),
     queryLiveControl: async (operationId: string) => ({ target: { operation_id: operationId, provider: { phase: 'live', can_steer: true }, foreground_waiters: [] } }),
     liveControlHistory: async () => ({ receipts: [] }),
-    controlDAG: (command: DAGTaskCommand) => settle('controlDAG', `${command.action} ${command.task_id} (attempt ${command.expected_attempt_id})`, { applied: true }),
-    stopDAGRun: (command: DAGRunStopCommand) => settle('stopDAGRun', command.run_id, { applied: true }),
+    controlDAG: (command: DAGTaskCommand) => settle('controlDAG', `${command.action} ${command.task_id}`, { disposition: 'cancel_requested' }),
+    stopDAGRun: (command: DAGRunStopCommand) => settle('stopDAGRun', command.run_id, { disposition: 'stop_requested' }),
     ruleDAGHold: (command: DAGHoldRulingCommand) => settle('ruleDAGHold', `${command.action} ${command.hold_id}`, { command_id: command.command_id, trace_id: command.trace_id,
-      hold_id: command.hold_id, run_id: command.run_id, task_id: command.task_id, attempt_id: command.expected_attempt_id, applied: true, disposition: 'applied' }),
+      hold_id: command.hold_id, run_id: command.run_id, task_id: command.task_id, attempt_id: '', applied: true, disposition: 'applied' }),
     cancel: (operationId: string) => settle('cancel', operationId, { outcome: 'cancel_requested' }),
     stopChild: (origin: string) => settle('stopChild', origin, { disposition: 'cancel_requested' }),
     jobsCancel: (command: { job_id: string }) => settle('jobsCancel', command.job_id, { action: { receipt: { receipt_id: 'fixture-receipt', action: 'cancel' } } }),
@@ -79,7 +79,7 @@ export function useFakePlane(log: Log): ControlPlane {
 
 export function fakeTaskActions(log: Log): DAGTaskActions {
   return { pending: false, receipt: null, error: null, scope: null,
-    issue: async (command) => { log('handler', `taskActions.issue(${command.action}, ${command.task_id}, attempt ${command.expected_attempt_id})`); } };
+    issue: async (command) => { log('handler', `taskActions.issue(${command.action}, ${command.task_id})`); } };
 }
 
 export function fakeDismissal(log: Log): BoardLaneDismissalController {

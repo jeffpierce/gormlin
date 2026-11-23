@@ -25,7 +25,7 @@ const PAUSABLE = ['paused', 'blocked', 'budget_exhausted'];
 
 /**
  * A Board row's menu: the same actions as the row's buttons, under the same conditions, plus copying its ids.
- * Stop, Pause and Resume are for Active agents; Archive and Delete for Recent jobs with a job file.
+ * Stop, Pause and Resume are for Active agents and are offered whenever the work is live, whatever is pending or\n * stale: they act at once and a repeat is a success. Archive and Delete are for Recent jobs with a job file.
  */
 export function boardRowMenu(row: BoardRow, facts: BoardRowFacts): RowMenuChoice<BoardRowMenuKey>[] {
   const items: RowMenuChoice<BoardRowMenuKey>[] = [];
@@ -33,7 +33,7 @@ export function boardRowMenu(row: BoardRow, facts: BoardRowFacts): RowMenuChoice
   if (row.runId && (row.kind === 'dag-run' || row.kind === 'dag-worker')) add('show_run', 'Show run details', 'open', row.runId);
   if (row.conversationId && !facts.opening) add('open_conversation', row.kind === 'dag-run' ? 'Open parent conversation' : 'Open conversation', 'open', row.conversationId);
   const goal = row.goal;
-  if (!facts.recent && goal && facts.goalActions && !facts.pending) {
+  if (!facts.recent && goal && facts.goalActions) {
     if (goal.state === 'active') add('pause_goal', 'Pause goal', 'act', goal.goalId);
     if (PAUSABLE.includes(goal.state)) add('resume_goal', 'Resume goal', 'act', goal.goalId);
   }
@@ -42,7 +42,7 @@ export function boardRowMenu(row: BoardRow, facts: BoardRowFacts): RowMenuChoice
   if (row.runId) add('copy_run_id', 'Copy run ID', 'copy', row.runId);
   if (row.jobId && row.jobId !== row.runId) add('copy_job_id', 'Copy job ID', 'copy', row.jobId);
   if (row.kind === 'command' && row.jobId) add('copy_command', 'Copy command', 'copy', row.jobId);
-  if (!facts.recent && !facts.setupStale && row.stop.kind !== 'none' && !facts.pending) add('stop', STOP_LABEL[row.kind] ?? 'Stop', 'danger', row.runId ?? row.jobId ?? row.key);
+  if (!facts.recent && row.stop.kind !== 'none') add('stop', STOP_LABEL[row.kind] ?? 'Stop', 'danger', row.runId ?? row.jobId ?? row.key);
   if (fileOk) add('delete', 'Delete…', 'danger', row.jobId!);
   return items;
 }

@@ -149,7 +149,7 @@ export function WorkerRoster({ client, enabled, onOpenConversation, parentConver
         <div className="workerRoster__actions"><button type="button" onClick={() => void onOpenConversation(row.current_target?.conversation_id ?? row.conversation_id)}>{row.current_target && row.current_target.conversation_id !== row.conversation_id ? 'Open continued chat' : 'Open'}</button>
           {row.parent_conversation_id && <button type="button" onClick={() => void onOpenConversation(row.parent_conversation_id)}>Parent</button>}
           {onRename && <button type="button" onClick={() => { setRenameError(''); setEdit({ originId: row.work_origin_id, conversationId: row.conversation_id, title: row.title }); }}>Rename</button>}
-          {canStopChild(row) && <button type="button" disabled={Boolean(model.busy)} onClick={() => void model.stop(row)}>{model.busy === row.work_origin_id ? 'Requesting…' : 'Request stop'}</button>}
+          {canStopChild(row) && <button type="button" onClick={() => void model.stop(row)}>{model.busy === row.work_origin_id ? 'Requesting…' : 'Request stop'}</button>}
         </div>
       </li>)}</ul>
       {model.hasMore && <button type="button" disabled={model.loadingMore} onClick={() => void model.loadMore()}>{model.loadingMore ? 'Loading…' : 'Load more workers'}</button>}

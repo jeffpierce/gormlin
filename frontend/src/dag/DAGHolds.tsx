@@ -15,6 +15,7 @@ import { adminErrorText } from '../admin/adminErrorText';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { useDisclosureOpen } from './useDisclosureOpen';
 import { useNow } from '../control-plane/useNow';
+import { controlDispositionText } from '../control-plane/controlDisposition';
 
 const errorText = (error: unknown): string => adminErrorText(error, 'That ruling did not go through.');
 const bytes = (value: string): number => typeof TextEncoder === 'undefined' ? value.length : new TextEncoder().encode(value).length;
@@ -97,7 +98,7 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
     }
   }, [active, expanded, focusAttemptId, focusHold, focusTaskId, focusedHold?.can_reply, focusedHold?.hold_id, runId, setExpanded]);
   const [after, setAfter] = useState<number | undefined>(); const [showSettled, setShowSettled] = useState(false); const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [queryBusy, setQueryBusy] = useState(false); const [busy, setBusy] = useState(false); const [queryError, setQueryError] = useState<string | null>(null); const [mutationError, setMutationError] = useState<string | null>(null);
+  const [queryBusy, setQueryBusy] = useState(false); const [busy, setBusy] = useState(false); const [notice, setNotice] = useState<string | null>(null); const [queryError, setQueryError] = useState<string | null>(null); const [mutationError, setMutationError] = useState<string | null>(null);
   const mounted = useRef(true); const queryToken = useRef(0); const mutationToken = useRef(0); const queryInFlight = useRef(false); const mutationInFlight = useRef(false); const inspectRef = useRef<() => void>(() => undefined); const queryKeyRef = useRef('');
   const queryKey = `${runId ?? ''}:${after ?? 0}:${showSettled ? 'settled' : 'active'}`; queryKeyRef.current = queryKey;
   const inspect = useCallback(async () => {
@@ -120,40 +121,41 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
     if (!watching) return; setSnapshot(null); setQueryError(null);
     return subscribePushedRead(client, 'dag', async () => { inspectRef.current(); });
   }, [client, watching, external, queryKey]);
-  // One ruling at a time. A ruling that failed, or whose answer never came, locks nothing: the person sees why once and
-  // every hold stays available; the card leaving on the next read is what the earlier ruling did.
+  // A ruling goes out the moment it is pressed, whatever else is in flight. One that failed, or whose answer never came,
+  // locks nothing: the person sees why once and every hold stays available; the card leaving on the next read is what the
+  // earlier ruling did. The host rules on the task's current hold, so the reply is matched by command, run and task only.
   const rule = useCallback(async (command: DAGHoldRulingCommand) => {
-    if (mutationInFlight.current) return;
-    const token = ++mutationToken.current; mutationInFlight.current = true; setBusy(true); setMutationError(null);
+    const token = ++mutationToken.current; mutationInFlight.current = true; setBusy(true); setMutationError(null); setNotice(null);
     let refresh = false;
     try {
       const reply: DAGHoldMutation = await client.ruleDAGHold(command);
-      if (!mounted.current || mutationToken.current !== token) return;
-      if (reply.command_id !== command.command_id || reply.trace_id !== command.trace_id || reply.hold_id !== command.hold_id || reply.run_id !== command.run_id || reply.task_id !== command.task_id || reply.attempt_id !== command.expected_attempt_id) throw new Error('The hold ruling reply did not match its exact command scope.');
-      // An applied ruling shows itself: the hold's card leaves on the refreshed read. Only a refusal is news.
-      if (!reply.applied) setMutationError(reply.error ? `${reply.error.code}: ${reply.error.message}` : `Hold ruling refused: ${reply.disposition}.`);
+      if (!mounted.current) return;
+      if (reply.command_id !== command.command_id || reply.run_id !== command.run_id || reply.task_id !== command.task_id) throw new Error('The hold ruling reply did not match its exact command scope.');
+      // An applied ruling shows itself: the hold's card leaves on the refreshed read. A refusal is news, and so is a repeat
+      // (already ruled, already cancelling, already over), said in plain words: it is a success, not an error.
+      if (reply.error) setMutationError(`${reply.error.code}: ${reply.error.message}`);
+      else if (!reply.applied) setNotice(controlDispositionText(reply.disposition));
       else setMutationError(null);
       refresh = true;
     } catch (cause) {
       refresh = true;
-      reportActiveUIEvent({ level: 'warn', event: 'board.hold_ruling.failed', surface: 'board', cause: errorText(cause), fields: { run_id: command.run_id, hold_id: command.hold_id, command_id: command.command_id } });
-      if (mounted.current && mutationToken.current === token) setMutationError(errorText(cause));
+      reportActiveUIEvent({ level: 'warn', event: 'board.hold_ruling.failed', surface: 'board', cause: errorText(cause), fields: { run_id: command.run_id, hold_id: command.hold_id ?? null, command_id: command.command_id } });
+      if (mounted.current) setMutationError(errorText(cause));
     } finally { mutationInFlight.current = false; if (mounted.current && mutationToken.current === token) { setBusy(false); if (refresh) queueMicrotask(() => inspectRef.current()); } }
   }, [client]);
   const command = useCallback((hold: DAGHoldSnapshot, action: DAGHoldAction): DAGHoldRulingCommand | null => {
-    if (!snapshot || (external && projectionError)) return null;
+    if (!snapshot) return null;
     const reply = action === 'reply' ? (drafts[hold.hold_id] ?? '').trim() : undefined;
     if (action === 'reply' && (!reply || bytes(reply) > 8192)) { setMutationError('Reply must be nonblank and at most 8192 UTF-8 bytes.'); return null; }
     if (action === 'approve_proposal' && (!hold.proposal?.proposal_id || !hold.can_approve)) return null;
-    return { command_id: crypto.randomUUID(), trace_id: crypto.randomUUID(), run_id: hold.run_id, task_id: hold.task_id, expected_attempt_id: hold.attempt_id, hold_id: hold.hold_id, expected_hold_generation: hold.generation, action, ...(reply === undefined ? {} : { reply }), ...(action === 'approve_proposal' && hold.proposal?.proposal_id ? { proposal_id: hold.proposal.proposal_id } : {}) };
-  }, [drafts, external, projectionError, snapshot]);
+    return { command_id: crypto.randomUUID(), trace_id: crypto.randomUUID(), run_id: hold.run_id, task_id: hold.task_id, hold_id: hold.hold_id, action, ...(reply === undefined ? {} : { reply }), ...(action === 'approve_proposal' && hold.proposal?.proposal_id ? { proposal_id: hold.proposal.proposal_id } : {}) };
+  }, [drafts, snapshot]);
   const act = useCallback((hold: DAGHoldSnapshot, action: DAGHoldAction) => { const next = command(hold, action); if (next) void rule(next); }, [command, rule]);
   const more = snapshot?.holds_has_more && snapshot.next_hold_sequence !== undefined;
   const activeHoldCount = snapshot?.holds.filter(isActiveHold).length;
   const rulingHoldCount = globalRulings ? (globalRulings.observed ? globalRulings.count : undefined) : activeHoldCount;
   const combinedCount = (rulingHoldCount ?? 0) + (policyParkCount ?? 0) + stuckRunCount;
   const rulingBoard = rulingInbox !== undefined && rulingInbox !== null;
-  const locked = busy || Boolean(external && projectionError);
   const reading = external ? projectionLoading : queryBusy;
   const readError = external ? projectionError : queryError;
   // Only the ruling board renders policy parks (its rulingInbox). The plain
@@ -167,7 +169,7 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   // a ruling of theirs still in flight or one that did not go through, or the settled history they asked for. With
   // nothing waiting the "Needs your ruling" tile already says 0, and settled history stays in Admin's holds section.
   const waitingOnPerson = displayHolds.some(isActiveHold) || (policyParkCount ?? 0) > 0 || stuckRunCount > 0;
-  const ownRuling = busy || mutationError !== null || policyParkAttention;
+  const ownRuling = busy || mutationError !== null || notice !== null || policyParkAttention;
   const hideEmptyRulingInbox = rulingBoard && !waitingOnPerson && !ownRuling && !settled && cursor === undefined;
   const changeView = (includeSettled: boolean, nextAfter?: number) => {
     if (external) { holdView?.onChange({ includeSettled, after: nextAfter }); return; }
@@ -186,9 +188,10 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
     <div className={`dagRuns__body${rulingBoard ? ' dagHolds__rulingBody' : ''}`}>
       {rulingInbox}
       {mutationError && <p className="dagRuns__error" role="alert"><CodedMessage text={mutationError} /></p>}
+      {notice && <p className="dagRuns__status" role="status">{notice}</p>}
       <div className="dagRuns__toolbar">{(!external || holdView) && <button type="button" onClick={() => changeView(!settled)} disabled={busy}>{settled ? 'Hide settled history' : 'Show settled history'}</button>}{more && (!external || holdView) && <button type="button" onClick={() => changeView(settled, snapshot?.next_hold_sequence)} disabled={busy}>More holds</button>}{cursor !== undefined && <button type="button" onClick={() => changeView(settled)} disabled={busy}>First holds</button>}</div>
       {!snapshot || displayHolds.length > 0 || policyParkCount || stuckRunCount ? null : <p className="dagRuns__empty">{settled ? 'No settled rulings.' : 'Nothing is waiting for your ruling.'}</p>}
-      {snapshot && displayHolds.length > 0 && <div>{displayHolds.map((hold) => <HoldCard key={`${hold.run_id}:${hold.task_id}:${hold.attempt_id}:${hold.hold_id}:${hold.generation}`} hold={hold} targetRef={hold.hold_id === focusedHold?.hold_id && hold.run_id === focusedHold?.run_id && hold.task_id === focusedHold?.task_id && hold.attempt_id === focusedHold?.attempt_id && hold.generation === focusedHold?.generation ? focusTarget : undefined} replyRef={hold.hold_id === focusedHold?.hold_id && hold.run_id === focusedHold?.run_id && hold.task_id === focusedHold?.task_id && hold.attempt_id === focusedHold?.attempt_id && hold.generation === focusedHold?.generation && focusedHold?.can_reply && !locked ? focusReplyTarget : undefined} selected={hold.hold_id === focusedHold?.hold_id && hold.run_id === focusedHold?.run_id && hold.task_id === focusedHold?.task_id && hold.attempt_id === focusedHold?.attempt_id && hold.generation === focusedHold?.generation} reply={drafts[hold.hold_id] ?? ''} locked={locked} onReply={(value) => setDrafts((previous) => ({ ...previous, [hold.hold_id]: value }))} onAction={act} surface={inbox ? 'board' : 'admin'} onShowRun={onShowRun} onOpenConversation={onOpenConversation} />)}</div>}
+      {snapshot && displayHolds.length > 0 && <div>{displayHolds.map((hold) => <HoldCard key={`${hold.run_id}:${hold.task_id}:${hold.attempt_id}:${hold.hold_id}:${hold.generation}`} hold={hold} targetRef={hold.hold_id === focusedHold?.hold_id && hold.run_id === focusedHold?.run_id && hold.task_id === focusedHold?.task_id && hold.attempt_id === focusedHold?.attempt_id && hold.generation === focusedHold?.generation ? focusTarget : undefined} replyRef={hold.hold_id === focusedHold?.hold_id && hold.run_id === focusedHold?.run_id && hold.task_id === focusedHold?.task_id && hold.attempt_id === focusedHold?.attempt_id && hold.generation === focusedHold?.generation && focusedHold?.can_reply ? focusReplyTarget : undefined} selected={hold.hold_id === focusedHold?.hold_id && hold.run_id === focusedHold?.run_id && hold.task_id === focusedHold?.task_id && hold.attempt_id === focusedHold?.attempt_id && hold.generation === focusedHold?.generation} reply={drafts[hold.hold_id] ?? ''} onReply={(value) => setDrafts((previous) => ({ ...previous, [hold.hold_id]: value }))} onAction={act} surface={inbox ? 'board' : 'admin'} onShowRun={onShowRun} onOpenConversation={onOpenConversation} />)}</div>}
     </div>
   </details>;
 }

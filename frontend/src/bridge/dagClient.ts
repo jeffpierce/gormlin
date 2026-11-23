@@ -36,9 +36,8 @@ function checkTaskCommand(command: DAGTaskCommand): void {
 export function dagRequests(request: Request): DAGClient {
   return {
     async stopDAGRun(command) {
-      if (command.action !== 'stop_run' || !command.command_id || !command.run_id || !Number.isSafeInteger(command.expected_run_revision) || command.expected_run_revision < 1) {
-        throw new Error('Run Stop requires the exact selected run revision.');
-      }
+      // Stop acts on the run by id alone: no revision to match, and pressing it again is a success.
+      if (command.action !== 'stop_run' || !command.command_id || !command.run_id) throw new Error('Run Stop needs a command id and a run.');
       return (await request('command', DAGControlSchema, { ...command }, [DAGMutationSchema], 30_000)) as DAGMutation;
     },
     async queryDAG(query) { return (await request('query', DAGQuerySchema, { ...query }, [DAGSnapshotSchema], 30_000)) as DAGSnapshot; },

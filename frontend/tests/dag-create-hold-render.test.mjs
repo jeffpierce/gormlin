@@ -8,11 +8,12 @@ const built = await build({ configFile: false, logLevel: 'silent', esbuild: { js
 const chunk = (Array.isArray(built) ? built : [built]).flatMap((output) => output.output).find((item) => item.type === 'chunk' && item.isEntry);
 const { renderCreateHold } = await import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
 
-test('unconfirmed creation names the hold and provides no duplicate submission', () => {
+test('an unconfirmed creation says it can be sent again and offers exactly that, not a second create', () => {
   const html = renderCreateHold();
-  assert.match(html, /role="status"[^>]*>Run creation needs attention/);
-  assert.match(html, /Run run-123 could not be confirmed/);
+  assert.match(html, /role="status"[^>]*>Run creation was not confirmed\. Send it again/);
+  assert.match(html, /cannot create the run twice/);
   assert.match(html, /<button[^>]*disabled[^>]*>Create run<\/button>/);
-  assert.doesNotMatch(html, /Retry last action/);
+  assert.match(html, /<button[^>]*>Send again<\/button>/);
+  assert.doesNotMatch(html, /saved run state|on hold/);
   assert.match(html, /parent.*head.*attachment/);
 });

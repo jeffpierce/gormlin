@@ -125,7 +125,7 @@ export function dagRunRow(run: DAGRunSummary): BoardRow {
     task: p ? `${p.completed}/${p.total} tasks done${p.active ? `, ${p.active} active` : ''}${p.held ? `, ${p.held} held` : ''}` : 'Open the run for its tasks',
     ...(p && p.total > 0 ? { progress: { done: p.completed, total: p.total } } : {}), startedAt: run.created_at, endedAt: live ? undefined : run.ended_at,
     conversationId: run.parent.conversation_id, noTabReason: '',
-    stop: live && run.stop_requested !== true ? { kind: 'dag-run', run } : { kind: 'none', reason: live ? 'Stop already requested.' : 'This run has finished.' } };
+    stop: live ? { kind: 'dag-run', run } : { kind: 'none', reason: 'This run has finished.' } };
 }
 
 /** An exec call an agent made during its turn (it carries that call's id). It belongs to the agent that ran it,
@@ -145,7 +145,7 @@ export function jobRow(job: JobRecord): BoardRow {
     ...(job.cancel_requested && live ? word(stateFor('cancelled'), 'stopping') : shown), task: commandText(job), startedAt: job.created_at, endedAt: live ? undefined : job.updated_at,
     conversationId, noTabReason: 'No conversation to open for this job.',
     agentStep: isAgentStepJob(job),
-    stop: live && !job.cancel_requested ? { kind: 'command', job } : { kind: 'none', reason: live ? 'Stop already requested.' : 'This job has finished.' } };
+    stop: live ? { kind: 'command', job } : { kind: 'none', reason: 'This job has finished.' } };
 }
 
 /** The Board's "Failed recently" count: failed rows the operator would act on. An agent's own tool-step
