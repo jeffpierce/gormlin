@@ -43,7 +43,14 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 	if req.Command != nil {
 		logged = *req.Command
 	}
-	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
+	submit := deps.Lanes.SubmitRequest
+	if env.SchemaVersion == SchemaGoalsRead {
+		// A goal read waits on the goal store's lock (seconds, right after a restart); beside
+		// the drainer it cannot hold up the open chat's hydrate. It reads through the store's
+		// own lock and conversation reads that are already concurrent. Commands keep their lane.
+		submit = deps.Lanes.SubmitRecoveryRequest
+	}
+	ok, rejection := submit(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		target, err := goalTargetForConversation(ctx, deps.Conversations, endpoint, req.ConversationID, req.StandingAgentID)

@@ -1,0 +1,110 @@
+package bridge
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+type conversationSubmit func(seam.AdmissionLane, Envelope, func(context.Context)) (bool, *seam.Rejection)
+
+// conversationLane picks the admission lane and the submit for one
+// conversation request. Where it runs decides what it can be stuck behind.
+func conversationLane(env Envelope, lanes *Lanes) (seam.AdmissionLane, conversationSubmit) {
+	lane := seam.LaneDiagnostic
+	if env.Kind == KindCommand {
+		lane = seam.LaneCommand
+	}
+	submit := conversationSubmit(lanes.SubmitRequest)
+	switch env.SchemaVersion {
+	case SchemaConversationCatalog, SchemaConversationArchive, SchemaConversationDelete, SchemaConversationBranch:
+		// The conversation list is a state read, but the first one in a
+		// process parses every transcript; an archive or delete applies after
+		// a reply running in the conversation finishes; a branch copies the
+		// whole history it is given. Each runs beside its lane's drainer, so
+		// page reads, UI receipts and other commands (a send, a stop's
+		// follow-up) never queue behind it.
+		submit = lanes.SubmitRecoveryRequest
+	case SchemaConversationHydrate, SchemaConversationFrames:
+		// The open chat's own reads. They touch only mutex-guarded state
+		// (frame book, dispatch journal, attachments, TranscriptFiles, model
+		// choice shard) that running turns already write concurrently, so
+		// they run beside the drainer instead of behind a goal read.
+		submit = lanes.SubmitRecoveryRequest
+	case SchemaConversationStop:
+		// Stop must not queue behind a send or a diagnostic read.
+		lane = seam.LaneCancel
+	}
+	return lane, submit
+}
+
+// runConversation is the lane job for one conversation request: it runs the
+// request, replies, and writes the receipt the schema owes.
+func (r *Router) runConversation(ctx context.Context, env Envelope, deps Deps, log *slog.Logger, lane seam.AdmissionLane, admittedAt time.Time) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	startedAt := time.Now()
+	queue := startedAt.Sub(admittedAt)
+	var body any
+	var err error
+	if env.SchemaVersion == SchemaConversationStop {
+		body, err = conversationStopRequest(ctx, env, deps, log, lane, queue)
+	} else {
+		body, err = conversationRequest(ctx, env, deps, log)
+	}
+	read := time.Since(startedAt)
+	if err != nil {
+		if env.SchemaVersion == SchemaConversationHydrate {
+			logAttachRefused(log, env, err, queue, read)
+		}
+		r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
+		return
+	}
+	kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)
+	r.post(kind, payload, env.CorrelationID)
+	if reply, ok := body.(seam.ConversationHydrationReply); ok {
+		logAttachServed(log, reply, payload, queue, read)
+	}
+}
+
+// conversationStopRequest decides one Stop press and logs the decision on
+// every press, including "nothing is running" and refusals.
+func conversationStopRequest(ctx context.Context, env Envelope, deps Deps, log *slog.Logger, lane seam.AdmissionLane, queue time.Duration) (any, error) {
+	var request seam.ConversationStopRequest
+	decide := func(outcome seam.CancelOutcome, target seam.OpaqueID, intent seam.InboxStopIntent, err error) {
+		attrs := []any{"module", string(seam.ModuleBridge), "receipt", true, "conversation_id", request.ConversationID,
+			"outcome", outcome, "target_operation_id", target, "intent", intent, "lane", string(lane), "queue_ms", queue.Milliseconds()}
+		if err != nil {
+			log.Warn("conversation stop decided", append(attrs, "cause", typedCode(err, seam.CodeRouteUnavailable), "error", err.Error())...)
+			return
+		}
+		log.Info("conversation stop decided", attrs...)
+	}
+	if err := json.Unmarshal(env.Payload, &request); err != nil {
+		err = seam.TypedError{Code: seam.CodeProtocolUnqualified, Message: "Malformed conversation stop request."}
+		decide("malformed", "", "", err)
+		return nil, err
+	}
+	authority, ok := deps.Authority.(inboxAuthority)
+	if !ok {
+		err := errors.New("conversation inbox is unavailable")
+		decide("unavailable", "", request.Intent, err)
+		return nil, err
+	}
+	request.Endpoint = *deps.Endpoint
+	var outcome seam.CancelOutcome
+	var target seam.OpaqueID
+	intent := request.Intent
+	var err error
+	if decider, ok := authority.(stopDecider); ok {
+		outcome, target, intent, err = decider.StopConversationDecided(ctx, request.AttachmentCoordinate, request.Intent)
+	} else {
+		outcome, err = authority.StopConversation(ctx, request.AttachmentCoordinate, request.Intent)
+	}
+	decide(outcome, target, intent, err)
+	return seam.ConversationStopReply{Outcome: outcome}, err
+}

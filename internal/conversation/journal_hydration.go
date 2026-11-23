@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -11,6 +12,7 @@ import (
 func (s *Store) HydrateConversation(ctx context.Context, coord seam.AttachmentCoordinate) (seam.ConversationHydration, error) {
 	var out seam.ConversationHydration
 	var err error
+	began := time.Now()
 	out.Attachment, err = validateAttachment(ctx, coord.AttachmentID)
 	if err != nil {
 		return out, err
@@ -23,6 +25,7 @@ func (s *Store) HydrateConversation(ctx context.Context, coord seam.AttachmentCo
 	if err != nil {
 		return out, err
 	}
+	transcriptMS := time.Since(began).Milliseconds()
 	s.declareLegacyChildResults(&out.Transcript)
 	out.SnapshotSequence = journalLatestSequence(string(coord.ConversationID))
 	preference := s.readAgentModelPreference(ctx, coord.Endpoint, coord.ConversationID)
@@ -52,6 +55,7 @@ func (s *Store) HydrateConversation(ctx context.Context, coord seam.AttachmentCo
 		"source", choice.Source, "revision", choice.Revision)
 	s.log.Debug("conversation.hydrated", "module", "conversation", "conversation_id", coord.ConversationID,
 		"attachment_id", coord.AttachmentID, "snapshot_sequence", out.SnapshotSequence, "pending_frames", len(out.PendingFrames),
-		"generation", out.Transcript.Conversation.Generation, "unresolved_dispatches", len(out.Dispatches))
+		"generation", out.Transcript.Conversation.Generation, "unresolved_dispatches", len(out.Dispatches),
+		"transcript_messages", len(out.Transcript.Entries), "transcript_ms", transcriptMS, "total_ms", time.Since(began).Milliseconds())
 	return out, nil
 }
