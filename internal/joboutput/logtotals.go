@@ -67,37 +67,3 @@ func (s *Store) totalsFromLog(ctx context.Context, target seam.JobTarget, row *c
 	row.reservedBytes, row.reservedChunks = max(row.reservedBytes, retained), max(row.reservedChunks, lines)
 	return lines, nil
 }
-
-// unclosedReservations includes all retained non-live captures, terminal and
-// archived too. Valid log evidence can only raise durable reservations.
-func (s *Store) unclosedReservations(ctx context.Context, stats *seedStats) (int64, int64, error) {
-	active, err := s.rec.RetainedOutputRecords(ctx)
-	if err != nil {
-		return 0, 0, err
-	}
-	stats.jobs = len(active)
-	var bytes, chunks int64
-	for _, record := range active {
-		if s.liveCapture(record.JobTarget) != nil {
-			continue
-		}
-		coverage := seam.JobOutputCoverage{JobTarget: record.JobTarget}
-		if record.Output != nil {
-			coverage = *record.Output
-		}
-		row := rowFromCoverage(coverage)
-		if hasOutputReason(row.lossReasons, lossUnconfirmed) {
-			// The reservation was charged before the uncertain append. Do not
-			// inspect or repair that tail as a way to lower its retained quota.
-			continue
-		}
-		lines, err := s.fromLog(ctx, record.JobTarget, &row)
-		if err != nil {
-			return 0, 0, fmt.Errorf("job %s output quota log: %w", record.JobID, err)
-		}
-		stats.logs, stats.lines = stats.logs+1, stats.lines+lines
-		bytes += row.reservedBytes - coverage.ReservedBytes
-		chunks += row.reservedChunks - coverage.ReservedChunks
-	}
-	return bytes, chunks, nil
-}

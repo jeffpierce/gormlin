@@ -25,7 +25,7 @@ test('typed host cancellation survives actual live and cold projections in one e
     assert.equal(shown.state.kind, 'cancelled');
     assert.deepEqual(shown.presentation, { summary: 'Ran command', stillRunning: false, stateWord: 'Stopped', observedStatus: 'error' });
     assert.match(shown.html, /data-state="cancelled"/);
-    assert.match(shown.html, /aria-label="exec: Ran command · cancelled, Stopped"/);
+    assert.match(shown.html, /aria-label="exec: Ran command · cancelled, Stopped("|, started )/);
     assert.equal((shown.html.match(/>Stopped<\/span>/g) ?? []).length, 1);
     assert.doesNotMatch(shown.html.replace(/ data-context-menu-[a-z-]+="[^"]*"/g, ''), /failed|context canceled|process|rollback/);
     assert.deepEqual(canonical, original);

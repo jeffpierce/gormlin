@@ -47,10 +47,12 @@ test('a running command job: its conversation, ids, the command, and Stop comman
   assert.equal(items.find((item) => item.key === 'copy_command').actedOn, 'job-running', 'the receipt carries the id, not the command text');
 });
 
-test('an active conversation turn: Stop only while it is not already stopping', () => {
+// Stop stays offered while a turn is already stopping: a repeat Stop is a success
+// (already_stopping), never hidden or refused (gormlin:152, phase 1).
+test('an active conversation turn: Stop is offered while running and while already stopping', () => {
   const ops = (state) => [{ operation_id: `op-${state}`, conversation_id: 'conv-tab', standing_agent_id: 'agent:prime:main', state, accepted_at: '2026-11-15T10:00:00Z' }];
   assert.deepEqual(keys(m.boardRowMenu(m.conversationRows(ops('running'), [], new Set())[0], facts())), ['open_conversation', 'stop']);
-  assert.deepEqual(keys(m.boardRowMenu(m.conversationRows(ops('cancelling'), [], new Set())[0], facts())), ['open_conversation']);
+  assert.deepEqual(keys(m.boardRowMenu(m.conversationRows(ops('cancelling'), [], new Set())[0], facts())), ['open_conversation', 'stop']);
 });
 
 test('a goal row offers Pause while active and Resume while paused, never both', () => {
