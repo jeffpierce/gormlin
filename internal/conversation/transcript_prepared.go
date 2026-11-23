@@ -11,8 +11,7 @@ func (f *TranscriptFiles) preparedMessage(ctx context.Context, conversationID st
 	if err := ctx.Err(); err != nil {
 		return Message{}, err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(conversationID, "prepared_message")()
 	state, _, transcriptID, err := f.state(conversationID)
 	if err != nil {
 		return Message{}, err

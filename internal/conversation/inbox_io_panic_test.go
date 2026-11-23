@@ -172,10 +172,10 @@ func TestRehomeIOPanicRetainsUnknownAfterWrite(t *testing.T) {
 		t.Fatalf("move status: %+v", got)
 	}
 	files := s.transcriptFiles
-	files.mu.Lock()
+	unlockConv1 := files.lockConv(string(to.ConversationID), "test")
 	state, _, _, err := files.state(string(to.ConversationID))
 	if err != nil {
-		files.mu.Unlock()
+		unlockConv1()
 		t.Fatal(err)
 	}
 	count := 0
@@ -184,7 +184,7 @@ func TestRehomeIOPanicRetainsUnknownAfterWrite(t *testing.T) {
 			count++
 		}
 	}
-	files.mu.Unlock()
+	unlockConv1()
 	if count != 1 {
 		t.Fatalf("destination queue writes=%d", count)
 	}

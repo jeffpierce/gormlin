@@ -13,8 +13,7 @@ func (f *TranscriptFiles) Activity(ctx context.Context, conversationID string) (
 	if err := ctx.Err(); err != nil {
 		return time.Time{}, 0, err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(conversationID, "activity")()
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
 		return time.Time{}, 0, err

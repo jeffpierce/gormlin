@@ -64,8 +64,7 @@ func (f *TranscriptFiles) ReadEntry(ctx context.Context, conversationID string, 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(conversationID, "read_entry")()
 	state, _, transcriptID, err := f.state(conversationID)
 	if err != nil {
 		return nil, err
@@ -99,8 +98,7 @@ func (f *TranscriptFiles) ReadMessage(ctx context.Context, conversationID string
 	if err := ctx.Err(); err != nil {
 		return Message{}, err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(conversationID, "read_message")()
 	state, _, transcriptID, err := f.state(conversationID)
 	if err != nil {
 		return Message{}, err

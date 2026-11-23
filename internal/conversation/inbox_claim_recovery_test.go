@@ -24,25 +24,25 @@ func TestClaimRecoveryExactPartialFacts(t *testing.T) {
 				t.Fatalf("claim attempt: %+v %v", attempt, err)
 			}
 			files := s.transcriptFiles
-			files.mu.Lock()
+			unlockConv1 := files.lockConv(string(target.ConversationID), "test")
 			state, _, _, err := files.state(string(target.ConversationID))
 			if err != nil {
-				files.mu.Unlock()
+				unlockConv1()
 				t.Fatal(err)
 			}
 			jobEntry := state.ordered[len(state.ordered)-1].EntryID
-			files.mu.Unlock()
+			unlockConv1()
 			if err := files.AppendFact(ctx, string(target.ConversationID), attempt.steps[0].name, attempt.steps[0].abort); err != nil {
 				t.Fatal(err)
 			}
-			files.mu.Lock()
+			unlockConv2 := files.lockConv(string(target.ConversationID), "test")
 			state, _, _, err = files.state(string(target.ConversationID))
 			if err != nil {
-				files.mu.Unlock()
+				unlockConv2()
 				t.Fatal(err)
 			}
 			abortEntry := state.ordered[len(state.ordered)-1].EntryID
-			files.mu.Unlock()
+			unlockConv2()
 			f.mu.Lock()
 			attempt.aborting = true
 			attempt.steps[0].abortErr = &TranscriptAppendError{ConversationID: string(target.ConversationID), EntryID: abortEntry, MayHaveWritten: true, Err: errors.New("synthetic uncertain abort")}

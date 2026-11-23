@@ -46,13 +46,12 @@ func ConfirmOperatorFacts(ctx context.Context, conversationID string) error {
 	if err != nil {
 		return err
 	}
-	files.mu.Lock()
-	defer files.mu.Unlock()
+	defer files.lockConv(conversationID, "confirm_operator_facts")()
 	path, id, err := files.path(conversationID)
 	if err != nil {
 		return err
 	}
-	delete(files.open, conversationID)
+	files.dropOpen(conversationID)
 	state, err := readTranscriptFile(path, conversationID, id, true)
 	if err != nil {
 		return err
@@ -60,8 +59,8 @@ func ConfirmOperatorFacts(ctx context.Context, conversationID string) error {
 	if err := syncTranscript(path); err != nil {
 		return err
 	}
-	delete(files.uncertain, conversationID)
-	files.open[conversationID] = state
+	files.clearUncertain(conversationID)
+	files.putOpen(conversationID, state)
 	return nil
 }
 
@@ -85,8 +84,7 @@ func (f *TranscriptFiles) factLines(ctx context.Context, conversationID, name st
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(conversationID, "fact_lines")()
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
 		return nil, false, err

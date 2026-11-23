@@ -21,8 +21,7 @@ func (f *TranscriptFiles) TerminalResults(ctx context.Context, conversationID st
 	if err := ctx.Err(); err != nil {
 		return nil, nil, nil, err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(conversationID, "terminal_results")()
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
 		return nil, nil, nil, err

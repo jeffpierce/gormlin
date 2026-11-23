@@ -82,9 +82,7 @@ func (b *summaryBook) rebuiltTotal() int {
 // the pass has work in it. It is a parse when this process does not hold the
 // transcript already.
 func (f *TranscriptFiles) noteOpened(id, reason string) {
-	f.mu.Lock()
-	parsed := f.open[id] == nil
-	f.mu.Unlock()
+	parsed := f.openState(id) == nil
 	if !parsed {
 		return
 	}

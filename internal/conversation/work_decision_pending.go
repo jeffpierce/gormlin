@@ -87,10 +87,10 @@ func (w *WorkDispatch) persistWorkDecision(ctx context.Context, decision seam.Wo
 		return err
 	}
 	defer lease.Release()
-	files.mu.Lock()
+	unlock := files.lockConv(string(w.command.Target.ConversationID), "work_decision_placement")
 	path, _, placementErr := workReplayPlacement(files, string(w.command.Target.ConversationID))
 	active, _, pathErr := files.path(string(w.command.Target.ConversationID))
-	files.mu.Unlock()
+	unlock()
 	if placementErr != nil {
 		return placementErr
 	}

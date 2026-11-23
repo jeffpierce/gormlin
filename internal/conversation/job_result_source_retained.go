@@ -39,14 +39,14 @@ func (s *Store) recoverJobProducer(ctx context.Context, producer seam.JobProduce
 	if err != nil {
 		return seam.JobProducer{}, seam.JobParent{}, jobSourceEvidenceUnavailable()
 	}
-	files.mu.Lock()
+	unlock := files.lockConv(string(producer.ConversationID), "job_result_source")
 	_, path, transcriptID, err := files.state(string(producer.ConversationID))
 	if err != nil {
-		files.mu.Unlock()
+		unlock()
 		return seam.JobProducer{}, seam.JobParent{}, jobSourceEvidenceUnavailable()
 	}
 	state, err := readTranscriptFile(path, string(producer.ConversationID), transcriptID, true)
-	files.mu.Unlock()
+	unlock()
 	if err != nil {
 		return seam.JobProducer{}, seam.JobParent{}, jobSourceEvidenceUnavailable()
 	}

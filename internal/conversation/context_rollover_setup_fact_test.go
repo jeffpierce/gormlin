@@ -27,14 +27,14 @@ func TestRolloverSetupExactFactReadback(t *testing.T) {
 			if err := files.AppendFact(ctx, string(to.ConversationID), factRoot, root); err != nil {
 				t.Fatal(err)
 			}
-			files.mu.Lock()
+			unlockConv1 := files.lockConv(string(to.ConversationID), "test")
 			state, _, _, err := files.state(string(to.ConversationID))
 			if err != nil {
-				files.mu.Unlock()
+				unlockConv1()
 				t.Fatal(err)
 			}
 			entry := state.ordered[len(state.ordered)-1].EntryID
-			files.mu.Unlock()
+			unlockConv1()
 			if mismatch {
 				root.StandingAgentID = "different"
 			}
@@ -51,10 +51,10 @@ func TestRolloverSetupExactFactReadback(t *testing.T) {
 			if !mismatch && err != nil {
 				t.Fatal(err)
 			}
-			files.mu.Lock()
+			unlockConv2 := files.lockConv(string(to.ConversationID), "test")
 			state, _, _, err = files.state(string(to.ConversationID))
 			if err != nil {
-				files.mu.Unlock()
+				unlockConv2()
 				t.Fatal(err)
 			}
 			count := 0
@@ -63,7 +63,7 @@ func TestRolloverSetupExactFactReadback(t *testing.T) {
 					count++
 				}
 			}
-			files.mu.Unlock()
+			unlockConv2()
 			if count != 1 {
 				t.Fatalf("root facts = %d", count)
 			}

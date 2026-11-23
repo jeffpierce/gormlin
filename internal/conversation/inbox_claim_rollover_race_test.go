@@ -26,7 +26,7 @@ func TestClaimOwnerWinsBeforeRollover(t *testing.T) {
 	rollover := rolloverGateIntent(from)
 	cmd, op := claimCommand(from, items), seam.NewOpaqueID()
 	files := s.transcriptFiles
-	files.mu.Lock()
+	unlockConv1 := files.lockConv(string(from.ConversationID), "test")
 	policyEntered, releasePolicy := make(chan struct{}), make(chan struct{})
 	s.inboxSourcePolicy = func(context.Context, seam.InboxItem) (string, error) {
 		close(policyEntered)
@@ -38,7 +38,7 @@ func TestClaimOwnerWinsBeforeRollover(t *testing.T) {
 	select {
 	case <-policyEntered:
 	case <-time.After(5 * time.Second):
-		files.mu.Unlock()
+		unlockConv1()
 		t.Fatal("claim policy did not start")
 	}
 	close(releasePolicy)
@@ -55,10 +55,10 @@ func TestClaimOwnerWinsBeforeRollover(t *testing.T) {
 	select {
 	case rolloverErr = <-rolloverDone:
 	case <-time.After(5 * time.Second):
-		files.mu.Unlock()
+		unlockConv1()
 		t.Fatal("rollover stuck")
 	}
-	files.mu.Unlock()
+	unlockConv1()
 	select {
 	case claimErr = <-claimDone:
 	case <-time.After(5 * time.Second):
@@ -83,7 +83,7 @@ func TestRolloverOwnerWinsBeforeClaim(t *testing.T) {
 	rollover := rolloverGateIntent(from)
 	cmd, op := claimCommand(from, items), seam.NewOpaqueID()
 	files := s.transcriptFiles
-	files.mu.Lock()
+	unlockConv2 := files.lockConv(string(from.ConversationID), "test")
 	rolloverDone := make(chan error, 1)
 	go func() { _, err := s.CommitContextRollover(context.Background(), rollover); rolloverDone <- err }()
 	waitClaimCondition(t, func() bool {
@@ -98,14 +98,14 @@ func TestRolloverOwnerWinsBeforeClaim(t *testing.T) {
 	select {
 	case err := <-claimDone:
 		if err == nil {
-			files.mu.Unlock()
+			unlockConv2()
 			t.Fatal("claim crossed rollover fence")
 		}
 	case <-time.After(5 * time.Second):
-		files.mu.Unlock()
+		unlockConv2()
 		t.Fatal("claim stuck")
 	}
-	files.mu.Unlock()
+	unlockConv2()
 	select {
 	case err := <-rolloverDone:
 		if err != nil {
@@ -144,7 +144,7 @@ func TestBlockedClaimIOAllowsOtherWakeStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := s.transcriptFiles
-	files.mu.Lock()
+	unlockConv3 := files.lockConv(string(from.ConversationID), "test")
 	claimDone := make(chan error, 1)
 	go func() { claimDone <- s.claimInboxStart(ctx, claimCommand(from, items), seam.NewOpaqueID()) }()
 	waitClaimCondition(t, func() bool {
@@ -165,14 +165,14 @@ func TestBlockedClaimIOAllowsOtherWakeStop(t *testing.T) {
 	select {
 	case err := <-stopDone:
 		if err != nil {
-			files.mu.Unlock()
+			unlockConv3()
 			t.Fatal(err)
 		}
 	case <-time.After(5 * time.Second):
-		files.mu.Unlock()
+		unlockConv3()
 		t.Fatal("other wake stop blocked behind claim disk I/O")
 	}
-	files.mu.Unlock()
+	unlockConv3()
 	select {
 	case err := <-claimDone:
 		if err != nil {
@@ -189,7 +189,7 @@ func TestBlockedClaimCancellationDoesNotDispatch(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	files := s.transcriptFiles
-	files.mu.Lock()
+	unlockConv4 := files.lockConv(string(from.ConversationID), "test")
 	done := make(chan error, 1)
 	go func() {
 		done <- s.BeginDispatch(ctx, cmd, seam.Accepted{Envelope: seam.Envelope{OperationID: op, ConfigRevision: seam.ConfigRevisionInt(1)}})
@@ -202,7 +202,7 @@ func TestBlockedClaimCancellationDoesNotDispatch(t *testing.T) {
 		return r != nil && r.claim != nil && r.claim.ioBusy
 	})
 	cancel()
-	files.mu.Unlock()
+	unlockConv4()
 	select {
 	case err := <-done:
 		if !errors.Is(err, context.Canceled) {

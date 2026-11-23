@@ -23,18 +23,6 @@ func (e *TranscriptAppendError) Error() string {
 }
 func (e *TranscriptAppendError) Unwrap() error { return e.Err }
 
-func (f *TranscriptFiles) markTranscriptUncertain(conversationID string) {
-	delete(f.open, conversationID)
-	if f.uncertain == nil {
-		f.uncertain = map[string]bool{}
-	}
-	if f.uncertainEpoch == nil {
-		f.uncertainEpoch = map[string]uint64{}
-	}
-	f.uncertainEpoch[conversationID]++
-	f.uncertain[conversationID] = true
-}
-
 func sameTranscriptJSON(a, b json.RawMessage) bool {
 	var x, y any
 	// Raw numbers must retain their exact value rather than round through float64.
@@ -96,13 +84,12 @@ func reconcileTranscriptFact(ctx context.Context, conversationID, name string, v
 	}
 	finishMutation := beginTranscriptMutation(files)
 	defer finishMutation()
-	files.mu.Lock()
-	defer files.mu.Unlock()
+	defer files.lockConv(conversationID, "reconcile_fact")()
 	path, id, err := files.path(conversationID)
 	if err != nil {
 		return false, err
 	}
-	delete(files.open, conversationID)
+	files.dropOpen(conversationID)
 	state, err := loadTranscriptFile(path, conversationID, id)
 	if err != nil {
 		return false, err
@@ -117,7 +104,7 @@ func reconcileTranscriptFact(ctx context.Context, conversationID, name string, v
 	if err := syncTranscript(path); err != nil {
 		return false, err
 	}
-	delete(files.uncertain, conversationID)
-	files.open[conversationID] = state
+	files.clearUncertain(conversationID)
+	files.putOpen(conversationID, state)
 	return true, nil
 }

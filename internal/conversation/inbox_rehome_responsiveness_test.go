@@ -52,21 +52,21 @@ func TestBlockedRehomeIOAllowsUnrelatedStopAndReentry(t *testing.T) {
 	sink := &localReentrantSink{store: s}
 	s.SetStateChangeSink(sink)
 	files := s.transcriptFiles
-	files.mu.Lock()
+	unlockConv1 := files.lockConv(string(to.ConversationID), "test")
 	done := make(chan error, 1)
 	go func() { _, err := s.MovePendingInbox(from.ConversationID, to.ConversationID); done <- err }()
 	waitRehomeIO(t, s, item.ItemID)
 	got, ok := s.ReadInboxItem(item.ItemID)
 	if !ok || got.Cause != "rollover_settlement_pending" {
-		files.mu.Unlock()
+		unlockConv1()
 		t.Fatalf("pending item: %+v", got)
 	}
 	if _, err := s.EditInbox(ctx, seam.InboxMutation{AttachmentCoordinate: cmd.AttachmentCoordinate, ItemID: item.ItemID, ExpectedRevision: item.Revision, Content: seam.TextContent("changed")}, false); err == nil {
-		files.mu.Unlock()
+		unlockConv1()
 		t.Fatal("edit crossed rehome")
 	}
 	if _, err := s.MovePendingInbox(from.ConversationID, to.ConversationID); err == nil {
-		files.mu.Unlock()
+		unlockConv1()
 		t.Fatal("second mover crossed the batch owner")
 	}
 	stop := make(chan error, 1)
@@ -80,14 +80,14 @@ func TestBlockedRehomeIOAllowsUnrelatedStopAndReentry(t *testing.T) {
 	select {
 	case err := <-stop:
 		if err != nil {
-			files.mu.Unlock()
+			unlockConv1()
 			t.Fatal(err)
 		}
 	case <-time.After(5 * time.Second):
-		files.mu.Unlock()
+		unlockConv1()
 		t.Fatal("unrelated Stop blocked on rehome disk I/O")
 	}
-	files.mu.Unlock()
+	unlockConv1()
 	select {
 	case err := <-done:
 		if err != nil {
@@ -164,7 +164,7 @@ func TestRehomeHoldsChangedHostIdentityAndReconciles(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := s.transcriptFiles
-	files.mu.Lock()
+	unlockConv2 := files.lockConv(string(to.ConversationID), "test")
 	done := make(chan error, 1)
 	go func() { _, err := s.MovePendingInbox(from.ConversationID, to.ConversationID); done <- err }()
 	waitRehomeIO(t, s, item.ItemID)
@@ -174,7 +174,7 @@ func TestRehomeHoldsChangedHostIdentityAndReconciles(t *testing.T) {
 	original := r.principal
 	r.principal = "different"
 	f.mu.Unlock()
-	files.mu.Unlock()
+	unlockConv2()
 	select {
 	case err := <-done:
 		if err == nil {
@@ -198,10 +198,10 @@ func TestRehomeHoldsChangedHostIdentityAndReconciles(t *testing.T) {
 	if !ok || got.ConversationID != to.ConversationID || got.ItemID != item.ItemID {
 		t.Fatalf("retry: %+v", got)
 	}
-	files.mu.Lock()
+	unlockConv3 := files.lockConv(string(to.ConversationID), "test")
 	state, _, _, err := files.state(string(to.ConversationID))
 	if err != nil {
-		files.mu.Unlock()
+		unlockConv3()
 		t.Fatal(err)
 	}
 	count := 0
@@ -210,7 +210,7 @@ func TestRehomeHoldsChangedHostIdentityAndReconciles(t *testing.T) {
 			count++
 		}
 	}
-	files.mu.Unlock()
+	unlockConv3()
 	if count != 1 {
 		t.Fatalf("destination queue facts=%d", count)
 	}
@@ -227,12 +227,12 @@ func TestCancelledRehomeRetainsExactQueuedFact(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	files := s.transcriptFiles
-	files.mu.Lock()
+	unlockConv4 := files.lockConv(string(to.ConversationID), "test")
 	done := make(chan error, 1)
 	go func() { _, err := s.movePendingInbox(ctx, from.ConversationID, to.ConversationID); done <- err }()
 	waitRehomeIO(t, s, item.ItemID)
 	cancel()
-	files.mu.Unlock()
+	unlockConv4()
 	select {
 	case err := <-done:
 		if !errors.Is(err, context.Canceled) {
@@ -256,10 +256,10 @@ func TestCancelledRehomeRetainsExactQueuedFact(t *testing.T) {
 	if !ok || got.ConversationID != to.ConversationID || got.InterruptOperationID != item.InterruptOperationID {
 		t.Fatalf("retried item: %+v", got)
 	}
-	files.mu.Lock()
+	unlockConv5 := files.lockConv(string(to.ConversationID), "test")
 	state, _, _, err := files.state(string(to.ConversationID))
 	if err != nil {
-		files.mu.Unlock()
+		unlockConv5()
 		t.Fatal(err)
 	}
 	count := 0
@@ -268,7 +268,7 @@ func TestCancelledRehomeRetainsExactQueuedFact(t *testing.T) {
 			count++
 		}
 	}
-	files.mu.Unlock()
+	unlockConv5()
 	if count != 1 {
 		t.Fatalf("destination queue writes=%d", count)
 	}

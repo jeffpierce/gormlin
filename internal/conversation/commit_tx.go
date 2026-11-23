@@ -23,8 +23,7 @@ func commitPairCore(ctx context.Context, req CommitRequest) (result CommitResult
 		return result, err
 	}
 	req.TranscriptFiles = files
-	files.commitMu.Lock()
-	defer files.commitMu.Unlock()
+	defer files.lockCommit(req.ConversationID, "commit_pair")()
 	if err := validateCommitPayload(req); err != nil {
 		return result, err
 	}

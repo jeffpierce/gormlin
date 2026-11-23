@@ -5,9 +5,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -43,13 +46,73 @@ type pinnedTranscript struct {
 }
 
 // pinWorkReplayHome lists both homes and records each transcript while holding
-// the writer lock, which excludes every byte and placement change, so all
-// lengths belong to one instant.
+// the state lock of every transcript it lists, which excludes every byte and
+// placement change of those transcripts, so all lengths belong to one instant.
+// Pins are serialized against each other (pinMu), so taking the locks of
+// transcripts found by a later listing cannot deadlock two pins; every other
+// goroutine holds at most one state lock and never waits for a pin.
 func pinWorkReplayHome(files *TranscriptFiles) (*workReplayPin, error) {
+	started := time.Now()
+	files.pinMu.Lock()
+	defer files.pinMu.Unlock()
 	pin := &workReplayPin{files: files, byID: map[string]pinnedTranscript{}, byPath: map[string]bool{}, inDir: map[string]int{}}
 	pin.token, _ = transcriptEpochSnapshot(files)
-	files.mu.Lock()
-	defer files.mu.Unlock()
+	held := map[string]func(){}
+	defer func() {
+		for _, unlock := range held {
+			unlock()
+		}
+	}()
+	// Lock what a listing names, then list again under those locks, until a
+	// listing names nothing that is not already locked.
+	var listed []workReplayHomeEntry
+	for attempt := 0; ; attempt++ {
+		var err error
+		if listed, err = listWorkReplayHomes(files); err != nil {
+			return nil, err
+		}
+		var fresh []string
+		for _, entry := range listed {
+			if _, ok := held[entry.id]; !ok {
+				fresh = append(fresh, entry.id)
+			}
+		}
+		if len(fresh) == 0 {
+			break
+		}
+		if attempt >= 8 {
+			return nil, fmt.Errorf("work replay: transcript homes kept changing while they were pinned")
+		}
+		sort.Strings(fresh)
+		for _, id := range fresh {
+			held[id] = files.lockConv(id, "work_replay_pin")
+		}
+	}
+	for _, entry := range listed {
+		if _, twice := pin.byID[entry.id]; twice {
+			return nil, fmt.Errorf("work replay: transcript placement is missing or ambiguous")
+		}
+		info, torn, err := transcriptIdentity(entry.path)
+		if err != nil {
+			return nil, fmt.Errorf("work replay: pin retained transcript: %w", err)
+		}
+		pin.byID[entry.id] = pinnedTranscript{path: entry.path, info: info, epoch: files.uncertainEpochOf(entry.id), uncertain: files.isUncertain(entry.id), torn: torn}
+		pin.byPath[entry.path] = true
+		pin.inDir[entry.dir]++
+	}
+	slog.Default().Info("conversation work replay pinned", "module", string(seam.ModuleConversation),
+		"transcripts", len(listed), "elapsed_ms", time.Since(started).Milliseconds())
+	return pin, nil
+}
+
+type workReplayHomeEntry struct {
+	id, path, dir string
+}
+
+// listWorkReplayHomes names the retained transcripts of the active home and
+// of the archive, in directory order.
+func listWorkReplayHomes(files *TranscriptFiles) ([]workReplayHomeEntry, error) {
+	var out []workReplayHomeEntry
 	for _, home := range []struct {
 		dir      string
 		optional bool
@@ -66,23 +129,12 @@ func pinWorkReplayHome(files *TranscriptFiles) (*workReplayPin, error) {
 			if err != nil {
 				return nil, err
 			}
-			if !keep {
-				continue
+			if keep {
+				out = append(out, workReplayHomeEntry{id: string(id), path: filepath.Join(home.dir, entry.Name()), dir: home.dir})
 			}
-			if _, twice := pin.byID[string(id)]; twice {
-				return nil, fmt.Errorf("work replay: transcript placement is missing or ambiguous")
-			}
-			path := filepath.Join(home.dir, entry.Name())
-			info, torn, err := transcriptIdentity(path)
-			if err != nil {
-				return nil, fmt.Errorf("work replay: pin retained transcript: %w", err)
-			}
-			pin.byID[string(id)] = pinnedTranscript{path: path, info: info, epoch: files.uncertainEpoch[string(id)], uncertain: files.uncertain[string(id)], torn: torn}
-			pin.byPath[path] = true
-			pin.inDir[home.dir]++
 		}
 	}
-	return pin, nil
+	return out, nil
 }
 
 // transcriptIdentity reads the file's identity through an open handle, so it
@@ -169,7 +221,7 @@ func (p *workReplayPin) open(files *TranscriptFiles, conversation string) (*os.F
 		}
 		return nil, "", "", nil, 0, fmt.Errorf("work replay: transcript write was uncertain when the history was pinned")
 	}
-	files.mu.Lock()
+	unlock := files.lockConv(conversation, "work_replay_pin_open")
 	path, id, err := workReplayPlacement(files, conversation)
 	if err == nil && path != entry.path {
 		err = fmt.Errorf("work replay: transcript placement changed")
@@ -179,7 +231,7 @@ func (p *workReplayPin) open(files *TranscriptFiles, conversation string) (*os.F
 		workReplayOpens.Add(1)
 		file, err = os.OpenFile(path, os.O_RDWR, 0)
 	}
-	files.mu.Unlock()
+	unlock()
 	if err != nil {
 		return nil, "", "", nil, 0, err
 	}
@@ -188,9 +240,10 @@ func (p *workReplayPin) open(files *TranscriptFiles, conversation string) (*os.F
 		_ = file.Close()
 		return nil, "", "", nil, 0, fmt.Errorf("work replay: sync retained transcript: %w", err)
 	}
-	files.mu.Lock()
-	err = verifyWorkReplaySnapshotLocked(files, conversation, path, file, entry.info, entry.epoch, true)
-	files.mu.Unlock()
+	err = func() error {
+		defer files.lockConv(conversation, "work_replay_pin_verify")()
+		return verifyWorkReplaySnapshotLocked(files, conversation, path, file, entry.info, entry.epoch, true)
+	}()
 	if err != nil {
 		_ = file.Close()
 		return nil, "", "", nil, 0, err

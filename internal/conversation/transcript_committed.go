@@ -151,8 +151,7 @@ func (f *TranscriptFiles) committedSnapshot(ctx context.Context, conversationID 
 	if err := ctx.Err(); err != nil {
 		return Head{}, nil, err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(conversationID, "committed_snapshot")()
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
 		return Head{}, nil, err

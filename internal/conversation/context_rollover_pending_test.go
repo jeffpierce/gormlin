@@ -25,14 +25,14 @@ func TestLocalRolloverExactPendingWitness(t *testing.T) {
 	if err := files.AppendFact(ctx, string(successor.ConversationID), factRollover, fact); err != nil {
 		t.Fatal(err)
 	}
-	files.mu.Lock()
+	unlockConv1 := files.lockConv(string(successor.ConversationID), "test")
 	state, _, _, err := files.state(string(successor.ConversationID))
 	if err != nil {
-		files.mu.Unlock()
+		unlockConv1()
 		t.Fatal(err)
 	}
 	entry := state.ordered[len(state.ordered)-1].EntryID
-	files.mu.Unlock()
+	unlockConv1()
 	hub.mu.Lock()
 	hub.rollovers[id] = &rolloverRecord{view: view, start: start, pendingFact: &fact, pendingErr: &TranscriptAppendError{ConversationID: string(successor.ConversationID), EntryID: entry, MayHaveWritten: true, Err: errors.New("synthetic uncertain acknowledgement")}}
 	hub.rolloverOrder = append(hub.rolloverOrder, id)
@@ -41,10 +41,10 @@ func TestLocalRolloverExactPendingWitness(t *testing.T) {
 	if err != nil || got.Successor == nil || *got.Successor != successor {
 		t.Fatalf("retry: %+v %v", got, err)
 	}
-	files.mu.Lock()
+	unlockConv2 := files.lockConv(string(successor.ConversationID), "test")
 	state, _, _, err = files.state(string(successor.ConversationID))
 	if err != nil {
-		files.mu.Unlock()
+		unlockConv2()
 		t.Fatal(err)
 	}
 	count := 0
@@ -53,7 +53,7 @@ func TestLocalRolloverExactPendingWitness(t *testing.T) {
 			count++
 		}
 	}
-	files.mu.Unlock()
+	unlockConv2()
 	if count != 1 {
 		t.Fatalf("rollover facts: %d", count)
 	}

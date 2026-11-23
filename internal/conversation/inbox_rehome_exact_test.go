@@ -25,14 +25,14 @@ func TestRolloverRehomeExactUncertainQueue(t *testing.T) {
 	if err = files.AppendFact(ctx, string(to.ConversationID), factInboxQueue, value); err != nil {
 		t.Fatal(err)
 	}
-	files.mu.Lock()
+	unlockConv1 := files.lockConv(string(to.ConversationID), "test")
 	state, _, _, err := files.state(string(to.ConversationID))
 	if err != nil {
-		files.mu.Unlock()
+		unlockConv1()
 		t.Fatal(err)
 	}
 	entry := state.ordered[len(state.ordered)-1].EntryID
-	files.mu.Unlock()
+	unlockConv1()
 	f := s.flight()
 	f.mu.Lock()
 	r := f.inbox[item.ItemID]
@@ -51,10 +51,10 @@ func TestRolloverRehomeExactUncertainQueue(t *testing.T) {
 	if !ok || got.ConversationID != to.ConversationID || got.InterruptOperationID != item.InterruptOperationID || got.Send.MessageID != item.Send.MessageID {
 		t.Fatalf("changed identity: %+v", got)
 	}
-	files.mu.Lock()
+	unlockConv2 := files.lockConv(string(to.ConversationID), "test")
 	state, _, _, err = files.state(string(to.ConversationID))
 	if err != nil {
-		files.mu.Unlock()
+		unlockConv2()
 		t.Fatal(err)
 	}
 	count := 0
@@ -63,7 +63,7 @@ func TestRolloverRehomeExactUncertainQueue(t *testing.T) {
 			count++
 		}
 	}
-	files.mu.Unlock()
+	unlockConv2()
 	if count != 1 {
 		t.Fatalf("duplicate destination queue facts: %d", count)
 	}
@@ -86,14 +86,14 @@ func TestRolloverRehomeExactUncertainSettlement(t *testing.T) {
 	if err = appendInboxSettledContext(ctx, files, from.ConversationID, item.ItemID, "rolled_over"); err != nil {
 		t.Fatal(err)
 	}
-	files.mu.Lock()
+	unlockConv3 := files.lockConv(string(from.ConversationID), "test")
 	state, _, _, err := files.state(string(from.ConversationID))
 	if err != nil {
-		files.mu.Unlock()
+		unlockConv3()
 		t.Fatal(err)
 	}
 	entry := state.ordered[len(state.ordered)-1].EntryID
-	files.mu.Unlock()
+	unlockConv3()
 	f := s.flight()
 	f.mu.Lock()
 	f.inbox[item.ItemID].rehome = &inboxRehomeAttempt{from: from.ConversationID, to: to.ConversationID, item: rehomed, phase: "settle", cause: &TranscriptAppendError{ConversationID: string(from.ConversationID), EntryID: entry, MayHaveWritten: true, Err: errors.New("uncertain acknowledgement")}}
@@ -101,10 +101,10 @@ func TestRolloverRehomeExactUncertainSettlement(t *testing.T) {
 	if moved, err := s.movePendingInbox(ctx, from.ConversationID, to.ConversationID); err != nil || moved != 1 {
 		t.Fatalf("retry moved=%d err=%v", moved, err)
 	}
-	files.mu.Lock()
+	unlockConv4 := files.lockConv(string(from.ConversationID), "test")
 	state, _, _, err = files.state(string(from.ConversationID))
 	if err != nil {
-		files.mu.Unlock()
+		unlockConv4()
 		t.Fatal(err)
 	}
 	count := 0
@@ -114,14 +114,14 @@ func TestRolloverRehomeExactUncertainSettlement(t *testing.T) {
 		}
 		var value inboxQueueLine
 		if err := json.Unmarshal(line.Value, &value); err != nil {
-			files.mu.Unlock()
+			unlockConv4()
 			t.Fatal(err)
 		}
 		if value.Op == inboxLineSettle && value.ItemID == item.ItemID {
 			count++
 		}
 	}
-	files.mu.Unlock()
+	unlockConv4()
 	if count != 1 {
 		t.Fatalf("duplicate predecessor settlement facts: %d", count)
 	}
