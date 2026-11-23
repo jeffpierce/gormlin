@@ -120,23 +120,22 @@ type Authority struct {
 
 	log *slog.Logger
 
-	mu                 sync.Mutex
-	stopOnce           sync.Once
-	workerWG           sync.WaitGroup
-	activeWG           sync.WaitGroup
-	admissionWG        sync.WaitGroup
-	closing            bool
-	retiring           bool
-	closeAttempt       *CloseAttempt
-	pendingExecutions  int
-	inFlight           map[seam.OpaqueID]*opState
-	workAdmissionSlots int
-	poolOwnerRevision  uint64 // guarded by mu; increments on every in-flight ownership transition
-	lastObserved       *seam.OperationSummary
-	counts             map[seam.Outcome]int
-	inboxPumps         map[seam.OpaqueID]bool
-	inboxRerun         map[seam.OpaqueID]bool
-	inboxOwners        map[seam.OpaqueID]seam.AttachmentCoordinate
+	mu                sync.Mutex
+	stopOnce          sync.Once
+	workerWG          sync.WaitGroup
+	activeWG          sync.WaitGroup
+	admissionWG       sync.WaitGroup
+	closing           bool
+	retiring          bool
+	closeAttempt      *CloseAttempt
+	pendingExecutions int
+	inFlight          map[seam.OpaqueID]*opState
+	poolOwnerRevision uint64 // guarded by mu; increments on every in-flight ownership transition
+	lastObserved      *seam.OperationSummary
+	counts            map[seam.Outcome]int
+	inboxPumps        map[seam.OpaqueID]bool
+	inboxRerun        map[seam.OpaqueID]bool
+	inboxOwners       map[seam.OpaqueID]seam.AttachmentCoordinate
 	// inboxTurnWaited marks a conversation whose queued input waited on its
 	// running turn; the next inbox start reads it as a turn_end delivery.
 	inboxTurnWaited map[seam.OpaqueID]bool

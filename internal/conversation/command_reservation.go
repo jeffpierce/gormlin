@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -21,8 +23,11 @@ const (
 	maxCommandIdentityBytes = 2*seam.MaxWorkCommandBytes + 64*1024
 )
 
-// Only in-progress or uncertain commands live here. Completed owners remain
-// authoritative in their existing books; no durable command ledger is added.
+// Only in-progress commands, and the rare claim kept for a pending work
+// decision, live here. A finished command is dropped: its owner (the dispatch
+// intent, decision, release or abandon record) is what a resend of the same
+// command id meets, so the resend is refused as already sent without a
+// permanent claim. No durable command ledger is added.
 var pendingCommands = struct {
 	sync.Mutex
 	entries map[seam.OpaqueID]*commandClaim
@@ -38,6 +43,7 @@ type commandClaim struct {
 	operation seam.OpaqueID
 	committed bool
 	refusals  commandRefusals
+	created   time.Time
 }
 
 type commandClaimContextKey struct{}
@@ -61,7 +67,7 @@ func reserveOwnedCommand(kind string, id seam.OpaqueID, request any) (*commandCl
 	if err != nil || len(encoded) > maxCommandIdentityBytes {
 		return nil, journalError(seam.CodeProtocolUnqualified, "command_bounds", "The command identity cannot be qualified within its size bound.")
 	}
-	claim := &commandClaim{id: id, kind: kind, digest: sha256.Sum256(encoded)}
+	claim := &commandClaim{id: id, kind: kind, digest: sha256.Sum256(encoded), created: time.Now()}
 	pendingCommands.Lock()
 	if prior := pendingCommands.entries[id]; prior != nil {
 		priorKind, priorDigest, uncertain, operation := prior.kind, prior.digest, prior.uncertain, prior.operation
@@ -74,16 +80,19 @@ func reserveOwnedCommand(kind string, id seam.OpaqueID, request any) (*commandCl
 			return nil, unsettledWorkAdmission(operation, fmt.Errorf("the original work command is still settling"))
 		}
 		if uncertain {
-			return nil, prior.refuse("command_effect_uncertain", "This exact command may have taken effect. Reconcile its original operation before retrying.")
+			return nil, prior.refuse("command_effect_uncertain", "This message was already sent; it was not sent again.")
 		}
 		return nil, prior.refuse("command_in_progress", "This exact command is still in progress. Retry after it settles.")
 	}
-	if len(pendingCommands.entries) >= maxPendingCommands {
-		pendingCommands.Unlock()
-		return nil, journalError(seam.CodeRouteUnavailable, "command_reservation_full", "Too many command outcomes are awaiting reconciliation.")
-	}
+	evicted, entries := evictOldestUncertainLocked()
 	pendingCommands.entries[id] = claim
 	pendingCommands.Unlock()
+	if evicted != nil {
+		slog.Default().Warn("conversation.command.claim_evicted", "module", string(seam.ModuleConversation), "decision_point", "command_reservation",
+			"command_id", evicted.id, "owner", evicted.kind, "operation_id", evicted.operation, "held_for", time.Since(evicted.created).Round(time.Second),
+			"entries", entries, "limit", maxPendingCommands,
+			"effect", "the oldest kept claim is dropped to make room; a resend of that command id still meets its owner record")
+	}
 	owners := existingCommandOwners(id)
 	if len(owners) > 1 {
 		claim.finish(true)
@@ -197,29 +206,13 @@ func resumeOwnedCommand(kind string, id seam.OpaqueID, request any, operation se
 	defer pendingCommands.Unlock()
 	claim := pendingCommands.entries[id]
 	if claim == nil || claim.kind != kind || claim.digest != digest || claim.operation != operation {
-		return nil, journalError(seam.CodeConversationActionConflict, "command_reconcile_identity", "The original command or operation does not match its uncertain owner.")
+		return nil, journalError(seam.CodeConversationActionConflict, "command_reconcile_identity", "This command is held for a different request.")
 	}
 	if !claim.uncertain {
 		return nil, journalError(seam.CodeRouteUnavailable, "command_in_progress", "This exact command is still in progress.")
 	}
 	claim.uncertain = false
 	return claim, nil
-}
-
-func (c *commandClaim) finish(completed bool) {
-	if c == nil {
-		return
-	}
-	pendingCommands.Lock()
-	defer pendingCommands.Unlock()
-	if pendingCommands.entries[c.id] != c {
-		return
-	}
-	if !completed && c.effects {
-		c.uncertain = true
-		return
-	}
-	delete(pendingCommands.entries, c.id)
 }
 
 // existingCommandOwners examines in-process owners without touching files or

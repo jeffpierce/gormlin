@@ -40,7 +40,7 @@ func TestWorkStopWinsBeforeAdmissionEffect(t *testing.T) {
 	}
 }
 
-func TestPendingWorkStopCallbackFailureRemainsUnconfirmed(t *testing.T) {
+func TestPendingWorkStopCallbackFailureIsSettledAtOnce(t *testing.T) {
 	s, producer, dispatch, command, accepted := workStopFixture(t)
 	barrier := &appendBarrier{Context: context.Background(), entered: make(chan struct{}), release: make(chan struct{})}
 	callbackFailure := errors.New("synthetic cancellation owner failure")
@@ -70,15 +70,14 @@ func TestPendingWorkStopCallbackFailureRemainsUnconfirmed(t *testing.T) {
 		t.Fatalf("Stop lost its exact pending operation: %v", err)
 	}
 	close(barrier.release)
-	if err = <-done; !errors.As(err, &pending) || !errors.Is(err, callbackFailure) {
-		t.Fatalf("callback failure did not hold admission: %v", err)
+	if err = <-done; err == nil || errors.As(err, &pending) || !errors.Is(err, callbackFailure) {
+		t.Fatalf("callback failure was not returned as the ordinary cause: %v", err)
 	}
-	_, err = s.StopChildWorkForOrigin(context.Background(), producer, "retry", dispatch.command.WorkOriginID, seam.WorkStopOperator)
-	if !errors.As(err, &pending) || pending.OperationID != accepted.OperationID || !errors.Is(err, callbackFailure) || calls.Load() != 1 {
-		t.Fatalf("retry lost the same unconfirmed operation: err=%v calls=%d", err, calls.Load())
+	if has, err := s.WorkInvocationPresence(dispatch.command.WorkOriginID); has || err != nil {
+		t.Fatalf("presence read after the settled failure: has=%v err=%v", has, err)
 	}
-	if has, err := s.WorkInvocationPresence(dispatch.command.WorkOriginID); has || !errors.As(err, &pending) || pending.OperationID != accepted.OperationID {
-		t.Fatalf("presence read treated pending as an absence: has=%v err=%v", has, err)
+	if _, err = s.StopChildWorkForOrigin(context.Background(), producer, "retry", dispatch.command.WorkOriginID, seam.WorkStopOperator); errors.As(err, &pending) {
+		t.Fatalf("a later stop was held behind the settled admission: %v", err)
 	}
 }
 

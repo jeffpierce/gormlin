@@ -42,6 +42,6 @@ func commitPublicationError(err error) error {
 func uncertainCommitError(err error) error {
 	return seam.TypedError{Code: seam.CodeDispatchJournalFailed, Phase: seam.PhaseCommit,
 		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry,
-		Presentation: seam.PresentationOperatorAttention, Message: "The local result state could not be established. Reconcile the transcript before retrying.",
+		Presentation: seam.PresentationOperatorAttention, Message: "The reply finished, but saving it to the conversation could not be confirmed. The model was not run again; if the reply is missing, send the message again.",
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation", Type: "transcript_commit_uncertain", Message: err.Error()}}
 }

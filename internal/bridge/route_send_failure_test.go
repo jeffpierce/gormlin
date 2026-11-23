@@ -25,14 +25,13 @@ func TestRouterSendGUIGuardErrorPresentation(t *testing.T) {
 		contains string
 		cause    seam.RefusalCause
 	}{
-		{"identity", journal(seam.CodeConversationActionConflict, "command_identity_conflict"), seam.CodeConversationActionConflict, "does not match", seam.RefusalRevisionConflict},
-		{"admitted", journal(seam.CodeConversationActionConflict, "command_already_admitted"), seam.CodeConversationActionConflict, "already admitted", seam.RefusalRevisionConflict},
-		{"uncertain", journal(seam.CodeRouteUnavailable, "command_effect_uncertain"), seam.CodeRouteUnavailable, "may have taken effect", seam.RefusalRevisionConflict},
-		{"in progress", journal(seam.CodeRouteUnavailable, "command_in_progress"), seam.CodeRouteUnavailable, "still in progress", seam.RefusalRevisionConflict},
-		{"capacity", journal(seam.CodeRouteUnavailable, "command_reservation_full"), seam.CodeRouteUnavailable, "awaiting reconciliation", seam.RefusalRevisionConflict},
-		{"ambiguous", journal(seam.CodeRouteUnavailable, "command_ownership_ambiguous"), seam.CodeRouteUnavailable, "ownership is inconsistent", seam.RefusalRevisionConflict},
+		{"identity", journal(seam.CodeConversationActionConflict, "command_identity_conflict"), seam.CodeConversationActionConflict, "different request", seam.RefusalRevisionConflict},
+		{"admitted", journal(seam.CodeConversationActionConflict, "command_already_admitted"), seam.CodeConversationActionConflict, "already sent", seam.RefusalRevisionConflict},
+		{"uncertain", journal(seam.CodeRouteUnavailable, "command_effect_uncertain"), seam.CodeRouteUnavailable, "already sent", seam.RefusalRevisionConflict},
+		{"in progress", journal(seam.CodeRouteUnavailable, "command_in_progress"), seam.CodeRouteUnavailable, "still being sent", seam.RefusalRevisionConflict},
+		{"ambiguous", journal(seam.CodeRouteUnavailable, "command_ownership_ambiguous"), seam.CodeRouteUnavailable, "more than one action", seam.RefusalRevisionConflict},
 		{"unsettled", &seam.WorkAdmissionUnsettledError{OperationID: "operation-1", Cause: errors.New("private-value")}, seam.CodeUnsafeRetry, "operation-1", seam.RefusalUnclassified},
-		{"unsettled unsafe identity", &seam.WorkAdmissionUnsettledError{OperationID: "sk-proj-abcdefghijklmnop", Cause: errors.New("private-value")}, seam.CodeUnsafeRetry, "unconfirmed", seam.RefusalUnclassified},
+		{"unsettled unsafe identity", &seam.WorkAdmissionUnsettledError{OperationID: "sk-proj-abcdefghijklmnop", Cause: errors.New("private-value")}, seam.CodeUnsafeRetry, "did not finish", seam.RefusalUnclassified},
 		{"untyped", errors.New("TOKEN=private-value"), seam.CodeRouteUnavailable, "could not confirm", seam.RefusalUnclassified},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

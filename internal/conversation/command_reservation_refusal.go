@@ -38,9 +38,9 @@ func (c *commandClaim) refuse(cause, message string) error {
 	count, first, kind, operation, effects := r.count, r.first, c.kind, c.operation, c.effects
 	pendingCommands.Unlock()
 	if due {
-		effect := "this exact command is refused until its earlier attempt settles"
+		effect := "this exact command is refused until its earlier attempt ends"
 		if cause == "command_effect_uncertain" {
-			effect = "this exact command is refused until its original operation is reconciled; every retry of it repeats this refusal"
+			effect = "this exact command was already sent and is not sent again; a new command id sends it as new"
 		}
 		slog.Default().Warn("conversation.command.refused", "module", string(seam.ModuleConversation), "decision_point", "command_reservation",
 			"command_id", c.id, "owner", kind, "operation_id", operation, "possible_effect", effects, "cause", cause,

@@ -3,8 +3,10 @@ package message
 import (
 	"context"
 	"fmt"
-	"github.com/jeffpierce/gormlin/internal/seam"
+	"sync"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func (a *Authority) StopRecovery(ctx context.Context, request seam.RecoveryStopRequest) (seam.RecoveryStopReply, error) {
@@ -28,10 +30,20 @@ func (a *Authority) StopRecovery(ctx context.Context, request seam.RecoveryStopR
 		}
 	}
 	if !a.reserveRecovery(request.ConversationID) {
+		if stopRunning(request.AttemptOperationID) {
+			// A second stop of the same attempt while the first is running is a
+			// success, not an error: the first one is already doing the work.
+			reply.Outcome = "already_stopping"
+			a.log.Info("message: stop already running", "module", "message", "decision_point", "recovery_stop", "command_id", request.CommandID,
+				"source_operation_id", request.AttemptOperationID, "conversation_id", request.ConversationID, "disposition", "already_stopping",
+				"effect", "the earlier stop of this attempt is still running; this request ends here and succeeds")
+			return reply, nil
+		}
 		reply.Error = recoveryFailure("conversation_operation_active", "This conversation has an active operation or recovery action.")
 		return reply, nil
 	}
 	defer a.releaseRecovery(request.ConversationID)
+	defer markStopRunning(request.AttemptOperationID)()
 	c, attempt, handle, inspector, failure := a.stopContext(ctx, request)
 	// Stop acts on the conversation as it is now; the page supplied no head to compare.
 	reply.HeadID, reply.Generation = c.HeadID, c.Generation
@@ -69,8 +81,8 @@ func (a *Authority) StopRecovery(ctx context.Context, request seam.RecoveryStopR
 		intent = *prior
 	}
 	reply.StopOperationID = intent.OperationID
-	a.log.Info("message: retained stop intent", "module", "message", "operation_id", intent.OperationID, "trace_id", intent.TraceID, "source_operation_id", attempt.OperationID, "command_id", request.CommandID, "thread_id", intent.Session.ProviderSessionID, "turn_id", intent.Session.ProviderTurnID, "reconcile_only", intent.InterruptReserved)
-	result := inspector.(seam.ProviderRecoveryStopper).StopRetained(ctx, attempt, handle, !intent.InterruptReserved, func(effectCtx context.Context) error {
+	a.log.Info("message: retained stop intent", "module", "message", "operation_id", intent.OperationID, "trace_id", intent.TraceID, "source_operation_id", attempt.OperationID, "command_id", request.CommandID, "thread_id", intent.Session.ProviderSessionID, "turn_id", intent.Session.ProviderTurnID, "interrupt_resent", intent.InterruptReserved)
+	result := inspector.(seam.ProviderRecoveryStopper).StopRetained(ctx, attempt, handle, true, func(effectCtx context.Context) error {
 		if err := store.ReserveRecoveryInterrupt(effectCtx, request.CommandID); err != nil {
 			return err
 		}
@@ -134,6 +146,20 @@ func (a *Authority) finishStop(ctx context.Context, store seam.RecoveryStopStore
 	return store.FinishRecoveryStop(persistCtx, intent, result.Observation, reply)
 }
 
+// recoveryStopsRunning holds the attempts a stop is working on right now.
+var recoveryStopsRunning sync.Map
+
+func stopRunning(attempt seam.OpaqueID) bool {
+	_, running := recoveryStopsRunning.Load(attempt)
+	return running
+}
+
+// markStopRunning records the attempt as being stopped; the returned func clears it.
+func markStopRunning(attempt seam.OpaqueID) func() {
+	recoveryStopsRunning.Store(attempt, struct{}{})
+	return func() { recoveryStopsRunning.Delete(attempt) }
+}
+
 func stopHoldMessage(reason string) string {
 	switch reason {
 	case "terminal_evidence_missing":
@@ -142,11 +168,9 @@ func stopHoldMessage(reason string) string {
 		return "This connection cannot control the original active provider owner. The turn is not confirmed stopped; its request and recovery evidence remain retained."
 	case "stop_rejoin_unavailable":
 		return "The saved provider turn could not be rejoined and qualified. No stop is confirmed; check provider state again."
-	case "interrupt_already_reserved_reconcile_only":
-		return "An earlier stop may already have reached the provider. No second interrupt was sent; check provider state to reconcile the original request."
 	case "attempt_already_resolved":
 		return "The original operation finished locally while recovery was running. Refresh the saved conversation."
 	default:
-		return "The provider stop is not confirmed. The attempt remains retained; check provider state to reconcile it."
+		return "The provider stop is not confirmed. The attempt is kept; press Stop again to send the interrupt again."
 	}
 }

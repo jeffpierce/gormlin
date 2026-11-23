@@ -159,9 +159,15 @@ func TestPendingWorkStopWaitsForExactCancellation(t *testing.T) {
 	}
 }
 
-func TestFailedWorkAdmissionKeepsExactPendingIdentity(t *testing.T) {
+// A work admission that fails after entering the boundary is settled where it
+// failed: the caller gets the ordinary cause, the boundary is free, the intent is
+// gone, and the same command, sent again, is admitted afresh. Nothing waits for a
+// reconcile.
+func TestFailedWorkAdmissionIsSettledAtOnce(t *testing.T) {
 	s, producer, dispatch, command, accepted := workStopFixture(t)
-	barrier := &appendBarrier{Context: context.Background(), entered: make(chan struct{}), release: make(chan struct{}), failure: errors.New("synthetic append refusal")}
+	forgetCommand(t, dispatch.command.CommandID, accepted.OperationID)
+	failure := errors.New("synthetic append refusal")
+	barrier := &appendBarrier{Context: context.Background(), entered: make(chan struct{}), release: make(chan struct{}), failure: failure}
 	done := make(chan error, 1)
 	go func() { _, err := dispatch.BeginWorkDispatchWithStop(barrier, command, accepted, nil); done <- err }()
 	select {
@@ -171,16 +177,26 @@ func TestFailedWorkAdmissionKeepsExactPendingIdentity(t *testing.T) {
 	}
 	close(barrier.release)
 	var pending *seam.WorkAdmissionUnsettledError
-	if err := <-done; !errors.As(err, &pending) || pending.OperationID != accepted.OperationID {
-		t.Fatalf("failed admission lost its exact operation: %v", err)
+	err := <-done
+	if err == nil || errors.As(err, &pending) || !errors.Is(err, failure) {
+		t.Fatalf("failed admission did not return its ordinary cause: %v", err)
 	}
-	if _, _, err := dispatch.Prepare(context.Background()); !errors.As(err, &pending) || pending.OperationID != accepted.OperationID {
-		t.Fatalf("retry did not hold the same unsettled operation: %v", err)
+	if _, found := dispatchIntentFor(string(accepted.OperationID)); found {
+		t.Fatal("failed admission left its dispatch intent behind")
 	}
-	if _, _, err := dispatch.RecordWorkDecision(context.Background(), command, accepted, seam.OutcomeFailed); !errors.As(err, &pending) {
-		t.Fatalf("unsettled admission became an ordinary refusal: %v", err)
+	if has, err := s.WorkInvocationPresence(dispatch.command.WorkOriginID); has || err != nil {
+		t.Fatalf("presence read after a settled failure: has=%v err=%v", has, err)
 	}
-	if _, err := s.ReadWorkInvocation(context.Background(), producer, dispatch.command.WorkOriginID); !errors.As(err, &pending) {
-		t.Fatalf("failed admission did not expose pending uncertainty: %v", err)
+	if _, err := s.ReadWorkInvocation(context.Background(), producer, dispatch.command.WorkOriginID); errors.As(err, &pending) {
+		t.Fatalf("settled failure still reads as pending: %v", err)
+	}
+	if _, _, err := dispatch.Prepare(context.Background()); errors.As(err, &pending) {
+		t.Fatalf("retry was held for a reconcile: %v", err)
+	}
+	retry := accepted
+	retry.OperationID = seam.NewOpaqueID()
+	forgetCommand(t, dispatch.command.CommandID, retry.OperationID)
+	if _, err := dispatch.BeginWorkDispatchWithStop(context.Background(), command, retry, nil); err != nil {
+		t.Fatalf("the next admission for the origin was blocked: %v", err)
 	}
 }

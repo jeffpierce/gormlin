@@ -2,52 +2,26 @@ package message
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Capacity is reserved before entering any work admission callback. A failed
-// callback can therefore always retain its exact owner without an unbounded
-// number of pinned runtime leases.
-const maxPendingWorkAdmissions = 64
-
+// A work admission that fails or panics is over at once: the conversation owner
+// closes its side where it failed and this package releases the operation, so
+// nothing is retained and no capacity is counted. Only the short handoff after
+// an admission succeeded (the owner queues the exact job, then acknowledges)
+// keeps a pending entry, until that acknowledgement.
 type retainedWorkOwner interface {
 	seam.WorkDispatchAdmissionRetainedStop
-	seam.WorkDispatchAdmissionReconciler
 	CompleteRetainedWorkDispatch(seam.OpaqueID) error
 }
 
 type retainedWorkCallKey struct{}
 type retainedWorkCall struct{ owner retainedWorkOwner }
 
-type retainedWorkError struct {
-	err   error
-	owner retainedWorkOwner
-}
-
-func (e *retainedWorkError) Error() string { return e.err.Error() }
-func (e *retainedWorkError) Unwrap() error { return e.err }
-
-type retainedWorkPanic struct {
-	value    any
-	owner    retainedWorkOwner
-	accepted seam.Accepted
-}
-
-func (a *Authority) beginRetainedWork(ctx context.Context, owner retainedWorkOwner, cmd seam.SendCommand, accepted seam.Accepted, stop func(context.Context, seam.WorkStopCause) (seam.CancelOutcome, error)) (result *seam.Accepted, err error) {
-	defer func() {
-		if value := recover(); value != nil {
-			panic(retainedWorkPanic{value: value, owner: owner, accepted: accepted})
-		}
-	}()
-	result, err = owner.BeginWorkDispatchWithRetainedStop(ctx, cmd, accepted, stop)
-	var pending *seam.WorkAdmissionUnsettledError
-	if errors.As(err, &pending) {
-		err = &retainedWorkError{err: err, owner: owner}
-	}
-	return result, err
+func (a *Authority) beginRetainedWork(ctx context.Context, owner retainedWorkOwner, cmd seam.SendCommand, accepted seam.Accepted, stop func(context.Context, seam.WorkStopCause) (seam.CancelOutcome, error)) (*seam.Accepted, error) {
+	return owner.BeginWorkDispatchWithRetainedStop(ctx, cmd, accepted, stop)
 }
 
 type pendingWorkAttempt struct {
@@ -56,41 +30,14 @@ type pendingWorkAttempt struct {
 	pooled       *poolPick
 	owner        retainedWorkOwner
 	retrying     bool // guarded by Authority.mu
-	reconciled   bool // guarded by Authority.mu
 	acknowledged bool // guarded by Authority.mu
 }
 
-func (a *Authority) reserveWorkAdmissionSlot(op *opState) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.workAdmissionSlots >= maxPendingWorkAdmissions {
-		return false
-	}
-	a.workAdmissionSlots++
-	op.workAdmissionSlot = true
-	return true
-}
-
-func (a *Authority) releaseWorkAdmissionSlotLocked(op *opState) {
-	if op.workAdmissionSlot {
-		op.workAdmissionSlot = false
-		a.workAdmissionSlots--
-	}
-}
-
-func (a *Authority) releaseWorkAdmissionSlot(op *opState) {
-	a.mu.Lock()
-	a.releaseWorkAdmissionSlotLocked(op)
-	a.mu.Unlock()
-}
-
 // retryPendingWork is reached only from a new host capability whose Prepare
-// named the retained operation. The conversation owner verifies the complete
-// producer and immutable request before repairing the original admission.
+// named an operation still waiting for its handoff acknowledgement.
 func (a *Authority) retryPendingWork(ctx context.Context, admission seam.WorkDispatchAdmission, pendingErr *seam.WorkAdmissionUnsettledError) (seam.WorkSendResult, error) {
 	var out seam.WorkSendResult
-	reconciler, ok := admission.(seam.WorkDispatchAdmissionReconciler)
-	if !ok || !a.beginSend() {
+	if !a.beginSend() {
 		return out, pendingErr
 	}
 	defer a.admissionWG.Done()
@@ -108,37 +55,18 @@ func (a *Authority) retryPendingWork(ctx context.Context, admission seam.WorkDis
 		pending.retrying = false
 		a.mu.Unlock()
 	}()
-	return a.finishRetainedWork(ctx, pending, reconciler)
+	return a.finishRetainedWork(ctx, pending)
 }
 
 // finishRetainedWork confirms the conversation handoff before making a job
-// runnable. A failed or panicked acknowledgment leaves the same job held,
+// runnable. A failed acknowledgment leaves the same job held for one more try,
 // while an acknowledged retry never publishes a second queue entry.
-func (a *Authority) finishRetainedWork(ctx context.Context, pending *pendingWorkAttempt, reconciler seam.WorkDispatchAdmissionReconciler) (seam.WorkSendResult, error) {
+func (a *Authority) finishRetainedWork(ctx context.Context, pending *pendingWorkAttempt) (seam.WorkSendResult, error) {
 	var out seam.WorkSendResult
 	op := pending.job.op
 	a.mu.Lock()
-	reconciled, acknowledged := pending.reconciled, pending.acknowledged
+	acknowledged := pending.acknowledged
 	a.mu.Unlock()
-	if !reconciled {
-		if reconciler == nil {
-			return out, &seam.WorkAdmissionUnsettledError{OperationID: op.operationID, Cause: errors.New("original work reconciliation is unavailable")}
-		}
-		if err := reconciler.ReconcileWorkDispatch(ctx, pending.job.cmd, pending.accepted); err != nil {
-			var unsettled *seam.WorkAdmissionUnsettledError
-			if errors.As(err, &unsettled) {
-				return out, err
-			}
-			var typed seam.TypedError
-			if errors.As(err, &typed) {
-				return out, err
-			}
-			return out, &seam.WorkAdmissionUnsettledError{OperationID: op.operationID, Cause: err}
-		}
-		a.mu.Lock()
-		pending.reconciled = true
-		a.mu.Unlock()
-	}
 	if !acknowledged {
 		if err := pending.owner.CompleteRetainedWorkDispatch(op.operationID); err != nil {
 			return out, &seam.WorkAdmissionUnsettledError{OperationID: op.operationID, Cause: err}
@@ -164,7 +92,6 @@ func (a *Authority) releasePendingWorkOnShutdown() {
 		}
 		pending = append(pending, op.pendingWork)
 		op.pendingWork = nil
-		a.releaseWorkAdmissionSlotLocked(op)
 		delete(a.inFlight, id)
 		a.poolOwnerRevision++
 	}

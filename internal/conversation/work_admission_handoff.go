@@ -40,10 +40,6 @@ func (w *WorkDispatch) CompleteRetainedWorkDispatch(operation seam.OpaqueID) err
 			b.mu.Unlock()
 			return unsettledWorkAdmission(operation, errors.New("the original admission is not ready for handoff"))
 		}
-		if pending.reconciling {
-			b.mu.Unlock()
-			return unsettledWorkAdmission(operation, errors.New("the original work admission is still being reconciled"))
-		}
 		if pending.stopping {
 			b.mu.Unlock()
 			return unsettledWorkAdmission(operation, errors.New("the original stop request is still settling"))

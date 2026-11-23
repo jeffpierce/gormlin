@@ -36,7 +36,6 @@ func (a *Authority) finishAcceptedSend(ctx context.Context, job *dispatchJob, ac
 			return seam.Accepted{}, &seam.WorkAdmissionUnsettledError{OperationID: op.operationID, Cause: ownerChanged("retained work owner changed")}
 		}
 		op.pendingWork = nil
-		a.releaseWorkAdmissionSlotLocked(op)
 	}
 	if a.journal != nil {
 		job.sink = newJournalSink(job.sink, a.journal, cmd, op)

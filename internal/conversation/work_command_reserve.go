@@ -28,7 +28,7 @@ func (w *WorkDispatch) ReserveWorkCommand(ctx context.Context) (context.Context,
 			return ctx, nil, replayErr
 		}
 		if prior == nil {
-			return ctx, nil, admissionConflict("work_command_owned", "The work command already belongs to a different retained action.")
+			return ctx, nil, admissionConflict("work_command_owned", "This work command was already sent; it was not sent again.")
 		}
 		return ctx, nil, &seam.WorkCommandReplayReadyError{}
 	}
