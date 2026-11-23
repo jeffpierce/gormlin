@@ -33,6 +33,8 @@ func (s *IndexService) SetStateChangeSink(sink seam.StateChangeSink) {
 func (s *IndexService) changed(database string) {
 	if box := s.sink.Load(); box != nil && box.sink != nil {
 		box.sink.Changed(seam.StateTopicPalaceIndex, database, 0)
+		// global_work counts index runs by state (cmd/gormlin/global_work.go), so every run change moves it too.
+		box.sink.Changed(seam.StateTopicGlobalWork, "", 0)
 	}
 }
 
@@ -241,8 +243,13 @@ func (s *IndexService) releaseReservation(database, runID string) {
 func indexRuntimeKey(database, runID string) string { return database + "\x00" + runID }
 func (s *IndexService) markRuntimeFailure(database, runID, message string) {
 	s.mu.Lock()
-	s.runtimeErrors[indexRuntimeKey(database, runID)] = message
+	key := indexRuntimeKey(database, runID)
+	moved := s.runtimeErrors[key] != message
+	s.runtimeErrors[key] = message
 	s.mu.Unlock()
+	if moved {
+		s.changed(database)
+	}
 }
 func (s *IndexService) runtimeFailure(database, runID string) string {
 	s.mu.Lock()
@@ -251,13 +258,21 @@ func (s *IndexService) runtimeFailure(database, runID string) string {
 }
 func (s *IndexService) markUnresolvedDatabase(database string) {
 	s.mu.Lock()
+	_, was := s.unresolvedDatabases[database]
 	s.unresolvedDatabases[database] = struct{}{}
 	s.mu.Unlock()
+	if !was {
+		s.changed(database)
+	}
 }
 func (s *IndexService) clearUnresolvedDatabase(database string) {
 	s.mu.Lock()
+	_, was := s.unresolvedDatabases[database]
 	delete(s.unresolvedDatabases, database)
 	s.mu.Unlock()
+	if was {
+		s.changed(database)
+	}
 }
 
 var _ seam.PalaceIndexService = (*IndexService)(nil)

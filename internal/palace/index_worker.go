@@ -244,11 +244,16 @@ func (s *IndexService) persistRun(database, runID string, mutate func(*indexRun)
 }
 
 func (s *IndexService) releaseHandle(database string, handle *indexWorkerHandle) {
+	released := false
 	s.mu.Lock()
 	if current, ok := s.active[database]; ok && current == handle {
 		delete(s.active, database)
+		released = true
 	}
 	s.mu.Unlock()
+	if released {
+		s.changed(database)
+	}
 	s.wakeAuto(database)
 }
 func (s *IndexService) indexDiagnostic(level, runID, database, outcome, cause string) {
