@@ -52,6 +52,15 @@ const (
 	StateTopicMS365 StateTopic = "ms365"
 	// StateTopicPalaceSimilarity says a Memory Bank similarity calculation moved. Its scope is the operation id.
 	StateTopicPalaceSimilarity StateTopic = "palace.similarity"
+	// StateTopicConversationCatalog says the conversation list moved: a conversation was created (by a person, a
+	// rollover, a work dispatch or Discord), renamed, archived, unarchived, deleted, pinned, muted or moved workspace.
+	// Global scope. The sidebar list re-reads on it.
+	StateTopicConversationCatalog StateTopic = "conversation.catalog"
+	// StateTopicMCPStatus says an MCP server's runtime state moved (connecting, ready, failed, its tools or
+	// subscriptions). Global scope. The MCP settings and server choices re-read on it.
+	StateTopicMCPStatus StateTopic = "mcp.status"
+	// StateTopicTeams says the Teams view's state moved (a message arrived, a delivery settled). Global scope.
+	StateTopicTeams StateTopic = "teams"
 )
 
 // StateScopeGlobal is the scope of a topic that has one state for the whole host.
