@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/palacescope"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -57,14 +58,32 @@ func (s *Service) routeWithAgentProfile(ctx context.Context, req seam.PalaceTurn
 	return route, prepared, true
 }
 
-// logRouteSource records the chosen scope source. Turn-one builds log at INFO
-// (a failed agent profile at WARN, naming the profile); later turns and
-// estimates re-resolve the same route and log at DEBUG.
+// unconfiguredProfiles remembers, per process, the agent/profile pairs already
+// reported as having no configured bootstrap profile.
+var unconfiguredProfiles sync.Map
+
+// logRouteSource records the chosen scope source. Turn-one builds log at INFO;
+// later turns and estimates re-resolve the same route and log at DEBUG.
+//
+// An agent whose profile is simply not configured (bootstrap_unknown_profile)
+// is a normal setup, not a fault: the single-database fallback is the intended
+// behavior and nobody can act on it mid-run. It logs INFO once per agent and
+// profile per process, then DEBUG (gormlin_bugs:201: every worker's first turn
+// used to add a WARN to Diagnostics). Any other profile failure is a real
+// fault and stays WARN on the turn-one build.
 func (s *Service) logRouteSource(req seam.PalaceTurnContextRequest, source, profile, cause string, err error) {
 	args := []any{"module", "palace", "decision_point", "palace_context_route", "conversation_id", req.ConversationID,
 		"standing_agent_id", req.StandingAgentID, "source", source, "profile", profile, "personal_database", req.Database, "bootstrap_turn", req.Bootstrap}
 	if err != nil {
 		args = append(args, "cause_type", cause, "error", err.Error(), "effect", "automatic context uses the single-database fallback this turn")
+		if cause == "bootstrap_unknown_profile" {
+			if _, seen := unconfiguredProfiles.LoadOrStore(string(req.StandingAgentID)+"\x00"+profile, true); !seen {
+				s.log.Info("palace automatic context: agent has no configured profile", append(args, "repeat", "later turns of this agent log at DEBUG")...)
+			} else {
+				s.log.Debug("palace automatic context: agent has no configured profile", args...)
+			}
+			return
+		}
 		if req.Bootstrap {
 			s.log.Warn("palace automatic context: agent profile unusable", args...)
 		} else {

@@ -11,25 +11,50 @@ import (
 // QueryLiveControl projects one exact invocation after durable actor and source
 // qualification. It never resolves a replacement using a saved thread or home.
 // It is a read: Stop and Detach do not need its answer first.
+//
+// A worker that moves to its next invocation while it is being read is the
+// normal state of a busy worker, not a fault: the read is simply taken again
+// against the current invocation (gormlin_bugs:202; it used to be refused as
+// ERR-ROUTE-UNAVAILABLE 'live invocation changed during qualification').
+// Only a worker that keeps changing for every attempt, or has ended, returns
+// an error, and that error says which.
 func (a *Authority) QueryLiveControl(ctx context.Context, actor seam.LiveControlActor, operation seam.OpaqueID) (seam.LiveControlTarget, error) {
+	const attempts = 4
+	for i := 1; ; i++ {
+		qualified, moved, err := a.queryLiveControlOnce(ctx, actor, operation)
+		if err != nil || !moved {
+			if err == nil && i > 1 {
+				a.logWith(operation, "").Info("live control read taken again", "attempts", i, "cause", "invocation_moved_during_read")
+			}
+			return qualified, err
+		}
+		if i == attempts {
+			return seam.LiveControlTarget{}, errors.New("the worker moved to a new step on every read attempt; read it again in a moment")
+		}
+	}
+}
+
+// queryLiveControlOnce reads one invocation; moved reports that the worker
+// moved to another invocation (or generation) while it was qualified.
+func (a *Authority) queryLiveControlOnce(ctx context.Context, actor seam.LiveControlActor, operation seam.OpaqueID) (seam.LiveControlTarget, bool, error) {
 	v, target, _, err := a.snapshotLiveInvocation(ctx, operation)
 	if err != nil {
-		return seam.LiveControlTarget{}, err
+		return seam.LiveControlTarget{}, false, err
 	}
 	qualified, err := a.live.store.Qualify(ctx, actor, target)
 	if err != nil {
-		return seam.LiveControlTarget{}, err
+		return seam.LiveControlTarget{}, false, err
 	}
 	if err := a.attachForegroundWaiters(ctx, actor, operation, &qualified); err != nil {
-		return seam.LiveControlTarget{}, err
+		return seam.LiveControlTarget{}, false, err
 	}
 	a.mu.Lock()
 	valid := v.currentLocked() && !a.closing && v.target.ControlGeneration == target.ControlGeneration
 	a.mu.Unlock()
 	if !valid {
-		return seam.LiveControlTarget{}, errors.New("live invocation changed during qualification")
+		return seam.LiveControlTarget{}, true, nil
 	}
-	return qualified, nil
+	return qualified, false, nil
 }
 
 // ControlLive is shared by host-stamped GUI and AI ingress. Stop and Detach

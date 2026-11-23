@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -50,13 +52,26 @@ func TestAgentProfileRoutesSixRolesAndUnknownProfileFallsBack(t *testing.T) {
 	}
 
 	// An agent whose profile does not exist degrades to the single database.
+	// That is a normal setup, not a fault: INFO once per agent and profile per
+	// process, never a WARN per worker (gormlin_bugs:201). The agent id is
+	// unique per run because the once-per-process memory is package state.
+	nobody := seam.OpaqueID(fmt.Sprintf("agent:nobody:%d", time.Now().UnixNano()))
 	logs.Reset()
-	prepared, err = service.PreparePalaceTurnContext(ctx, seam.PalaceTurnContextRequest{Bootstrap: true, StandingAgentID: "agent:nobody:main", Database: "prime"})
+	prepared, err = service.PreparePalaceTurnContext(ctx, seam.PalaceTurnContextRequest{Bootstrap: true, StandingAgentID: nobody, Database: "prime"})
 	if err != nil {
 		t.Fatalf("unknown profile failed the turn: %v", err)
 	}
-	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "profile=nobody") || !strings.Contains(logs.String(), "source=fallback") {
-		t.Fatalf("unknown profile did not WARN with name: %s", logs.String())
+	first := logs.String()
+	if strings.Contains(first, "level=WARN") || !strings.Contains(first, "level=INFO") || !strings.Contains(first, "agent has no configured profile") ||
+		!strings.Contains(first, "profile=nobody") || !strings.Contains(first, "source=fallback") {
+		t.Fatalf("unknown profile should log INFO once with its name, not WARN: %s", first)
+	}
+	logs.Reset()
+	if _, err := service.PreparePalaceTurnContext(ctx, seam.PalaceTurnContextRequest{Bootstrap: true, StandingAgentID: nobody, Database: "prime"}); err != nil {
+		t.Fatalf("unknown profile failed the second turn: %v", err)
+	}
+	if again := logs.String(); strings.Contains(again, "level=WARN") || strings.Contains(again, "level=INFO msg=\"palace automatic context: agent has no configured profile\"") {
+		t.Fatalf("unknown profile repeated above DEBUG: %s", again)
 	}
 	if prepared.MissingRoleCount != 5 {
 		t.Fatalf("fallback should read only the personal role, missing=%d", prepared.MissingRoleCount)
