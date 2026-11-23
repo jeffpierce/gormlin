@@ -91,14 +91,23 @@ export function useConversationControllers(options: UseConversationControllersOp
   const { operations, inbox, permissionTier, defaultPermissionTier } = useConversationMessaging(client, journal, activeID, ready, options.announce, undefined, onAcceptedInput, transitioning);
   const beginLeave = useCallback((id: string) => {
     // A second archive or delete of the same conversation goes to the host too; it applies after the first.
+    // Archive keeps the conversation, so it is never refused for local unsent work; only delete asks (below).
     if (transitioning.current.has(id)) return () => undefined;
-    const controller = current.current[id];
-    if (controller?.draft || controller?.images.length || inbox.hasLocal(id))
-      throw new Error('This conversation has an unsent or unconfirmed message or attachment. Open it and resolve that work before archiving or deleting.');
     transitioning.current.add(id);
     return () => { transitioning.current.delete(id); };
   }, [current, inbox]);
-  const archive = useConversationArchive(client, refresh, tabs.forgetTab, useCallback((id: string) => current.current[id] !== undefined, [current]), beginLeave);
+  const archiveBase = useConversationArchive(client, refresh, tabs.forgetTab, useCallback((id: string) => current.current[id] !== undefined, [current]), beginLeave);
+  // Delete loses an unsent draft, attachment or queued message for good, so it asks once, in plain words.
+  // Declining leaves the conversation as it is; nothing is sent to the host.
+  const archive = useMemo(() => ({ ...archiveBase, remove: async (id: string) => {
+    const controller = current.current[id];
+    const unsent = controller?.draft ? 'an unsent draft' : controller?.images.length ? 'an unsent attachment' : inbox.hasLocal(id) ? 'an unsent queued message' : '';
+    if (unsent && !window.confirm(`This conversation has ${unsent}. Delete it anyway?`)) {
+      console.info('conversation.delete.declined', { conversation_id: id, unsent });
+      return;
+    }
+    await archiveBase.remove(id);
+  } }), [archiveBase, current, inbox]);
   const images = useComposerImages(client, journal, activeID, ready, options.browser ?? {
     attached: false, target_id: null, generation: null, loading: false, can_go_back: false, can_go_forward: false,
     observation: null, navigation: null, input_owner: { revision: 0, state: 'unavailable', auto_acquire: false, owner: null, previous_owner: null, resumable: false, expires_at: null, cause: '', effect_unobserved: false, latch_durability: 'unknown', latch_durability_revision: 0 },

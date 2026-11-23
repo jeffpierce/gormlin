@@ -96,10 +96,10 @@ export function LiveWorkerControls({ client, operationId, label = 'Worker contro
     await Promise.allSettled([
       client.queryLiveControl(operationId).then((reply) => {
         if (!current()) return;
-        setView((old) => ({ ...old, target: reply.error ? undefined : reply.target,
-          liveError: reply.error ? 'Live owner could not be qualified. Controls are disabled; retained history remains available.' : undefined }));
+        setView((old) => ({ ...old, target: reply.error ? old.target : reply.target,
+          liveError: reply.error ? 'The live worker state could not be read. Stop, Detach and Send correction still go to the host when you press them; retained history remains available.' : undefined }));
       }).catch(() => {
-        if (current()) setView((old) => ({ ...old, target: undefined, liveError: 'Live owner could not be read. Refresh to check again; retained history remains available.' }));
+        if (current()) setView((old) => ({ ...old, liveError: 'The live worker state could not be read. Stop, Detach and Send correction still go to the host when you press them; retained history remains available.' }));
       }),
       client.liveControlHistory({ operation_id: operationId, limit: 32 }).then((reply) => {
         if (!current()) return;
@@ -150,14 +150,15 @@ export function LiveWorkerControls({ client, operationId, label = 'Worker contro
     }
     if (epoch.current === token && currentOperation.current === operation) void refresh();
   };
-  // Stop and Detach name the operation (and the waiting command) and nothing else, so a
-  // press never waits for a read: the host finds the live owner when the request arrives.
+  // Stop, Detach and Send correction need no loaded read and no finished refresh: the host finds
+  // the live owner when the request arrives and its reply says what it found. Detach alone needs
+  // a chosen foreground job, because the request names that job.
   const send = async (action: 'stop' | 'steer' | 'detach') => {
     if (terminal) return;
     const target = visible.target;
     const operation = operationId; const token = epoch.current;
     const old = retained.current.get(operation) ?? [];
-    if (action === 'steer' && (!target || !(target.provider.can_steer || target.host?.can_queue_steer) || text.trim() === '' || new TextEncoder().encode(text).length > 65536)) return;
+    if (action === 'steer' && (text.trim() === '' || new TextEncoder().encode(text).length > 65536)) return;
     if (action === 'steer' && old.some((item) => item.input.action === 'steer' && item.waiting)) return;
     const selectedWaiter = target?.foreground_waiters?.find((waiter) => waiter.waiter_id === selectedWaiterId);
     if (action === 'detach' && !selectedWaiter) return;
@@ -179,15 +180,15 @@ export function LiveWorkerControls({ client, operationId, label = 'Worker contro
     if (epoch.current === token && currentOperation.current === operation) void refresh();
   };
 
-  const target = terminal ? undefined : visible.target; const phase = target?.host?.phase ?? target?.provider.phase;
+  const target = terminal ? undefined : visible.target;
   const steerLocked = entries.some((item) => item.input.action === 'steer' && item.waiting);
-  // Stop is available whenever the worker is live: it needs no loaded read and no finished refresh,
-  // and pressing it again while one is open is a success the host answers "already stopping".
+  // All three act whenever the worker is not terminal; pressing Stop again is a success the host
+  // answers "already stopping".
   const canStop = !terminal;
-  const canSteer = !terminal && Boolean(target?.provider.can_steer || target?.host?.can_queue_steer) && !visible.refreshing && !steerLocked;
+  const canSteer = !terminal && !steerLocked;
   const waiters = target?.foreground_waiters ?? [];
   const selectedWaiter = waiters.find((waiter) => waiter.waiter_id === selectedWaiterId);
-  const canDetach = !terminal && Boolean(target && selectedWaiter) && !visible.refreshing && !['terminal', 'failed', 'unavailable'].includes(phase ?? '');
+  const canDetach = !terminal && Boolean(selectedWaiter);
   const textBytes = new TextEncoder().encode(text).length;
   return <section className="liveWorkerControls" aria-labelledby={headingId}>
     <div className="liveWorkerControls__heading"><h4 id={headingId}>{label}</h4><StatusIndicator state={indicator(target)} /></div>
@@ -200,7 +201,7 @@ export function LiveWorkerControls({ client, operationId, label = 'Worker contro
       <button type="button" onClick={() => void send('detach')} disabled={!canDetach}>Detach selected foreground job</button>
     </div>
     <label htmlFor={`${headingId}-waiter`}>Foreground job to detach</label>
-    <select id={`${headingId}-waiter`} value={selectedWaiterId} onChange={(event) => setSelectedWaiterId(event.target.value)} disabled={visible.refreshing || waiters.length === 0} title="Detach releases one selected foreground job to continue after this worker view ends.">
+    <select id={`${headingId}-waiter`} value={selectedWaiterId} onChange={(event) => setSelectedWaiterId(event.target.value)} disabled={terminal || waiters.length === 0} title="Detach releases one selected foreground job to continue after this worker view ends.">
       <option value="">{waiters.length === 0 ? 'No foreground job' : 'Select a foreground job'}</option>
       {waiters.map((waiter, index) => <option key={waiter.waiter_id} value={waiter.waiter_id}>Foreground job {index + 1}</option>)}
     </select>
@@ -208,7 +209,7 @@ export function LiveWorkerControls({ client, operationId, label = 'Worker contro
     <textarea id={textId} value={text} rows={3} maxLength={65536} onChange={(event) => setText(event.target.value)} disabled={!canSteer} />
     {canSteer && <p>{textBytes} / 65536 bytes</p>}
     <button type="button" onClick={() => void send('steer')} disabled={!canSteer || text.trim() === '' || textBytes > 65536}
-      title={canSteer ? undefined : 'Steering is unavailable right now. Refresh to check again.'}>Send correction</button>
+      title={steerLocked ? 'A correction is already being sent.' : undefined}>Send correction</button>
     {entries.map((entry) => <div className="liveWorkerControls__receipt" key={entry.input.command_id}>
       <p role="status">{entry.waiting ? `${entry.input.action === 'steer' ? 'Correction' : entry.input.action === 'detach' ? 'Detach' : 'Stop'} request sent.` : observation(entry.input.action, entry.command?.result, entry.command?.state)}</p>
       <button type="button" onClick={() => void inspect(entry)} disabled={entry.waiting}>Read saved command</button>

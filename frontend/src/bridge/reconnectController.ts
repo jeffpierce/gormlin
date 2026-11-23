@@ -182,17 +182,40 @@ export function createReconnectController(options: ReconnectOptions): ReconnectC
         previousHostIncarnation: incarnation,
         resetProcessCursors: incarnation !== ready.hostIncarnation,
       });
-      publish({ epoch, phase: 'recovering', action: 'none', hostIncarnation: ready.hostIncarnation });
-      if (!attempt.isCurrent()) return;
-      await options.refreshViews(attemptEpoch, context);
-      if (!attempt.isCurrent()) return;
-      await options.reconcileRequests(attemptEpoch, context);
-      if (!attempt.isCurrent()) return;
-      // Commit baseline only after both owners succeeded.
-      incarnation = ready.hostIncarnation;
+      // The host answered HostReady, so the connection is usable now: the UI goes to ready at once.
+      // Reading the views back and the in-flight requests runs behind it (recover below).
       failures = 0;
-      publish({ epoch, phase: 'ready', action: 'none', hostIncarnation: incarnation });
+      publish({ epoch, phase: 'ready', action: 'none', hostIncarnation: ready.hostIncarnation });
+      void recover(attempt, context);
     } catch (error) { fail(attempt, error); }
+  };
+  // Background recovery after ready. Views first (the request readback needs the restored tabs), then each
+  // unresolved request is read back; a request's late outcome lands on its own row when it arrives. A view
+  // read that fails drops the connection to offline and retries, exactly as before; a request readback that
+  // fails is logged and the connection stays up. Both steps log how long they took.
+  const recover = async (attempt: ReconnectAttempt, context: RecoveryContext): Promise<void> => {
+    const began = performance.now();
+    try {
+      await options.refreshViews(attempt.epoch, context);
+    } catch (error) {
+      if (!attempt.isCurrent()) return;
+      console.warn('bridge.reconnect.recovery', { epoch: attempt.epoch, step: 'refreshViews', outcome: 'failed',
+        cause: error instanceof Error ? error.message : String(error), elapsed_ms: Math.round(performance.now() - began) });
+      fail(attempt, error);
+      return;
+    }
+    if (!attempt.isCurrent()) return;
+    // Commit the baseline once the views are read: a later reconnect resets process cursors against it.
+    incarnation = context.hostIncarnation;
+    console.info('bridge.reconnect.recovery', { epoch: attempt.epoch, step: 'refreshViews', outcome: 'done', elapsed_ms: Math.round(performance.now() - began) });
+    const reconcileBegan = performance.now();
+    try {
+      await options.reconcileRequests(attempt.epoch, context);
+      if (attempt.isCurrent()) console.info('bridge.reconnect.recovery', { epoch: attempt.epoch, step: 'reconcileRequests', outcome: 'done', elapsed_ms: Math.round(performance.now() - reconcileBegan) });
+    } catch (error) {
+      if (attempt.isCurrent()) console.warn('bridge.reconnect.recovery', { epoch: attempt.epoch, step: 'reconcileRequests', outcome: 'failed',
+        cause: error instanceof Error ? error.message : String(error), elapsed_ms: Math.round(performance.now() - reconcileBegan) });
+    }
   };
   return {
     start(): void {
