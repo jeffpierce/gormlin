@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { useConversationControllers } from './useConversationControllers';
 import type { StageTab } from './Stage';
 import type { BoardPaneContextValue } from './boardPaneContext';
@@ -49,6 +49,19 @@ export function useBoardPanes({ host, compact, stageTab, openStage, announce, re
   }, []);
   const state = useBoardPaneState({ enabled: !compact, openIds: host.tabsSettled ? host.tabOrder : null, titleOf, report,
     announce: (text) => announce('polite', text), reveal: () => { if (stageTab !== 'board') openStage('board'); } });
+  // A conversation shown in a pane is opened: restore only opens the active tab, so a pane's tab is loaded here, once.
+  const paneOpened = useRef(new Set<string>());
+  useEffect(() => {
+    if (!host.tabsSettled) return;
+    for (const id of Object.values(state.placements)) {
+      const item = host.conversations[id];
+      if (item?.attachment != null && item.hydrated) { paneOpened.current.delete(id); continue; }
+      if (paneOpened.current.has(id) || !host.tabOrder.includes(id)) continue;
+      paneOpened.current.add(id);
+      hostRef.current.loadBrowserConversation(id).catch((error: unknown) => console.warn('board.pane.open_failed', id,
+        typedErrorOf(error)?.code ?? 'unavailable', 'effect: the pane says the conversation could not be opened'));
+    }
+  }, [host.tabsSettled, host.tabOrder, host.conversations, state.placements]);
   const drag = useBoardPaneDrag({ enabled: !compact, elements: state.elements, place: state.place, titleOf, report });
 
   const renderConversation = (id: string, giveBack: () => void) => {

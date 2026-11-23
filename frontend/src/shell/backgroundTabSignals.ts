@@ -33,9 +33,32 @@ export function strongerSignal(a: TabSignal | null, b: TabSignal | null): TabSig
   return rank[b] > rank[a] ? b : a;
 }
 
-/** The tab glyph: a live wait outranks everything, an unseen failure outranks
- * running work, and a finished turn shows once nothing else is happening. */
-export function chatTabState(item: ConversationController): ChatTabState | null {
+/**
+ * The one place a tab's glyph is decided, for an opened tab and a dormant one (named in the strip, never opened
+ * this session). A tab with no controller yet has no glyph. A host-pushed per-conversation turn-state topic would
+ * plug in here, in dormantTabState, and nowhere else.
+ */
+export function chatTabState(item: ConversationController | null | undefined): ChatTabState | null {
+  if (!item) return null;
+  return item.hydrated ? openTabState(item) : dormantTabState(item);
+}
+
+/**
+ * A tab nobody opened has no frames, so its glyph comes only from what the host already pushes: global-work
+ * liveOperations (queued/running/cancelling = working, operator_wait = waiting) plus any outcome signal seen while
+ * the tab was open. It cannot show finished/failed for a turn that ended while it was dormant: global work lists
+ * active work only, and the turn's outcome lives in the transcript this tab has not loaded.
+ */
+function dormantTabState(item: ConversationController): ChatTabState | null {
+  if (item.liveOperations.some((op) => op.state === 'operator_wait')) return 'waiting';
+  if (item.signal === 'failed') return 'failed';
+  if (item.liveOperations.length > 0) return 'working';
+  if (item.signal === 'finished' || item.signal === 'waiting') return 'finished';
+  return null;
+}
+
+/** A live wait outranks everything, an unseen failure outranks running work, and a finished turn shows once nothing else is happening. */
+function openTabState(item: ConversationController): ChatTabState | null {
   // Same proof as Stop: a held turn waits only while the host reports it.
   const operatorWaits = new Set(item.liveOperations.filter((op) => op.state === 'operator_wait').map((op) => op.operation_id));
   if (item.operations.some((op) => op.state === 'held' && op.operationId !== null && operatorWaits.has(op.operationId))) return 'waiting';
