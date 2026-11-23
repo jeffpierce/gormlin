@@ -17,28 +17,37 @@ type laneJob struct {
 	corr       string
 	fn         func(context.Context)
 	enqueuedAt time.Time
-	recovery   bool
-	module     seam.ModuleName
-	schema     string
+	// immediate jobs have no key: each runs on its own goroutine at once.
+	immediate bool
+	// key names the one target whose writes must stay ordered ("" = none).
+	key    string
+	lane   seam.AdmissionLane
+	module seam.ModuleName
+	schema string
 }
 
 type activeLaneJob struct {
-	lane     seam.AdmissionLane
-	corr     string
-	recovery bool
+	lane      seam.AdmissionLane
+	corr      string
+	key       string
+	immediate bool
 }
 
-// lane is an unbounded FIFO. wake is a coalescing notification, not storage;
-// queue and closed are read or changed only while Lanes.mu is held.
-type lane struct {
-	name  seam.AdmissionLane
-	queue []laneJob
-	wake  chan struct{}
+// keyQueue holds the jobs waiting behind the one job its key's worker is
+// running. It exists only while that worker does: the worker deletes it, under
+// Lanes.mu, in the same step that finds it empty.
+type keyQueue struct {
+	waiting []laneJob
 }
 
-// Lanes owns three independent FIFO drainers. A slow command cannot occupy
-// the cancel or diagnostic drainer. closeDone represents settlement of every
-// job accepted before Close, including jobs that observe the canceled context.
+// Lanes admits page requests. A request with a key (a conversation, a goal, a
+// run: the one target whose writes must stay ordered) joins that key's FIFO,
+// served by one goroutine that exists while the FIFO is not empty. A request
+// with no key runs at once on its own goroutine. Two keys never wait for each
+// other, and no request waits for a lane: the lane name only labels the log
+// and picks the default key (defaultLaneKey). closeDone represents settlement
+// of every job accepted before Close, including jobs that observe the canceled
+// context.
 type Lanes struct {
 	log *slog.Logger
 
@@ -47,14 +56,11 @@ type Lanes struct {
 	closing         bool
 	lifetime        context.Context
 	lifetimeCancel  context.CancelFunc
-	command         *lane
-	cancel          *lane
-	diagnostic      *lane
+	keys            map[string]*keyQueue
 	jobCtx          context.Context
 	jobCancel       context.CancelFunc
 	closeDone       chan struct{}
 	closeStarted    bool
-	activeJobs      int
 	pendingJobs     int
 	ordinaryJobs    int
 	ordinaryIngress int
@@ -62,8 +68,7 @@ type Lanes struct {
 	ordinaryChanged chan struct{}
 	nextJobID       uint64
 	active          map[uint64]activeLaneJob
-	recoveryWg      sync.WaitGroup
-	drainWg         sync.WaitGroup
+	workWg          sync.WaitGroup // one per immediate job and per live key worker
 	marks           map[string]laneMark
 }
 
@@ -73,77 +78,95 @@ func NewLanes(log *slog.Logger) *Lanes {
 	}
 	lifetime, lifetimeCancel := context.WithCancel(context.Background())
 	jobCtx, jobCancel := context.WithCancel(lifetime)
-	l := &Lanes{
+	return &Lanes{
 		log: log, jobCtx: jobCtx, jobCancel: jobCancel, closeDone: make(chan struct{}),
 		lifetime: lifetime, lifetimeCancel: lifetimeCancel,
-		active:     make(map[uint64]activeLaneJob),
-		command:    &lane{name: seam.LaneCommand, wake: make(chan struct{}, 1)},
-		cancel:     &lane{name: seam.LaneCancel, wake: make(chan struct{}, 1)},
-		diagnostic: &lane{name: seam.LaneDiagnostic, wake: make(chan struct{}, 1)},
-	}
-	l.drainWg.Add(3)
-	go l.drain(l.command)
-	go l.drain(l.cancel)
-	go l.drain(l.diagnostic)
-	return l
-}
-
-func (l *Lanes) laneFor(which seam.AdmissionLane) *lane {
-	switch which {
-	case seam.LaneCommand:
-		return l.command
-	case seam.LaneCancel:
-		return l.cancel
-	case seam.LaneDiagnostic:
-		return l.diagnostic
-	default:
-		return nil
+		active: make(map[uint64]activeLaneJob),
+		keys:   make(map[string]*keyQueue),
 	}
 }
 
-// Submit appends to the selected FIFO while holding only the short queue lock.
-// It never waits for a lane job and never refuses for capacity.
+// Submit admits a job under the lane's default key (defaultLaneKey). It never
+// waits for another job and never refuses for capacity.
 func (l *Lanes) Submit(which seam.AdmissionLane, corr string, job func(context.Context)) (bool, *seam.Rejection) {
-	return l.submit(which, corr, job, false)
+	return l.dispatch(which, l.defaultKeyFor(which, corr), corr, job, false, nil)
 }
-func (l *Lanes) submit(which seam.AdmissionLane, corr string, job func(context.Context), closeSafe bool, captured ...context.Context) (bool, *seam.Rejection) {
-	ln := l.laneFor(which)
-	if ln == nil {
+
+func (l *Lanes) dispatch(which seam.AdmissionLane, key, corr string, job func(context.Context), closeSafe bool, captured context.Context) (bool, *seam.Rejection) {
+	if !which.Valid() {
 		return false, l.reject(which, corr, seam.RejectInvalidTarget, 0)
 	}
 	l.mu.Lock()
 	if l.closed || (l.closing && !closeSafe) {
-		depth := len(ln.queue)
+		depth := l.waitingLocked(key)
 		l.mu.Unlock()
 		return false, l.reject(which, corr, seam.RejectShuttingDown, depth)
+	}
+	jobCtx := l.jobCtx
+	if closeSafe {
+		jobCtx = l.lifetime
+	}
+	if captured != nil {
+		jobCtx = captured
+	}
+	if jobCtx.Err() != nil {
+		l.mu.Unlock()
+		return false, l.reject(which, corr, seam.RejectShuttingDown, 0)
 	}
 	module := seam.ModuleBridge
 	mark := l.admitMarkLocked(corr)
 	if mark.poll {
 		module = seam.ModulePoll
 	}
-	jobCtx := l.jobCtx
-	if closeSafe {
-		jobCtx = l.lifetime
-	}
-	if len(captured) != 0 {
-		jobCtx = captured[0]
-	}
-	if jobCtx.Err() != nil {
-		l.mu.Unlock()
-		return false, l.reject(which, corr, seam.RejectShuttingDown, 0)
-	}
-	ln.queue = append(ln.queue, laneJob{ctx: jobCtx, closeSafe: closeSafe, corr: corr, fn: job, enqueuedAt: time.Now(), module: module, schema: mark.schema})
+	j := laneJob{ctx: jobCtx, closeSafe: closeSafe, corr: corr, fn: job, enqueuedAt: time.Now(),
+		immediate: key == "", key: key, lane: which, module: module, schema: mark.schema}
 	if !closeSafe {
 		l.ordinaryJobs++
 	}
 	l.pendingJobs++
-	depth := len(ln.queue)
-	notify(ln)
+	spawn, depth := true, 0
+	if key != "" {
+		if q := l.keys[key]; q != nil {
+			q.waiting = append(q.waiting, j)
+			spawn, depth = false, len(q.waiting)
+		} else {
+			l.keys[key] = &keyQueue{}
+		}
+	}
+	if spawn {
+		l.workWg.Add(1) // fenced against Retire by mu and l.closed
+	}
 	l.mu.Unlock()
-	l.log.Info("enqueue", seam.LogKeyModule, string(module),
-		"lane", string(which), "correlation_id", corr, "depth", depth, "bound", 0)
+	l.log.Info("job.admitted", seam.LogKeyModule, string(module), "lane", string(which),
+		"correlation_id", corr, "schema", mark.schema, "key", keyLabel(key), "queued_behind", depth)
+	if spawn {
+		go l.work(j)
+	}
 	return true, nil
+}
+
+// work runs j, then every job that queued under the same key behind it, one at
+// a time and in order, and exits when the key's FIFO is empty.
+func (l *Lanes) work(j laneJob) {
+	defer l.workWg.Done()
+	l.runJob(j)
+	if j.immediate {
+		return
+	}
+	for {
+		l.mu.Lock()
+		q := l.keys[j.key]
+		if len(q.waiting) == 0 {
+			delete(l.keys, j.key)
+			l.mu.Unlock()
+			return
+		}
+		j = q.waiting[0]
+		q.waiting[0] = laneJob{}
+		q.waiting = q.waiting[1:]
+		l.mu.Unlock()
+		l.runJob(j)
+	}
 }
 
 func (l *Lanes) reject(which seam.AdmissionLane, corr string, code seam.RejectionCode, depth int) *seam.Rejection {
@@ -153,52 +176,15 @@ func (l *Lanes) reject(which seam.AdmissionLane, corr string, code seam.Rejectio
 	}
 }
 
-func notify(ln *lane) {
-	select {
-	case ln.wake <- struct{}{}:
-	default:
-	}
-}
-
-func (l *Lanes) drain(ln *lane) {
-	defer l.drainWg.Done()
-	for {
-		l.mu.Lock()
-		if len(ln.queue) > 0 {
-			j := ln.queue[0]
-			ln.queue[0] = laneJob{}
-			ln.queue = ln.queue[1:]
-			l.mu.Unlock()
-			l.log.Info("dequeue-start", seam.LogKeyModule, j.logModule(),
-				"lane", string(ln.name), "correlation_id", j.corr,
-				"queue_depth", l.depth(ln), "wait_ms", time.Since(j.enqueuedAt).Milliseconds())
-			l.runJob(ln.name, j)
-			continue
-		}
-		closed := l.closed
-		l.mu.Unlock()
-		if closed {
-			return
-		}
-		<-ln.wake
-	}
-}
-
-func (l *Lanes) depth(ln *lane) int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return len(ln.queue)
-}
-
-func (l *Lanes) runJob(which seam.AdmissionLane, j laneJob) {
-	jobID, startedAt := l.trackJob(which, j)
+func (l *Lanes) runJob(j laneJob) {
+	jobID, startedAt := l.trackJob(j)
 	defer func() {
-		l.settleJob(jobID, which, j, startedAt)
+		l.settleJob(jobID, j, startedAt)
 	}()
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			l.log.Error("job panic recovered", seam.LogKeyModule, string(seam.ModuleBridge),
-				"lane", string(which), "correlation_id", j.corr, "panic", recovered)
+				"lane", string(j.lane), "correlation_id", j.corr, "key", keyLabel(j.key), "panic", recovered)
 		}
 	}()
 	if j.fn == nil {
@@ -210,19 +196,15 @@ func (l *Lanes) runJob(which seam.AdmissionLane, j laneJob) {
 		jobCtx = l.jobCtx
 		l.mu.Unlock()
 	}
-	if j.recovery {
-		// Runs beside the drainers, so it holds nobody. A slow one still gets a
-		// serve-time receipt: a Stop that took 3 s must be visible in the log.
-		serveStart := time.Now()
-		defer func() { l.reportRecoveryServe(which, j, serveStart) }()
-		j.fn(jobCtx)
-		return
-	}
-	// A drainer job holds every request queued behind it: its hold receipt
-	// names what it waited on (lanes_hold.go).
+	// A keyed job holds every request queued behind it: its hold receipt names
+	// what it waited on (lanes_hold.go). An immediate job holds nobody, so it
+	// skips the stack watch.
 	ctx, waits := depwait.With(jobCtx)
-	watch := watchHold()
-	defer func() { watch.stop(); l.reportHold(which, j, startedAt, waits, watch) }()
+	var watch *holdWatch
+	if !j.immediate {
+		watch = watchHold()
+	}
+	defer func() { watch.stop(); l.reportHold(j, startedAt, waits, watch) }()
 	j.fn(ctx)
 }
 
@@ -231,15 +213,16 @@ func (l *Lanes) runJob(which seam.AdmissionLane, j laneJob) {
 func (l *Lanes) Depths() map[seam.AdmissionLane]seam.QueueDepth {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	queued := l.waitingByLaneLocked()
 	return map[seam.AdmissionLane]seam.QueueDepth{
-		seam.LaneCommand:    {Lane: seam.LaneCommand, Bound: 0, Depth: len(l.command.queue)},
-		seam.LaneCancel:     {Lane: seam.LaneCancel, Bound: 0, Depth: len(l.cancel.queue)},
-		seam.LaneDiagnostic: {Lane: seam.LaneDiagnostic, Bound: 0, Depth: len(l.diagnostic.queue)},
+		seam.LaneCommand:    {Lane: seam.LaneCommand, Bound: 0, Depth: queued[string(seam.LaneCommand)]},
+		seam.LaneCancel:     {Lane: seam.LaneCancel, Bound: 0, Depth: queued[string(seam.LaneCancel)]},
+		seam.LaneDiagnostic: {Lane: seam.LaneDiagnostic, Bound: 0, Depth: queued[string(seam.LaneDiagnostic)]},
 	}
 }
 
-// Close stops new admission, cancels the lifetime context, and lets each
-// drainer invoke every already-admitted callback with that canceled context so
+// Close stops new admission, cancels the lifetime context, and lets each key
+// worker invoke every already-admitted callback with that canceled context so
 // its owner can settle/reply. It waits for those callbacks or returns ctx's
 // error; cooperative callbacks continue settling after a caller timeout.
 func (l *Lanes) Close(ctx context.Context) error {

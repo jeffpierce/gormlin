@@ -52,7 +52,8 @@ func NewViewerSession(ch seam.PageChannel, deps Deps, ready hostwire.HostReady, 
 	s := &ViewerSession{closer: closer, deps: deps, ready: ready, fanout: fanout, done: make(chan struct{})}
 	// Attach installs a host-lifetime browser extension subscription. Construct
 	// the same router without that host-owned side effect for this viewer.
-	s.router = &Router{ch: ch, log: deps.Log, lanes: deps.Lanes}
+	s.router = &Router{ch: ch, log: deps.Log}
+	s.router.setLanes(deps.Lanes)
 	ch.OnPageMessage(s.handle)
 	return s, nil
 }

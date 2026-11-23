@@ -43,20 +43,23 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 	if req.Command != nil {
 		logged = *req.Command
 	}
-	submit := deps.Lanes.SubmitRequest
 	control := env.SchemaVersion == SchemaGoalsApply && req.Command != nil && isGoalControl(req.Command.Action)
-	if env.SchemaVersion == SchemaGoalsRead || control {
-		// A goal read waits on the goal store's lock (seconds, right after a restart); beside
-		// the drainer it cannot hold up the open chat's hydrate. It reads through the store's
-		// own lock and conversation reads that are already concurrent. A pause, stop or resume is
-		// the operator taking control: it runs at once on its own goroutine on the control lane,
-		// never behind the command drainer (gormlin:152). Create and revise keep their lane.
-		submit = deps.Lanes.SubmitRecoveryRequest
+	// Keys: a read has none (it waits on the goal store's own lock, never on another request, so it cannot
+	// hold up the open chat's hydrate). A pause, stop or resume is the operator taking control: no key, it runs
+	// at once on the control lane (gormlin:152). Create and revise are the writes that must stay ordered: a
+	// revise is ordered per goal (two edits of one goal apply in the order sent, and never wait for another
+	// goal's), a create has no goal yet so it is ordered per conversation (one conversation's creates).
+	key := ""
+	if env.SchemaVersion == SchemaGoalsApply && req.Command != nil && !control {
+		key = GoalKey(req.Command.GoalID)
+		if key == "" {
+			key = ConversationKey(req.ConversationID)
+		}
 	}
 	if control {
 		lane = seam.LaneCancel
 	}
-	ok, rejection := submit(lane, env, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitKeyedRequest(lane, key, env, func(ctx context.Context) {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		if control {

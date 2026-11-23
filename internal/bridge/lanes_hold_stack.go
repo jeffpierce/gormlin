@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// holdWatch notes where a drainer job is once it has held its lane long
+// holdWatch notes where a keyed job is once it has held its key long
 // enough to be reported (laneHoldReceipt): the goroutine's state (the lock or
 // channel it is blocked on) and the innermost Gormlin functions on its stack.
 // The hold receipt names it, so a slow handler that reported nothing is still

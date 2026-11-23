@@ -121,12 +121,11 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
     const actionContext = captureContext();
     const runToken = beginBusy(`stop:${attempt.attempt_operation_id}`); setError(null);
     try {
-      await waitForIdle();
-      if (!isCurrentContext(actionContext)) return;
+      // Stop is a control action: it does not wait for an inspection in flight and carries no head or
+      // observation; the host acts on the conversation's current state.
       const next = await recovery.stop({
         command_id: crypto.randomUUID(), conversation_id: ready.conversation_id,
-        expected_head_id: ready.conversation_head_id, expected_generation: ready.conversation_generation,
-        attempt_operation_id: attempt.attempt_operation_id, observation_id: attempt.observation_id,
+        attempt_operation_id: attempt.attempt_operation_id,
       });
       if (!isCurrentContext(actionContext)) return;
       setStopReply(next);
@@ -135,7 +134,7 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
     } catch (cause: unknown) {
       if (isCurrentContext(actionContext)) setError(cause instanceof Error ? cause.message : 'Stopping the provider turn failed.');
     } finally { endBusy(runToken); }
-  }, [beginBusy, captureContext, endBusy, isCurrentContext, ready, recovery, setError, setReply, waitForIdle]);
+  }, [beginBusy, captureContext, endBusy, isCurrentContext, ready, recovery, setError, setReply]);
 
   const adoptCompleted = useCallback(async (snapshot: RecoveryPreviewReply) => {
     if (ready === null || !snapshot.projection_complete

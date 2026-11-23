@@ -99,7 +99,7 @@ func (s *StartupSession) Publish(normal Deps) (*Router, error) {
 	s.workers.Add(1)
 	count := len(s.queued)
 	s.mu.Unlock()
-	s.router.lanes = normal.Lanes
+	s.router.setLanes(normal.Lanes)
 	s.router.subscribeBrowserExtensions(normal)
 	if normal.StateFanout == nil {
 		sink := publishedStateSink(s.router.StateChanges(), normal.StateObserver)

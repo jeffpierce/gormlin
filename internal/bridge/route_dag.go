@@ -30,11 +30,17 @@ func (r *Router) routeDAG(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	arrived := time.Now()
+	// Keys: a query has none (immediate). A create has no run yet, so it is ordered per conversation (two
+	// creates from one conversation reach the store in the order sent). A retry or retry_at admits a child
+	// task, so it is ordered per run: two rulings on one run apply in order and never wait for another run's.
+	// Stop, cancel, accept-anyway, cancel-task and the hold rulings are the operator taking control
+	// (gormlin:152): no key, each runs at once on the control lane, whatever else the run is doing.
 	lane := seam.LaneDiagnostic
-	submit := deps.Lanes.SubmitRequest
+	key := ""
 	action := struct{ Action string }{}
 	if env.SchemaVersion == seam.DAGCreateSchema {
 		lane = seam.LaneCommand
+		key = ConversationKey(peekLaneKey(env).ConversationID)
 	}
 	if env.SchemaVersion == seam.DAGControlSchema || env.SchemaVersion == seam.DAGHoldRulingSchema {
 		if json.Unmarshal(env.Payload, &action) != nil {
@@ -42,16 +48,14 @@ func (r *Router) routeDAG(env Envelope, deps Deps, log *slog.Logger) {
 			return
 		}
 		lane = seam.LaneCommand
+		key = RunKey(peekLaneKey(env).RunID)
 		switch {
 		case action.Action == "cancel" || action.Action == "stop_run" || action.Action == string(seam.DAGActionAcceptAnyway) || action.Action == string(seam.DAGActionCancelTask) || env.SchemaVersion == seam.DAGHoldRulingSchema:
-			// The operator takes control: Stop, cancel and the rulings run at once on the control lane,
-			// each on its own goroutine, never behind the shared drainer (a send, a goal command, a
-			// job cancel, another control). Retry and retry_at admit a child, so they keep the command lane.
 			lane = seam.LaneCancel
-			submit = deps.Lanes.SubmitRecoveryRequest
+			key = ""
 		}
 	}
-	ok, rejection := submit(lane, env, func(ctx context.Context) {
+	ok, rejection := deps.Lanes.SubmitKeyedRequest(lane, key, env, func(ctx context.Context) {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		started := time.Now()

@@ -130,7 +130,7 @@ func logRefusalContext(log *slog.Logger, msg string, err error, fallback seam.Co
 // debug module as a declared argument, so the channel logs its dispatch there.
 func (r *Router) postTo(kind string, payload any, corr string) error {
 	module := seam.ModuleBrowser
-	if r.lanes != nil && r.lanes.IsPoll(corr) {
+	if lanes := r.lanesNow(); lanes != nil && lanes.IsPoll(corr) {
 		module = seam.ModulePoll
 	}
 	return r.ch.PostToPage(module, kind, payload)

@@ -41,6 +41,8 @@ func TestLifecycleTruthRejectsReplyMutationAndKeepsCommandLane(t *testing.T) {
 		t.Fatal("reply envelope reached lifecycle authority")
 	}
 	entered, release := make(chan struct{}), make(chan struct{})
+	// A command is ordered with the other commands of its route: block that route, and the retire queues behind it.
+	lanes.MarkReceived("block-command", SchemaAgentRetire, false)
 	lanes.Submit(seam.LaneCommand, "block-command", func(context.Context) { close(entered); <-release })
 	<-entered
 	raw, _ := json.Marshal(Envelope{SchemaVersion: SchemaAgentRetire, CorrelationID: "retire-command", Payload: json.RawMessage(`{"standing_agent_id":"agent"}`)})
@@ -54,7 +56,7 @@ func TestLifecycleTruthRejectsReplyMutationAndKeepsCommandLane(t *testing.T) {
 	if host.mutations.Load() != 1 {
 		t.Fatal("valid command did not reach authority once")
 	}
-	t.Log("reply retire/restore/list rejected before authority; valid retire serialized on command FIFO")
+	t.Log("reply retire/restore/list rejected before authority; valid retire serialized behind the earlier command of its route")
 }
 
 type ms365TruthHost struct{ entered chan string }

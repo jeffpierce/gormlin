@@ -13,7 +13,11 @@ import (
 type conversationSubmit func(seam.AdmissionLane, Envelope, func(context.Context)) (bool, *seam.Rejection)
 
 // conversationLane picks the admission lane and the submit for one
-// conversation request. Where it runs decides what it can be stuck behind.
+// conversation request. Where it runs decides what it can be stuck behind. A
+// conversation command on the plain submit (a plain inbox submit, a model
+// change, a rename) joins the conversation's queue under the key ConversationKey
+// (defaultLaneKey reads conversation_id from the payload), so it stays in order
+// with a send to that conversation and waits for nothing in another one.
 func conversationLane(env Envelope, lanes *Lanes) (seam.AdmissionLane, conversationSubmit) {
 	lane := seam.LaneDiagnostic
 	if env.Kind == KindCommand {
@@ -25,7 +29,7 @@ func conversationLane(env Envelope, lanes *Lanes) (seam.AdmissionLane, conversat
 		// The conversation list is a state read, but the first one in a
 		// process parses every transcript; an archive or delete applies after
 		// a reply running in the conversation finishes; a branch copies the
-		// whole history it is given. Each runs beside its lane's drainer, so
+		// whole history it is given. Each runs at once on its own goroutine, so
 		// page reads, UI receipts and other commands (a send, a stop's
 		// follow-up) never queue behind it.
 		submit = lanes.SubmitRecoveryRequest
@@ -33,17 +37,17 @@ func conversationLane(env Envelope, lanes *Lanes) (seam.AdmissionLane, conversat
 		// The open chat's own reads. They touch only mutex-guarded state
 		// (frame book, dispatch journal, attachments, TranscriptFiles, model
 		// choice shard) that running turns already write concurrently, so
-		// they run beside the drainer instead of behind a goal read.
+		// they run at once instead of behind a goal read.
 		submit = lanes.SubmitRecoveryRequest
 	case SchemaConversationStop:
 		// The operator takes control: Stop runs at once on the control lane,
-		// beside its drainer, so it never waits behind a send, a goal command,
+		// at once on its own goroutine, so it never waits behind a send, a goal command,
 		// a diagnostic read or an earlier stop.
 		lane = seam.LaneCancel
 		submit = lanes.SubmitRecoveryRequest
 	case SchemaInboxSubmit:
 		// Send now (mode interrupt) jumps the queue the same way Stop does.
-		// A plain send keeps its place on the command lane.
+		// A plain submit keeps its place in the conversation's queue, behind the sends before it.
 		if inboxSubmitMode(env) == "interrupt" {
 			lane = seam.LaneCancel
 			submit = lanes.SubmitRecoveryRequest

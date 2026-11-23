@@ -8,16 +8,19 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 )
 
 type Router struct {
-	ch    seam.PageChannel
-	log   *slog.Logger
-	lanes *Lanes
+	ch  seam.PageChannel
+	log *slog.Logger
+	// lanesRef is read by every reply (postTo) and set once the normal session publishes: always
+	// through lanesNow/setLanes, never the field, so a reply racing Publish is safe.
+	lanesRef atomic.Pointer[Lanes]
 
-	stateOnce sync.Once
-	state     *statePublisher
-	similarityOnce sync.Once
+	stateOnce       sync.Once
+	state           *statePublisher
+	similarityOnce  sync.Once
 	similarityTasks *similarityTasks
 }
 
@@ -42,7 +45,8 @@ func Attach(ch seam.PageChannel, deps Deps) *Router {
 	if log == nil {
 		log = slog.Default()
 	}
-	r := &Router{ch: ch, log: log, lanes: deps.Lanes}
+	r := &Router{ch: ch, log: log}
+	r.setLanes(deps.Lanes)
 	r.subscribeBrowserExtensions(deps)
 	ch.OnPageMessage(func(kind string, raw json.RawMessage) {
 		r.handle(kind, raw, deps)
@@ -144,7 +148,15 @@ func (r *Router) routeSend(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyTypedError(env, err, seam.CodeAttachmentStale, err.Error(), log)
 		return
 	}
-	ok, rej := deps.Lanes.SubmitRequest(seam.LaneCommand, env, func(ctx context.Context) {
+	// Two sends to one conversation must reach Authority.Send in the order the
+	// page sent them (message sequence, conversation head); a send to another
+	// conversation shares nothing with them, so the key is the conversation. A send that names none is
+	// ordered with other such sends (Authority.Send refuses it; it still must not race its neighbours).
+	key := ConversationKey(cmd.ConversationID)
+	if key == "" {
+		key = routeKey(SchemaMessageSend)
+	}
+	ok, rej := deps.Lanes.SubmitKeyedRequest(seam.LaneCommand, key, env, func(ctx context.Context) {
 		sink := NewPageSink(r.ch, env.CorrelationID, r.log)
 		if _, err := deps.Authority.Send(ctx, cmd, sink); err != nil {
 			code, message, cause, reason := sendFailurePresentation(err)
@@ -157,8 +169,8 @@ func (r *Router) routeSend(env Envelope, deps Deps, log *slog.Logger) {
 	}
 }
 
-// routeCancel admits a gormlin.message.cancel.v1 to the cancel lane and
-// replies with the honest CancelOutcome once Authority.Cancel returns.
+// routeCancel admits a gormlin.message.cancel.v1 to the cancel lane (no key:
+// it runs at once, behind no other request) and replies with the honest CancelOutcome once Authority.Cancel returns.
 func (r *Router) routeCancel(env Envelope, deps Deps, log *slog.Logger) {
 	var payload seam.MessageCancelRequest
 	if err := json.Unmarshal(env.Payload, &payload); err != nil {
@@ -183,3 +195,6 @@ func (r *Router) routeCancel(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyRejection(env, rej, log)
 	}
 }
+
+func (r *Router) lanesNow() *Lanes  { return r.lanesRef.Load() }
+func (r *Router) setLanes(l *Lanes) { r.lanesRef.Store(l) }
