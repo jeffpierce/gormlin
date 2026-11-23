@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -10,24 +9,21 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// interruptedAdmissionAttempts bounds how long a send waits for an earlier
-// operation's owner to be observed before refusing only that send.
-const interruptedAdmissionAttempts = 20
-
+// interruptedRetryError is an ordinary error: the host's operation registry
+// could not be asked whether an earlier operation is still running. Callers
+// return it with its cause; nothing waits and polls on it.
 type interruptedRetryError struct {
 	Cause string
 	Err   error
 }
 
 func (e interruptedRetryError) Error() string {
-	return "conversation: interrupted settlement needs another observation"
+	if e.Err != nil {
+		return "conversation: could not check whether the earlier operation is still running (" + e.Cause + "): " + e.Err.Error()
+	}
+	return "conversation: could not check whether the earlier operation is still running (" + e.Cause + ")"
 }
 func (e interruptedRetryError) Unwrap() error { return e.Err }
-
-func interruptedPendingError(retry interruptedRetryError) error {
-	return journalError(seam.CodeConversationBusy, "interrupted_settlement_pending",
-		"The previous reply is still being reconciled ("+retry.Cause+"); try again in a moment.")
-}
 
 type interruptedIntent struct {
 	operationID  string
@@ -75,12 +71,7 @@ func (s *Store) healActiveDispatch(ctx context.Context, operationID string) (boo
 }
 
 func (s *Store) interruptedOwner(ctx context.Context, intent interruptedIntent) (bool, string, string, string, error) {
-	var origin struct {
-		Endpoint seam.SurfaceEndpoint `json:"endpoint"`
-	}
-	if err := json.Unmarshal([]byte(intent.originJSON), &origin); err != nil {
-		return false, "", "", "", interruptedRetryError{Cause: "origin_invalid", Err: err}
-	}
+
 	// Dispatch intents are process-local. A different endpoint can be another
 	// viewer in this same host, including one that has since disconnected; it
 	// is not evidence that the operation owner or host stopped. The activity

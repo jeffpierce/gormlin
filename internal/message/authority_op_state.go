@@ -75,7 +75,6 @@ type opState struct {
 	hostCallsChanged    chan struct{}
 	ordinary            *ordinaryControlState
 	inboxStartItems     []seam.OpaqueID
-	workAdmissionSlot   bool
 	pendingWork         *pendingWorkAttempt
 }
 

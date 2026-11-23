@@ -9,7 +9,42 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestRetainedWorkAdmissionPanicKeepsExactOwner(t *testing.T) {
+// A work admission that fails is over at once: the send returns the ordinary
+// cause, the operation leaves the in-flight table, and the next send for the same
+// conversation is admitted. Nothing is retained for a later reconcile and no
+// capacity is counted.
+func TestWorkAdmissionFailureIsReleasedAtOnce(t *testing.T) {
+	ctx := context.Background()
+	a, state, adapter, sink := retainedWorkAuthority(t)
+	failure := errors.New("synthetic admission write failure")
+	state.beginFailure = failure
+	_, err := a.SendWork(ctx, &retainedWorkPermit{state: state, command: state.command}, sink)
+	var pending *seam.WorkAdmissionUnsettledError
+	if !errors.Is(err, failure) || errors.As(err, &pending) {
+		t.Fatalf("failed admission did not return its ordinary cause: %v", err)
+	}
+	a.mu.Lock()
+	inFlight := len(a.inFlight)
+	a.mu.Unlock()
+	if inFlight != 0 {
+		t.Fatalf("failed admission left %d operations in flight", inFlight)
+	}
+	state.mu.Lock()
+	state.beginFailure, state.beginSuccess, state.stage = nil, true, 0
+	state.mu.Unlock()
+	if _, err = a.SendWork(ctx, &retainedWorkPermit{state: state, command: state.command}, sink); err != nil {
+		t.Fatalf("the next send was blocked by the failed admission: %v", err)
+	}
+	select {
+	case <-adapter.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the next send was not dispatched")
+	}
+}
+
+// A panic inside the admission callback releases the operation and continues
+// unchanged.
+func TestWorkAdmissionPanicIsReleasedAndRethrownUnchanged(t *testing.T) {
 	ctx := context.Background()
 	a, state, adapter, sink := retainedWorkAuthority(t)
 	sentinel := &struct{ marker string }{marker: "original"}
@@ -22,24 +57,28 @@ func TestRetainedWorkAdmissionPanicKeepsExactOwner(t *testing.T) {
 	if recovered != sentinel {
 		t.Fatalf("original panic not preserved: %v", recovered)
 	}
+	a.mu.Lock()
+	inFlight := len(a.inFlight)
+	a.mu.Unlock()
+	if inFlight != 0 {
+		t.Fatalf("panicked admission left %d operations in flight", inFlight)
+	}
 	state.mu.Lock()
-	operation := state.operation
+	state.panicValue, state.beginSuccess, state.stage = nil, true, 0
 	state.mu.Unlock()
-	if outcome, err := a.CancelWithCause(ctx, operation, CancellationCause(seam.WorkStopParent)); err != nil || outcome != seam.CancelledBeforeStart {
-		t.Fatalf("panic lost cancellable operation: %s %v", outcome, err)
+	if _, err := a.SendWork(ctx, &retainedWorkPermit{state: state, command: state.command}, sink); err != nil {
+		t.Fatalf("the next send was blocked by the panicked admission: %v", err)
 	}
-	result, err := a.SendWork(ctx, &retainedWorkPermit{state: state, command: state.command}, sink)
-	if err != nil || result.Accepted.OperationID != operation {
-		t.Fatalf("panic retry changed operation: %+v %v", result, err)
-	}
-	if adapter.callCount() != 0 {
-		t.Fatal("cancelled panic-recovered operation reached provider")
+	select {
+	case <-adapter.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the next send was not dispatched")
 	}
 }
-
 func TestRetainedWorkAdmissionReplayDoesNotSkipHandoff(t *testing.T) {
 	ctx := context.Background()
 	a, state, adapter, sink := retainedWorkAuthority(t)
+	state.beginSuccess, state.completeFailures = true, 1 // the handoff acknowledgement is what is pending
 	_, err := a.SendWork(ctx, &retainedWorkPermit{state: state, command: state.command}, sink)
 	var pending *seam.WorkAdmissionUnsettledError
 	if !errors.As(err, &pending) {
@@ -58,32 +97,6 @@ func TestRetainedWorkAdmissionReplayDoesNotSkipHandoff(t *testing.T) {
 	accepted, _, _, _ := sink.snapshot()
 	if len(accepted) != 1 || adapter.callCount() != 0 {
 		t.Fatalf("handoff accepted=%d provider=%d", len(accepted), adapter.callCount())
-	}
-}
-
-func TestWorkAdmissionCapacityBeforeRouting(t *testing.T) {
-	a, state, adapter, sink := retainedWorkAuthority(t)
-	var occupied []*opState
-	for i := 0; i < maxPendingWorkAdmissions; i++ {
-		op := &opState{}
-		if !a.reserveWorkAdmissionSlot(op) {
-			t.Fatalf("slot %d refused", i)
-		}
-		occupied = append(occupied, op)
-	}
-	defer func() {
-		for _, op := range occupied {
-			a.releaseWorkAdmissionSlot(op)
-		}
-	}()
-	if _, err := a.SendWork(context.Background(), &retainedWorkPermit{state: state, command: state.command}, sink); err == nil {
-		t.Fatal("capacity limit was not enforced")
-	}
-	state.mu.Lock()
-	marks, finishes := state.marks, append([]bool(nil), state.finished...)
-	state.mu.Unlock()
-	if marks != 0 || len(finishes) != 1 || finishes[0] || adapter.callCount() != 0 {
-		t.Fatalf("capacity rejection crossed effect boundary: marks=%d finishes=%v provider=%d", marks, finishes, adapter.callCount())
 	}
 }
 

@@ -18,7 +18,7 @@ func (s *Store) ReserveMessageCommand(ctx context.Context, command seam.SendComm
 	}
 	if claim.existing {
 		claim.finish(true)
-		return ctx, nil, journalError(seam.CodeConversationActionConflict, "command_already_admitted", "This command was already admitted; inspect its existing operation instead of resending.")
+		return ctx, nil, journalError(seam.CodeConversationActionConflict, "command_already_admitted", "This message was already sent; it was not sent again.")
 	}
 	return withCommandClaim(ctx, claim), claim, nil
 }

@@ -28,6 +28,7 @@ type retainedWorkFixture struct {
 	completeFailures int
 	completeCalls    int
 	completePanic    any
+	beginFailure     error
 	stop             func(context.Context, seam.WorkStopCause) (seam.CancelOutcome, error)
 }
 
@@ -105,19 +106,13 @@ func (p *retainedWorkPermit) BeginWorkDispatchWithRetainedStop(_ context.Context
 	if p.state.panicValue != nil {
 		panic(p.state.panicValue)
 	}
+	if p.state.beginFailure != nil {
+		return nil, p.state.beginFailure
+	}
 	if p.state.beginSuccess {
 		return nil, nil
 	}
 	return nil, &seam.WorkAdmissionUnsettledError{OperationID: accepted.OperationID, Cause: errors.New("synthetic lost admission acknowledgement")}
-}
-func (p *retainedWorkPermit) ReconcileWorkDispatch(_ context.Context, cmd seam.SendCommand, accepted seam.Accepted) error {
-	p.state.mu.Lock()
-	defer p.state.mu.Unlock()
-	if p.command.CommandID != p.state.command.CommandID || cmd.CommandID != p.state.original.CommandID || accepted.OperationID != p.state.operation || cmd.MessageID != p.state.original.MessageID {
-		return seam.TypedError{Code: seam.CodeConversationActionConflict, Message: "changed work identity"}
-	}
-	p.state.stage = 2
-	return nil
 }
 func (p *retainedWorkPermit) ReleaseRetainedWorkDispatch(id seam.OpaqueID) {
 	p.state.mu.Lock()
@@ -189,6 +184,7 @@ func retainedWorkAuthority(t *testing.T) (*Authority, *retainedWorkFixture, *fak
 func TestRetainedWorkAdmissionCancelAndResume(t *testing.T) {
 	ctx := context.Background()
 	a, state, adapter, sink := retainedWorkAuthority(t)
+	state.beginSuccess, state.completeFailures = true, 1 // the handoff acknowledgement is what is pending
 	permit := &retainedWorkPermit{state: state, command: state.command}
 	_, err := a.SendWork(ctx, permit, sink)
 	var pending *seam.WorkAdmissionUnsettledError
@@ -198,11 +194,6 @@ func TestRetainedWorkAdmissionCancelAndResume(t *testing.T) {
 	operation := pending.OperationID
 	if outcome, err := a.CancelWithCause(ctx, operation, CancellationCause(seam.WorkStopParent)); err != nil || outcome != seam.CancelledBeforeStart {
 		t.Fatalf("stop: %s %v", outcome, err)
-	}
-	changed := state.command
-	changed.CommandID = seam.NewOpaqueID()
-	if _, err = a.SendWork(ctx, &retainedWorkPermit{state: state, command: changed}, sink); err == nil {
-		t.Fatal("changed command reconciled")
 	}
 	result, err := a.SendWork(ctx, &retainedWorkPermit{state: state, command: state.command}, sink)
 	if err != nil || result.Accepted.OperationID != operation {
@@ -233,6 +224,7 @@ func TestRetainedWorkAdmissionCancelAndResume(t *testing.T) {
 
 func TestRetainedWorkAdmissionShutdownReleasesOwner(t *testing.T) {
 	a, state, adapter, sink := retainedWorkAuthority(t)
+	state.beginSuccess, state.completeFailures = true, 1 // the handoff acknowledgement is what is pending
 	_, err := a.SendWork(context.Background(), &retainedWorkPermit{state: state, command: state.command}, sink)
 	var pending *seam.WorkAdmissionUnsettledError
 	if !errors.As(err, &pending) {
@@ -253,6 +245,7 @@ func TestRetainedWorkAdmissionShutdownReleasesOwner(t *testing.T) {
 func TestRetainedWorkAdmissionContinuesOnce(t *testing.T) {
 	ctx := context.Background()
 	a, state, adapter, sink := retainedWorkAuthority(t)
+	state.beginSuccess, state.completeFailures = true, 1 // the handoff acknowledgement is what is pending
 	permit := &retainedWorkPermit{state: state, command: state.command}
 	_, err := a.SendWork(ctx, permit, sink)
 	var pending *seam.WorkAdmissionUnsettledError
@@ -279,25 +272,5 @@ func TestRetainedWorkAdmissionContinuesOnce(t *testing.T) {
 	accepted, _, _, _ := sink.snapshot()
 	if len(accepted) != 1 {
 		t.Fatalf("sink acceptance count = %d", len(accepted))
-	}
-}
-
-func TestRetainedWorkAdmissionBound(t *testing.T) {
-	a := &Authority{}
-	var operations []*opState
-	for i := 0; i < maxPendingWorkAdmissions; i++ {
-		op := &opState{}
-		if !a.reserveWorkAdmissionSlot(op) {
-			t.Fatalf("slot %d refused before bound", i)
-		}
-		operations = append(operations, op)
-	}
-	if a.reserveWorkAdmissionSlot(&opState{}) {
-		t.Fatal("unbounded work admission slots")
-	}
-	a.releaseWorkAdmissionSlot(operations[0])
-	a.releaseWorkAdmissionSlot(operations[0])
-	if !a.reserveWorkAdmissionSlot(&opState{}) {
-		t.Fatal("released capacity did not become available")
 	}
 }

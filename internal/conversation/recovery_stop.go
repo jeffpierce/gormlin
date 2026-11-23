@@ -59,8 +59,9 @@ func (s *Store) BeginRecoveryStop(ctx context.Context, intent seam.RecoveryStopI
 	return intent, nil
 }
 
-// Recheck coordinates immediately before reserving the sole possible
-// interrupt. A failure after this point must reconcile, never repeat the effect.
+// Recheck coordinates immediately before the interrupt. A repeat stop of the
+// same attempt is a success: the first interrupt may not have been confirmed, and
+// stopping an already stopping turn is harmless, so the interrupt is sent again.
 func (s *Store) ReserveRecoveryInterrupt(ctx context.Context, commandID seam.OpaqueID) error {
 	f := s.flight()
 	f.mu.Lock()
@@ -78,10 +79,13 @@ func (s *Store) ReserveRecoveryInterrupt(ctx context.Context, commandID seam.Opa
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if stop.InterruptReserved || f.stopInterruptReserved(intent.Request.AttemptOperationID) {
-		return errors.New("an interrupt is already reserved; reconcile without another interrupt")
-	}
+	repeat := stop.InterruptReserved || f.stopInterruptReserved(intent.Request.AttemptOperationID)
 	stop.InterruptReserved = true
+	if repeat {
+		s.log.Info("conversation.recovery.interrupt_resent", "module", "conversation", "command_id", commandID, "operation_id", intent.Request.AttemptOperationID,
+			"decision_point", "recovery_stop", "effect", "an earlier stop of this attempt already reserved an interrupt; it is sent again and this stop succeeds")
+		return nil
+	}
 	raw, _ := json.Marshal(intent)
 	s.appendStopEventLocked(f, intent, seam.NewOpaqueID(), "stop_interrupt_reserved", string(raw), nil)
 	s.log.Info("conversation.recovery.interrupt_reserved", "module", "conversation", "command_id", commandID, "operation_id", intent.Request.AttemptOperationID)

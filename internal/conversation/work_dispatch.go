@@ -177,24 +177,29 @@ func (w *WorkDispatch) beginWorkDispatch(ctx context.Context, cmd seam.SendComma
 		if locked {
 			workAdmitMu.Unlock()
 		}
-		settlePending := func() {
+		// A failure after the admission entered the boundary is settled here, in
+		// process: the boundary is freed and the intent closed, and the caller
+		// gets the ordinary cause, not a held admission to reconcile.
+		settlePending := func(cause any) {
 			if !admissionEntered {
 				return
 			}
 			deliverPendingWorkStop(ctx, w.command.WorkOriginID)
-			if !retainedOwner {
-				detachPendingWorkAdmission(w.command.WorkOriginID, accepted.OperationID)
-			}
+			w.store.settleFailedWorkAdmission(ctx, w.command.WorkOriginID, accepted.OperationID, cause)
 		}
 		if panicValue != nil {
 			func() {
 				defer func() { _ = recover() }()
-				settlePending()
+				settlePending(panicValue)
 			}()
 			panic(panicValue)
 		}
 		if err != nil {
-			settlePending()
+			settlePending(err)
+			var unsettled *seam.WorkAdmissionUnsettledError
+			if admissionEntered && errors.As(err, &unsettled) && unsettled.Cause != nil {
+				err = unsettled.Cause
+			}
 		}
 	}()
 	if decision, replayErr := w.replayDecision(ctx); replayErr != nil || decision != nil {
@@ -211,7 +216,7 @@ func (w *WorkDispatch) beginWorkDispatch(ctx context.Context, cmd seam.SendComma
 		return prior, e
 	}
 	if claim.existing {
-		return nil, admissionConflict("work_command_owned", "The work command already belongs to a different retained action.")
+		return nil, admissionConflict("work_command_owned", "This work command was already sent; it was not sent again.")
 	}
 	stop, stopErr := readChildStop(ctx, w.producer, w.command.WorkOriginID)
 	if stopErr != nil {
@@ -275,8 +280,6 @@ func (w *WorkDispatch) beginWorkDispatch(ctx context.Context, cmd seam.SendComma
 	}, &w.command); err != nil {
 		if claimErr := w.store.settleInboxClaimAdmission(ctx, cmd.InboxItems, accepted.OperationID, admissionEntered); claimErr != nil {
 			err = errors.Join(claimErr, err)
-		} else if admissionEntered {
-			markPendingWorkClaimSettled(w.command.WorkOriginID, accepted.OperationID)
 		}
 		if admissionEntered {
 			return nil, unsettledWorkAdmission(accepted.OperationID, err)
@@ -286,7 +289,6 @@ func (w *WorkDispatch) beginWorkDispatch(ctx context.Context, cmd seam.SendComma
 	if err = w.store.settleInboxClaimAdmission(ctx, cmd.InboxItems, accepted.OperationID, true); err != nil {
 		return nil, unsettledWorkAdmission(accepted.OperationID, err)
 	}
-	markPendingWorkClaimSettled(w.command.WorkOriginID, accepted.OperationID)
 	workAdmitMu.Unlock()
 	locked = false
 	if err = finishWorkAdmission(ctx, w.command.WorkOriginID, entry); err != nil {

@@ -102,27 +102,17 @@ func TestRealSendWorkPendingStopAndAdmissionFailure(t *testing.T) {
 			close(barrier.release)
 			got := <-done
 			if fail {
-				if !errors.As(got.err, &pending) || pending.OperationID != operation || got.result.Accepted.OperationID != "" {
-					t.Fatalf("entered failure was not retained as uncertain: %+v %v", got.result, got.err)
+				// A failure after the admission entered is settled where it failed:
+				// the send returns its ordinary cause, nothing is held for a retry to
+				// reconcile, and the origin's boundary is free again.
+				if got.err == nil || errors.As(got.err, &pending) || got.result.Accepted.OperationID != "" {
+					t.Fatalf("entered failure was not returned as an ordinary failure: %+v %v", got.result, got.err)
 				}
-				if _, _, err := dispatch.RecordWorkDecision(context.Background(), seam.SendCommand{}, seam.Accepted{}, seam.OutcomeFailed); !errors.As(err, &pending) {
-					t.Fatalf("entered failure became a refusal: %v", err)
+				if has, err := s.WorkInvocationPresence(dispatch.command.WorkOriginID); has || err != nil {
+					t.Fatalf("the failed admission still holds the origin: has=%v err=%v", has, err)
 				}
-				retry, err := s.NewWorkDispatch(producer, dispatch.owner, dispatch.command)
-				if err != nil {
-					t.Fatal(err)
-				}
-				recovered, err := authority.SendWork(context.Background(), retry, sink)
-				if err != nil || recovered.Accepted.OperationID != operation {
-					t.Fatalf("same operation was not reconciled: %+v %v", recovered, err)
-				}
-				select {
-				case result := <-sink.results:
-					if result.Outcome != seam.OutcomeCancelled || result.OperationID != operation || result.Error == nil || result.Error.UnderlyingCause.Message != string(seam.WorkStopParent) {
-						t.Fatalf("wrong recovered cancellation result: %+v", result)
-					}
-				case <-time.After(5 * time.Second):
-					t.Fatal("reconciled operation did not produce its terminal result")
+				if _, found := dispatchIntentFor(string(operation)); found {
+					t.Fatal("the failed admission left its dispatch intent")
 				}
 			} else {
 				if got.err != nil || got.result.Accepted.OperationID != operation {

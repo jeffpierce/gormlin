@@ -48,15 +48,14 @@ func (s *Store) BeginDispatch(ctx context.Context, cmd seam.SendCommand, accepte
 		defer func() { claim.finish(completed) }()
 	}
 	if claim.existing {
-		return journalError(seam.CodeConversationActionConflict, "command_already_admitted", "This command was already admitted; inspect its existing operation instead of resending.")
+		return journalError(seam.CodeConversationActionConflict, "command_already_admitted", "This message was already sent; it was not sent again.")
 	}
 	ctx = withCommandClaim(ctx, claim)
-	// A durable active row can outlive the in-memory operation that created it.
-	// Re-observe and settle that exact reservation before admission. Unknown
-	// observations retry automatically; they never become an idle proof or a
-	// terminal user-facing lock. A bounded wait refuses only this send, naming
-	// the cause; the next send observes again.
-	logged, attempt := map[string]bool{}, 0
+	// An earlier operation's in-memory intent can still be marked active
+	// after its owner is gone. healActiveDispatch asks the host's operation
+	// registry and settles it in memory at once, so the send dispatches
+	// without waiting. If the registry cannot be asked (host closing, request
+	// cancelled) that real error is returned with its cause.
 	for {
 		operationID, err := s.activeDispatchForConversation(ctx, cmd.ConversationID)
 		if err != nil {
@@ -67,34 +66,10 @@ func (s *Store) BeginDispatch(ctx context.Context, cmd seam.SendCommand, accepte
 		}
 		settled, err := s.healActiveDispatch(ctx, operationID)
 		if err != nil {
-			var retry interruptedRetryError
-			if !errors.As(err, &retry) {
-				return err
-			}
-			attempt++
-			if key := operationID + "\x00" + retry.Cause; !logged[key] {
-				logged[key] = true
-				cause := ""
-				if retry.Err != nil {
-					cause = retry.Err.Error() // local file error text; no transcript bodies
-				}
-				s.log.Warn("conversation.dispatch.interrupted_observation_pending", "effect", "the send waits for the interrupted operation to settle", "module", "conversation", "operation_id", operationID,
-					"conversation_id", cmd.ConversationID, "cause_type", retry.Cause, "cause", cause, "attempt", attempt,
-					"decision_point", "send_admission", "max_attempts", interruptedAdmissionAttempts)
-			}
-			if attempt >= interruptedAdmissionAttempts {
-				s.log.Warn("conversation.dispatch.interrupted_admission_refused", "effect", "the send is refused until the interrupted operation settles", "module", "conversation", "operation_id", operationID,
-					"conversation_id", cmd.ConversationID, "cause_type", retry.Cause, "attempts", attempt, "reason", "interrupted_settlement_pending")
-				return interruptedPendingError(retry)
-			}
-			timer := time.NewTimer(100 * time.Millisecond)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return ctx.Err()
-			case <-timer.C:
-			}
-			continue
+			s.log.Warn("conversation.dispatch.prior_operation_unobservable", "effect", "this send is not dispatched; the earlier operation could not be checked",
+				"module", "conversation", "operation_id", operationID, "conversation_id", cmd.ConversationID,
+				"command_id", cmd.CommandID, "decision_point", "send_admission", "cause", err.Error())
+			return err
 		}
 		if !settled {
 			return journalError(seam.CodeConversationBusy, "operation_still_active", "A reply is still running for this conversation.")

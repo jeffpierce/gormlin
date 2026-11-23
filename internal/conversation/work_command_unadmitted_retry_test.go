@@ -95,47 +95,98 @@ func TestWorkCommandRefusedBeforeAdmissionIsRetriedAndAdmitted(t *testing.T) {
 	}
 }
 
-// A send whose admission was entered and then failed may have taken effect:
-// its command stays refused until reconciled, and the refusal is logged once
-// and then at most once per interval with the running count.
-func TestWorkCommandEnteredAdmissionStaysUncertain(t *testing.T) {
+// A send whose admission was entered and then failed is settled at once: the
+// failed admission leaves no intent and no kept claim, so the same command id,
+// sent again, is admitted as new. A resend of a command that WAS admitted is the
+// refusal that stays (see TestWorkCommandResendAfterAdmissionIsRefusedAsSent).
+func TestWorkCommandEnteredAdmissionIsReleasedAfterFailure(t *testing.T) {
 	_, _, dispatch, command, accepted := workStopFixture(t)
-	forgetCommand(t, dispatch.command.CommandID)
+	forgetCommand(t, dispatch.command.CommandID, accepted.OperationID)
 	ctx, reservation := sendWorkAttempt(t, dispatch, accepted.OperationID)
 	barrier := &appendBarrier{Context: ctx, entered: make(chan struct{}), release: make(chan struct{}), failure: errors.New("synthetic append failure")}
 	close(barrier.release)
 	var unsettled *seam.WorkAdmissionUnsettledError
-	if _, err := dispatch.BeginWorkDispatch(barrier, command, accepted); !errors.As(err, &unsettled) {
-		t.Fatalf("entered admission did not stay unsettled: %v", err)
+	if _, err := dispatch.BeginWorkDispatch(barrier, command, accepted); err == nil || errors.As(err, &unsettled) {
+		t.Fatalf("entered admission did not fail with its ordinary cause: %v", err)
 	}
 	reservation.Finish(false)
-	if _, replay, err := dispatch.Prepare(context.Background()); replay != nil || !errors.As(err, &unsettled) || unsettled.OperationID != accepted.OperationID {
-		t.Fatalf("retry was not held for the original operation: %+v %v", replay, err)
+	pendingCommands.Lock()
+	_, kept := pendingCommands.entries[dispatch.command.CommandID]
+	pendingCommands.Unlock()
+	if kept {
+		t.Fatal("a failed command kept its claim")
 	}
+	if _, replay, err := dispatch.Prepare(context.Background()); err != nil || replay != nil {
+		t.Fatalf("retry was not judged afresh: %+v %v", replay, err)
+	}
+	retry := accepted
+	retry.OperationID = seam.NewOpaqueID()
+	forgetCommand(t, dispatch.command.CommandID, retry.OperationID)
+	ctx, reservation = sendWorkAttempt(t, dispatch, retry.OperationID)
+	if _, err := dispatch.BeginWorkDispatch(ctx, command, retry); err != nil {
+		t.Fatalf("retry was not admitted: %v", err)
+	}
+	reservation.Finish(true)
+}
 
+// The same command id sent again after its dispatch was admitted is refused with
+// a plain "already sent" cause, whether or not the first attempt ended cleanly.
+// This is the duplicate-paid-request guard.
+func TestWorkCommandResendAfterAdmissionIsRefusedAsSent(t *testing.T) {
+	_, _, dispatch, command, accepted := workStopFixture(t)
+	forgetCommand(t, dispatch.command.CommandID, accepted.OperationID)
+	ctx, reservation := sendWorkAttempt(t, dispatch, accepted.OperationID)
+	if _, err := dispatch.BeginWorkDispatch(ctx, command, accepted); err != nil {
+		t.Fatalf("admission: %v", err)
+	}
+	reservation.Finish(false)
+	var logged bytes.Buffer
+	prior := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	t.Cleanup(func() { slog.SetDefault(prior) })
+	for range 2 {
+		_, again, err := dispatch.ReserveWorkCommand(context.Background())
+		if again != nil || err == nil {
+			t.Fatalf("a resend after admission was reserved again: %v", err)
+		}
+		if strings.Contains(err.Error(), "reconcile") {
+			t.Fatalf("refusal still talks about reconciling: %v", err)
+		}
+	}
+}
+
+// At the registry bound the oldest kept claim is evicted and logged; a full
+// table never refuses a new command.
+func TestCommandRegistryFullEvictsOldestKeptClaim(t *testing.T) {
 	var logged bytes.Buffer
 	prior := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelWarn})))
 	t.Cleanup(func() { slog.SetDefault(prior) })
-	for range 2 {
-		_, again, err := dispatch.ReserveWorkCommand(context.Background())
-		if again != nil {
-			t.Fatal("an uncertain command was reserved again")
-		}
-		requireJournalCause(t, err, "command_effect_uncertain")
+	ids := make([]seam.OpaqueID, 0, maxPendingCommands)
+	pendingCommands.Lock()
+	saved := pendingCommands.entries
+	pendingCommands.entries = make(map[seam.OpaqueID]*commandClaim, maxPendingCommands)
+	base := time.Now().Add(-time.Hour)
+	for i := 0; i < maxPendingCommands; i++ {
+		id := seam.OpaqueID(seam.NewOpaqueID())
+		ids = append(ids, id)
+		pendingCommands.entries[id] = &commandClaim{id: id, kind: commandOwnerDispatch, uncertain: true, created: base.Add(time.Duration(i) * time.Second)}
 	}
-	if lines := strings.Count(logged.String(), "conversation.command.refused"); lines != 1 {
-		t.Fatalf("two refusals within the interval logged %d lines:\n%s", lines, logged.String())
+	pendingCommands.Unlock()
+	t.Cleanup(func() { pendingCommands.Lock(); pendingCommands.entries = saved; pendingCommands.Unlock() })
+	claim, err := reserveOwnedCommand(commandOwnerDispatch, seam.NewOpaqueID(), struct{ N int }{1})
+	if err != nil || claim == nil {
+		t.Fatalf("a full registry refused a new command: %v", err)
 	}
 	pendingCommands.Lock()
-	claim := pendingCommands.entries[dispatch.command.CommandID]
-	claim.refusals.logged = claim.refusals.logged.Add(-commandRefusalLogInterval - time.Second)
+	_, oldestKept := pendingCommands.entries[ids[0]]
+	size := len(pendingCommands.entries)
 	pendingCommands.Unlock()
-	_, _, err := dispatch.ReserveWorkCommand(context.Background())
-	requireJournalCause(t, err, "command_effect_uncertain")
-	out := logged.String()
-	if strings.Count(out, "conversation.command.refused") != 2 || !strings.Contains(out, "level=WARN") ||
-		!strings.Contains(out, "refusals=3") || !strings.Contains(out, "command_id="+string(dispatch.command.CommandID)) {
-		t.Fatalf("refusal log after the interval:\n%s", out)
+	if oldestKept || size != maxPendingCommands {
+		t.Fatalf("oldest kept claim not evicted: oldestKept=%v size=%d", oldestKept, size)
 	}
+	if !strings.Contains(logged.String(), "conversation.command.claim_evicted") || !strings.Contains(logged.String(), "level=WARN") {
+		t.Fatalf("eviction not logged:\n%s", logged.String())
+	}
+	claim.finish(true)
 }

@@ -27,8 +27,6 @@ type pendingWorkAdmission struct {
 	sendJSON           string
 	accepted           seam.Accepted
 	acceptedJSON       string
-	claimSettled       bool
-	reconciling        bool
 	retainUntilHandoff bool
 	published          bool
 	stop               func(context.Context, seam.WorkStopCause) (seam.CancelOutcome, error)
@@ -54,7 +52,7 @@ func (w *WorkDispatch) admitAtWorkBoundary(ctx context.Context, cmd seam.SendCom
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.pending != nil {
-		return unsettledWorkAdmission(b.pending.operation, errors.New("a prior work admission has not settled"))
+		return unsettledWorkAdmission(b.pending.operation, errors.New("a prior admission for this work origin is still being handed off"))
 	}
 	stopped, err := readChildStop(ctx, w.producer, w.command.WorkOriginID)
 	if err != nil {
@@ -67,7 +65,7 @@ func (w *WorkDispatch) admitAtWorkBoundary(ctx context.Context, cmd seam.SendCom
 		return err
 	}
 	b.pending = &pendingWorkAdmission{operation: accepted.OperationID, producer: w.producer.identity, stop: stop,
-		entry: entry, send: cmd, sendJSON: sendJSON, accepted: accepted, acceptedJSON: acceptedJSON, claimSettled: len(cmd.InboxItems) == 0, retainUntilHandoff: retainedOwner}
+		entry: entry, send: cmd, sendJSON: sendJSON, accepted: accepted, acceptedJSON: acceptedJSON, retainUntilHandoff: retainedOwner}
 	if err := joinAdmitDispatch(ctx, cmd, accepted, *cmd.Origin, cmd.Origin.Endpoint); err != nil {
 		// The journal rejected before publication. A panic, however, leaves
 		// the exact pending operation held because its effect is unknown.
@@ -75,15 +73,6 @@ func (w *WorkDispatch) admitAtWorkBoundary(ctx context.Context, cmd seam.SendCom
 		return err
 	}
 	return nil
-}
-
-func markPendingWorkClaimSettled(origin, operation seam.OpaqueID) {
-	b := workAdmissionBoundaryFor(origin)
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.pending != nil && b.pending.operation == operation {
-		b.pending.claimSettled = true
-	}
 }
 
 // finishWorkAdmission waits outside the boundary until an already-requested
@@ -142,19 +131,7 @@ func pendingWorkAdmissionError(origin seam.OpaqueID) error {
 	if b.pending.stopErr != nil {
 		return unsettledWorkAdmission(b.pending.operation, b.pending.stopErr)
 	}
-	return unsettledWorkAdmission(b.pending.operation, errors.New("the exact work admission needs reconciliation"))
-}
-
-// The message owner releases an undispatched operation after an admission
-// error. Do not retain its callback or imply that later Stop can still reach
-// that no-longer-registered operation.
-func detachPendingWorkAdmission(origin, operation seam.OpaqueID) {
-	b := workAdmissionBoundaryFor(origin)
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.pending != nil && b.pending.operation == operation {
-		b.pending.stop = nil
-	}
+	return unsettledWorkAdmission(b.pending.operation, errors.New("the work admission for this origin is still being handed off"))
 }
 
 func detachQualifiedPendingWorkAdmission(origin, operation seam.OpaqueID, producer seam.WorkProducerIdentity) {
@@ -166,15 +143,16 @@ func detachQualifiedPendingWorkAdmission(origin, operation seam.OpaqueID, produc
 	}
 }
 
-// WorkInvocationPresence is the host-only checked read used when absence has
-// lifecycle meaning; an entered admission is neither an invocation nor proof
-// that one is absent.
+// WorkInvocationPresence is the host-only read used when absence has lifecycle
+// meaning. An admission being handed off right now is an invocation on its way,
+// so it counts as present; a failed admission is settled at its failure point
+// (settleFailedWorkAdmission) and never lingers here.
 func (s *Store) WorkInvocationPresence(origin seam.OpaqueID) (bool, error) {
 	b := workAdmissionBoundaryFor(origin)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.pending != nil {
-		return false, unsettledWorkAdmission(b.pending.operation, errors.New("the exact work admission needs reconciliation"))
+		return true, nil
 	}
 	work.mu.Lock()
 	defer work.mu.Unlock()

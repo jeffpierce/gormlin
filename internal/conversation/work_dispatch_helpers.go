@@ -54,7 +54,7 @@ func (s *Store) persistDispatchAdmission(ctx context.Context, cmd seam.SendComma
 	if admitted, err := joinCommandAdmitted(ctx, cmd.CommandID); err != nil {
 		return err
 	} else if admitted {
-		return journalError(seam.CodeConversationActionConflict, "command_already_admitted", "This command was already admitted; inspect its existing operation instead of resending.")
+		return journalError(seam.CodeConversationActionConflict, "command_already_admitted", "This message was already sent; it was not sent again.")
 	}
 	if _, reserved, err := joinActiveDispatch(ctx, cmd.ConversationID); err != nil {
 		return err

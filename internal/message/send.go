@@ -21,21 +21,6 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		return seam.Accepted{}, failure
 	}
 	defer a.admissionWG.Done()
-	keepWorkSlot := false
-	var slotOwner *opState
-	if cmd.Origin != nil && cmd.Origin.Work != nil {
-		slotOwner = &opState{}
-		if !a.reserveWorkAdmissionSlot(slotOwner) {
-			a.logWith(operationID, traceID).Warn("message: work admission capacity held", "module", "message", "command_id", cmd.CommandID,
-				"limit", maxPendingWorkAdmissions, "effect", "this work has not entered admission and may be retried")
-			return seam.Accepted{}, conversationBusyError("Too many work admissions are being reconciled; retry when capacity is available.")
-		}
-		defer func() {
-			if !keepWorkSlot {
-				a.releaseWorkAdmissionSlot(slotOwner)
-			}
-		}()
-	}
 	if err := bindMessageOwners(ctx, operationID); err != nil {
 		return seam.Accepted{}, err
 	}
@@ -216,11 +201,6 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	cmd.SchemaVersion = seam.SchemaSendCommand
 	receiptID := seam.NewOpaqueID()
 	op := &opState{configRevision: revision, permissionTier: permissionTier, workspaceRoot: settings.WorkspaceRoot, workspaceSource: workspaceSelection.Source, workspaceRevision: workspaceSelection.Revision, standingAgentID: cmd.StandingAgentID, conversationID: cmd.ConversationID, operationID: operationID, traceID: traceID, commandID: cmd.CommandID, binding: binding, routeModel: routeModel, generalSettings: settings, acceptedAt: now}
-	if slotOwner != nil {
-		op.workAdmissionSlot = true
-		slotOwner.workAdmissionSlot = false
-		slotOwner = op
-	}
 	op.usageMetadata = provider.metadata
 	sink = &firstEventLogSink{down: sink, log: log, op: op}
 	op.requestSettings = seam.CloneModelRequestSettings(requestSettings)
@@ -259,20 +239,20 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		ReceiptID:                      receiptID,
 		Provenance:                     acceptedProvenance(cmd),
 	}
-	// Retain the exact owner before rethrowing an entered callback panic. The
-	// panic value itself is never logged or replaced with a synthetic refusal.
+	// A panic in the admission callback ends this send in place: the operation
+	// leaves the in-flight table (so the conversation is not left reserved) and
+	// the panic continues unchanged. The conversation owner already closed its
+	// own side of the admission.
 	defer func() {
 		if value := recover(); value != nil {
-			if pending, ok := value.(retainedWorkPanic); ok {
-				a.mu.Lock()
-				op.pendingWork = &pendingWorkAttempt{job: job, accepted: pending.accepted, pooled: pooled, owner: pending.owner}
-				a.mu.Unlock()
-				providerTransferred, keepWorkSlot = true, true
-				panic(pending.value)
+			if !providerTransferred {
+				a.releaseUndispatched(op)
+				log.Warn("message: admission panicked; the send is released", "module", "message", "decision_point", "durable_admission",
+					"operation_id", operationID, "command_id", cmd.CommandID, "effect", "nothing was queued or sent; the next send for this conversation proceeds")
 			}
 			panic(value)
 		}
 	}()
 	accepted, existing, admissionErr := a.admitCurrentHead(ctx, job, accepted, admit, log)
-	return a.finishSendAdmission(ctx, job, accepted, existing, admissionErr, decide, pooled, log, &providerTransferred, &keepWorkSlot)
+	return a.finishSendAdmission(ctx, job, accepted, existing, admissionErr, decide, pooled, log, &providerTransferred)
 }

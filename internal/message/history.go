@@ -16,11 +16,12 @@ func (a *Authority) loadDispatchHistory(ctx context.Context, cmd seam.SendComman
 	if err != nil {
 		log.WarnContext(ctx, "message: conversation history could not be read", "receipt", true,
 			"module", "message", "decision_point", "context_assembly", "conversation_id", cmd.ConversationID,
-			"effect", "provider dispatch did not start; repair or reconcile the retained transcript", "cause", err.Error())
-		return seam.Transcript{}, &seam.TypedError{Code: seam.CodeDispatchJournalFailed, Phase: seam.PhaseReconciliation,
-			Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
-			Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationOperatorAttention,
-			Message:         "The retained conversation history could not be read before provider dispatch.",
+			"effect", "the message was not sent; the history read failed", "cause", err.Error())
+		// An ordinary read failure: it carries its cause and the next send reads again.
+		return seam.Transcript{}, &seam.TypedError{Code: seam.CodeDispatchJournalFailed, Phase: seam.PhaseCommit,
+			Retryability: seam.RetrySafeAfterBackoff, Fallback: seam.FallbackNever,
+			Resumption: seam.ResumptionNone, Presentation: seam.PresentationTransient,
+			Message:         "The conversation history could not be read, so the message was not sent.",
 			UnderlyingCause: seam.UnderlyingCause{Source: "internal/message", Type: "load_transcript_failed", Message: err.Error()}}
 	}
 	c := transcript.Conversation
