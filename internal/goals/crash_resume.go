@@ -67,6 +67,9 @@ func settleCrashCutAtBoot(g *goal, now time.Time, previous PreviousExit, log *sl
 			"previous_session_id", previous.SessionID, "effect", effect)
 	}
 	_, parked := parkedSince(g)
+	if _, _, waiting := providerRetryAt(g); waiting {
+		parked = true // waiting out a provider failure: no turn running either, the check-in loop retries it
+	}
 	switch {
 	case before > 0 && crashResumePending(g):
 		receipt("kept_crash_resume_pending", "the crash resume an earlier boot granted was not taken yet; the goal stays active and is continued once", before)

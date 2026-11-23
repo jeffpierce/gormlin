@@ -62,6 +62,7 @@ On the Board a goal that is not completed or stopped has its own row: state `run
 A conversation turn is one provider request and whatever tools it runs. When a turn ends on an active goal, the host decides what happens next. In order:
 
 1. If the goal is not active (paused, stopped, completed), nothing continues.
+1a. If the turn failed because the model provider was briefly unavailable (overloaded, rate limited, a server error), the goal stays **active** and waits: the host tries again after 30 seconds, then 1, 2, 5 and 10 minutes, then every 10 minutes, with no one needing to click Resume. Pause or Stop ends the wait at once; a message from you starts a turn right away, and that turn's own end decides what comes next. Each wait appears as "Continuation await_provider" under Receipts and writes a "goal waiting on the model provider" line (once) and a "goal provider retry started" line (each try) to the log. After 2 hours of failures in a row the goal becomes **blocked** (`provider_unavailable`).
 2. If a blocker was reported, or the conversation's follow-up chain cannot be observed, the goal becomes **blocked**.
 3. If a budget you set can never be measured (a spend budget on actual billed cost, or in a currency prices are not in), or the goal's usage records could not be read at two boundaries in a row, the goal becomes **blocked** (`budget_not_measurable` or `budget_usage_unreadable`). A count that is only partial never blocks: requests still running are counted at a later boundary.
 4. If a budget is used up, the goal becomes **out of budget**. This is judged on what has been measured so far, so a partial count that already reaches the limit is used up.
@@ -77,7 +78,8 @@ When you create, resume or revise a goal, the agent is told you did it, so its n
 
 A blocked goal waits for you. It stays blocked until you **Resume** or **Stop goal**. Common blockers:
 
-- **repeated_primary_failure**: two consecutive goal turns failed with the same error code and cause. The card shows the cause. Rate limits and server errors continue through the provider route's pacing.
+- **repeated_primary_failure**: two consecutive goal turns failed with the same error code and cause. The card shows the cause. A provider outage does not cause it: see `provider_unavailable`. An error the provider did not call retryable still blocks the goal when it repeats.
+- **provider_unavailable**: the model provider kept failing for 2 hours in a row. The card shows the last error; Resume once it is back.
 - **budget_not_measurable**: the budget can never be measured; the card says what to change (for example, edit a spend budget to **Estimated API cost**).
 - **budget_usage_unreadable**: the goal's usage records could not be read at two turn boundaries in a row; the card gives the read error.
 - **target_chain_unavailable**: Gormlin cannot follow the conversation across compactions.

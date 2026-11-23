@@ -24,6 +24,13 @@ type CheckInCandidate struct {
 	// instead of shutting down: its one resume after a crash (crash_resume.go).
 	Crash            bool
 	CrashResumeCount int
+	// ProviderRetry marks a goal waiting out a transient model-provider
+	// failure whose backoff is over (continuation_provider_wait.go): due at its
+	// own moment, not after the interval. ProviderFailures is the run's length;
+	// ProviderCause the last failure's cause.
+	ProviderRetry    bool
+	ProviderFailures int
+	ProviderCause    string
 }
 
 // DueCheckIns lists the active goals whose latest boundary parked them on
@@ -44,6 +51,18 @@ func (s *Store) DueCheckIns(ctx context.Context, now time.Time, interval time.Du
 				candidate.CrashResumeCount = g.body.CrashResume.Count
 			}
 			out = append(out, candidate)
+			continue
+		}
+		if at, failures, waiting := providerRetryAt(g); waiting {
+			if !now.Before(at) {
+				last := g.body.Decisions[len(g.body.Decisions)-1]
+				cause := ""
+				if last.TurnFailure != nil {
+					cause = last.TurnFailure.Cause
+				}
+				out = append(out, CheckInCandidate{GoalID: g.id(), PrincipalID: g.body.PrincipalID, IdleSince: last.RecordedAt,
+					ProviderRetry: true, ProviderFailures: failures, ProviderCause: cause})
+			}
 			continue
 		}
 		idle, parked := parkedSince(g)
@@ -76,6 +95,12 @@ func (s *Store) NextCheckIn(ctx context.Context, interval time.Duration) (time.T
 			}
 			continue
 		}
+		if at, _, waiting := providerRetryAt(g); waiting {
+			if next.IsZero() || at.Before(next) {
+				next = at
+			}
+			continue
+		}
 		if idle, parked := parkedSince(g); parked {
 			if at := idle.Add(interval); next.IsZero() || at.Before(next) {
 				next = at
@@ -93,7 +118,13 @@ func parkedSince(g *goal) (time.Time, bool) {
 	if g.body.State != seam.GoalActive || n == 0 || g.body.Decisions[n-1].Outcome != seam.GoalBoundaryAwaitChildren {
 		return time.Time{}, false
 	}
-	idle := g.body.Decisions[n-1].RecordedAt
+	return agentIdleSince(g, g.body.Decisions[n-1].RecordedAt), true
+}
+
+// agentIdleSince is the later of a boundary and the agent's last primary
+// request under the goal.
+func agentIdleSince(g *goal, boundary time.Time) time.Time {
+	idle := boundary
 	for i := len(g.body.Memberships) - 1; i >= 0; i-- {
 		if m := g.body.Memberships[i]; m.WorkRole == "primary" {
 			if m.LinkedAt.After(idle) {
@@ -102,5 +133,5 @@ func parkedSince(g *goal) (time.Time, bool) {
 			break
 		}
 	}
-	return idle, true
+	return idle
 }

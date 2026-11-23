@@ -140,6 +140,9 @@ type GoalTurnFailure struct {
 	ProviderStatus string `json:"provider_status,omitempty"`
 	Paced          bool   `json:"paced,omitempty"`
 	PacingRequired bool   `json:"pacing_required,omitempty"`
+	// Transient is the host's own reading of the provider's typed retryability
+	// (safe after backoff) for this one observation; it is not stored or sent.
+	Transient bool `json:"-"`
 }
 
 const (

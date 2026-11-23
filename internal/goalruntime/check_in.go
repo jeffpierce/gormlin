@@ -35,6 +35,12 @@ func (r *Runtime) CheckInOnParkedGoals(ctx, lifetime context.Context, store comm
 			continue
 		}
 		started++
+		if candidate.ProviderRetry {
+			slog.Default().Info("goal provider retry started", "module", "goals", "goal_id", candidate.GoalID, "failure_count", candidate.ProviderFailures,
+				"waited", now.Sub(candidate.IdleSince).Round(time.Second).String(), "cause", candidate.ProviderCause,
+				"effect", "the goal's agent takes a turn again; a further transient failure waits longer")
+			continue
+		}
 		if candidate.HostRestart {
 			cause, effect := "host_shutdown", "the previous process's shutdown cut off this goal's turn; the goal's agent takes one turn to continue it"
 			if candidate.Crash {
