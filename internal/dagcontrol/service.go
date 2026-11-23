@@ -39,6 +39,7 @@ type Service struct {
 	wake                 chan struct{}
 	book                 passBook // why the loop was woken and what is armed (service_wake.go)
 	passes               atomic.Int64
+	goalHeld             atomic.Bool // the last pass saw a task held for its goal: a goal write may release it (service_subscribe.go)
 	unsubscribe          []func()
 	once                 sync.Once
 	cursor               int64
@@ -126,21 +127,30 @@ func (s *Service) ControlDAG(ctx context.Context, c seam.DAGTaskCommand) (seam.D
 		return seam.DAGMutation{}, s.ctx.Err()
 	}
 	arrived := time.Now()
+	// Every record below carries receipt=true: the log handler drops an Info record of a module nobody
+	// selected unless it is a receipt, which is how these lines went missing for agent tool calls.
+	s.cfg.Logger.Info("DAG control arrived", "module", "dag", "receipt", true, "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,
+		"from_agent", c.FromAgent, "expected_attempt_id", c.ExpectedAttemptID)
 	if c.Action == seam.DAGActionStopRun || c.Action == seam.DAGActionCancel {
 		// Act first: ask the live children to stop, then save the fence (cancel_deliver.go).
 		if err := s.actFirst(ctx, c, arrived); err != nil {
+			s.cfg.Logger.Info("DAG control refused before acting", "module", "dag", "receipt", true, "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action,
+				"command_id", c.CommandID, "cause", cause(err), "elapsed_ms", time.Since(arrived).Milliseconds(), "effect", "nothing was stopped")
 			return seam.DAGMutation{}, err
 		}
 	}
 	out, err := s.cfg.Store.ControlDAG(ctx, c)
 	if err == nil {
-		s.cfg.Logger.Info("DAG control recorded", "module", "dag", "run_id", out.RunID, "task_id", out.TaskID, "action", c.Action, "command_id", c.CommandID,
+		s.cfg.Logger.Info("DAG control recorded", "module", "dag", "receipt", true, "run_id", out.RunID, "task_id", out.TaskID, "attempt_id", out.AttemptID, "action", c.Action, "command_id", c.CommandID,
 			"disposition", out.Disposition, "elapsed_ms", time.Since(arrived).Milliseconds())
 		s.notify()
 	} else if c.Action == seam.DAGActionStopRun || c.Action == seam.DAGActionCancel {
 		s.cfg.Logger.Warn("DAG control stops were sent but the record was not saved", "module", "dag", "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,
 			"cause", cause(err), "elapsed_ms", time.Since(arrived).Milliseconds(), "effect", "the live children were asked to stop; repeating the control saves the record")
 		s.notify()
+	} else {
+		s.cfg.Logger.Info("DAG control not recorded", "module", "dag", "receipt", true, "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,
+			"cause", cause(err), "elapsed_ms", time.Since(arrived).Milliseconds(), "effect", "the control was refused; nothing changed")
 	}
 	return out, err
 }

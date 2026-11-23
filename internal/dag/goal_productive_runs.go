@@ -15,9 +15,17 @@ func (s *Store) ReadGoalDAGRuns(ctx context.Context, q seam.GoalDAGRunQuery) ([]
 		return nil, invalid("goal_runs_scope", "The exact selected Goal is required.")
 	}
 	var out []seam.GoalDAGRunObservation
+	var skipped []seam.OpaqueID
 	err := s.readAll(func(all []*runDoc) error {
 		for _, r := range all {
 			if r.GoalID != q.GoalID || terminalGoalDAGRun(r.State) {
+				continue
+			}
+			if goalHeldOnly(r) {
+				// Every unfinished task waits for this goal to be resumed. Counting the run as
+				// running work would make the Resume wait for the run and the run wait for
+				// the Resume.
+				skipped = append(skipped, r.RunID)
 				continue
 			}
 			stamp, parseErr := time.Parse(time.RFC3339Nano, r.CreatedAt)
@@ -34,6 +42,10 @@ func (s *Store) ReadGoalDAGRuns(ctx context.Context, q seam.GoalDAGRunQuery) ([]
 	})
 	if err != nil {
 		return nil, err
+	}
+	for _, id := range skipped {
+		s.log.Info("DAG run not counted as running work: its tasks wait for the goal", "module", "dag", "receipt", true, "goal_id", q.GoalID,
+			"run_id", id, "cause", seam.CauseGoalNotActive, "effect", "the goal does not wait on this run; its held tasks start when the goal is active")
 	}
 	s.log.Debug("goal DAG runs read", "module", "dag", "goal_id", q.GoalID, "outstanding", len(out))
 	return out, nil

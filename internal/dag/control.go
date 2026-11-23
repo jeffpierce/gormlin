@@ -53,7 +53,7 @@ func (s *Store) controlDAGCurrent(ctx context.Context, cmd seam.DAGTaskCommand) 
 	}
 	defer func() {
 		if err != nil {
-			s.log.Info("DAG control refused", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "action", cmd.Action, "command_id", cmd.CommandID, "cause", diagnosticCause(err))
+			s.log.Info("DAG control refused", "module", "dag", "receipt", true, "run_id", cmd.RunID, "task_id", cmd.TaskID, "action", cmd.Action, "command_id", cmd.CommandID, "cause", diagnosticCause(err))
 		}
 	}()
 	if cmd.Action == "stop_run" {
@@ -88,7 +88,7 @@ func (s *Store) controlTarget(r *runDoc, cmd seam.DAGTaskCommand) (*taskDoc, *at
 		return nil, nil, invalid("attempt_missing", "That task has no attempt yet, so there is nothing to act on.")
 	}
 	if cmd.ExpectedAttemptID != "" && cmd.ExpectedAttemptID != t.Current {
-		s.log.Info("DAG control resolved current attempt", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "action", cmd.Action, "command_id", cmd.CommandID,
+		s.log.Info("DAG control resolved current attempt", "module", "dag", "receipt", true, "run_id", cmd.RunID, "task_id", cmd.TaskID, "action", cmd.Action, "command_id", cmd.CommandID,
 			"expected_attempt_id", cmd.ExpectedAttemptID, "current_attempt_id", t.Current, "effect", "acted on the current attempt")
 	}
 	return t, a, nil
@@ -132,7 +132,7 @@ func (s *Store) requestCancel(_ context.Context, cmd seam.DAGTaskCommand) (seam.
 	if err == nil {
 		disposition, attempt := out.Disposition, out.AttemptID
 		notices = append(notices, func() {
-			s.log.Info("DAG cancel requested", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "attempt_id", attempt, "command_id", cmd.CommandID, "disposition", disposition)
+			s.log.Info("DAG cancel requested", "module", "dag", "receipt", true, "run_id", cmd.RunID, "task_id", cmd.TaskID, "attempt_id", attempt, "command_id", cmd.CommandID, "disposition", disposition)
 		})
 	} else {
 		cause := diagnosticCause(err)
@@ -196,7 +196,7 @@ func (s *Store) retryAttempt(ctx context.Context, cmd seam.DAGTaskCommand) (seam
 	}
 	if err == nil {
 		s.admissionLogger(ctx).Info("DAG attempt retried", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "source_attempt_id", old.ID, "attempt_id", attempt.AttemptID, "command_id", cmd.CommandID,
-			"retried_by", grant.by.Actor, "direct", grant.direct, "run_reopened", grant.reopen != nil && grant.reopen.reopened, "receipt", grant.direct != "")
+			"retried_by", grant.by.Actor, "direct", grant.direct, "run_reopened", grant.reopen != nil && grant.reopen.reopened, "receipt", true)
 	}
 	return out, err
 }

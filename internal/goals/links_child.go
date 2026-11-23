@@ -74,7 +74,7 @@ func (s *Store) linkChildRecord(goalID seam.OpaqueID, link childRecord) (bool, e
 	if _, ok := g.specAt(link.GoalRevision); !ok {
 		return false, fmt.Errorf("goals: goal %s has no revision %d", goalID, link.GoalRevision)
 	}
-	if g.body.State != seam.GoalActive {
+	if seam.GoalHoldsWork(g.body.State) {
 		s.logEvent("goal refused new child work", "receipt", true, "goal_id", goalID, "goal_state", g.body.State, "origin", link.WorkOriginID,
 			"parent_operation_id", link.ParentOperationID, "cause", seam.CauseGoalNotActive, "effect", "child not admitted; Jobs work starts again when the goal is resumed")
 		return false, seam.GoalNotActiveRefusal(goalID, g.body.State)

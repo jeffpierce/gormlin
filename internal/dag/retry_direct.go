@@ -19,6 +19,9 @@ const (
 	// directStopSettled: a Stop, or a cancel of a task held with nothing
 	// running, settled the task while no attempt of it was live.
 	directStopSettled = "stop_settled"
+	// directHeldReplaced: the attempt ended held (the goal, a ceiling or a policy kept its
+	// request from being sent) and nothing runs for it; the retry replaces it.
+	directHeldReplaced = "held_replaced"
 )
 
 // retryRuler says who asks for a retry and whether that caller may do it: the
@@ -58,6 +61,8 @@ func directRetryKind(t *taskDoc, a *attemptDoc, stalled bool) string {
 		return directDispatchStalled
 	case a != nil && a.State == string(seam.OutcomeInterrupted):
 		return directInterrupted
+	case a != nil && t != nil && t.State == "held" && a.State == string(seam.OutcomeHeld):
+		return directHeldReplaced
 	case t != nil && t.State == "cancelled" && (t.Reason == reasonStoppedAfterInterruption || t.Reason == reasonStoppedWhileHeld || t.Reason == reasonCancelledWhileHeld):
 		return directStopSettled
 	}
@@ -85,6 +90,18 @@ func (s *Store) qualifyPlainRetry(ctx context.Context, run *runDoc, cmd seam.DAG
 	switch {
 	case a.State == "completed":
 		return held("retry_completed", "This task's attempt already completed; there is nothing to retry.")
+	case heldWithoutWork(run, a):
+		// A held attempt has no work in flight, so replacing it cannot run the task twice. Only a
+		// child that is somehow still running keeps the retry refused.
+		live, err := s.originLive(ctx, origin)
+		if err != nil {
+			return err
+		}
+		if live {
+			return held("retry_attempt_live", "This task's held attempt still has a running child. Cancel it first, or retry it after it ends.")
+		}
+		s.log.Info("DAG retry replaces a held attempt", "module", "dag", "receipt", true, "run_id", run.RunID, "task_id", cmd.TaskID, "attempt_id", a.ID,
+			"command_id", cmd.CommandID, "held_reason", a.Reason, "effect", "nothing was running for the held attempt; a new attempt is admitted")
 	case !terminalAttempt(a.State):
 		if !s.attemptStalled(run, t, a) {
 			return held("retry_attempt_live", "This task's attempt is still running or held. Cancel it first, or retry it after it ends.")
@@ -176,6 +193,9 @@ func directRetryNote(kind string, source seam.OpaqueID) string {
 	}
 	if kind == directDispatchStalled {
 		return "started again after attempt " + string(source) + " was admitted but its child never ran (dispatch_stalled); the abandoned child is cancelled"
+	}
+	if kind == directHeldReplaced {
+		return "started again in place of held attempt " + string(source) + "; nothing was running for it"
 	}
 	return "started again after the Stop settled attempt " + string(source)
 }

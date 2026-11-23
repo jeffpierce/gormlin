@@ -86,7 +86,7 @@ func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived t
 	if err != nil {
 		return err
 	}
-	s.cfg.Logger.Info("DAG stop acting first", "module", "dag", "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,
+	s.cfg.Logger.Info("DAG stop acting first", "module", "dag", "receipt", true, "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,
 		"live_attempts", len(targets), "decided_ms", time.Since(arrived).Milliseconds(), "effect", "live children are asked to stop before the fence is saved")
 	if len(targets) == 0 {
 		return nil
@@ -94,7 +94,7 @@ func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived t
 	var wg sync.WaitGroup
 	for _, w := range targets {
 		if !s.flight.begin(w.AttemptID) {
-			s.cfg.Logger.Info("DAG stop already in progress for attempt", "module", "dag", "run_id", w.RunID, "attempt_id", w.AttemptID, "command_id", c.CommandID, "via", "act_first")
+			s.cfg.Logger.Info("DAG stop already in progress for attempt", "module", "dag", "receipt", true, "run_id", w.RunID, "attempt_id", w.AttemptID, "command_id", c.CommandID, "via", "act_first")
 			continue
 		}
 		wg.Add(1)
@@ -124,7 +124,7 @@ func (s *Service) deliverStop(w dag.CancelWork, via string) (response string, er
 	defer cancel()
 	defer func() {
 		s.flight.end(w.AttemptID, response)
-		attrs := []any{"module", "dag", "run_id", w.RunID, "task_id", w.TaskID, "attempt_id", w.AttemptID, "work_origin_id", w.WorkOriginID,
+		attrs := []any{"module", "dag", "receipt", true, "run_id", w.RunID, "task_id", w.TaskID, "attempt_id", w.AttemptID, "work_origin_id", w.WorkOriginID,
 			"via", via, "response", response, "elapsed_ms", time.Since(started).Milliseconds(), "cause", errCause(err)}
 		key := "cancel:" + string(w.AttemptID)
 		if err != nil {

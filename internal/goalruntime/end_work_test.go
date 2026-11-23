@@ -83,7 +83,8 @@ func TestGoalEndCancelsCommandJobChildButHoldDoesNot(t *testing.T) {
 				if len(cancelled) != 0 {
 					t.Fatalf("%s must let the running job finish, but cancelled %v", tc.action, cancelled)
 				}
-				// A held goal also admits no new child work.
+				// A paused goal also admits no new child work. A blocked one is the agent waiting for the
+				// operator: work under it carries on, so it still admits children.
 				other := seam.JobTarget{JobID: "job2", JobAttemptID: "a2"}
 				otherBody, marshalErr := json.Marshal(struct {
 					Record seam.JobRecord `json:"record"`
@@ -94,7 +95,10 @@ func TestGoalEndCancelsCommandJobChildButHoldDoesNot(t *testing.T) {
 				if writeErr := h.Jobs.Write(jobfiles.Job{ID: string(other.JobID), Kind: "command", State: jobfiles.StateRunning, Body: otherBody}); writeErr != nil {
 					t.Fatal(writeErr)
 				}
-				if _, _, err = rt.LinkGoalChildJobToParentOperation(ctx, "op1", other); err == nil {
+				_, _, err = rt.LinkGoalChildJobToParentOperation(ctx, "op1", other)
+				if blocked := tc.action == seam.GoalBlockAction; blocked && err != nil {
+					t.Fatalf("%s: a blocked goal refused a new command job child: %v", tc.action, err)
+				} else if !blocked && err == nil {
 					t.Fatalf("%s: a held goal admitted a new command job child", tc.action)
 				}
 				return

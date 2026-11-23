@@ -62,7 +62,7 @@ func (s *Store) RecordCancelResponse(_ context.Context, runID, attemptID, comman
 	}, &notices)
 	if err == nil && changed {
 		notices = append(notices, func() {
-			s.log.Info("DAG cancel response recorded", "module", "dag", "run_id", runID, "attempt_id", attemptID, "response", response)
+			s.log.Info("DAG cancel response recorded", "module", "dag", "receipt", true, "run_id", runID, "attempt_id", attemptID, "response", response)
 		})
 	}
 	return err

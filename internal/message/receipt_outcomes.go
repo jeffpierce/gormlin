@@ -41,7 +41,7 @@ func isTypedError(err error) bool {
 // not confirm what the provider actually did.
 func wireOutcomeFor(code seam.Code) seam.Outcome {
 	switch code {
-	case seam.CodeRequestLimit, seam.CodeTimeLimit, seam.CodeMoneyLimit, seam.CodePolicyUnavailable:
+	case seam.CodeRequestLimit, seam.CodeTimeLimit, seam.CodeMoneyLimit, seam.CodePolicyUnavailable, seam.CodeGoalNotActive:
 		return seam.OutcomeHeld
 	case seam.CodeCancelled:
 		return seam.OutcomeCancelled
