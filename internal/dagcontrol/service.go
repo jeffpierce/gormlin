@@ -35,7 +35,6 @@ type Service struct {
 	cfg                  Config
 	ctx                  context.Context
 	cancel               context.CancelFunc
-	producerOwner        *dag.CancelActionProducerOwner
 	done                 chan struct{}
 	wake                 chan struct{}
 	book                 passBook // why the loop was woken and what is armed (service_wake.go)
@@ -43,10 +42,10 @@ type Service struct {
 	unsubscribe          []func()
 	once                 sync.Once
 	cursor               int64
-	sweepGen             uint64 // the change count when the current sweep of runs started
-	cancelCursorMu       sync.Mutex
-	cancelCursor         string
-	cancelWorkers        atomic.Int32
+	sweepGen             uint64       // the change count when the current sweep of runs started
+	flight               cancelFlight // stops in progress and the responses they got (cancel_deliver.go)
+	sweeping             atomic.Bool  // the background sweep of saved cancels is running
+	sweepAgain           atomic.Bool  // asked to go round again while it ran
 	holds                map[seam.OpaqueID]holdState
 	firedThrough         time.Time               // holds due at or before this time have already woken a pass
 	settled              map[seam.OpaqueID]int64 // finished runs passed at this revision
@@ -72,7 +71,7 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	}
 	cfg.Logger = cfg.Logger.With("module", "conversation", "component", "dag")
 	lifetime, cancel := context.WithCancel(ctx)
-	s := &Service{cfg: cfg, ctx: lifetime, cancel: cancel, producerOwner: dag.NewCancelActionProducerOwner(), done: make(chan struct{}), wake: make(chan struct{}, 1), holds: make(map[seam.OpaqueID]holdState)}
+	s := &Service{cfg: cfg, ctx: lifetime, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), holds: make(map[seam.OpaqueID]holdState)}
 	if cfg.RefreshRunEvidence != nil {
 		s.evidenceWake = make(chan struct{}, 1)
 	}
@@ -99,7 +98,6 @@ func (s *Service) Close() {
 			}
 			s.cfg.Store.SetDispatchStallWake(nil)
 			s.cancel()
-			s.producerOwner.Close()
 			<-s.done
 			if s.evidenceDone != nil {
 				<-s.evidenceDone
@@ -127,8 +125,21 @@ func (s *Service) ControlDAG(ctx context.Context, c seam.DAGTaskCommand) (seam.D
 	if s.ctx.Err() != nil {
 		return seam.DAGMutation{}, s.ctx.Err()
 	}
+	arrived := time.Now()
+	if c.Action == seam.DAGActionStopRun || c.Action == seam.DAGActionCancel {
+		// Act first: ask the live children to stop, then save the fence (cancel_deliver.go).
+		if err := s.actFirst(ctx, c, arrived); err != nil {
+			return seam.DAGMutation{}, err
+		}
+	}
 	out, err := s.cfg.Store.ControlDAG(ctx, c)
 	if err == nil {
+		s.cfg.Logger.Info("DAG control recorded", "module", "dag", "run_id", out.RunID, "task_id", out.TaskID, "action", c.Action, "command_id", c.CommandID,
+			"disposition", out.Disposition, "elapsed_ms", time.Since(arrived).Milliseconds())
+		s.notify()
+	} else if c.Action == seam.DAGActionStopRun || c.Action == seam.DAGActionCancel {
+		s.cfg.Logger.Warn("DAG control stops were sent but the record was not saved", "module", "dag", "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,
+			"cause", cause(err), "elapsed_ms", time.Since(arrived).Milliseconds(), "effect", "the live children were asked to stop; repeating the control saves the record")
 		s.notify()
 	}
 	return out, err
@@ -181,57 +192,6 @@ func cause(err error) string {
 		return string(typed.Code) + ":" + typed.UnderlyingCause.Type
 	}
 	return fmt.Sprintf("%T", err)
-}
-func (s *Service) cancelPending(ctx context.Context, run seam.OpaqueID) error {
-	pending, err := s.cfg.Store.PendingCancels(ctx, run)
-	if err != nil {
-		return err
-	}
-	var firstErr error
-	needsWork := false
-	for _, c := range pending {
-		action, actionErr := s.cfg.Store.BeginCancelAction(ctx, c)
-		needsActionWork := actionErr != nil
-		if actionErr == nil {
-			func() {
-				defer func() {
-					if releaseErr := action.ReleaseClaim(); releaseErr != nil {
-						needsActionWork = true
-						actionErr = errors.Join(actionErr, releaseErr)
-					}
-				}()
-				var snapshot dag.CancelActionSnapshot
-				snapshot, actionErr = action.Snapshot()
-				if actionErr == nil {
-					actionErr = &cancelActionUnconfirmed{phase: snapshot.Phase}
-					needsActionWork = snapshot.Phase != dag.CancelActionRecordReturned
-				} else {
-					needsActionWork = true
-				}
-			}()
-		}
-		if actionErr != nil && firstErr == nil {
-			firstErr = actionErr
-		}
-		needsWork = needsWork || needsActionWork
-	}
-	if needsWork {
-		// Every worker busy is not a failure: the next worker to finish starts it.
-		if err := s.scheduleCancelRecovery(); err != nil && !errors.Is(err, errCancelWorkerCapacity) {
-			firstErr = errors.Join(firstErr, err)
-		}
-	}
-	return firstErr
-}
-
-// A missing partial origin must not prevent Stop reaching other live workers.
-func (s *Service) cancelOne(ctx context.Context, c dag.CancelWork) error {
-	action, err := s.cfg.Store.BeginCancelAction(ctx, c)
-	if err != nil {
-		return err
-	}
-	defer action.ReleaseClaim()
-	return s.driveCancelAction(ctx, action)
 }
 
 var _ seam.DAGControl = (*Service)(nil)

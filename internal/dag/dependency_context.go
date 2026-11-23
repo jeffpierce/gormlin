@@ -143,24 +143,53 @@ func (s *Store) dependencyContent(ctx context.Context, producer *conversation.Wo
 		fixed += len(raw)
 	}
 	textCap := min(dependencyFinalTextMax, max(dependencyFinalTextFloor, (dependencyContextBudget-fixed)/len(items)))
-	capped, before, per := 0, 0, make([]string, 0, len(items))
+	before := 0
 	for i := range items {
-		it := &items[i]
-		before += it.Transcript.Bytes
-		it.FinalReport, it.FinalReportTruncated = childreport.BoundUTF8(it.fullFinal, textCap)
-		if it.FinalReportTruncated {
-			capped++
-		}
-		it.fullFinal = ""
+		before += items[i].Transcript.Bytes
 	}
-	body := struct {
-		Schema string           `json:"schema"`
-		Data   []dependencyItem `json:"data"`
-	}{dependencyContextSchema, items}
-	b, err := json.Marshal(body)
+	// The block must fit the child input bound with the instructions. When it does not, the final reports
+	// are cut further (halving the cap), then the worker reports are dropped; the task is never held for it.
+	shape := func(cap int) (int, []byte, error) {
+		capped := 0
+		for i := range items {
+			it := &items[i]
+			it.FinalReport, it.FinalReportTruncated = childreport.BoundUTF8(it.fullFinal, cap)
+			if it.FinalReportTruncated {
+				capped++
+			}
+		}
+		b, err := json.Marshal(struct {
+			Schema string           `json:"schema"`
+			Data   []dependencyItem `json:"data"`
+		}{dependencyContextSchema, items})
+		return capped, b, err
+	}
+	capped, b, err := shape(textCap)
 	if err != nil {
 		return seam.Content{}, err
 	}
+	shrunk := ""
+	for textCap > 0 && len(b)+len(instructions) > seam.MaxWorkCommandBytes {
+		textCap /= 2
+		shrunk = "final_reports_cut"
+		if capped, b, err = shape(textCap); err != nil {
+			return seam.Content{}, err
+		}
+	}
+	if len(b)+len(instructions) > seam.MaxWorkCommandBytes {
+		for i := range items {
+			items[i].WorkerReportsOmitted += len(items[i].WorkerReports)
+			items[i].WorkerReports = nil
+		}
+		shrunk = "final_reports_cut_and_worker_reports_dropped"
+		if capped, b, err = shape(textCap); err != nil {
+			return seam.Content{}, err
+		}
+	}
+	for i := range items {
+		items[i].fullFinal = ""
+	}
+	per := make([]string, 0, len(items))
 	for _, it := range items {
 		raw, _ := json.Marshal(it)
 		mark := ""
@@ -173,10 +202,10 @@ func (s *Store) dependencyContent(ctx context.Context, producer *conversation.Wo
 		"dependencies", len(items), "transcript_bytes_before", before, "context_bytes_after", len(b), "final_text_cap", textCap,
 		"items_capped", capped, "any_capped", capped > 0, "per_dependency", strings.Join(per, " "),
 		"effect", "each dependency carries its final report only; full transcript stays under its result_id")
-	if len(b)+len(instructions) > seam.MaxWorkCommandBytes {
-		s.admissionLogger(ctx).Warn("DAG dependency context exceeds the child input bound", "module", "dag", "run_id", run.RunID, "task_id", taskID,
-			"context_bytes_after", len(b), "instructions_bytes", len(instructions), "limit", seam.MaxWorkCommandBytes, "effect", "task held: dependency_bound")
-		return seam.Content{}, held("dependency_bound", "Dependency context exceeds the child input bound")
+	if shrunk != "" {
+		s.admissionLogger(ctx).Warn("DAG dependency context cut to fit the child input bound", "module", "dag", "run_id", run.RunID, "task_id", taskID,
+			"context_bytes_after", len(b), "instructions_bytes", len(instructions), "limit", seam.MaxWorkCommandBytes, "final_text_cap", textCap, "cut", shrunk,
+			"effect", "the task starts with the shortened predecessor reports; each full result stays under its result_id")
 	}
 	return seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: instructions}, {Type: seam.ContentBlockText, Text: string(b)}}}, nil
 }

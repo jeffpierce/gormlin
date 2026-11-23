@@ -17,7 +17,7 @@ func TestInterruptedTaskIsRetriedDirectly(t *testing.T) {
 	first, origin := f.admit("task")
 
 	// A live attempt is not retried: it has no outcome yet.
-	if _, err := f.retry("task", first, ""); refusalCause(err) != "retry_source" {
+	if _, err := f.retry("task", first, ""); refusalCause(err) != "retry_attempt_live" {
 		t.Fatalf("a running attempt must not be retried: %v", err)
 	}
 
@@ -79,7 +79,7 @@ func TestRetryReopensStoppedRun(t *testing.T) {
 	f := newRetryFixture(t)
 	first, _ := f.admit("task")
 	f.restartInterrupted(first)
-	if _, err := f.s.stopRun(f.ctx, seam.DAGTaskCommand{RunID: f.run, CommandID: "stop", ExpectedRunRevision: 1}); err != nil {
+	if _, err := f.s.stopRun(f.ctx, seam.DAGTaskCommand{RunID: f.run, CommandID: "stop"}); err != nil {
 		t.Fatal(err)
 	}
 	run, err := f.state()
@@ -125,7 +125,7 @@ func TestRetryReopensStoppedRun(t *testing.T) {
 func TestRetryWaitsForStoppingAttempt(t *testing.T) {
 	f := newRetryFixture(t)
 	first, _ := f.admit("task")
-	if _, err := f.s.stopRun(f.ctx, seam.DAGTaskCommand{RunID: f.run, CommandID: "stop", ExpectedRunRevision: 1}); err != nil {
+	if _, err := f.s.stopRun(f.ctx, seam.DAGTaskCommand{RunID: f.run, CommandID: "stop"}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := f.retry("task", first, "")

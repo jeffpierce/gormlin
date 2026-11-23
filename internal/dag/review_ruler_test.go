@@ -95,8 +95,7 @@ func agentRuling(run *runDoc, endpoint seam.SurfaceEndpoint, operation seam.Opaq
 }
 
 // The run's parent agent rules on its own run's review hold with a reason, and
-// the run goes on exactly as after the operator's accept. Without a reason, or
-// from any other agent, the hold is unchanged.
+// the run goes on exactly as after the operator's accept. From any other agent, the hold is unchanged. A reason is optional.
 func TestParentAgentRulesOnItsRunsReviewHold(t *testing.T) {
 	ctx := context.Background()
 	s, run, endpoint, _ := heldReviewRun(t)
@@ -114,7 +113,6 @@ func TestParentAgentRulesOnItsRunsReviewHold(t *testing.T) {
 	for _, refused := range []struct {
 		name, operation, reason, cause string
 	}{
-		{"parent agent without a reason", "op-parent", "  ", "review_ruling_reason_required"},
 		{"worker of the run", "op-worker", "looks fine to me", "review_hold_not_parent"},
 		{"unrelated agent", "op-other", "looks fine to me", "review_hold_not_parent"},
 	} {

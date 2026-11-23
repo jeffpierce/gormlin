@@ -8,6 +8,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"io"
 	"log/slog"
+	"time"
 )
 
 func init() {
@@ -28,25 +29,37 @@ func (r *Router) routeDAG(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyError(env, seam.CodeDAGInvalid, "The DAG request exceeds its size limit.", log)
 		return
 	}
+	arrived := time.Now()
 	lane := seam.LaneDiagnostic
+	submit := deps.Lanes.SubmitRequest
+	action := struct{ Action string }{}
 	if env.SchemaVersion == seam.DAGCreateSchema {
 		lane = seam.LaneCommand
 	}
 	if env.SchemaVersion == seam.DAGControlSchema || env.SchemaVersion == seam.DAGHoldRulingSchema {
-		var action struct{ Action string }
 		if json.Unmarshal(env.Payload, &action) != nil {
 			r.replyError(env, seam.CodeDAGInvalid, "Malformed DAG control.", log)
 			return
 		}
 		lane = seam.LaneCommand
-		if action.Action == "cancel" || action.Action == "stop_run" {
+		switch {
+		case action.Action == "cancel" || action.Action == "stop_run" || action.Action == string(seam.DAGActionAcceptAnyway) || action.Action == string(seam.DAGActionCancelTask) || env.SchemaVersion == seam.DAGHoldRulingSchema:
+			// The operator takes control: Stop, cancel and the rulings run at once on the control lane,
+			// each on its own goroutine, never behind the shared drainer (a send, a goal command, a
+			// job cancel, another control). Retry and retry_at admit a child, so they keep the command lane.
 			lane = seam.LaneCancel
+			submit = deps.Lanes.SubmitRecoveryRequest
 		}
 	}
-	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
+	ok, rejection := submit(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
+		started := time.Now()
 		body, err := dagRequest(ctx, env, deps)
+		if action.Action != "" {
+			log.Info("DAG control served", "module", "bridge", "schema", env.SchemaVersion, "action", action.Action, "correlation_id", env.CorrelationID,
+				"waited_ms", started.Sub(arrived).Milliseconds(), "serve_ms", time.Since(started).Milliseconds(), "ok", err == nil)
+		}
 		if err != nil {
 			msg := "The DAG request could not be completed. Refresh its saved state."
 			var typed seam.TypedError

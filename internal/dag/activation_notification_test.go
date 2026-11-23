@@ -97,7 +97,7 @@ func TestDAGActivationNotificationsReenter(t *testing.T) {
 	}
 }
 
-func TestDAGActivationPreservesOriginalPanic(t *testing.T) {
+func TestControlNoticesPreserveOriginalPanic(t *testing.T) {
 	s := &Store{}
 	var later bool
 	func() {
@@ -106,13 +106,8 @@ func TestDAGActivationPreservesOriginalPanic(t *testing.T) {
 				t.Fatalf("panic=%v later=%v", got, later)
 			}
 		}()
-		s.activation.Lock()
 		notices := []func(){func() { panic("observer") }, func() { later = true }}
-		defer s.releaseActivation(&notices)
+		defer s.flushControlNotices(&notices)
 		panic("original")
 	}()
-	if !s.activation.TryLock() {
-		t.Fatal("activation owner remained locked")
-	}
-	s.activation.Unlock()
 }

@@ -27,7 +27,7 @@ type Config struct {
 
 // holdRuler answers a worker's task_hold for the agent that submitted its run.
 type holdRuler interface {
-	RuleHoldAsAgent(ctx context.Context, actor seam.LiveControlActor, runID, taskID, attemptID seam.OpaqueID, text string) (seam.DAGHoldMutation, error)
+	RuleHoldAsAgent(ctx context.Context, actor seam.LiveControlActor, runID, taskID seam.OpaqueID, text string) (seam.DAGHoldMutation, error)
 }
 
 func Handler(cfg Config) tools.RichHandler {
@@ -69,10 +69,10 @@ func Handler(cfg Config) tools.RichHandler {
 			if !ok {
 				return tools.ToolResult{}, errors.New("Jobs system worker-hold ruling authority unavailable")
 			}
-			reply, err = ruler.RuleHoldAsAgent(ctx, actor, p.RunID, p.TaskID, p.ExpectedAttemptID, p.Text)
+			reply, err = ruler.RuleHoldAsAgent(ctx, actor, p.RunID, p.TaskID, p.Text)
 		default:
 			reply, err = cfg.Control.ControlDAG(ctx, seam.DAGTaskCommand{Endpoint: cfg.Endpoint, CommandID: commandID(actor),
-				Action: seam.DAGTaskAction(p.Action), RunID: p.RunID, TaskID: p.TaskID, ExpectedAttemptID: p.ExpectedAttemptID, ExpectedRunRevision: p.ExpectedRunRevision, RetryChoice: p.RetryChoice, Reason: p.Text, FromAgent: true, Actor: &actor})
+				Action: seam.DAGTaskAction(p.Action), RunID: p.RunID, TaskID: p.TaskID, ExpectedAttemptID: p.ExpectedAttemptID, RetryChoice: p.RetryChoice, Reason: p.Text, FromAgent: true, Actor: &actor})
 		}
 		if err != nil {
 			return tools.ToolResult{}, err

@@ -75,9 +75,8 @@ type DAGHoldRulingCommand struct {
 	ExpectedConfigRevision uint64          `json:"expected_config_revision,omitempty"`
 	RunID                  OpaqueID        `json:"run_id"`
 	TaskID                 OpaqueID        `json:"task_id"`
-	ExpectedAttemptID      OpaqueID        `json:"expected_attempt_id"`
-	HoldID                 OpaqueID        `json:"hold_id"`
-	ExpectedHoldGeneration int64           `json:"expected_hold_generation"`
+	ExpectedAttemptID      OpaqueID        `json:"expected_attempt_id,omitempty"` // optional hint; the ruling lands on the task's current open hold
+	HoldID                 OpaqueID        `json:"hold_id,omitempty"`             // optional hint, same
 	Action                 DAGHoldAction   `json:"action"`
 	Reply                  string          `json:"reply,omitempty"`
 	ProposalID             OpaqueID        `json:"proposal_id,omitempty"`

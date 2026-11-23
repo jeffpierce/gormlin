@@ -14,9 +14,33 @@ import (
 // still-unstarted attempt it sees, which includes the catch-up pass after a
 // restart.
 type stallTimers struct {
-	mu    sync.Mutex
-	armed map[seam.OpaqueID]*time.Timer
-	wake  func()
+	mu     sync.Mutex
+	armed  map[seam.OpaqueID]*time.Timer
+	warned map[seam.OpaqueID]struct{} // attempts already logged as stalled in this process: one warn each, no re-arming
+	wake   func()
+}
+
+// markWarned records that the stall of an attempt was logged and reports whether
+// this is the first time. A warned attempt is not armed again, so a stalled
+// attempt does not wake the executor every second.
+func (t *stallTimers) markWarned(attemptID seam.OpaqueID) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if _, done := t.warned[attemptID]; done {
+		return false
+	}
+	if t.warned == nil || len(t.warned) >= 4096 {
+		t.warned = make(map[seam.OpaqueID]struct{})
+	}
+	t.warned[attemptID] = struct{}{}
+	return true
+}
+
+func (t *stallTimers) hasWarned(attemptID seam.OpaqueID) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	_, done := t.warned[attemptID]
+	return done
 }
 
 // SetDispatchStallWake installs the executor's wake-up. The DAG control
@@ -68,7 +92,7 @@ func (s *Store) dispatchStallDue(runID, attemptID seam.OpaqueID) {
 func (s *Store) armUnstartedAttempts(run *runDoc, seen []observed) {
 	for _, o := range seen {
 		t, a := run.attempt(o.attempt)
-		if a == nil || a.Reason == reasonDispatchStalled || t.State != "pending" || !dispatchUnstarted(run, t, a, o) {
+		if a == nil || a.Reason == reasonDispatchStalled || s.stall.hasWarned(a.ID) || t.State != "pending" || !dispatchUnstarted(run, t, a, o) {
 			continue
 		}
 		s.armDispatchStall(run.RunID, a.ID, admittedAt(a))

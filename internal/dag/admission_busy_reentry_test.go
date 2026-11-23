@@ -96,7 +96,7 @@ func TestAdmissionPoolReentryIsRetryableWithoutEffects(t *testing.T) {
 				cancel()
 				_, e := s.admitTask(cancelled, nil, run.RunID, "task", false)
 				seen <- e
-				_, e = s.ControlDAG(ctx, seam.DAGTaskCommand{Endpoint: endpoint, CommandID: "stop-command", RunID: other.RunID, ExpectedRunRevision: 1, Action: seam.DAGActionStopRun})
+				_, e = s.ControlDAG(ctx, seam.DAGTaskCommand{Endpoint: endpoint, CommandID: "stop-command", RunID: other.RunID, Action: seam.DAGActionStopRun})
 				seen <- e
 				if panics {
 					panic("pool callback")

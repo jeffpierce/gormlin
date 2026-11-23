@@ -63,11 +63,10 @@ const (
 )
 
 // DAGRunStopCommand is the Stop-run subset of DAGTaskCommand: the page sends it
-// with Action stop_run and the exact run revision, and the route decodes it as
-// a DAGTaskCommand.
+// with Action stop_run and the run id, and the route decodes it as a
+// DAGTaskCommand. Stop takes no revision: it stops the run as it is now.
 type DAGRunStopCommand struct {
-	CommandID           OpaqueID      `json:"command_id"`
-	Action              DAGTaskAction `json:"action"`
-	RunID               OpaqueID      `json:"run_id"`
-	ExpectedRunRevision int64         `json:"expected_run_revision"`
+	CommandID OpaqueID      `json:"command_id"`
+	Action    DAGTaskAction `json:"action"`
+	RunID     OpaqueID      `json:"run_id"`
 }

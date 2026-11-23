@@ -55,6 +55,9 @@ func (s *Store) createDAGReplay(ctx context.Context, cmd seam.DAGCreateCommand) 
 		CommandID: cmd.CommandID, Request: bytes.Clone(request), Result: seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema,
 			CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), RunID: seam.OpaqueID(begin.Record.RunID), Disposition: "created"}}
 	var out seam.DAGMutation
+	if begin.Job.ID == "" {
+		marker = nil // no record was kept for this command (findOrBeginReplay failed open)
+	}
 	for attempt := 0; attempt < 4; attempt++ {
 		out, err = s.createDAGCurrent(ctx, cmd, marker)
 		var typed seam.TypedError

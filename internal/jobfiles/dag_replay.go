@@ -18,26 +18,8 @@ const DAGReplayKind = "dag_command"
 
 var (
 	ErrDAGReplayConflict    = errors.New("DAG command identity was already used for a different request")
-	ErrDAGReplayCapacity    = errors.New("DAG replay capacity is full; this command was not admitted")
 	ErrDAGReplayUnconfirmed = errors.New("DAG replay history or its original write is unconfirmed")
 )
-
-type DAGReplayLimits struct {
-	TotalBytes  int64
-	MaxRecords  int
-	PerRunBytes int64
-}
-
-func DefaultDAGReplayLimits() DAGReplayLimits {
-	return DAGReplayLimits{TotalBytes: 256 << 20, MaxRecords: 4096, PerRunBytes: 32 << 20}
-}
-
-func (l DAGReplayLimits) Validate() error {
-	if l.TotalBytes < 1 || l.TotalBytes > 64<<30 || l.MaxRecords < 1 || l.MaxRecords > 1_000_000 || l.PerRunBytes < 1 || l.PerRunBytes > 256<<20 {
-		return errors.New("DAG replay limits are outside their supported bounds")
-	}
-	return nil
-}
 
 // CanonicalRequest must include every original host-stamped identity and
 // request field. RunID is retained target metadata; a fresh create retry does
@@ -151,9 +133,31 @@ func validateDAGReplayRecord(job Job) (DAGReplayRecord, error) {
 	return r, nil
 }
 
-// FindDAGReplay resolves original identity and request before any mutable
-// target or capacity checks. Absence is valid only for the strictly scanned
-// intact in-process inventory; it cannot prove externally deleted history.
+// readDAGReplay reads the one retained record a command id names. The record's
+// id is derived from the principal and command id, so this is a single keyed
+// file read (active or archived home), never a scan of the retained jobs. A
+// missing file is "no record"; any other error is returned for the caller to
+// fail open on.
+func (s *Store) readDAGReplay(req DAGReplayRequest) (job Job, found bool, err error) {
+	finish, err := s.beginUse()
+	if err != nil {
+		return Job{}, false, err
+	}
+	defer finish()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	job, _, err = s.readRetainedLocked(dagReplayID(req.PrincipalID, req.CommandID))
+	if IsMissing(err) {
+		return Job{}, false, nil
+	}
+	if err != nil {
+		return Job{}, false, err
+	}
+	return cloneJob(job), true, nil
+}
+
+// FindDAGReplay resolves original identity and request by one keyed read. Absence
+// means this command id has no retained record.
 func (s *Store) FindDAGReplay(ctx context.Context, req DAGReplayRequest) (Job, DAGReplayRecord, bool, error) {
 	if ctx == nil {
 		return Job{}, DAGReplayRecord{}, false, errors.New("DAG replay requires a context")
@@ -161,25 +165,27 @@ func (s *Store) FindDAGReplay(ctx context.Context, req DAGReplayRequest) (Job, D
 	if err := validateDAGReplayIdentity(req); err != nil {
 		return Job{}, DAGReplayRecord{}, false, err
 	}
-	found, _, _, _, _, err := s.scanDAGReplay(ctx, req)
-	if err != nil || found == nil {
+	found, ok, err := s.readDAGReplay(req)
+	if err != nil || !ok {
 		return Job{}, DAGReplayRecord{}, false, err
 	}
-	r, err := validateDAGReplayRecord(*found)
+	r, err := validateDAGReplayRecord(found)
 	if err != nil {
 		return Job{}, DAGReplayRecord{}, false, err
 	}
 	if r.PrincipalID != req.PrincipalID || r.CommandID != req.CommandID || r.Operation != req.Operation || !bytes.Equal(r.CanonicalRequest, req.CanonicalRequest) {
 		return Job{}, DAGReplayRecord{}, false, ErrDAGReplayConflict
 	}
-	return cloneJob(*found), r, true, nil
+	return found, r, true, nil
 }
 
 // BeginDAGReplay creates a retained intent before its caller enters any effect.
 // An exact existing intent is a hold, not permission to repeat that effect.
 // slot.Job is populated before any physical write and must be retained when
 // Attempted is true, including panic; Created means the write was confirmed.
-func (s *Store) BeginDAGReplay(ctx context.Context, req DAGReplayRequest, limits DAGReplayLimits, slot *DAGReplayBegin) error {
+// The record id is keyed by the command, so an existing one is found by a
+// single read and a racing creator loses on the unique placement check.
+func (s *Store) BeginDAGReplay(ctx context.Context, req DAGReplayRequest, slot *DAGReplayBegin) error {
 	if ctx == nil || slot == nil {
 		return errors.New("DAG replay requires a context and owner slot")
 	}
@@ -187,35 +193,24 @@ func (s *Store) BeginDAGReplay(ctx context.Context, req DAGReplayRequest, limits
 	if err := validateDAGReplayRequest(req); err != nil {
 		return err
 	}
-	if err := limits.Validate(); err != nil {
-		return err
-	}
 	for tries := 0; tries < 4; tries++ {
-		found, used, perRun, count, stamp, err := s.scanDAGReplay(ctx, req)
-		if errors.Is(err, ErrRetainedChanged) {
-			continue
-		}
+		found, ok, err := s.readDAGReplay(req)
 		if err != nil {
 			return err
 		}
-		if found != nil {
-			r, err := validateDAGReplayRecord(*found)
+		if ok {
+			r, err := validateDAGReplayRecord(found)
 			if err != nil {
 				return err
 			}
 			if r.PrincipalID != req.PrincipalID || r.CommandID != req.CommandID || r.Operation != req.Operation || !bytes.Equal(r.CanonicalRequest, req.CanonicalRequest) {
 				return ErrDAGReplayConflict
 			}
-			slot.Job, slot.Record = cloneJob(*found), r
+			slot.Job, slot.Record = found, r
 			return nil
 		}
-		// The original request can occur in both the command fact and the
-		// exact run marker. Account for both base64-encoded copies plus the
-		// bounded result and envelope metadata before entering any effect.
+		// The request can occur in both the command fact and the exact run marker.
 		reserve := int64(len(req.CanonicalRequest))*4 + 64<<10
-		if count >= limits.MaxRecords || reserve > limits.TotalBytes-used || req.RunID != "" && reserve > limits.PerRunBytes-perRun {
-			return ErrDAGReplayCapacity
-		}
 		record := DAGReplayRecord{Version: 1, Generation: 1, PrincipalID: req.PrincipalID, CommandID: req.CommandID, Operation: req.Operation, RunID: req.RunID, CanonicalRequest: bytes.Clone(req.CanonicalRequest), Phase: "intent", ReservedBytes: reserve}
 		body, err := json.Marshal(record)
 		if err != nil {
@@ -223,9 +218,9 @@ func (s *Store) BeginDAGReplay(ctx context.Context, req DAGReplayRequest, limits
 		}
 		job := PrepareAbsentJob(Job{ID: dagReplayID(req.PrincipalID, req.CommandID), Kind: DAGReplayKind, State: StateHeld, Body: body})
 		slot.Job, slot.Record = job, record
-		created, attempted, err := s.createDAGReplayAtStamp(ctx, stamp, job, slot)
+		created, attempted, err := s.createDAGReplay(ctx, job, slot)
 		if err == ErrRetainedChanged && !attempted {
-			*slot = DAGReplayBegin{}
+			*slot = DAGReplayBegin{} // another creator placed it first: read it on the next turn
 			continue
 		}
 		if err != nil {

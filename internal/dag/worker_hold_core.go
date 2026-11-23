@@ -41,10 +41,14 @@ func terminalAttempt(s string) bool {
 	return s == "completed" || s == "failed" || s == "cancelled" || s == "interrupted"
 }
 
-// maxHoldSeqLocked is the highest hold sequence of any run. It reads the
-// registry directly, so it may only run inside mutate or read.
-func (s *Store) maxHoldSeqLocked() int64 {
-	var max int64
+// nextHoldSeq hands out the next hold sequence: one above the highest of any
+// run and of any sequence already handed out, so two runs opening holds at the
+// same time get distinct ones. A mutate callback runs outside the registry
+// lock, so this takes it itself.
+func (s *Store) nextHoldSeq() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	max := s.reg.holdSeq
 	for _, r := range s.reg.runs {
 		for _, h := range r.Holds {
 			if h.Sequence > max {
@@ -52,7 +56,8 @@ func (s *Store) maxHoldSeqLocked() int64 {
 			}
 		}
 	}
-	return max
+	s.reg.holdSeq = max + 1
+	return s.reg.holdSeq
 }
 
 // BeginHold records a worker's question to the operator. A repeat of the same
@@ -84,11 +89,8 @@ func (s *Store) BeginHold(ctx context.Context, id seam.DAGWorkerIdentity, reques
 	}
 	holdID := seam.NewOpaqueID()
 	err = s.mutate(target.RunID, func(r *runDoc) error {
-		if err := s.unknownCatalogLocked(); err != nil {
-			return err
-		}
 		created := now()
-		r.Holds = append(r.Holds, &holdDoc{ID: holdID, Sequence: s.maxHoldSeqLocked() + 1, TaskID: target.TaskID, AttemptID: target.AttemptID,
+		r.Holds = append(r.Holds, &holdDoc{ID: holdID, Sequence: s.nextHoldSeq(), TaskID: target.TaskID, AttemptID: target.AttemptID,
 			OriginID: target.WorkOriginID, Operation: string(target.OperationID), ToolCallID: id.ToolCallID, Standing: string(target.StandingAgentID),
 			Config: target.ConfigRevision, Child: target.Child, Question: request.Question, Evidence: request.Evidence, Proposal: request.Proposal,
 			State: holdOpen, Generation: 1, CreatedAt: created, UpdatedAt: created})

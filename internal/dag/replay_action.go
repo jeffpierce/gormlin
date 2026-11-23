@@ -46,51 +46,56 @@ func replayMutationOutcome(m *seam.DAGMutation) dagReplayOutcome {
 	return dagReplayOutcome{Mutation: m, RecoveryActor: mutationRecoveryActor(*m)}
 }
 
-// replayScanAttempts bounds how often the history scan is repeated when another
-// run writes job files mid-scan (jobfiles.ErrRetainedChanged). Such a race says
-// nothing about the history itself; BeginDAGReplay already retries it this way.
-const replayScanAttempts = 4
-
-func (s *Store) findReplayStable(ctx context.Context, jobs *jobfiles.Store, req jobfiles.DAGReplayRequest) (job jobfiles.Job, record jobfiles.DAGReplayRecord, found bool, err error) {
-	for attempt := 1; attempt <= replayScanAttempts; attempt++ {
-		job, record, found, err = jobs.FindDAGReplay(ctx, req)
-		if errors.Is(err, jobfiles.ErrWriteUnconfirmed) {
-			// Only the exact original attempted command envelope may be
-			// resolved. A marker for another command remains a hold.
-			if jobs.ReconcileDAGReplayWrite(ctx, req) == nil {
-				job, record, found, err = jobs.FindDAGReplay(ctx, req)
-			}
-		}
-		if !errors.Is(err, jobfiles.ErrRetainedChanged) || ctx.Err() != nil {
-			return
-		}
-		s.replayLog().Debug("DAG action history scan raced a job-file write; rescanning", "module", "dag", "command_id", req.CommandID, "run_id", req.RunID, "operation", req.Operation, "attempt", attempt, "of", replayScanAttempts)
-	}
-	return
-}
-
-// findOrBeginReplay first resolves a prior identity without reading mutable
-// configuration. A newly absent identity is rescanned and reserved by Jobs
-// under its stamp after reading the current limits.
+// findOrBeginReplay is the command-id dedupe for create and retry: one keyed
+// read of the retained record this command id names, and if there is none, one
+// write of the intent. It never scans the retained jobs. If the history cannot
+// be read or written (an unreadable job file, an unconfirmed write) the command
+// fails OPEN: it runs with no record (begin.Job.ID is empty and finishReplay
+// does nothing), and the WARN "DAG command history unavailable; running without
+// dedupe" says why. A command id reused for a different request is the one
+// refusal kept: that is a real duplicate-or-conflict, not a storage fault.
 func (s *Store) findOrBeginReplay(ctx context.Context, req jobfiles.DAGReplayRequest) (jobfiles.DAGReplayBegin, error) {
 	var begin jobfiles.DAGReplayBegin
 	jobs, err := s.jobs()
 	if err != nil {
 		return begin, err
 	}
-	job, record, found, err := s.findReplayStable(ctx, jobs, req)
+	begin, err = s.findOrBeginReplayKeyed(ctx, jobs, req)
+	switch {
+	case err == nil:
+		return begin, nil
+	case errors.Is(err, jobfiles.ErrDAGReplayConflict):
+		return jobfiles.DAGReplayBegin{}, s.replayStorageError(err, replayIdentOfRequest(req, "find"))
+	case ctx.Err() != nil:
+		return jobfiles.DAGReplayBegin{}, ctx.Err()
+	}
+	c := classifyReplayError(err)
+	s.replayLog().Warn("DAG command history unavailable; running without dedupe", "module", "dag", "command_id", req.CommandID, "run_id", req.RunID, "operation", req.Operation,
+		"cause", c.typ, "detail", boundedDetail(err), "effect", "the command runs once now; a repeat of this exact command id is not recognised")
+	return jobfiles.DAGReplayBegin{Created: true, Record: jobfiles.DAGReplayRecord{RunID: req.RunID, Operation: req.Operation}}, nil
+}
+
+func (s *Store) findOrBeginReplayKeyed(ctx context.Context, jobs *jobfiles.Store, req jobfiles.DAGReplayRequest) (jobfiles.DAGReplayBegin, error) {
+	var begin jobfiles.DAGReplayBegin
+	job, record, found, err := jobs.FindDAGReplay(ctx, req)
+	if errors.Is(err, jobfiles.ErrWriteUnconfirmed) {
+		// Only the exact original attempted command envelope may be resolved.
+		if jobs.ReconcileDAGReplayWrite(ctx, req) == nil {
+			job, record, found, err = jobs.FindDAGReplay(ctx, req)
+		}
+	}
 	if err != nil {
-		return begin, s.replayStorageError(err, replayIdentOfRequest(req, "find"))
+		return begin, err
 	}
 	if found {
 		if record.Phase == "not_started" {
 			var claim jobfiles.DAGReplayCompletion
 			if err := jobs.ClaimDAGReplayUnstarted(ctx, job, &claim); err != nil || !claim.Committed {
-				return begin, s.replayStorageError(err, replayIdentOfRequest(req, "claim_unstarted"))
+				return begin, errors.Join(err, jobfiles.ErrDAGReplayUnconfirmed)
 			}
 			var claimed jobfiles.DAGReplayRecord
 			if json.Unmarshal(claim.Attempted.Body, &claimed) != nil || claimed.Phase != "intent" {
-				return begin, held("replay_unconfirmed", "The original DAG action reservation is unavailable.")
+				return begin, jobfiles.ErrDAGReplayUnconfirmed
 			}
 			begin.Job, begin.Record, begin.Created = claim.Attempted, claimed, true
 			return begin, nil
@@ -98,32 +103,23 @@ func (s *Store) findOrBeginReplay(ctx context.Context, req jobfiles.DAGReplayReq
 		begin.Job, begin.Record = job, record
 		return begin, nil
 	}
-	if s.configuration == nil {
-		return begin, held("replay_limits_unavailable", "DAG action history limits are unavailable; no action was started.")
-	}
-	snap, err := s.configuration.Read(ctx)
-	if err != nil {
+	if err = jobs.BeginDAGReplay(ctx, req, &begin); err != nil {
 		return begin, err
 	}
-	limits := jobfiles.DAGReplayLimits{TotalBytes: snap.Config.DAGReplayTotalBytes, MaxRecords: snap.Config.DAGReplayMaxRecords, PerRunBytes: snap.Config.DAGReplayPerRunBytes}
-	if err = jobs.BeginDAGReplay(ctx, req, limits, &begin); err != nil {
-		return begin, s.replayStorageError(err, replayIdentOfRequest(req, "begin"))
-	}
-	// Another caller may have completed a no-effect release between the first
-	// scan and Begin. Claim its exact retained generation before any effect.
+	// Another caller may have completed a no-effect release between the read
+	// and Begin. Claim its exact retained generation before any effect.
 	if !begin.Created && begin.Record.Phase == "not_started" {
 		var claim jobfiles.DAGReplayCompletion
 		if err := jobs.ClaimDAGReplayUnstarted(ctx, begin.Job, &claim); err != nil || !claim.Committed {
-			return begin, s.replayStorageError(err, replayIdentOfRequest(req, "claim_after_begin"))
+			return begin, errors.Join(err, jobfiles.ErrDAGReplayUnconfirmed)
 		}
 		if json.Unmarshal(claim.Attempted.Body, &begin.Record) != nil || begin.Record.Phase != "intent" {
-			return begin, held("replay_unconfirmed", "The original DAG action reservation is unavailable.")
+			return begin, jobfiles.ErrDAGReplayUnconfirmed
 		}
 		begin.Job, begin.Created = claim.Attempted, true
 	}
 	return begin, nil
 }
-
 func decodeReplayOutcome(record jobfiles.DAGReplayRecord) (seam.DAGMutation, error) {
 	var out dagReplayOutcome
 	dec := json.NewDecoder(bytes.NewReader(record.CanonicalResult))
@@ -144,6 +140,9 @@ func decodeReplayOutcome(record jobfiles.DAGReplayRecord) (seam.DAGMutation, err
 // finishReplay writes a bounded result only after the actual action returns.
 // A failed or uncertain result write is never permission to repeat the action.
 func (s *Store) finishReplay(ctx context.Context, intent jobfiles.Job, outcome dagReplayOutcome) error {
+	if intent.ID == "" {
+		return nil // no record was kept for this command (findOrBeginReplay failed open)
+	}
 	raw, err := json.Marshal(outcome)
 	if err != nil || len(raw) > 16<<10 {
 		return held("replay_result_unconfirmed", "The original DAG result could not be retained; do not repeat the action.")

@@ -74,10 +74,6 @@ func (s *Store) replayStorageError(err error, id replayIdent) error {
 		s.replayLog().Info("DAG command id reused for a different request", "module", "dag", "command_id", id.CommandID, "run_id", id.RunID, "operation", id.Operation, "stage", id.Stage, "effect", "refused; nothing started")
 		return conflict("command_reused", fmt.Sprintf("Command ID %q was already used for a different DAG request.", id.CommandID))
 	}
-	if errors.Is(err, jobfiles.ErrDAGReplayCapacity) {
-		s.replayLog().Warn("DAG action history is full", "module", "dag", "command_id", id.CommandID, "run_id", id.RunID, "operation", id.Operation, "stage", id.Stage, "cause", "replay_capacity", "effect", "refused; nothing started", "clears", "raise the DAG replay limits in configuration")
-		return held("replay_capacity", fmt.Sprintf("DAG action history is full (command %q was not admitted). Increase its limit before starting another action.", id.CommandID))
-	}
 	c := classifyReplayError(err)
 	detail := boundedDetail(err)
 	s.replayLog().Log(context.Background(), c.level, "DAG action history unconfirmed", "module", "dag", "command_id", id.CommandID, "run_id", id.RunID, "operation", id.Operation, "stage", id.Stage, "cause", c.typ, "detail", detail, "effect", "refused", "clears", c.clears)

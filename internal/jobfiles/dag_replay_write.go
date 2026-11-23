@@ -9,7 +9,7 @@ import (
 	"reflect"
 )
 
-func (s *Store) createDAGReplayAtStamp(ctx context.Context, stamp RetainedStamp, job Job, slot *DAGReplayBegin) (created, attempted bool, err error) {
+func (s *Store) createDAGReplay(ctx context.Context, job Job, slot *DAGReplayBegin) (created, attempted bool, err error) {
 	if err = validateEnvelopeWrite(job); err != nil {
 		return
 	}
@@ -30,9 +30,6 @@ func (s *Store) createDAGReplayAtStamp(ctx context.Context, stamp RetainedStamp,
 	}()
 	if err = ctx.Err(); err != nil {
 		return
-	}
-	if stamp.Epoch == "" || stamp.Epoch != s.retainedEpoch || stamp.Revision != s.retainedRevision {
-		return false, false, ErrRetainedChanged
 	}
 	if err = s.checkEnvelopeAdmissionLocked(job.ID); err != nil {
 		return

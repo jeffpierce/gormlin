@@ -3,8 +3,6 @@ package jobfiles
 import (
 	"context"
 	"errors"
-	"fmt"
-	"sync"
 	"testing"
 )
 
@@ -13,7 +11,7 @@ func TestDAGReplayExactResultAndProtection(t *testing.T) {
 	s := newFinalizationStore(t)
 	req := DAGReplayRequest{PrincipalID: "principal", CommandID: "cmd", Operation: "create", RunID: "original-run", CanonicalRequest: []byte(`{"title":"original"}`)}
 	var first DAGReplayBegin
-	if err := s.BeginDAGReplay(ctx, req, DefaultDAGReplayLimits(), &first); err != nil || !first.Created || !first.Attempted {
+	if err := s.BeginDAGReplay(ctx, req, &first); err != nil || !first.Created || !first.Attempted {
 		t.Fatalf("intent: %+v %v", first, err)
 	}
 	var result DAGReplayCompletion
@@ -49,47 +47,6 @@ func TestDAGReplayExactResultAndProtection(t *testing.T) {
 	}
 }
 
-func TestDAGReplayCapacityAtomicAcrossPeers(t *testing.T) {
-	ctx := context.Background()
-	s := newFinalizationStore(t)
-	peer, err := Open(s.files, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer peer.Close()
-	limits := DefaultDAGReplayLimits()
-	limits.MaxRecords = 1
-	start := make(chan struct{})
-	results := make(chan error, 2)
-	var wg sync.WaitGroup
-	for i, store := range []*Store{s, peer} {
-		wg.Add(1)
-		go func(i int, store *Store) {
-			defer wg.Done()
-			<-start
-			var slot DAGReplayBegin
-			err := store.BeginDAGReplay(ctx, DAGReplayRequest{PrincipalID: "principal", CommandID: fmt.Sprintf("cmd-%d", i), Operation: "stop_run", RunID: "run", CanonicalRequest: []byte(`{"target":"run"}`)}, limits, &slot)
-			results <- err
-		}(i, store)
-	}
-	close(start)
-	wg.Wait()
-	close(results)
-	success, capacity := 0, 0
-	for err := range results {
-		if err == nil {
-			success++
-		} else if errors.Is(err, ErrDAGReplayCapacity) {
-			capacity++
-		} else {
-			t.Fatalf("unexpected admission: %v", err)
-		}
-	}
-	if success != 1 || capacity != 1 {
-		t.Fatalf("success %d capacity %d", success, capacity)
-	}
-}
-
 func TestDAGReplayUnconfirmedIntentDoesNotRetry(t *testing.T) {
 	ctx := context.Background()
 	s := newFinalizationStore(t)
@@ -107,7 +64,7 @@ func TestDAGReplayUnconfirmedIntentDoesNotRetry(t *testing.T) {
 	}
 	req := DAGReplayRequest{PrincipalID: "principal", CommandID: "cmd", Operation: "cancel", RunID: "run", CanonicalRequest: []byte(`{"target":"run"}`)}
 	var slot DAGReplayBegin
-	err = s.BeginDAGReplay(ctx, req, DefaultDAGReplayLimits(), &slot)
+	err = s.BeginDAGReplay(ctx, req, &slot)
 	if !errors.Is(err, ErrDAGReplayUnconfirmed) || !slot.Attempted || slot.Created || slot.Job.ID == "" {
 		t.Fatalf("unconfirmed intent: %+v %v", slot, err)
 	}
@@ -136,7 +93,7 @@ func TestDAGReplayBlocksRunDeletionUntilSettledAndSurvivesDeletion(t *testing.T)
 	}
 	req := DAGReplayRequest{PrincipalID: "principal", CommandID: "cmd", Operation: "stop_run", RunID: "run", CanonicalRequest: []byte(`{"run":"run"}`)}
 	var begin DAGReplayBegin
-	if err := s.BeginDAGReplay(ctx, req, DefaultDAGReplayLimits(), &begin); err != nil {
+	if err := s.BeginDAGReplay(ctx, req, &begin); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Delete("run", "operator"); !errors.Is(err, ErrDAGReplayUnconfirmed) {
@@ -166,38 +123,12 @@ func TestDAGReplayBlocksRunDeletionUntilSettledAndSurvivesDeletion(t *testing.T)
 	}
 }
 
-func TestDAGReplayRaisedLimitAllowsNewAdmissionWithoutEviction(t *testing.T) {
-	ctx := context.Background()
-	s := newFinalizationStore(t)
-	limits := DefaultDAGReplayLimits()
-	limits.MaxRecords = 1
-	first := DAGReplayRequest{PrincipalID: "principal", CommandID: "one", Operation: "cancel", RunID: "run", CanonicalRequest: []byte(`{"cmd":"one"}`)}
-	var original DAGReplayBegin
-	if err := s.BeginDAGReplay(ctx, first, limits, &original); err != nil {
-		t.Fatal(err)
-	}
-	second := first
-	second.CommandID, second.CanonicalRequest = "two", []byte(`{"cmd":"two"}`)
-	var next DAGReplayBegin
-	if err := s.BeginDAGReplay(ctx, second, limits, &next); !errors.Is(err, ErrDAGReplayCapacity) || next.Attempted {
-		t.Fatalf("full capacity: %+v %v", next, err)
-	}
-	limits.MaxRecords = 2
-	if err := s.BeginDAGReplay(ctx, second, limits, &next); err != nil || !next.Created {
-		t.Fatalf("raised capacity: %+v %v", next, err)
-	}
-	_, record, found, err := s.FindDAGReplay(ctx, first)
-	if err != nil || !found || record.CommandID != "one" {
-		t.Fatalf("original identity lost: %+v %v %v", record, found, err)
-	}
-}
-
 func TestDAGReplayArchiveVisibilityPreservesStrictCorruption(t *testing.T) {
 	ctx := context.Background()
 	s := newFinalizationStore(t)
 	req := DAGReplayRequest{PrincipalID: "principal", CommandID: "cmd", Operation: "cancel", RunID: "run", CanonicalRequest: []byte(`{"run":"run"}`)}
 	var begin DAGReplayBegin
-	if err := s.BeginDAGReplay(ctx, req, DefaultDAGReplayLimits(), &begin); err != nil {
+	if err := s.BeginDAGReplay(ctx, req, &begin); err != nil {
 		t.Fatal(err)
 	}
 	// Simulate an already-retained archived replay fact; generic archive is
@@ -244,7 +175,7 @@ func TestDAGReplayRunDeletionHoldsUnconfirmedMissingIntent(t *testing.T) {
 	s.writeJSON = func(string, any) error { return errors.New("synthetic unconfirmed intent write") }
 	req := DAGReplayRequest{PrincipalID: "principal", CommandID: "cmd", Operation: "stop_run", RunID: "run", CanonicalRequest: []byte(`{"run":"run"}`)}
 	var slot DAGReplayBegin
-	if err := s.BeginDAGReplay(ctx, req, DefaultDAGReplayLimits(), &slot); !errors.Is(err, ErrDAGReplayUnconfirmed) || !slot.Attempted {
+	if err := s.BeginDAGReplay(ctx, req, &slot); !errors.Is(err, ErrDAGReplayUnconfirmed) || !slot.Attempted {
 		t.Fatalf("intent: %+v %v", slot, err)
 	}
 	if err := s.Delete("run", "operator"); !errors.Is(err, ErrDAGReplayUnconfirmed) {

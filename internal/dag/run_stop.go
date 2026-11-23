@@ -6,51 +6,40 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func validateRunStopShape(cmd seam.DAGTaskCommand) error {
-	if cmd.ExpectedRunRevision <= 0 {
-		return invalid("run_revision_missing", "Selected-run Stop requires the current run revision.")
-	}
-	if cmd.TaskID != "" || cmd.ExpectedAttemptID != "" {
-		return invalid("run_stop_task_scope", "Selected-run Stop cannot include a task or attempt target.")
-	}
-	if cmd.Recovery != nil || cmd.AcknowledgeUnknownOutcome || cmd.NativeAbandonReceiptID != "" || cmd.OrphanReleaseReceiptID != "" || cmd.ExpectedSourceOperationID != "" {
-		return invalid("run_stop_recovery_scope", "Selected-run Stop cannot include recovery coordinates.")
-	}
-	return nil
-}
-
 func validateTaskControlShape(cmd seam.DAGTaskCommand) error {
 	return nil
 }
 
 // stopRun fences the run: nothing new is admitted, every task with no live
 // attempt is cancelled at once, and every live attempt gets a cancel request.
-// A run with no live attempt left ends here.
-func (s *Store) stopRun(ctx context.Context, cmd seam.DAGTaskCommand) (seam.DAGMutation, error) {
-	if err := lockAdmission(ctx, &s.activation); err != nil {
-		return seam.DAGMutation{}, controlNotStarted{err}
-	}
+// A run with no live attempt left ends here. The live workers were already
+// asked to stop (dagcontrol acts first); this is the saved record, so it takes
+// no activation lock and no revision. A repeat is a success: already_stopping
+// while attempts are still live, already_terminal once the run is over. A child
+// published in the instant between the two is still reached by the saved
+// cancel request (queueAttemptCancel).
+func (s *Store) stopRun(_ context.Context, cmd seam.DAGTaskCommand) (seam.DAGMutation, error) {
 	var notices []func()
-	defer s.releaseActivation(&notices)
+	defer s.flushControlNotices(&notices)
 	receiptID := seam.NewOpaqueID()
 	out := seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: receiptID, RunID: cmd.RunID, Disposition: "stop_requested"}
 	var cancelled int
 	var runState string
 	err := s.mutateWithNotices(cmd.RunID, func(r *runDoc) error {
-		if r.StopRequested {
-			return held("run_stop_requested", "A Stop fence is already recorded for this run.")
-		}
-		if r.State == "completed" || r.State == "failed" || r.State == "cancelled" {
-			return held("run_terminal", "The selected DAG run already has a terminal outcome.")
-		}
+		runState = r.State
 		nonterminal := 0
 		for _, t := range r.Tasks {
 			if t.State != "completed" && t.State != "failed" && t.State != "cancelled" {
 				nonterminal++
 			}
 		}
-		if nonterminal == 0 {
-			return held("run_terminal", "The selected DAG run already has only terminal task outcomes.")
+		switch {
+		case r.State == "completed" || r.State == "failed" || r.State == "cancelled" || nonterminal == 0:
+			out.Disposition = "already_terminal"
+			return errNoChange
+		case r.StopRequested:
+			out.Disposition = "already_stopping"
+			return errNoChange
 		}
 		r.StopRequested = true
 		queueRunStopCancels(r)
@@ -60,16 +49,16 @@ func (s *Store) stopRun(ctx context.Context, cmd seam.DAGTaskCommand) (seam.DAGM
 		l := r.appendLog("run_stop_requested", "", "", "run_stop_fence", "")
 		l.CommandID, l.ReceiptID = string(cmd.CommandID), string(receiptID)
 		r.touch()
-		attachControlReplayMarker(ctx, r, out)
 		return nil
 	}, &notices)
+	out.Revision = s.catalogRevision()
 	if err != nil {
+		cause := diagnosticCause(err)
+		notices = append(notices, func() {
+			s.log.Warn("DAG run Stop not recorded", "module", "dag", "run_id", cmd.RunID, "command_id", cmd.CommandID, "cause", cause,
+				"effect", "live attempts were already asked to stop; the saved fence can be repeated")
+		})
 		return seam.DAGMutation{}, err
-	}
-	if marker := controlReplayFromContext(ctx); marker != nil && marker.Result.Revision != 0 {
-		out = marker.Result
-	} else {
-		out.Revision = s.catalogRevision()
 	}
 	notices = append(notices, func() {
 		s.log.Info("DAG run Stop admitted", "module", "dag", "run_id", out.RunID, "command_id", out.CommandID, "disposition", out.Disposition,
