@@ -58,6 +58,7 @@ export function setupJobRow(job: OllamaSetupJob): BoardRow {
     name: `Ollama ${job.operation.model}`, ...shown, task: details, startedAt: job.created_at, endedAt: live ? undefined : job.updated_at,
     noTabReason: 'Setup is not attached to a conversation.',
     ...(job.operation.total > 0 ? { progress: { done: job.operation.completed, total: job.operation.total } } : {}),
+    // Ollama setup cancel has not been made repeat-safe yet (S2-35, phase 3); the conversation, child and DAG Stops have.
     stop: live && !job.cancel_requested ? { kind: 'embedding-setup', job } : { kind: 'none', reason: live ? 'Stop already requested.' : 'This setup is not running.' } };
 }
 
@@ -90,7 +91,7 @@ export function conversationRows(ops: readonly ActiveWorkItem[], catalog: readon
     const wait = op.provider_wait ? (op.provider_wait.reason === 'provider_cooldown' ? 'waiting on provider cooldown' : 'waiting on account pace') : 'turn in progress';
     return { key: `op:${op.operation_id}`, live: true, kind: main ? 'main' : 'tab', name: main ? 'Main' : entry?.title || op.standing_agent_id,
       ...opState(op.state), task: wait, startedAt: op.accepted_at, conversationId: op.conversation_id, noTabReason: '',
-      stop: op.state === 'cancelling' ? { kind: 'none', reason: 'Stop already requested.' } : { kind: 'conversation', operationId: op.operation_id } };
+      stop: { kind: 'conversation', operationId: op.operation_id } };
   });
 }
 
@@ -167,7 +168,7 @@ export function heartbeatRow(schedule: HeartbeatSchedule, occurrence: HeartbeatO
   return { key: `hb:${occurrence.occurrence_id}`, live, kind: 'heartbeat', name: `Heartbeat ${schedule.standing_agent_id.split(':')[1] || schedule.standing_agent_id}`,
     ...opState(execution.state), task: execution.reason || cadence, startedAt: occurrence.due_at,
     endedAt: live ? undefined : execution.observed_at, conversationId: schedule.destination.conversation_id, noTabReason: '',
-    stop: live && execution.operation_id && execution.state !== 'cancelling' ? { kind: 'conversation', operationId: execution.operation_id } : { kind: 'none', reason: 'This heartbeat run is not stoppable now.' } };
+    stop: live && execution.operation_id ? { kind: 'conversation', operationId: execution.operation_id } : { kind: 'none', reason: 'This heartbeat run is not running.' } };
 }
 
 function formatHeartbeatInterval(seconds: number): string {
