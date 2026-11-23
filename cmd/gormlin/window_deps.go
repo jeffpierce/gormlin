@@ -37,4 +37,8 @@ type windowDeps struct {
 	workspaceRoot   string
 	workspaceSource string
 	autorunStage    string
+	// afterReady runs once in its own goroutine when the normal host is
+	// published (host-ready). Boot hangs the previous-session diagnostics here
+	// so no old-log read sits on the path to the first painted chat. Nil is valid.
+	afterReady func()
 }

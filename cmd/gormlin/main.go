@@ -73,6 +73,7 @@ type cliFlags struct {
 }
 
 func main() {
+	markProcessStart() // boot timing clock (boot_timeline.go); every stage reports elapsed since here
 	// On Windows these find the launching terminal on first use (console_windows.go);
 	// creating them touches nothing, so CEF children still meet the gate first.
 	stdout, stderr := launchConsoleWriters()

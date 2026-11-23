@@ -32,6 +32,7 @@ const (
 // swallowed.
 func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) int {
 	bootStarted := time.Now().UTC()
+	bootClock.mark("boot-entry") // main() to here: flag parsing, console, CEF gate
 	var openedHomes *homes.Homes
 	ctx, stop, quitReceipt := notifyBootQuit(withBootWindowLifetime(platformBootContext(), !flags.noWindow && !flags.dumpTranscript))
 	defer stop()
@@ -64,6 +65,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	if err != nil {
 		return failBoot(ctx, early, "profile-adoption", err, nil, nil, stderrSink, flags)
 	}
+	bootClock.mark("profile-prep")
 	defer func() {
 		if mayReleaseProfile(openedHomes) {
 			_ = profile.instance.Close()
@@ -73,6 +75,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	if err != nil {
 		return failBoot(ctx, early, "config-seed", err, nil, nil, stderrSink, flags)
 	}
+	bootClock.mark("config-resolve")
 	launchRoot := cfg.DataRoot
 	flags.bootDataRoot = launchRoot
 	if flags.dumpTranscript {
@@ -87,6 +90,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 		reportProfileAdoption(early, profile)
 		return failBoot(ctx, early, "single-instance", err, nil, nil, stderrSink, flags)
 	}
+	bootClock.mark("single-instance-claim") // includes waiting for a restarted owner to release the profile
 	defer func() {
 		if mayReleaseProfile(openedHomes) {
 			_ = instance.Close()
@@ -103,11 +107,9 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 			return failBoot(ctx, early, "single-instance", err, nil, nil, stderrSink, flags)
 		}
 	}
+	bootClock.mark("prepare-root")
 	logsDir := filepath.Join(launchRoot, "logs")
 	logPath := filepath.Join(logsDir, logFileName)
-	if err := ring.SeedPrevious(logPath, diag.PreviousLogReadLimit); err != nil {
-		early.Warn("previous diagnostics could not be read", "effect", "earlier_sessions_not_shown_in_diagnostics", "module", "cli", "cause", "previous_log_unreadable")
-	}
 	if err := os.MkdirAll(logsDir, 0o755); err != nil {
 		return failBoot(ctx, early, "diag-sinks", err, nil, nil, stderrSink, flags)
 	}
@@ -125,27 +127,12 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	// Transcript logging uses slog.Default.
 	slog.SetDefault(log)
 	installProcessObserver(log)
-	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "diag-sinks",
-		"stderr", true, "file", filepath.Join(logsDir, logFileName),
-		"data_root_source", effectiveDataRootSource(sources),
-		"max_bytes", int64(diag.DefaultLogFileMaxBytes), "retention_budget_bytes", diag.DefaultLogRetentionBudgetBytes,
-		"retention_age_days", int64(diag.DefaultLogRetentionAge.Hours()/24),
-		"queue_capacity", diag.DefaultFileSinkQueueCapacity,
-		// The next boot's previous-session scan reads these two: pid tells the
-		// main process's crash report from a CEF helper's, window_owner tells a
-		// session this profile's instance lock proves dead from a headless one.
-		"pid", os.Getpid(), "window_owner", instance.Primary() && !flags.noWindow, "writer_owner", instance.Primary())
-	log.Info("data ownership selected", "module", "singleinstance", "receipt", true,
-		"bootstrap_root", profile.root, "data_root", cfg.DataRoot, "root_key", instance.Names().Key, "link_profile_source", flags.linkProfileSource)
-	for _, source := range sources {
-		log.Info("configuration field", "module", "config", "field", source.Field, "value", source.Value, "source", source.From)
-	}
-	reportProfileAdoption(log, profile)
-	reportStaleInstanceSocket(log, instance)
-	reportLaunchConsole(log)
-	armGoroutineDump(log, logsDir, flags.dumpGoroutinesAfterSeconds)
-	armCPUProfile(log, logsDir, flags.cpuProfileAfterSeconds, flags.cpuProfileSeconds)
-	crashReported := armCrashOutput(log, logsDir, sessionID, instance.Primary() && !flags.noWindow)
+	bootClock.mark("sink-open")
+	bootClock.attach(log)
+	crashReported := logSinkReceipts(log, flags, profile, cfg.DataRoot, sources, instance, logsDir, sessionID)
+	previousExit := beginExitMarker(log, logsDir, sessionID, instance.Primary() && !flags.noWindow, crashReported)
+	prevDiag := &previousDiagnostics{log: log, ring: ring, fileSink: fileSink, bootStarted: bootStarted, instance: instance,
+		sessionID: sessionID, owner: instance.Primary() && !flags.noWindow, crashReported: crashReported}
 
 	// Stage: cef-gate. The gate itself already ran as main()'s FIRST
 	// statement; this is its durable receipt, plus the typed
@@ -169,27 +156,28 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	}
 	openedHomes = l
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "homes-open", "data_root", cfg.DataRoot)
+	bootClock.mark("homes-open")
 
 	authority, startConfig, stopConfig, err := openLiveConfig(ctx, l, cfg, flags, profile.options, log, handler, loggingConsumer{slot: fileSink, diagnostics: diagnostics})
 	if err != nil {
 		return failBoot(ctx, log, "config-authority", err, l, fileSink, stderrSink, flags)
 	}
-	_, _, observedFormat, observedPath, _ := fileSink.State()
-	if err := ring.SeedPreviousFormatBefore(observedPath, diag.PreviousLogReadLimit, observedFormat, previousSessionCutoff(bootStarted, instance).at); err != nil {
-		log.Warn("previous diagnostics could not be read from active log sink", "effect", "earlier_sessions_not_shown_in_diagnostics", "module", "cli", "cause", "previous_log_unreadable")
-	}
-	previousExit := reportPreviousSession(log, observedPath, previousSessionCutoff(bootStarted, instance), sessionID, instance.Primary() && !flags.noWindow, crashReported)
+	bootClock.mark("config-authority")
 	defer stopConfig()
 	// Stage: interrupted work. The window owner settles jobs and goals left
-	// running by a process that is gone, knowing how it ended (boot_interrupted.go).
+	// running by a process that is gone, knowing how it ended (the exit marker,
+	// read above; boot_interrupted.go).
 	if stage, err := settleInterruptedWork(l, instance.Primary() && !flags.noWindow, previousExit, log); err != nil {
 		return failBoot(ctx, log, stage, err, l, fileSink, stderrSink, flags)
 	}
+	bootClock.mark("interrupted-work")
 	usageStore := buildUsageStore(l, authority, log)
+	bootClock.mark("usage-store")
 	transcripts, err := openBootTranscriptStore(l, authority.Current().Config, profile, log)
 	if err != nil {
 		return failBoot(ctx, log, "transcript-authority", err, l, fileSink, stderrSink, flags)
 	}
+	bootClock.mark("transcripts")
 	// Stage: standing main. EnsureStandingMain logs created|found with ids.
 	st, err := conversation.EnsureStandingMain(ctx, l, log)
 	if err != nil {
@@ -198,6 +186,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	}
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "standing-main",
 		"conversation_id", st.ConversationID, "head_id", st.HeadID, "generation", st.Generation)
+	bootClock.mark("standing-main")
 	if err := registerBootDiagnostics(diagnostics, sessionID, bootStarted, cfg, sources, gate, l, logsDir); err != nil {
 		return failBoot(ctx, log, "diagnostic-wiring", err, l, fileSink, stderrSink, flags)
 	}
@@ -214,8 +203,10 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 		}
 	})
 	environment.WaitInitial()
+	bootClock.mark("login-environment")
 
 	if flags.dumpTranscript || flags.noWindow {
+		prevDiag.start("headless") // no window to wait for
 		runCtx, stopRun := withRunDeadline(ctx, flags.exitAfterSeconds)
 		defer stopRun()
 		closeOwner := releaseInstance(instance, log)
@@ -257,7 +248,13 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	snapshot := authority.Current()
 	runCtx, stopRun := withRunDeadline(ctx, flags.exitAfterSeconds)
 	defer stopRun()
+	// Crash evidence follows the window: host-ready starts it (window_startup.go);
+	// the timer is the backstop if composition never gets there.
+	backstop := time.AfterFunc(afterReadyBackstop, func() { prevDiag.start("backstop") })
+	defer backstop.Stop()
+	bootClock.mark("window-handoff")
 	reason, err := runWindow(runCtx, windowDeps{
+		afterReady:      func() { prevDiag.start("host-ready") },
 		instance:        instance,
 		configAuthority: authority,
 		diagnostics:     diagnostics,

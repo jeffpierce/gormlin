@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
-	goalstore "github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/singleinstance"
 )
 
@@ -18,7 +17,8 @@ import (
 var openDispatchKeys = []string{"dispatch_id", "action", "native_unit", "handle", "target_bound", "target_id",
 	"target_generation", "operation_id", "tool_call_id", "direction", "amount", "x", "y", "dx", "dy"}
 
-// reportPreviousSession runs at boot, after the active log sink is known. It
+// reportPreviousSession runs in the background after the window is up
+// (boot_previous_background.go), over the old log tail read once. It
 // summarizes the newest earlier session in the bounded log tail and, when that
 // session's records stop inside an input dispatch, names the dispatch: the
 // one receipt written (and flushed) before a native call that killed the app.
@@ -27,19 +27,14 @@ var openDispatchKeys = []string{"dispatch_id", "action", "native_unit", "handle"
 // does a missing shutdown receipt become a WARN; any other session may still
 // be running (headless launches share the log and take no lock). On macOS and
 // Windows it also reports OS crash reports newer than that session's boot.
-// It returns how that ended window session ended, for the boot goal sweep;
-// Known is false unless this boot owns the window and found that session.
-func reportPreviousSession(log *slog.Logger, path string, cutoff previousCutoff, sessionID string, owner, crashReported bool) goalstore.PreviousExit {
-	sessions, err := diag.ScanPreviousSessions(path, diag.PreviousLogReadLimit, cutoff.at, sessionID)
-	if err != nil {
-		log.Error("previous session evidence unreadable", "effect", "previous_session_crash_cannot_be_reported", "module", "cli", "receipt", true,
-			"path", path, "cause", err.Error())
-		return goalstore.PreviousExit{}
-	}
+// How that session ended for the boot goal sweep is not decided here: the exit
+// marker answers it before anything is read (exit_marker.go), so this scan is
+// evidence for the operator only.
+func reportPreviousSession(log *slog.Logger, path string, cutoff previousCutoff, owner, crashReported bool, sessions diag.PreviousSessions) {
 	if sessions.Newest == nil {
 		log.Info("previous session evidence", "module", "cli", "receipt", true, "found", false, "path", path,
 			"scan_cutoff", evidenceStamp(cutoff.at), "scan_cutoff_source", cutoff.source)
-		return goalstore.PreviousExit{}
+		return
 	}
 	prev := *sessions.Newest
 	windowID := ""
@@ -65,11 +60,6 @@ func reportPreviousSession(log *slog.Logger, path string, cutoff previousCutoff,
 		since = subject.LastRecordAt
 	}
 	reportPreviousCrashReports(log, since, subject.MainPID)
-	if !ended {
-		return goalstore.PreviousExit{}
-	}
-	return goalstore.PreviousExit{Known: true, Clean: subject.CleanExit && !crashReported,
-		RestartRequested: subject.RestartRequested, SessionID: subject.SessionID}
 }
 
 // reportUncleanExit: unless a crash trace explains it, records that stop without a shutdown, boot-failed or
