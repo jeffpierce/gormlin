@@ -20,6 +20,7 @@ import { streamTextDeltas } from './conversationStreamDelta';
 import { SchemaStreamEvent, streamDeltaOf } from '../bridge/streamDeltaClient';
 import { withGeneratedImages } from './generatedImage';
 import { CONTEXT_NOTICE_SCHEMA, contextNoticeRow, contextNoticeRows } from './contextOverflowNotice';
+import { toolTimings, turnTimings, withRowTimes, withToolAndTurnTimings } from './conversationFrameTiming';
 
 export interface ProjectedOperation {
   readonly operationId: string;
@@ -84,7 +85,11 @@ function operationRows(frames: readonly ConversationFrame[], activeHostOperation
     if (assistant === null) { assistant = partial.length; partial.push(pendingAssistantRow()); }
     return assistant;
   };
+  // Each partial row remembers the frame that made it, so a tool call or reply chunk shows its own time.
+  const born: string[] = []; let current = '';
+  const noteBorn = () => { while (born.length < partial.length) born.push(current); };
   for (const frame of frames) {
+    noteBorn(); current = frame.created_at;
     if (frame.schema_version === 'gormlin.conversation.inbox.changed.v1') {
       const item = payload(frame).item as InboxItem | undefined;
       if (item) { appendInboxFrame(partial, item); assistant = null; }
@@ -162,7 +167,8 @@ function operationRows(frames: readonly ConversationFrame[], activeHostOperation
       });
     }
   }
-  rows.push(...stableRows(partial, `frame-${id}-partial`, chronology));
+  noteBorn();
+  rows.push(...withRowTimes(stableRows(partial, `frame-${id}-partial`, chronology), born));
   const error = typedErrorOf(result?.error == null ? (errorFrame === undefined ? undefined : payload(errorFrame)) : result);
   if (nativeAbandonedFrame !== undefined && nativeEvidence?.valid === true) {
     const native = nativeEvidence.payload;
@@ -240,5 +246,6 @@ export function projectConversationFrames(
   // frames use retained chronology to merge against the saved transcript.
   const baseline = laterCompleted ? baseMessages.map(historicalFailure) : baseMessages;
   const joined = joinCommittedEvidence(baseline, presented);
-  return { messages: mergeChronologyGroups(joined.baseline, joined.unmatched), operations, committedHead };
+  const timed = withToolAndTurnTimings(mergeChronologyGroups(joined.baseline, joined.unmatched), toolTimings(orderedFrames), turnTimings(byOperation, activeHostOperations));
+  return { messages: timed, operations, committedHead };
 }

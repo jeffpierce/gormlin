@@ -40,6 +40,7 @@
     --color-chat-prime: oklch(0.72 0.10 265);
     --color-chat-code-background: oklch(0.21 0.03 265);
     --color-chat-code-text: oklch(0.82 0.09 265);
+    --color-chat-code-border: oklch(0.36 0.05 265);
     --color-access-full-background: oklch(0.24 0.09 25);
     --color-access-full-text: oklch(0.82 0.16 25);
     --color-scrollbar-track: oklch(0.12 0.01 260);

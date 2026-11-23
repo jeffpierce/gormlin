@@ -61,6 +61,7 @@ export function useLayoutToolCalls(configHoldCleared = false, onSendAgain?: Send
       const summary = callSummary ?? browserPresentation?.detail ?? human?.summary ?? (toolCall.kind === 'outcome' ? toolCall.detail : detail);
       const stateWord = browserPresentation?.stateWord ?? human?.stateWord ?? status.word;
       const durationMs = toolCall.kind === 'live-tool-call' ? toolCall.durationMs : undefined;
+      const live = toolCall.kind === 'live-tool-call' && toolCall.status === 'running' && !human?.movedToBackground ? toolCall : undefined;
       const contextMenuInput = toolCall.kind === 'live-tool-call' ? toolInputText(toolCall.arguments) : undefined;
       const contextMenuOutput = toolCall.kind === 'live-tool-call'
         ? toolInputText(toolCall.errorMessage ?? toolCall.result ?? '') : undefined;
@@ -72,6 +73,9 @@ export function useLayoutToolCalls(configHoldCleared = false, onSendAgain?: Send
           detail={detail}
           stateWord={stateWord}
           durationMs={durationMs}
+          startedAt={toolCall.kind === 'live-tool-call' ? toolCall.startedAt : undefined}
+          completedAt={toolCall.kind === 'live-tool-call' ? toolCall.completedAt : undefined}
+          running={live !== undefined}
           toolCallId={toolCall.kind === 'live-tool-call' ? toolCall.toolCallId : undefined}
           {...(toolCall.kind === 'live-tool-call' ? { arguments: toolCall.arguments } : {})}
           contextMenuInput={contextMenuInput}

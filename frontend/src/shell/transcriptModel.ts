@@ -37,6 +37,9 @@ export type ShellToolCall =
       readonly result?: string;
       readonly errorMessage?: string;
       readonly durationMs?: number;
+      /** The host frames' own times: when tool.started and tool.completed were recorded (never the turn's accepted time). */
+      readonly startedAt?: string;
+      readonly completedAt?: string;
       readonly navigationReceipt?: BrowserNavigationReceiptSummary;
       readonly resultMetadata?: unknown;
       readonly originalResult?: ToolResultArtifactRef;
