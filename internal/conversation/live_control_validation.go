@@ -5,38 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-func validateLiveControlRequest(req seam.LiveControlBegin) error {
-	if !boundedIdentity(string(req.CommandID), 512) {
-		return admissionProtocol("live_control_identity", "The live-control command identity is invalid.")
-	}
-	if req.Action != seam.LiveControlStop && req.Action != seam.LiveControlSteer && req.Action != seam.LiveControlDetach {
-		return admissionProtocol("live_control_action", "The live-control action is not supported.")
-	}
-	if req.Action == seam.LiveControlSteer {
-		if len(req.Text) == 0 || len(req.Text) > seam.LiveControlMaxTextBytes || !utf8.ValidString(req.Text) || strings.TrimSpace(req.Text) == "" {
-			return admissionProtocol("live_control_text", "Steer text must be nonblank, valid UTF-8, and at most 64 KiB.")
-		}
-	} else if req.Text != "" {
-		return admissionProtocol("live_control_text", "Stop and Detach do not accept text.")
-	}
-	if req.Action == seam.LiveControlDetach {
-		if !waiterSelected(req.Target, req.Waiter) {
-			return admissionProtocol("live_control_waiter", "Detach requires one exact active foreground waiter returned by query.")
-		}
-	} else if req.Waiter != nil {
-		return admissionProtocol("live_control_waiter", "Only Detach may select a foreground waiter.")
-	}
-	if err := validateLiveControlActor(req.Actor); err != nil {
-		return err
-	}
-	return validateLiveControlTarget(req.Target)
-}
 
 func validateLiveControlActor(actor seam.LiveControlActor) error {
 	if actor.Endpoint != nil {
@@ -73,18 +44,6 @@ func sameLiveControlTarget(a, b seam.LiveControlTarget) bool {
 func comparableLiveControlTarget(target seam.LiveControlTarget) seam.LiveControlTarget {
 	target.ForegroundWaiters = nil
 	return target
-}
-
-func waiterSelected(target seam.LiveControlTarget, selected *seam.JobWaiterTarget) bool {
-	if selected == nil || selected.WaiterID == "" || selected.JobID == "" || selected.JobAttemptID == "" || selected.Revision < 1 {
-		return false
-	}
-	for _, candidate := range target.ForegroundWaiters {
-		if candidate == *selected {
-			return true
-		}
-	}
-	return false
 }
 
 func zeroLiveControlTarget(target seam.LiveControlTarget) bool {

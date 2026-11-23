@@ -2,14 +2,15 @@ package message
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // QueryLiveControl projects one exact invocation after durable actor and source
 // qualification. It never resolves a replacement using a saved thread or home.
+// It is a read: Stop and Detach do not need its answer first.
 func (a *Authority) QueryLiveControl(ctx context.Context, actor seam.LiveControlActor, operation seam.OpaqueID) (seam.LiveControlTarget, error) {
 	v, target, _, err := a.snapshotLiveInvocation(ctx, operation)
 	if err != nil {
@@ -31,8 +32,11 @@ func (a *Authority) QueryLiveControl(ctx context.Context, actor seam.LiveControl
 	return qualified, nil
 }
 
-// ControlLive is shared by host-stamped GUI and AI ingress. Replay is answered
-// by the durable journal before consulting this process's mutable live owner.
+// ControlLive is shared by host-stamped GUI and AI ingress. Stop and Detach
+// name only the operation (Detach also the waiting command); the host finds
+// the live owner or waiter itself, acts at once, and records the control
+// afterwards. Neither compares a target, a generation or a revision, and a
+// repeat is a success whose disposition says what it found.
 func (a *Authority) ControlLive(ctx context.Context, req seam.LiveControlBegin) (seam.LiveControlCommand, error) {
 	if ctx == nil {
 		return seam.LiveControlCommand{}, errors.New("live control context unavailable")
@@ -44,75 +48,20 @@ func (a *Authority) ControlLive(ctx context.Context, req seam.LiveControlBegin) 
 		}
 		return a.controlInboxSteer(ctx, store, req)
 	}
-	if ctx == nil || a.live == nil {
+	if a.live == nil {
 		return seam.LiveControlCommand{}, errors.New("live control authority unavailable")
 	}
-	command, err := a.live.store.Begin(ctx, req)
-	if err != nil || command.State != seam.LiveControlIntentRecorded {
-		return command, err
+	if req.CommandID == "" || req.Target.OperationID == "" {
+		return seam.LiveControlCommand{}, errors.New("live control needs a command id and the operation to control")
 	}
-	var v *liveInvocation
-	var current seam.LiveControlTarget
-	var handle seam.ProviderLiveControl
-	for {
-		v, current, handle, err = a.snapshotLiveInvocation(ctx, req.Target.OperationID)
-		if req.Action != seam.LiveControlStop || !errors.Is(err, errLiveSnapshotChanged) || ctx.Err() != nil {
-			break
-		}
+	arrived := time.Now()
+	switch req.Action {
+	case seam.LiveControlStop:
+		return a.stopLive(ctx, req, arrived)
+	case seam.LiveControlDetach:
+		return a.detachLive(ctx, req, arrived)
 	}
-	if err != nil {
-		return a.finishControl(ctx, command, failedLiveControl(command, "owner_unavailable", "owner", err))
-	}
-	if req.Action == seam.LiveControlDetach {
-		if err := a.attachForegroundWaiters(ctx, req.Actor, req.Target.OperationID, &current); err != nil {
-			return a.finishControl(ctx, command, failedLiveControl(command, "waiters_unavailable", "waiters", err))
-		}
-	}
-	qualified, err := a.live.store.Qualify(ctx, req.Actor, current)
-	if err != nil {
-		return a.finishControl(ctx, command, failedLiveControl(command, "source_qualification_refused", "qualification", err))
-	}
-	if req.Action == seam.LiveControlDetach && !sameControlTarget(qualified, req.Target) {
-		return a.finishControl(ctx, command, noEffectControl(command, "target_changed"))
-	}
-	if req.Action == seam.LiveControlDetach {
-		return a.applyDetach(ctx, req.Actor, v, current, command, req.Waiter)
-	}
-	if !seam.SameLiveStopOwner(qualified, req.Target) {
-		return a.finishControl(ctx, command, noEffectControl(command, "target_changed"))
-	}
-	a.mu.Lock()
-	stale := !v.currentLocked() || a.closing || v.op.cancelRequested
-	// Stop remains independently admissible while Detach is doing status/DB I/O.
-	// The Jobs writer arbitrates cancellation versus transfer.
-	busy := v.stopCommand != ""
-	if !stale && !busy {
-		v.stopCommand = req.CommandID
-		v.target.ControlGeneration++
-		a.live.controlWG.Add(1)
-	}
-	a.mu.Unlock()
-	if stale || busy {
-		return a.finishControl(ctx, command, noEffectControl(command, "target_stale_or_busy"))
-	}
-	settlementTransferred := false
-	defer func() {
-		if !settlementTransferred {
-			a.live.controlWG.Done()
-		}
-		a.mu.Lock()
-		if v.stopCommand == req.CommandID {
-			v.stopCommand = ""
-		}
-		a.mu.Unlock()
-	}()
-	result := a.applyLiveControl(ctx, v, handle, command, current)
-	settled, finishErr := a.finishControl(ctx, command, result)
-	if result.LocalCancellationRequested && !result.TerminalObserved {
-		settlementTransferred = true
-		go func() { defer a.live.controlWG.Done(); a.observeStopSettlement(v, handle, command, result) }()
-	}
-	return settled, finishErr
+	return seam.LiveControlCommand{}, errors.New("live control action must be stop, steer or detach")
 }
 
 func (a *Authority) ReadLiveControl(ctx context.Context, actor seam.LiveControlActor, command seam.OpaqueID) (seam.LiveControlCommand, error) {
@@ -147,7 +96,7 @@ func (a *Authority) finishControl(ctx context.Context, command seam.LiveControlC
 	defer cancel()
 	err := a.live.store.Finish(capture, command.Actor, command.CommandID, result)
 	if err != nil {
-		a.logWith(command.Target.OperationID, command.Target.TraceID).Error("live control settlement retention failed", "receipt", true, "control_command_id", command.CommandID, "registration_id", command.Target.RegistrationID, "cause_type", "control_settlement_failed")
+		a.logWith(command.Target.OperationID, command.Target.TraceID).Error("live control settlement retention failed", "receipt", true, "control_command_id", command.CommandID, "registration_id", command.Target.RegistrationID, "cause_type", "control_settlement_failed", "cause", err.Error())
 		return command, err
 	}
 	command.Result, command.State, command.UpdatedAt = &result, result.State, result.FinishedAt
@@ -156,14 +105,4 @@ func (a *Authority) finishControl(ctx context.Context, command seam.LiveControlC
 	}
 	a.logWith(command.Target.OperationID, command.Target.TraceID).Info("live control settled", "receipt", true, "control_command_id", command.CommandID, "registration_id", command.Target.RegistrationID, "action", command.Action, "state", result.State, "local_cancel_requested", result.LocalCancellationRequested, "issued", result.Issued, "acknowledged", result.Acknowledged, "terminal_observed", result.TerminalObserved, "reason", result.Reason)
 	return command, nil
-}
-func noEffectControl(command seam.LiveControlCommand, reason string) seam.LiveControlResult {
-	return seam.LiveControlResult{State: seam.LiveControlRefused, Target: command.Target, NoEffect: true, Reason: reason}
-}
-func sameControlTarget(a, b seam.LiveControlTarget) bool {
-	a.ForegroundWaiters = nil
-	b.ForegroundWaiters = nil
-	left, le := json.Marshal(a)
-	right, re := json.Marshal(b)
-	return le == nil && re == nil && string(left) == string(right)
 }

@@ -30,6 +30,20 @@ const (
 	LiveControlRefused        = "refused_no_effect"
 	LiveControlInterrupted    = "interrupted"
 	LiveControlRejected       = "rejected"
+	// LiveControlAlreadyDone is a repeat that succeeded: the operation was
+	// already stopping, already in the background or already over. Nothing is
+	// wrong; Disposition on the result says which.
+	LiveControlAlreadyDone = "already_done"
+)
+
+// What a Stop or Detach found when it acted. A repeat is a success, never a
+// refusal.
+const (
+	LiveDispositionActed             = "acted"
+	LiveDispositionAlreadyStopping   = "already_stopping"
+	LiveDispositionAlreadyBackground = "already_background"
+	LiveDispositionAlreadyEnded      = "already_ended"
+	LiveDispositionNotFound          = "not_found"
 )
 
 // LiveControlActor is host-stamped. Endpoint is a current authorization
@@ -78,6 +92,10 @@ type LiveControlTarget struct {
 	DAG                   *DAGWorkerTarget       `json:"dag,omitempty"`
 }
 
+// LiveControlBegin is one control request. Target.OperationID names the
+// operation; every other Target field is resolved by the host when it acts.
+// Stop needs nothing more. Detach names the waiting command by JobID or
+// WaiterID. Steer carries Text and Mode.
 type LiveControlBegin struct {
 	Mode      string            `json:"mode,omitempty"`
 	CommandID OpaqueID          `json:"command_id"`
@@ -85,7 +103,8 @@ type LiveControlBegin struct {
 	Target    LiveControlTarget `json:"target"`
 	Action    LiveControlAction `json:"action"`
 	Text      string            `json:"text,omitempty"`
-	Waiter    *JobWaiterTarget  `json:"waiter,omitempty"`
+	JobID     OpaqueID          `json:"job_id,omitempty"`
+	WaiterID  OpaqueID          `json:"waiter_id,omitempty"`
 }
 
 type LiveControlCommand struct {
@@ -106,16 +125,9 @@ type LiveControlCommand struct {
 	Result        *LiveControlResult `json:"result,omitempty"`
 }
 
-type LiveControlReservation struct {
-	CommandID  OpaqueID          `json:"command_id"`
-	Action     LiveControlAction `json:"action"`
-	Target     LiveControlTarget `json:"target"`
-	State      string            `json:"state"`
-	ReservedAt time.Time         `json:"reserved_at"`
-}
-
 type LiveControlResult struct {
 	State                      string               `json:"state"`
+	Disposition                string               `json:"disposition,omitempty"`
 	SteerDelivery              *QueuedSteerDelivery `json:"steer_delivery,omitempty"`
 	Detach                     *JobDetachAdmission  `json:"detach,omitempty"`
 	RequestHandedOff           bool                 `json:"request_handed_off"`
@@ -169,12 +181,16 @@ type LiveControlReceipt struct {
 // history does not survive process exit. Job, transcript and usage persistence
 // belongs to their separate stores under the four-homes storage ruling.
 // Keep locks short and never hold one over provider delivery.
+//
+// A control acts first and is recorded after: Record keeps the finished
+// command for audit and never gates the effect. AuthorizeControl is the one
+// check on who may control, and reports whether the accepted operation is on
+// record so a no-op can say "already over" or "not found".
 type LiveControlStore interface {
 	Qualify(context.Context, LiveControlActor, LiveControlTarget) (LiveControlTarget, error)
-	Begin(context.Context, LiveControlBegin) (LiveControlCommand, error)
+	AuthorizeControl(context.Context, LiveControlActor, OpaqueID) (known bool, err error)
+	Record(context.Context, LiveControlCommand) error
 	Load(context.Context, LiveControlActor, OpaqueID) (LiveControlCommand, error)
-	Reserve(context.Context, LiveControlActor, OpaqueID, LiveControlTarget) (LiveControlReservation, error)
-	BeforeEffect(context.Context, LiveControlActor, OpaqueID, LiveControlTarget) error
 	Finish(context.Context, LiveControlActor, OpaqueID, LiveControlResult) error
 	History(context.Context, LiveControlActor, LiveControlHistoryQuery) ([]LiveControlReceipt, error)
 }

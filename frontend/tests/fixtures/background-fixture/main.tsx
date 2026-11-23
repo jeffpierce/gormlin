@@ -24,7 +24,7 @@ const inboxFor = (busy: boolean): InboxComposerControl => ({ chips: [], busy, in
   edit: async () => undefined, remove: async () => undefined, retry: async () => undefined, restore: async () => undefined,
   pauseEdit: () => undefined, cancelEdit: () => undefined });
 const FIXTURE_ROUTE = { vendor_model_id: 'fixture-model' } as unknown as RouteModelChoice;
-const OUTCOMES: Readonly<Record<PressOutcome, string>> = { moved: 'Moves it', already_finished: 'It had just finished', time_limit_first: 'Its time limit came first', changed: 'It changed first', unconfirmed: 'The reply is lost' };
+const OUTCOMES: Readonly<Record<PressOutcome, string>> = { moved: 'Moves it', already_finished: 'It had just finished', time_limit_first: 'Its time limit came first', already_stopping: 'It was already being stopped', unconfirmed: 'The reply is lost' };
 
 /**
  * Chat and a Board pane, each with a turn waiting on a command, over a fake

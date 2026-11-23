@@ -27,8 +27,8 @@ func TestRunInBackgroundDetachesWaitingExecAndDeliversOnce(t *testing.T) {
 
 	// The person presses Run in background, before the one-second limit.
 	waiter := queried.ForegroundWaiters[0]
-	moved, err := r.a.ControlLive(context.Background(), seam.LiveControlBegin{CommandID: "move-1", Actor: r.actor, Target: queried, Action: seam.LiveControlDetach, Waiter: &waiter})
-	if err != nil || moved.Result == nil || moved.Result.State != seam.LiveControlDetached {
+	moved, err := r.a.ControlLive(context.Background(), seam.LiveControlBegin{CommandID: "move-1", Actor: r.actor, Target: seam.LiveControlTarget{OperationID: "op-1"}, Action: seam.LiveControlDetach, WaiterID: waiter.WaiterID})
+	if err != nil || moved.Result == nil || moved.Result.State != seam.LiveControlDetached || moved.Result.Disposition != seam.LiveDispositionActed {
 		t.Fatalf("Run in background was not applied before the limit (%s after start): %+v, %v", time.Since(r.started), moved.Result, err)
 	}
 	result, wire := r.toolResult(10 * time.Second)
@@ -39,14 +39,21 @@ func TestRunInBackgroundDetachesWaitingExecAndDeliversOnce(t *testing.T) {
 	}
 	t.Logf("model-facing notice: %s", notice)
 
-	// A later Stop of the turn ends the turn only.
-	stopTarget, err := r.a.QueryLiveControl(context.Background(), r.actor, "op-1")
-	if err != nil {
-		t.Fatal(err)
+	// A second press finds the command already in the background: a success, not a refusal.
+	again, err := r.a.ControlLive(context.Background(), seam.LiveControlBegin{CommandID: "move-2", Actor: r.actor, Target: seam.LiveControlTarget{OperationID: "op-1"}, Action: seam.LiveControlDetach, JobID: waiter.JobID})
+	if err != nil || again.Result == nil || again.Result.Disposition != seam.LiveDispositionAlreadyBackground || again.State != seam.LiveControlAlreadyDone {
+		t.Fatalf("a repeated move was not already_background: %+v, %v", again.Result, err)
 	}
-	stopped, err := r.a.ControlLive(context.Background(), seam.LiveControlBegin{CommandID: "stop-1", Actor: r.actor, Target: stopTarget, Action: seam.LiveControlStop})
-	if err != nil || stopped.Result == nil || !stopped.Result.LocalCancellationRequested || r.turnCtx.Err() == nil {
+
+	// A later Stop of the turn ends the turn only, by operation id alone.
+	stopped, err := r.a.ControlLive(context.Background(), seam.LiveControlBegin{CommandID: "stop-1", Actor: r.actor, Target: seam.LiveControlTarget{OperationID: "op-1"}, Action: seam.LiveControlStop})
+	if err != nil || stopped.Result == nil || !stopped.Result.LocalCancellationRequested || stopped.Result.Disposition != seam.LiveDispositionActed || r.turnCtx.Err() == nil {
 		t.Fatalf("Stop did not end the turn: %+v, %v", stopped.Result, err)
+	}
+	// A second Stop while the first is open is a no-op success.
+	repeat, err := r.a.ControlLive(context.Background(), seam.LiveControlBegin{CommandID: "stop-2", Actor: r.actor, Target: seam.LiveControlTarget{OperationID: "op-1"}, Action: seam.LiveControlStop})
+	if err != nil || repeat.Result == nil || repeat.Result.Disposition != seam.LiveDispositionAlreadyStopping || repeat.Result.LocalCancellationRequested {
+		t.Fatalf("a repeated Stop was not already_stopping: %+v, %v", repeat.Result, err)
 	}
 
 	// Well past the moment the one-second limit would have fired.

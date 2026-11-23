@@ -3,8 +3,6 @@ package workercontrol
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -16,15 +14,15 @@ import (
 )
 
 type request struct {
-	Mode           string                  `json:"mode"`
-	Action         string                  `json:"action"`
-	OperationID    seam.OpaqueID           `json:"operation_id"`
-	UsageAttemptID seam.OpaqueID           `json:"usage_attempt_id"`
-	Target         *seam.LiveControlTarget `json:"target"`
-	Waiter         *seam.JobWaiterTarget   `json:"waiter"`
-	Text           string                  `json:"text"`
-	CommandID      seam.OpaqueID           `json:"command_id"`
-	Limit          *int                    `json:"limit"`
+	Mode           string        `json:"mode"`
+	Action         string        `json:"action"`
+	OperationID    seam.OpaqueID `json:"operation_id"`
+	UsageAttemptID seam.OpaqueID `json:"usage_attempt_id"`
+	JobID          seam.OpaqueID `json:"job_id"`
+	WaiterID       seam.OpaqueID `json:"waiter_id"`
+	Text           string        `json:"text"`
+	CommandID      seam.OpaqueID `json:"command_id"`
+	Limit          *int          `json:"limit"`
 }
 
 func decode(raw []byte) (request, error) {
@@ -37,11 +35,8 @@ func decode(raw []byte) (request, error) {
 		return p, errors.New("worker_control arguments must be an object")
 	}
 	for _, key := range []string{"target", "waiter"} {
-		if value, present := fields[key]; present {
-			var object map[string]json.RawMessage
-			if json.Unmarshal(value, &object) != nil || object == nil {
-				return p, errors.New("worker_control " + key + " must be the raw object returned by query; quoted JSON strings are not accepted")
-			}
+		if _, present := fields[key]; present {
+			return p, errors.New("worker_control no longer takes " + key + ": pass operation_id (detach also job_id or waiter_id)")
 		}
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
@@ -70,9 +65,9 @@ func decode(raw []byte) (request, error) {
 			return p, errors.New("history limit must be between 1 and 128")
 		}
 	case "stop", "steer", "detach":
-		allowed["target"] = true
-		if p.Target == nil || p.Target.OperationID == "" || (p.Action != "steer" && (p.Target.UsageAttemptID == "" || p.Target.ControlGeneration == 0)) {
-			return p, errors.New("this action requires the exact target returned by query")
+		allowed["operation_id"] = true
+		if strings.TrimSpace(string(p.OperationID)) == "" {
+			return p, errors.New(p.Action + " requires operation_id")
 		}
 		if p.Action == "steer" {
 			allowed["mode"] = true
@@ -84,17 +79,16 @@ func decode(raw []byte) (request, error) {
 				return p, errors.New("steer text must be nonblank UTF-8")
 			}
 		}
-		if p.Action == "detach" && p.Waiter == nil {
-			allowed["waiter"] = true
-			return p, errors.New("detach requires one exact foreground waiter")
-		}
 		if p.Action == "detach" {
-			allowed["waiter"] = true
+			allowed["job_id"], allowed["waiter_id"] = true, true
+			if strings.TrimSpace(string(p.JobID)) == "" && strings.TrimSpace(string(p.WaiterID)) == "" {
+				return p, errors.New("detach requires job_id (the exec result's job_id) or waiter_id")
+			}
 		}
 	default:
 		return p, errors.New("unknown worker_control action")
 	}
-	for _, key := range []string{"operation_id", "usage_attempt_id", "target", "waiter", "text", "command_id", "limit", "mode"} {
+	for _, key := range []string{"operation_id", "usage_attempt_id", "job_id", "waiter_id", "text", "command_id", "limit", "mode"} {
 		if _, present := fields[key]; present && !allowed[key] {
 			return p, disallowedFieldError(key)
 		}
@@ -110,13 +104,11 @@ func decode(raw []byte) (request, error) {
 func disallowedFieldError(key string) error {
 	switch key {
 	case "operation_id":
-		return errors.New("worker_control operation_id is only allowed for query/history; remove it from stop/steer/detach and use target copied from query")
+		return errors.New("worker_control operation_id is not allowed for read")
 	case "usage_attempt_id":
 		return errors.New("worker_control usage_attempt_id is only allowed for history")
-	case "target":
-		return errors.New("worker_control target is only allowed for stop/steer/detach; query returns it")
-	case "waiter":
-		return errors.New("worker_control waiter is only allowed for detach; copy one from query.foreground_waiters")
+	case "job_id", "waiter_id":
+		return errors.New("worker_control job_id and waiter_id are only allowed for detach")
 	case "text":
 		return errors.New("worker_control text is only allowed for steer")
 	case "command_id":
@@ -158,10 +150,6 @@ func actorFrom(ctx context.Context, call tools.ToolCall) (seam.LiveControlActor,
 		ConfigRevision: execution.ConfigRevision, Origin: origin}, nil
 }
 
-func commandID(actor seam.LiveControlActor) seam.OpaqueID {
-	// Exclude action/target/text: changed reuse of the same accepted tool call must
-	// conflict in the durable journal instead of minting another provider effect.
-	raw, _ := json.Marshal([]string{"gormlin.worker_control.command.v1", string(actor.OperationID), actor.ToolCallID})
-	digest := sha256.Sum256(raw)
-	return seam.OpaqueID(hex.EncodeToString(digest[:]))
-}
+// commandID is fresh for every control, so two controls in one tool call, or a
+// Stop after a Stop, never collide on identity.
+func commandID() seam.OpaqueID { return seam.NewOpaqueID() }

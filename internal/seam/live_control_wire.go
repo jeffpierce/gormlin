@@ -10,17 +10,18 @@ const (
 
 // LiveControlRequest is the page's worker control query, command, read or
 // history request. Which fields are allowed depends on the schema and action;
-// the route refuses any other field and checks the exact target the page sends
-// back, so the page never builds a target of its own.
+// the route refuses any other field. A control names the operation (Detach
+// also the waiting command, by JobID or WaiterID) and the host resolves the
+// live owner and waiter when it acts, so the page echoes nothing back.
 type LiveControlRequest struct {
-	OperationID    OpaqueID           `json:"operation_id,omitempty"`
-	UsageAttemptID OpaqueID           `json:"usage_attempt_id,omitempty"`
-	CommandID      OpaqueID           `json:"command_id,omitempty"`
-	Target         *LiveControlTarget `json:"target,omitempty"`
-	Waiter         *JobWaiterTarget   `json:"waiter,omitempty"`
-	Action         LiveControlAction  `json:"action,omitempty"`
-	Text           string             `json:"text,omitempty"`
-	Limit          *int               `json:"limit,omitempty"`
+	OperationID    OpaqueID          `json:"operation_id,omitempty"`
+	UsageAttemptID OpaqueID          `json:"usage_attempt_id,omitempty"`
+	CommandID      OpaqueID          `json:"command_id,omitempty"`
+	JobID          OpaqueID          `json:"job_id,omitempty"`
+	WaiterID       OpaqueID          `json:"waiter_id,omitempty"`
+	Action         LiveControlAction `json:"action,omitempty"`
+	Text           string            `json:"text,omitempty"`
+	Limit          *int              `json:"limit,omitempty"`
 }
 
 // LiveControlReply answers one worker control request. An Error does not

@@ -221,18 +221,22 @@ type backgroundJournal struct {
 	seam.LiveControlStore
 	mu       sync.Mutex
 	finished map[seam.OpaqueID]seam.LiveControlResult
+	recorded map[seam.OpaqueID]seam.LiveControlCommand
 }
 
 func (j *backgroundJournal) Qualify(_ context.Context, _ seam.LiveControlActor, target seam.LiveControlTarget) (seam.LiveControlTarget, error) {
 	return target, nil
 }
-func (j *backgroundJournal) Begin(_ context.Context, r seam.LiveControlBegin) (seam.LiveControlCommand, error) {
-	return seam.LiveControlCommand{CommandID: r.CommandID, Action: r.Action, Actor: r.Actor, Target: r.Target, Waiter: r.Waiter, State: seam.LiveControlIntentRecorded}, nil
+func (j *backgroundJournal) AuthorizeControl(context.Context, seam.LiveControlActor, seam.OpaqueID) (bool, error) {
+	return true, nil
 }
-func (j *backgroundJournal) Reserve(_ context.Context, _ seam.LiveControlActor, id seam.OpaqueID, target seam.LiveControlTarget) (seam.LiveControlReservation, error) {
-	return seam.LiveControlReservation{CommandID: id, Target: target, State: seam.LiveControlEffectReserved}, nil
-}
-func (j *backgroundJournal) BeforeEffect(context.Context, seam.LiveControlActor, seam.OpaqueID, seam.LiveControlTarget) error {
+func (j *backgroundJournal) Record(_ context.Context, command seam.LiveControlCommand) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.recorded == nil {
+		j.recorded = map[seam.OpaqueID]seam.LiveControlCommand{}
+	}
+	j.recorded[command.CommandID] = command
 	return nil
 }
 func (j *backgroundJournal) Finish(_ context.Context, _ seam.LiveControlActor, id seam.OpaqueID, result seam.LiveControlResult) error {

@@ -130,9 +130,7 @@ export function useBackgroundCalls({ client, conversations, activeId, announce, 
     void moveToBackground({ client, mark }, targets, request).then((outcomes) => {
       outcomes.forEach((outcome, index) => {
         const id = targets[index].toolCallId;
-        // Nothing moved and the command may still wait: offer it again. An
-        // unconfirmed move is offered again only if a fresh read still lists it.
-        if (outcome === 'changed' || outcome === 'unreachable') mark(id, 'ready');
+        // An unconfirmed move is offered again only if a fresh read still lists it.
         if (outcome === 'unconfirmed') write((old) => { const next = new Map(old); next.delete(id); return next; });
       });
       const text = backgroundSentence(outcomes);

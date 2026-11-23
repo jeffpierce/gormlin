@@ -2,6 +2,7 @@ package message
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -34,78 +35,99 @@ func jobActor(actor seam.LiveControlActor) seam.JobControlActor {
 	return out
 }
 
-func waiterSelected(target seam.LiveControlTarget, selected *seam.JobWaiterTarget) bool {
-	if selected == nil || selected.WaiterID == "" || selected.JobID == "" || selected.JobAttemptID == "" || selected.Revision < 1 {
-		return false
-	}
-	for _, candidate := range target.ForegroundWaiters {
-		if candidate == *selected {
-			return true
+// pickWaiter finds the waiting command a Detach names, by waiter id when given
+// and otherwise by job id, among the operation's waiters as they are now.
+func pickWaiter(waiters []seam.JobWaiter, waiterID, jobID seam.OpaqueID) *seam.JobWaiter {
+	for i := range waiters {
+		if (waiterID != "" && waiters[i].WaiterID == waiterID) || (waiterID == "" && waiters[i].JobID == jobID) {
+			return &waiters[i]
 		}
 	}
-	return false
+	return nil
 }
 
-func (a *Authority) applyDetach(ctx context.Context, actor seam.LiveControlActor, v *liveInvocation, current seam.LiveControlTarget, command seam.LiveControlCommand, selected *seam.JobWaiterTarget) (settled seam.LiveControlCommand, err error) {
-	var status seam.JobStatus
+// detachLive moves one waiting command to the background. It reads the
+// operation's waiters at this moment, hands the Jobs writer the waiter it
+// found, and lets that writer decide against the job's real state: nothing is
+// compared against what the caller saw earlier. A command already in the
+// background, already stopping or already over is a success that says so.
+func (a *Authority) detachLive(ctx context.Context, req seam.LiveControlBegin, arrived time.Time) (settled seam.LiveControlCommand, err error) {
+	operation := req.Target.OperationID
+	a.logControlArrived(req)
+	if req.WaiterID == "" && req.JobID == "" {
+		return seam.LiveControlCommand{}, errors.New("detach needs the waiting command's job id or waiter id")
+	}
+	known, err := a.live.store.AuthorizeControl(ctx, req.Actor, operation)
+	if err != nil {
+		a.logWith(operation, "").Warn("live control actor refused", "receipt", true, "control_command_id", req.CommandID, "action", req.Action, "cause", err.Error())
+		return seam.LiveControlCommand{}, err
+	}
+	if a.live.foreground == nil {
+		return seam.LiveControlCommand{}, errors.New("foreground command jobs are unavailable")
+	}
+	waiters, err := a.live.foreground.ListForeground(ctx, jobActor(req.Actor), operation)
+	if err != nil {
+		a.logWith(operation, "").Warn("live control waiters unreadable", "receipt", true, "control_command_id", req.CommandID, "action", req.Action,
+			"cause", err.Error(), "effect", "nothing was moved")
+		return seam.LiveControlCommand{}, err
+	}
+	target := a.liveTargetOf(operation)
+	waiter := pickWaiter(waiters, req.WaiterID, req.JobID)
+	var selected *seam.JobWaiterTarget
+	if waiter != nil {
+		selected = &waiter.JobWaiterTarget
+	}
+	command := newControlCommand(req, target, selected)
+	var job seam.JobRecord
 	// One receipt per Detach decision, whichever branch below settles it.
-	defer func() { a.logDetachDecision(actor, command, selected, status.Job, settled, err) }()
-	if a.live.foreground == nil || a.live.jobs == nil || !waiterSelected(command.Target, selected) {
-		return a.finishControl(ctx, command, noEffectControl(command, "foreground_waiter_stale"))
+	defer func() { a.logDetachDecision(req.Actor, command, selected, job, settled, err) }()
+	if waiter == nil {
+		a.logControlDecided(req, arrived, seam.LiveDispositionNotFound, "operation_known", known, "waiters_listed", len(waiters))
+		return a.settleControl(command, noOpResult(seam.LiveDispositionNotFound, "waiter_not_found"), arrived, nil), nil
 	}
-	a.mu.Lock()
-	if v == nil || !v.currentLocked() || a.closing || v.op.cancelRequested || v.target.ControlGeneration != current.ControlGeneration || v.stopCommand != "" || v.detachCommand != "" {
-		a.mu.Unlock()
-		return a.finishControl(ctx, command, noEffectControl(command, "target_stale_or_busy"))
+	switch {
+	case waiter.State == seam.JobWaiterTransferred:
+		a.logControlDecided(req, arrived, seam.LiveDispositionAlreadyBackground, "job_id", waiter.JobID, "waiter_id", waiter.WaiterID)
+		return a.settleControl(command, noOpResult(seam.LiveDispositionAlreadyBackground, "moved_before_detach"), arrived, nil), nil
+	case waiter.State == seam.JobWaiterTerminal:
+		a.logControlDecided(req, arrived, seam.LiveDispositionAlreadyEnded, "job_id", waiter.JobID, "waiter_id", waiter.WaiterID)
+		return a.settleControl(command, noOpResult(seam.LiveDispositionAlreadyEnded, "job_completed_before_detach"), arrived, nil), nil
 	}
-	v.detachCommand = command.CommandID
-	v.target.ControlGeneration++
-	a.live.controlWG.Add(1)
-	a.mu.Unlock()
-	defer func() {
-		a.mu.Lock()
-		if v.detachCommand == command.CommandID {
-			v.detachCommand = ""
-		}
-		a.mu.Unlock()
-		a.live.controlWG.Done()
-	}()
-	statusCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	observed, statusErr := a.live.jobs.Status(statusCtx, jobActor(actor), selected.JobTarget)
-	cancel()
-	status = observed
-	if statusErr != nil {
-		return a.finishControl(ctx, command, noEffectControl(command, "foreground_status_unavailable"))
-	}
-	if !sameDetachSource(status.Job, current) {
-		return a.finishControl(ctx, command, noEffectControl(command, "foreground_source_changed"))
-	}
-	if status.Waiter != nil && status.Waiter.JobWaiterIdentity != selected.JobWaiterIdentity {
-		return a.finishControl(ctx, command, noEffectControl(command, "foreground_waiter_changed"))
-	}
-	reserveCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	_, reserveErr := a.live.store.Reserve(reserveCtx, command.Actor, command.CommandID, command.Target)
-	cancel()
-	if reserveErr != nil {
-		return command, reserveErr
-	}
-	admission, detachErr := a.live.foreground.Detach(ctx, seam.JobDetachCommand{CommandID: command.CommandID, Target: *selected, Actor: jobActor(actor)})
-	result := seam.LiveControlResult{Target: command.Target, Detach: &admission}
+	a.logControlDecided(req, arrived, seam.LiveDispositionActed, "job_id", waiter.JobID, "waiter_id", waiter.WaiterID, "job_attempt_id", waiter.JobAttemptID)
+	admission, detachErr := a.live.foreground.Detach(ctx, seam.JobDetachCommand{CommandID: req.CommandID, Target: *selected, Actor: jobActor(req.Actor)})
+	job = admission.Job
 	if detachErr != nil {
-		return a.finishControl(ctx, command, uncertainDetach(command, &admission))
+		// The Jobs writer did not answer: whether the move happened is not
+		// known, so it is recorded as uncertain with its real cause.
+		result := uncertainDetach(command, &admission)
+		result.Failure = liveControlFailure("job_detach", detachErr)
+		return a.settleControl(command, result, arrived, nil), detachErr
 	}
-	if admission.Refusal != "" {
-		// The job was already decided (its deadline fired first, a cancel or
-		// shutdown, or another move): that outcome stands and nothing was moved.
-		result.State, result.NoEffect = seam.LiveControlRefused, true
-		result.Reason = detachRefusalReason(admission.Refusal)
-	} else if admission.Waiter.State == seam.JobWaiterTransferred || admission.Action.State == seam.JobActionDetached {
-		result.State, result.Reason = seam.LiveControlDetached, "transfer_receipt_observed"
-	} else {
-		result.State, result.NoEffect = seam.LiveControlRefused, true
-		result.Reason = "job_completed_before_detach"
+	result := seam.LiveControlResult{Target: command.Target, Detach: &admission}
+	switch {
+	case admission.Refusal != "":
+		// The job was already decided before the move reached it (the Jobs
+		// writer holds that order): that outcome stands and nothing moved.
+		result = noOpResult(detachRefusalDisposition(admission.Refusal), detachRefusalReason(admission.Refusal))
+		result.Detach = &admission
+	case admission.Waiter.State == seam.JobWaiterTransferred || admission.Action.State == seam.JobActionDetached:
+		result.State, result.Disposition, result.Reason = seam.LiveControlDetached, seam.LiveDispositionActed, "transfer_receipt_observed"
+	default:
+		result = noOpResult(seam.LiveDispositionAlreadyEnded, "job_completed_before_detach")
+		result.Detach = &admission
 	}
-	return a.finishControl(ctx, command, result)
+	return a.settleControl(command, result, arrived, nil), nil
+}
+
+func detachRefusalDisposition(refusal seam.JobDetachRefusal) string {
+	switch refusal {
+	case seam.JobDetachRefusedMoved:
+		return seam.LiveDispositionAlreadyBackground
+	case seam.JobDetachRefusedCancel:
+		return seam.LiveDispositionAlreadyStopping
+	default:
+		return seam.LiveDispositionAlreadyEnded
+	}
 }
 
 func detachRefusalReason(refusal seam.JobDetachRefusal) string {
@@ -119,10 +141,6 @@ func detachRefusalReason(refusal seam.JobDetachRefusal) string {
 	default:
 		return "cancel_before_detach"
 	}
-}
-
-func sameDetachSource(job seam.JobRecord, target seam.LiveControlTarget) bool {
-	return job.Producer.OperationID == target.OperationID && job.Producer.UsageAttemptID == target.UsageAttemptID
 }
 
 func uncertainDetach(command seam.LiveControlCommand, admission ...*seam.JobDetachAdmission) seam.LiveControlResult {

@@ -3,132 +3,129 @@ package message
 import (
 	"context"
 	"errors"
+	"time"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (a *Authority) applyLiveControl(ctx context.Context, v *liveInvocation, handle seam.ProviderLiveControl, command seam.LiveControlCommand, current seam.LiveControlTarget) seam.LiveControlResult {
-	result := seam.LiveControlResult{Target: command.Target}
-	reserved := false
-	beforeCalled := false
-	var reservationErr error
-	before := func(reserveCtx context.Context) error {
-		beforeCalled = true
-		// This is a fresh, one-shot control reservation, never usage MarkEffect.
-		a.mu.Lock()
-		validOwner := v.currentLocked() && !a.closing && !v.op.cancelRequested && v.stopCommand == command.CommandID && seam.SameLiveStopOwner(command.Target, v.target)
-		reservationTarget := cloneLiveControlTarget(v.target)
-		a.mu.Unlock()
-		if !validOwner {
-			return errors.New("live control owner changed before reservation")
-		}
-		if err := a.live.store.BeforeEffect(reserveCtx, command.Actor, command.CommandID, reservationTarget); err != nil {
-			reservationErr = err
-			return err
-		}
-		reserved = true
-		a.mu.Lock()
-		valid := v.currentLocked() && !a.closing && !v.op.terminal && !v.op.cancelRequested
-		valid = valid && command.Action == seam.LiveControlStop && v.stopCommand == command.CommandID
-		var cancel context.CancelFunc
-		var cancelCause context.CancelCauseFunc
-		if valid && command.Action == seam.LiveControlStop {
-			v.op.cancelRequested = true
-			v.op.cancellationCause = CancellationCauseOperatorStop
-			if v.ordinary && v.host != nil {
-				v.host.stopRequested = true
-				v.host.phase = "stopping"
-				v.target.Host = ptrLiveHost(v.host.hostSnapshot())
-			}
-			cancel = v.op.cancelFunc
-			cancelCause = v.op.cancelCauseFunc
-			result.LocalCancellationRequested = true
-		}
-		a.mu.Unlock()
-		if !valid {
-			return errors.New("live control owner changed before effect")
-		}
-		// Cancellation is an actual host control effect even if native cleanup wins
-		// the race to the shared interrupt owner before Apply's second native CAS.
-		if cancelCause != nil {
-			cancelCause(CancellationCauseOperatorStop)
-		} else if cancel != nil {
-			cancel()
-		}
-		a.leaveTurnChildrenRunning(v.op, "live_control")
-		return nil
+// stopClaim is what one Stop found, decided under Authority.mu in a single
+// step so that two Stops racing each other cannot both act.
+type stopClaim struct {
+	disposition     string
+	inFlight        bool
+	op              *opState
+	v               *liveInvocation
+	handle          seam.ProviderLiveControl
+	target          seam.LiveControlTarget
+	cancel          context.CancelFunc
+	cancelCause     context.CancelCauseFunc
+	dispatchStarted bool
+}
+
+// claimStop finds the operation's owner and, when nothing has asked it to stop
+// yet, marks it stopping. It reads the registered owner as it is now: there is
+// no target to compare, so nothing can be "stale".
+func (a *Authority) claimStop(operation seam.OpaqueID) stopClaim {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c := stopClaim{target: seam.LiveControlTarget{OperationID: operation}}
+	op := a.inFlight[operation]
+	if op == nil || op.terminal {
+		return c
 	}
-	var native seam.ProviderLiveResult
-	var err error
-	if handle == nil {
-		err = before(ctx)
-		result.Reason = "local_stop_requested"
-	} else {
-		native, err = handle.Apply(ctx, seam.ProviderLiveCommand{CommandID: command.CommandID, Expected: current.Provider, Action: seam.ProviderLiveStop}, before)
+	c.inFlight, c.op, c.dispatchStarted = true, op, op.dispatchStarted
+	if v := a.live.invocations[operation]; v != nil && v.currentLocked() {
+		c.v, c.handle, c.target = v, v.handle, cloneLiveControlTarget(v.target)
+	}
+	if op.cancelRequested {
+		c.disposition = seam.LiveDispositionAlreadyStopping
+		return c
+	}
+	op.cancelRequested, op.shutdownCancellation = true, false
+	if op.cancellationCause == "" {
+		op.cancellationCause = CancellationCauseOperatorStop
+	}
+	if c.v != nil && c.v.ordinary && c.v.host != nil {
+		c.v.host.stopRequested = true
+		c.v.host.phase = "stopping"
+		c.v.target.Host = ptrLiveHost(c.v.host.hostSnapshot())
+	}
+	c.cancel, c.cancelCause = op.cancelFunc, op.cancelCauseFunc
+	c.disposition = seam.LiveDispositionActed
+	return c
+}
+
+// stopLive stops one operation by id. It cancels the operation first and
+// records afterwards; a Stop that finds the operation already stopping, or
+// already over, succeeds without doing anything.
+func (a *Authority) stopLive(ctx context.Context, req seam.LiveControlBegin, arrived time.Time) (seam.LiveControlCommand, error) {
+	operation := req.Target.OperationID
+	a.logControlArrived(req)
+	known, err := a.live.store.AuthorizeControl(ctx, req.Actor, operation)
+	if err != nil {
+		a.logWith(operation, "").Warn("live control actor refused", "receipt", true, "control_command_id", req.CommandID, "action", req.Action, "cause", err.Error())
+		return seam.LiveControlCommand{}, err
+	}
+	claim := a.claimStop(operation)
+	if !claim.inFlight {
+		disposition, reason := seam.LiveDispositionAlreadyEnded, "operation_already_ended"
+		if !known {
+			disposition, reason = seam.LiveDispositionNotFound, "operation_not_found"
+		}
+		a.logControlDecided(req, arrived, disposition, "operation_known", known)
+		return a.settleControl(newControlCommand(req, claim.target, nil), noOpResult(disposition, reason), arrived, nil), nil
+	}
+	a.logControlDecided(req, arrived, claim.disposition, "live_owner", claim.v != nil, "native_handle", claim.handle != nil)
+	command := newControlCommand(req, claim.target, nil)
+	if claim.disposition != seam.LiveDispositionActed {
+		return a.settleControl(command, noOpResult(claim.disposition, "operation_already_stopping"), arrived, nil), nil
+	}
+	result := a.applyStop(ctx, claim, command)
+	return a.settleControl(command, result, arrived, func(recorded seam.LiveControlCommand) {
+		if result.LocalCancellationRequested && !result.TerminalObserved && claim.v != nil {
+			a.observeStopSettlement(claim.v, claim.handle, recorded, result)
+		}
+	}), nil
+}
+
+// applyStop is the Stop effect. The host operation is cancelled first; a
+// native route then also gets its own Stop. Both are requests the operation
+// finishes on its own, so a failed native Stop is a recorded cause, not a
+// reason to undo the cancel.
+func (a *Authority) applyStop(ctx context.Context, claim stopClaim, command seam.LiveControlCommand) seam.LiveControlResult {
+	result := seam.LiveControlResult{Target: command.Target, Disposition: seam.LiveDispositionActed, LocalCancellationRequested: true}
+	if claim.cancelCause != nil {
+		claim.cancelCause(CancellationCauseOperatorStop)
+	} else if claim.cancel != nil {
+		claim.cancel()
+	}
+	if claim.dispatchStarted {
+		a.leaveTurnChildrenRunning(claim.op, "live_control")
+	}
+	if claim.handle != nil {
+		expected := cleanProviderLiveState(claim.handle.Snapshot())
+		native, err := claim.handle.Apply(ctx, seam.ProviderLiveCommand{CommandID: command.CommandID, Expected: expected, Action: seam.ProviderLiveStop},
+			func(context.Context) error { return nil })
 		result.Issued, result.Acknowledged, result.TerminalObserved = native.Issued, native.Acknowledged, native.TerminalObserved
 		result.ReturnedTurnID, result.TerminalStatus = native.ReturnedTurnID, native.TerminalStatus
 		result.ObservedProvider, result.Reason = cleanProviderLiveState(native.State), native.Reason
-		// A native snapshot can advance before its pre-reservation CAS. No
-		// native effect has occurred in this branch; reserve the same command
-		// and cancel its still-current host operation instead.
-		if !beforeCalled && !native.Issued && !native.Acknowledged && !native.TerminalObserved && native.Reason == "control_target_stale_or_unavailable" {
-			observed := err
-			if observed == nil {
-				observed = errors.New(native.Reason)
-			}
-			result.Failure = liveControlFailure("provider_snapshot", observed)
-			err = before(ctx)
-			if err == nil {
-				result.Reason = "local_cancellation_requested"
-			}
+		stale := !native.Issued && !native.Acknowledged && !native.TerminalObserved && native.Reason == "control_target_stale_or_unavailable"
+		switch {
+		case err != nil && stale:
+			result.Failure = liveControlFailure("provider_snapshot", err)
+		case err != nil:
+			result.Failure = liveControlFailure("provider_apply", err)
+		case stale:
+			result.Failure = liveControlFailure("provider_snapshot", errors.New(native.Reason))
 		}
-	}
-	if err != nil {
-		source := "provider_apply"
-		cause := err
-		if reservationErr != nil {
-			source = "reservation"
-			cause = reservationErr
-			if result.PriorFailure == nil && result.Failure == nil && err.Error() != reservationErr.Error() {
-				result.PriorFailure = liveControlFailure("provider_apply", err)
-			}
-		}
-		if result.Failure != nil {
-			result.PriorFailure = result.Failure
-		}
-		result.Failure = liveControlFailure(source, cause)
-		a.logWith(command.Target.OperationID, command.Target.TraceID).Warn("live control failed", "receipt", true, "control_command_id", command.CommandID, "source", result.Failure.Source, "cause_type", result.Failure.Code, "cause", result.Failure.Message)
 	}
 	switch {
-	case !reserved && !result.Issued && !result.LocalCancellationRequested:
-		result.State, result.NoEffect = seam.LiveControlRefused, true
-		if result.TerminalObserved {
-			result.Reason = "terminal_before_control"
-		} else if reservationErr != nil {
-			result.Reason = "control_reservation_failed"
-		} else if err != nil {
-			result.Reason = "provider_control_failed"
-		} else {
-			result.Reason = "control_not_reserved"
-		}
 	case result.TerminalObserved:
 		result.State = seam.LiveControlTerminal
 	case result.Acknowledged:
 		result.State = seam.LiveControlAcknowledged
-	case result.LocalCancellationRequested:
-		result.State, result.Reason = seam.LiveControlIssued, "local_cancellation_requested"
-	case result.Issued && result.Reason == "steer_rejected":
-		result.State = seam.LiveControlRejected
-	case result.Issued:
-		result.State = seam.LiveControlInterrupted
-	case err != nil:
-		result.State, result.NoEffect = seam.LiveControlRefused, true
-		if !reserved {
-			result.Reason = "control_reservation_failed"
-		} else {
-			result.Reason = "control_changed_before_issue"
-		}
 	default:
-		result.State = seam.LiveControlInterrupted
+		result.State, result.Reason = seam.LiveControlIssued, "local_cancellation_requested"
 	}
 	return result
 }

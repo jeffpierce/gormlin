@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -14,143 +13,128 @@ import (
 // This store is a local in-memory stub. It has no network or provider calls.
 type stopTruthStore struct {
 	seam.LiveControlStore
-	inv            *liveInvocation
-	reserveErr     error
-	finished       seam.LiveControlResult
-	calls          int
-	reservedTarget seam.LiveControlTarget
+	known     bool
+	authErr   error
+	recorded  chan seam.LiveControlCommand
+	authCalls int
 }
 
-// The fake never opens a socket or provider process. It simulates a native
-// participant changing before the provider's reservation callback.
-type staleStopProvider struct{ noError bool }
-
-func (staleStopProvider) Snapshot() seam.ProviderLiveState { return seam.ProviderLiveState{} }
-func (p staleStopProvider) Apply(context.Context, seam.ProviderLiveCommand, func(context.Context) error) (seam.ProviderLiveResult, error) {
-	if p.noError {
-		return seam.ProviderLiveResult{Reason: "control_target_stale_or_unavailable"}, nil
-	}
-	return seam.ProviderLiveResult{Reason: "control_target_stale_or_unavailable"}, errors.New("stale native snapshot")
+func (s *stopTruthStore) AuthorizeControl(context.Context, seam.LiveControlActor, seam.OpaqueID) (bool, error) {
+	s.authCalls++
+	return s.known, s.authErr
 }
-
-func TestStopNativeSnapshotFailureRetainsBothObservations(t *testing.T) {
-	for _, noError := range []bool{false, true} {
-		a := &Authority{log: slog.New(slog.NewTextHandler(io.Discard, nil)), inFlight: map[seam.OpaqueID]*opState{}}
-		op := &opState{operationID: "op"}
-		target := seam.LiveControlTarget{OperationID: "op"}
-		v := &liveInvocation{authority: a, op: op, target: target, stopCommand: "stop"}
-		store := &stopTruthStore{inv: v, reserveErr: errors.New("disk unavailable")}
-		a.inFlight["op"] = op
-		a.live = &liveControlOwner{store: store, invocations: map[seam.OpaqueID]*liveInvocation{"op": v}}
-		result := a.applyLiveControl(context.Background(), v, staleStopProvider{noError: noError}, seam.LiveControlCommand{CommandID: "stop", Action: seam.LiveControlStop, Target: target}, target)
-		if store.calls != 1 || result.Failure == nil || result.Failure.Message != "disk unavailable" || result.PriorFailure == nil || result.PriorFailure.Source != "provider_snapshot" || result.LocalCancellationRequested {
-			t.Fatalf("native and reservation failures not retained: %+v", result)
-		}
-	}
+func (s *stopTruthStore) Record(_ context.Context, command seam.LiveControlCommand) error {
+	s.recorded <- command
+	return nil
 }
-
-func (s *stopTruthStore) Begin(_ context.Context, r seam.LiveControlBegin) (seam.LiveControlCommand, error) {
-	return seam.LiveControlCommand{CommandID: r.CommandID, Action: r.Action, Actor: r.Actor, Target: r.Target, State: seam.LiveControlIntentRecorded}, nil
-}
-func (s *stopTruthStore) Qualify(_ context.Context, _ seam.LiveControlActor, target seam.LiveControlTarget) (seam.LiveControlTarget, error) {
-	s.inv.authority.mu.Lock()
-	s.inv.target.ControlGeneration++
-	s.inv.target.UsageAttemptID = "attempt-2"
-	s.inv.authority.mu.Unlock()
-	return target, nil
-}
-func (s *stopTruthStore) BeforeEffect(_ context.Context, _ seam.LiveControlActor, _ seam.OpaqueID, target seam.LiveControlTarget) error {
-	s.calls++
-	s.reservedTarget = target
-	s.inv.authority.mu.Lock()
-	s.inv.target.ControlGeneration++
-	s.inv.target.UsageAttemptID = "attempt-3"
-	s.inv.authority.mu.Unlock()
-	return s.reserveErr
-}
-
-type unsafeRetryProvider struct{ issued bool }
-
-func (unsafeRetryProvider) Snapshot() seam.ProviderLiveState { return seam.ProviderLiveState{} }
-func (p unsafeRetryProvider) Apply(ctx context.Context, _ seam.ProviderLiveCommand, before func(context.Context) error) (seam.ProviderLiveResult, error) {
-	if !p.issued {
-		_ = before(ctx)
-	}
-	return seam.ProviderLiveResult{Reason: "control_target_stale_or_unavailable", Issued: p.issued}, errors.New("native observation")
-}
-func (s *stopTruthStore) Finish(_ context.Context, _ seam.LiveControlActor, _ seam.OpaqueID, result seam.LiveControlResult) error {
-	s.finished = result
+func (s *stopTruthStore) Finish(context.Context, seam.LiveControlActor, seam.OpaqueID, seam.LiveControlResult) error {
 	return nil
 }
 
-func TestStopFollowsOrdinaryProgressAtReservation(t *testing.T) {
+// The fake never opens a socket or provider process. It simulates a native
+// participant that changed before the provider's own Stop could be issued.
+type staleStopProvider struct{ err error }
+
+func (staleStopProvider) Snapshot() seam.ProviderLiveState { return seam.ProviderLiveState{} }
+func (p staleStopProvider) Apply(context.Context, seam.ProviderLiveCommand, func(context.Context) error) (seam.ProviderLiveResult, error) {
+	return seam.ProviderLiveResult{Reason: "control_target_stale_or_unavailable"}, p.err
+}
+
+func stopFixture(t *testing.T, live bool, provider seam.ProviderLiveControl) (*Authority, *stopTruthStore, *opState, context.Context) {
+	t.Helper()
 	a := &Authority{log: slog.New(slog.NewTextHandler(io.Discard, nil)), inFlight: map[seam.OpaqueID]*opState{}}
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	op := &opState{operationID: "op", cancelFunc: cancel}
-	target := seam.LiveControlTarget{OperationID: "op", PrincipalID: "p", AcceptedCommandID: "accepted", AcceptedReceiptID: "receipt", BootEpoch: "boot", UsageAttemptID: "attempt-1", ControlGeneration: 1}
-	v := &liveInvocation{authority: a, op: op, target: target, finished: make(chan struct{}), ordinary: true}
-	store := &stopTruthStore{inv: v}
+	t.Cleanup(cancel)
+	op := &opState{operationID: "op", cancelFunc: cancel, dispatchStarted: true}
+	store := &stopTruthStore{known: true, recorded: make(chan seam.LiveControlCommand, 4)}
 	a.inFlight["op"] = op
-	a.live = &liveControlOwner{store: store, invocations: map[seam.OpaqueID]*liveInvocation{"op": v}}
-	result, err := a.ControlLive(context.Background(), seam.LiveControlBegin{CommandID: "stop", Action: seam.LiveControlStop, Target: target})
-	if err != nil || result.Result == nil || !result.Result.LocalCancellationRequested || ctx.Err() == nil {
-		t.Fatalf("same operation did not receive cancellation: %+v, %v", result, err)
+	a.live = &liveControlOwner{store: store, invocations: map[seam.OpaqueID]*liveInvocation{}}
+	if live {
+		v := &liveInvocation{authority: a, op: op, handle: provider, finished: make(chan struct{}),
+			target: seam.LiveControlTarget{OperationID: "op", UsageAttemptID: "attempt", ControlGeneration: 9}}
+		a.live.invocations["op"] = v
 	}
-	if result.Target.UsageAttemptID != "attempt-1" || result.Result.Target.UsageAttemptID != "attempt-1" || store.reservedTarget.UsageAttemptID != "attempt-2" || v.target.UsageAttemptID != "attempt-3" {
-		t.Fatalf("original command or current owner identity changed: %+v %+v", result.Target, v.target)
+	return a, store, op, ctx
+}
+
+func stopRequest(id string) seam.LiveControlBegin {
+	return seam.LiveControlBegin{CommandID: seam.OpaqueID(id), Action: seam.LiveControlStop, Target: seam.LiveControlTarget{OperationID: "op"},
+		Actor: seam.LiveControlActor{PrincipalID: "p", Endpoint: &seam.SurfaceEndpoint{PrincipalID: "p"}}}
+}
+
+// Stop needs only the operation id: it cancels the operation, a second Stop is
+// a success that does nothing, and both are recorded after the fact.
+func TestStopByOperationIDActsThenRepeatsAsNoOp(t *testing.T) {
+	a, store, op, turn := stopFixture(t, true, nil)
+	first, err := a.ControlLive(context.Background(), stopRequest("stop-1"))
+	if err != nil || first.Result == nil || first.Result.Disposition != seam.LiveDispositionActed || !first.Result.LocalCancellationRequested || turn.Err() == nil || !op.cancelRequested {
+		t.Fatalf("Stop by id did not cancel the operation: %+v, %v", first.Result, err)
 	}
-	close(v.finished)
+	second, err := a.ControlLive(context.Background(), stopRequest("stop-2"))
+	if err != nil || second.Result == nil || second.Result.Disposition != seam.LiveDispositionAlreadyStopping || second.State != seam.LiveControlAlreadyDone || second.Result.LocalCancellationRequested {
+		t.Fatalf("a repeated Stop was not a no-op success: %+v, %v", second.Result, err)
+	}
+	got := map[seam.OpaqueID]string{}
+	for i := 0; i < 2; i++ {
+		c := <-store.recorded
+		got[c.CommandID] = c.Result.Disposition
+	}
+	if got["stop-1"] != seam.LiveDispositionActed || got["stop-2"] != seam.LiveDispositionAlreadyStopping {
+		t.Fatalf("both Stops must be recorded after acting: %v", got)
+	}
+	close(a.live.invocations["op"].finished)
 	a.live.controlWG.Wait()
 }
 
-func TestStopReservationFailureRetainsRedactedCause(t *testing.T) {
-	a := &Authority{log: slog.New(slog.NewTextHandler(io.Discard, nil)), inFlight: map[seam.OpaqueID]*opState{}}
-	op := &opState{operationID: "op"}
-	target := seam.LiveControlTarget{OperationID: "op", AcceptedCommandID: "accepted", AcceptedReceiptID: "receipt", BootEpoch: "boot"}
-	v := &liveInvocation{authority: a, op: op, target: target, finished: make(chan struct{})}
-	store := &stopTruthStore{inv: v, reserveErr: errors.New("disk unavailable --token=secret-value")}
-	a.inFlight["op"] = op
-	a.live = &liveControlOwner{store: store, invocations: map[seam.OpaqueID]*liveInvocation{"op": v}}
-	got, err := a.ControlLive(context.Background(), seam.LiveControlBegin{CommandID: "stop", Action: seam.LiveControlStop, Target: target})
-	if err != nil || got.Result == nil || got.Result.Reason != "control_reservation_failed" || got.Result.Failure == nil || got.Result.Failure.Source != "reservation" || !strings.Contains(got.Result.Failure.Message, "disk unavailable") || strings.Contains(got.Result.Failure.Message, "secret-value") || op.cancelRequested {
-		t.Fatalf("reservation cause or no-effect truth lost: %+v, %v", got, err)
+// An operation that is in flight but has no live registration (still queued)
+// is stopped too: Stop never needs a registered owner.
+func TestStopCancelsInFlightOperationWithoutLiveOwner(t *testing.T) {
+	a, _, op, turn := stopFixture(t, false, nil)
+	got, err := a.ControlLive(context.Background(), stopRequest("stop-1"))
+	if err != nil || got.Result == nil || got.Result.Disposition != seam.LiveDispositionActed || turn.Err() == nil || !op.cancelRequested {
+		t.Fatalf("an unregistered in-flight operation was not stopped: %+v, %v", got.Result, err)
+	}
+	a.live.controlWG.Wait()
+}
+
+// An operation that is over, or never was, is a success that says which.
+func TestStopOfEndedOrUnknownOperationReportsDisposition(t *testing.T) {
+	for _, known := range []bool{true, false} {
+		a, store, _, _ := stopFixture(t, false, nil)
+		delete(a.inFlight, "op")
+		store.known = known
+		got, err := a.ControlLive(context.Background(), stopRequest("stop-1"))
+		want := seam.LiveDispositionNotFound
+		if known {
+			want = seam.LiveDispositionAlreadyEnded
+		}
+		if err != nil || got.Result == nil || got.Result.Disposition != want || !got.Result.NoEffect {
+			t.Fatalf("known=%v: want %s, got %+v, %v", known, want, got.Result, err)
+		}
+		<-store.recorded
+		a.live.controlWG.Wait()
 	}
 }
 
-func TestStopNativeSnapshotProgressFallsBackToCurrentHost(t *testing.T) {
-	a := &Authority{log: slog.New(slog.NewTextHandler(io.Discard, nil)), inFlight: map[seam.OpaqueID]*opState{}}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	op := &opState{operationID: "op", cancelFunc: cancel}
-	target := seam.LiveControlTarget{OperationID: "op", UsageAttemptID: "attempt"}
-	v := &liveInvocation{authority: a, op: op, target: target, stopCommand: "stop"}
-	store := &stopTruthStore{inv: v}
-	a.inFlight["op"] = op
-	a.live = &liveControlOwner{store: store, invocations: map[seam.OpaqueID]*liveInvocation{"op": v}}
-	command := seam.LiveControlCommand{CommandID: "stop", Action: seam.LiveControlStop, Target: target}
-	result := a.applyLiveControl(context.Background(), v, staleStopProvider{}, command, target)
-	if !result.LocalCancellationRequested || result.Issued || result.Failure == nil || result.Failure.Source != "provider_snapshot" || result.Failure.Message != "stale native snapshot" || ctx.Err() == nil {
-		t.Fatalf("native stale snapshot did not reach current host: %+v", result)
+// A native Stop that cannot be issued still leaves the host operation
+// cancelled, and the cause is kept on the record.
+func TestStopNativeFailureKeepsLocalCancelAndCause(t *testing.T) {
+	for _, applyErr := range []error{errors.New("stale native snapshot"), nil} {
+		a, _, _, turn := stopFixture(t, true, staleStopProvider{err: applyErr})
+		got, err := a.ControlLive(context.Background(), stopRequest("stop-1"))
+		if err != nil || got.Result == nil || !got.Result.LocalCancellationRequested || got.Result.Issued || got.Result.Failure == nil || got.Result.Failure.Source != "provider_snapshot" || turn.Err() == nil {
+			t.Fatalf("native failure lost the local cancel or its cause: %+v, %v", got.Result, err)
+		}
+		close(a.live.invocations["op"].finished)
+		a.live.controlWG.Wait()
 	}
 }
 
-func TestStopDoesNotRetryReservedOrIssuedNativeEffect(t *testing.T) {
-	for _, issued := range []bool{false, true} {
-		a := &Authority{log: slog.New(slog.NewTextHandler(io.Discard, nil)), inFlight: map[seam.OpaqueID]*opState{}}
-		op := &opState{operationID: "op"}
-		target := seam.LiveControlTarget{OperationID: "op"}
-		v := &liveInvocation{authority: a, op: op, target: target, stopCommand: "stop"}
-		store := &stopTruthStore{inv: v, reserveErr: errors.New("reservation unavailable")}
-		a.inFlight["op"] = op
-		a.live = &liveControlOwner{store: store, invocations: map[seam.OpaqueID]*liveInvocation{"op": v}}
-		result := a.applyLiveControl(context.Background(), v, unsafeRetryProvider{issued: issued}, seam.LiveControlCommand{CommandID: "stop", Action: seam.LiveControlStop, Target: target}, target)
-		want := 1
-		if issued {
-			want = 0
-		}
-		if store.calls != want || result.LocalCancellationRequested || result.Failure == nil {
-			t.Fatalf("issued=%v: repeated reservation or lost failure: calls=%d result=%+v", issued, store.calls, result)
-		}
+// Who may control is the one check that can refuse a Stop; it refuses before any effect.
+func TestStopRefusedActorHasNoEffect(t *testing.T) {
+	a, store, op, turn := stopFixture(t, true, nil)
+	store.authErr = errors.New("actor is not allowed")
+	if _, err := a.ControlLive(context.Background(), stopRequest("stop-1")); err == nil || turn.Err() != nil || op.cancelRequested {
+		t.Fatalf("a refused actor must not stop the operation: %v", err)
 	}
 }

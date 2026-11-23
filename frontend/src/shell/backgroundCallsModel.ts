@@ -54,21 +54,25 @@ export function movedJobOf(raw: string | undefined): { readonly jobId: string } 
   } catch { return null; }
 }
 
-export interface BackgroundOutcome { readonly phase: BackgroundPhase; readonly outcome: string; readonly reason: string }
+export interface BackgroundOutcome { readonly phase: BackgroundPhase; readonly outcome: string; readonly reason: string; readonly disposition: string }
 
-/** The host's settled command, read as one plain outcome. Never a code. */
+/**
+ * The host's settled command, read as one plain outcome. Never a code. The
+ * host's disposition says what it found when the move reached the job: it
+ * moved it (acted), it was already in the background, already over, already
+ * being stopped, or not waiting at all.
+ */
 export function backgroundOutcomeOf(reply: LiveControlReply): BackgroundOutcome {
   const command = reply.command;
   const reason = command?.result?.reason ?? reply.error?.code ?? '';
-  if (command?.state === 'detached') return { phase: 'moved', outcome: 'moved', reason };
-  if (reply.error !== undefined || command === undefined || command.state === 'interrupted') return { phase: 'uncertain', outcome: 'unconfirmed', reason };
-  if (reason.startsWith('job_completed_before_detach')) return { phase: 'refused', outcome: 'already_finished', reason };
-  // A second move finds the command already in the background: for the person that is the move having happened.
-  if (reason === 'moved_before_detach') return { phase: 'moved', outcome: 'moved', reason };
-  if (reason === 'execution_deadline_before_detach') return { phase: 'refused', outcome: 'time_limit_first', reason };
-  if (reason === 'cancel_before_detach' || reason === 'shutdown_before_detach') return { phase: 'refused', outcome: 'already_stopping', reason };
-  if (command.state === 'refused_no_effect') return { phase: 'refused', outcome: 'changed', reason };
-  return { phase: 'uncertain', outcome: 'unconfirmed', reason };
+  const disposition = command?.result?.disposition ?? '';
+  const outcome = (phase: BackgroundPhase, name: string): BackgroundOutcome => ({ phase, outcome: name, reason, disposition });
+  if (command?.state === 'detached' || disposition === 'already_background') return outcome('moved', 'moved');
+  if (reply.error !== undefined || command === undefined || command.state === 'interrupted') return outcome('uncertain', 'unconfirmed');
+  if (disposition === 'already_stopping') return outcome('refused', 'already_stopping');
+  if (disposition === 'already_ended') return outcome('refused', reason === 'execution_deadline_before_detach' ? 'time_limit_first' : 'already_finished');
+  if (disposition === 'not_found') return outcome('refused', 'not_waiting');
+  return outcome('uncertain', 'unconfirmed');
 }
 
 /** The one sentence the person reads for a press, by what happened to each command. */
@@ -78,16 +82,14 @@ export function backgroundSentence(outcomes: readonly string[]): string {
   if (moved > 0) {
     const what = moved === 1 ? 'the command' : `${moved} commands`;
     const left = outcomes.length - moved;
-    const rest = left === 0 ? '' : left === 1 ? ' One other command was not moved: it had finished, stopped or changed.'
-      : ` ${left} other commands were not moved: they had finished, stopped or changed.`;
+    const rest = left === 0 ? '' : left === 1 ? ' One other command was not moved: it had finished or stopped.'
+      : ` ${left} other commands were not moved: they had finished or stopped.`;
     return `Moved ${what} to the background. The agent carries on, and the result appears in this chat when it finishes. You can also find it in Jobs.${rest}`;
   }
   if (outcomes.includes('already_finished')) return 'The command had already finished, so there was nothing to move.';
   if (outcomes.includes('time_limit_first')) return 'The command reached its time limit just before the move, so it was stopped instead.';
   if (outcomes.includes('already_stopping')) return 'The command was already being stopped, so it was not moved.';
-  if (outcomes.includes('not_waiting')) return 'The command was no longer waiting, so nothing was moved.';
-  if (outcomes.includes('unreachable')) return 'Gormlin could not check the command, so nothing was moved. Try again.';
-  return 'The command changed before it could be moved, so nothing was moved. Try again.';
+  return 'The command was no longer waiting, so nothing was moved.';
 }
 
 /** Ctrl+B on Windows and Linux, Cmd+B on macOS, as text and as aria-keyshortcuts. */

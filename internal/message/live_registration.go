@@ -18,17 +18,15 @@ type liveControlOwner struct {
 	invocations map[seam.OpaqueID]*liveInvocation
 }
 type liveInvocation struct {
-	authority     *Authority
-	op            *opState
-	target        seam.LiveControlTarget
-	handle        seam.ProviderLiveControl
-	closed        bool
-	stopCommand   seam.OpaqueID
-	detachCommand seam.OpaqueID
-	finished      chan struct{}
-	finalEvent    seam.StreamEventType
-	ordinary      bool
-	host          *ordinaryControlState
+	authority  *Authority
+	op         *opState
+	target     seam.LiveControlTarget
+	handle     seam.ProviderLiveControl
+	closed     bool
+	finished   chan struct{}
+	finalEvent seam.StreamEventType
+	ordinary   bool
+	host       *ordinaryControlState
 }
 
 func newLiveControlOwner(store seam.LiveControlStore, foreground seam.ForegroundCommandJobs, jobs seam.CommandJobs) *liveControlOwner {

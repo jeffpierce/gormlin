@@ -23,7 +23,7 @@ func (a *Authority) reconcileDetachedRead(ctx context.Context, actor seam.LiveCo
 	if err != nil {
 		return command, err
 	}
-	if !sameDetachSource(status.Job, command.Target) {
+	if status.Job.Producer.OperationID != command.Target.OperationID {
 		return command, nil
 	}
 	var matched *seam.JobAction

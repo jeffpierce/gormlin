@@ -17,6 +17,7 @@ type reply struct {
 	CommandID            seam.OpaqueID                 `json:"command_id,omitempty"`
 	Target               *seam.LiveControlTarget       `json:"target,omitempty"`
 	Command              *seam.LiveControlCommand      `json:"command,omitempty"`
+	Disposition          string                        `json:"disposition,omitempty"`
 	Receipts             *[]seam.LiveControlReceipt    `json:"receipts,omitempty"`
 	Inspection           *seam.WorkerControlInspection `json:"inspection,omitempty"`
 	RequestedOperationID seam.OpaqueID                 `json:"requested_operation_id,omitempty"`
@@ -86,14 +87,18 @@ func Handler(control Control) tools.RichHandler {
 				out.Receipts = &receipts
 			}
 		default:
-			out.CommandID = commandID(actor)
+			out.CommandID = commandID()
 			var command seam.LiveControlCommand
-			command, err = control.ControlLive(ctx, seam.LiveControlBegin{CommandID: out.CommandID,
-				Actor: actor, Target: *p.Target, Action: seam.LiveControlAction(p.Action), Text: p.Text, Waiter: p.Waiter, Mode: p.Mode})
+			command, err = control.ControlLive(ctx, seam.LiveControlBegin{CommandID: out.CommandID, Actor: actor,
+				Target: seam.LiveControlTarget{OperationID: p.OperationID}, Action: seam.LiveControlAction(p.Action),
+				Text: p.Text, JobID: p.JobID, WaiterID: p.WaiterID, Mode: p.Mode})
 			// A settlement error can follow an issued effect. Retain the returned
 			// command alongside the error, so the caller can read rather than retry.
 			if command.CommandID != "" {
 				out.Command = &command
+				if command.Result != nil {
+					out.Disposition = command.Result.Disposition
+				}
 			}
 		}
 		if err != nil {
@@ -122,7 +127,7 @@ func serviceFailure(action string, err error) *failure {
 	}
 	readOnly := action == "query" || action == "read" || action == "history"
 	out := &failure{Code: code, ReadOnly: readOnly, PossibleControlEffect: !readOnly,
-		Message: "The control authority could not complete this request. Preserve any returned command and inspect its retained state; an error does not prove no effect."}
+		Message: "The control did not complete, and it may have taken effect. Use read with the command_id to see what was recorded."}
 	if readOnly {
 		out.Message = "The retained worker state could not be read. This read-only request issued no control action."
 	}
