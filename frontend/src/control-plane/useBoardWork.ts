@@ -79,9 +79,6 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
   const setupStopCommands = useRef(new Map<string, string>());
   // True while the host's first setup-history read is still running (it answered empty, not an error): the Board says so and asks again.
   const [setupReading, setSetupReading] = useState(false);
-  const setupRetry = useRef<ReturnType<typeof setTimeout>>();
-  const readAgain = useRef<() => Promise<void>>();
-  useEffect(() => () => clearTimeout(setupRetry.current), []);
   catalogRef.current = catalog;
 
   const read = useCallback(async () => {
@@ -96,10 +93,8 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
       if (sequence !== readSequence.current) return;
       if (value) { const next = { client, jobs: value, staleIds: [] as string[] }; setupSnapshotRef.current = next; setSetupSnapshot(next); setSetupReading(false); }
       else if (setupSnapshotRef.current?.client !== client) {
-        // Nothing read yet: the host's first read is still running. Show that, and ask again shortly instead of waiting for an unrelated push.
+        // Nothing read yet: the host's first read is still running. Show that; the host pushes onboarding.local when it finishes.
         setSetupReading(true);
-        clearTimeout(setupRetry.current);
-        setupRetry.current = setTimeout(() => { void readAgain.current?.(); }, 1500);
       }
       reportBoardReadRecovered('setup');
     }, (cause) => {
@@ -129,12 +124,11 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     await Promise.all([jobs1, setup1, roster1, beat1, goals1]);
     if (sequence === readSequence.current) setReadClient(client);
   }, [client]);
-  readAgain.current = read;
 
   useEffect(() => {
     if (!active) return undefined;
     // Jobs, goals and spawned workers are job files plus the work they drive; heartbeats have their own owner.
-    return subscribePushedRead(client, ['jobs', 'global_work', 'heartbeat'], read, { minGapMs: 1000 });
+    return subscribePushedRead(client, ['jobs', 'global_work', 'heartbeat', 'onboarding.local'], read, { minGapMs: 1000 });
   }, [active, client, read]);
 
   const boardJobs = useMemo(() => jobs.filter((job) => !isAgentStepJob(job)), [jobs]);

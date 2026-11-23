@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -118,6 +119,9 @@ func runSetupRead[T any](m *Manager, ctx context.Context, slot *bool, key string
 		}
 	}
 
+	// answeredStale is set when the caller gave up waiting and answered from the last result (or empty): the worker
+	// then pushes the global scope when it finishes, so the page reads the real answer without a timer.
+	var answeredStale atomic.Bool
 	workerCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), setupReadWorkerLimit)
 	stopWatch := context.AfterFunc(m.ctx, cancel)
 	results := make(chan setupReadResult[T], 1)
@@ -135,6 +139,9 @@ func runSetupRead[T any](m *Manager, ctx context.Context, slot *bool, key string
 			*slot = false
 			m.mu.Unlock()
 			results <- reply
+			if answeredStale.Load() {
+				m.pushLateSetupRead(key)
+			}
 		}()
 		reply.value, reply.err = read(workerCtx)
 		if reply.err == nil {
@@ -147,8 +154,27 @@ func runSetupRead[T any](m *Manager, ctx context.Context, slot *bool, key string
 	case <-ctx.Done():
 		return zero, ctx.Err()
 	case <-deadline.C:
+		answeredStale.Store(true)
+		// The worker may have finished between the deadline and the flag: its reply is then the answer.
+		select {
+		case reply := <-results:
+			return reply.value, reply.err
+		default:
+		}
 		return setupReadAnsweredStale(m, key, time.Since(started), fallback, empty)
 	}
+}
+
+// pushLateSetupRead tells pages that an answer given as stale or empty now has a real result.
+// It runs on the worker after the slot is released and holds no lock.
+func (m *Manager) pushLateSetupRead(key string) {
+	defer func() {
+		if recover() != nil {
+			m.log.Error("onboarding setup late read notification failed", "module", "onboarding.local", "read", key)
+		}
+	}()
+	m.log.Info("onboarding setup read finished after a stale answer; pushing", "module", "onboarding.local", "read", key, "cause_type", "setup_read_late")
+	m.changedGlobal()
 }
 
 func (m *Manager) ReadSetupForPrincipal(ctx context.Context, principal seam.OpaqueID, operationID string) (seam.LocalModelSnapshot, error) {

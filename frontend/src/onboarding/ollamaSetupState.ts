@@ -165,11 +165,8 @@ export class OllamaSetupOwner {
   }
   private received(reply: LocalModelSnapshot, releaseReviewForRead = false): void {
     // The host's first setup read after boot is still running (gormlin_bugs:204): nothing to show yet and
-    // nothing to review. Keep the current view and ask again shortly.
-    if (ollamaSetupConfigurationError(reply) === 'setup_read_running') {
-      setTimeout(() => this.read(), 1500);
-      return;
-    }
+    // nothing to review. Keep the current view; the host pushes onboarding.local when that read finishes.
+    if (ollamaSetupConfigurationError(reply) === 'setup_read_running') return;
     if ((reply as LocalModelSnapshot & { readonly setup_release_pending?: boolean }).setup_release_pending) {
       this.snapshotReleasePending = true; this.releaseReviewRequired = true; if (releaseReviewForRead) this.releaseReviewRequested = false; this.publish(); return;
     }

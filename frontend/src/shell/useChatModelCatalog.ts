@@ -36,7 +36,7 @@ export function useChatModelCatalog(client: HostClient, ready: HostReady | null,
   useEffect(() => {
     const ticket = ++lifetime.current;
     const active = () => inputs.current.client === client && lifetime.current >= ticket;
-    const queue = createPushedReadController(client, [], async guard => {
+    const queue = createPushedReadController(client, 'config', async guard => {
       const admission = lifetime.current, admittedSource = identity(inputs.current.ready);
       const authority = guard.recovery;
       const current = () => active() && lifetime.current === admission && guard.isCurrent()

@@ -5,16 +5,14 @@ import type { ConversationPlanState } from '../bridge/generated/plan.gen';
 import type { PermissionTier, ResolvedPermissionTier } from '../bridge/permissionTierProjection';
 import { approveBlockedReason, type PlanSurface } from './planSurface';
 
-/** Re-read cadence while an operation is live; the read also follows every transcript change. */
-
 /**
  * The conversation's plan facts, read from the host (they are transcript lines
  * there, so a restart shows the same cards). Re-read when the transcript
- * changes and, while an operation is live, on a bounded cadence. A failed
+ * changes and on every pushed write to the conversation (a plan decided from another surface included). A failed
  * background read keeps the last observed state and renders nothing. The step
  * checklist belongs to the goal an approval creates (see useActiveGoal).
  */
-export function usePlanSurface(client: HostClient, ready: boolean, conversationId: string | undefined, revision: string, live: boolean,
+export function usePlanSurface(client: HostClient, ready: boolean, conversationId: string | undefined, revision: string,
   accessTier: ResolvedPermissionTier | null, defaultTier: PermissionTier | null, send: (text: string) => string | null, onDecided: () => void, replacesGoal: string | null): PlanSurface {
   const [loaded, setLoaded] = useState<{ readonly id: string | undefined; readonly state: ConversationPlanState | null }>(
     { id: conversationId, state: null });
@@ -34,10 +32,10 @@ export function usePlanSurface(client: HostClient, ready: boolean, conversationI
   useEffect(() => { epoch.current += 1; }, [conversationId]);
   useEffect(() => { void refresh(); }, [refresh, revision]);
   useEffect(() => {
-    if (!live || !conversationId) return;
+    if (!conversationId) return;
     // Plan state is facts appended to the conversation, so any write to it can have moved the plan.
     return subscribePushedRead(client, 'conversation.activity', refresh, { scope: conversationId, minGapMs: 1000 });
-  }, [client, conversationId, live, refresh]);
+  }, [client, conversationId, refresh]);
 
   const mine = loaded.id === conversationId;
   const state = mine ? loaded.state : null;

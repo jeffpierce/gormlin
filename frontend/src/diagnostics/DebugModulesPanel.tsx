@@ -1,5 +1,6 @@
 import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
 import type { ConfigView } from '../bridge/configClient';
 
@@ -13,11 +14,12 @@ export function DebugModulesPanel({ client, active }: { readonly client: HostCli
   useEffect(() => {
     const epoch = ++lifecycle.current;
     if (!active) return;
-    client.readConfig().then((value) => {
+    // Reads now and on every pushed config revision; a draft the operator has edited is kept.
+    const stop = subscribePushedRead(client, 'config', () => client.readConfig().then((value) => {
       if (epoch !== lifecycle.current || saving.current) return;
       setConfig(value); if (!edited.current) setDraft([...value.debug_modules]);
-    }).catch((cause) => { if (epoch === lifecycle.current) setError(cause instanceof Error ? cause.message : 'Debug configuration could not be read.'); });
-    return () => { lifecycle.current += 1; };
+    }).catch((cause) => { if (epoch === lifecycle.current) setError(cause instanceof Error ? cause.message : 'Debug configuration could not be read.'); }));
+    return () => { stop(); lifecycle.current += 1; };
   }, [active, client]);
   const changeDraft = (next: string[]) => { edited.current = true; pending.current = null; setDraft(next); setMessage(''); };
   const toggle = (name: string, checked: boolean) => changeDraft(checked ? [...new Set([...draft, name])] : draft.filter((item) => item !== name));

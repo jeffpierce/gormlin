@@ -56,7 +56,7 @@ export function DiscordAdminPanel({ client, visible = true }: { readonly client:
   useLayoutEffect(() => {
     let alive = true;
     const ownerCurrent = () => alive && identity.current.client === client && identity.current.visible && visible;
-    const controller = createPushedReadController(client, [], async guard => {
+    const controller = createPushedReadController(client, ['config', 'global_work'], async guard => {
       const selected = selection.current, edit = edits.current;
       const current = () => guard.isCurrent() && selected === selection.current;
       const check = () => { guard.check(); if (!current()) throw new ReadInvalidated(); };

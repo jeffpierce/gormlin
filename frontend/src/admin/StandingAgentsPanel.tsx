@@ -1,6 +1,7 @@
 import { CodedMessage } from '../shell/CodedMessage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
+import { createPushedReadController } from '../bridge/stateTopic';
 import type { ConfigView, StandingAgentDefinition } from '../bridge/configClient';
 import type { PalaceMemory } from '../bridge/generated/palace.gen';
 import type { ProviderTopologyObservation } from './providerTopologyObservation';
@@ -97,6 +98,18 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
     finally { if (generation === selectionGeneration.current) setBusy(false); }
   }, [client, choose, selectedId]);
   useEffect(() => { void load(); }, [client]);
+  // A config revision applied from another surface re-reads the agents. Loading re-selects an agent and replaces the form, so it is
+  // skipped (and logged) while the operator has unsaved edits or a save is running; Refresh/Save read it afterwards.
+  const guardState = useRef({ touched, busy, load });
+  guardState.current = { touched, busy, load };
+  useEffect(() => createPushedReadController(client, 'config', async () => {
+    const now = guardState.current;
+    if (now.touched || now.busy) {
+      void client.uiEvent({ level: 'info', event: 'admin.standing_agents.push_read_skipped', surface: 'admin', fields: { cause: now.touched ? 'unsaved_edits' : 'busy' } }).catch(() => undefined);
+      return;
+    }
+    await now.load();
+  }, { initialRead: false, minGapMs: 1000 }).dispose, [client]);
 
   const editRuntime = (next: AgentRuntimeDraft) => {
     setRuntime(next); setTouched(true); setStatus(null);
