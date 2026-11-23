@@ -163,6 +163,7 @@ func (w *windowStartup) runWindowLifetime(requests context.Context, host *cef.Ho
 			if errors.Is(err, cef.ErrCloseDeclined) {
 				if reason == "restart-requested" {
 					w.log.Info("app.restart.declined", "module", "singleinstance", "receipt", true, "cause", "page_close_declined")
+					recordExitRunning() // the restart did not happen; a later crash must not read as one
 				}
 				break
 			}

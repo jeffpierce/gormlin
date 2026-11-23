@@ -135,7 +135,11 @@ func (w *windowStartup) finalize(ctx context.Context) (err error) {
 	c.stage = "ready"
 	w.log.Info("window receipt", "module", "cli", "receipt", true, "stage", "host-ready",
 		"config_revision", d.rev.Revision, "bindings", len(normal.ready.Bindings),
-		"conversation_id", string(d.standing.ConversationID), "ready_reposted", false)
+		"conversation_id", string(d.standing.ConversationID), "ready_reposted", false,
+		"elapsed_ms_since_process_start", bootClock.sinceProcessStart().Milliseconds())
+	if w.d.afterReady != nil {
+		go w.d.afterReady()
+	}
 	if w.d.flags.remoteListen != "" && normal.remote == nil {
 		normal.ready.HostIncarnation = string(seam.NewOpaqueID())
 		normal.remote = startRemoteView(w, normal, w.d.flags.remoteListen)

@@ -22,15 +22,19 @@ func (r *Ring) SeedPrevious(path string, maxBytes int64) error {
 // and retained segments. A nonzero cutoff excludes records emitted during the
 // current process, which lets boot reseed after loading persisted sink intent.
 func (r *Ring) SeedPreviousFormatBefore(path string, maxBytes int64, format string, cutoff time.Time) error {
-	if maxBytes <= 0 || maxBytes > PreviousLogReadLimit {
-		maxBytes = PreviousLogReadLimit
-	}
 	if format != "json" && format != "text" {
 		return errors.New("diag: previous log format must be text or json")
 	}
-	data, err := readPreviousTail(path, maxBytes)
+	data, err := ReadPreviousTail(path, maxBytes)
 	if err != nil {
 		return err
+	}
+	return r.seedPreviousBytes(data, format, cutoff)
+}
+
+func (r *Ring) seedPreviousBytes(data []byte, format string, cutoff time.Time) error {
+	if format != "json" && format != "text" {
+		return errors.New("diag: previous log format must be text or json")
 	}
 	rows := parsePreviousFormat(data, format)
 	if !cutoff.IsZero() {

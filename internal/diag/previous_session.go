@@ -83,13 +83,15 @@ type sessionScan struct {
 // headless launch between a crashed window and this boot does not hide the
 // crash.
 func ScanPreviousSessions(path string, maxBytes int64, cutoff time.Time, currentSession string) (PreviousSessions, error) {
-	if maxBytes <= 0 || maxBytes > PreviousLogReadLimit {
-		maxBytes = PreviousLogReadLimit
-	}
-	data, err := readPreviousTail(path, maxBytes)
+	data, err := ReadPreviousTail(path, maxBytes)
 	if err != nil {
 		return PreviousSessions{}, err
 	}
+	return ScanPreviousSessionBytes(data, cutoff, currentSession), nil
+}
+
+// ScanPreviousSessionBytes is ScanPreviousSessions over an already-read tail.
+func ScanPreviousSessionBytes(data []byte, cutoff time.Time, currentSession string) PreviousSessions {
 	scans := make(map[string]*sessionScan)
 	last, lastWindow := "", ""
 	scanner := bufio.NewScanner(bytes.NewReader(data))
@@ -130,7 +132,7 @@ func ScanPreviousSessions(path string, maxBytes int64, cutoff time.Time, current
 		window := scans[lastWindow].finish()
 		out.Window = &window
 	}
-	return out, nil
+	return out
 }
 
 func (s *sessionScan) observe(rec sessionRecord) {

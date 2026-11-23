@@ -33,6 +33,7 @@ func shutdown(log *slog.Logger, l *homes.Homes, fileSink *diag.FileSinkSlot, std
 	if homesErr != nil {
 		code = exitFailure
 	}
+	recordExitClean("shutdown", false) // same instant as the shutdown-diag receipt below
 	log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "shutdown-diag",
 		"dropped", fileSink.Dropped(), "stderr_dropped", stderrSink.Dropped())
 	if err := fileSink.Close(); err != nil {
@@ -67,9 +68,11 @@ func failBoot(ctx context.Context, log *slog.Logger, stage string, err error, l 
 		code = exitOK
 		log.Info("boot cancelled", "module", "cli", "receipt", true, "stage", stage,
 			"reason", "application-exit-requested")
+		recordExitClean("boot_cancelled", false)
 	} else {
 		log.Error("boot failed", "effect", "gormlin_did_not_start", "module", "cli", "receipt", true, "stage", stage,
 			"error_type", fmt.Sprintf("%T", err), "error", err.Error())
+		recordExitClean("boot_failed", false) // an orderly end, as the log scan has always read it
 	}
 	if code != exitOK && !flags.noWindow && !flags.dumpTranscript && stage != "window" && stage != "headless" && ctx.Err() == nil {
 		logPath := ""
