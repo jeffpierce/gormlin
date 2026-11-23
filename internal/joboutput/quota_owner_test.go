@@ -48,6 +48,10 @@ func TestSharedQuotaAcrossHomes(t *testing.T) {
 	}
 	first, second := create(r1, "first"), create(r2, "second")
 	o1, o2 := NewStore(h1, objects.Store{}, r1, nil), NewStore(h2, objects.Store{}, r2, nil)
+	// The retained output is read in the background at start; a capture does not wait for it.
+	if err := o1.EstablishQuota(ctx); err != nil {
+		t.Fatal(err)
+	}
 	c1, err := o1.Open(ctx, first.JobTarget, owner)
 	if err != nil {
 		t.Fatal(err)
