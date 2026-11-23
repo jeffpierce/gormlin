@@ -75,7 +75,11 @@ func createRootWithTitleSourceAt(ctx context.Context, c seam.ConversationCoordin
 	if err := files.AppendFact(ctx, id, factHead, makeHead(id, string(c.HeadID), 0, "", now)); err != nil {
 		return c, err
 	}
-	return c, files.AppendFact(ctx, id, factMeta, ConversationMeta{Title: title, TitleSource: source, Revision: 1, RootID: id})
+	if err := files.AppendFact(ctx, id, factMeta, ConversationMeta{Title: title, TitleSource: source, Revision: 1, RootID: id}); err != nil {
+		return c, err
+	}
+	hub.bumpCatalog(ctx) // the new conversation is listed from its meta line on: every creator, host-made ones included
+	return c, nil
 }
 
 func readConversationMeta(ctx context.Context, conversationID seam.OpaqueID) (ConversationMeta, error) {
@@ -96,6 +100,12 @@ func setPendingInputTitle(ctx context.Context, conversationID seam.OpaqueID, inp
 	if title == "" {
 		return false, nil
 	}
+	var derived bool // the list shows the title: tell the sidebar once the metadata lock is released
+	defer func() {
+		if derived {
+			hub.bumpCatalog(ctx)
+		}
+	}()
 	conversationMetadataMu.Lock()
 	defer conversationMetadataMu.Unlock()
 	meta, err := readConversationMeta(ctx, conversationID)
@@ -107,6 +117,7 @@ func setPendingInputTitle(ctx context.Context, conversationID seam.OpaqueID, inp
 	files, _ := settledFiles()
 	err = files.AppendFact(ctx, string(conversationID), factMeta, meta)
 	if err == nil {
+		derived = true
 		// title is already capped at titleLimit (80 runes) by firstInputTitle.
 		slog.Default().Info("conversation title derived", "module", string(seam.ModuleConversation),
 			"conversation_id", conversationID, "title_source_before", before, "title_source_after", meta.TitleSource,

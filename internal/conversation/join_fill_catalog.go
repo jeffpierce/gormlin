@@ -110,7 +110,12 @@ func conversationFactsFrom(ctx context.Context, files *TranscriptFiles, id seam.
 }
 
 // setConversationLineage appends the lineage fact line (root, parent, branch head).
-func setConversationLineage(ctx context.Context, id, root, parent, branchHead seam.OpaqueID) error {
+func setConversationLineage(ctx context.Context, id, root, parent, branchHead seam.OpaqueID) (err error) {
+	defer func() {
+		if err == nil {
+			hub.bumpCatalog(ctx) // the list groups by lineage; pushed after the metadata lock is released
+		}
+	}()
 	conversationMetadataMu.Lock()
 	defer conversationMetadataMu.Unlock()
 	meta, err := readConversationMeta(ctx, id)

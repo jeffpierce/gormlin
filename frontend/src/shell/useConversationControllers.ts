@@ -1,6 +1,7 @@
 import { sameAttachment } from './conversationControllerState';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pageHostClient, type Accepted, type HostReady } from '../bridge/client';
+import { subscribePushedRead } from '../bridge/stateTopic';
 import type { ConversationCatalogEntry, StandingRoute } from '../bridge/generated/conversation.gen';
 import type { StandingAgentDefinition } from '../bridge/configClient';
 import type { BrowserViewState } from '../browser/browserControl';
@@ -72,6 +73,18 @@ export function useConversationControllers(options: UseConversationControllersOp
     return rows;
   }, [client, write]);
   refreshRef.current = refresh;
+  // The host pushes conversation.catalog after every change to the list (a rename or archive from the phone or another
+  // window, a conversation the host made: rollover successor, work, Discord). A recovery in progress refreshes the list itself.
+  useEffect(() => {
+    if (managedRecovery) return undefined;
+    return subscribePushedRead(client, 'conversation.catalog', async () => {
+      if (readyRef.current === null || recoveryContext.current !== undefined) return;
+      await refreshRef.current().catch((error) => {
+        console.warn('conversation.catalog.refresh.failed', typedErrorOf(error)?.code ?? 'unavailable', 'pushed', 'effect: conversation list may be stale');
+        throw error;
+      });
+    }, { minGapMs: 500 });
+  }, [client, managedRecovery]);
   const tabs = useConversationWindowTabs({ client, readyRef, setReady, current, write, mutate, hydrate,
     refresh, announce: announceTabs, managedRecovery, hydrateGuarded: managedRecovery ? journal.hydrateGuarded : undefined, park: journal.park });
   const { captureTabGuard } = tabs;

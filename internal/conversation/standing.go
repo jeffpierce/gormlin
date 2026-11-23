@@ -64,7 +64,7 @@ func ensureRoute(ctx context.Context) (seam.StandingRoute, bool, error) {
 	if err != nil {
 		return seam.StandingRoute{}, false, err
 	}
-	if _, _, err = hub.setRoute(StandingAgentID, root.ConversationID); err != nil {
+	if _, _, err = hub.setRoute(ctx, StandingAgentID, root.ConversationID); err != nil {
 		return seam.StandingRoute{}, false, err
 	}
 	if gone != "" {

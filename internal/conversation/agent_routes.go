@@ -253,7 +253,7 @@ func (s *Store) EnsureConfiguredAgentRoutes(ctx context.Context) (out seam.Agent
 				refuse(id, agentRouteFailureReason(coordinateErr, "agent_root_read_failed"))
 				continue
 			}
-			hr, _, setErr := hub.setRoute(rawID, coordinate.ConversationID)
+			hr, _, setErr := hub.setRoute(ctx, rawID, coordinate.ConversationID)
 			if setErr != nil {
 				refuse(id, agentRouteFailureReason(setErr, "agent_route_write_failed"))
 				continue
@@ -278,6 +278,6 @@ func ensureAgentRouteForConversation(ctx context.Context, coordinate seam.Conver
 	if !errors.Is(err, errNotFound) {
 		return err
 	}
-	_, _, err = hub.setRoute(string(coordinate.StandingAgentID), coordinate.ConversationID)
+	_, _, err = hub.setRoute(ctx, string(coordinate.StandingAgentID), coordinate.ConversationID)
 	return err
 }

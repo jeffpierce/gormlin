@@ -43,6 +43,12 @@ func (s *Store) ConfirmNativeContextCompaction(ctx context.Context, target seam.
 	if err = validateNativeCompactionTarget(ctx, target, true); err != nil {
 		return nil, err
 	}
+	var confirmed bool
+	defer func() { // after live.mu is released: the context panel reads this checkpoint from the activity push
+		if confirmed {
+			notifyActivityContext(ctx, string(cp.ConversationID))
+		}
+	}()
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	if c.state != seam.NativeCompactionPending {
@@ -50,6 +56,7 @@ func (s *Store) ConfirmNativeContextCompaction(ctx context.Context, target seam.
 	}
 	live.checkpoints = append(live.checkpoints, cp)
 	c.state, c.cause, c.updated = seam.NativeCompactionConfirmed, nil, now
+	confirmed = true
 	s.log.Info("conversation.native_compaction.confirmed", "module", "conversation", "operation_id", target.OperationID, "checkpoint_id", cp.ID)
 	return &cp, nil
 }

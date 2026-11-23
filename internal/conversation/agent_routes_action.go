@@ -54,7 +54,7 @@ func (s *Store) SelectAgentRoute(ctx context.Context, cmd seam.SelectAgentRouteC
 	if target.StandingAgentID != cmd.StandingAgentID {
 		return result, catalogError(seam.CodeConversationMissing, "target_agent_mismatch", "The target conversation belongs to a different standing agent.")
 	}
-	hr, _, err := hub.setRoute(string(cmd.StandingAgentID), target.ConversationID)
+	hr, _, err := hub.setRoute(ctx, string(cmd.StandingAgentID), target.ConversationID)
 	if err != nil {
 		return result, err
 	}

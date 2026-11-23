@@ -68,6 +68,7 @@ func (s *Store) SaveContextCheckpoint(ctx context.Context, target seam.ContextCh
 		}
 		break
 	}
+	notifyActivityContext(ctx, string(checkpoint.ConversationID)) // the context panel reads the saved summary from the activity push
 	s.log.Info("conversation: context checkpoint saved", "module", "conversation", "checkpoint_id", checkpoint.ID,
 		"conversation_id", checkpoint.ConversationID, "covered_generation", checkpoint.CoveredGeneration,
 		"operation_id", target.OperationID, "summary_bytes", len(checkpoint.Summary))

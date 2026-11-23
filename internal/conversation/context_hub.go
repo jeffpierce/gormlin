@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -97,11 +98,14 @@ func (h *contextHub) homes() (hs *homes.Homes, err error) {
 	return h.dataHomes, nil
 }
 
-func (h *contextHub) bumpCatalog() int64 {
+// bumpCatalog advances the catalog revision and, once hub.mu is released, tells the sidebar the list moved.
+func (h *contextHub) bumpCatalog(ctx context.Context) int64 {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	h.catalogRev++
-	return h.catalogRev
+	rev := h.catalogRev
+	h.mu.Unlock()
+	notifyCatalogContext(ctx, rev)
+	return rev
 }
 
 func (h *contextHub) catalogRevision() int64 {
