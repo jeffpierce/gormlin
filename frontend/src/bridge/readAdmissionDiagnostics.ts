@@ -11,8 +11,9 @@ interface Window {
   maxWait: number;
   maxAge: number;
   reportedFailures: Set<string>;
+  bypassReported: boolean;
 }
-const counts = (): Counts => ({ queued: 0, parked: 0, started: 0, completed: 0, queue_full: 0, expired: 0, unavailable: 0 });
+const counts = (): Counts => ({ queued: 0, parked: 0, started: 0, completed: 0, queue_full: 0, expired: 0, unavailable: 0, gate_bypassed: 0 });
 const failed = (event: ReadAdmissionEvent): boolean => ['queue_full', 'expired', 'unavailable'].includes(event.reason);
 // A background poll that waited too long is back-pressure: the panel keeps its last observed state and the next
 // poll replaces it. A lost foreground read, or a host that cannot be reached, is a failure an operator acts on.
@@ -48,7 +49,7 @@ export function createReadAdmissionDiagnostics(report: (event: UIEventInput) => 
     let window = windows.get(lane);
     if (!window) {
       window = { counts: counts(), last: event, highInflight: 0, highWaiting: 0,
-        maxWait: 0, maxAge: 0, reportedFailures: new Set() };
+        maxWait: 0, maxAge: 0, reportedFailures: new Set(), bypassReported: false };
       windows.set(lane, window);
     }
     window.counts[event.reason] += 1;
@@ -57,6 +58,14 @@ export function createReadAdmissionDiagnostics(report: (event: UIEventInput) => 
     window.highWaiting = Math.max(window.highWaiting, event.waiting);
     window.maxWait = Math.max(window.maxWait, event.wait_ms);
     window.maxAge = Math.max(window.maxAge, event.age_ms);
+    // A background read that waited out the foreground gate and started anyway: first one per window is its own event, the rest are counted.
+    if (event.reason === 'gate_bypassed' && !window.bypassReported) {
+      window.bypassReported = true;
+      report({ level: 'info', event: 'bridge.read_admission.gate_bypassed', surface: 'shell', cause: 'foreground_gate_held',
+        fields: { lane, schema: event.schema, read_correlation_id: event.correlation_id, reason: event.reason,
+          inflight: event.inflight, waiting: event.waiting, max_inflight: event.max_inflight, max_waiting: event.max_waiting,
+          age_ms: event.age_ms, wait_ms: event.wait_ms, blocked_by: event.blocked_by, dispatch_gate: event.dispatch_gate, host_state: hostState() } });
+    }
     if (failed(event) && !window.reportedFailures.has(event.reason)) {
       window.reportedFailures.add(event.reason);
       report({ level: actionable(lane, event.reason) ? 'warn' : 'info', event: 'bridge.read_admission.refused', surface: 'shell', cause: event.reason,

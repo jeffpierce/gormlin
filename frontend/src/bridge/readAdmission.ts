@@ -11,13 +11,14 @@ export type ReadAdmissionFailure = {
   readonly correlation_id: string | null;
   readonly message: string;
 };
-type EventReason = 'queued' | 'parked' | 'started' | 'queue_full' | 'expired' | 'unavailable' | 'completed';
+type EventReason = 'queued' | 'parked' | 'started' | 'queue_full' | 'expired' | 'unavailable' | 'completed' | 'gate_bypassed';
 type DispatchGate = 'ready' | 'waiting' | 'unavailable';
 export type ReadAdmissionEvent = {
   readonly schema: string; readonly correlation_id: string; readonly reason: EventReason;
   readonly inflight: number; readonly waiting: number;
   readonly max_inflight: number; readonly max_waiting: number;
   readonly age_ms: number; readonly wait_ms: number; readonly dispatch_gate: DispatchGate;
+  readonly blocked_by: number; // outstanding direct (foreground) reads holding this read's gate
 };
 type Entry = {
   readonly schema: string;
@@ -25,6 +26,8 @@ type Entry = {
   readonly deadline: number;
   readonly canDispatch: () => DispatchGate;
   readonly dispatch: (remainingMs: number) => Promise<unknown>;
+  readonly front?: boolean; // joins the head of the waiting queue instead of its tail
+  readonly blockedBy?: () => number;
   readonly resolve: (value: unknown) => void;
   readonly reject: (reason: unknown) => void;
   readonly queuedAt: number;
@@ -36,6 +39,8 @@ type Entry = {
 // the host answers. NO_LIMIT_MS is the longest delay a timer accepts; it stands for "no deadline".
 export const NO_LIMIT_MS = 2_147_000_000;
 export const PARK_LIMIT_MS = NO_LIMIT_MS;
+// A read whose gate says 'waiting' (a foreground read is outstanding) is held at most this long, then it may start as the\n// one bypass in flight, so a busy foreground lane cannot starve background reads until their deadline.
+export const GATE_BYPASS_AFTER_MS = 1500;
 const MAX_PARKED = Number.MAX_SAFE_INTEGER;
 const BUSY = (waitedMs: number): string =>
   `The interface was busy: this read waited ${Math.round(waitedMs / 1000)} s for the bridge to have room and was never started.`;
@@ -64,12 +69,14 @@ export function createReadAdmission(options: {
   const parked: Entry[] = [];
   let inflight = 0;
   let pumpScheduled = false;
-  const emit = (entry: Pick<Entry, 'schema' | 'correlation_id' | 'queuedAt' | 'startedAt' | 'canDispatch'>, reason: EventReason): void => {
+  let bypassInflight = 0;
+  let bypassTimer: ReturnType<typeof setTimeout> | undefined;
+  const emit = (entry: Pick<Entry, 'schema' | 'correlation_id' | 'queuedAt' | 'startedAt' | 'canDispatch' | 'blockedBy'>, reason: EventReason): void => {
     const now = Date.now();
     options.onEvent?.({ schema: entry.schema, correlation_id: entry.correlation_id, reason,
       inflight, waiting: waiting.length, max_inflight: maxInflight, max_waiting: maxWaiting,
       age_ms: Math.max(0, now - entry.queuedAt), wait_ms: Math.max(0, (entry.startedAt ?? now) - entry.queuedAt),
-      dispatch_gate: entry.canDispatch() });
+      dispatch_gate: entry.canDispatch(), blocked_by: entry.blockedBy?.() ?? 0 });
   };
   const rejectWith = (entry: Pick<Entry, 'schema' | 'correlation_id'>, code: string, message: string): unknown =>
     options.failure(code, entry.schema, entry.correlation_id, message);
@@ -88,7 +95,8 @@ export function createReadAdmission(options: {
       clearTimeout(entry.timer);
       if (Date.now() >= entry.deadline) { emit(entry, 'queue_full'); entry.reject(rejectWith(entry, 'ERR-ADMISSION-QUEUE-FULL', BUSY(Date.now() - entry.queuedAt))); continue; }
       entry.timer = queueTimer(entry);
-      waiting.push(entry); emit(entry, 'queued');
+      if (entry.front) waiting.unshift(entry); else waiting.push(entry);
+      emit(entry, 'queued');
     }
   };
   const pump = (): void => {
@@ -104,9 +112,16 @@ export function createReadAdmission(options: {
         continue;
       }
       const gate = entry.canDispatch();
+      let bypassed = false;
       if (gate === 'waiting') {
-        waiting.unshift(entry);
-        break;
+        const waited = Date.now() - entry.queuedAt;
+        if (waited < GATE_BYPASS_AFTER_MS || bypassInflight > 0) {
+          waiting.unshift(entry);
+          // The gate may stay closed with nothing to wake us: re-check when this read's wait reaches the bypass age.
+          if (waited < GATE_BYPASS_AFTER_MS && bypassTimer === undefined) bypassTimer = setTimeout(() => { bypassTimer = undefined; schedulePump(); }, GATE_BYPASS_AFTER_MS - waited);
+          break;
+        }
+        bypassed = true; bypassInflight += 1;
       }
       if (gate === 'unavailable') {
         clearTimeout(entry.timer);
@@ -117,10 +132,11 @@ export function createReadAdmission(options: {
       clearTimeout(entry.timer);
       inflight += 1;
       entry.startedAt = Date.now();
+      if (bypassed) emit(entry, 'gate_bypassed');
       emit(entry, 'started');
       let result: Promise<unknown>;
       try { result = entry.dispatch(remaining); } catch (error: unknown) { result = Promise.reject(error); }
-      result.then(entry.resolve, entry.reject).finally(() => { inflight -= 1; emit(entry, 'completed'); schedulePump(); });
+      result.then(entry.resolve, entry.reject).finally(() => { inflight -= 1; if (bypassed) bypassInflight -= 1; emit(entry, 'completed'); schedulePump(); });
     }
   };
   const schedulePump = (): void => {
@@ -135,7 +151,8 @@ export function createReadAdmission(options: {
         const queued: Entry = { ...entry, queuedAt, resolve: (value) => resolve(value as T), reject, timer: undefined as unknown as Entry['timer'] };
         if (waiting.length < maxWaiting) {
           queued.timer = queueTimer(queued);
-          waiting.push(queued); emit(queued, 'queued'); schedulePump();
+          if (queued.front) waiting.unshift(queued); else waiting.push(queued);
+          emit(queued, 'queued'); schedulePump();
           return;
         }
         if (parked.length >= MAX_PARKED) {
@@ -150,7 +167,8 @@ export function createReadAdmission(options: {
           emit(queued, 'queue_full');
           reject(rejectWith(queued, 'ERR-ADMISSION-QUEUE-FULL', BUSY(Date.now() - queuedAt)));
         }, Math.max(0, Math.min(queued.deadline - queuedAt, PARK_LIMIT_MS)));
-        parked.push(queued); emit(queued, 'parked');
+        if (queued.front) parked.unshift(queued); else parked.push(queued);
+        emit(queued, 'parked');
       });
     },
     wake: schedulePump,
