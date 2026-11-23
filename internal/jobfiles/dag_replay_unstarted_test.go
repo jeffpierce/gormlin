@@ -19,7 +19,7 @@ func TestDAGReplayUnstartedSingleClaimAndNoABA(t *testing.T) {
 	defer peer.Close()
 	req := DAGReplayRequest{PrincipalID: "principal", CommandID: "cmd", Operation: "retry", RunID: "run", CanonicalRequest: []byte(`{"task":"task"}`)}
 	var begin DAGReplayBegin
-	if err := s.BeginDAGReplay(ctx, req, DefaultDAGReplayLimits(), &begin); err != nil {
+	if err := s.BeginDAGReplay(ctx, req, &begin); err != nil {
 		t.Fatal(err)
 	}
 	var released DAGReplayCompletion
@@ -76,7 +76,7 @@ func TestDAGReplayUnstartedUncertainTransitionReconcilesOriginal(t *testing.T) {
 	s := newFinalizationStore(t)
 	req := DAGReplayRequest{PrincipalID: "principal", CommandID: "cmd", Operation: "retry", RunID: "run", CanonicalRequest: []byte(`{"task":"task"}`)}
 	var begin DAGReplayBegin
-	if err := s.BeginDAGReplay(ctx, req, DefaultDAGReplayLimits(), &begin); err != nil {
+	if err := s.BeginDAGReplay(ctx, req, &begin); err != nil {
 		t.Fatal(err)
 	}
 	write := s.files.WriteJSON

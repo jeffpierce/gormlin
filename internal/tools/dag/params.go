@@ -22,11 +22,13 @@ type task struct {
 }
 
 type params struct {
-	Action              string        `json:"action"`
-	Title               string        `json:"title"`
-	Tasks               []task        `json:"tasks"`
-	RunID               seam.OpaqueID `json:"run_id"`
-	TaskID              seam.OpaqueID `json:"task_id"`
+	Action string        `json:"action"`
+	Title  string        `json:"title"`
+	Tasks  []task        `json:"tasks"`
+	RunID  seam.OpaqueID `json:"run_id"`
+	TaskID seam.OpaqueID `json:"task_id"`
+	// Old habit, tolerated and not in the schema: a control acts on the current attempt, so an expected
+	// attempt id is only a hint (the host logs when it differs) and an expected run revision is ignored.
 	ExpectedAttemptID   seam.OpaqueID `json:"expected_attempt_id"`
 	ExpectedRunRevision int64         `json:"expected_run_revision"`
 	BeforeSequence      int64         `json:"before_sequence"`
@@ -62,7 +64,7 @@ func decode(raw []byte) (params, error) {
 	case "cancel", "retry", "accept_anyway", "retry_at", "cancel_task":
 		allowed["run_id"], allowed["task_id"], allowed["expected_attempt_id"] = true, true, true
 		if p.Action == "accept_anyway" || p.Action == "retry_at" || p.Action == "cancel_task" {
-			allowed["text"] = true // the ruling's reason; the host requires it from the run's parent agent
+			allowed["text"] = true // the ruling's reason; optional, cut at 4096 bytes
 		}
 		if p.Action == "retry_at" {
 			allowed["retry_choice"] = true
@@ -70,13 +72,13 @@ func decode(raw []byte) (params, error) {
 				return p, errors.New("Jobs system retry_at requires retry_choice from the task's review_hold.retry_choices in status")
 			}
 		}
-		if p.RunID == "" || p.TaskID == "" || p.ExpectedAttemptID == "" {
-			return p, errors.New("Jobs system task control requires run_id, task_id and expected_attempt_id from status")
+		if p.RunID == "" || p.TaskID == "" {
+			return p, errors.New("Jobs system task control requires run_id and task_id from status")
 		}
 	case "rule_hold":
 		allowed["run_id"], allowed["task_id"], allowed["expected_attempt_id"], allowed["text"] = true, true, true, true
-		if p.RunID == "" || p.TaskID == "" || p.ExpectedAttemptID == "" || p.Text == "" {
-			return p, errors.New("Jobs system rule_hold requires run_id, task_id and expected_attempt_id from status holds, and text (the ruling the worker receives)")
+		if p.RunID == "" || p.TaskID == "" {
+			return p, errors.New("Jobs system rule_hold requires run_id and task_id from status holds; text is the answer the worker receives")
 		}
 	case "stop_run":
 		allowed["run_id"], allowed["expected_run_revision"] = true, true

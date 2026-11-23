@@ -2,7 +2,6 @@ package dagcontrol
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"time"
 )
@@ -13,7 +12,7 @@ const (
 	runEvidencePerScan = 25
 )
 
-// tick is one pass over a page of runs: stop reaches retained workers, admissions are recovered, results are
+// tick is one pass over a page of runs: admissions are recovered, results are
 // reconciled and dependents are admitted (two per pass, as pacing). A pass that leaves more pages, or that
 // used its admissions, owes itself another pass at once; a sweep that ends after a change arrived during it
 // starts again, since its earlier pages were read before the change.
@@ -40,25 +39,12 @@ func (s *Service) tick() {
 		if s.settledRun(run) {
 			continue
 		}
-		// Stop reaches already retained workers before any fallible admission
-		// repair. Repair cannot suppress cancellation or consume its deadline.
-		cancelCtx, stopCancel := context.WithTimeout(s.ctx, 10*time.Second)
-		cancelErr := s.cancelPending(cancelCtx, run.RunID)
-		stopCancel()
+		// Stop delivery is not part of this pass: it runs on its own goroutines (cancel_deliver.go),
+		// so a slow run ahead of this one never delays it.
 		started := time.Now()
 		ctx, cancel := context.WithTimeout(s.ctx, runPassBudget)
-		recoveryErr := s.cfg.Store.RecoverAdmissions(ctx, run.RunID)
-		stage := ""
-		if cancelErr != nil {
-			stage = "cancel_reconcile:" + cause(cancelErr)
-		}
-		if recoveryErr != nil {
-			if stage != "" {
-				stage += ";"
-			}
-			stage += "admission_recovery:" + cause(recoveryErr)
-		}
-		err = errors.Join(cancelErr, recoveryErr)
+		stage := "admission_recovery"
+		err = s.cfg.Store.RecoverAdmissions(ctx, run.RunID)
 		if err == nil {
 			stage = "source_reconcile"
 			err = s.cfg.Store.Reconcile(ctx, run.RunID)

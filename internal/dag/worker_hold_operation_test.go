@@ -22,7 +22,7 @@ func TestOpenHoldOfOperationIsAnswerable(t *testing.T) {
 		t.Fatalf("open hold: found=%v err=%v hold=%+v", found, err, hold)
 	}
 	out, err := s.RuleHold(ctx, seam.DAGHoldRulingCommand{CommandID: seam.NewOpaqueID(), TraceID: seam.NewOpaqueID(), RunID: hold.RunID,
-		TaskID: hold.TaskID, ExpectedAttemptID: hold.AttemptID, HoldID: hold.HoldID, ExpectedHoldGeneration: hold.Generation,
+		TaskID: hold.TaskID, ExpectedAttemptID: hold.AttemptID, HoldID: hold.HoldID,
 		Action: "reply", Reply: "go ahead; resolve the conflict in stateTopic.ts"})
 	if err != nil || !out.Applied {
 		t.Fatalf("reply ruling: applied=%v err=%v mutation=%+v", out.Applied, err, out)

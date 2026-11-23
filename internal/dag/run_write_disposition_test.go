@@ -2,7 +2,6 @@ package dag
 
 import (
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -71,58 +70,35 @@ func TestDAGWriteDispositionUsesCurrentCall(t *testing.T) {
 	}
 	defer file.Close()
 	// Windows denies the replacement probe when this valid file is open.
-	// Jobs has entered its writer, but the denial occurs before rename; this
-	// witnesses the conservative attempted classification, not a saved write.
+	// Jobs has entered its writer, but the denial occurs before rename. The outcome is
+	// settled at once by reading the file back: it still holds the old body, so the
+	// write did not land, the cached run is unchanged, and the run is not poisoned.
 	err = s.mutate("run", func(r *runDoc) error { r.State = "held"; return nil })
 	outer, ok = err.(*runWriteDispositionError)
-	if !ok || outer.RunID != "run" || !outer.AttemptedHere || outer.Cause == nil {
-		t.Fatalf("entered write was not marked uncertain: %#v", err)
+	if !ok || outer.RunID != "run" || outer.AttemptedHere || outer.Cause == nil {
+		t.Fatalf("a write settled by reload must report no unknown outcome: %#v", err)
 	}
 	if run.State != "running" {
 		t.Fatal("failed write changed cached projection")
 	}
-	if s.catalogRevision() <= priorRevision {
-		t.Fatal("unconfirmed state did not advance the local catalog epoch")
-	}
-	if err = s.read("run", func(*runDoc) error { t.Error("unconfirmed run was exposed"); return nil }); err == nil {
-		t.Fatal("unconfirmed run read was accepted")
-	}
-	err = s.mutate("run", func(*runDoc) error { t.Error("unconfirmed run was overwritten"); return nil })
-	if subsequent, ok := err.(*runWriteDispositionError); !ok || subsequent.AttemptedHere {
-		t.Fatalf("prior uncertainty was not held before this writer: %#v", err)
+	if err = s.read("run", func(r *runDoc) error {
+		if r.State != "running" {
+			t.Error("the run was not carried on from what is on disk")
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("a run whose write was settled by reload was refused: %v", err)
 	}
 	if err = s.read("other", func(*runDoc) error { return nil }); err != nil {
 		t.Fatalf("unrelated exact run was blocked: %v", err)
 	}
-	if err = s.readAll(func([]*runDoc) error { t.Error("incomplete catalog was exposed"); return nil }); err == nil {
-		t.Fatal("unknown run was silently omitted from catalog")
+	if err = s.readAll(func([]*runDoc) error { return nil }); err != nil {
+		t.Fatalf("an earlier unconfirmed write made the catalog unavailable: %v", err)
 	}
-}
-
-func TestDAGUnknownWriteCapacityRefusesBeforeWriter(t *testing.T) {
-	h, err := homes.Open(t.TempDir(), nil)
-	if err != nil {
+	if err = file.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s := &Store{homes: h, log: slog.Default()}
-	run := &runDoc{RunID: "safe", State: "running", CreatedAt: now()}
-	if err = s.persist(run); err != nil {
-		t.Fatal(err)
-	}
-	s.reg = registry{loaded: true, runs: map[seam.OpaqueID]*runDoc{"safe": run}, writeUnknown: make(map[seam.OpaqueID]bool)}
-	for i := 0; i < maxUnknownRunWrites; i++ {
-		s.reg.writeUnknown[seam.OpaqueID(fmt.Sprintf("unknown-%d", i))] = true
-	}
-	err = s.mutate("safe", func(r *runDoc) error { r.State = "held"; return nil })
-	outer, ok := err.(*runWriteDispositionError)
-	if !ok || outer.AttemptedHere {
-		t.Fatalf("capacity did not refuse before writer: %#v", err)
-	}
-	job, err := h.Jobs.Read("safe")
-	if err != nil || job.State != "running" {
-		t.Fatalf("capacity refusal changed job: %+v %v", job, err)
-	}
-	if err = s.read("safe", func(*runDoc) error { return nil }); err != nil {
-		t.Fatalf("unrelated exact read failed: %v", err)
+	if err = s.mutate("run", func(r *runDoc) error { r.State = "held"; return nil }); err != nil {
+		t.Fatalf("the run could not be written after its outcome was settled by reload: %v", err)
 	}
 }

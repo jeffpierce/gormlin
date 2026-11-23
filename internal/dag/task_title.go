@@ -24,9 +24,6 @@ func (s *Store) TaskTitle(_ context.Context, runID, taskID seam.OpaqueID) (strin
 	if err := s.loadLocked(&notices); err != nil {
 		return "", err
 	}
-	if err := s.unknownRunLocked(runID); err != nil {
-		return "", err
-	}
 	r, ok := s.reg.runs[runID]
 	if !ok {
 		return "", nil

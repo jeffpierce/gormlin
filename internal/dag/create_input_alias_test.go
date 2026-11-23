@@ -99,7 +99,7 @@ func TestCreateDAGDetachesAcceptedInput(t *testing.T) {
 	}
 	var pending jobfiles.DAGReplayBegin
 	runID := seam.NewOpaqueID()
-	err = h.Jobs.BeginDAGReplay(ctx, jobfiles.DAGReplayRequest{PrincipalID: string(endpoint.PrincipalID), CommandID: string(interrupted.CommandID), Operation: "create", RunID: string(runID), CanonicalRequest: request}, jobfiles.DefaultDAGReplayLimits(), &pending)
+	err = h.Jobs.BeginDAGReplay(ctx, jobfiles.DAGReplayRequest{PrincipalID: string(endpoint.PrincipalID), CommandID: string(interrupted.CommandID), Operation: "create", RunID: string(runID), CanonicalRequest: request}, &pending)
 	if err != nil || !pending.Created {
 		t.Fatalf("reserve original create: %+v %v", pending, err)
 	}
@@ -117,39 +117,15 @@ func TestCreateDAGDetachesAcceptedInput(t *testing.T) {
 	if err != nil || recovered != original {
 		t.Fatalf("recovered create differs: got %+v, want %+v: %v", recovered, original, err)
 	}
-	stop := seam.DAGTaskCommand{Endpoint: endpoint, CommandID: seam.NewOpaqueID(), Action: seam.DAGActionStopRun, RunID: out.RunID, ExpectedRunRevision: 1}
+	// stop_run has no command ledger: a repeat is a success with a disposition, whatever its command id.
+	stop := seam.DAGTaskCommand{Endpoint: endpoint, CommandID: seam.NewOpaqueID(), Action: seam.DAGActionStopRun, RunID: out.RunID}
 	stopped, err := s.ControlDAG(ctx, stop)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || stopped.Disposition != "stop_requested" {
+		t.Fatalf("stop: %+v %v", stopped, err)
 	}
-	stoppedAgain, err := s.ControlDAG(ctx, stop)
-	if err != nil || stoppedAgain != stopped {
-		t.Fatalf("stop replay differs: got %+v, want %+v: %v", stoppedAgain, stopped, err)
-	}
-	stop.ExpectedRunRevision++
-	if _, err := s.ControlDAG(ctx, stop); err == nil {
-		t.Fatal("changed stop reused an original command identity")
-	}
-	// A Stop whose run write completed but whose replay result did not is
-	// recovered from the same atomic target marker by a peer Store.
-	pendingStop := seam.DAGTaskCommand{Endpoint: endpoint, CommandID: seam.NewOpaqueID(), Action: seam.DAGActionStopRun, RunID: original.RunID, ExpectedRunRevision: 1}
-	stopRequest, err := canonicalDAGControlRequest(pendingStop)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var stopIntent jobfiles.DAGReplayBegin
-	err = h.Jobs.BeginDAGReplay(ctx, jobfiles.DAGReplayRequest{PrincipalID: string(endpoint.PrincipalID), CommandID: string(pendingStop.CommandID), Operation: string(pendingStop.Action), RunID: string(pendingStop.RunID), CanonicalRequest: stopRequest}, jobfiles.DefaultDAGReplayLimits(), &stopIntent)
-	if err != nil || !stopIntent.Created {
-		t.Fatalf("reserve original stop: %v", err)
-	}
-	stopMarker := &runControlReplayMarker{IntentJobID: stopIntent.Job.ID, PrincipalID: endpoint.PrincipalID, CommandID: pendingStop.CommandID, Request: stopRequest}
-	originalStop, err := peer.controlDAGCurrent(context.WithValue(ctx, controlReplayKey{}, stopMarker), pendingStop)
-	if err != nil {
-		t.Fatal(err)
-	}
-	recoveredStop, err := s.ControlDAG(ctx, pendingStop)
-	if err != nil || recoveredStop != originalStop {
-		t.Fatalf("recovered stop differs: got %+v, want %+v: %v", recoveredStop, originalStop, err)
+	stop.CommandID = seam.NewOpaqueID()
+	if again, err := s.ControlDAG(ctx, stop); err != nil || again.Disposition != "already_stopping" && again.Disposition != "already_terminal" {
+		t.Fatalf("repeat stop must succeed with a disposition: %+v %v", again, err)
 	}
 	parentRoute.VendorModelID = "changed"
 	pool.PoolID = "changed"

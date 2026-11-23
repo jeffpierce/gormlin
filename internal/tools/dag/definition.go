@@ -21,10 +21,10 @@ func Definition() tools.ToolDefinition {
 		"Optional per task: effort (an effort/thinking token its model supports; default from the agent and Admin) and route_model (omit to keep this conversation's account and model, pick one from introspect action=list_models, or pass only pool_id to use a saved route pool, which picks a member per attempt). " +
 		"spec_submit returns a run receipt and the run continues in the background. " +
 		"status with run_id returns a compact view per task: task_id, state, current_attempt_id, outcome or cause, the logged reports, review_hold, and blocked (why it is waiting); detail=true returns the full snapshot. Without run_id it lists recent runs. " +
-		"cancel and retry take run_id, task_id and expected_attempt_id from status. retry starts a new attempt after a failure or cancel; the run's submitter may also retry interrupted tasks and tasks of a stopped run, which reopens it. stop_run (run_id, expected_run_revision) stops the whole run. " +
+		"cancel and retry take run_id and task_id (from status) and act on the task's current attempt; stop_run takes run_id and stops the whole run. A repeat of a stop or cancel is a success (already_stopping, already_cancelling, already_terminal). cancel and stop_run act at once: the live workers are asked to stop first and the result is saved after. retry starts a new attempt after a failure or cancel, an interrupted attempt, or one whose child never started; it is refused only while the task's current attempt is still running or being admitted. Retrying a task of a stopped run reopens the run. " +
 		"A worker reports with log_completed (what it finished) and log_suggested (what should happen next); both show in status. " +
 		"A task with reviews=<key>, also listing that key in depends_on, reviews that task and ends with log_verdict (decision accept or reject, text = the reasons). A reject on a route-pool task retries it one level up the pool, at most two levels; otherwise the reviewed task holds for the operator. Make tasks that need approved output depend on the reviewer. " +
-		"The run's submitter, from its own conversation, rules on review holds with accept_anyway, retry_at (retry_choice from review_hold.retry_choices) or cancel_task, and answers a worker's task_hold with rule_hold; each takes run_id, task_id, expected_attempt_id and text (the reason, or for rule_hold the answer the worker receives). Settle the holds you can and tell the operator about the rest; other callers are refused, and the operator can always rule in Board or Jobs. " +
+		"The agent that started a run, and every agent above it in the spawn chain up to Prime, may retry its tasks and rule on its holds with accept_anyway, retry_at (retry_choice from review_hold.retry_choices) or cancel_task, and answer a worker's task_hold with rule_hold; each takes run_id and task_id and optional text (the reason, or for rule_hold the answer the worker receives; over 4096 bytes it is cut). A worker cannot answer its own hold. Settle the holds you can and tell the operator about the rest; other callers are refused, and the operator can always rule in Board or Jobs. " +
 		"In a git workspace each worker edits in its own worktree and branch, with the repository's ignored CLAUDE.md and AGENTS.md copied in. A root starts at the run base commit; a dependent starts from its predecessor's branch tip, or with several predecessors from the base merged with each of their tips in depends_on order. Only committed code carries over. " +
 		"If predecessor branches conflict, the dependent holds as dependency_merge_conflict (files and commits named) until a resolution is committed on a predecessor branch or the run is stopped. " +
 		"At task end the branch is offered as one review changeset against the run base; landing it merges it onto the base branch. " +
@@ -33,14 +33,14 @@ func Definition() tools.ToolDefinition {
  "action":{"type":"string","enum":["spec_submit","status","cancel","retry","stop_run","accept_anyway","retry_at","cancel_task","rule_hold","log_completed","log_suggested","log_verdict"],"description":"log_verdict is for a reviewer task only"},
  "decision":{"type":"string","enum":["accept","reject"]},
  "retry_choice":{"type":"string","maxLength":64},
- "text":{"type":"string","maxLength":4096,"description":"log_completed/log_suggested: the report; log_verdict: the reasons; accept_anyway/retry_at/cancel_task: the reason for the ruling; rule_hold: the answer the worker receives"},
+ "text":{"type":"string","description":"log_completed/log_suggested: the report; log_verdict: the reasons; accept_anyway/retry_at/cancel_task: the reason for the ruling (optional); rule_hold: the answer the worker receives (optional); cut at 4096 bytes"},
  "title":{"type":"string","maxLength":200},"tasks":{"type":"array","minItems":1,"items":{
  "type":"object","properties":{"key":{"type":"string","maxLength":64},"title":{"type":"string","maxLength":200},
  "standing_agent_id":{"type":"string"},"model_binding_id":{"type":"string"},"route_model":%s,
  "instructions":{"type":"string"},"effort":{"type":"string","maxLength":128},"depends_on":{"type":"array","items":{"type":"string"}},"reviews":{"type":"string","maxLength":64}},
  "required":["key","standing_agent_id","instructions","depends_on"],"additionalProperties":false}},
- "run_id":{"type":"string"},"task_id":{"type":"string"},"expected_attempt_id":{"type":"string"},
- "expected_run_revision":{"type":"integer","minimum":1},"before_sequence":{"type":"integer","minimum":0},
+ "run_id":{"type":"string"},"task_id":{"type":"string"},
+ "before_sequence":{"type":"integer","minimum":0},
  "limit":{"type":"integer","minimum":1,"maximum":100},"detail":{"type":"boolean","description":"status with run_id: return the full snapshot instead of the compact view"}
  },"required":["action"],"additionalProperties":false}`, routeSchema))}
 }

@@ -12,7 +12,7 @@ import (
 // A booked original owns its exact target across peer Stores. A capacity
 // refusal must happen before provisioning, without consuming an extra use.
 func TestPreparedAdmissionSlotCapacityAndDrain(t *testing.T) {
-	s, peer, _, _ := cancelActionFixture(t)
+	s, peer := peerStoresFixture(t)
 	ctx := context.Background()
 	var actions []*preparedAdmissionAction
 	for i := 0; i < maxPreparedAdmissionsPerRoot; i++ {
@@ -52,7 +52,7 @@ func TestPreparedAdmissionSlotCapacityAndDrain(t *testing.T) {
 }
 
 func TestPreparedAdmissionEnteredPanicRetainsOriginalUse(t *testing.T) {
-	s, peer, _, _ := cancelActionFixture(t)
+	s, peer := peerStoresFixture(t)
 	ctx := context.Background()
 	a, err := s.beginPreparedAdmission(ctx, "run", "task", "attempt", "command")
 	if err != nil {

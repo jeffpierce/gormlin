@@ -6,8 +6,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const maxUnknownRunWrites = 1024
-
 func (s *Store) persist(r *runDoc) error {
 	var notices []func()
 	defer func() {
@@ -20,20 +18,6 @@ func (s *Store) persist(r *runDoc) error {
 		flushRunNotices(&notices)
 	}()
 	return s.persistDeferred(r, &notices)
-}
-
-func (s *Store) unknownRunLocked(id seam.OpaqueID) error {
-	if s.reg.writeUnknown[id] {
-		return held("run_write_unconfirmed", "The run's last saved change is unconfirmed. Keep its original resources until the outcome is reconciled.")
-	}
-	return nil
-}
-
-func (s *Store) unknownCatalogLocked() error {
-	if len(s.reg.writeUnknown) != 0 {
-		return held("run_catalog_unconfirmed", "A run's saved state is unconfirmed, so the complete catalog is unavailable.")
-	}
-	return nil
 }
 
 func flushRunNotices(notices *[]func()) {

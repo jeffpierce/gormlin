@@ -24,11 +24,11 @@ func (s *Store) JobDropped(id string, deleted bool) error {
 // JobDroppedDeferred updates the projection now and returns its diagnostic
 // for the lifecycle owner to publish after all placement locks are released.
 func (s *Store) JobDroppedDeferred(id string, _ bool) (func(), error) {
+	rl := s.runLock(seam.OpaqueID(id)) // a write in flight for this run finishes first
+	rl.Lock()
+	defer rl.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.unknownRunLocked(seam.OpaqueID(id)); err != nil {
-		return nil, err
-	}
 	if _, ok := s.reg.runs[seam.OpaqueID(id)]; !ok {
 		return nil, nil
 	}
@@ -49,6 +49,9 @@ func (s *Store) JobRestored(job jobfiles.Job) error {
 
 // JobRestoredDeferred leaves its diagnostic to the outer lifecycle owner.
 func (s *Store) JobRestoredDeferred(job jobfiles.Job) (func(), error) {
+	rl := s.runLock(seam.OpaqueID(job.ID))
+	rl.Lock()
+	defer rl.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.reg.loaded {
@@ -57,9 +60,6 @@ func (s *Store) JobRestoredDeferred(job jobfiles.Job) (func(), error) {
 	var r runDoc
 	if err := json.Unmarshal(job.Body, &r); err != nil || r.RunID == "" {
 		return nil, fmt.Errorf("run file %s is unreadable: %v", job.ID, err)
-	}
-	if err := s.unknownRunLocked(r.RunID); err != nil {
-		return nil, err
 	}
 	s.reg.runs[r.RunID] = &r
 	s.reg.catalog++

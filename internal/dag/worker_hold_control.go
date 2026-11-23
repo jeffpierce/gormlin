@@ -34,7 +34,9 @@ func (s *Store) ReceiveHoldRuling(ctx context.Context, id seam.DAGWorkerIdentity
 		return seam.DAGHoldWaitReply{}, false, nil
 	}
 	if generation != snap.Generation {
-		return seam.DAGHoldWaitReply{}, false, conflict("hold_generation_stale", "The hold generation changed; read it again.")
+		// The worker read an older generation of its own hold; the ruling is for the hold, not a counter.
+		s.log.Info("worker hold receive resolved current generation", "module", "dag", "hold_id", holdID, "expected_generation", generation, "current_generation", snap.Generation)
+		generation = snap.Generation
 	}
 	if !workerWaiting(s, id.OperationID, id.ToolCallID) {
 		return seam.DAGHoldWaitReply{}, false, nil
@@ -73,40 +75,64 @@ func (s *Store) RuleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand) (se
 	return s.ruleHold(ctx, cmd, rulerOperator)
 }
 
-// ruleHold is RuleHold for a named ruler: the operator, or the run's parent agent (RuleHoldAsAgent).
-// The ruler is recorded in the run log beside the ruling.
+// currentHold is the task's current hold: the newest hold of its current
+// attempt. A hold id or attempt id the caller names is only a hint; when it
+// is not the current one the ruling lands on the current one (and is logged).
+func currentHold(r *runDoc, t *taskDoc, cmd seam.DAGHoldRulingCommand) *holdDoc {
+	if cmd.HoldID != "" {
+		if h := r.hold(cmd.HoldID); h != nil && h.TaskID == t.ID && h.AttemptID == t.Current {
+			return h
+		}
+	}
+	var best *holdDoc
+	for _, h := range r.Holds {
+		if h.TaskID == t.ID && h.AttemptID == t.Current && (best == nil || h.Sequence > best.Sequence) {
+			best = h
+		}
+	}
+	return best
+}
+
+// ruleHold is RuleHold for a named ruler: the operator, or an agent that may rule on the
+// run (RuleHoldAsAgent). The ruler is recorded in the run log beside the ruling. It rules on
+// the task's current hold with no hold generation or attempt id to match; a repeat, or a
+// ruling on an attempt that is over or already cancelling, is a no-op with a disposition.
 func (s *Store) ruleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand, by string) (seam.DAGHoldMutation, error) {
+	if len(cmd.Reply) > maxRulingReason {
+		cmd.Reply = s.boundRulingText(cmd.RunID, cmd.TaskID, "rule_hold", cmd.Reply)
+	}
 	if err := validateHoldCommand(cmd); err != nil {
 		return seam.DAGHoldMutation{}, err
 	}
-	m := seam.DAGHoldMutation{SchemaVersion: seam.DAGHoldMutationSchema, CommandID: cmd.CommandID, TraceID: cmd.TraceID, ReceiptID: seam.NewOpaqueID(), RunID: cmd.RunID, TaskID: cmd.TaskID, AttemptID: cmd.ExpectedAttemptID, HoldID: cmd.HoldID}
+	m := seam.DAGHoldMutation{SchemaVersion: seam.DAGHoldMutationSchema, CommandID: cmd.CommandID, TraceID: cmd.TraceID, ReceiptID: seam.NewOpaqueID(), RunID: cmd.RunID, TaskID: cmd.TaskID}
+	notWaiting := false
 	err := s.mutate(cmd.RunID, func(r *runDoc) error {
 		m.Revision = r.Revision
-		h := r.hold(cmd.HoldID)
+		t := r.task(cmd.TaskID)
+		if t == nil {
+			return s.refuse(&m, invalid("task_missing", "The DAG task does not exist."))
+		}
+		h := currentHold(r, t, cmd)
 		if h == nil {
-			return s.refuse(&m, invalid("hold_missing", "The worker hold is unavailable."))
+			return s.refuse(&m, invalid("hold_missing", "That task has no worker hold to rule on."))
+		}
+		if (cmd.HoldID != "" && cmd.HoldID != h.ID) || (cmd.ExpectedAttemptID != "" && cmd.ExpectedAttemptID != t.Current) {
+			s.log.Info("DAG control resolved current attempt", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "action", cmd.Action, "command_id", cmd.CommandID,
+				"expected_attempt_id", cmd.ExpectedAttemptID, "current_attempt_id", t.Current, "expected_hold_id", cmd.HoldID, "current_hold_id", h.ID, "effect", "ruled on the current hold")
 		}
 		snap := s.holdSnapshot(r, h)
-		m.HoldGeneration = snap.Generation
-		t := r.task(snap.TaskID)
+		m.HoldID, m.AttemptID, m.HoldGeneration = snap.HoldID, snap.AttemptID, snap.Generation
 		cur := r.currentAttempt(t)
 		switch {
-		case cur == nil || cur.ID != snap.AttemptID:
-			return s.refuse(&m, conflict("attempt_stale", "The hold attempt is no longer current."))
-		case terminalAttempt(cur.State):
-			return s.refuse(&m, conflict("attempt_terminal", "The attempt is already terminal."))
-		case cur.CancelRequested:
-			return s.refuse(&m, conflict("attempt_cancel_requested", "The attempt is already cancelling."))
-		case snap.RunID != cmd.RunID || snap.TaskID != cmd.TaskID || snap.AttemptID != cmd.ExpectedAttemptID:
-			return s.refuse(&m, conflict("hold_target_stale", "The hold target is stale."))
-		case snap.Generation != cmd.ExpectedHoldGeneration:
-			return s.refuse(&m, conflict("hold_generation_stale", "The hold generation is stale."))
-		case cmd.Action != "cancel" && !workerWaiting(s, snap.OperationID, snap.ToolCallID):
-			return s.refuse(&m, held("worker_not_waiting", "The parked worker is no longer available."))
+		case cur == nil || terminalAttempt(cur.State):
+			m.Disposition = "already_terminal"
+			return errNoChange
+		case cur.CancelRequested || snap.State == holdCancel:
+			m.Disposition = "already_cancelling"
+			return errNoChange
 		case cmd.Action != "cancel" && snap.State != holdOpen:
-			return s.refuse(&m, conflict("hold_state_stale", "The hold is no longer open."))
-		case cmd.Action == "cancel" && snap.State != holdOpen && snap.State != holdRuled:
-			return s.refuse(&m, conflict("hold_state_stale", "The hold is no longer cancellable."))
+			m.Disposition = "already_ruled"
+			return errNoChange
 		case cmd.Action == "approve_proposal" && (snap.Proposal == nil || snap.Proposal.ProposalID != cmd.ProposalID):
 			return s.refuse(&m, invalid("proposal_mismatch", "The approval does not name the stored proposal."))
 		}
@@ -114,7 +140,8 @@ func (s *Store) ruleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand, by 
 		if cmd.Action == "cancel" {
 			for _, res := range cur.Results {
 				if terminalAttempt(res.Outcome) {
-					return s.refuse(&m, conflict("attempt_terminal", "The attempt already has a terminal result."))
+					m.Disposition = "already_terminal"
+					return errNoChange
 				}
 			}
 			cur.CancelRequested = true
@@ -131,6 +158,7 @@ func (s *Store) ruleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand, by 
 		if cmd.Action == "approve_proposal" {
 			reply = snap.Proposal.Resolution
 		}
+		notWaiting = !workerWaiting(s, snap.OperationID, snap.ToolCallID)
 		m.RulingID = seam.NewOpaqueID()
 		h.Ruling = &rulingDoc{ID: m.RulingID, ReceiptID: m.ReceiptID, CommandID: cmd.CommandID, Action: string(cmd.Action), Reply: reply, ProposalID: cmd.ProposalID, CreatedAt: at}
 		h.State, h.UpdatedAt = holdRuled, at
@@ -147,18 +175,22 @@ func (s *Store) ruleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand, by 
 	if m.Error != nil {
 		s.log.Info("worker hold command refused", "module", "dag", "run_id", m.RunID, "hold_id", m.HoldID, "cause", diagnosticCause(m.Error))
 	}
-	s.log.Info("worker hold command", "module", "dag", "run_id", cmd.RunID, "hold_id", cmd.HoldID, "action", cmd.Action, "applied", m.Applied, "disposition", m.Disposition, "ruled_by", by)
+	if notWaiting && m.Applied {
+		s.log.Info("worker hold ruling recorded with no worker waiting", "module", "dag", "run_id", m.RunID, "hold_id", m.HoldID, "attempt_id", m.AttemptID,
+			"effect", "the ruling is saved; the worker reads it if it is still or again waiting")
+	}
+	s.log.Info("worker hold command", "module", "dag", "run_id", cmd.RunID, "hold_id", m.HoldID, "action", cmd.Action, "applied", m.Applied, "disposition", m.Disposition, "ruled_by", by)
 	return m, nil
 }
 
-// refuse records the cause on m. It returns nil so the run is not rewritten.
+// refuse records the cause on m. It returns errNoChange so the run is not rewritten.
 func (s *Store) refuse(m *seam.DAGHoldMutation, cause error) error {
 	m.Applied, m.Disposition, m.Error = false, "refused", holdTyped(cause)
-	return nil
+	return errNoChange
 }
 
 func validateHoldCommand(c seam.DAGHoldRulingCommand) error {
-	if !validHoldID(c.CommandID) || !validHoldID(c.TraceID) || !validHoldID(c.RunID) || !validHoldID(c.TaskID) || !validHoldID(c.ExpectedAttemptID) || !validHoldID(c.HoldID) || c.ExpectedHoldGeneration <= 0 {
+	if !validHoldID(c.CommandID) || !validHoldID(c.TraceID) || !validHoldID(c.RunID) || !validHoldID(c.TaskID) {
 		return invalid("hold_command_shape", "The hold ruling command is incomplete.")
 	}
 	switch c.Action {

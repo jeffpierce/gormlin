@@ -116,7 +116,8 @@ func TestStopSettlesTasksWithNoLiveAttempt(t *testing.T) {
 	if held := run.task("held"); held.State != "cancelled" || held.Reason != reasonCancelledWhileHeld || len(run.Cancels) != 0 {
 		t.Fatalf("the cancelled held task must stay cancelled after its held result is read again: %+v %+v", held, run.Cancels)
 	}
-	if _, err = s.requestCancel(ctx, seam.DAGTaskCommand{RunID: "run", TaskID: "held", ExpectedAttemptID: "a-held", CommandID: "again"}); err == nil {
-		t.Fatal("a second cancel of a cancelled task must be refused")
+	// A repeat is a success, not a refusal: the task is already over.
+	if again, err := s.requestCancel(ctx, seam.DAGTaskCommand{RunID: "run", TaskID: "held", ExpectedAttemptID: "a-held", CommandID: "again"}); err != nil || again.Disposition != "already_terminal" {
+		t.Fatalf("a second cancel of a cancelled task must succeed as already_terminal: %+v %v", again, err)
 	}
 }

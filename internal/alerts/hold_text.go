@@ -24,7 +24,7 @@ func holdNotice(cause string) (title, body string) {
 	case "interrupted_tasks":
 		return "Gormlin needs a ruling", "A run's work stopped before it finished. Open the Board to retry or stop it."
 	case "dispatch_stalled":
-		return "Gormlin needs a ruling", "A task was admitted but its worker never started. Open the Board to retry or cancel it."
+		return "A task has not started", "A task was admitted but its worker has not started yet. It may still start by itself; open the Board to retry or cancel it."
 	case "admission_held":
 		return "Gormlin needs a ruling", "A run is waiting to start a task. Open the Board to see why."
 	case "worker_question":

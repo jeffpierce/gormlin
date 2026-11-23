@@ -17,8 +17,7 @@ func (s *Service) AnswerHeldOperation(ctx context.Context, operation seam.Opaque
 		return false, err
 	}
 	out, err := s.RuleHold(ctx, seam.DAGHoldRulingCommand{CommandID: seam.NewOpaqueID(), TraceID: seam.NewOpaqueID(),
-		RunID: hold.RunID, TaskID: hold.TaskID, ExpectedAttemptID: hold.AttemptID, HoldID: hold.HoldID,
-		ExpectedHoldGeneration: hold.Generation, Action: "reply", Reply: reply})
+		RunID: hold.RunID, TaskID: hold.TaskID, HoldID: hold.HoldID, Action: "reply", Reply: reply})
 	if err != nil {
 		return false, err
 	}

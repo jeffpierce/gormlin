@@ -161,14 +161,14 @@ func TestHoldRefusalLoggerReentersRegistry(t *testing.T) {
 	s, _ := holdReentryFixture(t)
 	h := &holdRefusalLogger{store: s, seen: make(chan error, 1)}
 	s.log = slog.New(h)
-	cmd := seam.DAGHoldRulingCommand{CommandID: "cmd", TraceID: "trace", RunID: "run", TaskID: "task", ExpectedAttemptID: "attempt", HoldID: "hold", ExpectedHoldGeneration: 2, Action: "cancel"}
+	cmd := seam.DAGHoldRulingCommand{CommandID: "cmd", TraceID: "trace", RunID: "run", TaskID: "task", ExpectedAttemptID: "attempt", HoldID: "hold", Action: "approve_proposal", ProposalID: "not-the-stored-proposal"}
 	if err := finishHoldCall(t, func() error {
 		m, err := s.RuleHold(context.Background(), cmd)
 		if err != nil {
 			return err
 		}
 		if m.Applied || m.Error == nil {
-			t.Error("stale ruling accepted")
+			t.Error("an approval that names no stored proposal was accepted")
 		}
 		return nil
 	}); err != nil {

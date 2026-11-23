@@ -161,7 +161,7 @@ func blockers(t seam.DAGTaskSnapshot, byKey map[string]seam.DAGTaskSnapshot) []b
 		var actions string
 		switch d.State {
 		case seam.DAGStateFailed, seam.DAGStateCancelled, seam.DAGStateInterrupted:
-			actions = "retry this dependency (task_id + expected_attempt_id = its attempt_id), or stop_run"
+			actions = "retry this dependency (its task_id), or stop_run"
 		case seam.DAGStateHeld:
 			actions = "rule on its review_hold (accept_anyway, retry_at, cancel_task), or stop_run"
 		default:

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -20,7 +19,7 @@ func controlReplayFromContext(ctx context.Context) *runControlReplayMarker {
 
 func attachControlReplayMarker(ctx context.Context, run *runDoc, result seam.DAGMutation) {
 	marker := controlReplayFromContext(ctx)
-	if marker == nil {
+	if marker == nil || marker.IntentJobID == "" {
 		return
 	}
 	marker.Result = result
@@ -45,55 +44,68 @@ type controlNotStarted struct{ cause error }
 func (e controlNotStarted) Error() string { return e.cause.Error() }
 func (e controlNotStarted) Unwrap() error { return e.cause }
 
-func (s *Store) qualifyReplayControlTarget(cmd seam.DAGTaskCommand) error {
-	jobs, err := s.jobs()
-	if err != nil {
+// qualifyControlTarget checks that the run exists and belongs to the caller's
+// principal, from the registry (no job file is read). A run that is not the
+// caller's is reported as missing.
+func (s *Store) qualifyControlTarget(cmd seam.DAGTaskCommand) error {
+	var principal string
+	if err := s.read(cmd.RunID, func(r *runDoc) error { principal = r.Principal; return nil }); err != nil {
+		var typedErr seam.TypedError
+		if errors.As(err, &typedErr) && typedErr.UnderlyingCause.Type == "run_missing" {
+			return preEffectControlRefusal{typedErr}
+		}
 		return err
 	}
-	job, archived, err := jobs.ReadRetained(string(cmd.RunID))
-	if errors.Is(err, os.ErrNotExist) {
-		return preEffectControlRefusal{invalid("run_missing", "The DAG run does not exist.").(seam.TypedError)}
-	}
-	if err != nil {
-		return held("control_target_unconfirmed", "The DAG run could not be qualified; no control effect was started.")
-	}
-	var run runDoc
-	if job.Kind != kindDAG || job.ID != string(cmd.RunID) || json.Unmarshal(job.Body, &run) != nil || run.RunID != cmd.RunID || run.Principal == "" {
-		return held("control_target_unconfirmed", "The DAG run could not be qualified; no control effect was started.")
-	}
-	if archived || run.Principal != string(cmd.Endpoint.PrincipalID) {
+	if principal == "" || principal != string(cmd.Endpoint.PrincipalID) {
 		return preEffectControlRefusal{invalid("run_missing", "The DAG run does not exist.").(seam.TypedError)}
 	}
 	return nil
 }
 
-func (s *Store) controlDAGReplay(ctx context.Context, cmd seam.DAGTaskCommand) (seam.DAGMutation, error) {
+// validateControlCaller qualifies who is asking, before anything is decided or
+// stopped: the endpoint, the tool caller if an agent, and recovery authority.
+func (s *Store) validateControlCaller(ctx context.Context, cmd seam.DAGTaskCommand) error {
 	if cmd.Endpoint.PrincipalID == "" || !boundedDAGText(string(cmd.Endpoint.PrincipalID), 512) || cmd.CommandID == "" || !boundedDAGText(string(cmd.CommandID), 512) {
-		return seam.DAGMutation{}, invalid("replay_identity", "The original DAG caller and command are required.")
+		return invalid("replay_identity", "The original DAG caller and command are required.")
 	}
 	if s.conversations == nil {
-		return seam.DAGMutation{}, held("replay_caller_unavailable", "The DAG caller cannot be qualified.")
+		return held("replay_caller_unavailable", "The DAG caller cannot be qualified.")
 	}
 	if err := s.conversations.ValidateDAGReplayEndpoint(ctx, cmd.Endpoint); err != nil {
-		return seam.DAGMutation{}, err
+		return err
 	}
 	if cmd.FromAgent {
 		if cmd.Actor == nil {
-			return seam.DAGMutation{}, held("replay_caller_unavailable", "The original DAG tool caller is unavailable.")
+			return held("replay_caller_unavailable", "The original DAG tool caller is unavailable.")
 		}
 		if err := s.conversations.ValidateDAGReplayActor(ctx, *cmd.Actor, cmd.Endpoint); err != nil {
-			return seam.DAGMutation{}, err
+			return err
 		}
 	} else if cmd.Actor != nil {
-		return seam.DAGMutation{}, invalid("replay_caller", "The DAG tool caller does not match this action.")
+		return invalid("replay_caller", "The DAG tool caller does not match this action.")
 	}
 	if cmd.Recovery != nil {
 		if err := s.conversations.ValidateDAGReplayActor(ctx, cmd.Recovery.Actor, cmd.Endpoint); err != nil {
-			return seam.DAGMutation{}, err
+			return err
 		}
 		if _, err := s.validateRecovery(ctx, *cmd.Recovery, false); err != nil {
-			return seam.DAGMutation{}, err
+			return err
 		}
+	}
+	return nil
+}
+
+// controlDAGReplay runs a control. stop_run, cancel and the rulings
+// (accept_anyway, retry_at, cancel_task) are idempotent, so they have no
+// command ledger: nothing is scanned or written before they act, and a repeat
+// is a success with a disposition. Only retry, which starts paid work, keeps
+// command-id dedupe, as a keyed lookup of one retained record (findOrBeginReplay).
+func (s *Store) controlDAGReplay(ctx context.Context, cmd seam.DAGTaskCommand) (seam.DAGMutation, error) {
+	if err := s.validateControlCaller(ctx, cmd); err != nil {
+		return seam.DAGMutation{}, err
+	}
+	if cmd.Action != seam.DAGActionRetry {
+		return s.controlDAGCurrent(ctx, cmd)
 	}
 	request, err := canonicalDAGControlRequest(cmd)
 	if err != nil {
@@ -120,7 +132,7 @@ func (s *Store) controlDAGReplay(ctx context.Context, cmd seam.DAGTaskCommand) (
 	out, err := s.controlDAGCurrent(context.WithValue(ctx, controlReplayKey{}, marker), cmd)
 	if err != nil {
 		var unstarted controlNotStarted
-		if errors.As(err, &unstarted) {
+		if errors.As(err, &unstarted) && begin.Job.ID != "" {
 			jobs, jobsErr := s.jobs()
 			if jobsErr != nil {
 				return seam.DAGMutation{}, jobsErr
@@ -132,8 +144,7 @@ func (s *Store) controlDAGReplay(ctx context.Context, cmd seam.DAGTaskCommand) (
 			return seam.DAGMutation{}, err
 		}
 		var refusal preEffectControlRefusal
-		var write *runWriteDispositionError
-		if errors.As(err, &refusal) || ((cmd.Action == seam.DAGActionStopRun || cmd.Action == seam.DAGActionCancel || cmd.Action == seam.DAGActionAcceptAnyway || cmd.Action == seam.DAGActionCancelTask) && errors.As(err, &write) && !write.AttemptedHere) {
+		if errors.As(err, &refusal) {
 			if saved := s.finishControlRefusal(ctx, begin.Job, err); saved != nil {
 				return seam.DAGMutation{}, saved
 			}
@@ -147,6 +158,9 @@ func (s *Store) controlDAGReplay(ctx context.Context, cmd seam.DAGTaskCommand) (
 }
 
 func (s *Store) finishControlRefusal(ctx context.Context, job jobfiles.Job, original error) error {
+	if job.ID == "" {
+		return nil // no ledger was kept for this command (findOrBeginReplay failed open)
+	}
 	var typed seam.TypedError
 	if !errors.As(original, &typed) {
 		return held("refusal_unconfirmed", "The original DAG refusal cannot be retained; no replacement was started.")

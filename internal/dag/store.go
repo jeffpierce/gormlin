@@ -48,7 +48,8 @@ type Store struct {
 	resolveWorkspace  WorkspaceResolver
 	pools             PoolSource
 	checkMember       func(context.Context, config.Snapshot, seam.RouteModelCoordinate) (seam.RouteModelCoordinate, error) // test seam
-	mu                sync.Mutex                                                                                           // guards reg, goalExecutions and goalStates
+	mu                sync.Mutex                                                                                           // guards reg, goalExecutions and goalStates; held only for in-memory work, never across a run file write
+	runLocks          sync.Map                                                                                             // run id -> *sync.Mutex: one writer per run, so a write to one run never blocks another run or any read
 	reg               registry
 	deletionGuardUses deletionGuardUseBook
 	admissionUses     deletionGuardUseBook
@@ -59,10 +60,11 @@ type Store struct {
 	admit             sync.Mutex // one child admission at a time
 	offering          sync.Mutex // one worktree offer pass at a time, so a task is offered once
 	offerer           seam.WorktreeOfferer
-	stall             stallTimers                                                         // armed checks for admitted attempts that never started (dispatch_stall_timer.go)
-	hasRollover       func(seam.OpaqueID) bool                                            // test seam; nil asks the conversation store
-	closeoutOf        func(seam.OpaqueID) (seam.OpaqueID, bool)                           // test seam; nil asks the conversation store
-	acceptedCaller    func(context.Context, seam.LiveControlActor) (seam.Accepted, error) // test seam; nil asks the conversation store
+	stall             stallTimers                                                                     // armed checks for admitted attempts that never started (dispatch_stall_timer.go)
+	hasRollover       func(seam.OpaqueID) bool                                                        // test seam; nil asks the conversation store
+	closeoutOf        func(seam.OpaqueID) (seam.OpaqueID, bool)                                       // test seam; nil asks the conversation store
+	acceptedCaller    func(context.Context, seam.LiveControlActor) (seam.Accepted, error)             // test seam; nil asks the conversation store
+	spawnParent       func(context.Context, seam.OpaqueID) (seam.ConversationCoordinate, bool, error) // test seam; nil asks the conversation store
 }
 
 // SetWorktreeOfferer installs review's changeset offer. Review is built after
