@@ -38,13 +38,10 @@ func (r *Router) routeJobs(env Envelope, deps Deps, log *slog.Logger) {
 		lane = seam.LaneCancel
 	}
 	log.Info("bridge: job route", "lane", lane)
-	// A stop never queues behind other work: it gets its own goroutine instead of the
-	// cancel lane's single drainer (which DAG stop, permission revoke and ask-user answers share).
-	submit := deps.Lanes.SubmitRequest
-	if env.SchemaVersion == SchemaJobsCancel {
-		submit = deps.Lanes.SubmitRecoveryRequest
-	}
-	ok, rejection := submit(lane, env, func(ctx context.Context) {
+	// No key: a job stop, goal tag or resource resolution runs at once on its own goroutine and
+	// never queues behind another request (the store orders writes to one job itself), so a slow
+	// stop of one job cannot delay the stop of another. Reads are on the diagnostic lane: also at once.
+	ok, rejection := deps.Lanes.SubmitKeyedRequest(lane, "", env, func(ctx context.Context) {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		body, err := jobsRequest(ctx, env, deps)

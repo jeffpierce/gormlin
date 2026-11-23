@@ -7,7 +7,16 @@ import (
 
 const SchemaRecoveryStop = "gormlin.message.recovery.stop.v1"
 
-type RecoveryStopRequest = RecoveryContinueRequest
+// RecoveryStopRequest names the one saved attempt to stop. It carries no head, generation or
+// observation from the page: Stop is a control action, so the host reads the conversation's current head
+// and generation itself (HeadID and Generation, never decoded from the page) and acts on them.
+type RecoveryStopRequest struct {
+	CommandID          OpaqueID `json:"command_id"`
+	ConversationID     OpaqueID `json:"conversation_id"`
+	AttemptOperationID OpaqueID `json:"attempt_operation_id"`
+	HeadID             OpaqueID `json:"-"`
+	Generation         int      `json:"-"`
+}
 
 type RecoveryStopReply struct {
 	CommandID             OpaqueID            `json:"command_id"`

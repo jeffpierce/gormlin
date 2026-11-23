@@ -6,7 +6,7 @@ import (
 )
 
 func (a *Authority) stopContext(ctx context.Context, request seam.RecoveryStopRequest) (seam.Conversation, seam.SavedProviderAttempt, seam.CredentialHandle, seam.ProviderRecoveryInspector, *seam.TypedError) {
-	c := seam.Conversation{ConversationID: request.ConversationID, HeadID: request.ExpectedHeadID, Generation: request.ExpectedGeneration}
+	c := seam.Conversation{ConversationID: request.ConversationID}
 	fail := func(reason string) (seam.Conversation, seam.SavedProviderAttempt, seam.CredentialHandle, seam.ProviderRecoveryInspector, *seam.TypedError) {
 		return c, seam.SavedProviderAttempt{}, nil, nil, recoveryFailure(reason, reason)
 	}
@@ -15,9 +15,6 @@ func (a *Authority) stopContext(ctx context.Context, request seam.RecoveryStopRe
 		return fail("stop_conversation_unavailable")
 	}
 	c = transcript.Conversation
-	if !recoveryHeadMatches(c, request.ExpectedHeadID, request.ExpectedGeneration) {
-		return fail("stop_head_stale")
-	}
 	if a.recoveryBusy(c.ConversationID) {
 		return fail("conversation_operation_active")
 	}

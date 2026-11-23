@@ -103,9 +103,10 @@ func (s *StartupSession) Publish(normal Deps) (*Router, error) {
 	normal = cloneDeps(normal)
 	s.normal, s.publishing = normal, true
 	s.mu.Unlock()
-	// Requests that arrive while this setup runs are queued, not served: nothing
-	// reads the router's lanes or sinks until normalSet is true.
-	s.router.lanes = normal.Lanes
+	// Requests that arrive while this setup runs are queued, not served. The
+	// startup immediate-answer path may still post replies through the router
+	// meanwhile, so the lanes are published atomically.
+	s.router.setLanes(normal.Lanes)
 	s.router.subscribeBrowserExtensions(normal)
 	if normal.StateFanout == nil {
 		sink := publishedStateSink(s.router.StateChanges(), normal.StateObserver)

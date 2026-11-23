@@ -10,8 +10,8 @@ import (
 func (a *Authority) StopRecovery(ctx context.Context, request seam.RecoveryStopRequest) (seam.RecoveryStopReply, error) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	reply := seam.RecoveryStopReply{CommandID: request.CommandID, ConversationID: request.ConversationID, HeadID: request.ExpectedHeadID, Generation: request.ExpectedGeneration, Outcome: "held", Attempt: seam.RecoveryAttemptView{AttemptOperationID: request.AttemptOperationID}}
-	if request.CommandID == "" || request.ObservationID == "" || request.AttemptOperationID == "" {
+	reply := seam.RecoveryStopReply{CommandID: request.CommandID, ConversationID: request.ConversationID, Outcome: "held", Attempt: seam.RecoveryAttemptView{AttemptOperationID: request.AttemptOperationID}}
+	if request.CommandID == "" || request.AttemptOperationID == "" {
 		return reply, fmt.Errorf("stop action identity incomplete")
 	}
 	store, ok := a.store.(seam.RecoveryStopStore)
@@ -33,7 +33,9 @@ func (a *Authority) StopRecovery(ctx context.Context, request seam.RecoveryStopR
 	}
 	defer a.releaseRecovery(request.ConversationID)
 	c, attempt, handle, inspector, failure := a.stopContext(ctx, request)
+	// Stop acts on the conversation as it is now; the page supplied no head to compare.
 	reply.HeadID, reply.Generation = c.HeadID, c.Generation
+	request.HeadID, request.Generation = c.HeadID, c.Generation
 	if failure != nil {
 		reply.Error = failure
 		return reply, nil

@@ -44,11 +44,7 @@ func (s *Store) BeginRecoveryStop(ctx context.Context, intent seam.RecoveryStopI
 	if _, used := f.stops[r.CommandID]; used {
 		return intent, errors.New("stop requires a new recovery command identity")
 	}
-	event := f.eventByID(r.ObservationID)
-	if event == nil || event.Kind != "inspection" || event.Operation != r.AttemptOperationID || event.Conversation != r.ConversationID ||
-		event.Head != r.ExpectedHeadID || event.Generation != r.ExpectedGeneration {
-		return intent, errors.New("stop observation does not belong to the accepted attempt and head")
-	}
+
 	raw, err := json.Marshal(intent)
 	if err != nil {
 		return intent, err
@@ -56,8 +52,8 @@ func (s *Store) BeginRecoveryStop(ctx context.Context, intent seam.RecoveryStopI
 	saved := intent
 	saved.Reply = nil
 	f.stops[r.CommandID] = &saved
-	f.events = append(f.events, &recoveryEvent{ID: seam.NewOpaqueID(), Operation: r.AttemptOperationID, Conversation: r.ConversationID, Head: r.ExpectedHeadID,
-		Generation: r.ExpectedGeneration, Kind: "stop_intent", Observation: string(raw), CreatedAt: intent.CreatedAt, ActionCommand: r.CommandID, Result: "{}"})
+	f.events = append(f.events, &recoveryEvent{ID: seam.NewOpaqueID(), Operation: r.AttemptOperationID, Conversation: r.ConversationID, Head: r.HeadID,
+		Generation: r.Generation, Kind: "stop_intent", Observation: string(raw), CreatedAt: intent.CreatedAt, ActionCommand: r.CommandID, Result: "{}"})
 	intent.InterruptReserved = f.stopInterruptReserved(r.AttemptOperationID)
 	s.log.Info("conversation.recovery.stop_begun", "module", "conversation", "command_id", r.CommandID, "operation_id", r.AttemptOperationID, "interrupt_reserved", intent.InterruptReserved)
 	return intent, nil
@@ -98,7 +94,7 @@ func validateStopTarget(ctx context.Context, s *Store, intent seam.RecoveryStopI
 	if err != nil {
 		return err
 	}
-	if head.HeadID != string(r.ExpectedHeadID) || head.Generation != int64(r.ExpectedGeneration) {
+	if head.HeadID != string(r.HeadID) || head.Generation != int64(r.Generation) {
 		return errors.New("stop conversation head changed")
 	}
 	f := s.flight()
@@ -123,6 +119,6 @@ func validateStopTarget(ctx context.Context, s *Store, intent seam.RecoveryStopI
 // appendStopEventLocked records a stop event; f.mu is held.
 func (s *Store) appendStopEventLocked(f *flightMemory, intent seam.RecoveryStopIntent, eventID seam.OpaqueID, kind, evidence string, reply []byte) {
 	r := intent.Request
-	f.events = append(f.events, &recoveryEvent{ID: eventID, Operation: r.AttemptOperationID, Conversation: r.ConversationID, Head: r.ExpectedHeadID,
-		Generation: r.ExpectedGeneration, Kind: kind, Observation: evidence, CreatedAt: time.Now().UTC(), Result: string(reply)})
+	f.events = append(f.events, &recoveryEvent{ID: eventID, Operation: r.AttemptOperationID, Conversation: r.ConversationID, Head: r.HeadID,
+		Generation: r.Generation, Kind: kind, Observation: evidence, CreatedAt: time.Now().UTC(), Result: string(reply)})
 }

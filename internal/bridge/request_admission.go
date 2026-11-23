@@ -69,15 +69,17 @@ func (l *Lanes) beginRequest(env Envelope) (Envelope, func(), bool) {
 	}, true
 }
 
+// SubmitRequest admits a request under its lane's default key (defaultLaneKey):
+// ordered per conversation or route on the command lane, at once on the control
+// and diagnostic lanes. A route that knows its target calls SubmitKeyedRequest instead.
 func (l *Lanes) SubmitRequest(which seam.AdmissionLane, env Envelope, job func(context.Context)) (bool, *seam.Rejection) {
-	env = l.captureRequest(env)
-	a := env.admission
-	return l.submit(which, env.CorrelationID, env.guardJob(job), a.closeSafe, a.ctx)
+	return l.SubmitKeyedRequest(which, defaultLaneKey(which, env), env, job)
 }
+
+// SubmitRecoveryRequest admits a request that runs at once on its own
+// goroutine, whatever its lane: a control press or a longer round trip.
 func (l *Lanes) SubmitRecoveryRequest(which seam.AdmissionLane, env Envelope, job func(context.Context)) (bool, *seam.Rejection) {
-	env = l.captureRequest(env)
-	a := env.admission
-	return l.submitRecovery(which, env.CorrelationID, env.guardJob(job), a.closeSafe, a.ctx)
+	return l.SubmitKeyedRequest(which, "", env, job)
 }
 
 func (env Envelope) guardJob(job func(context.Context)) func(context.Context) {
