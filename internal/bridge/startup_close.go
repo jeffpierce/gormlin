@@ -10,8 +10,7 @@ func (s *StartupSession) BeginReversibleClose() {
 		return
 	}
 	s.closing = true
-	queued := s.queued
-	s.queued = nil
+	queued := s.takeAllWaitingLocked()
 	s.mu.Unlock()
 	for _, q := range queued {
 		s.replyFixed(q.env, seam.CodeCancelled, "The request was cancelled before startup completed.")

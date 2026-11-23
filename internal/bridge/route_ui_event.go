@@ -40,6 +40,10 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 		r.routeShellPointerDown(env, event, deps, received, log)
 		return
 	}
+	if event.Event == chatFirstPaintEvent {
+		r.routeChatFirstPaint(env, event, deps, log)
+		return
+	}
 	var focusObservation *ShellFocusDOMObservation
 	focusDebugSelected := false
 	if event.Event == shellFocusObservationEvent {
@@ -93,6 +97,28 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 			"cause", "diagnostic_lane_rejected")
 		r.replyRejection(env, rejection, log)
 	}
+}
+
+// chatFirstPaintEvent is emitted by the chat view after the open conversation's
+// newest messages are committed and painted. It releases the browser's startup
+// gate, so it is handled here, on the request goroutine, and never queued
+// behind the diagnostic lane.
+const chatFirstPaintEvent = "chat.first_paint"
+
+func (r *Router) routeChatFirstPaint(env Envelope, event seam.UIEvent, deps Deps, log *slog.Logger) {
+	attrs := append([]any{"module", string(seam.ModuleUIEvents), "principal_id", string(deps.Endpoint.PrincipalID),
+		"surface", string(event.Surface), "hook_wired", deps.ChatFirstPaint != nil}, uiEventAttrs(event)...)
+	log.Info("chat first paint observed", attrs...)
+	if deps.ChatFirstPaint != nil {
+		fields := make(map[string]any, len(event.Fields))
+		for key, value := range event.Fields {
+			if !uiSensitiveField.MatchString(key) {
+				fields[key] = value
+			}
+		}
+		deps.ChatFirstPaint(seam.OpaqueID(event.ConversationID), fields)
+	}
+	r.replyUIEvent(env)
 }
 
 func (r *Router) observeShellFocus(ctx context.Context, env Envelope, principal string,
