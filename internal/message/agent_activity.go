@@ -51,7 +51,7 @@ func (a *Authority) readActiveWork(ctx context.Context, standingAgentID, convers
 	a.mu.Lock()
 	items := make([]seam.ActiveWorkItem, 0)
 	for _, op := range a.inFlight {
-		if !op.journalAdmitted || op.terminal || (standingAgentID != "" && op.standingAgentID != standingAgentID) || (!allConversations && op.conversationID != conversationID) {
+		if !op.journalAdmitted || (standingAgentID != "" && op.standingAgentID != standingAgentID) || (!allConversations && op.conversationID != conversationID) {
 			continue
 		}
 		state := seam.ActiveWorkQueued

@@ -21,5 +21,5 @@ func (a *Authority) IsOperationActive(ctx context.Context, operationID seam.Opaq
 		return false, errors.New("message authority is closing")
 	}
 	op := a.inFlight[operationID]
-	return op != nil && !op.terminal, nil
+	return op != nil, nil
 }

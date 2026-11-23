@@ -150,7 +150,7 @@ func (a *Authority) acceptedContextBudget(target seam.ContextWindowTarget) (seam
 	defer a.mu.Unlock()
 	var match *opState
 	for _, op := range a.inFlight {
-		if op == nil || op.terminal || op.conversationID != target.ConversationID || !contextBudgetSelectionMatches(op, target) {
+		if op == nil || op.conversationID != target.ConversationID || !contextBudgetSelectionMatches(op, target) {
 			continue
 		}
 		if match != nil {

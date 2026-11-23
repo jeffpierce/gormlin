@@ -16,7 +16,7 @@ func (a *Authority) RequestControlledCompaction(ctx context.Context, start seam.
 	}
 	a.mu.Lock()
 	op := a.inFlight[start.SourceOperationID]
-	valid := op != nil && !op.terminal && op.conversationID == start.Attachment.ConversationID
+	valid := op != nil && op.conversationID == start.Attachment.ConversationID
 	if valid && op.contextCompactionTrigger == "slash" {
 		start.Trigger = "slash"
 	}

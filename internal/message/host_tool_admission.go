@@ -16,7 +16,7 @@ func (a *Authority) hostToolAdmission(op *opState) func(context.Context) bool {
 	return func(ctx context.Context) bool {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		return ctx.Err() == nil && !op.cancelRequested && !op.terminal
+		return ctx.Err() == nil && !op.cancelRequested
 	}
 }
 
@@ -38,7 +38,7 @@ func (a *Authority) enterTool(op *opState) func(context.Context, string, bool) (
 func (a *Authority) enterNormalTool(ctx context.Context, op *opState, callID string) (func(context.Context) error, error) {
 	for {
 		a.mu.Lock()
-		if ctx.Err() != nil || op.cancelRequested || op.terminal {
+		if ctx.Err() != nil || op.cancelRequested {
 			a.mu.Unlock()
 			return nil, fmt.Errorf("tool call cancelled before admission")
 		}
@@ -74,9 +74,9 @@ func (a *Authority) enterOperatorWait(ctx context.Context, op *opState, callID s
 	}
 	for {
 		a.mu.Lock()
-		if ctx.Err() != nil || op.cancelRequested || op.terminal {
+		if ctx.Err() != nil || op.cancelRequested {
 			if op.operatorWaitActive && op.operatorWaitCallID == callID {
-				changed = a.clearOperatorWaitLocked(op, !op.cancelRequested && !op.terminal) || changed
+				changed = a.clearOperatorWaitLocked(op, !op.cancelRequested) || changed
 			}
 			if queued != nil {
 				a.removeOperatorWaitLocked(op, queued)
@@ -95,7 +95,7 @@ func (a *Authority) enterOperatorWait(ctx context.Context, op *opState, callID s
 			case <-ctx.Done():
 				a.mu.Lock()
 				if op.operatorWaitActive && op.operatorWaitCallID == callID {
-					changed = a.clearOperatorWaitLocked(op, !op.cancelRequested && !op.terminal) || changed
+					changed = a.clearOperatorWaitLocked(op, !op.cancelRequested) || changed
 				} else {
 					a.removeOperatorWaitLocked(op, queued)
 				}
@@ -126,8 +126,8 @@ func (a *Authority) enterOperatorWait(ctx context.Context, op *opState, callID s
 				break
 			}
 		}
-		if ctx.Err() != nil || op.cancelRequested || op.terminal {
-			changed = a.clearOperatorWaitLocked(op, !op.cancelRequested && !op.terminal) || changed
+		if ctx.Err() != nil || op.cancelRequested {
+			changed = a.clearOperatorWaitLocked(op, !op.cancelRequested) || changed
 			unlock()
 			return nil, context.Canceled
 		}
@@ -157,11 +157,11 @@ func (a *Authority) completeOperatorWait(ctx context.Context, op *opState) error
 	a.mu.Lock()
 	callID := op.operatorWaitCallID
 	waited := elapsedSince(op.operatorWaitStarted)
-	cancelled := err != nil || ctx.Err() != nil || op.cancelRequested || op.terminal
+	cancelled := err != nil || ctx.Err() != nil || op.cancelRequested
 	if cancelled && op.executionActive {
 		op.executionActive = false
 	}
-	a.clearOperatorWaitLocked(op, !op.cancelRequested && !op.terminal)
+	a.clearOperatorWaitLocked(op, !op.cancelRequested)
 	a.mu.Unlock()
 	a.notifyWork(op.conversationID)
 	if cancelled {
@@ -187,7 +187,7 @@ func (a *Authority) clearOperatorWaitLocked(op *opState, promote bool) bool {
 	op.operatorWaitActive = false
 	op.parked = false
 	op.operatorWaitRunning = false
-	if promote && !op.cancelRequested && !op.terminal && len(op.operatorWaitQueue) > 0 {
+	if promote && !op.cancelRequested && len(op.operatorWaitQueue) > 0 {
 		next := op.operatorWaitQueue[0]
 		copy(op.operatorWaitQueue, op.operatorWaitQueue[1:])
 		op.operatorWaitQueue[len(op.operatorWaitQueue)-1] = nil
@@ -224,7 +224,7 @@ func (a *Authority) cancelOperatorWait(op *opState) {
 	if op.operatorWaitActive {
 		callID := op.operatorWaitCallID
 		waited := elapsedSince(op.operatorWaitStarted)
-		a.clearOperatorWaitLocked(op, !op.cancelRequested && !op.terminal)
+		a.clearOperatorWaitLocked(op, !op.cancelRequested)
 		a.mu.Unlock()
 		a.notifyWork(op.conversationID)
 		a.operatorWaitEvent(op, "operator_wait_cancelled", callID, "", waited, a.parkedWaitCount())
@@ -251,7 +251,7 @@ func (a *Authority) resumeDispatchExecution(ctx context.Context, op *opState) er
 	default:
 	}
 	a.mu.Lock()
-	cancelled := op.cancelRequested || op.terminal || ctx.Err() != nil
+	cancelled := op.cancelRequested || ctx.Err() != nil
 	if !cancelled {
 		op.executionActive = true
 		op.parked = false
@@ -271,5 +271,5 @@ func (a *Authority) IsOperatorWaiting(operationID seam.OpaqueID, toolCallID stri
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	op := a.inFlight[operationID]
-	return op != nil && op.operatorWaitActive && op.parked && !op.executionActive && op.operatorWaitCallID == toolCallID && !op.cancelRequested && !op.terminal
+	return op != nil && op.operatorWaitActive && op.parked && !op.executionActive && op.operatorWaitCallID == toolCallID && !op.cancelRequested
 }

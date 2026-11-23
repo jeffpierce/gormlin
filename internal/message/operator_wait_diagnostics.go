@@ -28,7 +28,7 @@ func (a *Authority) operatorWaitEvent(op *opState, event, callID, queuedBehind s
 	active := 0
 	queued := len(op.operatorWaitQueue)
 	for _, candidate := range a.inFlight {
-		if candidate.dispatchStarted && !candidate.terminal && candidate.executionActive {
+		if candidate.dispatchStarted && candidate.executionActive {
 			active++
 		}
 	}

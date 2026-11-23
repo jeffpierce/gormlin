@@ -82,7 +82,7 @@ func (a *Authority) RegisterTurnChildStopper(parentOperationID, childOriginID se
 	}
 	a.mu.Lock()
 	op := a.inFlight[parentOperationID]
-	if op == nil || op.terminal {
+	if op == nil {
 		a.mu.Unlock()
 		a.logWith(parentOperationID, seam.NewOpaqueID()).Info("message: child ownership registration missed",
 			"decision_point", "child_ownership", "decision", "parent_operation_not_active",

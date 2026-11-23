@@ -18,7 +18,7 @@ func (a *Authority) IsUsageAttemptActive(ctx context.Context, operationID, attem
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	op := a.inFlight[operationID]
-	return op != nil && !op.terminal && op.attemptID == attemptID, nil
+	return op != nil && op.attemptID == attemptID, nil
 }
 
 var _ seam.UsageAttemptActivity = (*Authority)(nil)

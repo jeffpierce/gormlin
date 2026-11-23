@@ -60,7 +60,6 @@ type opState struct {
 	dispatchStarted      bool
 	cancelRequested      bool
 	shutdownCancellation bool
-	terminal             bool
 
 	executionActive     bool
 	parked              bool

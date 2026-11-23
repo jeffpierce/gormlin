@@ -53,7 +53,9 @@ const (
 	// StateTopicPalaceSimilarity says a Memory Bank similarity calculation moved. Its scope is the operation id.
 	StateTopicPalaceSimilarity StateTopic = "palace.similarity"
 	// StateTopicConversationCatalog says the conversation list moved: a conversation was created (by a person, a
-	// rollover, a work dispatch or Discord), renamed, archived, unarchived, deleted, pinned, muted or moved workspace.
+	// rollover, a work dispatch or Discord), renamed, archived, unarchived, deleted or moved workspace. A tab's pin
+	// or mute is not in it: it is the window's own saved tab state (conversation/presentation_store.go) and no list
+	// or other surface reads it by topic.
 	// Global scope. The sidebar list re-reads on it.
 	StateTopicConversationCatalog StateTopic = "conversation.catalog"
 	// StateTopicMCPStatus says an MCP server's runtime state moved (connecting, ready, failed, its tools or

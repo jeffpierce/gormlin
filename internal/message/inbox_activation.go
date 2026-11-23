@@ -105,7 +105,7 @@ func (a *Authority) scheduleInbox(id seam.OpaqueID) {
 		return
 	}
 	for _, op := range a.inFlight {
-		if op.conversationID == id && !op.terminal {
+		if op.conversationID == id {
 			a.mu.Unlock()
 			return
 		}

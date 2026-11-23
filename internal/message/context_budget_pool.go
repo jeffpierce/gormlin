@@ -102,7 +102,7 @@ func (a *Authority) poolActiveBudgets(id seam.OpaqueID, routes []seam.RouteModel
 	defer a.mu.Unlock()
 	out := poolActiveSnapshot{revision: a.poolOwnerRevision, owners: make(map[seam.OpaqueID]*opState), snapshots: make([]*seam.ContextBudgetSnapshot, len(routes))}
 	for _, op := range a.inFlight {
-		if op == nil || op.terminal || op.conversationID != id {
+		if op == nil || op.conversationID != id {
 			continue
 		}
 		if op.operationID == "" {
