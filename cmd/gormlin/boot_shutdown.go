@@ -33,7 +33,10 @@ func shutdown(log *slog.Logger, l *homes.Homes, fileSink *diag.FileSinkSlot, std
 	if homesErr != nil {
 		code = exitFailure
 	}
-	recordExitClean("shutdown", false) // same instant as the shutdown-diag receipt below
+	if homesErr != nil {
+		noteShutdownIncomplete([]string{"homes-close"}) // the jobs authority did not drain: not a clean end
+	}
+	recordExitClean("shutdown", false) // the last step of the shutdown: clean, or shutdown_incomplete when a wait ran out
 	log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "shutdown-diag",
 		"dropped", fileSink.Dropped(), "stderr_dropped", stderrSink.Dropped())
 	if err := fileSink.Close(); err != nil {

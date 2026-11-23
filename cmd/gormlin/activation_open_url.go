@@ -109,7 +109,7 @@ func (r *activationRelay) deliverForwarded(payload string) {
 		case r.restart <- struct{}{}:
 			r.log.Info("app.restart.requested", "module", "singleinstance", "receipt", true,
 				"decision", "orderly_quit_requested")
-			recordExitClean("restart_requested", true) // the exit marker the replacement boot reads
+			recordExitShuttingDown("restart_requested", true) // asked for, not finished: only the end of the shutdown writes clean
 		default:
 			r.log.Info("app.restart.requested", "module", "singleinstance", "receipt", true,
 				"decision", "quit_already_queued")

@@ -22,22 +22,32 @@ func drainDAGKindRegistration(registration *joblifecycle.KindRegistration) error
 }
 
 // A pending registration still owns callbacks into the window graph. A panic
-// from the diagnostic must not let that graph or process retire ahead of it.
-func awaitDAGKindRegistration(registration *joblifecycle.KindRegistration, pending func(error)) {
-	if err := drainDAGKindRegistration(registration); err != nil {
-		defer func() { <-registration.Done() }()
-		pending(err)
+// from the diagnostic must not let that graph or process retire ahead of it:
+// the wait below runs in a defer. The wait is bounded by the shutdown budget
+// (nil budget: unbounded). It reports whether the registration drained.
+func awaitDAGKindRegistration(registration *joblifecycle.KindRegistration, pending func(error), budget *shutdownBudget) (drained bool) {
+	err := drainDAGKindRegistration(registration)
+	if err == nil {
+		return true
 	}
+	defer func() { drained = budget.wait("dag-kind-registration", registration.Done(), nil) }()
+	pending(err)
+	return false
 }
 
-func awaitDAGDeletionGuards(done <-chan struct{}, pending func()) {
+// awaitDAGDeletionGuards waits for the entered uses of one DAG drain book, up to
+// the shutdown budget, polling tick (may be nil). It reports whether the drain
+// finished; pending logs that it had not yet.
+func awaitDAGDeletionGuards(name string, done <-chan struct{}, pending func(), budget *shutdownBudget, tick func()) (drained bool) {
 	select {
 	case <-done:
-		return
+		return true
 	default:
 	}
 	// Even a diagnostic panic cannot release dependencies before the exact
-	// entered guards have returned and their Jobs uses have drained.
-	defer func() { <-done }()
+	// entered guards have returned and their Jobs uses have drained, or the
+	// budget is spent.
+	defer func() { drained = budget.wait(name, done, tick) }()
 	pending()
+	return false
 }

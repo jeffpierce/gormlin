@@ -196,6 +196,7 @@ func resolveProviderResult(ctx context.Context, producer *WorkProducer, evidence
 	result := stored.Invocation.Result
 	out.InvocationID, out.OriginalOperationID = stored.Invocation.InvocationID, result.OperationID
 	out.Outcome, out.Response, out.Error = result.Outcome, result.Response, result.Error
+	interruptIfHostShutdown(out)
 	if err = setChildFinalReport(out, result); err != nil {
 		return err
 	}

@@ -29,6 +29,11 @@ const GoalBoundaryReasonCrashRestart = "crash_restart"
 const GoalCrashRestartInput = "Gormlin's previous run ended unexpectedly (a crash) while this goal was active, so its last turn may not have finished. " +
 	"Before continuing, check the goal's actual state: what its last steps changed, and whether its jobs, runs and helper agents are still there. Then continue the goal."
 
+// HostShutdownCauseType is the underlying-cause type a message result carries
+// when the host's own shutdown cancelled the operation (internal/message
+// hostShutdownCause). Readers of the result treat the work as interrupted.
+const HostShutdownCauseType = "host_shutdown"
+
 type hostShutdownCancellationKey struct{}
 
 // WithHostShutdownCancellation marks ctx as belonging to the terminal

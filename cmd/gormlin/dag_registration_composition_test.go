@@ -23,7 +23,7 @@ func TestPartialDAGCompositionRetainsRegistrationForShutdown(t *testing.T) {
 	if c.dagKind == nil || c.normal != nil {
 		t.Fatal("partial composition did not retain its exact registration")
 	}
-	awaitDAGKindRegistration(c.dagKind, func(err error) { t.Errorf("unexpected pending drain: %v", err) })
+	awaitDAGKindRegistration(c.dagKind, func(err error) { t.Errorf("unexpected pending drain: %v", err) }, nil)
 	select {
 	case <-c.dagKind.Done():
 	default:
@@ -34,5 +34,5 @@ func TestPartialDAGCompositionRetainsRegistrationForShutdown(t *testing.T) {
 	if err = c.dagRegistration(context.Background()); err != nil {
 		t.Fatalf("retry after completed detachment: %v", err)
 	}
-	awaitDAGKindRegistration(c.dagKind, func(err error) { t.Errorf("unexpected retry drain: %v", err) })
+	awaitDAGKindRegistration(c.dagKind, func(err error) { t.Errorf("unexpected retry drain: %v", err) }, nil)
 }

@@ -8,8 +8,9 @@ import (
 	"time"
 )
 
-// An orderly restart quit that logs no shutdown receipt is the previous
-// session's end, not a crash; a quit that was declined is not.
+// A restart quit that logs no shutdown receipt did not finish ending: the
+// session is not clean (it hung in shutdown or was killed), and the scan says a
+// restart was requested. A declined request is neither.
 func TestScanPreviousSessionsRecordsRestartRequestedQuit(t *testing.T) {
 	line := func(sec int, msg string) string {
 		return `{"time":"` + time.Date(2026, 11, 22, 12, 0, sec, 0, time.UTC).Format(time.RFC3339) + `","msg":"` + msg + `","session_id":"old"}`
@@ -30,8 +31,8 @@ func TestScanPreviousSessionsRecordsRestartRequestedQuit(t *testing.T) {
 		}
 		return *got.Newest
 	}
-	if s := scan("boot", "app.restart.requested", "goal continuation boundary observed"); !s.CleanExit || s.EndedBy != "restart_requested" {
-		t.Fatalf("restart quit: clean=%v ended_by=%q", s.CleanExit, s.EndedBy)
+	if s := scan("boot", "app.restart.requested", "goal continuation boundary observed"); s.CleanExit || s.EndedBy != "" || !s.RestartRequested {
+		t.Fatalf("restart quit without a shutdown receipt: clean=%v ended_by=%q restart_requested=%v", s.CleanExit, s.EndedBy, s.RestartRequested)
 	}
 	if s := scan("boot", "app.restart.requested", "app.restart.declined", "later work"); s.CleanExit || s.EndedBy != "" {
 		t.Fatalf("declined restart still counted as an ending: clean=%v ended_by=%q", s.CleanExit, s.EndedBy)

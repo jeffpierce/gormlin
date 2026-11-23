@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -22,6 +23,8 @@ func TestPreviousExitFromMarker(t *testing.T) {
 	}{
 		{"clean shutdown", exitMarker{SessionID: "s1", State: exitStateClean, EndedBy: "shutdown"}, nil, false, true, true, false, "marker_clean"},
 		{"requested restart", exitMarker{SessionID: "s1", State: exitStateClean, RestartRequested: true}, nil, false, true, true, true, "marker_clean"},
+		{"shutting down and never finished", exitMarker{SessionID: "s1", State: exitStateShuttingDown, RestartRequested: true}, nil, false, true, false, true, "marker_shutting_down_never_finished"},
+		{"shutdown ran out of budget", exitMarker{SessionID: "s1", State: exitStateIncomplete, Pending: []string{"dag-admission-drain"}}, nil, false, true, false, false, "marker_shutdown_incomplete"},
 		{"still running means it died", exitMarker{SessionID: "s1", State: exitStateRunning}, nil, false, true, false, false, "marker_running_previous_session_died"},
 		{"clean marker plus Go crash trace is not clean", exitMarker{SessionID: "s1", State: exitStateClean}, nil, true, true, false, false, "marker_clean"},
 		{"missing", exitMarker{}, os.ErrNotExist, false, false, false, false, "marker_missing"},
@@ -64,15 +67,23 @@ func TestExitMarkerLifecycle(t *testing.T) {
 	}
 
 	// Restart requested, declined, requested again, then orderly shutdown.
-	recordExitClean("restart_requested", true)
-	if m := read(); m.State != exitStateClean || !m.RestartRequested {
+	recordExitShuttingDown("restart_requested", true)
+	if m := read(); m.State != exitStateShuttingDown || !m.RestartRequested || m.EndedBy != "restart_requested" {
 		t.Fatalf("after restart request: %+v", m)
 	}
 	recordExitRunning()
 	if m := read(); m.State != exitStateRunning || m.RestartRequested {
 		t.Fatalf("after declined restart: %+v", m)
 	}
-	recordExitClean("restart_requested", true)
+	recordExitShuttingDown("restart_requested", true)
+	recordExitShuttingDown("shutdown", false) // the window shutdown begins; the standing request keeps its ended_by
+	if m := read(); m.State != exitStateShuttingDown || !m.RestartRequested || m.EndedBy != "restart_requested" {
+		t.Fatalf("during shutdown: %+v", m)
+	}
+	// A boot that finds the marker here knows the shutdown never finished.
+	if got, cause := previousExitFromMarker(read(), nil, false); !got.Known || got.Clean || !got.RestartRequested || cause != "marker_shutting_down_never_finished" {
+		t.Fatalf("shutting_down read back: %+v %s", got, cause)
+	}
 	recordExitClean("shutdown", false)
 	if m := read(); m.State != exitStateClean || !m.RestartRequested || m.EndedBy != "shutdown" {
 		t.Fatalf("after shutdown following a restart request: %+v", m)
@@ -92,7 +103,30 @@ func TestExitMarkerLifecycle(t *testing.T) {
 		t.Fatalf("non-owner: %+v", exit)
 	}
 	recordExitClean("shutdown", false)
-	if after := read(); after != before {
+	if after := read(); !reflect.DeepEqual(after, before) {
 		t.Fatalf("non-owner changed the marker: %+v -> %+v", before, after)
+	}
+}
+
+// A shutdown whose waits ran out of budget ends shutdown_incomplete with the
+// pending names, never clean; one that did not ends clean. The next boot reads
+// the difference.
+func TestExitMarkerFinalStateFollowsTheBudget(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	t.Cleanup(func() { activeExitMarker.Store(nil) })
+	for _, c := range []struct {
+		name    string
+		pending []string
+		state   string
+	}{{"normal", nil, exitStateClean}, {"timed out", []string{"dag-admission-drain"}, exitStateIncomplete}} {
+		dir := t.TempDir()
+		beginExitMarker(log, dir, "s1", true, false)
+		recordExitShuttingDown("shutdown", false)
+		noteShutdownIncomplete(c.pending)
+		recordExitClean("shutdown", false)
+		m, err := readExitMarker(filepath.Join(dir, exitMarkerName))
+		if err != nil || m.State != c.state || !reflect.DeepEqual(m.Pending, c.pending) {
+			t.Fatalf("%s: marker %+v err %v, want state %s pending %v", c.name, m, err, c.state, c.pending)
+		}
 	}
 }
