@@ -38,30 +38,29 @@ func (s *Store) RecoverAdmissions(ctx context.Context, runID seam.OpaqueID) erro
 			return err
 		}
 	}
-	pending, uncertain := false, false
-	var preparedFailure string
+	// An attempt whose child admission may have been retained but whose exact
+	// identity cannot be verified stays pending, and its task is the only thing
+	// held (no replacement child is started for it: the duplicate-child guard in
+	// admission_action.go). The rest of the run is recovered and advanced: each
+	// write below changes one attempt of a fresh copy of the run, so it cannot
+	// replace the unverified attempt's record.
+	pending := false
 	for _, task := range run.Tasks {
 		for _, attempt := range task.Attempts {
 			pending = pending || attempt.AdmissionPending != nil
-			uncertain = uncertain || (attempt.AdmissionPending != nil && attempt.Admission == nil)
-			if preparedFailure == "" && attempt.AdmissionPending != nil && attempt.Admission == nil {
-				if summary, ok := s.preparedAdmissionEvidence(ctx, runID, task.ID, attempt.ID, attempt.AdmissionPending.CommandID); ok && summary.Failed {
-					preparedFailure = preparedAdmissionDescription(summary)
-				}
+			if attempt.AdmissionPending == nil || attempt.Admission != nil {
+				unverifiedAdmissions.Delete(attempt.ID)
+				continue
 			}
+			reason := "a child admission may have been retained, but its exact identity cannot yet be verified"
+			if summary, ok := s.preparedAdmissionEvidence(ctx, runID, task.ID, attempt.ID, attempt.AdmissionPending.CommandID); ok && summary.Failed {
+				reason = preparedAdmissionDescription(summary)
+			}
+			s.noteUnverifiedAdmission(runID, task.ID, attempt.ID, reason)
 		}
 	}
 	if !pending {
 		return nil
-	}
-	if uncertain {
-		if preparedFailure != "" {
-			return held("child_prepared_agent_held", preparedFailure)
-		}
-		// Other writes replace this whole run, so even reconciling a sibling
-		// attempt from this stale view could erase an unacknowledged Retain.
-		// Other runs remain eligible for independent reconciliation.
-		return held("child_admission_unknown", "A child admission may have been retained, but its exact identity cannot yet be verified. The original attempt remains pending for reconciliation.")
 	}
 	producer, _, err := s.OpenWorkProducer(ctx, s.lifetime, runID)
 	if err != nil {
@@ -69,8 +68,8 @@ func (s *Store) RecoverAdmissions(ctx context.Context, runID seam.OpaqueID) erro
 	}
 	for _, t := range run.Tasks {
 		for _, a := range t.Attempts {
-			if a.AdmissionPending == nil {
-				continue
+			if a.AdmissionPending == nil || a.Admission == nil {
+				continue // none pending, or unverified: held above, only that task
 			}
 			settled := false
 			if a.Admission != nil {

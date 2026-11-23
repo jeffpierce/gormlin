@@ -123,9 +123,7 @@ func (s *Store) controlDAGReplay(ctx context.Context, cmd seam.DAGTaskCommand) (
 		return decodeReplayOutcome(begin.Record)
 	}
 	if validation := validateControlStatic(cmd); validation != nil {
-		if err := s.finishControlRefusal(ctx, begin.Job, validation); err != nil {
-			return seam.DAGMutation{}, err
-		}
+		s.finishControlRefusal(ctx, begin.Job, validation)
 		return seam.DAGMutation{}, validation
 	}
 	marker := &runControlReplayMarker{IntentJobID: begin.Job.ID, PrincipalID: cmd.Endpoint.PrincipalID, CommandID: cmd.CommandID, Request: bytes.Clone(request)}
@@ -133,39 +131,42 @@ func (s *Store) controlDAGReplay(ctx context.Context, cmd seam.DAGTaskCommand) (
 	if err != nil {
 		var unstarted controlNotStarted
 		if errors.As(err, &unstarted) && begin.Job.ID != "" {
-			jobs, jobsErr := s.jobs()
-			if jobsErr != nil {
-				return seam.DAGMutation{}, jobsErr
-			}
 			var release jobfiles.DAGReplayCompletion
-			if releaseErr := jobs.ReleaseDAGReplayUnstarted(ctx, begin.Job, &release); releaseErr != nil || !release.Committed {
-				return seam.DAGMutation{}, s.replayStorageError(releaseErr, replayIdentOfJob(begin.Job, "release_unstarted"))
+			jobs, releaseErr := s.jobs()
+			if releaseErr == nil {
+				if releaseErr = jobs.ReleaseDAGReplayUnstarted(ctx, begin.Job, &release); releaseErr == nil && !release.Committed {
+					releaseErr = errors.New("the command record changed hands before it could be released")
+				}
+			}
+			if releaseErr != nil {
+				id := replayIdentOfJob(begin.Job, "release_unstarted")
+				s.replayLog().Warn("DAG command record not released", "module", "dag", "command_id", id.CommandID, "run_id", id.RunID, "operation", id.Operation,
+					"cause", boundedDetail(releaseErr), "effect", "the command did not start; this id will not run again, send a new command id")
 			}
 			return seam.DAGMutation{}, err
 		}
 		var refusal preEffectControlRefusal
 		if errors.As(err, &refusal) {
-			if saved := s.finishControlRefusal(ctx, begin.Job, err); saved != nil {
-				return seam.DAGMutation{}, saved
-			}
+			s.finishControlRefusal(ctx, begin.Job, err)
 		}
 		return seam.DAGMutation{}, err
 	}
-	if err = s.finishReplay(ctx, begin.Job, replayMutationOutcome(&out)); err != nil {
-		return seam.DAGMutation{}, err
-	}
+	s.finishReplay(ctx, begin.Job, replayMutationOutcome(&out))
 	return out, nil
 }
 
-func (s *Store) finishControlRefusal(ctx context.Context, job jobfiles.Job, original error) error {
+// finishControlRefusal saves a typed refusal as the command's result so a
+// repeat gets the same answer. A refusal that cannot be saved is only logged.
+func (s *Store) finishControlRefusal(ctx context.Context, job jobfiles.Job, original error) {
 	if job.ID == "" {
-		return nil // no ledger was kept for this command (findOrBeginReplay failed open)
+		return // no ledger was kept for this command (findOrBeginReplay failed open)
 	}
 	var typed seam.TypedError
 	if !errors.As(original, &typed) {
-		return held("refusal_unconfirmed", "The original DAG refusal cannot be retained; no replacement was started.")
+		s.replayLog().Warn("DAG command refusal not saved", "module", "dag", "command_id", replayIdentOfJob(job, "").CommandID, "cause", boundedDetail(original), "effect", "the refusal is not typed, so a repeat of this command id is answered as already started")
+		return
 	}
-	return s.finishReplay(ctx, job, dagReplayOutcome{Refusal: &typed})
+	s.finishReplay(ctx, job, dagReplayOutcome{Refusal: &typed})
 }
 
 func (s *Store) reconcileControlReplay(ctx context.Context, begin jobfiles.DAGReplayBegin, request []byte) (seam.DAGMutation, error) {
@@ -175,24 +176,31 @@ func (s *Store) reconcileControlReplay(ctx context.Context, begin jobfiles.DAGRe
 	}
 	job, _, err := jobs.ReadRetained(begin.Record.RunID)
 	if err != nil || job.Kind != kindDAG || job.ID != begin.Record.RunID {
-		return seam.DAGMutation{}, held("control_unconfirmed", "The original DAG action is unconfirmed; no replacement was started.")
+		return seam.DAGMutation{}, s.commandAlreadyStarted(begin.Record, "the run has no record that it finished")
 	}
 	var run runDoc
 	if json.Unmarshal(job.Body, &run) != nil {
-		return seam.DAGMutation{}, held("control_unconfirmed", "The original DAG action evidence is unavailable; no replacement was started.")
+		return seam.DAGMutation{}, s.commandAlreadyStarted(begin.Record, "the run's record of it cannot be read")
 	}
 	m := run.ControlReplay[begin.Job.ID]
 	if m == nil || string(run.RunID) != begin.Record.RunID || run.Principal != begin.Record.PrincipalID || m.IntentJobID != begin.Job.ID ||
 		string(m.PrincipalID) != begin.Record.PrincipalID || string(m.CommandID) != begin.Record.CommandID || !bytes.Equal(m.Request, request) ||
 		m.Result.SchemaVersion != seam.DAGMutationSchema || m.Result.CommandID != m.CommandID || m.Result.RunID != run.RunID || m.Result.ReceiptID == "" || m.Result.Revision <= 0 {
-		return seam.DAGMutation{}, held("control_unconfirmed", "The original DAG action evidence does not match; no replacement was started.")
+		return seam.DAGMutation{}, s.commandAlreadyStarted(begin.Record, "the run holds no matching record that it finished")
 	}
 	out := m.Result
 	if !restoreMutationActor(&out, m.RecoveryActor) {
-		return seam.DAGMutation{}, held("control_unconfirmed", "The original DAG caller evidence is unavailable; no replacement was started.")
+		return seam.DAGMutation{}, s.commandAlreadyStarted(begin.Record, "the run's record of who sent it cannot be read")
 	}
-	if err = s.finishReplay(ctx, begin.Job, replayMutationOutcome(&out)); err != nil {
-		return seam.DAGMutation{}, err
-	}
+	s.finishReplay(ctx, begin.Job, replayMutationOutcome(&out))
 	return out, nil
+}
+
+// commandAlreadyStarted is the one refusal command-id dedupe keeps for a
+// repeated retry or create: its first attempt started and the run holds no
+// record of how it ended, so a second paid child admission could follow.
+func (s *Store) commandAlreadyStarted(record jobfiles.DAGReplayRecord, why string) error {
+	s.replayLog().Info("DAG repeated command id not run again", "module", "dag", "command_id", record.CommandID, "run_id", record.RunID, "operation", record.Operation,
+		"cause", why, "effect", "refused; the first attempt is not repeated")
+	return held("command_already_started", "This command id was already started, but "+why+". It is not run again; send a new command id to try again.")
 }

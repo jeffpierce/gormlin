@@ -8,11 +8,9 @@ import (
 	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// replayIdent names the command a replay-history refusal is about, so neither
-// the agent nor the log has to guess which action "must be reconciled".
+// replayIdent names the command a command-history log line is about.
 type replayIdent struct {
 	CommandID string
 	RunID     string
@@ -33,8 +31,8 @@ func replayIdentOfJob(job jobfiles.Job, stage string) replayIdent {
 	return replayIdent{CommandID: r.CommandID, RunID: r.RunID, Operation: r.Operation, Stage: stage}
 }
 
-// replayCause is the classified reason history could not be confirmed, in plain
-// words, and what would clear it.
+// replayCause is the classified reason the command history could not be used,
+// in plain words. It is only ever logged: the command runs without dedupe.
 type replayCause struct {
 	typ, what, clears string
 	level             slog.Level
@@ -46,10 +44,8 @@ func classifyReplayError(err error) replayCause {
 		return replayCause{"replay_not_committed", "the action record changed hands before this call could claim it", "retry the same command_id", slog.LevelWarn}
 	case errors.Is(err, jobfiles.ErrRetainedChanged):
 		return replayCause{"replay_inventory_busy", "the job files changed on every attempt to read the action history (another run is writing job files)", "retry the same command_id; nothing was recorded or started", slog.LevelWarn}
-	case errors.Is(err, jobfiles.ErrWriteUnconfirmed):
-		return replayCause{"replay_write_unconfirmed", "an earlier job-file write has an unconfirmed outcome", "retry that original command with its original command_id so it can be reconciled", slog.LevelError}
 	case errors.Is(err, jobfiles.ErrDAGReplayUnconfirmed):
-		return replayCause{"replay_history_unreadable", "a retained job file is unreadable, misnamed or fails validation, so history cannot be proved complete", "repair or remove the offending job file under the jobs folder (the detail below names the check that failed)", slog.LevelError}
+		return replayCause{"replay_history_unreadable", "a retained job file is unreadable, misnamed or fails validation", "repair or remove the offending job file under the jobs folder (the detail names the check that failed)", slog.LevelError}
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return replayCause{"replay_scan_interrupted", "the request ended while the action history was being read", "retry the same command_id", slog.LevelWarn}
 	}
@@ -67,27 +63,11 @@ func boundedDetail(err error) string {
 	return d
 }
 
-// replayStorageError turns a replay-history storage error into a typed refusal
-// that names the command and the real cause, and logs the decision point.
-func (s *Store) replayStorageError(err error, id replayIdent) error {
-	if errors.Is(err, jobfiles.ErrDAGReplayConflict) {
-		s.replayLog().Info("DAG command id reused for a different request", "module", "dag", "command_id", id.CommandID, "run_id", id.RunID, "operation", id.Operation, "stage", id.Stage, "effect", "refused; nothing started")
-		return conflict("command_reused", fmt.Sprintf("Command ID %q was already used for a different DAG request.", id.CommandID))
-	}
-	c := classifyReplayError(err)
-	detail := boundedDetail(err)
-	s.replayLog().Log(context.Background(), c.level, "DAG action history unconfirmed", "module", "dag", "command_id", id.CommandID, "run_id", id.RunID, "operation", id.Operation, "stage", id.Stage, "cause", c.typ, "detail", detail, "effect", "refused", "clears", c.clears)
-	msg := fmt.Sprintf("DAG action history could not be confirmed for command %q", id.CommandID)
-	if id.RunID != "" {
-		msg += fmt.Sprintf(" (run %s)", id.RunID)
-	}
-	msg += fmt.Sprintf(" at %s: %s. To clear: %s.", id.Stage, c.what, c.clears)
-	if detail != "" {
-		msg += " Detail: " + detail
-	}
-	t := typed(seam.CodeDAGHeld, seam.PhaseValidation, c.typ, msg).(seam.TypedError)
-	t.UnderlyingCause.Message = c.what
-	return t
+// replayConflictError refuses a command id reused for a different request: a
+// real duplicate-or-conflict, and the one refusal the command history keeps.
+func (s *Store) replayConflictError(err error, id replayIdent) error {
+	s.replayLog().Info("DAG command id reused for a different request", "module", "dag", "command_id", id.CommandID, "run_id", id.RunID, "operation", id.Operation, "stage", id.Stage, "cause", boundedDetail(err), "effect", "refused; nothing started")
+	return conflict("command_reused", fmt.Sprintf("Command ID %q was already used for a different DAG request.", id.CommandID))
 }
 
 func (s *Store) replayLog() *slog.Logger {

@@ -19,7 +19,7 @@ func (s *Store) settleStoppedAtLoad(r *runDoc, notices *[]func()) (*runDoc, bool
 		cause := err.Error()
 		*notices = append(*notices, func() {
 			s.log.Warn("dag stopped run not settled at load", "module", "dag", "run_id", r.RunID, "error", cause,
-				"effect", "the run keeps its saved state until it is reconciled")
+				"effect", "the run keeps its saved state; the next stop or the next pass over the run settles it")
 		})
 		return r, false
 	}
@@ -33,7 +33,7 @@ func (s *Store) settleStoppedAtLoad(r *runDoc, notices *[]func()) (*runDoc, bool
 		cause := err.Error()
 		*notices = append(*notices, func() {
 			s.log.Warn("dag stopped run not settled at load", "module", "dag", "run_id", r.RunID, "error", cause,
-				"effect", "the settled run was not saved; it keeps its saved state until it is reconciled")
+				"effect", "the settled run was not saved; it keeps its saved state; the next stop or the next pass over the run settles it")
 		})
 		return r, false
 	}

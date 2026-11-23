@@ -66,7 +66,8 @@ func TestPreparedAdmissionSelectedFailureReachesRecoveryAndDrain(t *testing.T) {
 func exercisePreparedAdmissionRecovery(t *testing.T, original error, recoveryText string, earlier bool) {
 	t.Helper()
 	ctx, root := context.Background(), t.TempDir()
-	log := slog.New(slog.DiscardHandler)
+	logs := &lockedBuffer{}
+	log := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	h, err := homes.Open(root, log)
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +116,6 @@ func exercisePreparedAdmissionRecovery(t *testing.T, original error, recoveryTex
 		t.Fatal(err)
 	}
 	_, err = s.admitTask(ctx, producer, run.RunID, "task", false)
-	var typedErr seam.TypedError
 	if !reflect.DeepEqual(err, original) {
 		t.Fatalf("live result = %v", err)
 	}
@@ -123,22 +123,13 @@ func exercisePreparedAdmissionRecovery(t *testing.T, original error, recoveryTex
 	if reads != 2 {
 		t.Fatalf("preparation and live validation reads = %d", reads)
 	}
-	err = s.RecoverAdmissions(ctx, run.RunID)
-	wantType := "child_prepared_agent_held"
-	if earlier {
-		wantType = "child_admission_unknown"
+	// Recovery no longer holds the run for one unverified admission: it holds
+	// that task and says why in one WARN.
+	if err = s.RecoverAdmissions(ctx, run.RunID); err != nil {
+		t.Fatalf("recovery held the whole run: %v", err)
 	}
-	if !errors.As(err, &typedErr) || typedErr.UnderlyingCause.Type != wantType {
-		rootID, rootErr := h.Jobs.TryAuthorityID(ctx)
-		preparedAdmissions.Lock()
-		action := preparedAdmissions.items[preparedAdmissionKey{root: rootID, run: string(run.RunID), task: "task"}]
-		preparedAdmissions.Unlock()
-		var pending *seam.ChildCreateCommand
-		_ = s.read(run.RunID, func(r *runDoc) error { pending = r.Tasks[0].Attempts[0].AdmissionPending; return nil })
-		t.Fatalf("recovery result = %v; root=%q rootErr=%v action=%+v pending=%+v", err, rootID, rootErr, action, pending)
-	}
-	if !strings.Contains(typedErr.Message, recoveryText) {
-		t.Fatalf("recovery omitted its bounded classification: %v", err)
+	if text := logs.String(); !strings.Contains(text, "DAG task held: child admission unverified") || !strings.Contains(text, recoveryText) {
+		t.Fatalf("recovery omitted its bounded classification %q:\n%s", recoveryText, text)
 	}
 	if entries.reads.Load() != reads {
 		t.Fatal("recovery retried agent preparation")

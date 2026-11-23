@@ -49,7 +49,7 @@ func replayMutationOutcome(m *seam.DAGMutation) dagReplayOutcome {
 // findOrBeginReplay is the command-id dedupe for create and retry: one keyed
 // read of the retained record this command id names, and if there is none, one
 // write of the intent. It never scans the retained jobs. If the history cannot
-// be read or written (an unreadable job file, an unconfirmed write) the command
+// be read or written (an unreadable job file, a failed write) the command
 // fails OPEN: it runs with no record (begin.Job.ID is empty and finishReplay
 // does nothing), and the WARN "DAG command history unavailable; running without
 // dedupe" says why. A command id reused for a different request is the one
@@ -65,7 +65,7 @@ func (s *Store) findOrBeginReplay(ctx context.Context, req jobfiles.DAGReplayReq
 	case err == nil:
 		return begin, nil
 	case errors.Is(err, jobfiles.ErrDAGReplayConflict):
-		return jobfiles.DAGReplayBegin{}, s.replayStorageError(err, replayIdentOfRequest(req, "find"))
+		return jobfiles.DAGReplayBegin{}, s.replayConflictError(err, replayIdentOfRequest(req, "find"))
 	case ctx.Err() != nil:
 		return jobfiles.DAGReplayBegin{}, ctx.Err()
 	}
@@ -78,12 +78,6 @@ func (s *Store) findOrBeginReplay(ctx context.Context, req jobfiles.DAGReplayReq
 func (s *Store) findOrBeginReplayKeyed(ctx context.Context, jobs *jobfiles.Store, req jobfiles.DAGReplayRequest) (jobfiles.DAGReplayBegin, error) {
 	var begin jobfiles.DAGReplayBegin
 	job, record, found, err := jobs.FindDAGReplay(ctx, req)
-	if errors.Is(err, jobfiles.ErrWriteUnconfirmed) {
-		// Only the exact original attempted command envelope may be resolved.
-		if jobs.ReconcileDAGReplayWrite(ctx, req) == nil {
-			job, record, found, err = jobs.FindDAGReplay(ctx, req)
-		}
-	}
 	if err != nil {
 		return begin, err
 	}
@@ -125,7 +119,7 @@ func decodeReplayOutcome(record jobfiles.DAGReplayRecord) (seam.DAGMutation, err
 	dec := json.NewDecoder(bytes.NewReader(record.CanonicalResult))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&out); err != nil || (out.Mutation == nil) == (out.Refusal == nil) {
-		return seam.DAGMutation{}, held("replay_result_unconfirmed", "The original DAG action result is unavailable.")
+		return seam.DAGMutation{}, held("replay_result_unreadable", "This command id already ran, but its saved result cannot be read. It is not run again; send a new command id if you need it done again.")
 	}
 	if record.Phase == "refusal" && out.Refusal != nil {
 		return seam.DAGMutation{}, *out.Refusal
@@ -134,26 +128,32 @@ func decodeReplayOutcome(record jobfiles.DAGReplayRecord) (seam.DAGMutation, err
 		string(out.Mutation.RunID) == record.RunID && restoreMutationActor(out.Mutation, out.RecoveryActor) {
 		return *out.Mutation, nil
 	}
-	return seam.DAGMutation{}, held("replay_result_unconfirmed", "The original DAG action result does not match its command.")
+	return seam.DAGMutation{}, held("replay_result_unreadable", "This command id already ran, but its saved result does not match the command. It is not run again; send a new command id if you need it done again.")
 }
 
-// finishReplay writes a bounded result only after the actual action returns.
-// A failed or uncertain result write is never permission to repeat the action.
-func (s *Store) finishReplay(ctx context.Context, intent jobfiles.Job, outcome dagReplayOutcome) error {
+// finishReplay saves a bounded result after the action returned. The action
+// has already happened, so a result that cannot be saved is a WARN, never an
+// error to the caller: the caller gets the real outcome, and a repeat of the
+// command id is answered from the run's own saved record (reconcileCreateReplay,
+// reconcileControlReplay) or is not run again.
+func (s *Store) finishReplay(ctx context.Context, intent jobfiles.Job, outcome dagReplayOutcome) {
 	if intent.ID == "" {
-		return nil // no record was kept for this command (findOrBeginReplay failed open)
+		return // no record was kept for this command (findOrBeginReplay failed open)
 	}
+	id := replayIdentOfJob(intent, "complete_result_write")
 	raw, err := json.Marshal(outcome)
-	if err != nil || len(raw) > 16<<10 {
-		return held("replay_result_unconfirmed", "The original DAG result could not be retained; do not repeat the action.")
+	if err == nil && len(raw) > 16<<10 {
+		err = errors.New("result is larger than the 16 KB the command record keeps")
 	}
-	jobs, err := s.jobs()
+	if err == nil {
+		var jobs *jobfiles.Store
+		if jobs, err = s.jobs(); err == nil {
+			var completion jobfiles.DAGReplayCompletion
+			err = jobs.CompleteDAGReplay(ctx, intent, jobfiles.DAGReplayResult{CanonicalResult: raw, Refused: outcome.Refusal != nil}, &completion)
+		}
+	}
 	if err != nil {
-		return err
+		s.replayLog().Warn("DAG command result not saved", "module", "dag", "command_id", id.CommandID, "run_id", id.RunID, "operation", id.Operation,
+			"cause", boundedDetail(err), "effect", "the caller still gets the outcome; the command was done and is not run again")
 	}
-	var completion jobfiles.DAGReplayCompletion
-	if err = jobs.CompleteDAGReplay(ctx, intent, jobfiles.DAGReplayResult{CanonicalResult: raw, Refused: outcome.Refusal != nil}, &completion); err != nil {
-		return s.replayStorageError(err, replayIdentOfJob(intent, "complete_result_write"))
-	}
-	return nil
 }

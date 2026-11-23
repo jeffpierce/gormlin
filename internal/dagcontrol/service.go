@@ -178,7 +178,7 @@ func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapse
 		s.cfg.Logger.Log(context.Background(), level, "DAG run parked: its parent conversation no longer exists", "receipt", true, "run_id", run, "run_state", state, "cause", reason,
 			"effect", "the run is not advanced or reconciled")
 	} else if prior.reason != reason {
-		s.cfg.Logger.Warn("DAG reconciliation held", "run_id", run, "cause", reason, "detail", causeDetail(err), "elapsed", elapsed, "effect", "run not advanced; retrying")
+		s.cfg.Logger.Warn("DAG reconciliation held", "run_id", run, "cause", reason, "stage", stage, "detail", causeDetail(err), "elapsed", elapsed, "retry_in", delay, "effect", "this run was not advanced at the "+stage+" step; it is tried again after retry_in, other runs continue")
 	}
 	if len(s.holds) >= 4096 {
 		clear(s.holds)

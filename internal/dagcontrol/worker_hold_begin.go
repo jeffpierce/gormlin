@@ -10,13 +10,20 @@ import (
 
 // A storage failure at the commit boundary may leave a durable hold. Keep its
 // owner parked and replay the same operation/call instead of returning an error
-// that the provider could interpret as permission to continue.
+// that the provider could interpret as permission to continue. The retries back
+// off from 1 s to 30 s; the first failure (and a change of cause) is one WARN,
+// and the success after failures is one INFO, so a long outage is not a line
+// every second.
 func (s *Service) beginWorkerHold(ctx context.Context, actor seam.DAGWorkerIdentity, request seam.DAGHoldRequest) (seam.DAGHoldSnapshot, error) {
-	var lastWarning time.Time
 	var lastCause string
+	delay, failures, started := time.Second, 0, time.Now()
 	for {
 		hold, err := s.cfg.Store.BeginHold(ctx, actor, request)
 		if err == nil {
+			if failures > 0 {
+				s.cfg.Logger.Info("DAG hold recorded after retries", "operation_id", actor.OperationID, "tool_call_id", actor.ToolCallID,
+					"hold_id", hold.HoldID, "failures", failures, "waited_ms", time.Since(started).Milliseconds())
+			}
 			return hold, nil
 		}
 		if ctx.Err() != nil {
@@ -29,13 +36,16 @@ func (s *Service) beginWorkerHold(ctx context.Context, actor seam.DAGWorkerIdent
 				return seam.DAGHoldSnapshot{}, err
 			}
 		}
-		currentCause := cause(err)
-		if currentCause != lastCause || time.Since(lastWarning) >= time.Minute {
-			s.cfg.Logger.Warn("DAG hold admission uncertain; worker remains parked", "operation_id", actor.OperationID,
-				"tool_call_id", actor.ToolCallID, "cause", currentCause, "effect", "worker waits; admission retried")
-			lastCause, lastWarning = currentCause, time.Now()
+		failures++
+		if currentCause := cause(err); currentCause != lastCause {
+			s.cfg.Logger.Warn("DAG hold could not be recorded; worker stays parked", "operation_id", actor.OperationID,
+				"tool_call_id", actor.ToolCallID, "cause", currentCause, "detail", causeDetail(err), "effect", "the worker waits and the record is retried with backoff up to 30 s")
+			lastCause = currentCause
 		}
-		timer := time.NewTimer(time.Second)
+		timer := time.NewTimer(delay)
+		if delay *= 2; delay > 30*time.Second {
+			delay = 30 * time.Second
+		}
 		select {
 		case <-ctx.Done():
 			timer.Stop()

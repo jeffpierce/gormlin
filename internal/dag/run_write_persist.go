@@ -2,9 +2,7 @@ package dag
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 )
@@ -57,23 +55,19 @@ func (s *Store) persistRunFile(r, prior *runDoc, notices *[]func()) (attempted b
 }
 
 // settleUnknownRunWrite resolves a run write whose outcome is unknown: it
-// clears the Jobs retained-write marker, reads the run file back and compares
-// it with the body that was being written. It logs
+// reads the run file back and compares it with the body that was being written. It logs
 // "dag run write unconfirmed resolved by reload" with the outcome. The registry
 // is never poisoned: nothing here blocks another run, the run list or a new run.
 func (s *Store) settleUnknownRunWrite(jobs *jobfiles.Store, r, prior *runDoc, body []byte, writeErr error, notices *[]func()) (unresolved, landed bool, adopted *runDoc) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	id := string(r.RunID)
 	cause := ""
 	if writeErr != nil {
 		cause = writeErr.Error()
 	}
-	cleared, clearErr := jobs.ForgetUncertainWrite(ctx, id)
 	job, archived, readErr := jobs.ReadRetained(id)
 	outcome := "not_landed"
 	switch {
-	case clearErr != nil || readErr != nil:
+	case readErr != nil:
 		outcome, unresolved = "reload_failed", true
 	case archived:
 		outcome, unresolved = "archived_meanwhile", true
@@ -91,9 +85,7 @@ func (s *Store) settleUnknownRunWrite(jobs *jobfiles.Store, r, prior *runDoc, bo
 		}
 	}
 	detail := ""
-	if clearErr != nil {
-		detail = clearErr.Error()
-	} else if readErr != nil {
+	if readErr != nil {
 		detail = readErr.Error()
 	}
 	*notices = append(*notices, func() {
@@ -102,7 +94,7 @@ func (s *Store) settleUnknownRunWrite(jobs *jobfiles.Store, r, prior *runDoc, bo
 			log = s.log.Warn
 		}
 		log("dag run write unconfirmed resolved by reload", "module", "dag", "run_id", id, "outcome", outcome, "write_error", cause,
-			"marker_cleared", cleared, "reload_error", detail, "effect", "the run carries on from what is on disk; no other run, list or new run was blocked")
+			"reload_error", detail, "effect", "the run carries on from what is on disk; no other run, list or new run was blocked")
 	})
 	return unresolved, landed, adopted
 }
