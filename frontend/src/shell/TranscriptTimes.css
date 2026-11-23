@@ -1,0 +1,24 @@
+/* Turn duration beside the turn's start time; tool-row clock time beside its duration. */
+.gormlinTranscript__turnTime {
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-11-5);
+  font-variant-numeric: tabular-nums;
+}
+.gormlinTranscript__turnTime::before { content: '\00b7\0020'; white-space: pre; }
+
+.toolCallRow__time {
+  color: var(--color-text-secondary);
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.layout[data-shell-mode='compact'] .toolCallRow__time { font-size: var(--font-size-11); }
+.toolCallRow__duration { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+@media (forced-colors: active) {
+  .gormlinTranscript__turnTime, .toolCallRow__time { color: CanvasText; }
+}

@@ -22,6 +22,7 @@ import { TranscriptWaitingRow } from './TranscriptWaitingRow';
 import type { WaitingReply } from './conversationWaitingReply';
 import { markdownText, transcriptSendAgainSource } from './transcriptSendAgainSource';
 import { TranscriptHandoffCard, isRolloverHandoff } from './TranscriptHandoffCard';
+import { MessageTime, TurnDuration, onlyTimedToolRows } from './TranscriptTimes';
 
 /*
  * Design: centred measure; tool calls are single 26-34px rows, not bordered
@@ -51,7 +52,14 @@ export interface TranscriptProvenance {
 /** Host chronology; timestamps may be displayed, never used as ordering keys. */
 export interface TranscriptChronology {
   readonly groupId: string;
+  /** When the turn was accepted. A row's own start is rowAt. */
   readonly createdAt: string;
+  /** When this row itself began (the frame that made it); absent for rows restored from a saved transcript. */
+  readonly rowAt?: string;
+  /** When the turn's terminal frame arrived; absent while it runs or when the turn was restored from a saved transcript. */
+  readonly endedAt?: string;
+  /** The host still has this turn in flight. */
+  readonly running?: boolean;
   readonly generation?: number;
   readonly sequence?: number;
   readonly source: 'baseline' | 'retained';
@@ -164,14 +172,6 @@ function inputLabel(provenance: TranscriptProvenance | undefined, accumulated = 
   }
 }
 
-function MessageTime({ createdAt }: { createdAt?: string }) {
-  if (!createdAt || !Number.isFinite(Date.parse(createdAt))) return null;
-  const timestamp = new Date(createdAt);
-  return <time className="gormlinTranscript__time" dateTime={createdAt} title={timestamp.toLocaleString()}>
-    {timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-  </time>;
-}
-
 function TranscriptSegmentView<TToolCall>({ segment, renderToolCall, parentConversationId, parentMessageId, toolCallContext, onOpenChildResult, onOpenLink, thinkingDefaultOpen, failed, plain }: {
   segment: TranscriptSegment<TToolCall>;
   renderToolCall: TranscriptProps<TToolCall>['renderToolCall'];
@@ -249,7 +249,8 @@ export function Transcript<TToolCall = unknown>({ messages, renderToolCall, pare
     setAnnouncementID(waitingReply.operationId);
   }, [waitingReply?.operationId]);
   const announceWaiting = waitingReply !== null && waitingReply !== undefined && announcementID === waitingReply.operationId;
-  const labeled = turnRoutes && turnRoutes.size > 0 ? firstAssistantPerOperation(presentation.messages) : undefined;
+  const firstOfTurn = firstAssistantPerOperation(presentation.messages);
+  const labeled = turnRoutes && turnRoutes.size > 0 ? firstOfTurn : undefined;
   const agentLabel = assistantLabel.startsWith('agent:') ? assistantLabel.split(':')[1] || assistantLabel : assistantLabel;
   return (
     <div className="gormlinTranscript" data-empty={messages.length === 0} role={live ? 'log' : 'region'} aria-live={live ? undefined : 'off'} aria-label="Conversation transcript" onKeyDown={onMessageNavKeyDown}>
@@ -268,7 +269,8 @@ export function Transcript<TToolCall = unknown>({ messages, renderToolCall, pare
             <div className="gormlinTranscript__heading">
               {message.role === 'assistant' ? <>
                 <AppliedAgentInstructions definition={message.chronology?.agentDefinition} label={agentLabel} />
-                <MessageTime createdAt={message.chronology?.createdAt} />
+                {!onlyTimedToolRows(message) && <MessageTime createdAt={message.chronology?.rowAt ?? message.chronology?.createdAt} />}
+                {firstOfTurn.has(message.id) && <TurnDuration createdAt={message.chronology?.createdAt} endedAt={message.chronology?.endedAt} running={message.chronology?.running} />}
                 {labeled?.has(message.id) && <TurnRouteLabel route={turnRoutes?.get(message.chronology?.operationId ?? '')} />}
               </> : <span className="gormlinTranscript__humanHeading">
                 <span className="gormlinTranscript__roleLabel">{inputLabel(message.chronology?.provenance, message.accumulatedInput)}</span>{message.chronology?.provenance?.transport === 'discord' && <DiscordMark />}<MessageTime createdAt={message.chronology?.createdAt} />

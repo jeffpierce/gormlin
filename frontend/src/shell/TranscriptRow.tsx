@@ -23,7 +23,10 @@ export interface TranscriptRowProps {
   readonly ariaLabel: string;
   readonly stateWord?: string;
   readonly stateColor?: string;
-  readonly duration?: string;
+  /** When the row began (a <time>), shown before the duration. */
+  readonly time?: ReactNode;
+  /** How long it took, or a live counter while it runs. */
+  readonly duration?: ReactNode;
   readonly expanded: boolean;
   readonly onToggle: () => void;
   readonly stateKind?: string;
@@ -39,7 +42,7 @@ export interface TranscriptRowProps {
   readonly children?: ReactNode;
 }
 
-export function TranscriptRow({ kind, glyph, name, summary, ariaLabel, stateWord, stateColor, duration, expanded, onToggle, stateKind,
+export function TranscriptRow({ kind, glyph, name, summary, ariaLabel, stateWord, stateColor, time, duration, expanded, onToggle, stateKind,
   toolCallId, contextMenuInput, contextMenuOutput, contextMenuMessageId, contextMenuMarkdown,
   contextMenuFailed, action, children }: TranscriptRowProps) {
   const focusRing = useFocusRing({ className: 'toolCallRow__toggle target-size' });
@@ -48,6 +51,7 @@ export function TranscriptRow({ kind, glyph, name, summary, ariaLabel, stateWord
     <span className="toolCallRow__status" aria-hidden="true">{glyph}</span>
     <span className="toolCallRow__name">{name}</span><span className="toolCallRow__summary">{summary}</span>
     {stateWord !== undefined && <span className="toolCallRow__stateWord" style={stateColor ? { color: stateColor } : undefined}>{stateWord}</span>}
+    {time}
     {duration !== undefined && duration !== '' && <span className="toolCallRow__duration">{duration}</span>}
     <svg className="toolCallRow__chevron" data-gormlin-icon="chevron" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" /></svg>
   </button>;

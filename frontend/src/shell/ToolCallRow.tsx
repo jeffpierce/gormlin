@@ -7,6 +7,8 @@ import { stateFor } from '../state-vocab';
 import type { ToolResultArtifactRef, ToolResultBlock } from './transcriptModel';
 import { ToolResultAudit, ToolResultContent } from './ToolResultContent';
 import { TranscriptRow } from './TranscriptRow';
+import { LiveElapsed } from './TranscriptTimes';
+import { elapsedBetween, formatClock, formatDuration, formatFullDate, spokenDuration } from './transcriptTiming';
 import './ToolCallRow.css';
 import './ToolCallRowCompact.css';
 
@@ -17,6 +19,11 @@ export interface ToolCallRowProps {
   readonly detail: string;
   readonly stateWord?: string;
   readonly durationMs?: number;
+  /** When the host saw this call start (its tool.started frame), and finish (tool.completed). */
+  readonly startedAt?: string;
+  readonly completedAt?: string;
+  /** The call is still running: show a live counter instead of a duration. */
+  readonly running?: boolean;
   readonly expanded: boolean;
   readonly onToggle: () => void;
   readonly toolCallId?: string;
@@ -31,11 +38,6 @@ export interface ToolCallRowProps {
   readonly action?: ReactNode;
   /** The status in words for assistive technology, when the vocabulary word would not be true (a command moved to the background). */
   readonly spokenState?: string;
-}
-
-function formatDuration(durationMs: number | undefined): string {
-  if (durationMs === undefined) return '';
-  return durationMs < 1000 ? `${durationMs}ms` : `${(durationMs / 1000).toFixed(1)}s`;
 }
 
 function hostMetadataPreview(value: unknown): Record<string, string | number | boolean> | undefined {
@@ -58,12 +60,18 @@ function inputText(value: unknown): string {
 }
 
 export function ToolCallRow({
-  status, name, summary, detail, stateWord, durationMs, expanded, onToggle, toolCallId, arguments: input,
+  status, name, summary, detail, stateWord, durationMs, startedAt, completedAt, running, expanded, onToggle, toolCallId, arguments: input,
   contextMenuInput, contextMenuOutput,
   blocks, resultMetadata, originalResult, structuredContent, action, spokenState,
 }: ToolCallRowProps) {
   const [auditOpen, setAuditOpen] = useState(false);
-  const duration = formatDuration(durationMs);
+  const tookMs = durationMs ?? elapsedBetween(startedAt, completedAt);
+  const live = running === true && formatClock(startedAt) !== '';
+  const clock = formatClock(startedAt, true);
+  const time = clock === '' ? undefined : <time className="toolCallRow__time" dateTime={startedAt} title={formatFullDate(startedAt)}>{clock}</time>;
+  const duration = live ? <LiveElapsed startedAt={startedAt!} /> : formatDuration(tookMs);
+  // The row's accessible name carries the times (the visible ones sit inside the named button).
+  const spokenTimes = `${clock === '' ? '' : `, started ${formatFullDate(startedAt)}`}${live ? ', still running' : tookMs === undefined ? '' : `, took ${spokenDuration(tookMs)}`}`;
   const hasOutputBlocks = (blocks?.length ?? 0) > 0;
   const outputFallback = detail || (status.word.toLowerCase() === 'running'
     ? 'The tool is still running; no output yet.'
@@ -75,11 +83,11 @@ export function ToolCallRow({
   const statusWord = spokenState ?? status.word;
   const spokenStatus = summary.toLowerCase().includes(statusWord.toLowerCase()) ? '' : ` · ${statusWord}`;
   const labelledStateWord = visibleStateWord !== undefined && visibleStateWord.toLowerCase() !== statusWord.toLowerCase() ? visibleStateWord : undefined;
-  const ariaLabel = `${name}: ${summary}${spokenStatus}${labelledStateWord === undefined ? '' : `, ${labelledStateWord}`}`;
+  const ariaLabel = `${name}: ${summary}${spokenStatus}${labelledStateWord === undefined ? '' : `, ${labelledStateWord}`}${spokenTimes}`;
   return <TranscriptRow kind="tool" stateKind={status.kind} toolCallId={toolCallId} contextMenuInput={contextMenuInput} contextMenuOutput={contextMenuOutput}
     glyph={<StatusIndicator state={status} showWord={false} />}
     name={name} summary={summary} ariaLabel={ariaLabel} stateWord={visibleStateWord} stateColor={status.textColorToken}
-    duration={duration} expanded={expanded} onToggle={onToggle} action={action}>
+    time={time} duration={duration} expanded={expanded} onToggle={onToggle} action={action}>
     <div className="toolCallRow__auditLabel">Input</div><pre className="toolCallRow__sourceText">{inputText(input)}</pre>
     <div className="toolCallRow__auditLabel">Output</div>{hasOutputBlocks
       ? <ToolResultContent blocks={blocks ?? []} />
