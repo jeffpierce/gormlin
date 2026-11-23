@@ -100,8 +100,6 @@ type TranscriptFiles struct {
 	// locks are the per-conversation commit and state locks
 	// (transcript_conv_locks.go); there is no store-wide transcript lock.
 	locks convLocks
-	// pinMu serializes work replay pins, which hold every state lock at once.
-	pinMu sync.Mutex
 	// mapMu guards open, uncertain and uncertainEpoch and nothing else. It is
 	// held for map operations only, never across I/O or a conversation lock;
 	// use the accessors in transcript_conv_locks.go.
