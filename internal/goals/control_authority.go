@@ -46,6 +46,12 @@ func authorizeLifecycle(g *goal, c seam.GoalCommand, caller seam.GoalCommandCont
 	return nil
 }
 
+// RefuseOtherAgentStop is the refusal for an agent stopping a goal of another agent; the runtime
+// uses it when it learns the owner before the save (goalruntime/stop_first.go).
+func RefuseOtherAgentStop() error {
+	return refuse(seam.CodeJobInvalid, "goals: this goal belongs to another agent; only its own agent or the operator may stop it")
+}
+
 // pausedBy is the receipt of the pause that put a paused goal in that state.
 func pausedBy(g *goal) *seam.GoalReceipt {
 	for i := len(g.body.Receipts) - 1; i >= 0; i-- {

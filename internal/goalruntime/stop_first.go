@@ -49,6 +49,12 @@ func (r *Runtime) stopGoal(ctx context.Context, command seam.GoalCommand, caller
 		"operations", len(observations), "elapsed_ms", time.Since(arrived).Milliseconds())
 	var effectErr error
 	page, readErr := r.store.ReadGoal(ctx, seam.GoalReadQuery{GoalID: goalID, PrincipalID: caller.PrincipalID, Limit: 1})
+	if readErr == nil && len(page.Goals) == 1 && caller.Actor == seam.GoalActorPrimaryAgent && page.Goals[0].Target.StandingAgentID != caller.StandingAgentID {
+		// BeginGoalStop only saw this process's captured operations; a goal with none running is
+		// checked here, before its children and Jobs runs are ended (the save would refuse it anyway).
+		log.Info("goal stop refused", "module", "goals", "receipt", true, "goal_id", goalID, "command_id", command.CommandID, "actor", caller.Actor, "cause", "goal_belongs_to_another_agent")
+		return seam.GoalReceipt{}, goals.RefuseOtherAgentStop()
+	}
 	if readErr == nil && len(page.Goals) == 1 {
 		caller.ActiveOperations = append(append([]seam.GoalOperationReference(nil), begin.Operations...), page.Goals[0].OperationRefs...)
 		caller.ChildOriginRefs = append([]seam.GoalChildOriginReference(nil), page.Goals[0].ChildOriginRefs...)
