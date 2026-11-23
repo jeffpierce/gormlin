@@ -1,8 +1,9 @@
 // Package joblifecycle is the one place a job is archived, unarchived or
 // deleted. jobfiles moves the files; this package then makes every in-process
 // copy of that job's state agree, by asking the owner of the job's declared
-// kind to drop or pick the job back up. Every action is an operator or agent
-// action; nothing archives or deletes a job on its own.
+// kind to drop or pick the job back up. Every action is an operator, agent or
+// storage-sweep action (the "by" of its log line says which); the sweep archives
+// by age and deletes only through DeleteArchived.
 package joblifecycle
 
 import (

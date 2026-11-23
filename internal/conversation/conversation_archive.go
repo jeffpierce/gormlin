@@ -113,54 +113,6 @@ func (s *Store) archiveQuiet(ctx context.Context, cmd seam.ConversationArchiveCo
 	return s.archiveQuietSized(ctx, cmd, lineage, &sizes)
 }
 
-// archiveQuietSized is archiveQuiet that also says how many bytes the transcript was and was stored as.
-func (s *Store) archiveQuietSized(ctx context.Context, cmd seam.ConversationArchiveCommand, lineage []seam.OpaqueID, sizes *archiveSizes) (seam.ConversationArchiveReply, error) {
-	hub.action.Lock()
-	defer hub.action.Unlock()
-	files, err := s.archiveFiles()
-	if err != nil {
-		return s.refuseArchive("archive", cmd, err)
-	}
-	facts, archived, err := s.archiveTarget(ctx, files, cmd.ConversationID)
-	if err != nil {
-		return s.refuseArchive("archive", cmd, err)
-	}
-	rep := seam.ConversationArchiveReply{ConversationID: cmd.ConversationID, Action: "archive", Title: facts.Title, Kind: conversationKind(ctx, facts)}
-	if archived {
-		s.logArchive("archive applied", cmd, rep, "decision", "already_archived", "cause", "transcript_in_archive")
-		return rep, nil
-	}
-	release, err := acquireChoiceTransaction(ctx, cmd.ConversationID)
-	if err != nil {
-		return s.refuseArchive("archive", cmd, err)
-	}
-	defer release()
-	releaseLease, err := s.lockArchiveLineage(ctx, cmd.ConversationID, lineage, "archive")
-	if errors.Is(err, errLineageStillWriting) {
-		return rep, err
-	}
-	if err != nil {
-		return s.refuseArchive("archive", cmd, err)
-	}
-	defer releaseLease()
-	moved, err := files.moveToArchiveSized(string(cmd.ConversationID))
-	if err != nil {
-		return s.refuseArchive("archive", cmd, err)
-	}
-	*sizes = moved
-	dropped, err := dropConversationState(cmd.ConversationID, false)
-	mainMoved, routeErr := s.moveRoutesOff(ctx, cmd.ConversationID, "archived")
-	s.logArchive("archived", cmd, rep, "original_bytes", sizes.original, "compressed_bytes", sizes.compressed, "tabs_removed", dropped.tabs, "attachments_closed", dropped.attachments, "frames_dropped", dropped.frames,
-		"memory_dropped", dropped.memory, "main_moved_for", mainMoved)
-	if err != nil {
-		return s.refuseArchive("archive", cmd, fmt.Errorf("archived, but the saved tabs could not be updated: %w", err))
-	}
-	if routeErr != nil {
-		return s.refuseArchive("archive", cmd, fmt.Errorf("archived, but a new Main could not be started for its agent: %w", routeErr))
-	}
-	return rep, nil
-}
-
 // UnarchiveConversation moves the transcript back; the catalog lists it again,
 // work held for it resumes, and the messages it had queued come back for review.
 // One that is already active is answered as unarchived.
@@ -227,6 +179,12 @@ func (s *Store) deleteWhenQuiet(ctx context.Context, cmd seam.ConversationArchiv
 }
 
 func (s *Store) deleteQuiet(ctx context.Context, cmd seam.ConversationArchiveCommand, lineage []seam.OpaqueID) (seam.ConversationArchiveReply, error) {
+	return s.deleteQuietGated(ctx, cmd, lineage, nil)
+}
+
+// deleteQuietGated is deleteQuiet with an optional gate run under hub.action once the conversation's place
+// (active or archived) is known and before anything is removed. A gate that returns an error refuses the delete.
+func (s *Store) deleteQuietGated(ctx context.Context, cmd seam.ConversationArchiveCommand, lineage []seam.OpaqueID, gate func(files *TranscriptFiles, archived bool) error) (seam.ConversationArchiveReply, error) {
 	hub.action.Lock()
 	defer hub.action.Unlock()
 	files, err := s.archiveFiles()
@@ -238,6 +196,11 @@ func (s *Store) deleteQuiet(ctx context.Context, cmd seam.ConversationArchiveCom
 		return s.refuseArchive("delete", cmd, err)
 	}
 	rep := seam.ConversationArchiveReply{ConversationID: cmd.ConversationID, Action: "delete", Title: facts.Title, Kind: conversationKind(ctx, facts)}
+	if gate != nil {
+		if err = gate(files, archived); err != nil {
+			return s.refuseArchive("delete", cmd, err)
+		}
+	}
 	release, err := acquireChoiceTransaction(ctx, cmd.ConversationID)
 	if err != nil {
 		return s.refuseArchive("delete", cmd, err)

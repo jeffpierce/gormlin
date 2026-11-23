@@ -1,29 +1,18 @@
 package storagesweep
 
 import (
-	"context"
 	"testing"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
-	"github.com/jeffpierce/gormlin/internal/jobs"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// Reviewer's reproduction (R4): a command job archived, restored and archived again by a person gets a new retention
+// period. The archive time is written by the lifecycle's own move, so the second archive replaces the first one.
 func TestManualRearchiveStartsANewRetentionPeriod(t *testing.T) {
 	e := newEnv(t)
 	const id = "rearchived"
-	if err := e.life.RegisterDeleteGuard(seam.StorageKindCommand, func(ctx context.Context, job jobfiles.Job) error {
-		return goals.VerifyCommandJobDisposition(ctx, e.jobs, job)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.life.SetDeleteFence(seam.StorageKindCommand, func(ctx context.Context, job jobfiles.Job) (func(), error) {
-		return nil, jobs.VerifyDeleteResult(ctx, job, nil)
-	}); err != nil {
-		t.Fatal(err)
-	}
 	record := seam.JobRecord{JobTarget: seam.JobTarget{JobID: id, JobAttemptID: "attempt"}, ReceiptID: "receipt", State: seam.JobTerminal}
 	e.write(id, seam.StorageKindCommand, jobfiles.StateDone, map[string]any{"record": record})
 	e.advance(25 * time.Hour)

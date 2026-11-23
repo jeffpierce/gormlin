@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 )
@@ -12,6 +13,38 @@ import (
 func (s *Service) Delete(id, by string) error { return s.DeleteContext(context.Background(), id, by) }
 
 func (s *Service) DeleteContext(ctx context.Context, id, by string) error {
+	return s.deleteContext(ctx, id, by, nil)
+}
+
+// DeleteArchived is the delete the storage sweep uses. It removes a job only if the job is in the
+// archive right now and was archived before archivedBefore; a job that is active (it was restored), or
+// was archived again later, or has no recorded archive time, is refused with an error that satisfies
+// errors.Is for jobfiles.ErrNotArchived, ErrArchivedTooRecently or ErrArchiveAgeUnknown, and nothing is
+// removed. The placement is read and the removal committed under the same locks that place the job, so
+// there is no gap in which a restore can be missed. Every guard of the kind still runs, in unattended
+// mode (jobfiles.UnattendedDelete): a result that was not delivered refuses the delete.
+func (s *Service) DeleteArchived(ctx context.Context, id, by string, archivedBefore time.Time) error {
+	if ctx == nil {
+		return fmt.Errorf("job deletion requires a context")
+	}
+	return s.deleteContext(jobfiles.WithUnattendedDelete(ctx), id, by, &archivedBefore)
+}
+
+func (s *Service) archiveGateRefusal(ctx context.Context, id string, inArchive bool, before time.Time) error {
+	if !inArchive {
+		return fmt.Errorf("job %s: %w", id, jobfiles.ErrNotArchived)
+	}
+	at, err := s.jobs.ArchivedAt(ctx, id)
+	switch {
+	case err != nil:
+		return fmt.Errorf("job %s: %w", id, err)
+	case !at.Before(before):
+		return fmt.Errorf("job %s: %w (archived %s)", id, jobfiles.ErrArchivedTooRecently, at.Format(time.RFC3339))
+	}
+	return nil
+}
+
+func (s *Service) deleteContext(ctx context.Context, id, by string, archivedBefore *time.Time) error {
 	if ctx == nil {
 		return fmt.Errorf("job deletion requires a context")
 	}
@@ -87,7 +120,14 @@ func (s *Service) DeleteContext(ctx context.Context, id, by string) error {
 	job, pending := s.pendingDeletes[id]
 	if !pending {
 		var err error
-		job, _, err = s.find(id)
+		var inArchive bool
+		job, inArchive, err = s.find(id)
+		if err == nil && archivedBefore != nil {
+			// An early refusal that skips the guards of a job that is not due; CommitArchived decides again under the placement lock.
+			if refusal := s.archiveGateRefusal(ctx, id, inArchive, *archivedBefore); refusal != nil {
+				return fail("delete", id, by, refusal)
+			}
+		}
 		if err != nil {
 			if !jobfiles.IsMissing(err) {
 				return fail("delete", id, by, err)
@@ -164,7 +204,11 @@ func (s *Service) DeleteContext(ctx context.Context, id, by string) error {
 			return fail("delete", id, by, err)
 		}
 		attempted = true
-		notifyFiles, err = verification.Commit(job, by)
+		if archivedBefore != nil {
+			notifyFiles, err = verification.CommitArchived(job, by, *archivedBefore)
+		} else {
+			notifyFiles, err = verification.Commit(job, by)
+		}
 		if releaseFence != nil {
 			releaseFence()
 			releaseFence = nil

@@ -86,7 +86,7 @@ func NewStore(l *homes.Homes, _ objects.Store, jobs seam.JobRepository, log *slo
 		files = l.Files
 		placement = l.Jobs
 		if placement != nil {
-			scan = placement.ScanRetainedKind
+			scan = placement.ScanRetainedHot
 		}
 		if files != nil {
 			appendLine = files.AppendJSONL

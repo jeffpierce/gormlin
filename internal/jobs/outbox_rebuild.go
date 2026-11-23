@@ -219,25 +219,17 @@ func (s *Store) retainedDeliveryBodies() ([]body, error) {
 	if err != nil {
 		return nil, err
 	}
-	archived, err := s.jobs.ListArchived(Kind)
-	if err != nil {
-		return nil, err
-	}
 	seen := map[seam.OpaqueID]bool{}
 	for _, b := range out {
 		seen[b.Record.JobID] = true
 	}
-	for _, file := range archived {
-		if seen[seam.OpaqueID(file.ID)] {
-			continue
-		}
-		b, err := decodeBody(file, seam.JobTarget{})
-		if err != nil {
-			s.log.Warn("archived job result unreadable", "job_id", file.ID, "cause", err.Error())
-			continue
-		}
-		out = append(out, b)
+	// Archived jobs are listed by name and read only when they could still owe a delivery; one this process
+	// has read and found settled is not read again (outbox_archived.go).
+	archived, err := s.archivedDeliveryBodies(context.Background(), seen)
+	if err != nil {
+		return nil, err
 	}
+	out = append(out, archived...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Record.CreatedAt.Before(out[j].Record.CreatedAt) })
 	return out, nil
 }

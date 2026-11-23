@@ -1,9 +1,12 @@
 // Package storagesweep is the background cleanup that keeps old finished work out of the hot
 // directories (gormlin:166, ruling gormlin:168 option C). It decides what is old enough and
 // safe to touch, then calls the code that already archives and deletes: joblifecycle's Archive
-// and Delete move a job's envelope and sidecars into jobs/archive/ by rename (nothing is
-// compressed), and the conversation store's ArchiveForStorageSweep gzips an idle transcript.
-// This package never moves, compresses or removes a job or transcript itself.
+// moves a job's envelope and sidecars into jobs/archive/ by rename (nothing is compressed) and
+// records when; its DeleteArchived removes only a job that is archived right now and old enough;
+// the conversation store's ArchiveForStorageSweep gzips an idle transcript and its
+// DeleteArchivedForStorageSweep removes an archived one. Every check that decides whether an item may be
+// touched is repeated by that code under its own lock, immediately before it acts. This package
+// never moves, compresses or removes a job or transcript itself.
 package storagesweep
 
 import (
@@ -24,27 +27,28 @@ const By = conversation.StorageSweepActor
 // Jobs is the jobs home as the sweep reads it.
 type Jobs interface {
 	ListEnvelopes(kind string) ([]jobfiles.Job, error) // hot jobs, no bodies
-	Read(id string) (jobfiles.Job, error)              // one hot job with its body
+	Read(id string) (jobfiles.Job, error)              // one hot job with its body, read from the file
 	ReadRetained(id string) (jobfiles.Job, bool, error)
+	ScanRetainedHot(ctx context.Context, kind string, visit func(jobfiles.RetainedEntry) error) (jobfiles.RetainedStamp, jobfiles.RetainedScanCounts, error)
+	ArchiveStamps(ctx context.Context) ([]jobfiles.ArchiveStampRow, int, error)
 }
 
-// Files is the data root: the archive listing, the sweep's own small ledger, and the byte counts.
+// Files is the data root, for the byte counts and the leftover-temp cleanup.
 type Files interface {
 	Root() string
-	List(relDir, ext string) ([]string, error)
-	ReadJSON(rel string, v any) error
-	WriteJSON(rel string, v any) error
 }
 
-// Lifecycle is joblifecycle.Service: the one authority that archives and deletes a job.
+// Lifecycle is joblifecycle.Service: the one authority that archives and deletes a job. DeleteArchived checks,
+// under the lock that places the job, that it is archived and was archived before the cutoff.
 type Lifecycle interface {
 	Archive(id, by string) error
-	Delete(id, by string) error
+	DeleteArchived(ctx context.Context, id, by string, archivedBefore time.Time) error
 }
 
-// Results is the command job result queue (jobs.Store). It answers which results still wait to be delivered.
-type Results interface {
-	QueuedJobResults(ctx context.Context, limit int) ([]seam.JobResultOutboxRecord, error)
+// ResultOwed is jobs.Store: whether a finished command job still owes its result to a parent conversation. The
+// delete fence reads the same rule (jobs.DeleteResultToPreserve), so the sweep and the delete cannot disagree.
+type ResultOwed interface {
+	ResultOwed(ctx context.Context, job jobfiles.Job) (owed bool, why string, err error)
 }
 
 // ChildResults is the conversation store's reading of a child assignment's own delivery evidence: empty means every
@@ -56,7 +60,9 @@ type ChildResults interface {
 // Transcripts is the conversation store's archive for the storage sweep.
 type Transcripts interface {
 	ArchiveCandidates(ctx context.Context, idleBefore time.Time) ([]conversation.ArchiveCandidate, error)
-	ArchiveForStorageSweep(ctx context.Context, id seam.OpaqueID) (conversation.StorageArchiveResult, error)
+	ArchiveForStorageSweep(ctx context.Context, id seam.OpaqueID, idleBefore time.Time) (conversation.StorageArchiveResult, error)
+	ArchivedTranscripts(ctx context.Context) ([]conversation.ArchivedTranscript, error)
+	DeleteArchivedForStorageSweep(ctx context.Context, id seam.OpaqueID, archivedBefore time.Time) error
 }
 
 // Config composes a Sweeper. Context bounds every pass (a pass never runs on a request's context).
@@ -65,12 +71,15 @@ type Config struct {
 	Jobs        Jobs
 	Files       Files
 	Lifecycle   Lifecycle
-	Results     Results
+	Owed        ResultOwed
 	Children    ChildResults
 	Transcripts Transcripts
 	Settings    seam.StorageSettingsReader
-	Log         *slog.Logger
-	Now         func() time.Time
+	// PrepareDelete, when set, returns the context a pass deletes with. Composition uses it to read, once per pass and
+	// outside every lock, what each deletion would otherwise scan the whole retained inventory for (goals.BuildCommandChildren).
+	PrepareDelete func(ctx context.Context) (context.Context, error)
+	Log           *slog.Logger
+	Now           func() time.Time
 	// Pause is how long a pass rests after each job it moves or removes, so the lifecycle lock is
 	// free for the person's own actions between items. FirstDelay and Every schedule Run.
 	Pause, FirstDelay, Every time.Duration
@@ -84,6 +93,10 @@ type Sweeper struct {
 	flight *flight
 
 	causes map[string]string // last failure cause per item, so a repeat refusal is not a new WARN every pass
+	// unfinished are jobs that were moved into the archive while their owner could not drop its copy; the next pass
+	// archives them again, which finishes the owner's part (joblifecycle: a repeat finishes what is left). Only the
+	// pass goroutine touches it. A restart loses it harmlessly: the owner rebuilds from disk and never loads an archived job.
+	unfinished map[string]string // job id to its kind
 }
 
 type flight struct {
@@ -97,8 +110,8 @@ var _ seam.StorageSweeper = (*Sweeper)(nil)
 // New checks the composition and returns the sweeper. Nothing runs until Run or SweepNow.
 func New(cfg Config) (*Sweeper, error) {
 	switch {
-	case cfg.Jobs == nil, cfg.Files == nil, cfg.Lifecycle == nil, cfg.Results == nil, cfg.Children == nil, cfg.Transcripts == nil, cfg.Settings == nil:
-		return nil, fmt.Errorf("storage sweep needs the jobs home, data root, job lifecycle, result queues, transcripts and settings")
+	case cfg.Jobs == nil, cfg.Files == nil, cfg.Lifecycle == nil, cfg.Owed == nil, cfg.Children == nil, cfg.Transcripts == nil, cfg.Settings == nil:
+		return nil, fmt.Errorf("storage sweep needs the jobs home, data root, job lifecycle, result evidence, transcripts and settings")
 	}
 	if cfg.Context == nil {
 		cfg.Context = context.Background()
@@ -115,7 +128,7 @@ func New(cfg Config) (*Sweeper, error) {
 	if cfg.Every <= 0 {
 		cfg.Every = time.Hour
 	}
-	return &Sweeper{cfg: cfg, causes: map[string]string{}}, nil
+	return &Sweeper{cfg: cfg, causes: map[string]string{}, unfinished: map[string]string{}}, nil
 }
 
 // Run does the scheduled passes: the first a few minutes after start, then every hour, until ctx ends.

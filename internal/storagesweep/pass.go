@@ -61,14 +61,13 @@ type pass struct {
 	settings seam.StorageSettings
 	tallies  map[string]*tally
 	order    []string
-	ledger   *ledger
 
-	pending       map[string]bool // command jobs whose result is still queued for delivery
-	pendingErr    error
-	pendingLoaded bool
-	dag           dagView
-	dagLoaded     bool
-	dagErr        error
+	runsChecked bool // the DAG runs were confirmed readable this pass
+	runsErr     error
+
+	dctx   context.Context // the prepared delete context and when and how often it was used (jobs_delete.go)
+	dBuilt time.Time
+	dCount int
 }
 
 func (p *pass) tally(kind string) *tally {
@@ -95,15 +94,16 @@ func (s *Sweeper) pass(ctx context.Context, trigger string) (seam.StorageSweepRe
 		"archive_command_jobs_after_hours", settings.ArchiveCommandJobsAfterHours, "archive_work_jobs_after_days", settings.ArchiveWorkJobsAfterDays,
 		"archive_transcripts_after_days", settings.ArchiveTranscriptsAfterDays, "delete_archived_command_jobs_after_days", settings.DeleteArchivedCommandJobsAfterDays,
 		"delete_archived_work_jobs_after_days", settings.DeleteArchivedWorkJobsAfterDays, "delete_archived_transcripts_after_days", settings.DeleteArchivedTranscriptsAfterDays)
-	p.ledger = p.loadLedger()
+	p.finishUnfinished()
 	p.archiveJobs(seam.StorageKindCommand, hours(settings.ArchiveCommandJobsAfterHours))
 	for _, kind := range []string{seam.StorageKindChild, seam.StorageKindDAG, seam.StorageKindGoal} {
 		p.archiveJobs(kind, days(settings.ArchiveWorkJobsAfterDays))
 	}
 	p.countReplayRecords(days(settings.ArchiveWorkJobsAfterDays))
-	p.deleteArchived()
+	p.deleteArchivedJobs()
 	p.transcripts()
-	p.ledger.flush(p)
+	p.deleteTranscripts()
+	p.removeLeftoverTemps()
 	reply := p.reply(started)
 	p.logFinished(reply)
 	return reply, ctx.Err()

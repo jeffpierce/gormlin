@@ -13,8 +13,9 @@ import (
 
 // Sizes measures the Storage page's areas from the data root: job files and output logs in jobs/,
 // transcripts in transcripts/, and the archive (jobs/archive and the transcripts' compressed archive).
-// The temporary expanded copies of archived transcripts are not counted anywhere. It reads directory
-// entries only, and stops with ctx.
+// The temporary expanded copies of archived transcripts (transcripts/archive/expanded/, made when a reader needs a
+// seekable file and removed again later) are reported on their own and not counted in the archive. It reads
+// directory entries only, and stops with ctx.
 func (s *Sweeper) Sizes(ctx context.Context) (seam.StorageSizesReply, error) {
 	started := time.Now()
 	root := s.cfg.Files.Root()
@@ -39,6 +40,7 @@ func (s *Sweeper) Sizes(ctx context.Context) (seam.StorageSizesReply, error) {
 	err = walkSizes(ctx, transcriptsDir, func(path string, size int64) {
 		switch {
 		case strings.HasPrefix(path, filepath.Join(transcriptsArchive, "expanded")+string(filepath.Separator)):
+			add(&out.ArchiveExpandedTemp, size)
 		case strings.HasPrefix(path, transcriptsArchive+string(filepath.Separator)):
 			add(&out.Archive, size)
 		default:

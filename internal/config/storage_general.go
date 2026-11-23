@@ -9,7 +9,8 @@ import (
 )
 
 // Storage retention defaults (gormlin:166). Hours or days as the setting says; 0 means never.
-// Archiving compresses and moves a file out of the hot directories and keeps it readable.
+// Archiving moves a job's files out of the hot directories unchanged and gzips a conversation's transcript;
+// both stay readable.
 // Only archived command jobs are ever deleted by default; archived work jobs and archived
 // transcripts are kept until the person sets a number.
 const (

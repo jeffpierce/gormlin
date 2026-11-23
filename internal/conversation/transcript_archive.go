@@ -57,6 +57,14 @@ func (f *TranscriptFiles) moveToArchive(conversationID string) error {
 
 // moveToArchiveSized is moveToArchive that also says how many bytes the transcript was and was stored as.
 func (f *TranscriptFiles) moveToArchiveSized(conversationID string) (archiveSizes, error) {
+	return f.moveToArchiveWith(conversationID, nil)
+}
+
+// moveToArchiveWith is moveToArchiveSized with the compressed copy already made outside every lock
+// (precompress): under the locks it checks the transcript is still the file that was compressed and renames
+// the copy into place, so the compression itself never runs while the conversation locks are held. With
+// pre nil it compresses here, as an operator's archive always has.
+func (f *TranscriptFiles) moveToArchiveWith(conversationID string, pre *precompressed) (archiveSizes, error) {
 	finishMutation := beginTranscriptMutation(f)
 	defer finishMutation()
 	defer f.lockCommit(conversationID, "archive")()
@@ -80,13 +88,20 @@ func (f *TranscriptFiles) moveToArchiveSized(conversationID string) (archiveSize
 		return archiveSizes{}, fmt.Errorf("archive transcript of conversation %s: %w", conversationID, err)
 	}
 	gzTo := to + gzSuffix
-	removeStaleTemps(gzTo)
-	read, written, err := copyThroughTemp(from, gzTo, gzipTransform)
-	if err != nil {
-		return archiveSizes{}, fmt.Errorf("compress transcript of conversation %s: %w", conversationID, err)
-	}
-	if read != hot.Size() {
-		return archiveSizes{}, fmt.Errorf("compress transcript of conversation %s: read %d bytes of %d; the active transcript is left as it is", conversationID, read, hot.Size())
+	var read, written int64
+	if pre != nil {
+		if read, written, err = pre.place(hot, gzTo); err != nil {
+			return archiveSizes{}, fmt.Errorf("archive transcript of conversation %s: %w", conversationID, err)
+		}
+	} else {
+		removeStaleTemps(gzTo)
+		read, written, err = copyThroughTemp(from, gzTo, gzipTransform)
+		if err != nil {
+			return archiveSizes{}, fmt.Errorf("compress transcript of conversation %s: %w", conversationID, err)
+		}
+		if read != hot.Size() {
+			return archiveSizes{}, fmt.Errorf("compress transcript of conversation %s: read %d bytes of %d; the active transcript is left as it is", conversationID, read, hot.Size())
+		}
 	}
 	if err := archiveStepFails("compressed_copy_in_place"); err != nil {
 		return archiveSizes{}, err

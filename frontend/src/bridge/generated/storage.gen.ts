@@ -43,6 +43,7 @@ export interface StorageSizesReply {
   readonly job_logs: StorageAreaSize;
   readonly transcripts: StorageAreaSize;
   readonly archive: StorageAreaSize;
+  readonly archive_expanded_temp: StorageAreaSize;
   readonly elapsed_ms: number;
 }
 

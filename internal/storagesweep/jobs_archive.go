@@ -37,8 +37,9 @@ func notFinishedReason(kind, state string) string {
 }
 
 // archiveJobs moves every hot job of kind that finished more than after ago into jobs/archive/, through
-// the lifecycle's Archive. after 0 means never. One job that cannot be moved is logged and left for the
-// next pass; the others go on.
+// the lifecycle's Archive. after 0 means never. Each job is read again from its file and checked against the
+// never-touch list immediately before it moves (guardFresh). One job that cannot be moved is logged and left for
+// the next pass; the others go on.
 func (p *pass) archiveJobs(kind string, after time.Duration) {
 	if after <= 0 {
 		return
@@ -57,10 +58,7 @@ func (p *pass) archiveJobs(kind string, after time.Duration) {
 		if job.Kind != kind {
 			continue
 		}
-		at := job.UpdatedAt
-		if at.IsZero() {
-			at = job.CreatedAt
-		}
+		at := jobTime(job)
 		if at.After(cutoff) {
 			continue // not old enough yet; not worth counting
 		}
@@ -68,22 +66,28 @@ func (p *pass) archiveJobs(kind string, after time.Duration) {
 			t.skip(skipAgeUnknown) // no time on the file at all: never guess an age for something that deletes later
 			continue
 		}
-		reason, err := p.guard(kind, job)
-		if err != nil {
+		if !archivableState(kind, job.State) {
+			t.skip(notFinishedReason(kind, job.State))
+			continue
+		}
+		fresh, v, err := p.guardFresh(kind, job, cutoff)
+		switch {
+		case err != nil:
 			p.itemFailed(t, "check", job.ID, err)
 			continue
-		}
-		if reason != "" {
-			t.skip(reason)
+		case v.changed:
+			continue
+		case v.reason != "":
+			t.skip(v.reason)
 			continue
 		}
-		size := p.itemBytes(jobfiles.Folder, job.ID)
-		if err := p.s.cfg.Lifecycle.Archive(job.ID, By); err != nil {
-			p.itemFailed(t, "archive", job.ID, err)
+		size := p.itemBytes(jobfiles.Folder, fresh.ID)
+		if err := p.s.cfg.Lifecycle.Archive(fresh.ID, By); err != nil {
+			p.noteUnfinished(fresh)
+			p.itemFailed(t, "archive", fresh.ID, err)
 			continue
 		}
-		p.itemDone(t, "archive", job.ID)
-		p.ledger.stamp(job.ID, kind, p.now)
+		p.itemDone(t, "archive", fresh.ID)
 		t.archived++
 		t.before += size
 		t.after += size // a move frees the hot directory, not the disk; only a delete or a compressed transcript does
@@ -92,39 +96,37 @@ func (p *pass) archiveJobs(kind string, after time.Duration) {
 	}
 }
 
-// guard is the never-touch list. It returns the reason a job is left alone, or "" when it may be moved.
-// An error means the check itself could not be made, and the job is left alone too.
-func (p *pass) guard(kind string, job jobfiles.Job) (string, error) {
-	switch kind {
-	case seam.StorageKindGoal:
-		if !stoppedOrCompleted(job.State) {
-			return notFinishedReason(kind, job.State), nil
-		}
-		return "", nil
-	case seam.StorageKindCommand:
-		if !finished(job.State) {
-			return notFinishedReason(kind, job.State), nil
-		}
-		return p.commandResultGuard(job)
-	case seam.StorageKindChild:
-		if !finished(job.State) {
-			return notFinishedReason(kind, job.State), nil
-		}
-		view, err := p.dagState()
-		if err != nil {
-			return "", err
-		}
-		if view.runningChildren[job.ID] {
-			return seam.StorageSkipParentNotTerminal, nil
-		}
-		return p.childResultGuard(job)
-	case seam.StorageKindDAG:
-		if !finished(job.State) {
-			return notFinishedReason(kind, job.State), nil
-		}
-		return p.dagRunGuard(job)
+func archivableState(kind, state string) bool {
+	if kind == seam.StorageKindGoal {
+		return stoppedOrCompleted(state)
 	}
-	return "", nil
+	return finished(state)
+}
+
+// noteUnfinished remembers a job whose Archive failed after its envelope had already moved into the archive: it
+// is no longer in the hot list, so no later pass would see it, but its owner still holds a copy. The next pass
+// archives it again, which finishes the owner's part.
+func (p *pass) noteUnfinished(job jobfiles.Job) {
+	if _, archived, err := p.s.cfg.Jobs.ReadRetained(job.ID); err == nil && archived {
+		p.s.unfinished[job.ID] = job.Kind
+	}
+}
+
+// finishUnfinished repeats the Archive of every job an earlier pass left half done.
+func (p *pass) finishUnfinished() {
+	for id, kind := range p.s.unfinished {
+		if p.ctx.Err() != nil {
+			return
+		}
+		t := p.tally(kind)
+		if err := p.s.cfg.Lifecycle.Archive(id, By); err != nil {
+			p.itemFailed(t, "finish_archive", id, err)
+			continue
+		}
+		delete(p.s.unfinished, id)
+		p.itemDone(t, "finish_archive", id)
+		p.s.cfg.Log.Info("storage sweep: finished an archive an earlier pass left half done", "module", "storage", "job_id", id, "kind", kind)
+	}
 }
 
 // countReplayRecords reports the DAG command records old enough to be archived by age. They are the

@@ -12,7 +12,7 @@ type Problems = Readonly<Partial<Record<StorageKey, string>>>;
 const draftsOf = (settings: StorageSettings): Drafts =>
   Object.fromEntries(STORAGE_FIELDS.map((field) => [field.key, String(settings[field.key])])) as Drafts;
 
-const AREAS = [['job_envelopes', 'Job records'], ['job_logs', 'Command output logs'], ['transcripts', 'Conversations'], ['archive', 'Archived (compressed)']] as const;
+const AREAS = [['job_envelopes', 'Job records'], ['job_logs', 'Command output logs'], ['transcripts', 'Conversations'], ['archive', 'Archived (jobs moved as they are, conversations compressed)']] as const;
 
 function Field({ spec, value, problem, saved, defaultValue, disabled, onChange }: {
   readonly spec: StorageFieldSpec; readonly value: string; readonly problem?: string; readonly saved: number; readonly defaultValue: number;
@@ -95,7 +95,7 @@ export function StoragePanel({ client }: { readonly client: HostClient }) {
       disabled={busy !== null} onChange={(value) => setDrafts({ ...drafts, [field.key]: value })} />);
   return <section className="adminView__section storage" aria-labelledby="admin-storage-heading">
     <header className="adminView__pageHeader"><h1 id="admin-storage-heading">Storage</h1>
-      <p>Old jobs and conversations are archived: compressed, moved out of the way and still readable. A change here takes effect at the next cleanup pass; no restart needed.</p></header>
+      <p>Old jobs and conversations are archived: finished jobs are moved out of the way as they are, conversations are compressed, and both stay readable. A change here takes effect at the next cleanup pass; no restart needed.</p></header>
     {error && <p role="alert" className="storage__error"><CodedMessage text={error} /></p>}
     {status && !error && <p role="status" className="storage__help">{status}</p>}
     {!reply || !drafts ? <p className="storage__help">Reading storage settings.</p> : <>
@@ -115,7 +115,8 @@ export function StoragePanel({ client }: { readonly client: HostClient }) {
       <div className="adminRuntime__card storage__card">
         <h2>How much room it takes</h2>
         {!sizes ? <p className="storage__help">Measuring.</p> : sizes.sizes
-          ? <dl className="storage__sizes">{AREAS.map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{formatBytes(sizes.sizes![key].bytes)} in {sizes.sizes![key].files.toLocaleString()} files</dd></div>)}</dl>
+          ? <dl className="storage__sizes">{AREAS.map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{formatBytes(sizes.sizes![key].bytes)} in {sizes.sizes![key].files.toLocaleString()} files</dd></div>)}
+            {sizes.sizes.archive_expanded_temp.files > 0 && <div><dt>Temporary readable copies of archived conversations (removed again by themselves)</dt><dd>{formatBytes(sizes.sizes.archive_expanded_temp.bytes)} in {sizes.sizes.archive_expanded_temp.files.toLocaleString()} files</dd></div>}</dl>
           : <p className="storage__help">{sizes.message || 'Sizes are not available.'}</p>}
         <div className="storage__actions">
           <button type="button" disabled={busy !== null} onClick={() => void readSizes()}>Measure again</button>
