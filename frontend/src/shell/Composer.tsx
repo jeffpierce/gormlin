@@ -23,6 +23,7 @@ import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 
 export type { ComposerProps, ComposerFocusObservation } from './composerInterface';
 import { clipboardImages, DEFAULT_PLACEHOLDER, imageInputNotes, MAX_TEXTAREA_HEIGHT_PX, type ComposerProps, type ComposerFocusObservation } from './composerInterface';
+import { ComposerQueueJump } from './ComposerQueueJump';
 
 const INTERRUPT_HINT = 'Enter queues; Ctrl or Cmd+Enter sends now and interrupts.';
 
@@ -236,6 +237,7 @@ export function Composer({
             chooserCapture.current = null; event.target.value = '';
           }} />
           {besideSend}
+          <ComposerQueueJump visible={interruptHint} canSendNow={!sendDisabled} onSendNow={() => commitSend(true)} onStop={onStop} />
           <button
             type="button"
             className="gormlinComposer__iconButton gormlinComposer__send target-size"

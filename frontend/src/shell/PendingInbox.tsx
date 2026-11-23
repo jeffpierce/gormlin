@@ -93,8 +93,18 @@ function PendingInboxLine({ chip, control }: { chip: PendingInboxChip; control: 
     <span className="pendingInbox__from">You</span>
     {preview !== '' && <span className="pendingInbox__text" title={preview}>{preview}</span>}
     <PendingInboxStatus chip={chip} control={control} subject={preview === '' ? 'You' : `You, ${preview}`} />
+    {sendNowable(chip) && <button type="button" className="pendingInbox__sendNow target-size"
+      title="Send now: deliver at once and interrupt the running turn" aria-label={`Send now, ${preview === '' ? 'your message' : preview}`}
+      onClick={() => {
+        reportActiveUIEvent({ level: 'info', event: 'chat.inbox.send_now', surface: 'chat', fields: { item_id: chip.item.item_id } });
+        void control.interrupt().catch((failure: unknown) => reportActiveUIEvent({ level: 'warn', event: 'chat.inbox.send_now_failed',
+          surface: 'chat', cause: bridgeFailureText(failure), fields: { item_id: chip.item.item_id } }));
+      }}>Send now</button>}
   </div>;
 }
+
+// A message still waiting its turn (held in the composer's hold, or queued on the host) can jump the queue.
+const sendNowable = (chip: PendingInboxChip) => !chip.error && !chip.submitting && (chip.held || chip.item.state === 'pending');
 
 /** The chat's queued list: the person's own waiting messages only. Input from
  * a worker, another agent, a job, a goal or a wake is not drawn here while it

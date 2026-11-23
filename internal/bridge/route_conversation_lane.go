@@ -36,10 +36,30 @@ func conversationLane(env Envelope, lanes *Lanes) (seam.AdmissionLane, conversat
 		// they run beside the drainer instead of behind a goal read.
 		submit = lanes.SubmitRecoveryRequest
 	case SchemaConversationStop:
-		// Stop must not queue behind a send or a diagnostic read.
+		// The operator takes control: Stop runs at once on the control lane,
+		// beside its drainer, so it never waits behind a send, a goal command,
+		// a diagnostic read or an earlier stop.
 		lane = seam.LaneCancel
+		submit = lanes.SubmitRecoveryRequest
+	case SchemaInboxSubmit:
+		// Send now (mode interrupt) jumps the queue the same way Stop does.
+		// A plain send keeps its place on the command lane.
+		if inboxSubmitMode(env) == "interrupt" {
+			lane = seam.LaneCancel
+			submit = lanes.SubmitRecoveryRequest
+		}
 	}
 	return lane, submit
+}
+
+// inboxSubmitMode reads only the mode of an inbox submit, to pick its lane.
+// A malformed payload reads as "" and is refused by the handler as before.
+func inboxSubmitMode(env Envelope) string {
+	var head struct {
+		Mode string `json:"mode"`
+	}
+	_ = json.Unmarshal(env.Payload, &head)
+	return head.Mode
 }
 
 // runConversation is the lane job for one conversation request: it runs the
@@ -53,6 +73,11 @@ func (r *Router) runConversation(ctx context.Context, env Envelope, deps Deps, l
 	var err error
 	if env.SchemaVersion == SchemaConversationStop {
 		body, err = conversationStopRequest(ctx, env, deps, log, lane, queue)
+	} else if env.SchemaVersion == SchemaInboxSubmit && lane == seam.LaneCancel {
+		body, err = conversationRequest(ctx, env, deps, log)
+		log.Info("conversation send now served", "module", string(seam.ModuleBridge), "receipt", true,
+			"lane", string(lane), "queue_ms", queue.Milliseconds(), "serve_ms", time.Since(startedAt).Milliseconds(),
+			"outcome", sendNowOutcome(err))
 	} else {
 		body, err = conversationRequest(ctx, env, deps, log)
 	}
@@ -69,6 +94,13 @@ func (r *Router) runConversation(ctx context.Context, env Envelope, deps Deps, l
 	if reply, ok := body.(seam.ConversationHydrationReply); ok {
 		logAttachServed(log, reply, payload, queue, read)
 	}
+}
+
+func sendNowOutcome(err error) string {
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	return "submitted"
 }
 
 // conversationStopRequest decides one Stop press and logs the decision on
