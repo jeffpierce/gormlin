@@ -5,7 +5,7 @@ import type { BackgroundCallsClient } from '../../../src/shell/backgroundCallsRu
 import { SchemaStateChanged } from '../../../src/bridge/generated/stateChanged.gen';
 
 /** What the fake host does with the next Run in background press. */
-export type PressOutcome = 'moved' | 'already_finished' | 'time_limit_first' | 'changed' | 'unconfirmed';
+export type PressOutcome = 'moved' | 'already_finished' | 'time_limit_first' | 'already_stopping' | 'unconfirmed';
 type CommandState = 'waiting' | 'moved' | 'finished' | 'stopped';
 interface Command { readonly conversationId: string; readonly operationId: string; readonly toolCallId: string; readonly jobId: string; readonly text: string; readonly startedAt: number; state: CommandState }
 interface Conversation { readonly id: string; readonly title: string; messages: ShellMessage[]; busy: boolean; draft: string }
@@ -112,27 +112,27 @@ export function useFakeHost(log: (line: string) => void) {
       const command = commands.current.find((item) => item.jobId === target.job_id);
       return { job: { job_id: target.job_id, producer: { tool_call_id: command?.toolCallId ?? '' }, created_at: new Date(command?.startedAt ?? Date.now()).toISOString() } };
     },
-    controlLive: async (input: { waiter?: { job_id: string } }) => {
+    controlLive: async (input: { job_id?: string; waiter_id?: string }) => {
       await new Promise((resolve) => window.setTimeout(resolve, 400));
-      const command = commands.current.find((item) => item.jobId === input.waiter?.job_id);
+      const command = commands.current.find((item) => item.jobId === input.job_id);
       const mode = outcomeRef.current;
       const receipt = (outcome: string, reason: string) => logRef.current(`host  foreground command background move  tool_call_id=${command?.toolCallId} job_id=${command?.jobId} outcome=${outcome} reason=${reason} command_elapsed_ms=${command ? Date.now() - command.startedAt : 0}`);
       if (mode === 'unconfirmed') { receipt('unsettled', 'reply lost'); throw { code: 'reply-timeout', message: 'No correlated host reply arrived before the deadline.' }; }
       if (command === undefined || command.state !== 'waiting' || mode === 'already_finished') {
         if (command?.state === 'waiting') { command.state = 'finished'; replaceSegment(command, exec(command, 'done', finishedResult(command))); changed(); }
-        receipt('refused_no_effect', 'job_completed_before_detach');
-        return { command: { state: 'refused_no_effect', result: { reason: 'job_completed_before_detach', no_effect: true } } };
+        receipt('already_done', 'job_completed_before_detach');
+        return { command: { state: 'already_done', result: { reason: 'job_completed_before_detach', disposition: 'already_ended', no_effect: true } } };
       }
-      if (mode === 'changed') { receipt('refused_no_effect', 'target_changed'); return { command: { state: 'refused_no_effect', result: { reason: 'target_changed', no_effect: true } } }; }
+      if (mode === 'already_stopping') { receipt('already_done', 'cancel_before_detach'); return { command: { state: 'already_done', result: { reason: 'cancel_before_detach', disposition: 'already_stopping', no_effect: true } } }; }
       if (mode === 'time_limit_first') {
         // The deadline was recorded first: the job is stopped and nothing is moved.
         command.state = 'stopped'; replaceSegment(command, exec(command, 'error', undefined, 'Stopped at its time limit.')); changed();
-        receipt('refused_no_effect', 'execution_deadline_before_detach');
-        return { command: { state: 'refused_no_effect', result: { reason: 'execution_deadline_before_detach', no_effect: true } } };
+        receipt('already_done', 'execution_deadline_before_detach');
+        return { command: { state: 'already_done', result: { reason: 'execution_deadline_before_detach', disposition: 'already_ended', no_effect: true } } };
       }
       move(command);
       receipt('detached', 'transfer_receipt_observed');
-      return { command: { state: 'detached', result: { reason: 'transfer_receipt_observed' } } };
+      return { command: { state: 'detached', result: { reason: 'transfer_receipt_observed', disposition: 'acted' } } };
     },
     uiEvent: async (event: { level: string; event: string; conversation_id?: string; operation_id?: string; fields?: Record<string, unknown> }) => {
       logRef.current(`ui    ${event.level} ${event.event}  conversation=${event.conversation_id ?? '-'} op=${event.operation_id ?? '-'}  ${JSON.stringify(event.fields ?? {})}`);

@@ -45,51 +45,11 @@ func (r *Router) routeWorkerRoster(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyError(env, seam.CodeProtocolUnqualified, "Worker stop requires action stop and one exact work_origin_id.", log)
 			return
 		}
+		arrived := time.Now()
 		ok, rejection := deps.Lanes.SubmitRecoveryRequest(seam.LaneCancel, env, func(ctx context.Context) {
 			ctx, cancel := context.WithCancel(ctx)
 			defer cancel()
-			result, err := deps.WorkerRosterStop.StopChildForOperator(ctx, principal, req.WorkOriginID)
-			if err != nil {
-				var pending *seam.WorkAdmissionUnsettledError
-				if errors.As(err, &pending) && pending != nil {
-					message := "The work admission outcome and Stop are unconfirmed. Refresh to inspect the worker's state."
-					operation := string(pending.OperationID)
-					if rosterOperationID.MatchString(operation) && safeRosterErrorText(operation) == operation {
-						message = "The work admission outcome and Stop for operation " + operation + " are unconfirmed. Refresh to inspect the worker's state."
-					}
-					r.replyError(env, seam.CodeRouteUnavailable, message, log)
-					return
-				}
-				_, cause := workerRosterFailureCause(err)
-				if cause == "" {
-					cause = "the retained worker state is unavailable"
-				}
-				r.replyError(env, typedCode(err, seam.CodeRouteUnavailable), "The child stop could not be settled: "+cause, log)
-				return
-			}
-			if result.Disposition == "cancel_requested" {
-				operation := seam.OpaqueID("")
-				if result.Invocation != nil {
-					operation = result.Invocation.Accepted.OperationID
-				}
-				if operation == "" || result.WorkStop == nil {
-					r.replyError(env, seam.CodeProtocolUnqualified, "The child stop receipt has no exact retained operation.", log)
-					return
-				}
-				outcome, cancelErr := deps.Authority.Cancel(ctx, operation)
-				if cancelErr != nil {
-					r.replyError(env, seam.CodeRouteUnavailable, "The exact accepted child operation could not be cancelled; refresh its retained state.", log)
-					return
-				}
-				log.Info("worker roster stop routed", "decision_point", "message_authority_cancel",
-					"work_origin_id", req.WorkOriginID, "target_operation_id", operation, "outcome", outcome)
-				kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, seam.WorkerRosterStopOutcome{
-					Disposition: "cancel_requested", OperationID: operation, WorkStop: result.WorkStop, CancelOutcome: outcome})
-				r.post(kind, payload, env.CorrelationID)
-				return
-			}
-			kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, seam.WorkerRosterStopOutcome{Disposition: result.Disposition, WorkStop: result.WorkStop})
-			r.post(kind, payload, env.CorrelationID)
+			r.stopChild(ctx, env, deps, log, principal, req, arrived)
 		})
 		if !ok {
 			r.replyRejection(env, rejection, log)

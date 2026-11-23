@@ -1,11 +1,15 @@
 import { SchemaLiveControlCommand, SchemaLiveControlHistory, SchemaLiveControlQuery, SchemaLiveControlRead } from './generated/liveControl.gen';
-import type { JobWaiterTarget, LiveControlAction, LiveControlReply, LiveControlTarget } from './generated/liveControl.gen';
+import type { LiveControlAction, LiveControlReply } from './generated/liveControl.gen';
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
 
-/** What the page sends to act on a worker: the exact target the host returned, never one it built. */
+/**
+ * What the page sends to act on a worker: the operation, and for a detach the
+ * waiting command (job_id or waiter_id). The host finds the live owner and
+ * waiter itself when it acts, so nothing read earlier is echoed back.
+ */
 export type LiveControlInput = Readonly<{
-  command_id: string; target: LiveControlTarget; action: LiveControlAction; text?: string; waiter?: JobWaiterTarget;
+  command_id: string; operation_id: string; action: LiveControlAction; text?: string; job_id?: string; waiter_id?: string;
 }>;
 export type LiveControlHistoryQuery = Readonly<{ operation_id: string; usage_attempt_id?: string; limit?: number }>;
 export interface LiveControlClient {
@@ -15,8 +19,8 @@ export interface LiveControlClient {
   liveControlHistory(query: LiveControlHistoryQuery): Promise<LiveControlReply>;
 }
 
-// The host's target is an immutable accepted coordinate the host compares on the
-// way back, so it is frozen on arrival and nothing here projects or rebuilds it.
+// A reply is a record of what the host saw; it is frozen on arrival so nothing
+// here edits it.
 function freeze<T>(value: T): T {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
     Object.values(value).forEach(freeze); Object.freeze(value);

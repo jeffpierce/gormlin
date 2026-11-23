@@ -31,14 +31,11 @@ func TestWorkerRosterStopUnconfirmedAdmission(t *testing.T) {
 				t.Fatal("missing structured error reply")
 			}
 			message := posted.Error.Message
-			if !strings.Contains(message, "admission outcome") || !strings.Contains(message, "Stop") || !strings.Contains(message, "unconfirmed") || strings.Contains(message, "private-storage-cause") {
+			if !strings.Contains(message, "still starting") || strings.Contains(message, "private-storage-cause") {
 				t.Fatalf("unconfirmed admission was lost or leaked: %q", message)
 			}
-			if tc.visible != "" && !strings.Contains(message, tc.visible) {
-				t.Fatalf("exact operation missing: %q", message)
-			}
-			if tc.visible == "" && strings.Contains(message, tc.operation) {
-				t.Fatalf("unsafe operation leaked: %q", message)
+			if strings.Contains(message, tc.operation) {
+				t.Fatalf("operation id belongs in the log, not the reply: %q", message)
 			}
 		})
 	}
@@ -78,7 +75,7 @@ func TestWorkerRosterStopCancelsExactAcceptedOperationDuringPreparation(t *testi
 	const operation = seam.OpaqueID("latest-child-continuation")
 	const staleOperation = seam.OpaqueID("completed-original-operation")
 	const origin = seam.OpaqueID("child-origin")
-	called := make(chan seam.OpaqueID, 1)
+	called := make(chan seam.OpaqueID, 2)
 	channel := &fakePageChannel{}
 	lanes := NewLanes(nil)
 	defer lanes.Close(context.Background())
@@ -92,12 +89,18 @@ func TestWorkerRosterStopCancelsExactAcceptedOperationDuringPreparation(t *testi
 		}},
 	}
 	router.handle(string(KindCommand), rawEnvelope(t, seam.WorkerRosterSchema, "corr", map[string]any{"action": "stop", "work_origin_id": origin, "operation_id": staleOperation}), deps)
-	select {
-	case got := <-called:
-		if got != operation {
-			t.Fatalf("cancelled %q, want exact accepted operation %q", got, operation)
+	// Act first: the operation the page named is cancelled at once (a completed one is a harmless no-op),
+	// then the retained stop names the latest accepted operation, which is cancelled too.
+	got := map[seam.OpaqueID]bool{}
+	for len(got) < 2 {
+		select {
+		case id := <-called:
+			got[id] = true
+		case <-time.After(time.Second):
+			t.Fatalf("roster Stop cancelled %v, want both %q and the exact accepted operation %q", got, staleOperation, operation)
 		}
-	case <-time.After(time.Second):
-		t.Fatal("roster Stop did not reach MessageAuthority.Cancel")
+	}
+	if !got[operation] || !got[staleOperation] {
+		t.Fatalf("cancelled %v, want %q and %q", got, staleOperation, operation)
 	}
 }

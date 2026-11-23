@@ -9,12 +9,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func failedLiveControl(command seam.LiveControlCommand, reason, source string, err error) seam.LiveControlResult {
-	result := noEffectControl(command, reason)
-	result.Failure = liveControlFailure(source, err)
-	return result
-}
-
 func liveControlFailure(source string, err error) *seam.LiveControlFailure {
 	code := "unclassified"
 	var typed seam.TypedError

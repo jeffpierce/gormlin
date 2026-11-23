@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -58,15 +59,28 @@ func (r *Router) routeLiveControl(env Envelope, deps Deps, log *slog.Logger) {
 			lane = seam.LaneCancel
 		}
 	}
+	arrived := time.Now()
 	ok, rejection := deps.Lanes.SubmitRecoveryRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
+		if env.SchemaVersion == SchemaLiveControlCommand {
+			log.Info("worker control request started", "receipt", true, "correlation_id", env.CorrelationID,
+				"control_command_id", request.CommandID, "action", request.Action, "operation_id", request.OperationID,
+				"job_id", request.JobID, "waiter_id", request.WaiterID, "queue_ms", time.Since(arrived).Milliseconds())
+		}
 		reply, callErr := executeLiveControl(ctx, deps.LiveControls, actor, env.SchemaVersion, request)
 		if callErr != nil {
-			reply.Error = &liveControlReplyError{Code: typedCode(callErr, seam.CodeRouteUnavailable),
-				Message: "The worker control request could not be settled. Preserve any returned command and read its retained state; this error does not establish no effect."}
+			// The cause goes in the log and in the reply, in plain words; whether
+			// the control took effect is on the command when one came back.
+			cause := callErr.Error()
+			reply.Error = &liveControlReplyError{Code: typedCode(callErr, seam.CodeRouteUnavailable), Message: "The worker control request did not complete: " + cause}
 			log.Warn("worker control request unsettled", "receipt", true, "schema", env.SchemaVersion,
-				"correlation_id", env.CorrelationID, "control_command_id", reply.CommandID, "code", reply.Error.Code)
+				"correlation_id", env.CorrelationID, "control_command_id", reply.CommandID, "code", reply.Error.Code,
+				"cause", cause, "elapsed_ms", time.Since(arrived).Milliseconds())
+		} else if env.SchemaVersion == SchemaLiveControlCommand {
+			log.Info("worker control request answered", "receipt", true, "correlation_id", env.CorrelationID,
+				"control_command_id", reply.CommandID, "action", request.Action, "operation_id", request.OperationID,
+				"elapsed_ms", time.Since(arrived).Milliseconds())
 		}
 		raw, encodeErr := json.Marshal(reply)
 		if encodeErr != nil || len(raw) > 16<<20 {
@@ -100,7 +114,8 @@ func executeLiveControl(ctx context.Context, control seam.LiveWorkerControl, act
 		var command seam.LiveControlCommand
 		if schema == SchemaLiveControlCommand {
 			command, err = control.ControlLive(ctx, seam.LiveControlBegin{
-				CommandID: p.CommandID, Actor: actor, Target: *p.Target, Action: p.Action, Text: p.Text, Waiter: p.Waiter})
+				CommandID: p.CommandID, Actor: actor, Target: seam.LiveControlTarget{OperationID: p.OperationID}, Action: p.Action,
+				Text: p.Text, JobID: p.JobID, WaiterID: p.WaiterID})
 		} else {
 			command, err = control.ReadLiveControl(ctx, actor, p.CommandID)
 		}
@@ -162,9 +177,9 @@ func decodeLiveControl(env Envelope) (liveControlPayload, error) {
 			return p, errors.New("Worker control history limit must be between 1 and 128.")
 		}
 	case SchemaLiveControlCommand:
-		allowed["target"] = true
-		if p.Target == nil || p.Target.OperationID == "" || p.Target.UsageAttemptID == "" || p.Target.ControlGeneration == 0 {
-			return p, errors.New("Worker control requires the exact target returned by query.")
+		allowed["operation_id"] = true
+		if strings.TrimSpace(string(p.OperationID)) == "" {
+			return p, errors.New("Worker control requires operation_id.")
 		}
 		allowed["command_id"], allowed["action"] = true, true
 		if strings.TrimSpace(string(p.CommandID)) == "" {
@@ -177,9 +192,9 @@ func decodeLiveControl(env Envelope) (liveControlPayload, error) {
 				return p, errors.New("Steer text must be nonblank UTF-8 and at most 64 KiB.")
 			}
 		case seam.LiveControlDetach:
-			allowed["waiter"] = true
-			if p.Waiter == nil {
-				return p, errors.New("Worker control detach requires one exact foreground waiter.")
+			allowed["job_id"], allowed["waiter_id"] = true, true
+			if p.JobID == "" && p.WaiterID == "" {
+				return p, errors.New("Worker control detach requires job_id or waiter_id.")
 			}
 		case seam.LiveControlStop:
 		default:

@@ -92,8 +92,8 @@ export interface LiveControlRequest {
   readonly operation_id?: string;
   readonly usage_attempt_id?: string;
   readonly command_id?: string;
-  readonly target?: LiveControlTarget;
-  readonly waiter?: JobWaiterTarget;
+  readonly job_id?: string;
+  readonly waiter_id?: string;
   readonly action?: LiveControlAction;
   readonly text?: string;
   readonly limit?: number;
@@ -101,6 +101,7 @@ export interface LiveControlRequest {
 
 export interface LiveControlResult {
   readonly state: string;
+  readonly disposition?: string;
   readonly steer_delivery?: QueuedSteerDelivery;
   readonly detach?: JobDetachAdmission;
   readonly request_handed_off: boolean;
