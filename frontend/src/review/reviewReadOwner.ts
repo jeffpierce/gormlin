@@ -76,7 +76,7 @@ export function useReviewReadOwner(input: Input) {
       const shown = () => controller.current === owner && admitted === revision.current
         && latest.current.view === snapshot.view && latest.current.demand === snapshot.demand;
       setStored(previous => shown() ? { ...previous, stale: true, loading: false,
-        readError: 'Review observations could not be refreshed. Refresh to reconcile.' } : previous);
+        readError: 'Review observations could not be read just now. Press Refresh to try again.' } : previous);
       setRows(previous => shown() ? { ...previous, loading: false, complete: false,
         error: 'Review history could not be refreshed.' } : previous);
       throw cause;
@@ -169,7 +169,7 @@ export function useReviewReadOwner(input: Input) {
       } catch (cause) {
         if (current()) {
           patch(previous => ({ ...previous, stale: true, loading: false,
-            readError: 'Review observations could not be refreshed. Refresh to reconcile.' }));
+            readError: 'Review observations could not be read just now. Press Refresh to try again.' }));
           setRows(previous => current() ? { ...previous, loading: false, complete: false,
             error: 'Review history could not be refreshed.' } : previous);
           if (guard.recovery) console.warn('host.pane.reader_failed', { reader: 'review', epoch: guard.epoch,

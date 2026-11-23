@@ -167,7 +167,7 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
           void client.uiEvent({ level: 'warn', event: `heartbeat.${attempt.action}_failed`, surface: 'admin', cause: message(e).slice(0, 200) }).catch(() => undefined);
           if (attempt.action === 'create' && unansweredCreate.current?.command.command_id === attempt.command.command_id)
             setError(`${message(e)} The save may have completed. Gormlin will reuse this request if you press Save again with the same draft; an edited draft waits until this outcome is known.`);
-          else if (attempt.action === 'release' && !definitiveRejection(e)) setError(`${message(e)} The release is unconfirmed. Retry the same request below.`);
+          else if (attempt.action === 'release' && !definitiveRejection(e)) setError(`${message(e)} The host did not answer, so the release may not have happened. Retry it below.`);
           else if (definitiveRejection(e)) {
             if (attempt.action === 'release') setPendingRelease((old) => old?.attempt.command.command_id === attempt.command.command_id ? null : old);
             setError(message(e));
@@ -187,15 +187,14 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
     const unresolved = unansweredCreate.current;
     const intentKey = createIntentKey(ownerAgent, timing, prompt, enabled);
     if (!editing && unresolved && unresolved.client === ownerClient && unresolved.agentID === ownerAgent) {
-      if (unresolved.intentKey !== intentKey) {
-        await submit({ action: 'create', command: unresolved.command }, unresolved.intentKey);
-        if (unansweredCreate.current?.command.command_id !== unresolved.command.command_id)
-          setStatus('The earlier heartbeat save is confirmed. Review it in the list, then press Save again if you still want this different draft.');
-        else setError('The earlier heartbeat save remains unconfirmed. This edited draft has not been submitted.');
+      if (unresolved.intentKey === intentKey) {
+        // The same draft again: resend the same request, so it cannot create a second heartbeat.
+        await submit({ action: 'create', command: unresolved.command }, intentKey);
         return;
       }
-      await submit({ action: 'create', command: unresolved.command }, intentKey);
-      return;
+      // A different draft is its own save. The earlier one got no answer and may or may not exist; the list shows which.
+      unansweredCreate.current = null;
+      void ownerClient.uiEvent({ level: 'info', event: 'heartbeat.create_superseded', surface: 'admin', cause: 'edited_draft_after_unanswered_save' }).catch(() => undefined);
     }
     setBusy(true); setError(null);
     try {
@@ -221,9 +220,10 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
   const edit = (s: HeartbeatSchedule) => { readGeneration.current += 1; setEditing(s); setPrompt(s.prompt.blocks.map((b) => b.text ?? '').join('\n')); setTimingKind(timingKindOf(s)); setCronExpr(s.cron ?? ''); setTrigger(triggerDraftOf(s)); setIntervalMinutes(String((s.interval_seconds ?? 1800) / 60)); setEnabled(s.enabled); setStatus('Editing this heartbeat. Its saved route fields remain historical provenance; each occurrence enters the fixed conversation inbox and uses the current conversation selection on its next turn.'); };
   const release = (s: HeartbeatSchedule, o: HeartbeatOccurrence) => {
     if (pendingRelease) {
-      if (pendingRelease.client === client && pendingRelease.agentID === agentID && pendingRelease.attempt.command.occurrence_id === o.occurrence_id) void submit(pendingRelease.attempt);
-      else setError('Resolve the unconfirmed release in its original view before starting another release.');
-      return;
+      // The same occurrence again resends the same request. Any other release is its own request; the unanswered one is dropped.
+      if (pendingRelease.client === client && pendingRelease.agentID === agentID && pendingRelease.attempt.command.occurrence_id === o.occurrence_id) { void submit(pendingRelease.attempt); return; }
+      void client.uiEvent({ level: 'info', event: 'heartbeat.release_superseded', surface: 'admin', cause: 'another_occurrence_after_unanswered_release' }).catch(() => undefined);
+      setPendingRelease(null);
     }
     void submit({ action: 'release', scheduleID: s.schedule_id,
       command: { command_id: crypto.randomUUID(), occurrence_id: o.occurrence_id, expected_resolution_revision: o.resolution_revision } });
@@ -255,7 +255,7 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
     <HeartbeatScheduleHeader />
     <HeartbeatPauseAll client={client} version={schedules} onChanged={() => void observe()} />
     {error && <p role="alert" className="heartbeat__error"><CodedMessage text={error} /></p>}
-    {pendingRelease?.client === client && pendingRelease.agentID === agentID && <p role="status">A release remains unconfirmed. <button type="button" disabled={busy} onClick={() => void submit(pendingRelease.attempt)}>Retry the same release</button></p>}
+    {pendingRelease?.client === client && pendingRelease.agentID === agentID && <p role="status">The last release got no answer from the host. <button type="button" disabled={busy} onClick={() => void submit(pendingRelease.attempt)}>Retry the same release</button></p>}
     {status && <p role="status">{status}</p>}
     <div className="heartbeat__actions"><button type="button" disabled={busy} onClick={() => { setError(null); void observe(); }}>Refresh heartbeats</button></div>
     {schedules === null ? null : schedules.length === 0 ? <p>No heartbeats configured for this agent.</p> : schedules.map((s) => { const holdReason = activeHoldReason(s, history[s.schedule_id]?.occurrences); return <article key={s.schedule_id} className="heartbeat__schedule">

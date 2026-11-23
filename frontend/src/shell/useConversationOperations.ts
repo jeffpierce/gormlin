@@ -101,7 +101,7 @@ export function useConversationOperations(client: HostClient, journal: Conversat
       mutate(id, (latest) => mergeControllerFrames({ ...latest, localOperations: latest.localOperations.map((op) =>
         op.requestId === requestID ? { ...op, state: 'interrupted' } : op) }, []));
       const typed = typedErrorOf(error);
-      notice(id, typed?.code ?? 'send-unconfirmed', typed?.message ?? 'Acceptance was not confirmed. Check saved frames before resending.', causeTypeOf(error) ?? typed?.causeType);
+      notice(id, typed?.code ?? 'send-unconfirmed', typed?.message ?? 'The host did not answer, so this message may or may not have arrived. Look at the conversation before sending it again.', causeTypeOf(error) ?? typed?.causeType);
       void poll(id);
     });
     return requestID;
@@ -161,7 +161,7 @@ export function useConversationOperations(client: HostClient, journal: Conversat
       mutate(id, (latest) => mergeControllerFrames({ ...latest, localOperations: latest.localOperations.map((op) =>
         op.requestId === requestID && op.operationId === null ? { ...op, state: 'interrupted' } : op) }, []));
       const typed = typedErrorOf(error);
-      notice(id, typed?.code ?? 'send-unconfirmed', typed?.message ?? 'Answer forwarding was not confirmed. Check saved frames before retrying.', causeTypeOf(error) ?? typed?.causeType);
+      notice(id, typed?.code ?? 'send-unconfirmed', typed?.message ?? 'The host did not answer, so the forwarded answer may or may not have arrived. Look at the prime conversation before forwarding it again.', causeTypeOf(error) ?? typed?.causeType);
       void poll(id);
       throw error;
     }
@@ -180,12 +180,12 @@ export function useConversationOperations(client: HostClient, journal: Conversat
       const local = item?.localOperations.find((operation) => operation.requestId === attempt.requestID);
       if (local === undefined) return;
       if (local.operationId !== null) {
-        notice(attempt.conversationID, 'answer-forward-separate-operation', 'A conflicting answer send was already admitted separately; it remains on its original conversation and was not retargeted.');
+        notice(attempt.conversationID, 'answer-forward-separate-operation', 'This answer was already sent in another conversation; it was not sent again here.');
         return;
       }
       mutate(attempt.conversationID, (latest) => ({ ...latest,
         localOperations: latest.localOperations.filter((operation) => operation.requestId !== attempt.requestID) }));
-      notice(attempt.conversationID, 'answer-forward-duplicate', 'An unconfirmed duplicate answer send was not admitted; the durable send remains bound to its original prime conversation.');
+      notice(attempt.conversationID, 'answer-forward-duplicate', 'This answer was already sent; it was not sent again.');
     };
     for (const attempt of attempts) if (request === undefined || attempt.requestID !== request.requestID) settleUnadmitted(attempt);
     if (request === undefined) return;
@@ -236,7 +236,7 @@ export function useConversationOperations(client: HostClient, journal: Conversat
       return mergeControllerFrames({ ...latest, localOperations }, []);
     });
     void client.cancel(operationID, targetScope).then(() => poll(id)).catch((error) => {
-      notice(id, 'cancel-unconfirmed', typedErrorOf(error)?.message ?? 'Cancellation was not confirmed; inspect the retained operation.');
+      notice(id, 'cancel-unconfirmed', typedErrorOf(error)?.message ?? 'The host did not answer the stop. If the reply is still running, press Stop again.');
       void poll(id);
     });
   }, [client, current, mutate, notice, poll]);
