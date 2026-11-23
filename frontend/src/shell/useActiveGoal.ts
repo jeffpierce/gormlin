@@ -56,7 +56,7 @@ export function useActiveGoal(client: HostClient, ready: boolean, coordinate: Co
     if (!goal || !conversationId || !standingAgentId) return;
     setBusy(true); setError(null);
     void client.applyGoal({ conversation_id: conversationId, standing_agent_id: standingAgentId },
-      { schema_version: 'gormlin.goals.apply.v1', command_id: globalThis.crypto.randomUUID(), action, goal_id: goal.goal_id, goal_revision: goal.revision })
+      { schema_version: 'gormlin.goals.apply.v1', command_id: globalThis.crypto.randomUUID(), action, goal_id: goal.goal_id })
       .then((outcome) => { if (outcome.follow_up_failure) setError(`Goal change saved. ${outcome.follow_up_failure.cause}`); return refresh(); })
       .catch((cause: unknown) => setError(bridgeFailureText(cause) || 'The goal change could not be saved.'))
       .finally(() => setBusy(false));

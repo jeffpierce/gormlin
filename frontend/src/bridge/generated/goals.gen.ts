@@ -158,6 +158,7 @@ export interface GoalCommandOutcome {
   readonly reason?: string;
   readonly blocker?: GoalBlocker;
   readonly agent_authority?: GoalAgentAuthority;
+  readonly actor_agent_id?: string;
   readonly follow_up_failure?: GoalFollowUpFailure;
 }
 
@@ -362,6 +363,7 @@ export interface GoalReceipt {
   readonly reason?: string;
   readonly blocker?: GoalBlocker;
   readonly agent_authority?: GoalAgentAuthority;
+  readonly actor_agent_id?: string;
 }
 
 export interface GoalRoleAccounting {

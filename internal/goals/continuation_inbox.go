@@ -41,7 +41,7 @@ func (s *Store) BindGoalContinuationInbox(ctx context.Context, binding seam.Goal
 		}
 		return fmt.Errorf("goals: continuation decision already has a different inbox item")
 	}
-	if g.body.State != seam.GoalActive {
+	if g.body.State != seam.GoalActive || s.goalStopping(g.id()) {
 		return fmt.Errorf("%w: %s", ErrContinuationInactive, g.body.State)
 	}
 	if other, ok := s.ops.bindings[binding.InboxItemID]; ok {

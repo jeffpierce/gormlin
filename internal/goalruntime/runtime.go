@@ -166,19 +166,11 @@ func (r *Runtime) ApplyGoal(ctx context.Context, command seam.GoalCommand, calle
 	if r == nil || r.store == nil {
 		return seam.GoalReceipt{}, fmt.Errorf("goal runtime is unavailable")
 	}
-	var before seam.GoalView
 	if command.Action == seam.GoalStop {
-		page, err := r.store.ReadGoal(ctx, seam.GoalReadQuery{GoalID: command.GoalID, PrincipalID: caller.PrincipalID, Limit: 1})
-		if err != nil {
-			return seam.GoalReceipt{}, err
-		}
-		if len(page.Goals) != 1 {
-			return seam.GoalReceipt{}, fmt.Errorf("goal runtime: exact goal is unavailable")
-		}
-		before = page.Goals[0]
-		caller.ActiveOperations = append([]seam.GoalOperationReference(nil), before.OperationRefs...)
-		caller.ChildOriginRefs = append([]seam.GoalChildOriginReference(nil), before.ChildOriginRefs...)
+		return r.stopGoal(ctx, command, caller)
 	}
+	arrived := time.Now()
+	logControlArrived(command, caller)
 	receipt, err := r.store.ApplyGoal(ctx, command, caller)
 	if err != nil {
 		return receipt, err
@@ -194,24 +186,23 @@ func (r *Runtime) ApplyGoal(ctx context.Context, command seam.GoalCommand, calle
 			err = errors.Join(err, endErr)
 		}
 	}
-	if command.Action == seam.GoalStop {
-		effectsCtx, releaseEffects := r.stopEffectsContextFor(ctx)
-		defer releaseEffects()
-		err = errors.Join(err, r.cancelStoppedOperations(effectsCtx, receipt, caller.PrincipalID))
-		if endErr := r.endOutstandingWork(effectsCtx, receipt.GoalID, caller.PrincipalID, receipt.ChildOriginRefs, CauseGoalStopped); endErr != nil {
-			err = errors.Join(err, endErr)
-		}
-	}
 	if r.kickoff != nil && !caller.DeferKickoff && (receipt.Action == seam.GoalCreate || receipt.Action == seam.GoalResume) && receipt.State == seam.GoalActive && !r.creatingOperationObserves(ctx, receipt, caller) {
 		var waiting ResumeNotStarted
-		if kickoffErr := r.kickoff(ctx, receipt, caller); errors.As(kickoffErr, &waiting) {
-			// Not a failed kickoff: the goal waits (or the owner already moved it). The operator is told why.
+		kickoffErr := r.kickoff(ctx, receipt, caller)
+		switch {
+		case errors.As(kickoffErr, &waiting):
+			// Not a failed kickoff: the goal waits, a continuation already runs, or the owner already moved it.
+			// The operator is told why; the goal is not blocked.
 			err = errors.Join(err, kickoffErr)
-		} else if kickoffErr != nil {
+			logControlEffect(receipt, "not_started", waiting.Cause, arrived)
+		case kickoffErr != nil:
 			recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			recordErr := r.store.RecordCommandContinuationFailure(recordCtx, receipt, kickoffErr.Error())
 			cancel()
 			err = errors.Join(err, kickoffErr, recordErr)
+			logControlEffect(receipt, "failed", kickoffErr.Error(), arrived)
+		default:
+			logControlEffect(receipt, "started_or_nothing_to_start", "", arrived)
 		}
 	}
 	return receipt, err

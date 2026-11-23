@@ -16,9 +16,13 @@ type resumeWakeRecovery interface {
 
 // ReconcileResumeContinuation restores only the saved unclaimed wake. handled
 // is false when goal-owned history proves there was no prior wake intent, or
-// when the saved continuation belonged to a previous process: operations and
-// inbox items end with the process, so what such a decision names can never
-// finish, and Resume binds a fresh continuation instead of waiting on it.
+// when the saved continuation can never finish: operations and inbox items end
+// with the process, so a decision from a previous process, or one aimed off the
+// goal's current conversation chain, is superseded and Resume binds a fresh
+// continuation instead of waiting on it. When the saved continuation is still
+// live in this process (running, queued or held) it returns ResumeNotStarted:
+// one continuation runs at a time, the goal is not blocked, and the running one
+// decides the next step when it ends.
 func (r *Runtime) ReconcileResumeContinuation(ctx context.Context, store resumeWakeRecovery, receipt seam.GoalReceipt, principal seam.OpaqueID, target seam.GoalTarget) (handled bool, err error) {
 	if receipt.Action != seam.GoalResume {
 		return false, nil
@@ -30,18 +34,19 @@ func (r *Runtime) ReconcileResumeContinuation(ctx context.Context, store resumeW
 	operationHeld, itemHeld := r.store.ContinuationHeldInProcess(*d)
 	if d.Admission != nil {
 		if operationHeld {
-			return true, fmt.Errorf("goal resume recovery: the previous continuation is still running as operation %s; it decides the next step when it ends", d.Admission.OperationID)
+			return true, resumeAlreadyRunning(receipt, *d, "operation "+string(d.Admission.OperationID)+" is running")
 		}
 		return false, r.supersedeDeadContinuation(ctx, receipt, *d, "admitted_operation_ended_with_previous_process")
 	}
 	if d.Outcome == seam.GoalBoundaryJoinInbox || d.ContinuationCommand == "" {
 		if itemHeld {
-			return true, fmt.Errorf("goal resume recovery: the previously joined queued input is still held by this process; refresh its outcome before continuing")
+			return true, resumeAlreadyRunning(receipt, *d, "the joined queued input is still held by this process")
 		}
 		return false, r.supersedeDeadContinuation(ctx, receipt, *d, "joined_inbox_item_ended_with_previous_process")
 	}
 	if target.PrincipalID != principal || !continuationTargetOnCurrentChain(*d, target, principal, target.StandingAgentID) {
-		return true, fmt.Errorf("goal resume recovery: the saved continuation is not on the exact current successor chain")
+		// Aimed off this goal's conversation chain, the saved wake can never run for it: replace it.
+		return false, r.supersedeDeadContinuation(ctx, receipt, *d, "saved_continuation_target_not_on_current_chain")
 	}
 	var expected seam.OpaqueID
 	if d.InboxBinding != nil {
@@ -67,11 +72,11 @@ func (r *Runtime) ReconcileResumeContinuation(ctx context.Context, store resumeW
 		return true, err
 	case "claimed", "missing":
 		if itemHeld {
-			return true, fmt.Errorf("goal resume recovery: the previous continuation is %s by this process; its outcome is not yet known", observed.State)
+			return true, resumeAlreadyRunning(receipt, *d, "the saved continuation is "+observed.State+" by this process")
 		}
 		return false, r.supersedeDeadContinuation(ctx, receipt, *d, "wake_"+observed.State+"_by_previous_process")
 	case "live":
-		return true, fmt.Errorf("goal resume recovery: the previous continuation is still present; refresh its outcome before continuing")
+		return true, resumeAlreadyRunning(receipt, *d, "the saved continuation is queued")
 	case "settled":
 		// A durable withdrawal before any claim proves that exact wake had no
 		// effect. Resume may create a new continuation without replaying it.
@@ -81,8 +86,18 @@ func (r *Runtime) ReconcileResumeContinuation(ctx context.Context, store resumeW
 	}
 }
 
+// resumeAlreadyRunning is the plain answer to a Resume that finds a continuation of this goal live in
+// this process: nothing is started and nothing is recorded as a failure. Two paid continuation turns
+// at once is the harm this prevents; a Resume that waits costs nothing.
+func resumeAlreadyRunning(receipt seam.GoalReceipt, d seam.GoalContinuationDecision, detail string) error {
+	slog.Default().Info("goal resume continuation already running", "module", "goals", "receipt", true, "goal_id", receipt.GoalID, "command_id", receipt.CommandID,
+		"resume_revision", receipt.Revision, "decision_id", d.DecisionID, "detail", detail, "effect", "resume saved; no second continuation started; the goal is not blocked")
+	return ResumeNotStarted{Cause: "a continuation is already running"}
+}
+
 // supersedeDeadContinuation records, on the goal and in the log, that the saved
-// continuation died with the previous process and is not waited on. A failure to
+// continuation can no longer finish (it died with the previous process or is
+// aimed off the goal's chain) and is not waited on. A failure to
 // write the goal record is returned: the Resume then stops with that cause
 // instead of silently continuing past an unrecorded decision.
 func (r *Runtime) supersedeDeadContinuation(ctx context.Context, receipt seam.GoalReceipt, d seam.GoalContinuationDecision, cause string) error {
@@ -93,7 +108,7 @@ func (r *Runtime) supersedeDeadContinuation(ctx context.Context, receipt seam.Go
 		itemID = d.InboxBinding.InboxItemID
 	}
 	err := r.recordRecovery(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "superseded", CauseCode: "resume_dead_continuation",
-		Cause: "Resume replaced a continuation that ended with the previous process (" + cause + ").", Target: d.Target.Current})
+		Cause: "Resume replaced a continuation that can no longer finish (" + cause + ").", Target: d.Target.Current})
 	slog.Default().Info("goal resume dead continuation superseded", "module", "goals", "receipt", true, "goal_id", receipt.GoalID,
 		"command_id", receipt.CommandID, "resume_revision", receipt.Revision, "decision_id", d.DecisionID, "dead_operation_id", operationID,
 		"dead_inbox_item_id", itemID, "cause", cause, "record_failed", err != nil, "effect", "a fresh continuation is bound to the goal's current conversation")
