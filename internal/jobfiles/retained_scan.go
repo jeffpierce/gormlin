@@ -45,6 +45,7 @@ type RetainedEntry struct {
 // noteRetainedChangeLocked records a write, move or delete of job id: the
 // stamp moves and what scans kept for id is dropped.
 func (s *Store) noteRetainedChangeLocked(id string) {
+	s.asetBeforeMutationLocked() // every envelope mutation passes here before it touches disk
 	s.forgetScannedLocked(id)
 	if s.retainedRevision == ^uint64(0) {
 		s.retainedEpoch = string(seam.NewOpaqueID())

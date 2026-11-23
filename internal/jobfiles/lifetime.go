@@ -75,6 +75,7 @@ func (s *Store) Close() error {
 	// Transferred releases are retried without waiting while this wrapper and
 	// its profile still own the root. Active owner reservations remain busy.
 	_ = s.TryDrainFinalizationReleases()
+	s.flushActiveSetAtClose() // a no-op unless the active set is on; waits for a save, so before lifeMu
 	s.lifeMu.Lock()
 	if s.closed {
 		s.lifeMu.Unlock()
