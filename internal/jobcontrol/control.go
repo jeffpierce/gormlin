@@ -2,39 +2,18 @@ package jobcontrol
 
 import (
 	"context"
+	"log/slog"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (a *Authority) Cancel(ctx context.Context, command seam.JobCancelCommand) (seam.JobCancelAdmission, error) {
-	actor, err := a.QualifyJobActor(ctx, command.Actor)
-	if err != nil {
-		return seam.JobCancelAdmission{}, err
-	}
-	command.Actor = actor
-	a.admitMu.RLock()
-	defer a.admitMu.RUnlock()
-	if a.closing.Load() {
-		return seam.JobCancelAdmission{}, problem(seam.CodeJobDenied, "command-job owner is shutting down")
-	}
-	admission, err := a.Store.AdmitCancel(ctx, command)
-	if err != nil || admission.Replayed || admission.Job.State == seam.JobTerminal {
-		return admission, err
-	}
-	// At most 32 distinct actions per job and 16 active jobs are admitted by
-	// the store. Each gets an independent worker; no bridge lane waits for OS.
-	a.controls.Add(1)
-	go func() { defer a.controls.Done(); a.executeCancel(admission) }()
-	return admission, nil
-}
-
+// executeCancel finishes a recorded stop: it ends the owned process unless a
+// stop already did (killFirst), then moves the action's progress along. It never
+// holds a lock across I/O.
 func (a *Authority) executeCancel(admission seam.JobCancelAdmission) {
 	job, action := admission.Job, admission.Action
-	// Finish publication of any concurrently admitted execution before looking
-	// for its owner. Release this barrier before any process or output wait.
-	a.admitMu.Lock()
 	e := a.lookup(job.JobTarget)
-	a.admitMu.Unlock()
 	if e == nil {
 		ctx, cancel := durableContext()
 		current, err := a.Store.Get(ctx, job.JobTarget)
@@ -65,35 +44,24 @@ func (a *Authority) executeCancel(admission seam.JobCancelAdmission) {
 		<-e.done
 		return // The launch owner commits the no-process cancellation and actions.
 	}
-	probe, stopProbe := context.WithCancel(context.Background())
-	stopProbe()
-	if observed, _ := e.process.Wait(probe); observed.RootExited && observed.GroupEmpty {
-		// The durable job is not terminal yet. Leave control admission pending
-		// for the execution owner's settlement instead of publishing a competing
-		// completed-before-cancel claim from this process-only observation.
+	killStart := time.Now()
+	result := a.terminate(e, action.Receipt.CommandID)
+	killMS := time.Since(killStart).Milliseconds()
+	recordStart := time.Now()
+	switch result {
+	case termAlreadyEnded, termUnconfirmed:
+		// Leave control admission pending for the execution owner's settlement
+		// instead of publishing a competing claim from this observation.
+		a.note(slog.LevelInfo, "job stop progress left to the owner", "receipt", true, "job_id", job.JobID, "command_id", action.Receipt.CommandID,
+			"decision", result.String(), "kill_ms", killMS)
 		return
-	}
-	ctx, cancel := durableContext()
-	err := terminateOwned(ctx, e.process)
-	cancel()
-	if err != nil {
-		if terminationRequestUnconfirmed(err) {
-			// The native request may already have happened; retain the admitted
-			// action for terminal observation rather than claiming failure.
-			e.terminationEvidenceMu.Lock()
-			if e.terminationUnconfirmed == nil {
-				e.terminationUnconfirmed = make(map[seam.OpaqueID]error)
-			}
-			e.terminationUnconfirmed[action.Receipt.CommandID] = err
-			e.terminationEvidenceMu.Unlock()
-			a.recordProcessError(e, "terminate_request", err)
-			return
-		}
-		a.recordProcessError(e, "terminate_request", err)
+	case termFailed:
 		a.action(job, action.Receipt.CommandID, seam.JobActionFailed, "termination_request_failed")
-		return
+	case termRequested:
+		a.action(job, action.Receipt.CommandID, seam.JobActionRequested, "termination_requested")
 	}
-	a.action(job, action.Receipt.CommandID, seam.JobActionRequested, "termination_requested")
+	a.note(slog.LevelInfo, "job stop progress recorded", "receipt", true, "job_id", job.JobID, "command_id", action.Receipt.CommandID,
+		"decision", result.String(), "kill_ms", killMS, "record_ms", time.Since(recordStart).Milliseconds())
 	// Group observation and action settlement belong to the execution owner.
 	// This worker ends promptly after the native request, freeing its resources.
 }
@@ -111,7 +79,7 @@ func (a *Authority) action(job seam.JobRecord, commandID seam.OpaqueID, state se
 		if readErr == nil && found && prior.State != seam.JobActionAdmitted && prior.State != seam.JobActionRequested {
 			return
 		}
-		a.Logger.Warn("job control progress persistence incomplete", "receipt", true, "job_id", job.JobID,
+		a.note(slog.LevelWarn, "job control progress persistence incomplete", "receipt", true, "job_id", job.JobID,
 			"command_id", commandID, "requested_state", state, "reason", reason, "cause_code", errorCode(err), "effect", "action progress not saved; may repeat after restart")
 	}
 }

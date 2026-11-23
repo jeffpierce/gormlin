@@ -191,6 +191,7 @@ func (a *Authority) noProcess(e *execution, reason string, cause error) {
 		settlement.Cause = cause.Error()
 	}
 	e.pendingSettlement = &settlement
+	e.awaitCancelRecord() // a stop acts first and records after: read the record once it is written
 	ctx, cancel := durableContext()
 	job, err := a.Store.Get(ctx, e.job.JobTarget)
 	cancel()
@@ -215,6 +216,7 @@ func (a *Authority) settleObserved(e *execution, exit seam.JobProcessExit) {
 	// A concurrent cancel may win the store transaction after the first read.
 	// Retry only this local evidence classification, never any process effect.
 	for i := 0; i < 3; i++ {
+		e.awaitCancelRecord() // a stop acts first and records after: read the record once it is written
 		ctx, cancel := durableContext()
 		job, err := a.Store.Get(ctx, e.job.JobTarget)
 		cancel()
@@ -222,7 +224,16 @@ func (a *Authority) settleObserved(e *execution, exit seam.JobProcessExit) {
 			a.recordError(e, "read_observed_job", err)
 			return
 		}
-		if a.settle(e, observedSettlement(job, exit, e.shutdown.Load())) {
+		settlement := observedSettlement(job, exit, e.shutdown.Load())
+		if e.killSent.Load() && !job.CancelRequested && !job.ShutdownRequested && !e.shutdown.Load() &&
+			(settlement.Outcome == seam.JobSucceeded || settlement.Outcome == seam.JobFailed) {
+			// The stop's process effect happened but its record never reached the job file, so
+			// a cancelled outcome would lack the intent the writer requires. Say what is known.
+			settlement.Outcome, settlement.ReasonCode = seam.JobInterrupted, "cancel_requested_record_missing"
+			a.Logger.Warn("job outcome left interrupted: stop record missing", "receipt", true, "job_id", e.job.JobID,
+				"job_attempt_id", e.job.JobAttemptID, "cause", "the stop was issued but its record was not saved")
+		}
+		if a.settle(e, settlement) {
 			return
 		}
 	}

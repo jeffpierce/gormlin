@@ -73,8 +73,8 @@ func (e *actionIndexReadError) Error() string {
 }
 func (e *actionIndexReadError) Unwrap() error { return e.cause }
 
-// reconcileActionHistory is also used while checking a retained job's global
-// replay keys. The caller must not hold s.mu.
+// reconcileActionHistory settles one job's last prepared action. The caller
+// must not hold s.mu.
 func (s *Store) reconcileActionHistory(target seam.JobTarget) error {
 	return s.reconcileActionHistoryContext(context.Background(), target)
 }
@@ -91,17 +91,6 @@ func (s *Store) reconcileActionHistoryContext(ctx context.Context, target seam.J
 		return err
 	}
 	return s.settlePrepared(b)
-}
-
-// retainedActionIdentityUncertain observes persistent target damage from the
-// global replay scan. The caller must not hold s.mu.
-func (s *Store) retainedActionIdentityUncertain(target seam.JobTarget) (bool, error) {
-	s.mu.Lock()
-	defer s.unlockMutation(func() {})
-	if _, err := s.loadRetained(target); err != nil {
-		return false, err
-	}
-	return s.actionTargetIdentityUncertain(target)
 }
 
 // journalAction reports the latest committed projection and the most recent

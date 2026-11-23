@@ -44,13 +44,13 @@ export interface JobAdmission {
 export interface JobCancelAdmission {
   readonly job: JobRecord;
   readonly action: JobAction;
+  readonly disposition?: string;
 }
 
 export interface JobCancelCommand {
   readonly job_id: string;
   readonly job_attempt_id: string;
   readonly command_id: string;
-  readonly expected_revision: number;
 }
 
 export interface JobDescendant {

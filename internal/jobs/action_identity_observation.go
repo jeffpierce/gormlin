@@ -2,29 +2,25 @@ package jobs
 
 import "github.com/jeffpierce/gormlin/internal/seam"
 
-// actionIdentityUncertainties is called with the jobs mutex held. The target
-// owner has already qualified the exact command locally; these qualifiers do
-// not change the saved control or imply that its effect failed.
-func (s *Store) actionIdentityUncertainties(target seam.JobTarget, global globalIdentityObservation) ([]string, error) {
+// actionIdentityUncertainties is called with the jobs mutex held. When the
+// target's own retained history has damaged evidence, the saved control says
+// so; it does not change the control or imply that its effect failed. Other
+// jobs' files are never read: a command id is minted per call.
+func (s *Store) actionIdentityUncertainties(target seam.JobTarget) ([]string, error) {
 	uncertainTarget, err := s.actionTargetIdentityUncertain(target)
 	if err != nil {
 		return nil, err
 	}
-	var result []string
 	if uncertainTarget {
-		result = append(result, seam.JobReplayPriorTargetUnknown)
+		return []string{seam.JobReplayPriorTargetUnknown}, nil
 	}
-	if global == globalIdentityUnknown {
-		result = append(result, seam.JobReplayPriorGlobalUnknown)
-	}
-	return result, nil
+	return nil, nil
 }
 
-// observeActionReplay retains the original receipt. If a different retained
-// job later establishes a conflicting use of the same key, publish that fact
-// alongside the original qualified receipt, without issuing the effect again.
-// The jobs mutex is held by the caller.
-func (s *Store) observeActionReplay(target seam.JobTarget, action seam.JobAction, global globalIdentityObservation) seam.JobAction {
+// observeActionReplay retains the original receipt. If the target's own history
+// is damaged, publish that fact alongside the original receipt, without issuing
+// the effect again. The jobs mutex is held by the caller.
+func (s *Store) observeActionReplay(target seam.JobTarget, action seam.JobAction) seam.JobAction {
 	observation := action.ReplayIdentityObservation
 	targetUnknown, err := s.actionTargetIdentityUncertain(target)
 	if err != nil {
@@ -34,16 +30,10 @@ func (s *Store) observeActionReplay(target seam.JobTarget, action seam.JobAction
 			s.log.Warn("job action target replay identity unavailable", "module", "jobs", "job_id", target.JobID, "cause", cause)
 		})
 	}
-	targetUnknown = targetUnknown || observation == seam.JobReplayPriorTargetUnknown || observation == seam.JobReplayPriorTargetAndGlobalUnknown
-	globalUnknown := global == globalIdentityUnknown || observation == seam.JobReplayPriorGlobalUnknown || observation == seam.JobReplayPriorTargetAndGlobalUnknown
-	if global == globalIdentityConflict || observation == seam.JobReplayPriorConflict {
-		observation = seam.JobReplayPriorConflict
-	} else if targetUnknown && globalUnknown {
-		observation = seam.JobReplayPriorTargetAndGlobalUnknown
-	} else if targetUnknown {
+	if targetUnknown && observation == "" {
 		observation = seam.JobReplayPriorTargetUnknown
-	} else if globalUnknown {
-		observation = seam.JobReplayPriorGlobalUnknown
+	} else if targetUnknown && observation == seam.JobReplayPriorGlobalUnknown {
+		observation = seam.JobReplayPriorTargetAndGlobalUnknown
 	}
 	if observation == "" || action.ReplayIdentityObservation == seam.JobReplayPriorConflict || action.ReplayIdentityObservation == observation {
 		return action

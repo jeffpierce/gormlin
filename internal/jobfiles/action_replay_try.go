@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 )
 
-// TryAcquireActionReplayKey joins the same key space as AcquireActionReplayKey
+// TryAcquireActionReplayKey claims one (principal, command) key for the caller
 // without waiting inside a reentrant callback. The caller must not discard
-// work merely because another owner is present.
+// work merely because another owner is present. Job controls (cancel, move,
+// fence) do not use it: their command ids are minted per call and replay is
+// found in the target job's own action journal. Its remaining caller is the
+// goal child-wake coalescer.
 func (s *Store) TryAcquireActionReplayKey(ctx context.Context, principal, command string) (func(), bool, error) {
 	finish, err := s.beginUse()
 	if err != nil {

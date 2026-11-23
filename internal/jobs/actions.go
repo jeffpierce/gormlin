@@ -2,6 +2,8 @@ package jobs
 
 import (
 	"context"
+	"time"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -10,52 +12,50 @@ func sameActionActor(a, b seam.JobControlActor) bool {
 	return a.Endpoint.PrincipalID == b.Endpoint.PrincipalID && a.Endpoint.HostID == b.Endpoint.HostID && a.OperationID == b.OperationID && a.ToolCallID == b.ToolCallID
 }
 
+// AdmitCancel records a stop. The replay lookup reads only the target job's own
+// action journal: a command id is minted per call, so it cannot belong to
+// another job and no other job's files are read. A repeat is a success whose
+// Disposition names what it found.
 func (s *Store) AdmitCancel(ctx context.Context, command seam.JobCancelCommand) (seam.JobCancelAdmission, error) {
+	arrived := time.Now()
 	ctx, flush := actionNoticeContext(ctx)
 	defer flush()
 	if err := validateCancel(command); err != nil {
 		return seam.JobCancelAdmission{}, err
 	}
-	release, global, err := s.acquireGlobalActionKeyForControl(ctx, command.JobTarget, command.Actor.Endpoint.PrincipalID, command.CommandID)
-	if err != nil {
-		return seam.JobCancelAdmission{}, err
-	}
-	defer func() {
-		if release != nil {
-			release()
-		}
-	}()
 	finish, err := s.beginMutation(ctx, command.JobID)
 	if err != nil {
 		return seam.JobCancelAdmission{}, err
 	}
-	defer s.unlockMutation(func() {
-		finish()
-		release()
-		release = nil
-	})
+	waited := time.Since(arrived)
+	defer s.unlockMutation(finish)
+	looked := time.Now()
 	b, prior, exists, committed, err := s.lockActionLookup(ctx, command.JobTarget, command.CommandID, false)
 	if err != nil {
 		return seam.JobCancelAdmission{}, err
 	}
+	lookupMS := time.Since(looked).Milliseconds()
 	job := b.Record
 	if (job.Producer.PrincipalID != "" && job.Producer.PrincipalID != command.Actor.Endpoint.PrincipalID) || (job.Producer.HostID != "" && job.Producer.HostID != command.Actor.Endpoint.HostID) {
 		return seam.JobCancelAdmission{}, jobErr(seam.CodeJobDenied, "cancel actor does not match the job principal and host")
 	}
+	disposition := seam.JobCancelStopping
+	switch {
+	case job.State == seam.JobTerminal:
+		disposition = seam.JobCancelAlreadyEnded
+	case job.CancelRequested:
+		disposition = seam.JobCancelAlreadyStopping
+	}
 	if exists {
-		if (prior.Receipt.Action != "" && prior.Receipt.Action != "cancel") || prior.Receipt.Waiter != nil ||
-			prior.Receipt.ExpectedRevision != command.ExpectedRevision || !sameActionActor(prior.Receipt.Actor, command.Actor) {
-			return seam.JobCancelAdmission{}, jobErr(seam.CodeJobConflict, "cancel command identity was reused with different content")
+		if (prior.Receipt.Action != "" && prior.Receipt.Action != "cancel") || prior.Receipt.Waiter != nil {
+			return seam.JobCancelAdmission{}, jobErr(seam.CodeJobConflict, "command identity already records a different kind of action")
 		}
 		if committed {
-			prior = s.observeActionReplay(job.JobTarget, prior, global)
-			return seam.JobCancelAdmission{Job: job, Action: prior, Replayed: true}, nil
+			prior = s.observeActionReplay(job.JobTarget, prior)
+			return seam.JobCancelAdmission{Job: job, Action: prior, Disposition: disposition, Replayed: true}, nil
 		}
 	}
-	if global == globalIdentityConflict {
-		return seam.JobCancelAdmission{}, jobErr(seam.CodeJobConflict, "action command identity already belongs to a different job")
-	}
-	uncertainties, err := s.actionIdentityUncertainties(job.JobTarget, global)
+	uncertainties, err := s.actionIdentityUncertainties(job.JobTarget)
 	if err != nil {
 		return seam.JobCancelAdmission{}, err
 	}
@@ -74,15 +74,17 @@ func (s *Store) AdmitCancel(ctx context.Context, command seam.JobCancelCommand) 
 		JobTarget: job.JobTarget, CommandID: command.CommandID,
 		ReceiptID: seam.NewOpaqueID(), ActionOperationID: seam.NewOpaqueID(),
 		TraceID: seam.NewOpaqueID(), Actor: command.Actor,
-		ExpectedRevision: command.ExpectedRevision, AdmittedRevision: admittedRevision, CreatedAt: created,
+		AdmittedRevision: admittedRevision, CreatedAt: created,
 		ReplayIdentityUncertainties: uncertainties,
 	}, State: state, UpdatedAt: created}
 	if state == seam.JobActionCompleted {
 		action.ReasonCode = "terminal_before_cancel"
 	}
+	wrote := time.Now()
 	if err = s.commitAction(ctx, &b, action); err != nil {
 		return seam.JobCancelAdmission{}, err
 	}
+	recordMS := time.Since(wrote).Milliseconds()
 	// A cancel is never refused: it stops a moved job, and finds a job that
 	// is already stopping or ended unchanged. The receipt names what was first.
 	if first := decidedFirst(job, b.Waiter); first != "" {
@@ -95,8 +97,12 @@ func (s *Store) AdmitCancel(ctx context.Context, command seam.JobCancelCommand) 
 				"decision", first, "effect", effect)
 		})
 	}
+	s.afterMutation(func() {
+		s.log.Info("job cancel recorded", "receipt", true, "job_id", job.JobID, "job_attempt_id", job.JobAttemptID,
+			"command_id", command.CommandID, "disposition", disposition, "wait_ms", waited.Milliseconds(), "lookup_ms", lookupMS, "record_ms", recordMS)
+	})
 	s.logState(b.Record, "cancel-admitted")
-	return seam.JobCancelAdmission{Job: b.Record, Action: action}, nil
+	return seam.JobCancelAdmission{Job: b.Record, Action: action, Disposition: disposition}, nil
 }
 
 func (s *Store) SetAction(ctx context.Context, target seam.JobTarget, commandID seam.OpaqueID, owner seam.HostProcessIdentity, state seam.JobActionState, reason string) (seam.JobAction, error) {

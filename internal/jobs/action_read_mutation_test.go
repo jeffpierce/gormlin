@@ -33,11 +33,11 @@ func (h panicRecoveryHandler) Handle(_ context.Context, r slog.Record) error {
 func TestActionRecoveryLoggerPanicReleasesOwner(t *testing.T) {
 	_, store, job := actionFixture(t)
 	ctx := context.Background()
-	command := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "panic-read", ExpectedRevision: 1}
+	command := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "panic-read"}
 	if _, err := store.AdmitCancel(ctx, command); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "newer", ExpectedRevision: 1}); err != nil {
+	if _, err := store.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "newer"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.withActions(job.JobTarget, func(dir string) error { return os.Remove(actionIndexPath(dir, command.CommandID)) }); err != nil {
@@ -77,11 +77,11 @@ func (h *recoveredActionHandler) Handle(ctx context.Context, record slog.Record)
 func TestActionReadRecoveryLoggerCanReenter(t *testing.T) {
 	_, store, job := actionFixture(t)
 	ctx := context.Background()
-	command := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "recover-read", ExpectedRevision: 1}
+	command := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "recover-read"}
 	if _, err := store.AdmitCancel(ctx, command); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "newer", ExpectedRevision: 1}); err != nil {
+	if _, err := store.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "newer"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.withActions(job.JobTarget, func(dir string) error { return os.Remove(actionIndexPath(dir, command.CommandID)) }); err != nil {
@@ -108,7 +108,7 @@ func TestActionReadErrorReleasesOwner(t *testing.T) {
 	if _, _, err := store.FindAction(ctx, seam.JobTarget{JobID: job.JobID, JobAttemptID: "wrong-attempt"}, "missing"); err == nil {
 		t.Fatal("mismatched attempt was accepted")
 	}
-	if _, err := store.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "after-error", ExpectedRevision: 1}); err != nil {
+	if _, err := store.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "after-error"}); err != nil {
 		t.Fatalf("owner remained held after read error: %v", err)
 	}
 }

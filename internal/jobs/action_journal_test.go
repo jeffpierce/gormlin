@@ -32,7 +32,7 @@ func TestActionJournalPagesReplayAndArchive(t *testing.T) {
 	h, s, job := actionFixture(t)
 	var first seam.JobAction
 	for i := 0; i < 41; i++ {
-		command := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: seam.OpaqueID(fmt.Sprintf("cancel-%03d", i)), ExpectedRevision: 1}
+		command := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: seam.OpaqueID(fmt.Sprintf("cancel-%03d", i))}
 		result, err := s.AdmitCancel(ctx, command)
 		if err != nil {
 			t.Fatalf("cancel %d: %v", i, err)
@@ -48,7 +48,7 @@ func TestActionJournalPagesReplayAndArchive(t *testing.T) {
 	if page.Actions[0].Receipt.CommandID != "cancel-040" {
 		t.Fatalf("latest=%s", page.Actions[0].Receipt.CommandID)
 	}
-	if _, err = s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "later", ExpectedRevision: 1}); err != nil {
+	if _, err = s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "later"}); err != nil {
 		t.Fatal(err)
 	}
 	older, err := s.ActionPage(ctx, job.JobTarget, page.NextCursor, 10)
@@ -61,16 +61,10 @@ func TestActionJournalPagesReplayAndArchive(t *testing.T) {
 	if err = s.withActions(job.JobTarget, func(dir string) error { return os.Remove(actionIndexPath(dir, "cancel-000")) }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "cancel-000", ExpectedRevision: 2}); err == nil {
-		t.Fatal("changed replay accepted after older index loss")
-	}
 	s = NewStore(h, nil)
-	replay, err := s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "cancel-000", ExpectedRevision: 1})
+	replay, err := s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "cancel-000"})
 	if err != nil || !replay.Replayed || replay.Action.Receipt.ReceiptID != first.Receipt.ReceiptID {
 		t.Fatalf("replay %+v: %v", replay, err)
-	}
-	if _, err = s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "cancel-000", ExpectedRevision: 2}); err == nil {
-		t.Fatal("changed replay accepted")
 	}
 	if _, err = s.Settle(ctx, job.JobTarget, job.Owner, seam.JobSettlement{Outcome: seam.JobCancelled, ReasonCode: "cancelled", NoProcessCreated: true}); err != nil {
 		t.Fatal(err)
@@ -148,10 +142,7 @@ func TestActionJournalIndexRecoveryAndPartialArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = NewStore(h, nil)
-	if _, err := s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "orphan", ExpectedRevision: 2}); err == nil {
-		t.Fatal("changed orphan command was accepted")
-	}
-	admitted, err := s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "orphan", ExpectedRevision: 1})
+	admitted, err := s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "orphan"})
 	if err != nil || admitted.Replayed {
 		t.Fatalf("orphan retry %+v: %v", admitted, err)
 	}
@@ -162,7 +153,7 @@ func TestActionJournalIndexRecoveryAndPartialArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = NewStore(h, nil)
-	replay, err := s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "orphan", ExpectedRevision: 1})
+	replay, err := s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "orphan"})
 	if err != nil || !replay.Replayed || replay.Action.Receipt.ReceiptID != admitted.Action.Receipt.ReceiptID {
 		t.Fatalf("index recovery %+v: %v", replay, err)
 	}
@@ -170,7 +161,7 @@ func TestActionJournalIndexRecoveryAndPartialArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = NewStore(h, nil)
-	replay, err = s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "orphan", ExpectedRevision: 1})
+	replay, err = s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "orphan"})
 	if err != nil || !replay.Replayed || replay.Action.Receipt.ReceiptID != admitted.Action.Receipt.ReceiptID {
 		t.Fatalf("missing last index recovery %+v: %v", replay, err)
 	}
@@ -256,7 +247,7 @@ func TestActionHistoryScanDoesNotBlockStop(t *testing.T) {
 func TestActionReplayKeepsOriginalEndpointProvenance(t *testing.T) {
 	ctx := context.Background()
 	h, s, job := actionFixture(t)
-	command := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "same-command", ExpectedRevision: 1,
+	command := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "same-command",
 		Actor: seam.JobControlActor{Endpoint: seam.SurfaceEndpoint{PrincipalID: "p", HostID: "h", EndpointID: "old"}, OperationID: "op", ToolCallID: "tool"}}
 	first, err := s.AdmitCancel(ctx, command)
 	if err != nil {
@@ -268,8 +259,10 @@ func TestActionReplayKeepsOriginalEndpointProvenance(t *testing.T) {
 	if err != nil || !replay.Replayed || replay.Action.Receipt.Actor.Endpoint.EndpointID != "old" || replay.Action.Receipt.ReceiptID != first.Action.Receipt.ReceiptID {
 		t.Fatalf("endpoint replay %+v: %v", replay, err)
 	}
+	// A repeat of the same command id is a replay of the first stop, whoever sends it.
 	command.Actor.ToolCallID = "different"
-	if _, err = s.AdmitCancel(ctx, command); err == nil {
-		t.Fatal("changed actor semantics accepted")
+	again, err := s.AdmitCancel(ctx, command)
+	if err != nil || !again.Replayed || again.Action.Receipt.ReceiptID != first.Action.Receipt.ReceiptID {
+		t.Fatalf("repeat stop %+v: %v", again, err)
 	}
 }

@@ -135,7 +135,7 @@ func TestActionTailRecoveryUsesExactDurableEvidence(t *testing.T) {
 func TestOpaqueActionTailRetainsAnchorAndQualifiesNewControl(t *testing.T) {
 	ctx := context.Background()
 	h, s, job := actionFixture(t)
-	old := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "known-anchor", ExpectedRevision: 1}
+	old := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "known-anchor"}
 	first, err := s.AdmitCancel(ctx, old)
 	if err != nil {
 		t.Fatal(err)
@@ -163,7 +163,7 @@ func TestOpaqueActionTailRetainsAnchorAndQualifiesNewControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	newCommand := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "new-stop", ExpectedRevision: 1}
+	newCommand := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "new-stop"}
 	second, err := s.AdmitCancel(ctx, newCommand)
 	if err != nil {
 		t.Fatal(err)

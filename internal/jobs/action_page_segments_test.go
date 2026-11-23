@@ -40,7 +40,7 @@ func TestActionPagesTraverseRetainedSegments(t *testing.T) {
 	h, s, job := actionFixture(t)
 	add := func(id string) seam.JobAction {
 		t.Helper()
-		result, err := s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: seam.OpaqueID(id), ExpectedRevision: 1})
+		result, err := s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: seam.OpaqueID(id)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -94,12 +94,12 @@ func TestActionPageRetainedGapCanRetry(t *testing.T) {
 	ctx := context.Background()
 	h, s, job := actionFixture(t)
 	for _, id := range []string{"old-a", "old-b"} {
-		if _, err := s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: seam.OpaqueID(id), ExpectedRevision: 1}); err != nil {
+		if _, err := s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: seam.OpaqueID(id)}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	old := switchActionFixture(t, s, job.JobTarget)
-	if _, err := s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "new", ExpectedRevision: 1}); err != nil {
+	if _, err := s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "new"}); err != nil {
 		t.Fatal(err)
 	}
 	var oldPath, hidden string
@@ -148,7 +148,7 @@ func TestActionPageTornTailRetriesAfterReachableOlderRows(t *testing.T) {
 	h, s, job := actionFixture(t)
 	add := func(id string) {
 		t.Helper()
-		if _, err := s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: seam.OpaqueID(id), ExpectedRevision: 1}); err != nil {
+		if _, err := s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: seam.OpaqueID(id)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -221,7 +221,7 @@ func TestActionPageTornTailRetriesAfterReachableOlderRows(t *testing.T) {
 func TestUnavailableLaterProgressQualifiesOlderReceipt(t *testing.T) {
 	ctx := context.Background()
 	_, s, job := actionFixture(t)
-	result, err := s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "original", ExpectedRevision: 1})
+	result, err := s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "original"})
 	if err != nil {
 		t.Fatal(err)
 	}

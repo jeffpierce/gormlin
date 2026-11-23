@@ -84,11 +84,11 @@ export function useJobsPanel(client: HostClient | undefined): ReactElement {
   const [nextCursor, setNextCursor] = useState<string | undefined>(); const [pageCursor, setPageCursor] = useState<string | undefined>(); const [pageHistory, setPageHistory] = useState<readonly (string | undefined)[]>([]);
   const [listObservation, setListObservation] = useState<ObservationStatus>(() => emptyObservation()); const [detailObservation, setDetailObservation] = useState<ObservationStatus>(() => emptyObservation()); const [outputObservation, setOutputObservation] = useState<ObservationStatus>(() => emptyObservation());
   const [cancelError, setCancelError] = useState<string | null>(null); const [notice, setNotice] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [listBusy, setListBusy] = useState(false); const [pendingCancel, setPendingCancel] = useState<string | null>(null);
-  const cancelBusyRef = useRef(new Set<string>()); const mountedRef = useRef(false); const clientRef = useRef(client); clientRef.current = client; const selectedRef = useRef<JobTarget | null>(null); const generationRef = useRef(0);
+  const mountedRef = useRef(false); const clientRef = useRef(client); clientRef.current = client; const selectedRef = useRef<JobTarget | null>(null); const generationRef = useRef(0);
   const listRevisionRef = useRef(0); const statusRevisionRef = useRef(0); const requestedListRef = useRef<{ cursor: string | undefined; history: readonly (string | undefined)[] }>({ cursor: undefined, history: [] });
   const pageCursorRef = useRef<string | undefined>(); const pageHistoryRef = useRef<readonly (string | undefined)[]>([]); const statusRef = useRef<JobStatus | null>(null); const statusTargetRef = useRef<string | null>(null);
   const listClientRef = useRef<HostClient | undefined>(undefined); const statusClientRef = useRef<HostClient | undefined>(undefined); const outputClientRef = useRef<HostClient | undefined>(undefined);
-  const outputCursorRef = useRef(0); const decoderRef = useRef(new Map<string, TextDecoder>()); const sourceTextRef = useRef<SourceText>({}); const clippedRef = useRef(false); const cancelIds = useRef(new Map<string, { revision: number; commandId: string }>());
+  const outputCursorRef = useRef(0); const decoderRef = useRef(new Map<string, TextDecoder>()); const sourceTextRef = useRef<SourceText>({}); const clippedRef = useRef(false);
   const listRunnerRef = useRef<(read: ListRead) => Promise<void>>(async () => undefined); const detailRunnerRef = useRef<(read: DetailRead) => Promise<void>>(async () => undefined);
   const listQueueRef = useRef<LatestWorkQueue<ListRead> | null>(null); const detailQueueRef = useRef<LatestWorkQueue<DetailRead> | null>(null);
   const isCurrent = useCallback((target: JobTarget, generation: number): boolean => mountedRef.current && generationRef.current === generation && selectedRef.current !== null && targetKey(selectedRef.current) === targetKey(target), []);
@@ -213,18 +213,21 @@ export function useJobsPanel(client: HostClient | undefined): ReactElement {
   }, [client, refreshObservation, requestList]);
   useEffect(() => { if (selected !== null) void requestDetail(selected, generationRef.current, true); }, [client, requestDetail, selected]);
 
-  const cancel = async (): Promise<void> => {
-    const currentStatus = status; if (client === undefined || client.hostState() === 'no-host' || currentStatus === null || statusClientRef.current !== client || selectedRef.current === null || targetKey(selectedRef.current) !== targetKey(currentStatus.job)) return;
-    const target = { job_id: currentStatus.job.job_id, job_attempt_id: currentStatus.job.job_attempt_id }; const generation = generationRef.current;
-    if (!currentStatus.can_cancel || currentStatus.job.control_revision < 1 || cancelBusyRef.current.has(targetKey(target))) return;
-    const key = targetKey(target); const known = cancelIds.current.get(key); const commandId = known?.revision === currentStatus.job.control_revision ? known.commandId : newJobCommandId(); cancelIds.current.set(key, { revision: currentStatus.job.control_revision, commandId }); cancelBusyRef.current.add(key); setPendingCancel(key); setNotice('Cancellation request pending.'); setCancelError(null);
+  // A stop is never gated on a fresh status read, a revision or an earlier stop: it names the job and the host acts at once.
+  // Pressing it again is safe (the host answers already-stopping or already-ended).
+  const cancel = async (given?: JobRecord): Promise<void> => {
+    const selectedNow = selectedRef.current; const job = given ?? (status !== null && selectedNow !== null && targetKey(status.job) === targetKey(selectedNow) ? status.job : jobs.find((candidate) => selectedNow !== null && targetKey(candidate) === targetKey(selectedNow)));
+    if (client === undefined || client.hostState() === 'no-host' || job === undefined || job.state === 'terminal') return;
+    const target = { job_id: job.job_id, job_attempt_id: job.job_attempt_id }; const generation = generationRef.current; const key = targetKey(target); const commandId = newJobCommandId();
+    setPendingCancel(key); setNotice('Stopping the command.'); setCancelError(null);
     try {
-      const reply = await client.jobsCancel({ job_id: target.job_id, job_attempt_id: target.job_attempt_id, command_id: commandId, expected_revision: currentStatus.job.control_revision });
-      if (!isCurrent(target, generation)) return;
-      setNotice(`Cancellation receipt ${String(reply.action.receipt.receipt_id || '')} received. ${actionMessage(reply.action)}`);
-      await Promise.all([refreshList(), requestDetail(target, generation, true)]);
-    } catch (cause: unknown) { if (isCurrent(target, generation)) { setNotice(null); setCancelError(messageOf(cause)); } }
-    finally { cancelBusyRef.current.delete(key); if (mountedRef.current) setPendingCancel((current) => current === key ? null : current); }
+      const reply = await client.jobsCancel({ job_id: target.job_id, job_attempt_id: target.job_attempt_id, command_id: commandId });
+      void client.uiEvent({ level: 'info', event: 'jobs.cancel_receipt', surface: 'jobs', fields: { job_id: target.job_id, command_id: commandId, receipt_id: reply.action.receipt.receipt_id || '', disposition: reply.disposition ?? '', action_state: reply.action.state } }).catch(() => undefined);
+      if (!mountedRef.current) return;
+      setNotice(reply.disposition === 'already_ended' ? 'The command had already finished.' : reply.disposition === 'already_stopping' ? 'The command was already being stopped.' : 'Stop sent.');
+      await Promise.all([refreshList(), isCurrent(target, generation) ? requestDetail(target, generation, true) : Promise.resolve()]);
+    } catch (cause: unknown) { if (mountedRef.current) { setNotice(null); setCancelError(messageOf(cause)); } }
+    finally { if (mountedRef.current) setPendingCancel((current) => current === key ? null : current); }
   };
 
   const selectedJob = selected === null ? undefined : jobs.find((job) => targetKey(job) === targetKey(selected)); const statusMatches = status !== null && selected !== null && targetKey(status.job) === targetKey(selected); const selectedStatus = statusMatches ? status : null; const shownJob = selectedStatus?.job || selectedJob;
@@ -241,7 +244,7 @@ export function useJobsPanel(client: HostClient | undefined): ReactElement {
   const outputCanQuery = detailCurrent && selectedStatus !== null && !selectedStatus.output_unavailable;
   const coverage = outputCoverage || selectedStatus?.output || null; const latestAction = selectedStatus?.actions?.[0];
   const pendingCurrent = selectedStatus !== null && pendingCancel === targetKey(selectedStatus.job);
-  const canCancel = !hostUnavailable && statusClientRef.current === client && selectedStatus?.can_cancel === true && selectedStatus.job.control_revision >= 1;
+  const canCancel = !hostUnavailable && shownJob !== undefined && shownJob.state !== 'terminal';
   const canResolveFromLastStatus = !detailCurrent && !hostUnavailable && statusClientRef.current === client && selectedStatus?.can_resolve_retaining_resources === true;
   const listMessage = hostUnavailable
     ? listObservation.observedAt !== null ? `The native host is unavailable. Showing ${listObservation.identity} last observed ${observationTime(listObservation.observedAt)}.${listObservation.cause ? ` The latest read failed: ${listObservation.cause}` : ''}` : `The native host is unavailable. ${listObservation.cause ?? 'No jobs list has been successfully observed.'}`
@@ -256,7 +259,7 @@ export function useJobsPanel(client: HostClient | undefined): ReactElement {
     {listObserved && !emptyList ? <div className="jobs__body">
       <section className="jobs__list" aria-label="Command jobs" aria-busy={listBusy || undefined}>
         {jobs.length === 0 ? <p className="jobs__muted">No jobs in this observed page.</p> : jobs.map((job) => <JobsListRow key={targetKey(job)} job={job} state={statusState(job)} label={commandLabel(job)} shortId={displayId(job.job_id)}
-          selected={selected !== null && targetKey(selected) === targetKey(job)} onSelect={selectTarget} canCancel={canCancel && !pendingCurrent && selectedStatus !== null && targetKey(selectedStatus.job) === targetKey(job)} onCancel={() => void cancel()} />)}
+          selected={selected !== null && targetKey(selected) === targetKey(job)} onSelect={selectTarget} canCancel={!hostUnavailable && job.state !== 'terminal'} onCancel={() => void cancel(job)} />)}
         <div className="jobs__page-actions">{pageHistory.length ? <button type="button" className="jobs__load-more" onClick={() => { const history = [...pageHistory]; const cursor = history.pop(); void requestList(cursor, history); }}>Previous jobs</button> : null}{nextCursor ? <button type="button" className="jobs__load-more" onClick={() => void requestList(nextCursor, [...pageHistory, pageCursor])}>Next jobs</button> : null}</div>
       </section>
       <section className="jobs__detail" aria-label="Selected command job" aria-busy={busy || undefined}>
@@ -266,8 +269,7 @@ export function useJobsPanel(client: HostClient | undefined): ReactElement {
           <dl className="jobs__facts jobs__facts--essential"><div><dt>{detailCurrent ? 'State' : selectedStatus ? 'Last observed state' : 'State from last jobs page'}</dt><dd>{shownJob.state}</dd></div><div><dt>Revision</dt><dd>{shownJob.control_revision}</dd></div><div><dt>Outcome</dt><dd>{shownJob.outcome || 'not observed'}</dd></div><div><dt>Reason</dt><dd title={shownJob.reason_code || undefined}>{shownJob.reason_code ? reasonText(shownJob.reason_code) : 'not observed'}</dd></div>{selectedStatus?.owner_observation ? <div><dt>Owner hold</dt><dd>{textValue(selectedStatus.owner_observation.state)}: {textValue(selectedStatus.owner_observation.reason)}</dd></div> : null}{selectedStatus?.waiter ? <div><dt>Conversation turn</dt><dd title={selectedStatus.waiter.fence_reason || undefined}>{waiterText(selectedStatus.waiter)}</dd></div> : null}{selectedStatus?.result_delivery ? <div><dt>Result delivery</dt><dd title={selectedStatus.result_delivery.reason_code || undefined}>{deliveryText(selectedStatus.result_delivery)}</dd></div> : null}</dl>
           {latestAction ? <p className="jobs__action-state" role="status">{actionHeading(latestAction)}: {actionMessage(latestAction)}</p> : null}
           <JobActionHistory key={targetKey(shownJob)} client={client} target={{ job_id: shownJob.job_id, job_attempt_id: shownJob.job_attempt_id }} status={selectedStatus} current={detailCurrent} refresh={() => { const target = selectedRef.current; if (target) void requestDetail(target, generationRef.current, true, []); }} />
-          {canCancel && !detailCurrent ? <p className="jobs__action-state" role="status">Cancellation remains available from the last same-host observation for this exact job. The host will report if it is already complete or cannot be stopped.</p> : null}
-          {canCancel ? <button type="button" className="jobs__cancel" disabled={pendingCurrent} title={!detailCurrent ? 'Uses the last same-host observation; the host rechecks this exact job before acting.' : undefined} onClick={() => void cancel()}>{pendingCurrent ? 'Requesting cancellation.' : 'Cancel command'}</button> : null}
+          {canCancel ? <button type="button" className="jobs__cancel" onClick={() => void cancel()}>{pendingCurrent ? 'Requesting cancellation.' : 'Cancel command'}</button> : null}
           {canResolveFromLastStatus ? <p className="jobs__action-state" role="status">Resource recovery uses the last observed revision. The host rechecks owner death, process state and output, and refuses a changed revision.</p> : null}
           <JobResourceResolution key={targetKey(shownJob)} client={client} job={shownJob} status={statusClientRef.current === client && !hostUnavailable ? selectedStatus : null} refresh={async () => { await Promise.all([refreshList(), selectedRef.current ? requestDetail(selectedRef.current, generationRef.current, true) : Promise.resolve()]); }} />
           {selectedStatus?.output_error ? <p className="jobs__notice jobs__notice--error" role="status">Retained output could not be inspected ({selectedStatus.output_error}). It is not known to be empty or complete.</p> : null}

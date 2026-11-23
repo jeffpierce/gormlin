@@ -49,6 +49,8 @@ func (a *Authority) StartForeground(ctx, parentLifetime context.Context, intent 
 	if a.closing.Load() {
 		return seam.JobForegroundAdmission{}, problem(seam.CodeJobDenied, "command-job owner is shutting down")
 	}
+	a.starting.Add(1)
+	defer a.starting.Add(-1)
 	admission, err := repo.AdmitForeground(ctx, intent, foreground)
 	if err != nil {
 		return admission, err
@@ -150,32 +152,42 @@ func (a *Authority) Detach(ctx context.Context, command seam.JobDetachCommand) (
 	if !ok {
 		return seam.JobDetachAdmission{}, problem(seam.CodeJobDenied, "foreground transfer is unavailable")
 	}
+	arrived := time.Now()
 	actor, err := a.QualifyJobActor(ctx, command.Actor)
 	if err != nil {
 		return seam.JobDetachAdmission{}, err
 	}
 	command.Actor = actor
-	a.admitMu.RLock()
-	defer a.admitMu.RUnlock()
 	if a.closing.Load() {
+		a.Logger.Info("foreground move not applied", "receipt", true, "job_id", command.Target.JobID, "command_id", command.CommandID,
+			"decision", "owner_closing", "effect", "shutdown settles the job's result delivery itself")
 		return seam.JobDetachAdmission{}, problem(seam.CodeJobDenied, "command-job owner is shutting down")
 	}
-	if _, err := a.Store.Get(ctx, command.Target.JobTarget); err != nil {
-		return seam.JobDetachAdmission{}, err
+	// No lock and no scan: the move is one write of the waiter's own job file. The
+	// flag tells a parent-cancel fence arriving now to let that write decide first.
+	e := a.lookup(command.Target.JobTarget)
+	if e != nil {
+		e.moving.Store(true)
 	}
 	admission, err := repo.TransferWaiter(ctx, command, a.Owner)
 	if err != nil {
+		if e != nil {
+			e.moving.Store(false)
+		}
 		return admission, err
 	}
 	if admission.Waiter.TransferReceiptID != "" {
-		if e := a.lookup(command.Target.JobTarget); e != nil && e.transferred != nil {
+		if e != nil && e.transferred != nil {
 			e.transferOnce.Do(func() { close(e.transferred) })
 		}
+	} else if e != nil && admission.Waiter.State != seam.JobWaiterTransferred {
+		e.moving.Store(false)
 	}
 	a.Logger.Info("foreground transfer observed", "receipt", true, "job_id", admission.Job.JobID,
 		"job_attempt_id", admission.Job.JobAttemptID, "waiter_id", admission.Waiter.WaiterID,
 		"command_id", command.CommandID, "action_state", admission.Action.State, "refusal", admission.Refusal,
-		"execution_deadline_ended", admission.Waiter.TransferReceiptID != "")
+		"disposition", moveDisposition(admission), "execution_deadline_ended", admission.Waiter.TransferReceiptID != "",
+		"total_ms", time.Since(arrived).Milliseconds())
 	return admission, nil
 }
 
@@ -208,47 +220,6 @@ func (a *Authority) watchForeground(parent context.Context, e *execution, waiter
 			a.fenceForeground(e, waiter.JobWaiterIdentity, seam.JobFenceExecutionDeadline)
 			return
 		}
-	}
-}
-
-func (a *Authority) fenceForeground(e *execution, target seam.JobWaiterIdentity, cause string) {
-	repo := a.Store.(seam.ForegroundJobRepository)
-	for {
-		ctx, cancel := durableContext()
-		fence, err := repo.FenceForeground(ctx, target, a.Owner, cause)
-		cancel()
-		if err == nil {
-			if fence.Applied && fence.Action != nil {
-				a.executeCancel(seam.JobCancelAdmission{Job: fence.Job, Action: *fence.Action})
-			}
-			a.Logger.Info("foreground lifetime fence observed", "receipt", true, "job_id", e.job.JobID,
-				"waiter_id", target.WaiterID, "cause", cause, "applied", fence.Applied, "waiter_state", fence.Waiter.State,
-				"decision", fenceDecision(cause, fence))
-			return
-		}
-		a.recordError(e, "foreground_lifetime_fence", err)
-		timer := time.NewTimer(time.Second)
-		select {
-		case <-e.done:
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
-	}
-}
-
-// fenceDecision names what won: this fence, or the decision the Jobs writer
-// found already recorded (a move to the background, the other fence, a
-// cancel, shutdown or the job's end). A refused fence is an outcome, not a
-// failure, and is never retried.
-func fenceDecision(cause string, fence seam.JobForegroundFence) string {
-	switch {
-	case fence.Applied:
-		return cause + "_first"
-	case fence.Refusal != "":
-		return string(fence.Refusal)
-	default:
-		return "already_decided"
 	}
 }
 

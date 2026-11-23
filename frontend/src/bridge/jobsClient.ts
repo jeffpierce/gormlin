@@ -52,7 +52,7 @@ export function jobsRequests(request: Request): JobsClient {
     async jobsCancel(command) {
       return (await request('command', SchemaJobsCancel, {
         job_id: command.job_id, job_attempt_id: command.job_attempt_id,
-        command_id: command.command_id, expected_revision: command.expected_revision,
+        command_id: command.command_id,
       }, [SchemaJobsCancel], 30_000)) as JobCancelAdmission;
     },
     async jobsResolveResources(command) {

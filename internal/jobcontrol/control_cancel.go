@@ -1,0 +1,189 @@
+package jobcontrol
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// Cancel stops a job at once and records the stop afterward. It acts first:
+// the owned process group is ended before any durable write, so a slow or busy
+// job store can never delay a stop. No revision or expected id is compared; the
+// job is named by JobID and its current attempt is resolved here. A repeat (the
+// job already stopping or ended) is a success whose Disposition says so. The one
+// authority check kept is that the actor is the job's own principal and host.
+func (a *Authority) Cancel(ctx context.Context, command seam.JobCancelCommand) (seam.JobCancelAdmission, error) {
+	arrived := time.Now()
+	if command.JobID == "" {
+		return seam.JobCancelAdmission{}, problem(seam.CodeJobInvalid, "job_id is required")
+	}
+	if a.closing.Load() {
+		a.note(slog.LevelInfo, "job cancel not applied", "receipt", true, "job_id", command.JobID, "command_id", command.CommandID,
+			"decision", "owner_closing", "effect", "shutdown ends every live job itself")
+		return seam.JobCancelAdmission{}, problem(seam.CodeJobDenied, "command-job owner is shutting down")
+	}
+	actor, err := a.QualifyJobActor(ctx, command.Actor)
+	if err != nil {
+		return seam.JobCancelAdmission{}, err
+	}
+	command.Actor = actor
+	qualifyMS := time.Since(arrived).Milliseconds()
+	e := a.liveByJobID(command.JobID)
+	if e == nil {
+		e = a.awaitPublished(command.JobID)
+	}
+	if e != nil {
+		p := e.job.Producer
+		if (p.PrincipalID != "" && p.PrincipalID != actor.Endpoint.PrincipalID) || (p.HostID != "" && p.HostID != actor.Endpoint.HostID) {
+			return seam.JobCancelAdmission{}, problem(seam.CodeJobDenied, "cancel actor does not match the job principal and host")
+		}
+		if command.JobAttemptID != "" && command.JobAttemptID != e.job.JobAttemptID {
+			a.note(slog.LevelInfo, "job cancel resolved the current attempt", "receipt", true, "job_id", command.JobID,
+				"given_attempt_id", command.JobAttemptID, "job_attempt_id", e.job.JobAttemptID)
+		}
+		command.JobTarget = e.job.JobTarget
+	} else if command.JobTarget, err = a.resolveTarget(ctx, command.JobTarget); err != nil {
+		return seam.JobCancelAdmission{}, err
+	}
+	var (
+		first  = true
+		killed = termPending
+		killMS int64
+	)
+	if e != nil {
+		// Held shared until the record is written: the owner's settlement waits
+		// for it, so the outcome it reads includes this stop.
+		e.recordMu.RLock()
+		first = !e.cancelIntent.Swap(true)
+		e.launchCancel() // Stops creation only if native creation has not happened.
+		started := time.Now()
+		killed = a.killFirst(e, command.CommandID)
+		killMS = time.Since(started).Milliseconds()
+		a.note(slog.LevelInfo, "job stop issued", "receipt", true, "job_id", command.JobID, "job_attempt_id", command.JobAttemptID,
+			"command_id", command.CommandID, "operation_id", actor.OperationID, "decision", killDecision(killed, first),
+			"qualify_ms", qualifyMS, "kill_ms", killMS)
+	}
+	started := time.Now()
+	recordCtx, cancel := durableContext() // The stop does not depend on the caller's request staying open.
+	admission, err := a.Store.AdmitCancel(recordCtx, command)
+	cancel()
+	recordMS := time.Since(started).Milliseconds()
+	if e != nil {
+		e.recordMu.RUnlock()
+	}
+	recorded := err == nil
+	if err != nil {
+		if e == nil {
+			return seam.JobCancelAdmission{}, err
+		}
+		// The stop already took effect; failing the caller now would only hide that.
+		a.note(slog.LevelWarn, "job cancel record failed after the stop", "receipt", true, "job_id", command.JobID,
+			"command_id", command.CommandID, "cause", err.Error(), "cause_code", errorCode(err),
+			"effect", "the job was stopped; its action receipt was not saved")
+		admission = unrecordedStop(e, command)
+	}
+	if !first && admission.Disposition == seam.JobCancelStopping {
+		admission.Disposition = seam.JobCancelAlreadyStopping
+	}
+	a.note(slog.LevelInfo, "job cancel served", "receipt", true, "job_id", admission.Job.JobID, "job_attempt_id", admission.Job.JobAttemptID,
+		"command_id", command.CommandID, "operation_id", actor.OperationID, "disposition", admission.Disposition,
+		"replayed", admission.Replayed, "recorded", recorded, "qualify_ms", qualifyMS, "kill_ms", killMS, "record_ms", recordMS,
+		"total_ms", time.Since(arrived).Milliseconds())
+	if admission.Replayed || admission.Job.State == seam.JobTerminal || !a.beginControl() {
+		return admission, nil
+	}
+	// Each stop's remaining work (a kill that had to wait for launch, and the
+	// action's progress) runs on its own worker; no caller waits for it.
+	go func() {
+		defer a.controls.Done()
+		if recorded {
+			a.executeCancel(admission)
+		} else if e != nil {
+			<-e.ready
+			if e.process != nil {
+				a.terminate(e, command.CommandID)
+			}
+		}
+	}()
+	return admission, nil
+}
+
+// beginControl counts one control worker in, unless the owner is closing. It
+// holds admitMu only for that instant.
+func (a *Authority) beginControl() bool {
+	a.admitMu.RLock()
+	defer a.admitMu.RUnlock()
+	if a.closing.Load() {
+		return false
+	}
+	a.controls.Add(1)
+	return true
+}
+
+func (a *Authority) liveByJobID(id seam.OpaqueID) *execution {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for target, e := range a.live {
+		if target.JobID == id {
+			return e
+		}
+	}
+	return nil
+}
+
+// awaitPublished covers the instants between a job's durable admission and its
+// publication in live: a start in flight is waited for, briefly, never a lock.
+func (a *Authority) awaitPublished(id seam.OpaqueID) *execution {
+	deadline := time.Now().Add(2 * time.Second)
+	for a.starting.Load() > 0 && time.Now().Before(deadline) {
+		time.Sleep(2 * time.Millisecond)
+		if e := a.liveByJobID(id); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
+type jobIDLookup interface {
+	Lookup(context.Context, seam.OpaqueID) (seam.JobRecord, error)
+}
+
+// resolveTarget names the job's current attempt from its id alone.
+func (a *Authority) resolveTarget(ctx context.Context, target seam.JobTarget) (seam.JobTarget, error) {
+	lookup, ok := a.Store.(jobIDLookup)
+	if !ok {
+		if target.JobAttemptID == "" {
+			return target, problem(seam.CodeJobInvalid, "job_attempt_id is required by this store")
+		}
+		return target, nil
+	}
+	record, err := lookup.Lookup(ctx, target.JobID)
+	if err != nil {
+		return target, err
+	}
+	return record.JobTarget, nil
+}
+
+// unrecordedStop is the reply for a stop that took effect but could not be saved.
+func unrecordedStop(e *execution, command seam.JobCancelCommand) seam.JobCancelAdmission {
+	job := e.job
+	job.CancelRequested = true
+	created := time.Now().UTC()
+	return seam.JobCancelAdmission{Job: job, Disposition: seam.JobCancelStopping, Action: seam.JobAction{
+		Receipt: seam.JobActionReceipt{JobTarget: job.JobTarget, CommandID: command.CommandID, Actor: command.Actor, CreatedAt: created},
+		State:   seam.JobActionRequested, ReasonCode: "record_unavailable", UpdatedAt: created}}
+}
+
+func killDecision(result termResult, first bool) string {
+	switch {
+	case result == termAlreadyEnded:
+		return "already_ended"
+	case result == termPending:
+		return "kill_after_launch"
+	case !first:
+		return "already_stopping"
+	}
+	return "stopping"
+}

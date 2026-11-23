@@ -17,12 +17,12 @@ import (
 func TestUnreadableActionHistoryUsesQualifiedSeparateSegment(t *testing.T) {
 	ctx := context.Background()
 	h, s, job := actionFixture(t)
-	firstCommand := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "first", ExpectedRevision: 1}
+	firstCommand := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "first"}
 	first, err := s.AdmitCancel(ctx, firstCommand)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "second", ExpectedRevision: 1}); err != nil {
+	if _, err = s.AdmitCancel(ctx, seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "second"}); err != nil {
 		t.Fatal(err)
 	}
 	page, err := s.ActionPage(ctx, job.JobTarget, "", 1)
@@ -45,7 +45,7 @@ func TestUnreadableActionHistoryUsesQualifiedSeparateSegment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	newCommand := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "new", ExpectedRevision: 1}
+	newCommand := seam.JobCancelCommand{JobTarget: job.JobTarget, CommandID: "new"}
 	newAction, admissionErr := s.AdmitCancel(ctx, newCommand)
 	if err = windows.CloseHandle(handle); err != nil {
 		t.Fatal(err)

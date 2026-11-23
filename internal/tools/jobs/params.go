@@ -60,6 +60,11 @@ func decode(raw json.RawMessage) (params, error) {
 		if p.Action != "archived" && p.JobID == "" {
 			return p, invalid("job_id is required")
 		}
+	} else if p.Action == "cancel" {
+		// A stop names the job alone; the host resolves its current attempt.
+		if p.JobID == "" {
+			return p, invalid("job_id is required")
+		}
 	} else if p.Action != "list" && (p.JobID == "" || p.JobAttemptID == "") {
 		return p, invalid("both job_id and job_attempt_id are required")
 	}

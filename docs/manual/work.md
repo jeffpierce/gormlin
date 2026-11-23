@@ -185,7 +185,7 @@ There are four distinct requests, and the app words them differently on purpose.
 - **Stop job / Stop run** (a whole run). The host fences the run: nothing new starts, tasks that never had an attempt become cancelled, and every live attempt gets a cancel request. The run then says "Stop requested; existing attempts retain their observed outcomes." A run already finished cannot be stopped, and the second Stop on a run is refused as already requested. A stopped run starts nothing by itself, but its tasks keep their retry buttons: retrying one (from Jobs, or by the agent that started the run) reopens the run, and the tasks the Stop cancelled before they started wait for their dependencies again.
 - **Cancel current attempt** (one task). Same idea for one attempt.
 - **Cancel task** (a held task's hold card). Cancels through the hold ruling instead of the plain cancel button.
-- **Cancel command** (a command job, in Admin, Command jobs). Shows "Requesting cancellation…" and then a receipt line:
+- **Cancel command** (a command job, in Admin, Command jobs). It is available on any command that has not finished, whether or not its status has been refreshed, and it stops the command at once; pressing it again is safe. It shows "Stopping the command." and then "Stop sent.", "The command was already being stopped." or "The command had already finished.". The job's latest action line then follows the stop:
   - "Cancellation admitted; process stop is still being observed."
   - "Termination requested; process stop is still being observed."
   - "Process stop observed."
