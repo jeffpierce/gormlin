@@ -17,7 +17,7 @@ func (s *Store) RecordOperationContinuationFailure(ctx context.Context, goalID, 
 	blocked := false
 	var revision uint64
 	err := s.mutate(goalID, func(g *goal) error {
-		if snap, ok := s.ops.snapshots[operation]; !ok || snap.GoalID != goalID || snap.WorkRole != "primary" {
+		if snap, ok := s.ops.snapshot(operation); !ok || snap.GoalID != goalID || snap.WorkRole != "primary" {
 			return fmt.Errorf("goals: continuation failure operation has no exact primary goal snapshot")
 		}
 		for _, r := range g.body.Receipts {

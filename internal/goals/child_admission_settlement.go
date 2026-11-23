@@ -18,8 +18,7 @@ func (s *Store) SettleUnenrolledGoalChild(ctx context.Context, expected seam.Goa
 	if expected.GoalID == "" || expected.OperationID == "" || origin == "" {
 		return fmt.Errorf("goals: exact parent snapshot and non-enrolled child required")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockGoal(expected.GoalID, "settle_unenrolled_child")()
 	g, err := s.load(expected.GoalID)
 	if err != nil {
 		return err
@@ -54,8 +53,9 @@ func (s *Store) ActivateGoalChild(ctx context.Context, expected seam.GoalExecuti
 	if publish == nil || expected.GoalID == "" || expected.OperationID == "" || origin == "" {
 		return fmt.Errorf("goals: incomplete child activation")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// The goal's lock is held across publish: a pause, stop or revision of this goal cannot land between the
+	// state check and the publication. Only this goal's other writers wait for it.
+	defer s.lockGoal(expected.GoalID, "activate_child")()
 	if err := ctx.Err(); err != nil {
 		return err
 	}

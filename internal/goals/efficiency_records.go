@@ -23,8 +23,6 @@ func (s *Store) AppendEfficiencyAssessment(ctx context.Context, assessment seam.
 // EfficiencyAssessments returns the stored assessments of the goals in scope,
 // oldest first.
 func (s *Store) EfficiencyAssessments(ctx context.Context, goalID, standing seam.OpaqueID) ([]seam.GoalEfficiencyAssessment, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	goals, err := s.all()
 	if err != nil {
 		return nil, err
@@ -43,8 +41,6 @@ func (s *Store) EfficiencyAssessments(ctx context.Context, goalID, standing seam
 // EfficiencyAcceptances returns the principal's acceptance events, oldest
 // first, for one goal or for every goal of one standing agent.
 func (s *Store) EfficiencyAcceptances(ctx context.Context, principal, goalID, standing seam.OpaqueID) ([]seam.GoalEfficiencyAcceptanceEvent, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	var goals []*goal
 	var err error
 	if goalID == "" && standing == "" {

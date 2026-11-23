@@ -34,7 +34,7 @@ func TestGoalPagesContinueInChronologicalOrder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		g, err := s.loadShared(created.GoalID)
+		g, err := s.load(created.GoalID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +108,7 @@ func TestContinuationRecoveryUsesChronologicalBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := s.loadShared(created.GoalID)
+	g, err := s.load(created.GoalID)
 	if err != nil {
 		t.Fatal(err)
 	}

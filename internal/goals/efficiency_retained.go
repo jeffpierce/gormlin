@@ -10,14 +10,12 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// retainedEfficiencyGoal reads the unique active or archived envelope while
-// excluding all goal writes and placement changes during its read.
+// retainedEfficiencyGoal reads the unique active or archived envelope. jobfiles
+// serializes the read against writes and placement changes of that envelope.
 func (s *Store) retainedEfficiencyGoal(principal, id seam.OpaqueID) (*goal, error) {
 	if principal == "" || id == "" {
 		return nil, fmt.Errorf("goals: exact principal and goal are required")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	jobs, err := s.jobs()
 	if err != nil {
 		return nil, err

@@ -27,8 +27,8 @@ func (s *Store) TagGoalChildJob(ctx context.Context, goalID seam.OpaqueID, job s
 		return 0, false, err
 	}
 	defer finish()
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// The plain refusal for a job of another goal is a lock-free scan; linkChildRecordRev decides the owner again
+	// under the link lock and records the tag at the goal's revision as it is under the goal's own lock.
 	goals, err := s.all()
 	if err != nil {
 		return 0, false, err
@@ -36,13 +36,8 @@ func (s *Store) TagGoalChildJob(ctx context.Context, goalID seam.OpaqueID, job s
 	if owner, _ := findChild(goals, job.JobID); owner != nil && owner.id() != goalID {
 		return 0, false, refuse(seam.CodeJobConflict, "goals: command job %s already belongs to goal %s; a job belongs to one goal", job.JobID, owner.id())
 	}
-	g, err := s.load(goalID)
-	if err != nil {
-		return 0, false, err
-	}
-	revision := g.revision()
-	added, err := s.linkChildRecord(goalID, childRecord{WorkOriginID: job.JobID, Kind: childKindJob, JobAttemptID: job.JobAttemptID,
-		GoalRevision: revision, TagOperationID: operation})
+	added, revision, err := s.linkChildRecordRev(goalID, childRecord{WorkOriginID: job.JobID, Kind: childKindJob, JobAttemptID: job.JobAttemptID,
+		TagOperationID: operation}, true)
 	return revision, added, err
 }
 
@@ -53,7 +48,7 @@ func (s *Store) TagGoalChildJob(ctx context.Context, goalID seam.OpaqueID, job s
 // files to name a handful.
 func (s *Store) ChildJobRuns(ctx context.Context, goalID seam.OpaqueID) ([]seam.GoalRunRef, error) {
 	started := time.Now()
-	g, err := s.loadShared(goalID)
+	g, err := s.load(goalID)
 	if err != nil {
 		return nil, err
 	}

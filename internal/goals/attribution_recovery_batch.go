@@ -25,8 +25,10 @@ func (s *Store) RecordGoalUsageAttributionRepairs(ctx context.Context, repairs [
 		return changes, err
 	}
 	goalID := first.Candidate.GoalID
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// A repair decides which goal an attempt belongs to across every goal (link lock), then writes this one.
+	s.cross.link.Lock()
+	defer s.cross.link.Unlock()
+	defer s.lockGoal(goalID, "attribution_repairs")()
 	g, err := s.load(goalID)
 	if err != nil {
 		return changes, err

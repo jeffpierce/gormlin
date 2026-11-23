@@ -9,7 +9,7 @@ import (
 )
 
 // captureDAGGoalExecution attributes a Jobs worker to the goal of the agent
-// that started its run, when there was one. The caller holds s.mu.
+// that started its run, when there was one. The caller holds the operation's lock (CaptureGoalExecution).
 func (s *Store) captureDAGGoalExecution(request seam.GoalExecutionCapture) (seam.GoalExecutionCaptureReply, error) {
 	source := request.DAGSource
 	if request.WorkRole != "delegated" || source == nil || source.OperationID != request.OperationID ||
@@ -28,7 +28,7 @@ func (s *Store) captureDAGGoalExecution(request seam.GoalExecutionCapture) (seam
 			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: GUI Jobs source has caller fields")
 		}
 		s.recordSelection(request, "dag_run_without_agent_caller")
-		s.ops.dagSources[request.OperationID] = *source
+		s.ops.putDAGSource(request.OperationID, *source)
 		return seam.GoalExecutionCaptureReply{Reason: "dag_run_without_agent_caller"}, nil
 	}
 	if source.CallerToolCallID == "" {
@@ -54,11 +54,11 @@ func (s *Store) captureDAGGoalExecution(request seam.GoalExecutionCapture) (seam
 		}
 		linked.OperationID, linked.ConversationID, linked.WorkRole = request.OperationID, request.ConversationID, "delegated"
 		linked.ParentOperationID, linked.WorkOriginID, linked.CapturedAt = source.CallerOperationID, source.WorkOriginID, time.Now().UTC()
-		s.ops.snapshots[linked.OperationID] = linked
-		s.ops.dagSources[request.OperationID] = *source
+		s.ops.putSnapshot(linked)
+		s.ops.putDAGSource(request.OperationID, *source)
 		return seam.GoalExecutionCaptureReply{Selected: true, Snapshot: linked}, nil
 	}
-	sel, ok := s.ops.selections[source.CallerOperationID]
+	sel, ok := s.ops.selection(source.CallerOperationID)
 	if !ok {
 		// The caller's operation ended with an earlier process; the run file is the
 		// durable record of what it was attributed to.
@@ -80,7 +80,7 @@ func (s *Store) captureDAGGoalExecution(request seam.GoalExecutionCapture) (seam
 		}
 	}
 	s.recordSelection(request, "inherited_parent_not_goal_attributed")
-	s.ops.dagSources[request.OperationID] = *source
+	s.ops.putDAGSource(request.OperationID, *source)
 	return seam.GoalExecutionCaptureReply{Reason: "inherited_parent_not_goal_attributed"}, nil
 }
 
@@ -91,19 +91,13 @@ func (s *Store) GoalExecutionForDAGWorkOrigin(ctx context.Context, runID, origin
 	if runID == "" || origin == "" {
 		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: exact DAG run and work origin required")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	child, ok := s.childOf(origin)
 	if !ok {
 		return seam.GoalExecutionCaptureReply{}, nil
 	}
 	var best seam.GoalExecutionSnapshot
-	sawSource := false
-	for op, src := range s.ops.dagSources {
-		if src.RunID != runID || src.WorkOriginID != origin || src.CallerOperationID != child.parent {
-			continue
-		}
-		sawSource = true
+	sourceOps, sawSource := s.ops.dagSourceOperations(runID, origin, child.parent)
+	for _, op := range sourceOps {
 		snap, found, err := s.snapshotFor(op)
 		if err != nil {
 			return seam.GoalExecutionCaptureReply{}, err
@@ -119,7 +113,7 @@ func (s *Store) GoalExecutionForDAGWorkOrigin(ctx context.Context, runID, origin
 		if !sawSource {
 			// No worker snapshot in this process: the run was submitted before
 			// a restart. The goal file's link to the origin is the durable record.
-			reply, err := s.childOriginExecutionLocked("", origin)
+			reply, err := s.childOriginExecution("", origin)
 			if err != nil || reply.Selected {
 				return reply, err
 			}
@@ -133,14 +127,14 @@ func (s *Store) GoalExecutionForDAGWorkOrigin(ctx context.Context, runID, origin
 // an operation of an earlier process, so neither its snapshot nor its selection
 // is in memory. The run file recorded the goal at submission: none means the
 // run was never goal-attributed; a goal is re-linked at the revision the run
-// recorded, exactly as the live path links it. The caller holds s.mu.
+// recorded, exactly as the live path links it. The caller holds the operation's lock.
 func (s *Store) captureRestartedDAGSource(request seam.GoalExecutionCapture, source *seam.DAGGoalSource) (seam.GoalExecutionCaptureReply, error) {
 	if request.ExplicitGoalID != "" {
 		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: explicit goal does not override a Jobs run whose caller ended with an earlier process")
 	}
 	if source.RunGoalID == "" {
 		s.recordSelection(request, "inherited_parent_not_goal_attributed")
-		s.ops.dagSources[request.OperationID] = *source
+		s.ops.putDAGSource(request.OperationID, *source)
 		s.logEvent("jobs worker goal attribution from the run file", "receipt", true, "operation_id", request.OperationID, "run_id", source.RunID,
 			"caller_operation_id", source.CallerOperationID, "cause", "caller_operation_ended_with_earlier_process", "outcome", "run_not_goal_attributed")
 		return seam.GoalExecutionCaptureReply{Reason: "inherited_parent_not_goal_attributed"}, nil
@@ -162,8 +156,8 @@ func (s *Store) captureRestartedDAGSource(request seam.GoalExecutionCapture, sou
 	snapshot := seam.GoalExecutionSnapshot{OperationID: request.OperationID, GoalID: source.RunGoalID, GoalRevision: source.RunGoalRevision,
 		PrincipalID: request.PrincipalID, StandingAgentID: g.body.StandingAgentID, ConversationID: request.ConversationID, WorkRole: "delegated",
 		ParentOperationID: source.CallerOperationID, WorkOriginID: source.WorkOriginID, Spec: record.Spec, CapturedAt: time.Now().UTC()}
-	s.ops.snapshots[snapshot.OperationID] = snapshot
-	s.ops.dagSources[request.OperationID] = *source
+	s.ops.putSnapshot(snapshot)
+	s.ops.putDAGSource(request.OperationID, *source)
 	resolveSnapshotAuthority(g, &snapshot)
 	s.logEvent("jobs worker goal attribution from the run file", "receipt", true, "operation_id", request.OperationID, "run_id", source.RunID,
 		"caller_operation_id", source.CallerOperationID, "goal_id", source.RunGoalID, "goal_revision", source.RunGoalRevision,

@@ -47,9 +47,13 @@ func (s *Store) projectGoalTarget(ctx context.Context, target seam.GoalTarget) s
 //
 // A read that leaves completed goals out does not open them: a goal's file
 // says it is completed in its envelope, so a finished goal, whose record is
-// the largest a goal ever has, costs such a read nothing.
+// the largest a goal ever has, costs such a read nothing. A read of one goal by
+// id opens that goal and no other (Stop reads the goal it is stopping this way).
+// It takes no lock: it reads the goals as the jobs index holds them now.
 func (s *Store) readGoalCandidates(q seam.GoalReadQuery, after time.Time, afterID string) ([]*goal, error) {
-	goals, err := s.allExcept(func(job jobfiles.Job) bool { return q.ExcludeCompleted && job.State == jobfiles.StateDone })
+	goals, err := s.allExcept(func(job jobfiles.Job) bool {
+		return (q.GoalID != "" && seam.OpaqueID(job.ID) != q.GoalID) || (q.ExcludeCompleted && job.State == jobfiles.StateDone)
+	})
 	if err != nil {
 		return nil, err
 	}

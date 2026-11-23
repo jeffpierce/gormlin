@@ -76,7 +76,7 @@ func TestChildJobWakeDispositionSurvivesRestart(t *testing.T) {
 	if err != nil || len(pending) != 1 || pending[0].Phase != "finished" {
 		t.Fatalf("queued wake was lost from cold recovery: %+v %v", pending, err)
 	}
-	legacy, err := s.loadShared(goal.GoalID)
+	legacy, err := s.load(goal.GoalID)
 	if err != nil {
 		t.Fatal(err)
 	}

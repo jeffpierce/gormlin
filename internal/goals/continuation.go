@@ -16,8 +16,9 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 	if obs.ObservedAt.IsZero() {
 		obs.ObservedAt = time.Now().UTC()
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// One boundary decision per goal at a time: the claim a restart, check-in or Resume makes on a goal's
+	// latest decision is taken and recorded under this lock, so it is made once. Other goals do not wait.
+	defer s.lockGoal(obs.GoalID, "evaluate_boundary")()
 	g, err := s.load(obs.GoalID)
 	if err != nil {
 		return seam.GoalContinuationDecision{}, err

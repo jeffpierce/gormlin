@@ -87,11 +87,19 @@ func (r *Runtime) ReconcileResumeContinuation(ctx context.Context, store resumeW
 }
 
 // resumeAlreadyRunning is the plain answer to a Resume that finds a continuation of this goal live in
-// this process: nothing is started and nothing is recorded as a failure. Two paid continuation turns
-// at once is the harm this prevents; a Resume that waits costs nothing.
+// this process: nothing is started and nothing is recorded as a failure. The Resume itself already acted
+// (the goal is active again, saved before this runs); only a second paid turn is held back. A pause does not
+// end a running turn, so a Resume soon after one meets that turn still running. Starting another would queue a
+// duplicate continuation behind it, and cancelling it would throw away paid work the operator did not ask to
+// stop. The running turn's own boundary sees the goal active and decides the next step when it ends.
 func resumeAlreadyRunning(receipt seam.GoalReceipt, d seam.GoalContinuationDecision, detail string) error {
+	running := seam.OpaqueID("")
+	if d.Admission != nil {
+		running = d.Admission.OperationID
+	}
 	slog.Default().Info("goal resume continuation already running", "module", "goals", "receipt", true, "goal_id", receipt.GoalID, "command_id", receipt.CommandID,
-		"resume_revision", receipt.Revision, "decision_id", d.DecisionID, "detail", detail, "effect", "resume saved; no second continuation started; the goal is not blocked")
+		"resume_revision", receipt.Revision, "decision_id", d.DecisionID, "running_operation_id", running, "detail", detail,
+		"effect", "resume saved and the goal is active; no second continuation started; the running turn decides the next step when it ends")
 	return ResumeNotStarted{Cause: "a continuation is already running"}
 }
 

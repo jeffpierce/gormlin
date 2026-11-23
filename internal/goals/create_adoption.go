@@ -11,13 +11,13 @@ import (
 // before the goal existed, so it holds a no-goal selection; without this the
 // work it starts later in the turn (command jobs, spawned children, DAG runs)
 // is not the goal's child work, and its boundary is not the goal's, so the goal
-// continues at once with nothing to wait on. The caller holds s.mu.
+// continues at once with nothing to wait on. The caller holds the new goal's lock.
 func (s *Store) adoptCreatingOperation(g *goal, caller seam.GoalCommandContext, revision uint64, at time.Time) {
 	op := caller.SourceOperationID
 	if op == "" || caller.Actor != seam.GoalActorPrimaryAgent {
 		return
 	}
-	sel, ok := s.ops.selections[op]
+	sel, ok := s.ops.selection(op)
 	skip := ""
 	switch {
 	case !ok:
@@ -33,8 +33,8 @@ func (s *Store) adoptCreatingOperation(g *goal, caller seam.GoalCommandContext, 
 	}
 	snapshot := seam.GoalExecutionSnapshot{OperationID: op, GoalID: g.id(), GoalRevision: revision, PrincipalID: sel.PrincipalID,
 		StandingAgentID: sel.StandingAgentID, ConversationID: sel.ConversationID, WorkRole: "primary", Spec: g.body.Spec, CapturedAt: at}
-	delete(s.ops.selections, op)
-	s.ops.snapshots[op] = snapshot
+	s.ops.dropSelection(op)
+	s.ops.putSnapshot(snapshot)
 	s.ctl.notePrimary(snapshot)
 	s.log.Info("goal execution adopted by its creating operation", "module", "goals", "receipt", true, "goal_id", g.id(),
 		"goal_revision", revision, "operation_id", op, "work_role", snapshot.WorkRole,

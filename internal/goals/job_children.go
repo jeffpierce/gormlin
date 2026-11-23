@@ -40,8 +40,6 @@ func (s *Store) LinkGoalChildJobToParentOperation(ctx context.Context, parentOpe
 		return seam.GoalExecutionSnapshot{}, false, err
 	}
 	defer finish()
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	parent, found, added, err := s.linkRecordToParent(parentOperationID,
 		childRecord{WorkOriginID: job.JobID, Kind: childKindJob, JobAttemptID: job.JobAttemptID})
 	if err != nil || !found {
@@ -63,14 +61,23 @@ func (s *Store) RecordGoalChildJobOutcome(ctx context.Context, job seam.JobTarge
 	if observed.IsZero() {
 		observed = time.Now().UTC()
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// A child origin belongs to one goal for good, so the owner is found by a lock-free scan; the outcome is
+	// then recorded on that goal's own fresh read, under its lock.
 	goals, err := s.all()
 	if err != nil {
 		return ChildJobOutcome{}, false, err
 	}
-	g, idx := findChild(goals, job.JobID)
-	if g == nil {
+	found, _ := findChild(goals, job.JobID)
+	if found == nil {
+		return ChildJobOutcome{}, false, nil
+	}
+	defer s.lockGoal(found.id(), "record_child_job_outcome")()
+	g, err := s.load(found.id())
+	if err != nil {
+		return ChildJobOutcome{}, false, err
+	}
+	idx := childIndex(g, job.JobID)
+	if idx < 0 {
 		return ChildJobOutcome{}, false, nil
 	}
 	c := &g.body.Children[idx]
@@ -99,6 +106,16 @@ func (s *Store) RecordGoalChildJobOutcome(ctx context.Context, job seam.JobTarge
 		"job_attempt_id", c.JobAttemptID, "origin", job.JobID, "parent_operation_id", out.ParentOperationID, "state", state,
 		"goal_state", g.body.State, "wake", out.Wake, "outstanding_child_count", outstandingChildCount(g))
 	return out, true, nil
+}
+
+// childIndex is where the child origin sits in the goal's list, or -1.
+func childIndex(g *goal, origin seam.OpaqueID) int {
+	for i, c := range g.body.Children {
+		if c.WorkOriginID == origin {
+			return i
+		}
+	}
+	return -1
 }
 
 // childJobWake decides whether a child's end is what continues the goal. Only
@@ -162,8 +179,6 @@ func childJobBoundary(g *goal, d seam.GoalContinuationDecision) bool {
 // OutstandingChildJobs lists every command job a goal still awaits, for the
 // restart pass that resolves jobs which ended while no observer was composed.
 func (s *Store) OutstandingChildJobs(ctx context.Context) ([]seam.JobTarget, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	goals, err := s.all()
 	if err != nil {
 		return nil, err
@@ -181,8 +196,6 @@ func (s *Store) OutstandingChildJobs(ctx context.Context) ([]seam.JobTarget, err
 
 // ChildJobOrigins returns the work origins of a goal's command job children.
 func (s *Store) ChildJobOrigins(ctx context.Context, goalID seam.OpaqueID) (map[seam.OpaqueID]bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	g, err := s.load(goalID)
 	if err != nil {
 		return nil, err

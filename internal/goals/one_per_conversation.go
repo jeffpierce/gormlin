@@ -9,7 +9,8 @@ import (
 
 // refuseSecondGoal enforces one goal that is not completed or stopped per
 // conversation for an agent's create: the agent revises or completes the
-// existing goal instead. The caller holds s.mu.
+// existing goal instead. The caller holds the create lock (s.cross.create), so two creates for one
+// conversation cannot both pass this check.
 func (s *Store) refuseSecondGoal(ctx context.Context, spec seam.GoalSpec, principal seam.OpaqueID) error {
 	all, err := s.all()
 	if err != nil {

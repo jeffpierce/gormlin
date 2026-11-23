@@ -30,7 +30,7 @@ func TestBootKeepsParkedGoalAfterCleanExit(t *testing.T) {
 			t.Fatalf("create %s: %v", cmd, err)
 		}
 		if parked {
-			g, err := store.loadShared(r.GoalID)
+			g, err := store.load(r.GoalID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -45,7 +45,7 @@ func TestBootKeepsParkedGoalAfterCleanExit(t *testing.T) {
 	parked, running := create("k1", "c1", true), create("k2", "c2", false)
 	count := func(id seam.OpaqueID) int {
 		t.Helper()
-		g, err := NewStore(h, nil, nil).loadShared(id)
+		g, err := NewStore(h, nil, nil).load(id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -67,7 +67,7 @@ func TestBootKeepsParkedGoalAfterCleanExit(t *testing.T) {
 	if n := count(running); n != 1 {
 		t.Fatalf("unparked goal after a clean exit with no host-shutdown decision: count %d, want the crash rule", n)
 	}
-	g, err := NewStore(h, nil, nil).loadShared(parked)
+	g, err := NewStore(h, nil, nil).load(parked)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -22,7 +22,7 @@ type ChildJobWakeCandidate struct {
 
 func (s *Store) PendingChildJobWakes(ctx context.Context) ([]ChildJobWakeCandidate, error) {
 	// This reads retained envelopes through jobfiles' placement lock and does
-	// not touch process-local goal state. Avoid goals.mu so a jobfiles state
+	// not touch process-local goal state. Take no goal lock so a jobfiles state
 	// callback can inspect its just-committed wake without reentering a writer.
 	files, err := s.jobs()
 	if err != nil || files == nil {
@@ -96,8 +96,7 @@ func (s *Store) StartChildJobWake(ctx context.Context, goalID seam.OpaqueID, tar
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockGoal(goalID, "start_child_job_wake")()
 	g, err := s.load(goalID)
 	if err != nil {
 		return err
@@ -170,8 +169,7 @@ func (s *Store) RestoreChildJobWakeBinding(ctx context.Context, candidate ChildJ
 	if decisionID == "" || itemID == "" || commandID == "" {
 		return fmt.Errorf("goal child wake recovery requires exact decision, item and command")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockGoal(candidate.GoalID, "restore_child_job_wake_binding")()
 	g, err := s.load(candidate.GoalID)
 	if err != nil {
 		return err
@@ -200,7 +198,7 @@ func (s *Store) RestoreChildJobWakeBinding(ctx context.Context, candidate ChildJ
 	if d.InboxBinding != nil && *d.InboxBinding != binding {
 		return fmt.Errorf("goal child wake recovery binding changed")
 	}
-	if old, ok := s.ops.bindings[itemID]; ok && (old.GoalID != candidate.GoalID || old.DecisionID != decisionID) {
+	if old, ok := s.ops.binding(itemID); ok && (old.GoalID != candidate.GoalID || old.DecisionID != decisionID) {
 		return fmt.Errorf("goal child wake recovery item belongs to another decision")
 	}
 	if d.InboxBinding == nil {
@@ -209,6 +207,6 @@ func (s *Store) RestoreChildJobWakeBinding(ctx context.Context, candidate ChildJ
 			return err
 		}
 	}
-	s.ops.bindings[itemID] = inboxBinding{GoalID: candidate.GoalID, DecisionID: decisionID, GoalRevision: d.GoalRevision, Command: commandID, InboxItemID: itemID, CreatedAt: time.Now().UTC()}
+	s.ops.putBinding(inboxBinding{GoalID: candidate.GoalID, DecisionID: decisionID, GoalRevision: d.GoalRevision, Command: commandID, InboxItemID: itemID, CreatedAt: time.Now().UTC()})
 	return nil
 }

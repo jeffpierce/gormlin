@@ -19,8 +19,6 @@ func (s *Store) GoalChildAttributionRecoveryPage(ctx context.Context, cursor str
 	if limit == 0 {
 		limit = 25
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	goals, err := s.all()
 	if err != nil {
 		return out, err

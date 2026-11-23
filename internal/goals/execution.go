@@ -20,9 +20,11 @@ func (s *Store) CaptureGoalExecution(ctx context.Context, request seam.GoalExecu
 	if err != nil || len(request.AmbiguousExplicitGoalIDs) > 0 && request.ExplicitGoalID != "" {
 		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: ambiguous goal continuations require at least two distinct ids and no singular explicit goal")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if sel, found := s.ops.selections[request.OperationID]; found {
+	// One selection per operation: captures of the same operation take turns. Captures of other operations,
+	// reads, and every goal's pause, stop and resume do not wait on this; the target resolver below runs
+	// holding nothing but this operation's lock.
+	defer s.lockOperation(request.OperationID, "capture_goal_execution")()
+	if sel, found := s.ops.selection(request.OperationID); found {
 		if sel.StandingAgentID != request.StandingAgentID || sel.ConversationID != request.ConversationID ||
 			sel.WorkRole != request.WorkRole || sel.ExplicitGoalID != request.ExplicitGoalID || !sameOpaqueIDs(sel.ExplicitGoalIDs, request.AmbiguousExplicitGoalIDs) {
 			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: operation already has a different selection")
@@ -90,7 +92,7 @@ func (s *Store) CaptureGoalExecution(ctx context.Context, request seam.GoalExecu
 	spec := g.body.Spec
 	snapshot := seam.GoalExecutionSnapshot{OperationID: request.OperationID, GoalID: g.id(), GoalRevision: g.revision(), PrincipalID: request.PrincipalID,
 		StandingAgentID: request.StandingAgentID, ConversationID: request.ConversationID, WorkRole: request.WorkRole, Spec: spec, CapturedAt: time.Now().UTC()}
-	s.ops.snapshots[snapshot.OperationID] = snapshot
+	s.ops.putSnapshot(snapshot)
 	s.ctl.notePrimary(snapshot)
 	resolveSnapshotAuthority(g, &snapshot)
 	s.logEvent("goal execution snapshot captured", "operation_id", snapshot.OperationID, "goal_id", snapshot.GoalID, "goal_revision", snapshot.GoalRevision, "work_role", snapshot.WorkRole)
@@ -101,14 +103,12 @@ func (s *Store) GoalExecutionForOperation(ctx context.Context, operation seam.Op
 	if operation == "" {
 		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: exact operation id required")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if snapshot, found, e := s.snapshotFor(operation); e != nil {
 		return seam.GoalExecutionCaptureReply{}, e
 	} else if found {
 		return seam.GoalExecutionCaptureReply{Selected: true, Snapshot: snapshot}, nil
 	}
-	if sel, found := s.ops.selections[operation]; found {
+	if sel, found := s.ops.selection(operation); found {
 		return seam.GoalExecutionCaptureReply{Reason: sel.Reason}, nil
 	}
 	return seam.GoalExecutionCaptureReply{}, nil
@@ -118,7 +118,7 @@ func (s *Store) GoalExecutionForOperation(ctx context.Context, operation seam.Op
 func (s *Store) recordSelection(request seam.GoalExecutionCapture, reason string) selectionRecord {
 	rec := selectionRecord{PrincipalID: request.PrincipalID, StandingAgentID: request.StandingAgentID, ConversationID: request.ConversationID,
 		WorkRole: request.WorkRole, ExplicitGoalID: request.ExplicitGoalID, ExplicitGoalIDs: request.AmbiguousExplicitGoalIDs, Reason: reason}
-	s.ops.selections[request.OperationID] = rec
+	s.ops.putSelection(request.OperationID, rec)
 	return rec
 }
 

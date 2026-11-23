@@ -22,7 +22,7 @@ func (s *Store) validJoinedOperationAdmission(g *goal, d seam.GoalContinuationDe
 // validMultiGoalJoinAdmission checks that the operation was selected as the
 // multi-goal wake that named this goal.
 func (s *Store) validMultiGoalJoinAdmission(g *goal, d seam.GoalContinuationDecision, a seam.GoalContinuationAdmission) bool {
-	sel, ok := s.ops.selections[a.OperationID]
+	sel, ok := s.ops.selection(a.OperationID)
 	if !ok {
 		return false
 	}

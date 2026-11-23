@@ -19,20 +19,24 @@ var ErrContinuationInactive = errors.New("goal is no longer active")
 
 // Store is the goals authority. A goal's durable state is its job file; the
 // operation-level state below (snapshots, selections, inbox bindings) is
-// process memory that ends with the process, guarded by mu together with
-// every goal file write.
+// process memory that ends with the process. A goal's file is written under that goal's own lock and
+// nothing else waits for it (goal_locks.go has the whole lock map).
 type Store struct {
 	homes           *homes.Homes
 	resolver        seam.GoalTargetResolver
 	log             *slog.Logger
 	coverageStarter seam.GoalAcceptedWorkStarter
 
-	mu      sync.Mutex
 	started time.Time
 	// epoch names this process's boot: a goal interrupted by the previous process's shutdown is continued under it.
 	epoch seam.OpaqueID
-	ops   opMemory
-	// ctl is what Stop reads without Store.mu: goals with a Stop in flight and their primary operations (control_marks.go).
+	ops   *opMemory
+	// locks are the per-goal and per-operation locks; cross are the few locks for decisions that span goals (goal_locks.go).
+	locks goalLocks
+	cross crossGoal
+	// mem guards the two counters below and nothing else.
+	mem sync.Mutex
+	// ctl is what Stop reads without waiting for any goal: goals with a Stop in flight and their primary operations (control_marks.go).
 	ctl controlMarks
 	// unchanged counts saves skipped because nothing changed, for one log line a minute.
 	unchanged struct {
