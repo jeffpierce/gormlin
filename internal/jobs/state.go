@@ -65,7 +65,13 @@ func (s *Store) Settle(ctx context.Context, target seam.JobTarget, owner seam.Ho
 	}
 	b.Record.State, b.Record.Outcome, b.Record.Exit = seam.JobTerminal, settlement.Outcome, cloneExit(settlement.Exit)
 	b.Record.ReasonCode, b.Record.UpdatedAt = settlement.ReasonCode, now()
+	unconfirmed := record.ExternalOutcomeUnconfirmed || settlement.ExternalOutcomeUnconfirmed
 	b.Record.Cause = settlement.Cause
+	if unconfirmed {
+		// The job ended; only the container's own completion could not be confirmed.
+		// Say so on the record instead of leaving the job unsettled.
+		b.Record.Cause = unconfirmedCompletionCause(settlement.Cause)
+	}
 	b.Record.ControlRevision++
 	result := settleWaiter(&b)
 	if err = s.saveMutation(b); err != nil {
@@ -76,13 +82,24 @@ func (s *Store) Settle(ctx context.Context, target seam.JobTarget, owner seam.Ho
 		s.insertResult(*result, b.Record.UpdatedAt)
 	}
 	s.logState(b.Record, "settled")
+	if unconfirmed {
+		s.log.Info("job settled with container completion unconfirmed", "module", "jobs", "receipt", true, "job_id", target.JobID,
+			"job_attempt_id", target.JobAttemptID, "outcome", settlement.Outcome, "reason", settlement.ReasonCode, "cause", b.Record.Cause)
+	}
 	return b.Record, nil
 }
 
-func validateSettlement(record seam.JobRecord, settlement seam.JobSettlement) error {
-	if record.ExternalOutcomeUnconfirmed || settlement.ExternalOutcomeUnconfirmed {
-		return jobErr(seam.CodeJobConflict, "external container completion remains unconfirmed")
+// unconfirmedCompletionCause is the plain-words cause recorded when a job is settled
+// while its container's completion is not confirmed.
+func unconfirmedCompletionCause(cause string) string {
+	const note = "The job ended, but its container's completion was not confirmed; a leftover container may still be running."
+	if cause == "" {
+		return note
 	}
+	return note + " " + cause
+}
+
+func validateSettlement(record seam.JobRecord, settlement seam.JobSettlement) error {
 	if settlement.NoProcessCreated && (record.Process != nil || settlement.Exit != nil) {
 		return jobErr(seam.CodeJobInvalid, "no-process evidence conflicts with process or exit evidence")
 	}
