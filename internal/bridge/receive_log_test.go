@@ -163,20 +163,30 @@ func TestBridgeReceiveLineIsADebugRecordCarryingKindSchemaAndCorrelation(t *test
 		}
 	}
 
-	// Leg 2: nothing selected — the actual condition. The receive line disappears
-	// and the receipt survives, which is precisely what his 332 lines showed.
+	// Leg 2: nothing selected, default WARN floor. Both INFO lines are dropped:
+	// receipts get no floor exemption, and an unselected module's ordinary
+	// records do not reach a sink.
 	handler.SetModules(nil)
+	handler.SetLevel(slog.LevelWarn)
 	sendDiscoveryQuery(t, page, "corr-unselected")
 	if receives := sink.find("bridge: receive"); len(receives) != 1 {
-		t.Errorf("bridge: receive records after deselecting bridge = %d, want the 1 from leg 1: "+
-			"an unselected module's ordinary records must not reach a sink", len(receives))
+		t.Errorf("bridge: receive records after deselecting bridge = %d, want the 1 from leg 1", len(receives))
+	}
+	if receipts := sink.find("bridge: credential discovery receipt"); len(receipts) != 1 {
+		t.Errorf("credential discovery receipts at the WARN default with nothing selected = %d, want the 1 from leg 1", len(receipts))
+	}
+
+	// Leg 3: level INFO, nothing selected. INFO shows from every module whatever
+	// the module list, so the receive line and the receipt both come back.
+	handler.SetLevel(slog.LevelInfo)
+	sendDiscoveryQuery(t, page, "corr-info")
+	if receives := sink.find("bridge: receive"); len(receives) != 2 {
+		t.Errorf("bridge: receive records at the info level = %d, want 2", len(receives))
 	}
 	if receipts := sink.find("bridge: credential discovery receipt"); len(receipts) != 2 {
-		t.Errorf("credential discovery receipts with nothing selected = %d, want 2: "+
-			"a required durable receipt is never filtered", len(receipts))
+		t.Errorf("credential discovery receipts at the info level = %d, want 2", len(receipts))
 	}
 }
-
 // sendDiscoveryQuery drives one real page message through the registered channel
 // callback and waits for the route's own reply, so the assertions above run against
 // a completed dispatch rather than a race.

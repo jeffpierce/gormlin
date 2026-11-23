@@ -28,7 +28,7 @@ func (s *completionReceiptSink) Emit(event seam.StreamEvent) error {
 	return s.fakeSink.Emit(event)
 }
 
-func TestToolCompletionReceiptSurvivesDefaultFilterAndSeparatesRetention(t *testing.T) {
+func TestToolCompletionReceiptAtInfoSeparatesRetention(t *testing.T) {
 	for _, failRetention := range []bool{false, true} {
 		name := "retained"
 		if failRetention {
@@ -37,13 +37,16 @@ func TestToolCompletionReceiptSurvivesDefaultFilterAndSeparatesRetention(t *test
 		t.Run(name, func(t *testing.T) {
 			var output bytes.Buffer
 			handler := diag.New(slog.NewJSONHandler(&output, nil))
-			// No debug module is enabled. Ordinary Info must still be filtered. The
-			// loop's logger carries module and op_id, as Authority.logWith does.
+			// No debug module is enabled and the level is the WARN default, so ordinary
+			// Info is filtered. The loop's logger carries module and op_id, as
+			// Authority.logWith does.
 			log := slog.New(handler).With("module", "message", seam.LogKeyOperationID, "operation-tool", "trace_id", "trace-tool")
 			log.Info("ordinary debug observation")
 			if output.Len() != 0 {
 				t.Fatal("fixture enabled ordinary module diagnostics")
 			}
+			// The receipt is INFO: receipts get no floor exemption, so read it at info.
+			handler.SetLevel(slog.LevelInfo)
 			path := filepath.Join(t.TempDir(), "effect.txt")
 			const privateBody = "private-tool-input-and-result-must-not-appear-in-logs"
 			registry := tools.NewRegistry()
@@ -81,7 +84,7 @@ func TestToolCompletionReceiptSurvivesDefaultFilterAndSeparatesRetention(t *test
 			}
 			var receipt map[string]any
 			if err := json.Unmarshal(output.Bytes(), &receipt); err != nil {
-				t.Fatalf("expected one completion receipt through the default filter: %s (%v)", output.Bytes(), err)
+				t.Fatalf("expected one completion receipt at the info level: %s (%v)", output.Bytes(), err)
 			}
 			for key, want := range map[string]any{"receipt": true, "module": "message", "trace_id": "trace-tool",
 				seam.LogKeyOperationID: "operation-tool", "usage_attempt_id": "attempt-tool", "tool_call_id": "call-tool",

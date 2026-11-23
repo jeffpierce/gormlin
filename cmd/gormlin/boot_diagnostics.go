@@ -56,15 +56,15 @@ func (l *lastApplied) changed(key string) bool {
 }
 
 func applyLoggingLevel(log *slog.Logger, handler *diag.Handler, snapshot config.Snapshot, last *lastApplied) error {
-	levels := map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}
-	level, ok := levels[snapshot.Config.LoggingLevel]
-	if !ok {
-		return fmt.Errorf("unknown logging level %q", snapshot.Config.LoggingLevel)
+	level, err := diag.ParseLevel(snapshot.Config.LoggingLevel)
+	if err != nil {
+		log.Error("diagnostic level rejected", "module", "config", "revision", snapshot.Revision, "level", snapshot.Config.LoggingLevel, "effect", "level unchanged", "cause", err.Error())
+		return err
 	}
 	handler.SetLevel(level)
 	if !last.changed(snapshot.Config.LoggingLevel) {
 		return nil
 	}
-	log.Info("diagnostic level applied", "module", "config", "receipt", true, "revision", snapshot.Revision, "level", snapshot.Config.LoggingLevel)
+	log.Info("diagnostic level applied", "module", "config", "receipt", true, "revision", snapshot.Revision, "level", snapshot.Config.LoggingLevel, "verbose", handler.Verbose(), "source", snapshot.Source)
 	return nil
 }

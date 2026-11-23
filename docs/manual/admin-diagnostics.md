@@ -30,7 +30,7 @@ The data root, each of its homes on disk (size, last modified, entry counts, and
 
 **Choose modules** turns on extra logging for named parts of Gormlin, without restarting. Tick **All modules**, or tick individual module names. **Save changes** applies it at once and reports the configuration revision; **Discard** reverts the ticks. A count of unsaved selections shows while you have edits.
 
-This is the live version of the `--debug` launch flag (see [Install](install.md#command-line-flags); `--debug-list` prints the valid names): a flag at launch only sets the starting choice, and a later change here replaces it. Warnings, errors and the required receipts remain available with everything off.
+This is the live version of the `--debug` launch flag (see [Install](install.md#command-line-flags); `--debug-list` prints the valid names): a flag at launch only sets the starting choice, and a later change here replaces it. With everything off, warnings and errors are still written (the default level is WARN); set the level in [General](admin-general.md#logging) to see INFO lines from every module. Any debug module on counts as verbose logging, which keeps only the 2 newest rolled log segments.
 
 ## Runs & worker controls
 

@@ -28,7 +28,7 @@ func shellFocusDebugEnabled(authority *config.Authority) func() bool {
 	return func() bool {
 		current := authority.Current().Config
 		for _, module := range current.DebugModules {
-			if module == "shell" || module == "all" && current.LoggingLevel == "debug" {
+			if module == "shell" || module == "all" {
 				return true
 			}
 		}

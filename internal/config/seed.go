@@ -17,6 +17,8 @@ type Flags struct {
 	DataRootSource string
 	Debug          string
 	DebugSet       bool
+	LogLevel       string // already validated by the CLI: trace, debug, info, warn or error
+	LogLevelSet    bool
 }
 
 // Source records which input supplied one effective configuration field.
@@ -208,6 +210,10 @@ func SeedWithOptions(flags Flags, options InitialSeedOptions, log *slog.Logger) 
 	}
 	if flags.DebugSet {
 		setDebug(&cfg, from, flags.Debug, "flag")
+	}
+	if flags.LogLevelSet {
+		cfg.LoggingLevel = flags.LogLevel
+		from["LoggingLevel"] = "flag"
 	}
 
 	if err := cfg.Validate(); err != nil {

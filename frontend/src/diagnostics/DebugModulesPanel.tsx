@@ -52,7 +52,7 @@ export function DebugModulesPanel({ client, active }: { readonly client: HostCli
     finally { saving.current = false; setBusy(false); }
   };
   return <section className="diagnostics__section" aria-labelledby="diagnostics-debug-heading">
-    <div className="diagnostics__sectionHead"><h2 id="diagnostics-debug-heading">Debug modules</h2><span>Warnings and errors remain available when debug modules are off.</span></div>
+    <div className="diagnostics__sectionHead"><h2 id="diagnostics-debug-heading">Debug modules</h2><span>With debug modules off, the logging Level (default warn) decides what is written; any debug module on keeps only the 2 newest rolled log segments.</span></div>
     {error && <p className="diagnostics__error" role="alert"><CodedMessage text={error} /></p>}{message && <p role="status">{message}</p>}
     {!config && !error && <p role="status">Reading debug configuration…</p>}
     {config && <fieldset className="diagnostics__modules" disabled={busy}><legend>Choose modules</legend>

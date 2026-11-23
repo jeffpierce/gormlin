@@ -168,6 +168,9 @@ func (s *FileSink) pruneSegments(now time.Time) error {
 	if ageCount > 0 {
 		s.emitPrunedReceipt(ageCount, ageBytes, "age")
 	}
+	if err := s.pruneVerbose(&info, removed); err != nil {
+		return err
+	}
 	if info.CompressedBytes <= info.BudgetBytes {
 		return nil
 	}
@@ -177,6 +180,9 @@ func (s *FileSink) pruneSegments(now time.Time) error {
 	for _, segment := range oldest {
 		if info.CompressedBytes <= info.BudgetBytes {
 			break
+		}
+		if removed[segment.Path] {
+			continue
 		}
 		if now.Sub(segment.End) > info.MaxAge {
 			continue
