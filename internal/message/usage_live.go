@@ -26,7 +26,7 @@ func (a *Authority) ActiveUsage(ctx context.Context, filter seam.UsageFilter, se
 	operations := 0
 	a.mu.Lock()
 	for _, op := range a.inFlight {
-		if op.terminal || !a.matchesUsageFilter(op, filter) {
+		if !a.matchesUsageFilter(op, filter) {
 			continue
 		}
 		operations++

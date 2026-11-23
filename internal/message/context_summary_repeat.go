@@ -27,7 +27,7 @@ func (a *Authority) RequestSummarizeCompaction(ctx context.Context, operationID 
 	}
 	a.mu.Lock()
 	op := a.inFlight[operationID]
-	if op == nil || op.terminal {
+	if op == nil {
 		a.mu.Unlock()
 		a.log.Warn("message: summary request names no active operation", "module", "message", "operation_id", operationID,
 			"tool_call_id", callID, "decision", "reject", "cause", "operation_not_active", "effect", "no summary was requested")

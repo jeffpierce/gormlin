@@ -30,7 +30,7 @@ func (a *Authority) claimStop(operation seam.OpaqueID) stopClaim {
 	defer a.mu.Unlock()
 	c := stopClaim{target: seam.LiveControlTarget{OperationID: operation}}
 	op := a.inFlight[operation]
-	if op == nil || op.terminal {
+	if op == nil {
 		return c
 	}
 	c.inFlight, c.op, c.dispatchStarted = true, op, op.dispatchStarted

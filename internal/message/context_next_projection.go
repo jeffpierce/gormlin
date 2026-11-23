@@ -31,7 +31,7 @@ func (a *Authority) contextEstimateActive(conversationID seam.OpaqueID) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, op := range a.inFlight {
-		if op != nil && !op.terminal && op.conversationID == conversationID {
+		if op != nil && op.conversationID == conversationID {
 			return true
 		}
 	}

@@ -118,7 +118,7 @@ func (a *Authority) settleChildResults(ctx context.Context, store seam.InboxStor
 // conversation's turn running. An ordinary turn takes child results at its
 // next tool boundary; a native one is offered them through the steer.
 func (a *Authority) noteRunningTurnInboxLocked(op *opState) {
-	if op == nil || op.terminal || a.closing {
+	if op == nil || a.closing {
 		return
 	}
 	a.markInboxTurnWaitedLocked(op.conversationID)

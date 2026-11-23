@@ -80,7 +80,7 @@ func (a *Authority) beginLiveInvocation(job *dispatchJob, attr seam.UsageAttribu
 		invocation.host = job.op.ordinary
 	}
 	a.mu.Lock()
-	if a.closing || a.inFlight[attr.OperationID] != job.op || job.op.terminal || job.op.cancelRequested {
+	if a.closing || a.inFlight[attr.OperationID] != job.op || job.op.cancelRequested {
 		a.mu.Unlock()
 		return nil, nil, errors.New("live invocation owner unavailable")
 	}
@@ -171,7 +171,7 @@ func retireOrdinaryInvocation(a *Authority, operation seam.OpaqueID, outcome sea
 
 func (v *liveInvocation) currentLocked() bool {
 	a := v.authority
-	return !v.closed && a.live.invocations[v.target.OperationID] == v && a.inFlight[v.target.OperationID] == v.op && !v.op.terminal
+	return !v.closed && a.live.invocations[v.target.OperationID] == v && a.inFlight[v.target.OperationID] == v.op
 }
 func (v *liveInvocation) register(ctx context.Context, handle seam.ProviderLiveControl) (seam.ProviderLiveControlRegistration, error) {
 	if ctx == nil || handle == nil {

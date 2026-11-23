@@ -174,7 +174,7 @@ func (a *Authority) conversationOperation(id seam.OpaqueID) seam.OpaqueID {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, op := range a.inFlight {
-		if op.conversationID == id && !op.terminal {
+		if op.conversationID == id {
 			return op.operationID
 		}
 	}
