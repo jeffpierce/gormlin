@@ -99,7 +99,7 @@ func (f *TranscriptFiles) loadOrBuildSummary(ctx context.Context, id string, hel
 	if err != nil {
 		return nil, false, err
 	}
-	info, err := os.Stat(path)
+	info, err := statTranscript(path)
 	if err != nil {
 		return nil, false, err
 	}
@@ -154,12 +154,12 @@ func (f *TranscriptFiles) buildSummary(id, path string) (*transcriptSummary, err
 		return nil, err
 	}
 	for {
-		before, err := os.Stat(path)
+		before, err := statTranscript(path)
 		if err != nil {
 			return nil, err
 		}
 		state, parseErr := readTranscriptFile(path, id, transcriptID, false)
-		after, err := os.Stat(path)
+		after, err := statTranscript(path)
 		if err != nil {
 			return nil, err
 		}

@@ -18,7 +18,7 @@ func loadTranscriptFile(path, conversationID, transcriptID string) (*transcriptF
 // an incomplete durable snapshot as a successful dump. Normal replay is unchanged.
 func readTranscriptFile(path, conversationID, transcriptID string, strict bool) (state *transcriptFileState, err error) {
 	state = &transcriptFileState{byID: make(map[string]transcriptFileLine)}
-	file, err := os.Open(path)
+	file, _, err := openTranscriptStream(path)
 	if errors.Is(err, os.ErrNotExist) && !strict {
 		return state, nil
 	}

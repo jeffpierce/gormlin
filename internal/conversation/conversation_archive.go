@@ -109,6 +109,12 @@ func (s *Store) archiveWhenQuiet(ctx context.Context, cmd seam.ConversationArchi
 }
 
 func (s *Store) archiveQuiet(ctx context.Context, cmd seam.ConversationArchiveCommand, lineage []seam.OpaqueID) (seam.ConversationArchiveReply, error) {
+	var sizes archiveSizes
+	return s.archiveQuietSized(ctx, cmd, lineage, &sizes)
+}
+
+// archiveQuietSized is archiveQuiet that also says how many bytes the transcript was and was stored as.
+func (s *Store) archiveQuietSized(ctx context.Context, cmd seam.ConversationArchiveCommand, lineage []seam.OpaqueID, sizes *archiveSizes) (seam.ConversationArchiveReply, error) {
 	hub.action.Lock()
 	defer hub.action.Unlock()
 	files, err := s.archiveFiles()
@@ -137,13 +143,15 @@ func (s *Store) archiveQuiet(ctx context.Context, cmd seam.ConversationArchiveCo
 		return s.refuseArchive("archive", cmd, err)
 	}
 	defer releaseLease()
-	if err = files.moveToArchive(string(cmd.ConversationID)); err != nil {
+	moved, err := files.moveToArchiveSized(string(cmd.ConversationID))
+	if err != nil {
 		return s.refuseArchive("archive", cmd, err)
 	}
+	*sizes = moved
 	dropped, err := dropConversationState(cmd.ConversationID, false)
-	moved, routeErr := s.moveRoutesOff(ctx, cmd.ConversationID, "archived")
-	s.logArchive("archived", cmd, rep, "tabs_removed", dropped.tabs, "attachments_closed", dropped.attachments, "frames_dropped", dropped.frames,
-		"memory_dropped", dropped.memory, "main_moved_for", moved)
+	mainMoved, routeErr := s.moveRoutesOff(ctx, cmd.ConversationID, "archived")
+	s.logArchive("archived", cmd, rep, "original_bytes", sizes.original, "compressed_bytes", sizes.compressed, "tabs_removed", dropped.tabs, "attachments_closed", dropped.attachments, "frames_dropped", dropped.frames,
+		"memory_dropped", dropped.memory, "main_moved_for", mainMoved)
 	if err != nil {
 		return s.refuseArchive("archive", cmd, fmt.Errorf("archived, but the saved tabs could not be updated: %w", err))
 	}
@@ -169,7 +177,12 @@ func (s *Store) UnarchiveConversation(ctx context.Context, cmd seam.Conversation
 	}
 	rep := seam.ConversationArchiveReply{ConversationID: cmd.ConversationID, Action: "unarchive", Title: facts.Title, Kind: conversationKind(ctx, facts)}
 	if !archived {
-		s.logArchive("unarchive applied", cmd, rep, "decision", "already_active", "cause", "transcript_in_active_folder")
+		removed, dupErr := files.dropArchivedDuplicate(string(cmd.ConversationID))
+		if dupErr != nil {
+			s.log.Warn("conversation: compressed archive copy of an active conversation not removed", "module", "conversation", "conversation_id", cmd.ConversationID,
+				"cause", dupErr.Error(), "effect", "the leftover is skipped by every listing and removed by the next unarchive")
+		}
+		s.logArchive("unarchive applied", cmd, rep, "decision", "already_active", "cause", "transcript_in_active_folder", "stale_archive_copy_removed", removed)
 		return rep, nil
 	}
 	// Match archive/delete placement ordering: the action lock is acquired

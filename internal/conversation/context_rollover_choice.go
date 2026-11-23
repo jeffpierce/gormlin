@@ -27,7 +27,7 @@ func copyRolloverModelChoice(ctx context.Context, files *TranscriptFiles, parent
 	if err != nil {
 		return nil, err
 	}
-	if _, err = os.Stat(archivePath); err != nil {
+	if _, err = statTranscript(archivePath); err != nil {
 		return nil, fmt.Errorf("rollover predecessor %s choice unavailable: %w", parent, err)
 	}
 	archive, err := files.archiveView()

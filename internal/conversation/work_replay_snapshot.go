@@ -35,7 +35,7 @@ func openWorkReplaySnapshot(ctx context.Context, files *TranscriptFiles, convers
 		return nil, "", "", nil, 0, err
 	}
 	workReplayOpens.Add(1)
-	file, err := os.Open(path)
+	file, err := openReplayFile(path)
 	if err != nil {
 		unlock()
 		return nil, "", "", nil, 0, err
@@ -60,20 +60,26 @@ func workReplayPlacement(files *TranscriptFiles, conversation string) (string, s
 		return "", "", err
 	}
 	_, activeErr := os.Stat(active)
-	_, archiveErr := os.Stat(archived)
 	if activeErr != nil && !errors.Is(activeErr, os.ErrNotExist) {
 		return "", "", activeErr
 	}
-	if archiveErr != nil && !errors.Is(archiveErr, os.ErrNotExist) {
+	plain, gz, archiveErr := archivedForms(archived)
+	if archiveErr != nil {
 		return "", "", archiveErr
 	}
-	if (activeErr == nil) == (archiveErr == nil) {
-		return "", "", fmt.Errorf("work replay: transcript placement is missing or ambiguous")
-	}
-	if activeErr == nil {
+	switch {
+	case activeErr == nil && gz && !plain:
+		// An interrupted archive or unarchive left a compressed copy beside the active transcript; the
+		// active one is the conversation's (transcript_gzip.go shadowedArchiveCopy).
 		return active, id, nil
+	case (activeErr == nil) == (plain || gz):
+		return "", "", fmt.Errorf("work replay: transcript placement is missing or ambiguous")
+	case activeErr == nil:
+		return active, id, nil
+	case plain:
+		return archived, id, nil
 	}
-	return archived, id, nil
+	return archived + gzSuffix, id, nil
 }
 
 // verifyWorkReplaySnapshot requires the same file and placement the read began
@@ -92,6 +98,11 @@ func verifyWorkReplaySnapshotLocked(files *TranscriptFiles, conversation, priorP
 	path, _, err := workReplayPlacement(files, conversation)
 	if err != nil || path != priorPath {
 		return fmt.Errorf("work replay: transcript placement changed: %v", err)
+	}
+	if isGzipPath(path) {
+		// The reader holds an expanded copy of an archived transcript that is never appended to; the
+		// placement is what could change, and it has not (work_replay_gzip.go).
+		return nil
 	}
 	current, err := os.Stat(path)
 	if err != nil {
