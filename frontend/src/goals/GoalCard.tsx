@@ -40,15 +40,16 @@ export function GoalCard({ goal, busy, onEdit, onReopen, onEfficiency, onAction 
     {goal.state === 'blocked' && goal.blocker?.cause && <p className="goals__cause">{goal.blocker.cause}</p>}
     {goal.state === 'blocked' && goal.blocker?.needs && <p className="goals__cause">Needs from you: {goal.blocker.needs}</p>}
     <GoalAccountingPanel live={goal.accounting} snapshots={goal.completion_accounting} />
+    {/* Pause, Resume and Stop are never disabled by another change in flight: the operator's control acts at once. */}
     <div className="goals__actions">
       {goal.state === 'completed'
         ? <><button type="button" className="goals__button goals__button--primary" onClick={() => onReopen(goal)} disabled={busy}>Reopen as new goal</button>
           <button type="button" className="goals__button" onClick={() => onEfficiency(goal)} disabled={busy}>Efficiency comparison</button></>
         : <button type="button" className="goals__button" onClick={() => onEdit(goal)} disabled={busy}>Edit</button>}
-      {goal.state === 'active' && <button type="button" className="goals__button" onClick={() => onAction(goal, 'pause')} title="Pauses the goal; running work finishes, nothing new starts" disabled={busy}>Pause</button>}
-      {['paused', 'blocked', 'budget_exhausted'].includes(goal.state) && <button type="button" className="goals__button" onClick={() => onAction(goal, 'resume')} title={busy ? 'Waiting for the last goal change to finish' : resumeHint(goal)} aria-label={resumeLabel(goal)} disabled={busy}>Resume</button>}
+      {goal.state === 'active' && <button type="button" className="goals__button" onClick={() => onAction(goal, 'pause')} title="Pauses the goal; running work finishes, nothing new starts">Pause</button>}
+      {['paused', 'blocked', 'budget_exhausted'].includes(goal.state) && <button type="button" className="goals__button" onClick={() => onAction(goal, 'resume')} title={resumeHint(goal)} aria-label={resumeLabel(goal)}>Resume</button>}
       {!['stopped', 'completed'].includes(goal.state) && <button type="button" className="goals__button goals__stop" onClick={() => onAction(goal, 'stop')}
-        title="Stops the goal and cancels its running work" aria-label={`Stop ${goal.spec.objective}; stops the goal and cancels its running work`} disabled={busy}>Stop goal</button>}
+        title="Stops the goal and cancels its running work" aria-label={`Stop ${goal.spec.objective}; stops the goal and cancels its running work`}>Stop goal</button>}
     </div>
   </article>;
 }

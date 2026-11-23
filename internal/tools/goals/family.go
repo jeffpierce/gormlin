@@ -38,17 +38,17 @@ const schemaTemplate = `{
     "action": {
       "type": "string",
       "enum": ["read", "create", "revise", "progress", "block", "complete", "pause", "stop", "resume", "tag"],
-      "description": "read lists or reads goals; create starts one (no goal_id or goal_revision); tag adds a running job to an active goal (goal_id and job_id only); every other action changes one goal and takes goal_id and goal_revision."
+      "description": "read lists or reads goals; create starts one (no goal_id); tag adds a running job to an active goal (goal_id and job_id); every other action changes one goal and takes goal_id. goal_revision is optional on any of them."
     },
     "goal_id": {
       "type": "string",
-      "description": "Required for every mutation except create: the exact ID from the goal context or a returned goal view."
+      "description": "Required for every action except create: the exact ID from the goal context or a returned goal view."
     },
     "job_id": {"type": "string", "description": "tag only: the job_id of a running command job or the run_id of a running Jobs run. The goal then waits for that job and continues on its result, as for work it started itself; stopping the goal cancels it."},
     "goal_revision": {
       "type": "integer",
       "minimum": 1,
-      "description": "Required for every mutation except create. Use the observed revision from the goal context or a returned goal view; an older revision is recorded, not refused."
+      "description": "Optional. The revision you last saw, from the goal context or a returned goal view. It is recorded on the receipt and never required, compared or refused: every command applies to the latest state."
     },
     "objective": {"type": "string", "description": "create/revise only: the goal objective."},
     "completion_criteria": {"type": "array", "items": {"type": "string"}, "description": "create/revise only: completion criteria."},
@@ -122,8 +122,8 @@ func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{Name: FamilyName, InputSchema: goalReadSchema(), Description: "Manage this conversation's goal: a persistent objective with steps, budgets and a status. " +
 		"On your own judgment you may create one (one at a time, from an interactive turn of this conversation, not from a wake, a spawned child or a Jobs task; in Plan mode a goal starts from an approved plan instead), report progress, block it and complete it. " +
 		"A goal grants nothing new: permissions may name only tools your role grants and this access mode allows, and its turns run with your role. An agent-set goal runs at the access mode it was created in, or narrower. " +
-		"pause, resume, stop, and revising anything other than steps need a clear request from the operator in the current input. The operator can pause or stop any goal, and a stopped goal stays stopped. " +
-		"Create omits goal_id and goal_revision. Every other mutation takes the exact goal_id and observed goal_revision from the goal context or a returned goal view; read only if you don't have them. The revision is recorded, not compared: commands apply to the latest state in order. " +
+		"You may pause or stop your own goal, and resume a pause you made yourself. Resuming a pause the operator made, resuming a blocked or budget-exhausted goal, and revising anything other than steps need a clear request from the operator in the current input. The operator can pause, resume or stop any goal, and a stopped goal stays stopped (stop cancels the goal's running work at once). " +
+		"Create omits goal_id. Every other action takes the exact goal_id from the goal context or a returned goal view; read only if you don't have it. goal_revision is optional and only recorded: commands apply to the latest state in order. " +
 		"progress takes a summary, optional step_updates and evidence_refs; block takes blocker_kind, blocker_cause and blocker_needs (what you need from the operator); complete takes a result summary and at least one evidence_refs entry. tag (goal_id, job_id) adds an already-running command job or Jobs run to the goal. " +
 		"read returns this conversation's goals. For saved history use view=detail with goal_id and follow history.next_cursor (passed as history.cursor) until complete; the outer next_cursor pages the goal list. A large record arrives as JSON fragments with offsets and a SHA-256; if record_changed is true, drop the earlier fragments and restart at offset 0."}
 }
@@ -245,7 +245,7 @@ func buildCommand(exec tools.ExecutionContext, callID string, principal seam.Opa
 		}
 	}
 	caller := seam.GoalCommandContext{Actor: seam.GoalActorPrimaryAgent, PrincipalID: principal, SourceConversationID: exec.ConversationTarget.ConversationID, SourceOperationID: exec.OperationID,
-		SourceHumanMessageID: humanSource, DirectHumanRequest: humanSource != ""}
+		SourceHumanMessageID: humanSource, DirectHumanRequest: humanSource != "", StandingAgentID: exec.StandingAgentID}
 	if exec.GoalExecution != nil && exec.GoalExecution.WorkRole == "delegated" {
 		caller.Actor = seam.GoalActorPrimaryAgent
 	}

@@ -39,7 +39,9 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 		return seam.GoalReceipt{}, refuse(seam.CodeJobInvalid, "goals: completion needs a concrete result summary")
 	}
 	now := time.Now().UTC()
+	asked := time.Now()
 	s.mu.Lock()
+	lockWait := time.Since(asked)
 	defer s.mu.Unlock()
 	var g *goal
 	var err error
@@ -66,6 +68,9 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 			}
 		}
 		before = g.body.State
+		if err = authorizeLifecycle(g, command, caller); err != nil {
+			return seam.GoalReceipt{}, err
+		}
 		if err = s.applyToExisting(g, command, caller); err != nil {
 			return seam.GoalReceipt{}, err
 		}
@@ -78,8 +83,8 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 	revision := g.commitRevision(now)
 	refs := append([]seam.GoalOperationReference(nil), caller.ActiveOperations...)
 	if command.Action == seam.GoalStop {
-		// Primary scopes are captured under the same lock as the lifecycle
-		// change, closing the read-before-stop admission race.
+		// The Stop already cancelled the primary operations it saw before this save (runtime stopGoal).
+		// Any captured since are listed here, under the lock, so the Stop cancels them after the save.
 		refs = s.appendCapturedPrimaryOperations(g.id(), caller.PrincipalID, refs)
 	}
 	receipt := seam.GoalReceipt{ReceiptID: seam.NewOpaqueID(), CommandID: command.CommandID, GoalID: g.id(), Revision: revision,
@@ -89,6 +94,9 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 		Completion: command.Completion, Blocker: command.Blocker, Reason: command.Reason}
 	if command.Action == seam.GoalCreate && caller.Actor == seam.GoalActorPrimaryAgent {
 		receipt.AgentAuthority = caller.AgentAuthority
+	}
+	if caller.Actor == seam.GoalActorPrimaryAgent {
+		receipt.ActorAgentID = caller.StandingAgentID
 	}
 	if command.Action == seam.GoalStop {
 		receipt.Cancellation = "cancellation_dispatch_pending"
@@ -117,6 +125,9 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 		s.logCommandStateChange(receipt, before, g.body.Blocker)
 	} else {
 		s.logApply(receipt, "applied", nil)
+	}
+	if isLifecycleControl(command.Action) {
+		s.logControlSaved(receipt, caller, before, command.GoalRevision, lockWait, time.Since(asked))
 	}
 	if command.Action == seam.GoalCreate {
 		s.adoptCreatingOperation(g, caller, revision, now)

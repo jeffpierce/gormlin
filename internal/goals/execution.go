@@ -60,6 +60,11 @@ func (s *Store) CaptureGoalExecution(ctx context.Context, request seam.GoalExecu
 			(request.ExplicitGoalID != "" && g.id() != request.ExplicitGoalID) {
 			continue
 		}
+		if s.goalStopping(g.id()) {
+			// A Stop is cancelling this goal's turns before it saves; a turn starting now is not the goal's.
+			s.logEvent("goal execution selection skipped a stopping goal", "operation_id", request.OperationID, "goal_id", g.id())
+			continue
+		}
 		resolved, e := s.resolveTarget(ctx, request.PrincipalID, request.StandingAgentID, b.Original)
 		if e != nil {
 			s.logEvent("goal target unresolved during selection", "operation_id", request.OperationID, "goal_id", g.id(), "cause", e.Error())
@@ -86,6 +91,7 @@ func (s *Store) CaptureGoalExecution(ctx context.Context, request seam.GoalExecu
 	snapshot := seam.GoalExecutionSnapshot{OperationID: request.OperationID, GoalID: g.id(), GoalRevision: g.revision(), PrincipalID: request.PrincipalID,
 		StandingAgentID: request.StandingAgentID, ConversationID: request.ConversationID, WorkRole: request.WorkRole, Spec: spec, CapturedAt: time.Now().UTC()}
 	s.ops.snapshots[snapshot.OperationID] = snapshot
+	s.ctl.notePrimary(snapshot)
 	resolveSnapshotAuthority(g, &snapshot)
 	s.logEvent("goal execution snapshot captured", "operation_id", snapshot.OperationID, "goal_id", snapshot.GoalID, "goal_revision", snapshot.GoalRevision, "work_role", snapshot.WorkRole)
 	return seam.GoalExecutionCaptureReply{Selected: true, Snapshot: snapshot}, nil

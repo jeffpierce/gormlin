@@ -139,7 +139,8 @@ func controlCommandKind(r seam.GoalReceipt) (seam.GoalControlEventKind, bool) {
 			return seam.GoalControlCreated, true
 		}
 	case seam.GoalResume:
-		if r.Actor == seam.GoalActorOperator || (r.Actor == seam.GoalActorPrimaryAgent && r.SourceHumanMessage != "") {
+		// An agent resuming a pause it made itself carries no human message; its kickoff continuation still belongs to this goal.
+		if r.Actor == seam.GoalActorOperator || (r.Actor == seam.GoalActorPrimaryAgent && (r.SourceHumanMessage != "" || r.ActorAgentID != "")) {
 			return seam.GoalControlResumed, true
 		}
 	case seam.GoalRevise:

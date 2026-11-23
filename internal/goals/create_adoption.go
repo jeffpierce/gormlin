@@ -35,6 +35,7 @@ func (s *Store) adoptCreatingOperation(g *goal, caller seam.GoalCommandContext, 
 		StandingAgentID: sel.StandingAgentID, ConversationID: sel.ConversationID, WorkRole: "primary", Spec: g.body.Spec, CapturedAt: at}
 	delete(s.ops.selections, op)
 	s.ops.snapshots[op] = snapshot
+	s.ctl.notePrimary(snapshot)
 	s.log.Info("goal execution adopted by its creating operation", "module", "goals", "receipt", true, "goal_id", g.id(),
 		"goal_revision", revision, "operation_id", op, "work_role", snapshot.WorkRole,
 		"effect", "work this operation starts from now on is the goal's child work, and its boundary decides the first continuation")

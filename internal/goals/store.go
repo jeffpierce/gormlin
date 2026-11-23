@@ -32,6 +32,8 @@ type Store struct {
 	// epoch names this process's boot: a goal interrupted by the previous process's shutdown is continued under it.
 	epoch seam.OpaqueID
 	ops   opMemory
+	// ctl is what Stop reads without Store.mu: goals with a Stop in flight and their primary operations (control_marks.go).
+	ctl controlMarks
 	// unchanged counts saves skipped because nothing changed, for one log line a minute.
 	unchanged struct {
 		count  int
