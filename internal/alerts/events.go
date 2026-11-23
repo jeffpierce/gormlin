@@ -61,9 +61,18 @@ func (s *Store) Events(ctx context.Context) ([]seam.AlertEvent, error) {
 // events merges events derived from the jobs home with recorded ones;
 // a recorded event wins over a derived one with the same ID.
 func (s *Store) events() ([]seam.AlertEvent, error) {
+	out, _, _, err := s.eventsTimed()
+	return out, err
+}
+
+// eventsTimed is events plus how long the Jobs-home read and the owners' derived
+// sources each took (ms), so the prime's log line says which one waited.
+func (s *Store) eventsTimed() (events []seam.AlertEvent, jobsMs, derivedMs int64, err error) {
+	jobsStarted := time.Now()
 	derived, err := s.jobEvents()
+	jobsMs = time.Since(jobsStarted).Milliseconds()
 	if err != nil {
-		return nil, err
+		return nil, jobsMs, 0, err
 	}
 	byID := map[string]seam.AlertEvent{}
 	for _, e := range derived {
@@ -72,11 +81,13 @@ func (s *Store) events() ([]seam.AlertEvent, error) {
 	s.mu.Lock()
 	sources := append([]func(context.Context) []seam.AlertEvent(nil), s.derived...)
 	s.mu.Unlock()
+	derivedStarted := time.Now()
 	for _, source := range sources {
 		for _, e := range source(context.Background()) {
 			byID[e.ID] = e
 		}
 	}
+	derivedMs = time.Since(derivedStarted).Milliseconds()
 	s.mu.Lock()
 	for id, e := range s.recorded {
 		byID[id] = e
@@ -93,14 +104,16 @@ func (s *Store) events() ([]seam.AlertEvent, error) {
 		}
 		return out[i].ID > out[j].ID
 	})
-	return out, nil
+	return out, jobsMs, derivedMs, nil
 }
 
 // jobEvents turns DAG jobs into alerts: held is a waiting task, failed is a
 // failed run, done is a completed run. The kind of an event is its state, so
-// a job that moves on stops being a hold on the next read.
+// a job that moves on stops being a hold on the next read. Only envelope fields
+// are read, so no run body is copied (every read of the alert list and every
+// delivery pass used to copy every Jobs run's body).
 func (s *Store) jobEvents() ([]seam.AlertEvent, error) {
-	jobs, err := s.homes.Jobs.List("dag")
+	jobs, err := s.homes.Jobs.ListEnvelopes("dag")
 	if err != nil {
 		return nil, fmt.Errorf("alerts: list dag jobs: %w", err)
 	}

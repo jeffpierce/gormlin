@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -21,6 +22,8 @@ type DiscordDelivery struct {
 	log    *slog.Logger
 	stop   chan struct{}
 	done   chan struct{}
+	// started is set once Start has begun priming: Close waits for the loop only then.
+	started atomic.Bool
 }
 
 func NewDiscordDelivery(store *Store, sender DiscordNoticeSender, log *slog.Logger) *DiscordDelivery {
@@ -38,6 +41,7 @@ func (d *DiscordDelivery) Start(ctx context.Context) error {
 		close(d.done)
 		return errors.New("alerts: Discord notification sink unavailable")
 	}
+	d.started.Store(true)
 	if err := d.store.PrimeChannelDelivery(ctx, seam.AlertDiscord); err != nil {
 		close(d.done)
 		return err
@@ -59,9 +63,11 @@ func (d *DiscordDelivery) Close() {
 	default:
 		close(d.stop)
 	}
-	select {
-	case <-d.done:
-	case <-time.After(2 * time.Second):
+	if d.started.Load() {
+		select {
+		case <-d.done:
+		case <-time.After(2 * time.Second):
+		}
 	}
 }
 

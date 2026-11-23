@@ -37,6 +37,7 @@ type book struct {
 	latest       map[string]seam.OpaqueID
 	attempts     map[string]attemptNote
 	attemptOrder []string
+	loaded       bool // the usage log has been folded into byID (loadLocked)
 	lookup       func(func(seam.BillingReport) bool) (seam.BillingReport, bool, error)
 }
 
@@ -44,12 +45,6 @@ func newBook(log *usagelog.Log, logger *slog.Logger) *book {
 	b := &book{log: log, slog: logger, byID: map[seam.OpaqueID]seam.BillingReport{},
 		latest: map[string]seam.OpaqueID{}, attempts: map[string]attemptNote{}}
 	b.lookup = log.FindBilling
-	log.Replay(func(line usagelog.Line) {
-		if line.Kind == usagelog.KindBilling && line.Billing != nil {
-			b.retain(*line.Billing)
-		}
-	})
-	logger.Info("billing: reports loaded", "module", "billing", "reports", len(b.byID))
 	return b
 }
 
@@ -64,6 +59,7 @@ func reportKey(r seam.BillingReport) string {
 func (b *book) snapshot(sourceID, digest, start, end string) (sourceSnapshot, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.loadLocked()
 	var out sourceSnapshot
 	key := windowKey(sourceID, digest, start, end)
 	report, ok, err := b.latestReport(key)
@@ -90,6 +86,7 @@ func (b *book) snapshot(sourceID, digest, start, end string) (sourceSnapshot, er
 func (b *book) save(report seam.BillingReport) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.loadLocked()
 	key := reportKey(report)
 	prior, ok, err := b.latestReport(key)
 	if err != nil {
@@ -138,6 +135,7 @@ func (b *book) fail(sourceID, digest, start, end, reason string, at time.Time) {
 func (b *book) report(id seam.OpaqueID) (seam.BillingReport, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.loadLocked()
 	report, ok := b.byID[id]
 	if ok {
 		return report, true

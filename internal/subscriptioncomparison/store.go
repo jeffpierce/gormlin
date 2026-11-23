@@ -25,19 +25,13 @@ type Store struct {
 	valuer   CapturedValuator
 	mu       sync.Mutex
 	evidence []seam.SubscriptionChargeEvidence // append order
+	loaded   bool                              // evidence holds the usage log's charges (loadLocked)
 }
 
 func NewStore(l *homes.Homes, usage seam.UsageScopeSnapshotReader, valuator CapturedValuator) *Store {
 	logger := slog.Default()
 	log := l.Usage
-	s := &Store{log: log, slog: logger, usage: usage, valuer: valuator}
-	log.Replay(func(line usagelog.Line) {
-		if line.Kind == usagelog.KindCharge && line.Charge != nil {
-			s.evidence = append(s.evidence, *line.Charge)
-		}
-	})
-	logger.Info("subscription comparison: charge evidence loaded", "module", "subscriptioncomparison", "charges", len(s.evidence))
-	return s
+	return &Store{log: log, slog: logger, usage: usage, valuer: valuator}
 }
 
 var _ seam.SubscriptionPeriodComparisonAuthority = (*Store)(nil)

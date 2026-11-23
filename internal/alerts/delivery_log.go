@@ -55,6 +55,12 @@ func (s *Store) appendDeliveryLine(line deliveryLine) error {
 // the process that ended, so it becomes interrupted, and that is written. One
 // whose last line is sending had its create in flight when the process ended:
 // it is held for a re-send with the same nonce (see discord_resend.go).
+// LoadDeliveryLog folds the delivery log now. The composition calls it when it
+// makes the store, so the views an in-app alert list and a Discord pin read are
+// complete from the first request; the later prime (PrimeChannelDelivery), which
+// reads every Jobs run and goal, can then run after the page is ready.
+func (s *Store) LoadDeliveryLog() { s.loadDeliveryLog() }
+
 func (s *Store) loadDeliveryLog() {
 	s.loadOnce.Do(func() {
 		names, err := s.homes.Files.List(deliveryLogDir, ".jsonl")

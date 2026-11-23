@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -25,6 +26,9 @@ type ToastDelivery struct {
 	log    *slog.Logger
 	stop   chan struct{}
 	done   chan struct{}
+	// started is set once Start has begun priming: Close waits for the loop only
+	// then, so a delivery that was never started does not hold shutdown for 2 s.
+	started atomic.Bool
 	// sinkUp is the last observed sender availability (loop goroutine only):
 	// a change is logged once, not every tick.
 	sinkUp  bool
@@ -59,7 +63,9 @@ func (d *ToastDelivery) Start(ctx context.Context) error {
 		}
 		return fmt.Errorf("alerts: native toast sink unavailable")
 	}
+	d.started.Store(true)
 	if err := d.store.PrimeDelivery(ctx); err != nil {
+		close(d.done)
 		return err
 	}
 	go d.loop(ctx)
@@ -74,9 +80,11 @@ func (d *ToastDelivery) Close() {
 	default:
 		close(d.stop)
 	}
-	select {
-	case <-d.done:
-	case <-time.After(2 * time.Second):
+	if d.started.Load() {
+		select {
+		case <-d.done:
+		case <-time.After(2 * time.Second):
+		}
 	}
 	if closer, ok := d.sender.(interface{ Close() }); ok {
 		closer.Close()

@@ -31,10 +31,12 @@ type discordAttempt struct {
 
 func (s *Store) PrimeChannelDelivery(ctx context.Context, channel seam.AlertChannel) error {
 	s.loadDeliveryLog()
-	events, err := s.events()
+	read := time.Now()
+	events, jobsMs, derivedMs, err := s.eventsTimed()
 	if err != nil {
 		return err
 	}
+	eventsMs := time.Since(read).Milliseconds()
 	now := nowText()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -55,7 +57,8 @@ func (s *Store) PrimeChannelDelivery(ctx context.Context, channel seam.AlertChan
 			}
 		}
 	}
-	s.log.Info("alerts channel primed", "module", "alerts", "channel", channel, "events", len(events), "skipped_startup", primed)
+	s.log.Info("alerts channel primed", "module", "alerts", "channel", channel, "events", len(events), "skipped_startup", primed,
+		"events_read_ms", eventsMs, "jobs_read_ms", jobsMs, "derived_read_ms", derivedMs)
 	return nil
 }
 
