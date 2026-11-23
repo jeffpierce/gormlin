@@ -80,14 +80,29 @@ func (a *Authority) rememberInboxOwner(coord seam.AttachmentCoordinate) {
 // StopConversation keeps plain Stop distinct from Send-now. Only Send-now
 // commits the pending batch's target before cancelling that exact operation.
 func (a *Authority) StopConversation(ctx context.Context, coord seam.AttachmentCoordinate, intent seam.InboxStopIntent) (seam.CancelOutcome, error) {
+	outcome, _, _, err := a.StopConversationDecided(ctx, coord, intent)
+	return outcome, err
+}
+
+// StopConversationDecided is StopConversation that also reports what it
+// decided about: the operation it found running in the conversation (empty
+// when nothing ran, which is the not_found answer) and the intent it applied.
+// The bridge logs that with its lane and queue wait on every stop press.
+func (a *Authority) StopConversationDecided(ctx context.Context, coord seam.AttachmentCoordinate, intent seam.InboxStopIntent) (seam.CancelOutcome, seam.OpaqueID, seam.InboxStopIntent, error) {
 	id := coord.ConversationID
 	target := a.conversationOperation(id)
-	if target == "" {
-		return seam.CancelNotFound, nil
-	}
 	if intent == "" {
 		intent = seam.InboxStopIntentStop
 	}
+	if target == "" {
+		return seam.CancelNotFound, "", intent, nil
+	}
+	outcome, err := a.stopTarget(ctx, coord, target, intent)
+	return outcome, target, intent, err
+}
+
+func (a *Authority) stopTarget(ctx context.Context, coord seam.AttachmentCoordinate, target seam.OpaqueID, intent seam.InboxStopIntent) (seam.CancelOutcome, error) {
+	id := coord.ConversationID
 	if intent == seam.InboxStopIntentStop {
 		return a.Cancel(ctx, target)
 	}
@@ -121,7 +136,6 @@ func (a *Authority) StopConversation(ctx context.Context, coord seam.AttachmentC
 	outcome, cancelErr := a.Cancel(ctx, target)
 	return outcome, errors.Join(captureErr, cancelErr)
 }
-
 func inboxIDs(items []seam.InboxItem) []seam.OpaqueID {
 	ids := make([]seam.OpaqueID, 0, len(items))
 	for _, item := range items {

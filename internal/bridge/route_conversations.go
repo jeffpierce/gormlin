@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -51,33 +52,15 @@ func (r *Router) routeConversation(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyError(env, seam.CodeRouteUnavailable, "Conversation workflow is unavailable.", log)
 		return
 	}
-	lane := seam.LaneDiagnostic
-	if env.Kind == KindCommand {
-		lane = seam.LaneCommand
-	}
-	submit := deps.Lanes.SubmitRequest
-	switch env.SchemaVersion {
-	case SchemaConversationCatalog, SchemaConversationArchive, SchemaConversationDelete, SchemaConversationBranch:
-		// The conversation list is a state read, but the first one in a
-		// process parses every transcript; an archive or delete applies after
-		// a reply running in the conversation finishes; a branch copies the
-		// whole history it is given. Each runs beside its lane's drainer, so
-		// page reads, UI receipts and other commands (a send, a stop's
-		// follow-up) never queue behind it.
-		submit = deps.Lanes.SubmitRecoveryRequest
-	}
+	lane, submit := conversationLane(env, deps.Lanes)
+	admittedAt := time.Now()
 	ok, rejection := submit(lane, env, func(ctx context.Context) {
-		ctx, cancel := context.WithCancel(ctx)
-		defer cancel()
-		body, err := conversationRequest(ctx, env, deps, log)
-		if err != nil {
-			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
-			return
-		}
-		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)
-		r.post(kind, payload, env.CorrelationID)
+		r.runConversation(ctx, env, deps, log, lane, admittedAt)
 	})
 	if !ok {
+		if env.SchemaVersion == SchemaConversationStop {
+			log.Warn("conversation stop refused", "module", string(seam.ModuleBridge), "lane", string(lane), "cause", string(rejection.Code))
+		}
 		r.replyRejection(env, rejection, log)
 	}
 }

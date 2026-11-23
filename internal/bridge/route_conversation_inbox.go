@@ -45,6 +45,12 @@ type inboxAuthority interface {
 	StopConversation(context.Context, seam.AttachmentCoordinate, seam.InboxStopIntent) (seam.CancelOutcome, error)
 }
 
+// stopDecider is the authority's Stop that also names the operation it found
+// and the intent it applied, so the stop receipt can say what was decided.
+type stopDecider interface {
+	StopConversationDecided(context.Context, seam.AttachmentCoordinate, seam.InboxStopIntent) (seam.CancelOutcome, seam.OpaqueID, seam.InboxStopIntent, error)
+}
+
 func conversationInboxRequest(ctx context.Context, env Envelope, deps Deps) (any, error) {
 	if env.SchemaVersion == SchemaNoticeRecord || env.SchemaVersion == SchemaNoticeList {
 		return conversationNoticeRequest(ctx, env, deps)
@@ -94,15 +100,8 @@ func conversationInboxRequest(ctx context.Context, env Envelope, deps Deps) (any
 		item, err := store.EditInbox(ctx, seam.InboxMutation{AttachmentCoordinate: request.AttachmentCoordinate, ItemID: request.ItemID,
 			ExpectedRevision: request.ExpectedRevision}, true)
 		return seam.InboxItemReply{Item: item}, err
-	case SchemaConversationStop:
-		var request seam.ConversationStopRequest
-		if err := decode(&request); err != nil {
-			return nil, err
-		}
-		request.Endpoint = *deps.Endpoint
-		outcome, err := authority.StopConversation(ctx, request.AttachmentCoordinate, request.Intent)
-		return seam.ConversationStopReply{Outcome: outcome}, err
 	}
+
 	return nil, errors.New("unsupported inbox request")
 }
 
