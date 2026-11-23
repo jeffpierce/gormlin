@@ -84,31 +84,37 @@ func (s *Store) RecordGoalContinuationAdmission(ctx context.Context, admission s
 	return s.save(g)
 }
 
+// AttributeUsageAttempt attributes a usage attempt to a goal at a revision and role. The attempt is staged in
+// memory and written with the goal's next save or the flush timer (attribution_batch.go); no goal is decoded
+// to decide it: the attempt index names the goal that already holds it. Nothing is logged per attempt; the
+// write logs "goal usage attribution flushed".
 func (s *Store) AttributeUsageAttempt(ctx context.Context, goalID seam.OpaqueID, revision uint64, attempt seam.OpaqueID, role string) error {
 	if goalID == "" || attempt == "" || (role != "primary" && role != "delegated") {
 		return fmt.Errorf("goals: exact goal, attempt, and supported work role required")
 	}
-	// Which goal an attempt belongs to is decided across every goal (link lock); the write is under this goal's lock.
+	// Which goal an attempt belongs to is decided across every goal (link lock); the index answers it.
 	s.cross.link.Lock()
 	defer s.cross.link.Unlock()
-	goals, err := s.all()
-	if err != nil {
+	if err := s.ensureAttributionIndex(); err != nil {
 		return err
 	}
-	var found bool
-	var conflict bool
-	for _, g := range goals {
-		if g.id() == goalID {
-			found = true
+	conflict := false
+	if owner, held := s.attemptOwnerOf(attempt); held {
+		if owner.goal == goalID && owner.revision == revision && owner.role == role {
+			return nil
 		}
-		for _, m := range g.body.Memberships {
-			if m.AttemptID == attempt && (g.id() != goalID || m.GoalRevision != revision || m.WorkRole != role) {
-				conflict = true
+		conflict = true
+		if owner.goal != goalID {
+			// The holder may have been deleted since the index saw it; only then is there no conflict.
+			if _, err := s.readJob(owner.goal); err != nil && isMissingGoal(err) {
+				s.forgetAttempt(attempt)
+				conflict = false
 			}
 		}
 	}
-	if !found {
-		return fmt.Errorf("goals: goal %s does not exist", goalID)
+	if !conflict && s.revisionConfirmed(goalID, revision) {
+		s.stageMembership(goalID, membershipRecord{AttemptID: attempt, GoalRevision: revision, WorkRole: role, LinkedAt: time.Now().UTC()})
+		return nil
 	}
 	defer s.lockGoal(goalID, "attribute_usage_attempt")()
 	target, err := s.load(goalID)
@@ -118,22 +124,17 @@ func (s *Store) AttributeUsageAttempt(ctx context.Context, goalID seam.OpaqueID,
 	if _, ok := target.specAt(revision); !ok {
 		return fmt.Errorf("goals: goal %s has no revision %d", goalID, revision)
 	}
-	now := time.Now().UTC()
 	if conflict {
 		target.body.Unallocated = append(target.body.Unallocated, unallocatedRecord{AttemptID: attempt,
-			Reason: "attempt already has another explicit goal attribution", ObservedAt: now})
+			Reason: "attempt already has another explicit goal attribution", ObservedAt: time.Now().UTC()})
 		if err = s.save(target); err != nil {
 			return err
 		}
 		return fmt.Errorf("goals: usage attempt already has a different explicit goal attribution; it remains unallocated here")
 	}
-	for _, m := range target.body.Memberships {
-		if m.AttemptID == attempt {
-			return nil
-		}
-	}
-	target.body.Memberships = append(target.body.Memberships, membershipRecord{AttemptID: attempt, GoalRevision: revision, WorkRole: role, LinkedAt: now})
-	return s.save(target)
+	s.confirmRevision(goalID, revision)
+	s.stageMembership(goalID, membershipRecord{AttemptID: attempt, GoalRevision: revision, WorkRole: role, LinkedAt: time.Now().UTC()})
+	return nil
 }
 
 // RecordGoalChildOriginOutcome records exact terminal child evidence.

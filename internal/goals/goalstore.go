@@ -33,6 +33,9 @@ func (s *Store) load(id seam.OpaqueID) (*goal, error) {
 	}
 	g, err := decodeGoal(job)
 	s.noteSlow("load", id, len(job.Body), time.Since(started))
+	if err == nil {
+		s.overlay(g)
+	}
 	return g, err
 }
 
@@ -79,6 +82,7 @@ func (s *Store) allExcept(skip func(jobfiles.Job) bool) ([]*goal, error) {
 		if err != nil {
 			return nil, err
 		}
+		s.overlay(g)
 		out = append(out, g)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -105,6 +109,7 @@ func (s *Store) save(g *goal) error {
 	}
 	if unchangedOnDisk(g.read, job) {
 		s.noteUnchangedSave(job.ID)
+		s.settleStaged(g.id(), g.body.Memberships)
 		return nil
 	}
 	writing := time.Now()
@@ -115,6 +120,14 @@ func (s *Store) save(g *goal) error {
 	g.read = job
 	s.noteRewrite(job.ID)
 	s.written()
+	if n := s.settleStaged(g.id(), g.body.Memberships); n > 0 {
+		trigger := g.trigger
+		if trigger == "" {
+			trigger = "goal_write"
+		}
+		s.logEvent("goal usage attribution flushed", "goal_id", job.ID, "attempts", n, "bytes", len(job.Body),
+			"elapsed_ms", time.Since(writing).Milliseconds(), "trigger", trigger)
+	}
 	s.noteSlow("save", seam.OpaqueID(job.ID), len(job.Body), time.Since(started), "write_ms", time.Since(writing).Milliseconds())
 	return nil
 }

@@ -29,6 +29,9 @@ func (n *windowNormal) closeOwners() error {
 	if n.policyParks != nil {
 		n.policyParks.Close()
 	}
+	if n.goals != nil {
+		result = errors.Join(result, n.goals.FlushUsageAttribution("shutdown"))
+	}
 	if n.goalUsage != nil {
 		n.goalUsage.Close()
 	}
