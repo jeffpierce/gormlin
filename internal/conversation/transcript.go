@@ -46,7 +46,8 @@ func loadTranscriptWithFiles(ctx context.Context, conversationID string, files *
 }
 
 // loadTranscript builds the transcript from files (or, when files is nil,
-// from the default transcript folder).
+// from the default transcript folder): the committed messages as copies the
+// caller owns, and the continuation evidence a provider request is built from.
 func loadTranscript(ctx context.Context, conversationID string, fileSets ...*TranscriptFiles) (Transcript, error) {
 	files, err := settledFiles(fileSets...)
 	if err != nil {
@@ -56,13 +57,39 @@ func loadTranscript(ctx context.Context, conversationID string, fileSets ...*Tra
 	if err != nil {
 		return Transcript{}, err
 	}
-	var root ConversationRoot
-	if _, err := files.ReadFact(ctx, conversationID, factRoot, &root); err != nil {
+	t, err := transcriptOf(ctx, files, conversationID, head, messages)
+	if err != nil {
 		return Transcript{}, err
 	}
 	continuation, err := readContinuation(ctx, files, conversationID, head.HeadID, head.Generation)
 	if err != nil {
 		return Transcript{}, fmt.Errorf("load continuation evidence: %w", err)
+	}
+	t.Continuation = continuation
+	return t, nil
+}
+
+// loadTranscriptView is loadTranscript for the operator's hydrate reply, which
+// puts the messages and nothing else on the wire. It reads neither the
+// continuation evidence (the reply never carries it) nor copies of the
+// messages: they share their parts with the parsed transcript and must not be
+// changed (committedView).
+func loadTranscriptView(ctx context.Context, conversationID string, fileSets ...*TranscriptFiles) (Transcript, error) {
+	files, err := settledFiles(fileSets...)
+	if err != nil {
+		return Transcript{}, err
+	}
+	head, messages, err := files.committedView(ctx, conversationID)
+	if err != nil {
+		return Transcript{}, err
+	}
+	return transcriptOf(ctx, files, conversationID, head, messages)
+}
+
+func transcriptOf(ctx context.Context, files *TranscriptFiles, conversationID string, head Head, messages []Message) (Transcript, error) {
+	var root ConversationRoot
+	if _, err := files.ReadFact(ctx, conversationID, factRoot, &root); err != nil {
+		return Transcript{}, err
 	}
 	slog.Default().Debug("conversation transcript loaded",
 		"module", string(seam.ModuleConversation),
@@ -77,7 +104,6 @@ func loadTranscript(ctx context.Context, conversationID string, fileSets ...*Tra
 		HeadID:          head.HeadID,
 		Generation:      head.Generation,
 		Messages:        messages,
-		Continuation:    continuation,
 		Recovery:        nil, // failed-turn recovery is in process only; nothing is replayed after a restart
 	}, nil
 }

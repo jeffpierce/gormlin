@@ -17,7 +17,7 @@ func (s *Store) HydrateConversation(ctx context.Context, coord seam.AttachmentCo
 	if err != nil {
 		return out, err
 	}
-	transcript, err := loadTranscript(ctx, string(coord.ConversationID), s.transcriptFiles)
+	transcript, err := loadTranscriptView(ctx, string(coord.ConversationID), s.transcriptFiles)
 	if err != nil {
 		return out, err
 	}

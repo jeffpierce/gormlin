@@ -1,0 +1,52 @@
+package conversation
+
+import (
+	"log/slog"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// logParsed writes the one line that says a transcript file was parsed into
+// memory: which conversation, how big, how long, how long the caller waited
+// for the conversation's lock, and who asked. It is the witness that a tab
+// nobody opened is not parsed: after a restart it appears for the
+// conversations a person or a turn opened, and for no others.
+//
+// caller is the lock site of the asker (the exact function that needed the
+// parse); reason groups it: open_ui (the reads a hydrate makes), commit (a
+// turn's own appends and reads), coordinate (a head/owner read the summary
+// could not answer), boot_pass:<site> (a restart pass), other.
+func (f *TranscriptFiles) logParsed(conversationID, path string, state *transcriptFileState, parse time.Duration) {
+	caller, wait := "unknown", time.Duration(0)
+	if holder := f.convEntry(conversationID).holder.Load(); holder != nil {
+		caller, wait = holder.site, holder.wait
+	}
+	var bytes int64
+	if info, err := os.Stat(path); err == nil {
+		bytes = info.Size()
+	}
+	slog.Default().Info("conversation transcript parsed", "module", string(seam.ModuleConversation),
+		"conversation_id", conversationID, "bytes", bytes, "lines", len(state.ordered), "parse_ms", parse.Milliseconds(),
+		"lock_wait_ms", wait.Milliseconds(), "reason", parseReason(caller), "caller", caller)
+}
+
+func parseReason(site string) string {
+	switch site {
+	case "coordinate":
+		return "coordinate"
+	case "committed_snapshot", "terminal_results", "read_ref":
+		return "open_ui"
+	case "append", "append_copied", "prepared_message", "find_result", "read_entry", "read_message", "fact_lines",
+		"confirm_operator_facts", "reconcile_fact":
+		return "commit"
+	case "has_line", "inbox_unclaimed", "inbox_claim_history", "catalog_facts", "activity":
+		return "boot_pass:" + site
+	}
+	if strings.HasPrefix(site, "work_replay") || strings.HasPrefix(site, "goal_") {
+		return "boot_pass:" + site
+	}
+	return "other"
+}

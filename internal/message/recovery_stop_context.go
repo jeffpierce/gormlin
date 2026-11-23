@@ -10,11 +10,11 @@ func (a *Authority) stopContext(ctx context.Context, request seam.RecoveryStopRe
 	fail := func(reason string) (seam.Conversation, seam.SavedProviderAttempt, seam.CredentialHandle, seam.ProviderRecoveryInspector, *seam.TypedError) {
 		return c, seam.SavedProviderAttempt{}, nil, nil, recoveryFailure(reason, reason)
 	}
-	transcript, err := a.store.LoadTranscript(ctx, request.ConversationID)
+	durable, err := seam.ReadConversationIdentity(ctx, a.store, request.ConversationID)
 	if err != nil {
 		return fail("stop_conversation_unavailable")
 	}
-	c = transcript.Conversation
+	c = durable
 	if a.recoveryBusy(c.ConversationID) {
 		return fail("conversation_operation_active")
 	}

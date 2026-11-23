@@ -177,6 +177,10 @@ func summarizeState(id string, state *transcriptFileState) *transcriptSummary {
 	var choice modelChoiceFact
 	found, err := readFoldedFact(id, state, factRoot, &root)
 	out.Root = found && err == nil
+	if out.Root {
+		owner := root.StandingAgentID
+		out.Owner = &owner
+	}
 	found, err = readFoldedFact(id, state, factMeta, &meta)
 	out.Meta = found && err == nil
 	found, err = readFoldedFact(id, state, modelChoiceFactName, &choice)

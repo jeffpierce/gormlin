@@ -22,12 +22,12 @@ func (f *TranscriptFiles) FactHistory(ctx context.Context, conversationID, name 
 		return nil, err
 	}
 	if name == factHead {
-		projection, err := projectCommitted(conversationID, state.ordered)
-		if err != nil {
-			return nil, err
+		projection := state.committedOf(conversationID)
+		if projection.err != nil {
+			return nil, projection.err
 		}
 		var out []json.RawMessage
-		for _, head := range projection.heads {
+		for _, head := range projection.p.heads {
 			raw, err := json.Marshal(head)
 			if err != nil {
 				return nil, err

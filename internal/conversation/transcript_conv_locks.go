@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -36,6 +37,15 @@ import (
 type convLockEntry struct {
 	state  sync.Mutex
 	commit sync.Mutex
+	// holder names who took the state lock last and how long it waited, so
+	// state() can say who a cold parse ran for (transcript_parse_log.go). It is
+	// stored after the lock is taken and read by the holder, never for control.
+	holder atomic.Pointer[convHolder]
+}
+
+type convHolder struct {
+	site string
+	wait time.Duration
 }
 
 type convLocks struct {
@@ -65,12 +75,13 @@ func (f *TranscriptFiles) convEntry(id string) *convLockEntry {
 // lockConv takes the conversation's state lock and returns its unlock. site
 // names the caller in the 'conversation transcript lock slow' line.
 func (f *TranscriptFiles) lockConv(id, site string) func() {
-	return f.acquire(&f.convEntry(id).state, id, site, "state")
+	entry := f.convEntry(id)
+	return f.acquire(&entry.state, id, site, "state", &entry.holder)
 }
 
 // lockCommit takes the conversation's commit lock (taken before its state lock).
 func (f *TranscriptFiles) lockCommit(id, site string) func() {
-	return f.acquire(&f.convEntry(id).commit, id, site, "commit")
+	return f.acquire(&f.convEntry(id).commit, id, site, "commit", nil)
 }
 
 // lockConvs takes the state locks of several conversations in sorted id order
@@ -101,11 +112,14 @@ func (f *TranscriptFiles) lockMany(site string, ids []string, lock func(id, site
 	}
 }
 
-func (f *TranscriptFiles) acquire(mu *sync.Mutex, id, site, kind string) func() {
+func (f *TranscriptFiles) acquire(mu *sync.Mutex, id, site, kind string, holder *atomic.Pointer[convHolder]) func() {
 	requested := time.Now()
 	mu.Lock()
 	acquired := time.Now()
 	wait := acquired.Sub(requested)
+	if holder != nil {
+		holder.Store(&convHolder{site: site, wait: wait})
+	}
 	released := false
 	return func() {
 		if released {

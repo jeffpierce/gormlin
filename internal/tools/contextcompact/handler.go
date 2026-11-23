@@ -113,11 +113,11 @@ func Handler(cfg Config) tools.RichHandler {
 			} else {
 				p.Scope = cloneScope(route.Request.Scope)
 			}
-			transcript, err := cfg.Store.LoadTranscript(ctx, origin.ConversationID)
+			current, err := seam.ReadConversationIdentity(ctx, cfg.Store, origin.ConversationID)
 			if err != nil {
 				return failure("could not read the current conversation head; retry after the store is available", err)
 			}
-			if transcript.Conversation.ConversationID != origin.ConversationID || transcript.Conversation.HeadID == "" || transcript.Conversation.Generation < 0 {
+			if current.ConversationID != origin.ConversationID || current.HeadID == "" || current.Generation < 0 {
 				return failure("the store returned a mismatched or incomplete conversation head; refresh the conversation and retry", nil)
 			}
 			// A work invocation has no GUI attachment. Its host-stamped accepted
@@ -134,12 +134,12 @@ func Handler(cfg Config) tools.RichHandler {
 				return failure("could not fingerprint the rollover request; no request was submitted", err)
 			}
 			rollover, err := cfg.RequestControlled(ctx, seam.ContextRolloverStart{
-				CommandID: requestID, Attachment: origin.AttachmentCoordinate, ExpectedHeadID: transcript.Conversation.HeadID,
-				ExpectedGeneration: transcript.Conversation.Generation, Trigger: "keyframe-prompted", SourceDigest: sourceDigest,
+				CommandID: requestID, Attachment: origin.AttachmentCoordinate, ExpectedHeadID: current.HeadID,
+				ExpectedGeneration: current.Generation, Trigger: "keyframe-prompted", SourceDigest: sourceDigest,
 				SourceOperationID: execution.OperationID, PreparedSession: p.SessionSummary, PreparedHandoff: p.Handoff,
 				Profile: p.Profile, Scope: cloneScope(p.Scope), Writer: writer,
 			})
-			pred := predecessor{ConversationID: origin.ConversationID, HeadID: transcript.Conversation.HeadID, Generation: transcript.Conversation.Generation}
+			pred := predecessor{ConversationID: origin.ConversationID, HeadID: current.HeadID, Generation: current.Generation}
 			if err != nil {
 				return failureWithPredecessor("failed", requestID, &pred, "rollover request did not return a confirmed result; inspect the conversation before retrying", err)
 			}

@@ -37,6 +37,28 @@ func (f *committedFold) add(line transcriptFileLine) error {
 	return f.err
 }
 
+// admits reports whether line could be folded next, and changes nothing
+// either way. An append asks this of the one new result or head line before it
+// writes it, so it costs that line, not a fold of the whole transcript.
+//
+// Only result and head-fact lines are tried: they add no bodies, so what a
+// failed or tried step can have touched is the pairs, heads and turn time,
+// which are put back. A fold that already refused a line refuses every line
+// with that refusal, as add does.
+func (f *committedFold) admits(line transcriptFileLine) error {
+	if f.err != nil {
+		return f.err
+	}
+	seen, lines, heads, lastTurn := f.seen, len(f.p.lines), len(f.p.heads), f.lastTurn
+	err := f.add(line)
+	for _, committed := range f.p.lines[lines:] {
+		delete(f.p.entries, committed.EntryID)
+	}
+	f.p.lines, f.p.heads = f.p.lines[:lines], f.p.heads[:heads]
+	f.seen, f.lastTurn, f.err = seen, lastTurn, nil
+	return err
+}
+
 func (f *committedFold) noteTurn(at time.Time) {
 	if at.After(f.lastTurn) {
 		f.lastTurn = at

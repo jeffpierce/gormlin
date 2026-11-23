@@ -47,6 +47,12 @@ type transcriptSummary struct {
 	Meta   bool  `json:"meta,omitempty"`
 	Choice bool  `json:"choice,omitempty"`
 	Head   *Head `json:"head,omitempty"`
+	// Owner is the standing agent the root fact names, present when Root is.
+	// It was added without a new summary version, which would have made every
+	// boot rebuild every summary: a summary saved before it has no Owner, and
+	// a reader that needs it parses the transcript instead and saves a
+	// summary that has it (coordinate_read.go).
+	Owner *string `json:"owner,omitempty"`
 
 	// OpenAdmissions are operations admitted with no result line.
 	OpenAdmissions []string `json:"open_admissions,omitempty"`

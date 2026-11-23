@@ -183,11 +183,13 @@ func (f *TranscriptFiles) state(conversationID string) (*transcriptFileState, st
 	if state := f.openState(conversationID); state != nil {
 		return state, path, transcriptID, nil
 	}
+	parseStarted := time.Now()
 	state, err := loadTranscriptFile(path, conversationID, transcriptID)
 	f.loads.Add(1)
 	if err != nil {
 		return nil, "", "", err
 	}
+	f.logParsed(conversationID, path, state, time.Since(parseStarted))
 	f.putOpen(conversationID, state)
 	if !f.quiet {
 		noteDiscordDeliveredLines(conversationID, state)

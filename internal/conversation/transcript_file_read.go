@@ -16,7 +16,7 @@ func hydrateResultFramesFromReader(ctx context.Context, files *TranscriptFiles, 
 		if frame.EventKey != "result" {
 			continue
 		}
-		ref, err := readTranscriptRef(ctx, string(frame.ConversationID), "result", string(frame.OperationID))
+		ref, err := files.readTranscriptRef(ctx, string(frame.ConversationID), "result", string(frame.OperationID))
 		if err != nil {
 			return fmt.Errorf("load canonical result reference %s: %w", frame.OperationID, err)
 		}
