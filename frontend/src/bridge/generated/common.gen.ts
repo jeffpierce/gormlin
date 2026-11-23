@@ -200,6 +200,18 @@ export interface Causal {
   readonly reason: string;
 }
 
+export interface ChildResponseKept {
+  readonly conversation_id: string;
+  readonly operation_id: string;
+  readonly blocks: number;
+  readonly tool_calls: number;
+  readonly tool_results: number;
+  readonly reasoning_blocks: number;
+  readonly text_blocks: number;
+  readonly other_blocks: number;
+  readonly bytes: number;
+}
+
 export interface ChildResultObservation {
   readonly schema_version: string;
   readonly result_id: string;
@@ -215,6 +227,7 @@ export interface ChildResultObservation {
   readonly decision_id?: string;
   readonly outcome: Outcome;
   readonly response?: Content;
+  readonly response_kept?: ChildResponseKept;
   readonly final_assistant_report?: AssistantReportReference;
   readonly final_assistant_content?: Content;
   readonly error?: TypedError;

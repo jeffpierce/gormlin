@@ -2,8 +2,8 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: ChildResultReadRequest, ChildResultObservation, ChildResultNavigation, ChildResultCaptureRefusalPage, ChildResultInput, ChildResultLabel, ChildResultLabelsRequest, ChildResultLabelsReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { AssistantReportReference, BindingCoordinate, ChildResultObservation, ChildResultSource, Code, Content, ContentBlock, ContentBlockType, ContextOverflow, ConversationCoordinate, ExecutionMode, FallbackDisposition, FrameCoordinate, GeneratedMedia, GeneratedMediaFailure, Hold, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, Phase, Presentation, ProviderPartState, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TypedError, UnderlyingCause, UpstreamWorkCoordinate, WakeAdmission, WorkBindingIntent, WorkProducerIdentity } from './common.gen';
-export type { AssistantReportReference, BindingCoordinate, ChildResultObservation, ChildResultSource, Code, Content, ContentBlock, ContentBlockType, ContextOverflow, ConversationCoordinate, ExecutionMode, FallbackDisposition, FrameCoordinate, GeneratedMedia, GeneratedMediaFailure, Hold, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, Phase, Presentation, ProviderPartState, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TypedError, UnderlyingCause, UpstreamWorkCoordinate, WakeAdmission, WorkBindingIntent, WorkProducerIdentity };
+import type { AssistantReportReference, BindingCoordinate, ChildResponseKept, ChildResultObservation, ChildResultSource, Code, Content, ContentBlock, ContentBlockType, ContextOverflow, ConversationCoordinate, ExecutionMode, FallbackDisposition, FrameCoordinate, GeneratedMedia, GeneratedMediaFailure, Hold, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, Phase, Presentation, ProviderPartState, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TypedError, UnderlyingCause, UpstreamWorkCoordinate, WakeAdmission, WorkBindingIntent, WorkProducerIdentity } from './common.gen';
+export type { AssistantReportReference, BindingCoordinate, ChildResponseKept, ChildResultObservation, ChildResultSource, Code, Content, ContentBlock, ContentBlockType, ContextOverflow, ConversationCoordinate, ExecutionMode, FallbackDisposition, FrameCoordinate, GeneratedMedia, GeneratedMediaFailure, Hold, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, Phase, Presentation, ProviderPartState, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TypedError, UnderlyingCause, UpstreamWorkCoordinate, WakeAdmission, WorkBindingIntent, WorkProducerIdentity };
 
 export const ChildResultObservationSchema = "gormlin.conversation.child-result-observation.v1";
 export const ChildResultNavigationSchema = "gormlin.conversation.child-result-navigation.v1";
@@ -59,6 +59,7 @@ export interface ChildResultDelivery {
   readonly decision_id?: string;
   readonly outcome: Outcome;
   readonly response?: Content;
+  readonly response_kept?: ChildResponseKept;
   readonly final_assistant_report?: AssistantReportReference;
   readonly final_assistant_content?: Content;
   readonly error?: TypedError;
@@ -131,6 +132,7 @@ export interface ChildResultReadRequest {
   readonly after_sequence?: number;
   readonly cursor_epoch?: string;
   readonly limit?: number;
+  readonly include_run?: boolean;
 }
 
 export interface ChildTranscriptLocation {

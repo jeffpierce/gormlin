@@ -74,9 +74,10 @@ func setupReadAnsweredStale[T any](m *Manager, key string, waited time.Duration,
 }
 
 // Empty first answers carry the host's existing "ask again" signals: a list page
-// that is not exact, a snapshot with setup_release_pending. Neither is an error.
+// that is not exact, a snapshot with configuration_error setup_read_running. Neither is an error.
+// (Not setup_release_pending: the onboarding panel reads that as 'review a pending release'.)
 func emptySetupSnapshot() seam.LocalModelSnapshot {
-	return seam.LocalModelSnapshot{SchemaVersion: seam.OnboardingLocalModelsSchema, Models: []seam.LocalModel{}, SetupReleasePending: true}
+	return seam.LocalModelSnapshot{SchemaVersion: seam.OnboardingLocalModelsSchema, Models: []seam.LocalModel{}, ConfigurationError: "setup_read_running"}
 }
 
 func emptySetupPage() seam.LocalModelSetupJobsPage {

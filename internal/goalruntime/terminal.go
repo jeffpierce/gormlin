@@ -77,7 +77,9 @@ func (r *Runtime) ObserveTerminal(ctx, lifetime context.Context, store terminalS
 		if outcome == seam.OutcomeFailed && failure != nil {
 			cause := safeGoalFailureCause(failure)
 			observation.TurnFailure = &seam.GoalTurnFailure{Code: code, Cause: cause, ProviderStatus: failure.UnderlyingCause.ProviderStatus, Paced: paced, PacingRequired: outcomeclass.GeminiInBandTransient(failure),
-				Transient: failure.Retryability == seam.RetrySafeAfterBackoff}
+				// Only a provider-phase failure is a provider wait: credential paths also use
+				// RetrySafeAfterBackoff, and a broken credential must block, not wait 2 h.
+				Transient: failure.Retryability == seam.RetrySafeAfterBackoff && failure.Phase == seam.PhaseProvider}
 		} else if outcome == seam.OutcomeCancelled && seam.HostShutdownCancellation(ctx) {
 			// The host's own shutdown cut the turn off; no operator Stop was
 			// seen. The goal is not blocked: it records the interruption.
