@@ -37,8 +37,8 @@ type loadStats struct {
 // the book already matches the folder: a review operation then costs no
 // listing. A sidecar left in either home never changes membership by itself.
 //
-// Once the book has been read, a failed resync (for example the jobs home
-// refusing to list while an unrelated job write is unconfirmed) is logged and
+// Once the book has been read, a failed resync (for example one run's own
+// sidecar refusing while that run's job write is unconfirmed) is logged and
 // the operation serves the rows already held: they are what is on disk, and a
 // write to a run is still refused by its own job file if that is unconfirmed.
 func (b *book) sync() error {

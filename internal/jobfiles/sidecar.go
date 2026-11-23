@@ -36,6 +36,9 @@ func knownSidecar(ext string) error {
 
 // ListSidecars returns active-envelope ids with a sidecar in either home,
 // sorted by name. Sidecar placement alone never changes review membership.
+// A job whose last envelope write is still unconfirmed is listed by where the
+// index has it now; reading that one job's sidecar refuses on its own
+// (ReadSidecar), so one uncertain write never hides every other job.
 func (s *Store) ListSidecars(ext string) ([]string, error) {
 	finish, err := s.beginUse()
 	if err != nil {
@@ -47,16 +50,9 @@ func (s *Store) ListSidecars(ext string) ([]string, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.uncertainWrites) != 0 {
-		return nil, ErrWriteUnconfirmed
-	}
 	ids, err := s.listSidecarsLocked(ext)
 	if err != nil {
 		return nil, err
-	}
-	// mu was released while a first scan read the folders; a write may be unsure now.
-	if len(s.uncertainWrites) != 0 {
-		return nil, ErrWriteUnconfirmed
 	}
 	sort.Strings(ids)
 	return ids, nil
