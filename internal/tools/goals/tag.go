@@ -14,8 +14,7 @@ import (
 // tagShape is the one call shape of a goal tag, as the jobs family names it.
 const tagShape = `{"action":"goal_tag","goal_id":"<goal id>","job_id":"<job_id of a running command job or run_id of a running Jobs run>"}`
 
-// tagFields are what a tag reads. goal_revision is accepted as the observed
-// revision every other goal mutation carries; the tag does not depend on it.
+// tagFields are what a tag reads. goal_revision is accepted like on every other goal action (optional, only recorded); the tag does not depend on it.
 var tagFields = map[string]bool{"action": true, "goal_id": true, "job_id": true, "goal_revision": true}
 
 // tagJob adds one running job to an exact goal. A call of any other shape is

@@ -51,7 +51,7 @@ Each goal in the panel is a card:
 - **Usage, valuation, and completion snapshots**, the accounting section (see [Usage and accounting](#usage-and-accounting));
 - the buttons below, and **Receipts and cancellation observations**, a folded log of every pause, stop, resume and continuation decision the host made, with times.
 
-Buttons: **Edit** (while the goal is not completed; **Save changes**), **Pause** (while active), **Resume** (while paused, stopped, blocked or out of budget), **Stop goal**, and for a completed goal **Reopen as new goal** and **Efficiency comparison**.
+Buttons: **Edit** (while the goal is not completed; **Save changes**), **Pause** (while active), **Resume** (while paused, blocked or out of budget), **Stop goal**, and for a completed goal **Reopen as new goal** and **Efficiency comparison**.
 
 In the chat column the conversation's goal is one line above the message box: the objective, steps done over total and the state. Click it to open the checklist, the goal's Jobs and **Pause**, **Resume** and **Stop goal**; click again to fold it away.
 
@@ -88,9 +88,10 @@ Blocked and out-of-budget goals raise an alert and count toward the Board's wait
 ## Stopping
 
 - **Pause** stops the loop but lets running work finish. Use it to take a breath. **Resume** continues. A Jobs task that was about to start while the goal was paused, blocked or out of budget sends nothing and shows "Waiting for the goal to be resumed"; it starts by itself when you resume the goal, also after a restart.
-- **Stop goal** ends the goal. Its hover text says "Stops the goal and cancels its running work". The host cancels the agent's in-flight turn, the goal's command jobs, its runs and its helper agents. Cancellation is requested and then observed, so the card's receipts say how each one ended. Stopped is not final: **Resume** works on a stopped goal.
+- **Stop goal** ends the goal. Its hover text says "Stops the goal and cancels its running work". The host cancels the agent's in-flight turn, the goal's command jobs, its runs and its helper agents. Cancellation is requested and then observed, so the card's receipts say how each one ended. The host cancels first and saves the stopped state after, so Stop acts at once even while a lot is running. A stopped goal is final: to continue the work, start a new goal (**Reopen as new goal**).
 - Completing a goal also cancels any work it still has running.
-- Pause, resume and stop are also on the Board row, so you do not need to open the panel.
+- Pause, resume and stop are also on the Board row, so you do not need to open the panel. They never wait for a refresh or for another change: each acts on the goal's latest state the moment you click. If you click **Resume** while the goal's last turn is still running, nothing new is started and the notice says "a continuation is already running"; the goal is not blocked.
+- The agent may pause or stop its own goal, and resume a pause it made itself. It resumes a pause you made, or a blocked or out-of-budget goal, only when you ask it to in your message. The receipts say whether you or the agent paused.
 
 ## Cost and limits
 

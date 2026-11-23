@@ -31,6 +31,13 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 			return d, nil
 		}
 	}
+	// A Stop cancels the goal's turns before it saves Stopped. Those turns ending must not start a
+	// continuation or block the goal for being cancelled while the file still reads Active.
+	if s.goalStopping(obs.GoalID) {
+		s.logEvent("goal continuation boundary skipped", "goal_id", obs.GoalID, "boundary_operation_id", obs.BoundaryOperationID,
+			"boundary_command_id", obs.BoundaryCommandID, "cause", "stop_in_flight", "effect", "no continuation; the Stop saves the goal as stopped")
+		return stoppingDecision(obs), nil
+	}
 	// An asynchronous Resume kickoff must not act on a newer lifecycle or
 	// a newer decision. Exact decision replay above remains idempotent.
 	if obs.BoundaryCommandID != "" {

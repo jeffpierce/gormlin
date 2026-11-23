@@ -44,15 +44,25 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 		logged = *req.Command
 	}
 	submit := deps.Lanes.SubmitRequest
-	if env.SchemaVersion == SchemaGoalsRead {
+	control := env.SchemaVersion == SchemaGoalsApply && req.Command != nil && isGoalControl(req.Command.Action)
+	if env.SchemaVersion == SchemaGoalsRead || control {
 		// A goal read waits on the goal store's lock (seconds, right after a restart); beside
 		// the drainer it cannot hold up the open chat's hydrate. It reads through the store's
-		// own lock and conversation reads that are already concurrent. Commands keep their lane.
+		// own lock and conversation reads that are already concurrent. A pause, stop or resume is
+		// the operator taking control: it runs at once on its own goroutine on the control lane,
+		// never behind the command drainer (gormlin:152). Create and revise keep their lane.
 		submit = deps.Lanes.SubmitRecoveryRequest
+	}
+	if control {
+		lane = seam.LaneCancel
 	}
 	ok, rejection := submit(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
+		if control {
+			r.runGoalControl(ctx, env, deps, log, endpoint, req)
+			return
+		}
 		target, err := goalTargetForConversation(ctx, deps.Conversations, endpoint, req.ConversationID, req.StandingAgentID)
 		if err != nil {
 			if req.Command != nil {
@@ -105,31 +115,20 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 				r.replyError(env, seam.CodeProtocolUnqualified, "This goal action requires one goal identity.", log)
 				return
 			}
-			current, readErr := deps.GoalAuthority.ReadGoal(ctx, seam.GoalReadQuery{GoalID: command.GoalID, PrincipalID: endpoint.PrincipalID, StandingAgentID: req.StandingAgentID, Limit: 1})
-			if cause, stage := goalReadRefusal(current, readErr, req.StandingAgentID, req.ConversationID); cause != "" {
+			// The revise needs the goal's own target, so a goal that cannot be read ends it here. A goal
+			// seen from another conversation or agent is only logged: the id names the goal.
+			current, readErr := deps.GoalAuthority.ReadGoal(ctx, seam.GoalReadQuery{GoalID: command.GoalID, PrincipalID: endpoint.PrincipalID, Limit: 1})
+			if cause, stage := goalReadRefusal(current, readErr); cause != "" {
 				logGoalCommandRefused(log, command, stage, cause, readErr)
 				r.replyTypedError(env, readErr, seam.CodeRouteUnavailable, cause, log)
 				return
 			}
+			logGoalViewedFromElsewhere(log, command, current.Goals[0].Target, req.StandingAgentID, req.ConversationID)
 			if command.Spec != nil {
 				command.Spec.Target = current.Goals[0].Target
 			}
 		}
-		commandContext := seam.GoalCommandContext{Actor: seam.GoalActorOperator, PrincipalID: endpoint.PrincipalID, SourceConversationID: req.ConversationID, DirectHumanRequest: true}
-		logGoalCommandRequested(log, command, commandContext)
-		out, err := deps.GoalAuthority.ApplyGoal(ctx, command, commandContext)
-		if err != nil && out.ReceiptID == "" {
-			cause := goalCommandCause(err, "The goal change could not be saved.")
-			logGoalCommandRefused(log, command, "owner", cause, err)
-			r.replyTypedError(env, err, seam.CodeRouteUnavailable, cause, log)
-			return
-		}
-		if err != nil {
-			log.Warn("goal command saved with follow-up failure", "module", "goals", "goal_id", out.GoalID, "receipt_id", out.ReceiptID, "command_id", out.CommandID,
-				"action", command.Action, "stage", "follow_up", "cause", goalCommandCause(err, "The follow-up failed."))
-		}
-		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, seam.NewGoalCommandOutcome(out, err))
-		r.post(kind, payload, env.CorrelationID)
+		r.applyGoalCommand(ctx, env, deps, log, endpoint, req, command)
 	})
 	if !ok {
 		if req.Command != nil {

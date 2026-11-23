@@ -62,19 +62,29 @@ func logGoalCommandRefused(log *slog.Logger, command seam.GoalCommand, stage, ca
 	log.Warn(message, attrs...)
 }
 
-// goalReadRefusal checks the goal a command names before the owner is asked. It
-// returns the operator's cause and the stage that refused, or empty when the
-// goal is the one the operator is looking at.
-func goalReadRefusal(current seam.GoalReadReply, readErr error, standingAgentID, conversationID seam.OpaqueID) (cause, stage string) {
+// goalReadRefusal checks that a revise can find the goal it names: the revise copies the goal's own
+// target, so a goal that cannot be read ends it. It returns the operator's cause and the stage, or
+// empty when the goal was found. Pause, stop and resume do not read the goal at all.
+func goalReadRefusal(current seam.GoalReadReply, readErr error) (cause, stage string) {
 	switch {
 	case readErr != nil:
 		return "The goal could not be read: " + goalCommandCause(readErr, "the goal store did not answer."), "goal_read"
 	case len(current.Goals) != 1:
-		return "This goal no longer exists for this agent.", "goal_missing"
-	case current.Goals[0].Target.StandingAgentID != standingAgentID || !goalTargetContains(current.Goals[0].Target, conversationID):
-		return "This goal belongs to a different conversation or agent than the one you are viewing; reload the Goals panel.", "goal_target_mismatch"
+		return "This goal no longer exists.", "goal_missing"
 	}
 	return "", ""
+}
+
+// logGoalViewedFromElsewhere notes, once and without refusing, that a goal command came from a
+// conversation or agent outside the goal's own target chain (a stale Goals panel). The goal id names
+// the goal and the command applies to it.
+func logGoalViewedFromElsewhere(log *slog.Logger, command seam.GoalCommand, target seam.GoalTarget, standingAgentID, conversationID seam.OpaqueID) {
+	if target.StandingAgentID == standingAgentID && goalTargetContains(target, conversationID) {
+		return
+	}
+	log.Info("goal command from outside the goal's conversation", "module", "goals", "goal_id", command.GoalID, "command_id", command.CommandID, "action", command.Action,
+		"request_conversation_id", conversationID, "request_standing_agent_id", standingAgentID, "goal_standing_agent_id", target.StandingAgentID,
+		"goal_conversation_id", target.Current.ConversationID, "effect", "applied to the goal named by its id")
 }
 
 func typedErrorName(err error) string {

@@ -2,6 +2,7 @@ package goalruntime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -48,7 +49,8 @@ func (c *admitCapture) AdmitWake(ctx context.Context, producer *conversation.Wor
 // saved unclaimed wake, or bind a fresh continuation in the goal's current
 // conversation, and report the one outcome. Every way it can fail to start a
 // turn is logged at WARN as "goal resume refused" with its stage and cause, and
-// returned so the operator sees it; none ends silently.
+// returned so the operator sees it; none ends silently. A continuation that is
+// already running is not a refusal: it returns ResumeNotStarted at INFO.
 func (r *Runtime) ResumeKickoff(ctx, lifetime context.Context, store resumeKickoffStore, receipt seam.GoalReceipt,
 	caller seam.GoalCommandContext, selectRoute GoalContinuationSelection) error {
 	page, err := r.ReadGoal(ctx, seam.GoalReadQuery{GoalID: receipt.GoalID, PrincipalID: caller.PrincipalID, Limit: 1})
@@ -62,6 +64,10 @@ func (r *Runtime) ResumeKickoff(ctx, lifetime context.Context, store resumeKicko
 	}
 	view := page.Goals[0]
 	handled, err := r.ReconcileResumeContinuation(ctx, store, receipt, caller.PrincipalID, view.Target)
+	var notStarted ResumeNotStarted
+	if errors.As(err, &notStarted) {
+		return notStarted // a continuation already runs; already logged at INFO, and the goal is not blocked
+	}
 	if err != nil {
 		return resumeFailed(receipt, "reconcile_previous_continuation", err)
 	}

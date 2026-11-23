@@ -15,16 +15,16 @@ func validateCommand(c seam.GoalCommand, caller seam.GoalCommandContext) error {
 	if caller.Actor != seam.GoalActorOperator && caller.Actor != seam.GoalActorPrimaryAgent {
 		return refuse(seam.CodeJobInvalid, "goals: host actor is invalid")
 	}
-	if c.Action != seam.GoalCreate && (c.GoalID == "" || c.GoalRevision == 0) {
-		return refuse(seam.CodeJobInvalid, "goals: mutation needs exact goal id and observed revision")
+	// The goal id names which goal; the revision a caller saw is only recorded on the receipt, never required
+	// or compared (commands apply to the latest state).
+	if c.Action != seam.GoalCreate && c.GoalID == "" {
+		return refuse(seam.CodeJobInvalid, "goals: mutation needs the exact goal id")
 	}
-	if c.Action == seam.GoalCreate && c.GoalRevision != 0 {
-		return refuse(seam.CodeJobInvalid, "goals: create does not carry an existing goal revision")
+	if c.Action == seam.GoalCreate && caller.Actor != seam.GoalActorOperator && !caller.DirectHumanRequest && !agentSetCreate(c, caller) {
+		return refuse(seam.CodeJobInvalid, "goals: this command requires direct human intent")
 	}
-	if c.Action == seam.GoalCreate || c.Action == seam.GoalPause || c.Action == seam.GoalResume || c.Action == seam.GoalStop {
-		if caller.Actor != seam.GoalActorOperator && !caller.DirectHumanRequest && !agentSetCreate(c, caller) {
-			return refuse(seam.CodeJobInvalid, "goals: this command requires direct human intent")
-		}
+	if caller.Actor == seam.GoalActorPrimaryAgent && isLifecycleControl(c.Action) && caller.StandingAgentID == "" {
+		return refuse(seam.CodeJobInvalid, "goals: an agent's pause, stop or resume needs the agent's own identity")
 	}
 	if caller.Actor == seam.GoalActorPrimaryAgent && caller.DirectHumanRequest && caller.SourceHumanMessageID == "" {
 		return refuse(seam.CodeJobInvalid, "goals: direct human command needs host message provenance")

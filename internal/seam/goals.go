@@ -117,6 +117,9 @@ type GoalCommandContext struct {
 	// create against the agent's own role and access mode. A primary-agent
 	// create with it needs no human request in the turn.
 	AgentAuthority *GoalAgentAuthority
+	// StandingAgentID is host-set for a primary-agent command: the agent whose turn issued it. A pause,
+	// stop or resume may act only on that agent's own goal.
+	StandingAgentID OpaqueID
 }
 
 type GoalOperationReference struct {
@@ -165,6 +168,9 @@ type GoalReceipt struct {
 	Blocker              *GoalBlocker               `json:"blocker,omitempty"`
 	// AgentAuthority is on a create a standing agent made through its goal tool.
 	AgentAuthority *GoalAgentAuthority `json:"agent_authority,omitempty"`
+	// ActorAgentID names the standing agent behind a primary-agent receipt (a pause, stop or resume
+	// made through the goal tool), so a pause records whether the operator or which agent made it.
+	ActorAgentID OpaqueID `json:"actor_agent_id,omitempty"`
 }
 
 type GoalView struct {

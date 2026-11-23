@@ -45,14 +45,17 @@ func TestBuildCommandPrefersLatestHostInputOverCapturedInput(t *testing.T) {
 	}
 }
 
-func TestDefinitionExplainsMutationIdentityAndObservedRevision(t *testing.T) {
+func TestDefinitionExplainsMutationIdentityAndOptionalRevision(t *testing.T) {
 	definition := Definition()
 	for _, phrase := range []string{
-		"exact goal_id and observed goal_revision",
+		"takes the exact goal_id",
 		"goal context or a returned goal view",
-		"read only if you don't have them",
-		"recorded, not compared",
-		"Create omits goal_id and goal_revision",
+		"read only if you don't have it",
+		"goal_revision is optional and only recorded",
+		"Create omits goal_id.",
+		"pause or stop your own goal",
+		"resume a pause you made yourself",
+		"a pause the operator made",
 	} {
 		if !strings.Contains(definition.Description, phrase) {
 			t.Fatalf("tool description omits %q: %s", phrase, definition.Description)
@@ -70,8 +73,8 @@ func TestDefinitionExplainsMutationIdentityAndObservedRevision(t *testing.T) {
 		t.Fatalf("portable conditional action shape changed: required=%v", schema.Required)
 	}
 	for field, phrase := range map[string]string{
-		"goal_id":       "Required for every mutation except create",
-		"goal_revision": "Use the observed revision",
+		"goal_id":       "Required for every action except create",
+		"goal_revision": "never required, compared or refused",
 	} {
 		var property struct {
 			Description string `json:"description"`

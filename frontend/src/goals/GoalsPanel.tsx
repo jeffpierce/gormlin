@@ -160,8 +160,8 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
 
   const act = (goal: GoalView, action: Extract<GoalAction, 'pause' | 'resume' | 'stop'>) => {
     if (!scope) return;
-    void apply(scope, scopeKey, { schema_version: 'gormlin.goals.apply.v1', command_id: commandId(), action,
-      goal_id: goal.goal_id, goal_revision: goal.revision });
+    // Pause, stop and resume name the goal and nothing else: they act on its latest state, with no revision to go stale.
+    void apply(scope, scopeKey, { schema_version: 'gormlin.goals.apply.v1', command_id: commandId(), action, goal_id: goal.goal_id });
   };
 
   const renderCard = (goal: GoalView) => <GoalCard key={goal.goal_id} goal={goal} busy={saving}
