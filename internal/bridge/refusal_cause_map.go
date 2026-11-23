@@ -59,7 +59,6 @@ var refusalByCode = map[seam.Code]seam.RefusalCause{
 	seam.CodeJobDenied:              seam.RefusalPolicyHold,
 	seam.CodeAgentDisabled:          seam.RefusalPolicyHold,
 	seam.CodeDAGHeld:                seam.RefusalPolicyHold,
-	seam.CodeDAGCreateUnconfirmed:   seam.RefusalPolicyHold,
 	seam.CodeGoalTagUnconfirmed:     seam.RefusalPolicyHold,
 	seam.CodeOrphanHeld:             seam.RefusalPolicyHold,
 	seam.CodeRateLimited:            seam.RefusalRateLimited,
@@ -82,6 +81,9 @@ var refusalByCode = map[seam.Code]seam.RefusalCause{
 // ERR-PROVIDER-REJECTED,
 // ERR-BINDING-AMBIGUOUS, ERR-CONFIG-INVALID, ERR-DAG-INVALID, ERR-JOB-INVALID,
 // ERR-STREAM-TERMINAL-LOST, ERR-UNSAFE-RETRY, ERR-PRESENCE-REGISTRATION.
+//
+// ERR-DAG-CREATE-UNCONFIRMED is also absent, and on purpose: it is not a policy hold. A create whose write could not be
+// confirmed is sent again with the same command id, which the host dedupes, so nothing waits on the person.
 func refusalForCode(code seam.Code) seam.RefusalCause {
 	return refusalByCode[code].Wire()
 }

@@ -61,7 +61,7 @@ func (r *Router) routeDAG(env Envelope, deps Deps, log *slog.Logger) {
 				"waited_ms", started.Sub(arrived).Milliseconds(), "serve_ms", time.Since(started).Milliseconds(), "ok", err == nil)
 		}
 		if err != nil {
-			msg := "The DAG request could not be completed. Refresh its saved state."
+			msg := "The DAG request could not be completed."
 			var typed seam.TypedError
 			if errors.As(err, &typed) && typed.Message != "" {
 				msg = typed.Message

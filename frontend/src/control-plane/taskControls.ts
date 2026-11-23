@@ -14,10 +14,6 @@ export function taskHasActiveHold(run: DAGRunSnapshot, task: DAGTaskSnapshot, ho
 
 export interface TaskControlFacts {
   readonly task: DAGTaskSnapshot;
-  /** The run observation is stale (its last read failed). */
-  readonly stale: boolean;
-  readonly stopRequested: boolean;
-  readonly hasHold: boolean;
 }
 
 export interface LocalRetry {
@@ -30,12 +26,12 @@ export interface LocalRetry {
 const finishedTaskStates = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
 
 /**
- * True when a cancel can still reach the task: its current attempt is unfinished and not already cancelling, and the
- * task itself has not ended. A task cancelled while its attempt was held keeps that attempt's held state, and the
- * host refuses a second cancel of it.
+ * True while there is something left to cancel: the current attempt is unfinished and the task has not ended. It is
+ * not false because a cancel or a run Stop was already requested, a hold is open, or the last read failed: the host
+ * acts on the current attempt at once and a repeat answers lready_cancelling.
  */
 export function attemptCancelable(task: DAGTaskSnapshot, attempt: DAGAttemptSnapshot | undefined): boolean {
-  return attempt !== undefined && ['pending', 'ready', 'running', 'held'].includes(attempt.state) && !attempt.cancel_requested && !finishedTaskStates.has(task.state);
+  return attempt !== undefined && ['pending', 'ready', 'running', 'held'].includes(attempt.state) && !finishedTaskStates.has(task.state);
 }
 
 /** Task reasons of a Stop, or of a cancel of a held task, that settled the task with nothing running. */
@@ -55,21 +51,19 @@ export function attemptRetryable(task: DAGTaskSnapshot, attempt: DAGAttemptSnaps
 /** The retry button's words: an interrupted attempt says so. */
 export const retryLabel = (attempt: DAGAttemptSnapshot | undefined): string => attempt?.state === 'interrupted' ? 'Retry interrupted attempt' : 'Start fresh retry';
 
-/**
- * When a task can be cancelled or retried from Jobs. A held attempt is cancelled through its hold ruling (Rule on
- * it), not here too: two affordances for the same cancel_requested effect is confusing, not extra safety.
- */
-export function taskControls({ task, stale, stopRequested, hasHold }: TaskControlFacts) {
+/** When a task can be cancelled or retried from Jobs: by the task's own state, never by the state of a read. */
+export function taskControls({ task }: TaskControlFacts) {
   const current = task.attempts.find((attempt) => attempt.attempt_id === task.current_attempt_id);
   const abandonment = isLocalAbandonment(current);
-  const canCancel = !stale && attemptCancelable(task, current) && !stopRequested && !hasHold;
-  const canRetry = !stale && attemptRetryable(task, current);
+  const canCancel = attemptCancelable(task, current);
+  const canRetry = attemptRetryable(task, current);
   const localRetry: LocalRetry | undefined = current && abandonment ? { source_attempt_id: current.attempt_id, source_operation_id: abandonment.source.operation_id, receipt_id: abandonment.source.receipt_id, native: abandonment.source.kind === 'native_local_abandon' } : undefined;
   return { current, abandonment, canCancel, canRetry, localRetry };
 }
 
-/** The exact cancel or retry command for the task's current attempt; an acknowledged local retry carries its release receipt. */
-export function taskControlCommand(runId: string, taskId: string, attemptId: string, action: 'cancel' | 'retry', acknowledged = false, localRetry?: LocalRetry): DAGTaskCommand {
-  return { command_id: crypto.randomUUID(), action, run_id: runId, task_id: taskId, expected_attempt_id: attemptId,
+/** The cancel or retry command for a task. It names the run and the task only: the host acts on the task's current
+ * attempt. An acknowledged local retry carries its release receipt. */
+export function taskControlCommand(runId: string, taskId: string, action: 'cancel' | 'retry', acknowledged = false, localRetry?: LocalRetry): DAGTaskCommand {
+  return { command_id: crypto.randomUUID(), action, run_id: runId, task_id: taskId,
     ...(acknowledged && localRetry ? { acknowledge_unknown_outcome: true, expected_source_operation_id: localRetry.source_operation_id, ...(localRetry.native ? { native_abandon_receipt_id: localRetry.receipt_id } : { orphan_release_receipt_id: localRetry.receipt_id }) } : {}) };
 }

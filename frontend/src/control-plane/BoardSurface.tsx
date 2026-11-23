@@ -74,8 +74,8 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
   const visibleAgents = agents.filter((agent) => !dismissal.hidden(plane.selectedRunId, agent.standing_agent_id));
   const unboundTasks = run?.tasks.filter((task) => !agents.some((agent) => agent.standing_agent_id === task.spec.standing_agent_id)) ?? [];
   const runEnded = Boolean(run && ['completed', 'failed', 'cancelled', 'interrupted'].includes(run.state));
-  const stopDisabled = !run || Boolean(plane.error) || ['completed', 'failed', 'cancelled'].includes(run.state)
-    || run.stop_requested !== false || plane.stopPending;
+  // Stop is withheld only for a run that is over: not for a failed read, a Stop already sent or one waiting for its reply.
+  const stopDisabled = !run || runEnded;
   const completion = progress && progress.total > 0 ? Math.round((progress.completed / progress.total) * 100) : undefined;
   const tally: readonly (readonly [string, number, StateKind])[] = progress ? ([
     ['Active', progress.active, 'running'], ['Held', progress.held, 'holding'],
@@ -83,7 +83,7 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
   ] as const).filter(([, value]) => value > 0) : [];
   // The Agents section is drawn only when it holds a lane, a dismissed lane to restore, or a task with no lane.
   const showAgents = visibleAgents.length > 0 || dismissal.hiddenCount > 0 || dismissal.notice !== null || unboundTasks.length > 0;
-  const runPicker = <label className="boardSurface__runSelect">Selected run<select aria-label="Selected run" value={plane.selectedRunId} onChange={(event) => plane.selectRun(event.target.value)} disabled={!snapshot || plane.stopPending}>
+  const runPicker = <label className="boardSurface__runSelect">Selected run<select aria-label="Selected run" value={plane.selectedRunId} onChange={(event) => plane.selectRun(event.target.value)} disabled={!snapshot}>
     <option value="">Choose a run</option>
     {snapshot?.runs.map((item) => <option key={item.run_id} value={item.run_id}>{item.title || item.run_id} · {runStateLabel(item.state)}</option>)}
     {run && !snapshot?.runs.some((item) => item.run_id === run.run_id) && <option value={run.run_id}>{run.title || run.run_id} · {runStateLabel(run.state)}</option>}
@@ -107,7 +107,7 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
           {progress && <strong className="boardSurface__count">{`${progress.completed}/${progress.total}`}</strong>}{runAge && <span className="boardSurface__age">{runAge === 'now' ? 'just now' : `${runAge} ago`}</span>}
           {tally.map(([label, value, state]) => <span className={`boardSurface__tally boardSurface__tally--${state}`} key={label}><StatusIndicator state={stateFor(state)} showWord={false} />{label} {value}</span>)}</div>
           {!runEnded && run.stop_requested !== undefined && <button type="button" className="boardSurface__stop" onClick={plane.stopRun} disabled={stopDisabled}
-            aria-label={`Stop job: all work in selected run ${run.title || run.run_id}`}>{plane.stopPending ? 'Requesting Stop…' : run.stop_requested ? 'Stop requested' : 'Stop all'}</button>}</>}
+            aria-label={`Stop job: all work in selected run ${run.title || run.run_id}`}>{plane.stopPending ? 'Stopping…' : run.stop_requested ? 'Stopping' : 'Stop all'}</button>}</>}
         {!run && runPicker}
       </div>
       <div className="boardSurface__runTools">{run && runPicker}{plane.beforeSequence !== undefined && <button type="button" disabled={plane.loading} onClick={() => plane.changePage()}>Newest runs</button>}

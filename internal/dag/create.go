@@ -188,7 +188,7 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand,
 func createInsertError(runID seam.OpaqueID, err error) error {
 	if disposition, ok := err.(*runWriteDispositionError); ok {
 		if disposition.AttemptedHere {
-			return errors.Join(typed(seam.CodeDAGCreateUnconfirmed, seam.PhaseValidation, "run_create_unconfirmed", fmt.Sprintf("Run %s could not be confirmed. Preserve this run identity and reconcile its saved state before retrying.", runID)), err)
+			return errors.Join(typed(seam.CodeDAGCreateUnconfirmed, seam.PhaseValidation, "run_create_unconfirmed", fmt.Sprintf("Run %s could not be confirmed. Send the same request again: the host recognizes its command id, so it will not create the run twice.", runID)), err)
 		}
 		var prior seam.TypedError
 		if errors.As(disposition.Cause, &prior) && prior.UnderlyingCause.Type == "run_catalog_unconfirmed" {

@@ -44,7 +44,7 @@ function useRetryInterrupted(client: HostClient, runId: string) {
   const retry = async (cut: readonly DAGTaskSnapshot[]) => {
     setBusy(true); setError(undefined);
     try {
-      for (const task of cut) if (task.current_attempt_id) await client.controlDAG(taskControlCommand(runId, task.task_id, task.current_attempt_id, 'retry'));
+      for (const task of cut) await client.controlDAG(taskControlCommand(runId, task.task_id, 'retry'));
     } catch (cause) { setError(controlPlaneError(cause)); }
     finally { setBusy(false); }
   };
@@ -62,7 +62,7 @@ function StuckRunCard({ client, run, onOpenRun, onStopRun, stopping, error }: { 
   const name = run.title || run.run_id;
   // The card's menu: its Open run and Stop run buttons under their own conditions, and the run's id.
   const menu = useRowMenu({ surface: 'board', kind: 'stuck_run', state: run.state, id: run.run_id, label: `Run actions for ${name}` },
-    bindRowMenu(runRowMenu({ runId: run.run_id, open: false, canStop: !stopping && !run.stop_requested }), {
+    bindRowMenu(runRowMenu({ runId: run.run_id, open: false, canStop: true }), {
       open_run: () => onOpenRun(run.run_id), open_parent: () => undefined, stop_run: () => onStopRun(run),
       copy_run_id: () => copyFromRowMenu(run.run_id, 'run ID', 'board') }));
   return <article className="dagHolds__card" aria-label={`Stuck run: ${name}`} {...menu.rowProps}>
@@ -74,8 +74,8 @@ function StuckRunCard({ client, run, onOpenRun, onStopRun, stopping, error }: { 
     <div className="dagRuns__actions">
       <button type="button" onClick={() => onOpenRun(run.run_id)}>Open run</button>
       {retry && <button type="button" onClick={() => { void retrying.retry(cut); }} disabled={retrying.busy}>{retrying.busy ? 'Retrying…' : retry.label}</button>}
-      {/* The host never reports a stopped run as held, so a card has a Stop to offer; a stale stopped summary shows none. */}
-      {!run.stop_requested && <button type="button" onClick={() => onStopRun(run)} disabled={stopping}>{stopping ? 'Requesting Stop…' : 'Stop run'}</button>}
+      {/* A held run is not over, so its card always has a Stop. Pressing it again is fine: the host answers already_stopping. */}
+      <button type="button" onClick={() => onStopRun(run)}>{stopping ? 'Stopping…' : run.stop_requested ? 'Stopping' : 'Stop run'}</button>
     </div>
     {menu.element}
   </article>;

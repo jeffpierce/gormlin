@@ -25,8 +25,10 @@ test('a running run on the Board: show it, its parent, copy its id, and Stop run
   assert.deepEqual(keys(items), ['show_run', 'open_conversation', 'copy_run_id', 'stop']);
   assert.deepEqual(labels(items), ['Show run details', 'Open parent conversation', 'Copy run ID', 'Stop run']);
   assert.equal(items.at(-1).group, 'danger');
-  assert.deepEqual(keys(m.boardRowMenu(m.dagRunRow(run('running')), facts({ pending: 'stop' }))), ['show_run', 'open_conversation', 'copy_run_id'], 'no Stop while a stop is pending');
-  assert.ok(!keys(m.boardRowMenu(m.dagRunRow(run('running', { stop_requested: true })), facts())).includes('stop'), 'no Stop once requested');
+  // Stop acts at once and a repeat is a success, so neither a pending Stop, a requested one nor a stale setup hides it.
+  assert.ok(keys(m.boardRowMenu(m.dagRunRow(run('running')), facts({ pending: 'stop' }))).includes('stop'), 'Stop stays while a stop is pending');
+  assert.ok(keys(m.boardRowMenu(m.dagRunRow(run('running', { stop_requested: true })), facts())).includes('stop'), 'Stop stays once requested');
+  assert.ok(!keys(m.boardRowMenu(m.dagRunRow(run('completed')), facts())).includes('stop'), 'a finished run has nothing to stop');
 });
 
 test('a finished run in Recent jobs: Archive and Delete as its buttons offer them, no Stop', () => {
@@ -56,7 +58,7 @@ test('a goal row offers Pause while active and Resume while paused, never both',
     return { key: 'goal:goal-1', live: true, kind: 'goal', name: 'Goal', state: { kind: 'running' }, task: '', conversationId: 'c', noTabReason: '', goal, stop: { kind: 'goal', goal } }; };
   assert.deepEqual(keys(m.boardRowMenu(goalRow('active'), facts())), ['open_conversation', 'pause_goal', 'stop']);
   assert.deepEqual(keys(m.boardRowMenu(goalRow('paused'), facts())), ['open_conversation', 'resume_goal', 'stop']);
-  assert.deepEqual(keys(m.boardRowMenu(goalRow('active'), facts({ pending: 'pause' }))), ['open_conversation']);
+  assert.deepEqual(keys(m.boardRowMenu(goalRow('active'), facts({ pending: 'pause' }))), ['open_conversation', 'pause_goal', 'stop'], 'a pending pause does not hide Pause, Resume or Stop');
 });
 
 test('an archived job: Unarchive and Delete unless busy or confirming, its parent, and its id', () => {
@@ -72,8 +74,8 @@ const task = (state, attemptExtra = {}) => ({ task_id: `task-${state}`, state, s
   current_attempt_id: `att-${state}`, attempts: [attempt(state, attemptExtra)] });
 const snapshot = (tasks) => ({ ...run('running'), tasks, logs: [], logs_pruned_through: 0 });
 const taskFacts = (t, extra = {}) => {
-  const controls = m.taskControls({ task: t, stale: false, stopRequested: false, hasHold: extra.hasHold ?? false });
-  return { task: t, selected: false, canCancel: controls.canCancel, canRetry: controls.canRetry, busy: false, hasHold: false, opening: false, canReview: true, ...extra };
+  const controls = m.taskControls({ task: t });
+  return { task: t, selected: false, canCancel: controls.canCancel, canRetry: controls.canRetry, hasHold: false, opening: false, canReview: true, ...extra };
 };
 
 test('a running task with a live worker: open its conversation, steer it, copy ids, Cancel task last; no Retry', () => {
@@ -83,7 +85,7 @@ test('a running task with a live worker: open its conversation, steer it, copy i
   assert.deepEqual(labels(items).slice(0, 3), ['Show details', 'Open worker conversation', 'Steer worker…']);
   assert.ok(lastIsDanger(items));
   assert.ok(!keys(m.taskRowMenu(taskFacts(t, { selected: true }))).includes('show_details'), 'the selected task already shows its details');
-  assert.ok(!keys(m.taskRowMenu(taskFacts(t, { busy: true }))).includes('cancel'), 'no Cancel while a task command is unresolved');
+  assert.ok(keys(m.taskRowMenu(taskFacts(task('running', { cancel_requested: true })))).includes('cancel'), 'Cancel stays after one was requested: a repeat is a success');
   assert.ok(!keys(m.taskRowMenu(taskFacts(task('running', { cancel_requested: true })))).includes('steer'), 'no Steer once a cancel is requested');
 });
 
@@ -95,7 +97,7 @@ test('a failed task offers Start fresh retry and no Cancel or Steer; a completed
 test('an interrupted task offers Retry interrupted attempt directly, also on a stopped run', () => {
   const items = m.taskRowMenu(taskFacts(task('interrupted')));
   assert.equal(items.find((item) => item.key === 'retry')?.label, 'Retry interrupted attempt');
-  const stopped = m.taskControls({ task: { ...task('interrupted'), state: 'cancelled', reason: 'run_stopped_after_interruption' }, stale: false, stopRequested: true, hasHold: false });
+  const stopped = m.taskControls({ task: { ...task('interrupted'), state: 'cancelled', reason: 'run_stopped_after_interruption' } });
   assert.equal(stopped.canRetry, true, 'a task a Stop cancelled is retried, which reopens the run');
   assert.equal(stopped.canCancel, false);
   const released = task('interrupted', { results: [{ result_id: 'r', receipt_id: 'r', outcome: 'interrupted', source: { kind: 'ordinary_local_abandon', operation_id: 'op-interrupted', receipt_id: 'rel' } }] });
@@ -110,7 +112,7 @@ test('a task with an offered change offers Review change only where the surface 
   assert.ok(!keys(m.taskRowMenu(taskFacts(offered, { canReview: false }))).includes('review_change'));
 });
 
-test('a held task with an open worker hold is ruled on, not cancelled from the task (one cancel path)', () => {
+test('a held task with an open worker hold offers both Rule on hold and Cancel task (the host cancels a held attempt)', () => {
   const t = task('held');
   const run1 = snapshot([t]);
   const hold = { run_id: run1.run_id, task_id: t.task_id, attempt_id: t.current_attempt_id, state: 'open' };
@@ -118,16 +120,16 @@ test('a held task with an open worker hold is ruled on, not cancelled from the t
   assert.equal(hasHold, true);
   const items = m.taskRowMenu(taskFacts(t, { hasHold }));
   assert.ok(keys(items).includes('rule'));
-  assert.ok(!keys(items).includes('cancel'));
+  assert.ok(keys(items).includes('cancel'));
   assert.equal(m.taskHasActiveHold(run1, t, [{ ...hold, state: 'released' }]), false);
 });
 
 test('an agent lane: its worker conversation, its task in Jobs, Steer and Stop task while live', () => {
   const live = attempt('running');
-  const lane = (extra = {}) => ({ agentId: 'agent:worker', childId: 'child-running', parentOnly: false, opening: false, taskId: 'task-running', attempt: live, canStop: true, stopBusy: false, canDismiss: false, ...extra });
+  const lane = (extra = {}) => ({ agentId: 'agent:worker', childId: 'child-running', parentOnly: false, opening: false, taskId: 'task-running', attempt: live, canStop: true, canDismiss: false, ...extra });
   assert.deepEqual(keys(m.laneMenu(lane())), ['open_conversation', 'show_task', 'steer', 'copy_task_id', 'copy_attempt_id', 'copy_operation_id', 'stop']);
-  assert.ok(!keys(m.laneMenu(lane({ stopBusy: true }))).includes('stop'));
-  assert.deepEqual(keys(m.laneMenu({ agentId: 'agent:prime:main', parentOnly: true, parentConversationId: 'conv-parent', opening: false, canStop: false, stopBusy: false, canDismiss: true })), ['open_parent', 'dismiss']);
+  assert.ok(!keys(m.laneMenu(lane({ canStop: false }))).includes('stop'));
+  assert.deepEqual(keys(m.laneMenu({ agentId: 'agent:prime:main', parentOnly: true, parentConversationId: 'conv-parent', opening: false, canStop: false, canDismiss: true })), ['open_parent', 'dismiss']);
 });
 
 test('a run in the Jobs list: Open run unless open, its parent, its id, and Stop run only when the surface Stop applies', () => {
@@ -137,21 +139,19 @@ test('a run in the Jobs list: Open run unless open, its parent, its id, and Stop
   assert.equal(selected.at(-1).group, 'danger');
 });
 
-test('a worker hold: the rulings it offers now, its run and conversation, its id; locked offers no ruling', () => {
+test('a worker hold: the rulings it offers now, its run and conversation, its id', () => {
   const hold = { hold_id: 'h1', run_id: 'r', task_id: 't', attempt_id: 'a', state: 'open', child: { conversation_id: 'child' }, can_reply: true, can_approve: true, can_cancel: true, proposal: { proposal_id: 'p' } };
-  const items = m.holdMenu({ hold, locked: false, canShowRun: true, canOpenConversation: true });
+  const items = m.holdMenu({ hold, canShowRun: true, canOpenConversation: true });
   assert.deepEqual(keys(items), ['reply', 'approve', 'show_run', 'open_conversation', 'copy_hold_id', 'cancel_task']);
   assert.ok(lastIsDanger(items));
-  assert.deepEqual(keys(m.holdMenu({ hold, locked: true, canShowRun: false, canOpenConversation: false })), ['copy_hold_id']);
-  assert.ok(!keys(m.holdMenu({ hold: { ...hold, proposal: undefined }, locked: false, canShowRun: false, canOpenConversation: false })).includes('approve'), 'no Approve without a stored proposal');
+  assert.ok(!keys(m.holdMenu({ hold: { ...hold, proposal: undefined }, canShowRun: false, canOpenConversation: false })).includes('approve'), 'no Approve without a stored proposal');
 });
 
-test('a review hold: one Retry per offered level, Accept anyway, Cancel task last; none while a ruling is in flight', () => {
+test('a review hold: one Retry per offered level, Accept anyway, Cancel task last', () => {
   const t = { ...task('held'), review_hold: { kind: 'review', attempts: 1, cause: 'c', summary: 's', actions: ['accept_anyway', 'retry_at', 'cancel_task'], retry_choices: [{ id: 'same', label: 'the same level' }, { id: 'up', label: 'a stronger model' }] } };
-  const items = m.orderRowMenu(m.reviewHoldMenu(t, false));
+  const items = m.orderRowMenu(m.reviewHoldMenu(t));
   assert.deepEqual(keys(items), ['accept_anyway', 'retry_at:same', 'retry_at:up', 'copy_task_id', 'cancel_task']);
   assert.equal(items[1].label, 'Retry at the same level');
-  assert.deepEqual(keys(m.reviewHoldMenu(t, true)), ['copy_task_id']);
 });
 
 test('a ceiling ruling: raise and send once while parked, cancel while parked or ready, nothing while a ruling is in flight', () => {

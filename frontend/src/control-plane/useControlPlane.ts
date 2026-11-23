@@ -174,7 +174,7 @@ export function useControlPlane(client: HostClient, enabled: boolean, visible = 
   useEffect(() => { void refresh(); }, [selectedRunId, beforeSequence, holdQuery, enabled, visible, refresh]);
 
   const issueStop = useCallback(async (command: DAGRunStopCommand) => {
-    if (stopInFlight.current) return;
+    // A Stop never waits for an earlier one: each press goes out at once, and the host answers a repeat already_stopping.
     const flight = { command };
     stopInFlight.current = flight; setStopPending(true); setStopError(null);
     try {
@@ -195,10 +195,12 @@ export function useControlPlane(client: HostClient, enabled: boolean, visible = 
     }
   }, [client, refresh]);
   const stopRun = useCallback(() => {
+    // Only a run that is already over has nothing to stop. A failed read, a Stop already sent or one still waiting for its
+    // reply never prevents it: the host acts on the run by id and answers a repeat already_stopping.
     const run = snapshot?.run;
-    if (!enabled || !run || run.run_id !== selection.current.runId || error || run.stop_requested || ['completed', 'failed', 'cancelled'].includes(run.state)) return;
-    void issueStop({ command_id: crypto.randomUUID(), action: 'stop_run', run_id: run.run_id, expected_run_revision: run.revision });
-  }, [enabled, snapshot, error, issueStop]);
+    if (!enabled || !run || ['completed', 'failed', 'cancelled'].includes(run.state)) return;
+    void issueStop({ command_id: crypto.randomUUID(), action: 'stop_run', run_id: run.run_id });
+  }, [enabled, snapshot, issueStop]);
 
   return { snapshot, selectedRunId, selectedTaskId, selectedHold, selectRun, selectTask,
     selectHold,

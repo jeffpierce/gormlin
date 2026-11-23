@@ -1,10 +1,10 @@
 import type { DAGAttemptSnapshot, DAGOperatorReceipt } from '../bridge/generated/dag.gen';
 
 /** Who may rule on a review hold, in plain words. */
-const rulers: Readonly<Record<string, string>> = { operator: 'the operator', parent_agent: 'the agent that started this run' };
+const rulers: Readonly<Record<string, string>> = { operator: 'the operator', parent_agent: 'an agent that started or supervises this run' };
 const rulingVerbs: Readonly<Record<string, string>> = { accept_anyway: 'Accepted', retry_at: 'Retry ordered', cancel_task: 'Cancelled', retry: 'Started again' };
 
-/** "Accepted by the agent that started this run: <reason>". */
+/** "Accepted by an agent that started or supervises this run: <reason>". */
 function rulingText(ruling: DAGOperatorReceipt): string {
   return `${rulingVerbs[ruling.action] ?? 'Ruled'} by ${rulers[ruling.actor] ?? ruling.actor}${ruling.ruling_reason ? `: ${ruling.ruling_reason}` : ''}`;
 }
