@@ -91,11 +91,11 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
   const request: ClientRequest = (kind, schema_version, payload, schemas, deadlineMs = timeoutMs, observeCorrelation): Promise<unknown> => { let correlation_id: string;
     try { correlation_id = mintId(); observeCorrelation?.(correlation_id); } catch (cause: unknown) { return Promise.reject(cause); } const polling = isPollingRead(kind, schema_version, payload);
     if (polling) return readAdmission.submit({ schema: schema_version, correlation_id, deadline: Date.now() + deadlineMs,
-      canDispatch: () => hostState() === 'no-host' ? 'unavailable' : directReads.size > 0 ? 'waiting' : 'ready', dispatch: (remaining) => requestNow(kind, schema_version, payload, schemas, remaining, correlation_id) });
+      canDispatch: () => hostState() === 'no-host' ? 'unavailable' : directReads.size > 0 ? 'waiting' : 'ready', blockedBy: () => directReads.size, dispatch: (remaining) => requestNow(kind, schema_version, payload, schemas, remaining, correlation_id) });
     if (kind !== 'query') return requestNow(kind, schema_version, payload, schemas, deadlineMs, correlation_id);
     directReads.add(correlation_id);
     return directAdmission.submit({ schema: schema_version, correlation_id, deadline: Date.now() + deadlineMs,
-      canDispatch: () => hostState() === 'no-host' ? 'unavailable' : 'ready',
+      canDispatch: () => hostState() === 'no-host' ? 'unavailable' : 'ready', front: schema_version === Schema.ConversationHydrate,
       dispatch: (remaining) => requestNow(kind, schema_version, payload, schemas, remaining, correlation_id),
     }).finally(() => { directReads.delete(correlation_id); readAdmission.wake(); });
   };
