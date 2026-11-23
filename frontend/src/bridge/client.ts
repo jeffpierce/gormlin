@@ -52,7 +52,7 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
   let coordinates: Pick<HostReady, 'standing_agent_id' | 'conversation_id' | 'conversation_head_id' | 'conversation_generation'> | null = null;
   let readyPromise: Promise<HostReady> | null = null;
   let resolveReady: ((value: HostReady) => void) | null = null;
-  const pending = createPendingRequests(transport); const directReads = new Set<string>();
+  const pending = createPendingRequests(transport);
   const requestBookmarks = bindRequestBookmarks(transport, pending);
   let rejectReady: ((reason: BridgeFailure) => void) | null = null;
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -72,12 +72,12 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
   const observeAdmission = createReadAdmissionDiagnostics((event) => {
     void uiEventRequests(request).uiEvent(event).catch(() => undefined);
   }, hostState);
-  const readAdmission = createReadAdmission({ failure, onEvent: (event) => observeAdmission('background', event) });
-  // UI refreshes can launch several distinct queries in one render. Bound the
-  // foreground reads too; otherwise they bypass readAdmission and flood the
-  // host's four-slot diagnostic lane before its first read can complete.
-  const directAdmission = createReadAdmission({ maxInflight: 2, maxWaiting: 32, failure,
-    onEvent: (event) => observeAdmission('foreground', event) });
+  // Reads only: commands (stop, cancel, send, every control action) never enter a lane. Each lane holds at most
+  // MAX_INFLIGHT_PER_LANE reads in flight (the shell's inbound queue is 64 slots and drops a read that finds it full);
+  // below that a read is sent at once and never waits for another read.
+  const available = (): boolean => hostState() !== 'no-host';
+  const readAdmission = createReadAdmission({ failure, available, onEvent: (event) => observeAdmission('background', event) });
+  const directAdmission = createReadAdmission({ failure, available, onEvent: (event) => observeAdmission('foreground', event) });
   const requestNow = (kind: string, schema_version: string, payload: JsonObject, schemas: readonly string[], deadlineMs: number, correlation_id: string): Promise<unknown> => {
     requestedSchemas.add(schema_version);
     // A zero-deadline command waits for its actual reply, whatever its schema.
@@ -90,14 +90,10 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
   };
   const request: ClientRequest = (kind, schema_version, payload, schemas, deadlineMs = timeoutMs, observeCorrelation): Promise<unknown> => { let correlation_id: string;
     try { correlation_id = mintId(); observeCorrelation?.(correlation_id); } catch (cause: unknown) { return Promise.reject(cause); } const polling = isPollingRead(kind, schema_version, payload);
-    if (polling) return readAdmission.submit({ schema: schema_version, correlation_id, deadline: Date.now() + deadlineMs,
-      canDispatch: () => hostState() === 'no-host' ? 'unavailable' : directReads.size > 0 ? 'waiting' : 'ready', blockedBy: () => directReads.size, dispatch: (remaining) => requestNow(kind, schema_version, payload, schemas, remaining, correlation_id) });
     if (kind !== 'query') return requestNow(kind, schema_version, payload, schemas, deadlineMs, correlation_id);
-    directReads.add(correlation_id);
-    return directAdmission.submit({ schema: schema_version, correlation_id, deadline: Date.now() + deadlineMs,
-      canDispatch: () => hostState() === 'no-host' ? 'unavailable' : 'ready', front: schema_version === Schema.ConversationHydrate,
-      dispatch: (remaining) => requestNow(kind, schema_version, payload, schemas, remaining, correlation_id),
-    }).finally(() => { directReads.delete(correlation_id); readAdmission.wake(); });
+    return (polling ? readAdmission : directAdmission).submit({ schema: schema_version, correlation_id, deadline: Date.now() + deadlineMs,
+      front: !polling && schema_version === Schema.ConversationHydrate,
+      dispatch: (remaining) => requestNow(kind, schema_version, payload, schemas, remaining, correlation_id) });
   };
   const ingestEvent = (inbound: InboundEnvelope): void => {
     const payload = isObject(inbound.payload) ? (inbound.payload as JsonObject) : undefined;

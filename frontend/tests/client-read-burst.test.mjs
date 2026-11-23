@@ -11,53 +11,6 @@ const { createHostClient } = await import('data:text/javascript;base64,' + Buffe
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const transcript = { conversation_id: 'fixture', standing_agent_id: 'agent', head_id: 'head', generation: 0, messages: [] };
 
-test('simultaneous UI diagnostics stay below the host lane bound', async () => {
-  const sent = [];
-  let receive;
-  const transport = {
-    state: () => ({ state: 'host', post: () => {} }),
-    subscribe: (fn) => { receive = fn; return () => {}; },
-    send: (envelope) => { sent.push(envelope); return { ok: true }; },
-  };
-  const client = createHostClient({ transport, timeoutMs: 1000 });
-  const pending = Array.from({ length: 8 }, () => client.loadTranscript(null));
-  await tick();
-  assert.equal(sent.length, 2, 'only two direct reads may enter the native lane together');
-  for (let index = 0; index < 8; index += 1) {
-    receive({ kind: 'reply', schema_version: sent[index].schema_version,
-      correlation_id: sent[index].correlation_id, payload: transcript });
-    await tick();
-    assert.equal(sent.length, Math.min(8, index + 3));
-  }
-  assert.equal((await Promise.all(pending)).length, 8);
-});
-
-test('starting-model read progresses while another foreground read remains active', async () => {
-  const sent = [];
-  let receive;
-  const transport = {
-    state: () => ({ state: 'host', post: () => {} }),
-    subscribe: (fn) => { receive = fn; return () => {}; },
-    send: (envelope) => { sent.push(envelope); return { ok: true }; },
-  };
-  const client = createHostClient({ transport, timeoutMs: 1000 });
-  const first = client.loadTranscript(null);
-  const second = client.loadTranscript(null);
-  const startingModel = client.conversationModelDefaultRead();
-  await tick();
-  assert.equal(sent.length, 2);
-  const reply = (index, payload) => receive({ kind: 'reply', schema_version: sent[index].schema_version,
-    correlation_id: sent[index].correlation_id, payload });
-  reply(0, transcript);
-  await tick();
-  assert.equal(sent.length, 3, 'one-shot default read gets the free foreground slot');
-  assert.equal(sent[2].payload.action, 'read_default');
-  reply(2, { model_default: { route_model: null, revision: 0, source: 'none' } });
-  assert.equal((await startingModel).revision, 0);
-  reply(1, transcript);
-  await Promise.all([first, second]);
-});
-
 const hostClient = () => {
   const sent = [];
   let receive;
@@ -69,25 +22,54 @@ const hostClient = () => {
   return { sent, reply: (i, payload) => receive({ kind: 'reply', schema_version: sent[i].schema_version, correlation_id: sent[i].correlation_id, payload }),
     make: (timeoutMs) => createHostClient({ transport, timeoutMs }) };
 };
+// The lane bound is exported by readAdmission.ts; the client test below sends one more than that.
+const lane = 24;
 
-test('a read burst past the queue bound is parked and answered, never refused', async () => {
+test('simultaneous reads below the lane bound are all sent at once', async () => {
+  const host = hostClient();
+  const client = host.make(1000);
+  const pending = Array.from({ length: 8 }, () => client.loadTranscript(null));
+  await tick();
+  assert.equal(host.sent.length, 8, 'no read waits for another read');
+  for (let index = 0; index < 8; index += 1) host.reply(index, transcript);
+  assert.equal((await Promise.all(pending)).length, 8);
+});
+
+test('a one-shot default read is sent while other foreground reads are outstanding', async () => {
+  const host = hostClient();
+  const client = host.make(1000);
+  const first = client.loadTranscript(null);
+  const second = client.loadTranscript(null);
+  const startingModel = client.conversationModelDefaultRead();
+  await tick();
+  assert.equal(host.sent.length, 3, 'all three went out at once');
+  assert.equal(host.sent[2].payload.action, 'read_default');
+  host.reply(2, { model_default: { route_model: null, revision: 0, source: 'none' } });
+  assert.equal((await startingModel).revision, 0);
+  host.reply(0, transcript); host.reply(1, transcript);
+  await Promise.all([first, second]);
+});
+
+test('a read burst past the lane bound waits for a slot in its own lane and is then answered', async () => {
   const host = hostClient();
   const client = host.make(5000);
   const pending = Array.from({ length: 80 }, () => client.loadTranscript(null));
   await tick();
-  assert.equal(host.sent.length, 2, 'the native lane bound is unchanged');
+  assert.equal(host.sent.length, lane, 'only the lane bound is in flight');
   for (let index = 0; index < 80; index += 1) {
     host.reply(index, transcript);
     await tick();
+    assert.equal(host.sent.length, Math.min(80, lane + index + 1), 'each answered read frees one slot');
   }
   assert.equal((await Promise.all(pending)).length, 80, 'every read of the burst resolves');
 });
 
-test('a read parked past its bound fails as the UI being busy, not as a host failure', async () => {
+test('a read still waiting for a slot when its deadline passes fails as a timeout and is never sent', async () => {
   const host = hostClient();
   const client = host.make(150);
   const outcomes = await Promise.allSettled(Array.from({ length: 40 }, () => client.loadTranscript(null)));
-  const busy = outcomes.filter((o) => o.status === 'rejected' && o.reason.code === 'ERR-ADMISSION-QUEUE-FULL');
-  assert.equal(busy.length, 6, 'the six reads past 2 in flight + 32 waiting were parked, then refused as busy');
-  assert.match(busy[0].reason.message, /The interface was busy/);
+  const transcripts = host.sent.filter((e) => e.schema_version === 'gormlin.transcript.load.v1');
+  assert.equal(transcripts.length, lane, 'the 16 reads past the lane bound were never dispatched');
+  assert.ok(outcomes.every((o) => o.status === 'rejected' && o.reason.code === 'reply-timeout'));
+  assert.ok(outcomes.every((o) => o.reason.code !== 'ERR-ADMISSION-QUEUE-FULL'), 'the page no longer invents a queue-full refusal');
 });
