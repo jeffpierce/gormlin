@@ -24,7 +24,7 @@ func (s *Store) noteSlow(op string, goalID seam.OpaqueID, bytes int, wait, hold 
 	}
 	attrs := []any{"module", "goals", "op", op, "goal_id", goalID, "bytes", bytes, "wait_ms", wait.Milliseconds(), "hold_ms", hold.Milliseconds(),
 		"asked_by", goalStoreCaller(), "effect", "readers and writers of every goal queue behind Store.mu while this runs"}
-	s.log.Warn("goal store slow", append(attrs, extra...)...)
+	s.log.Info("goal store slow", append(attrs, extra...)...)
 }
 
 // goalStoreCaller names the first function above the store's own load, save
