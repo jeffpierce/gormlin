@@ -53,11 +53,6 @@ func (s *Store) BeginFinalization(id string) (*FinalizationPin, error) {
 	}
 	root := s.rootAuthority
 	root.mu.Lock()
-	if err := s.refuseUncertainLocked(id); err != nil {
-		root.mu.Unlock()
-		release()
-		return nil, err
-	}
 	if root.finalization == nil {
 		root.finalization = make(map[string]*finalizationWatch)
 	}
@@ -214,11 +209,6 @@ func (p *FinalizationPin) TryCommit(ctx context.Context) (func(), error) {
 		root.mu.Unlock()
 		p.mu.Unlock()
 		return nil, ErrFinalizationBusy
-	}
-	if root.uncertainWrites[p.id] != nil {
-		root.mu.Unlock()
-		p.mu.Unlock()
-		return nil, ErrWriteUnconfirmed
 	}
 	p.guarded = true
 	p.mu.Unlock()

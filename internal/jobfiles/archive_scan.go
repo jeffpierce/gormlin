@@ -35,7 +35,8 @@ func (s *Store) ArchiveStamp() ArchiveStamp {
 
 // ScanArchived streams retained envelopes without holding the placement lock
 // across visit. An unreadable or ambiguous item is reported to visit, never
-// silently skipped. All mediated archive mutations invalidate the scan.
+// silently skipped. The stamp is a cache key for callers that keep what they
+// derived; a change while scanning is not an error, the scan reports what it visited.
 func (s *Store) ScanArchived(ctx context.Context, visit func(Job, error) error) (ArchiveStamp, error) {
 	finish, err := s.beginUse()
 	if err != nil {
@@ -43,9 +44,6 @@ func (s *Store) ScanArchived(ctx context.Context, visit func(Job, error) error) 
 	}
 	defer finish()
 	start := s.ArchiveStamp()
-	if err := s.checkArchiveSnapshot(start); err != nil {
-		return start, err
-	}
 	if err := ctx.Err(); err != nil {
 		return start, err
 	}
@@ -55,7 +53,7 @@ func (s *Store) ScanArchived(ctx context.Context, visit func(Job, error) error) 
 	}
 	dir, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return start, s.checkArchiveSnapshot(start)
+		return start, nil
 	}
 	if err != nil {
 		return start, err
@@ -106,19 +104,5 @@ func (s *Store) ScanArchived(ctx context.Context, visit func(Job, error) error) 
 			return start, readErr
 		}
 	}
-	return start, s.checkArchiveSnapshot(start)
-}
-
-func (s *Store) checkArchiveSnapshot(stamp ArchiveStamp) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, attempt := range s.uncertainWrites {
-		if attempt.home == ArchiveFolder {
-			return ErrWriteUnconfirmed
-		}
-	}
-	if s.archiveEpoch != stamp.Epoch || s.archiveRevision != stamp.Revision {
-		return ErrArchiveChanged
-	}
-	return nil
+	return start, nil
 }

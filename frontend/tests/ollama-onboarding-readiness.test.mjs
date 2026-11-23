@@ -169,7 +169,7 @@ test('the primary control remains present as running changes to a completed obse
   assert.match(complete, />Check again<\/button>/);
 });
 
-test('recovery reviews each retained job and cleanup separately before a new consent', async () => {
+test('each retained job and its cleanup are reviewed separately, and none stops a new consent', async () => {
   const current = state({ install_state: 'installed', daemon_state: 'reachable', embedding_state: 'missing' });
   const operation = { operation_id: 'op-1', kind: 'embedding_setup', status: 'interrupted', cause: 'outcome_unknown',
     model: 'old-model', endpoint: 'http://old.invalid', config_revision: 1, observed_at: '2026-10-20T00:00:00Z', completed: 0, total: 0 };
@@ -188,15 +188,12 @@ test('recovery reviews each retained job and cleanup separately before a new con
   const owner = new OllamaSetupOwner(withHostIdentity(client), () => {}, () => 'new-command'); const stop = owner.subscribe(() => {});
   const settled = () => new Promise((resolve) => setImmediate(resolve)); await settled();
   const consent = { setup_action: 'pull', expected_config_revision: 7, expected_endpoint: snapshot.endpoint, expected_model: current.configured_model };
-  await owner.start(consent); assert.equal(sent, 0);
+  await owner.start(consent); assert.equal(sent, 1, 'an earlier job that needs review does not stop a new consent');
   await owner.readJobs('page-2'); assert.equal(owner.snapshot().jobs.length, 2);
   await owner.acknowledgeJob(owner.snapshot().jobs[0]); await owner.readJobs('page-2');
   await owner.acknowledgeJob(owner.snapshot().jobs[1]); await owner.readJobs('page-2');
   assert.deepEqual(acknowledgements, [['one', 'version-one'], ['two', 'version-two']]);
-  await owner.start(consent); assert.equal(sent, 0, 'acknowledgement must not clear cleanup');
-  rows = rows.map((row) => ({ ...row, cleanup_unconfirmed: false, ...(row.job_id === 'two' ? { effect_acknowledged: false, blocks_current_action: false } : {}) }));
-  owner.read(); await settled(); await owner.readJobs('page-2');
-  await owner.start(consent); assert.equal(sent, 1, 'a host-qualified unrelated outcome does not block fresh consent'); stop();
+  await owner.start(consent); assert.equal(sent, 2, 'unresolved cleanup does not stop a new consent'); stop();
 });
 
 test('stale acknowledgement and unavailable configuration stay visible and block setup', async () => {

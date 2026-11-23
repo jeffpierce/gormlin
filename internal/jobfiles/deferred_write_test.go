@@ -19,7 +19,7 @@ func (h reentrantJobLog) Handle(context.Context, slog.Record) error {
 func (h reentrantJobLog) WithAttrs([]slog.Attr) slog.Handler { return h }
 func (h reentrantJobLog) WithGroup(string) slog.Handler      { return h }
 
-func TestDeferredWriteInvalidatesUncertainCacheAndNotifiesAfterUnlock(t *testing.T) {
+func TestDeferredWriteFailureKeepsIndexAndNotifiesAfterUnlock(t *testing.T) {
 	files, err := filestore.New(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -49,8 +49,8 @@ func TestDeferredWriteInvalidatesUncertainCacheAndNotifiesAfterUnlock(t *testing
 	store.mu.Lock()
 	cached := store.active != nil
 	store.mu.Unlock()
-	if cached || store.RetainedStamp() == stamp {
-		t.Fatal("uncertain write left cached snapshot valid")
+	if !cached || store.RetainedStamp() == stamp {
+		t.Fatal("a failed write must keep the index and still move the stamp")
 	}
 	sink.mu.Lock()
 	before := sink.calls
@@ -63,7 +63,7 @@ func TestDeferredWriteInvalidatesUncertainCacheAndNotifiesAfterUnlock(t *testing
 	}
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
-	if sink.calls == 0 || !errors.Is(sink.err, ErrWriteUnconfirmed) {
+	if sink.calls == 0 || sink.err != nil {
 		t.Fatalf("notification reentry failed: %d %v", sink.calls, sink.err)
 	}
 }
@@ -98,10 +98,9 @@ func TestDeferredWriteAndStampedCreateLogAfterUnlock(t *testing.T) {
 	if err = localJobFinish(t, func() error { return store.Write(Job{ID: "one", Kind: "synthetic", State: StateDone}) }); err != nil {
 		t.Fatal(err)
 	}
-	stamp := store.RetainedStamp()
 	job := PrepareAbsentJob(Job{ID: "two", Kind: "synthetic", State: StateDone})
 	if err = localJobFinish(t, func() error {
-		_, _, err := store.CreateIfAbsentAtStamp(context.Background(), stamp, job)
+		_, _, err := store.CreateIfAbsent(context.Background(), job)
 		return err
 	}); err != nil {
 		t.Fatal(err)

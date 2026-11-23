@@ -7,16 +7,16 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A pending capture cannot establish the child's current job or result state.
-// Preserve the immutable admission identity while making the uncertainty
-// visible on this row, without withholding unrelated workers.
+// A capture is pending only while its job write is running (milliseconds). Its
+// row is shown as unavailable for that moment, with the immutable admission
+// identity kept, without withholding unrelated workers.
 func pendingWorkerRosterRow(root string, row *seam.WorkerRosterRow) bool {
 	err := checkPendingChildCaptureOrigin(root, row.WorkOriginID)
 	if err == nil {
 		return false
 	}
 	row.State = seam.WorkerRosterUnavailable
-	row.Reason = "child_capture_reconciliation_pending"
+	row.Reason = "child_capture_in_progress"
 	row.CurrentTarget, row.AcceptedAt, row.FinishedAt, row.ProviderWait = nil, nil, nil, nil
 	row.OperationID, row.InvocationSequence, row.ActualModel = "", 0, ""
 	row.RolloverPending, row.RolloverCommandID = false, ""
@@ -39,7 +39,7 @@ func validateWorkerRosterPending(root string, assumed map[seam.OpaqueID]bool, ro
 	}
 	for _, row := range rows {
 		pending := childCapturePending.origins[pendingCaptureMapKey(root, row.WorkOriginID)] != nil
-		shownPending := row.State == seam.WorkerRosterUnavailable && row.Reason == "child_capture_reconciliation_pending"
+		shownPending := row.State == seam.WorkerRosterUnavailable && row.Reason == "child_capture_in_progress"
 		if pending != shownPending {
 			return fmt.Errorf("a worker capture changed while the roster was read; refresh the worker list")
 		}

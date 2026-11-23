@@ -67,9 +67,9 @@ func (m *Manager) startEmbeddingSetupForPrincipalOwned(ctx context.Context, prin
 		return seam.LocalModelSnapshot{}, &Error{Cause: "setup_busy", Message: "Setup completion tracking is full; check existing operations and retry."}
 	}
 	m.mu.Unlock()
-	reservation, err := store.TryReserveFinalizationHandoff()
+	reservation, err := waitJobsBusy(ctx, m, "reserve_pin_handoff", store.TryReserveFinalizationHandoff)
 	if err != nil {
-		return seam.LocalModelSnapshot{}, unavailableSetupStorage()
+		return seam.LocalModelSnapshot{}, m.setupStorageRefused("reserve_pin_handoff", err)
 	}
 	m.mu.Lock()
 	slot.reservation = reservation
@@ -90,11 +90,13 @@ func (m *Manager) startEmbeddingSetupForPrincipalOwned(ctx context.Context, prin
 		}
 	}()
 	if closed {
-		return seam.LocalModelSnapshot{}, unavailableSetupStorage()
+		return seam.LocalModelSnapshot{}, m.setupStorageRefused("closed", nil)
 	}
-	write, err = beginSetupAdmissionPinnedAttempt(ctx, store, jobID, reservation)
+	write, err = waitJobsBusy(ctx, m, "pin_attempt", func() (*setupPinnedAttempt, error) {
+		return beginSetupAdmissionPinnedAttempt(ctx, store, jobID, reservation)
+	})
 	if err != nil {
-		return seam.LocalModelSnapshot{}, unavailableSetupStorage()
+		return seam.LocalModelSnapshot{}, m.setupStorageRefused("pin_attempt", err)
 	}
 	job, _, err := store.ReadRetained(jobID)
 	if err == nil {
@@ -105,7 +107,7 @@ func (m *Manager) startEmbeddingSetupForPrincipalOwned(ctx context.Context, prin
 		return m.readSetupForPrincipalOwned(ctx, principal, commandID)
 	}
 	if !jobfiles.IsMissing(err) {
-		return seam.LocalModelSnapshot{}, unavailableSetupStorage()
+		return seam.LocalModelSnapshot{}, m.setupStorageRefused("read_existing", err)
 	}
 	stateScope, err := m.ensureStateDelivery().TryReserve(commandID)
 	if err != nil {
@@ -127,38 +129,28 @@ func (m *Manager) startEmbeddingSetupForPrincipalOwned(ctx context.Context, prin
 	_, scope, _ := setupEndpoint(endpoint)
 	live, ok := m.setupProjectionVersion()
 	if !ok {
-		return seam.LocalModelSnapshot{}, unavailableSetupStorage()
+		return seam.LocalModelSnapshot{}, m.setupStorageRefused("projection", nil)
 	}
-	blockedOwn, blockedOther := false, false
-	stamp, err := m.scanSetupJobs(ctx, func(existing jobfiles.Job, archived bool, body setupJobBody) error {
-		view := m.projectSetupJob(existing, archived, body)
-		cleanup := view.CleanupUnconfirmed || body.CleanupAtRisk
-		if setupRecoveryRelevant(endpoint, body.Consent, cleanup) && setupRecoveryPending(view, cleanup) {
-			if body.PrincipalID != principal {
-				blockedOther = true
-			} else {
-				blockedOwn = true
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return seam.LocalModelSnapshot{}, err
-	}
-	currentLive, ok := m.setupProjectionVersion()
-	if !ok || currentLive != live || store.RetainedStamp() != stamp {
-		return seam.LocalModelSnapshot{}, unavailableSetupStorage()
-	}
-	if blockedOwn {
-		return seam.LocalModelSnapshot{}, &Error{Cause: "setup_recovery_required", Message: "A previous setup outcome or cleanup needs review."}
-	}
-	if blockedOther {
-		return seam.LocalModelSnapshot{}, &Error{Cause: "setup_recovery_other_operator", Message: "Another operator must review an unresolved setup before another can start."}
-	}
+	// An earlier setup that ended unconfirmed, or left cleanup undone, does not
+	// stop a new one: a pull is a local download, and a second one at worst
+	// repeats work. Only a setup that is running right now stops it.
 	m.mu.Lock()
-	if m.closed || m.ops[jobID] != nil || m.conflictingSetupLocked(endpoint, scope == "local") != nil {
+	if m.closed || m.ops[jobID] != nil {
 		m.mu.Unlock()
 		return seam.LocalModelSnapshot{}, &Error{Cause: "setup_busy", Message: "Another setup is active or the host is stopping."}
+	}
+	if running := m.conflictingSetupLocked(endpoint, scope == "local"); running != nil {
+		runningID, runningModel, runningAction, runningStatus := running.id, running.model, running.consent.Action, running.view.Status
+		m.mu.Unlock()
+		m.log.Info("onboarding setup start refused: another setup holds this endpoint", "module", "onboarding.local",
+			"operation_id", commandID, "running_operation_id", runningID, "model", runningModel, "action", runningAction, "status", string(runningStatus), "cause_type", "setup_busy")
+		if runningStatus != seam.LocalModelQueued && runningStatus != seam.LocalModelRunning {
+			return seam.LocalModelSnapshot{}, &Error{Cause: "setup_busy", Message: "Setup " + runningID + " is still cleaning up its process or files. Try again in a moment."}
+		}
+		if runningAction == "pull" && consent.Action == "pull" && runningModel == model {
+			return seam.LocalModelSnapshot{}, &Error{Cause: "setup_busy", Message: "Already pulling " + runningModel + " (setup " + runningID + "). Wait for it, or cancel it first."}
+		}
+		return seam.LocalModelSnapshot{}, &Error{Cause: "setup_busy", Message: "Setup " + runningID + " (" + runningAction + ") is already running on this endpoint. Wait for it, or cancel it first."}
 	}
 	m.mu.Unlock()
 	m.mu.Lock()
@@ -168,9 +160,9 @@ func (m *Manager) startEmbeddingSetupForPrincipalOwned(ctx context.Context, prin
 		return seam.LocalModelSnapshot{}, &Error{Cause: "setup_busy", Message: "Setup completion tracking is full; check existing operations and retry."}
 	}
 	m.mu.Unlock()
-	ownerReservation, err := store.TryReserveFinalizationHandoff()
+	ownerReservation, err := waitJobsBusy(ctx, m, "reserve_owner_handoff", store.TryReserveFinalizationHandoff)
 	if err != nil {
-		return seam.LocalModelSnapshot{}, unavailableSetupStorage()
+		return seam.LocalModelSnapshot{}, m.setupStorageRefused("reserve_owner_handoff", err)
 	}
 	owner := &setupOwnerLease{reservation: ownerReservation, ticket: slot.ownerTicket}
 	m.mu.Lock()
@@ -181,11 +173,11 @@ func (m *Manager) startEmbeddingSetupForPrincipalOwned(ctx context.Context, prin
 	closed = m.closed
 	m.mu.Unlock()
 	if closed {
-		return seam.LocalModelSnapshot{}, unavailableSetupStorage()
+		return seam.LocalModelSnapshot{}, m.setupStorageRefused("closed", nil)
 	}
-	err = acquireSetupOwnerLease(ctx, store, jobID, owner)
+	_, err = waitJobsBusy(ctx, m, "owner_lease", func() (struct{}, error) { return struct{}{}, acquireSetupOwnerLease(ctx, store, jobID, owner) })
 	if err != nil {
-		return seam.LocalModelSnapshot{}, unavailableSetupStorage()
+		return seam.LocalModelSnapshot{}, m.setupStorageRefused("owner_lease", err)
 	}
 	opCtx, cancel := context.WithCancel(m.ctx)
 	op := &operation{stateScope: stateScope, stateAdmissionActive: true, setupAdmissionRelease: slot.reservation, id: commandID, principalID: principal, setupJobID: jobID, setupLease: owner, model: model, pullModel: model,
@@ -207,12 +199,12 @@ func (m *Manager) startEmbeddingSetupForPrincipalOwned(ctx context.Context, prin
 	raw, err := json.Marshal(body)
 	if err != nil {
 		cancel()
-		return seam.LocalModelSnapshot{}, unavailableSetupStorage()
+		return seam.LocalModelSnapshot{}, m.setupStorageRefused("encode", err)
 	}
 	prepared := jobfiles.PrepareAbsentJob(jobfiles.Job{ID: jobID, Kind: SetupJobKind, Title: "Ollama embedding setup", State: jobfiles.StateRunning, CreatedAt: time.Now().UTC(), Body: raw})
-	if err := m.prepareSetupAdmission(ctx, write, slot, prepared, stamp, &live); err != nil {
+	if err := m.prepareSetupAdmission(ctx, write, slot, prepared, &live); err != nil {
 		cancel()
-		return seam.LocalModelSnapshot{}, unavailableSetupStorage()
+		return seam.LocalModelSnapshot{}, m.setupStorageRefused("prepare_candidate", err)
 	}
 	mayHaveAttempted, workerReserved, workerStarted := false, false, false
 	defer func() {
@@ -239,7 +231,7 @@ func (m *Manager) startEmbeddingSetupForPrincipalOwned(ctx context.Context, prin
 		resultErr = setupAdmissionUnconfirmed()
 	}()
 	mayHaveAttempted = true
-	created, attempted, err := write.create(ctx, stamp)
+	created, attempted, err := write.create(ctx, m.log)
 	mayHaveAttempted = attempted
 	if noticeErr := write.notifyOnce(); noticeErr != nil {
 		err = noticeErr
@@ -256,13 +248,13 @@ func (m *Manager) startEmbeddingSetupForPrincipalOwned(ctx context.Context, prin
 		if ctx.Err() != nil {
 			return seam.LocalModelSnapshot{}, ctx.Err()
 		}
-		return seam.LocalModelSnapshot{}, unavailableSetupStorage()
+		return seam.LocalModelSnapshot{}, m.setupStorageRefused("create", err)
 	}
 	if !created {
 		cancel()
 		existing, _, readErr := store.ReadRetained(jobID)
 		if readErr != nil {
-			return seam.LocalModelSnapshot{}, unavailableSetupStorage()
+			return seam.LocalModelSnapshot{}, m.setupStorageRefused("read_after_conflict", readErr)
 		}
 		retained, readErr := decodeSetupJob(existing)
 		if readErr != nil || retained.PrincipalID != principal || retained.CommandID != commandID || retained.Consent.toSeam() != consent {

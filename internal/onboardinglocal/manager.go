@@ -81,6 +81,7 @@ type Manager struct {
 	mu                         sync.Mutex
 	setupMu                    sync.Mutex
 	setupJobs                  *jobfiles.Store
+	setupGood                  setupLastGood
 	setupAdmission             bool
 	setupStartWorker           bool
 	setupReadWorker            bool

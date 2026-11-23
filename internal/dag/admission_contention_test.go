@@ -15,8 +15,7 @@ func TestAdmissionContentionPreservesWrappedCauses(t *testing.T) {
 	for _, err := range []error{
 		fmt.Errorf("pin: %w", jobfiles.ErrFinalizationBusy),
 		errors.Join(held("other", "other"), owner),
-		jobfiles.ErrBaselineWatchCapacity, jobfiles.ErrFinalizationChanged,
-		jobfiles.ErrWriteUnconfirmed, context.Canceled,
+		jobfiles.ErrFinalizationChanged, jobfiles.ErrStoreBusy, context.Canceled,
 	} {
 		if !admissionNeedsReconciliation(err) {
 			t.Fatalf("conflict was treated as refusal: %v", err)

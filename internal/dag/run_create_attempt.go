@@ -15,7 +15,6 @@ import (
 type runCreateAttempt struct {
 	store    *jobfiles.Store
 	pin      *jobfiles.FinalizationPin
-	stamp    jobfiles.RetainedStamp
 	prepared jobfiles.Job
 	next     *runDoc
 	notice   func()
@@ -25,8 +24,8 @@ type runCreateAttempt struct {
 
 // preparePinnedRunCreate runs outside registry/owner locks. Live-only fields
 // cannot be reconstructed from a job, so never silently serialize them away.
-func preparePinnedRunCreate(ctx context.Context, jobs *jobfiles.Store, stamp jobfiles.RetainedStamp, run *runDoc) (*runCreateAttempt, error) {
-	if ctx == nil || jobs == nil || stamp.Epoch == "" || run == nil || run.RunID == "" || run.Sequence <= 0 ||
+func preparePinnedRunCreate(ctx context.Context, jobs *jobfiles.Store, run *runDoc) (*runCreateAttempt, error) {
+	if ctx == nil || jobs == nil || run == nil || run.RunID == "" || run.Sequence <= 0 ||
 		parseTime(run.CreatedAt).IsZero() || hasUnretainedRunFields(reflect.ValueOf(run), make(map[uintptr]bool)) {
 		return nil, errors.New("the new run's exact retained identity is unavailable")
 	}
@@ -57,7 +56,7 @@ func preparePinnedRunCreate(ctx context.Context, jobs *jobfiles.Store, stamp job
 	if err != nil {
 		return nil, err
 	}
-	return &runCreateAttempt{store: jobs, pin: pin, stamp: stamp, prepared: prepared, next: frozen}, nil
+	return &runCreateAttempt{store: jobs, pin: pin, prepared: prepared, next: frozen}, nil
 }
 
 // writePinnedRunCreate is one-shot. Once it may have entered the writer, a
@@ -74,7 +73,7 @@ func writePinnedRunCreate(ctx context.Context, attempt *runCreateAttempt) (creat
 			panic(value)
 		}
 	}()
-	created, entered, err = attempt.store.CreateIfAbsentAtStampPinned(ctx, attempt.stamp, attempt.prepared, attempt.pin, &attempt.notice)
+	created, entered, err = attempt.store.CreateIfAbsentPinned(ctx, attempt.prepared, attempt.pin, &attempt.notice)
 	attempt.entered = entered
 	return created, entered, err
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 
@@ -39,7 +38,7 @@ func controlFixture(t *testing.T, s *Store, id string) (Job, Job) {
 	return before, after
 }
 
-func TestControlReservePreservesUncertainCreditAndRejectsForgery(t *testing.T) {
+func TestControlReserveRejectsForgeryAndReleasesCreditAfterFailedWrite(t *testing.T) {
 	ctx := context.Background()
 	s := newFinalizationStore(t)
 	before, after := controlFixture(t, s, "control")
@@ -52,18 +51,6 @@ func TestControlReservePreservesUncertainCreditAndRejectsForgery(t *testing.T) {
 	forged.Body, _ = json.Marshal(body)
 	if token, err := s.TryReserveControlWrite(ctx, before, forged); err == nil || token != nil {
 		t.Fatal("generic envelope accepted as control")
-	}
-	// The normal pool is full; a qualified control has separate bounded credit.
-	s.mu.Lock()
-	if s.uncertainWrites == nil {
-		s.uncertainWrites = make(map[string]*uncertainEnvelope)
-	}
-	for i := 0; i < maxUncertainWrites; i++ {
-		s.uncertainWrites[fmt.Sprintf("fake-%d", i)] = &uncertainEnvelope{}
-	}
-	s.mu.Unlock()
-	if err := s.Write(Job{ID: "ordinary", Kind: "dag", State: StateDone}); !errors.Is(err, ErrWriteUnconfirmed) {
-		t.Fatalf("general pool did not refuse: %v", err)
 	}
 	token, err := s.TryReserveControlWrite(ctx, before, after)
 	if err != nil {
@@ -80,45 +67,20 @@ func TestControlReservePreservesUncertainCreditAndRejectsForgery(t *testing.T) {
 	if err = token.WriteDeferred(&notify); err == nil || notify == nil {
 		t.Fatalf("attempt: %v", err)
 	}
-	if notify != nil {
-		notify()
-	}
+	notify()
 	token.Close()
+	// The failed control write released its credit by itself: nothing waits to be resolved.
 	s.controlMu.Lock()
 	count, bytes := s.controlCount, s.controlBytes
 	s.controlMu.Unlock()
-	if count != 1 || bytes <= 0 {
-		t.Fatalf("uncertain credit lost: %d %d", count, bytes)
-	}
-	claim, frozen, archived, err := s.ClaimUncertainWrite("control")
-	if err != nil || archived || frozen.ID != "control" {
-		t.Fatalf("claim: %+v %v %v", frozen, archived, err)
-	}
-	if err = claim.Sync(ctx, s); err != nil {
-		t.Fatal(err)
-	}
-	guard, err := claim.TryCommit(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cleanup, err := guard.Resolve()
-	guard.Release()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cleanup()
-	claim.Close()
-	s.controlMu.Lock()
-	count, bytes = s.controlCount, s.controlBytes
-	s.controlMu.Unlock()
 	if count != 0 || bytes != 0 {
-		t.Fatalf("resolved credit leaked: %d %d", count, bytes)
+		t.Fatalf("failed control write kept its credit: %d %d", count, bytes)
 	}
-	s.mu.Lock()
-	for i := 0; i < maxUncertainWrites; i++ {
-		delete(s.uncertainWrites, fmt.Sprintf("fake-%d", i))
+	s.writeJSON = nil
+	// Nothing is refused afterwards: the job can be written again at once.
+	if err = s.Write(Job{ID: "control", Kind: "command", State: StateRunning, Title: "after failure", Body: after.Body}); err != nil {
+		t.Fatalf("write after failed control write: %v", err)
 	}
-	s.mu.Unlock()
 }
 
 func TestControlReserveRejectsChangedPreimageWithoutAttempt(t *testing.T) {
@@ -139,12 +101,9 @@ func TestControlReserveRejectsChangedPreimageWithoutAttempt(t *testing.T) {
 	if err = token.WriteDeferred(&notify); !errors.Is(err, ErrFinalizationChanged) || notify != nil {
 		t.Fatalf("stale preimage was attempted: %v", err)
 	}
-	if _, _, _, err = s.ClaimUncertainWrite("stale"); !errors.Is(err, ErrNoUncertainWrite) {
-		t.Fatalf("stale write left marker: %v", err)
-	}
 }
 
-func TestControlReservePanicRetainsExactCredit(t *testing.T) {
+func TestControlReservePanicReleasesCredit(t *testing.T) {
 	ctx := context.Background()
 	s := newFinalizationStore(t)
 	before, after := controlFixture(t, s, "panic-control")
@@ -179,32 +138,14 @@ func TestControlReservePanicRetainsExactCredit(t *testing.T) {
 	s.controlMu.Lock()
 	count := s.controlCount
 	s.controlMu.Unlock()
-	if count != 1 {
-		t.Fatalf("panic lost reserved credit: %d", count)
-	}
-	claim, _, _, err := s.ClaimUncertainWrite("panic-control")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = claim.Sync(ctx, s); err != nil {
-		t.Fatal(err)
-	}
-	guard, err := claim.TryCommit(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cleanup, err := guard.Resolve()
-	guard.Release()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cleanup()
-	claim.Close()
-	s.controlMu.Lock()
-	count = s.controlCount
-	s.controlMu.Unlock()
 	if count != 0 {
-		t.Fatalf("resolved panic credit leaked: %d", count)
+		t.Fatalf("panicked control write kept its credit: %d", count)
+	}
+	s.writeJSON = nil
+	if other, err := s.TryReserveControlWrite(ctx, before, after); err != nil {
+		t.Fatalf("reserve after the panicked write: %v", err)
+	} else {
+		other.Close()
 	}
 }
 

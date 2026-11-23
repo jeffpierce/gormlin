@@ -88,7 +88,7 @@ func (s *Store) validateRetainedParentChild(id seam.OpaqueID, parent seam.Conver
 		return err
 	}
 	if !found || !reflect.DeepEqual(projected.Admission, rec.Admission) || !reflect.DeepEqual(projected.Command, rec.Command) {
-		return admissionConflict("parent_work_origin_changed", "The parent child assignment changed; retry after it is reconciled.")
+		return admissionConflict("parent_work_origin_changed", "The parent child assignment changed; retry.")
 	}
 	return nil
 }
@@ -168,9 +168,10 @@ func (s *Store) validateRetainedChildCapture(producer *WorkProducer, command sea
 		saved = obs
 	}
 	st.mu.Lock()
-	if current, ok := st.resultForSourceLocked(origin, command.Source); ok && (saved == nil || current.ResultID != saved.ResultID || current.Source != command.Source) {
+	current, inMemory := st.resultForSourceLocked(origin, command.Source)
+	if inMemory && (current.Source != command.Source || (saved != nil && current.ResultID != saved.ResultID)) {
 		st.mu.Unlock()
-		return admissionConflict("retained_child_result_changed", "The projected child result has no matching retained source.")
+		return admissionConflict("retained_child_result_changed", "The child result in memory and the one in the job file are different results for the same source.")
 	}
 	if saved != nil {
 		if current, ok := st.results[saved.ResultID]; ok {
@@ -189,12 +190,22 @@ func (s *Store) validateRetainedChildCapture(producer *WorkProducer, command sea
 		}
 	}
 	st.mu.Unlock()
+	if inMemory && saved == nil {
+		// Captured, but its job file write failed earlier. Memory is the truth;
+		// write the record again in the background and carry on.
+		s.log.Info("conversation.child.result_not_in_job_file", "module", "conversation", "result_id", safeLogID(current.ResultID),
+			"child_origin_id", safeLogID(origin), "effect", "capture continues from the result in memory; the job file write is retried in the background")
+		s.persistChildResultLater(current)
+	}
 	return nil
 }
 
 // verifyRetainedChildResult compares the full encoded observation, not just a
-// result ID, before any publication effect is prepared or resumed.
-func (s *Store) verifyRetainedChildResult(obs seam.ChildResultObservation) error {
+// result ID, before any publication effect is prepared or resumed. A result the
+// job file does not hold (its capture write failed) is written first; if that
+// fails too, publication goes on from the result in memory.
+func (s *Store) verifyRetainedChildResult(ctx context.Context, obs seam.ChildResultObservation) error {
+	s.keepChildResultRetained(ctx, obs)
 	job, _, err := s.homes.Jobs.ReadRetained(string(obs.ChildWorkOriginID))
 	if err != nil {
 		return fmt.Errorf("read child result for publication: %w", err)
@@ -213,12 +224,12 @@ func (s *Store) verifyRetainedChildResult(obs seam.ChildResultObservation) error
 		}
 	}
 	if saved == nil {
-		return admissionConflict("child_publication_result_missing", "The exact captured child result is not retained; publication needs repair.")
+		return nil
 	}
 	want, wantErr := json.Marshal(obs)
 	got, gotErr := json.Marshal(*saved)
 	if wantErr != nil || gotErr != nil || !bytes.Equal(want, got) {
-		return admissionConflict("child_publication_result_changed", "The retained child result changed; publication needs repair.")
+		return admissionConflict("child_publication_result_changed", "The child result in the job file differs from the one being published.")
 	}
 	return nil
 }

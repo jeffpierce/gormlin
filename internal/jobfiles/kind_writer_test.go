@@ -60,12 +60,8 @@ func TestKindWriterRefusesPeerAndUsesExactOwnedPinnedAttempt(t *testing.T) {
 	if matchedPeer || attemptedPeer.ID != "" || !errors.Is(err, ErrKindOwnerRequired) {
 		t.Fatalf("peer exact writer entered: %v", err)
 	}
-	stamp, err := peer.ScanRetained(ctx, func(RetainedEntry) error { return nil })
-	if err != nil {
-		t.Fatal(err)
-	}
 	prepared := PrepareAbsentJob(Job{ID: "new-run", Kind: "dag", State: StateDone})
-	created, attempted, err := peer.CreateIfAbsentAtStamp(ctx, stamp, prepared)
+	created, attempted, err := peer.CreateIfAbsent(ctx, prepared)
 	if created || attempted || !errors.Is(err, ErrKindOwnerRequired) {
 		t.Fatalf("peer create entered: %v", err)
 	}
@@ -74,7 +70,7 @@ func TestKindWriterRefusesPeerAndUsesExactOwnedPinnedAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer createPin.Close()
-	created, attempted, err = peer.CreateIfAbsentAtStampPinned(ctx, stamp, prepared, createPin, &notice)
+	created, attempted, err = peer.CreateIfAbsentPinned(ctx, prepared, createPin, &notice)
 	if created || attempted || notice != nil || !errors.Is(err, ErrKindOwnerRequired) {
 		t.Fatalf("peer pinned create entered: %v", err)
 	}
@@ -117,99 +113,5 @@ func TestKindWriterRefusesPeerAndUsesExactOwnedPinnedAttempt(t *testing.T) {
 	}
 	if err = handoff.TryRelease(); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestKindWriterRetainsOriginalAttemptOnErrorAndPanic(t *testing.T) {
-	for _, panicWrite := range []bool{false, true} {
-		t.Run(map[bool]string{false: "error", true: "panic"}[panicWrite], func(t *testing.T) {
-			ctx := context.Background()
-			s, batch, owner, before := baselineFixture(t)
-			a, err := batch.TryPromote(ctx, "one", owner)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer a.Pin().Close()
-			lease, err := s.TryRetainRootAuthority(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, _, err = TryJoinKindProjection(ctx, lease, "dag", new(int)); err != nil {
-				t.Fatal(err)
-			}
-			op, err := testBeginKindControlOperation(ctx, lease, "dag", "one")
-			if err != nil {
-				t.Fatal(err)
-			}
-			var handoff *KindOperationHandoff
-			if err = s.TryBindKindOperationHandoffInto(op, &handoff); err != nil {
-				t.Fatal(err)
-			}
-			s.mu.Lock()
-			s.kindFences = map[string]struct{}{"dag": {}}
-			s.mu.Unlock()
-			write := s.files.WriteJSON
-			calls := 0
-			s.writeJSON = func(path string, v any) error {
-				calls++
-				if err := write(path, v); err != nil {
-					return err
-				}
-				if panicWrite {
-					panic("post-write")
-				}
-				return errors.New("post-write")
-			}
-			next := before
-			next.Title = "attempt"
-			next = PrepareActiveReplacement(next)
-			var notice func()
-			var writeErr error
-			panicked := false
-			func() {
-				defer func() {
-					if notice != nil {
-						notice()
-					}
-					if recover() != nil {
-						panicked = true
-					}
-				}()
-				_, _, writeErr = s.ReplaceActiveIfUnchangedPinnedKindOwned(ctx, before, next, a.Pin(), owner, op, &notice)
-			}()
-			if panicWrite != panicked || (!panicWrite && writeErr == nil) {
-				t.Fatalf("write disposition: panic=%v err=%v", panicked, writeErr)
-			}
-			peer := New(s.files, nil)
-			defer peer.Close()
-			claim, _, _, err := peer.TryClaimUncertainWriteForPin(ctx, "one", a.Pin())
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer claim.Close()
-			if err = claim.Sync(ctx, peer); err != nil {
-				t.Fatal(err)
-			}
-			guard, err := a.TryCommitUncertainWithKind(ctx, claim, op, "dag")
-			if err != nil {
-				t.Fatal(err)
-			}
-			projection := "attempt"
-			cleanup, err := guard.Resolve()
-			guard.Release()
-			if err != nil {
-				t.Fatal(err)
-			}
-			cleanup()
-			if projection != "attempt" || calls != 1 {
-				t.Fatalf("recovery repeated original write: %d", calls)
-			}
-			if err = handoff.AcknowledgeRelease(); err != nil {
-				t.Fatal(err)
-			}
-			if err = handoff.TryRelease(); err != nil {
-				t.Fatal(err)
-			}
-		})
 	}
 }

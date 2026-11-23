@@ -41,9 +41,6 @@ func (s *Store) readRetainedLocked(id string) (Job, string, error) {
 	if _, err := path(id); err != nil {
 		return Job{}, "", err
 	}
-	if err := s.refuseUncertainLocked(id); err != nil {
-		return Job{}, "", err
-	}
 	folder, err := s.jobFolderLocked(id)
 	if err != nil {
 		return Job{}, "", err
@@ -119,9 +116,6 @@ func (s *Store) RetainedStrict(kind string) ([]Job, error) {
 }
 
 func (s *Store) sidecarPathLocked(id, ext string) (string, error) {
-	if err := s.refuseUncertainLocked(id); err != nil {
-		return "", err
-	}
 	home, err := s.jobFolderLocked(id)
 	if err != nil {
 		return "", err

@@ -20,9 +20,6 @@ func (s *Store) createDAGReplay(ctx context.Context, job Job, slot *DAGReplayBeg
 	defer finish()
 	s.mu.Lock()
 	defer func() {
-		if attempted && !created {
-			s.dropIndexLocked("replay intent write outcome unknown")
-		}
 		s.mu.Unlock()
 		if attempted {
 			s.changed(DAGReplayKind)
@@ -35,7 +32,7 @@ func (s *Store) createDAGReplay(ctx context.Context, job Job, slot *DAGReplayBeg
 		return
 	}
 	if _, retired := s.retired[job.ID]; retired {
-		return false, false, ErrDAGReplayUnconfirmed
+		return false, false, errReplayRetired
 	}
 	var home string
 	home, err = s.uniqueLocked(job.ID, ".json")
@@ -43,7 +40,7 @@ func (s *Store) createDAGReplay(ctx context.Context, job Job, slot *DAGReplayBeg
 		return
 	}
 	if home != "" {
-		return false, false, ErrRetainedChanged
+		return false, false, errReplayPlacedFirst
 	}
 	if err = s.rejectOrphanSidecarsLocked(job.ID); err != nil {
 		return
@@ -56,7 +53,7 @@ func (s *Store) createDAGReplay(ctx context.Context, job Job, slot *DAGReplayBeg
 	s.inventoryVersion++
 	slot.Attempted, attempted = true, true
 	if err = s.writeEnvelopeLocked(Folder, job); err != nil {
-		return false, true, fmt.Errorf("%w: intent write for %s", ErrDAGReplayUnconfirmed, job.ID)
+		return false, true, fmt.Errorf("DAG command intent write for %s: %w", job.ID, err)
 	}
 	s.indexPutLocked(job)
 	s.completeEnvelopeWriteLocked(job.ID)
@@ -129,9 +126,6 @@ func (s *Store) replaceDAGReplay(ctx context.Context, expected, next Job, slot *
 	defer finish()
 	s.mu.Lock()
 	defer func() {
-		if slot.Attempted.ID != "" && !slot.Committed {
-			s.dropIndexLocked("replay result write outcome unknown")
-		}
 		s.mu.Unlock()
 		if slot.Attempted.ID != "" {
 			s.changed(DAGReplayKind)
@@ -155,51 +149,10 @@ func (s *Store) replaceDAGReplay(ctx context.Context, expected, next Job, slot *
 	s.inventoryVersion++
 	slot.Attempted = cloneJob(next)
 	if err = s.writeEnvelopeLocked(home, next); err != nil {
-		return fmt.Errorf("%w: result write for %s", ErrDAGReplayUnconfirmed, expected.ID)
+		return fmt.Errorf("DAG command result write for %s: %w", expected.ID, err)
 	}
 	s.indexPutLocked(next)
 	s.completeEnvelopeWriteLocked(next.ID)
 	slot.Committed = true
-	return nil
-}
-
-// ReconcileDAGReplayWrite confirms only the root-owned original attempt for
-// this exact command. Missing marker, absent bytes, mismatch, and busy state
-// are not proof of nonexecution and never authorize a new effect.
-func (s *Store) ReconcileDAGReplayWrite(ctx context.Context, req DAGReplayRequest) error {
-	if ctx == nil {
-		return errors.New("DAG replay reconciliation requires a context")
-	}
-	if err := validateDAGReplayRequest(req); err != nil {
-		return err
-	}
-	claim, attempted, archived, err := s.ClaimUncertainWrite(dagReplayID(req.PrincipalID, req.CommandID))
-	if err != nil {
-		if errors.Is(err, ErrNoUncertainWrite) {
-			return ErrDAGReplayUnconfirmed
-		}
-		return err
-	}
-	defer claim.Close()
-	r, err := validateDAGReplayRecord(attempted)
-	if err != nil || archived || r.PrincipalID != req.PrincipalID || r.CommandID != req.CommandID || r.Operation != req.Operation || !bytes.Equal(r.CanonicalRequest, req.CanonicalRequest) {
-		return ErrDAGReplayUnconfirmed
-	}
-	if err = claim.Sync(ctx, s); err != nil {
-		return err
-	}
-	guard, err := claim.TryCommit(ctx)
-	if err != nil {
-		return err
-	}
-	defer guard.Release()
-	cleanup, err := guard.Resolve()
-	guard.Release()
-	if err != nil {
-		return err
-	}
-	if cleanup != nil {
-		cleanup()
-	}
 	return nil
 }

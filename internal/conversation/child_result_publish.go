@@ -47,14 +47,11 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 	if err = s.verifyHistoricalAdmissionDecision(ctx, producer, obs); err != nil {
 		return out, err
 	}
-	finishPublication, err := claimChildPublication(st, cmd.ResultID, true)
+	finishPublication, err := claimChildPublication(st, cmd.ResultID)
 	if err != nil {
 		return out, err
 	}
 	defer finishPublication()
-	if err = s.reconcileQuietPublication(ctx, st, producer, cmd, obs); err != nil {
-		return out, err
-	}
 	verified := obs
 	st.publishMu.Lock()
 	defer st.publishMu.Unlock()
@@ -68,10 +65,7 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 	if !reflect.DeepEqual(obs, verified) {
 		return out, admissionConflict("child_publication_result_changed", "The child result changed while its source was being verified.")
 	}
-	if err = checkQuietPublicationOrigin(st, obs.ChildWorkOriginID); err != nil {
-		return out, err
-	}
-	if err = s.verifyRetainedChildResult(obs); err != nil {
+	if err = s.verifyRetainedChildResult(ctx, obs); err != nil {
 		return out, err
 	}
 	// A result already published stays published: answer with that publication.
@@ -120,15 +114,6 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 	}
 	if obs.Source.Kind == childSourceNativeAbandon || obs.Source.Kind == childSourceOrdinaryAbandon {
 		return out, admissionProtocol("local_abandon_capture_only", "Local abandonment is an unknown outcome. It cannot publish a parent wake; explicitly retry the task after acknowledging the unknown remote effects.")
-	}
-	if !progressing && obs.Producer.Kind == MessageWorkProducerKind && obs.Outcome == seam.OutcomeCompleted {
-		conversations := map[seam.OpaqueID]bool{obs.Child.ConversationID: true}
-		if frame, ok := operationFrame(obs.Source.OperationID, "accepted"); ok {
-			conversations[frame.ConversationID] = true
-		}
-		if err = checkQuietDescendants(st, conversations); err != nil {
-			return out, err
-		}
 	}
 	delivered := shapeChildDelivery(obs)
 	decision := s.decideChildWake(obs, delivered.Transcript)

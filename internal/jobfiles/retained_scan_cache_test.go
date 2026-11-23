@@ -3,7 +3,6 @@ package jobfiles
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -48,7 +47,7 @@ func TestRetainedScanFollowsWrites(t *testing.T) {
 					return
 				default:
 				}
-				if _, _, err := scan(); err != nil && !errors.Is(err, ErrRetainedChanged) && !errors.Is(err, ErrWriteUnconfirmed) {
+				if _, _, err := scan(); err != nil {
 					t.Error(err)
 					return
 				}

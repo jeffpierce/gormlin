@@ -2,7 +2,6 @@ package jobfiles
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"testing"
 
@@ -115,8 +114,9 @@ func TestRetainedStampTracksWriteReplaceMoveAndDelete(t *testing.T) {
 		current.Title = "changed during scan"
 		return store.Write(current)
 	})
-	if !errors.Is(err, ErrRetainedChanged) {
-		t.Fatalf("reentrant mutation not detected: %v", err)
+	// The visitor wrote a job meanwhile: that moves the stamp, and the scan reports what it visited.
+	if err != nil {
+		t.Fatalf("a write during the scan failed it: %v", err)
 	}
 	check()
 	if err = store.Archive(job.ID); err != nil {

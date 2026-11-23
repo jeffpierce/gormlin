@@ -11,8 +11,8 @@ import (
 func (m *Manager) publishSetupAdmission(ctx context.Context, op *operation, slot *setupPinRelease, write *setupPinnedAttempt, live uint64, workerReserved *bool) (seam.LocalModelOperation, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	current, ok := m.setupProjectionVersion()
-	if m.closed || ctx.Err() != nil || !ok || current != live {
+	_, ok := m.setupProjectionVersion()
+	if m.closed || ctx.Err() != nil || !ok {
 		return seam.LocalModelOperation{}, false
 	}
 	guard, err := write.pin.TryCommit(ctx)

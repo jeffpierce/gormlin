@@ -15,9 +15,6 @@ func (s *Store) CheckFreshIdentity(id string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.refuseUncertainLocked(id); err != nil {
-		return err
-	}
 	if _, retired := s.retired[id]; retired {
 		return fmt.Errorf("job %s was deleted; its identity cannot be reused", id)
 	}

@@ -39,11 +39,6 @@ func (s *Store) BeginSidecarMutation(ctx context.Context, id, ext string) (relat
 		finishUse()
 		return "", nil, err
 	}
-	if err = s.refuseUncertainLocked(id); err != nil {
-		s.mu.Unlock()
-		finishUse()
-		return "", nil, err
-	}
 	if s.activeSidecars == nil {
 		s.activeSidecars = make(map[string]int)
 	}
@@ -82,9 +77,7 @@ func (s *Store) BeginSidecarMutation(ctx context.Context, id, ext string) (relat
 		return "", nil, err
 	}
 	s.mu.Lock()
-	if err = ctx.Err(); err == nil {
-		err = s.refuseUncertainLocked(id)
-	}
+	err = ctx.Err()
 	if err == nil {
 		relativePath, err = s.sidecarPathLocked(id, ext)
 	}

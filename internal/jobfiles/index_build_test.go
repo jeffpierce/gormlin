@@ -246,7 +246,7 @@ func TestReadWriteArchiveDeleteDoNotWaitForTheBuildAndLandInTheIndex(t *testing.
 	}
 }
 
-func TestUncertainWriteDuringTheBuildDiscardsItAndTheNextListingIsRight(t *testing.T) {
+func TestFailedWriteDuringTheBuildDiscardsItAndTheNextListingIsRight(t *testing.T) {
 	store, files, logs := indexFixture(t, 300)
 	entered, release := holdBuild(store)
 	first := make(chan []Job, 1)

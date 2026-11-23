@@ -26,7 +26,7 @@ func newPinnedCreateFixture(t *testing.T) (*homes.Homes, *runDoc) {
 func TestPinnedRunCreateRetainsExactIdentityAndIsOneShot(t *testing.T) {
 	ctx := context.Background()
 	h, run := newPinnedCreateFixture(t)
-	attempt, err := preparePinnedRunCreate(ctx, h.Jobs, h.Jobs.RetainedStamp(), run)
+	attempt, err := preparePinnedRunCreate(ctx, h.Jobs, run)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,11 +58,10 @@ func TestPinnedRunCreateRetainsExactIdentityAndIsOneShot(t *testing.T) {
 	}
 }
 
-func TestPinnedRunCreateRejectsStaleInventoryAndCancelledCaller(t *testing.T) {
+func TestPinnedRunCreateIgnoresOtherJobWritesAndRejectsCancelledCaller(t *testing.T) {
 	ctx := context.Background()
 	h, run := newPinnedCreateFixture(t)
-	stamp := h.Jobs.RetainedStamp()
-	attempt, err := preparePinnedRunCreate(ctx, h.Jobs, stamp, run)
+	attempt, err := preparePinnedRunCreate(ctx, h.Jobs, run)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,13 +70,15 @@ func TestPinnedRunCreateRejectsStaleInventoryAndCancelledCaller(t *testing.T) {
 		t.Fatal(err)
 	}
 	created, entered, err := writePinnedRunCreate(ctx, attempt)
-	if !errors.Is(err, jobfiles.ErrRetainedChanged) || created || entered || attempt.entered || attempt.notice != nil {
-		t.Fatalf("stale inventory entered writer: %v %v %v", created, entered, err)
+	if err != nil || !created || !entered || attempt.notice == nil {
+		t.Fatalf("another job's write refused the create: %v %v %v", created, entered, err)
 	}
-	if _, _, err = h.Jobs.ReadRetained(string(run.RunID)); !jobfiles.IsMissing(err) {
-		t.Fatalf("unattempted creation changed files: %v", err)
+	attempt.notice()
+	attempt.notice = nil
+	if _, _, err = h.Jobs.ReadRetained(string(run.RunID)); err != nil {
+		t.Fatalf("created run is not there: %v", err)
 	}
-	other, err := preparePinnedRunCreate(ctx, h.Jobs, h.Jobs.RetainedStamp(), run)
+	other, err := preparePinnedRunCreate(ctx, h.Jobs, run)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +97,7 @@ func TestPinnedRunCreateRejectsSameRootABA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	attempt, err := preparePinnedRunCreate(ctx, h.Jobs, h.Jobs.RetainedStamp(), run)
+	attempt, err := preparePinnedRunCreate(ctx, h.Jobs, run)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +140,7 @@ func TestPinnedRunCreateRejectsSameRootABA(t *testing.T) {
 func TestPinnedRunCreateRejectsUnretainedCapability(t *testing.T) {
 	h, run := newPinnedCreateFixture(t)
 	run.Tasks[0].Attempts = []*attemptDoc{{ID: "attempt", AdmissionPending: &seam.ChildCreateCommand{OriginalAttachment: &seam.AttachmentCoordinate{AttachmentID: "live"}}}}
-	if attempt, err := preparePinnedRunCreate(context.Background(), h.Jobs, h.Jobs.RetainedStamp(), run); err == nil || attempt != nil {
+	if attempt, err := preparePinnedRunCreate(context.Background(), h.Jobs, run); err == nil || attempt != nil {
 		if attempt != nil {
 			attempt.pin.Close()
 		}

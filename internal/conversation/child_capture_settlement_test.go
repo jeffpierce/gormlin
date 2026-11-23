@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"testing"
 	"time"
 
@@ -12,6 +11,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// A replayed capture answers with the saved result and never rewrites a job
+// state that later control (a Stop) already changed; the state is not a reason
+// to refuse the result.
 func TestCapturedResultReplayPreservesLaterJobState(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
@@ -37,9 +39,8 @@ func TestCapturedResultReplayPreservesLaterJobState(t *testing.T) {
 	}
 	command := seam.ChildResultCaptureCommand{CommandID: "capture-one", ProducerRevision: 1, ChildWorkOriginID: origin, Source: obs.Source}
 	retained, err := s.CaptureChildResult(ctx, producer, command)
-	var unresolved childCaptureSettlementError
-	if !errors.As(err, &unresolved) || retained.ResultID != obs.ResultID {
-		t.Fatalf("conflicting legacy state did not retain a retryable result: %+v %v", retained, err)
+	if err != nil || retained.ResultID != obs.ResultID {
+		t.Fatalf("a saved result with a job state of its own was refused: %+v %v", retained, err)
 	}
 	job, _, err := h.Jobs.ReadRetained(string(origin))
 	if err != nil || job.State != jobfiles.StateRunning {
@@ -76,8 +77,8 @@ func TestCapturedResultReplayPreservesLaterJobState(t *testing.T) {
 	}
 	newCommand := seam.ChildResultCaptureCommand{CommandID: "capture-two", ProducerRevision: 1, ChildWorkOriginID: origin, Source: newer.Source}
 	retained, err = s.CaptureChildResult(ctx, producer, newCommand)
-	if !errors.As(err, &unresolved) || retained.ResultID != newer.ResultID {
-		t.Fatalf("latest conflicting result did not stay unresolved: %+v %v", retained, err)
+	if err != nil || retained.ResultID != newer.ResultID {
+		t.Fatalf("latest result under a later Stop was refused: %+v %v", retained, err)
 	}
 	job, _, err = h.Jobs.ReadRetained(string(origin))
 	if err != nil || job.State != jobfiles.StateCancelled || job.Cause != "stopped before provider admission" {
@@ -98,18 +99,19 @@ func TestCapturedResultReplayPreservesLaterJobState(t *testing.T) {
 	defer hold.closeIfDetached()
 	known, lease, err := s.captureResultInJob(ctx, pendingRoot, identity, newestCommand, newest, hold)
 	if err != nil || known {
-		t.Fatalf("new result did not retain conflicting later state for review: known=%v err=%v", known, err)
+		t.Fatalf("new result did not keep the later job state: known=%v err=%v", known, err)
 	}
-	// Simulate losing the write acknowledgment after the exact replacement.
-	// The public retry must verify the original pinned replacement before projection.
-	lease.release()
+	lease.finishDetached() // the capture finishes its lease once the result is in child state
+	if checkPendingChildCaptureOrigin(pendingRoot, origin) != nil {
+		t.Fatal("a finished capture left a pending entry")
+	}
 	job, _, err = h.Jobs.ReadRetained(string(origin))
 	if err != nil || json.Unmarshal(job.Body, &rec) != nil || len(rec.Results) != 3 || job.State != jobfiles.StateCancelled || job.Cause != "stopped before provider admission" {
 		t.Fatalf("new result or later Stop was lost: %+v %s %q %v", rec.Results, job.State, job.Cause, err)
 	}
 	retained, err = s.CaptureChildResult(ctx, producer, newestCommand)
-	if !errors.As(err, &unresolved) || retained.ResultID != newest.ResultID {
-		t.Fatalf("verified result did not retain its identity on retry: %+v %v", retained, err)
+	if err != nil || retained.ResultID != newest.ResultID {
+		t.Fatalf("saved result did not replay on retry: %+v %v", retained, err)
 	}
 	reopenedHomes, err := homes.Open(root, nil)
 	if err != nil {
@@ -120,49 +122,11 @@ func TestCapturedResultReplayPreservesLaterJobState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = reopened.CaptureChildResult(ctx, coldProducer, newestCommand); !errors.As(err, &unresolved) {
-		t.Fatalf("cold replay hid unresolved later state: %v", err)
+	if got, err := reopened.CaptureChildResult(ctx, coldProducer, newestCommand); err != nil || got.ResultID != newest.ResultID {
+		t.Fatalf("cold replay refused a saved result: %+v %v", got, err)
 	}
 	cold, _, err := reopenedHomes.Jobs.ReadRetained(string(origin))
 	if err != nil || cold.State != jobfiles.StateCancelled || cold.Cause != "stopped before provider admission" {
 		t.Fatalf("cold replay overwrote later Stop: %s %q %v", cold.State, cold.Cause, err)
 	}
-	// A retained preimage after an uncertain attempt cannot prove that no
-	// write occurred. The exact pending result must remain unavailable.
-	unknown := newest
-	unknown.ResultID, unknown.ReceiptID, unknown.ResultSequence = "result-four", "result-receipt-four", 4
-	unknown.Source = seam.ChildResultSource{Kind: childSourceConversation, OperationID: "source-four", ReceiptID: "source-receipt-four"}
-	unknownCommand := seam.ChildResultCaptureCommand{CommandID: "capture-four", ProducerRevision: 1, ChildWorkOriginID: origin, Source: unknown.Source}
-	var saved childOriginRecord
-	if err = json.Unmarshal(cold.Body, &saved); err != nil {
-		t.Fatal(err)
-	}
-	saved.Results = append(saved.Results, unknown)
-	attempted := cold
-	attempted.Body, err = json.Marshal(saved)
-	if err != nil {
-		t.Fatal(err)
-	}
-	attempted = jobfiles.PrepareActiveReplacement(attempted)
-	lease, err = reservePendingChildCapture(pendingRoot, identity, unknownCommand, unknown, cold, attempted, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lease.release()
-	if err = s.validateRetainedParentChild(origin, parent); err == nil {
-		t.Fatal("pending assignment was accepted for child creation")
-	}
-	if err = s.validateChildStopAssignment(producer, origin); err == nil {
-		t.Fatal("pending assignment was accepted for Stop")
-	}
-	if got, retryErr := s.CaptureChildResult(ctx, producer, unknownCommand); retryErr == nil || got.ResultID != "" {
-		t.Fatalf("unchanged preimage cleared uncertain result: %+v %v", got, retryErr)
-	}
-	lease, found, err := claimPendingChildCapture(ctx, pendingRoot, identity, unknownCommand)
-	if err != nil || !found {
-		t.Fatalf("uncertain attempt was not retained: found=%v err=%v", found, err)
-	}
-	// The fixture knows no write was attempted; production cannot infer that
-	// from seeing the preimage after an uncertain write.
-	lease.finishNoEffect()
 }

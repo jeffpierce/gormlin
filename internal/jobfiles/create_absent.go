@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// PrepareAbsentJob freezes the exact envelope a caller can retain for
-// reconciliation if a subsequent create has an uncertain outcome. The
+// PrepareAbsentJob freezes the exact envelope a caller can retain and compare
+// against the file if a subsequent create fails part-way. The
 // caller must keep the returned value and its body unchanged.
 func PrepareAbsentJob(job Job) Job {
 	now := time.Now().UTC()
@@ -32,14 +32,14 @@ func PrepareAbsentJob(job Job) Job {
 	return job
 }
 
-// CreateIfAbsentAtStamp atomically joins a prior retained inventory snapshot
-// with creation of one exact prepared job. The stamp covers mutations made
-// through this Store only. A false attempted result proves the writer was not
+// CreateIfAbsent creates one exact prepared job only if no retained job has its
+// id. Nothing else in the store matters to it: a write of another job is not a
+// reason to refuse. A false attempted result proves the writer was not
 // called; once attempted is true, an error or panic leaves the outcome
 // uncertain and the caller must reconcile the original prepared envelope.
 // Cancellation is checked immediately before the write; cancellation after
 // that point does not replace the writer's actual outcome.
-func (s *Store) CreateIfAbsentAtStamp(ctx context.Context, expected RetainedStamp, prepared Job) (created, attempted bool, err error) {
+func (s *Store) CreateIfAbsent(ctx context.Context, prepared Job) (created, attempted bool, err error) {
 	if ctx == nil {
 		return false, false, errors.New("job creation requires a context")
 	}
@@ -64,10 +64,6 @@ func (s *Store) CreateIfAbsentAtStamp(ctx context.Context, expected RetainedStam
 	}
 	s.mu.Lock()
 	defer func() {
-		if attempted && !created {
-			// A writer error or panic may still have published the envelope.
-			s.dropIndexLocked("create outcome unknown")
-		}
 		s.mu.Unlock()
 		if attempted {
 			s.changed(prepared.Kind)
@@ -84,9 +80,6 @@ func (s *Store) CreateIfAbsentAtStamp(ctx context.Context, expected RetainedStam
 	}
 	if err = s.checkEnvelopeAdmissionLocked(prepared.ID); err != nil {
 		return false, false, err
-	}
-	if expected.Epoch == "" || expected.Epoch != s.retainedEpoch || expected.Revision != s.retainedRevision {
-		return false, false, ErrRetainedChanged
 	}
 	if _, deleted := s.retired[prepared.ID]; deleted {
 		return false, false, fmt.Errorf("job %s was deleted; stale owner cannot recreate it", prepared.ID)

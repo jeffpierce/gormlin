@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
@@ -81,13 +80,9 @@ func (s *Store) workerRosterOrigins(ctx context.Context, trace *rosterTrace) ([]
 		return nil
 	})
 	trace.scan, trace.stamp, trace.scanned = counts, stamp, time.Since(started)
-	if err != nil && !errors.Is(err, jobfiles.ErrRetainedChanged) {
+	if err != nil {
 		return nil, nil, fmt.Errorf("read retained worker assignments: %w", err)
 	}
-	if err != nil {
-		trace.changed, envelopes = true, nil
-	} else {
-		s.rosterChecks.replace(next)
-	}
+	s.rosterChecks.replace(next)
 	return origins, envelopes, ctx.Err()
 }

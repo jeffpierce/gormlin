@@ -54,9 +54,6 @@ func (s *Store) CaptureChildResult(ctx context.Context, producer *WorkProducer, 
 		if err != nil {
 			return seam.ChildResultObservation{}, err
 		}
-		if err = s.reconcilePendingChildCapture(ctx, root, producer.identity, command); err != nil {
-			return seam.ChildResultObservation{}, err
-		}
 		finish, err := s.beginChildCaptureOperation(ctx, root, producer, command)
 		if err != nil {
 			return seam.ChildResultObservation{}, err
@@ -67,17 +64,6 @@ func (s *Store) CaptureChildResult(ctx context.Context, producer *WorkProducer, 
 	if err == nil || s == nil {
 		if err == nil && s != nil {
 			notifyStateContext(ctx, seam.StateTopicJobs, seam.StateScopeGlobal, 0)
-		}
-		return out, err
-	}
-	var unsettled childCaptureSettlementError
-	if errors.As(err, &unsettled) {
-		if out.ResultID != "" {
-			notifyStateContext(ctx, seam.StateTopicJobs, seam.StateScopeGlobal, 0)
-		}
-		if s.log != nil {
-			s.log.Warn("conversation.child.result_settlement_incomplete", "module", "conversation", "result_id", safeLogID(out.ResultID),
-				"child_origin_id", safeLogID(command.ChildWorkOriginID), "cause", unsettled.Error(), "effect", "the result remains saved and job state needs reconciliation")
 		}
 		return out, err
 	}
@@ -203,10 +189,7 @@ func (s *Store) captureChildResult(ctx context.Context, root string, producer *W
 	lease.finishDetached()
 	childCloseoutMu.Unlock()
 	locked = false
-	if !stateKnown {
-		return obs, childCaptureSettlementError{cause: "The child result is saved, but a later or incomplete job state needs reconciliation; retry after reviewing the child job."}
-	}
-	s.log.Info("conversation.child.result_captured", "module", "conversation", "command_id", command.CommandID, "result_id", obs.ResultID, "receipt_id", obs.ReceiptID, "result_sequence", obs.ResultSequence, "child_origin_id", obs.ChildWorkOriginID, "source_kind", obs.Source.Kind, "source_operation_id", obs.Source.OperationID, "source_receipt_id", obs.Source.ReceiptID, "outcome", obs.Outcome)
+	s.log.Info("conversation.child.result_captured", "module", "conversation", "job_state_kept", !stateKnown, "command_id", command.CommandID, "result_id", obs.ResultID, "receipt_id", obs.ReceiptID, "result_sequence", obs.ResultSequence, "child_origin_id", obs.ChildWorkOriginID, "source_kind", obs.Source.Kind, "source_operation_id", obs.Source.OperationID, "source_receipt_id", obs.Source.ReceiptID, "outcome", obs.Outcome)
 	return obs, nil
 }
 

@@ -35,7 +35,7 @@ func TestWorkerRosterScopesPendingRetainedDamage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer lease.finishNoEffect()
+			defer lease.release()
 			path, err := h.Files.Path("jobs/" + string(id) + ".json")
 			if err != nil {
 				t.Fatal(err)
@@ -102,15 +102,15 @@ func TestWorkerRosterFinalPendingSnapshotRejectsChangedRows(t *testing.T) {
 	}
 	row := seam.WorkerRosterRow{WorkOriginID: id, State: seam.WorkerRosterAdmitted}
 	if err = validateWorkerRosterPending(root, nil, []seam.WorkerRosterRow{row}); err == nil {
-		lease.finishNoEffect()
+		lease.release()
 		t.Fatal("newly pending row was published as current")
 	}
 	pendingWorkerRosterRow(root, &row)
 	if err = validateWorkerRosterPending(root, map[seam.OpaqueID]bool{id: true}, []seam.WorkerRosterRow{row}); err != nil {
-		lease.finishNoEffect()
+		lease.release()
 		t.Fatal(err)
 	}
-	lease.finishNoEffect()
+	lease.release()
 	if err = validateWorkerRosterPending(root, map[seam.OpaqueID]bool{id: true}, []seam.WorkerRosterRow{row}); err == nil {
 		t.Fatal("cleared pending row was published as current uncertainty")
 	}

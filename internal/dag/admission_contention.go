@@ -15,7 +15,7 @@ func admissionNeedsReconciliation(err error) bool {
 	if err == nil {
 		return false
 	}
-	for _, cause := range []error{context.Canceled, context.DeadlineExceeded, jobfiles.ErrFinalizationBusy, jobfiles.ErrFinalizationChanged, jobfiles.ErrBaselineWatchCapacity, jobfiles.ErrWriteUnconfirmed, jobfiles.ErrStoreBusy} {
+	for _, cause := range []error{context.Canceled, context.DeadlineExceeded, jobfiles.ErrFinalizationBusy, jobfiles.ErrFinalizationChanged, jobfiles.ErrStoreBusy} {
 		if errors.Is(err, cause) {
 			return true
 		}

@@ -47,7 +47,7 @@ func TestDAGReplayExactResultAndProtection(t *testing.T) {
 	}
 }
 
-func TestDAGReplayUnconfirmedIntentDoesNotRetry(t *testing.T) {
+func TestDAGReplayFailedIntentWriteStillHoldsARepeat(t *testing.T) {
 	ctx := context.Background()
 	s := newFinalizationStore(t)
 	peer, err := Open(s.files, nil)
@@ -65,46 +65,46 @@ func TestDAGReplayUnconfirmedIntentDoesNotRetry(t *testing.T) {
 	req := DAGReplayRequest{PrincipalID: "principal", CommandID: "cmd", Operation: "cancel", RunID: "run", CanonicalRequest: []byte(`{"target":"run"}`)}
 	var slot DAGReplayBegin
 	err = s.BeginDAGReplay(ctx, req, &slot)
-	if !errors.Is(err, ErrDAGReplayUnconfirmed) || !slot.Attempted || slot.Created || slot.Job.ID == "" {
+	if err == nil || !slot.Attempted || slot.Created || slot.Job.ID == "" {
 		t.Fatalf("unconfirmed intent: %+v %v", slot, err)
 	}
-	if _, _, _, err = peer.FindDAGReplay(ctx, req); !errors.Is(err, ErrWriteUnconfirmed) {
-		t.Fatalf("read bypassed original uncertain write: %v", err)
+	// The intent landed on disk before the lost acknowledgement: a repeat of the same command
+	// id reads it and is held (never run again). Nothing waits to be resolved.
+	_, record, ok, err := peer.FindDAGReplay(ctx, req)
+	if err != nil || !ok || record.Phase != "intent" {
+		t.Fatalf("landed intent must hold a repeat: %+v %v %v", record, ok, err)
 	}
 	changed := req
 	changed.CanonicalRequest = []byte(`{"target":"other"}`)
-	if err := peer.ReconcileDAGReplayWrite(ctx, changed); !errors.Is(err, ErrDAGReplayUnconfirmed) {
-		t.Fatalf("different request claimed original: %v", err)
-	}
-	if err := peer.ReconcileDAGReplayWrite(ctx, req); err != nil {
-		t.Fatal(err)
-	}
-	_, record, ok, err := peer.FindDAGReplay(ctx, req)
-	if err != nil || !ok || record.Phase != "intent" {
-		t.Fatalf("reconciled intent must stay held: %+v %v %v", record, ok, err)
+	if _, _, _, err = peer.FindDAGReplay(ctx, changed); !errors.Is(err, ErrDAGReplayConflict) {
+		t.Fatalf("a different request under the same command id: %v", err)
 	}
 }
 
-func TestDAGReplayBlocksRunDeletionUntilSettledAndSurvivesDeletion(t *testing.T) {
+// Deleting a DAG run is never held by its command records: the record outlives the run, and
+// neither an unsettled one nor an unreadable file elsewhere in the jobs home refuses the delete.
+func TestDAGReplayRunDeletionIsNeverHeldByUnsettledOrUnreadableRecords(t *testing.T) {
 	ctx := context.Background()
 	s := newFinalizationStore(t)
-	if err := s.Write(Job{ID: "run", Kind: "dag", State: StateDone}); err != nil {
-		t.Fatal(err)
+	for _, id := range []string{"run", "run2"} {
+		if err := s.Write(Job{ID: id, Kind: "dag", State: StateDone}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	req := DAGReplayRequest{PrincipalID: "principal", CommandID: "cmd", Operation: "stop_run", RunID: "run", CanonicalRequest: []byte(`{"run":"run"}`)}
 	var begin DAGReplayBegin
 	if err := s.BeginDAGReplay(ctx, req, &begin); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Delete("run", "operator"); !errors.Is(err, ErrDAGReplayUnconfirmed) {
-		t.Fatalf("unsettled command allowed deletion: %v", err)
+	if err := s.Delete("run", "operator"); err != nil {
+		t.Fatalf("an unsettled command held the run: %v", err)
+	}
+	if _, record, found, err := s.FindDAGReplay(ctx, req); err != nil || !found || record.Phase != "intent" {
+		t.Fatalf("deleted run lost its command record: %+v %v %v", record, found, err)
 	}
 	var unstarted DAGReplayCompletion
 	if err := s.ReleaseDAGReplayUnstarted(ctx, begin.Job, &unstarted); err != nil {
 		t.Fatal(err)
-	}
-	if err := s.Delete("run", "operator"); !errors.Is(err, ErrDAGReplayUnconfirmed) {
-		t.Fatalf("unstarted command lost its target: %v", err)
 	}
 	var claimed DAGReplayCompletion
 	if err := s.ClaimDAGReplayUnstarted(ctx, unstarted.Attempted, &claimed); err != nil {
@@ -114,15 +114,16 @@ func TestDAGReplayBlocksRunDeletionUntilSettledAndSurvivesDeletion(t *testing.T)
 	if err := s.CompleteDAGReplay(ctx, claimed.Attempted, DAGReplayResult{CanonicalResult: []byte(`{"receipt":"original"}`)}, &done); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Delete("run", "operator"); err != nil {
-		t.Fatalf("settled run deletion: %v", err)
+	if err := s.files.WriteJSON(Folder+"/junk.json", map[string]string{"id": "someone-else"}); err != nil {
+		t.Fatal(err)
 	}
-	_, record, found, err := s.FindDAGReplay(ctx, req)
-	if err != nil || !found || record.Phase != "result" {
-		t.Fatalf("deleted run lost replay fact: %+v %v %v", record, found, err)
+	if err := s.Delete("run2", "operator"); err != nil {
+		t.Fatalf("an unreadable file elsewhere held a run deletion: %v", err)
+	}
+	if _, record, found, err := s.FindDAGReplay(ctx, req); err != nil || !found || record.Phase != "result" {
+		t.Fatalf("command record lost: %+v %v %v", record, found, err)
 	}
 }
-
 func TestDAGReplayArchiveVisibilityPreservesStrictCorruption(t *testing.T) {
 	ctx := context.Background()
 	s := newFinalizationStore(t)
@@ -163,22 +164,5 @@ func TestDAGReplayArchiveVisibilityPreservesStrictCorruption(t *testing.T) {
 	}
 	if _, _, _, err = s.FindDAGReplay(ctx, req); !errors.Is(err, ErrDAGReplayUnconfirmed) {
 		t.Fatalf("corrupt replay history treated as absence: %v", err)
-	}
-}
-
-func TestDAGReplayRunDeletionHoldsUnconfirmedMissingIntent(t *testing.T) {
-	ctx := context.Background()
-	s := newFinalizationStore(t)
-	if err := s.Write(Job{ID: "run", Kind: "dag", State: StateDone}); err != nil {
-		t.Fatal(err)
-	}
-	s.writeJSON = func(string, any) error { return errors.New("synthetic unconfirmed intent write") }
-	req := DAGReplayRequest{PrincipalID: "principal", CommandID: "cmd", Operation: "stop_run", RunID: "run", CanonicalRequest: []byte(`{"run":"run"}`)}
-	var slot DAGReplayBegin
-	if err := s.BeginDAGReplay(ctx, req, &slot); !errors.Is(err, ErrDAGReplayUnconfirmed) || !slot.Attempted {
-		t.Fatalf("intent: %+v %v", slot, err)
-	}
-	if err := s.Delete("run", "operator"); !errors.Is(err, ErrDAGReplayUnconfirmed) {
-		t.Fatalf("missing uncertain intent allowed deletion: %v", err)
 	}
 }

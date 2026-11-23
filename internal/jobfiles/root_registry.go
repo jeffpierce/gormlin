@@ -17,54 +17,55 @@ import (
 
 // rootAuthority contains the Jobs mutation authority shared by wrappers for
 // the same resolved root. References include wrappers, in-flight leases, and
-// each unresolved owner hold; a hold must be retained before uncertain I/O.
+// each unresolved owner hold and each envelope write in flight.
 type rootAuthority struct {
 	key        string
 	generation string
 	identity   os.FileInfo // captured from an open directory handle
 	refs       int         // protected by rootAuthorities.Mutex
 
-	mu                    sync.Mutex
-	active                map[string]Job
-	build                 *indexBuild            // the cold index build in flight (index_build.go)
-	indexDropCause        string                 // why the index was last dropped; read by the next build
-	indexReadHook         func()                 // tests only: runs once per build before files are read
-	indexTrigger          string                 // who asked for the next build (logged); empty = first listing
-	aset                  activeSetState         // the unfinished jobs, kept on disk (active_set.go)
-	sidecarSets           map[string]*sidecarSet // per extension: ids with a sidecar, by home (index_sidecars.go)
-	sidecarGen            map[string]uint64      // bumped on every sidecar change; a scan made across a bump is redone
-	inventoryVersion      uint64
-	archiveEpoch          string
-	archiveRevision       uint64
-	retainedEpoch         string
-	retainedRevision      uint64
-	scanned               map[string]scannedEnvelope // envelopes kept between scans (retained_scan_cache.go)
-	scanReads             uint64
-	finalization          map[string]*finalizationWatch
-	baselineWatchCount    int // bounded independently of release reservations
-	baselineBatchCount    int
-	baselineSelectedCount int
-	kindProjections       map[string]any // inert holders; the caller retains a root lease
-	kindOperations        map[kindOperationKey]*KindOperation
-	kindFences            map[string]struct{} // no production activation until all writers join
-	kindControlCount      int
-	kindHandoffMu         sync.Mutex
-	kindHandoffDrain      *kindHandoffDrain
-	activeSidecars        map[string]int
-	uncertainWrites       map[string]*uncertainEnvelope
-	releaseReservations   int
-	releaseDrainMu        sync.Mutex
-	releaseDrain          *releaseDrainOwner
-	controlMu             sync.Mutex
-	controlCount          int
-	controlBytes          int64
-	controlByID           map[string]*controlCredit
-	replayMu              sync.Mutex
-	replayKeys            map[string]chan struct{}
-	ownerMu               sync.Mutex
-	ownerOperations       map[string]*ownerOperationState
-	placementUnsettled    map[string]bool
-	retired               map[string]struct{}
+	mu                  sync.Mutex
+	active              map[string]Job
+	build               *indexBuild            // the cold index build in flight (index_build.go)
+	indexDropCause      string                 // why the index was last dropped; read by the next build
+	indexReadHook       func()                 // tests only: runs once per build before files are read
+	indexTrigger        string                 // who asked for the next build (logged); empty = first listing
+	aset                activeSetState         // the unfinished jobs, kept on disk (active_set.go)
+	sidecarSets         map[string]*sidecarSet // per extension: ids with a sidecar, by home (index_sidecars.go)
+	sidecarGen          map[string]uint64      // bumped on every sidecar change; a scan made across a bump is redone
+	inventoryVersion    uint64
+	scanReaders         int // unlocked retained scans in flight (retained_scan.go)
+	scanSeq             uint64
+	scanChanged         map[string]uint64 // ids changed while a scan was reading; nil when no scan runs
+	archiveEpoch        string
+	archiveRevision     uint64
+	retainedEpoch       string
+	retainedRevision    uint64
+	scanned             map[string]scannedEnvelope // envelopes kept between scans (retained_scan_cache.go)
+	scanReads           uint64
+	finalization        map[string]*finalizationWatch
+	kindProjections     map[string]any // inert holders; the caller retains a root lease
+	kindOperations      map[kindOperationKey]*KindOperation
+	kindFences          map[string]struct{} // no production activation until all writers join
+	kindControlCount    int
+	kindHandoffMu       sync.Mutex
+	kindHandoffDrain    *kindHandoffDrain
+	activeSidecars      map[string]int
+	writesInFlight      map[string]*envelopeWrite // envelope writes in flight only (write_inflight.go); empty whenever no write is running
+	rereads             map[string]uint64         // ids whose last write failed and whose file is being re-read (write_failure.go)
+	rereadGen           uint64
+	releaseReservations int
+	releaseDrainMu      sync.Mutex
+	releaseDrain        *releaseDrainOwner
+	controlMu           sync.Mutex
+	controlCount        int
+	controlBytes        int64
+	controlByID         map[string]*controlCredit
+	replayMu            sync.Mutex
+	replayKeys          map[string]chan struct{}
+	ownerMu             sync.Mutex
+	ownerOperations     map[string]*ownerOperationState
+	retired             map[string]struct{}
 
 	subscriberMu sync.Mutex
 	subscribers  map[weak.Pointer[stateSinkRef]]struct{}

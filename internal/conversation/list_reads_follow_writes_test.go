@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -101,8 +100,8 @@ func TestListReadsFollowWrites(t *testing.T) {
 					t.Error(err)
 					return
 				}
-				// A job write in flight refuses the page, as it did before.
-				if _, err := roster(); err != nil && !errors.Is(err, jobfiles.ErrWriteUnconfirmed) {
+				// A job being written never refuses the page.
+				if _, err := roster(); err != nil {
 					t.Error(err)
 					return
 				}

@@ -9,7 +9,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestCloseoutWaitsForUnconfirmedCapture(t *testing.T) {
+// A capture whose job write returned leaves nothing pending: closeout for its
+// operation goes ahead as soon as the result is in the child state, with no
+// reconciliation step in between.
+func TestCloseoutProceedsOnceTheCaptureWriteReturned(t *testing.T) {
 	ctx := context.Background()
 	h, err := homes.Open(t.TempDir(), nil)
 	if err != nil {
@@ -41,49 +44,29 @@ func TestCloseoutWaitsForUnconfirmedCapture(t *testing.T) {
 	if err != nil || lease == nil {
 		t.Fatalf("capture replacement: %v", err)
 	}
-	// The write happened; retain its pending identity to model an absent acknowledgement.
-	lease.release()
-	result := make(chan error, 1)
-	go func() {
-		childCloseoutMu.Lock()
-		defer childCloseoutMu.Unlock()
-		result <- s.markCloseoutRollover(ctx, operation, rollover)
-	}()
-	if err = <-result; err == nil {
-		t.Fatal("closeout accepted unconfirmed capture")
-	}
-	job, err := h.Jobs.Read(string(origin))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var rec childOriginRecord
-	if json.Unmarshal(job.Body, &rec) != nil || len(rec.Results) != 1 || rec.Results[0].CloseoutRolloverCommandID != "" {
-		t.Fatalf("unconfirmed result mutated: %+v", rec.Results)
-	}
-	if err = s.reconcilePendingChildCapture(ctx, root, producer, cmd); err != nil {
-		t.Fatalf("exact pending replacement did not reconcile: %v", err)
+	lease.finishDetached() // the capture finishes its lease once the result is in child state
+	if err = checkPendingChildCaptureOrigin(root, origin); err != nil {
+		t.Fatalf("a returned capture write is still pending: %v", err)
 	}
 	st, err := s.children()
 	if err != nil {
 		t.Fatal(err)
 	}
 	st.mu.Lock()
-	projected, found := st.results[obs.ResultID]
+	st.results[obs.ResultID] = obs
 	st.mu.Unlock()
-	if !found || projected.ReceiptID != obs.ReceiptID || checkPendingChildCaptureOrigin(root, origin) != nil {
-		t.Fatal("reconciliation did not project and release the exact result")
-	}
 	childCloseoutMu.Lock()
 	err = s.markCloseoutRollover(ctx, operation, rollover)
 	childCloseoutMu.Unlock()
 	if err != nil {
-		t.Fatalf("closeout did not resume after exact confirmation: %v", err)
+		t.Fatalf("closeout was held after the capture write returned: %v", err)
 	}
-	job, err = h.Jobs.Read(string(origin))
+	job, err := h.Jobs.Read(string(origin))
 	if err != nil {
 		t.Fatal(err)
 	}
+	var rec childOriginRecord
 	if json.Unmarshal(job.Body, &rec) != nil || len(rec.Results) != 1 || rec.Results[0].ResultID != obs.ResultID || rec.Results[0].ReceiptID != obs.ReceiptID || rec.Results[0].CloseoutRolloverCommandID != rollover {
-		t.Fatalf("confirmed result identity or closeout changed: %+v", rec.Results)
+		t.Fatalf("result identity or closeout changed: %+v", rec.Results)
 	}
 }

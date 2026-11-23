@@ -60,18 +60,10 @@ func (s *Store) BeginOwnerOperation(ctx context.Context, id string) (func(), err
 			return nil, ctx.Err()
 		case <-timer.C:
 			s.releaseOwnerState(id, state)
-			return nil, fmt.Errorf("job %s placement is still being reconciled; retry owner work", id)
+			return nil, fmt.Errorf("job %s is still being moved between the active and archived homes; retry in a moment", id)
 		case <-wait:
 		}
 		state.mu.Lock()
-	}
-	s.ownerMu.Lock()
-	unsettled := s.placementUnsettled[id]
-	s.ownerMu.Unlock()
-	if unsettled {
-		state.mu.Unlock()
-		s.releaseOwnerState(id, state)
-		return nil, fmt.Errorf("job %s placement needs owner reconciliation; retry the placement first", id)
 	}
 	if err := ctx.Err(); err != nil {
 		state.mu.Unlock()
@@ -131,10 +123,7 @@ func (s *Store) BeginDeleteVerification(id string) (*DeleteVerification, error) 
 	state := s.retainOwnerState(id)
 	state.mu.Lock()
 	defer state.mu.Unlock()
-	s.ownerMu.Lock()
-	unsettled := s.placementUnsettled[id]
-	s.ownerMu.Unlock()
-	if state.active != 0 || state.placement != nil || unsettled {
+	if state.active != 0 || state.placement != nil {
 		s.releaseOwnerState(id, state)
 		return nil, fmt.Errorf("job %s has owner work in progress; retry deletion after it settles", id)
 	}

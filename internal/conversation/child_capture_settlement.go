@@ -10,15 +10,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// childCaptureSettlementError means the source is retained but the job state
-// cannot be safely reconciled from the available ordering evidence.
-type childCaptureSettlementError struct{ cause string }
-
-func (e childCaptureSettlementError) Error() string { return e.cause }
-
 // captureResultInJob saves a new observation and any safe state transition in
-// one replacement. A conflicting state is left intact while the observation
-// is retained for explicit reconciliation.
+// one replacement. A job state that later control already changed is left as it
+// is; the observation is saved either way. If the replacement fails after it
+// reached storage, the observation is kept in memory and the same record is
+// written again in the background (persistChildResultLater).
 func (s *Store) captureResultInJob(ctx context.Context, root string, producer seam.WorkProducerIdentity, command seam.ChildResultCaptureCommand, obs seam.ChildResultObservation, hold *pendingCaptureHold) (known bool, lease *childCapturePendingLease, resultErr error) {
 	if hold == nil || hold.pin == nil || !s.homes.Jobs.SameAuthority(hold.store) {
 		return false, nil, pendingCaptureConflict()
@@ -45,28 +41,12 @@ func (s *Store) captureResultInJob(ctx context.Context, root string, producer se
 		return false, nil, err
 	}
 	if latest != nil && latest.ResultSequence >= obs.ResultSequence {
-		return false, nil, fmt.Errorf("retained child result order changed; retry after reconciliation")
+		return false, nil, fmt.Errorf("retained child result order changed; retry")
 	}
-	next := job
-	// An admission decision describes an earlier dispatch attempt, not the
-	// current child assignment. Keep the assignment's actual state and cause.
-	stateKnown := obs.Source.Kind == childSourceAdmission
-	if !stateKnown {
-		target := jobStateForOutcome(obs.Outcome)
-		stateKnown = job.State == target
-		if !stateKnown && job.Cause == "" {
-			stateKnown = (latest == nil && job.State == jobfiles.StateRunning) || (latest != nil && job.State == jobStateForOutcome(latest.Outcome))
-		}
-		if stateKnown {
-			next.State = target
-		}
-	}
-	rec.Results = append(rec.Results, obs)
-	next.Body, err = json.Marshal(rec)
+	next, stateKnown, err := captureNextJob(job, rec, latest, obs)
 	if err != nil {
-		return false, nil, fmt.Errorf("encode child result and state: %w", err)
+		return false, nil, err
 	}
-	next = jobfiles.PrepareActiveReplacement(next)
 	lease, err = reservePendingChildCapture(root, producer, command, obs, job, next, stateKnown, hold)
 	if err != nil {
 		return false, nil, err
@@ -86,7 +66,16 @@ func (s *Store) captureResultInJob(ctx context.Context, root string, producer se
 			lease.finishDetached()
 			return false, nil, err
 		}
-		return false, lease, fmt.Errorf("save child result and state: %w", err)
+		// The file holds the old or the new bytes; this process knows the result it
+		// meant to save. Capture succeeds from memory and the job file catches up.
+		if s.log != nil {
+			s.log.Warn("conversation.child.result_write_failed", "module", "conversation", "result_id", safeLogID(obs.ResultID),
+				"child_origin_id", safeLogID(obs.ChildWorkOriginID), "cause", err.Error(),
+				"effect", "result kept in memory and captured; the job file write is retried in the background")
+		}
+		s.persistChildResultLater(obs)
+		lease.finishDetached()
+		return stateKnown, lease, nil
 	}
 	if !matched {
 		lease.finishDetached()
@@ -95,33 +84,53 @@ func (s *Store) captureResultInJob(ctx context.Context, root string, producer se
 	return stateKnown, lease, nil
 }
 
-// checkCapturedResultSettlement never rewrites job state on an exact replay.
-// An older result is historical; a latest result with a conflicting current
-// state needs reconciliation because later control may have changed the job.
+// captureNextJob builds the replacement that adds obs to the child's job file.
+// It sets the job state to the result's outcome only when the file still shows
+// the state that outcome follows from (a job that later control already stopped
+// keeps its state) and obs is the newest result. rec and latest come from
+// captureSettlementEvidence(job, obs).
+func captureNextJob(job jobfiles.Job, rec childOriginRecord, latest *seam.ChildResultObservation, obs seam.ChildResultObservation) (jobfiles.Job, bool, error) {
+	next := job
+	// An admission decision describes an earlier dispatch attempt, not the
+	// current child assignment. Keep the assignment's actual state and cause.
+	stateKnown := obs.Source.Kind == childSourceAdmission
+	if !stateKnown {
+		target := jobStateForOutcome(obs.Outcome)
+		stateKnown = job.State == target
+		if !stateKnown && job.Cause == "" {
+			stateKnown = (latest == nil && job.State == jobfiles.StateRunning) || (latest != nil && job.State == jobStateForOutcome(latest.Outcome))
+		}
+		if stateKnown && (latest == nil || obs.ResultSequence > latest.ResultSequence) {
+			next.State = target
+		}
+	}
+	rec.Results = append(rec.Results, obs)
+	body, err := json.Marshal(rec)
+	if err != nil {
+		return jobfiles.Job{}, false, fmt.Errorf("encode child result and state: %w", err)
+	}
+	next.Body = body
+	return jobfiles.PrepareActiveReplacement(next), stateKnown, nil
+}
+
+// checkCapturedResultSettlement answers an exact replay from memory. A result
+// the job file does not hold yet is written again in the background; a job
+// state that later control changed is not this result's business.
 func (s *Store) checkCapturedResultSettlement(obs seam.ChildResultObservation) error {
 	childJobMu.Lock()
-	defer childJobMu.Unlock()
 	job, _, err := s.homes.Jobs.ReadRetained(string(obs.ChildWorkOriginID))
+	childJobMu.Unlock()
 	if err != nil {
 		return fmt.Errorf("read child result settlement: %w", err)
 	}
-	_, latest, found, err := captureSettlementEvidence(job, obs)
+	_, _, found, err := captureSettlementEvidence(job, obs)
 	if err != nil {
 		return err
 	}
 	if !found {
-		return fmt.Errorf("the exact captured child result is no longer retained")
+		s.persistChildResultLater(obs)
 	}
-	// An admission decision is a historical dispatch observation, not a claim
-	// that the current child assignment has the same terminal state. Its
-	// authoritative source is requalified by the capture/read/publish caller.
-	if obs.Source.Kind == childSourceAdmission {
-		return nil
-	}
-	if latest.ResultID != obs.ResultID || job.State == jobStateForOutcome(obs.Outcome) {
-		return nil
-	}
-	return childCaptureSettlementError{cause: "The child result is saved, but a later or incomplete job state needs reconciliation; retry after reviewing the child job."}
+	return nil
 }
 
 // captureSettlementEvidence validates result identity and sequence inside one

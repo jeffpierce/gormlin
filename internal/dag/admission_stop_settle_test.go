@@ -37,7 +37,7 @@ func TestStopRunSettlesAnAttemptWhoseAdmissionFailed(t *testing.T) {
 	}
 }
 
-// A run that is not stopped keeps its pending admission for the reconciliation that owns it.
+// A run that is not stopped keeps its unverified admission pending, and recovery no longer holds the run.
 func TestRunningRunKeepsAnUncertainAdmission(t *testing.T) {
 	f := newGoalHoldFixture(t, "a")
 	if err := f.s.mutate(f.run.RunID, func(r *runDoc) error {
@@ -50,7 +50,17 @@ func TestRunningRunKeepsAnUncertainAdmission(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.s.RecoverAdmissions(f.ctx, f.run.RunID); err == nil {
+	if err := f.s.RecoverAdmissions(f.ctx, f.run.RunID); err != nil {
+		t.Fatalf("an unverified admission held the whole run: %v", err)
+	}
+	kept := false
+	if err := f.s.read(f.run.RunID, func(r *runDoc) error {
+		kept = r.task("a").Attempts[len(r.task("a").Attempts)-1].AdmissionPending != nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !kept {
 		t.Fatal("an unstopped run's uncertain admission was settled")
 	}
 }

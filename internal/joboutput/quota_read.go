@@ -74,7 +74,7 @@ func (s *Store) readRetained(ctx context.Context, quota *quotaOwner, stats *seed
 			}
 			return nil
 		})
-		moved := errors.Is(scanErr, jobfiles.ErrRetainedChanged)
+		moved := errors.Is(scanErr, jobfiles.ErrRetainedChanged) || counts.StampMoved
 		if scanErr != nil && !moved {
 			return nil, scanErr
 		}

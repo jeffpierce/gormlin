@@ -67,17 +67,8 @@ func TestPinnedPreimageReadLetsOtherJobProgress(t *testing.T) {
 	if err = peer.Write(Job{ID: "other", Kind: "dag", State: StateDone, Title: "peer"}); err != nil {
 		t.Fatalf("unrelated write: %v", err)
 	}
-	if _, err = peer.Read("target"); !errors.Is(err, ErrWriteUnconfirmed) {
+	if _, err = peer.Read("target"); err != nil {
 		t.Fatalf("target read: %v", err)
-	}
-	if err = peer.Write(Job{ID: "target", Kind: "dag", State: StateDone}); !errors.Is(err, ErrWriteUnconfirmed) {
-		t.Fatalf("target write: %v", err)
-	}
-	if claim, _, _, err := peer.ClaimUncertainWrite("target"); !errors.Is(err, ErrFinalizationBusy) || claim != nil {
-		t.Fatalf("prewrite claim: %v", err)
-	}
-	if _, _, err = peer.BeginSidecarMutation(ctx, "target", LogExt); !errors.Is(err, ErrWriteUnconfirmed) {
-		t.Fatalf("sidecar: %v", err)
 	}
 	if err = peer.Archive("target"); err == nil {
 		t.Fatal("archive succeeded during preimage")
@@ -161,9 +152,6 @@ func TestPinnedPreimageFailureNeverEntersWriter(t *testing.T) {
 			}
 			if s.RetainedStamp() != stamp {
 				t.Fatal("no-effect preimage changed stamp")
-			}
-			if claim, _, _, err := s.ClaimUncertainWrite("target"); !errors.Is(err, ErrNoUncertainWrite) || claim != nil {
-				t.Fatalf("prewrite marker remained: %v", err)
 			}
 			got, _, err := s.ReadRetained("target")
 			if err != nil || got.Title != before.Title {

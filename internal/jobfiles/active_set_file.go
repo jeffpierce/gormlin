@@ -116,7 +116,7 @@ func (s *Store) asetKickLocked() {
 // asetPersistLoop saves the set after a quiet moment and then lowers the
 // pending marker. It lowers the marker, under mu, only when nothing changed
 // since the snapshot it saved and no envelope write is still in flight (an
-// in-flight write is in uncertainWrites). It exits when there is nothing left
+// in-flight write is in writesInFlight). It exits when there is nothing left
 // to save, so no goroutine outlives a quiet store.
 func (s *Store) asetPersistLoop() {
 	a := &s.aset
@@ -158,7 +158,7 @@ func (s *Store) asetPersistLoop() {
 			s.log.Debug("jobs active set saved", "module", "jobs", "jobs", len(doc.Jobs), "elapsed_ms", time.Since(started).Milliseconds())
 			s.mu.Lock()
 		}
-		if a.on && a.marker && a.saved == a.seq && len(s.uncertainWrites) == 0 {
+		if a.on && a.marker && a.saved == a.seq && len(s.writesInFlight) == 0 {
 			if err := s.files.Remove(activeSetMarker); err != nil {
 				a.writing, a.flushNow = false, false
 				s.mu.Unlock()
