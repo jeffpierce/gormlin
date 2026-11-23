@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"time"
@@ -66,7 +67,12 @@ func (r *Router) routeReview(env Envelope, deps Deps, log *slog.Logger) {
 			}
 		}
 		if err != nil {
-			log.Warn("review request failed", append(attrs, "cause", err.Error())...)
+			if reviewStillLoading(err) {
+				// Expected for a few seconds after startup, not a fault: the page asks again.
+				log.Info("review request deferred: history still loading", append(attrs, "cause", err.Error(), "duration_ms", time.Since(started).Milliseconds())...)
+			} else {
+				log.Warn("review request failed", append(attrs, "cause", err.Error())...)
+			}
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
@@ -77,4 +83,11 @@ func (r *Router) routeReview(env Envelope, deps Deps, log *slog.Logger) {
 	if !ok {
 		r.replyRejection(env, rejection, log)
 	}
+}
+
+// reviewStillLoading reports the host's typed answer to a review request made
+// before the retained runs were read (internal/review/load_gate.go).
+func reviewStillLoading(err error) bool {
+	var typed seam.TypedError
+	return errors.As(err, &typed) && typed.UnderlyingCause.Type == "review_loading"
 }

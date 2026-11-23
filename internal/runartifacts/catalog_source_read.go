@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/review"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -17,6 +18,12 @@ func (s *Store) readSource(runID seam.OpaqueID, source string, out *catalogSnaps
 	if err := read(); err != nil {
 		out.Issues = append(out.Issues, seam.RunArtifactIssue{Source: source, Code: "source_read_failed"})
 		attrs := append([]any{"run_id", runID, "source", source, "decision", "list_marked_incomplete"}, errorAttrs(err)...)
+		if review.IsLoading(err) {
+			// Review history is read in the background after startup; the list is read again
+			// when that finishes (the review change count moves), so this is not a fault.
+			s.log.Info("run artifact source waiting for review load", attrs...)
+			return
+		}
 		s.warnOnTransition(key, "run artifact source unread", attrs...)
 		return
 	}

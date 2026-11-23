@@ -28,7 +28,7 @@ func (s *Store) SetStateChangeSink(sink seam.StateChangeSink) {
 // here: a run written or whose write was attempted (flush), loaded (a run that
 // appeared) or let go (a run archived or deleted).
 func (b *book) changed(run string) {
-	b.changes++
+	b.changes.Add(1)
 	if b.pushes.touched == nil {
 		b.pushes.touched = map[string]struct{}{}
 	}

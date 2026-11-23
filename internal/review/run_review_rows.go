@@ -25,10 +25,13 @@ type RunReviewAction struct {
 }
 
 // RunReview reads a run's proposals and actions under one book lock.
-func (s *Store) RunReview(_ context.Context, _ string, run seam.OpaqueID) (RunReviewRows, error) {
+func (s *Store) RunReview(ctx context.Context, _ string, run seam.OpaqueID) (RunReviewRows, error) {
 	var out RunReviewRows
 	if s == nil || s.book == nil {
 		return out, errors.New("review: proposal book unavailable")
+	}
+	if err := s.ready(ctx, "Store.RunReview"); err != nil {
+		return out, err
 	}
 	err := s.book.with(func() error {
 		for _, p := range s.book.proposals {
@@ -51,7 +54,7 @@ func (s *Store) RunReview(_ context.Context, _ string, run seam.OpaqueID) (RunRe
 		}
 		// The flush that ends this lock counts each run still waiting to be
 		// written; the rows read here already hold those runs' changes.
-		out.Changes = s.book.changes + uint64(len(s.book.dirty))
+		out.Changes = s.book.changes.Load() + uint64(len(s.book.dirty))
 		return nil
 	})
 	return out, err
@@ -65,9 +68,7 @@ func (s *Store) ReviewChanges() uint64 {
 	if s == nil || s.book == nil {
 		return 0
 	}
-	s.book.mu.Lock()
-	defer s.book.mu.Unlock()
-	return s.book.changes
+	return s.book.changes.Load()
 }
 
 // manifestOnly is a proposal without its captured file bytes and diff lines:

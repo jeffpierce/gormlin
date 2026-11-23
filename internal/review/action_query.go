@@ -10,6 +10,9 @@ import (
 // Query answers a review read. Every proposal it returns carries the host's
 // needs_person, decided after the proposal's state is final for this read.
 func (h *Host) Query(ctx context.Context, endpoint seam.SurfaceEndpoint, query seam.ReviewQuery) (seam.ReviewReply, error) {
+	if err := h.ready(ctx, string(seam.SchemaReviewQuery)+" "+string(query.Action)); err != nil {
+		return seam.ReviewReply{}, err
+	}
 	reply, err := h.read(ctx, endpoint, query)
 	if err == nil {
 		h.markReply(ctx, &reply)

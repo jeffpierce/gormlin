@@ -23,58 +23,30 @@ type Host struct {
 	feedback   *FeedbackAuthority
 	done       sync.WaitGroup
 	recoveryMu sync.Mutex
+	lifeMu     sync.Mutex // guards starting the executor against Close
+	started    bool
 	coAuthors  func() []string
 }
 
+// NewHostWithCoAuthors builds the host and holds its store's gate shut. It
+// reads nothing: Load reads the retained runs, settles what the last stop left
+// running and starts the executor. Composition calls Load in the background
+// once the chat is up; a request that arrives first waits for it a little
+// (load_gate.go), and starts it if nobody has.
 func NewHostWithCoAuthors(ctx context.Context, store *Store, editor EditorReader, feedback *FeedbackAuthority, coAuthors func() []string) (*Host, error) {
 	if store == nil || store.book == nil {
 		return nil, errors.New("review: host needs a store with retained run files")
 	}
 	lifetime, cancel := context.WithCancel(ctx)
 	h := &Host{Store: store, ctx: lifetime, cancel: cancel, wake: make(chan struct{}, 1), editor: editor, feedback: feedback, coAuthors: coAuthors}
-	// An effect that was running when the last host stopped has no retained
-	// outcome: its proposal becomes interrupted and says so.
-	err := store.book.with(func() error {
-		if err := store.interruptFeedbackLocked(); err != nil {
-			return err
-		}
-		moved := map[string]bool{}
-		for _, a := range store.book.actions {
-			if a.State != "running" && a.State != "ref_pending" && a.State != "repairing_revert" && a.State != "cancel_requested" || moved[a.ProposalID] {
-				continue
-			}
-			moved[a.ProposalID] = true
-			row, e := store.book.proposal(a.ProposalID, "")
-			if e != nil {
-				return e
-			}
-			next := "interrupted"
-			if row.Proposal.State == "reverting" || row.Proposal.State == "revert_interrupted" {
-				next = "revert_interrupted"
-			}
-			store.book.move(row, next)
-			store.log.Info("review effect interrupted by host stop", "module", "review", "receipt", true, "proposal_id", a.ProposalID, "task_id", a.Task, "action_state", a.State, "state", next)
-		}
-		for _, a := range store.book.actions {
-			switch a.State {
-			case "running", "ref_pending", "launching", "reconciling", "repairing_index", "repairing_revert", "cancel_requested":
-				store.book.setAction(a, "interrupted", "", "Host stopped before the effect outcome was retained; inspect its exact receipt before another effect.")
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		cancel()
-		return nil, err
-	}
-	h.done.Add(1)
-	go h.run()
-	h.notify()
+	store.book.gate.arm(func() { _ = h.Load() })
 	return h, nil
 }
 func (h *Host) Close() {
 	if h != nil {
 		h.cancel()
+		h.lifeMu.Lock() // a Load that is starting the executor has finished doing so
+		h.lifeMu.Unlock()
 		h.done.Wait()
 	}
 }
@@ -86,6 +58,9 @@ func (h *Host) notify() {
 }
 
 func (h *Host) Command(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.ReviewCommand) (seam.ReviewActionReceipt, error) {
+	if err := h.ready(ctx, string(seam.SchemaReviewCommand)+" "+string(command.Action)); err != nil {
+		return seam.ReviewActionReceipt{}, err
+	}
 	if command.Action == "request_changes" {
 		if h.feedback == nil {
 			return seam.ReviewActionReceipt{}, errors.New("review: request-changes authority unavailable")

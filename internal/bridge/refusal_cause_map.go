@@ -94,7 +94,7 @@ func refusalForCode(code seam.Code) seam.RefusalCause {
 // policy, refused by the far side, cancelled or closing. replyErrorCause logs
 // them as receipts rather than warnings; a warning means a host or page fault.
 var stateRefusals = map[seam.RefusalCause]bool{
-	seam.RefusalBusy: true, seam.RefusalQueueFull: true, seam.RefusalHostClosed: true,
+	seam.RefusalBusy: true, seam.RefusalQueueFull: true, seam.RefusalHostClosed: true, seam.RefusalStartupIncomplete: true,
 	seam.RefusalGenerationStale: true, seam.RefusalRevisionConflict: true, seam.RefusalTargetNotFound: true,
 	seam.RefusalCredentialUnavailable: true, seam.RefusalAuthRejected: true, seam.RefusalPolicyHold: true,
 	seam.RefusalProviderUnavailable: true, seam.RefusalRateLimited: true, seam.RefusalContentRefused: true,

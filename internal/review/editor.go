@@ -25,6 +25,9 @@ func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, co
 	var proposal Proposal
 	// Opening a file is a read, not a persisted review operation; unlock still
 	// pushes a run the sync below loaded or let go.
+	if err := h.ready(ctx, "Host.openEditor"); err != nil {
+		return reply, err
+	}
 	h.book.mu.Lock()
 	err := h.book.sync()
 	if err == nil {

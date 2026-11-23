@@ -81,6 +81,9 @@ func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspac
 	if s == nil || s.book == nil || s.workers == nil {
 		return Proposal{}, errors.New("review: publication authority unavailable")
 	}
+	if err := s.ready(ctx, "Store.Publish (review_publish)"); err != nil {
+		return Proposal{}, err
+	}
 	if id.OperationID == "" || id.ToolCallID == "" || !utf8.ValidString(request.Intent) || strings.TrimSpace(request.Intent) == "" || len(request.Intent) > 4096 || len(request.Paths) == 0 || len(request.Paths) > MaxFiles || len(request.FeedbackItemID) > 512 {
 		return Proposal{}, errors.New("review: invalid publication identity or manifest")
 	}
@@ -167,6 +170,9 @@ func (b *book) replay(id seam.DAGWorkerIdentity) (Proposal, bool, error) {
 func (s *Store) Read(ctx context.Context, endpoint seam.SurfaceEndpoint, proposalID seam.OpaqueID) (Proposal, error) {
 	if s == nil || s.book == nil {
 		return Proposal{}, errors.New("review: read authority unavailable")
+	}
+	if err := s.ready(ctx, "Store.Read"); err != nil {
+		return Proposal{}, err
 	}
 	var proposal Proposal
 	err := s.book.with(func() error {
