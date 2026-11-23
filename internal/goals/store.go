@@ -47,6 +47,8 @@ type Store struct {
 	rewrites map[string]*rewriteWindow
 	// watch raises the subscribers of goal writes (changes.go).
 	watch statewatch.Hub
+	// attr is the usage attribution batch and the attempt/origin -> goal index (attribution_batch.go).
+	attr attribution
 }
 
 // SetAcceptedWorkStarter is composed before goal commands are admitted.

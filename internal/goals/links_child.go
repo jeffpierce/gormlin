@@ -86,12 +86,25 @@ func (s *Store) linkChildRecordRev(goalID seam.OpaqueID, link childRecord, atCur
 // same provenance (nothing to add); another goal, or different provenance, is an error, never a relink. The
 // caller holds the link lock.
 func (s *Store) checkChildOwner(goalID seam.OpaqueID, link childRecord) (linked bool, err error) {
-	goals, err := s.all()
-	if err != nil {
+	if err = s.ensureAttributionIndex(); err != nil {
 		return false, err
 	}
-	owner, idx := findChild(goals, link.WorkOriginID)
-	if owner == nil {
+	ownerID, known := s.originOwnerOf(link.WorkOriginID)
+	if !known {
+		return false, nil
+	}
+	owner, err := s.load(ownerID)
+	if err != nil {
+		if isMissingGoal(err) {
+			// The goal the index named is gone, so it owns nothing.
+			s.forgetOrigin(link.WorkOriginID)
+			return false, nil
+		}
+		return false, err
+	}
+	_, idx := findChild([]*goal{owner}, link.WorkOriginID)
+	if idx < 0 {
+		s.forgetOrigin(link.WorkOriginID)
 		return false, nil
 	}
 	c := owner.body.Children[idx]
@@ -118,7 +131,11 @@ func (s *Store) linkIntoGoal(g *goal, link childRecord) (bool, error) {
 	}
 	link.State, link.LinkedAt = "outstanding", time.Now().UTC()
 	g.body.Children = append(g.body.Children, link)
-	return true, s.save(g)
+	if err := s.save(g); err != nil {
+		return true, err
+	}
+	s.noteOrigin(link.WorkOriginID, goalID)
+	return true, nil
 }
 
 // LinkGoalChildOriginToParentOperation binds an admitted child work origin to the exact parent

@@ -257,6 +257,13 @@ func (r *Runtime) GoalExecutionForOperation(ctx context.Context, id seam.OpaqueI
 func (r *Runtime) AttributeUsageAttempt(ctx context.Context, goal seam.OpaqueID, rev uint64, attempt seam.OpaqueID, role string) error {
 	return r.store.AttributeUsageAttempt(ctx, goal, rev, attempt, role)
 }
+
+// FlushUsageAttribution writes the usage memberships the store has staged in memory (goals/attribution_batch.go).
+// The host calls it at shutdown, so a clean exit loses none.
+func (r *Runtime) FlushUsageAttribution(trigger string) error {
+	return r.store.FlushAttribution(trigger)
+}
+
 func (r *Runtime) LinkGoalChildOrigin(ctx context.Context, goal seam.OpaqueID, rev uint64, origin seam.OpaqueID) error {
 	return r.store.LinkGoalChildOrigin(ctx, goal, rev, origin)
 }

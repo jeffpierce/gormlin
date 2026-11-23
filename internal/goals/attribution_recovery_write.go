@@ -141,16 +141,11 @@ func (s *Store) repairGoalUsageMembership(g *goal, repair seam.GoalUsageAttribut
 	if sel, selected := s.ops.selection(source.OperationID); selected && sel.Reason != "no_active_goal" {
 		return true, false, nil
 	}
-	goals, err := s.all()
-	if err != nil {
+	if err = s.ensureAttributionIndex(); err != nil {
 		return false, false, err
 	}
-	for _, other := range goals {
-		for _, m := range other.body.Memberships {
-			if m.AttemptID == repair.AttemptID && (other.id() != c.GoalID || m.GoalRevision != c.GoalRevision || m.WorkRole != "delegated") {
-				return true, false, nil
-			}
-		}
+	if owner, held := s.attemptOwnerOf(repair.AttemptID); held && (owner.goal != c.GoalID || owner.revision != c.GoalRevision || owner.role != "delegated") {
+		return true, false, nil
 	}
 	if !childFound {
 		s.ops.putSnapshot(seam.GoalExecutionSnapshot{OperationID: source.OperationID, GoalID: c.GoalID, GoalRevision: c.GoalRevision,
@@ -163,6 +158,9 @@ func (s *Store) repairGoalUsageMembership(g *goal, repair seam.GoalUsageAttribut
 			return false, changed, nil
 		}
 	}
-	g.body.Memberships = append(g.body.Memberships, membershipRecord{AttemptID: repair.AttemptID, GoalRevision: c.GoalRevision, WorkRole: "delegated", LinkedAt: repair.ObservedAt.UTC()})
+	rec := membershipRecord{AttemptID: repair.AttemptID, GoalRevision: c.GoalRevision, WorkRole: "delegated", LinkedAt: repair.ObservedAt.UTC()}
+	g.body.Memberships = append(g.body.Memberships, rec)
+	// Staged as well as appended: the caller's save settles it, and a failed save leaves it to the flush timer.
+	s.stageMembership(g.id(), rec)
 	return false, true, nil
 }

@@ -115,6 +115,8 @@ type goal struct {
 	// read is the file as it was read from disk, or as it was last written;
 	// a save that would write the same again is skipped.
 	read jobfiles.Job
+	// trigger names why a save that writes staged usage memberships was made (attribution_batch.go).
+	trigger string
 }
 
 func (g *goal) id() seam.OpaqueID { return seam.OpaqueID(g.job.ID) }
