@@ -44,7 +44,7 @@ func (s *Store) readRetained(ctx context.Context, quota *quotaOwner, stats *seed
 		}
 		stats.passes++
 		cur, visited := make(map[string]seedJob), 0
-		unreadable := 0
+		unreadable, archivedSkipped := 0, 0
 		_, counts, scanErr := s.scan(ctx, commandJobKind, func(e jobfiles.RetainedEntry) error {
 			if e.ID != "" {
 				visited++
@@ -61,6 +61,12 @@ func (s *Store) readRetained(ctx context.Context, quota *quotaOwner, stats *seed
 				return nil
 			}
 			if e.Job.Kind != commandJobKind {
+				return nil
+			}
+			if e.Archived {
+				// The quota bounds the output the hot directory retains. Archived output is bounded by the
+				// storage delete policy (Admin > Storage), so it is not counted here.
+				archivedSkipped++
 				return nil
 			}
 			job, outcome, err := s.seedJobOf(ctx, quota, e, stats)
@@ -88,6 +94,10 @@ func (s *Store) readRetained(ctx context.Context, quota *quotaOwner, stats *seed
 			continue
 		}
 		stats.jobs, stats.unreadable, stats.stampMoved = len(cur), unreadable, moved
+		if archivedSkipped > 0 {
+			s.log.Info("job output quota left out archived command jobs", "module", "jobs", "archived_skipped", archivedSkipped, "counted", len(cur),
+				"effect", "archived output is bounded by the storage delete policy, not by this quota")
+		}
 		return cur, nil
 	}
 }
