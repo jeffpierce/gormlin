@@ -112,6 +112,7 @@ func (s *Service) ContextReleased(handle int32, target seam.BrowserReadContext) 
 	if len(s.queue) >= 2*maxQueue {
 		s.releaseLocked(handle, target)
 		s.mu.Unlock()
+		s.changedBecause("context_released_queue_full", handle)
 		return
 	}
 	s.queue = append(s.queue, s.inboundLocked(seam.WebMCPPageMessage{Handle: handle, Context: target, Type: internalReleased}))
@@ -139,13 +140,19 @@ func (s *Service) RendererGone(handle int32) {
 		s.mu.Unlock()
 		return
 	}
+	moved := false
 	if e := s.entries[handle]; e != nil {
 		s.clearLocked(e, seam.WebMCPCauseRendererGone, seam.WebMCPCauseRendererGone)
+		moved = true
 	}
 	if c := s.byTab[handle]; c != nil {
 		s.terminateLocked(c, nil, fail(seam.CodeWebMCPContextGone, seam.WebMCPCauseRendererGone, ""))
+		moved = true
 	}
 	s.mu.Unlock()
+	if moved {
+		s.changedBecause(seam.WebMCPCauseRendererGone, handle)
+	}
 }
 
 // TabClosed forgets the tab. The join calls it when a tab closes.
@@ -156,18 +163,25 @@ func (s *Service) TabClosed(handle int32) {
 		s.mu.Unlock()
 		return
 	}
+	moved := false
 	if e := s.entries[handle]; e != nil {
 		s.clearLocked(e, "", seam.WebMCPCauseTabClosed)
 		delete(s.entries, handle)
+		moved = true
 	}
 	if previous, held := s.slots[handle]; held {
 		s.completeIngressLocked(previous)
 		delete(s.slots, handle)
+		moved = true
 	}
 	if c := s.byTab[handle]; c != nil {
 		s.terminateLocked(c, nil, fail(seam.CodeWebMCPContextGone, seam.WebMCPCauseTabClosed, ""))
+		moved = true
 	}
 	s.mu.Unlock()
+	if moved {
+		s.changedBecause(seam.WebMCPCauseTabClosed, handle)
+	}
 }
 
 // Final stop still accepts settlement while an exact reservation exists. Once

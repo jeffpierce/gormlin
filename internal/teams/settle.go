@@ -15,7 +15,7 @@ func (s *Store) Settle(ctx context.Context, deliveryID string, receipt DeliveryR
 		return fmt.Errorf("teams: invalid delivery receipt state %q", receipt.State)
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.release()
 	if err := s.loadLocked(); err != nil {
 		return err
 	}
@@ -53,6 +53,7 @@ func (s *Store) Settle(ctx context.Context, deliveryID string, receipt DeliveryR
 		item.SettledAt = nil
 	}
 	refreshMessageState(rec)
+	s.dirty = true
 	s.log.Info("teams.delivery_settled", "message_id", rec.m.MessageID, "delivery_id", deliveryID, "state", receipt.State, "operation_id", receipt.OperationID, "cause", receipt.Error)
 	return nil
 }

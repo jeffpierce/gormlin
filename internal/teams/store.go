@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
@@ -28,6 +29,10 @@ type Store struct {
 	chains   map[string]*chain          // channel id -> agent-post chain since the operator's last post, this process only
 
 	lastError string // most recent reconcile failure; shown in diagnostics
+
+	// dirty is set under mu by every section that changes what the Teams view shows; release() pushes it after unlock.
+	dirty bool
+	sink  atomic.Pointer[sinkBox]
 }
 
 func NewStore(l *homes.Homes, log *slog.Logger) *Store {
@@ -125,7 +130,7 @@ func (s *Store) AdmitChannelSnapshot(ctx context.Context, req MessageRequest, re
 // deliveries that still need a wake.
 func (s *Store) admitLocked(message *Message, req MessageRequest, recipients []Recipient, channelRevision int64, memberIDs []string, now time.Time) ([]Delivery, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.release()
 	if err := s.loadLocked(); err != nil {
 		return nil, err
 	}

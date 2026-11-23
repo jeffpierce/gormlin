@@ -58,18 +58,49 @@ func NewManager(life context.Context, dataRoot string, log *slog.Logger) *Manage
 	return m
 }
 
+// Status reads the panel. A read that finds the server's answer has moved (a
+// verify that now says signed out) tells every other window once.
 func (m *Manager) Status(ctx context.Context) (seam.MS365Status, error) {
+	status, moved := m.status(ctx)
+	if moved {
+		m.push("status_read_found_change")
+	}
+	return status, nil
+}
+
+func (m *Manager) status(ctx context.Context) (status seam.MS365Status, moved bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	before := m.viewLocked()
+	defer func() { moved = m.viewLocked() != before }()
 	if m.cancelIn == nil && m.state != "error" {
 		m.refreshLocked(ctx, "status")
 	}
-	return m.snapshotLocked(), nil
+	return m.snapshotLocked(), false
 }
 
+// Do runs one action. Whatever the action changed in what the panel shows (a
+// verify, a sign-out, a configure, a sign-in starting, or a refusal that left an
+// error cause) is pushed once after the lock is released, so a second window or
+// the phone follows without having sent the action.
 func (m *Manager) Do(ctx context.Context, req seam.MS365ActionRequest) (seam.MS365Status, error) {
+	status, moved, err := m.do(ctx, req)
+	if moved {
+		m.push("action_" + string(req.Action))
+	}
+	return status, err
+}
+
+func (m *Manager) do(ctx context.Context, req seam.MS365ActionRequest) (status seam.MS365Status, moved bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	before := m.viewLocked()
+	defer func() { moved = m.viewLocked() != before }()
+	status, err = m.doLocked(ctx, req)
+	return status, false, err
+}
+
+func (m *Manager) doLocked(ctx context.Context, req seam.MS365ActionRequest) (seam.MS365Status, error) {
 	op := string(seam.NewOpaqueID())
 	m.op = op
 	m.log.Info("ms365 action requested", "module", "mcp.ms365", "operation_id", op, "action", string(req.Action), "state", m.state)

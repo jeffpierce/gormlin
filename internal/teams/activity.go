@@ -84,7 +84,7 @@ func (s *Store) MarkReadBound(ctx context.Context, principalID string, channel C
 		return MarkReadResult{}, fmt.Errorf("teams: invalid read coordinate")
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.release()
 	if err := s.loadLocked(); err != nil {
 		return MarkReadResult{}, err
 	}

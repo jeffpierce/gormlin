@@ -127,5 +127,6 @@ func (s *Store) appendLocked(d *dest, l transcriptLine) error {
 	if err := s.homes.Files.AppendJSONL(d.file, l); err != nil {
 		return fmt.Errorf("teams: append %s line to %s: %w", l.Kind, d.file, err)
 	}
+	s.dirty = true // the line is on disk: the view moved even if folding it into memory fails
 	return s.apply(d, l)
 }
