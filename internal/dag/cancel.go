@@ -20,6 +20,24 @@ func (s *Store) PendingCancels(_ context.Context, runID seam.OpaqueID) ([]Cancel
 	return out, err
 }
 
+// PendingCancelsAll lists every run's cancellations whose outcome has not been recorded, for
+// the background delivery that repeats a stop until its response is saved. It reads the
+// registry in memory, so it is cheap and never waits on a run write.
+func (s *Store) PendingCancelsAll(_ context.Context) ([]CancelWork, error) {
+	var out []CancelWork
+	err := s.readAll(func(all []*runDoc) error {
+		for _, r := range all {
+			for _, c := range r.Cancels {
+				if c.Response == "" {
+					out = append(out, CancelWork{CommandID: c.CommandID, RunID: r.RunID, TaskID: c.TaskID, AttemptID: c.AttemptID, WorkOriginID: c.WorkOriginID})
+				}
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
 func (s *Store) RecordCancelResponse(_ context.Context, runID, attemptID, commandID seam.OpaqueID, response string) error {
 	switch response {
 	case "stopped_before_admission", string(seam.CancelledBeforeStart), string(seam.CompletedBeforeCancel), string(seam.CancelEffectUnobserved), string(seam.CancelNotFound):

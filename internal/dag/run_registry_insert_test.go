@@ -38,7 +38,7 @@ func TestInsertReportsCurrentWriteDisposition(t *testing.T) {
 	if !ok || disposition.RunID != "run" || disposition.AttemptedHere || disposition.Cause == nil {
 		t.Fatalf("preflight refusal was not reported as no write: %#v", err)
 	}
-	if s.reg.writeUnknown["run"] || s.reg.runs["run"] != nil || s.catalogRevision() != priorRevision {
+	if s.reg.runs["run"] != nil || s.catalogRevision() != priorRevision {
 		t.Fatal("preflight refusal changed the run projection or catalog epoch")
 	}
 	if err = s.insert(&runDoc{RunID: "sibling", State: "running", CreatedAt: now()}); err != nil {
@@ -59,22 +59,22 @@ func TestInsertReportsCurrentWriteDisposition(t *testing.T) {
 	}
 	defer file.Close()
 	// Windows denies the replacement probe while this valid file is open: the
-	// writer was entered and refused before rename, so the outcome is unconfirmed.
+	// writer was entered and refused before rename. The outcome is settled at once by
+	// reading the file back (it still holds the first body, so the write did not land),
+	// the run carries on, and nothing is poisoned: a later insert succeeds.
 	priorRevision = s.catalogRevision()
 	err = s.insert(&runDoc{RunID: "run", State: "running", CreatedAt: now()})
 	disposition, ok = err.(*runWriteDispositionError)
-	if !ok || disposition.RunID != "run" || !disposition.AttemptedHere || disposition.Cause == nil {
-		t.Fatalf("writer entry was not reported: %#v", err)
+	if !ok || disposition.RunID != "run" || disposition.AttemptedHere || disposition.Cause == nil {
+		t.Fatalf("a write settled by reload must report no unknown outcome: %#v", err)
 	}
-	if !s.reg.writeUnknown["run"] || s.reg.runs["run"] != nil {
-		t.Fatal("uncertain create was not held outside the run projection")
+	if s.reg.runs["run"] != nil {
+		t.Fatal("a failed create entered the run projection")
 	}
-	if s.catalogRevision() <= priorRevision {
-		t.Fatal("unconfirmed create did not advance the local catalog epoch")
+	if s.catalogRevision() != priorRevision {
+		t.Fatal("a failed create advanced the catalog epoch")
 	}
-	err = s.insert(&runDoc{RunID: "other", State: "running", CreatedAt: now()})
-	disposition, ok = err.(*runWriteDispositionError)
-	if !ok || disposition.RunID != "other" || disposition.AttemptedHere {
-		t.Fatalf("earlier catalog hold was misreported as this write: %#v", err)
+	if err = s.insert(&runDoc{RunID: "other", State: "running", CreatedAt: now()}); err != nil {
+		t.Fatalf("an earlier unconfirmed write blocked an unrelated insert: %v", err)
 	}
 }

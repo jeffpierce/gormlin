@@ -30,11 +30,11 @@ func goalChildJobCanceller(jobs *jobcontrol.Authority, endpoint seam.SurfaceEndp
 	}
 }
 
-// goalDAGRunStopper stops a Jobs run the goal started with the run's own Stop.
+// goalDAGRunStopper stops a Jobs run the goal started with the run's own Stop. Stop takes the run id alone;\n// a run already stopping or over answers already_stopping or already_terminal, which is success.
 func goalDAGRunStopper(dag *dagcontrol.Service, endpoint seam.SurfaceEndpoint) goalruntime.DAGRunStopper {
 	return func(ctx context.Context, goal seam.OpaqueID, run seam.GoalDAGRunObservation, cause string) error {
 		_, err := dag.ControlDAG(ctx, seam.DAGTaskCommand{Endpoint: endpoint, Action: seam.DAGActionStopRun, RunID: run.RunID,
-			CommandID: goalEndCommandID("gormlin.goal.end-run.v1", string(goal), string(run.RunID), cause), ExpectedRunRevision: run.Revision})
+			CommandID: goalEndCommandID("gormlin.goal.end-run.v1", string(goal), string(run.RunID), cause)})
 		return err
 	}
 }

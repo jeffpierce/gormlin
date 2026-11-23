@@ -2,6 +2,7 @@ package dag
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -9,20 +10,24 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// errNotReviewHold: the task has no review hold now (already ruled, or never held).
+// A ruling on it is a success with the disposition no_review_hold, not an error.
+var errNotReviewHold = errors.New("dag: task is not held by a reviewer's verdict")
+
 func isReviewHoldAction(a seam.DAGTaskAction) bool {
 	return a == seam.DAGActionAcceptAnyway || a == seam.DAGActionRetryAt || a == seam.DAGActionCancelTask
 }
 
 // reviewTarget qualifies a ruling: the task is the one the command names,
 // still holds on a reviewer's verdict, and the expected attempt is its
-// current one. rv is the reviewer of a rejected task. A ruling that starts
+// current one (an expected attempt id from the caller is only a hint). rv is the reviewer of a rejected task. A ruling that starts
 // work on a stopped run reopens it (reviewReopen).
-func reviewTarget(r *runDoc, cmd seam.DAGTaskCommand) (x *taskDoc, a *attemptDoc, kind string, rv *taskDoc, err error) {
-	if x, a, err = controlTarget(r, cmd); err != nil {
+func (s *Store) reviewTarget(r *runDoc, cmd seam.DAGTaskCommand) (x *taskDoc, a *attemptDoc, kind string, rv *taskDoc, err error) {
+	if x, a, err = s.controlTarget(r, cmd); err != nil {
 		return nil, nil, "", nil, err
 	}
 	if kind = reviewHoldKind(r, x); kind == "" {
-		return nil, nil, "", nil, held("not_review_hold", "This task is not held by a reviewer's verdict.")
+		return nil, nil, "", nil, errNotReviewHold
 	}
 	if kind == holdKindRejected {
 		rv = reviewerOf(r, x)
@@ -32,18 +37,23 @@ func reviewTarget(r *runDoc, cmd seam.DAGTaskCommand) (x *taskDoc, a *attemptDoc
 
 // reviewHoldControl carries out accept_anyway, retry_at and cancel_task on a
 // task a reviewer's verdict holds. One path serves the operator surfaces and
-// the dag tool: the operator rules on any run, the run's parent agent on its
-// own run with a reason, and any other agent is refused (reviewRuler). Every
+// the dag tool: the operator rules on any run, an agent that may rule (mayRule) on its
+// own run (the reason is optional), and any other agent is refused (reviewRuler). Every
 // ruling writes a receipt naming who ruled on the attempt, in the run log and
 // in the debug log.
 func (s *Store) reviewHoldControl(ctx context.Context, cmd seam.DAGTaskCommand) (seam.DAGMutation, error) {
 	ctx, flushNotifications := conversation.StateNotificationScope(ctx)
 	defer flushNotifications()
-	if err := tryTaskAdmission(ctx, &s.admit); err != nil {
-		return seam.DAGMutation{}, controlNotStarted{err}
+	// accept_anyway and cancel_task only edit the saved run, so they act at once
+	// and wait for no admission. retry_at orders a new attempt, which does admit.
+	if cmd.Action == seam.DAGActionRetryAt {
+		if err := tryTaskAdmission(ctx, &s.admit); err != nil {
+			return seam.DAGMutation{}, controlNotStarted{err}
+		}
+		var notices *admissionNotices
+		ctx, notices = beginAdmissionNotices(ctx)
+		defer s.releaseAdmission(notices)
 	}
-	ctx, notices := beginAdmissionNotices(ctx)
-	defer s.releaseAdmission(notices)
 	by, err := s.reviewRuler(ctx, cmd)
 	if err != nil {
 		return seam.DAGMutation{}, err
@@ -53,7 +63,7 @@ func (s *Store) reviewHoldControl(ctx context.Context, cmd seam.DAGTaskCommand) 
 		return seam.DAGMutation{}, err
 	}
 	ctx = withRunReopen(ctx, reopen)
-	out := seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), RunID: cmd.RunID, TaskID: cmd.TaskID, AttemptID: cmd.ExpectedAttemptID}
+	out := seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), RunID: cmd.RunID, TaskID: cmd.TaskID}
 	switch cmd.Action {
 	case seam.DAGActionAcceptAnyway:
 		out.Disposition = "review_accepted"
@@ -77,14 +87,25 @@ func (s *Store) reviewHoldControl(ctx context.Context, cmd seam.DAGTaskCommand) 
 		out.Disposition = "review_retried"
 		out, err = s.retryHeldTask(ctx, cmd, by, out)
 	}
+	if errors.Is(err, errNotReviewHold) {
+		out.Disposition, err = "no_review_hold", nil
+		s.log.Info("DAG review ruling found no hold", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "action", cmd.Action, "command_id", cmd.CommandID,
+			"effect", "nothing changed; the task has no reviewer hold now (already ruled, or never held)")
+	}
+	_ = s.read(cmd.RunID, func(r *runDoc) error {
+		if t := r.task(cmd.TaskID); t != nil && out.AttemptID == "" {
+			out.AttemptID = t.Current
+		}
+		return nil
+	})
 	if marker := controlReplayFromContext(ctx); marker != nil && marker.Result.Revision != 0 {
 		out = marker.Result
 	} else {
 		out.Revision = s.catalogRevision()
 	}
-	if err == nil {
+	if err == nil && out.Disposition != "no_review_hold" {
 		s.logRunReopened(ctx, reopen, cmd.RunID, cmd.TaskID)
-		s.admissionLogger(ctx).Info("DAG review hold ruled", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "attempt_id", cmd.ExpectedAttemptID,
+		s.admissionLogger(ctx).Info("DAG review hold ruled", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID,
 			"action", cmd.Action, "ruled_by", by.Actor, "conversation_id", by.ConversationID, "standing_agent_id", by.StandingAgentID, "operation_id", by.OperationID,
 			"reason_bytes", len(by.Reason), "retry_choice", cmd.RetryChoice, "disposition", out.Disposition, "receipt", true)
 	}
@@ -92,7 +113,7 @@ func (s *Store) reviewHoldControl(ctx context.Context, cmd seam.DAGTaskCommand) 
 }
 
 func (s *Store) acceptAnyway(ctx context.Context, r *runDoc, cmd seam.DAGTaskCommand, by ruler) error {
-	x, a, kind, rv, err := reviewTarget(r, cmd)
+	x, a, kind, rv, err := s.reviewTarget(r, cmd)
 	if err != nil {
 		return err
 	}
@@ -123,7 +144,7 @@ func (s *Store) acceptAnyway(ctx context.Context, r *runDoc, cmd seam.DAGTaskCom
 }
 
 func (s *Store) cancelHeldTask(r *runDoc, cmd seam.DAGTaskCommand, by ruler) error {
-	x, a, kind, rv, err := reviewTarget(r, cmd)
+	x, a, kind, rv, err := s.reviewTarget(r, cmd)
 	if err != nil {
 		return err
 	}
@@ -176,7 +197,7 @@ func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, by r
 	if err != nil {
 		return out, err
 	}
-	x, _, kind, _, err := reviewTarget(run, cmd)
+	x, _, kind, _, err := s.reviewTarget(run, cmd)
 	if err != nil {
 		return out, err
 	}
@@ -212,7 +233,7 @@ func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, by r
 		minLevel = max(pool.Members[*member].LevelOf(), 0)
 	}
 	return out, s.admissionMutate(ctx, cmd.RunID, func(r *runDoc) error {
-		x, a, _, rv, err := reviewTarget(r, cmd)
+		x, a, _, rv, err := s.reviewTarget(r, cmd)
 		if err != nil {
 			return err
 		}

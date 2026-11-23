@@ -26,27 +26,21 @@ func (s *Store) qualifyRetry(ctx context.Context, p *conversation.WorkProducer, 
 	}
 	if run.StopRequested {
 		if !g.allowed {
-			return g, held("run_stop_requested", "This run was stopped. Only the agent that started it, from its own conversation, or the person in Board or Jobs can retry its tasks, which reopens the run.")
+			return g, held("run_stop_requested", "This run was stopped. "+notYoursText)
 		}
 		if g.reopen, err = newRunReopen(run, cmd.TaskID, g.by); err != nil {
 			return g, err
 		}
 	}
-	_, prior := run.attempt(cmd.ExpectedAttemptID)
-	if prior != nil && prior.AdmissionAborted && prior.WorkOriginID == "" && prior.State == "cancelled" {
-		if descendantAttempts(run, cmd.TaskID) {
-			return g, held("retry_descendant", "A descendant attempt already accepted this predecessor")
-		}
-		return g, nil // Retained reservation proves no executable child was published.
+	if !nativeRetryFields(cmd) && !ordinaryRetryFields(cmd) {
+		return g, s.qualifyPlainRetry(ctx, run, cmd, origin, &g)
 	}
+	// The unknown-outcome recovery retry (worker_recovery retry_native / a Board
+	// "start again" after an abandoned worker) proves the exact abandoned source
+	// with its receipts; that ceremony is its own (S3-8) and is unchanged.
 	observation, err := s.effectiveAttempt(ctx, p, run, cmd.TaskID, cmd.ExpectedAttemptID)
 	if err != nil {
 		return g, err
-	}
-	if !nativeRetryFields(cmd) && !ordinaryRetryFields(cmd) && observation.Outcome != seam.OutcomeFailed && observation.Outcome != seam.OutcomeCancelled {
-		if g.direct = directRetryKind(run.task(cmd.TaskID), observation); g.direct != "" {
-			return g, s.qualifyDirectRetry(ctx, run, cmd, origin, g)
-		}
 	}
 	return g, s.qualifySourceRetry(ctx, run, cmd, origin, observation)
 }

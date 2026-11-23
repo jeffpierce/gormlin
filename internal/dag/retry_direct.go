@@ -2,6 +2,7 @@ package dag
 
 import (
 	"context"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -20,11 +21,10 @@ const (
 	directStopSettled = "stop_settled"
 )
 
-// retryRuler says who asks for a retry and whether that caller may reopen a
-// stopped run or start an interrupted task again: the person in Board or Jobs
-// on any run, or the run's parent agent (the standing agent that submitted
-// it, in that conversation or its context-rollover successor) on its own run.
-// Any other agent, and a worker's recovery call, may not.
+// retryRuler says who asks for a retry and whether that caller may do it: the
+// person in Board or Jobs on any run, or an agent that may rule on the run (the
+// agent that started it, or any agent above it in the spawn chain up to Prime;
+// see mayRule). Any other agent, and a worker's recovery call, may not.
 func (s *Store) retryRuler(ctx context.Context, run *runDoc, cmd seam.DAGTaskCommand) (ruler, bool, error) {
 	by := commandRuler(cmd)
 	if cmd.Recovery != nil {
@@ -40,21 +40,23 @@ func (s *Store) retryRuler(ctx context.Context, run *runDoc, cmd seam.DAGTaskCom
 	if err != nil {
 		return by, false, err
 	}
-	parent, err := s.parentLineageHas(ctx, run.Parent, accepted)
-	if err != nil || !parent {
+	allowed, via, err := s.mayRule(ctx, run.Parent, accepted)
+	if err != nil || !allowed {
 		return by, false, err
 	}
 	by.ConversationID, by.StandingAgentID = accepted.ConversationID, accepted.StandingAgentID
+	s.log.Info("DAG retry authority", "module", "dag", "run_id", run.RunID, "task_id", cmd.TaskID, "via", via, "conversation_id", accepted.ConversationID, "standing_agent_id", accepted.StandingAgentID)
 	return by, true, nil
 }
 
-// directRetryKind names a retry that needs no source proof beyond the task's
-// own record, or "" when the usual source-backed rule applies.
-func directRetryKind(t *taskDoc, observation seam.ChildResultObservation) string {
+// directRetryKind names what a retry accepts about the attempt it replaces, for
+// the run log and the new attempt's record, or "" for a plain retry of a failed
+// or cancelled attempt. It reads the saved run only.
+func directRetryKind(t *taskDoc, a *attemptDoc, stalled bool) string {
 	switch {
-	case t != nil && t.State == "held" && t.Reason == reasonDispatchStalled && observation.ResultID == "":
+	case stalled:
 		return directDispatchStalled
-	case observation.Outcome == seam.OutcomeInterrupted && observation.Source.Kind != "native_local_abandon" && observation.Source.Kind != "ordinary_local_abandon":
+	case a != nil && a.State == string(seam.OutcomeInterrupted):
 		return directInterrupted
 	case t != nil && t.State == "cancelled" && (t.Reason == reasonStoppedAfterInterruption || t.Reason == reasonStoppedWhileHeld || t.Reason == reasonCancelledWhileHeld):
 		return directStopSettled
@@ -62,26 +64,64 @@ func directRetryKind(t *taskDoc, observation seam.ChildResultObservation) string
 	return ""
 }
 
-// qualifyDirectRetry accepts a direct retry from the person or the parent
-// agent when nothing of the attempt's child is still running in this process.
-func (s *Store) qualifyDirectRetry(ctx context.Context, run *runDoc, cmd seam.DAGTaskCommand, origin seam.OpaqueID, g retryGrant) error {
+// qualifyPlainRetry is the retry's one real gate: no second live paid attempt of
+// a task. It refuses, in plain words, while the task's current attempt is still
+// running or its admission is unsettled, and while its child is still active.
+// Nothing else is proven: no source-backed outcome is read from the saved
+// conversation, and no descendant or rebase check applies.
+func (s *Store) qualifyPlainRetry(ctx context.Context, run *runDoc, cmd seam.DAGTaskCommand, origin seam.OpaqueID, g *retryGrant) error {
 	if !g.allowed {
-		return held("retry_not_parent", "Only the agent that started this run, from its own conversation, or the person in Board or Jobs can start this task again.")
+		return held("retry_not_parent", "This run's tasks can be retried by the agent that started it, an agent above it in the spawn chain (up to Prime), or the operator in Board or Jobs.")
 	}
-	if g.direct == directDispatchStalled {
-		return s.qualifyStalledRetry(ctx, run, cmd, origin, g)
+	t := run.task(cmd.TaskID)
+	a := run.currentAttempt(t)
+	if a == nil {
+		return nil
 	}
-	live, err := s.originLive(ctx, origin)
-	if err != nil {
-		return err
+	if a.AdmissionPending != nil {
+		return held("admission_incomplete", "This task's child is still being admitted. Retry it after that settles, or cancel the task first.")
 	}
-	if live {
-		return held("retry_attempt_live", "This task's attempt is still running. Retry it after that attempt ends.")
+	stalled := false
+	switch {
+	case a.State == "completed":
+		return held("retry_completed", "This task's attempt already completed; there is nothing to retry.")
+	case !terminalAttempt(a.State):
+		if !s.attemptStalled(run, t, a) {
+			return held("retry_attempt_live", "This task's attempt is still running or held. Cancel it first, or retry it after it ends.")
+		}
+		active, err := s.invocationActive(ctx, origin)
+		if err != nil {
+			return err
+		}
+		if active {
+			return held("retry_attempt_live", "This task's attempt has started running. Cancel it first, or retry it after it ends.")
+		}
+		stalled = true
+	default:
+		live, err := s.originLive(ctx, origin)
+		if err != nil {
+			return err
+		}
+		if live {
+			return held("retry_attempt_live", "This task's attempt is still running. Cancel it first, or retry it after it ends.")
+		}
 	}
-	if descendantAttempts(run, cmd.TaskID) {
-		return held("retry_descendant", "A descendant attempt already accepted this predecessor")
-	}
+	g.direct = directRetryKind(t, a, stalled)
 	return nil
+}
+
+// attemptStalled reports whether the attempt was admitted but its child never
+// ran: the case dispatch_stalled used to hold. A retry replaces it and cancels
+// the stalled child (stopStalledPredecessor).
+func (s *Store) attemptStalled(run *runDoc, t *taskDoc, a *attemptDoc) bool {
+	if a.Reason == reasonDispatchStalled {
+		return true
+	}
+	if t == nil || t.Current != a.ID || a.WorkOriginID == "" || a.AdmissionAborted || a.CancelRequested || run.StopRequested || len(a.Results) > 0 || activeHold(run, a.ID) {
+		return false
+	}
+	at := admittedAt(a)
+	return !at.IsZero() && time.Since(at) >= dispatchStallAfter
 }
 
 // originLive reports whether the attempt's child may still be running here:

@@ -65,15 +65,17 @@ type DAGTaskCommand struct {
 	Action                    DAGTaskAction             `json:"action"`
 	RunID                     OpaqueID                  `json:"run_id"`
 	TaskID                    OpaqueID                  `json:"task_id"`
-	ExpectedAttemptID         OpaqueID                  `json:"expected_attempt_id"`
-	ExpectedRunRevision       int64                     `json:"expected_run_revision,omitempty"`
+	// ExpectedAttemptID is an optional hint of the attempt the caller was looking at. The host acts on the task's
+	// current attempt and logs when the hint differs. Only the unknown-outcome recovery retry reads it as the
+	// source attempt it abandoned.
+	ExpectedAttemptID OpaqueID `json:"expected_attempt_id,omitempty"`
 	// RetryChoice names one of the task's review_hold.retry_choices (retry_at only).
 	RetryChoice string `json:"retry_choice,omitempty"`
 	// Reason is the ruler's own reason for a review-hold ruling (accept_anyway,
-	// retry_at, cancel_task): optional from the operator, required from an agent.
+	// retry_at, cancel_task): optional from the operator and from an agent; cut at 4096 bytes.
 	Reason string `json:"reason,omitempty"`
 	// FromAgent marks a command the dag tool issued for an agent; a review-hold
-	// ruling from it is accepted only from the run's parent agent. Set by the host, never decoded.
+	// ruling or retry from it is accepted only from an agent that may rule on the run (the one that started it, or one above it in the spawn chain up to Prime). Set by the host, never decoded.
 	FromAgent bool `json:"-"`
 }
 type DAGQuery struct {

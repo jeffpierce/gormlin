@@ -14,16 +14,17 @@ import (
 // hold for hours (gormlin_bugs 94), so the parent's inbox never fired.
 //
 // An attempt that is admitted, current, and still has no accepted operation,
-// invocation or result after dispatchStallAfter is held with the reason
-// dispatch_stalled. The run's envelope then reads held with a cause (and the
-// alert toast says so) once nothing else in the run is live, and the task can
-// be retried or cancelled by the parent or the operator. If the child does
-// start late, the next reconcile pass clears the stall by itself.
+// invocation or result after dispatchStallAfter is only LOGGED, once, at WARN
+// ("DAG attempt dispatch stalled"). Nothing in the run changes: the task stays
+// pending and the run state is untouched, because the condition clears by itself
+// when the child starts late and a held task or run would ask a person to rule on
+// something that needs no ruling. A retry replaces the stalled attempt and
+// cancels its child (stopStalledPredecessor). A run saved by an older build with
+// the task held as dispatch_stalled is healed the same way: a late start clears it.
 //
 // Three minutes: a first turn is accepted within seconds when it is going to
 // be (the worktree is provisioned before admission, so that time is not in this
-// clock), and a late start recovers on its own, so a premature flag costs one
-// warning, while a long bound is the 9.5 hours the bug measured.
+// clock).
 const reasonDispatchStalled = "dispatch_stalled"
 
 var dispatchStallAfter = 3 * time.Minute
@@ -46,8 +47,9 @@ func admittedAt(a *attemptDoc) time.Time {
 }
 
 // observeDispatchStall decides the stall for one attempt on the run copy. It
-// reports handled when the attempt stays stalled, so the caller must not
-// recompute its state as pending, and changed when it edited the run.
+// reports handled when a stall saved by an older build stays, so the caller must
+// not recompute its state as pending, and changed when it edited the run (only to
+// clear such an old stall). A new stall edits nothing: it is a log line.
 func (s *Store) observeDispatchStall(log *slog.Logger, r *runDoc, t *taskDoc, a *attemptDoc, o observed) (handled, changed bool) {
 	if t.Current != a.ID {
 		return false, false
@@ -55,7 +57,7 @@ func (s *Store) observeDispatchStall(log *slog.Logger, r *runDoc, t *taskDoc, a 
 	if a.Reason == reasonDispatchStalled {
 		started := o.operation != "" || o.invoked || len(o.observations) > 0 || o.latest.ResultID != "" || len(a.Results) > 0
 		if !started {
-			return true, false // still unstarted (or being cancelled): stays stalled until something is observed
+			return true, false // still unstarted (or being cancelled): stays as an older build saved it until something is observed
 		}
 		a.Reason = ""
 		if t.Reason == reasonDispatchStalled {
@@ -75,16 +77,16 @@ func (s *Store) observeDispatchStall(log *slog.Logger, r *runDoc, t *taskDoc, a 
 	if started.IsZero() || time.Since(started) < dispatchStallAfter {
 		return false, false
 	}
+	if !s.stall.markWarned(a.ID) {
+		return false, false
+	}
 	waited := time.Since(started).Round(time.Second)
-	a.State, a.Reason = "held", reasonDispatchStalled
-	t.State, t.Reason = "held", reasonDispatchStalled
-	r.appendLog("dispatch_stalled", string(t.ID), string(a.ID), "no accepted provider operation after "+waited.String(), "")
 	var child seam.OpaqueID
 	if a.Admission != nil {
 		child = a.Admission.Child.ConversationID
 	}
 	log.Warn("DAG attempt dispatch stalled", "module", "dag", "run_id", r.RunID, "task_id", t.ID, "attempt_id", a.ID, "work_origin_id", a.WorkOriginID,
 		"child_conversation_id", child, "waited", waited.String(), "threshold", dispatchStallAfter.String(), "cause", "no_provider_operation_accepted",
-		"effect", "attempt and task held as dispatch_stalled; retry it to start a new attempt or cancel it; a late start clears the stall")
-	return true, true
+		"effect", "logged only: the task stays pending and the run is unchanged; a late start needs nothing, retry replaces the attempt and cancels the stalled child")
+	return false, false
 }

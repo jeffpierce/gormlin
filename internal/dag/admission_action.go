@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -45,7 +46,7 @@ var preparedAdmissions = struct {
 // before worktree provisioning. A capacity refusal has no worktree effect.
 func (s *Store) beginPreparedAdmission(ctx context.Context, runID, taskID, attemptID, commandID seam.OpaqueID) (*preparedAdmissionAction, error) {
 	for _, id := range []seam.OpaqueID{runID, taskID, attemptID, commandID} {
-		if !cancelActionID(string(id)) {
+		if !validActionID(string(id)) {
 			return nil, invalid("admission_action_scope", "The exact admission identity is unavailable.")
 		}
 	}
@@ -197,4 +198,9 @@ func (s *Store) checkPreparedAdmissionRun(ctx context.Context, run *runDoc) erro
 		}
 	}
 	return nil
+}
+
+// validActionID reports whether v is a usable identity: 1 to 512 bytes of valid UTF-8 with no NUL.
+func validActionID(v string) bool {
+	return len(v) > 0 && len(v) <= 512 && utf8.ValidString(v) && !strings.ContainsRune(v, 0)
 }

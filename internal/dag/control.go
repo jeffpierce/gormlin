@@ -12,25 +12,24 @@ func (s *Store) ControlDAG(ctx context.Context, cmd seam.DAGTaskCommand) (seam.D
 	return s.controlDAGReplay(ctx, cmd)
 }
 
+// validateControlStatic checks the command's shape. A control names the run
+// and, for a task, the task: it acts on the task's current attempt, so an
+// expected attempt id is only an optional hint (controlTarget).
 func validateControlStatic(cmd seam.DAGTaskCommand) (err error) {
 	if cmd.Action != "cancel" && cmd.Action != "retry" && cmd.Action != "stop_run" && !isReviewHoldAction(cmd.Action) {
 		return invalid("action", "DAG control action is unsupported")
 	}
 	ids := []seam.OpaqueID{cmd.CommandID, cmd.RunID}
 	if cmd.Action != "stop_run" {
-		ids = append(ids, cmd.TaskID, cmd.ExpectedAttemptID)
+		ids = append(ids, cmd.TaskID)
 	}
 	for _, id := range ids {
 		if strings.TrimSpace(string(id)) == "" || len(id) > 512 {
 			return invalid("identity", "DAG control identity is incomplete or oversized")
 		}
 	}
-	if cmd.Action == "stop_run" {
-		if err = validateRunStopShape(cmd); err != nil {
-			return err
-		}
-	} else if err = validateTaskControlShape(cmd); err != nil {
-		return err
+	if len(cmd.ExpectedAttemptID) > 512 {
+		return invalid("identity", "DAG control identity is incomplete or oversized")
 	}
 	if cmd.Recovery != nil {
 		if err = qualifyRecoveryCommand(cmd); err != nil {
@@ -49,12 +48,12 @@ func (s *Store) controlDAGCurrent(ctx context.Context, cmd seam.DAGTaskCommand) 
 			return out, recoveryErr
 		}
 	}
-	if err = s.qualifyReplayControlTarget(cmd); err != nil {
+	if err = s.qualifyControlTarget(cmd); err != nil {
 		return out, err
 	}
 	defer func() {
 		if err != nil {
-			s.log.Info("DAG control refused", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "attempt_id", cmd.ExpectedAttemptID, "action", cmd.Action, "cause", diagnosticCause(err))
+			s.log.Info("DAG control refused", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "action", cmd.Action, "command_id", cmd.CommandID, "cause", diagnosticCause(err))
 		}
 	}()
 	if cmd.Action == "stop_run" {
@@ -75,47 +74,51 @@ func (s *Store) controlDAGCurrent(ctx context.Context, cmd seam.DAGTaskCommand) 
 	return s.retryAttempt(ctx, cmd)
 }
 
-// controlTarget checks that the run is the project lead's and the expected attempt is the
-// task's current one, on a run that mutate or copyRun handed over.
-func controlTarget(r *runDoc, cmd seam.DAGTaskCommand) (*taskDoc, *attemptDoc, error) {
+// controlTarget finds the task a control names and its current attempt. The
+// control acts on the attempt that is current now; an expected attempt id from
+// a caller that read status a moment ago is only a hint, so a mismatch is one
+// INFO line and the control carries on with the current attempt.
+func (s *Store) controlTarget(r *runDoc, cmd seam.DAGTaskCommand) (*taskDoc, *attemptDoc, error) {
 	t := r.task(cmd.TaskID)
 	if t == nil {
 		return nil, nil, invalid("task_missing", "The DAG task does not exist.")
 	}
-	if t.Current != cmd.ExpectedAttemptID {
-		return nil, nil, typed(seam.CodeGenerationStale, seam.PhaseValidation, "attempt_stale", "The selected DAG attempt is stale. Refresh its current attempt.")
-	}
 	a := r.currentAttempt(t)
 	if a == nil {
-		return nil, nil, invalid("attempt_missing", "The selected DAG attempt does not exist.")
+		return nil, nil, invalid("attempt_missing", "That task has no attempt yet, so there is nothing to act on.")
+	}
+	if cmd.ExpectedAttemptID != "" && cmd.ExpectedAttemptID != t.Current {
+		s.log.Info("DAG control resolved current attempt", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "action", cmd.Action, "command_id", cmd.CommandID,
+			"expected_attempt_id", cmd.ExpectedAttemptID, "current_attempt_id", t.Current, "effect", "acted on the current attempt")
 	}
 	return t, a, nil
 }
 
-func (s *Store) requestCancel(ctx context.Context, cmd seam.DAGTaskCommand) (seam.DAGMutation, error) {
-	if err := lockAdmission(ctx, &s.activation); err != nil {
-		return seam.DAGMutation{}, controlNotStarted{err}
-	}
+func (s *Store) requestCancel(_ context.Context, cmd seam.DAGTaskCommand) (seam.DAGMutation, error) {
 	var notices []func()
-	defer s.releaseActivation(&notices)
-	out := seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), RunID: cmd.RunID, TaskID: cmd.TaskID, AttemptID: cmd.ExpectedAttemptID, Disposition: "cancel_requested"}
+	defer s.flushControlNotices(&notices)
+	out := seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), RunID: cmd.RunID, TaskID: cmd.TaskID, Disposition: "cancel_requested"}
 	err := s.mutateWithNotices(cmd.RunID, func(r *runDoc) error {
-		t, a, err := controlTarget(r, cmd)
+		t, a, err := s.controlTarget(r, cmd)
 		if err != nil {
 			return err
 		}
+		out.AttemptID = a.ID
 		if a.State == "completed" || a.State == "failed" || a.State == "cancelled" {
-			return held("cancel_terminal", "The selected DAG attempt already has a terminal outcome")
+			out.Disposition = "already_terminal"
+			return errNoChange
 		}
 		if settled, err := cancelHeldTask(r, t, a); settled {
-			if err == nil {
-				out.Disposition = "cancelled"
-				attachControlReplayMarker(ctx, r, out)
+			if err != nil {
+				out.Disposition = "already_terminal"
+				return errNoChange
 			}
-			return err
+			out.Disposition = "cancelled"
+			return nil
 		}
 		if a.CancelRequested {
-			return held("cancel_requested", "Cancellation was already requested. Refresh the saved outcome.")
+			out.Disposition = "already_cancelling"
+			return errNoChange
 		}
 		a.CancelRequested = true
 		if a.WorkOriginID != "" {
@@ -123,19 +126,19 @@ func (s *Store) requestCancel(ctx context.Context, cmd seam.DAGTaskCommand) (sea
 		}
 		r.appendLog("cancel_requested", string(cmd.TaskID), string(a.ID), "", "")
 		r.touch()
-		attachControlReplayMarker(ctx, r, out)
 		return nil
 	}, &notices)
-	if marker := controlReplayFromContext(ctx); marker != nil && marker.Result.Revision != 0 {
-		out = marker.Result
-	} else {
-		out.Revision = s.catalogRevision()
-	}
+	out.Revision = s.catalogRevision()
 	if err == nil {
-		disposition := out.Disposition
+		disposition, attempt := out.Disposition, out.AttemptID
 		notices = append(notices, func() {
-			s.log.Info("DAG cancel requested", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "attempt_id", cmd.ExpectedAttemptID, "command_id", cmd.CommandID,
-				"disposition", disposition)
+			s.log.Info("DAG cancel requested", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "attempt_id", attempt, "command_id", cmd.CommandID, "disposition", disposition)
+		})
+	} else {
+		cause := diagnosticCause(err)
+		notices = append(notices, func() {
+			s.log.Warn("DAG cancel not recorded", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "command_id", cmd.CommandID, "cause", cause,
+				"effect", "the live attempt was already asked to stop; the saved record can be repeated")
 		})
 	}
 	return out, err
@@ -165,7 +168,7 @@ func (s *Store) retryAttempt(ctx context.Context, cmd seam.DAGTaskCommand) (seam
 	if err != nil {
 		return out, err
 	}
-	_, old, err := controlTarget(run, cmd)
+	_, old, err := s.controlTarget(run, cmd)
 	if err != nil {
 		return out, err
 	}

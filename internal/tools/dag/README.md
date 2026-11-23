@@ -32,15 +32,22 @@ remain available for binding-based work. The selected GUI panel never chooses
 the parent or result destination.
 
 Submission returns a run receipt. Use `status` with its `run_id` to observe task
-attempts, dependencies and actual results. `cancel` and `retry` require the
-current `task_id` and `expected_attempt_id` returned by status. A retry creates
-a separate attempt after a failed or cancelled outcome. The agent that
-submitted the run, from its own conversation, may also retry an interrupted
-task (the retry accepts that the cut-off attempt's outcome is unknown) and the
-tasks of its run after a Stop, which reopens the run. `stop_run` takes the
-selected `run_id`; a stopped run starts nothing by itself.
-Inspect status after requesting Stop; a request receipt alone is not an
-observed cancellation outcome.
+attempts, dependencies and actual results. `cancel` and `retry` take `run_id` and
+the `task_id` from status and act on the task's current attempt (an
+`expected_attempt_id` is accepted as a hint only; the host logs `DAG control
+resolved current attempt` when it differs). `stop_run` takes the selected `run_id`
+alone, with no revision. `cancel` and `stop_run` act at once: the live workers are
+asked to stop first (log `DAG stop acting first`, then `DAG stop delivered to
+attempt` per attempt) and the saved record follows. A repeat is a success with the
+disposition `already_stopping`, `already_cancelling` or `already_terminal`. A retry
+creates a separate attempt after a failed, cancelled or interrupted outcome, or
+when the attempt's child never started (the retry cancels that child); it is
+refused only while the task's current attempt is still running or its child is
+still being admitted. A retry of a task of a stopped run reopens the run; a
+stopped run starts nothing by itself. Retry and every ruling are open to the agent
+that submitted the run, to every agent above it in the spawn chain up to Prime,
+and to the operator; a worker cannot rule on its own hold. Inspect status after
+requesting Stop; a request receipt alone is not an observed cancellation outcome.
 
 Background exec commands use `exec` with `background=true`, with retained
 output/status/cancellation through the separate `jobs` tool. They are not the
@@ -114,12 +121,13 @@ A task held by a reviewer's verdict (reviewed task rejected, or a reviewer with
 no verdict) carries `review_hold` in `status` and in Board and Jobs: the host's
 `summary` ("Held: reviewer rejected (3 attempts) · first reason"), the `actions`
 it accepts and its `retry_choices`. Agents escalate to the person only the
-holds they cannot handle themselves: the run's parent agent (the standing agent
-that submitted the run, calling from that conversation or its context-rollover
-successor) rules on its own run's holds through the dag tool, with `text` as the
-reason (required; refused as `review_ruling_reason_required` without it). Any
-other agent, including the run's workers, is refused with a typed
-`review_hold_not_parent` error naming the hold summary. The operator rules on
+holds they cannot handle themselves: the agent that submitted the run (calling
+from that conversation or its context-rollover successor), and every agent above
+it in the spawn chain up to Prime, rule on the run's holds through the dag tool,
+with `text` as the reason (optional; over 4096 bytes it is cut and logged, never
+refused). Any other agent, including the run's workers, is refused with a typed
+`review_hold_not_parent` error naming the hold summary and who may rule. The
+operator rules on
 any run from the Board stuck-run card or the Jobs task details. The rulings are:
 
 - `accept_anyway`: records an accept ruling; the reviewer completes and
@@ -129,11 +137,12 @@ any run from the Board stuck-run card or the Jobs task details. The rulings are:
   told the reasons, bypassing the two-step bound; the reviewer then judges it.
 - `cancel_task`: cancels the task, its reviewer and their unstarted dependents.
 
-Each takes `run_id`, `task_id`, `expected_attempt_id` from `status`. Every ruling
+Each takes `run_id` and `task_id` from `status` and rules on the task's current hold. A ruling
+on a task with no review hold is a success with the disposition `no_review_hold`. Every ruling
 writes `operator_ruling` on the attempt (action; actor `operator` or
 `parent_agent` with that agent's `conversation_id` and `standing_agent_id`;
 `ruling_reason`; time), an `operator_*` run-log event and a `receipt=true`
 debug line with `ruled_by` and the reason's length; a retry also writes an
 `escalation` receipt with the actor.
 
-- `rule_hold` (run_id, task_id, expected_attempt_id, text): answers a worker's open `task_hold`; `text` is what `task_hold` returns to the worker. Only the agent that submitted the run, from its own conversation (or its rollover successor), may; any other caller gets `worker_hold_not_parent` naming the hold and the hold stays open. The operator still rules in Board or Jobs. The ruling logs `DAG worker hold ruled by agent` (receipt) and the run log reads `ruling_recorded; ruled by the agent that started this run`.
+- `rule_hold` (run_id, task_id, text optional): answers a worker's current open `task_hold`; `text` is what `task_hold` returns to the worker. The agent that submitted the run (or its rollover successor) and every agent above it up to Prime may; any other caller, including the worker itself, gets `worker_hold_not_parent` naming the hold and who may rule, and the hold stays open. A repeat is a success (`already_ruled`). The operator still rules in Board or Jobs. The ruling logs `DAG worker hold ruled by agent` (receipt) and the run log reads `ruling_recorded; ruled by the agent that started this run`.

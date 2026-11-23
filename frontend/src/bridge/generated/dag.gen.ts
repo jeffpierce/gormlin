@@ -129,9 +129,8 @@ export interface DAGHoldRulingCommand {
   readonly expected_config_revision?: number;
   readonly run_id: string;
   readonly task_id: string;
-  readonly expected_attempt_id: string;
-  readonly hold_id: string;
-  readonly expected_hold_generation: number;
+  readonly expected_attempt_id?: string;
+  readonly hold_id?: string;
   readonly action: DAGHoldAction;
   readonly reply?: string;
   readonly proposal_id?: string;
@@ -315,7 +314,6 @@ export interface DAGRunStopCommand {
   readonly command_id: string;
   readonly action: DAGTaskAction;
   readonly run_id: string;
-  readonly expected_run_revision: number;
 }
 
 export interface DAGRunSummary {
@@ -362,8 +360,7 @@ export interface DAGTaskCommand {
   readonly action: DAGTaskAction;
   readonly run_id: string;
   readonly task_id: string;
-  readonly expected_attempt_id: string;
-  readonly expected_run_revision?: number;
+  readonly expected_attempt_id?: string;
   readonly retry_choice?: string;
   readonly reason?: string;
 }

@@ -21,10 +21,11 @@ const kindDAG = "dag"
 // registry is the in-process copy of every run Body. The Store mutex guards
 // it; nothing outside this file touches the files directly.
 type registry struct {
-	loaded       bool
-	runs         map[seam.OpaqueID]*runDoc
-	catalog      int64 // in-process change counter for snapshots; resets at exit
-	writeUnknown map[seam.OpaqueID]bool
+	loaded  bool
+	runs    map[seam.OpaqueID]*runDoc
+	catalog int64 // in-process change counter for snapshots; resets at exit
+	lastSeq int64 // last run sequence handed out by insert, so two inserts at once get distinct ones
+	holdSeq int64 // last worker-hold sequence handed out, so two runs opening holds at once get distinct ones
 }
 
 func (s *Store) jobs() (*jobfiles.Store, error) {
@@ -90,51 +91,12 @@ func (s *Store) persistDeferred(r *runDoc, notices *[]func()) error {
 	return err
 }
 
-// The local notification slot is set by Jobs immediately before its writer
-// enters I/O. Other notices queued during load do not describe this attempt.
+// persistDeferredAttempt writes the run file with no prior state to compare
+// (load-time repairs, log-export index). See persistRunFile.
 func (s *Store) persistDeferredAttempt(r *runDoc, notices *[]func()) (attempted bool, err error) {
-	if err = s.unknownRunLocked(r.RunID); err != nil {
-		return false, err
-	}
-	if len(s.reg.writeUnknown) >= maxUnknownRunWrites {
-		return false, held("run_write_capacity", "Too many run writes need reconciliation; retry later.")
-	}
-	jobs, err := s.jobs()
-	if err != nil {
-		return false, err
-	}
-	body, err := json.Marshal(r)
-	if err != nil {
-		return false, err
-	}
-	created := parseTime(r.CreatedAt)
-	state := envelopeState(r)
-	var notice func()
-	defer func() {
-		original := recover()
-		if notice != nil {
-			*notices = append(*notices, notice)
-			if original != nil || err != nil {
-				if s.reg.writeUnknown == nil {
-					s.reg.writeUnknown = make(map[seam.OpaqueID]bool)
-				}
-				if !s.reg.writeUnknown[r.RunID] {
-					// The observable catalog changed to an unconfirmed state even
-					// though the file outcome itself is not yet known.
-					s.reg.catalog++
-				}
-				s.reg.writeUnknown[r.RunID] = true
-			}
-		}
-		if original != nil {
-			panic(original)
-		}
-	}()
-	err = jobs.WriteDeferred(jobfiles.Job{ID: string(r.RunID), Kind: kindDAG, Title: r.Title, State: state, Cause: runCause(r, state), CreatedAt: created,
-		Owner: jobfiles.Owner{ConversationID: string(r.Parent.ConversationID), StandingAgentID: string(r.Parent.StandingAgentID)}, Body: body}, &notice)
-	return notice != nil, err
+	attempted, _, err = s.persistRunFile(r, nil, notices)
+	return attempted, err
 }
-
 func cloneRun(r *runDoc) (*runDoc, error) {
 	b, err := json.Marshal(r)
 	if err != nil {
@@ -180,9 +142,6 @@ func (s *Store) readWithNotices(id seam.OpaqueID, fn func(*runDoc) error, deferr
 	if err := s.loadLocked(&notices); err != nil {
 		return err
 	}
-	if err := s.unknownRunLocked(id); err != nil {
-		return err
-	}
 	r, ok := s.reg.runs[id]
 	if !ok {
 		return invalid("run_missing", "The DAG run does not exist.")
@@ -205,9 +164,6 @@ func (s *Store) readAll(fn func([]*runDoc) error) error {
 		flushRunNotices(&notices)
 	}()
 	if err := s.loadLocked(&notices); err != nil {
-		return err
-	}
-	if err := s.unknownCatalogLocked(); err != nil {
 		return err
 	}
 	all := make([]*runDoc, 0, len(s.reg.runs))

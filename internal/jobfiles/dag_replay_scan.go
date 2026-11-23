@@ -1,48 +1,10 @@
 package jobfiles
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"strings"
 )
-
-// scanDAGReplay never treats an unreadable envelope as proof of absence. The
-// stamp covers every mediated create, replacement, placement and deletion.
-func (s *Store) scanDAGReplay(ctx context.Context, req DAGReplayRequest) (found *Job, used, perRun int64, count int, stamp RetainedStamp, err error) {
-	stamp, err = s.ScanRetained(ctx, func(item RetainedEntry) error {
-		if item.Problem != "" {
-			return fmt.Errorf("%w: retained inventory is incomplete", ErrDAGReplayUnconfirmed)
-		}
-		if item.Job.Kind != DAGReplayKind {
-			return nil
-		}
-		r, decodeErr := validateDAGReplayRecord(item.Job)
-		if decodeErr != nil {
-			return decodeErr
-		}
-		if r.ReservedBytes > (1<<62)-used {
-			return ErrDAGReplayUnconfirmed
-		}
-		used += r.ReservedBytes
-		count++
-		if req.RunID != "" && r.RunID == req.RunID {
-			if r.ReservedBytes > (1<<62)-perRun {
-				return ErrDAGReplayUnconfirmed
-			}
-			perRun += r.ReservedBytes
-		}
-		if r.PrincipalID == req.PrincipalID && r.CommandID == req.CommandID {
-			if found != nil {
-				return ErrDAGReplayUnconfirmed
-			}
-			copy := cloneJob(item.Job)
-			found = &copy
-		}
-		return nil
-	})
-	return
-}
 
 // The delete path already owns root.mu. Preserve the run as evidence while an
 // associated original command is unsettled. A broken inventory cannot prove

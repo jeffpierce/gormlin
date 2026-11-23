@@ -94,6 +94,9 @@ func (s *Store) findLogExport(ctx context.Context, run, command seam.OpaqueID) (
 // A retry after an uncertain append returns the exact retained receipt.
 func (s *Store) keepLogExport(receipt seam.DAGLogExportReceipt) (seam.DAGLogExportReceipt, error) {
 	var notices []func()
+	rl := s.runLock(receipt.RunID) // a run write in flight finishes first; this path writes the run file under the registry lock
+	rl.Lock()
+	defer rl.Unlock()
 	s.mu.Lock()
 	defer func() {
 		original := recover()
@@ -106,9 +109,6 @@ func (s *Store) keepLogExport(receipt seam.DAGLogExportReceipt) (seam.DAGLogExpo
 		flushRunNotices(&notices)
 	}()
 	if err := s.loadLocked(&notices); err != nil {
-		return seam.DAGLogExportReceipt{}, err
-	}
-	if err := s.unknownRunLocked(receipt.RunID); err != nil {
 		return seam.DAGLogExportReceipt{}, err
 	}
 	r := s.reg.runs[receipt.RunID]
