@@ -87,6 +87,13 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 			(b.Delivery != nil && b.Delivery.State == seam.JobResultEnrolled && b.DeliveryEpoch == s.deliveryEpoch) {
 			continue
 		}
+		if b.Delivery != nil && b.Delivery.State == seam.JobResultHeld && JobResultHoldIsFinal(b.Delivery.ReasonCode) {
+			// Retrying cannot change this outcome and would read the parent transcript each pass;
+			// it was logged with its cause when it was held and waits for review.
+			s.log.Debug("job result not re-queued: delivery outcome unknown and not retried", "module", "jobs",
+				"job_id", r.JobID, "result_id", b.Delivery.ResultID, "reason", b.Delivery.ReasonCode)
+			continue
+		}
 		s.mu.Lock()
 		_, queued := s.outboxByJob[r.JobTarget]
 		s.mu.Unlock()

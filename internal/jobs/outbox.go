@@ -155,23 +155,31 @@ func (s *Store) RecordJobResultDelivery(ctx context.Context, resultID seam.Opaqu
 		return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobConflict, "retained job result changed; refresh and reconcile its exact delivery")
 	}
 	next := *r
-	next.State, next.ReasonCode, next.Publication, next.UpdatedAt = delivery.State, delivery.ReasonCode, delivery.Publication, now()
-	next.Revision++
-	b.Delivery = &next
-	if delivery.State == seam.JobResultEnrolled {
-		b.DeliveryEpoch = s.deliveryEpoch
-	} else {
-		b.DeliveryEpoch = ""
-	}
-	if err := s.saveMutation(b); err != nil {
-		return seam.JobResultOutboxRecord{}, err
-	}
-	*r = next
 	jobID := r.Result.Source.JobID
-	s.afterMutation(func() {
-		s.log.Info("job result delivery recorded", "result_id", resultID, "job_id", jobID,
-			"state", delivery.State, "reason", delivery.ReasonCode)
-	})
+	if sameHeldDelivery(*r, delivery) {
+		// The record already says exactly this: rewriting it would only move its revision and
+		// time. Free the queue slot and leave the file alone.
+		s.afterMutation(func() {
+			s.log.Debug("job result delivery unchanged; not rewritten", "module", "jobs", "result_id", resultID, "job_id", jobID, "reason", delivery.ReasonCode)
+		})
+	} else {
+		next.State, next.ReasonCode, next.Publication, next.UpdatedAt = delivery.State, delivery.ReasonCode, delivery.Publication, now()
+		next.Revision++
+		b.Delivery = &next
+		if delivery.State == seam.JobResultEnrolled {
+			b.DeliveryEpoch = s.deliveryEpoch
+		} else {
+			b.DeliveryEpoch = ""
+		}
+		if err := s.saveMutation(b); err != nil {
+			return seam.JobResultOutboxRecord{}, err
+		}
+		*r = next
+		s.afterMutation(func() {
+			s.log.Info("job result delivery recorded", "result_id", resultID, "job_id", jobID,
+				"state", delivery.State, "reason", delivery.ReasonCode)
+		})
+	}
 	if delivery.State == seam.JobResultHeld || delivery.State == seam.JobResultEnrolled {
 		// The durable record remains inspectable; free the bounded queue slot.
 		// A held parent retries later; enrollment is reconciled after restart.

@@ -77,9 +77,16 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 		return false, err
 	}
 	attempted := false
+	unchanged := false
 	defer func() {
 		if !attempted {
 			finish()
+		}
+	}()
+	// Registered before the lock so it runs after the unlock: a log handler may list jobs.
+	defer func() {
+		if unchanged {
+			s.log.Debug("job file write skipped: envelope unchanged", "module", "jobs", "job_id", job.ID, "kind", job.Kind, "state", job.State)
 		}
 	}()
 	now := time.Now().UTC()
@@ -143,6 +150,12 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 		if current.Kind != job.Kind {
 			return false, fmt.Errorf("job %s is retained for kind %q; kind %q cannot replace it", job.ID, current.Kind, job.Kind)
 		}
+	}
+	// Rewriting the envelope the index already holds changes nothing: no file write, no
+	// stamp move, no active-set or retained-scan churn, no change notice.
+	if reservation == nil && !onlyAbsent && home == Folder && s.unchangedLocked(job) {
+		unchanged = true
+		return false, nil
 	}
 	if onlyAbsent {
 		if err := s.rejectOrphanSidecarsLocked(job.ID); err != nil {

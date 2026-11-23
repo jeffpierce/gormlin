@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"github.com/jeffpierce/gormlin/internal/jobs"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -45,8 +46,10 @@ func (e *Executor) deliverJobResults(ctx context.Context, revision uint64) (held
 		delivery := seam.JobResultDelivery{State: seam.JobResultEnrolled, Publication: &pub}
 		if deliveryErr != nil {
 			delivery.State, delivery.ReasonCode, delivery.Publication = seam.JobResultHeld, jobDeliveryReason("publication", deliveryErr), row.Publication
-			// A parent that no longer exists is waited for (it may come back from the archive), not retried.
-			held = held || !conversationMissing(deliveryErr)
+			// A parent that no longer exists is waited for (it may come back from the archive), not retried;
+			// neither is a wake whose outcome is unknown (claimed or withdrawn): trying again returns the same
+			// refusal, so it is held for review rather than retried every backoff.
+			held = held || !(conversationMissing(deliveryErr) || jobs.JobResultHoldIsFinal(delivery.ReasonCode))
 		}
 		_, recordErr := e.jobResults.RecordJobResultDelivery(ctx, row.ResultID, row.Revision, delivery)
 		if recordErr != nil {
@@ -70,6 +73,11 @@ func (e *Executor) deliverJobResults(ctx context.Context, revision uint64) (held
 				fields = append(fields, "cause", boundedError(deliveryErr))
 			}
 			e.log.Info("job result delivery observed", fields...)
+			if deliveryErr != nil && jobs.JobResultHoldIsFinal(delivery.ReasonCode) {
+				e.log.Warn("job result delivery held for review", "module", string(seam.ModuleConversation), "result_id", row.ResultID,
+					"job_id", row.Result.Source.JobID, "parent_operation_id", row.Result.Parent.OperationID, "reason", delivery.ReasonCode,
+					"cause", boundedError(deliveryErr), "effect", "the parent was not woken with this result and it is not retried; inspect the parent conversation")
+			}
 		}
 	}
 	if len(rows) == jobResultsPerPass {
