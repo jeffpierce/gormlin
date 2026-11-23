@@ -21,7 +21,7 @@ export function ChildResultProse({ client, result, child, agentName, title, onOp
 }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const read = useChildResultText(client, { result, child }, open);
+  const read = useChildResultText(client, { result, child, includeRun: true }, open);
   const content = read.phase === 'ready' ? read.texts : undefined;
   const loading = read.phase === 'queued' || read.phase === 'reading';
   const outcome = indicator(result.outcome);

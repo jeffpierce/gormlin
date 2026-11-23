@@ -8,7 +8,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const childFullTranscriptNote = "Full transcript not included; kept unchanged under this result_id and child conversation (operator: 'Open child conversation'; host: query the schema above)."
+const childFullTranscriptNote = "Full transcript not included; kept unchanged under this result_id and child conversation (operator: 'Open child conversation'; host: query the schema above with include_run)."
 
 // logChildDeliveryShape records, at the decision point, what the child produced
 // versus what the parent inbox item carries, why the final text is absent, and
@@ -45,25 +45,36 @@ func shapeChildDelivery(obs seam.ChildResultObservation) seam.ChildResultDeliver
 			HostQuerySchema: "gormlin.conversation.child-result-observation.v1", Note: childFullTranscriptNote}}
 	var final []seam.ContentBlock
 	var transcriptBlocks []seam.ContentBlock
+	responseHeld := obs.Response != nil
 	if obs.Response != nil {
-		if raw, err := json.Marshal(obs.Response); err == nil {
-			sum.TranscriptBytes = len(raw)
-		}
 		transcriptBlocks = obs.Response.Blocks
 	}
-	sum.Blocks = len(transcriptBlocks)
-	for _, b := range transcriptBlocks {
-		switch b.Type {
-		case seam.ContentBlockToolUse:
-			sum.ToolCalls++
-		case seam.ContentBlockToolResult:
-			sum.ToolResults++
-		case seam.ContentBlockReasoning:
-			sum.ReasoningBlocks++
-		case seam.ContentBlockText:
-			sum.TextBlocks++
-		default:
-			sum.OtherBlocks++
+	if k := obs.ResponseKept; k != nil {
+		// The run is in the child's transcript; the counts were taken when it was cut
+		// out of the result, and what Response still holds is the final segment.
+		responseHeld = true
+		sum.TranscriptBytes, sum.Blocks, sum.ToolCalls, sum.ToolResults = k.Bytes, k.Blocks, k.ToolCalls, k.ToolResults
+		sum.ReasoningBlocks, sum.TextBlocks, sum.OtherBlocks = k.ReasoningBlocks, k.TextBlocks, k.OtherBlocks
+	} else {
+		if obs.Response != nil {
+			if raw, err := json.Marshal(obs.Response); err == nil {
+				sum.TranscriptBytes = len(raw)
+			}
+		}
+		sum.Blocks = len(transcriptBlocks)
+		for _, b := range transcriptBlocks {
+			switch b.Type {
+			case seam.ContentBlockToolUse:
+				sum.ToolCalls++
+			case seam.ContentBlockToolResult:
+				sum.ToolResults++
+			case seam.ContentBlockReasoning:
+				sum.ReasoningBlocks++
+			case seam.ContentBlockText:
+				sum.TextBlocks++
+			default:
+				sum.OtherBlocks++
+			}
 		}
 	}
 	var reportBlocks []seam.ContentBlock
@@ -149,7 +160,7 @@ func shapeChildDelivery(obs seam.ChildResultObservation) seam.ChildResultDeliver
 	case hasText:
 		sum.FinalText = "partial"
 		sum.FinalTextNote = "The child did not complete (outcome " + string(obs.Outcome) + "). The text shown is the retained report content; it is not a finished answer."
-	case obs.Response == nil:
+	case !responseHeld:
 		sum.FinalTextNote = "The child reported no assistant content at all (outcome " + string(obs.Outcome) + "); see error/hold."
 	case obs.FinalAssistantReport != nil:
 		sum.FinalTextNote = "The canonical child result has no final assistant text; the complete transcript remains available in the child conversation."
@@ -157,7 +168,7 @@ func shapeChildDelivery(obs seam.ChildResultObservation) seam.ChildResultDeliver
 		sum.FinalTextNote = "The child's last assistant turn contained no text (outcome " + string(obs.Outcome) + "); it ended on a tool call or reasoning only. This is not a successful answer."
 	}
 	out := obs
-	out.Response = nil
+	out.Response, out.ResponseKept = nil, nil
 	out.FinalAssistantReport = nil
 	out.FinalAssistantContent = nil
 	if len(final) > 0 {

@@ -41,6 +41,10 @@ type ChildResultObservation struct {
 	DecisionID          OpaqueID               `json:"decision_id,omitempty"`
 	Outcome             Outcome                `json:"outcome"`
 	Response            *Content               `json:"response,omitempty"`
+	// ResponseKept is set when Response was cut down to the child's final
+	// segment because the whole run is kept in the child's transcript: it says
+	// where, and what the run held. A reader that needs the run reads it there.
+	ResponseKept *ChildResponseKept `json:"response_kept,omitempty"`
 	// FinalAssistantReport carries the exact host-qualified presentation source
 	// from the canonical child result. Response remains the complete transcript.
 	FinalAssistantReport  *AssistantReportReference `json:"final_assistant_report,omitempty"`
@@ -54,6 +58,21 @@ type ChildResultObservation struct {
 	// results retained before it existed carry none and read as ordinary.
 	CloseoutRolloverCommandID OpaqueID  `json:"closeout_rollover_command_id,omitempty"`
 	CreatedAt                 time.Time `json:"created_at"`
+}
+
+// ChildResponseKept names the child transcript entry that holds a result's
+// whole run (the assistant entry of OperationID in ConversationID) and counts
+// what the run held, so delivery and fan-in can describe it without reading it.
+type ChildResponseKept struct {
+	ConversationID  OpaqueID `json:"conversation_id"`
+	OperationID     OpaqueID `json:"operation_id"`
+	Blocks          int      `json:"blocks"`
+	ToolCalls       int      `json:"tool_calls"`
+	ToolResults     int      `json:"tool_results"`
+	ReasoningBlocks int      `json:"reasoning_blocks"`
+	TextBlocks      int      `json:"text_blocks"`
+	OtherBlocks     int      `json:"other_blocks"`
+	Bytes           int      `json:"bytes"`
 }
 
 type PendingChildResultPage struct {

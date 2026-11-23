@@ -5,7 +5,7 @@ import { childResultTextKey, ChildResultTextReader, type ChildResultTextTarget }
 const readers = new WeakMap<HostClient, ChildResultTextReader>();
 export function childResultTextReader(client: HostClient): ChildResultTextReader {
   let reader = readers.get(client);
-  if (!reader) { reader = new ChildResultTextReader((id) => client.readChildResultObservation(id)); readers.set(client, reader); }
+  if (!reader) { reader = new ChildResultTextReader((id, includeRun) => client.readChildResultObservation(id, includeRun)); readers.set(client, reader); }
   return reader;
 }
 

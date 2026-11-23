@@ -23,6 +23,11 @@ import (
 // of their files (conversation.LoadChildAdmissions).
 func (w *windowStartup) startBootBackground() {
 	startBootBackgroundLoads(homesJobs(w.d.homes), w.store, w.log, &w.workers)
+	// Finished children from before results were stored small are cut down in the
+	// background, a few minutes after boot and then every half hour.
+	if w.store != nil {
+		w.store.StartChildSlim(w.ctx)
+	}
 }
 
 // bootJobsIndex is the one call on the jobs store the background start needs.

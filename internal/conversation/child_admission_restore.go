@@ -70,7 +70,7 @@ func (s *Store) restoreChildAssignment(ctx context.Context, expected childOrigin
 	if err == nil {
 		if job.Kind != childJobKind || json.Unmarshal(job.Body, &retained) != nil {
 			err = fmt.Errorf("retained child assignment %s is unreadable or has another kind", newJob.ID)
-		} else if !reflect.DeepEqual(retained.Admission, expected.Admission) || !reflect.DeepEqual(retained.Command, expected.Command) ||
+		} else if !reflect.DeepEqual(retained.Admission, expected.Admission) || !sameChildCommand(retained, expected) ||
 			(expected.Delivery != nil && !reflect.DeepEqual(retained.Delivery, expected.Delivery)) {
 			err = admissionConflict("retained_child_changed", "The retained child assignment differs from the owner's exact admission.")
 		} else if !created {
@@ -114,7 +114,7 @@ func (s *Store) restoreChildAssignment(ctx context.Context, expected childOrigin
 	}
 	if existing, ok := st.origins[a.WorkOriginID]; ok {
 		st.mu.Unlock()
-		if !reflect.DeepEqual(existing.Admission, expected.Admission) || !reflect.DeepEqual(existing.Command, expected.Command) {
+		if !reflect.DeepEqual(existing.Admission, expected.Admission) || !sameChildCommand(existing, expected) {
 			return admissionConflict("retained_child_changed", "The live child assignment differs from its retained admission.")
 		}
 		return nil

@@ -119,6 +119,8 @@ func (s *Store) captureChildResult(ctx context.Context, root string, producer *W
 	if err != nil {
 		return empty, err
 	}
+	// The whole run is in the child's transcript; the result keeps the final answer and a reference.
+	obs = s.slimCapturedResult(ctx, obs)
 	if err = producer.validFor(s); err != nil {
 		return empty, err
 	}

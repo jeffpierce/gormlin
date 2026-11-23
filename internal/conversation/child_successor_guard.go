@@ -34,7 +34,7 @@ func (scope *childSuccessorScope) guard(ctx context.Context) (func() (func(), er
 		return nil, nil, childScopeUnavailable(err)
 	}
 	if err = validateRetainedChildRefusals(record); err != nil || record.Admission.Producer != scope.owner ||
-		!reflect.DeepEqual(record.Admission, scope.admission) || !reflect.DeepEqual(record.Command, scope.command) {
+		!reflect.DeepEqual(record.Admission, scope.admission) || !childCommandsMatch(record.Command, record.InputKept, scope.command, nil) {
 		return nil, nil, childScopeUnavailable(fmt.Errorf("the child assignment identity cannot be verified"))
 	}
 	lease, err := scope.store.homes.ConversationLifecycle().Acquire(ctx, scope.ids...)

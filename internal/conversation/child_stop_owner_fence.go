@@ -91,7 +91,7 @@ func (s *Store) validateChildStopAssignment(p *WorkProducer, origin seam.OpaqueI
 		}
 		projected, found = recovered, true
 	}
-	if !found || !reflect.DeepEqual(projected.Admission, retained.Admission) || !reflect.DeepEqual(projected.Command, retained.Command) {
+	if !found || !reflect.DeepEqual(projected.Admission, retained.Admission) || !sameChildCommand(projected, retained) {
 		return admissionConflict("child_stop_assignment_changed", "The retained child assignment differs from its loaded owner. Refresh and retry.")
 	}
 	return nil
