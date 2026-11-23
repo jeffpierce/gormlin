@@ -33,7 +33,7 @@ func (s *Store) claimInboxStart(ctx context.Context, cmd seam.SendCommand, opera
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.rolloverFences[cmd.ConversationID] != "" {
-		return inboxClaimRecoveryPending()
+		return inboxRolloverHold()
 	}
 	if err = f.checkInboxRehome(cmd.ConversationID); err != nil {
 		return err
@@ -50,7 +50,7 @@ func (s *Store) claimInboxStart(ctx context.Context, cmd seam.SendCommand, opera
 			return conversationMissing("inbox_item_missing")
 		}
 		if r.item.State != "pending" {
-			return journalError(seam.CodeConversationBusy, "inbox_already_claimed", "The saved message is already being delivered.")
+			return inboxClaimInProgress()
 		}
 		items = append(items, r.item)
 	}

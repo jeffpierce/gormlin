@@ -34,6 +34,8 @@ var discordRerouteBook = struct {
 	byOld        map[seam.OpaqueID]seam.OpaqueID
 	starts       map[seam.OpaqueID]int64
 	outcomes     map[seam.OpaqueID]*discordOutcomeReservation
+	// settling: a background writer is saving outcome lines (discord_delivery_reconcile.go).
+	settling bool
 }{
 	to:           map[seam.OpaqueID]seam.OpaqueID{},
 	commands:     map[seam.OpaqueID]seam.OpaqueID{},

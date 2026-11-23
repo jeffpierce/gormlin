@@ -44,13 +44,14 @@ func TestClaimIOPanicRetainsUnknownAfterWrite(t *testing.T) {
 		t.Fatal("flight lock remained held after panic")
 	}
 	f.mu.Unlock()
-	claimErr := s.RecoverInbox(ctx, target.ConversationID, nil)
-	var claimTyped seam.TypedError
-	if !errors.As(claimErr, &claimTyped) || claimTyped.UnderlyingCause.Type != "inbox_claim_io_unknown" {
-		t.Fatalf("unknown claim: %v", claimErr)
+	// The claim whose write panicked is released in memory at once; whether the
+	// abort line landed is read back from the transcript in the background.
+	if claimErr := s.RecoverInbox(ctx, target.ConversationID, nil); claimErr != nil {
+		t.Fatalf("recovery refused after a panicked claim write: %v", claimErr)
 	}
+	claimSettleWG.Wait()
 	got, ok := s.ReadInboxItem(items[0].ItemID)
-	if !ok || got.Cause != "inbox_claim_io_unknown" {
+	if !ok || got.Cause != "" || got.State != "pending" {
 		t.Fatalf("claim status: %+v", got)
 	}
 	rows, err := s.strictInboxClaimHistory(ctx, target.ConversationID, goalWakeFactName)
@@ -110,7 +111,7 @@ func TestClaimPanicInvalidationPreservesOriginalAndFinalizers(t *testing.T) {
 		t.Fatalf("panic=%v noticed=%v unlocked=%v finalized=%v", observed, noticed, unlocked, finalized)
 	}
 	got, ok := s.ReadInboxItem(items[0].ItemID)
-	if !ok || got.Cause != "inbox_claim_io_unknown" || got.ConversationID != target.ConversationID {
+	if !ok || got.Cause != "" || got.ConversationID != target.ConversationID {
 		t.Fatalf("claim status: %+v", got)
 	}
 }

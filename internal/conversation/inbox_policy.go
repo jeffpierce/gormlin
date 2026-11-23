@@ -14,10 +14,9 @@ func (s *Store) pendingInbox(ctx context.Context, conversationID seam.OpaqueID, 
 	defer flushNotifications()
 	f := s.flight()
 	f.mu.Lock()
-	if err := s.recoverInboxClaimsLocked(ctx, f, conversationID); err != nil {
-		f.mu.Unlock()
-		return nil, false, err
-	}
+	// A claim that failed is undone here; one in progress hides its items
+	// (pendingOrdered). Neither makes this read fail.
+	s.releaseStuckInboxClaimsLocked(ctx, f, conversationID)
 	if err := f.checkInboxRehome(conversationID); err != nil {
 		f.mu.Unlock()
 		return nil, false, err

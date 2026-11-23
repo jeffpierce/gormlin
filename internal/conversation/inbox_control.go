@@ -81,9 +81,6 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 		if f.rehomeAttempts[req.CommandID] != nil {
 			return out, inboxRehomeStatus(f.rehomeAttempts[req.CommandID])
 		}
-		if item.claim != nil {
-			return out, inboxClaimStatus(item.claim)
-		}
 		out.Command, out.Item = old, item.item
 		return out, nil
 	} else if !errors.Is(loadErr, errNotFound) {

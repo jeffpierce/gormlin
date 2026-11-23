@@ -10,11 +10,8 @@ func (s *Store) BindInboxAttempt(_ context.Context, ids []seam.OpaqueID, operati
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for _, id := range ids {
-		if r := f.inbox[id]; r != nil && r.claim != nil {
-			return inboxClaimStatus(r.claim)
-		}
-	}
+	// Binding the attempt is what marks the delivery as handed on, so it goes
+	// through even while the claim record is still being written.
 	for _, id := range ids {
 		if r := f.inbox[id]; r != nil && r.item.OperationID == operationID && r.item.State == "preparing" {
 			r.attempt = attemptID
@@ -35,10 +32,7 @@ func (s *Store) RecoverInbox(ctx context.Context, conversationID seam.OpaqueID, 
 	}
 	f := s.flight()
 	f.mu.Lock()
-	if err := s.recoverInboxClaimsLocked(ctx, f, conversationID); err != nil {
-		f.mu.Unlock()
-		return err
-	}
+	s.releaseStuckInboxClaimsLocked(ctx, f, conversationID)
 	var pending []reservation
 	for _, r := range f.inbox {
 		if r.item.ConversationID == conversationID && r.item.State == "preparing" {

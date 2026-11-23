@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"time"
 
@@ -74,9 +73,6 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if old, ok := f.inbox[cmd.ItemID]; ok {
-		if old.claim != nil {
-			return seam.InboxItem{}, inboxClaimStatus(old.claim)
-		}
 		if old.rehome != nil {
 			return seam.InboxItem{}, inboxRehomeStatus(old.rehome)
 		}
@@ -123,40 +119,14 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 	return s.finishInboxSubmission(ctx, f, pending)
 }
 
-// finishInboxSubmission is called under flight.mu. It keeps the original
-// command and attempted line across an uncertain append in this process.
+// finishInboxSubmission is called under flight.mu. The message is queued from
+// this process's memory; the saved copy is a review record. A write that
+// fails does not hold the message back: it is queued, with one WARN.
 func (s *Store) finishInboxSubmission(ctx context.Context, f *flightMemory, pending *inboxSubmissionAttempt) (seam.InboxItem, error) {
 	item := pending.item
-	files, err := settledFiles(s.transcriptFiles)
-	if err != nil {
-		return seam.InboxItem{}, err
-	}
-	value := inboxQueueLine{Op: inboxLineQueue, ItemID: item.ItemID, Item: &item, Send: item.Send}
-	committed := false
-	if pending.cause != nil {
-		committed, err = reconcileTranscriptFact(context.WithoutCancel(ctx), string(item.ConversationID), factInboxQueue, value, pending.cause, files)
-		if err != nil {
-			return seam.InboxItem{}, errors.Join(pending.cause, err)
-		}
-		if committed {
-			notifyActivityContext(ctx, string(item.ConversationID))
-		}
-	}
-	if !committed {
-		err = appendInboxQueuedContext(ctx, files, item)
-		if err != nil {
-			var attempted *TranscriptAppendError
-			if errors.As(err, &attempted) {
-				pending.cause = err
-			} else {
-				delete(f.inboxSubmissions, item.ItemID)
-			}
-			s.log.Error("conversation.inbox.durable_write_failed", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID, "cause", err.Error())
-			return seam.InboxItem{}, err
-		}
-	}
+	durable := s.writeInboxQueueLine(ctx, item, "queue")
 	delete(f.inboxSubmissions, item.ItemID)
-	f.inbox[item.ItemID] = &inboxRecord{item: item, principal: pending.principal, mode: pending.mode, requestIdentity: pending.requestIdentity, durable: true}
+	f.inbox[item.ItemID] = &inboxRecord{item: item, principal: pending.principal, mode: pending.mode, requestIdentity: pending.requestIdentity, durable: durable}
 	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(item.ConversationID), 0)
 	s.log.Info("conversation.inbox.submitted", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID, "origin", "operator", "state", "pending", "mode", pending.mode, "arrival_sequence", item.ArrivalSequence)
 	return item, nil
@@ -186,18 +156,33 @@ func (s *Store) EditInbox(ctx context.Context, cmd seam.InboxMutation, remove bo
 	if !ok || r.item.ConversationID != cmd.ConversationID {
 		return seam.InboxItem{}, admissionProtocol("inbox_missing", "This message is no longer queued.")
 	}
-	item := r.item
-	if r.claim != nil {
-		return item, inboxClaimStatus(r.claim)
+	// The person's own message can always be removed or edited. A claim that
+	// failed is released here; one still being written is left to notice the
+	// change and give the item up (inbox_claim_attempt.go validates it).
+	if r.claim != nil && inboxClaimStuck(r.claim) {
+		s.releaseStuckInboxClaimLocked(ctx, f, r.claim)
 	}
+	item := r.item
 	if r.rehome != nil {
 		return item, inboxRehomeStatus(r.rehome)
 	}
 	if item.State != "pending" && !(remove && item.State == "failed") {
-		return item, admissionConflict("inbox_already_prepared", "This message has entered delivery; its saved content is unchanged.")
+		if remove {
+			return item, admissionConflict("inbox_already_prepared", "This message was already handed to the model, so it cannot be taken back. It stays as sent.")
+		}
+		return item, admissionConflict("inbox_already_prepared", "This message was already handed to the model, so it cannot be changed. It stays as sent.")
+	}
+	if r.claim != nil {
+		s.log.Info("conversation.inbox.changed_during_claim", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID,
+			"claim_id", r.claim.id, "remove", remove, "effect", "the claim in progress gives this item up")
 	}
 	if cmd.ExpectedRevision != item.Revision {
-		return item, admissionConflict("inbox_item_changed", "This message changed while you were editing it. Your draft is retained; review the current message before saving again.")
+		if !remove {
+			return item, admissionConflict("inbox_item_changed", "This message changed while you were editing it. Your draft is retained; review the current message before saving again.")
+		}
+		// Removing does not depend on the revision the person last saw.
+		s.log.Info("conversation.inbox.remove_revision_ignored", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID,
+			"given_revision", cmd.ExpectedRevision, "current_revision", item.Revision)
 	}
 	state := seam.InboxStatePending
 	if remove {
@@ -239,8 +224,10 @@ func (s *Store) EditInbox(ctx context.Context, cmd seam.InboxMutation, remove bo
 			durableErr = appendInboxQueuedContext(ctx, files, item)
 		}
 		if durableErr != nil {
-			s.log.Error("conversation.inbox.durable_write_failed", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID, "cause", durableErr.Error())
-			return r.item, durableErr
+			// The change is the person's and is made in memory; the saved copy is a
+			// review record, and a restart settles a stale one (inbox_durable_restore.go).
+			s.log.Warn("conversation.inbox.durable_write_failed", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID,
+				"remove", remove, "cause", durableErr.Error(), "effect", "the change is made; the saved copy of the message still shows the old text")
 		}
 	}
 	r.item = item

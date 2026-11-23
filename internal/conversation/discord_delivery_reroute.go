@@ -21,9 +21,8 @@ func (s *Store) rerouteDiscordDelivery(ctx context.Context, endpoint seam.Surfac
 	}
 	discordProjectionCreationMu.Lock()
 	defer discordProjectionCreationMu.Unlock()
-	if err := s.reconcilePendingDiscordOutcomes(ctx); err != nil {
-		return out, err
-	}
+	// An earlier outcome whose transcript line is still unsaved does not hold a
+	// reroute back: that outcome is already recorded in memory.
 
 	for finished := map[seam.OpaqueID]bool{}; ; {
 		completed, reserved, earlier, err := lookupDiscordRerouteReservation(commandID, deliveryID)
@@ -33,9 +32,9 @@ func (s *Store) rerouteDiscordDelivery(ctx context.Context, endpoint seam.Surfac
 			return discordDeliveryByID(completed)
 		} else if reserved != nil {
 			if err := reconcileDiscordRerouteFact(ctx, reserved); err != nil {
-				return out, err
+				s.warnRerouteLineUnsaved(reserved, err)
 			}
-			return applyDiscordRerouteReservation(commandID, reserved)
+			return s.applyDiscordReroute(commandID, reserved)
 		}
 		if earlier == nil || finished[earlier.commandID] {
 			break
@@ -45,9 +44,9 @@ func (s *Store) rerouteDiscordDelivery(ctx context.Context, endpoint seam.Surfac
 		// the output.
 		finished[earlier.commandID] = true
 		if err := reconcileDiscordRerouteFact(ctx, earlier.reservation); err != nil {
-			return out, err
+			s.warnRerouteLineUnsaved(earlier.reservation, err)
 		}
-		if _, err := applyDiscordRerouteReservation(earlier.commandID, earlier.reservation); err != nil {
+		if _, err := s.applyDiscordReroute(earlier.commandID, earlier.reservation); err != nil {
 			return out, err
 		}
 		previous := deliveryID
@@ -67,7 +66,7 @@ func (s *Store) rerouteDiscordDelivery(ctx context.Context, endpoint seam.Surfac
 	original, final, rebuilt := rec.delivery, rec.final, rec.rebuilt
 	if original.Status != "pending" && original.Status != "failed" && original.Status != "interrupted" {
 		st.mu.Unlock()
-		return out, admissionProtocol("discord_reroute_state", "Only pending, failed, or interrupted Discord output can be explicitly rerouted.")
+		return out, admissionProtocol("discord_reroute_state", "This Discord reply was already sent, or is being sent, so it is not sent again. Only unsent output can be rerouted.")
 	}
 	oldKey := discordCursorKey{original.EndpointID, original.Destination.IntegrationID, original.ConversationID, original.Destination.BindingRev}
 	oldCursor := st.cursors[oldKey]
@@ -147,10 +146,31 @@ func (s *Store) rerouteDiscordDelivery(ctx context.Context, endpoint seam.Surfac
 		return seam.DiscordDelivery{}, err
 	}
 	if err := appendDiscordRerouteLineContext(ctx, deliveryID, out, commandID, cursorStart, final); err != nil {
+		// The person's reroute is decided here, in memory; only its transcript
+		// line is missing, and that is retried in the background.
 		reservation.err = err
-		return seam.DiscordDelivery{}, err
+		s.warnRerouteLineUnsaved(reservation, err)
 	}
-	return applyDiscordRerouteReservation(commandID, reservation)
+	return s.applyDiscordReroute(commandID, reservation)
+}
+
+func (s *Store) warnRerouteLineUnsaved(reservation *discordRerouteReservation, cause error) {
+	s.log.Warn("conversation.discord.reroute_line_unsaved", "module", "conversation", "delivery_id", reservation.delivery.DeliveryID,
+		"old_delivery_id", reservation.line.OldDeliveryID, "command_id", reservation.line.CommandID, "cause", cause.Error(),
+		"effect", "the reroute is applied from memory; its transcript line is retried in the background")
+	s.startDiscordRerouteFactSettle(reservation, cause)
+}
+
+// applyDiscordReroute applies a reservation. A reroute that cannot be applied
+// releases its reservation, so nothing stays blocked behind it.
+func (s *Store) applyDiscordReroute(commandID seam.OpaqueID, reservation *discordRerouteReservation) (seam.DiscordDelivery, error) {
+	out, err := applyDiscordRerouteReservation(commandID, reservation)
+	if err != nil {
+		releaseDiscordRerouteReservation(commandID, reservation)
+		s.log.Warn("conversation.discord.reroute_not_applied", "module", "conversation", "command_id", commandID,
+			"old_delivery_id", reservation.line.OldDeliveryID, "cause", err.Error())
+	}
+	return out, err
 }
 
 func cloneDiscordChunks(chunks []seam.DiscordRenderChunk) []seam.DiscordRenderChunk {

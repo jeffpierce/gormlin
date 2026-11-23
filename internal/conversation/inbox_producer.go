@@ -122,11 +122,6 @@ func readInboxWake(ctx context.Context, producer *WorkProducer, origin seam.Opaq
 		f.mu.Unlock()
 		return out, conversationMissing("inbox_item_missing")
 	}
-	if rec.claim != nil {
-		status := inboxClaimStatus(rec.claim)
-		f.mu.Unlock()
-		return out, status
-	}
 	if rec.rehome != nil {
 		status := inboxRehomeStatus(rec.rehome)
 		f.mu.Unlock()

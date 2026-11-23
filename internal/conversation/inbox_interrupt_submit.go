@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -15,16 +14,11 @@ import (
 // Order: the item is recorded in f.appending (memory only; the pending list
 // shows it to a goal runtime that is settling the cancelled turn), flight.mu is
 // released, onQueued runs (it cancels the running turn), then the queue line is
-// appended to the transcript. Only a successful append makes the item a
-// claimable inbox record, so no turn can claim a message whose queue line is not
-// on disk. A failed append keeps the attempt for an exact retry, as
-// finishInboxSubmission does.
+// appended to the transcript. The item becomes a claimable inbox record once
+// that write returns, whether or not it saved: the message is queued from this
+// process's memory and a failed write is logged (writeInboxQueueLine).
 func (s *Store) finishInterruptSubmission(ctx context.Context, f *flightMemory, pending *inboxSubmissionAttempt, onQueued func()) (seam.InboxItem, error) {
 	item := pending.item
-	files, err := settledFiles(s.transcriptFiles)
-	if err != nil {
-		return seam.InboxItem{}, err
-	}
 	if f.appending == nil {
 		f.appending = make(map[seam.OpaqueID]seam.InboxItem)
 	}
@@ -41,25 +35,12 @@ func (s *Store) finishInterruptSubmission(ctx context.Context, f *flightMemory, 
 		onQueued()
 	}
 	appendStarted := time.Now()
-	err = appendInboxQueuedContext(ctx, files, item)
+	durable := s.writeInboxQueueLine(ctx, item, "send_now")
 	appendMS := time.Since(appendStarted).Milliseconds()
 	f.mu.Lock()
 	relocked = true
 	delete(f.appending, item.ItemID)
-	if err != nil {
-		var attempted *TranscriptAppendError
-		if errors.As(err, &attempted) {
-			pending.cause = err
-			if f.inboxSubmissions == nil {
-				f.inboxSubmissions = make(map[seam.OpaqueID]*inboxSubmissionAttempt)
-			}
-			f.inboxSubmissions[item.ItemID] = pending
-		}
-		s.log.Error("conversation.inbox.durable_write_failed", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID,
-			"route", "send_now", "append_ms", appendMS, "cause", err.Error())
-		return seam.InboxItem{}, err
-	}
-	f.inbox[item.ItemID] = &inboxRecord{item: item, principal: pending.principal, mode: pending.mode, requestIdentity: pending.requestIdentity, durable: true}
+	f.inbox[item.ItemID] = &inboxRecord{item: item, principal: pending.principal, mode: pending.mode, requestIdentity: pending.requestIdentity, durable: durable}
 	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(item.ConversationID), 0)
 	s.log.Info("conversation.inbox.submitted", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID, "origin", "operator",
 		"state", "pending", "mode", pending.mode, "arrival_sequence", item.ArrivalSequence, "route", "send_now", "append_ms", appendMS)

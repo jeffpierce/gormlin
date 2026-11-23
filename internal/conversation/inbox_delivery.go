@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -56,7 +55,7 @@ func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTar
 		f.mu.Lock()
 		if f.rolloverFences[target.Conversation.ConversationID] != "" {
 			f.mu.Unlock()
-			return batch, inboxClaimRecoveryPending()
+			return batch, inboxRolloverHold()
 		}
 		if err = f.checkInboxRehome(target.Conversation.ConversationID); err != nil {
 			f.mu.Unlock()
@@ -84,9 +83,7 @@ func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTar
 		return batch, err
 	}
 	if err = insertWorkingTurn(ctx, target.OperationID, turn); err != nil {
-		if recoveryErr := s.abortInboxClaimLocked(context.WithoutCancel(ctx), f, claim); recoveryErr != nil {
-			return batch, errors.Join(inboxClaimRecoveryPending(), err, recoveryErr)
-		}
+		s.abortInboxClaimLocked(context.WithoutCancel(ctx), f, claim, "working_turn_insert_failed")
 		return batch, err
 	}
 	// Insertion is in-memory and atomic. Keeping the inbox lock through it
@@ -156,10 +153,9 @@ func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operati
 			f.mu.Unlock()
 			return false, seam.InboxItem{}, status
 		}
-		if r.claim != nil {
-			status := inboxClaimStatus(r.claim)
+		if holdErr := s.inboxClaimHoldLocked(ctx, f, r); holdErr != nil {
 			f.mu.Unlock()
-			return false, seam.InboxItem{}, status
+			return false, seam.InboxItem{}, holdErr
 		}
 		control := f.live[id]
 		if !controlNeedsUsageTime(r, control, state) {
@@ -188,10 +184,9 @@ func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operati
 			f.mu.Unlock()
 			return false, seam.InboxItem{}, status
 		}
-		if current.claim != nil {
-			status := inboxClaimStatus(current.claim)
+		if holdErr := s.inboxClaimHoldLocked(ctx, f, current); holdErr != nil {
 			f.mu.Unlock()
-			return false, seam.InboxItem{}, status
+			return false, seam.InboxItem{}, holdErr
 		}
 		currentSnapshot, snapshotErr := controlUsageSnapshot(current, currentControl)
 		if snapshotErr != nil {

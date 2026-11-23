@@ -43,6 +43,9 @@ func rehomeFixture(t *testing.T) (*Store, seam.ConversationCoordinate, seam.Conv
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The background record writers use the transcript directory; they finish
+	// before the temporary directory is removed.
+	t.Cleanup(func() { claimSettleWG.Wait(); discordSettleWG.Wait() })
 	return s, from, to
 }
 

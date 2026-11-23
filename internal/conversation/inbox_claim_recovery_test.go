@@ -3,11 +3,14 @@ package conversation
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// A claim attempt that failed with its record half written is released in memory
+// by whoever meets it next; the transcript record is completed in the background.
 func TestClaimRecoveryExactPartialFacts(t *testing.T) {
 	for _, mismatch := range []bool{false, true} {
 		t.Run(map[bool]string{false: "same", true: "mismatched_abort"}[mismatch], func(t *testing.T) {
@@ -55,17 +58,18 @@ func TestClaimRecoveryExactPartialFacts(t *testing.T) {
 			}
 			f.mu.Unlock()
 			err = s.RecoverInbox(ctx, target.ConversationID, nil)
-			if mismatch {
-				if err == nil {
-					t.Fatal("accepted mismatched abort payload")
-				}
-				if _, err := s.ListPendingInboxForConversation(ctx, target.ConversationID, ""); err == nil {
-					t.Fatal("uncertain claim exposed as an ordinary pending batch")
-				}
-				return
-			}
 			if err != nil {
 				t.Fatal(err)
+			}
+			if mismatch {
+				// The record cannot be completed (the abort line does not match), but
+				// nothing refuses: the claim is undone and the items are pending again.
+				claimSettleWG.Wait()
+				pending, err := s.ListPendingInboxForConversation(ctx, target.ConversationID, "")
+				if err != nil || len(pending) != len(items) {
+					t.Fatalf("released claim did not return its items: %d %v", len(pending), err)
+				}
+				return
 			}
 			assertClaimsAborted(t, s, target, op, items)
 			if _, ok := dispatchIntentFor(string(op)); ok {
@@ -111,7 +115,9 @@ func TestClaimAbortHistoryRequiresExactAttemptAndOrder(t *testing.T) {
 	}
 }
 
-func TestClaimAbortRefusesExistingExposure(t *testing.T) {
+// A claim whose dispatch or working-turn link already exists is only detached:
+// its claim facts stay, no abort is written, and nothing refuses.
+func TestClaimReleaseKeepsExistingExposure(t *testing.T) {
 	for _, boundary := range []seam.InboxBoundary{"next_turn", "tool_round"} {
 		t.Run(string(boundary), func(t *testing.T) {
 			ctx := context.Background()
@@ -142,11 +148,26 @@ func TestClaimAbortRefusesExistingExposure(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := s.RecoverInbox(ctx, target.ConversationID, nil); err == nil {
-				t.Fatal("exposed claim was aborted")
+			if err := s.RecoverInbox(ctx, target.ConversationID, nil); err != nil {
+				t.Fatalf("release refused: %v", err)
 			}
-			if _, err := s.ListPendingInboxForConversation(ctx, target.ConversationID, ""); err == nil {
-				t.Fatal("exposed claim returned as ordinary pending input")
+			claimSettleWG.Wait()
+			f.mu.Lock()
+			held := f.inbox[items[0].ItemID].claim
+			f.mu.Unlock()
+			if held != nil {
+				t.Fatal("exposed claim still holds its item")
+			}
+			for _, name := range []string{goalWakeFactName, jobResultWakeFact} {
+				rows, err := s.strictInboxClaimHistory(ctx, target.ConversationID, name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, raw := range rows {
+					if strings.Contains(string(raw), "claim_aborted") {
+						t.Fatalf("exposed claim was aborted: %s", raw)
+					}
+				}
 			}
 		})
 	}

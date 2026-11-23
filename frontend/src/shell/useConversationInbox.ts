@@ -11,11 +11,12 @@ import { typedErrorOf } from './transcriptModel';
 import type { SendAgainIntent } from './messageActions';
 import { BUSY_SEND_HOLD_MS, sendHoldFor } from './sendHoldTiming';
 import { reportControlMiss } from './controlMiss';
+import { removeInboxItem } from './inboxRemove';
 
 export interface PendingInboxChip {
   readonly item: InboxItem; readonly held: boolean; readonly submitting?: boolean; readonly error?: string;
 }
-type Held = { chip: PendingInboxChip; images: readonly ComposerImage[]; phase: 'held' | 'submitting' | 'unconfirmed' | 'relocated'; inFlight?: boolean; mode: 'accumulate' | 'interrupt'; timer?: ReturnType<typeof setTimeout>; noAckTimer?: ReturnType<typeof setTimeout>; unconfirmedTimer?: ReturnType<typeof setTimeout> };
+type Held = { chip: PendingInboxChip; images: readonly ComposerImage[]; phase: 'held' | 'submitting' | 'unconfirmed' | 'relocated'; inFlight?: boolean; removed?: boolean; mode: 'accumulate' | 'interrupt'; timer?: ReturnType<typeof setTimeout>; noAckTimer?: ReturnType<typeof setTimeout>; unconfirmedTimer?: ReturnType<typeof setTimeout> };
 type Announce = (level: 'polite' | 'assertive', message: string, clearIfCurrent?: string) => void;
 const WAITING_FOR_DELIVERY = 'Message saved, waiting for delivery.';
 const NOT_CONFIRMED = 'Not confirmed by Gormlin yet';
@@ -128,7 +129,8 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     try {
       const item = await client.conversationInboxSubmit(scope, itemID, local.chip.item.content, mode, route ?? undefined,
         (miss) => reportControlMiss(client, id, 'conversation.inbox.submit.v1', miss));
-      if (held.current.get(itemID) !== local) return;
+      // The person removed it while the host was taking it: remove what landed.
+      if (held.current.get(itemID) !== local) { if (local.removed) void removeInboxItem(client, scope, item).catch(() => undefined).finally(() => refresh(id)); return; }
       if (item.item_id !== itemID || !item.conversation_id) throw new Error('The host returned an incomplete submission identity.');
       clearAcknowledgementTimers(local);
       observeSendAgainItem(sendAgainIntents.current, item);
@@ -144,7 +146,7 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
       announce?.('polite', item.state === 'pending' ? WAITING_FOR_DELIVERY : `Message ${item.state}.`);
       void refresh(destination); void poll(destination);
     } catch (error) {
-      if (held.current.get(itemID) !== local) return;
+      if (held.current.get(itemID) !== local) { if (local.removed) void refresh(id); return; }
       clearAcknowledgementTimers(local);
       failSendAgain(sendAgainIntents.current, itemID);
       const typed = typedErrorOf(error);
@@ -247,13 +249,13 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
   }, [client, current, refresh, submit]);
   const remove = useCallback(async (chip: PendingInboxChip) => {
     const item = chip.item; const local = held.current.get(item.item_id);
-    if (local) {
-      if (local.phase !== 'held') throw new Error('Submission is in progress or unconfirmed. Check its saved identity before removing it.');
-      clearTimeout(local.timer); held.current.delete(item.item_id); failSendAgain(sendAgainIntents.current, item.item_id); changed(); return;
-    }
+    // The person can always take their own message back: held, being submitted, or unconfirmed.
+    if (local) { clearTimeout(local.timer); clearAcknowledgementTimers(local); held.current.delete(item.item_id); failSendAgain(sendAgainIntents.current, item.item_id); changed(); }
+    if (local?.phase === 'held') return;
+    if (local) local.removed = true;
     const controller = current.current[item.conversation_id]; const scope = controller && scopeOf(controller);
     if (!scope) return;
-    try { await client.conversationInboxRemove(scope, item); }
+    try { await removeInboxItem(client, scope, item); }
     finally { await refresh(item.conversation_id); }
   }, [client, current, refresh]);
   const chips = (id: string | null): readonly PendingInboxChip[] => id === null ? [] : [...new Map<string, PendingInboxChip>([
@@ -264,7 +266,8 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
   const cancelEdit = (chip: PendingInboxChip) => { if (held.current.get(chip.item.item_id)?.phase === 'held') void submit(chip.item.conversation_id, chip.item.item_id, 'accumulate'); };
   const restore = async (chip: PendingInboxChip, editedText?: string) => {
     const id = chip.item.conversation_id; const controller = current.current[id]; if (!controller) return;
-    if (chip.item.state === 'failed') await remove(chip);
+    const local = held.current.get(chip.item.item_id);
+    if (chip.item.state === 'failed' || (local && local.phase !== 'held')) await remove(chip);
     const text = editedText ?? chip.item.content.blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n');
     const restored = restoredInboxImages(chip.item, controller);
     mutate(id, (latest) => ({ ...latest, draft: [latest.draft, text].filter(Boolean).join('\n'), images: [...latest.images, ...restored.filter((image) => !latest.images.some((old) => old.canonical?.uri === image.canonical?.uri))] }));

@@ -24,13 +24,14 @@ export interface InboxComposerControl {
 const textOf = (chip: PendingInboxChip) => chip.item.content.blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n');
 const deliveryUncertain = (chip: PendingInboxChip) => ['host_interrupted_delivery_unknown', 'provider_handoff_unconfirmed'].includes(chip.item.cause ?? '');
 const moving = (chip: PendingInboxChip) => ['rollover_settlement_pending', 'rollover_io_unknown'].includes(chip.item.cause ?? '');
-const reconcilingClaim = (chip: PendingInboxChip) => ['inbox_claim_recovery_pending', 'inbox_claim_io_unknown'].includes(chip.item.cause ?? '');
-const saveUnknown = (chip: PendingInboxChip) => ['rollover_io_unknown', 'inbox_claim_io_unknown'].includes(chip.item.cause ?? '');
+const saveUnknown = (chip: PendingInboxChip) => chip.item.cause === 'rollover_io_unknown';
 // Still waiting to be delivered: its row says "Queued" and explains nothing of the host's checks.
 const waiting = (chip: PendingInboxChip) => !['failed', 'removed', 'cancelled'].includes(chip.item.state);
-const editable = (chip: PendingInboxChip) => !moving(chip) && !reconcilingClaim(chip) && !chip.submitting && !chip.error && (chip.held || chip.item.state === 'pending');
+// The person can always take their own waiting message back, whatever the host is saving about it; if the model already has it, the host says so in its reply.
+const removable = (chip: PendingInboxChip) => !moving(chip) && (chip.held || chip.item.state === 'pending' || Boolean(chip.submitting) || Boolean(chip.error));
+const editable = (chip: PendingInboxChip) => removable(chip) && !chip.submitting && !chip.error;
 // Opens a menu only when the menu has a control in it.
-const actionable = (chip: PendingInboxChip) => editable(chip) || !waiting(chip) || Boolean(chip.error);
+const actionable = (chip: PendingInboxChip) => removable(chip) || !waiting(chip) || Boolean(chip.error);
 
 /** A shared batch heading needs one copy of an identical passive status.
  * Every actionable item keeps its own controls and original inbox identity. */
@@ -65,13 +66,14 @@ export function PendingInboxStatus({ chip, control, subject }: { chip: PendingIn
   return <details className="pendingInbox__actions">
     <summary className="target-size" aria-label={subject ? `${word}, ${subject}, options` : undefined}><span className="pendingInbox__state">{glyph}{word}</span></summary>
     <div className="pendingInbox__actionBody">
-      {chip.item.cause && !waiting(chip) && <span>{deliveryUncertain(chip) ? 'Delivery was not confirmed. This message may already have reached the model. It will not be sent again automatically.' : saveUnknown(chip) ? 'The saved outcome is unknown. Review this conversation before trying again; this message is held.' : chip.item.cause}</span>}
+      {chip.item.cause && !waiting(chip) && <span>{deliveryUncertain(chip) ? 'This message may already have reached the model, so it is not sent again automatically.' : saveUnknown(chip) ? 'The saved outcome is unknown. Review this conversation before trying again; this message is held.' : chip.item.cause}</span>}
       {editing ? <><textarea aria-label="Edit pending message" value={draft} onChange={(event) => setDraft(event.target.value)} />
         <button type="button" disabled={busy || !canEdit} onClick={() => void act(control.edit(chip, draft))}>Save</button>
         <button type="button" disabled={busy} onClick={() => { control.cancelEdit(chip); setEditing(false); }}>Cancel edit</button>
         {!canEdit && <button type="button" disabled={busy} onClick={() => void act(control.restore(chip, draft))}>Copy edits to composer</button>}
       </> : canEdit && <button type="button" disabled={busy} onClick={() => { control.pauseEdit(chip); setDraft(textOf(chip)); setEditing(true); }}>Edit</button>}
-      {canEdit && <button type="button" disabled={busy} onClick={() => void act(control.remove(chip))}>Remove</button>}
+      {removable(chip) && <button type="button" disabled={busy} onClick={() => void act(control.remove(chip))}>Remove</button>}
+      {removable(chip) && !canEdit && !editing && <button type="button" disabled={busy} onClick={() => void act(control.restore(chip))}>Move back to composer to edit</button>}
       {(chip.item.state === 'failed' || chip.item.state === 'removed') && <button type="button" disabled={busy} onClick={() => void act(control.restore(chip))}>Restore to composer</button>}
       {chip.item.state === 'failed' && <button type="button" disabled={busy} onClick={() => void act(control.remove(chip))}>Dismiss</button>}
       {chip.error && <button type="button" disabled={busy || chip.submitting} onClick={() => void act(control.retry(chip))}>Check saved submission</button>}
