@@ -29,6 +29,7 @@ type indexBuild struct {
 	overlay map[string]*Job // id -> job written during the build; nil = removed
 	invalid string          // set when an uncertain write dropped the index mid-build
 	cause   string          // why the index is being read again (empty on the first build)
+	trigger string          // who asked for this build: boot_background, first_list, active_set_rebuild, rebuild_after_drop
 	err     error           // set when the build could not list or read the folder
 }
 
@@ -62,8 +63,14 @@ func (s *Store) awaitActiveLocked() error {
 			}
 			continue
 		}
-		b := &indexBuild{done: make(chan struct{}), overlay: map[string]*Job{}, cause: s.indexDropCause}
-		s.indexDropCause = ""
+		b := &indexBuild{done: make(chan struct{}), overlay: map[string]*Job{}, cause: s.indexDropCause, trigger: s.indexTrigger}
+		if b.trigger == "" {
+			b.trigger = "first_list"
+			if b.cause != "" {
+				b.trigger = "rebuild_after_drop"
+			}
+		}
+		s.indexDropCause, s.indexTrigger = "", ""
 		s.build = b
 		s.mu.Unlock()
 		err := s.runBuild(b)
@@ -111,6 +118,7 @@ func (s *Store) runBuild(b *indexBuild) (err error) {
 		}
 	}
 	s.active = built.index
+	activeSetLog := s.asetAdoptLocked(built.index, built.bytes, started)
 	held := time.Since(lockStart)
 	close(b.done)
 	s.mu.Unlock()
@@ -123,8 +131,11 @@ func (s *Store) runBuild(b *indexBuild) (err error) {
 		s.log.Error("job file unreadable", "module", "jobs", "file", Folder+"/"+failure.name, "error", failure.err.Error(), "effect", "job skipped; it will not appear in Jobs")
 	}
 	s.log.Info("jobs index built", "module", "jobs", "files", built.files, "bytes", built.bytes, "workers", built.workers,
-		"unreadable", unreadable, "overlaid", len(b.overlay), "rebuild_cause", b.cause,
+		"unreadable", unreadable, "overlaid", len(b.overlay), "rebuild_cause", b.cause, "trigger", b.trigger,
 		"elapsed_ms", time.Since(started).Milliseconds(), "lock_held_ms", held.Milliseconds(), "lock_held_us", held.Microseconds())
+	if activeSetLog != nil {
+		activeSetLog()
+	}
 	return nil
 }
 
@@ -227,6 +238,7 @@ func (s *Store) readEnvelopeFile(rel string) (Job, int64, error) {
 // the write is kept in the running build's overlay (if any); with no build
 // there is nothing to keep, the next build reads the file.
 func (s *Store) indexPutLocked(job Job) {
+	s.asetPutLocked(job)
 	job = cloneJob(job)
 	switch {
 	case s.active != nil:
@@ -238,6 +250,7 @@ func (s *Store) indexPutLocked(job Job) {
 
 // indexRemoveLocked records that the envelope left the active folder.
 func (s *Store) indexRemoveLocked(id string) {
+	s.asetRemoveLocked(id)
 	switch {
 	case s.active != nil:
 		delete(s.active, id)
@@ -249,6 +262,7 @@ func (s *Store) indexRemoveLocked(id string) {
 // dropIndexLocked forgets the index because a write's outcome is unknown; a
 // build running now is stale and is discarded at its swap. cause is logged.
 func (s *Store) dropIndexLocked(cause string) {
+	s.asetDropLocked(cause)
 	s.active = nil
 	s.indexDropCause = cause // logged by the next build; never log under mu (a log handler may list jobs)
 	if s.build != nil && s.build.invalid == "" {

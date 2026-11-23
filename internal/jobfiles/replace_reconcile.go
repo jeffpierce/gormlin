@@ -37,6 +37,14 @@ func (s *Store) confirmRetainedReplacement(ctx context.Context, attempted Job, a
 		return false, err
 	}
 	defer finish()
+	// Registered before the lock so it runs after the unlock: a log handler may list jobs.
+	reconciled := false
+	defer func() {
+		if reconciled {
+			s.log.Debug("jobs index entry reconciled", "module", "jobs", "job_id", attempted.ID, "state", attempted.State, "archived", archived,
+				"effect", "only this entry was updated in the index and the active set; no rebuild")
+		}
+	}()
 	s.mu.Lock()
 	home, err := s.uniqueLocked(attempted.ID, ".json")
 	wantedHome := Folder
@@ -109,6 +117,13 @@ func (s *Store) confirmRetainedReplacement(ctx context.Context, attempted Job, a
 	if !os.SameFile(info, current) || !os.SameFile(info, opened) || info.Size() != current.Size() || info.Size() != opened.Size() || !info.ModTime().Equal(current.ModTime()) || !info.ModTime().Equal(opened.ModTime()) {
 		return false, fmt.Errorf("job %s replacement changed while syncing", attempted.ID)
 	}
-	s.dropIndexLocked("replacement reconciled from disk")
+	// The bytes on disk equal the attempt (checked above), so this one id is
+	// settled in place; every other entry of the index is untouched.
+	if archived {
+		s.indexRemoveLocked(attempted.ID)
+	} else {
+		s.indexPutLocked(attempted)
+	}
+	reconciled = true
 	return true, nil
 }
