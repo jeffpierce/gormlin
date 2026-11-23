@@ -1,0 +1,25 @@
+.storage :is(h2, p, dl, ul) { margin: 0; }
+.storage__card { display: flex; flex-direction: column; gap: var(--space-md); min-width: 0; }
+.storage__field { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; }
+.storage__field label, .storage legend { color: var(--color-text-primary); font-size: var(--font-size-13); font-weight: var(--font-weight-semibold); }
+.storage__input { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
+.storage__input span { color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.storage :is(input, button) { box-sizing: border-box; min-height: var(--target-min); max-width: 100%; min-width: 0; padding: 0 var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-primary); background: var(--color-surface-sunken); font: inherit; font-size: var(--font-size-13); }
+.storage input { width: 8rem; font-family: var(--font-mono); }
+.storage input[aria-invalid="true"] { border-color: var(--color-error-text); }
+.storage button { cursor: pointer; font-weight: var(--font-weight-semibold); }
+.storage button:disabled { color: var(--color-text-secondary); cursor: not-allowed; }
+.storage .storage__primary { color: var(--color-action-primary-text); background: var(--color-action-primary-background); }
+.storage__help { color: var(--color-text-secondary); font-size: var(--font-size-12-5); overflow-wrap: anywhere; }
+.storage__error { color: var(--color-error-text); overflow-wrap: anywhere; }
+.storage__warning { color: var(--color-text-primary); font-size: var(--font-size-13); overflow-wrap: anywhere; }
+.storage__delete { margin: 0; border: 1px solid var(--color-error-text); }
+.storage__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); min-width: 0; }
+.storage__sizes { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-xs) var(--space-md); }
+.storage__sizes > div { display: contents; }
+.storage__sizes dt { color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.storage__sizes dd { margin: 0; }
+.storage__result { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; font-size: var(--font-size-13); }
+.storage__result ul { padding-left: var(--space-lg); }
+.storage :is(button, input):focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
+@media (forced-colors: active) { .storage :is(input, button) { border-color: CanvasText; } .storage input { color: FieldText; background: Field; } .storage button { color: ButtonText; background: ButtonFace; } .storage :is(button, input):focus-visible { outline-color: Highlight; } }

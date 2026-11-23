@@ -25,6 +25,7 @@ import { hostDiagnosticsRequests } from './hostDiagnosticsClient';
 import { imageImportRequests } from './imageImportClient';
 import { jobsRequests } from './jobsClient';
 import { jobFilesRequests } from './jobFilesClient';
+import { storageRequests } from './storageClient';
 import { liveControlRequests } from './liveControlClient';
 import { mcpClientRequests } from './mcpClient';
 import { ms365Requests } from './ms365Client';
@@ -104,6 +105,7 @@ export function composeClientRequests(request: ClientRequest, subscribeEvents: (
     ...imageImportRequests(request),
     ...jobsRequests(request),
     ...jobFilesRequests(request),
+    ...storageRequests(request),
     ...teamsRequests(request),
     ...heartbeatRequests(request),
     ...providerAdminRequests(request),

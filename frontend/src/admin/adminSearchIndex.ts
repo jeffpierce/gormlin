@@ -18,6 +18,7 @@ export const ADMIN_SEARCH_KEYWORDS: Readonly<Record<AdminSection, readonly strin
   integrations: ['Route pools', 'Pool', 'Fallback', 'Web search (Brave)', 'Brave API key', 'web_search', 'Palace tool faces', 'Palace profiles', 'MCP servers', 'Discord', 'Skills directories', 'Providers observed'],
   credentials: ['Credential references', 'Add credential', 'Replace key', 'Remove', 'Secure storage', 'OAuth', 'API key'],
   diagnostics: ['Recent problems', 'Errors', 'Logs', 'Host diagnostics'],
+  storage: ['Storage', 'Archive', 'Delete', 'Retention', 'Clean up', 'Run now', 'Disk space', 'Command jobs', 'Conversations', 'Transcripts'],
   usage: ['Request limits', 'Time limits', 'Money limits', 'Pricing', 'Ceilings', 'Attribution', 'Usage'],
   alerts: ['Notifications', 'Ceilings', 'Alert events', 'Channels'],
   runs: ['Holds', 'DAG', 'Runs', 'Worker controls', 'Stop diagnostics', 'Command jobs'],

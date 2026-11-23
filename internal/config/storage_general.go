@@ -1,0 +1,169 @@
+package config
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// Storage retention defaults (gormlin:166). Hours or days as the setting says; 0 means never.
+// Archiving compresses and moves a file out of the hot directories and keeps it readable.
+// Only archived command jobs are ever deleted by default; archived work jobs and archived
+// transcripts are kept until the person sets a number.
+const (
+	defaultArchiveCommandJobsAfterHours       = 24
+	defaultArchiveWorkJobsAfterDays           = 7
+	defaultArchiveTranscriptsAfterDays        = 7
+	defaultDeleteArchivedCommandJobsAfterDays = 30
+	defaultDeleteArchivedWorkJobsAfterDays    = 0
+	defaultDeleteArchivedTranscriptsAfterDays = 0
+
+	maxStorageHours = 24 * 365 * 10
+	maxStorageDays  = 365 * 10
+)
+
+// DefaultStorageSettings returns the ruled default thresholds.
+func DefaultStorageSettings() seam.StorageSettings {
+	return seam.StorageSettings{
+		ArchiveCommandJobsAfterHours:       defaultArchiveCommandJobsAfterHours,
+		ArchiveWorkJobsAfterDays:           defaultArchiveWorkJobsAfterDays,
+		ArchiveTranscriptsAfterDays:        defaultArchiveTranscriptsAfterDays,
+		DeleteArchivedCommandJobsAfterDays: defaultDeleteArchivedCommandJobsAfterDays,
+		DeleteArchivedWorkJobsAfterDays:    defaultDeleteArchivedWorkJobsAfterDays,
+		DeleteArchivedTranscriptsAfterDays: defaultDeleteArchivedTranscriptsAfterDays,
+	}
+}
+
+// storageSettings is the effective thresholds: a profile that never saved any (nil)
+// gets the defaults, and an explicit 0 stays 0 (never).
+func storageSettings(c Config) seam.StorageSettings {
+	if c.Storage == nil {
+		return DefaultStorageSettings()
+	}
+	return *c.Storage
+}
+
+func cloneStorage(value *seam.StorageSettings) *seam.StorageSettings {
+	if value == nil {
+		return nil
+	}
+	copy := *value
+	return &copy
+}
+
+type storageField struct {
+	json  string // the wire name, also what a problem names
+	label string // what the person sees on the page
+	unit  string
+	max   int
+	get   func(*seam.StorageSettings) *int
+}
+
+var storageFields = []storageField{
+	{"archive_command_jobs_after_hours", "Archive command jobs after", "hours", maxStorageHours, func(s *seam.StorageSettings) *int { return &s.ArchiveCommandJobsAfterHours }},
+	{"archive_work_jobs_after_days", "Archive child, DAG and goal jobs after", "days", maxStorageDays, func(s *seam.StorageSettings) *int { return &s.ArchiveWorkJobsAfterDays }},
+	{"archive_transcripts_after_days", "Archive conversations after", "days", maxStorageDays, func(s *seam.StorageSettings) *int { return &s.ArchiveTranscriptsAfterDays }},
+	{"delete_archived_command_jobs_after_days", "Delete archived command jobs after", "days", maxStorageDays, func(s *seam.StorageSettings) *int { return &s.DeleteArchivedCommandJobsAfterDays }},
+	{"delete_archived_work_jobs_after_days", "Delete archived child, DAG and goal jobs after", "days", maxStorageDays, func(s *seam.StorageSettings) *int { return &s.DeleteArchivedWorkJobsAfterDays }},
+	{"delete_archived_transcripts_after_days", "Delete archived conversations after", "days", maxStorageDays, func(s *seam.StorageSettings) *int { return &s.DeleteArchivedTranscriptsAfterDays }},
+}
+
+// ValidateStorageSettings returns one plain-words problem per refused field; none means admissible.
+func ValidateStorageSettings(settings seam.StorageSettings) []seam.StorageFieldProblem {
+	problems := []seam.StorageFieldProblem{}
+	for _, f := range storageFields {
+		if v := *f.get(&settings); v < 0 || v > f.max {
+			problems = append(problems, seam.StorageFieldProblem{Field: f.json,
+				Message: fmt.Sprintf("%s: enter a whole number of %s from 1 to %d, or 0 for never.", f.label, f.unit, f.max)})
+		}
+	}
+	return problems
+}
+
+func validateStorage(c Config) error {
+	if problems := ValidateStorageSettings(storageSettings(c)); len(problems) > 0 {
+		return &FieldError{Field: "storage." + problems[0].Field, Reason: problems[0].Message}
+	}
+	return nil
+}
+
+func applyStorageSettings(c Config, settings seam.StorageSettings) (Config, error) {
+	if problems := ValidateStorageSettings(settings); len(problems) > 0 {
+		return Config{}, invalidPolicy(problems[0].Message)
+	}
+	c.Storage = &settings
+	return c, nil
+}
+
+func storageChanged(before, after seam.StorageSettings) []string {
+	changed := []string{}
+	for _, f := range storageFields {
+		if *f.get(&before) != *f.get(&after) {
+			changed = append(changed, f.json)
+		}
+	}
+	return changed
+}
+
+// storageChanges renders "field old->new" for each changed field, for the log.
+func storageChanges(before, after seam.StorageSettings, changed []string) []string {
+	out := make([]string, 0, len(changed))
+	for _, f := range storageFields {
+		for _, name := range changed {
+			if name == f.json {
+				out = append(out, fmt.Sprintf("%s %d->%d", f.json, *f.get(&before), *f.get(&after)))
+			}
+		}
+	}
+	return out
+}
+
+// DefaultStorageSettings satisfies seam.StorageSettingsControl.
+func (a *Authority) DefaultStorageSettings() seam.StorageSettings { return DefaultStorageSettings() }
+
+// ReadStorageSettings is the saved retention thresholds (defaults when never saved).
+func (a *Authority) ReadStorageSettings(ctx context.Context) (seam.StorageSettings, error) {
+	snapshot, err := a.Read(ctx)
+	if err != nil {
+		return seam.StorageSettings{}, err
+	}
+	return storageSettings(snapshot.Config), nil
+}
+
+// SaveStorageSettings stores the thresholds on top of the latest stored configuration: no
+// expected revision, the last save wins. A stale-revision refusal from a concurrent writer
+// is retried on the new revision, because the person's choice does not depend on it. A refused
+// value comes back as problems and nothing is stored. Saving what is already stored writes nothing.
+func (a *Authority) SaveStorageSettings(ctx context.Context, settings seam.StorageSettings) (seam.StorageSettings, []string, []seam.StorageFieldProblem, error) {
+	before, err := a.ReadStorageSettings(ctx)
+	if err != nil {
+		return seam.StorageSettings{}, nil, nil, err
+	}
+	if problems := ValidateStorageSettings(settings); len(problems) > 0 {
+		return before, nil, problems, nil
+	}
+	changed := storageChanged(before, settings)
+	if len(changed) == 0 {
+		return before, changed, nil, nil
+	}
+	const attempts = 4
+	for attempt := 1; ; attempt++ {
+		receipt, err := a.ApplyConfig(ctx, seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(), Source: "admin-storage", Patch: seam.ConfigPatch{Storage: cloneStorage(&settings)}})
+		if err != nil {
+			return before, nil, nil, err
+		}
+		if receipt.Outcome == "applied" {
+			a.log.Info("storage settings saved", slog.String("module", "config"), slog.Any("changed", changed), slog.Any("changes", storageChanges(before, settings, changed)), slog.Any("resulting_revision", receipt.ResultingRevision))
+			return settings, changed, nil, nil
+		}
+		if receipt.ErrorCode == seam.CodeConfigStale && attempt < attempts {
+			a.log.Info("storage settings save retried on the newer configuration", slog.String("module", "config"), slog.Int("attempt", attempt), slog.Uint64("observed_revision", receipt.ObservedRevision))
+			continue
+		}
+		return before, nil, nil, seam.TypedError{Code: receipt.ErrorCode, Message: receipt.Message}
+	}
+}
+
+var _ seam.StorageSettingsControl = (*Authority)(nil)

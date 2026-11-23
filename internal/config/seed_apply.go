@@ -25,6 +25,13 @@ func applyFileConfig(cfg *Config, from map[string]string, file fileConfig) error
 		cfg.Composer = cloneComposer(file.Composer)
 		from["Composer"] = "file"
 	}
+	if file.Storage != nil {
+		if err := ValidateStorageSettings(*file.Storage); len(err) > 0 {
+			return &FieldError{Field: "storage." + err[0].Field, Reason: err[0].Message}
+		}
+		cfg.Storage = cloneStorage(file.Storage)
+		from["Storage"] = "file"
+	}
 	if file.ShowThinkingByDefault != nil {
 		cfg.HideThinkingByDefault = !*file.ShowThinkingByDefault
 		from["ShowThinkingByDefault"] = "file"

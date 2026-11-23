@@ -24,7 +24,7 @@ func (c *normalComposition) bridgeDeps(ctx context.Context) error {
 		MS365:        newMS365Preset(w.ctx, d, w.log),
 		LiveControls: c.normal.authority, HostDiagnostics: d.diagnostics,
 		DAGHolds: c.normal.dag, DAG: c.normal.dag, DAGLogs: c.normal.dag,
-		Jobs: w.jobs, JobFiles: w.jobFiles, ImageImport: c.normal.imports.Handle, Config: d.configAuthority,
+		Jobs: w.jobs, JobFiles: w.jobFiles, ImageImport: c.normal.imports.Handle, Config: d.configAuthority, Storage: d.configAuthority,
 		ProviderAdmin: providerhost.NewAdminReader(d.configAuthority, w.providers, w.log),
 		Policy:        c.d.usage, Orphans: w.store, Authority: c.normal.authority, Usage: c.d.usage, UsageHistory: c.d.usage,
 		Store: w.store, Conversations: w.store, ConversationPreferences: c.preferences, Journal: w.store, Endpoint: &w.surface.Endpoint,

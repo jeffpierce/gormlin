@@ -10,6 +10,9 @@ func configPatchCount(p seam.ConfigPatch) int {
 	if p.Composer != nil {
 		count++
 	}
+	if p.Storage != nil {
+		count++
+	}
 	if p.ModelPicker != nil {
 		count++
 	}

@@ -243,6 +243,8 @@ type ConfigPatch struct {
 	// are edited as one validated value, so a patch cannot leave an agent with a
 	// container sandbox and no image. Nil leaves it unchanged.
 	Security *SecurityConfig `json:"security,omitempty"`
+	// Storage replaces the whole retention threshold set (storage.go). Nil leaves it unchanged.
+	Storage *StorageSettings `json:"storage,omitempty"`
 }
 
 type ConfigApplyCommand struct {

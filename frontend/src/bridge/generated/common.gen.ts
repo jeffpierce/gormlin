@@ -1252,6 +1252,15 @@ export interface StartupStatus {
   readonly next_retry_at?: string;
 }
 
+export interface StorageSettings {
+  readonly archive_command_jobs_after_hours: number;
+  readonly archive_work_jobs_after_days: number;
+  readonly archive_transcripts_after_days: number;
+  readonly delete_archived_command_jobs_after_days: number;
+  readonly delete_archived_work_jobs_after_days: number;
+  readonly delete_archived_transcripts_after_days: number;
+}
+
 export type StreamEventType = 'message.started' | 'content.delta' | 'reasoning.delta' | 'tool.started' | 'tool.progress' | 'tool.completed' | 'message.completed' | 'message.failed' | 'message.cancelled';
 
 export interface SurfaceEndpoint {

@@ -109,6 +109,9 @@ func (c Config) validateBase() error {
 	if err := validateComposer(c); err != nil {
 		return err
 	}
+	if err := validateStorage(c); err != nil {
+		return err
+	}
 	if c.ThinkingLevel != seam.ProviderDefaultEffort && !seam.ValidReasoningEffort(c.ThinkingLevel) {
 		return &FieldError{Field: "ThinkingLevel", Reason: "must be provider_default or a non-empty native effort token up to 128 bytes"}
 	}

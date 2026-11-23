@@ -23,24 +23,28 @@ import (
 // Deps is everything Attach needs to wire routing. Every field is read-only
 // after Attach returns; Router does not mutate any of them.
 type Deps struct {
-	AskUser                    *askuser.Service
-	Permissions                PermissionGrants
-	Containers                 ContainerRuntime
-	DefaultBrowser             DefaultBrowser
-	WebMCP                     seam.WebMCPOperator
-	Plan                       *plan.Service
-	ComputerUse                *computeruse.Service
-	MCPGateway                 seam.MCPGateway
-	MS365                      seam.MS365Gateway
-	CodexInstall               seam.CodexInstaller
-	LiveControls               seam.LiveWorkerControl
-	DAG                        seam.DAGControl
-	DAGLogs                    seam.DAGLogExporter
-	DAGHolds                   seam.DAGHoldControl
-	Jobs                       seam.CommandJobs
-	JobFiles                   JobFileLifecycle // archive, unarchive, delete of job files (route_job_files.go)
-	ImageImport                ImageImportHandler
-	Config                     seam.ConfigControl
+	AskUser        *askuser.Service
+	Permissions    PermissionGrants
+	Containers     ContainerRuntime
+	DefaultBrowser DefaultBrowser
+	WebMCP         seam.WebMCPOperator
+	Plan           *plan.Service
+	ComputerUse    *computeruse.Service
+	MCPGateway     seam.MCPGateway
+	MS365          seam.MS365Gateway
+	CodexInstall   seam.CodexInstaller
+	LiveControls   seam.LiveWorkerControl
+	DAG            seam.DAGControl
+	DAGLogs        seam.DAGLogExporter
+	DAGHolds       seam.DAGHoldControl
+	Jobs           seam.CommandJobs
+	JobFiles       JobFileLifecycle // archive, unarchive, delete of job files (route_job_files.go)
+	ImageImport    ImageImportHandler
+	Config         seam.ConfigControl
+	// Storage and StorageSweeper serve Admin > Storage (route_storage.go). A nil sweeper is valid: the
+	// route then says plainly that cleanup is not running; settings still read and save.
+	Storage                    seam.StorageSettingsControl
+	StorageSweeper             seam.StorageSweeper
 	RequestTargets             seam.RequestTargetsReader
 	ProviderAdmin              seam.ProviderAdminReader
 	ModelAdmin                 seam.ProviderModelAdmin

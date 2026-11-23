@@ -14,6 +14,8 @@ func (r *Router) routeForWork(schema string) routeHandler {
 		return r.routeJobs
 	case SchemaJobsArchive, SchemaJobsUnarchive, SchemaJobsDelete, SchemaJobsArchived, SchemaJobsArchivedPage, SchemaJobsArchivedChildReview:
 		return r.routeJobFiles
+	case SchemaStorage:
+		return r.routeStorage
 	case SchemaOrphanInspect, SchemaOrphanRelease, SchemaNativeOrphanAbandon:
 		return r.routeOrphan
 	case SchemaGlobalWork:

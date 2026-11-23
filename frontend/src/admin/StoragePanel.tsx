@@ -1,0 +1,134 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { HostClient } from '../bridge/client';
+import type { StorageReply, StorageSettings } from '../bridge/storageClient';
+import { CodedMessage } from '../shell/CodedMessage';
+import { adminErrorText } from './adminErrorText';
+import { STORAGE_FIELDS, formatBytes, kindWord, parseWhole, skipWord, unitWord, type StorageFieldSpec, type StorageKey } from './storageWords';
+import './storage.css';
+
+type Drafts = Readonly<Record<StorageKey, string>>;
+type Problems = Readonly<Partial<Record<StorageKey, string>>>;
+
+const draftsOf = (settings: StorageSettings): Drafts =>
+  Object.fromEntries(STORAGE_FIELDS.map((field) => [field.key, String(settings[field.key])])) as Drafts;
+
+const AREAS = [['job_envelopes', 'Job records'], ['job_logs', 'Command output logs'], ['transcripts', 'Conversations'], ['archive', 'Archived (compressed)']] as const;
+
+function Field({ spec, value, problem, saved, defaultValue, disabled, onChange }: {
+  readonly spec: StorageFieldSpec; readonly value: string; readonly problem?: string; readonly saved: number; readonly defaultValue: number;
+  readonly disabled: boolean; readonly onChange: (value: string) => void;
+}) {
+  const id = `storage-${spec.key}`;
+  const now = parseWhole(value);
+  const meaning = now === undefined ? '' : now === 0 ? 'Never.' : `After ${now} ${unitWord(spec.unit, now)}.`;
+  return <div className="storage__field">
+    <label htmlFor={id}>{spec.label}</label>
+    <div className="storage__input"><input id={id} inputMode="numeric" autoComplete="off" spellCheck={false} value={value} disabled={disabled}
+      aria-invalid={problem ? true : undefined} aria-describedby={`${id}-help`} onChange={(event) => onChange(event.target.value)} /><span>{spec.unit} (0 = never)</span></div>
+    <p id={`${id}-help`} className="storage__help">{spec.help} {meaning} Default: {defaultValue === 0 ? 'never' : `${defaultValue} ${unitWord(spec.unit, defaultValue)}`}.{saved !== now && now !== undefined ? ' Not saved yet.' : ''}</p>
+    {problem && <p role="alert" className="storage__error">{problem}</p>}
+  </div>;
+}
+
+function SweepResult({ reply }: { readonly reply: StorageReply }) {
+  const sweep = reply.sweep;
+  if (!sweep) return reply.message ? <p role="status" className="storage__result">{reply.message}</p> : null;
+  return <div role="status" className="storage__result">
+    <p>{sweep.message || `Archived ${sweep.archived}, deleted ${sweep.deleted}${sweep.failed ? `, ${sweep.failed} failed (they will be tried again next pass)` : ''}.`}</p>
+    <p className="storage__help">Took {(sweep.elapsed_ms / 1000).toFixed(1)} s. Hot storage went from {formatBytes(sweep.bytes_before)} to {formatBytes(sweep.bytes_after)}.</p>
+    {sweep.kinds.length > 0 && <ul>{sweep.kinds.map((kind) => <li key={kind.kind}>
+      <strong>{kindWord(kind.kind)}</strong>: archived {kind.archived}, deleted {kind.deleted}{kind.failed ? `, failed ${kind.failed}` : ''}
+      {kind.skipped.length > 0 && <> — left alone: {kind.skipped.map((skip) => `${skip.count} ${skipWord(skip.reason)}`).join(', ')}</>}</li>)}</ul>}
+  </div>;
+}
+
+/** Admin > Storage: when old jobs and conversations are archived or deleted, how much room each area takes, and a Run now button. */
+export function StoragePanel({ client }: { readonly client: HostClient }) {
+  const [reply, setReply] = useState<StorageReply | null>(null);
+  const [drafts, setDrafts] = useState<Drafts | null>(null);
+  const [problems, setProblems] = useState<Problems>({});
+  const [sizes, setSizes] = useState<StorageReply | null>(null);
+  const [sweep, setSweep] = useState<StorageReply | null>(null);
+  const [busy, setBusy] = useState<'save' | 'sweep' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const readSizes = useCallback(async () => {
+    try { const next = await client.storageSizes(); if (mounted.current) setSizes(next); }
+    catch (cause) { if (mounted.current) setError(adminErrorText(cause, 'The sizes could not be measured.')); }
+  }, [client]);
+  useEffect(() => {
+    void (async () => {
+      try { const next = await client.storageRead(); if (!mounted.current) return; setReply(next); setDrafts(draftsOf(next.settings)); void readSizes(); }
+      catch (cause) { if (mounted.current) setError(adminErrorText(cause, 'Storage settings could not be read.')); }
+    })();
+  }, [client, readSizes]);
+  const save = async () => {
+    if (!drafts || !reply) return;
+    const local: Partial<Record<StorageKey, string>> = {}; const values: Partial<Record<StorageKey, number>> = {};
+    for (const field of STORAGE_FIELDS) {
+      const whole = parseWhole(drafts[field.key]);
+      if (whole === undefined) local[field.key] = `${field.label}: enter a whole number of ${field.unit}, or 0 for never.`; else values[field.key] = whole;
+    }
+    setProblems(local); setError(null); setStatus(null);
+    if (Object.keys(local).length > 0) return;
+    setBusy('save');
+    try {
+      const next = await client.storageSave(values as StorageSettings);
+      if (!mounted.current) return;
+      setReply(next); setDrafts(draftsOf(next.settings));
+      setProblems(Object.fromEntries(next.problems.map((problem) => [problem.field, problem.message])) as Problems);
+      setStatus(next.message);
+    } catch (cause) { if (mounted.current) setError(adminErrorText(cause, 'The storage settings could not be saved.')); }
+    finally { if (mounted.current) setBusy(null); }
+  };
+  const runNow = async () => {
+    setBusy('sweep'); setError(null); setStatus(null); setSweep(null);
+    try { const next = await client.storageSweepNow(); if (!mounted.current) return; setSweep(next); if (next.sweeper_running) void readSizes(); }
+    catch (cause) { if (mounted.current) setError(adminErrorText(cause, 'The cleanup could not be run.')); }
+    finally { if (mounted.current) setBusy(null); }
+  };
+  const dirty = Boolean(reply && drafts && STORAGE_FIELDS.some((field) => drafts[field.key].trim() !== String(reply.settings[field.key])));
+  const renderGroup = (group: 'archive' | 'delete') => reply && drafts && STORAGE_FIELDS.filter((field) => field.group === group).map((field) =>
+    <Field key={field.key} spec={field} value={drafts[field.key]} problem={problems[field.key]} saved={reply.settings[field.key]} defaultValue={reply.defaults[field.key]}
+      disabled={busy !== null} onChange={(value) => setDrafts({ ...drafts, [field.key]: value })} />);
+  return <section className="adminView__section storage" aria-labelledby="admin-storage-heading">
+    <header className="adminView__pageHeader"><h1 id="admin-storage-heading">Storage</h1>
+      <p>Old jobs and conversations are archived: compressed, moved out of the way and still readable. A change here takes effect at the next cleanup pass; no restart needed.</p></header>
+    {error && <p role="alert" className="storage__error"><CodedMessage text={error} /></p>}
+    {status && !error && <p role="status" className="storage__help">{status}</p>}
+    {!reply || !drafts ? <p className="storage__help">Reading storage settings.</p> : <>
+      <div className="adminRuntime__card storage__card">
+        <h2>Archive</h2>
+        {renderGroup('archive')}
+      </div>
+      <fieldset className="adminRuntime__card storage__card storage__delete">
+        <legend>Delete</legend>
+        <p className="storage__warning">Deleting is permanent and cannot be undone. Archiving is not deleting: an archived item is kept and still opens. Only archived items are ever deleted, and 0 keeps them forever.</p>
+        {renderGroup('delete')}
+      </fieldset>
+      <div className="storage__actions">
+        <button type="button" className="storage__primary" disabled={busy !== null || !dirty} onClick={() => void save()}>{busy === 'save' ? 'Saving' : 'Save'}</button>
+        {dirty && <button type="button" disabled={busy !== null} onClick={() => { setDrafts(draftsOf(reply.settings)); setProblems({}); }}>Discard changes</button>}
+      </div>
+      <div className="adminRuntime__card storage__card">
+        <h2>How much room it takes</h2>
+        {!sizes ? <p className="storage__help">Measuring.</p> : sizes.sizes
+          ? <dl className="storage__sizes">{AREAS.map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{formatBytes(sizes.sizes![key].bytes)} in {sizes.sizes![key].files.toLocaleString()} files</dd></div>)}</dl>
+          : <p className="storage__help">{sizes.message || 'Sizes are not available.'}</p>}
+        <div className="storage__actions">
+          <button type="button" disabled={busy !== null} onClick={() => void readSizes()}>Measure again</button>
+        </div>
+      </div>
+      <div className="adminRuntime__card storage__card">
+        <h2>Clean up now</h2>
+        <p className="storage__help">Runs one pass with the saved settings, the same pass that runs by itself after start-up and every hour. Save any changes first.{dirty ? ' You have unsaved changes; they are not used.' : ''}</p>
+        <div className="storage__actions">
+          <button type="button" disabled={busy !== null} onClick={() => void runNow()}>{busy === 'sweep' ? 'Cleaning up' : 'Run now'}</button>
+        </div>
+        {sweep && <SweepResult reply={sweep} />}
+      </div>
+    </>}
+  </section>;
+}

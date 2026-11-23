@@ -46,6 +46,7 @@ func renderedSources(cfg Config, from map[string]string) []Source {
 		{field: "DAGReplayPerRunBytes", value: fmt.Sprintf("%d", cfg.DAGReplayPerRunBytes)},
 		{field: "SessionMode", value: cfg.SessionMode},
 		{field: "Composer", value: fmt.Sprintf("send_hold_ms=%d", composerSettings(cfg).SendHoldMS)},
+		{field: "Storage", value: fmt.Sprintf("%+v", storageSettings(cfg))},
 		{field: "ShowThinkingByDefault", value: fmt.Sprintf("%t", !cfg.HideThinkingByDefault)},
 		{field: "BrowserSidebarCollapsedByDefault", value: fmt.Sprintf("%t", cfg.BrowserTrailCollapsedByDefault)},
 		{field: "Onboarding", value: cfg.Onboarding},

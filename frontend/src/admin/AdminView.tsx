@@ -19,6 +19,7 @@ import { sectionMatches } from './adminSearchIndex';
 import { useAdminSearchFocus } from './useAdminSearchFocus';
 import type { ProviderTopologyObservation } from './providerTopologyObservation';
 import { GeneralPanel } from './GeneralPanel';
+import { StoragePanel } from './StoragePanel';
 import { SecureBrowsingPanel } from './SecureBrowsingPanel';
 import { CredentialsAdminPanel, IntegrationsAdminPanel, MemoryBankAdminPanel, SessionsAdminPanel, ToolsAdminPanel } from './AdminRuntimePanels';
 import { AlertsCeilingsSurface } from '../control-plane/AlertsCeilingsSurface';
@@ -32,7 +33,7 @@ import type { MemoryGraphMutationController } from './useMemoryGraphMutationCont
 import { TEAMS_UI_RELEASED } from '../shell/releaseFeatures';
 
 /** Canonical rail sections plus the two legacy deep links retained for Board. */
-export type AdminSection = 'general' | 'providers' | 'agents' | 'teamsChannels' | 'sessions' | 'memory' | 'tools' | 'secureBrowsing' | 'integrations' | 'credentials' | 'diagnostics' | 'usage' | 'alerts' | 'runs';
+export type AdminSection = 'general' | 'providers' | 'agents' | 'teamsChannels' | 'sessions' | 'memory' | 'tools' | 'secureBrowsing' | 'integrations' | 'credentials' | 'diagnostics' | 'storage' | 'usage' | 'alerts' | 'runs';
 
 const sections: readonly { id: AdminSection; label: string }[] = [
   { id: 'general', label: 'General' },
@@ -46,6 +47,7 @@ const sections: readonly { id: AdminSection; label: string }[] = [
   { id: 'integrations', label: 'Integrations' },
   { id: 'credentials', label: 'Credentials' },
   { id: 'diagnostics', label: 'Diagnostics' },
+  { id: 'storage', label: 'Storage' },
   { id: 'usage', label: 'Usage & limits' },
   { id: 'alerts', label: 'Alerts & Ceilings' },
   { id: 'runs', label: 'Runs & worker controls' },
@@ -137,6 +139,7 @@ export function AdminView({ displayControls, client, memoryBank, memorySemantic,
         {activeSection === 'teamsChannels' && teamsChannels}
         {activeSection === 'usage' && <section className="adminView__section" aria-labelledby="admin-usage-heading"><header className="adminView__pageHeader"><h1 id="admin-usage-heading">Usage &amp; limits</h1><p title="Review configured request ceilings and observed account attribution.">Review request limits and observed account usage.</p></header>{onOpenUsage && <div className="adminView__sectionAction"><button type="button" onClick={onOpenUsage}>Open usage details</button></div>}<RequestPolicyPanel client={client} /><PricingPanel client={client} /></section>}
         {activeSection === 'alerts' && <AlertsCeilingsSurface client={client} notifications={alerts} activation={alertActivation} onOpenEvent={onOpenAlertEvent} active={activeSection === 'alerts'} onOpenUsage={onOpenUsage} />}
+        {activeSection === 'storage' && <StoragePanel client={client} />}
         {activeSection === 'diagnostics' && <DiagnosticsSection client={client} active reply={diagnosticsState.reply} error={diagnosticsState.error} unseen={diagnosticsCount} />}
         {activeSection === 'runs' && <section className="adminView__section" aria-labelledby="admin-runs-heading"><header className="adminView__pageHeader"><h1 id="admin-runs-heading" tabIndex={-1}>Runs &amp; worker controls</h1></header><DAGHolds client={client} open={holdsOpen} onOpenChange={onHoldsOpenChange} /><DAGRuns client={client} ready={ready} bindings={bindings} onResumeConversation={onResumeConversation} selectedRunId={selectedRunId} onSelectRun={onSelectRun} runListObservation={runListObservation} open={jobRunsOpen} onOpenChange={onJobRunsOpenChange} />{commandJobs}</section>}
         {activeSection === 'memory' && <MemoryBankAdminPanel client={client} controller={memoryBank} semantic={memorySemantic} index={memoryIndex} graph={memoryGraph} />}

@@ -45,6 +45,13 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 	if cmd.Patch.Composer != nil {
 		c.Composer = cloneComposer(cmd.Patch.Composer)
 	}
+	if cmd.Patch.Storage != nil {
+		updated, err := applyStorageSettings(c, *cmd.Patch.Storage)
+		if err != nil {
+			return Config{}, err
+		}
+		c = updated
+	}
 	if cmd.Patch.ModelPicker != nil {
 		if err := validateModelPickerPatch(c, *cmd.Patch.ModelPicker); err != nil {
 			return Config{}, err

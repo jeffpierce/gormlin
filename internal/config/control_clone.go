@@ -27,6 +27,7 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 		cmd.Patch.ExecRuntimes = &values
 	}
 	cmd.Patch.Composer = cloneComposer(cmd.Patch.Composer)
+	cmd.Patch.Storage = cloneStorage(cmd.Patch.Storage)
 	cmd.Patch.ModelPicker = cloneModelPicker(cmd.Patch.ModelPicker)
 	if cmd.Patch.Security != nil {
 		v := cloneSecurity(*cmd.Patch.Security)

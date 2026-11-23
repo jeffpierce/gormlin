@@ -48,6 +48,7 @@ var fileConfigFields = []fileConfigField{
 	fileField("memoryEmbeddingTimeout", func(f *fileConfig) any { return &f.MemoryEmbeddingTimeout }, "memory_embedding_timeout", "MemoryEmbeddingTimeout"),
 	fileField("tools", func(f *fileConfig) any { return &f.Tools }, "Tools"),
 	fileField("composer", func(f *fileConfig) any { return &f.Composer }, "Composer"),
+	fileField("storage", func(f *fileConfig) any { return &f.Storage }, "Storage"),
 	fileField("showThinkingByDefault", func(f *fileConfig) any { return &f.ShowThinkingByDefault }, "show_thinking_by_default", "ShowThinkingByDefault"),
 	fileField("browserSidebarCollapsedByDefault", func(f *fileConfig) any { return &f.BrowserSidebarCollapsedByDefault }, "browser_sidebar_collapsed_by_default", "BrowserSidebarCollapsedByDefault"),
 	fileField("contextCompaction", func(f *fileConfig) any { return &f.ContextCompaction }, "context_compaction", "ContextCompaction"),

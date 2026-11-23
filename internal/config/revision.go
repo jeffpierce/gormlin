@@ -209,6 +209,7 @@ func cloneConfig(c Config) Config {
 	c.ConversationPermissionTiers = seam.ClonePermissionTierMap(c.ConversationPermissionTiers)
 	c.StandingAgentPermissionTiers = seam.ClonePermissionTierMap(c.StandingAgentPermissionTiers)
 	c.Composer = cloneComposer(c.Composer)
+	c.Storage = cloneStorage(c.Storage)
 	c.ModelPicker = cloneModelPicker(c.ModelPicker)
 	// BrowserHomepage is immutable as a string; no clone is needed, unlike
 	// the other snapshot-owned fields below. Noted explicitly so future
