@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"maps"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
@@ -130,6 +131,8 @@ type Authority struct {
 	closeAttempt      *CloseAttempt
 	pendingExecutions int
 	inFlight          map[seam.OpaqueID]*opState
+	// stateSink carries the pushed work-state topics (activity_push.go).
+	stateSink         atomic.Pointer[stateSinkBox]
 	poolOwnerRevision uint64 // guarded by mu; increments on every in-flight ownership transition
 	lastObserved      *seam.OperationSummary
 	counts            map[seam.Outcome]int

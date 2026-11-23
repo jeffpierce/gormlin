@@ -26,11 +26,13 @@ func (a *Authority) dispatchLoop() {
 			a.mu.Lock()
 			job.op.cancelRequested = true
 			a.mu.Unlock()
+			a.notifyWork(job.op.conversationID) // reads as cancelling
 		default:
 		}
 		a.mu.Lock()
 		job.op.executionActive = true
 		a.mu.Unlock()
+		a.notifyWork(job.op.conversationID) // a restored policy park stops reading as waiting while its worker runs
 		a.activeWG.Add(1)
 		go func() {
 			defer a.activeWG.Done()
@@ -70,4 +72,5 @@ func (a *Authority) finishDispatchExecution(op *opState) {
 	op.executionActive = false
 	a.pendingExecutions--
 	a.mu.Unlock()
+	a.notifyWork(op.conversationID)
 }

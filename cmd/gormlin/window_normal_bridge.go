@@ -76,7 +76,7 @@ func (c *normalComposition) stateSources(ctx context.Context) error {
 	d := c.d
 	c.normal.deps.AskUser, c.normal.deps.Plan, c.normal.deps.WebMCP = c.questions, c.planService, c.normal.browser.webmcpOperator()
 	// Owners of pushed topics (internal/bridge/state_push.go): each reports its own changes once the router publishes.
-	c.normal.deps.StateSources = append(c.normal.deps.StateSources, c.questions, c.toastDelivery.store, d.homes.Jobs, c.d.usage)
+	c.normal.deps.StateSources = append(c.normal.deps.StateSources, c.questions, c.toastDelivery.store, d.homes.Jobs, c.d.usage, c.normal.authority)
 	c.normal.deps.StateSources = append(c.normal.deps.StateSources, d.diagnostics, configStateSource{authority: d.configAuthority})
 	if c.normal.runArtifacts != nil {
 		// A run's evidence exports and transcript status change in this process only.

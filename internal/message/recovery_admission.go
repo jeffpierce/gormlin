@@ -55,9 +55,13 @@ func (a *Authority) admitAgainstRecovery(op *opState) bool {
 // remains finalize's responsibility.
 func (a *Authority) releaseUndispatched(op *opState) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	if _, found := a.inFlight[op.operationID]; found {
+	_, found := a.inFlight[op.operationID]
+	if found {
 		delete(a.inFlight, op.operationID)
 		a.poolOwnerRevision++
+	}
+	a.mu.Unlock()
+	if found {
+		a.notifyWork(op.conversationID)
 	}
 }

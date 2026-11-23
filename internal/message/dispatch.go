@@ -136,6 +136,7 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 	}
 	op.dispatchStarted = true
 	a.mu.Unlock()
+	a.notifyWork(op.conversationID) // queued -> running
 	dispatchStartedAt := time.Now().UTC()
 	timing.DispatchStartedAt = &dispatchStartedAt
 	job.dispatchStartedAt = timing.DispatchStartedAt

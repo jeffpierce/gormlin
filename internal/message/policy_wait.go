@@ -22,13 +22,18 @@ func (a *Authority) waitForPolicyPark(ctx context.Context, job *dispatchJob, par
 	job.op.policyParkID = parkID
 	job.op.parked, job.op.executionActive = true, false
 	a.mu.Unlock()
+	a.notifyWork(job.op.conversationID) // reads as waiting on the person
 	defer func() {
 		a.mu.Lock()
-		if !job.policySuspended {
+		cleared := !job.policySuspended
+		if cleared {
 			job.op.policyParkID = ""
 			job.op.parked = false
 		}
 		a.mu.Unlock()
+		if cleared {
+			a.notifyWork(job.op.conversationID)
+		}
 	}()
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
@@ -65,6 +70,7 @@ func (a *Authority) waitForPolicyPark(ctx context.Context, job *dispatchJob, par
 				cancel := job.op.cancelFunc
 				cancelCause := job.op.cancelCauseFunc
 				a.mu.Unlock()
+				a.notifyWork(job.op.conversationID) // reads as cancelling
 				if cancelCause != nil {
 					cancelCause(CancellationCauseOperatorStop)
 				} else if cancel != nil {

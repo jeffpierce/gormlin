@@ -123,6 +123,10 @@ func (a *Authority) cancelWithGuard(ctx context.Context, targetOperationID seam.
 	if targetMismatch {
 		return "", errors.New("message: cancellation target identity is inconsistent")
 	}
+	if inFlight {
+		// The operation now reads as cancelling; its work count and composer label follow without waiting for a write.
+		a.notifyWork(target.conversationID)
+	}
 
 	// context.CancelFunc is documented safe to call from any goroutine any
 	// number of times, which is what makes calling it after releasing mu

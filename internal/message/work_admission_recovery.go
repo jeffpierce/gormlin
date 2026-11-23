@@ -86,6 +86,7 @@ func (a *Authority) finishRetainedWork(ctx context.Context, pending *pendingWork
 func (a *Authority) releasePendingWorkOnShutdown() {
 	a.mu.Lock()
 	var pending []*pendingWorkAttempt
+	var released []seam.OpaqueID
 	for id, op := range a.inFlight {
 		if op.pendingWork == nil {
 			continue
@@ -94,8 +95,12 @@ func (a *Authority) releasePendingWorkOnShutdown() {
 		op.pendingWork = nil
 		delete(a.inFlight, id)
 		a.poolOwnerRevision++
+		released = append(released, op.conversationID)
 	}
 	a.mu.Unlock()
+	for _, conversationID := range released {
+		a.notifyWork(conversationID)
+	}
 	for _, p := range pending {
 		func() {
 			defer p.job.provider.release()
