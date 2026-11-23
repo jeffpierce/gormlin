@@ -8,6 +8,8 @@ export interface ConversationArchiveActions {
   readonly remove: (conversationId: string) => Promise<void>;
   readonly unarchive: (conversationId: string) => Promise<void>;
   readonly listArchived: (cursor?: string) => Promise<ArchivedConversationList & { next_cursor?: string }>;
+  /** Names local unsent work in a conversation ('an unsent draft', ...), or '' when there is none. Delete shows it in its inline prompt. */
+  readonly unsent?: (conversationId: string) => string;
 }
 
 /**

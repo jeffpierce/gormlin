@@ -156,7 +156,7 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
               <button type="button" className="conversationWorkflowControls__renameButton target-size" aria-label={`Rename ${entry.title || `Conversation ${entry.conversation_id.slice(0, 8)}`}`} onClick={() => startRename(entry)}>Rename</button>
               {archive && <ConversationRowActions title={entry.title || `Conversation ${entry.conversation_id.slice(0, 8)}`} onFailed={setRenameError}
                 onArchive={async () => { setRenameError(null); await archive.archive(entry.conversation_id); }}
-                onDelete={async () => { setRenameError(null); await archive.remove(entry.conversation_id); }} />}
+                onDelete={async () => { setRenameError(null); await archive.remove(entry.conversation_id); }} unsent={archive.unsent?.(entry.conversation_id)} />}
               </span>}
             </>}
           </div>)}

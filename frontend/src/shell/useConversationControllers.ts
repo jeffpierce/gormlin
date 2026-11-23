@@ -97,16 +97,12 @@ export function useConversationControllers(options: UseConversationControllersOp
     return () => { transitioning.current.delete(id); };
   }, [current, inbox]);
   const archiveBase = useConversationArchive(client, refresh, tabs.forgetTab, useCallback((id: string) => current.current[id] !== undefined, [current]), beginLeave);
-  // Delete loses an unsent draft, attachment or queued message for good, so it asks once, in plain words.
-  // Declining leaves the conversation as it is; nothing is sent to the host.
-  const archive = useMemo(() => ({ ...archiveBase, remove: async (id: string) => {
+  // Delete loses an unsent draft, attachment or queued message for good. The row's own inline
+  // "Delete for good?" prompt names it (ConversationRowActions), so there is one question, not a
+  // second dialog on top of it.
+  const archive = useMemo(() => ({ ...archiveBase, unsent: (id: string) => {
     const controller = current.current[id];
-    const unsent = controller?.draft ? 'an unsent draft' : controller?.images.length ? 'an unsent attachment' : inbox.hasLocal(id) ? 'an unsent queued message' : '';
-    if (unsent && !window.confirm(`This conversation has ${unsent}. Delete it anyway?`)) {
-      console.info('conversation.delete.declined', { conversation_id: id, unsent });
-      return;
-    }
-    await archiveBase.remove(id);
+    return controller?.draft ? 'an unsent draft' : controller?.images.length ? 'an unsent attachment' : inbox.hasLocal(id) ? 'an unsent queued message' : '';
   } }), [archiveBase, current, inbox]);
   const images = useComposerImages(client, journal, activeID, ready, options.browser ?? {
     attached: false, target_id: null, generation: null, loading: false, can_go_back: false, can_go_forward: false,
