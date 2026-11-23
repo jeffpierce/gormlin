@@ -64,6 +64,7 @@ func (f *TranscriptFiles) moveToArchive(conversationID string) error {
 		return fmt.Errorf("archive transcript of conversation %s: %w", conversationID, err)
 	}
 	f.moveSummary(conversationID, f.root, f.archiveRoot())
+	f.notePlacementChange()
 	f.dropOpen(conversationID)
 	return nil
 }
@@ -89,6 +90,7 @@ func (f *TranscriptFiles) moveFromArchive(conversationID string) error {
 		return fmt.Errorf("unarchive transcript of conversation %s: %w", conversationID, err)
 	}
 	f.moveSummary(conversationID, f.archiveRoot(), f.root)
+	f.notePlacementChange()
 	f.dropOpen(conversationID)
 	return nil
 }
@@ -119,6 +121,7 @@ func (f *TranscriptFiles) removeTranscript(conversationID string) (archived bool
 				home = f.archiveRoot()
 			}
 			dropTranscriptSummary(home, conversationID)
+			f.notePlacementChange()
 			f.dropOpen(conversationID)
 			f.clearUncertain(conversationID)
 			return candidate.archived, nil

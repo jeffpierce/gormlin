@@ -5,19 +5,16 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// workReplayPin fixes, at one instant, the length and identity of every
-// retained transcript in one home. Reads made under it stop at those lengths,
-// so together they observe the home exactly as it stood at that instant.
+// workReplayPin fixes the length and identity of every retained transcript in
+// one home, each at its own moment inside the pin's window (pinWorkReplayHome,
+// work_replay_pin_build.go). Reads made under it stop at those lengths.
 // Transcript bytes change only under the writer lock. A transcript that ends in
 // a complete line only grows, by whole appended lines, so a line appended after
 // the instant lies past its pinned length and cannot change what the reads
@@ -45,65 +42,9 @@ type pinnedTranscript struct {
 	torn      bool
 }
 
-// pinWorkReplayHome lists both homes and records each transcript while holding
-// the state lock of every transcript it lists, which excludes every byte and
-// placement change of those transcripts, so all lengths belong to one instant.
-// Pins are serialized against each other (pinMu), so taking the locks of
-// transcripts found by a later listing cannot deadlock two pins; every other
-// goroutine holds at most one state lock and never waits for a pin.
-func pinWorkReplayHome(files *TranscriptFiles) (*workReplayPin, error) {
-	started := time.Now()
-	files.pinMu.Lock()
-	defer files.pinMu.Unlock()
-	pin := &workReplayPin{files: files, byID: map[string]pinnedTranscript{}, byPath: map[string]bool{}, inDir: map[string]int{}}
-	pin.token, _ = transcriptEpochSnapshot(files)
-	held := map[string]func(){}
-	defer func() {
-		for _, unlock := range held {
-			unlock()
-		}
-	}()
-	// Lock what a listing names, then list again under those locks, until a
-	// listing names nothing that is not already locked.
-	var listed []workReplayHomeEntry
-	for attempt := 0; ; attempt++ {
-		var err error
-		if listed, err = listWorkReplayHomes(files); err != nil {
-			return nil, err
-		}
-		var fresh []string
-		for _, entry := range listed {
-			if _, ok := held[entry.id]; !ok {
-				fresh = append(fresh, entry.id)
-			}
-		}
-		if len(fresh) == 0 {
-			break
-		}
-		if attempt >= 8 {
-			return nil, fmt.Errorf("work replay: transcript homes kept changing while they were pinned")
-		}
-		sort.Strings(fresh)
-		for _, id := range fresh {
-			held[id] = files.lockConv(id, "work_replay_pin")
-		}
-	}
-	for _, entry := range listed {
-		if _, twice := pin.byID[entry.id]; twice {
-			return nil, fmt.Errorf("work replay: transcript placement is missing or ambiguous")
-		}
-		info, torn, err := transcriptIdentity(entry.path)
-		if err != nil {
-			return nil, fmt.Errorf("work replay: pin retained transcript: %w", err)
-		}
-		pin.byID[entry.id] = pinnedTranscript{path: entry.path, info: info, epoch: files.uncertainEpochOf(entry.id), uncertain: files.isUncertain(entry.id), torn: torn}
-		pin.byPath[entry.path] = true
-		pin.inDir[entry.dir]++
-	}
-	slog.Default().Info("conversation work replay pinned", "module", string(seam.ModuleConversation),
-		"transcripts", len(listed), "elapsed_ms", time.Since(started).Milliseconds())
-	return pin, nil
-}
+// pinAfterHomeListing is set only by tests, to move a transcript between the
+// listing of one home and the next.
+var pinAfterHomeListing func(dir string)
 
 type workReplayHomeEntry struct {
 	id, path, dir string
@@ -123,6 +64,9 @@ func listWorkReplayHomes(files *TranscriptFiles) ([]workReplayHomeEntry, error) 
 		}
 		if err != nil {
 			return nil, fmt.Errorf("work replay: pin transcript home: %w", err)
+		}
+		if pinAfterHomeListing != nil {
+			pinAfterHomeListing(home.dir)
 		}
 		for _, entry := range entries {
 			id, keep, err := retainedTranscriptName(entry, home.dir)

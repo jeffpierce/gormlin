@@ -28,9 +28,9 @@ import (
 // narrowed to one conversation.
 //
 // The commit lock is taken before hub.mu (agent_routes.go, commitPairCore).
-// A goroutine holds at most one state lock, except lockConvs and the work
-// replay pin, which take several in sorted id order (a pin also serializes
-// against other pins), so no cycle between state locks exists.
+// A goroutine holds at most one state lock, except lockConvs, which takes
+// several in sorted id order, so no cycle between state locks exists. The work
+// replay pin takes one conversation's lock at a time (work_replay_pin_build.go).
 //
 // convLocks.mu and TranscriptFiles.mapMu guard maps only and are never held
 // across I/O, a conversation lock or a log call.
