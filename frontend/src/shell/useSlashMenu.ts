@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { SLASH_ALL_ROW, slashInsertText, slashRows, type SlashRow } from './slashCommands';
 
@@ -10,6 +10,9 @@ interface SlashMenuInput {
   readonly run: (text: string) => boolean;
 }
 
+/** The keyboard event of the message field, whichever kind of field it is. */
+export type SlashKeyEvent = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'metaKey' | 'preventDefault' | 'stopPropagation'>;
+
 export interface SlashMenu {
   readonly open: boolean;
   readonly rows: readonly SlashRow[];
@@ -18,7 +21,7 @@ export interface SlashMenu {
   readonly optionId: (index: number) => string;
   readonly choose: (index: number, how: 'enter' | 'tab' | 'click') => void;
   /** True when the key was the menu's. */
-  readonly onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
+  readonly onKeyDown: (event: SlashKeyEvent) => boolean;
 }
 
 export function useSlashMenu({ draft, disabled, setDraft, run }: SlashMenuInput): SlashMenu {
@@ -46,7 +49,7 @@ export function useSlashMenu({ draft, disabled, setDraft, run }: SlashMenuInput)
     if (!ran) setDraft(slashInsertText(row));
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
+  function onKeyDown(event: SlashKeyEvent): boolean {
     if (!open) return false;
     const key = event.key;
     if (key === 'ArrowDown' || key === 'ArrowUp') {

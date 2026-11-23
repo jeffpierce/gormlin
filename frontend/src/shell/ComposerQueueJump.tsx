@@ -11,7 +11,7 @@ export function ComposerQueueJump({ visible, canSendNow, onSendNow, onStop }: {
 }) {
   if (!visible) return null;
   return <span className="gormlinComposer__queueJump">
-    <button type="button" className="gormlinComposer__queueJumpButton target-size" disabled={!canSendNow}
+    <button type="button" className="gormlinComposer__queueJumpButton target-size" disabled={!canSendNow} aria-keyshortcuts="Control+Enter Meta+Enter"
       title="Send now: deliver this message at once and interrupt the running turn (Ctrl or Cmd+Enter)"
       onClick={onSendNow}>Send now</button>
     {onStop !== undefined && <button type="button" className="gormlinComposer__queueJumpButton target-size"

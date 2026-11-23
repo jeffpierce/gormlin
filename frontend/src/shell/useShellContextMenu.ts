@@ -4,6 +4,7 @@ import { Schema } from '../bridge/schemaNames';
 import { clipboardCause, clipboardFailureNotice, writeShellClipboard } from './ShellClipboardEffect';
 import { publishShellContextMenuNotice } from './shellContextMenuNotice';
 import { sendAgain } from './messageActions';
+import { COMPOSER_QUOTE_EVENT, prependQuote } from './composer/composerQuote';
 import { ContextMenuLabel, installShellContextMenuSurface, matchingContextMenuTarget, type ContextMenuCommand, type ContextMenuItem, type ContextMenuTarget } from './contextMenuSurface';
 
 export interface ShellContextMenuOptions {
@@ -81,19 +82,25 @@ function messageText(target: ContextMenuTarget): string {
 
 function quoteIntoComposer(target: ContextMenuTarget, text: string): boolean {
   const pane = target.message?.closest<HTMLElement>('[data-context-menu-pane]');
-  const localComposer = pane?.querySelector<HTMLTextAreaElement>('[data-context-menu-composer]');
-  const composer = localComposer ?? Array.from(document.querySelectorAll<HTMLTextAreaElement>('[data-context-menu-composer]'))
+  const localComposer = pane?.querySelector<HTMLElement>('[data-context-menu-composer]');
+  const composer = localComposer ?? Array.from(document.querySelectorAll<HTMLElement>('[data-context-menu-composer]'))
     .find((candidate) => candidate.getClientRects().length > 0);
-  if (composer === undefined || composer === null || !composer.isConnected || composer.disabled) return false;
+  if (composer === undefined || composer === null || !composer.isConnected) return false;
   const quoted = text.split(/\r?\n/).map((line) => `> ${line}`).join('\n');
-  const next = composer.value === '' ? `${quoted}\n` : `${quoted}\n\n${composer.value}`;
+  if (!(composer instanceof HTMLTextAreaElement)) {
+    // The editor field takes the quote through its own event: it serializes its document and sets the draft.
+    if (composer.getAttribute('aria-disabled') === 'true') return false;
+    composer.dispatchEvent(new CustomEvent(COMPOSER_QUOTE_EVENT, { detail: quoted }));
+    return true;
+  }
+  if (composer.disabled) return false;
+  const next = prependQuote(composer.value, quoted);
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(composer, next);
   composer.dispatchEvent(new Event('input', { bubbles: true }));
   composer.focus();
   composer.setSelectionRange(next.length, next.length);
   return true;
 }
-
 function selectMessage(target: ContextMenuTarget): boolean {
   let content = target.message?.querySelector<HTMLElement>('[data-context-menu-message-content]') ?? null;
   if (content === null || content.getClientRects().length === 0)
