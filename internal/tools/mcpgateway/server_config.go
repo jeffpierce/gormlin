@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -51,6 +52,10 @@ func handleServerConfig(ctx context.Context, deps Deps, req request) (tools.Tool
 		errors.As(err, &typed)
 		log.Info("mcp server config refused", append(base, "outcome", "refused", "cause", typed.UnderlyingCause.Type)...)
 		return tools.ToolResult{}, err
+	}
+	if writer, ok := seam.WriterFrom(ctx); ok && writer.Kind == seam.WriterKindToolFace {
+		log.Info("mcp server config allowed for tool face", append(base, "outcome", "allowed", "cause", "face_serves_prime",
+			"face_id", strings.TrimPrefix(writer.Principal, "face:"), "face_role", writer.FaceRole)...)
 	}
 	if deps.Config == nil {
 		log.Warn("mcp server config unavailable", append(base, "outcome", "refused", "cause", "config_control_missing")...)
@@ -112,18 +117,16 @@ func handleServerConfig(ctx context.Context, deps Deps, req request) (tools.Tool
 
 // primeOnly follows the rule for changing which agents exist
 // (tools/standingagent lifecycle): only Prime may change saved MCP servers.
-// A tool face never qualifies, even one serving the Prime role.
+// The caller is the execution's standing agent, and a tool face runs as the
+// role it serves, so a face serving Prime is Prime here (project lead,
+// gormlin:158, 2026-11-22) and a face serving any other role is refused. The
+// operator's choice to configure the face for Prime and to enable this tool's
+// family is what lets the call reach this check at all.
 func primeOnly(ctx context.Context, action string) error {
-	caller := tools.ExecutionContextFrom(ctx).StandingAgentID
-	cause := ""
-	if caller != seam.StandingAgentID {
-		cause = "only_prime_may_configure_mcp_servers"
-	} else if writer, ok := seam.WriterFrom(ctx); ok && writer.Kind == seam.WriterKindToolFace {
-		cause = "tool_face_may_not_configure_mcp_servers"
-	}
-	if cause == "" {
+	if tools.ExecutionContextFrom(ctx).StandingAgentID == seam.StandingAgentID {
 		return nil
 	}
+	cause := "only_prime_may_configure_mcp_servers"
 	return seam.TypedError{Code: seam.CodeAgentProtected, Phase: seam.PhaseValidation, Retryability: seam.RetryNever, Fallback: seam.FallbackNever,
 		Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
 		Message:         string(seam.CodeAgentProtected) + ": only Prime (" + string(seam.StandingAgentID) + ") can " + action + " an MCP server. Ask Prime to do it.",

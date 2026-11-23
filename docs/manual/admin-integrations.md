@@ -19,7 +19,7 @@ For each face:
 
 - **Stable face ID** and **Display label**.
 - **Listen address (host:port)**. A non-loopback address is refused unless you tick **Allow non-loopback listen address**.
-- **Role (standing agent whose tools this face serves)**, for example `agent:prime:main`.
+- **Role (standing agent whose tools this face serves)**, for example `agent:prime:main`. A face whose role is `agent:prime:main` acts as Prime: if you also expose the tool family, the program on the other end can add, edit and remove saved MCP servers (the `mcp` tool) and change which agents exist and what tools a role grants (writes to the agents database). A saved stdio MCP server runs any command on this machine, so only point a Prime face at a program you trust. A face for any other role is refused those changes.
 - **Enabled**, and **Hook enabled**.
 - **Exposed tool families, one exact family name per line**.
 - **Database access**: **Default for every other database** (`none`, `read` or `write`; if omitted, it means `read`), plus any number of overrides. **Add database override** adds a row with an **Exact database name** and an **Access** level; **Remove override** deletes it. Database names must be non-blank, have no leading or trailing spaces, and be listed once.

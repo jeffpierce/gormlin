@@ -170,11 +170,12 @@ func (s *Server) dispatchCall(ctx context.Context, name string, args json.RawMes
 	// The gate and the writer stamp enter the context HERE and nowhere else, so
 	// nothing a caller sends can supply or replace either. The gate pins the
 	// face's active access snapshot for this one call. The stamp carries the face
-	// principal and this call's opaque operation id; Model and Route stay empty
+	// principal, the role the face serves (the role guard lets a face serving
+	// Prime make Prime-only changes) and this call's opaque operation id; Model and Route stay empty
 	// because the face cannot know the caller's model (contract section 1).
 	gate := s.newCallGate(operationID, log)
 	ctx = seam.WithPalaceGate(ctx, gate)
-	stamp := seam.WriterStamp{Kind: seam.WriterKindToolFace, OperationID: operationID}
+	stamp := seam.WriterStamp{Kind: seam.WriterKindToolFace, FaceRole: s.opts.Role, OperationID: operationID}
 	if s.opts.FaceID != "" {
 		stamp.Principal = seam.FacePrincipal(s.opts.FaceID)
 	}

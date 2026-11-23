@@ -134,7 +134,7 @@ func TestTwoFacesWithDifferentAccessDecideConcurrently(t *testing.T) {
 	seen := map[string]bool{}
 	for i, stamp := range writerMem.stamps {
 		if stamp.Kind != seam.WriterKindToolFace || stamp.Principal != "face:writer" || stamp.OperationID == "" ||
-			stamp.Model != "" || stamp.Route != "" || !writerMem.gated[i] || seen[stamp.OperationID] {
+			stamp.FaceRole != testRole || stamp.Model != "" || stamp.Route != "" || !writerMem.gated[i] || seen[stamp.OperationID] {
 			t.Fatalf("stamp %d = %+v gated=%v (duplicate op id: %v)", i, stamp, writerMem.gated[i], seen[stamp.OperationID])
 		}
 		seen[stamp.OperationID] = true

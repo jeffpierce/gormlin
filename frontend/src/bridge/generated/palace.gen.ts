@@ -724,6 +724,7 @@ export interface WrittenBy {
   readonly label: string;
   readonly kind: string;
   readonly principal?: string;
+  readonly face_role?: string;
   readonly operation_id?: string;
   readonly usage_attempt_id?: string;
   readonly model?: string;
