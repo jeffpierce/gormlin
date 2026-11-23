@@ -18,6 +18,15 @@ const maxSpawnChain = 32
 // cannot rule on its own hold. The operator is not an agent and never comes here.
 // via names how the caller qualified, for the log.
 func (s *Store) mayRule(ctx context.Context, run seam.ConversationCoordinate, accepted seam.Accepted) (ok bool, via string, err error) {
+	// Prime is at the top of every chain. A conversation walk alone would refuse
+	// Prime calling from a newer conversation than the one that spawned the chain
+	// (after a controlled compaction, for example). Only a top-level Prime
+	// qualifies this way: a Prime spawned as a child is a worker, not the top.
+	if accepted.StandingAgentID == seam.StandingAgentID && accepted.ConversationID != "" {
+		if _, spawned, perr := s.readSpawnParent(ctx, accepted.ConversationID); perr == nil && !spawned {
+			return true, "prime", nil
+		}
+	}
 	seen := map[seam.OpaqueID]bool{}
 	cur := run
 	for depth := 0; depth < maxSpawnChain && cur.ConversationID != "" && !seen[cur.ConversationID]; depth++ {
