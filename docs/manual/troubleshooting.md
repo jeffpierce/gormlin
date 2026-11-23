@@ -2,7 +2,7 @@
 
 Gormlin explains itself through its log. When something goes wrong you should be able to find out what happened by reading what the running app wrote, not by reading source code. This page shows where that evidence is, how to turn up the detail without restarting, and what the common warnings and errors mean.
 
-Warnings, errors and the required operation receipts are always written. Debug modules only add the extra detail.
+Logging uses the standard levels TRACE < DEBUG < INFO < WARN < ERROR, and the default level is WARN: out of the box only warnings and errors are written. Raise the detail with the **Level** setting (Admin, General, Logging, or `--log-level`) or with debug modules; both are live and need no restart. Operation receipts are ordinary INFO lines, so at the WARN default they are not written either; set the level to INFO to see them.
 
 ## The quick way: Admin, Diagnostics
 
@@ -63,11 +63,12 @@ You can also set it in the settings file. Put `"debugModules": ["browser", "brid
 
 ### Log level and debug modules
 
-Admin, General, Logging has a **Level** (debug, info, warn, error). It is a live setting.
+Admin, General, Logging has a **Level** (trace, debug, info, warn, error; default warn). It is a live setting, and `gormlin --log-level=info` seeds it at launch the same way `--debug` seeds the module list.
 
-- A module you named is traced at every level, including debug. The Level setting does not hide what you asked for.
-- With `all`, records are only shown at or above the Level. Set Level to debug as well if you want debug records from `all`.
-- Warnings, errors and required receipts ignore both settings.
+- A record is written when its level is at or above the Level. At **info**, INFO lines from every module are written, whether or not the module is in the debug list.
+- A module you named in the debug list (or `all`) also writes its DEBUG records at any Level. The Level setting does not hide what you asked for. TRACE needs the Level set to trace.
+- Receipts get no exception: a receipt is an INFO line, so it needs Level info or lower.
+- **Verbose** means a Level below warn, or any debug module on. While verbose, Gormlin keeps at most the 2 newest rolled log segments; older ones are removed at the next rotation (the log records `diag.log.pruned` with cause `verbose_cap`). Back at warn with no debug modules, the usual size and age budget applies again.
 
 ### The module list
 
@@ -130,7 +131,7 @@ Each line in the JSON log has `time`, `level`, `msg`, plus the fields below. The
 | `session_id` | Identifies this run of Gormlin. All lines from one run share it. |
 | `op_id` or `operation_id` | The operation this line belongs to. Search for it to follow one action across modules. Some receipts use `command_id` instead. |
 | `trace_id` | Groups the lines of one traced request |
-| `receipt` | `true` marks a required operation receipt, which is written even with no debug selection |
+| `receipt` | `true` marks an operation receipt. It is an ordinary INFO line: written at Level info or lower, not at the WARN default |
 | `effect` | What the problem means for you, in words |
 | `cause` / `error` / `error_type` | Why it happened |
 | `revision` | The configuration revision in force |

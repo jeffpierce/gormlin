@@ -48,7 +48,9 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	ring := diag.NewRing()
 	sessionID := string(seam.NewOpaqueID())
 	ringHandler := diag.NewRingHandler(ring)
-	early := slog.New(diag.New(stderrSink, ringHandler)).With("session_id", sessionID)
+	earlyHandler := diag.New(stderrSink, ringHandler)
+	applyLaunchLevel(earlyHandler, flags)
+	early := slog.New(earlyHandler).With("session_id", sessionID)
 	quitReceipt(early)
 
 	// Resolve the clicked notification's profile before any profile writes.
@@ -120,6 +122,10 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	}
 	fileSink := diag.NewFileSinkSlot(initialFileSink, "json", logPath)
 	handler := diag.New(stderrSink, fileSink.Handler(), ringHandler)
+	// Verbose logging (level below WARN or a debug module on) caps rolled log
+	// segments; the slot hands the state to every sink it publishes.
+	applyLaunchLevel(handler, flags)
+	handler.OnVerboseChange(fileSink.SetVerbose)
 	handler.SetModules(flags.debugModules)
 	log := slog.New(handler).With("session_id", sessionID)
 	diagnostics := diaghost.New(ring, sessionID, logPath)

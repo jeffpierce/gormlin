@@ -12,7 +12,7 @@ import (
 // is deliberately opened later, under the claim for this captured identity.
 func resolveBootConfig(flags cliFlags, profile bootProfile, log *slog.Logger) (config.Config, []config.Source, error) {
 	cfg, sources, err := config.SeedWithOptions(config.Flags{
-		DataRoot: flags.dataRoot, DataRootSource: flags.dataRootSource(), Debug: flags.debug, DebugSet: flags.debugSet,
+		DataRoot: flags.dataRoot, DataRootSource: flags.dataRootSource(), Debug: flags.debug, DebugSet: flags.debugSet, LogLevel: flags.logLevel, LogLevelSet: flags.logLevelSet,
 	}, profile.options, log)
 	if err != nil {
 		return cfg, sources, err

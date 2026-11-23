@@ -12,7 +12,7 @@ import (
 const (
 	// AttrModule identifies the debug module that emitted a record.
 	AttrModule = "module"
-	// AttrReceipt marks a record as a required operation receipt.
+	// AttrReceipt marks a record as an operation receipt. It is an ordinary\n	// record of its level: no floor exemption, so at the WARN default an INFO\n	// receipt does not print.
 	AttrReceipt = "receipt"
 )
 
@@ -30,6 +30,7 @@ type Handler struct {
 	next      []slog.Handler
 	selection *atomic.Pointer[moduleSelection]
 	level     *atomic.Int32
+	verbose   *verbosity
 
 	module    string
 	hasModule bool
@@ -49,13 +50,16 @@ func New(next ...slog.Handler) *Handler {
 	copy(sinks, next)
 	level := &atomic.Int32{}
 	level.Store(int32(slog.LevelWarn))
-	return &Handler{next: sinks, selection: selection, level: level}
+	return &Handler{next: sinks, selection: selection, level: level, verbose: &verbosity{}}
 }
 
 // SetLevel changes the minimum record level for every derived handler (default
-// warn). Receipts at Info or above, and Debug records of modules named in
-// debugModules (or `all`), are admitted below it; see admit.
-func (h *Handler) SetLevel(level slog.Level) { h.level.Store(int32(level)) }
+// warn). Debug records of modules named in debugModules (or ll) are
+// admitted below it; see admit.
+func (h *Handler) SetLevel(level slog.Level) {
+	h.level.Store(int32(level))
+	h.refreshVerbose()
+}
 
 // SetModules atomically replaces the enabled debug-module selection. The
 // caller's slice is copied into an immutable map before it becomes visible to
@@ -70,6 +74,7 @@ func (h *Handler) SetModules(mods []string) {
 		selection.enabled[module] = struct{}{}
 	}
 	h.selection.Store(selection)
+	h.refreshVerbose()
 }
 
 // Enabled deliberately defers filtering until Handle, because slog calls
@@ -110,17 +115,15 @@ func (h *Handler) Handle(ctx context.Context, r slog.Record) error {
 //
 //  1. level >= the floor (SetLevel; default warn). This is the ordinary rule: at
 //     the default, warnings and errors; at info, plain INFO from every module
-//     too, whether or not the module is in debugModules.
-//  2. it is a required operation receipt (receipt=true) at Info or above, so
-//     receipts stay available under a WARN floor. A Debug record is debug
-//     output whatever it is marked, so it follows rule 1 or 3 instead.
-//  3. level >= Debug and its module (or a dotted ancestor) is named in
+//     too, whether or not the module is in debugModules. A record marked
+//     receipt=true gets no exemption: at the WARN default receipts do not print.
+//  2. level >= Debug and its module (or a dotted ancestor) is named in
 //     debugModules, or the `all` sentinel is set. Naming a module IS the request
 //     for its debug records, so a higher floor must not withdraw them.
 //
 // Trace sits below Debug, so it passes only when the floor is trace.
 func (h *Handler) admit(state filterState, level slog.Level) bool {
-	if level >= slog.Level(h.level.Load()) || (state.receipt && level >= slog.LevelInfo) {
+	if level >= slog.Level(h.level.Load()) {
 		return true
 	}
 	if level < slog.LevelDebug {
@@ -218,6 +221,7 @@ func (h *Handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 		next:      make([]slog.Handler, len(h.next)),
 		selection: h.selection,
 		level:     h.level,
+		verbose:   h.verbose,
 		module:    h.module,
 		hasModule: h.hasModule,
 		receipt:   h.receipt,
@@ -246,6 +250,7 @@ func (h *Handler) WithGroup(name string) slog.Handler {
 		next:      make([]slog.Handler, len(h.next)),
 		selection: h.selection,
 		level:     h.level,
+		verbose:   h.verbose,
 		module:    h.module,
 		hasModule: h.hasModule,
 		receipt:   h.receipt,

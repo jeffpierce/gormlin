@@ -122,7 +122,9 @@ func TestReopenAndAgeMaintenanceWithoutNewRecords(t *testing.T) {
 
 func TestRecoveryRetainedWithoutDebugSelection(t *testing.T) {
 	var output bytes.Buffer
-	log := slog.New(New(slog.NewTextHandler(&output, nil))).With("module", "heartbeat")
+	handler := New(slog.NewTextHandler(&output, nil))
+	handler.SetLevel(slog.LevelInfo) // the recovery line is INFO; at the WARN default it does not print
+	log := slog.New(handler).With("module", "heartbeat")
 	tr := NewTransition(1)
 	tr.Fail(log, slog.LevelWarn, "fixture", "disk", "failed")
 	tr.Fail(log, slog.LevelWarn, "fixture", "disk", "repeat hidden")

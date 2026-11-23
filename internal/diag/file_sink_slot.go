@@ -26,6 +26,7 @@ type FileSinkSlot struct {
 	desiredF string
 	desiredP string
 	err      string
+	verbose  bool  // last state from the handler; every published sink gets it
 	flushErr error // irreversible loss in a drained predecessor
 }
 
@@ -104,6 +105,9 @@ func (s *FileSinkSlot) Swap(next *FileSink, format, path string) error {
 	budget, maxAge := DefaultLogRetentionBudgetBytes, DefaultLogRetentionAge
 	if next != nil {
 		budget, maxAge = next.RetentionPolicy()
+	}
+	if next != nil {
+		next.SetVerbose(s.verbose)
 	}
 	s.sink, s.format, s.path = next, format, path
 	s.budget, s.maxAge = budget, maxAge
@@ -245,4 +249,15 @@ func (s *FileSinkSlot) Close() error {
 	s.retiring = nil
 	s.mu.Unlock()
 	return err
+}
+
+// SetVerbose records whether logging is verbose and tells the active sink; a
+// later Swap hands the same state to its replacement.
+func (s *FileSinkSlot) SetVerbose(verbose bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.verbose = verbose
+	if s.sink != nil {
+		s.sink.SetVerbose(verbose)
+	}
 }

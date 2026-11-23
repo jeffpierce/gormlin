@@ -54,7 +54,7 @@ Where diagnostic output goes and how much of it. Warnings and errors are always 
 
 | Label | What it does |
 | --- | --- |
-| Level | `debug`, `info`, `warn` or `error`. Live. |
+| Level | `trace`, `debug`, `info`, `warn` (default) or `error`. Live. A record is written when its level is at or above this. `info` writes INFO from every module regardless of the debug module list; named debug modules still reach DEBUG. Receipts are INFO lines and print only at `info` or lower. Any Level below warn, or any debug module on, is verbose: only the 2 newest rolled log segments are kept. `gormlin --log-level` seeds it. |
 | Format | `text` or `json`. The log file is switched to the new format live. |
 | File path | The log file. A relative path is under the data root. Blank means `logs/gormlin.log.jsonl`. Live. |
 | Retention budget (MiB) | Total size kept for rotated, compressed logs, 1 to 65536. Segments older than 14 days are removed too. The active file rotates at 8 MiB. |

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -42,8 +41,15 @@ func openLiveConfig(ctx context.Context, db *homes.Homes, seed config.Config, fl
 	}
 	var startMu sync.Mutex
 	var stopOnce sync.Once
-	started, launchApplied := false, !flags.debugSet
-	var launchCommand *seam.ConfigApplyCommand
+	started := false
+	launchDebug := newLaunchPatch("debug", flags.debugSet, func() seam.ConfigPatch {
+		mods := append([]string{}, seed.DebugModules...)
+		return seam.ConfigPatch{DebugModules: &mods}
+	})
+	launchLevel := newLaunchPatch("log-level", flags.logLevelSet, func() seam.ConfigPatch {
+		level := seed.LoggingLevel
+		return seam.ConfigPatch{General: &seam.GeneralPatch{LoggingLevel: &level}}
+	})
 	stopRefresh := func() {}
 	start := func() error {
 		startMu.Lock()
@@ -54,24 +60,9 @@ func openLiveConfig(ctx context.Context, db *homes.Homes, seed config.Config, fl
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !launchApplied {
-			if launchCommand == nil {
-				mods := append([]string{}, seed.DebugModules...)
-				launchCommand = &seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(), ExpectedRevision: authority.Current().Revision,
-					Source: "cli", Patch: seam.ConfigPatch{DebugModules: &mods}}
-			}
-			receipt, err := authority.ApplyConfig(ctx, *launchCommand)
-			if receipt.Outcome == "applied" {
-				launchApplied = true
-			}
-			if err != nil {
+		for _, launch := range []*launchPatch{launchDebug, launchLevel} {
+			if err := launch.apply(ctx, authority); err != nil {
 				return err
-			}
-			if !launchApplied {
-				if authority.Current().Revision != launchCommand.ExpectedRevision {
-					launchCommand = nil
-				}
-				return fmt.Errorf("CLI debug configuration: %s", receipt.Message)
 			}
 		}
 		// A committed CLI selection is never re-applied after a consumer error.

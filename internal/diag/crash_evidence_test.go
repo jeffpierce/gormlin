@@ -23,7 +23,10 @@ func TestFlushBeforeWritesEarlierRecords(t *testing.T) {
 	}
 	slot := NewFileSinkSlot(sink, "json", path)
 	defer slot.Close()
-	log := slog.New(New(slot.Handler())).With("session_id", "s1")
+	// Receipts get no exemption from the level floor: the default WARN would not print this one.
+	handler := New(slot.Handler())
+	handler.SetLevel(slog.LevelInfo)
+	log := slog.New(handler).With("session_id", "s1")
 	log.Info(InputDispatchingMessage, "module", "browser", "receipt", true, "dispatch_id", "d1")
 	if err := FlushBefore(context.Background(), log.Handler(), time.Second); err != nil {
 		t.Fatalf("flush: %v", err)

@@ -4,8 +4,9 @@ package diag
 // trace < debug < info < warn < error and how it combines with debugModules.
 //
 // Jeff (2026-11-22): INFO must show at INFO level regardless of the module list,
-// and WARN is the default. Receipts stay available at a WARN floor; named debug
-// modules reach DEBUG whatever the floor. These rows pin that shared contract.
+// and WARN is the default. Receipts get no exemption (parked, gormlin:155 #3): at
+// the WARN default they do not print. Named debug modules reach DEBUG whatever the
+// floor. These rows pin that shared contract.
 
 import (
 	"context"
@@ -110,8 +111,9 @@ func TestAllSentinelReachesDebugNotTrace(t *testing.T) {
 	wantMessages(t, "all", sink, "debug", "info", "warn", "error")
 }
 
-// Info-and-above receipts pass at any floor; a debug receipt is just debug.
-func TestReceiptsPassUnderAWarnFloorButDebugReceiptsDoNot(t *testing.T) {
+// A receipt is an ordinary record of its level: at the WARN default an INFO
+// receipt does not print; at an INFO floor it does; a debug receipt needs debug.
+func TestReceiptsFollowTheirLevelLikeAnyRecord(t *testing.T) {
 	sink := new(captureHandler)
 	h := New(sink)
 	h.SetLevel(slog.LevelWarn)
@@ -120,7 +122,11 @@ func TestReceiptsPassUnderAWarnFloorButDebugReceiptsDoNot(t *testing.T) {
 	logger.Debug("debug receipt", AttrModule, "unselected", AttrReceipt, true)
 	logger.Warn("warning", AttrModule, "unselected")
 	logger.Info("ordinary", AttrModule, "unselected")
-	wantMessages(t, "receipts", sink, "info receipt", "warning")
+	wantMessages(t, "receipts at warn", sink, "warning")
+	h.SetLevel(slog.LevelInfo)
+	logger.Info("info receipt again", AttrModule, "unselected", AttrReceipt, true)
+	logger.Debug("debug receipt again", AttrModule, "unselected", AttrReceipt, true)
+	wantMessages(t, "receipts at info", sink, "warning", "info receipt again")
 }
 
 // ModuleEnabled mirrors the same rule for pre-record capture gates.

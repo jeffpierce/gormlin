@@ -31,7 +31,7 @@ func (c *captureHandler) snapshot() []slog.Record {
 	return append([]slog.Record(nil), c.records...)
 }
 
-func TestHandlerFiltersWarningsReceiptsAndAll(t *testing.T) {
+func TestHandlerFiltersWarningsAndAll(t *testing.T) {
 	sink := new(captureHandler)
 	h := New(sink) // default floor: warn
 	h.SetModules([]string{"enabled"})
@@ -44,16 +44,16 @@ func TestHandlerFiltersWarningsReceiptsAndAll(t *testing.T) {
 	logger.Info("receipt", AttrModule, "disabled", AttrReceipt, true)
 
 	records := sink.snapshot()
-	if got, want := len(records), 3; got != want {
-		t.Fatalf("filtered records = %v, want [on warning receipt]", messagesOf(records))
+	if got, want := len(records), 2; got != want {
+		t.Fatalf("filtered records = %v, want [on warning]", messagesOf(records))
 	}
-	if records[0].Message != "on" || records[1].Message != "warning" || records[2].Message != "receipt" {
-		t.Fatalf("records = %q, %q, %q", records[0].Message, records[1].Message, records[2].Message)
+	if records[0].Message != "on" || records[1].Message != "warning" {
+		t.Fatalf("records = %q, %q", records[0].Message, records[1].Message)
 	}
 
 	h.SetModules([]string{"all"})
 	logger.Debug("all", AttrModule, "disabled")
-	if got, want := len(sink.snapshot()), 4; got != want {
+	if got, want := len(sink.snapshot()), 3; got != want {
 		t.Fatalf("all selection records = %d, want %d", got, want)
 	}
 }

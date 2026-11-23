@@ -59,7 +59,7 @@
 // `--debug-list` prints the valid names, an unknown name is rejected, and a
 // bare `--debug` prints usage instead of enabling everything — and that
 // launch flags seed the same configuration authority a later Admin, AI, or
-// watched-file edit changes, rather than being silently re-applied. It owns
+// watched-file edit changes, rather than being silently re-applied. The same\n// holds for --log-level=<trace|debug|info|warn|error> (default warn): it\n// seeds the stored logging level and applies from the first boot line. It owns
 // composition only: every decision belongs to the authority it wired, and no
 // help or log output ever carries a secret. The Windows-only opt-in
 // `--no-activation-registration` diagnostic flag skips only OS gormlin:

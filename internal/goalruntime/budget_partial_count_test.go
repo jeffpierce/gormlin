@@ -55,7 +55,9 @@ func TestGoalBudgetJudgedOnMeasuredNotCachedTokens(t *testing.T) {
 		t.Fatal(err)
 	}
 	var logs bytes.Buffer
-	store := goals.NewStore(h, originalTarget{}, slog.New(diag.New(slog.NewJSONHandler(&logs, nil))))
+	diagHandler := diag.New(slog.NewJSONHandler(&logs, nil))
+	diagHandler.SetLevel(slog.LevelInfo) // the boundary line is INFO; at the WARN default it does not print
+	store := goals.NewStore(h, originalTarget{}, slog.New(diagHandler))
 	r := New(store, nil)
 	usage := &recordedUsage{views: map[seam.OpaqueID]seam.UsageAttemptView{}}
 	r.SetUsageReader(usage)
@@ -135,7 +137,7 @@ func TestGoalBudgetJudgedOnMeasuredNotCachedTokens(t *testing.T) {
 	line := logs.String()
 	for _, want := range []string{`"msg":"goal continuation boundary observed"`, `"module":"goals"`, `"measured_value":"150234"`, `"requests_without_counters":6`, `"linked_requests":21`, `"cache_read_excluded":"4449000"`} {
 		if !strings.Contains(line, want) {
-			t.Fatalf("boundary line without debug lacks %s:\n%s", want, line)
+			t.Fatalf("boundary line at the info level lacks %s:\n%s", want, line)
 		}
 	}
 

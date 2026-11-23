@@ -47,7 +47,7 @@ preserved. Keep Gormlin closed while arranging profile copies.
 
 Run `gormlin --help` for command-line options. `gormlin --debug-list` prints
 available diagnostic modules; `gormlin --debug=module1,module2` enables selected
-modules and `gormlin --debug=all` is an explicit all-module choice. `--version`
+modules and `gormlin --debug=all` is an explicit all-module choice. `gormlin --log-level=info` sets the logging level (trace, debug, info, warn, error; default warn). `--version`
 prints the build identity. `--dump-transcript` prints conversation data as JSON;
 use it only when that output is intended for your terminal or destination.
 

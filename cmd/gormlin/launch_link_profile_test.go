@@ -55,7 +55,7 @@ func TestProfilelessLinkOpensTheDefaultProfile(t *testing.T) {
 			}
 			defer primary.Close()
 			var stdout, stderr bytes.Buffer
-			if code := boot(cliFlags{activationURI: uri}, &stdout, &stderr, Gate{}, nil); code != exitOK || len(*shown) != 0 {
+			if code := boot(cliFlags{activationURI: uri, logLevel: "info", logLevelSet: true}, &stdout, &stderr, Gate{}, nil); code != exitOK || len(*shown) != 0 {
 				t.Fatalf("link launch exited %d with boot alerts %+v: %s", code, *shown, stderr.String())
 			}
 			if !strings.Contains(stderr.String(), "profile_source=default_profile") {

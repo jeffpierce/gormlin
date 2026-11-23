@@ -35,6 +35,8 @@ type cliFlags struct {
 	dataRootFromProfile        bool
 	debug                      string
 	debugSet                   bool
+	logLevel                   string // --log-level: trace, debug, info, warn or error
+	logLevelSet                bool
 	debugList                  bool
 	defaultBrowser             string
 	showVersion                bool
@@ -115,6 +117,7 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 	registerDefaultBrowserFlag(fs, &flags)
 	fs.StringVar(&flags.remoteListen, "remote-listen", "", "serve the application to a browser at this HTTP address")
 	fs.StringVar(&flags.debug, "debug", "", "comma-separated list of registered debug modules, or all")
+	fs.StringVar(&flags.logLevel, "log-level", "", "logging level: trace, debug, info, warn or error (default warn); seeds the same setting as Admin > General > Logging")
 	fs.BoolVar(&flags.debugList, "debug-list", false, "print the registered debug module names and exit")
 	fs.BoolVar(&flags.showVersion, "version", false, "print the version and exit")
 	fs.BoolVar(&flags.dumpTranscript, "dump-transcript", false, "print the standing main transcript as unredacted JSON (may contain secrets) and exit")
@@ -140,8 +143,11 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 		return exitUsage
 	}
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "debug" {
+		switch f.Name {
+		case "debug":
 			flags.debugSet = true
+		case "log-level":
+			flags.logLevelSet = true
 		}
 	})
 	// A link, an HTML file or a notification click the OS hands over never
@@ -191,6 +197,14 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 	if flags.autorunStage != "" && flags.autorunStage != "browser" {
 		fmt.Fprintf(stderr, "gormlin: unknown --autorun-stage %q (valid: browser)\n", flags.autorunStage)
 		return exitUsage
+	}
+	if flags.logLevelSet {
+		level, err := diag.ParseLevel(flags.logLevel)
+		if err != nil {
+			fmt.Fprintf(stderr, "gormlin: --log-level: %v\n", err)
+			return exitUsage
+		}
+		flags.logLevel = diag.LevelName(level)
 	}
 	if flags.debugSet {
 		mods, err := diag.ParseDebugFlag(flags.debug, registryNames())
