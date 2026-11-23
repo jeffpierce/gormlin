@@ -24,15 +24,19 @@ type quotaEstablisher interface {
 // EstablishOutputQuota has the output store read what the retained command jobs
 // have reserved, in the background and off every job's deadline. A job admitted
 // meanwhile opens its output at once and reserves against the total so far.
-// Shutdown cancels the reading and waits for it to return.
+// Shutdown cancels the reading and waits for it to return. Every way out logs:
+// the reading started, ended, or was not started and why.
 func (a *Authority) EstablishOutputQuota() {
 	store, ok := a.OutputStore.(quotaEstablisher)
 	if !ok {
+		a.Logger.Warn("job output quota reading not started", "cause", "output store cannot read retained output",
+			"effect", "captures reserve against the total of this run only; retained output is not counted")
 		return
 	}
 	a.admitMu.RLock()
 	defer a.admitMu.RUnlock()
 	if a.closing.Load() {
+		a.Logger.Info("job output quota reading not started", "cause", "jobs authority is closing")
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -40,6 +44,7 @@ func (a *Authority) EstablishOutputQuota() {
 	if a.quotaCancel != nil {
 		a.mu.Unlock()
 		cancel()
+		a.Logger.Info("job output quota reading not started", "cause", "a reading was already started for this authority")
 		return
 	}
 	a.quotaCancel = cancel
@@ -48,6 +53,21 @@ func (a *Authority) EstablishOutputQuota() {
 	go func() {
 		defer a.controls.Done()
 		defer cancel()
-		_ = store.EstablishQuota(ctx) // the store logs its result or each failed attempt; it retries until ctx ends
+		began := time.Now()
+		a.Logger.Info("job output quota reading goroutine started")
+		// The store logs the result ("job output quota established"), each failed
+		// attempt (it retries until ctx ends) and a reading skipped because one
+		// already ran; this line is the goroutine's own exit.
+		err := store.EstablishQuota(ctx)
+		if err != nil && ctx.Err() != nil {
+			a.Logger.Info("job output quota reading goroutine stopped by shutdown", "elapsed_ms", time.Since(began).Milliseconds())
+			return
+		}
+		if err != nil {
+			a.Logger.Warn("job output quota reading goroutine ended without a result", "cause", err.Error(), "elapsed_ms", time.Since(began).Milliseconds(),
+				"effect", "retained output is not counted this run; captures reserve against the total so far")
+			return
+		}
+		a.Logger.Info("job output quota reading goroutine ended", "elapsed_ms", time.Since(began).Milliseconds())
 	}()
 }

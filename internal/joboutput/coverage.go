@@ -3,6 +3,7 @@ package joboutput
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -47,8 +48,13 @@ type capture struct {
 	finishDrain     bool
 	finishCoverage  seam.JobOutputCoverage
 	ownerDone       func()
-	uncertain       *outputChunk
-	uncertainBefore bool
+	uncertainBefore bool // the tail was already unobserved before the attempt in flight
+	// unconfirmed holds chunks whose append returned an error: read back once at
+	// the end. unconfirmedTotal counts all of them, kept or not. Only the worker
+	// goroutine adds; mu guards the fields.
+	unconfirmed      []outputChunk
+	unconfirmedTotal int
+	lastRecorded     time.Time // when the envelope last got coverage from this capture
 }
 
 func newCapture(store *Store, target seam.JobTarget) *capture {
@@ -206,6 +212,7 @@ func (c *capture) publishLoop() {
 			firstErr = err
 		}
 	}
+	c.readBackUnconfirmed()
 	if _, err := c.finishCapture(firstErr != nil); err != nil {
 		c.store.log.Error("job final output coverage not persisted", "job_id", c.target.JobID, "cause", err.Error(), "effect", "capture and capacity retained for persistence retry")
 	}

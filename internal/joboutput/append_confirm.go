@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
@@ -80,58 +81,78 @@ func (s *Store) confirmOutputChunkAt(rel string, chunk outputChunk) error {
 	return nil
 }
 
-// reconcileUncertain retries only sync/readback of the original chunk. It
-// never appends again and never treats an unchanged prefix as proof of loss.
-func (c *capture) reconcileUncertain(ctx context.Context) error {
-	if ctx == nil {
-		ctx = context.Background()
+// readbackTimeout bounds the one readback a capture does when its output ends.
+const readbackTimeout = 30 * time.Second
+
+// readBackUnconfirmed runs once, in the capture's own worker after its queue
+// has drained, never between chunks: it syncs and reads the log for each chunk
+// whose append returned an error. It never appends again. Chunks found exactly
+// as written become retained; the others stay flagged publication_unconfirmed
+// in the coverage. Whatever it finds, it only informs the coverage: it never
+// holds the job, the capture or the next job.
+func (c *capture) readBackUnconfirmed() {
+	c.mu.Lock()
+	pending := append([]outputChunk(nil), c.unconfirmed...)
+	total := c.unconfirmedTotal
+	c.mu.Unlock()
+	if total == 0 {
+		return
+	}
+	confirmed, cause := 0, ""
+	if len(pending) > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), readbackTimeout)
+		defer cancel()
+		confirmed, cause = c.confirmPending(ctx, pending)
 	}
 	c.mu.Lock()
-	if c.uncertain == nil {
-		c.mu.Unlock()
-		return nil
+	still := total - confirmed
+	if still == 0 {
+		c.row.unobservedTail = false
+		c.row.removeReason(lossUnconfirmed)
 	}
-	chunk := *c.uncertain
-	chunk.data = append([]byte(nil), chunk.data...)
 	c.mu.Unlock()
+	c.store.log.Info("job output readback finished", "job_id", c.target.JobID, "job_attempt_id", c.target.JobAttemptID,
+		"chunks_unconfirmed", total, "chunks_confirmed", confirmed, "chunks_still_unconfirmed", still, "cause", cause,
+		"effect", "confirmed chunks are retained; the rest stay flagged publication_unconfirmed in the job's output coverage")
+}
+
+// confirmPending reads back each pending chunk under the job's append and
+// placement leases and returns how many it confirmed and, for the others, why not.
+func (c *capture) confirmPending(ctx context.Context, pending []outputChunk) (int, string) {
 	s := c.store
 	finish, err := s.beginOutputOwner(ctx, c.target)
 	if err != nil {
-		return fmt.Errorf("%w: %v", errOutputUnconfirmed, err)
+		return 0, err.Error()
 	}
 	defer finish()
 	finishAppend, err := beginOutputAppend(ctx, s.placement.AuthorityID(), c.target)
 	if err != nil {
-		return fmt.Errorf("%w: %v", errOutputUnconfirmed, err)
+		return 0, err.Error()
 	}
 	defer finishAppend()
 	rel, finishMutation, err := s.placement.BeginSidecarMutation(ctx, string(c.target.JobID), jobfiles.LogExt)
 	if err != nil {
-		return fmt.Errorf("%w: %v", errOutputUnconfirmed, err)
+		return 0, err.Error()
 	}
 	defer finishMutation()
-	if _, err = s.jobs.Get(ctx, c.target); err != nil {
-		return fmt.Errorf("%w: %v", errOutputUnconfirmed, err)
-	}
-	if err = s.confirmOutputChunkAt(rel, chunk); err != nil {
-		return fmt.Errorf("%w: %v", errOutputUnconfirmed, err)
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.uncertain == nil || c.uncertain.start != chunk.start || c.uncertain.source != chunk.source || !bytes.Equal(c.uncertain.data, chunk.data) {
-		return fmt.Errorf("%w: output attempt changed", errOutputUnconfirmed)
-	}
-	c.clearAttemptLocked()
-	c.row.retainedBytes += int64(len(chunk.data))
-	c.row.durableThrough = max(c.row.durableThrough, chunk.start+int64(len(chunk.data)))
-	if c.row.closed {
-		if !c.finishDrain || c.observedThrough > c.row.durableThrough {
-			c.row.unobservedTail = true
-			c.row.addReason(lossUnobservedTail)
-		} else if !c.row.unobservedTail {
-			c.row.removeReason(lossUnobservedTail)
+	confirmed, cause := 0, ""
+	for _, chunk := range pending {
+		if err = s.confirmOutputChunkAt(rel, chunk); err != nil {
+			cause = err.Error()
+			continue
 		}
-		c.finishCoverage = c.row.coverage()
+		n := int64(len(chunk.data))
+		c.mu.Lock()
+		c.row.retainedBytes += n
+		c.row.durableThrough = max(c.row.durableThrough, chunk.start+n)
+		for i := range c.unconfirmed {
+			if c.unconfirmed[i].start == chunk.start {
+				c.unconfirmed = append(c.unconfirmed[:i], c.unconfirmed[i+1:]...)
+				break
+			}
+		}
+		c.mu.Unlock()
+		confirmed++
 	}
-	return nil
+	return confirmed, cause
 }

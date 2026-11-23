@@ -15,14 +15,19 @@ const (
 	maxSeedPasses = 6
 	seedRetryMin  = 15 * time.Second
 	seedRetryMax  = 5 * time.Minute
+	// seedProgressEvery is how often a long reading says it is still going.
+	seedProgressEvery = 10 * time.Second
 )
 
 // seedStats is what one reading of the retained quota went through.
 type seedStats struct {
 	passes, jobs, logs, unreadable int
+	fromRecord                     int // jobs whose closed capture in the job file was counted without opening their log
 	lines                          int64
 	stampMoved                     bool
 	causes                         map[string]int
+	logTime                        time.Duration // spent reading logs of captures that never closed
+	progressAt                     time.Time     // last "still reading" line
 }
 
 func (st *seedStats) restart(cause string) {
@@ -64,14 +69,16 @@ func (s *Store) EstablishQuota(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if !quota.beginReading() {
+	if ok, why := quota.beginReading(); !ok {
 		release()
+		s.log.Info("job output quota reading skipped", "cause", why, "effect", "no second reading is started; captures reserve against the total kept in memory")
 		return nil
 	}
 	defer quota.endReading()
 	started, delay := time.Now(), seedRetryMin
+	s.log.Info("job output quota reading started", "effect", "captures open at once and reserve against the total so far; retained output is counted when the reading lands")
 	for {
-		var stats seedStats
+		stats := seedStats{progressAt: time.Now()}
 		found, err := s.readRetained(ctx, quota, &stats)
 		if err == nil {
 			s.landQuota(quota, found, &stats, time.Since(started))
@@ -82,6 +89,8 @@ func (s *Store) EstablishQuota(ctx context.Context) error {
 		}
 		if ctx.Err() != nil {
 			release()
+			s.log.Info("job output quota reading stopped", "cause", ctx.Err().Error(), "elapsed_ms", time.Since(started).Milliseconds(), "passes", stats.passes,
+				"effect", "shutdown; retained output was not counted this run")
 			return ctx.Err()
 		}
 		s.log.Warn("job output quota reading failed", "cause", err.Error(), "elapsed_ms", time.Since(started).Milliseconds(),
@@ -91,6 +100,8 @@ func (s *Store) EstablishQuota(ctx context.Context) error {
 		case <-time.After(delay):
 		case <-ctx.Done():
 			release()
+			s.log.Info("job output quota reading stopped", "cause", ctx.Err().Error(), "elapsed_ms", time.Since(started).Milliseconds(),
+				"effect", "shutdown while waiting to read again; retained output was not counted this run")
 			return ctx.Err()
 		}
 		delay = min(delay*2, seedRetryMax)
@@ -101,7 +112,7 @@ func (s *Store) landQuota(quota *quotaOwner, found map[string]seedJob, stats *se
 	bytes, chunks := quota.land(found)
 	s.log.Info("job output quota established", "elapsed_ms", elapsed.Milliseconds(), "passes", stats.passes,
 		"restarts", stats.restarts(), "restart_causes", stats.causeText(), "jobs_written_during_reading", stats.stampMoved, "command_jobs", stats.jobs,
-		"logs_read", stats.logs, "log_lines", stats.lines, "unreadable", stats.unreadable,
+		"logs_read", stats.logs, "log_lines", stats.lines, "counted_from_job_file", stats.fromRecord, "log_read_ms", stats.logTime.Milliseconds(), "unreadable", stats.unreadable,
 		"reserved_bytes", bytes, "reserved_chunks", chunks, "effect", "retained output is counted; captures reserve against the kept total")
 	if bytes >= seam.JobOutputTotalBytes || chunks >= seam.JobOutputTotalChunks {
 		s.log.Warn("job output quota exceeded by retained output", "reserved_bytes", bytes, "limit_bytes", seam.JobOutputTotalBytes,
