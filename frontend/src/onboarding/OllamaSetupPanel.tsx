@@ -59,15 +59,14 @@ export function OllamaSetupPanel({ setup, heading }: { readonly setup: OllamaSet
   const remote = String(state?.embedding_state) === 'remote';
   const canConsent = Boolean(action && reply && reply.config_revision > 0 && reply.endpoint && state?.configured_model);
   const configurationError = ollamaSetupConfigurationError(reply);
-  const historyUnconfirmed = configurationError === 'setup_history_unconfirmed';
   const unknown = operation?.kind === 'embedding_setup' && (String(operation.status) === 'interrupted' || operation.cause === 'outcome_unknown');
   const cancelledSaved = operation?.status === 'cancelled' && !setup.cancelUnconfirmed && !setup.jobsLoading && setup.jobs.some((job) => job.operation_id === operation.operation_id && job.job_state === 'cancelled' && job.operation.status === 'cancelled' && job.cancel_requested && !job.persistence_in_flight && !setupJobPersistencePending(job) && !setup.staleJobIds.includes(job.job_id));
-  const actionDisabled = setup.reading || (setup.pendingCapacityFull && (running || Boolean(action))) || (setup.cancelUnconfirmed && (running || Boolean(action))) || (!running && Boolean(action) && (Boolean(setup.error) || Boolean(configurationError) || setup.recoveryReviewRequired || !canConsent));
+  const actionDisabled = setup.reading || (setup.pendingCapacityFull && (running || Boolean(action))) || (!running && Boolean(action) && (Boolean(setup.error) || Boolean(configurationError) || !canConsent));
   return <section className="setup__question" aria-label="Ollama embedding setup">
     <h2 ref={heading} tabIndex={heading ? -1 : undefined}>Prepare Ollama embeddings?</h2>
     <p>Vector search needs an embedding-capable model on the configured Ollama server. A model listing does not test that capability.</p>
     {!state && !configurationError && !setup.setupReleasePending && <OnboardingStateRow state={stateFor('loading')} line="Checking Ollama and the configured embedding model" />}
-    {configurationError && <OnboardingStateRow state={stateFor('unavailable')} line={historyUnconfirmed ? 'Setup history could not be fully confirmed' : 'Current embedding settings could not be read'} cause={historyUnconfirmed ? 'Review the recovery items below, then check again before choosing another action.' : 'Check the configuration and try again before choosing another action.'} live="alert" />}
+    {configurationError && <OnboardingStateRow state={stateFor('unavailable')} line="Current embedding settings could not be read" cause="Check the configuration and try again before choosing another action." live="alert" />}
     {unknown && operation && <div role="status"><p>Earlier embedding setup was interrupted. Its outcome is unknown; Gormlin will not repeat it automatically.</p>
       <p>Earlier server: <code>{operation.endpoint}</code></p><p>Earlier model: <strong>{operation.model}</strong></p></div>}
     {!unknown && operation?.kind === 'embedding_setup' && !running && (configurationError || operation.endpoint !== reply?.endpoint || operation.model !== state?.configured_model) &&
@@ -99,7 +98,6 @@ export function OllamaSetupPanel({ setup, heading }: { readonly setup: OllamaSet
     {setup.startUnconfirmed && <p>The earlier setup request remains unconfirmed and may have had effects. Check saved history; it will not be repeated automatically.</p>}
     {setup.pendingOtherScopes > 0 && <p role="status">An earlier setup request remains unconfirmed in this or another context. Review its original context or saved setup history; it will not be repeated automatically.</p>}
     {setup.pendingUnqualified && <p role="status">An earlier request came from an unverified context. Its original operator cannot be determined from this session; saved history may help.</p>}
-    {setup.pendingReviewRequired && <><p>Review the earlier uncertainty and current setup before choosing another action. This review does not confirm or remove the earlier request.</p><button type="button" disabled={!setup.pendingReviewAvailable} onClick={() => setup.reviewOtherPending()}>I reviewed the earlier uncertainty</button></>}
     {setup.pendingRetainedFull && <p role="alert">Too many unconfirmed setup requests are retained. Resolve earlier requests before retaining another one.</p>}
     {setup.pendingRecoveryNotice && <p role="status">{setup.pendingRecoveryNotice}</p>}
     {setup.pendingRecoveries?.map((item, index) => <button key={`${item.kind}:${item.token}`} type="button" disabled={setup.jobsLoading || setup.reading} onClick={() => void setup.recoverPreviousPending(item.kind, item.token)} aria-label={`Check saved history for earlier ${item.kind === 'start' ? 'setup' : 'cancellation'} request ${index + 1}`}>Check saved history for earlier {item.kind === 'start' ? 'setup' : 'cancellation'} request</button>)}
@@ -129,7 +127,6 @@ export function OllamaSetupPanel({ setup, heading }: { readonly setup: OllamaSet
         {job.blocks_current_action === false && <p>This earlier setup does not block the current target.</p>}
       </div>)}
       {setup.jobsNextCursor && <button type="button" disabled={setup.jobsLoading} onClick={() => void setup.readJobs(setup.jobsNextCursor)}>Show more setup history</button>}
-      {setup.recoveryReviewRequired && !setup.jobsError && <p>Review all setup history and any unconfirmed cleanup before another attempt.</p>}
     </section>
     <div className="setup__actions">
       <button type="button" className={!running && action ? 'setup__primary' : undefined} aria-disabled={actionDisabled} onClick={() => {
@@ -144,7 +141,6 @@ export function OllamaSetupPanel({ setup, heading }: { readonly setup: OllamaSet
       {running && setup.setupReleasePending && <button type="button" aria-disabled={setup.reading} onClick={() => { if (!setup.reading) setup.review(); }}>Check setup coordination again</button>}
       {running && setup.cancelUnconfirmed && <button type="button" aria-disabled={setup.reading} onClick={() => { if (!setup.reading) setup.read(); }}>Check cancellation again</button>}
       {setup.startUnconfirmed && <button type="button" aria-disabled={setup.reading} onClick={() => { if (!setup.reading) setup.acknowledgeUnconfirmedStart(); }}>Check earlier setup request</button>}
-      {setup.startUnconfirmed && <button type="button" disabled={!setup.pendingAttemptReviewAvailable} onClick={() => void setup.prepareNewAttemptAfterReview()}>I reviewed the uncertainty; prepare another attempt</button>}
     </div>
   </section>;
 }

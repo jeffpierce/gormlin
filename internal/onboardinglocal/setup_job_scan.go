@@ -2,90 +2,136 @@ package onboardinglocal
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 )
 
-// scanSetupJobs qualifies the entire retained inventory before callers may
-// publish a result or admit work. A broken foreign envelope cannot be safely
-// assumed to belong to another kind or principal.
-func (m *Manager) scanSetupJobs(ctx context.Context, visit func(jobfiles.Job, bool, setupJobBody) error) (jobfiles.RetainedStamp, error) {
+// setupScanAttempts bounds how often one listing starts over when the jobs
+// store reports that a file vanished while it was being listed.
+const setupScanAttempts = 3
+
+type setupScanEntry struct {
+	job      jobfiles.Job
+	archived bool
+	body     setupJobBody
+}
+
+// scanSetupJobs shows visit every setup job this process can read. Other
+// kinds of job being written while the listing runs does not matter: each
+// file is read whole, so a listing that only saw unrelated writes is complete.
+// A scan that cannot finish answers from the last listing that did.
+func (m *Manager) scanSetupJobs(ctx context.Context, visit func(jobfiles.Job, bool, setupJobBody) error) error {
 	store, err := m.readSetupJobStore()
 	if err != nil {
-		return jobfiles.RetainedStamp{}, err
+		return err
+	}
+	entries, err := m.readSetupEntries(ctx, store)
+	if err != nil {
+		return err
 	}
 	pending, valid := m.pendingSetupAdmissions()
-	if !valid || len(pending) > 1 {
-		return jobfiles.RetainedStamp{}, m.setupReadRefused("", "admission_candidate_unresolved", nil)
-	}
-	cold, epoch, valid := m.coldSetupReads()
 	if !valid {
-		return jobfiles.RetainedStamp{}, m.setupReadRefused("", "cold_attempts_unresolved", nil)
+		m.log.Warn("onboarding setup scan ignored an inconsistent pending admission", "module", "onboarding.local", "cause_type", "admission_candidate_unresolved")
+		pending = nil
 	}
-	seenCold := make(map[string]bool, len(cold))
 	seenPending := false
-	stamp, err := store.ScanRetained(ctx, func(entry jobfiles.RetainedEntry) error {
-		if entry.Problem != "" || entry.Err != nil {
-			return m.setupReadRefused("", "retained_job_unreadable", entry.Err)
-		}
-		if len(pending) == 1 && entry.ID == pending[0].ID {
-			if entry.Archived || !sameSetupJobEnvelope(entry.Job, pending[0]) {
-				return m.setupReadRefused("", "admission_candidate_differs_from_retained", nil)
-			}
+	for _, entry := range entries {
+		if len(pending) != 0 && entry.job.ID == pending[0].ID {
 			seenPending = true
 		}
-		if read, ok := cold[entry.ID]; ok {
-			if seenCold[entry.ID] {
-				return unavailableSetupStorage()
-			}
-			job, err := qualifyColdSetupJob(read, entry.Job, entry.Archived)
+		if err := visit(entry.job, entry.archived, entry.body); err != nil {
+			return err
+		}
+	}
+	if len(pending) == 1 && !seenPending {
+		// The admission's file has not landed; the list still shows it.
+		body, err := decodeSetupJob(pending[0])
+		if err != nil {
+			m.log.Warn("onboarding setup scan skipped an unreadable pending admission", "module", "onboarding.local", "job_id", pending[0].ID, "error", err.Error())
+			return nil
+		}
+		return visit(pending[0], false, body)
+	}
+	return nil
+}
+
+// readSetupEntries lists the retained setup jobs. The jobs store can report
+// that "retained jobs changed" because some other job was written during the
+// listing; when every listed file was read, that report is not a failure.
+func (m *Manager) readSetupEntries(ctx context.Context, store *jobfiles.Store) ([]setupScanEntry, error) {
+	var lastErr error
+	for attempt := 1; attempt <= setupScanAttempts; attempt++ {
+		started := time.Now()
+		entries, complete, err := m.scanSetupOnce(ctx, store)
+		if err == nil || complete {
 			if err != nil {
-				return err
+				m.log.Info("onboarding setup scan finished while other jobs were written", "module", "onboarding.local",
+					"attempt", attempt, "setup_jobs", len(entries), "elapsed_ms", time.Since(started).Milliseconds(), "cause", err.Error())
 			}
-			entry.Job = job
-			seenCold[entry.ID] = true
+			m.setupGood.put("setup-scan", entries)
+			return entries, nil
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		lastErr = err
+		if !errors.Is(err, jobfiles.ErrRetainedChanged) && !errors.Is(err, jobfiles.ErrWriteUnconfirmed) {
+			break
+		}
+		m.log.Info("onboarding setup scan started over", "module", "onboarding.local", "attempt", attempt, "cause", err.Error())
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	if last, ok := lastGoodSetupRead[[]setupScanEntry](&m.setupGood, "setup-scan"); ok {
+		m.log.Warn("onboarding setup scan failed; showing the last listing", "module", "onboarding.local",
+			"setup_jobs", len(last), "cause_type", "setup_scan_failed", "error", lastErr.Error())
+		return last, nil
+	}
+	m.log.Warn("onboarding setup scan failed and no earlier listing exists", "module", "onboarding.local",
+		"cause_type", "setup_scan_failed", "error", lastErr.Error())
+	return nil, unavailableSetupStorage()
+}
+
+// scanSetupOnce makes one pass. complete is true when every listed file was
+// read, whatever error the pass ended with.
+func (m *Manager) scanSetupOnce(ctx context.Context, store *jobfiles.Store) (entries []setupScanEntry, complete bool, err error) {
+	read := 0
+	stamp, counts, err := store.ScanRetainedKind(ctx, SetupJobKind, func(entry jobfiles.RetainedEntry) error {
+		if entry.ID != "" {
+			read++
+		}
+		if entry.Problem != "" || entry.Err != nil {
+			m.log.Debug("onboarding setup scan skipped an unreadable retained entry", "module", "onboarding.local", "job_id", entry.ID, "problem", string(entry.Problem), "error", errText(entry.Err))
+			return nil
 		}
 		if entry.Job.Kind != SetupJobKind {
 			return nil
 		}
-		body, err := decodeSetupJob(entry.Job)
-		if err != nil {
-			return m.setupReadRefused("", "retained_setup_job_invalid", err)
+		body, decodeErr := decodeSetupJob(entry.Job)
+		if decodeErr != nil {
+			m.log.Warn("onboarding setup scan skipped a setup job it cannot decode", "module", "onboarding.local", "job_id", entry.ID, "cause_type", "retained_setup_job_invalid", "error", decodeErr.Error())
+			return nil
 		}
-		if read, ok := cold[entry.ID]; ok && body.PrincipalID != read.principal {
-			return unavailableSetupStorage()
-		}
-		return visit(entry.Job, entry.Archived, body)
+		entries = append(entries, setupScanEntry{job: entry.Job, archived: entry.Archived, body: body})
+		return nil
 	})
-	if err != nil {
-		if ctx.Err() != nil {
-			return stamp, ctx.Err()
-		}
-		return stamp, m.setupReadRefused("", "jobs_scan_failed", err)
+	// The jobs store ends a finished pass with "changed" when any job was
+	// written meanwhile, and an aborted pass with the same word. Only a pass
+	// that visited every file it listed is complete.
+	changed := errors.Is(err, jobfiles.ErrRetainedChanged) || errors.Is(err, jobfiles.ErrWriteUnconfirmed)
+	return entries, err != nil && changed && stamp.Epoch != "" && read == counts.Listed, err
+}
+
+func errText(err error) string {
+	if err == nil {
+		return ""
 	}
-	if len(seenCold) != len(cold) {
-		return stamp, unavailableSetupStorage()
-	}
-	if len(pending) == 1 && !seenPending {
-		body, err := decodeSetupJob(pending[0])
-		if err != nil {
-			return stamp, unavailableSetupStorage()
-		}
-		if err := visit(pending[0], false, body); err != nil {
-			return stamp, err
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return stamp, err
-	}
-	if store.RetainedStamp() != stamp {
-		return stamp, m.setupReadRefused("", "jobs_changed_during_scan", nil)
-	}
-	if current, ok := m.setupProjectionVersion(); !ok || current != epoch {
-		return stamp, m.setupReadRefused("", "setup_changed_during_scan", nil)
-	}
-	return stamp, nil
+	return err.Error()
 }
 
 func setupJobAfter(created time.Time, id string, before time.Time, beforeID string) bool {

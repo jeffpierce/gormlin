@@ -4,7 +4,6 @@ import type { OllamaSetupConsent, OllamaSetupJob, OllamaSetupResource } from '..
 import type { UIEventInput } from '../bridge/uiEventClient';
 import { subscribeStateTopic } from '../bridge/stateTopic';
 import { ollamaSetupCauseText, setupCause } from './setupDiagnostics';
-import { mergePartialSetupJobs } from './ollamaSetupPartial';
 import { cleanupReadyScope, cleanupScope, evidenceFromCheck, evidenceIsCurrent, type CleanupEvidence } from './ollamaSetupCleanupEvidence';
 import { SETUP_PENDING_SCOPE_LIMIT, SetupPendingScopes, type SetupPendingKind, type SetupPendingScope } from './setupPendingScopes';
 import { checkSavedSetup, savedSetupMatches } from './setupPendingRecovery';
@@ -14,7 +13,7 @@ export { ollamaSetupAction, ollamaSetupConfigurationError, ollamaSetupContinueLa
 type Client = Pick<HostClient, 'readOllamaEmbeddingSetup' | 'startOllamaEmbeddingSetup' | 'cancelOllamaEmbeddingSetup' | 'listOllamaSetupJobs' | 'acknowledgeOllamaSetupJob' | 'retryOllamaSetupPersistence' | 'recoverOllamaSetupProcess' | 'checkOllamaOwnedProcessCleanup' | 'subscribeEvents' | 'uiEvent' | 'lastReady' | 'hostState' | 'subscribeHostReady'>;
 export interface OllamaSetupView { readonly reply?: LocalModelSnapshot; readonly reading: boolean; readonly error: string; readonly version: number; readonly startUnconfirmed: boolean; readonly cancelUnconfirmed: boolean; readonly recoveryReviewRequired: boolean;
   readonly jobs: readonly OllamaSetupJob[]; readonly staleJobIds: readonly string[]; readonly jobsLoading: boolean; readonly jobsError: string; readonly jobsNextCursor?: string; readonly setupReleasePending: boolean;
-  readonly cleanupCheck?: { readonly jobID: string; readonly resourceID: string }; readonly lastCleanupCheck?: { readonly jobID: string; readonly resourceID: string }; readonly cleanupEvidence?: CleanupEvidence; readonly pendingOtherScopes: number; readonly pendingUnqualified: boolean; readonly pendingCapacityFull: boolean; readonly pendingRetainedFull: boolean; readonly pendingReviewRequired: boolean; readonly pendingReviewAvailable: boolean; readonly pendingAttemptReviewAvailable: boolean; readonly pendingRecoveries: readonly { readonly kind: SetupPendingKind; readonly token: number }[]; readonly pendingRecoveryNotice: string }
+  readonly cleanupCheck?: { readonly jobID: string; readonly resourceID: string }; readonly lastCleanupCheck?: { readonly jobID: string; readonly resourceID: string }; readonly cleanupEvidence?: CleanupEvidence; readonly pendingOtherScopes: number; readonly pendingUnqualified: boolean; readonly pendingCapacityFull: boolean; readonly pendingRetainedFull: boolean; readonly pendingReviewRequired: boolean; readonly pendingReviewAvailable: boolean; readonly pendingRecoveries: readonly { readonly kind: SetupPendingKind; readonly token: number }[]; readonly pendingRecoveryNotice: string }
 /** Host operation ownership survives panel changes; the renderer only observes. */
 export class OllamaSetupOwner {
   private reply?: LocalModelSnapshot;
@@ -50,7 +49,7 @@ export class OllamaSetupOwner {
   snapshot(): OllamaSetupView { if (this.cleanupEvidence && !evidenceIsCurrent(this.cleanupEvidence, cleanupScope(this.client), this.jobs, this.staleJobIds)) this.cleanupEvidence = undefined; return { reply: this.reply, reading: this.busy, error: this.error, version: this.version, startUnconfirmed: !this.scopeBlocked && Boolean(this.startUnconfirmedID), cancelUnconfirmed: !this.scopeBlocked && Boolean(this.cancelUnconfirmedID), setupReleasePending: this.snapshotReleasePending || this.jobsReleasePending,
     recoveryReviewRequired: this.scopeBlocked || this.otherReviewRequired || Boolean(this.pendingRecovery || this.jobsAction) || this.releaseReviewRequired || this.snapshotReleasePending || this.jobsReleasePending || this.jobsLoading || !this.jobsLoaded || !this.jobsComplete || Boolean(this.jobsNextCursor) ||
       this.jobs.some((job) => job.blocks_current_action !== false && (setupJobNeedsReview(job) || job.cleanup_unconfirmed || setupJobPersistencePending(job))),
-    jobs: this.jobs, staleJobIds: this.staleJobIds, jobsLoading: this.jobsLoading || Boolean(this.pendingRecovery || this.jobsAction), jobsError: this.jobsError, jobsNextCursor: this.jobsNextCursor, cleanupCheck: this.cleanupCheck, lastCleanupCheck: this.lastCleanupCheck, cleanupEvidence: this.cleanupEvidence, pendingOtherScopes: this.scopeBlocked ? this.pending.pendingCount : this.pending.otherPendingCount, pendingUnqualified: this.pending.unqualifiedElsewhere || (this.scopeBlocked && this.pending.current.scope === undefined && this.pending.hasPending()), pendingCapacityFull: this.pending.pendingCount >= SETUP_PENDING_SCOPE_LIMIT && this.pending.otherPendingCount === this.pending.pendingCount, pendingRetainedFull: this.pending.pendingCount >= SETUP_PENDING_SCOPE_LIMIT, pendingReviewRequired: this.otherReviewRequired, pendingReviewAvailable: !this.scopeBlocked && !this.busy && !this.jobsLoading && !this.pendingRecovery && !this.jobsAction && !this.snapshotReleasePending && !this.jobsReleasePending && this.jobsLoaded && this.jobsComplete && !this.jobsNextCursor && Boolean(this.reply?.setup_state?.configured_model && this.reply.endpoint && Number.isSafeInteger(this.reply.config_revision) && this.reply.config_revision > 0) && !this.reply?.operation_error && !ollamaSetupConfigurationError(this.reply) && !this.error, pendingAttemptReviewAvailable: !this.scopeBlocked && !this.busy && !this.jobsLoading && !this.jobsAction && !this.pendingRecovery && !this.cancelUnconfirmedID && !this.snapshotReleasePending && !this.jobsReleasePending && this.jobsLoaded && this.jobsComplete && !this.jobsNextCursor && !this.jobsError && this.pending.pendingCount < SETUP_PENDING_SCOPE_LIMIT, pendingRecoveries: this.pending.recoveries(this.readyScope), pendingRecoveryNotice: this.pendingRecoveryNotice }; }
+    jobs: this.jobs, staleJobIds: this.staleJobIds, jobsLoading: this.jobsLoading || Boolean(this.pendingRecovery || this.jobsAction), jobsError: this.jobsError, jobsNextCursor: this.jobsNextCursor, cleanupCheck: this.cleanupCheck, lastCleanupCheck: this.lastCleanupCheck, cleanupEvidence: this.cleanupEvidence, pendingOtherScopes: this.scopeBlocked ? this.pending.pendingCount : this.pending.otherPendingCount, pendingUnqualified: this.pending.unqualifiedElsewhere || (this.scopeBlocked && this.pending.current.scope === undefined && this.pending.hasPending()), pendingCapacityFull: this.pending.pendingCount >= SETUP_PENDING_SCOPE_LIMIT && this.pending.otherPendingCount === this.pending.pendingCount, pendingRetainedFull: this.pending.pendingCount >= SETUP_PENDING_SCOPE_LIMIT, pendingReviewRequired: this.otherReviewRequired, pendingReviewAvailable: !this.scopeBlocked && !this.busy && !this.jobsLoading && !this.pendingRecovery && !this.jobsAction && !this.snapshotReleasePending && !this.jobsReleasePending && this.jobsLoaded && this.jobsComplete && !this.jobsNextCursor && Boolean(this.reply?.setup_state?.configured_model && this.reply.endpoint && Number.isSafeInteger(this.reply.config_revision) && this.reply.config_revision > 0) && !this.reply?.operation_error && !ollamaSetupConfigurationError(this.reply) && !this.error, pendingRecoveries: this.pending.recoveries(this.readyScope), pendingRecoveryNotice: this.pendingRecoveryNotice }; }
   subscribe(listener: (state: OllamaSetupView, urgent?: boolean) => void): () => void {
     this.listeners.add(listener); this.stopReady ??= this.client.subscribeHostReady((ready) => this.readyChanged(ready, true)); this.readyChanged(this.client.lastReady(), false); try { listener(this.snapshot()); } catch { try { this.report({ level: 'warn', event: 'ollama.setup_observer_failed', surface: 'shell' }); } catch { /* diagnostics must not block subscription */ } }
     // The host reports each change of a local model operation as one event; the setup is read when one arrives.
@@ -72,7 +71,6 @@ export class OllamaSetupOwner {
     try { this.publish(urgent); } finally { if (urgent) this.read(); } }
   private publish(urgent = false): void { const generation = this.readyGeneration; const state = this.snapshot(); this.listeners.forEach((fn) => { if (generation !== this.readyGeneration) return; try { fn(state, urgent); } catch { try { this.report({ level: 'warn', event: 'ollama.setup_observer_failed', surface: 'shell' }); } catch { /* diagnostics must not block other observers */ } } }); }
   private settlePending(record: SetupPendingScope, kind: SetupPendingKind, token: number | undefined): void { if (token !== undefined) this.pending.settle(record, kind, token); if (!this.pending.otherPendingCount) this.otherReviewRequired = false; if (!this.listeners.size && !this.pending.hasPending()) { this.stopReady?.(); this.stopReady = undefined; } }
-  reviewOtherPending(): void { if (!this.otherReviewRequired || !this.snapshot().pendingReviewAvailable) return; this.otherReviewRequired = false; this.publish(); }
   private confirmStart(): void { const record = this.pending.current; const token = this.pending.token(record, 'start'); record.startID = undefined; record.startConsent = undefined; this.settlePending(record, 'start', token); } private confirmCancel(): void { const record = this.pending.current; const token = this.pending.token(record, 'cancel'); record.cancelID = undefined; record.cancelCommandID = undefined; this.settlePending(record, 'cancel', token); }
   read(): void { this.refresh = true; void this.observe(); void this.readJobs(); }
   async readJobs(cursor?: string): Promise<void> {
@@ -89,12 +87,9 @@ export class OllamaSetupOwner {
         this.jobsError = 'Setup history is temporarily unavailable while local coordination finishes. Check again.';
         return;
       }
-      this.jobsReleasePending = false; if (page.configuration_error === 'setup_history_unconfirmed') {
-        const partial = mergePartialSetupJobs(this.jobs, page.jobs); this.jobs = partial.jobs; this.staleJobIds = partial.staleIds;
-        this.jobsNextCursor = undefined; this.jobsLoaded = true; this.jobsComplete = false;
-        this.jobsError = 'Setup history could not be fully confirmed. Review the shown recovery items, then check again.';
-        return;
-      }
+      this.jobsReleasePending = false;
+      // The host answers an empty, inexact page while it has not read its history yet: keep the rows shown and ask again on the next change.
+      if (!page.total_exact && !page.configuration_error) { this.jobsLoaded = this.jobsLoaded || this.jobs.length > 0; return; }
       this.jobs = cursor ? [...this.jobs, ...page.jobs] : page.jobs; this.staleJobIds = [];
       this.jobsNextCursor = page.next_cursor; this.jobsLoaded = true; this.jobsComplete = page.total_exact && !page.configuration_error;
       if (!this.scopeBlocked && !page.configuration_error && page.total_exact) { const record = this.pending.current; if (this.startUnconfirmedID && page.jobs.some((job) => savedSetupMatches(job, record, 'start'))) this.confirmStart(); if (this.cancelUnconfirmedID && page.jobs.some((job) => savedSetupMatches(job, record, 'cancel'))) { this.confirmCancel(); if (this.error.startsWith('Cancellation is unconfirmed.')) this.error = ''; } }
@@ -168,31 +163,11 @@ export class OllamaSetupOwner {
     if (this.releaseReviewRequired) this.releaseReviewRequested = true;
     this.read();
   }
-  async prepareNewAttemptAfterReview(): Promise<void> {
-    const record = this.pending.current, token = this.pending.token(record, 'start'); if (!this.startUnconfirmedID || token === undefined || !this.snapshot().pendingAttemptReviewAvailable) return;
-    const generation = this.readyGeneration, epoch = this.epoch, scope = cleanupScope(this.client), jobsSequence = this.jobsSequence; this.busy = true; this.publish();
-    const current = () => Boolean(this.listeners.size && epoch === this.epoch && generation === this.readyGeneration && jobsSequence === this.jobsSequence && scope === cleanupScope(this.client) && this.pending.current === record && this.pending.isCurrent(record, 'start', token));
-    try { if (!current()) return; const reply = await this.client.readOllamaEmbeddingSetup(); if (!current()) { if (epoch === this.epoch && generation === this.readyGeneration && this.pending.isCurrent(record, 'start', token)) this.error = 'Setup history changed while checking. Check again.'; return; }
-      if (reply.operation_error || ollamaSetupConfigurationError(reply) || !reply.setup_state?.configured_model || !reply.endpoint || !Number.isSafeInteger(reply.config_revision) || reply.config_revision <= 0 || ollamaSetupRunning(reply) || (reply as LocalModelSnapshot & { setup_release_pending?: boolean }).setup_release_pending) { this.error = 'Current setup could not be confirmed for a new attempt. Check again.'; return; }
-      if (!this.pending.parkStart(record, token)) { this.error = 'The earlier setup request changed. Check again.'; return; }
-      this.reply = reply; this.error = ''; this.pendingRecoveryNotice = 'The earlier setup request remains unconfirmed. Review the current setup and give separate consent for another attempt.';
-    } catch { if (current()) this.error = 'Current setup could not be confirmed for a new attempt. Check again.'; }
-    finally { this.busy = false; if (this.listeners.size && (this.refresh || epoch !== this.epoch || generation !== this.readyGeneration)) void this.observe(); else this.publish(); }
-  }
   private received(reply: LocalModelSnapshot, releaseReviewForRead = false): void {
     if ((reply as LocalModelSnapshot & { readonly setup_release_pending?: boolean }).setup_release_pending) {
       this.snapshotReleasePending = true; this.releaseReviewRequired = true; if (releaseReviewForRead) this.releaseReviewRequested = false; this.publish(); return;
     }
     this.snapshotReleasePending = false;
-    if (ollamaSetupConfigurationError(reply) === 'setup_history_unconfirmed') {
-      const op = reply.operation;
-      const prior = this.reply?.operation;
-      this.reply = this.cancelUnconfirmedID && (op?.operation_id !== this.cancelUnconfirmedID || op.kind !== 'embedding_setup')
-        ? { ...reply, operation: prior?.operation_id === this.cancelUnconfirmedID && prior.kind === 'embedding_setup' ? prior : undefined } : reply;
-      this.version += 1; if (releaseReviewForRead) this.releaseReviewRequested = false;
-      this.error = this.cancelUnconfirmedID ? 'Cancellation is unconfirmed. Check the original operation.' : this.startUnconfirmedID ? 'Setup is unconfirmed. Check the original operation.' : '';
-      this.publish(); return;
-    }
     if (this.releaseReviewRequired && releaseReviewForRead && (reply.operation_error || ollamaSetupConfigurationError(reply) || !reply.setup_state || !Number.isSafeInteger(reply.config_revision) || reply.config_revision <= 0 ||
       typeof reply.endpoint !== 'string' || !reply.endpoint || typeof reply.setup_state.configured_model !== 'string' || !reply.setup_state.configured_model)) {
       this.releaseReviewRequested = false; this.publish(); return;
@@ -222,8 +197,7 @@ export class OllamaSetupOwner {
   }
   private failed(value: unknown): void {
     const cause = setupCause(value);
-    const message = cause === 'ERR-SETUP-RECOVERY-OTHER-OPERATOR' ? 'Another operator must review an unresolved setup before another can start.'
-      : cause === 'ERR-SETUP-RECOVERY-REQUIRED' ? 'An earlier setup outcome or cleanup needs review before another attempt.' : ollamaSetupCauseText(cause);
+    const message = ollamaSetupCauseText(cause);
     this.error = this.cancelUnconfirmedID
       ? `Cancellation is unconfirmed. ${message}` : this.startUnconfirmedID
         ? `Setup is unconfirmed. ${message}` : this.releaseReviewRequired ? `Review the current setup before another action. ${message}` : message;
@@ -245,7 +219,8 @@ export class OllamaSetupOwner {
     } finally { this.busy = false; if (this.listeners.size && (this.refresh || epoch !== this.epoch || generation !== this.readyGeneration)) void this.observe(); else this.publish(); }
   }
   async start(consent: OllamaSetupConsent): Promise<void> {
-    if (this.scopeBlocked || !this.listeners.size || this.busy || this.cancelUnconfirmedID || this.startUnconfirmedID || this.snapshot().recoveryReviewRequired || ollamaSetupConfigurationError(this.reply) || ollamaSetupRunning(this.reply)) return;
+    // An earlier request that ended unconfirmed does not stop a new one: the host answers a repeated command id with its first result, and a duplicate local pull is not paid.
+    if (this.scopeBlocked || !this.listeners.size || this.busy || ollamaSetupConfigurationError(this.reply) || ollamaSetupRunning(this.reply)) return;
     const current = this.reply;
     if (!current || ollamaSetupAction(current.setup_state) !== consent.setup_action ||
       current.config_revision !== consent.expected_config_revision || current.endpoint !== consent.expected_endpoint ||
@@ -254,7 +229,10 @@ export class OllamaSetupOwner {
       this.publish();
       return;
     }
-    const scope = cleanupScope(this.client); const reservation = this.pending.reserve('start'); if (!reservation) { this.error = 'Too many unconfirmed setup requests are retained. Resolve earlier requests before another attempt.'; this.publish(); return; } this.otherReviewRequired ||= this.pending.otherPendingCount > 0; const { record, token } = reservation; let id: string; try { id = this.mint(); } catch { this.settlePending(record, 'start', token); this.error = 'Setup request identity could not be created. Check again.'; this.publish(); return; } record.operationID = id; record.startID = id; record.startConsent = consent; const epoch = this.epoch; const generation = this.readyGeneration; this.busy = true; this.publish();
+    const scope = cleanupScope(this.client); let reservation = this.pending.reserve('start');
+    // An earlier start whose answer was lost is dropped, not carried: the new command has its own id.
+    if (!reservation && this.startUnconfirmedID) { this.confirmStart(); reservation = this.pending.reserve('start'); }
+    if (!reservation) { this.error = 'Too many unconfirmed setup requests are retained. Resolve earlier requests before another attempt.'; this.publish(); return; } this.otherReviewRequired ||= this.pending.otherPendingCount > 0; const { record, token } = reservation; let id: string; try { id = this.mint(); } catch { this.settlePending(record, 'start', token); this.error = 'Setup request identity could not be created. Check again.'; this.publish(); return; } record.operationID = id; record.startID = id; record.startConsent = consent; const epoch = this.epoch; const generation = this.readyGeneration; this.busy = true; this.publish();
     if (generation !== this.readyGeneration || epoch !== this.epoch || scope !== cleanupScope(this.client)) { if (this.pending.isCurrent(record, 'start', token)) { record.startID = undefined; record.startConsent = undefined; if (record.operationID === id) record.operationID = undefined; this.settlePending(record, 'start', token); } this.busy = false; this.error = 'The operator changed before setup was requested. Check setup again.'; this.refresh = true; if (this.listeners.size) void this.observe(); else this.publish(); return; } try {
       const reply = await this.client.startOllamaEmbeddingSetup(id, consent);
       // A durable queued admission may intentionally omit inventory. Refresh
@@ -276,7 +254,7 @@ export class OllamaSetupOwner {
 
   async cancel(): Promise<void> {
     const id = this.reply?.operation?.operation_id;
-    if (this.scopeBlocked || this.jobsAction || this.pendingRecovery || !this.listeners.size || this.busy || this.cancelUnconfirmedID || !id || !ollamaSetupRunning(this.reply)) return;
+    if (this.scopeBlocked || !this.listeners.size || this.busy || !id || !ollamaSetupRunning(this.reply)) return;
     const scope = cleanupScope(this.client); const reservation = this.pending.reserve('cancel'); if (!reservation) { this.error = 'Too many unconfirmed setup requests are retained. Resolve earlier requests before another attempt.'; this.publish(); return; } this.otherReviewRequired ||= this.pending.otherPendingCount > 0; const { record, token } = reservation; let command: string; try { command = this.mint(); } catch { this.settlePending(record, 'cancel', token); this.error = 'Cancellation request identity could not be created. Check again.'; this.publish(); return; } const epoch = this.epoch; const generation = this.readyGeneration; record.cancelID = id; record.cancelCommandID = command; record.operationID = id; this.busy = true; this.publish();
     if (generation !== this.readyGeneration || epoch !== this.epoch || scope !== cleanupScope(this.client)) { if (this.pending.isCurrent(record, 'cancel', token)) { record.cancelID = undefined; record.cancelCommandID = undefined; this.settlePending(record, 'cancel', token); } this.busy = false; this.error = 'The operator changed before cancellation was requested. Check setup again.'; this.refresh = true; if (this.listeners.size) void this.observe(); else this.publish(); return; } try {
       const reply = await this.client.cancelOllamaEmbeddingSetup(id, command);

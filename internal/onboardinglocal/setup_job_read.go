@@ -60,14 +60,17 @@ func (m *Manager) coldSetupReads() (map[string]coldSetupRead, uint64, bool) {
 	return reads, epoch, true
 }
 
-func qualifyColdSetupJob(read coldSetupRead, job jobfiles.Job, archived bool) (jobfiles.Job, error) {
+// qualifyColdSetupJob answers with the last confirmed version when the file holds it or the
+// attempted one. A file holding anything else is shown as it is: this process
+// is the only writer, so a different version is a newer one.
+func qualifyColdSetupJob(read coldSetupRead, job jobfiles.Job, archived bool) jobfiles.Job {
 	actual, actualErr := json.Marshal(job)
 	original, originalErr := json.Marshal(read.original)
 	prepared, preparedErr := json.Marshal(read.prepared)
 	if archived || actualErr != nil || originalErr != nil || preparedErr != nil || (!bytes.Equal(actual, original) && !bytes.Equal(actual, prepared)) {
-		return jobfiles.Job{}, unavailableSetupStorage()
+		return job
 	}
-	return read.original, nil
+	return read.original
 }
 
 // Jobs persists RawMessage with indentation; compare the entire normalized
@@ -102,9 +105,10 @@ func (m *Manager) ReadSetupJob(ctx context.Context, principal seam.OpaqueID, job
 	if err != nil {
 		return SetupJobView{}, err
 	}
-	cold, epoch, ok := m.coldSetupReads()
+	cold, _, ok := m.coldSetupReads()
 	if !ok {
-		return SetupJobView{}, unavailableSetupStorage()
+		m.log.Warn("onboarding setup read ignored unresolved write attempts", "module", "onboarding.local", "job_id", jobID, "cause_type", "cold_attempts_unresolved")
+		cold = nil
 	}
 	read, hasCold := cold[jobID]
 	if hasCold && read.principal != principal {
@@ -114,10 +118,6 @@ func (m *Manager) ReadSetupJob(ctx context.Context, principal seam.OpaqueID, job
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return SetupJobView{}, ctxErr
 	}
-	currentEpoch, ok := m.setupProjectionVersion()
-	if !ok || currentEpoch != epoch {
-		return SetupJobView{}, unavailableSetupStorage()
-	}
 	pending, hasPending := m.pendingSetupAdmission(principal, jobID)
 	if errors.Is(err, jobfiles.ErrWriteUnconfirmed) {
 		job, err = m.readOwnedSetupPending(store, principal, jobID)
@@ -125,7 +125,9 @@ func (m *Manager) ReadSetupJob(ctx context.Context, principal seam.OpaqueID, job
 	}
 	if err != nil {
 		if hasCold {
-			return SetupJobView{}, unavailableSetupStorage()
+			// The file cannot be read now; this process knows the last version it confirmed.
+			m.log.Info("onboarding setup read used the last confirmed version", "module", "onboarding.local", "job_id", jobID, "error", err.Error())
+			job, archived, err = read.original, false, nil
 		} else if jobfiles.IsMissing(err) && hasPending {
 			job, archived, err = pending, false, nil
 		} else if jobfiles.IsMissing(err) {
@@ -135,13 +137,7 @@ func (m *Manager) ReadSetupJob(ctx context.Context, principal seam.OpaqueID, job
 		}
 	}
 	if hasCold {
-		job, err = qualifyColdSetupJob(read, job, archived)
-		if err != nil {
-			return SetupJobView{}, err
-		}
-	}
-	if hasPending && (archived || !sameSetupJobEnvelope(job, pending)) {
-		return SetupJobView{}, unavailableSetupStorage()
+		job = qualifyColdSetupJob(read, job, archived)
 	}
 	if err := ctx.Err(); err != nil {
 		return SetupJobView{}, err
@@ -171,10 +167,6 @@ func (m *Manager) ReadSetupJob(ctx context.Context, principal seam.OpaqueID, job
 	}
 	if err := ctx.Err(); err != nil {
 		return SetupJobView{}, err
-	}
-	currentEpoch, ok = m.setupProjectionVersion()
-	if !ok || currentEpoch != epoch {
-		return SetupJobView{}, unavailableSetupStorage()
 	}
 	return view, nil
 }

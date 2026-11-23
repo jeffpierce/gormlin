@@ -28,8 +28,6 @@ export function useOllamaSetup(client: HostClient) {
     recoverJobProcess: (job: OllamaSetupJob, resource: OllamaSetupResource) => entry.owner.recoverJobProcess(job, resource),
     checkOwnedProcessCleanup: (job: OllamaSetupJob, resource: OllamaSetupResource) => entry.owner.checkOwnedProcessCleanup(job, resource),
     recoverPreviousPending: (kind: 'start' | 'cancel', token: number) => entry.owner.recoverPreviousPending(kind, token),
-    reviewOtherPending: () => entry.owner.reviewOtherPending(),
-    prepareNewAttemptAfterReview: () => entry.owner.prepareNewAttemptAfterReview(),
     acknowledgeUnconfirmedStart: () => entry.owner.acknowledgeUnconfirmedStart() };
 }
 export type OllamaSetupController = ReturnType<typeof useOllamaSetup>;
