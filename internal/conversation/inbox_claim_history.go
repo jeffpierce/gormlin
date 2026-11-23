@@ -18,9 +18,8 @@ func (s *Store) strictInboxClaimHistory(ctx context.Context, id seam.OpaqueID, f
 	if err != nil {
 		return nil, err
 	}
-	files.mu.Lock()
-	defer files.mu.Unlock()
-	if files.uncertain[string(id)] {
+	defer files.lockConv(string(id), "inbox_claim_history")()
+	if files.isUncertain(string(id)) {
 		return nil, fmt.Errorf("claim history for %s has an uncertain write", id)
 	}
 	path, transcriptID, err := files.path(string(id))

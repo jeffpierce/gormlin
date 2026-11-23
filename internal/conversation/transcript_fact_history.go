@@ -16,8 +16,7 @@ func (f *TranscriptFiles) FactHistory(ctx context.Context, conversationID, name 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(conversationID, "fact_history")()
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
 		return nil, err

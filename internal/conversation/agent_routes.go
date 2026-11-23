@@ -40,23 +40,11 @@ func (s *Store) ReadAgentRoutes(ctx context.Context, ids []seam.OpaqueID) (int64
 	if err != nil {
 		return 0, nil, nil, err
 	}
-	files.commitMu.Lock()
-	defer files.commitMu.Unlock()
-	// Copy route identities and their catalog revision under the same owner.
-	// Some startup route writers do not take action; they still take hub.mu.
-	hub.mu.Lock()
-	if err := hub.loadRoutesLocked(); err != nil {
-		hub.mu.Unlock()
+	held, revision, unlock, err := lockRouteCommits(ctx, files, ids)
+	if err != nil {
 		return 0, nil, nil, err
 	}
-	revision := hub.catalogRev
-	held := make(map[seam.OpaqueID]hubRoute, len(ids))
-	for _, id := range ids {
-		if route := hub.routes[string(id)]; route != nil {
-			held[id] = *route
-		}
-	}
-	hub.mu.Unlock()
+	defer unlock()
 	routes := make(map[seam.OpaqueID]seam.StandingRoute, len(ids))
 	unavailable := make(map[seam.OpaqueID]string)
 	seen := make(map[seam.OpaqueID]struct{}, len(ids))
@@ -95,6 +83,67 @@ func (s *Store) ReadAgentRoutes(ctx context.Context, ids []seam.OpaqueID) (int64
 		routes[id] = route
 	}
 	return revision, routes, unavailable, nil
+}
+
+// copyRoutes copies the named routes and the catalog revision under hub.mu.
+// Some startup route writers do not take action; they still take hub.mu.
+func copyRoutes(ids []seam.OpaqueID) (map[seam.OpaqueID]hubRoute, int64, error) {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	if err := hub.loadRoutesLocked(); err != nil {
+		return nil, 0, err
+	}
+	held := make(map[seam.OpaqueID]hubRoute, len(ids))
+	for _, id := range ids {
+		if route := hub.routes[string(id)]; route != nil {
+			held[id] = *route
+		}
+	}
+	return held, hub.catalogRev, nil
+}
+
+// lockRouteCommits holds the commit lock of every conversation the named routes
+// point at, so no commit of those conversations is between its head comparison
+// and the catalog revision it publishes. The routes are copied once to learn
+// which conversations to lock and again under the locks: a route that moved in
+// between is copied and locked again. Only the conversations the routes name
+// are held; a commit in any other conversation is not delayed. The locks are
+// taken before hub.mu, the same order commitPairCore uses.
+func lockRouteCommits(ctx context.Context, files *TranscriptFiles, ids []seam.OpaqueID) (map[seam.OpaqueID]hubRoute, int64, func(), error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, nil, err
+		}
+		first, _, err := copyRoutes(ids)
+		if err != nil {
+			return nil, 0, nil, err
+		}
+		conversations := make([]string, 0, len(first))
+		for _, route := range first {
+			conversations = append(conversations, string(route.conversation))
+		}
+		unlock := files.lockCommits("read_agent_routes", conversations...)
+		held, revision, err := copyRoutes(ids)
+		if err == nil && sameRoutes(first, held) {
+			return held, revision, unlock, nil
+		}
+		unlock()
+		if err != nil {
+			return nil, 0, nil, err
+		}
+	}
+}
+
+func sameRoutes(a, b map[seam.OpaqueID]hubRoute) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for id, route := range a {
+		if other, ok := b[id]; !ok || other != route {
+			return false
+		}
+	}
+	return true
 }
 
 // The diagnostic is bounded to a code and cause type. Definition bodies never

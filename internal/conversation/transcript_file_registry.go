@@ -41,13 +41,21 @@ func installTranscriptFiles(l *homes.Homes, files *TranscriptFiles) (*Transcript
 }
 
 // A deliberate reopen re-reads disk without replacing the shared locks or
-// erasing uncertain-write evidence. Lock order matches commitPairCore.
+// erasing uncertain-write evidence. Each parsed state is dropped under its own
+// conversation's state lock, one conversation at a time, and only while it is
+// still the state that was seen: a goroutine in the middle of an append keeps
+// the state it is appending to until it is done, and no conversation waits for
+// another's lock. The next reader of a dropped conversation parses it again.
 func refreshTranscriptFiles(files *TranscriptFiles) {
-	files.commitMu.Lock()
-	defer files.commitMu.Unlock()
-	files.mu.Lock()
-	files.open = make(map[string]*transcriptFileState)
-	files.mu.Unlock()
+	dropped := 0
+	for id, seen := range files.openIDs() {
+		unlock := files.lockConv(id, "refresh")
+		if files.dropOpenIf(id, seen) {
+			dropped++
+		}
+		unlock()
+	}
+	slog.Default().Info("conversation transcripts reopened", "module", string(seam.ModuleConversation), "dropped", dropped)
 }
 
 // registerTranscriptFiles retains the historical explicit-reopen behavior.

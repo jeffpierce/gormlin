@@ -38,8 +38,7 @@ func (f *TranscriptFiles) archiveView() (*TranscriptFiles, error) {
 func (f *TranscriptFiles) moveToArchive(conversationID string) error {
 	finishMutation := beginTranscriptMutation(f)
 	defer finishMutation()
-	f.commitMu.Lock()
-	defer f.commitMu.Unlock()
+	defer f.lockCommit(conversationID, "archive")()
 	from, _, err := f.path(conversationID)
 	if err != nil {
 		return err
@@ -48,13 +47,12 @@ func (f *TranscriptFiles) moveToArchive(conversationID string) error {
 	if err != nil {
 		return err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.uncertain[conversationID] {
+	defer f.lockConv(conversationID, "archive")()
+	if f.isUncertain(conversationID) {
 		if err := syncTranscript(from); err != nil {
 			return fmt.Errorf("reconcile transcript before archive: %w", err)
 		}
-		delete(f.uncertain, conversationID)
+		f.clearUncertain(conversationID)
 	}
 	if _, statErr := os.Stat(to); statErr == nil {
 		return fmt.Errorf("an archived transcript for conversation %s already exists", conversationID)
@@ -66,7 +64,7 @@ func (f *TranscriptFiles) moveToArchive(conversationID string) error {
 		return fmt.Errorf("archive transcript of conversation %s: %w", conversationID, err)
 	}
 	f.moveSummary(conversationID, f.root, f.archiveRoot())
-	delete(f.open, conversationID)
+	f.dropOpen(conversationID)
 	return nil
 }
 
@@ -74,8 +72,7 @@ func (f *TranscriptFiles) moveToArchive(conversationID string) error {
 func (f *TranscriptFiles) moveFromArchive(conversationID string) error {
 	finishMutation := beginTranscriptMutation(f)
 	defer finishMutation()
-	f.commitMu.Lock()
-	defer f.commitMu.Unlock()
+	defer f.lockCommit(conversationID, "unarchive")()
 	to, _, err := f.path(conversationID)
 	if err != nil {
 		return err
@@ -84,8 +81,7 @@ func (f *TranscriptFiles) moveFromArchive(conversationID string) error {
 	if err != nil {
 		return err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(conversationID, "unarchive")()
 	if _, statErr := os.Stat(to); statErr == nil {
 		return fmt.Errorf("an active transcript for conversation %s already exists", conversationID)
 	}
@@ -93,7 +89,7 @@ func (f *TranscriptFiles) moveFromArchive(conversationID string) error {
 		return fmt.Errorf("unarchive transcript of conversation %s: %w", conversationID, err)
 	}
 	f.moveSummary(conversationID, f.archiveRoot(), f.root)
-	delete(f.open, conversationID)
+	f.dropOpen(conversationID)
 	return nil
 }
 
@@ -102,8 +98,7 @@ func (f *TranscriptFiles) moveFromArchive(conversationID string) error {
 func (f *TranscriptFiles) removeTranscript(conversationID string) (archived bool, err error) {
 	finishMutation := beginTranscriptMutation(f)
 	defer finishMutation()
-	f.commitMu.Lock()
-	defer f.commitMu.Unlock()
+	defer f.lockCommit(conversationID, "delete")()
 	active, _, err := f.path(conversationID)
 	if err != nil {
 		return false, err
@@ -112,8 +107,7 @@ func (f *TranscriptFiles) removeTranscript(conversationID string) (archived bool
 	if err != nil {
 		return false, err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(conversationID, "delete")()
 	for _, candidate := range []struct {
 		path     string
 		archived bool
@@ -125,8 +119,8 @@ func (f *TranscriptFiles) removeTranscript(conversationID string) (archived bool
 				home = f.archiveRoot()
 			}
 			dropTranscriptSummary(home, conversationID)
-			delete(f.open, conversationID)
-			delete(f.uncertain, conversationID)
+			f.dropOpen(conversationID)
+			f.clearUncertain(conversationID)
 			return candidate.archived, nil
 		}
 		if !errors.Is(rmErr, os.ErrNotExist) {

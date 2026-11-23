@@ -48,8 +48,7 @@ func (f *TranscriptFiles) archiveChildEvidence(ctx context.Context, conversation
 	if err := ctx.Err(); err != nil {
 		return found, err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(string(conversation), "archive_child_evidence")()
 	state, _, _, err := f.state(string(conversation))
 	if err != nil {
 		return found, err

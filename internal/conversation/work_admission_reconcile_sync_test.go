@@ -20,9 +20,7 @@ func TestWorkAdmissionReconcileSyncsExactPreviouslyAppendedLine(t *testing.T) {
 	if _, err = s.transcriptFiles.AppendWorkAdmission(context.Background(), string(cmd.ConversationID), string(accepted.OperationID), int64(cmd.ExpectedConversationGeneration), raw, *cmd.Origin, dispatch.command); err != nil {
 		t.Fatal(err)
 	}
-	s.transcriptFiles.mu.Lock()
 	s.transcriptFiles.markTranscriptUncertain(string(cmd.ConversationID))
-	s.transcriptFiles.mu.Unlock()
 	if err = s.reconcileDispatchAdmission(ctx, cmd, accepted, &dispatch.command); err != nil {
 		t.Fatal(err)
 	}
@@ -38,9 +36,7 @@ func TestWorkAdmissionReconcileSyncsExactPreviouslyAppendedLine(t *testing.T) {
 	if got := strings.Count(string(contents), entry); got != 1 {
 		t.Fatalf("exact admission line occurs %d times", got)
 	}
-	s.transcriptFiles.mu.Lock()
-	uncertain := s.transcriptFiles.uncertain[string(cmd.ConversationID)]
-	s.transcriptFiles.mu.Unlock()
+	uncertain := s.transcriptFiles.isUncertain(string(cmd.ConversationID))
 	if uncertain {
 		t.Fatal("successful exact readback and Sync did not reconcile uncertainty")
 	}

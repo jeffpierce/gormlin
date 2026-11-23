@@ -86,13 +86,17 @@ func (f *TranscriptFiles) conversationFacts(ctx context.Context, id seam.OpaqueI
 // openFacts answers from the parsed transcript when this process holds it
 // (open is false otherwise), under one transcript lock.
 func (f *TranscriptFiles) openFacts(id seam.OpaqueID, trace *catalogTrace) (facts conversationFacts, open bool, err error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	state := f.open[string(id)]
-	if state == nil {
+	// A conversation this process has not parsed answers from its summary
+	// without a lock, so a catalog page never waits behind a cold parse.
+	if f.openState(string(id)) == nil {
 		return conversationFacts{}, false, nil
 	}
-	loaded := f.uncertain[string(id)]
+	defer f.lockConv(string(id), "catalog_facts")()
+	state := f.openState(string(id))
+	if state == nil {
+		return conversationFacts{}, false, nil // dropped while this waited
+	}
+	loaded := f.isUncertain(string(id))
 	if loaded {
 		if state, _, _, err = f.state(string(id)); err != nil {
 			return conversationFacts{}, true, err

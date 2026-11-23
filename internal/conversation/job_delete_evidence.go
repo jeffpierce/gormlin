@@ -59,8 +59,7 @@ func (s *Store) committedOriginalJobResult(ctx context.Context, id, itemID seam.
 	if err != nil {
 		return false, err
 	}
-	files.mu.Lock()
-	defer files.mu.Unlock()
+	defer files.lockConv(string(id), "job_delete_evidence")()
 	_, path, transcriptID, err := files.state(string(id))
 	if err != nil {
 		return false, err

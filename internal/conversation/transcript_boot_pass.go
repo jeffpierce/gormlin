@@ -12,8 +12,7 @@ import (
 // match accepts. It reads the cached parsed transcript, so a restart pass that
 // asks about every conversation parses each file once, whichever pass is first.
 func (f *TranscriptFiles) hasLine(conversationID string, match func(transcriptFileLine) bool) (bool, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(conversationID, "has_line")()
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
 		return false, err

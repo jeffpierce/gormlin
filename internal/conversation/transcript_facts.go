@@ -67,8 +67,7 @@ func (f *TranscriptFiles) ReadFact(ctx context.Context, conversationID, name str
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(conversationID, "read_fact")()
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
 		return false, err

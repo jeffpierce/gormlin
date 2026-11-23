@@ -31,8 +31,7 @@ func (f *TranscriptFiles) wakeBySourceRef(ctx context.Context, conversationID, s
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(conversationID, "wake_by_source")()
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
 		return nil, err
@@ -78,8 +77,7 @@ func (f *TranscriptFiles) committedInboxItem(ctx context.Context, conversationID
 	if err := ctx.Err(); err != nil {
 		return seam.InboxItem{}, false, err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(conversationID, "committed_inbox_item")()
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
 		return seam.InboxItem{}, false, err
@@ -116,8 +114,7 @@ func (f *TranscriptFiles) committedInboxMessageID(ctx context.Context, conversat
 	if err := ctx.Err(); err != nil {
 		return "", false, err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(conversationID, "committed_inbox_message")()
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
 		return "", false, err

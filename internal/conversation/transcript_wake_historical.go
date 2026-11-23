@@ -47,20 +47,18 @@ func (f *TranscriptFiles) historicalWake(ctx context.Context, id, source string)
 	}
 	// Archive, restore, deletion and transcript commits use these same owners.
 	// Read fresh bytes rather than accepting an active-folder empty cache.
-	f.commitMu.Lock()
-	defer f.commitMu.Unlock()
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockCommit(id, "historical_wake")()
+	defer f.lockConv(id, "historical_wake")()
 	path, transcript, err := f.path(id)
 	if err != nil {
 		return nil, err
 	}
-	if f.uncertain[id] {
+	if f.isUncertain(id) {
 		if err := syncTranscript(path); err != nil {
 			return nil, fmt.Errorf("reconcile historical wake transcript: %w", err)
 		}
-		delete(f.uncertain, id)
-		delete(f.open, id)
+		f.clearUncertain(id)
+		f.dropOpen(id)
 	}
 	state, err := readTranscriptFile(path, id, transcript, true)
 	if errors.Is(err, os.ErrNotExist) {

@@ -14,8 +14,7 @@ func (f *TranscriptFiles) goalChildInvocation(ctx context.Context, child seam.Ch
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(string(child.Child.ConversationID), "goal_child_invocation")()
 	_, path, transcriptID, err := f.state(string(child.Child.ConversationID))
 	if err != nil {
 		return "", err

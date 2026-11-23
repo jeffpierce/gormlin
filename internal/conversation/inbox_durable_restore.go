@@ -51,8 +51,7 @@ func (f *TranscriptFiles) UnclaimedInboxItems(ctx context.Context) (out []seam.I
 }
 
 func (f *TranscriptFiles) unclaimedInConversation(ctx context.Context, conversationID string) ([]seam.InboxItem, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(conversationID, "inbox_unclaimed")()
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
 		return nil, err

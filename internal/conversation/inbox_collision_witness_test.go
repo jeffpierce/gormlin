@@ -35,10 +35,10 @@ func TestInboxControlCollisionAndLostAcknowledgement(t *testing.T) {
 		t.Fatal("accepted changed replay")
 	}
 	files := s.transcriptFiles
-	files.mu.Lock()
+	unlockConv1 := files.lockConv(string(first.Item.ConversationID), "test")
 	state, _, _, err := files.state(string(first.Item.ConversationID))
 	if err != nil {
-		files.mu.Unlock()
+		unlockConv1()
 		t.Fatal(err)
 	}
 	var entry string
@@ -51,7 +51,7 @@ func TestInboxControlCollisionAndLostAcknowledgement(t *testing.T) {
 			entry = line.EntryID
 		}
 	}
-	files.mu.Unlock()
+	unlockConv1()
 	if entry == "" {
 		t.Fatal("missing queue fact")
 	}
@@ -155,10 +155,10 @@ func TestDiscordAdmissionLostAcknowledgementsAndBusyRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := s.transcriptFiles
-	files.mu.Lock()
+	unlockConv2 := files.lockConv(string(target.ConversationID), "test")
 	state, _, _, err := files.state(string(target.ConversationID))
 	if err != nil {
-		files.mu.Unlock()
+		unlockConv2()
 		t.Fatal(err)
 	}
 	var event discordEventLine
@@ -181,7 +181,7 @@ func TestDiscordAdmissionLostAcknowledgementsAndBusyRetry(t *testing.T) {
 		}
 	}
 	count := len(state.ordered)
-	files.mu.Unlock()
+	unlockConv2()
 	if eventEntry == "" || queueEntry == "" {
 		t.Fatal("missing initial exact facts")
 	}
@@ -227,14 +227,14 @@ func TestDiscordAdmissionLostAcknowledgementsAndBusyRetry(t *testing.T) {
 	if err != nil || retry.Item.ItemID != first.Item.ItemID || retry.Item.Send.MessageID != first.Item.Send.MessageID {
 		t.Fatalf("exact retry: %+v %v", retry, err)
 	}
-	files.mu.Lock()
+	unlockConv3 := files.lockConv(string(target.ConversationID), "test")
 	state, _, _, err = files.state(string(target.ConversationID))
 	if err != nil {
-		files.mu.Unlock()
+		unlockConv3()
 		t.Fatal(err)
 	}
 	after := len(state.ordered)
-	files.mu.Unlock()
+	unlockConv3()
 	if after != count {
 		t.Fatalf("reconciliation appended new facts: before %d after %d", count, after)
 	}

@@ -112,8 +112,7 @@ func coveragePriorUnfinished(ctx context.Context, files *TranscriptFiles, target
 	}
 	// At goal creation, keep result publication ordered with the unfinished
 	// scan so a not-yet-durable terminal result cannot erase overlap evidence.
-	files.mu.Lock()
-	defer files.mu.Unlock()
+	defer files.lockConv(string(target.ConversationID), "goal_coverage_unfinished")()
 	_, path, transcriptID, err := files.state(string(target.ConversationID))
 	if err != nil {
 		return nil, err
@@ -164,9 +163,9 @@ type goalAcceptedOperation struct {
 // lock. Strict disk inspection then runs without holding that global file lock:
 // a concurrent non-admission append can only make this observation incomplete.
 func strictCoverageState(files *TranscriptFiles, conversation string) (*transcriptFileState, error) {
-	files.mu.Lock()
+	unlock := files.lockConv(conversation, "goal_strict_coverage")
 	_, path, id, err := files.state(conversation)
-	files.mu.Unlock()
+	unlock()
 	if err != nil {
 		return nil, err
 	}

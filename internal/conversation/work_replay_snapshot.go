@@ -23,32 +23,30 @@ func openWorkReplaySnapshot(ctx context.Context, files *TranscriptFiles, convers
 		}
 		return pin.open(files, conversation)
 	}
-	files.mu.Lock()
-	needsRecovery := files.uncertain[conversation]
-	files.mu.Unlock()
+	needsRecovery := files.isUncertain(conversation)
 	if needsRecovery {
 		finish := beginTranscriptMutation(files)
 		defer finish()
 	}
-	files.mu.Lock()
-	if files.uncertain[conversation] && !needsRecovery {
-		files.mu.Unlock()
+	unlock := files.lockConv(conversation, "work_replay_open")
+	if files.isUncertain(conversation) && !needsRecovery {
+		unlock()
 		return nil, "", "", nil, 0, fmt.Errorf("work replay: transcript became uncertain before inspection")
 	}
 	path, id, err := workReplayPlacement(files, conversation)
 	if err != nil {
-		files.mu.Unlock()
+		unlock()
 		return nil, "", "", nil, 0, err
 	}
-	epoch := files.uncertainEpoch[conversation]
+	epoch := files.uncertainEpochOf(conversation)
 	workReplayOpens.Add(1)
 	file, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
-		files.mu.Unlock()
+		unlock()
 		return nil, "", "", nil, 0, err
 	}
 	info, err := file.Stat()
-	files.mu.Unlock()
+	unlock()
 	if err != nil {
 		_ = file.Close()
 		return nil, "", "", nil, 0, err
@@ -58,13 +56,13 @@ func openWorkReplaySnapshot(ctx context.Context, files *TranscriptFiles, convers
 		_ = file.Close()
 		return nil, "", "", nil, 0, fmt.Errorf("work replay: sync retained transcript: %w", err)
 	}
-	files.mu.Lock()
+	unlock = files.lockConv(conversation, "work_replay_verify")
 	err = verifyWorkReplaySnapshotLocked(files, conversation, path, file, info, epoch, false)
 	if err == nil && needsRecovery {
-		delete(files.uncertain, conversation)
-		delete(files.open, conversation)
+		files.clearUncertain(conversation)
+		files.dropOpen(conversation)
 	}
-	files.mu.Unlock()
+	unlock()
 	if err != nil {
 		_ = file.Close()
 		return nil, "", "", nil, 0, err
@@ -72,7 +70,7 @@ func openWorkReplaySnapshot(ctx context.Context, files *TranscriptFiles, convers
 	return file, path, id, info, epoch, nil
 }
 
-// Caller holds files.mu; both homes or neither are never proof of absence.
+// Caller holds the conversation's state lock; both homes or neither are never proof of absence.
 func workReplayPlacement(files *TranscriptFiles, conversation string) (string, string, error) {
 	active, id, err := files.path(conversation)
 	if err != nil {
@@ -101,8 +99,7 @@ func workReplayPlacement(files *TranscriptFiles, conversation string) (string, s
 
 func verifyWorkReplaySnapshot(ctx context.Context, files *TranscriptFiles, conversation, priorPath string, file *os.File, prior os.FileInfo, epoch uint64) error {
 	pinned := workReplayPinFor(ctx, files) != nil
-	files.mu.Lock()
-	defer files.mu.Unlock()
+	defer files.lockConv(conversation, "work_replay_verify")()
 	return verifyWorkReplaySnapshotLocked(files, conversation, priorPath, file, prior, epoch, pinned)
 }
 
@@ -111,7 +108,7 @@ func verifyWorkReplaySnapshot(ctx context.Context, files *TranscriptFiles, conve
 // length; a pinned read requires at least the pinned length, because it never
 // reads past it and transcripts only grow by appended lines.
 func verifyWorkReplaySnapshotLocked(files *TranscriptFiles, conversation, priorPath string, file *os.File, prior os.FileInfo, epoch uint64, pinned bool) error {
-	if files.uncertainEpoch[conversation] != epoch {
+	if files.uncertainEpochOf(conversation) != epoch {
 		return fmt.Errorf("work replay: transcript write is uncertain")
 	}
 	path, _, err := workReplayPlacement(files, conversation)

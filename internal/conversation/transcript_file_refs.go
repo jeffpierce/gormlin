@@ -14,8 +14,7 @@ func readTranscriptRef(_ context.Context, conversationID, kind, recordID string)
 	if files == nil {
 		return TranscriptFileRef{}, errors.New("read transcript file reference: transcript files are not open")
 	}
-	files.mu.Lock()
-	defer files.mu.Unlock()
+	defer files.lockConv(conversationID, "read_ref")()
 	state, _, _, err := files.state(conversationID)
 	if err != nil {
 		return TranscriptFileRef{}, fmt.Errorf("read transcript file reference: %w", err)

@@ -23,8 +23,7 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 	defer f.saveSummary(conversationID) // runs after the transcript lock is released
 	finishMutation := beginTranscriptMutation(f)
 	defer finishMutation()
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(conversationID, "append_copied")()
 	state, path, transcriptID, err := f.state(conversationID)
 	if err != nil {
 		return nil, err

@@ -44,10 +44,10 @@ func TestLocalInboxExactRetryWitness(t *testing.T) {
 		t.Fatal("different fallback account reused item ID")
 	}
 	files := s.transcriptFiles
-	files.mu.Lock()
+	unlockConv1 := files.lockConv(string(from.ConversationID), "test")
 	state, _, _, err := files.state(string(from.ConversationID))
 	if err != nil {
-		files.mu.Unlock()
+		unlockConv1()
 		t.Fatal(err)
 	}
 	var entry string
@@ -58,7 +58,7 @@ func TestLocalInboxExactRetryWitness(t *testing.T) {
 			count++
 		}
 	}
-	files.mu.Unlock()
+	unlockConv1()
 	if count != 1 {
 		t.Fatalf("queue facts before reconciliation: %d", count)
 	}
@@ -76,10 +76,10 @@ func TestLocalInboxExactRetryWitness(t *testing.T) {
 	if err != nil || again.Send.MessageID != first.Send.MessageID || again.InterruptOperationID != first.InterruptOperationID {
 		t.Fatalf("reconcile %+v %v", again, err)
 	}
-	files.mu.Lock()
+	unlockConv2 := files.lockConv(string(from.ConversationID), "test")
 	state, _, _, err = files.state(string(from.ConversationID))
 	if err != nil {
-		files.mu.Unlock()
+		unlockConv2()
 		t.Fatal(err)
 	}
 	count = 0
@@ -88,7 +88,7 @@ func TestLocalInboxExactRetryWitness(t *testing.T) {
 			count++
 		}
 	}
-	files.mu.Unlock()
+	unlockConv2()
 	if count != 1 {
 		t.Fatalf("queue facts after reconciliation: %d", count)
 	}

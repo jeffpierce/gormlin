@@ -95,10 +95,17 @@ type transcriptFileState struct {
 // and physical identity here because this domain has no transcript rotation;
 // head generation remains an entry coordinate, never a physical file ID.
 type TranscriptFiles struct {
-	root           string
-	epochRoot      string     // archive views share their active home's mutation epoch
-	commitMu       sync.Mutex // serializes head comparison through result-line publication
-	mu             sync.Mutex
+	root      string
+	epochRoot string // archive views share their active home's mutation epoch
+	// locks are the per-conversation commit and state locks
+	// (transcript_conv_locks.go); there is no store-wide transcript lock.
+	locks convLocks
+	// pinMu serializes work replay pins, which hold every state lock at once.
+	pinMu sync.Mutex
+	// mapMu guards open, uncertain and uncertainEpoch and nothing else. It is
+	// held for map operations only, never across I/O or a conversation lock;
+	// use the accessors in transcript_conv_locks.go.
+	mapMu          sync.Mutex
 	open           map[string]*transcriptFileState
 	uncertain      map[string]bool   // process-local failed Sync/close, never a durable home
 	uncertainEpoch map[string]uint64 // changes on every possibly-written failure
@@ -155,21 +162,25 @@ func digestID(value string) string {
 	return hex.EncodeToString(digest[:])
 }
 
+// state is the parsed transcript of one conversation. The caller holds that
+// conversation's state lock, which is what makes a cold parse single-flight:
+// a second request for the same conversation waits for the first, and no other
+// conversation waits for either.
 func (f *TranscriptFiles) state(conversationID string) (*transcriptFileState, string, string, error) {
 	path, transcriptID, err := f.path(conversationID)
 	if err != nil {
 		return nil, "", "", err
 	}
-	if f.uncertain[conversationID] {
+	if f.isUncertain(conversationID) {
 		finishMutation := beginTranscriptMutation(f)
 		defer finishMutation()
 		if err := syncTranscript(path); err != nil {
 			return nil, "", "", fmt.Errorf("reconcile transcript durability: %w", err)
 		}
-		delete(f.uncertain, conversationID)
-		delete(f.open, conversationID)
+		f.clearUncertain(conversationID)
+		f.dropOpen(conversationID)
 	}
-	if state := f.open[conversationID]; state != nil {
+	if state := f.openState(conversationID); state != nil {
 		return state, path, transcriptID, nil
 	}
 	state, err := loadTranscriptFile(path, conversationID, transcriptID)
@@ -177,7 +188,7 @@ func (f *TranscriptFiles) state(conversationID string) (*transcriptFileState, st
 	if err != nil {
 		return nil, "", "", err
 	}
-	f.open[conversationID] = state
+	f.putOpen(conversationID, state)
 	if !f.quiet {
 		noteDiscordDeliveredLines(conversationID, state)
 	}

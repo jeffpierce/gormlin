@@ -10,8 +10,7 @@ func (f *TranscriptFiles) FindResult(ctx context.Context, conversationID, operat
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(conversationID, "find_result")()
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
 		return nil, false, err
@@ -28,8 +27,7 @@ func (f *TranscriptFiles) Lines(ctx context.Context, conversationID string) ([]j
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer f.lockConv(conversationID, "lines")()
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
 		return nil, err

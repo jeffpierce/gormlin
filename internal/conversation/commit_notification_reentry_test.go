@@ -95,14 +95,14 @@ func TestLocalPartialCommitStillSignals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	archive.mu.Lock()
+	unlockConv1 := archive.lockConv(id, "test")
 	state, _, _, err := archive.state(id)
 	if err != nil {
-		archive.mu.Unlock()
+		unlockConv1()
 		t.Fatal(err)
 	}
 	_, found := state.byID[operationMessageEntryID(id, req.OperationID, 1, "user")]
-	archive.mu.Unlock()
+	unlockConv1()
 	if !found {
 		t.Fatal(errors.New("prepared user body was not retained"))
 	}
