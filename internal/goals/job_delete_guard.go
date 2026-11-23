@@ -18,7 +18,7 @@ func VerifyJobDeletion(ctx context.Context, job jobfiles.Job) error {
 	if job.Kind != KindGoal {
 		return fmt.Errorf("job is not a goal")
 	}
-	g, err := decodeGoal(job)
+	g, err := decodeProcessGoal(job)
 	if err != nil {
 		return fmt.Errorf("read goal state: %w", err)
 	}
@@ -85,7 +85,7 @@ func VerifyCommandJobDisposition(ctx context.Context, files *jobfiles.Store, job
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		g, err := decodeGoal(retainedGoal)
+		g, err := decodeProcessGoal(retainedGoal)
 		if err != nil {
 			return fmt.Errorf("read goal %s: %w", retainedGoal.ID, err)
 		}

@@ -32,7 +32,8 @@ func validateAttributionRepair(repair *seam.GoalUsageAttributionRepair) error {
 
 // applyAttributionRepair changes g in memory only; the caller saves. It
 // returns the repair as recorded (a conflict rewrites its disposition) and
-// whether it was new to the goal's repair list.
+// whether it was new: a repair kept in the goal's repair list for the first time, or an attributed attempt that
+// gained its membership (an attributed attempt is not kept as a repair).
 func (s *Store) applyAttributionRepair(g *goal, repair seam.GoalUsageAttributionRepair) (recorded seam.GoalUsageAttributionRepair, productive, fresh bool, err error) {
 	c := repair.Candidate
 	var link *childRecord
@@ -80,6 +81,11 @@ func (s *Store) applyAttributionRepair(g *goal, repair seam.GoalUsageAttribution
 		if !known {
 			g.body.Unallocated = append(g.body.Unallocated, unallocatedRecord{AttemptID: repair.AttemptID, Reason: repair.Cause, ObservedAt: repair.ObservedAt.UTC()})
 		}
+	}
+	if repair.Disposition == "attributed" {
+		// The membership is the record of an attributed attempt; it carries its origin and source operation
+		// (repairGoalUsageMembership), so no ~1 KB copy of the candidate, source and target is kept per attempt.
+		return repair, productive, productive, nil
 	}
 	fresh = !hasRepairObservation(g, repair)
 	if fresh {
@@ -158,7 +164,8 @@ func (s *Store) repairGoalUsageMembership(g *goal, repair seam.GoalUsageAttribut
 			return false, changed, nil
 		}
 	}
-	rec := membershipRecord{AttemptID: repair.AttemptID, GoalRevision: c.GoalRevision, WorkRole: "delegated", LinkedAt: repair.ObservedAt.UTC()}
+	rec := membershipRecord{AttemptID: repair.AttemptID, GoalRevision: c.GoalRevision, WorkRole: "delegated", LinkedAt: repair.ObservedAt.UTC(),
+		OriginID: c.WorkOriginID, SourceOperationID: source.OperationID}
 	g.body.Memberships = append(g.body.Memberships, rec)
 	// Staged as well as appended: the caller's save settles it, and a failed save leaves it to the flush timer.
 	s.stageMembership(g.id(), rec)

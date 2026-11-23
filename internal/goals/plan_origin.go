@@ -34,7 +34,7 @@ func (s *Store) existingPlanGoal(command seam.GoalCommand, caller seam.GoalComma
 	if err != nil {
 		return seam.GoalReceipt{}, false, err
 	}
-	g, err := decodeGoal(job)
+	g, err := s.decode(job, true)
 	if err != nil {
 		return seam.GoalReceipt{}, false, err
 	}

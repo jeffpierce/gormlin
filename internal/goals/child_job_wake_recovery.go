@@ -41,12 +41,12 @@ func (s *Store) PendingChildJobWakes(ctx context.Context) ([]ChildJobWakeCandida
 		if err != nil {
 			return nil, fmt.Errorf("goal child wake recovery read %s: %w", entry.ID, err)
 		}
-		g, err := decodeGoal(retained)
-		if err != nil {
-			return nil, fmt.Errorf("goal child wake recovery decode %s: %w", entry.ID, err)
-		}
 		if archived {
 			continue
+		}
+		g, err := s.decode(retained, true)
+		if err != nil {
+			return nil, fmt.Errorf("goal child wake recovery decode %s: %w", entry.ID, err)
 		}
 		for _, c := range g.body.Children {
 			if c.Kind != childKindJob || c.JobWake == nil {

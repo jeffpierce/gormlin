@@ -27,7 +27,7 @@ func (s *Store) retainedEfficiencyGoal(principal, id seam.OpaqueID) (*goal, erro
 	if job.Kind != KindGoal {
 		return nil, fmt.Errorf("goals: retained job is not a goal")
 	}
-	g, err := decodeGoal(job)
+	g, err := s.decode(job, false)
 	if err != nil {
 		return nil, err
 	}

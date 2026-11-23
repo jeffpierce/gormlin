@@ -156,7 +156,7 @@ func TestBootSettleOnTheActiveSetEqualsTheSettleOverEveryGoal(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ha.Close()
-	gotA, err := MarkInterruptedAtBoot(ha.Jobs, PreviousExit{}, slog.New(slog.NewJSONHandler(logsA, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	gotA, err := MarkInterruptedAtBoot(ha, PreviousExit{}, slog.New(slog.NewJSONHandler(logsA, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestBootSettleOnTheActiveSetEqualsTheSettleOverEveryGoal(t *testing.T) {
 	}
 	gotB, now := 0, time.Now().UTC()
 	for _, j := range all {
-		n, err := settleGoalAtBoot(hb.Jobs, j, PreviousExit{}, now, slog.Default())
+		n, err := settleGoalAtBoot(hb.Jobs, newHistoryStore(hb.Files, nil), j, PreviousExit{}, now, slog.Default())
 		if err != nil {
 			t.Fatal(err)
 		}

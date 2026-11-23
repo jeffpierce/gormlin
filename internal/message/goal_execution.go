@@ -4,11 +4,25 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// slowGoalCapture is how long goal capture may take before it is reported.
+const slowGoalCapture = 500 * time.Millisecond
+
 func (a *Authority) captureGoalExecution(ctx context.Context, job *dispatchJob, log *slog.Logger) {
+	started, stages := time.Now(), map[string]int64{}
+	// Deferred before the related-goal read so its time is in the total. One line says which stage a slow capture
+	// waited in (the goal store reads below are in-memory/file reads of the goals, never behind a goal write).
+	defer func() {
+		if total := time.Since(started); total >= slowGoalCapture {
+			log.Warn("message: goal capture slow", "decision_point", "goal_snapshot_capture", "operation_id", job.op.operationID, "total_ms", total.Milliseconds(),
+				"control_events_ms", stages["control_events"], "snapshot_ms", stages["snapshot"], "admissions_ms", stages["admissions"],
+				"effect", "the first provider request of this operation waited this long for goal capture")
+		}
+	}()
 	defer a.captureRelatedGoalContext(ctx, job, log)
 	if a.goalExecutions == nil {
 		return
@@ -42,7 +56,9 @@ func (a *Authority) captureGoalExecution(ctx context.Context, job *dispatchJob, 
 	}
 	if a.goalContinuations != nil {
 		goalIDs := map[seam.OpaqueID]struct{}{}
+		stage := time.Now()
 		events, err := a.goalInboxControlEvents(ctx, job)
+		stages["control_events"] = time.Since(stage).Milliseconds()
 		if err != nil {
 			job.op.goalCaptureErr = err
 			log.Warn("message: goal inbox attribution unavailable", "effect", "the goal snapshot is not captured for this operation", "decision_point", "goal_snapshot_capture", "cause_type", fmt.Sprintf("%T", err))
@@ -64,7 +80,9 @@ func (a *Authority) captureGoalExecution(ctx context.Context, job *dispatchJob, 
 			request.AmbiguousExplicitGoalIDs = nil
 		}
 	}
+	stage := time.Now()
 	reply, err := a.goalExecutions.CaptureGoalExecution(ctx, request)
+	stages["snapshot"] = time.Since(stage).Milliseconds()
 	if goalID, state, held := seam.GoalNotActiveOf(err); held {
 		// The goal is paused, stopped or out of budget: holding its new work is
 		// the product's rule, not a fault.
@@ -87,7 +105,10 @@ func (a *Authority) captureGoalExecution(ctx context.Context, job *dispatchJob, 
 		a.deriveGoalTitle(ctx, cmd, snapshot, log)
 		capAgentGoalTier(job.op, snapshot, log)
 	}
-	if err = a.retainGoalControlAdmissions(ctx, job, reply); err != nil {
+	stage = time.Now()
+	err = a.retainGoalControlAdmissions(ctx, job, reply)
+	stages["admissions"] = time.Since(stage).Milliseconds()
+	if err != nil {
 		job.op.goalCaptureErr = err
 		log.Warn("message: goal control admission unavailable", "effect", "goal control is not admitted for this operation", "decision_point", "goal_control_capture", "cause_type", fmt.Sprintf("%T", err))
 		return

@@ -54,7 +54,11 @@ func membershipsOnDisk(t *testing.T, h *homes.Homes, id seam.OpaqueID) int {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// What a process starting now would read: the goal file and its sidecar, not this store's memory.
 	g, err := decodeGoal(job)
+	if err == nil {
+		err = newHistoryStore(h.Files, nil).attach(g, false)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

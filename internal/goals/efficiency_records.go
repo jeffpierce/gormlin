@@ -54,7 +54,7 @@ func (s *Store) EfficiencyAcceptances(ctx context.Context, principal, goalID, st
 		if err == nil {
 			for _, job := range retained {
 				var g *goal
-				g, err = decodeGoal(job)
+				g, err = s.decode(job, false)
 				if err != nil {
 					break
 				}

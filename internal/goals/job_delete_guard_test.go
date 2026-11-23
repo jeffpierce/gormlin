@@ -7,17 +7,27 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func TestGoalDeletionChecksPendingWork(t *testing.T) {
 	now := time.Now().UTC()
-	g := &goal{job: jobfiles.Job{ID: "goal"}, body: goalBody{
+	h, err := homes.Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A goal's history is in its sidecar, which the guard reads through the process's goal store.
+	store := NewStore(h, nil, nil)
+	g := &goal{job: jobfiles.Job{ID: "goal", CreatedAt: now}, body: goalBody{
 		PrincipalID: "principal", StandingAgentID: "agent", Original: seam.ConversationCoordinate{ConversationID: "parent", StandingAgentID: "agent"}, State: seam.GoalCompleted,
 	}}
 	job := func() jobfiles.Job {
-		j, err := g.encode()
+		if err := store.save(g); err != nil {
+			t.Fatal(err)
+		}
+		j, err := h.Jobs.Read("goal")
 		if err != nil {
 			t.Fatal(err)
 		}

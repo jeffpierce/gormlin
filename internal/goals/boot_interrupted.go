@@ -1,9 +1,11 @@
 package goals
 
 import (
+	"fmt"
 	"log/slog"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -40,10 +42,14 @@ const interruptedCause = "Gormlin stopped while this goal was active."
 //
 // A goal file whose body cannot be read is logged with its cause and left as
 // it is; the goal store reports the same cause when anything reads it.
-func MarkInterruptedAtBoot(jobs *jobfiles.Store, previous PreviousExit, log *slog.Logger) (int, error) {
+func MarkInterruptedAtBoot(h *homes.Homes, previous PreviousExit, log *slog.Logger) (int, error) {
 	if log == nil {
 		log = slog.Default()
 	}
+	if h == nil || h.Jobs == nil {
+		return 0, fmt.Errorf("goals: authority unavailable")
+	}
+	jobs, hist := h.Jobs, newHistoryStore(h.Files, log)
 	started := time.Now()
 	// Only unfinished goals are listed, each whole (jobfiles.ListUnfinished: the
 	// jobs active set, no jobs folder read). A goal whose envelope is done,
@@ -54,7 +60,7 @@ func MarkInterruptedAtBoot(jobs *jobfiles.Store, previous PreviousExit, log *slo
 	}
 	interrupted, now := 0, time.Now().UTC()
 	for _, job := range unfinished {
-		n, err := settleGoalAtBoot(jobs, job, previous, now, log)
+		n, err := settleGoalAtBoot(jobs, hist, job, previous, now, log)
 		interrupted += n
 		if err != nil {
 			return interrupted, err
@@ -67,8 +73,11 @@ func MarkInterruptedAtBoot(jobs *jobfiles.Store, previous PreviousExit, log *slo
 
 // settleGoalAtBoot settles one goal as read from its file and returns 1 when
 // it was cut by a crash and is now blocked as interrupted.
-func settleGoalAtBoot(jobs *jobfiles.Store, job jobfiles.Job, previous PreviousExit, now time.Time, log *slog.Logger) (int, error) {
+func settleGoalAtBoot(jobs *jobfiles.Store, hist *historyStore, job jobfiles.Job, previous PreviousExit, now time.Time, log *slog.Logger) (int, error) {
 	g, err := decodeGoal(job)
+	if err == nil {
+		err = hist.attach(g, false)
+	}
 	if err != nil {
 		log.Error("goal file unreadable at boot", "module", "goals", "goal_id", job.ID, "error", err.Error(), "effect", "goal skipped")
 		return 0, nil
@@ -98,10 +107,11 @@ func settleGoalAtBoot(jobs *jobfiles.Store, job jobfiles.Job, previous PreviousE
 	if err != nil {
 		return 0, err
 	}
-	if !changed && derived.State == job.State && derived.Cause == job.Cause {
+	// A goal file that still holds its history inline is moved to the sidecar here, once, while nothing else runs.
+	if !changed && derived.State == job.State && derived.Cause == job.Cause && !g.hist.legacy {
 		return 0, nil
 	}
-	if err := jobs.Write(derived); err != nil {
+	if _, err := hist.save(jobs, g); err != nil {
 		return 0, err
 	}
 	if before == seam.GoalActive && g.body.State == seam.GoalBlocked {
