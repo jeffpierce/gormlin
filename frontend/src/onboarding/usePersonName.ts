@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
+import { createPushedReadController } from '../bridge/stateTopic';
 import { createUIEventReporter } from '../diagnostic/uiEvent';
 import { setupCause } from './setupDiagnostics';
 import { causeWords } from './onboardingCauseWords';
@@ -53,6 +54,16 @@ export function usePersonName(client: HostClient, active: boolean): PersonNameFi
     }
   }, [client]);
   useEffect(() => { if (active) void read(); }, [active, read]);
+  // Admin > General or another surface changed the name: follow it while the field is clean. Typed text or a running save is kept (logged).
+  const guard = useRef({ dirty: false, saving: false });
+  guard.current = { dirty: saved !== null && value !== saved, saving };
+  useEffect(() => active ? createPushedReadController(client, 'config', async () => {
+    if (guard.current.dirty || guard.current.saving) {
+      reporter.current?.report({ level: 'info', event: 'onboarding.person_name_push_read_skipped', surface: 'onboarding', fields: { cause: guard.current.saving ? 'busy' : 'unsaved_edits' } });
+      return;
+    }
+    await read();
+  }, { initialRead: false, minGapMs: 1000 }).dispose : undefined, [active, client, read]);
 
   const save = useCallback(async (): Promise<boolean> => {
     if (saved === null) return true;

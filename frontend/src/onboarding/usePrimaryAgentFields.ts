@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
+import { createPushedReadController } from '../bridge/stateTopic';
 import type { StandingAgentDefinition } from '../bridge/configClient';
 import { AGENTS_DATABASE, PRIME_ID, commandId, writeAgentDefFields } from '../admin/agentEntries';
 import { createUIEventReporter } from '../diagnostic/uiEvent';
@@ -61,6 +62,16 @@ export function usePrimaryAgentFields(client: HostClient, active: boolean): Prim
     }
   }, [client]);
   useEffect(() => { if (active) void read(); }, [active, read]);
+  // The agent name or default thinking level changed elsewhere: follow it while both fields are clean. Typed edits or a running save are kept (logged).
+  const guard = useRef({ dirty: false, saving: false });
+  guard.current = { dirty: base !== null && (name !== base.agent.display_name || level !== base.level), saving };
+  useEffect(() => active ? createPushedReadController(client, 'config', async () => {
+    if (guard.current.dirty || guard.current.saving) {
+      reporter.current?.report({ level: 'info', event: 'onboarding.primary_agent_push_read_skipped', surface: 'onboarding', fields: { standing_agent_id: PRIME_ID, cause: guard.current.saving ? 'busy' : 'unsaved_edits' } });
+      return;
+    }
+    await read();
+  }, { initialRead: false, minGapMs: 1000 }).dispose : undefined, [active, client, read]);
 
   const save = useCallback(async (): Promise<boolean> => {
     const start = current.current; if (!start) return true;

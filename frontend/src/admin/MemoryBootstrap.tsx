@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { PalaceClient } from '../bridge/palaceClient';
+import type { HostClient } from '../bridge/client';
+import { createPushedReadController } from '../bridge/stateTopic';
 import type { RequestPolicyClient, PalaceProfile } from '../bridge/configClient';
 import type { PalaceBootstrapRequest, PalaceBootstrapResponse, PalaceBootstrapScope } from '../bridge/generated/palace.gen';
 import { adminErrorText } from './adminErrorText';
@@ -10,7 +12,7 @@ const roles = ['personal', 'shared', 'about', 'project', 'sessions', 'handoff'] 
 const limits = [{ key: 'session_limit', name: 'Sessions', value: 3 }, { key: 'project_limit', name: 'Project', value: 6 },
   { key: 'recent_limit', name: 'Recent personal', value: 6 }, { key: 'context_limit', name: 'Shared and about', value: 3 }] as const;
 type LimitKey = typeof limits[number]['key'];
-export type OrientationClient = PalaceClient & Pick<RequestPolicyClient, 'readConfig'>;
+export type OrientationClient = PalaceClient & Pick<RequestPolicyClient, 'readConfig'> & Pick<HostClient, 'subscribeEvents' | 'uiEvent'>;
 
 export function MemoryBootstrap({ client }: { readonly client: OrientationClient }) {
   const heading = useId();
@@ -26,8 +28,9 @@ export function MemoryBootstrap({ client }: { readonly client: OrientationClient
   const [reply, setReply] = useState<PalaceBootstrapResponse | null>(null);
   const epoch = useRef(0); const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; epoch.current++; }; }, []);
+  const readTurn = useRef(0);
   const loadProfiles = async () => {
-    const turn = ++epoch.current;
+    const turn = ++epoch.current; readTurn.current++;
     setLoadingProfiles(true); setPending(false); setProfileError(''); setProfileStatus(''); setReply(null);
     try {
       const saved = await client.readConfig();
@@ -41,6 +44,21 @@ export function MemoryBootstrap({ client }: { readonly client: OrientationClient
     } finally { if (mounted.current && turn === epoch.current) setLoadingProfiles(false); }
   };
   useEffect(() => { void loadProfiles(); }, [client]);
+  // Profiles saved elsewhere reach this list by push. Unlike Reload this changes only the profile catalog and status: it keeps the typed
+  // roles and limits, does not lock the form, and leaves the orientation reply on screen (it never touches epoch, which owns reply and run).
+  useEffect(() => createPushedReadController(client, 'config', async () => {
+    const turn = ++readTurn.current;
+    try {
+      const saved = await client.readConfig();
+      if (!mounted.current || turn !== readTurn.current) return;
+      setProfiles(saved.palace_profiles ?? []);
+      setProfile((current) => saved.palace_profiles?.some((item) => item.name === current) ? current : '');
+      const status = saved.palace_profile_status;
+      setProfileStatus(status?.cause || (status?.apply_pending ? 'Profile changes are pending. Orientation uses the currently effective profile catalog.' : ''));
+    } catch (cause) {
+      void client.uiEvent({ level: 'warn', event: 'admin.memory_bootstrap.push_read_failed', surface: 'admin', cause: cause instanceof Error ? cause.message : 'read_failed', fields: { effect: 'profile list left as it was' } }).catch(() => undefined);
+    }
+  }, { initialRead: false, minGapMs: 1000 }).dispose, [client]);
   const changed = () => { epoch.current++; setReply(null); setError(''); };
   const run = async () => {
     const turn = ++epoch.current;
