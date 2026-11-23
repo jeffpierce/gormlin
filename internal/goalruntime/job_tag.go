@@ -55,12 +55,9 @@ func (r *Runtime) TagGoalJob(ctx context.Context, tag seam.GoalJobTag) (seam.Goa
 	case err == nil:
 		log.Info("goal job tagged", append(attrs, "receipt", true, "outcome", receipt.Outcome, "effect", receipt.Effect)...)
 	case isUnconfirmedDAGTag(err):
-		cause, _ := diag.RedactText(err.Error())
-		if len([]rune(cause)) > 1024 {
-			cause = string([]rune(cause)[:1024])
-		}
-		log.Warn("goal job tag outcome unconfirmed", append(attrs, "cause", cause, "effect", "the saved association may or may not have changed; verify it before another tag")...)
-		err = &goalTagUnconfirmedError{cause: err}
+		cause := tagCause(err)
+		log.Warn("goal job tag failed", append(attrs, "cause", cause, "effect", "the run's saved goal tag could not be written, even after one retry; tag it again, a repeat tag is safe")...)
+		err = fmt.Errorf("the goal tag for %s could not be saved (%s); tag it again to retry", tag.JobID, cause)
 	case errors.As(err, &typed):
 		log.Info("goal job tag refused", append(attrs, "receipt", true, "refusal", true, "cause", err.Error(), "effect", "the job was not added; the refusal went back to the caller")...)
 	default:
@@ -69,24 +66,20 @@ func (r *Runtime) TagGoalJob(ctx context.Context, tag seam.GoalJobTag) (seam.Goa
 	return receipt, err
 }
 
-// An earlier unconfirmed run write also uses this type; do not claim this
-// invocation entered the writer, or that the association was absent.
+// isUnconfirmedDAGTag is true when the run store could not tell whether its
+// write landed. Tagging is idempotent, so the answer is to write again.
 func isUnconfirmedDAGTag(err error) bool {
 	var typed seam.TypedError
 	return errors.As(err, &typed) && typed.Code == seam.CodeDAGHeld && typed.UnderlyingCause.Source == "internal/dag" && typed.UnderlyingCause.Type == "run_write_unconfirmed"
 }
 
-type goalTagUnconfirmedError struct{ cause error }
-
-func (e *goalTagUnconfirmedError) safe() seam.TypedError {
-	return seam.TypedError{Code: seam.CodeGoalTagUnconfirmed, Phase: seam.PhaseCommit, Retryability: seam.RetryNever,
-		Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationUserAction,
-		Message:         "The saved goal association could not be confirmed. Check the job and goal before trying another tag.",
-		UnderlyingCause: seam.UnderlyingCause{Source: "internal/goalruntime", Type: "goal_tag_unconfirmed"}}
+func tagCause(err error) string {
+	cause, _ := diag.RedactText(err.Error())
+	if len([]rune(cause)) > 1024 {
+		cause = string([]rune(cause)[:1024])
+	}
+	return cause
 }
-
-func (e *goalTagUnconfirmedError) Error() string   { return e.safe().Message }
-func (e *goalTagUnconfirmedError) Unwrap() []error { return []error{e.safe(), e.cause} }
 
 func (r *Runtime) tagGoalJob(ctx context.Context, tag seam.GoalJobTag, receipt seam.GoalJobTagReceipt) (seam.GoalJobTagReceipt, error) {
 	page, err := r.store.ReadGoal(ctx, seam.GoalReadQuery{GoalID: tag.GoalID, PrincipalID: tag.PrincipalID, StandingAgentID: tag.StandingAgentID,
@@ -114,6 +107,12 @@ func (r *Runtime) tagGoalJob(ctx context.Context, tag seam.GoalJobTag, receipt s
 	if r.tag.runs != nil {
 		result, err := r.tag.runs.TagRunToGoal(ctx, seam.GoalRunTag{RunID: tag.JobID, GoalID: tag.GoalID, GoalRevision: goal.Revision,
 			PrincipalID: tag.PrincipalID, OperationID: tag.OperationID})
+		if isUnconfirmedDAGTag(err) {
+			slog.Default().Info("goal job tag retried after an unconfirmed run write", "module", "goals", "goal_id", tag.GoalID, "job_id", tag.JobID,
+				"operation_id", tag.OperationID, "cause", tagCause(err), "effect", "writing the same tag again; if the first write landed this finds it already tagged")
+			result, err = r.tag.runs.TagRunToGoal(ctx, seam.GoalRunTag{RunID: tag.JobID, GoalID: tag.GoalID, GoalRevision: goal.Revision,
+				PrincipalID: tag.PrincipalID, OperationID: tag.OperationID})
+		}
 		if result.Found || err != nil {
 			receipt.JobKind = seam.GoalJobKindDAG
 		}

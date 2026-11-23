@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { JobGoalChoice } from '../bridge/generated/jobs.gen';
-import { findGoalTagHold, finishGoalTag, goalTagCapacity, goalTagDefinitelyRefused, readGoalTagHolds, reserveGoalTag, subscribeGoalTagHolds } from './goalTagSession';
+import { findGoalTagHold, finishGoalTag, goalTagCapacity, readGoalTagHolds, reserveGoalTag, subscribeGoalTagHolds } from './goalTagSession';
 
 const goalLabel = (goal: JobGoalChoice): string => goal.objective.length > 72 ? `${goal.objective.slice(0, 72)}…` : goal.objective || goal.goal_id;
 const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
@@ -60,14 +60,13 @@ export function JobGoalTag({ client, jobId, running }: JobGoalTagProps): ReactEl
       finishGoalTag(client, hold);
       if (sameScope()) setResult({ text: `${receipt.outcome === 'tagged' ? 'Added to goal' : 'Already part of goal'} “${goalLabel(goal)}”. ${sentence(receipt.effect)}.`, failed: false });
     } catch (cause: unknown) {
-      if (goalTagDefinitelyRefused(cause)) { finishGoalTag(client, hold); if (sameScope()) setResult({ text: messageOf(cause), failed: true }); }
-      else { finishGoalTag(client, hold, `The goal tag for job ${hold.jobId} and goal ${hold.goalId} could not be confirmed. Check the job and goal before trying another tag. ${messageOf(cause)}`); if (sameScope()) setResult(null); }
+      finishGoalTag(client, hold);
+      if (sameScope()) setResult({ text: messageOf(cause), failed: true });
     } finally { if (inFlight.current === hold.token) { inFlight.current = null; if (sameScope()) { setBusy(false); void load(); } } }
   };
 
   return <div className="jobs__goal-tag">
     <button type="button" className="jobs__goal-tag-button" disabled={reason !== null || busy} aria-expanded={open} title={reason ?? 'Make the goal wait for this job and continue on its result'} onClick={() => setOpen((value) => !value)}>Add to goal…</button>
-    {reason !== null && held?.status === 'unconfirmed' ? <span className="jobs__goal-tag-error" role="alert">{reason}</span> : null}
     {result !== null ? <span className={result.failed ? 'jobs__goal-tag-error' : 'jobs__muted'} role={result.failed ? 'alert' : 'status'}>{result.text}</span> : null}
     {open && reason === null && !busy && choices !== null ? <ul className="jobs__goal-tag-list" aria-label="Active goals">{choices.map((goal) => <li key={goal.goal_id}><button type="button" className="jobs__goal-tag-choice" onClick={() => void tag(goal)}>{goalLabel(goal)}</button></li>)}</ul> : null}
   </div>;
