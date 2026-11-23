@@ -1,5 +1,6 @@
 import { CodedMessage } from '../shell/CodedMessage';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPushedReadController } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
 import type { ConfigView, MoneyLimitRule, RequestLimitRule, RequestPolicySummary, RequestTarget, TimeLimitRule } from '../bridge/configClient';
 import { requestLimitScopeKey } from '../bridge/configClient';
@@ -156,6 +157,8 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
 
   useEffect(() => { void loadConfig(false, true); }, [client]);
   useEffect(() => subscribeProviderModelInvalidation(() => { void loadConfig(false, true); }), [loadConfig]);
+  // Another surface applied a config revision: re-read it, keeping an unsaved edit (the first read is the effect above).
+  useEffect(() => createPushedReadController(client, 'config', () => loadConfig(dirty), { initialRead: false, minGapMs: 1000 }).dispose, [client, loadConfig, dirty]);
 
   const selectBinding = (id: string) => {
     setSelectedId(id); setSummary(null); setStatus(null); setError(null); setChosenUnit(null);

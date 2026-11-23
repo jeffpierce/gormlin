@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import { pinKey } from './modelPickerOrder';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { subscribePushedRead } from '../bridge/stateTopic';
 import { EMPTY_PICKER_PREFS, fromWire, recordUse, toWire, togglePin, type PickerPrefs } from './modelPickerPrefs';
 
 export interface ModelPickerPrefsController {
@@ -32,12 +33,14 @@ export function useModelPickerPrefs(client: HostClient, ready: boolean): ModelPi
     setPrefs(next);
   }, [client]);
 
-  useEffect(() => {
-    if (!ready) return;
-    // A failed read of the pins is the host's own: the menu lists models without them, and the cause goes to diagnostics.
-    read().then(() => setError(''), (cause: unknown) => reportActiveUIEvent({ level: 'warn', event: 'composer.model_prefs.read_failed', surface: 'chat',
+  // Reads once now and again on every pushed config revision (another window or the host changed the settings).
+  // A failed read of the pins is the host's own: the menu lists models without them, and the cause goes to diagnostics.
+  // The read runs behind any save of ours, so it never shows a half-saved pin list.
+  useEffect(() => ready ? subscribePushedRead(client, 'config', () => {
+    queue.current = queue.current.then(() => read()).then(() => setError(''), (cause: unknown) => reportActiveUIEvent({ level: 'warn', event: 'composer.model_prefs.read_failed', surface: 'chat',
       cause: cause instanceof Error && cause.message ? cause.message : 'unreadable' }));
-  }, [ready, read]);
+    return queue.current;
+  }) : undefined, [client, ready, read]);
 
   const update = useCallback((change: (current: PickerPrefs) => PickerPrefs) => {
     queue.current = queue.current.then(async () => {

@@ -1,14 +1,14 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ConfigView } from '../bridge/configClient';
+import { subscribePushedRead } from '../bridge/stateTopic';
 import { createUIEventReporter } from '../diagnostic/uiEvent';
 
 /**
  * Operator display defaults owned by the host configuration authority
  * (ConfigView.general.show_thinking_by_default and
- * browser_sidebar_collapsed_by_default). Config is not pushed on any event, so
- * this process-local store reads it explicitly: once when the host is ready,
- * and again whenever Admin applies a General change (refreshDisplayDefaults).
+ * browser_sidebar_collapsed_by_default). This process-local store reads it when the host is ready,
+ * on every pushed config revision, and when Admin applies a General change (refreshDisplayDefaults).
  *
  * null means "not read yet, or this host did not report the field". Consumers
  * keep their built-in behavior for null; they never guess a stored value.
@@ -99,6 +99,7 @@ export function useDisplayDefaults(): DisplayDefaults {
 export function useDisplayDefaultsLoader(client: HostClient, ready: boolean): void {
   useEffect(() => {
     if (!ready) return;
-    void refreshDisplayDefaults(client, 'host_ready');
+    // Reads now (host ready) and again on every pushed config revision, whichever surface applied it.
+    return subscribePushedRead(client, 'config', () => refreshDisplayDefaults(client, 'host_ready'));
   }, [client, ready]);
 }

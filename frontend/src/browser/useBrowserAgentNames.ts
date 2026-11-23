@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { pageHostClient } from '../bridge/client';
+import { createPushedReadController } from '../bridge/stateTopic';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 
 /**
@@ -50,5 +51,8 @@ export function useBrowserAgentNames(ids: readonly string[]): (id: string | unde
     unseen.forEach((id) => asked.add(id));
     read('agent_not_yet_named');
   }, [key]);
+  // A rename or a new agent applied from any surface arrives as a config revision.
+  const named = key !== '';
+  useEffect(() => named ? createPushedReadController(pageHostClient(), 'config', async () => read('config_pushed'), { initialRead: false }).dispose : undefined, [named]);
   return useCallback((id: string | undefined) => (id === undefined ? undefined : current.get(id)), [current]);
 }

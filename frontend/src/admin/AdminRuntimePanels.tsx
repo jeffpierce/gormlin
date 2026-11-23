@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ProviderTopologyObservation } from './providerTopologyObservation';
 import type { ConfigView } from '../bridge/configClient';
@@ -47,7 +48,8 @@ function useConfig(client: HostClient) {
     try { setConfig(await client.readConfig()); setError(null); }
     catch (cause) { setError(adminErrorText(cause, 'Configuration readback failed.')); }
   };
-  useEffect(() => { void load(); }, [client]);
+  // Reads now and on every pushed config revision.
+  useEffect(() => subscribePushedRead(client, 'config', load), [client]);
   return { config, error, load };
 }
 

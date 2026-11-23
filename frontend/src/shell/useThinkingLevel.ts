@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
+import { subscribePushedRead } from '../bridge/stateTopic';
 
 export interface ThinkingLevelState {
   /** Raw native effort token or provider_default, or null before the first successful read. */
@@ -16,8 +17,8 @@ export interface ThinkingLevelState {
  * setting `thinking_level` (internal/message/authority.go reads cfg.ReasoningEffort into
  * generalSettings.ThinkingLevel). That value lives on ConfigView.general,
  * read through the same RequestPolicyClient.readConfig() Admin's General
- * panel uses to display/edit it — not pushed on HostReady or any event, so
- * this hook re-reads it explicitly rather than inventing a live value.
+ * panel uses to display/edit it. The host pushes the config topic on every applied
+ * revision, so this hook re-reads it then (a change from another window or surface included).
  */
 export function useThinkingLevel(client: HostClient, ready: boolean): ThinkingLevelState {
   const [thinkingLevel, setThinkingLevel] = useState<string | null>(null);
@@ -37,7 +38,8 @@ export function useThinkingLevel(client: HostClient, ready: boolean): ThinkingLe
     });
   }, [client, ready]);
 
-  useEffect(() => { load(); }, [load]);
+  // Reads once now and again on every pushed config revision.
+  useEffect(() => subscribePushedRead(client, 'config', async () => load()), [client, load]);
 
   return { thinkingLevel, error, refresh: load };
 }

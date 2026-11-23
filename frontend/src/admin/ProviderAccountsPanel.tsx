@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPushedReadController } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
@@ -53,6 +54,8 @@ export function ProviderAccountsPanel({ client, observation }: {
     }
   }, [client]);
   useEffect(() => { void refreshAccountConfig(); }, [refreshAccountConfig, view?.config_revision, accountIds]);
+  // Shortnames come from the config: a revision applied elsewhere re-reads them (the first read is the line above).
+  useEffect(() => createPushedReadController(client, 'config', async () => { await refreshAccountConfig(); }, { initialRead: false }).dispose, [client, refreshAccountConfig]);
 
   return <section className="providerAccounts" aria-label="Provider accounts">
     <header className="providerAccounts__header">

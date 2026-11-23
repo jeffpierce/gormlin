@@ -1,6 +1,7 @@
 import { ComposerModelObserver } from './composerModelObserver';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
+import { createPushedReadController } from '../bridge/stateTopic';
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
 import type { ComposerManualRoute, ComposerModelOption } from './composerModelOptionTypes';
 import { subscribeRouteModelInventory } from '../bridge/routeModelInventoryEvents';
@@ -249,6 +250,8 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
         owner.start();
     }, [client, view]);
     useEffect(() => () => { observer.current?.stop(); observer.current = undefined; observerClient.current = null; }, []);
+    // The model list, shortnames, agent model preference and picker debug flag are read from the config; a revision applied elsewhere re-reads them.
+    useEffect(() => createPushedReadController(client, 'config', async () => { await observer.current?.refresh(false); }, { minGapMs: 1000, initialRead: false }).dispose, [client]);
     // This only changes how an old configuration error is displayed. Composer
     // does not use it to disable Send; the host owns admission and provenance.
     const selectedReady = preferred.choice !== null || (!topology.stale && selectedChoice !== null && options.some((option) => !option.key.startsWith('saved:') && option.routeModel
