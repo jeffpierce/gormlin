@@ -20,15 +20,9 @@ const (
 	maxPendingCaptureBytes   = 2*filestore.MaxFileBytes + (17 << 20)
 )
 
-type pendingCaptureSnapshot struct {
-	Command     seam.ChildResultCaptureCommand `json:"command"`
-	Producer    seam.WorkProducerIdentity      `json:"producer"`
-	Observation seam.ChildResultObservation    `json:"observation"`
-	Expected    jobfiles.Job                   `json:"expected"`
-	Attempted   jobfiles.Job                   `json:"attempted"`
-	StateKnown  bool                           `json:"state_known"`
-}
-
+// A pending entry exists only while a capture's job write is running. When the
+// write returns, success or failure, the entry is removed (captureResultInJob):
+// a failed write no longer leaves an entry behind.
 type pendingChildCapture struct {
 	root        string
 	command     seam.ChildResultCaptureCommand
@@ -81,21 +75,15 @@ func (s *Store) childCapturePendingRoot() (string, error) {
 func pendingCaptureMapKey(root string, id seam.OpaqueID) string { return root + "\x00" + string(id) }
 
 func pendingCaptureConflict() error {
-	return journalError(seam.CodeRouteUnavailable, "child_capture_reconciliation_pending", "A child result is still being reconciled. Retry after its saved state is verified.")
+	return journalError(seam.CodeRouteUnavailable, "child_capture_in_progress", "A child result is being saved right now. Retry in a moment.")
 }
 
 func pendingCaptureMatches(entry *pendingChildCapture, producer seam.WorkProducerIdentity, command seam.ChildResultCaptureCommand) bool {
 	return entry.producer == producer && entry.command.ChildWorkOriginID == command.ChildWorkOriginID && entry.command.Source == command.Source
 }
 
-// claimPendingChildCapture is called before minting a result, and rechecked
-// inside the existing per-capture boundary. It waits without holding a mutex.
-func claimPendingChildCapture(ctx context.Context, root string, producer seam.WorkProducerIdentity, command seam.ChildResultCaptureCommand) (*childCapturePendingLease, bool, error) {
-	return claimChildCapturePending(ctx, root, producer, command, true)
-}
-
-// The inner closeout check must never wait for a prior claimant: that owner
-// may need the closeout boundary to finish reconciliation and projection.
+// The closeout check never waits for a prior claimant: that owner holds the
+// closeout boundary until its write returns.
 func tryClaimPendingChildCapture(ctx context.Context, root string, producer seam.WorkProducerIdentity, command seam.ChildResultCaptureCommand) (*childCapturePendingLease, bool, error) {
 	return claimChildCapturePending(ctx, root, producer, command, false)
 }
@@ -212,20 +200,6 @@ func reservePendingChildCapture(root string, producer seam.WorkProducerIdentity,
 	return &childCapturePendingLease{entry: entry, claim: entry.wake}, nil
 }
 
-func (lease *childCapturePendingLease) snapshot() (pendingCaptureSnapshot, error) {
-	var out pendingCaptureSnapshot
-	if lease == nil || lease.entry == nil {
-		return out, fmt.Errorf("pending child result lease is unavailable")
-	}
-	entry := lease.entry
-	if err := json.Unmarshal(entry.observation, &out.Observation); err != nil {
-		return out, fmt.Errorf("read pending child result snapshot: %w", err)
-	}
-	out.Command, out.Producer, out.StateKnown = entry.command, entry.producer, entry.stateKnown
-	out.Expected, out.Attempted = clonePendingCaptureJob(entry.expected), clonePendingCaptureJob(entry.attempted)
-	return out, nil
-}
-
 func clonePendingCaptureJob(job jobfiles.Job) jobfiles.Job {
 	job.Body = append(json.RawMessage(nil), job.Body...)
 	return job
@@ -235,20 +209,9 @@ func pendingCaptureJobBytes(job jobfiles.Job) int {
 	return len(job.Body) + len(job.ID) + len(job.Kind) + len(job.Title) + len(job.State) + len(job.Cause) + len(job.Owner.ConversationID) + len(job.Owner.StandingAgentID) + 256
 }
 
-// release leaves the observation pending for exact retry. finishVerified and
-// finishNoEffect may be called only after the composing owner has proved the
-// named condition; matching a preimage after an uncertain write is not proof.
-func (lease *childCapturePendingLease) release() { lease.finish(false) }
-func (lease *childCapturePendingLease) finishVerified() {
-	if cleanup := lease.finish(true); cleanup != nil {
-		cleanup()
-	}
-}
-func (lease *childCapturePendingLease) finishNoEffect() {
-	if cleanup := lease.finish(true); cleanup != nil {
-		cleanup()
-	}
-}
+// release is the panic backstop: it removes the entry like a normal finish. The
+// capture's own deferred closeIfDetached then closes the hold.
+func (lease *childCapturePendingLease) release() { lease.finish(true) }
 
 // Callers owning an outer lock use this form and run its cleanup after unlock.
 func (lease *childCapturePendingLease) finishDetached() func() { return lease.finish(true) }

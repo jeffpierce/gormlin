@@ -4,14 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
+	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// VerifyChildJobDeletion requires durable confirmation of the child's owed
-// result before its only job-owned copy can be removed.
+// VerifyChildJobDeletion is the child half of deleting a Jobs run. A child
+// result that was never delivered to its parent does not hold the deletion: the
+// child's own job file keeps the result, and the log names what was undelivered.
+// Only a child that is still running a turn, or a record that cannot be read,
+// stops it.
 func (s *Store) VerifyChildJobDeletion(ctx context.Context, job jobfiles.Job) error {
 	var rec childOriginRecord
 	if err := json.Unmarshal(job.Body, &rec); err != nil {
@@ -27,12 +30,25 @@ func (s *Store) VerifyChildJobDeletion(ctx context.Context, job jobfiles.Job) er
 	if active {
 		return fmt.Errorf("the child still has an active turn")
 	}
+	if undelivered := s.undeliveredChildResults(ctx, rec); len(undelivered) > 0 && s.log != nil {
+		s.log.Info("conversation.child.job_delete_undelivered_results", "module", "conversation", "job_id", job.ID,
+			"child_conversation_id", rec.Admission.Child.ConversationID, "undelivered_results", len(undelivered),
+			"detail", strings.Join(undelivered, "; "),
+			"effect", "the run is deleted anyway; the child's job file still holds the result")
+	}
+	return nil
+}
+
+// undeliveredChildResults names each result of the child whose delivery to its
+// parent cannot be shown, with the reason. It reads evidence only; every read
+// failure is itself reported as a reason.
+func (s *Store) undeliveredChildResults(ctx context.Context, rec childOriginRecord) []string {
 	if len(rec.Results) == 0 {
-		return fmt.Errorf("the child's result disposition has not been captured")
+		return nil
 	}
 	_, chain, err := s.jobResultChain(ctx, rec.Admission.Destination)
 	if err != nil {
-		return fmt.Errorf("check child result destination: %w", err)
+		return []string{fmt.Sprintf("destination chain unreadable: %v", err)}
 	}
 	for i, j := 0, len(chain)-1; i < j; i, j = i+1, j-1 {
 		chain[i], chain[j] = chain[j], chain[i]
@@ -45,39 +61,28 @@ func (s *Store) VerifyChildJobDeletion(ctx context.Context, job jobfiles.Job) er
 	for _, q := range rec.Quiet {
 		quiet[q.ResultID] = q
 	}
+	var out []string
 	for _, obs := range rec.Results {
 		if q, ok := quiet[obs.ResultID]; ok {
 			if q.HookPending || q.FoldedInto == "" {
-				return fmt.Errorf("child result %s still awaits its parent wake", obs.ResultID)
+				out = append(out, fmt.Sprintf("result %s: recorded quiet, no parent wake has carried it yet", obs.ResultID))
+				continue
 			}
 			later, exists := results[q.FoldedInto]
 			if !exists || later.ResultSequence <= obs.ResultSequence {
-				return fmt.Errorf("child result %s has an unverified later wake", obs.ResultID)
-			}
-			folded := false
-			for _, progress := range rec.PublicationProgress {
-				if progress.Publication.ResultID == later.ResultID && slices.Contains(progress.Folded, obs.ResultID) {
-					folded = true
-					break
-				}
-			}
-			if !folded {
-				return fmt.Errorf("child result %s has no exact retained fold evidence", obs.ResultID)
+				out = append(out, fmt.Sprintf("result %s: folded into %s, which is not a later result", obs.ResultID, q.FoldedInto))
 			}
 			continue
 		}
-		if err := s.verifyOriginalChildResult(ctx, rec, chain, obs); err != nil {
-			return err
+		if reason := s.undeliveredOriginalResult(ctx, rec, chain, obs); reason != "" {
+			out = append(out, fmt.Sprintf("result %s: %s", obs.ResultID, reason))
 		}
 	}
-	// A capture can begin after the activity snapshot and before deletion,
-	// including a later child turn after a quiet result. Until admission and
-	// deletion share an owner fence, the absence of an in-flight capture is not
-	// established by this snapshot.
-	return fmt.Errorf("this version cannot yet verify that no child result is arriving during deletion; keep or archive the child job until safe deletion is available")
+	return out
 }
 
-func (s *Store) verifyOriginalChildResult(ctx context.Context, rec childOriginRecord, chain []seam.OpaqueID, obs seam.ChildResultObservation) error {
+// undeliveredOriginalResult returns why obs is not shown delivered, or "".
+func (s *Store) undeliveredOriginalResult(ctx context.Context, rec childOriginRecord, chain []seam.OpaqueID, obs seam.ChildResultObservation) string {
 	items := map[seam.OpaqueID]bool{}
 	for _, pub := range rec.Publications {
 		if pub.ResultID == obs.ResultID && pub.Wake.WorkOriginID != "" {
@@ -87,23 +92,25 @@ func (s *Store) verifyOriginalChildResult(ctx context.Context, rec childOriginRe
 	for _, progress := range rec.PublicationProgress {
 		if progress.Publication.ResultID == obs.ResultID {
 			if progress.HookPending || progress.Phase == "review" {
-				return fmt.Errorf("child result %s still needs delivery reconciliation", obs.ResultID)
+				return fmt.Sprintf("publication is still in phase %q", progress.Phase)
 			}
 			if progress.Publication.Wake.WorkOriginID != "" {
 				items[progress.Publication.Wake.WorkOriginID] = true
 			}
 		}
 	}
-	disposition, err := s.archiveLineageChildEvidence(ctx, chain, obs.ResultID, items)
+	evidence, err := s.archiveLineageChildEvidence(ctx, chain, obs.ResultID, items)
 	if err != nil {
-		return fmt.Errorf("check child result %s: %w", obs.ResultID, err)
+		return fmt.Sprintf("delivery evidence unreadable: %v", err)
 	}
-	if disposition != archiveChildOriginal {
-		return fmt.Errorf("original child result %s has not been confirmed delivered", obs.ResultID)
+	if evidence.disposition == archiveChildOriginal {
+		return ""
 	}
-	return nil
+	if evidence.undelivered != "" {
+		return evidence.undelivered
+	}
+	return "no committed delivery to the parent found"
 }
-
 // JobDeleted invalidates refusal pages even when an archived child is absent
 // from the process-local roster. Its failure facts lived in this envelope.
 func (s *Store) JobDeleted(job jobfiles.Job) {

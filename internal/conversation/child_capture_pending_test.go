@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -23,7 +22,10 @@ func pendingCaptureFixture(id string) (seam.WorkProducerIdentity, seam.ChildResu
 	return producer, command, obs, old, next
 }
 
-func TestPendingChildCaptureFreezesIdentityAndSerializesRetry(t *testing.T) {
+// A capture is registered only while its job write runs. While it runs a second
+// claim for the same origin sees it busy; once the write returns (success,
+// failure or panic) nothing is left registered.
+func TestPendingChildCaptureIsRegisteredOnlyWhileTheWriteRuns(t *testing.T) {
 	dir := t.TempDir()
 	h1, err := homes.Open(dir, nil)
 	if err != nil {
@@ -49,56 +51,20 @@ func TestPendingChildCaptureFreezesIdentityAndSerializesRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	obs.Error.Message = "changed caller memory"
-	old.Body[2], next.Body[2] = 'x', 'x'
-	saved, err := lease.snapshot()
-	if err != nil || saved.Observation.Error.Message != "saved reason" || string(saved.Expected.Body) != "{\n  \"before\": true\n}" || string(saved.Attempted.Body) != "{\n  \"after\": true\n}" {
-		t.Fatalf("frozen snapshot changed: %+v %v", saved, err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	started, done := make(chan struct{}), make(chan error, 1)
-	go func() {
-		close(started)
-		_, _, err := claimPendingChildCapture(ctx, root, producer, command)
-		done <- err
-	}()
-	<-started
 	if _, found, err := tryClaimPendingChildCapture(context.Background(), root, producer, command); !found || err == nil {
-		t.Fatalf("busy inner check: found=%v err=%v", found, err)
+		t.Fatalf("busy check: found=%v err=%v", found, err)
 	}
-	cancel()
-	if err = <-done; !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled waiter: %v", err)
+	if checkPendingChildCaptureOrigin(root, command.ChildWorkOriginID) == nil {
+		t.Fatal("a write in flight was not visible")
 	}
-	lease.release() // simulated uncertain write: keep identity, never infer absence
-	alias := command
-	alias.CommandID = "alias"
-	retry, found, err := claimPendingChildCapture(context.Background(), otherRoot, producer, alias)
-	if err != nil || !found {
-		t.Fatalf("alias did not claim pending: %v %v", found, err)
+	lease.release()
+	if checkPendingChildCaptureOrigin(root, command.ChildWorkOriginID) != nil {
+		t.Fatal("a finished capture stayed registered")
 	}
-	defer retry.finishNoEffect()
-	retained, err := retry.snapshot()
-	if err != nil || retained.Observation.ResultID != saved.Observation.ResultID || retained.Observation.ReceiptID != saved.Observation.ReceiptID || retained.Attempted.UpdatedAt != saved.Attempted.UpdatedAt {
-		t.Fatalf("retry lost exact observation: %+v %v", retained, err)
-	}
-	changed := command
-	changed.ProducerRevision++
-	if _, _, err = claimPendingChildCapture(context.Background(), root, producer, changed); err == nil {
-		t.Fatal("same command accepted changed revision")
-	}
-	changed = command
-	changed.CommandID, changed.Source.ReceiptID = "other-command", "other-source"
-	if _, _, err = claimPendingChildCapture(context.Background(), root, producer, changed); err == nil {
-		t.Fatal("another source bypassed pending origin")
-	}
-	changed = command
-	changed.ChildWorkOriginID = "other-origin"
-	if _, _, err = claimPendingChildCapture(context.Background(), root, producer, changed); err == nil {
-		t.Fatal("same command was reused for another origin")
+	if _, found, err := tryClaimPendingChildCapture(context.Background(), root, producer, command); found || err != nil {
+		t.Fatalf("finished capture still claimable: found=%v err=%v", found, err)
 	}
 }
-
 func TestPendingChildCaptureCapacityDoesNotEvict(t *testing.T) {
 	h, err := homes.Open(t.TempDir(), nil)
 	if err != nil {
@@ -113,13 +79,11 @@ func TestPendingChildCaptureCapacityDoesNotEvict(t *testing.T) {
 		t.Fatal(err)
 	}
 	var commands []seam.ChildResultCaptureCommand
+	var leases []*childCapturePendingLease
 	var producer seam.WorkProducerIdentity
 	defer func() {
-		for _, command := range commands {
-			lease, found, _ := claimPendingChildCapture(context.Background(), root, producer, command)
-			if found {
-				lease.finishNoEffect()
-			}
+		for _, lease := range leases {
+			lease.release()
 		}
 	}()
 	for i := 0; i < maxPendingChildCaptures; i++ {
@@ -132,20 +96,18 @@ func TestPendingChildCaptureCapacityDoesNotEvict(t *testing.T) {
 			t.Fatal(err)
 		}
 		commands = append(commands, command)
-		lease.release()
+		leases = append(leases, lease)
 	}
 	producer, command, obs, old, next := pendingCaptureFixture("overflow")
 	if _, err := reservePendingChildCapture(root, producer, command, obs, old, next, true); err == nil {
 		t.Fatal("pending capacity accepted another capture")
 	}
-	lease, found, err := claimPendingChildCapture(context.Background(), root, producer, commands[0])
-	if err != nil || !found {
-		t.Fatalf("old pending capture was evicted: found=%v err=%v", found, err)
+	if checkPendingChildCaptureOrigin(root, commands[0].ChildWorkOriginID) == nil {
+		t.Fatal("old pending capture was evicted")
 	}
-	lease.release()
 }
 
-func TestPendingChildCaptureBlocksUnconfirmedVisibility(t *testing.T) {
+func TestPendingChildCaptureHidesAResultWhileItsWriteRuns(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	h, err := homes.Open(dir, nil)
@@ -179,7 +141,7 @@ func TestPendingChildCaptureBlocksUnconfirmedVisibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer lease.finishNoEffect() // fixture does not attempt the replacement
+	defer lease.release() // fixture does not attempt the replacement
 	if _, err = s.ReadPendingChildResults(ctx, producer, 0, 25); err == nil {
 		t.Fatal("pending page hid unconfirmed capture")
 	}
@@ -205,7 +167,7 @@ func TestPendingChildCaptureBlocksUnconfirmedVisibility(t *testing.T) {
 	if err != nil || otherState != firstState {
 		t.Fatalf("same-root store did not share the owner projection: %v", err)
 	}
-	lease.finishNoEffect()
+	lease.release()
 	if _, err = other.children(); err != nil {
 		t.Fatalf("resolved job did not become readable: %v", err)
 	}

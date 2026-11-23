@@ -97,7 +97,7 @@ func (s *Store) restoreChildAssignment(ctx context.Context, expected childOrigin
 	if archived {
 		if _, active := st.origins[a.WorkOriginID]; active {
 			st.mu.Unlock()
-			return admissionConflict("retained_child_placement_changed", "The child's archived placement is still being reconciled. Retry recovery.")
+			return admissionConflict("retained_child_placement_changed", "The child is archived but also still active in this process. Retry recovery.")
 		}
 		if _, ok := st.recoveredOrigins[a.WorkOriginID]; !ok {
 			if err = validateRecoveredChildCollisions(st, retained); err == nil {

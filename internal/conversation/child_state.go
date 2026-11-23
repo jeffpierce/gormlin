@@ -115,7 +115,7 @@ func (s *Store) childStateEntry() (*childState, error) {
 	st := childStates.byStore[s]
 	if st != nil && st.authorityID != authorityID {
 		childStates.mu.Unlock()
-		return nil, journalError(seam.CodeRouteUnavailable, "child_state_authority_changed", "The child assignment authority changed; reconcile the previous owner before retrying.")
+		return nil, journalError(seam.CodeRouteUnavailable, "child_state_authority_changed", "The child assignment store was reopened under this one; retry.")
 	}
 	childStates.mu.Unlock()
 	if st == nil {
@@ -127,13 +127,13 @@ func (s *Store) childStateEntry() (*childState, error) {
 		st = childStates.byStore[s]
 		if st != nil && st.authorityID != authorityID {
 			childStates.mu.Unlock()
-			return nil, journalError(seam.CodeRouteUnavailable, "child_state_authority_changed", "The child assignment authority changed; reconcile the previous owner before retrying.")
+			return nil, journalError(seam.CodeRouteUnavailable, "child_state_authority_changed", "The child assignment store was reopened under this one; retry.")
 		}
 		if st == nil {
 			st = childStates.byRoot[root]
 			if st != nil && st.authorityID != authorityID {
 				childStates.mu.Unlock()
-				return nil, journalError(seam.CodeRouteUnavailable, "child_state_authority_changed", "The child assignment authority changed; reconcile the previous owner before retrying.")
+				return nil, journalError(seam.CodeRouteUnavailable, "child_state_authority_changed", "The child assignment store was reopened under this one; retry.")
 			}
 			if st == nil {
 				st = &childState{root: root, authorityID: authorityID, origins: map[seam.OpaqueID]childOriginRecord{}, recoveredOrigins: map[seam.OpaqueID]childOriginRecord{}, results: map[seam.OpaqueID]seam.ChildResultObservation{}, earlier: map[seam.OpaqueID]struct{}{},

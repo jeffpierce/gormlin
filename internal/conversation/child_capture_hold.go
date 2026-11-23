@@ -27,7 +27,7 @@ var pendingCaptureHolds struct {
 }
 
 // closeIfDetached is called by the original capture after its outer locks are
-// gone. An uncertain entry keeps ownership until verified reconciliation.
+// gone. An entry still registered (a write in flight) keeps ownership until it ends.
 func (hold *pendingCaptureHold) closeIfDetached() {
 	if hold != nil && !hold.retained.Load() {
 		hold.close()

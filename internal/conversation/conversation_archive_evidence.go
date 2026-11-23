@@ -17,30 +17,36 @@ const (
 type archiveChildEvidence struct {
 	disposition archiveChildDisposition
 	itemID      seam.OpaqueID
+	// undelivered names a tool-boundary delivery of this result that was queued
+	// into a turn but never confirmed delivered. It is reported, never a refusal.
+	undelivered string
 }
 
 // archiveLineageChildEvidence classifies only committed items in the exact
 // validated lineage. A missing match is not proof of absence in a later rehome.
-func (s *Store) archiveLineageChildEvidence(ctx context.Context, lineage []seam.OpaqueID, result seam.OpaqueID, publicationItems map[seam.OpaqueID]bool) (archiveChildDisposition, error) {
+func (s *Store) archiveLineageChildEvidence(ctx context.Context, lineage []seam.OpaqueID, result seam.OpaqueID, publicationItems map[seam.OpaqueID]bool) (archiveChildEvidence, error) {
 	var found archiveChildEvidence
 	for _, id := range lineage {
 		files, err := s.archiveTranscriptView(id)
 		if err != nil {
-			return "", fmt.Errorf("read child delivery evidence in %s: %w", id, err)
+			return found, fmt.Errorf("read child delivery evidence in %s: %w", id, err)
 		}
 		evidence, err := files.archiveChildEvidence(ctx, id, result, publicationItems)
 		if err != nil {
-			return "", fmt.Errorf("read child delivery evidence in %s: %w", id, err)
+			return found, fmt.Errorf("read child delivery evidence in %s: %w", id, err)
+		}
+		if evidence.undelivered != "" {
+			found.undelivered = evidence.undelivered
 		}
 		if evidence.disposition == "" {
 			continue
 		}
 		if found.disposition != "" && (found.itemID != evidence.itemID || found.disposition != evidence.disposition) {
-			return "", fmt.Errorf("child result %s has conflicting committed inbox evidence", result)
+			return found, fmt.Errorf("child result %s has conflicting committed inbox evidence", result)
 		}
-		found = evidence
+		found.disposition, found.itemID = evidence.disposition, evidence.itemID
 	}
-	return found.disposition, nil
+	return found, nil
 }
 
 func (f *TranscriptFiles) archiveChildEvidence(ctx context.Context, conversation, result seam.OpaqueID, publicationItems map[seam.OpaqueID]bool) (archiveChildEvidence, error) {
@@ -84,7 +90,7 @@ func (f *TranscriptFiles) archiveChildEvidence(ctx context.Context, conversation
 		if found.disposition != "" && (found.itemID != itemID || found.disposition != disposition) {
 			return fmt.Errorf("result %s has conflicting committed inbox items", result)
 		}
-		found = archiveChildEvidence{disposition: disposition, itemID: itemID}
+		found.disposition, found.itemID = disposition, itemID
 		return nil
 	}
 	for _, line := range state.ordered {
@@ -108,7 +114,8 @@ func (f *TranscriptFiles) archiveChildEvidence(ctx context.Context, conversation
 						continue
 					}
 					if link.InboxDeliveryState != seam.InboxStateDelivered {
-						return found, fmt.Errorf("result %s tool-boundary delivery remains unconfirmed", result)
+						found.undelivered = fmt.Sprintf("tool-boundary delivery %s is %q, not delivered", link.InboxItemID, link.InboxDeliveryState)
+						continue
 					}
 					if err := accept(link.InboxItemID, link.InboxOrigin, link.InboxEditedBy, link.InboxChildResult, link.InboxSourceRef); err != nil {
 						return found, err

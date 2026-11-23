@@ -37,7 +37,7 @@ func (s *Store) finishOrdinaryChildAdmission(ctx context.Context, producer *Work
 		}
 		if settleErr != nil {
 			s.log.Error("conversation.child.admission_settlement_incomplete", "module", "conversation", "work_origin_id", child.WorkOriginID,
-				"cause", settleErr.Error(), "effect", "child was not enrolled; retained metadata requires reconciliation")
+				"cause", settleErr.Error(), "effect", "child was not enrolled; its retained metadata was left as written")
 			err = errors.Join(err, fmt.Errorf("non-enrolled child %s settlement incomplete: %w", child.WorkOriginID, settleErr))
 		}
 	}()

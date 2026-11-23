@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"os"
 	"runtime"
@@ -109,22 +108,6 @@ func checkFailedChildCapture(t *testing.T, ctx context.Context, s *Store, h *hom
 		<-resultCh
 		t.Fatalf("stalled capture became visible: %+v %v", page.Results, pageErr)
 	}
-	orphan := seam.ChildResultObservation{SchemaVersion: seam.ChildResultSchema, ResultID: seam.NewOpaqueID(), ReceiptID: seam.NewOpaqueID(), ResultSequence: 99, ChildWorkOriginID: origin, Producer: identity, Child: child, Parent: parent, Outcome: seam.OutcomeCompleted, Source: seam.ChildResultSource{Kind: childSourceConversation, OperationID: seam.NewOpaqueID(), ReceiptID: seam.NewOpaqueID()}}
-	st.mu.Lock()
-	st.results[orphan.ResultID] = orphan
-	st.mu.Unlock()
-	_, publishErr := s.PublishChildResult(ctx, producer, seam.ChildResultPublishCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: 1, ResultID: orphan.ResultID, Parent: parent, ExpectedConfigRevision: 1})
-	st.mu.Lock()
-	_, progressed := st.progress[orphan.ResultID]
-	_, published := st.published[orphan.ResultID]
-	delete(st.results, orphan.ResultID)
-	st.mu.Unlock()
-	var publicationError seam.TypedError
-	if !errors.As(publishErr, &publicationError) || publicationError.UnderlyingCause.Type != "child_publication_result_missing" || progressed || published {
-		childJobMu.Unlock()
-		<-resultCh
-		t.Fatalf("unretained result started publication: progress=%v published=%v err=%v", progressed, published, publishErr)
-	}
 	path, pathErr := h.Files.Path("jobs/" + string(origin) + ".json")
 	if pathErr == nil {
 		pathErr = os.Rename(path, path+".fixture-hold")
@@ -139,11 +122,6 @@ func checkFailedChildCapture(t *testing.T, ctx context.Context, s *Store, h *hom
 	}
 	if got.err == nil {
 		t.Fatal("missing child job did not fail capture")
-	}
-	progressErr := s.saveChildPublicationProgress(ctx, st, origin, childPublicationProgress{Publication: seam.ChildResultPublication{ResultID: orphan.ResultID}})
-	var progressError seam.TypedError
-	if !errors.As(progressErr, &progressError) || progressError.UnderlyingCause.Type != "child_publication_result_missing" {
-		t.Fatalf("unretained result wrote publication progress: %v", progressErr)
 	}
 	coldHomes, openErr := homes.Open(root, nil)
 	if openErr != nil {

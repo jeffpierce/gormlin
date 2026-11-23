@@ -86,16 +86,16 @@ func TestChildCancellationGuardReachesActualMessageOwner(t *testing.T) {
 				return s.GuardLatestChildWorkCancellation(guardCtx, producer, origin, target, scope)
 			}
 			if _, err = authority.CancelWithGuard(ctx, operation, message.CancellationCauseOperatorStop, guard); err == nil {
-				pending.finishNoEffect()
+				pending.release()
 				t.Fatal("pending capture allowed message cancellation")
 			}
 			select {
 			case <-adapter.cancelled:
-				pending.finishNoEffect()
+				pending.release()
 				t.Fatal("refused cancellation reached adapter")
 			default:
 			}
-			pending.finishNoEffect()
+			pending.release()
 			outcome, err := authority.CancelWithGuard(ctx, operation, message.CancellationCauseOperatorStop, guard)
 			if err != nil || outcome != seam.CancelEffectUnobserved {
 				t.Fatalf("retry cancellation: %s %v", outcome, err)

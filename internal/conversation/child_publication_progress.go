@@ -20,6 +20,15 @@ type childPublicationProgress struct {
 }
 
 func (s *Store) saveChildPublicationProgress(ctx context.Context, st *childState, origin seam.OpaqueID, p childPublicationProgress) error {
+	// The result is in memory; the job file may not hold it yet (its capture
+	// write failed). Write it first, and if that fails too, judge the progress
+	// against the result in memory.
+	st.mu.Lock()
+	memory, inMemory := st.results[p.Publication.ResultID]
+	st.mu.Unlock()
+	if inMemory && memory.ChildWorkOriginID == origin {
+		s.keepChildResultRetained(ctx, memory)
+	}
 	if err := s.updateChildJobBodyCheckedContext(ctx, origin, func(rec *childOriginRecord) error {
 		var saved *seam.ChildResultObservation
 		for i := range rec.Results {
@@ -30,8 +39,11 @@ func (s *Store) saveChildPublicationProgress(ctx context.Context, st *childState
 				saved = &rec.Results[i]
 			}
 		}
+		if saved == nil && inMemory && memory.ChildWorkOriginID == origin {
+			saved = &memory
+		}
 		if saved == nil || saved.ChildWorkOriginID != origin || rec.Admission.WorkOriginID != origin || rec.Admission.Producer != saved.Producer {
-			return admissionConflict("child_publication_result_missing", "The exact captured child result is not retained; publication needs repair.")
+			return admissionConflict("child_publication_result_missing", "There is no captured child result with this id for this child.")
 		}
 		if err := validateChildPublicationProgress(p, *saved, saved.Producer); err != nil {
 			return err

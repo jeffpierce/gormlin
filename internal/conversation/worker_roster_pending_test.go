@@ -42,7 +42,7 @@ func TestPendingCaptureScopesRosterAcrossSameRootStores(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer lease.finishNoEffect()
+	defer lease.release()
 	if _, _, err = peer.childOrigin(origin); err == nil {
 		t.Fatal("uncertain origin appeared current")
 	}
@@ -57,7 +57,7 @@ func TestPendingCaptureScopesRosterAcrossSameRootStores(t *testing.T) {
 	if err != nil || len(page.Rows) != 1 || page.Rows[0].WorkOriginID != rosterFixtureID(t, 1) || page.Rows[0].State == seam.WorkerRosterUnavailable {
 		t.Fatalf("unrelated page: %+v %v", page, err)
 	}
-	lease.finishNoEffect()
+	lease.release()
 	page, err = s.ReadWorkerRoster(ctx, "p", "", "", 1)
 	if err != nil || len(page.Rows) != 1 || page.Rows[0].State == seam.WorkerRosterUnavailable {
 		t.Fatalf("settled page: %+v %v", page, err)

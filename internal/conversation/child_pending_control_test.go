@@ -82,7 +82,7 @@ func TestChildStopAndCaptureSharePendingBoundary(t *testing.T) {
 	if err != nil || lease == nil {
 		t.Fatalf("capture retry: %v", err)
 	}
-	lease.finishVerified()
+	lease.release()
 	job, err := s.homes.Jobs.Read(string(origin))
 	if err != nil {
 		t.Fatal(err)
@@ -124,7 +124,7 @@ func TestPendingCaptureRefusesStopAndParentAdmission(t *testing.T) {
 	if _, err = s.StopUnadmittedChild(ctx, producer, seam.ChildStopCommand{CommandID: "stop", ChildWorkOriginID: origin, ProducerRevision: 1}); err == nil || calls != 0 {
 		t.Fatalf("Stop crossed pending capture: %v calls=%d", err, calls)
 	}
-	lease.finishNoEffect()
+	lease.release()
 	finish, err := s.beginParentChildOperation(ctx, origin, rec.Admission.Destination)
 	if err != nil {
 		t.Fatal(err)
@@ -172,10 +172,10 @@ func TestChildCancellationGuardFencesPendingForBothScopes(t *testing.T) {
 				t.Fatal(err)
 			}
 			if _, err = s.GuardLatestChildWorkCancellation(ctx, producer, origin, accepted.OperationID, scope); err == nil || active {
-				pending.finishNoEffect()
+				pending.release()
 				t.Fatalf("pending capture allowed cancellation or leaked scope: %v", err)
 			}
-			pending.finishNoEffect()
+			pending.release()
 			release, err := s.GuardLatestChildWorkCancellation(ctx, producer, origin, accepted.OperationID, scope)
 			if err != nil || release == nil || (successor && !active) {
 				t.Fatalf("exact cancellation guard: %v", err)
@@ -193,7 +193,7 @@ func TestChildCancellationGuardFencesPendingForBothScopes(t *testing.T) {
 			if err != nil {
 				t.Fatalf("capture could not retry: %v", err)
 			}
-			pending.finishNoEffect()
+			pending.release()
 		})
 	}
 }

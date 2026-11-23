@@ -40,7 +40,7 @@ func beginChildCreation(h *homes.Homes, id seam.OpaqueID) (*childCreationOwner, 
 	childCreations.Lock()
 	defer childCreations.Unlock()
 	if childCreations.byKey[key] != nil || len(childCreations.byKey) >= maxChildCreationOwners {
-		return nil, journalError(seam.CodeRouteUnavailable, "child_creation_capacity", "A child conversation is still being created or reconciled. Retry later.")
+		return nil, journalError(seam.CodeRouteUnavailable, "child_creation_capacity", "A child conversation is still being created. Retry later.")
 	}
 	owner := &childCreationOwner{key: key}
 	childCreations.byKey[key] = owner

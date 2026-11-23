@@ -27,8 +27,8 @@ func (s *Store) updateChildJobBodyChecked(origin seam.OpaqueID, mutate func(*chi
 }
 
 // Publication passes a notification scope so sinks run after its outer locks.
-// The exact active preimage is compared once; a changed or uncertain job is
-// returned to the caller for reconciliation, never blindly overwritten.
+// The exact active preimage is compared once; a job that changed under the
+// caller is returned as such, never blindly overwritten.
 func (s *Store) updateChildJobBodyCheckedContext(ctx context.Context, origin seam.OpaqueID, mutate func(*childOriginRecord) error) error {
 	return s.updateChildJobBodyPrepared(ctx, origin, mutate, nil)
 }
@@ -70,7 +70,7 @@ func (s *Store) updateChildJobBodyPrepared(ctx context.Context, origin seam.Opaq
 		return fmt.Errorf("conversation: writing child job %s: %w", origin, err)
 	}
 	if !matched {
-		return journalError(seam.CodeRouteUnavailable, "child_job_changed", "The child assignment changed during publication; retry after reconciliation.")
+		return journalError(seam.CodeRouteUnavailable, "child_job_changed", "The child assignment changed during publication; retry.")
 	}
 	return nil
 }

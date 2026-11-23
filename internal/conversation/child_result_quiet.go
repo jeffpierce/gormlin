@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -29,35 +30,17 @@ type childQuietResult struct {
 func (s *Store) recordQuietChildResult(ctx context.Context, st *childState, producer *WorkProducer, cmd seam.ChildResultPublishCommand, obs seam.ChildResultObservation, decision childWakeDecision, hook func(context.Context, seam.ChildResultDisposition) error) (seam.ChildResultPublication, error) {
 	rec := childQuietResult{ChildWorkOriginID: obs.ChildWorkOriginID, ResultID: obs.ResultID, ReceiptID: seam.NewOpaqueID(),
 		Reason: decision.Reason, Outstanding: decision.Outstanding, CreatedAt: time.Now().UTC(), HookPending: hook != nil}
-	if err := holdQuietPublication(st, s.homes.Jobs, producer.identity, cmd, obs, rec); err != nil {
-		return seam.ChildResultPublication{}, err
-	}
-	releaseRoot, err := s.homes.Jobs.RetainAuthority()
-	if err != nil {
-		if cleanup := detachQuietPublication(st, obs.ResultID); cleanup != nil {
-			finishAfterStateNotifications(ctx, cleanup)
-		}
-		return seam.ChildResultPublication{}, err
-	}
-	pin, err := s.homes.Jobs.BeginFinalization(string(obs.ChildWorkOriginID))
-	if err != nil {
-		releaseRoot()
-		if cleanup := detachQuietPublication(st, obs.ResultID); cleanup != nil {
-			finishAfterStateNotifications(ctx, cleanup)
-		}
-		return seam.ChildResultPublication{}, err
-	}
-	if err = attachQuietAuthority(st, obs.ResultID, pin, releaseRoot); err != nil {
-		finishAfterStateNotifications(ctx, func() { pin.Close(); releaseRoot() })
-		if cleanup := detachQuietPublication(st, obs.ResultID); cleanup != nil {
-			finishAfterStateNotifications(ctx, cleanup)
-		}
-		return seam.ChildResultPublication{}, err
-	}
-	if err := s.reconcileQuietUnlocked(ctx, st, producer, cmd, obs); err != nil {
-		s.log.Error("conversation.child.quiet_record_failed", "module", "conversation", "result_id", obs.ResultID,
-			"child_origin_id", obs.ChildWorkOriginID, "cause", err.Error(), "effect", "the result is retried on the next pass")
-		return seam.ChildResultPublication{}, err
+	// The disposition is in memory first, so the next publication pass finds it.
+	// This process is the only writer of the job file: a failed write is logged
+	// and written again in the background, never a reason to refuse. The result
+	// id is the dedupe key (a record already in the file is not added twice).
+	st.mu.Lock()
+	st.quiet[obs.ResultID] = rec
+	st.mu.Unlock()
+	if _, err := s.recordQuietDurable(ctx, rec); err != nil {
+		s.log.Warn("conversation.child.quiet_record_failed", "module", "conversation", "result_id", obs.ResultID,
+			"child_origin_id", obs.ChildWorkOriginID, "cause", err.Error(), "effect", "the quiet result is kept in memory; the job file write is retried in the background")
+		s.recordLater("quiet", obs.ResultID, obs.ChildWorkOriginID, func(ctx context.Context) (bool, error) { return s.recordQuietDurable(ctx, rec) })
 	}
 	if err := s.finishQuietChildHook(ctx, st, rec, hook); err != nil {
 		return seam.ChildResultPublication{}, err
@@ -71,6 +54,26 @@ func (s *Store) recordQuietChildResult(ctx context.Context, st *childState, prod
 		"queued_inbox", o.QueuedInbox, "later_turns", o.LaterTurns,
 		"effect", "kept in the child's results without waking the parent; the parent's next wake from this child carries the count")
 	return quietPublication(obs, rec), nil
+}
+
+var errQuietAlreadyRecorded = errors.New("the quiet result is already in the job file")
+
+// recordQuietDurable adds rec to the child's job file unless the file already
+// holds a quiet record for the same result.
+func (s *Store) recordQuietDurable(ctx context.Context, rec childQuietResult) (bool, error) {
+	err := s.updateChildJobBodyCheckedContext(ctx, rec.ChildWorkOriginID, func(r *childOriginRecord) error {
+		for _, q := range r.Quiet {
+			if q.ResultID == rec.ResultID {
+				return errQuietAlreadyRecorded
+			}
+		}
+		r.Quiet = append(r.Quiet, rec)
+		return nil
+	})
+	if errors.Is(err, errQuietAlreadyRecorded) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // quietPublication answers the producer for a result recorded without a wake.
