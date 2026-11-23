@@ -51,7 +51,7 @@ func (s *Store) queueWake(ctx context.Context, message Message, delivery Deliver
 		return err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.release()
 	rec, ok := s.dels[delivery.DeliveryID]
 	if !ok {
 		return fmt.Errorf("teams: delivery %q disappeared while its wake was queued", delivery.DeliveryID)
@@ -61,6 +61,7 @@ func (s *Store) queueWake(ctx context.Context, message Message, delivery Deliver
 			item.WorkOriginID, item.ProducerRevision = string(wake.WorkOriginID), wake.ProducerRevision
 		}
 	}
+	s.dirty = true
 	s.log.Info("teams.wake_queued", "message_id", message.MessageID, "delivery_id", delivery.DeliveryID, "work_origin_id", wake.WorkOriginID, "conversation_id", delivery.ConversationID)
 	return nil
 }

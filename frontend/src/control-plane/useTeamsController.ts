@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
+import { subscribePushedRead } from '../bridge/stateTopic';
 import type { TeamsChannelKind, TeamsProjection, TeamsSendCommand } from '../bridge/teamsClient';
 import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
 import { teamsErrorMessage } from './teamsErrorMessage';
@@ -22,7 +23,7 @@ export function useTeamsController(client: HostClient, enabled: boolean, active:
   const [page, setPageState] = useState<Page>({}); const pageRef = useRef<Page>({});
   const selectionRef = useRef<{ channel: TeamsChannelKind; target: string; channelId: string; page: Page }>({ channel: 'broadcast', target: '', channelId: '', page: {} });
   const [error, setError] = useState(''); const [resolvedSend, setResolvedSend] = useState<TeamsSendResolution | null>(null); const [pendingCount, setPendingCount] = useState(0);
-  const generation = useRef(0); const pendingSends = useRef(new Map<string, PendingSend>());
+  const lastReadOk = useRef(true); const generation = useRef(0); const pendingSends = useRef(new Map<string, PendingSend>());
   const pendingChanged = useCallback(() => { setPendingCount(pendingSends.current.size); }, []);
   const setPage = useCallback((next: Page) => { generation.current++; pageRef.current = next; selectionRef.current = { ...selectionRef.current, page: next }; setPageState(next); }, []);
   const refresh = useCallback(async (nextChannel: TeamsChannelKind, nextTarget = '', nextChannelID = '', requestedPage: Page = pageRef.current) => {
@@ -40,7 +41,8 @@ export function useTeamsController(client: HostClient, enabled: boolean, active:
         }
         setProjection({ ...next, active_channel: { kind: nextChannel, ...(nextTarget ? { target_agent_id: nextTarget } : {}), ...(nextChannelID ? { channel_id: nextChannelID } : {}) } });
       }
-    } catch { /* A failed background read keeps the last observed projection; the bridge already logged the cause. */ }
+      lastReadOk.current = true;
+    } catch { lastReadOk.current = false; /* A failed background read keeps the last observed projection; the bridge already logged the cause. */ }
   }, [client, pendingChanged]);
   const replayPending = useCallback(async () => {
     for (const pending of pendingSends.current.values()) {
@@ -61,10 +63,24 @@ export function useTeamsController(client: HostClient, enabled: boolean, active:
   }, [client, pendingChanged, refresh]);
   useEffect(() => {
     if (!enabled || !active) return;
-    let disposed = false; let timer: ReturnType<typeof setTimeout> | undefined;
-    const observe = async () => { await refresh(channel, targetAgent, channelId, pageRef.current); if (!disposed) void replayPending(); if (!disposed) timer = setTimeout(() => void observe(), 2000); };
-    void observe(); return () => { disposed = true; generation.current++; if (timer !== undefined) clearTimeout(timer); };
-  }, [active, channel, channelId, enabled, page, refresh, replayPending, targetAgent]);
+    // The host pushes 'teams' when a message, delivery, read position or channel changes, 'config' when the agent
+    // directory (members, names, enabled) changes and 'conversation.catalog' when a member's conversation route moves;
+    // each push re-reads once. The only timer left is the retry of a failed read or an unsent message (below).
+    let disposed = false; let retry: ReturnType<typeof setTimeout> | undefined;
+    const observe = async () => {
+      if (retry !== undefined) { clearTimeout(retry); retry = undefined; }
+      await refresh(channel, targetAgent, channelId, pageRef.current);
+      if (disposed) return;
+      await replayPending();
+      if (disposed) return;
+      // A failed read, or a send waiting out its backoff, has no push coming: retry at the earliest moment one is due.
+      let delay: number | undefined = lastReadOk.current ? undefined : 2000;
+      for (const pending of pendingSends.current.values()) delay = Math.min(delay ?? Infinity, Math.max(250, pending.nextRetryAt - Date.now()));
+      if (delay !== undefined) retry = setTimeout(() => void observe(), delay);
+    };
+    const unsubscribe = subscribePushedRead(client, ['teams', 'config', 'conversation.catalog'], observe, { minGapMs: 500 });
+    return () => { disposed = true; generation.current++; unsubscribe(); if (retry !== undefined) clearTimeout(retry); };
+  }, [active, channel, channelId, client, enabled, page, refresh, replayPending, targetAgent]);
   const history = useCallback((action: TeamsHistoryAction) => {
     const bounds = projection?.history; if (!bounds) return;
     if (action === 'latest') { setPage({}); return; }

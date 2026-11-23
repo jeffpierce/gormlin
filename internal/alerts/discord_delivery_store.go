@@ -38,6 +38,8 @@ func (s *Store) PrimeChannelDelivery(ctx context.Context, channel seam.AlertChan
 	}
 	eventsMs := time.Since(read).Milliseconds()
 	now := nowText()
+	push := &pinPush{reason: "primed_at_startup"}
+	defer s.flushPin(push)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	primed := 0
@@ -54,6 +56,7 @@ func (s *Store) PrimeChannelDelivery(ctx context.Context, channel seam.AlertChan
 		if channel == seam.AlertDiscord {
 			if _, ok := s.discord[event.ID]; !ok {
 				s.discord[event.ID] = &discordPin{State: "skipped_startup", UpdatedAt: now}
+				push.moved, push.state = true, "skipped_startup"
 			}
 		}
 	}
@@ -69,19 +72,24 @@ func (s *Store) PrimeChannelDelivery(ctx context.Context, channel seam.AlertChan
 func (s *Store) RecoverDiscordNotificationAttempts(ctx context.Context) error { return nil }
 
 func (s *Store) PinDiscordNotification(ctx context.Context, eventID string, destination seam.DiscordDestination) (seam.DiscordDestination, error) {
+	push := &pinPush{event: eventID}
+	defer s.flushPin(push)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	pin, ok := s.discord[eventID]
 	if !ok {
 		s.discord[eventID] = &discordPin{Destination: destination, State: "pending", UpdatedAt: nowText()}
+		push.moved, push.state, push.reason = true, "pending", "pinned"
 		return destination, nil
 	}
 	if pin.Resend && sameAlertChannel(pin.Destination, destination) {
 		pin.Destination, pin.UpdatedAt = destination, nowText()
+		push.moved, push.state, push.reason = true, pin.State, "resend_destination"
 	}
 	if pin.State == "pending" && pin.Destination.BotID == "" && destination.BotID != "" && sameAlertDestination(pin.Destination, destination) {
 		pin.Destination.BotID = destination.BotID
 		pin.UpdatedAt = nowText()
+		push.moved, push.state, push.reason = true, pin.State, "bot_pinned"
 	}
 	return pin.Destination, nil
 }
@@ -90,15 +98,19 @@ func (s *Store) MarkDiscordNotification(ctx context.Context, eventID string, des
 	if state != "skipped_disabled" {
 		return fmt.Errorf("alerts: invalid Discord notification state %q", state)
 	}
+	push := &pinPush{event: eventID, state: state, reason: "marked"}
+	defer s.flushPin(push)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	pin, ok := s.discord[eventID]
 	if !ok {
 		s.discord[eventID] = &discordPin{Destination: destination, State: state, LastError: cause, UpdatedAt: nowText()}
+		push.moved = true
 		return nil
 	}
 	if pin.State == "pending" {
 		pin.State, pin.LastError, pin.UpdatedAt = state, cause, nowText()
+		push.moved = true
 	}
 	return nil
 }
@@ -158,10 +170,13 @@ func (s *Store) NextDiscordAttempt() (time.Time, bool) {
 }
 
 func (s *Store) NoteDiscordNotification(ctx context.Context, eventID, cause string) error {
+	push := &pinPush{event: eventID, state: "pending", reason: "cause_noted"}
+	defer s.flushPin(push)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if pin, ok := s.discord[eventID]; ok && pin.State == "pending" {
 		pin.LastError, pin.UpdatedAt = cause, nowText()
+		push.moved = true
 	}
 	return nil
 }
@@ -171,6 +186,8 @@ func (s *Store) FinishDiscordNotificationAttempt(ctx context.Context, eventID st
 		return fmt.Errorf("alerts: invalid Discord notification result %q", state)
 	}
 	now := nowText()
+	push := &pinPush{event: eventID, state: state, reason: "attempt_finished"}
+	defer s.flushPin(push)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if a, ok := s.attempts[eventID+"\x00"+string(attemptID)]; ok && a.State == "sending" {
@@ -195,8 +212,26 @@ func (s *Store) FinishDiscordNotificationAttempt(ctx context.Context, eventID st
 		}
 	}
 	if err := s.appendDeliveryLine(deliveryLine{EventID: eventID, EventKind: kind, Channel: seam.AlertDiscord, State: state, RemoteID: remoteID, Cause: cause, At: time.Now().UTC()}); err != nil {
+		// The in-memory pin and delivery already moved and no line pushed them: tell the page here.
+		push.moved, push.reason = true, "attempt_finished_line_not_written"
 		return err
 	}
 	s.log.Info("alerts discord attempt finished", "module", "alerts", "event_id", eventID, "attempt_id", attemptID, "state", state, "retry_after", retryAfter, "cause", cause)
 	return nil
+}
+
+// pinPush records, under s.mu, that a pin write changed what the alert list shows; flushPin runs after the unlock
+// (it is deferred before the lock is taken), logs the cause and tells the page once. The writes that append a
+// delivery line push from appendDeliveryLine; these are the ones that do not.
+type pinPush struct {
+	event, state, reason string
+	moved                bool
+}
+
+func (s *Store) flushPin(p *pinPush) {
+	if !p.moved {
+		return
+	}
+	s.log.Info("alerts discord pin pushed", "module", "alerts", "event_id", p.event, "state", p.state, "reason", p.reason)
+	s.changed()
 }

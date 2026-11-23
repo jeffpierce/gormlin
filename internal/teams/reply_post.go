@@ -34,7 +34,7 @@ func (s *Store) postReply(item PendingDelivery, response *seam.Content) error {
 		return nil
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.release()
 	if err := s.loadLocked(); err != nil {
 		return err
 	}
@@ -56,7 +56,7 @@ func (s *Store) postReply(item PendingDelivery, response *seam.Content) error {
 // appendNotice writes a Teams line into a channel that wakes nobody.
 func (s *Store) appendNotice(owner string, channel NamedChannel, text string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.release()
 	if err := s.loadLocked(); err != nil {
 		return err
 	}

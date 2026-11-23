@@ -23,7 +23,7 @@ func (s *Store) ManageChannel(ctx context.Context, principalID string, command C
 		return ChannelMutation{}, err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.release()
 	if err = s.loadChannelsLocked(); err != nil {
 		return ChannelMutation{}, err
 	}
@@ -77,6 +77,7 @@ func (s *Store) ManageChannel(ctx context.Context, principalID string, command C
 			return ChannelMutation{}, err
 		}
 		s.channels.recs = next
+		s.dirty = true
 		s.channels.catalogRev[principalID]++
 		s.log.Info("teams.channel_changed", "channel_id", target.ch.ChannelID, "action", canonical.Action, "disposition", disposition,
 			"channel_revision", target.ch.Revision, "catalog_revision", s.channels.catalogRev[principalID], "command_id", canonical.CommandID)

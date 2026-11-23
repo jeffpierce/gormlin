@@ -95,6 +95,7 @@ func (c *normalComposition) stateSources(ctx context.Context) error {
 	if w.computer != nil {
 		c.normal.deps.StateSources = append(c.normal.deps.StateSources, w.computer)
 	}
+	c.normal.deps.StateSources = append(c.normal.deps.StateSources, c.normal.teams) // topic teams: messages, deliveries, reads, channels (internal/teams/state_push.go)
 	// A run's review rows (topic review) and a settled Microsoft 365 sign-in (topic ms365).
 	if c.review.store != nil {
 		c.normal.deps.StateSources = append(c.normal.deps.StateSources, c.review.store)

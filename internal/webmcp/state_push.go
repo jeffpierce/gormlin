@@ -23,3 +23,11 @@ func (s *Service) changed() {
 		box.sink.Changed(seam.StateTopicWebMCP, seam.StateScopeGlobal, 0)
 	}
 }
+
+// changedBecause is changed() for a registry change made outside the inbound worker (which pushes after every
+// message): a tab closing, its renderer dying, or a release the full queue handled inline. The caller has
+// released s.mu.
+func (s *Service) changedBecause(cause string, handle int32) {
+	s.log.Info("webmcp.state_pushed", "cause", cause, "handle", handle)
+	s.changed()
+}
