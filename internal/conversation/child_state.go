@@ -51,6 +51,13 @@ type childState struct {
 	publishMu   sync.Mutex
 	progress    map[seam.OpaqueID]childPublicationProgress
 	loaded      bool
+	// loadMu serializes the full load of the assignment jobs (loadChildren) without
+	// holding mu, which package-level lookups take: they never wait for a load.
+	loadMu sync.Mutex
+	// light holds the admitted children read before the full load (child_light.go):
+	// the assignment and the command only, no results. Guarded by mu; dropped when
+	// the full load finishes.
+	light       map[seam.OpaqueID]childOriginRecord
 	bootOrigins map[seam.OpaqueID]struct{}
 	origins     map[seam.OpaqueID]childOriginRecord
 	// recoveredOrigins are archived jobs projected for exact recovery reads only.
@@ -84,8 +91,19 @@ func childLog(s *Store) *slog.Logger {
 }
 
 // children returns the store's child state, reading its assignment jobs on
-// first use. A job file that cannot be read is an error at the point of cause.
+// first use (loadChildren). A job file that cannot be read is an error at the
+// point of cause.
 func (s *Store) children() (*childState, error) {
+	st, err := s.childStateEntry()
+	if err != nil {
+		return nil, err
+	}
+	return s.loadChildren(st)
+}
+
+// childStateEntry returns the store's child state, creating it empty, without
+// loading anything.
+func (s *Store) childStateEntry() (*childState, error) {
 	if s == nil || s.homes == nil || s.homes.Jobs == nil {
 		return nil, admissionProtocol("child_state_unavailable", "The child assignment store is not available.")
 	}
@@ -127,60 +145,12 @@ func (s *Store) children() (*childState, error) {
 		}
 		childStates.mu.Unlock()
 	}
-	st.mu.Lock()
-	if st.loaded {
-		st.mu.Unlock()
-		return st, nil
-	}
-	st.mu.Unlock()
-	root, err := s.childCapturePendingRoot()
-	if err != nil {
-		return nil, err
-	}
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	if st.loaded {
-		return st, nil
-	}
-	if err = checkPendingChildCapturesForHome(root); err != nil {
-		return nil, err
-	}
-	jobs, err := s.homes.Jobs.List(childJobKind)
-	if err != nil {
-		return nil, fmt.Errorf("conversation: reading child assignment jobs: %w", err)
-	}
-	if err = checkPendingChildCapturesForHome(root); err != nil {
-		return nil, err
-	}
-	nResults, nPublications, nQuiet, nUnread := 0, 0, 0, 0
-	for _, job := range jobs {
-		var rec childOriginRecord
-		if err := json.Unmarshal(job.Body, &rec); err != nil || rec.Admission.WorkOriginID == "" {
-			childLog(s).Error("conversation.child.job_unreadable", "module", "conversation", "job_id", job.ID, "state", job.State)
-			continue
-		}
-		// Every result read here was captured by an earlier process.
-		results, publications, unread := st.adoptChildRecords(&rec, true)
-		if unread > 0 {
-			childLog(s).Debug("conversation.child.progress_unread", "module", "conversation", "job_id", job.ID, "records", unread,
-				"effect", "the child loads with its results; these publication records do not match them and are not used")
-		}
-		nResults, nPublications, nUnread = nResults+results, nPublications+publications, nUnread+unread
-		nQuiet += st.adoptQuietRecords(&rec)
-		registerChildWorkOrigin(rec)
-		st.origins[rec.Admission.WorkOriginID] = rec
-		st.bootOrigins[rec.Admission.WorkOriginID] = struct{}{}
-		recordChildWorkOrigin(rec.Admission)
-	}
-	st.loaded = true
-	childLog(s).Info("conversation.child.assignments_loaded", "module", "conversation", "children", len(st.origins),
-		"results_rebuilt", nResults, "publications_rebuilt", nPublications, "quiet_rebuilt", nQuiet, "progress_unread", nUnread)
 	return st, nil
 }
 
-// LoadChildOrigins reads the child assignment jobs at boot so lookups that
-// cannot reach a Store (childConversation, spawnedChildConversationIDs)
-// already know the children of earlier runs.
+// LoadChildOrigins reads every child assignment job in full (loadChildren). Boot
+// calls it after the first window is published, off the path to the chat; any
+// reader of the child books that comes first loads them itself.
 func (s *Store) LoadChildOrigins() error {
 	_, err := s.children()
 	return err

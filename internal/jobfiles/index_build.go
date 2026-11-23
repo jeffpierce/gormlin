@@ -30,6 +30,7 @@ type indexBuild struct {
 	invalid string          // set when an uncertain write dropped the index mid-build
 	cause   string          // why the index is being read again (empty on the first build)
 	trigger string          // who asked for this build: boot_background, first_list, active_set_rebuild, rebuild_after_drop
+	caller  string          // for first_list and rebuild_after_drop: the first function outside this package on the stack
 	err     error           // set when the build could not list or read the folder
 }
 
@@ -69,6 +70,7 @@ func (s *Store) awaitActiveLocked() error {
 			if b.cause != "" {
 				b.trigger = "rebuild_after_drop"
 			}
+			b.caller = callerOutsideJobfiles()
 		}
 		s.indexDropCause, s.indexTrigger = "", ""
 		s.build = b
@@ -131,7 +133,7 @@ func (s *Store) runBuild(b *indexBuild) (err error) {
 		s.log.Error("job file unreadable", "module", "jobs", "file", Folder+"/"+failure.name, "error", failure.err.Error(), "effect", "job skipped; it will not appear in Jobs")
 	}
 	s.log.Info("jobs index built", "module", "jobs", "files", built.files, "bytes", built.bytes, "workers", built.workers,
-		"unreadable", unreadable, "overlaid", len(b.overlay), "rebuild_cause", b.cause, "trigger", b.trigger,
+		"unreadable", unreadable, "overlaid", len(b.overlay), "rebuild_cause", b.cause, "trigger", b.trigger, "caller", b.caller,
 		"elapsed_ms", time.Since(started).Milliseconds(), "lock_held_ms", held.Milliseconds(), "lock_held_us", held.Microseconds())
 	if activeSetLog != nil {
 		activeSetLog()

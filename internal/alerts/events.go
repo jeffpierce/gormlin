@@ -100,7 +100,10 @@ func (s *Store) events() ([]seam.AlertEvent, error) {
 // failed run, done is a completed run. The kind of an event is its state, so
 // a job that moves on stops being a hold on the next read.
 func (s *Store) jobEvents() ([]seam.AlertEvent, error) {
-	jobs, err := s.homes.Jobs.List("dag")
+	// A run's alert comes from its envelope alone (state, cause, time), which the
+	// jobs active set holds for every DAG run: no body is read and the jobs index
+	// is not built for the badge.
+	jobs, err := s.homes.Jobs.ListTrackedEnvelopes(jobfiles.TrackedDAGKind)
 	if err != nil {
 		return nil, fmt.Errorf("alerts: list dag jobs: %w", err)
 	}

@@ -27,7 +27,9 @@ func (s *Store) BlockedGoalAlerts(ctx context.Context) []seam.AlertEvent {
 	if err != nil {
 		return nil
 	}
-	list, err := jobs.List(KindGoal)
+	// A goal that waits on its operator has a held envelope, which is unfinished:
+	// only the unfinished goals are listed, which does not build the jobs index.
+	list, err := jobs.ListUnfinished(KindGoal)
 	if err != nil {
 		// Every goal read fails the same way and reports it; this read runs
 		// every few seconds, so it only notes the effect.

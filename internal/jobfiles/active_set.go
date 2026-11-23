@@ -9,7 +9,8 @@ import (
 )
 
 // The active set is the envelope (no body) of every job that has not reached
-// a final state: everything except done, failed and cancelled. It is the small
+// a final state: everything except done, failed and cancelled (plus, for
+// tracked kinds, the finished ones: see trackedKind). It is the small
 // part of the full index that startup needs (the interrupted-work settle marks
 // jobs that were still unfinished when the last process ended), so it is kept
 // on disk (active_set_file.go) and answered by ListActiveEnvelopes without
@@ -29,6 +30,24 @@ import (
 func isTerminalState(state string) bool {
 	return state == StateDone || state == StateFailed || state == StateCancelled
 }
+
+// trackedKind is a kind whose finished jobs also stay in the set (as
+// envelopes), so startup can list them without reading the jobs folder
+// (ListTrackedEnvelopes). Child assignments: at boot every child conversation
+// has to be known, finished or not. DAG runs: the alerts source reads only a
+// run's state, cause and time, which the envelope carries.
+func trackedKind(kind string) bool { return kind == TrackedChildKind || kind == TrackedDAGKind }
+
+const (
+	// TrackedChildKind is the jobs kind of a child assignment (conversation's
+	// childJobKind).
+	TrackedChildKind = "child"
+	// TrackedDAGKind is the jobs kind of a DAG run (dag's kindDAG).
+	TrackedDAGKind = "dag"
+)
+
+// keptInSet reports whether the set holds this job's envelope.
+func keptInSet(job Job) bool { return !isTerminalState(job.State) || trackedKind(job.Kind) }
 
 // activeSetState lives on the root authority and is guarded by rootAuthority.mu.
 type activeSetState struct {
@@ -51,7 +70,11 @@ type activeSetState struct {
 // answered from the active set. The first call loads the set from its file,
 // or, when the file cannot be trusted, builds the full index (logged with the
 // cause) and derives it. A job that needs its body is read whole with Read.
-func (s *Store) ListActiveEnvelopes(kind string) ([]Job, error) {
+func (s *Store) ListActiveEnvelopes(kind string) ([]Job, error) { return s.listFromSet(kind, false) }
+
+// listFromSet answers ListActiveEnvelopes (unfinished jobs) and
+// ListTrackedEnvelopes (every job of a tracked kind, finished too).
+func (s *Store) listFromSet(kind string, finished bool) ([]Job, error) {
 	finish, err := s.beginUse()
 	if err != nil {
 		return nil, err
@@ -68,7 +91,7 @@ func (s *Store) ListActiveEnvelopes(kind string) ([]Job, error) {
 	}
 	var jobs []Job
 	if err == nil {
-		jobs = s.unfinishedLocked(kind)
+		jobs = s.setLocked(kind, finished)
 	}
 	s.mu.Unlock()
 	if after != nil {
@@ -81,9 +104,10 @@ func (s *Store) ListActiveEnvelopes(kind string) ([]Job, error) {
 	return jobs, nil
 }
 
-// unfinishedLocked collects the unfinished envelopes of kind from the set, or
-// from the full index when the set could not be turned on.
-func (s *Store) unfinishedLocked(kind string) []Job {
+// setLocked collects the envelopes of kind from the set (the unfinished ones,
+// or with finished true every one it holds), or from the full index when the
+// set could not be turned on.
+func (s *Store) setLocked(kind string, finished bool) []Job {
 	a := &s.aset
 	source := a.jobs
 	if !a.on {
@@ -91,7 +115,7 @@ func (s *Store) unfinishedLocked(kind string) []Job {
 	}
 	jobs := make([]Job, 0, len(source))
 	for _, job := range source {
-		if isTerminalState(job.State) || !((kind == "" && job.Kind != DAGReplayKind) || job.Kind == kind) {
+		if (!finished && isTerminalState(job.State)) || !((kind == "" && job.Kind != DAGReplayKind) || job.Kind == kind) {
 			continue
 		}
 		job.Body = nil
@@ -155,7 +179,7 @@ func (s *Store) asetAdoptLocked(index map[string]Job, bytes int64, started time.
 	}
 	derived := make(map[string]Job)
 	for id, job := range index {
-		if !isTerminalState(job.State) {
+		if keptInSet(job) {
 			job.Body = nil
 			derived[id] = job
 		}
@@ -233,7 +257,7 @@ func (s *Store) asetPutLocked(job Job) {
 	if !a.on {
 		return
 	}
-	if isTerminalState(job.State) {
+	if !keptInSet(job) {
 		s.asetRemoveLocked(job.ID)
 		return
 	}

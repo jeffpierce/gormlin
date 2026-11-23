@@ -15,12 +15,18 @@ import (
 )
 
 // The stores boot needs before composition are independent of each other except
-// for two edges: loading child assignments needs the transcript store, and
-// both it and the goal settle need the settled jobs index. They run together:
+// for two edges: loading child assignments needs the transcript store, and the
+// settle (which changes goal state) must finish before anything builds goals.
+// They run together:
 //
 //	T1 transcript store -> standing main
 //	T2 usage store
-//	T3 jobs index + interrupted work (jobs, goals) -> child assignments (after T1)
+//	T3 interrupted work (jobs, goals; from the jobs active set) -> child assignments (heads only, after T1)
+//
+// None of them builds the jobs index: the settle reads the saved active set and
+// the unfinished goals, and the children are known from the head of each file.
+// The index and the full child load start after the first window is published
+// (boot_background.go).
 //
 // runBootStores returns when all three are finished. Composition and
 // runWindow start from its returned values; nothing downstream sees a future.
@@ -52,7 +58,7 @@ func (g *settleGate) wait() error {
 // bootStoreStages are the stage bodies, as functions so the join can be tested.
 type bootStoreStages struct {
 	gate         *settleGate
-	settle       func() (stage string, err error) // jobs index build + jobs and goals settle (boot_interrupted.go)
+	settle       func() (stage string, err error) // jobs and goals settle from the jobs active set (boot_interrupted.go)
 	usage        func() *usage.Store
 	transcripts  func() (*conversation.Store, error)
 	standing     func() (conversation.Standing, error)
