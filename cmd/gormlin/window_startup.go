@@ -140,11 +140,12 @@ func (w *windowStartup) finalize(ctx context.Context) (err error) {
 	if w.d.afterReady != nil {
 		go w.d.afterReady()
 	}
+	// The listener binds on its own goroutine; the phone can connect from here on.
 	if w.d.flags.remoteListen != "" && normal.remote == nil {
-		normal.ready.HostIncarnation = string(seam.NewOpaqueID())
 		normal.remote = startRemoteView(w, normal, w.d.flags.remoteListen)
 	}
 	w.postNormal(normal)
+	w.startAfterPublish(normal, c)
 	return nil
 }
 
@@ -174,6 +175,8 @@ func (w *windowStartup) postNormal(normal *windowNormal) {
 	if err := normal.router.PostReady(normal.ready); err != nil {
 		w.log.Error("window ready post failed", "module", "cli", "receipt", true,
 			"stage", "host-ready", "cause_type", "page_state_post_failed", "cause", err.Error(), "effect", "page_does_not_receive_ready_state")
+		// A page that cannot receive ready never reports a paint; do not hold the browser for one.
+		normal.browser.noUI("ready post failed: " + err.Error())
 	}
 	attachConfigFileStatus(normal.router, w.log)
 	normal.browser.RepostState()

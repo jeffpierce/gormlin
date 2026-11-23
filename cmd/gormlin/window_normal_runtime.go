@@ -18,17 +18,23 @@ import (
 func (c *normalComposition) runtime(ctx context.Context) error {
 	w := c.w
 	d := c.d
+	sub := newSubstageTimer(w.log, "runtime")
 	c.normal.palaceIndex, c.palaceSide = w.configureNormalPalace(d, c.normal, c.normal.palace)
+	sub.mark("palace_index_and_surfaces")
 	c.globalWork = newGlobalWorkReader(w.store, c.normal.palaceIndex, w.log)
 	attachTrayStatus(w.ctx, w.sh, c.globalWork, c.normal.stateHub)
+	sub.mark("global_work_and_tray")
 	c.normal.localModels = w.composeNormalLocalModels(d)
+	sub.mark("local_models")
 	c.catalog = configuredMessageCatalog(d.cfg)
 	if w.providers == nil {
 		c.adapters, c.resolvers = buildProviderRegistries(d.cfg, w.registry, w.log)
 	}
+	sub.mark("catalog_and_adapters")
 	var secretInput seam.SecretInputHandler
 	c.questions, secretInput = composeAskUser(w.registry)
 	c.planService, c.pools = composePlan(w.registry, d.configAuthority, w.log), composeRoutingPools(d, w)
+	sub.mark("askuser_plan_pools")
 	cfg := message.Config{
 		PolicyParks:               true,
 		SecretInput:               secretInput,
@@ -65,8 +71,11 @@ func (c *normalComposition) runtime(ctx context.Context) error {
 	} else {
 		cfg.RecoveryInspectors = buildRecoveryInspectors(d.cfg, w.log)
 	}
+	sub.mark("message_config")
 	contextHost := composeContextControl(&cfg, w.store, c.normal.palace, c.palaceSide.bootstrap, w.log)
+	sub.mark("context_control")
 	c.normal.authority = message.New(cfg)
+	sub.mark("message_authority")
 	c.normal.goals.SetCanceler(c.normal.authority)
 	c.normal.goals.SetChildStopper(goalChildStopper(w.ctx, w.store, c.normal.authority, c.normal.goals))
 	var goalInventory *modeldiscovery.Authority
@@ -77,10 +86,14 @@ func (c *normalComposition) runtime(ctx context.Context) error {
 	registerGoalTools(w.registry, c.normal.goals, w.store, c.toastDelivery.store, w.surface.Endpoint, w.log)
 	contextHost.register(w.registry, c.normal.authority)
 	contextHost.recover(w.ctx, c.normal.authority, w.surface.Endpoint, w.log)
+	sub.mark("goal_wiring_and_context_recover")
 	configureUsageActivity(w.store, c.d.usage, c.normal.authority)
 	w.registry.MustMountFamily(tools.JobsFamily, tools.Member{Prefix: "worker_", Def: toolsworkercontrol.Definition(), Handler: toolsworkercontrol.Handler(c.normal.authority)})
 	c.normal.imports = imageimport.New(w.ctx, w.objects, w.log)
 	c.normal.browser = newBrowserWiring(d.gate, w.sh, w.log)
+	// Created here, before any goroutine can read it: Publish arms it and the chat's first paint closes it.
+	c.normal.browser.startupState.paint = newBrowserPaintGate(w.log, browserPaintTimeout)
+	sub.mark("worker_tools_imports_browser_object")
 	var teamsInventory *modeldiscovery.Authority
 	if w.providers != nil {
 		teamsInventory = w.providers.ModelDiscovery
@@ -104,17 +117,22 @@ func (c *normalComposition) runtime(ctx context.Context) error {
 	if w.jobs != nil {
 		c.normal.goals.SetChildJobCanceller(goalChildJobCanceller(w.jobs, w.surface.Endpoint))
 	}
+	sub.mark("teams_billing_goal_child_jobs")
 	c.normal.mcpClients = newExternalMCPClients(w.ctx, d.configAuthority, w.log)
 	c.normal.mcpClients.answerServerRequests(c.questions, d.workspaceRoot)
 	mapper := mcpresult.Mapper{Objects: *w.objects}
 	toolsmcpgateway.Register(w.registry, toolsmcpgateway.Deps{Gateway: c.normal.mcpClients.manager, MapResult: mapper.Map, ReadResult: mapper.Read,
 		Config: d.configAuthority, Log: w.log})
+	sub.mark("mcp_clients_and_gateway")
 	c.normal.palaceMaint = c.palaceSide.maintenance
 	c.normal.toolFace = c.normal.startFace(d, c.normal.palace, c.normal.palaceIndex, c.palaceSide, w.log) // same startToolFace as headless.go
+	sub.mark("tool_face")
 	c.normal.workspaceChooser, c.normal.onboardingAPIKey = w.composeWorkspaceChooser(d), w.composeOnboardingAPIKey(d)
 	c.toastDelivery.watchSources(w.ctx, c.normal.stateHub, w.sh)
 	noteNativeAlertStart(w.log, c.toastDelivery.Start(w.ctx))
+	sub.mark("workspace_chooser_toast")
 	c.identity = w.configureNormalBrowser(d, c.normal.browser, c.normal.authority, c.normal.palace)
+	sub.mark("browser_configure_sso")
 	return nil
 }
 
@@ -124,7 +142,12 @@ func (c *normalComposition) browser(ctx context.Context) error {
 	if err := c.normal.browser.StartAttempt(ctx, w.ctx, w.registry, d.cfg.DataRoot, string(d.standing.ConversationID), d.cfg.BrowserHomepage); err != nil {
 		return err
 	}
-	d.activation.BindBrowser(c.normal.browser.openExternalURL)
+	// Links opened while the browser is still waiting for the chat wait in the relay (activation_open_url.go);
+	// the deferred browser startup binds the opener when its tabs are restored.
+	bind := func() { d.activation.BindBrowser(c.normal.browser.openExternalURL) }
+	if !c.normal.browser.bindWhenStartupCompletes(bind) {
+		bind()
+	}
 	return nil
 }
 

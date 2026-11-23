@@ -63,12 +63,15 @@ func (c *normalComposition) palace(ctx context.Context) error {
 func (c *normalComposition) goals(ctx context.Context) error {
 	w := c.w
 	d := c.d
+	sub := newSubstageTimer(w.log, "goals")
 	c.goalAuthority = goalstore.NewStore(d.homes, goalruntime.NewTargetResolver(w.store), w.log)
+	sub.mark("goal_store")
 	w.store.SetInboxSourcePolicy(c.goalAuthority.InboxLifecycleCause)
 	c.normal.goals = goalruntime.New(c.goalAuthority, nil)
 	c.normal.goals.SetUsageReader(c.d.usage)
 	c.normal.goals.SetGoalChildAttributionSourceReader(w.store)
 	c.normal.goals.SetGoalOperationStateReader(w.store)
+	sub.mark("goal_runtime")
 	var pricingInventory seam.PricingModelInventory
 	if w.providers != nil {
 		pricingInventory = w.providers.ModelDiscovery
@@ -76,6 +79,7 @@ func (c *normalComposition) goals(ctx context.Context) error {
 	c.normal.pricing = newPricingHost(w.ctx, pricingInventory, w.log)
 	attachCompatRates(w.providers, c.normal.pricing)
 	// UI meters, compaction and estimates use the same published prices.
+	sub.mark("pricing_host")
 	contextbudget.SetPriceLineSource(c.normal.pricing, w.log)
 	c.valuator = usagevaluation.New(c.d.usage, c.normal.pricing, usagevaluation.DefaultComparisonTier)
 	c.d.usage.SetMoneyPolicyValuator(c.valuator.ValueCapturedAttempts)
@@ -84,12 +88,15 @@ func (c *normalComposition) goals(ctx context.Context) error {
 	// the prices are brought up to date before one is reported missing.
 	c.d.usage.SetMoneyPriceQuoter(c.normal.pricing.settledQuote(c.valuator.Quote))
 	c.normal.goals.SetValuator(c.valuator)
+	sub.mark("usage_valuator")
 	c.economics = composeGoalEconomics(d.homes, c.d.usage, c.normal.pricing, c.normal.goals, c.goalAuthority)
+	sub.mark("goal_economics")
 	c.normal.goalUsage = newGoalUsageObserver(w.ctx, c.normal.goals, w.surface.Endpoint.PrincipalID, w.log)
 	c.d.usage.SetAttemptChangeObserver(c.normal.goalUsage.Notify)
 	c.normal.goals.SetAccountingChangeObserver(c.normal.goalUsage.NotifyGoal)
 	// Palace owns agent_def bytes; config retains the elected immutable reference.
 	d.configAuthority.SetStandingAgentEntries(c.normal.palace)
+	sub.mark("goal_usage_and_standing_entries")
 	return nil
 }
 
