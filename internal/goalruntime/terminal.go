@@ -76,7 +76,8 @@ func (r *Runtime) ObserveTerminal(ctx, lifetime context.Context, store terminalS
 	if outcome != seam.OutcomeCompleted && len(matchedInterrupts) == 0 {
 		if outcome == seam.OutcomeFailed && failure != nil {
 			cause := safeGoalFailureCause(failure)
-			observation.TurnFailure = &seam.GoalTurnFailure{Code: code, Cause: cause, ProviderStatus: failure.UnderlyingCause.ProviderStatus, Paced: paced, PacingRequired: outcomeclass.GeminiInBandTransient(failure)}
+			observation.TurnFailure = &seam.GoalTurnFailure{Code: code, Cause: cause, ProviderStatus: failure.UnderlyingCause.ProviderStatus, Paced: paced, PacingRequired: outcomeclass.GeminiInBandTransient(failure),
+				Transient: failure.Retryability == seam.RetrySafeAfterBackoff}
 		} else if outcome == seam.OutcomeCancelled && seam.HostShutdownCancellation(ctx) {
 			// The host's own shutdown cut the turn off; no operator Stop was
 			// seen. The goal is not blocked: it records the interruption.

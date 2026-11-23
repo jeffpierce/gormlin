@@ -59,8 +59,9 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 	}
 	// A check-in acts only on a goal that is still parked: a turn or a
 	// child's end that got there first has already decided.
+	_, _, retrying := providerRetryAt(g)
 	if obs.CheckIn {
-		if _, parked := parkedSince(g); !parked {
+		if _, parked := parkedSince(g); !parked && !retrying {
 			return seam.GoalContinuationDecision{}, ErrContinuationInactive
 		}
 	}
@@ -118,13 +119,21 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 	if blocker == nil {
 		blocker = obs.Blocker
 	}
-	if blocker == nil && obs.TurnFailure != nil && (obs.TurnFailure.Code == "" || obs.TurnFailure.Cause == "") {
+	// A transient provider failure waits and retries instead of counting toward
+	// repeated_primary_failure; only a run that outlasts the cap blocks.
+	transient := blocker == nil && transientProviderFailure(obs.TurnFailure)
+	waitFailures, waited := 0, time.Duration(0)
+	if transient {
+		var giveUp bool
+		waitFailures, giveUp, waited = providerWaitPlan(g, obs.ObservedAt)
+		if giveUp {
+			blocker = providerUnavailableBlocker(obs.TurnFailure)
+		}
+	}
+	if blocker == nil && !transient && obs.TurnFailure != nil && (obs.TurnFailure.Code == "" || obs.TurnFailure.Cause == "") {
 		blocker = &seam.GoalBlocker{Kind: "primary_failure_cause_unavailable", Cause: "The goal turn failed, but its error code or cause was not available for comparison."}
 	}
-	if blocker == nil && obs.TurnFailure != nil && pacedFailure(obs.TurnFailure) && !obs.TurnFailure.Paced {
-		blocker = &seam.GoalBlocker{Kind: "provider_pacing_unavailable", Cause: "The goal turn was rate limited or encountered a server error, but pacing on its exact route could not be confirmed. " + obs.TurnFailure.Cause}
-	}
-	if blocker == nil && repeatedTurnFailure(g, obs.TurnFailure) {
+	if blocker == nil && !transient && repeatedTurnFailure(g, obs.TurnFailure) {
 		blocker = &seam.GoalBlocker{Kind: "repeated_primary_failure", Cause: obs.TurnFailure.Cause}
 	}
 	switch {
@@ -137,6 +146,8 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 	case blocker != nil:
 		decision.Outcome, decision.Reason = seam.GoalBoundaryCoverageUnavailable, blocker.Kind
 		state = seam.GoalBlocked
+	case transient:
+		decision.Outcome, decision.Reason = seam.GoalBoundaryAwaitProvider, seam.GoalBoundaryReasonProviderWait
 	case obs.HostShutdown:
 		// The host's own shutdown ended the turn: nobody cancelled the goal,
 		// so it stays active and the next boot continues it once.
@@ -160,6 +171,9 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 			decision.ContinuationCommand = seam.NewOpaqueID()
 			if obs.CheckIn {
 				decision.Reason = seam.GoalBoundaryReasonCheckIn
+				if retrying {
+					decision.Reason = seam.GoalBoundaryReasonProviderRetry
+				}
 			}
 			if obs.HostRestart {
 				decision.Reason = seam.GoalBoundaryReasonHostRestart
@@ -191,6 +205,7 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 	}
 	attrs = append(attrs, budgetLogAttrs(spec.Budgets, obs.Budgets, verdict.budget)...)
 	logGoalLine(s.log, "goal continuation boundary observed", before, state, attrs...)
+	logProviderWait(s.log, decision, obs.TurnFailure, waitFailures, waited)
 	return decision, nil
 }
 
