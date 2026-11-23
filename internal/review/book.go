@@ -1,15 +1,16 @@
 package review
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
-	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -58,8 +59,8 @@ type runFile struct {
 }
 
 // book is the review package's whole state: the active runs' review sidecars,
-// kept in step by sync and mutated only under mu, with every touched run
-// rewritten before the mutating call returns.
+// read once (Host.Load), kept in step by sync and mutated only under mu, with
+// every touched run rewritten before the mutating call returns.
 type book struct {
 	mu        sync.Mutex
 	jobs      *jobfiles.Store
@@ -70,12 +71,20 @@ type book struct {
 	actions   []*actionRow
 	captures  []*captureRow
 	dirty     map[string]struct{}
-	// changes counts runs written, attempted, loaded or let go (ReviewChanges);
-	// written counts review files written under the current lock, published
-	// as a DAG job's sidecar change once the lock is released.
-	changes uint64
+	// changes counts runs written, attempted, loaded or let go (ReviewChanges,
+	// read without mu so a reader never waits for a load); written counts
+	// review files written under the current lock, published as a DAG job's
+	// sidecar change once the lock is released.
+	changes atomic.Uint64
 	written int
 	pushes  reviewPushes // the runs to push once the lock is released (state_push.go)
+	// gate holds requests until Host.Load has read the runs (load_gate.go);
+	// synced/stamp say the book matches the folder as of that archive stamp.
+	gate          loadGate
+	synced        bool
+	stamp         jobfiles.ArchiveStamp
+	stats         loadStats
+	resyncFailing diag.Transition
 }
 
 func newBook(jobs *jobfiles.Store, log *slog.Logger) *book {
@@ -84,8 +93,16 @@ func newBook(jobs *jobfiles.Store, log *slog.Logger) *book {
 
 // with runs fn with the book locked and in step with the active folder; any
 // run fn marked dirty is written before with returns, and a failed write is
-// returned to the caller.
+// returned to the caller. It waits for the load first (load_gate.go).
 func (b *book) with(fn func() error) error {
+	if err := b.gate.await(context.Background(), "", innerWaitBound, b.log); err != nil {
+		return err
+	}
+	return b.locked(fn)
+}
+
+// locked is with without the load gate: the load itself runs here.
+func (b *book) locked(fn func() error) error {
 	b.mu.Lock()
 	defer b.unlock()
 	if err := b.sync(); err != nil {
@@ -96,90 +113,6 @@ func (b *book) with(fn func() error) error {
 		err = flushErr
 	}
 	return err
-}
-
-// sync follows envelope membership, resolving review sidecars in either home.
-// A partial move must not hide a still-active review or recreate its sidecar.
-func (b *book) sync() error {
-	listed, err := b.jobs.ListSidecars(jobfiles.ReviewExt)
-	if err != nil {
-		return err
-	}
-	onDisk := make(map[string]struct{}, len(listed))
-	for _, run := range listed {
-		onDisk[run] = struct{}{}
-	}
-	for run := range b.runs {
-		if _, ok := onDisk[run]; !ok {
-			b.evict(run)
-		}
-	}
-	loaded := 0
-	for _, run := range listed {
-		if _, ok := b.runs[run]; ok {
-			continue
-		}
-		if err := b.loadRun(run); err != nil {
-			return err
-		}
-		loaded++
-	}
-	if loaded > 0 {
-		sort.SliceStable(b.proposals, func(i, j int) bool { return b.proposals[i].Seq < b.proposals[j].Seq })
-		sort.SliceStable(b.actions, func(i, j int) bool { return b.actions[i].CreatedAt.Before(b.actions[j].CreatedAt) })
-		b.log.Debug("review runs loaded", "module", "review", "loaded", loaded, "proposals", len(b.proposals), "actions", len(b.actions))
-	}
-	return nil
-}
-
-func (b *book) loadRun(run string) error {
-	var file runFile
-	if err := b.jobs.ReadSidecar(run, jobfiles.ReviewExt, &file); err != nil {
-		return fmt.Errorf("review: run %s review file is unreadable: %w", run, err)
-	}
-	for _, row := range file.Proposals {
-		if err := row.Proposal.verifyOrigin(); err != nil {
-			return fmt.Errorf("review: run %s holds an invalid proposal: %w", run, err)
-		}
-	}
-	for _, row := range file.Proposals {
-		if row.Proposal.Worktree != nil && row.Proposal.State == "conflict" {
-			row.Proposal.State = "failed"
-			row.Proposal.Revision++
-			b.dirty[run] = struct{}{}
-		}
-		// Listing order is process-local. Archived rows may carry reused old sequences.
-		b.seq++
-		row.Seq = b.seq
-		b.proposals = append(b.proposals, row)
-	}
-	b.actions = append(b.actions, file.Actions...)
-	b.captures = append(b.captures, file.Captures...)
-	// Loaded sidecars have no live feedback wake in this process. Reopen only
-	// this run's targets; existing live actions in other runs stay untouched.
-	for _, action := range file.Actions {
-		if action.Action == "request_changes" && action.State == "queued" {
-			if err := b.interruptFeedbackActionLocked(action, "Feedback was restored without its live inbox. Its outcome is unknown; inspect the conversation before requesting changes again."); err != nil {
-				b.evict(run)
-				return err
-			}
-		}
-	}
-
-	b.runs[run] = struct{}{}
-	b.changed(run)
-	return nil
-}
-
-// evict drops a run's rows from memory once its sidecar left the active folder.
-func (b *book) evict(run string) {
-	b.proposals = slices.DeleteFunc(b.proposals, func(p *proposalRow) bool { return string(p.Proposal.RunID) == run })
-	b.actions = slices.DeleteFunc(b.actions, func(a *actionRow) bool { return a.RunID == run })
-	b.captures = slices.DeleteFunc(b.captures, func(c *captureRow) bool { return c.RunID == run })
-	delete(b.runs, run)
-	delete(b.dirty, run)
-	b.changed(run)
-	b.log.Debug("review run left the active folder", "module", "review", "run_id", run)
 }
 
 func (b *book) flush() error {

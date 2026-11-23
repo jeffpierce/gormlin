@@ -67,9 +67,12 @@ func buildHostReady(d windowDeps, metadata map[seam.OpaqueID]seam.UsageBindingMe
 		})
 	}
 	return hostReady{
-		Schema:         "gormlin.host.ready.v1",
-		ConfigRevision: d.rev.Revision,
-		WorkspaceRoot:  d.workspaceRoot, WorkspaceSource: d.workspaceSource,
+		// Every ready names this process run, so a request the page held across a restart can be told apart
+		// from one for this host (the remote viewer and the desktop page alike).
+		HostIncarnation: string(seam.NewOpaqueID()),
+		Schema:          "gormlin.host.ready.v1",
+		ConfigRevision:  d.rev.Revision,
+		WorkspaceRoot:   d.workspaceRoot, WorkspaceSource: d.workspaceSource,
 		Bindings: bindings,
 		Standing: hostReadyStanding{
 			StandingAgentID: string(d.standing.StandingAgentID),

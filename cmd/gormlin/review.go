@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/dag"
@@ -12,10 +13,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools"
 	toolsreview "github.com/jeffpierce/gormlin/internal/tools/review"
 	toolsrunartifacts "github.com/jeffpierce/gormlin/internal/tools/runartifacts"
+	"github.com/jeffpierce/gormlin/internal/workspace"
 )
 
-// reviewComposition retains the stores and registrations even when durable
-// recovery prevents the host loop from starting. Retrying only starts the host.
+// reviewComposition retains the stores and registrations across a composition retry.
+// Construction reads no retained run: startReviewLoad (review_load.go) does, after the chat is published.
 type reviewComposition struct {
 	store         *review.Store
 	artifacts     *runartifacts.Store
@@ -26,10 +28,12 @@ type reviewComposition struct {
 
 func (w *windowStartup) composeReview(ctx context.Context, d windowDeps, workers *dag.Store, retained *reviewComposition) (*review.Host, *runartifacts.Store, error) {
 	if !retained.registered {
-		root, err := resolveToolWorkspace(ctx, d.cfg)
-		if err != nil {
-			return nil, nil, err
+		// The tool registry already resolved the workspace (one git subprocess, window.go);
+		// composition carries it in windowDeps, so it is not resolved a second time here.
+		if d.workspaceRoot == "" {
+			return nil, nil, errors.New("review: the tool workspace was not resolved before review composition")
 		}
+		root := workspace.Root{Path: d.workspaceRoot, Source: d.workspaceSource}
 		if retained.store == nil {
 			retained.store = review.NewStore(d.homes, workers, w.log)
 		}

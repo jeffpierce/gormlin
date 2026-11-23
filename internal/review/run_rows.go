@@ -35,9 +35,12 @@ func runProposalRow(p *proposalRow) (RunProposalRow, error) {
 }
 
 // RunProposals lists a principal's proposals of a run in publication order.
-func (s *Store) RunProposals(_ context.Context, principal string, run seam.OpaqueID) ([]RunProposalRow, error) {
+func (s *Store) RunProposals(ctx context.Context, principal string, run seam.OpaqueID) ([]RunProposalRow, error) {
 	if s == nil || s.book == nil {
 		return nil, errors.New("review: proposal book unavailable")
+	}
+	if err := s.ready(ctx, "Store.RunProposals"); err != nil {
+		return nil, err
 	}
 	var out []RunProposalRow
 	err := s.book.with(func() error {
@@ -57,9 +60,12 @@ func (s *Store) RunProposals(_ context.Context, principal string, run seam.Opaqu
 }
 
 // RunProposal returns one proposal of a principal's run.
-func (s *Store) RunProposal(_ context.Context, proposal seam.OpaqueID, principal string, run seam.OpaqueID) (RunProposalRow, error) {
+func (s *Store) RunProposal(ctx context.Context, proposal seam.OpaqueID, principal string, run seam.OpaqueID) (RunProposalRow, error) {
 	if s == nil || s.book == nil {
 		return RunProposalRow{}, errors.New("review: proposal book unavailable")
+	}
+	if err := s.ready(ctx, "Store.RunProposal"); err != nil {
+		return RunProposalRow{}, err
 	}
 	var out RunProposalRow
 	err := s.book.with(func() error {
@@ -78,9 +84,12 @@ func (s *Store) RunProposal(_ context.Context, proposal seam.OpaqueID, principal
 
 // LatestRunAction returns the newest action of one of the kinds on a proposal
 // that carries a receipt; ok is false when there is none.
-func (s *Store) LatestRunAction(_ context.Context, proposal seam.OpaqueID, kinds ...string) (RunActionRow, bool, error) {
+func (s *Store) LatestRunAction(ctx context.Context, proposal seam.OpaqueID, kinds ...string) (RunActionRow, bool, error) {
 	if s == nil || s.book == nil {
 		return RunActionRow{}, false, errors.New("review: proposal book unavailable")
+	}
+	if err := s.ready(ctx, "Store.LatestRunAction"); err != nil {
+		return RunActionRow{}, false, err
 	}
 	var out RunActionRow
 	var found bool

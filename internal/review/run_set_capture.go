@@ -15,6 +15,9 @@ func (s *Store) CaptureRunReview(ctx context.Context, endpoint seam.SurfaceEndpo
 	if s == nil || s.book == nil || command.CommandID == "" || len(command.CommandID) > 512 || !validRunSetRef(command.SourceSet) {
 		return out, errors.New("review: invalid run review capture command")
 	}
+	if err := s.ready(ctx, "Store.CaptureRunReview"); err != nil {
+		return out, err
+	}
 	var found bool
 	if err := s.book.with(func() (e error) {
 		out, found, e = s.book.replayCapture(endpoint.PrincipalID, command)

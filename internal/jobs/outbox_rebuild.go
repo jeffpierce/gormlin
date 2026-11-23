@@ -21,26 +21,21 @@ type ResultCommitted func(ctx context.Context, conversation seam.OpaqueID, sourc
 // carries; the conversation publisher writes it and the rebuild looks for it.
 func JobResultSourceRef(job seam.OpaqueID) string { return "job " + string(job) }
 
-// RebuildOutbox installs the transcript observer and performs one bounded
-// recovery pass. PendingJobResults continues the scan as slots become free.
-func (s *Store) RebuildOutbox(ctx context.Context, committed ResultCommitted) (int, error) {
-	if committed == nil {
-		return 0, jobErr(seam.CodeJobInvalid, "job result transcript observer is unavailable")
-	}
-	s.observerMu.Lock()
-	s.committed = committed
-	s.observerMu.Unlock()
-	return s.refillOutbox(ctx)
-}
-
 func (s *Store) refillOutbox(ctx context.Context) (int, error) {
 	n, _, _, err := s.refillOutboxBounded(ctx, maxRebuildExamined)
 	return n, err
 }
 
+// refillStats counts what one recovery pass did, for the pass's completion line.
+type refillStats struct{ retained, examined, transcripts int }
+
 // refillOutboxBounded examines at most bound retained jobs (every one when bound is 0) from the rotating
 // cursor. full reports that it stopped because the bounded queue was full.
 func (s *Store) refillOutboxBounded(ctx context.Context, bound int) (n, unreadable int, full bool, err error) {
+	return s.refillOutboxCounted(ctx, bound, &refillStats{})
+}
+
+func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillStats) (n, unreadable int, full bool, err error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -66,6 +61,7 @@ func (s *Store) refillOutboxBounded(ctx context.Context, bound int) (n, unreadab
 	if err != nil {
 		return 0, 0, false, err
 	}
+	st.retained = len(all)
 	if len(all) == 0 || active >= maxRebuildQueued {
 		return 0, 0, active >= maxRebuildQueued, nil
 	}
@@ -85,6 +81,7 @@ func (s *Store) refillOutboxBounded(ctx context.Context, bound int) (n, unreadab
 		s.rebuildAt = (s.rebuildAt + 1) % len(all)
 		s.rebuildMu.Unlock()
 		examined++
+		st.examined = examined
 		w, r := b.Waiter, b.Record
 		if r.State != seam.JobTerminal || w == nil || w.State != seam.JobWaiterTerminal || w.TransferCommandID == "" ||
 			(b.Delivery != nil && b.Delivery.State == seam.JobResultEnrolled && b.DeliveryEpoch == s.deliveryEpoch) {
@@ -103,6 +100,7 @@ func (s *Store) refillOutboxBounded(ctx context.Context, bound int) (n, unreadab
 		func() {
 			defer releaseClaim()
 			parent := w.Parent.Conversation.ConversationID
+			st.transcripts++
 			done, err := committed(ctx, parent, JobResultSourceRef(r.JobTarget.JobID))
 			if err != nil {
 				if !parentGone(err) {

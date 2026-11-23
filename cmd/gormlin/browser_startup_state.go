@@ -28,6 +28,24 @@ type browserStartupState struct {
 	key                cef.BrowserKey
 	navigation         *cef.DispatchTicket
 	installCloseSafe   func()
+
+	// Phase B (restore_tabs, initial_navigation, ready) waits for the chat's first paint.
+	// paint is set once, before the composition publishes, and never changes after.
+	paint      *browserPaintGate
+	phaseBHeld bool        // StartAttempt returned before restore_tabs; runDeferredStartup finishes the cursor
+	args       startupArgs // what phase B needs from StartAttempt's caller
+	onReady    func()      // runs once phase B completes
+}
+
+type startupArgs struct {
+	reg                            *tools.Registry
+	dataRoot, standingID, homepage string
+}
+
+type startupStep struct {
+	name   string
+	phaseB bool
+	run    func() error
 }
 
 func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot, standingID, homepage string) error {
@@ -47,29 +65,37 @@ func (b *browserWiring) StartAttempt(ctx, lifetime context.Context, reg *tools.R
 		b.postState()
 		return nil
 	}
-	steps := []struct {
-		name string
-		run  func() error
-	}{
-		{"library", func() error { return b.loadStartupLibrary(ctx) }},
-		{"attachment", func() error { return b.attachStartupBrowser(lifetime) }},
-		{"page_rules", func() error { return b.startPageRuleMirror(lifetime, state.host) }},
-		{"ownership", func() error { return b.startOwnership(lifetime) }},
-		{"viewport", func() error {
+	args := startupArgs{reg, dataRoot, standingID, homepage}
+	hold := state.paint != nil && !state.paint.isOpen()
+	return b.runStartupSteps(ctx, lifetime, b.startupSteps(ctx, lifetime, args), hold, args)
+}
+
+// startupSteps is the browser's startup cursor in order. The last three steps are phase B:
+// they restore saved tabs and navigate, which compete with the chat's first paint, so
+// StartAttempt stops before them and runDeferredStartup runs them once the chat has painted.
+func (b *browserWiring) startupSteps(ctx, lifetime context.Context, a startupArgs) []startupStep {
+	state := &b.startupState
+	reg, dataRoot, standingID, homepage := a.reg, a.dataRoot, a.standingID, a.homepage
+	return []startupStep{
+		{"library", false, func() error { return b.loadStartupLibrary(ctx) }},
+		{"attachment", false, func() error { return b.attachStartupBrowser(lifetime) }},
+		{"page_rules", false, func() error { return b.startPageRuleMirror(lifetime, state.host) }},
+		{"ownership", false, func() error { return b.startOwnership(lifetime) }},
+		{"viewport", false, func() error {
 			if err := b.ensureRendererViewport(ctx, state.handle); err != nil {
 				b.log.Warn("browser initial renderer viewport unavailable", "effect", "page_view_size_set_on_next_stage_or_mutation", "module", "browser", "cause", err, "retry", "stage_or_mutation")
 			}
 			return nil
 		}},
-		{"webmcp", func() error { return b.startWebMCP(lifetime, reg, state.host) }},
-		{"tools", func() error { return b.registerStartupBrowserTools(reg, dataRoot, standingID) }},
-		{"close_safe_route", func() error {
+		{"webmcp", false, func() error { return b.startWebMCP(lifetime, reg, state.host) }},
+		{"tools", false, func() error { return b.registerStartupBrowserTools(reg, dataRoot, standingID) }},
+		{"close_safe_route", false, func() error {
 			if state.installCloseSafe != nil {
 				state.installCloseSafe()
 			}
 			return nil
 		}},
-		{"observers", func() error {
+		{"observers", false, func() error {
 			fanoutCtx, cancel := context.WithCancel(lifetime)
 			b.stopFanout = cancel
 			b.fanoutDone = make(chan struct{})
@@ -81,20 +107,32 @@ func (b *browserWiring) StartAttempt(ctx, lifetime context.Context, reg *tools.R
 			b.startSecureBrowsing(state.host, dataRoot)
 			return nil
 		}},
-		{"restore_tabs", func() error {
+		{"restore_tabs", true, func() error {
 			var remaining []seam.BrowserTab
 			if len(state.saved.Tabs) > 0 {
 				remaining = state.saved.Tabs[1:]
 			}
 			return b.restoreSavedTabs(ctx, state.host, remaining, state.saved.ActiveID)
 		}},
-		{"initial_navigation", func() error { return b.navigateStartupBrowser(ctx, homepage) }},
-		{"ready", func() error { return b.finishStartupBrowser(ctx, lifetime) }},
+		{"initial_navigation", true, func() error { return b.navigateStartupBrowser(ctx, homepage) }},
+		{"ready", true, func() error { return b.finishStartupBrowser(ctx, lifetime) }},
 	}
+}
+
+// runStartupSteps advances the persistent cursor; the caller holds state.mu. With hold set it stops
+// before the first phase B step and leaves the cursor there for runDeferredStartup.
+func (b *browserWiring) runStartupSteps(ctx, lifetime context.Context, steps []startupStep, hold bool, args startupArgs) error {
+	state := &b.startupState
 	state.attempt++
 	for state.next < len(steps) {
 		step := steps[state.next]
 		state.stage = step.name
+		if hold && step.phaseB {
+			state.phaseBHeld, state.args = true, args
+			b.log.Info("browser startup deferred until chat first paint", "module", "browser", "next_stage", step.name,
+				"effect", "saved tabs are restored and the first page navigates after the chat has painted")
+			return nil
+		}
 		err := ctx.Err()
 		if err == nil {
 			err = lifetime.Err()

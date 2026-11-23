@@ -133,3 +133,79 @@ func waitStartup(t *testing.T, ch *startupPage, want int) []postedMessage {
 var _ seam.ConfigControl = (*startupConfigStub)(nil)
 var _ seam.ConversationCatalogStore = (*startupConversationsStub)(nil)
 var _ seam.DispatchJournal = (*startupJournalStub)(nil)
+
+// replyView is one posted reply decoded for assertions.
+type replyView struct {
+	Schema  string         `json:"schema_version"`
+	Corr    string         `json:"correlation_id"`
+	Payload map[string]any `json:"payload"`
+}
+
+func decodeReply(t *testing.T, post postedMessage) replyView {
+	t.Helper()
+	raw, err := json.Marshal(post.payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out replyView
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// replyFor returns the reply posted for corr, if any.
+func replyFor(t *testing.T, page *startupPage, corr string) (replyView, bool) {
+	t.Helper()
+	for _, post := range page.snapshot() {
+		if view := decodeReply(t, post); view.Corr == corr {
+			return view, true
+		}
+	}
+	return replyView{}, false
+}
+
+func waitReply(t *testing.T, page *startupPage, corr string) replyView {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if view, ok := replyFor(t, page, corr); ok {
+			return view
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("no reply for %s within 2s", corr)
+	return replyView{}
+}
+
+// gatedConversations blocks a catalog query whose cursor is "slow" until released.
+type gatedConversations struct {
+	startupConversationsStub
+	started chan struct{}
+	release chan struct{}
+}
+
+func newGatedConversations() *gatedConversations {
+	return &gatedConversations{started: make(chan struct{}, 8), release: make(chan struct{})}
+}
+
+func (g *gatedConversations) QueryConversations(ctx context.Context, q seam.ConversationCatalogQuery) (seam.ConversationCatalog, error) {
+	if q.Cursor == "slow" {
+		g.started <- struct{}{}
+		select {
+		case <-g.release:
+		case <-ctx.Done():
+		}
+	}
+	return seam.ConversationCatalog{}, nil
+}
+
+func catalogEnvelope(t *testing.T, corr, cursor string) json.RawMessage {
+	t.Helper()
+	return rawEnvelope(t, SchemaConversationCatalog, corr, map[string]any{"limit": 1, "cursor": cursor})
+}
+
+// startupSource is a state source that remembers the sink Publish gave it.
+type startupSource struct{ sink seam.StateChangeSink }
+
+func (s *startupSource) SetStateChangeSink(sink seam.StateChangeSink) { s.sink = sink }

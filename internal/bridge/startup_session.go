@@ -30,10 +30,12 @@ type StartupDeps struct {
 }
 
 type startupRequest struct {
-	kind string
-	raw  json.RawMessage
-	at   time.Time
-	env  Envelope
+	kind    string
+	raw     json.RawMessage
+	at      time.Time
+	env     Envelope
+	owner   StartupOwner
+	control bool
 }
 
 type StartupSession struct {
@@ -45,10 +47,11 @@ type StartupSession struct {
 	mu                sync.RWMutex
 	closed            bool
 	closing           bool
-	normal            Deps
+	normal            Deps // a copy Publish made; the composition never touches it again
 	normalSet         bool
-	draining          bool
-	queued            []startupRequest
+	publishing        bool
+	held              map[StartupOwner]bool
+	waiting           map[StartupOwner][]startupRequest
 	closeSafeBrowser  BrowserControlHandler
 	workers           sync.WaitGroup
 }
@@ -83,7 +86,7 @@ func (s *StartupSession) Publish(normal Deps) (*Router, error) {
 		s.mu.Unlock()
 		return nil, fmt.Errorf("bridge: startup session is closed")
 	}
-	if s.normalSet {
+	if s.normalSet || s.publishing {
 		s.mu.Unlock()
 		return s.router, nil
 	}
@@ -95,10 +98,13 @@ func (s *StartupSession) Publish(normal Deps) (*Router, error) {
 		}
 		s.stateSubscription = sub
 	}
-	s.normal, s.normalSet, s.draining = normal, true, true
-	s.workers.Add(1)
-	count := len(s.queued)
+	// The session keeps its own copy: the composition goes on mutating its master
+	// Deps after this call, and the router reads this one from many goroutines.
+	normal = cloneDeps(normal)
+	s.normal, s.publishing = normal, true
 	s.mu.Unlock()
+	// Requests that arrive while this setup runs are queued, not served: nothing
+	// reads the router's lanes or sinks until normalSet is true.
 	s.router.lanes = normal.Lanes
 	s.router.subscribeBrowserExtensions(normal)
 	if normal.StateFanout == nil {
@@ -107,29 +113,15 @@ func (s *StartupSession) Publish(normal Deps) (*Router, error) {
 			source.SetStateChangeSink(sink)
 		}
 	}
-	s.log.Info("startup requests released", "module", string(seam.ModuleBridge), "receipt", true, "queue_depth", count)
-	go func() { defer s.workers.Done(); s.drain() }()
+	s.mu.Lock()
+	s.normalSet = true
+	reqs := s.takeReadyLocked()
+	held := len(s.held)
+	s.mu.Unlock()
+	s.log.Info("startup requests released", "module", string(seam.ModuleBridge), "receipt", true, "queue_depth", len(reqs),
+		"owner", string(OwnerNormal), "owners_still_held", held)
+	s.dispatch(reqs, normal)
 	return s.router, nil
-}
-
-func (s *StartupSession) drain() {
-	for {
-		s.mu.Lock()
-		if s.closed || s.closing || len(s.queued) == 0 {
-			s.draining = false
-			s.mu.Unlock()
-			return
-		}
-		q := s.queued[0]
-		s.queued[0] = startupRequest{}
-		s.queued = s.queued[1:]
-		normal := s.normal
-		depth := len(s.queued)
-		s.mu.Unlock()
-		s.log.Info("startup request dispatched", "module", string(seam.ModuleBridge), "correlation_id", q.env.CorrelationID,
-			"schema_version", q.env.SchemaVersion, "queue_wait_ms", time.Since(q.at).Milliseconds(), "queue_depth", depth)
-		s.router.handleEnvelope(q.env, normal)
-	}
 }
 
 func (s *StartupSession) Close() {
@@ -149,8 +141,7 @@ func (s *StartupSession) Close() {
 		s.stateSubscription.Stop()
 	}
 	s.router.stopStateChanges()
-	queued := s.queued
-	s.queued = nil
+	queued := s.takeAllWaitingLocked()
 	s.mu.Unlock()
 	for _, q := range queued {
 		s.replyFixed(q.env, seam.CodeCancelled, "The application closed before this request started.")
@@ -164,7 +155,12 @@ func (s *StartupSession) Close() {
 	}
 }
 
-func (s *StartupSession) Depth() int { s.mu.RLock(); defer s.mu.RUnlock(); return len(s.queued) }
+// Depth is the number of requests waiting on any owner.
+func (s *StartupSession) Depth() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.depthLocked()
+}
 
 func (s *StartupSession) PostState(status seam.StartupStatus) error {
 	corr := string(seam.NewOpaqueID())
@@ -204,7 +200,8 @@ func (s *StartupSession) handle(kind string, raw json.RawMessage) {
 		s.replyFixed(env, seam.CodeCancelled, "The application is closing.")
 		return
 	}
-	normal, ready := s.normal, s.normalSet && !s.draining
+	owner := startupOwnerFor(env.SchemaVersion)
+	normal, ready := s.normal, s.normalSet && !s.held[owner]
 	if ready {
 		s.mu.Unlock()
 		s.router.handleEnvelope(env, normal)
@@ -233,16 +230,32 @@ func (s *StartupSession) handle(kind string, raw json.RawMessage) {
 			Endpoint:               s.deps.Endpoint, Lanes: s.deps.Lanes, Log: s.log})
 		return
 	}
+	class := classifyStartup(env)
+	if !s.normalSet && class.decision != startupQueue {
+		// Before Publish nothing of this host is running and nothing can serve a
+		// chat request; answer now instead of making the person wait behind boot.
+		s.mu.Unlock()
+		s.answerWithoutQueue(env, class)
+		return
+	}
 	if s.closing {
 		s.mu.Unlock()
 		s.replyFixed(env, seam.CodeCancelled, "The application is closing before this route is ready.")
 		return
 	}
-	s.queued = append(s.queued, startupRequest{kind: kind, raw: append(json.RawMessage(nil), raw...), at: time.Now(), env: env})
-	depth := len(s.queued)
+	if s.waiting == nil {
+		s.waiting = map[StartupOwner][]startupRequest{}
+	}
+	s.waiting[owner] = append(s.waiting[owner], startupRequest{kind: kind, raw: append(json.RawMessage(nil), raw...), at: time.Now(),
+		env: env, owner: owner, control: class.control})
+	depth := s.depthLocked()
+	reason := class.reason
+	if !s.normalSet && reason == "owner_not_ready" {
+		reason = "host_starting"
+	}
 	s.mu.Unlock()
 	s.log.Info("startup request queued", "module", string(seam.ModuleBridge), "receipt", true, "correlation_id", env.CorrelationID,
-		"schema_version", env.SchemaVersion, "queue_depth", depth)
+		"schema_version", env.SchemaVersion, "queue_depth", depth, "owner", string(owner), "reason", reason)
 }
 
 func (s *StartupSession) replyFixed(env Envelope, code seam.Code, msg string) {

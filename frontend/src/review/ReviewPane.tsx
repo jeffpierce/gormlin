@@ -14,6 +14,7 @@ import { ReviewCancelLandingButton } from './ReviewCancelLandingButton';
 import { ReviewFeedbackButton } from './ReviewFeedbackButton';
 import { ReviewFeedbackOutcome } from './ReviewFeedbackOutcome';
 import { useReviewPaneReports } from './useReviewPaneReports';
+import { useReviewHistoryLoading } from '../bridge/reviewLoading';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import './review.css';
@@ -33,6 +34,7 @@ export interface ReviewAttributionProjection {
 /** `onSelectRetained` is accepted from callers; the pane no longer lists saved requests, which are sent again on their own. */
 export function ReviewPane({ model, embedded = false, projection }: { readonly model: ReviewModel; readonly embedded?: boolean; readonly projection?: ReviewAttributionProjection; readonly onSelectRetained?: (runId: string, proposalId: string) => void }) {
   const { proposal, diffs, loading } = model;
+  const historyLoading = useReviewHistoryLoading();
   const scroll = useRef<HTMLDivElement>(null);
   const files = useRef(new Map<string, HTMLElement>());
   const activeScope = useRef('');
@@ -86,7 +88,7 @@ export function ReviewPane({ model, embedded = false, projection }: { readonly m
     if (embedded && !notice && !model.actionError) return null;
     return <section ref={keepFocus} tabIndex={-1} className={`reviewPane reviewPane--empty${embedded ? ' reviewPane--embedded' : ''}`} aria-label="Changeset review" aria-busy={loading}>
       <ReviewLeftLine notice={notice} />
-      {model.actionError ? <p role="alert"><CodedMessage text={model.actionError} /></p> : !embedded && !loading && <p>No change to review.</p>}
+      {model.actionError ? <p role="alert"><CodedMessage text={model.actionError} /></p> : historyLoading ? <p role="status">Loading review history...</p> : !embedded && !loading && <p>No change to review.</p>}
     </section>;
   }
   const added = manifest.reduce((sum, file) => sum + file.added, 0);

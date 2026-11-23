@@ -1,6 +1,7 @@
 package review
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 )
@@ -10,6 +11,9 @@ import (
 // Unlike with, it must never wrap the recording of an already performed effect.
 // Admissions touch one run, matching the atomic sidecar write boundary.
 func (b *book) admit(fn func() error) error {
+	if err := b.gate.await(context.Background(), "", innerWaitBound, b.log); err != nil {
+		return err
+	}
 	b.mu.Lock()
 	defer b.unlock()
 	if err := b.sync(); err != nil {

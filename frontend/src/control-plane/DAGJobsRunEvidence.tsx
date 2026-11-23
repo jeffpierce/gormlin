@@ -10,6 +10,7 @@ import type { DAGJobsArtifactsController } from './useDAGJobsArtifacts';
 import { DAGLogExport } from './DAGLogExport';
 import { dateText } from './DAGJobsShared';
 import { reasonText } from './reasonText';
+import { useReviewHistoryLoading } from '../bridge/reviewLoading';
 
 type ReviewList = { readonly proposals?: readonly ReviewProposal[]; readonly loading: boolean; readonly olderLoading: boolean; readonly hasMore: boolean; readonly error: string; readonly errorScope: 'none' | 'list' | 'older'; readonly loadOlder: () => void; readonly retryList: () => void };
 
@@ -50,6 +51,8 @@ function ProposalOwner({ proposal }: { readonly proposal: ReviewProposal }) {
  * itself repeats with the run's revision and is not drawn (no read error, no reading or "not read yet" line). */
 function ReviewProposals({ proposals, error, errorScope, hasMore, olderLoading, loading, loadOlder, onReviewProposal }: ReviewList & { readonly onReviewProposal?: (id: string, target?: ReviewOpenTarget) => void }) {
   const older = hasMore && errorScope !== 'list';
+  const historyLoading = useReviewHistoryLoading();
+  if ((!proposals || proposals.length === 0) && historyLoading) return <section className="dagJobs__reviews" aria-label="Review proposals"><p role="status">Loading review history...</p></section>;
   if ((!proposals || proposals.length === 0) && !older) return null;
   const count = proposals?.length ?? 0;
   return <section className="dagJobs__reviews" aria-label="Review proposals"><span className="gormlin-visually-hidden" role="status" aria-live="polite" aria-atomic="true">{olderLoading ? 'Loading older review proposals.' : `${count} review proposal${count === 1 ? '' : 's'}.`}</span><div className="dagJobs__artifactsHeader"><h3>REVIEW PROPOSALS</h3><span>{`${count}${hasMore ? '+' : ''}`}</span></div>
