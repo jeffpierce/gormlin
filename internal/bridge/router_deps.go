@@ -166,4 +166,15 @@ type Deps struct {
 	// BrowserExtensionFolderPick opens the native folder chooser for the
 	// extensions panel's pick_folder action.
 	BrowserExtensionFolderPick BrowserExtensionFolderPickHandler
+	// ChatFirstPaint is called once for each chat.first_paint UI event: the page
+	// reports that the open conversation's newest messages are on screen. The
+	// browser's startup gate waits on it (cmd/gormlin). Nil is valid: the event
+	// is logged and acknowledged only. It runs on the request goroutine, so it
+	// must return at once.
+	ChatFirstPaint ChatFirstPaintHandler
 }
+
+// ChatFirstPaintHandler receives the conversation id and the scalar fields the
+// page attached to chat.first_paint (strings, numbers, bools; credential-named
+// fields are already dropped).
+type ChatFirstPaintHandler func(conversationID seam.OpaqueID, fields map[string]any)
