@@ -31,12 +31,16 @@ const WriterNotRecordedLabel = "writer not recorded"
 //   - Kind: local-gui, work, tool-face, or the route name of a context-free path.
 //   - Principal: the standing agent id for in-app turns, "face:<face id>" for a
 //     face, empty for a context-free path. Never Origin.ID.
+//   - FaceRole: for a face only, the standing agent whose tools the face serves
+//     (the face's configured role). The Palace role guard reads it to tell a face
+//     serving Prime from any other face. Empty for every non-face writer.
 //   - OperationID: the host operation, or for a face a process-independent id.
 //   - UsageAttemptID, Model, Route: the exact admitted provider attempt. A face
 //     leaves these empty because it can't know the caller's model.
 type WriterStamp struct {
 	Kind           string `json:"kind"`
 	Principal      string `json:"principal,omitempty"`
+	FaceRole       string `json:"face_role,omitempty"`
 	OperationID    string `json:"operation_id,omitempty"`
 	UsageAttemptID string `json:"usage_attempt_id,omitempty"`
 	Model          string `json:"model,omitempty"`
