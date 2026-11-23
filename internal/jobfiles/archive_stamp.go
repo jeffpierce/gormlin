@@ -1,0 +1,160 @@
+package jobfiles
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+)
+
+// ArchiveStampExt names jobs/archive/<id>.archived: the time the job was moved into the archive.
+// A rename keeps a file's own times, so nothing else says how long a job has been archived; the
+// delete policy counts from this file. placeDeferred writes it immediately before the envelope is
+// renamed into the archive (the envelope is the last file to move), under the store lock, so an
+// archived envelope never carries a time older than the move that put it there. Moving the job
+// back out removes it, and the next archive writes a new one. A job archived before this file
+// existed has none, and its archive time is unknown (ErrArchiveAgeUnknown): it is never deleted by age.
+const ArchiveStampExt = ".archived"
+
+type archiveStamp struct {
+	ArchivedAt time.Time `json:"archived_at"`
+}
+
+// Why DeleteArchived-style commits refuse. Each is a plain fact about the job's placement now.
+var (
+	ErrNotArchived         = errors.New("the job is not in the archive")
+	ErrArchiveAgeUnknown   = errors.New("the job's archive time is not recorded")
+	ErrArchivedTooRecently = errors.New("the job was archived more recently than the delete age")
+)
+
+// UseClock replaces the clock the archive stamp reads (time.Now by default). Composition never calls it.
+func (s *Store) UseClock(now func() time.Time) {
+	s.mu.Lock()
+	s.clock = now
+	s.mu.Unlock()
+}
+
+func (s *Store) nowLocked() time.Time {
+	if s.clock != nil {
+		return s.clock().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func archiveStampRel(id string) string { return ArchiveFolder + "/" + id + ArchiveStampExt }
+
+// writeArchiveStampLocked records that id is being archived now. The caller holds mu.
+func (s *Store) writeArchiveStampLocked(id string) error {
+	return s.files.WriteJSON(archiveStampRel(id), archiveStamp{ArchivedAt: s.nowLocked()})
+}
+
+// removeArchiveStampLocked removes the stamp; a stamp that is already gone is fine. The caller holds mu.
+func (s *Store) removeArchiveStampLocked(id string) error {
+	return s.files.Remove(archiveStampRel(id))
+}
+
+// archivedAtLocked reads when id was archived. ErrArchiveAgeUnknown says no readable stamp exists.
+func (s *Store) archivedAtLocked(id string) (time.Time, error) {
+	var stamp archiveStamp
+	switch err := s.files.ReadJSON(archiveStampRel(id), &stamp); {
+	case errors.Is(err, os.ErrNotExist):
+		return time.Time{}, ErrArchiveAgeUnknown
+	case err != nil:
+		return time.Time{}, fmt.Errorf("%w: %v", ErrArchiveAgeUnknown, err)
+	case stamp.ArchivedAt.IsZero():
+		return time.Time{}, ErrArchiveAgeUnknown
+	}
+	return stamp.ArchivedAt, nil
+}
+
+// ArchivedAt says when the archived job id was moved into the archive. It is an observation for a
+// report; a deletion decides under the lock itself (DeleteVerification.CommitArchived).
+func (s *Store) ArchivedAt(ctx context.Context, id string) (time.Time, error) {
+	finish, err := s.beginUse()
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer finish()
+	if _, err := path(id); err != nil {
+		return time.Time{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return time.Time{}, err
+	}
+	if _, folder, err := s.readRetainedLocked(id); err != nil {
+		return time.Time{}, err
+	} else if folder != ArchiveFolder {
+		return time.Time{}, ErrNotArchived
+	}
+	return s.archivedAtLocked(id)
+}
+
+// archiveGate is what a deletion that may only remove an archived job requires, checked under mu.
+type archiveGate struct{ before time.Time }
+
+// check refuses unless the envelope in folder is archived and was archived before the gate's time.
+func (g *archiveGate) check(s *Store, id, folder string) error {
+	if g == nil {
+		return nil
+	}
+	if folder != ArchiveFolder {
+		return fmt.Errorf("job %s: %w", id, ErrNotArchived)
+	}
+	at, err := s.archivedAtLocked(id)
+	if err != nil {
+		return fmt.Errorf("job %s: %w", id, err)
+	}
+	if !at.Before(g.before) {
+		return fmt.Errorf("job %s: %w (archived %s)", id, ErrArchivedTooRecently, at.Format(time.RFC3339))
+	}
+	return nil
+}
+
+// ArchiveStampRow is one archived job and when it was archived.
+type ArchiveStampRow struct {
+	ID string
+	At time.Time
+}
+
+// ArchiveStamps lists every archive stamp, and says how many archived envelopes have none (archived
+// before the stamp existed: their age is unknown). It reads names and the small stamp files only, never an
+// envelope, and holds no lock: a stamp is written whole by rename. It is how the storage sweep picks what
+// may be due; the deletion itself decides again, under the lock, from the stamp as it is then.
+func (s *Store) ArchiveStamps(ctx context.Context) (rows []ArchiveStampRow, unstamped int, err error) {
+	finish, err := s.beginUse()
+	if err != nil {
+		return nil, 0, err
+	}
+	defer finish()
+	stamps, err := s.files.List(ArchiveFolder, ArchiveStampExt)
+	if err != nil {
+		return nil, 0, err
+	}
+	envelopes, err := s.files.List(ArchiveFolder, ".json")
+	if err != nil {
+		return nil, 0, err
+	}
+	stamped := make(map[string]bool, len(stamps))
+	for _, name := range stamps {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, err
+		}
+		id := strings.TrimSuffix(name, ArchiveStampExt)
+		var stamp archiveStamp
+		if s.files.ReadJSON(ArchiveFolder+"/"+name, &stamp) != nil || stamp.ArchivedAt.IsZero() {
+			continue // unreadable or empty: its age is unknown, so it is never due
+		}
+		stamped[id] = true
+		rows = append(rows, ArchiveStampRow{ID: id, At: stamp.ArchivedAt})
+	}
+	for _, name := range envelopes {
+		if !stamped[strings.TrimSuffix(name, ".json")] {
+			unstamped++
+		}
+	}
+	return rows, unstamped, nil
+}

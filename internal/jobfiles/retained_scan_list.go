@@ -60,7 +60,7 @@ func (s *Store) listRetained(ctx context.Context) (retainedListing, error) {
 }
 
 // visitRetained visits every listed entry in listing order, home by home.
-func (s *Store) visitRetained(ctx context.Context, listing retainedListing, kind string, visit func(RetainedEntry) error, counts *RetainedScanCounts) error {
+func (s *Store) visitRetained(ctx context.Context, listing retainedListing, kind string, withArchive bool, visit func(RetainedEntry) error, counts *RetainedScanCounts) error {
 	listed := make(map[string]struct{}, len(listing.placedIn))
 	for i, folder := range retainedHomes {
 		for _, entry := range listing.homes[i] {
@@ -68,6 +68,14 @@ func (s *Store) visitRetained(ctx context.Context, listing retainedListing, kind
 				return err
 			}
 			name := entry.Name()
+			if !withArchive && folder == ArchiveFolder {
+				// Named, not opened: what other scans kept of it stays kept.
+				if id, ok := strings.CutSuffix(name, ".json"); ok && validID.MatchString(id) && !entry.IsDir() {
+					counts.ArchivedSkipped++
+					listed[scanKey(folder, id)] = struct{}{}
+				}
+				continue
+			}
 			if !strings.HasSuffix(name, ".json") {
 				if strings.HasSuffix(strings.ToLower(name), ".json") {
 					if err := visit(RetainedEntry{Archived: folder == ArchiveFolder, Problem: RetainedInvalidIdentity, Err: errors.New("retained job filename is not canonical")}); err != nil {

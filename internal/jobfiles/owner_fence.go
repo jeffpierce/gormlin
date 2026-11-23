@@ -135,6 +135,18 @@ func (s *Store) BeginDeleteVerification(id string) (*DeleteVerification, error) 
 // notification must be called after all outer locks are released, even when
 // err reports a partially completed sidecar removal.
 func (v *DeleteVerification) Commit(expected Job, by string) (notify func(), err error) {
+	return v.commit(expected, by, nil)
+}
+
+// CommitArchived is Commit for a deletion that may only remove a job that is archived right now and was
+// archived before the given time. Both are decided under the store lock that places the job, so a job
+// restored or archived again after the caller looked is refused (ErrNotArchived, ErrArchivedTooRecently,
+// ErrArchiveAgeUnknown) and nothing is removed.
+func (v *DeleteVerification) CommitArchived(expected Job, by string, archivedBefore time.Time) (notify func(), err error) {
+	return v.commit(expected, by, &archiveGate{before: archivedBefore})
+}
+
+func (v *DeleteVerification) commit(expected Job, by string, gate *archiveGate) (notify func(), err error) {
 	s := v.store
 	v.state.mu.Lock()
 	if v.consumed {
@@ -150,7 +162,7 @@ func (v *DeleteVerification) Commit(expected Job, by string) (notify func(), err
 	if expected.ID != v.id || v.state.active != 0 || v.state.placement != nil || v.state.revision != v.revision {
 		return nil, fmt.Errorf("job %s owner work changed while deletion was verified; retry deletion", v.id)
 	}
-	return s.deleteRetainedDeferred(v.id, by, &expected)
+	return s.deleteRetainedDeferred(v.id, by, &expected, gate)
 }
 
 // Cancel releases an unused verification snapshot.

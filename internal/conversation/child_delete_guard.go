@@ -14,7 +14,9 @@ import (
 // result that was never delivered to its parent does not hold the deletion: the
 // child's own job file keeps the result, and the log names what was undelivered.
 // Only a child that is still running a turn, or a record that cannot be read,
-// stops it.
+// stops it. An unattended delete (the storage sweep, jobfiles.UnattendedDelete) is
+// stricter: a result that cannot be shown to have reached its parent refuses it, because
+// a timer must never remove the only copy; a person's own delete stays log-only.
 func (s *Store) VerifyChildJobDeletion(ctx context.Context, job jobfiles.Job) error {
 	var rec childOriginRecord
 	if err := json.Unmarshal(job.Body, &rec); err != nil {
@@ -30,7 +32,11 @@ func (s *Store) VerifyChildJobDeletion(ctx context.Context, job jobfiles.Job) er
 	if active {
 		return fmt.Errorf("the child still has an active turn")
 	}
-	if undelivered := s.undeliveredChildResults(ctx, rec); len(undelivered) > 0 && s.log != nil {
+	undelivered := s.undeliveredChildResults(ctx, rec)
+	if len(undelivered) > 0 && jobfiles.UnattendedDelete(ctx) {
+		return fmt.Errorf("the child's result is still owed to its parent, so it is kept: %s", strings.Join(undelivered, "; "))
+	}
+	if len(undelivered) > 0 && s.log != nil {
 		s.log.Info("conversation.child.job_delete_undelivered_results", "module", "conversation", "job_id", job.ID,
 			"child_conversation_id", rec.Admission.Child.ConversationID, "undelivered_results", len(undelivered),
 			"detail", strings.Join(undelivered, "; "),
@@ -111,6 +117,7 @@ func (s *Store) undeliveredOriginalResult(ctx context.Context, rec childOriginRe
 	}
 	return "no committed delivery to the parent found"
 }
+
 // JobDeleted invalidates refusal pages even when an archived child is absent
 // from the process-local roster. Its failure facts lived in this envelope.
 func (s *Store) JobDeleted(job jobfiles.Job) {

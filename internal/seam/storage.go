@@ -17,8 +17,9 @@ const (
 )
 
 // StorageSettings are the retention thresholds. Hours or days as the name says;
-// 0 means never. Archiving compresses a file out of the hot directories and keeps
-// it readable; deleting is permanent and only ever applies to what is archived.
+// 0 means never. Archiving moves a job's files out of the hot directories as they
+// are (nothing is compressed) and gzips a conversation's transcript; both stay
+// readable. Deleting is permanent and only ever applies to what is archived.
 type StorageSettings struct {
 	// Archive thresholds: how long after it finished (jobs) or was last written to (transcripts).
 	ArchiveCommandJobsAfterHours int `json:"archive_command_jobs_after_hours"`
@@ -131,8 +132,11 @@ type StorageSizesReply struct {
 	JobEnvelopes StorageAreaSize `json:"job_envelopes"` // job files in the hot directories
 	JobLogs      StorageAreaSize `json:"job_logs"`      // command output logs in the hot directories
 	Transcripts  StorageAreaSize `json:"transcripts"`   // conversation transcripts in the hot directories
-	Archive      StorageAreaSize `json:"archive"`       // everything archived (jobs and transcripts), compressed
-	ElapsedMS    int64           `json:"elapsed_ms"`
+	Archive      StorageAreaSize `json:"archive"`       // everything archived: job files moved as they are, transcripts gzipped
+	// ArchiveExpandedTemp is the temporary uncompressed copies of archived transcripts (transcripts/archive/expanded/),
+	// made for readers that need a seekable file and removed again later. It is not part of Archive.
+	ArchiveExpandedTemp StorageAreaSize `json:"archive_expanded_temp"`
+	ElapsedMS           int64           `json:"elapsed_ms"`
 }
 
 // StorageSweeper is the background cleanup service. The Admin route calls it for
