@@ -51,6 +51,11 @@ func (s *Service) tick() {
 		}
 		state := s.holds[run.RunID]
 		if err == nil && !time.Now().Before(state.until) {
+			// Work held for its goal starts at once, outside the admission pacing below.
+			stage = "goal_release"
+			_, err = s.cfg.Store.ReleaseGoalHeld(ctx, run.RunID)
+		}
+		if err == nil && !time.Now().Before(state.until) {
 			if remaining == 0 {
 				paced = true // this run may have dependents ready; they are admitted on the next pass
 			} else {
@@ -68,6 +73,7 @@ func (s *Service) tick() {
 			delete(s.holds, run.RunID)
 		}
 	}
+	s.goalHeld.Store(s.cfg.Store.HasGoalHeldWork())
 	switch {
 	case paced:
 		s.signal("admission_pacing", false) // the same page again, with fresh admissions

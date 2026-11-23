@@ -61,7 +61,7 @@ func (s *Store) stopRun(_ context.Context, cmd seam.DAGTaskCommand) (seam.DAGMut
 		return seam.DAGMutation{}, err
 	}
 	notices = append(notices, func() {
-		s.log.Info("DAG run Stop admitted", "module", "dag", "run_id", out.RunID, "command_id", out.CommandID, "disposition", out.Disposition,
+		s.log.Info("DAG run Stop admitted", "module", "dag", "receipt", true, "run_id", out.RunID, "command_id", out.CommandID, "disposition", out.Disposition,
 			"tasks_cancelled", cancelled, "run_state", runState)
 	})
 	return out, nil

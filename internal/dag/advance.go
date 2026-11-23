@@ -25,10 +25,8 @@ func (s *Store) Advance(ctx context.Context, runID seam.OpaqueID, limit int) (in
 	if err = s.advanceReviews(ctx, producer, runID); err != nil {
 		return 0, err
 	}
-	count, err := s.releaseGoalHeldTasks(ctx, producer, runID, limit)
-	if err != nil {
-		return count, err
-	}
+	// Tasks held for their goal are started by ReleaseGoalHeld, not paced here.
+	count := 0
 	ids, err := s.readyTaskIDs(runID)
 	if err != nil {
 		return count, err

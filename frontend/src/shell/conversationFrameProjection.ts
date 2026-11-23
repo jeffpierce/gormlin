@@ -177,6 +177,8 @@ function operationRows(frames: readonly ConversationFrame[], activeHostOperation
     const errorDetail = error === null ? '' : ` (${error.code}${error.message === '' ? '' : `: ${error.message}`})`;
     const detail = error?.code === 'ERR-REQUEST-LIMIT'
       ? `The next request was not sent because the limit was reached.${errorDetail}`
+      : error?.code === 'ERR-GOAL-NOT-ACTIVE'
+        ? `The next request was not sent because its goal is not active; it starts when the goal is resumed.${errorDetail}`
       : error?.code === 'ERR-POLICY-UNAVAILABLE'
         ? `The next request was not sent because request policy could not be checked.${errorDetail}`
         : error === null

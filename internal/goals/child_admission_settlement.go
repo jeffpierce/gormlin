@@ -63,7 +63,7 @@ func (s *Store) ActivateGoalChild(ctx context.Context, expected seam.GoalExecuti
 	if err != nil {
 		return err
 	}
-	if g.body.State != seam.GoalActive {
+	if seam.GoalHoldsWork(g.body.State) {
 		return refuse(seam.CodeJobConflict, "goals: goal is %s; child was not enrolled", g.body.State)
 	}
 	for _, child := range g.body.Children {

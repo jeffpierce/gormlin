@@ -29,6 +29,15 @@ func (s *Store) RecoverAdmissions(ctx context.Context, runID seam.OpaqueID) erro
 	if err = s.checkPreparedAdmissionRun(ctx, run); err != nil {
 		return err
 	}
+	// A stopped run's reserved attempt whose admission is over without a child has nothing to
+	// recover or cancel: settle it so the run can end (admission_stop_settle.go).
+	if changed, settleErr := s.settleStoppedUnadmitted(ctx, run); settleErr != nil {
+		return settleErr
+	} else if changed {
+		if run, err = s.admissionCopyRun(ctx, runID); err != nil {
+			return err
+		}
+	}
 	pending, uncertain := false, false
 	var preparedFailure string
 	for _, task := range run.Tasks {

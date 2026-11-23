@@ -66,7 +66,7 @@ func (a *Authority) captureGoalExecution(ctx context.Context, job *dispatchJob, 
 	}
 	reply, err := a.goalExecutions.CaptureGoalExecution(ctx, request)
 	if goalID, state, held := seam.GoalNotActiveOf(err); held {
-		// The goal is paused, blocked or out of budget: holding its new work is
+		// The goal is paused, stopped or out of budget: holding its new work is
 		// the product's rule, not a fault.
 		job.op.goalCaptureErr = err
 		log.Info("message: operation held until its goal is resumed", "receipt", true, "decision_point", "goal_snapshot_capture",
