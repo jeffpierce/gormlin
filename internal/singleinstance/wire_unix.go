@@ -98,6 +98,10 @@ func serveMacConnection(holder *Holder, conn net.Conn) {
 		_ = writeMacMessage(conn, "singleinstance:dropped")
 		return
 	}
+	if holder.shutdownReply(len(payload)) {
+		_ = writeMacMessage(conn, shuttingDownPayload)
+		return
+	}
 	delivered := holder.deliver(payload)
 	holder.log.Info("single instance activation received", "module", "singleinstance",
 		"receipt", true, "root_key", holder.names.Key, "payload_bytes", len(payload), "delivered", delivered)
@@ -112,33 +116,35 @@ func serveMacConnection(holder *Holder, conn net.Conn) {
 	_ = writeMacMessage(conn, ackPayload)
 }
 
-// Forward is read-only when no root owner exists. A held lock marks a live
-// owner during the short interval before its socket becomes available.
-func Forward(dataRoot, payload string, timeout time.Duration, log *slog.Logger) error {
+// ForwardPID is read-only when no root owner exists. A held lock marks a live
+// owner during the short interval before its socket becomes available. It
+// returns the primary's process id whenever its greeting was read (0
+// otherwise); a quitting primary answers ErrOwnerShuttingDown.
+func ForwardPID(dataRoot, payload string, timeout time.Duration, log *slog.Logger) (uint32, error) {
 	if log == nil {
 		log = slog.Default()
 	}
 	if len(payload) == 0 || len(payload) > maxPayloadBytes {
-		return errors.New("singleinstance: activation payload is empty or larger than the bounded limit")
+		return 0, errors.New("singleinstance: activation payload is empty or larger than the bounded limit")
 	}
 	names, _, err := unixNames(dataRoot, false)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return ErrNoPrimary
+			return 0, ErrNoPrimary
 		}
-		return err
+		return 0, err
 	}
 	lock, held, err := lockRoot(names, false)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return ErrNoPrimary
+			return 0, ErrNoPrimary
 		}
-		return err
+		return 0, err
 	}
 	if held {
 		_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
 		_ = lock.Close()
-		return ErrNoPrimary
+		return 0, ErrNoPrimary
 	}
 	if timeout <= 0 {
 		timeout = 2 * time.Second
@@ -151,32 +157,37 @@ func Forward(dataRoot, payload string, timeout time.Duration, log *slog.Logger) 
 			break
 		}
 		if time.Until(deadline) <= 0 {
-			return fmt.Errorf("singleinstance: primary socket unavailable after %s: %w", timeout, err)
+			return 0, fmt.Errorf("singleinstance: primary socket unavailable after %s: %w", timeout, err)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(deadline)
 	reader := bufio.NewReaderSize(conn, 256)
-	if _, err = readMacLine(reader); err != nil {
-		return err
+	greeting, err := readMacLine(reader)
+	if err != nil {
+		return 0, err
 	}
+	pid, _ := parseGreeting(greeting)
 	if err = writeMacMessage(conn, payload); err != nil {
-		return err
+		return pid, err
 	}
 	ack, err := readMacLine(reader)
 	if err != nil {
-		return err
+		return pid, err
 	}
 	if ack == noWindowPayload {
-		return ErrNoWindowOwner
+		return pid, ErrNoWindowOwner
+	}
+	if ack == shuttingDownPayload {
+		return pid, ErrOwnerShuttingDown
 	}
 	if ack != ackPayload {
-		return ErrForwardRefused
+		return pid, ErrForwardRefused
 	}
 	log.Info("single instance forwarded", "module", "singleinstance", "receipt", true,
 		"root_key", names.Key, "socket", names.Pipe, "payload_bytes", len(payload), "acknowledged", true)
-	return nil
+	return pid, nil
 }
 
 func writeMacMessage(w io.Writer, message string) error {

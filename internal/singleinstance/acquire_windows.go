@@ -82,15 +82,18 @@ func acquire(dataRoot string, log *slog.Logger, window bool) (*Holder, error) {
 	return holder, nil
 }
 
-// Forward hands payload to the running primary for dataRoot and waits for its
-// acknowledgement.
+// ForwardPID hands payload to the running primary for dataRoot and waits for
+// its acknowledgement. It returns the primary's process id whenever the
+// greeting was read (0 otherwise), also alongside an error, so a caller that
+// gives up can name the owner. A primary that is quitting answers with the
+// typed shutting_down reply and ErrOwnerShuttingDown is returned.
 //
 // Before writing the payload it reads the primary's process id from the pipe
 // and grants that process foreground rights. This process was started by the
 // operator's own click, so it holds the foreground privilege Windows will not
 // give the already-running host; without the grant the primary can raise its
 // window and still lose the foreground race, and the click would look ignored.
-func Forward(dataRoot, payload string, timeout time.Duration, log *slog.Logger) error {
+func ForwardPID(dataRoot, payload string, timeout time.Duration, log *slog.Logger) (uint32, error) {
 	started := time.Now()
 	if log == nil {
 		log = slog.Default()
@@ -100,49 +103,52 @@ func Forward(dataRoot, payload string, timeout time.Duration, log *slog.Logger) 
 	}
 	deadline := time.Now().Add(timeout)
 	if len(payload) == 0 || len(payload)+1 > maxPayloadBytes {
-		return errors.New("singleinstance: activation payload is empty or larger than the bounded limit")
+		return 0, errors.New("singleinstance: activation payload is empty or larger than the bounded limit")
 	}
 	if !utf8.ValidString(payload) {
-		return errors.New("singleinstance: activation payload is not valid UTF-8")
+		return 0, errors.New("singleinstance: activation payload is not valid UTF-8")
 	}
 	root, err := ResolveRoot(dataRoot)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	names := NamesFor(root)
 	pipe, err := dialPipe(names.Pipe, deadline)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer windows.CloseHandle(pipe)
 
 	observer := pipeIOObserver{log: log, rootKey: names.Key, side: "client"}
 	greeting, err := readMessage(pipe, "greeting_read", deadline, nil, observer)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	pid, ok := parseGreeting(greeting)
 	if ok {
 		grantForeground(pid, names.Key, log)
 	}
 	if !time.Now().Before(deadline) {
-		return fmt.Errorf("singleinstance: forward deadline expired after foreground grant: %w", context.DeadlineExceeded)
+		return pid, fmt.Errorf("singleinstance: forward deadline expired after foreground grant: %w", context.DeadlineExceeded)
 	}
 	if err = writeMessage(pipe, payload, "payload_write", deadline, nil, observer); err != nil {
-		return err
+		return pid, err
 	}
 	ack, err := readMessage(pipe, "ack_read", deadline, nil, observer)
 	if err != nil {
-		return err
+		return pid, err
 	}
 	if ack == noWindowPayload {
-		return ErrNoWindowOwner
+		return pid, ErrNoWindowOwner
+	}
+	if ack == shuttingDownPayload {
+		return pid, ErrOwnerShuttingDown
 	}
 	if ack != ackPayload {
-		return ErrForwardRefused
+		return pid, ErrForwardRefused
 	}
 	log.Info("single instance forwarded", "module", "singleinstance", "receipt", true,
 		"root_key", names.Key, "pipe", names.Pipe, "primary_pid", pid,
 		"payload_bytes", len(payload), "acknowledged", true, "elapsed_ms", time.Since(started).Milliseconds())
-	return nil
+	return pid, nil
 }

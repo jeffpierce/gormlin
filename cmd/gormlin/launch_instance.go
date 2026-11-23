@@ -2,10 +2,8 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/singleinstance"
 )
@@ -35,40 +33,10 @@ func claimWindowInstance(ctx context.Context, flags cliFlags, root string, log *
 	if payload == "" {
 		payload = singleinstance.FocusPayload
 	}
-	deadline := time.Now().Add(forwardDeadline)
-	for {
-		holder, err := singleinstance.Acquire(root, log)
-		if err != nil {
-			return nil, false, fmt.Errorf("claim profile instance: %w", err)
-		}
-		if holder.Primary() {
-			return holder, false, nil
-		}
-		if holder.Role() == singleinstance.RoleUnsupported {
-			_ = holder.Close()
-			return nil, false, errors.New("write-capable boot requires supported data-root ownership")
-		}
-		remaining := time.Until(deadline)
-		if remaining <= 0 {
-			_ = holder.Close()
-			return nil, false, errors.New("profile owner did not become ready before the launch handoff deadline")
-		}
-		err = singleinstance.Forward(root, payload, remaining, log)
-		_ = holder.Close()
-		if err == nil {
-			return holder, true, nil
-		}
-		// An owner can be between its atomic claim and listener creation. Only
-		// no-connection permits retry; a lost acknowledgement may have effects.
-		if !errors.Is(err, singleinstance.ErrNoPrimary) || !time.Now().Before(deadline) {
-			return nil, false, fmt.Errorf("forward launch to profile owner: %w", err)
-		}
-		select {
-		case <-ctx.Done():
-			return nil, false, ctx.Err()
-		case <-time.After(25 * time.Millisecond):
-		}
-	}
+	// An owner that is quitting answers shutting_down: wait for it to release
+	// the profile (bounded) and start normally; a still-held profile after the
+	// wait is shown to the person (launch_takeover.go).
+	return claimRestartOrLaunch(ctx, root, log, takeoverMode{prefix: "app.launch", payload: payload})
 }
 
 // An adoption claim survives directory publication. Transfer it to normal boot

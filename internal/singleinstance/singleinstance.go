@@ -15,8 +15,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // Role is which side of the single-instance rule this process is on.
@@ -48,6 +51,49 @@ var ErrForwardRefused = errors.New("singleinstance: the running host did not ack
 var ErrNoWindowOwner = errors.New("singleinstance: this data is owned by a writer without a window; stop that writer before opening a window")
 
 const noWindowPayload = "singleinstance:no_window"
+
+// shuttingDownPayload is the primary's typed answer to a forward that arrives
+// after it has begun to quit. The payload was NOT delivered: nothing will act
+// on it. The forwarder learns the owner is leaving and may wait for the root.
+const shuttingDownPayload = "singleinstance:shutting_down"
+
+// ErrOwnerShuttingDown means the primary answered the forward with the typed
+// shutting_down reply. It is not a failure of the pipe: the owner is quitting
+// and will release the root; the activation was not delivered to it.
+var ErrOwnerShuttingDown = errors.New("singleinstance: the running host is shutting down and did not take the activation")
+
+const greetingPrefix = "singleinstance:primary_pid="
+
+func greetingFor(pid uint32) string {
+	return greetingPrefix + strconv.FormatUint(uint64(pid), 10)
+}
+
+// parseGreeting reads the primary's process id. A greeting this process does
+// not recognise is reported as absent rather than guessed at.
+func parseGreeting(greeting string) (uint32, bool) {
+	rest, found := strings.CutPrefix(greeting, greetingPrefix)
+	if !found {
+		return 0, false
+	}
+	pid, err := strconv.ParseUint(strings.TrimSpace(rest), 10, 32)
+	if err != nil {
+		return 0, false
+	}
+	return uint32(pid), true
+}
+
+// Forward hands payload to the running primary and waits for its
+// acknowledgement. See ForwardPID for the typed outcomes.
+func Forward(dataRoot, payload string, timeout time.Duration, log *slog.Logger) error {
+	_, err := ForwardPID(dataRoot, payload, timeout, log)
+	return err
+}
+
+// Probe asks the running primary for its process id without delivering any
+// activation. pid is 0 when the owner did not answer within timeout.
+func Probe(dataRoot string, timeout time.Duration, log *slog.Logger) (uint32, error) {
+	return ForwardPID(dataRoot, pingPayload, timeout, log)
+}
 
 // maxPayloadBytes bounds one newline-terminated forwarded message, including
 // the terminator. An activation identity is a bounded event-coordinate string,

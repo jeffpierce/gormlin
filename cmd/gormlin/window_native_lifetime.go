@@ -109,6 +109,7 @@ func (w *windowStartup) closeNative(ctx context.Context) error {
 	return err
 }
 func (w *windowStartup) shutdown() error {
+	w.announceShutdown(true)
 	// Error/partial-startup callers retain the same graph and continue observing
 	// its attempt. Explicit Stay is the only path that returns to live admission.
 	for {
@@ -153,6 +154,7 @@ func (w *windowStartup) runWindowLifetime(requests context.Context, host *cef.Ho
 			reason = "shell-renderer-unrecoverable"
 			lost = nil
 		}
+		w.announceShutdown(true)
 		for {
 			ctx, cancel := context.WithTimeout(context.Background(), windowCloseTimeout)
 			err := w.closeNative(ctx)
@@ -165,6 +167,7 @@ func (w *windowStartup) runWindowLifetime(requests context.Context, host *cef.Ho
 					w.log.Info("app.restart.declined", "module", "singleinstance", "receipt", true, "cause", "page_close_declined")
 					recordExitRunning() // the restart did not happen; a later crash must not read as one
 				}
+				w.announceShutdown(false)
 				break
 			}
 			// Observation budgets are not quit decisions. Keep the shell, callbacks,

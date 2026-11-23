@@ -8,8 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strconv"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -21,26 +19,6 @@ import (
 // is what makes a short read detectable on both sides instead of silently
 // truncating an event identity.
 const messageTerminator = '\n'
-
-const greetingPrefix = "singleinstance:primary_pid="
-
-func greetingFor(pid uint32) string {
-	return greetingPrefix + strconv.FormatUint(uint64(pid), 10)
-}
-
-// parseGreeting reads the primary's process id. A greeting this process does
-// not recognise is reported as absent rather than guessed at.
-func parseGreeting(greeting string) (uint32, bool) {
-	rest, found := strings.CutPrefix(greeting, greetingPrefix)
-	if !found {
-		return 0, false
-	}
-	pid, err := strconv.ParseUint(strings.TrimSpace(rest), 10, 32)
-	if err != nil {
-		return 0, false
-	}
-	return uint32(pid), true
-}
 
 // dialPipe retries only the busy case and shares Forward's absolute deadline.
 // ERROR_FILE_NOT_FOUND remains an immediate ErrNoPrimary so only a genuine
