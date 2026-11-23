@@ -1,0 +1,101 @@
+#!/usr/bin/env node
+// Witness harness: drives real UI controls of the Linux Gormlin build in WSL.
+//
+//   node tools/witness/ui-controls.mjs [--scenarios stop,background,send-now,dag-stop,...|all]
+//        [--pkg <dir with gormlin + cef>] [--out <dir>] [--port <free port, default OS-chosen>]
+//        [--data-root ~/.gormlin-witness] [--keep-data] [--app-args "--debug=bridge,dag"]
+//
+// What it starts (all scratch, all loopback): Xvfb on a free display, a scripted
+// OpenAI-compatible model (mock-model.mjs), the Linux build with its own
+// --data-root and --remote-listen, and a headless Chromium (Playwright) that
+// opens the remote view of the same React bundle. See tools/witness/README.md.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { startXvfb, startApp, HostLog, sleep, freePort } from './lib.mjs';
+import { startMockModel } from './mock-model.mjs';
+import { scenarios } from './scenarios.mjs';
+
+const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? dflt : (process.argv[i + 1] ?? true); };
+const flag = (name) => process.argv.includes(`--${name}`);
+const home = os.homedir();
+
+if (process.platform !== 'linux') throw new Error('ui-controls.mjs runs inside WSL/Linux only');
+const newestBuild = () => {
+  const cache = path.join(home, '.cache');
+  const dirs = fs.readdirSync(cache).filter((d) => d.startsWith('gormlin-linux-build-')).sort();
+  for (const d of dirs.reverse()) { const p = path.join(cache, d, 'package', 'Gormlin'); if (fs.existsSync(path.join(p, 'gormlin'))) return p; }
+  throw new Error('no Linux build found under ~/.cache/gormlin-linux-build-*; run tools/build-linux.sh first');
+};
+const pkg = arg('pkg', newestBuild());
+const dataRoot = arg('data-root', path.join(home, '.gormlin-witness'));
+const port = arg('port', null) ? Number(arg('port', 0)) : await freePort();
+const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+const outDir = arg('out', path.join(home, 'gormlin-witness-out', stamp));
+const asked = String(arg('scenarios', 'all'));
+const names = asked === 'all' ? Object.keys(scenarios) : asked.split(',').filter(Boolean);
+for (const n of names) if (!scenarios[n]) throw new Error(`unknown scenario ${n}; have ${Object.keys(scenarios).join(', ')}`);
+// This script wipes its data root; it only ever does that to a root named for the witness.
+if (!/witness|scratch/i.test(path.basename(dataRoot))) throw new Error(`refusing data root ${dataRoot}: its name must contain "witness" or "scratch"`);
+if (!flag('keep-data')) fs.rmSync(dataRoot, { recursive: true, force: true });
+fs.mkdirSync(outDir, { recursive: true });
+
+const tools = process.env.WITNESS_TOOLS || path.join(home, 'gormlin-witness-tools');
+const { chromium } = createRequire(`${tools}/`)('playwright-core'); // npm i playwright-core && npx playwright-core install chromium, in that folder
+
+console.log(`pkg=${pkg}\ndata_root=${dataRoot}\nout=${outDir}\nscenarios=${names.join(',')}`);
+const xvfb = await startXvfb();
+const mock = await startMockModel({ logPath: path.join(outDir, 'mock-model.jsonl') });
+// bridge and dag log their route lines (request arrived / served / recorded) only when enabled.
+const extraArgs = String(arg('app-args', '--debug=bridge,dag')).split(/\s+/).filter(Boolean);
+const app = await startApp({ pkg, dataRoot, port, display: xvfb.display, outDir, extraArgs });
+console.log(`display=${xvfb.display} mock=http://127.0.0.1:${mock.port}/v1 app=http://127.0.0.1:${port} app_args=${app.args.join(' ')}`);
+const browser = await chromium.launch();
+const results = [];
+let failed = false;
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  let n = 0;
+  const shot = async (label) => { const f = path.join(outDir, `${String(++n).padStart(2, '0')}-${label}.png`); await page.screenshot({ path: f }); console.log(`screenshot ${f}`); };
+  const ctx = { page, log: new HostLog(dataRoot), shot, results, mock, mockLog: path.join(outDir, 'mock-model.jsonl') };
+  await page.goto(`http://127.0.0.1:${port}/`);
+  await connectModel(ctx);
+  for (const name of names) {
+    console.log(`\n=== scenario ${name} ===`);
+    try { await scenarios[name](ctx); } catch (e) { failed = true; console.log(`scenario ${name} FAILED: ${e.message}`); await shot(`${name}-failed`).catch(() => {}); }
+  }
+} finally {
+  await browser.close();
+  await app.stop();
+  xvfb.stop();
+  mock.server.close();
+  fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify(results, null, 1));
+  fs.copyFileSync(path.join(dataRoot, 'logs', 'gormlin.log.jsonl'), path.join(outDir, 'gormlin.log.jsonl'));
+  console.log(`\nresults.json, gormlin.log.jsonl and screenshots are in ${outDir}`);
+}
+process.exit(failed ? 1 : 0);
+
+// Onboarding: add the scripted model as a custom OpenAI-compatible host (no price,
+// loopback) and choose it. A kept data root that already has it skips this.
+async function connectModel(ctx) {
+  const { page } = ctx;
+  // The shell mounts under the first-run page for a moment, so let the page settle before choosing.
+  await page.getByLabel('Message', { exact: true }).or(page.getByText('Set up your provider')).first().waitFor();
+  await sleep(3000);
+  if (await page.getByText('Set up your provider').isVisible()) {
+    await page.locator('select').first().selectOption('compat:custom');
+    await page.getByPlaceholder('https://host.example/v1').fill(`http://127.0.0.1:${ctx.mock.port}/v1`);
+    await page.locator('input[id$="-name"]').fill('Witness mock');
+    await page.getByPlaceholder('API key').fill('witness-not-a-secret');
+    await page.locator('input[type=radio][value=unpriced]').check();
+    await ctx.shot('onboarding-filled');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByLabel('Message', { exact: true }).waitFor({ timeout: 30000 });
+    await sleep(3000);
+  }
+  await page.getByRole('button', { name: /Message model/ }).click();
+  await page.getByRole('button', { name: /witness-model/ }).first().click();
+  await sleep(800);
+  await ctx.shot('model-chosen');
+}
