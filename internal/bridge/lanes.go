@@ -137,7 +137,7 @@ func (l *Lanes) dispatch(which seam.AdmissionLane, key, corr string, job func(co
 		l.workWg.Add(1) // fenced against Retire by mu and l.closed
 	}
 	l.mu.Unlock()
-	l.log.Info("job.admitted", seam.LogKeyModule, string(module), "lane", string(which),
+	l.log.Debug("job.admitted", seam.LogKeyModule, string(module), "lane", string(which),
 		"correlation_id", corr, "schema", mark.schema, "key", keyLabel(key), "queued_behind", depth)
 	if spawn {
 		go l.work(j)
