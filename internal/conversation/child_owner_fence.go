@@ -87,7 +87,7 @@ func (s *Store) validateRetainedParentChild(id seam.OpaqueID, parent seam.Conver
 	if err = checkPendingChildCaptureOrigin(root, id); err != nil {
 		return err
 	}
-	if !found || !reflect.DeepEqual(projected.Admission, rec.Admission) || !reflect.DeepEqual(projected.Command, rec.Command) {
+	if !found || !reflect.DeepEqual(projected.Admission, rec.Admission) || !sameChildCommand(projected, rec) {
 		return admissionConflict("parent_work_origin_changed", "The parent child assignment changed; retry.")
 	}
 	return nil
@@ -152,7 +152,7 @@ func (s *Store) validateRetainedChildCapture(producer *WorkProducer, command sea
 		projected, found = st.recoveredOrigins[origin]
 	}
 	st.mu.Unlock()
-	if !found || !reflect.DeepEqual(projected.Admission, retained.Admission) || !reflect.DeepEqual(projected.Command, retained.Command) {
+	if !found || !reflect.DeepEqual(projected.Admission, retained.Admission) || !sameChildCommand(projected, retained) {
 		return admissionConflict("retained_child_changed", "The child assignment changed while the result was being captured. Retry after recovery.")
 	}
 	var saved *seam.ChildResultObservation

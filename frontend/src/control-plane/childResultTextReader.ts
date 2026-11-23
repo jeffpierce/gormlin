@@ -5,12 +5,13 @@ import type { ChildResultObservation } from '../bridge/generated/childResult.gen
 import type { ConversationCoordinate, DAGResultRef } from '../bridge/generated/dag.gen';
 import { markdownLinePlainText } from './markdownLinePlainText';
 
-export interface ChildResultTextTarget { readonly result: DAGResultRef; readonly child: ConversationCoordinate }
+/** `includeRun` reads the whole run (the saved-response detail); a row or preview needs only the final answer and leaves it off. */
+export interface ChildResultTextTarget { readonly result: DAGResultRef; readonly child: ConversationCoordinate; readonly includeRun?: boolean }
 export type ChildResultTextState = { readonly phase: 'idle' | 'queued' | 'reading' | 'ready' | 'error'; readonly texts?: readonly string[]; readonly previewTexts?: readonly string[]; readonly images?: readonly Extract<ToolResultBlock, { kind: 'image' }>[]; readonly error?: string };
-export const childResultTextKey = ({ result, child }: ChildResultTextTarget): string => JSON.stringify([
+export const childResultTextKey = ({ result, child, includeRun }: ChildResultTextTarget): string => JSON.stringify([
   result.result_id, result.receipt_id, result.outcome, result.source.kind, result.source.operation_id, result.source.receipt_id,
   result.source.decision_command_id ?? '', result.source.recovery_event_id ?? '',
-  child.conversation_id, child.standing_agent_id, child.head_id, child.generation,
+  child.conversation_id, child.standing_agent_id, child.head_id, child.generation, includeRun === true,
 ]);
 
 function assistantTexts(response: unknown): readonly string[] {
@@ -99,7 +100,7 @@ export class ChildResultTextReader {
   private readonly entries = new Map<string, ChildResultTextEntry>();
   private readonly queue: ChildResultTextEntry[] = [];
   private reading = 0;
-  constructor(private readonly read: (id: string) => Promise<ChildResultObservation>) {}
+  constructor(private readonly read: (id: string, includeRun: boolean) => Promise<ChildResultObservation>) {}
   entry(target: ChildResultTextTarget): ChildResultTextEntry {
     const key = childResultTextKey(target), existing = this.entries.get(key);
     if (existing) { this.entries.delete(key); this.entries.set(key, existing); return existing; }
@@ -119,7 +120,7 @@ export class ChildResultTextReader {
       const entry = this.queue.shift()!;
       if (entry.state.phase !== 'queued' || entry.demand === 0) continue;
       this.reading++; entry.publish({ phase: 'reading' });
-      void Promise.resolve().then(() => this.read(entry.target.result.result_id)).then((observed) => {
+      void Promise.resolve().then(() => this.read(entry.target.result.result_id, entry.target.includeRun === true)).then((observed) => {
         validate(observed, entry.target); entry.publish({ phase: 'ready', texts: assistantTexts(observed.response), previewTexts: finalAssistantTexts(observed), images: finalAssistantImages(observed) });
       }).catch((cause: unknown) => entry.publish({ phase: 'error', error: typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string' ? cause.message : 'The saved result could not be read.' }))
         .finally(() => { this.reading--; this.prune(); this.pump(); });

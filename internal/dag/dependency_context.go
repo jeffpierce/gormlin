@@ -67,7 +67,10 @@ const dependencyTranscriptNote = "The predecessor's full transcript is not inclu
 func shapeDependency(run *runDoc, dep seam.DAGDependencyRef, key string, obs seam.ChildResultObservation) dependencyItem {
 	it := dependencyItem{Ref: dep, TaskKey: key, Source: obs.Source, Outcome: obs.Outcome, ChildConversationID: obs.Child.ConversationID,
 		Transcript: dependencyTranscript{Note: dependencyTranscriptNote}}
-	if obs.Response != nil {
+	if k := obs.ResponseKept; k != nil {
+		// The run is in the child's transcript; its counts were taken when it was cut out of the result.
+		it.Transcript.Bytes, it.Transcript.Blocks, it.Transcript.ToolCalls, it.Transcript.ToolResults = k.Bytes, k.Blocks, k.ToolCalls, k.ToolResults
+	} else if obs.Response != nil {
 		if raw, err := json.Marshal(obs.Response); err == nil {
 			it.Transcript.Bytes = len(raw)
 		}

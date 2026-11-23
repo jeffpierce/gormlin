@@ -38,6 +38,9 @@ type childOriginRecord struct {
 	// RestartSettled is written once, by the first start after the process
 	// that ran the child ended (child_start_settle.go).
 	RestartSettled *childRestartSettlement `json:"restart_settled,omitempty"`
+	// InputKept is set when Command.Input was replaced by a stub because the
+	// brief is kept in the child's transcript (child_command_match.go).
+	InputKept *childInputKept `json:"input_kept,omitempty"`
 }
 
 // childState is a Store's in-process child bookkeeping. The assignment, its

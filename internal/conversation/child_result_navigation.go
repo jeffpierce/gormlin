@@ -55,7 +55,11 @@ func (s *Store) ReadChildResultObservation(ctx context.Context, request seam.Chi
 	if err != nil {
 		return out, err
 	}
-	return readChildResult(ctx, producer, request.ResultID)
+	out, err = readChildResult(ctx, producer, request.ResultID)
+	if err != nil || !request.IncludeRun {
+		return out, err
+	}
+	return s.withChildRun(ctx, out), nil
 }
 
 func (s *Store) parentWakeMessageID(ctx context.Context, producer *WorkProducer, origin seam.OpaqueID) (seam.OpaqueID, error) {

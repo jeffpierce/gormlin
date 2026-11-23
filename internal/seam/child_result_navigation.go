@@ -34,6 +34,10 @@ type ChildResultNavigationReader interface {
 type ChildResultObservationRequest struct {
 	Endpoint SurfaceEndpoint `json:"endpoint"`
 	ResultID OpaqueID        `json:"result_id"`
+	// IncludeRun asks for the child's whole run in Response, read from its
+	// transcript. Without it a result whose run is kept there comes back with
+	// its final segment only, which is all a list row or preview needs.
+	IncludeRun bool `json:"include_run,omitempty"`
 }
 
 type ChildResultObservationReader interface {
@@ -51,4 +55,5 @@ type ChildResultReadRequest struct {
 	AfterSequence        int64    `json:"after_sequence,omitempty"`
 	CursorEpoch          OpaqueID `json:"cursor_epoch,omitempty"`
 	Limit                int      `json:"limit,omitempty"`
+	IncludeRun           bool     `json:"include_run,omitempty"`
 }
