@@ -55,6 +55,7 @@ type Store struct {
 	rec        outputRecorder
 	log        *slog.Logger
 	appendLine func(string, any) error
+	scan       scanRetainedFunc // reads retained command jobs for the quota
 
 	mu   sync.Mutex
 	live map[seam.JobTarget]*capture
@@ -80,15 +81,19 @@ func NewStore(l *homes.Homes, _ objects.Store, jobs seam.JobRepository, log *slo
 	var files *filestore.Store
 	var placement *jobfiles.Store
 	var appendLine func(string, any) error
+	var scan scanRetainedFunc
 	if l != nil {
 		files = l.Files
 		placement = l.Jobs
+		if placement != nil {
+			scan = placement.ScanRetainedKind
+		}
 		if files != nil {
 			appendLine = files.AppendJSONL
 		}
 	}
 	rec, _ := jobs.(outputRecorder)
-	return &Store{files: files, placement: placement, jobs: jobs, rec: rec, appendLine: appendLine, log: log.With("module", "jobs", "component", "output"), live: map[seam.JobTarget]*capture{}}
+	return &Store{files: files, placement: placement, jobs: jobs, rec: rec, appendLine: appendLine, scan: scan, log: log.With("module", "jobs", "component", "output"), live: map[seam.JobTarget]*capture{}}
 }
 
 func validTarget(target seam.JobTarget) bool {
@@ -154,8 +159,11 @@ func (s *Store) Open(ctx context.Context, target seam.JobTarget, owner seam.Host
 			releaseQuota()
 		}
 	}()
-	if err = s.seedQuota(ctx, quota, nil); err != nil {
-		return nil, err
+	// Opening never waits for the reading of retained jobs: this capture
+	// reserves against the total so far and the reading adds what it finds.
+	if quota.noteOpen(target.JobID) {
+		s.log.Info("job output capture opened before quota reading finished", "job_id", target.JobID, "job_attempt_id", target.JobAttemptID,
+			"effect", "captures reserve against the total so far; the background reading adds retained jobs' reservations when it lands")
 	}
 	c := newCapture(s, target)
 	c.quota = quota

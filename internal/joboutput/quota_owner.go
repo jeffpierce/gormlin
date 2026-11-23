@@ -1,7 +1,6 @@
 package joboutput
 
 import (
-	"context"
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -11,10 +10,15 @@ import (
 // last until final coverage has been retained, including uncertain outcomes.
 type quotaOwner struct {
 	mu            sync.Mutex
-	refs          int // protected by outputQuotas
-	seeded        bool
-	seeding       chan struct{}
-	bytes, chunks int64
+	refs          int   // protected by outputQuotas
+	seeded        bool  // the background reading of retained jobs has landed
+	reading       bool  // a reading is in flight; one reader per authority
+	earlyLogged   bool  // the open-before-reading line is logged once per boot
+	bytes, chunks int64 // reserved so far: this process's captures, plus the reading once it lands
+	// mine holds jobs this process opened a capture for while the reading ran.
+	// Their reservations are already in bytes/chunks, so the reading must not
+	// add what it finds of them again. It is dropped when the reading lands.
+	mine map[seam.OpaqueID]struct{}
 }
 
 var outputQuotas = struct {
@@ -47,51 +51,71 @@ func retainOutputQuota(authority string) (*quotaOwner, func(), error) {
 	}, nil
 }
 
-// seed has a single in-flight reader per authority, but never keeps a quota
-// mutex over storage I/O. Waiters can cancel without cancelling that reader.
-func (q *quotaOwner) seed(ctx context.Context, read func() (int64, int64, error)) error {
-	for {
-		q.mu.Lock()
-		if q.seeded {
-			q.mu.Unlock()
-			return nil
-		}
-		if wait := q.seeding; wait != nil {
-			q.mu.Unlock()
-			select {
-			case <-wait:
-				continue
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
-		q.seeding = make(chan struct{})
-		wait := q.seeding
-		q.mu.Unlock()
-		return q.readSeed(read, wait)
+// beginReading claims the single reading of retained jobs. It is false when a
+// reading is in flight or has landed.
+func (q *quotaOwner) beginReading() bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.seeded || q.reading {
+		return false
 	}
+	q.reading = true
+	return true
 }
 
-func (q *quotaOwner) readSeed(read func() (int64, int64, error), wait chan struct{}) (err error) {
-	defer func() {
-		q.mu.Lock()
-		q.seeding = nil
-		close(wait)
-		q.mu.Unlock()
-	}()
-	bytes, chunks, err := read()
-	if err == nil {
-		q.mu.Lock()
-		q.bytes, q.chunks, q.seeded = bytes, chunks, true
-		q.mu.Unlock()
-	}
-	return err
+func (q *quotaOwner) endReading() {
+	q.mu.Lock()
+	q.reading = false
+	q.mu.Unlock()
 }
 
+// noteOpen records that this process opened a capture for job. It reports
+// true once per owner when the capture opened before the reading landed.
+func (q *quotaOwner) noteOpen(job seam.OpaqueID) (early bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.seeded {
+		return false
+	}
+	if q.mine == nil {
+		q.mine = make(map[seam.OpaqueID]struct{})
+	}
+	q.mine[job] = struct{}{}
+	early = !q.earlyLogged
+	q.earlyLogged = true
+	return early
+}
+
+func (q *quotaOwner) isMine(job seam.OpaqueID) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	_, ok := q.mine[job]
+	return ok
+}
+
+// land adds what the reading found of jobs this process did not open to the
+// total so far, and returns the totals. Captures never wait for it.
+func (q *quotaOwner) land(found map[string]seedJob) (bytes, chunks int64) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for id, job := range found {
+		if _, mine := q.mine[seam.OpaqueID(id)]; mine {
+			continue
+		}
+		q.bytes += job.bytes
+		q.chunks += job.chunks
+	}
+	q.seeded, q.mine = true, nil
+	return q.bytes, q.chunks
+}
+
+// reserve never waits for the reading of retained jobs: it spends against the
+// total so far. The bound is enforced against that total, and against the
+// whole once the reading lands.
 func (q *quotaOwner) reserve(bytes int64) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if !q.seeded || q.bytes > seam.JobOutputTotalBytes-bytes || q.chunks >= seam.JobOutputTotalChunks {
+	if q.bytes > seam.JobOutputTotalBytes-bytes || q.chunks >= seam.JobOutputTotalChunks {
 		return false
 	}
 	q.bytes += bytes
