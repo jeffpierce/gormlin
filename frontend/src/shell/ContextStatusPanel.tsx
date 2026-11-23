@@ -20,6 +20,9 @@ type ContextAction = { readonly actionNote: string; readonly navigation?: Naviga
 function statusText(value: ContextStatusReply | null): string {
   const predecessor = value?.predecessor_rollover;
   const rollover = value?.rollover;
+  // The host records a cause on a started or handoff_ready rollover that could not go on; it never sets phase
+  // 'failed' today. Show the cause, or the tab says 'being prepared' forever.
+  if (rollover && rollover.phase !== 'committed' && rollover.cause) return `Handoff could not finish: ${rollover.cause}`;
   if (rollover?.phase === 'started') return 'Handoff requested. The current conversation is finishing its closeout.';
   if (rollover?.phase === 'handoff_ready') return 'Closeout saved. The successor conversation is being prepared.';
   if (rollover?.phase === 'committed') return 'Handoff complete. The successor conversation is ready.';
@@ -177,7 +180,7 @@ export function useContextStatusPanel({ client, conversation, onSendIntent, onOp
           <button type="button" className="target-size" onClick={() => openRelated(conversationID, predecessorRollover.predecessor.conversation_id)}>Open predecessor</button>
         </div>}
         {rollover && <p className="contextStatus__meta">Handoff {rollover.command_id} · {rollover.phase}</p>}
-        {rollover?.phase === 'failed' && rollover.cause && <p className="contextStatus__cause">Cause: {rollover.cause}</p>}
+        {rollover && rollover.phase !== 'committed' && rollover.cause && <p className="contextStatus__cause">Cause: {rollover.cause}</p>}
         {rollover?.phase === 'committed' && rollover.successor && <div className="contextStatus__links">
           <span>Handoff begins in conversation {rollover.predecessor.conversation_id}.</span>
           <button type="button" className="target-size" onClick={() => openRelated(conversationID, rollover.predecessor.conversation_id)}>Open previous conversation</button>

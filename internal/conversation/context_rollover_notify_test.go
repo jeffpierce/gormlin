@@ -73,3 +73,38 @@ func TestRolloverCommitPushesPredecessorActivity(t *testing.T) {
 		t.Fatalf("a repeat commit that finishes settling also pushes the predecessor; pushes: %v", probe.scopes)
 	}
 }
+
+// Every other change the old tab shows (Closeout saved, Handoff could not
+// finish: cause) also pushes the predecessor.
+func TestRolloverHandoffAndCausePushPredecessorActivity(t *testing.T) {
+	old := stateSink.Load()
+	defer stateSink.Store(old)
+	ctx := context.Background()
+	s, from, _ := rehomeFixture(t)
+	id := seam.NewOpaqueID()
+	hub.mu.Lock()
+	hub.rollovers[id] = &rolloverRecord{view: seam.ContextRollover{CommandID: id, Phase: "started", Predecessor: from}}
+	hub.rolloverOrder = append(hub.rolloverOrder, id)
+	hub.mu.Unlock()
+	probe := &rolloverActivityProbe{}
+	s.SetStateChangeSink(probe)
+
+	if err := s.RecordContextRolloverCause(ctx, id, "closeout write failed"); err != nil {
+		t.Fatal(err)
+	}
+	if probe.count(string(from.ConversationID)) != 1 {
+		t.Fatalf("cause did not push the predecessor: %v", probe.scopes)
+	}
+	if _, err := s.RetainContextRolloverHandoff(ctx, seam.ContextRolloverCommit{CommandID: id, SessionMemoryRef: "prime_sessions:1", HandoffMemoryRef: "prime_handoff:1", Bootstrap: "handoff"}); err != nil {
+		t.Fatal(err)
+	}
+	if probe.count(string(from.ConversationID)) != 2 {
+		t.Fatalf("handoff_ready did not push the predecessor: %v", probe.scopes)
+	}
+	if err := retainRolloverFailure(ctx, id, context.DeadlineExceeded); err == nil {
+		t.Fatal("expected the cause back")
+	}
+	if probe.count(string(from.ConversationID)) != 3 {
+		t.Fatalf("commit failure cause did not push the predecessor: %v", probe.scopes)
+	}
+}

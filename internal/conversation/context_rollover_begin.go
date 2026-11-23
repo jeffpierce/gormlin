@@ -114,6 +114,7 @@ func (s *Store) BeginContextRollover(ctx context.Context, in seam.ContextRollove
 	hub.rollovers[in.CommandID] = &rolloverRecord{view: view, start: in, preparing: true}
 	hub.rolloverOrder = append(hub.rolloverOrder, in.CommandID)
 	hub.mu.Unlock()
+	notifyActivityContext(ctx, string(predecessor.ConversationID)) // the tab shows 'Handoff requested'
 	s.log.Info("conversation.context_rollover.started", "module", "conversation", "command_id", in.CommandID,
 		"predecessor_conversation_id", predecessor.ConversationID, "head_id", predecessor.HeadID, "generation", predecessor.Generation, "trigger", in.Trigger)
 	if err = s.finishRolloverPreparation(ctx, in.CommandID, in.SourceOperationID); err != nil {

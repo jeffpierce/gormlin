@@ -13,6 +13,14 @@ func (s *Store) RetainContextRolloverHandoff(ctx context.Context, in seam.Contex
 	if in.CommandID == "" || in.SessionMemoryRef == "" || in.HandoffMemoryRef == "" || in.Bootstrap == "" || len(in.Bootstrap) > 2<<20 {
 		return seam.ContextRollover{}, catalogError(seam.CodeProtocolUnqualified, "context_rollover_handoff", "Rollover handoff needs durable session and handoff references plus bounded bootstrap content.")
 	}
+	// The old tab shows 'Closeout saved' from its context status read, which
+	// runs on the predecessor's activity push: push it once the lock is released.
+	var changed string
+	defer func() {
+		if changed != "" {
+			notifyActivityContext(ctx, changed)
+		}
+	}()
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 	record, ok := hub.rollovers[in.CommandID]
@@ -31,6 +39,7 @@ func (s *Store) RetainContextRolloverHandoff(ctx context.Context, in seam.Contex
 	}
 	view.Phase, view.SessionMemoryRef, view.HandoffMemoryRef, view.Bootstrap = "handoff_ready", in.SessionMemoryRef, in.HandoffMemoryRef, in.Bootstrap
 	view.UpdatedAt = time.Now().UTC()
+	changed = string(view.Predecessor.ConversationID)
 	s.log.Info("conversation.context_rollover.handoff_retained", "module", "conversation", "command_id", in.CommandID,
 		"session_memory_ref", in.SessionMemoryRef, "handoff_memory_ref", in.HandoffMemoryRef, "bootstrap_bytes", len(in.Bootstrap))
 	return *view, nil
