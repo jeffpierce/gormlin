@@ -40,13 +40,15 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 	}
 	now := time.Now().UTC()
 	asked := time.Now()
-	s.mu.Lock()
-	lockWait := time.Since(asked)
-	defer s.mu.Unlock()
+	var lockWait time.Duration
 	var g *goal
 	var err error
 	var before seam.GoalState
 	if command.Action == seam.GoalCreate {
+		// A create looks across goals (one live goal per conversation, one goal per plan origin), so creates
+		// take turns; the new goal's own lock is taken once its id exists. Nothing else waits on this.
+		s.cross.create.Lock()
+		defer s.cross.create.Unlock()
 		if caller.PlanOrigin != nil {
 			if prior, found, e := s.existingPlanGoal(command, caller); e != nil || found {
 				return prior, e
@@ -55,10 +57,17 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 		if g, err = s.newGoal(ctx, command, caller, now); err != nil {
 			return seam.GoalReceipt{}, err
 		}
+		unlock, wait := s.lockGoalTimed(g.id(), "apply_create")
+		defer unlock()
+		lockWait = wait
 	} else {
 		if command.GoalID == "" {
 			return seam.GoalReceipt{}, refuse(seam.CodeJobInvalid, "goals: goal id is required")
 		}
+		// Only this goal's own writers can make this wait: a pause, stop or resume never queues behind another goal.
+		unlock, wait := s.lockGoalTimed(command.GoalID, "apply_"+string(command.Action))
+		defer unlock()
+		lockWait = wait
 		if g, err = s.load(command.GoalID); err != nil {
 			return seam.GoalReceipt{}, err
 		}
@@ -84,7 +93,7 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 	refs := append([]seam.GoalOperationReference(nil), caller.ActiveOperations...)
 	if command.Action == seam.GoalStop {
 		// The Stop already cancelled the primary operations it saw before this save (runtime stopGoal).
-		// Any captured since are listed here, under the lock, so the Stop cancels them after the save.
+		// Any captured since are listed here, under the goal's lock, so the Stop cancels them after the save.
 		refs = s.appendCapturedPrimaryOperations(g.id(), caller.PrincipalID, refs)
 	}
 	receipt := seam.GoalReceipt{ReceiptID: seam.NewOpaqueID(), CommandID: command.CommandID, GoalID: g.id(), Revision: revision,
@@ -219,12 +228,7 @@ func hasCancellation(g *goal, operation seam.OpaqueID) bool {
 }
 
 func (s *Store) appendCapturedPrimaryOperations(goalID, principalID seam.OpaqueID, refs []seam.GoalOperationReference) []seam.GoalOperationReference {
-	var primary []seam.GoalExecutionSnapshot
-	for _, snap := range s.ops.snapshots {
-		if snap.GoalID == goalID && snap.WorkRole == "primary" {
-			primary = append(primary, snap)
-		}
-	}
+	primary := s.ops.primarySnapshots(goalID)
 	sort.Slice(primary, func(i, j int) bool {
 		if !primary[i].CapturedAt.Equal(primary[j].CapturedAt) {
 			return primary[i].CapturedAt.Before(primary[j].CapturedAt)

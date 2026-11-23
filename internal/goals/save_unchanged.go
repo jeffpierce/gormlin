@@ -32,14 +32,21 @@ func unchangedOnDisk(read, next jobfiles.Job) bool {
 // noteUnchangedSave reports who keeps saving a goal without changing it: one
 // line a minute at most, with the goal, the count since the last line and the
 // function that asked, so a writer that records the same thing on every pass
-// is named by the log instead of found by profiling. The caller holds s.mu.
+// is named by the log instead of found by profiling. It takes s.mem for the
+// count only; the line is logged after it is released.
 func (s *Store) noteUnchangedSave(id string) {
+	now := time.Now()
+	s.mem.Lock()
 	s.unchanged.count++
-	if now := time.Now(); now.Sub(s.unchanged.logged) >= time.Minute {
-		s.logEvent("goal save skipped: nothing changed", "receipt", true, "goal_id", id, "skipped_since_last_line", s.unchanged.count,
-			"asked_by", savingCaller(), "effect", "the goal file was not rewritten and no reader was told it changed")
-		s.unchanged.logged, s.unchanged.count = now, 0
+	if now.Sub(s.unchanged.logged) < time.Minute {
+		s.mem.Unlock()
+		return
 	}
+	skipped := s.unchanged.count
+	s.unchanged.logged, s.unchanged.count = now, 0
+	s.mem.Unlock()
+	s.logEvent("goal save skipped: nothing changed", "receipt", true, "goal_id", id, "skipped_since_last_line", skipped,
+		"asked_by", savingCaller(), "effect", "the goal file was not rewritten and no reader was told it changed")
 }
 
 // savingCaller names the first function above the store's own save path.

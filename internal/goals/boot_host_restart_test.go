@@ -34,7 +34,7 @@ func TestBootKeepsHostShutdownGoalActiveAndRestoresBlockedOne(t *testing.T) {
 	}
 	cut := func(id seam.OpaqueID, blocked bool) {
 		t.Helper()
-		g, err := store.loadShared(id)
+		g, err := store.load(id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -64,7 +64,7 @@ func TestBootKeepsHostShutdownGoalActiveAndRestoresBlockedOne(t *testing.T) {
 	store = NewStore(h, nil, nil)
 	check := func(id seam.OpaqueID, state seam.GoalState) {
 		t.Helper()
-		g, err := store.loadShared(id)
+		g, err := store.load(id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -76,7 +76,7 @@ func TestBootKeepsHostShutdownGoalActiveAndRestoresBlockedOne(t *testing.T) {
 	check(repair.GoalID, seam.GoalActive)
 	check(plain.GoalID, seam.GoalActive)
 	for _, id := range []seam.OpaqueID{keep.GoalID, repair.GoalID, plain.GoalID} {
-		g, err := store.loadShared(id)
+		g, err := store.load(id)
 		if err != nil {
 			t.Fatal(err)
 		}

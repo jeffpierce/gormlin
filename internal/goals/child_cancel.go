@@ -9,8 +9,6 @@ import (
 
 // OutstandingChildJobsOf lists the command jobs one goal still awaits.
 func (s *Store) OutstandingChildJobsOf(ctx context.Context, goalID seam.OpaqueID) ([]seam.JobTarget, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	g, err := s.load(goalID)
 	if err != nil {
 		return nil, err

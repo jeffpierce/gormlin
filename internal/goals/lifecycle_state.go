@@ -13,7 +13,7 @@ func (s *Store) GoalLifecycleState(ctx context.Context, goalID seam.OpaqueID) (s
 	if goalID == "" {
 		return "", fmt.Errorf("goals: exact goal id required")
 	}
-	g, err := s.loadShared(goalID)
+	g, err := s.load(goalID)
 	if err != nil {
 		return "", err
 	}

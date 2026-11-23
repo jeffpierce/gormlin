@@ -20,9 +20,11 @@ type rewriteWindow struct {
 }
 
 // noteRewrite counts one write of a goal file and names the function that
-// asked once the goal has been written too often. The caller holds s.mu.
+// asked once the goal has been written too often. It takes s.mem for the
+// count only; the line is logged after it is released.
 func (s *Store) noteRewrite(id string) {
 	now := time.Now()
+	s.mem.Lock()
 	if s.rewrites == nil {
 		s.rewrites = map[string]*rewriteWindow{}
 	}
@@ -35,12 +37,15 @@ func (s *Store) noteRewrite(id string) {
 		w.start, w.count = now, 0
 	}
 	if w.count++; w.count < rewriteWarnWrites || now.Sub(w.warned) < rewriteWarnEvery {
+		s.mem.Unlock()
 		return
 	}
 	w.warned = now
+	writes, windowMS := w.count, now.Sub(w.start).Milliseconds()
+	s.mem.Unlock()
 	if s.log != nil {
-		s.log.Warn("goal file rewritten repeatedly", "module", "goals", "goal_id", id, "writes", w.count,
-			"window_ms", now.Sub(w.start).Milliseconds(), "asked_by", savingCaller(),
+		s.log.Warn("goal file rewritten repeatedly", "module", "goals", "goal_id", id, "writes", writes,
+			"window_ms", windowMS, "asked_by", savingCaller(),
 			"effect", "a writer is saving this goal over and over; each write tells every reader it changed")
 	}
 }

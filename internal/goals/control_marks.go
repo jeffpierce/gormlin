@@ -8,22 +8,22 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// controlMarks is the little in-process state a Stop needs without waiting for Store.mu, which
-// every goal file read and write holds (a goal body can take seconds to save). It has its own lock,
+// controlMarks is the little in-process state a Stop needs without waiting for any goal's lock, which
+// is held while that goal's file is written (a goal body can take seconds to save). It has its own lock,
 // held only for map reads and writes.
 //
 //   - stopping: goals with a Stop in flight. The Stop cancels the goal's running turns before it saves
 //     the Stopped state, so the turns' end must not start a continuation, bind an inbox item or be
 //     classified as a failure while the file still reads Active.
 //   - primary: the goal's primary operations captured in this process, a copy of the primary entries
-//     of opMemory.snapshots kept so a Stop can find them without Store.mu.
+//     of opMemory.snapshots kept so a Stop can find them without a goal or operation lock.
 type controlMarks struct {
 	mu       sync.Mutex
 	stopping map[seam.OpaqueID]int
 	primary  map[seam.OpaqueID]map[seam.OpaqueID]seam.GoalExecutionSnapshot
 }
 
-// notePrimary remembers a primary operation's snapshot. The caller holds Store.mu (it just wrote the snapshot).
+// notePrimary remembers a primary operation's snapshot. The caller holds the operation's or the new goal's lock (it just wrote the snapshot).
 func (m *controlMarks) notePrimary(snap seam.GoalExecutionSnapshot) {
 	if snap.WorkRole != "primary" {
 		return
@@ -39,7 +39,7 @@ func (m *controlMarks) notePrimary(snap seam.GoalExecutionSnapshot) {
 	m.primary[snap.GoalID][snap.OperationID] = snap
 }
 
-// goalStopping reports whether a Stop of this goal is in flight. It never takes Store.mu.
+// goalStopping reports whether a Stop of this goal is in flight. It takes no goal lock.
 func (s *Store) goalStopping(goalID seam.OpaqueID) bool {
 	s.ctl.mu.Lock()
 	defer s.ctl.mu.Unlock()
@@ -56,7 +56,7 @@ type GoalStopBegin struct {
 }
 
 // BeginGoalStop marks the goal as stopping and lists the primary operations to cancel. It does not
-// wait for Store.mu. An agent may stop only its own goal: a captured operation of another agent's
+// wait for any goal lock. An agent may stop only its own goal: a captured operation of another agent's
 // refuses the command before anything is cancelled (the store's own check at save time is the
 // authority for a goal with no running operation). Pair every successful call with EndGoalStop.
 func (s *Store) BeginGoalStop(goalID seam.OpaqueID, caller seam.GoalCommandContext) (GoalStopBegin, error) {

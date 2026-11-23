@@ -24,20 +24,20 @@ func TestResumeRestoresExactDurableContinuation(t *testing.T) {
 		t.Fatal(err)
 	}
 	// More than a view page of prior decisions: the newest exact one is the owner.
-	s.mu.Lock()
+	unlock := s.lockGoal(created.GoalID, "test")
 	g, err := s.load(created.GoalID)
 	if err != nil {
-		s.mu.Unlock()
+		unlock()
 		t.Fatal(err)
 	}
 	for i := 0; i < 110; i++ {
 		g.body.Decisions = append(g.body.Decisions, seam.GoalContinuationDecision{DecisionID: seam.OpaqueID(fmt.Sprintf("old-%d", i)), RecordedAt: time.Now().Add(-time.Minute)})
 	}
 	if err = s.save(g); err != nil {
-		s.mu.Unlock()
+		unlock()
 		t.Fatal(err)
 	}
-	s.mu.Unlock()
+	unlock()
 	d, err := s.EvaluateGoalBoundary(ctx, seam.GoalContinuationObservation{GoalID: created.GoalID, BoundaryOperationID: "last-op"})
 	if err != nil || d.ContinuationCommand == "" {
 		t.Fatalf("decision: %+v %v", d, err)

@@ -53,7 +53,7 @@ func TestBootKeepsPausedGoalAndInterruptsActiveGoal(t *testing.T) {
 		}
 	}
 	store = NewStore(h, nil, nil)
-	resumed, err := store.loadShared(active.GoalID)
+	resumed, err := store.load(active.GoalID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestBootKeepsPausedGoalAndInterruptsActiveGoal(t *testing.T) {
 	store = NewStore(h, nil, nil)
 	check := func(id seam.OpaqueID, state seam.GoalState, blocker string) {
 		t.Helper()
-		g, err := store.loadShared(id)
+		g, err := store.load(id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -90,7 +90,7 @@ func TestBootKeepsPausedGoalAndInterruptsActiveGoal(t *testing.T) {
 	}
 	check(paused.GoalID, seam.GoalPaused, "")
 	check(active.GoalID, seam.GoalBlocked, InterruptedBlockerKind)
-	interrupted, err := store.loadShared(active.GoalID)
+	interrupted, err := store.load(active.GoalID)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,8 +12,7 @@ func (s *Store) RecordGoalContinuationAdmission(ctx context.Context, admission s
 	if admission.GoalID == "" || admission.DecisionID == "" || admission.InboxItemID == "" || admission.OperationID == "" || admission.ReceiptID == "" {
 		return fmt.Errorf("goals: continuation admission needs exact inbox, operation, and receipt references")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockGoal(admission.GoalID, "record_continuation_admission")()
 	g, err := s.load(admission.GoalID)
 	if err != nil {
 		return err
@@ -40,7 +39,7 @@ func (s *Store) RecordGoalContinuationAdmission(ctx context.Context, admission s
 			return fmt.Errorf("goals: join admission does not reference an observed inbox item")
 		}
 	} else {
-		bound, ok := s.boundInboxFor(admission.DecisionID)
+		bound, ok := s.ops.bindingForDecision(admission.DecisionID)
 		if !ok {
 			return fmt.Errorf("goals: decision %s has no inbox binding to admit", admission.DecisionID)
 		}
@@ -48,7 +47,7 @@ func (s *Store) RecordGoalContinuationAdmission(ctx context.Context, admission s
 			return fmt.Errorf("goals: accepted inbox item differs from the pre-dispatch binding")
 		}
 	}
-	snapshot, hasSnapshot := s.ops.snapshots[admission.OperationID]
+	snapshot, hasSnapshot := s.ops.snapshot(admission.OperationID)
 	if hasSnapshot {
 		if snapshot.GoalID != admission.GoalID || snapshot.GoalRevision != admission.GoalRevision {
 			return fmt.Errorf("goals: accepted operation snapshot attribution does not match admission")
@@ -85,30 +84,22 @@ func (s *Store) RecordGoalContinuationAdmission(ctx context.Context, admission s
 	return s.save(g)
 }
 
-func (s *Store) boundInboxFor(decision seam.OpaqueID) (seam.OpaqueID, bool) {
-	for item, b := range s.ops.bindings {
-		if b.DecisionID == decision {
-			return item, true
-		}
-	}
-	return "", false
-}
-
 func (s *Store) AttributeUsageAttempt(ctx context.Context, goalID seam.OpaqueID, revision uint64, attempt seam.OpaqueID, role string) error {
 	if goalID == "" || attempt == "" || (role != "primary" && role != "delegated") {
 		return fmt.Errorf("goals: exact goal, attempt, and supported work role required")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// Which goal an attempt belongs to is decided across every goal (link lock); the write is under this goal's lock.
+	s.cross.link.Lock()
+	defer s.cross.link.Unlock()
 	goals, err := s.all()
 	if err != nil {
 		return err
 	}
-	var target *goal
+	var found bool
 	var conflict bool
 	for _, g := range goals {
 		if g.id() == goalID {
-			target = g
+			found = true
 		}
 		for _, m := range g.body.Memberships {
 			if m.AttemptID == attempt && (g.id() != goalID || m.GoalRevision != revision || m.WorkRole != role) {
@@ -116,8 +107,13 @@ func (s *Store) AttributeUsageAttempt(ctx context.Context, goalID seam.OpaqueID,
 			}
 		}
 	}
-	if target == nil {
+	if !found {
 		return fmt.Errorf("goals: goal %s does not exist", goalID)
+	}
+	defer s.lockGoal(goalID, "attribute_usage_attempt")()
+	target, err := s.load(goalID)
+	if err != nil {
+		return err
 	}
 	if _, ok := target.specAt(revision); !ok {
 		return fmt.Errorf("goals: goal %s has no revision %d", goalID, revision)

@@ -14,21 +14,19 @@ import (
 // ever decide it, and Resume must bind a fresh continuation instead of waiting
 // on it.
 func (s *Store) ContinuationHeldInProcess(d seam.GoalContinuationDecision) (operation, inboxItem bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if d.Admission != nil {
-		_, operation = s.ops.snapshots[d.Admission.OperationID]
-		if _, held := s.ops.bindings[d.Admission.InboxItemID]; held {
+		_, operation = s.ops.snapshot(d.Admission.OperationID)
+		if _, held := s.ops.binding(d.Admission.InboxItemID); held {
 			inboxItem = true
 		}
 	}
 	if d.InboxBinding != nil {
-		if _, held := s.ops.bindings[d.InboxBinding.InboxItemID]; held {
+		if _, held := s.ops.binding(d.InboxBinding.InboxItemID); held {
 			inboxItem = true
 		}
 	}
 	for _, item := range d.ExistingInboxItems {
-		if _, held := s.ops.bindings[item]; held {
+		if _, held := s.ops.binding(item); held {
 			inboxItem = true
 		}
 	}
@@ -40,8 +38,6 @@ func (s *Store) ContinuationHeldInProcess(d seam.GoalContinuationDecision) (oper
 // first, or the saved wake was restored instead). It reads and writes nothing
 // else, so an outcome can be reported without evaluating the boundary again.
 func (s *Store) ResumeBoundaryDecision(ctx context.Context, goalID, commandID seam.OpaqueID) (*seam.GoalContinuationDecision, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	g, err := s.load(goalID)
 	if err != nil {
 		return nil, err

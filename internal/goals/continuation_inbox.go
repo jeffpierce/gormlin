@@ -16,8 +16,7 @@ func (s *Store) BindGoalContinuationInbox(ctx context.Context, binding seam.Goal
 	if binding.GoalID == "" || binding.DecisionID == "" || binding.InboxItemID == "" {
 		return fmt.Errorf("goals: exact goal continuation and inbox item are required")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockGoal(binding.GoalID, "bind_continuation_inbox")()
 	g, err := s.load(binding.GoalID)
 	if err != nil {
 		return err
@@ -44,7 +43,11 @@ func (s *Store) BindGoalContinuationInbox(ctx context.Context, binding seam.Goal
 	if g.body.State != seam.GoalActive || s.goalStopping(g.id()) {
 		return fmt.Errorf("%w: %s", ErrContinuationInactive, g.body.State)
 	}
-	if other, ok := s.ops.bindings[binding.InboxItemID]; ok {
+	// Reserve the item before the save so the check and the claim are one step even across goals; a failed
+	// save gives the item back.
+	reserved := inboxBinding{GoalID: binding.GoalID, DecisionID: binding.DecisionID, GoalRevision: decision.GoalRevision,
+		Command: decision.ContinuationCommand, InboxItemID: binding.InboxItemID, CreatedAt: time.Now().UTC()}
+	if other, taken := s.ops.reserveBinding(reserved); taken {
 		if other.DecisionID == binding.DecisionID {
 			return nil
 		}
@@ -52,10 +55,9 @@ func (s *Store) BindGoalContinuationInbox(ctx context.Context, binding seam.Goal
 	}
 	g.body.Decisions[idx].InboxBinding = &binding
 	if err = s.save(g); err != nil {
+		s.ops.dropBinding(binding.InboxItemID, binding.DecisionID)
 		return err
 	}
-	s.ops.bindings[binding.InboxItemID] = inboxBinding{GoalID: binding.GoalID, DecisionID: binding.DecisionID, GoalRevision: decision.GoalRevision,
-		Command: decision.ContinuationCommand, InboxItemID: binding.InboxItemID, CreatedAt: time.Now().UTC()}
 	return nil
 }
 
@@ -63,9 +65,7 @@ func (s *Store) GoalForContinuationInboxItem(ctx context.Context, itemID seam.Op
 	if itemID == "" {
 		return seam.GoalInboxAttribution{}, false, fmt.Errorf("goals: exact inbox item id required")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	b, ok := s.ops.bindings[itemID]
+	b, ok := s.ops.binding(itemID)
 	if !ok {
 		return seam.GoalInboxAttribution{}, false, nil
 	}
@@ -80,10 +80,9 @@ func (s *Store) ListPendingGoalContinuationInboxes(ctx context.Context, principa
 	if limit < 1 || limit > 100 {
 		return nil, fmt.Errorf("goals: pending continuation page must be 1..100")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	pending := make([]inboxBinding, 0, len(s.ops.bindings))
-	for _, b := range s.ops.bindings {
+	bindings := s.ops.allBindings()
+	pending := make([]inboxBinding, 0, len(bindings))
+	for _, b := range bindings {
 		g, err := s.load(b.GoalID)
 		if err != nil || g.body.StandingAgentID != standing {
 			continue

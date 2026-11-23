@@ -62,7 +62,7 @@ func TestGoalTurnFailurePersistsAndReplays(t *testing.T) {
 	if err != nil || second.Reason != "repeated_primary_failure" || second.ContinuationCommand != "" {
 		t.Fatalf("repeated failure: %+v %v", second, err)
 	}
-	g, err := s.loadShared(created.GoalID)
+	g, err := s.load(created.GoalID)
 	if err != nil || g.body.Blocker == nil || g.body.Blocker.Cause != failure.Cause {
 		t.Fatalf("saved blocker: %+v %v", g, err)
 	}

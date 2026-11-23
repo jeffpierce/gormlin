@@ -17,8 +17,6 @@ func cancellationPending(state string) bool {
 // startup the cutoff is the process start: anything older was left by a
 // process that ended before it observed the cancel.
 func (s *Store) PendingGoalCancellations(_ context.Context, before time.Time) ([]seam.GoalCancellationObservation, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	goals, err := s.all()
 	if err != nil {
 		return nil, err

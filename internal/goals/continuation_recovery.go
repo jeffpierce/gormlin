@@ -38,8 +38,6 @@ func (s *Store) ListUnboundContinuationRecovery(ctx context.Context, principal, 
 	if err != nil {
 		return ContinuationRecoveryPage{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	goals, err := s.all()
 	if err != nil {
 		return ContinuationRecoveryPage{}, err
@@ -60,7 +58,7 @@ func (s *Store) ListUnboundContinuationRecovery(ctx context.Context, principal, 
 				(afterID != "" && !afterGoalCursor(d.RecordedAt, string(d.DecisionID), afterTime, afterID)) {
 				continue
 			}
-			if _, bound := s.boundInboxFor(d.DecisionID); bound || hasSupersededRecovery(g, d.DecisionID) {
+			if _, bound := s.ops.bindingForDecision(d.DecisionID); bound || hasSupersededRecovery(g, d.DecisionID) {
 				continue
 			}
 			items = append(items, found{g, d, created})
@@ -94,6 +92,16 @@ func (s *Store) ListUnboundContinuationRecovery(ctx context.Context, principal, 
 		page.NextCursor = encodeCursor(last.created, string(last.d.DecisionID))
 	}
 	return page, nil
+}
+
+// decisionIndex is where the decision sits in the goal's list, or -1.
+func decisionIndex(g *goal, id seam.OpaqueID) int {
+	for i := range g.body.Decisions {
+		if g.body.Decisions[i].DecisionID == id {
+			return i
+		}
+	}
+	return -1
 }
 
 func hasSupersededRecovery(g *goal, decision seam.OpaqueID) bool {
@@ -136,11 +144,19 @@ func (s *Store) RecordContinuationRecoveryObservation(ctx context.Context, decis
 	if err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	g, idx, err := s.findDecision(decisionID)
+	// Find the goal the decision belongs to (a lock-free scan), then change that goal under its own lock from a fresh read.
+	found, _, err := s.findDecision(decisionID)
 	if err != nil {
 		return err
+	}
+	defer s.lockGoal(found.id(), "record_continuation_recovery")()
+	g, err := s.load(found.id())
+	if err != nil {
+		return err
+	}
+	idx := decisionIndex(g, decisionID)
+	if idx < 0 {
+		return fmt.Errorf("goals: continuation decision %s does not exist", decisionID)
 	}
 	decision := g.body.Decisions[idx]
 	for _, old := range g.body.Recovery {

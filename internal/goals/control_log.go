@@ -7,7 +7,7 @@ import (
 )
 
 // logControlSaved is the "saved" line of a pause, stop or resume: what it did to the goal and how long
-// the save took, including the wait for Store.mu. A revision the caller saw that is not the latest is
+// the save took, including the wait for the goal's own lock. A revision the caller saw that is not the latest is
 // noted here and nowhere refused: the command applies to the latest state (gormlin:152).
 func (s *Store) logControlSaved(receipt seam.GoalReceipt, caller seam.GoalCommandContext, from seam.GoalState, observed uint64, lockWait, total time.Duration) {
 	if s == nil || s.log == nil {

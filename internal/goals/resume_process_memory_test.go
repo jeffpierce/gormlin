@@ -21,10 +21,8 @@ func TestContinuationHeldInProcessOnlyForThisProcess(t *testing.T) {
 	if op, item := s.ContinuationHeldInProcess(d); op || item {
 		t.Fatalf("a fresh process holds nothing: op=%v item=%v", op, item)
 	}
-	s.mu.Lock()
-	s.ops.snapshots["op"] = seam.GoalExecutionSnapshot{OperationID: "op"}
-	s.ops.bindings["joined"] = inboxBinding{InboxItemID: "joined"}
-	s.mu.Unlock()
+	s.ops.putSnapshot(seam.GoalExecutionSnapshot{OperationID: "op"})
+	s.ops.putBinding(inboxBinding{InboxItemID: "joined"})
 	if op, item := s.ContinuationHeldInProcess(d); !op || !item {
 		t.Fatalf("this process holds the operation and a joined item: op=%v item=%v", op, item)
 	}

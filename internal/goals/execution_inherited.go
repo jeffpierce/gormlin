@@ -8,7 +8,7 @@ import (
 )
 
 // captureInheritedGoalExecution gives a child operation its parent's goal
-// attribution. The caller holds s.mu.
+// attribution. The caller holds the operation's lock (CaptureGoalExecution).
 func (s *Store) captureInheritedGoalExecution(request seam.GoalExecutionCapture) (seam.GoalExecutionCaptureReply, error) {
 	if request.InheritedParentOperationID == "" || request.InheritedWorkOriginID == "" || request.WorkRole != "delegated" {
 		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: inherited child capture needs exact parent, work origin, and delegated role")
@@ -21,7 +21,7 @@ func (s *Store) captureInheritedGoalExecution(request seam.GoalExecutionCapture)
 		if request.ExplicitGoalID != "" {
 			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: explicit child goal requires a parent goal snapshot")
 		}
-		sel, ok := s.ops.selections[request.InheritedParentOperationID]
+		sel, ok := s.ops.selection(request.InheritedParentOperationID)
 		if !ok {
 			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: parent goal selection unavailable for operation %s", request.InheritedParentOperationID)
 		}
@@ -39,7 +39,7 @@ func (s *Store) captureInheritedGoalExecution(request seam.GoalExecutionCapture)
 		const reason = "inherited_parent_not_goal_attributed"
 		rec := s.recordSelection(request, reason)
 		rec.ParentOperationID, rec.WorkOriginID, rec.HasLineage = request.InheritedParentOperationID, request.InheritedWorkOriginID, true
-		s.ops.selections[request.OperationID] = rec
+		s.ops.putSelection(request.OperationID, rec)
 		return seam.GoalExecutionCaptureReply{Reason: reason}, nil
 	}
 	child, ok := s.childOf(request.InheritedWorkOriginID)
@@ -64,7 +64,7 @@ func (s *Store) captureInheritedGoalExecution(request seam.GoalExecutionCapture)
 	snapshot.ParentOperationID = request.InheritedParentOperationID
 	snapshot.WorkOriginID = request.InheritedWorkOriginID
 	snapshot.CapturedAt = time.Now().UTC()
-	s.ops.snapshots[snapshot.OperationID] = snapshot
+	s.ops.putSnapshot(snapshot)
 	return seam.GoalExecutionCaptureReply{Selected: true, Snapshot: snapshot}, nil
 }
 
@@ -87,10 +87,10 @@ func (s *Store) childOf(origin seam.OpaqueID) (childLink, bool) {
 }
 
 func (s *Store) requireSelectionLineage(operation seam.OpaqueID) error {
-	if sel, ok := s.ops.selections[operation]; ok && sel.HasLineage && sel.ParentOperationID != "" && sel.WorkOriginID != "" {
+	if sel, ok := s.ops.selection(operation); ok && sel.HasLineage && sel.ParentOperationID != "" && sel.WorkOriginID != "" {
 		return nil
 	}
-	if src, ok := s.ops.dagSources[operation]; ok && src.RunID != "" && src.WorkOriginID != "" {
+	if src, ok := s.ops.dagSource(operation); ok && src.RunID != "" && src.WorkOriginID != "" {
 		return nil
 	}
 	return fmt.Errorf("goals: delegated parent selection lineage unavailable for operation %s", operation)

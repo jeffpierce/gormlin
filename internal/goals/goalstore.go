@@ -18,41 +18,13 @@ func (s *Store) jobs() (*jobfiles.Store, error) {
 	return s.homes.Jobs, nil
 }
 
-// loadShared is load for a reader that does not otherwise hold s.mu. Every
-// goal file write holds s.mu, and Windows refuses to rename over a file that
-// another handle has open, so a reader outside the lock can fail a write
-// (witnessed 2026-11-02: completion accounting read the goal file while the
-// same operation's next request saved its usage membership).
-func (s *Store) loadShared(id seam.OpaqueID) (*goal, error) {
-	asked := time.Now()
-	job, wait, hold, err := s.readJobShared(id)
-	if err != nil {
-		s.noteSlow("load_shared", id, len(job.Body), wait, hold, "result", "error")
-		return nil, err
-	}
-	// Decoding works on the copy just read and touches no store state, so it
-	// runs after the lock is released: a 10 MB body no longer queues every
-	// other goal writer behind this reader's JSON decode.
-	decoding := time.Now()
-	g, err := decodeGoal(job)
-	s.noteSlow("load_shared", id, len(job.Body), wait, hold, "decode_ms", time.Since(decoding).Milliseconds(), "total_ms", time.Since(asked).Milliseconds())
-	return g, err
-}
-
-// readJobShared reads the goal's file under s.mu (the file read is what the
-// lock protects) and reports how long it waited for the lock and held it.
-func (s *Store) readJobShared(id seam.OpaqueID) (job jobfiles.Job, wait, hold time.Duration, err error) {
-	asked := time.Now()
-	s.mu.Lock()
-	acquired := time.Now()
-	wait = acquired.Sub(asked)
-	defer func() { s.mu.Unlock(); hold = time.Since(acquired) }()
-	job, err = s.readJob(id)
-	return job, wait, 0, err
-}
-
-// load reads one goal file. A missing goal is reported with its id. The caller
-// holds s.mu (or uses loadShared), so no read overlaps a write of the file.
+// load reads one goal file. A missing goal is reported with its id. It takes no
+// lock: jobfiles replaces the file whole and serializes that against its own
+// reads, so a reader sees the goal before or after a write, never half of one
+// (goal_locks.go). A writer calls it under the goal's lock (lockGoal, mutate),
+// which is what keeps its load-change-save from interleaving with another
+// writer of the same goal. Decoding works on the copy just read and touches no
+// store state.
 func (s *Store) load(id seam.OpaqueID) (*goal, error) {
 	started := time.Now()
 	job, err := s.readJob(id)
@@ -60,11 +32,11 @@ func (s *Store) load(id seam.OpaqueID) (*goal, error) {
 		return nil, err
 	}
 	g, err := decodeGoal(job)
-	s.noteSlow("load", id, len(job.Body), 0, time.Since(started))
+	s.noteSlow("load", id, len(job.Body), time.Since(started))
 	return g, err
 }
 
-// readJob reads the goal's job file and checks it is a goal. The caller holds s.mu.
+// readJob reads the goal's job file and checks it is a goal.
 func (s *Store) readJob(id seam.OpaqueID) (jobfiles.Job, error) {
 	jobs, err := s.jobs()
 	if err != nil {
@@ -83,7 +55,8 @@ func (s *Store) readJob(id seam.OpaqueID) (jobfiles.Job, error) {
 	return job, nil
 }
 
-// all returns every goal, oldest first.
+// all returns every goal, oldest first. It takes no lock: it is the goal files as the
+// jobs index holds them now, each goal whole.
 func (s *Store) all() ([]*goal, error) { return s.allExcept(nil) }
 
 // allExcept returns every goal whose file the skip rule does not leave out,
@@ -118,7 +91,8 @@ func (s *Store) allExcept(skip func(jobfiles.Job) bool) ([]*goal, error) {
 }
 
 // save writes the goal file unless it would write exactly what was read. The
-// caller holds s.mu.
+// caller holds the goal's lock (lockGoal), so no other writer of this goal's
+// file runs at once.
 func (s *Store) save(g *goal) error {
 	started := time.Now()
 	jobs, err := s.jobs()
@@ -141,34 +115,28 @@ func (s *Store) save(g *goal) error {
 	g.read = job
 	s.noteRewrite(job.ID)
 	s.written()
-	s.noteSlow("save", seam.OpaqueID(job.ID), len(job.Body), 0, time.Since(started), "write_ms", time.Since(writing).Milliseconds())
+	s.noteSlow("save", seam.OpaqueID(job.ID), len(job.Body), time.Since(started), "write_ms", time.Since(writing).Milliseconds())
 	return nil
 }
 
 // mutate is the single write path for an existing goal: load, change, save,
-// all under the store lock so two writers of one goal never interleave.
+// all under that goal's lock so two writers of one goal never interleave and
+// no other goal waits for it. site names the caller in the slow-lock line.
 func (s *Store) mutate(id seam.OpaqueID, change func(*goal) error) error {
-	asked := time.Now()
-	s.mu.Lock()
-	acquired := time.Now()
-	size := 0
-	defer func() {
-		hold := time.Since(acquired)
-		s.mu.Unlock()
-		s.noteSlow("mutate", id, size, acquired.Sub(asked), hold)
-	}()
+	defer s.lockGoal(id, savingCaller())()
 	g, err := s.load(id)
 	if err != nil {
 		return err
 	}
-	size = len(g.read.Body)
 	if err = change(g); err != nil {
 		return err
 	}
 	return s.save(g)
 }
 
-// findDecision locates a continuation decision by id across all goals.
+// findDecision locates a continuation decision by id across all goals. It is a
+// lock-free scan: a caller that changes the goal it finds locks that goal and
+// loads it again (decisions are only ever added, so the one found stays).
 func (s *Store) findDecision(id seam.OpaqueID) (*goal, int, error) {
 	goals, err := s.all()
 	if err != nil {

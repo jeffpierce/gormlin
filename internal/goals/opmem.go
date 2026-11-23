@@ -1,6 +1,7 @@
 package goals
 
 import (
+	"sync"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -9,8 +10,10 @@ import (
 // opMemory is the in-process half of goal state: which goal an operation was
 // admitted under, why an operation was not attributed, and which inbox item
 // carries a continuation. Operations and inbox items end with the process, so
-// none of this is written to a file. Guarded by Store.mu.
+// none of this is written to a file. Guarded by its own mu, held only for the map operation (opmem_access.go),
+// never across a file read or write: reading or writing a goal's file never waits on it, and it never waits on a goal.
 type opMemory struct {
+	mu         sync.Mutex
 	snapshots  map[seam.OpaqueID]seam.GoalExecutionSnapshot
 	selections map[seam.OpaqueID]selectionRecord
 	dagSources map[seam.OpaqueID]seam.DAGGoalSource
@@ -41,8 +44,8 @@ type inboxBinding struct {
 	CreatedAt    time.Time
 }
 
-func newOpMemory() opMemory {
-	return opMemory{
+func newOpMemory() *opMemory {
+	return &opMemory{
 		snapshots:  map[seam.OpaqueID]seam.GoalExecutionSnapshot{},
 		selections: map[seam.OpaqueID]selectionRecord{},
 		dagSources: map[seam.OpaqueID]seam.DAGGoalSource{},
@@ -53,7 +56,7 @@ func newOpMemory() opMemory {
 // snapshotFor returns the stored snapshot with its activation receipt resolved
 // from the goal file at the snapshot's accepted revision.
 func (s *Store) snapshotFor(operation seam.OpaqueID) (seam.GoalExecutionSnapshot, bool, error) {
-	snapshot, ok := s.ops.snapshots[operation]
+	snapshot, ok := s.ops.snapshot(operation)
 	if !ok {
 		return seam.GoalExecutionSnapshot{}, false, nil
 	}

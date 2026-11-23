@@ -12,8 +12,6 @@ import (
 // Resume, without the bounded GoalView history projection. The caller must
 // distinguish a prepared wake, a claimed wake, and absent legacy evidence.
 func (s *Store) ResumeRecoveryCandidate(ctx context.Context, principal seam.OpaqueID, receipt seam.GoalReceipt) (*seam.GoalContinuationDecision, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	g, err := s.load(receipt.GoalID)
 	if err != nil {
 		return nil, err
@@ -61,8 +59,7 @@ func (s *Store) RestoreResumeBinding(ctx context.Context, principal seam.OpaqueI
 	if decisionID == "" || itemID == "" || commandID == "" {
 		return fmt.Errorf("goals: recovery requires exact decision, item and command")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockGoal(receipt.GoalID, "restore_resume_binding")()
 	g, err := s.load(receipt.GoalID)
 	if err != nil {
 		return err
@@ -78,7 +75,7 @@ func (s *Store) RestoreResumeBinding(ctx context.Context, principal seam.OpaqueI
 	if d.InboxBinding != nil && *d.InboxBinding != binding {
 		return fmt.Errorf("goals: saved inbox binding differs from prepared wake")
 	}
-	if existing, ok := s.ops.bindings[itemID]; ok && (existing.GoalID != g.id() || existing.DecisionID != decisionID) {
+	if existing, ok := s.ops.binding(itemID); ok && (existing.GoalID != g.id() || existing.DecisionID != decisionID) {
 		return fmt.Errorf("goals: inbox item belongs to another continuation")
 	}
 	if d.InboxBinding == nil {
@@ -87,7 +84,7 @@ func (s *Store) RestoreResumeBinding(ctx context.Context, principal seam.OpaqueI
 			return err
 		}
 	}
-	s.ops.bindings[itemID] = inboxBinding{GoalID: g.id(), DecisionID: decisionID, GoalRevision: d.GoalRevision, Command: commandID, InboxItemID: itemID, CreatedAt: time.Now().UTC()}
+	s.ops.putBinding(inboxBinding{GoalID: g.id(), DecisionID: decisionID, GoalRevision: d.GoalRevision, Command: commandID, InboxItemID: itemID, CreatedAt: time.Now().UTC()})
 	s.logEvent("goal resume continuation rebound", "goal_id", g.id(), "resume_revision", receipt.Revision, "decision_id", decisionID, "command_id", commandID, "inbox_item_id", itemID)
 	return nil
 }

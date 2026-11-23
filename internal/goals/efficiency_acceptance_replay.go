@@ -36,7 +36,7 @@ func legacyAcceptanceMatches(e seam.GoalEfficiencyAcceptanceEvent, c seam.GoalEf
 }
 
 // acceptanceReplayLocked checks all retained goals, including archived goals.
-// The caller holds s.mu across this check and any subsequent append.
+// An appender holds the acceptance lock (s.cross.accept) across this check and its append; a replay read needs no lock.
 func (s *Store) acceptanceReplayLocked(c seam.GoalEfficiencyAcceptanceCommand, a seam.GoalEfficiencyOperatorContext, fingerprint string) (seam.GoalEfficiencyAcceptanceEvent, bool, error) {
 	jobs, err := s.jobs()
 	if err != nil {
@@ -83,8 +83,6 @@ func (s *Store) ReplayEfficiencyAcceptance(_ context.Context, c seam.GoalEfficie
 	if err != nil {
 		return seam.GoalEfficiencyAcceptanceEvent{}, false, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	return s.acceptanceReplayLocked(c, a, fingerprint)
 }
 
@@ -98,12 +96,15 @@ func (s *Store) AppendEfficiencyAcceptance(_ context.Context, event seam.GoalEff
 	if err != nil {
 		return seam.GoalEfficiencyAcceptanceEvent{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// A command id is recorded once across every retained goal: appenders take turns on the acceptance lock,
+	// and the goal's own lock is taken only for the write.
+	s.cross.accept.Lock()
+	defer s.cross.accept.Unlock()
 	old, found, err := s.acceptanceReplayLocked(c, a, fingerprint)
 	if err != nil || found {
 		return old, err
 	}
+	defer s.lockGoal(event.GoalID, "append_efficiency_acceptance")()
 	g, err := s.load(event.GoalID)
 	if err != nil {
 		return seam.GoalEfficiencyAcceptanceEvent{}, err

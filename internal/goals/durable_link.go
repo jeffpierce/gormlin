@@ -42,13 +42,11 @@ func (s *Store) GoalExecutionForChildOrigin(_ context.Context, parentResource, o
 	if origin == "" {
 		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: exact child work origin required")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.childOriginExecutionLocked(parentResource, origin)
+	return s.childOriginExecution(parentResource, origin)
 }
 
-// childOriginExecutionLocked is GoalExecutionForChildOrigin with s.mu held.
-func (s *Store) childOriginExecutionLocked(parentResource, origin seam.OpaqueID) (seam.GoalExecutionCaptureReply, error) {
+// childOriginExecution reads the goal file's durable link; it takes no lock.
+func (s *Store) childOriginExecution(parentResource, origin seam.OpaqueID) (seam.GoalExecutionCaptureReply, error) {
 	goals, err := s.all()
 	if err != nil {
 		return seam.GoalExecutionCaptureReply{}, err

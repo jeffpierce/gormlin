@@ -138,7 +138,7 @@ func (s *Store) repairGoalUsageMembership(g *goal, repair seam.GoalUsageAttribut
 		child.WorkRole != "delegated" || child.ParentOperationID != c.ParentOperationID || child.WorkOriginID != c.WorkOriginID) {
 		return true, false, nil
 	}
-	if sel, selected := s.ops.selections[source.OperationID]; selected && sel.Reason != "no_active_goal" {
+	if sel, selected := s.ops.selection(source.OperationID); selected && sel.Reason != "no_active_goal" {
 		return true, false, nil
 	}
 	goals, err := s.all()
@@ -153,9 +153,9 @@ func (s *Store) repairGoalUsageMembership(g *goal, repair seam.GoalUsageAttribut
 		}
 	}
 	if !childFound {
-		s.ops.snapshots[source.OperationID] = seam.GoalExecutionSnapshot{OperationID: source.OperationID, GoalID: c.GoalID, GoalRevision: c.GoalRevision,
+		s.ops.putSnapshot(seam.GoalExecutionSnapshot{OperationID: source.OperationID, GoalID: c.GoalID, GoalRevision: c.GoalRevision,
 			PrincipalID: c.PrincipalID, StandingAgentID: c.StandingAgentID, ConversationID: source.ConversationID, WorkRole: "delegated",
-			ParentOperationID: c.ParentOperationID, WorkOriginID: c.WorkOriginID, Spec: parent.Spec, CapturedAt: repair.ObservedAt.UTC()}
+			ParentOperationID: c.ParentOperationID, WorkOriginID: c.WorkOriginID, Spec: parent.Spec, CapturedAt: repair.ObservedAt.UTC()})
 		changed = true
 	}
 	for _, m := range g.body.Memberships {
