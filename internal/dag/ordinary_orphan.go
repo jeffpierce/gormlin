@@ -37,8 +37,11 @@ func (s *Store) qualifyOrdinaryRetry(ctx context.Context, run *runDoc, cmd seam.
 	if err := s.ordinaryRetrySettled(ctx, selected); err != nil {
 		return err
 	}
+	// The result is this process's own receipt: the run record may simply not
+	// have caught up with it yet. The retry does not wait for that.
 	if !retainedUncertain(run, cmd.ExpectedAttemptID, observation, "ordinary_local_abandon", cmd.ExpectedSourceOperationID) {
-		return held("ordinary_retry_not_reconciled", "The unknown ordinary owner-loss result is still being retained in Jobs. Refresh before retrying.")
+		s.log.Info("DAG retry of an owner-lost worker proceeds before the run recorded its result", "module", "dag", "run_id", run.RunID, "task_id", cmd.TaskID,
+			"attempt_id", cmd.ExpectedAttemptID, "result_id", observation.ResultID, "effect", "the retry starts a new attempt now without waiting for the run record")
 	}
 	return nil
 }

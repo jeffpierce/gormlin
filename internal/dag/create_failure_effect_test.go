@@ -48,13 +48,10 @@ func TestCreateInsertErrorExposesUnconfirmedOriginalRun(t *testing.T) {
 	if got := createInsertError("run-123", beforeWrite); got != beforeWrite {
 		t.Fatal("definite prewrite refusal was changed")
 	}
+	// An earlier uncertain run write never refuses a later create: the error
+	// of this insert is returned as it is, with no "reconcile the earlier run".
 	priorUnknown := &runWriteDispositionError{RunID: "new-run", Cause: held("run_catalog_unconfirmed", "an earlier run is uncertain")}
-	err = createInsertError("new-run", priorUnknown)
-	if !errors.As(err, &classified) || classified.Code != seam.CodeDAGCreateUnconfirmed ||
-		!strings.Contains(classified.Message, "This run was not saved") || !strings.Contains(classified.Message, "preparation may have occurred") {
-		t.Fatalf("earlier catalog uncertainty was misreported: %#v", err)
-	}
-	if effect := createFailureEffect("write_run", err); effect != "no run was created" {
-		t.Fatalf("prewrite catalog hold misreported this run: %q", effect)
+	if got := createInsertError("new-run", priorUnknown); got != priorUnknown {
+		t.Fatalf("an earlier run's uncertainty changed this create's error: %#v", got)
 	}
 }

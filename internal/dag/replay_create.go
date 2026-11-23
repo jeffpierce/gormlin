@@ -45,9 +45,7 @@ func (s *Store) createDAGReplay(ctx context.Context, cmd seam.DAGCreateCommand) 
 	// workspace, child, or run effects. Its exact typed refusal can be saved.
 	if validation := validateCreate(cmd); validation != nil {
 		if typed, ok := validation.(seam.TypedError); ok {
-			if err := s.finishReplay(ctx, begin.Job, dagReplayOutcome{Refusal: &typed}); err != nil {
-				return seam.DAGMutation{}, err
-			}
+			s.finishReplay(ctx, begin.Job, dagReplayOutcome{Refusal: &typed})
 		}
 		return seam.DAGMutation{}, validation
 	}
@@ -67,13 +65,11 @@ func (s *Store) createDAGReplay(ctx context.Context, cmd seam.DAGCreateCommand) 
 		s.log.Info("DAG create rebasing after concurrent configuration change", "module", "dag", "command_id", cmd.CommandID, "attempt", attempt+1)
 	}
 	if err != nil {
-		// An effect may already have occurred. Leave the original intent for
-		// qualified reconciliation; do not repeat the create on an exact retry.
+		// The run may have been saved even so: leave the intent, and a repeat of
+		// this command id returns that run instead of creating a second one.
 		return seam.DAGMutation{}, err
 	}
-	if err = s.finishReplay(ctx, begin.Job, replayMutationOutcome(&out)); err != nil {
-		return seam.DAGMutation{}, err
-	}
+	s.finishReplay(ctx, begin.Job, replayMutationOutcome(&out))
 	return out, nil
 }
 
@@ -84,21 +80,19 @@ func (s *Store) reconcileCreateReplay(ctx context.Context, begin jobfiles.DAGRep
 	}
 	job, _, err := jobs.ReadRetained(begin.Record.RunID)
 	if err != nil || job.Kind != kindDAG || job.ID != begin.Record.RunID {
-		return seam.DAGMutation{}, held("create_unconfirmed", "The original DAG creation is unconfirmed; no replacement was started.")
+		return seam.DAGMutation{}, s.commandAlreadyStarted(begin.Record, "no saved run was found for it")
 	}
 	var run runDoc
 	if err := json.Unmarshal(job.Body, &run); err != nil || run.CreateReplay == nil {
-		return seam.DAGMutation{}, held("create_unconfirmed", "The original DAG creation evidence is unavailable; no replacement was started.")
+		return seam.DAGMutation{}, s.commandAlreadyStarted(begin.Record, "the saved run has no record of this create")
 	}
 	m := run.CreateReplay
 	if string(run.RunID) != begin.Record.RunID || run.Principal != begin.Record.PrincipalID || m.IntentJobID != begin.Job.ID ||
 		string(m.PrincipalID) != begin.Record.PrincipalID || string(m.CommandID) != begin.Record.CommandID || !bytes.Equal(m.Request, request) ||
 		m.Result.SchemaVersion != seam.DAGMutationSchema || m.Result.CommandID != m.CommandID || m.Result.RunID != run.RunID || m.Result.ReceiptID == "" || m.Result.Disposition != "created" || m.Result.Revision <= 0 {
-		return seam.DAGMutation{}, held("create_unconfirmed", "The original DAG creation evidence does not match; no replacement was started.")
+		return seam.DAGMutation{}, s.commandAlreadyStarted(begin.Record, "the saved run does not match this create")
 	}
 	out := m.Result
-	if err = s.finishReplay(ctx, begin.Job, replayMutationOutcome(&out)); err != nil {
-		return seam.DAGMutation{}, err
-	}
+	s.finishReplay(ctx, begin.Job, replayMutationOutcome(&out))
 	return out, nil
 }

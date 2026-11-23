@@ -188,11 +188,7 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand,
 func createInsertError(runID seam.OpaqueID, err error) error {
 	if disposition, ok := err.(*runWriteDispositionError); ok {
 		if disposition.AttemptedHere {
-			return errors.Join(typed(seam.CodeDAGCreateUnconfirmed, seam.PhaseValidation, "run_create_unconfirmed", fmt.Sprintf("Run %s could not be confirmed. Send the same request again: the host recognizes its command id, so it will not create the run twice.", runID)), err)
-		}
-		var prior seam.TypedError
-		if errors.As(disposition.Cause, &prior) && prior.UnderlyingCause.Type == "run_catalog_unconfirmed" {
-			return errors.Join(typed(seam.CodeDAGCreateUnconfirmed, seam.PhaseValidation, "prior_run_unconfirmed", "An earlier run write is unconfirmed. This run was not saved, but parent or workspace preparation may have occurred. Reconcile the earlier run before another create."), err)
+			return errors.Join(typed(seam.CodeDAGCreateUnconfirmed, seam.PhaseValidation, "run_create_unconfirmed", fmt.Sprintf("Run %s could not be confirmed. Send the same request again: if the run was saved, the host recognizes its command id and returns it instead of creating a second one. If the run does not appear, send the request with a new command id.", runID)), err)
 		}
 	}
 	return err
