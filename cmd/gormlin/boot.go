@@ -130,7 +130,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	bootClock.mark("sink-open")
 	bootClock.attach(log)
 	crashReported := logSinkReceipts(log, flags, profile, cfg.DataRoot, sources, instance, logsDir, sessionID)
-	previousExit := beginExitMarker(log, logsDir, sessionID, instance.Primary() && !flags.noWindow, crashReported)
+	previousExit := bootPreviousExit(log, logsDir, logPath, previousSessionCutoff(bootStarted, instance), sessionID, instance.Primary() && !flags.noWindow, crashReported)
 	prevDiag := &previousDiagnostics{log: log, ring: ring, fileSink: fileSink, bootStarted: bootStarted, instance: instance,
 		sessionID: sessionID, owner: instance.Primary() && !flags.noWindow, crashReported: crashReported}
 
