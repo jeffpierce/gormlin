@@ -51,6 +51,10 @@ type runtimeSession struct {
 	changedPending  bool
 	// moved pushes mcp.status when this session's tools, lists or subscriptions change (status_push.go).
 	moved moveFn
+	// waitDone/waitErr/onEnd: the SDK session ended on its own, and the manager's hook for it (session_end.go); under mu.
+	waitDone bool
+	waitErr  error
+	onEnd    func(error)
 }
 
 func (s *runtimeSession) acquire() bool {
