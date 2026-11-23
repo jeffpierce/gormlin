@@ -6,8 +6,7 @@ import (
 	"time"
 )
 
-// FindOperationOutcome uses terminal result lines only. The shared file owner
-// reconciles any process-local Sync uncertainty before exposing their outcome.
+// FindOperationOutcome uses terminal result lines only.
 func (f *TranscriptFiles) FindOperationOutcome(ctx context.Context, operationID string) (string, time.Time, bool, error) {
 	if operationID == "" {
 		return "", time.Time{}, false, nil

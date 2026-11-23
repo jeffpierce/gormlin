@@ -20,7 +20,7 @@ type retainedWorkResultPage struct {
 
 // scanRetainedWorkResults pages lightweight identities; full commands are
 // fetched separately by CommandID from the qualified retained admission.
-func (s *Store) scanRetainedWorkResults(ctx context.Context, origin seam.OpaqueID, producer seam.WorkProducerIdentity, after string, limit int) (out retainedWorkResultPage, version uint64, err error) {
+func (s *Store) scanRetainedWorkResults(ctx context.Context, origin seam.OpaqueID, producer seam.WorkProducerIdentity, after string, limit int) (out retainedWorkResultPage, _ uint64, err error) {
 	if !boundedIdentity(string(origin), 512) || !validProducerIdentity(producer) || len(after) > 600 || limit < 1 || limit > 100 {
 		return out, 0, fmt.Errorf("work result: invalid discovery scope")
 	}
@@ -28,12 +28,8 @@ func (s *Store) scanRetainedWorkResults(ctx context.Context, origin seam.OpaqueI
 	if err != nil {
 		return out, 0, err
 	}
-	version, idle, err := replayEpochSnapshot(ctx, files)
-	if err != nil {
+	if _, _, err = replayEpochSnapshot(ctx, files); err != nil {
 		return out, 0, err
-	}
-	if !idle {
-		return out, 0, fmt.Errorf("work result: transcript mutation in progress")
 	}
 	owned, err := loadOriginForIdentity(ctx, producer, origin)
 	if err != nil {
@@ -77,17 +73,11 @@ func (s *Store) scanRetainedWorkResults(ctx context.Context, origin seam.OpaqueI
 		work.mu.Unlock()
 		return retainedWorkResultPage{}, 0, fmt.Errorf("work result: child owner changed during discovery")
 	}
-	unlock, stable := lockReplayEpoch(ctx, files, version)
-	if !stable {
-		work.mu.Unlock()
-		return retainedWorkResultPage{}, 0, fmt.Errorf("work result: history changed during discovery")
-	}
-	unlock()
 	work.mu.Unlock()
 	out.HasMore = len(candidates) > limit
 	if out.HasMore {
 		candidates = candidates[:limit]
 	}
 	out.Sources = candidates
-	return out, version, nil
+	return out, 0, nil
 }

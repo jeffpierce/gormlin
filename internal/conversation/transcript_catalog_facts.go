@@ -96,15 +96,9 @@ func (f *TranscriptFiles) openFacts(id seam.OpaqueID, trace *catalogTrace) (fact
 	if state == nil {
 		return conversationFacts{}, false, nil // dropped while this waited
 	}
-	loaded := f.isUncertain(string(id))
-	if loaded {
-		if state, _, _, err = f.state(string(id)); err != nil {
-			return conversationFacts{}, true, err
-		}
-	}
 	kept := state.catalog != nil && state.catalog.lines == len(state.ordered)
 	facts, err = state.catalogOf(id)
-	trace.note(loaded, kept)
+	trace.note(false, kept)
 	return facts, true, err
 }
 

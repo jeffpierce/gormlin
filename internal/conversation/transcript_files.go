@@ -100,13 +100,12 @@ type TranscriptFiles struct {
 	// locks are the per-conversation commit and state locks
 	// (transcript_conv_locks.go); there is no store-wide transcript lock.
 	locks convLocks
-	// mapMu guards open, uncertain and uncertainEpoch and nothing else. It is
-	// held for map operations only, never across I/O or a conversation lock;
-	// use the accessors in transcript_conv_locks.go.
-	mapMu          sync.Mutex
-	open           map[string]*transcriptFileState
-	uncertain      map[string]bool   // process-local failed Sync/close, never a durable home
-	uncertainEpoch map[string]uint64 // changes on every possibly-written failure
+	// mapMu guards open and syncing and nothing else. It is held for map
+	// operations only, never across I/O or a conversation lock; use the
+	// accessors in transcript_conv_locks.go.
+	mapMu   sync.Mutex
+	open    map[string]*transcriptFileState
+	syncing map[string]bool // a background Sync retry is running for this conversation (transcript_sync_retry.go)
 	// quiet marks the read-only view of transcripts/archive/: loading it
 	// registers no Discord routes.
 	quiet bool
@@ -143,8 +142,12 @@ func (f *TranscriptFiles) path(conversationID string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	name := "gen-" + strings.TrimPrefix(id, "gen:") + ".jsonl"
-	return filepath.Join(f.root, name), id, nil
+	return filepath.Join(f.root, transcriptFileName(conversationID)), id, nil
+}
+
+// transcriptFileName is the name of a conversation's transcript file in either home.
+func transcriptFileName(conversationID string) string {
+	return "gen-" + hex.EncodeToString([]byte(conversationID)) + ".jsonl"
 }
 
 func messageEntryID(conversationID string, generation int64, role string) string {
@@ -168,15 +171,6 @@ func (f *TranscriptFiles) state(conversationID string) (*transcriptFileState, st
 	path, transcriptID, err := f.path(conversationID)
 	if err != nil {
 		return nil, "", "", err
-	}
-	if f.isUncertain(conversationID) {
-		finishMutation := beginTranscriptMutation(f)
-		defer finishMutation()
-		if err := syncTranscript(path); err != nil {
-			return nil, "", "", fmt.Errorf("reconcile transcript durability: %w", err)
-		}
-		f.clearUncertain(conversationID)
-		f.dropOpen(conversationID)
 	}
 	if state := f.openState(conversationID); state != nil {
 		return state, path, transcriptID, nil

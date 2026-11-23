@@ -21,20 +21,12 @@ func (f *TranscriptFiles) appendLineContext(ctx context.Context, conversationID 
 	return ref, err
 }
 
-// appendLineDurable performs the exact retry without publishing state signals.
+// appendLineDurable appends the line without publishing state signals. A write
+// that failed leaves the file as it was, so the caller's retry is a plain new
+// append; a Sync that failed after the write succeeded is retried in the
+// background (writeTranscriptBytes) and is not an error here.
 func (f *TranscriptFiles) appendLineDurable(conversationID string, line transcriptFileLine) (TranscriptFileRef, error) {
 	ref, err := f.appendLineLocked(conversationID, line)
-	var attempted *TranscriptAppendError
-	if errors.As(err, &attempted) && attempted.MayHaveWritten {
-		// Same line, same payload: bounded self-healing for uncertain Sync/close.
-		var retryErr error
-		ref, retryErr = f.appendLineLocked(conversationID, line)
-		if retryErr == nil {
-			err = nil
-		} else {
-			attempted.Err = errors.Join(attempted.Err, retryErr)
-		}
-	}
 	f.saveSummary(conversationID)
 	return ref, err
 }
@@ -66,10 +58,6 @@ func (f *TranscriptFiles) appendLineLocked(conversationID string, line transcrip
 		if !sameTranscriptLine(prior, line) {
 			return TranscriptFileRef{}, fmt.Errorf("conversation transcript entry %s conflicts with retained payload", line.EntryID)
 		}
-		if err := syncTranscript(path); err != nil {
-			f.markTranscriptUncertain(conversationID)
-			return TranscriptFileRef{}, &TranscriptAppendError{conversationID, line.EntryID, true, err}
-		}
 		return transcriptRef(prior), nil
 	}
 	if line.Kind == "result" || (line.Kind == factKinds && line.Fact == factHead) {
@@ -98,20 +86,8 @@ func (f *TranscriptFiles) appendLineLocked(conversationID string, line transcrip
 	if err := json.Unmarshal(data, &retained); err != nil {
 		return TranscriptFileRef{}, err
 	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
+	if err := f.writeTranscriptBytes(conversationID, path, line.EntryID, append(data, '\n')); err != nil {
 		return TranscriptFileRef{}, &TranscriptAppendError{conversationID, line.EntryID, false, err}
-	}
-	if _, err = file.Write(append(data, '\n')); err == nil {
-		err = file.Sync()
-	}
-	closeErr := file.Close()
-	if err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		f.markTranscriptUncertain(conversationID)
-		return TranscriptFileRef{}, &TranscriptAppendError{conversationID, line.EntryID, true, err}
 	}
 	state.byID[line.EntryID] = retained
 	state.ordered = append(state.ordered, retained)

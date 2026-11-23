@@ -1,7 +1,6 @@
 package conversation
 
 import (
-	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -22,24 +21,23 @@ import (
 // crash) is cut back to its last complete line by the next append, which then
 // writes inside the pinned length; a read of it fails, as an unpinned read of
 // the torn line does. Every other change to a pinned transcript (another
-// identity, a move between the active and archived homes, a possibly-written
-// failed write, a shorter file) fails the read too. A transcript created after
+// identity, a move between the active and archived homes, a shorter file)
+// fails the read too. An uncertain write is not one: a write whose Sync failed
+// is in the file, and one that failed is cut back out of it
+// (transcript_append_write.go). A transcript created after
 // the instant is empty in the view, and one that left its pinned place is
 // never skipped.
 type workReplayPin struct {
 	files  *TranscriptFiles
-	token  uint64
 	byID   map[string]pinnedTranscript
 	byPath map[string]bool
 	inDir  map[string]int
 }
 
 type pinnedTranscript struct {
-	path      string
-	info      os.FileInfo
-	epoch     uint64
-	uncertain bool
-	torn      bool
+	path string
+	info os.FileInfo
+	torn bool
 }
 
 // pinAfterHomeListing is set only by tests, to move a transcript between the
@@ -133,17 +131,16 @@ func retainedTranscriptName(entry os.DirEntry, dir string) (seam.OpaqueID, bool,
 
 // keeps reports whether later, a pin made after p, holds the same transcript
 // of conversation that p does: the same file in the same place, no shorter,
-// and with no write made uncertain since. Lines appended between the two
-// instants are allowed; a move, replacement, shortening or uncertain write is
-// a change.
+// Lines appended between the two instants are allowed; a move, replacement or
+// shortening is a change.
 func (p *workReplayPin) keeps(later *workReplayPin, conversation string) bool {
 	if p == nil || later == nil {
 		return false
 	}
 	before, pinned := p.byID[conversation]
 	after, still := later.byID[conversation]
-	return pinned && still && !after.uncertain && after.path == before.path && os.SameFile(before.info, after.info) &&
-		after.info.Size() >= before.info.Size() && after.epoch == before.epoch
+	return pinned && still && after.path == before.path && os.SameFile(before.info, after.info) &&
+		after.info.Size() >= before.info.Size()
 }
 
 // open is openWorkReplaySnapshot under the pin: the returned FileInfo is the
@@ -156,15 +153,6 @@ func (p *workReplayPin) open(files *TranscriptFiles, conversation string) (*os.F
 	if entry.torn {
 		return nil, "", "", nil, 0, fmt.Errorf("work replay: transcript ends in an incomplete line")
 	}
-	if entry.uncertain {
-		// Recovering durability changes the file, which the pinned instant
-		// cannot include. The ordinary reader recovers it; the next pin reads
-		// the recovered file.
-		if file, _, _, _, _, err := openWorkReplaySnapshot(context.Background(), files, conversation); err == nil {
-			_ = file.Close()
-		}
-		return nil, "", "", nil, 0, fmt.Errorf("work replay: transcript write was uncertain when the history was pinned")
-	}
 	unlock := files.lockConv(conversation, "work_replay_pin_open")
 	path, id, err := workReplayPlacement(files, conversation)
 	if err == nil && path != entry.path {
@@ -173,24 +161,19 @@ func (p *workReplayPin) open(files *TranscriptFiles, conversation string) (*os.F
 	var file *os.File
 	if err == nil {
 		workReplayOpens.Add(1)
-		file, err = os.OpenFile(path, os.O_RDWR, 0)
+		file, err = os.Open(path)
 	}
 	unlock()
 	if err != nil {
 		return nil, "", "", nil, 0, err
 	}
-	// Sync can block on disk. No shared transcript or lifecycle mutex spans it.
-	if err = file.Sync(); err != nil {
-		_ = file.Close()
-		return nil, "", "", nil, 0, fmt.Errorf("work replay: sync retained transcript: %w", err)
-	}
 	err = func() error {
 		defer files.lockConv(conversation, "work_replay_pin_verify")()
-		return verifyWorkReplaySnapshotLocked(files, conversation, path, file, entry.info, entry.epoch, true)
+		return verifyWorkReplaySnapshotLocked(files, conversation, path, file, entry.info)
 	}()
 	if err != nil {
 		_ = file.Close()
 		return nil, "", "", nil, 0, err
 	}
-	return file, path, id, entry.info, entry.epoch, nil
+	return file, path, id, entry.info, 0, nil
 }

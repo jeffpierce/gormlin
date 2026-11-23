@@ -125,24 +125,6 @@ func TestWorkReplayRetainsInterruptedResultAndRejectsCollision(t *testing.T) {
 	}
 }
 
-func TestWorkReplaySnapshotRejectsConcurrentUncertainWrite(t *testing.T) {
-	ctx := context.Background()
-	_, files, cmd, accepted, origin := workReplayFixture(t)
-	raw, _ := json.Marshal(accepted)
-	if _, err := files.AppendWorkAdmission(ctx, "conv", "operation", 1, raw, origin, cmd); err != nil {
-		t.Fatal(err)
-	}
-	file, path, _, info, epoch, err := openWorkReplaySnapshot(ctx, files, "conv")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer file.Close()
-	files.markTranscriptUncertain("conv")
-	if err := verifyWorkReplaySnapshot(ctx, files, "conv", path, file, info, epoch); err == nil {
-		t.Fatal("a concurrent uncertain write was treated as settled")
-	}
-}
-
 func TestWorkReplayCommandOnlyDistinguishesLegacyIdentity(t *testing.T) {
 	ctx := context.Background()
 	s, files, _, accepted, origin := workReplayFixture(t)

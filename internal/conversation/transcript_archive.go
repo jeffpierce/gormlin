@@ -48,12 +48,6 @@ func (f *TranscriptFiles) moveToArchive(conversationID string) error {
 		return err
 	}
 	defer f.lockConv(conversationID, "archive")()
-	if f.isUncertain(conversationID) {
-		if err := syncTranscript(from); err != nil {
-			return fmt.Errorf("reconcile transcript before archive: %w", err)
-		}
-		f.clearUncertain(conversationID)
-	}
 	if _, statErr := os.Stat(to); statErr == nil {
 		return fmt.Errorf("an archived transcript for conversation %s already exists", conversationID)
 	}
@@ -123,7 +117,6 @@ func (f *TranscriptFiles) removeTranscript(conversationID string) (archived bool
 			dropTranscriptSummary(home, conversationID)
 			f.notePlacementChange()
 			f.dropOpen(conversationID)
-			f.clearUncertain(conversationID)
 			return candidate.archived, nil
 		}
 		if !errors.Is(rmErr, os.ErrNotExist) {

@@ -11,7 +11,7 @@ import (
 
 // readRetainedWorkFullResult returns the original provider result only after
 // its frozen work admission, producer and committed child lineage qualify.
-// The epoch is an in-process snapshot token, not proof of deleted history.
+// The uint64 result is always 0; it is kept for callers outside this file.
 func (s *Store) readRetainedWorkFullResult(ctx context.Context, producer *WorkProducer, expected seam.WorkDispatchCommand, operation, receipt seam.OpaqueID) (seam.Result, uint64, error) {
 	var zero seam.Result
 	if err := producer.validFor(s); err != nil {
@@ -27,7 +27,7 @@ func (s *Store) readRetainedWorkFullResult(ctx context.Context, producer *WorkPr
 	if origin.kind != "child" || origin.target.ConversationID == "" || origin.target.StandingAgentID == "" {
 		return zero, 0, fmt.Errorf("work result: original child identity is unavailable")
 	}
-	occurrence, version, err := s.scanRetainedWorkCommand(ctx, expected.CommandID)
+	occurrence, _, err := s.scanRetainedWorkCommand(ctx, expected.CommandID)
 	if err != nil {
 		return zero, 0, err
 	}
@@ -110,12 +110,6 @@ func (s *Store) readRetainedWorkFullResult(ctx context.Context, producer *WorkPr
 		work.mu.Unlock()
 		return zero, 0, fmt.Errorf("work result: original child owner changed during inspection")
 	}
-	unlock, stable := lockReplayEpoch(ctx, files, version)
-	if !stable {
-		work.mu.Unlock()
-		return zero, 0, fmt.Errorf("work result: retained history changed during inspection")
-	}
-	unlock()
 	work.mu.Unlock()
-	return result, version, nil
+	return result, 0, nil
 }

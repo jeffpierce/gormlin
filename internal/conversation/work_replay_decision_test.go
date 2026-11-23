@@ -58,7 +58,8 @@ func TestWorkReplayInventoryRejectsDamagedHomes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, _, err := s.scanRetainedWorkCommand(ctx, "absent"); err == nil {
+			// The command id is in the damaged transcript, so it is read, not skipped.
+			if _, _, err := s.scanRetainedWorkCommand(ctx, "cmd"); err == nil {
 				t.Fatal("damaged retained evidence was treated as a clean inventory")
 			}
 		})
@@ -85,15 +86,10 @@ func TestWorkReplayDecisionExactRetryAndArchive(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		got, version, err := s.scanRetainedWorkCommand(ctx, "cmd")
+		got, _, err := s.scanRetainedWorkCommand(ctx, "cmd")
 		if err != nil || !got.Found || got.Legacy || got.Decision == nil || got.Admission != nil || got.Decision.Producer != producer || got.Decision.Decision.ReceiptID != decision.ReceiptID {
-			t.Fatalf("archive=%v read=%+v version=%d err=%v", archive, got, version, err)
+			t.Fatalf("archive=%v read=%+v err=%v", archive, got, err)
 		}
-		unlock, ok := lockTranscriptEpoch(files, version)
-		if !ok {
-			t.Fatal("fresh inventory token was not usable")
-		}
-		unlock()
 	}
 }
 
@@ -150,26 +146,6 @@ func TestWorkReplayWriterPreservesTornTail(t *testing.T) {
 	after, err := os.ReadFile(path)
 	if err != nil || string(after) != string(before) {
 		t.Fatalf("torn evidence changed: %v", err)
-	}
-}
-
-func TestWorkReplayInventoryTokenRejectsLaterMutation(t *testing.T) {
-	ctx := context.Background()
-	s, files, producer, decision := replayDecisionFixture(t)
-	if err := files.appendWorkDecision(ctx, "conv", producer, decision); err != nil {
-		t.Fatal(err)
-	}
-	_, version, err := s.scanRetainedWorkCommand(ctx, "cmd")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := files.AppendFact(ctx, "conv", "synthetic_change", map[string]bool{"changed": true}); err != nil {
-		t.Fatal(err)
-	}
-	unlock, ok := lockTranscriptEpoch(files, version)
-	if ok {
-		unlock()
-		t.Fatal("inventory token survived a later transcript mutation")
 	}
 }
 

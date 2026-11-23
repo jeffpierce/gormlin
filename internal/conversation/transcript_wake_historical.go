@@ -53,13 +53,6 @@ func (f *TranscriptFiles) historicalWake(ctx context.Context, id, source string)
 	if err != nil {
 		return nil, err
 	}
-	if f.isUncertain(id) {
-		if err := syncTranscript(path); err != nil {
-			return nil, fmt.Errorf("reconcile historical wake transcript: %w", err)
-		}
-		f.clearUncertain(id)
-		f.dropOpen(id)
-	}
 	state, err := readTranscriptFile(path, id, transcript, true)
 	if errors.Is(err, os.ErrNotExist) {
 		archived, pathErr := f.archivePath(id)

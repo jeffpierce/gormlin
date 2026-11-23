@@ -36,8 +36,8 @@ func (w *WorkDispatch) prepareRetainedWork(ctx context.Context, origin dispatchO
 // reservation is held no other owner in this process can write this command,
 // so a line appended after that instant (another conversation streaming its
 // reply) cannot change the answer and does not fail the read. A move,
-// replacement, shortening or uncertain write of a pinned transcript still
-// fails it. The command's conversation must be the origin's or a recorded
+// replacement or shortening of a pinned transcript still fails it; an uncertain
+// write or a moved mutation epoch does not. The command's conversation must be the origin's or a recorded
 // continuation of it; the rollover links are read as the hub holds them.
 func (w *WorkDispatch) retainedWorkReplay(ctx context.Context, origin dispatchOrigin) (*seam.Accepted, error) {
 	if _, err := requireWorkReplayClaim(ctx, w.command, w.producer.identity); err != nil {
@@ -46,7 +46,7 @@ func (w *WorkDispatch) retainedWorkReplay(ctx context.Context, origin dispatchOr
 	if files, filesErr := w.store.archiveFiles(); filesErr == nil {
 		ctx, _ = withWorkReplayPin(ctx, files)
 	}
-	occurrence, version, err := w.store.scanRetainedWorkCommand(ctx, w.command.CommandID)
+	occurrence, _, err := w.store.scanRetainedWorkCommand(ctx, w.command.CommandID)
 	if err != nil {
 		return nil, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "work_replay_unavailable", "Retained work history cannot be verified; retry after recovery.")
 	}
@@ -92,10 +92,6 @@ func (w *WorkDispatch) retainedWorkReplay(ctx context.Context, origin dispatchOr
 	if err = w.replayLineage(ctx, origin.target.ConversationID, w.command.Target.ConversationID, origin.target.StandingAgentID); err != nil {
 		return nil, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "work_replay_lineage", "This work command's conversation is not the work origin's conversation or a recorded continuation of it.")
 	}
-	files, err := w.store.archiveFiles()
-	if err != nil {
-		return nil, err
-	}
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -108,11 +104,6 @@ func (w *WorkDispatch) retainedWorkReplay(ctx context.Context, origin dispatchOr
 	if !occurrence.Found && !w.isFreshHostPlanLocked(requested) {
 		return nil, journalError(seam.CodeRouteUnavailable, "work_replay_absence_unknown", "The original work history is unavailable; a new operation cannot be inferred.")
 	}
-	unlock, stable := lockReplayEpoch(ctx, files, version)
-	if !stable {
-		return nil, journalError(seam.CodeRouteUnavailable, "work_replay_changed_during_read", "Work history changed during verification; retry.")
-	}
-	unlock()
 	return accepted, nil
 }
 

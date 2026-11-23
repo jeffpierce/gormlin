@@ -5,15 +5,24 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // scanRetainedWorkCommand observes all currently retained active and archived
-// transcripts. The token is only an in-process mutation fence, not proof that
-// an explicitly deleted transcript never existed.
+// transcripts. The version result is always 0 (see replayEpochSnapshot): it is
+// no fence, and nothing refuses because a transcript changed while it ran.
+//
+// A transcript whose bytes do not contain the command id cannot hold an
+// admission or decision of that command, so it is skipped without being parsed
+// (transcriptMentions). Parsing every retained transcript took 8 to 11 s for a
+// home of 433 transcripts (1.2 GB), and the DAG reconcile makes one lookup per
+// child command in series, so eight of them used the 90 s it allows and the
+// inspect ended with context deadline exceeded.
 func (s *Store) scanRetainedWorkCommand(ctx context.Context, command seam.OpaqueID) (out workReplayCommandRead, version uint64, err error) {
 	if !boundedIdentity(string(command), 512) {
 		return out, 0, fmt.Errorf("work replay: command identity is invalid")
@@ -22,31 +31,35 @@ func (s *Store) scanRetainedWorkCommand(ctx context.Context, command seam.Opaque
 	if err != nil {
 		return out, 0, err
 	}
-	version, idle, err := replayEpochSnapshot(ctx, files)
-	if err != nil {
+	if _, _, err = replayEpochSnapshot(ctx, files); err != nil {
 		return out, 0, err
 	}
-	if !idle {
-		return out, 0, fmt.Errorf("work replay: transcript mutation is in progress")
-	}
+	started := time.Now()
+	var tally scanTally
 	for _, home := range []struct {
 		path     string
 		optional bool
 	}{{files.root, false}, {files.archiveRoot(), true}} {
-		if err = s.scanWorkCommandHome(ctx, home.path, home.optional, command, &out); err != nil {
+		if err = s.scanWorkCommandHome(ctx, home.path, home.optional, command, &out, &tally); err != nil {
 			return workReplayCommandRead{}, 0, err
 		}
 	}
-	unlock, stable := lockReplayEpoch(ctx, files, version)
-	if !stable {
-		return workReplayCommandRead{}, 0, fmt.Errorf("work replay: retained transcript inventory changed")
-	}
-	unlock()
-	return out, version, nil
+	slog.Default().Info("conversation work replay scanned", "module", string(seam.ModuleConversation), "command_id", command,
+		"transcripts", tally.visited, "parsed", tally.parsed, "skipped_without_command_id", tally.visited-tally.parsed,
+		"found", out.Found, "elapsed_ms", time.Since(started).Milliseconds())
+	return out, 0, nil
 }
 
-func (s *Store) scanWorkCommandHome(ctx context.Context, root string, optional bool, command seam.OpaqueID, out *workReplayCommandRead) (err error) {
+// scanTally counts what one scanRetainedWorkCommand did.
+type scanTally struct{ visited, parsed int }
+
+func (s *Store) scanWorkCommandHome(ctx context.Context, root string, optional bool, command seam.OpaqueID, out *workReplayCommandRead, tally *scanTally) (err error) {
 	return walkRetainedWorkHome(ctx, root, optional, func(id seam.OpaqueID) error {
+		tally.visited++
+		if !transcriptMentions(filepath.Join(root, transcriptFileName(string(id))), string(command)) {
+			return nil
+		}
+		tally.parsed++
 		found, readErr := s.readRetainedWorkCommand(ctx, id, command)
 		if readErr != nil {
 			return fmt.Errorf("work replay: inspect retained conversation %s: %w", id, readErr)
