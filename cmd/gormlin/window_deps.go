@@ -2,6 +2,7 @@ package main
 
 import (
 	"log/slog"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
@@ -21,15 +22,21 @@ type windowDeps struct {
 	diagnostics     *diaghost.Service
 	environment     *LoginEnvironmentCapture
 	lateEnvironment <-chan struct{}
-	flags           cliFlags
-	cfg             config.Config
-	rev             config.Snapshot
-	gate            Gate // cef-gate result; boot rejects a windowed launch when the engine is missing
-	homes           *homes.Homes
-	usage           *usage.Store // the process's one usage store (usagecomposition.go)
-	store           *conversation.Store
-	standing        seam.Conversation
-	log             *slog.Logger
+	// environmentStarted is when the login-shell capture began; provider startup
+	// awaits the capture (boot_environment_wait.go), nothing earlier does.
+	environmentStarted time.Time
+	// prelude is the window the boot started beside the store stages (window_prelude.go).
+	// runWindow adopts it; it is always set for a windowed launch.
+	prelude  *windowPrelude
+	flags    cliFlags
+	cfg      config.Config
+	rev      config.Snapshot
+	gate     Gate // cef-gate result; boot rejects a windowed launch when the engine is missing
+	homes    *homes.Homes
+	usage    *usage.Store // the process's one usage store (usagecomposition.go); resolved before runWindow runs
+	store    *conversation.Store
+	standing seam.Conversation
+	log      *slog.Logger
 	// activation carries an OS notification activation to the alerts authority
 	// once composition has built one (activation.go). Nil is a valid, unwired
 	// state: the host runs and receives no clicks.

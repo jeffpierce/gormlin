@@ -12,7 +12,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/homes"
 
-	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/diaghost"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -23,8 +22,9 @@ const (
 )
 
 // boot runs the startup route in order, emitting a receipt=true line after
-// every stage: diag sinks -> config seed -> homes open ->
-// standing main -> window (runWindow: assets, message authority,
+// every stage: diag sinks -> config seed -> homes open -> config authority ->
+// {stores (jobs settle, usage, transcripts + standing main), window prelude,
+// login environment} run together -> window (runWindow: message authority,
 // lanes, shell, bridge, host.ready) -> run -> orderly reverse shutdown.
 // --dump-transcript and --no-window take the headless path instead, where
 // the message authority is not constructed. Any failure exits non-zero with
@@ -170,48 +170,34 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	}
 	bootClock.mark("config-authority")
 	defer stopConfig()
-	// Stage: interrupted work. The window owner settles jobs and goals left
-	// running by a process that is gone, knowing how it ended (the exit marker,
-	// read above; boot_interrupted.go).
-	if stage, err := settleInterruptedWork(l, instance.Primary() && !flags.noWindow, previousExit, log); err != nil {
-		return failBoot(ctx, log, stage, err, l, fileSink, stderrSink, flags)
+	// Stages: the stores run together (boot_parallel.go): the jobs index and
+	// interrupted-work settle, the usage store, the transcript store with standing
+	// main. Beside them run the window prelude (assets and the native window,
+	// window_prelude.go) and the login-shell capture (boot_environment_wait.go).
+	// Each stage logs its own 'boot stage timing' line; stores-ready is the join.
+	prelude := startBootWindowPrelude(ctx, flags, gate, authority, log)
+	environment, lateEnvironment, environmentStarted := startBootEnvironment(ctx, log)
+	stores, stageErr := runBootStores(realBootStoreStages(ctx, l, authority, profile, instance.Primary() && !flags.noWindow, previousExit, log), log)
+	bootClock.mark("stores-ready")
+	if stageErr != nil {
+		if stageErr.stage == "standing-main" {
+			stopConfig()
+		}
+		abandonBootWindowPrelude(prelude, log)
+		return failBoot(ctx, log, stageErr.stage, stageErr.err, l, fileSink, stderrSink, flags)
 	}
-	bootClock.mark("interrupted-work")
-	usageStore := buildUsageStore(l, authority, log)
-	bootClock.mark("usage-store")
-	transcripts, err := openBootTranscriptStore(l, authority.Current().Config, profile, log)
-	if err != nil {
-		return failBoot(ctx, log, "transcript-authority", err, l, fileSink, stderrSink, flags)
-	}
-	bootClock.mark("transcripts")
-	// Stage: standing main. EnsureStandingMain logs created|found with ids.
-	st, err := conversation.EnsureStandingMain(ctx, l, log)
-	if err != nil {
-		stopConfig()
-		return failBoot(ctx, log, "standing-main", err, l, fileSink, stderrSink, flags)
-	}
-	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "standing-main",
-		"conversation_id", st.ConversationID, "head_id", st.HeadID, "generation", st.Generation)
-	bootClock.mark("standing-main")
+	usageStore, transcripts, st := stores.usage, stores.transcripts, stores.standing
 	if err := registerBootDiagnostics(diagnostics, sessionID, bootStarted, cfg, sources, gate, l, logsDir); err != nil {
+		abandonBootWindowPrelude(prelude, log)
 		return failBoot(ctx, log, "diagnostic-wiring", err, l, fileSink, stderrSink, flags)
 	}
 	if err := registerDurabilityDiagnostics(diagnostics, l, transcripts, authority); err != nil {
+		abandonBootWindowPrelude(prelude, log)
 		return failBoot(ctx, log, "diagnostic-wiring", err, l, fileSink, stderrSink, flags)
 	}
-	lateEnvironment := make(chan struct{}, 1)
-	environment := StartLoginShellEnvironment(ctx, log, func(status LoginEnvironmentStatus) {
-		if status.Late {
-			select {
-			case lateEnvironment <- struct{}{}:
-			default:
-			}
-		}
-	})
-	environment.WaitInitial()
-	bootClock.mark("login-environment")
 
 	if flags.dumpTranscript || flags.noWindow {
+		awaitBootEnvironment(environment, environmentStarted, "headless", log)
 		prevDiag.start("headless") // no window to wait for
 		runCtx, stopRun := withRunDeadline(ctx, flags.exitAfterSeconds)
 		defer stopRun()
@@ -260,20 +246,22 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	defer backstop.Stop()
 	bootClock.mark("window-handoff")
 	reason, err := runWindow(runCtx, windowDeps{
-		afterReady:      func() { prevDiag.start("host-ready") },
-		instance:        instance,
-		configAuthority: authority,
-		diagnostics:     diagnostics,
-		environment:     environment,
-		lateEnvironment: lateEnvironment,
-		startConfig:     startConfig,
-		flags:           flags,
-		cfg:             snapshot.Config,
-		rev:             snapshot,
-		gate:            gate,
-		homes:           l,
-		usage:           usageStore,
-		store:           transcripts,
+		afterReady:         func() { prevDiag.start("host-ready") },
+		instance:           instance,
+		configAuthority:    authority,
+		diagnostics:        diagnostics,
+		environment:        environment,
+		lateEnvironment:    lateEnvironment,
+		prelude:            prelude,
+		environmentStarted: environmentStarted,
+		startConfig:        startConfig,
+		flags:              flags,
+		cfg:                snapshot.Config,
+		rev:                snapshot,
+		gate:               gate,
+		homes:              l,
+		usage:              usageStore,
+		store:              transcripts,
 		standing: seam.Conversation{
 			ConversationID:  seam.OpaqueID(st.ConversationID),
 			HeadID:          seam.OpaqueID(st.HeadID),

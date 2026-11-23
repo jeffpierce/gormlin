@@ -77,7 +77,7 @@ func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string
 	// while the shell maps the artifacts directory). Created private (0700)
 	// here so the shell's virtual-host mapping has a real folder from first
 	// paint.
-	artifactsDir := filepath.Join(cfg.DataRoot, "artifacts")
+	artifactsDir := artifactsFolder(cfg.DataRoot)
 	if err := os.MkdirAll(artifactsDir, 0o700); err != nil {
 		return nil, "", workspace.Root{}, fmt.Errorf("tools: create artifact store: %w", err)
 	}
