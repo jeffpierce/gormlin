@@ -1,6 +1,7 @@
 package singleinstance
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"sync"
@@ -32,18 +33,24 @@ type Holder struct {
 
 	activations chan string
 
-	deliveryMu   sync.RWMutex
-	childrenMu   sync.Mutex
-	children     map[string]*Holder
-	closed       atomic.Bool
-	closeOnce    sync.Once
-	closeErr     error
-	stopListener func() error
-	release      func() error
-	prepareRoot  func() error
-	prepareStage func(string) error
-	stop         chan struct{}
-	stopped      sync.WaitGroup
+	deliveryMu sync.RWMutex
+	childrenMu sync.Mutex
+	children   map[string]*Holder
+	closed     atomic.Bool
+
+	// shuttingDown is set by the host once it has decided to quit; forwards that
+	// arrive then get the typed shutting_down reply instead of an ack for work
+	// nobody will do. shutdownReplies counts them so only the first is INFO.
+	shuttingDown    atomic.Bool
+	shutdownReplies atomic.Int64
+	closeOnce       sync.Once
+	closeErr        error
+	stopListener    func() error
+	release         func() error
+	prepareRoot     func() error
+	prepareStage    func(string) error
+	stop            chan struct{}
+	stopped         sync.WaitGroup
 }
 
 // Role reports the observed standing: primary, secondary, or unsupported.
@@ -92,6 +99,44 @@ func (h *Holder) Receipt() []any {
 	}
 	return []any{"module", "singleinstance", "receipt", true, "role", string(h.role),
 		"root_key", h.names.Key, "mutex", h.names.Mutex, "pipe", h.names.Pipe, "accepts_window_activation", h.activations != nil}
+}
+
+// SetShuttingDown records that the host has decided to quit (true) or that the
+// quit was declined and the host is staying (false). While set, a forwarded
+// activation is answered with the typed shutting_down reply and not delivered.
+// Nil-safe.
+func (h *Holder) SetShuttingDown(on bool) {
+	if h == nil {
+		return
+	}
+	if h.shuttingDown.Swap(on) != on {
+		h.shutdownReplies.Store(0)
+		if h.log == nil {
+			return
+		}
+		h.log.Info("single instance shutdown state changed", "module", "singleinstance", "receipt", true,
+			"root_key", h.names.Key, "shutting_down", on)
+	}
+}
+
+// shutdownReply reports whether a forward must be refused because the host is
+// quitting. It logs the refusal (first one INFO, repeats DEBUG: a waiting
+// second launch polls).
+func (h *Holder) shutdownReply(payloadBytes int) bool {
+	if h == nil || !h.shuttingDown.Load() {
+		return false
+	}
+	if h.log == nil {
+		return true
+	}
+	level := slog.LevelDebug
+	if h.shutdownReplies.Add(1) == 1 {
+		level = slog.LevelInfo
+	}
+	h.log.Log(context.Background(), level, "single instance forward refused: shutting down", "module", "singleinstance",
+		"root_key", h.names.Key, "payload_bytes", payloadBytes, "ack", shuttingDownPayload,
+		"effect", "activation_not_delivered_the_forwarder_waits_for_the_root_to_be_released")
+	return true
 }
 
 // Close releases the OS objects and stops the listener. It is idempotent and

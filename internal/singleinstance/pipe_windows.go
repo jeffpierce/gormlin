@@ -128,6 +128,15 @@ func (l *pipeListener) serveConnection() {
 		return
 	}
 
+	if l.holder.shutdownReply(len(payload)) {
+		if err := writeMessage(l.handle, shuttingDownPayload, "shutdown_ack_write", deadline, l, observer); err != nil {
+			l.logConnectionFailure("shutdown_ack", err, "the forwarder was not told the host is shutting down", started)
+			return
+		}
+		l.waitForPeerClose(deadline, observer)
+		return
+	}
+
 	delivered := l.holder.deliver(payload)
 	l.holder.log.Info("single instance activation received", "module", "singleinstance",
 		"receipt", true, "root_key", l.holder.names.Key, "primary_pid", pid,

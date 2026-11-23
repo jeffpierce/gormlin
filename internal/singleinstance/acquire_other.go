@@ -18,8 +18,8 @@ func acquire(dataRoot string, log *slog.Logger, window bool) (*Holder, error) {
 	return holder, nil
 }
 
-// Forward is unsupported here; the caller reports that rather than exiting as
-// though an activation had been delivered.
-func Forward(dataRoot, payload string, timeout time.Duration, log *slog.Logger) error {
-	return ErrUnsupported
+// ForwardPID is unsupported here; the caller reports that rather than exiting
+// as though an activation had been delivered.
+func ForwardPID(dataRoot, payload string, timeout time.Duration, log *slog.Logger) (uint32, error) {
+	return 0, ErrUnsupported
 }
