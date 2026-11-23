@@ -15,7 +15,9 @@ func (m *Manager) publishSetupAdmission(ctx context.Context, op *operation, slot
 	if m.closed || ctx.Err() != nil || !ok {
 		return seam.LocalModelOperation{}, false
 	}
-	guard, err := write.pin.TryCommit(ctx)
+	// TryCommit reports busy while any job write holds the store lock: a moment, not
+	// a refusal. Wait it out (bounded) instead of failing the setup start (L2 FOUND).
+	guard, err := commitPinWaiting(ctx, write.pin)
 	if err != nil {
 		return seam.LocalModelOperation{}, false
 	}

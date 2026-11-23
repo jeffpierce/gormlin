@@ -2,6 +2,8 @@ package onboardinglocal
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 )
@@ -30,13 +32,32 @@ func prepareSetupWriteGuard(ctx context.Context, store *jobfiles.Store, attempt 
 // publish runs only pure owner-memory changes under the caller's owner lock.
 // The returned cleanup is always nil; callers still run it when it is not.
 func (g *setupWriteGuard) publish(ctx context.Context, project func() func()) (func(), error) {
-	release, err := g.attempt.pin.TryCommit(ctx)
+	release, err := commitPinWaiting(ctx, g.attempt.pin)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
 	_ = project()
 	return nil, nil
+}
+
+// commitPinWaiting takes the pin's commit guard. jobfiles' TryCommit reports
+// ErrFinalizationBusy while any job write holds the store lock, which lasts
+// milliseconds; that is waited out (up to setupJobsBusyWait), never reported to
+// the person as "owner could not be confirmed". Any other answer returns at once.
+func commitPinWaiting(ctx context.Context, pin *jobfiles.FinalizationPin) (func(), error) {
+	deadline := time.Now().Add(setupJobsBusyWait)
+	for {
+		release, err := pin.TryCommit(ctx)
+		if !errors.Is(err, jobfiles.ErrFinalizationBusy) || time.Now().After(deadline) {
+			return release, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(2 * time.Millisecond):
+		}
+	}
 }
 
 func (g *setupWriteGuard) close() {}

@@ -12,10 +12,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 )
 
-// HistoryExt is the goal history sidecar: jobs/<goal id>.history, beside the goal file. jobfiles' declared
-// sidecar list (jobfiles/sidecar.go) does not name it yet, so archiving or deleting a goal job leaves it where it
-// is; the reader below looks in jobs/ and then jobs/archive/, so a goal archived either way still reads whole.
-const HistoryExt = ".history"
+// HistoryExt is the goal history sidecar: jobs/<goal id>.history, beside the goal file. It is one of jobfiles'
+// declared sidecars, so archive moves it with the goal, unarchive brings it back and delete removes it. The
+// reader below still looks in jobs/ and then jobs/archive/, so a goal archived by an older build reads whole.
+const HistoryExt = jobfiles.HistoryExt
 
 // historyPath is the sidecar's absolute path: the archive folder when only a file there exists, otherwise the
 // active folder (also where a new sidecar is created).
