@@ -99,10 +99,10 @@ func TestLocalWakeReadHoldsUnsettledRehome(t *testing.T) {
 	f.mu.Lock()
 	f.inbox[wake.WorkOriginID].claim = &inboxClaimAttempt{}
 	f.mu.Unlock()
-	_, err = s.ReadInboxWake(ctx, producer, wake.WorkOriginID)
-	var claimErr seam.TypedError
-	if !errors.As(err, &claimErr) || claimErr.Code != seam.CodeConversationBusy || claimErr.Retryability != seam.RetryReconcileFirst || claimErr.UnderlyingCause.Type != "inbox_claim_recovery_pending" {
-		t.Fatalf("claim recovery: %v", err)
+	// A read never waits on a claim: it returns the item as it is.
+	claimed, err := s.ReadInboxWake(ctx, producer, wake.WorkOriginID)
+	if err != nil || claimed.Item.ItemID != wake.WorkOriginID {
+		t.Fatalf("read during a claim: %+v %v", claimed, err)
 	}
 	unrelated, err := s.ReadInboxWake(ctx, producer, other.WorkOriginID)
 	if err != nil || unrelated.Item.ItemID != other.WorkOriginID {

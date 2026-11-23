@@ -17,15 +17,15 @@ func (s *Store) CapturePendingInboxInterrupt(ctx context.Context, coord seam.Att
 	if _, err := readCoordinate(ctx, coord.ConversationID); err != nil {
 		return result, err
 	}
+	ctx, flush := stateNotificationScope(ctx)
+	defer flush()
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.checkInboxRehome(coord.ConversationID); err != nil {
 		return result, err
 	}
-	if err := f.checkInboxClaimRecovery(coord.ConversationID); err != nil {
-		return result, err
-	}
+	s.releaseStuckInboxClaimsLocked(ctx, f, coord.ConversationID)
 	for _, r := range f.pendingOrdered(coord.ConversationID, false) {
 		result.PendingItemIDs = append(result.PendingItemIDs, r.item.ItemID)
 		switch existing := r.item.InterruptOperationID; {
@@ -48,19 +48,19 @@ func (s *Store) CapturePendingInboxInterrupt(ctx context.Context, coord seam.Att
 // ListPendingInboxForConversation is a bounded host read used when a terminal
 // producer must decide whether to join already queued input before admitting a
 // goal continuation. It does not claim, reorder, or deliver inbox items.
-func (s *Store) ListPendingInboxForConversation(_ context.Context, conversation, _ seam.OpaqueID) ([]seam.InboxItem, error) {
+func (s *Store) ListPendingInboxForConversation(ctx context.Context, conversation, _ seam.OpaqueID) ([]seam.InboxItem, error) {
 	if s == nil || conversation == "" {
 		return nil, producerUnavailable("inbox_read_scope")
 	}
+	ctx, flush := stateNotificationScope(ctx)
+	defer flush()
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.checkInboxRehome(conversation); err != nil {
 		return nil, err
 	}
-	if err := f.checkInboxClaimRecovery(conversation); err != nil {
-		return nil, err
-	}
+	s.releaseStuckInboxClaimsLocked(ctx, f, conversation)
 	// A Send-now message still being written counts: the goal runtime asks this
 	// while settling the turn that message cancelled.
 	return append(itemsOf(f.pendingOrdered(conversation, false)), f.appendingInterruptItems(conversation)...), nil

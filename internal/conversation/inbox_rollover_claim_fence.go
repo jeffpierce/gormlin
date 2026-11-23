@@ -1,20 +1,29 @@
 package conversation
 
-import "github.com/jeffpierce/gormlin/internal/seam"
+import (
+	"context"
 
-// armInboxRolloverClaimFence excludes claims before rollover examines its
-// predecessor. No external callbacks run while flight.mu is held.
-func (s *Store) armInboxRolloverClaimFence(conversation, command seam.OpaqueID) error {
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// armInboxRolloverClaimFence keeps new claims out of the predecessor while the
+// rollover commits. It never waits for or refuses on a claim: a claim that
+// failed is released in memory, a claim in progress finishes on its own, and
+// delivered or preparing items stay on the predecessor (only pending items
+// move). No external callbacks run while flight.mu is held.
+func (s *Store) armInboxRolloverClaimFence(ctx context.Context, conversation, command seam.OpaqueID) error {
+	ctx, flush := stateNotificationScope(ctx)
+	defer flush()
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if existing := f.rolloverFences[conversation]; existing != "" && existing != command {
-		return inboxClaimRecoveryPending()
+		return admissionConflict("context_rollover_other_in_progress", "Another continuation of this conversation is still being finished. Finish or retry that one first.")
 	}
-	for _, r := range f.inbox {
-		if r.item.ConversationID == conversation && (r.claim != nil || r.item.State == "preparing") {
-			return inboxClaimRecoveryPending()
-		}
+	released := s.releaseStuckInboxClaimsLocked(ctx, f, conversation)
+	if released > 0 {
+		s.log.Info("conversation.context_rollover.claims_released", "module", "conversation", "conversation_id", conversation,
+			"command_id", command, "released_claims", released, "effect", "failed claim attempts were undone in memory; the rollover goes ahead")
 	}
 	if f.rolloverFences == nil {
 		f.rolloverFences = make(map[seam.OpaqueID]seam.OpaqueID)

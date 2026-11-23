@@ -13,6 +13,11 @@ type dispatchHandoff struct {
 	possibleEffect                               bool
 }
 
+// A message that may already have reached the provider is marked failed with
+// the cause provider_handoff_unconfirmed and is never put back to pending: a
+// second send would be a second paid turn for the same message. The person sees
+// "it may already have reached the model" and can send it again themselves.
+//
 // One handoff decision serves interrupted settlement, inbox recovery and legacy
 // adoption. possibleEffect records evidence, not the inbox disposition alone.
 // Native compaction precedes normal usage admission: its in-process intent is

@@ -9,30 +9,29 @@ import (
 )
 
 // Caller holds flight.mu. Verify exact host-only fields as well as the public
-// item; only the known preparing transition may differ from the snapshot.
+// item; only the known preparing transition may differ from the snapshot. A
+// rollover arming its fence does not end a claim already made: the fence only
+// keeps new claims out.
 func validateInboxClaimLocked(f *flightMemory, a *inboxClaimAttempt) error {
-	if a.ioPanic {
-		return inboxClaimOutcomeUnknown()
-	}
-	if len(a.items) != len(a.original) || len(a.items) != len(a.snapshots) || f.rolloverFences[a.conversation] != "" {
-		return inboxClaimRecoveryPending()
+	if len(a.items) != len(a.original) || len(a.items) != len(a.snapshots) {
+		return inboxClaimBatchChanged()
 	}
 	for i, id := range a.items {
 		r := f.inbox[id]
 		if r == nil || r.claim != a || r.item.ConversationID != a.conversation {
-			return inboxClaimRecoveryPending()
+			return inboxClaimBatchChanged()
 		}
 		copy := *r
 		if a.preparing {
 			original := a.original[i]
 			if r.item.State != "preparing" || r.item.OperationID != a.operation || r.item.Boundary != a.boundary || r.item.Sequence != a.sequence || r.item.Revision != original.Revision+1 {
-				return inboxClaimRecoveryPending()
+				return inboxClaimBatchChanged()
 			}
 			copy.item.State, copy.item.OperationID, copy.item.Boundary, copy.item.Sequence, copy.item.Revision = original.State, original.OperationID, original.Boundary, original.Sequence, original.Revision
 		}
 		raw, err := json.Marshal(snapshotInboxRecord(&copy))
 		if err != nil || !bytes.Equal(raw, a.snapshots[i]) {
-			return inboxClaimRecoveryPending()
+			return inboxClaimBatchChanged()
 		}
 	}
 	return nil

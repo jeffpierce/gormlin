@@ -159,7 +159,7 @@ func TestWorkingTurnInboxCannotCrossClaimAbort(t *testing.T) {
 		err = fmt.Errorf("generic append blocked during claim abort")
 	}
 	if err == nil {
-		err = s.abortInboxClaimLocked(scope, f, claim)
+		s.abortInboxClaimLocked(scope, f, claim, "test")
 	}
 	f.mu.Unlock()
 	flush()

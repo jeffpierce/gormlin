@@ -20,9 +20,9 @@ func (s *Store) EnqueueDiscordFrames(ctx context.Context, endpoint seam.SurfaceE
 	// in-process cursor. Only one caller may mint a delivery for that sequence.
 	discordProjectionCreationMu.Lock()
 	defer discordProjectionCreationMu.Unlock()
-	if err := s.reconcilePendingDiscordOutcomes(ctx); err != nil {
-		return out, err
-	}
+	// An earlier outcome whose transcript line is still unsaved does not hold
+	// this projection back: the outcome is already recorded in memory, and the
+	// background writer saves the line (discord_delivery_reconcile.go).
 	if limit < 1 || limit > 250 {
 		limit = 100
 	}

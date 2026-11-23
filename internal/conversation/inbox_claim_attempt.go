@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -18,6 +17,9 @@ type inboxClaimStep struct {
 
 // A process-local pre-exposure transaction. A next-turn claim stays attached
 // while admission is decided; a tool-round claim ends at working-turn insert.
+// This process holds the claim's state: the claim facts written to the
+// transcript are a record of it, written (or retried) in the background when
+// a write fails (inbox_claim_settle.go). Nothing waits on that record.
 type inboxClaimAttempt struct {
 	id, conversation, operation seam.OpaqueID
 	boundary                    seam.InboxBoundary
@@ -26,25 +28,33 @@ type inboxClaimAttempt struct {
 	original                    []seam.InboxItem
 	snapshots                   [][]byte
 	steps                       []inboxClaimStep
-	aborting                    bool
-	preparing                   bool
-	ioBusy                      bool
-	ioPanic                     bool
+	// aborting marks an attempt that failed before exposure and is waiting to be
+	// released; the next owner that meets it releases it in memory.
+	aborting  bool
+	preparing bool
+	ioBusy    bool
+	ioPanic   bool
+	// abortOwed: the claim was undone before any exposure, so each claim fact
+	// that reached the transcript still needs its abort fact.
+	abortOwed bool
+	// ended: the claim no longer holds its items (handed on, or undone).
+	ended bool
+	// settling: a background writer owns the transcript record of this claim.
+	settling bool
 }
 
-func inboxClaimRecoveryPending() error {
-	return journalError(seam.CodeConversationBusy, "inbox_claim_recovery_pending", "A saved message delivery is being reconciled. Retry after its outcome is known.")
+// inboxClaimInProgress is the one remaining answer to "this item is claimed":
+// another delivery owns it right now. It is not about a record.
+func inboxClaimInProgress() error {
+	return journalError(seam.CodeConversationBusy, "inbox_already_claimed", "The saved message is already being delivered.")
 }
 
-func inboxClaimOutcomeUnknown() error {
-	return journalError(seam.CodeConversationBusy, "inbox_claim_io_unknown", "The saved delivery outcome is unknown. Review the message before retrying.")
+func inboxClaimBatchChanged() error {
+	return journalError(seam.CodeGenerationStale, "inbox_batch_changed", "Pending inputs changed; the host will gather the complete batch.")
 }
 
-func inboxClaimStatus(a *inboxClaimAttempt) error {
-	if a != nil && a.ioPanic {
-		return inboxClaimOutcomeUnknown()
-	}
-	return inboxClaimRecoveryPending()
+func inboxRolloverHold() error {
+	return admissionConflict("inbox_rollover_in_progress", "This conversation is being continued in a new one. The message moves with it and is delivered there.")
 }
 
 // Caller holds f.mu and an outer notification scope.
@@ -57,13 +67,22 @@ func (s *Store) beginInboxClaimLocked(ctx context.Context, f *flightMemory, item
 	}
 	conversation := items[0].ConversationID
 	if f.rolloverFences[conversation] != "" {
-		return nil, inboxClaimRecoveryPending()
+		return nil, inboxRolloverHold()
 	}
+	// An earlier attempt that failed is undone here, in memory, before this
+	// claim looks at the items: it never blocks the next claim.
+	s.releaseStuckInboxClaimsLocked(ctx, f, conversation)
 	a := &inboxClaimAttempt{id: seam.NewOpaqueID(), conversation: conversation, operation: operation, boundary: boundary, sequence: sequence}
 	for _, item := range items {
 		r := f.inbox[item.ItemID]
-		if r == nil || r.item.ConversationID != conversation || r.claim != nil || r.rehome != nil {
-			return nil, inboxClaimRecoveryPending()
+		if r == nil || r.item.ConversationID != conversation {
+			return nil, inboxClaimBatchChanged()
+		}
+		if r.claim != nil {
+			return nil, inboxClaimInProgress()
+		}
+		if r.rehome != nil {
+			return nil, inboxRehomeStatus(r.rehome)
 		}
 		a.items = append(a.items, item.ItemID)
 		a.original = append(a.original, item)
@@ -90,150 +109,58 @@ func (s *Store) beginInboxClaimLocked(ctx context.Context, f *flightMemory, item
 	for _, id := range a.items {
 		f.inbox[id].claim = a
 	}
-	files, err := settledFiles(s.transcriptFiles)
-	if err == nil {
-		for i := range a.steps {
-			step := &a.steps[i]
-			if err = validateInboxClaimLocked(f, a); err != nil {
-				break
-			}
-			err = inboxClaimIO(ctx, f, a, func() error { return files.AppendFact(ctx, string(conversation), step.name, step.claim) })
-			if err != nil {
-				var attempted *TranscriptAppendError
-				if errors.As(err, &attempted) {
-					step.claimErr = err
-				}
-				break
-			}
-			step.claimed = true
-			if err = validateInboxClaimLocked(f, a); err != nil {
-				break
-			}
-		}
-	}
-	if err == nil {
-		s.log.Info("conversation.inbox.claim_prepared", "module", "conversation", "conversation_id", conversation,
-			"operation_id", operation, "claim_id", a.id, "boundary", boundary, "sequence", sequence,
-			"item_count", len(a.items), "retained_claim_facts", len(a.steps), "effect", "waiting for exact admission or working-turn insertion")
-		return a, nil
-	}
-	a.aborting = true
-	s.log.Warn("conversation.inbox.claim_incomplete", "module", "conversation", "conversation_id", conversation, "operation_id", operation, "claim_id", a.id, "boundary", boundary, "cause", err.Error(), "effect", "input remains held while the pre-exposure claim is reconciled")
-	if recoveryErr := s.abortInboxClaimLocked(context.WithoutCancel(ctx), f, a); recoveryErr != nil {
-		notifyStateContext(ctx, seam.StateTopicConversationInbox, string(conversation), 0)
-		return nil, errors.Join(inboxClaimRecoveryPending(), err, recoveryErr)
-	}
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	return nil, errors.Join(inboxClaimRecoveryPending(), err)
-}
-
-func (s *Store) abortInboxClaimLocked(ctx context.Context, f *flightMemory, a *inboxClaimAttempt) error {
-	if a == nil {
-		return nil
-	}
-	if a.ioBusy {
-		return inboxClaimRecoveryPending()
-	}
-	if a.ioPanic {
-		return inboxClaimOutcomeUnknown()
-	}
-	a.aborting = true
-	if err := validateInboxClaimLocked(f, a); err != nil {
-		return err
-	}
-	if !inboxClaimStillPreExposureLocked(f, a) {
-		return inboxClaimRecoveryPending()
-	}
-	if a.preparing {
-		for _, id := range a.items {
-			r := f.inbox[id]
-			if r == nil || r.claim != a || r.item.State != "preparing" || r.item.OperationID != a.operation {
-				return inboxClaimRecoveryPending()
-			}
-		}
-	}
-	files, err := settledFiles(s.transcriptFiles)
-	if err != nil {
-		return err
-	}
+	files, writeErr := settledFiles(s.transcriptFiles)
+	unwritten := 0
 	for i := range a.steps {
 		step := &a.steps[i]
-		if step.claimErr != nil {
-			var found bool
-			e := inboxClaimIO(ctx, f, a, func() error {
-				var err error
-				found, err = reconcileTranscriptFact(ctx, string(a.conversation), step.name, step.claim, step.claimErr, files)
-				return err
-			})
-			if e != nil {
-				return fmt.Errorf("claim %s reconciliation: %w", a.id, e)
-			}
-			step.claimed, step.claimErr = found, nil
-			if found {
-				notifyActivityContext(ctx, string(a.conversation))
-			}
-			if err := validateInboxClaimLocked(f, a); err != nil {
-				return err
-			}
+		if err := validateInboxClaimLocked(f, a); err != nil {
+			s.abortInboxClaimLocked(context.WithoutCancel(ctx), f, a, "claim_items_changed")
+			return nil, err
 		}
-		if !step.claimed || step.aborted {
+		if writeErr != nil {
+			unwritten++
 			continue
 		}
-		if step.abortErr != nil {
-			var found bool
-			e := inboxClaimIO(ctx, f, a, func() error {
-				var err error
-				found, err = reconcileTranscriptFact(ctx, string(a.conversation), step.name, step.abort, step.abortErr, files)
-				return err
-			})
-			if e != nil {
-				return fmt.Errorf("claim %s abort reconciliation: %w", a.id, e)
-			}
-			step.abortErr, step.aborted = nil, found
-			if found {
-				notifyActivityContext(ctx, string(a.conversation))
-			}
-			if err := validateInboxClaimLocked(f, a); err != nil {
-				return err
-			}
+		err := inboxClaimIO(ctx, f, a, func() error { return files.AppendFact(ctx, string(conversation), step.name, step.claim) })
+		if err == nil {
+			step.claimed = true
+			continue
 		}
-		if !step.aborted {
-			if !inboxClaimStillPreExposureLocked(f, a) {
-				return inboxClaimRecoveryPending()
-			}
-			err := inboxClaimIO(ctx, f, a, func() error { return files.AppendFact(ctx, string(a.conversation), step.name, step.abort) })
-			if err != nil {
-				var attempted *TranscriptAppendError
-				if errors.As(err, &attempted) {
-					step.abortErr = err
-				}
-				return err
-			}
-			step.aborted = true
-			if err := validateInboxClaimLocked(f, a); err != nil {
-				return err
-			}
+		var attempted *TranscriptAppendError
+		if errors.As(err, &attempted) {
+			step.claimErr = err
 		}
+		if ctx.Err() != nil {
+			s.abortInboxClaimLocked(context.WithoutCancel(ctx), f, a, "caller_cancelled")
+			return nil, ctx.Err()
+		}
+		// The claim is held in memory, so it goes ahead. Only the transcript
+		// record of it is missing; it is retried in the background.
+		writeErr = err
+		unwritten++
+		s.log.Warn("conversation.inbox.claim_fact_unwritten", "module", "conversation", "conversation_id", conversation, "operation_id", operation,
+			"claim_id", a.id, "boundary", boundary, "fact", step.name, "cause", err.Error(),
+			"effect", "the claim goes ahead from memory; its saved record is retried in the background")
 	}
-	if a.preparing {
-		for i, id := range a.items {
-			r := f.inbox[id]
-			revision := r.item.Revision + 1
-			r.item = a.original[i]
-			r.item.Revision = revision
-		}
+	if err := validateInboxClaimLocked(f, a); err != nil {
+		s.abortInboxClaimLocked(context.WithoutCancel(ctx), f, a, "claim_items_changed")
+		return nil, err
 	}
-	s.finishInboxClaimLocked(ctx, f, a)
-	s.log.Info("conversation.inbox.claim_aborted", "module", "conversation", "conversation_id", a.conversation, "operation_id", a.operation, "claim_id", a.id, "boundary", a.boundary, "effect", "no working turn or dispatch was exposed")
-	return nil
+	if unwritten > 0 {
+		s.startInboxClaimSettle(f, a)
+	}
+	s.log.Info("conversation.inbox.claim_prepared", "module", "conversation", "conversation_id", conversation,
+		"operation_id", operation, "claim_id", a.id, "boundary", boundary, "sequence", sequence,
+		"item_count", len(a.items), "retained_claim_facts", len(a.steps), "unwritten_claim_facts", unwritten,
+		"effect", "waiting for exact admission or working-turn insertion")
+	return a, nil
 }
 
 func (s *Store) finishInboxClaimLocked(ctx context.Context, f *flightMemory, a *inboxClaimAttempt) {
 	if a == nil {
 		return
 	}
+	a.ended = true
 	for _, id := range a.items {
 		if r := f.inbox[id]; r != nil && r.claim == a {
 			r.claim = nil
@@ -242,50 +169,6 @@ func (s *Store) finishInboxClaimLocked(ctx context.Context, f *flightMemory, a *
 	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(a.conversation), 0)
 }
 
-func (f *flightMemory) checkInboxClaimRecovery(conversation seam.OpaqueID) error {
-	pending := false
-	for _, r := range f.inbox {
-		if r.claim != nil && r.claim.conversation == conversation {
-			if r.claim.ioPanic {
-				return inboxClaimOutcomeUnknown()
-			}
-			pending = true
-		}
-	}
-	if pending {
-		return inboxClaimRecoveryPending()
-	}
-	return nil
-}
-
-// Recover only pre-exposure failed attempts. It never resumes the operation.
-// Caller holds f.mu and a notification scope.
-func (s *Store) recoverInboxClaimsLocked(ctx context.Context, f *flightMemory, conversation seam.OpaqueID) error {
-	seen := map[*inboxClaimAttempt]bool{}
-	var pending []*inboxClaimAttempt
-	for _, r := range f.inbox {
-		a := r.claim
-		if a == nil || a.conversation != conversation || seen[a] {
-			continue
-		}
-		seen[a] = true
-		pending = append(pending, a)
-	}
-	for _, a := range pending {
-		if a.ioPanic {
-			return inboxClaimOutcomeUnknown()
-		}
-	}
-	for _, a := range pending {
-		if a.ioBusy {
-			return inboxClaimRecoveryPending()
-		}
-		if !a.aborting {
-			return inboxClaimRecoveryPending()
-		}
-		if err := s.abortInboxClaimLocked(ctx, f, a); err != nil {
-			return errors.Join(inboxClaimRecoveryPending(), err)
-		}
-	}
-	return nil
-}
+// checkInboxClaimRecovery never refuses: a read of the inbox does not wait for
+// a claim's record. Kept because wake_read.go still calls it.
+func (f *flightMemory) checkInboxClaimRecovery(seam.OpaqueID) error { return nil }

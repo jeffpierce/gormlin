@@ -56,11 +56,24 @@ func reserveDiscordReroute(commandID, oldID seam.OpaqueID, reservation *discordR
 	discordRerouteBook.mu.Lock()
 	defer discordRerouteBook.mu.Unlock()
 	if discordRerouteBook.commands[commandID] != "" || discordRerouteBook.reservations[commandID] != nil || discordRerouteBook.pendingByOld[oldID] != "" {
-		return catalogError(seam.CodeConversationActionConflict, "discord_reroute_pending", "This Discord delivery already has a reroute fact awaiting reconciliation.")
+		return catalogError(seam.CodeConversationActionConflict, "discord_reroute_pending", "This Discord post is already being moved by another reroute, so it is not sent a second time.")
 	}
 	discordRerouteBook.reservations[commandID] = reservation
 	discordRerouteBook.pendingByOld[oldID] = commandID
 	return nil
+}
+
+// releaseDiscordRerouteReservation drops a reservation that was not applied.
+func releaseDiscordRerouteReservation(commandID seam.OpaqueID, reservation *discordRerouteReservation) {
+	discordRerouteBook.mu.Lock()
+	defer discordRerouteBook.mu.Unlock()
+	if discordRerouteBook.reservations[commandID] != reservation {
+		return
+	}
+	delete(discordRerouteBook.reservations, commandID)
+	if discordRerouteBook.pendingByOld[reservation.line.OldDeliveryID] == commandID {
+		delete(discordRerouteBook.pendingByOld, reservation.line.OldDeliveryID)
+	}
 }
 
 func applyDiscordRerouteReservation(commandID seam.OpaqueID, reservation *discordRerouteReservation) (seam.DiscordDelivery, error) {
@@ -81,7 +94,7 @@ func applyDiscordRerouteReservation(commandID seam.OpaqueID, reservation *discor
 		return seam.DiscordDelivery{}, conversationMissing("discord_delivery_missing")
 	}
 	if old.delivery.Status == "delivered" {
-		return seam.DiscordDelivery{}, catalogError(seam.CodeConversationActionConflict, "discord_reroute_state", "A delivered Discord response cannot be rerouted.")
+		return seam.DiscordDelivery{}, catalogError(seam.CodeConversationActionConflict, "discord_reroute_state", "That Discord reply was already sent, so it is not sent again.")
 	}
 	old.delivery.Status, old.delivery.Cause, old.delivery.UpdatedAt = "rerouted", rerouteCause, time.Now().UTC()
 	for key, cursor := range st.cursors {

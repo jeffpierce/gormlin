@@ -21,7 +21,10 @@ func waitClaimCondition(t *testing.T, f func() bool) {
 	}
 }
 
-func TestClaimOwnerWinsBeforeRollover(t *testing.T) {
+// A claim being written and a rollover do not wait for or refuse each other: the
+// rollover arms its fence while the claim's disk write is pending, both finish,
+// and the claimed items stay on the predecessor (only pending items move).
+func TestClaimInProgressDoesNotRefuseRollover(t *testing.T) {
 	s, from, items := claimFixture(t)
 	rollover := rolloverGateIntent(from)
 	cmd, op := claimCommand(from, items), seam.NewOpaqueID()
@@ -51,33 +54,66 @@ func TestClaimOwnerWinsBeforeRollover(t *testing.T) {
 	})
 	rolloverDone := make(chan error, 1)
 	go func() { _, err := s.CommitContextRollover(context.Background(), rollover); rolloverDone <- err }()
-	var claimErr, rolloverErr error
-	select {
-	case rolloverErr = <-rolloverDone:
-	case <-time.After(5 * time.Second):
-		unlockConv1()
-		t.Fatal("rollover stuck")
-	}
+	waitClaimCondition(t, func() bool {
+		f := s.flight()
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.rolloverFences[from.ConversationID] == rollover
+	})
 	unlockConv1()
+	var claimErr, rolloverErr error
 	select {
 	case claimErr = <-claimDone:
 	case <-time.After(5 * time.Second):
 		t.Fatal("claim stuck")
 	}
-	if claimErr != nil {
-		t.Fatal(claimErr)
+	select {
+	case rolloverErr = <-rolloverDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("rollover stuck")
 	}
-	if rolloverErr == nil {
-		t.Fatal("rollover passed a preparing claim")
+	if claimErr != nil {
+		t.Fatalf("claim refused by a rollover: %v", claimErr)
+	}
+	if rolloverErr != nil {
+		t.Fatalf("rollover refused by a claim: %v", rolloverErr)
 	}
 	for _, item := range items {
 		got, ok := s.ReadInboxItem(item.ItemID)
-		if !ok || got.State != "preparing" || got.OperationID != op {
+		if !ok || got.State != "preparing" || got.OperationID != op || got.ConversationID != from.ConversationID {
 			t.Fatalf("claimed input: %+v", got)
 		}
 	}
 }
 
+// A claim attempt that failed and was never finished does not hold a rollover
+// back: it is released in memory and the rollover commits.
+func TestRolloverProceedsPastUnresolvedClaim(t *testing.T) {
+	s, from, items := claimFixture(t)
+	rollover := rolloverGateIntent(from)
+	f := s.flight()
+	scope, flush := stateNotificationScope(context.Background())
+	f.mu.Lock()
+	attempt, err := s.beginInboxClaimLocked(scope, f, items, seam.NewOpaqueID(), "next_turn", 0)
+	if err == nil {
+		attempt.aborting = true // the injected unresolved claim
+	}
+	f.mu.Unlock()
+	flush()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.CommitContextRollover(context.Background(), rollover); err != nil {
+		t.Fatalf("rollover refused for an unresolved claim: %v", err)
+	}
+	claimSettleWG.Wait()
+	for _, item := range items {
+		got, ok := s.ReadInboxItem(item.ItemID)
+		if !ok || got.State != "pending" || got.ConversationID == from.ConversationID {
+			t.Fatalf("released input should have moved with the rollover: %+v", got)
+		}
+	}
+}
 func TestRolloverOwnerWinsBeforeClaim(t *testing.T) {
 	s, from, items := claimFixture(t)
 	rollover := rolloverGateIntent(from)

@@ -42,6 +42,8 @@ func claimCommand(target seam.ConversationCoordinate, items []seam.InboxItem) se
 
 func assertClaimsAborted(t *testing.T, s *Store, target seam.ConversationCoordinate, operation seam.OpaqueID, items []seam.InboxItem) {
 	t.Helper()
+	// The abort records are written by the background writer.
+	claimSettleWG.Wait()
 	for _, name := range []string{goalWakeFactName, jobResultWakeFact} {
 		rows, err := s.strictInboxClaimHistory(context.Background(), target.ConversationID, name)
 		if err != nil {

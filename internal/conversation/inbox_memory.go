@@ -84,7 +84,8 @@ func (f *flightMemory) nextInboxSequence() int64 {
 func (f *flightMemory) pendingOrdered(conversation seam.OpaqueID, boundaryOnly bool) []*inboxRecord {
 	var out []*inboxRecord
 	for _, r := range f.inbox {
-		if r.item.ConversationID != conversation || r.item.State != "pending" {
+		// An item a delivery has claimed is that delivery's, not waiting input.
+		if r.item.ConversationID != conversation || r.item.State != "pending" || r.claim != nil {
 			continue
 		}
 		if boundaryOnly && r.item.Origin != "operator" && !boundaryChildResult(r.item) {
@@ -126,16 +127,12 @@ func visibleInboxItem(r *inboxRecord) seam.InboxItem {
 		if r.rehome.ioPanic {
 			item.Cause = "rollover_io_unknown"
 		}
-	} else if r.claim != nil {
-		item.Cause = "inbox_claim_recovery_pending"
-		if r.claim.ioPanic {
-			item.Cause = "inbox_claim_io_unknown"
-		}
 	}
 	return item
 }
 
-// MovePendingInbox re-homes still-pending items to a rollover successor.
+// MovePendingInbox re-homes still-pending items to a rollover successor. An item
+// a delivery has claimed is not pending and stays where it is claimed.
 func (s *Store) MovePendingInbox(from, to seam.OpaqueID) (int, error) {
 	return s.movePendingInbox(context.Background(), from, to)
 }
@@ -191,9 +188,6 @@ func (s *Store) movePendingInbox(ctx context.Context, from, to seam.OpaqueID) (i
 		}
 		// Freeze the whole observed batch before releasing flight.mu for I/O.
 		for _, r := range rows {
-			if r.claim != nil {
-				return moved, inboxClaimRecoveryPending()
-			}
 			if r.rehome == nil {
 				item := r.item
 				item.ConversationID, item.State = to, "pending"

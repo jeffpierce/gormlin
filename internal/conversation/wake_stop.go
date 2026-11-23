@@ -120,10 +120,13 @@ func (s *Store) StopWake(ctx context.Context, producer *WorkProducer, command se
 	if r.rehome != nil {
 		return out, inboxRehomeStatus(r.rehome)
 	}
-	if r.claim != nil {
-		return out, inboxClaimStatus(r.claim)
+	if r.claim != nil && inboxClaimStuck(r.claim) {
+		s.releaseStuckInboxClaimLocked(ctx, f, r.claim)
 	}
 	item := r.item
+	// A wake whose delivery began, or whose provider handoff was never confirmed,
+	// may already have reached the model: it is reported as already admitted and
+	// is not withdrawn or sent again.
 	if (item.State != "pending" && item.State != "failed" && item.State != "removed") || item.OperationID != "" || item.Cause == "provider_handoff_unconfirmed" {
 		s.log.Info("conversation.wake.stop_refused", "module", "conversation", "work_origin_id", command.WakeWorkOriginID, "state", item.State, "reason", "already_admitted")
 		return seam.WakeStopReply{Disposition: "already_admitted"}, nil

@@ -86,7 +86,7 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 		return seam.ContextRollover{}, err
 	}
 	defer lease.Release()
-	if err = s.armInboxRolloverClaimFence(view.Predecessor.ConversationID, commandID); err != nil {
+	if err = s.armInboxRolloverClaimFence(ctx, view.Predecessor.ConversationID, commandID); err != nil {
 		return view, err
 	}
 	defer s.releaseInboxRolloverClaimFence(view.Predecessor.ConversationID, commandID, record)
@@ -128,17 +128,23 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 	if view.Phase != "handoff_ready" {
 		return seam.ContextRollover{}, catalogError(seam.CodeConversationActionConflict, "context_rollover_handoff_missing", "Palace references and bootstrap must be retained before the successor is minted.")
 	}
-	// A possibly written direct inbox line must be reconciled on the
-	// predecessor before the handoff can choose where it belongs.
+	// A message still being added to the predecessor does not hold the rollover
+	// back: queued messages live in memory and only pending ones move. A queue
+	// line that did not save is a missing review copy, not a reason to wait.
 	f := s.flight()
 	f.mu.Lock()
+	adding := 0
 	for _, pending := range f.inboxSubmissions {
 		if pending.item.ConversationID == view.Predecessor.ConversationID {
-			f.mu.Unlock()
-			return seam.ContextRollover{}, admissionConflict("context_rollover_inbox_uncertain", "A message's saved state is still being checked. Retry that message before continuing this conversation.")
+			adding++
 		}
 	}
 	f.mu.Unlock()
+	if adding > 0 {
+		s.log.Warn("conversation.context_rollover.messages_still_being_added", "module", "conversation", "command_id", commandID,
+			"predecessor_conversation_id", view.Predecessor.ConversationID, "messages", adding,
+			"effect", "the rollover goes ahead; a message that is only now being queued stays on the old conversation")
+	}
 	// The rollover fact is the first line of the successor's file: the
 	// successor, its model choice and its workspace exist only after it.
 	fact, files, err := s.prepareRolloverFact(ctx, commandID, record, view, start, candidate)

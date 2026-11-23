@@ -9,9 +9,10 @@ import (
 )
 
 // recordDiscordDelivery accepts only an observation of the exact active
-// attempt. It persists the local fact before publishing a changed in-memory
-// state. If persistence remains uncertain, the observed remote outcome and IDs
-// are still retained in memory so this process cannot falsely retry it.
+// attempt. What Discord did is known here, so the outcome and remote IDs are
+// recorded in memory first and are never sent again; the local transcript line
+// is written after, and a line that cannot be saved is retried in the
+// background (discord_delivery_reconcile.go) without holding anything else up.
 func (s *Store) recordDiscordDelivery(ctx context.Context, endpoint seam.SurfaceEndpoint, observed seam.DiscordDelivery) error {
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
@@ -31,16 +32,25 @@ func (s *Store) recordDiscordDelivery(ctx context.Context, endpoint seam.Surface
 		return catalogError(seam.CodeConversationActionConflict, "discord_delivery_identity", "The Discord observation does not match the immutable delivery projection.")
 	}
 	if pending := discordRerouteBook.outcomes[observed.DeliveryID]; pending != nil {
-		if !sameDiscordObservation(pending.observed, observed) {
-			return catalogError(seam.CodeConversationActionConflict, "discord_delivery_receipt_pending", "A different Discord outcome is awaiting local transcript reconciliation.")
+		// This post's earlier result is saved first so its transcript lines stay
+		// in order. Only this post waits, and only for that one line.
+		settleErr := reconcileDiscordOutcome(ctx, pending)
+		if settleErr == nil {
+			delete(discordRerouteBook.outcomes, observed.DeliveryID)
+			applyDiscordObservedOutcome(st, discordRerouteBook.to, discordRerouteBook.byOld, discordRerouteBook.starts,
+				rec, endpoint, pending.observed, pending.observed.Cause, time.Now().UTC())
+			saved = rec.delivery
 		}
-		if err := reconcileDiscordOutcome(ctx, pending); err != nil {
-			return err
+		if sameDiscordObservation(pending.observed, observed) {
+			// The same result again: already recorded in memory, not sent again.
+			return nil
 		}
-		delete(discordRerouteBook.outcomes, observed.DeliveryID)
-		applyDiscordObservedOutcome(st, discordRerouteBook.to, discordRerouteBook.byOld, discordRerouteBook.starts,
-			rec, endpoint, pending.observed, pending.observed.Cause, time.Now().UTC())
-		return nil
+		if settleErr != nil {
+			s.log.Warn("conversation.discord.next_step_waits_for_receipt", "module", "conversation", "delivery_id", observed.DeliveryID,
+				"attempt_id", observed.AttemptID, "status", observed.Status, "cause", settleErr.Error(),
+				"effect", "this post's next step is refused until its earlier result line is saved; the post is not sent again")
+			return catalogError(seam.CodeConversationActionConflict, "discord_delivery_receipt_pending", "An earlier result for this Discord post is still being saved, so its next step waits. The post itself is not sent again.")
+		}
 	}
 	if observed.Status == "sending" {
 		if saved.Status == "sending" && saved.AttemptID == observed.AttemptID && sameDiscordAttemptStart(saved, observed) {
@@ -103,23 +113,21 @@ func (s *Store) recordDiscordDelivery(ctx context.Context, endpoint seam.Surface
 		appendErr = appendDiscordAttemptLineContext(ctx, lineDelivery, observed.AttemptID, observed.Status, observed.Cause,
 			observed.RemoteMessageIDs, observed.NextAttemptAt, start, startKnown, rec.final, deliveryNonces(saved.Chunks))
 	}
-	cause := observed.Cause
 	if appendErr != nil {
-		cause = joinDiscordReceiptCause(cause, appendErr)
 		outcomeReservation.err = appendErr
 		discordRerouteBook.outcomes[observed.DeliveryID] = outcomeReservation
 	}
-	memoryObservation := observed
-	if appendErr != nil {
-		memoryObservation.Status, memoryObservation.NextAttemptAt = "interrupted", time.Time{}
-	}
 	applyDiscordObservedOutcome(st, discordRerouteBook.to, discordRerouteBook.byOld, discordRerouteBook.starts,
-		rec, endpoint, memoryObservation, cause, now)
+		rec, endpoint, observed, observed.Cause, now)
 	if appendErr != nil {
-		return appendErr
+		s.log.Warn("conversation.discord.receipt_unsaved", "module", "conversation", "delivery_id", saved.DeliveryID, "attempt_id", observed.AttemptID,
+			"status", observed.Status, "remote_message_count", len(observed.RemoteMessageIDs), "cause", appendErr.Error(),
+			"effect", "the outcome is recorded from memory and the post is not sent again; its transcript line is retried in the background")
+		s.startDiscordOutcomeSettle()
+		return nil
 	}
 	s.log.Info("conversation.discord.delivery_recorded", "module", "conversation", "delivery_id", saved.DeliveryID, "attempt_id", observed.AttemptID,
-		"from_status", saved.Status, "to_status", observed.Status, "remote_message_count", len(observed.RemoteMessageIDs), "cause", cause)
+		"from_status", saved.Status, "to_status", observed.Status, "remote_message_count", len(observed.RemoteMessageIDs), "cause", observed.Cause)
 	return nil
 }
 
@@ -174,13 +182,6 @@ func deliveryNonces(chunks []seam.DiscordRenderChunk) []string {
 		out[i] = chunk.Nonce
 	}
 	return out
-}
-
-func joinDiscordReceiptCause(cause string, err error) string {
-	if cause == "" {
-		return "Discord outcome observed, but its local transcript receipt could not be confirmed: " + err.Error()
-	}
-	return cause + " (local transcript receipt could not be confirmed: " + err.Error() + ")"
 }
 
 func applyDiscordObservedOutcome(st *discordMemory, reroutedTo, reroutedFrom map[seam.OpaqueID]seam.OpaqueID,
