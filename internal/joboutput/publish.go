@@ -28,6 +28,13 @@ const (
 func (c *capture) publishChunk(chunk outputChunk) error {
 	s := c.store
 	n := int64(len(chunk.data))
+	appended := false
+	// Registered first so it runs last: after the output owner and append locks are released.
+	defer func() {
+		if appended {
+			c.outputAppended()
+		}
+	}()
 	c.mu.Lock()
 	if c.row.reservedBytes+n > seam.JobOutputPerJobBytes || c.row.reservedChunks+1 > seam.JobOutputPerJobChunks {
 		c.gapAndUnlock(chunk, lossJobQuota)
@@ -92,6 +99,7 @@ func (c *capture) publishChunk(chunk outputChunk) error {
 	c.row.durableThrough = max(c.row.durableThrough, chunk.start+n)
 	c.row.retainedBytes += n
 	c.mu.Unlock()
+	appended = true
 	return nil
 }
 
@@ -187,6 +195,7 @@ func (c *capture) persistFinal(ctx context.Context) (seam.JobOutputCoverage, err
 	err := c.store.rec.RecordOutput(ctx, c.target, coverage)
 	if err == nil {
 		c.finalized = true
+		c.stopOutputPushes()
 		c.store.mu.Lock()
 		delete(c.store.live, c.target)
 		c.store.mu.Unlock()
