@@ -1,5 +1,5 @@
-import { attachReceipt, describeFiles } from './composerAttachReceipts';
-import { useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { attachReceipt } from './composerAttachReceipts';
+import { useId, useRef, useState } from 'react';
 import '../primitives/focus';
 import '../primitives/target-size/target-size.css';
 import './a11y.css';
@@ -22,10 +22,14 @@ import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
 import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 
 export type { ComposerProps, ComposerFocusObservation } from './composerInterface';
-import { clipboardImages, DEFAULT_PLACEHOLDER, imageInputNotes, MAX_TEXTAREA_HEIGHT_PX, type ComposerProps, type ComposerFocusObservation } from './composerInterface';
+import { DEFAULT_PLACEHOLDER, imageInputNotes, type ComposerProps, type ComposerFocusObservation } from './composerInterface';
 import { ComposerQueueJump } from './ComposerQueueJump';
+import { ComposerField } from './composer/ComposerField';
+import { pasteImages } from './composer/composerPaste';
+import type { FieldStructure } from './composer/composerFieldTypes';
 
 const INTERRUPT_HINT = 'Enter queues; Ctrl or Cmd+Enter sends now and interrupts.';
+const STRUCTURE_HINT = { list: 'In a list, Enter adds an item and Enter on an empty item ends the list; Ctrl or Cmd+Enter sends.', code: 'In a code block, Enter adds a line; Ctrl or Cmd+Enter sends.' } as const;
 
 export function Composer({
   onSend,
@@ -79,7 +83,8 @@ export function Composer({
   const [value, setValue] = useState('');
   const draft = controlledValue ?? value;
   const updateValue = (next: string) => { if (controlledValue === undefined) setValue(next); onValueChange?.(next); };
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fieldRef = useRef<HTMLElement | null>(null);
+  const [structure, setStructure] = useState<FieldStructure>(null);
   const inputProbe = useRef({ keySeen: false, changeSeen: false });
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const chooserCapture = useRef<ImageChooserCapture | null>(null);
@@ -108,22 +113,16 @@ export function Composer({
   const imageNotes = imageInputNotes(imageInput);
   const attachLabel = attachDisabled ? 'File attachments unavailable' : imageNotes ? `Attach file (${imageNotes.attach})` : 'Attach file';
   const interruptHint = inbox?.busy === true && !stopAction;
-  const interruptHintId = `${idPrefix}-interrupt-hint`;
-  const sendDescribedBy = [sendReason === undefined ? '' : sendReasonId, interruptHint ? interruptHintId : ''].filter(Boolean).join(' ') || undefined;
-  // The draft is also set by the host (Escape restore, edit-and-resend, tab switch), which fires no onChange.
-  useLayoutEffect(() => {
-    const el = textareaRef.current;
-    if (el === null) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT_PX)}px`;
-  }, [draft]);
+  const hintText = [interruptHint ? INTERRUPT_HINT : '', structure === null ? '' : STRUCTURE_HINT[structure]].filter(Boolean).join(' ');
+  const hintId = `${idPrefix}-hint`;
+  const sendDescribedBy = [sendReason === undefined ? '' : sendReasonId, hintText === '' ? '' : hintId].filter(Boolean).join(' ') || undefined;
 
   function observeFocus(point: ComposerFocusObservation['point'], pointerType: ComposerFocusObservation['pointer_type'], trusted: boolean): void {
     if (!trusted || onFocusObservation === undefined) return;
     const observationId = globalThis.crypto?.randomUUID?.();
     if (observationId === undefined) return;
     requestAnimationFrame(() => {
-      const input = textareaRef.current;
+      const input = fieldRef.current;
       if (input === null) return;
       onFocusObservation({ observation_id: observationId, point, pointer_type: pointerType,
         document_has_focus: document.hasFocus(), active_element_category: document.activeElement === input ? 'composer' : 'other',
@@ -145,40 +144,26 @@ export function Composer({
     return true;
   } });
 
-  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
+  /** True when the key was the composer's. In a list or code block plain Enter is the editor's (new item, new line). */
+  function handleKeyDown(event: KeyboardEvent, inStructure: FieldStructure): boolean {
     if (!inputProbe.current.keySeen) {
       inputProbe.current.keySeen = true;
-      recordDiagnosticMetadata('composer.key.received', { focused: document.activeElement === event.currentTarget,
+      recordDiagnosticMetadata('composer.key.received', { focused: document.activeElement === fieldRef.current,
         category: event.key === 'Enter' ? 'enter' : event.key.length === 1 ? 'character' : 'control' });
     }
     // A key the input method is composing with accepts or cancels its text: it sends nothing and works no slash row.
-    if (inputMethodOwnsKey(event, 'composer', 'chat')) return;
-    if (slash.onKeyDown(event)) return;
-    if (event.key === 'Escape' && inbox?.escape()) { event.preventDefault(); event.stopPropagation(); return; }
-    if (event.key !== 'Enter') return;
-    if (event.shiftKey) return;
+    if (inputMethodOwnsKey(event, 'composer', 'chat')) return false;
+    if (slash.onKeyDown(event)) return true;
+    if (event.key === 'Escape' && inbox?.escape()) { event.preventDefault(); event.stopPropagation(); return true; }
+    if (event.key !== 'Enter' || event.shiftKey) return false;
+    const withModifier = event.ctrlKey || event.metaKey;
+    if (!withModifier && inStructure !== null) return false;
     event.preventDefault();
-    commitSend(event.ctrlKey || event.metaKey);
+    commitSend(withModifier);
+    return true;
   }
 
-  function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>): void {
-    recordDiagnosticMetadata('composer.paste.received', { focused: document.activeElement === event.currentTarget,
-      images: clipboardImages(event.clipboardData).length, text: event.clipboardData.types.includes('text/plain') });
-    const files = clipboardImages(event.clipboardData);
-    attachReceipt('paste_images', { ...describeFiles(files), clipboard_types: Array.from(event.clipboardData.types).join(',').slice(0, 200), clipboard_files: event.clipboardData.files.length, attach_disabled: attachDisabled });
-    if (files.length === 0) return;
-    event.preventDefault();
-    if (attachDisabled) {
-      onImagePasteFeedback?.('Image paste is unavailable until Chat can import attachments.');
-      return;
-    }
-    const capture = onAttach?.() ?? null;
-    if (capture === null) {
-      onImagePasteFeedback?.('Open a conversation before pasting an image.');
-      return;
-    }
-    onImagePasteFeedback?.(onImageFiles?.(files, capture) ?? null);
-  }
+  const handlePaste = (event: ClipboardEvent): boolean => pasteImages(event, { field: fieldRef.current, attachDisabled, onAttach, onImageFiles, onImagePasteFeedback });
 
   const composerSettings = <>
           {bindings.length > 0 || modelOptions !== undefined ? <BindingChipSelect bindings={bindings} options={modelOptions} selectedRouteModel={selectedRouteModel} preferredSelection={preferredSelection} preferenceReason={preferenceReason} disabled={noHost || onModelChange === undefined} loading={modelPickerLoading} onFocus={onModelPickerFocus} onChange={onModelChange} onSetDefault={onSetModelDefault} onOpenAdmin={onOpenProviderAdmin} onSetUpAuto={onSetUpAuto} prefs={pickerPrefs} /> : <ComposerChipView name="Model" label={modelLabel} showActivity />}
@@ -193,29 +178,21 @@ export function Composer({
       <div className="gormlinComposer__inner">
         <SlashMenu menu={slash} />
         <div className="gormlinComposer__field" data-state={fieldState}>
-          <textarea
-            ref={textareaRef}
-            className="gormlinComposer__textarea gormlin-focus-ring"
-            data-conversation-input=""
-            data-context-menu-editable=""
-            data-context-menu-composer=""
-            aria-label="Message"
-            {...(slash.open ? { role: 'combobox', 'aria-expanded': true, 'aria-haspopup': 'listbox', 'aria-autocomplete': 'list', 'aria-controls': slash.listId, 'aria-activedescendant': slash.optionId(slash.active) } as const : {})}
-            aria-describedby={sendDescribedBy}
-            placeholder={noHost ? 'No agent host connected.' : placeholder}
+          <ComposerField
             value={draft}
+            onChange={updateValue}
             disabled={noHost}
-            rows={1}
-            onFocus={(event) => { inputProbe.current = { keySeen: false, changeSeen: false }; recordDiagnosticMetadata('composer.focus', { active: document.activeElement === textareaRef.current }); observeFocus('focus-settled', 'none', event.isTrusted); }}
-            onPointerDown={(event) => { const type = event.pointerType.slice(0, 64) || 'none'; observeFocus('pointerdown-settled', type, event.isTrusted); }}
-            onPointerUp={(event) => { const type = event.pointerType.slice(0, 64) || 'none'; observeFocus('pointerup-settled', type, event.isTrusted); }}
-            onBlur={() => recordDiagnosticMetadata('composer.blur', { key_seen: inputProbe.current.keySeen, change_seen: inputProbe.current.changeSeen })}
-            onChange={(event) => {
-              if (!inputProbe.current.changeSeen) { inputProbe.current.changeSeen = true; recordDiagnosticMetadata('composer.change.received', { focused: document.activeElement === event.currentTarget }); }
-              updateValue(event.target.value);
-            }}
+            placeholder={noHost ? 'No agent host connected.' : placeholder}
+            describedBy={sendDescribedBy}
+            combobox={slash.open ? { 'aria-expanded': 'true', 'aria-haspopup': 'listbox', 'aria-autocomplete': 'list', 'aria-controls': slash.listId, 'aria-activedescendant': slash.optionId(slash.active) } : null}
+            fieldRef={fieldRef}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
+            onStructure={setStructure}
+            onFocus={(trusted) => { inputProbe.current = { keySeen: false, changeSeen: false }; recordDiagnosticMetadata('composer.focus', { active: document.activeElement === fieldRef.current }); observeFocus('focus-settled', 'none', trusted); }}
+            onBlur={() => recordDiagnosticMetadata('composer.blur', { key_seen: inputProbe.current.keySeen, change_seen: inputProbe.current.changeSeen })}
+            onPointer={(kind, pointerType, trusted) => observeFocus(kind === 'down' ? 'pointerdown-settled' : 'pointerup-settled', pointerType.slice(0, 64) || 'none', trusted)}
+            onEdit={() => { if (!inputProbe.current.changeSeen) { inputProbe.current.changeSeen = true; recordDiagnosticMetadata('composer.change.received', { focused: document.activeElement === fieldRef.current }); } }}
           />
           <button
             type="button"
@@ -254,6 +231,7 @@ export function Composer({
           </button>
         </div>
 
+        {hintText !== '' ? <p className="gormlinComposer__hint" id={hintId}>{hintText}</p> : null}
         {fieldNote}
         <ComposerImageChips images={images} onRemove={onRemoveImage ?? (() => undefined)} />
         {hasBlockedImage && hasFailedImage && !stopAction ? <p className="gormlinComposer__imageNote" id={sendReasonId} role="status">{sendReason}</p> : null}
@@ -272,7 +250,6 @@ export function Composer({
           {sendReason}
         </span>
       ) : null}
-      {interruptHint ? <span id={interruptHintId} className="gormlin-visually-hidden">{INTERRUPT_HINT}</span> : null}
       {attachDisabled ? (
         <span id={attachReasonId} className="gormlin-visually-hidden">
           Attachments are unavailable in this host state.

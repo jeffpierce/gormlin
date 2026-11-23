@@ -14,13 +14,16 @@ Every agent has one standing conversation called its Main. When you open Gormlin
 
 ## The composer
 
-The message box says "Message…" until you type. It grows as you type, up to a limit, then scrolls.
+The message box says "Message…" until you type. It grows as you type, up to a limit, then scrolls. It is a markdown editor: `**bold**`, `*italic*`, `code` in backticks, `# headings`, `> quotes`, `[links](https://example.com)` and fenced code blocks (three backticks) render as you type, and a line starting `- `, `* ` or `1. ` starts a list. What is sent is the markdown text.
 
 | Key | What it does |
 | --- | --- |
 | Enter | Sends the message. While a reply is running, it queues the message instead. |
-| Shift+Enter | New line. |
-| Ctrl+Enter or Cmd+Enter | While a reply is running, sends now and interrupts it. |
+| Shift+Enter | New line (inside a list item, a line break within the item). |
+| Enter in a list | Adds the next bullet or number. Enter on an empty item ends the list. Ctrl+Enter or Cmd+Enter sends from inside a list. |
+| Enter in a code block | New line in the block. Ctrl+Enter or Cmd+Enter sends. |
+| Tab and Shift+Tab in a list | Indent and outdent the item. Tab on a first item, and anywhere outside a list, moves focus on as usual. |
+| Ctrl+Enter or Cmd+Enter | While a reply is running, sends now and interrupts it (the hint under the box says so while you have text). |
 | Escape | Takes back a message that is still in its short hold (see below). If the box is empty and a reply is running, it stops the reply. |
 | Ctrl+B or Cmd+B | While the agent is waiting on a command it ran, moves that command to the background (see [Stopping a reply](#stopping-a-reply)). With nothing waiting it does nothing. |
 

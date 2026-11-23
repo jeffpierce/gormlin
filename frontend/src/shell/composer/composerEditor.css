@@ -1,0 +1,41 @@
+/* The rich message field. The element keeps the plain textarea's class (gormlinComposer__textarea), so its box,
+ * type size, focus ring and compact-mode rules in Composer.css apply to it unchanged; this file adds what a
+ * contenteditable needs and how the markdown it holds looks. Colors are the transcript's, so what is typed looks
+ * like what is sent. */
+.gormlinComposer__editorHost { display: flex; flex: 1 1 auto; min-width: 0; }
+.gormlinComposer__editorHost > .gormlinComposer__textarea { flex: 1 1 auto; white-space: pre-wrap; overflow-wrap: anywhere; outline: 0; cursor: text; }
+.gormlinComposer__textarea[aria-disabled='true'] { color: var(--color-text-secondary); cursor: not-allowed; }
+
+.gormlinComposer__textarea p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: inline-start;
+  height: 0;
+  color: var(--color-text-secondary);
+  pointer-events: none;
+}
+
+.gormlinComposer__textarea > * { margin-block: 0; }
+.gormlinComposer__textarea > * + * { margin-block-start: 6px; }
+.gormlinComposer__textarea h1, .gormlinComposer__textarea h2, .gormlinComposer__textarea h3,
+.gormlinComposer__textarea h4, .gormlinComposer__textarea h5, .gormlinComposer__textarea h6 { font-size: 1em; font-weight: 600; line-height: inherit; }
+.gormlinComposer__textarea h1 { font-size: 1.3em; }
+.gormlinComposer__textarea h2 { font-size: 1.18em; }
+.gormlinComposer__textarea h3 { font-size: 1.06em; }
+.gormlinComposer__textarea strong { font-weight: 600; }
+.gormlinComposer__textarea ul, .gormlinComposer__textarea ol { padding-inline-start: 24px; }
+.gormlinComposer__textarea li > p { margin: 0; }
+.gormlinComposer__textarea li ul, .gormlinComposer__textarea li ol { margin-block-start: 2px; }
+.gormlinComposer__textarea blockquote { margin-inline: 0; padding-inline-start: 14px; border-inline-start: 3px solid var(--color-chat-quote-border); color: var(--color-text-emphasis); }
+.gormlinComposer__textarea code { padding: 1px 5px; border-radius: 4px; background: var(--color-chat-code-background); color: var(--color-chat-code-text); font-family: var(--font-mono); font-size: calc(var(--chat-code-base, .84375rem) * var(--code-text-scale, 1)); }
+.gormlinComposer__textarea pre { margin-inline: 0; padding: var(--space-md); border-radius: var(--radius-control); background: var(--color-chat-code-background); color: var(--color-chat-code-text); overflow-x: auto; white-space: pre; }
+.gormlinComposer__textarea pre code { padding: 0; background: transparent; color: inherit; font: inherit; }
+.gormlinComposer__textarea a { color: var(--color-link); text-decoration: underline; text-underline-offset: 2px; }
+
+/* The key hint under the field: visible, since Send now and the list and code-block keys are not discoverable by sight otherwise. */
+.gormlinComposer__hint { margin: var(--space-xs) 0 0; color: var(--color-text-secondary); font-size: var(--font-size-11-5, .72rem); line-height: 1.4; }
+
+@media (forced-colors: active) {
+  .gormlinComposer__textarea code, .gormlinComposer__textarea pre { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
+  .gormlinComposer__textarea a { color: LinkText; }
+  .gormlinComposer__textarea p.is-editor-empty:first-child::before { color: GrayText; }
+}

@@ -19,7 +19,7 @@ export function RunInBackgroundButton({ conversationId, surface }: { readonly co
   const home = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (visible || home.current === null) return;
-    const field = home.current.querySelector<HTMLTextAreaElement>('textarea');
+    const field = home.current.querySelector<HTMLElement>('[data-conversation-input]');
     home.current = null;
     if (document.activeElement === null || document.activeElement === document.body) field?.focus();
   }, [visible]);
