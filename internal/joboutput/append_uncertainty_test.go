@@ -3,7 +3,9 @@ package joboutput
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,94 +57,95 @@ func TestOutputAppendErrorAfterWriteConfirmsSameChunk(t *testing.T) {
 	}
 }
 
-func TestOutputTornAttemptStaysUnknownAcrossReopen(t *testing.T) {
+// An append that fails without a way to confirm it must not stop the chunks
+// after it: they are appended and retained, the unknown chunk stays flagged,
+// one WARN is logged for the job, and finishing the capture is not refused.
+func TestOutputUnconfirmedAppendDoesNotDropLaterOutput(t *testing.T) {
 	h, out, job, owner := outputFaultFixture(t)
-	started := make(chan struct{})
-	out.appendLine = func(rel string, _ any) error {
-		path, err := h.Files.Path(rel)
-		if err != nil {
-			return err
+	buf := &lockedBuffer{}
+	out.log = slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	calls := 0
+	out.appendLine = func(rel string, line any) error {
+		calls++
+		if calls == 1 {
+			path, err := h.Files.Path(rel)
+			if err != nil {
+				return err
+			}
+			if err = os.WriteFile(path, []byte(`{"start":`), 0o600); err != nil { // a torn write
+				return err
+			}
+			return errors.New("synthetic torn write")
 		}
-		file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-		if err != nil {
-			return err
+		if calls == 2 {
+			return errors.New("synthetic second failure")
 		}
-		_, err = file.Write([]byte(`{"start":`))
-		if closeErr := file.Close(); err == nil {
-			err = closeErr
-		}
-		close(started)
-		if err != nil {
-			return err
-		}
-		return errors.New("synthetic torn write")
+		return h.Files.AppendJSONL(rel, line)
 	}
 	capture, err := out.Open(context.Background(), job.JobTarget, owner)
 	if err != nil {
 		t.Fatal(err)
 	}
-	uncertain := []byte("uncertain bytes")
-	capture.Offer(seam.JobStdout, uncertain)
-	select {
-	case <-started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("append did not start")
+	first, second, third, fourth := []byte("first chunk"), []byte("second"), []byte("third chunk"), []byte("fourth")
+	// Alternating pipes keep the chunks from merging in the queue.
+	for _, p := range []struct {
+		src  seam.JobOutputSource
+		data []byte
+	}{{seam.JobStdout, first}, {seam.JobStderr, second}, {seam.JobStdout, third}, {seam.JobStderr, fourth}} {
+		capture.Offer(p.src, p.data)
+		time.Sleep(20 * time.Millisecond)
 	}
-	// This chunk is never sent to storage after the uncertain attempt.
-	later := []byte("later bytes")
-	capture.Offer(seam.JobStderr, later)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	coverage, err := capture.Finish(ctx, true)
-	if err == nil || !coverage.UnobservedTail || !hasOutputReason(coverage.LossReasons, lossUnconfirmed) || coverage.DurableThrough != 0 || coverage.DroppedBytes != int64(len(later)) {
-		t.Fatalf("uncertain bytes were reported as definite loss or success: %+v %v", coverage, err)
+	if err != nil {
+		t.Fatalf("an unconfirmed append held the capture: %v", err)
 	}
-	path, err := h.Files.Path(logPath(job.JobTarget))
+	later := int64(len(third) + len(fourth))
+	if coverage.RetainedBytes != later || coverage.DroppedBytes != 0 || !hasOutputReason(coverage.LossReasons, lossUnconfirmed) || !coverage.UnobservedTail {
+		t.Fatalf("later output was lost or the unknown chunk was not flagged: %+v", coverage)
+	}
+	if calls != 4 {
+		t.Fatalf("every chunk should be appended once (the unknown ones are never appended again): %d appends", calls)
+	}
+	page, err := out.Read(ctx, seam.JobOutputQuery{JobTarget: job.JobTarget})
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
+	var got []byte
+	for _, part := range page.Parts {
+		if !part.Gap {
+			got = append(got, part.Data...)
+		}
 	}
-	reopened, err := homes.Open(h.Files.Root(), nil)
-	if err != nil {
-		t.Fatal(err)
+	if string(got) != string(third)+string(fourth) {
+		t.Fatalf("output after the unknown chunks was not readable: %q (%+v)", got, page.Parts)
 	}
-	coldRepo := jobs.NewStore(reopened, nil)
-	cold := NewStore(reopened, objects.Store{Root: t.TempDir()}, coldRepo, nil)
-	page, err := cold.Read(ctx, seam.JobOutputQuery{JobTarget: job.JobTarget})
-	if err != nil || !page.Coverage.UnobservedTail || !hasOutputReason(page.Coverage.LossReasons, lossUnconfirmed) || len(page.Parts) != 0 {
-		t.Fatalf("cold read misreported unknown tail: %+v %v", page, err)
+	if n := strings.Count(buf.String(), "job output append unconfirmed"); n != 1 {
+		t.Fatalf("want one WARN per job, got %d:\n%s", n, buf.String())
 	}
-	if _, err = cold.Open(ctx, job.JobTarget, owner); err == nil {
-		t.Fatal("cold reopen permitted append over uncertain tail")
-	}
-	if _, err = capture.Finish(ctx, true); err == nil {
-		t.Fatal("retry inferred success from a torn tail")
-	}
-	after, err := os.ReadFile(path)
-	if err != nil || string(after) != string(before) {
-		t.Fatalf("uncertain evidence changed: %q %v", after, err)
+	if !strings.Contains(buf.String(), "level=WARN msg=\"job output append unconfirmed\"") || !strings.Contains(buf.String(), "job output readback finished") {
+		t.Fatalf("the cause and the readback result must be logged:\n%s", buf.String())
 	}
 }
 
-func TestOutputUnavailableAttemptResolvesWithoutReappend(t *testing.T) {
+// A chunk that cannot be read back is never appended again and never holds the
+// job: finishing succeeds with the chunk flagged, and nothing else is written.
+func TestOutputUnavailableAttemptDoesNotHoldFinish(t *testing.T) {
 	h, out, job, owner := outputFaultFixture(t)
-	var heldPath, originalPath string
+	var heldPath string
 	appends := 0
 	out.appendLine = func(rel string, line any) error {
 		appends++
 		if err := h.Files.AppendJSONL(rel, line); err != nil {
 			return err
 		}
-		var err error
-		originalPath, err = h.Files.Path(rel)
+		original, err := h.Files.Path(rel)
 		if err != nil {
 			return err
 		}
-		heldPath = originalPath + ".synthetic-unavailable"
-		if err = os.Rename(originalPath, heldPath); err != nil {
+		heldPath = original + ".synthetic-unavailable"
+		if err = os.Rename(original, heldPath); err != nil {
 			return err
 		}
 		return errors.New("synthetic unavailable output after write")
@@ -151,23 +154,14 @@ func TestOutputUnavailableAttemptResolvesWithoutReappend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data := []byte("one retained chunk")
-	capture.Offer(seam.JobStdout, data)
+	capture.Offer(seam.JobStdout, []byte("one retained chunk"))
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	first, err := capture.Finish(ctx, true)
-	if err == nil || !hasOutputReason(first.LossReasons, lossUnconfirmed) || first.DroppedBytes != 0 {
-		t.Fatalf("missing attempt was not held: %+v %v", first, err)
+	coverage, err := capture.Finish(ctx, true)
+	if err != nil || appends != 1 || !hasOutputReason(coverage.LossReasons, lossUnconfirmed) || !coverage.UnobservedTail || coverage.DroppedBytes != 0 {
+		t.Fatalf("an unreadable attempt held or lost the capture: appends=%d %+v %v", appends, coverage, err)
 	}
-	if err = os.Rename(heldPath, originalPath); err != nil {
-		t.Fatal(err)
-	}
-	final, err := capture.Finish(ctx, true)
-	if err != nil || appends != 1 || final.RetainedBytes != int64(len(data)) || final.DroppedBytes != 0 || hasOutputReason(final.LossReasons, lossUnconfirmed) {
-		t.Fatalf("exact retry did not settle the original attempt: appends=%d coverage=%+v err=%v", appends, final, err)
-	}
-	page, err := out.Read(ctx, seam.JobOutputQuery{JobTarget: job.JobTarget})
-	if err != nil || len(page.Parts) != 1 || string(page.Parts[0].Data) != string(data) {
-		t.Fatalf("settled output differs: %+v %v", page, err)
+	if _, statErr := os.Stat(heldPath); statErr != nil {
+		t.Fatalf("the held log must be left as it was: %v", statErr)
 	}
 }

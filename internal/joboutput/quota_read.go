@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -47,6 +48,11 @@ func (s *Store) readRetained(ctx context.Context, quota *quotaOwner, stats *seed
 		_, counts, scanErr := s.scan(ctx, commandJobKind, func(e jobfiles.RetainedEntry) error {
 			if e.ID != "" {
 				visited++
+			}
+			if time.Since(stats.progressAt) >= seedProgressEvery {
+				stats.progressAt = time.Now()
+				s.log.Info("job output quota reading in progress", "pass", stats.passes, "visited", visited, "logs_read", stats.logs,
+					"counted_from_job_file", stats.fromRecord, "log_read_ms", stats.logTime.Milliseconds(), "effect", "captures are not waiting for this")
 			}
 			if e.Problem != "" {
 				unreadable++
@@ -107,11 +113,22 @@ func (s *Store) seedJobOf(ctx context.Context, quota *quotaOwner, e jobfiles.Ret
 	}
 	job := seedJob{bytes: max(coverage.ReservedBytes, 0), chunks: max(coverage.ReservedChunks, 0)}
 	row := rowFromCoverage(coverage)
-	if hasOutputReason(row.lossReasons, lossUnconfirmed) {
-		// Charged before an uncertain append: the log is not inspected to lower it.
+	if record.Output == nil || record.Output.Closed || hasOutputReason(row.lossReasons, lossUnconfirmed) {
+		// A closed capture's totals were recorded when it finished, and its
+		// reservation is never below what its log holds, so the job file alone
+		// counts it: no log is opened. A capture never opened has no log. One
+		// charged before an uncertain append is not inspected to lower it.
+		stats.fromRecord++
 		return job, seedCounted, nil
 	}
-	lines, err := s.fromLog(ctx, record.JobTarget, &row)
+	// Only a capture that never closed (its process died) needs its log: the
+	// job file's totals were written only at its first loss.
+	began := time.Now()
+	lines, err := s.fromLogUnowned(ctx, record.JobTarget, &row)
+	stats.logTime += time.Since(began)
+	if quota.isMine(record.JobID) {
+		return seedJob{}, seedOwn, nil // opened here while its log was read: it counts itself
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return seedJob{}, seedUndecodable, ctx.Err()

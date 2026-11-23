@@ -51,16 +51,19 @@ func retainOutputQuota(authority string) (*quotaOwner, func(), error) {
 	}, nil
 }
 
-// beginReading claims the single reading of retained jobs. It is false when a
-// reading is in flight or has landed.
-func (q *quotaOwner) beginReading() bool {
+// beginReading claims the single reading of retained jobs. It is false, with
+// the reason, when a reading is in flight or has landed.
+func (q *quotaOwner) beginReading() (ok bool, why string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.seeded || q.reading {
-		return false
+	switch {
+	case q.seeded:
+		return false, "already_established"
+	case q.reading:
+		return false, "already_reading"
 	}
 	q.reading = true
-	return true
+	return true, ""
 }
 
 func (q *quotaOwner) endReading() {

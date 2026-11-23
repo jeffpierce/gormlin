@@ -12,11 +12,31 @@ import (
 // that never closed, because the job file's totals are written only on first
 // loss, at finish and at abandon. It returns the number of lines read.
 func (s *Store) fromLog(ctx context.Context, target seam.JobTarget, row *captureRow) (int64, error) {
+	return s.totalsFromLog(ctx, target, row, s.readRetainedLog)
+}
+
+// fromLogUnowned is fromLog for the quota reading of retained jobs that no
+// capture of this process owns: it takes no job owner registration and does
+// not re-read the job file, so thousands of retained jobs cost one file open
+// each and contend with nothing a launch needs.
+func (s *Store) fromLogUnowned(ctx context.Context, target seam.JobTarget, row *captureRow) (int64, error) {
+	return s.totalsFromLog(ctx, target, row, func(_ context.Context, target seam.JobTarget, required bool, visit func([]byte) error) error {
+		rel, err := s.rec.OutputLogPath(target)
+		if err != nil {
+			return err
+		}
+		return s.readLogAt(rel, required, visit)
+	})
+}
+
+type logReader func(context.Context, seam.JobTarget, bool, func([]byte) error) error
+
+func (s *Store) totalsFromLog(ctx context.Context, target seam.JobTarget, row *captureRow, read logReader) (int64, error) {
 	if row.target != target || row.reservedBytes < 0 || row.reservedChunks < 0 || row.retainedBytes < 0 || row.droppedBytes < 0 || row.durableThrough < 0 || row.reservedBytes > seam.JobOutputPerJobBytes || row.reservedChunks > seam.JobOutputPerJobChunks {
 		return 0, outputErr(seam.CodeJobInvalid, "retained output coverage is invalid")
 	}
 	var lines, retained, through int64
-	err := s.readRetainedLog(ctx, target, row.retainedBytes > 0, func(raw []byte) error {
+	err := read(ctx, target, row.retainedBytes > 0, func(raw []byte) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}

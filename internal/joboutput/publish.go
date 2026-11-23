@@ -2,28 +2,33 @@ package joboutput
 
 import (
 	"context"
-	"errors"
-	"fmt"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-var errOutputUnconfirmed = errors.New("job output append is unconfirmed")
+const (
+	// coverageRecordEvery bounds how often a running capture rewrites its job
+	// envelope. Nothing reads the envelope's coverage per chunk: a live capture
+	// answers from memory (inspect), and the quota reading and recovery of a
+	// capture whose process died read its log. The envelope is written when the
+	// capture opens, at its first chunk (marking the tail unconfirmed, so a
+	// crash is recognised), at most this often after that, and at the end.
+	coverageRecordEvery = 2 * time.Second
+	// maxUnconfirmedChunks bounds the chunks kept for a readback at the end.
+	maxUnconfirmedChunks = 8
+)
 
 // publishChunk appends one chunk to the job's log, or records why it was not
 // retained. A quota is a declared bound: the chunk becomes a gap, the event is
-// logged and the new loss reason is recorded in the job file.
+// logged and the new loss reason is recorded in the job file. An append whose
+// result is unknown never stops later chunks: the log cuts a torn tail before
+// every append, so output keeps flowing and the chunk is read back at the end.
 func (c *capture) publishChunk(chunk outputChunk) error {
 	s := c.store
 	n := int64(len(chunk.data))
 	c.mu.Lock()
-	if c.uncertain != nil {
-		c.row.droppedBytes += n // This later chunk never entered I/O.
-		c.row.addReason(lossPublication)
-		c.mu.Unlock()
-		return nil
-	}
 	if c.row.reservedBytes+n > seam.JobOutputPerJobBytes || c.row.reservedChunks+1 > seam.JobOutputPerJobChunks {
 		c.gapAndUnlock(chunk, lossJobQuota)
 		return nil
@@ -33,12 +38,14 @@ func (c *capture) publishChunk(chunk outputChunk) error {
 		return nil
 	}
 	c.row.reservedBytes, c.row.reservedChunks = c.row.reservedBytes+n, c.row.reservedChunks+1
-	frozen := chunk
-	frozen.data = append([]byte(nil), chunk.data...)
-	c.uncertain, c.uncertainBefore = &frozen, c.row.unobservedTail
+	c.uncertainBefore = c.row.unobservedTail
 	c.row.unobservedTail = true
 	c.row.addReason(lossUnconfirmed)
 	reservation := c.row.coverage()
+	record := c.lastRecorded.IsZero() || time.Since(c.lastRecorded) >= coverageRecordEvery
+	if record {
+		c.lastRecorded = time.Now()
+	}
 	c.mu.Unlock()
 	ctx := context.Background()
 	finish, err := s.beginOutputOwner(ctx, c.target)
@@ -48,10 +55,16 @@ func (c *capture) publishChunk(chunk outputChunk) error {
 	}
 	defer finish()
 
-	// Reserve in the existing envelope before any append can have an effect.
-	if err := s.rec.RecordOutput(ctx, c.target, reservation); err != nil {
-		c.failBeforeAppend(chunk)
-		return err
+	// Reserve in the existing envelope before any append can have an effect:
+	// the first chunk, then at most once per coverageRecordEvery.
+	if record {
+		if err := s.rec.RecordOutput(ctx, c.target, reservation); err != nil {
+			c.mu.Lock()
+			c.lastRecorded = time.Time{} // the next chunk tries again
+			c.mu.Unlock()
+			c.failBeforeAppend(chunk)
+			return err
+		}
 	}
 	finishAppend, err := beginOutputAppend(ctx, s.placement.AuthorityID(), c.target)
 	if err != nil {
@@ -65,22 +78,14 @@ func (c *capture) publishChunk(chunk outputChunk) error {
 		return err
 	}
 	defer finishMutation()
-	// Placement admission alone does not authorize another job attempt.
-	if _, err = s.jobs.Get(ctx, c.target); err != nil {
-		c.failBeforeAppend(chunk)
-		return err
-	}
 	if s.appendLine == nil {
 		c.failBeforeAppend(chunk)
 		return outputErr(seam.CodeJobInvalid, "job output appender is unavailable")
 	}
 	err = s.appendLine(path, logLine{Start: chunk.start, End: chunk.start + n, Source: chunk.source, Data: chunk.data})
 	if err != nil {
-		if confirmErr := s.confirmOutputChunkAt(path, chunk); confirmErr != nil {
-			s.log.Error("job output append unconfirmed", "job_id", c.target.JobID, "path", path,
-				"start", chunk.start, "bytes", n, "error", err.Error(), "cause", confirmErr.Error(), "effect", "output tail remains unknown; no second append")
-			return fmt.Errorf("%w: %v", errOutputUnconfirmed, err)
-		}
+		c.holdUnconfirmed(chunk, err)
+		return nil
 	}
 	c.mu.Lock()
 	c.clearAttemptLocked()
@@ -98,9 +103,29 @@ func (c *capture) failBeforeAppend(chunk outputChunk) {
 }
 
 func (c *capture) clearAttemptLocked() {
-	c.uncertain = nil
 	c.row.unobservedTail = c.uncertainBefore
-	c.row.removeReason(lossUnconfirmed)
+	if len(c.unconfirmed) == 0 {
+		c.row.removeReason(lossUnconfirmed)
+	}
+}
+
+// holdUnconfirmed keeps a chunk whose append returned err for the readback at
+// the end of the job. The chunk stays reserved and flagged unconfirmed; later
+// chunks are appended as usual. One WARN per job carries the cause.
+func (c *capture) holdUnconfirmed(chunk outputChunk, err error) {
+	chunk.data = append([]byte(nil), chunk.data...)
+	c.mu.Lock()
+	c.unconfirmedTotal++
+	first := c.unconfirmedTotal == 1
+	if len(c.unconfirmed) < maxUnconfirmedChunks {
+		c.unconfirmed = append(c.unconfirmed, chunk)
+	}
+	c.mu.Unlock()
+	if first {
+		c.store.log.Warn("job output append unconfirmed", "job_id", c.target.JobID, "job_attempt_id", c.target.JobAttemptID,
+			"start", chunk.start, "bytes", len(chunk.data), "cause", err.Error(),
+			"effect", "later output keeps appending; this chunk is read back when the job ends and stays flagged publication_unconfirmed if it cannot be confirmed; no further warnings for this job")
+	}
 }
 
 // gapAndUnlock counts chunk as a dropped gap for reason and releases c.mu. A
@@ -127,7 +152,7 @@ func (c *capture) gapAndUnlock(chunk outputChunk, reason string) {
 func (c *capture) finishCapture(persistenceFailed bool) (seam.JobOutputCoverage, error) {
 	c.mu.Lock()
 	row := &c.row
-	if !persistenceFailed && c.uncertain == nil && c.observedThrough > row.durableThrough {
+	if !persistenceFailed && len(c.unconfirmed) == 0 && c.observedThrough > row.durableThrough {
 		row.durableThrough = c.observedThrough
 	}
 	row.droppedBytes += c.droppedBytes
@@ -136,7 +161,7 @@ func (c *capture) finishCapture(persistenceFailed bool) (seam.JobOutputCoverage,
 	}
 	row.closed, row.drainComplete = true, c.finishDrain
 	row.unobservedTail = row.unobservedTail || !c.finishDrain || persistenceFailed
-	if persistenceFailed && c.uncertain == nil {
+	if persistenceFailed && len(c.unconfirmed) == 0 {
 		row.addReason(lossPublication)
 	}
 	if row.unobservedTail {
@@ -153,7 +178,6 @@ func (c *capture) finishCapture(persistenceFailed bool) (seam.JobOutputCoverage,
 func (c *capture) persistFinal(ctx context.Context) (seam.JobOutputCoverage, error) {
 	c.finalizeMu.Lock()
 	defer c.finalizeMu.Unlock()
-	confirmErr := c.reconcileUncertain(ctx)
 	c.mu.Lock()
 	coverage := c.finishCoverage
 	c.mu.Unlock()
@@ -161,7 +185,7 @@ func (c *capture) persistFinal(ctx context.Context) (seam.JobOutputCoverage, err
 		return coverage, nil
 	}
 	err := c.store.rec.RecordOutput(ctx, c.target, coverage)
-	if err == nil && confirmErr == nil {
+	if err == nil {
 		c.finalized = true
 		c.store.mu.Lock()
 		delete(c.store.live, c.target)
@@ -171,5 +195,5 @@ func (c *capture) persistFinal(ctx context.Context) (seam.JobOutputCoverage, err
 			c.ownerDone = nil
 		}
 	}
-	return coverage, errors.Join(err, confirmErr)
+	return coverage, err
 }
