@@ -66,7 +66,7 @@ func (f *TranscriptFiles) conversationFacts(ctx context.Context, id seam.OpaqueI
 	if err != nil {
 		return conversationFacts{}, err
 	}
-	info, err := os.Stat(path)
+	info, err := statTranscript(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return conversationFacts{}, conversationRootMissing(id) // no file states no owner
 	}

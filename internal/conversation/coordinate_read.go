@@ -89,7 +89,7 @@ func (f *TranscriptFiles) summaryCoordinate(conversationID string) (head Head, o
 	if err != nil {
 		return Head{}, "", false
 	}
-	info, err := os.Stat(path)
+	info, err := statTranscript(path)
 	if err != nil {
 		return Head{}, "", false
 	}

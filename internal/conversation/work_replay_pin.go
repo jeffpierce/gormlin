@@ -83,6 +83,15 @@ func listWorkReplayHomes(files *TranscriptFiles) ([]workReplayHomeEntry, error) 
 // names the file at this instant rather than whatever later holds the path,
 // and whether its last line is incomplete.
 func transcriptIdentity(path string) (os.FileInfo, bool, error) {
+	if isGzipPath(path) {
+		// An archived transcript is never appended to, so it has no torn tail and its identity is the
+		// compressed file's; reading it needs no open here.
+		info, err := os.Stat(path)
+		if err == nil && !info.Mode().IsRegular() {
+			err = fmt.Errorf("work replay: invalid transcript file")
+		}
+		return info, false, err
+	}
 	workReplayOpens.Add(1)
 	file, err := os.Open(path)
 	if err != nil {
@@ -113,6 +122,14 @@ func retainedTranscriptName(entry os.DirEntry, dir string) (seam.OpaqueID, bool,
 	name := entry.Name()
 	if !strings.HasPrefix(name, "gen-") {
 		return "", false, nil
+	}
+	if plainName := strings.TrimSuffix(name, gzSuffix); plainName != name && strings.HasSuffix(plainName, ".jsonl") {
+		// A compressed archived transcript is retained like a plain one, unless it is the leftover
+		// duplicate of one that is active or plain (transcript_gzip.go).
+		if shadowedArchiveCopy(dir, plainName) {
+			return "", false, nil
+		}
+		name = plainName
 	}
 	if !strings.HasSuffix(name, ".jsonl") {
 		return "", false, fmt.Errorf("work replay: unrecognized transcript filename in %s", filepath.Base(dir))
@@ -161,7 +178,7 @@ func (p *workReplayPin) open(files *TranscriptFiles, conversation string) (*os.F
 	var file *os.File
 	if err == nil {
 		workReplayOpens.Add(1)
-		file, err = os.Open(path)
+		file, err = openReplayFile(path)
 	}
 	unlock()
 	if err != nil {
@@ -174,6 +191,16 @@ func (p *workReplayPin) open(files *TranscriptFiles, conversation string) (*os.F
 	if err != nil {
 		_ = file.Close()
 		return nil, "", "", nil, 0, err
+	}
+	if isGzipPath(path) {
+		// The pinned identity is the compressed file's; the reader's length is that of the expanded copy,
+		// which is the whole transcript because an archived one is never appended to.
+		info, statErr := file.Stat()
+		if statErr != nil {
+			_ = file.Close()
+			return nil, "", "", nil, 0, statErr
+		}
+		return file, path, id, info, 0, nil
 	}
 	return file, path, id, entry.info, 0, nil
 }

@@ -57,14 +57,14 @@ func TestRetainedRolloverSettlesFromArchivedPredecessor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := os.ReadFile(archivedPath)
+	before, err := os.ReadFile(archivedPath + gzSuffix)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = s.rebuildCommittedRollovers(ctx, s.transcriptFiles); err != nil {
 		t.Fatal(err)
 	}
-	after, err := os.ReadFile(archivedPath)
+	after, err := os.ReadFile(archivedPath + gzSuffix)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatalf("archived predecessor changed: %v", err)
 	}

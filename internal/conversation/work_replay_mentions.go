@@ -3,7 +3,6 @@ package conversation
 import (
 	"bytes"
 	"io"
-	"os"
 )
 
 // transcriptMentions reports whether the file at path may contain needle. It is
@@ -17,18 +16,26 @@ import (
 // character it would escape (quote, backslash, <, >, &, a control or non-ASCII
 // character) is never skipped.
 func transcriptMentions(path, needle string) bool {
+	mentions, _ := transcriptMentionsIn(path, needle)
+	return mentions
+}
+
+// transcriptMentionsIn is transcriptMentions that also says whether it read the transcript's compressed
+// archive form (transcript_gzip.go), which it does when there is no plain file: an archived conversation's
+// commands are looked up like an active one's, through a gzip reader, so none is skipped for being archived.
+func transcriptMentionsIn(path, needle string) (mentions, compressed bool) {
 	if needle == "" {
-		return true
+		return true, false
 	}
 	for i := 0; i < len(needle); i++ {
 		c := needle[i]
 		if c < 0x20 || c >= 0x7f || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' {
-			return true
+			return true, false
 		}
 	}
-	file, err := os.Open(path)
+	file, compressed, err := openTranscriptStream(path)
 	if err != nil {
-		return true
+		return true, compressed
 	}
 	defer file.Close()
 	workReplayOpens.Add(1)
@@ -39,13 +46,13 @@ func transcriptMentions(path, needle string) bool {
 		n, err := file.Read(buf[kept:])
 		window := buf[:kept+n]
 		if bytes.Contains(window, want) {
-			return true
+			return true, compressed
 		}
 		if err == io.EOF {
-			return false
+			return false, compressed
 		}
 		if err != nil {
-			return true
+			return true, compressed
 		}
 		kept = min(len(want)-1, len(window))
 		copy(buf, window[len(window)-kept:])

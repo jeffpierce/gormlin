@@ -45,18 +45,22 @@ func (s *Store) scanRetainedWorkCommand(ctx context.Context, command seam.Opaque
 		}
 	}
 	slog.Default().Info("conversation work replay scanned", "module", string(seam.ModuleConversation), "command_id", command,
-		"transcripts", tally.visited, "parsed", tally.parsed, "skipped_without_command_id", tally.visited-tally.parsed,
+		"transcripts", tally.visited, "parsed", tally.parsed, "skipped_without_command_id", tally.visited-tally.parsed, "compressed_archived_scanned", tally.compressed,
 		"found", out.Found, "elapsed_ms", time.Since(started).Milliseconds())
 	return out, 0, nil
 }
 
 // scanTally counts what one scanRetainedWorkCommand did.
-type scanTally struct{ visited, parsed int }
+type scanTally struct{ visited, parsed, compressed int }
 
 func (s *Store) scanWorkCommandHome(ctx context.Context, root string, optional bool, command seam.OpaqueID, out *workReplayCommandRead, tally *scanTally) (err error) {
 	return walkRetainedWorkHome(ctx, root, optional, func(id seam.OpaqueID) error {
 		tally.visited++
-		if !transcriptMentions(filepath.Join(root, transcriptFileName(string(id))), string(command)) {
+		mentions, compressed := transcriptMentionsIn(filepath.Join(root, transcriptFileName(string(id))), string(command))
+		if compressed {
+			tally.compressed++
+		}
+		if !mentions {
 			return nil
 		}
 		tally.parsed++

@@ -149,7 +149,7 @@ func TestArchiveAndConfirmAfterSyncFailure(t *testing.T) {
 	}
 	failing.Store(false)
 	waitSyncRetryDone(t, files, "conv")
-	if _, err := os.Stat(mustArchivePath(t, files, "conv")); err != nil {
+	if _, err := statTranscript(mustArchivePath(t, files, "conv")); err != nil {
 		t.Fatalf("archived file missing: %v", err)
 	}
 }

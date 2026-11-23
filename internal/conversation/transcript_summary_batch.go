@@ -42,7 +42,17 @@ func (f *TranscriptFiles) listTranscripts(ctx context.Context) ([]listedTranscri
 	out := make([]listedTranscript, 0, len(entries))
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasPrefix(name, "gen-") || !strings.HasSuffix(name, ".jsonl") {
+		if entry.IsDir() || !strings.HasPrefix(name, "gen-") {
+			continue
+		}
+		if compressed := strings.TrimSuffix(name, gzSuffix); compressed != name {
+			// An archived transcript is stored compressed (transcript_gzip.go); a leftover duplicate of an
+			// active or plain one is not a second conversation.
+			if !strings.HasSuffix(compressed, ".jsonl") || shadowedArchiveCopy(f.root, compressed) {
+				continue
+			}
+			name = compressed
+		} else if !strings.HasSuffix(name, ".jsonl") {
 			continue
 		}
 		raw, decodeErr := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(name, "gen-"), ".jsonl"))

@@ -93,6 +93,7 @@ func TestRetainedWorkFullResultExactAndArchived(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	makeLegacyArchive(t, name) // a transcript archived before compression: plain, so a torn line can be written to it
 	f, err := os.OpenFile(name, os.O_WRONLY|os.O_APPEND, 0)
 	if err != nil {
 		t.Fatal(err)

@@ -112,7 +112,7 @@ func TestPinTakesATranscriptArchivedBetweenTheListingsOnce(t *testing.T) {
 	if len(pin.byID) != 3 || pin.inDir[files.archiveRoot()] != 1 || pin.inDir[files.root] != 2 {
 		t.Fatalf("pinned %d (active %d, archived %d), want 3 (2, 1)", len(pin.byID), pin.inDir[files.root], pin.inDir[files.archiveRoot()])
 	}
-	if pin.byID["b"].path != mustArchivePath(t, files, "b") {
+	if pin.byID["b"].path != mustArchivePath(t, files, "b")+gzSuffix {
 		t.Fatalf("b pinned at %q, not in the archive", pin.byID["b"].path)
 	}
 }

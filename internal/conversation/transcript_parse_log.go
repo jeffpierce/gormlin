@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"log/slog"
-	"os"
 	"strings"
 	"time"
 
@@ -25,7 +24,7 @@ func (f *TranscriptFiles) logParsed(conversationID, path string, state *transcri
 		caller, wait = holder.site, holder.wait
 	}
 	var bytes int64
-	if info, err := os.Stat(path); err == nil {
+	if info, err := statTranscript(path); err == nil {
 		bytes = info.Size()
 	}
 	slog.Default().Info("conversation transcript parsed", "module", string(seam.ModuleConversation),

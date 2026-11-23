@@ -24,17 +24,23 @@ func (s *Store) archiveTranscriptView(id seam.OpaqueID) (*TranscriptFiles, error
 		return nil, err
 	}
 	_, activeErr := os.Stat(active)
-	_, archiveErr := os.Stat(archive)
+	plain, gz, archiveErr := archivedForms(archive)
 	if activeErr != nil && !errors.Is(activeErr, os.ErrNotExist) {
 		return nil, fmt.Errorf("locate active transcript %s: %w", id, activeErr)
 	}
-	if archiveErr != nil && !errors.Is(archiveErr, os.ErrNotExist) {
+	if archiveErr != nil {
 		return nil, fmt.Errorf("locate archived transcript %s: %w", id, archiveErr)
 	}
-	if activeErr == nil && archiveErr == nil {
+	archived := plain || gz
+	if activeErr == nil && gz && !plain {
+		// A compressed copy left beside the active transcript by an interrupted archive or unarchive:
+		// the active one is the conversation's.
+		return files, nil
+	}
+	if activeErr == nil && archived {
 		return nil, fmt.Errorf("conversation %s has transcripts in both active and archive homes", id)
 	}
-	if activeErr != nil && archiveErr != nil {
+	if activeErr != nil && !archived {
 		return nil, fmt.Errorf("conversation %s transcript is unavailable in both homes", id)
 	}
 	if activeErr != nil {
