@@ -106,7 +106,7 @@ func (s *Store) replaceRetainedPinnedWithKind(ctx context.Context, expected, nex
 			s.completeEnvelopeWriteLocked(expected.ID)
 		}
 		if attempted && !committed {
-			s.active = nil
+			s.dropIndexLocked("pinned replace outcome unknown")
 		}
 		pin.unlockAttempt(s)
 		if cancellationCause {
@@ -165,10 +165,10 @@ func (s *Store) replaceRetainedPinnedWithKind(ctx context.Context, expected, nex
 	if err = s.writeInstalledEnvelopeOutsideRootLocked(entry); err != nil {
 		return false, true, fmt.Errorf("replace job %s could not be confirmed: %w", expected.ID, err)
 	}
-	if s.active != nil && !archived {
-		s.active[expected.ID] = cloneJob(next)
-	} else if s.active != nil {
-		delete(s.active, expected.ID)
+	if archived {
+		s.indexRemoveLocked(expected.ID)
+	} else {
+		s.indexPutLocked(next)
 	}
 	s.completeEnvelopeWriteLocked(expected.ID)
 	committed = true

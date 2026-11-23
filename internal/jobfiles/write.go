@@ -96,7 +96,7 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 	committed := false
 	defer func() {
 		if attempted && !committed {
-			s.active = nil
+			s.dropIndexLocked("envelope write outcome unknown")
 		}
 		s.mu.Unlock()
 	}()
@@ -174,12 +174,10 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 	if err := s.writeEnvelopeWithControlLocked(writeHome, job, reservation, nil); err != nil {
 		return false, err
 	}
-	if s.active != nil {
-		if home == ArchiveFolder {
-			delete(s.active, job.ID)
-		} else {
-			s.active[job.ID] = cloneJob(job)
-		}
+	if home == ArchiveFolder {
+		s.indexRemoveLocked(job.ID)
+	} else {
+		s.indexPutLocked(job)
 	}
 	s.completeEnvelopeWriteLocked(job.ID)
 	committed = true

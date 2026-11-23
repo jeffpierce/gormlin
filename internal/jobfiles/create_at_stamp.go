@@ -66,7 +66,7 @@ func (s *Store) CreateIfAbsentAtStamp(ctx context.Context, expected RetainedStam
 	defer func() {
 		if attempted && !created {
 			// A writer error or panic may still have published the envelope.
-			s.active = nil
+			s.dropIndexLocked("create outcome unknown")
 		}
 		s.mu.Unlock()
 		if attempted {
@@ -112,9 +112,7 @@ func (s *Store) CreateIfAbsentAtStamp(ctx context.Context, expected RetainedStam
 	if err = s.writeEnvelopeLocked(Folder, prepared); err != nil {
 		return false, true, fmt.Errorf("create job %s could not be confirmed: %w", prepared.ID, err)
 	}
-	if s.active != nil {
-		s.active[prepared.ID] = cloneJob(prepared)
-	}
+	s.indexPutLocked(prepared)
 	s.completeEnvelopeWriteLocked(prepared.ID)
 	created = true
 	return true, true, nil

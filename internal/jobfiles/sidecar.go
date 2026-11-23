@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"sort"
-	"strings"
 )
 
 // Sidecar extensions: files that belong to a job beside jobs/<id>.json. They
@@ -51,23 +50,13 @@ func (s *Store) ListSidecars(ext string) ([]string, error) {
 	if len(s.uncertainWrites) != 0 {
 		return nil, ErrWriteUnconfirmed
 	}
-	names, err := s.files.List(Folder, ".json")
+	ids, err := s.listSidecarsLocked(ext)
 	if err != nil {
 		return nil, err
 	}
-	ids := make([]string, 0, len(names))
-	for _, name := range names {
-		id := strings.TrimSuffix(name, ".json")
-		if _, err := s.jobFolderLocked(id); err != nil {
-			return nil, err
-		}
-		home, err := s.uniqueLocked(id, ext)
-		if err != nil {
-			return nil, err
-		}
-		if home != "" {
-			ids = append(ids, id)
-		}
+	// mu was released while a first scan read the folders; a write may be unsure now.
+	if len(s.uncertainWrites) != 0 {
+		return nil, ErrWriteUnconfirmed
 	}
 	sort.Strings(ids)
 	return ids, nil
@@ -129,6 +118,7 @@ func (s *Store) WriteSidecar(id, ext string, v any) error {
 		return err
 	}
 	s.noteFinalizationMutationLocked(id)
+	s.noteSidecarLocked(id, ext)
 	return s.files.WriteJSON(rel, v)
 }
 
@@ -164,6 +154,7 @@ func (s *Store) WithSidecarPath(id, ext string, use func(string) error) error {
 	}
 	// This callback may write; conservatively invalidate before invoking it.
 	s.noteFinalizationMutationLocked(id)
+	s.noteSidecarLocked(id, ext)
 	return use(abs)
 }
 

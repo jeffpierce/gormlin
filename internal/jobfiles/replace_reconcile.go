@@ -109,6 +109,6 @@ func (s *Store) confirmRetainedReplacement(ctx context.Context, attempted Job, a
 	if !os.SameFile(info, current) || !os.SameFile(info, opened) || info.Size() != current.Size() || info.Size() != opened.Size() || !info.ModTime().Equal(current.ModTime()) || !info.ModTime().Equal(opened.ModTime()) {
 		return false, fmt.Errorf("job %s replacement changed while syncing", attempted.ID)
 	}
-	s.active = nil
+	s.dropIndexLocked("replacement reconciled from disk")
 	return true, nil
 }

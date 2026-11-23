@@ -58,8 +58,9 @@ var validID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 
 // Store reads and writes job files. Each job has one writing owner (the
 // package of its kind), which serializes its own writes. Listing reads an
-// in-process index of the active folder, built on first use and updated by
-// every write, archive and delete, so a Board refresh never re-reads files.
+// in-process index of the active folder, built on first use (by parallel
+// readers, off Store.mu: index_build.go) and updated by every write, archive
+// and delete, so a Board refresh never re-reads files.
 type Store struct {
 	*rootAuthority
 	files        *filestore.Store
@@ -126,49 +127,77 @@ func (s *Store) Read(id string) (Job, error) {
 	return job, err
 }
 
-// List returns every active job of kind ("" for all kinds), oldest first.
+// List returns every active job of kind ("" for all kinds), oldest first,
+// each with its own copy of Body. A caller that only reads envelope fields
+// should use ListEnvelopes, which copies no bodies.
 func (s *Store) List(kind string) ([]Job, error) {
+	jobs, err := s.listShared(kind)
+	if err != nil {
+		return nil, err
+	}
+	// The index never changes a Body in place (a write replaces the whole
+	// entry), so the copy can be made after mu is released.
+	for i := range jobs {
+		jobs[i] = cloneJob(jobs[i])
+	}
+	return jobs, nil
+}
+
+// ListEnvelopes is List without bodies: Body is nil on every job. It does not
+// decode or copy any body, so it is the cheap listing for callers that need
+// only kind, state, owner, cause and times; one that must rewrite a job reads
+// it whole with Read first.
+func (s *Store) ListEnvelopes(kind string) ([]Job, error) {
+	jobs, err := s.listShared(kind)
+	if err != nil {
+		return nil, err
+	}
+	for i := range jobs {
+		jobs[i].Body = nil
+	}
+	return jobs, nil
+}
+
+// listShared returns the matching index entries sorted oldest first. Their
+// Body slices are shared with the index and must not be modified.
+func (s *Store) listShared(kind string) ([]Job, error) {
 	finish, err := s.beginUse()
 	if err != nil {
 		return nil, err
 	}
 	defer finish()
 	s.mu.Lock()
-	var failures []jobReadFailure
-	defer func() { s.mu.Unlock(); s.logReadFailures(failures) }()
-	for _, attempt := range s.uncertainWrites {
-		if (kind == "" && attempt.job.Kind != DAGReplayKind) || attempt.job.Kind == kind {
-			return nil, ErrWriteUnconfirmed
-		}
+	if err := s.refuseUncertainListLocked(kind); err != nil {
+		s.mu.Unlock()
+		return nil, err
 	}
-	if failures, err = s.ensureActiveLocked(); err != nil {
+	if err := s.awaitActiveLocked(); err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
+	// mu was released while the index was read; the answer may have changed.
+	if err := s.refuseUncertainListLocked(kind); err != nil {
+		s.mu.Unlock()
 		return nil, err
 	}
 	jobs := make([]Job, 0, len(s.active))
 	for _, job := range s.active {
 		if (kind == "" && job.Kind != DAGReplayKind) || job.Kind == kind {
-			jobs = append(jobs, cloneJob(job))
+			jobs = append(jobs, job)
 		}
 	}
+	s.mu.Unlock()
 	sortJobs(jobs)
 	return jobs, nil
 }
 
-// ensureActiveLocked builds the in-process index of the active folder on its
-// first use, and again after a write whose outcome is unknown dropped it.
-func (s *Store) ensureActiveLocked() ([]jobReadFailure, error) {
-	if s.active != nil {
-		return nil, nil
+func (s *Store) refuseUncertainListLocked(kind string) error {
+	for _, attempt := range s.uncertainWrites {
+		if (kind == "" && attempt.job.Kind != DAGReplayKind) || attempt.job.Kind == kind {
+			return ErrWriteUnconfirmed
+		}
 	}
-	jobs, failures, err := s.readFolderLocked(Folder, "")
-	if err != nil {
-		return failures, err
-	}
-	s.active = make(map[string]Job, len(jobs))
-	for _, job := range jobs {
-		s.active[job.ID] = job
-	}
-	return failures, nil
+	return nil
 }
 
 func cloneJob(job Job) Job {
@@ -228,7 +257,7 @@ func (s *Store) MarkInterrupted() (int, error) {
 		return 0, err
 	}
 	defer finish()
-	jobs, err := s.List("")
+	jobs, err := s.ListEnvelopes("")
 	if err != nil {
 		return 0, err
 	}
@@ -241,6 +270,17 @@ func (s *Store) MarkInterrupted() (int, error) {
 		// stays the authority for held and running runs (the DAG store settles
 		// them and matches the envelope on load). None is rewritten here.
 		if job.Kind == "command" || job.Kind == "goal" || job.Kind == "dag" || (job.State != StateRunning && job.State != StateHeld) {
+			continue
+		}
+		// The listing carries no bodies; the rewrite needs this job whole.
+		job, err := s.Read(job.ID)
+		if IsMissing(err) {
+			continue
+		}
+		if err != nil {
+			return n, err
+		}
+		if job.State != StateRunning && job.State != StateHeld {
 			continue
 		}
 		job.Cause = strings.TrimSpace("Gormlin stopped while this job was " + job.State + ". " + job.Cause)

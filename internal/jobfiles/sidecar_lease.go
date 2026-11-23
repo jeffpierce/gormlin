@@ -50,6 +50,7 @@ func (s *Store) BeginSidecarMutation(ctx context.Context, id, ext string) (relat
 	// The in-flight marker is installed before owner admission can wait, so a
 	// concurrent finalization cannot pass between registration and this mark.
 	s.noteFinalizationMutationLocked(id)
+	s.noteSidecarLocked(id, ext)
 	s.activeSidecars[id]++
 	s.mu.Unlock()
 	var ownerDone func()
@@ -58,6 +59,7 @@ func (s *Store) BeginSidecarMutation(ctx context.Context, id, ext string) (relat
 		once.Do(func() {
 			s.mu.Lock()
 			s.noteFinalizationMutationLocked(id)
+			s.noteSidecarLocked(id, ext) // the file may have been created while mu was released
 			s.activeSidecars[id]--
 			if s.activeSidecars[id] == 0 {
 				delete(s.activeSidecars, id)

@@ -66,7 +66,8 @@ func (s *Store) placeDeferred(id, to string) (notify func(), result error) {
 	completed := false
 	defer func() {
 		if changed {
-			s.active = nil
+			s.indexAfterMoveLocked(id, to, completed)
+			s.noteSidecarsLocked(id)
 			s.inventoryVersion++
 			s.archiveRevision++
 		}
@@ -169,7 +170,12 @@ func (s *Store) deleteRetainedSlot(id, by string, expected *Job, notify *func())
 	completed, title := false, ""
 	defer func() {
 		if changed {
-			s.active = nil
+			if completed {
+				s.indexRemoveLocked(id)
+			} else {
+				s.dropIndexLocked("job delete partially completed")
+			}
+			s.noteSidecarsLocked(id)
 			s.inventoryVersion++
 			s.archiveRevision++
 		}

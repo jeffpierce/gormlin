@@ -148,6 +148,7 @@ func (s *Store) DeleteOrphanSidecarsDeferred(id, by string, notify *func()) erro
 	}
 	transferred = true
 	s.noteFinalizationMutationLocked(id)
+	s.noteSidecarsLocked(id)
 	for _, folder := range []string{Folder, ArchiveFolder} {
 		for _, ext := range Sidecars {
 			rel := folder + "/" + id + ext
