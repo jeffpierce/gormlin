@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"io"
 	"runtime"
 	"sort"
@@ -18,13 +17,11 @@ import (
 )
 
 type setupJobsCursor struct {
-	Principal string                 `json:"principal"`
-	Config    string                 `json:"config"`
-	Retained  jobfiles.RetainedStamp `json:"retained"`
-	Live      uint64                 `json:"live"`
-	Session   string                 `json:"session"`
-	After     time.Time              `json:"after"`
-	ID        string                 `json:"id"`
+	Principal string    `json:"principal"`
+	Config    string    `json:"config"`
+	Session   string    `json:"session"`
+	After     time.Time `json:"after"`
+	ID        string    `json:"id"`
 }
 
 type setupJobCandidate struct {
@@ -93,14 +90,8 @@ func (m *Manager) listSetupJobsForPrincipalOwned(ctx context.Context, principal 
 		return seam.LocalModelSetupJobsPage{SchemaVersion: seam.OnboardingLocalModelsSchema, Jobs: []seam.LocalModelSetupJob{},
 			ConfigurationError: "setup_release_pending", SetupReleasePending: true}, nil
 	}
-	store, err := m.readSetupJobStore()
-	if err != nil {
+	if _, err := m.readSetupJobStore(); err != nil {
 		return page, err
-	}
-	if _, err := m.retainedStampForRead(ctx, store, ""); errors.Is(err, jobfiles.ErrWriteUnconfirmed) {
-		return m.setupPartialRecoveryPage(ctx, principal, cursor, limit)
-	} else if err != nil {
-		return page, unavailableSetupStorage()
 	}
 	if limit == 0 {
 		limit = 50
@@ -118,14 +109,6 @@ func (m *Manager) listSetupJobsForPrincipalOwned(ctx context.Context, principal 
 	}()
 	if err := ctx.Err(); err != nil {
 		return page, err
-	}
-	store, err = m.readSetupJobStore()
-	if err != nil {
-		return page, err
-	}
-	live, ok := m.setupProjectionVersion()
-	if !ok {
-		return page, unavailableSetupStorage()
 	}
 	session, ok := m.setupProjectionSession()
 	if !ok {
@@ -148,12 +131,12 @@ func (m *Manager) listSetupJobsForPrincipalOwned(ctx context.Context, principal 
 		decoder := json.NewDecoder(bytes.NewReader(data))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&decoded); err != nil || decoder.Decode(&struct{}{}) != io.EOF ||
-			decoded.Principal != qualified || decoded.Config != config || decoded.ID == "" || decoded.Live != live || decoded.Session != session || decoded.Retained != store.RetainedStamp() {
+			decoded.Principal != qualified || decoded.Config != config || decoded.ID == "" || decoded.Session != session {
 			return page, invalidSetupJobsCursor()
 		}
 	}
 	candidates := make([]setupJobCandidate, 0, limit+1)
-	stamp, err := m.scanSetupJobs(ctx, func(job jobfiles.Job, archived bool, body setupJobBody) error {
+	err = m.scanSetupJobs(ctx, func(job jobfiles.Job, archived bool, body setupJobBody) error {
 		if body.PrincipalID != principal || (cursor != "" && !setupJobAfter(job.CreatedAt, job.ID, decoded.After, decoded.ID)) {
 			return nil
 		}
@@ -169,9 +152,6 @@ func (m *Manager) listSetupJobsForPrincipalOwned(ctx context.Context, principal 
 	if err != nil {
 		return page, err
 	}
-	if cursor != "" && stamp != decoded.Retained {
-		return page, invalidSetupJobsCursor()
-	}
 	more := len(candidates) > limit
 	if more {
 		candidates = candidates[:limit]
@@ -180,7 +160,9 @@ func (m *Manager) listSetupJobsForPrincipalOwned(ctx context.Context, principal 
 	for _, candidate := range candidates {
 		view, err := m.ReadSetupJob(ctx, principal, candidate.ID)
 		if err != nil || !view.CreatedAt.Equal(candidate.CreatedAt) {
-			return page, unavailableSetupStorage()
+			// The job was deleted or rewritten since the listing; the page shows the rest.
+			m.log.Info("onboarding setup list left out a job that changed while it was being read", "module", "onboarding.local", "job_id", candidate.ID, "error", errText(err))
+			continue
 		}
 		row := setupJobWire(view)
 		if configErr == nil {
@@ -201,7 +183,7 @@ func (m *Manager) listSetupJobsForPrincipalOwned(ctx context.Context, principal 
 	}
 	if more {
 		last := candidates[len(candidates)-1]
-		encoded, err := json.Marshal(setupJobsCursor{Principal: qualified, Config: config, Retained: stamp, Live: live, Session: session, After: last.CreatedAt, ID: last.ID})
+		encoded, err := json.Marshal(setupJobsCursor{Principal: qualified, Config: config, Session: session, After: last.CreatedAt, ID: last.ID})
 		if err != nil {
 			return seam.LocalModelSetupJobsPage{}, unavailableSetupStorage()
 		}
@@ -212,10 +194,5 @@ func (m *Manager) listSetupJobsForPrincipalOwned(ctx context.Context, principal 
 	}
 	locked = false
 	m.setupMu.Unlock()
-	currentRevision, currentEndpoint, currentModel, currentErr := m.embeddingConfig(ctx)
-	currentLive, ok := m.setupProjectionVersion()
-	if !ok || currentLive != live || store.RetainedStamp() != stamp || currentRevision != revision || currentEndpoint != endpoint || currentModel != model || (currentErr != nil) != (configErr != nil) {
-		return seam.LocalModelSetupJobsPage{}, unavailableSetupStorage()
-	}
 	return page, nil
 }

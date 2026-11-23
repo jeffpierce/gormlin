@@ -25,6 +25,5 @@ export function ollamaSetupContinueLabel(action: ReturnType<typeof ollamaSetupAc
 export function definiteStartRefusal(value: unknown): boolean {
   if (value === null || typeof value !== 'object' || !('code' in value)) return false;
   const code = (value as { readonly code?: unknown }).code;
-  return code === 'ERR-CONFIG-STALE' || code === 'ERR-PROTOCOL-UNQUALIFIED' ||
-    code === 'ERR-SETUP-RECOVERY-REQUIRED' || code === 'ERR-SETUP-RECOVERY-OTHER-OPERATOR';
+  return code === 'ERR-CONFIG-STALE' || code === 'ERR-PROTOCOL-UNQUALIFIED';
 }

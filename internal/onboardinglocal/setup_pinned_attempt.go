@@ -3,7 +3,9 @@ package onboardinglocal
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 )
@@ -113,15 +115,32 @@ func (a *setupPinnedAttempt) write(ctx context.Context, expected jobfiles.Job) (
 	return a.store.ReplaceActiveIfUnchangedPinned(ctx, expected, a.prepared, a.pin, &a.notify)
 }
 
+// setupCreateAttempts bounds how often a create starts over when another job's
+// write moved the jobs stamp between taking it and creating the file.
+const setupCreateAttempts = 50
+
 // create uses the same original pin as the admission read and preserves the
 // notification slot as evidence that writer I/O was entered, including panic.
-func (a *setupPinnedAttempt) create(ctx context.Context, stamp jobfiles.RetainedStamp) (created, attempted bool, err error) {
+func (a *setupPinnedAttempt) create(ctx context.Context, log *slog.Logger) (created, attempted bool, err error) {
 	defer func() {
 		if recover() != nil {
 			created, attempted, err = false, a.notify != nil, errors.New("setup admission outcome is unconfirmed")
 		}
 	}()
-	return a.store.CreateIfAbsentAtStampPinned(ctx, stamp, a.prepared, a.pin, &a.notify)
+	// The stamp only guards the create against a listing it was not made from;
+	// the setup start makes no such listing, so it takes the current stamp and
+	// starts over when an unrelated write moved it first.
+	for try := 1; ; try++ {
+		created, attempted, err = a.store.CreateIfAbsentAtStampPinned(ctx, a.store.RetainedStamp(), a.prepared, a.pin, &a.notify)
+		if attempted || err == nil || try == setupCreateAttempts || (!errors.Is(err, jobfiles.ErrRetainedChanged) && !errors.Is(err, jobfiles.ErrFinalizationBusy)) {
+			return created, attempted, err
+		}
+		if ctx.Err() != nil {
+			return false, false, ctx.Err()
+		}
+		log.Info("onboarding setup create started over", "module", "onboarding.local", "job_id", a.prepared.ID, "attempt", try, "cause", err.Error())
+		time.Sleep(2 * time.Millisecond)
+	}
 }
 
 func (a *setupPinnedAttempt) notifyOnce() (err error) {

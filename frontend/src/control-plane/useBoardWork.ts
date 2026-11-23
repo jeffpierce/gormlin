@@ -8,7 +8,6 @@ import type { HeartbeatOccurrence, HeartbeatSchedule } from '../bridge/generated
 import type { JobRecord } from '../bridge/generated/jobs.gen';
 import type { WorkerRosterRow } from '../bridge/workerRosterClient';
 import type { OllamaSetupJob } from '../bridge/onboardingLocalClient';
-import { mergePartialSetupJobs } from '../onboarding/ollamaSetupPartial';
 import { setupAcknowledgmentBlocked } from './boardSetupStatus';
 import { useArchivedJobs } from './useArchivedJobs';
 import { readBoardGoals } from './boardGoals';
@@ -18,31 +17,21 @@ import { controlDispositionText } from './controlDisposition';
 import { readFailureCause, reportBoardReadFailure, reportBoardReadRecovered } from './boardReadFailure';
 import { childStopNotice, conversationRows, dagRunRow, heartbeatRow, isAgentStepJob, jobRow, rosterRow, setupJobRow, splitRows, type BoardRow } from './boardWork';
 
-async function readSetupJobs(client: HostClient): Promise<{ jobs: OllamaSetupJob[]; partial: boolean }> {
-  const rows: OllamaSetupJob[] = [];
+// Reads every page of the setup list and shows what the host has. The host says "ask again" (nothing
+// read yet, or its storage is releasing) with an empty, inexact page: that keeps the rows already shown.
+async function readSetupJobs(client: HostClient): Promise<OllamaSetupJob[] | undefined> {
+  const byId = new Map<string, OllamaSetupJob>();
   const cursors = new Set<string>();
-  const ids = new Set<string>();
   let cursor: string | undefined;
   do {
     const page = await client.listOllamaSetupJobs(cursor);
-    if (page.setup_release_pending || page.configuration_error === 'setup_release_pending') {
-      throw new Error('Setup history is temporarily unavailable while local coordination finishes');
-    }
-    if (page.configuration_error === 'setup_history_unconfirmed') {
-      if (page.next_cursor || new Set(page.jobs.map((job) => job.job_id)).size !== page.jobs.length) throw new Error('Setup recovery items could not be confirmed');
-      return { jobs: [...page.jobs], partial: true };
-    }
-    if (page.configuration_error) throw new Error('Current settings are unavailable, so setup history cannot be checked against the target');
-    if (!page.total_exact) throw new Error('The setup job list is incomplete.');
-    for (const job of page.jobs) {
-      if (ids.has(job.job_id)) throw new Error('The setup job list changed. Refresh to reconcile.');
-      ids.add(job.job_id); rows.push(job);
-    }
+    if (page.setup_release_pending || page.configuration_error === 'setup_release_pending' || !page.total_exact) return undefined;
+    for (const job of page.jobs) byId.set(job.job_id, job);
     cursor = page.next_cursor;
-    if (cursor && cursors.has(cursor)) throw new Error('The setup job cursor did not advance.');
+    if (cursor && cursors.has(cursor)) break;
     if (cursor) cursors.add(cursor);
   } while (cursor);
-  return { jobs: rows, partial: false };
+  return [...byId.values()];
 }
 
 // Pause, resume and stop name the goal only: the host acts on its current state, with no revision to match.
@@ -100,10 +89,8 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     const jobs1 = guard('jobs', readBoardJobs(client), setJobs);
     const setup1 = readSetupJobs(client).then((value) => {
       if (sequence !== readSequence.current) return;
-      const previous = setupSnapshotRef.current?.client === client ? setupSnapshotRef.current.jobs : [];
-      const result = value.partial ? mergePartialSetupJobs(previous, value.jobs) : { jobs: value.jobs, staleIds: [] };
-      const next = { client, ...result }; setupSnapshotRef.current = next; setSetupSnapshot(next);
-      if (value.partial) reportBoardReadFailure('setup', 'setup_history_unconfirmed'); else reportBoardReadRecovered('setup');
+      if (value) { const next = { client, jobs: value, staleIds: [] as string[] }; setupSnapshotRef.current = next; setSetupSnapshot(next); }
+      reportBoardReadRecovered('setup');
     }, (cause) => {
       if (sequence !== readSequence.current) return;
       const current = setupSnapshotRef.current;
