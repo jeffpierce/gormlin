@@ -2,8 +2,23 @@ package jobfiles
 
 // CountActive counts the active jobs of kind in state from the in-process
 // index. No job is copied: a count for the window's header is a map walk, so
-// it holds the placement lock no longer than that.
+// it holds the placement lock no longer than that. A count of an unfinished
+// state (running, held, interrupted) is answered from the active set, which
+// holds exactly those jobs, so it does not build the full index.
 func (s *Store) CountActive(kind, state string) (int, error) {
+	if !isTerminalState(state) {
+		jobs, err := s.listFromSet(kind, false)
+		if err != nil {
+			return 0, err
+		}
+		n := 0
+		for _, job := range jobs {
+			if job.State == state {
+				n++
+			}
+		}
+		return n, nil
+	}
 	finish, err := s.beginUse()
 	if err != nil {
 		return 0, err

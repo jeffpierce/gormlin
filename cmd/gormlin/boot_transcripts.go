@@ -30,10 +30,13 @@ func openBootTranscriptStore(l *homes.Homes, cfg config.Config, profile bootProf
 	return store, nil
 }
 
-// loadBootChildOrigins reads the child assignment jobs of earlier runs once, so
-// lookups that cannot reach a Store already know every child
-// (conversation/child_state.go). It needs the settled jobs index, so boot runs it
-// after the interrupted-work settle (boot_parallel.go), not inside the store open.
+// loadBootChildOrigins makes the children of earlier runs known before any
+// window or recovery consumer runs: by id and origin, read from the head of each
+// child's file (conversation/child_light.go). It needs the jobs active set, not
+// the jobs index, and does not read the children's results: those load with the
+// full child load that starts after the first window is published
+// (boot_background.go), and every reader of them waits for it. It runs after the
+// interrupted-work settle (boot_parallel.go), not inside the store open.
 func loadBootChildOrigins(store *conversation.Store) error {
-	return store.LoadChildOrigins()
+	return store.LoadChildAdmissions()
 }

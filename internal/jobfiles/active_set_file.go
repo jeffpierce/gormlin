@@ -21,7 +21,7 @@ import (
 const (
 	activeSetFile    = "jobs-index/active.json"
 	activeSetMarker  = "jobs-index/active.pending"
-	activeSetVersion = 1
+	activeSetVersion = 2 // 2: finished jobs of a tracked kind (child) are held too
 	// activeSetDebounce lets a burst of changes share one save and keeps the
 	// marker up through the burst.
 	activeSetDebounce = 100 * time.Millisecond
@@ -68,7 +68,7 @@ func (s *Store) loadActiveSetFile() (jobs map[string]Job, size int64, cause stri
 	}
 	jobs = make(map[string]Job, len(doc.Jobs))
 	for _, job := range doc.Jobs {
-		if _, err := path(job.ID); err != nil || job.Kind == "" || job.State == "" || isTerminalState(job.State) {
+		if _, err := path(job.ID); err != nil || job.Kind == "" || job.State == "" || !keptInSet(job) {
 			return nil, int64(len(data)), fmt.Sprintf("active set file has an invalid entry %q", job.ID)
 		}
 		if _, dup := jobs[job.ID]; dup {

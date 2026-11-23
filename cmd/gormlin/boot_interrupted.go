@@ -11,7 +11,12 @@ import (
 // Write-capable headless launches now claim the profile too, but deliberately
 // retain their sweep-free behavior. Read-only dumps never reach this stage.
 // previous is how the previous window session ended (reportPreviousSession),
-// so it runs after that scan.
+// so it runs after that scan. Neither pass builds the jobs index: the jobs pass
+// and the goals pass read the unfinished jobs from the saved active set
+// (jobfiles/active_set.go), which is why this stage takes milliseconds on a
+// profile whose jobs folder holds hundreds of megabytes. The first start after
+// the set's file is missing or untrusted still pays one full read, logged by
+// 'jobs active set loaded' with its cause.
 func settleInterruptedWork(l *homes.Homes, owner bool, previous goalstore.PreviousExit, log *slog.Logger) (string, error) {
 	if !owner {
 		log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "jobs-interrupted",

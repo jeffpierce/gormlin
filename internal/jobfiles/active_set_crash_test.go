@@ -61,7 +61,7 @@ func TestSetFileProblemsFallBackToTheFullBuildWithTheCause(t *testing.T) {
 		},
 		"version": func(t *testing.T, f *filestore.Store) { _ = f.WriteJSON(activeSetFile, activeSetDoc{Version: 99}) },
 		"finished entry": func(t *testing.T, f *filestore.Store) {
-			_ = f.WriteJSON(activeSetFile, activeSetDoc{Version: activeSetVersion, Jobs: []Job{{ID: "x", Kind: "child", State: StateDone}}})
+			_ = f.WriteJSON(activeSetFile, activeSetDoc{Version: activeSetVersion, Jobs: []Job{{ID: "x", Kind: "command", State: StateDone}}})
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

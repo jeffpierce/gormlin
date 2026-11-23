@@ -47,6 +47,24 @@ func diskUnfinished(t *testing.T, s *Store) map[string]Job {
 	return out
 }
 
+// diskKept is the set's whole content: the unfinished envelopes plus the finished
+// ones of a tracked kind.
+func diskKept(t *testing.T, s *Store) map[string]Job {
+	t.Helper()
+	built, err := s.readActiveFolder()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]Job{}
+	for id, job := range built.index {
+		if keptInSet(job) {
+			job.Body = nil
+			out[id] = job
+		}
+	}
+	return out
+}
+
 func mapOf(jobs []Job) map[string]Job {
 	out := make(map[string]Job, len(jobs))
 	for _, job := range jobs {
@@ -83,7 +101,7 @@ func assertAllViews(t *testing.T, label string, s *Store) {
 	if cause != "" {
 		t.Fatalf("%s: saved file not trusted after a flush: %s", label, cause)
 	}
-	sameSet(t, label+": saved file vs disk", saved, want)
+	sameSet(t, label+": saved file vs disk", saved, diskKept(t, s))
 	for _, kind := range []string{"child", "setup"} {
 		byKind, _ := s.ListActiveEnvelopes(kind)
 		for _, job := range byKind {
@@ -206,6 +224,7 @@ func TestActiveSetEqualsFullBuildAcrossEveryKindOfChange(t *testing.T) {
 
 	// The next start loads the saved set and never reads the jobs folder.
 	want := diskUnfinished(t, s)
+	kept := len(diskKept(t, s))
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +235,7 @@ func TestActiveSetEqualsFullBuildAcrossEveryKindOfChange(t *testing.T) {
 	}
 	sameSet(t, "after restart", mapOf(got), want)
 	line := logs2.logLine(t, "jobs active set loaded")
-	if line == nil || line["source"] != "file" || line["jobs"].(float64) != float64(len(want)) || line["bytes"].(float64) <= 0 {
+	if line == nil || line["source"] != "file" || line["jobs"].(float64) != float64(kept) || line["bytes"].(float64) <= 0 {
 		t.Fatalf("restart load = %v", line)
 	}
 	for _, key := range []string{"elapsed_ms", "cause"} {

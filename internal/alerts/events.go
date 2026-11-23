@@ -113,7 +113,10 @@ func (s *Store) eventsTimed() (events []seam.AlertEvent, jobsMs, derivedMs int64
 // are read, so no run body is copied (every read of the alert list and every
 // delivery pass used to copy every Jobs run's body).
 func (s *Store) jobEvents() ([]seam.AlertEvent, error) {
-	jobs, err := s.homes.Jobs.ListEnvelopes("dag")
+	// A run's alert comes from its envelope alone (state, cause, time), which the
+	// jobs active set holds for every DAG run: no body is read and the jobs index
+	// is not built for the badge.
+	jobs, err := s.homes.Jobs.ListTrackedEnvelopes(jobfiles.TrackedDAGKind)
 	if err != nil {
 		return nil, fmt.Errorf("alerts: list dag jobs: %w", err)
 	}

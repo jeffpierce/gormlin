@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"sort"
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
@@ -188,29 +187,8 @@ func (s *Store) all() ([]body, error) {
 	if err != nil {
 		return nil, storeErr("list job files", err)
 	}
-	out := make([]body, 0, len(files))
-	for _, job := range files {
-		b, err := decodeBody(job, seam.JobTarget{})
-		if err != nil {
-			if prior, seen := s.skipped.Swap(job.ID, err.Error()); seen && prior == err.Error() {
-				s.log.Debug("command job file still skipped", "job_id", job.ID, "error", err.Error())
-			} else {
-				s.log.Error("command job file skipped", "job_id", job.ID, "decision", "skip", "error", err.Error(), "effect", "job hidden from Jobs until the file is fixed")
-			}
-			continue
-		}
-		out = append(out, b)
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		a, b := out[i].Record, out[j].Record
-		if !a.CreatedAt.Equal(b.CreatedAt) {
-			return a.CreatedAt.Before(b.CreatedAt)
-		}
-		return a.JobID < b.JobID
-	})
-	return out, nil
+	return s.decodeAll(files), nil
 }
-
 func (s *Store) logState(record seam.JobRecord, event string) {
 	s.afterMutation(func() {
 		s.log.Info("job lifecycle", "event", event,

@@ -60,13 +60,13 @@ func (s *Store) List(_ context.Context, query seam.JobListQuery) (seam.JobList, 
 	return result, nil
 }
 
-// Active reads the folder for jobs whose record is not terminal and makes them
-// the active set. It is the startup recovery scan, so it runs before any
-// admission of this process.
+// Active reads the jobs whose record is not terminal and makes them the active
+// set. It is the startup recovery scan, so it runs before any admission of this
+// process; it reads only the unfinished jobs (activeBodies), not the folder.
 func (s *Store) Active(context.Context) ([]seam.JobRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	all, err := s.all()
+	all, err := s.activeBodies()
 	if err != nil {
 		return nil, err
 	}
