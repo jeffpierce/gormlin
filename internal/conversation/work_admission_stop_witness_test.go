@@ -117,23 +117,28 @@ func TestPendingWorkStopWaitsForExactCancellation(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("admission did not reach transcript append")
 	}
-	stopped := make(chan error, 1)
+	// A Stop during admission succeeds at once (stop_requested) and is delivered
+	// when the admission lands; a repeat is also a success (gormlin:152).
+	type stopReply struct {
+		reply seam.WorkerRosterStopReply
+		err   error
+	}
+	stopped := make(chan stopReply, 1)
 	go func() {
-		_, err := s.StopChildWorkForOrigin(context.Background(), producer, "stop", dispatch.command.WorkOriginID, seam.WorkStopParent)
-		stopped <- err
+		reply, err := s.StopChildWorkForOrigin(context.Background(), producer, "stop", dispatch.command.WorkOriginID, seam.WorkStopParent)
+		stopped <- stopReply{reply, err}
 	}()
-	var pending *seam.WorkAdmissionUnsettledError
 	select {
-	case err := <-stopped:
-		if !errors.As(err, &pending) || pending.OperationID != accepted.OperationID {
-			t.Fatalf("pending Stop lost exact operation: %v", err)
+	case got := <-stopped:
+		if got.err != nil || got.reply.Disposition != "stop_requested" {
+			t.Fatalf("pending Stop was not a success with stop_requested: %+v %v", got.reply, got.err)
 		}
 	case <-time.After(5 * time.Second):
 		close(barrier.release)
 		t.Fatal("Stop waited for the transcript append")
 	}
-	if _, err := s.StopChildWorkForOrigin(context.Background(), producer, "retry", dispatch.command.WorkOriginID, seam.WorkStopOperator); !errors.As(err, &pending) {
-		t.Fatalf("repeated pending Stop did not preserve uncertainty: %v", err)
+	if reply, err := s.StopChildWorkForOrigin(context.Background(), producer, "retry", dispatch.command.WorkOriginID, seam.WorkStopOperator); err != nil || reply.Disposition != "stop_requested" {
+		t.Fatalf("repeated pending Stop was not a success: %+v %v", reply, err)
 	}
 	close(barrier.release)
 	select {

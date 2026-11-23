@@ -78,9 +78,18 @@ func (s *Store) stopChildWork(ctx context.Context, producer *WorkProducer, comma
 		}
 		requested, stopErr := requestPendingWorkStop(ctx, command.ChildWorkOriginID, producer.identity, cause)
 		if requested {
+			// The stop is recorded on the admission that is being made right now and is
+			// delivered the moment it lands (deliverPendingWorkStop). That is a stop that
+			// worked, so the person gets a success, not an error (gormlin:152). Only a
+			// stop from a different producer is a real refusal.
+			var unsettled *seam.WorkAdmissionUnsettledError
+			if stopErr != nil && !errors.As(stopErr, &unsettled) {
+				return seam.WorkerRosterStopReply{}, stopErr
+			}
 			s.log.Info("conversation.child.stop_admission_pending", "module", "conversation", "work_origin_id", command.ChildWorkOriginID,
-				"operation_id", pending.OperationID, "effect", "the stop request remains unconfirmed while admission settles")
-			return seam.WorkerRosterStopReply{}, stopErr
+				"operation_id", pending.OperationID, "disposition", "stop_requested",
+				"effect", "the worker is being started right now; the stop is delivered as soon as it is running")
+			return seam.WorkerRosterStopReply{Disposition: "stop_requested"}, nil
 		}
 		if err := ctx.Err(); err != nil {
 			return seam.WorkerRosterStopReply{}, err

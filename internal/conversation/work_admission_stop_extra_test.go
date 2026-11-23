@@ -62,13 +62,13 @@ func TestPendingWorkStopCallbackFailureIsSettledAtOnce(t *testing.T) {
 		t.Fatal("admission did not reach append")
 	}
 	stopCtx, cancel := context.WithCancel(context.Background())
-	_, err := s.StopChildWorkForOrigin(stopCtx, producer, "stop", dispatch.command.WorkOriginID, seam.WorkStopParent)
+	reply, err := s.StopChildWorkForOrigin(stopCtx, producer, "stop", dispatch.command.WorkOriginID, seam.WorkStopParent)
 	cancel()
-	var pending *seam.WorkAdmissionUnsettledError
-	if !errors.As(err, &pending) || pending.OperationID != accepted.OperationID {
+	if err != nil || reply.Disposition != "stop_requested" {
 		close(barrier.release)
-		t.Fatalf("Stop lost its exact pending operation: %v", err)
+		t.Fatalf("Stop during admission was not a success with stop_requested: %+v %v", reply, err)
 	}
+	var pending *seam.WorkAdmissionUnsettledError
 	close(barrier.release)
 	if err = <-done; err == nil || errors.As(err, &pending) || !errors.Is(err, callbackFailure) {
 		t.Fatalf("callback failure was not returned as the ordinary cause: %v", err)

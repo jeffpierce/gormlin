@@ -92,13 +92,26 @@ func TestRealSendWorkPendingStopAndAdmissionFailure(t *testing.T) {
 				close(barrier.release)
 				t.Fatal("real SendWork did not reach transcript admission")
 			}
-			_, stopErr := s.StopChildWorkForOrigin(context.Background(), producer, "stop", dispatch.command.WorkOriginID, seam.WorkStopParent)
-			var pending *seam.WorkAdmissionUnsettledError
-			if !errors.As(stopErr, &pending) || pending.OperationID == "" {
+			// A Stop while the admission is being made is a control that worked: it
+			// succeeds at once with disposition stop_requested and is delivered when
+			// the admission lands (gormlin:152). It is not an error.
+			reply, stopErr := s.StopChildWorkForOrigin(context.Background(), producer, "stop", dispatch.command.WorkOriginID, seam.WorkStopParent)
+			if stopErr != nil || reply.Disposition != "stop_requested" {
 				close(barrier.release)
-				t.Fatalf("pending Stop did not return exact unconfirmed operation: %v", stopErr)
+				t.Fatalf("pending Stop was not a success with stop_requested: %+v %v", reply, stopErr)
 			}
-			operation := pending.OperationID
+			boundary := workAdmissionBoundaryFor(dispatch.command.WorkOriginID)
+			boundary.mu.Lock()
+			var operation seam.OpaqueID
+			if boundary.pending != nil {
+				operation = boundary.pending.operation
+			}
+			boundary.mu.Unlock()
+			if operation == "" {
+				close(barrier.release)
+				t.Fatal("the admission being made has no operation id")
+			}
+			var pending *seam.WorkAdmissionUnsettledError
 			close(barrier.release)
 			got := <-done
 			if fail {
