@@ -204,24 +204,16 @@ func hydrateConversation(ctx context.Context, q seam.ConversationHydrateRequest,
 	if err != nil {
 		return seam.ConversationHydrationReply{}, err
 	}
-	// The stored conversation snapshot supplies the selected route. Effort is
-	// inherited from live conversation/Admin preferences, so resolve that
-	// projection through the same authority as the model-choice read route.
+	// The journal already resolved the model choice for this conversation.
+	// The bridge adds the effective effort from current agent and Admin settings.
 	if h.ModelChoice != nil {
-		store, ok := deps.Conversations.(seam.ConversationModelChoiceStore)
-		if ok {
-			choice, choiceErr := readEffectiveConversationChoice(ctx, deps, store, q.ConversationID, log)
-			if choiceErr != nil {
-				log.Warn("conversation hydration model choice unavailable", "module", "bridge",
-					"conversation_id", q.ConversationID, "cause", typedCode(choiceErr, "unavailable"), "error", choiceErr.Error())
-				h.ModelChoice = nil
-			} else {
-				h.ModelChoice = &choice
-			}
-		} else {
+		choice := *h.ModelChoice
+		if choiceErr := resolveChoiceEffort(ctx, deps, &choice); choiceErr != nil {
 			log.Warn("conversation hydration model choice unavailable", "module", "bridge",
-				"conversation_id", q.ConversationID, "cause", "store_unavailable")
+				"conversation_id", q.ConversationID, "cause", typedCode(choiceErr, "unavailable"), "error", choiceErr.Error())
 			h.ModelChoice = nil
+		} else {
+			h.ModelChoice = &choice
 		}
 	}
 	frames, err := pageFrames(h.PendingFrames)
