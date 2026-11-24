@@ -8,19 +8,14 @@ import (
 
 // installStorageSweeper composes the cleanup service and hands it to the Admin > Storage route
 // (bridge.Deps.StorageSweeper), so "Run now" and the sizes reach the same sweeper the hourly pass uses.
-// This release archives finished command jobs only. Without the command job store's result evidence it installs
-// nothing and says why: the route then answers that cleanup is not running, and no job is ever archived without
-// knowing which results are still owed.
+// This release archives finished command jobs only, and only ones whose result was never detached: the sweep's
+// rule (storagesweep archiveRule) refuses any job with a waiter transfer or a result delivery, so the sweep
+// needs no view of which results are still owed. A person's manual archive is the path that can meet an owed
+// result; the job lifecycle asks the command job store (RefuseArchive) on that path.
 func (c *normalComposition) installStorageSweeper() {
 	w, d := c.w, c.d
-	owed, ok := c.jobResults.(storagesweep.ResultOwed)
-	if !ok {
-		w.log.Warn("storage sweep not installed", "module", "storage", "cause", "the command job result evidence is unavailable",
-			"effect", "Admin > Storage reports that cleanup is not running; nothing is archived or deleted")
-		return
-	}
 	sweeper, err := storagesweep.New(storagesweep.Config{
-		Context: w.ctx, Jobs: d.homes.Jobs, Files: d.homes.Files, Lifecycle: w.jobFiles, Owed: owed,
+		Context: w.ctx, Jobs: d.homes.Jobs, Files: d.homes.Files, Lifecycle: w.jobFiles,
 		Settings: d.configAuthority, Log: w.log, Pause: 2 * time.Millisecond,
 	})
 	if err != nil {
