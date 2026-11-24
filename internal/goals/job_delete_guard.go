@@ -77,6 +77,17 @@ func VerifyCommandJobDisposition(ctx context.Context, files *jobfiles.Store, job
 	if err := json.Unmarshal(job.Body, &body); err != nil || string(body.Record.JobID) != job.ID || body.Record.JobAttemptID == "" {
 		return fmt.Errorf("command job identity cannot be checked against goal work: %v", err)
 	}
+	if idx, ok := ctx.Value(commandChildrenKey{}).(CommandChildren); ok {
+		// The caller read every retained goal once, outside any lock (BuildCommandChildren).
+		child, held := idx[job.ID]
+		switch {
+		case !held:
+			return nil
+		case child.JobAttemptID != body.Record.JobAttemptID:
+			return fmt.Errorf("goal %s has conflicting command-job ownership", child.GoalID)
+		}
+		return fmt.Errorf("goal %s retains this command job as child work; its continuation disposition is not yet verified, so keep or archive the job", child.GoalID)
+	}
 	retained, err := files.ListRetainedStrict(KindGoal)
 	if err != nil {
 		return fmt.Errorf("read retained goal work: %w", err)

@@ -82,7 +82,7 @@ func TestArchiveCandidatesExcludeEveryBusyCase(t *testing.T) {
 			if !found {
 				t.Fatal("the conversation is not listed")
 			}
-			_, err = s.ArchiveForStorageSweep(ctx, from.ConversationID)
+			_, err = s.ArchiveForStorageSweep(ctx, from.ConversationID, time.Time{})
 			var busy *ArchiveBusyError
 			if !errors.As(err, &busy) {
 				t.Fatalf("archive of a busy conversation = %v, want *ArchiveBusyError", err)
@@ -113,7 +113,7 @@ func TestArchiveForStorageSweepArchivesAnIdleConversation(t *testing.T) {
 	if list, err := s.ArchiveCandidates(ctx, time.Now().Add(-time.Hour)); err != nil || len(list) != 0 {
 		t.Fatalf("recently appended conversations listed as idle for an hour: %v, %v", list, err)
 	}
-	res, err := s.ArchiveForStorageSweep(ctx, from.ConversationID)
+	res, err := s.ArchiveForStorageSweep(ctx, from.ConversationID, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}

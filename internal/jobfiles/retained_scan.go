@@ -103,6 +103,18 @@ func (s *Store) ScanRetained(ctx context.Context, visit func(RetainedEntry) erro
 // gives every entry its body), and the file of an entry of another kind is
 // read only as far as its envelope fields. It also reports what the scan opened.
 func (s *Store) ScanRetainedKind(ctx context.Context, kind string, visit func(RetainedEntry) error) (RetainedStamp, RetainedScanCounts, error) {
+	return s.scanRetained(ctx, kind, true, visit)
+}
+
+// ScanRetainedHot is ScanRetainedKind over the active home only. The archive is listed (so a job present
+// in both homes is still reported as ambiguous) and counted in counts.ArchivedSkipped, but none of its
+// envelopes is opened or decoded and none is visited. For a boot-time reader that bounds what the hot
+// directory holds and must not pay for what the storage sweep has moved out of it.
+func (s *Store) ScanRetainedHot(ctx context.Context, kind string, visit func(RetainedEntry) error) (RetainedStamp, RetainedScanCounts, error) {
+	return s.scanRetained(ctx, kind, false, visit)
+}
+
+func (s *Store) scanRetained(ctx context.Context, kind string, withArchive bool, visit func(RetainedEntry) error) (RetainedStamp, RetainedScanCounts, error) {
 	var counts RetainedScanCounts
 	if ctx == nil || visit == nil {
 		return RetainedStamp{}, counts, errors.New("retained scan requires a context and visitor")
@@ -119,7 +131,7 @@ func (s *Store) ScanRetainedKind(ctx context.Context, kind string, visit func(Re
 	if err != nil {
 		return start, counts, err
 	}
-	if err = s.visitRetained(ctx, listing, kind, visit, &counts); err != nil {
+	if err = s.visitRetained(ctx, listing, kind, withArchive, visit, &counts); err != nil {
 		return start, counts, err
 	}
 	if err := ctx.Err(); err != nil {
