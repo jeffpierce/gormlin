@@ -49,6 +49,27 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 	if err != nil {
 		return seam.InboxItem{}, err
 	}
+	f := s.flight()
+	var reserved *inboxSubmissionAttempt
+	if cmd.ExactTarget && cmd.Mode == "interrupt" {
+		if err := s.checkExactInboxTarget(ctx, &cmd); err != nil {
+			return seam.InboxItem{}, err
+		}
+		var remember bool
+		reserved, remember, err = s.reserveInterruptSubmission(ctx, &cmd, identity)
+		if err != nil {
+			s.log.Info("conversation.inbox.interrupt_reservation_refused", "module", "conversation", "conversation_id", cmd.ConversationID, "item_id", cmd.ItemID, "cause", err.Error())
+			return seam.InboxItem{}, err
+		}
+		if reserved != nil {
+			defer func() { s.releaseInterruptSubmission(reserved, remember) }()
+			signalled, signalErr := s.signalReservedInterrupt(ctx, &cmd, reserved)
+			if signalErr != nil {
+				return seam.InboxItem{}, signalErr
+			}
+			remember = remember || signalled
+		}
+	}
 	lease, err := s.homes.ConversationLifecycle().Acquire(ctx, string(cmd.ConversationID))
 	if err != nil {
 		return seam.InboxItem{}, err
@@ -77,16 +98,15 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 		return seam.InboxItem{}, err
 	}
 	if cmd.ExactTarget {
-		current, err := s.CurrentSendAttachment(ctx, cmd.Endpoint, cmd.ConversationID)
-		if err != nil {
+		if err := s.checkExactInboxTarget(ctx, &cmd); err != nil {
 			return seam.InboxItem{}, err
 		}
-		if current.AttachmentID != cmd.AttachmentID {
-			return seam.InboxItem{}, catalogError(seam.CodeAttachmentStale, "conversation_reopened", "This chat was closed and reopened. Try sending again.")
-		}
-		cmd.AttachmentCoordinate = current
 	}
-	f := s.flight()
+	if reserved != nil {
+		if err := s.checkRetainedInterruptIdentity(cmd.ConversationID, cmd.ItemID); err != nil {
+			return seam.InboxItem{}, err
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if old, ok := f.inbox[cmd.ItemID]; ok {
@@ -100,11 +120,14 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 		}
 		return old.item, nil
 	}
-	if pending := f.inboxSubmissions[cmd.ItemID]; pending != nil {
-		if pending.item.ConversationID != cmd.ConversationID || !bytes.Equal(pending.requestIdentity, identity) {
+	if pending := f.inboxSubmissions[cmd.ItemID]; pending != nil && pending != reserved {
+		if pending.interrupt != nil || pending.item.ConversationID != cmd.ConversationID || !bytes.Equal(pending.requestIdentity, identity) {
 			return seam.InboxItem{}, admissionConflict("inbox_item_identity_conflict", "This message identity already has different or unverified retained work. Review the saved message before sending again.")
 		}
 		return s.finishInboxSubmission(ctx, f, pending)
+	}
+	if reserved == nil && ((cmd.ExactTarget && cmd.Mode == "interrupt") || inboxIdentityTakenLocked(f, cmd.ItemID)) {
+		return seam.InboxItem{}, inboxIdentityConflict()
 	}
 	sequence := f.nextInboxSequence()
 	now := time.Now().UTC()
@@ -133,6 +156,10 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 	if cmd.Mode == "interrupt" {
 		// Send now: the running turn is cancelled (cmd.OnQueued) before the queue
 		// line is written, and the write does not hold flight.mu.
+		if reserved == nil {
+			f.inboxSubmissions[cmd.ItemID] = pending
+			defer delete(f.inboxSubmissions, cmd.ItemID)
+		}
 		return s.finishInterruptSubmission(ctx, f, pending, cmd.OnQueued)
 	}
 	f.inboxSubmissions[cmd.ItemID] = pending

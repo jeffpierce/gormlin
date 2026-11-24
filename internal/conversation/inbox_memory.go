@@ -34,6 +34,7 @@ type inboxSubmissionAttempt struct {
 	requestIdentity []byte
 	cause           error
 	control         *inboxControlAttempt
+	interrupt       *seam.InboxSubmit
 }
 
 // flightMemory is the mutex-guarded in-process state of the inbox, live
@@ -42,6 +43,8 @@ type flightMemory struct {
 	mu               sync.Mutex
 	inbox            map[seam.OpaqueID]*inboxRecord
 	inboxSubmissions map[seam.OpaqueID]*inboxSubmissionAttempt
+	// Failed exact interrupts keep their original target and payer on retry.
+	interruptRetries map[seam.OpaqueID]*inboxSubmissionAttempt
 	rolloverFences   map[seam.OpaqueID]seam.OpaqueID
 	rehomeAttempts   map[seam.OpaqueID]*inboxRehomeAttempt
 	rehomeBusy       map[seam.OpaqueID]bool

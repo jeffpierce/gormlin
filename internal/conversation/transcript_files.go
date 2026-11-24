@@ -83,11 +83,13 @@ type transcriptFileLine struct {
 // list facts (transcript_catalog_facts.go) and the summary fold
 // (transcript_summary_fold.go).
 type transcriptFileState struct {
-	byID      map[string]transcriptFileLine
-	ordered   []transcriptFileLine
-	committed *committedFold
-	catalog   *catalogFactsMemo
-	summary   *summaryFold
+	byID                     map[string]transcriptFileLine
+	ordered                  []transcriptFileLine
+	committed                *committedFold
+	catalog                  *catalogFactsMemo
+	summary                  *summaryFold
+	loadedInboxIdentities    map[seam.OpaqueID]struct{}
+	loadedInboxIdentityError error
 }
 
 // TranscriptFiles implements the earlier implementation's append-only JSONL generation model
@@ -182,6 +184,7 @@ func (f *TranscriptFiles) state(conversationID string) (*transcriptFileState, st
 		return nil, "", "", err
 	}
 	f.logParsed(conversationID, path, state, time.Since(parseStarted))
+	indexLoadedInboxIdentities(state)
 	f.putOpen(conversationID, state)
 	if !f.quiet {
 		noteDiscordDeliveredLines(conversationID, state)

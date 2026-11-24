@@ -1,0 +1,138 @@
+package conversation
+
+import (
+	"bytes"
+	"context"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// reserveInterruptSubmission owns the item identity until the lifecycle writer
+// can validate and save it. A replay can wait for that writer but cannot signal
+// a different operation. The dispatch journal proves the live target without
+// reading the transcript that the writer may hold.
+func (s *Store) reserveInterruptSubmission(ctx context.Context, cmd *seam.InboxSubmit, identity []byte) (*inboxSubmissionAttempt, bool, error) {
+	f := s.flight()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id := cmd.ItemID
+	if old := f.inbox[id]; old != nil {
+		if old.rehome != nil {
+			return nil, false, inboxRehomeStatus(old.rehome)
+		}
+		if old.item.ConversationID != cmd.ConversationID || !bytes.Equal(old.requestIdentity, identity) {
+			return nil, false, inboxIdentityConflict()
+		}
+		return nil, false, nil
+	}
+	if old := f.inboxSubmissions[id]; old != nil {
+		if old.interrupt == nil || old.item.ConversationID != cmd.ConversationID || !bytes.Equal(old.requestIdentity, identity) {
+			return nil, false, inboxIdentityConflict()
+		}
+		return nil, false, admissionConflict("inbox_item_submitting", "This message is still being queued. Retry checks the same submission.")
+	}
+	retry, retried := f.interruptRetries[id]
+	if f.rehomeAttempts[id] != nil || f.live[id] != nil || f.wakes[id] != nil {
+		return nil, false, inboxIdentityConflict()
+	}
+	if retried {
+		if retry.item.ConversationID != cmd.ConversationID || !bytes.Equal(retry.requestIdentity, identity) {
+			return nil, false, inboxIdentityConflict()
+		}
+		cmd.InterruptOperationID = retry.item.InterruptOperationID
+		cmd.FallbackBinding = retry.interrupt.FallbackBinding
+		cmd.FallbackRouteModel = retry.interrupt.FallbackRouteModel
+		cmd.OnQueued = nil
+	}
+	pending := &inboxSubmissionAttempt{
+		item: seam.InboxItem{ItemID: id, ConversationID: cmd.ConversationID, Content: cmd.Content,
+			InterruptOperationID: cmd.InterruptOperationID, Origin: "operator", State: seam.InboxStatePending},
+		principal: cmd.Endpoint.PrincipalID, mode: cmd.Mode, requestIdentity: identity,
+		interrupt: &seam.InboxSubmit{FallbackBinding: cmd.FallbackBinding, FallbackRouteModel: cmd.FallbackRouteModel},
+	}
+	if f.inboxSubmissions == nil {
+		f.inboxSubmissions = make(map[seam.OpaqueID]*inboxSubmissionAttempt)
+	}
+	f.inboxSubmissions[id] = pending
+	return pending, retried, nil
+}
+
+// signalReservedInterrupt runs outside the inbox lock. The item is visible to
+// the goal's terminal read while the exact turn is being cancelled.
+func (s *Store) signalReservedInterrupt(ctx context.Context, cmd *seam.InboxSubmit, pending *inboxSubmissionAttempt) (bool, error) {
+	files, err := settledFiles(s.transcriptFiles)
+	if err != nil {
+		return false, err
+	}
+	state := files.openState(string(cmd.ConversationID))
+	if state == nil {
+		return false, nil
+	}
+	if err := state.checkLoadedInboxIdentity(cmd.ItemID); err != nil {
+		return false, err
+	}
+	if cmd.OnQueued == nil {
+		return false, nil
+	}
+	target, liveTarget := dispatchIntentFor(string(cmd.InterruptOperationID))
+	if !liveTarget || !target.Active || target.ConversationID != string(cmd.ConversationID) {
+		return false, nil
+	}
+	f := s.flight()
+	f.mu.Lock()
+	if f.appending == nil {
+		f.appending = make(map[seam.OpaqueID]seam.InboxItem)
+	}
+	f.appending[cmd.ItemID] = pending.item
+	f.mu.Unlock()
+	if err := s.checkExactInboxTarget(ctx, cmd); err != nil {
+		return false, err
+	}
+	onQueued := cmd.OnQueued
+	cmd.OnQueued = nil
+	onQueued()
+	s.log.Info("conversation.inbox.interrupt_released_before_storage", "module", "conversation",
+		"conversation_id", cmd.ConversationID, "item_id", cmd.ItemID, "target_operation_id", cmd.InterruptOperationID,
+		"cause", "exact_live_dispatch_and_reserved_item")
+	return true, nil
+}
+
+func (s *Store) releaseInterruptSubmission(pending *inboxSubmissionAttempt, remember bool) {
+	defer announceQuietChange()
+	f := s.flight()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id := pending.item.ItemID
+	delete(f.inboxSubmissions, id)
+	delete(f.appending, id)
+	if !remember || f.inbox[id] != nil {
+		delete(f.interruptRetries, id)
+		return
+	}
+	if f.interruptRetries == nil {
+		f.interruptRetries = make(map[seam.OpaqueID]*inboxSubmissionAttempt)
+	}
+	f.interruptRetries[id] = pending
+}
+
+func (s *Store) checkExactInboxTarget(ctx context.Context, cmd *seam.InboxSubmit) error {
+	if rolloverSettlementPending(cmd.ConversationID) {
+		return inboxRehomePending()
+	}
+	rollover, err := s.ReadContextSuccessor(ctx, cmd.ConversationID)
+	if err != nil {
+		return err
+	}
+	if rollover.Phase == "committed" {
+		return admissionConflict("inbox_context_ended", "This conversation has ended. Open the new conversation to send your message.")
+	}
+	current, err := s.CurrentSendAttachment(ctx, cmd.Endpoint, cmd.ConversationID)
+	if err != nil {
+		return err
+	}
+	if current.AttachmentID != cmd.AttachmentID {
+		return catalogError(seam.CodeAttachmentStale, "conversation_reopened", "This chat was closed and reopened. Try sending again.")
+	}
+	cmd.AttachmentCoordinate = current
+	return nil
+}
