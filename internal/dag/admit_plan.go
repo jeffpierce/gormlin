@@ -7,6 +7,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+type runAdmission struct {
+	Parent seam.ConversationCoordinate
+}
+
 type taskAdmissionPlan struct {
 	Command          seam.ChildCreateCommand
 	Ordinal          int
@@ -56,7 +60,12 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 	if retry && task.MergeConflict != nil {
 		return plan, held("merge_conflict_owner_required", "The owning orchestrator handles this merge hold. If it has already resolved the hold, normal admission will continue.")
 	}
-	if task.QueuedRetry != nil {
+	queued := queuedExecutionFrom(ctx)
+	if queued != nil {
+		if _, err := s.checkQueuedExecutionSource(queued, run); err != nil {
+			return plan, err
+		}
+	} else if task.QueuedRetry != nil {
 		return plan, held("retry_already_queued", "This task has a queued public Retry.")
 	}
 	if !retry {
@@ -140,5 +149,9 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 		Binding: binding, RouteModel: routeModel, ExpectedConfigRevision: currentRevision,
 		Title: task.Spec.Title, Effort: plan.taskEffort(task.Spec.Effort), Input: input, OriginalAttachment: nil,
 		Upstream: &seam.UpstreamWorkCoordinate{RunID: run.RunID, TaskID: taskID, AttemptID: seam.NewOpaqueID()}}
+	if queued != nil {
+		plan.Command.CommandID = queued.queued.ChildCommandID
+		plan.Command.Upstream.AttemptID = queued.queued.AttemptID
+	}
 	return plan, nil
 }

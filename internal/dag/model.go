@@ -66,8 +66,9 @@ type taskDoc struct {
 	Current  seam.OpaqueID    `json:"current_attempt,omitempty"`
 	Attempts []*attemptDoc    `json:"attempts,omitempty"`
 	// Pending is a reviewer-ordered escalation not yet admitted as an attempt.
-	Pending     *pendingEscalation `json:"pending_escalation,omitempty"`
-	QueuedRetry *queuedRetryDoc    `json:"queued_retry,omitempty"`
+	Pending      *pendingEscalation `json:"pending_escalation,omitempty"`
+	QueuedRetry  *queuedRetryDoc    `json:"queued_retry,omitempty"`
+	RetryFailure string             `json:"retry_failure,omitempty"`
 	// Retry is the book of automatic retries after transient provider failures (transient_retry.go).
 	Retry         *transientRetryDoc `json:"transient_retry,omitempty"`
 	MergeConflict *mergeConflictDoc  `json:"merge_conflict,omitempty"`
@@ -93,6 +94,9 @@ type attemptDoc struct {
 	AdmittedAt       string                   `json:"admitted_at,omitempty"` // when attempt_admitted was logged; the dispatch-stall clock starts here
 	Deps             []seam.DAGDependencyRef  `json:"deps,omitempty"`
 	Results          []resultDoc              `json:"results,omitempty"`
+
+	QueuedRetryCommandID seam.OpaqueID `json:"queued_retry_command_id,omitempty"`
+	RetryChildEntered    bool          `json:"retry_child_entered,omitempty"`
 
 	Worktree *worktreeDoc `json:"worktree,omitempty"`
 	Reports  []reportDoc  `json:"reports,omitempty"`

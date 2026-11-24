@@ -90,6 +90,13 @@ func finishStandaloneNotices(batch *admissionNotices) {
 }
 
 func (s *Store) admissionRead(ctx context.Context, id seam.OpaqueID, fn func(*runDoc) error) (err error) {
+	if queuedExecutionFrom(ctx) != nil {
+		run, _, err := s.exactRun(id)
+		if err != nil {
+			return err
+		}
+		return fn(run)
+	}
 	var notices []func()
 	defer func() {
 		prior := recover()
@@ -110,7 +117,7 @@ func (s *Store) admissionMutate(ctx context.Context, id seam.OpaqueID, fn func(*
 		}
 		queueAdmissionNotices(ctx, notices)
 	}()
-	return s.mutateWithNotices(id, fn, &notices)
+	return s.mutateRun(id, queuedExecutionFrom(ctx) != nil, fn, &notices)
 }
 
 func (s *Store) admissionCopyRun(ctx context.Context, id seam.OpaqueID) (*runDoc, error) {

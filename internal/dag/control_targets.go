@@ -14,12 +14,17 @@ type StopDecision struct {
 	command       seam.DAGTaskCommand
 	attempt       seam.OpaqueID
 	queuedCommand seam.OpaqueID
+	finish        func()
 }
 
 // PrepareStop qualifies the caller and selects live children under the run's
 // writer lock. Callers send the stops after this returns, then call RecordStop
 // with the same decision. Conversation calls run outside the run lock.
 func (s *Store) PrepareStop(ctx context.Context, cmd seam.DAGTaskCommand) (StopDecision, []CancelWork, error) {
+	return s.prepareStop(ctx, cmd, true)
+}
+
+func (s *Store) prepareStop(ctx context.Context, cmd seam.DAGTaskCommand, fence bool) (StopDecision, []CancelWork, error) {
 	started := time.Now()
 	if cmd.Action != seam.DAGActionStopRun && cmd.Action != seam.DAGActionCancel {
 		return StopDecision{}, nil, invalid("action", "The DAG control must be Stop or Cancel.")
@@ -43,7 +48,7 @@ func (s *Store) PrepareStop(ctx context.Context, cmd seam.DAGTaskCommand) (StopD
 			return StopDecision{}, nil, err
 		}
 	}
-	decision, targets, err := s.stopDecision(cmd)
+	decision, targets, err := s.stopDecision(cmd, fence)
 	if err != nil {
 		return StopDecision{}, nil, err
 	}
@@ -53,7 +58,7 @@ func (s *Store) PrepareStop(ctx context.Context, cmd seam.DAGTaskCommand) (StopD
 	return decision, targets, nil
 }
 
-func (s *Store) stopDecision(cmd seam.DAGTaskCommand) (StopDecision, []CancelWork, error) {
+func (s *Store) stopDecision(cmd seam.DAGTaskCommand, fence bool) (StopDecision, []CancelWork, error) {
 	rl := s.runLock(cmd.RunID)
 	rl.Lock()
 	defer rl.Unlock()
@@ -70,6 +75,9 @@ func (s *Store) stopDecision(cmd seam.DAGTaskCommand) (StopDecision, []CancelWor
 	if cmd.Action == seam.DAGActionCancel {
 		if task := run.task(cmd.TaskID); task != nil && task.QueuedRetry != nil {
 			decision.attempt, decision.queuedCommand = task.QueuedRetry.AttemptID, task.QueuedRetry.CommandID
+			if fence {
+				decision.finish = s.fenceQueuedEnrollment(cmd.RunID, decision.attempt)
+			}
 			return decision, nil, nil
 		}
 		task, attempt, err := s.controlTarget(run, cmd)
@@ -77,10 +85,16 @@ func (s *Store) stopDecision(cmd seam.DAGTaskCommand) (StopDecision, []CancelWor
 			return StopDecision{}, nil, err
 		}
 		decision.attempt = attempt.ID
+		if fence && attempt.QueuedRetryCommandID != "" && attempt.AdmissionPending != nil {
+			decision.finish = s.fenceQueuedEnrollment(cmd.RunID, decision.attempt)
+		}
 		if target, ok := liveStopTarget(run, task, attempt, cmd.CommandID); ok {
 			targets = append(targets, target)
 		}
 		return decision, targets, nil
+	}
+	if fence {
+		decision.finish = s.fenceQueuedEnrollment(cmd.RunID, "")
 	}
 	for _, task := range run.Tasks {
 		if target, ok := liveStopTarget(run, task, run.currentAttempt(task), cmd.CommandID); ok {
@@ -97,6 +111,9 @@ func (s *Store) RecordStop(ctx context.Context, decision StopDecision) (seam.DAG
 	if decision.store != s {
 		return seam.DAGMutation{}, invalid("stop_decision", "The qualified DAG stop decision is unavailable.")
 	}
+	if decision.finish != nil {
+		defer decision.finish()
+	}
 	if decision.command.Action == seam.DAGActionStopRun {
 		return s.stopRun(ctx, decision.command)
 	}
@@ -109,7 +126,7 @@ func (s *Store) StopTargets(ctx context.Context, cmd seam.DAGTaskCommand) ([]Can
 	if cmd.Action != seam.DAGActionStopRun && cmd.Action != seam.DAGActionCancel {
 		return nil, nil
 	}
-	_, targets, err := s.PrepareStop(ctx, cmd)
+	_, targets, err := s.prepareStop(ctx, cmd, false)
 	return targets, err
 }
 

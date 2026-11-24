@@ -45,9 +45,20 @@ func (s *Store) RecoverAdmissions(ctx context.Context, runID seam.OpaqueID) erro
 	// admission_action.go). The rest of the run is recovered and advanced: each
 	// write below changes one attempt of a fresh copy of the run, so it cannot
 	// replace the unverified attempt's record.
+	for _, task := range run.Tasks {
+		a := run.currentAttempt(task)
+		if a != nil && a.QueuedRetryCommandID != "" && a.AdmissionPending != nil && a.Admission == nil {
+			if err := s.recoverQueuedChild(ctx, runID, task.ID, a.ID); err != nil {
+				return err
+			}
+		}
+	}
 	pending := false
 	for _, task := range run.Tasks {
 		for _, attempt := range task.Attempts {
+			if attempt.QueuedRetryCommandID != "" && attempt.Admission == nil {
+				continue // Exact queued recovery recorded its outcome above.
+			}
 			pending = pending || attempt.AdmissionPending != nil
 			if attempt.AdmissionPending == nil || attempt.Admission != nil {
 				unverifiedAdmissions.Delete(attempt.ID)
@@ -96,12 +107,18 @@ func (s *Store) RecoverAdmissions(ctx context.Context, runID seam.OpaqueID) erro
 				if !settled {
 					queueAttemptCancel(r, task, attempt)
 				}
-				r.appendLog("admission_recovered", string(task.ID), string(attempt.ID), "retained source preserved or exact cancellation queued; no replacement enrolled", "")
+				row := r.appendLog("admission_recovered", string(task.ID), string(attempt.ID), "retained source preserved or exact cancellation queued; no replacement enrolled", "")
+				if attempt.QueuedRetryCommandID != "" {
+					row.CommandID, row.ReceiptID = string(attempt.QueuedRetryCommandID), string(attempt.ChildReceiptID)
+				}
 				refreshRunState(r)
 				r.touch()
 				return nil
 			}); err != nil {
 				return err
+			}
+			if a.QueuedRetryCommandID != "" {
+				s.releasePreparedAdmission(ctx, runID, t.ID, a)
 			}
 			s.admissionLogger(ctx).Warn("DAG incomplete admission recovered", "module", "dag", "run_id", runID, "attempt_id", a.ID, "work_origin_id", a.WorkOriginID, "effect", "reservation settled or exact child cancellation queued")
 		}

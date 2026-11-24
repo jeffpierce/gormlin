@@ -8,10 +8,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-type runAdmission struct {
-	Parent seam.ConversationCoordinate
-}
-
 // admitTask admits one task's child and records the new attempt. Admission
 // owns this run, so the DAG state the plan computed is still true
 // when the child is created. The conversation store observes the live parent
@@ -61,6 +57,7 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		return seam.DAGAttemptSnapshot{}, err
 	}
 	defer action.finish()
+	queued := queuedExecutionFrom(ctx)
 	task := run.task(taskID)
 	wt, err := s.provisionWorktree(ctx, run, task, plan.Ordinal, action)
 	if err != nil {
@@ -74,14 +71,20 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 				return seam.DAGAttemptSnapshot{}, &mergeConflictRefusal{error: saveErr}
 			}
 		}
-		if priorRunWriteUnconfirmed(err) {
+		if queued != nil {
+			action.handoffComplete() // Durable evidence covers a returned Git action.
+		} else if priorRunWriteUnconfirmed(err) {
 			action.beginReservation()
 		}
 		return seam.DAGAttemptSnapshot{}, err
 	}
 	prepared, err := s.conversations.PrepareChildAdmission(ctx, plan.Command)
 	if err != nil {
-		s.childRefused(ctx, run, taskID, plan, wt, err)
+		if queued == nil {
+			s.childRefused(ctx, run, taskID, plan, wt, err)
+		} else {
+			err = s.cleanupQueuedWorktree(ctx, queued, action, run, wt, err)
+		}
 		return seam.DAGAttemptSnapshot{}, err
 	}
 	// A ref can move while Git creates the worktree or while the child is
@@ -90,6 +93,11 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 	if c := task.MergeConflict; c != nil && c.Resolution != nil {
 		if err = s.verifyResolvedAdmissionInputs(ctx, run, task, wt, action); err != nil {
 			return seam.DAGAttemptSnapshot{}, err
+		}
+	}
+	if queued != nil {
+		if err := s.recheckQueuedSourceChild(ctx, queued); err != nil {
+			return seam.DAGAttemptSnapshot{}, s.cleanupQueuedWorktree(ctx, queued, action, run, wt, err)
 		}
 	}
 	attemptID := plan.Command.Upstream.AttemptID
@@ -107,7 +115,11 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		if t == nil || t.Current != expected || (!retry && t.State != "ready" && t.State != "held") {
 			return held("active_attempt", "The DAG task changed before admission.")
 		}
-		if t.QueuedRetry != nil {
+		if queued != nil {
+			if err := s.qualifyQueuedReservation(r, queued); err != nil {
+				return err
+			}
+		} else if t.QueuedRetry != nil {
 			return held("retry_already_queued", "This task has a queued public Retry.")
 		}
 		if autoRetryFrom(ctx) && !t.waitingToRetry() {
@@ -134,9 +146,13 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 				added.Operator = ruling(command, commandRuler(command), "reviewer run again")
 			}
 		}
+		if queued != nil {
+			recordQueuedReservation(r, t, added, queued)
+		}
 		t.Attempts = append(t.Attempts, added)
 		recordEscalation(r, t, added, retainedPlan)
 		t.Current, t.State, t.Reason, t.MergeConflict = attemptID, "pending", "admission_incomplete", nil
+		t.RetryFailure = ""
 		noteTransientRetryStart(ctx, r, t, attemptID)
 		r.State = "running"
 		r.touch()
@@ -147,6 +163,9 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		return nil
 	})
 	if err != nil {
+		if queued != nil {
+			return seam.DAGAttemptSnapshot{}, s.failQueuedReservation(ctx, queued, action, run, wt, err)
+		}
 		if disposition, ok := err.(*runWriteDispositionError); ok && disposition.RunID == runID && !disposition.AttemptedHere && !priorRunWriteUnconfirmed(disposition.Cause) {
 			action.noReservation()
 		}
@@ -155,12 +174,24 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		}
 		return seam.DAGAttemptSnapshot{}, err
 	}
+	if queued != nil {
+		queued.log(ctx, s, "reserved", "")
+		if err := s.enterQueuedChild(ctx, queued); err != nil {
+			return seam.DAGAttemptSnapshot{}, err
+		}
+	}
+	activated := false
 	owner := conversation.ChildAdmissionOwner{
 		Workspace: taskWorkspace(run, wt), AgentFailureSelection: &action.selection,
 		Retain: func(child seam.ChildAdmission) error {
 			return s.retainAdmittedChild(ctx, runID, taskID, attemptID, child)
 		},
 		Activate: func(publish func() error) error {
+			if queued != nil {
+				err := s.activateQueuedChild(ctx, queued, publish)
+				activated = err == nil
+				return err
+			}
 			if err := lockAdmission(ctx, &s.activation); err != nil {
 				return err
 			}
@@ -179,8 +210,14 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 	}
 	action.enter()
 	child, err := s.conversations.AdmitOwnedSelectionPreparedChild(ctx, producer, prepared, plan.ParentBinding, plan.ParentRouteModel, owner)
+	if err == nil && queued != nil && !activated {
+		err = held("retry_enrollment_unconfirmed", "The child returned without confirming executable enrollment.")
+	}
 	action.returnedFromChild(err)
 	if err != nil {
+		if queued != nil && child.WorkOriginID == "" {
+			_, queued.knownNoChild = action.selection.Snapshot()
+		}
 		// Once a child identity exists the worktree is retained too. Recovery uses
 		// this exact assignment and cancels it; it never blindly creates a sibling.
 		s.admissionLogger(ctx).Error("DAG child admission incomplete", "module", "dag", "run_id", runID, "task_id", taskID, "attempt_id", attemptID, "work_origin_id", child.WorkOriginID, "cause", diagnosticCause(err), "effect", "retained assignment awaits exact cancellation; no fresh admission")
@@ -195,6 +232,10 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		a.AdmissionPending = nil
 		a.Reason = ""
 		a.AdmittedAt = stamp
+		if queued != nil {
+			row := r.appendLog("retry_enrolled", string(taskID), string(attemptID), "", "")
+			row.CommandID, row.ReceiptID = string(queued.key.CommandID), string(child.ReceiptID)
+		}
 		if t := r.task(taskID); t != nil && t.Reason == "admission_incomplete" {
 			t.Reason = ""
 		}
@@ -208,9 +249,15 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		r.touch()
 		return nil
 	}); err != nil {
+		if queued != nil {
+			action.handoffComplete() // The owner already confirmed the exact child.
+		}
 		return seam.DAGAttemptSnapshot{}, err
 	}
 	action.handoffComplete()
+	if queued != nil {
+		queued.log(ctx, s, "enrolled", "")
+	}
 	s.armDispatchStall(runID, attemptID, parseTime(stamp))
 	s.admissionLogger(ctx).Info("DAG attempt admitted", "module", "dag", "run_id", runID, "task_id", taskID, "attempt_id", attemptID, "ordinal", plan.Ordinal, "retry", retry, "config_revision", plan.Command.ExpectedConfigRevision)
 	return seam.DAGAttemptSnapshot{AttemptID: attemptID, Ordinal: plan.Ordinal, State: "pending", WorkOriginID: child.WorkOriginID,

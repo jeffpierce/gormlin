@@ -246,6 +246,8 @@ func refreshRunState(r *runDoc) bool {
 	for _, t := range r.Tasks {
 		total++
 		switch {
+		case (t.QueuedRetry != nil && t.QueuedRetry.Blocked != "") || t.Reason == reasonRetryChildUnconfirmed:
+			blocked++
 		case t.QueuedRetry != nil:
 			pendingAttempt++
 		case t.State == "completed":

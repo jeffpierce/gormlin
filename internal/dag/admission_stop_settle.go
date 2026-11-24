@@ -20,7 +20,8 @@ func unadmittedStoppedAttempts(r *runDoc) []seam.OpaqueID {
 	var ids []seam.OpaqueID
 	for _, t := range r.Tasks {
 		a := r.currentAttempt(t)
-		if a != nil && a.AdmissionPending != nil && a.Admission == nil && a.WorkOriginID == "" && !terminalAttempt(a.State) {
+		if a != nil && a.AdmissionPending != nil && a.Admission == nil && a.WorkOriginID == "" && !terminalAttempt(a.State) &&
+			a.QueuedRetryCommandID == "" {
 			ids = append(ids, a.ID)
 		}
 	}

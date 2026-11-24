@@ -21,6 +21,14 @@ var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]`)
 // (gitworktree.RootFor), named for run and task: outside the data root the
 // sandbox protects, and never inside the user's checkout.
 func (s *Store) provisionWorktree(ctx context.Context, run *runDoc, task *taskDoc, ordinal int, actions ...*preparedAdmissionAction) (*worktreeDoc, error) {
+	queued := queuedExecutionFrom(ctx)
+	if queued != nil {
+		if err := s.admissionRead(ctx, run.RunID, func(r *runDoc) error {
+			return s.qualifyQueuedReservation(r, queued)
+		}); err != nil {
+			return nil, err
+		}
+	}
 	if run.Workspace == nil || run.Workspace.Selection.Path == "" {
 		s.admissionLogger(ctx).Info("DAG worktree isolation skipped", "module", "dag", "run_id", run.RunID, "task_id", task.ID, "cause", "run_has_no_workspace_path")
 		return nil, nil
@@ -68,6 +76,9 @@ func (s *Store) provisionWorktree(ctx context.Context, run *runDoc, task *taskDo
 		return nil, err
 	}
 	name := fmt.Sprintf("%s-%.8s-a%d", unsafeName.ReplaceAllString(task.Key, "_"), task.ID, ordinal)
+	if queued != nil {
+		name += fmt.Sprintf("-%.12s", unsafeName.ReplaceAllString(string(queued.queued.AttemptID), "_"))
+	}
 	path := filepath.Join(root, string(run.RunID), name)
 	branch := fmt.Sprintf("gormlin/%s/%s", run.RunID, name)
 	start, parents, err := s.worktreeStart(ctx, run, task)
@@ -78,6 +89,11 @@ func (s *Store) provisionWorktree(ctx context.Context, run *runDoc, task *taskDo
 	base.Commit = start
 	if len(actions) > 0 && actions[0] != nil {
 		if err := actions[0].beginWorktree(base.Repo, base.Ref, base.Commit, path, branch); err != nil {
+			return nil, err
+		}
+	}
+	if queued != nil {
+		if err := s.checkpointQueuedGit(ctx, queued, path, branch, start); err != nil {
 			return nil, err
 		}
 	}

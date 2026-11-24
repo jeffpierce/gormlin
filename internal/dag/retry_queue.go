@@ -20,6 +20,11 @@ type queuedRetryDoc struct {
 	StopSequence    int64         `json:"stop_sequence"`
 	WaitForSource   bool          `json:"wait_for_source,omitempty"`
 	QueuedAt        string        `json:"queued_at"`
+	GitStarted      bool          `json:"git_started,omitempty"`
+	Blocked         string        `json:"blocked,omitempty"`
+	WorktreePath    string        `json:"worktree_path,omitempty"`
+	WorktreeBranch  string        `json:"worktree_branch,omitempty"`
+	WorktreeStart   string        `json:"worktree_start,omitempty"`
 }
 
 // QueuedRetryKey identifies a single public retry awaiting reservation.
@@ -30,35 +35,6 @@ type QueuedRetryKey struct {
 // PlainRetry selects public Retry commands without unknown-outcome recovery fields.
 func PlainRetry(cmd seam.DAGTaskCommand) bool {
 	return cmd.Action == seam.DAGActionRetry && cmd.Recovery == nil && !nativeRetryFields(cmd) && !ordinaryRetryFields(cmd)
-}
-
-// PendingRetryKeys reads one exact active run without loading the DAG registry.
-func (s *Store) PendingRetryKeys(runID seam.OpaqueID) ([]QueuedRetryKey, error) {
-	run, _, err := s.exactRun(runID)
-	if err != nil {
-		return nil, err
-	}
-	return queuedRetryKeys(run), nil
-}
-
-// PublishedRetryKeys reads the committed registry projection during discovery.
-// Execution requalifies the exact active envelope before acting on these keys.
-func (s *Store) PublishedRetryKeys(runID seam.OpaqueID) (keys []QueuedRetryKey, err error) {
-	err = s.read(runID, func(run *runDoc) error {
-		keys = queuedRetryKeys(run)
-		return nil
-	})
-	return keys, err
-}
-
-func queuedRetryKeys(run *runDoc) []QueuedRetryKey {
-	var keys []QueuedRetryKey
-	for _, task := range run.Tasks {
-		if q := task.QueuedRetry; q != nil {
-			keys = append(keys, QueuedRetryKey{RunID: run.RunID, TaskID: task.ID, CommandID: q.CommandID})
-		}
-	}
-	return keys
 }
 
 // QueuePlainRetry acknowledges the durable request. Admission is owned by a
@@ -221,18 +197,25 @@ func (s *Store) queuedRetrySource(run *runDoc, taskID seam.OpaqueID) (*taskDoc, 
 	if t.QueuedRetry != nil {
 		return nil, nil, held("retry_already_queued", "This task already has a queued Retry. Cancel it before sending a new Retry.")
 	}
+	a, err := s.qualifiedQueuedRetrySource(run, t, true)
+	return t, a, err
+}
+
+func (s *Store) qualifiedQueuedRetrySource(run *runDoc, t *taskDoc, allowUndispatched bool) (*attemptDoc, error) {
 	a := run.currentAttempt(t)
 	switch {
 	case a == nil:
-		return nil, nil, invalid("attempt_missing", "That task has no saved attempt to retry.")
+		return nil, invalid("attempt_missing", "That task has no saved attempt to retry.")
 	case a.AdmissionPending != nil:
-		return nil, nil, held("admission_incomplete", "The prior child admission must settle before retry.")
+		return nil, held("admission_incomplete", "The prior child admission must settle before retry.")
 	case a.State == "completed":
-		return nil, nil, held("retry_completed", "This task's attempt already completed; there is nothing to retry.")
-	case !terminalAttempt(a.State) && !heldWithoutWork(run, a) && !s.retryUndispatchedSource(run, t, a):
-		return nil, nil, retrySourceLive()
+		return nil, held("retry_completed", "This task's attempt already completed; there is nothing to retry.")
+	case !terminalAttempt(a.State) && !heldWithoutWork(run, a):
+		if !allowUndispatched || !s.retryUndispatchedSource(run, t, a) {
+			return nil, retrySourceLive()
+		}
 	}
-	return t, a, nil
+	return a, nil
 }
 
 // The exact child read avoids the Jobs index. An archived child cannot be
@@ -272,14 +255,19 @@ func (s *Store) checkQueuedRetrySourceChild(origin seam.OpaqueID, stopSource boo
 
 func discardQueuedRetry(r *runDoc, task *taskDoc, commandID, receiptID seam.OpaqueID, cause string) {
 	queued := task.QueuedRetry
+	clearQueuedRetry(r, task)
+	row := r.appendLog("retry_queue_discarded", string(task.ID), string(queued.AttemptID), cause, "")
+	row.CommandID, row.ReceiptID = string(commandID), string(receiptID)
+}
+
+func clearQueuedRetry(r *runDoc, task *taskDoc) {
+	queued := task.QueuedRetry
 	task.QueuedRetry = nil
 	if queued.WaitForSource {
 		if source := r.currentAttempt(task); source != nil && source.ID == queued.SourceAttemptID && terminalAttempt(source.State) {
 			task.State, task.Reason = source.State, source.Reason
 		}
 	}
-	row := r.appendLog("retry_queue_discarded", string(task.ID), string(queued.AttemptID), cause, "")
-	row.CommandID, row.ReceiptID = string(commandID), string(receiptID)
 }
 
 func retrySourceLive() error {
