@@ -27,15 +27,11 @@ import (
 // the unfinished goals, and the children are known from the head of each file.
 // The index and the full child load start after the first window is published
 // (boot_background.go).
-//
-// runBootStores returns when all three are finished. Composition and
-// runWindow start from its returned values; nothing downstream sees a future.
 
 // settleGate is released exactly once, when the interrupted-work settle has
 // finished (successfully or not). The settle changes goal state
 // (crash_resume_count, active -> blocked), so nothing that reads or builds goals
-// may run before it. The join below waits on the gate, and runWindow (which
-// builds the goal runtime and starts goal check-ins) only runs after the join.
+// may run before it succeeds.
 // It is a gate, never a lazy initializer: the settle always runs, once, at boot.
 type settleGate struct {
 	once sync.Once
@@ -81,42 +77,93 @@ type bootStageError struct {
 func (e *bootStageError) Error() string { return fmt.Sprintf("%s: %v", e.stage, e.err) }
 func (e *bootStageError) Unwrap() error { return e.err }
 
-// runBootStores runs the three chains and waits for all of them (a stage that is
-// still writing must not outlive a failed boot's homes close). If any failed, the
-// returned error is the first by boot order (settle, transcripts, standing
-// main), carrying that stage's own error; every further failure is logged at
-// ERROR here, so the join swallows nothing.
+// bootChatStores is the transcript authority and standing main available to
+// early chat. Usage and recovery-dependent work need the all-store result.
+type bootChatStores struct {
+	transcripts *conversation.Store
+	standing    conversation.Standing
+}
+
+type bootStoreHandoff struct {
+	chatDone chan struct{}
+	chat     bootChatStores
+	chatErr  *bootStageError
+
+	allDone chan struct{}
+	all     bootStoresResult
+	allErr  *bootStageError
+}
+
+// waitChat returns as soon as the transcript and standing chain finishes.
+// Its stage error is local to that chain. Use join for boot failure precedence.
+func (h *bootStoreHandoff) waitChat(ctx context.Context) (bootChatStores, error) {
+	select {
+	case <-h.chatDone:
+	case <-ctx.Done():
+	}
+	if err := ctx.Err(); err != nil {
+		return bootChatStores{}, err
+	}
+	if h.chatErr != nil {
+		return h.chat, h.chatErr
+	}
+	return h.chat, nil
+}
+
+// waitAll lets startup abandon its wait without cancelling any store stage.
+func (h *bootStoreHandoff) waitAll(ctx context.Context) (bootStoresResult, error) {
+	select {
+	case <-h.allDone:
+	case <-ctx.Done():
+	}
+	if err := ctx.Err(); err != nil {
+		return bootStoresResult{}, err
+	}
+	if h.allErr != nil {
+		return h.all, h.allErr
+	}
+	return h.all, nil
+}
+
+// join is the boot owner's cleanup barrier. Cancel the boot lifetime first
+// when abandoning startup, then join before stopping config or closing homes.
+// Keep this wait off control paths. Usage replay and recovery can finish even
+// after cancellation because their stage bodies do not take a context.
+func (h *bootStoreHandoff) join() (bootStoresResult, *bootStageError) {
+	<-h.allDone
+	return h.all, h.allErr
+}
+
+// runBootStores keeps eager boot on the same stages and failure handling.
 func runBootStores(s bootStoreStages, log *slog.Logger) (bootStoresResult, *bootStageError) {
-	var res bootStoresResult
-	var errSettle, errTranscripts, errStanding, errChildren *bootStageError
-	t1Done := make(chan struct{})
+	return startBootStores(s, log).join()
+}
+
+// startBootStores starts each chain once for this boot. Each completion channel
+// closes after its result is written, allowing multiple readers of the same
+// stores. The stage bodies retain the boot lifetime set by realBootStoreStages.
+func startBootStores(s bootStoreStages, log *slog.Logger) *bootStoreHandoff {
+	h := &bootStoreHandoff{chatDone: make(chan struct{}), allDone: make(chan struct{})}
+	chatSpan, allSpan := beginBootSpan("chat-stores-ready"), beginBootSpan("boot-stores-joined")
+	var usageStore *usage.Store
+	var errSettle, errChildren *bootStageError
 	var wg sync.WaitGroup
 	wg.Add(3)
 
 	go func() { // T1
 		defer wg.Done()
-		defer close(t1Done)
-		span := beginBootSpan("transcripts")
-		store, err := s.transcripts()
-		span.end(log, err)
-		if err != nil {
-			errTranscripts = &bootStageError{"transcript-authority", err}
-			return
+		defer close(h.chatDone)
+		h.chat, h.chatErr = runBootChatStores(s, log)
+		var err error
+		if h.chatErr != nil {
+			err = h.chatErr
 		}
-		res.transcripts = store
-		span = beginBootSpan("standing-main")
-		st, err := s.standing()
-		span.end(log, err)
-		if err != nil {
-			errStanding = &bootStageError{"standing-main", err}
-			return
-		}
-		res.standing = st
+		chatSpan.end(log, err)
 	}()
 	go func() { // T2
 		defer wg.Done()
 		span := beginBootSpan("usage-store")
-		res.usage = s.usage()
+		usageStore = s.usage()
 		span.end(log, nil)
 	}()
 	go func() { // T3
@@ -129,37 +176,60 @@ func runBootStores(s bootStoreStages, log *slog.Logger) (bootStoresResult, *boot
 			errSettle = &bootStageError{stage, err}
 			return
 		}
-		<-t1Done // child assignments are read into the transcript store
-		if errTranscripts != nil || errStanding != nil {
+		<-h.chatDone // child assignments are read into the transcript store
+		if h.chatErr != nil {
 			log.Warn("boot stage skipped", "module", "cli", "receipt", true, "stage", "child-origins",
 				"cause", "transcript stage failed", "effect", "boot stops with that stage's error")
 			return
 		}
 		span = beginBootSpan("child-origins")
-		err = s.childOrigins(res.transcripts)
+		err = s.childOrigins(h.chat.transcripts)
 		span.end(log, err)
 		if err != nil {
 			errChildren = &bootStageError{"transcript-authority", fmt.Errorf("load child assignments: %w", err)}
 		}
 	}()
-	wg.Wait()
-	// T3 released the gate when the settle returned; this is a no-op unless a
-	// test's stage set never ran a settle.
-	s.gate.release(nil)
-	var first *bootStageError
-	for _, failed := range []*bootStageError{errSettle, errTranscripts, errChildren, errStanding} {
-		if failed == nil {
-			continue
+	go func() {
+		defer close(h.allDone)
+		wg.Wait()
+		h.all = bootStoresResult{usage: usageStore, transcripts: h.chat.transcripts, standing: h.chat.standing}
+		// Child origins only run after both chat stages succeed, so a
+		// child failure can never compete with a transcript or standing one.
+		for _, failed := range []*bootStageError{errSettle, h.chatErr, errChildren} {
+			if failed == nil {
+				continue
+			}
+			if h.allErr == nil {
+				h.allErr = failed
+				continue
+			}
+			log.Error("boot stage failed", "module", "cli", "receipt", true, "stage", failed.stage,
+				"error_type", fmt.Sprintf("%T", failed.err), "error", failed.err.Error(),
+				"effect", "gormlin_did_not_start", "reported_stage", h.allErr.stage)
 		}
-		if first == nil {
-			first = failed
-			continue
+		var err error
+		if h.allErr != nil {
+			err = h.allErr
 		}
-		log.Error("boot stage failed", "module", "cli", "receipt", true, "stage", failed.stage,
-			"error_type", fmt.Sprintf("%T", failed.err), "error", failed.err.Error(),
-			"effect", "gormlin_did_not_start", "reported_stage", first.stage)
+		allSpan.end(log, err)
+	}()
+	return h
+}
+
+func runBootChatStores(s bootStoreStages, log *slog.Logger) (bootChatStores, *bootStageError) {
+	span := beginBootSpan("transcripts")
+	store, err := s.transcripts()
+	span.end(log, err)
+	if err != nil {
+		return bootChatStores{}, &bootStageError{"transcript-authority", err}
 	}
-	return res, first
+	span = beginBootSpan("standing-main")
+	st, err := s.standing()
+	span.end(log, err)
+	if err != nil {
+		return bootChatStores{transcripts: store}, &bootStageError{"standing-main", err}
+	}
+	return bootChatStores{transcripts: store, standing: st}, nil
 }
 
 // bootSpan times one stage that runs beside others. Its line carries the stage's
