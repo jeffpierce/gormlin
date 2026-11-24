@@ -79,7 +79,47 @@ void shim_shell_render_created(cef_browser_t* browser, cef_frame_t* frame,
   cef_v8context_t* actual = NULL;
   unsigned short frame_id[READ_FRAME_CAP];
   int frame_len = 0, injected = 0;
-  static const unsigned short* bootstrap = SHIM_UTF16_LITERAL("(()=>{const listeners=[];const send=window.__gormlinNativePost;delete window.__gormlinNativePost;const channel=Object.freeze({postMessage:send,addEventListener:(type,fn)=>{if(type==='message'&&typeof fn==='function'&&listeners.length<128)listeners.push(fn)}});Object.defineProperty(window,'gormlinHost',{value:channel});Object.defineProperty(window,'__gormlinDeliver',{value:(data)=>{const event={data};for(const fn of listeners.slice())try{fn(event)}catch(e){console.error(e)}}});})();");
+  /* Activation can post Ready before the page transport attaches. Replace the
+   * temporary listener before replaying so live delivery needs no extra work.
+   * Bound early parsing in UTF-16 units without narrowing the byte budget of
+   * the browser-side deferred state buffer. */
+  static const unsigned short* bootstrap = SHIM_UTF16_LITERAL(
+      "(() => {\n"
+      "  let pendingReady;\n"
+      "  const listeners = [retainReady];\n"
+      "  const send = window.__gormlinNativePost;\n"
+      "  delete window.__gormlinNativePost;\n"
+      "\n"
+      "  function retainReady({data}) {\n"
+      "    if (typeof data !== 'string' || data.length > 8 * 1024 * 1024) return;\n"
+      "    let envelope;\n"
+      "    try { envelope = JSON.parse(data); } catch { return; }\n"
+      "    const bridge = envelope?.payload;\n"
+      "    const ready = bridge?.payload;\n"
+      "    if (envelope?.kind === 'event' && bridge?.schema_version === 'gormlin.host.ready.v1'\n"
+      "        && typeof bridge.correlation_id === 'string' && bridge.correlation_id.length > 0\n"
+      "        && ready && typeof ready === 'object' && !Array.isArray(ready)) pendingReady = data;\n"
+      "  }\n"
+      "\n"
+      "  function deliver(data) {\n"
+      "    const event = {data};\n"
+      "    for (const fn of listeners.slice()) try { fn(event); } catch (e) { console.error(e); }\n"
+      "  }\n"
+      "\n"
+      "  const channel = Object.freeze({\n"
+      "    postMessage: send,\n"
+      "    addEventListener: (type, fn) => {\n"
+      "      if (type !== 'message' || typeof fn !== 'function' || listeners.length >= 128) return;\n"
+      "      if (listeners[0] !== retainReady) { listeners.push(fn); return; }\n"
+      "      listeners[0] = fn;\n"
+      "      const ready = pendingReady;\n"
+      "      pendingReady = undefined;\n"
+      "      if (ready !== undefined) deliver(ready);\n"
+      "    }\n"
+      "  });\n"
+      "  Object.defineProperty(window, 'gormlinHost', {value: channel});\n"
+      "  Object.defineProperty(window, '__gormlinDeliver', {value: deliver});\n"
+      "})();\n");
   /* Only the shell browser (extra_info kind) gets window.gormlinHost; page
    * frames never see the shell bootstrap. */
   if (shim_webmcp_browser_kind(browser) != WEBMCP_KIND_SHELL) goto done;
