@@ -53,7 +53,11 @@ func (r *Router) routeJobs(env Envelope, deps Deps, log *slog.Logger) {
 			if measured {
 				logJobsRead(log, env, arrived, started, 0, 0, "read_failed", err)
 			}
-			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
+			replyLog := log
+			if env.SchemaVersion == SchemaJobsCancel {
+				replyLog = log.With("owner", OwnerCommandJobs, "outcome", "refused", "elapsed_ms", time.Since(arrived).Milliseconds())
+			}
+			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), replyLog)
 			return
 		}
 		if measured {
@@ -63,6 +67,11 @@ func (r *Router) routeJobs(env Envelope, deps Deps, log *slog.Logger) {
 			}
 			r.replyJobsRead(env, log, arrived, started, env.SchemaVersion, body, rows, 0)
 			return
+		}
+		if cancel, ok := body.(seam.JobCancelAdmission); ok {
+			log.Info("bridge: job cancel served", "receipt", true, "owner", OwnerCommandJobs,
+				"job_id", cancel.Job.JobID, "job_attempt_id", cancel.Job.JobAttemptID, "command_id", cancel.Action.Receipt.CommandID,
+				"disposition", cancel.Disposition, "elapsed_ms", time.Since(arrived).Milliseconds())
 		}
 		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)

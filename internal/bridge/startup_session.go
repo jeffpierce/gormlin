@@ -21,6 +21,7 @@ type StartupDeps struct {
 	// Chat supplies the desktop's saved conversation and journal owners and
 	// first-paint callback while the rest of the host is still composing.
 	Chat                   *Deps
+	CommandJobs            seam.CommandJobs // already-owned jobs, exposed only through Cancel
 	ProviderAdmin          seam.ProviderAdminReader
 	ComputerUse            *computeruse.Service
 	HostDiagnostics        seam.HostDiagnostics
@@ -173,6 +174,7 @@ func (s *StartupSession) PostState(status seam.StartupStatus) error {
 func (s *StartupSession) PostReady(ready hostwire.HostReady) error { return s.router.PostReady(ready) }
 
 func (s *StartupSession) handle(kind string, raw json.RawMessage) {
+	arrived := time.Now()
 	var epoch context.Context
 	s.mu.Lock()
 	if s.closed {
@@ -212,6 +214,12 @@ func (s *StartupSession) handle(kind string, raw json.RawMessage) {
 		s.router.handleEnvelope(env, normal)
 		return
 	}
+	if startupJobCancelRequest(env) {
+		s.mu.Unlock()
+		s.router.routeStartupJobCancel(env, Deps{Jobs: s.deps.CommandJobs, Endpoint: s.deps.Endpoint, Lanes: s.deps.Lanes},
+			"native_startup", arrived)
+		return
+	}
 	if !s.normalSet && !s.closing && earlyChat {
 		s.mu.Unlock()
 		s.routeStartupChat(env)
@@ -238,7 +246,7 @@ func (s *StartupSession) handle(kind string, raw json.RawMessage) {
 	}
 	class := classifyStartup(env)
 	if !s.normalSet && class.decision != startupQueue {
-		// Before Publish this host has no live turns or paid-work authority.
+		// Before Publish the live-turn and paid-work owners are absent.
 		// Answer now so a stop or send never waits behind boot.
 		s.mu.Unlock()
 		s.answerWithoutQueue(env, class)

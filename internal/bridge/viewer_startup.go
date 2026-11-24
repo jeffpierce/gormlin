@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/hostwire"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -11,7 +12,8 @@ import (
 
 // NewStartupViewerSession constructs a saved-chat viewer. The host supplies its
 // registered endpoint and saved-chat owners and keeps them alive through Retire.
-// Start sends ChatOnly Ready. Allowed reads and restore commands run immediately.
+// Start sends ChatOnly Ready. Saved-chat routes and command-job Cancel run immediately
+// when their owners are present.
 // Other known requests get route-unavailable/startup-incomplete. Retry background
 // reads after full Ready. A refused command must be submitted again explicitly.
 func NewStartupViewerSession(ch seam.PageChannel, early Deps, ready hostwire.HostReady) (*ViewerSession, error) {
@@ -113,10 +115,15 @@ func qualifyViewerReady(endpoint *seam.SurfaceEndpoint, ready hostwire.HostReady
 }
 
 func (s *ViewerSession) handleEarly(kind string, raw json.RawMessage, deps Deps) {
+	arrived := time.Now()
 	epoch := deps.Lanes.requestEpoch()
 	env, err := Decode(kind, raw)
 	if err != nil || !KnownSchema(env.Kind, env.SchemaVersion) {
 		s.router.handle(kind, raw, deps)
+		return
+	}
+	if startupJobCancelRequest(env) {
+		s.router.routeStartupJobCancel(deps.Lanes.captureRequestFrom(env, epoch), deps, "viewer_early", arrived)
 		return
 	}
 	if !startupChatRequest(env) {

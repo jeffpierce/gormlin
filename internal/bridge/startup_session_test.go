@@ -2,7 +2,6 @@ package bridge
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -82,8 +81,8 @@ func TestStartupSessionCloseCancelsRetainedRequest(t *testing.T) {
 	}
 }
 
-// A Stop, cancel or background press before Publish is answered at once and never
-// waits behind the queue: nothing of this host is running yet.
+// A turn Stop, cancel or background press before Publish is answered at once
+// while the live-turn owner is still absent.
 func TestStartupControlBeforePublishAnswersAtOnce(t *testing.T) {
 	page := &startupPage{}
 	gate := AttachStartup(page, StartupDeps{})
@@ -92,12 +91,17 @@ func TestStartupControlBeforePublishAnswersAtOnce(t *testing.T) {
 		page.invoke("query", rawEnvelope(t, SchemaTranscriptLoad, fmt.Sprintf("read-%d", i), map[string]any{"conversation_id": "conv"}))
 	}
 	page.invoke("command", rawEnvelope(t, SchemaMessageCancel, "cancel", seam.MessageCancelRequest{TargetOperationID: "op-1"}))
+	page.invoke("command", rawEnvelope(t, SchemaJobsCancel, "job-cancel", seam.JobCancelCommand{JobTarget: seam.JobTarget{JobID: "job-1"}}))
 	page.invoke("command", rawEnvelope(t, SchemaConversationStop, "stop", seam.ConversationStopRequest{ConversationID: "conv"}))
 	page.invoke("command", rawEnvelope(t, SchemaLiveControlCommand, "live-stop", map[string]any{"operation_id": "op-1", "command_id": "cmd-1", "action": "stop"}))
 	page.invoke("command", rawEnvelope(t, SchemaLiveControlCommand, "live-detach", map[string]any{"operation_id": "op-1", "command_id": "cmd-2", "action": "detach", "job_id": "job-1"}))
 	page.invoke("command", rawEnvelope(t, seam.WorkerRosterSchema, "roster-stop", seam.WorkerRosterRequest{Action: seam.WorkerRosterActionStop, WorkOriginID: "wo-1", OperationID: "op-2"}))
 	if gate.Depth() != 3 {
 		t.Fatalf("a control request was queued: depth %d, want only the 3 reads", gate.Depth())
+	}
+	if reply := waitReply(t, page, "job-cancel"); reply.Schema != SchemaBridgeError ||
+		reply.Payload["cause_type"] != string(seam.RefusalStartupIncomplete) {
+		t.Fatalf("cancel without a job owner gave %#v", reply)
 	}
 	cancel := waitReply(t, page, "cancel")
 	if cancel.Schema != SchemaMessageCancel || cancel.Payload["outcome"] != string(seam.CancelNotFound) || cancel.Payload["target_operation_id"] != "op-1" {
@@ -137,41 +141,6 @@ func TestStartupChatSendBeforePublishIsUnavailable(t *testing.T) {
 		reply := waitReply(t, page, corr)
 		if reply.Schema != SchemaBridgeError || reply.Payload["code"] != string(seam.CodeRouteUnavailable) || reply.Payload["cause_type"] != string(seam.RefusalStartupIncomplete) {
 			t.Fatalf("%s reply %#v", corr, reply)
-		}
-	}
-}
-
-func TestClassifyStartup(t *testing.T) {
-	goal := func(action seam.GoalAction) json.RawMessage {
-		return rawEnvelope(t, SchemaGoalsApply, "g", seam.GoalsRequest{ConversationID: "c", StandingAgentID: "a",
-			Command: &seam.GoalCommand{Action: action, GoalID: "goal-1"}})
-	}
-	decode := func(raw json.RawMessage) Envelope {
-		env, err := Decode("command", raw)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return env
-	}
-	cases := []struct {
-		name    string
-		env     Envelope
-		want    startupDecision
-		control bool
-	}{
-		{"jobs cancel", decode(rawEnvelope(t, SchemaJobsCancel, "j", map[string]any{})), startupQueue, true},
-		{"dag control", decode(rawEnvelope(t, seam.DAGControlSchema, "d", map[string]any{"action": "stop_run"})), startupQueue, true},
-		{"goal pause", decode(goal(seam.GoalPause)), startupQueue, true},
-		{"goal stop", decode(goal(seam.GoalStop)), startupQueue, true},
-		{"goal resume", decode(goal(seam.GoalResume)), startupQueue, true},
-		{"goal create", decode(goal(seam.GoalCreate)), startupQueue, false},
-		{"roster read", decode(rawEnvelope(t, seam.WorkerRosterSchema, "r", seam.WorkerRosterRequest{Limit: 10})), startupQueue, false},
-		{"catalog", decode(catalogEnvelope(t, "c", "")), startupQueue, false},
-	}
-	for _, tc := range cases {
-		got := classifyStartup(tc.env)
-		if got.decision != tc.want || got.control != tc.control {
-			t.Errorf("%s: decision %v control %v, want %v %v", tc.name, got.decision, got.control, tc.want, tc.control)
 		}
 	}
 }

@@ -18,6 +18,8 @@ const (
 	// OwnerReview is the review and run-artifact stores. It is released with
 	// Publish unless the composition holds it (HoldOwner) because it loads later.
 	OwnerReview StartupOwner = "review"
+	// OwnerCommandJobs serves Cancel independently of normal publication.
+	OwnerCommandJobs StartupOwner = "command_jobs"
 )
 
 // startupSchemaOwner is the schema -> owner table. A schema that is absent is
@@ -45,7 +47,7 @@ const (
 	// startupQueue waits on the schema's owner.
 	startupQueue startupDecision = iota
 	// startupNothingRunning answers a stop-type control at once: before Publish
-	// no turn, worker or job of this host is running, so there is nothing to stop.
+	// the live-turn owner is absent, so there is no turn to stop.
 	startupNothingRunning
 	// startupUnavailable answers at once that the host is starting. It is for
 	// requests that carry the person's text or start paid work: holding them and
@@ -86,7 +88,7 @@ func classifyStartup(env Envelope) startupClass {
 		if json.Unmarshal(env.Payload, &p) == nil && p.Action == seam.WorkerRosterActionStop {
 			return startupClass{decision: startupNothingRunning, control: true, reason: "control_nothing_running"}
 		}
-	case SchemaJobsCancel, seam.DAGControlSchema, seam.DAGHoldRulingSchema, SchemaRecoveryStop:
+	case seam.DAGControlSchema, seam.DAGHoldRulingSchema, SchemaRecoveryStop:
 		return startupClass{decision: startupQueue, control: true, reason: "control_needs_owner"}
 	case SchemaGoalsApply:
 		var p seam.GoalsRequest

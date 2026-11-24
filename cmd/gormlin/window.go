@@ -143,6 +143,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 		func() []any { return w.providers.ShutdownProgress() })
 	w.gate = bridge.AttachStartup(sh, bridge.StartupDeps{
 		Chat:          &chat,
+		CommandJobs:   w.jobs,
 		ComputerUse:   computer,
 		Endpoint:      &w.surface.Endpoint,
 		ProviderAdmin: w, HostDiagnostics: d.diagnostics,

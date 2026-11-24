@@ -8,9 +8,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// DispositionNothingRunningHostStarting is what a Stop, Cancel or background
-// press that reaches the host before Publish is told: the host has composed no
-// Authority yet, so no turn, worker or job of this process exists to stop.
+// DispositionNothingRunningHostStarting is the early reply for controls whose
+// live-turn owner has not been composed.
 const DispositionNothingRunningHostStarting = "nothing_running_host_starting"
 
 const startupUnavailableMessage = "Gormlin is still starting up, so this was not sent. Try again in a moment."
