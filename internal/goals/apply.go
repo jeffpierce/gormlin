@@ -80,6 +80,13 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 		if err = authorizeLifecycle(g, command, caller); err != nil {
 			return seam.GoalReceipt{}, err
 		}
+		if command.Action == seam.GoalResume && caller.StartupResume {
+			for _, prior := range g.body.Receipts {
+				if prior.CommandID == command.CommandID && prior.Action == seam.GoalResume {
+					return prior, nil
+				}
+			}
+		}
 		if err = s.applyToExisting(g, command, caller); err != nil {
 			return seam.GoalReceipt{}, err
 		}
@@ -118,6 +125,12 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 		}
 	}
 	g.body.Receipts = append(g.body.Receipts, receipt)
+	if isLifecycleControl(command.Action) || g.body.State != seam.GoalActive {
+		g.body.StartupResumeReceipt = ""
+	}
+	if command.Action == seam.GoalResume && caller.StartupResume {
+		g.body.StartupResumeReceipt = receipt.ReceiptID
+	}
 	if command.Progress != nil {
 		g.body.Progress = append(g.body.Progress, progressRecord{Revision: revision, Progress: *command.Progress})
 	}
@@ -137,6 +150,10 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 	}
 	if isLifecycleControl(command.Action) {
 		s.logControlSaved(receipt, caller, before, command.GoalRevision, lockWait, time.Since(asked))
+	}
+	if g.body.StartupResumeReceipt == receipt.ReceiptID {
+		s.logEvent("goal resume saved before continuation owner ready", "receipt", true, "goal_id", receipt.GoalID,
+			"command_id", receipt.CommandID, "receipt_id", receipt.ReceiptID, "goal_revision", receipt.Revision)
 	}
 	if command.Action == seam.GoalCreate {
 		s.adoptCreatingOperation(g, caller, revision, now)

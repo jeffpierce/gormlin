@@ -29,7 +29,8 @@ type goalBody struct {
 	State             seam.GoalState              `json:"state"`
 	Blocker           *seam.GoalBlocker           `json:"blocker,omitempty"`
 	// CrashResume counts the automatic resumes after a crash (crash_resume.go).
-	CrashResume *crashResumeRecord `json:"crash_resume,omitempty"`
+	CrashResume          *crashResumeRecord `json:"crash_resume,omitempty"`
+	StartupResumeReceipt seam.OpaqueID      `json:"startup_resume_receipt,omitempty"`
 	// AcceptanceCommands preserves exact command payload identities for replay.
 	AcceptanceCommands map[seam.OpaqueID]string `json:"efficiency_acceptance_commands,omitempty"`
 	// HistoryBytes is the length of the history sidecar this file commits: lines past it belong to a save whose

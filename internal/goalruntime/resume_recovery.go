@@ -2,10 +2,12 @@ package goalruntime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -28,6 +30,9 @@ func (r *Runtime) ReconcileResumeContinuation(ctx context.Context, store resumeW
 		return false, nil
 	}
 	d, err := r.store.ResumeRecoveryCandidate(ctx, principal, receipt)
+	if errors.Is(err, goals.ErrContinuationInactive) {
+		return true, ResumeNotStarted{Cause: "a continuation already took over"}
+	}
 	if err != nil || d == nil {
 		return false, err
 	}

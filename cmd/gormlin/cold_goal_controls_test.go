@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	"github.com/jeffpierce/gormlin/internal/dag"
+	"github.com/jeffpierce/gormlin/internal/goalruntime"
 	"github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -72,6 +74,8 @@ func checkColdGoalControls(t *testing.T, w *windowStartup, chat, full bridge.Dep
 	}
 	coordinate.ConversationID = "sibling-conversation"
 	siblingID := create(coordinate, caller)
+	coordinate = newChat.Conversation
+	resumeID := create(coordinate, caller)
 	foreign := caller
 	foreign.PrincipalID = "different-principal"
 	coordinate.ConversationID = "foreign-conversation"
@@ -170,15 +174,8 @@ func checkColdGoalControls(t *testing.T, w *windowStartup, chat, full bridge.Dep
 	if err := json.Unmarshal(reply.Payload, &read); err != nil || len(read.Goals) != 0 {
 		t.Fatalf("foreign goal visible to the LAN principal: %s (%v)", reply.Payload, err)
 	}
-	resume := scope
-	resume.Command = &seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: seam.NewOpaqueID(), Action: seam.GoalResume, GoalID: pauseID}
-	reply = call(lan, bridge.KindCommand, seam.SchemaGoalsApply, resume)
-	var fault struct {
-		Cause seam.RefusalCause `json:"cause_type"`
-	}
-	if err := json.Unmarshal(reply.Payload, &fault); err != nil || reply.SchemaVersion != bridge.SchemaBridgeError || fault.Cause != seam.RefusalStartupIncomplete {
-		t.Fatalf("Resume ran on the saved-chat graph: %s (%v)", reply.Payload, err)
-	}
+	control(nil, seam.GoalPause, resumeID, seam.GoalPaused)
+	control(lan, seam.GoalResume, resumeID, seam.GoalActive)
 	checkRemoteSavedChat(t, sibling, siblingReady)
 	if desktop.Depth() != 0 {
 		t.Fatalf("early goal requests entered desktop startup backlog: %d", desktop.Depth())
@@ -187,6 +184,21 @@ func checkColdGoalControls(t *testing.T, w *windowStartup, chat, full bridge.Dep
 		t.Fatal(err)
 	}
 	full.Endpoint = chat.Endpoint
+	runtime := full.GoalAuthority.(*goalruntime.Runtime)
+	var resumeCalls int
+	runtime.SetCommandKickoff(func(kickoffCtx context.Context, rc seam.GoalReceipt, scope seam.GoalCommandContext) error {
+		if rc.GoalID != resumeID || rc.Action != seam.GoalResume || scope.PrincipalID != caller.PrincipalID {
+			t.Fatalf("unexpected deferred control: %+v (%+v)", rc, scope)
+		}
+		resumeCalls++
+		return runtime.ResumeKickoff(kickoffCtx, w.ctx, w.store, rc, scope, func(context.Context, seam.GoalTarget) (seam.RouteModelCoordinate, uint64, error) {
+			return seam.RouteModelCoordinate{RouteModelIntent: seam.RouteModelIntent{
+				AccountID: "account", RouteInstanceID: "route", RouteTypeID: "type", RouteGeneration: 1,
+				CredentialReference: "credential", CredentialGeneration: 1, ConfigurationRevision: 1,
+				BillingLaneID: "lane", VendorModelID: "model", ExecutionMode: seam.ExecutionModeOrdinary, ExplicitUnverified: true,
+			}, ObservationProvenance: seam.RouteModelObservationUnavailable}, 1, nil
+		})
+	})
 	if _, err := desktop.Publish(full); err != nil {
 		t.Fatal(err)
 	}
@@ -209,6 +221,19 @@ func checkColdGoalControls(t *testing.T, w *windowStartup, chat, full bridge.Dep
 		}
 		if !siblingDue {
 			t.Fatal("active sibling lost its restart continuation")
+		}
+		// Drive the normal check-in owner only after full publication. The
+		// retained sibling is observed independently above.
+		siblingWait := errors.New("leave unrelated restart continuations waiting")
+		selectRoute := func(context.Context, seam.GoalTarget) (seam.RouteModelCoordinate, uint64, error) {
+			return seam.RouteModelCoordinate{}, 0, siblingWait
+		}
+		for i := 0; i < 2; i++ {
+			_, err := runtime.CheckInOnParkedGoals(ctx, w.ctx, w.store, seam.GoalCheckInInterval, selectRoute)
+			wakes, readErr := w.store.ReadPendingWakes(ctx, newChat.Conversation.StandingAgentID, newChat.Conversation.ConversationID, 0, 10)
+			if !errors.Is(err, siblingWait) || resumeCalls != 1 || readErr != nil || len(wakes.Wakes) != 1 {
+				t.Fatalf("pass %d Resume kickoffs = %d, saved wakes = %d, errors = %v / %v", i, resumeCalls, len(wakes.Wakes), err, readErr)
+			}
 		}
 		t.Log("after Full Publish: controlled goals absent from restart check-in candidates, active sibling due")
 	}

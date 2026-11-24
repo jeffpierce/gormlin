@@ -50,6 +50,7 @@ type startupGoalAuthority struct {
 }
 
 func (a startupGoalAuthority) ApplyGoal(ctx context.Context, cmd seam.GoalCommand, caller seam.GoalCommandContext) (seam.GoalReceipt, error) {
+	caller.StartupResume = cmd.Action == seam.GoalResume
 	return a.runtime.ApplyGoal(ctx, cmd, caller)
 }
 

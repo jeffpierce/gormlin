@@ -22,6 +22,7 @@ type CheckInCandidate struct {
 	BootEpoch              seam.OpaqueID
 	// Crash marks a HostRestart candidate whose previous process crashed
 	// instead of shutting down: its one resume after a crash (crash_resume.go).
+	StartupResume    *seam.GoalReceipt
 	Crash            bool
 	CrashResumeCount int
 	// ProviderRetry marks a goal waiting out a transient model-provider
@@ -44,6 +45,11 @@ func (s *Store) DueCheckIns(ctx context.Context, now time.Time, interval time.Du
 	}
 	var out []CheckInCandidate
 	for _, g := range goals {
+		if receipt := startupResumeReceipt(g); receipt != nil {
+			out = append(out, CheckInCandidate{GoalID: g.id(), PrincipalID: g.body.PrincipalID,
+				IdleSince: receipt.CreatedAt, StartupResume: receipt})
+			continue
+		}
 		if claim, ok := hostInterrupted(g, s.started); ok {
 			candidate := CheckInCandidate{GoalID: g.id(), PrincipalID: g.body.PrincipalID, IdleSince: claim.At,
 				HostRestart: true, InterruptedOperationID: claim.OperationID, BootEpoch: s.epoch, Crash: claim.Crash}
@@ -88,6 +94,12 @@ func (s *Store) NextCheckIn(ctx context.Context, interval time.Duration) (time.T
 	}
 	var next time.Time
 	for _, g := range goals {
+		if receipt := startupResumeReceipt(g); receipt != nil {
+			if next.IsZero() || receipt.CreatedAt.Before(next) {
+				next = receipt.CreatedAt
+			}
+			continue
+		}
 		if claim, ok := hostInterrupted(g, s.started); ok {
 			// Due at once: the moment is the interruption itself, already past.
 			if next.IsZero() || claim.At.Before(next) {

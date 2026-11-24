@@ -100,7 +100,21 @@ func (s *Store) settleGoalAtBoot(job jobfiles.Job, previous PreviousExit, now ti
 	before := g.body.State
 	hostCut := lastDecisionInterruptedByHostShutdown(g)
 	changed := false
+	if resume := startupResumeReceipt(g); resume != nil {
+		for _, decision := range g.body.Decisions {
+			if decision.BoundaryCommandID == resume.CommandID && decision.RecordedAt.Before(s.started) {
+				// This Resume already reached a continuation boundary in the previous
+				// process. The ordinary boot policy owns that process's outcome.
+				g.body.StartupResumeReceipt = ""
+				changed = true
+				break
+			}
+		}
+	}
 	switch {
+	case before == seam.GoalActive && g.body.StartupResumeReceipt != "":
+		log.Info("goal boot preserved operator resume", "module", "goals", "receipt", true, "goal_id", job.ID,
+			"resume_receipt_id", g.body.StartupResumeReceipt, "goal_revision", g.revision())
 	case before == seam.GoalActive && hostCut:
 		// The previous process recorded that its own shutdown cut this
 		// goal's turn: the goal stays active and the check-in continues it
@@ -116,7 +130,7 @@ func (s *Store) settleGoalAtBoot(job jobfiles.Job, previous PreviousExit, now ti
 		log.Info("goal restored to active at boot after host shutdown", "module", "goals", "receipt", true, "goal_id", job.ID,
 			"goal_revision", g.revision(), "from_state", before, "repaired_blocker_kind", InterruptedBlockerKind, "effect", "the goal continues once after boot without a human Resume")
 	case before == seam.GoalActive:
-		changed = settleActiveGoalAtBoot(g, now, previous, log)
+		changed = settleActiveGoalAtBoot(g, now, previous, log) || changed
 	}
 	derived, err := g.encode()
 	if err != nil {

@@ -35,7 +35,8 @@ func (s *Store) RecordCommandContinuationFailure(ctx context.Context, receipt se
 		}
 		// The effect result belongs to the saved command's revision, not a
 		// later Resume, Stop, edit or operation that has since taken ownership.
-		if recorded || g.body.State != seam.GoalActive || g.revision() != original.Revision {
+		if recorded || g.body.State != seam.GoalActive ||
+			(g.revision() != original.Revision && g.body.StartupResumeReceipt != original.ReceiptID) {
 			return errNothingToSave
 		}
 		at := time.Now().UTC()

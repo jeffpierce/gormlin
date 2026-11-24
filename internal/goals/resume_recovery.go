@@ -20,7 +20,9 @@ func (s *Store) ResumeRecoveryCandidate(ctx context.Context, principal seam.Opaq
 }
 
 func resumeCandidate(g *goal, principal seam.OpaqueID, receipt seam.GoalReceipt) (*seam.GoalContinuationDecision, error) {
-	if receipt.Action != seam.GoalResume || receipt.GoalID != g.id() || g.body.PrincipalID != principal || g.body.State != seam.GoalActive || g.revision() != receipt.Revision {
+	startup := receipt.ReceiptID != "" && g.body.StartupResumeReceipt == receipt.ReceiptID
+	if receipt.Action != seam.GoalResume || receipt.GoalID != g.id() || g.body.PrincipalID != principal || g.body.State != seam.GoalActive ||
+		(!startup && g.revision() != receipt.Revision) {
 		return nil, fmt.Errorf("goals: resume recovery no longer owns the exact active goal revision")
 	}
 	found := false
@@ -38,6 +40,9 @@ func resumeCandidate(g *goal, principal seam.OpaqueID, receipt seam.GoalReceipt)
 	}
 	d := g.body.Decisions[len(g.body.Decisions)-1]
 	if !d.RecordedAt.Before(receipt.CreatedAt) {
+		if startup {
+			return nil, ErrContinuationInactive
+		}
 		return nil, fmt.Errorf("goals: a newer continuation decision changed the resume scope")
 	}
 	if d.Admission != nil || d.Outcome == seam.GoalBoundaryJoinInbox {

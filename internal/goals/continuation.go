@@ -46,7 +46,8 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 			if receipt.CommandID != obs.BoundaryCommandID || receipt.Action != seam.GoalResume {
 				continue
 			}
-			if receipt.Revision != g.revision() || g.body.State != seam.GoalActive {
+			startup := receipt.ReceiptID != "" && g.body.StartupResumeReceipt == receipt.ReceiptID
+			if (!startup && receipt.Revision != g.revision()) || g.body.State != seam.GoalActive {
 				return seam.GoalContinuationDecision{}, ErrContinuationInactive
 			}
 			for _, prior := range g.body.Decisions {

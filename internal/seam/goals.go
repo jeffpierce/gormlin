@@ -113,6 +113,8 @@ type GoalCommandContext struct {
 	// DeferKickoff is host-set: the caller already delivers the next message to
 	// the agent, so create/resume must not queue its own continuation prompt.
 	DeferKickoff bool
+	// StartupResume records an operator Resume whose continuation owner is still starting.
+	StartupResume bool
 	// AgentAuthority is host-set by the agent goal tool after it checked a
 	// create against the agent's own role and access mode. A primary-agent
 	// create with it needs no human request in the turn.

@@ -29,6 +29,12 @@ func (r *Runtime) CheckInOnParkedGoals(ctx, lifetime context.Context, store comm
 	started := 0
 	var failures error
 	for _, candidate := range due {
+		if candidate.StartupResume != nil {
+			if err := r.runStartupResume(ctx, candidate); err != nil {
+				failures = errors.Join(failures, fmt.Errorf("goal %s startup Resume: %w", candidate.GoalID, err))
+			}
+			continue
+		}
 		idle := now.Sub(candidate.IdleSince).Round(time.Second)
 		if err := r.checkIn(ctx, lifetime, store, candidate, selectCurrent); err != nil {
 			failures = errors.Join(failures, fmt.Errorf("goal %s check-in: %w", candidate.GoalID, err))

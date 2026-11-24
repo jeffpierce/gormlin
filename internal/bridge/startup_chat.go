@@ -40,7 +40,7 @@ func startupChatRequest(env Envelope) bool {
 	case SchemaGoalsApply:
 		var req seam.GoalsRequest
 		return env.Kind == KindCommand && json.Unmarshal(env.Payload, &req) == nil && req.Command != nil &&
-			(req.Command.Action == seam.GoalPause || req.Command.Action == seam.GoalStop)
+			isGoalControl(req.Command.Action)
 	case seam.SchemaUIEvent:
 		var event struct {
 			Event string `json:"event"`
