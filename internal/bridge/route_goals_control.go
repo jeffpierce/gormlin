@@ -33,6 +33,11 @@ func (r *Router) runGoalControl(ctx context.Context, env Envelope, deps Deps, lo
 func (r *Router) applyGoalCommand(ctx context.Context, env Envelope, deps Deps, log *slog.Logger, endpoint seam.SurfaceEndpoint, req seam.GoalsRequest, command seam.GoalCommand) {
 	started := time.Now()
 	commandContext := seam.GoalCommandContext{Actor: seam.GoalActorOperator, PrincipalID: endpoint.PrincipalID, SourceConversationID: req.ConversationID, DirectHumanRequest: true}
+	if deps.ChatOnly {
+		log.Info("startup goal control routed", "module", "goals", "receipt", true, "goal_id", command.GoalID,
+			"command_id", command.CommandID, "action", command.Action, "principal_id", endpoint.PrincipalID,
+			"endpoint_id", endpoint.EndpointID, "cause", "retained_goal_control")
+	}
 	logGoalCommandRequested(log, command, commandContext)
 	out, err := deps.GoalAuthority.ApplyGoal(ctx, command, commandContext)
 	if err != nil && out.ReceiptID == "" {

@@ -12,8 +12,8 @@ import (
 
 // NewStartupViewerSession constructs a saved-chat viewer. The host supplies its
 // registered endpoint and saved-chat owners and keeps them alive through Retire.
-// Start sends ChatOnly Ready. Saved-chat routes and command-job Cancel run immediately
-// when their owners are present.
+// Start sends ChatOnly Ready. Saved chat, retained goal and DAG controls, and
+// command-job Cancel run immediately when their owners are present.
 // Other known requests get route-unavailable/startup-incomplete. Retry background
 // reads after full Ready. A refused command must be submitted again explicitly.
 func NewStartupViewerSession(ch seam.PageChannel, early Deps, ready hostwire.HostReady) (*ViewerSession, error) {

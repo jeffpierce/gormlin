@@ -27,7 +27,7 @@ func snapshotStartupChat(deps StartupDeps) StartupDeps {
 	return deps
 }
 
-// Allow only work needed to restore, open, paint or close saved tabs. The
+// Allow saved chat and its retained goal controls. The
 // existing handlers validate every payload and stamp the trusted endpoint.
 func startupChatRequest(env Envelope) bool {
 	switch env.SchemaVersion {
@@ -35,8 +35,12 @@ func startupChatRequest(env Envelope) bool {
 		return env.Kind == KindQuery || env.Kind == KindCommand
 	case SchemaConversationResume, SchemaConversationDetach, SchemaConversationAck:
 		return env.Kind == KindCommand
-	case SchemaConversationHydrate, SchemaConversationHistory, SchemaConversationFrames:
+	case SchemaConversationHydrate, SchemaConversationHistory, SchemaConversationFrames, SchemaGoalsRead:
 		return env.Kind == KindQuery
+	case SchemaGoalsApply:
+		var req seam.GoalsRequest
+		return env.Kind == KindCommand && json.Unmarshal(env.Payload, &req) == nil && req.Command != nil &&
+			(req.Command.Action == seam.GoalPause || req.Command.Action == seam.GoalStop)
 	case seam.SchemaUIEvent:
 		var event struct {
 			Event string `json:"event"`

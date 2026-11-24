@@ -11,11 +11,10 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/goalruntime"
-	"github.com/jeffpierce/gormlin/internal/message"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func goalChildStopper(lifetime context.Context, store *conversation.Store, messages *message.Authority, runtime *goalruntime.Runtime) func(context.Context, seam.OpaqueID, []seam.GoalChildOriginReference) error {
+func goalChildStopper(lifetime context.Context, store *conversation.Store, messages goalruntime.Canceler, runtime *goalruntime.Runtime) func(context.Context, seam.OpaqueID, []seam.GoalChildOriginReference) error {
 	if runtime != nil {
 		runtime.SetStopEffectsContextFactory(goalStopEffectsContextFactory(lifetime))
 	}
@@ -100,7 +99,7 @@ func observedGoalChildTerminal(inv *seam.WorkInvocation) bool {
 	}
 }
 
-func cancelGoalChild(ctx context.Context, goal, op seam.OpaqueID, messages *message.Authority, runtime *goalruntime.Runtime) error {
+func cancelGoalChild(ctx context.Context, goal, op seam.OpaqueID, messages goalruntime.Canceler, runtime *goalruntime.Runtime) error {
 	if op == "" {
 		return fmt.Errorf("goal child has no accepted operation identity")
 	}

@@ -2,8 +2,10 @@ package dag
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -28,15 +30,11 @@ func (s *Store) ReadGoalDAGRuns(ctx context.Context, q seam.GoalDAGRunQuery) ([]
 				skipped = append(skipped, r.RunID)
 				continue
 			}
-			stamp, parseErr := time.Parse(time.RFC3339Nano, r.CreatedAt)
-			if parseErr != nil {
-				return invalid("goal_runs_created_at", "A Jobs run for this Goal has an invalid creation time.")
+			observed, err := goalRunObservation(r, q.StandingAgentID)
+			if err != nil {
+				return err
 			}
-			out = append(out, seam.GoalDAGRunObservation{RunID: r.RunID, CallerOperationID: seam.OpaqueID(r.CallerOperationID),
-				CallerToolCallID: seam.OpaqueID(r.CallerToolCallID), PrincipalID: seam.OpaqueID(r.Principal),
-				ParentConversationID: r.Parent.ConversationID, CallerStandingAgentID: r.Parent.StandingAgentID,
-				GoalOwnerStandingAgentID: q.StandingAgentID, State: r.State, Revision: r.Revision,
-				CreatedAt: stamp.UTC(), GoalID: r.GoalID, GoalRevision: r.GoalRevision})
+			out = append(out, observed)
 		}
 		return nil
 	})
@@ -49,6 +47,64 @@ func (s *Store) ReadGoalDAGRuns(ctx context.Context, q seam.GoalDAGRunQuery) ([]
 	}
 	s.log.Debug("goal DAG runs read", "module", "dag", "goal_id", q.GoalID, "outstanding", len(out))
 	return out, nil
+}
+
+// ReadGoalDAGRunsForStop reads retained unfinished runs directly. A run held
+// for the goal is still stopped, and a cold Stop need not open the full registry.
+func (s *Store) ReadGoalDAGRunsForStop(ctx context.Context, q seam.GoalDAGRunQuery) ([]seam.GoalDAGRunObservation, error) {
+	if s == nil || q.GoalID == "" || q.StandingAgentID == "" || q.PrincipalID == "" {
+		return nil, invalid("goal_runs_scope", "The exact selected Goal is required.")
+	}
+	jobs, err := s.jobs()
+	if err != nil {
+		return nil, err
+	}
+	envelopes, err := jobs.ListActiveEnvelopes(kindDAG)
+	if err != nil {
+		return nil, err
+	}
+	var out []seam.GoalDAGRunObservation
+	var failures error
+	for _, envelope := range envelopes {
+		if err := ctx.Err(); err != nil {
+			return out, err
+		}
+		job, err := jobs.ReadActiveExact(envelope.ID)
+		if jobfiles.IsMissing(err) {
+			continue
+		}
+		if err != nil {
+			failures = errors.Join(failures, err)
+			continue
+		}
+		run, err := decodeRun(job)
+		if err != nil {
+			failures = errors.Join(failures, err)
+			continue
+		}
+		if run.GoalID != q.GoalID || run.Principal != string(q.PrincipalID) || terminalGoalDAGRun(run.State) {
+			continue
+		}
+		observed, err := goalRunObservation(run, q.StandingAgentID)
+		if err != nil {
+			failures = errors.Join(failures, err)
+			continue
+		}
+		out = append(out, observed)
+	}
+	return out, failures
+}
+
+func goalRunObservation(r *runDoc, standing seam.OpaqueID) (seam.GoalDAGRunObservation, error) {
+	stamp, err := time.Parse(time.RFC3339Nano, r.CreatedAt)
+	if err != nil {
+		return seam.GoalDAGRunObservation{}, invalid("goal_runs_created_at", "A Jobs run for this Goal has an invalid creation time.")
+	}
+	return seam.GoalDAGRunObservation{RunID: r.RunID, CallerOperationID: seam.OpaqueID(r.CallerOperationID),
+		CallerToolCallID: seam.OpaqueID(r.CallerToolCallID), PrincipalID: seam.OpaqueID(r.Principal),
+		ParentConversationID: r.Parent.ConversationID, CallerStandingAgentID: r.Parent.StandingAgentID,
+		GoalOwnerStandingAgentID: standing, State: r.State, Revision: r.Revision,
+		CreatedAt: stamp.UTC(), GoalID: r.GoalID, GoalRevision: r.GoalRevision}, nil
 }
 
 func terminalGoalDAGRun(state string) bool {

@@ -51,16 +51,14 @@ func (s *Store) projectGoalTarget(ctx context.Context, target seam.GoalTarget) s
 // id opens that goal and no other (Stop reads the goal it is stopping this way).
 // It takes no lock: it reads the goals as the jobs index holds them now.
 func (s *Store) readGoalCandidates(q seam.GoalReadQuery, after time.Time, afterID string) ([]*goal, error) {
-	goals, err := s.allExcept(func(job jobfiles.Job) bool {
-		return (q.GoalID != "" && seam.OpaqueID(job.ID) != q.GoalID) || (q.ExcludeCompleted && job.State == jobfiles.StateDone)
-	})
+	goals, err := s.readSelectionFiles(q)
 	if err != nil {
 		return nil, err
 	}
 	var out []*goal
 	for _, g := range goals {
 		b := g.body
-		if (q.StandingAgentID != "" && b.StandingAgentID != q.StandingAgentID) ||
+		if (q.PrincipalID != "" && b.PrincipalID != q.PrincipalID) || (q.StandingAgentID != "" && b.StandingAgentID != q.StandingAgentID) ||
 			(q.GoalID != "" && g.id() != q.GoalID) || (q.ExcludeCompleted && b.State == seam.GoalCompleted) {
 			continue
 		}
@@ -68,6 +66,49 @@ func (s *Store) readGoalCandidates(q seam.GoalReadQuery, after time.Time, afterI
 			continue
 		}
 		out = append(out, g)
+	}
+	return out, nil
+}
+
+func (s *Store) readSelectionFiles(q seam.GoalReadQuery) ([]*goal, error) {
+	if q.GoalID != "" {
+		g, err := s.load(q.GoalID)
+		if isMissingGoal(err) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		return []*goal{g}, nil
+	}
+	if !q.UnfinishedOnly {
+		return s.allExcept(func(job jobfiles.Job) bool {
+			return q.ExcludeCompleted && job.State == jobfiles.StateDone
+		})
+	}
+	jobs, err := s.jobs()
+	if err != nil {
+		return nil, err
+	}
+	envelopes, err := jobs.ListActiveEnvelopes(KindGoal)
+	if err != nil {
+		return nil, err
+	}
+	var out []*goal
+	for _, envelope := range envelopes {
+		if envelope.Owner.StandingAgentID != "" && envelope.Owner.StandingAgentID != string(q.StandingAgentID) {
+			continue
+		}
+		g, err := s.load(seam.OpaqueID(envelope.ID))
+		if isMissingGoal(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if g.body.State != seam.GoalStopped {
+			out = append(out, g)
+		}
 	}
 	return out, nil
 }

@@ -73,7 +73,7 @@ func TestBootReadsNoJobsIndexBeforePublish(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	if stage, err := settleInterruptedWork(h, true, goalstore.PreviousExit{}, log); err != nil {
+	if stage, err := settleInterruptedJobs(h, true, log); err != nil {
 		t.Fatalf("settle failed at %s: %v", stage, err)
 	}
 	store, err := openBootTranscriptStore(h, config.Config{DataRoot: root}, bootProfile{}, log)
@@ -81,6 +81,9 @@ func TestBootReadsNoJobsIndexBeforePublish(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := loadBootChildOrigins(store); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := goalstore.NewStore(h, nil, log).MarkInterruptedAtBoot(goalstore.PreviousExit{}); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(logs.lines("jobs index built")); n != 0 {

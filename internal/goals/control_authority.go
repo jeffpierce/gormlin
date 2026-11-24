@@ -24,7 +24,13 @@ func ValidateControl(c seam.GoalCommand, caller seam.GoalCommandContext) error {
 // goal, only when the current turn carries the operator's own request. A goal belonging to another
 // agent is never the caller's to control. A stopped goal stays final (applyState refuses its resume).
 func authorizeLifecycle(g *goal, c seam.GoalCommand, caller seam.GoalCommandContext) error {
-	if caller.Actor == seam.GoalActorOperator || !isLifecycleControl(c.Action) {
+	if !isLifecycleControl(c.Action) {
+		return nil
+	}
+	if caller.PrincipalID == "" || g.body.PrincipalID != caller.PrincipalID {
+		return refuse(seam.CodeJobMissing, "goals: goal %s does not exist", g.id())
+	}
+	if caller.Actor == seam.GoalActorOperator {
 		return nil
 	}
 	if g.body.StandingAgentID != caller.StandingAgentID {

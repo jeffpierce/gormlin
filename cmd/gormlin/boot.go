@@ -179,7 +179,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	environment, lateEnvironment, environmentStarted := startBootEnvironment(ctx, log)
 	storesCtx, cancelStores := context.WithCancel(ctx)
 	defer cancelStores()
-	stages := realBootStoreStages(storesCtx, l, authority, profile, instance.Primary() && !flags.noWindow, previousExit, log)
+	stages := realBootStoreStages(storesCtx, l, authority, profile, instance.Primary() && !flags.noWindow, log)
 	stores, handoff, drainStores, stageErr := bootStoresForLaunch(storesCtx, cancelStores, stages, flags.dumpTranscript || flags.noWindow, log)
 	if stageErr != nil {
 		if stageErr.stage == "standing-main" {
@@ -268,6 +268,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 		homes:              l,
 		usage:              usageStore,
 		bootStores:         handoff,
+		previousExit:       previousExit,
 		store:              transcripts,
 		standing: seam.Conversation{
 			ConversationID:  seam.OpaqueID(st.ConversationID),

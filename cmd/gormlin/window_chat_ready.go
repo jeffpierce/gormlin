@@ -1,7 +1,11 @@
 package main
 
 import (
+	"context"
+
 	"github.com/jeffpierce/gormlin/internal/bridge"
+	"github.com/jeffpierce/gormlin/internal/goalruntime"
+	"github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/hostwire"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -9,6 +13,19 @@ import (
 // Both readiness phases describe the same endpoint and process. Early chat
 // serves the saved window and journal while the live send owners start.
 func (w *windowStartup) prepareChatReadiness() bridge.Deps {
+	w.goalStore = goals.NewStore(w.d.homes, goalruntime.NewTargetResolver(w.store), w.log)
+	w.store.SetInboxSourcePolicy(w.goalStore.InboxLifecycleCause)
+	w.startupGoals = goalruntime.New(w.goalStore, dagMessageCancel{w})
+	w.startupGoals.SetGoalChildAttributionSourceReader(w.store)
+	w.startupGoals.SetGoalOperationStateReader(w.store)
+	w.startupGoals.SetChildStopper(goalChildStopper(w.ctx, w.store, dagMessageCancel{w}, w.startupGoals))
+	if w.jobs != nil {
+		w.startupGoals.SetChildJobCanceller(goalChildJobCanceller(w.jobs, w.surface.Endpoint))
+	}
+	if w.startupDAG != nil {
+		w.startupGoals.SetDAGRunStopper(goalDAGRunStopper(w.startupDAG, w.surface.Endpoint))
+		w.startupGoals.SetGoalDAGRunReader(w.dagStore)
+	}
 	w.chatPaint = newBrowserPaintGate(w.log, browserPaintTimeout)
 	w.chatReady = &hostReady{
 		ChatOnly: true, HostIncarnation: string(seam.NewOpaqueID()), Schema: hostwire.SchemaHostReady,
@@ -23,8 +40,21 @@ func (w *windowStartup) prepareChatReadiness() bridge.Deps {
 	}
 	return bridge.Deps{
 		ChatOnly: true, ChatFirstPaint: w.chatPaint.Paint, Endpoint: &w.surface.Endpoint,
-		Conversations: w.store, Journal: w.store, Lanes: w.lanes, Log: w.log,
+		Conversations: w.store, Journal: w.store, Lanes: w.lanes, Log: w.log, GoalAuthority: w.startupGoalAuthority(),
 	}
+}
+
+type startupGoalAuthority struct {
+	seam.GoalAuthority
+	runtime *goalruntime.Runtime
+}
+
+func (a startupGoalAuthority) ApplyGoal(ctx context.Context, cmd seam.GoalCommand, caller seam.GoalCommandContext) (seam.GoalReceipt, error) {
+	return a.runtime.ApplyGoal(ctx, cmd, caller)
+}
+
+func (w *windowStartup) startupGoalAuthority() seam.GoalAuthority {
+	return startupGoalAuthority{GoalAuthority: w.goalStore, runtime: w.startupGoals}
 }
 
 func (w *windowStartup) postChatReady() {

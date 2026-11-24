@@ -170,9 +170,10 @@ func TestBootSettleOnTheActiveSetEqualsTheSettleOverEveryGoal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	beforeB := NewStore(hb, nil, nil)
 	gotB, now := 0, time.Now().UTC()
 	for _, j := range all {
-		n, err := settleGoalAtBoot(hb.Jobs, newHistoryStore(hb.Files, nil), j, PreviousExit{}, now, slog.Default())
+		n, err := beforeB.settleGoalAtBoot(j, PreviousExit{}, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -214,5 +215,40 @@ func TestBootSettleOnTheActiveSetEqualsTheSettleOverEveryGoal(t *testing.T) {
 	}
 	if line.Unfinished != 4 { // active1, active2, paused, relabeled
 		t.Fatalf("goals settled at boot read %d unfinished goals, want 4 (active1, active2, paused, relabeled):\n%s", line.Unfinished, text)
+	}
+}
+
+func TestBootSettlementRereadsAnAlreadyControlledGoal(t *testing.T) {
+	ctx := context.Background()
+	h, err := homes.Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	s := NewStore(h, nil, nil)
+	caller := seam.GoalCommandContext{Actor: seam.GoalActorOperator, PrincipalID: "principal", DirectHumanRequest: true}
+	spec := seam.GoalSpec{Objective: "retained fixture", Target: seam.GoalTarget{StandingAgentID: "agent",
+		Original: seam.ConversationCoordinate{ConversationID: "chat", StandingAgentID: "agent", HeadID: "head"}}}
+	created, err := s.ApplyGoal(ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "create", Action: seam.GoalCreate, Spec: &spec}, caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := h.Jobs.ListUnfinished(KindGoal)
+	if err != nil || len(listed) != 1 || listed[0].ID != string(created.GoalID) || listed[0].State != jobfiles.StateRunning {
+		t.Fatalf("boot did not list the active goal: %v (%v)", listed, err)
+	}
+	paused, err := s.ApplyGoal(ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "pause", Action: seam.GoalPause, GoalID: created.GoalID}, caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.settleListedGoalAtBoot(seam.OpaqueID(listed[0].ID), PreviousExit{}, s.started.Add(-time.Nanosecond)); err != nil {
+		t.Fatal(err)
+	}
+	g, err := s.load(paused.GoalID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.body.State != seam.GoalPaused || g.revision() != paused.Revision || g.body.CrashResume != nil {
+		t.Fatalf("stale boot scan changed goal after Pause: state=%s revision=%d crash=%+v", g.body.State, g.revision(), g.body.CrashResume)
 	}
 }

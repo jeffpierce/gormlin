@@ -18,7 +18,7 @@ const InterruptedBlockerKind = "interrupted"
 // active goal at boot; the host-shutdown repair below still undoes it.
 const interruptedCause = "Gormlin stopped while this goal was active."
 
-// MarkInterruptedAtBoot runs once at startup, before any goal store exists.
+// MarkInterruptedAtBoot settles retained goals for callers that have no open goal store.
 // The goal body is the one authority for a goal's state; the job envelope is
 // only its listing view, derived on every save. The shared jobs sweep leaves
 // goal envelopes alone, and this pass does the goal's own part:
@@ -43,24 +43,25 @@ const interruptedCause = "Gormlin stopped while this goal was active."
 // A goal file whose body cannot be read is logged with its cause and left as
 // it is; the goal store reports the same cause when anything reads it.
 func MarkInterruptedAtBoot(h *homes.Homes, previous PreviousExit, log *slog.Logger) (int, error) {
-	if log == nil {
-		log = slog.Default()
-	}
-	if h == nil || h.Jobs == nil {
+	return NewStore(h, nil, log).MarkInterruptedAtBoot(previous)
+}
+
+// MarkInterruptedAtBoot shares each goal's writer lock with operator controls.
+func (s *Store) MarkInterruptedAtBoot(previous PreviousExit) (int, error) {
+	if s == nil || s.homes == nil || s.homes.Jobs == nil {
 		return 0, fmt.Errorf("goals: authority unavailable")
 	}
-	jobs, hist := h.Jobs, newHistoryStore(h.Files, log)
+	jobs, log := s.homes.Jobs, s.log
 	started := time.Now()
-	// Only unfinished goals are listed, each whole (jobfiles.ListUnfinished: the
-	// jobs active set, no jobs folder read). A goal whose envelope is done,
-	// failed or cancelled is not read: see the paragraph above.
-	unfinished, err := jobs.ListUnfinished(KindGoal)
+	// The active set gives us the IDs. Each body is read once under its writer lock.
+	unfinished, err := jobs.ListActiveEnvelopes(KindGoal)
 	if err != nil {
 		return 0, err
 	}
-	interrupted, now := 0, time.Now().UTC()
+	// Recovery treats decisions from before this process as retained claims.
+	interrupted, now := 0, s.started.Add(-time.Nanosecond)
 	for _, job := range unfinished {
-		n, err := settleGoalAtBoot(jobs, hist, job, previous, now, log)
+		n, err := s.settleListedGoalAtBoot(seam.OpaqueID(job.ID), previous, now)
 		interrupted += n
 		if err != nil {
 			return interrupted, err
@@ -71,12 +72,26 @@ func MarkInterruptedAtBoot(h *homes.Homes, previous PreviousExit, log *slog.Logg
 	return interrupted, nil
 }
 
+func (s *Store) settleListedGoalAtBoot(id seam.OpaqueID, previous PreviousExit, now time.Time) (int, error) {
+	unlock := s.lockGoal(id, "boot_settle")
+	defer unlock()
+	job, err := s.readJob(id)
+	if isMissingGoal(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return s.settleGoalAtBoot(job, previous, now)
+}
+
 // settleGoalAtBoot settles one goal as read from its file and returns 1 when
 // it was cut by a crash and is now blocked as interrupted.
-func settleGoalAtBoot(jobs *jobfiles.Store, hist *historyStore, job jobfiles.Job, previous PreviousExit, now time.Time, log *slog.Logger) (int, error) {
+func (s *Store) settleGoalAtBoot(job jobfiles.Job, previous PreviousExit, now time.Time) (int, error) {
+	log := s.log
 	g, err := decodeGoal(job)
 	if err == nil {
-		err = hist.attach(g, false)
+		err = s.hist.attach(g, false)
 	}
 	if err != nil {
 		log.Error("goal file unreadable at boot", "module", "goals", "goal_id", job.ID, "error", err.Error(), "effect", "goal skipped")
@@ -107,11 +122,15 @@ func settleGoalAtBoot(jobs *jobfiles.Store, hist *historyStore, job jobfiles.Job
 	if err != nil {
 		return 0, err
 	}
-	// A goal file that still holds its history inline is moved to the sidecar here, once, while nothing else runs.
+	// A goal file that still holds its history inline is moved to the sidecar here under the goal's writer lock.
 	if !changed && derived.State == job.State && derived.Cause == job.Cause && !g.hist.legacy {
+		if before == seam.GoalPaused || before == seam.GoalStopped {
+			log.Info("goal boot continuation skipped", "module", "goals", "receipt", true,
+				"goal_id", job.ID, "goal_revision", g.revision(), "state", before, "cause", "goal_not_active")
+		}
 		return 0, nil
 	}
-	if _, err := hist.save(jobs, g); err != nil {
+	if err := s.save(g); err != nil {
 		return 0, err
 	}
 	if before == seam.GoalActive && !hostCut && lastDecisionInterruptedByHostShutdown(g) {

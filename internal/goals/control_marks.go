@@ -67,6 +67,9 @@ func (s *Store) BeginGoalStop(goalID seam.OpaqueID, caller seam.GoalCommandConte
 	defer s.ctl.mu.Unlock()
 	snaps := make([]seam.GoalExecutionSnapshot, 0, len(s.ctl.primary[goalID]))
 	for _, snap := range s.ctl.primary[goalID] {
+		if caller.PrincipalID == "" || snap.PrincipalID != caller.PrincipalID {
+			return GoalStopBegin{}, refuse(seam.CodeJobMissing, "goals: goal %s does not exist", goalID)
+		}
 		if caller.Actor == seam.GoalActorPrimaryAgent && snap.StandingAgentID != caller.StandingAgentID {
 			return GoalStopBegin{}, refuse(seam.CodeJobInvalid, "goals: this goal belongs to another agent; only its own agent or the operator may stop it")
 		}

@@ -98,6 +98,12 @@ func (r *Runtime) outstandingRunsOf(ctx context.Context, goal, principal seam.Op
 	if err != nil || len(page.Goals) != 1 {
 		return nil, err
 	}
+	if reader, ok := r.dagRunReader.(interface {
+		ReadGoalDAGRunsForStop(context.Context, seam.GoalDAGRunQuery) ([]seam.GoalDAGRunObservation, error)
+	}); ok {
+		return reader.ReadGoalDAGRunsForStop(ctx, seam.GoalDAGRunQuery{GoalID: goal, PrincipalID: principal,
+			StandingAgentID: page.Goals[0].Target.StandingAgentID})
+	}
 	return r.outstandingDAGRuns(ctx, page.Goals[0], principal)
 }
 

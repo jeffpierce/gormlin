@@ -92,6 +92,8 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 				ExcludeCompleted: req.ExcludeCompleted}
 			if req.ThisConversation {
 				query.ConversationID = req.ConversationID
+				query.UnfinishedOnly = deps.ChatOnly && req.GoalID == "" && req.History == nil &&
+					req.ExcludeCompleted && req.Projection == seam.GoalReadCurrent
 			}
 			out, err := deps.GoalAuthority.ReadGoal(ctx, query)
 			if err != nil {

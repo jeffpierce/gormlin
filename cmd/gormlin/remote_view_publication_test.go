@@ -18,6 +18,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/dag"
+	"github.com/jeffpierce/gormlin/internal/goalruntime"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/hostwire"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
@@ -69,7 +70,8 @@ func TestRemoteViewPromotesIndependentViewersOnTheirExistingSockets(t *testing.T
 	}
 	t.Cleanup(window.startupDAG.Close)
 	deps.DAG = window.startupDAG
-	window.prepareChatReadiness()
+	chat := window.prepareChatReadiness()
+	deps.GoalAuthority = goalruntime.New(window.goalStore, nil)
 	v, serverURL := newRemoteViewTestServer(t, window)
 	client := &http.Client{Timeout: 5 * time.Second}
 	t.Cleanup(client.CloseIdleConnections)
@@ -116,6 +118,7 @@ func TestRemoteViewPromotesIndependentViewersOnTheirExistingSockets(t *testing.T
 	checkRemoteSavedChat(t, firstConnection.conn, first)
 	checkRemoteSavedChat(t, secondConnection.conn, second)
 	checkRemoteRetainedStop(t, h.Jobs, firstConnection.conn, first)
+	checkGoalRecovery := checkColdGoalControls(t, window, chat, deps, firstConnection.conn, secondConnection.conn, second)
 	if err := v.Publish(deps, ready); err == nil {
 		t.Fatal("Publish accepted chat-only readiness")
 	}
@@ -147,6 +150,7 @@ func TestRemoteViewPromotesIndependentViewersOnTheirExistingSockets(t *testing.T
 	if err := v.Publish(deps, ready); err == nil {
 		t.Fatal("Publish replaced the full graph")
 	}
+	checkGoalRecovery()
 	if err := v.Close(); err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/diaghost"
+	"github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/singleinstance"
@@ -38,6 +39,8 @@ type windowDeps struct {
 	store      *conversation.Store
 	standing   seam.Conversation
 	log        *slog.Logger
+
+	previousExit goals.PreviousExit
 	// activation carries an OS notification activation to the alerts authority
 	// once composition has built one (activation.go). Nil is a valid, unwired
 	// state: the host runs and receives no clicks.

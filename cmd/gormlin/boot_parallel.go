@@ -9,30 +9,23 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	goalstore "github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/usage"
 )
 
-// The stores boot needs before composition are independent of each other except
-// for two edges: loading child assignments needs the transcript store, and the
-// settle (which changes goal state) must finish before anything builds goals.
-// They run together:
+// The stores boot needs before composition run together. Child assignments
+// need the transcript store and command-job settlement.
 //
 //	T1 transcript store -> standing main
 //	T2 usage store
-//	T3 interrupted work (jobs, goals; from the jobs active set) -> child assignments (heads only, after T1)
+//	T3 interrupted command jobs (from the jobs active set) -> child assignments (heads only, after T1)
 //
 // None of them builds the jobs index: the settle reads the saved active set and
-// the unfinished goals, and the children are known from the head of each file.
+// the children are known from the head of each file.
 // The index and the full child load start after the first window is published
 // (boot_background.go).
 
-// settleGate is released exactly once, when the interrupted-work settle has
-// finished (successfully or not). The settle changes goal state
-// (crash_resume_count, active -> blocked), so nothing that reads or builds goals
-// may run before it succeeds.
-// It is a gate, never a lazy initializer: the settle always runs, once, at boot.
+// settleGate reports when prior command-job settlement finishes, including failure.
 type settleGate struct {
 	once sync.Once
 	done chan struct{}
@@ -54,7 +47,7 @@ func (g *settleGate) wait() error {
 // bootStoreStages are the stage bodies, as functions so the join can be tested.
 type bootStoreStages struct {
 	gate         *settleGate
-	settle       func() (stage string, err error) // jobs and goals settle from the jobs active set (boot_interrupted.go)
+	settle       func() (stage string, err error) // command jobs settle from the jobs active set (boot_interrupted.go)
 	usage        func() *usage.Store
 	transcripts  func() (*conversation.Store, error)
 	standing     func() (conversation.Standing, error)
@@ -263,10 +256,10 @@ func logBootSpan(log *slog.Logger, stage string, startedAt time.Duration, starte
 
 // realBootStoreStages binds the stage bodies to this boot's homes and authority.
 func realBootStoreStages(ctx context.Context, l *homes.Homes, authority *config.Authority, profile bootProfile,
-	windowOwner bool, previous goalstore.PreviousExit, log *slog.Logger) bootStoreStages {
+	windowOwner bool, log *slog.Logger) bootStoreStages {
 	return bootStoreStages{
 		gate:   newSettleGate(),
-		settle: func() (string, error) { return settleInterruptedWork(l, windowOwner, previous, log) },
+		settle: func() (string, error) { return settleInterruptedJobs(l, windowOwner, log) },
 		usage:  func() *usage.Store { return buildUsageStore(l, authority, log) },
 		transcripts: func() (*conversation.Store, error) {
 			return openBootTranscriptStore(l, authority.Current().Config, profile, log)

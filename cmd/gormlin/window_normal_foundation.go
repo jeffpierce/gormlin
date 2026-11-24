@@ -5,7 +5,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/contextbudget"
 	"github.com/jeffpierce/gormlin/internal/goalruntime"
-	goalstore "github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/providerhost"
 	"github.com/jeffpierce/gormlin/internal/requesttargets"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -64,9 +63,17 @@ func (c *normalComposition) goals(ctx context.Context) error {
 	w := c.w
 	d := c.d
 	sub := newSubstageTimer(w.log, "goals")
-	c.goalAuthority = goalstore.NewStore(d.homes, goalruntime.NewTargetResolver(w.store), w.log)
+	c.goalAuthority = w.goalStore
+	// Chat can already change a retained goal. The sweep rereads each file
+	// under that goal's writer lock before normal recovery can run.
+	if d.instance.Primary() {
+		count, err := c.goalAuthority.MarkInterruptedAtBoot(d.previousExit)
+		if err != nil {
+			return err
+		}
+		w.log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "goals-interrupted", "count", count)
+	}
 	sub.mark("goal_store")
-	w.store.SetInboxSourcePolicy(c.goalAuthority.InboxLifecycleCause)
 	c.normal.goals = goalruntime.New(c.goalAuthority, nil)
 	c.normal.goals.SetUsageReader(c.d.usage)
 	c.normal.goals.SetGoalChildAttributionSourceReader(w.store)

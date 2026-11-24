@@ -226,6 +226,7 @@ const (
 )
 
 type GoalReadQuery struct {
+	UnfinishedOnly   bool                  `json:"-"` // Saved-chat card only; avoid building the Jobs index.
 	GoalID           OpaqueID              `json:"goal_id,omitempty"`
 	PrincipalID      OpaqueID              `json:"principal_id"`
 	StandingAgentID  OpaqueID              `json:"standing_agent_id"`

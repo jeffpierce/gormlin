@@ -11,6 +11,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/dagcontrol"
+	"github.com/jeffpierce/gormlin/internal/goalruntime"
+	"github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/jobcontrol"
 	"github.com/jeffpierce/gormlin/internal/joblifecycle"
 	"github.com/jeffpierce/gormlin/internal/message"
@@ -44,6 +46,8 @@ type windowStartup struct {
 	sh                *shell.Shell
 	gate              *bridge.StartupSession
 	log               *slog.Logger
+	goalStore         *goals.Store
+	startupGoals      *goalruntime.Runtime
 	chatReady         *hostReady
 	chatPaint         *browserPaintGate
 	readyPostMu       sync.Mutex // preserves phase order for replaceable Ready on the page
