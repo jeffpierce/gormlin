@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/hostwire"
@@ -16,23 +17,51 @@ import (
 
 var ErrViewerRetired = errors.New("bridge: viewer retired")
 
-// ViewerSession owns a viewer router, subscription and transport, not shared work.
-// The host owns the endpoint and must stop its receive pump before cleanup.
-type ViewerSession struct {
-	mu               sync.Mutex
-	router           *Router
-	closer           io.Closer
-	deps             Deps
-	ready            hostwire.HostReady
-	fanout           *StateFanout
-	sub              *StateSubscription
-	started, retired bool
-	done             chan struct{}
-	cause            error
+type viewerPhase string
+
+const (
+	viewerPending viewerPhase = "pending"
+	viewerEarly   viewerPhase = "early"
+	viewerFull    viewerPhase = "full"
+	viewerClosed  viewerPhase = "closed"
+)
+
+type viewerIngress struct {
+	phase viewerPhase
+	deps  Deps
 }
 
-// NewViewerSession requires a transport whose Close is idempotent and unblocks posts.
+// ViewerSession owns a viewer router, subscription and transport. The host owns
+// the endpoint and shared work, and stops its receive pump before endpoint cleanup.
+type ViewerSession struct {
+	mu      sync.Mutex
+	ingress atomic.Pointer[viewerIngress]
+	router  *Router
+	closer  io.Closer
+	deps    Deps // immutable initial owners
+	ready   hostwire.HostReady
+	fanout  *StateFanout
+	sub     *StateSubscription
+	deliver chan struct{}
+	log     *slog.Logger
+	opened  time.Time
+	done    chan struct{}
+	cause   error
+}
+
+// NewViewerSession constructs a standalone full viewer. The transport must
+// enqueue Ready in wire order and support idempotent Close that unblocks delivery.
 func NewViewerSession(ch seam.PageChannel, deps Deps, ready hostwire.HostReady, fanout *StateFanout) (*ViewerSession, error) {
+	if err := validateNormalDeps(deps); err != nil {
+		return nil, err
+	}
+	if fanout == nil {
+		return nil, errors.New("bridge: host state fanout is required")
+	}
+	return newViewerSession(ch, deps, ready, fanout)
+}
+
+func newViewerSession(ch seam.PageChannel, deps Deps, ready hostwire.HostReady, fanout *StateFanout) (*ViewerSession, error) {
 	if ch == nil {
 		return nil, errors.New("bridge: viewer page channel is required")
 	}
@@ -40,75 +69,104 @@ func NewViewerSession(ch seam.PageChannel, deps Deps, ready hostwire.HostReady, 
 	if !ok {
 		return nil, errors.New("bridge: viewer transport must support Close to unblock delivery")
 	}
-	if err := validateNormalDeps(deps); err != nil {
-		return nil, err
-	}
-	if fanout == nil {
-		return nil, errors.New("bridge: host state fanout is required")
+	deps = cloneDeps(deps)
+	endpoint := *deps.Endpoint
+	deps.Endpoint = &endpoint
+	deps.ChatFirstPaint = nil
+	if ready.Endpoint != nil {
+		readyEndpoint := *ready.Endpoint
+		ready.Endpoint = &readyEndpoint
 	}
 	if deps.Log == nil {
 		deps.Log = slog.Default()
 	}
-	s := &ViewerSession{closer: closer, deps: deps, ready: ready, fanout: fanout, done: make(chan struct{})}
-	// Attach installs a host-lifetime browser extension subscription. Construct
-	// the same router without that host-owned side effect for this viewer.
-	s.router = &Router{ch: ch, log: deps.Log, viewerFrames: newViewerFrameStream(ch, deps)}
+	log := deps.Log.With("endpoint_id", endpoint.EndpointID, "host_incarnation", ready.HostIncarnation)
+	deps.Log = log
+	s := &ViewerSession{closer: closer, deps: deps, ready: ready, fanout: fanout,
+		log: log, opened: time.Now(), done: make(chan struct{}), deliver: make(chan struct{})}
+	// Attach would install a host-lifetime browser subscription. The viewer
+	// borrows those route owners while the desktop retains the subscription.
+	s.router = &Router{ch: ch, log: log, viewerFrames: newViewerFrameStream(ch, deps)}
 	s.router.setLanes(deps.Lanes)
+	s.ingress.Store(&viewerIngress{phase: viewerPending})
 	ch.OnPageMessage(s.handle)
 	return s, nil
 }
 
-// Start queues ready before subscribing and accepting ingress. The host must
-// not start the receive pump until Start succeeds.
+// Start posts the initial Ready and opens ingress. Start the receive pump after
+// this succeeds. Startup viewers can then Publish on that same live transport.
 func (s *ViewerSession) Start() error {
 	s.mu.Lock()
-	if s.retired {
+	var err error
+	switch s.ingress.Load().phase {
+	case viewerClosed:
 		s.mu.Unlock()
 		return ErrViewerRetired
-	}
-	if s.started {
+	case viewerEarly, viewerFull:
 		s.mu.Unlock()
 		return nil
 	}
-	kind, payload := OutboundWire(KindEvent, hostwire.SchemaHostReady, string(seam.NewOpaqueID()), s.ready)
-	err := s.router.ch.PostToPage(seam.ModuleBridge, kind, payload)
-	if err == nil {
-		s.sub, err = s.fanout.Subscribe(s.router, StateSubscriptionOptions{})
+	if s.fanout == nil {
+		err = s.postReadyLocked(s.ready)
+		if err == nil {
+			s.ingress.Store(&viewerIngress{phase: viewerEarly, deps: s.deps})
+		}
+	} else {
+		err = s.publishLocked(s.deps, s.ready, s.fanout)
 	}
-	if err == nil {
-		s.started = true
-		sub := s.sub
-		s.mu.Unlock()
-		go s.watch(sub)
-		s.deps.Log.Info("viewer.started", "module", "bridge", "receipt", true)
-		return nil
+	phase := s.ingress.Load().phase
+	if err != nil {
+		s.fenceLocked(err)
 	}
-	s.fenceLocked(err)
 	s.mu.Unlock()
-	s.deps.Log.Error("viewer.start_failed", "module", "bridge", "cause", err)
+	if err != nil {
+		return s.failPublication("start", err)
+	}
+	s.phaseReceipt("viewer.started", phase)
+	return nil
+}
+
+func (s *ViewerSession) postReadyLocked(ready hostwire.HostReady) error {
+	kind, payload := OutboundWire(KindEvent, hostwire.SchemaHostReady, string(seam.NewOpaqueID()), ready)
+	if err := s.router.ch.PostToPage(seam.ModuleBridge, kind, payload); err != nil {
+		return fmt.Errorf("bridge: viewer ready post: %w", err)
+	}
+	return nil
+}
+
+func (s *ViewerSession) phaseReceipt(msg string, phase viewerPhase, attrs ...any) {
+	fields := []any{"module", "bridge", "receipt", true, "phase", phase, "elapsed_ms", time.Since(s.opened).Milliseconds()}
+	s.log.Info(msg, append(fields, attrs...)...)
+}
+
+func (s *ViewerSession) failPublication(action string, err error) error {
+	s.phaseReceipt("viewer.ready_failed", viewerClosed, "action", action, "cause", err)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return errors.Join(fmt.Errorf("bridge: viewer start: %w", err), s.Retire(ctx))
+	return errors.Join(err, s.Retire(ctx))
 }
 
 func (s *ViewerSession) handle(kind string, raw json.RawMessage) {
-	s.mu.Lock()
-	admitted := s.started && !s.retired
-	s.mu.Unlock()
-	if !admitted {
-		s.deps.Log.Warn("viewer.ingress_refused", "module", "bridge", "cause", "viewer_not_started_or_retired")
-		return
+	route := s.ingress.Load()
+	switch route.phase {
+	case viewerEarly:
+		s.handleEarly(kind, raw, route.deps)
+	case viewerFull:
+		// A request admitted here belongs to shared lanes and may outlive the viewer.
+		s.router.handle(kind, raw, route.deps)
+	default:
+		s.phaseReceipt("viewer.ingress_refused", route.phase, "cause", "viewer_not_started_or_retired")
 	}
-	// A request admitted here belongs to shared lanes and may outlive the viewer.
-	s.router.handle(kind, raw, s.deps)
 }
 
 // Done is the ingress fence, not completion of transport cleanup.
 func (s *ViewerSession) Done() <-chan struct{} { return s.done }
 func (s *ViewerSession) Err() error            { s.mu.Lock(); defer s.mu.Unlock(); return s.cause }
+
 func (s *ViewerSession) fenceLocked(cause error) {
-	if !s.retired {
-		s.retired, s.cause = true, cause
+	if s.ingress.Load().phase != viewerClosed {
+		s.ingress.Store(&viewerIngress{phase: viewerClosed})
+		s.cause = cause
 		s.router.viewerFrames.stop()
 		close(s.done)
 	}
@@ -117,18 +175,21 @@ func (s *ViewerSession) fenceLocked(cause error) {
 func (s *ViewerSession) watch(sub *StateSubscription) {
 	<-sub.Done()
 	cause := sub.Err()
+	if cause == nil {
+		cause = ErrStateSubscriberClosed
+	}
 	s.mu.Lock()
-	alreadyRetired := s.retired
+	alreadyRetired := s.ingress.Load().phase == viewerClosed
 	s.fenceLocked(cause)
 	s.mu.Unlock()
 	if alreadyRetired {
 		return
 	}
-	s.deps.Log.Info("viewer.subscription_stopped", "module", "bridge", "cause", cause)
+	s.phaseReceipt("viewer.subscription_stopped", viewerClosed, "cause", cause)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := s.Retire(ctx); err != nil {
-		s.deps.Log.Error("viewer.cleanup_retry_required", "module", "bridge", "cause", err)
+		s.log.Error("viewer.cleanup_retry_required", "module", "bridge", "cause", err)
 	}
 }
 
@@ -146,7 +207,7 @@ func (s *ViewerSession) Retire(ctx context.Context) error {
 		sub.Stop()
 	}
 	if err := s.closer.Close(); err != nil {
-		s.deps.Log.Error("viewer.transport_close_failed", "module", "bridge", "cause", err)
+		s.log.Error("viewer.transport_close_failed", "module", "bridge", "cause", err)
 		return s.retireError(fmt.Errorf("bridge: viewer transport close: %w", err))
 	}
 	if sub != nil {
@@ -156,7 +217,7 @@ func (s *ViewerSession) Retire(ctx context.Context) error {
 			return s.retireError(fmt.Errorf("bridge: viewer delivery join: %w", ctx.Err()))
 		}
 	}
-	s.deps.Log.Info("viewer.retired", "module", "bridge", "receipt", true)
+	s.phaseReceipt("viewer.retired", viewerClosed)
 	return nil
 }
 

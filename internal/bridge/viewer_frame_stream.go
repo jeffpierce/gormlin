@@ -19,6 +19,7 @@ type viewerFrameStream struct {
 	mu      sync.Mutex
 	watched seam.AttachmentCoordinate
 	after   int64
+	sink    seam.StateChangeSink
 }
 
 func newViewerFrameStream(ch seam.PageChannel, deps Deps) *viewerFrameStream {
@@ -27,17 +28,13 @@ func newViewerFrameStream(ch seam.PageChannel, deps Deps) *viewerFrameStream {
 }
 
 func (s *viewerFrameStream) stop() {
-	if s != nil {
-		s.mu.Lock()
-		s.cancel()
-		s.mu.Unlock()
-	}
+	s.cancel()
 }
 
-func (s *viewerFrameStream) watch(reply seam.ConversationHydrationReply) bool {
+func (s *viewerFrameStream) watch(reply seam.ConversationHydrationReply) {
 	a := reply.Attachment
 	if a.Closed || a.AttachmentID == "" || a.EndpointID != s.deps.Endpoint.EndpointID {
-		return false
+		return
 	}
 	coord := seam.AttachmentCoordinate{
 		Endpoint: *s.deps.Endpoint, AttachmentID: a.AttachmentID,
@@ -46,14 +43,29 @@ func (s *viewerFrameStream) watch(reply seam.ConversationHydrationReply) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ctx.Err() != nil {
-		return false
+		return
 	}
 	if s.watched == coord {
 		s.after = max(s.after, reply.SnapshotSequence)
 	} else {
 		s.watched, s.after = coord, reply.SnapshotSequence
 	}
-	return true
+	s.wakeLocked()
+}
+
+// Catch up frames committed between early hydration and full subscription.
+// watch and enable share the same cursor regardless of which runs first.
+func (s *viewerFrameStream) enable(sink seam.StateChangeSink) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sink = sink
+	s.wakeLocked()
+}
+
+func (s *viewerFrameStream) wakeLocked() {
+	if s.sink != nil && s.watched.AttachmentID != "" {
+		s.sink.Changed(seam.StateTopicConversationFrames, string(s.watched.ConversationID), s.after)
+	}
 }
 
 // deliver runs on the viewer's state-publisher worker. The journal append

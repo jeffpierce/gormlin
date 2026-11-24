@@ -17,6 +17,13 @@ const (
 // batch's backoff, and only this worker owns timers and synchronous posts.
 func (p *statePublisher) run() {
 	defer p.workers.Done()
+	if p.deliveryReady != nil {
+		select {
+		case <-p.stop:
+			return
+		case <-p.deliveryReady:
+		}
+	}
 	delay, retry := StatePushWindow, stateRetryInitial
 	for {
 		timer := time.NewTimer(delay)
