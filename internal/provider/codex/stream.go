@@ -18,6 +18,7 @@ func (a *Adapter) awaitTurn(ctx context.Context, log *slog.Logger, sink seam.Str
 	reports := newAssistantReportTracker()
 	signals := newTurnSignals()
 	signals.context.threshold = threadCompactionFor(req.ContextBudget)
+	signals.quiet = newQuietWatch(time.Now())
 	turn := turnEmitter{a: a, log: log, session: session, sink: sink, seq: &seq, messageID: messageID, evidence: &evidence, signals: signals,
 		ctx: ctx, media: req.ModelMedia, binding: req.Binding, codexVersion: codexVersionOf(a.transport),
 		conversationID: string(req.Command.ConversationID)}
@@ -52,6 +53,11 @@ func (a *Adapter) awaitTurn(ctx context.Context, log *slog.Logger, sink seam.Str
 			timer.Stop()
 		}
 	}()
+	// The quiet tick lives in this select so its card emits share seq with
+	// every other event of the turn: one goroutine, one writer.
+	quietTicker := time.NewTicker(quietTickCadence)
+	defer quietTicker.Stop()
+	quietTick := quietTicker.C
 	releaseMessage := inboundMessageReleaseScope()
 	defer releaseMessage(nil)
 	for {
@@ -64,11 +70,25 @@ func (a *Adapter) awaitTurn(ctx context.Context, log *slog.Logger, sink seam.Str
 			if err := host.complete(a, done, sink, &seq, messageID); err != nil {
 				return a.protocolFailure(session, sink, &seq, messageID, "host_tool_completion_failed", err)
 			}
+			// Time spent running a host tool is not the model being quiet.
+			if err := signals.quiet.progressed(turn, time.Now()); err != nil {
+				exit := turn.exit(fmt.Errorf("codex: emit quiet status: %w", err))
+				return exit.out, exit.err
+			}
+		case now := <-quietTick:
+			toolBusy := len(native.pending) > 0 || host.inFlight > 0
+			if err := signals.quiet.tick(turn, now, toolBusy); err != nil {
+				exit := turn.exit(fmt.Errorf("codex: emit quiet status: %w", err))
+				return exit.out, exit.err
+			}
 		case <-terminalWait:
 			log.Warn("codex: interrupt terminal wait expired", "receipt", true, "thread_id", session.ProviderSessionID, "turn_id", session.ProviderTurnID, "terminal_proven", false, "result", "terminal_wait_expired", "effect", "turn ends as an error; Codex may still be running it")
 			return seam.DispatchOutcome{ProviderSession: session, Usage: signals.usage, Evidence: evidence}, fmt.Errorf("codex: interrupt terminal was not observed")
 		case <-cancelCh:
 			cancelCh = nil
+			// The operator stopped the turn: stop counting quiet time while the
+			// interrupt settles; turn/completed closes the card via settle.
+			quietTick = nil
 			interruptErr := host.interruptTurn(a)
 			if interruptErr != nil {
 				evidence = append(evidence, seam.Evidence{
@@ -127,7 +147,7 @@ func (a *Adapter) awaitTurn(ctx context.Context, log *slog.Logger, sink seam.Str
 				continue
 			}
 			if err := turn.progressed(msg.Method); err != nil {
-				exit := turn.exit(fmt.Errorf("codex: emit retry recovery: %w", err))
+				exit := turn.exit(fmt.Errorf("codex: emit progress status: %w", err))
 				return exit.out, exit.err
 			}
 			switch msg.Method {

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -26,6 +27,9 @@ type turnSignals struct {
 	// context follows each request against the thread's automatic
 	// compaction threshold (native_compaction_watch.go).
 	context compactionWatch
+	// quiet shows 'Waiting on OpenAI' when the turn makes no model progress
+	// (stream_quiet.go). awaitTurn ticks it; progressed and settle feed it.
+	quiet quietWatch
 }
 
 func newTurnSignals() *turnSignals {
@@ -60,15 +64,19 @@ func (e turnEmitter) coordinates(extra ...any) []any {
 	return append([]any{"thread_id", e.session.ProviderSessionID, "turn_id", e.session.ProviderTurnID}, extra...)
 }
 
-// progressed closes an open retry card once Codex produces new turn output:
-// the retry worked, and the card says so instead of silently vanishing.
+// progressed runs on every in-turn notification. Model output restarts the
+// quiet clock (closing an open 'Waiting on OpenAI' card) and closes an open
+// retry card: the retry worked, and the card says so instead of vanishing.
 func (e turnEmitter) progressed(method string) error {
-	if !e.signals.retry.open {
-		return nil
-	}
 	switch method {
 	case notifyAgentMessageDelta, notifyItemStarted, notifyItemCompleted, notifyReasoningSummaryDelta, notifyReasoningTextDelta:
 	default:
+		return nil
+	}
+	if err := e.signals.quiet.progressed(e, time.Now()); err != nil {
+		return err
+	}
+	if !e.signals.retry.open {
 		return nil
 	}
 	e.log.Info("codex: provider retry recovered", e.coordinates("retries", e.signals.retries, "observed_method", method)...)
@@ -222,6 +230,9 @@ func planCardText(steps []PlanStep) string {
 
 // settle closes live cards before the terminal event so none is left running.
 func (e turnEmitter) settle(status string) error {
+	if err := e.signals.quiet.settle(e, time.Now()); err != nil {
+		return err
+	}
 	if e.signals.retry.open {
 		if err := e.a.closeStatusCard(e.sink, e.seq, e.messageID, &e.signals.retry,
 			"Codex ended the turn ("+status+") after "+retryCount(e.signals.retries)+"."); err != nil {
