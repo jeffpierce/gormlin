@@ -68,3 +68,30 @@
 .layout[data-shell-mode='compact'][data-density='compact'] .gormlinComposer__bindingChipText { line-height: normal; }
 .layout[data-shell-mode='compact'][data-density='compact'] .gormlinComposer__bindingChipSelect,
 .layout[data-shell-mode='compact'][data-density='compact'] .gormlinComposer__effortChipSelect { font-size: var(--font-size-11-5); line-height: normal; }
+
+.gormlinComposer__actions { display: contents; }
+
+/* Keep the writing surface independent of the number of available actions. */
+@container (max-width: 440px) {
+  .gormlinComposer .gormlinComposer__field {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .gormlinComposer .gormlinComposer__textarea {
+    flex: 0 0 auto;
+    width: 100%;
+    max-height: min(200px, 30dvh);
+  }
+
+  .gormlinComposer__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-sm);
+    padding-block: var(--space-xs);
+  }
+
+  .gormlinComposer__actions .gormlinComposer__send { margin-inline-start: auto; }
+}

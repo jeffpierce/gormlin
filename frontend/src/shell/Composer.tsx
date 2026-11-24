@@ -196,41 +196,43 @@ export function Composer({
             onPointer={(kind, pointerType, trusted) => observeFocus(kind === 'down' ? 'pointerdown-settled' : 'pointerup-settled', pointerType.slice(0, 64) || 'none', trusted)}
             onEdit={() => { if (!inputProbe.current.changeSeen) { inputProbe.current.changeSeen = true; recordDiagnosticMetadata('composer.change.received', { focused: document.activeElement === fieldRef.current }); } }}
           />
-          <button
-            type="button"
-            className="gormlinComposer__iconButton gormlinComposer__attach target-size"
-            aria-label={attachLabel}
-            title={attachLabel}
-            data-image-input={imageInput?.support}
-            aria-describedby={attachDisabled ? attachReasonId : undefined}
-            disabled={attachDisabled}
-            onClick={() => { const capture = onAttach?.() ?? null; chooserCapture.current = capture; attachReceipt('picker_click', { capture: capture !== null }); if (capture !== null) fileInputRef.current?.click(); }}
-          >
-            <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-              <path d="M12.8 8.2 8.3 12.7a2.6 2.6 0 1 1-3.7-3.7l5-5a1.8 1.8 0 1 1 2.6 2.6l-5 5a1 1 0 1 1-1.4-1.4l4.3-4.3" />
-            </svg>
-          </button>
-          <input ref={fileInputRef} type="file" multiple hidden onChange={(event) => {
-            attachReceipt('picker_change', { delivered: event.target.files?.length ?? 0, capture: chooserCapture.current !== null });
-            if (event.target.files !== null && event.target.files.length > 0) onImagePasteFeedback?.(onImageFiles?.(Array.from(event.target.files), chooserCapture.current) ?? null);
-            chooserCapture.current = null; event.target.value = '';
-          }} />
-          {besideSend}
-          <ComposerQueueJump visible={interruptHint} canSendNow={!sendDisabled} onSendNow={() => commitSend(true)} onStop={onStop} />
-          <button
-            type="button"
-            className="gormlinComposer__iconButton gormlinComposer__send target-size"
-            aria-label={stopAction ? 'Stop current chat' : inbox?.busy ? 'Send message to the running agent' : 'Send message'}
-            title={stopAction ? 'Stop' : sendDisabled && sendReason !== undefined ? sendReason : interruptHint ? `Send: ${INTERRUPT_HINT}` : 'Send'}
-            aria-describedby={sendDescribedBy}
-            disabled={sendDisabled}
-            onClick={() => stopAction ? onStop?.() : commitSend()}
-          >
-            <svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-              {stopAction ? <rect x="4" y="4" width="10" height="10" rx="1" fill="currentColor" stroke="none" />
-                : <path d={inbox?.busy ? 'M4 9h10M9 4v10' : 'M3 9h11M9.6 4.4 14.2 9l-4.6 4.6'} />}
-            </svg>
-          </button>
+          <div className="gormlinComposer__actions">
+            <button
+              type="button"
+              className="gormlinComposer__iconButton gormlinComposer__attach target-size"
+              aria-label={attachLabel}
+              title={attachLabel}
+              data-image-input={imageInput?.support}
+              aria-describedby={attachDisabled ? attachReasonId : undefined}
+              disabled={attachDisabled}
+              onClick={() => { const capture = onAttach?.() ?? null; chooserCapture.current = capture; attachReceipt('picker_click', { capture: capture !== null }); if (capture !== null) fileInputRef.current?.click(); }}
+            >
+              <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <path d="M12.8 8.2 8.3 12.7a2.6 2.6 0 1 1-3.7-3.7l5-5a1.8 1.8 0 1 1 2.6 2.6l-5 5a1 1 0 1 1-1.4-1.4l4.3-4.3" />
+              </svg>
+            </button>
+            <input ref={fileInputRef} type="file" multiple hidden onChange={(event) => {
+              attachReceipt('picker_change', { delivered: event.target.files?.length ?? 0, capture: chooserCapture.current !== null });
+              if (event.target.files !== null && event.target.files.length > 0) onImagePasteFeedback?.(onImageFiles?.(Array.from(event.target.files), chooserCapture.current) ?? null);
+              chooserCapture.current = null; event.target.value = '';
+            }} />
+            {besideSend}
+            <ComposerQueueJump visible={interruptHint} canSendNow={!sendDisabled} onSendNow={() => commitSend(true)} onStop={onStop} />
+            <button
+              type="button"
+              className="gormlinComposer__iconButton gormlinComposer__send target-size"
+              aria-label={stopAction ? 'Stop current chat' : inbox?.busy ? 'Send message to the running agent' : 'Send message'}
+              title={stopAction ? 'Stop' : sendDisabled && sendReason !== undefined ? sendReason : interruptHint ? `Send: ${INTERRUPT_HINT}` : 'Send'}
+              aria-describedby={sendDescribedBy}
+              disabled={sendDisabled}
+              onClick={() => stopAction ? onStop?.() : commitSend()}
+            >
+              <svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                {stopAction ? <rect x="4" y="4" width="10" height="10" rx="1" fill="currentColor" stroke="none" />
+                  : <path d={inbox?.busy ? 'M4 9h10M9 4v10' : 'M3 9h11M9.6 4.4 14.2 9l-4.6 4.6'} />}
+              </svg>
+            </button>
+          </div>
         </div>
 
         {hintText !== '' ? <p className="gormlinComposer__hint" id={hintId}>{hintText}</p> : null}
