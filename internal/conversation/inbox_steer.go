@@ -25,7 +25,7 @@ func (s *Store) PrepareInboxSteer(ctx context.Context, conversation, operation, 
 	}
 	r := f.inbox[item]
 	if r == nil || r.item.ConversationID != conversation || r.item.State != seam.InboxStatePending ||
-		r.claim != nil || r.rehome != nil {
+		r.mutating || r.claim != nil || r.rehome != nil {
 		return false, nil
 	}
 	f.prepareInboxItemsLocked(ctx, []seam.InboxItem{r.item}, operation, "tool_round", 1)

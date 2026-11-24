@@ -146,19 +146,23 @@ func requireNoSiblingDispatch(ctx context.Context, conversation, operation seam.
 	return nil
 }
 
-// removeInboxWorkingTurn deletes the unconsumed tool-round working turn
-// (operation, sequence) an inbox item prepared. An absent turn is no change.
-func removeInboxWorkingTurn(_ context.Context, operation seam.OpaqueID, sequence uint64) error {
+// removeInboxWorkingTurn rolls back the unconsumed working turn linked to
+// this item. An inline steer may share a sequence with an unrelated turn.
+func removeInboxWorkingTurn(operation seam.OpaqueID, sequence uint64, item seam.OpaqueID) {
 	work.mu.Lock()
 	defer work.mu.Unlock()
 	turns := work.turns[operation]
 	for i, t := range turns {
-		if t.turn.Sequence == sequence {
-			work.turns[operation] = append(turns[:i:i], turns[i+1:]...)
-			return nil
+		if t.turn.Sequence != sequence {
+			continue
+		}
+		for _, link := range t.turn.ControlLinks {
+			if link.InboxItemID == item {
+				work.turns[operation] = append(turns[:i:i], turns[i+1:]...)
+				return
+			}
 		}
 	}
-	return nil
 }
 
 // joinCommandAdmitted reports whether a command id already belongs to a

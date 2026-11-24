@@ -142,9 +142,8 @@ func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operati
 	var dispatchedAt *time.Time
 	for {
 		f.mu.Lock()
-		var ok bool
-		r, ok = f.inbox[id]
-		if !ok || !((r.item.State == "preparing" && r.item.OperationID == operationID) || (r.item.State == "pending" && operationID == "")) {
+		r = f.inbox[id]
+		if !ownsInboxDelivery(r, operationID) {
 			f.mu.Unlock()
 			return false, seam.InboxItem{}, nil
 		}
@@ -207,38 +206,65 @@ func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operati
 		break
 	}
 	defer f.mu.Unlock()
-	dropTurn := (state == "pending" || (state == "failed" && !inboxDeliveryUncertain(cause))) && r.item.State == "preparing" && r.item.Boundary == "tool_round"
-	sequence := r.item.Sequence
-	if dropTurn {
-		// No request was handed off. Remove only this unconsumed correction
-		// row; completed provider/tool work before it remains immutable.
-		if err := removeInboxWorkingTurn(ctx, operationID, sequence); err != nil {
-			return false, seam.InboxItem{}, err
-		}
+	// Releasing a stuck claim can itself restore the row to pending.
+	if !ownsInboxDelivery(r, operationID) {
+		return false, seam.InboxItem{}, nil
 	}
-	if r.durable && state == "failed" {
-		// A failed item stays visible until dismissed but is never replayed.
-		files, err := settledFiles(s.transcriptFiles)
-		if err != nil {
-			return false, seam.InboxItem{}, err
-		}
-		if err := appendInboxSettledContext(ctx, files, r.item.ConversationID, r.item.ItemID, cause); err != nil {
-			return false, seam.InboxItem{}, err
-		}
-	}
+	item, durable := r.item, r.durable
+	started := time.Now()
 	if state == "failed" || state == "cancelled" || state == "removed" {
-		if err := s.supersedeGoalWake(ctx, r.item); err != nil {
-			return false, seam.InboxItem{}, err
-		}
-		if err := s.supersedeJobWake(ctx, r.item); err != nil {
+		err := inboxMutationIO(f, r, func() error {
+			return s.persistInboxDelivery(ctx, item, durable, state, cause)
+		})
+		if err != nil {
+			s.log.Warn("conversation.inbox.delivery_write_failed", "module", "conversation", "conversation_id", item.ConversationID,
+				"item_id", id, "operation_id", operationID, "delivery_attempt_id", r.attempt, "state", state,
+				"delivery_cause", cause, "cause", err.Error(), "append_ms", time.Since(started).Milliseconds())
 			return false, seam.InboxItem{}, err
 		}
 	}
-	r.item.State, r.item.OperationID, r.item.Cause, r.item.Revision = state, operationID, cause, r.item.Revision+1
+	if f.inbox[id] != r || r.item.Revision != item.Revision {
+		err := inboxClaimBatchChanged()
+		s.log.Warn("conversation.inbox.delivery_owner_changed", "module", "conversation", "conversation_id", item.ConversationID,
+			"item_id", id, "operation_id", operationID, "revision", item.Revision, "cause", err.Error())
+		return false, seam.InboxItem{}, err
+	}
+	dropTurn := (state == "pending" || (state == "failed" && !inboxDeliveryUncertain(cause))) && item.State == "preparing" && item.Boundary == "tool_round"
+	if dropTurn {
+		// Roll back only the unconsumed input linked to this item. The working
+		// turn store is in memory. Failed persistence leaves the owner intact.
+		removeInboxWorkingTurn(operationID, item.Sequence, id)
+	}
+	r.item.State, r.item.OperationID, r.item.Cause, r.item.Revision = state, operationID, cause, item.Revision+1
 	if state == "pending" {
 		r.item.OperationID, r.item.Boundary, r.item.Sequence, r.attempt = "", "", 0, ""
 	}
-	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(r.item.ConversationID), 0)
+	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(item.ConversationID), 0)
 	s.finishInboxControl(r.item, dispatchedAt)
+	s.log.Debug("conversation.inbox.delivery_published", "module", "conversation", "conversation_id", item.ConversationID,
+		"item_id", id, "operation_id", operationID, "delivery_attempt_id", r.attempt, "state", state,
+		"revision", r.item.Revision, "cause", cause, "append_ms", time.Since(started).Milliseconds())
 	return true, r.item, nil
+}
+
+func ownsInboxDelivery(r *inboxRecord, operationID seam.OpaqueID) bool {
+	return r != nil && ((r.item.State == "preparing" && r.item.OperationID == operationID) || (r.item.State == "pending" && operationID == ""))
+}
+
+// persistInboxDelivery runs with the exact row reserved and flight.mu free.
+func (s *Store) persistInboxDelivery(ctx context.Context, item seam.InboxItem, durable bool, state seam.InboxState, cause string) error {
+	if durable && state == "failed" {
+		// A failed item stays visible until dismissed but is never replayed.
+		files, err := settledFiles(s.transcriptFiles)
+		if err != nil {
+			return err
+		}
+		if err := appendInboxSettledContext(ctx, files, item.ConversationID, item.ItemID, cause); err != nil {
+			return err
+		}
+	}
+	if err := s.supersedeGoalWake(ctx, item); err != nil {
+		return err
+	}
+	return s.supersedeJobWake(ctx, item)
 }
