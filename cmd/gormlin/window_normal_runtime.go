@@ -91,8 +91,8 @@ func (c *normalComposition) runtime(ctx context.Context) error {
 	w.registry.MustMountFamily(tools.JobsFamily, tools.Member{Prefix: "worker_", Def: toolsworkercontrol.Definition(), Handler: toolsworkercontrol.Handler(c.normal.authority)})
 	c.normal.imports = imageimport.New(w.ctx, w.objects, w.log)
 	c.normal.browser = newBrowserWiring(d.gate, w.sh, w.log)
-	// Created here, before any goroutine can read it: Publish arms it and the chat's first paint closes it.
-	c.normal.browser.startupState.paint = newBrowserPaintGate(w.log, browserPaintTimeout)
+	// Retain a desktop paint reported while provider composition was still running.
+	c.normal.browser.startupState.paint = w.chatPaint
 	sub.mark("worker_tools_imports_browser_object")
 	var teamsInventory *modeldiscovery.Authority
 	if w.providers != nil {

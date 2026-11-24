@@ -68,7 +68,7 @@ func (w *windowStartup) composeNormalLocalModels(d windowDeps) *onboardinglocal.
 
 func (w *windowStartup) finishNormalReady(d windowDeps, normal *windowNormal, usageMetadata map[seam.OpaqueID]seam.UsageBindingMetadata, globalWork seam.GlobalWorkReader) error {
 	var err error
-	normal.ready, err = buildHostReady(d, usageMetadata, w.registry.Definitions(), globalWork)
+	normal.ready, err = buildHostReady(d, w.chatReady.HostIncarnation, usageMetadata, w.registry.Definitions(), globalWork)
 	if err != nil {
 		return err
 	}

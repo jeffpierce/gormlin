@@ -176,6 +176,8 @@ type Deps struct {
 	// is logged and acknowledged only. It runs on the request goroutine, so it
 	// must return at once.
 	ChatFirstPaint ChatFirstPaintHandler
+	// ChatOnly serves saved history while the live model owners are starting.
+	ChatOnly bool
 }
 
 // ChatFirstPaintHandler receives the conversation id and the scalar fields the

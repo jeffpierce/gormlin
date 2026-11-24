@@ -48,23 +48,25 @@ func (s *Store) HydrateConversation(ctx context.Context, request seam.Conversati
 	}
 	transcriptMS := time.Since(began).Milliseconds()
 
-	preference := s.readAgentModelPreference(ctx, coord.Endpoint, attachment.ConversationID)
-	choice, err := readModelChoice(ctx, attachment.ConversationID, preference, s.log)
-	if err != nil {
-		return out, err
+	if !request.SkipModelChoice {
+		preference := s.readAgentModelPreference(ctx, coord.Endpoint, attachment.ConversationID)
+		choice, err := readModelChoice(ctx, attachment.ConversationID, preference, s.log)
+		if err != nil {
+			return out, err
+		}
+		out.ModelChoice = &choice
+		s.log.Debug("conversation.model_choice.hydrated", "module", "conversation", "conversation_id", attachment.ConversationID,
+			"source", choice.Source, "revision", choice.Revision)
 	}
-	out.ModelChoice = &choice
 	out.Dispatches, err = dispatchStates(ctx, coord)
 	if err != nil {
 		return out, err
 	}
-	s.log.Debug("conversation.model_choice.hydrated", "module", "conversation", "conversation_id", attachment.ConversationID,
-		"source", choice.Source, "revision", choice.Revision)
 	s.log.Debug("conversation.hydrated", "module", "conversation", "conversation_id", attachment.ConversationID,
 		"attachment_id", attachment.AttachmentID, "snapshot_sequence", out.SnapshotSequence, "pending_frames", len(out.PendingFrames),
 		"generation", out.Transcript.Conversation.Generation, "unresolved_dispatches", len(out.Dispatches),
 		"paged_history", request.PagedHistory, "history_items", len(page.Items), "has_older", page.OlderCursor != "",
-		"transcript_ms", transcriptMS, "total_ms", time.Since(began).Milliseconds())
+		"model_choice_deferred", request.SkipModelChoice, "transcript_ms", transcriptMS, "total_ms", time.Since(began).Milliseconds())
 	return out, nil
 }
 

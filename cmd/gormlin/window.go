@@ -135,7 +135,9 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	go func() { defer w.workers.Done(); w.watchShellChannelRetirement(host) }()
 	defer timedTeardown(log, "provider-host", func() { err = errors.Join(err, closeHostProviders(w.providers, log)) },
 		func() []any { return w.providers.ShutdownProgress() })
+	chat := w.prepareChatReadiness()
 	w.gate = bridge.AttachStartup(sh, bridge.StartupDeps{
+		Chat:          &chat,
 		ComputerUse:   computer,
 		Endpoint:      &w.surface.Endpoint,
 		ProviderAdmin: w, HostDiagnostics: d.diagnostics,
@@ -197,11 +199,11 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 		recordWindowStartupFailure(log, "window-diagnostics", err)
 		return "", errors.Join(err, w.shutdown())
 	}
+	w.repost()
 	// Providers open only once the login environment capture has had its bounded wait (boot_environment_wait.go).
 	w.startAutomaticStartupAfterEnvironment()
 	w.startRecoveryObservers()
 	w.startGoalCheckIns()
-	w.repost()
 	return w.runWindowLifetime(quitContext, host, exitAfterSeconds, recovery.Lost(), d.activation.restart)
 }
 

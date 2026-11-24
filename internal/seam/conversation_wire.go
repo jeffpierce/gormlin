@@ -27,7 +27,8 @@ const (
 // open attachment.
 type ConversationHydrateRequest struct {
 	AttachmentCoordinate
-	PagedHistory bool `json:"paged_history,omitempty"`
+	PagedHistory    bool `json:"paged_history,omitempty"`
+	SkipModelChoice bool `json:"-"` // Host-owned while the live model projection starts.
 }
 
 // ConversationFramesRequest reads the public frames after a sequence.

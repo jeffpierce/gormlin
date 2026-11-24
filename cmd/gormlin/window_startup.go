@@ -37,6 +37,9 @@ type windowStartup struct {
 	sh                *shell.Shell
 	gate              *bridge.StartupSession
 	log               *slog.Logger
+	chatReady         *hostReady
+	chatPaint         *browserPaintGate
+	readyPostMu       sync.Mutex // preserves phase order for replaceable Ready on the page
 	finalizeMu        sync.Mutex
 	finalized         bool
 	mu                sync.RWMutex
@@ -135,7 +138,8 @@ func (w *windowStartup) finalize(ctx context.Context) (err error) {
 	c.stage = "ready"
 	w.log.Info("window receipt", "module", "cli", "receipt", true, "stage", "host-ready",
 		"config_revision", d.rev.Revision, "bindings", len(normal.ready.Bindings),
-		"conversation_id", string(d.standing.ConversationID), "ready_reposted", false,
+		"conversation_id", string(d.standing.ConversationID), "endpoint_id", w.surface.Endpoint.EndpointID,
+		"host_incarnation", normal.ready.HostIncarnation, "ready_reposted", false,
 		"elapsed_ms_since_process_start", bootClock.sinceProcessStart().Milliseconds())
 	if w.d.afterReady != nil {
 		go w.d.afterReady()
@@ -144,7 +148,7 @@ func (w *windowStartup) finalize(ctx context.Context) (err error) {
 	if w.d.flags.remoteListen != "" && normal.remote == nil {
 		normal.remote = startRemoteView(w, normal, w.d.flags.remoteListen)
 	}
-	w.postNormal(normal)
+	w.repost()
 	w.startAfterPublish(normal, c)
 	return nil
 }
@@ -156,9 +160,16 @@ func (w *windowStartup) repost() {
 		return
 	}
 	w.reposts.Add(1)
-	normal, published := w.normal, w.published
 	w.mu.Unlock()
 	defer w.reposts.Done()
+	w.readyPostMu.Lock()
+	defer w.readyPostMu.Unlock()
+	w.mu.RLock()
+	normal, published, closing := w.normal, w.published, w.closing
+	w.mu.RUnlock()
+	if closing {
+		return
+	}
 	if published {
 		w.postNormal(normal)
 		return
@@ -166,6 +177,7 @@ func (w *windowStartup) repost() {
 	if err := w.gate.PostState(w.startup.Status()); err != nil {
 		w.log.Error("startup state post failed", "module", "bridge", "receipt", true, "cause_type", "page_state_post_failed", "cause", err.Error(), "effect", "page_shows_stale_startup_state")
 	}
+	w.postChatReady()
 }
 
 func (w *windowStartup) postNormal(normal *windowNormal) {

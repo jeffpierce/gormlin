@@ -66,7 +66,9 @@ func (b *browserWiring) StartAttempt(ctx, lifetime context.Context, reg *tools.R
 		return nil
 	}
 	args := startupArgs{reg, dataRoot, standingID, homepage}
-	hold := state.paint != nil && !state.paint.isOpen()
+	// Restore and navigation belong to the deferred owner even if the desktop
+	// has already painted while the normal services were composing.
+	hold := state.paint != nil
 	return b.runStartupSteps(ctx, lifetime, b.startupSteps(ctx, lifetime, args), hold, args)
 }
 

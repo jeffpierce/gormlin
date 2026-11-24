@@ -26,11 +26,20 @@ func waitCause(t *testing.T, g *browserPaintGate) string {
 	return cause
 }
 
-func TestPaintGateOpensOnFirstPaint(t *testing.T) {
+func (g *browserPaintGate) isOpen() bool {
+	select {
+	case <-g.open:
+		return true
+	default:
+		return false
+	}
+}
+
+func TestPaintGateRetainsFirstPaintBeforeArming(t *testing.T) {
 	log, buf := gateLog()
 	g := newBrowserPaintGate(log, time.Minute)
+	g.Paint("conv", map[string]any{"surface": "desktop", "outcome": "ok"})
 	g.Arm()
-	go g.Paint("conv", map[string]any{"surface": "desktop", "outcome": "ok"})
 	if cause := waitCause(t, g); cause != browserReleasePaint {
 		t.Fatalf("cause = %q, want paint", cause)
 	}

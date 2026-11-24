@@ -200,6 +200,7 @@ func transcriptPage(t seam.Transcript) seam.TranscriptPage {
 }
 
 func hydrateConversation(ctx context.Context, q seam.ConversationHydrateRequest, deps Deps, log *slog.Logger) (seam.ConversationHydrationReply, error) {
+	q.SkipModelChoice = deps.ChatOnly
 	h, err := deps.Journal.HydrateConversation(ctx, q)
 	if err != nil {
 		return seam.ConversationHydrationReply{}, err

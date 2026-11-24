@@ -56,9 +56,11 @@ type HostReadyTool struct {
 	Description string `json:"description"`
 }
 
-// HostReady is the gormlin.host.ready.v1 payload posted to the page once the
-// shell, the message authority, and the standing conversation are all live.
+// HostReady is the gormlin.host.ready.v1 payload. The desktop may receive its
+// saved-chat owners before the full host publishes on the same incarnation.
 type HostReady struct {
+	// ChatOnly marks first publication while provider and other owners are still composing.
+	ChatOnly             bool                         `json:"chat_only,omitempty"`
 	HostIncarnation      string                       `json:"host_incarnation,omitempty"`
 	ImageImportAvailable bool                         `json:"image_import_available"`
 	Endpoint             *seam.SurfaceEndpoint        `json:"endpoint,omitempty"`

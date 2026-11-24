@@ -115,13 +115,3 @@ func (g *browserPaintGate) Wait(ctx context.Context) (cause string, waited time.
 		"waited_ms", waited.Milliseconds(), "ms_since_process_start", bootClock.sinceProcessStart().Milliseconds())
 	return cause, waited, nil
 }
-
-// isOpen reports whether the gate has opened.
-func (g *browserPaintGate) isOpen() bool {
-	select {
-	case <-g.open:
-		return true
-	default:
-		return false
-	}
-}

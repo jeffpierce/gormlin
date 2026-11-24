@@ -37,7 +37,7 @@ type (
 // seam.Conversation (internal/seam/ports.go:225-231), set by
 // conversation.Store.EnsureStandingMain (internal/conversation/store.go:84-93)
 // and threaded into windowDeps by boot.go's own "standing main" stage.
-func buildHostReady(d windowDeps, metadata map[seam.OpaqueID]seam.UsageBindingMetadata, definitions []tools.ToolDefinition, readers ...seam.GlobalWorkReader) (hostReady, error) {
+func buildHostReady(d windowDeps, incarnation string, metadata map[seam.OpaqueID]seam.UsageBindingMetadata, definitions []tools.ToolDefinition, readers ...seam.GlobalWorkReader) (hostReady, error) {
 	counts, err := globalWorkCounts(context.Background(), d, readers...)
 	if err != nil {
 		return hostReady{}, fmt.Errorf("host.ready global work counts: %w", err)
@@ -69,7 +69,7 @@ func buildHostReady(d windowDeps, metadata map[seam.OpaqueID]seam.UsageBindingMe
 	return hostReady{
 		// Every ready names this process run, so a request the page held across a restart can be told apart
 		// from one for this host (the remote viewer and the desktop page alike).
-		HostIncarnation: string(seam.NewOpaqueID()),
+		HostIncarnation: incarnation,
 		Schema:          "gormlin.host.ready.v1",
 		ConfigRevision:  d.rev.Revision,
 		WorkspaceRoot:   d.workspaceRoot, WorkspaceSource: d.workspaceSource,
