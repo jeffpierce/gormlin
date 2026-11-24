@@ -12,9 +12,6 @@ import (
 // shell in between.
 func (n *windowNormal) closeOwners() error {
 	var result error
-	if n.remote != nil {
-		result = errors.Join(result, n.remote.Close())
-	}
 	if n.remoteStateClose != nil {
 		n.remoteStateClose()
 	}

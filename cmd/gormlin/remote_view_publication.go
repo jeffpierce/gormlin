@@ -52,7 +52,8 @@ func (v *remoteView) Publish(deps bridge.Deps, ready hostReady) error {
 	close(v.published)
 	v.mu.Unlock()
 	v.w.log.Info("remote viewer dependencies published", "module", "bridge", "receipt", true,
-		"host_incarnation", ready.HostIncarnation, "waiting", waiting)
+		"host_incarnation", ready.HostIncarnation, "waiting", waiting,
+		"ms_since_process_start", bootClock.sinceProcessStart().Milliseconds())
 	return nil
 }
 

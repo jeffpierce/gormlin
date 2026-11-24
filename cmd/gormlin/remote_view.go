@@ -47,15 +47,6 @@ func startEarlyRemoteView(w *windowStartup, address string) *remoteView {
 	return v
 }
 
-func startRemoteView(w *windowStartup, normal *windowNormal, address string) *remoteView {
-	v := newRemoteView(w, address)
-	if err := v.Publish(normal.deps, normal.ready); err != nil {
-		w.log.Error("remote viewer dependency publication failed", "module", "bridge", "cause", err)
-	}
-	go v.run()
-	return v
-}
-
 func (v *remoteView) run() {
 	defer close(v.done)
 	handler, err := lanui.AssetHandler(assets.Bundle())
@@ -88,7 +79,8 @@ func (v *remoteView) run() {
 				continue
 			}
 		}
-		v.w.log.Info("remote listener serving", "module", "cli", "receipt", true, "url", "http://"+listener.Addr().String(), "build_version", assets.BuildVersion)
+		v.w.log.Info("remote listener serving", "module", "cli", "receipt", true, "url", "http://"+listener.Addr().String(), "build_version", assets.BuildVersion,
+			"ms_since_process_start", bootClock.sinceProcessStart().Milliseconds())
 		err = server.Serve(listener)
 		if v.ctx.Err() != nil || errors.Is(err, http.ErrServerClosed) {
 			return

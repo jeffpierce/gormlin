@@ -94,6 +94,9 @@ func (w *windowStartup) closeFinalOwners(prior error) error {
 	normal := w.normal
 	w.mu.RUnlock()
 	result := prior
+	if w.remote != nil {
+		result = errors.Join(result, w.remote.Close())
+	}
 	if normal != nil {
 		result = errors.Join(result, normal.closeOwners())
 	}

@@ -24,7 +24,6 @@ import (
 )
 
 type windowNormal struct {
-	remote           *remoteView
 	remoteStateClose func()
 	facePermissions  *toolface.FacePermissions
 	dag              *dagcontrol.Service

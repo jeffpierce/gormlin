@@ -44,6 +44,7 @@ type windowStartup struct {
 	finalized         bool
 	mu                sync.RWMutex
 	normal            *windowNormal
+	remote            *remoteView
 	composition       *normalComposition   // retained partial graph; finalizeMu guards advancement
 	compositionCancel context.CancelFunc   // w.mu; ends only the current attempt's waits
 	closeWork         windowWorkCloseState // retained reversible work owner; application lifetime coordinator
@@ -144,9 +145,11 @@ func (w *windowStartup) finalize(ctx context.Context) (err error) {
 	if w.d.afterReady != nil {
 		go w.d.afterReady()
 	}
-	// The listener binds on its own goroutine; the phone can connect from here on.
-	if w.d.flags.remoteListen != "" && normal.remote == nil {
-		normal.remote = startRemoteView(w, normal, w.d.flags.remoteListen)
+	if w.remote != nil {
+		if err := w.remote.Publish(normal.deps, normal.ready); err != nil {
+			w.log.Error("remote viewer dependency publication failed", "module", "bridge", "receipt", true,
+				"cause", err, "effect", "phone viewer unavailable")
+		}
 	}
 	w.repost()
 	w.startAfterPublish(normal, c)
