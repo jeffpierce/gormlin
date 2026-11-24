@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 	"weak"
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
@@ -39,6 +40,7 @@ type rootAuthority struct {
 	scanChanged         map[string]uint64 // ids changed while a scan was reading; nil when no scan runs
 	archiveEpoch        string
 	archiveRevision     uint64
+	clock               func() time.Time // the archive stamp's clock; nil is time.Now (archive_stamp.go)
 	retainedEpoch       string
 	retainedRevision    uint64
 	scanned             map[string]scannedEnvelope // envelopes kept between scans (retained_scan_cache.go)

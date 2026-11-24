@@ -20,17 +20,17 @@ func DeleteResultToPreserve(job jobfiles.Job) (*seam.JobResultOutboxRecord, erro
 		return nil, fmt.Errorf("command job identity is incomplete")
 	}
 	w := b.Waiter
-	if w == nil {
-		if b.Delivery != nil {
-			return nil, fmt.Errorf("result delivery exists without its foreground waiter")
-		}
-		return nil, nil
-	}
-	if w.JobTarget != b.Record.JobTarget || w.WaiterID == "" {
+	if w != nil && (w.JobTarget != b.Record.JobTarget || w.WaiterID == "") {
 		return nil, fmt.Errorf("foreground waiter identity does not match this job")
 	}
-	if w.TransferCommandID == "" {
-		return nil, fmt.Errorf("foreground result delivery to its waiting caller is not verified")
+	// The same rule the storage sweep archives by (resultDisposition): a job whose caller received the result in
+	// line owes nothing and has nothing to preserve, so it can be deleted; one that cannot be shown to owe
+	// nothing is refused.
+	switch disp, why := resultDisposition(b); disp {
+	case owesNothing:
+		return nil, nil
+	case unsettled:
+		return nil, fmt.Errorf("foreground result delivery to its waiting caller is not verified: %s", why)
 	}
 	if b.Record.State != seam.JobTerminal || w.State != seam.JobWaiterTerminal || w.TransferReceiptID == "" || w.Parent.Conversation.ConversationID == "" || b.Delivery == nil {
 		return nil, fmt.Errorf("transferred foreground result is not completely retained")

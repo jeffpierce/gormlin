@@ -29,6 +29,8 @@ type RetainedScanCounts struct {
 	Kept   int
 	Moved  int
 	Gone   int
+	// ArchivedSkipped is how many archived envelopes ScanRetainedHot named without opening.
+	ArchivedSkipped int
 	// StampMoved is true when some job was written, moved or deleted while the
 	// scan ran. It is information for a log line, never a reason to fail or restart.
 	StampMoved bool
