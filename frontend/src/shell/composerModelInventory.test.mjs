@@ -9,7 +9,13 @@ async function moduleURL(path, imports = {}) {
   for (const [name, url] of Object.entries(imports)) code = code.replaceAll(`'${name}'`, `'${url}'`).replaceAll(`"${name}"`, `"${url}"`);
   return `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
 }
-const { observeComposerModels, successfulModelRefreshIntervalMs } = await import(await moduleURL('./composerModelInventory.ts', { '../bridge/modelInventoryText': await moduleURL('../bridge/modelInventoryText.ts') }));
+const stateTopic = await moduleURL('../bridge/stateTopic.ts', {
+  './generated/stateChanged.gen': await moduleURL('../bridge/generated/stateChanged.gen.ts'),
+});
+const { observeComposerModels, successfulModelRefreshIntervalMs } = await import(await moduleURL('./composerModelInventory.ts', {
+  '../bridge/modelInventoryText': await moduleURL('../bridge/modelInventoryText.ts'),
+  '../bridge/stateTopic': stateTopic,
+}));
 
 const route = { account_id: 'account', route_instance_id: 'route', route_type_id: 'provider', generation: 1,
   credential_reference_id: 'credential', enabled: true, availability: 'available' };

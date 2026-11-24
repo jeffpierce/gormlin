@@ -5,6 +5,7 @@ import { events, load, resetEvents, stubs } from './tabTestKit.mjs';
 const timings = await load('./conversationOpenTimings.ts');
 const { createConversationTabRecovery } = await import(await load('./conversationTabRecovery.ts', {
   '../bridge/reconnectController': stubs.reconnectController, './attachTimeline': stubs.attachTimeline, './conversationOpenTimings': timings,
+  './desktopHostReady': await load('./desktopHostReady.ts'),
 }));
 
 const ref = (value) => ({ current: value });
