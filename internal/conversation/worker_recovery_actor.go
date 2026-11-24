@@ -72,16 +72,14 @@ func requireWorkerRecoveryFrame(ctx context.Context, operationID seam.OpaqueID, 
 		var name string
 		var args []byte
 		consider := func(candidateName string, candidateArgs []byte) error {
-			if candidateName == "" || len(candidateArgs) == 0 {
-				return nil
-			}
-			if _, err := seam.CanonicalWorkerRecoveryArguments(candidateArgs); err != nil {
+			candidateName, canonical, err := canonicalWorkerRecoveryFrame(candidateName, candidateArgs)
+			if err != nil {
 				return nil // partial lifecycle payloads do not qualify a command
 			}
-			if name != "" && (name != candidateName || !sameCanonicalRecoveryArgs(args, candidateArgs)) {
+			if name != "" && (name != candidateName || string(args) != string(canonical)) {
 				return recoveryAuthError("worker_recovery_frame_conflict", "Contradictory complete worker recovery tool frames were retained.")
 			}
-			name, args = candidateName, candidateArgs
+			name, args = candidateName, canonical
 			return nil
 		}
 		if event.Delta != nil {
@@ -101,17 +99,13 @@ func requireWorkerRecoveryFrame(ctx context.Context, operationID seam.OpaqueID, 
 		if name == "" {
 			continue
 		}
-		canonical, canonErr := seam.CanonicalWorkerRecoveryArguments(args)
-		if canonErr != nil {
-			return recoveryAuthError("worker_recovery_frame_arguments", canonErr.Error())
-		}
 		if name != want.Name {
 			return recoveryAuthError("worker_recovery_frame_name", "The retained worker recovery tool name changed.")
 		}
-		if len(found) > 0 && string(canonical) != found[0] {
+		if len(found) > 0 && string(args) != found[0] {
 			return recoveryAuthError("worker_recovery_frame_conflict", "Contradictory complete worker recovery tool arguments were retained.")
 		}
-		foundName, found = name, append(found, string(canonical))
+		foundName, found = name, append(found, string(args))
 	}
 	if foundName == "" || len(found) == 0 {
 		return recoveryAuthError("worker_recovery_tool_missing", "The accepted operation has no complete durable worker recovery tool frame.")
@@ -122,10 +116,23 @@ func requireWorkerRecoveryFrame(ctx context.Context, operationID seam.OpaqueID, 
 	return nil
 }
 
-func sameCanonicalRecoveryArgs(a, b []byte) bool {
-	ca, ea := seam.CanonicalWorkerRecoveryArguments(a)
-	cb, eb := seam.CanonicalWorkerRecoveryArguments(b)
-	return ea == nil && eb == nil && string(ca) == string(cb)
+// The stream keeps the provider's dag.worker_* call. The family dispatcher
+// gives its member the corresponding worker_recovery call and native action.
+func canonicalWorkerRecoveryFrame(name string, args []byte) (string, []byte, error) {
+	if name == "dag" {
+		var fields map[string]json.RawMessage
+		var action string
+		if json.Unmarshal(args, &fields) == nil && json.Unmarshal(fields["action"], &action) == nil {
+			switch action {
+			case "worker_inspect_native", "worker_abandon_native", "worker_retry_native":
+				fields["action"], _ = json.Marshal(action[len("worker_"):])
+				args, _ = json.Marshal(fields)
+				name = workerRecoveryToolName
+			}
+		}
+	}
+	canonical, err := seam.CanonicalWorkerRecoveryArguments(args)
+	return name, canonical, err
 }
 
 func workerRecoveryAttachmentCommandID(inv seam.WorkerRecoveryInvocation) seam.OpaqueID {
@@ -138,22 +145,12 @@ func recoveryAuthError(reason, message string) error {
 	return catalogError(seam.CodeProtocolUnqualified, reason, message)
 }
 
-func validateRecoveryActionArguments(inv seam.WorkerRecoveryInvocation, action string, sourceOperationID, headID, observationID seam.OpaqueID, generation int, ack bool) error {
+func validateRecoveryActionArguments(inv seam.WorkerRecoveryInvocation, action string, sourceOperationID seam.OpaqueID) error {
 	r, err := seam.DecodeWorkerRecoveryRequest(inv.Call.Arguments)
 	if err != nil || r.Action != action || r.OperationID != sourceOperationID {
 		return recoveryAuthError("worker_recovery_command_mismatch", "The durable worker recovery command does not match its retained action.")
 	}
-	if action == "abandon_native" && (r.ExpectedHeadID != headID || r.ExpectedGeneration == nil || *r.ExpectedGeneration != generation || r.ObservationID != observationID || r.AcknowledgeUncertainty == nil || *r.AcknowledgeUncertainty != ack) {
-		return recoveryAuthError("worker_recovery_command_mismatch", "The retained abandonment command coordinates changed.")
-	}
-	return nil
-}
 
-func validateRecoveryInspectCommand(inv seam.WorkerRecoveryInvocation, sourceOperationID seam.OpaqueID) error {
-	r, err := seam.DecodeWorkerRecoveryRequest(inv.Call.Arguments)
-	if err != nil || r.Action != "inspect_native" || r.OperationID != sourceOperationID {
-		return recoveryAuthError("worker_recovery_command_mismatch", "The retained inspection command does not match its source operation.")
-	}
 	return nil
 }
 

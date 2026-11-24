@@ -63,13 +63,6 @@ func (s *Store) controlDAGCurrent(ctx context.Context, cmd seam.DAGTaskCommand) 
 	if isReviewHoldAction(cmd.Action) {
 		return s.reviewHoldControl(ctx, cmd)
 	}
-	if err = validateNativeRetryShape(cmd); err != nil {
-		return out, err
-	}
-	if err = validateOrdinaryRetryShape(cmd); err != nil {
-		return out, err
-	}
-
 	return s.retryAttempt(ctx, cmd)
 }
 
@@ -188,13 +181,6 @@ func (s *Store) retryAttempt(ctx context.Context, cmd seam.DAGTaskCommand) (seam
 	ctx, notices := beginAdmissionNotices(ctx)
 	defer releaseAdmission(release, notices)
 	var out seam.DAGMutation
-	// Freeze the original recovery authority before callbacks and before any
-	// new admission. The returned receipt must not share its mutable graph
-	// with either the caller's command or the run's retained receipt.
-	cmd, receipts, err := detachRetryCommand(cmd)
-	if err != nil {
-		return out, err
-	}
 	producer, _, err := s.OpenWorkProducer(ctx, s.lifetime, cmd.RunID)
 	if err != nil {
 		return out, err
@@ -216,19 +202,22 @@ func (s *Store) retryAttempt(ctx context.Context, cmd seam.DAGTaskCommand) (seam
 	if old.AdmissionPending != nil {
 		return out, held("admission_incomplete", "The prior child admission must settle before retry.")
 	}
-	grant, err := s.qualifyRetry(ctx, producer, run, cmd, old.WorkOriginID)
+	grant, err := s.qualifyRetry(ctx, run, cmd, old)
+	if err != nil {
+		return out, err
+	}
+	receipts, err := detachRetryReceipt(grant.native)
 	if err != nil {
 		return out, err
 	}
 	receipts.direct, receipts.by = grant.direct, grant.by
-	attempt, err := s.admitTaskLocked(withRunReopen(ctx, grant.reopen), producer, cmd.RunID, cmd.TaskID, true, cmd)
+	attempt, err := s.admitTaskLocked(withRunReopen(ctx, grant.reopen), producer, cmd.RunID, cmd.TaskID, true, receipts.retainedNative)
 	if err != nil {
 		return out, err
 	}
 	s.logRunReopened(ctx, grant.reopen, cmd.RunID, cmd.TaskID)
 	out = seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), RunID: cmd.RunID, TaskID: cmd.TaskID, AttemptID: attempt.AttemptID, Disposition: "retried"}
 	out.NativeAbandonRetry = receipts.returnedNative
-	out.OrdinaryOrphanRetry = receipts.returnedOrdinary
 	err = s.recordRetryReceipt(ctx, cmd, attempt.AttemptID, old.ID, receipts, out)
 	if marker := controlReplayFromContext(ctx); marker != nil && marker.Result.Revision != 0 {
 		out = marker.Result

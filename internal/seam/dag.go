@@ -54,20 +54,15 @@ type DAGAgentSubmission struct {
 }
 
 type DAGTaskCommand struct {
-	Recovery                  *WorkerRecoveryInvocation `json:"-"`
-	Actor                     *LiveControlActor         `json:"-"` // host-stamped tool caller
-	AcknowledgeUnknownOutcome bool                      `json:"acknowledge_unknown_outcome,omitempty"`
-	NativeAbandonReceiptID    OpaqueID                  `json:"native_abandon_receipt_id,omitempty"`
-	OrphanReleaseReceiptID    OpaqueID                  `json:"orphan_release_receipt_id,omitempty"`
-	ExpectedSourceOperationID OpaqueID                  `json:"expected_source_operation_id,omitempty"`
-	Endpoint                  SurfaceEndpoint           `json:"-"`
-	CommandID                 OpaqueID                  `json:"command_id"`
-	Action                    DAGTaskAction             `json:"action"`
-	RunID                     OpaqueID                  `json:"run_id"`
-	TaskID                    OpaqueID                  `json:"task_id"`
+	Recovery  *WorkerRecoveryInvocation `json:"-"`
+	Actor     *LiveControlActor         `json:"-"` // host-stamped tool caller
+	Endpoint  SurfaceEndpoint           `json:"-"`
+	CommandID OpaqueID                  `json:"command_id"`
+	Action    DAGTaskAction             `json:"action"`
+	RunID     OpaqueID                  `json:"run_id"`
+	TaskID    OpaqueID                  `json:"task_id"`
 	// ExpectedAttemptID is an optional hint of the attempt the caller was looking at. The host acts on the task's
-	// current attempt and logs when the hint differs. Only the unknown-outcome recovery retry reads it as the
-	// source attempt it abandoned.
+	// current attempt and logs when the hint differs.
 	ExpectedAttemptID OpaqueID `json:"expected_attempt_id,omitempty"`
 	// RetryChoice names one of the task's review_hold.retry_choices (retry_at only).
 	RetryChoice string `json:"retry_choice,omitempty"`
@@ -81,8 +76,7 @@ type DAGTaskCommand struct {
 
 // PlainRetry applies to the current attempt and can be saved before execution is ready.
 func (c DAGTaskCommand) PlainRetry() bool {
-	return c.Action == DAGActionRetry && c.Recovery == nil && !c.AcknowledgeUnknownOutcome &&
-		c.NativeAbandonReceiptID == "" && c.OrphanReleaseReceiptID == "" && c.ExpectedSourceOperationID == ""
+	return c.Action == DAGActionRetry && c.Recovery == nil
 }
 
 // RetainedReviewRuling resolves a review hold without admitting a new attempt.

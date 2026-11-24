@@ -82,12 +82,11 @@ type OrphanInspectRequest struct {
 	Recovery *WorkerRecoveryInvocation `json:"-"`
 	AttachmentCoordinate
 	OperationID        OpaqueID `json:"operation_id"`
-	ExpectedHeadID     OpaqueID `json:"expected_head_id"`
-	ExpectedGeneration int      `json:"expected_generation"`
+	ExpectedHeadID     OpaqueID `json:"-"`
+	ExpectedGeneration int      `json:"-"`
 }
 
 type OrphanInspection struct {
-	ObservationID  OpaqueID            `json:"observation_id"`
 	OperationID    OpaqueID            `json:"operation_id"`
 	ConversationID OpaqueID            `json:"conversation_id"`
 	HeadID         OpaqueID            `json:"head_id"`
@@ -101,9 +100,7 @@ type OrphanInspection struct {
 
 type OrphanReleaseCommand struct {
 	OrphanInspectRequest
-	CommandID              OpaqueID `json:"command_id"`
-	ObservationID          OpaqueID `json:"observation_id"`
-	AcknowledgeUncertainty bool     `json:"acknowledge_uncertainty"`
+	CommandID OpaqueID `json:"command_id"`
 }
 
 // Release is a local ownership resolution, never a provider terminal receipt.

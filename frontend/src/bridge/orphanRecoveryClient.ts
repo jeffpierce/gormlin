@@ -21,7 +21,7 @@ export interface OrphanRecoveryClient {
 export function orphanRecoveryRequests(request: ClientRequest): OrphanRecoveryClient {
   const coordinate = (c: OrphanDispatchCoordinate): OrphanDispatchCoordinate => ({
     attachment_id: c.attachment_id, attachment_revision: c.attachment_revision, conversation_id: c.conversation_id,
-    operation_id: c.operation_id, expected_head_id: c.expected_head_id, expected_generation: c.expected_generation,
+    operation_id: c.operation_id,
   });
   const release = async (schema: string, command: OrphanReleaseInput): Promise<OrphanReleaseReply> => {
     const { attachment_id, attachment_revision, conversation_id, operation_id, command_id } = command;

@@ -108,6 +108,13 @@ func (s *Store) executeQueuedRetry(ctx, lifetime context.Context, run *runDoc, e
 			return err
 		}
 	}
+	abandoned, err := s.localRetrySource(ctx, source.WorkOriginID)
+	if err != nil {
+		return err
+	}
+	if abandoned.ReceiptID != "" {
+		e.grant.direct = directInterrupted
+	}
 	if err = s.checkQueuedRetryChild(source.WorkOriginID); err != nil {
 		return err
 	}

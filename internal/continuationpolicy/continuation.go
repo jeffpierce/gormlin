@@ -36,7 +36,6 @@ func Decide(_ context.Context, ev seam.ContinuationEvidence) (seam.ContinuationD
 			return seam.ContinuationDecision{}, failure
 		}
 		d.Mode, d.Reason = seam.ContinuationImport, "native_local_abandon_fresh_context"
-		d.NativeAbandonReceiptID = abandoned.ReceiptID
 		if len(ev.History.Entries) == 0 {
 			d.Mode = seam.ContinuationEmpty
 		}

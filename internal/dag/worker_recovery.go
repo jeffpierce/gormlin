@@ -10,8 +10,7 @@ type workerRecoveryAuthority interface {
 	ValidateWorkerRecoveryInvocation(context.Context, seam.WorkerRecoveryInvocation, bool) (seam.SurfaceEndpoint, error)
 }
 
-// qualifyRecoveryCommand rejects a recovery invocation that is not a native
-// retry with an explicit unknown-outcome acknowledgement.
+// qualifyRecoveryCommand binds the recovery tool's exact task to DAG Retry.
 func qualifyRecoveryCommand(cmd seam.DAGTaskCommand) error {
 	if cmd.Recovery == nil {
 		return nil
@@ -24,8 +23,8 @@ func qualifyRecoveryCommand(cmd seam.DAGTaskCommand) error {
 	if err != nil {
 		return invalid("recovery_arguments", "The recovery arguments are invalid: "+err.Error())
 	}
-	if req.Action != "retry_native" || req.AcknowledgeUnknownOutcome == nil {
-		return invalid("recovery_action", "DAG recovery requires an explicitly acknowledged native retry.")
+	if req.Action != "retry_native" || cmd.Action != seam.DAGActionRetry || req.RunID != cmd.RunID || req.TaskID != cmd.TaskID {
+		return invalid("recovery_action", "The native recovery call does not name this retry.")
 	}
 	return nil
 }

@@ -33,7 +33,7 @@ type QueuedRetryKey struct {
 	RunID, TaskID, CommandID seam.OpaqueID
 }
 
-// PlainRetry selects public Retry commands without unknown-outcome recovery fields.
+// PlainRetry selects public Retry commands for queued execution.
 func PlainRetry(cmd seam.DAGTaskCommand) bool {
 	return cmd.PlainRetry()
 }

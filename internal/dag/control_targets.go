@@ -40,14 +40,6 @@ func (s *Store) prepareStop(ctx context.Context, cmd seam.DAGTaskCommand, fence 
 			return StopDecision{}, nil, err
 		}
 	}
-	if cmd.Action == seam.DAGActionCancel {
-		if err := validateNativeRetryShape(cmd); err != nil {
-			return StopDecision{}, nil, err
-		}
-		if err := validateOrdinaryRetryShape(cmd); err != nil {
-			return StopDecision{}, nil, err
-		}
-	}
 	decision, targets, err := s.stopDecision(cmd, fence)
 	if err != nil {
 		return StopDecision{}, nil, err

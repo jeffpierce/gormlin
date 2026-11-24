@@ -53,7 +53,7 @@ export function OrphanRecoveryPanel({ client, ready, coordinate, dispatches, onR
     const version = (checkVersions.current[dispatch.operation_id] ?? 0) + 1; checkVersions.current[dispatch.operation_id] = version;
     setRows((current) => ({ ...current, [dispatch.operation_id]: { ...current[dispatch.operation_id], error: undefined, inspection: undefined } }));
     try {
-      const inspection = await client.orphanInspect({ ...target, expected_head_id: dispatch.expected_head_id, expected_generation: dispatch.expected_generation });
+      const inspection = await client.orphanInspect(target);
       if (checkVersions.current[dispatch.operation_id] !== version) return;
       setRows((current) => ({ ...current, [dispatch.operation_id]: { ...current[dispatch.operation_id], inspection } }));
     } catch (error) {

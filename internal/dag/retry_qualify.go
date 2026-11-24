@@ -3,7 +3,6 @@ package dag
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -16,9 +15,10 @@ type retryGrant struct {
 	allowed bool
 	direct  string
 	reopen  *runReopen
+	native  *seam.DAGNativeAbandonRetryReceipt
 }
 
-func (s *Store) qualifyRetry(ctx context.Context, p *conversation.WorkProducer, run *runDoc, cmd seam.DAGTaskCommand, origin seam.OpaqueID) (retryGrant, error) {
+func (s *Store) qualifyRetry(ctx context.Context, run *runDoc, cmd seam.DAGTaskCommand, source *attemptDoc) (retryGrant, error) {
 	var g retryGrant
 	var err error
 	if g.by, g.allowed, err = s.retryRuler(ctx, run, cmd); err != nil {
@@ -32,66 +32,14 @@ func (s *Store) qualifyRetry(ctx context.Context, p *conversation.WorkProducer, 
 			return g, err
 		}
 	}
-	if !nativeRetryFields(cmd) && !ordinaryRetryFields(cmd) {
-		return g, s.qualifyPlainRetry(ctx, run, cmd, origin, &g)
+	if cmd.Recovery == nil {
+		return g, s.qualifyPlainRetry(ctx, run, cmd, source.WorkOriginID, &g)
 	}
-	// The unknown-outcome recovery retry (worker_recovery retry_native / a Board
-	// "start again" after an abandoned worker) proves the exact abandoned source
-	// with its receipts; that ceremony is its own (S3-8) and is unchanged.
-	observation, err := s.effectiveAttempt(ctx, p, run, cmd.TaskID, cmd.ExpectedAttemptID)
-	if err != nil {
-		return g, err
+	g.native, err = s.qualifyNativeRecoveryRetry(ctx, source, cmd.Recovery)
+	if err == nil {
+		g.direct = directInterrupted
 	}
-	return g, s.qualifySourceRetry(ctx, run, cmd, origin, observation)
-}
-
-// qualifySourceRetry is the retry that needs a source-backed outcome: a failed
-// or cancelled result, or an uncertain one released locally with its receipt.
-func (s *Store) qualifySourceRetry(ctx context.Context, run *runDoc, cmd seam.DAGTaskCommand, origin seam.OpaqueID, observation seam.ChildResultObservation) error {
-	if observation.Outcome != seam.OutcomeFailed && observation.Outcome != seam.OutcomeCancelled &&
-		observation.Source.Kind != "native_local_abandon" && observation.Source.Kind != "ordinary_local_abandon" {
-		return held("retry_source", "Retry requires a current source-backed failed or cancelled outcome")
-	}
-	if retainedTerminalRetrySource(observation.Source.Kind) && (observation.Outcome == seam.OutcomeFailed || observation.Outcome == seam.OutcomeCancelled) {
-		leftBehind, presenceErr := s.invocationsLeftBehind(origin)
-		if presenceErr != nil {
-			return presenceErr
-		}
-		if leftBehind {
-			if descendantAttempts(run, cmd.TaskID) {
-				return held("retry_descendant", "A descendant attempt already accepted this predecessor")
-			}
-			return nil // Exact retained result was requalified above; old dispatch is process-only.
-		}
-	}
-	invocation, err := retrySelectedInvocation(ctx, s.conversations, origin, observation)
-	if err != nil {
-		return err
-	}
-	if observation.Outcome != seam.OutcomeFailed && observation.Outcome != seam.OutcomeCancelled {
-		if observation.Source.Kind == "native_local_abandon" {
-			if err = s.qualifyNativeRetry(ctx, run, cmd, string(origin), observation, invocation); err != nil {
-				return err
-			}
-		} else if err = s.qualifyOrdinaryRetry(ctx, run, cmd, string(origin), observation, invocation); err != nil {
-			return err
-		}
-	} else {
-		if err = s.retryInvocationSettled(ctx, observation, invocation); err != nil {
-			return err
-		}
-	}
-	// Transient admission refusals remain owned by the enrolled executor.
-	if observation.Source.Kind == "admission_decision" && observation.Error != nil {
-		switch observation.Error.Code {
-		case seam.CodeGenerationStale, seam.CodeConfigStale, seam.CodeConversationBusy:
-			return held("retry_rebasable", "Gormlin is checking the original attempt. Wait for its outcome or cancel the attempt first.")
-		}
-	}
-	if descendantAttempts(run, cmd.TaskID) {
-		return held("retry_descendant", "A descendant attempt already accepted this predecessor")
-	}
-	return nil
+	return g, err
 }
 
 // descendantAttempts reports whether any task downstream of root has an attempt.
@@ -111,14 +59,6 @@ func descendantAttempts(run *runDoc, root seam.OpaqueID) bool {
 			}
 			queue = append(queue, e.Child)
 		}
-	}
-	return false
-}
-
-func retainedTerminalRetrySource(kind string) bool {
-	switch kind {
-	case "provider_result", "recovered_completion", "recovery_retirement", "operator_work_stop":
-		return true
 	}
 	return false
 }

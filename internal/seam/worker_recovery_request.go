@@ -26,25 +26,13 @@ func DecodeWorkerRecoveryRequest(raw []byte) (WorkerRecoveryRequest, error) {
 		return r, errors.New("invalid worker_recovery arguments")
 	}
 	allowed := map[string]bool{"action": true, "operation_id": true}
-	requiredIDs := []OpaqueID{r.OperationID}
+	var requiredIDs []OpaqueID
 	switch r.Action {
-	case "inspect_native":
-	case "abandon_native":
-		for _, k := range []string{"expected_head_id", "expected_generation", "observation_id", "acknowledge_uncertainty"} {
-			allowed[k] = true
-		}
-		requiredIDs = append(requiredIDs, r.ExpectedHeadID, r.ObservationID)
-		if r.ExpectedGeneration == nil || *r.ExpectedGeneration < 0 || r.AcknowledgeUncertainty == nil {
-			return r, errors.New("abandon_native requires exact head, generation, observation and an explicit uncertainty acknowledgment boolean")
-		}
+	case "inspect_native", "abandon_native":
+		requiredIDs = []OpaqueID{r.OperationID}
 	case "retry_native":
-		for _, k := range []string{"run_id", "task_id", "expected_attempt_id", "native_abandon_receipt_id", "acknowledge_unknown_outcome"} {
-			allowed[k] = true
-		}
-		requiredIDs = append(requiredIDs, r.RunID, r.TaskID, r.ExpectedAttemptID, r.NativeAbandonReceiptID)
-		if r.AcknowledgeUnknownOutcome == nil {
-			return r, errors.New("retry_native requires an explicit unknown-outcome acknowledgment boolean")
-		}
+		allowed = map[string]bool{"action": true, "run_id": true, "task_id": true}
+		requiredIDs = []OpaqueID{r.RunID, r.TaskID}
 	default:
 		return r, errors.New("unknown worker_recovery action")
 	}

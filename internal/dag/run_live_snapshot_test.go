@@ -11,10 +11,7 @@ func TestLiveRunSnapshotPreservesNativeRetryAndChildAuthority(t *testing.T) {
 	invocation := &seam.WorkerRecoveryInvocation{Actor: seam.LiveControlActor{
 		DAG: &seam.DAGWorkerIdentity{OperationID: "worker-op", ConfigRevision: seam.ConfigRevisionString("original")},
 	}, Call: seam.ToolCall{Name: "worker_recovery", Arguments: []byte(`{"action":"retry"}`)}}
-	retry := nativeRetryReceipt(seam.DAGTaskCommand{Recovery: invocation, ExpectedAttemptID: "attempt", ExpectedSourceOperationID: "op", NativeAbandonReceiptID: "receipt", AcknowledgeUnknownOutcome: true})
-	if retry == nil {
-		t.Fatal("native retry fixture did not qualify")
-	}
+	retry := &seam.DAGNativeAbandonRetryReceipt{Recovery: invocation, SourceAttemptID: "attempt", SourceOperationID: "op", AbandonReceiptID: "receipt", AcknowledgeUnknownOutcome: true}
 	command := &seam.ChildCreateCommand{OriginalAttachment: &seam.AttachmentCoordinate{AttachmentID: "attachment", Endpoint: seam.SurfaceEndpoint{HostID: "host"}}, Input: seam.Content{Blocks: []seam.ContentBlock{{Text: "original", HostPromptMetadata: true, Data: []byte(`{"value":1}`)}}}}
 	run := &runDoc{RunID: "run", CreatedAt: now(), Tasks: []*taskDoc{{ID: "task", Attempts: []*attemptDoc{{ID: "attempt", AdmissionPending: command, NativeRetry: retry}}}}}
 	charge, err := measureLiveRun(run, 1<<20)

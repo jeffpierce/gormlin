@@ -52,7 +52,6 @@ type ContinuationDecision struct {
 	SourceReceipt             OpaqueID                 `json:"source_receipt,omitempty"`
 	CredentialSource          string                   `json:"credential_source"`
 	Session                   *ProviderSession         `json:"session,omitempty"`
-	NativeAbandonReceiptID    OpaqueID                 `json:"native_abandon_receipt_id,omitempty"`
 	RecoveryEventID           OpaqueID                 `json:"recovery_event_id,omitempty"`
 }
 

@@ -49,7 +49,7 @@ func TestInFlightDispatchExcludesRealOrphanAction(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("dispatch did not reach its barrier")
 	}
-	_, err := s.ReleaseOrphan(context.Background(), seam.OrphanReleaseCommand{CommandID: cmd.CommandID, AcknowledgeUncertainty: true})
+	_, err := s.ReleaseOrphan(context.Background(), seam.OrphanReleaseCommand{CommandID: cmd.CommandID})
 	requireCommandConflict(t, err)
 	orphanMem.mu.Lock()
 	_, installed := orphanMem.releases[cmd.CommandID]
@@ -99,7 +99,7 @@ func TestCompletedOrphanAndNativeCommandsReplayOnlyExactRequest(t *testing.T) {
 	s := &Store{log: slog.Default()}
 	for _, action := range []string{"orphan", "native"} {
 		t.Run(action, func(t *testing.T) {
-			cmd := seam.OrphanReleaseCommand{OrphanInspectRequest: seam.OrphanInspectRequest{OperationID: seam.NewOpaqueID(), AttachmentCoordinate: seam.AttachmentCoordinate{Endpoint: seam.SurfaceEndpoint{EndpointID: "endpoint", PrincipalID: "principal", HostID: "host"}}}, CommandID: seam.NewOpaqueID(), ObservationID: seam.NewOpaqueID(), AcknowledgeUncertainty: true}
+			cmd := seam.OrphanReleaseCommand{OrphanInspectRequest: seam.OrphanInspectRequest{OperationID: seam.NewOpaqueID(), AttachmentCoordinate: seam.AttachmentCoordinate{Endpoint: seam.SurfaceEndpoint{EndpointID: "endpoint", PrincipalID: "principal", HostID: "host"}}}, CommandID: seam.NewOpaqueID()}
 			kind := commandOwnerOrphan
 			if action == "native" {
 				kind = commandOwnerNative

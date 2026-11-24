@@ -35,18 +35,6 @@ func (s *Store) joinDecisionRecorded(_ context.Context, origin seam.OpaqueID, co
 	return s.conversations.WorkDecisionRecorded(origin, command), nil
 }
 
-// joinOperationHasReceipt: whether the operation reached its terminal result
-// (the result frame that carries its receipt).
-func (s *Store) joinOperationHasReceipt(_ context.Context, operation seam.OpaqueID) (bool, error) {
-	return s.conversations.OperationHasResult(operation), nil
-}
-
-// joinOtherActiveDispatch: whether the conversation has an active dispatch other
-// than operation.
-func (s *Store) joinOtherActiveDispatch(_ context.Context, conversationID, operation seam.OpaqueID) (bool, error) {
-	return s.conversations.OtherActiveDispatch(conversationID, operation), nil
-}
-
 // joinInvocationOperations: the operation ids of every accepted invocation of a
 // work origin, first invocation then continuations in sequence order.
 func (s *Store) joinInvocationOperations(_ context.Context, origin seam.OpaqueID) ([]seam.OpaqueID, error) {

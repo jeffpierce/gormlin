@@ -2,78 +2,70 @@ package dag
 
 import (
 	"context"
+	"errors"
 
-	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func nativeRetryFields(cmd seam.DAGTaskCommand) bool {
-	return cmd.AcknowledgeUnknownOutcome || cmd.NativeAbandonReceiptID != "" || cmd.ExpectedSourceOperationID != ""
-}
-
-func validateNativeRetryShape(cmd seam.DAGTaskCommand) error {
-	if cmd.OrphanReleaseReceiptID != "" {
+func (s *Store) recheckNativeRecoveryRetry(ctx context.Context, run *runDoc, task *taskDoc, receipt *seam.DAGNativeAbandonRetryReceipt, wt *worktreeDoc) error {
+	if receipt == nil {
 		return nil
 	}
-	for _, id := range []seam.OpaqueID{cmd.NativeAbandonReceiptID, cmd.ExpectedSourceOperationID} {
-		if id != "" && !validHoldID(id) {
-			return invalid("native_retry_identity", "The native abandonment retry identity is invalid.")
-		}
+	attempt := run.currentAttempt(task)
+	if attempt == nil || attempt.ID != receipt.SourceAttemptID {
+		err := retrySourceLive()
+		return errors.Join(err, s.discardWorktree(ctx, run, wt, err))
 	}
-	if !nativeRetryFields(cmd) {
-		return nil
+	source, err := s.localRetrySource(ctx, attempt.WorkOriginID)
+	if err == nil && (source.OperationID != receipt.SourceOperationID || source.ReceiptID != receipt.AbandonReceiptID) {
+		err = retrySourceLive()
 	}
-	if cmd.Action != "retry" {
-		return invalid("native_retry_action", "Native abandonment retry fields are only valid for retry.")
-	}
-	if !cmd.AcknowledgeUnknownOutcome || cmd.NativeAbandonReceiptID == "" || cmd.ExpectedSourceOperationID == "" {
-		return invalid("native_retry_shape", "Native abandonment retry requires explicit acknowledgement and both exact source identities.")
+	if err != nil {
+		return errors.Join(err, s.discardWorktree(ctx, run, wt, err))
 	}
 	return nil
 }
 
-func (s *Store) qualifyNativeRetry(ctx context.Context, run *runDoc, cmd seam.DAGTaskCommand, origin string, observation seam.ChildResultObservation, selected *conversation.QualifiedWorkInvocation) error {
-	if observation.Source.Kind != "native_local_abandon" || observation.Outcome != seam.OutcomeInterrupted {
-		return held("retry_source", "Native abandonment retry requires the retained uncertain native source.")
+// localRetrySource looks at the exact current origin selected by DAG. An
+// abandoned dispatch can be retried only after its local release finished,
+// while no other invocation owns that conversation and no result is known.
+func (s *Store) localRetrySource(ctx context.Context, origin seam.OpaqueID) (seam.ChildResultSource, error) {
+	if origin == "" {
+		return seam.ChildResultSource{}, nil
 	}
-	if observation.ChildWorkOriginID != seam.OpaqueID(origin) || observation.Source.OperationID != cmd.ExpectedSourceOperationID {
-		return conflict("native_retry_source", "The native abandonment source does not match the selected DAG attempt.")
+	present, err := s.conversations.WorkInvocationPresence(origin)
+	if err != nil || !present {
+		return seam.ChildResultSource{}, err
 	}
-	if err := s.nativeAbandonRetrySettled(ctx, selected); err != nil {
-		return err
+	latest, err := s.conversations.ReadLatestQualifiedWorkInvocation(ctx, origin)
+	if err != nil {
+		return seam.ChildResultSource{}, err
 	}
-	// The result is this process's own receipt: the run record may simply not
-	// have caught up with it yet. The retry does not wait for that.
-	if !retainedUncertain(run, cmd.ExpectedAttemptID, observation, "native_local_abandon", cmd.ExpectedSourceOperationID) {
-		s.log.Info("DAG retry of an abandoned native worker proceeds before the run recorded its result", "module", "dag", "run_id", run.RunID, "task_id", cmd.TaskID,
-			"attempt_id", cmd.ExpectedAttemptID, "result_id", observation.ResultID, "effect", "the retry starts a new attempt now without waiting for the run record")
+	invocation := latest.Invocation
+	if invocation.State != "abandoned_unobserved" {
+		return seam.ChildResultSource{}, nil
 	}
-	return nil
+	operation, conversation := invocation.Accepted.OperationID, invocation.Accepted.ConversationID
+	if invocation.Active || s.conversations.OtherActiveDispatch(conversation, operation) {
+		return seam.ChildResultSource{}, retrySourceLive()
+	}
+	if invocation.Result != nil || s.conversations.OperationHasResult(operation) {
+		return seam.ChildResultSource{}, held("local_retry_terminal", "The original worker has a provider result. Check its outcome before retrying.")
+	}
+	source, found := s.conversations.LocalAbandonmentSource(operation)
+	if !found {
+		return seam.ChildResultSource{}, held("local_retry_release_pending", "The local release has not finished. Check the original request before retrying.")
+	}
+	return source, nil
 }
 
-// retainedUncertain reports whether the attempt retains exactly this uncertain
-// result with this source kind and operation.
-func retainedUncertain(run *runDoc, attemptID seam.OpaqueID, obs seam.ChildResultObservation, kind string, operation seam.OpaqueID) bool {
-	_, a := run.attempt(attemptID)
-	if a == nil {
-		return false
+func (s *Store) qualifyNativeRecoveryRetry(ctx context.Context, a *attemptDoc, invocation *seam.WorkerRecoveryInvocation) (*seam.DAGNativeAbandonRetryReceipt, error) {
+	source, err := s.localRetrySource(ctx, a.WorkOriginID)
+	if err != nil {
+		return nil, err
 	}
-	for _, r := range a.Results {
-		if r.ResultID == obs.ResultID && r.ReceiptID == obs.ReceiptID && r.Outcome == string(seam.OutcomeInterrupted) &&
-			r.Source.Kind == kind && r.Source.OperationID == operation {
-			return true
-		}
+	if source.Kind != "native_local_abandon" {
+		return nil, held("native_retry_source", "The current task does not have an abandoned native request.")
 	}
-	return false
-}
-
-func nativeRetryReceipt(cmd seam.DAGTaskCommand) *seam.DAGNativeAbandonRetryReceipt {
-	if cmd.OrphanReleaseReceiptID != "" || !nativeRetryFields(cmd) {
-		return nil
-	}
-	return &seam.DAGNativeAbandonRetryReceipt{
-		Recovery:        cmd.Recovery,
-		SourceAttemptID: cmd.ExpectedAttemptID, SourceOperationID: cmd.ExpectedSourceOperationID,
-		AbandonReceiptID: cmd.NativeAbandonReceiptID, AcknowledgeUnknownOutcome: true,
-	}
+	return &seam.DAGNativeAbandonRetryReceipt{Recovery: invocation, SourceAttemptID: a.ID, SourceOperationID: source.OperationID, AbandonReceiptID: source.ReceiptID, AcknowledgeUnknownOutcome: true}, nil
 }

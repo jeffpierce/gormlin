@@ -26,7 +26,7 @@ func (s *Store) admitTask(ctx context.Context, producer *conversation.WorkProduc
 }
 
 // Caller owns admission for runID, including source qualification for retry.
-func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.WorkProducer, runID, taskID seam.OpaqueID, retry bool, proof ...seam.DAGTaskCommand) (seam.DAGAttemptSnapshot, error) {
+func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.WorkProducer, runID, taskID seam.OpaqueID, retry bool, proof ...*seam.DAGNativeAbandonRetryReceipt) (seam.DAGAttemptSnapshot, error) {
 	run, err := s.admissionCopyRun(ctx, runID)
 	if err != nil {
 		return seam.DAGAttemptSnapshot{}, err
@@ -44,13 +44,11 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		return seam.DAGAttemptSnapshot{}, err
 	}
 	var retainedNative *seam.DAGNativeAbandonRetryReceipt
-	var retainedOrdinary *seam.DAGOrdinaryOrphanRetryReceipt
 	if len(proof) > 0 {
-		retainedNative, err = cloneNativeRetryReceipt(nativeRetryReceipt(proof[0]))
+		retainedNative, err = cloneNativeRetryReceipt(proof[0])
 		if err != nil {
 			return seam.DAGAttemptSnapshot{}, err
 		}
-		retainedOrdinary = ordinaryRetryReceipt(proof[0])
 	}
 	action, err := s.beginPreparedAdmission(ctx, runID, taskID, plan.Command.Upstream.AttemptID, plan.Command.CommandID)
 	if err != nil {
@@ -100,6 +98,9 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 			return seam.DAGAttemptSnapshot{}, s.cleanupQueuedWorktree(ctx, queued, action, run, wt, err)
 		}
 	}
+	if err := s.recheckNativeRecoveryRetry(ctx, run, task, retainedNative, wt); err != nil {
+		return seam.DAGAttemptSnapshot{}, err
+	}
 	attemptID := plan.Command.Upstream.AttemptID
 	expected := task.Current
 	var retainedWorktree *worktreeDoc
@@ -139,12 +140,8 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		}
 		added := retainedAdmissionAttempt(attemptID, retainedPlan, retainedWorktree)
 		if len(proof) > 0 {
-			command := proof[0]
-			added.NativeRetry, added.OrdinaryRetry = retainedNative, retainedOrdinary
-			r.appendLog("retry_source_retained", string(taskID), string(attemptID), string(command.ExpectedAttemptID), "")
-			if command.Action == seam.DAGActionRetryAt {
-				added.Operator = ruling(command, commandRuler(command), "reviewer run again")
-			}
+			added.NativeRetry = retainedNative
+			r.appendLog("retry_source_retained", string(taskID), string(attemptID), string(expected), "")
 		}
 		if queued != nil {
 			recordQueuedReservation(r, t, added, queued)

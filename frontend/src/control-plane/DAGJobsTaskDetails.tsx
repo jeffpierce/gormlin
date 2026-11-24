@@ -1,5 +1,5 @@
 import { CodedMessage } from '../shell/CodedMessage';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { DAGAgentSummary, DAGAttemptSnapshot, DAGRunSnapshot, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
@@ -13,7 +13,7 @@ import type { DAGTaskActions } from './useDAGTaskActions';
 import { controlPlaneError } from './useControlPlane';
 import { reasonText } from './reasonText';
 import { controlDispositionText } from './controlDisposition';
-import { retryLabel, taskControlCommand, taskControls } from './taskControls';
+import { abandonedRetryWarning, retryLabel, taskControlCommand, taskControls } from './taskControls';
 
 const terminalStates = new Set(['completed', 'failed', 'cancelled']);
 const taskTitle = (task: DAGTaskSnapshot): string => task.spec.title || task.spec.key;
@@ -28,13 +28,14 @@ export function DAGJobsTaskDetails({ client, run, task, agents, hasHold, taskAct
   readonly hasHold: boolean; readonly taskActions: DAGTaskActions;
   readonly onOpenConversation: (conversationId: string) => Promise<void>; readonly onOpenBoard: () => void; readonly onSelectTask: (taskId: string) => void;
 }) {
-  const { current, abandonment, canCancel, canRetry, localRetry } = taskControls({ task });
+  const { current, abandonment, canCancel, canRetry } = taskControls({ task });
+  const retryWarningId = useId();
   const [opening, setOpening] = useState<string | null>(null);
   const [openError, setOpenError] = useState<{ readonly conversationId: string; readonly message: string } | null>(null);
   const actionMatches = taskActions.scope === null || (taskActions.scope.run_id === run.run_id && taskActions.scope.task_id === task.task_id);
-  const runControl = (action: 'cancel' | 'retry', acknowledged = false) => {
+  const runControl = (action: 'cancel' | 'retry') => {
     if (!current) return;
-    void taskActions.issue(taskControlCommand(run.run_id, task.task_id, action, acknowledged, localRetry));
+    void taskActions.issue(taskControlCommand(run.run_id, task.task_id, action));
   };
   const openChild = async (conversationId: string) => {
     setOpening(conversationId); setOpenError(null);
@@ -50,16 +51,15 @@ export function DAGJobsTaskDetails({ client, run, task, agents, hasHold, taskAct
     {task.reason && task.reason !== task.state && !task.review_hold && <p title={task.reason}>Reason: {reasonText(task.reason)}</p>}
     {(task.spec.depends_on.length > 0 || task.spec.reviews) && <dl className="dagJobs__facts">{task.spec.depends_on.length > 0 && <><dt>Depends on</dt><dd>{task.spec.depends_on.map((key) => taskByKey.get(key)?.spec.title || key).join(', ')}</dd></>}{task.spec.reviews && <><dt>Reviews</dt><dd>{taskByKey.get(task.spec.reviews)?.spec.title || task.spec.reviews}</dd></>}</dl>}
     <p className="dagJobs__instructions">{task.spec.instructions}</p>
+    {canRetry && abandonment && <p id={retryWarningId}>{abandonedRetryWarning}</p>}
     <div className="dagJobs__actions">
       {canCancel && <button type="button" onClick={() => { void runControl('cancel'); }}>{current?.cancel_requested ? 'Cancel again' : 'Cancel task'}</button>}
-      {canRetry && <button type="button" onClick={() => { void runControl('retry'); }}>{retryLabel(current)}</button>}
-      {/* Clicking Retry is the decision: the command carries the release receipt the host asks for, with no extra checkbox. */}
-      {localRetry && <button type="button" onClick={() => { runControl('retry', true); }}>Retry as new task</button>}
+      {canRetry && <button type="button" aria-describedby={abandonment ? retryWarningId : undefined} onClick={() => runControl('retry')}>{retryLabel(current)}</button>}
       {hasHold && <button type="button" onClick={() => { onSelectTask(task.task_id); onOpenBoard(); }}>Rule on it</button>}
     </div>
     {actionMatches && taskActions.receipt && !taskActions.error && <p className="dagJobs__status" role="status">{controlDispositionText(taskActions.receipt.disposition)}</p>}
     {actionMatches && taskActions.error && <p className="dagJobs__error" role="alert"><CodedMessage text={taskActions.error} /></p>}
-    {current?.operation_id && <div data-worker-controls=""><WorkerControlsDisclosure client={client} operationId={current.operation_id} terminal={terminalStates.has(current.state) || abandonment !== undefined} /></div>}
+    {current?.operation_id && <div data-worker-controls=""><WorkerControlsDisclosure client={client} operationId={current.operation_id} terminal={terminalStates.has(current.state) || abandonment} /></div>}
     {current?.child.conversation_id && <DAGJobsCostCoverage client={client} attempt={current} />}
     <details open><summary>Attempts and results ({task.attempts.length})</summary>
       {task.attempts.map((attempt) => <Attempt key={attempt.attempt_id} client={client} agentName={agentName(agents, task.spec.standing_agent_id)} task={task} attempt={attempt} current={attempt.attempt_id === current?.attempt_id} taskById={taskById} opening={opening} openError={openError} onOpen={openChild} />)}

@@ -9,23 +9,22 @@ import (
 func (s *Store) AbandonNativeWorkerRecovery(ctx context.Context, inv seam.WorkerRecoveryInvocation) (seam.WorkerRecoveryReply, error) {
 	var reply seam.WorkerRecoveryReply
 	r, err := seam.DecodeWorkerRecoveryRequest(inv.Call.Arguments)
-	if err != nil || r.Action != "abandon_native" || r.OperationID == "" || r.ExpectedHeadID == "" || r.ExpectedGeneration == nil || r.ObservationID == "" || r.AcknowledgeUncertainty == nil {
+	if err != nil || r.Action != "abandon_native" {
 		return reply, recoveryAuthError("worker_recovery_abandon_request", "The native abandonment request is incomplete or invalid.")
 	}
-	if _, err = s.ValidateWorkerRecoveryInvocation(ctx, inv, false); err != nil {
-		return reply, err
-	}
-	accepted, _, err := readAcceptedDispatch(ctx, r.OperationID)
+	inv.Call.Arguments, err = seam.CanonicalWorkerRecoveryArguments(inv.Call.Arguments)
 	if err != nil {
 		return reply, err
 	}
-	base := seam.OrphanReleaseReply{OperationID: r.OperationID, ConversationID: accepted.ConversationID, HeadID: r.ExpectedHeadID, Generation: *r.ExpectedGeneration}
-	request, err := readNativeAbandonRequest(ctx, string(r.ObservationID), base)
+	endpoint, err := s.ValidateWorkerRecoveryInvocation(ctx, inv, false)
 	if err != nil {
 		return reply, err
 	}
-	request.Recovery = &inv
-	cmd := seam.OrphanReleaseCommand{OrphanInspectRequest: request, CommandID: seam.WorkerRecoveryCommandID(inv), ObservationID: r.ObservationID, AcknowledgeUncertainty: *r.AcknowledgeUncertainty}
+	request, _, err := s.nativeWorkerRecoveryTarget(ctx, inv, r, endpoint)
+	if err != nil {
+		return reply, err
+	}
+	cmd := seam.OrphanReleaseCommand{OrphanInspectRequest: request, CommandID: seam.WorkerRecoveryCommandID(inv)}
 	released, err := s.AbandonNativeOrphan(ctx, cmd)
 	if err != nil {
 		return reply, err
@@ -36,16 +35,13 @@ func (s *Store) AbandonNativeWorkerRecovery(ctx context.Context, inv seam.Worker
 func (s *Store) QualifyWorkerRecoveryRetry(ctx context.Context, inv seam.WorkerRecoveryInvocation) (seam.DAGTaskCommand, error) {
 	var command seam.DAGTaskCommand
 	r, err := seam.DecodeWorkerRecoveryRequest(inv.Call.Arguments)
-	if err != nil || r.Action != "retry_native" || r.OperationID == "" || r.RunID == "" || r.TaskID == "" || r.ExpectedAttemptID == "" || r.NativeAbandonReceiptID == "" || r.AcknowledgeUnknownOutcome == nil {
+	if err != nil || r.Action != "retry_native" {
 		return command, recoveryAuthError("worker_recovery_retry_request", "The native retry request is incomplete or invalid.")
 	}
 	endpoint, err := s.ValidateWorkerRecoveryInvocation(ctx, inv, false)
 	if err != nil {
 		return command, err
 	}
-	if _, _, err = readAcceptedDispatch(ctx, r.OperationID); err != nil {
-		return command, err
-	}
-	command = seam.DAGTaskCommand{CommandID: seam.WorkerRecoveryCommandID(inv), Action: "retry", RunID: r.RunID, TaskID: r.TaskID, ExpectedAttemptID: r.ExpectedAttemptID, NativeAbandonReceiptID: r.NativeAbandonReceiptID, ExpectedSourceOperationID: r.OperationID, AcknowledgeUnknownOutcome: *r.AcknowledgeUnknownOutcome, Endpoint: endpoint, Recovery: &inv}
+	command = seam.DAGTaskCommand{CommandID: seam.WorkerRecoveryCommandID(inv), Action: "retry", RunID: r.RunID, TaskID: r.TaskID, Endpoint: endpoint, Recovery: &inv}
 	return command, nil
 }

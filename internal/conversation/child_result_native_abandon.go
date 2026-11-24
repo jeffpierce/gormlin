@@ -23,7 +23,7 @@ func resolveNativeAbandonChild(ctx context.Context, producer *WorkProducer, evid
 	out.Error = &seam.TypedError{Code: seam.CodeUnsafeRetry, Phase: seam.PhaseProvider,
 		Retryability: seam.RetryExplicitPolicyOnly, Fallback: seam.FallbackNever,
 		Resumption: seam.ResumptionManual, Presentation: seam.PresentationUserAction,
-		Message:         "The local owner was abandoned. The remote result and external effects remain unknown; explicitly acknowledge that outcome before retrying as a new task.",
+		Message:         "The local owner was abandoned. The remote result is unknown and retrying may repeat external effects.",
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation.native_abandon", Type: "native_local_owner_abandoned_remote_unobserved"},
 	}
 	return nil

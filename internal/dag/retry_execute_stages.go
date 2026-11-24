@@ -52,6 +52,9 @@ func (s *Store) recheckQueuedSourceChild(ctx context.Context, e *queuedExecution
 	if live {
 		return retrySourceLive()
 	}
+	if _, err = s.localRetrySource(ctx, e.source.WorkOriginID); err != nil {
+		return err
+	}
 	return s.checkQueuedRetryChild(e.source.WorkOriginID)
 }
 

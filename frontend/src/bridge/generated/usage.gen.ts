@@ -164,7 +164,6 @@ export interface ContinuationDecision {
   readonly source_receipt?: string;
   readonly credential_source: string;
   readonly session?: ProviderSession;
-  readonly native_abandon_receipt_id?: string;
   readonly recovery_event_id?: string;
 }
 

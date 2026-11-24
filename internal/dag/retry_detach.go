@@ -7,32 +7,21 @@ import (
 )
 
 type retryReceipts struct {
-	retainedNative, returnedNative     *seam.DAGNativeAbandonRetryReceipt
-	retainedOrdinary, returnedOrdinary *seam.DAGOrdinaryOrphanRetryReceipt
-	direct                             string // a direct retry's kind; its acknowledgement is recorded on the new attempt
-	by                                 ruler
+	retainedNative, returnedNative *seam.DAGNativeAbandonRetryReceipt
+	direct                         string // a direct retry's kind; its acknowledgement is recorded on the new attempt
+	by                             ruler
 }
 
-func detachRetryCommand(cmd seam.DAGTaskCommand) (seam.DAGTaskCommand, retryReceipts, error) {
+// Keep the retained action and the reply independent of the caller.
+func detachRetryReceipt(receipt *seam.DAGNativeAbandonRetryReceipt) (retryReceipts, error) {
 	var receipts retryReceipts
 	var err error
-	receipts.retainedNative, err = cloneNativeRetryReceipt(nativeRetryReceipt(cmd))
+	receipts.retainedNative, err = cloneNativeRetryReceipt(receipt)
 	if err != nil {
-		return cmd, receipts, err
+		return receipts, err
 	}
 	receipts.returnedNative, err = cloneNativeRetryReceipt(receipts.retainedNative)
-	if err != nil {
-		return cmd, receipts, err
-	}
-	if receipts.retainedNative != nil {
-		cmd.Recovery = receipts.retainedNative.Recovery
-	}
-	receipts.retainedOrdinary = ordinaryRetryReceipt(cmd)
-	if receipts.retainedOrdinary != nil {
-		copy := *receipts.retainedOrdinary
-		receipts.returnedOrdinary = &copy
-	}
-	return cmd, receipts, nil
+	return receipts, err
 }
 
 func (s *Store) recordRetryReceipt(ctx context.Context, cmd seam.DAGTaskCommand, attemptID, oldID seam.OpaqueID, receipts retryReceipts, result ...seam.DAGMutation) error {
@@ -41,7 +30,7 @@ func (s *Store) recordRetryReceipt(ctx context.Context, cmd seam.DAGTaskCommand,
 		if a == nil {
 			return invalid("attempt_missing", "The retry attempt was not recorded.")
 		}
-		a.NativeRetry, a.OrdinaryRetry = receipts.retainedNative, receipts.retainedOrdinary
+		a.NativeRetry = receipts.retainedNative
 		r.appendLog("attempt_retried", string(cmd.TaskID), string(a.ID), string(oldID), "")
 		if receipts.direct != "" {
 			note := directRetryNote(receipts.direct, oldID)

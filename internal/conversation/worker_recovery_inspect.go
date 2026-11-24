@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -29,12 +28,24 @@ func (s *Store) InspectNativeWorkerRecovery(ctx context.Context, inv seam.Worker
 		return reply, err
 	}
 	sourceHead, sourceGeneration := sourceAccepted.ConversationHeadID, sourceAccepted.ExpectedConversationGeneration
-	if prior, found, e := readNativeAbandonForSource(ctx, r.OperationID, sourceHead, sourceGeneration); e != nil {
+	if prior, found, e := readNativeAbandonForSource(r.OperationID, sourceHead, sourceGeneration); e != nil {
 		return reply, e
 	} else if found {
 		return seam.WorkerRecoveryReply{Action: r.Action, Abandonment: &prior}, nil
 	}
 
+	req, mutation, err := s.nativeWorkerRecoveryTarget(ctx, inv, r, actorEndpoint)
+	if err != nil {
+		return reply, err
+	}
+	view, err := s.InspectOrphan(ctx, req)
+	if err != nil {
+		return reply, err
+	}
+	return seam.WorkerRecoveryReply{Action: r.Action, AttachmentReceipt: &mutation, Inspection: &view}, nil
+}
+
+func (s *Store) nativeWorkerRecoveryTarget(ctx context.Context, inv seam.WorkerRecoveryInvocation, r seam.WorkerRecoveryRequest, actorEndpoint seam.SurfaceEndpoint) (seam.OrphanInspectRequest, seam.ConversationMutation, error) {
 	request := struct {
 		Invocation seam.WorkerRecoveryInvocation
 		Request    seam.WorkerRecoveryRequest
@@ -56,17 +67,14 @@ func (s *Store) InspectNativeWorkerRecovery(ctx context.Context, inv seam.Worker
 			if err != nil {
 				return err
 			}
-			if coord.HeadID != accepted.ConversationHeadID || coord.Generation != accepted.ExpectedConversationGeneration {
-				return recoveryAuthError("worker_recovery_head", "The native inspection target head changed.")
-			}
 			a, err := openAttachment(ctx, actorEndpoint, coord.ConversationID)
 			if err != nil {
 				return err
 			}
 			req := seam.OrphanInspectRequest{Recovery: &inv,
 				AttachmentCoordinate: seam.AttachmentCoordinate{Endpoint: actorEndpoint, AttachmentID: a.AttachmentID, AttachmentRevision: a.Revision, ConversationID: coord.ConversationID},
-				OperationID:          r.OperationID, ExpectedHeadID: accepted.ConversationHeadID, ExpectedGeneration: accepted.ExpectedConversationGeneration}
-			candidate, err := loadOrphan(ctx, req)
+				OperationID:          r.OperationID}
+			candidate, err := loadOrphanTarget(ctx, &req)
 			if err != nil {
 				return err
 			}
@@ -77,33 +85,21 @@ func (s *Store) InspectNativeWorkerRecovery(ctx context.Context, inv seam.Worker
 			return nil
 		})
 	if err != nil {
-		return reply, err
+		return seam.OrphanInspectRequest{}, mutation, err
 	}
 	if mutation.Attachment == nil {
-		return reply, recoveryAuthError("worker_recovery_attachment", "The recovery attachment was not retained.")
+		return seam.OrphanInspectRequest{}, mutation, recoveryAuthError("worker_recovery_attachment", "The recovery attachment was not retained.")
 	}
 	req := seam.OrphanInspectRequest{Recovery: &inv,
 		AttachmentCoordinate: seam.AttachmentCoordinate{Endpoint: actorEndpoint, AttachmentID: mutation.Attachment.AttachmentID, AttachmentRevision: mutation.Attachment.Revision, ConversationID: mutation.Conversation.ConversationID},
-		OperationID:          r.OperationID, ExpectedHeadID: mutation.Conversation.HeadID, ExpectedGeneration: mutation.Conversation.Generation}
-	view, err := s.InspectOrphan(ctx, req)
-	if err != nil {
-		return reply, err
-	}
-	return seam.WorkerRecoveryReply{Action: r.Action, AttachmentReceipt: &mutation, Inspection: &view}, nil
+		OperationID:          r.OperationID}
+	return req, mutation, nil
 }
 
-func readNativeAbandonForSource(ctx context.Context, source, head seam.OpaqueID, generation int) (seam.NativeOrphanReleaseReply, bool, error) {
-	raw, receipt, found, err := joinNativeAbandonForSource(ctx, source)
-	if err != nil || !found {
-		return seam.NativeOrphanReleaseReply{}, false, err
-	}
-	if len(raw) > maxJournalPayload {
-		return seam.NativeOrphanReleaseReply{}, false, recoveryAuthError("worker_recovery_abandonment_bounds", "The retained abandonment reply is too large.")
-	}
-	var saved seam.NativeOrphanReleaseReply
-	if json.Unmarshal([]byte(raw), &saved) != nil || saved.Context.HeadID != head || saved.Context.Generation != generation {
+func readNativeAbandonForSource(source, head seam.OpaqueID, generation int) (seam.NativeOrphanReleaseReply, bool, error) {
+	saved, found := completedNativeAbandonment(source)
+	if found && (saved.Context.HeadID != head || saved.Context.Generation != generation) {
 		return seam.NativeOrphanReleaseReply{}, false, recoveryAuthError("worker_recovery_abandonment_mismatch", "The retained abandonment does not match the requested source head.")
 	}
-	validated, err := readNativeAbandonAction(ctx, source, seam.OpaqueID(receipt))
-	return validated, true, err
+	return saved, found, nil
 }

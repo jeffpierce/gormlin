@@ -16,12 +16,9 @@ export interface OrphanInspectRequest {
   readonly attachment_revision: number;
   readonly conversation_id: string;
   readonly operation_id: string;
-  readonly expected_head_id: string;
-  readonly expected_generation: number;
 }
 
 export interface OrphanInspection {
-  readonly observation_id: string;
   readonly operation_id: string;
   readonly conversation_id: string;
   readonly head_id: string;
@@ -46,9 +43,5 @@ export interface OrphanReleaseCommand {
   readonly attachment_revision: number;
   readonly conversation_id: string;
   readonly operation_id: string;
-  readonly expected_head_id: string;
-  readonly expected_generation: number;
   readonly command_id: string;
-  readonly observation_id: string;
-  readonly acknowledge_uncertainty: boolean;
 }

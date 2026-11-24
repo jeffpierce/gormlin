@@ -2,8 +2,6 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -115,22 +113,6 @@ func joinCompetingActiveDispatches(_ context.Context, conversation, operation se
 // joinAbandonDispatch: mark an active dispatch abandoned_unobserved at its head.
 func joinAbandonDispatch(_ context.Context, operation, head seam.OpaqueID, generation int, at time.Time) error {
 	return abandonIntentAtHead(operation, head, generation, "orphan_owner_released", at)
-}
-
-// joinNativeAbandonForSource: the native abandon action reply recorded for a
-// source operation (native_orphan_context.go keeps one per operation).
-func joinNativeAbandonForSource(_ context.Context, source seam.OpaqueID) (raw, receiptID string, found bool, err error) {
-	live.mu.Lock()
-	reply, ok := live.abandoned[source]
-	live.mu.Unlock()
-	if !ok {
-		return "", "", false, nil
-	}
-	encoded, err := json.Marshal(reply)
-	if err != nil {
-		return "", "", false, fmt.Errorf("conversation: encode native abandonment of %s: %w", source, err)
-	}
-	return string(encoded), string(reply.ReceiptID), true, nil
 }
 
 // requireNoSiblingDispatch fails with a conversation-busy error when any other

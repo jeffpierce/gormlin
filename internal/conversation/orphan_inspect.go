@@ -20,35 +20,14 @@ type orphanCandidate struct {
 	session       seam.ProviderSession
 }
 
-func orphanRequestJSON(req seam.OrphanInspectRequest) ([]byte, error) {
-	return json.Marshal(struct {
-		Request  seam.OrphanInspectRequest
-		Endpoint seam.SurfaceEndpoint
-	}{req, req.Endpoint})
-}
-
-func loadOrphan(ctx context.Context, req seam.OrphanInspectRequest) (orphanCandidate, error) {
-	return loadOrphanTarget(ctx, &req, false)
-}
-
-func loadOrphanTarget(ctx context.Context, req *seam.OrphanInspectRequest, resolveRetained bool) (orphanCandidate, error) {
+func loadOrphanTarget(ctx context.Context, req *seam.OrphanInspectRequest) (orphanCandidate, error) {
 	var c orphanCandidate
 	attachment, err := validateAttachment(ctx, req.AttachmentCoordinate.AttachmentID)
 	if err != nil {
 		return c, err
 	}
-	if resolveRetained {
-		if attachment.EndpointID != req.Endpoint.EndpointID || attachment.ConversationID != req.ConversationID {
-			return c, orphanHeld("attachment_target_mismatch", "Open this request in its conversation to release it.")
-		}
-	} else {
-		head, err := readCoordinate(ctx, req.ConversationID)
-		if err != nil {
-			return c, err
-		}
-		if head.HeadID != req.ExpectedHeadID || head.Generation != req.ExpectedGeneration {
-			return c, journalError(seam.CodeGenerationStale, "orphan_head_changed", "The saved conversation changed. Refresh before checking its owner.")
-		}
+	if attachment.EndpointID != req.Endpoint.EndpointID || attachment.ConversationID != req.ConversationID {
+		return c, orphanHeld("attachment_target_mismatch", "Open this request in its conversation to release it.")
 	}
 	d, found, err := joinDispatchIntent(ctx, req.OperationID)
 	if err != nil {
@@ -57,10 +36,8 @@ func loadOrphanTarget(ctx context.Context, req *seam.OrphanInspectRequest, resol
 	if !found {
 		return c, orphanHeld("dispatch_missing", "The exact retained request is unavailable.")
 	}
-	if resolveRetained {
-		req.ExpectedHeadID, req.ExpectedGeneration = seam.OpaqueID(d.ExpectedHeadID), d.ExpectedGeneration
-	}
-	if d.ConversationID != string(req.ConversationID) || d.ExpectedHeadID != string(req.ExpectedHeadID) || d.ExpectedGeneration != req.ExpectedGeneration || !d.Active {
+	req.ExpectedHeadID, req.ExpectedGeneration = seam.OpaqueID(d.ExpectedHeadID), d.ExpectedGeneration
+	if d.ConversationID != string(req.ConversationID) || !d.Active {
 		return c, orphanHeld("dispatch_not_active_at_head", "This request no longer owns the selected conversation head.")
 	}
 	originRaw, acceptedRaw, commandRaw := d.OriginJSON, d.AcceptedJSON, d.CommandJSON
@@ -114,7 +91,7 @@ func loadOrphanTarget(ctx context.Context, req *seam.OrphanInspectRequest, resol
 }
 
 func (s *Store) InspectOrphan(ctx context.Context, req seam.OrphanInspectRequest) (seam.OrphanInspection, error) {
-	c, err := loadOrphanTarget(ctx, &req, req.Recovery == nil)
+	c, err := loadOrphanTarget(ctx, &req)
 	if err != nil {
 		return seam.OrphanInspection{}, err
 	}
@@ -123,24 +100,17 @@ func (s *Store) InspectOrphan(ctx context.Context, req seam.OrphanInspectRequest
 		if _, err = s.ValidateWorkerRecoveryInvocation(ctx, *req.Recovery, true); err != nil {
 			return seam.OrphanInspection{}, err
 		}
-		if err = validateRecoveryInspectCommand(*req.Recovery, req.OperationID); err != nil {
+		if err = validateRecoveryActionArguments(*req.Recovery, "inspect_native", req.OperationID); err != nil {
 			return seam.OrphanInspection{}, err
 		}
 	}
-	purpose := "inspection"
-	if c.native {
-		purpose = "native_inspection"
-	}
-	view, err := saveOrphanObservation(ctx, req, c, observation, purpose)
-	if err != nil {
-		return view, err
-	}
-	s.log.Info("conversation.orphan.owner_observed", "module", "conversation", "operation_id", req.OperationID, "conversation_id", req.ConversationID, "head_id", req.ExpectedHeadID, "generation", req.ExpectedGeneration, "owner_endpoint_id", c.owner.EndpointID, "observation_id", view.ObservationID, "owner_state", observation.State, "reason", observation.Reason, "release_allowed", view.ReleaseAllowed, "remote_outcome", "unobserved")
+	view := orphanInspection(req, c, observation)
+	s.log.Info("conversation.orphan.owner_observed", "module", "conversation", "operation_id", req.OperationID, "conversation_id", req.ConversationID, "head_id", req.ExpectedHeadID, "generation", req.ExpectedGeneration, "owner_endpoint_id", c.owner.EndpointID, "owner_state", observation.State, "reason", observation.Reason, "release_allowed", view.ReleaseAllowed, "remote_outcome", "unobserved")
 	return view, nil
 }
 
-func saveOrphanObservation(_ context.Context, req seam.OrphanInspectRequest, c orphanCandidate, o seam.HostProcessObservation, purpose string) (seam.OrphanInspection, error) {
-	view := seam.OrphanInspection{ObservationID: seam.NewOpaqueID(), OperationID: req.OperationID, ConversationID: req.ConversationID, HeadID: req.ExpectedHeadID, Generation: req.ExpectedGeneration, Owner: o.Wire(), RemoteOutcome: "unobserved", ReleaseAction: "", ReleaseAllowed: c.ordinary && c.identityKnown && o.State == "dead"}
+func orphanInspection(req seam.OrphanInspectRequest, c orphanCandidate, o seam.HostProcessObservation) seam.OrphanInspection {
+	view := seam.OrphanInspection{OperationID: req.OperationID, ConversationID: req.ConversationID, HeadID: req.ExpectedHeadID, Generation: req.ExpectedGeneration, Owner: o.Wire(), RemoteOutcome: "unobserved", ReleaseAction: "", ReleaseAllowed: c.ordinary && c.identityKnown && o.State == "dead"}
 	if c.native && c.nativeValid {
 		view.ReleaseAction = "abandon_native"
 		view.ReleaseAllowed = c.identityKnown && o.State == "dead"
@@ -159,16 +129,7 @@ func saveOrphanObservation(_ context.Context, req seam.OrphanInspectRequest, c o
 	default:
 		view.Message = "The original host process cannot be verified. The request remains held; you can check again or open another conversation."
 	}
-	requestJSON, err := orphanRequestJSON(req)
-	if err != nil {
-		return view, err
-	}
-	orphanMem.mu.Lock()
-	orphanMem.observations[view.ObservationID] = orphanObservationRecord{OperationID: req.OperationID, ConversationID: req.ConversationID,
-		HeadID: req.ExpectedHeadID, Generation: req.ExpectedGeneration, AttachmentID: req.AttachmentID, RequestJSON: string(requestJSON),
-		Owner: c.owner, Identity: c.identity, Observation: o, View: view, Purpose: purpose}
-	orphanMem.mu.Unlock()
-	return view, nil
+	return view
 }
 
 var _ seam.OrphanRecovery = (*Store)(nil)

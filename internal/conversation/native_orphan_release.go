@@ -48,14 +48,11 @@ func (s *Store) AbandonNativeOrphan(ctx context.Context, cmd seam.OrphanReleaseC
 		return saved, nil
 	}
 	if cmd.Recovery != nil {
-		if err := validateRecoveryActionArguments(*cmd.Recovery, "abandon_native", cmd.OperationID, cmd.ExpectedHeadID, cmd.ObservationID, cmd.ExpectedGeneration, cmd.AcknowledgeUncertainty); err != nil {
+		if err := validateRecoveryActionArguments(*cmd.Recovery, "abandon_native", cmd.OperationID); err != nil {
 			return reply, err
 		}
 	}
-	if cmd.Recovery != nil && !cmd.AcknowledgeUncertainty {
-		return reply, orphanHeld("uncertainty_not_acknowledged", "Acknowledge that the native remote result and external effects remain unknown.")
-	}
-	c, err := loadOrphanTarget(ctx, &cmd.OrphanInspectRequest, cmd.Recovery == nil)
+	c, err := loadOrphanTarget(ctx, &cmd.OrphanInspectRequest)
 	if err != nil {
 		return reply, err
 	}
@@ -81,7 +78,7 @@ func (s *Store) AbandonNativeOrphan(ctx context.Context, cmd seam.OrphanReleaseC
 	if !transitionProviderAttempt(cmd.OperationID, "abandoned_unobserved") {
 		return reply, orphanHeld("native_attempt_changed", "The native provider attempt changed before local abandonment.")
 	}
-	recordNativeAbandon(reply, cmd.OrphanInspectRequest, claim.digest)
+	recordNativeAbandon(reply, claim.digest)
 	raw, err := json.Marshal(reply)
 	if err != nil {
 		return reply, err
@@ -96,7 +93,8 @@ func (s *Store) AbandonNativeOrphan(ctx context.Context, cmd seam.OrphanReleaseC
 	abandonedRequests[reply.OperationID] = metadata
 	live.mu.Unlock()
 	completed = true
-	s.log.Info("conversation.native_orphan.abandoned", "module", "conversation", "command_id", cmd.CommandID, "operation_id", cmd.OperationID, "receipt_id", base.ReceiptID, "head_advanced", false, "remote_outcome", "unobserved")
+	signalWork(WorkChangeTurn)
+	s.log.Info("conversation.native_orphan.abandoned", "module", "conversation", "command_id", cmd.CommandID, "operation_id", cmd.OperationID, "receipt_id", base.ReceiptID, "head_advanced", false, "owner_state", fresh.State, "owner_reason", fresh.Reason, "remote_outcome", "unobserved")
 	return reply, nil
 }
 

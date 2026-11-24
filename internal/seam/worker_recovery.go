@@ -15,17 +15,10 @@ type WorkerRecoveryInvocation struct {
 }
 
 type WorkerRecoveryRequest struct {
-	Action                    string   `json:"action"`
-	OperationID               OpaqueID `json:"operation_id,omitempty"`
-	ExpectedHeadID            OpaqueID `json:"expected_head_id,omitempty"`
-	ExpectedGeneration        *int     `json:"expected_generation,omitempty"`
-	ObservationID             OpaqueID `json:"observation_id,omitempty"`
-	AcknowledgeUncertainty    *bool    `json:"acknowledge_uncertainty,omitempty"`
-	RunID                     OpaqueID `json:"run_id,omitempty"`
-	TaskID                    OpaqueID `json:"task_id,omitempty"`
-	ExpectedAttemptID         OpaqueID `json:"expected_attempt_id,omitempty"`
-	NativeAbandonReceiptID    OpaqueID `json:"native_abandon_receipt_id,omitempty"`
-	AcknowledgeUnknownOutcome *bool    `json:"acknowledge_unknown_outcome,omitempty"`
+	Action      string   `json:"action"`
+	OperationID OpaqueID `json:"operation_id,omitempty"`
+	RunID       OpaqueID `json:"run_id,omitempty"`
+	TaskID      OpaqueID `json:"task_id,omitempty"`
 }
 
 type WorkerRecoveryReply struct {

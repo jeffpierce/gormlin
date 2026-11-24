@@ -6,11 +6,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// abandonedRequests keeps the inspect request each local abandonment was made
-// with, keyed by the abandoned operation. Like the abandonment itself it lasts
-// only as long as this process.
+// abandonedRequests tracks completion of each process-local abandonment.
 type nativeAbandonRequest struct {
-	inspect   seam.OrphanInspectRequest
 	digest    [32]byte
 	qualified bool
 	complete  bool
@@ -18,36 +15,27 @@ type nativeAbandonRequest struct {
 
 var abandonedRequests = map[seam.OpaqueID]nativeAbandonRequest{}
 
-func recordNativeAbandon(reply seam.NativeOrphanReleaseReply, request seam.OrphanInspectRequest, digest [32]byte) {
+func recordNativeAbandon(reply seam.NativeOrphanReleaseReply, digest [32]byte) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	live.abandoned[reply.OperationID] = reply
-	abandonedRequests[reply.OperationID] = nativeAbandonRequest{inspect: request, digest: digest, qualified: true}
+	abandonedRequests[reply.OperationID] = nativeAbandonRequest{digest: digest, qualified: true}
 }
 
-// readNativeAbandonAction returns the abandonment recorded for the source
-// operation when its receipt is the one asked for.
-func readNativeAbandonAction(_ context.Context, sourceOperationID, _ seam.OpaqueID) (seam.NativeOrphanReleaseReply, error) {
+func completedNativeAbandonment(operationID seam.OpaqueID) (seam.NativeOrphanReleaseReply, bool) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
-	reply, ok := live.abandoned[sourceOperationID]
-	if !ok {
+	reply, found := live.abandoned[operationID]
+	record := abandonedRequests[operationID]
+	return reply, found && record.qualified && record.complete
+}
+
+func readNativeAbandonAction(_ context.Context, sourceOperationID, receiptID seam.OpaqueID) (seam.NativeOrphanReleaseReply, error) {
+	reply, found := completedNativeAbandonment(sourceOperationID)
+	if !found || reply.ReceiptID != receiptID {
 		return seam.NativeOrphanReleaseReply{}, orphanHeld("native_abandon_receipt_missing", "The retained native abandonment action is unavailable.")
 	}
 	return reply, nil
-}
-
-// readNativeAbandonRequest returns the recovery actor's inspect request the
-// abandonment was made with. The observation id is no longer a key: one source
-// operation has at most one abandonment.
-func readNativeAbandonRequest(_ context.Context, _ string, base seam.OrphanReleaseReply) (seam.OrphanInspectRequest, error) {
-	live.mu.Lock()
-	defer live.mu.Unlock()
-	request, ok := abandonedRequests[base.OperationID]
-	if !ok {
-		return seam.OrphanInspectRequest{}, orphanHeld("native_abandon_request_invalid", "The retained recovery request does not name this original operation.")
-	}
-	return request.inspect, nil
 }
 
 // readNativeAbandonContext returns the abandonment of the conversation's

@@ -27,16 +27,16 @@ const detailsOf = (taskId: string): Element | null => document.querySelector(`[d
 
 /**
  * A task's menu in Jobs (table row or graph node), bound to the handlers its buttons use: Open tab, Rule on it, the
- * details' Cancel task and Start fresh retry (through taskControls, the details' own rule), Review this change, and
+ * details' Cancel and Retry actions, Review this change, and
  * the worker controls' correction box. A control command reveals the task so its outcome shows in the details.
  */
 export function taskMenuItems(context: TaskMenuContext, task: DAGTaskSnapshot, row?: TaskRowOpen): RowMenuItem[] {
   const hasHold = taskHasActiveHold(context.run, task, context.holds);
-  const { current, canCancel, canRetry, localRetry } = taskControls({ task });
+  const { current, canCancel, canRetry } = taskControls({ task });
   const control = (action: 'cancel' | 'retry') => {
     if (!current) return;
     context.revealTask(task.task_id);
-    void context.taskActions.issue(taskControlCommand(context.run.run_id, task.task_id, action, false, localRetry));
+    void context.taskActions.issue(taskControlCommand(context.run.run_id, task.task_id, action));
   };
   const conversationId = current?.child.conversation_id ?? '';
   return bindRowMenu(taskRowMenu({ task, selected: task.task_id === context.selectedTaskId, canCancel, canRetry, hasHold,

@@ -133,7 +133,7 @@ Selecting a task shows its key, **Depends on**, **Reviews** (for a reviewer task
 - **Cancel task** sends a cancel request at once while the attempt is pending, ready, running or held, or while a Retry is queued. It stays available after a cancel or a run Stop was already requested (a repeat answers "Already stopping"). Wording is deliberate: the request is not the same as the attempt being cancelled; the attempt's own outcome decides.
 - **Start fresh retry** queues a new attempt of the same task after a failure or cancellation. You can cancel the queued retry while it prepares. For an interrupted attempt, **Retry interrupted attempt** accepts that the previous attempt's outcome is unknown.
 - **Rule on it** appears when the task has an open hold and takes you to the Board.
-- Retry after an abandoned attempt: when the host gave up on an attempt and the remote result was never observed, click **Retry as new task** to confirm you accept that the first attempt may have partly run.
+- Click **Retry as new task** after an attempt was abandoned locally. The previous outcome is unknown, and retrying may repeat external effects.
 
 Under the buttons are **Cost & coverage** (see [Usage per job](#usage-per-job)), worker controls for a live attempt, and **Attempts, results, and dependency evidence (N)**. Each attempt lists its state, child conversation (**Open child conversation**), worktree and changeset, **Worker reports** (kinds "Completed" and "Suggested next") and its results.
 
@@ -204,7 +204,7 @@ If older control history is unreadable, a Stop or Detach receipt can say that pr
 There is no single Restart button. What exists:
 
 - **Start fresh retry** on a failed or cancelled task attempt, and **Retry interrupted attempt** on an interrupted one. The earlier attempts stay in the task's history.
-- **Retry as new task** for an abandoned attempt whose remote outcome remains unknown.
+- **Retry as new task** for an abandoned attempt. Its outcome is unknown, and retrying may repeat external effects.
 - **Resume** on a paused, blocked or out-of-budget goal.
 - **Unarchive** to bring an archived job back to Recent jobs.
 

@@ -13,7 +13,7 @@ const orphanReleaseAction = "orphan-release"
 func (s *Store) ReleaseOrphan(ctx context.Context, cmd seam.OrphanReleaseCommand) (reply seam.OrphanReleaseReply, err error) {
 	defer func() {
 		if err != nil {
-			refusalLog(s.log, err, "conversation.orphan.release_refused", "module", "conversation", "command_id", cmd.CommandID, "operation_id", cmd.OperationID, "conversation_id", cmd.ConversationID, "observation_id", cmd.ObservationID, "cause", err)
+			refusalLog(s.log, err, "conversation.orphan.release_refused", "module", "conversation", "command_id", cmd.CommandID, "operation_id", cmd.OperationID, "conversation_id", cmd.ConversationID, "cause", err)
 		}
 	}()
 	claim, err := reserveOwnedCommand(commandOwnerOrphan, cmd.CommandID, orphanCommandReservationIdentity(cmd))
@@ -35,10 +35,7 @@ func (s *Store) ReleaseOrphan(ctx context.Context, cmd seam.OrphanReleaseCommand
 		completed = true
 		return saved.Reply, nil
 	}
-	if cmd.Recovery != nil && !cmd.AcknowledgeUncertainty {
-		return reply, orphanHeld("uncertainty_not_acknowledged", "Acknowledge that the remote result and external effects may remain unknown before releasing this hold.")
-	}
-	c, err := loadOrphanTarget(ctx, &cmd.OrphanInspectRequest, cmd.Recovery == nil)
+	c, err := loadOrphanTarget(ctx, &cmd.OrphanInspectRequest)
 	if err != nil {
 		return reply, err
 	}
@@ -46,11 +43,7 @@ func (s *Store) ReleaseOrphan(ctx context.Context, cmd seam.OrphanReleaseCommand
 		return reply, orphanHeld("native_recovery_required", "This action supports ordinary requests only. Use provider recovery for native requests.")
 	}
 	fresh := s.observeOwner(ctx, c)
-	observation, err := saveOrphanObservation(ctx, cmd.OrphanInspectRequest, c, fresh, "release_recheck")
-	if err != nil {
-		return reply, err
-	}
-	if !observation.ReleaseAllowed {
+	if fresh.State != "dead" {
 		return reply, orphanHeld("fresh_owner_not_dead", "The original host is running or cannot be verified. Its request remains held.")
 	}
 	reply = seam.OrphanReleaseReply{CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), ActionOperationID: seam.NewOpaqueID(), OperationID: cmd.OperationID, ConversationID: cmd.ConversationID, HeadID: cmd.ExpectedHeadID, Generation: cmd.ExpectedGeneration, Outcome: "released_unobserved", RemoteOutcome: "unobserved", CreatedAt: time.Now().UTC(), Message: "The local hold is released. The saved request and partial response remain here; the remote result and external effects are still unknown. Your next message starts from the unchanged saved conversation."}
@@ -63,7 +56,7 @@ func (s *Store) ReleaseOrphan(ctx context.Context, cmd seam.OrphanReleaseCommand
 	claim.markPossibleEffect()
 	orphanMem.mu.Lock()
 	orphanMem.releases[cmd.CommandID] = orphanReleaseRecord{CommandID: cmd.CommandID, SourceOperationID: cmd.OperationID,
-		PriorObservationID: cmd.ObservationID, FreshObservationID: observation.ObservationID, Raw: string(raw), Reply: reply,
+		Raw: string(raw), Reply: reply,
 		RequestDigest: claim.digest, RequestQualified: true}
 	orphanMem.mu.Unlock()
 	forget := func() {
@@ -88,6 +81,7 @@ func (s *Store) ReleaseOrphan(ctx context.Context, cmd seam.OrphanReleaseCommand
 	orphanMem.releases[cmd.CommandID] = saved
 	orphanMem.mu.Unlock()
 	completed = true
-	s.log.Info("conversation.orphan.released", "module", "conversation", "command_id", cmd.CommandID, "operation_id", cmd.OperationID, "action_operation_id", reply.ActionOperationID, "receipt_id", reply.ReceiptID, "conversation_id", cmd.ConversationID, "head_id", cmd.ExpectedHeadID, "generation", cmd.ExpectedGeneration, "prior_observation_id", cmd.ObservationID, "fresh_observation_id", observation.ObservationID, "remote_outcome", "unobserved", "head_advanced", false)
+	signalWork(WorkChangeTurn)
+	s.log.Info("conversation.orphan.released", "module", "conversation", "command_id", cmd.CommandID, "operation_id", cmd.OperationID, "action_operation_id", reply.ActionOperationID, "receipt_id", reply.ReceiptID, "conversation_id", cmd.ConversationID, "head_id", cmd.ExpectedHeadID, "generation", cmd.ExpectedGeneration, "owner_state", fresh.State, "owner_reason", fresh.Reason, "remote_outcome", "unobserved", "head_advanced", false)
 	return reply, nil
 }

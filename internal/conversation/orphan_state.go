@@ -7,49 +7,29 @@ import (
 )
 
 // Orphan recovery state lives in the process: a host process identity is only
-// meaningful while the incarnation that registered it runs, and an owner
-// observation is evidence for one release attempt. Nothing here is written to
-// disk.
+// meaningful while the incarnation that registered it runs.
 
 type endpointProcessRecord struct {
 	Identity seam.HostProcessIdentity
 }
 
-type orphanObservationRecord struct {
-	OperationID    seam.OpaqueID
-	ConversationID seam.OpaqueID
-	HeadID         seam.OpaqueID
-	Generation     int
-	AttachmentID   seam.OpaqueID
-	RequestJSON    string
-	Owner          seam.SurfaceEndpoint
-	Identity       seam.HostProcessIdentity
-	Observation    seam.HostProcessObservation
-	View           seam.OrphanInspection
-	Purpose        string
-}
-
 type orphanReleaseRecord struct {
-	CommandID          seam.OpaqueID
-	SourceOperationID  seam.OpaqueID
-	PriorObservationID seam.OpaqueID
-	FreshObservationID seam.OpaqueID
-	Raw                string
-	Reply              seam.OrphanReleaseReply
-	RequestDigest      [32]byte
-	RequestQualified   bool
-	Complete           bool
+	CommandID         seam.OpaqueID
+	SourceOperationID seam.OpaqueID
+	Raw               string
+	Reply             seam.OrphanReleaseReply
+	RequestDigest     [32]byte
+	RequestQualified  bool
+	Complete          bool
 }
 
 var orphanMem = struct {
-	mu           sync.Mutex
-	processes    map[seam.OpaqueID]endpointProcessRecord
-	observations map[seam.OpaqueID]orphanObservationRecord
-	releases     map[seam.OpaqueID]orphanReleaseRecord // by command id
+	mu        sync.Mutex
+	processes map[seam.OpaqueID]endpointProcessRecord
+	releases  map[seam.OpaqueID]orphanReleaseRecord // by command id
 }{
-	processes:    map[seam.OpaqueID]endpointProcessRecord{},
-	observations: map[seam.OpaqueID]orphanObservationRecord{},
-	releases:     map[seam.OpaqueID]orphanReleaseRecord{},
+	processes: map[seam.OpaqueID]endpointProcessRecord{},
+	releases:  map[seam.OpaqueID]orphanReleaseRecord{},
 }
 
 func orphanProcess(endpoint seam.OpaqueID) (endpointProcessRecord, bool) {

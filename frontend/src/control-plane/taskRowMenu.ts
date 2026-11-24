@@ -1,6 +1,6 @@
 import type { DAGAttemptSnapshot, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import type { RowMenuChoice } from '../primitives/menu/rowMenuTypes';
-import { retryLabel } from './taskControls';
+import { isLocalAbandonment, retryLabel } from './taskControls';
 
 export type TaskRowMenuKey = 'show_details' | 'open_conversation' | 'review_change' | 'rule' | 'steer' | 'retry'
   | 'copy_task_id' | 'copy_attempt_id' | 'copy_operation_id' | 'copy_log_path' | 'cancel';
@@ -17,7 +17,7 @@ export interface TaskRowFacts {
   readonly task: DAGTaskSnapshot;
   /** The task is the selected one, so its details are already shown. */
   readonly selected: boolean;
-  /** From taskControls: the same rule as the details' Cancel task and Start fresh retry buttons. */
+  /** From taskControls, the same rule as the details' Cancel and Retry buttons. */
   readonly canCancel: boolean;
   readonly canRetry: boolean;
   /** The current attempt waits on an open worker hold (the row's Rule on it). */
@@ -40,7 +40,10 @@ export function taskRowMenu(facts: TaskRowFacts): RowMenuChoice<TaskRowMenuKey>[
   if (change && facts.canReview) add('review_change', 'Review change', 'open', change);
   if (facts.hasHold) add('rule', 'Rule on hold', 'act', task.task_id);
   if (steerableAttempt(current)) add('steer', 'Steer worker…', 'act', current.operation_id);
-  if (facts.canRetry) add('retry', retryLabel(current), 'act', task.task_id);
+  if (facts.canRetry) {
+    const label = isLocalAbandonment(current) ? 'Retry (outcome unknown, effects may repeat)' : retryLabel(current);
+    add('retry', label, 'act', task.task_id);
+  }
   add('copy_task_id', 'Copy task ID', 'copy', task.task_id);
   if (current) add('copy_attempt_id', 'Copy attempt ID', 'copy', current.attempt_id);
   if (current?.operation_id) add('copy_operation_id', 'Copy operation ID', 'copy', current.operation_id);

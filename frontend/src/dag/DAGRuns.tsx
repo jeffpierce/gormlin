@@ -1,12 +1,12 @@
 import { CodedMessage } from '../shell/CodedMessage';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useAdminRunDetail } from './useAdminRunReads';
 import { useDAGRunPage } from './useDAGRunPage';
 import type { DAGJobsRunListObservation } from '../control-plane/useDAGJobsRunListObservation';
 import { DAGJobsRunListObservationView } from '../control-plane/DAGJobsRunListObservation';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ConfigView } from '../bridge/configClient';
-import type { DAGCreateCommand, DAGDefinition, DAGMutation, DAGNativeAbandonRetryReceipt, DAGOrdinaryOrphanRetryReceipt, DAGSnapshot, DAGTaskCommand, DAGTaskSnapshot, DAGTaskSpec } from '../bridge/generated/dag.gen';
+import type { DAGCreateCommand, DAGDefinition, DAGMutation, DAGSnapshot, DAGTaskCommand, DAGTaskSnapshot, DAGTaskSpec } from '../bridge/generated/dag.gen';
 import { routeModelChoices, type HeartbeatChoice } from '../bridge/routeModelChoices';
 import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
@@ -17,7 +17,7 @@ import WorkerControlsDisclosure from '../worker-control/WorkerControlsDisclosure
 import { ReviewEvidence } from './ReviewEvidence';
 import { reasonText } from '../control-plane/reasonText';
 import { controlDispositionText } from '../control-plane/controlDisposition';
-import { attemptCancelable, attemptRetryable } from '../control-plane/taskControls';
+import { abandonedRetryWarning, isLocalAbandonment, retryLabel, taskControlCommand, taskControls } from '../control-plane/taskControls';
 import { adminErrorText } from '../admin/adminErrorText';
 import { useDisclosureOpen } from './useDisclosureOpen';
 import { classifyDAGMutationFailure } from './dagMutationFailure';
@@ -44,9 +44,6 @@ const indicatorFor = (value: string) => {
   if (value === 'interrupted') return stateFor('interrupted');
   return stateFor('pending');
 };
-const localAbandonResult = (attempt: DAGTaskSnapshot['attempts'][number] | undefined) => attempt?.state === 'interrupted' && attempt.operation_id !== undefined
-  ? attempt.results.find((result) => (result.source.kind === 'native_local_abandon' || result.source.kind === 'ordinary_local_abandon') && result.outcome === 'interrupted' && result.source.operation_id === attempt.operation_id)
-  : undefined;
 const bytes = (value: string): number => typeof TextEncoder === 'undefined' ? value.length : new TextEncoder().encode(value).length;
 const hasCycle = (tasks: readonly DraftTask[]): boolean => {
   const edges = new Map(tasks.map((task) => [task.key, task.depends_on])); const visiting = new Set<string>(); const done = new Set<string>();
@@ -182,10 +179,8 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
     void runCreate({ attachment_id: ready.attachment.attachment_id, attachment_revision: ready.attachment.attachment_revision, conversation_id: ready.conversation_id, command_id: crypto.randomUUID(), expected_head_id: ready.conversation_head_id, expected_generation: ready.conversation_generation, parent_route_model: draft.parent_route_model!, definition });
   }, [config, draft, ready, runCreate, validate]);
   const retry = useCallback(() => { if (retained && busy === null) void runCreate(retained.payload, retained.contextKey); }, [busy, retained, runCreate]);
-  const control = useCallback((task: DAGTaskSnapshot, action: 'cancel' | 'retry', unknownRetry?: DAGNativeAbandonRetryReceipt | DAGOrdinaryOrphanRetryReceipt) => {
-    // The command names the run and the task; the host acts on the task's current attempt.
-    const retryFields = unknownRetry === undefined ? {} : ('abandon_receipt_id' in unknownRetry ? { acknowledge_unknown_outcome: true, native_abandon_receipt_id: unknownRetry.abandon_receipt_id, expected_source_operation_id: unknownRetry.source_operation_id } : { acknowledge_unknown_outcome: true, orphan_release_receipt_id: unknownRetry.orphan_release_receipt_id, expected_source_operation_id: unknownRetry.source_operation_id });
-    void runControl({ command_id: crypto.randomUUID(), action, run_id: currentRun?.run_id ?? '', task_id: task.task_id, ...retryFields });
+  const control = useCallback((task: DAGTaskSnapshot, action: 'cancel' | 'retry') => {
+    if (currentRun) void runControl(taskControlCommand(currentRun.run_id, task.task_id, action));
   }, [currentRun, runControl]);
   const openChild = useCallback(async (conversationId: string) => {
     if (!onResumeConversation || childOpenId !== null || conversationId === '') return;
@@ -219,7 +214,7 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
   </details>;
 }
 
-function RunDetail({ client, run, focusRef, onControl, onOpenChild, childOpenId, childOpenAvailable }: { client: HostClient; run: NonNullable<DAGSnapshot['run']>; focusRef: FocusRef; onControl: (task: DAGTaskSnapshot, action: 'cancel' | 'retry', unknownRetry?: DAGNativeAbandonRetryReceipt | DAGOrdinaryOrphanRetryReceipt) => void; onOpenChild: (conversationId: string) => Promise<void>; childOpenId: string | null; childOpenAvailable: boolean }) {
+function RunDetail({ client, run, focusRef, onControl, onOpenChild, childOpenId, childOpenAvailable }: { client: HostClient; run: NonNullable<DAGSnapshot['run']>; focusRef: FocusRef; onControl: (task: DAGTaskSnapshot, action: 'cancel' | 'retry') => void; onOpenChild: (conversationId: string) => Promise<void>; childOpenId: string | null; childOpenAvailable: boolean }) {
   const taskById = useMemo(() => new Map(run.tasks.map((task) => [task.task_id, task])), [run.tasks]);
   return <section ref={focusRef} tabIndex={-1} className="dagRuns__detail" aria-label={`Job run ${run.title || run.run_id}`}>
     <div className="dagRuns__taskHeading"><StatusIndicator state={indicatorFor(run.state)} /><strong>{run.title || 'Untitled run'}</strong><span>revision {run.revision}</span></div>
@@ -231,22 +226,19 @@ function RunDetail({ client, run, focusRef, onControl, onOpenChild, childOpenId,
     </details>
   </section>;
 }
-function TaskRow({ client, task, taskById, onControl, onOpenChild, childOpenId, childOpenAvailable }: { client: HostClient; task: DAGTaskSnapshot; taskById: ReadonlyMap<string, DAGTaskSnapshot>; onControl: (task: DAGTaskSnapshot, action: 'cancel' | 'retry', unknownRetry?: DAGNativeAbandonRetryReceipt | DAGOrdinaryOrphanRetryReceipt) => void; onOpenChild: (conversationId: string) => Promise<void>; childOpenId: string | null; childOpenAvailable: boolean }) {
-  const attempt = task.attempts.find((item) => item.attempt_id === task.current_attempt_id);
-  const localResult = localAbandonResult(attempt);
-  const [acknowledgedUnknown, setAcknowledgedUnknown] = useState(false);
-  useEffect(() => { setAcknowledgedUnknown(false); }, [attempt?.attempt_id, localResult?.source.receipt_id]);
-  const unknownRetry = localResult === undefined || attempt === undefined ? undefined : localResult.source.kind === 'native_local_abandon'
-    ? { source_attempt_id: attempt.attempt_id, source_operation_id: localResult.source.operation_id, abandon_receipt_id: localResult.source.receipt_id, acknowledge_unknown_outcome: true as const }
-    : { source_attempt_id: attempt.attempt_id, source_operation_id: localResult.source.operation_id, orphan_release_receipt_id: localResult.source.receipt_id, acknowledge_unknown_outcome: true as const };
-  const canCancel = attemptCancelable(task, attempt);
-  const canRetry = attemptRetryable(task, attempt);
+function TaskRow({ client, task, taskById, onControl, onOpenChild, childOpenId, childOpenAvailable }: { client: HostClient; task: DAGTaskSnapshot; taskById: ReadonlyMap<string, DAGTaskSnapshot>; onControl: (task: DAGTaskSnapshot, action: 'cancel' | 'retry') => void; onOpenChild: (conversationId: string) => Promise<void>; childOpenId: string | null; childOpenAvailable: boolean }) {
+  const { current: attempt, abandonment, canCancel, canRetry } = taskControls({ task });
+  const retryWarningId = useId();
+  const retryText = attempt && ['failed', 'cancelled', 'interrupted'].includes(attempt.state) ? `Retry ${attempt.state} attempt` : 'Retry task';
   return <article className="dagRuns__task">
     <div className="dagRuns__taskHeading"><StatusIndicator state={indicatorFor(task.state)} /><strong>{task.spec.title || task.spec.key}</strong><span>{task.state}</span></div>
     {(task.reason || attempt?.cancel_requested) && <p title={task.reason || undefined}>{task.reason ? reasonText(task.reason) : 'Cancellation requested; waiting for the outcome.'}</p>}
-    <div className="dagRuns__actions">{canCancel && <button type="button" onClick={() => onControl(task, 'cancel')}>{attempt?.cancel_requested ? 'Cancel again' : 'Cancel task'}</button>}{canRetry && attempt && <button type="button" onClick={() => onControl(task, 'retry')}>{['failed', 'cancelled', 'interrupted'].includes(attempt.state) ? `Retry ${attempt.state} attempt` : 'Retry task'}</button>}</div>
-    {unknownRetry && <UnknownOutcomeRetryCard retry={unknownRetry} acknowledged={acknowledgedUnknown} onAcknowledge={setAcknowledgedUnknown} onRetry={() => onControl(task, 'retry', unknownRetry)} />}
-    {attempt?.operation_id && <WorkerControlsDisclosure client={client} operationId={attempt.operation_id} terminal={['completed', 'failed', 'cancelled'].includes(attempt.state) || localResult !== undefined} />}
+    {canRetry && abandonment && <p className="dagRuns__warning" id={retryWarningId}>{abandonedRetryWarning}</p>}
+    <div className="dagRuns__actions">
+      {canCancel && <button type="button" onClick={() => onControl(task, 'cancel')}>{attempt?.cancel_requested ? 'Cancel again' : 'Cancel task'}</button>}
+      {canRetry && <button type="button" aria-describedby={abandonment ? retryWarningId : undefined} onClick={() => onControl(task, 'retry')}>{abandonment ? retryLabel(attempt) : retryText}</button>}
+    </div>
+    {attempt?.operation_id && <WorkerControlsDisclosure client={client} operationId={attempt.operation_id} terminal={['completed', 'failed', 'cancelled'].includes(attempt.state) || abandonment} />}
     <details><summary>Attempts, dependencies, and source IDs ({task.attempts.length})</summary>
       <p className="dagRuns__ids">Task {task.task_id} · key {task.spec.key} · current attempt {task.current_attempt_id || 'none'}</p>
       {task.attempts.map((item) => <AttemptDetail key={item.attempt_id} attempt={item} isCurrent={item.attempt_id === attempt?.attempt_id} taskById={taskById} onOpenChild={onOpenChild} childOpenId={childOpenId} childOpenAvailable={childOpenAvailable} />)}
@@ -255,7 +247,6 @@ function TaskRow({ client, task, taskById, onControl, onOpenChild, childOpenId, 
 }
 function AttemptDetail({ attempt, isCurrent, taskById, onOpenChild, childOpenId, childOpenAvailable }: { attempt: DAGTaskSnapshot['attempts'][number]; isCurrent: boolean; taskById: ReadonlyMap<string, DAGTaskSnapshot>; onOpenChild: (conversationId: string) => Promise<void>; childOpenId: string | null; childOpenAvailable: boolean }) {
   const childID = attempt.child.conversation_id;
-  const localResult = localAbandonResult(attempt);
   return <div className="dagRuns__attempt"><p className="dagRuns__ids">Attempt {attempt.attempt_id} · ordinal {attempt.ordinal} · {attempt.state} · operation {attempt.operation_id || 'unavailable'} · work origin {attempt.work_origin_id || 'unavailable'} · child receipt {attempt.child_receipt_id || 'unavailable'} · config {attempt.config_revision}</p>
     <p className="dagRuns__ids">Child {childID || 'unavailable'} · head {attempt.child.head_id || 'unavailable'} · created {attempt.created_at}</p>
     <div className="dagRuns__actions"><button type="button" onClick={() => { if (childID) void onOpenChild(childID); }} disabled={!childID || !childOpenAvailable || childOpenId !== null} aria-label={!childID ? 'Open child conversation unavailable' : childOpenId === childID ? `Opening child conversation ${childID}` : `Open child conversation ${childID}`}>{childOpenId === childID ? 'Opening child conversation…' : 'Open child conversation'}</button></div>
@@ -264,17 +255,9 @@ function AttemptDetail({ attempt, isCurrent, taskById, onOpenChild, childOpenId,
     <ReviewEvidence attempt={attempt} className="dagRuns__ids" />
     {attempt.reports && attempt.reports.length > 0 && <section aria-label="Worker reports"><h5>Worker reports</h5><ul className="dagRuns__reports">{attempt.reports.map((report) => <li key={report.sequence}><strong>{report.kind === 'completed' ? 'Completed' : 'Suggested next'}</strong> · {report.created_at}<br />{report.text}</li>)}</ul></section>}
     {attempt.dependencies.length > 0 && <p className="dagRuns__ids">Dependencies: {attempt.dependencies.map((dependency) => `${taskById.get(dependency.task_id)?.spec.key || dependency.task_id} → attempt ${dependency.attempt_id} · result ${dependency.result_id} · receipt ${dependency.receipt_id}`).join('; ')}</p>}
-    {localResult && !isCurrent && <div className="dagRuns__warning" role="status"><div className="dagRuns__taskHeading"><StatusIndicator state={stateFor('cancelled')} /><strong>Local request abandoned</strong><span>Remote outcome not observed</span></div><p>No dependency success or provider completion is inferred from this retained result.</p><p className="dagRuns__ids">Source operation {localResult.source.operation_id} · {localResult.source.kind === 'native_local_abandon' ? 'abandonment' : 'ordinary release'} receipt {localResult.source.receipt_id}</p></div>}
-    {attempt.native_abandon_retry && <p className="dagRuns__warning">Native retry linked to source attempt {attempt.native_abandon_retry.source_attempt_id} · source operation {attempt.native_abandon_retry.source_operation_id} · abandonment receipt {attempt.native_abandon_retry.abandon_receipt_id} · unobserved outcome acknowledged.</p>}
-    {attempt.ordinary_orphan_retry && <p className="dagRuns__warning">Ordinary retry linked to source attempt {attempt.ordinary_orphan_retry.source_attempt_id} · source operation {attempt.ordinary_orphan_retry.source_operation_id} · release receipt {attempt.ordinary_orphan_retry.orphan_release_receipt_id} · unobserved outcome acknowledged.</p>}
+    {isLocalAbandonment(attempt) && !isCurrent && <p className="dagRuns__warning">This request was abandoned locally. Its outcome is unknown.</p>}
     <p className="dagRuns__ids">Results: {attempt.results.length === 0 ? 'none' : attempt.results.map((result) => `${result.result_id} · ${result.outcome} · ${result.source.kind} · op ${result.source.operation_id} · receipt ${result.receipt_id}`).join('; ')}</p>
   </div>;
-}
-
-function UnknownOutcomeRetryCard({ retry, acknowledged, onAcknowledge, onRetry }: { retry: DAGNativeAbandonRetryReceipt | DAGOrdinaryOrphanRetryReceipt; acknowledged: boolean; onAcknowledge: (value: boolean) => void; onRetry: () => void }) {
-  const native = 'abandon_receipt_id' in retry;
-  const receipt = native ? retry.abandon_receipt_id : retry.orphan_release_receipt_id;
-  return <div className="dagRuns__warning" role="status"><div className="dagRuns__taskHeading"><StatusIndicator state={stateFor('cancelled')} /><strong>Local request abandoned</strong><span>Remote outcome not observed</span></div><p>The original {native ? 'native' : 'ordinary'} task was abandoned locally. No dependency success or provider completion is inferred.</p><details><summary>{native ? 'Abandonment' : 'Release'} receipt</summary><p className="dagRuns__ids">Source attempt {retry.source_attempt_id} · source operation {retry.source_operation_id} · receipt {receipt}</p></details><label><input type="checkbox" checked={acknowledged} onChange={(event) => onAcknowledge(event.target.checked)} /> I acknowledge that the remote result and external effects may remain unobserved.</label><div className="dagRuns__actions"><button type="button" onClick={onRetry} disabled={!acknowledged}>Retry as new task</button></div></div>;
 }
 
 export function CreateForm({ draft, config, choices, choiceBusy, choiceError, ready, busy, configBusy, retained, contextKey, onRefreshChoices, onChange, onTask, onRemove, onSubmit, onRetry }: { draft: Draft; config: ConfigView | null; choices: readonly ChoiceOption[]; choiceBusy: boolean; choiceError: string | null; ready: HostReady | null; busy: Busy; configBusy: boolean; retained: Retained | null; contextKey: string; onRefreshChoices: () => void; onChange: (draft: Draft) => void; onTask: (index: number, patch: Partial<DraftTask>) => void; onRemove: (index: number) => void; onSubmit: () => void; onRetry: () => void }) {

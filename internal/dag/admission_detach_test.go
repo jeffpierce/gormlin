@@ -92,12 +92,12 @@ func TestRetryReceiptWriterDoesNotShareCallerOrResponse(t *testing.T) {
 	}
 	s.reg = registry{loaded: true, runs: map[seam.OpaqueID]*runDoc{"run": run}}
 	inv := &seam.WorkerRecoveryInvocation{Actor: seam.LiveControlActor{DAG: &seam.DAGWorkerIdentity{OperationID: "worker", ConfigRevision: seam.ConfigRevisionString("revision")}}, Call: seam.ToolCall{Arguments: []byte(`{"action":"retry"}`)}}
-	cmd := seam.DAGTaskCommand{RunID: "run", TaskID: "task", ExpectedAttemptID: "old", ExpectedSourceOperationID: "source", NativeAbandonReceiptID: "receipt", AcknowledgeUnknownOutcome: true, Recovery: inv}
-	frozen, receipts, err := detachRetryCommand(cmd)
+	cmd := seam.DAGTaskCommand{RunID: "run", TaskID: "task"}
+	receipts, err := detachRetryReceipt(&seam.DAGNativeAbandonRetryReceipt{Recovery: inv, SourceAttemptID: "old", SourceOperationID: "source", AbandonReceiptID: "receipt", AcknowledgeUnknownOutcome: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.recordRetryReceipt(context.Background(), frozen, "new", "old", receipts); err != nil {
+	if err = s.recordRetryReceipt(context.Background(), cmd, "new", "old", receipts); err != nil {
 		t.Fatal(err)
 	}
 	inv.Actor.DAG.OperationID = "caller-changed"

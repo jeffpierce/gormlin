@@ -61,6 +61,8 @@ func joinChildOutcomeCandidates(_ context.Context, origin seam.OpaqueID, afterKe
 	for _, op := range ops {
 		if receipt, ok := resultReceipt(op); ok {
 			add(childSourceProvider, op, receipt, "")
+		} else if source, ok := localAbandonmentSource(op); ok {
+			add(source.Kind, source.OperationID, source.ReceiptID, "")
 		}
 		for _, later := range laterAccepted(op) {
 			if registered[later] {

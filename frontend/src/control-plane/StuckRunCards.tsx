@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactElement } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { DAGRunSummary, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import { interruptedRetryText, stuckRunText } from './stuckRunText';
-import { attemptRetryable, taskControlCommand } from './taskControls';
+import { attemptRetryable, isLocalAbandonment, taskControlCommand } from './taskControls';
 import { controlPlaneError } from './useControlPlane';
 import { ReviewHoldPanel } from '../dag/ReviewHoldPanel';
 import { RowMenuName, useRowMenu } from '../primitives/menu';
@@ -54,7 +54,10 @@ function useRetryInterrupted(client: HostClient, runId: string) {
 function StuckRunCard({ client, run, onOpenRun, onStopRun, stopping, error }: { readonly client: HostClient; readonly run: DAGRunSummary; readonly onOpenRun: (runId: string) => void; readonly onStopRun: (run: DAGRunSummary) => void; readonly stopping: boolean; readonly error?: string }): ReactElement {
   const { tasks } = useRunTasks(client, run);
   const retrying = useRetryInterrupted(client, run.run_id);
-  const cut = tasks?.filter((task) => task.state === 'interrupted' && attemptRetryable(task, task.attempts.find((attempt) => attempt.attempt_id === task.current_attempt_id))) ?? [];
+  const cut = tasks?.filter((task) => {
+    const current = task.attempts.find((attempt) => attempt.attempt_id === task.current_attempt_id);
+    return task.state === 'interrupted' && attemptRetryable(task, current) && !isLocalAbandonment(current);
+  }) ?? [];
   const retry = interruptedRetryText(cut);
   const onlyCut = retry !== undefined && !tasks?.some((task) => task.state === 'failed' || task.state === 'cancelled');
   // Until the run's tasks are read the card says only that the run waits on the person; how the read went is not shown.

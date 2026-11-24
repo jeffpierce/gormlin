@@ -103,7 +103,8 @@ test('an interrupted task offers Retry interrupted attempt directly, also on a s
   assert.equal(stopped.canRetry, true, 'a task a Stop cancelled is retried, which reopens the run');
   assert.equal(stopped.canCancel, false);
   const released = task('interrupted', { results: [{ result_id: 'r', receipt_id: 'r', outcome: 'interrupted', source: { kind: 'ordinary_local_abandon', operation_id: 'op-interrupted', receipt_id: 'rel' } }] });
-  assert.ok(!keys(m.taskRowMenu(taskFacts(released))).includes('retry'), 'a locally released attempt is retried through its receipt');
+  assert.equal(m.taskRowMenu(taskFacts(released)).find((item) => item.key === 'retry')?.label,
+    'Retry (outcome unknown, effects may repeat)');
 });
 
 test('a task with an offered change offers Review change only where the surface can open it', () => {

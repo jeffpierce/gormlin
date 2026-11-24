@@ -371,10 +371,6 @@ export interface DAGSnapshot {
 export type DAGTaskAction = 'cancel' | 'retry' | 'stop_run' | 'accept_anyway' | 'retry_at' | 'cancel_task';
 
 export interface DAGTaskCommand {
-  readonly acknowledge_unknown_outcome?: boolean;
-  readonly native_abandon_receipt_id?: string;
-  readonly orphan_release_receipt_id?: string;
-  readonly expected_source_operation_id?: string;
   readonly command_id: string;
   readonly action: DAGTaskAction;
   readonly run_id: string;
