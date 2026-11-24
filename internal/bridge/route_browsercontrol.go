@@ -70,8 +70,8 @@ func (r *Router) routeBrowserControl(env Envelope, deps Deps, log *slog.Logger) 
 		r.replyError(env, seam.CodeProtocolUnqualified, "unknown browser control action: "+string(cmd.Action), log)
 		return
 	}
-	currentOwnerAction := cmd.Action == "take_wheel" || cmd.Action == "stop_agent"
-	if cmd.Action != BrowserActionState && !currentOwnerAction && (cmd.TargetID == "" || cmd.Generation == 0) {
+	usesCurrentTarget := cmd.Action == BrowserActionStop || cmd.Action == "take_wheel" || cmd.Action == "stop_agent"
+	if cmd.Action != BrowserActionState && !usesCurrentTarget && (cmd.TargetID == "" || cmd.Generation == 0) {
 		r.replyError(env, seam.CodeProtocolUnqualified, "browser control target and generation are required", log)
 		return
 	}

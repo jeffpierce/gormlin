@@ -85,14 +85,14 @@ func RunMainThread(run func() error) error {
 	var glibDispatchCount uint64
 	glibSummaryAt := time.Now().Add(5 * time.Second)
 	for {
-		var commands <-chan *doRequest
+		var commands, browserStops <-chan *doRequest
 		var wakes <-chan struct{}
 		var stopping <-chan struct{}
 		var closeAttempt <-chan struct{}
 		if h := loop.host; h != nil {
 			stopping = h.stopCh
 			if loop.engineState == cefEngineActive {
-				commands = h.cmdCh
+				commands, browserStops = h.cmdCh, h.browserStopCh
 				wakes = h.pump.wake
 				closeAttempt = h.closeAttemptWake
 			}
@@ -100,8 +100,10 @@ func RunMainThread(run func() error) error {
 		select {
 		case task := <-loop.tasks:
 			task()
-		case req := <-commands:
+		case req := <-browserStops:
 			loop.host.executeRequest(req)
+		case req := <-commands:
+			loop.host.executeBeforeOrdinary(req)
 		case <-wakes:
 			if loop.host != nil && loop.engineState == cefEngineActive {
 				loop.host.pump.fire()

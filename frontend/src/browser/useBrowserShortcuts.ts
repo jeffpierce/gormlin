@@ -56,7 +56,7 @@ export function useBrowserShortcuts({ state, navigationDisabled, onAction, openF
       if (!commandKey && !event.altKey && key === 'f5') { take(); if (!disabled) act(event.shiftKey ? 'reload_hard' : 'reload'); return; }
       if (!commandKey && !event.altKey && !event.shiftKey && key === 'escape') {
         // Esc in a field belongs to that field; elsewhere it stops a load.
-        if (s.loading && !typingTarget(event.target) && !(event.target instanceof Element && event.target.closest('[data-browser-overlay]')) && !disabled) { take(); act('stop'); }
+        if (s.loading && !typingTarget(event.target) && !(event.target instanceof Element && event.target.closest('[data-browser-overlay]'))) { take(); act('stop'); }
         return;
       }
       if (!primary || event.altKey) return;

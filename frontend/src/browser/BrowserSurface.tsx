@@ -79,7 +79,7 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
   const ownerBusy = (action: BrowserControlAction) => busyActions.has(action);
   // A rejected navigation is the person's action not happening; an interrupted effect and a detached
   // browser are the host's own state and are not drawn.
-  const requestNotice = state.navigation === null || state.navigation.outcome === 'issued' || state.navigation.outcome === 'effect_interrupted' ? ''
+  const requestNotice = state.navigation === null || state.navigation.outcome === 'issued' || state.navigation.outcome === 'accepted' || state.navigation.outcome === 'effect_interrupted' ? ''
     : `${state.navigation.action === 'stop' ? 'Stop' : 'Navigation'} request rejected.`;
   const statusText = (error === 'latch_persistence_failed' ? '' : error) || (answerSelected ? '' : state.error || requestNotice);
   // Loading is announced, never laid out: a row that comes and goes with the page's loading state resizes the page each time.

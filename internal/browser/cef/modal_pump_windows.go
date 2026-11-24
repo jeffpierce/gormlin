@@ -64,6 +64,11 @@ func goCefModalPump(phase C.int, nativeError C.uint, window, timer C.ulonglong, 
 	}
 	deadline := time.Now().Add(nativeBatchBudget)
 	for count := 0; count < nativeBatchLimit && time.Now().Before(deadline); count++ {
+		if req := h.takeBrowserStop(); req != nil {
+			h.pump.modal.commands++
+			h.executeRequest(req)
+			continue
+		}
 		select {
 		case req := <-h.cmdCh:
 			h.pump.modal.commands++

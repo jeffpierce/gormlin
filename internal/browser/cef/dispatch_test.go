@@ -13,7 +13,7 @@ import (
 )
 
 func dispatchTestHost() *Host {
-	return &Host{log: slog.New(slog.NewTextHandler(io.Discard, nil)), cmdCh: make(chan *doRequest, 1), stopCh: make(chan struct{}), doneCh: make(chan struct{})}
+	return &Host{log: slog.New(slog.NewTextHandler(io.Discard, nil)), cmdCh: make(chan *doRequest, 1), browserStopCh: make(chan *doRequest, 1), stopCh: make(chan struct{}), doneCh: make(chan struct{})}
 }
 
 func dispatchReply(t *testing.T, ch <-chan error) error {
@@ -93,6 +93,41 @@ func TestDispatchFullClosedAndDeadlineRefuseWithoutEffect(t *testing.T) {
 	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
 	assertDispatchError(t, h.DoContext(ctx, func() error { t.Error("expired callback executed"); return nil }), "dispatch_timeout", false, context.DeadlineExceeded)
+}
+
+func TestDispatchBrowserStopRunsAheadOfFullOrdinaryQueue(t *testing.T) {
+	h := dispatchTestHost()
+	defer h.closeDispatch()
+	ctx := context.Background()
+	var calls []string
+	ordinary := h.Dispatch(ctx, DispatchOrdinary, nil, func() error {
+		calls = append(calls, "ordinary")
+		return nil
+	})
+	stop := h.Dispatch(ctx, dispatchBrowserStop, nil, func() error {
+		calls = append(calls, "stop")
+		return nil
+	})
+	if len(h.cmdCh) != 1 || len(h.browserStopCh) != 1 {
+		t.Fatal("browser Stop and ordinary work did not get separate admission")
+	}
+	h.executeBeforeOrdinary(<-h.cmdCh)
+	for _, ticket := range []*DispatchTicket{stop, ordinary} {
+		if observation, _ := ticket.Observe(); !observation.Settled || observation.Error != nil {
+			t.Fatalf("dispatch not served: %+v", observation)
+		}
+	}
+	if len(calls) != 2 || calls[0] != "stop" || calls[1] != "ordinary" {
+		t.Fatalf("dispatch order = %v", calls)
+	}
+	stopping := h.Dispatch(ctx, dispatchBrowserStop, nil, func() error {
+		t.Error("queued browser Stop executed after native retirement")
+		return nil
+	})
+	h.closeDispatch()
+	if observation, _ := stopping.Observe(); !observation.Settled || !errors.Is(observation.Error, ErrHostClosed) {
+		t.Fatalf("retirement left browser Stop pending: %+v", observation)
+	}
 }
 
 func TestDispatchPanicSettlesAndNextRequestRuns(t *testing.T) {

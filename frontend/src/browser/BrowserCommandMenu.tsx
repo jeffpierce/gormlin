@@ -7,7 +7,6 @@ import { chordAria } from './browserChord';
 
 export interface BrowserCommandMenuProps {
   readonly state: Pick<BrowserViewState, 'active_tab_id' | 'tabs' | 'input_owner' | 'attached'>;
-  readonly nativeLoading: boolean;
   readonly onSitePermissions: () => void;
   readonly onBookmarks: () => void;
   readonly onNavigate: (action: BrowserControlAction) => void;
@@ -18,7 +17,7 @@ function MenuIcon(): ReactElement {
   return <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h10" /></svg>;
 }
 
-export function BrowserCommandMenu({ state, nativeLoading, onSitePermissions, onBookmarks, onNavigate, onAction }: BrowserCommandMenuProps): ReactElement {
+export function BrowserCommandMenu({ state, onSitePermissions, onBookmarks, onNavigate, onAction }: BrowserCommandMenuProps): ReactElement {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDetailsElement>(null);
   const summaryRef = useRef<HTMLElement>(null);
@@ -65,7 +64,7 @@ export function BrowserCommandMenu({ state, nativeLoading, onSitePermissions, on
       </button>
       <button type="button" aria-keyshortcuts={chordAria('Shift+O')} onClick={() => { onBookmarks(); close(false); }}>Bookmarks</button>
       <button type="button" onClick={() => { onSitePermissions(); close(true); }}>Site permissions</button>
-      <button type="button" disabled={!nativeLoading} onClick={() => run('stop')}>Stop loading</button>
+      <button type="button" onClick={() => run('stop')}>Stop loading</button>
     </div>
   </details>;
 }

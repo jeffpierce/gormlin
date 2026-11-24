@@ -39,8 +39,8 @@ type BrowserControlEvent struct {
 	Query                   string               `json:"query,omitempty"`
 	Forward                 *bool                `json:"forward,omitempty"`
 	FindNext                *bool                `json:"find_next,omitempty"`
-	TargetID                string               `json:"target_id"`
-	Generation              uint64               `json:"generation"`
+	TargetID                string               `json:"target_id,omitempty"`
+	Generation              uint64               `json:"generation,omitempty"`
 }
 
 // BrowserControlResult is the reply to one control command.

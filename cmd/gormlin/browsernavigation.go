@@ -15,6 +15,10 @@ import (
 // outcome is about issuing a native command, never about loading a document.
 // CEF's request observations are delivered independently through fanout.
 func (b *browserWiring) issueNavigation(ctx context.Context, action, url string) seam.BrowserNavigationReceipt {
+	return b.issueBrowserNavigation(ctx, action, url, nil)
+}
+
+func (b *browserWiring) issueBrowserNavigation(ctx context.Context, action, url string, operatorStop *cef.BrowserKey) seam.BrowserNavigationReceipt {
 	execution := tools.ExecutionContextFrom(ctx)
 	origin := tools.OriginFromContext(ctx)
 	b.mu.Lock()
@@ -27,15 +31,18 @@ func (b *browserWiring) issueNavigation(ctx context.Context, action, url string)
 		Outcome:                  "rejected", Completion: "not_confirmed", Association: "not_correlated",
 		IssuedAt: time.Now().UTC(),
 	}
-	admissionErr := b.admitOrdinaryMutationLocked(ctx)
-	if admissionErr != nil {
-		r.ErrorCode, r.Error = "ordinary_work_unavailable", admissionErr.Error()
+	if operatorStop == nil {
+		if err := b.admitOrdinaryMutationLocked(ctx); err != nil {
+			r.ErrorCode, r.Error = "ordinary_work_unavailable", err.Error()
+		}
+	} else if binding, ok := browserTargetFromContext(ctx); ok {
+		r.TargetID, r.Generation = binding.targetID, binding.generation
 	}
 	retained, _ := ctx.Value(retainedTabNavigationKey{}).(*retainedTabNavigation)
 	if retained != nil {
 		r.OperationID = retained.operation
 		retained.receipt = r
-	} else if admissionErr == nil {
+	} else if r.ErrorCode == "" {
 		handle := b.activeHandle
 		if binding, ok := browserTargetFromContext(ctx); ok {
 			handle = binding.handle
@@ -91,13 +98,20 @@ func (b *browserWiring) issueNavigation(ctx context.Context, action, url string)
 		case bridge.BrowserActionReloadHard:
 			err = b.adapter.ReloadHard(dispatchCtx)
 		case bridge.BrowserActionStop:
-			err = b.adapter.Stop(dispatchCtx)
+			if operatorStop != nil {
+				err = b.adapter.host.StopBrowserLoad(dispatchCtx, *operatorStop)
+			} else {
+				err = b.adapter.Stop(dispatchCtx)
+			}
 		default:
 			r.ErrorCode = "unknown_action"
 		}
 		cancel()
 		if r.ErrorCode == "" && err == nil {
 			r.Outcome, r.EffectStarted = "issued", true
+		} else if operatorStop != nil && errors.Is(err, cef.ErrCloseTargetGone) {
+			r.Outcome = "accepted"
+			r.ErrorCode = "target_already_gone"
 		} else if err != nil {
 			var dispatchErr *cef.DispatchError
 			if errors.As(err, &dispatchErr) {

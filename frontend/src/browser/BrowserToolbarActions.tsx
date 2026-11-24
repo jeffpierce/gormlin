@@ -11,13 +11,13 @@ import { BrowserCommandMenu } from './BrowserCommandMenu';
 type Act = (action: BrowserControlAction, url?: string, options?: BrowserControlOptions) => void;
 
 export interface BrowserToolbarActionsProps {
-  readonly state: BrowserViewState; readonly navigationDisabled: boolean; readonly nativeLoading: boolean;
+  readonly state: BrowserViewState; readonly navigationDisabled: boolean;
   readonly panels: ReturnType<typeof useBrowserPanels>;
   readonly onAction: Act; readonly onNavigate: Act;
 }
 
 /** The page tools after the address bar: bookmark star, site tools, downloads, extensions and the browser menu. */
-export function BrowserToolbarActions({ state, navigationDisabled, nativeLoading, panels, onAction, onNavigate }: BrowserToolbarActionsProps): ReactElement {
+export function BrowserToolbarActions({ state, navigationDisabled, panels, onAction, onNavigate }: BrowserToolbarActionsProps): ReactElement {
   // The host reads the star from the whole bookmarks store; state.bookmarks holds only the newest ones.
   const bookmarked = state.tabs.find((tab) => tab.id === state.active_tab_id)?.bookmarked === true;
   const panel = (name: Parameters<typeof panels.show>[0]) => (next: boolean): void => (next ? panels.show(name) : panels.hide(name));
@@ -30,6 +30,6 @@ export function BrowserToolbarActions({ state, navigationDisabled, nativeLoading
     <WebMCPSiteTools open={panels.open === 'site_tools'} onOpenChange={panel('site_tools')} />
     <BrowserDownloads downloads={state.downloads ?? []} open={panels.open === 'downloads'} disabled={navigationDisabled} onOpenChange={panel('downloads')} onAction={onAction} />
     <BrowserExtensions open={panels.open === 'extensions'} onOpenChange={panel('extensions')} onOpenTab={(url) => onNavigate('new_tab', url)} />
-    <BrowserCommandMenu state={state} nativeLoading={nativeLoading} onBookmarks={() => panels.show('bookmarks')} onSitePermissions={() => panels.show('site_rules')} onNavigate={onNavigate} onAction={onAction} />
+    <BrowserCommandMenu state={state} onBookmarks={() => panels.show('bookmarks')} onSitePermissions={() => panels.show('site_rules')} onNavigate={onNavigate} onAction={onAction} />
   </>;
 }

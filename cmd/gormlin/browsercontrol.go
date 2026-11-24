@@ -10,6 +10,9 @@ import (
 )
 
 func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserControlEvent) (bridge.BrowserControlResult, error) {
+	if cmd.Action == bridge.BrowserActionStop {
+		return b.stopSelectedBrowserLoad(ctx), nil
+	}
 	if !bridge.CloseSafeBrowserAction(cmd.Action) {
 		finish, err := b.retainOrdinaryWork(ctx)
 		if err != nil {

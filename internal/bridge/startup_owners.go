@@ -74,6 +74,11 @@ func classifyStartup(env Envelope) startupClass {
 	case SchemaMessageSend, SchemaInboxSubmit:
 		// Send, and send now (an inbox submit in interrupt mode), carry text.
 		return startupClass{decision: startupUnavailable, reason: "chat_send_before_publish"}
+	case SchemaBrowserControl:
+		var cmd BrowserControlEvent
+		if json.Unmarshal(env.Payload, &cmd) == nil && cmd.Action == BrowserActionStop {
+			return startupClass{decision: startupNothingRunning, control: true, reason: "browser_load_nothing_running"}
+		}
 	case SchemaLiveControlCommand:
 		p, err := decodeLiveControl(env)
 		switch {

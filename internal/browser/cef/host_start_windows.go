@@ -23,6 +23,7 @@ func AllocateHost(opts Options) (*Host, error) {
 		log:           opts.Log,
 		pump:          newPump(opts.Log),
 		cmdCh:         make(chan *doRequest, 64),
+		browserStopCh: make(chan *doRequest, browserStopQueueCapacity),
 		events:        make(chan Event, 256),
 		stopCh:        make(chan struct{}),
 		doneCh:        make(chan struct{}),

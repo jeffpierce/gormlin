@@ -81,6 +81,7 @@ type Host struct {
 	views bool
 
 	cmdCh                chan *doRequest
+	browserStopCh        chan *doRequest
 	events               chan Event
 	reads                readState
 	axReads              axReadState
@@ -211,9 +212,12 @@ func (h *Host) run(ready chan<- error) {
 
 		var fired bool
 		select {
-		case req := <-h.cmdCh:
+		case req := <-h.browserStopCh:
 			timer.Stop()
 			h.executeRequest(req)
+		case req := <-h.cmdCh:
+			timer.Stop()
+			h.executeBeforeOrdinary(req)
 		case <-h.pump.wake:
 			timer.Stop()
 			fired = true

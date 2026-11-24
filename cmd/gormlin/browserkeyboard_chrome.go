@@ -130,6 +130,13 @@ func (b *browserWiring) runChromeShortcut(ctx context.Context, action, tabID str
 	if uiOnlyShortcut(action) || action == "open_find" {
 		return nil
 	}
+	if action == "stop_loading" {
+		result := b.stopSelectedBrowserLoad(ctx)
+		if result.Outcome == "issued" || result.Outcome == "accepted" {
+			return nil
+		}
+		return fmt.Errorf("stop loading was %s: %s", result.Outcome, result.ErrorCode)
+	}
 	guarded := withBrowserTarget(cef.WithInputGuard(ctx, b.ownership.HumanGuard(ownerRevision)), binding)
 	switch {
 	case action == "next_tab":
@@ -152,7 +159,6 @@ func (b *browserWiring) runChromeShortcut(ctx context.Context, action, tabID str
 	navAction := map[string]string{
 		"reload": bridge.BrowserActionReload, "reload_hard": bridge.BrowserActionReloadHard,
 		"go_back": bridge.BrowserActionBack, "go_forward": bridge.BrowserActionForward,
-		"stop_loading": bridge.BrowserActionStop,
 	}[action]
 	if navAction == "" {
 		return fmt.Errorf("unknown browser shortcut action %q", action)

@@ -48,6 +48,7 @@ type doRequest struct {
 	reply                          chan error // compatibility projection; ticket is the retained authority
 	state                          atomic.Uint32
 	queuedAt                       time.Time
+	queue                          chan *doRequest
 	ticket                         *DispatchTicket
 	cancelWatch                    atomic.Pointer[dispatchCancelStop]
 	bodyDone                       func()
@@ -123,13 +124,17 @@ func (h *Host) enqueueDispatch(ctx context.Context, admission DispatchAdmission,
 	if h == nil || fn == nil {
 		return refuse(beforeStartError(ErrHostClosed))
 	}
+	queue := h.cmdCh
+	if admission == dispatchBrowserStop {
+		queue = h.browserStopCh
+	}
 	// Enqueue can race a fast native completion. Its own logging/cancel-watch
 	// publication is a separate body from the admitted request's completion.
 	enqueueDone := h.life.dispatchBodies.retain()
 	defer enqueueDone()
 	r := &doRequest{id: h.dispatchSequence.Add(1), ctx: ctx, fn: fn, guard: guard,
 		duringShutdown: admission == DispatchLifecycle, contentCommand: admission == DispatchContent,
-		reply: make(chan error, 1), queuedAt: time.Now(), ticket: t}
+		reply: make(chan error, 1), queuedAt: time.Now(), queue: queue, ticket: t}
 	t.request = r
 	t.result.update(func(o *DispatchObservation) { o.ID = r.id })
 	h.dispatchMu.Lock()
@@ -143,7 +148,7 @@ func (h *Host) enqueueDispatch(ctx context.Context, admission DispatchAdmission,
 	}
 	r.bodyDone = h.life.dispatchBodies.retain()
 	select {
-	case h.cmdCh <- r:
+	case queue <- r:
 		h.dispatchMu.Unlock()
 	default:
 		h.dispatchMu.Unlock()
@@ -157,7 +162,7 @@ func (h *Host) enqueueDispatch(ctx context.Context, admission DispatchAdmission,
 	if r.state.Load() >= dispatchCancelled {
 		r.stopCancellation()
 	}
-	h.log.Debug("cef.dispatch.queued", "module", dispatchModule(ctx), "dispatch_id", r.id, "depth", len(h.cmdCh), "capacity", cap(h.cmdCh))
+	h.log.Debug("cef.dispatch.queued", "module", dispatchModule(ctx), "dispatch_id", r.id, "depth", len(queue), "capacity", cap(queue), "browser_stop", admission == dispatchBrowserStop)
 	return t
 }
 
@@ -228,8 +233,16 @@ func (h *Host) executeRequest(r *doRequest) {
 	if r.ticket != nil {
 		r.ticket.result.update(func(o *DispatchObservation) { o.EffectStarted = true })
 	}
-	h.log.Debug("cef.dispatch.started", "module", dispatchModule(r.ctx), "dispatch_id", r.id, "queue_wait_ms", time.Since(r.queuedAt).Milliseconds())
-	h.completeRequest(r, invokeDispatch(r.fn), true)
+	queuedFor := time.Since(r.queuedAt).Milliseconds()
+	if r.queue != nil && r.queue == h.browserStopCh {
+		err := invokeDispatch(r.fn)
+		h.completeRequest(r, err, true)
+		h.log.Info("cef.browser_stop.dispatched", "module", moduleBrowser, "receipt", true, "dispatch_id", r.id,
+			"queue_wait_ms", queuedFor, "error", err)
+	} else {
+		h.log.Debug("cef.dispatch.started", "module", dispatchModule(r.ctx), "dispatch_id", r.id, "queue_wait_ms", queuedFor)
+		h.completeRequest(r, invokeDispatch(r.fn), true)
+	}
 }
 
 func invokeDispatch(fn func() error) (err error) {

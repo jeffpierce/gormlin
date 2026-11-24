@@ -25,7 +25,7 @@ func (l *Lanes) ResumeAfterDeclinedClose() {
 }
 func CloseSafeBrowserAction(action seam.BrowserControlAction) bool {
 	switch action {
-	case "state", "js_dialog_accept", "js_dialog_dismiss", "retry_session_save", "retry_secure_cookie_save", "retry_close", "take_wheel", "stop_agent":
+	case "state", "js_dialog_accept", "js_dialog_dismiss", "retry_session_save", "retry_secure_cookie_save", "retry_close", BrowserActionStop, "take_wheel", "stop_agent":
 		return true
 	case "page_permission_dismiss":
 		return true

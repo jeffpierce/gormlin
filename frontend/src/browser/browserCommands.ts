@@ -3,6 +3,11 @@ import type { BrowserViewState } from './browserControl';
 
 type Act = (action: BrowserControlAction, url?: string, options?: BrowserControlOptions) => void;
 
+export function isStopLoadingCommand(value?: string): boolean {
+  const command = value?.trim().toLowerCase();
+  return command === 'stop' || command === 'stop loading';
+}
+
 /**
  * Runs one typed browser command (the '>' verdict). Navigation goes through
  * navigate, which leaves an open answer first; stop and pinning act on the page
@@ -12,7 +17,7 @@ export function runBrowserCommand(value: string, state: BrowserViewState, naviga
   const command = value.trim().toLowerCase();
   if (command === 'reload' || command === 'reload page') { navigate('reload'); return true; }
   if (command === 'home' || command === 'go home') { navigate('home'); return true; }
-  if (command === 'stop' || command === 'stop loading') { act('stop'); return true; }
+  if (isStopLoadingCommand(command)) { act('stop'); return true; }
   if (command === 'open new tab' || command === 'new tab') { navigate('new_tab', 'about:blank'); return true; }
   if (command === 'new secure tab' || command === 'open new secure tab') { navigate('new_secure_tab', 'about:blank'); return true; }
   if (command === 'reopen closed tab') { navigate('reopen_closed_tab'); return true; }

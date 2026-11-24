@@ -24,7 +24,7 @@ export function BrowserNavButtons({ state, answerSelected, disabled, busy, busyA
         <span className="browser-chrome__nav-visual"><ArrowIcon direction="forward" /></span>
       </button>
       <button type="button" className={button} aria-label={nativeLoading ? 'Stop loading' : 'Reload'}
-        disabled={disabled || busyActions.has(lifecycle) || (!nativeLoading && state.url === undefined)} onClick={() => onNavigate(lifecycle)}>
+        disabled={!nativeLoading && (disabled || busyActions.has(lifecycle) || state.url === undefined)} onClick={() => onNavigate(lifecycle)}>
         <span className={nativeLoading ? 'browser-chrome__nav-visual browser-chrome__nav-visual--stop' : 'browser-chrome__nav-visual'}>{nativeLoading ? <CloseIcon /> : <ReloadIcon />}</span>
       </button>
       <button type="button" className={button} aria-label="Home" disabled={disabled || busy} onClick={() => onNavigate('home')}>

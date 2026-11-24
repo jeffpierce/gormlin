@@ -128,13 +128,13 @@ func RunMainThread(run func() error) error {
 		// Native autoreleases from commands and CEF work must drain before
 		// the next iteration, not wait for an unrelated AppKit event.
 		pool := C.shim_mac_main_pool_create()
-		var commands <-chan *doRequest
+		var commands, browserStops <-chan *doRequest
 		var wakes <-chan struct{}
 		var stopping <-chan struct{}
 		if h := loop.host; h != nil {
 			stopping = h.stopCh
 			if loop.engineState == cefEngineActive {
-				commands = h.cmdCh
+				commands, browserStops = h.cmdCh, h.browserStopCh
 				wakes = h.pump.wake
 			}
 		}
@@ -143,10 +143,13 @@ func RunMainThread(run func() error) error {
 			loop.watch.begin(mainStageTask, nil)
 			task()
 			loop.watch.end()
+		case req := <-browserStops:
+			loop.executeNativeDispatch(req)
 		case req := <-commands:
-			loop.watch.begin(mainStageCommand, req)
-			loop.host.executeRequest(req)
-			loop.watch.end()
+			if stop := loop.host.takeBrowserStop(); stop != nil {
+				loop.executeNativeDispatch(stop)
+			}
+			loop.executeNativeDispatch(req)
 		case <-wakes:
 			if loop.host != nil && loop.engineState == cefEngineActive {
 				loop.watch.begin(mainStageCEFWork, nil)

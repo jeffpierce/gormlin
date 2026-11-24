@@ -24,7 +24,7 @@ import { BrowserPersistenceStatus } from './BrowserPersistenceStatus';
 import { reportFocusAfterSubmit } from './browserFocusReceipt';
 import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 import { oneFieldVerdict } from './browserOneFieldVerdict';
-import { runBrowserCommand } from './browserCommands';
+import { isStopLoadingCommand, runBrowserCommand } from './browserCommands';
 import { BrowserToolbarActions } from './BrowserToolbarActions';
 import { askablePage } from './browserAskText';
 import { useBrowserTabAnnouncements } from './useBrowserTabAnnouncements';
@@ -34,6 +34,9 @@ import './BrowserChrome.css';
 export type { BrowserChromeProps };
 
 function isHTTPS(url?: string): boolean { return url?.startsWith('https://') === true; }
+function isStopLoadingSuggestion(suggestion: BrowserOneFieldSuggestion): boolean {
+  return suggestion.kind === 'command' && isStopLoadingCommand(suggestion.value);
+}
 const INPUT_LOCKED = 'An agent is using the browser. Take the wheel to type here.';
 
 export function BrowserChrome({
@@ -64,6 +67,7 @@ export function BrowserChrome({
     answer: answerSelected ? { conversationId: answerConversation, observedURL: answerPage } : null, searchURLPrefix, nativeLoading, highlightedSuggestionId, reviewAuthorAgentId }),
   [answerConversation, answerPage, answerSelected, askTargetId, askTargets, draft, highlightedSuggestionId, modeOverride, nativeLoading, onAsk, reviewAuthorAgentId, searchURLPrefix, state]);
   const { typed, explicitCommand, explicitSearch, observedURL, activeTarget, defaultAskTarget, mode, matchingTargets, suggestions, suggestionIndex, selectedSuggestion, selectedTarget } = verdict;
+  const submittingStop = selectedSuggestion ? isStopLoadingSuggestion(selectedSuggestion) : mode === 'command' && isStopLoadingCommand(explicitCommand);
   const answerResting = answerSelected && !editing;
   const answerFieldValue = answerResting ? answer.prompt || answer.observedURL : draft;
   const markEditing = (value: boolean): void => { setEditing(value); if (!value) setModeOverride(null); onEditingChange?.(value); };
@@ -86,6 +90,7 @@ export function BrowserChrome({
   // Leaving an answer shows the page it was asked about (its tab, or that page in a new tab); the page's own history never moves.
   const leaveAnswer = (): void => { answer?.onBackToPage(); };
   const dispatchNavigation = (action: BrowserControlAction, url?: string, options?: BrowserControlOptions): void => {
+    if (action === 'stop') { onAction(action); return; }
     if (action === 'back' && answerSelected) { leaveAnswer(); return; }
     // A new tab acts on no tab: it goes to the host, which creates it or says why not.
     const human = state.input_owner.state === 'human', targeted = state.target_id !== null && state.generation !== null;
@@ -143,7 +148,7 @@ export function BrowserChrome({
   };
   const activate = (suggestion: BrowserOneFieldSuggestion): void => {
     if (suggestion.disabled) { setNotice(suggestion.detail); return; }
-    if (navigationDisabled) { setNotice(INPUT_LOCKED); return; }
+    if (navigationDisabled && !isStopLoadingSuggestion(suggestion)) { setNotice(INPUT_LOCKED); return; }
     markEditing(false); setHighlightedSuggestionId(null); releaseToPage();
     if (suggestion.kind === 'command') { if (!runCommand(suggestion.value ?? '')) setNotice('That browser command is unavailable.'); return; }
     if (suggestion.kind === 'tab' && suggestion.tabId) { dispatchNavigation('switch_tab', undefined, { tab_id: suggestion.tabId }); return; }
@@ -156,7 +161,7 @@ export function BrowserChrome({
   const runSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     if (answerResting) { beginInputEditing(); return; }
-    if (navigationDisabled) { setNotice(INPUT_LOCKED); return; }
+    if (navigationDisabled && !submittingStop) { setNotice(INPUT_LOCKED); return; }
     if (selectedSuggestion) { activate(selectedSuggestion); return; }
     if (mode === 'ask' && typed !== '') { const target = typed.startsWith('@') ? (matchingTargets.length === 1 ? matchingTargets[0] : undefined) : defaultAskTarget; if (target) ask(target, askablePage(observedURL) === ''); else setNotice('Choose one agent with @ before asking.'); markEditing(false); return; }
     if (mode === 'command' || typed.startsWith('>')) { if (!runCommand(explicitCommand)) setNotice('That browser command is unavailable.'); markEditing(false); return; }
@@ -230,14 +235,14 @@ export function BrowserChrome({
           aria-activedescendant={suggestionOpen && suggestionIndex >= 0 ? `${listboxId}-${suggestionIndex}` : undefined}
           placeholder={mode === 'ask' ? (askablePage(observedURL) === '' ? 'Ask an agent' : 'Ask about this page') : mode === 'command' ? 'Type a browser command' : (state.url ?? 'Search or enter URL')}
           spellCheck={false}
-          disabled={inputDisabled} />
+          disabled={inputDisabled && mode !== 'command'} />
         <BrowserZoomBadge tabId={state.active_tab_id} percent={state.tabs.find((tab) => tab.id === state.active_tab_id)?.zoom_percent ?? 100} onReset={() => onAction('page_zoom_reset')} />
         {hint !== '' && <span className="browser-chrome__hint">{hint}</span>}
-        <button ref={sendRef} type="submit" className="browser-chrome__send target-size" aria-label={toolbarLabel} disabled={answerResting || navigationDisabled || navigationBusy || typed === ''}>
+        <button ref={sendRef} type="submit" className="browser-chrome__send target-size" aria-label={toolbarLabel} disabled={answerResting || typed === '' || (!submittingStop && (navigationDisabled || navigationBusy))}>
         <SendIcon />
         </button>
         </div>
-        <BrowserToolbarActions state={state} navigationDisabled={navigationDisabled} nativeLoading={nativeLoading} panels={panels} onAction={onAction} onNavigate={dispatchNavigation} />
+        <BrowserToolbarActions state={state} navigationDisabled={navigationDisabled} panels={panels} onAction={onAction} onNavigate={dispatchNavigation} />
         </form>
         <BrowserPersistenceStatus state={state} activeSecure={activeSecure} busyActions={busyActions} onAction={onAction} />
         {suggestionOpen && <div ref={popupRef} className="browser-one-field__popup" data-browser-overlay="suggestions" data-browser-overlay-rect="suggestions" onBlur={handleFocusBoundaryBlur}>

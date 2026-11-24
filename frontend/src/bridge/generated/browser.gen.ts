@@ -81,8 +81,8 @@ export interface BrowserControlEvent {
   readonly query?: string;
   readonly forward?: boolean;
   readonly find_next?: boolean;
-  readonly target_id: string;
-  readonly generation: number;
+  readonly target_id?: string;
+  readonly generation?: number;
 }
 
 export type BrowserControlOutcome = 'issued' | 'accepted' | 'effect_interrupted' | 'rejected' | 'observed';

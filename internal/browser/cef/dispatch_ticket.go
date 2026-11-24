@@ -10,6 +10,7 @@ const (
 	DispatchOrdinary DispatchAdmission = iota
 	DispatchContent
 	DispatchLifecycle
+	dispatchBrowserStop
 )
 
 type DispatchObservation struct {

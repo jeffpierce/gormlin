@@ -75,19 +75,23 @@ func (loop *mainThreadLoop) serviceTracking() {
 	}
 	loop.watch.end()
 	for i := 0; i < trackingCommandBudget; i++ {
-		var req *doRequest
-		select {
-		case req = <-h.cmdCh:
-		default:
-		}
+		req := h.takeBrowserStop()
 		if req == nil {
-			return
+			select {
+			case req = <-h.cmdCh:
+			default:
+				return
+			}
 		}
-		loop.watch.begin(mainStageCommand, req)
-		h.executeRequest(req)
-		loop.watch.end()
+		loop.executeNativeDispatch(req)
 		t.commands++
 	}
+}
+
+func (loop *mainThreadLoop) executeNativeDispatch(req *doRequest) {
+	loop.watch.begin(mainStageCommand, req)
+	loop.host.executeRequest(req)
+	loop.watch.end()
 }
 
 // endTracking closes the accounting after sendEvent: returns: one receipt per

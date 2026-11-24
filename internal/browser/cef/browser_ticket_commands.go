@@ -51,6 +51,17 @@ func (h *Host) browserGuard(key BrowserKey, guards ...func() error) func() error
 		return nil
 	}
 }
+
+// StopBrowserLoad is a toolbar cancellation of the selected page load. The
+// native lifetime guard still qualifies the browser key at execution.
+func (h *Host) StopBrowserLoad(ctx context.Context, key BrowserKey) error {
+	_, err := h.Dispatch(ctx, dispatchBrowserStop, h.browserGuard(key), func() error {
+		C.shim_stop_load(C.int(key.handle))
+		return nil
+	}).Wait(ctx)
+	return err
+}
+
 func (h *Host) ShowBrowser(ctx context.Context, key BrowserKey, visible bool, guards ...func() error) *DispatchTicket {
 	admission, guard := h.presentationDispatch(ctx, key, guards...)
 	return h.Dispatch(ctx, admission, guard, func() error {

@@ -52,6 +52,7 @@ type Host struct {
 	views bool
 
 	cmdCh                chan *doRequest
+	browserStopCh        chan *doRequest
 	events               chan Event
 	reads                readState
 	axReads              axReadState
@@ -97,7 +98,7 @@ func AllocateHost(opts Options) (*Host, error) {
 	}
 	h := &Host{
 		opts: opts, log: opts.Log, pump: newPump(opts.Log),
-		cmdCh: make(chan *doRequest, 64), events: make(chan Event, 256),
+		cmdCh: make(chan *doRequest, 64), browserStopCh: make(chan *doRequest, browserStopQueueCapacity), events: make(chan Event, 256),
 		stopCh: make(chan struct{}), doneCh: make(chan struct{}),
 		windowClosing:    make(chan struct{}),
 		windowClosed:     make(chan struct{}),

@@ -141,6 +141,8 @@ func nothingRunningBody(env Envelope) (any, error) {
 		return seam.MessageCancelReply{TargetOperationID: p.TargetOperationID, Outcome: seam.CancelNotFound}, nil
 	case SchemaConversationStop:
 		return seam.ConversationStopReply{Outcome: seam.CancelNotFound}, nil
+	case SchemaBrowserControl:
+		return BrowserControlResult{Action: BrowserActionStop, Outcome: seam.BrowserOutcomeAccepted}, nil
 	case seam.WorkerRosterSchema:
 		var p seam.WorkerRosterRequest
 		if json.Unmarshal(env.Payload, &p) != nil {

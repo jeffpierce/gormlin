@@ -35,7 +35,7 @@ func (h *Host) cancelQueuedWithError(r *doRequest, err error) {
 	if errors.As(err, &dispatchErr) {
 		outcome = dispatchErr.Code
 	}
-	h.log.Info("cef.dispatch.cancelled", "module", moduleBrowser, "dispatch_id", r.id, "outcome", outcome, "effect_started", false, "queue_wait_ms", time.Since(r.queuedAt).Milliseconds(), "depth", len(h.cmdCh))
+	h.log.Info("cef.dispatch.cancelled", "module", moduleBrowser, "dispatch_id", r.id, "outcome", outcome, "effect_started", false, "queue_wait_ms", time.Since(r.queuedAt).Milliseconds(), "depth", len(r.queue))
 }
 
 func (h *Host) dispatchClosedLocked() bool {
@@ -61,6 +61,10 @@ func (h *Host) closeDispatch() {
 	h.dispatchClosing = true
 	for {
 		select {
+		case r := <-h.browserStopCh:
+			if r != nil {
+				h.cancelQueued(r, ErrHostClosed)
+			}
 		case r := <-h.cmdCh:
 			if r != nil {
 				h.cancelQueued(r, ErrHostClosed)

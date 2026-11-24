@@ -128,7 +128,7 @@ export function useBrowserControl(): BrowserControlApi {
     try {
       const result = controlResultOf(await client.request('command', Schema.BrowserControl, { ...payload }, [Schema.BrowserControl], 10_000, (id) => {
         correlation_id = id;
-        recordDiagnosticMetadata('browser.control.send', { kind: 'command', correlation_id: id, action: payload.action, target_id: payload.target_id, generation: payload.generation });
+        recordDiagnosticMetadata('browser.control.send', { kind: 'command', correlation_id: id, action: payload.action, target_id: payload.target_id ?? null, generation: payload.generation ?? null });
       }));
       if (mounted.current && correlation_id !== null) applyReply(result, correlation_id);
       return result;
@@ -147,8 +147,8 @@ export function useBrowserControl(): BrowserControlApi {
       || action === 'prepare_answer_prime' || action === 'answer_prime_state';
     const currentOwnerAction = action === 'take_wheel' || action === 'stop_agent';
     const target_id = currentOwnerAction ? '' : state.target_id ?? ''; const generation = currentOwnerAction ? 0 : state.generation ?? 0;
-    if (!currentOwnerAction && (target_id === '' || state.generation === null)) throw new Error('Browser target is not attached');
-    const payload: BrowserControlEvent = { action, target_id, generation,
+    if (action !== 'stop' && !currentOwnerAction && (target_id === '' || state.generation === null)) throw new Error('Browser target is not attached');
+    const payload: BrowserControlEvent = action === 'stop' ? { action } : { action, target_id, generation,
     ...(action === 'navigate' || action === 'new_tab' || action === 'new_secure_tab' || action === 'bookmark_remove' || action === 'history_remove' ? { url: url ?? '' } : {}),
       ...(options?.tab_id === undefined ? {} : { tab_id: options.tab_id }),
       ...(options?.pinned === undefined ? {} : { pinned: options.pinned }), ...(options?.to_index === undefined ? {} : { to_index: options.to_index }),
