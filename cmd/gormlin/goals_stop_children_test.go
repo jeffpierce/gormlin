@@ -69,7 +69,7 @@ func TestGoalChildNotFoundRemainsPendingForExactObservation(t *testing.T) {
 		t.Fatalf("read unsettled admission: %+v, %v", page, err)
 	}
 	got := page.Goals[0].Cancellations[1]
-	if got.OperationID != pendingOperation || got.State != "dispatch_pending" || !strings.Contains(got.Cause, "remained unsettled") {
+	if got.OperationID != pendingOperation || got.State != "dispatch_pending" || !strings.Contains(got.Cause, "still being started when Stop arrived") {
 		t.Fatalf("unsettled operation or cause was lost: %+v", got)
 	}
 }

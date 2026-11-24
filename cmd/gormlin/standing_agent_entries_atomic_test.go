@@ -34,7 +34,7 @@ func TestAgentSeedAtomicFailureRecoveryWitness(t *testing.T) {
 			ctx, dir, store, log, logs := seedWitnessStore(t)
 			blocker := seedWitnessBlock(t, dir, boundary)
 			ensureStandingAgentEntries(ctx, store, log)
-			if !strings.Contains(logs.String(), "persistence requires disk reconciliation") {
+			if !strings.Contains(logs.String(), "persistence could not be confirmed on disk") {
 				t.Fatalf("failure cause missing: %s", logs)
 			}
 			if err := os.Remove(blocker); err != nil {
