@@ -35,8 +35,8 @@ func (s *Store) TransferWaiter(ctx context.Context, command seam.JobDetachComman
 	}
 	lookupMS := time.Since(looked).Milliseconds()
 	job := b.Record
-	if (job.Producer.PrincipalID != "" && job.Producer.PrincipalID != command.Actor.Endpoint.PrincipalID) || (job.Producer.HostID != "" && job.Producer.HostID != command.Actor.Endpoint.HostID) {
-		return seam.JobDetachAdmission{}, jobErr(seam.CodeJobDenied, "detach actor does not match the job principal and host")
+	if job.Producer.PrincipalID != "" && job.Producer.PrincipalID != command.Actor.Endpoint.PrincipalID {
+		return seam.JobDetachAdmission{}, jobErr(seam.CodeJobDenied, "detach actor is not the job's principal")
 	}
 	if exists {
 		if prior.Receipt.Action != detachAction || prior.Receipt.Waiter == nil || *prior.Receipt.Waiter != command.Target ||

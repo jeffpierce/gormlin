@@ -13,7 +13,8 @@ import (
 // job store can never delay a stop. No revision or expected id is compared; the
 // job is named by JobID and its current attempt is resolved here. A repeat (the
 // job already stopping or ended) is a success whose Disposition says so. The one
-// authority check kept is that the actor is the job's own principal and host.
+// authority check kept is that the actor is the job's own principal; any of its endpoints (the desktop, the phone)
+// may stop it, and which one acted is recorded, not matched (Jeff, gormlin:185).
 func (a *Authority) Cancel(ctx context.Context, command seam.JobCancelCommand) (seam.JobCancelAdmission, error) {
 	arrived := time.Now()
 	if command.JobID == "" {
@@ -36,8 +37,8 @@ func (a *Authority) Cancel(ctx context.Context, command seam.JobCancelCommand) (
 	}
 	if e != nil {
 		p := e.job.Producer
-		if (p.PrincipalID != "" && p.PrincipalID != actor.Endpoint.PrincipalID) || (p.HostID != "" && p.HostID != actor.Endpoint.HostID) {
-			return seam.JobCancelAdmission{}, problem(seam.CodeJobDenied, "cancel actor does not match the job principal and host")
+		if p.PrincipalID != "" && p.PrincipalID != actor.Endpoint.PrincipalID {
+			return seam.JobCancelAdmission{}, problem(seam.CodeJobDenied, "cancel actor is not the job's principal")
 		}
 		if command.JobAttemptID != "" && command.JobAttemptID != e.job.JobAttemptID {
 			a.note(slog.LevelInfo, "job cancel resolved the current attempt", "receipt", true, "job_id", command.JobID,

@@ -36,8 +36,8 @@ func (s *Store) AdmitCancel(ctx context.Context, command seam.JobCancelCommand) 
 	}
 	lookupMS := time.Since(looked).Milliseconds()
 	job := b.Record
-	if (job.Producer.PrincipalID != "" && job.Producer.PrincipalID != command.Actor.Endpoint.PrincipalID) || (job.Producer.HostID != "" && job.Producer.HostID != command.Actor.Endpoint.HostID) {
-		return seam.JobCancelAdmission{}, jobErr(seam.CodeJobDenied, "cancel actor does not match the job principal and host")
+	if job.Producer.PrincipalID != "" && job.Producer.PrincipalID != command.Actor.Endpoint.PrincipalID {
+		return seam.JobCancelAdmission{}, jobErr(seam.CodeJobDenied, "cancel actor is not the job's principal")
 	}
 	disposition := seam.JobCancelStopping
 	switch {

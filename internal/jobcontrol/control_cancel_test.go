@@ -124,7 +124,7 @@ func TestCancelRecordFailureAfterKillStillSucceeds(t *testing.T) {
 	a.controls.Wait()
 }
 
-// The one authority check kept: only the job's own principal and host may stop it, and
+// The one authority check kept: only the job's own principal may stop it, and
 // a refused actor ends nothing.
 func TestCancelWrongActorEndsNothing(t *testing.T) {
 	store := &gatedStore{entered: make(chan struct{}, 4), release: make(chan struct{})}
@@ -137,5 +137,22 @@ func TestCancelWrongActorEndsNothing(t *testing.T) {
 	}
 	if p.calls.Load() != 0 {
 		t.Fatalf("terminate requests = %d for a refused actor", p.calls.Load())
+	}
+}
+
+// Any endpoint of the job's own principal may stop it: the phone stopping a
+// command a goal turn started (its producer is the Gormlin host) is the same
+// operator (gormlin_bugs:256, ruling gormlin:185).
+func TestCancelFromAnotherEndpointOfTheSamePrincipal(t *testing.T) {
+	store := &gatedStore{entered: make(chan struct{}, 4), release: make(chan struct{})}
+	close(store.release)
+	a, p, target := cancelRig(store)
+	command := stopper(target, "phone")
+	command.Actor.Endpoint.HostID = "phone-endpoint"
+	if _, err := a.Cancel(context.Background(), command); err != nil {
+		t.Fatalf("the same principal on another endpoint was refused: %v", err)
+	}
+	if p.calls.Load() == 0 {
+		t.Fatal("the job was not stopped")
 	}
 }

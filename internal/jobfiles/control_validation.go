@@ -33,8 +33,7 @@ func validateControlTransition(before, after Job) error {
 		receipt.AdmittedRevision != next.Record.ControlRevision || receipt.CreatedAt.IsZero() || next.Anchor.UpdatedAt.IsZero() {
 		return fmt.Errorf("control action identity is incomplete")
 	}
-	if (next.Record.Producer.PrincipalID != "" && receipt.Actor.Endpoint.PrincipalID != next.Record.Producer.PrincipalID) ||
-		(next.Record.Producer.HostID != "" && receipt.Actor.Endpoint.HostID != next.Record.Producer.HostID) {
+	if next.Record.Producer.PrincipalID != "" && receipt.Actor.Endpoint.PrincipalID != next.Record.Producer.PrincipalID {
 		return fmt.Errorf("control action actor does not match its job")
 	}
 	if err := sameFieldsExcept(before.Body, after.Body, "record", "waiter", "action_anchor"); err != nil {
