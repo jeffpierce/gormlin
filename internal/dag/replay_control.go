@@ -45,11 +45,11 @@ func (e controlNotStarted) Error() string { return e.cause.Error() }
 func (e controlNotStarted) Unwrap() error { return e.cause }
 
 // qualifyControlTarget checks that the run exists and belongs to the caller's
-// principal, from the registry (no job file is read). A run that is not the
+// principal, before any effect. A run that is not the
 // caller's is reported as missing.
-func (s *Store) qualifyControlTarget(cmd seam.DAGTaskCommand) error {
+func (s *Store) qualifyControlTarget(ctx context.Context, cmd seam.DAGTaskCommand) error {
 	var principal string
-	if err := s.read(cmd.RunID, func(r *runDoc) error { principal = r.Principal; return nil }); err != nil {
+	if err := s.admissionRead(ctx, cmd.RunID, func(r *runDoc) error { principal = r.Principal; return nil }); err != nil {
 		var typedErr seam.TypedError
 		if errors.As(err, &typedErr) && typedErr.UnderlyingCause.Type == "run_missing" {
 			return preEffectControlRefusal{typedErr}

@@ -89,8 +89,15 @@ func finishStandaloneNotices(batch *admissionNotices) {
 	flushRunNotices(&rows)
 }
 
+type retainedReviewRulingKey struct{}
+
+func useExactAdmissionRun(ctx context.Context, id seam.OpaqueID) bool {
+	retained, _ := ctx.Value(retainedReviewRulingKey{}).(seam.OpaqueID)
+	return queuedExecutionFrom(ctx) != nil || retained != "" && retained == id
+}
+
 func (s *Store) admissionRead(ctx context.Context, id seam.OpaqueID, fn func(*runDoc) error) (err error) {
-	if queuedExecutionFrom(ctx) != nil {
+	if useExactAdmissionRun(ctx, id) {
 		run, _, err := s.exactRun(id)
 		if err != nil {
 			return err
@@ -117,7 +124,7 @@ func (s *Store) admissionMutate(ctx context.Context, id seam.OpaqueID, fn func(*
 		}
 		queueAdmissionNotices(ctx, notices)
 	}()
-	return s.mutateRun(id, queuedExecutionFrom(ctx) != nil, fn, &notices)
+	return s.mutateRun(id, useExactAdmissionRun(ctx, id), fn, &notices)
 }
 
 func (s *Store) admissionCopyRun(ctx context.Context, id seam.OpaqueID) (*runDoc, error) {

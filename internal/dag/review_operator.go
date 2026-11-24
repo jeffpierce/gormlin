@@ -65,25 +65,32 @@ func (s *Store) reviewHoldControl(ctx context.Context, cmd seam.DAGTaskCommand) 
 	}
 	ctx = withRunReopen(ctx, reopen)
 	out := seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), RunID: cmd.RunID, TaskID: cmd.TaskID}
+	writeRuling := func(apply func(*runDoc) error) error {
+		return s.admissionMutate(ctx, cmd.RunID, func(r *runDoc) error {
+			if useExactAdmissionRun(ctx, cmd.RunID) {
+				if err := qualifyRunPrincipal(r.Principal, cmd.Endpoint.PrincipalID); err != nil {
+					return err
+				}
+			}
+			out.Revision = r.Revision
+			if t := r.task(cmd.TaskID); t != nil {
+				out.AttemptID = t.Current
+			}
+			if err := apply(r); err != nil {
+				return err
+			}
+			out.Revision = r.Revision
+			attachControlReplayMarker(ctx, r, out)
+			return nil
+		})
+	}
 	switch cmd.Action {
 	case seam.DAGActionAcceptAnyway:
 		out.Disposition = "review_accepted"
-		err = s.admissionMutate(ctx, cmd.RunID, func(r *runDoc) error {
-			if err := s.acceptAnyway(ctx, r, cmd, by); err != nil {
-				return err
-			}
-			attachControlReplayMarker(ctx, r, out)
-			return nil
-		})
+		err = writeRuling(func(r *runDoc) error { return s.acceptAnyway(ctx, r, cmd, by) })
 	case seam.DAGActionCancelTask:
 		out.Disposition = "review_cancelled"
-		err = s.admissionMutate(ctx, cmd.RunID, func(r *runDoc) error {
-			if err := s.cancelHeldTask(r, cmd, by); err != nil {
-				return err
-			}
-			attachControlReplayMarker(ctx, r, out)
-			return nil
-		})
+		err = writeRuling(func(r *runDoc) error { return s.cancelHeldTask(r, cmd, by) })
 	default:
 		out.Disposition = "review_retried"
 		out, err = s.retryHeldTask(ctx, cmd, by, out)
@@ -93,15 +100,17 @@ func (s *Store) reviewHoldControl(ctx context.Context, cmd seam.DAGTaskCommand) 
 		s.log.Info("DAG review ruling found no hold", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "action", cmd.Action, "command_id", cmd.CommandID,
 			"effect", "nothing changed; the task has no reviewer hold now (already ruled, or never held)")
 	}
-	_ = s.read(cmd.RunID, func(r *runDoc) error {
-		if t := r.task(cmd.TaskID); t != nil && out.AttemptID == "" {
-			out.AttemptID = t.Current
-		}
-		return nil
-	})
+	if !cmd.RetainedReviewRuling() {
+		_ = s.read(cmd.RunID, func(r *runDoc) error {
+			if t := r.task(cmd.TaskID); t != nil && out.AttemptID == "" {
+				out.AttemptID = t.Current
+			}
+			return nil
+		})
+	}
 	if marker := controlReplayFromContext(ctx); marker != nil && marker.Result.Revision != 0 {
 		out = marker.Result
-	} else {
+	} else if !cmd.RetainedReviewRuling() {
 		out.Revision = s.catalogRevision()
 	}
 	if err == nil && out.Disposition != "no_review_hold" {

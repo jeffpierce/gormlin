@@ -20,7 +20,7 @@ func startupDAGControlRequest(env Envelope) bool {
 	}
 	var command seam.DAGTaskCommand
 	return json.Unmarshal(env.Payload, &command) == nil &&
-		(command.Action == seam.DAGActionStopRun || command.Action == seam.DAGActionCancel || command.PlainRetry())
+		(command.Action == seam.DAGActionStopRun || command.Action == seam.DAGActionCancel || command.PlainRetry() || command.RetainedReviewRuling())
 }
 
 func (r *Router) routeStartupDAG(env Envelope, deps Deps, phase string, arrived time.Time) {

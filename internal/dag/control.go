@@ -48,7 +48,10 @@ func (s *Store) controlDAGCurrent(ctx context.Context, cmd seam.DAGTaskCommand) 
 			return out, recoveryErr
 		}
 	}
-	if err = s.qualifyControlTarget(cmd); err != nil {
+	if cmd.RetainedReviewRuling() {
+		ctx = context.WithValue(ctx, retainedReviewRulingKey{}, cmd.RunID)
+	}
+	if err = s.qualifyControlTarget(ctx, cmd); err != nil {
 		return out, err
 	}
 	defer func() {

@@ -196,6 +196,7 @@ func TestStartupDAGControlsReachRetainedOwner(t *testing.T) {
 		ruled.Holds[0].State != "ruled" || ruled.Holds[0].Ruling.ReceiptID != ruling.Payload["receipt_id"] {
 		t.Fatalf("hold ruling did not reach the saved run: %s", job.Body)
 	}
+	checkStartupReviewRulings(t, h.Jobs, native, coordinate, desktopPage, &lanPage.startupPage)
 	if gate.Depth() != 0 || viewer.ingress.Load().phase != viewerEarly {
 		t.Fatal("controls depended on full publication")
 	}

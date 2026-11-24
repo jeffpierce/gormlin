@@ -85,6 +85,11 @@ func (c DAGTaskCommand) PlainRetry() bool {
 		c.NativeAbandonReceiptID == "" && c.OrphanReleaseReceiptID == "" && c.ExpectedSourceOperationID == ""
 }
 
+// RetainedReviewRuling resolves a review hold without admitting a new attempt.
+func (c DAGTaskCommand) RetainedReviewRuling() bool {
+	return c.Action == DAGActionAcceptAnyway || c.Action == DAGActionCancelTask
+}
+
 type DAGQuery struct {
 	HoldsAfterSequence  int64           `json:"holds_after_sequence,omitempty"`
 	HoldLimit           int             `json:"hold_limit,omitempty"`
