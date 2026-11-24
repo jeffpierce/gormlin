@@ -50,7 +50,6 @@ type Deps struct {
 	StorageSweeper             seam.StorageSweeper
 	RequestTargets             seam.RequestTargetsReader
 	ProviderAdmin              seam.ProviderAdminReader
-	ModelAdmin                 seam.ProviderModelAdmin
 	AccountAdmin               seam.ProviderAccountAdmin
 	AccountSignIn              seam.ProviderAccountSignInLauncher
 	RouteEnrollmentAdmin       seam.ProviderRouteEnrollmentAdmin

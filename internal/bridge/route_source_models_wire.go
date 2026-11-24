@@ -4,8 +4,6 @@ import "github.com/jeffpierce/gormlin/internal/seam"
 
 // Provider wire roots alias the existing authorities for the single generated surface.
 type (
-	ProviderModelRemove          = seam.ProviderModelRemove
-	ProviderModelRemoveReply     = seam.ProviderModelRemoveReply
 	ProviderTopology             = seam.ProviderTopology
 	ProviderProbeOutcomeRequest  = seam.ProviderProbeOutcomeRequest
 	ProviderProbeOutcomeReply    = seam.ProviderProbeOutcomeReply
@@ -36,7 +34,6 @@ type (
 )
 
 const (
-	ProviderModelRemoveSchema     = seam.ProviderModelRemoveSchema
 	ProviderProbeOutcomeSchema    = seam.ProviderProbeOutcomeSchema
 	ProviderTopologySchema        = seam.ProviderTopologySchema
 	ProviderAccountUpdateSchema   = seam.ProviderAccountUpdateSchema

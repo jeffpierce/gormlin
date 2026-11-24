@@ -33,9 +33,6 @@ func (w *windowStartup) wireNormalProviderAdmin(d windowDeps, normal *windowNorm
 	claudeSetup := w.composeClaudeCodeSetup()
 	normal.deps.ClaudeCodeInstall = claudeCodeInstallHandler(claudeSetup)
 	normal.deps.ClaudeCodeSignIn = claudeCodeSignInHandler(claudeSetup)
-	// Historical accepted binding commands retain exact-command replay. New
-	// binding creation is refused by ModelAdmin before any intent is saved.
-	normal.deps.ModelAdmin = providerhost.NewModelAdmin(d.homes, d.configAuthority, w.providers, w.log)
 	accountAdmin := providerhost.NewAccountAdmin(d.homes, d.configAuthority, w.providers, w.log)
 	normal.deps.AccountAdmin = accountAdmin
 	normal.deps.StateSources = append(normal.deps.StateSources, accountAdmin.(interface{ SetStateChangeSink(seam.StateChangeSink) }))

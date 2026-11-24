@@ -33,10 +33,4 @@ func init() {
 			Open:    []string{"OpaqueID"},
 		},
 	)
-	for i := range surfaces {
-		if surfaces[i].Name == "providers" {
-			surfaces[i].Roots = append(surfaces[i].Roots, "ProviderModelRemove", "ProviderModelRemoveReply")
-			surfaces[i].Schemas = append(surfaces[i].Schemas, "ProviderModelRemoveSchema")
-		}
-	}
 }
