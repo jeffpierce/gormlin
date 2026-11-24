@@ -11,7 +11,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (v *remoteView) serveViewer(ctx context.Context, ch *lanui.SocketPageChannel) (result error) {
+func (v *remoteView) serveViewer(ctx context.Context, ch *lanui.SocketPageChannel, full *remoteViewerDeps) (result error) {
 	endpoint, err := v.w.store.OpenEndpoint(ctx, seam.NewOpaqueID())
 	if err != nil {
 		_ = ch.Close()
@@ -61,7 +61,7 @@ func (v *remoteView) serveViewer(ctx context.Context, ch *lanui.SocketPageChanne
 		_ = ch.Close()
 		return errors.New("viewer resume returned no attachment")
 	}
-	ready := v.normal.ready
+	ready := full.ready
 	ready.Endpoint = &endpoint
 	ready.StandingRoute = &opened.StandingRoute
 	ready.Attachment = opened.Attachment
@@ -71,7 +71,7 @@ func (v *remoteView) serveViewer(ctx context.Context, ch *lanui.SocketPageChanne
 		HeadID:          string(opened.Conversation.HeadID),
 		Generation:      opened.Conversation.Generation,
 	}
-	deps := v.normal.deps
+	deps := full.deps
 	deps.Endpoint = &endpoint
 	viewer, err := bridge.NewViewerSession(ch, deps, ready, deps.StateFanout)
 	if err != nil {
