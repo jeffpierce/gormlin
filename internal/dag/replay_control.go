@@ -213,8 +213,13 @@ func (s *Store) reconcileControlReplay(ctx context.Context, begin jobfiles.DAGRe
 		return seam.DAGMutation{}, s.commandAlreadyStarted(begin.Record, "the run holds no matching record that it finished")
 	}
 	out := m.Result
-	if queuedTask != "" && (m.IntentGeneration != begin.Record.Generation || !queuedRetryReceiptMatches(out, queuedTask) || out.Revision > run.Revision) {
-		return seam.DAGMutation{}, s.commandAlreadyStarted(begin.Record, "the run does not confirm this queued retry intent")
+	if queuedTask != "" {
+		if !plainRetryReceiptMatches(out, queuedTask) {
+			return seam.DAGMutation{}, s.commandAlreadyStarted(begin.Record, "the run does not confirm this retry intent")
+		}
+		if out.Disposition == reasonRetryQueued && (m.IntentGeneration != begin.Record.Generation || out.Revision > run.Revision) {
+			return seam.DAGMutation{}, s.commandAlreadyStarted(begin.Record, "the run does not confirm this queued retry intent")
+		}
 	}
 	if !restoreMutationActor(&out, m.RecoveryActor) {
 		return seam.DAGMutation{}, s.commandAlreadyStarted(begin.Record, "the run's record of who sent it cannot be read")

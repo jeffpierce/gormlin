@@ -37,13 +37,27 @@ func (s *Store) PendingRetryKeys(runID seam.OpaqueID) ([]QueuedRetryKey, error) 
 	if err != nil {
 		return nil, err
 	}
+	return queuedRetryKeys(run), nil
+}
+
+// PublishedRetryKeys reads the committed registry projection during discovery.
+// Execution requalifies the exact active envelope before acting on these keys.
+func (s *Store) PublishedRetryKeys(runID seam.OpaqueID) (keys []QueuedRetryKey, err error) {
+	err = s.read(runID, func(run *runDoc) error {
+		keys = queuedRetryKeys(run)
+		return nil
+	})
+	return keys, err
+}
+
+func queuedRetryKeys(run *runDoc) []QueuedRetryKey {
 	var keys []QueuedRetryKey
 	for _, task := range run.Tasks {
 		if q := task.QueuedRetry; q != nil {
-			keys = append(keys, QueuedRetryKey{RunID: runID, TaskID: task.ID, CommandID: q.CommandID})
+			keys = append(keys, QueuedRetryKey{RunID: run.RunID, TaskID: task.ID, CommandID: q.CommandID})
 		}
 	}
-	return keys, nil
+	return keys
 }
 
 // QueuePlainRetry acknowledges the durable request. Admission is owned by a
@@ -91,8 +105,8 @@ func (s *Store) QueuePlainRetry(ctx context.Context, cmd seam.DAGTaskCommand) (o
 			return s.reconcileControlReplay(ctx, begin, request, cmd.TaskID)
 		}
 		out, err = decodeReplayOutcome(begin.Record)
-		if err == nil && !queuedRetryReceiptMatches(out, cmd.TaskID) {
-			return seam.DAGMutation{}, held("retry_replay_unconfirmed", "The saved command result does not confirm a queued retry.")
+		if err == nil && !plainRetryReceiptMatches(out, cmd.TaskID) {
+			return seam.DAGMutation{}, held("retry_replay_unconfirmed", "The saved command result does not confirm this retry.")
 		}
 		return out, err
 	}
@@ -108,8 +122,8 @@ func (s *Store) QueuePlainRetry(ctx context.Context, cmd seam.DAGTaskCommand) (o
 	return out, nil
 }
 
-func queuedRetryReceiptMatches(out seam.DAGMutation, taskID seam.OpaqueID) bool {
-	return out.Disposition == reasonRetryQueued && out.TaskID == taskID && out.AttemptID != "" &&
+func plainRetryReceiptMatches(out seam.DAGMutation, taskID seam.OpaqueID) bool {
+	return (out.Disposition == reasonRetryQueued || out.Disposition == "retried") && out.TaskID == taskID && out.AttemptID != "" &&
 		out.ReceiptID != "" && out.Revision > 0 && out.SchemaVersion == seam.DAGMutationSchema &&
 		out.NativeAbandonRetry == nil && out.OrdinaryOrphanRetry == nil
 }
