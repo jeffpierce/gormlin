@@ -55,7 +55,7 @@ func TestRetryCommandIDRepeatIsDeduped(t *testing.T) {
 	if err != nil || repeat.Created || repeat.Record.Phase != "intent" {
 		t.Fatalf("repeat must find the first attempt's intent: %+v %v", repeat, err)
 	}
-	if _, err = s.reconcileControlReplay(ctx, repeat, req.CanonicalRequest); err == nil || refusalCause(err) != "command_already_started" {
+	if _, err = s.reconcileControlReplay(ctx, repeat, req.CanonicalRequest, ""); err == nil || refusalCause(err) != "command_already_started" {
 		t.Fatalf("repeat of an unfinished retry must be refused as already started: %v", err)
 	}
 	if !strings.Contains(logs.String(), "DAG repeated command id not run again") || !strings.Contains(logs.String(), "command_id=retry-1") {

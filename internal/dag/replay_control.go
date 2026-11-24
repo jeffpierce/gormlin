@@ -129,7 +129,7 @@ func (s *Store) controlDAGReplay(ctx context.Context, cmd seam.DAGTaskCommand) (
 	}
 	if !begin.Created {
 		if begin.Record.Phase == "intent" {
-			return s.reconcileControlReplay(ctx, begin, request)
+			return s.reconcileControlReplay(ctx, begin, request, "")
 		}
 		return decodeReplayOutcome(begin.Record)
 	}
@@ -181,12 +181,18 @@ func (s *Store) finishControlRefusal(ctx context.Context, job jobfiles.Job, orig
 	s.finishReplay(ctx, job, dagReplayOutcome{Refusal: &typed})
 }
 
-func (s *Store) reconcileControlReplay(ctx context.Context, begin jobfiles.DAGReplayBegin, request []byte) (seam.DAGMutation, error) {
+func (s *Store) reconcileControlReplay(ctx context.Context, begin jobfiles.DAGReplayBegin, request []byte, queuedTask seam.OpaqueID) (seam.DAGMutation, error) {
 	jobs, err := s.jobs()
 	if err != nil {
 		return seam.DAGMutation{}, err
 	}
-	job, _, err := jobs.ReadRetained(begin.Record.RunID)
+	var job jobfiles.Job
+	if queuedTask != "" {
+		job, err = jobs.ReadActiveExact(begin.Record.RunID)
+	}
+	if queuedTask == "" || jobfiles.IsMissing(err) {
+		job, _, err = jobs.ReadRetained(begin.Record.RunID)
+	}
 	if err != nil && !jobfiles.IsMissing(err) {
 		refusal := held("command_already_started", "This command ID already started. Retry with the same command ID once the saved run can be read.")
 		s.replayLog().Warn("DAG retry run read failed", "module", "dag", "command_id", begin.Record.CommandID, "run_id", begin.Record.RunID,
@@ -207,6 +213,9 @@ func (s *Store) reconcileControlReplay(ctx context.Context, begin jobfiles.DAGRe
 		return seam.DAGMutation{}, s.commandAlreadyStarted(begin.Record, "the run holds no matching record that it finished")
 	}
 	out := m.Result
+	if queuedTask != "" && (m.IntentGeneration != begin.Record.Generation || !queuedRetryReceiptMatches(out, queuedTask) || out.Revision > run.Revision) {
+		return seam.DAGMutation{}, s.commandAlreadyStarted(begin.Record, "the run does not confirm this queued retry intent")
+	}
 	if !restoreMutationActor(&out, m.RecoveryActor) {
 		return seam.DAGMutation{}, s.commandAlreadyStarted(begin.Record, "the run's record of who sent it cannot be read")
 	}

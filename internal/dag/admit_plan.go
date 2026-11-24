@@ -56,6 +56,9 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 	if retry && task.MergeConflict != nil {
 		return plan, held("merge_conflict_owner_required", "The owning orchestrator handles this merge hold. If it has already resolved the hold, normal admission will continue.")
 	}
+	if task.QueuedRetry != nil {
+		return plan, held("retry_already_queued", "This task has a queued public Retry.")
+	}
 	if !retry {
 		if task.Current != "" {
 			return plan, held("active_attempt", "DAG task already has an attempt")

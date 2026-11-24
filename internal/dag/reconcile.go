@@ -92,7 +92,7 @@ func (s *Store) applyObservedWithLogger(log *slog.Logger, r *runDoc, o observed)
 		a.OperationID = o.operation
 		changed = true
 	}
-	current := t.Current == a.ID && !settledByStop(r, t) && !settledWhileHeld(t)
+	current := t.Current == a.ID && t.QueuedRetry == nil && !settledByStop(r, t) && !settledWhileHeld(t)
 	if current {
 		if handled, stallChanged := s.observeDispatchStall(log, r, t, a, o); handled || stallChanged {
 			if handled {
@@ -246,6 +246,8 @@ func refreshRunState(r *runDoc) bool {
 	for _, t := range r.Tasks {
 		total++
 		switch {
+		case t.QueuedRetry != nil:
+			pendingAttempt++
 		case t.State == "completed":
 			done++
 		case t.State == "failed":

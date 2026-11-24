@@ -171,7 +171,7 @@ func TestCancelDuringTransientWait(t *testing.T) {
 	f := newTransientFixture(t)
 	f.admit("task")
 	f.result("task", seam.OutcomeFailed, overloaded())
-	out, err := f.s.recordCancel(seam.DAGTaskCommand{CommandID: seam.NewOpaqueID(), Action: "cancel", RunID: f.run, TaskID: "task"}, "")
+	out, err := f.s.recordCancel(StopDecision{command: seam.DAGTaskCommand{CommandID: seam.NewOpaqueID(), Action: "cancel", RunID: f.run, TaskID: "task"}})
 	if err != nil || out.Disposition != "cancelled" {
 		t.Fatalf("cancel during the wait: %+v %v", out, err)
 	}

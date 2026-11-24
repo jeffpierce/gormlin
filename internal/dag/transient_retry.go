@@ -54,7 +54,7 @@ type transientRetryDoc struct {
 }
 
 func (t *taskDoc) waitingToRetry() bool {
-	return t != nil && t.Retry != nil && t.Retry.Waiting && t.State == "pending"
+	return t != nil && t.QueuedRetry == nil && t.Retry != nil && t.Retry.Waiting && t.State == "pending"
 }
 
 // autoRetriedAttempts is how many attempts of the task the host started itself.

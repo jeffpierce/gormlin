@@ -1,0 +1,263 @@
+package dag
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+const reasonRetryQueued = "retry_queued"
+
+type queuedRetryDoc struct {
+	CommandID       seam.OpaqueID `json:"command_id"`
+	SourceAttemptID seam.OpaqueID `json:"source_attempt_id"`
+	AttemptID       seam.OpaqueID `json:"attempt_id"`
+	ChildCommandID  seam.OpaqueID `json:"child_command_id"`
+	By              ruler         `json:"by"`
+	StopSequence    int64         `json:"stop_sequence"`
+	QueuedAt        string        `json:"queued_at"`
+}
+
+// QueuedRetryKey identifies a single public retry awaiting reservation.
+type QueuedRetryKey struct {
+	RunID, TaskID, CommandID seam.OpaqueID
+}
+
+// PlainRetry selects public Retry commands without unknown-outcome recovery fields.
+func PlainRetry(cmd seam.DAGTaskCommand) bool {
+	return cmd.Action == seam.DAGActionRetry && cmd.Recovery == nil && !nativeRetryFields(cmd) && !ordinaryRetryFields(cmd)
+}
+
+// PendingRetryKeys reads one exact active run without loading the DAG registry.
+func (s *Store) PendingRetryKeys(runID seam.OpaqueID) ([]QueuedRetryKey, error) {
+	run, _, err := s.exactRun(runID)
+	if err != nil {
+		return nil, err
+	}
+	var keys []QueuedRetryKey
+	for _, task := range run.Tasks {
+		if q := task.QueuedRetry; q != nil {
+			keys = append(keys, QueuedRetryKey{RunID: runID, TaskID: task.ID, CommandID: q.CommandID})
+		}
+	}
+	return keys, nil
+}
+
+// QueuePlainRetry acknowledges the durable request. Admission is owned by a
+// separate caller and starts with the reserved IDs saved here.
+func (s *Store) QueuePlainRetry(ctx context.Context, cmd seam.DAGTaskCommand) (out seam.DAGMutation, err error) {
+	started := time.Now()
+	if !PlainRetry(cmd) || autoRetryFrom(ctx) {
+		return out, invalid("retry_not_plain", "Only an ordinary public Retry can be queued here.")
+	}
+	if err = s.validateControlCaller(ctx, cmd); err != nil {
+		return out, err
+	}
+	if err = validateControlStatic(cmd); err != nil {
+		return out, err
+	}
+	var replay bool
+	defer func() {
+		log := s.replayLog()
+		if err != nil {
+			cause := diagnosticCause(err)
+			var typed seam.TypedError
+			if errors.As(err, &typed) && typed.UnderlyingCause.Type != "" {
+				cause = typed.UnderlyingCause.Type
+			}
+			log.Info("DAG retry queue refused", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "command_id", cmd.CommandID,
+				"cause", cause, "elapsed_ms", time.Since(started).Milliseconds())
+		} else {
+			log.Info("DAG retry queued", "module", "dag", "receipt", true, "run_id", out.RunID, "task_id", out.TaskID, "command_id", out.CommandID,
+				"attempt_id", out.AttemptID, "receipt_id", out.ReceiptID, "run_revision", out.Revision, "replay", replay, "elapsed_ms", time.Since(started).Milliseconds())
+		}
+	}()
+	request, err := canonicalDAGControlRequest(cmd)
+	if err != nil {
+		return out, err
+	}
+	req := jobfiles.DAGReplayRequest{PrincipalID: string(cmd.Endpoint.PrincipalID), CommandID: string(cmd.CommandID),
+		Operation: string(cmd.Action), RunID: string(cmd.RunID), CanonicalRequest: request}
+	begin, err := s.findOrBeginReplay(ctx, req)
+	if err != nil {
+		return out, err
+	}
+	if !begin.Created {
+		replay = true
+		if begin.Record.Phase == "intent" {
+			return s.reconcileControlReplay(ctx, begin, request, cmd.TaskID)
+		}
+		out, err = decodeReplayOutcome(begin.Record)
+		if err == nil && !queuedRetryReceiptMatches(out, cmd.TaskID) {
+			return seam.DAGMutation{}, held("retry_replay_unconfirmed", "The saved command result does not confirm a queued retry.")
+		}
+		return out, err
+	}
+	out, err = s.acceptQueuedRetry(ctx, cmd, begin, request)
+	if err != nil {
+		var refusal preEffectControlRefusal
+		if errors.As(err, &refusal) {
+			s.finishControlRefusal(ctx, begin.Job, err)
+		}
+		return seam.DAGMutation{}, err
+	}
+	s.finishReplay(ctx, begin.Job, replayMutationOutcome(&out))
+	return out, nil
+}
+
+func queuedRetryReceiptMatches(out seam.DAGMutation, taskID seam.OpaqueID) bool {
+	return out.Disposition == reasonRetryQueued && out.TaskID == taskID && out.AttemptID != "" &&
+		out.ReceiptID != "" && out.Revision > 0 && out.SchemaVersion == seam.DAGMutationSchema &&
+		out.NativeAbandonRetry == nil && out.OrdinaryOrphanRetry == nil
+}
+
+func (s *Store) acceptQueuedRetry(ctx context.Context, cmd seam.DAGTaskCommand, begin jobfiles.DAGReplayBegin, request []byte) (seam.DAGMutation, error) {
+	run, _, err := s.exactRun(cmd.RunID)
+	if err != nil {
+		return seam.DAGMutation{}, queueRetryRefusal(err)
+	}
+	if err = qualifyRunPrincipal(run.Principal, cmd.Endpoint.PrincipalID); err != nil {
+		return seam.DAGMutation{}, err
+	}
+	by, allowed, err := s.retryRuler(ctx, run, cmd)
+	if err != nil {
+		return seam.DAGMutation{}, queueRetryRefusal(err)
+	}
+	if !allowed {
+		return seam.DAGMutation{}, queueRetryRefusal(held("retry_not_parent", notYoursText))
+	}
+	task, source, err := queuedRetrySource(run, cmd.TaskID)
+	if err != nil {
+		return seam.DAGMutation{}, queueRetryRefusal(err)
+	}
+	if run.StopRequested {
+		if _, err = newRunReopen(run, task.ID, by); err != nil {
+			return seam.DAGMutation{}, queueRetryRefusal(err)
+		}
+	}
+	live, err := s.invocationActive(ctx, source.WorkOriginID)
+	if err != nil {
+		return seam.DAGMutation{}, queueRetryRefusal(err)
+	}
+	if live {
+		return seam.DAGMutation{}, queueRetryRefusal(retrySourceLive())
+	}
+
+	by.Reason = s.boundRulingText(cmd.RunID, cmd.TaskID, string(cmd.Action), by.Reason)
+	stop, _ := lastStop(run)
+	queued := &queuedRetryDoc{CommandID: cmd.CommandID, SourceAttemptID: source.ID, AttemptID: seam.NewOpaqueID(),
+		ChildCommandID: seam.NewOpaqueID(), By: by}
+	if run.StopRequested {
+		queued.StopSequence = stop
+	}
+	out := seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(),
+		RunID: cmd.RunID, TaskID: cmd.TaskID, AttemptID: queued.AttemptID, Disposition: reasonRetryQueued}
+	writeStarted := time.Now()
+	err = s.mutateRun(cmd.RunID, true, func(r *runDoc) error {
+		if err := qualifyRunPrincipal(r.Principal, cmd.Endpoint.PrincipalID); err != nil {
+			return err
+		}
+		t, a, err := queuedRetrySource(r, cmd.TaskID)
+		if err != nil {
+			return queueRetryRefusal(err)
+		}
+		currentStop, _ := lastStop(r)
+		if r.Parent != run.Parent || r.StopRequested != run.StopRequested || currentStop != stop ||
+			t.State != task.State || t.Reason != task.Reason || a.ID != source.ID || a.State != source.State ||
+			a.WorkOriginID != source.WorkOriginID || a.CancelRequested != source.CancelRequested {
+			return queueRetryRefusal(conflict("retry_source_changed", "The retry source changed during acceptance. Send a new Retry for the current task."))
+		}
+		if err := s.checkQueuedRetryChild(a.WorkOriginID); err != nil {
+			return queueRetryRefusal(err)
+		}
+		queued.QueuedAt = now()
+		r.StopSequence = currentStop
+		t.QueuedRetry = queued
+		refreshRunState(r)
+		row := r.appendLog(reasonRetryQueued, string(t.ID), string(queued.AttemptID), reasonRetryQueued, "")
+		row.CommandID, row.ReceiptID = string(cmd.CommandID), string(out.ReceiptID)
+		r.touch()
+		out.Revision = r.Revision
+		marker := &runControlReplayMarker{IntentJobID: begin.Job.ID, IntentGeneration: begin.Record.Generation, PrincipalID: cmd.Endpoint.PrincipalID, CommandID: cmd.CommandID, Request: request}
+		attachControlReplayMarker(context.WithValue(ctx, controlReplayKey{}, marker), r, out)
+		return nil
+	}, nil)
+	if err == nil {
+		s.replayLog().Debug("DAG retry queue saved", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "command_id", cmd.CommandID,
+			"source_attempt_id", queued.SourceAttemptID, "attempt_id", queued.AttemptID, "child_command_id", queued.ChildCommandID,
+			"stop_sequence", queued.StopSequence, "write_ms", time.Since(writeStarted).Milliseconds())
+	}
+	return out, err
+}
+
+func queuedRetrySource(run *runDoc, taskID seam.OpaqueID) (*taskDoc, *attemptDoc, error) {
+	t := run.task(taskID)
+	if t == nil {
+		return nil, nil, invalid("task_missing", "The DAG task does not exist.")
+	}
+	if t.QueuedRetry != nil {
+		return nil, nil, held("retry_already_queued", "This task already has a queued Retry. Cancel it before sending a new Retry.")
+	}
+	a := run.currentAttempt(t)
+	switch {
+	case a == nil:
+		return nil, nil, invalid("attempt_missing", "That task has no saved attempt to retry.")
+	case a.AdmissionPending != nil:
+		return nil, nil, held("admission_incomplete", "The prior child admission must settle before retry.")
+	case a.State == "completed":
+		return nil, nil, held("retry_completed", "This task's attempt already completed; there is nothing to retry.")
+	case !terminalAttempt(a.State) && !heldWithoutWork(run, a):
+		return nil, nil, retrySourceLive()
+	}
+	return t, a, nil
+}
+
+// The exact child read avoids the Jobs index. An archived child cannot be
+// running, and older runs may have had their terminal child artifact removed.
+func (s *Store) checkQueuedRetryChild(origin seam.OpaqueID) error {
+	if origin == "" {
+		return nil
+	}
+	jobs, err := s.jobs()
+	if err != nil {
+		return err
+	}
+	job, err := jobs.ReadActiveExact(string(origin))
+	if jobfiles.IsMissing(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if job.Kind != jobfiles.TrackedChildKind {
+		return conflict("retry_child_identity", "The prior child's saved envelope has the wrong kind.")
+	}
+	switch job.State {
+	case jobfiles.StateDone, jobfiles.StateFailed, jobfiles.StateCancelled, jobfiles.StateInterrupted, jobfiles.StateHeld:
+		return nil
+	default:
+		return retrySourceLive()
+	}
+}
+
+func discardQueuedRetry(r *runDoc, task *taskDoc, commandID, receiptID seam.OpaqueID, cause string) {
+	queued := task.QueuedRetry
+	task.QueuedRetry = nil
+	row := r.appendLog("retry_queue_discarded", string(task.ID), string(queued.AttemptID), cause, "")
+	row.CommandID, row.ReceiptID = string(commandID), string(receiptID)
+}
+
+func retrySourceLive() error {
+	return held("retry_attempt_live", "The prior attempt or child has not settled. Cancel it first, or retry it after it ends.")
+}
+
+func queueRetryRefusal(err error) error {
+	var typed seam.TypedError
+	if errors.As(err, &typed) {
+		return preEffectControlRefusal{typed}
+	}
+	return err
+}

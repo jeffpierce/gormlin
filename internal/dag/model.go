@@ -32,6 +32,7 @@ type runDoc struct {
 	GoalID             seam.OpaqueID                      `json:"goal_id,omitempty"`
 	GoalRevision       uint64                             `json:"goal_revision,omitempty"`
 	GoalTagOperationID string                             `json:"goal_tag_operation_id,omitempty"` // the tool call operation that tagged the running run with its goal; empty when submitted under it
+	StopSequence       int64                              `json:"stop_sequence,omitempty"`
 	StopRequested      bool                               `json:"stop_requested,omitempty"`
 	Workspace          *seam.DAGRunWorkspace              `json:"workspace,omitempty"`
 	Isolation          string                             `json:"isolation,omitempty"`     // "", "worktree" or "none": decided once at the first admission
@@ -65,7 +66,8 @@ type taskDoc struct {
 	Current  seam.OpaqueID    `json:"current_attempt,omitempty"`
 	Attempts []*attemptDoc    `json:"attempts,omitempty"`
 	// Pending is a reviewer-ordered escalation not yet admitted as an attempt.
-	Pending *pendingEscalation `json:"pending_escalation,omitempty"`
+	Pending     *pendingEscalation `json:"pending_escalation,omitempty"`
+	QueuedRetry *queuedRetryDoc    `json:"queued_retry,omitempty"`
 	// Retry is the book of automatic retries after transient provider failures (transient_retry.go).
 	Retry         *transientRetryDoc `json:"transient_retry,omitempty"`
 	MergeConflict *mergeConflictDoc  `json:"merge_conflict,omitempty"`

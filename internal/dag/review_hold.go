@@ -26,7 +26,7 @@ func reviewerOf(r *runDoc, t *taskDoc) *taskDoc {
 // reviewHoldKind says whether t is held by a reviewer's verdict: a reviewed
 // task its reviewer rejected, or a reviewer that finished without a verdict.
 func reviewHoldKind(r *runDoc, t *taskDoc) string {
-	if t.State != "held" {
+	if t.State != "held" || t.QueuedRetry != nil {
 		return ""
 	}
 	if t.Spec.Reviews != "" && t.Reason == "review_no_verdict" {

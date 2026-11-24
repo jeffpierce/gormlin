@@ -14,10 +14,11 @@ type runCreateReplayMarker struct {
 }
 
 type runControlReplayMarker struct {
-	IntentJobID   string           `json:"intent_job_id"`
-	PrincipalID   seam.OpaqueID    `json:"principal_id"`
-	CommandID     seam.OpaqueID    `json:"command_id"`
-	Request       []byte           `json:"request"`
-	Result        seam.DAGMutation `json:"result"`
-	RecoveryActor *replayActor     `json:"recovery_actor,omitempty"`
+	IntentGeneration uint64           `json:"intent_generation,omitempty"`
+	IntentJobID      string           `json:"intent_job_id"`
+	PrincipalID      seam.OpaqueID    `json:"principal_id"`
+	CommandID        seam.OpaqueID    `json:"command_id"`
+	Request          []byte           `json:"request"`
+	Result           seam.DAGMutation `json:"result"`
+	RecoveryActor    *replayActor     `json:"recovery_actor,omitempty"`
 }

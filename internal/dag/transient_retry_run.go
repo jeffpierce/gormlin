@@ -43,7 +43,7 @@ func (s *Store) RetryTransientWaits(ctx context.Context, runID seam.OpaqueID, li
 		if ctx.Err() != nil {
 			return started, false, ctx.Err()
 		}
-		cmd := seam.DAGTaskCommand{CommandID: seam.NewOpaqueID(), Action: seam.DAGActionRetry, RunID: runID, TaskID: w.task,
+		cmd := seam.DAGTaskCommand{CommandID: seam.NewOpaqueID(), Action: seam.DAGActionRetry, RunID: runID, TaskID: w.task, ExpectedAttemptID: w.attempt,
 			Reason: "automatic retry after a transient provider failure: " + w.cause}
 		out, retryErr := s.retryAttempt(withAutoRetry(ctx), cmd)
 		switch {

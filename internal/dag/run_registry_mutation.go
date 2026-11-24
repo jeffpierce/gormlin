@@ -104,7 +104,7 @@ func (s *Store) mutateRun(id seam.OpaqueID, exact bool, fn func(*runDoc) error, 
 		return err
 	}
 	for mid, marker := range c.ControlReplay {
-		if _, existed := r.ControlReplay[mid]; !existed && marker != nil {
+		if _, existed := r.ControlReplay[mid]; !existed && marker != nil && marker.Result.Revision == 0 {
 			marker.Result.Revision = s.catalogRevision() + 1
 		}
 	}

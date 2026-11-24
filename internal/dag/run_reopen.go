@@ -36,14 +36,14 @@ func runReopenFrom(ctx context.Context) *runReopen {
 }
 
 // lastStop is the newest Stop entry in the run log: its sequence and time, or
-// zero when the log no longer holds it.
+// the durable fence sequence when its log entry has aged out.
 func lastStop(r *runDoc) (int64, string) {
 	for i := len(r.Logs) - 1; i >= 0; i-- {
 		if r.Logs[i].Event == "run_stop_requested" {
 			return r.Logs[i].Sequence, r.Logs[i].CreatedAt
 		}
 	}
-	return 0, ""
+	return r.StopSequence, ""
 }
 
 // newRunReopen qualifies a reopen of a stopped run for one task: the task must
@@ -110,7 +110,7 @@ func reopenStoppedRun(r *runDoc, reopen *runReopen, taskID seam.OpaqueID) {
 		parents[e.Child] = true
 	}
 	for _, t := range r.Tasks {
-		if t.State != "cancelled" || t.Reason != reasonStoppedBeforeAdmission || len(t.Attempts) > 0 || t.ID == taskID {
+		if t.State != "cancelled" || t.Reason != reasonStoppedBeforeAdmission || t.QueuedRetry != nil || len(t.Attempts) > 0 || t.ID == taskID {
 			continue
 		}
 		t.State, t.Reason = "pending", ""

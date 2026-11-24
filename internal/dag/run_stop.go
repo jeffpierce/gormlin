@@ -23,7 +23,7 @@ func (s *Store) stopRun(_ context.Context, cmd seam.DAGTaskCommand) (seam.DAGMut
 	defer s.flushControlNotices(&notices)
 	receiptID := seam.NewOpaqueID()
 	out := seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: receiptID, RunID: cmd.RunID, Disposition: "stop_requested"}
-	var cancelled int
+	var cancelled, discarded int
 	var runState string
 	err := s.mutateRun(cmd.RunID, true, func(r *runDoc) error {
 		if cmd.Endpoint.PrincipalID != "" {
@@ -34,15 +34,19 @@ func (s *Store) stopRun(_ context.Context, cmd seam.DAGTaskCommand) (seam.DAGMut
 		runState = r.State
 		nonterminal := 0
 		for _, t := range r.Tasks {
+			if t.QueuedRetry != nil {
+				discardQueuedRetry(r, t, cmd.CommandID, receiptID, "run_stopped")
+				discarded++
+			}
 			if t.State != "completed" && t.State != "failed" && t.State != "cancelled" {
 				nonterminal++
 			}
 		}
 		switch {
-		case r.State == "completed" || r.State == "failed" || r.State == "cancelled" || nonterminal == 0:
+		case discarded == 0 && (r.State == "completed" || r.State == "failed" || r.State == "cancelled" || nonterminal == 0):
 			out.Disposition = "already_terminal"
 			return errNoChange
-		case r.StopRequested:
+		case r.StopRequested && discarded == 0:
 			out.Disposition = "already_stopping"
 			return errNoChange
 		}
@@ -52,6 +56,7 @@ func (s *Store) stopRun(_ context.Context, cmd seam.DAGTaskCommand) (seam.DAGMut
 		refreshRunState(r)
 		runState = r.State
 		l := r.appendLog("run_stop_requested", "", "", "run_stop_fence", "")
+		r.StopSequence = l.Sequence
 		l.CommandID, l.ReceiptID = string(cmd.CommandID), string(receiptID)
 		r.touch()
 		return nil
@@ -67,7 +72,7 @@ func (s *Store) stopRun(_ context.Context, cmd seam.DAGTaskCommand) (seam.DAGMut
 	}
 	notices = append(notices, func() {
 		s.log.Info("DAG run Stop admitted", "module", "dag", "receipt", true, "run_id", out.RunID, "command_id", out.CommandID, "disposition", out.Disposition,
-			"tasks_cancelled", cancelled, "run_state", runState)
+			"tasks_cancelled", cancelled, "queued_retries_discarded", discarded, "run_state", runState)
 	})
 	return out, nil
 }

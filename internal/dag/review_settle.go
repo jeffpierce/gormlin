@@ -133,6 +133,9 @@ func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkP
 			return nil
 		}
 		for _, t := range r.Tasks {
+			if t.QueuedRetry != nil {
+				continue
+			}
 			if t.Pending != nil && t.State == "pending" && t.Reason == reasonEscalating {
 				steps = append(steps, step{task: t.ID})
 			}
@@ -175,7 +178,7 @@ func (s *Store) holdAfterRefusal(runID, taskID seam.OpaqueID) {
 func (s *Store) holdAfterRefusalContext(ctx context.Context, runID, taskID seam.OpaqueID) {
 	if err := s.admissionMutate(ctx, runID, func(r *runDoc) error {
 		x := r.task(taskID)
-		if x == nil || x.Pending == nil {
+		if x == nil || x.QueuedRetry != nil || x.Pending == nil {
 			return errNoChange
 		}
 		t := r.task(x.Pending.ReviewerTaskID)

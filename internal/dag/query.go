@@ -108,6 +108,10 @@ func summarize(r *runDoc) seam.DAGRunSummary {
 	counts := seam.DAGTaskCounts{}
 	for _, t := range r.Tasks {
 		counts.Total++
+		if t.QueuedRetry != nil {
+			counts.Active++
+			continue
+		}
 		switch t.State {
 		case "completed":
 			counts.Completed++
@@ -162,6 +166,9 @@ func (s *Store) snapshotRun(ctx context.Context, r *runDoc) (seam.DAGRunSnapshot
 	gates := taskGates(r)
 	for _, t := range r.Tasks {
 		snap := seam.DAGTaskSnapshot{TaskID: t.ID, Spec: cloneDAGTaskSpec(t.Spec), State: seam.DAGTaskState(t.State), Reason: t.Reason, CurrentAttemptID: t.Current, Attempts: []seam.DAGAttemptSnapshot{}}
+		if t.QueuedRetry != nil {
+			snap.State, snap.Reason = "pending", reasonRetryQueued
+		}
 		snap.ReviewHold = s.reviewHold(ctx, r, t)
 		if held := gates[t.ID]; held != "" {
 			snap.GatedBy = held

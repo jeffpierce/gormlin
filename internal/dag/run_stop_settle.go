@@ -64,6 +64,9 @@ func settleStoppedTasks(r *runDoc) []string {
 	}
 	var reasons []string
 	for _, t := range r.Tasks {
+		if t.QueuedRetry != nil {
+			continue // This request was accepted against the saved Stop.
+		}
 		reason := stoppedTaskReason(r, t)
 		if reason == "" {
 			continue

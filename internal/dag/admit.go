@@ -107,6 +107,12 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		if t == nil || t.Current != expected || (!retry && t.State != "ready" && t.State != "held") {
 			return held("active_attempt", "The DAG task changed before admission.")
 		}
+		if t.QueuedRetry != nil {
+			return held("retry_already_queued", "This task has a queued public Retry.")
+		}
+		if autoRetryFrom(ctx) && !t.waitingToRetry() {
+			return held("retry_wait_ended", "The automatic retry wait ended before reservation.")
+		}
 		if err := reopenAtAdmission(ctx, r, taskID); err != nil {
 			return err
 		}

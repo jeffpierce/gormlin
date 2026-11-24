@@ -37,7 +37,7 @@ func taskGates(r *runDoc) map[seam.OpaqueID]seam.OpaqueID {
 			if parent == nil {
 				continue
 			}
-			if parent.State == "held" {
+			if parent.State == "held" && parent.QueuedRetry == nil {
 				found = parent.ID
 				break
 			}

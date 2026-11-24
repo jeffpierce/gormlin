@@ -10,9 +10,10 @@ import (
 // StopDecision is a qualified Stop or Cancel. Cancel retains the attempt
 // selected before delivery, even if the child has no origin yet.
 type StopDecision struct {
-	store   *Store
-	command seam.DAGTaskCommand
-	attempt seam.OpaqueID
+	store         *Store
+	command       seam.DAGTaskCommand
+	attempt       seam.OpaqueID
+	queuedCommand seam.OpaqueID
 }
 
 // PrepareStop qualifies the caller and selects live children under the run's
@@ -47,7 +48,7 @@ func (s *Store) PrepareStop(ctx context.Context, cmd seam.DAGTaskCommand) (StopD
 		return StopDecision{}, nil, err
 	}
 	s.log.Info("DAG stop targets resolved from active run", "module", "dag", "receipt", true, "run_id", cmd.RunID,
-		"task_id", cmd.TaskID, "attempt_id", decision.attempt, "expected_attempt_id", cmd.ExpectedAttemptID,
+		"task_id", cmd.TaskID, "attempt_id", decision.attempt, "queued_command_id", decision.queuedCommand, "expected_attempt_id", cmd.ExpectedAttemptID,
 		"action", cmd.Action, "command_id", cmd.CommandID, "live_attempts", len(targets), "elapsed_ms", time.Since(started).Milliseconds())
 	return decision, targets, nil
 }
@@ -67,6 +68,10 @@ func (s *Store) stopDecision(cmd seam.DAGTaskCommand) (StopDecision, []CancelWor
 	decision := StopDecision{store: s, command: cmd}
 	var targets []CancelWork
 	if cmd.Action == seam.DAGActionCancel {
+		if task := run.task(cmd.TaskID); task != nil && task.QueuedRetry != nil {
+			decision.attempt, decision.queuedCommand = task.QueuedRetry.AttemptID, task.QueuedRetry.CommandID
+			return decision, nil, nil
+		}
 		task, attempt, err := s.controlTarget(run, cmd)
 		if err != nil {
 			return StopDecision{}, nil, err
@@ -95,7 +100,7 @@ func (s *Store) RecordStop(ctx context.Context, decision StopDecision) (seam.DAG
 	if decision.command.Action == seam.DAGActionStopRun {
 		return s.stopRun(ctx, decision.command)
 	}
-	return s.recordCancel(decision.command, decision.attempt)
+	return s.recordCancel(decision)
 }
 
 // StopTargets is the target-only view. Act-first callers should use

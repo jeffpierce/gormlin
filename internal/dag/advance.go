@@ -72,7 +72,7 @@ func (s *Store) readyTaskIDs(runID seam.OpaqueID) ([]seam.OpaqueID, error) {
 		cutoff := time.Now().UTC().Add(-time.Second)
 		var heldIDs []seam.OpaqueID
 		for _, t := range r.Tasks {
-			if t.Current != "" {
+			if t.QueuedRetry != nil || t.Current != "" {
 				continue
 			}
 			switch {
@@ -112,7 +112,7 @@ func (s *Store) holdReadyTask(runID, taskID seam.OpaqueID, cause error) error {
 	}
 	return s.mutate(runID, func(r *runDoc) error {
 		t := r.task(taskID)
-		if r.StopRequested || t == nil || t.MergeConflict != nil || (t.State != "ready" && t.State != "held") || t.Current != "" || len(t.Attempts) > 0 || (t.State == "held" && t.Reason == reason) {
+		if r.StopRequested || t == nil || t.QueuedRetry != nil || t.MergeConflict != nil || (t.State != "ready" && t.State != "held") || t.Current != "" || len(t.Attempts) > 0 || (t.State == "held" && t.Reason == reason) {
 			return errNoChange
 		}
 		t.State, t.Reason = "held", reason

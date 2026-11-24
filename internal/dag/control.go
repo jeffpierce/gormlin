@@ -90,7 +90,8 @@ func (s *Store) controlTarget(r *runDoc, cmd seam.DAGTaskCommand) (*taskDoc, *at
 	return t, a, nil
 }
 
-func (s *Store) recordCancel(cmd seam.DAGTaskCommand, pinned seam.OpaqueID) (seam.DAGMutation, error) {
+func (s *Store) recordCancel(decision StopDecision) (seam.DAGMutation, error) {
+	cmd, pinned := decision.command, decision.attempt
 	var notices []func()
 	defer s.flushControlNotices(&notices)
 	out := seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), RunID: cmd.RunID, TaskID: cmd.TaskID, Disposition: "cancel_requested"}
@@ -100,7 +101,22 @@ func (s *Store) recordCancel(cmd seam.DAGTaskCommand, pinned seam.OpaqueID) (sea
 				return err
 			}
 		}
-		if pinned != "" && (r.task(cmd.TaskID) == nil || r.task(cmd.TaskID).Current != pinned) {
+		task := r.task(cmd.TaskID)
+		if task != nil && task.QueuedRetry != nil {
+			q := task.QueuedRetry
+			if q.CommandID == decision.queuedCommand && q.AttemptID == pinned {
+				discardQueuedRetry(r, task, cmd.CommandID, out.ReceiptID, "task_cancelled")
+				if task.waitingToRetry() {
+					cancelTransientWait(r, task, r.currentAttempt(task))
+				} else {
+					refreshRunState(r)
+					r.touch()
+				}
+				out.AttemptID, out.Disposition = pinned, "cancelled"
+				return nil
+			}
+		}
+		if pinned != "" && (task == nil || task.Current != pinned || task.QueuedRetry != nil) {
 			out.AttemptID, out.Disposition = pinned, "already_terminal"
 			notices = append(notices, func() {
 				s.log.Info("DAG cancel kept its original attempt", "module", "dag", "receipt", true, "run_id", cmd.RunID,
@@ -147,7 +163,7 @@ func (s *Store) recordCancel(cmd seam.DAGTaskCommand, pinned seam.OpaqueID) (sea
 	if err == nil {
 		disposition, attempt := out.Disposition, out.AttemptID
 		notices = append(notices, func() {
-			s.log.Info("DAG cancel requested", "module", "dag", "receipt", true, "run_id", cmd.RunID, "task_id", cmd.TaskID, "attempt_id", attempt, "command_id", cmd.CommandID, "disposition", disposition)
+			s.log.Info("DAG cancel requested", "module", "dag", "receipt", true, "run_id", cmd.RunID, "task_id", cmd.TaskID, "attempt_id", attempt, "command_id", cmd.CommandID, "disposition", disposition, "queued_command_id", decision.queuedCommand)
 		})
 	} else {
 		cause := diagnosticCause(err)
@@ -184,9 +200,15 @@ func (s *Store) retryAttempt(ctx context.Context, cmd seam.DAGTaskCommand) (seam
 	if err != nil {
 		return out, err
 	}
-	_, old, err := s.controlTarget(run, cmd)
+	t, old, err := s.controlTarget(run, cmd)
 	if err != nil {
 		return out, err
+	}
+	if t.QueuedRetry != nil {
+		return out, held("retry_already_queued", "This task has a queued public Retry.")
+	}
+	if autoRetryFrom(ctx) && (!t.waitingToRetry() || t.Retry.AttemptID != old.ID || old.ID != cmd.ExpectedAttemptID) {
+		return out, held("retry_wait_ended", "The automatic retry wait ended before admission.")
 	}
 	if old.AdmissionPending != nil {
 		return out, held("admission_incomplete", "The prior child admission must settle before retry.")
