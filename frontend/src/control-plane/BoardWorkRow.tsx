@@ -99,8 +99,9 @@ export function BoardWorkRow({ row, now, recent = false, pending, stopError, fil
     {recent && row.jobId && confirming && <div className="boardWork__fileActions"><span id={confirmDescription}>{row.kind === 'dag-run' ? <>Delete {row.name} and its log? A record of its actions will be kept to recognize retries. It may include the original task instructions.</> : <>Delete {row.name} and its log for good?</>}</span>
       <button ref={confirmButton} type="button" className="boardWork__danger" disabled={fileBusy || setupStale} onClick={() => { setConfirming(false); onDelete?.(row); }} aria-label={`Confirm delete ${row.name}`} aria-describedby={confirmDescription}>{row.kind === 'dag-run' ? 'Delete run' : 'Delete for good'}</button>
       <button type="button" onClick={() => setConfirming(false)}>Keep</button></div>}
-    {row.goal && (row.goal.steps.length > 0 || row.goal.runs.length > 0) && <details className="boardWork__goalDetail">
-      <summary>Steps and Jobs for {row.name}</summary>
+    {row.goal && (row.goal.latestProgress || row.goal.steps.length > 0 || row.goal.runs.length > 0) && <details className="boardWork__goalDetail">
+      <summary>Progress, steps and Jobs for {row.name}</summary>
+      {row.goal.latestProgress && <p>{row.goal.latestProgress}</p>}
       {row.goal.steps.length > 0 && <GoalSteps steps={row.goal.steps} label={`Steps for ${row.name}`} />}
       <GoalRuns runs={row.goal.runs} runsMore={row.goal.runsMore} onOpenRun={onSelectRun} />
     </details>}

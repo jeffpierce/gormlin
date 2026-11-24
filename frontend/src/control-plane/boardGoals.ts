@@ -12,6 +12,7 @@ export interface BoardGoal {
   readonly state: GoalView['state'];
   readonly scope: { readonly conversation_id: string; readonly standing_agent_id: string };
   readonly steps: readonly GoalStep[];
+  readonly latestProgress?: string;
   readonly runs: readonly GoalRunRef[];
   readonly runsMore: boolean;
 }
@@ -28,8 +29,8 @@ export function goalRow(goal: GoalView, scope: BoardGoal['scope']): BoardRow {
   const note = goal.state === 'active' ? undefined : goalStateText(goal);
   const now = currentStep(goal);
   const latest = goal.progress.length ? goal.progress[goal.progress.length - 1].summary : '';
-  const task = [stepSummary(goal), now ? `now: ${now.text}` : ''].filter(Boolean).join(' · ') || latest || 'No steps yet';
-  const data: BoardGoal = { goalId: goal.goal_id, revision: goal.revision, state: goal.state, scope, steps, runs: goal.runs ?? [], runsMore: goal.runs_more === true };
+  const task = latest ? trim(latest, 140) : [stepSummary(goal), now ? `now: ${now.text}` : ''].filter(Boolean).join(' · ') || 'No steps yet';
+  const data: BoardGoal = { goalId: goal.goal_id, revision: goal.revision, state: goal.state, scope, steps, ...(latest ? { latestProgress: latest } : {}), runs: goal.runs ?? [], runsMore: goal.runs_more === true };
   const done = steps.filter((step) => step.status === 'done').length;
   return { key: `goal:${goal.goal_id}`, live: true, kind: 'goal', name: trim(goal.spec.objective, 80), state, ...(note ? { note } : {}), task,
     ...(steps.length > 0 ? { progress: { done, total: steps.length } } : {}), startedAt: goal.created_at,

@@ -56,8 +56,14 @@ test('an active conversation turn: Stop is offered while running and while alrea
 });
 
 test('a goal row offers Pause while active and Resume while paused, never both', () => {
-  const goalRow = (state) => { const goal = { goalId: 'goal-1', revision: 1, state, scope: { conversation_id: 'c', standing_agent_id: 'a' }, steps: [], runs: [], runsMore: false };
-    return { key: 'goal:goal-1', live: true, kind: 'goal', name: 'Goal', state: { kind: 'running' }, task: '', conversationId: 'c', noTabReason: '', goal, stop: { kind: 'goal', goal } }; };
+  const goalRow = (state) => m.goalRow({
+    goal_id: 'goal-1', revision: 1, state, spec: { objective: 'Goal', steps: [{ text: 'Verify build', status: 'in_progress' }] },
+    progress: [{ summary: 'Build verified' }], target: { current: { conversation_id: 'c' } },
+  }, { conversation_id: 'c', standing_agent_id: 'a' });
+  const active = goalRow('active');
+  assert.equal(active.task, 'Build verified');
+  assert.equal(active.goal.latestProgress, 'Build verified');
+  assert.equal(active.goal.steps[0].text, 'Verify build');
   assert.deepEqual(keys(m.boardRowMenu(goalRow('active'), facts())), ['open_conversation', 'pause_goal', 'stop']);
   assert.deepEqual(keys(m.boardRowMenu(goalRow('paused'), facts())), ['open_conversation', 'resume_goal', 'stop']);
   assert.deepEqual(keys(m.boardRowMenu(goalRow('active'), facts({ pending: 'pause' }))), ['open_conversation', 'pause_goal', 'stop'], 'a pending pause does not hide Pause, Resume or Stop');
