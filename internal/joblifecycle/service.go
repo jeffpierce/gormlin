@@ -172,11 +172,13 @@ func (s *Service) ArchiveIf(id, by string, still func(jobfiles.Job) error) error
 	return s.place(id, by, true, false, still)
 }
 
-// FinishArchive repeats the Archive of a job that is already in the archive, to finish what an earlier attempt left
-// (its owner's drop of its copy). Under the placement lock it refuses a job that is not archived right now with
-// jobfiles.ErrNotArchived, so a job a person restored in the meantime is never moved back.
-func (s *Service) FinishArchive(id, by string) error {
-	return s.place(id, by, true, true, nil)
+// FinishArchive retries the owner drop only if the envelope is still archived and
+// the rule accepts it under the placement lease.
+func (s *Service) FinishArchive(id, by string, rule func(jobfiles.Job) error) error {
+	if rule == nil {
+		return fmt.Errorf("finishing archive of job %s needs an eligibility rule", id)
+	}
+	return s.place(id, by, true, true, rule)
 }
 
 // Unarchive returns an archived job to the active view.

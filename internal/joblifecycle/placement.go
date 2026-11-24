@@ -24,11 +24,7 @@ func restoreJob(sy Syncer, job jobfiles.Job) (func(), error) {
 	return nil, sy.JobRestored(job)
 }
 
-// place moves one job into (archive) or out of the archive. requireArchived refuses, under the same lock that
-// places the job, a job that is not in the archive right now (jobfiles.ErrNotArchived): it is how FinishArchive
-// avoids moving something a person restored. still, when set, is the caller's own eligibility rule for a job in the
-// active folder: it is called with the envelope as it is under the placement lock, just before the move, and a
-// job it refuses is not moved (ErrNoLongerEligible). It must only read; it runs while the lifecycle lock is held.
+// place checks archive eligibility against the retained envelope under the placement lease.
 func (s *Service) place(id, by string, archive, requireArchived bool, still func(jobfiles.Job) error) error {
 	action := "unarchive"
 	if archive {
@@ -95,22 +91,9 @@ func (s *Service) place(id, by string, archive, requireArchived bool, still func
 			}
 		}
 	}()
-	job, inArchive, err := s.find(id)
+	job, _, err := s.find(id)
 	if err != nil {
 		return fail(action, id, by, err)
-	}
-	if requireArchived && !inArchive {
-		return jobfiles.ErrNotArchived
-	}
-	if still != nil {
-		if err := stillEligible(id, job, inArchive, still); err != nil {
-			return fail(action, id, by, err)
-		}
-	}
-	if inArchive == archive {
-		// An earlier attempt moved the envelope and stopped. Moving is idempotent: what is left moves now and the
-		// owner is told, so a repeat finishes the work instead of refusing.
-		s.logLater("job placement repeated: envelope already in the target folder; finishing what is left", "module", "jobs", "job_id", id, "kind", job.Kind, "action", action, "by", by)
 	}
 	ownerUse, err = s.enterOwnedKindLocked(job.Kind, id, ownerAction)
 	if err != nil {
@@ -124,40 +107,42 @@ func (s *Service) place(id, by string, archive, requireArchived bool, still func
 	if _, needsReservation := sy.(lifecycleNotificationOwner); needsReservation && !deferred {
 		return fail(action, id, by, fmt.Errorf("job %s owner cannot protect lifecycle notification during placement", id))
 	}
+	lease, err = s.jobs.BeginPlacement(id)
+	if err != nil {
+		return fail(action, id, by, err)
+	}
+	current, inArchive, err := s.find(id)
+	if err != nil {
+		return fail(action, id, by, err)
+	}
+	if current.Kind != job.Kind {
+		return fail(action, id, by, fmt.Errorf("job %s changed owner during placement; retry", id))
+	}
+	job = current
+	if archive {
+		reason, refusal := checkArchive(job, inArchive, requireArchived, still, sy)
+		if refusal != nil {
+			s.logLater("job archive refused under placement lease", "module", "jobs", "action", action, "receipt", true, "job_id", id, "kind", job.Kind, "by", by, "archived", inArchive, "reason", reason, "cause", refusal.Error(), "effect", "placement skipped")
+			return refusal
+		}
+	}
+	if inArchive == archive {
+		s.logLater("job placement repeated: envelope already in the target folder; finishing what is left", "module", "jobs", "job_id", id, "kind", job.Kind, "action", action, "by", by)
+	}
 	if deferred {
-		lease, err = s.jobs.BeginPlacement(id)
-		if err != nil {
-			return fail(action, id, by, err)
-		}
-		// The file may have changed before the lease was acquired.
-		current, _, readErr := s.find(id)
-		if readErr != nil || current.Kind != job.Kind {
-			if readErr == nil {
-				readErr = fmt.Errorf("job %s changed owner during placement; retry", id)
-			}
-			return fail(action, id, by, readErr)
-		}
-		job = current
-		if still != nil {
-			// The lease is held now: nothing can write, archive or restore this job until it is released.
-			if err := stillEligible(id, job, false, still); err != nil {
-				return fail(action, id, by, err)
-			}
-		}
 		notice, noticeExisting, err = s.reserveLifecycleNotification(sy, job, s.pendingPlacementNotices)
 		if err != nil {
 			return fail(action, id, by, err)
 		}
 		attempted = true
-		var notify func()
-		notify, err = lease.Move(archive)
-		if notify != nil {
-			notifications = append(notifications, notify)
-		}
-	} else if archive {
-		err = s.jobs.Archive(id)
-	} else {
-		err = s.jobs.Unarchive(id)
+	}
+	notify, err := lease.Move(archive)
+	if notify != nil {
+		notifications = append(notifications, notify)
+	}
+	if !deferred {
+		// Synchronous owner callbacks may start owner work for this job.
+		lease.Release()
 	}
 	if err != nil {
 		if !deferred {
@@ -236,12 +221,21 @@ func (s *Service) reconcileDeferredPlacement(id string, sy Syncer, drop deferred
 // refuses it as it is now (a person restored it, or something wrote it, after the caller looked).
 var ErrNoLongerEligible = errors.New("the job is no longer eligible to be archived")
 
-func stillEligible(id string, job jobfiles.Job, inArchive bool, still func(jobfiles.Job) error) error {
-	if inArchive {
-		return fmt.Errorf("job %s: %w: it is already in the archive", id, ErrNoLongerEligible)
+func checkArchive(job jobfiles.Job, archived, requireArchived bool, rule func(jobfiles.Job) error, owner Syncer) (string, error) {
+	if rule != nil {
+		if requireArchived && !archived {
+			return "not_archived", fmt.Errorf("job %s: %w: %w", job.ID, ErrNoLongerEligible, jobfiles.ErrNotArchived)
+		}
+		if !requireArchived && archived {
+			return "already_archived", fmt.Errorf("job %s: %w: already archived", job.ID, ErrNoLongerEligible)
+		}
+		if err := rule(job); err != nil {
+			return "rule_refused", fmt.Errorf("job %s: %w: %w", job.ID, ErrNoLongerEligible, err)
+		}
+	} else if guard, ok := owner.(interface{ RefuseArchive(jobfiles.Job) error }); ok {
+		if err := guard.RefuseArchive(job); err != nil {
+			return "owner_refused", err
+		}
 	}
-	if err := still(job); err != nil {
-		return fmt.Errorf("job %s: %w: %v", id, ErrNoLongerEligible, err)
-	}
-	return nil
+	return "", nil
 }

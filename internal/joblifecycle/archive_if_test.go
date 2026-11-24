@@ -2,6 +2,7 @@ package joblifecycle
 
 import (
 	"errors"
+	"os"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
@@ -13,9 +14,10 @@ func TestArchiveIfMovesOnlyWhatTheRuleStillAllows(t *testing.T) {
 	svc, jobs, owner := finishFixture(t)
 	var seen []string
 	allow := func(job jobfiles.Job) error { seen = append(seen, job.ID+":"+job.State); return nil }
-	refuse := func(jobfiles.Job) error { return errors.New("it was restored") }
+	refusal := &os.PathError{Op: "read", Path: "restore stamp", Err: os.ErrPermission}
+	refuse := func(jobfiles.Job) error { return refusal }
 
-	if err := svc.ArchiveIf("job", "sweep", refuse); !errors.Is(err, ErrNoLongerEligible) {
+	if err := svc.ArchiveIf("job", "sweep", refuse); !errors.Is(err, ErrNoLongerEligible) || !errors.Is(err, refusal) {
 		t.Fatalf("a job the rule refuses = %v, want ErrNoLongerEligible", err)
 	}
 	if _, archived, err := jobs.ReadRetained("job"); err != nil || archived || owner.drops != 0 {
@@ -24,21 +26,19 @@ func TestArchiveIfMovesOnlyWhatTheRuleStillAllows(t *testing.T) {
 	if err := svc.ArchiveIf("job", "sweep", allow); err != nil {
 		t.Fatal(err)
 	}
-	if _, archived, err := jobs.ReadRetained("job"); err != nil || !archived || owner.drops != 1 || len(seen) == 0 || seen[0] != "job:"+jobfiles.StateDone {
+	if _, archived, err := jobs.ReadRetained("job"); err != nil || !archived || owner.drops != 1 || len(seen) != 1 || seen[0] != "job:"+jobfiles.StateDone {
 		t.Fatalf("an allowed job was not archived once: archived=%v drops=%d seen=%v err=%v", archived, owner.drops, seen, err)
 	}
 	// Already archived (by a person, say): nothing to decide and nothing to repeat.
-	if err := svc.ArchiveIf("job", "sweep", allow); !errors.Is(err, ErrNoLongerEligible) {
-		t.Fatalf("an archived job = %v, want ErrNoLongerEligible", err)
+	if err := svc.ArchiveIf("job", "sweep", allow); !errors.Is(err, ErrNoLongerEligible) || len(seen) != 1 {
+		t.Fatalf("already archived: refusal=%v rule calls=%d", err, len(seen))
 	}
 	if err := svc.ArchiveIf("job", "sweep", nil); err == nil {
 		t.Fatal("ArchiveIf without a rule must refuse")
 	}
 }
 
-// With an owner whose drop is deferred, the rule runs again once the placement lease is held, so a change that lands
-// between the first look and the lease still stops the move.
-func TestArchiveIfRunsTheRuleAgainUnderThePlacementLease(t *testing.T) {
+func TestArchiveIfRunsTheRuleOnceUnderThePlacementLease(t *testing.T) {
 	files, err := filestore.New(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -54,15 +54,13 @@ func TestArchiveIfRunsTheRuleAgainUnderThePlacementLease(t *testing.T) {
 	calls := 0
 	rule := func(jobfiles.Job) error {
 		calls++
-		if calls == 2 {
-			return errors.New("restored after the first look")
+		if lease, err := jobs.BeginPlacement("late"); err == nil {
+			lease.Release()
+			t.Error("rule ran before acquiring the lease")
 		}
 		return nil
 	}
-	if err = svc.ArchiveIf("late", "sweep", rule); !errors.Is(err, ErrNoLongerEligible) {
-		t.Fatalf("a job the rule refuses under the lease = %v, want ErrNoLongerEligible (rule calls: %d)", err, calls)
-	}
-	if _, archived, err := jobs.ReadRetained("late"); err != nil || archived {
-		t.Fatalf("the job moved although the rule refused it under the lease: archived=%v err=%v", archived, err)
+	if err := svc.ArchiveIf("late", "sweep", rule); err != nil || calls != 1 {
+		t.Fatalf("rule calls=%d err=%v", calls, err)
 	}
 }
