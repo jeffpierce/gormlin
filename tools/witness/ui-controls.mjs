@@ -47,8 +47,10 @@ const { chromium } = createRequire(`${tools}/`)('playwright-core'); // npm i pla
 console.log(`pkg=${pkg}\ndata_root=${dataRoot}\nout=${outDir}\nscenarios=${names.join(',')}`);
 const xvfb = await startXvfb();
 const mock = await startMockModel({ logPath: path.join(outDir, 'mock-model.jsonl') });
-// bridge and dag log their route lines (request arrived / served / recorded) only when enabled.
-const extraArgs = String(arg('app-args', '--debug=bridge,dag')).split(/\s+/).filter(Boolean);
+// bridge and dag log their route lines (request arrived / served / recorded) only when enabled,
+// and the default level is WARN, so the INFO receipts the harness waits for (remote listener
+// serving, controls, compaction) need --log-level=info.
+const extraArgs = String(arg('app-args', '--debug=bridge,dag --log-level=info')).split(/\s+/).filter(Boolean);
 const app = await startApp({ pkg, dataRoot, port, display: xvfb.display, outDir, extraArgs });
 console.log(`display=${xvfb.display} mock=http://127.0.0.1:${mock.port}/v1 app=http://127.0.0.1:${port} app_args=${app.args.join(' ')}`);
 const browser = await chromium.launch();

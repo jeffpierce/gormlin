@@ -6,6 +6,10 @@
 //   WITNESS_GOAL <secs>  -> in a goal's objective: each continuation turn runs `sleep <secs>`
 //   WITNESS_DAG <secs>   -> loads the dag tool, then submits a one-task run whose task runs
 //                           `sleep <secs>` (the worker's prompt carries WITNESS_EXEC <secs>)
+//   WITNESS_IMAGE <path> -> one fs read of <path> (an image); the next request logs has_image
+//   WITNESS_COMPACT      -> calls introspect compact_controlled with a handoff that carries
+//                           WITNESS_HANDOFF_MARKER (the next request should hold the marker
+//                           and no longer hold the WITNESS_COMPACT prompt)
 //   anything else        -> a one-line reply
 // After a tool result comes back the reply is "tool-result-seen". Every request
 // is appended to <log> as one JSON line (the harness reads it to correlate).
@@ -61,7 +65,19 @@ function chat(body, res, log) {
   const mode = /WITNESS_EXEC (\d+)/.exec(prompt) || /WITNESS_SLOW (\d+)/.exec(prompt) || /WITNESS_DAG (\d+)/.exec(prompt);
   if (process.env.WITNESS_DUMP_TOOLS && tools.length) fs.writeFileSync(process.env.WITNESS_DUMP_TOOLS, JSON.stringify(tools, null, 1));
   if (last.role === 'tool') log({ kind: 'tool-result', for: last.tool_call_id, content: text(last).slice(0, 600) });
-  log({ kind: 'chat', stream: !!body.stream, messages: msgs.length, last_role: last.role, tool_count: tools.length, has_exec: !!execTool, mode: mode?.[0] || '', prompt: prompt.slice(0, 160) });
+  const everything = msgs.map(text).join('\n');
+  log({ kind: 'chat', stream: !!body.stream, messages: msgs.length, last_role: last.role, tool_count: tools.length, has_exec: !!execTool, mode: mode?.[0] || '', prompt: prompt.slice(0, 160),
+    has_handoff_marker: everything.includes('WITNESS_HANDOFF_MARKER'), has_compact_prompt: everything.includes('witness compact WITNESS_COMPACT'),
+    has_image: msgs.some((m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url' || p.type === 'image')) });
+  const image = /WITNESS_IMAGE (\S+)/.exec(prompt);
+  if (body.stream && image && !thisTurn.some((m) => m.tool_calls?.some((c) => c.function?.name === 'fs'))) {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+    const chunk = (delta, finish) => res.write(`data: ${JSON.stringify({ id: 'wit-1', object: 'chat.completion.chunk', created: 1, model: 'witness-model', choices: [{ index: 0, delta, finish_reason: finish || null }] })}\n\n`);
+    chunk({ role: 'assistant', content: null, tool_calls: [{ index: 0, id: `call_wit_fs_${++callSeq}`, type: 'function', function: { name: 'fs', arguments: JSON.stringify({ action: 'read', path: image[1] }) } }] });
+    chunk({}, 'tool_calls');
+    res.write('data: [DONE]\n\n');
+    return res.end();
+  }
   if (body.stream) { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }); }
   else { res.setHeader('content-type', 'application/json'); }
   const send = (delta, finish) => {
@@ -81,6 +97,15 @@ function chat(body, res, log) {
     const call = (name, args) => { send({ role: 'assistant', content: null, tool_calls: [{ index: 0, id: `call_wit_${name}_${++callSeq}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }); send({}, 'tool_calls'); return done('tool_calls', usage); };
     if (!tools.some((t) => t.function?.name === 'dag')) return call('tool_search', { query: 'select:dag' });
     return call('dag', { action: 'spec_submit', title: `witness run ${mode[1]}`, tasks: [{ key: 't1', title: 'witness long task', standing_agent_id: process.env.WITNESS_AGENT || 'agent:prime:main', instructions: `witness task WITNESS_EXEC ${mode[1]}`, depends_on: [] }] });
+  }
+  if (/WITNESS_COMPACT/.test(prompt) && !thisTurn.some((m) => m.tool_calls?.some((c) => c.function?.name === 'introspect' && /compact_controlled/.test(c.function?.arguments || '')))) {
+    const call = (name, args) => { send({ role: 'assistant', content: null, tool_calls: [{ index: 0, id: `call_wit_${name}_${++callSeq}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }); send({}, 'tool_calls'); return done('tool_calls', usage); };
+    if (!tools.some((t) => t.function?.name === 'introspect')) return call('tool_search', { query: 'select:introspect' });
+    // Every role names one of the two databases the handoff itself creates, so the scratch Palace bootstrap can read them all.
+    const db = 'witness_sessions';
+    return call('introspect', { action: 'compact_controlled', session_summary: 'Witness session compacted in place',
+      handoff: 'WITNESS_HANDOFF_MARKER: continue the witness work from here.',
+      scope: { personal: db, shared: db, about: db, project: db, sessions: db, handoff: 'witness_handoff' } });
   }
   if (last.role === 'tool') { send({ role: 'assistant', content: 'tool-result-seen' }); send({}, 'stop'); return done('stop', usage); }
   if (mode && mode[0].startsWith('WITNESS_EXEC') && execTool) {

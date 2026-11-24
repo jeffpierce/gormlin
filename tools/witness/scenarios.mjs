@@ -2,6 +2,8 @@
 // button in the React UI (over the remote view), then reports what the host
 // log says about the same press. `ctx` comes from ui-controls.mjs.
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { sleep, controlLines } from './lib.mjs';
 
 const alive = (secs) => { // exact command line match: only the `sleep N` process itself
@@ -162,6 +164,58 @@ scenarios['dag-cancel-task'] = async (ctx) => {
   const t0 = Date.now();
   await cancel.click();
   await dagEnd(ctx, 'dag-cancel-task', 97, t0, 'dagcancel-after');
+};
+
+// The newest mock-model chat request whose prompt matches, read from the mock's own log.
+function mockChat(ctx, re) {
+  const rows = fs.readFileSync(ctx.mockLog, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {}; } });
+  return rows.reverse().find((r) => r.kind === 'chat' && re.test(r.prompt || '')) || null;
+}
+
+// /compact on a chat: the agent's handoff becomes this chat's new starting context.
+// Proves: the same conversation continues (no successor, no new tab), and the next
+// request sends the handoff instead of the history it replaced.
+scenarios['compact-in-place'] = async (ctx) => {
+  const t0 = Date.now();
+  await sendPrompt(ctx, 'witness compact WITNESS_COMPACT');
+  const committed = await recordLine(ctx, t0, /context_rollover\.committed_in_place/, 60000);
+  const legacy = await recordLine(ctx, t0, /context_rollover\.committed$/, 500);
+  await ctx.shot('compact-after-handoff');
+  const t1 = Date.now();
+  await sendPrompt(ctx, 'witness after-compact probe');
+  // An earlier scenario's 'mock reply' may already be on screen: wait for the probe request itself.
+  let probe = null;
+  await untilTrue(() => (probe = mockChat(ctx, /after-compact probe/)) !== null, 30000, 'the probe request reached the model').catch(() => {});
+  const probeLine = await recordLine(ctx, t1, /message: (context checkpoint projected|prepared context)/, 2000);
+  await ctx.shot('compact-probe-answered');
+  report(ctx, 'compact-in-place', t0, {
+    committed_in_place: committed ? `${committed.conversation_id} checkpoint=${committed.checkpoint_id} covered_generation=${committed.covered_generation}` : 'NO committed_in_place line within 60s',
+    legacy_successor_line: legacy ? 'PRESENT (a successor conversation was made)' : 'none',
+    next_request_has_handoff: probe ? probe.has_handoff_marker : 'no probe request seen',
+    next_request_has_old_prompt: probe ? probe.has_compact_prompt : 'no probe request seen',
+    next_request_messages: probe ? probe.messages : 'n/a',
+    probe_context_line: probeLine ? probeLine.msg : 'none',
+  });
+};
+
+// fs read of a PNG: the model's next request carries the image itself, not a refusal.
+scenarios['image-read'] = async (ctx) => {
+  const t0 = Date.now();
+  await ctx.shot('image-read-source'); // the PNG this scenario reads
+  const png = fs.readdirSync(path.dirname(ctx.mockLog)).filter((f) => f.endsWith('.png')).sort().pop();
+  await sendPrompt(ctx, `witness image WITNESS_IMAGE ${path.join(path.dirname(ctx.mockLog), png)}`);
+  let after = null;
+  await untilTrue(() => {
+    const rows = fs.readFileSync(ctx.mockLog, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {}; } });
+    after = rows.reverse().find((r) => r.kind === 'chat' && r.last_role === 'tool' && /WITNESS_IMAGE/.test(r.prompt || '')) || null;
+    return after !== null;
+  }, 30000, 'the request after the fs read').catch(() => {});
+  const line = await recordLine(ctx, t0, /fs read (returned image|refused)/, 2000);
+  await ctx.shot('image-read-after');
+  report(ctx, 'image-read', t0, {
+    fs_read: line ? `${line.msg} ${line.media_type || ''} ${line.size_bytes || ''}` : 'no fs read receipt',
+    next_request_has_image: after ? after.has_image : 'no request after the tool result',
+  });
 };
 
 // A goal card's Resume carries a longer accessible name, so match on the visible word.

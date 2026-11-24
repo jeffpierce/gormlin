@@ -17,7 +17,10 @@ Flags: `--pkg <dir>` (default: the newest `~/.cache/gormlin-linux-build-*/packag
 `~/.gormlin-witness`, wiped each run unless `--keep-data`; the name must contain "witness" or
 "scratch"), `--port` (default: a free port the OS picks; WSL here uses mirrored networking, so
 127.0.0.1 is shared with Windows and no fixed port is used), `--app-args` (default
-`--debug=bridge,dag`: the DAG and bridge route lines are debug-gated, see below).
+`--debug=bridge,dag --log-level=info`: the DAG and bridge route lines are debug-gated, and the
+default WARN level would hide the INFO receipts the harness waits for).
+Scenario `compact-in-place` sends `/compact`-style work through the mock (`WITNESS_COMPACT`) and
+checks that the same chat continues and the next request carries the handoff, not the old history.
 
 ## What runs
 
