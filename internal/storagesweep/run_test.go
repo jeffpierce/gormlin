@@ -69,7 +69,7 @@ func TestRunDoesAScheduledPassAndStopsWithItsContext(t *testing.T) {
 	e := newEnv(t)
 	e.write("a", "command", jobfiles.StateDone, e.commandBody("a", nil, nil))
 	e.advance(25 * time.Hour)
-	sw, err := New(Config{Context: context.Background(), Jobs: e.jobs, Files: e.homes.Files, Lifecycle: e.life, Owed: e.cmd,
+	sw, err := New(Config{Context: context.Background(), Jobs: e.jobs, Files: e.homes.Files, Lifecycle: e.life,
 		Settings: e.settings, Log: slog.New(slog.NewTextHandler(e.logs, nil)), Now: func() time.Time { return e.now }, FirstDelay: 20 * time.Millisecond, Every: time.Hour})
 	if err != nil {
 		t.Fatal(err)

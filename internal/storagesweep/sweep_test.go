@@ -73,12 +73,12 @@ func TestEveryNeverTouchCaseIsSkippedWithItsReason(t *testing.T) {
 	e.write("running", "command", jobfiles.StateRunning, e.commandBody("running", nil, nil))
 	e.write("held", "command", jobfiles.StateHeld, e.commandBody("held", nil, nil))
 	e.write("interrupted", "command", jobfiles.StateInterrupted, e.commandBody("interrupted", nil, nil))
-	// A wake an earlier run enrolled: the parent's transcript is the only proof it arrived, and it does not show it.
+	// An enrolled wake still excludes the job, regardless of its delivery history.
 	e.write("enrolledearlier", "command", jobfiles.StateDone, e.commandBody("enrolledearlier", transferred, &seam.JobResultOutboxRecord{State: seam.JobResultEnrolled}))
-	e.committed.set(false, nil)
+
 	e.write("owes", "command", jobfiles.StateDone, e.commandBody("owes", transferred, nil))
 	e.write("heldresult", "command", jobfiles.StateDone, e.commandBody("heldresult", transferred, &seam.JobResultOutboxRecord{State: seam.JobResultHeld}))
-	e.write("pendingresult", "command", jobfiles.StateDone, e.commandBody("pendingresult", transferred, &seam.JobResultOutboxRecord{State: seam.JobResultPending}))
+	e.write("pendingresult", "command", jobfiles.StateDone, e.commandBody("pendingresult", nil, &seam.JobResultOutboxRecord{State: seam.JobResultPending}))
 	e.write("attached", "command", jobfiles.StateDone, e.commandBody("attached", &seam.JobWaiter{State: seam.JobWaiterAttached}, nil))
 	// This owes nothing: the caller received the result in line.
 	e.write("inline", "command", jobfiles.StateDone, e.commandBody("inline", inLine, nil))
@@ -86,16 +86,16 @@ func TestEveryNeverTouchCaseIsSkippedWithItsReason(t *testing.T) {
 	e.advance(30 * day)
 	r := e.sweep()
 
-	for _, id := range []string{"running", "held", "interrupted", "enrolledearlier", "attached", "owes", "heldresult", "pendingresult"} {
+	for _, id := range []string{"running", "held", "interrupted", "enrolledearlier", "owes", "heldresult", "pendingresult"} {
 		if !e.hot(id) || e.archived(id) {
 			t.Errorf("%s was touched but is on the never-touch list", id)
 		}
 	}
-	if !e.archived("inline") {
+	if !e.archived("inline") || !e.archived("attached") {
 		t.Error("a job whose caller received the result in line owes nothing and should have been archived")
 	}
 	cmd := kindRow(t, r, "command")
-	for reason, want := range map[string]int{seam.StorageSkipRunning: 1, seam.StorageSkipHeld: 1, skipInterrupted: 1, seam.StorageSkipUndeliveredResult: 5} {
+	for reason, want := range map[string]int{seam.StorageSkipRunning: 1, seam.StorageSkipHeld: 1, skipInterrupted: 1, "detached_result": 4} {
 		if got := skipped(cmd, reason); got != want {
 			t.Errorf("command skipped %s = %d, want %d (%+v)", reason, got, want, cmd.Skipped)
 		}
@@ -137,8 +137,8 @@ func TestOneFailingItemDoesNotStopThePass(t *testing.T) {
 func TestFinishedLineAndRunNowReply(t *testing.T) {
 	e := newEnv(t)
 	e.write("a", "command", jobfiles.StateDone, e.commandBody("a", nil, nil))
-	if r := e.sweep(); r.Message != "Nothing was old enough to clean up." || len(r.Kinds) != 0 || strings.Contains(e.logs.String(), "storage sweep finished") {
-		t.Fatalf("a pass with nothing to do must be silent: %+v\n%s", r, e.logs.String())
+	if r := e.sweep(); skipped(kindRow(t, r, "command"), "too_young") != 1 || strings.Count(e.logs.String(), "storage sweep finished") != 1 {
+		t.Fatalf("expected one receipt counting the young job: %+v\n%s", r, e.logs.String())
 	}
 	e.advance(25 * time.Hour)
 	r := e.sweep()
@@ -146,7 +146,7 @@ func TestFinishedLineAndRunNowReply(t *testing.T) {
 		t.Fatalf("reply: %+v", r)
 	}
 	line := e.logs.String()
-	for _, want := range []string{"msg=\"storage sweep finished\"", "kind=command", "archived=1", "failed=0", "bytes_before=", "bytes_after=", "skipped_by_reason=", "elapsed_ms=", "trigger=run_now"} {
+	for _, want := range []string{"msg=\"storage sweep finished\"", "considered=1", "archived=1", "failed=0", "bytes_before=", "bytes_after=", "skipped_by_reason=", "elapsed_ms=", "trigger=run_now"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("finished line lacks %s:\n%s", want, line)
 		}

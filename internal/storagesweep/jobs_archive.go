@@ -24,14 +24,8 @@ func notFinishedReason(state string) string {
 	return seam.StorageSkipRunning
 }
 
-// archiveCommandJobs moves every hot command job that finished more than after ago into jobs/archive/, through the
-// lifecycle's ArchiveIf. after 0 means never. Each job is read again from its file and checked against the
-// never-touch list immediately before it moves (guardFresh). One job that cannot be moved is logged and left for
-// the next pass; the others go on.
-func (p *pass) archiveCommandJobs(after time.Duration) {
-	if after <= 0 {
-		return
-	}
+// The hot index contains summaries. Only placement can decide whether to move a candidate.
+func (p *pass) archiveCommandJobs(cutoff time.Time, rule func(jobfiles.Job) error) {
 	const kind = seam.StorageKindCommand
 	t := p.tally(kind)
 	jobs, err := p.s.cfg.Jobs.ListEnvelopes(kind)
@@ -39,111 +33,84 @@ func (p *pass) archiveCommandJobs(after time.Duration) {
 		p.itemFailed(t, "list", kind, err)
 		return
 	}
-	cutoff := p.now.Add(-after)
 	for _, job := range jobs {
 		if p.ctx.Err() != nil {
 			return
 		}
-		if job.Kind != kind {
-			continue
-		}
-		at := jobTime(job)
-		if at.After(cutoff) {
-			continue // not old enough yet; not worth counting
-		}
-		if at.IsZero() {
-			t.skip(skipAgeUnknown) // no time on the file at all: never guess an age
-			continue
-		}
-		if !finished(job.State) {
-			t.skip(notFinishedReason(job.State))
-			continue
-		}
-		fresh, v, err := p.guardFresh(job, cutoff)
+		t.considered++
+		var reason string
 		switch {
-		case err != nil:
-			p.itemFailed(t, "check", job.ID, err)
-			continue
-		case v.changed:
-			continue
-		case v.reason != "":
-			t.skip(v.reason)
+		case !jobTime(job).Before(cutoff):
+			reason = "too_young"
+		case job.State == jobfiles.StateRunning:
+			reason = seam.StorageSkipRunning
+		}
+		if reason != "" {
+			t.skip(reason)
+			p.s.cfg.Log.Debug("storage sweep: skipped listed job", "module", "storage", "job_id", job.ID, "reason", reason)
 			continue
 		}
-		size := p.itemBytes(jobfiles.Folder, fresh.ID)
-		// The checks above ran outside the placement lock and the owed-result one can take a while; ArchiveIf runs the
-		// age and write-time rule again under the lock, so a job a person restored after them is left alone.
-		err = p.s.cfg.Lifecycle.ArchiveIf(fresh.ID, By, p.stillDue(cutoff))
-		if errors.Is(err, joblifecycle.ErrNoLongerEligible) {
-			t.skip(skipChanged)
-			p.s.cfg.Log.Info("storage sweep: command job left, it changed after it was checked", "module", "storage", "job_id", fresh.ID, "cause", err.Error(), "effect", "not moved; looked at again next pass")
+		size := p.itemBytes(jobfiles.Folder, job.ID)
+		err := p.s.cfg.Lifecycle.ArchiveIf(job.ID, By, rule)
+		if p.refused(t, job.ID, err) {
 			continue
 		}
 		if err != nil {
-			p.noteUnfinished(fresh)
-			p.itemFailed(t, "archive", fresh.ID, err)
+			_, archived, readErr := p.s.cfg.Jobs.ReadRetained(job.ID)
+			if archived || (readErr != nil && !jobfiles.IsMissing(readErr)) {
+				p.s.unfinished[job.ID] = struct{}{}
+				err = errors.Join(err, readErr)
+			}
+			p.itemFailed(t, "archive", job.ID, err)
 			continue
 		}
-		p.itemDone(t, "archive", fresh.ID)
+		p.itemDone(t, "archive", job.ID)
 		t.archived++
 		t.before += size
-		t.after += size // a move frees the hot directory, not the disk
+		t.after += size
 		t.moved += size
 		p.rest()
 	}
 }
 
-// noteUnfinished remembers a job whose Archive failed after its envelope had already moved into the archive: it
-// is no longer in the hot list, so no later pass would see it, but its owner still holds a copy.
-func (p *pass) noteUnfinished(job jobfiles.Job) {
-	if _, archived, err := p.s.cfg.Jobs.ReadRetained(job.ID); err == nil && archived {
-		p.s.unfinished[job.ID] = struct{}{}
+func (p *pass) refused(t *tally, id string, err error) bool {
+	if !errors.Is(err, joblifecycle.ErrNoLongerEligible) && !errors.Is(err, jobfiles.ErrNotArchived) {
+		return false
 	}
+	reason := "placement_changed"
+	var r refusal
+	if errors.As(err, &r) {
+		reason = r.code
+	}
+	t.skip(reason)
+	p.s.cfg.Log.Info("storage sweep: placement refused", "module", "storage", "job_id", id, "reason", reason, "cause", err, "effect", "left in place")
+	return true
 }
 
-// finishUnfinished finishes the archive of every job an earlier pass left half done, but only a job the pass
-// would archive now: a command job, auto-archive on (after > 0), old enough, its result not owed, and still in the
-// archive. One a person restored is forgotten and never moved again (FinishArchive itself refuses a job that is
-// not archived, under the lock that places it, so a restore that lands between this check and the call is also
-// respected). One the settings or the job's state no longer allow stays remembered and is looked at next pass.
-func (p *pass) finishUnfinished(after time.Duration) {
-	cutoff := p.now.Add(-after)
+func (p *pass) finishUnfinished(rule func(jobfiles.Job) error) {
+	t := p.tally(seam.StorageKindCommand)
 	for id := range p.s.unfinished {
 		if p.ctx.Err() != nil {
 			return
 		}
-		t := p.tally(seam.StorageKindCommand)
-		job, archived, err := p.s.cfg.Jobs.ReadRetained(id)
-		switch {
-		case jobfiles.IsMissing(err):
-			delete(p.s.unfinished, id)
-			p.s.cfg.Log.Info("storage sweep: half-finished archive dropped", "module", "storage", "job_id", id, "cause", "the job no longer exists")
-			continue
-		case err != nil:
-			p.itemFailed(t, "finish_archive", id, err)
-			continue
-		case !archived || job.Kind != seam.StorageKindCommand:
-			delete(p.s.unfinished, id)
-			p.s.cfg.Log.Info("storage sweep: half-finished archive dropped", "module", "storage", "job_id", id, "kind", job.Kind, "archived", archived,
-				"cause", "the job was restored or is not a command job", "effect", "it is not moved again")
-			continue
-		case after <= 0 || jobTime(job).After(cutoff):
-			p.s.cfg.Log.Debug("storage sweep: half-finished archive left", "module", "storage", "job_id", id, "cause", "auto-archive is off or the job is not old enough now")
+		t.considered++
+		if rule == nil {
+			t.skip("auto_archive_off")
+			p.s.cfg.Log.Info("storage sweep: half-finished archive left", "module", "storage", "job_id", id, "reason", "auto_archive_off", "effect", "retry when enabled")
 			continue
 		}
-		owed, why, err := p.s.cfg.Owed.ResultOwed(p.ctx, job)
-		if err != nil {
-			p.itemFailed(t, "finish_archive", id, err)
+		err := p.s.cfg.Lifecycle.FinishArchive(id, By, rule)
+		if p.refused(t, id, err) {
+			if errors.Is(err, jobfiles.ErrNotArchived) {
+				delete(p.s.unfinished, id)
+				p.s.cfg.Log.Info("storage sweep: half-finished archive dropped", "module", "storage", "job_id", id, "cause", err)
+			}
 			continue
 		}
-		if owed {
-			p.s.cfg.Log.Debug("storage sweep: half-finished archive left", "module", "storage", "job_id", id, "cause", why)
-			continue
-		}
-		err = p.s.cfg.Lifecycle.FinishArchive(id, By)
-		if errors.Is(err, jobfiles.ErrNotArchived) {
+		if jobfiles.IsMissing(err) {
 			delete(p.s.unfinished, id)
-			p.s.cfg.Log.Info("storage sweep: half-finished archive dropped", "module", "storage", "job_id", id, "cause", "the job was restored since it was checked", "effect", "it is not moved again")
+			t.skip("missing")
+			p.s.cfg.Log.Info("storage sweep: half-finished archive dropped", "module", "storage", "job_id", id, "cause", err)
 			continue
 		}
 		if err != nil {
@@ -151,7 +118,8 @@ func (p *pass) finishUnfinished(after time.Duration) {
 			continue
 		}
 		delete(p.s.unfinished, id)
+		t.archived++
 		p.itemDone(t, "finish_archive", id)
-		p.s.cfg.Log.Info("storage sweep: finished an archive an earlier pass left half done", "module", "storage", "job_id", id, "kind", job.Kind)
+		p.s.cfg.Log.Info("storage sweep: finished an archive an earlier pass left half done", "module", "storage", "job_id", id)
 	}
 }

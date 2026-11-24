@@ -35,7 +35,7 @@ func TestAJobWrittenAfterTheListingIsReadAgainAndLeftAlone(t *testing.T) {
 	e.advance(30 * day)
 	sw, err := New(Config{Context: context.Background(), Jobs: staleList{Jobs: e.jobs, after: func(string) {
 		e.write("later", "command", jobfiles.StateRunning, e.commandBody("later", nil, nil))
-	}}, Files: e.homes.Files, Lifecycle: e.life, Owed: e.cmd, Settings: e.settings, Log: e.sw.cfg.Log, Now: func() time.Time { return e.now }})
+	}}, Files: e.homes.Files, Lifecycle: e.life, Settings: e.settings, Log: e.sw.cfg.Log, Now: func() time.Time { return e.now }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,18 +94,21 @@ func TestARestoredHalfDoneJobIsNeverFinishedAgain(t *testing.T) {
 			e.settings.set(tc.settings)
 			e.logs.Reset()
 			e.sweep()
-			if e.life.calls("finish ") != 0 || len(e.sw.unfinished) != 0 {
-				t.Fatalf("the finisher touched a restored job or kept remembering it: calls=%v unfinished=%v", e.life.log, e.sw.unfinished)
+			if !e.hot("restored") {
+				t.Fatal("restored job moved")
 			}
-			// The restore time (the envelope's modification time) keeps the ordinary pass off it too, for the whole threshold.
-			if !e.hot("restored") || e.life.calls("archive restored") != 1 {
-				t.Fatalf("the restored job was moved again: hot=%v calls=%v", e.hot("restored"), e.life.log)
-			}
-			if tc.settings.ArchiveCommandJobsAfterHours > 0 {
-				e.advance(25 * time.Hour) // back for longer than the threshold: it is old again and may go
-				if e.sweep(); !e.archived("restored") {
-					t.Fatalf("a restored job that stayed for the whole threshold was never archived again: calls=%v", e.life.log)
+			if tc.settings.ArchiveCommandJobsAfterHours == 0 {
+				if len(e.sw.unfinished) != 1 || e.life.calls("finish ") != 0 {
+					t.Fatal("disabled pass attempted recovery")
 				}
+				return
+			}
+			if len(e.sw.unfinished) != 0 {
+				t.Fatal("still tracking restored job")
+			}
+			e.advance(25 * time.Hour) // back for longer than the threshold: it is old again and may go
+			if e.sweep(); !e.archived("restored") {
+				t.Fatalf("a restored job that stayed for the whole threshold was never archived again: calls=%v", e.life.log)
 			}
 			if !strings.Contains(e.logs.String(), "half-finished archive dropped") {
 				t.Fatalf("the decision to stop was not logged:\n%s", e.logs.String())
@@ -120,7 +123,7 @@ func TestAHalfDoneJobIsNotFinishedWhileAutoArchiveIsOff(t *testing.T) {
 	e.halfDone("half")
 	e.settings.set(seam.StorageSettings{})
 	e.sweep()
-	if e.life.calls("finish ") != 0 || len(e.sw.unfinished) != 1 {
+	if e.life.calls("finish ") != 0 || len(e.sw.unfinished) != 1 || !strings.Contains(e.logs.String(), "reason=auto_archive_off") {
 		t.Fatalf("finished with auto-archive off: calls=%v unfinished=%v", e.life.log, e.sw.unfinished)
 	}
 	e.settings.set(seam.StorageSettings{ArchiveCommandJobsAfterHours: 24})
@@ -130,12 +133,11 @@ func TestAHalfDoneJobIsNotFinishedWhileAutoArchiveIsOff(t *testing.T) {
 	}
 }
 
-// A person archived a job while its result was owed (the sweep never does); the finisher applies the same
-// never-touch list and leaves it alone until the result is delivered.
-func TestAHalfDoneJobWhoseResultIsOwedIsNotFinished(t *testing.T) {
+// A retained delivery also excludes a partial archive from recovery.
+func TestHalfDoneDetachedJobIsLeftInPlace(t *testing.T) {
 	e := newEnv(t)
 	transferred := &seam.JobWaiter{State: seam.JobWaiterTerminal, TransferCommandID: "cmd-id"}
-	e.committed.set(false, nil)
+
 	e.write("owes", "command", jobfiles.StateDone, e.commandBody("owes", transferred, &seam.JobResultOutboxRecord{State: seam.JobResultEnrolled}))
 	if err := e.life.Service.Archive("owes", "person"); err != nil {
 		t.Fatal(err)
@@ -143,13 +145,8 @@ func TestAHalfDoneJobWhoseResultIsOwedIsNotFinished(t *testing.T) {
 	e.sw.unfinished["owes"] = struct{}{}
 	e.advance(25 * time.Hour)
 	e.sweep()
-	if e.life.calls("finish ") != 0 || len(e.sw.unfinished) != 1 {
-		t.Fatalf("finished an archive whose result is owed: calls=%v unfinished=%v", e.life.log, e.sw.unfinished)
-	}
-	e.committed.set(true, nil) // the parent's transcript now shows the result
-	e.sweep()
-	if e.life.calls("finish owes") != 1 || len(e.sw.unfinished) != 0 {
-		t.Fatalf("not finished once the result was delivered: calls=%v unfinished=%v", e.life.log, e.sw.unfinished)
+	if e.life.calls("finish owes") != 1 || len(e.sw.unfinished) != 1 || !strings.Contains(e.logs.String(), "detached_result") {
+		t.Fatalf("detached recovery not refused: %s", e.logs.String())
 	}
 }
 
@@ -167,12 +164,12 @@ func TestARestoreRightBeforeTheFinishMovesNothing(t *testing.T) {
 	if !e.hot("raced") || e.archived("raced") || len(e.sw.unfinished) != 0 || kindRow(t, r, "command").Failed != 0 {
 		t.Fatalf("the finisher moved a job a person had just restored: hot=%v unfinished=%v %+v", e.hot("raced"), e.sw.unfinished, r)
 	}
-	if !strings.Contains(e.logs.String(), "restored since it was checked") {
+	if !strings.Contains(e.logs.String(), "reason=placement_changed") {
 		t.Fatalf("no log of the refusal:\n%s", e.logs.String())
 	}
 }
 
-func TestLeftoverTempFilesInTheJobArchiveAreRemovedAfterADayOnlyWhileAutoArchiveIsOn(t *testing.T) {
+func TestSweepLeavesTempFilesAlone(t *testing.T) {
 	e := newEnv(t)
 	put := func(rel string, age time.Duration) string {
 		path := filepath.Join(e.root, filepath.FromSlash(rel))
@@ -207,15 +204,23 @@ func TestLeftoverTempFilesInTheJobArchiveAreRemovedAfterADayOnlyWhileAutoArchive
 
 	e.settings.set(seam.StorageSettings{ArchiveCommandJobsAfterHours: 24})
 	e.sweep()
-	if exists(old1) {
-		t.Errorf("%s is a day-old leftover in jobs/archive and should be removed", old1)
-	}
-	for _, kept := range []string{fresh, plain, hot, tx1, tx2} {
+	for _, kept := range []string{old1, fresh, plain, hot, tx1, tx2} {
 		if !exists(kept) {
 			t.Errorf("%s must be kept", kept)
 		}
 	}
-	if !strings.Contains(e.logs.String(), "storage sweep removed leftover temporary files") || !strings.Contains(e.logs.String(), "removed=1") {
-		t.Fatalf("no INFO with the count:\n%s", e.logs.String())
+}
+
+func TestMalformedRestoreStampRefusesPlacement(t *testing.T) {
+	e := newEnv(t)
+	e.write("protected", "command", jobfiles.StateDone, e.commandBody("protected", nil, nil))
+	e.advance(25 * time.Hour)
+	if err := os.WriteFile(filepath.Join(e.root, "jobs", "protected.restored"), []byte("invalid"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r := e.sweep()
+	if !e.hot("protected") || skipped(kindRow(t, r, "command"), "restore_stamp_unreadable") != 1 ||
+		!strings.Contains(e.logs.String(), "reason=restore_stamp_unreadable") {
+		t.Fatalf("unreadable stamp should protect the job: %+v\n%s", r, e.logs.String())
 	}
 }
