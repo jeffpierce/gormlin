@@ -94,6 +94,8 @@ func stopTurnChildByOrigin(ctx context.Context, cfg Config, producer *conversati
 
 func observeTurnChildStop(ctx context.Context, cfg Config, originID seam.OpaqueID, stopped seam.WorkerRosterStopReply, cause message.CancellationCause) (message.ChildStopDisposition, error) {
 	switch stopped.Disposition {
+	case "stop_requested":
+		return message.ChildStopCancelRequested, nil
 	case "stopped":
 		if stopped.Stop == nil || stopped.Stop.StopID == "" || stopped.Stop.OperationID == "" || stopped.Stop.ReceiptID == "" || stopped.Stop.Command.ChildWorkOriginID != originID {
 			return "", errors.New("child stop has no qualified pre-admission receipt")

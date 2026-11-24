@@ -47,6 +47,9 @@ func goalChildStopper(lifetime context.Context, store *conversation.Store, messa
 				continue
 			}
 			switch stopped.Disposition {
+			case "stop_requested":
+				// Admission owns the accepted stop request and will report its outcome.
+				continue
 			case "stopped":
 				if stopped.Stop == nil || stopped.Stop.StopID == "" || stopped.Stop.OperationID == "" || stopped.Stop.ReceiptID == "" || stopped.Stop.Command.ChildWorkOriginID != origin || runtime == nil {
 					failures = errors.Join(failures, fmt.Errorf("goal child %s has no qualified stop receipt or outcome observer", origin))
