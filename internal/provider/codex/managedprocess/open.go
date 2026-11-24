@@ -3,7 +3,6 @@ package managedprocess
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
 
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
@@ -83,12 +82,7 @@ func (l *Launcher) open(ctx context.Context, home *managedhome.Home, admission A
 		case <-watchDone:
 		}
 	}()
-	env := codexChildEnvironment(l.env, filepath.Dir(l.binary), home.Path())
-	rustLog := "codex_core::responses_retry=warn"
-	if parent := os.Getenv("RUST_LOG"); parent != "" {
-		rustLog = parent + "," + rustLog
-	}
-	env = append(env, "RUST_LOG="+rustLog)
+	env, rustLog := withRetryTracing(codexChildEnvironment(l.env, filepath.Dir(l.binary), home.Path()))
 	startedIdentity := appserver.ProcessIdentity{}
 	conn, err := appserver.Dial(openCtx, appserver.Options{Binary: l.binary, CommandBinary: l.launchBinary, CommandPrefix: append([]string(nil), l.launchPrefix...), Dir: home.Path(), Env: env, RequireProcessTree: true, ProcessTreeName: lease.JobName(), OnProcessStarted: func(id appserver.ProcessIdentity) error {
 		l.log.Info("codex_retry_tracing_configured", "module", "provider.codex.managed", "receipt", true,

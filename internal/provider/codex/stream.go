@@ -58,6 +58,10 @@ func (a *Adapter) awaitTurn(ctx context.Context, log *slog.Logger, sink seam.Str
 	quietTicker := time.NewTicker(quietTickCadence)
 	defer quietTicker.Stop()
 	quietTick := quietTicker.C
+	// Codex's own retry line for this turn, read from app-server stderr. It
+	// names the cause and the Retry-After wait Codex does not notify about.
+	retries, cancelRetries := turn.subscribeRetries()
+	defer cancelRetries()
 	releaseMessage := inboundMessageReleaseScope()
 	defer releaseMessage(nil)
 	for {
@@ -81,6 +85,15 @@ func (a *Adapter) awaitTurn(ctx context.Context, log *slog.Logger, sink seam.Str
 				exit := turn.exit(fmt.Errorf("codex: emit quiet status: %w", err))
 				return exit.out, exit.err
 			}
+		case observed, open := <-retries:
+			if !open {
+				retries = nil // A closed channel would fire forever.
+				continue
+			}
+			if err := signals.quiet.noteRetry(turn, retryCauseOf(observed)); err != nil {
+				exit := turn.exit(fmt.Errorf("codex: emit retry cause: %w", err))
+				return exit.out, exit.err
+			}
 		case <-terminalWait:
 			log.Warn("codex: interrupt terminal wait expired", "receipt", true, "thread_id", session.ProviderSessionID, "turn_id", session.ProviderTurnID, "terminal_proven", false, "result", "terminal_wait_expired", "effect", "turn ends as an error; Codex may still be running it")
 			return seam.DispatchOutcome{ProviderSession: session, Usage: signals.usage, Evidence: evidence}, fmt.Errorf("codex: interrupt terminal was not observed")
@@ -89,6 +102,7 @@ func (a *Adapter) awaitTurn(ctx context.Context, log *slog.Logger, sink seam.Str
 			// The operator stopped the turn: stop counting quiet time while the
 			// interrupt settles; turn/completed closes the card via settle.
 			quietTick = nil
+			retries = nil
 			interruptErr := host.interruptTurn(a)
 			if interruptErr != nil {
 				evidence = append(evidence, seam.Evidence{

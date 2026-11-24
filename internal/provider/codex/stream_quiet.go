@@ -3,7 +3,35 @@ package codex
 import (
 	"fmt"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/provider/codex/appserver"
 )
+
+// retrySource is the managed transport when its app-server's stderr carries
+// codex's responses_retry line (managedprocess/retry_tracing.go).
+type retrySource interface {
+	SubscribeRetry(turnID string) (<-chan appserver.RetryObservation, func())
+}
+
+// subscribeRetries returns the bound turn's retry observations. A nil channel
+// is never ready in a select, so a transport without the source just leaves
+// the quiet timer as the only signal; the Debug line says why.
+func (e turnEmitter) subscribeRetries() (<-chan appserver.RetryObservation, func()) {
+	source, ok := e.a.transport.(retrySource)
+	if !ok || e.session.ProviderTurnID == "" {
+		e.log.Debug("codex: retry cause unavailable for turn", e.coordinates("reason", "no_retry_source")...)
+		return nil, func() {}
+	}
+	ch, cancel := source.SubscribeRetry(e.session.ProviderTurnID)
+	if ch == nil {
+		e.log.Debug("codex: retry cause unavailable for turn", e.coordinates("reason", "subscription_refused")...)
+	}
+	return ch, cancel
+}
+
+func retryCauseOf(o appserver.RetryObservation) retryCause {
+	return retryCause{Attempt: o.Attempt, MaxAttempts: o.MaxRetries, Delay: o.Delay, HTTPStatus: o.HTTPStatus, ObservedAt: o.ObservedAt}
+}
 
 const (
 	quietThreshold   = 30 * time.Second
