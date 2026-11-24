@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -33,7 +34,10 @@ func (s *Store) finishOwnedChild(ctx context.Context, producer *WorkProducer, cm
 	defer flush()
 	// The owner records the exact child and command before any executable effect.
 	// Even failure writing the child job can then recover this same identity.
-	if err := owner.Retain(child); err != nil {
+	started := time.Now()
+	err := owner.Retain(child)
+	s.noteChildPersistence(ctx, child, "owner_retain", time.Since(started), childPersistenceCause(err))
+	if err != nil {
 		return err
 	}
 	command := seam.WorkExecutionEnroll{WorkOriginID: child.WorkOriginID, ProducerRevision: cmd.ProducerRevision, ExpectedConfigRevision: cmd.ExpectedConfigRevision, ParentBinding: binding, ParentRouteModel: route}
@@ -69,7 +73,14 @@ func (s *Store) RestoreRetainedChildOrigin(ctx context.Context, producer *WorkPr
 	return s.restoreRetainedChildOrigin(ctx, producer, input, child, nil)
 }
 
-func (s *Store) restoreRetainedChildOrigin(ctx context.Context, producer *WorkProducer, input seam.ChildCreateCommand, child seam.ChildAdmission, delivery *seam.WorkExecutionEnroll) error {
+func (s *Store) restoreRetainedChildOrigin(ctx context.Context, producer *WorkProducer, input seam.ChildCreateCommand, child seam.ChildAdmission, delivery *seam.WorkExecutionEnroll) (err error) {
+	started := time.Now()
+	var qualifiedAt time.Time
+	defer func() {
+		if err != nil && qualifiedAt.IsZero() {
+			s.noteChildPersistence(ctx, child, "assignment_qualification", time.Since(started), childPersistenceCause(err))
+		}
+	}()
 	if err := producer.validFor(s); err != nil {
 		return err
 	}
@@ -93,9 +104,10 @@ func (s *Store) restoreRetainedChildOrigin(ctx context.Context, producer *WorkPr
 	if err := json.Unmarshal(body, &accepted); err != nil {
 		return err
 	}
+	qualifiedAt = time.Now()
 	if err := s.restoreChildAssignment(ctx, childOriginRecord{Admission: child, Command: accepted, Delivery: delivery}); err != nil {
 		return err
 	}
-	s.confirmRecoveredChildCreation(ctx, child)
+	s.confirmRecoveredChildCreation(ctx, child, qualifiedAt.Sub(started))
 	return nil
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
 )
@@ -39,13 +40,28 @@ func (s *Store) confirmRetainedReplacement(ctx context.Context, attempted Job, a
 	defer finish()
 	// Registered before the lock so it runs after the unlock: a log handler may list jobs.
 	reconciled := false
+	stage := "open"
+	var openLockWait, syncElapsed, readback, verify, publishLockWait, indexUpdate time.Duration
 	defer func() {
+		if !reconciled && (err == nil || attempted.Kind != TrackedChildKind) {
+			return
+		}
+		args := []any{"module", "jobs", "job_id", attempted.ID, "state", attempted.State, "archived", archived}
+		if attempted.Kind == TrackedChildKind {
+			args = append(args, "open_lock_wait_ms", openLockWait.Milliseconds(), "sync_ms", syncElapsed.Milliseconds(),
+				"readback_ms", readback.Milliseconds(), "verify_ms", verify.Milliseconds(), "publish_lock_wait_ms", publishLockWait.Milliseconds(),
+				"index_update_ms", indexUpdate.Milliseconds(), "confirmed", confirmed)
+			if err != nil {
+				s.log.Debug("jobs index entry reconciliation failed", append(args, "cause", stage, "index_updated", reconciled)...)
+			}
+		}
 		if reconciled {
-			s.log.Debug("jobs index entry reconciled", "module", "jobs", "job_id", attempted.ID, "state", attempted.State, "archived", archived,
-				"effect", "only this entry was updated in the index and the active set; no rebuild")
+			s.log.Debug("jobs index entry reconciled", append(args, "effect", "only this entry was updated in the index and the active set; no rebuild")...)
 		}
 	}()
+	mark := time.Now()
 	s.mu.Lock()
+	openLockWait = time.Since(mark)
 	home, err := s.uniqueLocked(attempted.ID, ".json")
 	wantedHome := Folder
 	if archived {
@@ -73,39 +89,59 @@ func (s *Store) confirmRetainedReplacement(ctx context.Context, attempted Job, a
 	defer func() {
 		if closeErr := file.Close(); closeErr != nil && err == nil {
 			confirmed, err = false, closeErr
+			stage = "file_close"
 		}
 	}()
 	if err != nil {
 		return false, err
 	}
+	stage = "context_before_sync"
 	if err = ctx.Err(); err != nil {
 		return false, err
 	}
-	if err = file.Sync(); err != nil {
+	stage = "file_sync"
+	mark = time.Now()
+	err = file.Sync()
+	syncElapsed = time.Since(mark)
+	if err != nil {
 		return false, fmt.Errorf("job %s replacement sync: %w", attempted.ID, err)
 	}
+	stage = "file_readback"
+	mark = time.Now()
 	data, err := io.ReadAll(io.LimitReader(file, filestore.MaxFileBytes+1))
+	readback = time.Since(mark)
 	if err != nil || len(data) > filestore.MaxFileBytes {
 		return false, fmt.Errorf("job %s replacement read is unavailable: %v", attempted.ID, err)
 	}
+	stage = "readback_decode"
+	mark = time.Now()
 	var observed Job
 	if err = json.Unmarshal(data, &observed); err != nil {
+		verify = time.Since(mark)
 		return false, fmt.Errorf("job %s replacement is unreadable: %w", attempted.ID, err)
 	}
+	stage = "readback_compare"
 	want, wantErr := json.Marshal(attempted)
 	got, gotErr := json.Marshal(observed)
-	if wantErr != nil || gotErr != nil || !bytes.Equal(want, got) {
+	same := wantErr == nil && gotErr == nil && bytes.Equal(want, got)
+	verify = time.Since(mark)
+	if !same {
 		return false, fmt.Errorf("job %s replacement differs from the retained attempt", attempted.ID)
 	}
+	stage = "context_before_publish"
 	if err = ctx.Err(); err != nil {
 		return false, err
 	}
+	stage = "placement_recheck"
+	mark = time.Now()
 	s.mu.Lock()
+	publishLockWait = time.Since(mark)
 	defer s.mu.Unlock()
 	home, err = s.uniqueLocked(attempted.ID, ".json")
 	if err != nil || home != wantedHome {
 		return false, fmt.Errorf("job %s replacement placement changed: %v", attempted.ID, err)
 	}
+	stage = "file_identity_recheck"
 	current, err := os.Stat(name)
 	if err != nil {
 		return false, err
@@ -119,11 +155,13 @@ func (s *Store) confirmRetainedReplacement(ctx context.Context, attempted Job, a
 	}
 	// The bytes on disk equal the attempt (checked above), so this one id is
 	// settled in place; every other entry of the index is untouched.
+	mark = time.Now()
 	if archived {
 		s.indexRemoveLocked(attempted.ID, attempted.Kind)
 	} else {
 		s.indexPutLocked(attempted)
 	}
+	indexUpdate = time.Since(mark)
 	reconciled = true
 	return true, nil
 }

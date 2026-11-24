@@ -100,13 +100,17 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 	if err != nil {
 		return false, err
 	}
+	lockStarted := time.Now()
 	s.mu.Lock()
+	lockWait := time.Since(lockStarted)
 	committed := false
 	defer s.mu.Unlock()
 	// Only an earlier write of this same job that is still inside its file I/O is waited for.
+	waitStarted := time.Now()
 	if err := s.awaitSameFileLocked(job.ID); err != nil {
 		return false, err
 	}
+	sameFileWait := time.Since(waitStarted)
 	if err := s.authorizeKindMutationLocked(job.Kind, job.ID, nil); err != nil {
 		return false, err
 	}
@@ -161,11 +165,17 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 	// Even an error can leave the replacement outcome uncertain.
 	s.noteFinalizationMutationLocked(job.ID)
 	s.noteRetainedChangeLocked(job.ID, job.Kind)
+	var envelopeWrite, indexUpdate time.Duration
 	*notify = func() {
 		defer finish()
 		s.changed(job.Kind)
 		if committed {
-			s.log.Info("job file written", "module", "jobs", "job_id", job.ID, "kind", job.Kind, "state", job.State, "cause", job.Cause, "bytes", bytes)
+			args := []any{"module", "jobs", "job_id", job.ID, "kind", job.Kind, "state", job.State, "cause", job.Cause, "bytes", bytes}
+			if onlyAbsent && job.Kind == TrackedChildKind {
+				args = append(args, "root_lock_wait_ms", lockWait.Milliseconds(), "same_file_wait_ms", sameFileWait.Milliseconds(),
+					"envelope_write_ms", envelopeWrite.Milliseconds(), "index_update_ms", indexUpdate.Milliseconds())
+			}
+			s.log.Info("job file written", args...)
 		}
 	}
 	attempted = true
@@ -180,14 +190,18 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 	if writeHome == "" {
 		writeHome = Folder
 	}
+	writeStarted := time.Now()
 	if err := s.writeEnvelopeWithControlLocked(writeHome, job, reservation, nil); err != nil {
 		return false, err
 	}
+	indexStarted := time.Now()
+	envelopeWrite = indexStarted.Sub(writeStarted)
 	if home == ArchiveFolder {
 		s.indexRemoveLocked(job.ID, job.Kind)
 	} else {
 		s.indexPutLocked(job)
 	}
+	indexUpdate = time.Since(indexStarted)
 	s.completeEnvelopeWriteLocked(job.ID)
 	committed = true
 	return true, nil

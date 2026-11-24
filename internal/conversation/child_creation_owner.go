@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -110,27 +111,66 @@ func qualifyChildCreationRecovery(h *homes.Homes, admission seam.ChildAdmission)
 
 // A later exact recovery may clear an uncertain live owner only after the
 // same active assignment has been synced and rechecked under its job owner.
-func (s *Store) confirmRecoveredChildCreation(ctx context.Context, admission seam.ChildAdmission) {
+func (s *Store) confirmRecoveredChildCreation(ctx context.Context, admission seam.ChildAdmission, qualification time.Duration) {
+	started := time.Now()
+	var ownerOperation, retainedRead, replacement time.Duration
+	outcome, cause := "unconfirmed", ""
+	step := "match_creation_owner"
+	defer func() {
+		s.noteChildPersistence(ctx, admission, "confirmation", time.Since(started), cause,
+			"outcome", outcome, "last_step", step, "assignment_qualification_ms", qualification.Milliseconds(),
+			"owner_operation_ms", ownerOperation.Milliseconds(), "retained_read_ms", retainedRead.Milliseconds(),
+			"replacement_ms", replacement.Milliseconds())
+	}()
 	key := childCreationKey{s.homes, admission.Child.ConversationID}
 	childCreations.Lock()
 	owner := childCreations.byKey[key]
 	match := owner != nil && owner.possible && reflect.DeepEqual(owner.admission, admission)
 	childCreations.Unlock()
 	if !match {
+		outcome, cause = "skipped", "no_matching_creation_owner"
 		return
 	}
+	step = "owner_operation"
+	mark := time.Now()
 	finish, err := s.homes.Jobs.BeginOwnerOperation(ctx, string(admission.WorkOriginID))
+	ownerOperation = time.Since(mark)
 	if err != nil {
+		cause = childPersistenceCause(err)
 		return
 	}
 	defer finish()
+	step = "retained_read"
+	mark = time.Now()
 	job, archived, err := s.homes.Jobs.ReadRetained(string(admission.WorkOriginID))
+	retainedRead = time.Since(mark)
 	var retained childOriginRecord
-	if err != nil || archived || job.Kind != childJobKind || json.Unmarshal(job.Body, &retained) != nil || !reflect.DeepEqual(retained.Admission, admission) {
+	switch {
+	case err != nil:
+		cause = childPersistenceCause(err)
+	case archived:
+		cause = "retained_child_archived"
+	case job.Kind != childJobKind || json.Unmarshal(job.Body, &retained) != nil:
+		cause = "invalid_retained_child_assignment"
+	case !reflect.DeepEqual(retained.Admission, admission):
+		cause = "retained_child_changed"
+	}
+	if cause != "" {
 		return
 	}
+	step = "confirm_replacement"
+	mark = time.Now()
 	confirmed, err := s.homes.Jobs.ConfirmActiveReplacement(ctx, job)
-	if err == nil && confirmed {
-		owner.complete()
+	replacement = time.Since(mark)
+	if err != nil {
+		cause = childPersistenceCause(err)
+		return
 	}
+	if !confirmed {
+		cause = "replacement_unconfirmed"
+		return
+	}
+	step = "complete_creation"
+	owner.complete()
+	outcome = "confirmed"
 }

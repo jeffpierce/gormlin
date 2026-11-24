@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -15,9 +16,28 @@ import (
 // restoreChildAssignment never replaces a retained envelope. An archived
 // assignment is projected only for exact recovery reads, not active roster or
 // automatic pending-result delivery.
-func (s *Store) restoreChildAssignment(ctx context.Context, expected childOriginRecord) error {
+func (s *Store) restoreChildAssignment(ctx context.Context, expected childOriginRecord) (err error) {
 	ctx, flush := stateNotificationScope(ctx)
 	defer flush()
+	started := time.Now()
+	var ownerOperation, loadChildren, jobLockWait, initialRead, create, retryRead, stateLockWait time.Duration
+	var created, archived bool
+	step := "qualification"
+	defer func() {
+		outcome := "retained"
+		switch {
+		case err != nil:
+			outcome = "failed"
+		case created:
+			outcome = "created"
+		case archived:
+			outcome = "archived"
+		}
+		s.noteChildPersistence(ctx, expected.Admission, "assignment", time.Since(started), childPersistenceCause(err),
+			"outcome", outcome, "last_step", step, "owner_operation_ms", ownerOperation.Milliseconds(), "load_children_ms", loadChildren.Milliseconds(),
+			"child_job_lock_wait_ms", jobLockWait.Milliseconds(), "initial_read_ms", initialRead.Milliseconds(),
+			"create_ms", create.Milliseconds(), "retry_read_ms", retryRead.Milliseconds(), "child_state_lock_wait_ms", stateLockWait.Milliseconds())
+	}()
 	qualifyFreshWorkOriginRestore(ctx, expected.Admission.WorkOriginID)
 	root, err := s.childCapturePendingRoot()
 	if err != nil {
@@ -26,15 +46,22 @@ func (s *Store) restoreChildAssignment(ctx context.Context, expected childOrigin
 	if err = checkPendingChildCaptureOrigin(root, expected.Admission.WorkOriginID); err != nil {
 		return err
 	}
+	step = "owner_operation"
+	mark := time.Now()
 	finish, err := s.homes.Jobs.BeginOwnerOperation(ctx, string(expected.Admission.WorkOriginID))
+	ownerOperation = time.Since(mark)
 	if err != nil {
 		return err
 	}
 	defer finish()
+	step = "load_children"
+	mark = time.Now()
 	st, err := s.children()
+	loadChildren = time.Since(mark)
 	if err != nil {
 		return err
 	}
+	step = "encode_assignment"
 	body, err := json.Marshal(expected)
 	if err != nil {
 		return fmt.Errorf("encode retained child assignment: %w", err)
@@ -42,7 +69,9 @@ func (s *Store) restoreChildAssignment(ctx context.Context, expected childOrigin
 	a := expected.Admission
 	newJob := jobfiles.Job{ID: string(a.WorkOriginID), Kind: childJobKind, Title: expected.Command.Title,
 		State: jobfiles.StateRunning, Owner: jobfiles.Owner{ConversationID: string(a.Source.ConversationID), StandingAgentID: string(a.Child.StandingAgentID)}, CreatedAt: a.CreatedAt, Body: body}
+	mark = time.Now()
 	childJobMu.Lock()
+	jobLockWait = time.Since(mark)
 	locked := true
 	var notify func()
 	defer func() {
@@ -53,14 +82,22 @@ func (s *Store) restoreChildAssignment(ctx context.Context, expected childOrigin
 			finishAfterStateNotifications(ctx, notify)
 		}
 	}()
+	step = "retained_read"
+	mark = time.Now()
 	job, archived, err := s.homes.Jobs.ReadRetained(newJob.ID)
-	created := false
+	initialRead = time.Since(mark)
 	if errors.Is(err, os.ErrNotExist) {
 		if err = ctx.Err(); err == nil {
+			step = "create"
+			mark = time.Now()
 			created, err = s.homes.Jobs.WriteIfAbsentDeferred(newJob, &notify)
+			create = time.Since(mark)
 		}
 		if err == nil && !created {
+			step = "retained_retry_read"
+			mark = time.Now()
 			job, archived, err = s.homes.Jobs.ReadRetained(newJob.ID)
+			retryRead = time.Since(mark)
 		}
 	}
 	if err == nil && created {
@@ -68,6 +105,7 @@ func (s *Store) restoreChildAssignment(ctx context.Context, expected childOrigin
 	}
 	var retained childOriginRecord
 	if err == nil {
+		step = "validate_assignment"
 		if job.Kind != childJobKind || json.Unmarshal(job.Body, &retained) != nil {
 			err = fmt.Errorf("retained child assignment %s is unreadable or has another kind", newJob.ID)
 		} else if !reflect.DeepEqual(retained.Admission, expected.Admission) || !sameChildCommand(retained, expected) ||
@@ -93,7 +131,10 @@ func (s *Store) restoreChildAssignment(ctx context.Context, expected childOrigin
 	if err = checkPendingChildCaptureOrigin(root, expected.Admission.WorkOriginID); err != nil {
 		return err
 	}
+	step = "project_assignment"
+	mark = time.Now()
 	st.mu.Lock()
+	stateLockWait = time.Since(mark)
 	if archived {
 		if _, active := st.origins[a.WorkOriginID]; active {
 			st.mu.Unlock()
