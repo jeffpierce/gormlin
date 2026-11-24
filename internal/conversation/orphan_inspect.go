@@ -28,16 +28,27 @@ func orphanRequestJSON(req seam.OrphanInspectRequest) ([]byte, error) {
 }
 
 func loadOrphan(ctx context.Context, req seam.OrphanInspectRequest) (orphanCandidate, error) {
+	return loadOrphanTarget(ctx, &req, false)
+}
+
+func loadOrphanTarget(ctx context.Context, req *seam.OrphanInspectRequest, resolveRetained bool) (orphanCandidate, error) {
 	var c orphanCandidate
-	if _, err := validateAttachment(ctx, req.AttachmentCoordinate.AttachmentID); err != nil {
-		return c, err
-	}
-	head, err := readCoordinate(ctx, req.ConversationID)
+	attachment, err := validateAttachment(ctx, req.AttachmentCoordinate.AttachmentID)
 	if err != nil {
 		return c, err
 	}
-	if head.HeadID != req.ExpectedHeadID || head.Generation != req.ExpectedGeneration {
-		return c, journalError(seam.CodeGenerationStale, "orphan_head_changed", "The saved conversation changed. Refresh before checking its owner.")
+	if resolveRetained {
+		if attachment.EndpointID != req.Endpoint.EndpointID || attachment.ConversationID != req.ConversationID {
+			return c, orphanHeld("attachment_target_mismatch", "Open this request in its conversation to release it.")
+		}
+	} else {
+		head, err := readCoordinate(ctx, req.ConversationID)
+		if err != nil {
+			return c, err
+		}
+		if head.HeadID != req.ExpectedHeadID || head.Generation != req.ExpectedGeneration {
+			return c, journalError(seam.CodeGenerationStale, "orphan_head_changed", "The saved conversation changed. Refresh before checking its owner.")
+		}
 	}
 	d, found, err := joinDispatchIntent(ctx, req.OperationID)
 	if err != nil {
@@ -45,6 +56,9 @@ func loadOrphan(ctx context.Context, req seam.OrphanInspectRequest) (orphanCandi
 	}
 	if !found {
 		return c, orphanHeld("dispatch_missing", "The exact retained request is unavailable.")
+	}
+	if resolveRetained {
+		req.ExpectedHeadID, req.ExpectedGeneration = seam.OpaqueID(d.ExpectedHeadID), d.ExpectedGeneration
 	}
 	if d.ConversationID != string(req.ConversationID) || d.ExpectedHeadID != string(req.ExpectedHeadID) || d.ExpectedGeneration != req.ExpectedGeneration || !d.Active {
 		return c, orphanHeld("dispatch_not_active_at_head", "This request no longer owns the selected conversation head.")
@@ -84,7 +98,7 @@ func loadOrphan(ctx context.Context, req seam.OrphanInspectRequest) (orphanCandi
 		if json.Unmarshal([]byte(acceptedRaw), &nativeAccepted) != nil || json.Unmarshal([]byte(commandRaw), &nativeCommand) != nil {
 			return c, orphanHeld("accepted_coordinate_invalid", "The retained native acceptance is unreadable.")
 		}
-		if err := qualifyNativeOrphan(ctx, req, nativeAccepted, nativeCommand, c.binding, nativeCommand.ExecutionMode, &c); err != nil {
+		if err := qualifyNativeOrphan(ctx, *req, nativeAccepted, nativeCommand, c.binding, nativeCommand.ExecutionMode, &c); err != nil {
 			return c, err
 		}
 		c.native = true
@@ -99,12 +113,8 @@ func loadOrphan(ctx context.Context, req seam.OrphanInspectRequest) (orphanCandi
 	return c, nil
 }
 
-func (s *Store) readOrphan(ctx context.Context, req seam.OrphanInspectRequest) (orphanCandidate, error) {
-	return loadOrphan(ctx, req)
-}
-
 func (s *Store) InspectOrphan(ctx context.Context, req seam.OrphanInspectRequest) (seam.OrphanInspection, error) {
-	c, err := s.readOrphan(ctx, req)
+	c, err := loadOrphanTarget(ctx, &req, req.Recovery == nil)
 	if err != nil {
 		return seam.OrphanInspection{}, err
 	}
@@ -139,7 +149,7 @@ func saveOrphanObservation(_ context.Context, req seam.OrphanInspectRequest, c o
 	case c.native && c.nativeValid && view.ReleaseAllowed:
 		view.Message = "The original host process has ended. You can abandon the local native request; the remote result and external effects remain unknown."
 	case c.native && c.nativeValid:
-		view.Message = "The native request remains held until two exact dead-owner observations are available."
+		view.Message = "The original host is running or could not be verified. Its request remains held."
 	case !c.ordinary:
 		view.Message = "This request uses native execution. Use its provider recovery controls; ordinary hold release is unavailable."
 	case o.State == "alive":

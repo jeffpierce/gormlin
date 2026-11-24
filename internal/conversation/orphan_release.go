@@ -35,10 +35,10 @@ func (s *Store) ReleaseOrphan(ctx context.Context, cmd seam.OrphanReleaseCommand
 		completed = true
 		return saved.Reply, nil
 	}
-	if !cmd.AcknowledgeUncertainty {
+	if cmd.Recovery != nil && !cmd.AcknowledgeUncertainty {
 		return reply, orphanHeld("uncertainty_not_acknowledged", "Acknowledge that the remote result and external effects may remain unknown before releasing this hold.")
 	}
-	c, err := s.readOrphan(ctx, cmd.OrphanInspectRequest)
+	c, err := loadOrphanTarget(ctx, &cmd.OrphanInspectRequest, cmd.Recovery == nil)
 	if err != nil {
 		return reply, err
 	}

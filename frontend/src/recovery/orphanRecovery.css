@@ -3,18 +3,11 @@
 .orphanRecovery h3 { font-size: .85rem; }
 .orphanRecovery h4 { font-size: .78rem; }
 .orphanRecovery p { margin: var(--space-xs) 0; color: var(--color-text-secondary); font-size: .78rem; line-height: 1.45; overflow-wrap: anywhere; }
-.orphanRecovery code { color: var(--color-text-primary); font-family: ui-monospace, Consolas, monospace; }
 .orphanRecovery__intro { margin-bottom: var(--space-sm) !important; }
 .orphanRecovery__item { margin-top: var(--space-sm); padding-top: var(--space-sm); border-top: 1px solid var(--color-border-subtle); }
 .orphanRecovery button { min-height: var(--target-min); margin-top: var(--space-xs); padding: 0 var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-base); color: var(--color-text-primary); font: inherit; cursor: pointer; }
 .orphanRecovery button:disabled { cursor: not-allowed; opacity: .55; }
-.orphanRecovery button:focus-visible, .orphanRecovery input:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
-.orphanRecovery__observation { margin-top: var(--space-sm); padding: var(--space-sm); border-inline-start: var(--space-md) solid var(--color-warning); background: var(--color-surface-sunken); }
-.orphanRecovery__owner { display: flex; align-items: center; gap: var(--space-xs); }
-.orphanRecovery__owner .statusIndicator { flex: 0 0 auto; }
-.orphanRecovery__ack { display: flex; align-items: flex-start; gap: var(--space-xs); margin-top: var(--space-sm); color: var(--color-warning-text); font-size: .78rem; line-height: 1.4; }
-.orphanRecovery__ack input { flex: 0 0 auto; width: 1.2rem; height: 1.2rem; }
+.orphanRecovery button:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
 .orphanRecovery__error { color: var(--color-error-text) !important; }
 .orphanRecovery__released { color: var(--color-info-text) !important; }
-.orphanRecovery__muted { color: var(--color-text-muted) !important; }
-@media (forced-colors: active) { .orphanRecovery, .orphanRecovery button, .orphanRecovery__observation { border-color: ButtonText; } }
+@media (forced-colors: active) { .orphanRecovery, .orphanRecovery button { border-color: ButtonText; } }

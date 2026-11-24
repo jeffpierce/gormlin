@@ -37,8 +37,12 @@ func (r *Router) routeOrphan(env Envelope, deps Deps, log *slog.Logger) {
 		defer cancel()
 		body, err := orphanRequest(ctx, env, deps)
 		if err != nil {
-			logRefusalContext(log, "conversation owner recovery refused", err, seam.CodeOrphanHeld, "schema", env.SchemaVersion, "code", typedCode(err, seam.CodeOrphanHeld))
-			r.replyTypedError(env, err, seam.CodeOrphanHeld, err.Error(), log)
+			logRefusalContext(log, "conversation owner recovery refused", err, seam.CodeRouteUnavailable, "schema", env.SchemaVersion, "error", err)
+			message := sendTypedError(err).Message
+			if message == "" {
+				message = "Could not check or release the retained request."
+			}
+			r.replyTypedError(env, err, seam.CodeRouteUnavailable, message, log)
 			return
 		}
 		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)

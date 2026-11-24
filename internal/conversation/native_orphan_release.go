@@ -52,10 +52,10 @@ func (s *Store) AbandonNativeOrphan(ctx context.Context, cmd seam.OrphanReleaseC
 			return reply, err
 		}
 	}
-	if !cmd.AcknowledgeUncertainty {
+	if cmd.Recovery != nil && !cmd.AcknowledgeUncertainty {
 		return reply, orphanHeld("uncertainty_not_acknowledged", "Acknowledge that the native remote result and external effects remain unknown.")
 	}
-	c, err := s.readOrphan(ctx, cmd.OrphanInspectRequest)
+	c, err := loadOrphanTarget(ctx, &cmd.OrphanInspectRequest, cmd.Recovery == nil)
 	if err != nil {
 		return reply, err
 	}
