@@ -38,6 +38,10 @@ func run(ctx context.Context, log *slog.Logger, dir string, args ...string) (str
 
 // runRaw is run without trimming, for NUL-separated output whose first byte may be a space.
 func runRaw(ctx context.Context, log *slog.Logger, dir string, args ...string) (string, error) {
+	return runRawEnv(ctx, log, dir, nil, args...)
+}
+
+func runRawEnv(ctx context.Context, log *slog.Logger, dir string, env []string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	// Long paths on for every command: a repository file deep enough to cross
@@ -51,12 +55,21 @@ func runRaw(ctx context.Context, log *slog.Logger, dir string, args ...string) (
 		}
 	}
 	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "LC_ALL=C", "LANG=C")
+	cmd.Env = append(cmd.Env, env...)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
+	verbArgs := args
+	if verbArgs[0] == "--no-replace-objects" {
+		verbArgs = verbArgs[1:]
+	}
+	for verbArgs[0] == "-c" {
+		verbArgs = verbArgs[2:]
+	}
+	verb := verbArgs[0]
 	started := time.Now()
 	err := cmd.Run()
 	if log != nil {
-		log.Debug("git invoked", "module", "gitworktree", "dir", dir, "verb", args[0], "duration_ms", time.Since(started).Milliseconds(), "ok", err == nil)
+		log.Debug("git invoked", "module", "gitworktree", "dir", dir, "verb", verb, "duration_ms", time.Since(started).Milliseconds(), "ok", err == nil)
 	}
 	if err != nil {
 		stderr := strings.TrimSpace(errb.String())
@@ -66,7 +79,7 @@ func runRaw(ctx context.Context, log *slog.Logger, dir string, args ...string) (
 		if ctx.Err() != nil {
 			err = ctx.Err()
 		}
-		return out.String(), &commandError{verb: args[0], cause: err, stderr: stderr}
+		return out.String(), &commandError{verb: verb, cause: err, stderr: stderr}
 	}
 	return out.String(), nil
 }

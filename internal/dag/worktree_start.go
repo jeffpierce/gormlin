@@ -14,6 +14,9 @@ const causeDependencyMergeConflict = "dependency_merge_conflict"
 // worktreeStart folds the run base and the current predecessor tips in
 // depends_on order, before any attempt or worktree is created.
 func (s *Store) worktreeStart(ctx context.Context, run *runDoc, task *taskDoc) (string, []gitworktree.PredecessorStart, error) {
+	if task.MergeConflict != nil {
+		return s.resolvedWorktreeStart(ctx, run, task)
+	}
 	log := s.admissionLogger(ctx)
 	inputs, preds, err := predecessorStartInputs(run, task)
 	if err != nil {
@@ -30,7 +33,7 @@ func (s *Store) worktreeStart(ctx context.Context, run *runDoc, task *taskDoc) (
 		for i, p := range parents {
 			inputs[i].Tip = p.Tip
 		}
-		refusal, err := newMergeConflict(run, task, inputs, conflict)
+		refusal, err := newMergeConflict(run, task, inputs, conflict, nil)
 		if err != nil {
 			return "", parents, err
 		}
@@ -43,8 +46,8 @@ func (s *Store) worktreeStart(ctx context.Context, run *runDoc, task *taskDoc) (
 	return start, parents, err
 }
 
-func predecessorStartInputs(run *runDoc, task *taskDoc) ([]mergePredecessor, []gitworktree.Predecessor, error) {
-	var inputs []mergePredecessor
+func predecessorStartInputs(run *runDoc, task *taskDoc) ([]MergeConflictPredecessor, []gitworktree.Predecessor, error) {
+	var inputs []MergeConflictPredecessor
 	var preds []gitworktree.Predecessor
 	seen := map[string]bool{}
 	for _, edge := range run.Edges {
@@ -66,7 +69,7 @@ func predecessorStartInputs(run *runDoc, task *taskDoc) ([]mergePredecessor, []g
 			p.DiscardedTip = wt.start(run)
 		}
 		preds = append(preds, p)
-		inputs = append(inputs, mergePredecessor{TaskID: pt.ID, AttemptID: pa.ID, Ref: "refs/heads/" + wt.Branch})
+		inputs = append(inputs, MergeConflictPredecessor{TaskID: pt.ID, AttemptID: pa.ID, Ref: "refs/heads/" + wt.Branch})
 	}
 	return inputs, preds, nil
 }

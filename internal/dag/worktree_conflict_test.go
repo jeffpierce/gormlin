@@ -41,9 +41,9 @@ func TestMergeConflictPersistsOrderedInputsAndNotificationDebt(t *testing.T) {
 		inputs[i].Tip = strings.Repeat(string(rune('a'+i)), 40)
 	}
 	pair := &gitworktree.StartConflictError{Index: 1, Task: "conflicting", Into: strings.Repeat("d", 40), Tip: inputs[1].Tip, Files: []string{"conflict.txt"}}
-	save := func(store *Store, observed []mergePredecessor) *mergeConflictDoc {
+	save := func(store *Store, observed []MergeConflictPredecessor) *mergeConflictDoc {
 		t.Helper()
-		refusal, err := newMergeConflict(run, dep, observed, pair)
+		refusal, err := newMergeConflict(run, dep, observed, pair, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -80,7 +80,7 @@ func TestMergeConflictPersistsOrderedInputsAndNotificationDebt(t *testing.T) {
 		t.Fatal("repeating the hold replaced its original pair")
 	}
 
-	changed := append([]mergePredecessor(nil), inputs...)
+	changed := append([]MergeConflictPredecessor(nil), inputs...)
 	changed[2].Tip = strings.Repeat("f", 40) // even a tip after the conflict belongs to its identity
 	next := save(reloaded, changed)
 	if after := readSaved(); next.ID == first.ID || !reflect.DeepEqual(after.task(dep.ID).MergeConflict, next) {

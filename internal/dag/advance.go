@@ -75,7 +75,7 @@ func (s *Store) readyTaskIDs(runID seam.OpaqueID) ([]seam.OpaqueID, error) {
 			switch {
 			case t.State == "ready":
 				ids = append(ids, t.ID)
-			case t.State == "held" && len(t.Attempts) == 0 && !recentlyHeld(r, t.ID, cutoff):
+			case t.State == "held" && t.MergeConflict == nil && len(t.Attempts) == 0 && !recentlyHeld(r, t.ID, cutoff):
 				heldIDs = append(heldIDs, t.ID)
 			}
 		}

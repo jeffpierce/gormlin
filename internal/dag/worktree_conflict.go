@@ -10,7 +10,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-type mergePredecessor struct {
+// MergeConflictPredecessor identifies one exact input to a held merge.
+type MergeConflictPredecessor struct {
 	TaskID    seam.OpaqueID `json:"task_id"`
 	AttemptID seam.OpaqueID `json:"attempt_id"`
 	Ref       string        `json:"ref"`
@@ -18,14 +19,16 @@ type mergePredecessor struct {
 }
 
 type mergeConflictDoc struct {
-	ID               string             `json:"id"`
-	Base             gitworktree.Base   `json:"base"`
-	Predecessors     []mergePredecessor `json:"predecessors"`
-	ConflictIndex    int                `json:"conflict_index"`
-	Into             string             `json:"into"`
-	Tip              string             `json:"tip"`
-	Files            []string           `json:"files"`
-	NotificationOwed bool               `json:"notification_owed"`
+	ID               string                      `json:"id"`
+	Base             gitworktree.Base            `json:"base"`
+	Predecessors     []MergeConflictPredecessor  `json:"predecessors"`
+	ConflictIndex    int                         `json:"conflict_index"`
+	Into             string                      `json:"into"`
+	Tip              string                      `json:"tip"`
+	Files            []string                    `json:"files"`
+	NotificationOwed bool                        `json:"notification_owed"`
+	Prefix           *gitworktree.ResolvedPrefix `json:"resolved_prefix,omitempty"`
+	Resolution       *MergeResolutionReceipt     `json:"resolution,omitempty"`
 }
 
 type mergeConflictRefusal struct {
@@ -36,14 +39,17 @@ type mergeConflictRefusal struct {
 
 func (e *mergeConflictRefusal) Unwrap() error { return e.error }
 
-func newMergeConflict(run *runDoc, task *taskDoc, inputs []mergePredecessor, conflict *gitworktree.StartConflictError) (*mergeConflictRefusal, error) {
-	// The pair is evidence. A synthetic merge in Into can have a different
-	// timestamp on each pass, so only the observed inputs identify the hold.
+func newMergeConflict(run *runDoc, task *taskDoc, inputs []MergeConflictPredecessor, conflict *gitworktree.StartConflictError, prefix *gitworktree.ResolvedPrefix) (*mergeConflictRefusal, error) {
+	stop, _ := lastStop(run)
+	// A subsequent conflict also names the resolution that replaced its
+	// earlier prefix. A hold from before Stop cannot name a reopened task.
 	raw, err := json.Marshal(struct {
 		RunID, TaskID seam.OpaqueID
 		Base          gitworktree.Base
-		Predecessors  []mergePredecessor
-	}{run.RunID, task.ID, *run.WorktreeBase, inputs})
+		Predecessors  []MergeConflictPredecessor
+		Prefix        *gitworktree.ResolvedPrefix `json:",omitempty"`
+		StopSequence  int64                       `json:",omitempty"`
+	}{run.RunID, task.ID, *run.WorktreeBase, inputs, prefix, stop})
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +60,7 @@ func newMergeConflict(run *runDoc, task *taskDoc, inputs []mergePredecessor, con
 		reason: reason,
 		record: &mergeConflictDoc{
 			ID: hex.EncodeToString(id[:]), Base: *run.WorktreeBase, Predecessors: inputs,
-			ConflictIndex: conflict.Index, Into: conflict.Into, Tip: conflict.Tip, Files: conflict.Files, NotificationOwed: true,
+			ConflictIndex: conflict.Index, Into: conflict.Into, Tip: conflict.Tip, Files: conflict.Files, NotificationOwed: true, Prefix: prefix,
 		},
 	}, nil
 }
@@ -76,19 +82,27 @@ func (s *Store) retainMergeConflict(ctx context.Context, runID, taskID seam.Opaq
 		if t.MergeConflict != nil && t.MergeConflict.ID == record.ID {
 			return errNoChange
 		}
-		t.State, t.Reason, t.MergeConflict = "held", conflict.reason, record
-		r.appendLog("task_held", string(taskID), "", t.Reason, "")
+		applyMergeConflict(r, t, conflict)
 		refreshRunState(r)
 		r.touch()
 		saved = true
 		return nil
 	})
 	if err == nil && saved {
-		s.admissionLogger(ctx).Warn("DAG dependency merge conflict recorded", "module", "dag", "receipt", true,
-			"run_id", runID, "task_id", taskID, "hold_id", record.ID, "into_commit", record.Into, "predecessor_tip", record.Tip,
-			"conflict_index", record.ConflictIndex, "notification_owed", record.NotificationOwed, "objects_pinned", false)
+		s.logMergeConflict(ctx, runID, taskID, record)
 	}
 	return err
+}
+
+func applyMergeConflict(run *runDoc, task *taskDoc, conflict *mergeConflictRefusal) {
+	task.State, task.Reason, task.MergeConflict = "held", conflict.reason, conflict.record
+	run.appendLog("task_held", string(task.ID), "", task.Reason, "")
+}
+
+func (s *Store) logMergeConflict(ctx context.Context, runID, taskID seam.OpaqueID, record *mergeConflictDoc) {
+	s.admissionLogger(ctx).Warn("DAG dependency merge conflict recorded", "module", "dag", "receipt", true,
+		"run_id", runID, "task_id", taskID, "hold_id", record.ID, "into_commit", record.Into, "predecessor_tip", record.Tip,
+		"conflict_index", record.ConflictIndex, "notification_owed", record.NotificationOwed, "objects_pinned", false)
 }
 
 func (c *mergeConflictDoc) matchesRunInputs(r *runDoc, t *taskDoc) bool {

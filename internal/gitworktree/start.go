@@ -78,14 +78,19 @@ func ResolveStart(ctx context.Context, log *slog.Logger, base Base, preds []Pred
 		}
 		out = append(out, ps)
 	}
-	current := base.Commit
-	for i := range out {
+	return foldStart(ctx, log, base, out, base.Commit, 0)
+}
+
+// foldStart joins the supplied immutable tips, preserving their full snapshot
+// and absolute conflict index even when a resolved prefix skips earlier tips.
+func foldStart(ctx context.Context, log *slog.Logger, base Base, out []PredecessorStart, current string, from int) (string, []PredecessorStart, error) {
+	for i := from; i < len(out); i++ {
 		ps := &out[i]
 		if ps.Tip == base.Commit {
 			ps.Outcome = "no_commits"
 			continue
 		}
-		outcome, err := joinTip(ctx, log, base.Repo, &current, preds[i], ps.Tip)
+		outcome, err := joinTip(ctx, log, base.Repo, &current, *ps)
 		if err != nil {
 			var conflict *StartConflictError
 			if errors.As(err, &conflict) {
@@ -99,7 +104,8 @@ func ResolveStart(ctx context.Context, log *slog.Logger, base Base, preds []Pred
 }
 
 // joinTip folds one predecessor tip into *current and names how.
-func joinTip(ctx context.Context, log *slog.Logger, repo string, current *string, p Predecessor, tip string) (string, error) {
+func joinTip(ctx context.Context, log *slog.Logger, repo string, current *string, p PredecessorStart) (string, error) {
+	tip := p.Tip
 	if ok, err := isAncestor(ctx, log, repo, tip, *current); err != nil {
 		return "", err
 	} else if ok {
@@ -111,7 +117,7 @@ func joinTip(ctx context.Context, log *slog.Logger, repo string, current *string
 		*current = tip
 		return "fast_forward", nil
 	}
-	raw, err := runRaw(ctx, log, repo, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", *current, tip)
+	raw, err := runRaw(ctx, log, repo, "--no-replace-objects", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", *current, tip)
 	fields := strings.Split(raw, "\x00")
 	switch code := exitCode(err); {
 	case err == nil:
@@ -135,16 +141,23 @@ func joinTip(ctx context.Context, log *slog.Logger, repo string, current *string
 	}
 	tree := strings.TrimSpace(fields[0])
 	message := fmt.Sprintf("Gormlin: start from predecessor %s\n\nGormlin-Predecessor-Branch: %s", p.Task, p.Branch)
-	commit, err := run(ctx, log, repo, "-c", "user.name=Gormlin", "-c", "user.email=gormlin@localhost", "commit-tree", tree, "-p", *current, "-p", tip, "-m", message)
+	// The exact prefix must be reproducible after Git prunes unreachable objects.
+	env := []string{
+		"GIT_AUTHOR_NAME=Gormlin", "GIT_AUTHOR_EMAIL=gormlin@localhost", "GIT_AUTHOR_DATE=@1 +0000",
+		"GIT_COMMITTER_NAME=Gormlin", "GIT_COMMITTER_EMAIL=gormlin@localhost", "GIT_COMMITTER_DATE=@1 +0000",
+	}
+	commit, err := runRawEnv(ctx, log, repo, env, "--no-replace-objects",
+		"-c", "commit.gpgSign=false", "-c", "i18n.commitEncoding=UTF-8",
+		"commit-tree", tree, "-p", *current, "-p", tip, "-m", message)
 	if err != nil {
 		return "", fail("start_merge_commit", "Cannot write the merge of predecessor %s into %s: %v", p.Task, *current, err)
 	}
-	*current = commit
+	*current = strings.TrimSpace(commit)
 	return "merged", nil
 }
 
 func isAncestor(ctx context.Context, log *slog.Logger, repo, a, b string) (bool, error) {
-	_, err := run(ctx, log, repo, "merge-base", "--is-ancestor", a, b)
+	_, err := run(ctx, log, repo, "--no-replace-objects", "merge-base", "--is-ancestor", a, b)
 	switch exitCode(err) {
 	case 0:
 		return err == nil, nil
