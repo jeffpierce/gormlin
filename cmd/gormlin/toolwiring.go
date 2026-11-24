@@ -128,8 +128,9 @@ func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string
 	reg.RegisterRich(toolsexec.Definition(), stamp(execHandler))
 	reg.MustMountFamily(tools.JobsFamily, tools.Member{Def: toolsjobs.Definition(), Handler: stamp(toolsjobs.Handler(policy, jobs, jobFiles))})
 	reg.RegisterRich(toolswebsearch.Definition(), stamp(toolswebsearch.Handler(policy, configuredBraveKey(authority, log))))
+	imageReads := &objects.Store{Root: filepath.Join(cfg.DataRoot, "objects")} // the store harness_screenshot and computer_use images use
 	reg.RegisterRich(toolsfs.FamilyDefinition(), stamp(func(callCtx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
-		return toolsfs.Dispatch(callCtx, policy, call.Arguments)
+		return toolsfs.Dispatch(toolsfs.WithImageObjects(callCtx, imageReads), policy, call.Arguments)
 	}))
 	reg.MustMountFamily(tools.IntrospectFamily, tools.Member{Prefix: "skill_", Def: toolsskill.Definition(), Handler: stamp(toolsskill.Handler())})
 	return reg, artifactsDir, root, nil

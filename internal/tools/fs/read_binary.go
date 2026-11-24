@@ -156,7 +156,7 @@ func binaryReadRefusal(path, kind string, size int64) string {
 		sizeText = fmt.Sprintf("%.1f KB", float64(size)/(1<<10))
 	}
 	if strings.Contains(kind, "image") {
-		return fmt.Sprintf("This is a %s (%s). fs read returns text only. The image is available at %q; attach it to the conversation if this model accepts image files.", kind, sizeText, path)
+		return fmt.Sprintf("This is a %s (%s). fs read shows PNG, JPEG, GIF and WebP images; convert this one to PNG with exec (for example ImageMagick or ffmpeg) and read the copy. The original is at %q.", kind, sizeText, path)
 	}
 	if kind == "PDF" {
 		return fmt.Sprintf("This is a PDF (%s). fs read returns text only. Use exec with pdftotext to convert it, or attach it to the conversation if this model accepts files.", sizeText)

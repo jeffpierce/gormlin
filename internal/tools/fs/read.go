@@ -120,6 +120,9 @@ func Read(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 		return it.ToolResult{}, newToolError(CodePath, "the pages parameter applies to PDF files only", nil)
 	}
 	if kind, cause, binary := detectBinary(path, data); binary && !extractedPDF {
+		if image, served, imageErr := readImage(ctx, rawPath, kind, data, fileHash); served {
+			return image, imageErr
+		}
 		op := it.ExecutionContextFrom(ctx).OperationID
 		slog.Default().InfoContext(ctx, "fs read refused binary", "module", fsModule, "operation_id", string(op),
 			"decision", "refused_binary", "cause", cause, "detected_type", kind, "size_bytes", len(data), "receipt", true)

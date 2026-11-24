@@ -68,7 +68,7 @@ func FamilyDefinition() tools.ToolDefinition {
 }
 
 const fsDescription = "Filesystem actions; relative paths use the workspace root. " +
-	"read: path; offset (default 0) and limit (default 2000) count lines; returns hash, the SHA-256 of the whole file. Reads text files up to 10 MiB and the text of PDFs (optional pages such as 3 or 2-5; scanned PDFs without a text layer are refused). " +
+	"read: path; offset (default 0) and limit (default 2000) count lines; returns hash, the SHA-256 of the whole file. Reads text files up to 10 MiB, the text of PDFs (optional pages such as 3 or 2-5; scanned PDFs without a text layer are refused), and PNG, JPEG, GIF and WebP images up to 5 MB, which come back as an image you can look at. " +
 	"write: path, content (UTF-8); replaces or creates, creating missing parents. overwrite:false only creates; append:true appends or creates and takes no hash or overwrite; hash, if given, must match the current file. " +
 	"edit: path and edits[] of search and optional replace (omit to delete). Edits apply in order and each search must match exactly once; if one fails, nothing is written and the error names it. Edit keeps a UTF-16 BOM and byte order. Supply hash from a prior read or write to require matching file contents. This check is atomic for this process's fs calls. " +
 	"list: glob pattern, optional directory and limit (default 100); searches subdirectories, newest first. A basename pattern matches at any depth; * and ? stay within a path segment, ** crosses them, {a,b} expands. Narrow the pattern or raise limit for more. " +
