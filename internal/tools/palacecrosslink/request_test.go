@@ -46,6 +46,9 @@ func TestDecodeKeepsQueryAndMutationFieldsApart(t *testing.T) {
 	// A mutation carrying a query field.
 	decodeCause(t, `{"action":"link","command_id":"c1","database":"prime","source_db":"prime","source_id":1,`+
 		`"target_db":"vault","target_id":1,"relation_type":"relates_to","class":1,"strength":1}`)
+	// The retained class field can only carry the historical semantic value.
+	decodeCause(t, `{"action":"unlink","source_db":"prime","source_id":1,"target_db":"vault",`+
+		`"target_id":2,"relation_type":"relates_to","class":2}`)
 	// query never takes a scope: it resolves no foreign endpoint.
 	decodeCause(t, `{"action":"query","database":"prime","memory_id":1,"databases":["prime"]}`)
 	// follow always needs one, and it must include the database being followed.
@@ -85,13 +88,13 @@ func TestDecodeBuildsTheSeamRequests(t *testing.T) {
 	}
 
 	p, err = decode(json.RawMessage(`{"action":"link","command_id":"c1","source_db":"prime","source_id":1,` +
-		`"target_db":"vault","target_id":2,"relation_type":"relates_to","class":1,"strength":1.5,` +
+		`"target_db":"vault","target_id":2,"relation_type":"relates_to","strength":1.5,` +
 		`"bidirectional":true}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	mutation := p.mutation()
-	if mutation.CommandID != "c1" || mutation.Action != "link" || mutation.Class != 1 || !mutation.Bidirectional {
+	if mutation.CommandID != "c1" || mutation.Action != "link" || mutation.RelationType != "relates_to" || !mutation.Bidirectional {
 		t.Fatalf("mutation = %+v", mutation)
 	}
 	if mutation.Strength == nil || *mutation.Strength != 1.5 {
@@ -103,7 +106,7 @@ func TestDecodeBuildsTheSeamRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	unlink := p.mutation()
-	if unlink.Strength != nil {
-		t.Fatalf("unlink = %+v, want no strength", unlink)
+	if unlink.RelationType != "relates_to" || unlink.Strength != nil {
+		t.Fatalf("legacy unlink did not decode to the tuple: %+v", unlink)
 	}
 }

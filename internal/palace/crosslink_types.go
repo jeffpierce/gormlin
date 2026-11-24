@@ -11,7 +11,8 @@ package palace
 // Identity is: source database, source ID, target database, target ID,
 // relation type and class together. The assigned ID is a monotonic provenance
 // handle, never the dedup key, which is why crosslinkIdentity has no ID field.
-// Citation-class and authored rows between one pair are distinct facts.
+// The mutation caller supplies the endpoints and relation label. The store
+// derives the class so derived rows and authored rows stay distinct.
 //
 // Nothing here narrows the strength: the exact stored strength travels on the receipt
 // (see crosslinkMutationReceipt.StoredStrength) and the stored row keeps the

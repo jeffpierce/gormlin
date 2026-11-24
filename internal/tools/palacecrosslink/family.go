@@ -45,7 +45,7 @@ const schema = `{"type":"object","additionalProperties":false,"required":["actio
 	`"command_id":{"type":"string","minLength":1,"maxLength":128},` +
 	`"source_db":{"type":"string","minLength":1,"maxLength":256},"source_id":{"type":"integer","minimum":1},` +
 	`"target_db":{"type":"string","minLength":1,"maxLength":256},"target_id":{"type":"integer","minimum":1},` +
-	`"relation_type":{"type":"string","minLength":1,"maxLength":256},"class":{"type":"integer"},` +
+	`"relation_type":{"type":"string","minLength":1,"maxLength":256},` +
 	`"strength":{"type":"number","minimum":0},"bidirectional":{"type":"boolean"}}}`
 
 type Error struct {
@@ -72,7 +72,7 @@ func Definition() tools.ToolDefinition {
 		Description: "Relationships between memories in two different databases; links inside one database belong to the graph area. " +
 			"query lists the crosslinks on one memory (database and memory_id; a standing agent may omit database to use its personal database) without reading the other ends. " +
 			"follow also reads the other ends, but only in the databases you list in databases (up to 16): ends elsewhere come back out_of_scope, and ends whose memory is gone come back missing. " +
-			"link and unlink name one exact tuple: source_db, source_id, target_db, target_id, relation_type (a registered relation) and class, which must be 1 (semantic). link also needs strength and may set bidirectional; unlink takes neither. " +
+			"link and unlink name one exact tuple: source_db, source_id, target_db, target_id, and relation_type. The host classifies the label. An unregistered label is a plain annotation with no effect on authority or exclusion. Inactive registered relations are refused. link also needs strength and may set bidirectional; unlink takes neither. " +
 			"command_id is optional, but to retry safely pick your own before the first call and resend the exact request with it.",
 		InputSchema: []byte(schema),
 	}

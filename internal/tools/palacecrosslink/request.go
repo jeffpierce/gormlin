@@ -39,7 +39,7 @@ type request struct {
 	TargetDB      *string  `json:"target_db"`
 	TargetID      *int64   `json:"target_id"`
 	RelationType  *string  `json:"relation_type"`
-	Class         *int     `json:"class"`
+	LegacyClass   *int     `json:"class"` // Accept retained requests that explicitly sent semantic class.
 	Strength      *float64 `json:"strength"`
 	Bidirectional *bool    `json:"bidirectional"`
 }
@@ -147,10 +147,10 @@ func (p request) admitMutation(link bool) error {
 	}
 	if p.RelationType == nil || strings.TrimSpace(*p.RelationType) == "" ||
 		!utf8.ValidString(*p.RelationType) || len([]byte(*p.RelationType)) > 256 {
-		return invalid("relation_type must be one nonblank registered relation up to 256 bytes")
+		return invalid("relation_type must be a nonblank UTF-8 label up to 256 bytes")
 	}
-	if p.Class == nil {
-		return invalid("class is required; this surface accepts the semantic class only")
+	if p.LegacyClass != nil && *p.LegacyClass != 1 {
+		return invalid("omit class or use its historical semantic value (1)")
 	}
 	if link {
 		if p.Strength == nil {
@@ -171,10 +171,10 @@ func (p request) admitMutation(link bool) error {
 // stated in the other direction so neither shape can borrow the other's.
 func (p request) refuseMutationFields() error {
 	if p.CommandID != nil || p.SourceDB != nil || p.SourceID != nil || p.TargetDB != nil ||
-		p.TargetID != nil || p.RelationType != nil || p.Class != nil || p.Strength != nil ||
+		p.TargetID != nil || p.RelationType != nil || p.LegacyClass != nil || p.Strength != nil ||
 		p.Bidirectional != nil {
 		return invalid("a crosslink read omits the mutation fields command_id, source_db, source_id, " +
-			"target_db, target_id, relation_type, class, strength and bidirectional")
+			"target_db, target_id, relation_type, strength and bidirectional")
 	}
 	return nil
 }
@@ -214,7 +214,7 @@ func (p request) mutation() seam.PalaceCrosslinkMutation {
 	}
 	out := seam.PalaceCrosslinkMutation{CommandID: commandID, Action: p.Action,
 		SourceDB: *p.SourceDB, SourceID: *p.SourceID, TargetDB: *p.TargetDB, TargetID: *p.TargetID,
-		RelationType: *p.RelationType, Class: *p.Class}
+		RelationType: *p.RelationType}
 	if p.Strength != nil {
 		strength := *p.Strength
 		out.Strength = &strength

@@ -9,13 +9,15 @@ package palace
 // assert through DBManager/Engine, which the seam
 // does not have, so they are not carried over: covered by these
 // value-level assertions through seam.PalaceCrosslinkMutationService, the same
-// surface a tool or the Admin page calls.
+// surface the tool calls.
 //
 // Everything here runs against a fresh temporary store (the first
 // fixture). Nothing reads the live profile.
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -41,13 +43,13 @@ func crosslinkFixture(t *testing.T) (context.Context, *Store, string) {
 func crosslinkLink(commandID string, revision uint64, strength float64) seam.PalaceCrosslinkMutation {
 	value := strength
 	return seam.PalaceCrosslinkMutation{CommandID: commandID, Action: "link", SourceDB: "prime", SourceID: 1,
-		TargetDB: "vault", TargetID: 1, RelationType: RelationRelatesTo, Class: int(EdgeClassSemantic),
+		TargetDB: "vault", TargetID: 1, RelationType: RelationRelatesTo,
 		Strength: &value}
 }
 
 func crosslinkUnlink(commandID string, revision uint64) seam.PalaceCrosslinkMutation {
 	return seam.PalaceCrosslinkMutation{CommandID: commandID, Action: "unlink", SourceDB: "prime", SourceID: 1,
-		TargetDB: "vault", TargetID: 1, RelationType: RelationRelatesTo, Class: int(EdgeClassSemantic)}
+		TargetDB: "vault", TargetID: 1, RelationType: RelationRelatesTo}
 }
 
 func crosslinkCause(t *testing.T, err error) (seam.Code, string) {
@@ -122,10 +124,20 @@ func TestCrosslinkLinkPersistsRevisionAndLeavesSnapshotsUntouched(t *testing.T) 
 // A repeated command returns its original result; changing its payload must
 // conflict even when a row with the same tuple still exists.
 func TestCrosslinkRepeatedCommandIDReplaysOrConflicts(t *testing.T) {
-	ctx, store, _ := crosslinkFixture(t)
+	ctx, store, dir := crosslinkFixture(t)
 	first, err := store.MutateCrosslink(ctx, crosslinkLink("c1", 0, 0.5))
 	if err != nil {
 		t.Fatalf("MutateCrosslink(link): %v", err)
+	}
+	// This is the canonical payload persisted before the request omitted class.
+	const oldPayload = `{"command_id":"c1","action":"link","source_db":"prime","source_id":1,"target_db":"vault","target_id":1,"relation_type":"relates_to","class":1,"strength":0.5,"bidirectional":false}`
+	key := crosslinkReplayKey{SourceDB: "prime", TargetDB: "vault", CommandID: "c1"}
+	if got, want := store.crosslinks.replay[key].RequestDigest, fmt.Sprintf("%x", sha256.Sum256([]byte(oldPayload))); got != want {
+		t.Fatalf("persisted replay digest = %s, historical digest = %s", got, want)
+	}
+	store, err = Open(ctx, dir, "prime", slog.Default())
+	if err != nil {
+		t.Fatal(err)
 	}
 	again, err := store.MutateCrosslink(ctx, crosslinkLink("c1", 0, 0.5))
 	if err != nil || again.Added != first.Added || again.SavedAt != first.SavedAt || again.CrosslinkRevision != first.CrosslinkRevision {
@@ -133,6 +145,38 @@ func TestCrosslinkRepeatedCommandIDReplaysOrConflicts(t *testing.T) {
 	}
 	if _, err := store.MutateCrosslink(ctx, crosslinkLink("c1", 0, 0.9)); err == nil {
 		t.Fatal("changed payload reused an existing command")
+	}
+}
+
+func TestCrosslinkAnnotationSurvivesReopenAndUnlinks(t *testing.T) {
+	ctx, store, dir := crosslinkFixture(t)
+	link := crosslinkLink("annotation", 0, 0.5)
+	link.RelationType = "superseded_by" // Inverse display name, not an authority relation.
+	added, err := store.MutateCrosslink(ctx, link)
+	if err != nil || added.Added != 1 || added.Class != int(EdgeClassUnclassified) {
+		t.Fatalf("annotation link = %+v, %v", added, err)
+	}
+
+	store, err = Open(ctx, dir, "prime", slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewCrosslinkService(store, store, slog.Default())
+	page, err := service.QueryCrosslinks(ctx, seam.PalaceCrosslinkQuery{Database: link.SourceDB, MemoryID: link.SourceID})
+	if err != nil || len(page.Rows) != 1 || page.Rows[0].Class != int(EdgeClassUnclassified) || page.Rows[0].RelationType != link.RelationType {
+		t.Fatalf("annotation query after reopen = %+v, %v", page, err)
+	}
+	follow, err := service.FollowCrosslinks(ctx, seam.PalaceCrosslinkFollow{
+		Database: link.SourceDB, MemoryID: link.SourceID, Databases: []string{link.SourceDB, link.TargetDB},
+	})
+	if err != nil || len(follow.Rows) != 1 || follow.Rows[0].Class != int(EdgeClassUnclassified) || follow.Rows[0].RelationType != link.RelationType {
+		t.Fatalf("annotation follow after reopen = %+v, %v", follow, err)
+	}
+	unlink := crosslinkUnlink("remove-annotation", 1)
+	unlink.RelationType = link.RelationType
+	removed, err := store.MutateCrosslink(ctx, unlink)
+	if err != nil || removed.Removed != 1 || removed.Class != int(EdgeClassUnclassified) {
+		t.Fatalf("annotation unlink = %+v, %v", removed, err)
 	}
 }
 

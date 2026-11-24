@@ -8,14 +8,12 @@ package palace
 // this on its cross surface — it accepts any relation string and refuses only a
 // zero class — so nothing here is a port.
 //
-// The registry is write admission for this surface
-// (the relation registry): an unregistered relation is
-// reported unregistered and a gated one gated, never "unknown", and neither is
-// storable as a cross claim. That does not narrow the graph-mutation command,
-// whose same-database form still accepts any nonblank UTF-8 relation.
+// The registry classifies active labels and gates inactive labels. Unregistered
+// labels are stored as unclassified annotations.
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -53,11 +51,11 @@ func validateCrosslinkMutation(in seam.PalaceCrosslinkMutation) error {
 	if in.SourceID < 1 || in.TargetID < 1 {
 		return errors.New("endpoint_invalid")
 	}
-	if err := validateCrosslinkRelation(in.RelationType); err != nil {
-		return err
+	if strings.TrimSpace(in.RelationType) == "" {
+		return errors.New("wildcard_relation")
 	}
-	if err := validateCrosslinkClass(in.Class); err != nil {
-		return err
+	if len(in.RelationType) > maxGraphRelation || !utf8.ValidString(in.RelationType) {
+		return errors.New("relation_invalid")
 	}
 	if in.Action == "link" {
 		if in.Strength == nil || math.IsNaN(*in.Strength) || math.IsInf(*in.Strength, 0) || *in.Strength < 0 {
@@ -75,39 +73,23 @@ func crosslinkDatabaseNameOK(name string) bool {
 	return name != "" && validName(name) && utf8.ValidString(name) && len([]byte(name)) <= maxInstructionDatabase
 }
 
-// validateCrosslinkRelation applies the wire bound first and the frozen registry
-// second. An empty relation is the wildcard this surface never accepts, on link
-// or unlink: an unlink names one exact tuple, class included.
-func validateCrosslinkRelation(relationType string) error {
-	if relationType == "" || strings.TrimSpace(relationType) == "" {
-		return errors.New("wildcard_relation")
-	}
-	if len([]byte(relationType)) > maxGraphRelation || !utf8.ValidString(relationType) {
-		return errors.New("relation_invalid")
-	}
+func crosslinkMutationClass(relationType string) (EdgeClass, error) {
 	definition, err := LookupRelationType(relationType)
 	if err != nil {
-		return errors.New("relation_unregistered")
+		return EdgeClassUnclassified, nil
 	}
-	if definition.Status != RelationStatusActive {
-		return errors.New("relation_gated")
+	if definition.Status == RelationStatusActive {
+		return EdgeClassSemantic, nil
 	}
-	return nil
-}
-
-// validateCrosslinkClass admits the semantic class only. A value outside the
-// table is an unknown class; a known non-semantic class is refused by name,
-// because a citation-class cross row belongs to the citation reconciliation
-// repair through the same store owner and not to this command.
-func validateCrosslinkClass(class int) error {
-	switch EdgeClass(class) {
-	case EdgeClassSemantic:
-		return nil
-	case EdgeClassUnclassified, EdgeClassCitation, EdgeClassSimilarity, EdgeClassSuggestion:
-		return errors.New("class_not_semantic")
-	default:
-		return errors.New("unknown_class")
+	var active []string
+	for _, registered := range relationTypeRegistry {
+		if registered.Status == RelationStatusActive {
+			active = append(active, registered.Type)
+		}
 	}
+	message := fmt.Sprintf("Crosslink relation %q is inactive. Active registered relations are %s. Unregistered labels are accepted as annotations",
+		relationType, strings.Join(active, ", "))
+	return EdgeClassUnclassified, graphError(seam.CodeProtocolUnqualified, seam.PhaseValidation, seam.RetryNever, message, "relation_gated")
 }
 
 // crosslinkDiagnostic is the palace.crosslink module's crosslink_mutate
@@ -116,7 +98,7 @@ func validateCrosslinkClass(class int) error {
 // the resulting revision, relation, class, counts, duration,
 // outcome and the actual cause. Memory subjects, content, keywords, vectors and
 // metadata never appear, and the ids are operation-scoped fields.
-func (s *Store) crosslinkDiagnostic(in seam.PalaceCrosslinkMutation, result uint64,
+func (s *Store) crosslinkDiagnostic(in seam.PalaceCrosslinkMutation, class EdgeClass, result uint64,
 	added, removed int64, outcome, cause string, started time.Time,
 ) {
 	if s == nil || s.log == nil {
@@ -125,7 +107,7 @@ func (s *Store) crosslinkDiagnostic(in seam.PalaceCrosslinkMutation, result uint
 	args := []any{"module", string(seam.ModulePalaceCrosslink), "operation", "crosslink_mutate",
 		"command_id", in.CommandID, "action", in.Action,
 		"source_db", in.SourceDB, "source_id", in.SourceID, "target_db", in.TargetDB, "target_id", in.TargetID,
-		"relation_type", in.RelationType, "class", in.Class, "bidirectional", in.Bidirectional,
+		"relation_type", in.RelationType, "class", class, "bidirectional", in.Bidirectional,
 		"result_revision", result,
 		"added", added, "removed", removed, "duration_ms", time.Since(started).Milliseconds(),
 		"outcome", outcome, "cause", cause}

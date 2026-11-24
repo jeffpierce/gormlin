@@ -6,6 +6,7 @@ package palace
 // its fixture helpers are shared.
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -28,20 +29,8 @@ func TestCrosslinkRequestRefusals(t *testing.T) {
 			in.RelationType = ""
 			return in
 		}},
-		{name: "unregistered relation", wantErr: "relation_unregistered", mutate: func(in seam.PalaceCrosslinkMutation) seam.PalaceCrosslinkMutation {
-			in.RelationType = "invented_by_a_caller"
-			return in
-		}},
-		{name: "gated relation", wantErr: "relation_gated", mutate: func(in seam.PalaceCrosslinkMutation) seam.PalaceCrosslinkMutation {
-			in.RelationType = RelationDerivedFrom
-			return in
-		}},
-		{name: "citation class", wantErr: "class_not_semantic", mutate: func(in seam.PalaceCrosslinkMutation) seam.PalaceCrosslinkMutation {
-			in.Class = int(EdgeClassCitation)
-			return in
-		}},
-		{name: "unknown class", wantErr: "unknown_class", mutate: func(in seam.PalaceCrosslinkMutation) seam.PalaceCrosslinkMutation {
-			in.Class = 9
+		{name: "oversize relation", wantErr: "relation_invalid", mutate: func(in seam.PalaceCrosslinkMutation) seam.PalaceCrosslinkMutation {
+			in.RelationType = strings.Repeat("x", maxGraphRelation+1)
 			return in
 		}},
 	}
@@ -56,6 +45,16 @@ func TestCrosslinkRequestRefusals(t *testing.T) {
 				t.Fatalf("unexpected refusal for %s: %s / %s", testCase.name, code, cause)
 			}
 		})
+	}
+
+	for _, in := range []seam.PalaceCrosslinkMutation{crosslinkLink("gated-link", 0, 1), crosslinkUnlink("gated-unlink", 0)} {
+		in.RelationType = RelationDerivedFrom
+		_, err := store.MutateCrosslink(ctx, in)
+		code, cause := crosslinkCause(t, err)
+		if code != seam.CodeProtocolUnqualified || cause != "relation_gated" ||
+			!strings.Contains(err.Error(), `"derived_from" is inactive`) || !strings.Contains(err.Error(), RelationRelatesTo) {
+			t.Fatalf("%s gated relation refusal = %v", in.Action, err)
+		}
 	}
 
 	// A missing endpoint memory is a stale endpoint, not a protocol error.

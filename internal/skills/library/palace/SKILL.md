@@ -23,5 +23,8 @@ Call shape: `{"area": "<area>", "request": {"action": "...", ...}}`. One action 
 - `command_id` makes a save safely repeatable; `expected_updated_at` refuses overwriting a newer edit.
 - Prefer `archived:true` over `delete`. Embedding is queued after save, so recall may not find a just-saved entry yet.
 
+## Cross-database links
+In `area: crosslink`, `link` and `unlink` take `source_db`, `source_id`, `target_db`, `target_id`, and `relation_type`. The host derives the class. Unregistered labels are annotations with no effect on authority or exclusion. Inactive registered labels are refused. Link also takes `strength` and optional `bidirectional`. Supply a stable `command_id` if you may need to retry.
+
 ## Typed errors
 `ERR-ROUTE-UNAVAILABLE` (Palace cannot be reached; this is not "empty"), `ERR-GENERATION-STALE` (the memory changed; re-read before editing), `ERR-CANCELLED`, `ERR-PROTOCOL-UNQUALIFIED` (unknown action or oversize result; reduce the range). Never conclude absence from an error.

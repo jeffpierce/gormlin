@@ -14,8 +14,7 @@ package seam
 //
 // Strict decoding (unknown and trailing fields rejected) is the bridge decoder's
 // job at the boundary that reads these shapes; the types themselves state the
-// exact field set it admits. ExpectedRevision is a required pointer so an
-// omitted fence differs from revision 0.
+// fields passed to the service.
 
 import "context"
 
@@ -26,10 +25,8 @@ type PalaceCrosslinkMutationService interface {
 }
 
 // PalaceCrosslinkMutation is gormlin.palace.crosslink.mutate.v1's request.
-// Class is the stored EdgeClass number rather than a name, because the enum
-// stays open at the storage boundary; this surface admits the semantic class
-// only, and a citation-class cross row belongs to the citation reconciliation
-// repair through the same store owner.
+// The store derives the class from RelationType. The tuple names the two
+// endpoints and their exact relation label.
 type PalaceCrosslinkMutation struct {
 	CommandID     string   `json:"command_id"`
 	Action        string   `json:"action"`
@@ -38,7 +35,6 @@ type PalaceCrosslinkMutation struct {
 	TargetDB      string   `json:"target_db"`
 	TargetID      int64    `json:"target_id"`
 	RelationType  string   `json:"relation_type"`
-	Class         int      `json:"class"`
 	Strength      *float64 `json:"strength,omitempty"`
 	Bidirectional bool     `json:"bidirectional"`
 }

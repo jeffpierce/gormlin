@@ -177,7 +177,7 @@ func TestUnsupportedMetadataRefusesAtCopyBoundaries(t *testing.T) {
 		t.Fatalf("unsupported classifier result returned a partial report: %+v, %v", ambiguity, err)
 	}
 	_, err = store.MutateCrosslink(ctx, seam.PalaceCrosslinkMutation{CommandID: "unsupported-copy", Action: "unlink",
-		SourceDB: "main", SourceID: 1, TargetDB: "other", TargetID: 2, RelationType: RelationRelatesTo, Class: int(EdgeClassSemantic)})
+		SourceDB: "main", SourceID: 1, TargetDB: "other", TargetID: 2, RelationType: RelationRelatesTo})
 	if err == nil {
 		t.Fatal("mutation with unsupported stored metadata did not refuse")
 	}

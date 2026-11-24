@@ -21,10 +21,26 @@ type crosslinkReplayRecord struct {
 	Result        seam.PalaceCrosslinkReceipt
 }
 
-// This marshals the same ordered fields and JSON names as the historical
-// crosslinkMutationDigestInput. Validation has already ruled out invalid floats.
-func crosslinkReplayDigest(in seam.PalaceCrosslinkMutation) string {
-	raw, _ := json.Marshal(in)
+// Keep the historical field order and encoding so a classless retry of a
+// semantic command matches its saved digest. The payload uses an integer class
+// because EdgeClass itself marshals to a name. Validation rules out invalid floats.
+func crosslinkReplayDigest(in seam.PalaceCrosslinkMutation, class EdgeClass) string {
+	raw, _ := json.Marshal(struct {
+		CommandID     string   `json:"command_id"`
+		Action        string   `json:"action"`
+		SourceDB      string   `json:"source_db"`
+		SourceID      int64    `json:"source_id"`
+		TargetDB      string   `json:"target_db"`
+		TargetID      int64    `json:"target_id"`
+		RelationType  string   `json:"relation_type"`
+		Class         int      `json:"class"`
+		Strength      *float64 `json:"strength,omitempty"`
+		Bidirectional bool     `json:"bidirectional"`
+	}{
+		CommandID: in.CommandID, Action: in.Action, SourceDB: in.SourceDB, SourceID: in.SourceID,
+		TargetDB: in.TargetDB, TargetID: in.TargetID, RelationType: in.RelationType,
+		Class: int(class), Strength: in.Strength, Bidirectional: in.Bidirectional,
+	})
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }
