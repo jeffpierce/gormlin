@@ -48,7 +48,7 @@ func (a *Authority) observedContextSummaryRequired(job *dispatchJob,
 		if checkpoint != nil && m.ObservedAt != nil && !m.ObservedAt.After(checkpoint.CreatedAt) {
 			// A checkpoint changes the prompt view. Wait for its actual following
 			// request rather than repeatedly compacting a pre-checkpoint reading.
-			reason = "request_observation_predates_checkpoint"
+			reason = ReasonObservationPredatesCheckpoint
 		} else {
 			required = policy.AutoSummarize(decision, *m.InputTokens)
 			reason = prefix + "_input_below_threshold"

@@ -23,7 +23,7 @@ import (
 // observed is the route-inventory window evidence the checkpoint records,
 // when the inventory supplied one.
 func (a *Authority) resolveContextPreparation(ctx context.Context, job *dispatchJob, req, projected seam.DispatchRequest,
-	m seam.ContextWindowMeasurement) (seam.ContextWindowMeasurement, int64, *seam.UsageModelWindow) {
+	m seam.ContextWindowMeasurement, checkpoint *seam.ContextCheckpoint) (seam.ContextWindowMeasurement, int64, *seam.UsageModelWindow) {
 	var configured *int64
 	full := false
 	if req.RequestSettings != nil {
@@ -39,6 +39,23 @@ func (a *Authority) resolveContextPreparation(ctx context.Context, job *dispatch
 		}
 	}
 	if m.HasUsage() && m.WindowTokens != nil && *m.WindowTokens > 0 {
+		if predatesCheckpoint(m, checkpoint) {
+			// The last counted request ran before this chat was compacted, so its
+			// count is the old, larger context. Count the prepared request (saved
+			// summary plus what came after) against the same window instead.
+			tools, _ := job.deliveredToolTokens(contextbudget.LimitWindow(*m.WindowTokens, configured))
+			estimate := contextplan.Estimate(projected) + tools
+			stale := m
+			m.Status, m.MeasurementSource, m.Reason = seam.ContextStatusEstimated, seam.ContextMeasurementLocalEstimate, ReasonObservationPredatesCheckpoint
+			m.InputTokens, m.AttemptID, m.ObservedAt = &estimate, "", nil
+			a.log.Info("message.context_measurement_after_compaction", "module", "message", "receipt", true,
+				"operation_id", job.op.operationID, "trace_id", job.op.traceID, "conversation_id", job.cmd.ConversationID,
+				"checkpoint_id", checkpoint.ID, "checkpoint_created_at", checkpoint.CreatedAt,
+				"stale_usage_attempt_id", stale.AttemptID, "stale_usage_observed_at", stale.ObservedAt,
+				"stale_input_tokens", observedCounterValue(stale.InputTokens), "estimated_input_tokens", estimate,
+				"window_tokens", observedCounterValue(m.WindowTokens),
+				"effect", "keyframe and compaction decision use the estimate of the compacted request")
+		}
 		return m, contextbudget.LimitWindow(*m.WindowTokens, configured), observed
 	}
 	if !m.HasUsage() && !freshConversation(req.History, m) {
@@ -80,6 +97,20 @@ func (a *Authority) preparationWindow(ctx context.Context, req seam.DispatchRequ
 		}
 	}
 	return contextbudget.ResolveWindow(in), observed
+}
+
+// ReasonObservationPredatesCheckpoint marks a reading whose provider count came
+// from a request made before the conversation's newest saved summary. The
+// keyframe, the automatic decision and the Chat meter all replace it with an
+// estimate of the compacted request rather than show the old size as current.
+const ReasonObservationPredatesCheckpoint = "request_observation_predates_checkpoint"
+
+// predatesCheckpoint: a provider count observed at or before the checkpoint
+// describes the prompt the checkpoint replaced. A local estimate is computed
+// from the prepared (already compacted) request and never predates it.
+func predatesCheckpoint(m seam.ContextWindowMeasurement, checkpoint *seam.ContextCheckpoint) bool {
+	return checkpoint != nil && m.MeasurementSource != seam.ContextMeasurementLocalEstimate &&
+		m.ObservedAt != nil && !m.ObservedAt.After(checkpoint.CreatedAt)
 }
 
 func freshConversation(history seam.Transcript, m seam.ContextWindowMeasurement) bool {

@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/contextbudget"
 	"github.com/jeffpierce/gormlin/internal/contextwindow"
@@ -48,7 +49,9 @@ func contextWindow(ctx context.Context, deps Deps, req seam.UsageSummaryRequest,
 	if poolDenominator == nil || target.RouteModel.Complete() {
 		measurement = contextwindow.Measure(ctx, reader, deps.ModelDiscovery, target)
 	}
-	if !measurement.HasUsage() {
+	if measurement.HasUsage() {
+		measurement = afterCompaction(ctx, deps, target, measurement)
+	} else {
 		measurement = nextRequestEstimate(ctx, deps, target, measurement, nil)
 	}
 	if poolDenominator != nil {
@@ -86,4 +89,53 @@ func applyBudget(ctx context.Context, deps Deps, target contextwindow.Target, me
 		return measurement
 	}
 	return contextbudget.ApplyContextBudget(measurement, snapshot)
+}
+
+// afterCompaction keeps the meter from showing a count made before the chat
+// was compacted as its current size. Until the next request is counted, the
+// meter shows Gormlin's estimate of that request (saved summary plus what came
+// after); when no estimate can be made yet, it shows no figure and says why.
+func afterCompaction(ctx context.Context, deps Deps, target contextwindow.Target, m seam.ContextWindowMeasurement) seam.ContextWindowMeasurement {
+	reader, wired := deps.Authority.(seam.UsageContextCheckpointReader)
+	if !wired || m.ObservedAt == nil {
+		return m
+	}
+	started := time.Now()
+	checkpoint, err := reader.LatestContextCheckpoint(ctx, target.ConversationID)
+	if err != nil {
+		if deps.Log != nil {
+			deps.Log.Warn("context meter could not read the saved summary", "module", "bridge", "conversation_id", target.ConversationID,
+				"cause", err.Error(), "effect", "meter shows the last counted request, which may predate a compaction",
+				"read_ms", time.Since(started).Milliseconds())
+		}
+		return m
+	}
+	if checkpoint == nil || m.ObservedAt.After(checkpoint.CreatedAt) {
+		return m
+	}
+	prior := m
+	prior.Reason = message.ReasonObservationPredatesCheckpoint
+	estimate := nextRequestEstimate(ctx, deps, target, prior, nil)
+	outcome := "estimated"
+	if estimate.Status != seam.ContextStatusEstimated {
+		// nextRequestEstimate returns prior with the estimate's failure reason.
+		outcome = estimate.Reason
+		estimate = prior
+		estimate.Status, estimate.InputTokens, estimate.AttemptID, estimate.ObservedAt = seam.ContextStatusUnavailable, nil, "", nil
+	}
+	if deps.Log != nil {
+		deps.Log.Info("context meter after compaction", "module", "bridge", "conversation_id", target.ConversationID,
+			"checkpoint_id", checkpoint.ID, "checkpoint_created_at", checkpoint.CreatedAt,
+			"stale_usage_attempt_id", m.AttemptID, "stale_usage_observed_at", m.ObservedAt,
+			"stale_input_tokens", tokenCount(m.InputTokens), "estimate_input_tokens", tokenCount(estimate.InputTokens),
+			"outcome", outcome, "read_ms", time.Since(started).Milliseconds())
+	}
+	return estimate
+}
+
+func tokenCount(value *int64) any {
+	if value == nil {
+		return nil
+	}
+	return *value
 }

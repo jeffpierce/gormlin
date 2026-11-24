@@ -70,6 +70,11 @@ func keyframeContext(measurement seam.ContextWindowMeasurement, policy contextbu
 		}
 		return fmt.Sprintf("ctx ~%d%% used of %s usable (planned window; %s)", int(percent), usable, input)
 	}
+	if measurement.Reason == ReasonObservationPredatesCheckpoint && measurement.Status == seam.ContextStatusEstimated {
+		// The chat was compacted after its last counted request: this is the
+		// size of the compacted request, not the old count.
+		return fmt.Sprintf("ctx ~%d%% used of %s usable (estimated after compaction)", int(percent), usable)
+	}
 	if estimated {
 		// Input came from an earlier request (another model, or one without
 		// complete usage) or from Gormlin's local estimate; say so.

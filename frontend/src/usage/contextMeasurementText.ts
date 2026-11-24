@@ -15,6 +15,7 @@ const unmeasuredReasons: Readonly<Record<string, string>> = {
   conversation_not_selected: 'No conversation is selected.',
   no_request_observed: 'No provider request has completed in this conversation yet.',
   request_in_progress: 'The latest provider request is still running.',
+  request_observation_predates_checkpoint: 'This chat was compacted after its last counted request, so that count is the old size. The next request is not counted yet.',
   prior_context_read_failed: 'The new request is running, but its retained context measurement could not be read.',
   prior_context_scope_mismatch: 'The retained context measurement could not be matched to this conversation.',
   request_usage_unavailable: 'The latest provider request did not report complete input usage.',
@@ -206,7 +207,9 @@ export function contextMeasurementText(measurement: ContextWindowMeasurement, op
 function measurementText(measurement: ContextWindowMeasurement): string {
   const budget = budgetText(measurement);
   if (measurement.status === 'estimated' && measurement.input_tokens !== null && measurement.window_tokens !== null) {
-    const how = measurement.measurement_source === 'next_request_estimate'
+    const how = measurement.reason === 'request_observation_predates_checkpoint'
+      ? 'This chat was compacted after its last counted request; this is Gormlin’s estimate of the next request (instructions, advertised tools, the saved summary and what came after it). The next reply measures it.'
+      : measurement.measurement_source === 'next_request_estimate'
       ? 'No usable provider count is available; this is Gormlin’s estimate of the next prepared request (instructions, advertised tools, saved summary and uncovered provider-view history).'
       : measurement.reason === 'cross_model_estimate'
       ? 'Estimated from the last observed request, which used a different model or account; the selected model has not been measured yet.'

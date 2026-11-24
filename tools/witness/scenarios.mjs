@@ -184,12 +184,17 @@ scenarios['compact-in-place'] = async (ctx) => {
   const row = ctx.page.getByText(/Context compacted\. This chat continues from/).first();
   const rowSeenMs = await row.waitFor({ state: 'visible', timeout: 15000 }).then(() => Date.now() - t0, () => null);
   await ctx.shot('compact-after-handoff');
+  // The context meter must stop showing the pre-compaction count (gormlin_bugs:249).
+  const meterLine = await recordLine(ctx, t0, /^context meter after compaction$/, 15000);
+  const bar = ctx.page.locator('.usage-strip__context-bar').first();
+  const meterAfter = await bar.evaluate((el) => `${el.getAttribute('data-measurement')} ${el.getAttribute('aria-valuenow')}`).catch((e) => `unreadable: ${e.message}`);
   const t1 = Date.now();
   await sendPrompt(ctx, 'witness after-compact probe');
   // An earlier scenario's 'mock reply' may already be on screen: wait for the probe request itself.
   let probe = null;
   await untilTrue(() => (probe = mockChat(ctx, /after-compact probe/)) !== null, 30000, 'the probe request reached the model').catch(() => {});
   const probeLine = await recordLine(ctx, t1, /message: (context checkpoint projected|prepared context)/, 2000);
+  const keyframeLine = await recordLine(ctx, t1, /^message\.context_measurement_after_compaction$/, 2000);
   await ctx.shot('compact-probe-answered');
   report(ctx, 'compact-in-place', t0, {
     committed_in_place: committed ? `${committed.conversation_id} checkpoint=${committed.checkpoint_id} covered_generation=${committed.covered_generation}` : 'NO committed_in_place line within 60s',
@@ -200,6 +205,10 @@ scenarios['compact-in-place'] = async (ctx) => {
     next_request_has_old_prompt: probe ? probe.has_compact_prompt : 'no probe request seen',
     next_request_messages: probe ? probe.messages : 'n/a',
     probe_context_line: probeLine ? probeLine.msg : 'none',
+    meter_after_compaction: meterLine ? `outcome=${meterLine.outcome} stale=${meterLine.stale_input_tokens} estimate=${meterLine.estimate_input_tokens} read_ms=${meterLine.read_ms}` : 'NO meter-after-compaction line within 15s',
+    meter_face_after_compaction: meterAfter,
+    probe_keyframe: probe ? (probe.keyframe || 'none') : 'no probe request seen',
+    keyframe_after_compaction_line: keyframeLine ? `stale=${keyframeLine.stale_input_tokens} estimate=${keyframeLine.estimated_input_tokens}` : 'none',
   });
 };
 

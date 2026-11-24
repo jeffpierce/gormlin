@@ -53,3 +53,10 @@ type UsageContextEstimator interface {
 func NativeHistoryImportTokens(windowTokens int64) int64 {
 	return windowTokens / 2
 }
+
+// UsageContextCheckpointReader tells the Chat meter about the conversation's
+// newest usable saved summary, so a provider count made before the chat was
+// compacted is not shown as its current size. Nil means no summary applies.
+type UsageContextCheckpointReader interface {
+	LatestContextCheckpoint(context.Context, OpaqueID) (*ContextCheckpoint, error)
+}

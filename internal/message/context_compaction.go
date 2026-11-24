@@ -70,7 +70,7 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 	// One measurement (observed, estimated, or Gormlin's local estimate when the
 	// provider reported nothing usable) and one window from the shared order
 	// for the keyframe, the decision, chunk sizing and the fit check.
-	measurement, window, observed := a.resolveContextPreparation(ctx, job, req, projected, measurement)
+	measurement, window, observed := a.resolveContextPreparation(ctx, job, req, projected, measurement, checkpoint)
 	window = job.contextOverflowWindow(window) // overflow recovery: size below the provider's limit
 	policy := contextbudget.FromSettings(&job.op.generalSettings.ContextCompaction)
 	budget := policy.ForWindow(window, req.MaxTokens)
