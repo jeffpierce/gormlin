@@ -40,20 +40,16 @@ func crashResumeOwed(g *goal, bootedAt time.Time) (restartClaim, bool) {
 	return restartClaim{At: c.OwedAt, OperationID: c.PriorOperationID, Crash: true}, true
 }
 
-// settleCrashCutAtBoot decides, at boot, an active goal whose last decision is
-// not the previous process's orderly-shutdown interruption. A goal parked on
-// child work (no turn running, so no turn to cut) after a previous session
-// known to have ended cleanly is kept active as it is: the check-in loop picks
-// it up and its crash resume is not spent. Otherwise that process died without
-// recording an interruption, so it crashed. The first crash keeps the goal active
-// and owes it one continuation (the check-in starts it, telling the agent the
-// run ended unexpectedly); a crash after that resume was used blocks it. A
-// resume granted by an earlier boot and not yet taken stays owed. It reports
-// whether the goal record changed.
-func settleCrashCutAtBoot(g *goal, now time.Time, previous PreviousExit, log *slog.Logger) bool {
+// settleActiveGoalAtBoot handles an active goal when the previous process did
+// not record a shutdown boundary. The exit marker decides whether to use the
+// orderly continuation or the crash budget. An already owed crash continuation
+// stays owed across another boot.
+func settleActiveGoalAtBoot(g *goal, now time.Time, previous PreviousExit, log *slog.Logger) bool {
 	prior, priorOp := "none", seam.OpaqueID("")
+	var latest *seam.GoalContinuationDecision
 	if n := len(g.body.Decisions); n > 0 {
-		prior, priorOp = g.body.Decisions[n-1].Outcome, g.body.Decisions[n-1].BoundaryOperationID
+		latest = &g.body.Decisions[n-1]
+		prior, priorOp = latest.Outcome, latest.BoundaryOperationID
 	}
 	before := 0
 	if g.body.CrashResume != nil {
@@ -75,8 +71,13 @@ func settleCrashCutAtBoot(g *goal, now time.Time, previous PreviousExit, log *sl
 		receipt("kept_crash_resume_pending", "the crash resume an earlier boot granted was not taken yet; the goal stays active and is continued once", before)
 		return false
 	case previous.Known && previous.Clean && parked:
-		receipt("kept_parked_clean_exit", "the previous run ended cleanly while this goal was parked on child work with no turn running; the goal stays active, the check-in continues it, and its crash resume is not spent", before)
+		log.Info("goal kept parked after clean exit", "module", "goals", "receipt", true, "goal_id", g.id(),
+			"goal_revision", g.revision(), "prior_decision", prior, "previous_session_id", previous.SessionID,
+			"previous_restart_requested", previous.RestartRequested, "crash_resume_count", before)
 		return false
+	case previous.Known && previous.Clean:
+		recordOrderlyBootContinuation(g, latest, now)
+		return true
 	case before == 0:
 		g.body.CrashResume = &crashResumeRecord{Count: 1, OwedAt: now, PriorDecision: prior, PriorOperationID: priorOp}
 		receipt("resumed_after_crash", "the previous run ended without an orderly shutdown; the goal stays active and its agent takes one turn to check its state and continue", 1)

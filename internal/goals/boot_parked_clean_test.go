@@ -11,8 +11,8 @@ import (
 
 // A clean quit while a goal was parked on child work cut no turn, so the
 // boot keeps it active for the check-in without spending its one crash
-// resume. An unclean or unknown previous exit, or a goal that was not
-// parked, still takes the crash rule.
+// resume. Other active goals continue once after a clean exit. An unclean
+// or unknown previous exit still takes the crash rule.
 func TestBootKeepsParkedGoalAfterCleanExit(t *testing.T) {
 	ctx, root := context.Background(), t.TempDir()
 	h, err := homes.Open(root, nil)
@@ -43,6 +43,20 @@ func TestBootKeepsParkedGoalAfterCleanExit(t *testing.T) {
 		return r.GoalID
 	}
 	parked, running := create("k1", "c1", true), create("k2", "c2", false)
+	ready := create("k3", "c3", false)
+	prepared, err := store.load(ready)
+	if err != nil {
+		t.Fatal(err)
+	}
+	boundary := time.Now().UTC()
+	prepared.body.CrashResume = &crashResumeRecord{Count: 1, OwedAt: boundary.Add(-time.Minute)}
+	prepared.body.Decisions = append(prepared.body.Decisions, seam.GoalContinuationDecision{
+		DecisionID: seam.NewOpaqueID(), GoalID: ready, GoalRevision: prepared.revision(),
+		Outcome: seam.GoalBoundaryContinueReady, ContinuationCommand: seam.NewOpaqueID(), RecordedAt: boundary,
+	})
+	if err := store.save(prepared); err != nil {
+		t.Fatal(err)
+	}
 	count := func(id seam.OpaqueID) int {
 		t.Helper()
 		g, err := NewStore(h, nil, nil).load(id)
@@ -64,8 +78,21 @@ func TestBootKeepsParkedGoalAfterCleanExit(t *testing.T) {
 	if n := count(parked); n != 0 {
 		t.Fatalf("parked goal after a clean exit spent its crash resume: count %d", n)
 	}
-	if n := count(running); n != 1 {
-		t.Fatalf("unparked goal after a clean exit with no host-shutdown decision: count %d, want the crash rule", n)
+	if n := count(running); n != 0 {
+		t.Fatalf("unparked goal after a clean exit spent its crash resume: count %d", n)
+	}
+	if n := count(ready); n != 1 {
+		t.Fatalf("ready continuation after a clean exit changed its prior crash count: %d", n)
+	}
+	boot := NewStore(h, nil, nil)
+	checkIns, err := boot.DueCheckIns(ctx, time.Now().UTC(), time.Hour)
+	if err != nil || len(checkIns) != 2 {
+		t.Fatalf("clean boot check-ins = %+v, %v", checkIns, err)
+	}
+	for _, candidate := range checkIns {
+		if candidate.GoalID == parked || !candidate.HostRestart || candidate.Crash {
+			t.Fatalf("unexpected clean-boot claim = %+v", candidate)
+		}
 	}
 	g, err := NewStore(h, nil, nil).load(parked)
 	if err != nil {

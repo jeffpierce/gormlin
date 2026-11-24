@@ -27,3 +27,27 @@ func hostInterrupted(g *goal, bootedAt time.Time) (restartClaim, bool) {
 
 // BootEpoch names this process's boot, for the receipt of a goal it resumed.
 func (s *Store) BootEpoch() seam.OpaqueID { return s.epoch }
+
+// Record a clean boot's missing shutdown boundary so the existing restart
+// check-in can claim it once. Old inbox items end with their process.
+func recordOrderlyBootContinuation(g *goal, latest *seam.GoalContinuationDecision, at time.Time) {
+	target := seam.GoalTarget{
+		PrincipalID: g.body.PrincipalID, StandingAgentID: g.body.StandingAgentID,
+		Original: g.body.Original, Current: g.body.Original,
+		SuccessorLinks: []seam.GoalTargetSuccessor{}, ChainState: "original",
+	}
+	var interrupted seam.OpaqueID
+	if latest != nil {
+		if latest.Target.Original.ConversationID != "" {
+			target = latest.Target
+		}
+		if latest.Admission != nil {
+			interrupted = latest.Admission.OperationID
+		}
+	}
+	g.body.Decisions = append(g.body.Decisions, seam.GoalContinuationDecision{
+		DecisionID: seam.NewOpaqueID(), GoalID: g.id(), GoalRevision: g.revision(),
+		Outcome: seam.GoalBoundaryInterruptedByHostShutdown, Reason: seam.GoalBoundaryReasonHostShutdown,
+		BoundaryOperationID: interrupted, Target: target, BudgetObservations: []seam.GoalBudgetObservation{}, RecordedAt: at,
+	})
+}

@@ -24,10 +24,10 @@ const interruptedCause = "Gormlin stopped while this goal was active."
 // goal envelopes alone, and this pass does the goal's own part:
 //   - an active goal whose turn the previous process's orderly shutdown cut
 //     stays active and is continued once (host_restart.go);
-//   - an active goal parked on child work (no turn running) after a previous
-//     session known to have ended cleanly stays active untouched, for the
-//     check-in loop (crash_resume.go, kept_parked_clean_exit);
-//   - any other active goal was cut by a crash: the first time it stays
+//   - after a confirmed clean exit, parked goals retain their wait and
+//     other active goals receive one orderly continuation;
+//   - an active goal cut by an unclean or unknown exit follows the crash rule:
+//     the first time it stays
 //     active and is continued once, a crash after that blocks it with the
 //     interrupted kind until the operator resumes it (crash_resume.go);
 //   - any other goal keeps its state, and an envelope that disagrees with the
@@ -101,7 +101,7 @@ func settleGoalAtBoot(jobs *jobfiles.Store, hist *historyStore, job jobfiles.Job
 		log.Info("goal restored to active at boot after host shutdown", "module", "goals", "receipt", true, "goal_id", job.ID,
 			"goal_revision", g.revision(), "from_state", before, "repaired_blocker_kind", InterruptedBlockerKind, "effect", "the goal continues once after boot without a human Resume")
 	case before == seam.GoalActive:
-		changed = settleCrashCutAtBoot(g, now, previous, log)
+		changed = settleActiveGoalAtBoot(g, now, previous, log)
 	}
 	derived, err := g.encode()
 	if err != nil {
@@ -113,6 +113,21 @@ func settleGoalAtBoot(jobs *jobfiles.Store, hist *historyStore, job jobfiles.Job
 	}
 	if _, err := hist.save(jobs, g); err != nil {
 		return 0, err
+	}
+	if before == seam.GoalActive && !hostCut && lastDecisionInterruptedByHostShutdown(g) {
+		latest := g.body.Decisions[len(g.body.Decisions)-1]
+		prior, count := "none", 0
+		if n := len(g.body.Decisions); n > 1 {
+			prior = g.body.Decisions[n-2].Outcome
+		}
+		if g.body.CrashResume != nil {
+			count = g.body.CrashResume.Count
+		}
+		log.Info("goal orderly boot decision", "module", "goals", "receipt", true,
+			"goal_id", g.id(), "goal_revision", g.revision(), "decision_id", latest.DecisionID,
+			"prior_decision", prior, "previous_session_id", previous.SessionID,
+			"previous_restart_requested", previous.RestartRequested, "crash_resume_count", count,
+			"outcome", "continuation_owed", "effect", "the previous host ended cleanly; the goal stays active and continues once")
 	}
 	if before == seam.GoalActive && g.body.State == seam.GoalBlocked {
 		logGoalLine(log, "goal interrupted at boot", before, g.body.State, "goal_id", job.ID, "goal_revision", g.revision(),
