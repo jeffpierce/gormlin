@@ -65,7 +65,7 @@ func (s *Store) beginExactRunWrite(id seam.OpaqueID) (func(), error) {
 
 // persistExactRun compares and replaces the exact active envelope under the
 // caller's placement owner and runLock. Read back only after a failed write.
-func (s *Store) persistExactRun(expected jobfiles.Job, run *runDoc, notices *[]func()) (attempted bool, err error) {
+func (s *Store) persistExactRun(expected jobfiles.Job, run *runDoc, notices *[]func(), publish bool) (attempted bool, err error) {
 	started := time.Now()
 	outcome := "refused"
 	var write *runWriteAttempt
@@ -109,11 +109,15 @@ func (s *Store) persistExactRun(expected jobfiles.Job, run *runDoc, notices *[]f
 	}
 	write = &runWriteAttempt{store: jobs, pin: pin, expected: expected, prepared: jobfiles.PrepareActiveReplacement(next)}
 	ctx := context.Background()
+	var projection *runDoc
+	if publish {
+		projection = run
+	}
 	outcome = "writer_panicked"
 	matched, entered, err := writePinnedRunAttempt(ctx, write)
 	if matched {
 		outcome = "saved"
-		return false, nil
+		return false, s.publishConfirmedRun(ctx, projection, nil)
 	}
 	if !entered {
 		outcome = "refused"
@@ -128,19 +132,39 @@ func (s *Store) persistExactRun(expected jobfiles.Job, run *runDoc, notices *[]f
 	outcome = "unconfirmed"
 	switch {
 	case readErr == nil && sameExactEnvelope(observed, write.prepared):
-		// Check that this is still the original attempt, including across an
-		// intervening replacement that restored the same bytes.
-		release, pinErr := pin.TryCommit(ctx)
-		if pinErr == nil {
-			release()
-			outcome = "landed"
-			return false, nil
+		// Readback alone cannot settle an error during a file sync. Confirm
+		// the prepared envelope, then publish under its original pin.
+		confirmed, confirmErr := jobs.ConfirmActiveReplacement(ctx, write.prepared)
+		readErr = confirmErr
+		if confirmed && readErr == nil {
+			readErr = s.publishConfirmedRun(ctx, projection, pin)
+			if readErr == nil {
+				outcome = "landed"
+				return false, nil
+			}
 		}
-		readErr = pinErr
 	case readErr == nil && sameExactEnvelope(observed, expected):
 		outcome = "not_landed"
 	}
 	return outcome == "unconfirmed", errors.Join(err, readErr)
+}
+
+func (s *Store) publishConfirmedRun(ctx context.Context, run *runDoc, pin *jobfiles.FinalizationPin) error {
+	if run != nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+	}
+	if pin != nil {
+		release, err := pin.TryCommit(ctx)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
+	if run != nil {
+		s.putRunLocked(run.RunID, run)
+	}
+	return nil
 }
 
 func sameExactEnvelope(observed, expected jobfiles.Job) bool {

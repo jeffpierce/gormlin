@@ -12,7 +12,7 @@ func (s *Store) matchEnvelope(r *runDoc, env jobfiles.Job, notices *[]func()) {
 	if env.State == want && env.Cause == cause {
 		return
 	}
-	if _, err := s.persistExactRun(env, r, notices); err != nil {
+	if _, err := s.persistExactRun(env, r, notices, false); err != nil {
 		cause := err.Error()
 		*notices = append(*notices, func() {
 			s.log.Warn("dag run envelope not repaired", "module", "dag", "run_id", r.RunID, "envelope_state", env.State, "run_state", want,

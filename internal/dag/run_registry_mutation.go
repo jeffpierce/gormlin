@@ -110,7 +110,7 @@ func (s *Store) mutateRun(id seam.OpaqueID, exact bool, fn func(*runDoc) error, 
 	}
 	var adopted *runDoc
 	if exact {
-		attemptedHere, err = s.persistExactRun(expected, c, &notices)
+		attemptedHere, err = s.persistExactRun(expected, c, &notices, true)
 	} else {
 		attemptedHere, adopted, err = s.persistRunFile(c, r, &notices)
 	}
@@ -131,8 +131,10 @@ func (s *Store) mutateRun(id seam.OpaqueID, exact bool, fn func(*runDoc) error, 
 		}
 		return err
 	}
-	s.mu.Lock()
-	s.putRunLocked(id, c)
-	s.mu.Unlock()
+	if !exact {
+		s.mu.Lock()
+		s.putRunLocked(id, c)
+		s.mu.Unlock()
+	}
 	return nil
 }

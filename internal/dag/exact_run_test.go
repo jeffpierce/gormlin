@@ -48,7 +48,7 @@ func TestExactRunSaveRejectsChangedOrArchivedEnvelope(t *testing.T) {
 			lock := s.runLock(run.RunID)
 			lock.Lock()
 			run.State = "cancelled"
-			attempted, err := s.persistExactRun(expected, run, &notices)
+			attempted, err := s.persistExactRun(expected, run, &notices, false)
 			lock.Unlock()
 			finish()
 			flushRunNotices(&notices)

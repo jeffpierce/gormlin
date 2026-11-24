@@ -31,7 +31,7 @@ func (s *Store) settleStoppedAtLoad(r *runDoc, expected jobfiles.Job, notices *[
 		return r, false
 	}
 	c.touch()
-	if _, err := s.persistExactRun(expected, c, notices); err != nil {
+	if _, err := s.persistExactRun(expected, c, notices, false); err != nil {
 		cause := err.Error()
 		*notices = append(*notices, func() {
 			s.log.Warn("dag stopped run not settled at load", "module", "dag", "run_id", r.RunID, "error", cause,
