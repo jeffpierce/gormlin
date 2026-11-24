@@ -46,6 +46,7 @@ type Store struct {
 	workerWaiting     func(seam.OpaqueID, string) bool
 	objects           *objects.Store
 	resolveWorkspace  WorkspaceResolver
+	routePoolsMu      sync.RWMutex
 	pools             PoolSource
 	checkMember       func(context.Context, config.Snapshot, seam.RouteModelCoordinate) (seam.RouteModelCoordinate, error) // test seam
 	mu                sync.Mutex                                                                                           // guards reg, goalExecutions and goalStates; held only for in-memory work, never across a run file write
@@ -97,6 +98,20 @@ func NewStore(c StoreConfig) (*Store, error) {
 	c.Conversations.SetWorkBindingValidator(c.Configuration.ValidateWorkBinding)
 	c.Conversations.SetWorkRouteModelValidators(c.Configuration.ValidateWorkRouteModel, c.Configuration.ValidateWorkRouteModelDispatch)
 	return &Store{homes: c.Homes, conversations: c.Conversations, configuration: c.Configuration, lifetime: c.Lifetime, log: c.Logger, workerWaiting: c.WorkerWaiting, objects: c.Objects, resolveWorkspace: c.ResolveWorkspace, pools: c.Pools}, nil
+}
+
+// BindRoutePools installs the full runtime's route pools. A retained Jobs
+// read can already be projecting a review hold while this binding happens.
+func (s *Store) BindRoutePools(pools PoolSource) {
+	s.routePoolsMu.Lock()
+	defer s.routePoolsMu.Unlock()
+	s.pools = pools
+}
+
+func (s *Store) routePools() PoolSource {
+	s.routePoolsMu.RLock()
+	defer s.routePoolsMu.RUnlock()
+	return s.pools
 }
 
 func rawDigest(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }

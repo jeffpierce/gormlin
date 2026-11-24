@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/joblifecycle"
 )
 
@@ -69,13 +68,11 @@ func (w *windowStartup) shutdownOwners() error {
 	// registration even if later composition stages never completed.
 	w.finalizeMu.Lock()
 	var registration *joblifecycle.KindRegistration
-	var dagStore *dag.Store
 	if w.composition != nil {
 		registration = w.composition.dagKind
-		dagStore = w.composition.dagStore
 	}
 	w.finalizeMu.Unlock()
-	w.awaitDAGShutdownDrains(registration, dagStore, budget)
+	w.awaitDAGShutdownDrains(registration, w.dagStore, budget)
 	// A cancellation-aware finalizer retains its owners until it has returned.
 	// It is bounded too: past the budget the process exits and the next boot
 	// settles what it left.

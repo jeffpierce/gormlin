@@ -88,11 +88,20 @@ func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived t
 		return dag.StopDecision{}, err
 	}
 	onQualified()
-	s.cfg.Logger.Info("DAG stop acting first", "module", "dag", "receipt", true, "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,
-		"live_attempts", len(targets), "decided_ms", time.Since(arrived).Milliseconds(), "effect", "live children are asked to stop before the fence is saved")
-	if len(targets) == 0 {
+	if s.cfg.MessageRegistryReady != nil && !s.cfg.MessageRegistryReady() {
+		s.cfg.Logger.Info("DAG stop saving startup fence", "module", "dag", "receipt", true,
+			"run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,
+			"child_targets", len(targets), "cause", "message_registry_not_started", "decided_ms", time.Since(arrived).Milliseconds())
 		return decision, nil
 	}
+	if len(targets) == 0 {
+		s.cfg.Logger.Info("DAG stop saving fence without child delivery", "module", "dag", "receipt", true,
+			"run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,
+			"cause", "no_qualified_child_target", "decided_ms", time.Since(arrived).Milliseconds())
+		return decision, nil
+	}
+	s.cfg.Logger.Info("DAG stop acting first", "module", "dag", "receipt", true, "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,
+		"live_attempts", len(targets), "decided_ms", time.Since(arrived).Milliseconds(), "effect", "live children are asked to stop before the fence is saved")
 	var wg sync.WaitGroup
 	for _, w := range targets {
 		if !s.flight.begin(w.AttemptID) {

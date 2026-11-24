@@ -9,9 +9,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	"github.com/jeffpierce/gormlin/internal/computeruse"
 	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/dagcontrol"
 	"github.com/jeffpierce/gormlin/internal/jobcontrol"
 	"github.com/jeffpierce/gormlin/internal/joblifecycle"
+	"github.com/jeffpierce/gormlin/internal/message"
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/providerhost"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -31,7 +33,9 @@ type windowStartup struct {
 	bootstrapOptions  providerhost.BootstrapOptions // captured when providers opened; every bootstrap attempt uses it
 	jobs              *jobcontrol.Authority
 	jobFiles          *joblifecycle.Service
-	startupDAG        atomic.Pointer[dagcontrol.Service]
+	dagStore          *dag.Store
+	startupDAG        *dagcontrol.Service
+	dagMessages       atomic.Pointer[message.Authority]
 	registry          *tools.Registry
 	store             *conversation.Store
 	surface           conversationSurface

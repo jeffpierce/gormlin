@@ -14,16 +14,20 @@ import (
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/diag"
-	"github.com/jeffpierce/gormlin/internal/message"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type Config struct {
-	Store              *dag.Store
-	Conversations      *conversation.Store
-	Messages           *message.Authority
-	Logger             *slog.Logger
-	RefreshRunEvidence func(context.Context, seam.OpaqueID) error
+	Store         *dag.Store
+	Conversations *conversation.Store
+	Messages      interface {
+		Cancel(context.Context, seam.OpaqueID) (seam.CancelOutcome, error)
+	}
+	// MessageRegistryReady is false only before this process can admit any
+	// message operation. Cold control then saves the same run fence directly.
+	MessageRegistryReady func() bool
+	Logger               *slog.Logger
+	RefreshRunEvidence   func(context.Context, seam.OpaqueID) error
 	// RunChanges tells the service that a job file was written (a run, its holds, its results), by any writer.
 	RunChanges func(func(kind string)) (stop func())
 	// SubscribeConfig tells the service of a configuration change: a held run may now be admissible.
@@ -177,8 +181,8 @@ func (s *Service) ControlDAG(ctx context.Context, c seam.DAGTaskCommand) (seam.D
 		}
 		s.notify()
 	} else if stopping {
-		s.cfg.Logger.Warn("DAG control stops were sent but the record was not saved", "module", "dag", "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,
-			"cause", cause(err), "elapsed_ms", time.Since(arrived).Milliseconds(), "effect", "the live children were asked to stop; repeating the control saves the record")
+		s.cfg.Logger.Warn("DAG stop fence was not saved", "module", "dag", "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,
+			"cause", cause(err), "elapsed_ms", time.Since(arrived).Milliseconds(), "effect", "repeat the control to retry saving the fence")
 		s.notify()
 	} else {
 		s.cfg.Logger.Info("DAG control not recorded", "module", "dag", "receipt", true, "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,

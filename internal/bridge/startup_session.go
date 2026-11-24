@@ -215,9 +215,9 @@ func (s *StartupSession) handle(kind string, raw json.RawMessage) {
 		s.router.handleEnvelope(env, normal)
 		return
 	}
-	if startupDAGStopRequest(env) {
+	if startupDAGRequest(env) {
 		s.mu.Unlock()
-		s.router.routeStartupDAGStop(env, Deps{StartupDAG: s.deps.StartupDAG, Endpoint: s.deps.Endpoint, Lanes: s.deps.Lanes}, "native_startup", arrived)
+		s.router.routeStartupDAG(env, Deps{StartupDAG: s.deps.StartupDAG, Endpoint: s.deps.Endpoint, Lanes: s.deps.Lanes}, "native_startup", arrived)
 		return
 	}
 	if startupJobCancelRequest(env) {

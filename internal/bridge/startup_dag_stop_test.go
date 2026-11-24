@@ -3,8 +3,9 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
-	"sync/atomic"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -15,18 +16,21 @@ import (
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/hostwire"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
-	"github.com/jeffpierce/gormlin/internal/message"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func TestStartupDAGStopAndCancelReachRetainedOwner(t *testing.T) {
 	ctx := context.Background()
-	h, err := homes.Open(t.TempDir(), nil)
+	root := t.TempDir()
+	h, err := homes.Open(root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer h.Close()
 	conversations := conversation.NewStore(h, nil)
+	if err := conversations.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
+		t.Fatal(err)
+	}
 	open := func() seam.SurfaceEndpoint {
 		t.Helper()
 		e, err := conversations.OpenEndpoint(ctx, "startup-dag-host")
@@ -37,19 +41,29 @@ func TestStartupDAGStopAndCancelReachRetainedOwner(t *testing.T) {
 		return e
 	}
 	native, lan := open(), open()
+	parent, err := conversations.EnsureStandingMain(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	coordinate := seam.ConversationCoordinate{ConversationID: parent.ConversationID, StandingAgentID: parent.StandingAgentID, HeadID: parent.HeadID, Generation: parent.Generation}
 	for _, id := range []string{"stop-run", "cancel-run", "sibling-run"} {
-		seedStartupDAGRun(t, h.Jobs, native, id)
+		seedStartupDAGRun(t, h.Jobs, native, coordinate, id)
 	}
 	log := slog.New(slog.NewTextHandler(startupDAGTestLog{t}, nil))
 	lanes := NewLanes(log)
 	defer lanes.Close(ctx)
-	var owner atomic.Pointer[dagcontrol.Service]
-	resolve := func() seam.DAGControl {
-		if service := owner.Load(); service != nil {
-			return service
-		}
-		return nil
+	store, err := dag.NewStore(dag.StoreConfig{Homes: h, Conversations: conversations,
+		Configuration: config.NewAuthority(config.Config{}, nil), Logger: log})
+	if err != nil {
+		t.Fatal(err)
 	}
+	published := make(chan struct{})
+	service, err := dagcontrol.New(ctx, dagcontrol.Config{Store: store, Conversations: conversations, Messages: noStartupDAGMessages{}, MessageRegistryReady: func() bool { return false }, Ready: published, Logger: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	resolve := func() seam.DAGControl { return service }
 	desktopPage, lanPage := &startupPage{}, &viewerPromotionPage{}
 	gate := AttachStartup(desktopPage, StartupDeps{StartupDAG: resolve, Endpoint: &native, Lanes: lanes, Log: log})
 	defer gate.Close()
@@ -60,6 +74,11 @@ func TestStartupDAGStopAndCancelReachRetainedOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer viewer.Retire(ctx)
+	nativeReady := ready
+	nativeReady.Endpoint = &native
+	if err := gate.PostReady(nativeReady); err != nil {
+		t.Fatal(err)
+	}
 	if err := viewer.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -75,23 +94,9 @@ func TestStartupDAGStopAndCancelReachRetainedOwner(t *testing.T) {
 		t.Logf("%s round trip %s: %v", command, time.Since(started), reply.Payload)
 		return reply
 	}
-	if reply := send(desktopPage, "owner-absent", "stop_run", "stop-run"); reply.Schema != SchemaBridgeError || reply.Payload["code"] != string(seam.CodeRouteUnavailable) {
-		t.Fatalf("missing owner: %#v", reply)
+	for _, page := range []*startupPage{desktopPage, &lanPage.startupPage} {
+		assertStartupDAGRow(t, page, "stop-run")
 	}
-	store, err := dag.NewStore(dag.StoreConfig{Homes: h, Conversations: conversations,
-		Configuration: config.NewAuthority(config.Config{}, nil), Logger: log})
-	if err != nil {
-		t.Fatal(err)
-	}
-	messages := message.New(message.Config{})
-	defer messages.Close()
-	published := make(chan struct{})
-	service, err := dagcontrol.New(ctx, dagcontrol.Config{Store: store, Conversations: conversations, Messages: messages, Ready: published, Logger: log})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer service.Close()
-	owner.Store(service)
 	for _, request := range []struct {
 		page                              *startupPage
 		command, action, run, disposition string
@@ -146,6 +151,49 @@ func TestStartupDAGStopAndCancelReachRetainedOwner(t *testing.T) {
 	}
 }
 
+type noStartupDAGMessages struct{}
+
+func (noStartupDAGMessages) Cancel(context.Context, seam.OpaqueID) (seam.CancelOutcome, error) {
+	panic("a reservation with no child must never signal a message operation")
+}
+
+func assertStartupDAGRow(t *testing.T, page *startupPage, run string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for i := 0; ; i++ {
+		corr := fmt.Sprintf("run-list-%d", i)
+		page.invoke("query", rawEnvelope(t, seam.DAGRunSummariesQuerySchema, corr, map[string]any{}))
+		reply := waitReply(t, page, corr)
+		if reply.Schema != seam.DAGRunSummariesPageSchema {
+			t.Fatalf("run list before full readiness: %#v", reply)
+		}
+		if reply.Payload["state"] == "ready" {
+			rows, _ := reply.Payload["runs"].([]any)
+			found := false
+			for _, row := range rows {
+				if row.(map[string]any)["run_id"] == run {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("saved run missing from list: %#v", reply)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("saved run list did not become ready: %#v", reply)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	page.invoke("query", rawEnvelope(t, seam.DAGQuerySchema, "run-detail", map[string]any{"run_id": run, "limit": 1}))
+	reply := waitReply(t, page, "run-detail")
+	detail, _ := reply.Payload["run"].(map[string]any)
+	if reply.Schema != seam.DAGSnapshotSchema || detail["run_id"] != run {
+		t.Fatalf("run detail before full readiness: %#v", reply)
+	}
+	t.Logf("Jobs list and detail returned %s before full readiness", run)
+}
+
 type startupDAGTestLog struct{ t *testing.T }
 
 func (w startupDAGTestLog) Write(p []byte) (int, error) {
@@ -154,22 +202,22 @@ func (w startupDAGTestLog) Write(p []byte) (int, error) {
 }
 
 // A reservation retained by a previous host before it attached a child.
-func seedStartupDAGRun(t *testing.T, jobs *jobfiles.Store, e seam.SurfaceEndpoint, id string) {
+func seedStartupDAGRun(t *testing.T, jobs *jobfiles.Store, e seam.SurfaceEndpoint, parent seam.ConversationCoordinate, id string) {
 	t.Helper()
 	at := time.Now().UTC()
 	body, err := json.Marshal(map[string]any{
 		"run_id": id, "title": id, "state": "running", "revision": 1, "created_at": at,
-		"principal": e.PrincipalID, "endpoint": e,
-		"parent": seam.ConversationCoordinate{ConversationID: "parent", StandingAgentID: "agent"},
+		"principal": e.PrincipalID, "endpoint": e, "sequence": at.UnixNano(),
+		"parent": parent,
 		"tasks": []any{map[string]any{"id": "task", "key": "task", "state": "pending", "current_attempt": "attempt",
-			"attempts": []any{map[string]any{"id": "attempt", "state": "pending", "created_at": at,
+			"attempts": []any{map[string]any{"id": "attempt", "state": "pending", "created_at": at, "config_revision": 1,
 				"admission_pending": seam.ChildCreateCommand{CommandID: seam.OpaqueID(id + "-reserve")}}}}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := jobs.Write(jobfiles.Job{ID: id, Kind: dag.KindDAG, Title: id, State: jobfiles.StateRunning, CreatedAt: at,
-		Owner: jobfiles.Owner{ConversationID: "parent", StandingAgentID: "agent"}, Body: body}); err != nil {
+		Owner: jobfiles.Owner{ConversationID: string(parent.ConversationID), StandingAgentID: string(parent.StandingAgentID)}, Body: body}); err != nil {
 		t.Fatal(err)
 	}
 }

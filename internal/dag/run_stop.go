@@ -66,7 +66,7 @@ func (s *Store) stopRun(_ context.Context, cmd seam.DAGTaskCommand) (seam.DAGMut
 		cause := diagnosticCause(err)
 		notices = append(notices, func() {
 			s.log.Warn("DAG run Stop not recorded", "module", "dag", "run_id", cmd.RunID, "command_id", cmd.CommandID, "cause", cause,
-				"effect", "live attempts were already asked to stop; the saved fence can be repeated")
+				"effect", "repeat Stop to retry saving the run fence")
 		})
 		return seam.DAGMutation{}, err
 	}

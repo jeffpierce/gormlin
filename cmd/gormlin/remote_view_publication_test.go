@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -16,8 +17,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/hostwire"
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/message"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -53,12 +56,19 @@ func TestRemoteViewPromotesIndependentViewersOnTheirExistingSockets(t *testing.T
 			t.Error(err)
 		}
 	})
+	cfg := config.NewAuthority(config.Config{}, log)
 	deps := bridge.Deps{
-		Log: log, Lanes: lanes, Authority: authority, Config: config.NewAuthority(config.Config{}, log),
+		Log: log, Lanes: lanes, Authority: authority, Config: cfg,
 		Store: store, Conversations: store, Journal: store, StateFanout: bridge.NewStateFanout(log),
 	}
 	t.Cleanup(deps.StateFanout.Close)
-	window := &windowStartup{log: log, store: store, surface: desktop, lanes: lanes}
+	window := &windowStartup{ctx: ctx, log: log, store: store, surface: desktop, lanes: lanes,
+		publishedCh: make(chan struct{}), d: windowDeps{homes: h, configAuthority: cfg}}
+	if err := window.prepareStartupDAG(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(window.startupDAG.Close)
+	deps.DAG = window.startupDAG
 	window.prepareChatReadiness()
 	v, serverURL := newRemoteViewTestServer(t, window)
 	client := &http.Client{Timeout: 5 * time.Second}
@@ -105,6 +115,7 @@ func TestRemoteViewPromotesIndependentViewersOnTheirExistingSockets(t *testing.T
 	}
 	checkRemoteSavedChat(t, firstConnection.conn, first)
 	checkRemoteSavedChat(t, secondConnection.conn, second)
+	checkRemoteRetainedStop(t, h.Jobs, firstConnection.conn, first)
 	if err := v.Publish(deps, ready); err == nil {
 		t.Fatal("Publish accepted chat-only readiness")
 	}
@@ -142,6 +153,50 @@ func TestRemoteViewPromotesIndependentViewersOnTheirExistingSockets(t *testing.T
 	if err := v.Publish(deps, ready); !errors.Is(err, errRemoteViewClosed) {
 		t.Fatalf("Publish after Close: %v", err)
 	}
+}
+
+func checkRemoteRetainedStop(t *testing.T, jobs *jobfiles.Store, conn *websocket.Conn, ready hostReady) {
+	t.Helper()
+	const run = "cold-run"
+	at := time.Now().UTC()
+	body, err := json.Marshal(map[string]any{
+		"run_id": run, "title": run, "state": "running", "revision": 1, "created_at": at,
+		"principal": ready.Endpoint.PrincipalID, "endpoint": ready.Endpoint,
+		"parent": seam.ConversationCoordinate{ConversationID: seam.OpaqueID(ready.Standing.ConversationID), StandingAgentID: seam.OpaqueID(ready.Standing.StandingAgentID)},
+		"tasks":  []any{map[string]any{"id": "task", "state": "pending"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := jobs.Write(jobfiles.Job{ID: run, Kind: dag.KindDAG, Title: run, State: jobfiles.StateRunning, CreatedAt: at,
+		Owner: jobfiles.Owner{ConversationID: ready.Standing.ConversationID, StandingAgentID: ready.Standing.StandingAgentID}, Body: body}); err != nil {
+		t.Fatal(err)
+	}
+	kind, payload := bridge.OutboundWire(bridge.KindCommand, seam.DAGControlSchema, "cold-stop",
+		map[string]string{"run_id": run, "command_id": "cold-stop", "action": string(seam.DAGActionStopRun)})
+	if err := conn.WriteJSON(map[string]any{"kind": kind, "payload": payload}); err != nil {
+		t.Fatal(err)
+	}
+	var frame struct {
+		Payload struct {
+			Schema string           `json:"schema_version"`
+			Reply  seam.DAGMutation `json:"payload"`
+		}
+	}
+	if err := conn.ReadJSON(&frame); err != nil {
+		t.Fatal(err)
+	}
+	if frame.Payload.Schema != seam.DAGMutationSchema || frame.Payload.Reply.RunID != run || frame.Payload.Reply.Disposition != "stop_requested" {
+		t.Fatalf("prefull LAN Stop: %+v", frame)
+	}
+	saved, err := jobs.ReadActiveExact(run)
+	var persisted struct {
+		StopRequested bool `json:"stop_requested"`
+	}
+	if err != nil || json.Unmarshal(saved.Body, &persisted) != nil || !persisted.StopRequested {
+		t.Fatalf("LAN Stop did not save the fence before Publish: %s, %v", saved.Body, err)
+	}
+	t.Logf("ChatOnly LAN viewer %s saved Stop receipt %s", ready.Endpoint.EndpointID, frame.Payload.Reply.ReceiptID)
 }
 
 func checkRemoteSavedChat(t *testing.T, conn *websocket.Conn, ready hostReady) {

@@ -7,12 +7,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (w *windowStartup) composeDAGStore(d windowDeps, pools dag.PoolSource, workerWaiting func(seam.OpaqueID, string) bool, resolveWorkspace dag.WorkspaceResolver) (*dag.Store, func(context.Context, context.Context, seam.WorkProducerIdentity) (*conversation.WorkProducer, error), error) {
-	store, err := dag.NewStore(dag.StoreConfig{Homes: d.homes, Conversations: w.store, Configuration: d.configAuthority, Lifetime: w.ctx, Logger: w.log, WorkerWaiting: workerWaiting, Objects: w.objects, ResolveWorkspace: resolveWorkspace, Pools: pools})
-	if err != nil {
-		return nil, nil, err
-	}
-	factory := func(ctx, lifetime context.Context, wanted seam.WorkProducerIdentity) (*conversation.WorkProducer, error) {
+func (w *windowStartup) dagProducerFactory(store *dag.Store) func(context.Context, context.Context, seam.WorkProducerIdentity) (*conversation.WorkProducer, error) {
+	return func(ctx, lifetime context.Context, wanted seam.WorkProducerIdentity) (*conversation.WorkProducer, error) {
 		var producer *conversation.WorkProducer
 		var identity seam.WorkProducerIdentity
 		var err error
@@ -32,5 +28,4 @@ func (w *windowStartup) composeDAGStore(d windowDeps, pools dag.PoolSource, work
 		}
 		return producer, nil
 	}
-	return store, factory, nil
 }

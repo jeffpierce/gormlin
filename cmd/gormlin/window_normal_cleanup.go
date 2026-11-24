@@ -53,9 +53,6 @@ func (n *windowNormal) closeOwners() error {
 	if n.alerts != nil {
 		n.alerts.Close()
 	}
-	if n.dag != nil {
-		n.dag.Close()
-	}
 	if n.work != nil {
 		n.work.Close()
 	}

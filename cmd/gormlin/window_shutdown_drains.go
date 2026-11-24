@@ -97,6 +97,7 @@ func (w *windowStartup) closeFinalOwners(prior error) error {
 	if w.remote != nil {
 		result = errors.Join(result, w.remote.Close())
 	}
+	w.startupDAG.Close()
 	if normal != nil {
 		result = errors.Join(result, normal.closeOwners())
 	}

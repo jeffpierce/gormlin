@@ -3,27 +3,19 @@ package main
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/dag"
-	"github.com/jeffpierce/gormlin/internal/dagcontrol"
-	"github.com/jeffpierce/gormlin/internal/goalruntime"
 	"github.com/jeffpierce/gormlin/internal/heartbeat"
 	"github.com/jeffpierce/gormlin/internal/heartbeatruntime"
 	"github.com/jeffpierce/gormlin/internal/joblifecycle"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
-	toolsdag "github.com/jeffpierce/gormlin/internal/tools/dag"
 	toolsschedule "github.com/jeffpierce/gormlin/internal/tools/schedule"
 	"github.com/jeffpierce/gormlin/internal/workexecution"
 )
 
 func (c *normalComposition) dagStoreStage(ctx context.Context) error {
-	w := c.w
-	d := c.d
-	var err error
-	c.dagStore, c.producerFactory, err = w.composeDAGStore(d, c.pools, c.normal.authority.IsOperatorWaiting, c.normal.authority.ResolveWorkspaceSelection)
-	if err != nil {
-		return err
-	}
+	c.dagStore = c.w.dagStore
+	c.dagStore.BindRoutePools(c.pools)
+	c.producerFactory = c.w.dagProducerFactory(c.dagStore)
 	return nil
 }
 
@@ -108,40 +100,9 @@ func (c *normalComposition) heartbeatTools(ctx context.Context) error {
 }
 
 func (c *normalComposition) dagRuntime(ctx context.Context) error {
-	w := c.w
-	var err error
-	// Event-driven: a pass runs when a run file is written, the work state moves or the configuration changes,
-	// plus one catch-up pass once the host is published.
-	c.normal.dag, err = dagcontrol.New(w.ctx, dagcontrol.Config{Store: c.dagStore, Conversations: w.store, Messages: c.normal.authority, Logger: w.log,
-		// The evidence loop waits for Ready, after review has installed artifacts.
-		RefreshRunEvidence: func(ctx context.Context, runID seam.OpaqueID) error {
-			return c.normal.runArtifacts.RefreshRunEvidence(ctx, runID)
-		},
-		RunChanges: c.d.homes.Jobs.ObserveChanges, SubscribeConfig: c.d.configAuthority.Subscribe, Ready: w.publishedCh,
-		MergeConflictWake: &dagcontrol.MergeConflictWakeConfig{
-			Principal:      w.surface.Endpoint.PrincipalID,
-			ConfigRevision: func() uint64 { return c.d.configAuthority.Current().Revision },
-			OwnerTargets:   goalruntime.NewTargetResolver(w.store),
-			ReadGoalTarget: func(ctx context.Context, owner dag.MergeConflictOwner, active bool) (seam.GoalTarget, error) {
-				return toolsdag.ReadMergeGoalTarget(ctx, c.goalAuthority, owner, active)
-			},
-		},
-	})
-	if err != nil {
-		return err
-	}
+	c.normal.dag = c.w.startupDAG
 	// A steer addressed to a worker waiting on a hold answers that hold.
 	c.normal.authority.SetHoldAnswerer(c.normal.dag.AnswerHeldOperation)
-	// Stop and Cancel can use the exact owner now. The executor still waits
-	// on publishedCh before recovering and admitting retained attempts.
-	w.startupDAG.Store(c.normal.dag)
-	return nil
-}
-
-func (w *windowStartup) startupDAGOwner() seam.DAGControl {
-	if owner := w.startupDAG.Load(); owner != nil {
-		return owner
-	}
 	return nil
 }
 

@@ -133,6 +133,13 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 		harnessSecure: harnessSecure,
 		jobs:          commandJobs, jobFiles: jobFiles, registry: registry, store: store,
 		surface: surface, objects: objects, lanes: lanes, sh: sh, log: log}
+	if err := w.prepareStartupDAG(); err != nil {
+		cancel(err)
+		recordWindowStartupFailure(log, "dag-control-owner", err)
+		closeCtx, stop := context.WithTimeout(context.Background(), windowCloseTimeout)
+		defer stop()
+		return "", errors.Join(fmt.Errorf("window: prepare retained DAG control: %w", err), lanes.Close(closeCtx))
+	}
 	chat := w.prepareChatReadiness()
 	if d.flags.remoteListen != "" {
 		w.remote = startEarlyRemoteView(w, d.flags.remoteListen)
