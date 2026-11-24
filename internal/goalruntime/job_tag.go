@@ -10,23 +10,16 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// CommandJobLookup reads one command job by its job id alone; found is false
-// when no command job has that id.
-type CommandJobLookup func(context.Context, seam.OpaqueID) (seam.JobRecord, bool, error)
-
-// jobTagDeps are the job owners a goal tag reads and writes: the command job
-// store, the Jobs run store (from SetGoalDAGRunReader), and the command job
-// terminal observer, for a job that ends while it is being tagged.
+// jobTagDeps connects DAG run tags and the command job terminal observer.
 type jobTagDeps struct {
-	commands CommandJobLookup
-	runs     seam.GoalRunTagger
-	ended    func(seam.JobRecord)
+	runs  seam.GoalRunTagger
+	ended func(seam.JobRecord)
 }
 
 // SetCommandJobTagging connects the command job side of goal tags.
-func (r *Runtime) SetCommandJobTagging(lookup CommandJobLookup, ended func(seam.JobRecord)) {
+func (r *Runtime) SetCommandJobTagging(ended func(seam.JobRecord)) {
 	if r != nil {
-		r.tag.commands, r.tag.ended = lookup, ended
+		r.tag.ended = ended
 	}
 }
 
@@ -95,8 +88,8 @@ func (r *Runtime) tagGoalJob(ctx context.Context, tag seam.GoalJobTag, receipt s
 	if goal.State != seam.GoalActive {
 		return receipt, tagRefusal("goal %s is %s; a job can be added only to an active goal, so resume it first", tag.GoalID, goal.State)
 	}
-	if r.tag.commands != nil {
-		job, found, err := r.tag.commands(ctx, tag.JobID)
+	if r.tag.ended != nil {
+		job, found, err := r.store.LookupCommandJob(ctx, tag.JobID)
 		if err != nil {
 			return receipt, err
 		}
@@ -144,7 +137,9 @@ func (r *Runtime) tagCommandJob(ctx context.Context, tag seam.GoalJobTag, job se
 	receipt.GoalRevision = revision
 	receipt.Outcome, receipt.Effect = tagOutcome(added)
 	if added {
-		r.observeIfEnded(job.JobID)
+		if err := r.observeIfEnded(job.JobTarget); err != nil {
+			return receipt, err
+		}
 	}
 	return receipt, nil
 }
@@ -152,17 +147,21 @@ func (r *Runtime) tagCommandJob(ctx context.Context, tag seam.GoalJobTag, job se
 // observeIfEnded hands a just-tagged job to the terminal observer when it ended
 // between the read that found it running and the link: its own terminal
 // observation then found no goal child to record its end on.
-func (r *Runtime) observeIfEnded(id seam.OpaqueID) {
-	if r.tag.ended == nil || r.tag.commands == nil {
-		return
+func (r *Runtime) observeIfEnded(target seam.JobTarget) error {
+	job, found, err := r.store.LookupCommandJob(context.Background(), target.JobID)
+	if err != nil {
+		return err
 	}
-	job, found, err := r.tag.commands(context.Background(), id)
-	if err != nil || !found || job.State != seam.JobTerminal {
-		return
+	if !found || job.JobTarget != target {
+		return fmt.Errorf("tagged command job %s attempt %s could not be found after linking", target.JobID, target.JobAttemptID)
 	}
-	slog.Default().Info("goal tagged job ended while it was tagged", "module", "goals", "job_id", id, "job_attempt_id", job.JobAttemptID,
+	if job.State != seam.JobTerminal {
+		return nil
+	}
+	slog.Default().Info("goal tagged job ended while it was tagged", "module", "goals", "job_id", target.JobID, "job_attempt_id", job.JobAttemptID,
 		"outcome", job.Outcome, "effect", "its end is recorded on the goal now")
 	r.tag.ended(job)
+	return nil
 }
 
 func tagOutcome(added bool) (string, string) {

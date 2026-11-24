@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -20,15 +21,12 @@ func (s *Store) beginCommandJobLink(ctx context.Context, target seam.JobTarget) 
 	if err != nil {
 		return nil, err
 	}
-	job, _, err := files.ReadRetained(string(target.JobID))
+	record, found, err := s.LookupCommandJob(ctx, target.JobID)
 	if err != nil {
 		finish()
-		return nil, fmt.Errorf("goal job link: retained command job %s unavailable: %w", target.JobID, err)
+		return nil, err
 	}
-	var body struct {
-		Record seam.JobRecord `json:"record"`
-	}
-	if err = json.Unmarshal(job.Body, &body); err != nil || job.Kind != "command" || body.Record.JobTarget != target {
+	if !found || record.JobTarget != target {
 		finish()
 		return nil, fmt.Errorf("goal job link: retained command job %s does not match attempt %s", target.JobID, target.JobAttemptID)
 	}
@@ -37,4 +35,39 @@ func (s *Store) beginCommandJobLink(ctx context.Context, target seam.JobTarget) 
 		return nil, err
 	}
 	return finish, nil
+}
+
+// LookupCommandJob reads the command record from either retained home, including
+// when placement completed between a tag's running snapshot and its link.
+func (s *Store) LookupCommandJob(ctx context.Context, id seam.OpaqueID) (seam.JobRecord, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return seam.JobRecord{}, false, err
+	}
+	files, err := s.jobs()
+	if err != nil {
+		return seam.JobRecord{}, false, err
+	}
+	job, archived, err := files.ReadRetained(string(id))
+	if jobfiles.IsMissing(err) {
+		return seam.JobRecord{}, false, nil
+	}
+	if err != nil {
+		return seam.JobRecord{}, false, err
+	}
+	if job.Kind != seam.GoalJobKindCommand {
+		return seam.JobRecord{}, false, nil
+	}
+	var body struct {
+		Record seam.JobRecord `json:"record"`
+	}
+	if err := json.Unmarshal(job.Body, &body); err != nil {
+		return seam.JobRecord{}, false, fmt.Errorf("decode goal child command job %s: %w", id, err)
+	}
+	if body.Record.JobID != id || body.Record.JobAttemptID == "" {
+		return seam.JobRecord{}, false, fmt.Errorf("goal child command job %s has an invalid target", id)
+	}
+	if archived {
+		s.log.Debug("goal read archived command job", "module", "goals", "job_id", id, "job_attempt_id", body.Record.JobAttemptID, "state", body.Record.State)
+	}
+	return body.Record, true, nil
 }
