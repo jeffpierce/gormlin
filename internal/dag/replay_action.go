@@ -65,6 +65,10 @@ func (s *Store) findOrBeginReplay(ctx context.Context, req jobfiles.DAGReplayReq
 		return jobfiles.DAGReplayBegin{}, s.replayConflictError(err, replayIdentOfRequest(req, "find"))
 	case ctx.Err() != nil:
 		return jobfiles.DAGReplayBegin{}, ctx.Err()
+	case errors.Is(err, jobfiles.ErrFinalizationBusy):
+		s.replayLog().Info("DAG command record busy", "module", "dag", "receipt", true, "command_id", req.CommandID, "run_id", req.RunID,
+			"operation", req.Operation, "cause", "replay_command_busy", "detail", boundedDetail(err))
+		return jobfiles.DAGReplayBegin{}, errors.Join(held("replay_command_busy", "This command's saved record is still being written. Retry with the same command ID."), err)
 	}
 	c := classifyReplayError(err)
 	if req.Operation == string(seam.DAGActionRetry) {
