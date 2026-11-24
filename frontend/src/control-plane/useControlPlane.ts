@@ -157,7 +157,8 @@ export function useControlPlane(client: HostClient, enabled: boolean, visible = 
       if (!autoRunId || !selected.runId) {
         setSnapshot(previous => current() ? next : previous);
         setError(previous => current() ? null : previous);
-        reportBoardReadRecovered('runs');
+        // With a default run still to read, the Board has not recovered until that read succeeds too.
+        if (!autoRunId) reportBoardReadRecovered('runs');
       }
       if (choice && autoRunId) {
         const withRun = await client.queryDAG({ run_id: autoRunId,

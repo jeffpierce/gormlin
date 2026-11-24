@@ -43,7 +43,9 @@ func (s *Store) ReadBoardLaneActivity(ctx context.Context, coordinates []seam.Co
 			continue
 		}
 		seen[coordinate.ConversationID] = struct{}{}
-		head, err := readCoordinate(ctx, coordinate.ConversationID)
+		// A finished run outlives its chats: the operator may archive the parent or a worker chat
+		// and still open the run on the Board, so an archived conversation is read from the archive.
+		head, err := readHistoricalCoordinate(ctx, coordinate.ConversationID)
 		if err != nil {
 			return BoardLaneActivity{}, err
 		}

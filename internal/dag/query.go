@@ -87,6 +87,8 @@ func (s *Store) QueryDAG(ctx context.Context, q seam.DAGQuery) (out seam.DAGSnap
 		for i := range out.Agents {
 			meta, e := s.laneDismissal(ctx, seam.OpaqueID(principal), out.Run, out.Agents[i])
 			if e != nil {
+				s.log.Warn("DAG run read refused: lane activity unreadable", "module", "dag", "receipt", true, "run_id", out.Run.RunID,
+					"standing_agent_id", out.Agents[i].StandingAgentID, "parent_conversation_id", out.Run.Parent.ConversationID, "cause", diagnosticCause(e))
 				return seam.DAGSnapshot{}, e
 			}
 			out.Agents[i].Dismissal = meta
