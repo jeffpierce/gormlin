@@ -7,15 +7,16 @@ interface RunListProps {
   readonly snapshot?: DAGRunSummariesPage;
   readonly observation?: DAGJobsRunListObservation;
   readonly before?: number;
+  readonly beforeRunId?: string;
   readonly selected: string;
   readonly disabled: boolean;
   readonly onSelect: (run: string) => void;
 }
 
 /** Draw the observed Admin page immediately. Search also covers pages seen earlier in Admin or Jobs. */
-export function DAGJobsRunListObservationView({ snapshot, observation, before, selected, disabled, onSelect }: RunListProps) {
+export function DAGJobsRunListObservationView({ snapshot, observation, before, beforeRunId, selected, disabled, onSelect }: RunListProps) {
   const observePage = observation?.observePage;
-  useEffect(() => { if (snapshot) observePage?.(snapshot, before); }, [snapshot, before, observePage]);
+  useEffect(() => { if (snapshot) observePage?.(snapshot, before, beforeRunId); }, [snapshot, before, beforeRunId, observePage]);
   const searching = Boolean(observation?.search.trim());
   const rows = searching ? observation?.matches ?? [] : snapshot?.runs ?? [];
   return <section className="dagJobs__adminRunSearch" aria-label="Loaded job runs">

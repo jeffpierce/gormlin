@@ -43,7 +43,7 @@ func (r *Router) routeDAGRunSummaries(env Envelope, deps Deps, log *slog.Logger)
 		// The published projection read opens no run bodies. The legacy registry
 		// may already be warm, so its body-open count is not known at this seam.
 		fields := []any{"module", "dag", "correlation_id", env.CorrelationID,
-			"before_sequence", q.BeforeSequence, "state", page.State, "cause", page.Cause,
+			"before_sequence", q.BeforeSequence, "before_run_id", q.BeforeRunID, "state", page.State, "cause", page.Cause,
 			"rows", len(page.Runs), "authority_fallback", page.AuthorityFallback,
 			"elapsed_ms", time.Since(started).Milliseconds()}
 		if page.AuthorityFallback || page.State == seam.DAGRunSummariesIncomplete {

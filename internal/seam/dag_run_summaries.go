@@ -8,6 +8,7 @@ const (
 )
 
 type DAGRunSummariesQuery struct {
+	BeforeRunID    OpaqueID        `json:"before_run_id,omitempty"`
 	BeforeSequence int64           `json:"before_sequence,omitempty"`
 	Endpoint       SurfaceEndpoint `json:"-"`
 }
@@ -27,6 +28,7 @@ type DAGRunSummariesPage struct {
 	Runs               []DAGRunSummary      `json:"runs"`
 	HasMore            bool                 `json:"has_more"`
 	NextBeforeSequence int64                `json:"next_before_sequence,omitempty"`
+	NextBeforeRunID    OpaqueID             `json:"next_before_run_id,omitempty"`
 }
 
 type DAGRunSummariesReader interface {

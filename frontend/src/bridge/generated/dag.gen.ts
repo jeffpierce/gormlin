@@ -325,9 +325,11 @@ export interface DAGRunSummariesPage {
   readonly runs: readonly DAGRunSummary[];
   readonly has_more: boolean;
   readonly next_before_sequence?: number;
+  readonly next_before_run_id?: string;
 }
 
 export interface DAGRunSummariesQuery {
+  readonly before_run_id?: string;
   readonly before_sequence?: number;
 }
 

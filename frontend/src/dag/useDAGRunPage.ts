@@ -6,7 +6,7 @@ import type { RecoveryContext } from '../bridge/reconnectController';
 import { adminErrorText } from '../admin/adminErrorText';
 import { jobsListReadFailed, startJobsListRequest, useJobsListPaint, useJobsPanelOpen, type JobsPanelName, type ListReceipt } from '../jobs/jobsListTiming';
 
-type RunPage = { readonly snapshot: DAGRunSummariesPage; readonly before?: number; readonly receipt: ListReceipt | null };
+type RunPage = { readonly snapshot: DAGRunSummariesPage; readonly before?: number; readonly beforeRunId?: string; readonly receipt: ListReceipt | null };
 
 // Publication does not send a push. Retry only loading, and only within
 // this read. After exhaustion, a new push, opening or refresh can try again.
@@ -21,12 +21,12 @@ function waitForPublication(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export function useDAGRunPage(client: HostClient, panel: JobsPanelName, visible: boolean, before?: number, enabled = true) {
+export function useDAGRunPage(client: HostClient, panel: JobsPanelName, visible: boolean, before?: number, enabled = true, beforeRunId?: string) {
   const open = useJobsPanelOpen(panel, visible);
   const observing = panel === 'admin_runs' || visible; // The closed Admin disclosure shows a peek.
   const [page, setPage] = useState<RunPage | null>(null);
   const [loading, setLoading] = useState(false);
-  const [failure, setFailure] = useState<{ open: typeof open; before?: number; text: string } | null>(null);
+  const [failure, setFailure] = useState<{ open: typeof open; before?: number; beforeRunId?: string; text: string } | null>(null);
   const latestPage = useRef<RunPage | null>(null);
   const owner = useRef<PushedReadController | null>(null);
 
@@ -40,11 +40,11 @@ export function useDAGRunPage(client: HostClient, panel: JobsPanelName, visible:
       try {
         for (let attempt = 0; ; attempt++) {
           guard.check();
-          request = open && startJobsListRequest(open, before);
-          const snapshot = await client.queryDAGRunSummaries({ before_sequence: before }, request?.observeCorrelation);
+          request = open && startJobsListRequest(open, beforeRunId ? `${before}:${beforeRunId}` : before);
+          const snapshot = await client.queryDAGRunSummaries({ before_sequence: before, before_run_id: beforeRunId }, request?.observeCorrelation);
           guard.check();
           if (snapshot.state === 'ready') {
-            const next = { snapshot, before, receipt: request ? { request, receivedAt: performance.now(), rows: snapshot.runs.length } : null };
+            const next = { snapshot, before, beforeRunId, receipt: request ? { request, receivedAt: performance.now(), rows: snapshot.runs.length } : null };
             latestPage.current = next;
             setPage(next);
             setFailure(null);
@@ -55,13 +55,13 @@ export function useDAGRunPage(client: HostClient, panel: JobsPanelName, visible:
             continue;
           }
           if (request) jobsListReadFailed(request, { code: snapshot.cause ?? snapshot.state }, latestPage.current !== null);
-          setFailure({ open, before, text: snapshot.state === 'loading' ? 'Job run summaries are still loading.' : 'The job run catalog is incomplete.' });
+          setFailure({ open, before, beforeRunId, text: snapshot.state === 'loading' ? 'Job run summaries are still loading.' : 'The job run catalog is incomplete.' });
           return;
         }
       } catch (failure) {
         if (!guard.isCurrent()) return;
         if (request) jobsListReadFailed(request, failure, latestPage.current !== null);
-        setFailure({ open, before, text: adminErrorText(failure, 'The host could not read job runs.') });
+        setFailure({ open, before, beforeRunId, text: adminErrorText(failure, 'The host could not read job runs.') });
         throw failure;
       } finally {
         if (guard.isCurrent()) setLoading(false);
@@ -69,15 +69,15 @@ export function useDAGRunPage(client: HostClient, panel: JobsPanelName, visible:
     }, { initialRead: false, minGapMs: 500 });
     owner.current = controller;
     return () => { controller.dispose(); owner.current = null; };
-  }, [client, before, open, enabled, observing]);
+  }, [client, before, beforeRunId, open, enabled, observing]);
 
   const refresh = useCallback((context?: RecoveryContext) => owner.current?.refresh(context) ?? Promise.reject(new ReadInvalidated()), []);
   useEffect(() => {
     if (enabled && observing) void refresh().catch(() => undefined);
-  }, [client, before, open, enabled, observing, refresh]);
+  }, [client, before, beforeRunId, open, enabled, observing, refresh]);
   const invalidate = useCallback(() => { owner.current?.invalidate(); setLoading(false); }, []);
-  const pageMatches = page !== null && page.before === before;
+  const pageMatches = page !== null && page.before === before && page.beforeRunId === beforeRunId;
   const painted = useJobsListPaint(open, pageMatches ? page.receipt : null);
-  const error = failure?.open === open && failure.before === before ? failure.text : null;
-  return { page: page?.snapshot, observedBefore: page?.before, pageMatches, loading, error, refresh, invalidate, painted };
+  const error = failure?.open === open && failure.before === before && failure.beforeRunId === beforeRunId ? failure.text : null;
+  return { page: page?.snapshot, observedBefore: page?.before, observedBeforeRunId: page?.beforeRunId, pageMatches, loading, error, refresh, invalidate, painted };
 }

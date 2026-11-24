@@ -72,10 +72,10 @@ export interface DAGRunsProps { readonly client: HostClient; readonly ready?: Ho
 
 export function DAGRuns({ client, ready = null, onResumeConversation, selectedRunId: sharedRunId, onSelectRun, runListObservation, open, onOpenChange }: DAGRunsProps) {
   const [expanded, setExpanded] = useDisclosureOpen(client, 'job_runs', 'admin', false, open, onOpenChange); const [config, setConfig] = useState<ConfigView | null>(null);
-  const [localRunId, setLocalRunId] = useState(''); const [beforeSequence, setBeforeSequence] = useState<number | undefined>(undefined);
+  const [localRunId, setLocalRunId] = useState(''); const [beforeSequence, setBeforeSequence] = useState<number | undefined>(undefined); const [beforeRunId, setBeforeRunId] = useState<string | undefined>();
   // Automatic page choices belong to Admin; only an operator choice pins the
   // shared Board/Jobs selection. Older pages must not clear the Board's choice.
-  const runs = useDAGRunPage(client, 'admin_runs', expanded, expanded ? beforeSequence : undefined);
+  const runs = useDAGRunPage(client, 'admin_runs', expanded, expanded ? beforeSequence : undefined, true, expanded ? beforeRunId : undefined);
   const snapshot = runs.page;
   const automaticRun = runs.pageMatches && snapshot ? newestRun(snapshot.runs)?.run_id : undefined;
   const selectedRunId = (beforeSequence === undefined ? sharedRunId || localRunId : localRunId) || automaticRun || '';
@@ -93,7 +93,7 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
   const [childOpenId, setChildOpenId] = useState<string | null>(null); const [childOpenError, setChildOpenError] = useState<string | null>(null);
   const mounted = useRef(true); const mutationSequence = useRef(0); const configSequence = useRef(0);
   const configInFlight = useRef(false); const mutationInFlight = useRef(false); const choiceInFlight = useRef(false); const choiceRefreshRequested = useRef(false); const mutationContextRef = useRef(''); const runDetailRef = useRef<HTMLElement | null>(null);
-  const attachment = ready?.attachment; const mutationKey = [ready?.conversation_id ?? '', ready?.conversation_head_id ?? '', ready?.conversation_generation ?? -1, attachment?.attachment_id ?? '', attachment?.attachment_revision ?? -1, selectedRunId, beforeSequence ?? 0].join(':');
+  const attachment = ready?.attachment; const mutationKey = [ready?.conversation_id ?? '', ready?.conversation_head_id ?? '', ready?.conversation_generation ?? -1, attachment?.attachment_id ?? '', attachment?.attachment_revision ?? -1, selectedRunId, beforeSequence ?? 0, beforeRunId ?? ''].join(':');
   mutationContextRef.current = mutationKey;
   const peekRun = snapshot ? newestRun(snapshot.runs) : undefined;
   useEffect(() => { if (!focusRunId || currentRun?.run_id !== focusRunId || !runDetailRef.current) return; runDetailRef.current.focus({ preventScroll: true }); revealInNearestScrollOwner(runDetailRef.current); setFocusRunId(null); }, [currentRun, focusRunId]);
@@ -161,7 +161,7 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
       const reply: DAGMutation = await client.createDAG(payload);
       if (ownsMutation(token)) {
         setRetainedForPage(null); setMutationError(null); mutationInFlight.current = false; setBusy(null);
-        if (mutationContextRef.current === key) { setStatus(`${controlDispositionText(reply.disposition)}.`); setFocusRunId(reply.run_id); setBeforeSequence(undefined); setSelectedRunId(reply.run_id); refreshRuns(); }
+        if (mutationContextRef.current === key) { setStatus(`${controlDispositionText(reply.disposition)}.`); setFocusRunId(reply.run_id); setBeforeSequence(undefined); setBeforeRunId(undefined); setSelectedRunId(reply.run_id); refreshRuns(); }
       }
     } catch (cause) {
       // A definite refusal settles the request; anything else leaves it to be sent again with the same command id.
@@ -198,9 +198,9 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
   const removeTask = (index: number) => setDraft((previous) => ({ ...previous, tasks: previous.tasks.filter((_, item) => item !== index).map((task) => ({ ...task, depends_on: task.depends_on.filter((dep) => dep !== previous.tasks[index]?.key), reviews: task.reviews === previous.tasks[index]?.key ? '' : task.reviews })) }));
   const older = () => {
     if (!runs.pageMatches || snapshot?.next_before_sequence === undefined) return;
-    setFocusRunId(null); setLocalRunId(''); setBeforeSequence(snapshot.next_before_sequence);
+    setFocusRunId(null); setLocalRunId(''); setBeforeSequence(snapshot.next_before_sequence); setBeforeRunId(snapshot.next_before_run_id);
   };
-  const newest = () => { setFocusRunId(null); setLocalRunId(''); setBeforeSequence(undefined); };
+  const newest = () => { setFocusRunId(null); setLocalRunId(''); setBeforeSequence(undefined); setBeforeRunId(undefined); };
   const state = currentRun?.state ? indicatorFor(currentRun.state) : runs.error ? stateFor('failed') : runs.loading ? stateFor('loading') : peekRun ? indicatorFor(peekRun.state) : snapshot ? stateFor('empty') : stateFor('no-data');
   const retainedSelection = selectedRunId && !snapshot?.runs.some(run => run.run_id === selectedRunId);
   const error = mutationError ?? queryError;
@@ -211,7 +211,7 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
       <div className="dagRuns__toolbar"><button type="button" onClick={() => { refreshRuns(); void loadConfig(); }} disabled={runs.loading || busy !== null}>Refresh runs</button><button type="button" onClick={newest} disabled={runs.loading || busy !== null || beforeSequence === undefined}>Newest runs</button><button type="button" onClick={older} disabled={runs.loading || busy !== null || !runs.pageMatches || !snapshot?.has_more}>Older runs</button><label>Run<select value={selectedRunId} onChange={(event) => { setFocusRunId(null); setSelectedRunId(event.target.value); }} disabled={busy !== null || !snapshot || !runs.pageMatches}><option value="">Choose a run</option>{retainedSelection && <option value={selectedRunId}>{currentRun?.title || 'Selected run'} (outside this page)</option>}{snapshot?.runs.map((run) => <option key={run.run_id} value={run.run_id}>{run.title || run.run_id} · {run.state}</option>)}</select></label></div>
       {runs.error ? <p className="dagRuns__error" role="status">{snapshot ? 'Showing the last job runs page. ' : 'Job runs are unavailable. '}<CodedMessage text={runs.error} /> Use Refresh runs to try again.</p> : (runs.loading || !runs.pageMatches) && <p className="dagRuns__empty" role="status">{snapshot ? 'Refreshing job runs. Showing the last page.' : 'Reading job runs…'}</p>}
       {snapshot?.authority_fallback && <p className="dagRuns__warning" role="status">Showing available runs from the existing catalog. Some runs may be missing.</p>}
-      <DAGJobsRunListObservationView snapshot={snapshot} observation={runListObservation} before={runs.observedBefore} selected={selectedRunId} disabled={busy !== null || !runs.pageMatches} onSelect={(id) => { setFocusRunId(null); setSelectedRunId(id); }} />
+      <DAGJobsRunListObservationView snapshot={snapshot} observation={runListObservation} before={runs.observedBefore} beforeRunId={runs.observedBeforeRunId} selected={selectedRunId} disabled={busy !== null || !runs.pageMatches} onSelect={(id) => { setFocusRunId(null); setSelectedRunId(id); }} />
       {detail?.error && <p className="dagRuns__error" role="status">{currentRun ? 'Showing the last details for this run. ' : 'The selected run is unavailable. '}<CodedMessage text={detail.error} /> Choose another run or use Refresh runs to try again.</p>}
       {currentRun ? <RunDetail client={client} run={currentRun} focusRef={runDetailRef} onControl={control} onOpenChild={openChild} childOpenId={childOpenId} childOpenAvailable={onResumeConversation !== undefined} /> : selectedRunId && runs.painted && !detail?.error && <p className="dagRuns__empty" role="status">Reading the selected run…</p>}
       <CreateForm draft={draft} config={config} choices={choiceOptions} choiceBusy={choiceBusy} choiceError={choiceError} ready={ready} busy={busy} configBusy={configBusy} retained={retained} contextKey={mutationKey} onRefreshChoices={() => void loadChoices()} onChange={setDraft} onTask={updateTask} onRemove={removeTask} onSubmit={submit} onRetry={retry} />

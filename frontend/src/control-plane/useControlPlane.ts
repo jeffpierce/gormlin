@@ -37,6 +37,7 @@ export function useControlPlane(client: HostClient, enabled: boolean, visible = 
   const [selectedTaskId, setSelectedTaskId] = useState('');
   const [selectedHold, setSelectedHold] = useState<HoldTarget | null>(null);
   const [beforeSequence, setBeforeSequence] = useState<number | undefined>();
+  const [beforeRunId, setBeforeRunId] = useState<string | undefined>();
   const [holdQuery, setHoldQuery] = useState<{ after?: number; includeSettled: boolean }>({ includeSettled: false });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +46,7 @@ export function useControlPlane(client: HostClient, enabled: boolean, visible = 
   const [stopError, setStopError] = useState<string | null>(null);
   const mounted = useRef(false);
   const owner = useRef<PushedReadController | null>(null);
-  const runPage = useDAGRunPage(client, 'stage_jobs', stageJobs && visible, beforeSequence, enabled);
+  const runPage = useDAGRunPage(client, 'stage_jobs', stageJobs && visible, beforeSequence, enabled, stageJobs ? beforeRunId : undefined);
   const detailReady = Boolean(runPage.painted || runPage.error);
   const currentInput = useRef({ enabled, visible, detailReady, painted: runPage.painted });
   currentInput.current = { enabled, visible, detailReady, painted: runPage.painted };
@@ -68,7 +69,7 @@ export function useControlPlane(client: HostClient, enabled: boolean, visible = 
     holdSelection.current = { includeSettled: false };
     pinned.current = false;
     setSnapshot(null); setStageSnapshot(null); setSelectedRunId(''); setSelectedTaskId(''); setSelectedHold(null);
-    setBeforeSequence(undefined); setHoldQuery(holdSelection.current);
+    setBeforeSequence(undefined); setBeforeRunId(undefined); setHoldQuery(holdSelection.current);
     setError(null); setLoading(false); setStopPending(false); setStopReceipt(null); setStopError(null);
   }, []);
   const changeHoldView = useCallback((next: { after?: number; includeSettled: boolean }) => {
@@ -87,7 +88,8 @@ export function useControlPlane(client: HostClient, enabled: boolean, visible = 
     setSelectedRunId(id); setSelectedTaskId(''); setSelectedHold(null); setSnapshot(null); setStageSnapshot(null); setError(null);
     setStopReceipt(null); setStopError(null);
   }, []);
-  const changePage = useCallback((before?: number) => {
+  const changePage = useCallback((before?: number, runId?: string) => {
+    setBeforeRunId(stageJobs ? runId : undefined);
     if (stageJobs && pinned.current) {
       selection.current = { ...selection.current, before };
       setBeforeSequence(before);
@@ -109,14 +111,14 @@ export function useControlPlane(client: HostClient, enabled: boolean, visible = 
     holdSelection.current = { includeSettled: false };
     selection.current = { runId: target.runId, before: undefined };
     pinned.current = true;
-    setHoldQuery(holdSelection.current); setBeforeSequence(undefined); setSelectedRunId(target.runId); setSelectedTaskId(target.taskId);
+    setHoldQuery(holdSelection.current); setBeforeSequence(undefined); setBeforeRunId(undefined); setSelectedRunId(target.runId); setSelectedTaskId(target.taskId);
     setSelectedHold(target); setSnapshot(null); setStageSnapshot(null); setError(null);
     setStopReceipt(null); setStopError(null);
   }, []);
 
   useEffect(() => {
     if (!stageJobs || !runPage.pageMatches || !runPage.page || pinned.current ||
-        runPage.painted?.request.cursor !== (beforeSequence ?? null)) return;
+        runPage.painted?.request.cursor !== (beforeRunId ? `${beforeSequence}:${beforeRunId}` : beforeSequence ?? null)) return;
     const choice = defaultRun(runPage.page.runs, selection.current.runId);
     if (choice && choice.run.run_id !== selection.current.runId) {
       generation.current++;
@@ -125,7 +127,7 @@ export function useControlPlane(client: HostClient, enabled: boolean, visible = 
       reportActiveUIEvent({ level: 'debug', event: 'control_plane.run.default_selected', surface: 'jobs',
         fields: { run_id: choice.run.run_id, reason: choice.reason, correlation_id: runPage.painted.request.correlationId() } });
     }
-  }, [stageJobs, beforeSequence, runPage.pageMatches, runPage.page, runPage.painted]);
+  }, [stageJobs, beforeSequence, beforeRunId, runPage.pageMatches, runPage.page, runPage.painted]);
 
   const read = useCallback(async (guard: ReadGuard) => {
     const token = generation.current;

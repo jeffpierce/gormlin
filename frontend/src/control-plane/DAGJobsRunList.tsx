@@ -34,7 +34,7 @@ export function DAGJobsRunList({ plane, filter, onFilter, canStopSelected = fals
   const pageActions = snapshot && (plane.beforeSequence !== undefined || (more && snapshot.next_before_sequence !== undefined))
     ? <div className="dagJobs__page-actions">
       {plane.beforeSequence !== undefined && <button type="button" onClick={() => plane.changePage()}>Newer runs</button>}
-      {more && snapshot.next_before_sequence !== undefined && <button type="button" disabled={!pageMatches} onClick={() => plane.changePage(snapshot.next_before_sequence)}>Older runs</button>}
+      {more && snapshot.next_before_sequence !== undefined && <button type="button" disabled={!pageMatches} onClick={() => plane.changePage(snapshot.next_before_sequence, 'next_before_run_id' in snapshot ? snapshot.next_before_run_id : undefined)}>Older runs</button>}
     </div>
     : null;
   return <aside className="dagJobs__runList" aria-label="Job run list">

@@ -11,17 +11,20 @@ import (
 var _ seam.DAGRunSummariesReader = (*Service)(nil)
 
 func (s *Service) QueryDAGRunSummaries(ctx context.Context, q seam.DAGRunSummariesQuery) (seam.DAGRunSummariesPage, error) {
-	page, err := s.cfg.Store.QueryRunSummaries(ctx, q.BeforeSequence)
+	page, err := s.cfg.Store.QueryRunSummaries(ctx, q.BeforeSequence, q.BeforeRunID)
 	if err != nil {
 		return seam.DAGRunSummariesPage{}, err
 	}
 	switch page.State {
 	case jobfiles.DAGSummaryReady:
 		return seam.DAGRunSummariesPage{State: seam.DAGRunSummariesReady, Runs: page.Runs,
-			HasMore: page.HasMore, NextBeforeSequence: page.NextBeforeSequence}, nil
+			HasMore: page.HasMore, NextBeforeSequence: page.NextBeforeSequence, NextBeforeRunID: page.NextBeforeRunID}, nil
 	case jobfiles.DAGSummaryLoading:
 		return seam.DAGRunSummariesPage{State: seam.DAGRunSummariesLoading, Cause: page.Cause}, nil
 	case jobfiles.DAGSummaryIncomplete:
+		if q.BeforeRunID != "" {
+			return seam.DAGRunSummariesPage{State: seam.DAGRunSummariesIncomplete, Cause: "projection_incomplete"}, nil
+		}
 		return s.runSummariesFromAuthority(ctx, q), nil
 	default:
 		return seam.DAGRunSummariesPage{State: seam.DAGRunSummariesIncomplete, Cause: "projection_state_unknown"}, nil
