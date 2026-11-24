@@ -9,24 +9,20 @@ import (
 )
 
 func resolveChoiceEffort(ctx context.Context, deps Deps, choice *seam.ConversationModelChoice) error {
-	if choice == nil || deps.Config == nil {
+	if choice == nil || deps.Endpoint == nil {
 		return fmt.Errorf("conversation effort resolution is unavailable")
 	}
-	reader, ok := deps.ConversationPreferences.(seam.ConversationAgentEffortReader)
+	reader, ok := deps.ConversationPreferences.(seam.ConversationEffortDefaultsReader)
 	if !ok {
-		return fmt.Errorf("conversation coordinate reader is unavailable")
+		return fmt.Errorf("conversation effort defaults are unavailable")
 	}
-	agentEffort, agentThinkingLevel, err := reader.ConversationAgentEffort(ctx, *deps.Endpoint, choice.ConversationID)
+	agentEffort, agentThinkingLevel, adminThinkingLevel, err := reader.ConversationEffortDefaults(ctx, *deps.Endpoint, choice.ConversationID)
 	if err != nil {
 		return err
 	}
-	view, err := deps.Config.ReadConfig(ctx)
-	if err != nil {
-		return err
-	}
-	resolved := seam.ResolveEffort(choice.EffortOverride, agentEffort, agentThinkingLevel, view.General.ThinkingLevel)
+	resolved := seam.ResolveEffort(choice.EffortOverride, agentEffort, agentThinkingLevel, adminThinkingLevel)
 	choice.Effort, choice.EffortSource = resolved.Value, seam.ConversationEffortSource(resolved.Source)
-	inherited := seam.ResolveEffort("", agentEffort, agentThinkingLevel, view.General.ThinkingLevel)
+	inherited := seam.ResolveEffort("", agentEffort, agentThinkingLevel, adminThinkingLevel)
 	choice.InheritedEffort, choice.InheritedEffortSource = inherited.Value, seam.ConversationEffortSource(inherited.Source)
 	return nil
 }

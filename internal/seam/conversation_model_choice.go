@@ -88,8 +88,8 @@ type ConversationAgentPreferenceReader interface {
 	ConversationAgentPreference(context.Context, SurfaceEndpoint, OpaqueID) (*RouteModelIntent, error)
 }
 
-type ConversationAgentEffortReader interface {
-	ConversationAgentEffort(context.Context, SurfaceEndpoint, OpaqueID) (effort, thinkingLevel string, err error)
+type ConversationEffortDefaultsReader interface {
+	ConversationEffortDefaults(context.Context, SurfaceEndpoint, OpaqueID) (agentEffort, agentThinkingLevel, adminThinkingLevel string, err error)
 }
 
 type ResolvedEffort struct {

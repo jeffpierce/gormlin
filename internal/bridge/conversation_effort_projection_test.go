@@ -9,24 +9,19 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-type effortProjectionConfig struct{ seam.ConfigControl }
-
-func (effortProjectionConfig) ReadConfig(context.Context) (seam.ConfigView, error) {
-	return seam.ConfigView{General: seam.GeneralSettings{ThinkingLevel: "low"}}, nil
-}
-
 type effortProjectionPreferences struct {
 	seam.ConversationAgentPreferenceReader
-	seam.ConversationAgentEffortReader
-	route  *seam.RouteModelIntent
-	effort string
+	seam.ConversationEffortDefaultsReader
+	route              *seam.RouteModelIntent
+	effort             string
+	adminThinkingLevel string
 }
 
 func (p effortProjectionPreferences) ConversationAgentPreference(context.Context, seam.SurfaceEndpoint, seam.OpaqueID) (*seam.RouteModelIntent, error) {
 	return p.route, nil
 }
-func (p effortProjectionPreferences) ConversationAgentEffort(context.Context, seam.SurfaceEndpoint, seam.OpaqueID) (string, string, error) {
-	return p.effort, "", nil
+func (p effortProjectionPreferences) ConversationEffortDefaults(context.Context, seam.SurfaceEndpoint, seam.OpaqueID) (string, string, string, error) {
+	return p.effort, "", p.adminThinkingLevel, nil
 }
 
 type effortProjectionStore struct {
@@ -65,7 +60,7 @@ func TestEffortMutationReplyKeepsInheritedAgentOrGlobalModel(t *testing.T) {
 			ctx := context.Background()
 			id := seam.OpaqueID("conversation")
 			global := seam.RouteModelIntent{VendorModelID: "global-model"}
-			prefs := effortProjectionPreferences{effort: "medium"}
+			prefs := effortProjectionPreferences{adminThinkingLevel: "low"}
 			if source == "agent_preference" {
 				prefs.route = &seam.RouteModelIntent{VendorModelID: "agent-model"}
 				prefs.effort = "high"
@@ -76,17 +71,18 @@ func TestEffortMutationReplyKeepsInheritedAgentOrGlobalModel(t *testing.T) {
 				t.Fatal(err)
 			}
 			endpoint := seam.SurfaceEndpoint{}
-			deps := Deps{Endpoint: &endpoint, Config: effortProjectionConfig{}, ConversationPreferences: prefs}
+			deps := Deps{Endpoint: &endpoint, ConversationPreferences: prefs}
 			got, err := readEffectiveConversationChoice(ctx, deps, store, id, slog.New(slog.NewTextHandler(io.Discard, nil)))
 			if err != nil {
 				t.Fatal(err)
 			}
-			wantModel := "global-model"
+			wantModel, wantInherited, wantInheritedSource := "global-model", "low", "admin"
 			if source == "agent_preference" {
-				wantModel = "agent-model"
+				wantModel, wantInherited, wantInheritedSource = "agent-model", "high", "agent"
 			}
 			if string(got.Source) != source || got.RouteModel == nil || got.RouteModel.VendorModelID != wantModel ||
-				got.EffortOverride != "provider_default" || got.Effort != "provider_default" || got.EffortSource != "chat" {
+				got.EffortOverride != "provider_default" || got.Effort != "provider_default" || got.EffortSource != "chat" ||
+				got.InheritedEffort != wantInherited || string(got.InheritedEffortSource) != wantInheritedSource {
 				t.Fatalf("effort reply lost inherited model or override: %#v", got)
 			}
 			if store.savedRoutes != 0 {

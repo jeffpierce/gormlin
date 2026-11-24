@@ -43,6 +43,31 @@ func (a *Authority) ResolveStandingAgent(ctx context.Context, _ seam.ConfigRevis
 	return out, nil
 }
 
+// ConversationEffortDefaults reads the live definition and Admin setting used
+// by chat's effort projection without refreshing unrelated settings consumers.
+func (a *Authority) ConversationEffortDefaults(ctx context.Context, id seam.OpaqueID) (agentEffort, agentThinkingLevel, adminThinkingLevel string, err error) {
+	if err := ctx.Err(); err != nil {
+		return "", "", "", err
+	}
+	definition, err := a.resolveStandingAgentEntries(ctx, id)
+	if err != nil {
+		return "", "", "", err
+	}
+	a.mu.RLock()
+	adminThinkingLevel = a.config.ThinkingLevel
+	a.mu.RUnlock()
+
+	if definition != nil {
+		if definition.Effort != nil {
+			agentEffort = *definition.Effort
+		}
+		if definition.ThinkingLevel != nil {
+			agentThinkingLevel = *definition.ThinkingLevel
+		}
+	}
+	return agentEffort, agentThinkingLevel, adminThinkingLevel, nil
+}
+
 func (a *Authority) resolveStandingAgentEntries(ctx context.Context, id seam.OpaqueID) (*seam.StandingAgentDefinition, error) {
 	if a == nil {
 		return nil, agentUnavailable("authority_unavailable")
